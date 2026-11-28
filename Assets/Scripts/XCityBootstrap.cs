@@ -241,7 +241,8 @@ namespace XCity
             _camTarget = new Vector3((WorldTerrain.Start.X + 0.5f) * CellSize, WorldTerrain.SurfaceY(WorldTerrain.Start.X, WorldTerrain.Start.Z), (WorldTerrain.Start.Z + 0.5f) * CellSize);
             foreach (int index in _city.OccupiedIndices)
             {
-                _camTarget = new Vector3((index / GridSize + 0.5f) * CellSize, WorldTerrain.SurfaceY(index / GridSize, index % GridSize), (index % GridSize + 0.5f) * CellSize);
+                float x = (index / GridSize + 0.5f) * CellSize, z = (index % GridSize + 0.5f) * CellSize;
+                _camTarget = new Vector3(x, FocusSurfaceY(x, z), z);
                 break;
             }
             _dayNight = new DayNightSystem(_sunLight, _cam, _waterMat);
@@ -605,7 +606,7 @@ namespace XCity
                             _cityDirty = true;
                             _audio?.PlayBuild();
                         }
-                        else if (WorldTerrain.IsSlope(cell.x, cell.y))
+                        else if (IsSteepLot(cell))
                             _slopeWarningUntil = Time.unscaledTime + ShoreWarningDuration;
                         else if (_activeBuildingModel == BuildingModel.BusStop && _city.Money >= CitySimulation.BusStopCost)
                             ShowToast(UiText.BusStopNeedsRoad, UiTheme.Warning, UiIcon.Info);
@@ -683,7 +684,7 @@ namespace XCity
                     float height = _city.GetCell(x, z).Height;
                     if (height <= 0f) continue;
                     var center = new Vector3((x + 0.5f) * CellSize,
-                        WorldTerrain.SurfaceY(x, z) + CityChunkRenderer.BuildingBase + height * 0.5f, (z + 0.5f) * CellSize);
+                        CityChunkRenderer.LotTopY(x, z) + height * 0.5f, (z + 0.5f) * CellSize);
                     var bounds = new Bounds(center, new Vector3(width, height, width));
                     if (!bounds.IntersectRay(ray, out float distance) || distance >= closest) continue;
                     closest = distance;
@@ -752,6 +753,21 @@ namespace XCity
                         continue;
                     CityCell tile = _city.GetCell(x, z);
                     bool road = tile.Type == CellType.Road;
+                    if (surface.IsSlope && !road && tile.Type != CellType.Empty)
+                    {
+                        float t = (surface.MaxY - ray.origin.y) / vertical;
+                        if (t >= 0f && t < closest)
+                        {
+                            Vector3 hit = ray.GetPoint(t);
+                            const float halfWidth = CityChunkRenderer.SlopeFoundationWidth * 0.5f;
+                            if (Mathf.Abs(hit.x / CellSize - (x + 0.5f)) <= halfWidth &&
+                                Mathf.Abs(hit.z / CellSize - (z + 0.5f)) <= halfWidth)
+                            {
+                                closest = t;
+                                selected = new Vector2Int(x, z);
+                            }
+                        }
+                    }
                     int subdivisions = !surface.IsSlope ? 1 : road ? 4 : 2;
                     for (int ix = 0; ix < subdivisions; ix++)
                     for (int iz = 0; iz < subdivisions; iz++)
@@ -848,8 +864,7 @@ namespace XCity
             if (_stroke.Count == 0) _strokeBudget = _city.Money;
             bool wasOverBudget = _strokeOverBudget;
             bool changedSlope = BlocksBuildingOnSlope &&
-                (_stroke.Count == 0 || WorldTerrain.IsSlope(destination.x, destination.y) !=
-                    WorldTerrain.IsSlope(_lastStrokeSample.x, _lastStrokeSample.y));
+                (_stroke.Count == 0 || IsSteepLot(destination) != IsSteepLot(_lastStrokeSample));
             Vector2Int cursor = _stroke.Count == 0 ? destination : _lastStrokeSample;
             int stepsX = Mathf.Abs(destination.x - cursor.x);
             int stepsY = Mathf.Abs(destination.y - cursor.y);
@@ -884,6 +899,14 @@ namespace XCity
         private bool BlocksBuildingOnSlope =>
             _activeTool != BuildTool.Pan && _activeTool != BuildTool.Road &&
             _activeTool != BuildTool.Bridge && _activeTool != BuildTool.Bulldoze && !IsTerraformAction(_activeTool);
+
+        private bool IsSteepLot(Vector2Int cell) => WorldTerrain.IsLand(cell.x, cell.y) &&
+            !CitySimulation.IsBuildable(cell.x, cell.y, StrokeType);
+
+        private bool PreviewUsesFoundation(Vector2Int cell) =>
+            WorldTerrain.IsSlope(cell.x, cell.y) &&
+            (BlocksBuildingOnSlope && CitySimulation.IsBuildable(cell.x, cell.y, StrokeType) ||
+             _activeTool == BuildTool.Bulldoze && _city.GetCell(cell.x, cell.y).Type is not (CellType.Empty or CellType.Road));
 
         private CellType StrokeType => _activeTool switch
         {
@@ -985,7 +1008,7 @@ namespace XCity
             if (_city.TryGetBridgeProfile(cell.x, cell.y, out BridgeProfile deck)) return deck.Middle;
             if (!WorldTerrain.IsLand(cell.x, cell.y))
                 return WorldTerrain.SurfaceY(cell.x, cell.y) + BridgeProfile.WaterSurface;
-            return WorldTerrain.SurfaceY(cell.x, cell.y);
+            return PreviewUsesFoundation(cell) ? CityChunkRenderer.LotTopY(cell.x, cell.y) : WorldTerrain.SurfaceY(cell.x, cell.y);
         }
 
         private void UpdateBridgePreview(Vector2Int pointer)
@@ -1057,8 +1080,8 @@ namespace XCity
             MeshRenderer preview = _roadMarkers[index];
             if (preview.sharedMaterial != material) preview.sharedMaterial = material;
             TerrainPatch surface = WorldTerrain.GetSurface(cell.x, cell.y);
-            bool onGrade = surface.IsSlope;
-            preview.transform.rotation = TerrainRotation(surface);
+            bool onGrade = surface.IsSlope && !PreviewUsesFoundation(cell);
+            preview.transform.rotation = onGrade ? TerrainRotation(surface) : Quaternion.identity;
             float markerWidth = CellSize * (onGrade ? 0.40f : 0.98f);
             preview.transform.localScale = new Vector3(markerWidth, 0.06f, markerWidth);
             preview.transform.position = new Vector3((cell.x + 0.5f) * CellSize, 0.15f + rise, (cell.y + 0.5f) * CellSize);
@@ -1274,7 +1297,9 @@ namespace XCity
                 float grade = raised ? profile.HeightAt(profile.Axis == CitySimulation.BridgeAlongX ? u : v)
                     : cell.Type == CellType.Road
                         ? WorldTerrain.GetSurface(point.x, point.y).Sample(u, v) + CityChunkRenderer.RoadY
-                        : WorldTerrain.GetSurface(point.x, point.y).Sample(u, v);
+                        : type != CellType.Empty && WorldTerrain.IsSlope(point.x, point.y)
+                            ? CityChunkRenderer.LotTopY(point.x, point.y)
+                            : WorldTerrain.GetSurface(point.x, point.y).Sample(u, v);
                 _inspectionOutline.SetPosition(index, new Vector3(x + u * CellSize, grade + 0.18f, z + v * CellSize));
             }
             _inspectionOutline.enabled = true;
@@ -1554,7 +1579,7 @@ namespace XCity
                     _shownStrokeCost = -1;
                 }
                 if (BlocksBuildingOnSlope && (Time.unscaledTime < _slopeWarningUntil ||
-                    (_stroke.Count > 0 && WorldTerrain.IsSlope(_lastStrokeSample.x, _lastStrokeSample.y))))
+                    (_stroke.Count > 0 && IsSteepLot(_lastStrokeSample))))
                     hint = UiText.SlopeRoadOnly;
                 int unpowered = _stroke.Count == 0 ? _city.UnpoweredZones : 0;
                 if (unpowered > 0) hint = $"Thiếu điện: {unpowered} ô  |  {hint}";

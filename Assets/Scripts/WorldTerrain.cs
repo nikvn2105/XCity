@@ -65,6 +65,10 @@ namespace XCity
             _ne = ne;
         }
 
+        internal float MaxY => Math.Max(Math.Max(_sw, _se), Math.Max(_nw, _ne));
+        internal float MinY => Math.Min(Math.Min(_sw, _se), Math.Min(_nw, _ne));
+        internal float Rise => MaxY - MinY;
+
         public bool IsSlope => _sw != _se || _sw != _nw || _sw != _ne;
 
         public float Sample(float u, float v) => Lerp(Lerp(_sw, _se, u), Lerp(_nw, _ne, u), v);
@@ -146,10 +150,9 @@ namespace XCity
                 _corners[cx * (Size + 1) + cz] = MapGenerator.SurfaceCorner(_tiers, _water, cx, cz);
         }
 
-        internal static bool WouldBeSlope(int x, int z, int changedIndex, byte tier, IReadOnlyDictionary<int, byte> planned)
+        internal static float SlopeRiseAfterEdit(int x, int z, int changedIndex, byte tier, IReadOnlyDictionary<int, byte> planned)
         {
-            float sw = Corner(x, z);
-            return sw != Corner(x + 1, z) || sw != Corner(x, z + 1) || sw != Corner(x + 1, z + 1);
+            return new TerrainPatch(Corner(x, z), Corner(x + 1, z), Corner(x, z + 1), Corner(x + 1, z + 1)).Rise;
 
             float Corner(int cx, int cz) => MapGenerator.SurfaceCorner(_tiers, _water, cx, cz, changedIndex, tier, planned);
         }
@@ -187,6 +190,8 @@ namespace XCity
             int x = (int)Math.Floor(u), z = (int)Math.Floor(v);
             return GetSurface(x, z).Sample(u - x, v - z);
         }
+
+        public static float SlopeRise(int x, int z) => GetSurface(x, z).Rise;
 
         public static bool IsSlope(int x, int z) => GetSurface(x, z).IsSlope;
 

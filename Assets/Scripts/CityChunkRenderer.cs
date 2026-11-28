@@ -9,6 +9,20 @@ namespace XCity
     {
         internal const float BuildingWidthRatio = 0.72f;
         internal const float BuildingBase = 0.1f;
+        internal const float SlopeFoundationWidth = 0.98f;
+
+        internal static float LotTopY(int x, int z)
+        {
+            TerrainPatch surface = WorldTerrain.GetSurface(x, z);
+            return surface.IsSlope ? surface.MaxY : surface.MaxY + BuildingBase;
+        }
+
+        // Building factories already add the classic pad thickness to their mesh origin.
+        internal static float LotMeshOriginY(int x, int z)
+        {
+            TerrainPatch surface = WorldTerrain.GetSurface(x, z);
+            return surface.IsSlope ? surface.MaxY - BuildingBase : surface.MaxY;
+        }
         private const int ChunkSize = ChunkRenderScheduler.Size;
         private const int ChunkCount = ChunkRenderScheduler.Count;
         private const int FarBlockChunks = 8;
@@ -402,7 +416,13 @@ namespace XCity
                             AddStreet(_farSurface, center, surface, x, z, false);
                             AddRoadDetails(_farSurface, center, x, z, cell);
                         }
-                        else AddSlopedGround(_farSurface, surface, GetFarTileColor(cell, x, z));
+                        else
+                        {
+                            Color32 color = GetFarTileColor(cell, x, z);
+                            AddSlopedGround(_farSurface, surface, color);
+                            if (cell.Type != CellType.Empty)
+                                AddLotFoundation(_farSurface, surface, color);
+                        }
                     }
                     _farSurface.SetFrame(Vector3.zero, 0);
                     if (shaped) continue;
@@ -1193,10 +1213,8 @@ namespace XCity
 
             if (type != CellType.Empty)
             {
-                float plotWidth = _cellSize * 0.95f;
                 Color32 plot = _infoView ? GetInfoLotColor(cell, x, z) : GetStandardPlotColor(type);
-                _surface.AddBox(new Vector3(0, BuildingBase * 0.5f, 0),
-                    new Vector3(plotWidth, BuildingBase, plotWidth), Curb, plot);
+                AddLotFoundation(_surface, surface, plot);
                 return;
             }
 
@@ -1232,6 +1250,17 @@ namespace XCity
 
             float Height(float localX, float localZ) =>
                 surface.Sample(localX / _cellSize + 0.5f, localZ / _cellSize + 0.5f) - surface.Sample(0.5f, 0.5f);
+        }
+
+        private void AddLotFoundation(MeshBuilder mesh, TerrainPatch surface, Color32 top)
+        {
+            float rise = surface.Rise;
+            float height = surface.IsSlope ? rise : BuildingBase;
+            // The ground under the box clips its sides. No underside or separate layer is needed.
+            float baseY = surface.IsSlope ? surface.MinY - surface.Sample(0.5f, 0.5f) : 0f;
+            float width = _cellSize * (surface.IsSlope ? SlopeFoundationWidth : 0.95f);
+            mesh.AddBox(new Vector3(0f, baseY + height * 0.5f, 0f),
+                new Vector3(width, height, width), Curb, top);
         }
 
         private int CountAdjacentBuildings(int x, int z)

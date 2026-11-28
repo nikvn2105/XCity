@@ -170,10 +170,12 @@ namespace XCity
                     if (WorldTerrain.IsFreshWater(x, z)) y += BridgeProfile.WaterSurface;
                     _builder.SetFrame(center, 0);
                     TerrainPatch surface = WorldTerrain.GetSurface(x, z);
+                    bool onFoundation = surface.IsSlope && cell.Type is not (CellType.Empty or CellType.Road);
                     _builder.AddQuad(Point(-size, -size), Point(-size, size), Point(size, size), Point(size, -size), Vector3.up, color);
 
                     Vector3 Point(float localX, float localZ) => new Vector3(localX,
-                        y + surface.Sample(localX / _cellSize + 0.5f, localZ / _cellSize + 0.5f) - center.y, localZ);
+                        y + (onFoundation ? surface.MaxY :
+                            surface.Sample(localX / _cellSize + 0.5f, localZ / _cellSize + 0.5f)) - center.y, localZ);
                 }
             }
 
