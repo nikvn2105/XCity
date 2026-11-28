@@ -45,6 +45,7 @@ namespace XCity.Tests
             int minimumCash = startingCash;
             long operatingResult = 0;
             int expansion = 0;
+            bool demoWritten = false;
             switch (scenario)
             {
                 case Scenario.Balanced:
@@ -123,6 +124,18 @@ namespace XCity.Tests
 
                 long previousTick = city.TickCount;
                 city.Tick();
+                // Run with XCITY_WRITE_DEMO_CITY=1 to refresh the bundled 10,000-person sample city (sandbox).
+                if (metropolis && !demoWritten && city.Population >= 10000 &&
+                    Environment.GetEnvironmentVariable("XCITY_WRITE_DEMO_CITY") == "1")
+                {
+                    CitySnapshot demo = city.CreateSnapshot();
+                    demo.sandbox = true;
+                    string path = System.IO.Path.Combine(AppContext.BaseDirectory, "../../../../../Assets/Resources/XCityDemoCity.json");
+                    System.IO.File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(demo,
+                        new System.Text.Json.JsonSerializerOptions { IncludeFields = true }));
+                    _output.WriteLine($"Demo city written at turn {turn}: {city.Population} people -> {System.IO.Path.GetFullPath(path)}");
+                    demoWritten = true;
+                }
                 if (city.TickCount != previousTick) operatingResult += city.LastNetIncome;
                 foreach (int milestone in Milestones)
                     if (city.PeakPopulation >= milestone) unlockedAt.TryAdd(milestone, turn);
