@@ -45,7 +45,7 @@ namespace XCity
                 BuildingModel.Warehouse => 12,
                 BuildingModel.Factory => 20,
                 BuildingModel.SmallPark or BuildingModel.Plaza or BuildingModel.LargePark or
-                BuildingModel.Landfill or BuildingModel.Incinerator => 0,
+                BuildingModel.Landfill or BuildingModel.Incinerator or BuildingModel.BusStop => 0,
                 _ => cell.Type switch
                 {
                     CellType.Commercial => 8,

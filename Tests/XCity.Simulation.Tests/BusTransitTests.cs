@@ -1,0 +1,224 @@
+using System.Collections.Generic;
+using System.Linq;
+using Xunit;
+using static XCity.Tests.NetworkTests;
+
+namespace XCity.Tests
+{
+    public sealed class BusTransitTests
+    {
+        [Fact]
+        public void StopNeedsAnEmptyRoadsideLotAndDoesNotConsumePowerOrCreateJobs()
+        {
+            var city = Street(12, false, out int x, out int z);
+            int cash = city.Money;
+            Assert.False(city.TrySetCell(x + 3, z + 1, CellType.CivicService, BuildingModel.BusStop));
+            Assert.False(city.TrySetCell(x + 1, z + 1, CellType.CivicService, BuildingModel.BusStop));
+            int stop = PlaceStop(city, x, z + 1);
+            Assert.Equal(cash - CitySimulation.BusStopCost, city.Money);
+            Assert.True(city.IsBusStop(stop));
+            city.Tick();
+            Assert.Equal(0, city.Jobs);
+            Assert.Equal(0, city.UnpoweredZones);
+            Assert.True(city.TryUndoBuild());
+            Assert.False(city.IsBusStop(stop));
+        }
+
+        [Fact]
+        public void AOneWayRouteNeedsAReturnPathAndRejectsRepeatedStops()
+        {
+            var (x, z) = FindLand(196, 6, 16);
+            var cells = new Dictionary<(int, int), CityCell>();
+            for (int dz = 0; dz < 16; dz++)
+                cells[(x + 1, z + dz)] = new CityCell
+                {
+                    Type = CellType.Road, RoadType = RoadType.OneWay, OneWayExit = RoadConnections.North
+                };
+            var city = City(cells);
+            int first = PlaceStop(city, x, z + 1), last = PlaceStop(city, x, z + 14);
+            Assert.True(city.TryPlanBusPath(new[] { first, last }, closed: false, out _));
+            Assert.False(city.TryCreateBusRoute(new[] { first, last }));
+            Assert.False(city.TryCreateBusRoute(new[] { first, first }));
+            // The one-way corridor must end at a junction that can turn onto the return road.
+            Assert.True(city.TryBuildRoad(new[] { (x + 1, z + 15) }, RoadType.Street));
+            for (int dz = 0; dz < 16; dz++) Assert.True(city.TrySetCell(x + 4, z + dz, CellType.Road));
+            for (int dx = 2; dx <= 3; dx++)
+            {
+                Assert.True(city.TrySetCell(x + dx, z, CellType.Road));
+                Assert.True(city.TrySetCell(x + dx, z + 15, CellType.Road));
+            }
+            Assert.True(city.TryCreateBusRoute(new[] { first, last }));
+            var loop = Assert.Single(city.BusRoutes).Path;
+            Assert.Contains(CitySimulation.CellIndex(x + 4, z + 8), loop.Roads);
+            Assert.All(loop.Roads.Zip(loop.Directions, (road, direction) => (road, direction)), step =>
+                Assert.NotEqual(0, (int)city.Roads.GetVehicleExits(step.road / CitySimulation.GridSize,
+                    step.road % CitySimulation.GridSize) & (1 << step.direction)));
+        }
+
+        [Fact]
+        public void TurnsAroundTheBlockWhenBothStopsAreOnTheSameStreet()
+        {
+            const int length = 10;
+            var (x, z) = FindLand(196, 6, length);
+            var cells = new Dictionary<(int, int), CityCell>();
+            for (int dz = 0; dz < length; dz++)
+            {
+                cells[(x + 1, z + dz)] = Road;
+                cells[(x + 4, z + dz)] = Road;
+            }
+            for (int dx = 2; dx <= 3; dx++)
+            {
+                cells[(x + dx, z)] = Road;
+                cells[(x + dx, z + length - 1)] = Road;
+            }
+            var city = City(cells);
+            int a = PlaceStop(city, x, z + 2), b = PlaceStop(city, x, z + length - 3);
+            Assert.True(city.TryCreateBusRoute(new[] { a, b }));
+            var path = Assert.Single(city.BusRoutes).Path;
+            Assert.Contains(CitySimulation.CellIndex(x + 4, z + 4), path.Roads);
+            Assert.All(path.StopSteps, step =>
+            {
+                int enter = path.Directions[(step + path.Directions.Length - 1) % path.Directions.Length];
+                Assert.False(VehicleLaneRules.IsUTurn(enter, path.Directions[step]));
+            });
+        }
+
+        [Fact]
+        public void BusesCarryAtMostTheirCapacityAndReduceNetRoadLoadNearBothEnds()
+        {
+            var city = Street(52, true, out int x, out int z);
+            int without = city.GetTrafficLoad(x + 1, z + 26);
+            Assert.Equal(without, city.GetPrivateTrafficLoad(x + 1, z + 26));
+            int originalEmployment = city.EmploymentPercent;
+            int a = PlaceStop(city, x, z + 2), b = PlaceStop(city, x, z + 49);
+            Assert.True(city.TryCreateBusRoute(new[] { a, b }));
+            int before = city.Money;
+            city.Tick();
+            var route = Assert.Single(city.BusRoutes);
+            Assert.Equal(CitySimulation.BusCapacity, city.BusRiders(route.Id));
+            Assert.InRange(city.GetTrafficLoad(x + 1, z + 26), 1, without - 1);
+            Assert.True(city.GetPrivateTrafficLoad(x + 1, z + 26) < city.GetTrafficLoad(x + 1, z + 26));
+            Assert.Equal(originalEmployment, city.EmploymentPercent);
+            Assert.Equal(CitySimulation.BusCapacity * CitySimulation.BusFare, city.LastBudget.BusFares);
+            Assert.Equal(CitySimulation.BusUpkeep, city.LastBudget.BusOperations);
+            Assert.Equal(city.LastBudget.TaxIncome, city.LastTaxIncome);
+            Assert.Equal(city.LastBudget.Income - city.LastBudget.Spending, city.Money - before);
+            Assert.InRange((double)city.LastBudget.BusFares / city.LastBudget.BusOperations, 0.5, 0.8);
+        }
+
+        [Fact]
+        public void ARouteNearHomesAloneRunsAndCostsMoneyWithoutAttractingCommuters()
+        {
+            var city = Street(52, true, out int x, out int z);
+            int a = PlaceStop(city, x, z + 2), b = PlaceStop(city, x, z + 16);
+            Assert.True(city.TryCreateBusRoute(new[] { a, b }));
+            while (!city.AdvanceTraffic(4)) { }
+            Assert.Equal(0, city.BusRiders(Assert.Single(city.BusRoutes).Id));
+            Assert.Equal(0, city.LastBudget.BusOperations);
+            city.Tick();
+            Assert.Equal(CitySimulation.BusUpkeep, city.LastBudget.BusOperations);
+            Assert.Equal(0, city.LastBudget.BusFares);
+        }
+
+        [Fact]
+        public void RoadCutAndStopDemolitionSuspendServiceAndUndoRestoresIt()
+        {
+            var city = Street(18, false, out int x, out int z);
+            int a = PlaceStop(city, x, z + 1), b = PlaceStop(city, x, z + 16);
+            Assert.True(city.TryCreateBusRoute(new[] { a, b }));
+            var route = Assert.Single(city.BusRoutes);
+            Assert.All(route.Path.StopSteps, step =>
+            {
+                int enter = route.Path.Directions[(step + route.Path.Directions.Length - 1) % route.Path.Directions.Length];
+                Assert.True(VehicleLaneRules.IsUTurn(enter, route.Path.Directions[step]));
+            });
+            city.Tick();
+            Assert.True(city.GetTrafficLoad(x + 1, z + 8) > 0);
+            Assert.Equal(0, city.GetPrivateTrafficLoad(x + 1, z + 8));
+            Assert.True(city.TrySetCell(x + 1, z + 8, CellType.Empty));
+            city.Tick();
+            Assert.Null(route.Path);
+            Assert.Equal(0, city.LastBudget.BusOperations);
+            Assert.True(city.TryUndoBuild());
+            Assert.NotNull(Assert.Single(city.BusRoutes).Path);
+            Assert.True(city.TrySetCell(x, z + 1, CellType.Empty));
+            Assert.Null(Assert.Single(city.BusRoutes).Path);
+            Assert.True(city.TryUndoBuild());
+            Assert.NotNull(Assert.Single(city.BusRoutes).Path);
+        }
+
+        [Fact]
+        public void RestoringSchema19RebuildsRoutesAndSchema18LoadsWithoutTransit()
+        {
+            var legacy = Street(18, false, out int x, out int z);
+            var snapshot = legacy.CreateSnapshot();
+            snapshot.schemaVersion = 18;
+            Assert.True(CitySimulation.TryRestore(snapshot, out var city));
+            Assert.Empty(city.BusRoutes);
+            int a = PlaceStop(city, x, z + 1), b = PlaceStop(city, x, z + 7), c = PlaceStop(city, x, z + 15);
+            Assert.True(city.TryCreateBusRoute(new[] { c, a, b }));
+            var current = city.CreateSnapshot();
+            Assert.Equal(19, current.schemaVersion);
+            Assert.True(CitySimulation.TryRestore(current, out var restored));
+            var route = Assert.Single(restored.BusRoutes);
+            Assert.Equal(new[] { c, a, b }, route.Stops);
+            Assert.NotNull(route.Path);
+            Assert.True(restored.IsBusStop(b));
+            current.busRoutes[0].stops[1] = c;
+            Assert.False(CitySimulation.TryRestore(current, out _));
+        }
+
+        [Fact]
+        public void EditingATransitRouteInvalidatesUnpublishedTraffic()
+        {
+            var city = Street(52, true, out int x, out int z);
+            int a = PlaceStop(city, x, z + 2), b = PlaceStop(city, x, z + 49);
+            Assert.True(city.TryCreateBusRoute(new[] { a, b }));
+            int version = city.TrafficVersion;
+            Assert.False(city.AdvanceTraffic(7));
+            Assert.True(city.TryRemoveBusRoute(Assert.Single(city.BusRoutes).Id));
+            while (!city.AdvanceTraffic(7)) Assert.Equal(version, city.TrafficVersion);
+            Assert.Equal(version + 1, city.TrafficVersion);
+            city.Tick();
+            Assert.Equal(0, city.LastBudget.BusFares);
+            Assert.Equal(0, city.LastBudget.BusOperations);
+        }
+
+        [Fact]
+        public void OverlappingRoutesDoNotDuplicateWorkersAndUnmatchedSeatsDoNotEarnFares()
+        {
+            var city = Street(52, true, out int x, out int z);
+            int a = PlaceStop(city, x, z + 2), b = PlaceStop(city, x, z + 49);
+            int alternate = PlaceStop(city, x, z + 48);
+            Assert.True(city.TryCreateBusRoute(new[] { a, b }));
+            Assert.True(city.TryCreateBusRoute(new[] { a, alternate }));
+            city.Tick();
+            int riders = city.BusRoutes.Sum(route => city.BusRiders(route.Id));
+            Assert.Equal(city.Workers, riders);
+            Assert.All(city.BusRoutes, route => Assert.InRange(city.BusRiders(route.Id), 0, CitySimulation.BusCapacity));
+            Assert.Equal(riders * CitySimulation.BusFare, city.LastBudget.BusFares);
+            Assert.Equal(2 * CitySimulation.BusUpkeep, city.LastBudget.BusOperations);
+        }
+
+        private static CitySimulation Street(int length, bool housing, out int x, out int z)
+        {
+            (x, z) = FindLand(196, 5, length);
+            var cells = new Dictionary<(int, int), CityCell>();
+            for (int dz = 0; dz < length; dz++) cells[(x + 1, z + dz)] = Road;
+            if (housing)
+            {
+                cells[(x + 2, z + 1)] = Apartment(3);
+                cells[(x + 2, z + 2)] = Plant;
+                cells[(x + 2, z + length - 2)] = Factory();
+                cells[(x + 2, z + length - 3)] = Factory();
+            }
+            return City(cells);
+        }
+
+        private static int PlaceStop(CitySimulation city, int x, int z)
+        {
+            Assert.True(city.TrySetCell(x, z, CellType.CivicService, BuildingModel.BusStop));
+            return CitySimulation.CellIndex(x, z);
+        }
+    }
+}

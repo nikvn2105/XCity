@@ -23,9 +23,11 @@ namespace XCity
     {
         public int ResidentialTax, CommercialTax, IndustrialTax;
         public int Roads, Power, Education, Health, Police, Fire, Garbage, Other, Admin, Loan;
+        public int BusFares, BusOperations;
 
-        public int Income => ResidentialTax + CommercialTax + IndustrialTax;
-        public int Spending => Roads + Power + Education + Health + Police + Fire + Garbage + Other + Admin + Loan;
+        public int TaxIncome => ResidentialTax + CommercialTax + IndustrialTax;
+        public int Income => TaxIncome + BusFares;
+        public int Spending => Roads + Power + Education + Health + Police + Fire + Garbage + Other + Admin + Loan + BusOperations;
     }
 
     // Tax rates per zone and funding per service. 10% tax and 100% funding reproduce the old fixed economy.

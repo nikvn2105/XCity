@@ -12,10 +12,11 @@ namespace XCity
 
         private GameObject _budgetPanel;
         private Text _budgetSummary;
+        private Text _busFareIncome;
         private readonly Text[] _taxRateTexts = new Text[3];
         private readonly Text[] _taxAmountTexts = new Text[3];
         private readonly Text[] _fundingTexts = new Text[5];
-        private readonly Text[] _spendingTexts = new Text[10];
+        private readonly Text[] _spendingTexts = new Text[11];
 
         private bool BudgetOpen => _budgetPanel != null && _budgetPanel.activeSelf;
 
@@ -62,11 +63,13 @@ namespace XCity
                 _taxAmountTexts[i] = AddBudgetRow(income, UiText.TaxZones[i], zoneColors[i],
                     () => ChangeTax(zone, -1), () => ChangeTax(zone, 1), out _taxRateTexts[i]);
             }
+            _busFareIncome = AddBudgetRow(income, UiText.BusFares, UiTheme.MapTeal, null, null, out _);
 
             Color[] lineColors =
             {
                 UiTheme.RoadGray, UiTheme.Utilities, UiTheme.Education, UiTheme.Services,
-                UiTheme.Commercial, UiTheme.Demolish, UiTheme.Residential, UiTheme.TextMuted, UiTheme.Gold, UiTheme.TextMuted
+                UiTheme.Commercial, UiTheme.Demolish, UiTheme.Residential, UiTheme.TextMuted, UiTheme.Gold, UiTheme.TextMuted,
+                UiTheme.MapTeal
             };
             for (int i = 0; i < _spendingTexts.Length; i++)
             {
@@ -183,7 +186,9 @@ namespace XCity
             }
             for (int i = 0; i < _fundingTexts.Length; i++)
                 _fundingTexts[i].text = $"{_city.GetFunding((BudgetService)i)}%";
-            int[] lines = { budget.Roads, budget.Power, budget.Education, budget.Health, budget.Police, budget.Fire, budget.Garbage, budget.Other, budget.Admin, budget.Loan };
+            _busFareIncome.text = $"${budget.BusFares:N0}";
+            int[] lines = { budget.Roads, budget.Power, budget.Education, budget.Health, budget.Police, budget.Fire,
+                budget.Garbage, budget.Other, budget.Admin, budget.Loan, budget.BusOperations };
             for (int i = 0; i < lines.Length; i++)
                 _spendingTexts[i].text = $"${lines[i]:N0}";
 

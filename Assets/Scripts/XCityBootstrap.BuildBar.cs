@@ -107,6 +107,7 @@ namespace XCity
                 case BuildTool.Pan: return option.Name == UiText.View ? UiIcon.Pointer : UiIcon.Close;
                 case BuildTool.Road:
                 case BuildTool.Bridge: return UiIcon.Road;
+                case BuildTool.BusRoute: return UiIcon.Road;
                 case BuildTool.PowerPlant: return UiIcon.Bolt;
                 case BuildTool.Bulldoze: return UiIcon.Delete;
                 case BuildTool.RaiseTerrain: return UiIcon.ExpandLess;
@@ -115,6 +116,7 @@ namespace XCity
             }
             return option.Model switch
             {
+                BuildingModel.BusStop => UiIcon.Road,
                 BuildingModel.Villa => UiIcon.Cottage,
                 BuildingModel.Apartment => UiIcon.Apartment,
                 BuildingModel.RowHouse => UiIcon.Home,
@@ -186,6 +188,9 @@ namespace XCity
                     ModelOption(BuildTool.CivicService, BuildingModel.SewagePlant),
                     ModelOption(BuildTool.CivicService, BuildingModel.Landfill),
                     ModelOption(BuildTool.CivicService, BuildingModel.Incinerator)),
+                Category(UiText.BusTransit, UiIcon.Road, UiTheme.MapTeal,
+                    ModelOption(BuildTool.CivicService, BuildingModel.BusStop),
+                    new BuildOption(UiText.BusRoutes, BuildTool.BusRoute)),
                 new BuildCategory(UiText.Map, UiIcon.Layers, UiTheme.MapTeal, true, new[]
                 {
                     new BuildOption(UiText.Power, BuildTool.Pan, overlay: CityOverlayMode.Power),
@@ -333,6 +338,9 @@ namespace XCity
         private string BuildOptionStats(BuildOption option, bool isMap)
         {
             if (isMap) return "";
+            if (option.Tool == BuildTool.BusRoute) return UiText.BusRouteHint;
+            if (option.Model == BuildingModel.BusStop)
+                return UiText.Price(CitySimulation.BusStopCost, false) + "\n" + UiText.Radius(CitySimulation.BusCatchment);
             if (IsTerraformAction(option.Tool)) return UiText.TerraformPrice(CitySimulation.TerraformCostPerLevel);
             if (option.Tool == BuildTool.Bridge)
                 return UiText.BridgePrice(CitySimulation.BridgeTileCost + RoadCatalog.UpgradeCost(RoadType.Street, _activeRoadType),
@@ -453,6 +461,7 @@ namespace XCity
         {
             CancelGesture();
             ClearRoadAnchor();
+            if (tool != BuildTool.BusRoute) ClearBusDraft();
             if (tool != BuildTool.Pan) ClearFollow();
             if (tool == BuildTool.Pan) _activeBuildingModel = BuildingModel.Default;
             else if (BuildingCatalog.UnlockPopulation(_activeBuildingModel) > _city.PeakPopulation)

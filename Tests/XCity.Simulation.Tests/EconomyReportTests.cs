@@ -142,8 +142,8 @@ namespace XCity.Tests
             Assert.Equal(0, city.UnpoweredZones);
             Assert.Equal(startingCash + operatingResult - plan.Capex.Sum(), (long)city.Money);
             var upkeep = plan.Upkeep();
-            Assert.Equal(city.LastTaxIncome - upkeep.Road - upkeep.Power - upkeep.Services - upkeep.Water -
-                city.LastBudget.Admin, city.LastNetIncome);
+            Assert.Equal(city.LastBudget.Income - upkeep.Road - upkeep.Power - upkeep.Services - upkeep.Water -
+                city.LastBudget.Admin - city.LastBudget.BusOperations, city.LastNetIncome);
             _output.WriteLine($"Milestones (500/2000/5000): {Reached(unlockedAt, 500)} / {Reached(unlockedAt, 2000)} / {Reached(unlockedAt, 5000)}");
             _output.WriteLine($"Debt: {Turn(firstDebt)}; bankruptcy: {Turn(bankruptcy)}; 100k: {Turn(first100K)}; " +
                 $"1m: {Turn(firstMillion)}; minimum cash: {minimumCash}; peak: {city.PeakPopulation}; expansions: {expansion}");

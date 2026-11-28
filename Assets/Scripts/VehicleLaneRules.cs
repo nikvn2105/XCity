@@ -1,7 +1,40 @@
+using System;
+
 namespace XCity
 {
     internal static class VehicleLaneRules
     {
+        internal const float BusTurnEntry = 0.22f;
+        internal const float BusTurnExit = 0.78f;
+
+        internal static bool IsUTurn(int enter, int exit) => exit == (enter ^ 1);
+
+        internal static float BusStopProgress(int enter, int exit) => IsUTurn(enter, exit) ? 0.12f : 0.5f;
+
+        internal static bool BusCrossing(float progress) => progress >= BusTurnEntry && progress < BusTurnExit;
+
+        internal static bool YieldsToCrossingBus(bool sameCell, float approachingProgress) =>
+            sameCell ? approachingProgress < BusTurnEntry : approachingProgress >= 0.60f;
+
+        // Before and after the crossing the bus occupies only its respective lane.
+        internal static int BusLaneHeading(int enter, int exit, float progress) =>
+            progress < BusTurnEntry ? enter : exit;
+
+        internal static bool BusWaitsForTraffic(bool sameCell, bool exitCell, int exitHeading, int otherHeading,
+            float otherProgress, float exitClearance) =>
+            (sameCell && BusCrossing(otherProgress)) ||
+            (exitCell && otherHeading == exitHeading && otherProgress < exitClearance);
+
+        internal static int VisibleCarCount(int roadCount, int developed, long summedTraffic, int limit)
+        {
+            if (roadCount < 2 || limit <= 0) return 0;
+            int ambient = Math.Min(8, (developed + 7) / 8);
+            long commuters = (summedTraffic + 224) / 450;
+            return (int)Math.Min(Math.Min(roadCount, limit), ambient + commuters);
+        }
+
+        internal static int CarSpawnWeight(int traffic) => 1 + Math.Min(20, traffic / 20);
+
         // In/Out encode travel headings, not the sides of the square tile.
         public static bool BlocksAcrossCell(int exit, int otherEnter, int otherExit, float progress, float otherProgress) =>
             otherExit != exit && otherEnter != (exit ^ 1) &&

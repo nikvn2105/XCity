@@ -344,6 +344,7 @@ namespace XCity
                 CellType.Commercial => (icon, UiTheme.Commercial, UiText.Commercial),
                 CellType.Industrial => (icon, UiTheme.Industrial, UiText.Industrial),
                 CellType.School => (icon, UiTheme.Education, UiText.Education),
+                CellType.CivicService when cell.Model == BuildingModel.BusStop => (icon, UiTheme.MapTeal, UiText.BusTransit),
                 CellType.CivicService => (icon, UiTheme.Services, UiText.Services),
                 CellType.PowerPlant => (icon, UiTheme.Utilities, UiText.Utilities),
                 _ => (icon, UiTheme.TextSoft, "")

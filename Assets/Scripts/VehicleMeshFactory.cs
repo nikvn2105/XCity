@@ -98,6 +98,9 @@ namespace XCity
         private static WeightedTemplate[][] _categoryPools;
         private static int[] _categoryWeights;
 
+        private static VehicleTemplate _routeBus;
+        internal static VehicleTemplate RouteBus => _routeBus ??= BuildBus(new Color32(34, 161, 166, 255));
+
         public static VehicleTemplate PickRandom(System.Random rng) =>
             PickForDistrict(rng, VehicleCategory.Any);
 
@@ -154,9 +157,7 @@ namespace XCity
             list.Add(new WeightedTemplate(BuildFireTruck(), 6));
             list.Add(new WeightedTemplate(BuildSchoolBus(), 5));
 
-            // Municipal & Transit
-            list.Add(new WeightedTemplate(BuildBus(new Color32(230, 130, 40, 255)), 4));
-            list.Add(new WeightedTemplate(BuildBus(new Color32(46, 132, 178, 255)), 4));
+            // Municipal service vehicles. City buses only enter traffic through scheduled routes.
             list.Add(new WeightedTemplate(BuildGarbageTruck(), 5));
 
             // Heavy Commercial & Industrial Freight (Box Truck, Dump Truck, Tanker Semi, Container Semis x3)

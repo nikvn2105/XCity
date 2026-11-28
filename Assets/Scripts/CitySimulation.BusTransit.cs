@@ -1,0 +1,243 @@
+using System;
+using System.Collections.Generic;
+
+namespace XCity
+{
+    [Serializable]
+    internal sealed class BusRouteData
+    {
+        public int id;
+        public int[] stops;
+    }
+
+    internal sealed class BusRoute
+    {
+        internal readonly int Id;
+        internal readonly IReadOnlyList<int> Stops;
+        internal BusPath Path { get; set; }
+
+        internal BusRoute(int id, int[] stops)
+        {
+            Id = id;
+            Stops = Array.AsReadOnly(stops);
+        }
+    }
+
+    internal sealed class BusPath
+    {
+        // One road cell and its outgoing direction per step. The last step returns to the first cell.
+        internal readonly int[] Roads;
+        internal readonly int[] Directions;
+        internal readonly int[] StopSteps;
+
+        internal BusPath(int[] roads, int[] directions, int[] stopSteps)
+        {
+            Roads = roads;
+            Directions = directions;
+            StopSteps = stopSteps;
+        }
+    }
+
+    public sealed partial class CitySimulation
+    {
+        internal const int BusStopCost = 150;
+        internal const int MaxBusRoutes = 24;
+        internal const int MaxBusStopsPerRoute = 12;
+        internal const int BusCapacity = 24;
+        internal const int BusFare = 1;
+        internal const int BusUpkeep = 36;
+        internal const int BusCatchment = 5;
+        private const int MaxBusRouteSteps = 1024;
+        private const int MaxBusTurnDetour = 24;
+        private readonly List<BusRoute> _busRoutes = new List<BusRoute>();
+        private readonly List<int> _busPathScratch = new List<int>();
+        private bool _busPathsDirty = true;
+        private int _nextBusRouteId = 1;
+
+        internal int BusRouteVersion { get; private set; }
+        internal IReadOnlyList<BusRoute> BusRoutes
+        {
+            get
+            {
+                RefreshBusPaths();
+                return _busRoutes;
+            }
+        }
+
+        internal bool CanAddBusRoute => !IsBankrupt && _busRoutes.Count < MaxBusRoutes && _nextBusRouteId < int.MaxValue - 1;
+
+        internal bool IsBusStop(int index) => index >= 0 && index < GridSize * GridSize &&
+            _cells[index / GridSize, index % GridSize].Model == BuildingModel.BusStop;
+
+        internal bool TryCreateBusRoute(IReadOnlyList<int> stops)
+        {
+            if (!CanAddBusRoute || !TryPlanBusPath(stops, closed: true, out var path)) return false;
+            var copy = new int[stops.Count];
+            for (int i = 0; i < copy.Length; i++) copy[i] = stops[i];
+            _busRoutes.Add(new BusRoute(_nextBusRouteId++, copy) { Path = path });
+            BusRouteVersion++;
+            InvalidateTraffic();
+            return true;
+        }
+
+        internal bool TryRemoveBusRoute(int id)
+        {
+            for (int i = 0; i < _busRoutes.Count; i++)
+            {
+                if (_busRoutes[i].Id != id) continue;
+                _busRoutes.RemoveAt(i);
+                BusRouteVersion++;
+                InvalidateTraffic();
+                return true;
+            }
+            return false;
+        }
+
+        private void TrackBusAccess(CellType type, CityCell previous, CityCell current)
+        {
+            if (type == CellType.Road || previous.Type == CellType.Road ||
+                previous.Model == BuildingModel.BusStop || current.Model == BuildingModel.BusStop)
+                _busPathsDirty = true;
+        }
+
+        private void RefreshBusPaths()
+        {
+            if (!_busPathsDirty) return;
+            _busPathsDirty = false;
+            if (_busRoutes.Count == 0) return;
+            foreach (var route in _busRoutes)
+            {
+                TryPlanBusPath(route.Stops, closed: true, out var path);
+                if (route.Path == null || path == null ||
+                    !route.Path.Roads.AsSpan().SequenceEqual(path.Roads) ||
+                    !route.Path.Directions.AsSpan().SequenceEqual(path.Directions) ||
+                    !route.Path.StopSteps.AsSpan().SequenceEqual(path.StopSteps))
+                    route.Path = path;
+            }
+            BusRouteVersion++;
+        }
+
+        internal bool TryPlanBusPath(IReadOnlyList<int> stops, bool closed, out BusPath path)
+        {
+            path = null;
+            if (stops == null || stops.Count < 2 || stops.Count > MaxBusStopsPerRoute) return false;
+            var access = new int[stops.Count];
+            for (int i = 0; i < stops.Count; i++)
+            {
+                if (!IsBusStop(stops[i]) || (access[i] = BusStopAccess(stops[i])) < 0) return false;
+                for (int j = 0; j < i; j++)
+                    if (stops[j] == stops[i] || access[j] == access[i]) return false;
+            }
+
+            int legs = closed ? stops.Count : stops.Count - 1;
+            var legSteps = new int[legs][];
+            int length = 0;
+            for (int i = 0; i < legs; i++)
+            {
+                if (!FindLeg(i, RoadConnections.All, RoadConnections.All) || length + _busPathScratch.Count > MaxBusRouteSteps)
+                    return false;
+                legSteps[i] = _busPathScratch.ToArray();
+                length += legSteps[i].Length;
+            }
+
+            if (closed)
+            {
+                for (int i = 0; i < legs; i++)
+                {
+                    int[] previous = legSteps[(i + legs - 1) % legs];
+                    int[] next = legSteps[(i + 1) % legs];
+                    int[] current = legSteps[i];
+                    int returnDirection = previous[previous.Length - 1] ^ 1;
+                    if (current[0] != returnDirection) continue;
+
+                    var departures = RoadConnections.All & ~(RoadConnections)(1 << returnDirection);
+                    var arrivals = RoadConnections.All & ~(RoadConnections)(1 << (next[0] ^ 1));
+                    if (!FindLeg(i, departures, arrivals)) continue;
+                    int extra = _busPathScratch.Count - current.Length;
+                    if (extra > MaxBusTurnDetour || length + extra > MaxBusRouteSteps) continue;
+                    legSteps[i] = _busPathScratch.ToArray();
+                    length += extra;
+                }
+            }
+
+            var cells = new int[length];
+            var directions = new int[length];
+            var offsets = new int[stops.Count];
+            int step = 0;
+            for (int i = 0; i < legs; i++)
+            {
+                int road = access[i];
+                offsets[i] = step;
+                foreach (int direction in legSteps[i])
+                {
+                    cells[step] = road;
+                    directions[step++] = direction;
+                    road += BusRoadStep(direction);
+                }
+            }
+            if (!closed) offsets[stops.Count - 1] = step;
+            path = new BusPath(cells, directions, offsets);
+            return true;
+
+            bool FindLeg(int leg, RoadConnections departures, RoadConnections arrivals)
+            {
+                int from = access[leg], to = access[(leg + 1) % stops.Count];
+                return Roads.TryFindPath(from / GridSize, from % GridSize, to / GridSize, to % GridSize,
+                    _busPathScratch, departures, arrivals) && _busPathScratch.Count != 0;
+            }
+        }
+
+        private int BusStopAccess(int stop)
+        {
+            var access = Roads.GetAccess(stop / GridSize, stop % GridSize);
+            for (int dir = 0; dir < 4; dir++)
+            {
+                if (((int)access & (1 << dir)) == 0) continue;
+                int road = stop + BusRoadStep(dir);
+                if (Roads.GetConnections(road / GridSize, road % GridSize) != RoadConnections.None) return road;
+            }
+            return -1;
+        }
+
+        private static int BusRoadStep(int direction) =>
+            direction switch { 0 => -GridSize, 1 => GridSize, 2 => -1, _ => 1 };
+
+        private void WriteBusRoutes(CitySnapshot snapshot)
+        {
+            snapshot.nextBusRouteId = _nextBusRouteId;
+            if (_busRoutes.Count == 0) return;
+            snapshot.busRoutes = new BusRouteData[_busRoutes.Count];
+            for (int i = 0; i < _busRoutes.Count; i++)
+            {
+                var route = _busRoutes[i];
+                var stops = new int[route.Stops.Count];
+                for (int j = 0; j < stops.Length; j++) stops[j] = route.Stops[j];
+                snapshot.busRoutes[i] = new BusRouteData { id = route.Id, stops = stops };
+            }
+        }
+
+        private bool RestoreBusRoutes(CitySnapshot snapshot)
+        {
+            if (snapshot.schemaVersion < 19 || snapshot.busRoutes == null || snapshot.busRoutes.Length == 0)
+            {
+                if (snapshot.schemaVersion >= 19) _nextBusRouteId = Math.Max(1, snapshot.nextBusRouteId);
+                return _nextBusRouteId < int.MaxValue;
+            }
+            if (snapshot.busRoutes.Length > MaxBusRoutes || snapshot.nextBusRouteId >= int.MaxValue) return false;
+            int lastId = 0;
+            foreach (var route in snapshot.busRoutes)
+            {
+                if (route == null || route.id <= lastId || route.id >= snapshot.nextBusRouteId ||
+                    route.stops == null || route.stops.Length < 2 || route.stops.Length > MaxBusStopsPerRoute)
+                    return false;
+                var seen = new HashSet<int>();
+                foreach (int stop in route.stops)
+                    if (stop < 0 || stop >= GridSize * GridSize || !seen.Add(stop)) return false;
+                _busRoutes.Add(new BusRoute(route.id, (int[])route.stops.Clone()));
+                lastId = route.id;
+            }
+            _nextBusRouteId = snapshot.nextBusRouteId;
+            return true;
+        }
+    }
+}

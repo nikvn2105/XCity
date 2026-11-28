@@ -29,6 +29,14 @@ namespace XCity
         internal bool DeferTraffic { get; set; }
         internal int TrafficVersion { get; private set; }
 
+        internal int GetPrivateTrafficLoad(int x, int z)
+        {
+            if (_trafficResult == null || !IsInBounds(x, z) || _cells[x, z].Type != CellType.Road) return 0;
+            int road = CellIndex(x, z);
+            _trafficResult.BusRoadLoad.TryGetValue(road, out int busLoad);
+            return _trafficResult.RoadLoad[road] - busLoad;
+        }
+
         /// <summary>Percent of road capacity used. Lots read the busiest adjacent road.</summary>
         public int GetTrafficLoad(int x, int z)
         {
@@ -132,20 +140,24 @@ namespace XCity
         private sealed class TrafficResult
         {
             internal readonly int[] RoadLoad = new int[GridSize * GridSize];
+            internal readonly Dictionary<int, int> BusRoadLoad = new Dictionary<int, int>();
             internal readonly byte[] Employment = new byte[GridSize * GridSize];
             internal readonly ushort[] Commute = new ushort[GridSize * GridSize];
+            internal readonly Dictionary<int, int> BusRiders = new Dictionary<int, int>();
             internal int FilledJobs;
 
             internal void Clear()
             {
                 Array.Clear(RoadLoad, 0, RoadLoad.Length);
+                BusRoadLoad.Clear();
                 Array.Clear(Employment, 0, Employment.Length);
                 Array.Clear(Commute, 0, Commute.Length);
+                BusRiders.Clear();
                 FilledJobs = 0;
             }
         }
 
-        private sealed class TrafficCalculation
+        private sealed partial class TrafficCalculation
         {
             private struct Cluster
             {
@@ -161,6 +173,10 @@ namespace XCity
                 internal int DistributedWorkers;
                 internal int DistributedJobs;
                 internal long CommuteTotal;
+                internal int NextAtRoad;
+                internal int BusAccess;
+                internal int BusBoarded;
+                internal int BusHired;
             }
 
             private readonly CitySimulation _city;
@@ -185,7 +201,7 @@ namespace XCity
             private bool _distributing;
             private bool _roadsCopied;
             internal bool Active { get; private set; }
-            internal bool UseWorker => HasCommuters && _clusters.Count >= BackgroundClusterThreshold;
+            internal bool UseWorker => (HasCommuters || HasActiveBuses) && _clusters.Count >= BackgroundClusterThreshold;
             private bool HasCommuters => _jobCount != 0 && _workerCount != 0;
 
             internal TrafficCalculation(CitySimulation city) => _city = city;
@@ -207,6 +223,7 @@ namespace XCity
                 _distributing = false;
                 _roadsCopied = false;
                 _roads = _city._utilityRoads.GetEnumerator();
+                PrepareBusCatchments();
                 Active = true;
             }
 
@@ -218,12 +235,12 @@ namespace XCity
                     budget--;
                 }
                 if (_consumer != _city._orderedConsumers.Count) return false;
-                if (!HasCommuters) return true;
+                if (!HasCommuters && !HasActiveBuses) return true;
                 while (!_roadsCopied && budget > 0)
                 {
                     if (!_roads.MoveNext())
                     {
-                        _jobsLeft = _jobCount;
+                        _jobsLeft = HasCommuters ? _jobCount : 0;
                         _roadsCopied = true;
                         break;
                     }
@@ -238,6 +255,7 @@ namespace XCity
 
             internal bool Advance(int budget)
             {
+                StartBusPass();
                 int searches = 0;
                 while (budget > 0)
                 {
@@ -250,6 +268,7 @@ namespace XCity
                             _lot = _source = _workers = 0;
                             _jobsLeft = HasCommuters ? _jobCount : 0;
                             _distributing = false;
+                            StartBusPass();
                         }
                         else
                         {
@@ -259,24 +278,31 @@ namespace XCity
                     }
                     else if (_pass < 2)
                     {
-                        if ((_source == _clusters.Count && (_workers == 0 || _frontier.Count == 0)) || _jobsLeft == 0)
+                        bool searching = _workers > 0 && (_frontier.Count != 0 || HasBusOffer);
+                        if ((_source == _clusters.Count && !searching) || _jobsLeft == 0)
                         {
                             _distributing = true;
                             _frontier.Clear();
                         }
-                        else if (_workers == 0 || _frontier.Count == 0)
+                        else if (!searching)
                         {
                             if (_workers == 0 && _frontier.Count != 0) _frontier.Clear();
                             if (searches == TrafficSearchesPerBatch) return false;
                             StartNextSearch();
                             searches++;
                         }
+                        else if (HasBusOffer && (_frontier.Count == 0 || NextBusOfferCost <= _frontier[0].Cost))
+                            VisitBusOffer();
                         else VisitRoad();
                     }
                     else if (_loadedRoad < _loadedRoads.Count)
                     {
                         int road = _loadedRoads[_loadedRoad++];
-                        _result.RoadLoad[road] = PercentLoad(road, _result.RoadLoad[road]);
+                        int flow = _result.RoadLoad[road];
+                        int total = PercentLoad(road, flow);
+                        if (_result.BusRoadLoad.TryGetValue(road, out int busFlow))
+                            _result.BusRoadLoad[road] = total - PercentLoad(road, flow - busFlow);
+                        _result.RoadLoad[road] = total;
                     }
                     else
                     {
@@ -304,12 +330,7 @@ namespace XCity
                     int road = lot + Step(direction);
                     if (_city._roadComponent[road] != _city._cellComponent[lot]) continue;
                     int representative = Representative(road);
-                    if (!_clusterByRoad.TryGetValue(representative, out int group))
-                    {
-                        group = _clusters.Count;
-                        _clusterByRoad.Add(representative, group);
-                        _clusters.Add(new Cluster { Road = representative });
-                    }
+                    int group = GetTrafficCluster(representative, lot);
                     Cluster cluster = _clusters[group];
                     int accessCost = 0;
                     for (int index = road; index != representative; index = _localParent[index])
@@ -366,8 +387,10 @@ namespace XCity
 
             private void StartNextSearch()
             {
-                Cluster source = _clusters[_source++];
+                int sourceIndex = _source++;
+                Cluster source = _clusters[sourceIndex];
                 _workers = source.Workers;
+                StartBusSearch(sourceIndex);
                 if (_workers == 0) return;
                 if (++_search == int.MaxValue)
                 {
@@ -383,35 +406,19 @@ namespace XCity
                 if (cost != _distance[road]) return;
                 if (_clusterByRoad.TryGetValue(road, out int destination))
                 {
-                    Cluster target = _clusters[destination];
-                    int filled = _pass == 0 ? target.FirstFilled : target.Filled;
-                    int count = Math.Min(_workers, target.Jobs - filled);
                     Cluster source = _clusters[_source - 1];
-                    if (count > 0 && cost + source.WorkerAccessCost / source.Workers +
-                        target.JobAccessCost / target.Jobs <= MaxCommuteCost)
+                    while (destination >= 0)
                     {
-                        _jobsLeft -= count;
-                        _workers -= count;
-                        for (int index = road; index >= 0; index = _parent[index]) AddFlow(index, count);
-                        if (_pass == 0)
+                        Cluster target = _clusters[destination];
+                        int count = Math.Min(_workers, UnfilledJobs(target));
+                        int accessCost = source.WorkerAccessCost / source.Workers;
+                        if (count > 0 && cost + accessCost + target.JobAccessCost / target.Jobs <= MaxCommuteCost)
                         {
-                            target.FirstFilled += count;
-                            _clusters[destination] = target;
-                            source = _clusters[_source - 1];
-                            source.FirstAssigned += count;
-                            _clusters[_source - 1] = source;
+                            for (int index = road; index >= 0; index = _parent[index]) AddFlow(index, count);
+                            AssignCommuters(destination, count, cost, bus: false);
+                            if (_workers == 0 || _jobsLeft == 0) return;
                         }
-                        else
-                        {
-                            target.Filled += count;
-                            _clusters[destination] = target;
-                            source = _clusters[_source - 1];
-                            source.Assigned += count;
-                            source.CommuteTotal += (long)cost * count;
-                            _clusters[_source - 1] = source;
-                            _result.FilledJobs += count;
-                        }
-                        if (_workers == 0 || _jobsLeft == 0) return;
+                        destination = target.NextAtRoad;
                     }
                 }
 
@@ -424,6 +431,31 @@ namespace XCity
                     if (nextCost <= MaxCommuteCost && (_seen[next] != _search || nextCost < _distance[next]))
                         Queue(next, nextCost, road);
                 }
+            }
+
+            private int UnfilledJobs(Cluster target) => target.Jobs - (_pass == 0 ? target.FirstFilled : target.Filled);
+
+            private void AssignCommuters(int destination, int count, int cost, bool bus)
+            {
+                _jobsLeft -= count;
+                _workers -= count;
+                Cluster target = _clusters[destination];
+                if (_pass == 0) target.FirstFilled += count;
+                else target.Filled += count;
+                if (bus) target.BusHired += count;
+                _clusters[destination] = target;
+
+                int sourceIndex = _source - 1;
+                Cluster source = _clusters[sourceIndex];
+                if (_pass == 0) source.FirstAssigned += count;
+                else
+                {
+                    source.Assigned += count;
+                    source.CommuteTotal += (long)cost * count;
+                    _result.FilledJobs += count;
+                }
+                if (bus) source.BusBoarded += count;
+                _clusters[sourceIndex] = source;
             }
 
             private int TravelCost(int road)
@@ -456,20 +488,23 @@ namespace XCity
                 int previous = home ? cluster.DistributedWorkers : cluster.DistributedJobs;
                 int next = previous + count;
                 int trips = (int)((long)next * assigned / total - (long)previous * assigned / total);
+                int carAssignments = assigned - (home ? cluster.BusBoarded : cluster.BusHired);
+                int carTrips = (int)((long)next * carAssignments / total - (long)previous * carAssignments / total);
                 if (home) cluster.DistributedWorkers = next == total ? 0 : next;
                 else cluster.DistributedJobs = next == total ? 0 : next;
                 _clusters[group] = cluster;
 
                 int localCost = 0;
-                for (int index = road; trips > 0 && index != cluster.Road; index = _localParent[index])
+                for (int index = road; carTrips > 0 && index != cluster.Road; index = _localParent[index])
                 {
-                    AddFlow(index, trips);
+                    AddFlow(index, carTrips);
                     localCost += TravelCost(index);
                 }
                 if (_pass == 0) return;
                 if (!home) _result.Employment[lot] = (byte)(trips * 100 / count);
                 else if (trips > 0)
-                    _result.Commute[lot] = (ushort)((cluster.CommuteTotal / cluster.Assigned + localCost) / RoadStepCost);
+                    _result.Commute[lot] = (ushort)((cluster.CommuteTotal + (long)localCost * carAssignments) /
+                        (cluster.Assigned * (long)RoadStepCost));
             }
 
             private static int Step(int direction) => direction switch { 0 => -GridSize, 1 => GridSize, 2 => -1, _ => 1 };
