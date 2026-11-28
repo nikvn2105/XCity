@@ -170,6 +170,17 @@ namespace XCity
         public static void BuildOverview(MeshBuilder builder, CityCell cell, int quarterTurns, Vector3 center)
         {
             builder.SetFrame(center + Vector3.up * CityChunkRenderer.BuildingBase, quarterTurns);
+            if (cell.Model == BuildingModel.WindPlant)
+            {
+                IndustrialMeshFactory.BuildWindTurbine(builder);
+                return;
+            }
+            if (ParkCatalog.IsLandmark(cell.Model))
+            {
+                builder.AddFlatQuad(-1.85f, -1.85f, 1.85f, 1.85f, 0.04f, LotGrass);
+                BuildLandmark(builder, cell.Model);
+                return;
+            }
             if (ParkCatalog.IsPark(cell.Model))
             {
                 builder.AddFlatQuad(-1.85f, -1.85f, 1.85f, 1.85f, 0.04f, LotGrass);
@@ -272,6 +283,15 @@ namespace XCity
                 case BuildingModel.Market:
                     BuildMarket(b, height, CatalogVariant(x, z), ref palette, ref detail);
                     break;
+                case BuildingModel.NightMarket:
+                    BuildMarket(b, height, CatalogVariant(x, z), ref palette, ref detail);
+                    // Alpha zero uses the existing day/night vertex emission.
+                    var lantern = new Color32(255, 166, 68, 0);
+                    for (int stall = -1; stall <= 1; stall++)
+                        b.AddBox(new Vector3(stall * 0.96f, 0.92f, 1.09f), new Vector3(0.19f, 0.16f, 0.18f), lantern, lantern);
+                    var neon = new Color32(242, 68, 120, 0);
+                    b.AddBox(new Vector3(0f, 1.55f, 0.69f), new Vector3(1.58f, 0.12f, 0.09f), neon, neon);
+                    break;
                 case BuildingModel.HighStreet:
                     BuildHighStreet(b, height, CatalogVariant(x, z), ref palette, ref detail);
                     break;
@@ -296,6 +316,17 @@ namespace XCity
                 case BuildingModel.LargePark:
                     BuildPark(b, cell.Model, CatalogVariant(x, z), Hash(x, z, 1283));
                     break;
+                case BuildingModel.BotanicalGarden:
+                    BuildGarden(b, Hash(x, z, 1283));
+                    break;
+                case BuildingModel.ClockTower:
+                case BuildingModel.CityTheatre:
+                case BuildingModel.HistoryMuseum:
+                    BuildLandmark(b, cell.Model);
+                    break;
+                case BuildingModel.RecyclingCentre:
+                    BuildRecyclingCentre(b);
+                    break;
                 case BuildingModel.Landfill:
                 case BuildingModel.Incinerator:
                     BuildGarbageFacility(b, cell.Model, CatalogVariant(x, z), ref palette, ref detail);
@@ -304,6 +335,89 @@ namespace XCity
                 case BuildingModel.SewagePlant:
                     BuildUtility(b, cell.Model, height, CatalogVariant(x, z), ref palette, ref detail);
                     break;
+            }
+        }
+
+        private static void BuildGarden(MeshBuilder b, uint seed)
+        {
+            var gravel = new Color32(196, 177, 134, 255);
+            var hedge = new Color32(73, 128, 68, 255);
+            var blossom = new Color32(211, 109, 131, 255);
+            b.AddFlatQuad(-0.38f, -1.72f, 0.38f, 1.72f, 0.05f, gravel);
+            b.AddFlatQuad(-1.54f, -0.25f, 1.54f, 0.25f, 0.051f, gravel);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                b.AddBox(new Vector3(side * 1.38f, 0.21f, 0f), new Vector3(0.30f, 0.36f, 2.77f), hedge, hedge);
+                b.AddCylinder(new Vector3(side * 0.84f, 0.05f, 0.82f), 0.50f, 0.44f, 0.24f, 8, gravel, true, blossom);
+                TreeMeshFactory.AddStreetTree(b, new Vector3(side * 0.76f, 0.06f, -0.98f), 0.56f, seed + (uint)(side + 1));
+                AddParkBench(b, side * 0.9f, 1.45f, ConcreteLight);
+            }
+        }
+
+        private static void BuildLandmark(MeshBuilder b, BuildingModel model)
+        {
+            var limestone = new Color32(220, 205, 172, 255);
+            var bronze = new Color32(121, 89, 65, 255);
+            var roof = new Color32(72, 114, 129, 255);
+            b.AddBox(new Vector3(0f, 0.10f, 0f), new Vector3(3.40f, 0.14f, 3.34f), ConcreteLight, limestone);
+
+            switch (model)
+            {
+                case BuildingModel.ClockTower:
+                    b.AddBox(new Vector3(0f, 1.85f, 0f), new Vector3(1.17f, 3.42f, 1.17f), limestone, limestone);
+                    b.AddBox(new Vector3(0f, 3.47f, 0f), new Vector3(1.40f, 0.91f, 1.40f), bronze, limestone);
+                    AddHipRoof(b, new Vector3(0f, 3.92f, 0f), 1.59f, 1.59f, 0.76f, roof);
+                    var face = new Vector3(0f, 3.46f, 0.703f);
+                    for (int i = 0; i < 12; i++)
+                    {
+                        float a = i * Mathf.PI / 6f, next = (i + 1) * Mathf.PI / 6f;
+                        b.AddTriangle(face, face + new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0f) * 0.34f,
+                            face + new Vector3(Mathf.Cos(next), Mathf.Sin(next), 0f) * 0.34f, Vector3.forward, limestone);
+                    }
+                    b.AddBox(face + new Vector3(0f, 0.10f, 0.012f), new Vector3(0.031f, 0.22f, 0.019f), bronze, bronze);
+                    b.AddBox(face + new Vector3(0.075f, 0f, 0.013f), new Vector3(0.16f, 0.034f, 0.019f), bronze, bronze);
+                    break;
+                case BuildingModel.CityTheatre:
+                    b.AddBox(new Vector3(0f, 1.02f, -0.08f), new Vector3(2.97f, 1.70f, 2.36f), limestone, limestone);
+                    b.AddBox(new Vector3(0f, 0.91f, 1.10f), new Vector3(1.92f, 1.35f, 0.06f), WindowGlass, WindowGlass,
+                        wallSurface: BuildingSurface.Glazing);
+                    for (int i = 0; i < 8; i++)
+                    {
+                        Vector3 a = Arch(i), c = Arch(i + 1), span = Vector3.back * 2.65f;
+                        b.AddQuad(a, a + span, c + span, c, Vector3.up, roof);
+                        b.AddQuad(new Vector3(a.x, 1.87f, a.z), a, c, new Vector3(c.x, 1.87f, c.z), Vector3.forward, bronze);
+                        b.AddQuad(new Vector3(a.x, 1.87f, a.z) + span, a + span, c + span,
+                            new Vector3(c.x, 1.87f, c.z) + span, Vector3.back, bronze);
+                    }
+                    break;
+                case BuildingModel.HistoryMuseum:
+                    b.AddBox(new Vector3(0f, 1.29f, -0.35f), new Vector3(2.89f, 2.22f, 1.91f), limestone, limestone);
+                    b.AddBox(new Vector3(0f, 2.33f, 0.92f), new Vector3(3.17f, 0.24f, 0.80f), limestone, bronze);
+                    b.AddGableRoof(new Vector3(0f, 2.46f, -0.06f), 3.23f, 2.76f, 0.58f, 0.04f, roof, limestone);
+                    for (int column = 0; column < 4; column++)
+                        b.AddCylinder(new Vector3((column - 1.5f) * 0.77f, 0.17f, 1.19f), 0.15f, 0.11f,
+                            2.04f, 8, limestone, true, limestone);
+                    break;
+            }
+
+            Vector3 Arch(int i)
+            {
+                float t = i / 8f;
+                return new Vector3(3.30f * (t - 0.5f), 1.91f + Mathf.Sin(t * Mathf.PI) * 0.87f, 1.21f);
+            }
+        }
+
+        private static void BuildRecyclingCentre(MeshBuilder b)
+        {
+            var steel = new Color32(109, 137, 142, 255);
+            var teal = new Color32(56, 136, 112, 255);
+            b.AddBox(new Vector3(0f, 0.96f, -0.45f), new Vector3(2.96f, 1.84f, 2.39f), steel, steel);
+            b.AddGableRoof(new Vector3(0f, 1.87f, -0.45f), 3.16f, 2.55f, 0.66f, 0.08f, teal, steel);
+            for (int bay = -1; bay <= 1; bay++)
+            {
+                float x = bay * 0.90f;
+                b.AddBox(new Vector3(x, 0.59f, 0.75f), new Vector3(0.70f, 1.04f, 0.05f), LotAsphalt, steel);
+                b.AddBox(new Vector3(x, 0.30f, 1.27f), new Vector3(0.58f, 0.53f, 0.68f), teal, steel);
             }
         }
 

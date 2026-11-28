@@ -158,7 +158,7 @@ namespace XCity.Tests
             int a = PlaceStop(city, x, z + 1), b = PlaceStop(city, x, z + 7), c = PlaceStop(city, x, z + 15);
             Assert.True(city.TryCreateBusRoute(new[] { c, a, b }));
             var current = city.CreateSnapshot();
-            Assert.Equal(19, current.schemaVersion);
+            Assert.Equal(CitySimulation.CurrentSchemaVersion, current.schemaVersion);
             Assert.True(CitySimulation.TryRestore(current, out var restored));
             var route = Assert.Single(restored.BusRoutes);
             Assert.Equal(new[] { c, a, b }, route.Stops);

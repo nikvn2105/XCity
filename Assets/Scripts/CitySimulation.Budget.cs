@@ -98,7 +98,7 @@ namespace XCity
         }
 
         internal static BudgetService? ServiceOf(BuildingModel model) => GarbageCatalog.IsFacility(model)
-            ? BudgetService.Garbage : ServiceCatalog.Get(model).Coverage switch
+            ? BudgetService.Garbage : ParkCatalog.IsPark(model) ? null : ServiceCatalog.Get(model).Coverage switch
         {
             ServiceCoverage.Education => BudgetService.Education,
             ServiceCoverage.Health => BudgetService.Health,

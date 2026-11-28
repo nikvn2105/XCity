@@ -21,6 +21,7 @@ namespace XCity
             BuildingModel.PrimarySchool => (ServiceCoverage.Education, 10),
             BuildingModel.HighSchool => (ServiceCoverage.Education, 14),
             BuildingModel.University => (ServiceCoverage.Education, 20),
+            BuildingModel.HistoryMuseum => (ServiceCoverage.Education, 8),
             BuildingModel.PoliceStation => (ServiceCoverage.Police, 14),
             BuildingModel.Hospital => (ServiceCoverage.Health, 18),
             BuildingModel.FireStation => (ServiceCoverage.Fire, 14),
@@ -36,7 +37,7 @@ namespace XCity
             if (cell.Level == 0) return 0;
             return cell.Model switch
             {
-                BuildingModel.Market => 6,
+                BuildingModel.Market or BuildingModel.NightMarket => 6,
                 BuildingModel.HighStreet => 10,
                 BuildingModel.Office => 12,
                 BuildingModel.ShoppingMall => 24,
@@ -44,8 +45,8 @@ namespace XCity
                 BuildingModel.Workshop => 10,
                 BuildingModel.Warehouse => 12,
                 BuildingModel.Factory => 20,
-                BuildingModel.SmallPark or BuildingModel.Plaza or BuildingModel.LargePark or
-                BuildingModel.Landfill or BuildingModel.Incinerator or BuildingModel.BusStop => 0,
+                _ when ParkCatalog.IsPark(cell.Model) || GarbageCatalog.IsFacility(cell.Model) => 0,
+                BuildingModel.BusStop => 0,
                 _ => cell.Type switch
                 {
                     CellType.Commercial => 8,
@@ -236,10 +237,11 @@ namespace XCity
                 BuildingModel model = _cells[x, z].Model;
                 var (coverage, baseRadius) = ServiceCatalog.Get(model);
                 int radius = FundedRadius(model, baseRadius);
-                if (coverage == ServiceCoverage.None || !_powered[index] || _cells[x, z].Level == 0) continue;
+                bool park = ParkCatalog.IsPark(model);
+                if (coverage == ServiceCoverage.None || (!park && !_powered[index]) || _cells[x, z].Level == 0) continue;
                 int minX = Math.Max(0, x - radius), maxX = Math.Min(GridSize - 1, x + radius);
                 int minZ = Math.Max(0, z - radius), maxZ = Math.Min(GridSize - 1, z + radius);
-                bool school = coverage == ServiceCoverage.Education;
+                bool school = coverage == ServiceCoverage.Education && !park;
                 _schoolCandidates.Clear();
                 for (int cx = minX; cx <= maxX; cx++)
                 for (int cz = minZ; cz <= maxZ; cz++)
