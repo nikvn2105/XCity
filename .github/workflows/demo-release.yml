@@ -69,6 +69,11 @@ jobs:
           lfs: true
       - name: Stamp the build label
         run: echo "${GITHUB_REF_NAME#v0.1.0-} · ${GITHUB_SHA::7}" > Assets/Resources/XCityBuild.txt
+      # Same keystore for every demo, so a new APK installs over the old one (and keeps saves).
+      # versionCode = demo number, so Android accepts each new demo as an update.
+      - name: Android version code
+        id: android
+        run: echo "code=${GITHUB_REF_NAME##*-demo.}" >> "$GITHUB_OUTPUT"
       - uses: game-ci/unity-builder@v4
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -78,6 +83,12 @@ jobs:
         with:
           unityVersion: 2022.3.47f1
           targetPlatform: Android
+          androidVersionCode: ${{ steps.android.outputs.code }}
+          androidKeystoreName: xcity-demo.keystore
+          androidKeystoreBase64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          androidKeystorePass: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          androidKeyaliasName: ${{ secrets.ANDROID_KEYALIAS_NAME }}
+          androidKeyaliasPass: ${{ secrets.ANDROID_KEYALIAS_PASS }}
           androidExportType: androidPackage
           buildName: XCity
           buildsPath: build

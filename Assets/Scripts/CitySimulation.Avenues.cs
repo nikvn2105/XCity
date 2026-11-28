@@ -57,8 +57,8 @@ namespace XCity
             cost = 0;
             if (!IsInBounds(x, z) || !WorldTerrain.IsLand(x, z)) return false;
             CityCell cell = _cells[x, z];
-            if (cell.IsBridge || WorldTerrain.IsSlope(x, z) ||
-                (cell.Type != CellType.Empty && cell.Type != CellType.Road)) return false;
+            // Slopes are fine (like any road); sloped tiles just draw as single avenues (IsFlatAvenue).
+            if (cell.IsBridge || (cell.Type != CellType.Empty && cell.Type != CellType.Road)) return false;
             if (cell.Type == CellType.Road && cell.RoadType == RoadType.Avenue) return true;
             return TryQuoteCell(x, z, CellType.Road, BuildingModel.Default, out cost, out _, roadType: RoadType.Avenue);
         }
