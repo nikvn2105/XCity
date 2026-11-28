@@ -142,3 +142,4 @@ crashlytics-build.properties
 /Tests/**/[Oo]bj/
 !/Tests/**/*.csproj
 Assets/Resources/XCityBuild.txt*
+xcity-demo.keystore
