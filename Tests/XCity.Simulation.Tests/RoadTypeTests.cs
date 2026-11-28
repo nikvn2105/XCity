@@ -90,7 +90,7 @@ namespace XCity.Tests
         }
 
         [Fact]
-        public void WideAvenue_RejectsSlopeInCompanionRow()
+        public void WideAvenue_BuildsAcrossASlope()
         {
             var city = new CitySimulation();
             var (x, z) = Inland();
@@ -99,10 +99,8 @@ namespace XCity.Tests
                 Assert.True(city.TryTerraform(new[] { (x, z + 2) }, TerrainTool.Raise));
                 Assert.False(WorldTerrain.IsSlope(x, z));
                 Assert.True(WorldTerrain.IsSlope(x, z + 1));
-                int money = city.Money;
-                Assert.False(city.TryBuildRoad(new[] { (x, z), (x + 1, z) }, RoadType.Avenue));
-                Assert.Equal(money, city.Money);
-                Assert.Empty(city.OccupiedIndices);
+                Assert.True(city.TryBuildRoad(new[] { (x, z), (x + 1, z) }, RoadType.Avenue));
+                Assert.Equal(RoadType.Avenue, city.GetCell(x, z + 1).RoadType); // Twin row lies on the slope.
             }
             finally { WorldTerrain.Use(MapSpec.Classic); }
         }

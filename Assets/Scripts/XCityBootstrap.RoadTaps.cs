@@ -242,9 +242,13 @@ namespace XCity
 
             _roadGuideBuilder.Clear();
             int anchor = alongX ? cell.x : cell.y;
+            // An avenue also lays the next row (z+1) or column (x+1), so it gets a second, parallel guide there.
+            int rows = _activeRoadType == RoadType.Avenue && !_curveRoads ? 2 : 1;
+            for (int row = 0; row < rows; row++)
             for (int i = Mathf.Max(0, anchor - RoadGuideCells); i <= Mathf.Min(GridSize - 1, anchor + RoadGuideCells); i++)
             {
-                int x = alongX ? i : cell.x, z = alongX ? cell.y : i;
+                int x = alongX ? i : cell.x + row, z = alongX ? cell.y + row : i;
+                if (x >= GridSize || z >= GridSize) continue;
                 if (!WorldTerrain.IsLand(x, z)) continue;
                 TerrainPatch surface = WorldTerrain.GetSurface(x, z);
                 if (alongX) Strip(0f, 0.46f, 1f, 0.54f);
