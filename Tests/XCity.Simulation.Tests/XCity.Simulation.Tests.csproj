@@ -28,6 +28,7 @@
     <Compile Include="../../Assets/Scripts/RoadCatalog.cs" Link="Simulation/RoadCatalog.cs" />
     <Compile Include="../../Assets/Scripts/VehicleLaneRules.cs" Link="Simulation/VehicleLaneRules.cs" />
     <Compile Include="../../Assets/Scripts/WorldTerrain.cs" Link="Simulation/WorldTerrain.cs" />
+    <Compile Include="../../Assets/Scripts/FreshWaterGeometry.cs" Link="Simulation/FreshWaterGeometry.cs" />
     <Compile Include="../../Assets/Scripts/MapGenerator.cs" Link="Simulation/MapGenerator.cs" />
     <Compile Include="../../Assets/Scripts/MapGenerator.Water.cs" Link="Simulation/MapGenerator.Water.cs" />
     <Compile Include="../../Assets/Scripts/MapGenerator.Terraces.cs" Link="Simulation/MapGenerator.Terraces.cs" />

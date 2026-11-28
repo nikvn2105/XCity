@@ -115,7 +115,11 @@ namespace XCity
         }
 
         public void AddTriangle(Vector3 a, Vector3 b, Vector3 c, Vector3 outward, Color32 color,
-            BuildingSurface surface = BuildingSurface.Plain)
+            BuildingSurface surface = BuildingSurface.Plain) =>
+            AddTriangleColors(a, b, c, color, color, color, outward, surface);
+
+        internal void AddTriangleColors(Vector3 a, Vector3 b, Vector3 c, Color32 ca, Color32 cb, Color32 cc,
+            Vector3 outward, BuildingSurface surface = BuildingSurface.Plain)
         {
             Vector3 pa = TransformPoint(a);
             Vector3 pb = TransformPoint(b);
@@ -128,6 +132,9 @@ namespace XCity
                 Vector3 tmp = pb;
                 pb = pc;
                 pc = tmp;
+                Color32 swapped = cb;
+                cb = cc;
+                cc = swapped;
                 n = -n;
             }
 
@@ -139,9 +146,9 @@ namespace XCity
             _normals.Add(normal);
             _normals.Add(normal);
             _normals.Add(normal);
-            _colors.Add(color);
-            _colors.Add(color);
-            _colors.Add(color);
+            _colors.Add(ca);
+            _colors.Add(cb);
+            _colors.Add(cc);
             AddSurfaceVertices(surface, 3);
             _triangles.Add(index);
             _triangles.Add(index + 1);
