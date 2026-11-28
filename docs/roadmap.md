@@ -25,12 +25,12 @@ Mods, multiplayer, asset editor, PC-size maps, App Store submission.
 | 0 | Lock the foundation | Merge drag preview + camera gestures, test on iPhone, fix bugs | S | No crash, no major bug on device | Done |
 | 1 | UI system | Compact info bar, tool icons, building cards (cost, upkeep, radius, lock), toasts separate from hints, one theme and type scale, 44 pt touch targets, **multiple save slots**, finished tutorial | M | A first-time player plays 15 minutes unaided | Done; logo, app icon and opening animation added. Needs a first-time play test |
 | 2 | Gameplay depth | **Per-zone taxes**, budget panel and service funding, **land value**, **low/medium/high density zoning**, parks, garbage, economy balance (`docs/economy-report.md`) | L | A 10,000-person city has real choices and trade-offs | Done in simulation (a scripted city reaches 10,900 people solvent); needs play testing on device |
-| 3 | Terrain and maps (next) | Height, hills, **rivers and ponds**, several maps to choose from for a new game | L | Each map plays differently |
-| 4 | Roads, generation 2 | **Curved roads**, road types (small, large, highway, one-way), intersections. Roads move from the cell grid to a graph; the grid stays for zoning. Save migration | XL | Curved roads can be drawn and zoned along; old saves still load |
-| 5 | Real traffic | Congestion slows trips, **buses** with lines and stops, then metro or train, cargo | L | Traffic jams are a problem the player solves |
-| 6 | Districts and policies | Districts, per-district policies, statistics and graphs, citizen age and education | M | A 50,000+ city is manageable |
-| 7 | Content and feel | Post Processing (prompt ready), weather, audio, **many more building types**, events and disasters | L, in batches | Long sessions stay interesting |
-| 8 | Polish for sideloading | Performance on iPhone 11, crash logging, optional English | M | Stable on iPhone 11 |
+| 3 | Terrain and maps | Height, hills, **rivers and ponds**, several maps to choose from for a new game | L | Each map plays differently | Done: 3 map styles + seed, rivers/lakes, 3-tile slopes, terrain tool, river pollution |
+| 4 | Roads, generation 2 | **Curved roads**, road types (small, large, highway, one-way), intersections. Roads move from the cell grid to a graph; the grid stays for zoning. Save migration | XL | Curved roads can be drawn and zoned along; old saves still load | Done: 4 road types, two-tile avenues, three-tap curves laid on the grid. Highways deferred |
+| 5 | Real traffic (now) | Congestion slows trips, **buses** with lines and stops, then metro or train, cargo | L | Traffic jams are a problem the player solves | 5a per-tile traffic + overlay, 5b buses done; 5c cargo in progress; 5d metro later |
+| 6 | Districts and policies | Districts, per-district policies, statistics and graphs, citizen age and education | M | A 50,000+ city is manageable | Design draft: `docs/phase6-districts.md` |
+| 7 | Content and feel | Post Processing (prompt ready), weather, audio, **many more building types**, events and disasters | L, in batches | Long sessions stay interesting | Started: 7 new buildings, building variety, new water/sky, moonlight + lamp pools |
+| 8 | Polish for sideloading | Performance on iPhone 11, crash logging, optional English | M | Stable on iPhone 11 | Crash log done; performance not yet measured on device |
 
 ## Why this order
 - UI (1) before gameplay (2): every new feature needs screen space and a consistent pattern.
