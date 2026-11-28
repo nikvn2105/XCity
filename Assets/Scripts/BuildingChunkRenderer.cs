@@ -98,7 +98,8 @@ namespace XCity
         {
             // A harbor faces water rather than its access road.
             if (cell.Model == BuildingModel.Harbor || !_city.RoadCurves.TryFacing(x, z, out var facing)) return;
-            mesh.FitRoadFacing(start, center, quarterTurns, facing, _cellSize * 0.49f);
+            float width = WorldTerrain.IsSlope(x, z) ? CityChunkRenderer.SlopeFoundationWidth : 0.98f;
+            mesh.FitRoadFacing(start, center, quarterTurns, facing, _cellSize * width * 0.5f);
         }
 
         private void AddChunk(int x, int z)
