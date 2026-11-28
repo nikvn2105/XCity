@@ -48,7 +48,14 @@ namespace XCity
         Landfill,
         Incinerator,
         GasPlant,
-        BusStop
+        BusStop,
+        BotanicalGarden,
+        ClockTower,
+        CityTheatre,
+        HistoryMuseum,
+        WindPlant,
+        RecyclingCentre,
+        NightMarket
     }
 
     public enum Density
@@ -92,6 +99,7 @@ namespace XCity
                 BuildingModel.Office => (CellType.Commercial, "Văn phòng", 90, 4.2f, 0),
                 BuildingModel.OfficeTower => (CellType.Commercial, "Tháp văn phòng", 200, 7.2f, 0),
                 BuildingModel.Market => (CellType.Commercial, "Chợ khu phố", 60, 2.3f, 0),
+                BuildingModel.NightMarket => (CellType.Commercial, UiText.NightMarket, 60, 2.3f, 0),
                 BuildingModel.ShoppingMall => (CellType.Commercial, "Trung tâm thương mại", 240, 4.5f, 0),
                 BuildingModel.HighStreet => (CellType.Commercial, "Phố cửa hàng", 95, 3.2f, 0),
                 BuildingModel.PoliceStation => (CellType.CivicService, "Sở cảnh sát", 900, 3.6f, 0),
@@ -103,11 +111,12 @@ namespace XCity
                 BuildingModel.PolicePost => (CellType.CivicService, "Đồn cảnh sát nhỏ", 400, 2.6f, 0),
                 BuildingModel.Clinic => (CellType.CivicService, "Phòng khám", 700, 2.8f, 0),
                 BuildingModel.FireStationSmall => (CellType.CivicService, "Trạm cứu hỏa nhỏ", 500, 2.8f, 0),
-                BuildingModel.SmallPark or BuildingModel.Plaza or BuildingModel.LargePark => ParkCatalog.Building(model),
-                BuildingModel.Landfill or BuildingModel.Incinerator => GarbageCatalog.Building(model),
+                _ when ParkCatalog.IsPark(model) => ParkCatalog.Building(model),
+                _ when GarbageCatalog.IsFacility(model) => GarbageCatalog.Building(model),
                 BuildingModel.GasPlant => (CellType.PowerPlant, "Nhà máy điện khí", CitySimulation.GasPlantCost,
                     CitySimulation.PowerPlantHeight, 0),
                 BuildingModel.BusStop => (CellType.CivicService, UiText.BusStop, CitySimulation.BusStopCost, 0.8f, 0),
+                BuildingModel.WindPlant => (CellType.PowerPlant, UiText.WindPlant, 4500, CitySimulation.PowerPlantHeight, 0),
                 _ => default
             };
 
@@ -128,8 +137,8 @@ namespace XCity
             BuildingModel.PolicePost => 16,
             BuildingModel.Clinic => 28,
             BuildingModel.FireStationSmall => 20,
-            BuildingModel.SmallPark or BuildingModel.Plaza or BuildingModel.LargePark => ParkCatalog.Get(model).Upkeep,
-            BuildingModel.Landfill or BuildingModel.Incinerator => GarbageCatalog.Get(model).Upkeep,
+            _ when ParkCatalog.IsPark(model) => ParkCatalog.Get(model).Upkeep,
+            _ when GarbageCatalog.IsFacility(model) => GarbageCatalog.Get(model).Upkeep,
             _ => Get(model).Seats / 15
         };
 
@@ -140,8 +149,9 @@ namespace XCity
             BuildingModel.PoliceStation or BuildingModel.HighSchool or BuildingModel.Hospital or BuildingModel.FireStation or BuildingModel.GasPlant or
                 BuildingModel.Harbor => 2000,
             BuildingModel.University or BuildingModel.OfficeTower or BuildingModel.ShoppingMall => 5000,
-            BuildingModel.SmallPark or BuildingModel.Plaza or BuildingModel.LargePark => ParkCatalog.Get(model).UnlockPopulation,
-            BuildingModel.Landfill or BuildingModel.Incinerator => GarbageCatalog.Get(model).Unlock,
+            BuildingModel.WindPlant or BuildingModel.NightMarket => 3000,
+            _ when ParkCatalog.IsPark(model) => ParkCatalog.Get(model).UnlockPopulation,
+            _ when GarbageCatalog.IsFacility(model) => GarbageCatalog.Get(model).Unlock,
             _ => 0
         };
 
@@ -222,11 +232,19 @@ namespace XCity
         public const int GasPlantCapacity = 250;
         internal const int GasPlantUpkeep = 300;
 
-        public static int PowerCapacity(BuildingModel model) =>
-            model == BuildingModel.GasPlant ? GasPlantCapacity : PowerPlantCapacity;
+        public static int PowerCapacity(BuildingModel model) => model switch
+        {
+            BuildingModel.GasPlant => GasPlantCapacity,
+            BuildingModel.WindPlant => 120,
+            _ => PowerPlantCapacity
+        };
 
-        internal static int PowerUpkeep(BuildingModel model) =>
-            model == BuildingModel.GasPlant ? GasPlantUpkeep : PowerPlantUpkeep;
+        internal static int PowerUpkeep(BuildingModel model) => model switch
+        {
+            BuildingModel.GasPlant => GasPlantUpkeep,
+            BuildingModel.WindPlant => 120,
+            _ => PowerPlantUpkeep
+        };
         public const int ResidentsPerLevel = 12;
         private const int MaxResidentialLevel = 3;
         internal const int PowerPlantUpkeep = 90;
@@ -234,7 +252,10 @@ namespace XCity
         internal const float PowerPlantHeight = 3.2f;
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
-        internal const int CurrentSchemaVersion = 19;
+        internal const int CurrentSchemaVersion = 20;
+        private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
+
+        internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
         public const int UtilityCapacity = 80; // raised from 40 in phase 2e: water was the upgrade bottleneck
         // Fixed grid-sized buffers so a power refresh after every build allocates nothing.
         private readonly bool[] _powered = new bool[GridSize * GridSize];
@@ -312,6 +333,11 @@ namespace XCity
             if (type == CellType.Empty) _occupied.Remove(index);
             else _occupied.Add(index);
             CityCell current = _cells[x, z];
+            if (previous.Model != current.Model)
+            {
+                if (ParkCatalog.IsLandmark(previous.Model)) _builtLandmarks.Remove(previous.Model);
+                if (ParkCatalog.IsLandmark(current.Model)) _builtLandmarks.Add(current.Model);
+            }
             if (BuildingCatalog.IsPublicService(type) && current.Model != BuildingModel.BusStop) _serviceCells.Add(index);
             else _serviceCells.Remove(index);
             TrackBusAccess(type, previous, current);
@@ -335,7 +361,7 @@ namespace XCity
                 _cellComponent[index] = 0;
             }
 
-            if (consumes != usedPower || source != previousSource)
+            if (consumes != usedPower || source != previousSource || (source == 1 && current.Model != previous.Model))
                 _powerDirty = true;
             InvalidateTraffic();
             if (_coverageChangedByGrowth ||
@@ -495,6 +521,7 @@ namespace XCity
             if (model == BuildingModel.Default ? BuildingCatalog.IsPublicService(type) : option.Cost == 0 || option.Type != type)
                 return false;
             if (type != CellType.Empty && BuildingCatalog.UnlockPopulation(model) > PeakPopulation) return false;
+            if (IsLandmarkBuilt(model)) return false;
             if (type == CellType.Road && !RoadCatalog.IsValid(roadType, exit)) return false;
             if (cell.Type == type && cell.Model == model &&
                 (type != CellType.Road || (cell.RoadType == roadType && cell.OneWayExit == exit))) return false;
@@ -645,6 +672,7 @@ namespace XCity
                         int taxable = 15 * cell.Level * EmploymentAt(x, z) / 100;
                         if (cell.Type == CellType.Commercial) taxable = taxable * LandValueTaxPercent(x, z) / 100;
                         if (NeedsGarbageCollection(x, z)) taxable = taxable * 80 / 100;
+                        if (cell.Model == BuildingModel.NightMarket) taxable = taxable * 120 / 100;
                         if (cell.Type == CellType.Commercial) commercialBase += taxable;
                         else industrialBase += taxable;
                     }
@@ -762,6 +790,7 @@ namespace XCity
                         restored.DroppedCellsOnLoad++;
                         continue;
                     }
+                    if (restored.IsLandmarkBuilt(cell.Model)) return false;
                     restored._cells[x, z] = cell;
                     restored.TrackCell(x, z, cell.Type);
                     if (cell.Type == CellType.Residential) restored.Population += BuildingCatalog.Residents(cell);
@@ -813,7 +842,8 @@ namespace XCity
             if (cell.Model != BuildingModel.Default)
             {
                 var option = BuildingCatalog.Get(cell.Model);
-                int modelVersion = cell.Model == BuildingModel.BusStop ? 19 : cell.Model == BuildingModel.GasPlant ? 15 :
+                int modelVersion = cell.Model >= BuildingModel.BotanicalGarden ? 20 :
+                    cell.Model == BuildingModel.BusStop ? 19 : cell.Model == BuildingModel.GasPlant ? 15 :
                     GarbageCatalog.IsFacility(cell.Model) ? 13 : ParkCatalog.IsPark(cell.Model) ? 12 : cell.Model >= BuildingModel.PolicePost ? 10 : cell.Model >= BuildingModel.WaterPump ? 8 :
                     cell.Model == BuildingModel.Harbor ? 7 :
                     cell.Model >= BuildingModel.HighStreet ? 5 : 4;
@@ -868,7 +898,7 @@ namespace XCity
                 if (_powered[index] != powered && _serviceCells.Contains(index))
                 {
                     _coverageDirty = true;
-                    if (_cells[index / GridSize, index % GridSize].Model == BuildingModel.Incinerator) _garbageDirty = true;
+                    if (GarbageCatalog.NeedsPower(_cells[index / GridSize, index % GridSize].Model)) _garbageDirty = true;
                 }
                 _powered[index] = powered;
             }

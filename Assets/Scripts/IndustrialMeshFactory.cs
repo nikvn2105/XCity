@@ -105,6 +105,7 @@ namespace XCity
             if (cell.Type == CellType.PowerPlant)
             {
                 if (cell.Model == BuildingModel.GasPlant) BuildGasPlant(b);
+                else if (cell.Model == BuildingModel.WindPlant) BuildWindTurbine(b);
                 else BuildPowerPlant(b);
                 return;
             }
@@ -151,6 +152,12 @@ namespace XCity
             out Vector3 worldPos, out bool isCoolingSteam)
         {
             Vector3 localOffset;
+            if (cell.Model == BuildingModel.WindPlant)
+            {
+                worldPos = default;
+                isCoolingSteam = false;
+                return false;
+            }
             if (cell.Type == CellType.PowerPlant && cell.Model == BuildingModel.GasPlant)
             {
                 localOffset = new Vector3(-1.05f, GasStackHeight + 0.04f, -0.95f);
@@ -633,6 +640,29 @@ namespace XCity
         private const float GasStackHeight = 3.6f;
 
         // Combined-cycle gas plant: long turbine hall, two slim exhaust stacks, gas tanks and a switchyard.
+        internal static void BuildWindTurbine(MeshBuilder b)
+        {
+            var steel = new Color32(202, 218, 219, 255);
+            var trim = new Color32(77, 143, 151, 255);
+            b.AddCylinder(new Vector3(0f, 0.04f, 0f), 0.58f, 0.50f, 0.20f, 8, trim, true, trim);
+            b.AddCylinder(new Vector3(0f, 0.24f, 0f), 0.22f, 0.11f, 2.65f, 8, steel, true, steel);
+            b.AddBox(new Vector3(0f, 2.86f, 0f), new Vector3(0.38f, 0.30f, 0.69f), steel, trim);
+            var hub = new Vector3(0f, 2.86f, 0.42f);
+            b.AddBox(hub, new Vector3(0.25f, 0.25f, 0.19f), trim, steel);
+            for (int blade = 0; blade < 3; blade++)
+            {
+                float angle = (0.16f + blade * 2f / 3f) * Mathf.PI;
+                Vector3 radial = new Vector3(Mathf.Sin(angle), Mathf.Cos(angle), 0f);
+                Vector3 side = new Vector3(radial.y, -radial.x, 0f);
+                Vector3 root = hub + radial * 0.12f;
+                Vector3 tip = hub + radial * 1.41f;
+                Vector3 leading = root + side * 0.10f, trailing = root - side * 0.08f;
+                Vector3 swept = tip - side * 0.12f;
+                b.AddTriangle(leading, swept, trailing, Vector3.forward, steel);
+                b.AddTriangle(leading, trailing, swept, Vector3.back, steel);
+            }
+        }
+
         private static void BuildGasPlant(MeshBuilder b)
         {
             const float baseY = 0.04f;

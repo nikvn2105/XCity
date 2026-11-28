@@ -36,6 +36,17 @@ namespace XCity
         public const string Garbage = "Rác thải";
         public const string Landfill = "Bãi rác";
         public const string Incinerator = "Lò đốt rác";
+        public const string BotanicalGarden = "Vườn cây cảnh";
+        public const string ClockTower = "Tháp đồng hồ";
+        public const string CityTheatre = "Nhà hát thành phố";
+        public const string HistoryMuseum = "Bảo tàng lịch sử";
+        public const string WindPlant = "Nhà máy điện gió";
+        public const string RecyclingCentre = "Trạm tái chế";
+        public const string NightMarket = "Chợ đêm";
+        public const string LandmarkBuilt = "Đã xây";
+        public const string NightMarketTax = "Thuế thương mại +20%";
+        public const string CleanPower = "Không ô nhiễm";
+        public const string RecyclingPollution = "½ ô nhiễm lò đốt";
         public const string MissingGarbage = "Thiếu thu gom rác";
         public static string GarbageCapacity(int capacity) => $"Công suất {capacity:N0}/lượt";
         public static string GarbageCollection(int used, int capacity) => $"Thu gom {used:N0}/{capacity:N0}";
@@ -303,6 +314,12 @@ namespace XCity
             BuildingModel.WaterPump => "Trạm bơm",
             BuildingModel.SewagePlant => "Nước thải",
             BuildingModel.Workshop => "Xưởng",
+            BuildingModel.BotanicalGarden => "Vườn cảnh",
+            BuildingModel.ClockTower => "Tháp đồng hồ",
+            BuildingModel.CityTheatre => "Nhà hát",
+            BuildingModel.HistoryMuseum => "Bảo tàng",
+            BuildingModel.WindPlant => "Điện gió",
+            BuildingModel.RecyclingCentre => "Tái chế",
             _ => name
         };
     }
