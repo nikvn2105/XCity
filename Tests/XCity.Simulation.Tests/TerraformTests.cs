@@ -35,20 +35,23 @@ namespace XCity.Tests
         {
             var city = new CitySimulation();
             var (x, z) = WorldTerrain.Start;
-            Assert.True(city.TrySetCell(x + 2, z, CellType.Residential));
+            Assert.True(city.TrySetCell(x + 1, z, CellType.Residential));
             Assert.True(city.TrySetCell(x, z + 5, CellType.Road));
             var bank = (from bx in Enumerable.Range(1, CitySimulation.GridSize - 2)
                         from bz in Enumerable.Range(1, CitySimulation.GridSize - 2)
                         where WorldTerrain.IsLand(bx, bz) && !WorldTerrain.IsLand(bx - 1, bz)
                         select (bx, bz)).First();
             int money = city.Money;
-            Assert.False(city.TryTerraform(new[] { (x + 2, z) }, TerrainTool.Raise));
+            Assert.False(city.TryTerraform(new[] { (x + 1, z) }, TerrainTool.Raise));
             Assert.False(city.TryTerraform(new[] { (x, z + 5) }, TerrainTool.Raise));
-            Assert.False(city.TryTerraform(new[] { (x, z) }, TerrainTool.Raise));
             Assert.False(city.TryTerraform(new[] { bank }, TerrainTool.Raise));
             Assert.False(city.TryTerraform(new[] { (bank.bx - 1, bank.bz) }, TerrainTool.Raise));
             Assert.Equal(money, city.Money);
-            Assert.False(WorldTerrain.IsSlope(x + 2, z));
+            Assert.True(city.TryTerraform(new[] { (x, z) }, TerrainTool.Raise));
+            Assert.InRange(WorldTerrain.SlopeRise(x + 1, z), 0.001f, CitySimulation.MaxLotSlopeRise);
+            Assert.False(city.TryTerraform(new[] { (x, z) }, TerrainTool.Raise));
+            Assert.Equal(CellType.Residential, city.GetCell(x + 1, z).Type);
+            Assert.Equal(1, WorldTerrain.Tier(x, z));
         }
 
         [Fact]

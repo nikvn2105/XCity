@@ -11,7 +11,7 @@ namespace XCity
         public const string LevelTerrainHint = "Kéo để san theo tầng của ô đầu tiên";
         public static string TerraformPrice(int price) => $"Chi phí: ${price:N0}/ô/tầng";
 
-        public const string SlopeRoadOnly = "Ô sườn dốc chỉ đặt được đường";
+        public const string SlopeRoadOnly = "Ô dốc gắt chỉ đặt được đường";
         public const string StrokeCost = "Chi phí: $";
         public const string StrokeOverBudget = "Thiếu ngân sách · Chi phí: $";
 

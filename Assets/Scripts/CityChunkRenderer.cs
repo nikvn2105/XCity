@@ -9,6 +9,20 @@ namespace XCity
     {
         internal const float BuildingWidthRatio = 0.72f;
         internal const float BuildingBase = 0.1f;
+        internal const float SlopeFoundationWidth = 0.94f;
+
+        internal static float LotTopY(int x, int z)
+        {
+            TerrainPatch surface = WorldTerrain.GetSurface(x, z);
+            return surface.IsSlope ? surface.MaxY : surface.MaxY + BuildingBase;
+        }
+
+        // Building factories already add the classic pad thickness to their mesh origin.
+        internal static float LotMeshOriginY(int x, int z)
+        {
+            TerrainPatch surface = WorldTerrain.GetSurface(x, z);
+            return surface.IsSlope ? surface.MaxY - BuildingBase : surface.MaxY;
+        }
         private const int ChunkSize = ChunkRenderScheduler.Size;
         private const int ChunkCount = ChunkRenderScheduler.Count;
         private const int FarBlockChunks = 8;
@@ -418,7 +432,13 @@ namespace XCity
                             AddStreet(_farSurface, center, surface, x, z, false);
                             AddRoadDetails(_farSurface, center, x, z, cell);
                         }
-                        else AddSlopedGround(_farSurface, surface, GetFarTileColor(cell, x, z));
+                        else
+                        {
+                            Color32 color = GetFarTileColor(cell, x, z);
+                            AddSlopedGround(_farSurface, surface, color);
+                            if (cell.Type != CellType.Empty)
+                                AddLotFoundation(_farSurface, surface, color, color);
+                        }
                     }
                     _farSurface.SetFrame(Vector3.zero, 0);
                     if (shaped) continue;
@@ -1186,10 +1206,8 @@ namespace XCity
 
             if (type != CellType.Empty)
             {
-                float plotWidth = _cellSize * 0.95f;
                 Color32 plot = _infoView ? GetInfoLotColor(cell, x, z) : GetStandardPlotColor(type);
-                _surface.AddBox(new Vector3(0, BuildingBase * 0.5f, 0),
-                    new Vector3(plotWidth, BuildingBase, plotWidth), Curb, plot);
+                AddLotFoundation(_surface, surface, plot, ground);
                 return;
             }
 
@@ -1225,6 +1243,43 @@ namespace XCity
 
             float Height(float localX, float localZ) =>
                 surface.Sample(localX / _cellSize + 0.5f, localZ / _cellSize + 0.5f) - surface.Sample(0.5f, 0.5f);
+        }
+
+        private void AddLotFoundation(MeshBuilder mesh, TerrainPatch surface, Color32 top, Color32 ground)
+        {
+            if (!surface.IsSlope)
+            {
+                float width = _cellSize * 0.95f;
+                mesh.AddBox(new Vector3(0f, BuildingBase * 0.5f, 0f),
+                    new Vector3(width, BuildingBase, width), Curb, top);
+                return;
+            }
+
+            float half = _cellSize * 0.5f;
+            float pad = half * SlopeFoundationWidth;
+            float centerY = surface.Sample(0.5f, 0.5f);
+            float capY = surface.MaxY - centerY;
+            Color32 toe = Color32.Lerp(ground, BankEarth, 0.45f);
+            mesh.AddFlatQuad(-pad, -pad, pad, pad, capY, top);
+            Side(-1, -1, -1, 1, Vector3.left);
+            Side(-1, 1, 1, 1, Vector3.forward);
+            Side(1, 1, 1, -1, Vector3.right);
+            Side(1, -1, -1, -1, Vector3.back);
+
+            void Side(int ax, int az, int bx, int bz, Vector3 outward)
+            {
+                mesh.AddQuadColors(Foot(ax, az), Foot(bx, bz),
+                    new Vector3(bx * pad, capY, bz * pad), new Vector3(ax * pad, capY, az * pad),
+                    toe, toe, Curb, Curb, outward);
+            }
+
+            Vector3 Foot(int x, int z)
+            {
+                // Flare to the cell edge and meet the same ground triangles as the neighboring tile.
+                // At the high side the ground can already cover the skirt.
+                float y = surface.Sample((x + 1) * 0.5f, (z + 1) * 0.5f) - centerY + 0.007f;
+                return new Vector3(x * half, Mathf.Min(capY, y), z * half);
+            }
         }
 
         private int CountAdjacentBuildings(int x, int z)

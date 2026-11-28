@@ -329,8 +329,13 @@ namespace XCity
 
         internal static int CellIndex(int x, int z) => x * GridSize + z;
 
+        internal const float MaxLotSlopeRise = 0.6f;
+
         internal static bool IsBuildable(int x, int z, CellType type = CellType.Road) =>
-            WorldTerrain.IsLand(x, z) && (type == CellType.Road || type == CellType.Empty || !WorldTerrain.IsSlope(x, z));
+            WorldTerrain.IsLand(x, z) &&
+            (type == CellType.Road || type == CellType.Empty || CanSupportLot(WorldTerrain.SlopeRise(x, z)));
+
+        private static bool CanSupportLot(float rise) => rise <= MaxLotSlopeRise;
 
         private void TrackCell(int x, int z, CellType type, CityCell previous = default)
         {
@@ -794,7 +799,7 @@ namespace XCity
                     if (cell.Type == CellType.Empty) continue;
                     int x = index / GridSize;
                     int z = index % GridSize;
-                    // Saves from before terraces can hold buildings on what is now a slope; drop those too.
+                    // Drop saved buildings that no longer fit the land or the foundation grade limit.
                     if (cell.IsBridge ? IsBuildable(x, z) : !IsBuildable(x, z, cell.Type))
                     {
                         restored.DroppedCellsOnLoad++;

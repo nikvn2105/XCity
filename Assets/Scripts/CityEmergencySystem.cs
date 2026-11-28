@@ -36,10 +36,12 @@ namespace XCity
         private float _time;
         private float _responderPulse;
         private bool _hasFireStation;
+        private int _renderedTerrainVersion;
 
         public bool HasActiveFire { get; private set; }
         public Vector2Int FireCell { get; private set; }
-        public Vector3 FireWorldPos { get; private set; }
+        public Vector3 FireWorldPos => new Vector3((FireCell.x + 0.5f) * _cellSize,
+            CityChunkRenderer.LotTopY(FireCell.x, FireCell.y), (FireCell.y + 0.5f) * _cellSize);
         public float FireHeight { get; private set; }
         public event Action OnFireStarted;
 
@@ -80,15 +82,20 @@ namespace XCity
         public void NotifyResponderNear(Vector3 pos)
         {
             if (!HasActiveFire) return;
-            float dx = pos.x - FireWorldPos.x;
-            float dz = pos.z - FireWorldPos.z;
+            float dx = pos.x - (FireCell.x + 0.5f) * _cellSize;
+            float dz = pos.z - (FireCell.y + 0.5f) * _cellSize;
             if (dx * dx + dz * dz <= 14f * 14f)
                 _responderPulse = 0.6f;
         }
 
         public void Update(float dt)
         {
-            if (dt <= 0f || _previewMode) return;
+            if (_previewMode) return;
+            if (dt <= 0f)
+            {
+                if (HasActiveFire && _renderedTerrainVersion != _city.TerrainVersion) RebuildFireMesh();
+                return;
+            }
             _time += dt;
             if (_responderPulse > 0f) _responderPulse = Mathf.Max(0f, _responderPulse - dt);
 
@@ -153,7 +160,6 @@ namespace XCity
             CityCell chosenCell = _city.GetCell(chosen.x, chosen.y);
             FireCell = chosen;
             FireHeight = chosenCell.Height;
-            FireWorldPos = new Vector3((chosen.x + 0.5f) * _cellSize, WorldTerrain.SurfaceY(chosen.x, chosen.y) + CityChunkRenderer.BuildingBase, (chosen.y + 0.5f) * _cellSize);
             _hasFireStation = fireStationNearby;
             _remaining = BaseFireDuration;
             HasActiveFire = true;
@@ -173,6 +179,7 @@ namespace XCity
         {
             _builder.Clear();
             _builder.SetFrame(FireWorldPos, 0);
+            _renderedTerrainVersion = _city.TerrainVersion;
 
             float intensity = Mathf.Clamp01(_remaining / BaseFireDuration + 0.25f);
             float topY = FireHeight * 0.72f;

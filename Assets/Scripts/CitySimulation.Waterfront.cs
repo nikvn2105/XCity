@@ -206,7 +206,7 @@ namespace XCity
         }
 
         internal bool CanPlaceWaterfront(int x, int z, BuildingModel model) =>
-            IsBuildable(x, z) && TryHarborFacing(x, z, out _, out int waterX, out int waterZ, seaOnly: model == BuildingModel.Harbor) &&
+            IsBuildable(x, z, CellType.CivicService) && TryHarborFacing(x, z, out _, out int waterX, out int waterZ, seaOnly: model == BuildingModel.Harbor) &&
             !_cells[waterX, waterZ].IsBridge;
 
         internal static bool TryHarborFacing(int x, int z, out int turn, out int waterX, out int waterZ, bool seaOnly = true)
