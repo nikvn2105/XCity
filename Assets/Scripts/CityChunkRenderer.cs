@@ -871,10 +871,15 @@ namespace XCity
             float half = _cellSize * 0.5f;
             float lane = RoadHalfWidth(RoadType.Avenue);
             float from = back ? -half : -lane, to = forward ? half : lane;
+            bool taperBack = back && SlopedNeighbor(Directions[(turn + 2) % 4]);
+            bool taperForward = forward && SlopedNeighbor(Directions[turn]);
+            float wideFrom = taperBack ? -lane : from, wideTo = taperForward ? lane : to;
             Color32 sidewalk = _infoView ? GetInfoGroundColor(_city.GetCell(x, z), x, z) : Paving;
             Color32 road = GetRoadColor(x, z);
 
-            Rect(mesh, -lane, from, half, to, RoadY, road);
+            Rect(mesh, -lane, wideFrom, half, wideTo, RoadY, road);
+            if (taperBack) Taper(wideFrom, from);
+            if (taperForward) Taper(wideTo, to);
             if (!back) Rect(mesh, -lane, -half, half, from, CurbY, sidewalk);
             if (!forward) Rect(mesh, -lane, to, half, half, CurbY, sidewalk);
             if (outerLink)
@@ -893,12 +898,32 @@ namespace XCity
             if (!_infoView && !outerLink)
             {
                 // One yellow line per half makes the double line straddle the shared edge.
-                Rect(mesh, half - _cellSize * 0.023f, from, half - _cellSize * 0.012f, to, PaintY, LanePaint);
+                Rect(mesh, half - _cellSize * 0.023f, wideFrom, half - _cellSize * 0.012f, wideTo, PaintY, LanePaint);
                 if (back) Rect(mesh, -_cellSize * 0.006f, -half * 0.88f, _cellSize * 0.006f, -half * 0.28f, PaintY, Paint);
                 if (forward) Rect(mesh, -_cellSize * 0.006f, half * 0.28f, _cellSize * 0.006f, half * 0.88f, PaintY, Paint);
             }
             if (emitScenery) AddStreetScenery(center, x, z, (half + lane) * 0.5f, seam);
             return true;
+
+            bool SlopedNeighbor(RoadConnections direction) => direction switch
+            {
+                RoadConnections.West => WorldTerrain.IsSlope(x - 1, z),
+                RoadConnections.East => WorldTerrain.IsSlope(x + 1, z),
+                RoadConnections.South => WorldTerrain.IsSlope(x, z - 1),
+                _ => WorldTerrain.IsSlope(x, z + 1)
+            };
+
+            void Taper(float start, float edge)
+            {
+                // On grades each Avenue tile uses the ordinary single-tile cross section.
+                // Meet that sidewalk at the boundary, with the taper on the flat tile.
+                mesh.AddQuad(new Vector3(-lane, RoadY, start), new Vector3(-lane, RoadY, edge),
+                    new Vector3(lane, RoadY, edge), new Vector3(half, RoadY, start), Vector3.up, road);
+                mesh.AddTriangle(new Vector3(half, CurbY, start), new Vector3(lane, CurbY, edge),
+                    new Vector3(half, CurbY, edge), Vector3.up, sidewalk);
+                mesh.AddQuad(new Vector3(half, RoadY, start), new Vector3(lane, RoadY, edge),
+                    new Vector3(lane, CurbY, edge), new Vector3(half, CurbY, start), Vector3.left, Curb);
+            }
         }
 
         private void AddRoadDetails(MeshBuilder mesh, Vector3 center, int x, int z, CityCell cell, BridgeProfile? bridge = null)
