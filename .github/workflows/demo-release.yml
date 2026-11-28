@@ -82,7 +82,12 @@ jobs:
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           KEYALIAS_NAME: ${{ secrets.ANDROID_KEYALIAS_NAME }}
         run: |
-          printf '%s' "$KEYSTORE_BASE64" | tr -d ' \r\n\t"' | base64 -d > xcity-demo.keystore
+          clean="$(printf '%s' "$KEYSTORE_BASE64" | tr -d ' \r\n\t"')"
+          # Diagnostics without revealing the secret: its length and any characters base64 does not allow.
+          bad="$(printf '%s' "$clean" | tr -d 'A-Za-z0-9+/=' | wc -c)"
+          echo "ANDROID_KEYSTORE_BASE64: ${#clean} characters (a keystore is ~3,000-4,000), ${bad} non-base64 characters"
+          printf '%s' "$clean" | base64 -d > xcity-demo.keystore \
+            || { echo "::error::ANDROID_KEYSTORE_BASE64 is not base64 (length ${#clean}, ${bad} bad characters). Re-copy it from PowerShell."; exit 1; }
           keytool -list -keystore xcity-demo.keystore -storepass "$KEYSTORE_PASS" -alias "$KEYALIAS_NAME" > /dev/null \
             || { echo "::error::Keystore secret cannot be opened: re-copy ANDROID_KEYSTORE_BASE64 or check ANDROID_KEYSTORE_PASS / ANDROID_KEYALIAS_NAME."; exit 1; }
       - uses: game-ci/unity-builder@v4
