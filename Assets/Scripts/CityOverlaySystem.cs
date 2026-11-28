@@ -158,8 +158,17 @@ namespace XCity
                     float size = half;
                     if (!WorldTerrain.IsLand(x, z))
                     {
-                        if (Mode != CityOverlayMode.PollutedWater || cell.IsBridge || !_city.IsPollutedWater(x, z)) continue;
+                        if (Mode != CityOverlayMode.PollutedWater || !_city.IsPollutedWater(x, z)) continue;
                         color = new Color32(92, 98, 58, 255); // Murky brown-green, whole cell so tiles join.
+                        if (WorldTerrain.IsFreshWater(x, z))
+                        {
+                            // The pollution material depth-tests against banks and bridges. Match the
+                            // exact water triangles with a small depth offset on all tiers.
+                            _builder.SetFrame(new Vector3((x + 0.5f) * _cellSize, 0f, (z + 0.5f) * _cellSize), 0);
+                            FreshWaterMesh.AddSurface(_builder, x, z, _cellSize, color);
+                            continue;
+                        }
+                        if (cell.IsBridge) continue;
                         size = _cellSize * 0.5f;
                     }
                     else if (Mode == CityOverlayMode.PollutedWater || cell.Type == CellType.Road ||
@@ -167,7 +176,6 @@ namespace XCity
 
                     Vector3 center = new Vector3((x + 0.5f) * _cellSize, WorldTerrain.SurfaceY(x, z), (z + 0.5f) * _cellSize);
                     float y = OverlayY; // Always on the ground; the overlay shader draws it over buildings.
-                    if (WorldTerrain.IsFreshWater(x, z)) y += BridgeProfile.WaterSurface;
                     _builder.SetFrame(center, 0);
                     TerrainPatch surface = WorldTerrain.GetSurface(x, z);
                     _builder.AddQuad(Point(-size, -size), Point(-size, size), Point(size, size), Point(size, -size), Vector3.up, color);
