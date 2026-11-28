@@ -1331,6 +1331,8 @@ namespace XCity
             }
             else if (_city.ProducesGarbage(point.x, point.y) && !_city.HasGarbageService(point.x, point.y))
                 label += " · " + UiText.MissingGarbage;
+            if (_city.NeedsCargoDelivery(point.x, point.y)) label += " · " + UiText.MissingCargo;
+            if (_city.CannotShipCargo(point.x, point.y)) label += " · " + UiText.CannotShipCargo;
             return status switch
             {
                 ZoneStatus.NeedsRoad => label + " · Cần đường liền kề",
