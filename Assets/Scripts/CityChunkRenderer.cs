@@ -311,13 +311,8 @@ namespace XCity
                         if (AddCurvedRoadTile(_surface, x, z, surface, center, cell, emitScenery)) continue;
                         if (cell.RoadType == RoadType.Avenue && AddWideAvenueTile(_surface, center, x, z, emitScenery))
                             continue;
-                        if (surface.IsSlope)
-                        {
-                            AddSlopedRoad(_surface, surface, x, z);
-                            if (emitScenery && cell.RoadType != RoadType.Boulevard)
-                                AddStreetScenery(center, x, z, _cellSize * 0.39f);
-                        }
-                        else if (full) AddStreet(center, x, z, emitScenery && cell.RoadType != RoadType.Boulevard);
+                        if (full || surface.IsSlope || ConnectsToSlope(x, z))
+                            AddStreet(_surface, center, surface, x, z, emitScenery && cell.RoadType != RoadType.Boulevard);
                         else AddOverviewStreet(center, x, z);
                         AddRoadDetails(_surface, center, x, z, cell);
                         if (emitScenery && cell.RoadType == RoadType.Boulevard)
@@ -403,8 +398,9 @@ namespace XCity
                         _farSurface.SetFrame(new Vector3(x0 + half, elevation, z0 + half), 0);
                         if (cell.Type == CellType.Road)
                         {
-                            AddSlopedRoad(_farSurface, surface, x, z);
-                            AddRoadDetails(_farSurface, new Vector3(x0 + half, elevation, z0 + half), x, z, cell);
+                            var center = new Vector3(x0 + half, elevation, z0 + half);
+                            AddStreet(_farSurface, center, surface, x, z, false);
+                            AddRoadDetails(_farSurface, center, x, z, cell);
                         }
                         else AddSlopedGround(_farSurface, surface, GetFarTileColor(cell, x, z));
                     }
@@ -441,6 +437,13 @@ namespace XCity
                         var tileCenter = new Vector3(x0 + half, elevation, z0 + half);
                         if (cell.RoadType == RoadType.Avenue && AddWideAvenueTile(_farSurface, tileCenter, x, z, false))
                         {
+                            _farSurface.SetFrame(Vector3.zero, 0);
+                            continue;
+                        }
+                        if (ConnectsToSlope(x, z))
+                        {
+                            AddStreet(_farSurface, tileCenter, surface, x, z, false);
+                            AddRoadDetails(_farSurface, tileCenter, x, z, cell);
                             _farSurface.SetFrame(Vector3.zero, 0);
                             continue;
                         }
@@ -819,26 +822,13 @@ namespace XCity
                     (ix + 1) * 0.5f, (iz + 1) * 0.5f, 0.007f, grass, true);
         }
 
-        // Each slope surface fits the shared corners. The middle sample limits triangulation error
-        // on a twisted bilinear patch; the road and scenery sample the same height field.
-        private void AddSlopedRoad(MeshBuilder mesh, TerrainPatch surface, int x, int z)
+        private bool ConnectsToSlope(int x, int z)
         {
-            CityCell cell = _city.GetCell(x, z);
-            float level = surface.Sample(0.5f, 0.5f);
             RoadConnections links = _city.Roads.GetConnections(x, z);
-            Color32 road = GetRoadColor(x, z);
-            Color32 verge = _infoView ? GetInfoGroundColor(cell, x, z) : GetNaturalGroundColor(x, z);
-            for (int ix = 0; ix < 4; ix++)
-            for (int iz = 0; iz < 4; iz++)
-            {
-                bool inX = ix == 1 || ix == 2, inZ = iz == 1 || iz == 2;
-                bool asphalt = (inX && inZ) ||
-                    (inZ && (links & (ix == 0 ? RoadConnections.West : RoadConnections.East)) != 0) ||
-                    (inX && (links & (iz == 0 ? RoadConnections.South : RoadConnections.North)) != 0);
-                AddTerrainQuad(mesh, surface, level, RoadBoundary(ix, cell.RoadType), RoadBoundary(iz, cell.RoadType),
-                    RoadBoundary(ix + 1, cell.RoadType), RoadBoundary(iz + 1, cell.RoadType),
-                    RoadY, asphalt ? road : verge, !asphalt);
-            }
+            return ((links & RoadConnections.West) != 0 && WorldTerrain.IsSlope(x - 1, z)) ||
+                ((links & RoadConnections.East) != 0 && WorldTerrain.IsSlope(x + 1, z)) ||
+                ((links & RoadConnections.South) != 0 && WorldTerrain.IsSlope(x, z - 1)) ||
+                ((links & RoadConnections.North) != 0 && WorldTerrain.IsSlope(x, z + 1));
         }
 
         internal static float RoadBoundary(int index, RoadType type)
@@ -881,10 +871,15 @@ namespace XCity
             float half = _cellSize * 0.5f;
             float lane = RoadHalfWidth(RoadType.Avenue);
             float from = back ? -half : -lane, to = forward ? half : lane;
+            bool taperBack = back && SlopedNeighbor(Directions[(turn + 2) % 4]);
+            bool taperForward = forward && SlopedNeighbor(Directions[turn]);
+            float wideFrom = taperBack ? -lane : from, wideTo = taperForward ? lane : to;
             Color32 sidewalk = _infoView ? GetInfoGroundColor(_city.GetCell(x, z), x, z) : Paving;
             Color32 road = GetRoadColor(x, z);
 
-            Rect(mesh, -lane, from, half, to, RoadY, road);
+            Rect(mesh, -lane, wideFrom, half, wideTo, RoadY, road);
+            if (taperBack) Taper(wideFrom, from);
+            if (taperForward) Taper(wideTo, to);
             if (!back) Rect(mesh, -lane, -half, half, from, CurbY, sidewalk);
             if (!forward) Rect(mesh, -lane, to, half, half, CurbY, sidewalk);
             if (outerLink)
@@ -903,12 +898,32 @@ namespace XCity
             if (!_infoView && !outerLink)
             {
                 // One yellow line per half makes the double line straddle the shared edge.
-                Rect(mesh, half - _cellSize * 0.023f, from, half - _cellSize * 0.012f, to, PaintY, LanePaint);
+                Rect(mesh, half - _cellSize * 0.023f, wideFrom, half - _cellSize * 0.012f, wideTo, PaintY, LanePaint);
                 if (back) Rect(mesh, -_cellSize * 0.006f, -half * 0.88f, _cellSize * 0.006f, -half * 0.28f, PaintY, Paint);
                 if (forward) Rect(mesh, -_cellSize * 0.006f, half * 0.28f, _cellSize * 0.006f, half * 0.88f, PaintY, Paint);
             }
             if (emitScenery) AddStreetScenery(center, x, z, (half + lane) * 0.5f, seam);
             return true;
+
+            bool SlopedNeighbor(RoadConnections direction) => direction switch
+            {
+                RoadConnections.West => WorldTerrain.IsSlope(x - 1, z),
+                RoadConnections.East => WorldTerrain.IsSlope(x + 1, z),
+                RoadConnections.South => WorldTerrain.IsSlope(x, z - 1),
+                _ => WorldTerrain.IsSlope(x, z + 1)
+            };
+
+            void Taper(float start, float edge)
+            {
+                // On grades each Avenue tile uses the ordinary single-tile cross section.
+                // Meet that sidewalk at the boundary, with the taper on the flat tile.
+                mesh.AddQuad(new Vector3(-lane, RoadY, start), new Vector3(-lane, RoadY, edge),
+                    new Vector3(lane, RoadY, edge), new Vector3(half, RoadY, start), Vector3.up, road);
+                mesh.AddTriangle(new Vector3(half, CurbY, start), new Vector3(lane, CurbY, edge),
+                    new Vector3(half, CurbY, edge), Vector3.up, sidewalk);
+                mesh.AddQuad(new Vector3(half, RoadY, start), new Vector3(lane, RoadY, edge),
+                    new Vector3(lane, CurbY, edge), new Vector3(half, CurbY, start), Vector3.left, Curb);
+            }
         }
 
         private void AddRoadDetails(MeshBuilder mesh, Vector3 center, int x, int z, CityCell cell, BridgeProfile? bridge = null)
@@ -1007,51 +1022,107 @@ namespace XCity
             }
         }
 
-        private void AddStreet(Vector3 center, int x, int z, bool emitScenery)
+        private void AddStreet(MeshBuilder mesh, Vector3 center, TerrainPatch surface, int x, int z, bool emitScenery)
         {
+            CityCell cell = _city.GetCell(x, z);
             RoadConnections links = _city.Roads.GetConnections(x, z);
             float half = _cellSize * 0.5f;
-            float lane = RoadHalfWidth(_city.GetCell(x, z).RoadType);
+            float lane = RoadHalfWidth(cell.RoadType);
             float shoulder = (half + lane) * 0.5f;
+            bool graded = surface.IsSlope;
+            float marking = PaintY + (graded ? 0.012f : 0f);
+            int turn = 0;
             int degree = 0;
             foreach (RoadConnections direction in Directions)
                 if ((links & direction) != 0) degree++;
 
-            Color32 sidewalk = _infoView ? GetInfoGroundColor(_city.GetCell(x, z), x, z) : Paving;
+            Color32 sidewalk = _infoView ? GetInfoGroundColor(cell, x, z) : Paving;
             Color32 roadColor = GetRoadColor(x, z);
 
-            Rect(_surface, -lane, -lane, lane, lane, RoadY, roadColor);
-            for (int turn = 0; turn < Directions.Length; turn++)
+            mesh.SetFrame(center, 0);
+            SurfaceRect(-lane, -lane, lane, lane, RoadY, roadColor);
+            for (; turn < Directions.Length; turn++)
             {
-                _surface.SetFrame(center, turn);
-                Rect(_surface, lane, lane, half, half, CurbY, sidewalk);
+                mesh.SetFrame(center, turn);
+                SurfaceRect(lane, lane, half, half, CurbY, sidewalk);
 
                 bool connected = (links & Directions[turn]) != 0;
                 bool rightConnected = (links & Directions[(turn + 1) % 4]) != 0;
                 if (connected)
                 {
-                    Rect(_surface, -lane, lane, lane, half, RoadY, roadColor);
-                    AddCurb(lane, lane, lane, half, Vector3.left);
-                    AddCurb(-lane, half, -lane, lane, Vector3.right);
+                    SurfaceRect(-lane, lane, lane, half, RoadY, roadColor);
+                    CurbFace(lane, lane, lane, half, Vector3.left);
+                    CurbFace(-lane, half, -lane, lane, Vector3.right);
 
                     if (degree >= 3)
-                        AddCrosswalk(lane, half);
-                    else if (_city.GetCell(x, z).RoadType is RoadType.Street or RoadType.Boulevard)
-                        Rect(_surface, -0.044f, shoulder - 0.17f, 0.044f, shoulder + 0.17f, PaintY, LanePaint);
+                        Crosswalk();
+                    else if (cell.RoadType is RoadType.Street or RoadType.Boulevard)
+                        SurfaceRect(-0.044f, shoulder - 0.17f, 0.044f, shoulder + 0.17f, marking, LanePaint);
                 }
                 else
                 {
-                    Rect(_surface, -lane, lane, lane, half, CurbY, sidewalk);
-                    AddCurb(-lane, lane, lane, lane, Vector3.back);
+                    SurfaceRect(-lane, lane, lane, half, CurbY, sidewalk);
+                    CurbFace(-lane, lane, lane, lane, Vector3.back);
                 }
 
                 // At the inner corner of a bend the two curb faces meet without covering the road.
                 if (degree == 2 && connected && rightConnected)
-                    Rect(_surface, lane + 0.12f, lane + 0.12f, half - 0.12f, half - 0.12f,
+                    SurfaceRect(lane + 0.12f, lane + 0.12f, half - 0.12f, half - 0.12f,
                         CurbY + 0.003f, Curb);
             }
 
             if (emitScenery) AddStreetScenery(center, x, z, shoulder);
+
+            void SurfaceRect(float x0, float z0, float x1, float z1, float lift, Color32 color)
+            {
+                if (x0 >= x1 || z0 >= z1) return;
+                // Keep the slope's existing 4×4 surface grid and its shared edge samples.
+                float splitX = graded && x0 < 0f && x1 > 0f ? 0f : x1;
+                float splitZ = graded && z0 < 0f && z1 > 0f ? 0f : z1;
+                Quad(x0, z0, splitX, splitZ);
+                if (splitX < x1) Quad(splitX, z0, x1, splitZ);
+                if (splitZ < z1) Quad(x0, splitZ, splitX, z1);
+                if (splitX < x1 && splitZ < z1) Quad(splitX, splitZ, x1, z1);
+
+                void Quad(float a, float b, float c, float d)
+                {
+                    // Keep the terrain picker's world-space SW–NE diagonal after rotating an arm.
+                    if (graded && (turn & 1) != 0)
+                        mesh.AddQuad(Point(a, d, lift), Point(c, d, lift), Point(c, b, lift), Point(a, b, lift), Vector3.up, color);
+                    else
+                        mesh.AddQuad(Point(a, b, lift), Point(a, d, lift), Point(c, d, lift), Point(c, b, lift), Vector3.up, color);
+                }
+            }
+
+            void CurbFace(float x0, float z0, float x1, float z1, Vector3 outward) =>
+                mesh.AddQuad(Point(x0, z0, RoadY), Point(x1, z1, RoadY),
+                    Point(x1, z1, CurbY), Point(x0, z0, CurbY), outward, Curb);
+
+            Vector3 Point(float localX, float localZ, float lift)
+            {
+                if (!graded) return new Vector3(localX, lift, localZ);
+                var (sampleX, sampleZ) = turn switch
+                {
+                    1 => (localZ, -localX),
+                    2 => (-localX, -localZ),
+                    3 => (-localZ, localX),
+                    _ => (localX, localZ)
+                };
+                float height = surface.Sample(0.5f + sampleX / _cellSize, 0.5f + sampleZ / _cellSize);
+                return new Vector3(localX, height - center.y + lift, localZ);
+            }
+
+            void Crosswalk()
+            {
+                float near = Mathf.Lerp(lane, half, 0.32f);
+                float far = Mathf.Lerp(lane, half, 0.77f);
+                float stripe = lane * 0.17f;
+                for (int i = -2; i <= 2; i++)
+                {
+                    float offset = i * lane * 0.34f;
+                    SurfaceRect(offset - stripe * 0.5f, near, offset + stripe * 0.5f, far, marking, Paint);
+                }
+            }
         }
 
         private void AddStreetScenery(Vector3 center, int x, int z, float shoulder, RoadConnections seam = RoadConnections.None)
@@ -1082,24 +1153,6 @@ namespace XCity
                 var planterBase = new Vector3(shoulder, CurbY, shoulder);
                 TreeMeshFactory.AddStreetTree(_props, planterBase, 0.50f, seed);
             }
-        }
-
-        private void AddCrosswalk(float lane, float half)
-        {
-            float near = Mathf.Lerp(lane, half, 0.32f);
-            float far = Mathf.Lerp(lane, half, 0.77f);
-            float stripe = lane * 0.17f;
-            for (int i = -2; i <= 2; i++)
-            {
-                float x = i * lane * 0.34f;
-                Rect(_surface, x - stripe * 0.5f, near, x + stripe * 0.5f, far, PaintY, Paint);
-            }
-        }
-
-        private void AddCurb(float x0, float z0, float x1, float z1, Vector3 outward)
-        {
-            _surface.AddQuad(new Vector3(x0, RoadY, z0), new Vector3(x1, RoadY, z1),
-                new Vector3(x1, CurbY, z1), new Vector3(x0, CurbY, z0), outward, Curb);
         }
 
         private void AddStreetlight(float offset)
