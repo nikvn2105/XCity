@@ -1,0 +1,30 @@
+name: PR checks
+
+# Every pull request into main must pass the simulation tests and compile all game scripts
+# against Unity reference assemblies. Branch protection can require the "tests" job.
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Simulation tests
+        run: dotnet test Tests/XCity.Simulation.Tests/XCity.Simulation.Tests.csproj --nologo
+      - name: Compile game scripts
+        run: dotnet build Tests/XCity.CompileCheck/XCity.CompileCheck.csproj --nologo
