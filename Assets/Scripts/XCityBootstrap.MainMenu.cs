@@ -268,9 +268,19 @@ namespace XCity
             Transform dialog = OpenMenuDialog(title, large: true);
             InputField name = AddCityNameField(dialog, slot);
             AddMapPicker(dialog);
+            _newSandbox = false;
+            Button sandbox = null;
+            sandbox = AddMenuButton(dialog, UiText.SandboxOff, UiIcon.Settings, () =>
+            {
+                _newSandbox = !_newSandbox;
+                sandbox.image.color = _newSandbox ? UiTheme.Active : UiTheme.Button;
+                sandbox.GetComponentInChildren<Text>().text = _newSandbox ? UiText.SandboxOn : UiText.SandboxOff;
+            }, UiTheme.Button);
             AddDialogActions(dialog, occupied ? UiText.OverwriteCity : UiText.CreateCity,
                 occupied ? UiTheme.Danger : UiTheme.Active, () => StartNewCity(slot, name.text));
         }
+
+        private bool _newSandbox;
 
         private void ConfirmDeleteSlot(int slot)
         {
@@ -332,7 +342,7 @@ namespace XCity
             if (_save.HasSave(slot)) _save.TryLoad(slot, out _, out _);
             // The new city lives on the chosen map; the scene reload that follows builds that terrain.
             WorldTerrain.Use(NewMapSpec);
-            var city = new CitySimulation();
+            var city = new CitySimulation { Sandbox = _newSandbox };
             if (!_save.Write(slot, name, city))
             {
                 _city.ActivateTerrain();

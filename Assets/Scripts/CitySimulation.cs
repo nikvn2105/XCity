@@ -212,6 +212,7 @@ namespace XCity
         public int[] terrainIndices;
         public byte[] terrainTiers;
         public RoadSegment[] roadSegments;
+        public bool sandbox;
         public BusRouteData[] busRoutes;
         public int nextBusRouteId;
     }
@@ -310,9 +311,14 @@ namespace XCity
             UpdateDemand(0, 0, 0);
         }
 
-        public int Money { get; private set; } = 50000;
+        // Sandbox: money never runs out and every building is unlocked (for testing). Saved with the city.
+        internal const int SandboxMoney = 99_999_999;
+        public bool Sandbox { get; internal set; }
+        private int _money = 50000;
+        private int _peakPopulation;
+        public int Money { get => Sandbox ? SandboxMoney : _money; private set => _money = value; }
         public int Population { get; private set; }
-        public int PeakPopulation { get; private set; }
+        public int PeakPopulation { get => Sandbox ? int.MaxValue / 2 : _peakPopulation; private set => _peakPopulation = value; }
         public long TickCount { get; private set; }
         public int LastTaxIncome { get; private set; }
         public int LastNetIncome { get; private set; }
@@ -681,7 +687,7 @@ namespace XCity
             }
 
             Population = population;
-            PeakPopulation = Math.Max(PeakPopulation, Population);
+            _peakPopulation = Math.Max(_peakPopulation, Population);
             UpdateDemand(jobs, commercialJobs, happiness);
             budget.ResidentialTax = residentialBase * EffectiveTaxRate(TaxZone.Residential) / (2 * DefaultTaxRate);
             budget.CommercialTax = commercialBase * EffectiveTaxRate(TaxZone.Commercial) / (2 * DefaultTaxRate);
@@ -713,7 +719,8 @@ namespace XCity
                 lastNetIncome = LastNetIncome,
                 loanBalance = LoanBalance,
                 ticksInDebt = TicksInDebt,
-                peakPopulation = PeakPopulation,
+                peakPopulation = _peakPopulation,
+                sandbox = Sandbox,
                 taxRates = (int[])_taxRates.Clone(),
                 serviceFunding = (int[])_funding.Clone(),
                 mapStyle = (int)Map.Style,
@@ -760,6 +767,7 @@ namespace XCity
                 var restored = new CitySimulation((uint)snapshot.randomState)
                 {
                     DeferTraffic = deferTraffic,
+                    Sandbox = snapshot.sandbox,
                     Money = snapshot.money,
                     LastTaxIncome = snapshot.schemaVersion >= 3 ? snapshot.lastTaxIncome : 0,
                     LastNetIncome = snapshot.schemaVersion >= 3 ? snapshot.lastNetIncome : 0,
@@ -813,7 +821,7 @@ namespace XCity
                     restored.TrackCell(index / GridSize, index % GridSize, CellType.Empty);
                     restored.DroppedCellsOnLoad++;
                 }
-                restored.PeakPopulation = Math.Max(snapshot.peakPopulation, restored.Population);
+                restored._peakPopulation = Math.Max(snapshot.peakPopulation, restored.Population);
                 restored.RestoreBudget(snapshot);
                 restored.RestoreRoadSegments(snapshot);
                 if (!restored.RestoreBusRoutes(snapshot)) return false;
