@@ -23,10 +23,10 @@ namespace XCity
     {
         public int ResidentialTax, CommercialTax, IndustrialTax;
         public int Roads, Power, Education, Health, Police, Fire, Garbage, Other, Admin, Loan;
-        public int BusFares, BusOperations;
+        public int BusFares, BusOperations, CargoExportIncome;
 
         public int TaxIncome => ResidentialTax + CommercialTax + IndustrialTax;
-        public int Income => TaxIncome + BusFares;
+        public int Income => TaxIncome + BusFares + CargoExportIncome;
         public int Spending => Roads + Power + Education + Health + Police + Fire + Garbage + Other + Admin + Loan + BusOperations;
     }
 

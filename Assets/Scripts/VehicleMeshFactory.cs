@@ -94,6 +94,13 @@ namespace XCity
         }
 
         private static WeightedTemplate[] _pool;
+        private static VehicleTemplate[] _cargoTrucks;
+
+        internal static VehicleTemplate PickCargoTruck(System.Random rng)
+        {
+            EnsureBuilt();
+            return _cargoTrucks[rng.Next(_cargoTrucks.Length)];
+        }
         private static int _totalWeight;
         private static WeightedTemplate[][] _categoryPools;
         private static int[] _categoryWeights;
@@ -160,22 +167,16 @@ namespace XCity
             // Municipal service vehicles. City buses only enter traffic through scheduled routes.
             list.Add(new WeightedTemplate(BuildGarbageTruck(), 5));
 
-            // Heavy Commercial & Industrial Freight (Box Truck, Dump Truck, Tanker Semi, Container Semis x3)
-            list.Add(new WeightedTemplate(BuildTruck(), 5));
-            list.Add(new WeightedTemplate(BuildDumpTruck(), 5));
-            list.Add(new WeightedTemplate(BuildTankerSemi(), 5));
-            list.Add(new WeightedTemplate(BuildContainerSemi(
-                new Color32(240, 242, 245, 255),
-                new Color32(52, 146, 202, 255),
-                new Color32(246, 248, 252, 255)), 5)); // Maersk blue
-            list.Add(new WeightedTemplate(BuildContainerSemi(
-                new Color32(48, 58, 74, 255),
-                new Color32(204, 84, 42, 255),
-                new Color32(244, 224, 198, 255)), 5)); // Corten rust-orange
-            list.Add(new WeightedTemplate(BuildContainerSemi(
-                new Color32(178, 44, 42, 255),
-                new Color32(38, 134, 86, 255),
-                new Color32(242, 246, 242, 255)), 5)); // Evergreen sea-green
+            // Freight vehicles enter the scene in proportion to modeled cargo trips.
+            _cargoTrucks = new[]
+            {
+                BuildTruck(),
+                BuildDumpTruck(),
+                BuildTankerSemi(),
+                BuildContainerSemi(new Color32(240, 242, 245, 255), new Color32(52, 146, 202, 255), new Color32(246, 248, 252, 255)),
+                BuildContainerSemi(new Color32(48, 58, 74, 255), new Color32(204, 84, 42, 255), new Color32(244, 224, 198, 255)),
+                BuildContainerSemi(new Color32(178, 44, 42, 255), new Color32(38, 134, 86, 255), new Color32(242, 246, 242, 255))
+            };
 
             _pool = list.ToArray();
             _totalWeight = 0;

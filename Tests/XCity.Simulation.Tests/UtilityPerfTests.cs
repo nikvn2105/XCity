@@ -65,11 +65,12 @@ namespace XCity.Tests
             // value tax, utility capacity 80 (2e), the garbage penalty (2d: no facilities here) and the
             // administration cost and the power plant rebalance (2e), and the late-game rebalance.
             // 5a replaces whole-network load and employment in the fingerprint with commute assignments
-            // and per-road load. The two undo steps still reproduce the previous states exactly.
+            // and per-road load. In 5c, truck trips change per-road load and rerouting. The two undo
+            // steps still reproduce the previous states exactly.
             Assert.Equal(new[]
             {
-                0x046FE99C18156E87UL, 0xD2807504C79FD760UL, 0x94D1C954DC1E6AA7UL,
-                0xD2807504C79FD760UL, 0x046FE99C18156E87UL, 0x4CD39F78E416DCC9UL
+                0x488CBB6BDA343159UL, 0x90C7DE52A4B099A9UL, 0x701DCBFC6CF8090AUL,
+                0x90C7DE52A4B099A9UL, 0x488CBB6BDA343159UL, 0xA132897F21D5EE63UL
             }, states);
         }
 
@@ -133,14 +134,15 @@ namespace XCity.Tests
             // taxable income in this unserved city (2d), and for the administration cost and power plant
             // upkeep (2e), and for the late-game rebalance (5x service upkeep, admin 1.2 per resident past
             // 10,000). In 5a, local congestion, land value and reachable jobs change tax and the fingerprint.
+            // 5c adds truck load to those roads and reduces tax on lots without a freight connection.
             // The route hash and all five random states are unchanged, and the unserved city still loses money.
             var expected = new (ulong Fingerprint, int Money, long RandomState)[]
             {
-                (0x2A1A8AF3AD44EF70UL, 589360, 2647435461),
-                (0x783112271C4CB2AFUL, 178820, 307599695),
-                (0x783112271C4CB2AFUL, -231720, 2398689233),
-                (0x783112271C4CB2AFUL, -642260, 745495504),
-                (0x783112271C4CB2AFUL, -1052800, 632435482)
+                (0x72223308B33E9371UL, 584756, 2647435461),
+                (0x0E837962E0CDDD8EUL, 169612, 307599695),
+                (0x0E837962E0CDDD8EUL, -245532, 2398689233),
+                (0x0E837962E0CDDD8EUL, -660676, 745495504),
+                (0x0E837962E0CDDD8EUL, -1075820, 632435482)
             };
             var actual = new List<(ulong Fingerprint, int Money, long RandomState)>();
             foreach (var state in expected)

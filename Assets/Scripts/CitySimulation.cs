@@ -673,6 +673,7 @@ namespace XCity
                         if (cell.Type == CellType.Commercial) taxable = taxable * LandValueTaxPercent(x, z) / 100;
                         if (NeedsGarbageCollection(x, z)) taxable = taxable * 80 / 100;
                         if (cell.Model == BuildingModel.NightMarket) taxable = taxable * 120 / 100;
+                        taxable = taxable * CargoTaxPercent(x, z) / 100;
                         if (cell.Type == CellType.Commercial) commercialBase += taxable;
                         else industrialBase += taxable;
                     }
@@ -686,6 +687,7 @@ namespace XCity
             budget.CommercialTax = commercialBase * EffectiveTaxRate(TaxZone.Commercial) / (2 * DefaultTaxRate);
             budget.IndustrialTax = industrialBase * EffectiveTaxRate(TaxZone.Industrial) / (2 * DefaultTaxRate);
             AddBusBudget(ref budget);
+            budget.CargoExportIncome = CargoExports * CargoExportIncome;
             LastTaxIncome = budget.TaxIncome;
             int repayment = Math.Min(LoanBalance, LoanRepayment);
             budget.Loan = repayment;

@@ -13,6 +13,7 @@ namespace XCity
         private GameObject _budgetPanel;
         private Text _budgetSummary;
         private Text _busFareIncome;
+        private Text _cargoExportIncome;
         private readonly Text[] _taxRateTexts = new Text[3];
         private readonly Text[] _taxAmountTexts = new Text[3];
         private readonly Text[] _fundingTexts = new Text[5];
@@ -64,6 +65,7 @@ namespace XCity
                     () => ChangeTax(zone, -1), () => ChangeTax(zone, 1), out _taxRateTexts[i]);
             }
             _busFareIncome = AddBudgetRow(income, UiText.BusFares, UiTheme.MapTeal, null, null, out _);
+            _cargoExportIncome = AddBudgetRow(income, UiText.CargoExportIncome, UiTheme.Industrial, null, null, out _);
 
             Color[] lineColors =
             {
@@ -187,6 +189,7 @@ namespace XCity
             for (int i = 0; i < _fundingTexts.Length; i++)
                 _fundingTexts[i].text = $"{_city.GetFunding((BudgetService)i)}%";
             _busFareIncome.text = $"${budget.BusFares:N0}";
+            _cargoExportIncome.text = $"${budget.CargoExportIncome:N0}";
             int[] lines = { budget.Roads, budget.Power, budget.Education, budget.Health, budget.Police, budget.Fire,
                 budget.Garbage, budget.Other, budget.Admin, budget.Loan, budget.BusOperations };
             for (int i = 0; i < lines.Length; i++)

@@ -355,7 +355,7 @@ namespace XCity
         private static string FactLine(string fact)
         {
             if (fact.StartsWith("Thiếu") || fact.StartsWith("Cần") || fact.StartsWith("Mất") ||
-                fact.StartsWith("Kẹt") || fact.StartsWith("Chưa"))
+                fact.StartsWith("Kẹt") || fact.StartsWith("Chưa") || fact == UiText.CannotShipCargo)
                 return $"<color=#ff9a8a>• {fact}</color>";
             if (fact.StartsWith("Đang hoạt động") || fact.StartsWith("Đã phát triển"))
                 return $"<color=#7fe0a0>• {fact}</color>";
