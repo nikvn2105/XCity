@@ -92,7 +92,11 @@ namespace XCity
         /// RoadConnections bits) leaving each cell from the start. Tiles cost the same, so breadth-first is optimal.
         /// </summary>
         // shortcut: gives up after maxCells visited cells, so very distant goals fall back to wandering; add A* if cities outgrow it.
-        public bool TryFindPath(int startX, int startZ, int goalX, int goalZ, List<int> route, int maxCells = 20000)
+        public bool TryFindPath(int startX, int startZ, int goalX, int goalZ, List<int> route, int maxCells = 20000) =>
+            TryFindPath(startX, startZ, goalX, goalZ, route, RoadConnections.All, RoadConnections.All, maxCells);
+
+        internal bool TryFindPath(int startX, int startZ, int goalX, int goalZ, List<int> route,
+            RoadConnections departures, RoadConnections arrivals, int maxCells = 20000)
         {
             route.Clear();
             if (_connections[startX, startZ] == RoadConnections.None || _connections[goalX, goalZ] == RoadConnections.None)
@@ -118,10 +122,12 @@ namespace XCity
             {
                 int cell = frontier.Dequeue();
                 RoadConnections edges = GetVehicleExits(cell / _size, cell % _size);
+                if (cell == start) edges &= departures;
                 for (int d = 0; d < 4; d++)
                 {
                     if (((int)edges & (1 << d)) == 0) continue;
                     int next = cell + Step(d);
+                    if (next == goal && ((int)arrivals & (1 << d)) == 0) continue;
                     if (_visited[next] == _search) continue;
                     _visited[next] = _search;
                     _arrivedBy[next] = (byte)d;

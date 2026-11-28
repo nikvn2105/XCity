@@ -46,7 +46,7 @@ namespace XCity
         public const string Spending = "Chi";
         public static readonly string[] TaxZones = { "Thuế nhà ở", "Thuế thương mại", "Thuế công nghiệp" };
         public static readonly string[] SpendingLines =
-            { "Đường", "Điện", "Giáo dục", "Y tế", "Công an", "Cứu hỏa", Garbage, "Tiện ích khác", "Hành chính", "Trả nợ" };
+            { "Đường", "Điện", "Giáo dục", "Y tế", "Công an", "Cứu hỏa", Garbage, "Tiện ích khác", "Hành chính", "Trả nợ", BusOperations };
 
         public static string PowerSupply(int cells) => $"Cấp điện: {cells:N0} ô";
 
@@ -246,6 +246,28 @@ namespace XCity
         public const string WaterSupply = "Nước";
         public const string Happiness = "Hài lòng";
         public const string Traffic = "Giao thông";
+        public const string BusStop = "Trạm xe buýt";
+        public const string BusTransit = "Xe buýt";
+        public const string BusRoutes = "Tuyến xe buýt";
+        public const string BusStopHint = "Đặt trạm trên ô trống cạnh đường";
+        public const string BusStopNeedsRoad = "Trạm cần ô đất trống cạnh đường";
+        public const string BusRouteHint = "Chạm lần lượt các trạm để tạo tuyến";
+        public const string BusInvalidStop = "Chọn một trạm khác có đường nối";
+        public const string BusRouteNeedsLoop = "Cần đường từ trạm cuối về trạm đầu";
+        public const string BusNoRoutes = "Chưa có tuyến xe buýt";
+        public const string BusRouteActive = "Đang chạy";
+        public const string BusRouteInterrupted = "Gián đoạn";
+        public const string BusConfirmRoute = "Tạo tuyến";
+        public const string BusClearDraft = "Hủy tuyến đang vẽ";
+        public const string BusDeleteRoute = "Xóa tuyến";
+        public const string BusFares = "Tiền vé xe buýt";
+        public const string BusOperations = "Vận hành xe buýt";
+        public const string BusConfirmDelete = "Chạm lại để xóa";
+        public static string BusRouteName(int id) => $"Tuyến {id}";
+        public static string BusStopCount(int count) => $"{count} trạm";
+        public static string BusRoutePassengers(int riders, int capacity) => $"Khách {riders}/{capacity} mỗi lượt";
+        public static string BusRouteBudget(int fares, int operating) =>
+            $"Vé ${fares:N0} · Chi ${operating:N0} · Ròng {(fares - operating):+#,##0;-#,##0;0}";
         public const string TrafficJam = "Kẹt xe";
         public static readonly string TrafficLegend =
             $"Xanh: dưới {CitySimulation.BusyRoadLoad}%\nVàng: {CitySimulation.BusyRoadLoad}–{CitySimulation.JammedRoadLoad}%\nĐỏ: trên {CitySimulation.JammedRoadLoad}%";

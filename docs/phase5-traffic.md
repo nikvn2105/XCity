@@ -50,3 +50,10 @@ Bảng so sánh kết quả `EconomyReportTests` với `main` tại `6896352`, c
 Balanced và Metropolis vẫn có lãi sau 2.000 lượt. EarlyServices phá sản ở lượt 691, so với 1.214 ở bản gốc. Cần chơi thử kịch bản mở rộng dịch vụ sớm khi kiểm tra cân bằng trên thiết bị.
 
 Trên Windows, ca thử 89.771 ô đã sử dụng mất khoảng 1,49 giây để tính lại toàn bộ. Với ngân sách 4.096 bước mỗi phần, p90 là 0,44 ms và phần chậm nhất là 1,19 ms. Chưa đo trong Unity Player hoặc trên iPhone 11.
+
+## Triển khai 5b
+
+- Trong thanh xây dựng, mở **Xe buýt** để đặt **Trạm xe buýt** trên ô trống cạnh đường. Chọn **Tuyến xe buýt**, chạm ít nhất hai trạm theo thứ tự, xem đường nối rồi bấm **Tạo tuyến**. Các mũi tên duyệt những tuyến đã tạo. Mỗi tuyến là một vòng có một xe, tối đa 12 trạm và 1.024 bước đường. Một thành phố có tối đa 24 tuyến.
+- Mỗi trạm dùng lối vào đường theo thứ tự ưu tiên ổn định của lưới. Tuyến tuân thủ lối ra có hướng, kể cả đường một chiều và cầu. Phá trạm hoặc cắt đường có thể làm tuyến gián đoạn. Tuyến được tính lại khi kết nối được khôi phục. Save 19 lưu ID và thứ tự trạm, rồi dựng lại lộ trình khi nạp. Save 18 trở xuống bắt đầu với danh sách tuyến trống.
+- Hai đầu chuyến đi phải nằm trong bán kính 5 ô theo khoảng cách Manhattan và dùng được cùng một tuyến. Mỗi vòng tính của 5a gán chuyến theo chi phí đường và chi phí đi bộ, đợi, đi xe. Một tuyến nhận tối đa 24 lượt khách mỗi lượt mô phỏng. Xe buýt vẫn chiếm chỗ trên đường khi chạy rỗng. Dữ liệu khách và tải đường công bố cùng nhau.
+- Trạm giá 150. Tuyến hoạt động chi 36 mỗi lượt và thu 1 cho mỗi khách. Tuyến đầy thu lại 24/36, khoảng 67% chi phí. Thu vé và chi vận hành hiển thị riêng trong ngân sách và bảng tuyến. Tuyến gián đoạn tạm ngừng cả thu lẫn chi.

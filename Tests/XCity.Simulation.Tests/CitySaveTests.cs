@@ -11,6 +11,28 @@ namespace XCity.Tests
         private readonly string _directory = Directory.CreateTempSubdirectory("xcity-saves-").FullName;
 
         [Fact]
+        public void BusRouteRoundTripsThroughAJsonSlotEvenIfInterrupted()
+        {
+            var (x, z) = NetworkTests.FindLand(196, 4, 12);
+            var city = new CitySimulation();
+            for (int dz = 0; dz < 12; dz++) Assert.True(city.TrySetCell(x + 1, z + dz, CellType.Road));
+            Assert.True(city.TrySetCell(x, z + 1, CellType.CivicService, BuildingModel.BusStop));
+            Assert.True(city.TrySetCell(x, z + 10, CellType.CivicService, BuildingModel.BusStop));
+            int[] stops = { CitySimulation.CellIndex(x, z + 10), CitySimulation.CellIndex(x, z + 1) };
+            Assert.True(city.TryCreateBusRoute(stops));
+            Assert.True(city.TrySetCell(x + 1, z + 5, CellType.Empty));
+            Assert.True(NewStore().Write(3, "Bus test", city));
+
+            Assert.True(NewStore().TryLoad(3, out var restored, out var summary));
+            Assert.Equal("Bus test", summary.name);
+            var route = Assert.Single(restored.BusRoutes);
+            Assert.Equal(stops, route.Stops);
+            Assert.Null(route.Path);
+            Assert.True(restored.TrySetCell(x + 1, z + 5, CellType.Road));
+            Assert.NotNull(Assert.Single(restored.BusRoutes).Path);
+        }
+
+        [Fact]
         public void MigrationMovesLegacyPrimaryAndBackupIntoSlotOneAndPreservesSummary()
         {
             var city = BuildCity();

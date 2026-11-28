@@ -39,5 +39,39 @@ namespace XCity.Tests
         {
             Assert.Equal(expectedHeading, VehicleLaneRules.SpawnHeading(exit, (1 << W) | (1 << N), 2));
         }
+
+        [Fact]
+        public void BusDwellsInItsInboundLaneBeforeStartingAReversal()
+        {
+            float stop = VehicleLaneRules.BusStopProgress(N, S);
+            Assert.False(VehicleLaneRules.BusCrossing(stop));
+            Assert.True(stop < VehicleLaneRules.BusTurnEntry);
+            Assert.Equal(N, VehicleLaneRules.BusLaneHeading(N, S, stop));
+            Assert.Equal(S, VehicleLaneRules.BusLaneHeading(N, S, VehicleLaneRules.BusTurnExit));
+            Assert.Equal(0.5f, VehicleLaneRules.BusStopProgress(N, N));
+        }
+
+        [Fact]
+        public void TurnaroundLetsCommittedTrafficClearAndYieldsOnlyWhileCrossing()
+        {
+            Assert.True(VehicleLaneRules.BusWaitsForTraffic(true, false, S, E, 0.5f, 0.35f));
+            Assert.False(VehicleLaneRules.BusWaitsForTraffic(true, false, S, N, 0.12f, 0.35f));
+            Assert.True(VehicleLaneRules.BusWaitsForTraffic(false, true, S, S, 0.2f, 0.35f));
+            Assert.False(VehicleLaneRules.BusWaitsForTraffic(false, true, S, N, 0.8f, 0.35f));
+            Assert.True(VehicleLaneRules.YieldsToCrossingBus(true, 0.12f));
+            Assert.False(VehicleLaneRules.YieldsToCrossingBus(true, 0.6f));
+            Assert.True(VehicleLaneRules.YieldsToCrossingBus(false, 0.8f));
+            Assert.False(VehicleLaneRules.YieldsToCrossingBus(false, 0.3f));
+        }
+
+        [Fact]
+        public void FewerPrivateTripsMeanFewerVisibleCarsWithinTheCameraBudget()
+        {
+            Assert.Equal(12, VehicleLaneRules.VisibleCarCount(40, 16, 4500, 76));
+            Assert.Equal(4, VehicleLaneRules.VisibleCarCount(40, 16, 900, 76));
+            Assert.Equal(0, VehicleLaneRules.VisibleCarCount(40, 0, 0, 76));
+            Assert.Equal(6, VehicleLaneRules.VisibleCarCount(40, 16, 4500, 6));
+            Assert.True(VehicleLaneRules.CarSpawnWeight(80) > VehicleLaneRules.CarSpawnWeight(20));
+        }
     }
 }

@@ -47,7 +47,8 @@ namespace XCity
         LargePark,
         Landfill,
         Incinerator,
-        GasPlant
+        GasPlant,
+        BusStop
     }
 
     public enum Density
@@ -106,6 +107,7 @@ namespace XCity
                 BuildingModel.Landfill or BuildingModel.Incinerator => GarbageCatalog.Building(model),
                 BuildingModel.GasPlant => (CellType.PowerPlant, "Nhà máy điện khí", CitySimulation.GasPlantCost,
                     CitySimulation.PowerPlantHeight, 0),
+                BuildingModel.BusStop => (CellType.CivicService, UiText.BusStop, CitySimulation.BusStopCost, 0.8f, 0),
                 _ => default
             };
 
@@ -200,6 +202,8 @@ namespace XCity
         public int[] terrainIndices;
         public byte[] terrainTiers;
         public RoadSegment[] roadSegments;
+        public BusRouteData[] busRoutes;
+        public int nextBusRouteId;
     }
 
     public sealed partial class CitySimulation
@@ -230,7 +234,7 @@ namespace XCity
         internal const float PowerPlantHeight = 3.2f;
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
-        internal const int CurrentSchemaVersion = 18;
+        internal const int CurrentSchemaVersion = 19;
         public const int UtilityCapacity = 80; // raised from 40 in phase 2e: water was the upgrade bottleneck
         // Fixed grid-sized buffers so a power refresh after every build allocates nothing.
         private readonly bool[] _powered = new bool[GridSize * GridSize];
@@ -307,13 +311,16 @@ namespace XCity
             TrackSegmentCell(index, type);
             if (type == CellType.Empty) _occupied.Remove(index);
             else _occupied.Add(index);
-            if (BuildingCatalog.IsPublicService(type)) _serviceCells.Add(index);
-            else _serviceCells.Remove(index);
             CityCell current = _cells[x, z];
+            if (BuildingCatalog.IsPublicService(type) && current.Model != BuildingModel.BusStop) _serviceCells.Add(index);
+            else _serviceCells.Remove(index);
+            TrackBusAccess(type, previous, current);
             TrackLandValueCell(x, z, previous, current);
             TrackGarbageCell(index, previous, current);
-            bool consumes = UsesPower(type) && !ParkCatalog.IsPark(current.Model) && current.Model != BuildingModel.Landfill;
-            bool usedPower = UsesPower(previous.Type) && !ParkCatalog.IsPark(previous.Model) && previous.Model != BuildingModel.Landfill;
+            bool consumes = UsesPower(type) && !ParkCatalog.IsPark(current.Model) &&
+                current.Model != BuildingModel.Landfill && current.Model != BuildingModel.BusStop;
+            bool usedPower = UsesPower(previous.Type) && !ParkCatalog.IsPark(previous.Model) &&
+                previous.Model != BuildingModel.Landfill && previous.Model != BuildingModel.BusStop;
             int source = UtilitySource(current);
             int previousSource = UtilitySource(previous);
             if (type == CellType.Road) _utilityRoads.Add(index);
@@ -351,7 +358,8 @@ namespace XCity
         {
             if (!IsInBounds(x, z)) return ZoneStatus.NotZoned;
             CityCell cell = _cells[x, z];
-            if (ParkCatalog.IsPark(cell.Model) || cell.Model == BuildingModel.Landfill) return ZoneStatus.Developed;
+            if (ParkCatalog.IsPark(cell.Model) || cell.Model == BuildingModel.Landfill || cell.Model == BuildingModel.BusStop)
+                return ZoneStatus.Developed;
             if (!UsesPower(cell.Type)) return ZoneStatus.NotZoned;
             if (!Roads.HasRoadAccess(x, z))
                 return cell.Level == 0 ? ZoneStatus.NeedsRoad : ZoneStatus.DevelopedWithoutRoad;
@@ -482,6 +490,7 @@ namespace XCity
             }
 
             if (!IsBuildable(x, z, type) || (BuildingCatalog.NeedsShore(model) && !CanPlaceWaterfront(x, z, model))) return false;
+            if (model == BuildingModel.BusStop && (cell.Type != CellType.Empty || !Roads.HasRoadAccess(x, z))) return false;
             var option = BuildingCatalog.Get(model);
             if (model == BuildingModel.Default ? BuildingCatalog.IsPublicService(type) : option.Cost == 0 || option.Type != type)
                 return false;
@@ -565,6 +574,8 @@ namespace XCity
                     continue;
                 }
 
+                if (cell.Model == BuildingModel.BusStop) continue;
+
                 if (BuildingCatalog.IsPublicService(cell.Type))
                 {
                     int upkeep = FundedUpkeep(cell.Model, BuildingCatalog.ServiceUpkeep(cell.Model));
@@ -646,14 +657,14 @@ namespace XCity
             budget.ResidentialTax = residentialBase * EffectiveTaxRate(TaxZone.Residential) / (2 * DefaultTaxRate);
             budget.CommercialTax = commercialBase * EffectiveTaxRate(TaxZone.Commercial) / (2 * DefaultTaxRate);
             budget.IndustrialTax = industrialBase * EffectiveTaxRate(TaxZone.Industrial) / (2 * DefaultTaxRate);
-            int taxIncome = budget.Income;
-            LastTaxIncome = taxIncome;
+            AddBusBudget(ref budget);
+            LastTaxIncome = budget.TaxIncome;
             int repayment = Math.Min(LoanBalance, LoanRepayment);
             budget.Loan = repayment;
             budget.Admin = AdministrationCost(population);
             LastBudget = budget;
             LoanBalance -= repayment;
-            LastNetIncome = taxIncome + netIncome - repayment - budget.Admin;
+            LastNetIncome = budget.Income + netIncome - repayment - budget.Admin - budget.BusOperations;
             Money += LastNetIncome;
             TicksInDebt = Money < 0 ? TicksInDebt + 1 : 0;
             TickCount++;
@@ -688,6 +699,7 @@ namespace XCity
             }
             WriteTerrainEdits(snapshot);
             WriteRoadSegments(snapshot);
+            WriteBusRoutes(snapshot);
             return snapshot;
         }
 
@@ -773,6 +785,7 @@ namespace XCity
                 restored.PeakPopulation = Math.Max(snapshot.peakPopulation, restored.Population);
                 restored.RestoreBudget(snapshot);
                 restored.RestoreRoadSegments(snapshot);
+                if (!restored.RestoreBusRoutes(snapshot)) return false;
                 restored.RecalculateEconomy();
                 city = restored;
                 return true;
@@ -800,7 +813,8 @@ namespace XCity
             if (cell.Model != BuildingModel.Default)
             {
                 var option = BuildingCatalog.Get(cell.Model);
-                int modelVersion = cell.Model == BuildingModel.GasPlant ? 15 : GarbageCatalog.IsFacility(cell.Model) ? 13 : ParkCatalog.IsPark(cell.Model) ? 12 : cell.Model >= BuildingModel.PolicePost ? 10 : cell.Model >= BuildingModel.WaterPump ? 8 :
+                int modelVersion = cell.Model == BuildingModel.BusStop ? 19 : cell.Model == BuildingModel.GasPlant ? 15 :
+                    GarbageCatalog.IsFacility(cell.Model) ? 13 : ParkCatalog.IsPark(cell.Model) ? 12 : cell.Model >= BuildingModel.PolicePost ? 10 : cell.Model >= BuildingModel.WaterPump ? 8 :
                     cell.Model == BuildingModel.Harbor ? 7 :
                     cell.Model >= BuildingModel.HighStreet ? 5 : 4;
                 if (version < modelVersion || option.Cost == 0 || option.Type != cell.Type) return false;

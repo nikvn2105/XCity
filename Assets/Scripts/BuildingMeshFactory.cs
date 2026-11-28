@@ -243,6 +243,17 @@ namespace XCity
         {
             switch (cell.Model)
             {
+                case BuildingModel.BusStop:
+                    var shelter = new Color32(42, 125, 137, 255);
+                    var metal = new Color32(66, 80, 91, 255);
+                    b.AddBox(new Vector3(0f, 1.46f, 0.35f), new Vector3(2.45f, 0.14f, 1.05f), shelter, shelter);
+                    b.AddBox(new Vector3(-1.05f, 0.72f, 0.68f), new Vector3(0.08f, 1.42f, 0.08f), metal, metal);
+                    b.AddBox(new Vector3(1.05f, 0.72f, 0.68f), new Vector3(0.08f, 1.42f, 0.08f), metal, metal);
+                    b.AddBox(new Vector3(0f, 0.83f, 0.68f), new Vector3(2.08f, 0.82f, 0.06f), shelter, shelter);
+                    b.AddBox(new Vector3(0f, 0.43f, 0.41f), new Vector3(1.55f, 0.09f, 0.35f), metal, metal);
+                    b.AddBox(new Vector3(1.45f, 0.82f, -0.12f), new Vector3(0.075f, 1.60f, 0.075f), metal, metal);
+                    b.AddBox(new Vector3(1.45f, 1.48f, -0.12f), new Vector3(0.36f, 0.34f, 0.10f), shelter, shelter);
+                    break;
                 case BuildingModel.RowHouse:
                 case BuildingModel.Villa:
                 case BuildingModel.Apartment:

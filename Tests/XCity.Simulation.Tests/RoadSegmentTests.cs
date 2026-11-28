@@ -58,11 +58,15 @@ namespace XCity.Tests
             var city = new CitySimulation();
             Assert.True(city.TryBuildSegment(Curve(x, z), out _));
             CitySnapshot snapshot = city.CreateSnapshot();
-            Assert.Equal(18, snapshot.schemaVersion);
+            Assert.Equal(CitySimulation.CurrentSchemaVersion, snapshot.schemaVersion);
             Assert.True(CitySimulation.TryRestore(snapshot, out var restored));
             Assert.Single(restored.RoadSegments);
             var mid = CitySimulation.RasterizeSegment(Curve(x, z))[8];
             Assert.NotEqual(0, restored.SegmentAt(mid.X, mid.Z));
+
+            snapshot.schemaVersion = 18;
+            Assert.True(CitySimulation.TryRestore(snapshot, out var preBusCity));
+            Assert.NotEqual(0, preBusCity.SegmentAt(mid.X, mid.Z));
 
             snapshot.schemaVersion = 17; // An older save has no curves; its roads load as plain grid road.
             snapshot.roadSegments = null;
