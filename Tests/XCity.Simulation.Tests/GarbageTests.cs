@@ -90,7 +90,9 @@ namespace XCity.Tests
             var factory = new CityCell { Type = CellType.Industrial, Model = BuildingModel.Factory, Level = 1, Height = 3.8f };
             var plant = new CityCell { Type = CellType.PowerPlant, Level = 1, Height = CitySimulation.PowerPlantHeight };
             var road = new CityCell { Type = CellType.Road };
-            var cells = new List<(int, int, CityCell)> { (1, 0, factory), (1, 1, plant) };
+            // Keep the factory supplied with a customer so this fixture isolates the garbage tax penalty.
+            var market = new CityCell { Type = CellType.Commercial, Model = BuildingModel.Market, Level = 1, Height = 2.3f };
+            var cells = new List<(int, int, CityCell)> { (1, 0, factory), (1, 1, plant), (1, 2, market) };
             for (int z = 0; z < 5; z++)
             {
                 cells.Add((0, z, road));
@@ -98,6 +100,7 @@ namespace XCity.Tests
             }
             var unserved = Restore(cells.ToArray());
             Assert.True(unserved.NeedsGarbageCollection(Center + 1, Center));
+            Assert.False(unserved.CannotShipCargo(Center + 1, Center));
             unserved.Tick();
             Assert.Equal(12, unserved.LastBudget.IndustrialTax);
 

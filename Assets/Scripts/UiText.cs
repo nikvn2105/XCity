@@ -47,6 +47,9 @@ namespace XCity
         public const string NightMarketTax = "Thuế thương mại +20%";
         public const string CleanPower = "Không ô nhiễm";
         public const string RecyclingPollution = "½ ô nhiễm lò đốt";
+        public const string MissingCargo = "Thiếu hàng hóa";
+        public const string CannotShipCargo = "Không xuất được hàng";
+        public const string CargoExportIncome = "Xuất khẩu hàng hóa";
         public const string MissingGarbage = "Thiếu thu gom rác";
         public static string GarbageCapacity(int capacity) => $"Công suất {capacity:N0}/lượt";
         public static string GarbageCollection(int used, int capacity) => $"Thu gom {used:N0}/{capacity:N0}";

@@ -64,6 +64,7 @@ namespace XCity
             public VehicleTemplate Template;
             public List<int> Route; // directions to the destination; null while wandering
             public int RouteStep;
+            public bool CarriesCargo;
             public int BusRouteId;
             public BusPath BusPath;
             public int NextBusStop;
@@ -400,13 +401,15 @@ namespace XCity
 
                     // A fire truck answering a call drops its trip and steers toward the fire instead.
                     if (v.Template.IsFireTruck && _emergency != null && _emergency.HasActiveFire) v.Route = null;
-                    if (v.Route != null && ++v.RouteStep >= v.Route.Count)
+                    if (v.CarriesCargo ? ++v.RouteStep >= CitySimulation.CargoMaxRoadTiles :
+                        v.Route != null && ++v.RouteStep >= v.Route.Count)
                     {
                         // Arrived: the car parks at its destination and frees a slot for a new trip.
                         RemoveVehicleAt(i);
                         continue;
                     }
-                    v.OutDir = v.Route != null ? v.Route[v.RouteStep] : ChooseOutDir(v.Cell.x, v.Cell.y, v.InDir, v.Template.IsFireTruck);
+                    v.OutDir = v.CarriesCargo ? ChooseCargoExit(v.Cell, v.InDir) :
+                        v.Route != null ? v.Route[v.RouteStep] : ChooseOutDir(v.Cell.x, v.Cell.y, v.InDir, v.Template.IsFireTruck);
                     if (v.OutDir < 0) RemoveVehicleAt(i);
                     else if (hasCurve || _city.SegmentAt(v.Cell.x, v.Cell.y) != 0)
                         v.T = Mathf.Min(1f, v.T * length / VehiclePathLength(v));
@@ -644,12 +647,17 @@ namespace XCity
                 }
                 if (count == 0) continue;
 
-                List<int> route = PlanTrip(cell);
-                int outDir = route != null ? route[0] : _dirScratch[_rng.Next(count)];
-                VehicleTemplate tpl = VehicleMeshFactory.PickForDistrict(_rng, cand.District);
+                RoadConnections cargoExits = _city.GetCargoExits(cell.x, cell.y, out int truckShare);
+                bool cargo = cargoExits != RoadConnections.None && _rng.Next(100) < truckShare;
+                List<int> route = cargo ? null : PlanTrip(cell);
+                int outDir = cargo ? ChooseCargoExit(cell, -1) :
+                    route != null ? route[0] : _dirScratch[_rng.Next(count)];
+                VehicleTemplate tpl = cargo ? VehicleMeshFactory.PickCargoTruck(_rng) :
+                    VehicleMeshFactory.PickForDistrict(_rng, cand.District);
                 _vehicles.Add(new Vehicle
                 {
                     Route = route,
+                    CarriesCargo = cargo,
                     Cell = cell,
                     InDir = SpawnHeading(cell, outDir),
                     OutDir = outDir,
@@ -664,6 +672,18 @@ namespace XCity
             }
 
             return false;
+        }
+
+        private int ChooseCargoExit(Vector2Int cell, int incoming)
+        {
+            int exits = (int)_city.GetCargoExits(cell.x, cell.y, out _);
+            int reverse = incoming < 0 ? 0 : 1 << (incoming ^ 1);
+            exits &= ~reverse;
+            int count = 0, chosen = -1;
+            for (int i = 0; i < 4; i++)
+                if ((exits & (1 << i)) != 0 && _rng.Next(++count) == 0)
+                    chosen = i;
+            return chosen;
         }
 
         // Commute from the spawn road to a road beside jobs (shops, industry, services) when one is reachable.
@@ -698,7 +718,8 @@ namespace XCity
                 v.BlockedBy = null;
                 v.WaitSeconds = 0f;
                 v.Route = null; // the road network changed, so the planned route may be cut; wander instead
-                if (((int)conns & (1 << v.OutDir)) == 0)
+                if (v.CarriesCargo) v.OutDir = ChooseCargoExit(v.Cell, v.InDir);
+                else if (((int)conns & (1 << v.OutDir)) == 0)
                     v.OutDir = ChooseOutDir(v.Cell.x, v.Cell.y, v.InDir);
                 if (v.OutDir < 0) RemoveVehicleAt(i);
             }
