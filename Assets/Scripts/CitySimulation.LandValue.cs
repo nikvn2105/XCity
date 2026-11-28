@@ -29,16 +29,31 @@ namespace XCity
             BuildingModel.SmallPark => new Park(UiText.SmallPark, 250, 5, 4, 4, 0),
             BuildingModel.Plaza => new Park(UiText.Plaza, 600, 12, 7, 7, 500),
             BuildingModel.LargePark => new Park(UiText.LargePark, 1250, 24, 10, 10, 2000),
+            BuildingModel.BotanicalGarden => new Park(UiText.BotanicalGarden, 2000, 8, 6, 6, 1000),
+            BuildingModel.ClockTower => new Park(UiText.ClockTower, 4000, 10, 8, 8, 5000),
+            BuildingModel.CityTheatre => new Park(UiText.CityTheatre, 6000, 40, 10, 10, 8000),
+            BuildingModel.HistoryMuseum => new Park(UiText.HistoryMuseum, 5000, 30, 8, 8, 8000),
             _ => default
         };
 
         public static bool IsPark(BuildingModel model) =>
-            model >= BuildingModel.SmallPark && model <= BuildingModel.LargePark;
+            (model >= BuildingModel.SmallPark && model <= BuildingModel.LargePark) ||
+            model == BuildingModel.BotanicalGarden || IsLandmark(model);
+
+        public static bool IsLandmark(BuildingModel model) =>
+            model is BuildingModel.ClockTower or BuildingModel.CityTheatre or BuildingModel.HistoryMuseum;
 
         public static (CellType Type, string Name, int Cost, float Height, int Seats) Building(BuildingModel model)
         {
             Park park = Get(model);
-            return (CellType.CivicService, park.Name, park.Cost, 1.5f, 0);
+            float height = model switch
+            {
+                BuildingModel.ClockTower => 4.7f,
+                BuildingModel.CityTheatre => 2.8f,
+                BuildingModel.HistoryMuseum => 3.1f,
+                _ => 1.5f
+            };
+            return (CellType.CivicService, park.Name, park.Cost, height, 0);
         }
     }
 
@@ -53,6 +68,7 @@ namespace XCity
         private const byte PollutionKnown = 4;
         private const byte NearPollution = 8;
         private const byte NearIncinerator = 16;
+        private const byte NearRecycling = 32;
 
         // Unknown (or invalidated) flags are resolved only for cells somebody actually reads.
         private byte[] _landFeatures;
@@ -69,6 +85,7 @@ namespace XCity
             if ((features & NearWater) != 0) value += 12;
             if ((features & NearPollution) != 0) value -= 18;
             else if ((features & NearIncinerator) != 0) value -= 10;
+            else if ((features & NearRecycling) != 0) value -= 5;
             bool residential = _cells[x, z].Type == CellType.Residential;
             bool avenue = false, boulevard = false;
             CheckRoad(x - 1, z);
@@ -182,6 +199,7 @@ namespace XCity
                     byte flag = PollutionFlag(_cells[cx, cz]);
                     if (flag == NearPollution) return flag;
                     if (flag == NearIncinerator) nearby = flag;
+                    else if (flag == NearRecycling && nearby == 0) nearby = flag;
                 }
             }
             return nearby;
@@ -203,8 +221,15 @@ namespace XCity
             return dx * dx + dz * dz <= radius * radius;
         }
 
+        internal static bool EmitsIndustrialPollution(CityCell cell) =>
+            cell.Type == CellType.Industrial || (cell.Type == CellType.PowerPlant && cell.Model != BuildingModel.WindPlant);
+
         private static byte PollutionFlag(CityCell cell) =>
-            cell.Type == CellType.Industrial || cell.Type == CellType.PowerPlant || cell.Model == BuildingModel.Landfill
-                ? NearPollution : cell.Model == BuildingModel.Incinerator ? NearIncinerator : (byte)0;
+            EmitsIndustrialPollution(cell) || cell.Model == BuildingModel.Landfill ? NearPollution : cell.Model switch
+            {
+                BuildingModel.Incinerator => NearIncinerator,
+                BuildingModel.RecyclingCentre => NearRecycling,
+                _ => (byte)0
+            };
     }
 }

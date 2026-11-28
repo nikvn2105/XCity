@@ -143,7 +143,7 @@ namespace XCity
                     int z = idx % CitySimulation.GridSize;
                     if (x < scanMinX || x > scanMaxX || z < scanMinZ || z > scanMaxZ) continue;
                     CityCell cell = _city.GetCell(x, z);
-                    if (cell.Type == CellType.Industrial || cell.Type == CellType.PowerPlant)
+                    if (CitySimulation.EmitsIndustrialPollution(cell))
                         _polluters.Add(new Vector2Int(x, z));
                 }
             }
@@ -261,7 +261,7 @@ namespace XCity
                     return true;
 
                 case CityOverlayMode.Environment:
-                    if (cell.Type == CellType.Industrial || cell.Type == CellType.PowerPlant)
+                    if (CitySimulation.EmitsIndustrialPollution(cell))
                     {
                         color = new Color32(182, 94, 42, 255);
                         return true;

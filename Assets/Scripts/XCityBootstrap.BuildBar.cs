@@ -122,18 +122,21 @@ namespace XCity
                 BuildingModel.RowHouse => UiIcon.Home,
                 BuildingModel.Office => UiIcon.Domain,
                 BuildingModel.OfficeTower or BuildingModel.ShoppingMall => UiIcon.Business,
-                BuildingModel.Market or BuildingModel.HighStreet => UiIcon.Store,
+                BuildingModel.Market or BuildingModel.HighStreet or BuildingModel.NightMarket => UiIcon.Store,
                 BuildingModel.Workshop => UiIcon.Construction,
                 BuildingModel.Warehouse => UiIcon.Warehouse,
                 BuildingModel.Factory => UiIcon.Factory,
                 BuildingModel.PolicePost or BuildingModel.PoliceStation => UiIcon.Police,
                 BuildingModel.Clinic or BuildingModel.Hospital => UiIcon.Hospital,
                 BuildingModel.FireStationSmall or BuildingModel.FireStation => UiIcon.Fire,
-                BuildingModel.SmallPark or BuildingModel.Plaza or BuildingModel.LargePark => UiIcon.Park,
+                BuildingModel.ClockTower => UiIcon.Clock,
+                BuildingModel.CityTheatre => UiIcon.Business,
+                BuildingModel.HistoryMuseum => UiIcon.School,
+                _ when ParkCatalog.IsPark(option.Model) => UiIcon.Park,
                 BuildingModel.Harbor => UiIcon.Boat,
                 BuildingModel.WaterPump => UiIcon.Water,
                 BuildingModel.Landfill => UiIcon.Delete,
-                BuildingModel.SewagePlant or BuildingModel.Incinerator => UiIcon.Recycling,
+                BuildingModel.SewagePlant or BuildingModel.Incinerator or BuildingModel.RecyclingCentre => UiIcon.Recycling,
                 _ => UiIcon.School
             };
         }
@@ -153,6 +156,7 @@ namespace XCity
                     ModelOption(BuildTool.Residential, BuildingModel.Apartment)),
                 Category(UiText.Commercial, UiIcon.Store, UiTheme.Commercial,
                     ModelOption(BuildTool.Commercial, BuildingModel.Market),
+                    ModelOption(BuildTool.Commercial, BuildingModel.NightMarket),
                     ModelOption(BuildTool.Commercial, BuildingModel.HighStreet),
                     ModelOption(BuildTool.Commercial, BuildingModel.ShoppingMall),
                     ModelOption(BuildTool.Commercial, BuildingModel.Office),
@@ -177,17 +181,23 @@ namespace XCity
                 Category(UiText.Parks, UiIcon.Park, UiTheme.Residential,
                     ModelOption(BuildTool.CivicService, BuildingModel.SmallPark),
                     ModelOption(BuildTool.CivicService, BuildingModel.Plaza),
-                    ModelOption(BuildTool.CivicService, BuildingModel.LargePark)),
+                    ModelOption(BuildTool.CivicService, BuildingModel.LargePark),
+                    ModelOption(BuildTool.CivicService, BuildingModel.BotanicalGarden),
+                    ModelOption(BuildTool.CivicService, BuildingModel.ClockTower),
+                    ModelOption(BuildTool.CivicService, BuildingModel.CityTheatre),
+                    ModelOption(BuildTool.CivicService, BuildingModel.HistoryMuseum)),
                 Category(UiText.Terraform, UiIcon.Layers, UiTheme.Residential,
                     new BuildOption(UiText.RaiseTerrain, BuildTool.RaiseTerrain),
                     new BuildOption(UiText.LowerTerrain, BuildTool.LowerTerrain),
                     new BuildOption(UiText.LevelTerrain, BuildTool.LevelTerrain)),
                 Category(UiText.Utilities, UiIcon.Bolt, UiTheme.Utilities, new BuildOption(UiText.PowerPlant, BuildTool.PowerPlant),
                     ModelOption(BuildTool.PowerPlant, BuildingModel.GasPlant),
+                    ModelOption(BuildTool.PowerPlant, BuildingModel.WindPlant),
                     ModelOption(BuildTool.CivicService, BuildingModel.WaterPump),
                     ModelOption(BuildTool.CivicService, BuildingModel.SewagePlant),
                     ModelOption(BuildTool.CivicService, BuildingModel.Landfill),
-                    ModelOption(BuildTool.CivicService, BuildingModel.Incinerator)),
+                    ModelOption(BuildTool.CivicService, BuildingModel.Incinerator),
+                    ModelOption(BuildTool.CivicService, BuildingModel.RecyclingCentre)),
                 Category(UiText.BusTransit, UiIcon.Road, UiTheme.MapTeal,
                     ModelOption(BuildTool.CivicService, BuildingModel.BusStop),
                     new BuildOption(UiText.BusRoutes, BuildTool.BusRoute)),
@@ -350,13 +360,15 @@ namespace XCity
                     UiText.Upkeep(RoadCatalog.Upkeep(option.RoadType)) + "\n" + UiText.RoadCapacity(RoadCatalog.Capacity(option.RoadType));
             if (option.Tool == BuildTool.PowerPlant)
                 return UiText.Price(option.Model == BuildingModel.Default ? CitySimulation.PowerPlantCost : BuildingCatalog.Get(option.Model).Cost, false) +
-                    "\n" + UiText.Upkeep(CitySimulation.PowerUpkeep(option.Model)) + "\n" + UiText.PowerSupply(CitySimulation.PowerCapacity(option.Model));
+                    "\n" + UiText.Upkeep(CitySimulation.PowerUpkeep(option.Model)) + "\n" + UiText.PowerSupply(CitySimulation.PowerCapacity(option.Model)) +
+                    (option.Model == BuildingModel.WindPlant ? "\n" + UiText.CleanPower : "");
 
             if (GarbageCatalog.IsFacility(option.Model))
             {
                 var facility = GarbageCatalog.Get(option.Model);
                 return UiText.Price(facility.Cost, false) + "\n" + UiText.Upkeep(facility.Upkeep) + "\n" +
-                    UiText.Radius(facility.Radius) + "\n" + UiText.GarbageCapacity(facility.Capacity);
+                    UiText.Radius(facility.Radius) + "\n" + UiText.GarbageCapacity(facility.Capacity) +
+                    (option.Model == BuildingModel.RecyclingCentre ? "\n" + UiText.RecyclingPollution : "");
             }
 
             var item = BuildingCatalog.Get(option.Model);
@@ -366,11 +378,12 @@ namespace XCity
             {
                 Density density = BuildingCatalog.DensityOf(option.Model);
                 return UiText.Price(item.Cost, true) + "\n" +
-                    UiText.DensityLine((int)density, BuildingCatalog.MinLandValue(density));
+                    UiText.DensityLine((int)density, BuildingCatalog.MinLandValue(density)) +
+                    (option.Model == BuildingModel.NightMarket ? "\n" + UiText.NightMarketTax : "");
             }
             return UiText.Price(item.Cost, !BuildingCatalog.IsPublicService(item.Type)) + "\n" +
                 UiText.Upkeep(BuildingCatalog.ServiceUpkeep(option.Model)) +
-                (radius > 0 ? "\n" + UiText.Radius(radius) : "") +
+                (radius > 0 ? "\n" + (option.Model == BuildingModel.HistoryMuseum ? UiText.Education + " · " : "") + UiText.Radius(radius) : "") +
                 (item.Seats > 0 ? "\n" + UiText.Seats(item.Seats) : "") +
                 (park.Bonus > 0 ? "\n" + UiText.ParkHappiness(park.Bonus) : "");
         }
@@ -424,7 +437,7 @@ namespace XCity
 
         private void PickBuildOption(BuildCategory category, BuildOption option)
         {
-            if (option.UnlockPopulation > _city.PeakPopulation) return;
+            if (option.UnlockPopulation > _city.PeakPopulation || _city.IsLandmarkBuilt(option.Model)) return;
             CloseBuildPicker();
             if (option.WorldMap)
             {
@@ -488,7 +501,11 @@ namespace XCity
 
             CityOverlayMode overlay = _overlays.Mode;
             if (tier == _buildUnlockTier && _activeTool == _buildBarTool && _activeRoadType == _buildBarRoadType &&
-                _activeBuildingModel == _buildBarModel && overlay == _buildBarOverlay) return;
+                _activeBuildingModel == _buildBarModel && overlay == _buildBarOverlay)
+            {
+                UpdateLandmarkCards();
+                return;
+            }
 
             if (_buildUnlockTier >= 0 && tier > _buildUnlockTier)
             {
@@ -520,17 +537,26 @@ namespace XCity
             }
         }
 
+        private void UpdateLandmarkCards()
+        {
+            foreach (BuildCategory category in _buildCategories)
+                if (category.Name == UiText.Parks && (category == _openBuildCategory ||
+                    (category.Pick != null && ParkCatalog.IsLandmark(category.Pick.Model))))
+                    UpdateBuildCategory(category);
+        }
+
         private void UpdateBuildCategory(BuildCategory category)
         {
             BuildOption pick = category.Pick;
-            bool available = pick != null && pick.UnlockPopulation <= _city.PeakPopulation;
+            bool built = pick != null && _city.IsLandmarkBuilt(pick.Model);
+            bool available = pick != null && pick.UnlockPopulation <= _city.PeakPopulation && !built;
             bool selected = available && (category.IsMap ? _overlays.Mode == pick.Overlay :
                 _activeTool == pick.Tool && _activeBuildingModel == pick.Model);
             category.Button.interactable = available;
             Color tint = category.Swatch;
             category.Button.image.color = selected ? new Color(tint.r, tint.g, tint.b, 0.16f) : Color.clear;
             category.Underline.enabled = selected;
-            if (category.PickLabel != null) category.PickLabel.text = available ? pick.ShortName : UiText.Locked;
+            if (category.PickLabel != null) category.PickLabel.text = available ? pick.ShortName : built ? UiText.LandmarkBuilt : UiText.Locked;
             if (_openBuildCategory != category) return;
             category.Knob.color = new Color(tint.r * 0.35f, tint.g * 0.35f, tint.b * 0.35f, 0.95f);
             category.KnobGlyph.text = UiIcon.ExpandMore;
@@ -538,7 +564,8 @@ namespace XCity
             {
                 var card = category.Cards[i];
                 BuildOption option = category.Options[i];
-                bool unlocked = option.UnlockPopulation <= _city.PeakPopulation;
+                bool alreadyBuilt = _city.IsLandmarkBuilt(option.Model);
+                bool unlocked = option.UnlockPopulation <= _city.PeakPopulation && !alreadyBuilt;
                 card.Button.interactable = unlocked;
                 bool chosen = pick == option;
                 if (category.IsMap && !option.WorldMap && option.Overlay == CityOverlayMode.None)
@@ -552,7 +579,8 @@ namespace XCity
                 card.Glyph.text = unlocked ? card.Icon : UiIcon.Lock;
                 card.Glyph.color = unlocked ? tint : UiTheme.TextMuted;
                 card.Details.color = unlocked ? UiTheme.TextSoft : UiTheme.TextMuted;
-                card.Details.text = unlocked ? (option.Tool == BuildTool.Bridge ? BuildOptionStats(option, false) : card.Stats) : card.LockedStats;
+                card.Details.text = alreadyBuilt ? UiText.LandmarkBuilt + "\n" + card.Stats :
+                    unlocked ? (option.Tool == BuildTool.Bridge ? BuildOptionStats(option, false) : card.Stats) : card.LockedStats;
             }
         }
 
