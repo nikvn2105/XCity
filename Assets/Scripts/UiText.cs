@@ -11,7 +11,7 @@ namespace XCity
         public const string LevelTerrainHint = "Kéo để san theo tầng của ô đầu tiên";
         public static string TerraformPrice(int price) => $"Chi phí: ${price:N0}/ô/tầng";
 
-        public const string SlopeRoadOnly = "Ô sườn dốc chỉ đặt được đường";
+        public const string SlopeRoadOnly = "Ô dốc gắt chỉ đặt được đường";
         public const string StrokeCost = "Chi phí: $";
         public const string StrokeOverBudget = "Thiếu ngân sách · Chi phí: $";
 
@@ -106,6 +106,9 @@ namespace XCity
         };
         public static string RoadCapacity(int capacity) => $"Sức chứa: {capacity:N0} xe/ô";
         public const string RoadTapStart = "Chạm điểm đầu rồi điểm cuối, hoặc kéo để vẽ đường";
+        public const string SampleCity = "Thành phố mẫu";
+        public const string SandboxOff = "Thử nghiệm: Tắt";
+        public const string SandboxOn = "Thử nghiệm: Bật (tiền vô hạn, mở hết)";
         public const string RoadTapEnd = "Chạm điểm cuối để xây · Chạm lại điểm đầu để dừng";
         public const string CurveTapStart = "Đường cong: chạm điểm đầu";
         public const string CurveTapBend = "Chạm điểm uốn · Chạm lại điểm đầu để dừng";

@@ -179,7 +179,7 @@ namespace XCity
             UpdateAtmosphereRanges();
 
             float worldSpan = GridSize * CellSize;
-            AddLandscapeBase("Ocean", worldSpan, worldSpan + 800f, -1.05f, 0.2f, _waterMat);
+            AddLandscapeBase("Ocean", worldSpan, worldSpan + 800f, BridgeProfile.WaterSurface, 0.2f, _waterMat);
             Shader vc = Resources.Load<Shader>("XCityVertexColor");
             if (vc == null)
             {
@@ -187,7 +187,7 @@ namespace XCity
                 vc = Resources.Load<Shader>("XCityWorld");
             }
             _vertexColorMat = new Material(vc);
-            _cityRenderer = new CityChunkRenderer(_city, CellSize, _vertexColorMat, transform);
+            _cityRenderer = new CityChunkRenderer(_city, CellSize, _vertexColorMat, _waterMat, transform);
             _buildingMaterial = new Material(vc);
             _buildingMaterial.EnableKeyword("XCITY_ARCHITECTURE");
             _buildingRenderer = new BuildingChunkRenderer(_city, CellSize, _buildingMaterial, _vertexColorMat, transform);
@@ -241,7 +241,8 @@ namespace XCity
             _camTarget = new Vector3((WorldTerrain.Start.X + 0.5f) * CellSize, WorldTerrain.SurfaceY(WorldTerrain.Start.X, WorldTerrain.Start.Z), (WorldTerrain.Start.Z + 0.5f) * CellSize);
             foreach (int index in _city.OccupiedIndices)
             {
-                _camTarget = new Vector3((index / GridSize + 0.5f) * CellSize, WorldTerrain.SurfaceY(index / GridSize, index % GridSize), (index % GridSize + 0.5f) * CellSize);
+                float x = (index / GridSize + 0.5f) * CellSize, z = (index % GridSize + 0.5f) * CellSize;
+                _camTarget = new Vector3(x, FocusSurfaceY(x, z), z);
                 break;
             }
             _dayNight = new DayNightSystem(_sunLight, _cam, _waterMat);
@@ -605,7 +606,7 @@ namespace XCity
                             _cityDirty = true;
                             _audio?.PlayBuild();
                         }
-                        else if (WorldTerrain.IsSlope(cell.x, cell.y))
+                        else if (IsSteepLot(cell))
                             _slopeWarningUntil = Time.unscaledTime + ShoreWarningDuration;
                         else if (_activeBuildingModel == BuildingModel.BusStop && _city.Money >= CitySimulation.BusStopCost)
                             ShowToast(UiText.BusStopNeedsRoad, UiTheme.Warning, UiIcon.Info);
@@ -683,7 +684,7 @@ namespace XCity
                     float height = _city.GetCell(x, z).Height;
                     if (height <= 0f) continue;
                     var center = new Vector3((x + 0.5f) * CellSize,
-                        WorldTerrain.SurfaceY(x, z) + CityChunkRenderer.BuildingBase + height * 0.5f, (z + 0.5f) * CellSize);
+                        CityChunkRenderer.LotTopY(x, z) + height * 0.5f, (z + 0.5f) * CellSize);
                     var bounds = new Bounds(center, new Vector3(width, height, width));
                     if (!bounds.IntersectRay(ray, out float distance) || distance >= closest) continue;
                     closest = distance;
@@ -741,10 +742,37 @@ namespace XCity
                 int maxX = Mathf.Clamp(Mathf.FloorToInt(Mathf.Max(low.x, high.x) / CellSize), 0, GridSize - 1);
                 int minZ = Mathf.Clamp(Mathf.FloorToInt(Mathf.Min(low.z, high.z) / CellSize), 0, GridSize - 1);
                 int maxZ = Mathf.Clamp(Mathf.FloorToInt(Mathf.Max(low.z, high.z) / CellSize), 0, GridSize - 1);
+                System.Span<FreshWaterOutline.Point> wet = stackalloc FreshWaterOutline.Point[4];
+                System.Span<FreshWaterOutline.Point> bank = stackalloc FreshWaterOutline.Point[4];
                 for (int x = minX; x <= maxX; x++)
                 for (int z = minZ; z <= maxZ; z++)
                 {
-                    if (!WorldTerrain.IsLand(x, z)) continue;
+                    if (!WorldTerrain.IsLand(x, z))
+                    {
+                        if (WorldTerrain.IsFreshWater(x, z))
+                        {
+                            FreshWaterPatch water = FreshWaterProfile.At(x, z);
+                            var outline = FreshWaterOutline.At(x, z, water.IsSlope);
+                            TerrainPatch lip = FreshWaterProfile.LandLipAt(x, z);
+                            for (int i = 0; i < outline.PatchCount; i++)
+                            {
+                                outline.Patch(i, wet, bank, out int wetCount, out int bankCount);
+                                TestWater(wet.Slice(0, wetCount), dry: false);
+                                TestWater(bank.Slice(0, bankCount), dry: true);
+                            }
+
+                            void TestWater(System.ReadOnlySpan<FreshWaterOutline.Point> polygon, bool dry)
+                            {
+                                for (int i = 2; i < polygon.Length; i++)
+                                    TestTriangle(x, z, WaterPoint(polygon[0], dry), WaterPoint(polygon[i - 1], dry), WaterPoint(polygon[i], dry));
+                            }
+
+                            Vector3 WaterPoint(FreshWaterOutline.Point p, bool dry) =>
+                                new Vector3((x + p.U) * CellSize,
+                                    dry ? FreshWaterProfile.BankY(water, lip, p) : water.Sample(p.U, p.V), (z + p.V) * CellSize);
+                        }
+                        continue;
+                    }
                     TerrainPatch surface = WorldTerrain.GetSurface(x, z);
                     // At irregular boundaries a patch can be flat at an intermediate height.
                     // Only nominal tier surfaces were already checked by TestPlane.
@@ -752,40 +780,55 @@ namespace XCity
                         continue;
                     CityCell tile = _city.GetCell(x, z);
                     bool road = tile.Type == CellType.Road;
+                    if (surface.IsSlope && !road && tile.Type != CellType.Empty)
+                    {
+                        float t = (surface.MaxY - ray.origin.y) / vertical;
+                        if (t >= 0f && t < closest)
+                        {
+                            Vector3 hit = ray.GetPoint(t);
+                            const float halfWidth = CityChunkRenderer.SlopeFoundationWidth * 0.5f;
+                            if (Mathf.Abs(hit.x / CellSize - (x + 0.5f)) <= halfWidth &&
+                                Mathf.Abs(hit.z / CellSize - (z + 0.5f)) <= halfWidth)
+                            {
+                                closest = t;
+                                selected = new Vector2Int(x, z);
+                            }
+                        }
+                    }
                     int subdivisions = !surface.IsSlope ? 1 : road ? 4 : 2;
                     for (int ix = 0; ix < subdivisions; ix++)
                     for (int iz = 0; iz < subdivisions; iz++)
                     {
                         float x0 = Cut(ix), x1 = Cut(ix + 1), z0 = Cut(iz), z1 = Cut(iz + 1);
                         Vector3 a = Point(x0, z0), b = Point(x0, z1), c = Point(x1, z1), d = Point(x1, z0);
-                        TestTriangle(a, b, c);
-                        TestTriangle(a, c, d);
+                        TestTriangle(x, z, a, b, c);
+                        TestTriangle(x, z, a, c, d);
                     }
 
                     float Cut(int index) => subdivisions == 4 ? CityChunkRenderer.RoadBoundary(index, tile.RoadType) : index / (float)subdivisions;
                     Vector3 Point(float u, float v) => new Vector3((x + u) * CellSize,
                         surface.Sample(u, v) + (road ? CityChunkRenderer.RoadY : 0.007f), (z + v) * CellSize);
-
-                    void TestTriangle(Vector3 a, Vector3 b, Vector3 c)
-                    {
-                        Vector3 normal = Vector3.Cross(b - a, c - a);
-                        float denom = Vector3.Dot(normal, ray.direction);
-                        if (Mathf.Abs(denom) < 0.0001f) return;
-                        float t = Vector3.Dot(normal, a - ray.origin) / denom;
-                        if (t < 0f || t >= closest) return;
-                        Vector3 hit = ray.GetPoint(t);
-                        if (Vector3.Dot(Vector3.Cross(b - a, hit - a), normal) < 0f ||
-                            Vector3.Dot(Vector3.Cross(c - b, hit - b), normal) < 0f ||
-                            Vector3.Dot(Vector3.Cross(a - c, hit - c), normal) < 0f) return;
-                        closest = t;
-                        selected = new Vector2Int(x, z);
-                    }
                 }
             }
 
             cell = selected;
             nearest = closest;
             return !float.IsPositiveInfinity(nearest);
+
+            void TestTriangle(int x, int z, Vector3 a, Vector3 b, Vector3 c)
+            {
+                Vector3 normal = Vector3.Cross(b - a, c - a);
+                float denom = Vector3.Dot(normal, ray.direction);
+                if (Mathf.Abs(denom) < 0.0001f) return;
+                float t = Vector3.Dot(normal, a - ray.origin) / denom;
+                if (t < 0f || t >= closest) return;
+                Vector3 hit = ray.GetPoint(t);
+                if (Vector3.Dot(Vector3.Cross(b - a, hit - a), normal) < 0f ||
+                    Vector3.Dot(Vector3.Cross(c - b, hit - b), normal) < 0f ||
+                    Vector3.Dot(Vector3.Cross(a - c, hit - c), normal) < 0f) return;
+                closest = t;
+                selected = new Vector2Int(x, z);
+            }
 
             void TestPlane(float y, int tier, bool land)
             {
@@ -794,7 +837,7 @@ namespace XCity
                 Vector3 hit = ray.GetPoint(distance);
                 int x = Mathf.FloorToInt(hit.x / CellSize), z = Mathf.FloorToInt(hit.z / CellSize);
                 if ((uint)x >= GridSize || (uint)z >= GridSize || WorldTerrain.Tier(x, z) != tier ||
-                    WorldTerrain.IsLand(x, z) != land ||
+                    WorldTerrain.IsLand(x, z) != land || (!land && WorldTerrain.IsFreshWater(x, z)) ||
                     (land && (WorldTerrain.IsSlope(x, z) || WorldTerrain.SurfaceY(x, z) != y))) return;
                 closest = distance;
                 selected = new Vector2Int(x, z);
@@ -848,8 +891,7 @@ namespace XCity
             if (_stroke.Count == 0) _strokeBudget = _city.Money;
             bool wasOverBudget = _strokeOverBudget;
             bool changedSlope = BlocksBuildingOnSlope &&
-                (_stroke.Count == 0 || WorldTerrain.IsSlope(destination.x, destination.y) !=
-                    WorldTerrain.IsSlope(_lastStrokeSample.x, _lastStrokeSample.y));
+                (_stroke.Count == 0 || IsSteepLot(destination) != IsSteepLot(_lastStrokeSample));
             Vector2Int cursor = _stroke.Count == 0 ? destination : _lastStrokeSample;
             int stepsX = Mathf.Abs(destination.x - cursor.x);
             int stepsY = Mathf.Abs(destination.y - cursor.y);
@@ -884,6 +926,14 @@ namespace XCity
         private bool BlocksBuildingOnSlope =>
             _activeTool != BuildTool.Pan && _activeTool != BuildTool.Road &&
             _activeTool != BuildTool.Bridge && _activeTool != BuildTool.Bulldoze && !IsTerraformAction(_activeTool);
+
+        private bool IsSteepLot(Vector2Int cell) => WorldTerrain.IsLand(cell.x, cell.y) &&
+            !CitySimulation.IsBuildable(cell.x, cell.y, StrokeType);
+
+        private bool PreviewUsesFoundation(Vector2Int cell) =>
+            WorldTerrain.IsSlope(cell.x, cell.y) &&
+            (BlocksBuildingOnSlope && CitySimulation.IsBuildable(cell.x, cell.y, StrokeType) ||
+             _activeTool == BuildTool.Bulldoze && _city.GetCell(cell.x, cell.y).Type is not (CellType.Empty or CellType.Road));
 
         private CellType StrokeType => _activeTool switch
         {
@@ -983,9 +1033,11 @@ namespace XCity
             if (_activeTool == BuildTool.Bulldoze && _city.TryGetBridgeProfile(cell.x, cell.y, out BridgeProfile bridge))
                 return Mathf.Max(bridge.Middle, Mathf.Max(bridge.Start, bridge.End));
             if (_city.TryGetBridgeProfile(cell.x, cell.y, out BridgeProfile deck)) return deck.Middle;
+            if (WorldTerrain.IsFreshWater(cell.x, cell.y))
+                return FreshWaterProfile.At(cell.x, cell.y).Sample(0.5f, 0.5f);
             if (!WorldTerrain.IsLand(cell.x, cell.y))
                 return WorldTerrain.SurfaceY(cell.x, cell.y) + BridgeProfile.WaterSurface;
-            return WorldTerrain.SurfaceY(cell.x, cell.y);
+            return PreviewUsesFoundation(cell) ? CityChunkRenderer.LotTopY(cell.x, cell.y) : WorldTerrain.SurfaceY(cell.x, cell.y);
         }
 
         private void UpdateBridgePreview(Vector2Int pointer)
@@ -1057,8 +1109,8 @@ namespace XCity
             MeshRenderer preview = _roadMarkers[index];
             if (preview.sharedMaterial != material) preview.sharedMaterial = material;
             TerrainPatch surface = WorldTerrain.GetSurface(cell.x, cell.y);
-            bool onGrade = surface.IsSlope;
-            preview.transform.rotation = TerrainRotation(surface);
+            bool onGrade = surface.IsSlope && !PreviewUsesFoundation(cell);
+            preview.transform.rotation = onGrade ? TerrainRotation(surface) : Quaternion.identity;
             float markerWidth = CellSize * (onGrade ? 0.40f : 0.98f);
             preview.transform.localScale = new Vector3(markerWidth, 0.06f, markerWidth);
             preview.transform.position = new Vector3((cell.x + 0.5f) * CellSize, 0.15f + rise, (cell.y + 0.5f) * CellSize);
@@ -1274,7 +1326,9 @@ namespace XCity
                 float grade = raised ? profile.HeightAt(profile.Axis == CitySimulation.BridgeAlongX ? u : v)
                     : cell.Type == CellType.Road
                         ? WorldTerrain.GetSurface(point.x, point.y).Sample(u, v) + CityChunkRenderer.RoadY
-                        : WorldTerrain.GetSurface(point.x, point.y).Sample(u, v);
+                        : type != CellType.Empty && WorldTerrain.IsSlope(point.x, point.y)
+                            ? CityChunkRenderer.LotTopY(point.x, point.y)
+                            : WorldTerrain.GetSurface(point.x, point.y).Sample(u, v);
                 _inspectionOutline.SetPosition(index, new Vector3(x + u * CellSize, grade + 0.18f, z + v * CellSize));
             }
             _inspectionOutline.enabled = true;
@@ -1554,7 +1608,7 @@ namespace XCity
                     _shownStrokeCost = -1;
                 }
                 if (BlocksBuildingOnSlope && (Time.unscaledTime < _slopeWarningUntil ||
-                    (_stroke.Count > 0 && WorldTerrain.IsSlope(_lastStrokeSample.x, _lastStrokeSample.y))))
+                    (_stroke.Count > 0 && IsSteepLot(_lastStrokeSample))))
                     hint = UiText.SlopeRoadOnly;
                 int unpowered = _stroke.Count == 0 ? _city.UnpoweredZones : 0;
                 if (unpowered > 0) hint = $"Thiếu điện: {unpowered} ô  |  {hint}";

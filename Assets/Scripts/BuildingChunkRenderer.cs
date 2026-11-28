@@ -98,7 +98,8 @@ namespace XCity
         {
             // A harbor faces water rather than its access road.
             if (cell.Model == BuildingModel.Harbor || !_city.RoadCurves.TryFacing(x, z, out var facing)) return;
-            mesh.FitRoadFacing(start, center, quarterTurns, facing, _cellSize * 0.49f);
+            float width = WorldTerrain.IsSlope(x, z) ? CityChunkRenderer.SlopeFoundationWidth : 0.98f;
+            mesh.FitRoadFacing(start, center, quarterTurns, facing, _cellSize * width * 0.5f);
         }
 
         private void AddChunk(int x, int z)
@@ -195,7 +196,7 @@ namespace XCity
                     if (cell.Level > 0)
                     {
                         _waitingRendered[x, z] = false;
-                        var centerLocal = new Vector3((x - startX + 0.5f) * _cellSize, WorldTerrain.SurfaceY(x, z), (z - startZ + 0.5f) * _cellSize);
+                        var centerLocal = new Vector3((x - startX + 0.5f) * _cellSize, CityChunkRenderer.LotMeshOriginY(x, z), (z - startZ + 0.5f) * _cellSize);
                         int quarterTurns = PickQuarterTurns(_city, x, z);
                         int firstVertex = meshBuilder.VertexCount;
                         if (full)
@@ -209,7 +210,7 @@ namespace XCity
                     {
                         _waitingRendered[x, z] = true;
                         int quarterTurns = PickQuarterTurns(_city, x, z);
-                        Vector3 centerLocal = new Vector3((x - startX + 0.5f) * _cellSize, WorldTerrain.SurfaceY(x, z), (z - startZ + 0.5f) * _cellSize);
+                        Vector3 centerLocal = new Vector3((x - startX + 0.5f) * _cellSize, CityChunkRenderer.LotMeshOriginY(x, z), (z - startZ + 0.5f) * _cellSize);
                         int firstVertex = meshBuilder.VertexCount;
                         BuildingMeshFactory.BuildGroundwork(meshBuilder, x, z, cell.Type, quarterTurns, centerLocal);
                         FaceCurve(meshBuilder, firstVertex, x, z, cell, quarterTurns, centerLocal);
@@ -283,7 +284,7 @@ namespace XCity
                             float depth = width * 0.86f;
                             var center = new Vector3(
                                 (x - originX + 0.5f) * _cellSize,
-                                WorldTerrain.SurfaceY(x, z) + CityChunkRenderer.BuildingBase + height * 0.5f,
+                                CityChunkRenderer.LotTopY(x, z) + height * 0.5f,
                                 (z - originZ + 0.5f) * _cellSize);
                             int firstVertex = _farBuilder.VertexCount;
                             _farBuilder.AddSimpleBox(center, new Vector3(width, height, depth), walls, roof);

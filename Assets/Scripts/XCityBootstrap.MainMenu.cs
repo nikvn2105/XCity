@@ -140,6 +140,7 @@ namespace XCity
                 ContinueSavedCity, UiTheme.Active);
             AddMenuButton(_menuActions.transform, UiText.NewCity, UiIcon.Construction, () => ShowSlots(true), UiTheme.Button);
             AddMenuButton(_menuActions.transform, UiText.LoadCity, UiIcon.Home, () => ShowSlots(false), UiTheme.Button);
+            AddMenuButton(_menuActions.transform, UiText.SampleCity, UiIcon.Map, OpenSampleCity, UiTheme.Button);
             AddMenuButton(_menuActions.transform, UiText.Settings, UiIcon.Settings, ToggleSettings, UiTheme.Button);
 
             _slotScreen = AddMenuGroup(window.transform, "Slots", horizontal: false);
@@ -268,8 +269,45 @@ namespace XCity
             Transform dialog = OpenMenuDialog(title, large: true);
             InputField name = AddCityNameField(dialog, slot);
             AddMapPicker(dialog);
+            _newSandbox = false;
+            Button sandbox = null;
+            sandbox = AddMenuButton(dialog, UiText.SandboxOff, UiIcon.Settings, () =>
+            {
+                _newSandbox = !_newSandbox;
+                sandbox.image.color = _newSandbox ? UiTheme.Active : UiTheme.Button;
+                sandbox.GetComponentInChildren<Text>().text = _newSandbox ? UiText.SandboxOn : UiText.SandboxOff;
+            }, UiTheme.Button);
             AddDialogActions(dialog, occupied ? UiText.OverwriteCity : UiText.CreateCity,
                 occupied ? UiTheme.Danger : UiTheme.Active, () => StartNewCity(slot, name.text));
+        }
+
+        private bool _newSandbox;
+
+        // A ready-made 10,000-person sandbox city (Resources/XCityDemoCity.json) for quick testing.
+        // It goes into the last save slot, asking first if that slot already holds a city.
+        private void OpenSampleCity()
+        {
+            int slot = CitySave.SlotCount;
+            if (!_save.HasSave(slot))
+            {
+                LoadSampleCity(slot);
+                return;
+            }
+            Transform dialog = OpenMenuDialog(UiText.ConfirmOverwriteCity(SavedSlotName(slot, _save.ReadSummary(slot))));
+            AddDialogActions(dialog, UiText.OverwriteCity, UiTheme.Danger, () => LoadSampleCity(slot));
+        }
+
+        private void LoadSampleCity(int slot)
+        {
+            CloseMenuDialog();
+            var asset = Resources.Load<TextAsset>("XCityDemoCity");
+            CitySnapshot snapshot = asset != null ? JsonUtility.FromJson<CitySnapshot>(asset.text) : null;
+            if (snapshot == null || !CitySimulation.TryRestore(snapshot, out var city) || !_save.Write(slot, UiText.SampleCity, city))
+            {
+                _menuNotice.text = UiText.LoadFailed;
+                return;
+            }
+            EnterSavedCity(slot, UiText.SampleCity, city);
         }
 
         private void ConfirmDeleteSlot(int slot)
@@ -332,7 +370,7 @@ namespace XCity
             if (_save.HasSave(slot)) _save.TryLoad(slot, out _, out _);
             // The new city lives on the chosen map; the scene reload that follows builds that terrain.
             WorldTerrain.Use(NewMapSpec);
-            var city = new CitySimulation();
+            var city = new CitySimulation { Sandbox = _newSandbox };
             if (!_save.Write(slot, name, city))
             {
                 _city.ActivateTerrain();

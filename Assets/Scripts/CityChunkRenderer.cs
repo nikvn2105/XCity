@@ -9,6 +9,20 @@ namespace XCity
     {
         internal const float BuildingWidthRatio = 0.72f;
         internal const float BuildingBase = 0.1f;
+        internal const float SlopeFoundationWidth = 0.94f;
+
+        internal static float LotTopY(int x, int z)
+        {
+            TerrainPatch surface = WorldTerrain.GetSurface(x, z);
+            return surface.IsSlope ? surface.MaxY : surface.MaxY + BuildingBase;
+        }
+
+        // Building factories already add the classic pad thickness to their mesh origin.
+        internal static float LotMeshOriginY(int x, int z)
+        {
+            TerrainPatch surface = WorldTerrain.GetSurface(x, z);
+            return surface.IsSlope ? surface.MaxY - BuildingBase : surface.MaxY;
+        }
         private const int ChunkSize = ChunkRenderScheduler.Size;
         private const int ChunkCount = ChunkRenderScheduler.Count;
         private const int FarBlockChunks = 8;
@@ -75,11 +89,13 @@ namespace XCity
         private long _lastInfoTick = -1;
         private Vector3 _eye;
 
-        public CityChunkRenderer(CitySimulation city, float cellSize, Material material, Transform parent)
+        public CityChunkRenderer(CitySimulation city, float cellSize, Material material, Material waterMaterial, Transform parent)
         {
             _city = city;
             _cellSize = cellSize;
             _material = material;
+            _waterMaterial = waterMaterial;
+            _freshWaterProperties.SetFloat("_XCityFreshWater", 1f);
             Shader glow = Resources.Load<Shader>("XCityGlow");
             if (glow != null) _glowMaterial = new Material(glow);
             _root = new GameObject("Streets and Landscape").transform;
@@ -130,6 +146,11 @@ namespace XCity
             else
                 RebuildChunk(chunk, rebuildScenery: detail == ChunkDetail.Full);
 
+            if (detail == ChunkDetail.Hidden)
+                ReleaseLayer(ref _freshWaterMeshes[x, z], ref _freshWaterLayers[x, z]);
+            else if (prev == ChunkDetail.Hidden)
+                BuildFreshWaterLayer(x, z);
+
             if (prev == ChunkDetail.Far || detail == ChunkDetail.Far)
                 _dirtyFar.Add(new Vector2Int(x / FarBlockChunks, z / FarBlockChunks));
         }
@@ -176,7 +197,12 @@ namespace XCity
                 MarkAllActiveInfoDirty();
         }
 
-        private void MarkTerrainDirty(int x, int z) => MarkChunk(x, z, includeScenery: true);
+        private void MarkTerrainDirty(int x, int z)
+        {
+            MarkChunk(x, z, includeScenery: true);
+            if (WorldTerrain.IsFreshWater(x, z) && TryGetBankOwner(x, z, out int ownerX, out int ownerZ))
+                MarkChunk(ownerX, ownerZ, includeScenery: false);
+        }
 
         private void MarkRoadNeighborhood(int x, int z)
         {
@@ -293,7 +319,6 @@ namespace XCity
                     var center = new Vector3((x - startX + 0.5f) * _cellSize, elevation, (z - startZ + 0.5f) * _cellSize);
                     _surface.SetFrame(center, 0);
                     if (emitScenery) _props.SetFrame(center, 0);
-                    AddFreshWater(_surface, x, z, elevation);
                     if (_city.TryGetBridgeProfile(x, z, out BridgeProfile bridge))
                     {
                         center.y = 0f; // Bridge profiles already include bank elevation.
@@ -304,6 +329,7 @@ namespace XCity
                         continue;
                     }
                     if (!WorldTerrain.IsLand(x, z)) continue;
+                    AddFreshWaterBanks(_surface, x, z, center);
                     TerrainPatch surface = WorldTerrain.GetSurface(x, z);
                     AddCoast(x, z, cell.Type);
                     if (cell.Type == CellType.Road)
@@ -376,11 +402,15 @@ namespace XCity
                     float z1 = z0 + _cellSize;
 
                     float elevation = WorldTerrain.SurfaceY(x, z);
-                    _farSurface.SetFrame(new Vector3(x0 + half, elevation, z0 + half), 0);
-                    AddFreshWater(_farSurface, x, z, elevation);
+                    var groundCenter = new Vector3(x0 + half, elevation, z0 + half);
+                    _farSurface.SetFrame(groundCenter, 0);
                     TerrainPatch surface = WorldTerrain.GetSurface(x, z);
                     bool shaped = surface.IsSlope;
-                    if (WorldTerrain.IsLand(x, z)) AddFarWaterBank(_farSurface, surface, x, z);
+                    if (WorldTerrain.IsLand(x, z))
+                    {
+                        AddFreshWaterBanks(_farSurface, x, z, groundCenter);
+                        AddFarWaterBank(_farSurface, surface, x, z);
+                    }
                     if (cell.Type == CellType.Road && (_city.SegmentAt(x, z) != 0 || _curves.IsJunction(x, z)))
                     {
                         _farSurface.SetFrame(Vector3.zero, 0);
@@ -402,7 +432,13 @@ namespace XCity
                             AddStreet(_farSurface, center, surface, x, z, false);
                             AddRoadDetails(_farSurface, center, x, z, cell);
                         }
-                        else AddSlopedGround(_farSurface, surface, GetFarTileColor(cell, x, z));
+                        else
+                        {
+                            Color32 color = GetFarTileColor(cell, x, z);
+                            AddSlopedGround(_farSurface, surface, color);
+                            if (cell.Type != CellType.Empty)
+                                AddLotFoundation(_farSurface, surface, color, color);
+                        }
                     }
                     _farSurface.SetFrame(Vector3.zero, 0);
                     if (shaped) continue;
@@ -744,9 +780,9 @@ namespace XCity
 
             void CoastEdge(float x0, float z0, float x1, float z1, Vector3 normal, int nx, int nz)
             {
-                bool sea = SeaAt(nx, nz);
+                if (!SeaAt(nx, nz)) return;
                 float waterline = -1.14f + WorldTerrain.SurfaceY(nx, nz) - WorldTerrain.SurfaceY(x, z);
-                if (sea && landH > 0.35f) return;
+                if (landH > 0.35f) return;
                 Vector3 bankOut = normal * 0.38f;
                 Vector3 foamInner = normal * 0.16f;
                 Vector3 foamOuter = normal * 0.40f;
@@ -758,35 +794,12 @@ namespace XCity
                 var topB = new Vector3(x1, bankTop + surface.Sample(x1 / _cellSize + 0.5f, z1 / _cellSize + 0.5f) - level, z1);
                 var botA = new Vector3(x0, waterline, z0) + bankOut;
                 var botB = new Vector3(x1, waterline, z1) + bankOut;
-                _surface.AddQuad(botA, botB, topB, topA, slopeNormal, sea ? bankColor : new Color32(78, 113, 60, 255));
-                if (!sea) return;
+                _surface.AddQuad(botA, botB, topB, topA, slopeNormal, bankColor);
 
                 var f0 = new Vector3(x0, foamY, z0) + foamInner;
                 var f1 = new Vector3(x1, foamY, z1) + foamInner;
                 _surface.AddQuad(f0, f1, new Vector3(x1, foamY, z1) + foamOuter, new Vector3(x0, foamY, z0) + foamOuter,
                     Vector3.up, FoamWhite);
-            }
-        }
-
-        private void AddFreshWater(MeshBuilder mesh, int x, int z, float elevation)
-        {
-            // Tier zero already has the ocean plane. Elevated freshwater shares the ground mesh.
-            if (elevation == 0f || !WorldTerrain.IsFreshWater(x, z)) return;
-            float half = _cellSize * 0.5f;
-            const float water = BridgeProfile.WaterSurface;
-            var tint = new Color32(55, 119, 146, 255);
-            mesh.AddFlatQuad(-half, -half, half, half, water, tint);
-            Drop(x + 1, z, half, -half, half, half, Vector3.right);
-            Drop(x - 1, z, -half, half, -half, -half, Vector3.left);
-            Drop(x, z + 1, half, half, -half, half, Vector3.forward);
-            Drop(x, z - 1, -half, -half, half, -half, Vector3.back);
-
-            void Drop(int nx, int nz, float x0, float z0, float x1, float z1, Vector3 normal)
-            {
-                float lower = water + WorldTerrain.SurfaceY(nx, nz) - elevation;
-                if (!WorldTerrain.IsFreshWater(nx, nz) || lower >= water) return;
-                mesh.AddQuad(new Vector3(x0, lower, z0), new Vector3(x1, lower, z1), new Vector3(x1, water, z1),
-                    new Vector3(x0, water, z0), normal, tint);
             }
         }
 
@@ -801,7 +814,7 @@ namespace XCity
 
             void Edge(int nx, int nz, float u0, float v0, float u1, float v1, Vector3 normal)
             {
-                if (WorldTerrain.IsLand(nx, nz)) return;
+                if (WorldTerrain.WaterKind(nx, nz) != WaterKind.Sea) return;
                 float waterTier = WorldTerrain.SurfaceY(nx, nz);
                 float a = surface.Sample(u0, v0), b = surface.Sample(u1, v1);
                 if (Mathf.Max(a, b) <= waterTier) return;
@@ -1193,10 +1206,8 @@ namespace XCity
 
             if (type != CellType.Empty)
             {
-                float plotWidth = _cellSize * 0.95f;
                 Color32 plot = _infoView ? GetInfoLotColor(cell, x, z) : GetStandardPlotColor(type);
-                _surface.AddBox(new Vector3(0, BuildingBase * 0.5f, 0),
-                    new Vector3(plotWidth, BuildingBase, plotWidth), Curb, plot);
+                AddLotFoundation(_surface, surface, plot, ground);
                 return;
             }
 
@@ -1232,6 +1243,43 @@ namespace XCity
 
             float Height(float localX, float localZ) =>
                 surface.Sample(localX / _cellSize + 0.5f, localZ / _cellSize + 0.5f) - surface.Sample(0.5f, 0.5f);
+        }
+
+        private void AddLotFoundation(MeshBuilder mesh, TerrainPatch surface, Color32 top, Color32 ground)
+        {
+            if (!surface.IsSlope)
+            {
+                float width = _cellSize * 0.95f;
+                mesh.AddBox(new Vector3(0f, BuildingBase * 0.5f, 0f),
+                    new Vector3(width, BuildingBase, width), Curb, top);
+                return;
+            }
+
+            float half = _cellSize * 0.5f;
+            float pad = half * SlopeFoundationWidth;
+            float centerY = surface.Sample(0.5f, 0.5f);
+            float capY = surface.MaxY - centerY;
+            Color32 toe = Color32.Lerp(ground, BankEarth, 0.45f);
+            mesh.AddFlatQuad(-pad, -pad, pad, pad, capY, top);
+            Side(-1, -1, -1, 1, Vector3.left);
+            Side(-1, 1, 1, 1, Vector3.forward);
+            Side(1, 1, 1, -1, Vector3.right);
+            Side(1, -1, -1, -1, Vector3.back);
+
+            void Side(int ax, int az, int bx, int bz, Vector3 outward)
+            {
+                mesh.AddQuadColors(Foot(ax, az), Foot(bx, bz),
+                    new Vector3(bx * pad, capY, bz * pad), new Vector3(ax * pad, capY, az * pad),
+                    toe, toe, Curb, Curb, outward);
+            }
+
+            Vector3 Foot(int x, int z)
+            {
+                // Flare to the cell edge and meet the same ground triangles as the neighboring tile.
+                // At the high side the ground can already cover the skirt.
+                float y = surface.Sample((x + 1) * 0.5f, (z + 1) * 0.5f) - centerY + 0.007f;
+                return new Vector3(x * half, Mathf.Min(capY, y), z * half);
+            }
         }
 
         private int CountAdjacentBuildings(int x, int z)
@@ -1517,6 +1565,8 @@ namespace XCity
                 if (mesh != null) UnityEngine.Object.Destroy(mesh);
             if (_glowMaterial != null) UnityEngine.Object.Destroy(_glowMaterial);
             foreach (Mesh mesh in _farMeshes)
+                if (mesh != null) UnityEngine.Object.Destroy(mesh);
+            foreach (Mesh mesh in _freshWaterMeshes)
                 if (mesh != null) UnityEngine.Object.Destroy(mesh);
             if (_shoreTexture != null) UnityEngine.Object.Destroy(_shoreTexture);
             UnityEngine.Object.Destroy(_root.gameObject);

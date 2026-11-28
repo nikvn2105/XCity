@@ -111,7 +111,7 @@ namespace XCity
             {
                 if (touchedSlope) return;
                 CityCell cell = _city.GetCell(x, z);
-                touchedSlope = cell.Type == CellType.Road && !cell.IsBridge && WorldTerrain.IsSlope(x, z);
+                touchedSlope = cell.Type == CellType.Road && !cell.IsBridge && !CitySimulation.IsBuildable(x, z, CellType.Residential);
             }
         }
 

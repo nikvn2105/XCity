@@ -22,6 +22,8 @@ namespace XCity.Tests
             {
                 Assert.Equal(0f, WorldTerrain.CornerY(x, z));
                 Assert.False(WorldTerrain.IsSlope(x, z));
+                Assert.Equal(0f, WorldTerrain.SlopeRise(x, z));
+                Assert.Equal(WorldTerrain.IsLand(x, z), CitySimulation.IsBuildable(x, z, CellType.Residential));
             }
         }
 
@@ -306,7 +308,7 @@ namespace XCity.Tests
                 var edge = (from x in Enumerable.Range(1, Size - 2)
                             from z in Enumerable.Range(1, Size - 2)
                             where WorldTerrain.IsLand(x, z) && WorldTerrain.IsLand(x + 1, z) &&
-                                WorldTerrain.IsSlope(x, z) && WorldTerrain.IsSlope(x + 1, z) &&
+                                WorldTerrain.SlopeRise(x, z) > CitySimulation.MaxLotSlopeRise && WorldTerrain.IsSlope(x + 1, z) &&
                                 WorldTerrain.Tier(x, z) != WorldTerrain.Tier(x + 1, z)
                             select (x, z)).First();
                 var (ex, ez) = edge;
@@ -323,7 +325,7 @@ namespace XCity.Tests
                 Assert.Equal(west.Sample(1f, 0.39f), east.Sample(0f, 0.39f), 5);
                 Assert.Equal(joint, city.RoadSurfaceY((ex + 1) * 4f, (ez + 0.5f) * 4f, 4f), 5);
 
-                // An older save with a house on what is now a slope drops that house on load.
+                // An older save still drops a house on a slope too steep for a foundation.
                 CitySnapshot snapshot = city.CreateSnapshot();
                 snapshot.schemaVersion = 15;
                 int slot = System.Array.IndexOf(snapshot.cellIndices, CitySimulation.CellIndex(ex, ez));
@@ -331,6 +333,54 @@ namespace XCity.Tests
                 Assert.True(CitySimulation.TryRestore(snapshot, out var restored));
                 Assert.Equal(1, restored.DroppedCellsOnLoad);
                 Assert.Equal(CellType.Empty, restored.GetCell(ex, ez).Type);
+            }
+            finally
+            {
+                WorldTerrain.Use(MapSpec.Classic);
+            }
+        }
+
+        [Fact]
+        public void GentleLotsAcceptHomesAndServicesAndKeepOldBuildingsOnLoad()
+        {
+            try
+            {
+                WorldTerrain.Use(new MapSpec(MapStyle.Continent, 1));
+                var city = new CitySimulation();
+                var sites = (from x in Enumerable.Range(1, Size - 2)
+                             from z in Enumerable.Range(1, Size - 2)
+                             let rise = WorldTerrain.SlopeRise(x, z)
+                             where WorldTerrain.IsLand(x, z) && rise > 0f && rise <= CitySimulation.MaxLotSlopeRise
+                             select (x, z)).Take(2).ToArray();
+                Assert.Equal(2, sites.Length);
+                var (hx, hz) = sites[0];
+                var (px, pz) = sites[1];
+                Assert.True(city.TrySetCell(hx, hz, CellType.Residential));
+                Assert.True(city.TrySetCell(px, pz, CellType.CivicService, BuildingModel.SmallPark));
+
+                TerrainPatch surface = WorldTerrain.GetSurface(hx, hz);
+                float[] corners = { WorldTerrain.CornerY(hx, hz), WorldTerrain.CornerY(hx + 1, hz),
+                    WorldTerrain.CornerY(hx, hz + 1), WorldTerrain.CornerY(hx + 1, hz + 1) };
+                Assert.Equal(corners.Max(), surface.MaxY);
+                Assert.Equal(corners.Max() - corners.Min(), WorldTerrain.SlopeRise(hx, hz));
+
+                CitySnapshot snapshot = city.CreateSnapshot();
+                int slot = Array.IndexOf(snapshot.cellIndices, CitySimulation.CellIndex(hx, hz));
+                snapshot.cells[slot] = new CityCell { Type = CellType.Residential, Level = 1, Height = 3f };
+                Assert.True(CitySimulation.TryRestore(snapshot, out var restored));
+                Assert.Equal(0, restored.DroppedCellsOnLoad);
+                Assert.Equal(1, restored.GetCell(hx, hz).Level);
+                Assert.Equal(BuildingModel.SmallPark, restored.GetCell(px, pz).Model);
+
+                CitySnapshot roundTrip = restored.CreateSnapshot();
+                Assert.Equal(snapshot.schemaVersion, roundTrip.schemaVersion);
+                Assert.True(CitySimulation.TryRestore(roundTrip, out var reloaded));
+                Assert.Equal(restored.GetCell(hx, hz), reloaded.GetCell(hx, hz));
+                Assert.Equal(restored.GetCell(px, pz), reloaded.GetCell(px, pz));
+
+                snapshot.schemaVersion = 16;
+                Assert.True(CitySimulation.TryRestore(snapshot, out var old));
+                Assert.Equal(1, old.GetCell(hx, hz).Level);
             }
             finally
             {

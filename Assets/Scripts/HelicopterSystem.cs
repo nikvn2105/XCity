@@ -310,7 +310,7 @@ namespace XCity
                     if (cell.Type == CellType.Empty || cell.Type == CellType.Road || cell.Height <= 0f) continue;
                     developed++;
 
-                    Vector3 worldCenter = new Vector3((x + 0.5f) * _cellSize, WorldTerrain.SurfaceY(x, z), (z + 0.5f) * _cellSize);
+                    Vector3 worldCenter = new Vector3((x + 0.5f) * _cellSize, CityChunkRenderer.LotMeshOriginY(x, z), (z + 0.5f) * _cellSize);
                     switch (cell.Model)
                     {
                         case BuildingModel.Hospital:

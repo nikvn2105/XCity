@@ -339,8 +339,17 @@ namespace XCity
             CancelGesture();
             ClearFollow();
             StopCameraInertia();
-            _camTarget = new Vector3(point.x, WorldTerrain.SurfaceY(point.x, point.z, CellSize), point.z);
+            _camTarget = new Vector3(point.x, FocusSurfaceY(point.x, point.z), point.z);
             UpdateCameraTransform();
+        }
+
+        private float FocusSurfaceY(float worldX, float worldZ)
+        {
+            int x = Mathf.FloorToInt(worldX / CellSize), z = Mathf.FloorToInt(worldZ / CellSize);
+            if ((uint)x < GridSize && (uint)z < GridSize && WorldTerrain.IsSlope(x, z) &&
+                _city.GetCell(x, z).Type is not (CellType.Empty or CellType.Road))
+                return CityChunkRenderer.LotTopY(x, z);
+            return WorldTerrain.SurfaceY(worldX, worldZ, CellSize);
         }
 
         private void FocusActiveFire()
