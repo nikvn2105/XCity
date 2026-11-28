@@ -6,6 +6,7 @@ using Xunit.Abstractions;
 
 namespace XCity.Tests
 {
+    [Collection("WorldMap")]
     public sealed class EconomyReportTests
     {
         public enum Scenario { Balanced, HousingHeavy, IndustryHeavy, EarlyServices, Growth, Metropolis }

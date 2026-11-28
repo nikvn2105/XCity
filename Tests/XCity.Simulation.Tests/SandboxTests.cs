@@ -2,6 +2,7 @@ using Xunit;
 
 namespace XCity.Tests
 {
+    [Collection("WorldMap")]
     public class SandboxTests
     {
         [Fact]
@@ -36,10 +37,16 @@ namespace XCity.Tests
             string path = System.IO.Path.Combine(System.AppContext.BaseDirectory, "../../../../../Assets/Resources/XCityDemoCity.json");
             var snapshot = System.Text.Json.JsonSerializer.Deserialize<CitySnapshot>(System.IO.File.ReadAllText(path),
                 new System.Text.Json.JsonSerializerOptions { IncludeFields = true });
-            Assert.True(CitySimulation.TryRestore(snapshot, out var city));
-            Assert.True(city.Sandbox);
-            Assert.True(city.Population >= 10000);
-            Assert.Equal(0, city.DroppedCellsOnLoad);
+            try
+            {
+                Assert.True(CitySimulation.TryRestore(snapshot, out var city));
+                Assert.True(city.Sandbox);
+                Assert.Equal(MapStyle.Continent, city.Map.Style);
+                Assert.True(city.Population >= 10000);
+                Assert.Equal(0, city.DroppedCellsOnLoad);
+            }
+            finally { WorldTerrain.Use(MapSpec.Classic); } // restore switches the shared map
+
         }
     }
 }
