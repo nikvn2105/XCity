@@ -6,13 +6,13 @@ import re
 import subprocess
 
 
-TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)-demo\.(\d+)")
+TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)(?:demo|-demo\.(\d+))")
 START = "<!-- xcity-latest-downloads:start -->"
 END = "<!-- xcity-latest-downloads:end -->"
 
 
 def version(release):
-    return tuple(map(int, TAG.fullmatch(release["tag_name"]).groups()))
+    return tuple(int(part or 0) for part in TAG.fullmatch(release["tag_name"]).groups())
 
 
 def download_pair(release):
