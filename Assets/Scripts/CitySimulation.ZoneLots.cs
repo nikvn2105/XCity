@@ -23,6 +23,13 @@ namespace XCity
             ? cell.Height >= 3.27f ? Density.High : cell.Height >= 2.73f ? Density.Medium : Density.Low
             : BuildingStyleCatalog.DensityFor(cell);
 
+        // Visual only: a merged lot must read taller than the 1×1 buildings it replaced (1×1 = 1).
+        internal static float ZoneLotHeightScale(CellType type, Density density, int size)
+        {
+            float perTile = type == CellType.Industrial ? .3f : density == Density.Low ? .45f : .8f;
+            return 1f + perTile * (Math.Max(1, size) - 1);
+        }
+
         private static int ZoneMaxLevel(CellType type, Density density) => type == CellType.Residential ? (int)density + 1 : 1;
 
         internal static bool IsZoneLotSize(CellType type, Density density, int size) => (type, density) switch
