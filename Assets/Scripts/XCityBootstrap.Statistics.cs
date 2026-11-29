@@ -1,0 +1,274 @@
+using System;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace XCity
+{
+    public partial class XCityBootstrap
+    {
+        private RectTransform _statisticsPage;
+        private Button _statisticsTab;
+        private readonly Text[] _statCards = new Text[4];
+        private readonly Button[] _statMetrics = new Button[6], _statHeaders = new Button[5];
+        private readonly Text[] _statHeaderText = new Text[5];
+        private readonly Text[] _statDays = new Text[3], _statAxis = new Text[3];
+        private readonly Button[] _statDistrictRows = new Button[CitySimulation.MaxDistricts];
+        private readonly Text[,] _statDistrictText = new Text[CitySimulation.MaxDistricts, 5];
+        private readonly Image[] _statDistrictColors = new Image[CitySimulation.MaxDistricts];
+        private readonly int[] _statDistrictIds = new int[CitySimulation.MaxDistricts];
+        private XCityStatisticsChart _statisticsChart;
+        private Text _statSelection, _statNoDistricts;
+        private int _statMetric, _statColumn, _statSelected = -1;
+        private bool _statDescending;
+        private long _statsShownDay = -1;
+
+        private void BuildStatisticsPage()
+        {
+            _statisticsPage = BuildRect(_budgetPanel.transform, "Statistics", Vector2.zero, Vector2.one,
+                new Vector2(20f, 10f), new Vector2(-20f, -110f));
+            var page = _statisticsPage;
+            for (int i = 0; i < _statCards.Length; i++)
+            {
+                float left = i / 4f, right = (i + 1) / 4f;
+                var card = CreatePanel(page, "StatCard", new Vector2(left, 1f), new Vector2(right, 1f),
+                    new Vector2(3f, -64f), new Vector2(-3f, 0f), UiTheme.Inset);
+                UiTheme.Round(card.GetComponent<Image>(), outline: false);
+                BuildLabel(card.transform, UiText.StatsCards[i], UiTheme.TinySize, new Vector2(0, 0.62f),
+                    Vector2.one, Vector2.zero, Vector2.zero);
+                _statCards[i] = BuildLabel(card.transform, "", UiTheme.TitleSize, Vector2.zero,
+                    new Vector2(1, 0.66f), Vector2.zero, Vector2.zero);
+                _statCards[i].supportRichText = true;
+            }
+            for (int i = 0; i < _statMetrics.Length; i++)
+            {
+                int metric = i;
+                var button = _statMetrics[i] = DistrictButton(page, UiText.StatsMetrics[i], () =>
+                {
+                    _statMetric = metric;
+                    RefreshStatisticsChart();
+                });
+                Place((RectTransform)button.transform, new Vector2(i / 6f, 1), new Vector2((i + 1) / 6f, 1),
+                    new Vector2(3, -114), new Vector2(-3, -114 + UiTheme.MinTouch));
+            }
+
+            const float chartBottom = -220f;
+            const float chartTop = -122f;
+            var chart = BuildRect(page, "StatisticsChart", new Vector2(0, 1), Vector2.one,
+                new Vector2(63f, chartBottom), new Vector2(-32f, chartTop));
+            _statisticsChart = chart.gameObject.AddComponent<XCityStatisticsChart>();
+            _statisticsChart.OnSelect = SelectStatisticsPoint;
+            for (int i = 0; i < 3; i++)
+            {
+                float at = i / 2f;
+                float y = Mathf.Lerp(chartBottom, chartTop, at);
+                _statAxis[i] = BuildLabel(page, "", UiTheme.TinySize, new Vector2(0, 1), new Vector2(0, 1),
+                    new Vector2(0, y - 9f), new Vector2(58f, y + 9f), TextAnchor.MiddleRight);
+                _statDays[i] = BuildLabel(chart, "", UiTheme.TinySize, new Vector2(at, 0), new Vector2(at, 0),
+                    new Vector2(-38f, -22f), new Vector2(38f, -4f));
+            }
+            _statSelection = BuildLabel(page, "", UiTheme.SmallSize, new Vector2(0, 1), Vector2.one,
+                new Vector2(0, -265f), new Vector2(0, -244f));
+
+            var columns = BuildRect(page, "DistrictStatColumns", new Vector2(0, 1), Vector2.one,
+                new Vector2(0, -313f), new Vector2(0, -269f));
+            for (int i = 0; i < _statHeaders.Length; i++)
+            {
+                int column = i;
+                var button = _statHeaders[i] = DistrictButton(columns, UiText.StatsColumns[i], () => SortDistrictStatistics(column));
+                _statHeaderText[i] = button.GetComponentInChildren<Text>();
+                PlaceStatColumn((RectTransform)button.transform, column, 2f);
+            }
+
+            var viewport = BuildRect(page, "DistrictStatViewport", Vector2.zero, Vector2.one,
+                Vector2.zero, new Vector2(0, -317f));
+            viewport.gameObject.AddComponent<Image>().color = UiTheme.Inset;
+            viewport.gameObject.AddComponent<RectMask2D>();
+            var scroll = viewport.gameObject.AddComponent<ScrollRect>();
+            scroll.horizontal = false;
+            scroll.viewport = viewport;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            var content = BuildRect(viewport, "DistrictStatRows", new Vector2(0, 1), Vector2.one,
+                Vector2.zero, Vector2.zero);
+            content.pivot = new Vector2(0.5f, 1f);
+            scroll.content = content;
+            var layout = content.gameObject.AddComponent<VerticalLayoutGroup>();
+            layout.spacing = 3f;
+            layout.childControlWidth = layout.childControlHeight = true;
+            layout.childForceExpandHeight = false;
+            content.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            for (int i = 0; i < _statDistrictRows.Length; i++)
+            {
+                int row = i;
+                var button = _statDistrictRows[i] = BuildButton(content, "DistrictStatistic", Vector2.zero, Vector2.one,
+                    Vector2.zero, Vector2.zero);
+                button.gameObject.AddComponent<LayoutElement>().minHeight = UiTheme.MinTouch;
+                UiTheme.Round(button.image, outline: false);
+                button.onClick.AddListener(() => FocusStatisticsDistrict(_statDistrictIds[row]));
+                var swatch = _statDistrictColors[i] = BuildRect(button.transform, "DistrictColor",
+                    new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(8, -8), new Vector2(24, 8))
+                    .gameObject.AddComponent<Image>();
+                swatch.raycastTarget = false;
+                for (int col = 0; col < _statHeaders.Length; col++)
+                {
+                    var label = _statDistrictText[i, col] = BuildLabel(button.transform, "", UiTheme.SmallSize,
+                        Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero,
+                        col == 0 ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter);
+                    label.supportRichText = false;
+                    PlaceStatColumn(label.rectTransform, col, col == 0 ? 32f : 0f);
+                }
+            }
+            _statNoDistricts = BuildLabel(viewport, UiText.StatsNoDistricts, UiTheme.SmallSize,
+                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+        }
+
+        private static void PlaceStatColumn(RectTransform rect, int column, float inset)
+        {
+            const float nameWidth = 0.32f;
+            const float cellWidth = (1f - nameWidth) / 4f;
+            float left = column == 0 ? 0f : nameWidth + (column - 1) * cellWidth;
+            float right = column == 0 ? nameWidth : left + cellWidth;
+            Place(rect, new Vector2(left, 0), new Vector2(right, 1), new Vector2(inset, 0), new Vector2(-2f, 0));
+        }
+
+        private void RefreshStatisticsPage(bool force = false)
+        {
+            var history = _city.CityHistory;
+            long day = history.Count == 0 ? 0 : history[history.Count - 1].day;
+            if (!force && _statsShownDay == day) return;
+            _statsShownDay = day;
+            CityDaySample latest = history.Count > 0 ? history[history.Count - 1] : new CityDaySample
+            {
+                population = _city.Population, money = _city.Money, netPerTick = _city.LastNetIncome, happiness = _city.AverageHappiness
+            };
+            CityDaySample weekAgo = default;
+            for (int i = history.Count - 1; i >= 0; i--)
+                if (history[i].day == day - 7) { weekAgo = history[i]; break; }
+            for (int i = 0; i < _statCards.Length; i++)
+            {
+                int value = CardValue(latest, i);
+                int trend = weekAgo.day == 0 ? 0 : value.CompareTo(CardValue(weekAgo, i));
+                _statCards[i].text = UiText.StatsCardValue(value, i) + " " +
+                    (weekAgo.day == 0 ? "" : TrendMarkup(trend));
+            }
+            RefreshStatisticsChart();
+            RefreshDistrictStatistics();
+        }
+
+        private static int CardValue(CityDaySample sample, int index) => index switch
+        { 0 => sample.population, 1 => sample.money, 2 => sample.netPerTick, _ => sample.happiness };
+
+        private static string TrendMarkup(int trend)
+        {
+            var tint = trend > 0 ? UiTheme.Positive : trend < 0 ? UiTheme.Demolish : UiTheme.TextMuted;
+            return $"<color=#{ColorUtility.ToHtmlStringRGB(tint)}>{UiText.StatsTrend(trend)}</color>";
+        }
+
+        private void RefreshStatisticsChart()
+        {
+            for (int i = 0; i < _statMetrics.Length; i++)
+                _statMetrics[i].image.color = i == _statMetric ? UiTheme.Active : UiTheme.Button;
+            var history = _city.CityHistory;
+            if (history.Count == 0) _statSelected = -1;
+            else _statSelected = history.Count - 1;
+            _statisticsChart.SetSamples(history, _statMetric);
+            for (int i = 0; i < 3; i++)
+            {
+                _statAxis[i].text = history.Count == 0 ? "" :
+                    UiText.StatsAxisValue(_statisticsChart.AxisValue(i / 2f), _statMetric);
+                int index = history.Count == 0 ? -1 : (history.Count - 1) * i / 2;
+                bool show = history.Count >= 3 || i == 0 && history.Count == 2 || i == 1 && history.Count == 1 ||
+                    i == 2 && history.Count == 2;
+                _statDays[i].text = show ? UiText.StatsDay(history[index].day) : "";
+                if (show)
+                {
+                    float at = history.Count == 1 ? 0.5f : index / (float)(history.Count - 1);
+                    var rect = _statDays[i].rectTransform;
+                    rect.anchorMin = rect.anchorMax = new Vector2(at, 0f);
+                }
+            }
+            SelectStatisticsPoint(_statSelected);
+        }
+
+        private void SelectStatisticsPoint(int index)
+        {
+            _statSelected = index;
+            _statisticsChart.Select(index);
+            _statSelection.text = index < 0 ? UiText.StatsNoHistory :
+                UiText.StatsPoint(_city.CityHistory[index], _statMetric);
+        }
+
+        private void SortDistrictStatistics(int column)
+        {
+            _statDescending = column == _statColumn ? !_statDescending : column != 0;
+            _statColumn = column;
+            RefreshDistrictStatistics();
+        }
+
+        private DistrictDaySample LatestDistrictStats(int id)
+        {
+            var history = _city.DistrictHistory(id);
+            return history == null || history.Count == 0 ? default : history[history.Count - 1];
+        }
+
+        private int CompareStatDistricts(int a, int b)
+        {
+            DistrictDaySample left = LatestDistrictStats(a), right = LatestDistrictStats(b);
+            if (_statColumn != 0 && (left.day == 0 || right.day == 0) && left.day != right.day)
+                return left.day == 0 ? 1 : -1;
+            int order = _statColumn switch
+            {
+                0 => string.Compare(_city.GetDistrict(a).name, _city.GetDistrict(b).name, StringComparison.CurrentCultureIgnoreCase),
+                1 => left.population.CompareTo(right.population), 2 => left.happiness.CompareTo(right.happiness),
+                3 => left.Net.CompareTo(right.Net), _ => left.JamRate.CompareTo(right.JamRate)
+            };
+            return order == 0 ? a.CompareTo(b) : _statDescending ? -order : order;
+        }
+
+        private void RefreshDistrictStatistics()
+        {
+            for (int col = 0; col < _statHeaders.Length; col++)
+            {
+                _statHeaderText[col].text = UiText.StatsColumns[col] +
+                    (col == _statColumn ? " " + UiText.StatsTrend(_statDescending ? -1 : 1) : "");
+                _statHeaders[col].image.color = col == _statColumn ? UiTheme.Active : UiTheme.Button;
+            }
+            int count = 0;
+            for (int id = 1; id <= CitySimulation.MaxDistricts; id++)
+            {
+                if (_city.GetDistrict(id).id == 0) continue;
+                int place = count++;
+                while (place > 0 && CompareStatDistricts(id, _statDistrictIds[place - 1]) < 0)
+                {
+                    _statDistrictIds[place] = _statDistrictIds[place - 1];
+                    place--;
+                }
+                _statDistrictIds[place] = id;
+            }
+            _statNoDistricts.gameObject.SetActive(count == 0);
+            for (int i = 0; i < _statDistrictRows.Length; i++)
+            {
+                _statDistrictRows[i].gameObject.SetActive(i < count);
+                if (i >= count) continue;
+                int id = _statDistrictIds[i];
+                DistrictData district = _city.GetDistrict(id);
+                DistrictDaySample data = LatestDistrictStats(id);
+                _statDistrictColors[i].color = DistrictOverlayLayer.DistrictColor(district.color);
+                _statDistrictText[i, 0].text = district.name;
+                _statDistrictText[i, 1].text = data.day == 0 ? UiText.StatsMissing : data.population.ToString("N0");
+                _statDistrictText[i, 2].text = data.day == 0 ? UiText.StatsMissing : UiText.StatsPercent(data.happiness);
+                _statDistrictText[i, 3].text = data.day == 0 ? UiText.StatsMissing : UiText.StatsCardValue(data.Net, 2);
+                _statDistrictText[i, 4].text = data.day == 0 ? UiText.StatsMissing : UiText.StatsPercent(data.JamRate);
+                _statDistrictRows[i].interactable = _city.DistrictCenter(id) >= 0;
+            }
+        }
+
+        private void FocusStatisticsDistrict(int id)
+        {
+            int center = _city.DistrictCenter(id);
+            if (center < 0) return;
+            ToggleBudget();
+            SelectTool(BuildTool.Pan);
+            BeginCameraFlight(new Vector2Int(center / GridSize, center % GridSize), requireInspection: false);
+        }
+    }
+}
