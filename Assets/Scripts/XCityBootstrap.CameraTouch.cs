@@ -221,7 +221,6 @@ namespace XCity
 
         private void ApplyJoystickTurn(Vector2 stick, float accel, float dt)
         {
-            ClearFollow();
             float yawSpeed = stick.x * CinematicDegreesPerSecond * accel;
             float pitchDeltaPerSec = -stick.y * CinematicDegreesPerSecond * accel;
 
@@ -230,10 +229,18 @@ namespace XCity
             _pitchVelocity = (_camPitch <= MinCamPitch || _camPitch >= MaxCamPitch) ? 0f : pitchDeltaPerSec;
         }
 
-        // The joystick turns the camera where it stands: the eye stays put and the look-at point moves to
+        // The joystick turns the camera where it stands (around the followed object while following): the eye stays put and the look-at point moves to
         // where the new view ray meets the ground, so turning never slides the camera across the map.
         private void TurnInPlace(float deltaYaw, float deltaPitch)
         {
+            if (_followKind != FollowKind.None)
+            {
+                // While following, keep the target centred and turn around it; turning never stops the follow.
+                _camYaw += deltaYaw;
+                _camPitch = Mathf.Clamp(_camPitch + deltaPitch, MinCamPitch, MaxCamPitch);
+                UpdateCameraTransform();
+                return;
+            }
             Vector3 eye = _cam.transform.position;
             _camYaw += deltaYaw;
             _camPitch = Mathf.Clamp(_camPitch + deltaPitch, MinCamPitch, MaxCamPitch);
@@ -260,7 +267,6 @@ namespace XCity
 
         private void RotateStep(float direction)
         {
-            ClearFollow();
             _yawVelocity = direction * RotateStepSpeed;
         }
 
