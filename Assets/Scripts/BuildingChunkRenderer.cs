@@ -14,8 +14,11 @@ namespace XCity
 
         private readonly HashSet<Vector2Int> _dirty = new HashSet<Vector2Int>();
         private readonly HashSet<Vector2Int> _dirtyFar = new HashSet<Vector2Int>();
-        private readonly Mesh[,] _meshes = new Mesh[ChunkCount, ChunkCount];
-        private readonly MeshRenderer[,] _layers = new MeshRenderer[ChunkCount, ChunkCount];
+        private readonly HashSet<Vector2Int> _urgentFarBlocks = new HashSet<Vector2Int>();
+        private readonly List<Vector2Int> _fadingChunks = new List<Vector2Int>(256);
+        private readonly bool[,] _isFading = new bool[ChunkCount, ChunkCount];
+        private readonly CrossfadeTrack[,] _tracks = new CrossfadeTrack[ChunkCount, ChunkCount];
+        private readonly bool[,] _inMergedFar = new bool[ChunkCount, ChunkCount];
         private readonly Mesh[,] _farMeshes = new Mesh[FarBlockCount, FarBlockCount];
         private readonly MeshRenderer[,] _farLayers = new MeshRenderer[FarBlockCount, FarBlockCount];
         private readonly ChunkDetail[,] _details = new ChunkDetail[ChunkCount, ChunkCount];
@@ -27,6 +30,7 @@ namespace XCity
         private readonly Material _material;
         private readonly Material _overviewMaterial;
         private readonly Transform _root;
+        private readonly RenderSlotPool _slotPool;
         private readonly float _cellSize;
 
         private Func<int, int, bool> _isUnderConstruction;
@@ -41,13 +45,16 @@ namespace XCity
             _overviewMaterial = overviewMaterial;
             _root = new GameObject("BuildingChunks").transform;
             _root.SetParent(parent, false);
+            _slotPool = new RenderSlotPool(_root, "BuildingChunk");
             _city.CellChanged += MarkDirty;
             _city.RoadSegmentChanged += OnRoadSegmentChanged;
         }
 
+        public int ActiveFadeCount => _fadingChunks.Count;
+
         public void SetCameraPosition(Vector3 eye) => _eye = eye;
 
-        public void SetDetail(int x, int z, ChunkDetail detail)
+        public void SetDetail(int x, int z, ChunkDetail detail, bool animate = true)
         {
             ChunkDetail prev = _details[x, z];
             if (prev == detail) return;
@@ -55,25 +62,76 @@ namespace XCity
             var chunk = new Vector2Int(x, z);
             _dirty.Remove(chunk);
 
-            if (detail != ChunkDetail.Full && detail != ChunkDetail.Overview)
-                ReleaseChunk(x, z);
-            else
-                RebuildChunk(chunk);
+            bool wasInMergedFar = _inMergedFar[x, z];
+            if (wasInMergedFar)
+            {
+                _inMergedFar[x, z] = false;
+                var block = new Vector2Int(x / FarBlockChunks, z / FarBlockChunks);
+                _dirtyFar.Remove(block);
+                _urgentFarBlocks.Add(block);
+            }
 
-            if (prev == ChunkDetail.Far || detail == ChunkDetail.Far)
-                _dirtyFar.Add(new Vector2Int(x / FarBlockChunks, z / FarBlockChunks));
+            if (detail == ChunkDetail.Hidden)
+            {
+                if (wasInMergedFar && animate) BuildSingleFarChunk(x, z, outgoing: true);
+                _tracks[x, z].FadeOutToEmpty(_slotPool, animate);
+            }
+            else if (detail == ChunkDetail.Far)
+            {
+                if (!animate)
+                {
+                    _tracks[x, z].ReleaseAll(_slotPool);
+                    _dirtyFar.Add(new Vector2Int(x / FarBlockChunks, z / FarBlockChunks));
+                }
+                else
+                {
+                    _tracks[x, z].PrepareReplacement(_slotPool, true);
+                    BuildSingleFarChunk(x, z, outgoing: false);
+                }
+            }
+            else
+            {
+                if (wasInMergedFar && animate) BuildSingleFarChunk(x, z, outgoing: true);
+                _tracks[x, z].PrepareReplacement(_slotPool, animate);
+                RebuildChunk(chunk);
+            }
+
+            TrackFade(x, z);
         }
 
-        private void ReleaseChunk(int x, int z)
+        public void FlushUrgentFarBlocks()
         {
-            if (_meshes[x, z] != null) UnityEngine.Object.Destroy(_meshes[x, z]);
-            if (_layers[x, z] != null)
+            if (_urgentFarBlocks.Count == 0) return;
+            foreach (Vector2Int block in _urgentFarBlocks)
             {
-                _layers[x, z].enabled = false;
-                UnityEngine.Object.Destroy(_layers[x, z].gameObject);
+                _dirtyFar.Remove(block);
+                RebuildFarBlock(block);
             }
-            _meshes[x, z] = null;
-            _layers[x, z] = null;
+            _urgentFarBlocks.Clear();
+        }
+
+        public void UpdateFades(float dt, float duration)
+        {
+            for (int i = _fadingChunks.Count - 1; i >= 0; i--)
+            {
+                Vector2Int c = _fadingChunks[i];
+                if (_tracks[c.x, c.y].Step(_slotPool, dt, duration)) continue;
+
+                _isFading[c.x, c.y] = false;
+                int last = _fadingChunks.Count - 1;
+                _fadingChunks[i] = _fadingChunks[last];
+                _fadingChunks.RemoveAt(last);
+
+                if (_details[c.x, c.y] == ChunkDetail.Far && !_inMergedFar[c.x, c.y])
+                    _dirtyFar.Add(new Vector2Int(c.x / FarBlockChunks, c.y / FarBlockChunks));
+            }
+        }
+
+        private void TrackFade(int x, int z)
+        {
+            if (_isFading[x, z] || !_tracks[x, z].IsAnimating) return;
+            _isFading[x, z] = true;
+            _fadingChunks.Add(new Vector2Int(x, z));
         }
 
         public void SetConstructionFilter(Func<int, int, bool> filter) => _isUnderConstruction = filter;
@@ -107,7 +165,7 @@ namespace XCity
             int cx = x / ChunkSize;
             int cz = z / ChunkSize;
             ChunkDetail detail = _details[cx, cz];
-            if (detail == ChunkDetail.Full || detail == ChunkDetail.Overview)
+            if (detail == ChunkDetail.Full || detail == ChunkDetail.Overview || (detail == ChunkDetail.Far && !_inMergedFar[cx, cz]))
                 _dirty.Add(new Vector2Int(cx, cz));
             else if (detail == ChunkDetail.Far)
                 _dirtyFar.Add(new Vector2Int(cx / FarBlockChunks, cz / FarBlockChunks));
@@ -143,6 +201,11 @@ namespace XCity
                 pending.MoveNext();
                 Vector2Int chunk = pending.Current;
                 _dirty.Remove(chunk);
+                if (_details[chunk.x, chunk.y] == ChunkDetail.Far)
+                {
+                    if (!_inMergedFar[chunk.x, chunk.y]) BuildSingleFarChunk(chunk.x, chunk.y, outgoing: false);
+                    continue;
+                }
                 RebuildChunk(chunk);
             }
 
@@ -225,28 +288,60 @@ namespace XCity
             if (meshBuilder.VertexCount > 60000)
                 Debug.LogWarning($"Building chunk ({chunk.x}, {chunk.y}) has {meshBuilder.VertexCount} vertices.");
 
-            Mesh mesh = _meshes[chunk.x, chunk.y];
+            ref CrossfadeTrack track = ref _tracks[chunk.x, chunk.y];
             if (meshBuilder.VertexCount == 0)
             {
-                if (mesh != null) mesh.Clear();
+                _slotPool.Release(ref track.Current);
+                track.HasComplement = false;
                 return;
             }
 
-            if (mesh == null)
+            Material mat = full ? _material : _overviewMaterial;
+            ShadowCastingMode shadows = full ? ShadowCastingMode.On : ShadowCastingMode.Off;
+            var origin = new Vector3(startX * _cellSize, 0f, startZ * _cellSize);
+            if (!track.Current.Valid)
+                track.Current = _slotPool.Acquire(origin, mat, shadows, receiveShadows: true);
+            else
             {
-                mesh = new Mesh { name = $"BuildingChunk_{chunk.x}_{chunk.y}" };
-                _meshes[chunk.x, chunk.y] = mesh;
-                var layer = new GameObject($"BuildingChunk_{chunk.x}_{chunk.y}");
-                layer.transform.SetParent(_root, false);
-                layer.transform.localPosition = new Vector3(startX * _cellSize, 0f, startZ * _cellSize);
-                layer.AddComponent<MeshFilter>().sharedMesh = mesh;
-                _layers[chunk.x, chunk.y] = layer.AddComponent<MeshRenderer>();
+                track.Current.Renderer.sharedMaterial = mat;
+                track.Current.Renderer.shadowCastingMode = shadows;
+                track.Current.Object.transform.localPosition = origin;
+            }
+            meshBuilder.ApplyTo(track.Current.Mesh);
+            _slotPool.ApplyFade(track.Current.Renderer, track.CurrentFade, invert: false);
+        }
+
+        private void BuildSingleFarChunk(int cx, int cz, bool outgoing)
+        {
+            _farBuilder.Clear();
+            _farBuilder.SetFrame(Vector3.zero, 0);
+            int originX = cx * ChunkSize;
+            int originZ = cz * ChunkSize;
+            AppendFarChunk(cx, cz, originX, originZ);
+            if (_farBuilder.VertexCount == 0)
+            {
+                if (!outgoing) _tracks[cx, cz].HasComplement = false;
+                return;
             }
 
-            MeshRenderer renderer = _layers[chunk.x, chunk.y];
-            renderer.sharedMaterial = full ? _material : _overviewMaterial;
-            renderer.shadowCastingMode = full ? ShadowCastingMode.On : ShadowCastingMode.Off;
-            meshBuilder.ApplyTo(mesh);
+            var origin = new Vector3(originX * _cellSize, 0f, originZ * _cellSize);
+            RenderSlot slot = _slotPool.Acquire(origin, _overviewMaterial, ShadowCastingMode.Off, receiveShadows: true);
+            _farBuilder.ApplyTo(slot.Mesh);
+            ref CrossfadeTrack track = ref _tracks[cx, cz];
+            if (outgoing)
+            {
+                _slotPool.Release(ref track.Outgoing);
+                track.Outgoing = slot;
+                track.OutgoingFade = 1f;
+                track.HasComplement = false;
+                _slotPool.ApplyFade(slot.Renderer, 1f, invert: false);
+            }
+            else
+            {
+                _slotPool.Release(ref track.Current);
+                track.Current = slot;
+                _slotPool.ApplyFade(slot.Renderer, track.CurrentFade, invert: false);
+            }
         }
 
         private void RebuildFarBlock(Vector2Int block)
@@ -265,32 +360,11 @@ namespace XCity
             {
                 for (int cz = startCz; cz < endCz; cz++)
                 {
-                    if (_details[cx, cz] != ChunkDetail.Far) continue;
-
-                    int startX = cx * ChunkSize;
-                    int startZ = cz * ChunkSize;
-                    int endX = Mathf.Min(startX + ChunkSize, CitySimulation.GridSize);
-                    int endZ = Mathf.Min(startZ + ChunkSize, CitySimulation.GridSize);
-
-                    for (int x = startX; x < endX; x++)
-                    {
-                        for (int z = startZ; z < endZ; z++)
-                        {
-                            CityCell cell = _city.GetCell(x, z);
-                            if (cell.Level <= 0) continue;
-
-                            var (walls, roof, width) = GetFarPalette(cell.Type);
-                            float height = Mathf.Max(1.5f, cell.Height);
-                            float depth = width * 0.86f;
-                            var center = new Vector3(
-                                (x - originX + 0.5f) * _cellSize,
-                                CityChunkRenderer.LotTopY(x, z) + height * 0.5f,
-                                (z - originZ + 0.5f) * _cellSize);
-                            int firstVertex = _farBuilder.VertexCount;
-                            _farBuilder.AddSimpleBox(center, new Vector3(width, height, depth), walls, roof);
-                            FaceCurve(_farBuilder, firstVertex, x, z, cell, 0, center);
-                        }
-                    }
+                    if (_details[cx, cz] != ChunkDetail.Far || _tracks[cx, cz].IsAnimating) continue;
+                    AppendFarChunk(cx, cz, originX, originZ);
+                    _inMergedFar[cx, cz] = true;
+                    if (_tracks[cx, cz].Current.Valid)
+                        _tracks[cx, cz].ReleaseAll(_slotPool);
                 }
             }
 
@@ -314,9 +388,9 @@ namespace XCity
 
             if (mesh == null)
             {
-                mesh = new Mesh { name = $"BuildingFar_{block.x}_{block.y}" };
+                mesh = new Mesh { name = "BuildingFar" };
                 _farMeshes[block.x, block.y] = mesh;
-                var layer = new GameObject($"BuildingFar_{block.x}_{block.y}");
+                var layer = new GameObject("BuildingFar");
                 layer.transform.SetParent(_root, false);
                 layer.transform.localPosition = new Vector3(originX * _cellSize, 0f, originZ * _cellSize);
                 layer.AddComponent<MeshFilter>().sharedMesh = mesh;
@@ -327,6 +401,34 @@ namespace XCity
             }
 
             _farBuilder.ApplyTo(mesh);
+        }
+
+        private void AppendFarChunk(int cx, int cz, int originX, int originZ)
+        {
+            int startX = cx * ChunkSize;
+            int startZ = cz * ChunkSize;
+            int endX = Mathf.Min(startX + ChunkSize, CitySimulation.GridSize);
+            int endZ = Mathf.Min(startZ + ChunkSize, CitySimulation.GridSize);
+
+            for (int x = startX; x < endX; x++)
+            {
+                for (int z = startZ; z < endZ; z++)
+                {
+                    CityCell cell = _city.GetCell(x, z);
+                    if (cell.Level <= 0) continue;
+
+                    var (walls, roof, width) = GetFarPalette(cell.Type);
+                    float height = Mathf.Max(1.5f, cell.Height);
+                    float depth = width * 0.86f;
+                    var center = new Vector3(
+                        (x - originX + 0.5f) * _cellSize,
+                        CityChunkRenderer.LotTopY(x, z) + height * 0.5f,
+                        (z - originZ + 0.5f) * _cellSize);
+                    int firstVertex = _farBuilder.VertexCount;
+                    _farBuilder.AddSimpleBox(center, new Vector3(width, height, depth), walls, roof);
+                    FaceCurve(_farBuilder, firstVertex, x, z, cell, 0, center);
+                }
+            }
         }
 
         private static (Color32 Walls, Color32 Roof, float Width) GetFarPalette(CellType type) => type switch
@@ -362,8 +464,10 @@ namespace XCity
         {
             _city.CellChanged -= MarkDirty;
             _city.RoadSegmentChanged -= OnRoadSegmentChanged;
-            foreach (Mesh mesh in _meshes)
-                if (mesh != null) UnityEngine.Object.Destroy(mesh);
+            for (int x = 0; x < ChunkCount; x++)
+            for (int z = 0; z < ChunkCount; z++)
+                _tracks[x, z].ReleaseAll(_slotPool);
+            _slotPool.Dispose();
             foreach (Mesh mesh in _farMeshes)
                 if (mesh != null) UnityEngine.Object.Destroy(mesh);
             if (_root != null) UnityEngine.Object.Destroy(_root.gameObject);
