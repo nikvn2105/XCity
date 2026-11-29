@@ -225,12 +225,29 @@ namespace XCity
             float yawSpeed = stick.x * CinematicDegreesPerSecond * accel;
             float pitchDeltaPerSec = -stick.y * CinematicDegreesPerSecond * accel;
 
-            _camYaw -= yawSpeed * dt;
             _yawVelocity = yawSpeed;
-
-            _camPitch = Mathf.Clamp(_camPitch + pitchDeltaPerSec * dt, MinCamPitch, MaxCamPitch);
+            TurnInPlace(-yawSpeed * dt, pitchDeltaPerSec * dt);
             _pitchVelocity = (_camPitch <= MinCamPitch || _camPitch >= MaxCamPitch) ? 0f : pitchDeltaPerSec;
+        }
 
+        // The joystick turns the camera where it stands: the eye stays put and the look-at point moves to
+        // where the new view ray meets the ground, so turning never slides the camera across the map.
+        private void TurnInPlace(float deltaYaw, float deltaPitch)
+        {
+            Vector3 eye = _cam.transform.position;
+            _camYaw += deltaYaw;
+            _camPitch = Mathf.Clamp(_camPitch + deltaPitch, MinCamPitch, MaxCamPitch);
+            Vector3 forward = Quaternion.Euler(_camPitch, _camYaw, 0f) * Vector3.forward;
+            float drop = eye.y - _camTarget.y;
+            float distance = forward.y < -0.01f && drop > 0f ? drop / -forward.y : _camDistance;
+            distance = Mathf.Clamp(distance, MinCamDistance, MaxCamDistance);
+            Vector3 target = eye + forward * distance;
+            float maxBound = GridSize * CellSize;
+            target.x = Mathf.Clamp(target.x, 0f, maxBound);
+            target.z = Mathf.Clamp(target.z, 0f, maxBound);
+            target.y = WorldTerrain.SurfaceY(target.x, target.z, CellSize);
+            _camTarget = target;
+            _camDistance = distance;
             UpdateCameraTransform();
         }
 
@@ -368,11 +385,14 @@ namespace XCity
                 ClearFollow();
                 PanCamera(_panVelocity * dt);
             }
-            _camYaw -= _yawVelocity * dt;
-            _camPitch = Mathf.Clamp(_camPitch + _pitchVelocity * dt, MinCamPitch, MaxCamPitch);
-            if (_camPitch <= MinCamPitch || _camPitch >= MaxCamPitch) _pitchVelocity = 0f;
             _camDistance = Mathf.Clamp(_camDistance * Mathf.Exp(_zoomVelocity * dt), MinCamDistance, MaxCamDistance);
-            UpdateCameraTransform();
+            if (Mathf.Abs(_yawVelocity) >= 2f || Mathf.Abs(_pitchVelocity) >= 0.5f)
+            {
+                UpdateCameraTransform(); // settle pan/zoom first so the turn pivots on the current eye
+                TurnInPlace(-_yawVelocity * dt, _pitchVelocity * dt);
+                if (_camPitch <= MinCamPitch || _camPitch >= MaxCamPitch) _pitchVelocity = 0f;
+            }
+            else UpdateCameraTransform();
 
             float decay = Mathf.Exp(-InertiaDamping * dt);
             _panVelocity *= decay;
