@@ -241,8 +241,9 @@ namespace XCity
         {
             if (_followKind != FollowKind.None)
             {
-                // While following, keep the target centred and turn around it; turning never stops the follow.
-                _camYaw += deltaYaw;
+                // While following, keep the target centred and orbit it; turning never stops the follow.
+                // Orbiting keeps the old left/right feel, so the yaw direction is the reverse of free look.
+                _camYaw -= deltaYaw;
                 _camPitch = Mathf.Clamp(_camPitch + deltaPitch, MinCamPitch, MaxCamPitch);
                 UpdateCameraTransform();
                 return;
