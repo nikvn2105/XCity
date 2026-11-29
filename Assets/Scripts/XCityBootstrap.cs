@@ -257,11 +257,13 @@ namespace XCity
 
         private void UpdateCameraTransform()
         {
-            Quaternion rot = Quaternion.Euler(_camPitch, _camYaw, 0f);
+            float orbitPitch = Mathf.Max(_camPitch, OrbitFloorPitch);
+            Quaternion rot = Quaternion.Euler(orbitPitch, _camYaw, 0f);
             Vector3 pos = _camTarget + rot * new Vector3(0f, 0f, -_camDistance);
-            pos.y = Mathf.Max(pos.y, RequiredCameraMinY(pos));
+            pos.y = Mathf.Max(pos.y, RequiredCameraMinY(pos)); // the ground is the only hard stop
             _cam.transform.position = pos;
             _cam.transform.LookAt(_camTarget);
+            if (_camPitch < orbitPitch) _cam.transform.Rotate(_camPitch - orbitPitch, 0f, 0f, Space.Self); // head tilts up
             UpdateAtmosphereRanges();
         }
 

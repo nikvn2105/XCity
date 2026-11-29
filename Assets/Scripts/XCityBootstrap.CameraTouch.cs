@@ -8,8 +8,11 @@ namespace XCity
     // paired with a virtual camera joystick on the right edge for yaw, pitch, and 45° edge taps.
     public partial class XCityBootstrap
     {
-        private const float MinCamPitch = 10f;
-        private const float MaxCamPitch = 80f;
+        // Free look: from looking up at the sky to straight down. Below OrbitFloorPitch the camera stops
+        // circling and only tilts its head up, so pan, zoom and follow keep a ground target.
+        private const float MinCamPitch = -60f;
+        private const float MaxCamPitch = 89f;
+        private const float OrbitFloorPitch = 10f;
         private const float InertiaDamping = 6f;
 
         internal const float CameraJoystickSize = UiTheme.MinTouch * 2f + 12f;
@@ -25,6 +28,7 @@ namespace XCity
 
         // Inertia glides v / InertiaDamping degrees, so this start speed turns the camera about 45°.
         private const float RotateStepSpeed = 45f * InertiaDamping;
+        private const float PitchStepSpeed = 20f * InertiaDamping; // one tap glides the view 20 degrees
 
         // Quick tap on left/right edge: 45° step glide. Drag/hold: up to 14°/s with soft acceleration + inertia.
         private const float HoldDelay = 0.35f;
@@ -154,6 +158,8 @@ namespace XCity
                     float ny = _downLocal.y / half;
                     if (Mathf.Abs(nx) >= JoystickEdgeTapMinX && Mathf.Abs(nx) >= Mathf.Abs(ny) * 0.75f)
                         _owner.RotateStep(nx < 0f ? -1f : 1f);
+                    else if (Mathf.Abs(ny) >= JoystickEdgeTapMinX)
+                        _owner.PitchStep(ny > 0f ? -1f : 1f); // top edge looks up, bottom edge looks down
                 }
                 ReleaseStick();
             }
@@ -225,7 +231,7 @@ namespace XCity
             float pitchDeltaPerSec = -stick.y * CinematicDegreesPerSecond * accel;
 
             _yawVelocity = yawSpeed;
-            TurnInPlace(-yawSpeed * dt, pitchDeltaPerSec * dt);
+            TurnInPlace(yawSpeed * dt, pitchDeltaPerSec * dt);
             _pitchVelocity = (_camPitch <= MinCamPitch || _camPitch >= MaxCamPitch) ? 0f : pitchDeltaPerSec;
         }
 
@@ -235,8 +241,9 @@ namespace XCity
         {
             if (_followKind != FollowKind.None)
             {
-                // While following, keep the target centred and turn around it; turning never stops the follow.
-                _camYaw += deltaYaw;
+                // While following, keep the target centred and orbit it; turning never stops the follow.
+                // Orbiting keeps the old left/right feel, so the yaw direction is the reverse of free look.
+                _camYaw -= deltaYaw;
                 _camPitch = Mathf.Clamp(_camPitch + deltaPitch, MinCamPitch, MaxCamPitch);
                 UpdateCameraTransform();
                 return;
@@ -244,7 +251,7 @@ namespace XCity
             Vector3 eye = _cam.transform.position;
             _camYaw += deltaYaw;
             _camPitch = Mathf.Clamp(_camPitch + deltaPitch, MinCamPitch, MaxCamPitch);
-            Vector3 forward = Quaternion.Euler(_camPitch, _camYaw, 0f) * Vector3.forward;
+            Vector3 forward = Quaternion.Euler(Mathf.Max(_camPitch, OrbitFloorPitch), _camYaw, 0f) * Vector3.forward;
             float drop = eye.y - _camTarget.y;
             float distance = forward.y < -0.01f && drop > 0f ? drop / -forward.y : _camDistance;
             distance = Mathf.Clamp(distance, MinCamDistance, MaxCamDistance);
@@ -264,6 +271,8 @@ namespace XCity
             _yawVelocity *= decay;
             _pitchVelocity *= decay;
         }
+
+        private void PitchStep(float direction) => _pitchVelocity = direction * PitchStepSpeed;
 
         private void RotateStep(float direction)
         {
@@ -395,7 +404,7 @@ namespace XCity
             if (Mathf.Abs(_yawVelocity) >= 2f || Mathf.Abs(_pitchVelocity) >= 0.5f)
             {
                 UpdateCameraTransform(); // settle pan/zoom first so the turn pivots on the current eye
-                TurnInPlace(-_yawVelocity * dt, _pitchVelocity * dt);
+                TurnInPlace(_yawVelocity * dt, _pitchVelocity * dt);
                 if (_camPitch <= MinCamPitch || _camPitch >= MaxCamPitch) _pitchVelocity = 0f;
             }
             else UpdateCameraTransform();
