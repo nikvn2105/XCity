@@ -1271,6 +1271,7 @@ namespace XCity
             _citizens?.Dispose();
             DisposeUXSystems();
             Destroy(_vertexColorMat);
+            if (_busArrowMesh != null) Destroy(_busArrowMesh);
             if (_busLineMaterial != null) Destroy(_busLineMaterial);
             Destroy(_waterMat);
             Destroy(_worldMapTexture);

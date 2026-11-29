@@ -37,6 +37,8 @@ namespace XCity.Tests
             var city = City(cells);
             int first = PlaceStop(city, x, z + 1), last = PlaceStop(city, x, z + 14);
             Assert.True(city.TryPlanBusPath(new[] { first, last }, closed: false, out _));
+            Assert.False(city.TryPlanBusPath(new[] { first, last }, closed: true, out _, out int interrupted));
+            Assert.Equal(1, interrupted);
             Assert.False(city.TryCreateBusRoute(new[] { first, last }));
             Assert.False(city.TryCreateBusRoute(new[] { first, first }));
             // The one-way corridor must end at a junction that can turn onto the return road.
@@ -53,6 +55,77 @@ namespace XCity.Tests
             Assert.All(loop.Roads.Zip(loop.Directions, (road, direction) => (road, direction)), step =>
                 Assert.NotEqual(0, (int)city.Roads.GetVehicleExits(step.road / CitySimulation.GridSize,
                     step.road % CitySimulation.GridSize) & (1 << step.direction)));
+        }
+
+        [Fact]
+        public void BoardingPrefersAStraightRoadOverAnEarlierJunction()
+        {
+            var (x, z) = FindLand(196, 5, 5);
+            var city = City(new Dictionary<(int, int), CityCell>
+            {
+                [(x, z + 2)] = Road, [(x + 1, z + 1)] = Road, [(x + 1, z + 2)] = Road,
+                [(x + 1, z + 3)] = Road, [(x + 2, z + 3)] = Road, [(x + 3, z + 3)] = Road
+            });
+            int stop = PlaceStop(city, x + 2, z + 2);
+            Assert.True(city.TryGetBusBoarding(stop, out int road, out var headings));
+            Assert.Equal(CitySimulation.CellIndex(x + 2, z + 3), road);
+            Assert.Equal(RoadConnections.All, headings);
+        }
+
+        [Fact]
+        public void OppositeAvenueStopsUseTheirOwnCurbsInBothDirectionsAndAfterReload()
+        {
+            var city = Avenue(out int x, out int z);
+            int north = PlaceStop(city, x + 3, z + 2), south = PlaceStop(city, x, z + 5);
+            var stops = new[] { north, south };
+            Assert.True(city.TryCreateBusRoute(stops));
+            var route = Assert.Single(city.BusRoutes);
+            CheckRoute(route.Path);
+
+            var save = city.CreateSnapshot();
+            Assert.Equal(20, save.schemaVersion);
+            Assert.True(CitySimulation.TryRestore(save, out var restored));
+            CheckRoute(Assert.Single(restored.BusRoutes).Path);
+
+            Assert.True(city.TrySetCell(x + 1, z + 4, CellType.Empty));
+            Assert.True(city.TrySetCell(x + 2, z + 4, CellType.Empty));
+            route = Assert.Single(city.BusRoutes);
+            Assert.Null(route.Path);
+            Assert.Equal(0, route.InterruptedLeg);
+            Assert.True(city.TryUndoBuild());
+            Assert.True(city.TryUndoBuild());
+            CheckRoute(Assert.Single(city.BusRoutes).Path);
+
+            void CheckRoute(BusPath path)
+            {
+                Assert.NotNull(path);
+                CheckStop(path, 0, x + 2, z + 2, 3);
+                CheckStop(path, 1, x + 1, z + 5, 2);
+                for (int i = 0; i < path.Roads.Length; i++)
+                {
+                    int road = path.Roads[i], dir = path.Directions[i];
+                    if (dir == 0 || dir == 1)
+                        Assert.True(city.Roads.IsAvenueCrossing(road / CitySimulation.GridSize, road % CitySimulation.GridSize));
+                }
+            }
+
+            static void CheckStop(BusPath path, int stop, int rx, int rz, int dir)
+            {
+                int step = path.StopSteps[stop];
+                Assert.Equal(CitySimulation.CellIndex(rx, rz), path.Roads[step]);
+                Assert.Equal(dir, path.Directions[(step + path.Directions.Length - 1) % path.Directions.Length]);
+                Assert.Equal(dir, path.Directions[step]);
+            }
+        }
+
+        private static CitySimulation Avenue(out int x, out int z)
+        {
+            var origin = FindLand(196, 5, 9);
+            x = origin.X;
+            z = origin.Z;
+            var city = new CitySimulation();
+            Assert.True(city.TryBuildRoad(Enumerable.Range(0, 9).Select(i => (origin.X + 1, origin.Z + i)), RoadType.Avenue));
+            return city;
         }
 
         [Fact]
