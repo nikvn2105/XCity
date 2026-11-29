@@ -76,7 +76,9 @@ namespace XCity
     {
         public static BuildingFootprint Footprint(BuildingModel model) => model switch
         {
-            BuildingModel.BusDepot or BuildingModel.ParkingLot => new BuildingFootprint(2, 2),
+            BuildingModel.BusDepot or BuildingModel.ParkingLot or BuildingModel.PrimarySchool => new BuildingFootprint(2, 2),
+            BuildingModel.HighSchool => new BuildingFootprint(3, 2),
+            BuildingModel.University => new BuildingFootprint(4, 3),
             _ => new BuildingFootprint(1, 1)
         };
 
@@ -215,6 +217,10 @@ namespace XCity
         public RoadConnections RailStationFacing;
         public int RailStationOwner;
         public byte LotWidth, LotDepth, LotTurns;
+        public int SchoolWingOrigin;
+        public byte SchoolFront;
+        public bool SchoolWingAlongX;
+        internal bool HasSchoolWing => SchoolWingOrigin != 0;
         public byte PlannedZoneDensity, ZoneConstruction;
         internal bool IsPlannedZone => PlannedZoneDensity != 0;
         [NonSerialized] public byte Style;
@@ -301,7 +307,7 @@ namespace XCity
         internal const float PowerPlantHeight = 3.2f;
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
-        internal const int CurrentSchemaVersion = DeepZoningSchemaVersion;
+        internal const int CurrentSchemaVersion = SchoolCampusSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -447,7 +453,7 @@ namespace XCity
             if (consumes != usedPower || source != previousSource || (source == 1 && current.Model != previous.Model))
                 _powerDirty = true;
             InvalidateTraffic();
-            if (_coverageChangedByGrowth ||
+            if (previous.SchoolWingOrigin != current.SchoolWingOrigin || _coverageChangedByGrowth ||
                 (previous.Model != current.Model &&
                  (ServiceCatalog.Get(previous.Model).Coverage != ServiceCoverage.None ||
                   ServiceCatalog.Get(current.Model).Coverage != ServiceCoverage.None)) ||
@@ -636,12 +642,19 @@ namespace XCity
                 cost = AffordableDemolition(6, budget);
                 return cost >= 0;
             }
-            if (cell.IsBuildingPart || cell.HasBuildingLot)
+            if (cell.IsBuildingPart || cell.HasBuildingLot || cell.HasSchoolWing)
             {
                 if (type != CellType.Empty) return false;
                 BuildingLot lot = GetBuildingLot(x, z);
                 bridgeGroup = BuildingAnchorIndex(x, z);
-                cost = AffordableDemolition(lot.Width * lot.Depth, budget);
+                CityCell anchor = _cells[bridgeGroup / GridSize, bridgeGroup % GridSize];
+                int tiles = lot.Width * lot.Depth;
+                if (anchor.HasSchoolWing)
+                {
+                    BuildingLot wing = SchoolWingLot(anchor);
+                    tiles = (Contains(wing, x, z) ? 0 : tiles) + wing.Width * wing.Depth;
+                }
+                cost = AffordableDemolition(tiles, budget);
                 return true;
             }
             if (cell.IsBridge)
@@ -707,7 +720,17 @@ namespace XCity
                 if (anchor.Type == CellType.Residential) Population -= BuildingCatalog.Residents(anchor);
                 Money -= cost;
                 CityCell replacement = IsZoneLot(anchor) ? new CityCell { Type = anchor.Type, Style = anchor.Style } : default;
-                SetBuildingLot(anchorX, anchorZ, replacement, GetBuildingLot(x, z), changed);
+                BuildingLot campus = GetBuildingLot(x, z);
+                if (!anchor.HasSchoolWing)
+                {
+                    SetBuildingLot(anchorX, anchorZ, replacement, campus, changed);
+                    return true;
+                }
+                BuildingLot wing = SchoolWingLot(anchor);
+                bool onlyWing = Contains(wing, x, z);
+                ClearSchoolWing(bridgeGroup, wing, onlyWing, changed);
+                if (!onlyWing) SetBuildingLot(anchorX, anchorZ, replacement, campus, changed);
+                NotifySchoolWing(bridgeGroup, wing);
                 return true;
             }
             if (cost > 0 && Money < cost) return false;
@@ -794,7 +817,7 @@ namespace XCity
 
                 if (BuildingCatalog.IsPublicService(cell.Type))
                 {
-                    int upkeep = FundedUpkeep(cell.Model, BuildingCatalog.ServiceUpkeep(cell.Model));
+                    int upkeep = BuildingServiceUpkeep(cell);
                     netIncome -= upkeep;
                     switch (ServiceOf(cell.Model))
                     {
@@ -1032,6 +1055,7 @@ namespace XCity
                 };
                 if (!restored.RestoreTerrainEdits(snapshot)) return false;
                 int previous = -1;
+                List<int> schoolWings = null;
                 for (int i = 0; i < snapshot.cells.Length; i++)
                 {
                     CityCell cell = snapshot.cells[i];
@@ -1054,6 +1078,7 @@ namespace XCity
                     int x = index / GridSize;
                     int z = index % GridSize;
                     if (restored._cells[x, z].Type != CellType.Empty) return false;
+                    if (cell.HasSchoolWing) (schoolWings ??= new List<int>()).Add(index);
                     if (cell.HasBuildingLot)
                     {
                         if (restored.IsLandmarkBuilt(cell.Model) || !restored.RestoreBuildingLot(x, z, cell)) return false;
@@ -1071,6 +1096,7 @@ namespace XCity
                     if (cell.Type == CellType.Residential) restored.Population += BuildingCatalog.Residents(cell);
                 }
 
+                if (!restored.RestoreSchoolWings(schoolWings)) return false;
                 var strandedWaterfront = new List<int>();
                 foreach (int index in restored._occupied)
                 {
@@ -1118,7 +1144,7 @@ namespace XCity
                     BuildingCatalog.NeedsShore(cell.Model) || IsTransitStop(cell.Model))
                     return false;
             }
-            if (cell.Type == CellType.BuildingPart || !IsValidPlannedZone(cell, version) ||
+            if (cell.Type == CellType.BuildingPart || !ValidSavedSchoolWing(cell, version) || !IsValidPlannedZone(cell, version) ||
                 (IsZoneLot(cell) && !IsValidZoneLot(cell, version))) return false;
             if (cell.Type == CellType.RailPlatform)
                 return version >= RailStationSchemaVersion && cell.Model == BuildingModel.Default && cell.Level == 0 &&

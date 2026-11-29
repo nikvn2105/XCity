@@ -573,7 +573,9 @@ namespace XCity.Tests
                 int before = City.Money;
                 Assert.Equal(CellType.Empty, City.GetCell(x, z).Type);
                 Assert.True(City.PeakPopulation >= BuildingCatalog.UnlockPopulation(model));
-                Assert.True(City.TrySetCell(x, z, type, model),
+                bool built = type == CellType.School ? City.TryPlaceLegacySchoolForEconomy(x, z, model) :
+                    City.TrySetCell(x, z, type, model);
+                Assert.True(built,
                     $"Cannot build {type}/{model} at ({x}, {z}), turn {City.TickCount + 1}, cash {before}.");
                 Capex[(int)cost] += before - City.Money;
                 LowestAfterBuild = Math.Min(LowestAfterBuild, City.Money);

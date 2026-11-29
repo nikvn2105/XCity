@@ -48,12 +48,14 @@ namespace XCity
             for (int nz = Math.Max(0, z - 1); nz <= Math.Min(GridSize - 1, z + 2); nz++)
             {
                 CityCell cell = _cells[nx, nz];
-                if (cell.IsBuildingPart || cell.HasBuildingLot)
+                if (cell.IsBuildingPart || cell.HasBuildingLot || cell.HasSchoolWing)
                 {
                     checkedLots ??= new HashSet<int>();
-                    if (checkedLots.Add(BuildingAnchorIndex(nx, nz)) &&
-                        CheckLotGround(GetBuildingLot(nx, nz), false, changedIndex, target, planned) != LotIssue.None)
-                        return false;
+                    int anchor = BuildingAnchorIndex(nx, nz);
+                    if (!checkedLots.Add(anchor)) continue;
+                    CityCell owner = _cells[anchor / GridSize, anchor % GridSize];
+                    if (CheckLotGround(GetBuildingLot(nx, nz), false, changedIndex, target, planned,
+                            owner.HasSchoolWing ? SchoolWingLot(owner) : (BuildingLot?)null) != LotIssue.None) return false;
                 }
                 else if (cell.Type is not (CellType.Empty or CellType.Road or CellType.Rail) &&
                     !CanSupportLot(WorldTerrain.SurfaceAfterEdit(nx, nz, changedIndex, target, planned).Rise))

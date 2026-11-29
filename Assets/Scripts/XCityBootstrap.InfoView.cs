@@ -153,6 +153,11 @@ namespace XCity
                 out _infoDemolishLabel, out _infoDemolishIcon);
             _infoDemolish.gameObject.GetComponent<LayoutElement>().flexibleWidth = 1f;
             _infoDemolish.onClick.AddListener(DemolishInspectedCell);
+
+            _infoSchoolWing = AddInfoAction(row, "SchoolWing", UiIcon.ExpandMore, UiText.SchoolWingButton, UiTheme.Button,
+                out _, out _);
+            _infoSchoolWing.gameObject.GetComponent<LayoutElement>().preferredWidth = 104f;
+            _infoSchoolWing.onClick.AddListener(BeginSchoolWingPlacement);
         }
 
         private static Button AddInfoAction(Transform parent, string name, string glyph, string text, Color color,
@@ -195,6 +200,9 @@ namespace XCity
 
             _infoActions.SetActive(show);
             _infoDemolish.gameObject.SetActive(demolish);
+            CityCell cell = show ? _city.GetCell(point.x, point.y) : default;
+            _infoSchoolWing.gameObject.SetActive(show && cell.Type == CellType.School && !cell.HasSchoolWing);
+            _infoSchoolWing.interactable = !_city.IsBankrupt;
             _infoViewport.offsetMin = new Vector2(14, show ? InfoActionMargin + UiTheme.MinTouch + 8f : 12f);
         }
 
@@ -301,6 +309,7 @@ namespace XCity
 
         private void CloseInfoView()
         {
+            CancelSchoolWingPlacement();
             _inspectedCell = null;
             if (_cityRenderer.InfoViewEnabled || _overlays.Mode is CityOverlayMode.Traffic or CityOverlayMode.Education)
                 SetBuildBarOverlay(CityOverlayMode.None);

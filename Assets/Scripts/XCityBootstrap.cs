@@ -678,6 +678,17 @@ namespace XCity
 
         private void EndGesture(Vector2 position)
         {
+            if (_schoolWingOwner.HasValue)
+            {
+                if (_isDragging && !_panMoved && !IsPanMovement(position) && !IsPointerOverUI(position) &&
+                    TryGetCell(position, out var site, allowWater: true))
+                {
+                    _schoolWingSite = site;
+                    RefreshSchoolWingPreview();
+                }
+                CancelGesture();
+                return;
+            }
             if (_activeTool == BuildTool.District)
             {
                 FinishDistrictStroke(position);
@@ -854,10 +865,13 @@ namespace XCity
                     CityCell building = cell.IsBuildingPart ? _city.GetCell(anchor / GridSize, anchor % GridSize) : cell;
                     float height = building.Height;
                     if (height <= 0f) continue;
-                    float baseY = building.HasBuildingLot ? _city.GetBuildingLot(x, z).SurfaceTop() + CityChunkRenderer.BuildingBase
+                    float baseY = building.HasBuildingLot || building.HasSchoolWing
+                        ? _city.GetBuildingLot(x, z).SurfaceTop() + CityChunkRenderer.BuildingBase
                         : CityChunkRenderer.LotTopY(x, z);
+                    if (building.HasSchoolWing)
+                        baseY = Mathf.Max(baseY, CitySimulation.SchoolWingLot(building).SurfaceTop() + CityChunkRenderer.BuildingBase);
                     var center = new Vector3((x + 0.5f) * CellSize, baseY + height * 0.5f, (z + 0.5f) * CellSize);
-                    float span = building.HasBuildingLot ? CellSize : width;
+                    float span = building.HasBuildingLot || building.HasSchoolWing ? CellSize : width;
                     var bounds = new Bounds(center, new Vector3(span, height, span));
                     if (!bounds.IntersectRay(ray, out float distance) || distance >= closest) continue;
                     closest = distance;
@@ -881,7 +895,7 @@ namespace XCity
                 _overlays.Mode == CityOverlayMode.District;
         }
 
-        private bool TryGetCell(Vector2 position, out Vector2Int cell)
+        private bool TryGetCell(Vector2 position, out Vector2Int cell, bool allowWater = false)
         {
             cell = default;
             Ray ray = _cam.ScreenPointToRay(position);
@@ -895,7 +909,7 @@ namespace XCity
                 cell = bridge;
                 return true;
             }
-            return found && (_activeTool != BuildTool.Pan || WorldTerrain.IsLand(cell.x, cell.y));
+            return found && (allowWater || _activeTool != BuildTool.Pan || WorldTerrain.IsLand(cell.x, cell.y));
         }
 
         private bool TryPickTerrain(Ray ray, float waterDistance, out Vector2Int cell, out float nearest)
@@ -1184,7 +1198,22 @@ namespace XCity
 
             if (_activeTool == BuildTool.Bulldoze)
             {
-                if (bridge < 0 || _quotedBridges.Add(bridge))
+                int group = bridge;
+                if (bridge >= 0 && bridge < GridSize * GridSize)
+                {
+                    int x = bridge / GridSize, z = bridge % GridSize;
+                    CityCell school = _city.GetCell(x, z);
+                    if (school.HasSchoolWing)
+                    {
+                        if (_quotedBridges.Contains(bridge)) return _bulldozePreviewMat;
+                        int wingGroup = -2 - bridge;
+                        if (CitySimulation.IsSchoolWingTile(school, cell.x, cell.y))
+                            group = wingGroup;
+                        else if (_quotedBridges.Contains(wingGroup))
+                            cost = _city.CoreSchoolDemolitionCost(x, z, _strokeBudget);
+                    }
+                }
+                if (group == -1 || _quotedBridges.Add(group))
                 {
                     _strokeCost += cost;
                     _strokeBudget -= cost;
@@ -1680,8 +1709,13 @@ namespace XCity
             if (service.Radius > 0)
                 label += $" · Bán kính {service.Radius} ô";
             if (type == CellType.School)
-                label += $" · Học sinh {_city.GetSchoolStudents(point.x, point.y):N0}/{BuildingCatalog.Get(cell.Model).Seats:N0} chỗ" +
-                    $" · Phí: ${BuildingCatalog.ServiceUpkeep(cell.Model):N0}";
+            {
+                label += " · " + UiText.SchoolAttendance(_city.GetSchoolStudents(point.x, point.y), CitySimulation.SchoolSeats(cell)) +
+                    " · " + UiText.SchoolUpkeep(_city.BuildingServiceUpkeep(cell));
+                int unplaced = _city.GetSchoolUnplacedStudents(point.x, point.y);
+                if (unplaced > 0) label += " · " + UiText.SchoolUnplaced(unplaced);
+                if (cell.HasSchoolWing) label += " · " + UiText.SchoolWingBuilt;
+            }
             if (cell.Model == BuildingModel.BusStop)
                 label += " · " + UiText.Radius(CitySimulation.BusCatchment);
             else if (cell.Model == BuildingModel.MetroStation)
@@ -1880,6 +1914,7 @@ namespace XCity
             RefreshDistrictPanel();
             RefreshBuildBar();
             RefreshInfoViewHUD();
+            if (_schoolWingOwner.HasValue) RefreshSchoolWingPreview();
             RefreshCurveToggle();
 
             if (_undoButton != null) _undoButton.interactable = _city.CanUndoBuild;

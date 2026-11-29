@@ -44,6 +44,7 @@ namespace XCity
             RefreshWorldMap();
             File.WriteAllBytes(Path.Combine(_previewOutput, "world-map.png"), _worldMapTexture.EncodeToPNG());
 
+            Vector3 schools = BuildSchoolPreview();
             var shots = new (string Name, Vector3 Target, float Distance, float Pitch, float Yaw)[]
             {
                 ("catalog", new Vector3(38f, 0f, 34f), 29f, 48f, 180f),
@@ -64,7 +65,9 @@ namespace XCity
                 ("variety-residential", new Vector3(40f, .8f, 55f), 27f, 43f, 38f),
                 ("variety-commercial", new Vector3(84f, 1.2f, 16f), 30f, 43f, 218f),
                 ("variety-industry", new Vector3(34f, .3f, 94f), 30f, 41f, 135f),
-                ("variety-factory-roof", FactoryRoofPreviewTarget(), 12f, 43f, 135f)
+                ("variety-factory-roof", FactoryRoofPreviewTarget(), 12f, 43f, 135f),
+                ("school-campuses", schools, 99f, 56f, 180f),
+                ("school-wing", schools + new Vector3(27f, 0f, -3f), 32f, 40f, 155f)
             };
 
             const int width = 1280;
@@ -132,6 +135,46 @@ namespace XCity
             Application.Quit();
             yield break;
         }
+        private Vector3 BuildSchoolPreview()
+        {
+            const int span = 25, clearance = 6;
+            int x = 0, z = 0;
+            bool found = false;
+            for (int tx = 150; tx <= GridSize - span && !found; tx++)
+            for (int tz = 180; tz < GridSize - clearance && !found; tz++)
+            {
+                bool fits = true;
+                for (int dx = 0; dx < span && fits; dx++)
+                for (int dz = 0; dz < clearance && fits; dz++)
+                    fits = _city.GetCell(tx + dx, tz + dz).Type == CellType.Empty &&
+                        WorldTerrain.IsLand(tx + dx, tz + dz) && !WorldTerrain.IsSlope(tx + dx, tz + dz);
+                if (!fits) continue;
+                x = tx;
+                z = tz;
+                found = true;
+            }
+            if (!found) throw new InvalidOperationException("No flat school preview site.");
+
+            var road = new (int X, int Z)[span];
+            for (int i = 0; i < span; i++) road[i] = (x + i, z + clearance - 1);
+            if (!_city.TryApplyBuild(road, CellType.Road)) throw new InvalidOperationException("Cannot build the school preview road.");
+
+            BuildingModel[] schools = { BuildingModel.Preschool, BuildingModel.PrimarySchool, BuildingModel.HighSchool, BuildingModel.University };
+            int[] offsets = { 2, 6, 12, 19 };
+            for (int i = 0; i < schools.Length; i++)
+            {
+                int ax = x + offsets[i], az = z + clearance - 2;
+                if (!_city.TrySetCell(ax, az, CellType.School, schools[i]))
+                    throw new InvalidOperationException($"Cannot build preview campus {schools[i]}.");
+                BuildingLot campus = _city.GetBuildingLot(ax, az);
+                if (!_city.TryExtendSchool(ax, az, campus.MaxX + 1, campus.MinZ))
+                    throw new InvalidOperationException($"Cannot build preview wing {schools[i]}.");
+            }
+
+            int legacy = CitySimulation.LegacyOffset;
+            return new Vector3((x + span * .5f - legacy) * CellSize, .4f, (z + clearance * .58f - legacy) * CellSize);
+        }
+
         private Vector3 FactoryRoofPreviewTarget()
         {
             int origin = CitySimulation.LegacyOffset;

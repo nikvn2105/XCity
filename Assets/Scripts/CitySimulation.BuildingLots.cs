@@ -44,7 +44,7 @@ namespace XCity
         }
     }
 
-    internal enum LotIssue { None, OutsideMap, Water, Slope, Occupied, Road, Funds, Unavailable }
+    internal enum LotIssue { None, OutsideMap, Water, Slope, Occupied, Road, Funds, Unavailable, Adjacent, Frontage }
 
     public sealed partial class CitySimulation
     {
@@ -81,6 +81,7 @@ namespace XCity
         {
             var option = BuildingCatalog.Get(model);
             bool zoned = model == BuildingModel.Default && IsZoneBuildingType(type);
+            bool faceFrontage = zoned || type == CellType.School;
             cost = zoned ? ZoneCost * size.Width * size.Depth : option.Cost;
             int adjacentFacing = FindAdjacentBuildingFacing(x, z);
             int firstFacing = adjacentFacing < 0 ? 0 : adjacentFacing;
@@ -93,13 +94,13 @@ namespace XCity
 
             LotIssue issue = CheckLotGround(lot, true);
             if (issue == LotIssue.None && adjacentFacing >= 0 &&
-                FirstLotRoad(lot, zoned ? BuildingFronts[adjacentFacing] : RoadConnections.All) >= 0)
+                FirstLotRoad(lot, faceFrontage ? BuildingFronts[adjacentFacing] : RoadConnections.All) >= 0)
                 return Money < cost ? LotIssue.Funds : LotIssue.None;
 
             // With no road beside the anchor, a road along the frontage can still orient the lot.
             for (int turns = 0; turns < BuildingFronts.Length; turns++)
             {
-                if (!zoned && adjacentFacing >= 0 && turns != adjacentFacing) continue;
+                if (!faceFrontage && adjacentFacing >= 0 && turns != adjacentFacing) continue;
                 var candidate = new BuildingLot(x, z, size, turns);
                 if (CheckLotGround(candidate, true) != LotIssue.None || FirstLotRoad(candidate, BuildingFronts[turns]) < 0)
                     continue;
@@ -107,26 +108,33 @@ namespace XCity
                 return Money < cost ? LotIssue.Funds : LotIssue.None;
             }
 
-            if (!zoned && issue == LotIssue.None && FirstLotRoad(lot) >= 0)
+            if (!faceFrontage && issue == LotIssue.None && FirstLotRoad(lot) >= 0)
                 return Money < cost ? LotIssue.Funds : LotIssue.None;
             return issue == LotIssue.None ? LotIssue.Road : issue;
         }
 
         private LotIssue CheckLotGround(BuildingLot lot, bool checkOccupied, int edited = -1, byte tier = 0,
-            IReadOnlyDictionary<int, byte> planned = null)
+            IReadOnlyDictionary<int, byte> planned = null, BuildingLot? extra = null)
         {
-            if (!IsInBounds(lot.MinX, lot.MinZ) || !IsInBounds(lot.MaxX, lot.MaxZ)) return LotIssue.OutsideMap;
             float bottom = float.PositiveInfinity, top = float.NegativeInfinity;
-            for (int x = lot.MinX; x <= lot.MaxX; x++)
-            for (int z = lot.MinZ; z <= lot.MaxZ; z++)
+            LotIssue issue = Check(lot);
+            if (issue == LotIssue.None && extra.HasValue) issue = Check(extra.Value);
+            return issue != LotIssue.None ? issue : CanSupportLot(top - bottom) ? LotIssue.None : LotIssue.Slope;
+
+            LotIssue Check(BuildingLot area)
             {
-                if (!WorldTerrain.IsLand(x, z)) return LotIssue.Water;
-                if (checkOccupied && _cells[x, z].Type != CellType.Empty) return LotIssue.Occupied;
-                var patch = edited < 0 ? WorldTerrain.GetSurface(x, z) : WorldTerrain.SurfaceAfterEdit(x, z, edited, tier, planned);
-                bottom = Math.Min(bottom, patch.MinY);
-                top = Math.Max(top, patch.MaxY);
+                if (!IsInBounds(area.MinX, area.MinZ) || !IsInBounds(area.MaxX, area.MaxZ)) return LotIssue.OutsideMap;
+                for (int x = area.MinX; x <= area.MaxX; x++)
+                for (int z = area.MinZ; z <= area.MaxZ; z++)
+                {
+                    if (!WorldTerrain.IsLand(x, z)) return LotIssue.Water;
+                    if (checkOccupied && _cells[x, z].Type != CellType.Empty) return LotIssue.Occupied;
+                    var patch = edited < 0 ? WorldTerrain.GetSurface(x, z) : WorldTerrain.SurfaceAfterEdit(x, z, edited, tier, planned);
+                    bottom = Math.Min(bottom, patch.MinY);
+                    top = Math.Max(top, patch.MaxY);
+                }
+                return LotIssue.None;
             }
-            return CanSupportLot(top - bottom) ? LotIssue.None : LotIssue.Slope;
         }
 
         private static RoadConnections LotEdgeAccess(BuildingLot lot, int x, int z)
