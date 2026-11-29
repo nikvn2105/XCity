@@ -307,6 +307,7 @@ namespace XCity
 
         public CitySimulation(uint seed = 1)
         {
+            Roads = new RoadGraph(GridSize, AvenueTwin);
             _randomState = seed == 0 ? 1u : seed;
             UpdateDemand(0, 0, 0);
         }
@@ -323,7 +324,7 @@ namespace XCity
         public int LastTaxIncome { get; private set; }
         public int LastNetIncome { get; private set; }
         public event Action<int, int> CellChanged;
-        public RoadGraph Roads { get; } = new RoadGraph(GridSize);
+        public RoadGraph Roads { get; }
 
         internal IEnumerable<int> OccupiedIndices => _occupied;
 
@@ -384,7 +385,8 @@ namespace XCity
                 _coverageDirty = true;
 
             RoadConnections axis = current.BridgeAxis;
-            Roads.SetRoad(x, z, type == CellType.Road, axis == RoadConnections.None ? RoadConnections.All : axis, current.OneWayExit);
+            Roads.SetRoad(x, z, type == CellType.Road, axis == RoadConnections.None ? RoadConnections.All : axis, current.OneWayExit,
+                type == CellType.Road && current.RoadType == RoadType.Avenue);
             if (type == CellType.Road && previous.Type == CellType.Road && previous.RoadType != current.RoadType)
                 _componentRoadVersion = -1;
         }
