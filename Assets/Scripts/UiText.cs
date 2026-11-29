@@ -84,11 +84,33 @@ namespace XCity
 
         // Budget panel.
         public const string Budget = "Ngân sách";
+        public const string TakeLoan = "Vay vốn";
+        public const string Policies = "Chính sách";
+        public const string CityWidePolicies = "Toàn thành phố";
+        public const string NoPolicyDistricts = "Chưa có quận";
+        public const string PolicyInherited = "Đã bật toàn thành phố";
+        public const string PolicyOn = "Đang bật";
+        public const string PolicyOff = "Đang tắt";
+        public const string TaxIncentive = "Ưu đãi thuế";
+        public const string RecyclingPolicy = "Phân loại rác";
+        public const string TaxIncentiveDescription =
+            "Giảm 3 điểm thuế thương mại và công nghiệp. Khu được áp dụng phát triển nhanh hơn nhưng thu ít thuế hơn.";
+        public const string RecyclingPolicyDescription = "Giảm 20% rác. Tốn 25 cho mỗi 100 đơn vị rác mỗi lượt.";
+        public const string TaxIncentiveFee = "$0/lượt";
+        public const string RecyclingPolicyFee = "$25/100 đơn vị rác/lượt";
+
+        internal static string TilePolicies(CityPolicy policies) => policies switch
+        {
+            CityPolicy.TaxIncentive => Policies + ": " + TaxIncentive,
+            CityPolicy.Recycling => Policies + ": " + RecyclingPolicy,
+            CitySimulation.AllPolicies => Policies + ": " + TaxIncentive + ", " + RecyclingPolicy,
+            _ => ""
+        };
         public const string Income = "Thu";
         public const string Spending = "Chi";
         public static readonly string[] TaxZones = { "Thuế nhà ở", "Thuế thương mại", "Thuế công nghiệp" };
         public static readonly string[] SpendingLines =
-            { "Đường", "Điện", "Giáo dục", "Y tế", "Công an", "Cứu hỏa", Garbage, "Tiện ích khác", "Hành chính", "Trả nợ", BusOperations };
+            { "Đường", "Điện", "Giáo dục", "Y tế", "Công an", "Cứu hỏa", Garbage, "Tiện ích khác", "Hành chính", "Trả nợ", BusOperations, Policies };
 
         public static string PowerSupply(int cells) => $"Cấp điện: {cells:N0} ô";
 
@@ -298,6 +320,8 @@ namespace XCity
         public const string RoadEditAuto = "Vạch mặc định";
         public const string RoadEditSolid = "Vạch liền";
         public const string RoadEditDashed = "Vạch đứt";
+        public const string RoadEditBusBayOn = "Vịnh dừng xe buýt: Bật";
+        public const string RoadEditBusBayOff = "Vịnh dừng xe buýt: Tắt";
         public const string RoadEditCrosswalk = "Vạch qua đường";
         public const string RoadEditLeft = "Cấm rẽ trái";
         public const string RoadEditUTurn = "Cấm quay đầu";

@@ -62,10 +62,13 @@ namespace XCity
         private readonly HashSet<Vector2Int> _dirtySurfaces = new HashSet<Vector2Int>();
         private readonly HashSet<Vector2Int> _dirtyScenery = new HashSet<Vector2Int>();
         private readonly HashSet<Vector2Int> _dirtyFar = new HashSet<Vector2Int>();
-        private readonly Mesh[,] _surfaces = new Mesh[ChunkCount, ChunkCount];
-        private readonly Mesh[,] _scenery = new Mesh[ChunkCount, ChunkCount];
-        private readonly GameObject[,] _groundLayers = new GameObject[ChunkCount, ChunkCount];
-        private readonly GameObject[,] _sceneryLayers = new GameObject[ChunkCount, ChunkCount];
+        private readonly HashSet<Vector2Int> _urgentFarBlocks = new HashSet<Vector2Int>();
+        private readonly List<Vector2Int> _fadingChunks = new List<Vector2Int>(256);
+        private readonly bool[,] _isFading = new bool[ChunkCount, ChunkCount];
+        private readonly CrossfadeTrack[,] _groundTracks = new CrossfadeTrack[ChunkCount, ChunkCount];
+        private readonly CrossfadeTrack[,] _sceneryTracks = new CrossfadeTrack[ChunkCount, ChunkCount];
+        private readonly CrossfadeTrack[,] _glowTracks = new CrossfadeTrack[ChunkCount, ChunkCount];
+        private readonly bool[,] _inMergedFar = new bool[ChunkCount, ChunkCount];
         private readonly Mesh[,] _farMeshes = new Mesh[FarBlockCount, FarBlockCount];
         private readonly GameObject[,] _farLayers = new GameObject[FarBlockCount, FarBlockCount];
         private readonly ChunkDetail[,] _details = new ChunkDetail[ChunkCount, ChunkCount];
@@ -75,12 +78,11 @@ namespace XCity
         private readonly MeshBuilder _farSurface = new MeshBuilder();
         // Night-only light pools under street lamps: additive, no real lights (cheap on iPhone).
         private readonly MeshBuilder _glow = new MeshBuilder();
-        private readonly Mesh[,] _glowMeshes = new Mesh[ChunkCount, ChunkCount];
-        private readonly GameObject[,] _glowLayers = new GameObject[ChunkCount, ChunkCount];
         private readonly Material _glowMaterial;
         private readonly CitySimulation _city;
         private readonly Material _material;
         private readonly Transform _root;
+        private readonly RenderSlotPool _slotPool;
         private readonly float _cellSize;
         private readonly Texture2D _shoreTexture;
 
@@ -101,6 +103,7 @@ namespace XCity
             if (glow != null) _glowMaterial = new Material(glow);
             _root = new GameObject("Streets and Landscape").transform;
             _root.SetParent(parent, false);
+            _slotPool = new RenderSlotPool(_root, "CityLayer");
             _shoreTexture = CreateShoreTexture();
             Shader.SetGlobalTexture("_XCityShoreTex", _shoreTexture);
             _curves = _city.RoadCurves;
@@ -124,11 +127,12 @@ namespace XCity
             _trafficView = traffic;
             _lastInfoTick = _city.TickCount;
             _lastTrafficVersion = _city.TrafficVersion;
+            SnapGroundFades();
             MarkAllActiveInfoDirty();
             if (!trafficTransition) RebuildDirtyChunks(int.MaxValue);
         }
 
-        public void SetDetail(int x, int z, ChunkDetail detail)
+        public void SetDetail(int x, int z, ChunkDetail detail, bool animate = true)
         {
             ChunkDetail prev = _details[x, z];
             if (prev == detail) return;
@@ -137,24 +141,58 @@ namespace XCity
             _dirtySurfaces.Remove(chunk);
             _dirtyScenery.Remove(chunk);
 
-            if (detail != ChunkDetail.Full)
+            bool wasInMergedFar = _inMergedFar[x, z];
+            if (wasInMergedFar)
             {
-                ReleaseLayer(ref _scenery[x, z], ref _sceneryLayers[x, z]);
-                ReleaseLayer(ref _glowMeshes[x, z], ref _glowLayers[x, z]);
+                _inMergedFar[x, z] = false;
+                var block = new Vector2Int(x / FarBlockChunks, z / FarBlockChunks);
+                _dirtyFar.Remove(block);
+                _urgentFarBlocks.Add(block);
             }
 
-            if (detail != ChunkDetail.Full && detail != ChunkDetail.Overview)
-                ReleaseLayer(ref _surfaces[x, z], ref _groundLayers[x, z]);
+            if (detail != ChunkDetail.Full)
+            {
+                _sceneryTracks[x, z].FadeOutToEmpty(_slotPool, animate);
+                _glowTracks[x, z].FadeOutToEmpty(_slotPool, animate);
+            }
+
+            if (detail == ChunkDetail.Hidden)
+            {
+                if (wasInMergedFar && animate) BuildSingleFarChunk(x, z, outgoing: true);
+                _groundTracks[x, z].FadeOutToEmpty(_slotPool, animate);
+            }
+            else if (detail == ChunkDetail.Far)
+            {
+                if (!animate)
+                {
+                    _groundTracks[x, z].ReleaseAll(_slotPool);
+                    _dirtyFar.Add(new Vector2Int(x / FarBlockChunks, z / FarBlockChunks));
+                }
+                else
+                {
+                    _groundTracks[x, z].PrepareReplacement(_slotPool, true);
+                    BuildSingleFarChunk(x, z, outgoing: false);
+                }
+            }
             else
+            {
+                if (wasInMergedFar && animate) BuildSingleFarChunk(x, z, outgoing: true);
+                // Ground entering from Hidden (screen edge / far clip) stays opaque so terrain never shows sky holes.
+                _groundTracks[x, z].PrepareReplacement(_slotPool, animate && prev != ChunkDetail.Hidden);
+                if (detail == ChunkDetail.Full)
+                {
+                    _sceneryTracks[x, z].PrepareReplacement(_slotPool, animate);
+                    _glowTracks[x, z].PrepareReplacement(_slotPool, animate);
+                }
                 RebuildChunk(chunk, rebuildScenery: detail == ChunkDetail.Full);
+            }
 
             if (detail == ChunkDetail.Hidden)
                 ReleaseLayer(ref _freshWaterMeshes[x, z], ref _freshWaterLayers[x, z]);
             else if (prev == ChunkDetail.Hidden)
                 BuildFreshWaterLayer(x, z);
 
-            if (prev == ChunkDetail.Far || detail == ChunkDetail.Far)
-                _dirtyFar.Add(new Vector2Int(x / FarBlockChunks, z / FarBlockChunks));
+            TrackFade(x, z);
         }
 
         private static void ReleaseLayer(ref Mesh mesh, ref GameObject layer)
@@ -217,7 +255,7 @@ namespace XCity
                 MarkChunk(cx * ChunkSize, cz * ChunkSize, includeScenery: true);
         }
 
-        private void MarkRoadEditDirty(int x, int z) => MarkChunk(x, z, includeScenery: false);
+        private void MarkRoadEditDirty(int x, int z) => MarkChunk(x, z, includeScenery: true);
 
         private void MarkChunk(int x, int z, bool includeScenery)
         {
@@ -225,7 +263,7 @@ namespace XCity
             int cx = x / ChunkSize;
             int cz = z / ChunkSize;
             ChunkDetail detail = _details[cx, cz];
-            if (detail == ChunkDetail.Full || detail == ChunkDetail.Overview)
+            if (detail == ChunkDetail.Full || detail == ChunkDetail.Overview || (detail == ChunkDetail.Far && !_inMergedFar[cx, cz]))
             {
                 var chunk = new Vector2Int(cx, cz);
                 _dirtySurfaces.Add(chunk);
@@ -244,7 +282,7 @@ namespace XCity
                 for (int cz = 0; cz < ChunkCount; cz++)
                 {
                     ChunkDetail detail = _details[cx, cz];
-                    if (detail == ChunkDetail.Full || detail == ChunkDetail.Overview)
+                    if (detail == ChunkDetail.Full || detail == ChunkDetail.Overview || (detail == ChunkDetail.Far && !_inMergedFar[cx, cz]))
                         _dirtySurfaces.Add(new Vector2Int(cx, cz));
                     else if (detail == ChunkDetail.Far)
                         _dirtyFar.Add(new Vector2Int(cx / FarBlockChunks, cz / FarBlockChunks));
@@ -269,6 +307,12 @@ namespace XCity
                 pending.MoveNext();
                 Vector2Int chunk = pending.Current;
                 _dirtySurfaces.Remove(chunk);
+                if (_details[chunk.x, chunk.y] == ChunkDetail.Far)
+                {
+                    _dirtyScenery.Remove(chunk);
+                    if (!_inMergedFar[chunk.x, chunk.y]) BuildSingleFarChunk(chunk.x, chunk.y, outgoing: false);
+                    continue;
+                }
                 bool rebuildScenery = _dirtyScenery.Remove(chunk) && _details[chunk.x, chunk.y] == ChunkDetail.Full;
                 RebuildChunk(chunk, rebuildScenery);
             }
@@ -341,11 +385,12 @@ namespace XCity
                         if (AddCurvedRoadTile(_surface, x, z, surface, center, cell, emitScenery)) continue;
                         if (cell.RoadType == RoadType.Avenue && AddWideAvenueTile(_surface, center, x, z, emitScenery))
                             continue;
-                        if (cell.RoadType == RoadType.Pedestrian || full || surface.IsSlope || ConnectsToSlope(x, z) || _city.Roads.GetEdit(x, z) != 0)
+                        if (cell.RoadType == RoadType.Pedestrian || full || surface.IsSlope || ConnectsToSlope(x, z) ||
+                            _city.Roads.GetEdit(x, z) != 0 || _city.BusBaySide(x, z) != RoadConnections.None)
                             AddStreet(_surface, center, surface, x, z, emitScenery && cell.RoadType != RoadType.Boulevard);
                         else AddOverviewStreet(center, x, z);
                         AddRoadDetails(_surface, center, x, z, cell);
-                        if (emitScenery && cell.RoadType == RoadType.Boulevard)
+                        if (emitScenery && cell.RoadType == RoadType.Boulevard && _city.BusBaySide(x, z) == RoadConnections.None)
                             AddBoulevardTrees(center, x, z);
                     }
                     else
@@ -354,10 +399,10 @@ namespace XCity
             }
 
             var origin = new Vector3(startX * _cellSize, 0, startZ * _cellSize);
-            ApplyLayer(_surface, ref _surfaces[chunk.x, chunk.y], ref _groundLayers[chunk.x, chunk.y], $"Ground_{chunk.x}_{chunk.y}", origin, ShadowCastingMode.Off);
-            if (emitScenery) ApplyLayer(_props, ref _scenery[chunk.x, chunk.y], ref _sceneryLayers[chunk.x, chunk.y], $"Scenery_{chunk.x}_{chunk.y}", origin, ShadowCastingMode.On);
+            ApplyTrackLayer(_surface, ref _groundTracks[chunk.x, chunk.y], origin, ShadowCastingMode.Off);
+            if (emitScenery) ApplyTrackLayer(_props, ref _sceneryTracks[chunk.x, chunk.y], origin, ShadowCastingMode.On);
             if (emitScenery && _glowMaterial != null)
-                ApplyLayer(_glow, ref _glowMeshes[chunk.x, chunk.y], ref _glowLayers[chunk.x, chunk.y], $"Glow_{chunk.x}_{chunk.y}", origin, ShadowCastingMode.Off, _glowMaterial);
+                ApplyTrackLayer(_glow, ref _glowTracks[chunk.x, chunk.y], origin, ShadowCastingMode.Off, _glowMaterial);
         }
 
         private void RebuildFarBlock(Vector2Int block)
@@ -371,16 +416,39 @@ namespace XCity
             int endCz = Mathf.Min(startCz + FarBlockChunks, ChunkCount);
             int originX = startCx * ChunkSize;
             int originZ = startCz * ChunkSize;
-            int minTileX = originX;
-            int maxTileX = Mathf.Min(endCx * ChunkSize, CitySimulation.GridSize);
-            int minTileZ = originZ;
-            int maxTileZ = Mathf.Min(endCz * ChunkSize, CitySimulation.GridSize);
 
+            for (int cx = startCx; cx < endCx; cx++)
+            {
+                for (int cz = startCz; cz < endCz; cz++)
+                {
+                    if (_details[cx, cz] != ChunkDetail.Far || _groundTracks[cx, cz].IsAnimating) continue;
+                    AppendFarChunkSurface(_farSurface, cx, cz, originX, originZ);
+                    _inMergedFar[cx, cz] = true;
+                    if (_groundTracks[cx, cz].Current.Valid)
+                        _groundTracks[cx, cz].ReleaseAll(_slotPool);
+                }
+            }
+
+            if (_farSurface.VertexCount == 0)
+            {
+                ReleaseLayer(ref _farMeshes[block.x, block.y], ref _farLayers[block.x, block.y]);
+                return;
+            }
+
+            var origin = new Vector3(originX * _cellSize, 0f, originZ * _cellSize);
+            ApplyLayer(_farSurface, ref _farMeshes[block.x, block.y], ref _farLayers[block.x, block.y], "GroundFar", origin, ShadowCastingMode.Off);
+        }
+
+        private void AppendFarChunkSurface(MeshBuilder target, int cx, int cz, int originX, int originZ)
+        {
+            int minTileX = cx * ChunkSize;
+            int maxTileX = Mathf.Min(minTileX + ChunkSize, CitySimulation.GridSize);
+            int minTileZ = cz * ChunkSize;
+            int maxTileZ = Mathf.Min(minTileZ + ChunkSize, CitySimulation.GridSize);
             float half = _cellSize * 0.5f;
 
             for (int x = minTileX; x < maxTileX; x++)
             {
-                int cx = x / ChunkSize;
                 float x0 = (x - originX) * _cellSize;
                 float x1 = x0 + _cellSize;
 
@@ -393,13 +461,6 @@ namespace XCity
 
                 for (int z = minTileZ; z < maxTileZ; z++)
                 {
-                    int cz = z / ChunkSize;
-                    if (_details[cx, cz] != ChunkDetail.Far)
-                    {
-                        FlushSpan();
-                        continue;
-                    }
-
                     CityCell cell = _city.GetCell(x, z);
                     _renderedTypes[x, z] = cell.Type;
                     float z0 = (z - originZ) * _cellSize;
@@ -407,44 +468,44 @@ namespace XCity
 
                     float elevation = WorldTerrain.SurfaceY(x, z);
                     var groundCenter = new Vector3(x0 + half, elevation, z0 + half);
-                    _farSurface.SetFrame(groundCenter, 0);
+                    target.SetFrame(groundCenter, 0);
                     TerrainPatch surface = WorldTerrain.GetSurface(x, z);
                     bool shaped = surface.IsSlope;
                     if (WorldTerrain.IsLand(x, z))
                     {
-                        AddFreshWaterBanks(_farSurface, x, z, groundCenter);
-                        AddFarWaterBank(_farSurface, surface, x, z);
+                        AddFreshWaterBanks(target, x, z, groundCenter);
+                        AddFarWaterBank(target, surface, x, z);
                     }
                     if (cell.Type == CellType.Road && (_city.SegmentAt(x, z) != 0 || _curves.IsJunction(x, z)))
                     {
-                        _farSurface.SetFrame(Vector3.zero, 0);
+                        target.SetFrame(Vector3.zero, 0);
                         FlushSpan();
                         var center = new Vector3(x0 + half, elevation, z0 + half);
-                        _farSurface.SetFrame(center, 0);
-                        AddCurvedRoadTile(_farSurface, x, z, surface, center, cell, false);
-                        _farSurface.SetFrame(Vector3.zero, 0);
+                        target.SetFrame(center, 0);
+                        AddCurvedRoadTile(target, x, z, surface, center, cell, false);
+                        target.SetFrame(Vector3.zero, 0);
                         continue;
                     }
                     if (shaped)
                     {
-                        _farSurface.SetFrame(Vector3.zero, 0);
+                        target.SetFrame(Vector3.zero, 0);
                         FlushSpan();
-                        _farSurface.SetFrame(new Vector3(x0 + half, elevation, z0 + half), 0);
+                        target.SetFrame(new Vector3(x0 + half, elevation, z0 + half), 0);
                         if (cell.Type == CellType.Road)
                         {
                             var center = new Vector3(x0 + half, elevation, z0 + half);
-                            AddStreet(_farSurface, center, surface, x, z, false);
-                            AddRoadDetails(_farSurface, center, x, z, cell);
+                            AddStreet(target, center, surface, x, z, false);
+                            AddRoadDetails(target, center, x, z, cell);
                         }
                         else
                         {
                             Color32 color = GetFarTileColor(cell, x, z);
-                            AddSlopedGround(_farSurface, surface, color);
+                            AddSlopedGround(target, surface, color);
                             if (cell.Type != CellType.Empty)
-                                AddLotFoundation(_farSurface, surface, color, color);
+                                AddLotFoundation(target, surface, color, color);
                         }
                     }
-                    _farSurface.SetFrame(Vector3.zero, 0);
+                    target.SetFrame(Vector3.zero, 0);
                     if (shaped) continue;
 
                     if (_city.TryGetBridgeProfile(x, z, out BridgeProfile bridge))
@@ -452,15 +513,15 @@ namespace XCity
                         FlushSpan();
                         Color32 roadColor = GetRoadColor(x, z);
                         int turn = bridge.Axis == CitySimulation.BridgeAlongX ? 1 : 0;
-                        _farSurface.SetFrame(new Vector3(x0 + half, 0f, z0 + half), turn);
+                        target.SetFrame(new Vector3(x0 + half, 0f, z0 + half), turn);
                         float spanLane = RoadHalfWidth(cell.RoadType);
                         Strip(-half, 0f, bridge.Start + RoadY, bridge.Middle + RoadY);
                         Strip(0f, half, bridge.Middle + RoadY, bridge.End + RoadY);
-                        AddRoadDetails(_farSurface, new Vector3(x0 + half, 0f, z0 + half), x, z, cell, bridge);
-                        _farSurface.SetFrame(Vector3.zero, 0);
+                        AddRoadDetails(target, new Vector3(x0 + half, 0f, z0 + half), x, z, cell, bridge);
+                        target.SetFrame(Vector3.zero, 0);
 
                         void Strip(float from, float to, float lower, float upper) =>
-                            _farSurface.AddQuad(new Vector3(-spanLane, lower, from), new Vector3(-spanLane, upper, to),
+                            target.AddQuad(new Vector3(-spanLane, lower, from), new Vector3(-spanLane, upper, to),
                                 new Vector3(spanLane, upper, to), new Vector3(spanLane, lower, from), Vector3.up, roadColor);
                         continue;
                     }
@@ -475,21 +536,22 @@ namespace XCity
                     {
                         FlushSpan();
                         var tileCenter = new Vector3(x0 + half, elevation, z0 + half);
-                        if (cell.RoadType == RoadType.Avenue && AddWideAvenueTile(_farSurface, tileCenter, x, z, false))
+                        if (cell.RoadType == RoadType.Avenue && AddWideAvenueTile(target, tileCenter, x, z, false))
                         {
-                            _farSurface.SetFrame(Vector3.zero, 0);
+                            target.SetFrame(Vector3.zero, 0);
                             continue;
                         }
-                        if (cell.RoadType == RoadType.Pedestrian || ConnectsToSlope(x, z) || _city.Roads.GetEdit(x, z) != 0)
+                        if (cell.RoadType == RoadType.Pedestrian || ConnectsToSlope(x, z) ||
+                            _city.Roads.GetEdit(x, z) != 0 || _city.BusBaySide(x, z) != RoadConnections.None)
                         {
-                            AddStreet(_farSurface, tileCenter, surface, x, z, false);
-                            AddRoadDetails(_farSurface, tileCenter, x, z, cell);
-                            _farSurface.SetFrame(Vector3.zero, 0);
+                            AddStreet(target, tileCenter, surface, x, z, false);
+                            AddRoadDetails(target, tileCenter, x, z, cell);
+                            target.SetFrame(Vector3.zero, 0);
                             continue;
                         }
                         float roadHalfWidth = RoadHalfWidth(cell.RoadType);
                         Color32 groundUnderRoad = _infoView ? GetInfoGroundColor(cell, x, z) : Paving;
-                        _farSurface.AddFlatQuad(x0, z0, x1, z1, elevation + 0.007f, groundUnderRoad);
+                        target.AddFlatQuad(x0, z0, x1, z1, elevation + 0.007f, groundUnderRoad);
                         Color32 roadColor = GetRoadColor(x, z);
                         float centerX = x0 + half;
                         float centerZ = z0 + half;
@@ -498,11 +560,11 @@ namespace XCity
                         float rx1 = (links & RoadConnections.East) != 0 ? x1 : centerX + roadHalfWidth;
                         float rz0 = (links & RoadConnections.South) != 0 ? z0 : centerZ - roadHalfWidth;
                         float rz1 = (links & RoadConnections.North) != 0 ? z1 : centerZ + roadHalfWidth;
-                        _farSurface.AddFlatQuad(rx0, centerZ - roadHalfWidth, rx1, centerZ + roadHalfWidth, elevation + RoadY, roadColor);
+                        target.AddFlatQuad(rx0, centerZ - roadHalfWidth, rx1, centerZ + roadHalfWidth, elevation + RoadY, roadColor);
                         if (rz0 < centerZ - roadHalfWidth || rz1 > centerZ + roadHalfWidth)
-                            _farSurface.AddFlatQuad(centerX - roadHalfWidth, rz0, centerX + roadHalfWidth, rz1, elevation + RoadY, roadColor);
-                        AddRoadDetails(_farSurface, new Vector3(centerX, elevation, centerZ), x, z, cell);
-                        _farSurface.SetFrame(Vector3.zero, 0);
+                            target.AddFlatQuad(centerX - roadHalfWidth, rz0, centerX + roadHalfWidth, rz1, elevation + RoadY, roadColor);
+                        AddRoadDetails(target, new Vector3(centerX, elevation, centerZ), x, z, cell);
+                        target.SetFrame(Vector3.zero, 0);
                         continue;
                     }
 
@@ -531,19 +593,10 @@ namespace XCity
                 void FlushSpan()
                 {
                     if (!hasSpan) return;
-                    _farSurface.AddFlatQuad(x0, spanZ0, x1, spanZ1, spanY, spanColor);
+                    target.AddFlatQuad(x0, spanZ0, x1, spanZ1, spanY, spanColor);
                     hasSpan = false;
                 }
             }
-
-            if (_farSurface.VertexCount == 0)
-            {
-                ReleaseLayer(ref _farMeshes[block.x, block.y], ref _farLayers[block.x, block.y]);
-                return;
-            }
-
-            var origin = new Vector3(originX * _cellSize, 0f, originZ * _cellSize);
-            ApplyLayer(_farSurface, ref _farMeshes[block.x, block.y], ref _farLayers[block.x, block.y], $"GroundFar_{block.x}_{block.y}", origin, ShadowCastingMode.Off);
         }
 
         private void ApplyLayer(MeshBuilder builder, ref Mesh mesh, ref GameObject layer, string name, Vector3 origin, ShadowCastingMode shadows,
@@ -1115,8 +1168,12 @@ namespace XCity
                 return;
             }
 
+            RoadConnections bay = _city.BusBaySide(x, z);
             mesh.SetFrame(center, 0);
-            SurfaceRect(-lane, -lane, lane, lane, RoadY, roadColor);
+            if (bay == RoadConnections.None)
+                SurfaceRect(-lane, -lane, lane, lane, RoadY, roadColor);
+            else AddBusBay();
+            turn = 0;
             for (; turn < Directions.Length; turn++)
             {
                 mesh.SetFrame(center, turn);
@@ -1124,16 +1181,22 @@ namespace XCity
                 bool rightConnected = (links & Directions[(turn + 1) % 4]) != 0;
                 bool medianCorner = (Directions[turn] == twin && rightConnected) ||
                     (Directions[(turn + 1) % 4] == twin && connected);
-                if (medianCorner) SurfaceRect(lane, lane, half, half, RoadY, roadColor);
-                else SurfaceRect(lane, lane, half, half, CurbY, sidewalk);
+                if (bay == RoadConnections.None)
+                {
+                    if (medianCorner) SurfaceRect(lane, lane, half, half, RoadY, roadColor);
+                    else SurfaceRect(lane, lane, half, half, CurbY, sidewalk);
+                }
 
                 if (connected)
                 {
-                    SurfaceRect(-lane, lane, lane, half, RoadY, roadColor);
-                    if (Directions[turn] != twin && Directions[(turn + 1) % 4] != twin)
-                        CurbFace(lane, lane, lane, half, Vector3.left);
-                    if (Directions[turn] != twin && Directions[(turn + 3) % 4] != twin)
-                        CurbFace(-lane, half, -lane, lane, Vector3.right);
+                    if (bay == RoadConnections.None)
+                    {
+                        SurfaceRect(-lane, lane, lane, half, RoadY, roadColor);
+                        if (Directions[turn] != twin && Directions[(turn + 1) % 4] != twin)
+                            CurbFace(lane, lane, lane, half, Vector3.left);
+                        if (Directions[turn] != twin && Directions[(turn + 3) % 4] != twin)
+                            CurbFace(-lane, half, -lane, lane, Vector3.right);
+                    }
 
                     if (degree >= 3 && Directions[turn] != twin)
                         Crosswalk();
@@ -1148,7 +1211,7 @@ namespace XCity
                     else if (!_infoView && twin == RoadConnections.None && roadMarking == RoadEditRules.Dashed)
                         SurfaceRect(-0.024f, half * 0.36f, 0.024f, half * 0.83f, marking, LanePaint);
                 }
-                else
+                else if (bay == RoadConnections.None)
                 {
                     SurfaceRect(-lane, lane, lane, half, CurbY, sidewalk);
                     CurbFace(-lane, lane, lane, lane, Vector3.back);
@@ -1191,7 +1254,45 @@ namespace XCity
                 }
             }
             if (!_infoView) AddRoadSigns(mesh, center, x, z, half, lane);
-            if (emitScenery) AddStreetScenery(center, x, z, shoulder);
+            if (emitScenery && bay == RoadConnections.None) AddStreetScenery(center, x, z, shoulder);
+
+            void AddBusBay()
+            {
+                turn = Array.IndexOf(Directions, bay);
+                mesh.SetFrame(center, turn); // Local +Z points toward the stop.
+                SurfaceRect(-half, -lane, half, lane, RoadY, roadColor);
+                SurfaceRect(-half, -half, half, -lane, CurbY, sidewalk);
+                CurbFace(-half, -lane, half, -lane, Vector3.forward);
+
+                float narrow = (0.5f - VehicleLaneRules.BusBayTaperStart) * _cellSize;
+                float full = (0.5f - VehicleLaneRules.BusBayFullStart) * _cellSize;
+                float curb = VehicleLaneRules.BusBayCurb * _cellSize;
+                Span<float> along = stackalloc float[] { -half, -narrow, -full, full, narrow, half };
+                Span<float> edge = stackalloc float[] { lane, lane, curb, curb, lane, lane };
+                for (int i = 1; i < along.Length; i++)
+                {
+                    float left = along[i - 1], right = along[i], a = edge[i - 1], b = edge[i];
+                    if (a == lane && b != lane)
+                        mesh.AddTriangle(Point(left, lane, RoadY), Point(right, b, RoadY),
+                            Point(right, lane, RoadY), Vector3.up, roadColor);
+                    else if (a != lane && b == lane)
+                        mesh.AddTriangle(Point(left, lane, RoadY), Point(left, a, RoadY),
+                            Point(right, lane, RoadY), Vector3.up, roadColor);
+                    else if (a != lane)
+                        SurfaceRect(left, lane, right, curb, RoadY, roadColor);
+                    mesh.AddQuad(Point(left, a, CurbY), Point(left, half, CurbY),
+                        Point(right, half, CurbY), Point(right, b, CurbY), Vector3.up, sidewalk);
+                    CurbFace(left, a, right, b, Vector3.back);
+                }
+
+                if (_infoView) return;
+                const float line = 0.034f;
+                float front = curb - 0.025f, back = (VehicleLaneRules.BusBayParkingOffset - 0.107f) * _cellSize;
+                SurfaceRect(-full, back, full, back + line, marking, Paint);
+                SurfaceRect(-full, front - line, full, front, marking, Paint);
+                SurfaceRect(-full, back + line, -full + line, front - line, marking, Paint);
+                SurfaceRect(full - line, back + line, full, front - line, marking, Paint);
+            }
 
             void AddPedestrianHalf()
             {
@@ -1780,12 +1881,14 @@ namespace XCity
             _city.CellChanged -= MarkDirty;
             _city.RoadEditChanged -= MarkRoadEditDirty;
             _city.TerrainChanged -= MarkTerrainDirty;
-            foreach (Mesh mesh in _surfaces)
-                if (mesh != null) UnityEngine.Object.Destroy(mesh);
-            foreach (Mesh mesh in _scenery)
-                if (mesh != null) UnityEngine.Object.Destroy(mesh);
-            foreach (Mesh mesh in _glowMeshes)
-                if (mesh != null) UnityEngine.Object.Destroy(mesh);
+            for (int x = 0; x < ChunkCount; x++)
+            for (int z = 0; z < ChunkCount; z++)
+            {
+                _groundTracks[x, z].ReleaseAll(_slotPool);
+                _sceneryTracks[x, z].ReleaseAll(_slotPool);
+                _glowTracks[x, z].ReleaseAll(_slotPool);
+            }
+            _slotPool.Dispose();
             if (_glowMaterial != null) UnityEngine.Object.Destroy(_glowMaterial);
             foreach (Mesh mesh in _farMeshes)
                 if (mesh != null) UnityEngine.Object.Destroy(mesh);

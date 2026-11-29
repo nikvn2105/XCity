@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using Xunit;
 using static XCity.Tests.NetworkTests;
 
@@ -7,6 +8,124 @@ namespace XCity.Tests
 {
     public sealed class BusTransitTests
     {
+        [Fact]
+        public void BusBoardsOnPedestrianStreetAndSchema25KeepsBothRoadFeatures()
+        {
+            var (x, z) = FindLand(196, 8, 10);
+            var city = new CitySimulation();
+            Assert.True(city.TryBuildRoad(Enumerable.Range(0, 10).Select(i => (x + 1, z + i)), RoadType.Pedestrian));
+            int south = PlaceStop(city, x, z + 2);
+            int north = PlaceStop(city, x + 3, z + 7);
+            Assert.True(city.TryCreateBusRoute(new[] { south, north }));
+            CheckBoarding(city);
+
+            Assert.True(city.TryBuildRoad(Enumerable.Range(0, 10).Select(i => (x + 5, z + i)), RoadType.Street));
+            PlaceStop(city, x + 4, z + 4);
+            Assert.Equal(RoadConnections.West, city.BusBaySide(x + 5, z + 4));
+            Assert.True(city.TrySetRoadEdit(x + 5, z + 4, RoadEditRules.DisableBusBay));
+            int otherStop = PlaceStop(city, x + 4, z + 6);
+
+            var options = new JsonSerializerOptions { IncludeFields = true };
+            var snapshot = JsonSerializer.Deserialize<CitySnapshot>(JsonSerializer.Serialize(city.CreateSnapshot(), options), options);
+            Assert.Equal(25, snapshot.schemaVersion);
+            Assert.True(CitySimulation.TryRestore(snapshot, out var loaded));
+            CheckBoarding(loaded);
+            Assert.Equal(RoadConnections.East, loaded.AvenueTwin(x + 1, z + 2));
+            Assert.Equal(RoadEditRules.DisableBusBay, loaded.Roads.GetEdit(x + 5, z + 4));
+            Assert.Equal(RoadConnections.None, loaded.BusBaySide(x + 5, z + 4));
+            Assert.True(loaded.IsBusStop(otherStop));
+            Assert.Equal(RoadConnections.West, loaded.BusBaySide(x + 5, z + 6));
+
+            void CheckBoarding(CitySimulation sim)
+            {
+                var bus = Assert.Single(sim.BusRoutes).Path;
+                Assert.NotNull(bus);
+                CheckStop(south, 0, 2);
+                CheckStop(north, 1, 3);
+
+                void CheckStop(int stop, int ordinal, int heading)
+                {
+                    Assert.True(sim.TryGetBusBoarding(stop, out int road, out var headings));
+                    int step = bus.StopSteps[ordinal];
+                    Assert.Equal(road, bus.Roads[step]);
+                    int arrival = bus.Directions[(step + bus.Directions.Length - 1) % bus.Directions.Length];
+                    Assert.Equal((RoadConnections)(1 << heading), headings);
+                    Assert.Equal(heading, arrival);
+                    Assert.Equal(heading, bus.Directions[step]);
+                    Assert.Equal(0.5f, VehicleLaneRules.BusStopProgress(arrival, bus.Directions[step]));
+                    Assert.Equal(RoadType.Pedestrian, sim.GetCell(road / CitySimulation.GridSize, road % CitySimulation.GridSize).RoadType);
+                    Assert.False(sim.CanBoardInBusBay(road / CitySimulation.GridSize, road % CitySimulation.GridSize, heading));
+                }
+            }
+        }
+
+        [Theory]
+        [InlineData(RoadType.Street)]
+        [InlineData(RoadType.OneWay)]
+        [InlineData(RoadType.Boulevard)]
+        public void BusBayIsDerivedFromBoardingTileAndRemovedWithStop(RoadType type)
+        {
+            var (x, z) = FindLand(196, 5, 6);
+            var city = new CitySimulation();
+            Assert.True(city.TryBuildRoad(Enumerable.Range(0, 6).Reverse().Select(i => (x + 1, z + i)), type));
+            int stop = PlaceStop(city, x, z + 2);
+            Assert.True(city.TryGetBusBoarding(stop, out int board, out _));
+            Assert.Equal(CitySimulation.CellIndex(x + 1, z + 2), board);
+            Assert.Equal(RoadConnections.West, city.BusBaySide(x + 1, z + 2));
+            Assert.Equal(RoadConnections.None, city.BusBaySide(x + 1, z + 3));
+            Assert.True(city.TrySetCell(x, z + 2, CellType.Empty));
+            Assert.Equal(RoadConnections.None, city.BusBaySide(x + 1, z + 2));
+            Assert.True(city.TryUndoBuild());
+            Assert.Equal(RoadConnections.West, city.BusBaySide(x + 1, z + 2));
+        }
+
+        [Fact]
+        public void RoadEditSwitchControlsPassingAndPersistsThroughSave()
+        {
+            var city = Street(8, false, out int x, out int z);
+            PlaceStop(city, x, z + 2);
+            int rx = x + 1, rz = z + 2;
+            Assert.False(Blocks(city));
+            Assert.True(city.TrySetRoadEdit(rx, rz, RoadEditRules.DisableBusBay));
+            Assert.True(Blocks(city));
+
+            CitySnapshot snapshot = city.CreateSnapshot();
+            Assert.Equal(CitySimulation.CurrentSchemaVersion, snapshot.schemaVersion);
+            Assert.Equal(RoadEditRules.DisableBusBay, Assert.Single(snapshot.roadEdits).flags);
+            Assert.True(CitySimulation.TryRestore(snapshot, out var loaded));
+            Assert.True(Blocks(loaded));
+            Assert.True(loaded.TrySetRoadEdit(rx, rz, 0));
+            Assert.False(Blocks(loaded));
+            Assert.Null(loaded.CreateSnapshot().roadEdits);
+            Assert.True(CitySimulation.TryRestore(loaded.CreateSnapshot(), out var reenabled));
+            Assert.False(Blocks(reenabled));
+
+            Assert.True(loaded.TrySetRoadEdit(rx, rz, RoadEditRules.DisableBusBay));
+            Assert.True(loaded.TrySetCell(rx, rz, CellType.Empty));
+            Assert.Equal(0, loaded.Roads.GetEdit(rx, rz));
+            Assert.True(loaded.TrySetCell(rx, rz, CellType.Road));
+            Assert.False(Blocks(loaded));
+
+            snapshot.schemaVersion = 24;
+            snapshot.roadEdits = null;
+            Assert.True(CitySimulation.TryRestore(snapshot, out var legacy));
+            Assert.False(Blocks(legacy));
+
+            bool Blocks(CitySimulation sim) =>
+                VehicleLaneRules.BlocksLaneWhileBoarding(sim.CanBoardInBusBay(rx, rz, 2));
+        }
+
+        [Fact]
+        public void AvenueBoardingDoesNotHaveABay()
+        {
+            var city = Avenue(out int x, out int z);
+            int stop = PlaceStop(city, x, z + 5);
+            Assert.True(city.TryGetBusBoarding(stop, out int board, out _));
+            int rx = board / CitySimulation.GridSize, rz = board % CitySimulation.GridSize;
+            Assert.Equal(RoadConnections.None, city.BusBaySide(rx, rz));
+            Assert.False(city.TrySetRoadEdit(rx, rz, RoadEditRules.DisableBusBay));
+        }
+
         [Fact]
         public void StopNeedsAnEmptyRoadsideLotAndDoesNotConsumePowerOrCreateJobs()
         {

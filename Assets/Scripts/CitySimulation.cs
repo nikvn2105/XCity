@@ -362,7 +362,7 @@ namespace XCity
             }
             if (BuildingCatalog.IsPublicService(type) && current.Model != BuildingModel.BusStop) _serviceCells.Add(index);
             else _serviceCells.Remove(index);
-            TrackBusAccess(type, previous, current);
+            TrackBusAccess(x, z, type, previous, current);
             if (previous.Type == CellType.Road)
             {
                 DropRoadEdit(index);

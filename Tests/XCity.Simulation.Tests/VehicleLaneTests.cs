@@ -17,6 +17,22 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void BusBayLaneMatchesPedestrianBoundaryAndCentersTheNewBusAtTheStop()
+        {
+            const float pedestrianOffset = -0.25f;
+            float typical = VehicleLaneRules.BusBayPassingOffset;
+            Assert.Equal(pedestrianOffset, VehicleLaneRules.BusBayLane(0f, pedestrianOffset, typical, true).Offset);
+            Assert.Equal(typical, VehicleLaneRules.BusBayLane(1f, pedestrianOffset, typical, true).Offset);
+            var (parked, slope) = VehicleLaneRules.BusBayLane(0.5f, pedestrianOffset, typical, true);
+            Assert.Equal(0f, slope);
+            Assert.Equal(typical, VehicleLaneRules.BusBayLane(0.5f, pedestrianOffset, typical, false).Offset, 5);
+            // The low-floor bus mirrors reach 0.525 m from the center, and the bumper reaches 1.43 m forward.
+            Assert.True(parked * 4f + 0.525f < VehicleLaneRules.BusBayCurb * 4f);
+            Assert.True(parked * 4f - 0.525f > typical * 4f + 0.45f);
+            Assert.True((0.5f - VehicleLaneRules.BusBayFullStart) * 4f >= 1.43f);
+        }
+
+        [Fact]
         public void Bend_ReversePathsDoNotCrossInsideTheSameTile()
         {
             Assert.False(VehicleLaneRules.BlocksAcrossCell(N, S, W, 0.35f, 0.35f));
@@ -62,6 +78,30 @@ namespace XCity.Tests
             Assert.False(VehicleLaneRules.YieldsToCrossingBus(true, 0.6f));
             Assert.True(VehicleLaneRules.YieldsToCrossingBus(false, 0.8f));
             Assert.False(VehicleLaneRules.YieldsToCrossingBus(false, 0.3f));
+        }
+
+        [Theory]
+        [InlineData(0.12f)]
+        [InlineData(0.5f)]
+        public void BusReachesTheCurbAtBoardingAndJoinsItsLaneAtTileBoundaries(float stop)
+        {
+            Assert.Equal(0f, VehicleLaneRules.StreetBusCurbBlend(0f, stop));
+            Assert.InRange(VehicleLaneRules.StreetBusCurbBlend(stop * 0.5f, stop), 0.49f, 0.51f);
+            Assert.Equal(1f, VehicleLaneRules.StreetBusCurbBlend(stop, stop));
+            Assert.Equal(0f, VehicleLaneRules.StreetBusCurbBlend(1f, stop));
+        }
+
+        [Fact]
+        public void AvenuePassNeedsRoomInFrontAndBehindAndCompletesBeforeTheBusTile()
+        {
+            const float start = 0.5f;
+            Assert.True(VehicleLaneRules.CanStartAvenuePass(start));
+            Assert.False(VehicleLaneRules.CanStartAvenuePass(0.6f));
+            Assert.Equal(0f, VehicleLaneRules.AvenuePassProgress(start, start));
+            Assert.Equal(1f, VehicleLaneRules.AvenuePassProgress(VehicleLaneRules.AvenuePassEnd, start));
+            Assert.False(VehicleLaneRules.IsAvenuePassGapClear(0.2f, 0.7f));
+            Assert.False(VehicleLaneRules.IsAvenuePassGapClear(-0.2f, 0.7f));
+            Assert.True(VehicleLaneRules.IsAvenuePassGapClear(-0.8f, 0.7f));
         }
 
         [Fact]
