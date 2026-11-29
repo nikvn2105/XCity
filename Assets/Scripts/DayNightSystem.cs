@@ -13,8 +13,8 @@ namespace XCity
     internal sealed class DayNightSystem
     {
         // A relaxed pace: one full day and night every 10 minutes at 1x speed.
-        public const float CycleDurationSeconds = 600f;
-        public const float StartTimeOfDay = 0.43f; // 10:19 AM
+        public const float CycleDurationSeconds = GameClock.CycleSeconds;
+        public const float StartTimeOfDay = GameClock.StartTime; // 10:19 AM
 
         private readonly Light _sun;
         private readonly Camera _cam;

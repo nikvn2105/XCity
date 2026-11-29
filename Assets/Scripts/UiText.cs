@@ -3,6 +3,32 @@ namespace XCity
     // Every player-facing string lives here, so an English table can be added later (roadmap phase 8).
     public static class UiText
     {
+        public const string Statistics = "Thống kê";
+        public const string StatsMissing = "—";
+        public const string StatsNoDistricts = "Chưa có quận";
+        public const string StatsNoHistory = "Mẫu đầu tiên xuất hiện khi hết ngày game";
+        internal static readonly string[] StatsCards = { "Dân số", "Tiền", "Ròng mỗi lượt", "Hài lòng" };
+        internal static readonly string[] StatsMetrics = { "Dân số", "Tiền", "Hài lòng", "Kẹt xe", "Thu gom rác", "Khách công cộng" };
+        internal static readonly string[] StatsColumns = { "Quận", "Dân số", "Hài lòng", "Ròng", "Đường kẹt" };
+        internal static string StatsTrend(int direction) => direction > 0 ? "↑" : direction < 0 ? "↓" : "→";
+        internal static string StatsDay(long day) => $"Ngày {day:N0}";
+        internal static string StatsPercent(float value) => $"{value:0.#}%";
+        internal static string StatsCardValue(int amount, int card) => card switch
+        { 1 or 2 => $"${amount:N0}", 3 => StatsPercent(amount), _ => amount.ToString("N0") };
+        internal static string StatsAxisValue(float value, int metric) => metric switch
+        { 1 => $"${value:N0}", 2 or 3 or 4 => StatsPercent(value), _ => value.ToString("N0") };
+        internal static string StatsPoint(CityDaySample sample, int metric)
+        {
+            string value = metric switch
+            {
+                0 => sample.population.ToString("N0"), 1 => StatsCardValue(sample.money, 1),
+                2 => StatsPercent(sample.happiness), 3 => StatsPercent(sample.JamRate),
+                4 => $"{sample.garbageCollected:N0}/{sample.garbageProduced:N0}",
+                _ => $"Xe buýt {sample.busRiders:N0} · Metro {sample.metroRiders:N0}"
+            };
+            return $"{StatsDay(sample.day)} · {StatsMetrics[metric]} · {value}";
+        }
+
         public const string District = "Quận";
         public const string DistrictNew = "Quận mới";
         public const string DistrictSaveName = "Lưu tên";

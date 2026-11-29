@@ -57,3 +57,11 @@ Phố đi bộ chuyển thành một loại đường riêng (`docs/codex-pedest
 - −3 điểm thuế làm mất khoảng 30% thuế C/I, trong khi dân chỉ tăng 0,5% vì không còn đất trống. Có thể giảm còn −2 điểm, hoặc chỉ nên dùng cho quận mới mở.
 - Phân loại rác giảm 20% rác nhưng ở thành phố mẫu không làm tăng hài lòng. Lý do là các bãi rác nằm dồn ở một góc, nên phần lớn thành phố không được thu gom: thiếu là do bán kính phục vụ, không phải do sức chứa. Phí 25 trên 100 đơn vị có thể cao. Đề xuất 15 sau khi đo Metropolis.
 - Thành phố mẫu thiếu bãi rác ở khu dân cư. Đây là việc riêng, sửa khi dựng lại thành phố mẫu.
+
+## Triển khai 6c
+
+- Chạm số tiền trên thanh trên rồi chọn **Thống kê**, cạnh **Chính sách**. Bốn ô tổng quan hiển thị mẫu cuối ngày mới nhất và so sánh với đúng 7 ngày trước khi có đủ dữ liệu. Trước mẫu đầu tiên, các ô hiển thị số liệu hiện tại tại lúc mở tab.
+- Chọn **Dân số**, **Tiền**, **Hài lòng**, **Kẹt xe**, **Thu gom rác** hoặc **Khách công cộng** để đổi biểu đồ 30 ngày. Chạm trong biểu đồ để xem ngày gần điểm chạm. Rác hiển thị tỷ lệ thu gom, điểm được chọn hiện số đã thu và số sinh ra. Khách công cộng là tổng khách xe buýt và metro, có số riêng khi chọn ngày.
+- Chạm tiêu đề cột để sắp xếp bảng quận. Chạm hàng của quận đã tô để camera bay tới tâm quận. **Ròng** của quận bằng thuế sau ưu đãi trừ chi dịch vụ ước tính. Chi phí từ các dòng dịch vụ trong ngân sách được chia theo số ô dịch vụ, kể cả ô chưa thuộc quận. Chỉ tính đường có tải trên 100% là đường kẹt.
+- Một ngày đủ dài 400 lượt (600 giây ở tốc độ 1×). Thành phố bắt đầu lúc 10:19, nên mẫu đầu chốt sau 228 lượt. Ròng/lượt lấy trung bình trên các lượt đã ghi, các chỉ số còn lại chụp ở lượt chốt ngày. Hài lòng của quận tính theo số cư dân.
+- Save schema 27 lưu tối đa 30 mẫu thành phố và 30 mẫu cho từng quận còn tồn tại, kèm tổng ròng và số lượt của ngày đang chạy. Save cũ bắt đầu với lịch sử trống. Xóa quận xóa lịch sử của quận đó.

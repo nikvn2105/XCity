@@ -33,7 +33,8 @@ namespace XCity
             if (BudgetOpen)
             {
                 _budgetPanel.transform.SetAsLastSibling();
-                RefreshBudgetPanel();
+                if (_statisticsPage != null && _statisticsPage.gameObject.activeSelf) RefreshStatisticsPage(force: true);
+                else RefreshBudgetPanel();
             }
             RefreshMetroPanel();
         }
@@ -60,6 +61,9 @@ namespace XCity
 
             _budgetTab = AddBudgetTab(UiText.Budget, 20f, false);
             _policyTab = AddBudgetTab(UiText.Policies, 152f, true);
+            _statisticsTab = DistrictButton(_budgetPanel.transform, UiText.Statistics, ShowStatisticsTab);
+            Place((RectTransform)_statisticsTab.transform, new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(284f, -99f), new Vector2(408f, -99f + UiTheme.MinTouch));
             _budgetTab.image.color = UiTheme.Active;
             _budgetAccounts = BuildRect(_budgetPanel.transform, "Accounts", Vector2.zero, Vector2.one,
                 new Vector2(20f, 10f), new Vector2(-20f, -110f));
@@ -115,8 +119,22 @@ namespace XCity
             return button;
         }
 
+        private void ShowStatisticsTab()
+        {
+            if (_statisticsPage == null) BuildStatisticsPage();
+            _statisticsPage.gameObject.SetActive(true);
+            _budgetAccounts.gameObject.SetActive(false);
+            if (_policyPage != null) _policyPage.gameObject.SetActive(false);
+            _budgetSummary.gameObject.SetActive(false);
+            _budgetTab.image.color = _policyTab.image.color = UiTheme.Button;
+            _statisticsTab.image.color = UiTheme.Active;
+            RefreshStatisticsPage(force: true);
+        }
+
         private void ShowBudgetTab(bool policies)
         {
+            if (_statisticsPage != null) _statisticsPage.gameObject.SetActive(false);
+            _statisticsTab.image.color = UiTheme.Button;
             if (policies && _policyPage == null) BuildPolicyPage();
             _budgetAccounts.gameObject.SetActive(!policies);
             if (_policyPage != null) _policyPage.gameObject.SetActive(policies);
@@ -220,6 +238,11 @@ namespace XCity
         private void RefreshBudgetPanel()
         {
             if (!BudgetOpen) return;
+            if (_statisticsPage != null && _statisticsPage.gameObject.activeSelf)
+            {
+                RefreshStatisticsPage();
+                return;
+            }
             if (!_budgetAccounts.gameObject.activeSelf)
             {
                 RefreshPolicyPage();

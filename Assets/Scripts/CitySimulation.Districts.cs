@@ -116,6 +116,7 @@ namespace XCity
             ClearDistrictPolicies(id);
             _districtMembers[id] = null;
             _districts[id] = default;
+            _districtHistories[id] = null;
             // An ID can be reused by a new district. Remove only references to this generation from older strokes.
             for (int i = _undoSteps.Count - 1; i >= 0; i--)
             {

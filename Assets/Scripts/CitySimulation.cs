@@ -224,6 +224,10 @@ namespace XCity
         public SavedRoadEdit[] roadEdits, signalSplits;
         public DistrictData[] districts;
         public DistrictTile[] districtTiles;
+        public CityDaySample[] cityHistory;
+        public DistrictHistoryData[] districtHistory;
+        public long dayNetSum;
+        public int dayNetTicks;
         public byte[] policies;
     }
 
@@ -263,7 +267,7 @@ namespace XCity
         internal const float PowerPlantHeight = 3.2f;
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
-        internal const int CurrentSchemaVersion = 26;
+        internal const int CurrentSchemaVersion = 27;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -650,17 +654,27 @@ namespace XCity
             int jobs = 0;
             int commercialJobs = 0;
             long happiness = 0;
+            long day = GameClock.DayAt(TickCount);
+            bool captureStatistics = day != GameClock.DayAt(TickCount + 1);
+            if (captureStatistics) Array.Clear(_dailyDistricts, 0, _dailyDistricts.Length);
             foreach (int index in _occupied)
             {
                 int x = index / GridSize;
                 int z = index % GridSize;
                 ref CityCell cell = ref _cells[x, z];
+                int district = captureStatistics ? DistrictAt(x, z) : 0;
+                ref DistrictTotals totals = ref _dailyDistricts[district];
                 if (policiesOn && (PolicyAt(x, z) & CityPolicy.Recycling) != 0) recyclingUnits += GarbageUnits(cell);
                 if (cell.Type == CellType.Road)
                 {
                     int upkeep = RoadCatalog.Upkeep(cell.RoadType);
                     netIncome -= upkeep;
                     budget.Roads += upkeep;
+                    if (captureStatistics)
+                    {
+                        totals.Roads++;
+                        if (GetTrafficLoad(x, z) > JammedRoadLoad) totals.Jammed++;
+                    }
                     continue;
                 }
 
@@ -689,6 +703,11 @@ namespace XCity
                     }
                     int serviceJobs = OperatingJobs(x, z, cell);
                     jobs += serviceJobs;
+                    if (captureStatistics)
+                    {
+                        totals.Services++;
+                        totals.Jobs += serviceJobs;
+                    }
                     continue;
                 }
 
@@ -724,20 +743,32 @@ namespace XCity
 
                 if (cell.Type == CellType.Residential)
                 {
-                    population += BuildingCatalog.Residents(cell);
-                    happiness += (long)GetHappiness(x, z) * BuildingCatalog.Residents(cell);
+                    int residents = BuildingCatalog.Residents(cell);
+                    long satisfaction = (long)GetHappiness(x, z) * residents;
+                    population += residents;
+                    happiness += satisfaction;
+                    if (captureStatistics)
+                    {
+                        totals.Population += residents;
+                        totals.Happiness += satisfaction;
+                    }
                 }
                 else if (status == ZoneStatus.Developed)
                 {
                     int cellJobs = ServiceCatalog.Jobs(cell);
                     jobs += cellJobs;
+                    if (captureStatistics) totals.Jobs += cellJobs;
                     if (cell.Type == CellType.Commercial) commercialJobs += cellJobs;
                 }
                 if (operating)
                 {
                     // Homes and shops pay more on valuable land (100% at land value 50, 50%-150% overall).
                     if (cell.Type == CellType.Residential)
-                        residentialBase += BuildingCatalog.Residents(cell) * 5 / 4 * LandValueTaxPercent(x, z) / 100;
+                    {
+                        int taxable = BuildingCatalog.Residents(cell) * 5 / 4 * LandValueTaxPercent(x, z) / 100;
+                        residentialBase += taxable;
+                        if (captureStatistics) totals.ResidentialTax += (long)taxable * EffectiveTaxRate(TaxZone.Residential);
+                    }
                     else
                     {
                         int taxable = 15 * cell.Level * EmploymentAt(x, z) / 100;
@@ -745,7 +776,15 @@ namespace XCity
                         if (NeedsGarbageCollection(x, z)) taxable = taxable * 80 / 100;
                         if (cell.Model == BuildingModel.NightMarket) taxable = taxable * 120 / 100;
                         taxable = taxable * CargoTaxPercent(x, z) / 100;
-                        if ((PolicyAt(x, z) & CityPolicy.TaxIncentive) != 0)
+                        bool incentive = (PolicyAt(x, z) & CityPolicy.TaxIncentive) != 0;
+                        if (captureStatistics)
+                        {
+                            var zone = cell.Type == CellType.Commercial ? TaxZone.Commercial : TaxZone.Industrial;
+                            long tax = (long)taxable * (incentive ? IncentiveTaxRate(zone) : EffectiveTaxRate(zone));
+                            if (zone == TaxZone.Commercial) totals.CommercialTax += tax;
+                            else totals.IndustrialTax += tax;
+                        }
+                        if (incentive)
                         {
                             if (cell.Type == CellType.Commercial) commercialIncentiveBase += taxable;
                             else industrialIncentiveBase += taxable;
@@ -783,6 +822,7 @@ namespace XCity
             Money += LastNetIncome;
             TicksInDebt = Money < 0 ? TicksInDebt + 1 : 0;
             TickCount++;
+            CompleteStatisticsTick(captureStatistics, day, budget);
             _garbageTickSnapshot = false;
         }
 
@@ -821,6 +861,7 @@ namespace XCity
             WriteRoadEdits(snapshot);
             WriteDistricts(snapshot);
             WritePolicies(snapshot);
+            WriteStatistics(snapshot);
             return snapshot;
         }
 
@@ -912,7 +953,7 @@ namespace XCity
                 if (!restored.RestoreMetroRoutes(snapshot)) return false;
                 if (!restored.RestoreTrafficLights(snapshot)) return false;
                 if (!restored.RestoreRoadEdits(snapshot) || !restored.RestoreDistricts(snapshot) ||
-                    !restored.RestorePolicies(snapshot)) return false;
+                    !restored.RestorePolicies(snapshot) || !restored.RestoreStatistics(snapshot)) return false;
                 restored.RecalculateEconomy();
                 city = restored;
                 return true;

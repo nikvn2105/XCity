@@ -32,7 +32,7 @@ namespace XCity
     {
         private const int GridSize = CitySimulation.GridSize;
         private const float CellSize = 4f;
-        private const float TickInterval = 1.5f;
+        private const float TickInterval = GameClock.TickSeconds;
 
         private CitySimulation _city;
         private CitySave _save;

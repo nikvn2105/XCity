@@ -201,13 +201,18 @@ namespace XCity
         {
             if (!TryGetInfoActionCell(out Vector2Int point)) return;
             ResetInfoDemolition();
+            BeginCameraFlight(point, requireInspection: true);
+        }
+
+        private void BeginCameraFlight(Vector2Int point, bool requireInspection)
+        {
             if (_infoFocus != null) StopCoroutine(_infoFocus);
             Vector3 start = _camTarget;
             FocusCamera(start);
-            _infoFocus = StartCoroutine(FlyToInspectedCell(point, start, _camDistance));
+            _infoFocus = StartCoroutine(FlyToCell(point, start, _camDistance, requireInspection));
         }
 
-        private IEnumerator FlyToInspectedCell(Vector2Int cell, Vector3 start, float startDistance)
+        private IEnumerator FlyToCell(Vector2Int cell, Vector3 start, float startDistance, bool requireInspection)
         {
             float x = (cell.x + 0.5f) * CellSize, z = (cell.y + 0.5f) * CellSize;
             var target = new Vector3(x, FocusSurfaceY(x, z), z);
@@ -218,7 +223,7 @@ namespace XCity
             while (true)
             {
                 yield return null;
-                if (_activeTool != BuildTool.Pan || _inspectedCell != cell || _isDragging ||
+                if (_activeTool != BuildTool.Pan || (requireInspection && _inspectedCell != cell) || _isDragging ||
                     _camTarget != expectedTarget || !Mathf.Approximately(_camDistance, expectedDistance))
                     break;
 
