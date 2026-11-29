@@ -10,6 +10,8 @@ namespace XCity
         private readonly GameObject _go;
         private readonly AudioSource _ambient;
         private readonly AudioSource _sfx;
+        private readonly AudioSource _rain;
+        private readonly AudioClip _rainClip;
         private readonly AudioClip _ambientClip;
         private readonly AudioClip _buildClip;
         private readonly AudioClip _bridgeClip;
@@ -43,6 +45,12 @@ namespace XCity
 
             if (!batchPreview && !Application.isBatchMode)
             {
+                _rain = _go.AddComponent<AudioSource>();
+                _rainClip = CreateRainLoop();
+                _rain.clip = _rainClip;
+                _rain.loop = true;
+                _rain.playOnAwake = false;
+                _rain.volume = 0f;
                 _ambient.clip = _ambientClip;
                 _ambient.Play();
             }
@@ -53,6 +61,18 @@ namespace XCity
             Muted = !Muted;
             _ambient.mute = Muted;
             _sfx.mute = Muted;
+            if (_rain != null) _rain.mute = Muted;
+        }
+
+        internal void SetRain(float amount)
+        {
+            if (_rain == null) return;
+            _rain.volume = amount * 0.21f;
+            if (amount > 0.005f)
+            {
+                if (!_rain.isPlaying) _rain.Play();
+            }
+            else if (_rain.isPlaying) _rain.Stop();
         }
 
         public void PlayBuild() => PlayClip(_buildClip);
@@ -84,6 +104,30 @@ namespace XCity
                 samples[i] = smooth * wave * 0.7f;
             }
             var clip = AudioClip.Create("XCitySurf", length, 1, SampleRate, false);
+            clip.SetData(samples, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateRainLoop()
+        {
+            int length = SampleRate * 3;
+            var samples = new float[length];
+            uint state = 3891u;
+            float low = 0f, bed = 0f, taps = 0f;
+            for (int i = 0; i < length; i++)
+            {
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                float noise = (state & 65535u) / 32768f - 1f;
+                low += (noise - low) * 0.4f;
+                bed += (noise - bed) * 0.08f;
+                if ((state >> 20) > 4087) taps = 0.55f;
+                taps *= 0.973f;
+                float fade = Mathf.Min(1f, Mathf.Min(i, length - 1 - i) / 220f);
+                samples[i] = (low * .48f + bed * .45f + (noise - low) * taps) * fade;
+            }
+            var clip = AudioClip.Create("XCityRain", length, 1, SampleRate, false);
             clip.SetData(samples, 0);
             return clip;
         }
@@ -149,6 +193,7 @@ namespace XCity
 
         public void Dispose()
         {
+            if (_rainClip != null) UnityEngine.Object.Destroy(_rainClip);
             if (_ambientClip != null) UnityEngine.Object.Destroy(_ambientClip);
             if (_buildClip != null) UnityEngine.Object.Destroy(_buildClip);
             if (_bridgeClip != null) UnityEngine.Object.Destroy(_bridgeClip);

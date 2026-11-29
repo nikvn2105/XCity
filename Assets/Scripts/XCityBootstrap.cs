@@ -141,6 +141,8 @@ namespace XCity
             SetupEnvironment();
             LoadDisplaySettings();
             SetupCamera();
+            _weather = new WeatherSystem(_cam.transform, transform);
+            SyncWeatherAndClock();
             SetupHUD();
             if (_city.DroppedCellsOnLoad > 0)
                 ShowToast(string.Format(UiText.DroppedOnLoad, _city.DroppedCellsOnLoad), UiTheme.Warning, UiIcon.Info);
@@ -1462,14 +1464,14 @@ namespace XCity
                 _buildingRenderer.RebuildDirtyChunks(1);
                 _cityRenderer.UpdateFades(fadeDt, fadeDuration);
                 _buildingRenderer.UpdateFades(fadeDt, fadeDuration);
-                _dayNight?.SyncClock(GameDays);
+                SyncWeatherAndClock();
                 return;
             }
             bool visible = _chunkScheduler.ShowEffects;
             float simDt = Time.deltaTime * _simSpeed;
             _trains.Update(simDt);
             _construction.Update(simDt, visible, LocalView);
-            _dayNight.SyncClock(GameDays);
+            SyncWeatherAndClock();
             _vehicles.SyncClock(_dayNight.ClockMinutes);
             _citizens.SyncClock(_dayNight.ClockMinutes);
             _buildingRenderer.SetDaytimeParking(_vehicles.ShowDaytimeParking);
@@ -1509,6 +1511,7 @@ namespace XCity
             _helicopters?.Dispose();
             _watercraft?.Dispose();
             _citizens?.Dispose();
+            DisposeWeather();
             DisposeUXSystems();
             Destroy(_vertexColorMat);
             if (_busArrowMesh != null) Destroy(_busArrowMesh);

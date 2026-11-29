@@ -31,6 +31,7 @@ Shader "XCity/Water"
             float _XCityFreshWater;
             float _XCityTime;
             float _XCityNight;
+            float _XCityWaterRain;
 
             struct appdata
             {
@@ -85,6 +86,20 @@ Shader "XCity/Water"
                 UNITY_TRANSFER_FOG(o, o.pos);
                 TRANSFER_SHADOW(o);
                 return o;
+            }
+
+            float RainRings(float3 worldPos, float t)
+            {
+                // One small expanding ripple per patch of fresh water, fading out with distance.
+                float3 toCamera = _WorldSpaceCameraPos.xyz - worldPos;
+                float fade = 1.0 - smoothstep(650.0, 5200.0, dot(toCamera, toCamera));
+                float2 patchUv = worldPos.xz * 1.12;
+                float2 cell = floor(patchUv);
+                float seed = WaterHash(cell);
+                float age = frac(t * (0.9 + seed * 0.8) + seed);
+                float2 centre = 0.5 + (float2(seed, WaterHash(cell + 19.3)) - 0.5) * 0.30;
+                float ring = 1.0 - smoothstep(0.025, 0.071, abs(length(frac(patchUv) - centre) - age * 0.36));
+                return ring * (1.0 - age) * fade * _XCityWaterRain;
             }
 
             fixed4 frag(v2f i) : SV_Target
@@ -144,6 +159,8 @@ Shader "XCity/Water"
                     fixed3 skyMed = lerp(_XCitySkyZenith.rgb, _XCitySkyHorizon.rgb, 0.70);
                     litMed = lerp(litMed, skyMed, fresMed * lerp(0.42, 0.28, night) * (1.0 + isLake * 0.25));
 
+                    if (isFresh > 0.5 && _XCityWaterRain > 0.001)
+                        litMed += RainRings(i.worldPos, t) * fixed3(0.055, 0.070, 0.080);
                     UNITY_APPLY_FOG(i.fogCoord, litMed);
                     return fixed4(litMed, 1.0);
                 }
@@ -257,6 +274,8 @@ Shader "XCity/Water"
                 float farBlend = smoothstep(2900.0, 4600.0, camDist);
                 lit = lerp(lit, _XCitySkyHorizon.rgb, farBlend);
 
+                if (isFresh > 0.5 && _XCityWaterRain > 0.001)
+                    lit += RainRings(i.worldPos, t) * fixed3(0.060, 0.078, 0.090);
                 UNITY_APPLY_FOG(i.fogCoord, lit);
                 return fixed4(lit, 1.0);
             }

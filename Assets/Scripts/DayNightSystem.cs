@@ -20,6 +20,8 @@ namespace XCity
         private readonly Camera _cam;
         private readonly Material _waterMat;
         private float _timeOfDay = StartTimeOfDay;
+        private WeatherBlend _weather;
+        private bool _skyOnly;
 
         public LightingMode Mode { get; private set; } = LightingMode.AutoCycle;
         public float NightFactor { get; private set; }
@@ -72,8 +74,10 @@ namespace XCity
 
         // The clock comes from the city's tick count, so the sun matches the day shown in the HUD
         // and survives save and load.
-        public void SyncClock(float timeOfDay)
+        public void SyncClock(float timeOfDay, WeatherBlend weather = default, bool skyOnly = false)
         {
+            _weather = weather;
+            _skyOnly = skyOnly;
             float clock = DaylightClock(timeOfDay);
             ClockMinutes = clock * 1440f;
             if (Mode == LightingMode.AutoCycle) _timeOfDay = clock;
@@ -98,6 +102,8 @@ namespace XCity
             float dayFrac = Mathf.InverseLerp(-0.08f, 0.34f, sunElev);
             float sunsetBand = Mathf.Exp(-Mathf.Pow((sunElev - 0.08f) / 0.18f, 2f));
             NightFactor = 1f - dayFrac;
+            float overhead = _weather.Cloud * 0.60f + _weather.Rain;
+            float mist = _weather.Mist;
 
             // Sun / Moon directional light angle & color
             float pitchDeg = sunElev >= -0.05f
@@ -112,7 +118,8 @@ namespace XCity
                 Color moonLight = new Color(0.42f, 0.54f, 0.82f);
                 Color dayTint = Color.Lerp(noonLight, sunsetLight, sunsetBand * 0.85f);
                 _sun.color = Color.Lerp(moonLight, dayTint, dayFrac);
-                _sun.intensity = Mathf.Lerp(0.30f, 0.84f, dayFrac) + sunsetBand * 0.08f;
+                float intensity = Mathf.Lerp(0.30f, 0.84f, dayFrac) + sunsetBand * 0.08f;
+                _sun.intensity = _skyOnly ? intensity : intensity * (1f - _weather.Cloud * 0.2f - _weather.Rain * 0.4f);
                 _sun.shadowStrength = Mathf.Lerp(0.42f, 0.64f, dayFrac);
             }
 
@@ -135,19 +142,26 @@ namespace XCity
             Color sunsetFog = new Color(0.88f, 0.58f, 0.42f);
             Color nightFog = new Color(0.06f, 0.10f, 0.18f);
             Color horizon = Color.Lerp(nightFog, Color.Lerp(dayFog, sunsetFog, sunsetBand * 0.82f), dayFrac);
-            RenderSettings.fogColor = horizon;
-            if (_cam != null) _cam.backgroundColor = horizon;
+
 
             Color dayZenith = new Color(0.24f, 0.50f, 0.82f);
             Color sunsetZenith = new Color(0.22f, 0.27f, 0.52f);
             Color nightZenith = new Color(0.02f, 0.04f, 0.09f);
             Color zenith = Color.Lerp(nightZenith, Color.Lerp(dayZenith, sunsetZenith, sunsetBand * 0.80f), dayFrac);
 
+            Color greyHorizon = Color.Lerp(new Color(0.09f, 0.12f, 0.18f), new Color(0.53f, 0.60f, 0.65f), dayFrac);
+            Color greyZenith = Color.Lerp(new Color(0.045f, 0.066f, 0.10f), new Color(0.36f, 0.42f, 0.49f), dayFrac);
+            Color paleMist = new Color(0.79f, 0.84f, 0.83f);
+            Color skyHorizon = Color.Lerp(Color.Lerp(horizon, greyHorizon, overhead), paleMist, mist * 0.82f);
+            zenith = Color.Lerp(Color.Lerp(zenith, greyZenith, overhead), paleMist, mist * 0.32f);
+            RenderSettings.fogColor = _skyOnly ? horizon : skyHorizon;
+            if (_cam != null) _cam.backgroundColor = skyHorizon;
+
             Color sunTint = Color.Lerp(new Color(1.00f, 0.92f, 0.78f), new Color(1.00f, 0.62f, 0.32f), sunsetBand);
-            sunTint.a = dayFrac * (0.12f + sunsetBand * 0.48f);
+            sunTint.a = dayFrac * (0.12f + sunsetBand * 0.48f) * (1f - overhead * 0.82f);
             Vector3 sunDir = _sun != null ? -_sun.transform.forward : new Vector3(0.3f, 0.6f, 0.7f);
 
-            Shader.SetGlobalColor("_XCitySkyHorizon", horizon);
+            Shader.SetGlobalColor("_XCitySkyHorizon", skyHorizon);
             Shader.SetGlobalColor("_XCitySkyZenith", zenith);
             Shader.SetGlobalColor("_XCitySkyGlow", sunTint);
             Shader.SetGlobalVector("_XCitySunDir", new Vector4(sunDir.x, sunDir.y, sunDir.z, 0f));

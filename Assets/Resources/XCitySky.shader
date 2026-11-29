@@ -24,6 +24,7 @@ Shader "XCity/Sky"
             float _XCityNight;
             float _XCityQuality;
             float _XCityTime;
+            float _XCitySkyCloud;
 
             struct appdata
             {
@@ -94,7 +95,7 @@ Shader "XCity/Sky"
                 float horizonBand = exp(-h * 5.0);
                 float sunAz = sunDot * sunDot;
                 fixed3 sunsetCol = lerp(fixed3(0.92, 0.45, 0.54), fixed3(1.0, 0.56, 0.30), saturate(sunAz * 0.85 + (1.0 - h) * 0.3));
-                col = lerp(col, sunsetCol, saturate(twilight * horizonBand * (0.42 + 0.48 * sunAz)));
+                col = lerp(col, sunsetCol, saturate(twilight * horizonBand * (0.42 + 0.48 * sunAz) * (1.0 - _XCitySkyCloud)));
 
                 // Soft sun halo & disc (daytime / twilight).
                 float s2 = sunDot * sunDot;
@@ -107,7 +108,7 @@ Shader "XCity/Sky"
 
                 float sunDisc = smoothstep(0.9985, 0.9996, sunDot) * smoothstep(0.0, 0.03, h) * sunAbove * (1.0 - night);
                 fixed3 sunDiscCol = lerp(fixed3(1.0, 0.97, 0.88), fixed3(1.0, 0.74, 0.46), twilight);
-                col += sunDiscCol * (sunDisc * 1.15);
+                col += sunDiscCol * (sunDisc * 1.15 * (1.0 - _XCitySkyCloud));
 
                 // Nighttime soft moon halo/disc + twinkling stars + subtle horizon city glow (Quality 1+).
                 if (night > 0.05)
@@ -119,12 +120,13 @@ Shader "XCity/Sky"
                     float m32 = (m8 * m8) * (m8 * m8);
                     float moonHalo = (m8 * 0.14 + m32 * 0.42) * smoothstep(0.0, 0.12, h) * night;
                     float moonDisc = smoothstep(0.9990, 0.9996, moonDot) * smoothstep(0.02, 0.10, h) * night;
-                    col += fixed3(0.68, 0.78, 0.96) * moonHalo + fixed3(0.92, 0.95, 1.0) * (moonDisc * 0.95);
+                    col += (fixed3(0.68, 0.78, 0.96) * moonHalo + fixed3(0.92, 0.95, 1.0) * (moonDisc * 0.95))
+                        * (1.0 - _XCitySkyCloud);
 
                     float cityBand = exp(-h * 11.5) * smoothstep(-0.06, 0.02, d.y);
                     col += fixed3(0.94, 0.62, 0.34) * (cityBand * night * 0.18);
 
-                    if (night > 0.12 && h > 0.10)
+                    if (night > 0.12 && h > 0.10 && _XCitySkyCloud < 0.95)
                     {
                         float2 starUv = float2(atan2(d.x, d.z) * 38.0, asin(h) * 76.0);
                         float2 cellId = floor(starUv);
@@ -137,20 +139,21 @@ Shader "XCity/Sky"
                             float starPoint = smoothstep(0.24, 0.04, length(cellF - jitter));
                             float twinkle = 0.68 + 0.32 * sin(t * (1.8 + frac(rnd * 37.0) * 2.4) + rnd * 62.8);
                             fixed3 starTint = lerp(fixed3(0.76, 0.86, 1.0), fixed3(1.0, 0.92, 0.80), frac(rnd * 19.0));
-                            col += starTint * (starPoint * twinkle * smoothstep(0.10, 0.36, h) * night * 0.72);
+                            col += starTint * (starPoint * twinkle * smoothstep(0.10, 0.36, h) * night * 0.72 * (1.0 - _XCitySkyCloud));
                         }
                     }
                 }
 
                 // Stylized soft drifting clouds (Quality 2: 2 noise octaves, Quality 3: 3 octaves + silver lining).
-                if (_XCityQuality >= 1.5 && d.y > 0.015)
+                if ((_XCityQuality >= 1.5 || _XCitySkyCloud > 0.005) && d.y > 0.015)
                 {
                     float2 domeUv = d.xz / (d.y + 0.25);
                     float2 wind = float2(t * 0.016, t * 0.008);
 
                     float n1 = SkyNoise(domeUv * 0.80 + wind);
-                    float n2 = SkyNoise(domeUv * 1.85 - wind * 0.60 + float2(4.7, 9.2));
-                    float cloudFbm = n1 * 0.68 + n2 * 0.32;
+                    float cloudFbm = n1;
+                    if (_XCityQuality >= 1.5)
+                        cloudFbm = n1 * 0.68 + SkyNoise(domeUv * 1.85 - wind * 0.60 + float2(4.7, 9.2)) * 0.32;
 
                     if (_XCityQuality >= 2.5)
                     {
@@ -159,7 +162,7 @@ Shader "XCity/Sky"
                     }
 
                     float horizonFade = smoothstep(0.015, 0.22, d.y) * (1.0 - smoothstep(0.80, 0.99, d.y) * 0.35);
-                    float cloudMask = smoothstep(0.50, 0.78, cloudFbm) * horizonFade;
+                    float cloudMask = smoothstep(0.50 - 0.26 * _XCitySkyCloud, 0.78 - 0.20 * _XCitySkyCloud, cloudFbm) * horizonFade;
 
                     fixed3 cloudDay = lerp(fixed3(0.78, 0.84, 0.92), fixed3(0.99, 0.98, 0.96), smoothstep(0.54, 0.82, cloudFbm));
                     fixed3 cloudSunset = lerp(fixed3(0.80, 0.48, 0.56), fixed3(1.0, 0.76, 0.52), saturate(sunDot * 0.8 + 0.25));
@@ -174,7 +177,10 @@ Shader "XCity/Sky"
                         cloudCol += _XCitySkyGlow.rgb * (rim * 0.45);
                     }
 
-                    col = lerp(col, cloudCol, saturate(cloudMask * lerp(0.54, 0.28, night)));
+                    cloudCol = lerp(cloudCol, lerp(fixed3(0.59, 0.64, 0.68), fixed3(0.12, 0.15, 0.20), night), _XCitySkyCloud);
+                    float density = lerp(0.54, 0.28, night) + _XCitySkyCloud * 0.33;
+                    if (_XCityQuality < 1.5) density *= smoothstep(0.0, 0.45, _XCitySkyCloud);
+                    col = lerp(col, cloudCol, saturate(cloudMask * density));
                 }
 
                 return fixed4(col, 1.0);

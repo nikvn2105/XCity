@@ -20,9 +20,23 @@ Shader "XCity/Glow"
             #include "UnityCG.cginc"
             float _XCityNight;
             float _XCityFade;
-            struct appdata { float4 vertex : POSITION; fixed4 color : COLOR; };
+            float _XCityWetness;
+            float _XCityInfoView;
+            struct appdata { float4 vertex : POSITION; fixed4 color : COLOR; float2 surface : TEXCOORD1; };
             struct v2f { float4 pos : SV_POSITION; fixed4 color : COLOR; };
-            v2f vert(appdata v) { v2f o; o.pos = UnityObjectToClipPos(v.vertex); o.color = v.color; return o; }
+            v2f vert(appdata v)
+            {
+                v2f o;
+                o.pos = UnityObjectToClipPos(v.vertex);
+                o.color = v.color;
+                if (v.surface.y > 0.5)
+                {
+                    float wet = _XCityWetness * (1.0 - _XCityInfoView);
+                    if (wet < 0.001) o.pos = float4(0.0, 0.0, 0.0, 1.0);
+                    o.color.a *= wet;
+                }
+                return o;
+            }
             fixed4 frag(v2f i) : SV_Target
             {
                 float k = i.color.a * i.color.a * saturate(_XCityNight) * saturate(_XCityFade) * 0.85;

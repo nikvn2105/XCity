@@ -73,11 +73,11 @@ namespace XCity
         private readonly GameObject[,] _farLayers = new GameObject[FarBlockCount, FarBlockCount];
         private readonly ChunkDetail[,] _details = new ChunkDetail[ChunkCount, ChunkCount];
         private readonly CellType[,] _renderedTypes = new CellType[CitySimulation.GridSize, CitySimulation.GridSize];
-        private readonly MeshBuilder _surface = new MeshBuilder();
+        private readonly MeshBuilder _surface = new MeshBuilder(wetSurfaces: true);
         private readonly MeshBuilder _props = new MeshBuilder();
-        private readonly MeshBuilder _farSurface = new MeshBuilder();
+        private readonly MeshBuilder _farSurface = new MeshBuilder(wetSurfaces: true);
         // Night-only light pools under street lamps: additive, no real lights (cheap on iPhone).
-        private readonly MeshBuilder _glow = new MeshBuilder();
+        private readonly MeshBuilder _glow = new MeshBuilder(wetSurfaces: true);
         private readonly Material _glowMaterial;
         private readonly CitySimulation _city;
         private readonly Material _material;
@@ -365,10 +365,12 @@ namespace XCity
                     _renderedTypes[x, z] = cell.Type;
                     float elevation = WorldTerrain.SurfaceY(x, z);
                     var center = new Vector3((x - startX + 0.5f) * _cellSize, elevation, (z - startZ + 0.5f) * _cellSize);
+                    _surface.WetSurface = false;
                     _surface.SetFrame(center, 0);
                     if (emitScenery) _props.SetFrame(center, 0);
                     if (_city.TryGetBridgeProfile(x, z, out BridgeProfile bridge))
                     {
+                        _surface.WetSurface = true;
                         center.y = 0f; // Bridge profiles already include bank elevation.
                         AddBridge(center, bridge, full, emitScenery, x, z);
                         AddRoadDetails(_surface, center, x, z, cell, bridge);
@@ -382,6 +384,7 @@ namespace XCity
                     AddCoast(x, z, cell.Type);
                     if (cell.Type == CellType.Road)
                     {
+                        _surface.WetSurface = true;
                         if (AddCurvedRoadTile(_surface, x, z, surface, center, cell, emitScenery)) continue;
                         if (cell.RoadType == RoadType.Avenue && AddWideAvenueTile(_surface, center, x, z, emitScenery))
                             continue;
@@ -470,6 +473,7 @@ namespace XCity
 
                     float elevation = WorldTerrain.SurfaceY(x, z);
                     var groundCenter = new Vector3(x0 + half, elevation, z0 + half);
+                    target.WetSurface = false;
                     target.SetFrame(groundCenter, 0);
                     TerrainPatch surface = WorldTerrain.GetSurface(x, z);
                     bool shaped = surface.IsSlope;
@@ -484,6 +488,7 @@ namespace XCity
                         FlushSpan();
                         var center = new Vector3(x0 + half, elevation, z0 + half);
                         target.SetFrame(center, 0);
+                        target.WetSurface = true;
                         AddCurvedRoadTile(target, x, z, surface, center, cell, false);
                         target.SetFrame(Vector3.zero, 0);
                         continue;
@@ -504,6 +509,7 @@ namespace XCity
                         if (cell.Type == CellType.Road)
                         {
                             var center = new Vector3(x0 + half, elevation, z0 + half);
+                            target.WetSurface = true;
                             AddStreet(target, center, surface, x, z, false);
                             AddRoadDetails(target, center, x, z, cell);
                         }
@@ -521,6 +527,7 @@ namespace XCity
                     if (_city.TryGetBridgeProfile(x, z, out BridgeProfile bridge))
                     {
                         FlushSpan();
+                        target.WetSurface = true;
                         Color32 roadColor = GetRoadColor(x, z);
                         int turn = bridge.Axis == CitySimulation.BridgeAlongX ? 1 : 0;
                         target.SetFrame(new Vector3(x0 + half, 0f, z0 + half), turn);
@@ -545,6 +552,7 @@ namespace XCity
                     if (cell.Type == CellType.Road)
                     {
                         FlushSpan();
+                        target.WetSurface = true;
                         var tileCenter = new Vector3(x0 + half, elevation, z0 + half);
                         if (cell.RoadType == RoadType.Avenue && AddWideAvenueTile(target, tileCenter, x, z, false))
                         {
@@ -603,6 +611,7 @@ namespace XCity
                 void FlushSpan()
                 {
                     if (!hasSpan) return;
+                    target.WetSurface = false;
                     target.AddFlatQuad(x0, spanZ0, x1, spanZ1, spanY, spanColor);
                     hasSpan = false;
                 }
@@ -1492,6 +1501,7 @@ namespace XCity
                 _props.SetFrame(center, turn);
                 _glow.SetFrame(center, turn);
                 AddStreetlight(shoulder);
+                AddLampReflection(center, x, z, links, turn);
             }
             else if (degree >= 2 && seed % 7u == 3u)
             {
@@ -1499,6 +1509,36 @@ namespace XCity
                 var planterBase = new Vector3(shoulder, CurbY, shoulder);
                 TreeMeshFactory.AddStreetTree(_props, planterBase, 0.50f, seed);
             }
+        }
+
+        private void AddLampReflection(Vector3 center, int x, int z, RoadConnections links, int turn)
+        {
+            // Existing additive lamp mesh, confined to the asphalt at the centre of each tile.
+            TerrainPatch surface = WorldTerrain.GetSurface(x, z);
+            _glow.SetFrame(new Vector3(center.x, surface.Sample(.5f, .5f), center.z), 0);
+            float tangentSign = turn is 0 or 3 ? 1f : -1f;
+            float crossSign = turn is 0 or 1 ? 1f : -1f;
+            bool alongZ = (links & (RoadConnections.North | RoadConnections.South)) != 0;
+            Vector2 along = alongZ ? Vector2.up : Vector2.right;
+            Vector2 across = new Vector2(along.y, along.x);
+            Vector2 middle = across * (.62f * (alongZ ? crossSign : tangentSign));
+            float length = RoadHalfWidth(_city.GetCell(x, z).RoadType) * .96f;
+            Vector3 middlePoint = Point(middle);
+            var core = new Color32(255, 211, 148, 168);
+            var rim = new Color32(255, 211, 148, 0);
+            var a = Point(middle - along * length);
+            var b = Point(middle + across * .22f);
+            var c = Point(middle + along * length);
+            var d = Point(middle - across * .22f);
+            _glow.WetSurface = true;
+            _glow.AddTriangleColors(middlePoint, a, b, core, rim, rim, Vector3.up);
+            _glow.AddTriangleColors(middlePoint, b, c, core, rim, rim, Vector3.up);
+            _glow.AddTriangleColors(middlePoint, c, d, core, rim, rim, Vector3.up);
+            _glow.AddTriangleColors(middlePoint, d, a, core, rim, rim, Vector3.up);
+            _glow.WetSurface = false;
+
+            Vector3 Point(Vector2 p) => new Vector3(p.x,
+                surface.Sample(.5f + p.x / _cellSize, .5f + p.y / _cellSize) - surface.Sample(.5f, .5f) + RoadY + .006f, p.y);
         }
 
         private void AddStreetlight(float offset)
