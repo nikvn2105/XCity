@@ -96,7 +96,7 @@ namespace XCity
 
         private void TrackGarbageDemand(int index, CityCell current)
         {
-            int units = GarbageUnits(current);
+            int units = PolicyGarbageUnits(index, GarbageUnits(current));
             int previous = _garbageDemand == null ? 0 : _garbageDemand[index];
             if (previous == units) return;
             _garbageDemand ??= new byte[GridSize * GridSize];
@@ -107,6 +107,7 @@ namespace XCity
 
         private void RefreshGarbage()
         {
+            ApplyPolicyGarbage();
             // All reads within a tick share one assignment. Growth dirties the following refresh.
             if (_garbageTickSnapshot) return;
             if (_garbageFacilities.Count > 0) RefreshPower();

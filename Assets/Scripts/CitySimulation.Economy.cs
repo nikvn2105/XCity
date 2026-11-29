@@ -162,9 +162,9 @@ namespace XCity
         private bool CanUpgradeResidence(int x, int z, int level) =>
             ResidentialDemand > 0 && !NeedsGarbageCollection(x, z) && HasWater(x, z) && HasSewage(x, z) && ServiceCatalog.Count(GetCoverage(x, z)) >= level;
 
-        private float DevelopmentChance(CellType type)
+        private float DevelopmentChance(CellType type, int localBonus = 0)
         {
-            int demand = type switch
+            int demand = localBonus + type switch
             {
                 CellType.Residential => ResidentialDemand,
                 CellType.Commercial => CommercialDemand,

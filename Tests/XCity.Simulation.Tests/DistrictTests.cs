@@ -115,7 +115,7 @@ namespace XCity.Tests
             Assert.Equal(-1, city.DistrictCenter(b));
 
             var snapshot = city.CreateSnapshot();
-            Assert.Equal(23, snapshot.schemaVersion);
+            Assert.Equal(CitySimulation.CurrentSchemaVersion, snapshot.schemaVersion);
             Assert.Equal(new[] { first, last }, snapshot.districtTiles.Select(tile => tile.index));
             Assert.True(CitySimulation.TryRestore(snapshot, out var restored));
             Assert.Equal("Quận Ven Sông", restored.GetDistrict(a).name);

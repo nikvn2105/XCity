@@ -21,6 +21,7 @@
     <Compile Include="../../Assets/Scripts/CitySimulation.TrafficLights.cs" Link="Simulation/CitySimulation.TrafficLights.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.RoadEdits.cs" Link="Simulation/CitySimulation.RoadEdits.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.Districts.cs" Link="Simulation/CitySimulation.Districts.cs" />
+    <Compile Include="../../Assets/Scripts/CitySimulation.Policies.cs" Link="Simulation/CitySimulation.Policies.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.Cargo.cs" Link="Simulation/CitySimulation.Cargo.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.BusTransit.cs" Link="Simulation/CitySimulation.BusTransit.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.BusTraffic.cs" Link="Simulation/CitySimulation.BusTraffic.cs" />
