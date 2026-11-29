@@ -26,8 +26,9 @@ namespace XCity
     {
         internal const int MissingSchoolPenalty = 6;
         internal const int MissingHealthcarePenalty = 6;
-        internal const float SecondaryEducationChance = 0.70f;
-        internal const float UniversityEducationChance = 0.50f;
+        // Midnight promotion rates calibrated for 800-tick days in Metropolis.
+        internal const float SecondaryEducationChance = 1.00f;
+        internal const float UniversityEducationChance = 0.75f;
         private const int EducationSchemaVersion = 28;
         private const int UnrestrictedJobs = 0, SecondaryJobs = 1, UniversityJobs = 2;
         private readonly byte[] _homeEducation = new byte[GridSize * GridSize];

@@ -138,6 +138,7 @@ namespace XCity.Tests
             // 5c adds truck load to those roads and reduces tax on lots without a freight connection.
             // 6d recalculates workers from ages, lowers happiness for missing schools/healthcare, and
             // applies qualification shortages to business tax. The route hash and random states stay the same.
+            // Five ticks are still before the first midnight after the clock change to 800 ticks/day.
             var expected = new (ulong Fingerprint, int Money, long RandomState)[]
             {
                 (0xA7547D42359C5CA3UL, 500629, 2647435461),

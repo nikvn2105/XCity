@@ -69,7 +69,7 @@ namespace XCity.Tests
 
             var snapshot = university.CreateSnapshot();
             snapshot.homeEducation = primary.CreateSnapshot().homeEducation;
-            snapshot.tick = 627;
+            snapshot.tick = GameClock.FirstMidnightTick + GameClock.TicksPerDay - 1;
             snapshot.randomState = 1;
             Assert.True(CitySimulation.TryRestore(snapshot, out var secondary));
             secondary.Tick();
@@ -136,7 +136,7 @@ namespace XCity.Tests
             if (clinic) cells[(x, z + 3)] = Service(BuildingModel.Clinic);
             if (office) cells[(x + 2, z + 1)] = Service(BuildingModel.Office);
             var snapshot = City(cells).CreateSnapshot();
-            snapshot.tick = 227;
+            snapshot.tick = GameClock.FirstMidnightTick - 1;
             snapshot.randomState = 1;
             Assert.True(CitySimulation.TryRestore(snapshot, out var city));
             return city;
