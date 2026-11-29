@@ -352,7 +352,12 @@ namespace XCity
             AppendFarChunk(cx, cz, originX, originZ);
             if (_farBuilder.VertexCount == 0)
             {
-                if (!outgoing) _tracks[cx, cz].HasComplement = false;
+                if (!outgoing)
+                {
+                    ref CrossfadeTrack empty = ref _tracks[cx, cz];
+                    _slotPool.Release(ref empty.Current);
+                    empty.HasComplement = false;
+                }
                 return;
             }
 

@@ -168,6 +168,7 @@ namespace XCity
 
         internal bool TryBuildLot(int x, int z, CellType type, BuildingModel model, BuildingFootprint size)
         {
+            if (!size.IsMultiTile) return TrySetCell(x, z, type, model);
             var changed = new List<(int X, int Z, CityCell Cell)>();
             int before = Money;
             if (!TryBuildLot(x, z, type, model, size, changed)) return false;
