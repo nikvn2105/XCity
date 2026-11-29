@@ -1353,9 +1353,13 @@ namespace XCity
             UpdateTrafficLightVisuals();
             RefreshSceneDetail(2);
             _cityRenderer.RebuildDirtyChunks(1);
+            float fadeDuration = _graphicsLevel <= 0 ? 0.20f : 0.35f;
+            float fadeDt = Mathf.Min(Time.unscaledDeltaTime, 0.1f);
             if (MainMenuOpen)
             {
                 _buildingRenderer.RebuildDirtyChunks(1);
+                _cityRenderer.UpdateFades(fadeDt, fadeDuration);
+                _buildingRenderer.UpdateFades(fadeDt, fadeDuration);
                 _dayNight?.SyncClock(GameDays);
                 return;
             }
@@ -1363,6 +1367,8 @@ namespace XCity
             float simDt = Time.deltaTime * _simSpeed;
             _construction.Update(simDt, visible, LocalView);
             _buildingRenderer.RebuildDirtyChunks(1);
+            _cityRenderer.UpdateFades(fadeDt, fadeDuration);
+            _buildingRenderer.UpdateFades(fadeDt, fadeDuration);
             _dayNight?.SyncClock(GameDays);
 
             if (!visible)

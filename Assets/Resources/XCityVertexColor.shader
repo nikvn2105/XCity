@@ -3,6 +3,8 @@ Shader "XCity/VertexColor"
     Properties
     {
         _Color ("Color", Color) = (1,1,1,1)
+        _XCityFade ("LOD Fade", Range(0, 1)) = 1
+        _XCityFadeInvert ("LOD Fade Invert", Float) = 0
     }
     SubShader
     {
@@ -12,6 +14,8 @@ Shader "XCity/VertexColor"
         #pragma target 3.0
         #pragma multi_compile_local _ XCITY_ARCHITECTURE
         fixed4 _Color;
+        float _XCityFade;
+        float _XCityFadeInvert;
         float _XCityTime;
         float _XCityNight;
         float _XCityInfoView;
@@ -22,10 +26,22 @@ Shader "XCity/VertexColor"
             float4 color : COLOR;
             float3 worldPos;
             float3 worldNormal;
+            float4 screenPos;
             #if defined(XCITY_ARCHITECTURE)
             float surfaceType;
             #endif
         };
+
+        // Screen-space 4x4 Bayer threshold in [0.5/16 .. 15.5/16] for ordered LOD crossfade dither.
+        inline float Bayer4x4(float4 screenPos)
+        {
+            float2 pixel = floor(fmod(max((screenPos.xy / max(screenPos.w, 0.0001)) * _ScreenParams.xy, 0.0), 4.0));
+            float2 p0 = fmod(pixel, 2.0);
+            float2 p1 = floor(pixel * 0.5);
+            float b0 = p0.x * 2.0 + p0.y * 3.0 - 4.0 * p0.x * p0.y;
+            float b1 = p1.x * 2.0 + p1.y * 3.0 - 4.0 * p1.x * p1.y;
+            return (4.0 * b0 + b1 + 0.5) * (1.0 / 16.0);
+        }
 
         // Sin-less procedural hash (fast on Apple A13 Metal, no trig ALU).
         inline float Hash21(float2 p)
@@ -228,6 +244,13 @@ Shader "XCity/VertexColor"
 
         void surf(Input IN, inout SurfaceOutput output)
         {
+            if (_XCityFade < 0.9999)
+            {
+                float threshold = Bayer4x4(IN.screenPos);
+                if (_XCityFadeInvert > 0.5) threshold = 1.0 - threshold;
+                clip(_XCityFade - threshold);
+            }
+
             fixed3 albedo = IN.color.rgb * _Color.rgb;
             #if defined(XCITY_ARCHITECTURE)
             albedo = BuildingFinish(IN, albedo);
