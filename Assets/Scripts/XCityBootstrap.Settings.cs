@@ -44,6 +44,7 @@ namespace XCity
                 int saved = PlayerPrefs.GetInt(FrameRateKey, DefaultFrameRate);
                 _frameRate = Array.IndexOf(FrameRates, saved) >= 0 ? saved : DefaultFrameRate;
             }
+            _weatherAutomatic = _previewOutput != null || PlayerPrefs.GetInt(WeatherSettingKey, 1) != 0;
             ApplyDisplaySettings();
         }
 
@@ -154,11 +155,13 @@ namespace XCity
             KeepTall(_fpsCounterButton.transform);
             _fpsCounterButton.onClick.AddListener(() => SetFpsCounter(_fpsText == null || !_fpsText.gameObject.activeSelf));
 
-            Transform optionsRow = AddSettingsRow();
-            _nightParkingButton = CreateHudButton(optionsRow, font, "", "NightParking");
-            Button audioSettings = CreateHudButton(optionsRow, font, UiText.AudioSettings, "SoundSettings");
+            Transform environmentRow = AddSettingsRow();
+            _nightParkingButton = CreateHudButton(environmentRow, font, "", "NightParking");
+            Button audioSettings = CreateHudButton(environmentRow, font, UiText.AudioSettings, "SoundSettings");
             audioSettings.onClick.AddListener(ToggleAudioSettings);
             _nightParkingButton.onClick.AddListener(ToggleNightParking);
+            _weatherButton = CreateHudButton(environmentRow, font, "", "Weather");
+            _weatherButton.onClick.AddListener(ToggleWeather);
 
             BuildCrashLogRow(AddSettingsRow());
 
@@ -257,6 +260,11 @@ namespace XCity
                 if (_graphicsButtons[i] != null) _graphicsButtons[i].color = i == _graphicsLevel ? active : idle;
             for (int i = 0; i < _frameRateButtons.Length; i++)
                 if (_frameRateButtons[i] != null) _frameRateButtons[i].color = FrameRates[i] == _frameRate ? active : idle;
+            if (_weatherButton != null)
+            {
+                _weatherButton.GetComponentInChildren<Text>().text = _weatherAutomatic ? UiText.WeatherAutomatic : UiText.WeatherAlwaysSunny;
+                _weatherButton.image.color = _weatherAutomatic ? active : idle;
+            }
             if (_nightParkingButton != null)
             {
                 _nightParkingButton.interactable = _graphicsLevel > 0;

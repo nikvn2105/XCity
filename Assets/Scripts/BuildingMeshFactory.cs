@@ -176,6 +176,11 @@ namespace XCity
         public static void BuildOverview(MeshBuilder builder, CityCell cell, int quarterTurns, Vector3 center)
         {
             builder.SetFrame(center + Vector3.up * CityChunkRenderer.BuildingBase, quarterTurns);
+            if (cell.Model == BuildingModel.RailStation && cell.RailStationFacing != RoadConnections.None)
+            {
+                BuildLargeRailStation(builder, detailed: false);
+                return;
+            }
             if (CitySimulation.IsTransportLot(cell.Model))
             {
                 BuildTransportLot(builder, cell, 0, 0, 0, detailed: false);
@@ -260,6 +265,27 @@ namespace XCity
             b.AddCylinder(new Vector3(0.65f, 0.03f, 1.10f), 0.11f, 0.03f, 0.28f, 6, coneOrange, true, coneOrange);
         }
 
+        private static void BuildLargeRailStation(MeshBuilder b, bool detailed)
+        {
+            var paving = new Color32(177, 179, 170, 255);
+            var structure = new Color32(68, 88, 98, 255);
+            var canopy = new Color32(53, 119, 136, 255);
+            var glass = new Color32(113, 174, 186, 255);
+            var edge = new Color32(216, 165, 59, 255);
+            b.AddSimpleBox(new Vector3(0f, 0.12f, 2f), new Vector3(11.7f, 0.24f, 7.7f), paving, paving);
+            b.AddSimpleBox(new Vector3(0f, 0.77f, 3.3f), new Vector3(8.8f, 1.16f, 3.75f), structure, canopy);
+            b.AddSimpleBox(new Vector3(0f, 1.46f, 0.40f), new Vector3(10.6f, 0.16f, 2.14f), canopy, canopy);
+            b.AddFlatQuad(-5.72f, -1.73f, 5.72f, -1.57f, 0.25f, edge);
+            if (!detailed) return;
+            for (int i = -2; i <= 2; i++)
+            {
+                float x = i * 2.04f;
+                b.AddBox(new Vector3(x, 0.83f, -0.30f), new Vector3(0.17f, 1.22f, 0.17f), structure, structure);
+                b.AddBox(new Vector3(x, 0.86f, 5.20f), new Vector3(1.44f, 0.68f, 0.08f), glass, glass);
+            }
+            b.AddBox(new Vector3(0f, 1.21f, 5.24f), new Vector3(2.07f, 0.24f, 0.13f), canopy, canopy);
+        }
+
         private const int DepotParkingLanes = 3;
         private const float DepotLaneLeft = -1.74f;
         private const float DepotLaneWidth = .74f;
@@ -332,6 +358,23 @@ namespace XCity
         {
             switch (cell.Model)
             {
+                case BuildingModel.RailStation:
+                    if (cell.RailStationFacing != RoadConnections.None)
+                    {
+                        BuildLargeRailStation(b, detailed: true);
+                        break;
+                    }
+                    var platform = new Color32(174, 175, 165, 255);
+                    var wall = new Color32(69, 87, 103, 255);
+                    var roof = new Color32(54, 121, 140, 255);
+                    b.AddBox(new Vector3(0f, 0.12f, 0f), new Vector3(3.25f, 0.24f, 2.45f), platform, platform);
+                    b.AddBox(new Vector3(-1.11f, 0.77f, 0.20f), new Vector3(0.18f, 1.3f, 0.18f), wall, wall);
+                    b.AddBox(new Vector3(1.11f, 0.77f, 0.20f), new Vector3(0.18f, 1.3f, 0.18f), wall, wall);
+                    b.AddBox(new Vector3(0f, 0.72f, 0.63f), new Vector3(2.36f, 1.02f, 0.24f), wall, wall);
+                    b.AddBox(new Vector3(0f, 1.49f, 0.10f), new Vector3(2.76f, 0.14f, 1.78f), roof, roof);
+                    b.AddBox(new Vector3(-1.48f, 0.87f, -0.73f), new Vector3(0.11f, 1.44f, 0.11f), wall, wall);
+                    b.AddBox(new Vector3(-1.48f, 1.47f, -0.73f), new Vector3(0.43f, 0.28f, 0.16f), roof, roof);
+                    break;
                 case BuildingModel.MetroStation:
                 {
                     // Modern metro entrance: granite plaza, a stair well walled in stone with glass rails,

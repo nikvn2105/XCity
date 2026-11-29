@@ -53,8 +53,9 @@ namespace XCity
             float fogEnd = Mathf.Lerp(normalEnd, Mathf.Min(normalEnd, farClip * 0.88f), lowHorizon);
             float fogStart = Mathf.Lerp(normalStart, Mathf.Min(normalStart, fogEnd * 0.42f), lowHorizon);
 
-            RenderSettings.fogStartDistance = fogStart;
-            RenderSettings.fogEndDistance = fogEnd;
+            float mist = _graphicsLevel > 0 && _weather != null ? _weather.Visual.Mist : 0f;
+            RenderSettings.fogStartDistance = Mathf.Lerp(fogStart, 8f, mist);
+            RenderSettings.fogEndDistance = Mathf.Lerp(fogEnd, 65f, mist);
             if (_cam == null) return;
             _cam.nearClipPlane = _camDistance <= 55f ? 0.5f : Mathf.Max(0.5f, _camDistance * 0.015f);
             _cam.farClipPlane = farClip;

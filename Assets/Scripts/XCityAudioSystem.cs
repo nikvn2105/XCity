@@ -32,7 +32,7 @@ namespace XCity
         private readonly float[] _gains = new float[(int)AmbienceLayer.Count];
         private readonly float[] _volumes = { 1f, .75f, .70f, .45f };
         private readonly AudioClip[] _ambientClips, _effectClips, _uiClips, _tracks;
-        private readonly AudioClip[] _generated = new AudioClip[5];
+        private readonly AudioClip[] _generated = new AudioClip[6];
         private readonly System.Random _random = new System.Random();
         private float _musicGap, _fadeOut = -1f, _fadeIn, _hornTimer, _dogTimer, _thunderTimer, _metroTimer;
         private int _dayTrack, _nightTrack;
@@ -56,6 +56,10 @@ namespace XCity
             for (int i = 0; i < _sfx.Length; i++) _sfx[i] = CreateSource("Street effect");
 
             _ambientClips = LoadClips("ambience", "amb_", AmbienceNames);
+            int lightRain = (int)AmbienceLayer.RainLight;
+            int heavyRain = (int)AmbienceLayer.RainHeavy;
+            _ambientClips[lightRain] ??= _ambientClips[heavyRain] ?? (_generated[5] = CreateRainLoop());
+            _ambientClips[heavyRain] ??= _ambientClips[lightRain];
             _effectClips = LoadClips("sfx", "sfx_", SoundNames);
             _uiClips = LoadClips("ui", "ui_", new[] {
                 "click", "open", "close", "build", "road", "bulldoze", "undo", "terrain", "money", "alert", "milestone"
@@ -223,15 +227,21 @@ namespace XCity
                 else _wanted[layer] = false;
             }
 
+            bool rainPlaying = Array.IndexOf(_layer, (int)AmbienceLayer.RainLight) >= 0 ||
+                Array.IndexOf(_layer, (int)AmbienceLayer.RainHeavy) >= 0;
             for (int layer = 0; layer < _wanted.Length; layer++)
             {
                 if (!_wanted[layer]) continue;
+                bool rain = layer == (int)AmbienceLayer.RainLight || layer == (int)AmbienceLayer.RainHeavy;
+                // Let the previous rain loop finish fading before switching clips.
+                if (rain && rainPlaying) continue;
                 int free = Array.IndexOf(_layer, -1);
                 if (free < 0) break;
                 _layer[free] = layer;
                 _ambience[free].clip = _ambientClips[layer];
                 _ambience[free].volume = 0f;
                 _ambience[free].Play();
+                rainPlaying |= rain;
             }
         }
 
@@ -291,6 +301,30 @@ namespace XCity
                 samples[i] = smooth * wave * 0.7f;
             }
             var clip = AudioClip.Create("XCitySurf", length, 1, SampleRate, false);
+            clip.SetData(samples, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateRainLoop()
+        {
+            int length = SampleRate * 3;
+            var samples = new float[length];
+            uint state = 3891u;
+            float low = 0f, bed = 0f, taps = 0f;
+            for (int i = 0; i < length; i++)
+            {
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                float noise = (state & 65535u) / 32768f - 1f;
+                low += (noise - low) * 0.4f;
+                bed += (noise - bed) * 0.08f;
+                if ((state >> 20) > 4087) taps = 0.55f;
+                taps *= 0.973f;
+                float fade = Mathf.Min(1f, Mathf.Min(i, length - 1 - i) / 220f);
+                samples[i] = (low * .48f + bed * .45f + (noise - low) * taps) * fade;
+            }
+            var clip = AudioClip.Create("XCityRain", length, 1, SampleRate, false);
             clip.SetData(samples, 0);
             return clip;
         }

@@ -188,6 +188,11 @@ namespace XCity.Tests
                     $"net {city.LastNetIncome}, population {city.Population}, cash {city.Money}.");
                 if (!signals && Environment.GetEnvironmentVariable("XCITY_REPORT_METRO") == "1")
                     ReportMetroComparison(city, busiestJunctions);
+                if (!signals && Environment.GetEnvironmentVariable("XCITY_REPORT_RAIL") == "1")
+                {
+                    ReportSurfaceRailComparison(city, freight: false);
+                    ReportSurfaceRailComparison(city, freight: true);
+                }
             }
             var upkeep = plan.Upkeep();
             Assert.Equal(city.LastBudget.Income - upkeep.Road - upkeep.Power - upkeep.Services - upkeep.Water -
@@ -275,6 +280,97 @@ namespace XCity.Tests
                 $"{stations[1] / size},{stations[1] % size}; {route.Path.Length} tiles; capex {capex}; " +
                 $"{metro.MetroRiders(route.Id)} riders; fares {metro.LastBudget.MetroFares}; upkeep {metro.LastBudget.MetroOperations}");
             _output.WriteLine($"Metro comparison: control {Metrics(control)}; metro {Metrics(metro)}.");
+        }
+
+        private void ReportSurfaceRailComparison(CitySimulation city, bool freight)
+        {
+            const int size = CitySimulation.GridSize, length = 26;
+            int[] roads = city.OccupiedIndices.Where(i => city.GetCell(i / size, i % size).Type == CellType.Road).ToArray();
+            var access = new Dictionary<int, (int Origin, int Destination)>();
+            int best = -1;
+            (int X, int Z)[] track = null;
+            (int X, int Z) first = default, last = default;
+            RoadConnections facing = RoadConnections.None;
+            foreach (int road in roads)
+            {
+                int x = road / size, z = road % size;
+                if (z + length >= size || city.GetCell(x, z + length - 1).Type != CellType.Road) continue;
+                foreach (int side in new[] { -1, 1 })
+                {
+                    int tx = x + 3 * side, sx = x + 2 * side;
+                    if ((uint)tx >= size) continue;
+                    var direction = side < 0 ? RoadConnections.East : RoadConnections.West;
+                    var cells = Enumerable.Range(z, length).Select(p => (X: tx, Z: p)).ToArray();
+                    int end = z + length - 1;
+                    if (!cells.All(p => CanClear(p.X, p.Z)) ||
+                        !Footprint(sx, z, direction).All(p => CanClear(p.X, p.Z)) ||
+                        !Footprint(sx, end, direction).All(p => CanClear(p.X, p.Z))) continue;
+                    var a = Access(sx, z);
+                    var b = Access(sx, z + length - 1);
+                    int score = Math.Max(Math.Min(a.Origin, b.Destination), Math.Min(b.Origin, a.Destination));
+                    if (score <= best) continue;
+                    best = score;
+                    track = cells;
+                    first = (sx, z);
+                    last = (sx, end);
+                    facing = direction;
+                }
+            }
+            Assert.NotNull(track);
+            Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out var control));
+            foreach (var lot in track.Concat(Footprint(first.X, first.Z, facing)).Concat(Footprint(last.X, last.Z, facing)))
+                if (control.GetCell(lot.X, lot.Z).Type != CellType.Empty)
+                    Assert.True(control.TrySetCell(lot.X, lot.Z, CellType.Empty));
+            Assert.True(CitySimulation.TryRestore(control.CreateSnapshot(), out var rail));
+            Assert.True(rail.TryBuildRail(track));
+            Assert.True(rail.TrySetCell(first.X, first.Z, CellType.CivicService, BuildingModel.RailStation));
+            Assert.True(rail.TrySetCell(last.X, last.Z, CellType.CivicService, BuildingModel.RailStation));
+            Assert.True(rail.TryCreateRailRoute(new[] { CitySimulation.CellIndex(first.X, first.Z),
+                CitySimulation.CellIndex(last.X, last.Z) }, freight));
+            int capex = control.Money - rail.Money;
+            control.Tick();
+            rail.Tick();
+            var route = Assert.Single(rail.RailRoutes);
+            _output.WriteLine($"Surface rail ({(freight ? "freight" : "passenger")}): " +
+                $"track {track[0]} to {track[track.Length - 1]}, capex {capex}, riders {rail.RailRiders(route.Id)}, " +
+                $"deliveries {rail.RailDeliveries(route.Id)}, upkeep {rail.LastBudget.RailOperations}.");
+            _output.WriteLine($"Surface rail: control {Metrics(control)}; rail {Metrics(rail)}.");
+
+            bool CanClear(int x, int z) => (uint)x < size && (uint)z < size && CitySimulation.IsBuildable(x, z, CellType.Rail) &&
+                (city.GetCell(x, z).Type is CellType.Empty or CellType.Residential or CellType.Commercial or CellType.Industrial);
+
+            IEnumerable<(int X, int Z)> Footprint(int x, int z, RoadConnections direction) =>
+                Enumerable.Range(0, 6).Select(i => CitySimulation.RailStationTile(x, z, direction, i));
+
+            (int Origin, int Destination) Access(int x, int z)
+            {
+                int key = CitySimulation.CellIndex(x, z);
+                if (access.TryGetValue(key, out var result)) return result;
+                for (int dx = -8; dx <= 8; dx++)
+                for (int dz = -8 + Math.Abs(dx); dz <= 8 - Math.Abs(dx); dz++)
+                {
+                    if ((uint)(x + dx) >= size || (uint)(z + dz) >= size) continue;
+                    var cell = city.GetCell(x + dx, z + dz);
+                    if (cell.Level == 0) continue;
+                    if (freight)
+                    {
+                        if (cell.Type == CellType.Industrial) result.Origin++;
+                        if (cell.Type == CellType.Commercial) result.Destination++;
+                    }
+                    else
+                    {
+                        if (cell.Type == CellType.Residential) result.Origin += BuildingCatalog.Residents(cell);
+                        else result.Destination += ServiceCatalog.Jobs(cell);
+                    }
+                }
+                access.Add(key, result);
+                return result;
+            }
+
+            string Metrics(CitySimulation sim) =>
+                $"private load sum {roads.Sum(i => (long)sim.GetPrivateTrafficLoad(i / size, i % size))}, " +
+                $"truck tile traversals {roads.Sum(i => (long)sim.GetCargoTraffic(i / size, i % size))}, " +
+                $"employment {sim.EmploymentPercent}%, net {sim.LastNetIncome}";
         }
 
         private static string Turn(int? turn) => turn?.ToString() ?? "—";

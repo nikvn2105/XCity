@@ -55,9 +55,17 @@ namespace XCity.Tests
             Assert.True(Gain(s, AmbienceLayer.Construction) > 0f);
             Assert.True(Gain(s, AmbienceLayer.RainLight) > 0f);
             Assert.Equal(0f, Gain(s, AmbienceLayer.RainHeavy));
-            s.Rain = 1f;
-            Assert.Equal(0f, Gain(s, AmbienceLayer.RainLight));
-            Assert.True(Gain(s, AmbienceLayer.RainHeavy) > 0f);
+            float lastGain = 0f;
+            for (int i = 1; i <= 20; i++)
+            {
+                s.Rain = i / 20f;
+                float light = Gain(s, AmbienceLayer.RainLight), heavy = Gain(s, AmbienceLayer.RainHeavy);
+                Assert.True((light > 0f) ^ (heavy > 0f));
+                Assert.True(light + heavy > lastGain);
+                lastGain = light + heavy;
+            }
+            s.Rain = 0f;
+            Assert.Equal(0f, Gain(s, AmbienceLayer.RainLight) + Gain(s, AmbienceLayer.RainHeavy));
         }
 
         [Fact]

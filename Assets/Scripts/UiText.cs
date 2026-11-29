@@ -20,6 +20,16 @@ namespace XCity
             _ => ""
         };
 
+        internal const string WeatherAutomatic = "Thời tiết: Tự động";
+        internal const string WeatherAlwaysSunny = "Thời tiết: Luôn nắng";
+        internal static string WeatherName(WeatherKind kind) => kind switch
+        {
+            WeatherKind.Cloudy => "Nhiều mây",
+            WeatherKind.Rain => "Mưa",
+            WeatherKind.MorningMist => "Sương sớm",
+            _ => "Nắng"
+        };
+
         public const string NightParkingOn = "Xe đỗ ban đêm: Bật";
         public const string NightParkingOff = "Xe đỗ ban đêm: Tắt";
         public const string NightParkingLow = "Xe đỗ ban đêm: Tắt ở đồ họa Thấp";
@@ -171,7 +181,7 @@ namespace XCity
         public const string Spending = "Chi";
         public static readonly string[] TaxZones = { "Thuế nhà ở", "Thuế thương mại", "Thuế công nghiệp" };
         public static readonly string[] SpendingLines =
-            { "Đường", "Điện", "Giáo dục", "Y tế", "Công an", "Cứu hỏa", Garbage, "Tiện ích khác", "Hành chính", "Trả nợ", BusOperations, MetroOperations, Policies };
+            { "Đường", "Điện", "Giáo dục", "Y tế", "Công an", "Cứu hỏa", Garbage, "Tiện ích khác", "Hành chính", "Trả nợ", BusOperations, MetroOperations, RailOperations, Policies };
 
         public static string PowerSupply(int cells) => $"Cấp điện: {cells:N0} ô";
 
@@ -403,6 +413,25 @@ namespace XCity
         public const string ParkingLotHint = "Giảm tải xe đến khu thương mại và văn phòng";
         internal static string DepotCapacity(int routes) => $"Tối đa {routes} tuyến";
         public const string MetroStation = "Ga metro";
+        public const string RailTrack = "Đường ray";
+        public const string DoubleRailTrack = "Đường ray đôi";
+        public const string RailStation = "Ga tàu hỏa";
+        public const string PassengerTrain = "Tuyến tàu khách";
+        public const string FreightTrain = "Tuyến tàu hàng";
+        public const string RailTransit = "Tàu hỏa";
+        public const string RailFares = "Tiền vé tàu hỏa";
+        public const string RailOperations = "Vận hành tàu hỏa";
+        public const string RailTrackHint = "Kéo để đặt ray trên đất trống, kể cả ở dốc";
+        public const string DoubleRailHint = "Kéo để đặt hai ray song song · đảo chiều kéo để đổi bên";
+        public const string RailTrackBlocked = "Kiểm tra đất trống, góc cua và ngân quỹ";
+        public const string RailStationHint = "Chọn ô giữa phía ray · Ga 3×2 cần đường bộ ở mặt đối diện";
+        public const string RailRouteHint = "Chạm lần lượt ít nhất hai ga tàu hỏa";
+        public const string RailInvalidRoute = "Kiểm tra ray nối liền, độ dài tuyến và phần ray đã có tàu";
+        public const string RailInvalidStation = "Chọn ga khác có đường bộ và ray liền kề";
+        public const string RailNoRoutes = "Chưa có tuyến tàu hỏa";
+        public const string RailInterrupted = "Gián đoạn · kiểm tra ga và đường ray";
+        public static string RailLength(int tiles) => $"Dài {tiles:N0} ô ray";
+        public static string RailCargoCount(int trips, int capacity) => $"Đã giao {trips:N0}/{capacity:N0} lô hàng mỗi lượt";
         public const string MetroRoutes = "Tuyến metro";
         public const string MetroBuildMenu = "Tàu điện ngầm";
         public const string PublicTransit = "Giao thông công cộng";

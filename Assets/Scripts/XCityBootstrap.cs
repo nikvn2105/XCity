@@ -25,7 +25,11 @@ namespace XCity
         TrafficLight,
         RoadEdit,
         District,
-        MetroRoute
+        MetroRoute,
+        Rail,
+        RailPassengerRoute,
+        RailFreightRoute,
+        DoubleRail
     }
 
     public partial class XCityBootstrap : MonoBehaviour
@@ -137,6 +141,8 @@ namespace XCity
             SetupEnvironment();
             LoadDisplaySettings();
             SetupCamera();
+            _weather = new WeatherSystem(_cam.transform, transform);
+            SyncWeatherAndClock();
             SetupHUD();
             if (_city.DroppedCellsOnLoad > 0)
                 ShowToast(string.Format(UiText.DroppedOnLoad, _city.DroppedCellsOnLoad), UiTheme.Warning, UiIcon.Info);
@@ -199,6 +205,7 @@ namespace XCity
             _construction = new ConstructionSystem(_city, _buildingRenderer, CellSize, _vertexColorMat, transform);
             _industrialSmoke = new IndustrialSmokeSystem(_city, _construction, CellSize, _vertexColorMat, transform);
             _vehicles = new VehicleSystem(_city, CellSize, _vertexColorMat, transform);
+            _trains = new TrainSystem(_city, CellSize, _vertexColorMat, transform);
             _vehicles.SetNightParking(NightParkingEnabled);
             _buildingRenderer.HasOvernightCars = _vehicles.HasOvernightCars;
             _vehicles.NightLotOccupancyChanged += _buildingRenderer.RefreshParkingLot;
@@ -380,6 +387,7 @@ namespace XCity
             SetupTutorial();
             SetupBusPanel();
             SetupMetroPanel();
+            SetupRailPanel();
 
             SelectTool(BuildTool.Road);
             RefreshHUD();
@@ -570,7 +578,7 @@ namespace XCity
 
             if (_waitForTouchRelease)
             {
-                if (_activeTool is BuildTool.Pan or BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.TrafficLight or BuildTool.RoadEdit)
+                if (IsRailRouteTool || _activeTool is BuildTool.Pan or BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.TrafficLight or BuildTool.RoadEdit)
                 {
                     // Seamless handoff from two-finger pan+zoom down to one-finger pan without jumping.
                     _waitForTouchRelease = false;
@@ -622,7 +630,7 @@ namespace XCity
                     UpdateBridgePreview(bank);
                 }
             }
-            else if (_activeTool is not (BuildTool.Pan or BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.TrafficLight or
+            else if (!IsRailRouteTool && _activeTool is not (BuildTool.Pan or BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.TrafficLight or
                 BuildTool.RoadEdit) && TryGetCell(position, out var cell))
                 AddStrokeSample(cell);
         }
@@ -639,7 +647,7 @@ namespace XCity
 
             if (_activeTool == BuildTool.District) SampleDistrictStroke(position);
             else if (UsingCurveRoadTool) UpdateCurvePreview(position);
-            else if (_activeTool is BuildTool.Pan or BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.TrafficLight or BuildTool.RoadEdit)
+            else if (IsRailRouteTool || _activeTool is BuildTool.Pan or BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.TrafficLight or BuildTool.RoadEdit)
             {
                 if (!_panMoved && !IsPanMovement(position)) return;
                 _panMoved = true;
@@ -691,12 +699,13 @@ namespace XCity
                 return;
             }
 
-            if (_activeTool is BuildTool.BusRoute or BuildTool.MetroRoute)
+            if (IsRailRouteTool || _activeTool is BuildTool.BusRoute or BuildTool.MetroRoute)
             {
                 if (_isDragging && !_panMoved && !IsPanMovement(position) && !IsPointerOverUI(position) &&
                     TryGetCell(position, out var stop))
                 {
-                    if (_activeTool == BuildTool.MetroRoute) PickMetroStation(stop);
+                    if (IsRailRouteTool) PickRailStation(stop);
+                    else if (_activeTool == BuildTool.MetroRoute) PickMetroStation(stop);
                     else PickBusStop(stop);
                 }
                 CancelGesture();
@@ -753,6 +762,9 @@ namespace XCity
                         else if (_activeBuildingModel == BuildingModel.MetroStation)
                             ShowToast(_city.Money < CitySimulation.MetroStationCost ? UiText.MetroCannotAfford :
                                 UiText.MetroStationHint, UiTheme.Warning, UiIcon.Info);
+                        else if (_activeBuildingModel == BuildingModel.RailStation)
+                            ShowToast(_city.Money < CitySimulation.RailStationCost ? UiText.MetroCannotAfford :
+                                UiText.RailStationHint, UiTheme.Warning, UiIcon.Info);
                         else if (BuildingCatalog.NeedsShore(_activeBuildingModel))
                         {
                             _shoreWarningUntil = _city.CanPlaceWaterfront(cell.x, cell.y, _activeBuildingModel)
@@ -1081,6 +1093,7 @@ namespace XCity
             if (_activeTool == BuildTool.Road &&
                 (UsingWideAvenueTool || _activeRoadType == RoadType.OneWay || (!wasOverBudget && _strokeOverBudget)))
                 RefreshStrokePreview();
+            else if (IsRailBuildTool || _activeBuildingModel == BuildingModel.RailStation) RefreshStrokePreview();
             if (firstSample || changedSlope) RefreshHUD();
             else UpdateStrokeCost();
         }
@@ -1101,6 +1114,7 @@ namespace XCity
         private CellType StrokeType => _activeTool switch
         {
             BuildTool.Road => CellType.Road,
+            BuildTool.Rail or BuildTool.DoubleRail => CellType.Rail,
             BuildTool.Residential => CellType.Residential,
             BuildTool.Commercial => CellType.Commercial,
             BuildTool.Industrial => CellType.Industrial,
@@ -1137,7 +1151,8 @@ namespace XCity
                 ShowBuildingLotPreview(cell);
                 return;
             }
-            Material material = _activeTool == BuildTool.Road && _activeRoadType == RoadType.OneWay
+            Material material = IsRailBuildTool || _activeBuildingModel == BuildingModel.RailStation ||
+                _activeTool == BuildTool.Road && _activeRoadType == RoadType.OneWay
                 ? _invalidPreviewMat : QuoteStrokeMarker(cell);
             ShowStreetPreview(index, cell, material, PreviewRise(cell));
         }
@@ -1207,6 +1222,16 @@ namespace XCity
 
         private void RefreshStrokePreview()
         {
+            if (IsRailBuildTool)
+            {
+                RefreshRailStroke();
+                return;
+            }
+            if (_activeBuildingModel == BuildingModel.RailStation && _stroke.Count > 0)
+            {
+                RefreshRailStationPreview(_stroke[0]);
+                return;
+            }
             if (ActiveFootprint.IsMultiTile && _stroke.Count > 0)
             {
                 ShowBuildingLotPreview(_stroke[0]);
@@ -1334,6 +1359,7 @@ namespace XCity
             CellType type = StrokeType;
             bool applied = IsTerraformAction(_activeTool)
                 ? _city.TryTerraform(GetStrokeCells(), SelectedTerrainTool)
+                : type == CellType.Rail ? BuildRailStroke()
                 : type == CellType.Road ? BuildRoadWithSlopeHint(() => _city.TryBuildRoad(GetStrokeCells(), _activeRoadType))
                 : _city.TryApplyBuild(GetStrokeCells(), type, _activeBuildingModel);
             if (!applied) return false;
@@ -1443,14 +1469,15 @@ namespace XCity
                 _buildingRenderer.RebuildDirtyChunks(1);
                 _cityRenderer.UpdateFades(fadeDt, fadeDuration);
                 _buildingRenderer.UpdateFades(fadeDt, fadeDuration);
-                _dayNight?.SyncClock(GameDays);
+                SyncWeatherAndClock();
                 UpdateCityAudio(cityActive: false, streetVisible: false);
                 return;
             }
             bool visible = _chunkScheduler.ShowEffects;
             float simDt = Time.deltaTime * _simSpeed;
+            _trains.Update(simDt);
             _construction.Update(simDt, visible, LocalView);
-            _dayNight.SyncClock(GameDays);
+            SyncWeatherAndClock();
             _vehicles.SyncClock(_dayNight.ClockMinutes);
             _citizens.SyncClock(_dayNight.ClockMinutes);
             _buildingRenderer.SetDaytimeParking(_vehicles.ShowDaytimeParking);
@@ -1487,9 +1514,12 @@ namespace XCity
             _buildingRenderer?.Dispose();
             _vehicles?.Dispose();
             _metroOverlay?.Dispose();
+            _trains?.Dispose();
+            _railOverlay?.Dispose();
             _helicopters?.Dispose();
             _watercraft?.Dispose();
             _citizens?.Dispose();
+            DisposeWeather();
             DisposeUXSystems();
             Destroy(_vertexColorMat);
             if (_busArrowMesh != null) Destroy(_busArrowMesh);
@@ -1569,6 +1599,8 @@ namespace XCity
                 cell.Model != BuildingModel.Default ? BuildingCatalog.Get(cell.Model).Name : type switch
             {
                 CellType.Road => cell.IsBridge ? UiText.Bridge : UiText.RoadName(cell.RoadType),
+                CellType.Rail => UiText.RailTrack,
+                CellType.RailPlatform => UiText.RailStation,
                 CellType.Residential => "Nhà ở",
                 CellType.Commercial => "Thương mại",
                 CellType.Industrial => "Công nghiệp",
@@ -1608,6 +1640,9 @@ namespace XCity
                     (_city.HasMetroAccess(station) ? UiText.MetroStationUsage(_city.MetroStationUsage(station)) :
                         UiText.MetroStationHint);
             }
+            else if (cell.Model == BuildingModel.RailStation)
+                return label + " · " + (_city.RailStationTrack(CitySimulation.CellIndex(point.x, point.y)) >= 0 &&
+                    _city.RailStationRoad(CitySimulation.CellIndex(point.x, point.y)) >= 0 ? UiText.RailTransit : UiText.RailStationHint);
             else if (type == CellType.CivicService)
                 label += $" · Phí duy trì: ${BuildingCatalog.ServiceUpkeep(cell.Model):N0}";
             if (GarbageCatalog.IsFacility(cell.Model))
@@ -1811,6 +1846,7 @@ namespace XCity
             RefreshBudgetPanel();
             RefreshBusPanel();
             RefreshMetroPanel();
+            RefreshRailPanel();
             UpdateTutorialProgress();
             if (_hudStatusText != null)
             {
@@ -1827,6 +1863,9 @@ namespace XCity
                     BuildTool.District => UiText.DistrictHint,
                     BuildTool.BusRoute => UiText.BusRouteHint,
                     BuildTool.MetroRoute => UiText.MetroRouteHint,
+                    BuildTool.Rail => UiText.RailTrackHint,
+                    BuildTool.DoubleRail => UiText.DoubleRailHint,
+                    BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute => UiText.RailRouteHint,
                     BuildTool.RaiseTerrain or BuildTool.LowerTerrain => UiText.TerraformHint,
                     BuildTool.LevelTerrain => UiText.LevelTerrainHint,
                     // A gas plant gets its name and price appended below, like other catalog buildings.
@@ -1837,6 +1876,7 @@ namespace XCity
                     BuildTool.CivicService when _activeBuildingModel == BuildingModel.ParkingLot => UiText.ParkingLotHint,
                     BuildTool.CivicService when _activeBuildingModel == BuildingModel.BusStop => UiText.BusStopHint,
                     BuildTool.CivicService when _activeBuildingModel == BuildingModel.MetroStation => UiText.MetroStationHint,
+                    BuildTool.CivicService when _activeBuildingModel == BuildingModel.RailStation => UiText.RailStationHint,
                     BuildTool.School or BuildTool.CivicService => BuildingCatalog.NeedsShore(_activeBuildingModel)
                         ? GetShoreHint() : "Chạm để đặt công trình",
                     _ => "Chạm hoặc kéo để phân khu"

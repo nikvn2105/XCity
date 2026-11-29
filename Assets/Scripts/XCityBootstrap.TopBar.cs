@@ -27,7 +27,8 @@ namespace XCity
         private readonly Image[] _speedButtons = new Image[3];
         private static readonly float[] SpeedSteps = { 0f, 1f, 3f };
         private float _clockRefreshTimer;
-        private string _shownClock;
+        private long _shownClockDay = -1;
+        private int _shownClockSlot = -1;
         private int _lastTicksInDebt;
         private Transform _topButtons;
 
@@ -35,7 +36,7 @@ namespace XCity
         private readonly List<Toast> _toasts = new List<Toast>(MaxToasts);
 
         // Game time in days since the city was founded; the integer part is the day, the rest the clock.
-        private float GameDays => (float)GameClock.TimeAt(_city.TickCount, _simTimer);
+        private double GameDays => GameClock.TimeAt(_city.TickCount, _simTimer);
 
         // Builds the top bar inside `bar` (a transparent strip across the top of the safe area).
         private void SetupTopBar(RectTransform bar, Font font)
@@ -69,7 +70,8 @@ namespace XCity
 
             // Clock and speed.
             Transform clock = CreateTopPanel(bar, "Clock", 12);
-            _clockText = CreateIconStat(clock, UiIcon.Clock, UiTheme.TextSoft, 74f, font);
+            _clockText = CreateIconStat(clock, UiIcon.Clock, UiTheme.TextSoft, 62f, font);
+            SetupWeatherIcon(clock);
             var seg = CreatePanel(clock, "Speed", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, UiTheme.Button);
             UiTheme.Round(seg.GetComponent<Image>(), 11f, outline: false);
             var segRow = seg.AddComponent<HorizontalLayoutGroup>();
@@ -231,18 +233,19 @@ namespace XCity
                 ShowToast(UiText.DebtWarning, UiTheme.Danger, UiIcon.Warning);
             _lastTicksInDebt = _city.TicksInDebt;
 
-            _shownClock = null;
             RefreshClock();
         }
 
         private void RefreshClock()
         {
-            float days = GameDays;
-            int minutes = Mathf.FloorToInt((days - Mathf.Floor(days)) * 24f * 60f);
-            string clock = $"<size=16><b><color=#ffffff>{UiText.Day}{Mathf.FloorToInt(days) + 1}</color></b></size>\n{minutes / 60:00}:{minutes % 60 / 10 * 10:00}";
-            if (clock == _shownClock) return;
-            _shownClock = clock;
-            _clockText.text = clock;
+            double days = GameDays;
+            long day = (long)days;
+            int minutes = Mathf.FloorToInt(DayNightSystem.DaylightClock((float)(days - day)) * 1440f);
+            int slot = minutes / 10;
+            if (day == _shownClockDay && slot == _shownClockSlot) return;
+            _shownClockDay = day;
+            _shownClockSlot = slot;
+            _clockText.text = $"<size=16><b><color=#ffffff>{UiText.Day}{day + 1}</color></b></size>\n{minutes / 60:00}:{slot % 6 * 10:00}";
         }
 
         private void UpdateTopBar()

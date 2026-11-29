@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Assets/Scripts/CityAmbienceMix.cs" Link="Simulation/CityAmbienceMix.cs" />
+    <Compile Include="../../Assets/Scripts/WeatherSchedule.cs" Link="Display/WeatherSchedule.cs" />
     <Compile Include="../../Assets/Scripts/StreetActivity.cs" Link="Display/StreetActivity.cs" />
     <Compile Include="../../Assets/Scripts/CitySave.cs" Link="Simulation/CitySave.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.cs" Link="Simulation/CitySimulation.cs" />
@@ -34,6 +35,10 @@
     <Compile Include="../../Assets/Scripts/CitySimulation.BusTraffic.cs" Link="Simulation/CitySimulation.BusTraffic.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.MetroTransit.cs" Link="Simulation/CitySimulation.MetroTransit.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.MetroTraffic.cs" Link="Simulation/CitySimulation.MetroTraffic.cs" />
+    <Compile Include="../../Assets/Scripts/CitySimulation.RailTransit.cs" Link="Simulation/CitySimulation.RailTransit.cs" />
+    <Compile Include="../../Assets/Scripts/CitySimulation.RailStations.cs" Link="Simulation/CitySimulation.RailStations.cs" />
+    <Compile Include="../../Assets/Scripts/CitySimulation.RailTraffic.cs" Link="Simulation/CitySimulation.RailTraffic.cs" />
+    <Compile Include="../../Assets/Scripts/RailGraph.cs" Link="Simulation/RailGraph.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.Budget.cs" Link="Simulation/CitySimulation.Budget.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.Waterfront.cs" Link="Simulation/CitySimulation.Waterfront.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.Terraform.cs" Link="Simulation/CitySimulation.Terraform.cs" />

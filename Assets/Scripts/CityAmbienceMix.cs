@@ -35,8 +35,8 @@ namespace XCity
             gains[(int)AmbienceLayer.Wind] = Ramp(55f, 280f, s.Height) * .9f;
             gains[(int)AmbienceLayer.River] = nearGround * (1f - Ramp(8f, 100f, s.RiverMeters)) * .85f;
             gains[(int)AmbienceLayer.Sea] = nearGround * (1f - Ramp(12f, 175f, s.SeaMeters));
-            gains[(int)AmbienceLayer.RainLight] = nearGround * Clamp(s.Rain * 2f) * (1f - Ramp(.45f, .75f, s.Rain));
-            gains[(int)AmbienceLayer.RainHeavy] = nearGround * Ramp(.45f, .75f, s.Rain);
+            var rainLayer = s.Rain < .65f ? AmbienceLayer.RainLight : AmbienceLayer.RainHeavy;
+            gains[(int)rainLayer] = nearGround * Clamp(s.Rain);
             gains[(int)AmbienceLayer.Construction] = atStreet * Clamp(s.Construction) * .33f;
         }
 

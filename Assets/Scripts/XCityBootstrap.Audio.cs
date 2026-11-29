@@ -5,7 +5,6 @@ namespace XCity
 {
     public partial class XCityBootstrap
     {
-        private static readonly int WetnessAudioId = Shader.PropertyToID("_XCityWetness");
         private static readonly string[] AudioVolumeLabels = {
             UiText.AudioMaster, UiText.AudioEffects, UiText.AudioAmbience, UiText.AudioMusic
         };
@@ -22,7 +21,7 @@ namespace XCity
             _ambienceSample.Active = cityActive;
             _ambienceSample.Height = Mathf.Max(0f, _cam.transform.position.y - _camTarget.y);
             _ambienceSample.Hour = _dayNight.ClockMinutes / 60f;
-            _ambienceSample.Rain = Mathf.Clamp01(Shader.GetGlobalFloat(WetnessAudioId));
+            _ambienceSample.Rain = cityActive && _graphicsLevel > 0 && _weather != null ? _weather.Visual.Rain : 0f;
             _sirenCooldown -= dt;
 
             if (_busDoorDelay > 0 && (_busDoorDelay -= dt) <= 0 && cityActive && streetVisible)
