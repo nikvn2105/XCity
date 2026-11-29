@@ -64,6 +64,30 @@ namespace XCity.Tests
             Assert.False(VehicleLaneRules.YieldsToCrossingBus(false, 0.3f));
         }
 
+        [Theory]
+        [InlineData(0.12f)]
+        [InlineData(0.5f)]
+        public void BusReachesTheCurbAtBoardingAndJoinsItsLaneAtTileBoundaries(float stop)
+        {
+            Assert.Equal(0f, VehicleLaneRules.StreetBusCurbBlend(0f, stop));
+            Assert.InRange(VehicleLaneRules.StreetBusCurbBlend(stop * 0.5f, stop), 0.49f, 0.51f);
+            Assert.Equal(1f, VehicleLaneRules.StreetBusCurbBlend(stop, stop));
+            Assert.Equal(0f, VehicleLaneRules.StreetBusCurbBlend(1f, stop));
+        }
+
+        [Fact]
+        public void AvenuePassNeedsRoomInFrontAndBehindAndCompletesBeforeTheBusTile()
+        {
+            const float start = 0.5f;
+            Assert.True(VehicleLaneRules.CanStartAvenuePass(start));
+            Assert.False(VehicleLaneRules.CanStartAvenuePass(0.6f));
+            Assert.Equal(0f, VehicleLaneRules.AvenuePassProgress(start, start));
+            Assert.Equal(1f, VehicleLaneRules.AvenuePassProgress(VehicleLaneRules.AvenuePassEnd, start));
+            Assert.False(VehicleLaneRules.IsAvenuePassGapClear(0.2f, 0.7f));
+            Assert.False(VehicleLaneRules.IsAvenuePassGapClear(-0.2f, 0.7f));
+            Assert.True(VehicleLaneRules.IsAvenuePassGapClear(-0.8f, 0.7f));
+        }
+
         [Fact]
         public void FewerPrivateTripsMeanFewerVisibleCarsWithinTheCameraBudget()
         {
