@@ -8,7 +8,8 @@ namespace XCity
     internal sealed class CitizenSystem : IDisposable
     {
         private const int MaxWalkCells = 600;
-        private const int MaxCitizens = 90;
+        private const int DaytimeCitizens = 90;
+        private const int MaxCitizens = 117;
         private const float RecountInterval = 1.0f;
         private const float SpawnInterval = 0.25f;
         private const float CurbY = 0.106f;
@@ -57,12 +58,14 @@ namespace XCity
             public CitizenTemplate Template;
             public List<int> Route; // directions to the destination; null while strolling
             public int RouteStep;
+            public int WalkStepsLeft;
         }
 
         private readonly CitySimulation _city;
         private readonly float _cellSize;
         private readonly System.Random _rng = new System.Random(5678);
         private readonly List<Citizen> _citizens = new List<Citizen>(MaxCitizens);
+        private readonly List<CandidateCell> _nightCandidates = new List<CandidateCell>(128);
         private readonly List<CandidateCell> _candidates = new List<CandidateCell>(256);
         private readonly int[] _dirScratch = new int[8];
 
@@ -74,12 +77,14 @@ namespace XCity
         private Vector3[] _renderNormals = Array.Empty<Vector3>();
         private Color32[] _renderColors = Array.Empty<Color32>();
         private int[] _renderTriangles = Array.Empty<int>();
+        private int _renderIndexCount;
 
         private int _lastRoadVersion = -1;
         private float _recountTimer = RecountInterval;
         private float _spawnTimer;
         private float _animTime;
         private int _targetCount;
+        private float _clockMinutes = 600f;
         private bool _topologyDirty = true;
 
         public CitizenSystem(CitySimulation city, float cellSize, Material material, Transform parent)
@@ -105,10 +110,9 @@ namespace XCity
         public void Prewarm(float seconds)
         {
             Recount();
-            for (int i = 0; i < _targetCount && _citizens.Count < _targetCount; i++)
-            {
+            int target = VisibleTarget;
+            for (int i = _citizens.Count; i < target; i++)
                 if (!TrySpawn()) break;
-            }
 
             const float step = 0.15f;
             int steps = Mathf.CeilToInt(seconds / step);
@@ -146,6 +150,11 @@ namespace XCity
             return false;
         }
 
+        internal void SyncClock(float minutes) => _clockMinutes = minutes;
+
+        private int VisibleTarget =>
+            Mathf.RoundToInt(_targetCount * StreetActivity.Factor(_clockMinutes, pedestrian: true));
+
         public void Update(float dt)
         {
             bool terrainChanged = _renderedTerrainVersion != _city.TerrainVersion;
@@ -172,13 +181,7 @@ namespace XCity
                 Recount();
             }
 
-            while (_citizens.Count > _targetCount)
-            {
-                _citizens.RemoveAt(_citizens.Count - 1);
-                _topologyDirty = true;
-            }
-
-            if (_citizens.Count < _targetCount)
+            if (_citizens.Count < VisibleTarget)
             {
                 _spawnTimer += dt;
                 if (_spawnTimer >= SpawnInterval)
@@ -221,7 +224,7 @@ namespace XCity
                         continue;
                     }
 
-                    if (c.Route != null && ++c.RouteStep >= c.Route.Count)
+                    if (c.Route != null ? ++c.RouteStep >= c.Route.Count : --c.WalkStepsLeft <= 0)
                     {
                         // Arrived: the walker goes inside and frees a slot for a new trip.
                         _citizens.RemoveAt(i);
@@ -254,6 +257,7 @@ namespace XCity
         private void Recount()
         {
             _candidates.Clear();
+            _nightCandidates.Clear();
             int developed = 0, extra = 0;
 
             for (int x = _view.MinX; x <= _view.MaxX; x++)
@@ -265,8 +269,10 @@ namespace XCity
                     {
                         if (_city.Roads.GetConnections(x, z) != RoadConnections.None)
                         {
-                            var candidate = new CandidateCell { Cell = new Vector2Int(x, z), Group = DetectGroup(x, z) };
+                            CitizenGroup group = DetectGroup(x, z, out bool nightlife);
+                            var candidate = new CandidateCell { Cell = new Vector2Int(x, z), Group = group };
                             _candidates.Add(candidate);
+                            if (nightlife) _nightCandidates.Add(candidate);
                             if (cell.RoadType == RoadType.Pedestrian)
                             {
                                 _candidates.Add(candidate);
@@ -284,29 +290,40 @@ namespace XCity
             _targetCount = _candidates.Count < 2 || developed == 0
                 ? 0
                 : Mathf.Clamp(developed * 2 + (int)(developed * 2L * extra / (_candidates.Count - extra)) +
-                    _candidates.Count / 4, 0, MaxCitizens);
+                    _candidates.Count / 4, 0, DaytimeCitizens);
         }
 
-        private CitizenGroup DetectGroup(int x, int z)
+        private CitizenGroup DetectGroup(int x, int z, out bool nightlife)
         {
+            nightlife = false;
+            CitizenGroup group = CitizenGroup.Civic;
             for (int d = 0; d < 4; d++)
             {
                 int nx = x + Dir2D[d].x;
                 int nz = z + Dir2D[d].y;
                 if (nx < 0 || nz < 0 || nx >= CitySimulation.GridSize || nz >= CitySimulation.GridSize) continue;
-                CityCell c = _city.GetCell(nx, nz);
-                if (c.Type == CellType.Commercial) return CitizenGroup.Commercial;
-                if (c.Type == CellType.Industrial || c.Type == CellType.PowerPlant) return CitizenGroup.Industrial;
-                if (c.Type == CellType.Residential) return CitizenGroup.Residential;
+                int anchor = _city.BuildingAnchorIndex(nx, nz);
+                CityCell cell = _city.GetCell(anchor / CitySimulation.GridSize, anchor % CitySimulation.GridSize);
+                if (cell.Model is BuildingModel.BusStop or BuildingModel.MetroStation || cell.Type == CellType.Commercial && cell.Level > 0)
+                    nightlife = true;
+                if (group != CitizenGroup.Civic) continue;
+                if (cell.Type == CellType.Commercial) group = CitizenGroup.Commercial;
+                else if (cell.Type == CellType.Industrial || cell.Type == CellType.PowerPlant) group = CitizenGroup.Industrial;
+                else if (cell.Type == CellType.Residential) group = CitizenGroup.Residential;
             }
-            return CitizenGroup.Civic;
+            return group;
         }
+
+        private List<CandidateCell> WalkCandidates() =>
+            StreetActivity.NightWalking(_clockMinutes) && _nightCandidates.Count > 0 && _rng.Next(5) != 0
+                ? _nightCandidates : _candidates;
 
         private bool TrySpawn()
         {
             if (_candidates.Count == 0 || _citizens.Count >= MaxCitizens) return false;
 
-            CandidateCell candidate = _candidates[_rng.Next(_candidates.Count)];
+            var candidates = WalkCandidates();
+            CandidateCell candidate = candidates[_rng.Next(candidates.Count)];
             if (_city.TrafficLightAnchor(candidate.Cell.x, candidate.Cell.y) >= 0) return false;
             RoadConnections conns = _city.Roads.GetConnections(candidate.Cell.x, candidate.Cell.y);
             int count = 0;
@@ -323,6 +340,7 @@ namespace XCity
             _citizens.Add(new Citizen
             {
                 Route = route,
+                WalkStepsLeft = _rng.Next(4, 10),
                 Cell = candidate.Cell,
                 InDir = outDir,
                 OutDir = outDir,
@@ -340,9 +358,10 @@ namespace XCity
         private List<int> PlanWalk(Vector2Int origin)
         {
             Vector2Int goal = origin;
+            var candidates = WalkCandidates();
             for (int attempt = 0; attempt < 8; attempt++)
             {
-                CandidateCell cand = _candidates[_rng.Next(_candidates.Count)];
+                CandidateCell cand = candidates[_rng.Next(candidates.Count)];
                 if (cand.Cell == origin) continue;
                 goal = cand.Cell;
                 if (cand.Group != CitizenGroup.Residential) break;
@@ -575,14 +594,16 @@ namespace XCity
                     totalTris += tpl.Triangles.Length;
                 }
 
-                if (_renderVertices.Length != totalVerts)
+                if (_renderVertices.Length < totalVerts)
                 {
-                    _renderVertices = new Vector3[totalVerts];
-                    _renderNormals = new Vector3[totalVerts];
-                    _renderColors = new Color32[totalVerts];
+                    int capacity = Math.Max(totalVerts, _renderVertices.Length + _renderVertices.Length / 2);
+                    _renderVertices = new Vector3[capacity];
+                    _renderNormals = new Vector3[capacity];
+                    _renderColors = new Color32[capacity];
                 }
-                if (_renderTriangles.Length != totalTris)
-                    _renderTriangles = new int[totalTris];
+                if (_renderTriangles.Length < totalTris)
+                    _renderTriangles = new int[Math.Max(totalTris, _renderTriangles.Length + _renderTriangles.Length / 2)];
+                _renderIndexCount = totalTris;
 
                 int vOffset = 0;
                 int tOffset = 0;
@@ -707,19 +728,17 @@ namespace XCity
             if (_topologyDirty)
             {
                 _mesh.Clear();
-                _mesh.vertices = _renderVertices;
-                _mesh.normals = _renderNormals;
-                _mesh.colors32 = _renderColors;
-                _mesh.triangles = _renderTriangles;
-                _mesh.bounds = _mapBounds;
+                _mesh.indexFormat = vertCursor > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16;
+            }
+            _mesh.SetVertices(_renderVertices, 0, vertCursor);
+            _mesh.SetNormals(_renderNormals, 0, vertCursor);
+            if (_topologyDirty)
+            {
+                _mesh.SetColors(_renderColors, 0, vertCursor);
+                _mesh.SetTriangles(_renderTriangles, 0, _renderIndexCount, 0, calculateBounds: false);
                 _topologyDirty = false;
             }
-            else
-            {
-                _mesh.vertices = _renderVertices;
-                _mesh.normals = _renderNormals;
-                _mesh.bounds = _mapBounds;
-            }
+            _mesh.bounds = _mapBounds;
         }
 
         private bool IsRoad(int x, int z) =>

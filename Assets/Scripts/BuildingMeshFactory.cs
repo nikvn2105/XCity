@@ -260,6 +260,13 @@ namespace XCity
             b.AddCylinder(new Vector3(0.65f, 0.03f, 1.10f), 0.11f, 0.03f, 0.28f, 6, coneOrange, true, coneOrange);
         }
 
+        private const int DepotParkingLanes = 3;
+        private const float DepotLaneLeft = -1.74f;
+        private const float DepotLaneWidth = .74f;
+
+        internal static (float X, float Z) DepotParkingPosition(int slot) =>
+            (DepotLaneLeft + (slot % DepotParkingLanes + .5f) * DepotLaneWidth, slot < DepotParkingLanes ? -.92f : .70f);
+
         private static void BuildTransportLot(MeshBuilder b, CityCell cell, int x, int z, int parkedCars, bool detailed)
         {
             var asphalt = new Color32(76, 81, 83, 255);
@@ -271,14 +278,10 @@ namespace XCity
 
             if (cell.Model == BuildingModel.BusDepot)
             {
-                const int lanes = 4;
-                for (int lane = 0; lane <= lanes; lane++)
+                for (int lane = 0; lane <= DepotParkingLanes; lane++)
                 {
-                    float mark = -1.76f + lane * 0.68f;
-                    b.AddFlatQuad(mark, -1.78f, mark + 0.025f, 0.36f, 0.055f, lines);
-                    if (lane < lanes - 1 && detailed)
-                        b.AddParkedVehicle(VehicleMeshFactory.RouteBus, new Vector3(mark + 0.34f, 0.06f, -0.65f),
-                            cell.LotWidth, cell.LotDepth, reverse: false);
+                    float mark = DepotLaneLeft + lane * DepotLaneWidth;
+                    b.AddFlatQuad(mark, -1.78f, mark + 0.025f, 1.56f, 0.055f, lines);
                 }
                 b.AddBox(new Vector3(-0.42f, 2.30f, -1.18f), new Vector3(2.90f, 0.24f, 1.50f), steel, roof);
                 b.AddBox(new Vector3(-0.42f, 1.10f, -1.82f), new Vector3(2.90f, 2.20f, 0.10f), steel, steel);
@@ -294,27 +297,26 @@ namespace XCity
                 return;
             }
 
-            const int spaces = 5;
             for (int row = -1; row <= 1; row += 2)
-            for (int space = 0; space <= spaces; space++)
+            for (int space = 0; space <= ParkingSpot.SpacesPerRow; space++)
             {
-                float mark = -1.45f + space * 0.58f;
+                float mark = ParkingSpot.RowLeft + space * ParkingSpot.SpaceWidth;
                 b.AddFlatQuad(mark, row < 0 ? -1.78f : 0.67f, mark + 0.025f, row < 0 ? -0.67f : 1.78f, 0.055f, lines);
             }
             if (!detailed) return;
 
             uint seed = Hash(x, z, 619);
-            int first = (int)(seed % (spaces * 2));
+            int first = (int)(seed % ParkingSpot.LotCapacity);
             for (int i = 0; i < parkedCars; i++)
             {
-                int space = (first + i * 3) % (spaces * 2);
-                bool front = space >= spaces;
+                int space = (first + i * 3) % ParkingSpot.LotCapacity;
+                var (stallX, stallZ) = ParkingSpot.LotPosition(space);
                 var car = VehicleMeshFactory.ParkedCar((int)((seed + (uint)i * 61) & 0xffff));
-                b.AddParkedVehicle(car, new Vector3(-1.16f + (space % spaces) * 0.58f, 0.06f, front ? 1.21f : -1.21f),
-                    cell.LotWidth, cell.LotDepth, reverse: front);
+                b.AddParkedVehicle(car, new Vector3(stallX, 0.06f, stallZ),
+                    cell.LotWidth, cell.LotDepth, reverse: space >= ParkingSpot.SpacesPerRow);
             }
-            TreeMeshFactory.AddStreetTree(b, new Vector3(-1.66f, 0.05f, -1.56f), 0.28f, seed);
-            TreeMeshFactory.AddStreetTree(b, new Vector3(1.66f, 0.05f, 1.56f), 0.28f, seed + 1);
+            TreeMeshFactory.AddStreetTree(b, new Vector3(-1.78f, 0.05f, -.56f), 0.28f, seed);
+            TreeMeshFactory.AddStreetTree(b, new Vector3(1.78f, 0.05f, .56f), 0.28f, seed + 1);
             Lamp(-1.72f, 0f);
             Lamp(1.72f, 0f);
 
