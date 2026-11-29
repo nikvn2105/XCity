@@ -19,10 +19,11 @@ namespace XCity.Tests
         [Fact]
         public void SamplesFollowTheGameClockAndAverageAllTicksThatWereRecorded()
         {
-            Assert.Equal(1, GameClock.DayAt(227));
-            Assert.Equal(2, GameClock.DayAt(228));
-            Assert.Equal(2, GameClock.DayAt(627));
-            Assert.Equal(3, GameClock.DayAt(628));
+            const int midnight = GameClock.FirstMidnightTick;
+            Assert.Equal(1, GameClock.DayAt(midnight - 1));
+            Assert.Equal(2, GameClock.DayAt(midnight));
+            Assert.Equal(2, GameClock.DayAt(midnight + GameClock.TicksPerDay - 1));
+            Assert.Equal(3, GameClock.DayAt(midnight + GameClock.TicksPerDay));
             var city = CityBeforeMidnight(ticksLeft: 2);
             city.Tick();
             int first = city.LastNetIncome;
@@ -125,7 +126,7 @@ namespace XCity.Tests
             cells[(x + 1, z + 6)] = new CityCell { Type = CellType.Commercial,
                 Model = BuildingModel.Market, Level = 1, Height = 4f };
             var snapshot = City(cells).CreateSnapshot();
-            snapshot.tick = 228 - ticksLeft;
+            snapshot.tick = GameClock.FirstMidnightTick - ticksLeft;
             Assert.True(CitySimulation.TryRestore(snapshot, out var city));
             return city;
         }
