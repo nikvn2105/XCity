@@ -3,6 +3,18 @@ namespace XCity
     // Every player-facing string lives here, so an English table can be added later (roadmap phase 8).
     public static class UiText
     {
+        internal static string BuildingLotIssue(LotIssue issue) => issue switch
+        {
+            LotIssue.OutsideMap => "Ngoài bản đồ",
+            LotIssue.Water => "Cần đất khô",
+            LotIssue.Slope => "Cần đất bằng",
+            LotIssue.Occupied => "Có ô đã được sử dụng",
+            LotIssue.Road => "Cần đường",
+            LotIssue.Funds => "Thiếu ngân sách",
+            LotIssue.Unavailable => "Chưa thể xây công trình",
+            _ => ""
+        };
+
         public const string Statistics = "Thống kê";
         public const string StatsMissing = "—";
         public const string StatsNoDistricts = "Chưa có quận";

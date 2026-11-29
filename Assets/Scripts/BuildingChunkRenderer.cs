@@ -141,6 +141,14 @@ namespace XCity
         private void MarkDirty(int x, int z)
         {
             AddChunk(x, z);
+            CityCell cell = _city.GetCell(x, z);
+            if (cell.HasBuildingLot || cell.IsBuildingPart)
+            {
+                BuildingLot lot = _city.GetBuildingLot(x, z);
+                for (int cx = lot.MinX / ChunkSize; cx <= lot.MaxX / ChunkSize; cx++)
+                for (int cz = lot.MinZ / ChunkSize; cz <= lot.MaxZ / ChunkSize; cz++)
+                    AddChunk(cx * ChunkSize, cz * ChunkSize);
+            }
             if (x > 0) AddChunk(x - 1, z);
             if (x < CitySimulation.GridSize - 1) AddChunk(x + 1, z);
             if (z > 0) AddChunk(x, z - 1);
@@ -155,7 +163,7 @@ namespace XCity
         private void FaceCurve(MeshBuilder mesh, int start, int x, int z, CityCell cell, int quarterTurns, Vector3 center)
         {
             // A harbor faces water rather than its access road.
-            if (cell.Model == BuildingModel.Harbor || !_city.RoadCurves.TryFacing(x, z, out var facing)) return;
+            if (cell.HasBuildingLot || cell.Model == BuildingModel.Harbor || !_city.RoadCurves.TryFacing(x, z, out var facing)) return;
             float width = WorldTerrain.IsSlope(x, z) ? CityChunkRenderer.SlopeFoundationWidth : 0.98f;
             mesh.FitRoadFacing(start, center, quarterTurns, facing, _cellSize * width * 0.5f);
         }
@@ -259,17 +267,28 @@ namespace XCity
                     }
 
                     CityCell cell = _city.GetCell(x, z);
+                    if (cell.IsBuildingPart) continue;
                     if (cell.Level > 0)
                     {
                         _waitingRendered[x, z] = false;
                         var centerLocal = new Vector3((x - startX + 0.5f) * _cellSize, CityChunkRenderer.LotMeshOriginY(x, z), (z - startZ + 0.5f) * _cellSize);
+                        BuildingLot lot = default;
+                        if (cell.HasBuildingLot)
+                        {
+                            lot = _city.GetBuildingLot(x, z);
+                            centerLocal = LotCenter(lot, startX, startZ);
+                            AddLotFoundation(meshBuilder, lot, centerLocal);
+                        }
                         int quarterTurns = PickQuarterTurns(_city, x, z);
                         int firstVertex = meshBuilder.VertexCount;
                         if (full)
                             BuildingMeshFactory.Build(meshBuilder, x, z, cell, quarterTurns, centerLocal);
                         else
                             BuildingMeshFactory.BuildOverview(meshBuilder, cell, quarterTurns, centerLocal);
-                        FaceCurve(meshBuilder, firstVertex, x, z, cell, quarterTurns, centerLocal);
+                        if (cell.HasBuildingLot)
+                            meshBuilder.StretchHorizontal(firstVertex, centerLocal, lot.Width, lot.Depth);
+                        else
+                            FaceCurve(meshBuilder, firstVertex, x, z, cell, quarterTurns, centerLocal);
                     }
                     else if (full && IsZone(cell.Type) && cell.Level == 0 &&
                              _city.GetZoneStatus(x, z) == ZoneStatus.WaitingForDevelopment)
@@ -277,9 +296,19 @@ namespace XCity
                         _waitingRendered[x, z] = true;
                         int quarterTurns = PickQuarterTurns(_city, x, z);
                         Vector3 centerLocal = new Vector3((x - startX + 0.5f) * _cellSize, CityChunkRenderer.LotMeshOriginY(x, z), (z - startZ + 0.5f) * _cellSize);
+                        BuildingLot lot = default;
+                        if (cell.HasBuildingLot)
+                        {
+                            lot = _city.GetBuildingLot(x, z);
+                            centerLocal = LotCenter(lot, startX, startZ);
+                            AddLotFoundation(meshBuilder, lot, centerLocal);
+                        }
                         int firstVertex = meshBuilder.VertexCount;
                         BuildingMeshFactory.BuildGroundwork(meshBuilder, x, z, cell.Type, quarterTurns, centerLocal);
-                        FaceCurve(meshBuilder, firstVertex, x, z, cell, quarterTurns, centerLocal);
+                        if (cell.HasBuildingLot)
+                            meshBuilder.StretchHorizontal(firstVertex, centerLocal, lot.Width, lot.Depth);
+                        else
+                            FaceCurve(meshBuilder, firstVertex, x, z, cell, quarterTurns, centerLocal);
                     }
                     else
                     {
@@ -427,6 +456,13 @@ namespace XCity
                         (x - originX + 0.5f) * _cellSize,
                         CityChunkRenderer.LotTopY(x, z) + height * 0.5f,
                         (z - originZ + 0.5f) * _cellSize);
+                    if (cell.HasBuildingLot)
+                    {
+                        BuildingLot lot = _city.GetBuildingLot(x, z);
+                        center = LotCenter(lot, originX, originZ) + Vector3.up * (CityChunkRenderer.BuildingBase + height * 0.5f);
+                        width *= lot.Width;
+                        depth *= lot.Depth;
+                    }
                     int firstVertex = _farBuilder.VertexCount;
                     _farBuilder.AddSimpleBox(center, new Vector3(width, height, depth), walls, roof);
                     FaceCurve(_farBuilder, firstVertex, x, z, cell, 0, center);
@@ -444,21 +480,29 @@ namespace XCity
             _ => (new Color32(159, 154, 141, 255), new Color32(84, 90, 93, 255), 3.02f)
         };
 
-        internal static int PickQuarterTurns(CitySimulation city, int x, int z)
+        private Vector3 LotCenter(BuildingLot lot, int originX, int originZ) => new Vector3(
+            (lot.MinX - originX + lot.Width * 0.5f) * _cellSize, lot.SurfaceTop(),
+            (lot.MinZ - originZ + lot.Depth * 0.5f) * _cellSize);
+
+        private void AddLotFoundation(MeshBuilder mesh, BuildingLot lot, Vector3 center)
         {
-            if (city.GetCell(x, z).Model == BuildingModel.Harbor &&
-                CitySimulation.TryHarborFacing(x, z, out int towardWater, out _, out _))
-                return towardWater;
-            if (IsRoad(city, x, z + 1)) return 0; // +Z
-            if (IsRoad(city, x + 1, z)) return 1; // +X
-            if (IsRoad(city, x, z - 1)) return 2; // -Z
-            if (IsRoad(city, x - 1, z)) return 3; // -X
-            return (int)(BuildingMeshFactory.Hash(x, z, 99) & 3u);
+            const float thickness = CitySimulation.MaxLotSlopeRise + CityChunkRenderer.BuildingBase;
+            var concrete = new Color32(146, 144, 134, 255);
+            mesh.SetFrame(Vector3.zero, 0);
+            mesh.AddBox(center + Vector3.up * (CityChunkRenderer.BuildingBase - thickness * 0.5f),
+                new Vector3(_cellSize * lot.Width * 0.98f, thickness, _cellSize * lot.Depth * 0.98f), concrete, concrete);
         }
 
-        private static bool IsRoad(CitySimulation city, int x, int z) =>
-            x >= 0 && z >= 0 && x < CitySimulation.GridSize && z < CitySimulation.GridSize &&
-            city.GetCell(x, z).Type == CellType.Road;
+        internal static int PickQuarterTurns(CitySimulation city, int x, int z)
+        {
+            CityCell cell = city.GetCell(x, z);
+            if (cell.HasBuildingLot) return cell.LotTurns;
+            if (cell.Model == BuildingModel.Harbor &&
+                CitySimulation.TryHarborFacing(x, z, out int towardWater, out _, out _))
+                return towardWater;
+            int facing = city.FindAdjacentBuildingFacing(x, z);
+            return facing >= 0 ? facing : (int)(BuildingMeshFactory.Hash(x, z, 99) & 3u);
+        }
 
         private static bool IsZone(CellType type) =>
             type >= CellType.Residential && type <= CellType.Industrial;

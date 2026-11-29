@@ -415,6 +415,7 @@ namespace XCity
             {
                 int component = _city._cellComponent[lot];
                 if (component == 0) return -1;
+                if (_city._cells[x, z].HasBuildingLot) return _city.BuildingAccessRoad(x, z);
                 RoadConnections access = _city.Roads.GetAccess(x, z);
                 for (int direction = 0; direction < 4; direction++)
                 {
