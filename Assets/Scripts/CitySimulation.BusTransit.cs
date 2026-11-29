@@ -15,6 +15,7 @@ namespace XCity
         internal readonly int Id;
         internal readonly IReadOnlyList<int> Stops;
         internal BusPath Path { get; set; }
+        internal int InterruptedLeg { get; set; } = -1;
 
         internal BusRoute(int id, int[] stops)
         {
@@ -107,7 +108,8 @@ namespace XCity
             if (_busRoutes.Count == 0) return;
             foreach (var route in _busRoutes)
             {
-                TryPlanBusPath(route.Stops, closed: true, out var path);
+                TryPlanBusPath(route.Stops, closed: true, out var path, out int leg);
+                route.InterruptedLeg = leg;
                 if (route.Path == null || path == null ||
                     !route.Path.Roads.AsSpan().SequenceEqual(path.Roads) ||
                     !route.Path.Directions.AsSpan().SequenceEqual(path.Directions) ||
@@ -117,16 +119,29 @@ namespace XCity
             BusRouteVersion++;
         }
 
-        internal bool TryPlanBusPath(IReadOnlyList<int> stops, bool closed, out BusPath path)
+        internal bool TryPlanBusPath(IReadOnlyList<int> stops, bool closed, out BusPath path) =>
+            TryPlanBusPath(stops, closed, out path, out _);
+
+        internal bool TryPlanBusPath(IReadOnlyList<int> stops, bool closed, out BusPath path, out int interruptedLeg)
         {
             path = null;
+            interruptedLeg = -1;
             if (stops == null || stops.Count < 2 || stops.Count > MaxBusStopsPerRoute) return false;
             var access = new int[stops.Count];
+            var headings = new RoadConnections[stops.Count];
             for (int i = 0; i < stops.Count; i++)
             {
-                if (!IsBusStop(stops[i]) || (access[i] = BusStopAccess(stops[i])) < 0) return false;
+                if (!TryGetBusBoarding(stops[i], out access[i], out headings[i]))
+                {
+                    interruptedLeg = Math.Max(0, i - 1);
+                    return false;
+                }
                 for (int j = 0; j < i; j++)
-                    if (stops[j] == stops[i] || access[j] == access[i]) return false;
+                    if (stops[j] == stops[i] || access[j] == access[i])
+                    {
+                        interruptedLeg = i - 1;
+                        return false;
+                    }
             }
 
             int legs = closed ? stops.Count : stops.Count - 1;
@@ -135,7 +150,10 @@ namespace XCity
             for (int i = 0; i < legs; i++)
             {
                 if (!FindLeg(i, RoadConnections.All, RoadConnections.All) || length + _busPathScratch.Count > MaxBusRouteSteps)
+                {
+                    interruptedLeg = i;
                     return false;
+                }
                 legSteps[i] = _busPathScratch.ToArray();
                 length += legSteps[i].Length;
             }
@@ -181,22 +199,42 @@ namespace XCity
 
             bool FindLeg(int leg, RoadConnections departures, RoadConnections arrivals)
             {
-                int from = access[leg], to = access[(leg + 1) % stops.Count];
+                int next = (leg + 1) % stops.Count;
+                int from = access[leg], to = access[next];
                 return Roads.TryFindPath(from / GridSize, from % GridSize, to / GridSize, to % GridSize,
-                    _busPathScratch, departures, arrivals) && _busPathScratch.Count != 0;
+                    _busPathScratch, departures & headings[leg], arrivals & headings[next]) && _busPathScratch.Count != 0;
             }
         }
 
-        private int BusStopAccess(int stop)
+        // Re-derived on road changes and on load. Ties use the same W/E/S/N order as other access rules.
+        internal bool TryGetBusBoarding(int stop, out int boardingRoad, out RoadConnections headings)
         {
+            boardingRoad = -1;
+            headings = RoadConnections.None;
+            if (!IsBusStop(stop)) return false;
             var access = Roads.GetAccess(stop / GridSize, stop % GridSize);
+            int bestScore = 0;
             for (int dir = 0; dir < 4; dir++)
             {
-                if (((int)access & (1 << dir)) == 0) continue;
+                var side = (RoadConnections)(1 << dir);
+                if ((access & side) == 0) continue;
                 int road = stop + BusRoadStep(dir);
-                if (Roads.GetConnections(road / GridSize, road % GridSize) != RoadConnections.None) return road;
+                int x = road / GridSize, z = road % GridSize;
+                RoadConnections links = Roads.GetConnections(x, z);
+                if (links == RoadConnections.None) continue;
+                RoadConnections median = Roads.GetAvenueMedian(x, z);
+                // From the stop, the access step heads toward the median. The other side is not a curb.
+                if (median != RoadConnections.None && side != median) continue;
+                RoadConnections longitudinal = links & ~median;
+                bool straight = longitudinal == BridgeAlongX || longitudinal == BridgeAlongZ;
+                bool intersection = median != RoadConnections.None && Roads.IsAvenueCrossing(x, z);
+                int score = straight && !intersection ? 2 : 1;
+                if (score <= bestScore) continue;
+                bestScore = score;
+                boardingRoad = road;
+                headings = median == RoadConnections.None ? RoadConnections.All : RoadGraph.AvenueForward(median);
             }
-            return -1;
+            return boardingRoad >= 0;
         }
 
         private static int BusRoadStep(int direction) =>

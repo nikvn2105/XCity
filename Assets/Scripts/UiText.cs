@@ -270,7 +270,8 @@ namespace XCity
         public const string BusStopNeedsRoad = "Trạm cần ô đất trống cạnh đường";
         public const string BusRouteHint = "Chạm lần lượt các trạm để tạo tuyến";
         public const string BusInvalidStop = "Chọn một trạm khác có đường nối";
-        public const string BusRouteNeedsLoop = "Cần đường từ trạm cuối về trạm đầu";
+        public static string BusInterruptedLeg(int leg, int count) =>
+            $"Gián đoạn từ trạm {leg + 1} đến trạm {(leg + 1) % count + 1}";
         public const string BusNoRoutes = "Chưa có tuyến xe buýt";
         public const string BusRouteActive = "Đang chạy";
         public const string BusRouteInterrupted = "Gián đoạn";

@@ -7,3 +7,11 @@ Xây đại lộ như trước. Hai hàng ô song song được ghép qua `Avenu
 Dải phân cách mở mặc định tại ngã ba, ngã tư và đầu đoạn ghép đôi. Đường nhỏ nối vào cuối đoạn có thể dùng điểm mở để tiếp tục theo nửa đúng chiều. Hướng đi giữ qua đường dốc. `RoadGraph.IsAvenueCrossing` là điểm đọc chung để công cụ chỉnh vạch ở bước 4 có thể thay luật mặc định.
 
 Độ lệch từ tâm mỗi nửa là 0,25 ô về lề cho làn ngoài và 0,20 ô về dải phân cách cho làn trong. Sức chứa giữ 20 mỗi ô đại lộ. BFS và bản sao đồ thị tính luồng đọc cùng lối ra cho xe. Điện, nước và lối vào công trình vẫn đọc kết nối vật lý. Xe buýt dùng chung luật tìm đường, còn cách chọn lề trạm thuộc bước 2. Nhánh này suy hướng từ mạng đường hiện có và giữ schema 20.
+
+## Bước 2 · Lề và chiều đón xe buýt
+
+Đặt **Trạm xe buýt** ngoài lề đại lộ. Muốn đón hai chiều, đặt một trạm ở mỗi bên và chọn cả hai khi vẽ **Tuyến xe buýt**. Trạm ưu tiên ô đường thẳng ngoài giao lộ. Khi các ô kề có cùng ưu tiên, thứ tự chọn cố định là Tây, Đông, Nam, Bắc.
+
+Trên đại lộ, xe đến và rời ô đón cùng chiều với nửa sát trạm. Khi cần đổi chiều, tuyến dùng điểm mở dải phân cách của bước 1. Mũi tên vàng cạnh trạm cho biết hướng xe đến theo tuyến, hoặc hướng dự kiến trong lúc chọn trạm. Nếu tuyến đứt, bảng hiện số thứ tự của hai trạm ở chặng đứt đầu tiên, kể cả chặng từ trạm cuối về trạm đầu.
+
+Save giữ schema 20 và danh sách trạm hiện có. Ô đón và hướng đón được suy lại khi tải hoặc khi sửa đường. Giá trạm, cước và sức chứa giữ như bước 5b.
