@@ -12,7 +12,7 @@ namespace XCity
 
     internal sealed class DayNightSystem
     {
-        // A relaxed pace: one full day and night every 10 minutes at 1x speed.
+        // One full day and night takes 20 minutes at 1x speed.
         public const float CycleDurationSeconds = GameClock.CycleSeconds;
         public const float StartTimeOfDay = GameClock.StartTime; // 10:19 AM
 
@@ -23,6 +23,7 @@ namespace XCity
 
         public LightingMode Mode { get; private set; } = LightingMode.AutoCycle;
         public float NightFactor { get; private set; }
+        internal float ClockMinutes { get; private set; } = DaylightClock(StartTimeOfDay) * 1440f;
 
         public DayNightSystem(Light sun, Camera cam, Material waterMat)
         {
@@ -63,7 +64,7 @@ namespace XCity
 
         public string FormatClock()
         {
-            int totalMinutes = Mathf.FloorToInt(Mathf.Repeat(_timeOfDay, 1f) * 24f * 60f);
+            int totalMinutes = Mathf.FloorToInt(ClockMinutes);
             int hh = (totalMinutes / 60) % 24;
             int mm = (totalMinutes % 60 / 10) * 10;
             return $"{hh:00}:{mm:00}";
@@ -73,7 +74,9 @@ namespace XCity
         // and survives save and load.
         public void SyncClock(float timeOfDay)
         {
-            if (Mode == LightingMode.AutoCycle) _timeOfDay = DaylightClock(timeOfDay);
+            float clock = DaylightClock(timeOfDay);
+            ClockMinutes = clock * 1440f;
+            if (Mode == LightingMode.AutoCycle) _timeOfDay = clock;
             ApplyAtmosphere();
         }
 

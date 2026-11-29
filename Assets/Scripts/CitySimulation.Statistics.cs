@@ -128,7 +128,7 @@ namespace XCity
                 commercial += totals.CommercialTax;
                 industrial += totals.IndustrialTax;
                 const int divisor = 2 * DefaultTaxRate;
-                int taxPrefix = (int)(residential / divisor + commercial / divisor + industrial / divisor);
+                int taxPrefix = (int)(residential / divisor + commercial / (divisor * 100) + industrial / divisor);
                 servicePrefix += totals.Services;
                 int spendingPrefix = services == 0 ? 0 : (int)((long)servicePrefix * serviceBudget / services);
                 if (id != 0 && GetDistrict(id).id != 0)

@@ -204,6 +204,9 @@ namespace XCity
             _industrialSmoke = new IndustrialSmokeSystem(_city, _construction, CellSize, _vertexColorMat, transform);
             _vehicles = new VehicleSystem(_city, CellSize, _vertexColorMat, transform);
             _trains = new TrainSystem(_city, CellSize, _vertexColorMat, transform);
+            _vehicles.SetNightParking(NightParkingEnabled);
+            _buildingRenderer.HasOvernightCars = _vehicles.HasOvernightCars;
+            _vehicles.NightLotOccupancyChanged += _buildingRenderer.RefreshParkingLot;
             _helicopters = new HelicopterSystem(_city, CellSize, _vertexColorMat, transform);
             _watercraft = new WatercraftSystem(_city, CellSize, _vertexColorMat, transform);
             _citizens = new CitizenSystem(_city, CellSize, _vertexColorMat, transform);
@@ -596,7 +599,11 @@ namespace XCity
             }
         }
 
-        private bool IsSinglePlacement =>
+        private BuildingFootprint ActiveFootprint => BuildingCatalog.Footprint(_activeBuildingModel);
+        private LotIssue _lotIssue;
+        private int _lotPreviewMarkers;
+
+        private bool IsSinglePlacement => ActiveFootprint.IsMultiTile ||
             _activeTool == BuildTool.PowerPlant || _activeTool == BuildTool.School || _activeTool == BuildTool.CivicService;
 
         private void BeginGesture(Vector2 position)
@@ -738,6 +745,12 @@ namespace XCity
                             _cityDirty = true;
                             _audio?.PlayBuild();
                         }
+                        else if (ActiveFootprint.IsMultiTile)
+                        {
+                            LotIssue issue = _city.QuoteBuildingLot(cell.x, cell.y, StrokeType, _activeBuildingModel,
+                                ActiveFootprint, out _, out _);
+                            ShowToast(UiText.BuildingLotIssue(issue), UiTheme.Warning, UiIcon.Info);
+                        }
                         else if (IsSteepLot(cell))
                             _slopeWarningUntil = Time.unscaledTime + ShoreWarningDuration;
                         else if (_activeBuildingModel == BuildingModel.BusStop && _city.Money >= CitySimulation.BusStopCost)
@@ -826,14 +839,19 @@ namespace XCity
             {
                 for (int z = minZ; z <= maxZ; z++)
                 {
-                    float height = _city.GetCell(x, z).Height;
+                    CityCell cell = _city.GetCell(x, z);
+                    int anchor = _city.BuildingAnchorIndex(x, z);
+                    CityCell building = cell.IsBuildingPart ? _city.GetCell(anchor / GridSize, anchor % GridSize) : cell;
+                    float height = building.Height;
                     if (height <= 0f) continue;
-                    var center = new Vector3((x + 0.5f) * CellSize,
-                        CityChunkRenderer.LotTopY(x, z) + height * 0.5f, (z + 0.5f) * CellSize);
-                    var bounds = new Bounds(center, new Vector3(width, height, width));
+                    float baseY = building.HasBuildingLot ? _city.GetBuildingLot(x, z).SurfaceTop() + CityChunkRenderer.BuildingBase
+                        : CityChunkRenderer.LotTopY(x, z);
+                    var center = new Vector3((x + 0.5f) * CellSize, baseY + height * 0.5f, (z + 0.5f) * CellSize);
+                    float span = building.HasBuildingLot ? CellSize : width;
+                    var bounds = new Bounds(center, new Vector3(span, height, span));
                     if (!bounds.IntersectRay(ray, out float distance) || distance >= closest) continue;
                     closest = distance;
-                    point = new Vector2Int(x, z);
+                    point = new Vector2Int(anchor / GridSize, anchor % GridSize);
                 }
             }
 
@@ -1124,6 +1142,11 @@ namespace XCity
             int index = _stroke.Count;
             _stroke.Add(cell);
             if (UsingWideAvenueTool) return;
+            if (ActiveFootprint.IsMultiTile)
+            {
+                ShowBuildingLotPreview(cell);
+                return;
+            }
             Material material = IsRailBuildTool || _activeBuildingModel == BuildingModel.RailStation ||
                 _activeTool == BuildTool.Road && _activeRoadType == RoadType.OneWay
                 ? _invalidPreviewMat : QuoteStrokeMarker(cell);
@@ -1165,6 +1188,34 @@ namespace XCity
             return _invalidPreviewMat;
         }
 
+        private void ShowBuildingLotPreview(Vector2Int anchor)
+        {
+            _lotIssue = _city.QuoteBuildingLot(anchor.x, anchor.y, StrokeType, _activeBuildingModel,
+                ActiveFootprint, out BuildingLot lot, out _strokeCost);
+            Material material = _lotIssue == LotIssue.None ? _roadPreviewMat : _invalidPreviewMat;
+            float rise = 0f;
+            for (int x = Mathf.Max(0, lot.MinX); x <= Mathf.Min(GridSize - 1, lot.MaxX); x++)
+            for (int z = Mathf.Max(0, lot.MinZ); z <= Mathf.Min(GridSize - 1, lot.MaxZ); z++)
+                rise = Mathf.Max(rise, WorldTerrain.GetSurface(x, z).MaxY);
+            float left = lot.MinX * CellSize, right = (lot.MaxX + 1) * CellSize;
+            float bottom = lot.MinZ * CellSize, top = (lot.MaxZ + 1) * CellSize;
+            const float line = 0.12f;
+            Mark(0, (left + right) * 0.5f, bottom, right - left, line);
+            Mark(1, (left + right) * 0.5f, top, right - left, line);
+            Mark(2, left, (bottom + top) * 0.5f, line, top - bottom);
+            Mark(3, right, (bottom + top) * 0.5f, line, top - bottom);
+            _lotPreviewMarkers = 4;
+
+            void Mark(int index, float x, float z, float width, float depth)
+            {
+                MeshRenderer marker = _roadMarkers[index];
+                marker.sharedMaterial = material;
+                marker.transform.SetLocalPositionAndRotation(new Vector3(x, rise + 0.17f, z), Quaternion.identity);
+                marker.transform.localScale = new Vector3(width, 0.06f, depth);
+                marker.gameObject.SetActive(true);
+            }
+        }
+
         private void RefreshStrokePreview()
         {
             if (IsRailBuildTool)
@@ -1175,6 +1226,11 @@ namespace XCity
             if (_activeBuildingModel == BuildingModel.RailStation && _stroke.Count > 0)
             {
                 RefreshRailStationPreview(_stroke[0]);
+                return;
+            }
+            if (ActiveFootprint.IsMultiTile && _stroke.Count > 0)
+            {
+                ShowBuildingLotPreview(_stroke[0]);
                 return;
             }
             if (UsingWideAvenueTool)
@@ -1248,10 +1304,11 @@ namespace XCity
 
         private void HideStreetPreview()
         {
-            int count = Mathf.Min(_roadMarkers.Count, Mathf.Max(_stroke.Count, _avenuePreviewCount));
+            int count = Mathf.Min(_roadMarkers.Count, Mathf.Max(_stroke.Count, Mathf.Max(_avenuePreviewCount, _lotPreviewMarkers)));
             for (int i = 0; i < count; i++)
                 _roadMarkers[i].gameObject.SetActive(false);
             _avenuePreviewCount = 0;
+            _lotPreviewMarkers = 0;
         }
 
         private void CreateStreetMarker()
@@ -1412,10 +1469,13 @@ namespace XCity
             float simDt = Time.deltaTime * _simSpeed;
             _trains.Update(simDt);
             _construction.Update(simDt, visible, LocalView);
+            _dayNight.SyncClock(GameDays);
+            _vehicles.SyncClock(_dayNight.ClockMinutes);
+            _citizens.SyncClock(_dayNight.ClockMinutes);
+            _buildingRenderer.SetDaytimeParking(_vehicles.ShowDaytimeParking);
             _buildingRenderer.RebuildDirtyChunks(1);
             _cityRenderer.UpdateFades(fadeDt, fadeDuration);
             _buildingRenderer.UpdateFades(fadeDt, fadeDuration);
-            _dayNight?.SyncClock(GameDays);
 
             if (!visible)
             {
@@ -1714,6 +1774,14 @@ namespace XCity
 
         private void UpdateStrokeCost()
         {
+            if (_lotPreviewMarkers > 0 && _lotIssue != LotIssue.None)
+            {
+                _strokeCostLabel.text = UiText.BuildingLotIssue(_lotIssue);
+                _strokeCostLabel.gameObject.SetActive(true);
+                _shownStrokeCost = -1;
+                foreach (Text digit in _strokeCostDigits) digit.enabled = false;
+                return;
+            }
             int cost = _strokeCost;
             bool layoutChanged = _shownStrokeCost < 0 || _shownStrokeOverBudget != _strokeOverBudget;
             if (!layoutChanged && _shownStrokeCost == cost) return;
@@ -1793,6 +1861,8 @@ namespace XCity
                     BuildTool.PowerPlant => _activeBuildingModel == BuildingModel.Default
                         ? $"Chạm đặt nhà máy · {CitySimulation.PowerPlantCost:N0}" : "Chạm đặt nhà máy",
                     BuildTool.Bulldoze => "Kéo qua các ô cần phá bỏ",
+                    BuildTool.CivicService when _activeBuildingModel == BuildingModel.BusDepot => UiText.BusDepotHint,
+                    BuildTool.CivicService when _activeBuildingModel == BuildingModel.ParkingLot => UiText.ParkingLotHint,
                     BuildTool.CivicService when _activeBuildingModel == BuildingModel.BusStop => UiText.BusStopHint,
                     BuildTool.CivicService when _activeBuildingModel == BuildingModel.MetroStation => UiText.MetroStationHint,
                     BuildTool.CivicService when _activeBuildingModel == BuildingModel.RailStation => UiText.RailStationHint,

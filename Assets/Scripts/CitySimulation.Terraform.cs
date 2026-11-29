@@ -42,14 +42,21 @@ namespace XCity
             if (difference == 0) return false;
 
             int changedIndex = CellIndex(x, z);
+            HashSet<int> checkedLots = null;
             // Every corner that samples this tile belongs to one of these touching cells.
             for (int nx = Math.Max(0, x - 1); nx <= Math.Min(GridSize - 1, x + 2); nx++)
             for (int nz = Math.Max(0, z - 1); nz <= Math.Min(GridSize - 1, z + 2); nz++)
             {
-                CellType type = _cells[nx, nz].Type;
-                if (type is CellType.Empty or CellType.Road or CellType.Rail) continue;
-                float rise = WorldTerrain.SlopeRiseAfterEdit(nx, nz, changedIndex, target, planned);
-                if (!CanSupportLot(rise))
+                CityCell cell = _cells[nx, nz];
+                if (cell.IsBuildingPart || cell.HasBuildingLot)
+                {
+                    checkedLots ??= new HashSet<int>();
+                    if (checkedLots.Add(BuildingAnchorIndex(nx, nz)) &&
+                        CheckLotGround(GetBuildingLot(nx, nz), false, changedIndex, target, planned) != LotIssue.None)
+                        return false;
+                }
+                else if (cell.Type is not (CellType.Empty or CellType.Road or CellType.Rail) &&
+                    !CanSupportLot(WorldTerrain.SurfaceAfterEdit(nx, nz, changedIndex, target, planned).Rise))
                     return false;
             }
             cost = difference * TerraformCostPerLevel;

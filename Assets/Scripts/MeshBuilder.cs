@@ -407,6 +407,34 @@ namespace XCity
             mesh.RecalculateBounds();
         }
 
+        internal void AddParkedVehicle(VehicleTemplate template, Vector3 center, int width, int depth, bool reverse)
+        {
+            int start = _vertices.Count;
+            float facing = reverse ? -1f : 1f;
+            for (int i = 0; i < template.Vertices.Length; i++)
+            {
+                Vector3 vertex = template.Vertices[i], normal = template.Normals[i];
+                _vertices.Add(TransformPoint(center + new Vector3(vertex.x * facing / width, vertex.y, vertex.z * facing / depth)));
+                _normals.Add(Rotate(new Vector3(normal.x * facing * width, normal.y, normal.z * facing * depth)).normalized);
+                var color = template.Colors[i];
+                color.a = 255;
+                _colors.Add(color);
+            }
+            AddSurfaceVertices(BuildingSurface.Plain, template.Vertices.Length);
+            foreach (int triangle in template.Triangles) _triangles.Add(start + triangle);
+        }
+
+        internal void StretchHorizontal(int start, Vector3 center, float width, float depth)
+        {
+            for (int i = start; i < _vertices.Count; i++)
+            {
+                Vector3 local = _vertices[i] - center;
+                _vertices[i] = center + new Vector3(local.x * width, local.y, local.z * depth);
+                Vector3 normal = _normals[i];
+                _normals[i] = new Vector3(normal.x / width, normal.y, normal.z / depth).normalized;
+            }
+        }
+
         internal void FitRoadFacing(int start, Vector3 center, int quarterTurns, RoadPoint facing, float lotHalf)
         {
             Vector3 original = quarterTurns switch

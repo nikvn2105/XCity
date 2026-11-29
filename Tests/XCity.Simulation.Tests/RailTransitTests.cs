@@ -244,11 +244,37 @@ namespace XCity.Tests
             int a = CitySimulation.CellIndex(x + 3, z + 3), b = CitySimulation.CellIndex(x + 3, z + 12);
             Assert.True(city.TryCreateRailRoute(new[] { a, b }, false));
             var save = city.CreateSnapshot();
-            save.schemaVersion = 27;
+            EncodePreviousRailSave(save, 27);
             Assert.True(CitySimulation.TryRestore(save, out var loaded));
             Assert.Equal(new[] { a, b }, Assert.Single(loaded.RailRoutes).Stations);
             Assert.NotNull(Assert.Single(loaded.RailRoutes).Path);
             Assert.Equal(RoadConnections.None, loaded.GetCell(x + 3, z + 3).RailStationFacing);
+        }
+
+        [Fact]
+        public void PreviousRailSaveKeepsLargeStationsAndRoutes()
+        {
+            var city = Corridor(24, out int x, out int z);
+            int a = Station(city, x, z + 3), b = Station(city, x, z + 20);
+            Assert.True(city.TryCreateRailRoute(new[] { a, b }, true));
+            var save = city.CreateSnapshot();
+            EncodePreviousRailSave(save, 29);
+            Assert.True(CitySimulation.TryRestore(save, out var loaded));
+            Assert.Equal(a, loaded.ResolveRailStation(CitySimulation.CellIndex(x + 4, z + 4)));
+            Assert.NotNull(Assert.Single(loaded.RailRoutes).Path);
+            Assert.True(CitySimulation.TryRestore(loaded.CreateSnapshot(), out var roundTrip));
+            Assert.NotNull(Assert.Single(roundTrip.RailRoutes).Path);
+        }
+
+        private static void EncodePreviousRailSave(CitySnapshot snapshot, int version)
+        {
+            snapshot.schemaVersion = version;
+            foreach (ref CityCell cell in snapshot.cells.AsSpan())
+            {
+                if (cell.Type == CellType.Rail) cell.Type = (CellType)8;
+                else if (cell.Type == CellType.RailPlatform) cell.Type = (CellType)9;
+                if (cell.Model == BuildingModel.RailStation) cell.Model = BuildingModel.BusDepot;
+            }
         }
 
         [Fact]

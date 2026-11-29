@@ -8,6 +8,18 @@ namespace XCity
         private const int RailStationSchemaVersion = 28;
         private const int StationDemolitionOffset = GridSize * GridSize;
 
+        private static void RestoreLegacyRailCell(ref CityCell cell, int version)
+        {
+            // Saves from the original rail branch used IDs later assigned to building parts and bus depots.
+            if (version < RailSchemaVersion || version >= TransportLotsSchemaVersion) return;
+            if (cell.Type == CellType.BuildingPart && cell.RailLinks != RoadConnections.None)
+                cell.Type = CellType.Rail;
+            else if (cell.Type == CellType.Rail && cell.RailStationOwner > 0)
+                cell.Type = CellType.RailPlatform;
+            if (cell.Model == BuildingModel.BusDepot && cell.Type == CellType.CivicService && !cell.HasBuildingLot)
+                cell.Model = BuildingModel.RailStation;
+        }
+
         // The picked cell is the middle of the rail-side row. The direction points toward the road.
         internal bool TryQuoteRailStation(int x, int z, out RoadConnections facing)
         {

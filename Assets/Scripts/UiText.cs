@@ -3,6 +3,22 @@ namespace XCity
     // Every player-facing string lives here, so an English table can be added later (roadmap phase 8).
     public static class UiText
     {
+        internal static string BuildingLotIssue(LotIssue issue) => issue switch
+        {
+            LotIssue.OutsideMap => "Ngoài bản đồ",
+            LotIssue.Water => "Cần đất khô",
+            LotIssue.Slope => "Cần đất bằng",
+            LotIssue.Occupied => "Có ô đã được sử dụng",
+            LotIssue.Road => "Cần đường",
+            LotIssue.Funds => "Thiếu ngân sách",
+            LotIssue.Unavailable => "Chưa thể xây công trình",
+            _ => ""
+        };
+
+        public const string NightParkingOn = "Xe đỗ ban đêm: Bật";
+        public const string NightParkingOff = "Xe đỗ ban đêm: Tắt";
+        public const string NightParkingLow = "Xe đỗ ban đêm: Tắt ở đồ họa Thấp";
+
         public const string Statistics = "Thống kê";
         public const string StatsMissing = "—";
         public const string StatsNoDistricts = "Chưa có quận";
@@ -375,6 +391,12 @@ namespace XCity
         public const string TrafficLightInstalled = "Đã lắp đèn giao thông";
         public const string TrafficLightRemoved = "Đã tháo đèn giao thông";
         public const string BusStop = "Trạm xe buýt";
+        public const string BusDepot = "Depot xe buýt";
+        public const string ParkingLot = "Bãi đỗ xe";
+        public const string BusRouteNeedsDepot = "Chưa có depot";
+        public const string BusDepotHint = "Depot cấp xe cho các tuyến có đường nối";
+        public const string ParkingLotHint = "Giảm tải xe đến khu thương mại và văn phòng";
+        internal static string DepotCapacity(int routes) => $"Tối đa {routes} tuyến";
         public const string MetroStation = "Ga metro";
         public const string RailTrack = "Đường ray";
         public const string DoubleRailTrack = "Đường ray đôi";
@@ -396,7 +418,7 @@ namespace XCity
         public static string RailLength(int tiles) => $"Dài {tiles:N0} ô ray";
         public static string RailCargoCount(int trips, int capacity) => $"Đã giao {trips:N0}/{capacity:N0} lô hàng mỗi lượt";
         public const string MetroRoutes = "Tuyến metro";
-        public const string TransitBuildMenu = "Công cộng";
+        public const string MetroBuildMenu = "Tàu điện ngầm";
         public const string PublicTransit = "Giao thông công cộng";
         public const string MetroStationHint = "Ga cần ô đất trống cạnh đường";
         public const string MetroRouteHint = "Chạm lần lượt ít nhất hai ga";

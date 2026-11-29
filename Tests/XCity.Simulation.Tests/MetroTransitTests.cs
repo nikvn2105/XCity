@@ -142,6 +142,7 @@ namespace XCity.Tests
             Assert.True(city.TryCreateMetroRoute(new[] { a, b }));
             Assert.True(city.TrySetCell(x + 1, z + 5, CellType.CivicService, BuildingModel.BusStop));
             Assert.True(city.TrySetCell(x + 1, z + 48, CellType.CivicService, BuildingModel.BusStop));
+            Assert.True(city.TrySetCell(x + 1, z + 10, CellType.CivicService, BuildingModel.BusDepot));
             Assert.True(city.TryCreateBusRoute(new[] { CitySimulation.CellIndex(x + 1, z + 5), CitySimulation.CellIndex(x + 1, z + 48) }));
             city.Tick();
             int metro = city.MetroRiders(Assert.Single(city.MetroRoutes).Id);

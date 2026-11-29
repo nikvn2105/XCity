@@ -5,11 +5,12 @@ using UnityEngine.Rendering;
 
 namespace XCity
 {
-    internal sealed class VehicleSystem : IDisposable
+    internal sealed partial class VehicleSystem : IDisposable
     {
         private const float DeadlockSeconds = 4f;
         private const float StoppedSpeed = 0.05f;
-        private const int MaxVehicles = 76;
+        private const int DaytimeVehicles = 76;
+        private const int MaxVehicles = 100 + CitySimulation.MaxBusRoutes;
         private const float RecountInterval = 1.0f;
         private const float SpawnInterval = 0.20f;
         private static readonly Color32 StrobeDim = new Color32(42, 34, 42, 255);
@@ -46,6 +47,9 @@ namespace XCity
             public int Weight;
         }
 
+        private enum DepotDrive { None, Leaving, Entering }
+        private enum CarParkingMotion { None, PullingIn, PullingOut }
+
         private sealed class Vehicle
         {
             public int Id; // stable handle for camera follow; list indices shift when vehicles despawn
@@ -69,6 +73,19 @@ namespace XCity
             public bool CarriesCargo;
             public int BusRouteId;
             public BusPath BusPath;
+            public BusPath ServicePath;
+            public BusDepotConnection Depot;
+            public DepotDrive Drive;
+            public int DepotSlot;
+            public bool NightReturnRequested;
+            public bool ParkingForNight;
+            public Vector2Int HomeRoad;
+            public int LeftToWander;
+            public ParkingSpot? Parking;
+            public CarParkingMotion ParkingMotion;
+            public float ParkingProgress;
+            public ParkedVehiclePose ParkingPose;
+            public float DriveProgress;
             public IReadOnlyList<int> BusStops;
             public int NextBusStop;
             public float BusDwell;
@@ -88,7 +105,6 @@ namespace XCity
         private readonly List<Vehicle> _vehicles = new List<Vehicle>(MaxVehicles);
         private readonly Dictionary<int, Vehicle> _routeVehicles = new Dictionary<int, Vehicle>();
         private int _lastBusRouteVersion = -1;
-        private int _activeBusRoutes;
         private readonly List<RoadCandidate> _candidates = new List<RoadCandidate>(512);
         private readonly HashSet<Vector2Int> _occupied = new HashSet<Vector2Int>();
         private readonly int[] _dirScratch = new int[8];
@@ -101,6 +117,7 @@ namespace XCity
         private Vector3[] _renderNormals = Array.Empty<Vector3>();
         private Color32[] _renderColors = Array.Empty<Color32>();
         private int[] _renderTriangles = Array.Empty<int>();
+        private int _renderIndexCount;
 
         private int _lastRoadVersion = -1;
         private float _recountTimer = RecountInterval;
@@ -166,6 +183,8 @@ namespace XCity
         {
             _city = city;
             _cellSize = cellSize;
+            _parkedRenderer = new ParkedVehicleRenderer(cellSize, material, parent);
+            _city.CellChanged += OnParkingCellChanged;
 
             float span = CitySimulation.GridSize * cellSize;
             _mapBounds = new Bounds(new Vector3(span * 0.5f, (5f + BridgeProfile.MaxRise + WorldTerrain.MaxSurfaceY) * 0.5f, span * 0.5f), new Vector3(span, 5f + BridgeProfile.MaxRise + WorldTerrain.MaxSurfaceY, span));
@@ -185,10 +204,10 @@ namespace XCity
         public void Prewarm(float seconds)
         {
             Recount();
-            for (int i = 0; i < _targetCount && _vehicles.Count < _targetCount; i++)
-            {
-                if (!TrySpawn()) break;
-            }
+            int emergency = (_targetCount + 17) / 18;
+            int target = emergency + VisibleOrdinaryTarget(emergency);
+            for (int i = _vehicles.Count; i < target; i++)
+                if (!TrySpawn(emergency: i < emergency)) break;
 
             const float step = 0.1f;
             int steps = Mathf.CeilToInt(seconds / step);
@@ -212,6 +231,8 @@ namespace XCity
         public void SetVisible(bool visible)
         {
             if (_go.activeSelf != visible) _go.SetActive(visible);
+            _streetEffectsVisible = visible;
+            _parkedRenderer.SetVisible(visible && _nightParking);
         }
 
         private int _renderedTerrainVersion;
@@ -220,10 +241,13 @@ namespace XCity
         {
             bool terrainChanged = _renderedTerrainVersion != _city.TerrainVersion;
             _renderedTerrainVersion = _city.TerrainVersion;
+            UpdateBusSchedule(dt);
             SyncRouteVehicles();
+            UpdateParkedCars(dt);
             if (dt <= 0f)
             {
                 if (terrainChanged || _topologyDirty) RenderVehicles();
+                if (_nightParking) _parkedRenderer.Rebuild(this, 2);
                 return;
             }
             _animTime += dt;
@@ -243,24 +267,31 @@ namespace XCity
                 Recount();
             }
 
-            for (int i = _vehicles.Count - 1; i >= 0 && _vehicles.Count - _routeVehicles.Count > _targetCount; i--)
-            {
-                if (_vehicles[i].BusRouteId == 0) RemoveVehicleAt(i);
-            }
-
-            if (_vehicles.Count - _routeVehicles.Count < _targetCount)
+            int emergency = 0;
+            foreach (Vehicle vehicle in _vehicles)
+                if (vehicle.Template.HasEmergencyLights) emergency++;
+            int emergencyTarget = (_targetCount + 17) / 18;
+            int ordinaryTarget = VisibleOrdinaryTarget(emergencyTarget);
+            bool dispatchEmergency = emergency < emergencyTarget;
+            if (dispatchEmergency || _vehicles.Count - _routeVehicles.Count - emergency < ordinaryTarget)
             {
                 _spawnTimer += dt;
                 if (_spawnTimer >= SpawnInterval)
                 {
                     _spawnTimer = 0f;
-                    TrySpawn();
+                    TrySpawn(dispatchEmergency);
                 }
             }
 
             for (int i = _vehicles.Count - 1; i >= 0; i--)
             {
                 Vehicle v = _vehicles[i];
+                if (AdvanceParking(v, dt, i) || FinishVirtualBusAtStop(v, i)) continue;
+                if (AdvanceDepotDrive(v, dt))
+                {
+                    if (v.Drive == DepotDrive.Entering && v.DriveProgress >= 1f) FinishDepotDrive(v, i);
+                    continue;
+                }
                 if (WaitAtBusStop(v, dt) || !TryLeaveBusBay(v)) continue;
                 bool fireActive = _emergency != null && _emergency.HasActiveFire;
                 bool responding = fireActive && v.Template.IsFireTruck;
@@ -438,7 +469,7 @@ namespace XCity
 
                     if (v.BusPath != null)
                     {
-                        SelectNextBusDirection(v);
+                        if (!AdvanceBusPath(v)) continue;
                         PlanAvenueLane(v);
                         if (hasCurve || _city.SegmentAt(v.Cell.x, v.Cell.y) != 0)
                             v.T = Mathf.Min(1f, v.T * length / VehiclePathLength(v));
@@ -453,11 +484,21 @@ namespace XCity
 
                     // A fire truck answering a call drops its trip and steers toward the fire instead.
                     if (v.Template.IsFireTruck && _emergency != null && _emergency.HasActiveFire) v.Route = null;
-                    if (v.CarriesCargo ? ++v.RouteStep >= CitySimulation.CargoMaxRoadTiles :
-                        v.Route != null && ++v.RouteStep >= v.Route.Count)
+                    bool finished = v.CarriesCargo ? ++v.RouteStep >= CitySimulation.CargoMaxRoadTiles :
+                        v.Route != null ? ++v.RouteStep >= v.Route.Count : --v.LeftToWander <= 0 && !responding;
+                    if (finished)
                     {
-                        // Arrived: the car parks at its destination and frees a slot for a new trip.
-                        RemoveVehicleAt(i);
+                        if (v.Parking.HasValue)
+                        {
+                            if (ParkingRoad(v.Parking.Value) == CitySimulation.CellIndex(v.Cell.x, v.Cell.y))
+                                StartParking(v);
+                            else RemoveVehicleAt(i);
+                        }
+                        else if (TryPark(v))
+                        {
+                            PlanAvenueLane(v);
+                        }
+                        else RemoveVehicleAt(i);
                         continue;
                     }
                     int arrival = VehicleArrival(v);
@@ -474,15 +515,25 @@ namespace XCity
                 }
             }
 
+            if (_nightParking) _parkedRenderer.Rebuild(this, 2);
             RenderVehicles();
         }
 
         internal void UpdateHiddenBusRoutes(float dt)
         {
+            UpdateBusSchedule(dt);
             SyncRouteVehicles();
+            UpdateParkedCars(dt);
             if (dt <= 0f) return;
-            foreach (Vehicle bus in _routeVehicles.Values)
+            for (int i = _vehicles.Count - 1; i >= 0; i--)
             {
+                Vehicle bus = _vehicles[i];
+                if (bus.BusRouteId == 0 || FinishVirtualBusAtStop(bus, i)) continue;
+                if (AdvanceDepotDrive(bus, dt))
+                {
+                    if (bus.Drive == DepotDrive.Entering && bus.DriveProgress >= 1f) FinishDepotDrive(bus, i);
+                    continue;
+                }
                 if (WaitAtBusStop(bus, dt) || !TryLeaveBusBay(bus, busesOnly: true)) continue;
                 float length = VehiclePathLength(bus);
                 bus.CurrentSpeed = Mathf.MoveTowards(bus.CurrentSpeed, bus.Speed, 9f * dt);
@@ -500,10 +551,11 @@ namespace XCity
                 AdvanceVehicleProgress(bus, distance, length);
                 if (bus.T < 1f) continue;
                 bus.EntryOuter = bus.ExitOuter;
+                bus.EnteredThroughMedian = ArrivalAtNextCell(bus) == RoadEditRules.ViaMedian;
                 bus.Cell += Dir2D[bus.OutDir];
                 bus.InDir = bus.OutDir;
                 bus.T -= 1f;
-                SelectNextBusDirection(bus);
+                if (!AdvanceBusPath(bus)) continue;
                 PlanAvenueLane(bus);
                 bus.T = Mathf.Min(1f, bus.T * length / VehiclePathLength(bus));
             }
@@ -537,7 +589,7 @@ namespace XCity
         private int NextSignalTurn(Vehicle v, Vector2Int next)
         {
             if (v.BusPath != null)
-                return v.BusPath.Directions[(v.RouteStep + 1) % v.BusPath.Directions.Length];
+                return NextBusExit(v);
             if (v.Route != null)
                 return v.RouteStep + 1 < v.Route.Count ? v.Route[v.RouteStep + 1] : -1;
             if (v.NextAvenueExit >= 0) return v.NextAvenueExit;
@@ -581,8 +633,8 @@ namespace XCity
         private static bool ApproachesSameBay(Vehicle vehicle, Vehicle parked)
         {
             if (vehicle.BusPath == null || vehicle.OutDir != parked.InDir) return false;
-            int next = (vehicle.RouteStep + 1) % vehicle.BusPath.Directions.Length;
-            return vehicle.BusPath.StopSteps[vehicle.NextBusStop] == next &&
+            int next = NextBusStep(vehicle.BusPath, vehicle.RouteStep);
+            return next >= 0 && vehicle.BusPath.StopSteps.Length != 0 && vehicle.BusPath.StopSteps[vehicle.NextBusStop] == next &&
                 vehicle.BusPath.Directions[next] == parked.InDir;
         }
 
@@ -591,7 +643,7 @@ namespace XCity
 
         private static bool IsBusBoardingHere(Vehicle bus, int step)
         {
-            if (bus.BusPath == null) return false;
+            if (bus.BusPath == null || bus.BusPath.StopSteps.Length == 0) return false;
             return step == bus.BusPath.StopSteps[bus.NextBusStop] ||
                 (bus.BusDwell > 0f && step == bus.RouteStep);
         }
@@ -603,7 +655,7 @@ namespace XCity
                 travel = Mathf.Min(travel, Mathf.Max(0f, VehicleLaneRules.BusTurnEntry - 0.001f - vehicle.T));
             BusPath path = vehicle.BusPath;
             float stop = VehicleLaneRules.BusStopProgress(vehicle.InDir, vehicle.OutDir);
-            bool atStop = path != null && vehicle.RouteStep == path.StopSteps[vehicle.NextBusStop];
+            bool atStop = path != null && path.StopSteps.Length != 0 && vehicle.RouteStep == path.StopSteps[vehicle.NextBusStop];
             bool beforeSignal = path != null && !atStop && BoardsBeforeSignal(vehicle, vehicle.RouteStep);
             if (beforeSignal) stop = TrafficLightRules.StopProgress;
             if ((atStop || beforeSignal) && vehicle.T + travel >= stop)
@@ -630,24 +682,57 @@ namespace XCity
         private bool BoardsBeforeSignal(Vehicle bus, int fromStep)
         {
             BusPath path = bus.BusPath;
-            int target = path.StopSteps[bus.NextBusStop], length = path.Roads.Length;
-            int remaining = (target - fromStep + length) % length;
-            if (remaining == 0 || remaining > 4) return false;
+            if (path.StopSteps.Length == 0) return false;
+            int target = path.StopSteps[bus.NextBusStop];
             int anchor = SignalAnchorForRoad(path.Roads[target]);
-            if (anchor < 0 || SignalAnchorForRoad(path.Roads[fromStep]) == anchor) return false;
-            for (int step = 1; step < remaining; step++)
-                if (SignalAnchorForRoad(path.Roads[(fromStep + step) % length]) != anchor) return false;
-            return true;
+            if (target == fromStep || anchor < 0 || SignalAnchorForRoad(path.Roads[fromStep]) == anchor) return false;
+            int step = fromStep;
+            for (int ahead = 0; ahead < 4; ahead++)
+            {
+                step = NextBusStep(path, step);
+                if (step < 0 || SignalAnchorForRoad(path.Roads[step]) != anchor) return false;
+                if (step == target) return true;
+            }
+            return false;
         }
 
         private int SignalAnchorForRoad(int road) =>
             _city.TrafficLightAnchor(road / CitySimulation.GridSize, road % CitySimulation.GridSize);
 
-        private static void SelectNextBusDirection(Vehicle vehicle)
+        private static int NextBusStep(BusPath path, int step) =>
+            step + 1 < path.Directions.Length ? step + 1 : path.LoopStart;
+
+        private static int NextBusExit(Vehicle bus)
         {
-            vehicle.RouteStep = (vehicle.RouteStep + 1) % vehicle.BusPath.Directions.Length;
-            vehicle.OutDir = vehicle.BusPath.Directions[vehicle.RouteStep];
-            vehicle.PullToCurb = vehicle.PullIntoBay = false;
+            int step = NextBusStep(bus.BusPath, bus.RouteStep);
+            return step < 0 ? -1 : bus.BusPath.Directions[step];
+        }
+
+        private bool AdvanceBusPath(Vehicle bus)
+        {
+            int step = NextBusStep(bus.BusPath, bus.RouteStep);
+            bus.PullToCurb = bus.PullIntoBay = false;
+            if (step < 0)
+            {
+                bus.Drive = DepotDrive.Entering;
+                bus.DriveProgress = 0f;
+                return false;
+            }
+            bool finishedLoop = bus.RouteStep == bus.BusPath.Directions.Length - 1 &&
+                bus.BusPath.LoopStart == step;
+            bus.RouteStep = step;
+            bus.OutDir = bus.BusPath.Directions[step];
+            if (bus.NightReturnRequested && finishedLoop && bus.Depot != null && ReturnAfterBusLoop(bus))
+                return bus.Drive == DepotDrive.None;
+            return true;
+        }
+
+        private static bool AdvanceDepotDrive(Vehicle bus, float dt)
+        {
+            if (bus.Drive == DepotDrive.None) return false;
+            bus.DriveProgress = Mathf.Min(1f, bus.DriveProgress + dt * 1.2f);
+            if (bus.DriveProgress >= 1f && bus.Drive == DepotDrive.Leaving) bus.Drive = DepotDrive.None;
+            return true;
         }
 
         private static int GetTurnSign(int inDir, int outDir)
@@ -656,6 +741,9 @@ namespace XCity
             if (outDir == (inDir ^ 1)) return -1;
             return Vector3.Dot(Right3D[inDir], Dir3D[outDir]) > 0f ? 1 : -1;
         }
+
+        private int VisibleOrdinaryTarget(int emergencyTarget) =>
+            Mathf.RoundToInt((_targetCount - emergencyTarget) * StreetActivity.Factor(_clockMinutes));
 
         private void Recount()
         {
@@ -693,7 +781,7 @@ namespace XCity
             }
 
             _targetCount = VehicleLaneRules.VisibleCarCount(_candidates.Count, developed, summedTraffic,
-                MaxVehicles - _routeVehicles.Count);
+                DaytimeVehicles);
         }
 
         private VehicleCategory DetectDistrict(int x, int z)
@@ -726,6 +814,7 @@ namespace XCity
         {
             Vehicle vehicle = _vehicles[index];
             if (vehicle.BusRouteId != 0) _routeVehicles.Remove(vehicle.BusRouteId);
+            ReleaseParking(vehicle);
             vehicle.BlockedBy = null;
             vehicle.WaitSeconds = 0f;
             _vehicles.RemoveAt(index);
@@ -738,31 +827,51 @@ namespace XCity
             if (_lastBusRouteVersion != _city.BusRouteVersion)
             {
                 _lastBusRouteVersion = _city.BusRouteVersion;
-                _activeBusRoutes = 0;
-                foreach (var route in routes)
-                    if (route.Path != null) _activeBusRoutes++;
-                for (int i = _vehicles.Count - 1; i >= 0 && _routeVehicles.Count > 0; i--)
+                SyncParkedBuses(routes);
+                for (int i = _vehicles.Count - 1; i >= 0; i--)
                 {
-                    Vehicle vehicle = _vehicles[i];
-                    if (vehicle.BusRouteId == 0) continue;
-                    bool valid = false;
-                    foreach (var route in routes)
-                        if (route.Id == vehicle.BusRouteId && route.Path == vehicle.BusPath)
+                    Vehicle bus = _vehicles[i];
+                    if (bus.BusRouteId == 0) continue;
+                    BusRoute route = null;
+                    foreach (var candidate in routes)
+                        if (candidate.Id == bus.BusRouteId)
                         {
-                            valid = true;
+                            route = candidate;
                             break;
                         }
-                    if (!valid) RemoveVehicleAt(i);
+                    if (route == null && TrySendBusToDepot(bus))
+                    {
+                        bus.NightReturnRequested = false;
+                        bus.ParkingForNight = false;
+                        continue;
+                    }
+                    if (route?.Active == true && route.Path == bus.ServicePath && route.Depot == bus.Depot)
+                    {
+                        if (route.Depot != null) bus.DepotSlot = DepotSlot(routes, route);
+                        continue;
+                    }
+                    RemoveVehicleAt(i);
                 }
             }
-            if (_activeBusRoutes == _routeVehicles.Count) return;
-            foreach (var route in routes)
+            for (int i = 0; i < routes.Count; i++)
             {
-                BusPath path = route.Path;
-                if (path == null || _routeVehicles.ContainsKey(route.Id)) continue;
+                BusRoute route = routes[i];
+                if (!route.Active || _routeVehicles.ContainsKey(route.Id)) continue;
+                if (_busRest)
+                {
+                    if (route.Depot != null) ParkBus(route.Id, route.Depot.Depot, DepotSlot(routes, route));
+                    continue;
+                }
+                if (_staggerBusDepartures && _nextBusDeparture > 0f) break;
+                if (route.Depot != null)
+                {
+                    int gate = route.Depot.Gate;
+                    if (IsSpawnOccupied(new Vector2Int(gate / CitySimulation.GridSize, gate % CitySimulation.GridSize))) continue;
+                }
+                BusPath path = DeparturePath(route);
                 int step = 0;
                 int startAnchor = SignalAnchorForRoad(path.Roads[0]);
-                if (startAnchor >= 0)
+                if (route.Depot == null && startAnchor >= 0)
                 {
                     int previous = path.Roads.Length - 1;
                     while (previous > 0 && SignalAnchorForRoad(path.Roads[previous]) == startAnchor) previous--;
@@ -776,11 +885,16 @@ namespace XCity
                 {
                     BusRouteId = route.Id,
                     BusPath = path,
+                    ServicePath = route.Path,
+                    Depot = route.Depot,
+                    DepotSlot = route.Depot == null ? 0 : DepotSlot(routes, route),
                     BusStops = route.Stops,
                     Cell = cell,
                     RouteStep = step,
-                    InDir = path.Directions[(step + path.Directions.Length - 1) % path.Directions.Length],
+                    InDir = route.Depot == null ? path.Directions[(step + path.Directions.Length - 1) % path.Directions.Length]
+                        : DepotExitHeading(route.Depot),
                     OutDir = path.Directions[step],
+                    Drive = route.Depot == null ? DepotDrive.None : DepotDrive.Leaving,
                     Speed = template.Speed,
                     Template = template
                 };
@@ -790,8 +904,82 @@ namespace XCity
                 bus.Id = ++_nextVehicleId;
                 _vehicles.Add(bus);
                 _routeVehicles.Add(route.Id, bus);
+                RemoveParkedBus(route.Id);
                 _topologyDirty = true;
+                if (_staggerBusDepartures)
+                {
+                    _nextBusDeparture = BusDepartureGap;
+                    break;
+                }
             }
+        }
+
+        private static BusPath DeparturePath(BusRoute route)
+        {
+            int[] departure = route.Depot?.Departure;
+            if (departure == null || departure.Length == 0) return route.Path;
+            BusPath loop = route.Path;
+            int prefix = departure.Length;
+            var directions = new int[prefix + loop.Directions.Length];
+            var roads = new int[directions.Length];
+            var stops = new int[loop.StopSteps.Length];
+            Array.Copy(departure, directions, prefix);
+            Array.Copy(loop.Directions, 0, directions, prefix, loop.Directions.Length);
+            Array.Copy(loop.Roads, 0, roads, prefix, loop.Roads.Length);
+            int road = route.Depot.Gate;
+            for (int i = 0; i < prefix; i++)
+            {
+                roads[i] = road;
+                road += Dir2D[departure[i]].x * CitySimulation.GridSize + Dir2D[departure[i]].y;
+            }
+            for (int i = 0; i < stops.Length; i++) stops[i] = loop.StopSteps[i] + prefix;
+            return new BusPath(roads, directions, stops, prefix);
+        }
+
+        private bool TrySendBusToDepot(Vehicle bus)
+        {
+            if (bus.Depot == null || _city.GetCell(bus.Depot.Depot / CitySimulation.GridSize,
+                bus.Depot.Depot % CitySimulation.GridSize).Model != BuildingModel.BusDepot)
+                return false;
+            if (bus.Drive == DepotDrive.Entering) return true;
+            if (bus.Drive == DepotDrive.Leaving)
+            {
+                bus.DriveProgress = 1f - bus.DriveProgress;
+                bus.Drive = DepotDrive.Entering;
+                return true;
+            }
+
+            // Finish the current road segment and respect the approach heading at the next junction.
+            Vector2Int next = bus.Cell + Dir2D[bus.OutDir];
+            int nextRoad = CitySimulation.CellIndex(next.x, next.y);
+            if (!IsRoad(bus.Cell.x, bus.Cell.y) || !IsRoad(next.x, next.y) ||
+                ((int)_city.Roads.GetVehicleTurns(bus.Cell.x, bus.Cell.y, VehicleArrival(bus)) & (1 << bus.OutDir)) == 0 ||
+                !_city.TryReturnBus(bus.Depot.Depot, bus.Depot.ReturnGate, nextRoad, ArrivalAtNextCell(bus),
+                    out _, out int[] returnDirections))
+                return false;
+            var directions = new int[returnDirections.Length + 1];
+            directions[0] = bus.OutDir;
+            Array.Copy(returnDirections, 0, directions, 1, returnDirections.Length);
+            bus.BusPath = BuildReturnPath(CitySimulation.CellIndex(bus.Cell.x, bus.Cell.y), directions);
+            bus.RouteStep = 0;
+            bus.BusDwell = 0f;
+            PlanAvenueLane(bus);
+            return true;
+        }
+
+        private Vector2Int DepotTile(int depot, int gate)
+        {
+            int x = gate / CitySimulation.GridSize, z = gate % CitySimulation.GridSize;
+            BuildingLot lot = _city.GetBuildingLot(depot / CitySimulation.GridSize, depot % CitySimulation.GridSize);
+            return new Vector2Int(Mathf.Clamp(x, lot.MinX, lot.MaxX), Mathf.Clamp(z, lot.MinZ, lot.MaxZ));
+        }
+
+        private int DepotExitHeading(BusDepotConnection depot)
+        {
+            Vector2Int tile = DepotTile(depot.Depot, depot.Gate);
+            int dx = depot.Gate / CitySimulation.GridSize - tile.x;
+            int dz = depot.Gate % CitySimulation.GridSize - tile.y;
+            return dx < 0 ? 0 : dx > 0 ? 1 : dz < 0 ? 2 : 3;
         }
 
         private bool IsSpawnOccupied(Vector2Int cell)
@@ -812,7 +1000,7 @@ namespace XCity
             return false;
         }
 
-        private bool TrySpawn()
+        private bool TrySpawn(bool emergency = false)
         {
             if (_candidates.Count == 0 || _vehicles.Count >= MaxVehicles) return false;
 
@@ -838,16 +1026,18 @@ namespace XCity
                 if (count == 0) continue;
 
                 RoadConnections cargoExits = _city.GetCargoExits(cell.x, cell.y, out int truckShare);
-                bool cargo = cargoExits != RoadConnections.None && _rng.Next(100) < truckShare;
+                bool cargo = !emergency && cargoExits != RoadConnections.None && _rng.Next(100) < truckShare;
                 List<int> route = cargo ? null : PlanTrip(cell);
                 int outDir = cargo ? ChooseCargoExit(cell, -1) :
                     route != null ? route[0] : _dirScratch[_rng.Next(count)];
-                VehicleTemplate tpl = cargo ? VehicleMeshFactory.PickCargoTruck(_rng) :
-                    VehicleMeshFactory.PickForDistrict(_rng, cand.District);
+                VehicleTemplate tpl = emergency ? VehicleMeshFactory.PickEmergency(_rng) :
+                    cargo ? VehicleMeshFactory.PickCargoTruck(_rng) : VehicleMeshFactory.PickOrdinary(_rng, cand.District);
                 var vehicle = new Vehicle
                 {
                     Route = route,
                     CarriesCargo = cargo,
+                    HomeRoad = cell,
+                    LeftToWander = _rng.Next(8, 18),
                     Cell = cell,
                     InDir = SpawnHeading(cell, outDir),
                     OutDir = outDir,
@@ -888,6 +1078,7 @@ namespace XCity
         // Commute from the spawn road to a road beside jobs (shops, industry, services) when one is reachable.
         private List<int> PlanTrip(Vector2Int origin)
         {
+            if (_candidates.Count < 2) return null;
             Vector2Int goal = origin;
             for (int attempt = 0; attempt < 8; attempt++)
             {
@@ -918,6 +1109,8 @@ namespace XCity
                 v.WaitSeconds = 0f;
                 v.SignalTurn = v.SignalApproach = -1;
                 v.BusPassRoad = -1;
+                ReleaseParking(v);
+                if (v.ParkingMotion == CarParkingMotion.PullingIn) v.ParkingMotion = CarParkingMotion.None;
                 v.Route = null; // the road network changed, so the planned route may be cut; wander instead
                 if (v.CarriesCargo) v.OutDir = ChooseCargoExit(v.Cell, v.InDir, VehicleArrival(v));
                 else if (((int)conns & (1 << v.OutDir)) == 0)
@@ -1072,8 +1265,8 @@ namespace XCity
             int turn;
             if (vehicle.BusPath != null)
             {
-                int nextStep = (vehicle.RouteStep + 1) % vehicle.BusPath.Directions.Length;
-                turn = vehicle.BusPath.Directions[nextStep];
+                int nextStep = NextBusStep(vehicle.BusPath, vehicle.RouteStep);
+                turn = nextStep < 0 ? -1 : vehicle.BusPath.Directions[nextStep];
                 bool nextCurb = turn == heading &&
                     (IsBusBoardingHere(vehicle, nextStep) || BoardsBeforeSignal(vehicle, nextStep));
                 bool currentCurb = vehicle.InDir == heading && vehicle.EntryOuter &&
@@ -1174,6 +1367,22 @@ namespace XCity
 
         private void SampleVehicle(Vehicle vehicle, out Vector3 pos, out Vector3 tangent)
         {
+            if (vehicle.ParkingMotion != CarParkingMotion.None)
+            {
+                SampleParkingManeuver(vehicle, out pos, out tangent);
+                return;
+            }
+            if (vehicle.Drive != DepotDrive.None)
+            {
+                Vector3 driveway = BusPose(vehicle.Depot.Depot, vehicle.DepotSlot).Position;
+                ComputeCurve(vehicle, out Vector3 curb, out _, out _);
+                Vector3 drivewayTangent = curb - driveway;
+                CityChunkRenderer.ApplyRoadGrade(_city, vehicle.Cell, _cellSize, ref curb, ref drivewayTangent);
+                bool leaving = vehicle.Drive == DepotDrive.Leaving;
+                pos = Vector3.Lerp(driveway, curb, leaving ? vehicle.DriveProgress : 1f - vehicle.DriveProgress);
+                tangent = leaving ? curb - driveway : driveway - curb;
+                return;
+            }
             if (TryCurvedMotion(vehicle, out var motion))
             {
                 motion.Evaluate(vehicle.T, 0.05f, out pos, out tangent);
@@ -1286,14 +1495,16 @@ namespace XCity
                     if (tpl.HasEmergencyLights) _hasEmergencyVehicles = true;
                 }
 
-                if (_renderVertices.Length != totalVerts)
+                if (_renderVertices.Length < totalVerts)
                 {
-                    _renderVertices = new Vector3[totalVerts];
-                    _renderNormals = new Vector3[totalVerts];
-                    _renderColors = new Color32[totalVerts];
+                    int capacity = Math.Max(totalVerts, _renderVertices.Length + _renderVertices.Length / 2);
+                    _renderVertices = new Vector3[capacity];
+                    _renderNormals = new Vector3[capacity];
+                    _renderColors = new Color32[capacity];
                 }
-                if (_renderTriangles.Length != totalTris)
-                    _renderTriangles = new int[totalTris];
+                if (_renderTriangles.Length < totalTris)
+                    _renderTriangles = new int[Math.Max(totalTris, _renderTriangles.Length + _renderTriangles.Length / 2)];
+                _renderIndexCount = totalTris;
 
                 int vOffset = 0;
                 int tOffset = 0;
@@ -1391,20 +1602,17 @@ namespace XCity
             if (_topologyDirty)
             {
                 _mesh.Clear();
-                _mesh.vertices = _renderVertices;
-                _mesh.normals = _renderNormals;
-                _mesh.colors32 = _renderColors;
-                _mesh.triangles = _renderTriangles;
-                _mesh.bounds = _mapBounds;
+                _mesh.indexFormat = vertCursor > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16;
+            }
+            _mesh.SetVertices(_renderVertices, 0, vertCursor);
+            _mesh.SetNormals(_renderNormals, 0, vertCursor);
+            if (updateColors) _mesh.SetColors(_renderColors, 0, vertCursor);
+            if (_topologyDirty)
+            {
+                _mesh.SetTriangles(_renderTriangles, 0, _renderIndexCount, 0, calculateBounds: false);
                 _topologyDirty = false;
             }
-            else
-            {
-                _mesh.vertices = _renderVertices;
-                _mesh.normals = _renderNormals;
-                if (updateColors) _mesh.colors32 = _renderColors;
-                _mesh.bounds = _mapBounds;
-            }
+            _mesh.bounds = _mapBounds;
         }
 
         private bool IsRoad(int x, int z) =>
@@ -1413,6 +1621,8 @@ namespace XCity
 
         public void Dispose()
         {
+            _city.CellChanged -= OnParkingCellChanged;
+            _parkedRenderer.Dispose();
             if (_mesh != null) UnityEngine.Object.Destroy(_mesh);
             if (_go != null) UnityEngine.Object.Destroy(_go);
         }

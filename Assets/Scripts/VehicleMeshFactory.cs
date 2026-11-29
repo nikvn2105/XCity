@@ -28,6 +28,7 @@ namespace XCity
         public string DisplayName;
         public bool IsFireTruck;
         public bool IsTwoWheeler;
+        public bool CanPark;
         public bool HasTrailer;
         public bool HasEmergencyLights;
         public Color32 StrobeLeftColor;
@@ -105,8 +106,39 @@ namespace XCity
         private static WeightedTemplate[][] _categoryPools;
         private static int[] _categoryWeights;
 
+        private static readonly VehicleTemplate[] ParkedCars = new VehicleTemplate[SedanColors.Length];
+
+        internal static VehicleTemplate ParkedCar(int color)
+        {
+            int index = color % ParkedCars.Length;
+            return ParkedCars[index] ??= BuildSedan(SedanColors[index], false, false);
+        }
+
         private static VehicleTemplate _routeBus;
         internal static VehicleTemplate RouteBus => _routeBus ??= BuildBus(new Color32(34, 161, 166, 255));
+
+        private static VehicleTemplate[] _emergencyFleet;
+
+        internal static VehicleTemplate PickEmergency(System.Random rng)
+        {
+            EnsureBuilt();
+            if (_emergencyFleet == null)
+            {
+                var templates = new List<VehicleTemplate>();
+                foreach (var entry in _pool)
+                    if (entry.Template.HasEmergencyLights) templates.Add(entry.Template);
+                _emergencyFleet = templates.ToArray();
+            }
+            return _emergencyFleet[rng.Next(_emergencyFleet.Length)];
+        }
+
+        internal static VehicleTemplate PickOrdinary(System.Random rng, VehicleCategory district)
+        {
+            VehicleTemplate template;
+            do template = PickForDistrict(rng, district);
+            while (template.HasEmergencyLights);
+            return template;
+        }
 
         public static VehicleTemplate PickRandom(System.Random rng) =>
             PickForDistrict(rng, VehicleCategory.Any);
@@ -276,7 +308,9 @@ namespace XCity
             AddFourWheels(b, tracker, 0.36f, 0.50f, wheelRadius, 0.10f);
 
             VehicleCategory cat = isPolice ? VehicleCategory.Civic : (isTaxi ? VehicleCategory.Commercial : VehicleCategory.Residential);
-            return Bake(b, tracker, 6.0f, wheelRadius, 1.70f, cat, false, false, isPolice, StrobeBlue, StrobeRed);
+            var template = Bake(b, tracker, 6.0f, wheelRadius, 1.70f, cat, false, false, isPolice, StrobeBlue, StrobeRed);
+            template.CanPark = !isPolice;
+            return template;
         }
 
         private static VehicleTemplate BuildPickup(Color32 bodyColor, VehicleCategory category)
@@ -347,7 +381,9 @@ namespace XCity
 
             const float wheelRadius = 0.125f;
             AddFourWheels(b, tracker, 0.38f, 0.56f, wheelRadius, 0.11f);
-            return Bake(b, tracker, 5.8f, wheelRadius, 1.84f, VehicleCategory.Residential, false, false, false, default, default);
+            var template = Bake(b, tracker, 5.8f, wheelRadius, 1.84f, VehicleCategory.Residential, false, false, false, default, default);
+            template.CanPark = true;
+            return template;
         }
 
         private static VehicleTemplate BuildAmbulance()

@@ -60,7 +60,7 @@ Trên Windows, ca thử 89.771 ô đã sử dụng mất khoảng 1,49 giây đ�
 
 ## Triển khai 5d
 
-- Chọn **Công cộng → Ga metro** để đặt ga trên ô trống cạnh đường. Chọn **Tuyến metro**, chạm các ga theo thứ tự rồi xác nhận giá đường hầm. Mỗi tuyến phục vụ hai chiều, dài tối đa 512 ô và có tối đa 12 ga. Thành phố có tối đa 12 tuyến. Hầm đi dưới các ô mặt đất. Mất ga hoặc mất lối vào đường làm tuyến gián đoạn. Save 26 lưu ID và thứ tự ga, rồi dựng lại đường hầm khi tải. Save 25 từ bản thử 5d vẫn tải được.
+- Chọn **Tàu điện ngầm → Ga metro** để đặt ga trên ô trống cạnh đường. Chọn **Tuyến metro**, chạm các ga theo thứ tự rồi xác nhận giá đường hầm. Mỗi tuyến phục vụ hai chiều, dài tối đa 512 ô và có tối đa 12 ga. Thành phố có tối đa 12 tuyến. Hầm đi dưới các ô mặt đất. Mất ga hoặc mất lối vào đường làm tuyến gián đoạn. Save 26 lưu ID và thứ tự ga, rồi dựng lại đường hầm khi tải. Save 25 từ bản thử 5d vẫn tải được.
 - Vùng đi bộ tính theo khoảng cách Manhattan, tối đa 8 ô. Mỗi tuyến chở tối đa 120 khách mỗi lượt. Hai đầu chuyến đi dùng cùng một tuyến. Lớp phủ **Bản đồ → Giao thông công cộng** hiển thị tuyến, khách, trạng thái và ga có tổng lượt lên xuống cao nhất.
 - Giá ga là 1.200, giá hầm là 40 mỗi ô. Vé là 1 mỗi khách. Mỗi tuyến hoạt động chi 120 cộng 2 mỗi ô hầm trong một lượt. Ga không tính thêm việc làm hay phí dịch vụ.
 - Trong kịch bản Metropolis không lắp đèn, so sánh một lượt trên hai bản sao của cùng thành phố ở lượt 4.000. Tuyến 26 ô giữa hai ga (208, 417) và (234, 417) tốn 3.440 để xây, chở 120 khách và thu 120 trên phí vận hành 172. Tải trung bình tại 24 giao lộ đã chọn đi từ 687,54% xuống 567,50%. Tỷ lệ lấp việc tăng từ 86% lên 87% và ngân sách ròng tăng từ 4.558 lên 4.697 trong lượt đo. Đặt `XCITY_REPORT_METRO=1` khi chạy `EconomyReportTests` với console ở mức `detailed` để tái lập. Đây là phép đo mô phỏng một lượt.
@@ -89,3 +89,19 @@ So sánh hai lượt EconomyReportTests Metropolis (.NET Release, thuế 10%, đ
 | Ngân quỹ | $16.874.376 | $16.885.441 |
 
 Giữ mức tăng sức chứa 25%. Tải ở nhóm giao lộ giảm khoảng 20% trong phép đo, nhưng cả nhóm vẫn quá tải. Số liệu lấy từ mô phỏng, chưa bao gồm phép đo FPS hay quan sát hành vi xe trên thiết bị.
+
+
+## Depot xe buýt và bãi đỗ xe
+
+- **Xe buýt → Depot xe buýt** chiếm 2×2 ô, giá 1.200 và bảo trì 20 mỗi lượt. Depot phục vụ tối đa 6 tuyến. Theo thứ tự tạo tuyến, mỗi tuyến nhận depot còn chỗ có đường chạy ngắn nhất đến trạm đầu và có đường cho xe quay về. Các chặng tuân thủ chiều đường và hạn chế rẽ. Xe rời depot để vào vòng tuyến và quay về depot khi xóa tuyến, nếu đường về còn dùng được.
+- Tuyến có vòng hợp lệ nhưng thiếu depot kết nối hoặc hết chỗ hiển thị **Chưa có depot**, không chạy xe, thu vé hay tính chi phí vận hành tuyến. Tuyến mất kết nối giữa các trạm hiển thị **Gián đoạn**. Phí bảo trì depot được tính riêng trong ngân sách công trình.
+- Các tuyến có sẵn trong save từ schema 29 trở xuống dùng depot ảo cho đến lần đầu người chơi xây depot thật. Lưu lại thành phố vẫn giữ quyền dùng depot ảo của các tuyến đó. Tuyến tạo mới luôn cần depot thật. Sau lần xây đầu tiên, phá hoặc hoàn tác depot không làm depot ảo hoạt động lại.
+- **Đường → Bãi đỗ xe** chiếm 2×2 ô, giá 400 và bảo trì 4 mỗi lượt. Phạm vi là 6 ô theo khoảng cách Manhattan tính từ ô gần nhất của bãi. Chuyến ô tô tới điểm làm việc thương mại hoặc văn phòng trong vùng tạo 85% tải giao thông thường trong mô phỏng 5a. Ô thương mại được tăng 5% hệ số thuế. Mỗi ô chỉ nhận một lần hai hiệu ứng này, kể cả khi nhiều bãi cùng phủ tới. Số xe đỗ hiển thị tăng theo tỷ lệ lấp việc của khu thương mại và văn phòng trong phạm vi.
+- Save schema 30 lưu hai loại công trình bằng ô neo và kích thước. Khi tải, thành phố dựng lại ô phụ, vùng phục vụ của bãi đỗ và phân công depot theo đường hiện có.
+
+## Phố đêm và xe đỗ
+
+- Mật độ xe và người trên màn hình dùng giờ trên đồng hồ game. Một ngày dài 20 phút thực ở tốc độ 1× và 70% thời gian dành cho ban ngày. Xe thường ở mức 15% từ 23:00 đến 05:00, tăng từ 15% lên 100% trong khoảng 05:00–07:00, lên 125% giờ đi làm, về 90% giữa ngày và đạt 130% lúc tan tầm. Từ 19:00 đến 23:00 mật độ giảm từ 80% xuống 15%. Các mốc chuyển tiếp có đoạn nội suy mượt. Từ 22:00 đến 05:00, người đi bộ ở mức 15%, ưu tiên đường gần cửa hàng, chợ đêm và trạm buýt hoặc metro. Chuyến đang chạy hay đang đi bộ có thể đi tới nơi trước khi mật độ giảm hẳn. Metro và xe khẩn cấp có lịch riêng.
+- Sau 19:00, xe con đi hết chuyến rồi tìm chỗ đỗ trong phạm vi 8 ô theo khoảng cách Manhattan từ một nhà đã phát triển gần điểm xuất phát hoặc điểm cuối. Xe ưu tiên bãi đỗ có chỗ trống và có đường tới, sau đó mới chọn lề đường. Một bãi 2×2 có 16 chỗ. Một ô đường thẳng có tối đa hai xe mỗi chiều. Lề bị loại khi ở đại lộ, phố đi bộ, vịnh xe buýt, vạch qua đường, giao lộ, cầu hoặc đường cong.
+- Xe đỗ ban đêm được gộp theo chunk, với tổng giới hạn hiển thị khoảng 400 xe. Chunk bãi và lề được dựng lại khi có lượt vào, lượt ra hoặc khi địa hình và chỗ đỗ thay đổi. Từ 05:00 đến 09:00 xe có các đợt rời chỗ cách nhau 15 phút game. Trong mỗi đợt, các xe trong tầm nhìn nhập làn lần lượt khi đường trống. Trong ngày, lượng xe đỗ trước khu thương mại và văn phòng phản ánh tỷ lệ lấp việc. Mục **Xe đỗ ban đêm** trong Cài đặt mặc định bật và tự tắt khi chọn đồ họa **Thấp**.
+- Khoảng 22:30, xe buýt ở tuyến có depot thật đi hết vòng rồi về đỗ trong nhà xe có đèn. Xe của tuyến dùng depot ảo kết thúc ở trạm cuối. Từ 05:00, xe rời depot hoặc xuất hiện lại cách nhau khoảng 2,5 giây ở tốc độ 1×. Những thay đổi trên chỉ áp dụng cho hình ảnh. Giao thông 5a, khách đi xe, giá vé và chi phí vẫn tính theo mức trung bình cả ngày.

@@ -117,8 +117,9 @@ namespace XCity.Tests
             Assert.Equal(0, restored.EducationAt(x, z));
 
             snapshot.schemaVersion = 28;
-            Assert.True(CitySimulation.TryRestore(snapshot, out var previous));
-            Assert.Equal(1, previous.EducationAt(x, z));
+            Assert.True(CitySimulation.TryRestore(snapshot, out var educationSave));
+            Assert.Equal(1, educationSave.EducationAt(x, z));
+            Assert.False(educationSave.GetCell(x, z).HasBuildingLot);
 
             snapshot.schemaVersion = 27;
             Assert.True(CitySimulation.TryRestore(snapshot, out var old));
