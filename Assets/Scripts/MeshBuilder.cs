@@ -380,6 +380,13 @@ namespace XCity
             AddQuad(b11, b10, t10, t11, Vector3.right, wallColor);
         }
 
+        internal void SetVertexColor(int start, int count, Color32 color)
+        {
+            for (int i = start; i < start + count; i++) _colors[i] = color;
+        }
+
+        internal void ApplyColors(Mesh mesh) => mesh.SetColors(_colors);
+
         public void ApplyTo(Mesh mesh)
         {
             mesh.Clear();

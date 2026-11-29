@@ -123,7 +123,7 @@ namespace XCity.Tests
             }
             var options = new JsonSerializerOptions { IncludeFields = true };
             var saved = JsonSerializer.Deserialize<CitySnapshot>(JsonSerializer.Serialize(city.CreateSnapshot(), options), options);
-            Assert.Equal(20, saved.schemaVersion);
+            Assert.Equal(CitySimulation.CurrentSchemaVersion, saved.schemaVersion);
             Assert.True(CitySimulation.TryRestore(saved, out var restored));
             Assert.Equal(saved.cells.Select(cell => cell.Model), restored.CreateSnapshot().cells.Select(cell => cell.Model));
             saved.schemaVersion = 19;

@@ -263,6 +263,12 @@ namespace XCity
         public const string WaterSupply = "Nước";
         public const string Happiness = "Hài lòng";
         public const string Traffic = "Giao thông";
+        public const string TrafficLight = "Đèn giao thông";
+        public const string TrafficLightHint = "Chạm ngã tư hoặc ngã ba để lắp hay tháo đèn";
+        public const string TrafficLightNeedsJunction = "Cần ô giao lộ có ít nhất 3 nhánh";
+        public const string TrafficLightNeedsMoney = "Không đủ tiền lắp đèn giao thông";
+        public const string TrafficLightInstalled = "Đã lắp đèn giao thông";
+        public const string TrafficLightRemoved = "Đã tháo đèn giao thông";
         public const string BusStop = "Trạm xe buýt";
         public const string BusTransit = "Xe buýt";
         public const string BusRoutes = "Tuyến xe buýt";

@@ -107,6 +107,7 @@ namespace XCity
                 case BuildTool.Pan: return option.Name == UiText.View ? UiIcon.Pointer : UiIcon.Close;
                 case BuildTool.Road:
                 case BuildTool.Bridge: return UiIcon.Road;
+                case BuildTool.TrafficLight:
                 case BuildTool.BusRoute: return UiIcon.Road;
                 case BuildTool.PowerPlant: return UiIcon.Bolt;
                 case BuildTool.Bulldoze: return UiIcon.Delete;
@@ -149,7 +150,8 @@ namespace XCity
                 Category(UiText.Road, UiIcon.Road, UiTheme.RoadGray,
                     RoadOption(RoadType.Street), RoadOption(RoadType.Avenue),
                     RoadOption(RoadType.OneWay), RoadOption(RoadType.Boulevard),
-                    new BuildOption(UiText.Bridge, BuildTool.Bridge)),
+                    new BuildOption(UiText.Bridge, BuildTool.Bridge),
+                    new BuildOption(UiText.TrafficLight, BuildTool.TrafficLight)),
                 Category(UiText.Residential, UiIcon.Home, UiTheme.Residential,
                     ModelOption(BuildTool.Residential, BuildingModel.RowHouse),
                     ModelOption(BuildTool.Residential, BuildingModel.Villa),
@@ -349,6 +351,7 @@ namespace XCity
         {
             if (isMap) return "";
             if (option.Tool == BuildTool.BusRoute) return UiText.BusRouteHint;
+            if (option.Tool == BuildTool.TrafficLight) return UiText.Price(CitySimulation.TrafficLightCost, false);
             if (option.Model == BuildingModel.BusStop)
                 return UiText.Price(CitySimulation.BusStopCost, false) + "\n" + UiText.Radius(CitySimulation.BusCatchment);
             if (IsTerraformAction(option.Tool)) return UiText.TerraformPrice(CitySimulation.TerraformCostPerLevel);

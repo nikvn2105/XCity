@@ -83,7 +83,7 @@ namespace XCity.Tests
             CheckRoute(route.Path);
 
             var save = city.CreateSnapshot();
-            Assert.Equal(20, save.schemaVersion);
+            Assert.Equal(CitySimulation.CurrentSchemaVersion, save.schemaVersion);
             Assert.True(CitySimulation.TryRestore(save, out var restored));
             CheckRoute(Assert.Single(restored.BusRoutes).Path);
 

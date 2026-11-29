@@ -139,6 +139,13 @@ namespace XCity
 
         private int _renderedTerrainVersion;
 
+        internal bool HasPedestrianInSignal(int anchor)
+        {
+            foreach (var citizen in _citizens)
+                if (_city.TrafficLightAnchor(citizen.Cell.x, citizen.Cell.y) == anchor) return true;
+            return false;
+        }
+
         public void Update(float dt)
         {
             bool terrainChanged = _renderedTerrainVersion != _city.TerrainVersion;
@@ -190,10 +197,16 @@ namespace XCity
                     continue;
                 }
 
-                c.Phase += dt * c.Template.StrideFreq;
                 float length = CitizenPathLength(c);
                 bool hasCurve = _city.SegmentAt(c.Cell.x, c.Cell.y) != 0;
-                c.T += c.Template.WalkSpeed * dt / Mathf.Max(length, 0.1f);
+                float stride = c.Template.WalkSpeed * dt / Mathf.Max(length, 0.1f);
+                Vector2Int next = c.Cell + Dir2D[c.OutDir];
+                int signal = _city.TrafficLightAnchor(next.x, next.y);
+                if (signal >= 0 && _city.TrafficLightAnchor(c.Cell.x, c.Cell.y) != signal &&
+                    !TrafficLightRules.CanWalk(TrafficLightRules.PhaseAt(signal, _city.SignalClock), c.OutDir))
+                    stride = Mathf.Min(stride, Mathf.Max(0f, TrafficLightRules.StopProgress - c.T));
+                if (stride > 0f) c.Phase += dt * c.Template.StrideFreq;
+                c.T += stride;
 
                 if (c.T >= 1f)
                 {
@@ -218,7 +231,8 @@ namespace XCity
                     c.OutDir = c.Route != null ? c.Route[c.RouteStep] : ChooseOutDir(c.Cell.x, c.Cell.y, c.InDir);
                     if (hasCurve || _city.SegmentAt(c.Cell.x, c.Cell.y) != 0)
                         c.T = Mathf.Min(1f, c.T * length / CitizenPathLength(c));
-                    if (_rng.Next(100) < 12 && TryPickAdjacentBuildingYaw(c.Cell.x, c.Cell.y, out float yaw))
+                    if (_rng.Next(100) < 12 && _city.TrafficLightAnchor(c.Cell.x, c.Cell.y) < 0 &&
+                        TryPickAdjacentBuildingYaw(c.Cell.x, c.Cell.y, out float yaw))
                     {
                         c.PauseTimer = 2.0f + (float)_rng.NextDouble() * 1.8f;
                         c.PauseYaw = yaw;
@@ -276,6 +290,7 @@ namespace XCity
             if (_candidates.Count == 0 || _citizens.Count >= MaxCitizens) return false;
 
             CandidateCell candidate = _candidates[_rng.Next(_candidates.Count)];
+            if (_city.TrafficLightAnchor(candidate.Cell.x, candidate.Cell.y) >= 0) return false;
             RoadConnections conns = _city.Roads.GetConnections(candidate.Cell.x, candidate.Cell.y);
             int count = 0;
             for (int d = 0; d < 4; d++)

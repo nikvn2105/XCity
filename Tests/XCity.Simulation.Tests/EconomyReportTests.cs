@@ -29,7 +29,9 @@ namespace XCity.Tests
         [InlineData(Scenario.Growth, 13)]
         [InlineData(Scenario.Growth, 16)]
         [InlineData(Scenario.Metropolis)]
-        public void ReportEconomyOverTwoThousandTurns(Scenario scenario, int taxRate = CitySimulation.DefaultTaxRate)
+        [InlineData(Scenario.Metropolis, CitySimulation.DefaultTaxRate, true)]
+        public void ReportEconomyOverTwoThousandTurns(Scenario scenario, int taxRate = CitySimulation.DefaultTaxRate,
+            bool signals = false)
         {
             bool metropolis = scenario == Scenario.Metropolis;
             // The metropolis runs on a 40 x 30 street grid (2,400 lots, 9 shore lots) to reach ~10,000 people.
@@ -37,7 +39,7 @@ namespace XCity.Tests
             int turns = metropolis ? 4000 : Turns;
             foreach (TaxZone zone in new[] { TaxZone.Residential, TaxZone.Commercial, TaxZone.Industrial })
                 plan.City.SetTaxRate(zone, taxRate);
-            _output.WriteLine($"Scenario {scenario}, tax {taxRate}%");
+            _output.WriteLine($"Scenario {scenario}, tax {taxRate}%, signals {signals}");
             CitySimulation city = plan.City;
             var unlockedAt = new Dictionary<int, int>();
             var servicePacks = new HashSet<int>();
@@ -78,8 +80,24 @@ namespace XCity.Tests
 
             _output.WriteLine("| Lượt | Tick thực tế | Tiền | Ròng/tick | Dân | Việc | Hạnh phúc | R | C | I |");
             _output.WriteLine("|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+            int[] busiestJunctions = Array.Empty<int>();
+            int signalCapex = 0;
             for (int turn = 1; turn <= turns; turn++)
             {
+                if (metropolis && turn == 1250 && !city.IsBankrupt)
+                {
+                    busiestJunctions = city.OccupiedIndices
+                        .Where(i => city.QuoteTrafficLight(i / CitySimulation.GridSize, i % CitySimulation.GridSize) == SignalQuote.Install)
+                        .OrderByDescending(i => city.GetTrafficLoad(i / CitySimulation.GridSize, i % CitySimulation.GridSize))
+                        .ThenBy(i => i).Take(24).ToArray();
+                    Assert.Equal(24, busiestJunctions.Length);
+                    if (signals)
+                    {
+                        foreach (int i in busiestJunctions)
+                            Assert.True(city.TryToggleTrafficLight(i / CitySimulation.GridSize, i % CitySimulation.GridSize));
+                        signalCapex = busiestJunctions.Length * CitySimulation.TrafficLightCost;
+                    }
+                }
                 if (scenario == Scenario.EarlyServices && !city.IsBankrupt)
                 {
                     BuildAvailableServices(plan, servicePacks);
@@ -154,7 +172,16 @@ namespace XCity.Tests
 
             Assert.Equal((long)(bankruptcy ?? turns), city.TickCount);
             Assert.Equal(0, city.UnpoweredZones);
-            Assert.Equal(startingCash + operatingResult - plan.Capex.Sum(), (long)city.Money);
+            Assert.Equal(startingCash + operatingResult - plan.Capex.Sum() - signalCapex, (long)city.Money);
+            if (metropolis)
+            {
+                Assert.True(city.LastNetIncome > 0);
+                int[] loads = busiestJunctions.Select(i => city.GetTrafficLoad(i / CitySimulation.GridSize,
+                    i % CitySimulation.GridSize)).ToArray();
+                _output.WriteLine($"Signal comparison: {loads.Length} junctions, {signalCapex} capex, " +
+                    $"mean load {loads.Average():F2}%, congested {loads.Count(load => load > 100)}, " +
+                    $"net {city.LastNetIncome}, population {city.Population}, cash {city.Money}.");
+            }
             var upkeep = plan.Upkeep();
             Assert.Equal(city.LastBudget.Income - upkeep.Road - upkeep.Power - upkeep.Services - upkeep.Water -
                 city.LastBudget.Admin - city.LastBudget.BusOperations, city.LastNetIncome);

@@ -215,6 +215,7 @@ namespace XCity
         public bool sandbox;
         public BusRouteData[] busRoutes;
         public int nextBusRouteId;
+        public int[] trafficLights;
     }
 
     public sealed partial class CitySimulation
@@ -253,7 +254,7 @@ namespace XCity
         internal const float PowerPlantHeight = 3.2f;
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
-        internal const int CurrentSchemaVersion = 20;
+        internal const int CurrentSchemaVersion = 21;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -286,6 +287,8 @@ namespace XCity
             public List<(int X, int Z, byte Tier)> Terrain;
             public List<RoadSegment> Segments;
             public int Spent;
+            public List<int> Lights, DroppedLights;
+            public bool InstalledLights;
         }
 
         public bool CanUndoBuild => _undoSteps.Count > 0;
@@ -353,6 +356,7 @@ namespace XCity
             if (BuildingCatalog.IsPublicService(type) && current.Model != BuildingModel.BusStop) _serviceCells.Add(index);
             else _serviceCells.Remove(index);
             TrackBusAccess(type, previous, current);
+            TrackSignalRoad(x, z, type);
             TrackLandValueCell(x, z, previous, current);
             TrackGarbageCell(index, previous, current);
             bool consumes = UsesPower(type) && !ParkCatalog.IsPark(current.Model) &&
@@ -453,10 +457,14 @@ namespace XCity
         }
 
         private void PushUndo(List<(int X, int Z, CityCell Cell)> cells, int spent,
-            List<(int X, int Z, byte Tier)> terrain = null)
+            List<(int X, int Z, byte Tier)> terrain = null, List<int> lights = null, bool installedLights = false)
         {
             if (_undoSteps.Count == MaxUndoSteps) _undoSteps.RemoveAt(0);
-            _undoSteps.Add(new UndoStep { Cells = cells, Spent = spent, Terrain = terrain, Segments = TakeDroppedSegments() });
+            _undoSteps.Add(new UndoStep
+            {
+                Cells = cells, Spent = spent, Terrain = terrain, Segments = TakeDroppedSegments(),
+                Lights = lights, InstalledLights = installedLights, DroppedLights = TakeDroppedLights()
+            });
         }
 
         // Steps are undone newest first, so each restored cell is exactly the state that step replaced.
@@ -487,6 +495,8 @@ namespace XCity
 
             Money += step.Spent;
             RestoreDroppedSegments(step.Segments);
+            UndoTrafficLights(step);
+            TakeDroppedLights();
             foreach (var entry in step.Cells)
                 CellChanged?.Invoke(entry.X, entry.Z);
             return true;
@@ -744,6 +754,7 @@ namespace XCity
             WriteTerrainEdits(snapshot);
             WriteRoadSegments(snapshot);
             WriteBusRoutes(snapshot);
+            WriteTrafficLights(snapshot);
             return snapshot;
         }
 
@@ -832,6 +843,7 @@ namespace XCity
                 restored.RestoreBudget(snapshot);
                 restored.RestoreRoadSegments(snapshot);
                 if (!restored.RestoreBusRoutes(snapshot)) return false;
+                if (!restored.RestoreTrafficLights(snapshot)) return false;
                 restored.RecalculateEconomy();
                 city = restored;
                 return true;

@@ -194,6 +194,7 @@ namespace XCity
             private readonly int[] _localParent = new int[GridSize * GridSize];
             private readonly RoadConnections[] _exits = new RoadConnections[GridSize * GridSize];
             private readonly byte[] _capacity = new byte[GridSize * GridSize];
+            private readonly byte[] _signalDelay = new byte[GridSize * GridSize];
             private readonly int[] _localRoads = new int[TrafficClusterSize * TrafficClusterSize];
             private readonly int[] _firstFlow = new int[GridSize * GridSize];
             private readonly List<int> _loadedRoads = new List<int>();
@@ -254,7 +255,9 @@ namespace XCity
                     int road = _roads.Current;
                     int x = road / GridSize, z = road % GridSize;
                     _exits[road] = _city.Roads.GetVehicleExits(x, z);
-                    _capacity[road] = (byte)RoadCatalog.Capacity(_city._cells[x, z].RoadType);
+                    bool signaled = _city.TrafficLightAnchor(x, z) >= 0;
+                    _capacity[road] = TrafficLightRules.CapacityUnits(RoadCatalog.Capacity(_city._cells[x, z].RoadType), signaled);
+                    _signalDelay[road] = signaled ? (byte)TrafficLightRules.WaitDecitiles(x, z) : (byte)0;
                     budget--;
                 }
                 return _roadsCopied;
@@ -496,12 +499,13 @@ namespace XCity
 
             private int TravelCost(int road)
             {
-                if (_pass == 0) return RoadStepCost;
+                int baseCost = RoadStepCost + _signalDelay[road];
+                if (_pass == 0) return baseCost;
                 int excess = Math.Max(0, PercentLoad(road, _firstFlow[road]) - JammedRoadLoad);
-                return RoadStepCost + Math.Min(30, (excess + 9) / 10);
+                return baseCost + Math.Min(30, (excess + 9) / 10);
             }
 
-            private int PercentLoad(int road, int flow) => (int)(flow * 100L / (CommuteWaves * _capacity[road]));
+            private int PercentLoad(int road, int flow) => (int)(flow * 400L / (CommuteWaves * _capacity[road]));
 
             private void AddFlow(int road, int count)
             {
