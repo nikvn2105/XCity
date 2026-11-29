@@ -150,9 +150,9 @@ namespace XCity
                 _corners[cx * (Size + 1) + cz] = MapGenerator.SurfaceCorner(_tiers, _water, cx, cz);
         }
 
-        internal static float SlopeRiseAfterEdit(int x, int z, int changedIndex, byte tier, IReadOnlyDictionary<int, byte> planned)
+        internal static TerrainPatch SurfaceAfterEdit(int x, int z, int changedIndex, byte tier, IReadOnlyDictionary<int, byte> planned)
         {
-            return new TerrainPatch(Corner(x, z), Corner(x + 1, z), Corner(x, z + 1), Corner(x + 1, z + 1)).Rise;
+            return new TerrainPatch(Corner(x, z), Corner(x + 1, z), Corner(x, z + 1), Corner(x + 1, z + 1));
 
             float Corner(int cx, int cz) => MapGenerator.SurfaceCorner(_tiers, _water, cx, cz, changedIndex, tier, planned);
         }

@@ -407,6 +407,17 @@ namespace XCity
             mesh.RecalculateBounds();
         }
 
+        internal void StretchHorizontal(int start, Vector3 center, float width, float depth)
+        {
+            for (int i = start; i < _vertices.Count; i++)
+            {
+                Vector3 local = _vertices[i] - center;
+                _vertices[i] = center + new Vector3(local.x * width, local.y, local.z * depth);
+                Vector3 normal = _normals[i];
+                _normals[i] = new Vector3(normal.x / width, normal.y, normal.z / depth).normalized;
+            }
+        }
+
         internal void FitRoadFacing(int start, Vector3 center, int quarterTurns, RoadPoint facing, float lotHalf)
         {
             Vector3 original = quarterTurns switch

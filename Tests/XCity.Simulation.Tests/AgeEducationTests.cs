@@ -102,7 +102,7 @@ namespace XCity.Tests
             var city = Setup(out int x, out int z, school: BuildingModel.HighSchool);
             city.Tick();
             var snapshot = city.CreateSnapshot();
-            Assert.Equal(28, snapshot.schemaVersion);
+            Assert.Equal(29, snapshot.schemaVersion);
             var entry = Assert.Single(snapshot.homeEducation);
             Assert.Equal(CitySimulation.CellIndex(x, z), entry.index);
             Assert.Equal(1, entry.level);
@@ -115,6 +115,11 @@ namespace XCity.Tests
             Assert.True(restored.TrySetCell(x, z, CellType.Empty));
             Assert.True(restored.TrySetCell(x, z, CellType.Residential, BuildingModel.RowHouse));
             Assert.Equal(0, restored.EducationAt(x, z));
+
+            snapshot.schemaVersion = 28;
+            Assert.True(CitySimulation.TryRestore(snapshot, out var educationSave));
+            Assert.Equal(1, educationSave.EducationAt(x, z));
+            Assert.False(educationSave.GetCell(x, z).HasBuildingLot);
 
             snapshot.schemaVersion = 27;
             Assert.True(CitySimulation.TryRestore(snapshot, out var old));
