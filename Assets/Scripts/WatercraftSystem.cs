@@ -45,6 +45,7 @@ namespace XCity
 
         private sealed class Vessel
         {
+            public int Id; // stable handle for camera follow; list indices shift when vessels leave
             public Vector3 Start;
             public Vector3 End;
             public Vector3 Position;
@@ -166,11 +167,15 @@ namespace XCity
             return index >= 0;
         }
 
-        public bool TryGetVesselFocus(int index, out Vector3 worldPos, out string displayName)
+        private int _nextVesselId;
+
+        public int VesselIdAt(int index) => index >= 0 && index < _vessels.Count ? _vessels[index].Id : 0;
+
+        public bool TryGetVesselFocus(int id, out Vector3 worldPos, out string displayName)
         {
-            if (index >= 0 && index < _vessels.Count)
+            foreach (Vessel v in _vessels)
             {
-                Vessel v = _vessels[index];
+                if (v.Id != id) continue;
                 worldPos = new Vector3(v.Position.x, WaterY + 0.6f, v.Position.z);
                 displayName = v.Template.DisplayName;
                 return true;
@@ -362,6 +367,7 @@ namespace XCity
                 if (dir.sqrMagnitude > 0.01f)
                     v.Yaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
 
+                v.Id = ++_nextVesselId;
                 _vessels.Add(v);
                 _topologyDirty = true;
             }
