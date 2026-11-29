@@ -48,6 +48,7 @@ namespace XCity
 
         private sealed class Vehicle
         {
+            public int Id; // stable handle for camera follow; list indices shift when vehicles despawn
             public Vector2Int Cell;
             public int InDir;
             public bool EnteredThroughMedian;
@@ -131,18 +132,25 @@ namespace XCity
             return index >= 0;
         }
 
-        public bool TryGetVehicleFocus(int index, out Vector3 worldPos, out string displayName)
+        private int _nextVehicleId;
+
+        /// <summary>Stable id of the vehicle at this list index, for following it while others come and go.</summary>
+        public int VehicleIdAt(int index) => index >= 0 && index < _vehicles.Count ? _vehicles[index].Id : 0;
+
+        public bool TryGetVehicleFocus(int id, out Vector3 worldPos, out string displayName)
         {
-            if (index >= 0 && index < _vehicles.Count)
+            for (int i = 0; i < _vehicles.Count; i++)
             {
-                worldPos = ComputeWorldPos(_vehicles[index]);
-                displayName = _vehicles[index].Template.DisplayName;
+                if (_vehicles[i].Id != id) continue;
+                worldPos = ComputeWorldPos(_vehicles[i]);
+                displayName = _vehicles[i].Template.DisplayName;
                 return true;
             }
             worldPos = default;
             displayName = null;
             return false;
         }
+
 
         private Vector3 ComputeWorldPos(Vehicle v)
         {
@@ -716,6 +724,7 @@ namespace XCity
                     Template = template
                 };
                 PlanAvenueLane(bus);
+                bus.Id = ++_nextVehicleId;
                 _vehicles.Add(bus);
                 _routeVehicles.Add(route.Id, bus);
                 _topologyDirty = true;
@@ -787,6 +796,7 @@ namespace XCity
                 };
                 vehicle.EntryOuter = vehicle.Phase >= Mathf.PI;
                 PlanAvenueLane(vehicle);
+                vehicle.Id = ++_nextVehicleId;
                 _vehicles.Add(vehicle);
                 _topologyDirty = true;
                 return true;
