@@ -57,3 +57,20 @@ Trên Windows, ca thử 89.771 ô đã sử dụng mất khoảng 1,49 giây đ�
 - Mỗi trạm dùng lối vào đường theo thứ tự ưu tiên ổn định của lưới. Tuyến tuân thủ lối ra có hướng, kể cả đường một chiều và cầu. Phá trạm hoặc cắt đường có thể làm tuyến gián đoạn. Tuyến được tính lại khi kết nối được khôi phục. Save 19 lưu ID và thứ tự trạm, rồi dựng lại lộ trình khi nạp. Save 18 trở xuống bắt đầu với danh sách tuyến trống.
 - Hai đầu chuyến đi phải nằm trong bán kính 5 ô theo khoảng cách Manhattan và dùng được cùng một tuyến. Mỗi vòng tính của 5a gán chuyến theo chi phí đường và chi phí đi bộ, đợi, đi xe. Một tuyến nhận tối đa 24 lượt khách mỗi lượt mô phỏng. Xe buýt vẫn chiếm chỗ trên đường khi chạy rỗng. Dữ liệu khách và tải đường công bố cùng nhau.
 - Trạm giá 150. Tuyến hoạt động chi 36 mỗi lượt và thu 1 cho mỗi khách. Tuyến đầy thu lại 24/36, khoảng 67% chi phí. Thu vé và chi vận hành hiển thị riêng trong ngân sách và bảng tuyến. Tuyến gián đoạn tạm ngừng cả thu lẫn chi.
+
+## Đèn giao thông · bước 3 của công cụ đường
+
+Ô có đèn tăng sức chứa **25%**. Sức chứa được tính theo phần tư để giữ nguyên phép làm tròn trên đường thường. Giá qua ô tăng **10% hoặc 20%** theo chẵn lẻ tọa độ, trung bình **15%**, để giữ độ phân giải chi phí hiện có. Nhánh main tại commit 956ba54 chưa tính khoản phạt riêng cho góc ngã tư trong định tuyến 5a. Phạt do quá sức chứa vẫn áp dụng theo tải sau khi tính sức chứa mới.
+
+So sánh hai lượt EconomyReportTests Metropolis (.NET Release, thuế 10%, đến lượt 4.000). Chọn cùng 24 giao lộ có tải cao nhất ở đầu lượt 1.250. Chỉ lượt có đèn chi $2.880 để lắp ở các ô này.
+
+| Chỉ số ở lượt 4.000 | Không lắp đèn | Lắp 24 cụm |
+|---|---:|---:|
+| Tải trung bình ở 24 giao lộ đã chọn | 687,54% | 549,33% |
+| Số giao lộ đã chọn còn quá tải | 24 | 24 |
+| Dân số | 16.332 | 16.332 |
+| Tỷ lệ lấp việc | 86% | 86% |
+| Thu nhập ròng mỗi lượt | $4.558 | $4.563 |
+| Ngân quỹ | $16.874.376 | $16.885.441 |
+
+Giữ mức tăng sức chứa 25%. Tải ở nhóm giao lộ giảm khoảng 20% trong phép đo, nhưng cả nhóm vẫn quá tải. Số liệu lấy từ mô phỏng, chưa bao gồm phép đo FPS hay quan sát hành vi xe trên thiết bị.

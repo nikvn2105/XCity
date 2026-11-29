@@ -21,7 +21,8 @@ namespace XCity
         RaiseTerrain,
         LowerTerrain,
         LevelTerrain,
-        BusRoute
+        BusRoute,
+        TrafficLight
     }
 
     public partial class XCityBootstrap : MonoBehaviour
@@ -198,6 +199,7 @@ namespace XCity
             _helicopters = new HelicopterSystem(_city, CellSize, _vertexColorMat, transform);
             _watercraft = new WatercraftSystem(_city, CellSize, _vertexColorMat, transform);
             _citizens = new CitizenSystem(_city, CellSize, _vertexColorMat, transform);
+            _vehicles.SignalPedestrians = _citizens;
             SetupUXSystems();
         }
 
@@ -516,7 +518,7 @@ namespace XCity
                     UpdateBridgePreview(bank);
                 }
             }
-            else if (_activeTool != BuildTool.Pan && _activeTool != BuildTool.BusRoute && TryGetCell(position, out var cell))
+            else if (_activeTool is not (BuildTool.Pan or BuildTool.BusRoute or BuildTool.TrafficLight) && TryGetCell(position, out var cell))
                 AddStrokeSample(cell);
         }
 
@@ -530,7 +532,7 @@ namespace XCity
             }
 
             if (UsingCurveRoadTool) UpdateCurvePreview(position);
-            else if (_activeTool == BuildTool.Pan || _activeTool == BuildTool.BusRoute)
+            else if (_activeTool is BuildTool.Pan or BuildTool.BusRoute or BuildTool.TrafficLight)
             {
                 if (!_panMoved && !IsPanMovement(position)) return;
                 _panMoved = true;
@@ -560,6 +562,14 @@ namespace XCity
 
         private void EndGesture(Vector2 position)
         {
+            if (_activeTool == BuildTool.TrafficLight)
+            {
+                if (_isDragging && !_panMoved && !IsPanMovement(position) && !IsPointerOverUI(position) &&
+                    TryGetCell(position, out var signalCell)) ToggleTrafficLight(signalCell);
+                CancelGesture();
+                return;
+            }
+
             if (_activeTool == BuildTool.BusRoute)
             {
                 if (_isDragging && !_panMoved && !IsPanMovement(position) && !IsPointerOverUI(position) &&
@@ -925,7 +935,8 @@ namespace XCity
 
         private bool BlocksBuildingOnSlope =>
             _activeTool != BuildTool.Pan && _activeTool != BuildTool.Road &&
-            _activeTool != BuildTool.Bridge && _activeTool != BuildTool.Bulldoze && !IsTerraformAction(_activeTool);
+            _activeTool != BuildTool.Bridge && _activeTool != BuildTool.Bulldoze &&
+            _activeTool != BuildTool.TrafficLight && !IsTerraformAction(_activeTool);
 
         private bool IsSteepLot(Vector2Int cell) => WorldTerrain.IsLand(cell.x, cell.y) &&
             !CitySimulation.IsBuildable(cell.x, cell.y, StrokeType);
@@ -1227,6 +1238,8 @@ namespace XCity
 
         private void LateUpdate()
         {
+            _city.SignalClock = _city.TickCount * (double)TickInterval + _simTimer;
+            UpdateTrafficLightVisuals();
             RefreshSceneDetail(2);
             _cityRenderer.RebuildDirtyChunks(1);
             if (MainMenuOpen)
@@ -1261,6 +1274,7 @@ namespace XCity
             _city?.CancelTrafficWork();
             foreach (Mesh guide in _roadGuideMeshes)
                 if (guide != null) Destroy(guide);
+            _trafficLightRenderer?.Dispose();
             _cityRenderer?.Dispose();
             _construction?.Dispose();
             _industrialSmoke?.Dispose();
@@ -1574,6 +1588,7 @@ namespace XCity
                     BuildTool.Pan => GetInspectionHint(),
                     BuildTool.Road => RoadHint,
                     BuildTool.Bridge => GetBridgeHint(),
+                    BuildTool.TrafficLight => UiText.TrafficLightHint,
                     BuildTool.BusRoute => UiText.BusRouteHint,
                     BuildTool.RaiseTerrain or BuildTool.LowerTerrain => UiText.TerraformHint,
                     BuildTool.LevelTerrain => UiText.LevelTerrainHint,
