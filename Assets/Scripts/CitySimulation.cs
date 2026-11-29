@@ -217,6 +217,8 @@ namespace XCity
         public int nextBusRouteId;
         public int[] trafficLights;
         public SavedRoadEdit[] roadEdits, signalSplits;
+        public DistrictData[] districts;
+        public DistrictTile[] districtTiles;
     }
 
     public sealed partial class CitySimulation
@@ -255,7 +257,7 @@ namespace XCity
         internal const float PowerPlantHeight = 3.2f;
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
-        internal const int CurrentSchemaVersion = 22;
+        internal const int CurrentSchemaVersion = 23;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -291,6 +293,7 @@ namespace XCity
             public List<int> Lights, DroppedLights;
             public bool InstalledLights;
             public List<SavedRoadEdit> RoadEdits, SignalSplits;
+            public List<DistrictTile> DistrictTiles;
         }
 
         public bool CanUndoBuild => _undoSteps.Count > 0;
@@ -480,10 +483,18 @@ namespace XCity
         // Growth from later ticks is discarded with it; the money spent on the step is refunded in full.
         public bool TryUndoBuild()
         {
-            if (_undoSteps.Count == 0 || IsBankrupt) return false;
+            if (_undoSteps.Count == 0) return false;
 
             UndoStep step = _undoSteps[_undoSteps.Count - 1];
+            if (IsBankrupt && step.DistrictTiles == null) return false;
             _undoSteps.RemoveAt(_undoSteps.Count - 1);
+            if (step.DistrictTiles != null)
+            {
+                foreach (var tile in step.DistrictTiles)
+                    SetDistrictTile(tile.index, tile.districtId);
+                DistrictVersion++;
+                return true;
+            }
             if (step.Terrain != null)
             {
                 foreach (var (x, z, tier) in step.Terrain) SetTerrainTier(x, z, tier);
@@ -766,6 +777,7 @@ namespace XCity
             WriteBusRoutes(snapshot);
             WriteTrafficLights(snapshot);
             WriteRoadEdits(snapshot);
+            WriteDistricts(snapshot);
             return snapshot;
         }
 
@@ -855,7 +867,7 @@ namespace XCity
                 restored.RestoreRoadSegments(snapshot);
                 if (!restored.RestoreBusRoutes(snapshot)) return false;
                 if (!restored.RestoreTrafficLights(snapshot)) return false;
-                if (!restored.RestoreRoadEdits(snapshot)) return false;
+                if (!restored.RestoreRoadEdits(snapshot) || !restored.RestoreDistricts(snapshot)) return false;
                 restored.RecalculateEconomy();
                 city = restored;
                 return true;

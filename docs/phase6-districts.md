@@ -26,3 +26,11 @@ Thành phố 50.000+ dân vẫn quản lý được: chia thành quận, mỗi q
 1. Cách tạo quận: tô bằng cọ (đề xuất) hay vẽ đa giác?
 2. Danh sách chính sách đợt đầu.
 3. Có làm tuổi/học vấn dân trong giai đoạn 6 không.
+
+## Triển khai 6a
+
+- Chọn **Quận** trên thanh xây dựng. Lớp phủ Quận bật ngay. **Bản đồ → Quận** mở riêng lớp phủ để xem khi dùng công cụ khác.
+- Chọn **Quận mới**, hoặc chọn một quận trong danh sách. Thành phố có tối đa 16 quận. Tên ban đầu chọn theo seed bản đồ từ danh sách tên quận và phường Việt Nam. Có thể đổi tên, chọn một trong 16 màu hoặc xác nhận xóa quận.
+- Chọn **Tô** hoặc **Tẩy** và cỡ cọ **1, 3 hoặc 5 ô**. Cọ hình vuông, điền cả các ô giữa hai vị trí lấy mẫu. Kéo nhiều nét để bổ sung ô vào cùng một quận. Tô đè chuyển ô từ quận cũ sang quận đang chọn. Tô và tẩy miễn phí. Mỗi nét hoàn thành là một bước hoàn tác.
+- Tô được trên đất lẫn nước. Số ô trên bảng chỉ tính ô đất. Nhãn đặt tại ô thuộc quận gần trọng tâm nhất và ẩn khi camera thu quá xa. Công cụ **Xem** hiện tên quận trong thông tin ô.
+- Save schema 23 lưu danh sách quận và các ô có quận. Save schema 22 trở xuống mở với bản đồ quận trống. Bước 6a chỉ lưu và hiển thị quận, mọi chỉ số thành phố vẫn dùng các quy tắc hiện tại.

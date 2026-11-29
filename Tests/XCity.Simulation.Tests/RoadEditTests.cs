@@ -179,7 +179,7 @@ namespace XCity.Tests
             Assert.Equal(1, city.GetSignalSplit(anchor));
             Assert.True(city.TrySetRoadEdit(x, z, flags));
             var save = city.CreateSnapshot();
-            Assert.Equal(22, save.schemaVersion);
+            Assert.Equal(CitySimulation.CurrentSchemaVersion, save.schemaVersion);
             Assert.Single(save.roadEdits);
             Assert.Single(save.signalSplits);
             Assert.True(CitySimulation.TryRestore(save, out var restored));
