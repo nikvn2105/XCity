@@ -36,7 +36,7 @@ namespace XCity
 
         private void UpdateAtmosphereRanges()
         {
-            float lowHorizon = Mathf.InverseLerp(30f, MinCamPitch, _camPitch);
+            float lowHorizon = Mathf.InverseLerp(30f, OrbitFloorPitch, _camPitch);
             bool lowQuality = _graphicsLevel <= 0;
             float normalStart = _camDistance <= 55f ? 120f : Mathf.Max(120f, _camDistance * 1.48f);
             float normalEnd = _camDistance <= 55f ? 265f : Mathf.Max(265f, _camDistance * 2.50f);

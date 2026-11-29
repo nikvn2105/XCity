@@ -8,8 +8,11 @@ namespace XCity
     // paired with a virtual camera joystick on the right edge for yaw, pitch, and 45° edge taps.
     public partial class XCityBootstrap
     {
-        private const float MinCamPitch = 10f;
-        private const float MaxCamPitch = 80f;
+        // Free look: from looking up at the sky to straight down. Below OrbitFloorPitch the camera stops
+        // circling and only tilts its head up, so pan, zoom and follow keep a ground target.
+        private const float MinCamPitch = -60f;
+        private const float MaxCamPitch = 89f;
+        private const float OrbitFloorPitch = 10f;
         private const float InertiaDamping = 6f;
 
         internal const float CameraJoystickSize = UiTheme.MinTouch * 2f + 12f;
@@ -244,7 +247,7 @@ namespace XCity
             Vector3 eye = _cam.transform.position;
             _camYaw += deltaYaw;
             _camPitch = Mathf.Clamp(_camPitch + deltaPitch, MinCamPitch, MaxCamPitch);
-            Vector3 forward = Quaternion.Euler(_camPitch, _camYaw, 0f) * Vector3.forward;
+            Vector3 forward = Quaternion.Euler(Mathf.Max(_camPitch, OrbitFloorPitch), _camYaw, 0f) * Vector3.forward;
             float drop = eye.y - _camTarget.y;
             float distance = forward.y < -0.01f && drop > 0f ? drop / -forward.y : _camDistance;
             distance = Mathf.Clamp(distance, MinCamDistance, MaxCamDistance);
