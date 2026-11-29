@@ -8,8 +8,10 @@ namespace XCity.Tests
 {
     public sealed class BusTransitTests
     {
-        [Fact]
-        public void BusBoardsOnPedestrianStreetAndSchema25KeepsBothRoadFeatures()
+        [Theory]
+        [InlineData(25)]
+        [InlineData(CitySimulation.CurrentSchemaVersion)]
+        public void BusBoardsOnPedestrianStreetAndSaveKeepsBothRoadFeatures(int schema)
         {
             var (x, z) = FindLand(196, 8, 10);
             var city = new CitySimulation();
@@ -27,7 +29,8 @@ namespace XCity.Tests
 
             var options = new JsonSerializerOptions { IncludeFields = true };
             var snapshot = JsonSerializer.Deserialize<CitySnapshot>(JsonSerializer.Serialize(city.CreateSnapshot(), options), options);
-            Assert.Equal(25, snapshot.schemaVersion);
+            Assert.Equal(CitySimulation.CurrentSchemaVersion, snapshot.schemaVersion);
+            snapshot.schemaVersion = schema;
             Assert.True(CitySimulation.TryRestore(snapshot, out var loaded));
             CheckBoarding(loaded);
             Assert.Equal(RoadConnections.East, loaded.AvenueTwin(x + 1, z + 2));

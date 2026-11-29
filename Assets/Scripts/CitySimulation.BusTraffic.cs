@@ -25,88 +25,121 @@ namespace XCity
             private const int BusTravelCost = 7;
             private const int BusWaitCost = 14;
             private const int BusStopCostInTravelTime = 4;
+            private const int MetroTravelCost = 3;
+            private const int MetroWaitCost = 20;
+            private const int MetroStopCostInTravelTime = 6;
 
             private sealed class TransitLine
             {
                 internal readonly int Id;
                 internal readonly IReadOnlyList<int> Stops;
-                internal readonly BusPath Path;
+                internal readonly BusPath BusPath;
+                internal readonly MetroPath MetroPath;
                 internal readonly int[] CostAtStop;
                 internal int RoundTripCost;
                 internal int Riders;
+                internal bool IsMetro => MetroPath != null;
+                internal int Capacity => IsMetro ? MetroCapacity : BusCapacity;
 
                 internal TransitLine(BusRoute route)
                 {
                     Id = route.Id;
                     Stops = route.Stops;
-                    Path = route.Path;
+                    BusPath = route.Path;
+                    CostAtStop = new int[Stops.Count];
+                }
+
+                internal TransitLine(MetroRoute route)
+                {
+                    Id = route.Id;
+                    Stops = route.Stations;
+                    MetroPath = route.Path;
                     CostAtStop = new int[Stops.Count];
                 }
             }
 
-            private readonly List<TransitLine> _transit = new List<TransitLine>();
-            private readonly Dictionary<int, List<(int Stop, int Distance)>> _busCatchment =
-                new Dictionary<int, List<(int, int)>>();
-            private readonly Dictionary<string, int> _busAccessIds = new Dictionary<string, int>(StringComparer.Ordinal);
-            private readonly List<List<(int Stop, int Distance)>> _busAccess = new List<List<(int, int)>>();
-            private readonly Dictionary<(int Road, int Access), int> _trafficGroups = new Dictionary<(int, int), int>();
-            private readonly Dictionary<int, List<(int Line, int Board)>> _boarding = new Dictionary<int, List<(int, int)>>();
-            private readonly Dictionary<int, List<(int Group, int Distance)>> _busJobs = new Dictionary<int, List<(int, int)>>();
-            private readonly Dictionary<(int Destination, int Line), int> _offerCosts = new Dictionary<(int, int), int>();
-            private readonly List<(int Destination, int Line, int Cost)> _busOffers = new List<(int, int, int)>();
-            private readonly StringBuilder _accessKey = new StringBuilder();
-            private int _busOffer, _busPass;
-
-            private bool HasActiveBuses => _transit.Count != 0;
-            private bool HasBusOffer => _busOffer < _busOffers.Count;
-            private int NextBusOfferCost => _busOffers[_busOffer].Cost;
-
-            private void PrepareBusCatchments()
+            private readonly struct TransitOffer
             {
-                _transit.Clear();
-                _busCatchment.Clear();
-                _busAccessIds.Clear();
-                _busAccess.Clear();
-                _busAccess.Add(null);
-                _trafficGroups.Clear();
-                _boarding.Clear();
-                _busJobs.Clear();
-                _busOffers.Clear();
-                _busOffer = 0;
-                _busPass = -1;
+                internal readonly int Destination, Line, Cost, Board, Exit;
 
-                foreach (var route in _city.BusRoutes)
+                internal TransitOffer(int destination, int line, int cost, int board, int exit)
                 {
-                    if (route.Path == null) continue;
-                    int line = _transit.Count;
-                    _transit.Add(new TransitLine(route));
-                    for (int board = 0; board < route.Stops.Count; board++)
-                    {
-                        int stop = route.Stops[board];
-                        if (!_boarding.TryGetValue(stop, out var lines))
-                        {
-                            lines = new List<(int, int)>();
-                            _boarding.Add(stop, lines);
-                            IndexBusCatchment(stop);
-                        }
-                        lines.Add((line, board));
-                    }
+                    Destination = destination;
+                    Line = line;
+                    Cost = cost;
+                    Board = board;
+                    Exit = exit;
                 }
             }
 
-            private void IndexBusCatchment(int stop)
+            private readonly List<TransitLine> _transit = new List<TransitLine>();
+            private readonly Dictionary<int, List<(int Stop, int Distance)>> _transitCatchment =
+                new Dictionary<int, List<(int, int)>>();
+            private readonly Dictionary<string, int> _transitAccessIds = new Dictionary<string, int>(StringComparer.Ordinal);
+            private readonly List<List<(int Stop, int Distance)>> _transitAccess = new List<List<(int, int)>>();
+            private readonly Dictionary<(int Road, int Access), int> _trafficGroups = new Dictionary<(int, int), int>();
+            private readonly Dictionary<int, List<(int Line, int Board)>> _boarding = new Dictionary<int, List<(int, int)>>();
+            private readonly Dictionary<int, List<(int Group, int Distance)>> _transitJobs = new Dictionary<int, List<(int, int)>>();
+            private readonly Dictionary<(int Destination, int Line), TransitOffer> _offerCosts =
+                new Dictionary<(int, int), TransitOffer>();
+            private readonly List<TransitOffer> _transitOffers = new List<TransitOffer>();
+            private readonly StringBuilder _accessKey = new StringBuilder();
+            private int _transitOffer, _transitPass;
+
+            private bool HasActiveTransit => _transit.Count != 0;
+            private bool HasTransitOffer => _transitOffer < _transitOffers.Count;
+            private int NextTransitOfferCost => _transitOffers[_transitOffer].Cost;
+
+            private void PrepareTransitCatchments()
+            {
+                _transit.Clear();
+                _transitCatchment.Clear();
+                _transitAccessIds.Clear();
+                _transitAccess.Clear();
+                _transitAccess.Add(null);
+                _trafficGroups.Clear();
+                _boarding.Clear();
+                _transitJobs.Clear();
+                _transitOffers.Clear();
+                _transitOffer = 0;
+                _transitPass = -1;
+
+                foreach (var route in _city.BusRoutes)
+                    if (route.Path != null) IndexTransitLine(new TransitLine(route), BusCatchment);
+                foreach (var route in _city.MetroRoutes)
+                    if (route.Active) IndexTransitLine(new TransitLine(route), MetroCatchment);
+            }
+
+            private void IndexTransitLine(TransitLine route, int radius)
+            {
+                int line = _transit.Count;
+                _transit.Add(route);
+                for (int board = 0; board < route.Stops.Count; board++)
+                {
+                    int stop = route.Stops[board];
+                    if (!_boarding.TryGetValue(stop, out var lines))
+                    {
+                        lines = new List<(int, int)>();
+                        _boarding.Add(stop, lines);
+                        IndexTransitCatchment(stop, radius);
+                    }
+                    lines.Add((line, board));
+                }
+            }
+
+            private void IndexTransitCatchment(int stop, int radius)
             {
                 int sx = stop / GridSize, sz = stop % GridSize;
-                for (int x = Math.Max(0, sx - BusCatchment); x < GridSize && x <= sx + BusCatchment; x++)
+                for (int x = Math.Max(0, sx - radius); x < GridSize && x <= sx + radius; x++)
                 {
-                    int remaining = BusCatchment - Math.Abs(x - sx);
+                    int remaining = radius - Math.Abs(x - sx);
                     for (int z = Math.Max(0, sz - remaining); z < GridSize && z <= sz + remaining; z++)
                     {
                         int index = CellIndex(x, z);
-                        if (!_busCatchment.TryGetValue(index, out var stops))
+                        if (!_transitCatchment.TryGetValue(index, out var stops))
                         {
                             stops = new List<(int, int)>();
-                            _busCatchment.Add(index, stops);
+                            _transitCatchment.Add(index, stops);
                         }
                         stops.Add((stop, Math.Abs(x - sx) + Math.Abs(z - sz)));
                     }
@@ -117,22 +150,22 @@ namespace XCity
             {
                 int accessId = 0;
                 bool existing = _clusterByRoad.TryGetValue(road, out int previous);
-                if (!HasActiveBuses)
+                if (!HasActiveTransit)
                 {
                     if (existing) return previous;
                 }
                 else
                 {
-                    if (_busCatchment.TryGetValue(lot, out var stops))
+                    if (_transitCatchment.TryGetValue(lot, out var stops))
                     {
                         _accessKey.Clear();
                         foreach (var (stop, distance) in stops) _accessKey.Append(stop).Append('/').Append(distance).Append(';');
                         string key = _accessKey.ToString();
-                        if (!_busAccessIds.TryGetValue(key, out accessId))
+                        if (!_transitAccessIds.TryGetValue(key, out accessId))
                         {
-                            accessId = _busAccess.Count;
-                            _busAccessIds.Add(key, accessId);
-                            _busAccess.Add(stops);
+                            accessId = _transitAccess.Count;
+                            _transitAccessIds.Add(key, accessId);
+                            _transitAccess.Add(stops);
                         }
                     }
                     if (_trafficGroups.TryGetValue((road, accessId), out int group)) return group;
@@ -140,32 +173,32 @@ namespace XCity
                 }
                 int id = _clusters.Count;
                 _clusterByRoad[road] = id;
-                _clusters.Add(new Cluster { Road = road, NextAtRoad = existing ? previous : -1, BusAccess = accessId });
+                _clusters.Add(new Cluster { Road = road, NextAtRoad = existing ? previous : -1, TransitAccess = accessId });
                 return id;
             }
 
-            private void StartBusPass()
+            private void StartTransitPass()
             {
-                if (!HasActiveBuses || _busPass == _pass || _pass >= 2) return;
-                _busPass = _pass;
-                _busOffers.Clear();
-                _busOffer = 0;
+                if (!HasActiveTransit || _transitPass == _pass || _pass >= 2) return;
+                _transitPass = _pass;
+                _transitOffers.Clear();
+                _transitOffer = 0;
                 for (int group = 0; group < _clusters.Count; group++)
                 {
                     Cluster cluster = _clusters[group];
                     if (_pass > 0)
                     {
-                        cluster.BusBoarded = cluster.BusHired = 0;
+                        cluster.TransitBoarded = cluster.TransitHired = 0;
                         _clusters[group] = cluster;
                     }
-                    else if (cluster.Jobs != 0 && cluster.BusAccess != 0)
+                    else if (cluster.Jobs != 0 && cluster.TransitAccess != 0)
                     {
-                        foreach (var access in _busAccess[cluster.BusAccess])
+                        foreach (var access in _transitAccess[cluster.TransitAccess])
                         {
-                            if (!_busJobs.TryGetValue(access.Stop, out var groups))
+                            if (!_transitJobs.TryGetValue(access.Stop, out var groups))
                             {
                                 groups = new List<(int, int)>();
-                                _busJobs.Add(access.Stop, groups);
+                                _transitJobs.Add(access.Stop, groups);
                             }
                             groups.Add((group, access.Distance));
                         }
@@ -173,16 +206,23 @@ namespace XCity
                 }
                 foreach (var line in _transit)
                 {
-                    int time = 0, stop = 0;
                     line.Riders = 0;
-                    for (int step = 0; step < line.Path.Roads.Length; step++)
+                    if (line.IsMetro)
                     {
-                        if (stop < line.Stops.Count && line.Path.StopSteps[stop] == step)
+                        for (int i = 0; i < line.Stops.Count; i++)
+                            line.CostAtStop[i] = line.MetroPath.StationDistances[i] * MetroTravelCost + i * MetroStopCostInTravelTime;
+                        line.RoundTripCost = 2 * line.CostAtStop[line.Stops.Count - 1];
+                        continue;
+                    }
+                    int time = 0, stop = 0;
+                    for (int step = 0; step < line.BusPath.Roads.Length; step++)
+                    {
+                        if (stop < line.Stops.Count && line.BusPath.StopSteps[stop] == step)
                         {
                             line.CostAtStop[stop++] = time;
                             time += BusStopCostInTravelTime;
                         }
-                        int road = line.Path.Roads[step];
+                        int road = line.BusPath.Roads[step];
                         time += BusTravelCost + TravelCost(road) - RoadStepCost;
                         // A bus uses one road slot per departure wave, regardless of its passenger count.
                         AddFlow(road, CommuteWaves);
@@ -196,37 +236,39 @@ namespace XCity
                 }
             }
 
-            private void StartBusSearch(int source)
+            private void StartTransitSearch(int source)
             {
-                _busOffers.Clear();
-                _busOffer = 0;
+                _transitOffers.Clear();
+                _transitOffer = 0;
                 Cluster cluster = _clusters[source];
-                if (cluster.Workers == 0 || cluster.BusAccess == 0) return;
+                if (cluster.Workers == 0 || cluster.TransitAccess == 0) return;
                 _offerCosts.Clear();
-                foreach (var (stop, startWalk) in _busAccess[cluster.BusAccess])
+                foreach (var (stop, startWalk) in _transitAccess[cluster.TransitAccess])
                 foreach (var (lineIndex, board) in _boarding[stop])
                 {
                     TransitLine line = _transit[lineIndex];
-                    if (line.Riders >= BusCapacity) continue;
+                    if (line.Riders >= line.Capacity) continue;
                     for (int exit = 0; exit < line.Stops.Count; exit++)
                     {
-                        if (exit == board || !_busJobs.TryGetValue(line.Stops[exit], out var jobs)) continue;
+                        if (exit == board || !_transitJobs.TryGetValue(line.Stops[exit], out var jobs)) continue;
                         int ride = line.CostAtStop[exit] - line.CostAtStop[board];
-                        if (ride <= 0) ride += line.RoundTripCost;
-                        int costBeforeArrival = BusWaitCost + Math.Min(24, line.RoundTripCost / 30) + startWalk * BusWalkCost + ride;
+                        if (line.IsMetro) ride = Math.Abs(ride);
+                        else if (ride <= 0) ride += line.RoundTripCost;
+                        int wait = line.IsMetro ? MetroWaitCost : BusWaitCost;
+                        int costBeforeArrival = wait + Math.Min(24, line.RoundTripCost / 30) + startWalk * BusWalkCost + ride;
                         foreach (var (destination, endWalk) in jobs)
                         {
                             int cost = costBeforeArrival + endWalk * BusWalkCost;
                             if (cost > MaxCommuteCost || UnfilledJobs(_clusters[destination]) == 0) continue;
                             var key = (destination, lineIndex);
-                            if (!_offerCosts.TryGetValue(key, out int previous) || cost < previous)
-                                _offerCosts[key] = cost;
+                            if (!_offerCosts.TryGetValue(key, out var previous) || cost < previous.Cost)
+                                _offerCosts[key] = new TransitOffer(destination, lineIndex, cost, board, exit);
                         }
                     }
                 }
-                foreach (var offer in _offerCosts)
-                    _busOffers.Add((offer.Key.Destination, offer.Key.Line, offer.Value));
-                _busOffers.Sort((a, b) =>
+                foreach (var offer in _offerCosts.Values)
+                    _transitOffers.Add(offer);
+                _transitOffers.Sort((a, b) =>
                 {
                     int cost = a.Cost.CompareTo(b.Cost);
                     if (cost != 0) return cost;
@@ -235,15 +277,28 @@ namespace XCity
                 });
             }
 
-            private void VisitBusOffer()
+            private void VisitTransitOffer()
             {
-                var (destination, lineIndex, cost) = _busOffers[_busOffer++];
-                TransitLine line = _transit[lineIndex];
-                int count = Math.Min(_workers, Math.Min(BusCapacity - line.Riders, UnfilledJobs(_clusters[destination])));
+                var offer = _transitOffers[_transitOffer++];
+                TransitLine line = _transit[offer.Line];
+                int count = Math.Min(_workers, Math.Min(line.Capacity - line.Riders, UnfilledJobs(_clusters[offer.Destination])));
                 if (count == 0) return;
-                AssignCommuters(destination, count, cost, bus: true);
+                AssignCommuters(offer.Destination, count, offer.Cost, transit: true);
                 line.Riders += count;
-                if (_pass == 1) _result.BusRiders[line.Id] = line.Riders;
+                if (_pass != 1) return;
+                if (line.IsMetro)
+                {
+                    _result.MetroRiders[line.Id] = line.Riders;
+                    AddMetroStationUsage(line.Stops[offer.Board], count);
+                    AddMetroStationUsage(line.Stops[offer.Exit], count);
+                }
+                else _result.BusRiders[line.Id] = line.Riders;
+            }
+
+            private void AddMetroStationUsage(int station, int count)
+            {
+                _result.MetroStationUsage.TryGetValue(station, out int usage);
+                _result.MetroStationUsage[station] = usage + count;
             }
         }
     }

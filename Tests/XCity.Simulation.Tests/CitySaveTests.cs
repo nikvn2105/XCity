@@ -32,6 +32,43 @@ namespace XCity.Tests
             Assert.NotNull(Assert.Single(restored.BusRoutes).Path);
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void MetroRouteRoundTripsThroughAJsonSlot(bool interrupted)
+        {
+            var (x, z) = NetworkTests.FindLand(196, 4, 12);
+            var city = new CitySimulation();
+            for (int dz = 0; dz < 12; dz++) Assert.True(city.TrySetCell(x + 1, z + dz, CellType.Road));
+            int[] stops = { CitySimulation.CellIndex(x, z + 10), CitySimulation.CellIndex(x, z + 1) };
+            var legacy = city.CreateSnapshot();
+            legacy.schemaVersion = 24;
+            Assert.True(CitySimulation.TryRestore(legacy, out var restoredLegacy));
+            Assert.Empty(restoredLegacy.MetroRoutes);
+            Assert.True(city.TrySetCell(x, z + 1, CellType.CivicService, BuildingModel.MetroStation));
+            Assert.True(city.TrySetCell(x, z + 10, CellType.CivicService, BuildingModel.MetroStation));
+            Assert.True(city.TryCreateMetroRoute(stops));
+            if (interrupted) Assert.True(city.TrySetCell(x + 1, z + 10, CellType.Empty));
+            Assert.True(NewStore().Write(3, "Metro test", city));
+
+            Assert.True(NewStore().TryLoad(3, out var restored, out _));
+            var route = Assert.Single(restored.MetroRoutes);
+            Assert.Equal(stops, route.Stations);
+            Assert.Equal(9, route.Path.Length);
+            Assert.Equal(!interrupted, route.Active);
+            if (interrupted) Assert.True(restored.TrySetCell(x + 1, z + 10, CellType.Road));
+            Assert.True(Assert.Single(restored.MetroRoutes).Active);
+
+            var previousMetroSave = restored.CreateSnapshot();
+            previousMetroSave.schemaVersion = 25;
+            Assert.True(CitySimulation.TryRestore(previousMetroSave, out var previousMetro));
+            Assert.Equal(stops, Assert.Single(previousMetro.MetroRoutes).Stations);
+
+            var corrupt = restored.CreateSnapshot();
+            corrupt.metroRoutes[0].stations[1] = stops[0];
+            Assert.False(CitySimulation.TryRestore(corrupt, out _));
+        }
+
         [Fact]
         public void MigrationMovesLegacyPrimaryAndBackupIntoSlotOneAndPreservesSummary()
         {

@@ -46,7 +46,7 @@ namespace XCity
                 BuildingModel.Warehouse => 12,
                 BuildingModel.Factory => 20,
                 _ when ParkCatalog.IsPark(cell.Model) || GarbageCatalog.IsFacility(cell.Model) => 0,
-                BuildingModel.BusStop => 0,
+                BuildingModel.BusStop or BuildingModel.MetroStation => 0,
                 _ => cell.Type switch
                 {
                     CellType.Commercial => 8,
