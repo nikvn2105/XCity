@@ -124,8 +124,15 @@ namespace XCity
             public int Range(int a, int bExcl) => a + (int)(Next() * (bExcl - a));
         }
 
-        public static void Build(MeshBuilder b, int x, int z, CityCell cell, int quarterTurns, Vector3 cellCenterLocal, int parkedCars = 0)
+        public static void Build(MeshBuilder b, int x, int z, CityCell cell, int quarterTurns, Vector3 cellCenterLocal, int parkedCars = 0, int zonedStyle = -1)
         {
+            if (zonedStyle >= 0)
+            {
+                b.SetFrame(cellCenterLocal + Vector3.up * CityChunkRenderer.BuildingBase, quarterTurns);
+                BuildingStyleCatalog.Build(b, cell, BuildingStyleCatalog.DensityFor(cell), zonedStyle, detailed: true);
+                return;
+            }
+
             if (cell.Type == CellType.Industrial || cell.Type == CellType.PowerPlant)
             {
                 IndustrialMeshFactory.Build(b, x, z, cell, quarterTurns, cellCenterLocal);
@@ -159,23 +166,17 @@ namespace XCity
             if (cell.Model != BuildingModel.Default)
             {
                 BuildCatalogModel(b, x, z, cell, h, ref paletteRng, ref shapeRng, ref detailRng);
-                return;
-            }
-
-            switch (cell.Type)
-            {
-                case CellType.Residential:
-                    BuildResidential(b, cell.Level, h, ref paletteRng, ref shapeRng, ref detailRng);
-                    break;
-                case CellType.Commercial:
-                    BuildCommercial(b, h, ref paletteRng, ref shapeRng, ref detailRng);
-                    break;
             }
         }
 
-        public static void BuildOverview(MeshBuilder builder, CityCell cell, int quarterTurns, Vector3 center)
+        public static void BuildOverview(MeshBuilder builder, CityCell cell, int quarterTurns, Vector3 center, int zonedStyle = -1)
         {
             builder.SetFrame(center + Vector3.up * CityChunkRenderer.BuildingBase, quarterTurns);
+            if (zonedStyle >= 0)
+            {
+                BuildingStyleCatalog.Build(builder, cell, BuildingStyleCatalog.DensityFor(cell), zonedStyle, detailed: false);
+                return;
+            }
             if (cell.Model == BuildingModel.RailStation && cell.RailStationFacing != RoadConnections.None)
             {
                 BuildLargeRailStation(builder, detailed: false);
@@ -1838,16 +1839,6 @@ namespace XCity
                 new Vector3(width * 0.47f, height * 0.83f, 0.06f), DoorWood, DoorWood);
         }
 
-        private static void AddBalcony(MeshBuilder b, Vector3 center, float width)
-        {
-            var rail = new Color32(102, 120, 121, 255);
-            b.AddBox(center, new Vector3(width, 0.085f, 0.42f), ConcreteLight, ConcreteLight);
-            b.AddBox(center + new Vector3(0, 0.17f, 0.18f), new Vector3(width, 0.27f, 0.05f), rail, ConcreteLight);
-            for (int side = -1; side <= 1; side += 2)
-                b.AddBox(center + new Vector3(side * (width * 0.5f - 0.025f), 0.17f, 0),
-                    new Vector3(0.05f, 0.27f, 0.38f), rail, ConcreteLight);
-        }
-
         private static void AddRoofPlant(MeshBuilder b, Vector3 foot, Color32 metal)
         {
             b.AddBox(foot + Vector3.up * 0.14f, new Vector3(0.84f, 0.28f, 0.58f), metal, ConcreteLight);
@@ -1858,9 +1849,6 @@ namespace XCity
 
         private static Color32 PickSignColor(ref CellRng rng) =>
             SignPalette[rng.Range(0, SignPalette.Length)];
-
-        private static Color32 PickAwningColor(ref CellRng rng) =>
-            AwningPalette[rng.Range(0, AwningPalette.Length)];
 
         private static Color32 PickFlowerColor(ref CellRng rng) =>
             FlowerPalette[rng.Range(0, FlowerPalette.Length)];
@@ -2006,208 +1994,6 @@ namespace XCity
                     new Vector3(x1, basePos.y, zFront), Vector3.right, SolarFrame);
             }
         }
-
-        private static void BuildResidential(MeshBuilder b, int level, float h,
-            ref CellRng paletteRng, ref CellRng shapeRng, ref CellRng detailRng)
-        {
-            Color32 wall = WallPalette[paletteRng.Range(0, WallPalette.Length)];
-            Color32 roof = RoofPalette[paletteRng.Range(0, RoofPalette.Length)];
-            const float baseY = 0.04f;
-
-            if (level <= 1)
-            {
-                float w = shapeRng.Range(2.2f, 2.6f);
-                float d = shapeRng.Range(2.0f, 2.4f);
-                float wallH = h * 0.6f;
-                float roofH = Mathf.Min(h * 0.26f, 0.85f);
-
-                Vector3 bodyCenter = new Vector3(0f, baseY + wallH * 0.5f, 0f);
-                Vector3 bodySize = new Vector3(w, wallH, d);
-                b.AddBox(bodyCenter, bodySize, wall, wall, wallSurface: BuildingSurface.Masonry);
-                bool hipRoof = detailRng.Next() < 0.30f;
-                if (hipRoof)
-                    AddHipRoof(b, new Vector3(0f, baseY + wallH, 0f), w + 0.16f, d + 0.16f, roofH, roof);
-                else
-                    b.AddGableRoof(new Vector3(0f, baseY + wallH, 0f), w, d, roofH, 0.15f, roof, wall);
-
-                AddPorch(b, 0, d * 0.5f, 0.92f, 0.92f);
-
-                // Front door (+Z)
-                b.AddFacadeRect(bodyCenter, bodySize, 0, -0.225f, 0.225f, baseY, baseY + 0.8f, DoorWood);
-
-                // Windows on front and sides
-                float winY0 = baseY + Mathf.Min(wallH - 0.5f, 0.65f);
-                float winY1 = winY0 + 0.4f;
-                if (winY1 < baseY + wallH - 0.1f)
-                {
-                    b.AddFacadeRect(bodyCenter, bodySize, 0, -0.78f, -0.38f, winY0, winY1, PickWindowColor(ref shapeRng), BuildingSurface.Glazing);
-                    b.AddFacadeRect(bodyCenter, bodySize, 0, 0.38f, 0.78f, winY0, winY1, PickWindowColor(ref shapeRng), BuildingSurface.Glazing);
-
-                    b.AddFacadeRect(bodyCenter, bodySize, 2, -0.65f, -0.25f, winY0, winY1, PickWindowColor(ref shapeRng), BuildingSurface.Glazing);
-                    b.AddFacadeRect(bodyCenter, bodySize, 2, 0.25f, 0.65f, winY0, winY1, PickWindowColor(ref shapeRng), BuildingSurface.Glazing);
-                    b.AddFacadeRect(bodyCenter, bodySize, 3, -0.65f, -0.25f, winY0, winY1, PickWindowColor(ref shapeRng), BuildingSurface.Glazing);
-                    b.AddFacadeRect(bodyCenter, bodySize, 3, 0.25f, 0.65f, winY0, winY1, PickWindowColor(ref shapeRng), BuildingSurface.Glazing);
-                }
-
-                // 50% chimney
-                if (shapeRng.Next() < 0.5f)
-                {
-                    float cx = (shapeRng.Next() < 0.5f ? -1f : 1f) * (w * 0.28f);
-                    float cz = -d * 0.22f;
-                    float ch = roofH + 0.45f;
-                    b.AddBox(new Vector3(cx, baseY + wallH + ch * 0.5f, cz), new Vector3(0.24f, ch, 0.24f),
-                        new Color32(150, 75, 65, 255), new Color32(80, 75, 75, 255));
-                }
-
-                // Deterministic Vietnamese house details (<= 26 tris on L1)
-                int detailRoll = detailRng.Range(0, 5);
-                Color32 awn = PickAwningColor(ref paletteRng);
-                Color32 bloom = PickFlowerColor(ref paletteRng);
-                float frontZ = d * 0.5f;
-                float solarBaseY = baseY + wallH + roofH * 0.32f;
-                if (detailRoll == 0)
-                {
-                    AddSlopedAwning(b, new Vector3(0.58f, winY1 + 0.04f, frontZ), 0.56f, 0.24f, 0.09f, awn, Darken(awn, 0.78f));
-                    AddFlowerBox(b, new Vector3(-0.58f, winY0 - 0.04f, frontZ + 0.10f), 0.48f, bloom);
-                    AddSolarPanel(b, new Vector3(-0.35f, solarBaseY, d * 0.20f), 0.64f, 0.44f, 0.14f, pitchedMount: true);
-                }
-                else if (detailRoll == 1)
-                {
-                    AddWallAcUnit(b, bodyCenter, bodySize, 2, 0.05f, baseY + wallH * 0.65f, ConcreteLight);
-                    AddFlowerBox(b, new Vector3(0.58f, winY0 - 0.04f, frontZ + 0.10f), 0.48f, bloom);
-                }
-                else if (detailRoll == 2)
-                {
-                    AddSlopedAwning(b, new Vector3(-0.58f, winY1 + 0.04f, frontZ), 0.56f, 0.24f, 0.09f, awn, Darken(awn, 0.78f));
-                    AddWallAcUnit(b, bodyCenter, bodySize, 3, -0.05f, baseY + wallH * 0.65f, ConcreteLight);
-                    AddSolarPanel(b, new Vector3(0.35f, solarBaseY, d * 0.20f), 0.64f, 0.44f, 0.14f, pitchedMount: true);
-                }
-                else if (detailRoll == 3)
-                {
-                    AddFlowerBox(b, new Vector3(-0.58f, winY0 - 0.04f, frontZ + 0.10f), 0.50f, bloom, lush: true);
-                    AddSolarPanel(b, new Vector3(0.25f, solarBaseY, d * 0.20f), 0.64f, 0.44f, 0.14f, pitchedMount: true);
-                }
-                else
-                {
-                    AddShopSignboard(b, bodyCenter, bodySize, 0, -0.82f, -0.34f, baseY + wallH - 0.28f, baseY + wallH - 0.08f,
-                        PickSignColor(ref paletteRng), ConcreteLight);
-                    AddSlopedAwning(b, new Vector3(0.58f, winY1 + 0.04f, frontZ), 0.56f, 0.24f, 0.09f, awn, Darken(awn, 0.78f));
-                    AddWallAcUnit(b, bodyCenter, bodySize, 2, 0.10f, baseY + wallH * 0.62f, ConcreteLight);
-                }
-
-                AddYardTree(b, w * 0.5f, d * 0.5f, ref shapeRng);
-                return;
-            }
-
-            if (level == 2)
-            {
-                const float w = 2.6f;
-                const float d = 2.4f;
-                int floors = Mathf.Max(2, Mathf.RoundToInt(h / 1.0f));
-                float bodyH = Mathf.Max(1.8f, h - 0.08f);
-                float floorH = bodyH / floors;
-
-                Vector3 bodyCenter = new Vector3(0f, baseY + bodyH * 0.5f, 0f);
-                Vector3 bodySize = new Vector3(w, bodyH, d);
-                b.AddBox(bodyCenter, bodySize, wall, roof,
-                    wallSurface: BuildingSurface.Masonry, topSurface: BuildingSurface.Roof);
-
-                // Parapet border (4 thin boxes)
-                float topY = baseY + bodyH;
-                Color32 parapetColor = Darken(wall, 0.88f);
-                b.AddBox(new Vector3(0f, topY + 0.04f, d * 0.5f - 0.05f), new Vector3(w, 0.08f, 0.1f), parapetColor, parapetColor);
-                b.AddBox(new Vector3(0f, topY + 0.04f, -d * 0.5f + 0.05f), new Vector3(w, 0.08f, 0.1f), parapetColor, parapetColor);
-                b.AddBox(new Vector3(w * 0.5f - 0.05f, topY + 0.04f, 0f), new Vector3(0.1f, 0.08f, d - 0.2f), parapetColor, parapetColor);
-                b.AddBox(new Vector3(-w * 0.5f + 0.05f, topY + 0.04f, 0f), new Vector3(0.1f, 0.08f, d - 0.2f), parapetColor, parapetColor);
-
-                // Small rooftop box
-                b.AddBox(new Vector3(-0.4f, topY + 0.18f, -0.3f), new Vector3(0.7f, 0.36f, 0.6f), ConcreteLight, parapetColor);
-
-                // Door on ground floor
-                b.AddFacadeRect(bodyCenter, bodySize, 0, -0.22f, 0.22f, baseY, baseY + Mathf.Min(0.75f, floorH * 0.8f), DoorWood);
-
-                int balSide = detailRng.Range(-1, 2);
-                float balX = balSide * 0.24f;
-                float balW = balSide == 0 ? 2.03f : 1.48f;
-
-                int winCount = shapeRng.Range(2, 4);
-                for (int f = 0; f < floors; f++)
-                {
-                    float fy0 = baseY + f * floorH + floorH * 0.28f;
-                    float fy1 = baseY + f * floorH + floorH * 0.72f;
-
-                    for (int side = 0; side < 4; side++)
-                    {
-                        float faceSpan = side < 2 ? w : d;
-                        float step = faceSpan / (winCount + 1);
-                        for (int wi = 0; wi < winCount; wi++)
-                        {
-                            if (f == 0 && side == 0 && winCount == 3 && wi == 1) continue; // keep door clear
-                            float u = -faceSpan * 0.5f + step * (wi + 1);
-                            b.AddFacadeRect(bodyCenter, bodySize, side, u - 0.18f, u + 0.18f, fy0, fy1, PickWindowColor(ref shapeRng), BuildingSurface.Glazing);
-                        }
-                    }
-
-                    if (f > 0)
-                    {
-                        AddBalcony(b, new Vector3(balX, baseY + f * floorH + 0.03f, d * 0.5f + 0.15f), balW);
-                    }
-                }
-
-                // Deterministic urban townhouse details (<= 28 tris)
-                int l2Roll = detailRng.Range(0, 4);
-                Color32 l2Awn = PickAwningColor(ref paletteRng);
-                Color32 l2Bloom = PickFlowerColor(ref paletteRng);
-                if (l2Roll == 0)
-                {
-                    AddRooftopWaterTank(b, new Vector3(0.68f, topY, -0.48f), 0.90f);
-                    AddSolarPanel(b, new Vector3(0.45f, topY, 0.45f), 0.74f, 0.48f, 0.15f);
-                }
-                else if (l2Roll == 1)
-                {
-                    AddShopSignboard(b, bodyCenter, bodySize, 0, -0.82f, 0.82f, baseY + floorH - 0.24f, baseY + floorH - 0.04f,
-                        PickSignColor(ref paletteRng), ConcreteLight);
-                    AddSlopedAwning(b, new Vector3(0f, baseY + floorH * 0.78f, d * 0.5f), 1.32f, 0.28f, 0.10f, l2Awn, Darken(l2Awn, 0.78f));
-                    AddWallAcUnit(b, bodyCenter, bodySize, 2, 0.20f, baseY + floorH * 1.45f, ConcreteLight);
-                }
-                else if (l2Roll == 2)
-                {
-                    AddFlowerBox(b, new Vector3(balX, baseY + floorH + 0.20f, d * 0.5f + 0.25f), 0.62f, l2Bloom);
-                    AddWallAcUnit(b, bodyCenter, bodySize, 3, -0.15f, baseY + floorH * 1.45f, ConcreteLight);
-                    AddSolarPanel(b, new Vector3(0.55f, topY, 0.42f), 0.70f, 0.46f, 0.14f);
-                }
-                else
-                {
-                    AddRooftopWaterTank(b, new Vector3(0.68f, topY, -0.48f), 0.90f);
-                    AddSlopedAwning(b, new Vector3(0f, baseY + floorH * 0.78f, d * 0.5f), 1.24f, 0.28f, 0.10f, l2Awn, Darken(l2Awn, 0.78f));
-                    AddShopSignboard(b, bodyCenter, bodySize, 0, -0.72f, 0.72f, baseY + floorH - 0.22f, baseY + floorH - 0.03f,
-                        PickSignColor(ref paletteRng), ConcreteLight);
-                }
-
-                if (shapeRng.Next() < 0.6f)
-                    AddYardTree(b, w * 0.5f, d * 0.5f, ref shapeRng);
-                return;
-            }
-
-            BuildApartmentTower(b, h, wall, ref paletteRng, ref shapeRng, ref detailRng);
-        }
-
-        private static void BuildCommercial(MeshBuilder b, float h, ref CellRng paletteRng, ref CellRng shapeRng, ref CellRng detailRng) =>
-            BuildOffice(b, h, false, ref paletteRng, ref shapeRng, ref detailRng);
-
-        private static void AddYardTree(MeshBuilder b, float halfW, float halfD, ref CellRng rng)
-        {
-            float tx = Mathf.Clamp(halfW + 0.35f, 1.25f, 1.48f) * (rng.Next() < 0.5f ? -1f : 1f);
-            float tz = Mathf.Clamp(halfD + 0.3f, 1.20f, 1.45f);
-            if (rng.Next() < 0.35f) tz = -tz;
-
-          uint seed = (uint)rng.Range(1, 1000000);
-            float scale = 0.46f + rng.Next() * 0.16f;
-            TreeMeshFactory.AddYardTree(b, new Vector3(tx, 0.04f, tz), scale, seed);
-        }
-
-        private static Color32 PickWindowColor(ref CellRng rng) =>
-            rng.Next() < 0.15f ? LitWindowGlass : WindowGlass;
 
         private static Color32 Darken(Color32 c, float factor) =>
             new Color32((byte)(c.r * factor), (byte)(c.g * factor), (byte)(c.b * factor), c.a);

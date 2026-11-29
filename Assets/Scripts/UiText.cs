@@ -3,6 +3,24 @@ namespace XCity
     // Every player-facing string lives here, so an English table can be added later (roadmap phase 8).
     public static class UiText
     {
+
+        internal static readonly string[] LowResidentialStyles =
+            { "Nhà mái thái", "Nhà sân thượng", "Nhà ống ba tầng", "Biệt thự có gara", "Nhà ban công góc", "Nhà có hiên" };
+        internal static readonly string[] MediumResidentialStyles =
+            { "Dãy nhà liền kề", "Chung cư có thang ngoài", "Chung cư sân trong", "Chung cư ban công bên", "Chung cư khối đế" };
+        internal static readonly string[] HighResidentialStyles =
+            { "Tháp vuông", "Tháp chữ L", "Tháp bậc thang", "Tháp đôi", "Tháp mái chóp" };
+        internal static readonly string[] LowCommercialStyles =
+            { "Cửa hàng mái hiên", "Cà phê sân ngoài", "Cửa hàng tiện lợi", "Nhà phố biển lớn", "Dãy cửa hàng hai mái" };
+        internal static readonly string[] MediumCommercialStyles =
+            { "Văn phòng kính", "Khối đế thương mại", "Khách sạn hai cánh", "Văn phòng cầu nối", "Văn phòng bậc thang" };
+        internal static readonly string[] HighCommercialStyles =
+            { "Tháp văn phòng kính", "Tháp trên khối đế", "Tháp khách sạn", "Tháp có cầu nối", "Tháp thương mại bậc thang" };
+        internal static readonly string[] IndustrialStyles =
+        {
+            "Trung tâm logistics", "Nhà máy mái răng cưa", "Xưởng bồn hóa chất", "Xưởng silo",
+            "Xưởng đúc", "Xưởng công nghệ sạch", "Xưởng gỗ", "Kho lạnh", "Bãi container", "Nhà máy in"
+        };
         public const string AudioSettings = "Âm lượng";
         public const string AudioMaster = "Tổng";
         public const string AudioEffects = "Hiệu ứng";
