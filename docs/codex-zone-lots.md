@@ -1,6 +1,6 @@
 # Codex: nhà tự mọc 2×2, 3×3, 4×4 gộp thật trong mô phỏng (PR 2 của 2)
 
-Nhánh: `codex/zone-lots`. Chỉ bắt đầu **sau khi PR 1 (`codex/building-variety`) đã lên main**, vì hai PR cùng sửa `BuildingMeshFactory`.
+Nhánh: `codex/zone-lots`. Thứ tự Anh NiK đã chốt: PR 1 → PR 3 → PR 2. Chỉ bắt đầu **sau khi PR 1 (`codex/building-variety`) và PR 3 (`codex/building-picker`) đã lên main**.
 
 ## Hiện trạng
 - Đã có hệ thống lô nhiều ô ở `CitySimulation.BuildingLots.cs` (schema 29):
@@ -47,13 +47,15 @@ Nhánh: `codex/zone-lots`. Chỉ bắt đầu **sau khi PR 1 (`codex/building-va
   - thương mại 3×3: trung tâm thương mại có bãi đỗ trên mái;
   - thương mại 4×4: tháp văn phòng có quảng trường;
   - công nghiệp 3×3 và 4×4: nhà máy lớn có bãi xe tải, khu bồn chứa.
+- Khi có PR 3: chỉ gộp các ô **cùng kiểu người chơi đã chọn**, hoặc cùng chế độ "Tự động". Kiểu của lô lớn chọn theo kiểu của ô gốc nếu có kiểu lớn tương ứng.
+- Sau khi PR 2 xong, bảng chọn mô hình của PR 3 hiện thêm các mô hình 2×2, 3×3, 4×4 để người chơi tự đặt, qua `TryBuildLot`.
 - Mặt tiền quay ra đường (`FindAdjacentBuildingFacing`).
 - Có bản xem từ xa (LOD) cho mỗi kiểu.
 
 ## Save
-- Tăng `CurrentSchemaVersion` lên 32.
+- Tăng `CurrentSchemaVersion` lên 33 (PR 3 dùng 32).
 - Lưu thưa, chỉ những lô khu đã gộp.
-- Save cũ (31 trở xuống) vẫn tải được, và không tự gộp khi vừa tải.
+- Save cũ (32 trở xuống) vẫn tải được, và không tự gộp khi vừa tải.
 
 ## Ràng buộc
 - Golden `UtilityPerfTests` không đổi. Nếu buộc phải đổi, ghi lý do và số mới trong PR.
@@ -66,7 +68,7 @@ Nhánh: `codex/zone-lots`. Chỉ bắt đầu **sau khi PR 1 (`codex/building-va
 - Sức chứa sau khi gộp bằng tổng các ô cộng phần thưởng. Không mất dân.
 - Phá một ô thì cả lô thành khu đất trống, vẫn giữ loại khu.
 - Không gộp qua đường, qua ô đang thuộc lô khác hay ô ngoài bản đồ.
-- Lưu rồi tải lại giữ nguyên lô. Save 31 tải được.
+- Lưu rồi tải lại giữ nguyên lô. Save 32 tải được.
 - Tất định: cùng seed ra cùng kết quả.
 - Lô nằm trong `[Collection("WorldMap")]` nếu test có đổi bản đồ chung.
 - Hai lệnh sau phải đạt:

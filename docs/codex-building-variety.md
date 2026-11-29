@@ -23,7 +23,13 @@ Nhà tự mọc dùng `Default` model, dựng ở các chỗ sau:
    - mỗi kiểu có bảng màu riêng (tường, mái, cửa sổ);
    - không dùng màu chói;
    - giữ hệ màu hiện tại của thành phố.
-4. **Bản xem từ xa** (`BuildOverview` / LOD) phải theo kịp mỗi kiểu mới: cùng khối dáng, ít tam giác.
+4. **Danh mục kiểu dùng chung:** gom các kiểu vào một bảng tĩnh `BuildingStyleCatalog`, gồm:
+   - `Count(type, model, density)`;
+   - tên tiếng Việt của từng kiểu, đặt trong `UiText.cs`;
+   - hàm dựng theo chỉ số kiểu.
+
+   Hàm chọn tự động dùng lại bảng này. PR 3 (`docs/codex-building-picker.md`) sẽ cho người chơi chọn kiểu theo chỉ số trong bảng.
+5. **Bản xem từ xa** (`BuildOverview` / LOD) phải theo kịp mỗi kiểu mới: cùng khối dáng, ít tam giác.
 
 ## Ràng buộc
 - Golden `UtilityPerfTests` không đổi. PR này **không** sửa `CitySimulation*.cs`.
