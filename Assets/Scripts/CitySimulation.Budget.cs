@@ -24,10 +24,12 @@ namespace XCity
         public int ResidentialTax, CommercialTax, IndustrialTax;
         public int Roads, Power, Education, Health, Police, Fire, Garbage, Other, Admin, Loan;
         public int BusFares, BusOperations, CargoExportIncome;
+        /// <summary>Recycling fees. TaxIncentiveLoss is informational: tax not collected because of incentives.</summary>
+        public int Policies, TaxIncentiveLoss;
 
         public int TaxIncome => ResidentialTax + CommercialTax + IndustrialTax;
         public int Income => TaxIncome + BusFares + CargoExportIncome;
-        public int Spending => Roads + Power + Education + Health + Police + Fire + Garbage + Other + Admin + Loan + BusOperations;
+        public int Spending => Roads + Power + Education + Health + Police + Fire + Garbage + Other + Admin + Loan + BusOperations + Policies;
     }
 
     // Tax rates per zone and funding per service. 10% tax and 100% funding reproduce the old fixed economy.
@@ -91,9 +93,10 @@ namespace XCity
         }
 
         // Rate actually collected, in tenths of the base: diminishing above FullYieldTaxRate.
-        internal int EffectiveTaxRate(TaxZone zone)
+        internal int EffectiveTaxRate(TaxZone zone) => EffectiveTaxRate(_taxRates[(int)zone]);
+
+        internal static int EffectiveTaxRate(int rate)
         {
-            int rate = _taxRates[(int)zone];
             return rate <= FullYieldTaxRate ? rate * 2 : FullYieldTaxRate * 2 + (rate - FullYieldTaxRate);
         }
 

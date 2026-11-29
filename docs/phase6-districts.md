@@ -33,3 +33,27 @@ Giúp người chơi quản lý thành phố trên 50.000 dân bằng quận, ch
 - Chọn **Tô** hoặc **Tẩy** và cỡ cọ **1, 3 hoặc 5 ô**. Cọ hình vuông, điền cả các ô giữa hai vị trí lấy mẫu. Kéo nhiều nét để bổ sung ô vào cùng một quận. Tô đè chuyển ô từ quận cũ sang quận đang chọn. Tô và tẩy miễn phí. Mỗi nét hoàn thành là một bước hoàn tác.
 - Tô được trên đất lẫn nước. Số ô trên bảng chỉ tính ô đất. Nhãn đặt tại ô thuộc quận gần trọng tâm nhất và ẩn khi camera thu quá xa. Công cụ **Xem** hiện tên quận trong thông tin ô.
 - Save schema 23 lưu danh sách quận và các ô có quận. Save schema 22 trở xuống mở với bản đồ quận trống. Bước 6a chỉ lưu và hiển thị quận, mọi chỉ số thành phố vẫn dùng các quy tắc hiện tại.
+
+## Triển khai 6b (luật mô phỏng, Claude)
+
+Phố đi bộ chuyển thành một loại đường riêng (`docs/codex-pedestrian-street.md`), không còn là chính sách. 6b còn hai chính sách, nằm trong `CitySimulation.Policies.cs`:
+
+| Chính sách | Hiệu ứng | Chi phí |
+|---|---|---|
+| **Ưu đãi thuế** | Thuế thương mại và công nghiệp ở ô được áp dụng giảm 3 điểm. Ô C/I được áp dụng có thêm nhu cầu cục bộ bằng `3 × DemandPerTaxPoint` khi xét xây mới. Nhu cầu chung của thành phố không đổi. | Không có phí riêng, chỉ mất tiền thuế. Số tiền mất hiện ở `BudgetReport.TaxIncentiveLoss`. |
+| **Phân loại rác** | Rác của mỗi ô được áp dụng chỉ còn 80%. Phần lẻ khi làm tròn được rải theo vị trí ô, nên tổng toàn thành phố đúng bằng 80%. | 25 cho mỗi 100 đơn vị rác **trước khi giảm**, tính mỗi lượt, ghi ở `BudgetReport.Policies`. |
+
+**Phạm vi:** một ô được áp dụng chính sách khi chính sách đó bật cho cả thành phố (scope 0) **hoặc** bật cho quận chứa ô đó. Hiệu ứng không cộng dồn, phí không thu hai lần. Xóa quận thì tắt luôn các chính sách của quận đó. Save 24 lưu mảng 17 byte (`policies`), chỉ ghi khi có ít nhất một chính sách đang bật.
+
+**Đo thử trên Thành phố mẫu:** bật cho toàn thành phố, chạy 400 lượt, lấy trung bình 100 lượt cuối. Thành phố mẫu đã xây gần kín đất nên chưa thấy rõ lợi ích tăng trưởng. Cần đo lại bằng kịch bản Metropolis.
+
+| Bật | Dân | Thuế C | Thuế I | Thuế mất / phí | Rác sinh ra | Ròng/lượt |
+|---|---:|---:|---:|---:|---:|---:|
+| Không bật | 25.580 | 7.243 | 2.213 | 0 | 11.550 | −11.661 |
+| Ưu đãi thuế | 25.712 | 5.143 | 1.451 | 2.826 | 11.588 | −14.414 |
+| Phân loại rác | 25.580 | 7.243 | 2.213 | 2.882 | 9.238 | −14.538 |
+
+**Nhận xét, chưa chốt:**
+- −3 điểm thuế làm mất khoảng 30% thuế C/I, trong khi dân chỉ tăng 0,5% vì không còn đất trống. Có thể giảm còn −2 điểm, hoặc chỉ nên dùng cho quận mới mở.
+- Phân loại rác giảm 20% rác nhưng ở thành phố mẫu không làm tăng hài lòng. Lý do là các bãi rác nằm dồn ở một góc, nên phần lớn thành phố không được thu gom: thiếu là do bán kính phục vụ, không phải do sức chứa. Phí 25 trên 100 đơn vị có thể cao. Đề xuất 15 sau khi đo Metropolis.
+- Thành phố mẫu thiếu bãi rác ở khu dân cư. Đây là việc riêng, sửa khi dựng lại thành phố mẫu.

@@ -219,6 +219,7 @@ namespace XCity
         public SavedRoadEdit[] roadEdits, signalSplits;
         public DistrictData[] districts;
         public DistrictTile[] districtTiles;
+        public byte[] policies;
     }
 
     public sealed partial class CitySimulation
@@ -257,7 +258,7 @@ namespace XCity
         internal const float PowerPlantHeight = 3.2f;
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
-        internal const int CurrentSchemaVersion = 23;
+        internal const int CurrentSchemaVersion = 24;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -621,6 +622,8 @@ namespace XCity
             var budget = new BudgetReport();
             // Untaxed base per zone, before the rate is applied (10% = the base amount).
             int residentialBase = 0, commercialBase = 0, industrialBase = 0;
+            int commercialIncentiveBase = 0, industrialIncentiveBase = 0, recyclingUnits = 0;
+            bool policiesOn = AnyPolicy();
             int jobs = 0;
             int commercialJobs = 0;
             long happiness = 0;
@@ -629,6 +632,7 @@ namespace XCity
                 int x = index / GridSize;
                 int z = index % GridSize;
                 ref CityCell cell = ref _cells[x, z];
+                if (policiesOn && (PolicyAt(x, z) & CityPolicy.Recycling) != 0) recyclingUnits += GarbageUnits(cell);
                 if (cell.Type == CellType.Road)
                 {
                     int upkeep = RoadCatalog.Upkeep(cell.RoadType);
@@ -668,7 +672,7 @@ namespace XCity
                 ZoneStatus status = GetZoneStatus(x, z);
                 bool operating = status == ZoneStatus.Developed || status == ZoneStatus.WaitingForDevelopment;
                 // The land-value check comes after the roll so blocked cells consume the same random numbers.
-                if (status == ZoneStatus.WaitingForDevelopment && NextRandom() < DevelopmentChance(cell.Type) &&
+                if (status == ZoneStatus.WaitingForDevelopment && NextRandom() < DevelopmentChance(cell.Type, IncentiveDemandBonus(x, z, cell.Type)) &&
                     !LandValueBlocksGrowth(x, z))
                 {
                     cell.Level = 1;
@@ -718,7 +722,12 @@ namespace XCity
                         if (NeedsGarbageCollection(x, z)) taxable = taxable * 80 / 100;
                         if (cell.Model == BuildingModel.NightMarket) taxable = taxable * 120 / 100;
                         taxable = taxable * CargoTaxPercent(x, z) / 100;
-                        if (cell.Type == CellType.Commercial) commercialBase += taxable;
+                        if ((PolicyAt(x, z) & CityPolicy.TaxIncentive) != 0)
+                        {
+                            if (cell.Type == CellType.Commercial) commercialIncentiveBase += taxable;
+                            else industrialIncentiveBase += taxable;
+                        }
+                        else if (cell.Type == CellType.Commercial) commercialBase += taxable;
                         else industrialBase += taxable;
                     }
                 }
@@ -728,8 +737,15 @@ namespace XCity
             _peakPopulation = Math.Max(_peakPopulation, Population);
             UpdateDemand(jobs, commercialJobs, happiness);
             budget.ResidentialTax = residentialBase * EffectiveTaxRate(TaxZone.Residential) / (2 * DefaultTaxRate);
-            budget.CommercialTax = commercialBase * EffectiveTaxRate(TaxZone.Commercial) / (2 * DefaultTaxRate);
-            budget.IndustrialTax = industrialBase * EffectiveTaxRate(TaxZone.Industrial) / (2 * DefaultTaxRate);
+            budget.CommercialTax = (commercialBase * EffectiveTaxRate(TaxZone.Commercial) +
+                commercialIncentiveBase * IncentiveTaxRate(TaxZone.Commercial)) / (2 * DefaultTaxRate);
+            budget.IndustrialTax = (industrialBase * EffectiveTaxRate(TaxZone.Industrial) +
+                industrialIncentiveBase * IncentiveTaxRate(TaxZone.Industrial)) / (2 * DefaultTaxRate);
+            budget.TaxIncentiveLoss =
+                (commercialIncentiveBase * (EffectiveTaxRate(TaxZone.Commercial) - IncentiveTaxRate(TaxZone.Commercial)) +
+                 industrialIncentiveBase * (EffectiveTaxRate(TaxZone.Industrial) - IncentiveTaxRate(TaxZone.Industrial))) /
+                (2 * DefaultTaxRate);
+            budget.Policies = recyclingUnits * RecyclingFeePer100Units / 100;
             AddBusBudget(ref budget);
             budget.CargoExportIncome = CargoExports * CargoExportIncome;
             LastTaxIncome = budget.TaxIncome;
@@ -738,7 +754,7 @@ namespace XCity
             budget.Admin = AdministrationCost(population);
             LastBudget = budget;
             LoanBalance -= repayment;
-            LastNetIncome = budget.Income + netIncome - repayment - budget.Admin - budget.BusOperations;
+            LastNetIncome = budget.Income + netIncome - repayment - budget.Admin - budget.BusOperations - budget.Policies;
             Money += LastNetIncome;
             TicksInDebt = Money < 0 ? TicksInDebt + 1 : 0;
             TickCount++;
@@ -778,6 +794,7 @@ namespace XCity
             WriteTrafficLights(snapshot);
             WriteRoadEdits(snapshot);
             WriteDistricts(snapshot);
+            WritePolicies(snapshot);
             return snapshot;
         }
 
@@ -867,7 +884,8 @@ namespace XCity
                 restored.RestoreRoadSegments(snapshot);
                 if (!restored.RestoreBusRoutes(snapshot)) return false;
                 if (!restored.RestoreTrafficLights(snapshot)) return false;
-                if (!restored.RestoreRoadEdits(snapshot) || !restored.RestoreDistricts(snapshot)) return false;
+                if (!restored.RestoreRoadEdits(snapshot) || !restored.RestoreDistricts(snapshot) ||
+                    !restored.RestorePolicies(snapshot)) return false;
                 restored.RecalculateEconomy();
                 city = restored;
                 return true;

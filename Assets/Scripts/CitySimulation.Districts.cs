@@ -113,6 +113,7 @@ namespace XCity
             var cells = new int[_districtMembers[id].Count];
             _districtMembers[id].CopyTo(cells);
             foreach (int index in cells) SetDistrictTile(index, 0);
+            ClearDistrictPolicies(id);
             _districtMembers[id] = null;
             _districts[id] = default;
             // An ID can be reused by a new district. Remove only references to this generation from older strokes.
@@ -149,6 +150,7 @@ namespace XCity
         {
             int previous = _districtGrid[index];
             if (previous == id) return;
+            DistrictCoverageChanged();
             int x = index / GridSize, z = index % GridSize;
             bool land = WorldTerrain.IsLand(x, z);
             if (previous != 0)
