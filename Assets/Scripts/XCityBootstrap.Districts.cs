@@ -44,8 +44,17 @@ namespace XCity
 
         private void CloseDistrictTool()
         {
+            bool wasOpen = _districtPanel != null && _districtPanel.gameObject.activeSelf;
             if (_districtPanel != null) _districtPanel.gameObject.SetActive(false);
             CloseDistrictDialog();
+            // Closing the paint panel hides the district colours too; Bản đồ > Quận shows them again.
+            if (wasOpen && _overlays.Mode == CityOverlayMode.District)
+            {
+                _overlays.SetMode(CityOverlayMode.None);
+                _cityRenderer?.SetMapOverlay(CityOverlayMode.None);
+                Shader.SetGlobalFloat("_XCityInfoView", 0f);
+                RefreshHUD();
+            }
         }
 
         private void SetupDistrictPanel()
