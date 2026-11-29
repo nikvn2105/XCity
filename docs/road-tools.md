@@ -33,3 +33,11 @@ Chọn **Đường → Sửa đường**, rồi chạm vào một ô đường. 
 - **Biển cấm rẽ.** Chọn theo hướng xe đi vào. Cấm rẽ trái loại bỏ hướng trái, cấm quay đầu loại bỏ hướng quay ngược. Ở giao lộ đại lộ hai nửa, xe giữ hướng vào khi băng qua dải phân cách để phân biệt rẽ trái với quay đầu. Khi một cặp trạm mất đường nối, bộ lập tuyến báo cặp đó trong bảng tuyến. Điện, nước và lối vào công trình vẫn dùng các kết nối vật lý.
 - **Pha đèn.** 50/50 là 6/6 giây xanh. 65/35 cho Bắc–Nam 7,8 giây xanh và Đông–Tây 4,2 giây, 35/65 đảo lại. Mỗi hướng vẫn có 0,5 giây vàng và 0,5 giây đỏ chung, tổng chu kỳ 14 giây. Chỉnh từ bất kỳ ô có đèn nào trong cùng cụm.
 - **Lưu game.** Schema 22 lưu thưa các ô đã chỉnh và tỷ lệ đèn khác mặc định theo cụm. Save 21 trở xuống dùng giá trị mặc định. Phá hoặc nâng cấp ô đường xóa tùy chọn của ô đó, hoàn tác khôi phục chúng.
+
+## Vịnh dừng xe buýt
+
+Trạm cạnh đường thường, đường một chiều hoặc đường hàng cây tự tạo vịnh ở ô đón khách trên đoạn thẳng, bằng phẳng. Vỉa hè thụt khoảng 60% bề rộng ở đoạn giữa dài 70% ô, với hai đầu vát và khung dừng màu trắng. Người đi bộ đi trên phần vỉa hè sát nhà. Mỗi ô có tối đa một vịnh. Trên đường một chiều, trạm phải nằm bên phải theo hướng xe chạy.
+
+Ở ô đón khách, mở **Sửa đường → Vịnh dừng xe buýt: Bật/Tắt** để chọn có vịnh hay giữ vỉa hè rộng. Xe buýt đang đón khách trong vịnh nhường làn cho xe sau và chờ khoảng trống trước khi nhập lại làn. Trên đại lộ, xe buýt vẫn dùng làn ngoài. Nếu vịnh đã tắt, ô dốc, ô cầu, đường cong, giao lộ, vạch qua đường hoặc chuyến buýt đến từ hướng không vào được vịnh, xe dùng cách dừng thông thường.
+
+Vịnh được suy ra từ trạm và mất khi phá trạm. Save 25 lưu cờ tắt trong dữ liệu Sửa đường. Phá ô đường xóa cờ này; save cũ mặc định bật vịnh ở ô đủ điều kiện.

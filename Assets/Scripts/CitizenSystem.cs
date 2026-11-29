@@ -459,6 +459,13 @@ namespace XCity
             float t = citizen.T, u = 1f - t;
             pos = u * u * p0 + 2f * u * t * p1 + t * t * p2;
             tangent = 2f * u * (p1 - p0) + 2f * t * (p2 - p1);
+            if (citizen.InDir == citizen.OutDir)
+            {
+                int side = VehicleLaneRules.RightOf(citizen.InDir);
+                if (citizen.SideSign < 0) side ^= 1;
+                if (_city.BusBaySide(citizen.Cell.x, citizen.Cell.y) == (RoadConnections)(1 << side))
+                    pos += Dir3D[side] * (_cellSize * 0.08f * VehicleLaneRules.BusBayDepthAt(t));
+            }
             if (tangent.sqrMagnitude < 1e-6f) tangent = p2 - p0;
             CityChunkRenderer.ApplyRoadGrade(_city, citizen.Cell, _cellSize, ref pos, ref tangent);
         }

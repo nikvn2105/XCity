@@ -19,6 +19,7 @@ namespace XCity
     {
         internal const int Solid = 1, Dashed = 2, MarkingMask = 3, Crosswalk = 4;
         internal const int TurnMask = 0xff << 3;
+        internal const int DisableBusBay = 1 << 11;
         internal const int CrosswalkDelay = 1;
         internal const float CrosswalkSpeed = 0.75f;
 
@@ -69,6 +70,8 @@ namespace XCity
             if (!IsInBounds(x, z) || !ValidRoadEdit(x, z, flags)) return false;
             int old = Roads.GetEdit(x, z);
             int added = flags & ~old;
+            if ((added & RoadEditRules.DisableBusBay) != 0 && BusBaySide(x, z, ignoreDisabled: true) == RoadConnections.None)
+                return false;
             if ((added & RoadEditRules.Crosswalk) != 0 && !CanMarkCrosswalk(x, z)) return false;
             if ((added & RoadEditRules.TurnMask) != 0)
             {
@@ -105,7 +108,7 @@ namespace XCity
 
         private bool ValidRoadEdit(int x, int z, int flags) =>
             _cells[x, z].Type == CellType.Road &&
-            (flags & ~(RoadEditRules.MarkingMask | RoadEditRules.Crosswalk | RoadEditRules.TurnMask)) == 0 &&
+            (flags & ~(RoadEditRules.MarkingMask | RoadEditRules.Crosswalk | RoadEditRules.TurnMask | RoadEditRules.DisableBusBay)) == 0 &&
             (flags & RoadEditRules.MarkingMask) != RoadEditRules.MarkingMask;
 
         private void SetRoadEdit(int x, int z, int flags)
@@ -214,7 +217,8 @@ namespace XCity
                     if (entry.index <= previous || entry.index >= GridSize * GridSize) return false;
                     previous = entry.index;
                     int x = entry.index / GridSize, z = entry.index % GridSize;
-                    if (ValidRoadEdit(x, z, entry.flags)) Roads.SetEdit(x, z, entry.flags);
+                    int flags = snapshot.schemaVersion < 25 ? entry.flags & ~RoadEditRules.DisableBusBay : entry.flags;
+                    if (ValidRoadEdit(x, z, flags)) Roads.SetEdit(x, z, flags);
                 }
             }
             if (snapshot.signalSplits != null)

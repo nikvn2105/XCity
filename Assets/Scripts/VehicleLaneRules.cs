@@ -6,6 +6,39 @@ namespace XCity
     {
         internal const float BusTurnEntry = 0.22f;
         internal const float BusTurnExit = 0.78f;
+        internal const float BusBayCurb = 0.434f;
+        internal const float BusBayParkingOffset = 0.318f;
+        internal const float BusBayPassingOffset = 0.065f;
+        internal const float BusBayTaperStart = 0.08f;
+        internal const float BusBayFullStart = 0.15f;
+
+        internal static bool IsBusBayOnRight(RoadConnections side, int heading) =>
+            side == (RoadConnections)(1 << RightOf(heading));
+
+        internal static float BusBayDepthAt(float progress) =>
+            Math.Max(0f, Math.Min(1f, (Math.Min(progress, 1f - progress) - BusBayTaperStart) /
+                (BusBayFullStart - BusBayTaperStart)));
+
+        internal static bool BlocksLaneWhileBoarding(bool parkedInBay) => !parkedInBay;
+
+        internal const float AvenuePassEnd = 0.86f;
+
+        internal static bool CanStartAvenuePass(float progress) => progress <= 0.55f;
+
+        internal static int RightOf(int heading) => heading switch { 0 => 3, 1 => 2, 2 => 0, _ => 1 };
+
+        internal static float AvenuePassProgress(float progress, float start) =>
+            Math.Max(0f, Math.Min(1f, (progress - start) / (AvenuePassEnd - start)));
+
+        // Offsets are fractions of a tile. The rightmost street position keeps the bus inside the curb.
+        internal static float StreetBusCurbBlend(float progress, float stop)
+        {
+            float ramp = progress <= stop ? progress / stop : (1f - progress) / (1f - stop);
+            ramp = Math.Max(0f, Math.Min(1f, ramp));
+            return ramp * ramp * (3f - 2f * ramp);
+        }
+
+        internal static bool IsAvenuePassGapClear(float gap, float clearance) => Math.Abs(gap) >= clearance;
 
         // Direction indices are W, E, S, N. The right lane is nearest the curb.
         internal static bool AvenueOuterLane(bool current, int heading, int turn) => turn switch
@@ -13,7 +46,7 @@ namespace XCity
             -1 => current,
             _ when turn == heading => current,
             _ when turn == (heading ^ 1) => false,
-            _ => turn == (heading switch { 0 => 3, 1 => 2, 2 => 0, _ => 1 })
+            _ => turn == RightOf(heading)
         };
 
         internal static bool IsUTurn(int enter, int exit) => exit == (enter ^ 1);

@@ -258,7 +258,7 @@ namespace XCity
         internal const float PowerPlantHeight = 3.2f;
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
-        internal const int CurrentSchemaVersion = 24;
+        internal const int CurrentSchemaVersion = 25;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -361,7 +361,7 @@ namespace XCity
             }
             if (BuildingCatalog.IsPublicService(type) && current.Model != BuildingModel.BusStop) _serviceCells.Add(index);
             else _serviceCells.Remove(index);
-            TrackBusAccess(type, previous, current);
+            TrackBusAccess(x, z, type, previous, current);
             if (previous.Type == CellType.Road)
             {
                 DropRoadEdit(index);
