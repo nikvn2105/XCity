@@ -2,10 +2,6 @@ name: XCity Preview Screenshots
 
 on:
   workflow_dispatch:
-  pull_request:
-    branches: [main]
-    paths:
-      - 'Assets/Scripts/BuildingStyleCatalog.Meshes.cs'
 
 permissions:
   contents: read
@@ -16,7 +12,6 @@ concurrency:
 
 jobs:
   preview-screenshots:
-    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/building-variety')
     name: Build & Capture Linux Preview Screenshots
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -52,7 +47,7 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb libgl1-mesa-dri libglu1-mesa imagemagick
+          sudo apt-get install -y xvfb libgl1-mesa-dri libglu1-mesa
 
       - name: Capture preview screenshots
         shell: bash
@@ -65,15 +60,6 @@ jobs:
           ls -la preview
           tail -n 80 preview/player.log || true
           compgen -G "preview/*.png" > /dev/null
-
-      - name: Verify roof closeup and mesh budget
-        shell: bash
-        run: |
-          cat preview/variety-mesh-budgets.txt
-          convert preview/18-variety-factory-roof.png -resize 600x -quality 75 /tmp/factory-roof.jpg
-          echo XCITY_ROOF_CLOSEUP_BEGIN
-          base64 -w 76 /tmp/factory-roof.jpg
-          echo XCITY_ROOF_CLOSEUP_END
 
       - name: Upload preview screenshots artifact
         uses: actions/upload-artifact@v4
