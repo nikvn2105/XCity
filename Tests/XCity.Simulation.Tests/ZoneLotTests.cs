@@ -239,3 +239,26 @@ namespace XCity.Tests
         }
     }
 }
+
+namespace XCity.Tests
+{
+    public class ZoneLotHeightTests
+    {
+        [Xunit.Theory]
+        [Xunit.InlineData(CellType.Residential, Density.Low)]
+        [Xunit.InlineData(CellType.Residential, Density.High)]
+        [Xunit.InlineData(CellType.Commercial, Density.Medium)]
+        [Xunit.InlineData(CellType.Industrial, Density.High)]
+        public void BiggerLots_AreTaller(CellType type, Density density)
+        {
+            Xunit.Assert.Equal(1f, CitySimulation.ZoneLotHeightScale(type, density, 1));
+            float previous = 1f;
+            for (int size = 2; size <= 4; size++)
+            {
+                float scale = CitySimulation.ZoneLotHeightScale(type, density, size);
+                Xunit.Assert.True(scale > previous, $"{type} {density} {size}x{size}");
+                previous = scale;
+            }
+        }
+    }
+}
