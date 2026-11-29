@@ -1,6 +1,6 @@
 # Prompt cho Codex: công cụ sửa đường (XCity)
 
-Dán phần dưới vào Codex (cloud). Nhánh: `codex/road-tools`, tạo từ `main` mới nhất.
+**Làm SAU** khi 3 bước làn đại lộ và trạm buýt theo chiều đã gộp vào main. Dán phần dưới vào Codex (cloud). Nhánh: `codex/road-tools`, tạo từ `main` mới nhất.
 
 ---
 
@@ -18,10 +18,10 @@ Thêm một mục **Sửa đường** vào nhóm **Đường** trên thanh xây 
    - Giao thông (`CitySimulation.Traffic.cs`): ô có đèn giảm phạt kẹt ở góc (corner jam). Ước lượng: thêm khoảng 15% chi phí đi qua, nhưng sức chứa ngã tư tăng khoảng 25%. Ghi con số cuối cùng vào `docs/phase5-traffic.md`.
    - Hiển thị: một cột đèn ở mỗi góc, đèn đỏ, vàng, xanh đổi theo pha. Ban đêm đèn sáng, dùng `XCityGlow` giống đèn đường.
    - Giá lắp: 120.
-2. **Vạch giữa đường** trên từng ô: chọn liền hoặc đứt.
-   - Mặc định: vạch liền ở Đại lộ (`RoadType.Avenue`, hai ô song song, dùng `AvenueTwin` trong `CitySimulation.Avenues.cs` để tìm ô đôi). Vạch đứt ở đường 2 làn.
-   - Vạch đứt trên đại lộ cho phép xe **quay đầu hoặc rẽ trái cắt ngang** sang ô đôi. Vạch liền thì cấm, xe phải đi tới ngã tư. Áp dụng cho cả tìm đường và luồng giao thông. Phải có test cho trường hợp này.
-   - Hiển thị: vạch vàng đôi liền, hoặc vạch vàng đứt.
+2. **Vạch giữa đường** từng ô: liền / đứt. **Dùng lại luật dải phân cách đã có** (bước làn đại lộ: mỗi nửa một chiều, chỉ cắt qua dải phân cách ở kết nối hợp lệ) — không viết luật tìm đường thứ hai.
+   - Mặc định giữ nguyên hành vi hiện tại (đại lộ: liền; đường 2 làn: đứt).
+   - Vạch **đứt** trên đại lộ = thêm một điểm cắt hợp lệ ở ô đó (quay đầu/rẽ trái sang ô đôi). Vạch liền = bỏ điểm cắt. Có test.
+   - Vẽ: vàng đôi liền / vàng đứt.
 3. **Vạch qua đường cho người đi bộ** trên ô đường thẳng: bật hoặc tắt.
    - Người đi bộ (`CitizenSystem`) chỉ được sang đường ở vạch qua đường hoặc ở ngã tư.
    - Xe đi chậm lại khi qua vạch.
