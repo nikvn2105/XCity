@@ -69,6 +69,8 @@ namespace XCity
             public BusPath BusPath;
             public int NextBusStop;
             public float BusDwell;
+            public bool EntryOuter, ExitOuter;
+            public int NextAvenueExit = -1;
         }
 
         private readonly CitySimulation _city;
@@ -268,12 +270,17 @@ namespace XCity
                 bool busApproachingTurn = busInTurn && !VehicleLaneRules.BusCrossing(v.T);
                 bool holdBusTurn = false;
                 Vector2Int nextCell = v.Cell + Dir2D[v.OutDir];
+                RoadConnections median = _city.Roads.GetAvenueMedian(v.Cell.x, v.Cell.y);
+                bool straightAvenue = IsStableAvenueLane(v, median);
                 for (int j = 0; j < _vehicles.Count; j++)
                 {
                     if (j == i) continue;
                     Vehicle other = _vehicles[j];
                     bool sameCell = other.Cell == v.Cell, exitCell = other.Cell == nextCell;
                     if (!sameCell && !exitCell) continue;
+                    if (straightAvenue && other.OutDir == v.OutDir && other.EntryOuter != v.EntryOuter &&
+                        (sameCell || _city.Roads.GetAvenueMedian(other.Cell.x, other.Cell.y) == median) &&
+                        IsStableAvenueLane(other, median)) continue;
                     float minGapSame = Mathf.Clamp((v.Template.Length + other.Template.Length) * 0.5f / _cellSize + 0.14f, 0.42f, 0.96f);
                     if (busInTurn)
                     {
@@ -381,6 +388,8 @@ namespace XCity
 
                 if (v.T >= 1f)
                 {
+                    int plannedExit = v.NextAvenueExit;
+                    v.EntryOuter = v.ExitOuter;
                     v.Cell += Dir2D[v.OutDir];
                     v.InDir = v.OutDir;
                     v.T -= 1f;
@@ -388,6 +397,7 @@ namespace XCity
                     if (v.BusPath != null)
                     {
                         SelectNextBusDirection(v);
+                        PlanAvenueLane(v);
                         if (hasCurve || _city.SegmentAt(v.Cell.x, v.Cell.y) != 0)
                             v.T = Mathf.Min(1f, v.T * length / VehiclePathLength(v));
                         continue;
@@ -408,11 +418,16 @@ namespace XCity
                         RemoveVehicleAt(i);
                         continue;
                     }
-                    v.OutDir = v.CarriesCargo ? ChooseCargoExit(v.Cell, v.InDir) :
-                        v.Route != null ? v.Route[v.RouteStep] : ChooseOutDir(v.Cell.x, v.Cell.y, v.InDir, v.Template.IsFireTruck);
+                    v.OutDir = v.Route != null ? v.Route[v.RouteStep] : plannedExit >= 0 && !responding ? plannedExit :
+                        v.CarriesCargo ? ChooseCargoExit(v.Cell, v.InDir) :
+                        ChooseOutDir(v.Cell.x, v.Cell.y, v.InDir, v.Template.IsFireTruck);
                     if (v.OutDir < 0) RemoveVehicleAt(i);
-                    else if (hasCurve || _city.SegmentAt(v.Cell.x, v.Cell.y) != 0)
-                        v.T = Mathf.Min(1f, v.T * length / VehiclePathLength(v));
+                    else
+                    {
+                        PlanAvenueLane(v);
+                        if (hasCurve || _city.SegmentAt(v.Cell.x, v.Cell.y) != 0)
+                            v.T = Mathf.Min(1f, v.T * length / VehiclePathLength(v));
+                    }
                 }
             }
 
@@ -430,10 +445,12 @@ namespace XCity
                 bus.CurrentSpeed = Mathf.MoveTowards(bus.CurrentSpeed, bus.Speed, 9f * dt);
                 AdvanceVehicleProgress(bus, bus.CurrentSpeed * dt, length);
                 if (bus.T < 1f) continue;
+                bus.EntryOuter = bus.ExitOuter;
                 bus.Cell += Dir2D[bus.OutDir];
                 bus.InDir = bus.OutDir;
                 bus.T -= 1f;
                 SelectNextBusDirection(bus);
+                PlanAvenueLane(bus);
                 bus.T = Mathf.Min(1f, bus.T * length / VehiclePathLength(bus));
             }
         }
@@ -598,6 +615,7 @@ namespace XCity
                     Speed = template.Speed,
                     Template = template
                 };
+                PlanAvenueLane(bus);
                 _vehicles.Add(bus);
                 _routeVehicles.Add(route.Id, bus);
                 _topologyDirty = true;
@@ -654,7 +672,7 @@ namespace XCity
                     route != null ? route[0] : _dirScratch[_rng.Next(count)];
                 VehicleTemplate tpl = cargo ? VehicleMeshFactory.PickCargoTruck(_rng) :
                     VehicleMeshFactory.PickForDistrict(_rng, cand.District);
-                _vehicles.Add(new Vehicle
+                var vehicle = new Vehicle
                 {
                     Route = route,
                     CarriesCargo = cargo,
@@ -666,7 +684,10 @@ namespace XCity
                     CurrentSpeed = tpl.Speed,
                     Phase = (float)_rng.NextDouble() * 6.283f,
                     Template = tpl
-                });
+                };
+                vehicle.EntryOuter = vehicle.Phase >= Mathf.PI;
+                PlanAvenueLane(vehicle);
+                _vehicles.Add(vehicle);
                 _topologyDirty = true;
                 return true;
             }
@@ -722,6 +743,7 @@ namespace XCity
                 else if (((int)conns & (1 << v.OutDir)) == 0)
                     v.OutDir = ChooseOutDir(v.Cell.x, v.Cell.y, v.InDir);
                 if (v.OutDir < 0) RemoveVehicleAt(i);
+                else PlanAvenueLane(v);
             }
         }
 
@@ -766,6 +788,12 @@ namespace XCity
 
         private int SpawnHeading(Vector2Int cell, int exit)
         {
+            RoadConnections forward = RoadGraph.AvenueForward(_city.Roads.GetAvenueMedian(cell.x, cell.y));
+            if (forward != RoadConnections.None)
+            {
+                for (int d = 0; d < 4; d++)
+                    if ((int)forward == 1 << d) return d;
+            }
             RoadConnections links = _city.Roads.GetConnections(cell.x, cell.y);
             int degree = 0;
             for (int direction = 0; direction < 4; direction++)
@@ -776,17 +804,50 @@ namespace XCity
         private float LaneOffset(Vehicle vehicle, Vector2Int neighbor) =>
             IsAvenue(vehicle.Cell) && IsAvenue(neighbor) ? AvenueLane(vehicle) : 0.17f;
 
-        private float GridLaneOffset(Vehicle vehicle, Vector2Int neighbor, int direction)
+        private bool IsStableAvenueLane(Vehicle vehicle, RoadConnections median)
+        {
+            int heading = vehicle.OutDir;
+            if (median == RoadConnections.None || vehicle.BusPath != null || vehicle.InDir != heading ||
+                vehicle.EntryOuter != vehicle.ExitOuter || (int)RoadGraph.AvenueForward(median) != 1 << heading)
+                return false;
+            Vector2Int step = Dir2D[heading], cell = vehicle.Cell;
+            return _city.Roads.GetAvenueMedian(cell.x - step.x, cell.y - step.y) == median &&
+                _city.Roads.GetAvenueMedian(cell.x + step.x, cell.y + step.y) == median;
+        }
+
+        private void PlanAvenueLane(Vehicle vehicle)
+        {
+            vehicle.ExitOuter = vehicle.EntryOuter;
+            vehicle.NextAvenueExit = -1;
+            int heading = vehicle.OutDir;
+            if (heading < 0) return;
+            Vector2Int next = vehicle.Cell + Dir2D[heading];
+            RoadConnections median = _city.Roads.GetAvenueMedian(next.x, next.y);
+            if ((int)RoadGraph.AvenueForward(median) != 1 << heading) return;
+
+            int turn;
+            if (vehicle.BusPath != null)
+                turn = vehicle.BusPath.Directions[(vehicle.RouteStep + 1) % vehicle.BusPath.Directions.Length];
+            else if (vehicle.Route != null)
+                turn = vehicle.RouteStep + 1 < vehicle.Route.Count ? vehicle.Route[vehicle.RouteStep + 1] : -1;
+            else
+            {
+                turn = vehicle.CarriesCargo ? ChooseCargoExit(next, heading) :
+                    ChooseOutDir(next.x, next.y, heading, vehicle.Template.IsFireTruck);
+                vehicle.NextAvenueExit = turn;
+            }
+            vehicle.ExitOuter = VehicleLaneRules.AvenueOuterLane(vehicle.EntryOuter, heading, turn);
+        }
+
+        private float GridLaneOffset(Vehicle vehicle, Vector2Int neighbor, int direction, bool entering)
         {
             if (!IsAvenue(vehicle.Cell) || !IsAvenue(neighbor)) return 0.17f;
-            RoadConnections seam = _city.AvenueSeam(vehicle.Cell.x, vehicle.Cell.y);
-            if (seam == RoadConnections.None || seam != _city.AvenueSeam(neighbor.x, neighbor.y))
+            RoadConnections median = _city.Roads.GetAvenueMedian(vehicle.Cell.x, vehicle.Cell.y);
+            RoadConnections nextMedian = _city.Roads.GetAvenueMedian(neighbor.x, neighbor.y);
+            if (median == RoadConnections.None || median != nextMedian)
                 return AvenueLane(vehicle);
-            // Shift visible lanes away from the median without changing the route or graph exits.
-            Vector3 right = Right3D[direction];
-            RoadConnections rightSide = RoadCatalog.Direction((int)right.x, (int)right.z);
-            if (seam == rightSide) return -0.12f;
-            return seam == RoadCatalog.Direction(-(int)right.x, -(int)right.z) ? 0.30f : AvenueLane(vehicle);
+            if ((int)RoadGraph.AvenueForward(median) != 1 << direction) return AvenueLane(vehicle);
+            return (entering ? vehicle.EntryOuter : vehicle.ExitOuter) ? 0.25f : -0.20f;
         }
 
         private static float AvenueLane(Vehicle vehicle) => vehicle.Phase < Mathf.PI ? 0.10f : 0.29f;
@@ -838,6 +899,14 @@ namespace XCity
                 pos = u * u * u * p0 + 3f * u * u * t * first + 3f * u * t * t * second + t * t * t * p2;
                 tangent = 3f * u * u * (first - p0) + 6f * u * t * (second - first) + 3f * t * t * (p2 - second);
             }
+            else if (vehicle.InDir == vehicle.OutDir &&
+                _city.Roads.GetAvenueMedian(vehicle.Cell.x, vehicle.Cell.y) != RoadConnections.None)
+            {
+                Vector3 forward = Dir3D[vehicle.InDir] * _cellSize;
+                Vector3 lateral = p2 - p0 - forward;
+                pos = p0 + forward * t + lateral * (t * t * (3f - 2f * t));
+                tangent = forward + lateral * (6f * t * u);
+            }
             else
             {
                 pos = u * u * p0 + 2f * u * t * p1 + t * t * p2;
@@ -852,8 +921,8 @@ namespace XCity
             Vector2Int cell = vehicle.Cell;
             int inDir = vehicle.InDir, outDir = vehicle.OutDir;
             float half = _cellSize * 0.5f;
-            float enterOffset = GridLaneOffset(vehicle, cell - Dir2D[inDir], inDir) * _cellSize;
-            float exitOffset = GridLaneOffset(vehicle, cell + Dir2D[outDir], outDir) * _cellSize;
+            float enterOffset = GridLaneOffset(vehicle, cell - Dir2D[inDir], inDir, entering: true) * _cellSize;
+            float exitOffset = GridLaneOffset(vehicle, cell + Dir2D[outDir], outDir, entering: false) * _cellSize;
             Vector3 center = new Vector3((cell.x + 0.5f) * _cellSize, 0.05f, (cell.y + 0.5f) * _cellSize);
 
             p0 = center - Dir3D[inDir] * half + Right3D[inDir] * enterOffset;

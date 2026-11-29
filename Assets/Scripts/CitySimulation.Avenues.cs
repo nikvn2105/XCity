@@ -87,7 +87,8 @@ namespace XCity
         private (int X, int Z) BestAvenuePartner(int x, int z, bool anyGround = false)
         {
             bool Avenue(int ax, int az) => anyGround
-                ? IsInBounds(ax, az) && _cells[ax, az].Type == CellType.Road && _cells[ax, az].RoadType == RoadType.Avenue
+                ? IsInBounds(ax, az) && _cells[ax, az].Type == CellType.Road && _cells[ax, az].RoadType == RoadType.Avenue &&
+                    !_cells[ax, az].IsBridge && SegmentAt(ax, az) == 0
                 : IsFlatAvenue(ax, az);
             if (!Avenue(x, z)) return default;
             int best = 0;

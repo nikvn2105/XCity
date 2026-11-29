@@ -7,6 +7,15 @@ namespace XCity
         internal const float BusTurnEntry = 0.22f;
         internal const float BusTurnExit = 0.78f;
 
+        // Direction indices are W, E, S, N. The right lane is nearest the curb.
+        internal static bool AvenueOuterLane(bool current, int heading, int turn) => turn switch
+        {
+            -1 => current,
+            _ when turn == heading => current,
+            _ when turn == (heading ^ 1) => false,
+            _ => turn == (heading switch { 0 => 3, 1 => 2, 2 => 0, _ => 1 })
+        };
+
         internal static bool IsUTurn(int enter, int exit) => exit == (enter ^ 1);
 
         internal static float BusStopProgress(int enter, int exit) => IsUTurn(enter, exit) ? 0.12f : 0.5f;

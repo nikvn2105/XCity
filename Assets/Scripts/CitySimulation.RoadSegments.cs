@@ -109,6 +109,8 @@ namespace XCity
                 owned.Add(index);
             }
             _segmentCells[id] = owned;
+            // Attaching a single-width spline changes whether its stored Avenue tiles may pair.
+            if (segment.type == RoadType.Avenue) Roads.InvalidateAvenuePairing();
             RoadSegmentChanged?.Invoke(id, segment, true);
             return id;
         }

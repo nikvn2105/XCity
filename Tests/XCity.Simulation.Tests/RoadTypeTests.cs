@@ -119,8 +119,103 @@ namespace XCity.Tests
                 Assert.Equal(RoadConnections.West, city.AvenueTwin(x + 1, z + 1));
                 Assert.Equal(RoadConnections.East, city.AvenueTwin(x, z - 2));
                 Assert.Equal(RoadConnections.None, city.AvenueTwin(x - 1, z));
+                Assert.Equal(RoadConnections.South, city.Roads.GetVehicleExits(x, z));
+                Assert.Equal(RoadConnections.North, city.Roads.GetVehicleExits(x + 1, z));
+                Assert.True(city.Roads.TryFindPath(x + 1, z - 1, x + 1, z + 1, new List<int>()));
             }
             finally { WorldTerrain.Use(MapSpec.Classic); }
+        }
+
+        [Fact]
+        public void WideAvenue_UsesRightHandDirectionsAndClosesTheMedianMidBlock()
+        {
+            var (x, z) = Inland();
+            var city = BuildAvenue(x, z);
+            Assert.False(city.Roads.IsAvenueCrossing(x, z + 2));
+            Assert.Equal(RoadConnections.South, city.Roads.GetVehicleExits(x, z + 2));
+            Assert.Equal(RoadConnections.North, city.Roads.GetVehicleExits(x + 1, z + 2));
+            Assert.True((city.Roads.GetConnections(x, z + 2) & RoadConnections.East) != 0);
+
+            var route = new List<int>();
+            Assert.True(city.Roads.TryFindPath(x + 1, z + 2, x, z + 2, route));
+            Assert.Equal(new[] { 3, 3, 3, 0, 2, 2, 2 }, route);
+        }
+
+        [Fact]
+        public void WideAvenue_IntersectionAllowsCrossingAndJoiningInTheCorrectDirection()
+        {
+            var (x, z) = Inland();
+            var city = BuildAvenue(x, z);
+            Assert.True(city.TrySetCell(x - 1, z + 2, CellType.Road));
+            Assert.True(city.TrySetCell(x + 2, z + 2, CellType.Road));
+            Assert.True(city.Roads.IsAvenueCrossing(x, z + 2));
+            Assert.True(city.Roads.IsAvenueCrossing(x + 1, z + 2));
+
+            var route = new List<int>();
+            Assert.True(city.Roads.TryFindPath(x + 1, z + 1, x, z + 1, route));
+            Assert.Equal(new[] { 3, 0, 2 }, route);
+            Assert.True(city.Roads.TryFindPath(x - 1, z + 2, x, z + 1, route));
+            Assert.Equal(new[] { 1, 2 }, route);
+            Assert.True(city.Roads.TryFindPath(x - 1, z + 2, x + 1, z + 3, route));
+            Assert.Equal(new[] { 1, 1, 3 }, route);
+
+            Assert.True(city.TrySetCell(x - 1, z + 2, CellType.Empty));
+            Assert.True(city.Roads.IsAvenueCrossing(x, z + 2)); // T-junction remains.
+            Assert.True(city.TrySetCell(x + 2, z + 2, CellType.Empty));
+            Assert.False(city.Roads.IsAvenueCrossing(x, z + 2));
+            Assert.True(city.TryUndoBuild());
+            Assert.True(city.Roads.IsAvenueCrossing(x, z + 2));
+        }
+
+        [Fact]
+        public void WideAvenue_SingleWidthEndFeedsBothDirectionsThroughTheOpening()
+        {
+            var (x, z) = Inland();
+            var city = BuildAvenue(x, z);
+            Assert.True(city.TrySetCell(x + 1, z + 6, CellType.Road));
+            var route = new List<int>();
+            Assert.True(city.Roads.TryFindPath(x + 1, z + 6, x, z + 4, route));
+            Assert.Equal(new[] { 2, 0, 2 }, route);
+            Assert.True(city.Roads.TryFindPath(x + 1, z + 4, x + 1, z + 6, route));
+            Assert.Equal(new[] { 3, 3 }, route);
+
+            Assert.True(city.TrySetCell(x + 1, z + 6, CellType.Empty));
+            Assert.True(city.TrySetCell(x, z + 6, CellType.Road));
+            Assert.True(city.Roads.TryFindPath(x + 1, z + 4, x, z + 6, route));
+            Assert.Equal(new[] { 3, 0, 3 }, route);
+        }
+
+        [Fact]
+        public void ParallelSingleWidthAvenueSegmentsStayBidirectional()
+        {
+            var (x, z) = Inland();
+            var city = new CitySimulation();
+            for (int row = 0; row < 2; row++)
+            {
+                float cx = x + row + 0.5f;
+                var segment = new RoadSegment(cx, z + 0.5f, cx, z + 2.5f, cx, z + 5.5f, RoadType.Avenue);
+                Assert.True(city.TryBuildSegment(segment, out _));
+            }
+            Assert.Equal(RoadConnections.None, city.Roads.GetAvenueMedian(x, z + 2));
+            var exits = city.Roads.GetVehicleExits(x, z + 2);
+            Assert.True((exits & (RoadConnections.North | RoadConnections.South)) ==
+                (RoadConnections.North | RoadConnections.South));
+        }
+
+        [Theory]
+        [InlineData(false, 3, 3, false)]
+        [InlineData(true, 3, 3, true)]
+        [InlineData(false, 3, 1, true)]
+        [InlineData(true, 3, 0, false)]
+        [InlineData(true, 3, 2, false)]
+        public void AvenueLane_StaysStraightOrMovesToTheCorrectTurnLane(bool outer, int heading, int turn, bool expected) =>
+            Assert.Equal(expected, VehicleLaneRules.AvenueOuterLane(outer, heading, turn));
+
+        private static CitySimulation BuildAvenue(int x, int z)
+        {
+            var city = new CitySimulation();
+            Assert.True(city.TryBuildRoad(Enumerable.Range(0, 6).Select(i => (x, z + i)), RoadType.Avenue));
+            return city;
         }
 
         [Fact]

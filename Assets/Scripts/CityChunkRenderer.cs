@@ -872,7 +872,8 @@ namespace XCity
 
         private bool AddWideAvenueTile(MeshBuilder mesh, Vector3 center, int x, int z, bool emitScenery)
         {
-            RoadConnections seam = _city.AvenueSeam(x, z);
+            if (WorldTerrain.IsSlope(x, z)) return false;
+            RoadConnections seam = _city.Roads.GetAvenueMedian(x, z);
             if (seam == RoadConnections.None) return false;
             int turn = seam == RoadConnections.East ? 0 : seam == RoadConnections.South ? 1 :
                 seam == RoadConnections.West ? 2 : 3;
@@ -908,7 +909,7 @@ namespace XCity
                     new Vector3(-lane, CurbY, half), new Vector3(-lane, CurbY, -half), Vector3.right, Curb);
             }
 
-            if (!_infoView && !outerLink)
+            if (!_infoView && !_city.Roads.IsAvenueCrossing(x, z))
             {
                 // One yellow line per half makes the double line straddle the shared edge.
                 Rect(mesh, half - _cellSize * 0.023f, wideFrom, half - _cellSize * 0.012f, wideTo, PaintY, LanePaint);
@@ -942,9 +943,11 @@ namespace XCity
         private void AddRoadDetails(MeshBuilder mesh, Vector3 center, int x, int z, CityCell cell, BridgeProfile? bridge = null)
         {
             if (_infoView || (cell.RoadType != RoadType.OneWay && cell.RoadType != RoadType.Avenue)) return;
+            if (!bridge.HasValue && cell.RoadType == RoadType.Avenue &&
+                _city.Roads.GetAvenueMedian(x, z) != RoadConnections.None) return;
             mesh.SetFrame(center, 0);
             TerrainPatch surfacePatch = bridge.HasValue ? default : WorldTerrain.GetSurface(x, z);
-            RoadConnections twin = cell.RoadType == RoadType.Avenue ? _city.AvenueTwin(x, z) : RoadConnections.None;
+            RoadConnections twin = _city.Roads.GetAvenueMedian(x, z);
             RoadConnections connections = _city.Roads.GetConnections(x, z) & ~twin;
             bool straight = connections == (RoadConnections.North | RoadConnections.South) ||
                 connections == (RoadConnections.East | RoadConnections.West);
@@ -1107,6 +1110,16 @@ namespace XCity
                 if (degree == 2 && connected && rightConnected)
                     SurfaceRect(lane + 0.12f, lane + 0.12f, half - 0.12f, half - 0.12f,
                         CurbY + 0.003f, Curb);
+            }
+
+            if (!_infoView && twin != RoadConnections.None && !_city.Roads.IsAvenueCrossing(x, z))
+            {
+                turn = Array.IndexOf(Directions, twin);
+                mesh.SetFrame(center, turn);
+                // At the median frame local Z points toward the other half.
+                SurfaceRect(-half, half - _cellSize * 0.023f, half, half - _cellSize * 0.012f, marking, LanePaint);
+                SurfaceRect(-half * 0.88f, -0.024f, -half * 0.28f, 0.024f, marking, Paint);
+                SurfaceRect(half * 0.28f, -0.024f, half * 0.88f, 0.024f, marking, Paint);
             }
 
             if (emitScenery) AddStreetScenery(center, x, z, shoulder);
