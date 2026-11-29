@@ -3,6 +3,11 @@ namespace XCity
     // Every player-facing string lives here, so an English table can be added later (roadmap phase 8).
     public static class UiText
     {
+        public const string AudioSettings = "Âm lượng";
+        public const string AudioMaster = "Tổng";
+        public const string AudioEffects = "Hiệu ứng";
+        public const string AudioAmbience = "Môi trường";
+        public const string AudioMusic = "Nhạc";
         internal static string BuildingLotIssue(LotIssue issue) => issue switch
         {
             LotIssue.OutsideMap => "Ngoài bản đồ",

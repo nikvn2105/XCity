@@ -321,6 +321,7 @@ namespace XCity
             }
 
             var canvasObj = new GameObject("HUDCanvas");
+            canvasObj.AddComponent<UiAudio>().System = _audio;
             var canvas = canvasObj.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             var scaler = canvasObj.AddComponent<CanvasScaler>();
@@ -431,6 +432,7 @@ namespace XCity
             txt.color = Color.white;
             txt.alignment = TextAnchor.MiddleCenter;
 
+            UiAudio.Wire(btn);
             return btn;
         }
 
@@ -1363,6 +1365,7 @@ namespace XCity
             if (!applied) return false;
             _cityDirty = true;
             if (_activeTool == BuildTool.Bulldoze) _audio?.PlayBulldoze();
+            else if (_activeTool == BuildTool.Road) _audio?.PlayRoad();
             else _audio?.PlayBuild();
             return true;
         }
@@ -1398,7 +1401,9 @@ namespace XCity
             }
             if (_simTimer < TickInterval) return;
             _simTimer -= TickInterval;
+            int previousNet = _city.LastNetIncome;
             _city.Tick();
+            if (previousNet < 0 && _city.LastNetIncome > 0) _audio?.PlayMoney();
             _cityDirty = true;
             RefreshHUD();
         }
@@ -1465,6 +1470,7 @@ namespace XCity
                 _cityRenderer.UpdateFades(fadeDt, fadeDuration);
                 _buildingRenderer.UpdateFades(fadeDt, fadeDuration);
                 SyncWeatherAndClock();
+                UpdateCityAudio(cityActive: false, streetVisible: false);
                 return;
             }
             bool visible = _chunkScheduler.ShowEffects;
@@ -1482,12 +1488,14 @@ namespace XCity
             if (!visible)
             {
                 _vehicles.UpdateHiddenBusRoutes(simDt);
+                UpdateCityAudio(cityActive: true, streetVisible: false);
                 LateUpdateUX(0f);
                 return;
             }
             Shader.SetGlobalFloat("_XCityTime", Time.time);
             _industrialSmoke.Update(simDt);
             _vehicles.Update(simDt);
+            UpdateCityAudio(cityActive: true, streetVisible: true);
             _helicopters.Update(simDt);
             _watercraft.Update(simDt);
             _citizens.Update(simDt);

@@ -108,6 +108,8 @@ namespace XCity
             if (_settingsPanel == null) BuildSettingsPanel();
             else _settingsPanel.SetActive(!_settingsPanel.activeSelf);
             _returnToMenuButton.gameObject.SetActive(!MainMenuOpen && _activeSaveSlot != 0);
+            _audio?.PlayPanel(SettingsOpen);
+            if (!SettingsOpen && _audioSettingsPanel != null && _audioSettingsPanel.activeSelf) ToggleAudioSettings();
             if (SettingsOpen)
             {
                 _settingsPanel.transform.SetAsLastSibling();
@@ -155,6 +157,8 @@ namespace XCity
 
             Transform environmentRow = AddSettingsRow();
             _nightParkingButton = CreateHudButton(environmentRow, font, "", "NightParking");
+            Button audioSettings = CreateHudButton(environmentRow, font, UiText.AudioSettings, "SoundSettings");
+            audioSettings.onClick.AddListener(ToggleAudioSettings);
             _nightParkingButton.onClick.AddListener(ToggleNightParking);
             _weatherButton = CreateHudButton(environmentRow, font, "", "Weather");
             _weatherButton.onClick.AddListener(ToggleWeather);

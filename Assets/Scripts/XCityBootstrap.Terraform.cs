@@ -93,7 +93,7 @@ namespace XCity
             if (_city.TryTerraform(cells, TerrainTool.Level, _terrainTarget))
             {
                 _cityDirty = true;
-                _audio?.PlayBuild();
+                _audio?.PlayTerrain();
             }
             EndTerrainSelection();
         }

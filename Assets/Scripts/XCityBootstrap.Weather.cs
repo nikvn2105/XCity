@@ -33,7 +33,6 @@ namespace XCity
                 _lastFog = visual.Mist;
                 if (_graphicsLevel > 0) UpdateAtmosphereRanges();
             }
-            _audio?.SetRain(MainMenuOpen || _graphicsLevel == 0 ? 0f : visual.Rain);
             RefreshWeatherIcon();
         }
 
