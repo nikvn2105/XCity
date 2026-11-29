@@ -102,7 +102,7 @@ namespace XCity.Tests
             var city = Setup(out int x, out int z, school: BuildingModel.HighSchool);
             city.Tick();
             var snapshot = city.CreateSnapshot();
-            Assert.Equal(29, snapshot.schemaVersion);
+            Assert.Equal(CitySimulation.CurrentSchemaVersion, snapshot.schemaVersion);
             var entry = Assert.Single(snapshot.homeEducation);
             Assert.Equal(CitySimulation.CellIndex(x, z), entry.index);
             Assert.Equal(1, entry.level);

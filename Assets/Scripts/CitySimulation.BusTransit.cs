@@ -8,6 +8,7 @@ namespace XCity
     {
         public int id;
         public int[] stops;
+        public bool legacyDepot;
     }
 
     internal sealed class BusRoute
@@ -15,6 +16,10 @@ namespace XCity
         internal readonly int Id;
         internal readonly IReadOnlyList<int> Stops;
         internal BusPath Path { get; set; }
+        internal bool LegacyDepot { get; set; }
+        internal BusDepotConnection Depot { get; set; }
+        internal bool Active => Path != null && (LegacyDepot || Depot != null);
+        internal bool NeedsDepot => Path != null && !Active;
         internal int InterruptedLeg { get; set; } = -1;
 
         internal BusRoute(int id, int[] stops)
@@ -30,12 +35,15 @@ namespace XCity
         internal readonly int[] Roads;
         internal readonly int[] Directions;
         internal readonly int[] StopSteps;
+        // -1 ends the trip; a departure prefix is only traversed once.
+        internal readonly int LoopStart;
 
-        internal BusPath(int[] roads, int[] directions, int[] stopSteps)
+        internal BusPath(int[] roads, int[] directions, int[] stopSteps, int loopStart = 0)
         {
             Roads = roads;
             Directions = directions;
             StopSteps = stopSteps;
+            LoopStart = loopStart;
         }
     }
 
@@ -78,7 +86,7 @@ namespace XCity
             var copy = new int[stops.Count];
             for (int i = 0; i < copy.Length; i++) copy[i] = stops[i];
             _busRoutes.Add(new BusRoute(_nextBusRouteId++, copy) { Path = path });
-            BusRouteVersion++;
+            _busPathsDirty = true;
             InvalidateTraffic();
             return true;
         }
@@ -89,7 +97,7 @@ namespace XCity
             {
                 if (_busRoutes[i].Id != id) continue;
                 _busRoutes.RemoveAt(i);
-                BusRouteVersion++;
+                _busPathsDirty = true;
                 InvalidateTraffic();
                 return true;
             }
@@ -113,7 +121,7 @@ namespace XCity
         {
             if (!_busPathsDirty) return;
             _busPathsDirty = false;
-            if (_busRoutes.Count == 0) return;
+            var routesPerDepot = _busDepots.Count == 0 ? null : new Dictionary<int, int>();
             foreach (var route in _busRoutes)
             {
                 TryPlanBusPath(route.Stops, closed: true, out var path, out int leg);
@@ -123,6 +131,17 @@ namespace XCity
                     !route.Path.Directions.AsSpan().SequenceEqual(path.Directions) ||
                     !route.Path.StopSteps.AsSpan().SequenceEqual(path.StopSteps))
                     route.Path = path;
+                var depot = path == null || routesPerDepot == null ? null : FindDepot(path, routesPerDepot);
+                if (depot != null)
+                {
+                    routesPerDepot.TryGetValue(depot.Depot, out int count);
+                    routesPerDepot[depot.Depot] = count + 1;
+                    if (route.Depot != null && route.Depot.Depot == depot.Depot && route.Depot.Gate == depot.Gate &&
+                        route.Depot.ReturnGate == depot.ReturnGate &&
+                        route.Depot.Departure.AsSpan().SequenceEqual(depot.Departure))
+                        continue;
+                }
+                route.Depot = depot;
             }
             BusRouteVersion++;
         }
@@ -328,7 +347,7 @@ namespace XCity
                 var route = _busRoutes[i];
                 var stops = new int[route.Stops.Count];
                 for (int j = 0; j < stops.Length; j++) stops[j] = route.Stops[j];
-                snapshot.busRoutes[i] = new BusRouteData { id = route.Id, stops = stops };
+                snapshot.busRoutes[i] = new BusRouteData { id = route.Id, stops = stops, legacyDepot = route.LegacyDepot };
             }
         }
 
@@ -349,7 +368,10 @@ namespace XCity
                 var seen = new HashSet<int>();
                 foreach (int stop in route.stops)
                     if (stop < 0 || stop >= GridSize * GridSize || !seen.Add(stop)) return false;
-                _busRoutes.Add(new BusRoute(route.id, (int[])route.stops.Clone()));
+                _busRoutes.Add(new BusRoute(route.id, (int[])route.stops.Clone())
+                {
+                    LegacyDepot = _busDepots.Count == 0 && (snapshot.schemaVersion < TransportLotsSchemaVersion || route.legacyDepot)
+                });
                 lastId = route.id;
             }
             _nextBusRouteId = snapshot.nextBusRouteId;

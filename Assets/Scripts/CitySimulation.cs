@@ -57,7 +57,9 @@ namespace XCity
         WindPlant,
         RecyclingCentre,
         NightMarket,
-        MetroStation
+        MetroStation,
+        BusDepot,
+        ParkingLot
     }
 
     public enum Density
@@ -69,7 +71,11 @@ namespace XCity
 
     internal static class BuildingCatalog
     {
-        public static BuildingFootprint Footprint(BuildingModel model) => new BuildingFootprint(1, 1);
+        public static BuildingFootprint Footprint(BuildingModel model) => model switch
+        {
+            BuildingModel.BusDepot or BuildingModel.ParkingLot => new BuildingFootprint(2, 2),
+            _ => new BuildingFootprint(1, 1)
+        };
 
         // Homes and shops only: industry lowers land value itself, so gating it would block every factory row.
         public static Density DensityOf(BuildingModel model) => model switch
@@ -119,6 +125,8 @@ namespace XCity
                 _ when GarbageCatalog.IsFacility(model) => GarbageCatalog.Building(model),
                 BuildingModel.GasPlant => (CellType.PowerPlant, "Nhà máy điện khí", CitySimulation.GasPlantCost,
                     CitySimulation.PowerPlantHeight, 0),
+                BuildingModel.BusDepot => (CellType.CivicService, UiText.BusDepot, CitySimulation.BusDepotCost, 2.6f, 0),
+                BuildingModel.ParkingLot => (CellType.CivicService, UiText.ParkingLot, CitySimulation.ParkingLotCost, 1.8f, 0),
                 BuildingModel.BusStop => (CellType.CivicService, UiText.BusStop, CitySimulation.BusStopCost, 0.8f, 0),
                 BuildingModel.MetroStation => (CellType.CivicService, UiText.MetroStation, CitySimulation.MetroStationCost, 1.25f, 0),
                 BuildingModel.WindPlant => (CellType.PowerPlant, UiText.WindPlant, 4500, CitySimulation.PowerPlantHeight, 0),
@@ -133,6 +141,8 @@ namespace XCity
 
         public static int ServiceUpkeep(BuildingModel model) => model switch
         {
+            BuildingModel.BusDepot => CitySimulation.BusDepotUpkeep,
+            BuildingModel.ParkingLot => CitySimulation.ParkingLotUpkeep,
             BuildingModel.PoliceStation => 90,
             BuildingModel.Hospital => 175,
             BuildingModel.FireStation => 120,
@@ -275,7 +285,7 @@ namespace XCity
         internal const float PowerPlantHeight = 3.2f;
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
-        internal const int CurrentSchemaVersion = BuildingLotSchemaVersion;
+        internal const int CurrentSchemaVersion = TransportLotsSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -384,6 +394,7 @@ namespace XCity
             bool serviceChanged = BuildingCatalog.IsPublicService(type) && !IsTransitStop(current.Model) ?
                 _serviceCells.Add(index) : _serviceCells.Remove(index);
             _coverageServiceOrderDirty |= serviceChanged;
+            TrackTransportLot(x, z, previous, current);
             TrackBusAccess(x, z, type, previous, current);
             TrackMetroAccess(type, previous, current);
             if (previous.Type == CellType.Road)
@@ -396,9 +407,9 @@ namespace XCity
             TrackLandValueCell(x, z, previous, current);
             TrackGarbageCell(index, previous, current);
             bool consumes = UsesPower(type) && !ParkCatalog.IsPark(current.Model) &&
-                current.Model != BuildingModel.Landfill && !IsTransitStop(current.Model);
+                current.Model != BuildingModel.Landfill && !IsTransitStop(current.Model) && !IsTransportLot(current.Model);
             bool usedPower = UsesPower(previous.Type) && !ParkCatalog.IsPark(previous.Model) &&
-                previous.Model != BuildingModel.Landfill && !IsTransitStop(previous.Model);
+                previous.Model != BuildingModel.Landfill && !IsTransitStop(previous.Model) && !IsTransportLot(previous.Model);
             int source = UtilitySource(current);
             int previousSource = UtilitySource(previous);
             if (type == CellType.Road) _utilityRoads.Add(index);
@@ -441,7 +452,7 @@ namespace XCity
             x = anchor / GridSize;
             z = anchor % GridSize;
             CityCell cell = _cells[x, z];
-            if (ParkCatalog.IsPark(cell.Model) || cell.Model == BuildingModel.Landfill || IsTransitStop(cell.Model))
+            if (ParkCatalog.IsPark(cell.Model) || cell.Model == BuildingModel.Landfill || IsTransitStop(cell.Model) || IsTransportLot(cell.Model))
                 return ZoneStatus.Developed;
             if (!UsesPower(cell.Type)) return ZoneStatus.NotZoned;
             if (BuildingAccessRoad(x, z) < 0)
@@ -698,6 +709,7 @@ namespace XCity
             // Untaxed base per zone, before the rate is applied (10% = the base amount).
             int residentialBase = 0, commercialBase = 0, industrialBase = 0;
             int commercialIncentiveBase = 0, industrialIncentiveBase = 0, recyclingUnits = 0;
+            int parkingCommercialBase = 0, parkingIncentiveBase = 0;
             bool policiesOn = AnyPolicy();
             int jobs = 0;
             int commercialJobs = 0;
@@ -829,13 +841,19 @@ namespace XCity
                         if (NeedsGarbageCollection(x, z)) taxable = taxable * 80 / 100;
                         if (cell.Model == BuildingModel.NightMarket) taxable = taxable * 120 / 100;
                         taxable = taxable * CargoTaxPercent(x, z) / 100;
+                        bool parking = cell.Type == CellType.Commercial && HasParking(x, z);
                         bool incentive = (PolicyAt(x, z) & CityPolicy.TaxIncentive) != 0;
                         if (captureStatistics)
                         {
                             var zone = cell.Type == CellType.Commercial ? TaxZone.Commercial : TaxZone.Industrial;
                             long tax = (long)taxable * (incentive ? IncentiveTaxRate(zone) : EffectiveTaxRate(zone));
-                            if (zone == TaxZone.Commercial) totals.CommercialTax += tax;
+                            if (zone == TaxZone.Commercial) totals.CommercialTax += tax * (parking ? 100 + ParkingTaxBonus : 100);
                             else totals.IndustrialTax += tax;
+                        }
+                        if (parking)
+                        {
+                            if (incentive) parkingIncentiveBase += taxable;
+                            else parkingCommercialBase += taxable;
                         }
                         if (incentive)
                         {
@@ -853,14 +871,18 @@ namespace XCity
             UpdateDemand(jobs, commercialJobs, happiness);
             if (_officeWorkerSurplus == 0) OfficeDemand = 0;
             budget.ResidentialTax = residentialBase * EffectiveTaxRate(TaxZone.Residential) / (2 * DefaultTaxRate);
-            budget.CommercialTax = (commercialBase * EffectiveTaxRate(TaxZone.Commercial) +
-                commercialIncentiveBase * IncentiveTaxRate(TaxZone.Commercial)) / (2 * DefaultTaxRate);
+            int commercialRate = EffectiveTaxRate(TaxZone.Commercial), incentiveRate = IncentiveTaxRate(TaxZone.Commercial);
+            budget.CommercialTax = (int)(((long)commercialBase * commercialRate * 100 +
+                (long)commercialIncentiveBase * incentiveRate * 100 +
+                ((long)parkingCommercialBase * commercialRate + (long)parkingIncentiveBase * incentiveRate) * ParkingTaxBonus) /
+                (2 * DefaultTaxRate * 100));
             budget.IndustrialTax = (industrialBase * EffectiveTaxRate(TaxZone.Industrial) +
                 industrialIncentiveBase * IncentiveTaxRate(TaxZone.Industrial)) / (2 * DefaultTaxRate);
             budget.TaxIncentiveLoss =
-                (commercialIncentiveBase * (EffectiveTaxRate(TaxZone.Commercial) - IncentiveTaxRate(TaxZone.Commercial)) +
-                 industrialIncentiveBase * (EffectiveTaxRate(TaxZone.Industrial) - IncentiveTaxRate(TaxZone.Industrial))) /
-                (2 * DefaultTaxRate);
+                (int)(((100L * commercialIncentiveBase + (long)parkingIncentiveBase * ParkingTaxBonus) *
+                    (commercialRate - incentiveRate) +
+                    100L * industrialIncentiveBase * (EffectiveTaxRate(TaxZone.Industrial) - IncentiveTaxRate(TaxZone.Industrial))) /
+                    (2 * DefaultTaxRate * 100));
             budget.Policies = recyclingUnits * RecyclingFeePer100Units / 100;
             AddBusBudget(ref budget);
             AddMetroBudget(ref budget);
@@ -1057,7 +1079,10 @@ namespace XCity
             if (cell.Model != BuildingModel.Default)
             {
                 var option = BuildingCatalog.Get(cell.Model);
-                int modelVersion = cell.Model == BuildingModel.MetroStation ? MetroSchemaVersion :
+                if (IsTransportLot(cell.Model) && (cell.LotWidth != BuildingCatalog.Footprint(cell.Model).Width ||
+                    cell.LotDepth != BuildingCatalog.Footprint(cell.Model).Depth)) return false;
+                int modelVersion = IsTransportLot(cell.Model) ? TransportLotsSchemaVersion :
+                    cell.Model == BuildingModel.MetroStation ? MetroSchemaVersion :
                     cell.Model >= BuildingModel.BotanicalGarden ? 20 :
                     cell.Model == BuildingModel.BusStop ? 19 : cell.Model == BuildingModel.GasPlant ? 15 :
                     GarbageCatalog.IsFacility(cell.Model) ? 13 : ParkCatalog.IsPark(cell.Model) ? 12 : cell.Model >= BuildingModel.PolicePost ? 10 : cell.Model >= BuildingModel.WaterPump ? 8 :

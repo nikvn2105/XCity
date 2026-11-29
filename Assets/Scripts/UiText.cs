@@ -387,9 +387,15 @@ namespace XCity
         public const string TrafficLightInstalled = "Đã lắp đèn giao thông";
         public const string TrafficLightRemoved = "Đã tháo đèn giao thông";
         public const string BusStop = "Trạm xe buýt";
+        public const string BusDepot = "Depot xe buýt";
+        public const string ParkingLot = "Bãi đỗ xe";
+        public const string BusRouteNeedsDepot = "Chưa có depot";
+        public const string BusDepotHint = "Depot cấp xe cho các tuyến có đường nối";
+        public const string ParkingLotHint = "Giảm tải xe đến khu thương mại và văn phòng";
+        internal static string DepotCapacity(int routes) => $"Tối đa {routes} tuyến";
         public const string MetroStation = "Ga metro";
         public const string MetroRoutes = "Tuyến metro";
-        public const string TransitBuildMenu = "Công cộng";
+        public const string MetroBuildMenu = "Tàu điện ngầm";
         public const string PublicTransit = "Giao thông công cộng";
         public const string MetroStationHint = "Ga cần ô đất trống cạnh đường";
         public const string MetroRouteHint = "Chạm lần lượt ít nhất hai ga";

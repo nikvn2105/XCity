@@ -1819,6 +1819,8 @@ namespace XCity
                     BuildTool.PowerPlant => _activeBuildingModel == BuildingModel.Default
                         ? $"Chạm đặt nhà máy · {CitySimulation.PowerPlantCost:N0}" : "Chạm đặt nhà máy",
                     BuildTool.Bulldoze => "Kéo qua các ô cần phá bỏ",
+                    BuildTool.CivicService when _activeBuildingModel == BuildingModel.BusDepot => UiText.BusDepotHint,
+                    BuildTool.CivicService when _activeBuildingModel == BuildingModel.ParkingLot => UiText.ParkingLotHint,
                     BuildTool.CivicService when _activeBuildingModel == BuildingModel.BusStop => UiText.BusStopHint,
                     BuildTool.CivicService when _activeBuildingModel == BuildingModel.MetroStation => UiText.MetroStationHint,
                     BuildTool.School or BuildTool.CivicService => BuildingCatalog.NeedsShore(_activeBuildingModel)

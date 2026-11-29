@@ -124,7 +124,7 @@ namespace XCity
             public int Range(int a, int bExcl) => a + (int)(Next() * (bExcl - a));
         }
 
-        public static void Build(MeshBuilder b, int x, int z, CityCell cell, int quarterTurns, Vector3 cellCenterLocal)
+        public static void Build(MeshBuilder b, int x, int z, CityCell cell, int quarterTurns, Vector3 cellCenterLocal, int parkedCars = 0)
         {
             if (cell.Type == CellType.Industrial || cell.Type == CellType.PowerPlant)
             {
@@ -133,6 +133,12 @@ namespace XCity
             }
 
             b.SetFrame(cellCenterLocal + Vector3.up * CityChunkRenderer.BuildingBase, quarterTurns);
+
+            if (CitySimulation.IsTransportLot(cell.Model))
+            {
+                BuildTransportLot(b, cell, x, z, parkedCars, detailed: true);
+                return;
+            }
 
             var paletteRng = new CellRng(Hash(x, z, (int)cell.Type));
             int shapeLevel = cell.Model == BuildingModel.Default ? cell.Level : 1;
@@ -170,6 +176,11 @@ namespace XCity
         public static void BuildOverview(MeshBuilder builder, CityCell cell, int quarterTurns, Vector3 center)
         {
             builder.SetFrame(center + Vector3.up * CityChunkRenderer.BuildingBase, quarterTurns);
+            if (CitySimulation.IsTransportLot(cell.Model))
+            {
+                BuildTransportLot(builder, cell, 0, 0, 0, detailed: false);
+                return;
+            }
             if (cell.Model == BuildingModel.WindPlant)
             {
                 IndustrialMeshFactory.BuildWindTurbine(builder);
@@ -247,6 +258,71 @@ namespace XCity
             // Two safety cones near the road edge
             b.AddCylinder(new Vector3(-0.65f, 0.03f, 1.10f), 0.11f, 0.03f, 0.28f, 6, coneOrange, true, coneOrange);
             b.AddCylinder(new Vector3(0.65f, 0.03f, 1.10f), 0.11f, 0.03f, 0.28f, 6, coneOrange, true, coneOrange);
+        }
+
+        private static void BuildTransportLot(MeshBuilder b, CityCell cell, int x, int z, int parkedCars, bool detailed)
+        {
+            var asphalt = new Color32(76, 81, 83, 255);
+            var lines = new Color32(236, 223, 170, 255);
+            var steel = new Color32(59, 85, 89, 255);
+            var roof = new Color32(39, 105, 109, 255);
+            var light = new Color32(255, 230, 170, 0);
+            b.AddBox(new Vector3(0f, 0.025f, 0f), new Vector3(3.90f, 0.05f, 3.90f), asphalt, asphalt);
+
+            if (cell.Model == BuildingModel.BusDepot)
+            {
+                const int lanes = 4;
+                for (int lane = 0; lane <= lanes; lane++)
+                {
+                    float mark = -1.76f + lane * 0.68f;
+                    b.AddFlatQuad(mark, -1.78f, mark + 0.025f, 0.36f, 0.055f, lines);
+                    if (lane < lanes - 1 && detailed)
+                        b.AddParkedVehicle(VehicleMeshFactory.RouteBus, new Vector3(mark + 0.34f, 0.06f, -0.65f),
+                            cell.LotWidth, cell.LotDepth, reverse: false);
+                }
+                b.AddBox(new Vector3(-0.42f, 2.30f, -1.18f), new Vector3(2.90f, 0.24f, 1.50f), steel, roof);
+                b.AddBox(new Vector3(-0.42f, 1.10f, -1.82f), new Vector3(2.90f, 2.20f, 0.10f), steel, steel);
+                b.AddBox(new Vector3(1.41f, 0.68f, -0.88f), new Vector3(0.78f, 1.26f, 1.12f), ConcreteLight, roof);
+                b.AddBox(new Vector3(1.41f, 0.90f, -0.30f), new Vector3(0.52f, 0.38f, 0.04f), steel, steel);
+                foreach (float post in new[] { -1.79f, 0.96f })
+                {
+                    b.AddBox(new Vector3(post, 1.13f, -0.51f), new Vector3(0.07f, 2.18f, 0.08f), steel, steel);
+                    b.AddBox(new Vector3(post, 0.48f, 1.77f), new Vector3(0.07f, 0.88f, 0.08f), lines, steel);
+                }
+                b.AddBox(new Vector3(-0.42f, 2.13f, -0.47f), new Vector3(1.93f, 0.06f, 0.09f), light, light);
+                Lamp(1.62f, 1.65f);
+                return;
+            }
+
+            const int spaces = 5;
+            for (int row = -1; row <= 1; row += 2)
+            for (int space = 0; space <= spaces; space++)
+            {
+                float mark = -1.45f + space * 0.58f;
+                b.AddFlatQuad(mark, row < 0 ? -1.78f : 0.67f, mark + 0.025f, row < 0 ? -0.67f : 1.78f, 0.055f, lines);
+            }
+            if (!detailed) return;
+
+            uint seed = Hash(x, z, 619);
+            int first = (int)(seed % (spaces * 2));
+            for (int i = 0; i < parkedCars; i++)
+            {
+                int space = (first + i * 3) % (spaces * 2);
+                bool front = space >= spaces;
+                var car = VehicleMeshFactory.ParkedCar((int)((seed + (uint)i * 61) & 0xffff));
+                b.AddParkedVehicle(car, new Vector3(-1.16f + (space % spaces) * 0.58f, 0.06f, front ? 1.21f : -1.21f),
+                    cell.LotWidth, cell.LotDepth, reverse: front);
+            }
+            TreeMeshFactory.AddStreetTree(b, new Vector3(-1.66f, 0.05f, -1.56f), 0.28f, seed);
+            TreeMeshFactory.AddStreetTree(b, new Vector3(1.66f, 0.05f, 1.56f), 0.28f, seed + 1);
+            Lamp(-1.72f, 0f);
+            Lamp(1.72f, 0f);
+
+            void Lamp(float lampX, float lampZ)
+            {
+                b.AddBox(new Vector3(lampX, 0.9f, lampZ), new Vector3(0.04f, 1.75f, 0.04f), steel, steel);
+                b.AddBox(new Vector3(lampX, 1.77f, lampZ), new Vector3(0.16f, 0.08f, 0.12f), light, light);
+            }
         }
 
         private static void BuildCatalogModel(MeshBuilder b, int x, int z, CityCell cell, float height,

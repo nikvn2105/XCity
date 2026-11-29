@@ -191,6 +191,8 @@ namespace XCity
                 internal int TransitAccess;
                 internal int TransitBoarded;
                 internal int TransitHired;
+                internal bool Parking;
+                internal int FirstParkingTrips, ParkingTrips;
             }
 
             private readonly CitySimulation _city;
@@ -214,6 +216,7 @@ namespace XCity
             private HashSet<int>.Enumerator _roads;
             private int _consumer, _source, _workers, _workerCount, _jobsLeft, _jobCount, _lot, _pass, _search, _loadedRoad;
             private bool _distributing;
+            private int _trafficScale;
             private bool _directional;
             private uint[] _turnExits;
             private byte[] _maneuvers;
@@ -254,6 +257,8 @@ namespace XCity
                     _distance = new int[_seen.Length];
                     _parent = new int[_seen.Length];
                 }
+                // Keep fractional car loads when parking reduces a trip, even for a single commuter.
+                _trafficScale = _city._parkingCoverage.Count == 0 ? 1 : 100;
                 _result = result;
                 result.Clear();
                 Array.Clear(_representative, 0, _representative.Length);
@@ -363,11 +368,11 @@ namespace XCity
                         int flow = _result.RoadLoad[road];
                         int total = PercentLoad(road, flow);
                         if (_result.BusRoadLoad.TryGetValue(road, out int busFlow))
-                            _result.BusRoadLoad[road] = total - PercentLoad(road, flow - busFlow);
+                            _result.BusRoadLoad[road] = total - PercentLoad(road, flow - busFlow * _trafficScale);
                         if (_result.CargoRoads.TryGetValue(road, out CargoRoad cargo))
                         {
-                            int privateVehicles = flow - busFlow - cargo.Trips * (TruckCarEquivalent - 1);
-                            cargo.VehicleShare = cargo.Trips * 100 / privateVehicles;
+                            int privateVehicles = flow - (busFlow + cargo.Trips * (TruckCarEquivalent - 1)) * _trafficScale;
+                            cargo.VehicleShare = cargo.Trips * 100 * _trafficScale / privateVehicles;
                             _result.CargoRoads[road] = cargo;
                         }
                         _result.RoadLoad[road] = total;
@@ -394,7 +399,8 @@ namespace XCity
                 if (count == 0 || road < 0) return;
 
                 int representative = Representative(road);
-                int group = GetTrafficCluster(representative, lot);
+                bool parking = cell.Type == CellType.Commercial && _city.HasParking(x, z);
+                int group = GetTrafficCluster(representative, lot, parking);
                 Cluster cluster = _clusters[group];
                 int accessCost = 0;
                 for (int index = road; index != representative; index = _localParent[index])
@@ -498,7 +504,7 @@ namespace XCity
                         int accessCost = source.WorkerAccessCost / source.Workers;
                         if (count > 0 && cost + accessCost + target.JobAccessCost / target.Jobs <= MaxCommuteCost)
                         {
-                            for (int cursor = state; cursor >= 0; cursor = _parent[cursor]) AddFlow(StateRoad(cursor), count);
+                            for (int cursor = state; cursor >= 0; cursor = _parent[cursor]) AddFlow(StateRoad(cursor), count, target.Parking);
                             AssignCommuters(destination, count, cost, transit: false);
                             if (_workers == 0 || _jobsLeft == 0) return;
                         }
@@ -543,10 +549,15 @@ namespace XCity
 
                 int sourceIndex = _source - 1;
                 Cluster source = _clusters[sourceIndex];
-                if (_pass == 0) source.FirstAssigned += count;
+                if (_pass == 0)
+                {
+                    source.FirstAssigned += count;
+                    if (!transit && target.Parking) source.FirstParkingTrips += count;
+                }
                 else
                 {
                     source.Assigned += count;
+                    if (!transit && target.Parking) source.ParkingTrips += count;
                     source.CommuteTotal += (long)cost * count;
                     _result.FilledJobs += count;
                 }
@@ -562,9 +573,14 @@ namespace XCity
                 return baseCost + Math.Min(30, (excess + 9) / 10);
             }
 
-            private int PercentLoad(int road, int flow) => (int)(flow * 400L / (CommuteWaves * _capacity[road]));
+            private int PercentLoad(int road, int flow) => (int)(flow * 400L / (CommuteWaves * _capacity[road] * _trafficScale));
 
-            private void AddFlow(int road, int count)
+            private void AddFlow(int road, int count, bool parking = false)
+            {
+                AddScaledFlow(road, count * (parking ? 100 - ParkingTrafficDiscount : _trafficScale));
+            }
+
+            private void AddScaledFlow(int road, int count)
             {
                 if (_pass == 0) _firstFlow[road] += count;
                 else
@@ -591,10 +607,17 @@ namespace XCity
                 else cluster.DistributedJobs = next == total ? 0 : next;
                 _clusters[group] = cluster;
 
+                int localFlow = carTrips * _trafficScale;
+                if (cluster.Parking) localFlow -= carTrips * ParkingTrafficDiscount;
+                else if (home && carAssignments > 0)
+                {
+                    int parkingTrips = _pass == 0 ? cluster.FirstParkingTrips : cluster.ParkingTrips;
+                    localFlow -= (int)((long)carTrips * parkingTrips * ParkingTrafficDiscount / carAssignments);
+                }
                 int localCost = 0;
                 for (int index = road; carTrips > 0 && index != cluster.Road; index = _localParent[index])
                 {
-                    AddFlow(index, carTrips);
+                    AddScaledFlow(index, localFlow);
                     localCost += TravelCost(index);
                 }
                 if (_pass == 0) return;

@@ -157,10 +157,11 @@ namespace XCity
 
         private string DescribeBusRoute(BusRoute route)
         {
-            bool active = route.Path != null;
+            bool active = route.Active;
             int riders = active ? _city.BusRiders(route.Id) : 0;
+            string status = active ? UiText.BusRouteActive : route.NeedsDepot ? UiText.BusRouteNeedsDepot : UiText.BusRouteInterrupted;
             string title = $"{UiText.BusRouteName(route.Id)} · {_busSelection + 1}/{_city.BusRoutes.Count}\n" +
-                $"{UiText.BusStopCount(route.Stops.Count)} · {(active ? UiText.BusRouteActive : UiText.BusRouteInterrupted)}\n";
+                $"{UiText.BusStopCount(route.Stops.Count)} · {status}\n";
             if (!active && route.InterruptedLeg >= 0)
                 return title + UiText.BusInterruptedLeg(route.InterruptedLeg, route.Stops.Count);
             return title + UiText.BusRoutePassengers(riders, CitySimulation.BusCapacity) + "\n" +
