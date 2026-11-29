@@ -1,8 +1,8 @@
-# Prompt: thời tiết và âm thanh (XCity)
+# Prompt: thời tiết (XCity)
 
-Hai việc độc lập, mỗi việc một PR. Giao cho Codex, Antigravity hoặc người bạn mới. Antigravity hợp nhất vì cần nghe, nhìn trong Unity. Mỗi việc tạo nhánh từ `main` mới nhất.
+Giao cho Antigravity, Codex hoặc người bạn mới. Antigravity hợp nhất vì cần xem trong Unity. Tạo nhánh từ `main` mới nhất.
 
-Luật chung cho cả hai việc:
+Luật chung cho việc này:
 - Repo `nikvn2105/XCity`, Unity 2022.3, viết hoàn toàn bằng code, không dùng asset kéo thả. Trước khi đẩy, chạy `dotnet test Tests/XCity.Simulation.Tests` và `dotnet build Tests/XCity.CompileCheck`.
 - **Chỉ đổi phần hình ảnh và âm thanh.** Mô phỏng và golden test `UtilityPerfTests` không được đổi.
 - Không cấp phát bộ nhớ mỗi khung hình. Phải đạt ít nhất 30 FPS trên iPhone 11 ở mức đồ họa Thấp và Trung bình.
@@ -11,7 +11,7 @@ Luật chung cho cả hai việc:
 
 ---
 
-## Việc 1: Thời tiết (`<tên>/weather`)
+## Thời tiết (`<tên>/weather`)
 
 ### Các loại thời tiết
 Có 4 trạng thái: **Nắng**, **Nhiều mây**, **Mưa**, **Sương sớm**.
@@ -46,42 +46,5 @@ Test thuần C# cho bộ chọn thời tiết:
 - cùng seed thì cùng chuỗi thời tiết;
 - sương chỉ xuất hiện trong giờ sáng;
 - mỗi ngày đổi không quá 2 lần.
-
----
-
-## Việc 2: Âm thanh (`<tên>/audio`)
-
-### Hiện trạng
-`XCityAudioSystem` **tự tạo âm thanh bằng code**, không có file âm thanh:
-- `CreateSurfLoop`: tiếng sóng;
-- `CreateTone`, `CreateNoiseBurst`, `CreateAlertChime`: tiếng khi xây, phá, hoàn tác, cảnh báo.
-
-**Giữ cách làm này** (tạo âm bằng `AudioClip.Create`). Lý do: không lo bản quyền và file game nhẹ.
-
-### Âm thanh nền theo vị trí camera
-Các lớp âm trộn mượt với nhau theo vị trí và độ cao của camera:
-- **Xe cộ**:
-  - Tiếng ồn trầm, to nhỏ theo mật độ xe đang hiển thị quanh camera (đã có hệ số theo giờ của PR #60).
-  - Thỉnh thoảng có tiếng còi xa, ngẫu nhiên khoảng 30–90 giây một lần.
-- **Thiên nhiên**:
-  - Tiếng chim buổi sáng (05:00–09:00), tổng hợp bằng tiếng hót ngắn có tần số đổi lên xuống.
-  - Tiếng gió nhẹ khi camera ở cao.
-  - Tiếng sóng (đã có) khi gần biển. Tiếng nước chảy khi gần sông.
-- **Thành phố đêm**: tiếng dế sau 20:00 ở khu dân cư thấp tầng.
-- **Mưa**: tiếng mưa rơi khi đang mưa (nếu đã có việc 1), to hơn khi camera ở thấp.
-- Âm lượng các lớp giảm khi camera lên rất cao, để lúc nhìn toàn cảnh thành phố thì yên tĩnh.
-
-### Tiếng khi thao tác
-Làm phong phú hơn tiếng đặt và phá công trình. Mỗi lần phát lệch cao độ ngẫu nhiên ±5% để không bị nhàm.
-
-### Cài đặt
-Thêm 3 thanh âm lượng: **Tổng**, **Hiệu ứng**, **Môi trường**, và giữ nút tắt tiếng đang có. Lưu bằng `PlayerPrefs`.
-
-### Hiệu năng
-- Tạo sẵn tất cả clip **một lần lúc mở game**, không tạo trong khi chơi.
-- Tối đa khoảng **6 AudioSource** chạy cùng lúc.
-
-### Test
-Test thuần C# cho bảng trộn âm lượng: đầu vào là giờ, độ cao camera, mật độ xe, mưa. Đầu ra là âm lượng từng lớp, mỗi lớp nằm trong 0..1.
 
 Mở PR. Không đẩy lên `main`.
