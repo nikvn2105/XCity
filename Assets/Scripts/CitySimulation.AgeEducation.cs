@@ -38,6 +38,7 @@ namespace XCity
         private readonly int[] _qualifiedFilled = new int[3];
         private List<HomeEducationData> _droppedEducation;
         private bool _peopleDirty = true;
+        private int _staffingTrafficVersion = -1;
         private int _children, _seniors, _universityResidents, _officeWorkerSurplus;
 
         public int Children { get { RefreshPeople(); return _children; } }
@@ -159,6 +160,7 @@ namespace XCity
             _qualifiedFilled[UnrestrictedJobs] = Math.Min(university + secondary + unqualified -
                 _qualifiedFilled[SecondaryJobs], _reachableJobsByEducation[UnrestrictedJobs]);
             OfficeDemand = Math.Min(100, _officeWorkerSurplus * 100 / Math.Max(20, _workersByEducation[2]));
+            _staffingTrafficVersion = TrafficVersion;
             UpdateEmploymentPercent();
         }
 

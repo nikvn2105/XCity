@@ -136,6 +136,48 @@ namespace XCity
         internal static string HomeAgesFact(AgeGroups age) =>
             $"Trẻ em {age.Children:N0} / Đi làm {age.Workers:N0} / Người già {age.Seniors:N0}";
         internal const string OfficeNeedsGraduates = "Thiếu lao động có bằng đại học";
+        internal const string InspectionAwaitingDevelopment = "Đang chờ phát triển";
+        internal const string InspectionWaitingForBuilding = "Đủ điều kiện, đang chờ khởi công";
+        internal const string InspectionMissingRoad = "Cần lối ra đường";
+        internal const string InspectionMissingPower = "Cần cấp điện";
+        internal const string InspectionMissingWater = "Cần cấp nước";
+        internal const string InspectionMissingSewage = "Cần hệ thống thoát nước";
+        internal const string InspectionMissingGarbage = "Cần thu gom rác";
+        internal const string InspectionMissingDemand = "Chưa đủ nhu cầu phát triển";
+        internal const string InspectionStaffPending = "Số liệu tuyển dụng sẽ cập nhật ở lượt mô phỏng tiếp theo";
+        internal static string InspectionUpgrade(int level, bool ready) => ready
+            ? $"Đủ điều kiện nâng lên cấp {level}" : $"Nâng cấp tiếp theo lên cấp {level}";
+        internal static string InspectionConstruction(int step, int total, bool paused) => paused
+            ? $"Tạm dừng xây dựng ({step}/{total})" : $"Đang xây dựng ({step}/{total})";
+        internal static string InspectionServices(int have, int need) => $"Cần {need} loại dịch vụ trong vùng phủ (hiện có {have})";
+        internal static string InspectionLandValue(int have, int need) => $"{NeedsLandValue(need)} (hiện tại {have})";
+        internal static string InspectionStaff(int filled, int capacity) => $"Đã tuyển khoảng {filled:N0}/{capacity:N0} lao động";
+        internal static string InspectionUnmatchedJobs(int count) => $"Chưa ghép được chuyến đi làm cho {count:N0} vị trí";
+        internal static string InspectionQualificationShortage(int count, InspectionEducation education)
+        {
+            string qualification = education switch
+            {
+                InspectionEducation.Secondary => " tốt nghiệp trung học",
+                InspectionEducation.University => " tốt nghiệp đại học",
+                _ => ""
+            };
+            return $"Thiếu khoảng {count:N0} lao động{qualification} theo ước tính của thành phố";
+        }
+
+        internal static string InspectionTransitService(NearbyTransit mode, bool active, bool reportJobs, bool directToJobs)
+        {
+            string name = mode switch
+            {
+                NearbyTransit.Bus => "Xe buýt",
+                NearbyTransit.Metro => "Metro",
+                _ => "Tàu khách"
+            };
+            string lower = name.ToLowerInvariant();
+            if (!active) return $"Chưa có tuyến {lower} hoạt động tại trạm gần đây";
+            if (!reportJobs) return $"{name} có tuyến hoạt động trong tầm đi bộ";
+            return directToJobs ? $"{name} có tuyến thẳng tới trạm gần nơi làm việc" :
+                $"Chưa có tuyến {lower} đi thẳng từ trạm gần nhà tới khu có việc làm";
+        }
 
         public const string District = "Quận";
         public const string DistrictNew = "Quận mới";

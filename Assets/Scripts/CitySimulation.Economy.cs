@@ -175,7 +175,16 @@ namespace XCity
 
         // A home needs water, sewage and one service type in reach to reach level 2, and two services for level 3.
         private bool CanUpgradeResidence(int x, int z, int level) =>
-            ResidentialDemand > 0 && !NeedsGarbageCollection(x, z) && HasWater(x, z) && HasSewage(x, z) && ServiceCatalog.Count(GetCoverage(x, z)) >= level;
+            ResidenceUpgradeBlocker(x, z, level) == GrowthBlocker.None;
+
+        private GrowthBlocker ResidenceUpgradeBlocker(int x, int z, int level)
+        {
+            if (ResidentialDemand <= 0) return GrowthBlocker.Demand;
+            if (NeedsGarbageCollection(x, z)) return GrowthBlocker.Garbage;
+            if (!HasWater(x, z)) return GrowthBlocker.Water;
+            if (!HasSewage(x, z)) return GrowthBlocker.Sewage;
+            return ServiceCatalog.Count(GetCoverage(x, z)) < level ? GrowthBlocker.Services : GrowthBlocker.None;
+        }
 
         private float DevelopmentChance(CityCell cell, int localBonus)
         {
