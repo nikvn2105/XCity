@@ -28,6 +28,7 @@ namespace XCity
 
         // Inertia glides v / InertiaDamping degrees, so this start speed turns the camera about 45°.
         private const float RotateStepSpeed = 45f * InertiaDamping;
+        private const float PitchStepSpeed = 20f * InertiaDamping; // one tap glides the view 20 degrees
 
         // Quick tap on left/right edge: 45° step glide. Drag/hold: up to 14°/s with soft acceleration + inertia.
         private const float HoldDelay = 0.35f;
@@ -157,6 +158,8 @@ namespace XCity
                     float ny = _downLocal.y / half;
                     if (Mathf.Abs(nx) >= JoystickEdgeTapMinX && Mathf.Abs(nx) >= Mathf.Abs(ny) * 0.75f)
                         _owner.RotateStep(nx < 0f ? -1f : 1f);
+                    else if (Mathf.Abs(ny) >= JoystickEdgeTapMinX)
+                        _owner.PitchStep(ny > 0f ? -1f : 1f); // top edge looks up, bottom edge looks down
                 }
                 ReleaseStick();
             }
@@ -267,6 +270,8 @@ namespace XCity
             _yawVelocity *= decay;
             _pitchVelocity *= decay;
         }
+
+        private void PitchStep(float direction) => _pitchVelocity = direction * PitchStepSpeed;
 
         private void RotateStep(float direction)
         {
