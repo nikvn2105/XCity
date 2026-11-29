@@ -71,9 +71,9 @@ namespace XCity
             profile = default;
             if (axis == RoadConnections.None) return false;
 
-            if (_bridgeProfilesRoadVersion != Roads.Version)
+            if (_bridgeProfilesRoadVersion != Roads.TopologyVersion)
             {
-                _bridgeProfilesRoadVersion = Roads.Version;
+                _bridgeProfilesRoadVersion = Roads.TopologyVersion;
                 _bridgeProfiles.Clear();
             }
             int index = CellIndex(x, z);

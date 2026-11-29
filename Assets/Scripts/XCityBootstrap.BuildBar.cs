@@ -107,6 +107,7 @@ namespace XCity
                 case BuildTool.Pan: return option.Name == UiText.View ? UiIcon.Pointer : UiIcon.Close;
                 case BuildTool.Road:
                 case BuildTool.Bridge: return UiIcon.Road;
+                case BuildTool.RoadEdit:
                 case BuildTool.TrafficLight:
                 case BuildTool.BusRoute: return UiIcon.Road;
                 case BuildTool.PowerPlant: return UiIcon.Bolt;
@@ -151,7 +152,8 @@ namespace XCity
                     RoadOption(RoadType.Street), RoadOption(RoadType.Avenue),
                     RoadOption(RoadType.OneWay), RoadOption(RoadType.Boulevard),
                     new BuildOption(UiText.Bridge, BuildTool.Bridge),
-                    new BuildOption(UiText.TrafficLight, BuildTool.TrafficLight)),
+                    new BuildOption(UiText.TrafficLight, BuildTool.TrafficLight),
+                    new BuildOption(UiText.RoadEdit, BuildTool.RoadEdit)),
                 Category(UiText.Residential, UiIcon.Home, UiTheme.Residential,
                     ModelOption(BuildTool.Residential, BuildingModel.RowHouse),
                     ModelOption(BuildTool.Residential, BuildingModel.Villa),
@@ -476,6 +478,7 @@ namespace XCity
         private void SelectTool(BuildTool tool)
         {
             CancelGesture();
+            CloseRoadEdit();
             ClearRoadAnchor();
             if (tool != BuildTool.BusRoute) ClearBusDraft();
             if (tool != BuildTool.Pan) ClearFollow();

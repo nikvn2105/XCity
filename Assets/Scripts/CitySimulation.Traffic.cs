@@ -198,14 +198,25 @@ namespace XCity
             private readonly int[] _localRoads = new int[TrafficClusterSize * TrafficClusterSize];
             private readonly int[] _firstFlow = new int[GridSize * GridSize];
             private readonly List<int> _loadedRoads = new List<int>();
-            private readonly int[] _seen = new int[GridSize * GridSize];
-            private readonly int[] _distance = new int[GridSize * GridSize];
-            private readonly int[] _parent = new int[GridSize * GridSize];
+            private int[] _seen = new int[GridSize * GridSize];
+            private int[] _distance = new int[GridSize * GridSize];
+            private int[] _parent = new int[GridSize * GridSize];
             private readonly List<(int Road, int Cost)> _frontier = new List<(int, int)>();
             private TrafficResult _result;
             private HashSet<int>.Enumerator _roads;
             private int _consumer, _source, _workers, _workerCount, _jobsLeft, _jobCount, _lot, _pass, _search, _loadedRoad;
             private bool _distributing;
+            private bool _directional;
+            private uint[] _turnExits;
+            private byte[] _maneuvers;
+            private const int TrafficStateCount = RoadEditRules.NoHeading + 1;
+            private readonly HashSet<int> _restrictedPatches = new HashSet<int>();
+
+            private static int TrafficPatch(int road) =>
+                road / GridSize / TrafficClusterSize * GridSize + road % GridSize / TrafficClusterSize;
+
+            private int StateRoad(int state) => _directional ? state / TrafficStateCount : state;
+            private int RoadState(int road, int heading) => _directional ? road * TrafficStateCount + heading : road;
             private bool _roadsCopied;
             internal bool Active { get; private set; }
             internal bool UseWorker => (HasCommuters || HasActiveBuses || HasCargo) && _clusters.Count + CargoClusterCount >= BackgroundClusterThreshold;
@@ -217,6 +228,24 @@ namespace XCity
 
             internal void Begin(TrafficResult result)
             {
+                _directional = _city.Roads.HasTurnEdits;
+                _restrictedPatches.Clear();
+                if (_directional)
+                    foreach (var edit in _city.Roads.Edits)
+                    {
+                        if (!RoadGraph.ChangesTurns(edit.Value)) continue;
+                        _restrictedPatches.Add(TrafficPatch(edit.Key));
+                        int maneuver = _city.Roads.MedianManeuver(edit.Key / GridSize, edit.Key % GridSize);
+                        if (maneuver != 0) _restrictedPatches.Add(TrafficPatch(edit.Key + Step(maneuver & 3)));
+                    }
+                if (_directional && _turnExits == null)
+                {
+                    _turnExits = new uint[GridSize * GridSize];
+                    _maneuvers = new byte[_turnExits.Length];
+                    _seen = new int[GridSize * GridSize * TrafficStateCount];
+                    _distance = new int[_seen.Length];
+                    _parent = new int[_seen.Length];
+                }
                 _result = result;
                 result.Clear();
                 Array.Clear(_representative, 0, _representative.Length);
@@ -255,9 +284,18 @@ namespace XCity
                     int road = _roads.Current;
                     int x = road / GridSize, z = road % GridSize;
                     _exits[road] = _city.Roads.GetVehicleExits(x, z);
+                    if (_directional)
+                    {
+                        uint turns = 0;
+                        for (int arrival = 0; arrival <= RoadEditRules.ViaMedian; arrival++)
+                            turns |= (uint)_city.Roads.GetVehicleTurns(x, z, arrival) << (arrival * 4);
+                        _turnExits[road] = turns;
+                        _maneuvers[road] = (byte)_city.Roads.MedianManeuver(x, z);
+                    }
                     bool signaled = _city.TrafficLightAnchor(x, z) >= 0;
                     _capacity[road] = TrafficLightRules.CapacityUnits(RoadCatalog.Capacity(_city._cells[x, z].RoadType), signaled);
                     _signalDelay[road] = signaled ? (byte)TrafficLightRules.WaitDecitiles(x, z) : (byte)0;
+                    if (_city.HasCrosswalk(x, z)) _signalDelay[road] += RoadEditRules.CrosswalkDelay;
                     budget--;
                 }
                 return _roadsCopied;
@@ -387,6 +425,8 @@ namespace XCity
             // Different sides of a one-way road, bridges and disconnected streets keep independent route seeds.
             private int Representative(int road)
             {
+                // Keep individual entrances in patches where a local trunk could bypass a turn restriction.
+                if (_restrictedPatches.Contains(TrafficPatch(road))) return road;
                 if (_representative[road] != 0) return _representative[road] - 1;
                 int patchX = road / GridSize / TrafficClusterSize;
                 int patchZ = road % GridSize / TrafficClusterSize;
@@ -431,13 +471,14 @@ namespace XCity
                     Array.Clear(_seen, 0, _seen.Length);
                     _search = 1;
                 }
-                Queue(road, TravelCost(road), -1);
+                Queue(RoadState(road, RoadEditRules.NoHeading), TravelCost(road), -1);
             }
 
             private void VisitRoad()
             {
-                var (road, cost) = Pop();
-                if (cost != _distance[road]) return;
+                var (state, cost) = Pop();
+                if (cost != _distance[state]) return;
+                int road = StateRoad(state);
                 if (_clusterByRoad.TryGetValue(road, out int destination))
                 {
                     Cluster source = _clusters[_source - 1];
@@ -448,7 +489,7 @@ namespace XCity
                         int accessCost = source.WorkerAccessCost / source.Workers;
                         if (count > 0 && cost + accessCost + target.JobAccessCost / target.Jobs <= MaxCommuteCost)
                         {
-                            for (int index = road; index >= 0; index = _parent[index]) AddFlow(index, count);
+                            for (int cursor = state; cursor >= 0; cursor = _parent[cursor]) AddFlow(StateRoad(cursor), count);
                             AssignCommuters(destination, count, cost, bus: false);
                             if (_workers == 0 || _jobsLeft == 0) return;
                         }
@@ -456,19 +497,26 @@ namespace XCity
                     }
                 }
 
-                QueueRoadNeighbors(road, cost);
+                QueueRoadNeighbors(state, cost);
             }
 
-            private void QueueRoadNeighbors(int road, int cost)
+            private void QueueRoadNeighbors(int state, int cost)
             {
-                RoadConnections exits = _exits[road];
+                int road = StateRoad(state);
+                int arrival = _directional ? state % TrafficStateCount : RoadEditRules.NoHeading;
+                RoadConnections exits = arrival == RoadEditRules.NoHeading ? _exits[road] :
+                    (RoadConnections)((_turnExits[road] >> (arrival * 4)) & 15);
                 for (int direction = 0; direction < 4; direction++)
                 {
                     if (((int)exits & (1 << direction)) == 0) continue;
                     int next = road + Step(direction);
                     int nextCost = cost + TravelCost(next);
-                    if (nextCost <= MaxCommuteCost && (_seen[next] != _search || nextCost < _distance[next]))
-                        Queue(next, nextCost, road);
+                    int nextArrival = _directional && arrival < 4 &&
+                        _maneuvers[road] == RoadGraph.EncodeManeuver(arrival, direction) ?
+                        RoadEditRules.ViaMedian : direction;
+                    int child = RoadState(next, nextArrival);
+                    if (nextCost <= MaxCommuteCost && (_seen[child] != _search || nextCost < _distance[child]))
+                        Queue(child, nextCost, state);
                 }
             }
 

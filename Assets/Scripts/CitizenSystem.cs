@@ -203,7 +203,7 @@ namespace XCity
                 Vector2Int next = c.Cell + Dir2D[c.OutDir];
                 int signal = _city.TrafficLightAnchor(next.x, next.y);
                 if (signal >= 0 && _city.TrafficLightAnchor(c.Cell.x, c.Cell.y) != signal &&
-                    !TrafficLightRules.CanWalk(TrafficLightRules.PhaseAt(signal, _city.SignalClock), c.OutDir))
+                    !TrafficLightRules.CanWalk(_city.GetSignalPhase(signal), c.OutDir))
                     stride = Mathf.Min(stride, Mathf.Max(0f, TrafficLightRules.StopProgress - c.T));
                 if (stride > 0f) c.Phase += dt * c.Template.StrideFreq;
                 c.T += stride;
@@ -229,6 +229,14 @@ namespace XCity
                         continue;
                     }
                     c.OutDir = c.Route != null ? c.Route[c.RouteStep] : ChooseOutDir(c.Cell.x, c.Cell.y, c.InDir);
+                    if (!_city.Roads.CanWalkBetween(c.Cell.x, c.Cell.y, c.OutDir) ||
+                        (c.OutDir == (c.InDir ^ 1) && !_city.Roads.CanPedestrianCross(c.Cell.x, c.Cell.y)))
+                    {
+                        // End the walk at this verge instead of traversing the carriageway.
+                        _citizens.RemoveAt(i);
+                        _topologyDirty = true;
+                        continue;
+                    }
                     if (hasCurve || _city.SegmentAt(c.Cell.x, c.Cell.y) != 0)
                         c.T = Mathf.Min(1f, c.T * length / CitizenPathLength(c));
                     if (_rng.Next(100) < 12 && _city.TrafficLightAnchor(c.Cell.x, c.Cell.y) < 0 &&
@@ -295,7 +303,7 @@ namespace XCity
             int count = 0;
             for (int d = 0; d < 4; d++)
             {
-                if (((int)conns & (1 << d)) != 0)
+                if (((int)conns & (1 << d)) != 0 && _city.Roads.CanWalkBetween(candidate.Cell.x, candidate.Cell.y, d))
                     _dirScratch[count++] = d;
             }
             if (count == 0) return false;
@@ -331,7 +339,7 @@ namespace XCity
                 if (cand.Group != CitizenGroup.Residential) break;
             }
             var route = new List<int>();
-            return goal != origin && _city.Roads.TryFindPath(origin.x, origin.y, goal.x, goal.y, route, MaxWalkCells) &&
+            return goal != origin && _city.Roads.TryFindWalkPath(origin.x, origin.y, goal.x, goal.y, route, MaxWalkCells) &&
                 route.Count > 0 ? route : null;
         }
 
@@ -363,13 +371,15 @@ namespace XCity
             for (int d = 0; d < 4; d++)
             {
                 if (d == reverse) continue;
-                if (((int)conns & (1 << d)) == 0) continue;
+                if (((int)conns & (1 << d)) == 0 || !_city.Roads.CanWalkBetween(x, z, d)) continue;
 
                 _dirScratch[count++] = d;
                 if (d == inDir)
                     _dirScratch[count++] = d;
             }
 
+            if (_city.HasCrosswalk(x, z) && _city.Roads.GetAvenueMedian(x, z) == RoadConnections.None &&
+                _rng.Next(4) == 0) return reverse;
             return count == 0 ? reverse : _dirScratch[_rng.Next(count)];
         }
 
@@ -410,6 +420,7 @@ namespace XCity
             if (TryCurvedMotion(citizen, out var motion)) return Mathf.Max(0.1f, motion.Length);
             ComputeSidewalkCurve(citizen.Cell, citizen.InDir, citizen.OutDir, citizen.SideSign,
                 out Vector3 p0, out Vector3 p1, out Vector3 p2);
+            if (IsZebraTurn(citizen)) return _cellSize + Vector3.Distance(p0, p2);
             return Mathf.Max(0.1f, (Vector3.Distance(p1, p0) + Vector3.Distance(p2, p1) + Vector3.Distance(p2, p0)) * 0.5f);
         }
 
@@ -423,11 +434,44 @@ namespace XCity
 
             ComputeSidewalkCurve(citizen.Cell, citizen.InDir, citizen.OutDir, citizen.SideSign,
                 out Vector3 p0, out Vector3 p1, out Vector3 p2);
+            if (IsZebraTurn(citizen))
+            {
+                SampleZebraTurn(citizen, p0, p2, out pos, out tangent);
+                CityChunkRenderer.ApplyRoadGrade(_city, citizen.Cell, _cellSize, ref pos, ref tangent);
+                return;
+            }
             float t = citizen.T, u = 1f - t;
             pos = u * u * p0 + 2f * u * t * p1 + t * t * p2;
             tangent = 2f * u * (p1 - p0) + 2f * t * (p2 - p1);
             if (tangent.sqrMagnitude < 1e-6f) tangent = p2 - p0;
             CityChunkRenderer.ApplyRoadGrade(_city, citizen.Cell, _cellSize, ref pos, ref tangent);
+        }
+
+        private bool IsZebraTurn(Citizen citizen) => citizen.OutDir == (citizen.InDir ^ 1) &&
+            _city.HasCrosswalk(citizen.Cell.x, citizen.Cell.y) &&
+            _city.Roads.GetAvenueMedian(citizen.Cell.x, citizen.Cell.y) == RoadConnections.None;
+
+        private void SampleZebraTurn(Citizen citizen, Vector3 start, Vector3 end, out Vector3 pos, out Vector3 tangent)
+        {
+            float half = _cellSize * 0.5f;
+            float width = Vector3.Distance(start, end);
+            float distance = citizen.T * (_cellSize + width);
+            Vector3 heading = Dir3D[citizen.InDir];
+            if (distance < half)
+            {
+                tangent = heading;
+                pos = start + heading * distance;
+            }
+            else if (distance < half + width)
+            {
+                tangent = (end - start).normalized;
+                pos = start + heading * half + tangent * (distance - half);
+            }
+            else
+            {
+                tangent = -heading;
+                pos = end + heading * (_cellSize + width - distance);
+            }
         }
 
         private static Vector3 TwinVector(RoadConnections side) => side switch

@@ -216,6 +216,7 @@ namespace XCity
         public BusRouteData[] busRoutes;
         public int nextBusRouteId;
         public int[] trafficLights;
+        public SavedRoadEdit[] roadEdits, signalSplits;
     }
 
     public sealed partial class CitySimulation
@@ -254,7 +255,7 @@ namespace XCity
         internal const float PowerPlantHeight = 3.2f;
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
-        internal const int CurrentSchemaVersion = 21;
+        internal const int CurrentSchemaVersion = 22;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -289,6 +290,7 @@ namespace XCity
             public int Spent;
             public List<int> Lights, DroppedLights;
             public bool InstalledLights;
+            public List<SavedRoadEdit> RoadEdits, SignalSplits;
         }
 
         public bool CanUndoBuild => _undoSteps.Count > 0;
@@ -356,6 +358,12 @@ namespace XCity
             if (BuildingCatalog.IsPublicService(type) && current.Model != BuildingModel.BusStop) _serviceCells.Add(index);
             else _serviceCells.Remove(index);
             TrackBusAccess(type, previous, current);
+            if (previous.Type == CellType.Road)
+            {
+                DropRoadEdit(index);
+                if (_signalSplits.Count != 0 && _lightAnchors.TryGetValue(index, out int anchor))
+                    SetSignalSplit(anchor, 0);
+            }
             TrackSignalRoad(x, z, type);
             TrackLandValueCell(x, z, previous, current);
             TrackGarbageCell(index, previous, current);
@@ -463,7 +471,8 @@ namespace XCity
             _undoSteps.Add(new UndoStep
             {
                 Cells = cells, Spent = spent, Terrain = terrain, Segments = TakeDroppedSegments(),
-                Lights = lights, InstalledLights = installedLights, DroppedLights = TakeDroppedLights()
+                Lights = lights, InstalledLights = installedLights, DroppedLights = TakeDroppedLights(),
+                RoadEdits = TakeChanges(ref _droppedRoadEdits), SignalSplits = TakeChanges(ref _droppedSignalSplits)
             });
         }
 
@@ -497,6 +506,7 @@ namespace XCity
             RestoreDroppedSegments(step.Segments);
             UndoTrafficLights(step);
             TakeDroppedLights();
+            UndoRoadEdits(step);
             foreach (var entry in step.Cells)
                 CellChanged?.Invoke(entry.X, entry.Z);
             return true;
@@ -755,6 +765,7 @@ namespace XCity
             WriteRoadSegments(snapshot);
             WriteBusRoutes(snapshot);
             WriteTrafficLights(snapshot);
+            WriteRoadEdits(snapshot);
             return snapshot;
         }
 
@@ -844,6 +855,7 @@ namespace XCity
                 restored.RestoreRoadSegments(snapshot);
                 if (!restored.RestoreBusRoutes(snapshot)) return false;
                 if (!restored.RestoreTrafficLights(snapshot)) return false;
+                if (!restored.RestoreRoadEdits(snapshot)) return false;
                 restored.RecalculateEconomy();
                 city = restored;
                 return true;
@@ -895,7 +907,7 @@ namespace XCity
 
         private void RefreshPower()
         {
-            bool topologyChanged = _componentRoadVersion != Roads.Version;
+            bool topologyChanged = _componentRoadVersion != Roads.TopologyVersion;
             if (!_powerDirty && !topologyChanged) return;
             if (topologyChanged) RebuildRoadComponents();
 
@@ -965,7 +977,7 @@ namespace XCity
 
         private void RebuildRoadComponents()
         {
-            _componentRoadVersion = Roads.Version;
+            _componentRoadVersion = Roads.TopologyVersion;
             int[] components = _roadComponent;
             Array.Clear(components, 0, components.Length);
             _componentRoadCapacity.Clear();

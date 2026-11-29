@@ -78,7 +78,7 @@ namespace XCity
             for (int i = 0; i < _heads.Count; i++)
             {
                 Head head = _heads[i];
-                SignalPhase phase = TrafficLightRules.PhaseAt(head.Anchor, _city.SignalClock);
+                SignalPhase phase = _city.GetSignalPhase(head.Anchor);
                 int lamp = head.EastWest
                     ? phase == SignalPhase.EastWest ? 2 : phase == SignalPhase.EastWestYellow ? 1 : 0
                     : phase == SignalPhase.NorthSouth ? 2 : phase == SignalPhase.NorthSouthYellow ? 1 : 0;
