@@ -119,7 +119,8 @@ namespace XCity
             AddTriangleColors(a, b, c, color, color, color, outward, surface);
 
         internal void AddTriangleColors(Vector3 a, Vector3 b, Vector3 c, Color32 ca, Color32 cb, Color32 cc,
-            Vector3 outward, BuildingSurface surface = BuildingSurface.Plain)
+            Vector3 outward, BuildingSurface surface = BuildingSurface.Plain,
+            (Vector3 A, Vector3 B, Vector3 C)? normals = null)
         {
             Vector3 pa = TransformPoint(a);
             Vector3 pb = TransformPoint(b);
@@ -136,6 +137,11 @@ namespace XCity
                 cb = cc;
                 cc = swapped;
                 n = -n;
+                if (normals.HasValue)
+                {
+                    var smooth = normals.Value;
+                    normals = (smooth.A, smooth.C, smooth.B);
+                }
             }
 
             Vector3 normal = n.sqrMagnitude > 1e-10f ? n.normalized : outW.normalized;
@@ -143,9 +149,9 @@ namespace XCity
             _vertices.Add(pa);
             _vertices.Add(pb);
             _vertices.Add(pc);
-            _normals.Add(normal);
-            _normals.Add(normal);
-            _normals.Add(normal);
+            _normals.Add(normals.HasValue ? Rotate(normals.Value.A) : normal);
+            _normals.Add(normals.HasValue ? Rotate(normals.Value.B) : normal);
+            _normals.Add(normals.HasValue ? Rotate(normals.Value.C) : normal);
             _colors.Add(ca);
             _colors.Add(cb);
             _colors.Add(cc);
