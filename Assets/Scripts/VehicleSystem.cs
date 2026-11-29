@@ -153,6 +153,41 @@ namespace XCity
             return index >= 0;
         }
 
+        internal event Action<Vector3> BusStopped;
+
+        internal int SampleAudio(Vector3 focus, out Vector3 heardPosition, out CitySound siren, out bool emergency)
+        {
+            heardPosition = default;
+            siren = default;
+            emergency = false;
+            if (!_streetEffectsVisible) return 0;
+
+            int count = 0;
+            float nearest = 65f * 65f, nearestEmergency = nearest;
+            foreach (var vehicle in _vehicles)
+            {
+                float dx = (vehicle.Cell.x + .5f) * _cellSize - focus.x;
+                float dz = (vehicle.Cell.y + .5f) * _cellSize - focus.z;
+                float distance = dx * dx + dz * dz;
+                if (distance > 65f * 65f) continue;
+                count++;
+                if (!emergency && distance < nearest)
+                {
+                    nearest = distance;
+                    heardPosition = ComputeWorldPos(vehicle);
+                }
+                var template = vehicle.Template;
+                if (!template.HasEmergencyLights || vehicle.CurrentSpeed <= StoppedSpeed ||
+                    distance >= nearestEmergency) continue;
+                nearestEmergency = distance;
+                heardPosition = ComputeWorldPos(vehicle);
+                emergency = true;
+                siren = template.IsFireTruck ? CitySound.Fire : template.StrobeLeftColor.b > template.StrobeLeftColor.r
+                    ? CitySound.Police : CitySound.Ambulance;
+            }
+            return count;
+        }
+
         private int _nextVehicleId;
 
         /// <summary>Stable id of the vehicle at this list index, for following it while others come and go.</summary>
@@ -650,6 +685,7 @@ namespace XCity
 
         private float AdvanceVehicleProgress(Vehicle vehicle, float distance, float length, bool holdBusTurn = false)
         {
+            bool stoppedAtBusStop = false;
             float travel = distance / Mathf.Max(length, 0.1f);
             if (holdBusTurn)
                 travel = Mathf.Min(travel, Mathf.Max(0f, VehicleLaneRules.BusTurnEntry - 0.001f - vehicle.T));
@@ -671,11 +707,13 @@ namespace XCity
                 vehicle.ParkedInBay = atStop && vehicle.PullIntoBay &&
                     _city.CanBoardInBusBay(vehicle.Cell.x, vehicle.Cell.y, vehicle.InDir);
                 vehicle.BusDwell = 0.9f;
+                stoppedAtBusStop = true;
                 vehicle.CurrentSpeed = 0f;
                 vehicle.WaitSeconds = 0f;
                 vehicle.BlockedBy = null;
             }
             vehicle.T += travel;
+            if (stoppedAtBusStop && BusStopped != null) BusStopped(ComputeWorldPos(vehicle));
             return travel * length;
         }
 

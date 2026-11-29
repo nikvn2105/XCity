@@ -30,6 +30,7 @@ namespace XCity
             CloseBuildPicker();
             if (_budgetPanel == null) BuildBudgetPanel();
             else _budgetPanel.SetActive(!_budgetPanel.activeSelf);
+            _audio?.PlayPanel(BudgetOpen);
             if (BudgetOpen)
             {
                 _budgetPanel.transform.SetAsLastSibling();

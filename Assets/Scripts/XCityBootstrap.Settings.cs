@@ -107,6 +107,8 @@ namespace XCity
             if (_settingsPanel == null) BuildSettingsPanel();
             else _settingsPanel.SetActive(!_settingsPanel.activeSelf);
             _returnToMenuButton.gameObject.SetActive(!MainMenuOpen && _activeSaveSlot != 0);
+            _audio?.PlayPanel(SettingsOpen);
+            if (!SettingsOpen && _audioSettingsPanel != null && _audioSettingsPanel.activeSelf) ToggleAudioSettings();
             if (SettingsOpen)
             {
                 _settingsPanel.transform.SetAsLastSibling();
@@ -152,8 +154,10 @@ namespace XCity
             KeepTall(_fpsCounterButton.transform);
             _fpsCounterButton.onClick.AddListener(() => SetFpsCounter(_fpsText == null || !_fpsText.gameObject.activeSelf));
 
-            _nightParkingButton = CreateHudButton(_settingsPanel.transform, font, "", "NightParking");
-            KeepTall(_nightParkingButton.transform);
+            Transform optionsRow = AddSettingsRow();
+            _nightParkingButton = CreateHudButton(optionsRow, font, "", "NightParking");
+            Button audioSettings = CreateHudButton(optionsRow, font, UiText.AudioSettings, "SoundSettings");
+            audioSettings.onClick.AddListener(ToggleAudioSettings);
             _nightParkingButton.onClick.AddListener(ToggleNightParking);
 
             BuildCrashLogRow(AddSettingsRow());

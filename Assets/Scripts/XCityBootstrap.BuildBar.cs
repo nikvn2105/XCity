@@ -433,6 +433,7 @@ namespace XCity
             _buildPicker.transform.SetAsLastSibling();
             _buildPicker.content = category.Content;
             _buildPicker.gameObject.SetActive(true);
+            _audio?.PlayPanel(true);
             _buildPicker.StopMovement();
             category.Content.anchoredPosition = Vector2.zero;
             UpdateBuildCategory(category);
@@ -446,6 +447,7 @@ namespace XCity
             _openBuildCategory = null;
             _buildPicker.StopMovement();
             _buildPicker.gameObject.SetActive(false);
+            _audio?.PlayPanel(false);
             category.Content.gameObject.SetActive(false);
             category.Knob.color = UiTheme.Panel;
             category.KnobGlyph.text = UiIcon.ExpandLess;
@@ -552,6 +554,7 @@ namespace XCity
                             names.Add(option.Name);
                 if (names.Count > 0)
                 {
+                    _audio?.PlayMilestone();
                     ShowToast(UiText.Unlocked(string.Join(", ", names)), UiTheme.Active, UiIcon.LockOpen);
                 }
             }
@@ -649,6 +652,7 @@ namespace XCity
             background.color = UiTheme.Button;
             Button button = go.AddComponent<Button>();
             button.targetGraphic = background;
+            UiAudio.Wire(button);
             button.transition = Selectable.Transition.None;
             return button;
         }
