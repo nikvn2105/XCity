@@ -225,7 +225,8 @@ namespace XCity
         {
             _followKind = kind;
             // Vehicles despawn and shift list positions, so follow them by a stable id instead.
-            _followIndex = kind == FollowKind.Vehicle && _vehicles != null ? _vehicles.VehicleIdAt(index) : index;
+            _followIndex = kind == FollowKind.Vehicle && _vehicles != null ? _vehicles.VehicleIdAt(index)
+                : kind == FollowKind.Vessel && _watercraft != null ? _watercraft.VesselIdAt(index) : index;
             _inspectedCell = null;
             if (_activeTool != BuildTool.Pan) SelectTool(BuildTool.Pan);
             _camDistance = Mathf.Min(_camDistance, 26f);
