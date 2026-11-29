@@ -11,7 +11,7 @@ XCity là game xây thành phố cho iPhone và Android, chạy Unity 2022.3.47f
 - **Địa hình:** 3 kiểu bản đồ, sông và hồ có dòng chảy, dốc 3 ô, công cụ nâng hạ đất, ô nhiễm sông.
 - **Đường:** 4 loại (đường thường, đại lộ 2 ô, một chiều, đường có cây), đường cong vẽ bằng 3 chạm.
 - **Giao thông:**
-  - Luồng xe tính theo ô (5a), xe buýt (5b), xe tải (5c) do bạn làm.
+  - Luồng xe tính theo ô (5a), xe buýt (5b) do QQBlack113 làm. Xe tải (5c) do Codex làm.
   - Đại lộ chạy đúng hai chiều.
   - Xe buýt đón đúng lề.
   - Đèn giao thông đang ở PR #32.
@@ -26,13 +26,14 @@ XCity là game xây thành phố cho iPhone và Android, chạy Unity 2022.3.47f
 | Kiểm tra trong Unity, đo FPS | Antigravity | Đang làm |
 | Shader | Gemini (qua Claude) | Xong đợt này |
 | Review, gộp, sửa nhỏ, cân bằng | Claude | Thường trực |
+| Giao thông công cộng (đã làm 5a, 5b) | QQBlack113 | Hỏi trước khi nhận mục A |
 
 Các file Codex sắp sửa nhiều: `RoadGraph.cs`, `VehicleSystem.cs`, `CitySimulation.TrafficLights.cs`, `CitySimulation.Traffic.cs`, `XCityBootstrap.BuildBar.cs`. Nếu việc của bạn cũng chạm các file này, nhắn Anh NiK trước để xếp lượt.
 
 ## 3. Việc mở cho bạn nhận
-Xếp theo thứ tự nên làm. Mỗi việc là **một nhánh và một PR**.
+Xếp theo mức độ hợp để bắt đầu. Mỗi việc là **một nhánh và một PR**. Người mới nên bắt đầu ở **C** hoặc **E**: hai mục này ít đụng code của người khác, dễ làm quen.
 
-### A. Giao thông công cộng, đợt 2 (bạn đã làm 5a, 5b nên quen code nhất)
+### A. Giao thông công cộng, đợt 2 (QQBlack113 quen phần này nhất, hỏi bạn ấy trước)
 1. **Xe buýt tấp lề.** Xe vào làn ngoài trước trạm, dừng đón khách, rồi nhập lại dòng xe. Ô tô được vượt xe buýt đang dừng nếu làn trong còn trống. *Làm sau khi PR bước 4 đã gộp.*
 2. **Làn buýt riêng.** Trên đại lộ, chọn một làn ngoài chỉ cho xe buýt. Luồng xe 5a giảm sức chứa của ô đó cho xe con, còn xe buýt đi nhanh hơn.
 3. **Tàu điện ngầm (5d).**
@@ -62,7 +63,7 @@ Cao tốc 2 ô không có lối vào nhà, nút giao, cầu vượt. Đây là v
 - Bản tiếng Anh: hiện mọi chữ nằm trong `UiText.cs`, cần thêm lớp chọn ngôn ngữ.
 
 ## 4. Cách làm và gửi PR
-1. Fork repo, tạo nhánh từ `main` mới nhất. Đặt tên nhánh `qq/<việc>`, ví dụ `qq/bus-pullover`.
+1. Fork repo, tạo nhánh từ `main` mới nhất. Đặt tên nhánh `<tên-bạn>/<việc>`, ví dụ `minh/weather-rain`.
 2. Trước khi đẩy, chạy hai lệnh này và cả hai phải qua:
    ```bash
    dotnet test Tests/XCity.Simulation.Tests
