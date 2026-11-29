@@ -9,7 +9,10 @@ Repo `nikvn2105/XCity` là game Unity 2022.3, viết hoàn toàn bằng code. Tr
 Hiện mọi công trình chỉ chiếm 1 ô (`CityCell` có `Type` và `Model`). Đại lộ là thứ 2 ô duy nhất: `CitySimulation.Avenues.cs` xây cả cặp ô cùng lúc, dùng `GetAvenueFootprint`.
 
 ## PR 1: nền móng công trình nhiều ô (`codex/multi-tile`)
-- **Danh mục**: `BuildingCatalog` có thêm `Footprint` (rộng × sâu, mặc định 1×1). Đợt này chỉ dùng 2×2.
+- **Danh mục**: `BuildingCatalog` có thêm `Footprint` (rộng × sâu, mặc định 1×1). **Làm tổng quát cho mọi kích thước từ 1×1 đến 8×8, kể cả hình chữ nhật** (ví dụ 2×3, 4×6), để sau này dùng ngay cho sân vận động, bệnh viện lớn, ga tàu, sân bay mà không phải sửa lại nền móng.
+  - Hình chữ nhật **xoay được 4 hướng** theo phía có đường: khi xoay thì đổi rộng và sâu cho nhau, mô hình xoay theo.
+  - Mọi chỗ trong code dùng kích thước khối, **không** viết cứng số 2 hay 4.
+  - Kiểm tra đặt khối chạy nhanh với khối lớn: chỉ duyệt các ô trong khối, không quét cả bản đồ.
 - **Đặt công trình**:
   - Ô được chạm là **ô neo** (góc gần đường). Xoay hướng theo phía có đường, dùng lại cách các công trình 1 ô đang chọn hướng.
   - Mọi ô trong khối phải trống, xây được và bằng phẳng, hoặc dốc thoải như nhà đang được phép.
@@ -21,13 +24,13 @@ Hiện mọi công trình chỉ chiếm 1 ô (`CityCell` có `Type` và `Model`)
   - Điện, nước, dịch vụ, rác, việc làm chỉ tính ở ô neo. Ô phụ chỉ chiếm đất và nhận vùng phủ như ô thường.
 - **Phá**: phá bất kỳ ô nào trong khối thì mất cả khối. Hoàn tác thì cả khối quay lại.
 - **Hiển thị**: `BuildingChunkRenderer` vẽ **một mô hình trải trên cả khối** từ ô neo. Ô phụ không vẽ gì. Nếu khối nằm vắt qua ranh giới chunk thì chunk chứa ô neo vẽ, và cả hai chunk đều được dựng lại khi khối thay đổi.
-- **Xem trước khi đặt**: hiện khung 2×2, màu xanh nếu hợp lệ, đỏ nếu không, kèm lý do bằng chữ (ví dụ "Cần đất bằng", "Cần đường").
+- **Xem trước khi đặt**: hiện khung đúng kích thước khối, màu xanh nếu hợp lệ, đỏ nếu không, kèm lý do bằng chữ (ví dụ "Cần đất bằng", "Cần đường").
 - **Save**:
   - Tăng `CurrentSchemaVersion` lên 1.
   - Lưu ô neo cùng kích thước khối. Ô phụ được dựng lại khi tải save.
   - Save cũ không có khối nhiều ô, tải bình thường.
-- **Test**:
-  - đặt hợp lệ và không hợp lệ (chạm nước, chạm dốc, không có đường);
+- **Test**: chạy với các khối 2×2, 3×3, 2×3 xoay 4 hướng, và 6×6.
+  - đặt hợp lệ và không hợp lệ (chạm nước, chạm dốc, không có đường, đè lên công trình khác);
   - phá một ô thì mất cả khối, hoàn tác thì khối quay lại;
   - lưu rồi tải lại;
   - golden test `UtilityPerfTests` không đổi.
