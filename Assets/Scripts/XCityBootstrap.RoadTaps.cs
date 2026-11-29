@@ -27,16 +27,16 @@ namespace XCity
         private bool _avenueBlocked;
 
         private bool UsingCurveRoadTool => _activeTool == BuildTool.Road && _curveRoads;
-        private bool UsingWideAvenueTool => _activeTool == BuildTool.Road && !_curveRoads && _activeRoadType == RoadType.Avenue;
+        private bool UsingWideAvenueTool => _activeTool == BuildTool.Road && !_curveRoads && RoadCatalog.IsPaired(_activeRoadType);
 
         private void RefreshAvenuePreview()
         {
             HideStreetPreview();
             _strokeCost = 0;
-            _avenueBlocked = !_city.GetAvenueFootprint(GetStrokeCells(), _avenueFootprint);
+            _avenueBlocked = !_city.GetAvenueFootprint(GetStrokeCells(), _avenueFootprint, _activeRoadType);
             foreach (var (x, z) in _avenueFootprint)
             {
-                bool valid = _city.TryQuoteAvenueTile(x, z, out int cost);
+                bool valid = _city.TryQuoteAvenueTile(x, z, out int cost, _activeRoadType, _avenueFootprint);
                 _strokeCost += cost;
                 _avenueBlocked |= !valid;
                 var tile = new Vector2Int(x, z);
@@ -243,7 +243,7 @@ namespace XCity
             _roadGuideBuilder.Clear();
             int anchor = alongX ? cell.x : cell.y;
             // An avenue also lays the next row (z+1) or column (x+1), so it gets a second, parallel guide there.
-            int rows = _activeRoadType == RoadType.Avenue && !_curveRoads ? 2 : 1;
+            int rows = RoadCatalog.IsPaired(_activeRoadType) && !_curveRoads ? 2 : 1;
             for (int row = 0; row < rows; row++)
             for (int i = Mathf.Max(0, anchor - RoadGuideCells); i <= Mathf.Min(GridSize - 1, anchor + RoadGuideCells); i++)
             {

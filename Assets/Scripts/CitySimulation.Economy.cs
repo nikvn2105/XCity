@@ -134,7 +134,17 @@ namespace XCity
 
         public int GetHappiness(int x, int z) =>
             Math.Min(100, CalculateHappiness(GetCoverage(x, z), HasWater(x, z), HasSewage(x, z), GetTrafficLoad(x, z))
-                + ParkBonusAt(x, z) - GarbageHappinessPenalty(x, z) - (HasDirtyWater(x, z) ? DirtyWaterPenalty : 0));
+                + ParkBonusAt(x, z) + PedestrianBonusAt(x, z, RoadCatalog.PedestrianHappinessBonus) - GarbageHappinessPenalty(x, z) - (HasDirtyWater(x, z) ? DirtyWaterPenalty : 0));
+
+        private int PedestrianBonusAt(int x, int z, int bonus)
+        {
+            if (!Roads.HasPedestrianRoads || !IsInBounds(x, z) ||
+                _cells[x, z].Type is not (CellType.Residential or CellType.Commercial)) return 0;
+            return (IsPedestrian(x - 1, z) || IsPedestrian(x + 1, z) ||
+                IsPedestrian(x, z - 1) || IsPedestrian(x, z + 1)) ? bonus : 0;
+
+            bool IsPedestrian(int nx, int nz) => IsInBounds(nx, nz) && _cells[nx, nz].RoadType == RoadType.Pedestrian;
+        }
 
         private int GarbageHappinessPenalty(int x, int z) =>
             IsInBounds(x, z) && _cells[x, z].Type == CellType.Residential && NeedsGarbageCollection(x, z) ? 10 : 0;

@@ -94,6 +94,7 @@ namespace XCity
             CheckRoad(x, z + 1);
             if (avenue) value -= RoadCatalog.AvenueResidentialNoise;
             if (boulevard) value += RoadCatalog.BoulevardLandBonus;
+            value += PedestrianBonusAt(x, z, RoadCatalog.PedestrianLandBonus);
             if (NeedsGarbageCollection(x, z)) value -= 10;
             if (GetTrafficLoad(x, z) > JammedRoadLoad) value -= 12;
             return Math.Max(0, Math.Min(100, value));

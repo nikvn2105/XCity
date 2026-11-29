@@ -179,7 +179,7 @@ namespace XCity
             RoadConnections median = Roads.GetAvenueMedian(x, z);
             RoadConnections links = Roads.GetConnections(x, z);
             result[0] = CellIndex(x, z);
-            if (_cells[x, z].RoadType == RoadType.Avenue && TryWideSignalSquare(x, z, result)) return 4;
+            if (RoadCatalog.IsPaired(_cells[x, z].RoadType) && TryWideSignalSquare(x, z, result)) return 4;
             if (median == RoadConnections.None)
             {
                 int degree = 0;
@@ -223,7 +223,7 @@ namespace XCity
             return false;
 
             bool WideTile(int ax, int az) => IsInBounds(ax, az) && _cells[ax, az].Type == CellType.Road &&
-                _cells[ax, az].RoadType == RoadType.Avenue && !_cells[ax, az].IsBridge && SegmentAt(ax, az) == 0;
+                RoadCatalog.IsPaired(_cells[ax, az].RoadType) && !_cells[ax, az].IsBridge && SegmentAt(ax, az) == 0;
         }
 
         private static (int X, int Z) SignalOffset(RoadConnections direction) => direction switch

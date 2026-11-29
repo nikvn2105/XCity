@@ -188,6 +188,7 @@ namespace XCity
         public RoadConnections BridgeAxis;
         public RoadType RoadType;
         public RoadConnections OneWayExit;
+        public RoadConnections PedestrianTwin;
         internal bool IsBridge => BridgeAxis != RoadConnections.None;
     }
 
@@ -258,7 +259,7 @@ namespace XCity
         internal const float PowerPlantHeight = 3.2f;
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
-        internal const int CurrentSchemaVersion = 24;
+        internal const int CurrentSchemaVersion = 25;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -402,7 +403,8 @@ namespace XCity
 
             RoadConnections axis = current.BridgeAxis;
             Roads.SetRoad(x, z, type == CellType.Road, axis == RoadConnections.None ? RoadConnections.All : axis, current.OneWayExit,
-                type == CellType.Road && current.RoadType == RoadType.Avenue);
+                type == CellType.Road && RoadCatalog.IsPaired(current.RoadType),
+                type == CellType.Road && current.RoadType == RoadType.Pedestrian);
             if (type == CellType.Road && previous.Type == CellType.Road && previous.RoadType != current.RoadType)
                 _componentRoadVersion = -1;
         }
@@ -443,11 +445,12 @@ namespace XCity
         }
 
         public bool TryBuildRoad(IEnumerable<(int X, int Z)> points, RoadType roadType) =>
-            roadType == RoadType.Avenue ? TryBuildWideAvenue(points) : TryBuildSingleWidthRoad(points, roadType);
+            RoadCatalog.IsPaired(roadType) ? TryBuildWideRoad(points, roadType) : TryBuildSingleWidthRoad(points, roadType);
 
-        private bool TryBuildSingleWidthRoad(IEnumerable<(int X, int Z)> points, RoadType roadType)
+        private bool TryBuildSingleWidthRoad(IEnumerable<(int X, int Z)> points, RoadType roadType,
+            RoadConnections pedestrianAxis = RoadConnections.None, int pedestrianAnchor = 0)
         {
-            if (IsBankrupt || roadType > RoadType.Boulevard) return false;
+            if (IsBankrupt || roadType > RoadType.Pedestrian) return false;
             using var path = points.GetEnumerator();
             if (!path.MoveNext()) return false;
 
@@ -459,13 +462,24 @@ namespace XCity
             {
                 var next = path.Current;
                 exit = RoadCatalog.ExitForStep(roadType, next.X - point.X, next.Z - point.Z, exit);
-                TrySetCell(point.X, point.Z, CellType.Road, BuildingModel.Default, changed, roadType, exit);
+                TrySetRoadPoint();
                 point = next;
             }
-            TrySetCell(point.X, point.Z, CellType.Road, BuildingModel.Default, changed, roadType, exit);
+            TrySetRoadPoint();
             if (changed.Count == 0) return false;
             PushUndo(changed, moneyBefore - Money);
             return true;
+
+            void TrySetRoadPoint()
+            {
+                RoadConnections twin = pedestrianAxis switch
+                {
+                    BridgeAlongX => point.Z == pedestrianAnchor ? RoadConnections.North : RoadConnections.South,
+                    BridgeAlongZ => point.X == pedestrianAnchor ? RoadConnections.East : RoadConnections.West,
+                    _ => RoadConnections.None
+                };
+                TrySetCell(point.X, point.Z, CellType.Road, BuildingModel.Default, changed, roadType, exit, twin);
+            }
         }
 
         private void PushUndo(List<(int X, int Z, CityCell Cell)> cells, int spent,
@@ -567,7 +581,8 @@ namespace XCity
                 return false;
             if (type != CellType.Empty && BuildingCatalog.UnlockPopulation(model) > PeakPopulation) return false;
             if (IsLandmarkBuilt(model)) return false;
-            if (type == CellType.Road && !RoadCatalog.IsValid(roadType, exit)) return false;
+            if (type == CellType.Road && (!RoadCatalog.IsValid(roadType, exit) ||
+                (cell.RoadType == RoadType.Pedestrian && !RoadCatalog.IsPaired(roadType)))) return false;
             if (cell.Type == type && cell.Model == model &&
                 (type != CellType.Road || (cell.RoadType == roadType && cell.OneWayExit == exit))) return false;
 
@@ -583,7 +598,7 @@ namespace XCity
 
         private bool TrySetCell(int x, int z, CellType type, BuildingModel model,
             List<(int X, int Z, CityCell Cell)> changed, RoadType roadType = RoadType.Street,
-            RoadConnections exit = RoadConnections.None)
+            RoadConnections exit = RoadConnections.None, RoadConnections pedestrianTwin = RoadConnections.None)
         {
             if (!TryQuoteCell(x, z, type, model, out int cost, out int bridgeGroup, roadType: roadType, exit: exit)) return false;
             if (bridgeGroup >= 0) return RemoveBridge(x, z, changed);
@@ -596,7 +611,7 @@ namespace XCity
             if (cell.Type == CellType.Residential) Population -= BuildingCatalog.Residents(cell);
             cell = type switch
             {
-                CellType.Road => new CityCell { Type = type, RoadType = roadType, OneWayExit = exit },
+                CellType.Road => new CityCell { Type = type, RoadType = roadType, OneWayExit = exit, PedestrianTwin = pedestrianTwin },
                 CellType.PowerPlant => new CityCell { Type = type, Model = model, Level = 1, Height = PowerPlantHeight },
                 CellType.School or CellType.CivicService =>
                     new CityCell { Type = type, Model = model, Level = 1, Height = option.Height },
@@ -898,6 +913,10 @@ namespace XCity
 
         private static bool IsValidSavedCell(CityCell cell, int version)
         {
+            if (cell.RoadType == RoadType.Pedestrian && (version < 25 || cell.IsBridge)) return false;
+            if (cell.PedestrianTwin != RoadConnections.None &&
+                (cell.RoadType != RoadType.Pedestrian || !RoadCatalog.IsValid(RoadType.OneWay, cell.PedestrianTwin)))
+                return false;
             if (cell.Type == CellType.Road)
             {
                 if (!RoadCatalog.IsValid(cell.RoadType, cell.OneWayExit) ||

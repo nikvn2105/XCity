@@ -923,7 +923,7 @@ namespace XCity
         private bool IsStableAvenueLane(Vehicle vehicle, RoadConnections median)
         {
             int heading = vehicle.OutDir;
-            if (median == RoadConnections.None || vehicle.BusPath != null || vehicle.InDir != heading ||
+            if (median == RoadConnections.None || !IsAvenue(vehicle.Cell) || vehicle.BusPath != null || vehicle.InDir != heading ||
                 vehicle.EntryOuter != vehicle.ExitOuter || (int)RoadGraph.AvenueForward(median) != 1 << heading)
                 return false;
             Vector2Int step = Dir2D[heading], cell = vehicle.Cell;
@@ -939,7 +939,7 @@ namespace XCity
             if (heading < 0) return;
             Vector2Int next = vehicle.Cell + Dir2D[heading];
             RoadConnections median = _city.Roads.GetAvenueMedian(next.x, next.y);
-            if ((int)RoadGraph.AvenueForward(median) != 1 << heading) return;
+            if (!IsAvenue(next) || (int)RoadGraph.AvenueForward(median) != 1 << heading) return;
 
             int turn;
             if (vehicle.BusPath != null)
@@ -957,6 +957,21 @@ namespace XCity
 
         private float GridLaneOffset(Vehicle vehicle, Vector2Int neighbor, int direction, bool entering)
         {
+            if (IsPedestrian(vehicle.Cell) || IsPedestrian(neighbor))
+            {
+                bool here = IsPedestrian(vehicle.Cell);
+                Vector2Int pedestrian = here ? vehicle.Cell : neighbor;
+                Vector2Int other = here ? neighbor : vehicle.Cell;
+                RoadConnections seam = _city.Roads.GetAvenueMedian(pedestrian.x, pedestrian.y);
+                if (seam != RoadConnections.None)
+                {
+                    var (dx, dz) = RoadGraph.Offset(seam);
+                    float towardSeam = Right3D[direction].x * dx + Right3D[direction].z * dz;
+                    if (towardSeam != 0f) return towardSeam * 0.25f;
+                    if (other.x == pedestrian.x + dx && other.y == pedestrian.y + dz) return 0f;
+                }
+                return _city.SegmentAt(pedestrian.x, pedestrian.y) != 0 ? 0.125f : 0.17f;
+            }
             if (!IsAvenue(vehicle.Cell) || !IsAvenue(neighbor)) return 0.17f;
             RoadConnections median = _city.Roads.GetAvenueMedian(vehicle.Cell.x, vehicle.Cell.y);
             RoadConnections nextMedian = _city.Roads.GetAvenueMedian(neighbor.x, neighbor.y);
@@ -971,6 +986,9 @@ namespace XCity
         private bool IsAvenue(Vector2Int cell) => (uint)cell.x < CitySimulation.GridSize &&
             (uint)cell.y < CitySimulation.GridSize && _city.GetCell(cell.x, cell.y).RoadType == RoadType.Avenue;
 
+        private bool IsPedestrian(Vector2Int cell) => (uint)cell.x < CitySimulation.GridSize &&
+            (uint)cell.y < CitySimulation.GridSize && _city.GetCell(cell.x, cell.y).RoadType == RoadType.Pedestrian;
+
         private bool TryCurvedMotion(Vehicle vehicle, out CurvedRoadMotion motion)
         {
             motion = default;
@@ -978,7 +996,7 @@ namespace XCity
             var cell = vehicle.Cell;
             return _city.SegmentAt(cell.x, cell.y) != 0 &&
                 CurvedRoadMotion.TryCreate(_city, cell, vehicle.InDir, vehicle.OutDir,
-                    IsAvenue(cell) ? AvenueLane(vehicle) : 0.17f, LaneOffset(vehicle, cell - Dir2D[vehicle.InDir]),
+                    IsAvenue(cell) ? AvenueLane(vehicle) : IsPedestrian(cell) ? 0.125f : 0.17f, LaneOffset(vehicle, cell - Dir2D[vehicle.InDir]),
                     LaneOffset(vehicle, cell + Dir2D[vehicle.OutDir]), _cellSize, out motion);
         }
 

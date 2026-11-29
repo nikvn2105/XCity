@@ -130,6 +130,7 @@ namespace XCity
             RoadType.Avenue => "Đại lộ 4 làn",
             RoadType.OneWay => "Đường 1 chiều",
             RoadType.Boulevard => "Đường hàng cây",
+            RoadType.Pedestrian => "Phố đi bộ",
             _ => "Đường 2 làn"
         };
         public static string RoadCapacity(int capacity) => $"Sức chứa: {capacity:N0} xe/ô";

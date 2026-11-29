@@ -254,7 +254,7 @@ namespace XCity
         private void Recount()
         {
             _candidates.Clear();
-            int developed = 0;
+            int developed = 0, extra = 0;
 
             for (int x = _view.MinX; x <= _view.MaxX; x++)
             {
@@ -264,7 +264,15 @@ namespace XCity
                     if (cell.Type == CellType.Road)
                     {
                         if (_city.Roads.GetConnections(x, z) != RoadConnections.None)
-                            _candidates.Add(new CandidateCell { Cell = new Vector2Int(x, z), Group = DetectGroup(x, z) });
+                        {
+                            var candidate = new CandidateCell { Cell = new Vector2Int(x, z), Group = DetectGroup(x, z) };
+                            _candidates.Add(candidate);
+                            if (cell.RoadType == RoadType.Pedestrian)
+                            {
+                                _candidates.Add(candidate);
+                                extra++;
+                            }
+                        }
                     }
                     else if (cell.Type >= CellType.Residential && cell.Type <= CellType.Industrial && cell.Level > 0)
                     {
@@ -275,7 +283,8 @@ namespace XCity
 
             _targetCount = _candidates.Count < 2 || developed == 0
                 ? 0
-                : Mathf.Clamp(developed * 2 + _candidates.Count / 4, 0, MaxCitizens);
+                : Mathf.Clamp(developed * 2 + (int)(developed * 2L * extra / (_candidates.Count - extra)) +
+                    _candidates.Count / 4, 0, MaxCitizens);
         }
 
         private CitizenGroup DetectGroup(int x, int z)
@@ -403,7 +412,12 @@ namespace XCity
         }
 
         private float CurvedSidewalk(Vector2Int cell, int sign) =>
-            sign * (_city.GetCell(cell.x, cell.y).RoadType == RoadType.Avenue ? 0.475f : 0.39f);
+            sign * (_city.GetCell(cell.x, cell.y).RoadType switch
+            {
+                RoadType.Avenue => 0.475f,
+                RoadType.Pedestrian when _city.SegmentAt(cell.x, cell.y) == 0 => 0.24f,
+                _ => 0.39f
+            });
 
         private bool TryCurvedMotion(Citizen citizen, out CurvedRoadMotion motion)
         {
@@ -489,7 +503,7 @@ namespace XCity
             RoadConnections twin = _city.AvenueTwin(cell.x, cell.y);
             if (twin != RoadConnections.None && Vector3.Dot(Right3D[inDir] * sideSign, TwinVector(twin)) > 0f)
                 sideSign = -sideSign;
-            float offset = sideSign * (_city.GetCell(cell.x, cell.y).RoadType == RoadType.Avenue ? 0.475f : 0.39f) * _cellSize;
+            float offset = CurvedSidewalk(cell, sideSign) * _cellSize;
             Vector3 center = new Vector3((cell.x + 0.5f) * _cellSize, CurbY, (cell.y + 0.5f) * _cellSize);
 
             Vector3 sideIn = Right3D[inDir] * offset;

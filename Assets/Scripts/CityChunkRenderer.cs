@@ -36,6 +36,7 @@ namespace XCity
         };
         private static readonly Color32 Asphalt = new Color32(62, 73, 84, 255);
         private static readonly Color32 Paving = new Color32(167, 163, 151, 255);
+        private static readonly Color32 PedestrianPaving = new Color32(188, 143, 112, 255);
         private static readonly Color32 Curb = new Color32(135, 135, 127, 255);
         private static readonly Color32 Paint = new Color32(240, 231, 200, 255);
         private static readonly Color32 LanePaint = new Color32(236, 189, 98, 255);
@@ -340,7 +341,7 @@ namespace XCity
                         if (AddCurvedRoadTile(_surface, x, z, surface, center, cell, emitScenery)) continue;
                         if (cell.RoadType == RoadType.Avenue && AddWideAvenueTile(_surface, center, x, z, emitScenery))
                             continue;
-                        if (full || surface.IsSlope || ConnectsToSlope(x, z) || _city.Roads.GetEdit(x, z) != 0)
+                        if (cell.RoadType == RoadType.Pedestrian || full || surface.IsSlope || ConnectsToSlope(x, z) || _city.Roads.GetEdit(x, z) != 0)
                             AddStreet(_surface, center, surface, x, z, emitScenery && cell.RoadType != RoadType.Boulevard);
                         else AddOverviewStreet(center, x, z);
                         AddRoadDetails(_surface, center, x, z, cell);
@@ -479,7 +480,7 @@ namespace XCity
                             _farSurface.SetFrame(Vector3.zero, 0);
                             continue;
                         }
-                        if (ConnectsToSlope(x, z) || _city.Roads.GetEdit(x, z) != 0)
+                        if (cell.RoadType == RoadType.Pedestrian || ConnectsToSlope(x, z) || _city.Roads.GetEdit(x, z) != 0)
                         {
                             AddStreet(_farSurface, tileCenter, surface, x, z, false);
                             AddRoadDetails(_farSurface, tileCenter, x, z, cell);
@@ -871,7 +872,7 @@ namespace XCity
         }
 
         private float RoadHalfWidth(RoadType type) => _cellSize * RoadHalfWidthRatio(type);
-        private static float RoadHalfWidthRatio(RoadType type) => type == RoadType.Avenue ? 0.455f : 0.335f;
+        private static float RoadHalfWidthRatio(RoadType type) => type == RoadType.Avenue ? 0.455f : type == RoadType.Pedestrian ? 0.25f : 0.335f;
 
         private bool AddWideAvenueTile(MeshBuilder mesh, Vector3 center, int x, int z, bool emitScenery)
         {
@@ -1105,8 +1106,14 @@ namespace XCity
             foreach (RoadConnections direction in Directions)
                 if ((links & direction) != 0 && direction != twin) degree++;
 
-            Color32 sidewalk = _infoView ? GetInfoGroundColor(cell, x, z) : Paving;
+            bool pedestrian = cell.RoadType == RoadType.Pedestrian;
+            Color32 sidewalk = _infoView ? GetInfoGroundColor(cell, x, z) : pedestrian ? PedestrianPaving : Paving;
             Color32 roadColor = GetRoadColor(x, z);
+            if (pedestrian && _city.Roads.GetAvenueMedian(x, z) != RoadConnections.None)
+            {
+                AddPedestrianHalf();
+                return;
+            }
 
             mesh.SetFrame(center, 0);
             SurfaceRect(-lane, -lane, lane, lane, RoadY, roadColor);
@@ -1185,6 +1192,80 @@ namespace XCity
             }
             if (!_infoView) AddRoadSigns(mesh, center, x, z, half, lane);
             if (emitScenery) AddStreetScenery(center, x, z, shoulder);
+
+            void AddPedestrianHalf()
+            {
+                RoadConnections seam = _city.Roads.GetAvenueMedian(x, z);
+                turn = Array.IndexOf(Directions, seam);
+                mesh.SetFrame(center, turn);
+                bool sideStreet = (links & RoadGraph.Opposite(seam)) != 0;
+                SurfaceRect(-half, 0f, half, half, RoadY, roadColor);
+                if (sideStreet)
+                {
+                    float mouth = RoadHalfWidth(RoadType.Street);
+                    SurfaceRect(-mouth, -half, mouth, 0f, RoadY, roadColor);
+                    Sidewalk(-half, -mouth);
+                    Sidewalk(mouth, half);
+                }
+                else
+                {
+                    Sidewalk(-half, half);
+                    if (emitScenery)
+                    {
+                        float offset = _cellSize * 0.39f;
+                        Vector3 position = Point(0f, -offset, CurbY);
+                        var (dx, dz) = RoadGraph.Offset(seam);
+                        var propCenter = new Vector3(center.x - dx * offset, center.y + position.y, center.z - dz * offset);
+                        _props.SetFrame(propCenter, turn);
+                        _glow.SetFrame(propCenter, turn);
+                        uint seed = BuildingMeshFactory.Hash(x, z, 419);
+                        switch ((x + z) % 3)
+                        {
+                            case 0: TreeMeshFactory.AddStreetTree(_props, Vector3.zero, 0.48f, seed); break;
+                            case 1: BuildingMeshFactory.AddParkBench(_props, 0f, 0f, Curb); break;
+                            default: AddStreetlight(0f); break;
+                        }
+                    }
+                }
+
+                if (!_infoView)
+                {
+                    if (_city.Roads.AvenueMarking(x, z, seam) == RoadEditRules.Solid)
+                        SurfaceRect(-half, half - 0.055f, half, half - 0.018f, marking, LanePaint);
+                    else
+                    {
+                        SurfaceRect(-half * 0.76f, half - 0.032f, -half * 0.24f, half, marking, LanePaint);
+                        SurfaceRect(half * 0.24f, half - 0.032f, half * 0.76f, half, marking, LanePaint);
+                    }
+                    var (twinX, twinZ) = RoadGraph.Offset(seam);
+                    if (zebra || _city.HasCrosswalk(x + twinX, z + twinZ))
+                        for (int stripe = 0; stripe < 5; stripe++)
+                        {
+                            float zStripe = (stripe + 0.5f) * half / 5f;
+                            SurfaceRect(-0.17f, zStripe - 0.07f, 0.17f, zStripe + 0.07f, marking + 0.002f, Paint);
+                        }
+                    AddRoadSigns(mesh, center, x, z, half, lane);
+                }
+
+                void Sidewalk(float from, float to)
+                {
+                    SurfaceRect(from, -half, to, 0f, CurbY, sidewalk);
+                    if (emitScenery && !_infoView)
+                    {
+                        var joint = new Color32(163, 121, 98, 255);
+                        for (int row = 1; row <= 2; row++)
+                            SurfaceRect(from, -half * row / 3f - 0.012f, to, -half * row / 3f + 0.012f,
+                                CurbY + 0.002f, joint);
+                        for (int column = -2; column <= 2; column++)
+                        {
+                            float line = half * column / 3f;
+                            SurfaceRect(Mathf.Max(from, line - 0.012f), -half, Mathf.Min(to, line + 0.012f), 0f,
+                                CurbY + 0.003f, joint);
+                        }
+                    }
+                    CurbFace(from, 0f, to, 0f, Vector3.forward);
+                }
+            }
 
             void SurfaceRect(float x0, float z0, float x1, float z1, float lift, Color32 color)
             {

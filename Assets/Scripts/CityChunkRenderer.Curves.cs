@@ -11,7 +11,7 @@ namespace XCity
         {
             foreach (var (x, z) in CitySimulation.RasterizeSegment(segment))
             {
-                if (segment.type == RoadType.Avenue) MarkRoadNeighborhood(x, z);
+                if (RoadCatalog.IsPaired(segment.type)) MarkRoadNeighborhood(x, z);
                 else MarkChunk(x, z, includeScenery: true);
                 // A junction can also change the end of an adjoining road slice.
                 if (_city.SegmentAt(x - 1, z) != 0) MarkChunk(x - 1, z, includeScenery: true);
@@ -111,14 +111,15 @@ namespace XCity
             RoadType type, Color32 asphalt, bool scenery)
         {
             float half = RoadHalfWidthRatio(type);
-            float outside = type == RoadType.Avenue ? 0.49f : 0.445f;
+            float outside = RoadCatalog.IsPaired(type) ? 0.49f : 0.445f;
             bool joinStart = _curves.Join(span.Previous, span.HasPrevious);
             bool joinEnd = _curves.Join(span.Next, span.HasNext);
             float length = span.End - span.Start;
             int marking = _city.Roads.GetEdit(x, z) & RoadEditRules.MarkingMask;
             int steps = span.RibbonSteps(joinStart || joinEnd);
             Span<RoadPoint> polygon = stackalloc RoadPoint[4];
-            Color32 paving = _infoView ? GetInfoGroundColor(_city.GetCell(x, z), x, z) : Paving;
+            Color32 paving = _infoView ? GetInfoGroundColor(_city.GetCell(x, z), x, z) :
+                type == RoadType.Pedestrian ? PedestrianPaving : Paving;
 
             for (int i = 0; i < steps; i++)
             {
@@ -166,7 +167,7 @@ namespace XCity
                 EmitRibbonPolygon(mesh, polygon.Slice(0, 3), x, z, center, PaintY, Paint);
             }
 
-            if (scenery && type == RoadType.Boulevard && length >= 0.45f)
+            if (scenery && (type is RoadType.Boulevard or RoadType.Pedestrian) && length >= 0.45f)
             {
                 uint seed = BuildingMeshFactory.Hash(x, z, 419);
                 for (int side = -1; side <= 1; side += 2)

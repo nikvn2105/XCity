@@ -116,7 +116,7 @@ namespace XCity
         internal BridgeQuote QuoteBridge(int x, int z, int endX, int endZ, out int cost, RoadType roadType = RoadType.Street)
         {
             cost = 0;
-            if (roadType > RoadType.Boulevard) return BridgeQuote.SpanObstructed;
+            if (roadType >= RoadType.Pedestrian) return BridgeQuote.SpanObstructed;
             if (!IsBuildable(x, z) || !IsBuildable(endX, endZ)) return BridgeQuote.BanksRequired;
             if (x != endX && z != endZ) return BridgeQuote.StraightSpanRequired;
             int distance = Math.Abs(endX - x) + Math.Abs(endZ - z);
