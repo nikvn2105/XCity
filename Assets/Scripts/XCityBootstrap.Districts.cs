@@ -12,10 +12,12 @@ namespace XCity
         private Vector2Int? _districtLastSample;
         private bool _districtStrokeActive, _districtEraser;
         private int _districtSelection, _districtBrush = 1, _districtStrokeTarget;
+        private int _districtPolicyRevision = -1;
         private int _districtPanelRevision = -1, _districtLabelRevision = -1, _districtLabelTerrain = -1;
         private RectTransform _districtPanel, _districtDialog, _districtLabelLayer;
         private readonly Button[] _districtRows = new Button[CitySimulation.MaxDistricts + 1];
         private readonly Image[] _districtSwatches = new Image[CitySimulation.MaxDistricts + 1];
+        private readonly Text[,] _districtPolicyBadges = new Text[CitySimulation.MaxDistricts + 1, 2];
         private readonly Text[] _districtRowNames = new Text[CitySimulation.MaxDistricts + 1];
         private readonly Text[] _districtLabels = new Text[CitySimulation.MaxDistricts + 1];
         private readonly Vector3[] _districtLabelPositions = new Vector3[CitySimulation.MaxDistricts + 1];
@@ -44,8 +46,17 @@ namespace XCity
 
         private void CloseDistrictTool()
         {
+            bool wasOpen = _districtPanel != null && _districtPanel.gameObject.activeSelf;
             if (_districtPanel != null) _districtPanel.gameObject.SetActive(false);
             CloseDistrictDialog();
+            // Closing the paint panel hides the district colours too; Bản đồ > Quận shows them again.
+            if (wasOpen && _overlays.Mode == CityOverlayMode.District)
+            {
+                _overlays.SetMode(CityOverlayMode.None);
+                _cityRenderer?.SetMapOverlay(CityOverlayMode.None);
+                Shader.SetGlobalFloat("_XCityInfoView", 0f);
+                RefreshHUD();
+            }
         }
 
         private void SetupDistrictPanel()
@@ -66,38 +77,24 @@ namespace XCity
             DistrictLabel(title, UiText.District, 0f, UiTheme.BodySize);
             DistrictButton(title, UiText.Close, () => SelectTool(BuildTool.Pan));
 
-            var list = BuildRect(_districtPanel, "DistrictList", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-            list.gameObject.AddComponent<LayoutElement>().flexibleHeight = 1f;
-            list.gameObject.AddComponent<Image>().color = UiTheme.Inset;
-            list.gameObject.AddComponent<RectMask2D>();
-            var scroll = list.gameObject.AddComponent<ScrollRect>();
-            scroll.horizontal = false;
-            scroll.viewport = list;
-            var content = BuildRect(list, "DistrictRows", new Vector2(0f, 1f), Vector2.one, Vector2.zero, Vector2.zero);
-            content.pivot = new Vector2(0.5f, 1f);
-            scroll.content = content;
-            var rows = content.gameObject.AddComponent<VerticalLayoutGroup>();
-            rows.spacing = 3f;
-            rows.childControlWidth = rows.childControlHeight = true;
-            rows.childForceExpandHeight = false;
-            content.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-
+            Transform content = CreateDistrictList(_districtPanel, out var scroll);
             for (int id = 1; id <= CitySimulation.MaxDistricts; id++)
             {
                 int target = id;
-                var button = _districtRows[id] = DistrictButton(content, "", () =>
+                var row = DistrictRow(content);
+                row.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;
+                _districtRows[id] = AddDistrictChoice(row, () =>
                 {
                     _districtSelection = target;
                     _districtEraser = false;
                     RefreshDistrictSelection();
-                });
-                var swatch = BuildRect(button.transform, "Swatch", new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-                    new Vector2(10f, -11f), new Vector2(32f, 11f)).gameObject.AddComponent<Image>();
-                swatch.raycastTarget = false;
-                _districtSwatches[id] = swatch;
-                _districtRowNames[id] = BuildLabel(button.transform, "", UiTheme.SmallSize, Vector2.zero, Vector2.one,
-                    new Vector2(40f, 0f), new Vector2(-8f, 0f), TextAnchor.MiddleLeft);
-                _districtRowNames[id].supportRichText = false;
+                }, out _districtSwatches[id], out _districtRowNames[id]);
+                _districtPolicyBadges[id, 0] = AddDistrictPolicyBadge(row, UiIcon.Wallet, UiTheme.Gold);
+                _districtPolicyBadges[id, 1] = AddDistrictPolicyBadge(row, UiIcon.Recycling, UiTheme.Positive);
+                var policies = DistrictButton(row, UiText.Policies, () => OpenDistrictPolicies(target));
+                var size = policies.GetComponent<LayoutElement>();
+                size.minWidth = size.preferredWidth = 78f;
+                size.flexibleWidth = 0f;
             }
 
             var manage = DistrictRow(_districtPanel);
@@ -140,20 +137,69 @@ namespace XCity
             }
         }
 
+        private static Transform CreateDistrictList(Transform parent, out ScrollRect scroll)
+        {
+            var list = BuildRect(parent, "DistrictList", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            list.gameObject.AddComponent<LayoutElement>().flexibleHeight = 1f;
+            list.gameObject.AddComponent<Image>().color = UiTheme.Inset;
+            list.gameObject.AddComponent<RectMask2D>();
+            scroll = list.gameObject.AddComponent<ScrollRect>();
+            scroll.horizontal = false;
+            scroll.viewport = list;
+            var content = BuildRect(list, "DistrictRows", new Vector2(0f, 1f), Vector2.one, Vector2.zero, Vector2.zero);
+            content.pivot = new Vector2(0.5f, 1f);
+            scroll.content = content;
+            var rows = content.gameObject.AddComponent<VerticalLayoutGroup>();
+            rows.spacing = 3f;
+            rows.childControlWidth = rows.childControlHeight = true;
+            rows.childForceExpandHeight = false;
+            content.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            return content;
+        }
+
+        private static Button AddDistrictChoice(Transform parent, UnityEngine.Events.UnityAction select,
+            out Image swatch, out Text name)
+        {
+            var button = DistrictButton(parent, "", select);
+            swatch = BuildRect(button.transform, "Swatch", new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
+                new Vector2(10f, -11f), new Vector2(32f, 11f)).gameObject.AddComponent<Image>();
+            swatch.raycastTarget = false;
+            name = BuildLabel(button.transform, "", UiTheme.SmallSize, Vector2.zero, Vector2.one,
+                new Vector2(40f, 0f), new Vector2(-8f, 0f), TextAnchor.MiddleLeft);
+            name.supportRichText = false;
+            return button;
+        }
+
+        private static Text AddDistrictPolicyBadge(Transform parent, string icon, Color color)
+        {
+            Text label = BuildLabel(parent, icon, UiTheme.SmallSize, Vector2.zero, Vector2.one,
+                Vector2.zero, Vector2.zero);
+            label.font = UiTheme.IconFont;
+            label.color = color;
+            label.gameObject.AddComponent<LayoutElement>().minWidth = 20f;
+            return label;
+        }
+
         private void RefreshDistrictPanel()
         {
             if (_districtPanel == null || !_districtPanel.gameObject.activeSelf ||
-                _districtPanelRevision == _city.DistrictVersion) return;
+                (_districtPanelRevision == _city.DistrictVersion && _districtPolicyRevision == _city.PolicyVersion)) return;
+            _districtPolicyRevision = _city.PolicyVersion;
             _districtPanelRevision = _city.DistrictVersion;
             int first = 0, count = 0;
             for (int id = 1; id <= CitySimulation.MaxDistricts; id++)
             {
                 DistrictData district = _city.GetDistrict(id);
                 bool exists = district.id != 0;
-                _districtRows[id].gameObject.SetActive(exists);
+                _districtRows[id].transform.parent.gameObject.SetActive(exists);
                 if (!exists) continue;
                 if (first == 0) first = id;
                 count++;
+                _districtPolicyBadges[id, 0].gameObject.SetActive(_city.HasPolicy(0, CityPolicy.TaxIncentive) ||
+                    _city.HasPolicy(id, CityPolicy.TaxIncentive));
+                _districtPolicyBadges[id, 1].gameObject.SetActive(_city.HasPolicy(0, CityPolicy.Recycling) ||
+                    _city.HasPolicy(id, CityPolicy.Recycling));
                 _districtSwatches[id].color = DistrictOverlayLayer.DistrictColor(district.color);
                 _districtRowNames[id].text = district.name + "  ·  " + UiText.DistrictLandCells(_city.DistrictLandCount(id));
             }
