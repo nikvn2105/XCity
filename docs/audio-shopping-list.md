@@ -1,13 +1,13 @@
 # Danh sách âm thanh cần tìm (XCity)
 
 ## Yêu cầu chung
-- **Giấy phép:** chỉ lấy **CC0**, hoặc âm thanh đã mua có quyền dùng thương mại. Ghi lại nguồn và tên tác giả vào `docs/audio-credits.md`.
+- **Giấy phép: CHỈ CC0** (quyết định của Anh NiK, 29/11). Repo đang công khai, nên **không** dùng Mixkit, Pixabay, Zapsplat hay âm thanh mua, vì giấy phép của chúng cấm phát tán file lẻ. Ghi nguồn vào `docs/audio-credits.md`.
 - **Định dạng:** `.ogg` (Vorbis) hoặc `.wav`, 44,1 kHz. Âm nền dùng **mono**, trừ khi ghi khác.
 - **Âm vòng lặp** (loop): dài 20–60 giây, **nối đầu và cuối liền mạch** để lặp không bị khựng. Nên cắt ở điểm sóng âm đi qua 0.
 - **Âm ngắn** (hiệu ứng): dài dưới 1,5 giây, không có khoảng lặng ở đầu.
 - **Âm lượng:** chuẩn hóa về khoảng −16 LUFS. Âm nền nên nhỏ hơn khoảng −20 LUFS.
 - **Tổng dung lượng:** cố gắng dưới **8 MB** sau khi nén.
-- **Gợi ý nguồn CC0:** freesound.org (lọc theo giấy phép CC0), Kenney.nl (gói âm thanh CC0), Sonniss GDC Bundle (miễn phí, được dùng thương mại).
+- **Nguồn CC0:** freesound.org (ở bộ lọc License chọn **Creative Commons 0**), Kenney.nl/assets (tất cả gói đều CC0), OpenGameArt.org (lọc theo CC0). **Không** dùng Sonniss GDC: miễn phí nhưng không phải CC0.
 
 ## A. Âm nền theo môi trường (vòng lặp)
 | # | Tên file đề xuất | Mô tả | Ghi chú |
