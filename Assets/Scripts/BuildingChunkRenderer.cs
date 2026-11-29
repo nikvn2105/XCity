@@ -204,9 +204,12 @@ namespace XCity
                 if (_details[chunk.x, chunk.y] == ChunkDetail.Far)
                 {
                     if (!_inMergedFar[chunk.x, chunk.y]) BuildSingleFarChunk(chunk.x, chunk.y, outgoing: false);
-                    continue;
                 }
-                RebuildChunk(chunk);
+                else RebuildChunk(chunk);
+
+                // Construction can leave a chunk empty when its detail changes. Register the fade
+                // when a later rebuild finally supplies the finished building mesh.
+                TrackFade(chunk.x, chunk.y);
             }
 
             while (_dirtyFar.Count > 0 && budget > 0)
