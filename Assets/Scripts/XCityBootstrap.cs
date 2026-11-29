@@ -920,8 +920,8 @@ namespace XCity
                 int maxX = Mathf.Clamp(Mathf.FloorToInt(Mathf.Max(low.x, high.x) / CellSize), 0, GridSize - 1);
                 int minZ = Mathf.Clamp(Mathf.FloorToInt(Mathf.Min(low.z, high.z) / CellSize), 0, GridSize - 1);
                 int maxZ = Mathf.Clamp(Mathf.FloorToInt(Mathf.Max(low.z, high.z) / CellSize), 0, GridSize - 1);
-                System.Span<FreshWaterOutline.Point> wet = stackalloc FreshWaterOutline.Point[4];
-                System.Span<FreshWaterOutline.Point> bank = stackalloc FreshWaterOutline.Point[4];
+                System.Span<FreshWaterOutline.Point> wet = stackalloc FreshWaterOutline.Point[FreshWaterOutline.MaxPolygonPoints];
+                System.Span<FreshWaterOutline.Point> bank = stackalloc FreshWaterOutline.Point[FreshWaterOutline.MaxPolygonPoints];
                 for (int x = minX; x <= maxX; x++)
                 for (int z = minZ; z <= maxZ; z++)
                 {

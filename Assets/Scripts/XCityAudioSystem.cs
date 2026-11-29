@@ -248,7 +248,8 @@ namespace XCity
         private void UpdateMusic(float dt, float hour)
         {
             bool night = hour < 6f || hour >= 19f;
-            if (_music.isPlaying)
+            // A clip can vanish under a playing source (Android audio focus); treat that as stopped.
+            if (_music.isPlaying && _music.clip != null)
             {
                 if (_currentNight != night && _fadeOut < 0) _fadeOut = 4f;
                 if (_fadeOut >= 0) _fadeOut = Mathf.Max(0f, _fadeOut - dt);
