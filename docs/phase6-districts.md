@@ -1,4 +1,4 @@
-# Giai đoạn 6: quận, chính sách, thống kê (bản nháp, chờ Anh NiK duyệt)
+# Giai đoạn 6: quận, chính sách, thống kê, tuổi và học vấn
 
 ## Mục tiêu
 Thành phố 50.000+ dân vẫn quản lý được: chia thành quận, mỗi quận có chính sách riêng, có số liệu và biểu đồ để biết chỗ nào đang có vấn đề.
@@ -15,14 +15,15 @@ Thành phố 50.000+ dân vẫn quản lý được: chia thành quận, mỗi q
 - **Thống kê**: bảng Quận (dân, việc, hài lòng, kẹt xe, thu–chi theo quận) + biểu đồ 30 ngày gần nhất cho dân số, tiền, hài lòng (lưu một vòng đệm nhỏ trong save).
 - **Tuổi và học vấn dân** (CS2 có): để sau giai đoạn 6, vì đụng lại toàn bộ mô phỏng việc làm.
 
+## Quyết định của Anh NiK (29/11)
+1. **Tô quận bằng cọ, tô được nhiều lần.** Mỗi nét cọ cộng thêm ô vào quận đang chọn. Có cục tẩy để bớt ô. Tô đè lên quận khác thì ô chuyển sang quận đang chọn.
+2. **Chính sách đợt đầu:** ưu đãi thuế, phố đi bộ, phân loại rác. Chưa làm cấm xe tải và đèn tiết kiệm.
+3. **Làm luôn tuổi và học vấn dân.** Việc này để thành bước 6d, làm sau cùng, và Claude thiết kế mô phỏng trước khi giao.
+
 ## Các bước
 | Bước | Nội dung | Ai |
 |---|---|---|
-| 6a | Dữ liệu quận + công cụ tô + lớp phủ Quận + tên/màu (save mới) | Codex |
-| 6b | Chính sách theo quận/toàn thành phố + bảng chính sách | Claude (mô phỏng) + Codex (giao diện) |
-| 6c | Bảng thống kê + biểu đồ 30 ngày | Codex |
-
-## Cần Anh NiK chốt
-1. Cách tạo quận: tô bằng cọ (đề xuất) hay vẽ đa giác?
-2. Danh sách chính sách đợt đầu.
-3. Có làm tuổi/học vấn dân trong giai đoạn 6 không.
+| 6a | Dữ liệu quận, cọ tô/tẩy nhiều nét, tạo/đổi tên/màu/xóa quận, lớp phủ Quận, nhãn tên trên bản đồ, save | Codex |
+| 6b | Ba chính sách (theo quận và toàn thành phố), bảng chính sách, phí mỗi lượt | Claude (luật mô phỏng) + Codex (giao diện) |
+| 6c | Bảng thống kê theo quận, biểu đồ 30 ngày (dân, tiền, hài lòng) | Codex |
+| 6d | Tuổi (trẻ em, đi làm, nghỉ hưu) và học vấn (không, phổ thông, đại học). Việc làm đòi học vấn, trường học có tác dụng thật | Claude thiết kế, rồi Codex làm |
