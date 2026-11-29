@@ -7,6 +7,32 @@ namespace XCity
         public const string BuildingStyleAuto = "Tự động";
         public const string ZoneNeedsRoad = "Chỉ xây được cạnh đường";
         public const string BuildingStylePicker = "Mô hình";
+        internal const string GrowableZone = "Khu tự phát triển";
+        internal static readonly string[] ZoneLotDensities = { "Thấp", "Trung bình", "Cao" };
+        internal static string ZoneLotSize(int size) => $"{size}×{size}";
+        internal static string ZoneLotTitle(CityCell cell)
+        {
+            string kind = cell.Type switch
+            {
+                CellType.Residential when CitySimulation.ZoneLotDensity(cell) == Density.Low => "Khu nhà ở",
+                CellType.Residential => "Chung cư",
+                CellType.Commercial => "Trung tâm thương mại",
+                _ => "Khu nhà máy"
+            };
+            return $"{kind} {ZoneLotSize(cell.LotWidth)}";
+        }
+        private static readonly string[] VillageLotStyles = { "Biệt thự có hồ", "Dãy nhà sân chung", "Nhà vườn mái bằng" };
+        private static readonly string[] ApartmentLotStyles = { "Cụm hai tháp", "Chung cư sân trong", "Chung cư sân mái" };
+        private static readonly string[] CommercialLotStyles = { "Khối có bãi xe mái", "Trung tâm quảng trường", "Cụm tháp thương mại" };
+        private static readonly string[] IndustrialLotStyles = { "Kho và sân xe tải", "Xưởng dãy mái dốc", "Nhà máy khu bồn chứa" };
+        internal static string ZoneLotStyle(CellType type, Density density, int index) => (type switch
+        {
+            CellType.Residential when density == Density.Low => VillageLotStyles,
+            CellType.Residential => ApartmentLotStyles,
+            CellType.Commercial => CommercialLotStyles,
+            _ => IndustrialLotStyles
+        })[index];
+
         internal static readonly string[] RowHouseModels = { "Mái đầu hồi", "Mái thái", "Sân thượng giật cấp" };
         internal static readonly string[] VillaModels = { "Mái đầu hồi", "Mái thái", "Mái bằng" };
         internal static readonly string[] ApartmentModels = { "Tháp giữa", "Ban công so le", "Ban công rộng" };

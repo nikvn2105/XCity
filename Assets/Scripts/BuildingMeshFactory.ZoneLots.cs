@@ -1,0 +1,156 @@
+using UnityEngine;
+
+namespace XCity
+{
+    internal static partial class BuildingMeshFactory
+    {
+        internal const int ZoneLotStyleCount = 3;
+
+        internal static int PickZoneLotStyle(int x, int z, CityCell cell) =>
+            cell.Style is >= 1 and <= ZoneLotStyleCount ? cell.Style - 1 :
+                (int)(Hash(x, z, 1741 + cell.LotWidth * 13 + (int)cell.Type * 59) % ZoneLotStyleCount);
+
+        internal static void BuildZoneLot(MeshBuilder mesh, CityCell cell, int style, Vector3 center, float cellSize, bool detail)
+        {
+            mesh.SetFrame(center + Vector3.up * CityChunkRenderer.BuildingBase, cell.LotTurns);
+            Density density = CitySimulation.ZoneLotDensity(cell);
+            float span = cellSize * cell.LotWidth;
+            float edge = span * 0.47f;
+            float h = cell.Height;
+            Color32 surface = cell.Type == CellType.Residential ? LotGrass :
+                cell.Type == CellType.Commercial ? LotPaving : LotAsphalt;
+            var concrete = new Color32(190, 184, 169, 255);
+            var darkRoof = new Color32(101, 114, 119, 255);
+            var terracotta = new Color32(152, 91, 70, 255);
+            var paint = new Color32(224, 218, 197, 255);
+            Color32 glass = CommercialGlassPalette[style];
+
+            mesh.AddFlatQuad(-edge, -edge, edge, edge, 0.03f, surface);
+            switch (cell.Type)
+            {
+                case CellType.Residential when density == Density.Low:
+                    if (style == 0)
+                    {
+                        Block(-0.14f, -0.06f, .47f, .54f, h * .68f, concrete, terracotta, 2);
+                        mesh.AddFlatQuad(span * .14f, -span * .22f, span * .36f, span * .15f, .065f, new Color32(55, 152, 178, 255));
+                        Path(-.25f, .075f, .18f, .47f);
+                    }
+                    else if (style == 1)
+                    {
+                        for (int i = -1; i <= 1; i++)
+                            Block(i * .25f, -.19f, .23f, .38f, h * .74f, i == 0 ? paint : concrete, terracotta, 2);
+                        Path(-.39f, .02f, .39f, .25f);
+                    }
+                    else
+                    {
+                        Block(-.24f, -.12f, .30f, .63f, h * .72f, paint, darkRoof, 2);
+                        Block(.15f, -.24f, .47f, .36f, h * .52f, concrete, darkRoof, 1);
+                        Path(-.07f, -.03f, .3f, .47f);
+                    }
+                    Landscaping();
+                    break;
+                case CellType.Residential:
+                    Block(0, -.04f, .83f, .71f, h * .19f, concrete, LotGrass, 1);
+                    if (style == 0)
+                    {
+                        Block(-.18f, -.08f, .31f, .40f, h * .76f, paint, darkRoof, 4, h * .19f);
+                        Block(.18f, .04f, .28f, .34f, h * .60f, concrete, darkRoof, 3, h * .19f);
+                    }
+                    else if (style == 1)
+                    {
+                        Block(-.25f, -.02f, .23f, .57f, h * .58f, concrete, terracotta, 3, h * .19f);
+                        Block(.25f, -.02f, .23f, .57f, h * .58f, paint, terracotta, 3, h * .19f);
+                        Block(0, -.23f, .28f, .15f, h * .54f, paint, darkRoof, 3, h * .19f);
+                    }
+                    else
+                    {
+                        Block(0, -.14f, .65f, .35f, h * .46f, concrete, LotGrass, 3, h * .19f);
+                        Block(-.07f, -.19f, .42f, .23f, h * .33f, paint, darkRoof, 2, h * .65f);
+                    }
+                    Path(-.14f, .3f, .14f, .47f);
+                    Landscaping();
+                    break;
+                case CellType.Commercial:
+                    float podium = h * (density == Density.High ? .23f : .45f);
+                    Block(0, -.12f, .84f, .60f, podium, concrete, darkRoof, 1);
+                    Path(-.39f, .19f, .39f, .40f);
+                    if (style == 0)
+                    {
+                        Block(-.14f, -.12f, .42f, .42f, h - podium, glass, concrete, 4, podium);
+                        ParkingLines(.30f, -.12f, podium + .045f, 4);
+                    }
+                    else if (style == 1)
+                    {
+                        Block(0, -.20f, .69f, .34f, h * .48f, glass, darkRoof, 3, podium);
+                        Block(.25f, .10f, .19f, .17f, h * .23f, paint, concrete, 1, podium);
+                    }
+                    else
+                    {
+                        Block(-.21f, -.16f, .27f, .37f, h * .58f - podium, glass, concrete, 3, podium);
+                        Block(.16f, -.13f, .33f, .32f, h - podium, glass, darkRoof, 4, podium);
+                        Path(-.06f, .18f, .06f, .47f);
+                    }
+                    Landscaping();
+                    break;
+                default:
+                    if (style == 0)
+                    {
+                        Block(-.09f, -.21f, .61f, .41f, h * .73f, concrete, darkRoof, 2);
+                        Block(.31f, -.20f, .17f, .30f, h * .46f, paint, concrete, 1);
+                        ParkingLines(-.07f, .24f, .055f, 6);
+                    }
+                    else if (style == 1)
+                    {
+                        for (int i = -1; i <= 1; i++)
+                        {
+                            float px = i * .25f;
+                            Block(px, -.19f, .23f, .43f, h * .48f, concrete, darkRoof, 1);
+                            mesh.AddGableRoof(new Vector3(px * span, h * .48f + .035f, -.19f * span),
+                                .23f * span, .43f * span, h * .30f, .04f, terracotta, concrete);
+                        }
+                        ParkingLines(-.04f, .22f, .055f, 5);
+                    }
+                    else
+                    {
+                        Block(-.22f, -.14f, .39f, .52f, h * .62f, concrete, darkRoof, 2);
+                        for (int i = -1; i <= 1; i++)
+                            mesh.AddCylinder(new Vector3(span * .23f, .04f, span * i * .27f), span * .105f,
+                                span * .105f, h * .72f, detail ? 12 : 6, TankSteel, true, TankCapBlue);
+                    }
+                    break;
+            }
+            mesh.SetFrame(Vector3.zero, 0);
+
+            void Block(float x, float z, float width, float depth, float height, Color32 wall, Color32 roof, int floors, float y = 0f)
+            {
+                Vector3 foot = new Vector3(x * span, y + .04f, z * span);
+                if (detail) AddWindowBlock(mesh, foot, width * span, depth * span, height, floors, wall, roof);
+                else mesh.AddSimpleBox(foot + Vector3.up * height * .5f, new Vector3(width * span, height, depth * span), wall, roof);
+            }
+
+            void Path(float left, float back, float right, float front) =>
+                mesh.AddFlatQuad(left * span, back * span, right * span, front * span, .055f, concrete);
+
+            void ParkingLines(float x, float z, float y, int spaces)
+            {
+                if (!detail) return;
+                for (int i = 0; i <= spaces; i++)
+                {
+                    float line = (x + (i - spaces * .5f) * .065f) * span;
+                    mesh.AddFlatQuad(line, (z - .065f) * span, line + .055f, (z + .065f) * span, y, paint);
+                }
+            }
+
+            void Landscaping()
+            {
+                if (!detail) return;
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    Vector3 tree = new Vector3(side * span * .40f, .04f, span * .36f);
+                    mesh.AddCylinder(tree, .075f, .065f, .42f, 5, DoorWood, false, DoorWood);
+                    mesh.AddCylinder(tree + Vector3.up * .36f, .38f, .06f, .75f, 7, FoliageGreen, true, FoliageGreen);
+                }
+            }
+        }
+    }
+}

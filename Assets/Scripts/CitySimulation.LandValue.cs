@@ -86,7 +86,15 @@ namespace XCity
             if ((features & NearPollution) != 0) value -= 18;
             else if ((features & NearIncinerator) != 0) value -= 10;
             else if ((features & NearRecycling) != 0) value -= 5;
-            bool residential = _cells[x, z].Type == CellType.Residential;
+            CityCell cell = _cells[x, z];
+            int anchor = cell.IsBuildingPart ? cell.LotAnchor : index;
+            if (cell.IsBuildingPart)
+            {
+                CityCell owner = _cells[anchor / GridSize, anchor % GridSize];
+                if (IsZoneLot(owner)) cell = owner;
+                else anchor = index;
+            }
+            bool residential = cell.Type == CellType.Residential;
             bool avenue = false, boulevard = false;
             CheckRoad(x - 1, z);
             CheckRoad(x + 1, z);
@@ -94,8 +102,8 @@ namespace XCity
             CheckRoad(x, z + 1);
             if (avenue) value -= RoadCatalog.AvenueResidentialNoise;
             if (boulevard) value += RoadCatalog.BoulevardLandBonus;
-            value += PedestrianBonusAt(x, z, RoadCatalog.PedestrianLandBonus);
-            if (NeedsGarbageCollection(x, z)) value -= 10;
+            value += PedestrianBonusAt(x, z, RoadCatalog.PedestrianLandBonus, cell.Type);
+            if (NeedsGarbageCollection(anchor / GridSize, anchor % GridSize)) value -= 10;
             if (GetTrafficLoad(x, z) > JammedRoadLoad) value -= 12;
             return Math.Max(0, Math.Min(100, value));
 

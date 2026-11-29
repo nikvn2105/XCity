@@ -72,7 +72,7 @@ namespace XCity
         }
 
         private AgeGroups AgesAt(int index, CityCell cell) => cell.Type == CellType.Residential ?
-            DivideAges(cell.Model, BuildingCatalog.Residents(cell), (_coverage[index] & ServiceCoverage.Health) != 0) : default;
+            DivideAges(cell.Model, BuildingCatalog.Residents(cell), (ZoneLotCoverage(index / GridSize, index % GridSize) & ServiceCoverage.Health) != 0) : default;
 
         internal int EducationAt(int x, int z) => IsInBounds(x, z) ? _homeEducation[CellIndex(x, z)] : 0;
 
@@ -147,8 +147,7 @@ namespace XCity
                 int jobs = OperatingJobs(x, z, cell);
                 if (required == UniversityJobs) officeJobs += jobs;
                 // The traffic matcher already ruled out jobs that no worker can reach.
-                // Its integer percent round-trip recovers the trip count for these small lots.
-                _reachableJobsByEducation[required] += (jobs * EmploymentAt(x, z) + 50) / 100;
+                _reachableJobsByEducation[required] += ReachableJobsAt(x, z, jobs, cell);
             }
             int university = _workersByEducation[2];
             int secondary = _workersByEducation[1];

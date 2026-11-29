@@ -124,6 +124,12 @@ namespace XCity
                 case BuildTool.LowerTerrain: return UiIcon.ExpandMore;
                 case BuildTool.LevelTerrain: return UiIcon.Layers;
             }
+            if (option.Model == BuildingModel.Default)
+            {
+                if (option.Tool == BuildTool.Residential) return UiIcon.Home;
+                if (option.Tool == BuildTool.Commercial) return UiIcon.Store;
+                if (option.Tool == BuildTool.Industrial) return UiIcon.Factory;
+            }
             return option.Model switch
             {
                 BuildingModel.BusStop or BuildingModel.BusDepot or BuildingModel.ParkingLot => UiIcon.Road,
@@ -167,18 +173,21 @@ namespace XCity
                 Category(UiText.Residential, UiIcon.Home, UiTheme.Residential,
                     ModelOption(BuildTool.Residential, BuildingModel.RowHouse),
                     ModelOption(BuildTool.Residential, BuildingModel.Villa),
-                    ModelOption(BuildTool.Residential, BuildingModel.Apartment)),
+                    ModelOption(BuildTool.Residential, BuildingModel.Apartment),
+                    new BuildOption(UiText.GrowableZone, BuildTool.Residential)),
                 Category(UiText.Commercial, UiIcon.Store, UiTheme.Commercial,
                     ModelOption(BuildTool.Commercial, BuildingModel.Market),
                     ModelOption(BuildTool.Commercial, BuildingModel.NightMarket),
                     ModelOption(BuildTool.Commercial, BuildingModel.HighStreet),
                     ModelOption(BuildTool.Commercial, BuildingModel.ShoppingMall),
                     ModelOption(BuildTool.Commercial, BuildingModel.Office),
-                    ModelOption(BuildTool.Commercial, BuildingModel.OfficeTower)),
+                    ModelOption(BuildTool.Commercial, BuildingModel.OfficeTower),
+                    new BuildOption(UiText.GrowableZone, BuildTool.Commercial)),
                 Category(UiText.Industrial, UiIcon.Factory, UiTheme.Industrial,
                     ModelOption(BuildTool.Industrial, BuildingModel.Workshop),
                     ModelOption(BuildTool.Industrial, BuildingModel.Warehouse),
-                    ModelOption(BuildTool.Industrial, BuildingModel.Factory)),
+                    ModelOption(BuildTool.Industrial, BuildingModel.Factory),
+                    new BuildOption(UiText.GrowableZone, BuildTool.Industrial)),
                 Category(UiText.Education, UiIcon.School, UiTheme.Education,
                     ModelOption(BuildTool.School, BuildingModel.Preschool),
                     ModelOption(BuildTool.School, BuildingModel.PrimarySchool),
@@ -414,6 +423,9 @@ namespace XCity
                     (option.Model == BuildingModel.RecyclingCentre ? "\n" + UiText.RecyclingPollution : "");
             }
 
+            if (option.Model == BuildingModel.Default && IsZoneBuildTool(option.Tool))
+                return UiText.Price(CitySimulation.ZoneCost, true);
+
             var item = BuildingCatalog.Get(option.Model);
             var park = ParkCatalog.Get(option.Model);
             int radius = ParkCatalog.IsPark(option.Model) ? park.Radius : ServiceCatalog.Get(option.Model).Radius;
@@ -543,6 +555,8 @@ namespace XCity
             }
             _activeTool = tool;
             _activeBuildingStyle = 0;
+            _activeZoneLotSize = 1;
+            _activeZoneLotDensity = Density.Low;
             CloseBuildPicker();
             RefreshBuildingStylePicker();
             ConfigureZoneBuildOverlay();

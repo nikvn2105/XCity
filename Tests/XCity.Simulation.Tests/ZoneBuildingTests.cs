@@ -54,7 +54,7 @@ namespace XCity.Tests
         }
 
         [Fact]
-        public void Schema32SavesOnlyExplicitStylesAndSchema31LoadsAllLotsAsAutomatic()
+        public void OnlyExplicitStylesAreSavedAndSchema31LoadsAllLotsAsAutomatic()
         {
             var city = NetworkTests.City(new Dictionary<(int, int), CityCell>());
             var (x, z) = FindFlatLand();
@@ -64,7 +64,7 @@ namespace XCity.Tests
 
             var options = new JsonSerializerOptions { IncludeFields = true };
             CitySnapshot snapshot = JsonSerializer.Deserialize<CitySnapshot>(JsonSerializer.Serialize(city.CreateSnapshot(), options), options);
-            Assert.Equal(32, snapshot.schemaVersion);
+            Assert.Equal(CitySimulation.CurrentSchemaVersion, snapshot.schemaVersion);
             var entry = Assert.Single(snapshot.buildingStyles);
             Assert.Equal(CitySimulation.CellIndex(x + 1, z), entry.index);
             Assert.Equal(3, entry.style);

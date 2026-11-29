@@ -26,7 +26,7 @@ namespace XCity
         public bool HasDirtyWater(int x, int z)
         {
             RefreshPower();
-            return IsInBounds(x, z) && _watered[CellIndex(x, z)] && _dirtyWater[CellIndex(x, z)];
+            return IsInBounds(x, z) && _watered[CellIndex(x, z)] && _dirtyWater[BuildingAnchorIndex(x, z)];
         }
 
         public bool PumpOnPollutedWater(int x, int z)

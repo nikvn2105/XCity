@@ -182,7 +182,8 @@ namespace XCity
                 BuildingModel.Apartment => 20,
                 _ => CitySimulation.ResidentsPerLevel
             };
-            return cell.Level * residentsPerLevel;
+            int residents = cell.Level * residentsPerLevel;
+            return CitySimulation.IsZoneLot(cell) ? CitySimulation.WithZoneLotBonus(residents * cell.LotWidth * cell.LotDepth) : residents;
         }
     }
 
@@ -296,7 +297,7 @@ namespace XCity
         internal const float PowerPlantHeight = 3.2f;
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
-        internal const int CurrentSchemaVersion = BuildingStyleSchemaVersion;
+        internal const int CurrentSchemaVersion = ZoneLotSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -407,6 +408,7 @@ namespace XCity
             bool serviceChanged = BuildingCatalog.IsPublicService(type) && !IsTransitStop(current.Model) ?
                 _serviceCells.Add(index) : _serviceCells.Remove(index);
             _coverageServiceOrderDirty |= serviceChanged;
+            TrackZoneLotCandidate(x, z, previous, current);
             TrackTransportLot(x, z, previous, current);
             TrackBusAccess(x, z, type, previous, current);
             TrackMetroAccess(type, previous, current);
@@ -695,7 +697,8 @@ namespace XCity
                 CityCell anchor = _cells[anchorX, anchorZ];
                 if (anchor.Type == CellType.Residential) Population -= BuildingCatalog.Residents(anchor);
                 Money -= cost;
-                SetBuildingLot(anchorX, anchorZ, default, GetBuildingLot(x, z), changed);
+                CityCell replacement = IsZoneLot(anchor) ? new CityCell { Type = anchor.Type, Style = anchor.Style } : default;
+                SetBuildingLot(anchorX, anchorZ, replacement, GetBuildingLot(x, z), changed);
                 return true;
             }
             if (cost > 0 && Money < cost) return false;
@@ -726,6 +729,7 @@ namespace XCity
         public void Tick()
         {
             if (IsBankrupt) return;
+            ConsiderZoneLot(TickCount + 1);
             // Apply residential growth from the previous tick before assigning school seats.
             _coverageDirty |= _coverageChangedByGrowth;
             RefreshCoverage();
@@ -808,6 +812,7 @@ namespace XCity
                 if (status == ZoneStatus.WaitingForDevelopment && NextRandom() < DevelopmentChance(cell, IncentiveDemandBonus(x, z, cell.Type)) &&
                     !LandValueBlocksGrowth(x, z))
                 {
+                    CityCell previous = cell;
                     cell.Level = 1;
                     cell.Height = cell.Model != BuildingModel.Default
                         ? BuildingCatalog.Get(cell.Model).Height : cell.Type switch
@@ -821,12 +826,13 @@ namespace XCity
                         _coverageChangedByGrowth = true;
                         _peopleDirty = true;
                     }
+                    TrackZoneLotCandidate(x, z, previous, cell);
                     if (IsOffice(cell.Model)) _officeWorkerSurplus = Math.Max(0, _officeWorkerSurplus - ServiceCatalog.Jobs(cell));
                     TrackGarbageDemand(index, cell);
                     CellChanged?.Invoke(x, z);
                 }
 
-                else if (status == ZoneStatus.Developed && cell.Type == CellType.Residential &&
+                else if (status == ZoneStatus.Developed && cell.Type == CellType.Residential && !cell.HasBuildingLot &&
                          cell.Level < MaxResidentialLevel && CanUpgradeResidence(x, z, cell.Level) &&
                          NextRandom() < 0.12f && !LandValueBlocksGrowth(x, z))
                 {
@@ -863,32 +869,24 @@ namespace XCity
                     // Homes and shops pay more on valuable land (100% at land value 50, 50%-150% overall).
                     if (cell.Type == CellType.Residential)
                     {
-                        int taxable = BuildingCatalog.Residents(cell) * 5 / 4 * LandValueTaxPercent(x, z) / 100;
+                        int taxable = ResidentialTaxBase(x, z, cell);
                         residentialBase += taxable;
                         if (captureStatistics) totals.ResidentialTax += (long)taxable * EffectiveTaxRate(TaxZone.Residential);
                     }
                     else
                     {
-                        int taxable = 15 * cell.Level * EmploymentAt(x, z) *
-                            QualificationFill(cell.Model, cell.Type) / 10000;
-                        if (cell.Type == CellType.Commercial) taxable = taxable * LandValueTaxPercent(x, z) / 100;
-                        if (NeedsGarbageCollection(x, z)) taxable = taxable * 80 / 100;
-                        if (cell.Model == BuildingModel.NightMarket) taxable = taxable * 120 / 100;
-                        taxable = taxable * CargoTaxPercent(x, z) / 100;
-                        bool parking = cell.Type == CellType.Commercial && HasParking(x, z);
+                        int taxable = BusinessTaxBase(x, z, cell, out int parkingBase);
                         bool incentive = (PolicyAt(x, z) & CityPolicy.TaxIncentive) != 0;
                         if (captureStatistics)
                         {
                             var zone = cell.Type == CellType.Commercial ? TaxZone.Commercial : TaxZone.Industrial;
-                            long tax = (long)taxable * (incentive ? IncentiveTaxRate(zone) : EffectiveTaxRate(zone));
-                            if (zone == TaxZone.Commercial) totals.CommercialTax += tax * (parking ? 100 + ParkingTaxBonus : 100);
-                            else totals.IndustrialTax += tax;
+                            int rate = incentive ? IncentiveTaxRate(zone) : EffectiveTaxRate(zone);
+                            if (zone == TaxZone.Commercial)
+                                totals.CommercialTax += (100L * taxable + (long)parkingBase * ParkingTaxBonus) * rate;
+                            else totals.IndustrialTax += (long)taxable * rate;
                         }
-                        if (parking)
-                        {
-                            if (incentive) parkingIncentiveBase += taxable;
-                            else parkingCommercialBase += taxable;
-                        }
+                        if (incentive) parkingIncentiveBase += parkingBase;
+                        else parkingCommercialBase += parkingBase;
                         if (incentive)
                         {
                             if (cell.Type == CellType.Commercial) commercialIncentiveBase += taxable;
@@ -1109,7 +1107,8 @@ namespace XCity
                     BuildingCatalog.NeedsShore(cell.Model) || IsTransitStop(cell.Model))
                     return false;
             }
-            if (cell.Type == CellType.BuildingPart) return false;
+            if (cell.Type == CellType.BuildingPart ||
+                (IsZoneLot(cell) && !IsValidZoneLot(cell, version))) return false;
             if (cell.Type == CellType.RailPlatform)
                 return version >= RailStationSchemaVersion && cell.Model == BuildingModel.Default && cell.Level == 0 &&
                     cell.Height == 0f && !cell.IsBridge && cell.RoadType == RoadType.Street &&
@@ -1197,6 +1196,8 @@ namespace XCity
             foreach (int index in _orderedConsumers)
             {
                 int network = AdjacentComponent(index);
+                int x = index / GridSize, z = index % GridSize;
+                if (IsZoneLot(_cells[x, z])) network = LotUtilityNetwork(x, z, network, _powerCapacity);
                 _cellComponent[index] = network;
                 bool powered = network != 0 && _powerCapacity[network] > 0;
                 if (network != 0 && !powered) _unpoweredZones++;
@@ -1226,15 +1227,25 @@ namespace XCity
             foreach (int index in _orderedConsumers)
             {
                 int network = _cellComponent[index];
-                bool clean = _waterCapacity[network] > 0;
-                bool water = clean || _dirtyWaterCapacity[network] > 0;
-                bool sewage = _sewageCapacity[network] > 0;
+                int x = index / GridSize, z = index % GridSize;
+                int waterNetwork = network, sewageNetwork = network;
+                bool zoneLot = IsZoneLot(_cells[x, z]);
+                if (zoneLot)
+                {
+                    waterNetwork = LotUtilityNetwork(x, z, network, _waterCapacity);
+                    if (_waterCapacity[waterNetwork] <= 0)
+                        waterNetwork = LotUtilityNetwork(x, z, network, _dirtyWaterCapacity);
+                    sewageNetwork = LotUtilityNetwork(x, z, network, _sewageCapacity);
+                }
+                bool clean = _waterCapacity[waterNetwork] > 0;
+                bool water = clean || _dirtyWaterCapacity[waterNetwork] > 0;
+                bool sewage = _sewageCapacity[sewageNetwork] > 0;
                 _watered[index] = water;
                 _dirtyWater[index] = water && !clean;
                 _sewered[index] = sewage;
-                if (clean) _waterCapacity[network]--;
-                else if (water) _dirtyWaterCapacity[network]--;
-                if (sewage) _sewageCapacity[network]--;
+                if (clean) _waterCapacity[waterNetwork]--;
+                else if (water) _dirtyWaterCapacity[waterNetwork]--;
+                if (sewage) _sewageCapacity[sewageNetwork]--;
             }
 
             InvalidateTraffic();

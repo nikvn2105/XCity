@@ -342,7 +342,7 @@ namespace XCity
                     body.Append(FactLine(parts[i])).Append('\n');
                 if (inspecting)
                 {
-                    int districtId = _city.DistrictAt(cell.Value.x, cell.Value.y);
+                    int districtId = _city.LotDistrictAt(cell.Value.x, cell.Value.y);
                     string name = _city.GetDistrict(districtId).name ?? UiText.DistrictUnassigned;
                     // The info body also contains rich text for status colors.
                     body.Append(FactLine(UiText.DistrictFact(name.Replace('<', '‹').Replace('>', '›')))).Append('\n');
