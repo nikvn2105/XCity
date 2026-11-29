@@ -101,6 +101,7 @@ namespace XCity
                 case CityOverlayMode.Garbage: return UiIcon.Recycling;
                 case CityOverlayMode.Water: return UiIcon.Water;
                 case CityOverlayMode.Traffic: return UiIcon.Road;
+                case CityOverlayMode.PublicTransit: return UiIcon.Layers;
                 case CityOverlayMode.District: return UiIcon.Map;
             }
             switch (option.Tool)
@@ -112,6 +113,7 @@ namespace XCity
                 case BuildTool.RoadEdit:
                 case BuildTool.TrafficLight:
                 case BuildTool.BusRoute: return UiIcon.Road;
+                case BuildTool.MetroRoute: return UiIcon.Layers;
                 case BuildTool.PowerPlant: return UiIcon.Bolt;
                 case BuildTool.Bulldoze: return UiIcon.Delete;
                 case BuildTool.RaiseTerrain: return UiIcon.ExpandLess;
@@ -121,6 +123,7 @@ namespace XCity
             return option.Model switch
             {
                 BuildingModel.BusStop => UiIcon.Road,
+                BuildingModel.MetroStation => UiIcon.Layers,
                 BuildingModel.Villa => UiIcon.Cottage,
                 BuildingModel.Apartment => UiIcon.Apartment,
                 BuildingModel.RowHouse => UiIcon.Home,
@@ -204,9 +207,11 @@ namespace XCity
                     ModelOption(BuildTool.CivicService, BuildingModel.Landfill),
                     ModelOption(BuildTool.CivicService, BuildingModel.Incinerator),
                     ModelOption(BuildTool.CivicService, BuildingModel.RecyclingCentre)),
-                Category(UiText.BusTransit, UiIcon.Road, UiTheme.MapTeal,
+                Category(UiText.TransitBuildMenu, UiIcon.Road, UiTheme.MapTeal,
                     ModelOption(BuildTool.CivicService, BuildingModel.BusStop),
-                    new BuildOption(UiText.BusRoutes, BuildTool.BusRoute)),
+                    new BuildOption(UiText.BusRoutes, BuildTool.BusRoute),
+                    ModelOption(BuildTool.CivicService, BuildingModel.MetroStation),
+                    new BuildOption(UiText.MetroRoutes, BuildTool.MetroRoute)),
                 Category(UiText.District, UiIcon.Map, UiTheme.MapTeal, new BuildOption(UiText.District, BuildTool.District)),
                 new BuildCategory(UiText.Map, UiIcon.Layers, UiTheme.MapTeal, true, new[]
                 {
@@ -215,6 +220,7 @@ namespace XCity
                     new BuildOption(UiText.WaterSupply, BuildTool.Pan, overlay: CityOverlayMode.Water),
                     new BuildOption(UiText.Garbage, BuildTool.Pan, overlay: CityOverlayMode.Garbage),
                     new BuildOption(UiText.Traffic, BuildTool.Pan, overlay: CityOverlayMode.Traffic),
+                    new BuildOption(UiText.PublicTransit, BuildTool.Pan, overlay: CityOverlayMode.PublicTransit),
                     new BuildOption(UiText.Services, BuildTool.Pan, overlay: CityOverlayMode.Services),
                     new BuildOption(UiText.Education, BuildTool.Pan, overlay: CityOverlayMode.Education),
                     new BuildOption(UiText.Happiness, BuildTool.Pan, overlay: CityOverlayMode.Happiness),
@@ -358,9 +364,13 @@ namespace XCity
         {
             if (isMap) return "";
             if (option.Tool == BuildTool.BusRoute) return UiText.BusRouteHint;
+            if (option.Tool == BuildTool.MetroRoute)
+                return UiText.MetroRouteHint + "\n" + UiText.Price(CitySimulation.MetroTunnelCost, true);
             if (option.Tool == BuildTool.TrafficLight) return UiText.Price(CitySimulation.TrafficLightCost, false);
             if (option.Model == BuildingModel.BusStop)
                 return UiText.Price(CitySimulation.BusStopCost, false) + "\n" + UiText.Radius(CitySimulation.BusCatchment);
+            if (option.Model == BuildingModel.MetroStation)
+                return UiText.Price(CitySimulation.MetroStationCost, false) + "\n" + UiText.Radius(CitySimulation.MetroCatchment);
             if (IsTerraformAction(option.Tool)) return UiText.TerraformPrice(CitySimulation.TerraformCostPerLevel);
             if (option.Tool == BuildTool.Bridge)
                 return UiText.BridgePrice(CitySimulation.BridgeTileCost + RoadCatalog.UpgradeCost(RoadType.Street, _activeRoadType),
@@ -476,7 +486,8 @@ namespace XCity
             if (_activeTool == BuildTool.District && mode != CityOverlayMode.District) SelectTool(BuildTool.Pan);
             _overlays.SetMode(mode);
             _cityRenderer?.SetMapOverlay(mode);
-            Shader.SetGlobalFloat("_XCityInfoView", mode is CityOverlayMode.None or CityOverlayMode.Traffic or CityOverlayMode.District ? 0f : 1f);
+            Shader.SetGlobalFloat("_XCityInfoView", mode is CityOverlayMode.None or CityOverlayMode.Traffic or
+                CityOverlayMode.District or CityOverlayMode.PublicTransit ? 0f : 1f);
             _audio?.PlayBuild();
             RefreshHUD();
         }
@@ -488,6 +499,7 @@ namespace XCity
             CloseRoadEdit();
             ClearRoadAnchor();
             if (tool != BuildTool.BusRoute) ClearBusDraft();
+            if (tool != BuildTool.MetroRoute) ClearMetroDraft();
             if (tool != BuildTool.Pan) ClearFollow();
             if (tool == BuildTool.Pan) _activeBuildingModel = BuildingModel.Default;
             else if (BuildingCatalog.UnlockPopulation(_activeBuildingModel) > _city.PeakPopulation)

@@ -19,7 +19,8 @@ namespace XCity
         // Always on, separate instance: tints dirty river and lake water. Not in the overlay cycle.
         PollutedWater,
         Traffic,
-        District
+        District,
+        PublicTransit
     }
 
     internal sealed class CityOverlaySystem : IDisposable
@@ -74,7 +75,8 @@ namespace XCity
                 DistrictLayer = new DistrictOverlayLayer(_city, _cellSize, _material, _go.transform.parent);
             DistrictLayer?.SetVisible(mode == CityOverlayMode.District);
             // These views tint the existing chunk geometry, including in the far view.
-            _go.SetActive(mode != CityOverlayMode.None && mode != CityOverlayMode.Happiness && mode != CityOverlayMode.Traffic && mode != CityOverlayMode.District);
+            _go.SetActive(mode is not (CityOverlayMode.None or CityOverlayMode.Happiness or CityOverlayMode.Traffic or
+                CityOverlayMode.District or CityOverlayMode.PublicTransit));
             if (mode == CityOverlayMode.None)
                 _mesh.Clear();
         }
@@ -92,7 +94,8 @@ namespace XCity
                 CityOverlayMode.LandValue => CityOverlayMode.Garbage,
                 CityOverlayMode.Garbage => CityOverlayMode.Water,
                 CityOverlayMode.Water => CityOverlayMode.Traffic,
-                CityOverlayMode.Traffic => CityOverlayMode.District,
+                CityOverlayMode.Traffic => CityOverlayMode.PublicTransit,
+                CityOverlayMode.PublicTransit => CityOverlayMode.District,
                 _ => CityOverlayMode.None
             };
             SetMode(next);
@@ -110,6 +113,7 @@ namespace XCity
             CityOverlayMode.Water => UiText.WaterSupply,
             CityOverlayMode.Traffic => UiText.Traffic,
             CityOverlayMode.District => UiText.District,
+            CityOverlayMode.PublicTransit => UiText.PublicTransit,
             _ => "Tắt"
         };
 
@@ -127,7 +131,7 @@ namespace XCity
                 DistrictLayer.Update();
                 return;
             }
-            if (Mode == CityOverlayMode.None || Mode == CityOverlayMode.Happiness || Mode == CityOverlayMode.Traffic) return;
+            if (Mode is CityOverlayMode.None or CityOverlayMode.Happiness or CityOverlayMode.Traffic or CityOverlayMode.PublicTransit) return;
             // Pollution only moves when something is built or removed (CellChanged), not every tick.
             if (Mode != CityOverlayMode.PollutedWater && _lastTick != _city.TickCount)
             {

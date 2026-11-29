@@ -110,7 +110,7 @@ namespace XCity
         public const string Spending = "Chi";
         public static readonly string[] TaxZones = { "Thuế nhà ở", "Thuế thương mại", "Thuế công nghiệp" };
         public static readonly string[] SpendingLines =
-            { "Đường", "Điện", "Giáo dục", "Y tế", "Công an", "Cứu hỏa", Garbage, "Tiện ích khác", "Hành chính", "Trả nợ", BusOperations, Policies };
+            { "Đường", "Điện", "Giáo dục", "Y tế", "Công an", "Cứu hỏa", Garbage, "Tiện ích khác", "Hành chính", "Trả nợ", BusOperations, MetroOperations, Policies };
 
         public static string PowerSupply(int cells) => $"Cấp điện: {cells:N0} ô";
 
@@ -335,6 +335,24 @@ namespace XCity
         public const string TrafficLightInstalled = "Đã lắp đèn giao thông";
         public const string TrafficLightRemoved = "Đã tháo đèn giao thông";
         public const string BusStop = "Trạm xe buýt";
+        public const string MetroStation = "Ga metro";
+        public const string MetroRoutes = "Tuyến metro";
+        public const string TransitBuildMenu = "Công cộng";
+        public const string PublicTransit = "Giao thông công cộng";
+        public const string MetroStationHint = "Ga cần ô đất trống cạnh đường";
+        public const string MetroRouteHint = "Chạm lần lượt ít nhất hai ga";
+        public const string MetroInvalidStation = "Chọn ga khác có đường liền kề";
+        public const string MetroInvalidPath = "Tuyến quá dài hoặc có ga mất lối vào";
+        public const string MetroCannotAfford = "Ngân quỹ không đủ";
+        public const string MetroRouteUnavailable = "Hiện không thể mở thêm tuyến";
+        public const string MetroNoRoutes = "Chưa có tuyến metro";
+        public const string MetroNoBoardings = "Chưa có lượt lên xuống";
+        public const string MetroFares = "Tiền vé metro";
+        public const string MetroOperations = "Vận hành metro";
+        public static string MetroStationCount(int count) => $"{count} ga";
+        public static string MetroTunnelQuote(int length, int cost) => $"Hầm {length} ô · ${cost:N0}";
+        public static string MetroStationUsage(int riders) => $"Lên/xuống {riders:N0} khách/lượt";
+        public static string MetroBusiest(int x, int z, int riders) => $"Ga đông nhất ({x}, {z}) · {riders:N0} lượt lên xuống";
         public const string BusTransit = "Xe buýt";
         public const string BusRoutes = "Tuyến xe buýt";
         public const string BusStopHint = "Đặt trạm trên ô trống cạnh đường";

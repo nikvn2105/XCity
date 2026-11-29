@@ -685,7 +685,7 @@ namespace XCity
                             });
                         }
                     }
-                    else if (cell.Type != CellType.Empty && cell.Model != BuildingModel.BusStop && cell.Height > 0f)
+                    else if (cell.Type != CellType.Empty && !CitySimulation.IsTransitStop(cell.Model) && cell.Height > 0f)
                     {
                         developed++;
                     }

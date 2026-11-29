@@ -254,6 +254,21 @@ namespace XCity
         {
             switch (cell.Model)
             {
+                case BuildingModel.MetroStation:
+                    var tile = new Color32(155, 142, 181, 255);
+                    var canopy = new Color32(115, 75, 180, 255);
+                    var stair = new Color32(53, 48, 66, 255);
+                    b.AddBox(new Vector3(0f, 0.09f, 0f), new Vector3(2.75f, 0.18f, 2.85f), tile, tile);
+                    b.AddBox(new Vector3(0f, 0.28f, -0.12f), new Vector3(1.75f, 0.12f, 1.90f), stair, stair);
+                    for (int i = 0; i < 5; i++)
+                        b.AddBox(new Vector3(0f, 0.34f + i * 0.035f, -0.79f + i * 0.33f),
+                            new Vector3(1.63f, 0.07f, 0.34f), tile, tile);
+                    b.AddBox(new Vector3(-1.02f, 0.58f, -0.39f), new Vector3(0.15f, 0.84f, 1.81f), stair, stair);
+                    b.AddBox(new Vector3(1.02f, 0.58f, -0.39f), new Vector3(0.15f, 0.84f, 1.81f), stair, stair);
+                    b.AddBox(new Vector3(0f, 1.13f, -0.45f), new Vector3(2.30f, 0.17f, 1.81f), canopy, canopy);
+                    b.AddBox(new Vector3(1.24f, 0.73f, 0.94f), new Vector3(0.10f, 1.30f, 0.10f), stair, stair);
+                    b.AddBox(new Vector3(1.24f, 1.20f, 0.94f), new Vector3(0.42f, 0.34f, 0.13f), canopy, canopy);
+                    break;
                 case BuildingModel.BusStop:
                     var shelter = new Color32(42, 125, 137, 255);
                     var metal = new Color32(66, 80, 91, 255);

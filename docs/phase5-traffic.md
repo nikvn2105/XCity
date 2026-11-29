@@ -58,6 +58,13 @@ Trên Windows, ca thử 89.771 ô đã sử dụng mất khoảng 1,49 giây đ�
 - Hai đầu chuyến đi phải nằm trong bán kính 5 ô theo khoảng cách Manhattan và dùng được cùng một tuyến. Mỗi vòng tính của 5a gán chuyến theo chi phí đường và chi phí đi bộ, đợi, đi xe. Một tuyến nhận tối đa 24 lượt khách mỗi lượt mô phỏng. Xe buýt vẫn chiếm chỗ trên đường khi chạy rỗng. Dữ liệu khách và tải đường công bố cùng nhau.
 - Trạm giá 150. Tuyến hoạt động chi 36 mỗi lượt và thu 1 cho mỗi khách. Tuyến đầy thu lại 24/36, khoảng 67% chi phí. Thu vé và chi vận hành hiển thị riêng trong ngân sách và bảng tuyến. Tuyến gián đoạn tạm ngừng cả thu lẫn chi.
 
+## Triển khai 5d
+
+- Chọn **Công cộng → Ga metro** để đặt ga trên ô trống cạnh đường. Chọn **Tuyến metro**, chạm các ga theo thứ tự rồi xác nhận giá đường hầm. Mỗi tuyến phục vụ hai chiều, dài tối đa 512 ô và có tối đa 12 ga. Thành phố có tối đa 12 tuyến. Hầm đi dưới các ô mặt đất. Mất ga hoặc mất lối vào đường làm tuyến gián đoạn. Save 26 lưu ID và thứ tự ga, rồi dựng lại đường hầm khi tải. Save 25 từ bản thử 5d vẫn tải được.
+- Vùng đi bộ tính theo khoảng cách Manhattan, tối đa 8 ô. Mỗi tuyến chở tối đa 120 khách mỗi lượt. Hai đầu chuyến đi dùng cùng một tuyến. Lớp phủ **Bản đồ → Giao thông công cộng** hiển thị tuyến, khách, trạng thái và ga có tổng lượt lên xuống cao nhất.
+- Giá ga là 1.200, giá hầm là 40 mỗi ô. Vé là 1 mỗi khách. Mỗi tuyến hoạt động chi 120 cộng 2 mỗi ô hầm trong một lượt. Ga không tính thêm việc làm hay phí dịch vụ.
+- Trong kịch bản Metropolis không lắp đèn, so sánh một lượt trên hai bản sao của cùng thành phố ở lượt 4.000. Tuyến 26 ô giữa hai ga (208, 417) và (234, 417) tốn 3.440 để xây, chở 120 khách và thu 120 trên phí vận hành 172. Tải trung bình tại 24 giao lộ đã chọn đi từ 687,54% xuống 567,50%. Tỷ lệ lấp việc tăng từ 86% lên 87% và ngân sách ròng tăng từ 4.558 lên 4.697 trong lượt đo. Đặt `XCITY_REPORT_METRO=1` khi chạy `EconomyReportTests` với console ở mức `detailed` để tái lập. Đây là phép đo mô phỏng một lượt.
+
 ## Đèn giao thông · bước 3 của công cụ đường
 
 Ô có đèn tăng sức chứa **25%**. Sức chứa được tính theo phần tư để giữ nguyên phép làm tròn trên đường thường. Giá qua ô tăng **10% hoặc 20%** theo chẵn lẻ tọa độ, trung bình **15%**, để giữ độ phân giải chi phí hiện có. Nhánh main tại commit 956ba54 chưa tính khoản phạt riêng cho góc ngã tư trong định tuyến 5a. Phạt do quá sức chứa vẫn áp dụng theo tải sau khi tính sức chứa mới.

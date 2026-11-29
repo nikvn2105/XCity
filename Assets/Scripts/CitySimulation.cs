@@ -55,7 +55,8 @@ namespace XCity
         HistoryMuseum,
         WindPlant,
         RecyclingCentre,
-        NightMarket
+        NightMarket,
+        MetroStation
     }
 
     public enum Density
@@ -116,6 +117,7 @@ namespace XCity
                 BuildingModel.GasPlant => (CellType.PowerPlant, "Nhà máy điện khí", CitySimulation.GasPlantCost,
                     CitySimulation.PowerPlantHeight, 0),
                 BuildingModel.BusStop => (CellType.CivicService, UiText.BusStop, CitySimulation.BusStopCost, 0.8f, 0),
+                BuildingModel.MetroStation => (CellType.CivicService, UiText.MetroStation, CitySimulation.MetroStationCost, 1.25f, 0),
                 BuildingModel.WindPlant => (CellType.PowerPlant, UiText.WindPlant, 4500, CitySimulation.PowerPlantHeight, 0),
                 _ => default
             };
@@ -216,6 +218,8 @@ namespace XCity
         public bool sandbox;
         public BusRouteData[] busRoutes;
         public int nextBusRouteId;
+        public MetroRouteData[] metroRoutes;
+        public int nextMetroRouteId;
         public int[] trafficLights;
         public SavedRoadEdit[] roadEdits, signalSplits;
         public DistrictData[] districts;
@@ -259,7 +263,7 @@ namespace XCity
         internal const float PowerPlantHeight = 3.2f;
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
-        internal const int CurrentSchemaVersion = 25;
+        internal const int CurrentSchemaVersion = 26;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -296,6 +300,8 @@ namespace XCity
             public bool InstalledLights;
             public List<SavedRoadEdit> RoadEdits, SignalSplits;
             public List<DistrictTile> DistrictTiles;
+            public MetroRoute MetroRoute;
+            public bool RemovedMetroRoute;
         }
 
         public bool CanUndoBuild => _undoSteps.Count > 0;
@@ -360,9 +366,10 @@ namespace XCity
                 if (ParkCatalog.IsLandmark(previous.Model)) _builtLandmarks.Remove(previous.Model);
                 if (ParkCatalog.IsLandmark(current.Model)) _builtLandmarks.Add(current.Model);
             }
-            if (BuildingCatalog.IsPublicService(type) && current.Model != BuildingModel.BusStop) _serviceCells.Add(index);
+            if (BuildingCatalog.IsPublicService(type) && !IsTransitStop(current.Model)) _serviceCells.Add(index);
             else _serviceCells.Remove(index);
             TrackBusAccess(x, z, type, previous, current);
+            TrackMetroAccess(type, previous, current);
             if (previous.Type == CellType.Road)
             {
                 DropRoadEdit(index);
@@ -373,9 +380,9 @@ namespace XCity
             TrackLandValueCell(x, z, previous, current);
             TrackGarbageCell(index, previous, current);
             bool consumes = UsesPower(type) && !ParkCatalog.IsPark(current.Model) &&
-                current.Model != BuildingModel.Landfill && current.Model != BuildingModel.BusStop;
+                current.Model != BuildingModel.Landfill && !IsTransitStop(current.Model);
             bool usedPower = UsesPower(previous.Type) && !ParkCatalog.IsPark(previous.Model) &&
-                previous.Model != BuildingModel.Landfill && previous.Model != BuildingModel.BusStop;
+                previous.Model != BuildingModel.Landfill && !IsTransitStop(previous.Model);
             int source = UtilitySource(current);
             int previousSource = UtilitySource(previous);
             if (type == CellType.Road) _utilityRoads.Add(index);
@@ -415,7 +422,7 @@ namespace XCity
         {
             if (!IsInBounds(x, z)) return ZoneStatus.NotZoned;
             CityCell cell = _cells[x, z];
-            if (ParkCatalog.IsPark(cell.Model) || cell.Model == BuildingModel.Landfill || cell.Model == BuildingModel.BusStop)
+            if (ParkCatalog.IsPark(cell.Model) || cell.Model == BuildingModel.Landfill || IsTransitStop(cell.Model))
                 return ZoneStatus.Developed;
             if (!UsesPower(cell.Type)) return ZoneStatus.NotZoned;
             if (!Roads.HasRoadAccess(x, z))
@@ -503,6 +510,7 @@ namespace XCity
             UndoStep step = _undoSteps[_undoSteps.Count - 1];
             if (IsBankrupt && step.DistrictTiles == null) return false;
             _undoSteps.RemoveAt(_undoSteps.Count - 1);
+            if (step.MetroRoute != null) return UndoMetroRoute(step);
             if (step.DistrictTiles != null)
             {
                 foreach (var tile in step.DistrictTiles)
@@ -575,7 +583,7 @@ namespace XCity
             }
 
             if (!IsBuildable(x, z, type) || (BuildingCatalog.NeedsShore(model) && !CanPlaceWaterfront(x, z, model))) return false;
-            if (model == BuildingModel.BusStop && (cell.Type != CellType.Empty || !Roads.HasRoadAccess(x, z))) return false;
+            if (IsTransitStop(model) && (cell.Type != CellType.Empty || !Roads.HasRoadAccess(x, z))) return false;
             var option = BuildingCatalog.Get(model);
             if (model == BuildingModel.Default ? BuildingCatalog.IsPublicService(type) : option.Cost == 0 || option.Type != type)
                 return false;
@@ -664,7 +672,7 @@ namespace XCity
                     continue;
                 }
 
-                if (cell.Model == BuildingModel.BusStop) continue;
+                if (IsTransitStop(cell.Model)) continue;
 
                 if (BuildingCatalog.IsPublicService(cell.Type))
                 {
@@ -762,6 +770,7 @@ namespace XCity
                 (2 * DefaultTaxRate);
             budget.Policies = recyclingUnits * RecyclingFeePer100Units / 100;
             AddBusBudget(ref budget);
+            AddMetroBudget(ref budget);
             budget.CargoExportIncome = CargoExports * CargoExportIncome;
             LastTaxIncome = budget.TaxIncome;
             int repayment = Math.Min(LoanBalance, LoanRepayment);
@@ -769,7 +778,8 @@ namespace XCity
             budget.Admin = AdministrationCost(population);
             LastBudget = budget;
             LoanBalance -= repayment;
-            LastNetIncome = budget.Income + netIncome - repayment - budget.Admin - budget.BusOperations - budget.Policies;
+            LastNetIncome = budget.Income + netIncome - repayment - budget.Admin - budget.BusOperations -
+                budget.MetroOperations - budget.Policies;
             Money += LastNetIncome;
             TicksInDebt = Money < 0 ? TicksInDebt + 1 : 0;
             TickCount++;
@@ -806,6 +816,7 @@ namespace XCity
             WriteTerrainEdits(snapshot);
             WriteRoadSegments(snapshot);
             WriteBusRoutes(snapshot);
+            WriteMetroRoutes(snapshot);
             WriteTrafficLights(snapshot);
             WriteRoadEdits(snapshot);
             WriteDistricts(snapshot);
@@ -898,6 +909,7 @@ namespace XCity
                 restored.RestoreBudget(snapshot);
                 restored.RestoreRoadSegments(snapshot);
                 if (!restored.RestoreBusRoutes(snapshot)) return false;
+                if (!restored.RestoreMetroRoutes(snapshot)) return false;
                 if (!restored.RestoreTrafficLights(snapshot)) return false;
                 if (!restored.RestoreRoadEdits(snapshot) || !restored.RestoreDistricts(snapshot) ||
                     !restored.RestorePolicies(snapshot)) return false;
@@ -932,7 +944,8 @@ namespace XCity
             if (cell.Model != BuildingModel.Default)
             {
                 var option = BuildingCatalog.Get(cell.Model);
-                int modelVersion = cell.Model >= BuildingModel.BotanicalGarden ? 20 :
+                int modelVersion = cell.Model == BuildingModel.MetroStation ? MetroSchemaVersion :
+                    cell.Model >= BuildingModel.BotanicalGarden ? 20 :
                     cell.Model == BuildingModel.BusStop ? 19 : cell.Model == BuildingModel.GasPlant ? 15 :
                     GarbageCatalog.IsFacility(cell.Model) ? 13 : ParkCatalog.IsPark(cell.Model) ? 12 : cell.Model >= BuildingModel.PolicePost ? 10 : cell.Model >= BuildingModel.WaterPump ? 8 :
                     cell.Model == BuildingModel.Harbor ? 7 :

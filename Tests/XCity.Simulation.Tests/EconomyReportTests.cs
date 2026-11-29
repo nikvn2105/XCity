@@ -181,6 +181,8 @@ namespace XCity.Tests
                 _output.WriteLine($"Signal comparison: {loads.Length} junctions, {signalCapex} capex, " +
                     $"mean load {loads.Average():F2}%, congested {loads.Count(load => load > 100)}, " +
                     $"net {city.LastNetIncome}, population {city.Population}, cash {city.Money}.");
+                if (!signals && Environment.GetEnvironmentVariable("XCITY_REPORT_METRO") == "1")
+                    ReportMetroComparison(city, busiestJunctions);
             }
             var upkeep = plan.Upkeep();
             Assert.Equal(city.LastBudget.Income - upkeep.Road - upkeep.Power - upkeep.Services - upkeep.Water -
@@ -206,6 +208,69 @@ namespace XCity.Tests
                 $"lots left {plan.LotsLeft}");
             _output.WriteLine($"Site: ({plan.Origin.X}, {plan.Origin.Z}); builds: {string.Join(", ", plan.BuildLog)}");
             _output.WriteLine($"Job occupancy: {city.EmploymentPercent}%");
+        }
+
+        private void ReportMetroComparison(CitySimulation city, int[] junctions)
+        {
+            const int size = CitySimulation.GridSize;
+            int[] roads = city.OccupiedIndices.Where(i => city.GetCell(i / size, i % size).Type == CellType.Road).ToArray();
+            var stationLots = new SortedSet<int>();
+            foreach (int road in roads)
+            {
+                int x = road / size, z = road % size;
+                AddLot(x - 1, z); AddLot(x + 1, z); AddLot(x, z - 1); AddLot(x, z + 1);
+            }
+            void AddLot(int x, int z)
+            {
+                if ((uint)x < size && (uint)z < size && CitySimulation.IsBuildable(x, z, CellType.CivicService) &&
+                    city.GetCell(x, z).Type == CellType.Empty)
+                    stationLots.Add(CitySimulation.CellIndex(x, z));
+            }
+
+            var sites = stationLots.Select(station =>
+            {
+                int residents = 0, jobs = 0;
+                int sx = station / size, sz = station % size;
+                for (int x = Math.Max(0, sx - CitySimulation.MetroCatchment); x < size && x <= sx + CitySimulation.MetroCatchment; x++)
+                {
+                    int radius = CitySimulation.MetroCatchment - Math.Abs(x - sx);
+                    for (int z = Math.Max(0, sz - radius); z < size && z <= sz + radius; z++)
+                    {
+                        var cell = city.GetCell(x, z);
+                        if (cell.Level == 0) continue;
+                        if (cell.Type == CellType.Residential) residents += BuildingCatalog.Residents(cell);
+                        else jobs += ServiceCatalog.Jobs(cell);
+                    }
+                }
+                return (Station: station, HomeScore: residents * CitySimulation.WorkforcePercent / 100 - jobs,
+                    JobScore: jobs - residents * CitySimulation.WorkforcePercent / 100);
+            }).ToArray();
+            var jobSites = sites.OrderByDescending(site => site.JobScore).ToArray();
+            var pair = (from home in sites.OrderByDescending(site => site.HomeScore)
+                        from job in jobSites
+                        let distance = Math.Abs(home.Station / size - job.Station / size) +
+                            Math.Abs(home.Station % size - job.Station % size)
+                        where distance >= 24 && distance <= 64
+                        select (home, job)).First();
+            int[] stations = { pair.home.Station, pair.job.Station };
+            var snapshot = city.CreateSnapshot();
+            Assert.True(CitySimulation.TryRestore(snapshot, out var control));
+            Assert.True(CitySimulation.TryRestore(snapshot, out var metro));
+            foreach (int station in stations)
+                Assert.True(metro.TrySetCell(station / size, station % size, CellType.CivicService, BuildingModel.MetroStation));
+            Assert.True(metro.TryCreateMetroRoute(stations));
+            int capex = snapshot.money - metro.Money;
+            control.Tick();
+            metro.Tick();
+            var route = Assert.Single(metro.MetroRoutes);
+            string Metrics(CitySimulation variant) =>
+                $"load road sum {roads.Sum(i => (long)variant.GetPrivateTrafficLoad(i / size, i % size))}, " +
+                $"mean at {junctions.Length} junctions {junctions.Average(i => variant.GetTrafficLoad(i / size, i % size)):F2}%, " +
+                $"employment {variant.EmploymentPercent}%, net {variant.LastNetIncome}";
+            _output.WriteLine($"Metro comparison: stations {stations[0] / size},{stations[0] % size} and " +
+                $"{stations[1] / size},{stations[1] % size}; {route.Path.Length} tiles; capex {capex}; " +
+                $"{metro.MetroRiders(route.Id)} riders; fares {metro.LastBudget.MetroFares}; upkeep {metro.LastBudget.MetroOperations}");
+            _output.WriteLine($"Metro comparison: control {Metrics(control)}; metro {Metrics(metro)}.");
         }
 
         private static string Turn(int? turn) => turn?.ToString() ?? "—";
