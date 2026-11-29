@@ -286,6 +286,7 @@ namespace XCity.Tests
             Assert.Equal(without, city.GetPrivateTrafficLoad(x + 1, z + 26));
             int originalEmployment = city.EmploymentPercent;
             int a = PlaceStop(city, x, z + 2), b = PlaceStop(city, x, z + 49);
+            Assert.True(city.TrySetCell(x, z + 10, CellType.CivicService, BuildingModel.BusDepot));
             Assert.True(city.TryCreateBusRoute(new[] { a, b }));
             int before = city.Money;
             city.Tick();
@@ -306,6 +307,7 @@ namespace XCity.Tests
         {
             var city = Street(52, true, out int x, out int z);
             int a = PlaceStop(city, x, z + 2), b = PlaceStop(city, x, z + 16);
+            Assert.True(city.TrySetCell(x, z + 10, CellType.CivicService, BuildingModel.BusDepot));
             Assert.True(city.TryCreateBusRoute(new[] { a, b }));
             while (!city.AdvanceTraffic(4)) { }
             Assert.Equal(0, city.BusRiders(Assert.Single(city.BusRoutes).Id));
@@ -320,6 +322,7 @@ namespace XCity.Tests
         {
             var city = Street(18, false, out int x, out int z);
             int a = PlaceStop(city, x, z + 1), b = PlaceStop(city, x, z + 16);
+            Assert.True(city.TrySetCell(x, z + 5, CellType.CivicService, BuildingModel.BusDepot));
             Assert.True(city.TryCreateBusRoute(new[] { a, b }));
             var route = Assert.Single(city.BusRoutes);
             Assert.All(route.Path.StopSteps, step =>
@@ -385,6 +388,7 @@ namespace XCity.Tests
             var city = Street(52, true, out int x, out int z);
             int a = PlaceStop(city, x, z + 2), b = PlaceStop(city, x, z + 49);
             int alternate = PlaceStop(city, x, z + 48);
+            Assert.True(city.TrySetCell(x, z + 10, CellType.CivicService, BuildingModel.BusDepot));
             Assert.True(city.TryCreateBusRoute(new[] { a, b }));
             Assert.True(city.TryCreateBusRoute(new[] { a, alternate }));
             city.Tick();

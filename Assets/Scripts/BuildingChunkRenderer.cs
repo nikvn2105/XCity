@@ -199,8 +199,16 @@ namespace XCity
             }
         }
 
+        private int _parkingTrafficVersion = -1;
+
         public void RebuildDirtyChunks(int budget)
         {
+            if (_parkingTrafficVersion != _city.TrafficVersion)
+            {
+                _parkingTrafficVersion = _city.TrafficVersion;
+                foreach (int index in _city.ParkingLots)
+                    AddChunk(index / CitySimulation.GridSize, index % CitySimulation.GridSize);
+            }
             SyncWaitingZones();
             while (_dirty.Count > 0 && budget > 0)
             {
@@ -282,7 +290,10 @@ namespace XCity
                         int quarterTurns = PickQuarterTurns(_city, x, z);
                         int firstVertex = meshBuilder.VertexCount;
                         if (full)
-                            BuildingMeshFactory.Build(meshBuilder, x, z, cell, quarterTurns, centerLocal);
+                        {
+                            int parkedCars = cell.Model == BuildingModel.ParkingLot ? 2 + _city.ParkingEmployment(x, z) * 6 / 100 : 0;
+                            BuildingMeshFactory.Build(meshBuilder, x, z, cell, quarterTurns, centerLocal, parkedCars);
+                        }
                         else
                             BuildingMeshFactory.BuildOverview(meshBuilder, cell, quarterTurns, centerLocal);
                         if (cell.HasBuildingLot)
@@ -455,7 +466,9 @@ namespace XCity
                     if (cell.Level <= 0) continue;
 
                     var (walls, roof, width) = GetFarPalette(cell.Type);
-                    float height = Mathf.Max(1.5f, cell.Height);
+                    bool parking = cell.Model == BuildingModel.ParkingLot;
+                    float height = parking ? 0.08f : Mathf.Max(1.5f, cell.Height);
+                    if (parking) walls = roof = new Color32(76, 81, 83, 255);
                     float depth = width * 0.86f;
                     var center = new Vector3(
                         (x - originX + 0.5f) * _cellSize,

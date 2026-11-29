@@ -122,7 +122,7 @@ namespace XCity
             }
             return option.Model switch
             {
-                BuildingModel.BusStop => UiIcon.Road,
+                BuildingModel.BusStop or BuildingModel.BusDepot or BuildingModel.ParkingLot => UiIcon.Road,
                 BuildingModel.MetroStation => UiIcon.Layers,
                 BuildingModel.Villa => UiIcon.Cottage,
                 BuildingModel.Apartment => UiIcon.Apartment,
@@ -158,7 +158,8 @@ namespace XCity
                     RoadOption(RoadType.OneWay), RoadOption(RoadType.Boulevard), RoadOption(RoadType.Pedestrian),
                     new BuildOption(UiText.Bridge, BuildTool.Bridge),
                     new BuildOption(UiText.TrafficLight, BuildTool.TrafficLight),
-                    new BuildOption(UiText.RoadEdit, BuildTool.RoadEdit)),
+                    new BuildOption(UiText.RoadEdit, BuildTool.RoadEdit),
+                    ModelOption(BuildTool.CivicService, BuildingModel.ParkingLot)),
                 Category(UiText.Residential, UiIcon.Home, UiTheme.Residential,
                     ModelOption(BuildTool.Residential, BuildingModel.RowHouse),
                     ModelOption(BuildTool.Residential, BuildingModel.Villa),
@@ -207,9 +208,11 @@ namespace XCity
                     ModelOption(BuildTool.CivicService, BuildingModel.Landfill),
                     ModelOption(BuildTool.CivicService, BuildingModel.Incinerator),
                     ModelOption(BuildTool.CivicService, BuildingModel.RecyclingCentre)),
-                Category(UiText.TransitBuildMenu, UiIcon.Road, UiTheme.MapTeal,
+                Category(UiText.BusTransit, UiIcon.Road, UiTheme.MapTeal,
                     ModelOption(BuildTool.CivicService, BuildingModel.BusStop),
-                    new BuildOption(UiText.BusRoutes, BuildTool.BusRoute),
+                    ModelOption(BuildTool.CivicService, BuildingModel.BusDepot),
+                    new BuildOption(UiText.BusRoutes, BuildTool.BusRoute)),
+                Category(UiText.MetroBuildMenu, UiIcon.Layers, UiTheme.MapTeal,
                     ModelOption(BuildTool.CivicService, BuildingModel.MetroStation),
                     new BuildOption(UiText.MetroRoutes, BuildTool.MetroRoute)),
                 Category(UiText.District, UiIcon.Map, UiTheme.MapTeal, new BuildOption(UiText.District, BuildTool.District)),
@@ -367,6 +370,12 @@ namespace XCity
             if (option.Tool == BuildTool.MetroRoute)
                 return UiText.MetroRouteHint + "\n" + UiText.Price(CitySimulation.MetroTunnelCost, true);
             if (option.Tool == BuildTool.TrafficLight) return UiText.Price(CitySimulation.TrafficLightCost, false);
+            if (option.Model == BuildingModel.BusDepot)
+                return UiText.Price(CitySimulation.BusDepotCost, false) + "\n" +
+                    UiText.Upkeep(CitySimulation.BusDepotUpkeep) + " · " + UiText.DepotCapacity(CitySimulation.BusDepotRouteCapacity);
+            if (option.Model == BuildingModel.ParkingLot)
+                return UiText.Price(CitySimulation.ParkingLotCost, false) + "\n" +
+                    UiText.Upkeep(CitySimulation.ParkingLotUpkeep) + " · " + UiText.Radius(CitySimulation.ParkingRadius);
             if (option.Model == BuildingModel.BusStop)
                 return UiText.Price(CitySimulation.BusStopCost, false) + "\n" + UiText.Radius(CitySimulation.BusCatchment);
             if (option.Model == BuildingModel.MetroStation)

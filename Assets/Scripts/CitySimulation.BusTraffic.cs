@@ -13,7 +13,7 @@ namespace XCity
         {
             foreach (var route in BusRoutes)
             {
-                if (route.Path == null) continue;
+                if (!route.Active) continue;
                 budget.BusFares += BusRiders(route.Id) * BusFare;
                 budget.BusOperations += BusUpkeep;
             }
@@ -77,7 +77,7 @@ namespace XCity
                 new Dictionary<int, List<(int, int)>>();
             private readonly Dictionary<string, int> _transitAccessIds = new Dictionary<string, int>(StringComparer.Ordinal);
             private readonly List<List<(int Stop, int Distance)>> _transitAccess = new List<List<(int, int)>>();
-            private readonly Dictionary<(int Road, int Access), int> _trafficGroups = new Dictionary<(int, int), int>();
+            private readonly Dictionary<(int Road, int Access, bool Parking), int> _trafficGroups = new Dictionary<(int, int, bool), int>();
             private readonly Dictionary<int, List<(int Line, int Board)>> _boarding = new Dictionary<int, List<(int, int)>>();
             private readonly Dictionary<int, List<(int Group, int Distance)>> _transitJobs = new Dictionary<int, List<(int, int)>>();
             private readonly Dictionary<(int Destination, int Line), TransitOffer> _offerCosts =
@@ -105,7 +105,7 @@ namespace XCity
                 _transitPass = -1;
 
                 foreach (var route in _city.BusRoutes)
-                    if (route.Path != null) IndexTransitLine(new TransitLine(route), BusCatchment);
+                    if (route.Active) IndexTransitLine(new TransitLine(route), BusCatchment);
                 foreach (var route in _city.MetroRoutes)
                     if (route.Active) IndexTransitLine(new TransitLine(route), MetroCatchment);
             }
@@ -146,11 +146,11 @@ namespace XCity
                 }
             }
 
-            private int GetTrafficCluster(int road, int lot)
+            private int GetTrafficCluster(int road, int lot, bool parking)
             {
                 int accessId = 0;
                 bool existing = _clusterByRoad.TryGetValue(road, out int previous);
-                if (!HasActiveTransit)
+                if (!HasActiveTransit && _trafficScale == 1)
                 {
                     if (existing) return previous;
                 }
@@ -168,12 +168,12 @@ namespace XCity
                             _transitAccess.Add(stops);
                         }
                     }
-                    if (_trafficGroups.TryGetValue((road, accessId), out int group)) return group;
-                    _trafficGroups.Add((road, accessId), _clusters.Count);
+                    if (_trafficGroups.TryGetValue((road, accessId, parking), out int group)) return group;
+                    _trafficGroups.Add((road, accessId, parking), _clusters.Count);
                 }
                 int id = _clusters.Count;
                 _clusterByRoad[road] = id;
-                _clusters.Add(new Cluster { Road = road, NextAtRoad = existing ? previous : -1, TransitAccess = accessId });
+                _clusters.Add(new Cluster { Road = road, NextAtRoad = existing ? previous : -1, TransitAccess = accessId, Parking = parking });
                 return id;
             }
 

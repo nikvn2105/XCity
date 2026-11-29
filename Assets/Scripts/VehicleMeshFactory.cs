@@ -105,6 +105,14 @@ namespace XCity
         private static WeightedTemplate[][] _categoryPools;
         private static int[] _categoryWeights;
 
+        private static readonly VehicleTemplate[] ParkedCars = new VehicleTemplate[SedanColors.Length];
+
+        internal static VehicleTemplate ParkedCar(int color)
+        {
+            int index = color % ParkedCars.Length;
+            return ParkedCars[index] ??= BuildSedan(SedanColors[index], false, false);
+        }
+
         private static VehicleTemplate _routeBus;
         internal static VehicleTemplate RouteBus => _routeBus ??= BuildBus(new Color32(34, 161, 166, 255));
 
