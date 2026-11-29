@@ -22,15 +22,15 @@ namespace XCity
 
         private readonly List<Vector2> _surfaceTypes;
 
-        public MeshBuilder(bool buildingSurfaces = false)
+        public MeshBuilder(bool buildingSurfaces = false, bool wetSurfaces = false)
         {
-            if (buildingSurfaces) _surfaceTypes = new List<Vector2>(1024);
+            if (buildingSurfaces || wetSurfaces) _surfaceTypes = new List<Vector2>(1024);
         }
 
         private void AddSurfaceVertices(BuildingSurface surface, int count)
         {
             if (_surfaceTypes == null) return;
-            var uv = new Vector2((int)surface, 0f);
+            var uv = new Vector2((int)surface, WetSurface ? 1f : 0f);
             for (int i = 0; i < count; i++) _surfaceTypes.Add(uv);
         }
 
@@ -38,6 +38,7 @@ namespace XCity
         private int _quarterTurns;
 
         public int VertexCount => _vertices.Count;
+        internal bool WetSurface { get; set; }
 
         public static Color32 WithSway(Color32 c, float sway)
         {
@@ -58,6 +59,7 @@ namespace XCity
             _triangles.Clear();
             _origin = Vector3.zero;
             _quarterTurns = 0;
+            WetSurface = false;
         }
 
         public void SetFrame(Vector3 origin, int quarterTurns)

@@ -15,6 +15,16 @@ namespace XCity
             _ => ""
         };
 
+        internal const string WeatherAutomatic = "Thời tiết: Tự động";
+        internal const string WeatherAlwaysSunny = "Thời tiết: Luôn nắng";
+        internal static string WeatherName(WeatherKind kind) => kind switch
+        {
+            WeatherKind.Cloudy => "Nhiều mây",
+            WeatherKind.Rain => "Mưa",
+            WeatherKind.MorningMist => "Sương sớm",
+            _ => "Nắng"
+        };
+
         public const string NightParkingOn = "Xe đỗ ban đêm: Bật";
         public const string NightParkingOff = "Xe đỗ ban đêm: Tắt";
         public const string NightParkingLow = "Xe đỗ ban đêm: Tắt ở đồ họa Thấp";

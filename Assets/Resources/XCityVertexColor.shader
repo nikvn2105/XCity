@@ -20,6 +20,8 @@ Shader "XCity/VertexColor"
         float _XCityNight;
         float _XCityInfoView;
         float _XCityQuality;
+        float _XCityWetness;
+        fixed4 _XCitySkyHorizon;
 
         struct Input
         {
@@ -29,6 +31,8 @@ Shader "XCity/VertexColor"
             float4 screenPos;
             #if defined(XCITY_ARCHITECTURE)
             float surfaceType;
+            #else
+            float wetSurface;
             #endif
         };
 
@@ -68,6 +72,8 @@ Shader "XCity/VertexColor"
             UNITY_INITIALIZE_OUTPUT(Input, data);
             #if defined(XCITY_ARCHITECTURE)
             data.surfaceType = v.texcoord1.x;
+            #else
+            data.wetSurface = v.texcoord1.y;
             #endif
             float a = v.color.a;
             if (a > 0.05 && a < 0.995)
@@ -269,6 +275,19 @@ Shader "XCity/VertexColor"
             {
                 emission = IN.color.rgb * 1.45;
             }
+            #if !defined(XCITY_ARCHITECTURE)
+            if (_XCityQuality >= 0.5 && IN.wetSurface > 0.5 && _XCityWetness > 0.001 && _XCityInfoView < 0.5)
+            {
+                float low = min(albedo.r, min(albedo.g, albedo.b));
+                float high = max(albedo.r, max(albedo.g, albedo.b));
+                float wet = _XCityWetness * (1.0 - smoothstep(0.09, 0.15, high - low))
+                    * (1.0 - smoothstep(0.68, 0.78, high));
+                float3 viewDir = normalize(_WorldSpaceCameraPos.xyz - IN.worldPos);
+                float fresnel = 1.0 - saturate(dot(normalize(IN.worldNormal), viewDir));
+                albedo *= 1.0 - wet * 0.28;
+                emission += _XCitySkyHorizon.rgb * (wet * (0.045 + fresnel * fresnel * 0.28));
+            }
+            #endif
             #if defined(XCITY_ARCHITECTURE)
             if (_XCityNight > 0.01 && IN.surfaceType > 2.5 && IN.surfaceType < 3.5)
             {
