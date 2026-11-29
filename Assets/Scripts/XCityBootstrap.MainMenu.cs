@@ -150,7 +150,11 @@ namespace XCity
             Flexible(cards);
             for (int slot = 1; slot <= CitySave.SlotCount; slot++)
                 BuildSlotCard(cards.transform, slot);
-            AddMenuButton(_slotScreen.transform, UiText.Back, UiIcon.Close, ShowMenuHome, UiTheme.Button);
+            // The home column can be too short on a landscape phone, so the sample city is also offered here.
+            GameObject bottom = AddMenuGroup(_slotScreen.transform, "SlotBottom", horizontal: true);
+            bottom.AddComponent<LayoutElement>().minHeight = UiTheme.MinTouch;
+            AddMenuButton(bottom.transform, UiText.Back, UiIcon.Close, ShowMenuHome, UiTheme.Button);
+            AddMenuButton(bottom.transform, UiText.SampleCity, UiIcon.Map, OpenSampleCity, UiTheme.Button);
         }
 
         private void BuildSlotCard(Transform row, int slot)
