@@ -321,15 +321,17 @@ namespace XCity
             if (show)
             {
                 Vector2Int? cell = inspecting ? _inspectedCell : null;
+                BuildingInspection diagnosis = inspecting ? _city.InspectBuilding(cell.Value.x, cell.Value.y) : default;
                 // The inspection hint is "Name · fact · fact …": the name heads the panel, each fact gets a line.
-                string[] parts = inspecting ? GetInspectionHint().Split(" · ") : new[] { traffic ? UiText.Traffic : education ? UiText.Education : UiText.Happiness };
+                string[] parts = inspecting ? GetInspectionHint(hideGrowthStatus: diagnosis.Growth != BuildingGrowth.None).Split(" · ") : new[] { traffic ? UiText.Traffic : education ? UiText.Education : UiText.Happiness };
                 string title = parts[0];
                 if (_infoTitle.text != title || _infoCell != cell)
                     _infoBody.rectTransform.anchoredPosition = Vector2.zero;
                 _infoCell = cell;
                 _infoTitle.text = title;
 
-                CityCell inspected = inspecting ? _city.GetCell(cell.Value.x, cell.Value.y) : default;
+                int anchor = inspecting ? _city.BuildingAnchorIndex(cell.Value.x, cell.Value.y) : 0;
+                CityCell inspected = inspecting ? _city.GetCell(anchor / GridSize, anchor % GridSize) : default;
                 (string icon, Color accent, string kind) = inspecting
                     ? DescribeCell(inspected) : (traffic ? UiIcon.Road : education ? UiIcon.School : UiIcon.Smile, UiTheme.MapTeal, "");
                 _infoGlyph.text = icon;
@@ -338,6 +340,7 @@ namespace XCity
                 _infoSubtitle.text = kind;
 
                 var body = new System.Text.StringBuilder();
+                if (inspecting) AppendBuildingDiagnosis(body, diagnosis, inspected.Type == CellType.Residential);
                 for (int i = 1; i < parts.Length; i++)
                     body.Append(FactLine(parts[i])).Append('\n');
                 if (inspecting)
@@ -412,6 +415,55 @@ namespace XCity
                 CellType.PowerPlant => (icon, UiTheme.Utilities, UiText.Utilities),
                 _ => (icon, UiTheme.TextSoft, "")
             };
+        }
+
+        private static void AppendBuildingDiagnosis(System.Text.StringBuilder body, BuildingInspection facts, bool residential)
+        {
+            if (facts.Growth == BuildingGrowth.Upgrade)
+                Add(UiText.InspectionUpgrade(facts.Level + 1, facts.Blocker == GrowthBlocker.None));
+            else if (facts.Growth == BuildingGrowth.Construction)
+                Add(UiText.InspectionConstruction(facts.ConstructionStep, CitySimulation.ZoneConstructionDuration,
+                    facts.Blocker != GrowthBlocker.None));
+            else if (facts.Growth == BuildingGrowth.Development && facts.Blocker == GrowthBlocker.None)
+                Add(UiText.InspectionWaitingForBuilding);
+
+            string issue = facts.Blocker switch
+            {
+                GrowthBlocker.Road => UiText.InspectionMissingRoad,
+                GrowthBlocker.Power => UiText.InspectionMissingPower,
+                GrowthBlocker.Water => UiText.InspectionMissingWater,
+                GrowthBlocker.Sewage => UiText.InspectionMissingSewage,
+                GrowthBlocker.Garbage => UiText.InspectionMissingGarbage,
+                GrowthBlocker.Demand => UiText.InspectionMissingDemand,
+                GrowthBlocker.Qualifications => UiText.OfficeNeedsGraduates,
+                GrowthBlocker.Services => UiText.InspectionServices(facts.Services, facts.Level),
+                GrowthBlocker.LandValue => UiText.InspectionLandValue(facts.LandValue, facts.RequiredLandValue),
+                _ => null
+            };
+            if (issue != null) Add(issue);
+
+            if (facts.StaffingPending) Add(UiText.InspectionStaffPending);
+            else if (facts.JobCapacity > 0)
+            {
+                Add(UiText.InspectionStaff(facts.EstimatedStaff, facts.JobCapacity));
+                if (facts.MatchedJobs < facts.JobCapacity)
+                    Add(UiText.InspectionUnmatchedJobs(facts.JobCapacity - facts.MatchedJobs));
+                if (facts.EstimatedStaff < facts.MatchedJobs)
+                    Add(UiText.InspectionQualificationShortage(facts.MatchedJobs - facts.EstimatedStaff, facts.Education));
+            }
+
+            AddTransit(NearbyTransit.Bus);
+            AddTransit(NearbyTransit.Metro);
+            AddTransit(NearbyTransit.PassengerRail);
+
+            void AddTransit(NearbyTransit mode)
+            {
+                if ((facts.Stops & mode) != 0)
+                    Add(UiText.InspectionTransitService(mode, (facts.ActiveService & mode) != 0,
+                        residential, (facts.DirectServiceToJobs & mode) != 0));
+            }
+
+            void Add(string text) => body.Append(FactLine(text)).Append('\n');
         }
 
         // Problems read red, healthy states green, everything else stays neutral.

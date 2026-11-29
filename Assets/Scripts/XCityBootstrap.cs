@@ -1572,7 +1572,7 @@ namespace XCity
             if (_skyMat != null) Destroy(_skyMat);
         }
 
-        private string GetInspectionHint()
+        private string GetInspectionHint(bool hideGrowthStatus = false)
         {
             if (!_inspectedCell.HasValue)
             {
@@ -1670,11 +1670,7 @@ namespace XCity
             if (cell.Model == BuildingModel.WaterPump && _city.PumpOnPollutedWater(point.x, point.y))
                 label += " · Mất nước sạch: nguồn bị ô nhiễm";
             if (type == CellType.Residential || type == CellType.Commercial)
-            {
                 label += " · " + UiText.LandValueFact(_city.GetLandValue(point.x, point.y));
-                if (_city.LandValueBlocksGrowth(point.x, point.y))
-                    label += " · " + UiText.NeedsLandValue(BuildingCatalog.MinLandValue(BuildingCatalog.DensityOf(cell.Model)));
-            }
             if (type == CellType.Road)
                 label += $" · {UiText.TrafficLoad(_city.GetTrafficLoad(point.x, point.y))}";
             if (cell.Model == BuildingModel.WaterPump || cell.Model == BuildingModel.SewagePlant)
@@ -1709,18 +1705,15 @@ namespace XCity
             if (type == CellType.Residential && cell.Level > 0)
                 label += " · " + UiText.HomeAgesFact(_city.HomeAges(point.x, point.y)) +
                     " · " + UiText.HomeEducationFact(_city.EducationAt(point.x, point.y));
-            if (CitySimulation.IsOffice(cell.Model) && (cell.Level == 0 ? _city.OfficeDemand == 0 :
-                _city.QualificationFill(cell.Model, cell.Type) < 100))
-                label += " · " + UiText.OfficeNeedsGraduates;
             if (_city.NeedsCargoDelivery(point.x, point.y)) label += " · " + UiText.MissingCargo;
             if (_city.CannotShipCargo(point.x, point.y)) label += " · " + UiText.CannotShipCargo;
+            if (hideGrowthStatus && status != ZoneStatus.Developed) return label;
             return status switch
             {
+                ZoneStatus.WaitingForDevelopment => label + " · " + UiText.InspectionAwaitingDevelopment,
                 ZoneStatus.NeedsRoad => label + " · Cần đường liền kề",
                 ZoneStatus.NeedsWater => label + " · " + UiText.PlannedZoneNeedsWater,
                 ZoneStatus.UnderConstruction => label + " · " + UiText.PlannedZoneBuilding,
-                ZoneStatus.WaitingForDevelopment => label + (ZoneDemand(type) > 0
-                    ? " · Đang chờ phát triển" : " · Chưa có nhu cầu"),
                 ZoneStatus.DevelopedWithoutRoad => label + " · Mất kết nối đường",
                 ZoneStatus.NeedsPower or ZoneStatus.DevelopedWithoutPower => label + " · Thiếu điện",
                 ZoneStatus.Developed => label + (BuildingCatalog.IsPublicService(type) ? " · Đang hoạt động" : " · Đã phát triển"),
@@ -1732,14 +1725,6 @@ namespace XCity
         }
 
         private string _lastHudText;
-
-        private int ZoneDemand(CellType type) => type switch
-        {
-            CellType.Residential => _city.ResidentialDemand,
-            CellType.Commercial => _city.CommercialDemand,
-            CellType.Industrial => _city.IndustrialDemand,
-            _ => 1
-        };
 
         private static string DescribeCoverage(ServiceCoverage coverage)
         {
