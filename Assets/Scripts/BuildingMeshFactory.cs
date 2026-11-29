@@ -255,20 +255,50 @@ namespace XCity
             switch (cell.Model)
             {
                 case BuildingModel.MetroStation:
-                    var tile = new Color32(155, 142, 181, 255);
-                    var canopy = new Color32(115, 75, 180, 255);
-                    var stair = new Color32(53, 48, 66, 255);
-                    b.AddBox(new Vector3(0f, 0.09f, 0f), new Vector3(2.75f, 0.18f, 2.85f), tile, tile);
-                    b.AddBox(new Vector3(0f, 0.28f, -0.12f), new Vector3(1.75f, 0.12f, 1.90f), stair, stair);
-                    for (int i = 0; i < 5; i++)
-                        b.AddBox(new Vector3(0f, 0.34f + i * 0.035f, -0.79f + i * 0.33f),
-                            new Vector3(1.63f, 0.07f, 0.34f), tile, tile);
-                    b.AddBox(new Vector3(-1.02f, 0.58f, -0.39f), new Vector3(0.15f, 0.84f, 1.81f), stair, stair);
-                    b.AddBox(new Vector3(1.02f, 0.58f, -0.39f), new Vector3(0.15f, 0.84f, 1.81f), stair, stair);
-                    b.AddBox(new Vector3(0f, 1.13f, -0.45f), new Vector3(2.30f, 0.17f, 1.81f), canopy, canopy);
-                    b.AddBox(new Vector3(1.24f, 0.73f, 0.94f), new Vector3(0.10f, 1.30f, 0.10f), stair, stair);
-                    b.AddBox(new Vector3(1.24f, 1.20f, 0.94f), new Vector3(0.42f, 0.34f, 0.13f), canopy, canopy);
+                {
+                    // Modern metro entrance: granite plaza, a stair well walled in stone with glass rails,
+                    // a glass canopy on slim posts, and a lit "M" totem by the street.
+                    var granite = new Color32(196, 192, 184, 255);
+                    var stone = new Color32(124, 120, 128, 255);
+                    var well = new Color32(34, 34, 42, 255);
+                    var step = new Color32(150, 146, 152, 255);
+                    var glass = new Color32(150, 196, 214, 255);
+                    var steel = new Color32(58, 62, 72, 255);
+                    var brand = new Color32(214, 38, 52, 3); // alpha < 0.025: the sign glows day and night
+                    var white = new Color32(250, 250, 246, 3);
+
+                    b.AddBox(new Vector3(0f, 0.07f, 0f), new Vector3(2.75f, 0.06f, 2.85f), granite, granite);
+                    // Stair well: dark floor, side and back walls, glass rails on top.
+                    b.AddBox(new Vector3(0f, 0.11f, -0.30f), new Vector3(1.70f, 0.02f, 1.90f), well, well);
+                    b.AddBox(new Vector3(-0.92f, 0.33f, -0.30f), new Vector3(0.14f, 0.46f, 1.90f), stone, stone);
+                    b.AddBox(new Vector3(0.92f, 0.33f, -0.30f), new Vector3(0.14f, 0.46f, 1.90f), stone, stone);
+                    b.AddBox(new Vector3(0f, 0.33f, -1.22f), new Vector3(1.98f, 0.46f, 0.12f), stone, stone);
+                    b.AddBox(new Vector3(-0.92f, 0.70f, -0.30f), new Vector3(0.04f, 0.28f, 1.90f), glass, glass);
+                    b.AddBox(new Vector3(0.92f, 0.70f, -0.30f), new Vector3(0.04f, 0.28f, 1.90f), glass, glass);
+                    // Steps go down from the plaza at the front toward the back of the well.
+                    for (int i = 0; i < 6; i++)
+                    {
+                        float top = 0.40f - i * 0.05f;
+                        b.AddBox(new Vector3(0f, top * 0.5f + 0.05f, 0.42f - i * 0.26f),
+                            new Vector3(1.66f, top - 0.10f, 0.26f), step, step);
+                    }
+                    b.AddBox(new Vector3(0f, 0.14f, -1.02f), new Vector3(1.66f, 0.06f, 0.30f), well, well); // landing into the dark
+                    // Glass canopy on four slim posts.
+                    foreach (float px in new[] { -0.92f, 0.92f })
+                    foreach (float pz in new[] { -1.15f, 0.45f })
+                        b.AddBox(new Vector3(px, 0.92f, pz), new Vector3(0.06f, 1.10f, 0.06f), steel, steel);
+                    b.AddBox(new Vector3(0f, 1.50f, -0.35f), new Vector3(2.16f, 0.05f, 1.86f), glass, glass);
+                    b.AddBox(new Vector3(0f, 1.47f, 0.56f), new Vector3(2.16f, 0.07f, 0.06f), steel, steel);
+                    b.AddBox(new Vector3(0f, 1.47f, -1.26f), new Vector3(2.16f, 0.07f, 0.06f), steel, steel);
+                    // Metro totem at the street corner: dark pole, lit red sign crossed by a white bar.
+                    b.AddBox(new Vector3(1.18f, 0.80f, 1.02f), new Vector3(0.08f, 1.40f, 0.08f), steel, steel);
+                    b.AddBox(new Vector3(1.18f, 1.58f, 1.02f), new Vector3(0.40f, 0.40f, 0.10f), brand, brand);
+                    b.AddBox(new Vector3(1.18f, 1.58f, 1.02f), new Vector3(0.52f, 0.09f, 0.12f), white, white);
+                    // Benches either side of the entrance.
+                    AddParkBench(b, -1.05f, 1.05f, stone);
+                    AddParkBench(b, 0.10f, 1.10f, stone);
                     break;
+                }
                 case BuildingModel.BusStop:
                     var shelter = new Color32(42, 125, 137, 255);
                     var metal = new Color32(66, 80, 91, 255);
