@@ -129,7 +129,7 @@ namespace XCity.Tests
             Assert.True(city.TryBuildRoad(new[] { (x, z), (x, z + 1) }, RoadType.Pedestrian));
             var options = new JsonSerializerOptions { IncludeFields = true };
             var snapshot = JsonSerializer.Deserialize<CitySnapshot>(JsonSerializer.Serialize(city.CreateSnapshot(), options), options);
-            Assert.Equal(25, snapshot.schemaVersion);
+            Assert.Equal(CitySimulation.CurrentSchemaVersion, snapshot.schemaVersion);
             Assert.True(CitySimulation.TryRestore(snapshot, out var loaded));
             Assert.Equal(RoadConnections.East, loaded.AvenueTwin(x, z));
             Assert.Equal(RoadType.Pedestrian, loaded.GetCell(x + 1, z).RoadType);
