@@ -923,7 +923,7 @@ namespace XCity
                     Rect(mesh, left, wideFrom + length * 0.12f, right, wideFrom + length * 0.38f, PaintY, LanePaint);
                     Rect(mesh, left, wideFrom + length * 0.62f, right, wideFrom + length * 0.88f, PaintY, LanePaint);
                 }
-                else Rect(mesh, left, wideFrom, right, wideTo, PaintY, LanePaint);
+                else Rect(mesh, left, from, right, to, PaintY, LanePaint); // through the taper, to meet the slope's line
                 if (back) Rect(mesh, -_cellSize * 0.006f, -half * 0.88f, _cellSize * 0.006f, -half * 0.28f, PaintY, Paint);
                 if (forward) Rect(mesh, -_cellSize * 0.006f, half * 0.28f, _cellSize * 0.006f, half * 0.88f, PaintY, Paint);
             }
@@ -1008,8 +1008,9 @@ namespace XCity
                                 RoadConnections.South => Vector3.back,
                                 _ => Vector3.forward
                             };
-                            float median = Vector3.Dot(across, toTwin) * 0.47f;
-                            if (straight) Strip(0f, 0.5f, median, 0.012f, LanePaint);
+                            // Same offset and width as the flat seam line, so the double yellow carries on downhill.
+                            float median = Vector3.Dot(across, toTwin) * 0.4825f;
+                            if (straight) Strip(0f, 0.5f, median, 0.0055f, LanePaint);
                             Strip(start + 0.1f, 0.4f, 0f, 0.009f, Paint);
                         }
                         else

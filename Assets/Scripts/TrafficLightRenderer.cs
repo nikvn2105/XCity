@@ -18,9 +18,10 @@ namespace XCity
         private int _revision = -1, _terrain = -1;
 
         private static readonly Color32 Pole = new Color32(54, 63, 69, 255);
+        // Alpha 3 (< 0.025) makes XCity/VertexColor treat the lit lens as always emissive.
         private static readonly Color32[] Lit =
         {
-            new Color32(255, 58, 45, 255), new Color32(255, 188, 50, 255), new Color32(77, 246, 125, 255)
+            new Color32(255, 58, 45, 3), new Color32(255, 188, 50, 3), new Color32(77, 246, 125, 3)
         };
         private static readonly Color32[] Unlit =
         {
@@ -89,7 +90,7 @@ namespace XCity
                     if (_glow != null)
                     {
                         Color32 tint = Lit[color];
-                        tint.a = 115;
+                        tint.a = 255;
                         int glowStart = head.GlowVertex + color * 24;
                         for (int triangle = 0; triangle < 8; triangle++)
                             _halos.SetVertexColor(glowStart + triangle * 3, 1, color == lamp ? tint : NoGlow);
@@ -164,7 +165,7 @@ namespace XCity
 
         private void Halo(Vector3 center, Vector3 side)
         {
-            Vector3 h = side * 0.15f, v = Vector3.up * 0.15f;
+            Vector3 h = side * 0.22f, v = Vector3.up * 0.22f;
             Vector3 outward = Vector3.Cross(side, v);
             _halos.AddTriangle(center, center - h - v, center - h + v, outward, NoGlow);
             _halos.AddTriangle(center, center - h + v, center + h + v, outward, NoGlow);
