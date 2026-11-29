@@ -24,6 +24,7 @@ namespace XCity
         {
             Debug.Log("XCITY_PREVIEW_START");
             Directory.CreateDirectory(_previewOutput);
+            VerifyBuildingVarietyMeshes();
 
             _weatherPreview = WeatherKind.Sunny;
             SyncWeatherAndClock();
@@ -59,7 +60,11 @@ namespace XCity
                 ("night", new Vector3(78f, 1.2f, 44f), 28f, 34f, 200f),
                 ("weather-rain-night", new Vector3(50f, 0.8f, 38f), 15f, 25f, 0f),
                 ("weather-clouds", new Vector3(50f, 2.8f, 38f), 19f, 16f, 0f),
-                ("weather-mist", new Vector3(50f, 1f, 38f), 25f, 24f, 0f)
+                ("weather-mist", new Vector3(50f, 1f, 38f), 25f, 24f, 0f),
+                ("variety-residential", new Vector3(40f, .8f, 55f), 27f, 43f, 38f),
+                ("variety-commercial", new Vector3(84f, 1.2f, 16f), 30f, 43f, 218f),
+                ("variety-industry", new Vector3(34f, .3f, 94f), 30f, 41f, 135f),
+                ("variety-factory-roof", FactoryRoofPreviewTarget(), 12f, 43f, 135f)
             };
 
             const int width = 1280;
@@ -127,6 +132,52 @@ namespace XCity
             Application.Quit();
             yield break;
         }
+        private Vector3 FactoryRoofPreviewTarget()
+        {
+            int origin = CitySimulation.LegacyOffset;
+            int bestDistance = int.MaxValue;
+            Vector3 target = new Vector3(34f, .3f, 94f);
+            for (int x = 4; x <= 13; x++)
+            for (int z = 19; z <= 28; z++)
+            {
+                int worldX = origin + x, worldZ = origin + z;
+                CityCell cell = _city.GetCell(worldX, worldZ);
+                if (cell.Type != CellType.Industrial || _construction.IsSiteActive(worldX, worldZ) ||
+                    BuildingChunkRenderer.PickZonedStyle(_city, worldX, worldZ, cell) != (int)ZonedIndustrialStyle.PitchedRoofPlant)
+                    continue;
+                int distance = (x - 8) * (x - 8) + (z - 23) * (z - 23);
+                if (distance >= bestDistance) continue;
+                bestDistance = distance;
+                target = new Vector3((x + .5f) * CellSize, cell.Height * .5f, (z + .5f) * CellSize);
+            }
+            return target;
+        }
+
+        private void VerifyBuildingVarietyMeshes()
+        {
+            var mesh = new MeshBuilder(buildingSurfaces: true);
+            int maxDetailed = 0, maxOverview = 0;
+            foreach (CellType type in new[] { CellType.Residential, CellType.Commercial, CellType.Industrial })
+            for (int tier = 0; tier < (type == CellType.Industrial ? 1 : 3); tier++)
+            {
+                var density = (Density)tier;
+                var cell = new CityCell { Type = type, Level = tier + 1, Height = 4.5f + tier * 1.3f };
+                int count = BuildingStyleCatalog.Count(type, cell.Model, density);
+                for (int style = 0; style < count; style++)
+                {
+                    mesh.Clear();
+                    BuildingStyleCatalog.Build(mesh, cell, density, style, detailed: true);
+                    maxDetailed = Math.Max(maxDetailed, mesh.TriangleCount);
+                    mesh.Clear();
+                    BuildingStyleCatalog.Build(mesh, cell, density, style, detailed: false);
+                    maxOverview = Math.Max(maxOverview, mesh.TriangleCount);
+                }
+            }
+            string report = $"1x1 triangle maxima: detailed={maxDetailed}, overview={maxOverview}";
+            File.WriteAllText(Path.Combine(_previewOutput, "variety-mesh-budgets.txt"), report);
+            if (maxDetailed > 600 || maxOverview > 60) throw new InvalidOperationException(report);
+        }
+
         // Profile the camera at a fixed viewport. Read back one pixel to wait for each render on headless runners.
         private void MeasureWeatherPreview(int width, int height)
         {
