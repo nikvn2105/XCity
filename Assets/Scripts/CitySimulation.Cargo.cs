@@ -193,7 +193,7 @@ namespace XCity
                 {
                     foreach (int lot in shops)
                     {
-                        if (_filledShops.Contains(lot) || DispatchCargo(state, cost, 1, export: false) == 0) continue;
+                        if (_filledShops.Contains(lot) || DispatchCargo(state, cost, 1, export: false, destinationLot: lot) == 0) continue;
                         _filledShops.Add(lot);
                         _shopsLeft--;
                         if (_pass != 0) _result.CargoStatus[lot] = CargoServed;
@@ -203,7 +203,7 @@ namespace XCity
                 QueueRoadNeighbors(state, cost);
             }
 
-            private int DispatchCargo(int destination, int cost, int requested, bool export)
+            private int DispatchCargo(int destination, int cost, int requested, bool export, int destinationLot = -1)
             {
                 CargoSource source = _cargoSource;
                 int perLot = _imports ? HarborImportCapacity : 1;
@@ -237,8 +237,16 @@ namespace XCity
                         source.Cursor = (source.Cursor / perLot + 1) * perLot;
                     sent += trips;
                     if (!_imports && _pass != 0) _result.CargoStatus[lot] = CargoServed;
+                    bool localHit = false;
+                    var inspection = Inspection;
                     for (int index = road; index != join; index = _localParent[index])
+                    {
                         AddCargoFlow(index, trips, _localParent[index]);
+                        if (inspection != null && index == inspection.Road) localHit = true;
+                    }
+                    if (inspection != null)
+                        ObserveCargo(lot, export ? StateRoad(destination) : destinationLot, road, join, destination,
+                            junction.State, trips, localHit);
                 }
                 if (sent == 0) return 0;
 

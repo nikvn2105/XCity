@@ -29,6 +29,7 @@
     <Compile Include="../../Assets/Scripts/UiText.cs" Link="Simulation/UiText.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.Economy.cs" Link="Simulation/CitySimulation.Economy.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.Traffic.cs" Link="Simulation/CitySimulation.Traffic.cs" />
+    <Compile Include="../../Assets/Scripts/CitySimulation.TrafficInspection.cs" Link="Simulation/CitySimulation.TrafficInspection.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.TrafficLights.cs" Link="Simulation/CitySimulation.TrafficLights.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.RoadEdits.cs" Link="Simulation/CitySimulation.RoadEdits.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.Districts.cs" Link="Simulation/CitySimulation.Districts.cs" />
