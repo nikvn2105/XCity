@@ -106,6 +106,24 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void WideAvenue_FindsItsTwinOnASlope()
+        {
+            var city = new CitySimulation();
+            var (x, z) = Inland();
+            try
+            {
+                Assert.True(city.TryTerraform(new[] { (x, z + 2), (x + 1, z + 2) }, TerrainTool.Raise));
+                Assert.True(WorldTerrain.IsSlope(x, z + 1) && WorldTerrain.IsSlope(x + 1, z + 1));
+                Assert.True(city.TryBuildRoad(new[] { (x, z - 2), (x, z - 1), (x, z), (x, z + 1) }, RoadType.Avenue));
+                Assert.Equal(RoadConnections.East, city.AvenueTwin(x, z + 1));
+                Assert.Equal(RoadConnections.West, city.AvenueTwin(x + 1, z + 1));
+                Assert.Equal(RoadConnections.East, city.AvenueTwin(x, z - 2));
+                Assert.Equal(RoadConnections.None, city.AvenueTwin(x - 1, z));
+            }
+            finally { WorldTerrain.Use(MapSpec.Classic); }
+        }
+
+        [Fact]
         public void WideAvenue_FillsCornerAndRoundTripsWithOrdinaryRoadCells()
         {
             var city = new CitySimulation();

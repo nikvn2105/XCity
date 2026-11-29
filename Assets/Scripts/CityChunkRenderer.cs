@@ -944,7 +944,8 @@ namespace XCity
             if (_infoView || (cell.RoadType != RoadType.OneWay && cell.RoadType != RoadType.Avenue)) return;
             mesh.SetFrame(center, 0);
             TerrainPatch surfacePatch = bridge.HasValue ? default : WorldTerrain.GetSurface(x, z);
-            RoadConnections connections = _city.Roads.GetConnections(x, z);
+            RoadConnections twin = cell.RoadType == RoadType.Avenue ? _city.AvenueTwin(x, z) : RoadConnections.None;
+            RoadConnections connections = _city.Roads.GetConnections(x, z) & ~twin;
             bool straight = connections == (RoadConnections.North | RoadConnections.South) ||
                 connections == (RoadConnections.East | RoadConnections.West);
             for (int d = 0; d < 4; d++)
@@ -964,10 +965,27 @@ namespace XCity
                     float start = straight ? 0f : 0.31f;
                     if (cell.RoadType == RoadType.Avenue)
                     {
-                        // Leave the middle of junctions and sharp bends clear for turning traffic.
-                        if (straight) Strip(0f, 0.5f, 0f, 0.025f, Curb);
-                        Strip(start + 0.035f, 0.46f, 0.195f, 0.009f, Paint);
-                        Strip(start + 0.035f, 0.46f, -0.195f, 0.009f, Paint);
+                        if (twin != RoadConnections.None)
+                        {
+                            // One direction of a sloped pair: lane dashes down the middle, yellow on the median side.
+                            Vector3 toTwin = twin switch
+                            {
+                                RoadConnections.West => Vector3.left,
+                                RoadConnections.East => Vector3.right,
+                                RoadConnections.South => Vector3.back,
+                                _ => Vector3.forward
+                            };
+                            float median = Vector3.Dot(across, toTwin) * 0.47f;
+                            if (straight) Strip(0f, 0.5f, median, 0.012f, LanePaint);
+                            Strip(start + 0.1f, 0.4f, 0f, 0.009f, Paint);
+                        }
+                        else
+                        {
+                            // Leave the middle of junctions and sharp bends clear for turning traffic.
+                            if (straight) Strip(0f, 0.5f, 0f, 0.025f, Curb);
+                            Strip(start + 0.035f, 0.46f, 0.195f, 0.009f, Paint);
+                            Strip(start + 0.035f, 0.46f, -0.195f, 0.009f, Paint);
+                        }
                     }
                     else
                     {
@@ -1046,8 +1064,10 @@ namespace XCity
             float marking = PaintY + (graded ? 0.012f : 0f);
             int turn = 0;
             int degree = 0;
+            // A sloped Avenue's twin side is the median: paved across, no curbs, corners or crosswalks.
+            RoadConnections twin = cell.RoadType == RoadType.Avenue ? _city.AvenueTwin(x, z) : RoadConnections.None;
             foreach (RoadConnections direction in Directions)
-                if ((links & direction) != 0) degree++;
+                if ((links & direction) != 0 && direction != twin) degree++;
 
             Color32 sidewalk = _infoView ? GetInfoGroundColor(cell, x, z) : Paving;
             Color32 roadColor = GetRoadColor(x, z);
@@ -1057,17 +1077,22 @@ namespace XCity
             for (; turn < Directions.Length; turn++)
             {
                 mesh.SetFrame(center, turn);
-                SurfaceRect(lane, lane, half, half, CurbY, sidewalk);
-
                 bool connected = (links & Directions[turn]) != 0;
                 bool rightConnected = (links & Directions[(turn + 1) % 4]) != 0;
+                bool medianCorner = (Directions[turn] == twin && rightConnected) ||
+                    (Directions[(turn + 1) % 4] == twin && connected);
+                if (medianCorner) SurfaceRect(lane, lane, half, half, RoadY, roadColor);
+                else SurfaceRect(lane, lane, half, half, CurbY, sidewalk);
+
                 if (connected)
                 {
                     SurfaceRect(-lane, lane, lane, half, RoadY, roadColor);
-                    CurbFace(lane, lane, lane, half, Vector3.left);
-                    CurbFace(-lane, half, -lane, lane, Vector3.right);
+                    if (Directions[turn] != twin && Directions[(turn + 1) % 4] != twin)
+                        CurbFace(lane, lane, lane, half, Vector3.left);
+                    if (Directions[turn] != twin && Directions[(turn + 3) % 4] != twin)
+                        CurbFace(-lane, half, -lane, lane, Vector3.right);
 
-                    if (degree >= 3)
+                    if (degree >= 3 && Directions[turn] != twin)
                         Crosswalk();
                     else if (cell.RoadType is RoadType.Street or RoadType.Boulevard)
                         SurfaceRect(-0.044f, shoulder - 0.17f, 0.044f, shoulder + 0.17f, marking, LanePaint);
