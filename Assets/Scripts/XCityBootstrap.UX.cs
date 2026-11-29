@@ -283,6 +283,7 @@ namespace XCity
         private void LateUpdateUX(float simDt)
         {
             _overlays?.Update();
+            UpdateDistrictLabels();
             _dirtyWater?.Update();
             _emergencies?.Update(simDt);
 

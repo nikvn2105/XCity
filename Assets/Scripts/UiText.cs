@@ -3,6 +3,34 @@ namespace XCity
     // Every player-facing string lives here, so an English table can be added later (roadmap phase 8).
     public static class UiText
     {
+        public const string District = "Quận";
+        public const string DistrictNew = "Quận mới";
+        public const string DistrictSaveName = "Lưu tên";
+        public static string DistrictColorIndex(int index) => $"Màu {index}";
+        public const string DistrictRename = "Đổi tên";
+        public const string DistrictChangeColor = "Đổi màu";
+        public const string DistrictDelete = "Xóa quận";
+        public const string DistrictEraser = "Tẩy";
+        public const string DistrictPaint = "Tô";
+        public const string DistrictHint = "Chọn một quận, rồi kéo để tô hoặc tẩy";
+        public const string DistrictNameInvalid = "Nhập tên quận hợp lệ";
+        public const string DistrictBrush = "Cỡ cọ";
+        public const string DistrictUnassigned = "Không thuộc quận nào";
+        public const string DistrictWater = "Ô nước";
+        public static string DistrictFact(string name) => $"Quận: {name}";
+        public static string DistrictLandCells(int count) => $"{count:N0} ô đất";
+        public static string DistrictDeleteConfirm(string name) => $"Xóa {name} và bỏ quận khỏi tất cả các ô?";
+        public static string DistrictBrushSize(int size) => $"{size} ô";
+        internal static readonly string[] DistrictNames =
+        {
+            "Quận Bình Hòa", "Quận Tân Lương", "Quận Vĩnh Sơn", "Quận Minh Phát",
+            "Quận Thanh Phong", "Quận Trường An", "Quận Nam Hải", "Quận Tây Bích",
+            "Quận Đông Phú", "Quận Hòa Trung", "Quận Xuân Lộc", "Quận Phú Vinh",
+            "Phường An Phú", "Phường Tân Định", "Phường Bình An", "Phường Phú Thuận",
+            "Phường Long Bình", "Phường Hiệp Bình", "Phường Bình Trưng", "Phường Thảo Điền",
+            "Phường Linh Đông", "Phường Hòa Thạnh", "Phường Kim Long", "Phường Tân Phong"
+        };
+
         public const string Terraform = "Địa hình";
         public const string RaiseTerrain = "Nâng";
         public const string LowerTerrain = "Hạ";
