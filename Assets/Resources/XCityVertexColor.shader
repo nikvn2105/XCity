@@ -15,16 +15,37 @@ Shader "XCity/VertexColor"
         float _XCityTime;
         float _XCityNight;
         float _XCityInfoView;
+        float _XCityQuality;
 
         struct Input
         {
             float4 color : COLOR;
             float3 worldPos;
-            #if defined(XCITY_ARCHITECTURE)
             float3 worldNormal;
+            #if defined(XCITY_ARCHITECTURE)
             float surfaceType;
             #endif
         };
+
+        // Sin-less procedural hash (fast on Apple A13 Metal, no trig ALU).
+        inline float Hash21(float2 p)
+        {
+            p = frac(p * float2(0.1031, 0.1030));
+            p += dot(p, p.yx + 33.33);
+            return frac((p.x + p.y) * p.x);
+        }
+
+        inline float ValueNoise2D(float2 p)
+        {
+            float2 i = floor(p);
+            float2 f = frac(p);
+            f = f * f * (3.0 - 2.0 * f);
+            float a = Hash21(i);
+            float b = Hash21(i + float2(1.0, 0.0));
+            float c = Hash21(i + float2(0.0, 1.0));
+            float d = Hash21(i + float2(1.0, 1.0));
+            return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+        }
 
         void vert(inout appdata_full v, out Input data)
         {
@@ -43,6 +64,74 @@ Shader "XCity/VertexColor"
                 v.vertex.xyz += mul((float3x3)unity_WorldToObject, worldOffset);
             }
         }
+
+        #if !defined(XCITY_ARCHITECTURE)
+        fixed3 TerrainFinish(Input surface, fixed3 albedo)
+        {
+            // Quality 0 (Low): all new terrain effects strictly OFF.
+            if (_XCityQuality < 0.5) return albedo;
+
+            // Only affect static terrain (a >= 0.995), never lights (a < 0.025) or swaying trees (0.05..0.995).
+            float isTerrain = step(0.995, surface.color.a);
+
+            // Detect grass strictly by dominant green channel (leaves asphalt, sidewalks, white/yellow lane paint untouched).
+            float greenExcess = albedo.g - max(albedo.r, albedo.b);
+            float grassMask = smoothstep(0.035, 0.11, greenExcess) * isTerrain * (1.0 - _XCityInfoView);
+            if (grassMask < 0.001) return albedo;
+
+            float3 pos = surface.worldPos;
+            float3 n = normalize(surface.worldNormal);
+
+            // Non-grid-aligned rotated coordinates so blotches never repeat on 1-unit map tiles.
+            float2 rotMacro = float2(pos.x * 0.80 - pos.z * 0.60, pos.x * 0.60 + pos.z * 0.80) * 0.085;
+            float macroN = ValueNoise2D(rotMacro);
+
+            // Quality 1 (Medium): 1 macro meadow blotch layer + basic slope earth/rock transition.
+            float grassVar = (macroN - 0.5) * 0.16;
+            fixed3 warmPatch = albedo * fixed3(1.10, 1.04, 0.84);
+            fixed3 deepPatch = albedo * fixed3(0.84, 0.96, 0.88);
+            fixed3 grassCol = lerp(deepPatch, warmPatch, smoothstep(0.28, 0.74, macroN));
+            grassCol = lerp(albedo, grassCol, 0.58) * (1.0 + grassVar * 0.35);
+
+            // Quality 2–3 (High / Ultra): 2nd fine organic grass layer (rotated differently to break any pattern).
+            if (_XCityQuality >= 1.5)
+            {
+                float2 rotMicro = float2(pos.x * 0.39 + pos.z * 0.92, -pos.x * 0.92 + pos.z * 0.39) * 0.41;
+                float microN = ValueNoise2D(rotMicro);
+                float tuft = (microN - 0.5) * 0.14;
+                grassCol *= (1.0 + tuft);
+
+                // Ultra (3): subtle sun-dappled meadow tint contrast.
+                if (_XCityQuality >= 2.5)
+                {
+                    float sunDapple = smoothstep(0.58, 0.86, macroN * 0.65 + microN * 0.35);
+                    grassCol = lerp(grassCol, grassCol * fixed3(1.08, 1.05, 0.90), sunDapple * 0.35);
+                }
+            }
+
+            // Slope detection from worldNormal.y -> warm earth on gentle slopes, cool slate rock on steep cliffs.
+            float slope = 1.0 - saturate(n.y);
+            float earthMask = smoothstep(0.08, 0.28, slope);
+            float rockMask = smoothstep(0.24, 0.52, slope);
+
+            fixed3 earthCol = fixed3(0.47, 0.39, 0.29);
+            fixed3 rockCol = fixed3(0.43, 0.44, 0.46);
+
+            // Quality 2–3: subtle horizontal geological strata bands along height on slopes.
+            if (_XCityQuality >= 1.5 && earthMask > 0.01)
+            {
+                float strata = sin(pos.y * 5.2 + macroN * 2.6) * 0.5 + 0.5;
+                float bandShade = lerp(0.88, 1.10, strata);
+                earthCol *= bandShade;
+                rockCol *= lerp(0.86, 1.12, strata);
+            }
+
+            fixed3 finalTerrain = lerp(grassCol, earthCol, earthMask * 0.78);
+            finalTerrain = lerp(finalTerrain, rockCol, rockMask * 0.88);
+
+            return lerp(albedo, finalTerrain, grassMask);
+        }
+        #endif
 
         #if defined(XCITY_ARCHITECTURE)
         // Let grout and roof seams disappear when a course projects to less than a pixel.
@@ -63,8 +152,9 @@ Shader "XCity/VertexColor"
             float hAboveGround = max(0.0, position.y - 0.14);
             float2 tileLocal = frac(position.xz * 0.25) * 4.0 - 2.0;
             float wallMask = 1.0 - saturate(abs(normal.y));
+            float baseAOStrength = _XCityQuality >= 0.5 ? 0.34 : 0.30;
             float groundAO = 1.0
-                - 0.30 * (1.0 - smoothstep(0.0, 0.32, hAboveGround))
+                - baseAOStrength * (1.0 - smoothstep(0.0, 0.30, hAboveGround))
                 - 0.12 * (1.0 - smoothstep(0.0, 1.35, hAboveGround));
             float outward = dot(normal.xz, tileLocal);
             float innerCornerAO = lerp(0.78, 1.0, smoothstep(-0.30, 0.95, outward));
@@ -73,7 +163,16 @@ Shader "XCity/VertexColor"
                 * (1.0 - smoothstep(0.02, 0.18, hAboveGround));
             float podiumCreaseAO = 1.0 - 0.16 * (1.0 - smoothstep(0.60, 1.25, footprintDist))
                 * smoothstep(0.20, 0.60, hAboveGround) * (1.0 - smoothstep(3.8, 4.6, hAboveGround));
-            albedo *= lerp(lotContactAO * podiumCreaseAO, groundAO * innerCornerAO, wallMask);
+
+            // Quality 1+: gentle directional wall-facing grounding so elevated hillside buildings also feel anchored.
+            float hillWallShade = 1.0;
+            if (_XCityQuality >= 0.5)
+            {
+                float hemi = saturate(normal.y * 0.5 + 0.5);
+                hillWallShade = lerp(0.92, 1.0, hemi);
+            }
+
+            albedo *= lerp(lotContactAO * podiumCreaseAO, groundAO * innerCornerAO * hillWallShade, wallMask);
 
             float wallU = abs(normal.x) > abs(normal.z) ? position.z : position.x;
             float row = position.y * 7.8;
@@ -100,8 +199,19 @@ Shader "XCity/VertexColor"
                 float seam = Joint(roofRow, roofFootprint, 0.035);
                 float join = Joint(roofColumn * 0.5 + floor(roofRow) * 0.5, roofFootprint * 0.5, 0.018);
                 float tile = frac(roofRow);
-                return albedo * (1.0 - max(seam, join) * 0.21 + tile * 0.055 *
+                fixed3 roofCol = albedo * (1.0 - max(seam, join) * 0.21 + tile * 0.055 *
                     (1.0 - smoothstep(0.12, 0.55, roofFootprint)));
+
+                // Quality 2–3: subtle per-building roof color variation (consistent per 4-unit lot).
+                if (_XCityQuality >= 1.5)
+                {
+                    float2 lotId = floor(position.xz * 0.25);
+                    float rHash = Hash21(lotId + 7.13);
+                    float rTemp = Hash21(lotId * 1.37 + 19.7);
+                    fixed3 roofTint = lerp(fixed3(0.93, 0.96, 1.03), fixed3(1.06, 0.98, 0.92), rTemp);
+                    roofCol *= roofTint * lerp(0.92, 1.07, rHash);
+                }
+                return roofCol;
             }
 
             float3 view = normalize(_WorldSpaceCameraPos.xyz - position);
@@ -123,6 +233,8 @@ Shader "XCity/VertexColor"
             albedo = BuildingFinish(IN, albedo);
             // Info views: pale grey buildings so the overlay colours read clearly.
             albedo = lerp(albedo, fixed3(0.80, 0.82, 0.85), _XCityInfoView * 0.85);
+            #else
+            albedo = TerrainFinish(IN, albedo);
             #endif
 
             fixed3 emission = fixed3(0, 0, 0);
@@ -139,9 +251,31 @@ Shader "XCity/VertexColor"
             {
                 float3 room = floor(IN.worldPos * float3(1.55, 1.28, 1.55));
                 float h = frac(sin(dot(room, float3(12.9898, 78.233, 37.719))) * 43758.5453);
-                float lit = step(0.30, h) * smoothstep(0.05 + h * 0.35, 0.50 + h * 0.35, _XCityNight);
-                fixed3 winColor = lerp(fixed3(1.0, 0.78, 0.44), fixed3(0.76, 0.91, 1.0), step(0.78, h));
-                emission += winColor * (lit * 0.96);
+
+                if (_XCityQuality < 0.5)
+                {
+                    float lit = step(0.30, h) * smoothstep(0.05 + h * 0.35, 0.50 + h * 0.35, _XCityNight);
+                    fixed3 winColor = lerp(fixed3(1.0, 0.78, 0.44), fixed3(0.76, 0.91, 1.0), step(0.78, h));
+                    emission += winColor * (lit * 0.96);
+                }
+                else
+                {
+                    // Static per-building & per-room hash (no time dependency -> zero flickering).
+                    float bldgSeed = Hash21(floor(IN.worldPos.xz * 0.25) + 3.7);
+                    float roomTint = Hash21(room.xz + room.y * 13.7);
+                    float threshold = lerp(0.28, 0.52, bldgSeed);
+                    float lit = step(threshold, h) * smoothstep(0.04 + h * 0.32, 0.46 + h * 0.32, _XCityNight);
+
+                    // Diverse window palette: warm amber (homes), soft warm-white, cool blue-white (offices).
+                    fixed3 warmAmber = fixed3(1.0, 0.71, 0.34);
+                    fixed3 softWhite = fixed3(1.0, 0.90, 0.72);
+                    fixed3 coolWhite = fixed3(0.72, 0.89, 1.0);
+                    fixed3 winColor = lerp(warmAmber, softWhite, smoothstep(0.25, 0.62, roomTint));
+                    winColor = lerp(winColor, coolWhite, step(0.76, frac(roomTint + bldgSeed * 0.45)));
+
+                    float intensity = lerp(0.68, 1.14, frac(h * 11.3));
+                    emission += winColor * (lit * intensity);
+                }
             }
             #endif
 
