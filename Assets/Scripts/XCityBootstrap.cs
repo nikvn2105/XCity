@@ -199,6 +199,9 @@ namespace XCity
             _construction = new ConstructionSystem(_city, _buildingRenderer, CellSize, _vertexColorMat, transform);
             _industrialSmoke = new IndustrialSmokeSystem(_city, _construction, CellSize, _vertexColorMat, transform);
             _vehicles = new VehicleSystem(_city, CellSize, _vertexColorMat, transform);
+            _vehicles.SetNightParking(NightParkingEnabled);
+            _buildingRenderer.HasOvernightCars = _vehicles.HasOvernightCars;
+            _vehicles.NightLotOccupancyChanged += _buildingRenderer.RefreshParkingLot;
             _helicopters = new HelicopterSystem(_city, CellSize, _vertexColorMat, transform);
             _watercraft = new WatercraftSystem(_city, CellSize, _vertexColorMat, transform);
             _citizens = new CitizenSystem(_city, CellSize, _vertexColorMat, transform);
@@ -1441,10 +1444,13 @@ namespace XCity
             bool visible = _chunkScheduler.ShowEffects;
             float simDt = Time.deltaTime * _simSpeed;
             _construction.Update(simDt, visible, LocalView);
+            _dayNight.SyncClock(GameDays);
+            _vehicles.SyncClock(_dayNight.ClockMinutes);
+            _citizens.SyncClock(_dayNight.ClockMinutes);
+            _buildingRenderer.SetDaytimeParking(_vehicles.ShowDaytimeParking);
             _buildingRenderer.RebuildDirtyChunks(1);
             _cityRenderer.UpdateFades(fadeDt, fadeDuration);
             _buildingRenderer.UpdateFades(fadeDt, fadeDuration);
-            _dayNight?.SyncClock(GameDays);
 
             if (!visible)
             {

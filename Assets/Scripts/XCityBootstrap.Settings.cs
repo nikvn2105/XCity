@@ -11,6 +11,7 @@ namespace XCity
         private static readonly int[] FrameRates = { 30, 60, 120 };
         private const string GraphicsKey = "xcity.graphics";
         private const string FrameRateKey = "xcity.fps";
+        private const string NightParkingKey = "xcity.nightparking";
         private const string FpsCounterKey = "xcity.fpscounter";
         private const float FpsSampleSeconds = 0.5f;
         private const int DefaultGraphics = 2;
@@ -24,6 +25,9 @@ namespace XCity
         private readonly Image[] _frameRateButtons = new Image[FrameRates.Length];
 
         private Button _fpsCounterButton;
+        private Button _nightParkingButton;
+        private bool _nightParkingSetting = true;
+        private bool NightParkingEnabled => _nightParkingSetting && _graphicsLevel > 0;
         private Text _fpsText;
         private float _fpsWindow;
         private int _fpsFrames;
@@ -36,6 +40,7 @@ namespace XCity
             if (_previewOutput == null)
             {
                 _graphicsLevel = Mathf.Clamp(PlayerPrefs.GetInt(GraphicsKey, DefaultGraphics), 0, GraphicsLabels.Length - 1);
+                _nightParkingSetting = PlayerPrefs.GetInt(NightParkingKey, 1) != 0;
                 int saved = PlayerPrefs.GetInt(FrameRateKey, DefaultFrameRate);
                 _frameRate = Array.IndexOf(FrameRates, saved) >= 0 ? saved : DefaultFrameRate;
             }
@@ -66,6 +71,7 @@ namespace XCity
             QualitySettings.antiAliasing = msaa;
             Shader.SetGlobalFloat("_XCityQuality", _graphicsLevel);
             ApplyPostProcessing(_graphicsLevel);
+            _vehicles?.SetNightParking(NightParkingEnabled);
             UpdateAtmosphereRanges();
 
             // Rendering fewer pixels is the biggest GPU saving on a 2796x1290 panel. Preview captures keep their size.
@@ -145,6 +151,10 @@ namespace XCity
             _fpsCounterButton = CreateHudButton(_settingsPanel.transform, font, "", "FpsCounter");
             KeepTall(_fpsCounterButton.transform);
             _fpsCounterButton.onClick.AddListener(() => SetFpsCounter(_fpsText == null || !_fpsText.gameObject.activeSelf));
+
+            _nightParkingButton = CreateHudButton(_settingsPanel.transform, font, "", "NightParking");
+            KeepTall(_nightParkingButton.transform);
+            _nightParkingButton.onClick.AddListener(ToggleNightParking);
 
             BuildCrashLogRow(AddSettingsRow());
 
@@ -226,6 +236,15 @@ namespace XCity
             _fpsWorst = 0f;
         }
 
+        private void ToggleNightParking()
+        {
+            _nightParkingSetting = !_nightParkingSetting;
+            PlayerPrefs.SetInt(NightParkingKey, _nightParkingSetting ? 1 : 0);
+            PlayerPrefs.Save();
+            _vehicles?.SetNightParking(NightParkingEnabled);
+            RefreshSettingsButtons();
+        }
+
         private void RefreshSettingsButtons()
         {
             var active = UiTheme.Active;
@@ -234,6 +253,13 @@ namespace XCity
                 if (_graphicsButtons[i] != null) _graphicsButtons[i].color = i == _graphicsLevel ? active : idle;
             for (int i = 0; i < _frameRateButtons.Length; i++)
                 if (_frameRateButtons[i] != null) _frameRateButtons[i].color = FrameRates[i] == _frameRate ? active : idle;
+            if (_nightParkingButton != null)
+            {
+                _nightParkingButton.interactable = _graphicsLevel > 0;
+                _nightParkingButton.GetComponentInChildren<Text>().text = _graphicsLevel == 0 ? UiText.NightParkingLow :
+                    NightParkingEnabled ? UiText.NightParkingOn : UiText.NightParkingOff;
+                _nightParkingButton.image.color = NightParkingEnabled ? active : idle;
+            }
             if (_fpsCounterButton != null)
             {
                 bool on = _fpsText != null && _fpsText.gameObject.activeSelf;

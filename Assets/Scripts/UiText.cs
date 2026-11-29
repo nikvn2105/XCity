@@ -15,6 +15,10 @@ namespace XCity
             _ => ""
         };
 
+        public const string NightParkingOn = "Xe đỗ ban đêm: Bật";
+        public const string NightParkingOff = "Xe đỗ ban đêm: Tắt";
+        public const string NightParkingLow = "Xe đỗ ban đêm: Tắt ở đồ họa Thấp";
+
         public const string Statistics = "Thống kê";
         public const string StatsMissing = "—";
         public const string StatsNoDistricts = "Chưa có quận";

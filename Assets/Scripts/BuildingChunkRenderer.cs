@@ -200,14 +200,33 @@ namespace XCity
         }
 
         private int _parkingTrafficVersion = -1;
+        private bool _daytimeParking = true;
+        internal Func<int, int, bool> HasOvernightCars { private get; set; }
+
+        internal void RefreshParkingLot(int x, int z)
+        {
+            if (_daytimeParking) AddChunk(x, z);
+        }
+
+        internal void SetDaytimeParking(bool visible)
+        {
+            if (_daytimeParking == visible) return;
+            _daytimeParking = visible;
+            DirtyParkingLots();
+        }
+
+        private void DirtyParkingLots()
+        {
+            foreach (int index in _city.ParkingLots)
+                AddChunk(index / CitySimulation.GridSize, index % CitySimulation.GridSize);
+        }
 
         public void RebuildDirtyChunks(int budget)
         {
             if (_parkingTrafficVersion != _city.TrafficVersion)
             {
                 _parkingTrafficVersion = _city.TrafficVersion;
-                foreach (int index in _city.ParkingLots)
-                    AddChunk(index / CitySimulation.GridSize, index % CitySimulation.GridSize);
+                if (_daytimeParking) DirtyParkingLots();
             }
             SyncWaitingZones();
             while (_dirty.Count > 0 && budget > 0)
@@ -291,7 +310,9 @@ namespace XCity
                         int firstVertex = meshBuilder.VertexCount;
                         if (full)
                         {
-                            int parkedCars = cell.Model == BuildingModel.ParkingLot ? 2 + _city.ParkingEmployment(x, z) * 6 / 100 : 0;
+                            int parkedCars = _daytimeParking && cell.Model == BuildingModel.ParkingLot &&
+                                HasOvernightCars?.Invoke(x, z) != true
+                                ? 2 + _city.ParkingEmployment(x, z) * 6 / 100 : 0;
                             BuildingMeshFactory.Build(meshBuilder, x, z, cell, quarterTurns, centerLocal, parkedCars);
                         }
                         else
