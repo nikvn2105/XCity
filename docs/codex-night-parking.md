@@ -31,7 +31,10 @@ Repo `nikvn2105/XCity`, Unity 2022.3, toàn bộ viết bằng code. Trước kh
   | 19:00–23:00 | giảm dần từ 0,8 xuống 0,15 |
 
 - Nội suy mượt giữa các mốc giờ. Không được xóa hàng loạt cùng lúc: xe và người **đi hết chuyến** rồi mới không sinh lại, nên đường thưa dần.
-- Xe buýt, metro, xe cứu thương, cứu hỏa và cảnh sát **không** áp hệ số này. Xe buýt chỉ giãn chuyến ban đêm nếu làm được dễ, còn không thì giữ nguyên.
+- Metro, xe cứu thương, cứu hỏa và cảnh sát **không** áp hệ số này.
+- **Xe buýt về depot ban đêm (Anh NiK yêu cầu):** khoảng 22:30, mỗi xe buýt chạy hết vòng hiện tại rồi chạy về **depot** của tuyến (xem PR depot). Ở depot, xe đỗ thành hàng trong các làn đỗ của mô hình depot, và đèn nhà xe sáng. Khoảng 05:00, xe rời depot lần lượt cách nhau vài giây rồi vào tuyến.
+  - Tuyến dùng depot ảo (save cũ chưa có depot) thì xe buýt biến mất ở trạm cuối và hiện lại lúc 05:00.
+  - Đây chỉ là phần hiển thị. Mô phỏng xe buýt (khách, vé, chi phí) vẫn tính trung bình cả ngày, nên kinh tế không đổi.
 
 ### 2. Xe về đỗ ban đêm
 - Từ khoảng 19:00, xe con đang chạy được ưu tiên **chạy về một chỗ đỗ** gần nhà ở, trong bán kính khoảng 8 ô. Thứ tự ưu tiên:
