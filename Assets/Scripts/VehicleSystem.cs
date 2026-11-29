@@ -50,6 +50,7 @@ namespace XCity
         {
             public Vector2Int Cell;
             public int InDir;
+            public bool EnteredThroughMedian;
             public int OutDir;
             public float T;
             public float Speed;
@@ -253,6 +254,7 @@ namespace XCity
                 bool responding = fireActive && v.Template.IsFireTruck;
                 bool followsCurve = TryCurvedMotion(v, out var motion);
                 float desiredSpeed = !followsCurve && v.InDir != v.OutDir ? v.Speed * 0.78f : v.Speed;
+                if (_city.HasCrosswalk(v.Cell.x, v.Cell.y)) desiredSpeed *= RoadEditRules.CrosswalkSpeed;
                 if (responding)
                 {
                     int fireDist = Mathf.Abs(v.Cell.x - _emergency.FireCell.x) + Mathf.Abs(v.Cell.y - _emergency.FireCell.y);
@@ -403,6 +405,7 @@ namespace XCity
                     int plannedExit = v.SignalTurn >= 0 ? v.SignalTurn : v.NextAvenueExit;
                     v.SignalTurn = v.SignalApproach = -1;
                     v.EntryOuter = v.ExitOuter;
+                    v.EnteredThroughMedian = ArrivalAtNextCell(v) == RoadEditRules.ViaMedian;
                     v.Cell += Dir2D[v.OutDir];
                     v.InDir = v.OutDir;
                     v.T -= 1f;
@@ -431,9 +434,10 @@ namespace XCity
                         RemoveVehicleAt(i);
                         continue;
                     }
+                    int arrival = VehicleArrival(v);
                     v.OutDir = v.Route != null ? v.Route[v.RouteStep] : plannedExit >= 0 && !responding ? plannedExit :
-                        v.CarriesCargo ? ChooseCargoExit(v.Cell, v.InDir) :
-                        ChooseOutDir(v.Cell.x, v.Cell.y, v.InDir, v.Template.IsFireTruck);
+                        v.CarriesCargo ? ChooseCargoExit(v.Cell, v.InDir, arrival) :
+                        ChooseOutDir(v.Cell.x, v.Cell.y, v.InDir, v.Template.IsFireTruck, arrival);
                     if (v.OutDir < 0) RemoveVehicleAt(i);
                     else
                     {
@@ -458,6 +462,7 @@ namespace XCity
                 bus.CurrentSpeed = Mathf.MoveTowards(bus.CurrentSpeed, bus.Speed, 9f * dt);
                 Vector2Int next = bus.Cell + Dir2D[bus.OutDir];
                 float distance = bus.CurrentSpeed * dt;
+                if (_city.HasCrosswalk(bus.Cell.x, bus.Cell.y)) distance *= RoadEditRules.CrosswalkSpeed;
                 if (HoldsAtSignal(bus, next, busesOnly: true))
                 {
                     distance = Mathf.Min(distance, Mathf.Max(0f, TrafficLightRules.StopProgress - bus.T) * length);
@@ -482,7 +487,7 @@ namespace XCity
             int turn = NextSignalTurn(v, next);
             bool right = turn >= 0 && TrafficLightRules.IsRightTurn(v.OutDir, turn) &&
                 _city.TrafficLightAnchor(next.x + Dir2D[turn].x, next.y + Dir2D[turn].y) != anchor;
-            var phase = TrafficLightRules.PhaseAt(anchor, _city.SignalClock);
+            var phase = _city.GetSignalPhase(anchor);
             if (!TrafficLightRules.CanDrive(phase, v.OutDir, right, clear: true)) return true;
             if (!busesOnly && right && SignalPedestrians?.HasPedestrianInSignal(anchor) == true) return true;
 
@@ -510,7 +515,9 @@ namespace XCity
             int key = CitySimulation.CellIndex(next.x, next.y);
             if (v.SignalApproach == key) return v.SignalTurn;
             v.SignalApproach = key;
-            v.SignalTurn = v.CarriesCargo ? ChooseCargoExit(next, v.OutDir) : ChooseOutDir(next.x, next.y, v.OutDir);
+            int arrival = ArrivalAtNextCell(v);
+            v.SignalTurn = v.CarriesCargo ? ChooseCargoExit(next, v.OutDir, arrival) :
+                ChooseOutDir(next.x, next.y, v.OutDir, arrival: arrival);
             return v.SignalTurn;
         }
 
@@ -788,9 +795,14 @@ namespace XCity
             return false;
         }
 
-        private int ChooseCargoExit(Vector2Int cell, int incoming)
+        private static int VehicleArrival(Vehicle v) => v.EnteredThroughMedian ? RoadEditRules.ViaMedian : v.InDir;
+
+        private int ArrivalAtNextCell(Vehicle v) => _city.Roads.NextArrival(v.Cell.x, v.Cell.y, v.InDir, v.OutDir);
+
+        private int ChooseCargoExit(Vector2Int cell, int incoming, int arrival = -1)
         {
-            int exits = (int)_city.GetCargoExits(cell.x, cell.y, out _);
+            int exits = (int)(_city.GetCargoExits(cell.x, cell.y, out _) &
+                _city.Roads.GetVehicleTurns(cell.x, cell.y, arrival < 0 ? incoming : arrival));
             int reverse = incoming < 0 ? 0 : 1 << (incoming ^ 1);
             exits &= ~reverse;
             int count = 0, chosen = -1;
@@ -828,22 +840,22 @@ namespace XCity
                     continue;
                 }
 
-                RoadConnections conns = _city.Roads.GetVehicleExits(v.Cell.x, v.Cell.y);
+                RoadConnections conns = _city.Roads.GetVehicleTurns(v.Cell.x, v.Cell.y, VehicleArrival(v));
                 v.BlockedBy = null;
                 v.WaitSeconds = 0f;
                 v.SignalTurn = v.SignalApproach = -1;
                 v.Route = null; // the road network changed, so the planned route may be cut; wander instead
-                if (v.CarriesCargo) v.OutDir = ChooseCargoExit(v.Cell, v.InDir);
+                if (v.CarriesCargo) v.OutDir = ChooseCargoExit(v.Cell, v.InDir, VehicleArrival(v));
                 else if (((int)conns & (1 << v.OutDir)) == 0)
-                    v.OutDir = ChooseOutDir(v.Cell.x, v.Cell.y, v.InDir);
+                    v.OutDir = ChooseOutDir(v.Cell.x, v.Cell.y, v.InDir, arrival: VehicleArrival(v));
                 if (v.OutDir < 0) RemoveVehicleAt(i);
                 else PlanAvenueLane(v);
             }
         }
 
-        private int ChooseOutDir(int x, int z, int inDir, bool seekFire = false)
+        private int ChooseOutDir(int x, int z, int inDir, bool seekFire = false, int arrival = -1)
         {
-            RoadConnections conns = _city.Roads.GetVehicleExits(x, z);
+            RoadConnections conns = _city.Roads.GetVehicleTurns(x, z, arrival < 0 ? inDir : arrival);
             int reverse = inDir ^ 1;
             int count = 0;
 

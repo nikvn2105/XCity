@@ -90,7 +90,9 @@ namespace XCity
             // shortcut: curved avenues keep a single footprint until the curve tool can quote both lanes.
             if (!TryBuildSingleWidthRoad(cells, segment.type)) return false;
             id = AttachSegment(segment, cells);
-            return id != 0;
+            if (id == 0) return false;
+            ClearEditsOnNewRibbon(_segmentCells[id]);
+            return true;
         }
 
         // Junction cells already owned by an earlier curve keep that owner.

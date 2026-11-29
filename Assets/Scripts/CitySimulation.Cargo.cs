@@ -174,21 +174,22 @@ namespace XCity
 
             private void VisitCargoRoad()
             {
-                var (road, cost) = Pop();
-                if (cost != _distance[road]) return;
-                if (!_imports && _exportRoad < 0 && _cargoHarbors.Contains(road)) _exportRoad = road;
+                var (state, cost) = Pop();
+                if (cost != _distance[state]) return;
+                int road = StateRoad(state);
+                if (!_imports && _exportRoad < 0 && _cargoHarbors.Contains(road)) _exportRoad = state;
                 if (_shopsLeft != 0 && _cargoShops.TryGetValue(road, out var shops))
                 {
                     foreach (int lot in shops)
                     {
-                        if (_filledShops.Contains(lot) || DispatchCargo(road, cost, 1, export: false) == 0) continue;
+                        if (_filledShops.Contains(lot) || DispatchCargo(state, cost, 1, export: false) == 0) continue;
                         _filledShops.Add(lot);
                         _shopsLeft--;
                         if (_pass != 0) _result.CargoStatus[lot] = CargoServed;
                         if (_cargoSource.Remaining == 0) return;
                     }
                 }
-                QueueRoadNeighbors(road, cost);
+                QueueRoadNeighbors(state, cost);
             }
 
             private int DispatchCargo(int destination, int cost, int requested, bool export)
@@ -197,7 +198,8 @@ namespace XCity
                 int perLot = _imports ? HarborImportCapacity : 1;
                 int sent = 0;
                 _cargoJoins.Clear();
-                for (int i = destination; i >= 0; i = _parent[i]) _cargoJoins.Add(i, 0);
+                for (int i = destination; i >= 0; i = _parent[i])
+                    _cargoJoins[StateRoad(i)] = (i, 0);
                 // Prefer stable lot order within a cluster. A lot whose access branch pushes it
                 // over the limit can still take a shorter harbor route at the end of the search.
                 for (int i = source.Cursor / perLot; i < source.Lots.Count && sent < requested; i++)
@@ -214,8 +216,9 @@ namespace XCity
                     }
                     // If a local branch already lies along the trunk, join there and
                     // avoid counting a trip out to the representative and back again.
-                    if (access + cost - _distance[join] + TravelCost(join) > MaxCommuteCost) continue;
-                    _cargoJoins[join] += trips;
+                    var junction = _cargoJoins[join];
+                    if (access + cost - _distance[junction.State] + TravelCost(join) > MaxCommuteCost) continue;
+                    _cargoJoins[join] = (junction.State, junction.Trips + trips);
 
                     _cargoAssigned[lot] = alreadySent + trips;
                     while (source.Cursor < source.Count &&
@@ -229,10 +232,13 @@ namespace XCity
                 if (sent == 0) return 0;
 
                 int trunkTrips = sent;
-                for (int road = destination, next = -1; trunkTrips > 0; next = road, road = _parent[road])
+                for (int state = destination, next = -1; state >= 0 && trunkTrips > 0; state = _parent[state])
                 {
+                    int road = StateRoad(state);
                     AddCargoFlow(road, trunkTrips, next);
-                    trunkTrips -= _cargoJoins[road];
+                    var junction = _cargoJoins[road];
+                    if (junction.State == state) trunkTrips -= junction.Trips;
+                    next = road;
                 }
                 source.Remaining -= sent;
                 if (export && _pass != 0) _result.CargoExports += sent;
@@ -240,7 +246,7 @@ namespace XCity
             }
 
             private readonly Dictionary<int, int> _cargoAssigned = new Dictionary<int, int>();
-            private readonly Dictionary<int, int> _cargoJoins = new Dictionary<int, int>();
+            private readonly Dictionary<int, (int State, int Trips)> _cargoJoins = new Dictionary<int, (int, int)>();
             private void AddCargoFlow(int road, int trips, int next)
             {
                 AddFlow(road, trips * TruckCarEquivalent);

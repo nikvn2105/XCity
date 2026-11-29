@@ -22,7 +22,8 @@ namespace XCity
         LowerTerrain,
         LevelTerrain,
         BusRoute,
-        TrafficLight
+        TrafficLight,
+        RoadEdit
     }
 
     public partial class XCityBootstrap : MonoBehaviour
@@ -518,7 +519,7 @@ namespace XCity
                     UpdateBridgePreview(bank);
                 }
             }
-            else if (_activeTool is not (BuildTool.Pan or BuildTool.BusRoute or BuildTool.TrafficLight) && TryGetCell(position, out var cell))
+            else if (_activeTool is not (BuildTool.Pan or BuildTool.BusRoute or BuildTool.TrafficLight or BuildTool.RoadEdit) && TryGetCell(position, out var cell))
                 AddStrokeSample(cell);
         }
 
@@ -532,7 +533,7 @@ namespace XCity
             }
 
             if (UsingCurveRoadTool) UpdateCurvePreview(position);
-            else if (_activeTool is BuildTool.Pan or BuildTool.BusRoute or BuildTool.TrafficLight)
+            else if (_activeTool is BuildTool.Pan or BuildTool.BusRoute or BuildTool.TrafficLight or BuildTool.RoadEdit)
             {
                 if (!_panMoved && !IsPanMovement(position)) return;
                 _panMoved = true;
@@ -562,6 +563,14 @@ namespace XCity
 
         private void EndGesture(Vector2 position)
         {
+            if (_activeTool == BuildTool.RoadEdit)
+            {
+                if (_isDragging && !_panMoved && !IsPanMovement(position) && !IsPointerOverUI(position) &&
+                    TryGetCell(position, out var roadCell)) OpenRoadEdit(roadCell);
+                CancelGesture();
+                return;
+            }
+
             if (_activeTool == BuildTool.TrafficLight)
             {
                 if (_isDragging && !_panMoved && !IsPanMovement(position) && !IsPointerOverUI(position) &&
@@ -721,7 +730,8 @@ namespace XCity
             Plane water = new Plane(Vector3.up, new Vector3(0f, BridgeProfile.WaterSurface, 0f));
             if (!water.Raycast(ray, out float distance)) return false;
             bool found = TryPickTerrain(ray, distance, out cell, out float surfaceDistance);
-            if (_activeTool == BuildTool.Bulldoze && TryPickBridge(ray, distance, out var bridge, out float bridgeDistance) &&
+            if ((_activeTool is BuildTool.Bulldoze or BuildTool.RoadEdit) &&
+                TryPickBridge(ray, distance, out var bridge, out float bridgeDistance) &&
                 bridgeDistance < surfaceDistance)
             {
                 cell = bridge;
@@ -936,7 +946,7 @@ namespace XCity
         private bool BlocksBuildingOnSlope =>
             _activeTool != BuildTool.Pan && _activeTool != BuildTool.Road &&
             _activeTool != BuildTool.Bridge && _activeTool != BuildTool.Bulldoze &&
-            _activeTool != BuildTool.TrafficLight && !IsTerraformAction(_activeTool);
+            _activeTool != BuildTool.TrafficLight && _activeTool != BuildTool.RoadEdit && !IsTerraformAction(_activeTool);
 
         private bool IsSteepLot(Vector2Int cell) => WorldTerrain.IsLand(cell.x, cell.y) &&
             !CitySimulation.IsBuildable(cell.x, cell.y, StrokeType);
@@ -1568,6 +1578,7 @@ namespace XCity
 
         private void RefreshHUD()
         {
+            RefreshRoadEdit();
             RefreshBuildBar();
             RefreshInfoViewHUD();
             RefreshCurveToggle();
@@ -1589,6 +1600,7 @@ namespace XCity
                     BuildTool.Road => RoadHint,
                     BuildTool.Bridge => GetBridgeHint(),
                     BuildTool.TrafficLight => UiText.TrafficLightHint,
+                    BuildTool.RoadEdit => UiText.RoadEditHint,
                     BuildTool.BusRoute => UiText.BusRouteHint,
                     BuildTool.RaiseTerrain or BuildTool.LowerTerrain => UiText.TerraformHint,
                     BuildTool.LevelTerrain => UiText.LevelTerrainHint,

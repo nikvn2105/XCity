@@ -32,7 +32,7 @@ namespace XCity.Tests
             var city = Junction(out int x, out int z);
             Assert.True(city.TryToggleTrafficLight(x, z));
             var save = city.CreateSnapshot();
-            Assert.Equal(21, save.schemaVersion);
+            Assert.Equal(CitySimulation.CurrentSchemaVersion, save.schemaVersion);
             Assert.Equal(new[] { CitySimulation.CellIndex(x, z) }, save.trafficLights);
             Assert.True(CitySimulation.TryRestore(save, out var restored));
             Assert.Equal(CitySimulation.CellIndex(x, z), restored.TrafficLightAnchor(x, z));

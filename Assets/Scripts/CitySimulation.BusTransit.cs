@@ -178,6 +178,37 @@ namespace XCity
                 }
             }
 
+            if (Roads.HasTurnEdits)
+                for (int i = closed ? 0 : 1; i < legs; i++)
+                {
+                    int from = access[i], to = access[(i + 1) % stops.Count];
+                    int previousLeg = (i + legs - 1) % legs;
+                    int[] previous = legSteps[previousLeg];
+                    int approach = previous[previous.Length - 1];
+                    int beforeStop = from - BusRoadStep(approach);
+                    int beforeHeading = previous.Length >= 2 ? previous[previous.Length - 2] :
+                        (closed || previousLeg > 0 ? LastHeading((previousLeg + legs - 1) % legs) : -1);
+                    int arrival = Roads.NextArrival(beforeStop / GridSize, beforeStop % GridSize, beforeHeading, approach);
+                    var exits = Roads.GetVehicleTurns(from / GridSize, from % GridSize, arrival);
+                    if (((int)exits & (1 << legSteps[i][0])) != 0) continue;
+                    // A restriction at a boarding tile also applies between two consecutive legs.
+                    var arrivals = RoadConnections.All;
+                    if (closed || i + 1 < legs)
+                    {
+                        int nextExit = legSteps[(i + 1) % legs][0];
+                        for (int d = 0; d < 4; d++)
+                            if (((int)Roads.GetVehicleTurns(to / GridSize, to % GridSize, d) & (1 << nextExit)) == 0)
+                                arrivals &= ~(RoadConnections)(1 << d);
+                    }
+                    if (!FindLeg(i, exits, arrivals) || length + _busPathScratch.Count - legSteps[i].Length > MaxBusRouteSteps)
+                    {
+                        interruptedLeg = i;
+                        return false;
+                    }
+                    length += _busPathScratch.Count - legSteps[i].Length;
+                    legSteps[i] = _busPathScratch.ToArray();
+                }
+
             var cells = new int[length];
             var directions = new int[length];
             var offsets = new int[stops.Count];
@@ -196,6 +227,8 @@ namespace XCity
             if (!closed) offsets[stops.Count - 1] = step;
             path = new BusPath(cells, directions, offsets);
             return true;
+
+            int LastHeading(int leg) => legSteps[leg][legSteps[leg].Length - 1];
 
             bool FindLeg(int leg, RoadConnections departures, RoadConnections arrivals)
             {

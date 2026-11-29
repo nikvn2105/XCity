@@ -105,6 +105,7 @@ namespace XCity
             _curves = _city.RoadCurves;
             _city.RoadSegmentChanged += OnRoadSegmentChanged;
             _city.CellChanged += MarkDirty;
+            _city.RoadEditChanged += MarkRoadEditDirty;
             _city.TerrainChanged += MarkTerrainDirty;
         }
 
@@ -214,6 +215,8 @@ namespace XCity
             for (int cz = Mathf.Max(0, z - radius) / ChunkSize; cz <= maxZ; cz++)
                 MarkChunk(cx * ChunkSize, cz * ChunkSize, includeScenery: true);
         }
+
+        private void MarkRoadEditDirty(int x, int z) => MarkChunk(x, z, includeScenery: false);
 
         private void MarkChunk(int x, int z, bool includeScenery)
         {
@@ -337,7 +340,7 @@ namespace XCity
                         if (AddCurvedRoadTile(_surface, x, z, surface, center, cell, emitScenery)) continue;
                         if (cell.RoadType == RoadType.Avenue && AddWideAvenueTile(_surface, center, x, z, emitScenery))
                             continue;
-                        if (full || surface.IsSlope || ConnectsToSlope(x, z))
+                        if (full || surface.IsSlope || ConnectsToSlope(x, z) || _city.Roads.GetEdit(x, z) != 0)
                             AddStreet(_surface, center, surface, x, z, emitScenery && cell.RoadType != RoadType.Boulevard);
                         else AddOverviewStreet(center, x, z);
                         AddRoadDetails(_surface, center, x, z, cell);
@@ -476,7 +479,7 @@ namespace XCity
                             _farSurface.SetFrame(Vector3.zero, 0);
                             continue;
                         }
-                        if (ConnectsToSlope(x, z))
+                        if (ConnectsToSlope(x, z) || _city.Roads.GetEdit(x, z) != 0)
                         {
                             AddStreet(_farSurface, tileCenter, surface, x, z, false);
                             AddRoadDetails(_farSurface, tileCenter, x, z, cell);
@@ -909,13 +912,28 @@ namespace XCity
                     new Vector3(-lane, CurbY, half), new Vector3(-lane, CurbY, -half), Vector3.right, Curb);
             }
 
-            if (!_infoView && !_city.Roads.IsAvenueCrossing(x, z))
+            int medianMarking = _city.Roads.AvenueMarking(x, z, seam);
+            if (!_infoView && (medianMarking != 0 || !_city.Roads.IsAvenueCrossing(x, z)))
             {
                 // One yellow line per half makes the double line straddle the shared edge.
-                Rect(mesh, half - _cellSize * 0.023f, wideFrom, half - _cellSize * 0.012f, wideTo, PaintY, LanePaint);
+                float left = half - _cellSize * 0.023f, right = half - _cellSize * 0.012f;
+                if (medianMarking == RoadEditRules.Dashed)
+                {
+                    float length = wideTo - wideFrom;
+                    Rect(mesh, left, wideFrom + length * 0.12f, right, wideFrom + length * 0.38f, PaintY, LanePaint);
+                    Rect(mesh, left, wideFrom + length * 0.62f, right, wideFrom + length * 0.88f, PaintY, LanePaint);
+                }
+                else Rect(mesh, left, wideFrom, right, wideTo, PaintY, LanePaint);
                 if (back) Rect(mesh, -_cellSize * 0.006f, -half * 0.88f, _cellSize * 0.006f, -half * 0.28f, PaintY, Paint);
                 if (forward) Rect(mesh, -_cellSize * 0.006f, half * 0.28f, _cellSize * 0.006f, half * 0.88f, PaintY, Paint);
             }
+            if (!_infoView && _city.HasCrosswalk(x, z))
+                for (int i = 0; i < 7; i++)
+                {
+                    float offset = Mathf.Lerp(-lane, half, (i + 0.5f) / 7f);
+                    Rect(mesh, offset - 0.075f, -0.17f, offset + 0.075f, 0.17f, PaintY + 0.002f, Paint);
+                }
+            if (!_infoView) AddRoadSigns(mesh, center, x, z, half, lane);
             if (emitScenery) AddStreetScenery(center, x, z, (half + lane) * 0.5f, seam);
             return true;
 
@@ -942,7 +960,10 @@ namespace XCity
 
         private void AddRoadDetails(MeshBuilder mesh, Vector3 center, int x, int z, CityCell cell, BridgeProfile? bridge = null)
         {
-            if (_infoView || (cell.RoadType != RoadType.OneWay && cell.RoadType != RoadType.Avenue)) return;
+            if (_infoView) return;
+            int marking = _city.Roads.GetEdit(x, z) & RoadEditRules.MarkingMask;
+            bool bridgeMarking = bridge.HasValue && marking != 0;
+            if (!bridgeMarking && cell.RoadType != RoadType.OneWay && cell.RoadType != RoadType.Avenue) return;
             if (!bridge.HasValue && cell.RoadType == RoadType.Avenue &&
                 _city.Roads.GetAvenueMedian(x, z) != RoadConnections.None) return;
             mesh.SetFrame(center, 0);
@@ -966,6 +987,15 @@ namespace XCity
                 if ((connections & direction) != 0)
                 {
                     float start = straight ? 0f : 0.31f;
+                    if (bridgeMarking)
+                    {
+                        if (marking == RoadEditRules.Solid)
+                        {
+                            Strip(0f, 0.5f, -0.017f, 0.006f, LanePaint);
+                            Strip(0f, 0.5f, 0.017f, 0.006f, LanePaint);
+                        }
+                        else Strip(0.13f, 0.37f, 0f, 0.007f, LanePaint);
+                    }
                     if (cell.RoadType == RoadType.Avenue)
                     {
                         if (twin != RoadConnections.None)
@@ -985,12 +1015,12 @@ namespace XCity
                         else
                         {
                             // Leave the middle of junctions and sharp bends clear for turning traffic.
-                            if (straight) Strip(0f, 0.5f, 0f, 0.025f, Curb);
+                            if (straight && marking == 0) Strip(0f, 0.5f, 0f, 0.025f, Curb);
                             Strip(start + 0.035f, 0.46f, 0.195f, 0.009f, Paint);
                             Strip(start + 0.035f, 0.46f, -0.195f, 0.009f, Paint);
                         }
                     }
-                    else
+                    else if (cell.RoadType == RoadType.OneWay)
                     {
                         Strip(start, 0.5f, 0.26f, 0.009f, Paint);
                         Strip(start, 0.5f, -0.26f, 0.009f, Paint);
@@ -1065,6 +1095,8 @@ namespace XCity
             float shoulder = (half + lane) * 0.5f;
             bool graded = surface.IsSlope;
             float marking = PaintY + (graded ? 0.012f : 0f);
+            int roadMarking = _city.Roads.GetEdit(x, z) & RoadEditRules.MarkingMask;
+            bool zebra = !_infoView && _city.HasCrosswalk(x, z);
             int turn = 0;
             int degree = 0;
             // A sloped Avenue's twin side is the median: paved across, no curbs, corners or crosswalks.
@@ -1097,8 +1129,16 @@ namespace XCity
 
                     if (degree >= 3 && Directions[turn] != twin)
                         Crosswalk();
-                    else if (cell.RoadType is RoadType.Street or RoadType.Boulevard)
+                    else if (roadMarking == 0 && (cell.RoadType is RoadType.Street or RoadType.Boulevard))
                         SurfaceRect(-0.044f, shoulder - 0.17f, 0.044f, shoulder + 0.17f, marking, LanePaint);
+                    if (!_infoView && twin == RoadConnections.None && roadMarking == RoadEditRules.Solid)
+                    {
+                        float start = degree >= 3 || zebra ? lane : 0f;
+                        SurfaceRect(-0.088f, start, -0.050f, half, marking, LanePaint);
+                        SurfaceRect(0.050f, start, 0.088f, half, marking, LanePaint);
+                    }
+                    else if (!_infoView && twin == RoadConnections.None && roadMarking == RoadEditRules.Dashed)
+                        SurfaceRect(-0.024f, half * 0.36f, 0.024f, half * 0.83f, marking, LanePaint);
                 }
                 else
                 {
@@ -1112,16 +1152,37 @@ namespace XCity
                         CurbY + 0.003f, Curb);
             }
 
-            if (!_infoView && twin != RoadConnections.None && !_city.Roads.IsAvenueCrossing(x, z))
+            int medianMarking = twin == RoadConnections.None ? 0 : _city.Roads.AvenueMarking(x, z, twin);
+            if (!_infoView && twin != RoadConnections.None && (medianMarking != 0 || !_city.Roads.IsAvenueCrossing(x, z)))
             {
                 turn = Array.IndexOf(Directions, twin);
                 mesh.SetFrame(center, turn);
                 // At the median frame local Z points toward the other half.
-                SurfaceRect(-half, half - _cellSize * 0.023f, half, half - _cellSize * 0.012f, marking, LanePaint);
+                float from = half - _cellSize * 0.023f, to = half - _cellSize * 0.012f;
+                if (medianMarking == RoadEditRules.Dashed)
+                {
+                    SurfaceRect(-half * 0.76f, from, -half * 0.24f, to, marking, LanePaint);
+                    SurfaceRect(half * 0.24f, from, half * 0.76f, to, marking, LanePaint);
+                }
+                else SurfaceRect(-half, from, half, to, marking, LanePaint);
                 SurfaceRect(-half * 0.88f, -0.024f, -half * 0.28f, 0.024f, marking, Paint);
                 SurfaceRect(half * 0.28f, -0.024f, half * 0.88f, 0.024f, marking, Paint);
             }
 
+            if (zebra)
+            {
+                turn = (links & ~twin & RoadConnections.North) != 0 ? 0 : 1;
+                mesh.SetFrame(center, turn);
+                int count = twin == RoadConnections.None ? 5 : 7;
+                float left = Directions[(turn + 3) % 4] == twin ? -half : -lane;
+                float right = Directions[(turn + 1) % 4] == twin ? half : lane;
+                for (int i = 0; i < count; i++)
+                {
+                    float offset = Mathf.Lerp(left, right, (i + 0.5f) / count);
+                    SurfaceRect(offset - 0.075f, -0.17f, offset + 0.075f, 0.17f, marking + 0.002f, Paint);
+                }
+            }
+            if (!_infoView) AddRoadSigns(mesh, center, x, z, half, lane);
             if (emitScenery) AddStreetScenery(center, x, z, shoulder);
 
             void SurfaceRect(float x0, float z0, float x1, float z1, float lift, Color32 color)
@@ -1172,6 +1233,47 @@ namespace XCity
                 {
                     float offset = i * lane * 0.34f;
                     SurfaceRect(offset - stripe * 0.5f, near, offset + stripe * 0.5f, far, marking, Paint);
+                }
+            }
+        }
+
+        private void AddRoadSigns(MeshBuilder mesh, Vector3 center, int x, int z, float half, float lane)
+        {
+            int flags = _city.Roads.GetEdit(x, z);
+            if ((flags & RoadEditRules.TurnMask) == 0 || !_city.Roads.IsJunction(x, z)) return;
+            for (int turn = 0; turn < Directions.Length; turn++)
+            {
+                if ((_city.Roads.GetConnections(x, z) & Directions[turn]) == 0) continue;
+                int heading = Directions[turn] switch
+                {
+                    RoadConnections.West => 1, RoadConnections.East => 0, RoadConnections.South => 3, _ => 2
+                };
+                bool left = (flags & RoadEditRules.LeftBan(heading)) != 0;
+                bool uturn = (flags & RoadEditRules.UTurnBan(heading)) != 0;
+                if (!left && !uturn) continue;
+                mesh.SetFrame(center, turn);
+                float side = -(lane + half) * 0.5f, front = half * 0.68f;
+                var frame = Quaternion.Euler(0f, turn * 90f, 0f);
+                var offset = frame * new Vector3(side, 0f, front);
+                float ground = WorldTerrain.SurfaceY((x + 0.5f) * _cellSize + offset.x,
+                    (z + 0.5f) * _cellSize + offset.z, _cellSize) - center.y + CurbY;
+                mesh.AddBox(new Vector3(side, ground + 0.26f, front), new Vector3(0.04f, 0.52f, 0.04f), Curb, Curb);
+                if (left) Plate(ground + (uturn ? 0.70f : 0.55f), false);
+                if (uturn) Plate(ground + 0.49f, true);
+
+                void Plate(float height, bool reverse)
+                {
+                    const float width = 0.23f;
+                    var red = new Color32(190, 44, 46, 255);
+                    mesh.AddBox(new Vector3(side, height, front), new Vector3(width, 0.20f, 0.027f), red, red);
+                    mesh.AddBox(new Vector3(side, height, front + 0.016f), new Vector3(0.17f, 0.14f, 0.005f), Paint, Paint);
+                    mesh.AddBox(new Vector3(side + 0.025f, height, front + 0.022f),
+                        new Vector3(0.026f, 0.10f, 0.006f), Curb, Curb);
+                    mesh.AddBox(new Vector3(side, height + 0.032f, front + 0.022f),
+                        new Vector3(0.10f, 0.022f, 0.006f), Curb, Curb);
+                    if (reverse)
+                        mesh.AddBox(new Vector3(side - 0.04f, height + 0.007f, front + 0.022f),
+                            new Vector3(0.022f, 0.065f, 0.006f), Curb, Curb);
                 }
             }
         }
@@ -1594,6 +1696,7 @@ namespace XCity
         {
             _city.RoadSegmentChanged -= OnRoadSegmentChanged;
             _city.CellChanged -= MarkDirty;
+            _city.RoadEditChanged -= MarkRoadEditDirty;
             _city.TerrainChanged -= MarkTerrainDirty;
             foreach (Mesh mesh in _surfaces)
                 if (mesh != null) UnityEngine.Object.Destroy(mesh);
