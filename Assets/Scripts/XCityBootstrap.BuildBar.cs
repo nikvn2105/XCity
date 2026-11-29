@@ -438,6 +438,7 @@ namespace XCity
             CloseBuildPicker();
             if (wasOpen) return;
             _openBuildCategory = category;
+            RefreshBuildingStylePicker();
             float maxWidth = _safeAreaRoot.rect.width - 32f;
             _buildPickerRect.sizeDelta = new Vector2(
                 Mathf.Min(maxWidth, category.Options.Length * (BuildCardWidth + 8f) + 16f), BuildPickerHeight);
@@ -465,6 +466,7 @@ namespace XCity
             category.Content.gameObject.SetActive(false);
             category.Knob.color = UiTheme.Panel;
             category.KnobGlyph.text = UiIcon.ExpandLess;
+            RefreshBuildingStylePicker();
         }
 
         private void UseRememberedOption(BuildCategory category)
@@ -540,7 +542,10 @@ namespace XCity
                 if (tool == BuildTool.School || tool == BuildTool.CivicService) tool = BuildTool.Road;
             }
             _activeTool = tool;
+            _activeBuildingStyle = 0;
             CloseBuildPicker();
+            RefreshBuildingStylePicker();
+            ConfigureZoneBuildOverlay();
             _inspectedCell = null;
             _shoreWarningUntil = 0f;
             if (tool == BuildTool.District) OpenDistrictTool();

@@ -1,12 +1,16 @@
 Shader "XCity/Overlay"
 {
     // Info-view tiles: drawn on the ground but over buildings, so the status shows through the city.
-    Properties { _UseVertexAlpha ("District opacity", Float) = 0 }
+    Properties
+    {
+        _UseVertexAlpha ("District opacity", Float) = 0
+        _OverlayZTest ("Overlay depth test", Float) = 8
+    }
     SubShader
     {
         Tags { "Queue"="Transparent+10" "RenderType"="Transparent" "IgnoreProjector"="True" }
         ZWrite Off
-        ZTest Always
+        ZTest [_OverlayZTest]
         Cull Off
         Blend SrcAlpha OneMinusSrcAlpha
         Pass

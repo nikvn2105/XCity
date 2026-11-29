@@ -58,13 +58,27 @@ namespace XCity.Tests
         }
 
         [Fact]
-        public void CatalogueBuildingsAndUndevelopedLotsKeepTheirExistingRenderingPath()
+        public void ExplicitStyleOverridesHashWhileZeroKeepsTheExistingAutomaticVariant()
+        {
+            var cell = new CityCell { Type = CellType.Residential, Level = 1, Height = 3.4f };
+            // Prior to the picker, the unchanged coordinate hash picks variant 3 at (2, 2).
+            int automatic = BuildingStyleCatalog.Pick(2, 2, cell, default, default, default, default);
+            Assert.Equal(3, automatic);
+            cell.Style = 6;
+            Assert.Equal(5, BuildingStyleCatalog.Pick(2, 2, cell, default, default, default, default));
+            cell.Style = 0;
+            Assert.Equal(automatic, BuildingStyleCatalog.Pick(2, 2, cell, default, default, default, default));
+        }
+
+        [Fact]
+        public void CatalogueBuildingsAndUndevelopedLotsStayOffTheDefaultZoneRenderingPath()
         {
             var office = new CityCell { Type = CellType.Commercial, Level = 1, Model = BuildingModel.Office };
             var undeveloped = new CityCell { Type = CellType.Residential, Level = 0 };
             Assert.False(BuildingStyleCatalog.Applies(office));
             Assert.False(BuildingStyleCatalog.Applies(undeveloped));
-            Assert.Equal(0, BuildingStyleCatalog.Count(office.Type, office.Model, Density.Medium));
+            Assert.Equal(3, BuildingStyleCatalog.Count(office.Type, office.Model, Density.Medium));
+            Assert.Equal(0, BuildingStyleCatalog.Count(CellType.School, BuildingModel.Preschool, Density.Low));
         }
     }
 }

@@ -101,13 +101,13 @@ namespace XCity
             switch (cell.Model)
             {
                 case BuildingModel.Workshop:
-                    BuildWorkshop(b, h, ref paletteRng, ref shapeRng, ref detailRng, BuildingMeshFactory.CatalogVariant(x, z));
+                    BuildWorkshop(b, h, ref paletteRng, ref shapeRng, ref detailRng, BuildingMeshFactory.CatalogVariant(x, z, cell));
                     return;
                 case BuildingModel.Warehouse:
-                    BuildWarehouse(b, h, ref paletteRng, ref shapeRng, ref detailRng, BuildingMeshFactory.CatalogVariant(x, z));
+                    BuildWarehouse(b, h, ref paletteRng, ref shapeRng, ref detailRng, BuildingMeshFactory.CatalogVariant(x, z, cell));
                     return;
                 case BuildingModel.Factory:
-                    BuildHeavyFactoryCatalog(b, h, ref paletteRng, ref detailRng, BuildingMeshFactory.CatalogVariant(x, z));
+                    BuildHeavyFactoryCatalog(b, h, ref paletteRng, ref detailRng, BuildingMeshFactory.CatalogVariant(x, z, cell));
                     return;
             }
 

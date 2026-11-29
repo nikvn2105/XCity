@@ -35,6 +35,7 @@ namespace XCity
         private readonly GameObject _go;
         private readonly Material _material;
         internal DistrictOverlayLayer DistrictLayer { get; private set; }
+        private ZoneBuildOverlay _zoneBuild;
         private readonly Mesh _mesh;
 
         private WorldView _view;
@@ -63,6 +64,15 @@ namespace XCity
 
             _city.CellChanged += OnCellChanged;
         }
+
+        internal void ShowZoneBuild(CellType type, int depth, Color tint)
+        {
+            _zoneBuild ??= new ZoneBuildOverlay(_city, _cellSize, _material, _go.transform.parent);
+            _zoneBuild.Configure(type, depth, tint);
+        }
+
+        internal void HideZoneBuild() => _zoneBuild?.SetVisible(false);
+        internal void UpdateZoneBuild() => _zoneBuild?.Update();
 
         private void OnCellChanged(int x, int z) => _dirty = true;
 
@@ -330,6 +340,7 @@ namespace XCity
         {
             _city.CellChanged -= OnCellChanged;
             DistrictLayer?.Dispose();
+            _zoneBuild?.Dispose();
             if (_mesh != null) UnityEngine.Object.Destroy(_mesh);
             if (_go != null) UnityEngine.Object.Destroy(_go);
         }
