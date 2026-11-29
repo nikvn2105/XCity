@@ -743,7 +743,12 @@ namespace XCity
                 {
                     if (!IsPanMovement(position))
                     {
-                        if (_city.TrySetCell(cell.x, cell.y, StrokeType, _activeBuildingModel))
+                        if (IsZoneBuildTool(_activeTool))
+                        {
+                            AddStrokeSample(cell);
+                            ApplyBuildStroke();
+                        }
+                        else if (_city.TrySetCell(cell.x, cell.y, StrokeType, _activeBuildingModel))
                         {
                             _shoreWarningUntil = 0f;
                             _cityDirty = true;
@@ -1161,9 +1166,12 @@ namespace XCity
         {
             if (IsTerraformAction(_activeTool)) return QuoteTerraformMarker(cell);
             _strokeRoadExits.TryGetValue(cell, out RoadConnections exit);
-            if (!_city.TryQuoteCell(cell.x, cell.y, StrokeType, _activeBuildingModel, out int cost, out int bridge, _strokeBudget,
-                _activeRoadType, exit))
-                return _invalidPreviewMat;
+            int bridge = -1;
+            bool quoted = IsZoneBuildTool(_activeTool)
+                ? _city.TryQuoteZoneBuilding(cell.x, cell.y, StrokeType, _activeBuildingModel, out int cost)
+                : _city.TryQuoteCell(cell.x, cell.y, StrokeType, _activeBuildingModel, out cost, out bridge, _strokeBudget,
+                    _activeRoadType, exit);
+            if (!quoted) return _invalidPreviewMat;
 
             if (_activeTool == BuildTool.Bulldoze)
             {
@@ -1361,8 +1369,15 @@ namespace XCity
                 ? _city.TryTerraform(GetStrokeCells(), SelectedTerrainTool)
                 : type == CellType.Rail ? BuildRailStroke()
                 : type == CellType.Road ? BuildRoadWithSlopeHint(() => _city.TryBuildRoad(GetStrokeCells(), _activeRoadType))
+                : IsZoneBuildTool(_activeTool) ? _city.TryBuildZoneStroke(GetStrokeCells(), type, _activeBuildingModel, _activeBuildingStyle)
                 : _city.TryApplyBuild(GetStrokeCells(), type, _activeBuildingModel);
-            if (!applied) return false;
+            if (!applied)
+            {
+                if (IsZoneBuildTool(_activeTool))
+                    ShowToast(_strokeOverBudget ? UiText.BuildingLotIssue(LotIssue.Funds) : UiText.ZoneNeedsRoad,
+                        UiTheme.Warning, UiIcon.Info);
+                return false;
+            }
             _cityDirty = true;
             if (_activeTool == BuildTool.Bulldoze) _audio?.PlayBulldoze();
             else if (_activeTool == BuildTool.Road) _audio?.PlayRoad();
@@ -1473,6 +1488,7 @@ namespace XCity
                 UpdateCityAudio(cityActive: false, streetVisible: false);
                 return;
             }
+            _overlays.UpdateZoneBuild();
             bool visible = _chunkScheduler.ShowEffects;
             float simDt = Time.deltaTime * _simSpeed;
             _trains.Update(simDt);

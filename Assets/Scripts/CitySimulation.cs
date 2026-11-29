@@ -212,6 +212,7 @@ namespace XCity
         public RoadConnections RailStationFacing;
         public int RailStationOwner;
         public byte LotWidth, LotDepth, LotTurns;
+        [NonSerialized] public byte Style;
         internal int LotAnchor;
         internal bool IsBuildingPart => Type == CellType.BuildingPart;
         internal bool HasBuildingLot => LotWidth > 1 || LotDepth > 1;
@@ -236,6 +237,7 @@ namespace XCity
         public int mapSeed;
         public CityCell[] cells;
         public int[] cellIndices;
+        public SavedBuildingStyle[] buildingStyles;
         public int[] terrainIndices;
         public byte[] terrainTiers;
         public RoadSegment[] roadSegments;
@@ -294,7 +296,7 @@ namespace XCity
         internal const float PowerPlantHeight = 3.2f;
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
-        internal const int CurrentSchemaVersion = 31;
+        internal const int CurrentSchemaVersion = BuildingStyleSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -682,7 +684,7 @@ namespace XCity
 
         private bool TrySetCell(int x, int z, CellType type, BuildingModel model,
             List<(int X, int Z, CityCell Cell)> changed, RoadType roadType = RoadType.Street,
-            RoadConnections exit = RoadConnections.None, RoadConnections pedestrianTwin = RoadConnections.None)
+            RoadConnections exit = RoadConnections.None, RoadConnections pedestrianTwin = RoadConnections.None, byte style = 0)
         {
             if (!TryQuoteCell(x, z, type, model, out int cost, out int bridgeGroup, roadType: roadType, exit: exit)) return false;
             if (bridgeGroup >= StationDemolitionOffset) return RemoveRailStation(bridgeGroup - StationDemolitionOffset, cost, changed);
@@ -707,6 +709,7 @@ namespace XCity
             cell = type == CellType.Road
                 ? new CityCell { Type = type, RoadType = roadType, OneWayExit = exit, PedestrianTwin = pedestrianTwin }
                 : MakeBuildingCell(type, model, option.Height);
+            cell.Style = style;
             Money -= cost;
             TrackCell(x, z, type, previous);
             CellChanged?.Invoke(x, z);
@@ -829,6 +832,7 @@ namespace XCity
                 {
                     cell.Level++;
                     cell.Height = Math.Min(cell.Height + 0.9f, 7.5f);
+                    if (cell.Style != 0) cell.Style = BuildingStyleCatalog.NormalizeStyle(cell, cell.Style);
                     _coverageChangedByGrowth = true;
                     _peopleDirty = true;
                     TrackGarbageDemand(index, cell);
@@ -955,11 +959,19 @@ namespace XCity
                 cellIndices = new int[_occupied.Count]
             };
             int offset = 0;
+            List<SavedBuildingStyle> styles = null;
             foreach (int index in _occupied)
             {
                 snapshot.cellIndices[offset] = index;
-                snapshot.cells[offset++] = _cells[index / GridSize, index % GridSize];
+                CityCell cell = _cells[index / GridSize, index % GridSize];
+                if (cell.Style != 0)
+                {
+                    (styles ??= new List<SavedBuildingStyle>()).Add(new SavedBuildingStyle { index = index, style = cell.Style });
+                    cell.Style = 0;
+                }
+                snapshot.cells[offset++] = cell;
             }
+            snapshot.buildingStyles = styles?.ToArray();
             WriteTerrainEdits(snapshot);
             WriteRoadSegments(snapshot);
             WriteBusRoutes(snapshot);
@@ -1014,6 +1026,7 @@ namespace XCity
                 for (int i = 0; i < snapshot.cells.Length; i++)
                 {
                     CityCell cell = snapshot.cells[i];
+                    cell.Style = 0;
                     RestoreLegacyRailCell(ref cell, snapshot.schemaVersion);
                     if (snapshot.schemaVersion < 16)
                     {
@@ -1065,6 +1078,7 @@ namespace XCity
                     restored.DroppedCellsOnLoad++;
                 }
                 restored._peakPopulation = Math.Max(snapshot.peakPopulation, restored.Population);
+                if (!restored.RestoreBuildingStyles(snapshot)) return false;
                 restored.RestoreBudget(snapshot);
                 restored.RestoreRoadSegments(snapshot);
                 if (!restored.RestoreBusRoutes(snapshot)) return false;

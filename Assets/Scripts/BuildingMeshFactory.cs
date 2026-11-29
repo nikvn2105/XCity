@@ -101,7 +101,11 @@ namespace XCity
             }
         }
 
-        internal static int CatalogVariant(int x, int z) => (int)(Hash(x, z, 1187) % 3u);
+        internal static int CatalogVariant(int x, int z, CityCell cell = default)
+        {
+            byte style = BuildingStyleCatalog.NormalizeStyle(cell, cell.Style);
+            return style == 0 ? (int)(Hash(x, z, 1187) % 3u) : style - 1;
+        }
 
         private struct CellRng
         {
@@ -435,7 +439,7 @@ namespace XCity
                 case BuildingModel.RowHouse:
                 case BuildingModel.Villa:
                 case BuildingModel.Apartment:
-                    BuildHousingOption(b, cell, height, CatalogVariant(x, z), ref palette, ref shape, ref detail);
+                    BuildHousingOption(b, cell, height, CatalogVariant(x, z, cell), ref palette, ref shape, ref detail);
                     break;
                 case BuildingModel.Preschool:
                 case BuildingModel.PrimarySchool:
@@ -445,13 +449,13 @@ namespace XCity
                     break;
                 case BuildingModel.Office:
                 case BuildingModel.OfficeTower:
-                    BuildOffice(b, height, cell.Model == BuildingModel.OfficeTower, ref palette, ref shape, ref detail, CatalogVariant(x, z));
+                    BuildOffice(b, height, cell.Model == BuildingModel.OfficeTower, ref palette, ref shape, ref detail, CatalogVariant(x, z, cell));
                     break;
                 case BuildingModel.Market:
-                    BuildMarket(b, height, CatalogVariant(x, z), ref palette, ref detail);
+                    BuildMarket(b, height, CatalogVariant(x, z, cell), ref palette, ref detail);
                     break;
                 case BuildingModel.NightMarket:
-                    BuildMarket(b, height, CatalogVariant(x, z), ref palette, ref detail);
+                    BuildMarket(b, height, CatalogVariant(x, z, cell), ref palette, ref detail);
                     // Alpha zero uses the existing day/night vertex emission.
                     var lantern = new Color32(255, 166, 68, 0);
                     for (int stall = -1; stall <= 1; stall++)
@@ -460,7 +464,7 @@ namespace XCity
                     b.AddBox(new Vector3(0f, 1.55f, 0.69f), new Vector3(1.58f, 0.12f, 0.09f), neon, neon);
                     break;
                 case BuildingModel.HighStreet:
-                    BuildHighStreet(b, height, CatalogVariant(x, z), ref palette, ref detail);
+                    BuildHighStreet(b, height, CatalogVariant(x, z, cell), ref palette, ref detail);
                     break;
                 case BuildingModel.Harbor:
                     BuildHarbor(b);
@@ -476,7 +480,7 @@ namespace XCity
                     BuildSmallService(b, cell.Model, height, CatalogVariant(x, z), ref palette, ref detail);
                     break;
                 case BuildingModel.ShoppingMall:
-                    BuildMall(b, height, CatalogVariant(x, z), ref palette, ref detail);
+                    BuildMall(b, height, CatalogVariant(x, z, cell), ref palette, ref detail);
                     break;
                 case BuildingModel.SmallPark:
                 case BuildingModel.Plaza:

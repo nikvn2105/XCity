@@ -177,11 +177,12 @@ namespace XCity
         }
 
         private bool TryBuildLot(int x, int z, CellType type, BuildingModel model, BuildingFootprint size,
-            List<(int X, int Z, CityCell Cell)> changed)
+            List<(int X, int Z, CityCell Cell)> changed, byte style = 0)
         {
             if (QuoteBuildingLot(x, z, type, model, size, out var lot, out int cost) != LotIssue.None) return false;
             var option = BuildingCatalog.Get(model);
             CityCell cell = MakeBuildingCell(type, model, option.Height);
+            cell.Style = style;
             cell.LotWidth = (byte)size.Width;
             cell.LotDepth = (byte)size.Depth;
             cell.LotTurns = (byte)lot.QuarterTurns;

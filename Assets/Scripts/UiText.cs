@@ -4,6 +4,20 @@ namespace XCity
     public static class UiText
     {
 
+        public const string BuildingStyleAuto = "Tự động";
+        public const string ZoneNeedsRoad = "Chỉ xây được cạnh đường";
+        public const string BuildingStylePicker = "Mô hình";
+        internal static readonly string[] RowHouseModels = { "Mái đầu hồi", "Mái thái", "Sân thượng giật cấp" };
+        internal static readonly string[] VillaModels = { "Mái đầu hồi", "Mái thái", "Mái bằng" };
+        internal static readonly string[] ApartmentModels = { "Tháp giữa", "Ban công so le", "Ban công rộng" };
+        internal static readonly string[] MarketModels = { "Mái đầu hồi", "Mái thái", "Hai gian mái" };
+        internal static readonly string[] HighStreetModels = { "Hai tầng liền dãy", "Dãy mái dốc", "Tầng trên lùi" };
+        internal static readonly string[] MallModels = { "Mặt kính", "Khối cánh bên", "Khối tầng mái" };
+        internal static readonly string[] OfficeModels = { "Khối vuông", "Tháp giật cấp", "Mái thu nhỏ" };
+        internal static readonly string[] WorkshopModels = { "Mái đầu hồi", "Cửa trời", "Xưởng cao" };
+        internal static readonly string[] WarehouseModels = { "Kho bến hàng", "Kho mái vòm", "Kho có cửa trời" };
+        internal static readonly string[] FactoryModels = { "Xưởng lắp ráp", "Xưởng mái dốc", "Nhà máy tháp cao" };
+
         internal static readonly string[] LowResidentialStyles =
             { "Nhà mái thái", "Nhà sân thượng", "Nhà ống ba tầng", "Biệt thự có gara", "Nhà ban công góc", "Nhà có hiên" };
         internal static readonly string[] MediumResidentialStyles =

@@ -7,6 +7,8 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../Assets/Scripts/CitySimulation.ZoneBuilding.cs" Link="Simulation/CitySimulation.ZoneBuilding.cs" />
+    <Compile Include="../../Assets/Scripts/ZoneBuildCoverage.cs" Link="Display/ZoneBuildCoverage.cs" />
     <Compile Include="../../Assets/Scripts/BuildingStyleCatalog.cs" Link="Display/BuildingStyleCatalog.cs" />
     <Compile Include="../../Assets/Scripts/CityAmbienceMix.cs" Link="Simulation/CityAmbienceMix.cs" />
     <Compile Include="../../Assets/Scripts/WeatherSchedule.cs" Link="Display/WeatherSchedule.cs" />
