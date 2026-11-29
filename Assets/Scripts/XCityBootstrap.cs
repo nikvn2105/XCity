@@ -1009,6 +1009,11 @@ namespace XCity
         private void AddStrokeSample(Vector2Int destination)
         {
             if (_stroke.Count > 0 && destination == _lastStrokeSample) return;
+            if (IsTerraformAction(_activeTool) && _stroke.Count > 0)
+            {
+                AddTerraformRectangle(_stroke[0], destination);
+                return;
+            }
             if (IsSinglePlacement && _stroke.Count > 0)
             {
                 HideStreetPreview();

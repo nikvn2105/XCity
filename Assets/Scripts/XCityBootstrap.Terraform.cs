@@ -17,6 +17,31 @@ namespace XCity
             _ => TerrainTool.Level
         };
 
+        // Terrain tools work on the rectangle between the first touch and the finger, not on the drag path,
+        // so a whole building pad can be raised, lowered or levelled in one stroke. The first cell stays
+        // first: Level flattens everything to its tier.
+        private const int MaxTerraformSide = 16; // 16 x 16 = the preview pool size
+
+        private void AddTerraformRectangle(Vector2Int origin, Vector2Int corner)
+        {
+            corner.x = Mathf.Clamp(corner.x, origin.x - MaxTerraformSide + 1, origin.x + MaxTerraformSide - 1);
+            corner.y = Mathf.Clamp(corner.y, origin.y - MaxTerraformSide + 1, origin.y + MaxTerraformSide - 1);
+            HideStreetPreview();
+            _stroke.Clear();
+            _strokeCells.Clear();
+            _plannedTerraform.Clear();
+            _strokeCost = 0;
+            _strokeOverBudget = false;
+            _strokeBudget = _city.Money;
+            AddStrokeCell(origin);
+            int stepX = corner.x >= origin.x ? 1 : -1, stepZ = corner.y >= origin.y ? 1 : -1;
+            for (int x = origin.x; x != corner.x + stepX; x += stepX)
+            for (int z = origin.y; z != corner.y + stepZ; z += stepZ)
+                if (x >= 0 && z >= 0 && x < GridSize && z < GridSize) AddStrokeCell(new Vector2Int(x, z));
+            _lastStrokeSample = corner;
+            UpdateStrokeCost();
+        }
+
         private Material QuoteTerraformMarker(Vector2Int cell)
         {
             if (_strokeOverBudget) return _invalidPreviewMat;

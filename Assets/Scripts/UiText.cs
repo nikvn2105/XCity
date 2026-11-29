@@ -61,8 +61,8 @@ namespace XCity
         public const string RaiseTerrain = "Nâng";
         public const string LowerTerrain = "Hạ";
         public const string LevelTerrain = "San phẳng";
-        public const string TerraformHint = "Chạm hoặc kéo qua đất trống để chỉnh tầng";
-        public const string LevelTerrainHint = "Kéo để san theo tầng của ô đầu tiên";
+        public const string TerraformHint = "Chạm 1 ô, hoặc kéo thành khung để nâng/hạ cả vùng";
+        public const string LevelTerrainHint = "Kéo thành khung: cả vùng san bằng tầng của ô đầu tiên";
         public static string TerraformPrice(int price) => $"Chi phí: ${price:N0}/ô/tầng";
 
         public const string SlopeRoadOnly = "Ô dốc gắt chỉ đặt được đường";
