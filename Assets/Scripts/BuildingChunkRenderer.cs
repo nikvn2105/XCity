@@ -144,15 +144,22 @@ namespace XCity
             CityCell cell = _city.GetCell(x, z);
             if (cell.HasBuildingLot || cell.IsBuildingPart)
             {
-                BuildingLot lot = _city.GetBuildingLot(x, z);
-                for (int cx = lot.MinX / ChunkSize; cx <= lot.MaxX / ChunkSize; cx++)
-                for (int cz = lot.MinZ / ChunkSize; cz <= lot.MaxZ / ChunkSize; cz++)
-                    AddChunk(cx * ChunkSize, cz * ChunkSize);
+                DirtyLot(_city.GetBuildingLot(x, z));
+                int anchor = _city.BuildingAnchorIndex(x, z);
+                cell = _city.GetCell(anchor / CitySimulation.GridSize, anchor % CitySimulation.GridSize);
             }
+            if (cell.HasSchoolWing) DirtyLot(CitySimulation.SchoolWingLot(cell));
             if (x > 0) AddChunk(x - 1, z);
             if (x < CitySimulation.GridSize - 1) AddChunk(x + 1, z);
             if (z > 0) AddChunk(x, z - 1);
             if (z < CitySimulation.GridSize - 1) AddChunk(x, z + 1);
+        }
+
+        private void DirtyLot(BuildingLot lot)
+        {
+            for (int cx = lot.MinX / ChunkSize; cx <= lot.MaxX / ChunkSize; cx++)
+            for (int cz = lot.MinZ / ChunkSize; cz <= lot.MaxZ / ChunkSize; cz++)
+                AddChunk(cx * ChunkSize, cz * ChunkSize);
         }
 
         private void OnRoadSegmentChanged(int id, RoadSegment segment, bool added)
@@ -305,6 +312,11 @@ namespace XCity
                     if (cell.Level > 0)
                     {
                         _waitingRendered[x, z] = false;
+                        if (cell.Type == CellType.School)
+                        {
+                            AppendSchool(meshBuilder, x, z, cell, startX, startZ, full);
+                            continue;
+                        }
                         var centerLocal = new Vector3((x - startX + 0.5f) * _cellSize, CityChunkRenderer.LotMeshOriginY(x, z), (z - startZ + 0.5f) * _cellSize);
                         BuildingLot lot = default;
                         if (cell.HasBuildingLot)
@@ -501,6 +513,11 @@ namespace XCity
                     if (cell.IsPlannedZone && cell.Level == 0)
                         AppendPlannedPlot(_farBuilder, x, z, cell, originX, originZ, false);
                     if (cell.Level <= 0) continue;
+                    if (cell.Type == CellType.School)
+                    {
+                        AppendSchool(_farBuilder, x, z, cell, originX, originZ, false);
+                        continue;
+                    }
                     if (cell.Model == BuildingModel.RailStation && cell.RailStationFacing != RoadConnections.None)
                     {
                         var origin = new Vector3((x - originX + 0.5f) * _cellSize, CityChunkRenderer.LotMeshOriginY(x, z),
@@ -570,6 +587,47 @@ namespace XCity
             var center = LotCenter(lot, originX, originZ);
             if (cell.HasBuildingLot) AddLotFoundation(mesh, lot, center);
             BuildingMeshFactory.BuildPlannedPlot(mesh, cell, PickQuarterTurns(_city, x, z), center, lot.Width * _cellSize, detail);
+        }
+
+        private void AppendSchool(MeshBuilder mesh, int x, int z, CityCell cell, int originX, int originZ, bool detail)
+        {
+            int facing = _city.SchoolFacing(x, z, cell);
+            BuildingLot campus = _city.GetBuildingLot(x, z);
+            Vector3 center = LotCenter(campus, originX, originZ);
+            Vector3 wingCenter = default;
+            BuildingLot wing = default;
+            if (cell.HasSchoolWing)
+            {
+                wing = CitySimulation.SchoolWingLot(cell);
+                wingCenter = LotCenter(wing, originX, originZ);
+                center.y = wingCenter.y = Mathf.Max(center.y, wingCenter.y);
+            }
+
+            bool rotated = (facing & 1) != 0;
+            AddLotFoundation(mesh, campus, center);
+            BuildingMeshFactory.BuildSchoolCampus(mesh, cell, center, facing,
+                (rotated ? campus.Depth : campus.Width) * _cellSize, (rotated ? campus.Width : campus.Depth) * _cellSize, detail);
+            if (!cell.HasSchoolWing) return;
+            AddLotFoundation(mesh, wing, wingCenter);
+            BuildingMeshFactory.BuildSchoolWing(mesh, cell, wingCenter, facing,
+                (rotated ? wing.Depth : wing.Width) * _cellSize, (rotated ? wing.Width : wing.Depth) * _cellSize, detail);
+
+            // Paving joins the two pads at their shared edge. Each façade keeps the original street bearing.
+            float crossX, crossZ;
+            if (cell.SchoolWingAlongX)
+            {
+                crossX = (Mathf.Max(campus.MinX, wing.MinX) + Mathf.Min(campus.MaxX, wing.MaxX) + 1) * .5f;
+                crossZ = wing.MaxZ < campus.MinZ ? campus.MinZ : wing.MinZ;
+            }
+            else
+            {
+                crossX = wing.MaxX < campus.MinX ? campus.MinX : wing.MinX;
+                crossZ = (Mathf.Max(campus.MinZ, wing.MinZ) + Mathf.Min(campus.MaxZ, wing.MaxZ) + 1) * .5f;
+            }
+            float pathX = (crossX - originX) * _cellSize, pathZ = (crossZ - originZ) * _cellSize;
+            var paving = new Color32(186, 180, 169, 255);
+            mesh.AddFlatQuad(pathX - .68f, pathZ - .68f, pathX + .68f, pathZ + .68f,
+                center.y + CityChunkRenderer.BuildingBase + .039f, paving);
         }
 
         private Vector3 LotCenter(BuildingLot lot, int originX, int originZ) => new Vector3(

@@ -99,7 +99,7 @@ namespace XCity.Tests
         [Fact]
         public void LockedModel_IsRejectedAtZeroAndAcceptedOncePeakReachesThreshold()
         {
-            var (x, z) = FindLand(4, 4);
+            var (x, z) = FindLand(7, 8);
             var (sx, sz) = FindShore();
             var (bsx, bex, bz) = FindBridgeSpan();
 
@@ -127,9 +127,10 @@ namespace XCity.Tests
             Assert.False(at2000.TrySetCell(x, z + 2, CellType.Commercial, BuildingModel.ShoppingMall));
 
             var at5000 = CityWithPeak(5000);
-            Assert.True(at5000.TrySetCell(x, z + 1, CellType.School, BuildingModel.University));
-            Assert.True(at5000.TrySetCell(x, z + 2, CellType.Commercial, BuildingModel.OfficeTower));
-            Assert.True(at5000.TrySetCell(x, z + 3, CellType.Commercial, BuildingModel.ShoppingMall));
+            Assert.True(at5000.TrySetCell(x, z + 3, CellType.Road));
+            Assert.True(at5000.TrySetCell(x, z + 2, CellType.School, BuildingModel.University));
+            Assert.True(at5000.TrySetCell(x, z + 5, CellType.Commercial, BuildingModel.OfficeTower));
+            Assert.True(at5000.TrySetCell(x, z + 6, CellType.Commercial, BuildingModel.ShoppingMall));
         }
 
         [Fact]

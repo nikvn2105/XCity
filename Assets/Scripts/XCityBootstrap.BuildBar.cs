@@ -468,7 +468,7 @@ namespace XCity
             return UiText.Price(item.Cost, !BuildingCatalog.IsPublicService(item.Type)) + "\n" +
                 UiText.Upkeep(BuildingCatalog.ServiceUpkeep(option.Model)) +
                 (radius > 0 ? "\n" + (option.Model == BuildingModel.HistoryMuseum ? UiText.Education + " · " : "") + UiText.Radius(radius) : "") +
-                (item.Seats > 0 ? "\n" + UiText.Seats(item.Seats) : "") +
+                (item.Seats > 0 ? "\n" + UiText.Seats(item.Seats) + " · " + UiText.SchoolDimensions(BuildingCatalog.Footprint(option.Model)) : "") +
                 (park.Bonus > 0 ? "\n" + UiText.ParkHappiness(park.Bonus) : "");
         }
 
@@ -570,6 +570,7 @@ namespace XCity
 
         private void SelectTool(BuildTool tool)
         {
+            CancelSchoolWingPlacement();
             EndTerrainSelection();
             CancelGesture();
             CloseDistrictTool();

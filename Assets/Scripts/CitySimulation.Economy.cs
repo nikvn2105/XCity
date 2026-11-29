@@ -328,7 +328,7 @@ namespace XCity
 
             foreach (var pair in _schoolLotDistances) _schoolCandidates.Add((pair.Value, pair.Key));
             _schoolCandidates.Sort();
-            int seats = BuildingCatalog.Get(model).Seats;
+            int seats = SchoolSeats(_cells[x, z]);
             _schoolStudents.TryGetValue(index, out int enrolled);
             foreach (var (_, cell) in _schoolCandidates)
             {

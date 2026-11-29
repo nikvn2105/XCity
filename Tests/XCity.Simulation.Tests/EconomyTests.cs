@@ -155,7 +155,7 @@ namespace XCity.Tests
             Assert.True(city.TrySetCell(x + 1, z + 7, CellType.PowerPlant));
             if (withServices)
             {
-                Assert.True(city.TrySetCell(x + 1, z + 8, CellType.School, BuildingModel.PrimarySchool));
+                Assert.True(city.TryPlaceLegacySchoolForEconomy(x + 1, z + 8, BuildingModel.PrimarySchool));
                 Assert.True(city.TrySetCell(x + 1, z + 9, CellType.CivicService, BuildingModel.Hospital));
                 Assert.True(city.TrySetCell(x + 1, z + 10, CellType.CivicService, BuildingModel.WaterPump));
                 Assert.True(city.TrySetCell(x + 1, z + 11, CellType.CivicService, BuildingModel.SewagePlant));
@@ -192,7 +192,7 @@ namespace XCity.Tests
             }
             city.TrySetCell(x + 4, z + 2, CellType.PowerPlant);
             city.TrySetCell(x + 4, z + 4, CellType.PowerPlant);
-            city.TrySetCell(x + 4, z + 10, CellType.School, BuildingModel.PrimarySchool);
+            Assert.True(city.TryPlaceLegacySchoolForEconomy(x + 4, z + 10, BuildingModel.PrimarySchool));
             city.TrySetCell(x + 4, z + 20, CellType.CivicService, BuildingModel.PoliceStation);
 
             // The staffing check needs one completed day for homes with school seats to graduate.

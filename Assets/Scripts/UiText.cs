@@ -73,6 +73,18 @@ namespace XCity
         public const string AudioEffects = "Hiệu ứng";
         public const string AudioAmbience = "Môi trường";
         public const string AudioMusic = "Nhạc";
+        internal const string SchoolWingButton = "Mở rộng trường";
+        internal const string SchoolWingCancel = "Hủy";
+        internal const string SchoolWingConfirm = "Xây dãy lớp";
+        internal const string SchoolWingPick = "Chạm ô bên hông hoặc phía sau trường";
+        internal const string SchoolWingBuilt = "Đã có dãy lớp mở rộng";
+        internal static string SchoolAttendance(int students, int seats) => $"Học sinh {students:N0}/{seats:N0} chỗ";
+        internal static string SchoolUnplaced(int students) => $"Chưa phân chỗ cho {students:N0} học sinh trong vùng phục vụ";
+        internal static string SchoolDimensions(BuildingFootprint size) => $"Lô {size.Width}×{size.Depth} ô";
+        internal static string SchoolUpkeep(int upkeep) => $"Phí duy trì ${upkeep:N0}";
+        internal static string SchoolWingQuote(SchoolWingSpec spec, int total) =>
+            $"Dãy lớp +{spec.Seats:N0} chỗ, tổng {total:N0} · ${spec.Cost:N0} · Phí cơ bản +${spec.Upkeep:N0}/lượt";
+
         internal static string BuildingLotIssue(LotIssue issue) => issue switch
         {
             LotIssue.OutsideMap => "Ngoài bản đồ",
@@ -82,6 +94,8 @@ namespace XCity
             LotIssue.Road => "Cần đường",
             LotIssue.Funds => "Thiếu ngân sách",
             LotIssue.Unavailable => "Chưa thể xây công trình",
+            LotIssue.Adjacent => "Chọn ô trống sát một cạnh của trường",
+            LotIssue.Frontage => "Chừa lối vào ở mặt tiền của trường",
             _ => ""
         };
 
