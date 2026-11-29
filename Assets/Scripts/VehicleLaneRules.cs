@@ -6,6 +6,21 @@ namespace XCity
     {
         internal const float BusTurnEntry = 0.22f;
         internal const float BusTurnExit = 0.78f;
+        internal const float BusBayCurb = 0.434f;
+        internal const float BusBayParkingOffset = 0.318f;
+        internal const float BusBayPassingOffset = 0.065f;
+        internal const float BusBayTaperStart = 0.08f;
+        internal const float BusBayFullStart = 0.15f;
+
+        internal static bool IsBusBayOnRight(RoadConnections side, int heading) =>
+            side == (RoadConnections)(1 << RightOf(heading));
+
+        internal static float BusBayDepthAt(float progress) =>
+            Math.Max(0f, Math.Min(1f, (Math.Min(progress, 1f - progress) - BusBayTaperStart) /
+                (BusBayFullStart - BusBayTaperStart)));
+
+        internal static bool BlocksLaneWhileBoarding(bool parkedInBay) => !parkedInBay;
+
         internal const float AvenuePassEnd = 0.86f;
 
         internal static bool CanStartAvenuePass(float progress) => progress <= 0.55f;

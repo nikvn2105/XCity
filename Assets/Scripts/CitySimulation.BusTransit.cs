@@ -55,6 +55,8 @@ namespace XCity
         private bool _busPathsDirty = true;
         private int _nextBusRouteId = 1;
 
+        private int _busStopCount;
+        internal int BusStopVersion { get; private set; }
         internal int BusRouteVersion { get; private set; }
         internal IReadOnlyList<BusRoute> BusRoutes
         {
@@ -94,11 +96,17 @@ namespace XCity
             return false;
         }
 
-        private void TrackBusAccess(CellType type, CityCell previous, CityCell current)
+        private void TrackBusAccess(int x, int z, CellType type, CityCell previous, CityCell current)
         {
             if (type == CellType.Road || previous.Type == CellType.Road ||
                 previous.Model == BuildingModel.BusStop || current.Model == BuildingModel.BusStop)
                 _busPathsDirty = true;
+            if ((previous.Model == BuildingModel.BusStop) == (current.Model == BuildingModel.BusStop)) return;
+            _busStopCount += current.Model == BuildingModel.BusStop ? 1 : -1;
+            BusStopVersion++;
+            // The stop tile and its boarding tile may belong to different chunks.
+            if (FindBusBoarding(CellIndex(x, z), out int road, out _))
+                RoadEditChanged?.Invoke(road / GridSize, road % GridSize);
         }
 
         private void RefreshBusPaths()
@@ -242,9 +250,16 @@ namespace XCity
         // Re-derived on road changes and on load. Ties use the same W/E/S/N order as other access rules.
         internal bool TryGetBusBoarding(int stop, out int boardingRoad, out RoadConnections headings)
         {
+            if (IsBusStop(stop)) return FindBusBoarding(stop, out boardingRoad, out headings);
             boardingRoad = -1;
             headings = RoadConnections.None;
-            if (!IsBusStop(stop)) return false;
+            return false;
+        }
+
+        private bool FindBusBoarding(int stop, out int boardingRoad, out RoadConnections headings)
+        {
+            boardingRoad = -1;
+            headings = RoadConnections.None;
             var access = Roads.GetAccess(stop / GridSize, stop % GridSize);
             int bestScore = 0;
             for (int dir = 0; dir < 4; dir++)
@@ -269,6 +284,36 @@ namespace XCity
             }
             return boardingRoad >= 0;
         }
+
+        // A paired avenue has a separate passing lane. The grid bay needs a straight
+        // curb with room for the two tapers, away from crossings and slopes.
+        internal RoadConnections BusBaySide(int x, int z, bool ignoreDisabled = false)
+        {
+            if (!IsInBounds(x, z) || _busStopCount == 0) return RoadConnections.None;
+            CityCell road = _cells[x, z];
+            if (road.Type != CellType.Road || road.IsBridge ||
+                road.RoadType is not (RoadType.Street or RoadType.OneWay or RoadType.Boulevard) ||
+                !Roads.IsStraight(x, z) || SegmentAt(x, z) != 0 || WorldTerrain.IsSlope(x, z) || HasCrosswalk(x, z) ||
+                (!ignoreDisabled && (Roads.GetEdit(x, z) & RoadEditRules.DisableBusBay) != 0)) return RoadConnections.None;
+
+            int index = CellIndex(x, z);
+            var links = Roads.GetConnections(x, z);
+            for (int dir = 0; dir < 4; dir++)
+            {
+                var side = (RoadConnections)(1 << dir);
+                if ((links & side) != 0) continue;
+                if (road.RoadType == RoadType.OneWay && road.OneWayExit != (RoadConnections)(1 << (VehicleLaneRules.RightOf(dir) ^ 1)))
+                    continue;
+                var (dx, dz) = SignalOffset(side);
+                if (IsInBounds(x + dx, z + dz) &&
+                    TryGetBusBoarding(index + BusRoadStep(dir), out int boarding, out _) && boarding == index)
+                    return side;
+            }
+            return RoadConnections.None;
+        }
+
+        internal bool CanBoardInBusBay(int x, int z, int heading) =>
+            VehicleLaneRules.IsBusBayOnRight(BusBaySide(x, z), heading);
 
         private static int BusRoadStep(int direction) =>
             direction switch { 0 => -GridSize, 1 => GridSize, 2 => -1, _ => 1 };

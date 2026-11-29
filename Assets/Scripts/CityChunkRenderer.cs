@@ -254,7 +254,7 @@ namespace XCity
                 MarkChunk(cx * ChunkSize, cz * ChunkSize, includeScenery: true);
         }
 
-        private void MarkRoadEditDirty(int x, int z) => MarkChunk(x, z, includeScenery: false);
+        private void MarkRoadEditDirty(int x, int z) => MarkChunk(x, z, includeScenery: true);
 
         private void MarkChunk(int x, int z, bool includeScenery)
         {
@@ -384,11 +384,12 @@ namespace XCity
                         if (AddCurvedRoadTile(_surface, x, z, surface, center, cell, emitScenery)) continue;
                         if (cell.RoadType == RoadType.Avenue && AddWideAvenueTile(_surface, center, x, z, emitScenery))
                             continue;
-                        if (full || surface.IsSlope || ConnectsToSlope(x, z) || _city.Roads.GetEdit(x, z) != 0)
+                        if (full || surface.IsSlope || ConnectsToSlope(x, z) || _city.Roads.GetEdit(x, z) != 0 ||
+                            _city.BusBaySide(x, z) != RoadConnections.None)
                             AddStreet(_surface, center, surface, x, z, emitScenery && cell.RoadType != RoadType.Boulevard);
                         else AddOverviewStreet(center, x, z);
                         AddRoadDetails(_surface, center, x, z, cell);
-                        if (emitScenery && cell.RoadType == RoadType.Boulevard)
+                        if (emitScenery && cell.RoadType == RoadType.Boulevard && _city.BusBaySide(x, z) == RoadConnections.None)
                             AddBoulevardTrees(center, x, z);
                     }
                     else
@@ -539,7 +540,8 @@ namespace XCity
                             target.SetFrame(Vector3.zero, 0);
                             continue;
                         }
-                        if (ConnectsToSlope(x, z) || _city.Roads.GetEdit(x, z) != 0)
+                        if (ConnectsToSlope(x, z) || _city.Roads.GetEdit(x, z) != 0 ||
+                            _city.BusBaySide(x, z) != RoadConnections.None)
                         {
                             AddStreet(target, tileCenter, surface, x, z, false);
                             AddRoadDetails(target, tileCenter, x, z, cell);
@@ -1159,8 +1161,12 @@ namespace XCity
             Color32 sidewalk = _infoView ? GetInfoGroundColor(cell, x, z) : Paving;
             Color32 roadColor = GetRoadColor(x, z);
 
+            RoadConnections bay = _city.BusBaySide(x, z);
             mesh.SetFrame(center, 0);
-            SurfaceRect(-lane, -lane, lane, lane, RoadY, roadColor);
+            if (bay == RoadConnections.None)
+                SurfaceRect(-lane, -lane, lane, lane, RoadY, roadColor);
+            else AddBusBay();
+            turn = 0;
             for (; turn < Directions.Length; turn++)
             {
                 mesh.SetFrame(center, turn);
@@ -1168,16 +1174,22 @@ namespace XCity
                 bool rightConnected = (links & Directions[(turn + 1) % 4]) != 0;
                 bool medianCorner = (Directions[turn] == twin && rightConnected) ||
                     (Directions[(turn + 1) % 4] == twin && connected);
-                if (medianCorner) SurfaceRect(lane, lane, half, half, RoadY, roadColor);
-                else SurfaceRect(lane, lane, half, half, CurbY, sidewalk);
+                if (bay == RoadConnections.None)
+                {
+                    if (medianCorner) SurfaceRect(lane, lane, half, half, RoadY, roadColor);
+                    else SurfaceRect(lane, lane, half, half, CurbY, sidewalk);
+                }
 
                 if (connected)
                 {
-                    SurfaceRect(-lane, lane, lane, half, RoadY, roadColor);
-                    if (Directions[turn] != twin && Directions[(turn + 1) % 4] != twin)
-                        CurbFace(lane, lane, lane, half, Vector3.left);
-                    if (Directions[turn] != twin && Directions[(turn + 3) % 4] != twin)
-                        CurbFace(-lane, half, -lane, lane, Vector3.right);
+                    if (bay == RoadConnections.None)
+                    {
+                        SurfaceRect(-lane, lane, lane, half, RoadY, roadColor);
+                        if (Directions[turn] != twin && Directions[(turn + 1) % 4] != twin)
+                            CurbFace(lane, lane, lane, half, Vector3.left);
+                        if (Directions[turn] != twin && Directions[(turn + 3) % 4] != twin)
+                            CurbFace(-lane, half, -lane, lane, Vector3.right);
+                    }
 
                     if (degree >= 3 && Directions[turn] != twin)
                         Crosswalk();
@@ -1192,7 +1204,7 @@ namespace XCity
                     else if (!_infoView && twin == RoadConnections.None && roadMarking == RoadEditRules.Dashed)
                         SurfaceRect(-0.024f, half * 0.36f, 0.024f, half * 0.83f, marking, LanePaint);
                 }
-                else
+                else if (bay == RoadConnections.None)
                 {
                     SurfaceRect(-lane, lane, lane, half, CurbY, sidewalk);
                     CurbFace(-lane, lane, lane, lane, Vector3.back);
@@ -1235,7 +1247,45 @@ namespace XCity
                 }
             }
             if (!_infoView) AddRoadSigns(mesh, center, x, z, half, lane);
-            if (emitScenery) AddStreetScenery(center, x, z, shoulder);
+            if (emitScenery && bay == RoadConnections.None) AddStreetScenery(center, x, z, shoulder);
+
+            void AddBusBay()
+            {
+                turn = Array.IndexOf(Directions, bay);
+                mesh.SetFrame(center, turn); // Local +Z points toward the stop.
+                SurfaceRect(-half, -lane, half, lane, RoadY, roadColor);
+                SurfaceRect(-half, -half, half, -lane, CurbY, sidewalk);
+                CurbFace(-half, -lane, half, -lane, Vector3.forward);
+
+                float narrow = (0.5f - VehicleLaneRules.BusBayTaperStart) * _cellSize;
+                float full = (0.5f - VehicleLaneRules.BusBayFullStart) * _cellSize;
+                float curb = VehicleLaneRules.BusBayCurb * _cellSize;
+                Span<float> along = stackalloc float[] { -half, -narrow, -full, full, narrow, half };
+                Span<float> edge = stackalloc float[] { lane, lane, curb, curb, lane, lane };
+                for (int i = 1; i < along.Length; i++)
+                {
+                    float left = along[i - 1], right = along[i], a = edge[i - 1], b = edge[i];
+                    if (a == lane && b != lane)
+                        mesh.AddTriangle(Point(left, lane, RoadY), Point(right, b, RoadY),
+                            Point(right, lane, RoadY), Vector3.up, roadColor);
+                    else if (a != lane && b == lane)
+                        mesh.AddTriangle(Point(left, lane, RoadY), Point(left, a, RoadY),
+                            Point(right, lane, RoadY), Vector3.up, roadColor);
+                    else if (a != lane)
+                        SurfaceRect(left, lane, right, curb, RoadY, roadColor);
+                    mesh.AddQuad(Point(left, a, CurbY), Point(left, half, CurbY),
+                        Point(right, half, CurbY), Point(right, b, CurbY), Vector3.up, sidewalk);
+                    CurbFace(left, a, right, b, Vector3.back);
+                }
+
+                if (_infoView) return;
+                const float line = 0.034f;
+                float front = curb - 0.025f, back = (VehicleLaneRules.BusBayParkingOffset - 0.107f) * _cellSize;
+                SurfaceRect(-full, back, full, back + line, marking, Paint);
+                SurfaceRect(-full, front - line, full, front, marking, Paint);
+                SurfaceRect(-full, back + line, -full + line, front - line, marking, Paint);
+                SurfaceRect(full - line, back + line, full, front - line, marking, Paint);
+            }
 
             void SurfaceRect(float x0, float z0, float x1, float z1, float lift, Color32 color)
             {

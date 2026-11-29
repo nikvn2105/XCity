@@ -8,6 +8,9 @@ namespace XCity
         private RectTransform _roadEditPanel;
         private Vector2Int _roadEditCell;
         private readonly RectTransform[] _roadEditApproachRows = new RectTransform[4];
+        private Button _roadEditBusBay;
+        private Text _roadEditBusBayLabel;
+        private int _roadEditBusStopVersion = -1;
         private readonly Button[] _roadEditMarkings = new Button[3], _roadEditSplits = new Button[3];
         private readonly Button[] _roadEditLeft = new Button[4], _roadEditUTurn = new Button[4];
         private Button _roadEditCrosswalk;
@@ -63,6 +66,8 @@ namespace XCity
             _roadEditMarkings[0] = Control(markings, UiText.RoadEditAuto, () => ChooseMarking(0));
             _roadEditMarkings[1] = Control(markings, UiText.RoadEditSolid, () => ChooseMarking(RoadEditRules.Solid));
             _roadEditMarkings[2] = Control(markings, UiText.RoadEditDashed, () => ChooseMarking(RoadEditRules.Dashed));
+            _roadEditBusBay = Control(Row("BusBay"), UiText.RoadEditBusBayOn, () => ToggleRoadEdit(RoadEditRules.DisableBusBay));
+            _roadEditBusBayLabel = _roadEditBusBay.GetComponentInChildren<Text>();
             _roadEditCrosswalk = Control(Row("Crosswalk"), UiText.RoadEditCrosswalk, () => ToggleRoadEdit(RoadEditRules.Crosswalk));
             for (int heading = 0; heading < 4; heading++)
             {
@@ -147,13 +152,20 @@ namespace XCity
             }
             int anchor = _city.TrafficLightAnchor(x, z);
             int split = anchor < 0 ? -1 : _city.GetSignalSplit(anchor);
-            if (_roadEditVersion == _city.Roads.Version && _shownRoadSplit == split) return;
+            if (_roadEditVersion == _city.Roads.Version && _shownRoadSplit == split &&
+                _roadEditBusStopVersion == _city.BusStopVersion) return;
+            _roadEditBusStopVersion = _city.BusStopVersion;
             _roadEditVersion = _city.Roads.Version;
             _shownRoadSplit = split;
             int flags = _city.Roads.GetEdit(x, z);
             int marking = _city.RoadMarkingAt(x, z);
             for (int i = 0; i < _roadEditMarkings.Length; i++) Paint(_roadEditMarkings[i], i == marking);
             _roadEditCrosswalk.transform.parent.gameObject.SetActive(_city.CanMarkCrosswalk(x, z));
+            bool bayEnabled = (flags & RoadEditRules.DisableBusBay) == 0;
+            _roadEditBusBay.transform.parent.gameObject.SetActive(
+                _city.BusBaySide(x, z, ignoreDisabled: true) != RoadConnections.None);
+            _roadEditBusBayLabel.text = bayEnabled ? UiText.RoadEditBusBayOn : UiText.RoadEditBusBayOff;
+            Paint(_roadEditBusBay, bayEnabled);
             Paint(_roadEditCrosswalk, (flags & RoadEditRules.Crosswalk) != 0);
             bool junction = _city.Roads.IsJunction(x, z);
             for (int heading = 0; heading < 4; heading++)

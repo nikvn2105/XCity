@@ -72,7 +72,7 @@ namespace XCity
             public IReadOnlyList<int> BusStops;
             public int NextBusStop;
             public float BusDwell;
-            public bool PullToCurb;
+            public bool PullToCurb, PullIntoBay, ParkedInBay;
             public int BusPassRoad = -1;
             public float PassStart;
             public int SignalTurn = -1;
@@ -261,7 +261,7 @@ namespace XCity
             for (int i = _vehicles.Count - 1; i >= 0; i--)
             {
                 Vehicle v = _vehicles[i];
-                if (WaitAtBusStop(v, dt)) continue;
+                if (WaitAtBusStop(v, dt) || !TryLeaveBusBay(v)) continue;
                 bool fireActive = _emergency != null && _emergency.HasActiveFire;
                 bool responding = fireActive && v.Template.IsFireTruck;
                 bool followsCurve = TryCurvedMotion(v, out var motion);
@@ -285,7 +285,7 @@ namespace XCity
                 bool reversingBus = IsReversingBus(v);
                 bool busInTurn = reversingBus && v.T < VehicleLaneRules.BusTurnExit;
                 bool busApproachingTurn = busInTurn && !VehicleLaneRules.BusCrossing(v.T);
-                bool holdBusTurn = false;
+                bool holdBusTurn = false, waitForBay = false;
                 Vector2Int nextCell = v.Cell + Dir2D[v.OutDir];
                 RoadConnections median = _city.Roads.GetAvenueMedian(v.Cell.x, v.Cell.y);
                 TryPlanBusPass(v, nextCell, median);
@@ -296,6 +296,15 @@ namespace XCity
                     Vehicle other = _vehicles[j];
                     bool sameCell = other.Cell == v.Cell, exitCell = other.Cell == nextCell;
                     if (!sameCell && !exitCell) continue;
+                    if (!VehicleLaneRules.BlocksLaneWhileBoarding(other.ParkedInBay))
+                    {
+                        if (exitCell && ApproachesSameBay(v, other))
+                        {
+                            waitForBay = true;
+                            LimitSpeed(0f, other);
+                        }
+                        continue;
+                    }
                     if (exitCell && v.BusPassRoad >= 0 && v.BusPassRoad == CitySimulation.CellIndex(nextCell.x, nextCell.y) &&
                         other.BusPath != null && other.InDir == v.OutDir && other.EntryOuter && other.ExitOuter &&
                         IsStableAvenueLane(other, median) && HasRoomToPassBus(v, other)) continue;
@@ -398,6 +407,7 @@ namespace XCity
                 float length = followsCurve ? Mathf.Max(0.1f, motion.Length) : GridPathLength(v);
                 bool hasCurve = _city.SegmentAt(v.Cell.x, v.Cell.y) != 0;
                 float distMoved = v.CurrentSpeed * dt;
+                if (waitForBay) distMoved = Mathf.Min(distMoved, Mathf.Max(0f, 0.58f - v.T) * length);
                 if (holdSignal)
                     distMoved = Mathf.Min(distMoved, Mathf.Max(0f, TrafficLightRules.StopProgress - v.T) * length);
                 distMoved = AdvanceVehicleProgress(v, distMoved, length, holdBusTurn);
@@ -473,12 +483,15 @@ namespace XCity
             if (dt <= 0f) return;
             foreach (Vehicle bus in _routeVehicles.Values)
             {
-                if (WaitAtBusStop(bus, dt)) continue;
+                if (WaitAtBusStop(bus, dt) || !TryLeaveBusBay(bus, busesOnly: true)) continue;
                 float length = VehiclePathLength(bus);
                 bus.CurrentSpeed = Mathf.MoveTowards(bus.CurrentSpeed, bus.Speed, 9f * dt);
                 Vector2Int next = bus.Cell + Dir2D[bus.OutDir];
                 float distance = bus.CurrentSpeed * dt;
                 if (_city.HasCrosswalk(bus.Cell.x, bus.Cell.y)) distance *= RoadEditRules.CrosswalkSpeed;
+                foreach (Vehicle other in _routeVehicles.Values)
+                    if (other.ParkedInBay && other.Cell == next && ApproachesSameBay(bus, other))
+                        distance = Mathf.Min(distance, Mathf.Max(0f, 0.58f - bus.T) * length);
                 if (HoldsAtSignal(bus, next, busesOnly: true))
                 {
                     distance = Mathf.Min(distance, Mathf.Max(0f, TrafficLightRules.StopProgress - bus.T) * length);
@@ -510,7 +523,7 @@ namespace XCity
             int ax = anchor / CitySimulation.GridSize, az = anchor % CitySimulation.GridSize;
             foreach (Vehicle other in _vehicles)
             {
-                if (other == v || busesOnly && other.BusPath == null) continue;
+                if (other == v || other.ParkedInBay || busesOnly && other.BusPath == null) continue;
                 if (_city.TrafficLightAnchor(other.Cell.x, other.Cell.y) == anchor) return true;
                 if (other.T >= 0.38f || Mathf.Abs(other.Cell.x - ax) > 2 || Mathf.Abs(other.Cell.y - az) > 2) continue;
                 Vector2Int from = other.Cell - Dir2D[other.InDir];
@@ -544,6 +557,35 @@ namespace XCity
             return true;
         }
 
+        private bool TryLeaveBusBay(Vehicle bus, bool busesOnly = false)
+        {
+            if (!bus.ParkedInBay) return true;
+            Vector2Int step = Dir2D[bus.InDir];
+            foreach (Vehicle other in _vehicles)
+            {
+                if (other == bus || other.ParkedInBay || (busesOnly && other.BusPath == null)) continue;
+                if (other.InDir != bus.InDir && other.OutDir != bus.InDir) continue;
+                int offset;
+                if (other.Cell == bus.Cell) offset = 0;
+                else if (other.Cell == bus.Cell - step) offset = -1;
+                else if (other.Cell == bus.Cell + step) offset = 1;
+                else continue;
+                float gap = offset + other.T - bus.T;
+                float clearance = (bus.Template.Length + other.Template.Length) * 0.5f / _cellSize + 0.1f;
+                if (!VehicleLaneRules.IsAvenuePassGapClear(gap, clearance)) return false;
+            }
+            bus.ParkedInBay = false;
+            return true;
+        }
+
+        private static bool ApproachesSameBay(Vehicle vehicle, Vehicle parked)
+        {
+            if (vehicle.BusPath == null || vehicle.OutDir != parked.InDir) return false;
+            int next = (vehicle.RouteStep + 1) % vehicle.BusPath.Directions.Length;
+            return vehicle.BusPath.StopSteps[vehicle.NextBusStop] == next &&
+                vehicle.BusPath.Directions[next] == parked.InDir;
+        }
+
         private static bool IsReversingBus(Vehicle vehicle) =>
             vehicle.BusPath != null && VehicleLaneRules.IsUTurn(vehicle.InDir, vehicle.OutDir);
 
@@ -574,6 +616,8 @@ namespace XCity
                     return travel * length;
                 }
                 travel = Mathf.Max(0f, stop - vehicle.T);
+                vehicle.ParkedInBay = atStop && vehicle.PullIntoBay &&
+                    _city.CanBoardInBusBay(vehicle.Cell.x, vehicle.Cell.y, vehicle.InDir);
                 vehicle.BusDwell = 0.9f;
                 vehicle.CurrentSpeed = 0f;
                 vehicle.WaitSeconds = 0f;
@@ -603,7 +647,7 @@ namespace XCity
         {
             vehicle.RouteStep = (vehicle.RouteStep + 1) % vehicle.BusPath.Directions.Length;
             vehicle.OutDir = vehicle.BusPath.Directions[vehicle.RouteStep];
-            vehicle.PullToCurb = false;
+            vehicle.PullToCurb = vehicle.PullIntoBay = false;
         }
 
         private static int GetTurnSign(int inDir, int outDir)
@@ -1015,6 +1059,8 @@ namespace XCity
             if (vehicle.BusPassRoad >= 0 && CitySimulation.CellIndex(vehicle.Cell.x, vehicle.Cell.y) != vehicle.BusPassRoad)
                 vehicle.BusPassRoad = -1;
             vehicle.PullToCurb = ShouldPullToStreetCurb(vehicle);
+            vehicle.PullIntoBay = vehicle.PullToCurb && vehicle.InDir == vehicle.OutDir &&
+                _city.CanBoardInBusBay(vehicle.Cell.x, vehicle.Cell.y, vehicle.InDir);
             int heading = vehicle.OutDir;
             if (heading < 0) return;
             Vector2Int next = vehicle.Cell + Dir2D[heading];
@@ -1062,6 +1108,9 @@ namespace XCity
 
         private float GridLaneOffset(Vehicle vehicle, Vector2Int neighbor, int direction, bool entering)
         {
+            if (_city.CanBoardInBusBay(vehicle.Cell.x, vehicle.Cell.y, direction) ||
+                _city.CanBoardInBusBay(neighbor.x, neighbor.y, direction))
+                return VehicleLaneRules.BusBayPassingOffset;
             if (!IsAvenue(vehicle.Cell) || !IsAvenue(neighbor)) return 0.17f;
             RoadConnections median = _city.Roads.GetAvenueMedian(vehicle.Cell.x, vehicle.Cell.y);
             RoadConnections nextMedian = _city.Roads.GetAvenueMedian(neighbor.x, neighbor.y);
@@ -1138,7 +1187,11 @@ namespace XCity
             }
             if (vehicle.PullToCurb)
             {
-                const float curbShift = 0.055f;
+                float curbShift = vehicle.PullIntoBay
+                    ? VehicleLaneRules.BusBayParkingOffset - VehicleLaneRules.BusBayPassingOffset : 0.055f;
+                // If the road is edited during boarding, keep the parked bus fixed until it can rejoin.
+                if (vehicle.PullIntoBay && !_city.CanBoardInBusBay(vehicle.Cell.x, vehicle.Cell.y, vehicle.InDir))
+                    curbShift = vehicle.ParkedInBay ? VehicleLaneRules.BusBayParkingOffset - 0.17f : 0.055f;
                 float stop = VehicleLaneRules.BusStopProgress(vehicle.InDir, vehicle.OutDir);
                 float blend = VehicleLaneRules.StreetBusCurbBlend(t, stop);
                 Vector3 curb = Right3D[vehicle.InDir] * (_cellSize * curbShift);
