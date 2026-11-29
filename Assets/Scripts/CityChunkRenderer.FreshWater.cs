@@ -101,6 +101,17 @@ namespace XCity
             Span<FreshWaterOutline.Point> wet = stackalloc FreshWaterOutline.Point[4];
             Span<FreshWaterOutline.Point> bank = stackalloc FreshWaterOutline.Point[4];
             float offset = pollution.HasValue ? 0.012f : 0f;
+            // Flow direction two cells downstream (smooths bends), packed into blue/alpha; lakes stay still at 128.
+            byte flowX = 128, flowZ = 128;
+            int next = WorldTerrain.Downstream(x, z);
+            if (next >= 0)
+            {
+                int after = WorldTerrain.Downstream(next / CitySimulation.GridSize, next % CitySimulation.GridSize);
+                int target = after >= 0 ? after : next;
+                var dir = new Vector2(target / CitySimulation.GridSize - x, target % CitySimulation.GridSize - z).normalized;
+                flowX = (byte)Mathf.RoundToInt(128f + dir.x * 127f);
+                flowZ = (byte)Mathf.RoundToInt(128f + dir.y * 127f);
+            }
             for (int i = 0; i < outline.PatchCount; i++)
             {
                 outline.Patch(i, wet, bank, out int count, out _);
@@ -119,7 +130,7 @@ namespace XCity
                 if (pollution.HasValue) return pollution.Value;
                 float grade = water.IsSlope ? water.Grade(p.U, p.V) : 0f;
                 byte rapid = (byte)Mathf.RoundToInt(Mathf.Clamp01((grade / cellSize - 0.04f) * 3.4f) * 255f);
-                return new Color32(p.Waterline ? (byte)255 : (byte)0, rapid, 0, 255);
+                return new Color32(p.Waterline ? (byte)255 : (byte)0, rapid, flowX, flowZ);
             }
         }
     }

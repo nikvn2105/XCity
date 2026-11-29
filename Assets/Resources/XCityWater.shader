@@ -46,7 +46,7 @@ Shader "XCity/Water"
                 UNITY_FOG_COORDS(1)
                 SHADOW_COORDS(2)
                 half3 surfaceNormal : TEXCOORD3;
-                fixed2 freshData : TEXCOORD4;
+                fixed4 freshData : TEXCOORD4;
             };
 
             // Cheap procedural hash/value noise for organic shoreline foam & night-light shimmer (no extra textures).
@@ -77,7 +77,7 @@ Shader "XCity/Water"
 
                 float3 worldNormal = UnityObjectToWorldNormal(v.normal);
                 o.surfaceNormal = worldNormal;
-                o.freshData = v.color.rg; // R: shore proximity. G: river grade for rapids.
+                o.freshData = v.color; // R: shore proximity. G: river grade for rapids. BA: downstream direction.
                 float ndotl = saturate(dot(worldNormal, _WorldSpaceLightPos0.xyz));
                 fixed3 ambient = ShadeSH9(float4(worldNormal, 1.0));
                 o.vertexLit = ambient + _LightColor0.rgb * ndotl;
@@ -108,6 +108,13 @@ Shader "XCity/Water"
                     shore = tex2D(_XCityShoreTex, shoreUv).r;
                 float shoreFoamScale = lerp(1.0, 0.35, _XCityFreshWater);
                 float rapids = i.freshData.y * _XCityFreshWater;
+                // River current: direction from the mesh (zero on lakes and sea); slow on flat reaches, fast on rapids.
+                float2 flow = (i.freshData.zw * 2.0 - 1.0) * _XCityFreshWater;
+                float flowing = saturate(length(flow) * 4.0 - 2.0);
+                float2 flowDir = flow * rsqrt(max(dot(flow, flow), 0.0001));
+                float flowSpeed = lerp(0.45, 1.6, rapids);
+                float flowT = max(_Time.y, _XCityTime) * flowSpeed;
+                float2 flowAcross = float2(flowDir.y, -flowDir.x);
                 fixed3 shallowCol = _XCityWaterShallow.rgb;
 
                 // Medium (1): smooth shallow-to-deep ramp, soft shore edge, cheap Fresnel sky tint, no wave trig.
@@ -118,6 +125,9 @@ Shader "XCity/Water"
                     float softFoam = smoothstep(0.87, 0.985, shore) * (1.0 - night * 0.60);
                     baseCol = lerp(baseCol, fixed3(0.86, 0.92, 0.94), softFoam * 0.45 * shoreFoamScale);
                     baseCol = lerp(baseCol, fixed3(0.83, 0.91, 0.93), rapids * 0.13);
+                    float2 medUv = float2(dot(i.worldPos.xz, flowAcross) * 1.1, dot(i.worldPos.xz, flowDir) * 0.3 - flowT);
+                    float medStreak = smoothstep(0.55, 0.9, WaterNoise(medUv)) * flowing * (1.0 - night * 0.6);
+                    baseCol = lerp(baseCol, fixed3(0.80, 0.89, 0.92), medStreak * lerp(0.10, 0.22, rapids));
 
                     float shadowMed = SHADOW_ATTENUATION(i);
                     fixed3 litMed = baseCol * lerp(1.0, 0.65, night) * (i.vertexLit * lerp(0.75, 1.0, shadowMed));
@@ -139,7 +149,7 @@ Shader "XCity/Water"
                 float waveFade = 1.0 - smoothstep(65.0, 240.0, camDist);
                 float detailFade = 1.0 - smoothstep(35.0, 150.0, camDist);
 
-                float2 xz = i.worldPos.xz;
+                float2 xz = i.worldPos.xz - flowDir * flowT * flowing;
 
                 // 2 gentle non-collinear wave layers at High (smooth organic motion, zero grid tiling).
                 float warp = sin(xz.x * 0.14 - xz.y * 0.11 + t * 0.45) * 0.55;
@@ -185,14 +195,13 @@ Shader "XCity/Water"
                 float lapFoam = smoothstep(0.45, 0.92, lapWave) * lapBand * 0.36 * waveFade;
                 float foamMask = saturate(edgeFoam * 0.68 + lapFoam) * (1.0 - night * 0.62);
                 foamMask *= shoreFoamScale;
-                if (rapids > 0.001)
+                if (flowing > 0.001)
                 {
-                    float2 downhill = i.surfaceNormal.xz;
-                    downhill *= rsqrt(max(dot(downhill, downhill), 0.00001));
-                    float2 across = float2(downhill.y, -downhill.x);
-                    float2 streakUv = float2(dot(xz, across) * 1.3, dot(xz, downhill) * 0.34 - t * 0.85);
-                    float streak = smoothstep(0.43, 0.87, WaterNoise(streakUv));
-                    foamMask = saturate(foamMask + streak * rapids * lerp(0.14, 0.29, waveFade) * (1.0 - night * 0.62));
+                    float2 wp = i.worldPos.xz;
+                    float2 streakUv = float2(dot(wp, flowAcross) * 1.3, dot(wp, flowDir) * 0.34 - flowT);
+                    float streak = smoothstep(0.5, 0.88, WaterNoise(streakUv));
+                    float strength = lerp(0.07, 0.29, rapids) * lerp(0.6, 1.0, waveFade);
+                    foamMask = saturate(foamMask + streak * flowing * strength * (1.0 - night * 0.62));
                 }
                 fixed3 foamCol = lerp(fixed3(0.88, 0.94, 0.96), fixed3(0.48, 0.56, 0.68), night);
                 albedo = lerp(albedo, foamCol, foamMask);
