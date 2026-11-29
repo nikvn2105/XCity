@@ -66,6 +66,7 @@ namespace XCity.Tests
             var (x, z) = WorldTerrain.Start;
             var city = BusStreet(x, z);
             CitySnapshot legacy = city.CreateSnapshot();
+            Assert.Equal(30, legacy.schemaVersion);
             legacy.schemaVersion = CitySimulation.BuildingLotSchemaVersion;
             Assert.True(CitySimulation.TryRestore(legacy, out var imported));
             Assert.True(Assert.Single(imported.BusRoutes).Active);
@@ -94,9 +95,13 @@ namespace XCity.Tests
             for (int step = 18; step <= 22; step++)
                 cells[(x - 1, z + step)] = new CityCell { Type = CellType.Commercial, Model = BuildingModel.Office, Height = 4.2f, Level = 1 };
             cells[(x + 1, z)] = Plant;
-            var baseline = City(cells);
-            var one = City(cells);
-            var two = City(cells);
+            // The new education model requires university graduates for office jobs.
+            var workers = City(cells).CreateSnapshot();
+            workers.homeEducation = Enumerable.Range(1, 5).Select(step =>
+                new HomeEducationData { index = CitySimulation.CellIndex(x - 1, z + step), level = 2 }).ToArray();
+            Assert.True(CitySimulation.TryRestore(workers, out var baseline));
+            Assert.True(CitySimulation.TryRestore(workers, out var one));
+            Assert.True(CitySimulation.TryRestore(workers, out var two));
             int before = one.Money;
             Assert.True(one.TrySetCell(x + 1, z + 18, CellType.CivicService, BuildingModel.ParkingLot));
             Assert.Equal(before - CitySimulation.ParkingLotCost, one.Money);
@@ -117,7 +122,7 @@ namespace XCity.Tests
             Assert.True(one.ParkingEmployment(x + 1, z + 18) > 0);
             Assert.InRange(one.LastBudget.CommercialTax, baseline.LastBudget.CommercialTax * 105 / 100,
                 (baseline.LastBudget.CommercialTax + 1) * 105 / 100);
-            Assert.True(one.LastBudget.CommercialTax > baseline.LastBudget.CommercialTax);
+            Assert.True(one.LastBudget.CommercialTax > baseline.LastBudget.CommercialTax, $"baseline={baseline.LastBudget.CommercialTax}, parking={one.LastBudget.CommercialTax}");
             Assert.Equal(one.LastBudget.CommercialTax, two.LastBudget.CommercialTax);
             Assert.Equal(CitySimulation.ParkingLotUpkeep, one.LastBudget.Other);
             Assert.Equal(2 * CitySimulation.ParkingLotUpkeep, two.LastBudget.Other);

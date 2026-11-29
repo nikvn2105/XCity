@@ -393,7 +393,7 @@ namespace XCity.Tests
             Assert.True(city.TryCreateBusRoute(new[] { a, alternate }));
             city.Tick();
             int riders = city.BusRoutes.Sum(route => city.BusRiders(route.Id));
-            Assert.Equal(city.Workers, riders);
+            Assert.Equal(System.Math.Min(city.Workers, city.Jobs), riders);
             Assert.All(city.BusRoutes, route => Assert.InRange(city.BusRiders(route.Id), 0, CitySimulation.BusCapacity));
             Assert.Equal(riders * CitySimulation.BusFare, city.LastBudget.BusFares);
             Assert.Equal(2 * CitySimulation.BusUpkeep, city.LastBudget.BusOperations);

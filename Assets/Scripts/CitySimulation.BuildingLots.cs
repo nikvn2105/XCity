@@ -48,7 +48,7 @@ namespace XCity
 
     public sealed partial class CitySimulation
     {
-        internal const int BuildingLotSchemaVersion = 28;
+        internal const int BuildingLotSchemaVersion = 29;
 
         // Clockwise from +Z. Both the lot and the model turn around the same front corner.
         private static readonly RoadConnections[] BuildingFronts =

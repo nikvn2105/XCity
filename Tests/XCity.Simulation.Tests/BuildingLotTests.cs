@@ -91,6 +91,26 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void BuildingPartDemolitionAndUndoRefreshAgeCoverage()
+        {
+            var (x, z) = WorldTerrain.Start;
+            var city = NetworkTests.City(new Dictionary<(int, int), CityCell>
+            {
+                [(x, z + 1)] = NetworkTests.Road,
+                [(x, z + 2)] = NetworkTests.Apartment(3),
+                [(x - 1, z + 1)] = NetworkTests.Plant
+            });
+            int before = city.HomeAges(x, z + 2).Seniors;
+            Assert.True(city.TryBuildLot(x, z, Type, Model, new BuildingFootprint(2, 2)));
+            var lot = city.GetBuildingLot(x, z);
+            Assert.Equal(before + 3, city.HomeAges(x, z + 2).Seniors);
+            Assert.True(city.TrySetCell(lot.MaxX, lot.MinZ, CellType.Empty));
+            Assert.Equal(before, city.HomeAges(x, z + 2).Seniors);
+            Assert.True(city.TryUndoBuild());
+            Assert.Equal(before + 3, city.HomeAges(x, z + 2).Seniors);
+        }
+
+        [Fact]
         public void WaterUnderAnyTileRejectsTheWholeLot()
         {
             var city = new CitySimulation();

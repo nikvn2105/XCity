@@ -19,7 +19,7 @@ namespace XCity
 
     public sealed partial class CitySimulation
     {
-        internal const int TransportLotsSchemaVersion = 29;
+        internal const int TransportLotsSchemaVersion = 30;
         internal const int BusDepotCost = 1200;
         internal const int BusDepotUpkeep = 20;
         internal const int BusDepotRouteCapacity = 6;
