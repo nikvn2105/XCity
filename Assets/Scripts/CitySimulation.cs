@@ -232,6 +232,7 @@ namespace XCity
         public DistrictData[] districts;
         public DistrictTile[] districtTiles;
         public CityDaySample[] cityHistory;
+        public HomeEducationData[] homeEducation;
         public DistrictHistoryData[] districtHistory;
         public long dayNetSum;
         public int dayNetTicks;
@@ -311,6 +312,7 @@ namespace XCity
             public bool InstalledLights;
             public List<SavedRoadEdit> RoadEdits, SignalSplits;
             public List<DistrictTile> DistrictTiles;
+            public List<HomeEducationData> Education;
             public MetroRoute MetroRoute;
             public bool RemovedMetroRoute;
         }
@@ -372,13 +374,16 @@ namespace XCity
             if (type is CellType.Empty or CellType.BuildingPart) _occupied.Remove(index);
             else _occupied.Add(index);
             CityCell current = _cells[x, z];
+            if (previous.Type == CellType.Residential && (current.Type != CellType.Residential ||
+                current.Model != previous.Model || current.Level == 0)) DropHomeEducation(index);
             if (previous.Model != current.Model)
             {
                 if (ParkCatalog.IsLandmark(previous.Model)) _builtLandmarks.Remove(previous.Model);
                 if (ParkCatalog.IsLandmark(current.Model)) _builtLandmarks.Add(current.Model);
             }
-            if (BuildingCatalog.IsPublicService(type) && !IsTransitStop(current.Model)) _serviceCells.Add(index);
-            else _serviceCells.Remove(index);
+            bool serviceChanged = BuildingCatalog.IsPublicService(type) && !IsTransitStop(current.Model) ?
+                _serviceCells.Add(index) : _serviceCells.Remove(index);
+            _coverageServiceOrderDirty |= serviceChanged;
             TrackBusAccess(x, z, type, previous, current);
             TrackMetroAccess(type, previous, current);
             if (previous.Type == CellType.Road)
@@ -517,7 +522,8 @@ namespace XCity
             {
                 Cells = cells, Spent = spent, Terrain = terrain, Segments = TakeDroppedSegments(),
                 Lights = lights, InstalledLights = installedLights, DroppedLights = TakeDroppedLights(),
-                RoadEdits = TakeChanges(ref _droppedRoadEdits), SignalSplits = TakeChanges(ref _droppedSignalSplits)
+                RoadEdits = TakeChanges(ref _droppedRoadEdits), SignalSplits = TakeChanges(ref _droppedSignalSplits),
+                Education = TakeDroppedEducation()
             });
         }
 
@@ -561,6 +567,9 @@ namespace XCity
             UndoTrafficLights(step);
             TakeDroppedLights();
             UndoRoadEdits(step);
+            TakeDroppedEducation();
+            if (step.Education != null)
+                foreach (var education in step.Education) _homeEducation[education.index] = education.level;
             foreach (var entry in step.Cells)
                 CellChanged?.Invoke(entry.X, entry.Z);
             return true;
@@ -676,7 +685,11 @@ namespace XCity
             // Apply residential growth from the previous tick before assigning school seats.
             _coverageDirty |= _coverageChangedByGrowth;
             RefreshCoverage();
+            long day = GameClock.DayAt(TickCount);
+            bool captureStatistics = day != GameClock.DayAt(TickCount + 1);
+            if (captureStatistics) AdvanceEducation();
             RefreshTraffic();
+            RefreshQualifiedJobs();
             RefreshGarbage();
             _garbageTickSnapshot = true;
             int population = 0;
@@ -689,8 +702,6 @@ namespace XCity
             int jobs = 0;
             int commercialJobs = 0;
             long happiness = 0;
-            long day = GameClock.DayAt(TickCount);
-            bool captureStatistics = day != GameClock.DayAt(TickCount + 1);
             if (captureStatistics) Array.Clear(_dailyDistricts, 0, _dailyDistricts.Length);
             foreach (int index in _occupied)
             {
@@ -749,7 +760,7 @@ namespace XCity
                 ZoneStatus status = GetZoneStatus(x, z);
                 bool operating = status == ZoneStatus.Developed || status == ZoneStatus.WaitingForDevelopment;
                 // The land-value check comes after the roll so blocked cells consume the same random numbers.
-                if (status == ZoneStatus.WaitingForDevelopment && NextRandom() < DevelopmentChance(cell.Type, IncentiveDemandBonus(x, z, cell.Type)) &&
+                if (status == ZoneStatus.WaitingForDevelopment && NextRandom() < DevelopmentChance(cell, IncentiveDemandBonus(x, z, cell.Type)) &&
                     !LandValueBlocksGrowth(x, z))
                 {
                     cell.Level = 1;
@@ -760,7 +771,12 @@ namespace XCity
                         CellType.Commercial => 4f + NextRandom() * 3.5f,
                         _ => 2.2f + NextRandom() * 1.6f
                     };
-                    if (cell.Type == CellType.Residential) _coverageChangedByGrowth = true;
+                    if (cell.Type == CellType.Residential)
+                    {
+                        _coverageChangedByGrowth = true;
+                        _peopleDirty = true;
+                    }
+                    if (IsOffice(cell.Model)) _officeWorkerSurplus = Math.Max(0, _officeWorkerSurplus - ServiceCatalog.Jobs(cell));
                     TrackGarbageDemand(index, cell);
                     CellChanged?.Invoke(x, z);
                 }
@@ -772,6 +788,7 @@ namespace XCity
                     cell.Level++;
                     cell.Height = Math.Min(cell.Height + 0.9f, 7.5f);
                     _coverageChangedByGrowth = true;
+                    _peopleDirty = true;
                     TrackGarbageDemand(index, cell);
                     CellChanged?.Invoke(x, z);
                 }
@@ -806,7 +823,8 @@ namespace XCity
                     }
                     else
                     {
-                        int taxable = 15 * cell.Level * EmploymentAt(x, z) / 100;
+                        int taxable = 15 * cell.Level * EmploymentAt(x, z) *
+                            QualificationFill(cell.Model, cell.Type) / 10000;
                         if (cell.Type == CellType.Commercial) taxable = taxable * LandValueTaxPercent(x, z) / 100;
                         if (NeedsGarbageCollection(x, z)) taxable = taxable * 80 / 100;
                         if (cell.Model == BuildingModel.NightMarket) taxable = taxable * 120 / 100;
@@ -833,6 +851,7 @@ namespace XCity
             Population = population;
             _peakPopulation = Math.Max(_peakPopulation, Population);
             UpdateDemand(jobs, commercialJobs, happiness);
+            if (_officeWorkerSurplus == 0) OfficeDemand = 0;
             budget.ResidentialTax = residentialBase * EffectiveTaxRate(TaxZone.Residential) / (2 * DefaultTaxRate);
             budget.CommercialTax = (commercialBase * EffectiveTaxRate(TaxZone.Commercial) +
                 commercialIncentiveBase * IncentiveTaxRate(TaxZone.Commercial)) / (2 * DefaultTaxRate);
@@ -897,6 +916,7 @@ namespace XCity
             WriteDistricts(snapshot);
             WritePolicies(snapshot);
             WriteStatistics(snapshot);
+            WriteHomeEducation(snapshot);
             return snapshot;
         }
 
@@ -996,7 +1016,8 @@ namespace XCity
                 if (!restored.RestoreMetroRoutes(snapshot)) return false;
                 if (!restored.RestoreTrafficLights(snapshot)) return false;
                 if (!restored.RestoreRoadEdits(snapshot) || !restored.RestoreDistricts(snapshot) ||
-                    !restored.RestorePolicies(snapshot) || !restored.RestoreStatistics(snapshot)) return false;
+                    !restored.RestorePolicies(snapshot) || !restored.RestoreStatistics(snapshot) ||
+                    !restored.RestoreHomeEducation(snapshot)) return false;
                 restored.RecalculateEconomy();
                 city = restored;
                 return true;

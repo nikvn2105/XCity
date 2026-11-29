@@ -63,5 +63,44 @@ Phố đi bộ chuyển thành một loại đường riêng (`docs/codex-pedest
 - Chạm số tiền trên thanh trên rồi chọn **Thống kê**, cạnh **Chính sách**. Bốn ô tổng quan hiển thị mẫu cuối ngày mới nhất và so sánh với đúng 7 ngày trước khi có đủ dữ liệu. Trước mẫu đầu tiên, các ô hiển thị số liệu hiện tại tại lúc mở tab.
 - Chọn **Dân số**, **Tiền**, **Hài lòng**, **Kẹt xe**, **Thu gom rác** hoặc **Khách công cộng** để đổi biểu đồ 30 ngày. Chạm trong biểu đồ để xem ngày gần điểm chạm. Rác hiển thị tỷ lệ thu gom, điểm được chọn hiện số đã thu và số sinh ra. Khách công cộng là tổng khách xe buýt và metro, có số riêng khi chọn ngày.
 - Chạm tiêu đề cột để sắp xếp bảng quận. Chạm hàng của quận đã tô để camera bay tới tâm quận. **Ròng** của quận bằng thuế sau ưu đãi trừ chi dịch vụ ước tính. Chi phí từ các dòng dịch vụ trong ngân sách được chia theo số ô dịch vụ, kể cả ô chưa thuộc quận. Chỉ tính đường có tải trên 100% là đường kẹt.
-- Một ngày đủ dài 400 lượt (600 giây ở tốc độ 1×). Thành phố bắt đầu lúc 10:19, nên mẫu đầu chốt sau 228 lượt. Ròng/lượt lấy trung bình trên các lượt đã ghi, các chỉ số còn lại chụp ở lượt chốt ngày. Hài lòng của quận tính theo số cư dân.
+- Một ngày đủ dài 800 lượt (1.200 giây ở tốc độ 1×). Thành phố bắt đầu lúc 10:19, nên mẫu đầu chốt sau 456 lượt. Ròng/lượt lấy trung bình trên các lượt đã ghi, các chỉ số còn lại chụp ở lượt chốt ngày. Hài lòng của quận tính theo số cư dân.
 - Save schema 27 lưu tối đa 30 mẫu thành phố và 30 mẫu cho từng quận còn tồn tại, kèm tổng ròng và số lượt của ngày đang chạy. Save cũ bắt đầu với lịch sử trống. Xóa quận xóa lịch sử của quận đó.
+
+## Triển khai 6d
+
+- **Tuổi theo ô nhà.** Trẻ em / đi làm / người già theo thứ tự là 30/55/15% ở nhà phố và biệt thự, 18/67/15% ở chung cư, 25/60/15% ở nhà mặc định. Y tế chuyển 5 điểm phần trăm từ nhóm đi làm sang nhóm người già. Số trẻ làm tròn xuống, số người già làm tròn đến gần nhất, nhóm đi làm nhận phần còn lại. Thiếu chỗ học hoặc thiếu y tế trừ 6 điểm hài lòng mỗi nhu cầu.
+- **Học vấn theo ô nhà.** Cuối ngày, nhà có chỗ ở tiểu học hoặc trung học lên phổ thông từ mức 0 (100%). Nhà mức 1 có chỗ ở đại học có 75% cơ hội lên mức 2. Đo lại với ngày 800 lượt, cặp 70% và 50% chỉ cho 14.456 dân ở kịch bản không đèn và 14.376 dân ở kịch bản có đèn. Trường ưu tiên các hộ đủ điều kiện lên mức tiếp theo, xét hộ gần trước trong mỗi lượt xếp chỗ, sau đó dùng các ghế còn lại cho những hộ gần trường.
+- **Việc làm.** Trong nhóm chỗ làm mà mô hình đi lại đã gán được chuyến, lao động có bằng đại học được ghép vào văn phòng trước. Lao động phổ thông và phần lao động đại học còn lại có thể vào thương mại, sau đó các lao động còn lại được ghép vào việc không yêu cầu bằng. Thuế kinh doanh dùng tỷ lệ đi làm được và tỷ lệ đủ học vấn trong số đó. Văn phòng chỉ phát triển khi còn lao động đại học ngoài số chỗ đã có. Công thức thuế nhà ở giữ nguyên.
+- **Giao diện và save.** Xem tuổi và học vấn khi chạm ô nhà. Lớp phủ Giáo dục phân theo ba mức học vấn. Ba chỉ số dân số theo tuổi và học vấn có trong biểu đồ 30 ngày. % đại học là tỷ lệ cư dân sống trong những ô nhà ở mức 2. Save 28 ghi thưa ô nhà mức 1–2. Save 27 trở xuống bắt đầu ở mức 0, các mẫu lịch sử cũ để trống ba chỉ số mới.
+
+### Đo Metropolis
+
+Seed 1, 4.000 lượt, bộ dựng `EconomyReportTests` giữ nguyên. Dân giảm 9,92%, hài lòng giảm 2 điểm và ròng lượt cuối vẫn dương ở cả hai kịch bản.
+
+| Kịch bản | Dân | Hài lòng | Ròng lượt cuối | % trẻ em | % người già | % đại học |
+|---|---:|---:|---:|---:|---:|---:|
+| Trước 6d, không đèn | 16.332 | 68 | +4.558 | 25,0 | — | — |
+| Sau 6d, không đèn | 14.712 | 66 | +3.924 | 20,8 | 18,2 | 21,3 |
+| Trước 6d, có đèn | 16.332 | 68 | +4.563 | 25,0 | — | — |
+| Sau 6d, có đèn | 14.712 | 66 | +3.910 | 20,8 | 18,2 | 21,3 |
+
+### Golden UtilityPerfTests
+
+Tuổi thay đổi số lao động và số học sinh, làm đổi tải đường, tỷ lệ lấp việc và hài lòng. Yêu cầu tuyển dụng làm đổi thuế kinh doanh và tiền còn lại. Hash tuyến đường xa giữ nguyên `B130B91B09D9AA5B`. Fixture dưới đây chưa qua nửa đêm, nên cả 5 trạng thái RNG giữ nguyên. Ngày 800 lượt và xác suất mới cũng cho đúng các golden 6d ở cột sau.
+
+| Mốc tiện ích | Hash trước | Hash sau |
+|---|---|---|
+| Khởi tạo | `488CBB6BDA343159` | `F6815806C6DB9FD0` |
+| Xây đường | `90C7DE52A4B099A9` | `62CC8B31232452ED` |
+| Phá đường | `701DCBFC6CF8090A` | `D6AFE0012C106EF5` |
+| Hoàn tác phá | `90C7DE52A4B099A9` | `62CC8B31232452ED` |
+| Hoàn tác xây | `488CBB6BDA343159` | `F6815806C6DB9FD0` |
+| Sau một lượt | `A132897F21D5EE63` | `1E61B048319DD3A5` |
+
+| Lượt | Hash trước | Hash sau | Tiền trước | Tiền sau | RNG trước và sau |
+|---:|---|---|---:|---:|---:|
+| 1 | `72223308B33E9371` | `A7547D42359C5CA3` | 584.756 | 500.629 | 2.647.435.461 |
+| 2 | `0E837962E0CDDD8E` | `DC8A622C836A3FC7` | 169.612 | 1.358 | 307.599.695 |
+| 3 | `0E837962E0CDDD8E` | `DC8A622C836A3FC7` | −245.532 | −497.913 | 2.398.689.233 |
+| 4 | `0E837962E0CDDD8E` | `DC8A622C836A3FC7` | −660.676 | −997.184 | 745.495.504 |
+| 5 | `0E837962E0CDDD8E` | `DC8A622C836A3FC7` | −1.075.820 | −1.496.455 | 632.435.482 |
