@@ -43,9 +43,9 @@ namespace XCity
 
             var shots = new (string Name, Vector3 Target, float Distance, float Pitch, float Yaw)[]
             {
-                ("nha-xe-buyt", new Vector3(104f, 0.8f, 104f), 18f, 37f, 113f),
+                ("nha-xe-buyt", new Vector3(104f, 0.8f, 108f), 18f, 37f, 113f),
                 ("bai-do-xe", new Vector3(104f, 0.35f, 116f), 16f, 52f, 112f),
-                ("nha-xe-buyt-ban-dem", new Vector3(104f, 0.8f, 104f), 18f, 37f, 113f)
+                ("nha-xe-buyt-ban-dem", new Vector3(104f, 0.8f, 108f), 18f, 37f, 113f)
             };
 
             const int width = 1280;

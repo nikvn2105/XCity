@@ -138,7 +138,7 @@ namespace XCity
             if (CitySimulation.TryRestore(snapshot, out var city))
             {
                 int offset = CitySimulation.LegacyOffset;
-                if (!city.TrySetCell(offset + 25, offset + 25, CellType.CivicService, BuildingModel.BusDepot) ||
+                if (!city.TrySetCell(offset + 25, offset + 26, CellType.CivicService, BuildingModel.BusDepot) ||
                     !city.TrySetCell(offset + 25, offset + 28, CellType.CivicService, BuildingModel.ParkingLot))
                     Debug.LogError("XCity transport preview failed placement.");
                 AddWaterfront(city);
