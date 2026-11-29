@@ -49,8 +49,7 @@ namespace XCity.Tests
         [Fact]
         public void School_ServesNearestHomesUntilSeatsRunOut()
         {
-            // Preschool: 60 seats, radius 6. Level-3 apartments hold 60 residents, so 15 students each:
-            // of the 6 homes in reach, the nearest 4 fit.
+            // More homes in range than seats. Every home in this fixture has the same child count.
             var (x, z) = FindLand(CitySimulation.GridSize / 2 - 60, 3, 22);
             var cells = new Dictionary<(int, int), CityCell>();
             for (int dz = 0; dz < 22; dz++) cells[(x + 1, z + dz)] = Road;
@@ -58,16 +57,22 @@ namespace XCity.Tests
             cells[(x + 2, z + 1)] = Plant;
             cells[(x, z)] = Service(BuildingModel.Preschool);
             for (int dz = 1; dz < 22; dz++) cells[(x, z + dz)] = Apartment(3);
+            for (int dz = 2; dz <= 5; dz++) cells[(x + 2, z + dz)] = Apartment(3);
             var city = City(cells);
 
-            int students = BuildingCatalog.Residents(Apartment(3)) * CitySimulation.StudentPercent / 100;
-            Assert.Equal(15, students);
-            Assert.Equal(60, city.GetSchoolStudents(x, z));
+            int students = city.HomeAges(x, z + 1).Children;
+            int seats = BuildingCatalog.Get(BuildingModel.Preschool).Seats;
+            int enrolledHomes = seats / students;
+            Assert.Equal(enrolledHomes * students, city.GetSchoolStudents(x, z));
             int radius = ServiceCatalog.Get(BuildingModel.Preschool).Radius;
-            bool Served(int dz) => (city.GetCoverage(x, z + dz) & ServiceCoverage.Education) != 0;
-            Assert.Equal(6, radius);
-            Assert.All(Enumerable.Range(1, 4), dz => Assert.True(Served(dz), $"home {dz} should have a seat"));
-            Assert.All(Enumerable.Range(5, 2), dz => Assert.False(Served(dz), $"home {dz} is past capacity"));
+            var homes = cells.Where(pair => pair.Value.Type == CellType.Residential)
+                .Select(pair => (Point: pair.Key, Distance: (pair.Key.Item1 - x) * (pair.Key.Item1 - x) +
+                    (pair.Key.Item2 - z) * (pair.Key.Item2 - z)))
+                .Where(home => home.Distance <= radius * radius)
+                .OrderBy(home => home.Distance).ThenBy(home => CitySimulation.CellIndex(home.Point.Item1, home.Point.Item2)).ToArray();
+            Assert.True(homes.Length > enrolledHomes);
+            for (int i = 0; i < homes.Length; i++)
+                Assert.Equal(i < enrolledHomes, (city.GetCoverage(homes[i].Point.Item1, homes[i].Point.Item2) & ServiceCoverage.Education) != 0);
             // Roads and other non-home cells in reach still count as covered.
             Assert.True((city.GetCoverage(x + 1, z + 5) & ServiceCoverage.Education) != 0);
         }
@@ -110,7 +115,8 @@ namespace XCity.Tests
             int load = city.GetTrafficLoad(x + 1, z);
             Assert.True(load > 100, $"load {load}");
             Assert.Equal(load, city.GetTrafficLoad(x, z));
-            Assert.Equal(CitySimulation.BaseHappiness - 2 * CitySimulation.MissingUtilityPenalty - CitySimulation.CongestionPenalty,
+            Assert.Equal(CitySimulation.BaseHappiness - 2 * CitySimulation.MissingUtilityPenalty - CitySimulation.CongestionPenalty -
+                CitySimulation.MissingSchoolPenalty - CitySimulation.MissingHealthcarePenalty,
                 city.GetHappiness(x, z));
         }
 

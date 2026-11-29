@@ -37,13 +37,13 @@ namespace XCity.Tests
             var (x, z) = FindLand(196, 3, 24);
             var cells = Street(x, z, 24);
             cells[(x, z + 2)] = Factory();
-            cells[(x + 2, z + 4)] = Apartment(2);
+            cells[(x + 2, z + 4)] = Apartment(3);
             cells[(x, z)] = Plant;
             cells[(x, z + 21)] = Shop;
-            cells[(x + 2, z + 19)] = Apartment(2);
+            cells[(x + 2, z + 19)] = Apartment(3);
             cells[(x, z + 23)] = Plant;
 
-            var connected = City(cells);
+            var connected = WithEducatedWorkforce();
             connected.Tick();
             Assert.False(connected.CannotShipCargo(x, z + 2));
             Assert.False(connected.NeedsCargoDelivery(x, z + 21));
@@ -51,7 +51,7 @@ namespace XCity.Tests
             Assert.True(connected.LastBudget.CommercialTax > 0);
 
             cells.Remove((x + 1, z + 12));
-            var disconnected = City(cells);
+            var disconnected = WithEducatedWorkforce();
             disconnected.Tick();
             Assert.True(disconnected.CannotShipCargo(x, z + 2));
             Assert.True(disconnected.NeedsCargoDelivery(x, z + 21));
@@ -59,6 +59,18 @@ namespace XCity.Tests
             Assert.Equal(100, disconnected.EmploymentAt(x, z + 21));
             Assert.Equal(connected.LastBudget.IndustrialTax * 75 / 100, disconnected.LastBudget.IndustrialTax);
             Assert.Equal(connected.LastBudget.CommercialTax * 75 / 100, disconnected.LastBudget.CommercialTax);
+
+            CitySimulation WithEducatedWorkforce()
+            {
+                var snapshot = City(cells).CreateSnapshot();
+                snapshot.homeEducation = new[]
+                {
+                    new HomeEducationData { index = CitySimulation.CellIndex(x + 2, z + 4), level = 1 },
+                    new HomeEducationData { index = CitySimulation.CellIndex(x + 2, z + 19), level = 1 }
+                };
+                Assert.True(CitySimulation.TryRestore(snapshot, out var result));
+                return result;
+            }
         }
 
         [Theory]

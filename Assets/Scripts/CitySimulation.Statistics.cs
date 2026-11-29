@@ -21,6 +21,8 @@ namespace XCity
     {
         public long day;
         public int population, money, netPerTick, happiness, employed, vacant;
+        public int childrenPercent, seniorsPercent, universityPercent;
+        public bool demographicsRecorded;
         public int roads, jammed, garbageCollected, garbageProduced, busRiders, metroRiders;
         internal float JamRate => roads == 0 ? 0f : jammed * 100f / roads;
     }
@@ -99,13 +101,17 @@ namespace XCity
                 foreach (int riders in _trafficResult.MetroRiders.Values) metroRiders += riders;
             }
 
-            int filled = Math.Min(Jobs, _trafficResult?.FilledJobs ?? 0);
+            int filled = Math.Min(Jobs, QualifiedEmployed);
             CityHistory.Add(new CityDaySample
             {
                 day = day, population = Population, money = Money, netPerTick = (int)(_dailyNet / _dailyTicks),
                 happiness = AverageHappiness, employed = filled, vacant = Jobs - filled, roads = roads, jammed = jammed,
                 garbageProduced = _garbageProduced, garbageCollected = _garbageCollected,
-                busRiders = busRiders, metroRiders = metroRiders
+                busRiders = busRiders, metroRiders = metroRiders,
+                demographicsRecorded = true,
+                childrenPercent = Population == 0 ? 0 : Children * 100 / Population,
+                seniorsPercent = Population == 0 ? 0 : Seniors * 100 / Population,
+                universityPercent = Population == 0 ? 0 : UniversityResidents * 100 / Population
             });
             _dailyNet = 0;
             _dailyTicks = 0;

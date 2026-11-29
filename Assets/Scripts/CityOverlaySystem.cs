@@ -269,9 +269,12 @@ namespace XCity
                         return true;
                     }
                     if (cell.Type != CellType.Residential) return false;
-                    // A home counts as schooled only if a school in reach still had a seat for it.
-                    bool schooled = (_city.GetCoverage(x, z) & ServiceCoverage.Education) != 0;
-                    color = schooled ? new Color32(72, 208, 122, 255) : new Color32(236, 138, 48, 255);
+                    color = _city.EducationAt(x, z) switch
+                    {
+                        1 => UiTheme.EducationSecondary,
+                        2 => UiTheme.EducationUniversity,
+                        _ => UiTheme.EducationNone
+                    };
                     return true;
 
                 case CityOverlayMode.Garbage:

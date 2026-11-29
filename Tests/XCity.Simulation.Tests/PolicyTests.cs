@@ -6,11 +6,20 @@ namespace XCity.Tests
     [Collection("WorldMap")]
     public class PolicyTests
     {
-        private static CitySimulation SampleCity()
+        private static CitySimulation SampleCity(bool qualifiedWorkforce = false)
         {
             string path = System.IO.Path.Combine(AppContext.BaseDirectory, "../../../../../Assets/Resources/XCityDemoCity.json");
             var snapshot = System.Text.Json.JsonSerializer.Deserialize<CitySnapshot>(System.IO.File.ReadAllText(path),
                 new System.Text.Json.JsonSerializerOptions { IncludeFields = true });
+            if (qualifiedWorkforce)
+            {
+                var levels = new System.Collections.Generic.List<HomeEducationData>();
+                for (int i = 0; i < snapshot.cells.Length; i++)
+                    if (snapshot.cells[i].Type == CellType.Residential && snapshot.cells[i].Level > 0)
+                        levels.Add(new HomeEducationData { index = snapshot.cellIndices[i], level = 2 });
+                snapshot.schemaVersion = CitySimulation.CurrentSchemaVersion;
+                snapshot.homeEducation = levels.ToArray();
+            }
             Assert.True(CitySimulation.TryRestore(snapshot, out var city));
             return city;
         }
@@ -93,8 +102,8 @@ namespace XCity.Tests
         {
             try
             {
-                var plain = SampleCity();
-                var incentive = SampleCity();
+                var plain = SampleCity(qualifiedWorkforce: true);
+                var incentive = SampleCity(qualifiedWorkforce: true);
                 Assert.True(incentive.SetPolicy(0, CityPolicy.TaxIncentive, true));
                 plain.Tick();
                 incentive.Tick();
