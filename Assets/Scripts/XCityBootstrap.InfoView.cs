@@ -113,7 +113,7 @@ namespace XCity
             scrollArea.raycastTarget = true;
             var viewport = _infoViewport = scrollArea.rectTransform;
             viewport.gameObject.AddComponent<RectMask2D>();
-            var scroll = viewport.gameObject.AddComponent<ScrollRect>();
+            var scroll = _infoScroll = viewport.gameObject.AddComponent<ScrollRect>();
             scroll.viewport = viewport;
             scroll.horizontal = false;
             scroll.movementType = ScrollRect.MovementType.Clamped;
@@ -320,14 +320,24 @@ namespace XCity
         {
             if (_infoPanel == null) return;
             RefreshInfoActions();
-            bool inspecting = _activeTool == BuildTool.Pan && _inspectedCell.HasValue &&
+            bool traffic = _overlays != null && _overlays.Mode == CityOverlayMode.Traffic;
+            bool trafficInspector = RefreshTrafficInspector(traffic);
+            bool inspecting = !trafficInspector && _activeTool == BuildTool.Pan && _inspectedCell.HasValue &&
                 IsInfoCellInBounds(_inspectedCell.Value);
             RefreshInfoPolicies(inspecting ? _inspectedCell : null);
-            bool traffic = _overlays != null && _overlays.Mode == CityOverlayMode.Traffic;
             bool education = _overlays != null && _overlays.Mode == CityOverlayMode.Education;
             bool showLegend = traffic || education || (_cityRenderer != null && _cityRenderer.InfoViewEnabled);
             bool show = inspecting || showLegend;
-            if (show)
+            if (trafficInspector)
+            {
+                _infoTitle.text = UiText.Traffic;
+                _infoSubtitle.text = UiText.TrafficSelectedRoad(_trafficRoad / GridSize, _trafficRoad % GridSize);
+                _infoGlyph.text = UiIcon.Road;
+                _infoGlyph.color = UiTheme.MapTeal;
+                _infoBadge.color = new Color(UiTheme.MapTeal.r, UiTheme.MapTeal.g, UiTheme.MapTeal.b, 0.16f);
+                _infoCell = null;
+            }
+            else if (show)
             {
                 Vector2Int? cell = inspecting ? _inspectedCell : null;
                 BuildingInspection diagnosis = inspecting ? _city.InspectBuilding(cell.Value.x, cell.Value.y) : default;
@@ -372,7 +382,7 @@ namespace XCity
                                 .Append(UiText.HomeEducationLevels[i]).Append("</color>\n");
                         }
                     }
-                    else body.Append(traffic ? UiText.TrafficLegend : UiText.OverlayLegend);
+                    else body.Append(traffic ? UiText.TrafficTapRoad + "\n\n" + UiText.TrafficLegend : UiText.OverlayLegend);
                 }
                 _infoBody.text = body.ToString().TrimEnd('\n');
             }

@@ -450,6 +450,8 @@ namespace XCity
             int previousTrafficVersion = _city.TrafficVersion;
             bool trafficReady = _city.AdvanceTrafficFrame();
             if (_city.TrafficVersion != previousTrafficVersion) RefreshHUD();
+            else if (_trafficRoad >= 0 && !RefreshTrafficInspector(_overlays.Mode == CityOverlayMode.Traffic))
+                RefreshHUD();
             RunSimulationTick(trafficReady);
             HandleInput();
             UpdateCameraInertia();
@@ -727,7 +729,7 @@ namespace XCity
             if (_isDragging && _activeTool == BuildTool.Pan && !_panMoved &&
                 !IsPanMovement(position) && !IsPointerOverUI(position))
             {
-                if (!TryBeginFollowFromPointer(position))
+                if (!TrySelectTrafficRoad(position) && !TryBeginFollowFromPointer(position))
                 {
                     ClearFollow();
                     _inspectedCell = TryInspectCell(position, out var inspected) ? inspected : (Vector2Int?)null;
@@ -895,14 +897,14 @@ namespace XCity
                 _overlays.Mode == CityOverlayMode.District;
         }
 
-        private bool TryGetCell(Vector2 position, out Vector2Int cell, bool allowWater = false)
+        private bool TryGetCell(Vector2 position, out Vector2Int cell, bool includeBridgeDeck = false, bool allowWater = false)
         {
             cell = default;
             Ray ray = _cam.ScreenPointToRay(position);
             Plane water = new Plane(Vector3.up, new Vector3(0f, BridgeProfile.WaterSurface, 0f));
             if (!water.Raycast(ray, out float distance)) return false;
             bool found = TryPickTerrain(ray, distance, out cell, out float surfaceDistance);
-            if ((_activeTool is BuildTool.Bulldoze or BuildTool.RoadEdit) &&
+            if ((includeBridgeDeck || _activeTool is BuildTool.Bulldoze or BuildTool.RoadEdit) &&
                 TryPickBridge(ray, distance, out var bridge, out float bridgeDistance) &&
                 bridgeDistance < surfaceDistance)
             {
@@ -1927,12 +1929,12 @@ namespace XCity
             UpdateTutorialProgress();
             if (_hudStatusText != null)
             {
-                if (_activeTool != BuildTool.Pan && _inspectionOutline != null)
+                if ((_activeTool != BuildTool.Pan || _trafficRoad >= 0) && _inspectionOutline != null)
                     _inspectionOutline.enabled = false;
 
                 string hint = _activeTool switch
                 {
-                    BuildTool.Pan => GetInspectionHint(),
+                    BuildTool.Pan => _trafficRoad >= 0 ? UiText.TrafficTapRoad : GetInspectionHint(),
                     BuildTool.Road => RoadHint,
                     BuildTool.Bridge => GetBridgeHint(),
                     BuildTool.TrafficLight => UiText.TrafficLightHint,

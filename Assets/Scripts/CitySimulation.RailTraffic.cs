@@ -207,6 +207,8 @@ namespace XCity
                         AddCargoFlow(index, 1, _localParent[index]);
                     AddTruckLeg(offer.Ingress, joinIndex);
                     AddTruckLeg(offer.Egress, 0);
+                    ObserveTruckLeg(lot, offer.Shop, offer.Ingress, joinIndex, road);
+                    ObserveTruckLeg(lot, offer.Shop, offer.Egress, 0);
                     if (_pass != 0)
                     {
                         _result.CargoStatus[lot] = _result.CargoStatus[offer.Shop] = CargoServed;

@@ -558,6 +558,8 @@ namespace XCity
                 _railOverview = true;
                 SelectTool(BuildTool.Pan);
             }
+            if (mode == CityOverlayMode.Traffic && _overlays.Mode != mode && _activeTool != BuildTool.Pan)
+                SelectTool(BuildTool.Pan);
             _overlays.SetMode(mode);
             _cityRenderer?.SetMapOverlay(mode);
             Shader.SetGlobalFloat("_XCityInfoView", mode is CityOverlayMode.None or CityOverlayMode.Traffic or

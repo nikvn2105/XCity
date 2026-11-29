@@ -593,6 +593,39 @@ namespace XCity
         public static string BusRouteBudget(int fares, int operating) =>
             $"Vé ${fares:N0} · Chi ${operating:N0} · Ròng {(fares - operating):+#,##0;-#,##0;0}";
         public const string TrafficJam = "Kẹt xe";
+        public const string TrafficTapRoad = "Chạm ô đường để xem luồng giao thông.";
+        public const string TrafficUpdating = "Đang cập nhật";
+        public const string TrafficNoTrips = "Chưa có chuyến qua đoạn này";
+        public const string TrafficUnavailable = "Chưa có dữ liệu";
+        public const string TrafficDirectionUnavailable = "Chưa có chiều lưu thông";
+        public const string TrafficFilterTrucks = "Xe tải  ↔  Đổi bộ lọc";
+        public const string TrafficFilterCommuters = "Xe đi làm  ↔  Đổi bộ lọc";
+        public const string TrafficRouteMostUsed = "Tuyến thường dùng nhất · đoạn đi bằng đường bộ";
+
+        private static readonly string[] TrafficHeadings = { "← Tây", "→ Đông", "↓ Nam", "↑ Bắc" };
+        internal static string TrafficDirection(int heading, bool canSwitch) =>
+            canSwitch ? $"{TrafficHeadings[heading]}  ·  Đổi chiều" : TrafficHeadings[heading];
+        internal static string TrafficSelectedRoad(int x, int z) => $"Ô đường ({x}, {z})";
+        internal static string TrafficEndpoint(string district, int x, int z) =>
+            string.IsNullOrEmpty(district) ? $"Khu ({x}, {z})" : $"{district} ({x}, {z})";
+        internal static string TrafficPair(string from, string to, int trips) =>
+            $"{from} → {to}\n{trips:N0} chuyến";
+        internal static string TrafficDirectionLoad(TrafficDirectionFlow flow, int units, bool truck)
+        {
+            int trips = truck ? flow.TruckTrips : flow.CarTrips;
+            string summary = $"Tải quy đổi (xe con tương đương/lượt tính)\n" +
+                $"Tổng {flow.TotalLoad / (double)units:0.##} · Xe đi làm {flow.CarLoad / (double)units:0.##}\n" +
+                $"Xe tải {flow.TruckLoad / (double)units:0.##} · Xe buýt {flow.BusLoad / (double)units:0.##}\n" +
+                $"Xe tải chiếm {flow.TruckLoadShare:0.#}% tải quy đổi";
+            if (trips == 0) return summary + (truck ? "\nChưa có chuyến xe tải theo chiều này" :
+                "\nChưa có chuyến xe đi làm theo chiều này");
+            if (truck) return summary + $"\n{trips:N0} chuyến xe tải";
+            summary += $"\n{trips:N0} chuyến xe đi làm · Cặp theo khu đại diện";
+            if (flow.UnpairedCarTrips != 0)
+                summary += $"\n{flow.UnpairedCarTrips:N0} chuyến đường nhánh chưa có cặp đi–đến";
+            return summary;
+        }
+
         public static readonly string TrafficLegend =
             $"Xanh: dưới {CitySimulation.BusyRoadLoad}%\nVàng: {CitySimulation.BusyRoadLoad}–{CitySimulation.JammedRoadLoad}%\nĐỏ: trên {CitySimulation.JammedRoadLoad}%";
         public static string TrafficLoad(int percent) => $"Tải đường {percent}%";
