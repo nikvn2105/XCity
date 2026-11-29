@@ -28,8 +28,8 @@ namespace XCity
         private readonly Plane[] _frustum = new Plane[6];
         private readonly ChunkDetail[,] _loaded = new ChunkDetail[Count, Count];
         private readonly HashSet<Vector2Int> _active = new HashSet<Vector2Int>();
-        private readonly List<(int X, int Z, ChunkDetail Detail, float Priority)> _changes =
-            new List<(int X, int Z, ChunkDetail Detail, float Priority)>();
+        private readonly List<(int X, int Z, ChunkDetail Detail, float Priority, bool Animate)> _changes =
+            new List<(int X, int Z, ChunkDetail Detail, float Priority, bool Animate)>();
         private readonly CityChunkRenderer _terrain;
         private readonly BuildingChunkRenderer _buildings;
         private readonly float _chunkSpan;
@@ -87,6 +87,7 @@ namespace XCity
             _allowOverview = eye.y < (_allowOverview ? OverviewExitAltitude : OverviewEnterAltitude);
             _changes.Clear();
 
+            bool bulkInit = budget >= int.MaxValue / 2;
             int minX = Mathf.Clamp(Mathf.FloorToInt((eye.x - viewDistance) / _chunkSpan), 0, Count - 1);
             int minZ = Mathf.Clamp(Mathf.FloorToInt((eye.z - viewDistance) / _chunkSpan), 0, Count - 1);
             int maxX = Mathf.Clamp(Mathf.FloorToInt((eye.x + viewDistance) / _chunkSpan), 0, Count - 1);
@@ -94,7 +95,7 @@ namespace XCity
             foreach (Vector2Int chunk in _active)
             {
                 if (chunk.x < minX || chunk.x > maxX || chunk.y < minZ || chunk.y > maxZ)
-                    _changes.Add((chunk.x, chunk.y, ChunkDetail.Hidden, -200000f));
+                    _changes.Add((chunk.x, chunk.y, ChunkDetail.Hidden, -200000f, false));
             }
 
             float viewDistanceSq = viewDistance * viewDistance;
@@ -108,9 +109,9 @@ namespace XCity
                     bufferedBounds.Expand(_chunkSpan * 0.40f);
                     ChunkDetail current = _loaded[x, z];
                     ChunkDetail desired = ChunkDetail.Hidden;
+                    bool inFrustum = GeometryUtility.TestPlanesAABB(_frustum, bufferedBounds);
 
-                    if (bufferedBounds.SqrDistance(eye) <= viewDistanceSq &&
-                        GeometryUtility.TestPlanesAABB(_frustum, bufferedBounds))
+                    if (inFrustum && bufferedBounds.SqrDistance(eye) <= viewDistanceSq)
                     {
                         float fullDist = (current == ChunkDetail.Full ? FullExitDistance : FullEnterDistance) * _detailScale;
                         float overviewDist = current == ChunkDetail.Overview || current == ChunkDetail.Full
@@ -130,7 +131,10 @@ namespace XCity
                     if (current == ChunkDetail.Hidden) priority -= 100000f;
                     else if (desired == ChunkDetail.Hidden) priority -= 40000f;
                     else if (desired == ChunkDetail.Overview || desired == ChunkDetail.Far) priority -= 20000f;
-                    _changes.Add((x, z, desired, priority));
+                    bool animate = !bulkInit &&
+                        (desired != ChunkDetail.Hidden || inFrustum) &&
+                        !(current == ChunkDetail.Hidden && desired == ChunkDetail.Far);
+                    _changes.Add((x, z, desired, priority, animate));
                 }
             }
 
@@ -151,15 +155,18 @@ namespace XCity
                     remaining--;
                 }
 
-                _terrain.SetDetail(change.X, change.Z, change.Detail);
-                _buildings.SetDetail(change.X, change.Z, change.Detail);
+                _terrain.SetDetail(change.X, change.Z, change.Detail, change.Animate);
+                _buildings.SetDetail(change.X, change.Z, change.Detail, change.Animate);
                 _loaded[change.X, change.Z] = change.Detail;
                 var position = new Vector2Int(change.X, change.Z);
                 if (change.Detail == ChunkDetail.Hidden) _active.Remove(position);
                 else _active.Add(position);
             }
 
-            if (budget >= int.MaxValue / 2)
+            _terrain.FlushUrgentFarBlocks();
+            _buildings.FlushUrgentFarBlocks();
+
+            if (bulkInit)
             {
                 _terrain.RebuildDirtyChunks(int.MaxValue);
                 _buildings.RebuildDirtyChunks(int.MaxValue);
