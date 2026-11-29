@@ -63,9 +63,13 @@ namespace XCity
         private const float BakedRadius = 16f;
         private static Sprite _fill;
         private static Sprite _ring;
+        private static Sprite _circleFill;
+        private static Sprite _circleRing;
 
         private static Sprite Fill => _fill != null ? _fill : _fill = BakeRounded(false);
         private static Sprite Ring => _ring != null ? _ring : _ring = BakeRounded(true);
+        private static Sprite CircleFill => _circleFill != null ? _circleFill : _circleFill = BakeCircle(false);
+        private static Sprite CircleRing => _circleRing != null ? _circleRing : _circleRing = BakeCircle(true);
 
         // Gives an Image rounded corners and, optionally, a thin light outline. Colors set later still apply.
         public static void Round(Image image, float radius = 14f, bool outline = true)
@@ -73,7 +77,33 @@ namespace XCity
             image.sprite = Fill;
             image.type = Image.Type.Sliced;
             image.pixelsPerUnitMultiplier = BakedRadius / Mathf.Max(1f, radius);
-            if (!outline) return;
+            if (outline) AddOutline(image, Ring, Image.Type.Sliced, image.pixelsPerUnitMultiplier);
+        }
+
+        // Gives an Image an anti-aliased circular silhouette and, optionally, a thin light ring outline.
+        public static void Circle(Image image, bool outline = true)
+        {
+            image.sprite = CircleFill;
+            image.type = Image.Type.Simple;
+            if (outline) AddOutline(image, CircleRing, Image.Type.Simple, 1f);
+        }
+
+        // A floating panel: rounded, outlined, with a soft drop shadow under it.
+        public static void Float(Image image, float radius = 14f)
+        {
+            Round(image, radius);
+            AddShadow(image);
+        }
+
+        // A floating circular control: circular pad, thin outline, and soft drop shadow.
+        public static void FloatCircle(Image image)
+        {
+            Circle(image);
+            AddShadow(image);
+        }
+
+        private static void AddOutline(Image image, Sprite ringSprite, Image.Type type, float ppu)
+        {
             var ring = new GameObject("Outline", typeof(RectTransform));
             var rect = (RectTransform)ring.transform;
             rect.SetParent(image.transform, false);
@@ -82,17 +112,15 @@ namespace XCity
             rect.offsetMin = rect.offsetMax = Vector2.zero;
             ring.AddComponent<LayoutElement>().ignoreLayout = true;
             var ringImage = ring.AddComponent<Image>();
-            ringImage.sprite = Ring;
-            ringImage.type = Image.Type.Sliced;
-            ringImage.pixelsPerUnitMultiplier = image.pixelsPerUnitMultiplier;
+            ringImage.sprite = ringSprite;
+            ringImage.type = type;
+            ringImage.pixelsPerUnitMultiplier = ppu;
             ringImage.color = Outline;
             ringImage.raycastTarget = false;
         }
 
-        // A floating panel: rounded, outlined, with a soft drop shadow under it.
-        public static void Float(Image image, float radius = 14f)
+        private static void AddShadow(Image image)
         {
-            Round(image, radius);
             var shadow = image.gameObject.AddComponent<Shadow>();
             shadow.effectColor = new Color(0f, 0f, 0f, 0.30f);
             shadow.effectDistance = new Vector2(0f, -3f);
@@ -124,6 +152,31 @@ namespace XCity
             float border = BakedRadius + 4f;
             return Sprite.Create(texture, new Rect(0, 0, SpriteSize, SpriteSize), new Vector2(0.5f, 0.5f), 100f, 0,
                 SpriteMeshType.FullRect, new Vector4(border, border, border, border));
+        }
+
+        private static Sprite BakeCircle(bool ringOnly)
+        {
+            var texture = new Texture2D(SpriteSize, SpriteSize, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+            var pixels = new Color32[SpriteSize * SpriteSize];
+            float half = SpriteSize * 0.5f;
+            float radius = half - 1.5f;
+            for (int y = 0; y < SpriteSize; y++)
+            for (int x = 0; x < SpriteSize; x++)
+            {
+                float dx = x + 0.5f - half;
+                float dy = y + 0.5f - half;
+                float d = Mathf.Sqrt(dx * dx + dy * dy) - radius;
+                float cover = Mathf.Clamp01(0.5f - d);
+                if (ringOnly) cover -= Mathf.Clamp01(0.5f - (d + 1.3f));
+                pixels[y * SpriteSize + x] = new Color32(255, 255, 255, (byte)(Mathf.Clamp01(cover) * 255f));
+            }
+            texture.SetPixels32(pixels);
+            texture.Apply(false, true);
+            return Sprite.Create(texture, new Rect(0, 0, SpriteSize, SpriteSize), new Vector2(0.5f, 0.5f), 100f);
         }
     }
 }

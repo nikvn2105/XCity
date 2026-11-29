@@ -36,11 +36,26 @@ namespace XCity
 
         private void UpdateAtmosphereRanges()
         {
-            RenderSettings.fogStartDistance = _camDistance <= 55f ? 120f : Mathf.Max(120f, _camDistance * 1.48f);
-            RenderSettings.fogEndDistance = _camDistance <= 55f ? 265f : Mathf.Max(265f, _camDistance * 2.50f);
+            float lowHorizon = Mathf.InverseLerp(30f, MinCamPitch, _camPitch);
+            bool lowQuality = _graphicsLevel <= 0;
+            float normalStart = _camDistance <= 55f ? 120f : Mathf.Max(120f, _camDistance * 1.48f);
+            float normalEnd = _camDistance <= 55f ? 265f : Mathf.Max(265f, _camDistance * 2.50f);
+            float normalFar = Mathf.Max(320f, _camDistance * 1.85f + 220f);
+
+            // At low pitch looking toward the horizon, tighten far clip and fog so distant chunk draw calls stay bounded.
+            float horizonFar = Mathf.Clamp(
+                _camDistance * (lowQuality ? 1.35f : 1.65f) + (lowQuality ? 135f : 190f),
+                lowQuality ? 235f : 310f,
+                lowQuality ? 380f : 500f);
+            float farClip = Mathf.Lerp(normalFar, Mathf.Min(normalFar, horizonFar), lowHorizon);
+            float fogEnd = Mathf.Lerp(normalEnd, Mathf.Min(normalEnd, farClip * 0.88f), lowHorizon);
+            float fogStart = Mathf.Lerp(normalStart, Mathf.Min(normalStart, fogEnd * 0.42f), lowHorizon);
+
+            RenderSettings.fogStartDistance = fogStart;
+            RenderSettings.fogEndDistance = fogEnd;
             if (_cam == null) return;
             _cam.nearClipPlane = _camDistance <= 55f ? 0.5f : Mathf.Max(0.5f, _camDistance * 0.015f);
-            _cam.farClipPlane = Mathf.Max(320f, _camDistance * 1.85f + 220f);
+            _cam.farClipPlane = farClip;
         }
 
         private void SetupInfoView()
