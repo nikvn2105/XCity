@@ -55,14 +55,16 @@ namespace XCity
             return true;
         }
 
-        public bool TryTerraform(IEnumerable<(int X, int Z)> points, TerrainTool tool)
+        /// <summary>Level uses <paramref name="levelTier"/> when given, otherwise the first cell's tier.</summary>
+        public bool TryTerraform(IEnumerable<(int X, int Z)> points, TerrainTool tool, byte? levelTier = null)
         {
             if (IsBankrupt || tool > TerrainTool.Level) return false;
             using var stroke = points.GetEnumerator();
             if (!stroke.MoveNext()) return false;
             var first = stroke.Current;
             if (tool == TerrainTool.Level && !WorldTerrain.IsLand(first.X, first.Z)) return false;
-            byte anchor = WorldTerrain.Tier(first.X, first.Z);
+            byte anchor = levelTier ?? WorldTerrain.Tier(first.X, first.Z);
+            if (anchor > 3) return false;
             var previous = new List<(int X, int Z, byte Tier)>();
             var seen = new HashSet<int>();
             int moneyBefore = Money;
