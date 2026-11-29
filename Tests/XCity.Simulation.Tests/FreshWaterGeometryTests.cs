@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -12,14 +13,15 @@ namespace XCity.Tests
         public FreshWaterGeometryTests(ITestOutputHelper output) => _output = output;
 
         [Fact]
-        public void ShorePatchesFillEachTileAndShareTheSameCut()
+        public void ShorePatchesFillEachTileWithoutCrossingAndShareTheSameCut()
         {
             int maxWet = 0, maxBank = 0;
-            Span<FreshWaterOutline.Point> wet = stackalloc FreshWaterOutline.Point[4];
-            Span<FreshWaterOutline.Point> bank = stackalloc FreshWaterOutline.Point[4];
+            Span<FreshWaterOutline.Point> wet = stackalloc FreshWaterOutline.Point[FreshWaterOutline.MaxPolygonPoints];
+            Span<FreshWaterOutline.Point> bank = stackalloc FreshWaterOutline.Point[FreshWaterOutline.MaxPolygonPoints];
             for (int mask = 0; mask < 256; mask++)
             {
                 var outline = new FreshWaterOutline((byte)mask);
+                var segments = new List<(FreshWaterOutline.Point A, FreshWaterOutline.Point B)>();
                 float area = 0f;
                 int wetTriangles = 0, bankTriangles = 0;
                 for (int i = 0; i < outline.PatchCount; i++)
@@ -27,6 +29,14 @@ namespace XCity.Tests
                     outline.Patch(i, wet, bank, out int wc, out int bc);
                     if (wc >= 3) { wetTriangles += wc - 2; area += Area(wet.Slice(0, wc)); }
                     if (bc >= 3) { bankTriangles += bc - 2; area += Area(bank.Slice(0, bc)); }
+                    for (int j = 0; j < wc; j++)
+                    {
+                        var a = wet[j];
+                        var b = wet[(j + 1) % wc];
+                        if (!a.Waterline || !b.Waterline) continue;
+                        Assert.True(segments.TrueForAll(segment => !Crosses(a, b, segment.A, segment.B)));
+                        segments.Add((a, b));
+                    }
                     foreach (var point in wet.Slice(0, wc))
                     {
                         if (!point.Waterline) continue;
@@ -101,10 +111,12 @@ namespace XCity.Tests
                     {
                         joins++;
                         FreshWaterPatch next = FreshWaterProfile.At(nx, nz);
-                        var currentEdge = WetEdge(FreshWaterOutline.At(x, z, patch.IsSlope), east, 1f);
-                        var nextEdge = WetEdge(FreshWaterOutline.At(nx, nz, next.IsSlope), east, 0f);
-                        Assert.Equal(currentEdge.Min, nextEdge.Min, 5);
-                        Assert.Equal(currentEdge.Max, nextEdge.Max, 5);
+                        var currentEdge = WetEdge(FreshWaterOutline.SurfaceAt(x, z, patch), east, 1f);
+                        var nextEdge = WetEdge(FreshWaterOutline.SurfaceAt(nx, nz, next), east, 0f);
+                        Assert.Equal(currentEdge, nextEdge);
+                        foreach (float t in currentEdge)
+                            Assert.Equal(east ? patch.Sample(1f, t) : patch.Sample(t, 1f),
+                                east ? next.Sample(0f, t) : next.Sample(t, 0f));
                         for (int step = 0; step <= 4; step++)
                         {
                             float t = step / 4f;
@@ -123,35 +135,91 @@ namespace XCity.Tests
             }
         }
 
-        private static (float Min, float Max) WetEdge(FreshWaterOutline outline, bool alongZ, float side)
+        [Theory]
+        [InlineData(1)]
+        [InlineData(3)]
+        public void ShaderChannelsPreserveShoreRapidsAndDownstreamDirection(int seed)
         {
-            Span<FreshWaterOutline.Point> wet = stackalloc FreshWaterOutline.Point[4];
-            Span<FreshWaterOutline.Point> bank = stackalloc FreshWaterOutline.Point[4];
-            float min = 1f, max = 0f;
+            WorldTerrain.Use(new MapSpec(MapStyle.Continent, seed));
+            try
+            {
+                int rivers = 0, lakes = 0;
+                for (int x = 0; x < CitySimulation.GridSize; x++)
+                for (int z = 0; z < CitySimulation.GridSize; z++)
+                {
+                    if (!WorldTerrain.IsFreshWater(x, z)) continue;
+                    var flow = FreshWaterVertexData.FlowAt(x, z);
+                    var water = FreshWaterProfile.At(x, z);
+                    var shore = FreshWaterVertexData.Pack(water, new FreshWaterOutline.Point(0.25f, 0.5f, true), 1f, flow);
+                    var interior = FreshWaterVertexData.Pack(water, new FreshWaterOutline.Point(0.25f, 0.5f), 1f, flow);
+                    Assert.Equal((byte)255, shore.Edge);
+                    Assert.Equal((byte)0, interior.Edge);
+                    Assert.Equal(interior.Rapid, shore.Rapid);
+                    Assert.Equal(flow, (shore.X, shore.Z));
+
+                    int size = CitySimulation.GridSize;
+                    int next = WorldTerrain.Downstream(x, z);
+                    if (next < 0)
+                    {
+                        Assert.Equal(((byte)128, (byte)128), flow);
+                        if (WorldTerrain.WaterKind(x, z) != WaterKind.Lake) continue;
+                        lakes++;
+                        Assert.Equal((byte)0, shore.Rapid);
+                        continue;
+                    }
+
+                    int after = WorldTerrain.Downstream(next / size, next % size);
+                    int target = after < 0 ? next : after;
+                    double dx = target / size - x, dz = target % size - z;
+                    double length = Math.Sqrt(dx * dx + dz * dz);
+                    Assert.InRange(Math.Abs((shore.X - 128) / 127.0 - dx / length), 0, 0.004);
+                    Assert.InRange(Math.Abs((shore.Z - 128) / 127.0 - dz / length), 0, 0.004);
+                    rivers++;
+                }
+                Assert.True(rivers > 0 && lakes > 0);
+
+                var steep = new FreshWaterPatch(0, 0, 0, 0, 0, 0, 0, 0, 2);
+                Assert.Equal((byte)255, FreshWaterVertexData.Pack(steep,
+                    new FreshWaterOutline.Point(0.375f, 0.5f), 1f, (128, 128)).Rapid);
+            }
+            finally
+            {
+                WorldTerrain.Use(MapSpec.Classic);
+            }
+        }
+
+        private static SortedSet<float> WetEdge(FreshWaterOutline outline, bool alongZ, float side)
+        {
+            Span<FreshWaterOutline.Point> wet = stackalloc FreshWaterOutline.Point[FreshWaterOutline.MaxPolygonPoints];
+            Span<FreshWaterOutline.Point> bank = stackalloc FreshWaterOutline.Point[FreshWaterOutline.MaxPolygonPoints];
+            var vertices = new SortedSet<float>();
             for (int i = 0; i < outline.PatchCount; i++)
             {
                 outline.Patch(i, wet, bank, out int count, out _);
                 foreach (var p in wet.Slice(0, count))
-                {
-                    if ((alongZ ? p.U : p.V) != side) continue;
-                    float t = alongZ ? p.V : p.U;
-                    min = Math.Min(min, t);
-                    max = Math.Max(max, t);
-                }
+                    if ((alongZ ? p.U : p.V) == side) vertices.Add(alongZ ? p.V : p.U);
             }
-            return (min, max);
+            return vertices;
         }
+
+        private static bool Crosses(FreshWaterOutline.Point a, FreshWaterOutline.Point b,
+            FreshWaterOutline.Point c, FreshWaterOutline.Point d) =>
+            Cross(a, b, c) * Cross(a, b, d) < -1e-10f &&
+            Cross(c, d, a) * Cross(c, d, b) < -1e-10f;
+
+        private static float Cross(FreshWaterOutline.Point a, FreshWaterOutline.Point b, FreshWaterOutline.Point c) =>
+            (b.U - a.U) * (c.V - a.V) - (b.V - a.V) * (c.U - a.U);
 
         private static float Area(ReadOnlySpan<FreshWaterOutline.Point> polygon)
         {
-            float sum = 0f;
-            for (int i = 0; i < polygon.Length; i++)
+            float area = 0f;
+            for (int i = 2; i < polygon.Length; i++)
             {
-                var a = polygon[i];
-                var b = polygon[(i + 1) % polygon.Length];
-                sum += a.U * b.V - b.U * a.V;
+                float cross = Cross(polygon[0], polygon[i - 1], polygon[i]);
+                Assert.True(cross < 0f);
+                area -= cross * 0.5f;
             }
-            return Math.Abs(sum) * 0.5f;
+            return area;
         }
     }
 }

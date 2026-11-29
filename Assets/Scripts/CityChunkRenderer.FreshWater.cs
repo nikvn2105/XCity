@@ -66,29 +66,85 @@ namespace XCity
             FreshWaterOutline outline = FreshWaterOutline.At(x, z);
             if (outline.PatchCount == 1) return;
 
-            FreshWaterPatch water = FreshWaterProfile.At(x, z);
-            TerrainPatch land = FreshWaterProfile.LandLipAt(x, z);
             Color32 lip = Color32.Lerp(BankEarth, GrassDark, 0.65f);
             var wetEarth = new Color32(76, 93, 65, 255);
-            Span<FreshWaterOutline.Point> wet = stackalloc FreshWaterOutline.Point[4];
-            Span<FreshWaterOutline.Point> bank = stackalloc FreshWaterOutline.Point[4];
+            Span<BankVertex> vertices = stackalloc BankVertex[8 * 3 * 3];
+            int count = BuildBank(x, z, outline, vertices);
+            vertices = vertices.Slice(0, count);
+            for (int i = 0; i < count; i++)
+            {
+                var point = vertices[i].Point;
+                for (int j = 0; j < count; j++)
+                    if (point.U == vertices[j].Point.U && point.V == vertices[j].Point.V)
+                        vertices[i].Normal += vertices[j].Face;
+            }
+
+            // Bank shoulders can straddle water tiles (and chunk boundaries).
+            // Include those faces when computing normals at shared vertices.
+            Span<BankVertex> neighbor = stackalloc BankVertex[8 * 3 * 3];
+            for (int dx = -1; dx <= 1; dx++)
+            for (int dz = -1; dz <= 1; dz++)
+            {
+                if (dx == 0 && dz == 0 || !WorldTerrain.IsFreshWater(x + dx, z + dz)) continue;
+                var other = FreshWaterOutline.At(x + dx, z + dz);
+                if (other.PatchCount == 1) continue;
+                int otherCount = BuildBank(x + dx, z + dz, other, neighbor);
+                for (int i = 0; i < count; i++)
+                {
+                    float u = vertices[i].Point.U - dx, v = vertices[i].Point.V - dz;
+                    if (u < 0f || u > 1f || v < 0f || v > 1f) continue;
+                    for (int j = 0; j < otherCount; j++)
+                        if (u == neighbor[j].Point.U && v == neighbor[j].Point.V &&
+                            vertices[i].Position.y == neighbor[j].Position.y)
+                            vertices[i].Normal += neighbor[j].Face;
+                }
+            }
+
+            for (int i = 0; i < count; i += 3)
+            {
+                var a = vertices[i];
+                var b = vertices[i + 1];
+                var c = vertices[i + 2];
+                ground.AddTriangleColors(a.Position, b.Position, c.Position, Color(a), Color(b), Color(c),
+                    Vector3.up, normals: (a.Normal.normalized, b.Normal.normalized, c.Normal.normalized));
+            }
+
+            Color32 Color(BankVertex vertex) => vertex.Point.Waterline ? wetEarth : lip;
+        }
+
+        private struct BankVertex
+        {
+            internal FreshWaterOutline.Point Point;
+            internal Vector3 Position, Face, Normal;
+        }
+
+        private int BuildBank(int x, int z, FreshWaterOutline outline, Span<BankVertex> vertices)
+        {
+            FreshWaterPatch water = FreshWaterProfile.At(x, z);
+            TerrainPatch land = FreshWaterProfile.LandLipAt(x, z);
+            Span<FreshWaterOutline.Point> wet = stackalloc FreshWaterOutline.Point[FreshWaterOutline.MaxPolygonPoints];
+            Span<FreshWaterOutline.Point> bank = stackalloc FreshWaterOutline.Point[FreshWaterOutline.MaxPolygonPoints];
+            int count = 0;
             for (int i = 0; i < outline.PatchCount; i++)
             {
-                outline.Patch(i, wet, bank, out _, out int count);
-                if (count < 3) continue;
-                Vector3 a = Position(bank[0]);
-                for (int j = 2; j < count; j++)
-                    ground.AddTriangleColors(a, Position(bank[j - 1]), Position(bank[j]),
-                        Color(bank[0]), Color(bank[j - 1]), Color(bank[j]), Vector3.up);
+                outline.Patch(i, wet, bank, out _, out int bankCount);
+                for (int j = 2; j < bankCount; j++)
+                {
+                    BankVertex a = Vertex(bank[0]), b = Vertex(bank[j - 1]), c = Vertex(bank[j]);
+                    a.Face = b.Face = c.Face = Vector3.Cross(b.Position - a.Position, c.Position - a.Position);
+                    vertices[count++] = a;
+                    vertices[count++] = b;
+                    vertices[count++] = c;
+                }
             }
+            return count;
 
-            Vector3 Position(FreshWaterOutline.Point p)
+            BankVertex Vertex(FreshWaterOutline.Point p) => new BankVertex
             {
-                float y = FreshWaterProfile.BankY(water, land, p);
-                return new Vector3((p.U - 0.5f) * _cellSize, y, (p.V - 0.5f) * _cellSize);
-            }
-
-            Color32 Color(FreshWaterOutline.Point p) => p.Waterline ? wetEarth : lip;
+                Point = p,
+                Position = new Vector3((p.U - 0.5f) * _cellSize, FreshWaterProfile.BankY(water, land, p),
+                    (p.V - 0.5f) * _cellSize)
+            };
         }
     }
 
@@ -97,21 +153,11 @@ namespace XCity
         internal static void AddSurface(MeshBuilder mesh, int x, int z, float cellSize, Color32? pollution = null)
         {
             FreshWaterPatch water = FreshWaterProfile.At(x, z);
-            FreshWaterOutline outline = FreshWaterOutline.At(x, z, water.IsSlope);
-            Span<FreshWaterOutline.Point> wet = stackalloc FreshWaterOutline.Point[4];
-            Span<FreshWaterOutline.Point> bank = stackalloc FreshWaterOutline.Point[4];
+            FreshWaterOutline outline = FreshWaterOutline.SurfaceAt(x, z, water);
+            Span<FreshWaterOutline.Point> wet = stackalloc FreshWaterOutline.Point[FreshWaterOutline.MaxPolygonPoints];
+            Span<FreshWaterOutline.Point> bank = stackalloc FreshWaterOutline.Point[FreshWaterOutline.MaxPolygonPoints];
             float offset = pollution.HasValue ? 0.012f : 0f;
-            // Flow direction two cells downstream (smooths bends), packed into blue/alpha; lakes stay still at 128.
-            byte flowX = 128, flowZ = 128;
-            int next = WorldTerrain.Downstream(x, z);
-            if (next >= 0)
-            {
-                int after = WorldTerrain.Downstream(next / CitySimulation.GridSize, next % CitySimulation.GridSize);
-                int target = after >= 0 ? after : next;
-                var dir = new Vector2(target / CitySimulation.GridSize - x, target % CitySimulation.GridSize - z).normalized;
-                flowX = (byte)Mathf.RoundToInt(128f + dir.x * 127f);
-                flowZ = (byte)Mathf.RoundToInt(128f + dir.y * 127f);
-            }
+            var flow = FreshWaterVertexData.FlowAt(x, z);
             for (int i = 0; i < outline.PatchCount; i++)
             {
                 outline.Patch(i, wet, bank, out int count, out _);
@@ -128,9 +174,8 @@ namespace XCity
             Color32 Color(FreshWaterOutline.Point p)
             {
                 if (pollution.HasValue) return pollution.Value;
-                float grade = water.IsSlope ? water.Grade(p.U, p.V) : 0f;
-                byte rapid = (byte)Mathf.RoundToInt(Mathf.Clamp01((grade / cellSize - 0.04f) * 3.4f) * 255f);
-                return new Color32(p.Waterline ? (byte)255 : (byte)0, rapid, flowX, flowZ);
+                var data = FreshWaterVertexData.Pack(water, p, cellSize, flow);
+                return new Color32(data.Edge, data.Rapid, data.X, data.Z);
             }
         }
     }

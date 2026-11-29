@@ -8,14 +8,35 @@ namespace XCity
         internal const float BankWidth = 0.22f; // proportion of a cell
         private readonly byte _dry;
         private readonly bool _subdivide;
+        private readonly byte _splitEdges;
+        internal const int MaxPolygonPoints = 5;
 
-        internal FreshWaterOutline(byte dry, bool subdivide = false)
+        internal FreshWaterOutline(byte dry, bool subdivide = false, byte splitEdges = 0)
         {
+            _splitEdges = splitEdges;
             _dry = dry;
             _subdivide = subdivide || dry != 0;
         }
 
-        internal int PatchCount => _subdivide ? 8 : 1;
+        internal int PatchCount => _subdivide ? 8 : _splitEdges != 0 ? 2 : 1;
+
+        internal static FreshWaterOutline SurfaceAt(int x, int z, FreshWaterPatch water)
+        {
+            FreshWaterOutline outline = At(x, z, water.IsSlope);
+            if (outline._subdivide) return outline;
+
+            byte edges = 0;
+            if (NeedsMidpoint(x - 1, z)) edges |= 2;
+            if (NeedsMidpoint(x, z + 1)) edges |= 8;
+            if (NeedsMidpoint(x + 1, z)) edges |= 32;
+            if (NeedsMidpoint(x, z - 1)) edges |= 128;
+            return new FreshWaterOutline(0, splitEdges: edges);
+
+            static bool NeedsMidpoint(int nx, int nz) =>
+                WorldTerrain.IsFreshWater(nx, nz) &&
+                (At(nx, nz)._subdivide ||
+                    (WorldTerrain.WaterKind(nx, nz) == WaterKind.River && FreshWaterProfile.At(nx, nz).IsSlope));
+        }
 
         internal readonly struct Point
         {
@@ -52,6 +73,26 @@ namespace XCity
             bankCount = 0;
             if (!_subdivide)
             {
+                if (_splitEdges != 0)
+                {
+                    // Split the square along its diagonal. Anchor each fan at an inserted
+                    // midpoint if present, so every shared vertex belongs to a real triangle.
+                    int start = patch * 4;
+                    wetCount = 0;
+                    int anchor = 0;
+                    for (int j = 0; j <= 4; j++)
+                    {
+                        int rim = (start + j) & 7;
+                        if ((j & 1) != 0)
+                        {
+                            if ((_splitEdges & (1 << rim)) == 0) continue;
+                            anchor = wetCount;
+                        }
+                        wet[wetCount++] = Rim[rim];
+                    }
+                    Rotate(wet, wetCount, anchor);
+                    return;
+                }
                 wet[0] = Rim[0]; wet[1] = Rim[2]; wet[2] = Rim[4]; wet[3] = Rim[6];
                 wetCount = 4;
                 return;
@@ -87,6 +128,54 @@ namespace XCity
                 else wet[wetCount++] = Rim[current];
                 previous = current;
             }
+
+            if (wetCount == 0 || bankCount == 0) return;
+            // Use the rim vertex as the fan anchor on both sides of the cut.
+            RoundCut(wet, ref wetCount, bank, ref bankCount);
+        }
+
+        private static void RoundCut(Span<Point> wet, ref int wetCount, Span<Point> bank, ref int bankCount)
+        {
+            int wetAnchor = SampleIndex(wet, wetCount), bankAnchor = SampleIndex(bank, bankCount);
+            Rotate(wet, wetCount, wetAnchor);
+            Rotate(bank, bankCount, bankAnchor);
+
+            int cut = CutIndex(wet);
+            Point a = wet[cut], b = wet[cut + 1];
+            if (a.U == b.U || a.V == b.V) return;
+
+            // Sample a quadratic with its control point toward the isolated sample.
+            // The rounded cut stays inside its original triangle and shares both endpoints.
+            Point tip = wetCount == 3 ? wet[0] : bank[0];
+            var middle = new Point((a.U + b.U) * 0.35f + tip.U * 0.30f,
+                (a.V + b.V) * 0.35f + tip.V * 0.30f, true);
+            Insert(wet, ref wetCount, cut + 1, middle);
+            Insert(bank, ref bankCount, CutIndex(bank) + 1, middle);
+
+            static int SampleIndex(Span<Point> points, int count)
+            {
+                // Prefer the sample following the cut so the two shoreline vertices are consecutive.
+                for (int i = 0; i < count; i++)
+                    if (!points[i].Waterline && points[(i + count - 1) % count].Waterline) return i;
+                return 0;
+            }
+
+            static int CutIndex(Span<Point> points) => points[1].Waterline ? 1 : 2;
+
+            static void Insert(Span<Point> points, ref int count, int index, Point point)
+            {
+                for (int i = count; i > index; i--) points[i] = points[i - 1];
+                points[index] = point;
+                count++;
+            }
+        }
+
+        private static void Rotate(Span<Point> points, int count, int anchor)
+        {
+            if (anchor == 0) return;
+            Span<Point> copy = stackalloc Point[MaxPolygonPoints];
+            points.Slice(0, count).CopyTo(copy);
+            for (int i = 0; i < count; i++) points[i] = copy[(i + anchor) % count];
         }
     }
 
@@ -109,6 +198,11 @@ namespace XCity
 
         internal float Sample(float u, float v)
         {
+            if (u == 0f) return EdgeSample(_sw, _west, _nw, v);
+            if (u == 1f) return EdgeSample(_se, _east, _ne, v);
+            if (v == 0f) return EdgeSample(_sw, _south, _se, u);
+            if (v == 1f) return EdgeSample(_nw, _north, _ne, u);
+
             bool east = u > 0.5f, north = v > 0.5f;
             float du = 2f * (east ? 1f - u : u), dv = 2f * (north ? 1f - v : v);
             float corner = east ? (north ? _ne : _se) : (north ? _nw : _sw);
@@ -118,6 +212,13 @@ namespace XCity
             return _center + (edgeZ - _center) * (1f - du) + (edgeX - _center) * (1f - dv);
         }
 
+        private static float EdgeSample(float start, float middle, float end, float t)
+        {
+            if (t == 1f) return end;
+            return t < 0.5f ? start + (middle - start) * (2f * t) :
+                middle + (end - middle) * (2f * t - 1f);
+        }
+
         internal float Grade(float u, float v)
         {
             const float delta = 0.04f;
@@ -125,6 +226,30 @@ namespace XCity
             float v0 = Math.Max(0f, v - delta), v1 = Math.Min(1f, v + delta);
             return Math.Abs(Sample(u1, v) - Sample(u0, v)) / (u1 - u0) +
                 Math.Abs(Sample(u, v1) - Sample(u, v0)) / (v1 - v0);
+        }
+    }
+
+    internal static class FreshWaterVertexData
+    {
+        internal static (byte X, byte Z) FlowAt(int x, int z)
+        {
+            int next = WorldTerrain.Downstream(x, z);
+            if (next < 0) return (128, 128);
+            int size = CitySimulation.GridSize;
+            int after = WorldTerrain.Downstream(next / size, next % size);
+            int target = after >= 0 ? after : next;
+            int dx = target / size - x, dz = target % size - z;
+            float length = (float)Math.Sqrt(dx * dx + dz * dz);
+            return length == 0f ? ((byte)128, (byte)128) :
+                ((byte)Math.Round(128f + dx / length * 127f), (byte)Math.Round(128f + dz / length * 127f));
+        }
+
+        internal static (byte Edge, byte Rapid, byte X, byte Z) Pack(FreshWaterPatch water,
+            FreshWaterOutline.Point point, float cellSize, (byte X, byte Z) flow)
+        {
+            float grade = water.IsSlope ? water.Grade(point.U, point.V) : 0f;
+            float rapid = Math.Max(0f, Math.Min(1f, (grade / cellSize - 0.04f) * 3.4f));
+            return (point.Waterline ? (byte)255 : (byte)0, (byte)Math.Round(rapid * 255f), flow.X, flow.Z);
         }
     }
 
