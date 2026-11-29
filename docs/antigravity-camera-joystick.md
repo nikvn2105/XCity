@@ -22,7 +22,14 @@ Sau đó **thử trong Unity**, chụp ảnh và quay ngắn nếu được.
   - giữ: xoay chậm theo kiểu điện ảnh, 14°/giây, có tăng tốc mềm và quán tính khi thả tay.
 
 ## Việc cần làm (yêu cầu của Anh NiK)
-1. **Bỏ thao tác hai ngón vuốt dọc để nghiêng camera** (`Tilt`). Phải giữ nguyên các thao tác hai ngón còn lại: phóng to/thu nhỏ, xoay, kéo. Kiểm tra kỹ để zoom không bị nhầm thành tilt hoặc ngược lại.
+1. **Hai ngón chỉ còn kéo bản đồ và zoom, chạy cùng lúc** (giống Google Maps).
+   - Bỏ hẳn `TwoFingerMode.Rotate` và `TwoFingerMode.Tilt`. Xoay và nghiêng chỉ còn làm bằng cần điều khiển.
+   - Bỏ bước chọn chế độ (`Undecided` / `PickTwoFingerMode`) và mọi độ trễ hay ngưỡng dùng để phân biệt thao tác. Mỗi khung hình áp dụng **cùng lúc** hai việc:
+     - dịch chuyển theo trung điểm hai ngón;
+     - zoom theo tỷ lệ khoảng cách giữa hai ngón.
+   - Điểm dưới trung điểm hai ngón phải đứng yên trên bản đồ khi zoom (zoom quanh ngón tay).
+   - Mục tiêu: kéo và zoom mượt, nhạy, không giật khi đặt ngón thứ hai xuống hoặc nhấc một ngón lên. Khi số ngón thay đổi, đặt lại điểm neo, không được nhảy camera.
+   - Có thể bỏ code không còn dùng, nhưng giữ quán tính khi thả tay nếu hiện đang có.
 2. **Thay 2 nút xoay bằng một cần điều khiển (joystick)**, đặt đúng chỗ panel `Rotate` hiện tại:
    - Kéo ngang thì xoay camera trái hoặc phải (yaw). Kéo dọc thì nghiêng camera lên hoặc xuống (pitch).
    - **Kéo chéo thì xoay ngang và nghiêng cùng lúc**, chuyển động mượt.
