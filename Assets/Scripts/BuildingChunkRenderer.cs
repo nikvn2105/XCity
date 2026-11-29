@@ -309,15 +309,16 @@ namespace XCity
                         }
                         int quarterTurns = PickQuarterTurns(_city, x, z);
                         int firstVertex = meshBuilder.VertexCount;
+                        int style = PickZonedStyle(_city, x, z, cell);
                         if (full)
                         {
                             int parkedCars = _daytimeParking && cell.Model == BuildingModel.ParkingLot &&
                                 HasOvernightCars?.Invoke(x, z) != true
                                 ? 2 + _city.ParkingEmployment(x, z) * 6 / 100 : 0;
-                            BuildingMeshFactory.Build(meshBuilder, x, z, cell, quarterTurns, centerLocal, parkedCars);
+                            BuildingMeshFactory.Build(meshBuilder, x, z, cell, quarterTurns, centerLocal, parkedCars, style);
                         }
                         else
-                            BuildingMeshFactory.BuildOverview(meshBuilder, cell, quarterTurns, centerLocal);
+                            BuildingMeshFactory.BuildOverview(meshBuilder, cell, quarterTurns, centerLocal, style);
                         if (cell.HasBuildingLot)
                             meshBuilder.StretchHorizontal(firstVertex, centerLocal, lot.Width, lot.Depth);
                         else
@@ -495,6 +496,19 @@ namespace XCity
                         continue;
                     }
 
+                    int style = PickZonedStyle(_city, x, z, cell);
+                    if (style >= 0)
+                    {
+                        var origin = new Vector3((x - originX + 0.5f) * _cellSize, CityChunkRenderer.LotMeshOriginY(x, z),
+                            (z - originZ + 0.5f) * _cellSize);
+                        int facing = PickQuarterTurns(_city, x, z);
+                        int start = _farBuilder.VertexCount;
+                        BuildingMeshFactory.BuildOverview(_farBuilder, cell, facing, origin, style);
+                        FaceCurve(_farBuilder, start, x, z, cell, facing, origin);
+                        _farBuilder.SetFrame(Vector3.zero, 0);
+                        continue;
+                    }
+
                     var (walls, roof, width) = GetFarPalette(cell.Type);
                     bool parking = cell.Model == BuildingModel.ParkingLot;
                     float height = parking ? 0.08f : Mathf.Max(1.5f, cell.Height);
@@ -539,6 +553,15 @@ namespace XCity
             mesh.SetFrame(Vector3.zero, 0);
             mesh.AddBox(center + Vector3.up * (CityChunkRenderer.BuildingBase - thickness * 0.5f),
                 new Vector3(_cellSize * lot.Width * 0.98f, thickness, _cellSize * lot.Depth * 0.98f), concrete, concrete);
+        }
+
+        internal static int PickZonedStyle(CitySimulation city, int x, int z, CityCell cell)
+        {
+            if (!BuildingStyleCatalog.Applies(cell)) return -1;
+            return BuildingStyleCatalog.Pick(x, z, cell, Read(x - 1, z), Read(x + 1, z), Read(x, z - 1), Read(x, z + 1));
+
+            CityCell Read(int nx, int nz) => (uint)nx < CitySimulation.GridSize && (uint)nz < CitySimulation.GridSize
+                ? city.GetCell(nx, nz) : default;
         }
 
         internal static int PickQuarterTurns(CitySimulation city, int x, int z)

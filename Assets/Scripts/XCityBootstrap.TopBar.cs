@@ -190,6 +190,7 @@ namespace XCity
             UiTheme.Round(image, 12f, outline: false);
             var button = go.AddComponent<Button>();
             button.targetGraphic = image;
+            UiAudio.Wire(button);
             var layout = go.AddComponent<LayoutElement>();
             layout.minWidth = layout.preferredWidth = UiTheme.MinTouch;
 
@@ -273,6 +274,7 @@ namespace XCity
         // A toast with a focus point flies the camera there when tapped.
         private void ShowToast(string message, Color accent, string icon, Vector3? focus = null)
         {
+            if (accent == UiTheme.Warning || accent == UiTheme.Danger) _audio?.PlayAlert();
             if (_toastRoot == null || _previewOutput != null) return;
             if (_toasts.Count >= MaxToasts) DismissToast(_toasts[0]);
 

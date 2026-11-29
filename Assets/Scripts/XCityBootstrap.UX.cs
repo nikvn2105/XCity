@@ -49,9 +49,9 @@ namespace XCity
                 tintShader != null ? new Material(tintShader) : _vertexColorMat, transform);
             _dirtyWater.SetMode(CityOverlayMode.PollutedWater);
             _audio = new XCityAudioSystem(transform, _previewOutput != null);
+            if (_audio.Enabled) _vehicles.BusStopped += PlayBusStop;
             _emergencies.OnFireStarted += () =>
             {
-                _audio?.PlayAlert();
                 ShowToast(UiText.FireStarted, UiTheme.Danger, UiIcon.Fire, _emergencies.FireWorldPos);
                 RefreshHUD();
             };

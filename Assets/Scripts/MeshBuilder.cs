@@ -38,6 +38,7 @@ namespace XCity
         private int _quarterTurns;
 
         public int VertexCount => _vertices.Count;
+        internal int TriangleCount => _triangles.Count / 3;
         internal bool WetSurface { get; set; }
 
         public static Color32 WithSway(Color32 c, float sway)

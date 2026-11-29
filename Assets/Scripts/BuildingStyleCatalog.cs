@@ -1,0 +1,68 @@
+namespace XCity
+{
+    internal static partial class BuildingStyleCatalog
+    {
+        internal static bool Applies(CityCell cell) => cell.Level > 0 && cell.Model == BuildingModel.Default &&
+            cell.Type is CellType.Residential or CellType.Commercial or CellType.Industrial;
+
+        internal static Density DensityFor(CityCell cell) => cell.Type switch
+        {
+            CellType.Residential => (Density)System.Math.Clamp(cell.Level - 1, 0, 2),
+            // Default commercial buildings have one simulation level and heights from 4 to 7.5.
+            CellType.Commercial when cell.Height >= 6.35f => Density.High,
+            CellType.Commercial when cell.Height >= 5.15f => Density.Medium,
+            _ => Density.Low
+        };
+
+        internal static int Count(CellType type, BuildingModel model, Density density) => Names(type, model, density).Length;
+
+        internal static string Name(CellType type, BuildingModel model, Density density, int index) =>
+            Names(type, model, density)[index];
+
+        private static string[] Names(CellType type, BuildingModel model, Density density)
+        {
+            if (model != BuildingModel.Default) return System.Array.Empty<string>();
+            return (type, density) switch
+            {
+                (CellType.Residential, Density.Low) => UiText.LowResidentialStyles,
+                (CellType.Residential, Density.Medium) => UiText.MediumResidentialStyles,
+                (CellType.Residential, Density.High) => UiText.HighResidentialStyles,
+                (CellType.Commercial, Density.Low) => UiText.LowCommercialStyles,
+                (CellType.Commercial, Density.Medium) => UiText.MediumCommercialStyles,
+                (CellType.Commercial, Density.High) => UiText.HighCommercialStyles,
+                (CellType.Industrial, _) => UiText.IndustrialStyles,
+                _ => System.Array.Empty<string>()
+            };
+        }
+
+        internal static int Pick(int x, int z, CityCell cell, CityCell west, CityCell east, CityCell south, CityCell north)
+        {
+            if (!Applies(cell)) return -1;
+            int count = Count(cell.Type, cell.Model, DensityFor(cell));
+            int style = Raw(x, z, cell, count);
+            // A cardinal grid is bipartite. Even cells keep their hash. Odd cells can
+            // rotate past at most four forbidden styles, without a traversal or cache.
+            if (((x ^ z) & 1) == 0) return style;
+            int blocked = Neighbor(west, x - 1, z) | Neighbor(east, x + 1, z) |
+                Neighbor(south, x, z - 1) | Neighbor(north, x, z + 1);
+            while ((blocked & (1 << style)) != 0) style = (style + 1) % count;
+            return style;
+
+            int Neighbor(CityCell other, int nx, int nz) =>
+                Applies(other) && other.Type == cell.Type && other.Level == cell.Level
+                    ? 1 << Raw(nx, nz, other, count) : 0;
+        }
+
+        private static int Raw(int x, int z, CityCell cell, int count)
+        {
+            unchecked
+            {
+                uint hash = (uint)x * 0x9e3779b9u ^ (uint)z * 0x85ebca6bu ^
+                    ((uint)cell.Type * 71u + (uint)cell.Level) * 0xc2b2ae35u;
+                hash = (hash ^ (hash >> 16)) * 0x7feb352du;
+                hash = (hash ^ (hash >> 15)) * 0x846ca68bu;
+                return (int)((hash ^ (hash >> 16)) % (uint)count);
+            }
+        }
+    }
+}

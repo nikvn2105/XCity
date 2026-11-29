@@ -178,7 +178,7 @@ namespace XCity
                 HideCurvePreview();
                 if (canBuild && BuildRoadWithSlopeHint(() => _city.TryBuildSegment(segment, out _)))
                 {
-                    _audio?.PlayBuild();
+                    _audio?.PlayRoad();
                     _cityDirty = true;
                     SetRoadAnchor(cell);
                 }
