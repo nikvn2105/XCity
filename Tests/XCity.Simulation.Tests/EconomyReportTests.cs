@@ -78,8 +78,8 @@ namespace XCity.Tests
                     break;
             }
 
-            _output.WriteLine("| Lượt | Tick thực tế | Tiền | Ròng/tick | Dân | Việc | Hạnh phúc | R | C | I |");
-            _output.WriteLine("|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+            _output.WriteLine("| Lượt | Tick thực tế | Tiền | Ròng/tick | Dân | Việc | Hạnh phúc | R | C | I | % trẻ em | % người già | % đại học |");
+            _output.WriteLine("|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
             int[] busiestJunctions = Array.Empty<int>();
             int signalCapex = 0;
             for (int turn = 1; turn <= turns; turn++)
@@ -167,7 +167,9 @@ namespace XCity.Tests
                 if (turn % (metropolis ? 250 : 100) == 0)
                     _output.WriteLine($"| {turn} | {city.TickCount} | {city.Money} | {city.LastNetIncome} | " +
                         $"{city.Population} | {city.Jobs} | {city.AverageHappiness} | {city.ResidentialDemand} | " +
-                        $"{city.CommercialDemand} | {city.IndustrialDemand} |");
+                        $"{city.CommercialDemand} | {city.IndustrialDemand} | " +
+                        $"{Percent(city.Children, city.Population):F1} | {Percent(city.Seniors, city.Population):F1} | " +
+                        $"{Percent(city.UniversityResidents, city.Population):F1} |");
             }
 
             Assert.Equal((long)(bankruptcy ?? turns), city.TickCount);
@@ -175,6 +177,9 @@ namespace XCity.Tests
             Assert.Equal(startingCash + operatingResult - plan.Capex.Sum() - signalCapex, (long)city.Money);
             if (metropolis)
             {
+                // Seed 1, same 4,000-turn builder as the pre-6d reference (16,332 residents, happiness 68).
+                Assert.True(city.Population * 100 >= 16332 * 90, $"Metropolis population {city.Population} fell more than 10%.");
+                Assert.True(city.AverageHappiness >= 60, $"Metropolis happiness fell to {city.AverageHappiness}.");
                 Assert.True(city.LastNetIncome > 0);
                 int[] loads = busiestJunctions.Select(i => city.GetTrafficLoad(i / CitySimulation.GridSize,
                     i % CitySimulation.GridSize)).ToArray();
@@ -229,7 +234,7 @@ namespace XCity.Tests
 
             var sites = stationLots.Select(station =>
             {
-                int residents = 0, jobs = 0;
+                int workers = 0, jobs = 0;
                 int sx = station / size, sz = station % size;
                 for (int x = Math.Max(0, sx - CitySimulation.MetroCatchment); x < size && x <= sx + CitySimulation.MetroCatchment; x++)
                 {
@@ -238,12 +243,11 @@ namespace XCity.Tests
                     {
                         var cell = city.GetCell(x, z);
                         if (cell.Level == 0) continue;
-                        if (cell.Type == CellType.Residential) residents += BuildingCatalog.Residents(cell);
+                        if (cell.Type == CellType.Residential) workers += city.HomeAges(x, z).Workers;
                         else jobs += ServiceCatalog.Jobs(cell);
                     }
                 }
-                return (Station: station, HomeScore: residents * CitySimulation.WorkforcePercent / 100 - jobs,
-                    JobScore: jobs - residents * CitySimulation.WorkforcePercent / 100);
+                return (Station: station, HomeScore: workers - jobs, JobScore: jobs - workers);
             }).ToArray();
             var jobSites = sites.OrderByDescending(site => site.JobScore).ToArray();
             var pair = (from home in sites.OrderByDescending(site => site.HomeScore)
@@ -313,6 +317,8 @@ namespace XCity.Tests
                 plan.Zone(2, new[] { BuildingModel.OfficeTower, BuildingModel.ShoppingMall });
             }
         }
+
+        private static double Percent(int count, int population) => population == 0 ? 0 : count * 100d / population;
 
         private enum Cost { Road, Power, Zones, Services, Water }
 

@@ -9,7 +9,7 @@ namespace XCity
         private RectTransform _statisticsPage;
         private Button _statisticsTab;
         private readonly Text[] _statCards = new Text[4];
-        private readonly Button[] _statMetrics = new Button[6], _statHeaders = new Button[5];
+        private readonly Button[] _statMetrics = new Button[UiText.StatsMetrics.Length], _statHeaders = new Button[5];
         private readonly Text[] _statHeaderText = new Text[5];
         private readonly Text[] _statDays = new Text[3], _statAxis = new Text[3];
         private readonly Button[] _statDistrictRows = new Button[CitySimulation.MaxDistricts];
@@ -47,7 +47,7 @@ namespace XCity
                     _statMetric = metric;
                     RefreshStatisticsChart();
                 });
-                Place((RectTransform)button.transform, new Vector2(i / 6f, 1), new Vector2((i + 1) / 6f, 1),
+                Place((RectTransform)button.transform, new Vector2(i / (float)_statMetrics.Length, 1), new Vector2((i + 1) / (float)_statMetrics.Length, 1),
                     new Vector2(3, -114), new Vector2(-3, -114 + UiTheme.MinTouch));
             }
 

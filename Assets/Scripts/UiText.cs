@@ -8,7 +8,8 @@ namespace XCity
         public const string StatsNoDistricts = "Chưa có quận";
         public const string StatsNoHistory = "Mẫu đầu tiên xuất hiện khi hết ngày game";
         internal static readonly string[] StatsCards = { "Dân số", "Tiền", "Ròng mỗi lượt", "Hài lòng" };
-        internal static readonly string[] StatsMetrics = { "Dân số", "Tiền", "Hài lòng", "Kẹt xe", "Thu gom rác", "Khách công cộng" };
+        internal static readonly string[] StatsMetrics = { "Dân số", "Tiền", "Hài lòng", "Kẹt xe", "Thu gom rác", "Khách công cộng",
+            "% Trẻ em", "% Người già", "% Đại học" };
         internal static readonly string[] StatsColumns = { "Quận", "Dân số", "Hài lòng", "Ròng", "Đường kẹt" };
         internal static string StatsTrend(int direction) => direction > 0 ? "↑" : direction < 0 ? "↓" : "→";
         internal static string StatsDay(long day) => $"Ngày {day:N0}";
@@ -16,18 +17,29 @@ namespace XCity
         internal static string StatsCardValue(int amount, int card) => card switch
         { 1 or 2 => $"${amount:N0}", 3 => StatsPercent(amount), _ => amount.ToString("N0") };
         internal static string StatsAxisValue(float value, int metric) => metric switch
-        { 1 => $"${value:N0}", 2 or 3 or 4 => StatsPercent(value), _ => value.ToString("N0") };
+        { 1 => $"${value:N0}", 2 or 3 or 4 or 6 or 7 or 8 => StatsPercent(value), _ => value.ToString("N0") };
         internal static string StatsPoint(CityDaySample sample, int metric)
         {
+            if (metric >= 6 && !sample.demographicsRecorded)
+                return $"{StatsDay(sample.day)} · {StatsMetrics[metric]} · {StatsMissing}";
             string value = metric switch
             {
                 0 => sample.population.ToString("N0"), 1 => StatsCardValue(sample.money, 1),
                 2 => StatsPercent(sample.happiness), 3 => StatsPercent(sample.JamRate),
                 4 => $"{sample.garbageCollected:N0}/{sample.garbageProduced:N0}",
-                _ => $"Xe buýt {sample.busRiders:N0} · Metro {sample.metroRiders:N0}"
+                5 => $"Xe buýt {sample.busRiders:N0} · Metro {sample.metroRiders:N0}",
+                6 => StatsPercent(sample.childrenPercent),
+                7 => StatsPercent(sample.seniorsPercent),
+                _ => StatsPercent(sample.universityPercent)
             };
             return $"{StatsDay(sample.day)} · {StatsMetrics[metric]} · {value}";
         }
+
+        internal static readonly string[] HomeEducationLevels = { "Chưa qua trường", "Phổ thông", "Đại học" };
+        internal static string HomeEducationFact(int level) => $"Học vấn: {HomeEducationLevels[level]}";
+        internal static string HomeAgesFact(AgeGroups age) =>
+            $"Trẻ em {age.Children:N0} / Đi làm {age.Workers:N0} / Người già {age.Seniors:N0}";
+        internal const string OfficeNeedsGraduates = "Thiếu lao động có bằng đại học";
 
         public const string District = "Quận";
         public const string DistrictNew = "Quận mới";

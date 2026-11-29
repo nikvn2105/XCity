@@ -5,7 +5,7 @@
 - Tác động lên ba thứ: **việc làm cần học vấn**, **người già cần y tế**, **trẻ em cần trường**.
 - **Không** làm thuế nhà ở tăng theo học vấn.
 
-**Lưu ý (29/11):** một ngày game giờ dài 20 phút thực, tức 800 lượt (trước là 400). Các xác suất "mỗi ngày" ở dưới vẫn tính theo ngày.
+**Lưu ý (29/11):** một ngày game giờ dài 20 phút thực, tức 800 lượt (trước là 400). Các xác suất đề xuất ở dưới vẫn tính theo ngày. Sau khi đo lại trên ngày 800 lượt, xác suất triển khai là 100% cho phổ thông và 75% cho đại học. Xem bảng đo trong [Triển khai 6d](phase6-districts.md#triển-khai-6d).
 
 ## Hiện trạng
 - Lực lượng lao động là `Workers = Population × WorkforcePercent (60%) / 100`. Tỷ lệ này cố định cho cả thành phố.

@@ -68,7 +68,6 @@ namespace XCity
     // Demand, jobs and service coverage are all derived from the cells, so saves need no extra data.
     public sealed partial class CitySimulation
     {
-        internal const int WorkforcePercent = 60;
         internal const int BaseHappiness = 40;
         internal const int HappinessPerService = 15;
         internal const int MissingUtilityPenalty = 10;
@@ -77,6 +76,8 @@ namespace XCity
         internal const int CommutersPerRoad = 10;
         private readonly int[] _cellComponent = new int[GridSize * GridSize];
         private readonly SortedSet<int> _serviceCells = new SortedSet<int>();
+        private readonly List<int> _coverageServiceOrder = new List<int>();
+        private bool _coverageServiceOrderDirty = true;
         private readonly List<int> _componentRoadCapacity = new List<int>();
         private readonly Dictionary<int, int> _schoolStudents = new Dictionary<int, int>();
         private readonly List<(int Distance, int Index)> _schoolCandidates = new List<(int, int)>();
@@ -93,7 +94,6 @@ namespace XCity
         public int CommercialDemand { get; private set; }
         public int IndustrialDemand { get; private set; }
         public int Jobs { get; private set; }
-        public int Workers => Population * WorkforcePercent / 100;
         /// <summary>Share of jobs that can be filled, 0-100. Understaffed businesses pay less tax.</summary>
         public int EmploymentPercent { get; private set; } = 100;
         public int AverageHappiness { get; private set; }
@@ -132,9 +132,13 @@ namespace XCity
             return IsInBounds(x, z) ? _coverage[CellIndex(x, z)] : ServiceCoverage.None;
         }
 
-        public int GetHappiness(int x, int z) =>
-            Math.Min(100, CalculateHappiness(GetCoverage(x, z), HasWater(x, z), HasSewage(x, z), GetTrafficLoad(x, z))
-                + ParkBonusAt(x, z) + PedestrianBonusAt(x, z, RoadCatalog.PedestrianHappinessBonus) - GarbageHappinessPenalty(x, z) - (HasDirtyWater(x, z) ? DirtyWaterPenalty : 0));
+        public int GetHappiness(int x, int z)
+        {
+            ServiceCoverage coverage = GetCoverage(x, z);
+            return Math.Min(100, CalculateHappiness(coverage, HasWater(x, z), HasSewage(x, z), GetTrafficLoad(x, z))
+                + ParkBonusAt(x, z) + PedestrianBonusAt(x, z, RoadCatalog.PedestrianHappinessBonus) - GarbageHappinessPenalty(x, z)
+                - (HasDirtyWater(x, z) ? DirtyWaterPenalty : 0) - AgeNeedsPenalty(x, z, coverage));
+        }
 
         private int PedestrianBonusAt(int x, int z, int bonus)
         {
@@ -172,12 +176,13 @@ namespace XCity
         private bool CanUpgradeResidence(int x, int z, int level) =>
             ResidentialDemand > 0 && !NeedsGarbageCollection(x, z) && HasWater(x, z) && HasSewage(x, z) && ServiceCatalog.Count(GetCoverage(x, z)) >= level;
 
-        private float DevelopmentChance(CellType type, int localBonus = 0)
+        private float DevelopmentChance(CityCell cell, int localBonus)
         {
-            int demand = localBonus + type switch
+            if (IsOffice(cell.Model) && _officeWorkerSurplus == 0) return 0f;
+            int demand = localBonus + cell.Type switch
             {
                 CellType.Residential => ResidentialDemand,
-                CellType.Commercial => CommercialDemand,
+                CellType.Commercial => IsOffice(cell.Model) ? OfficeDemand : CommercialDemand,
                 _ => IndustrialDemand
             };
             return demand <= 0 ? 0f : 0.05f + 0.30f * demand / 100f;
@@ -191,6 +196,7 @@ namespace XCity
         {
             RefreshCoverage();
             RefreshTraffic();
+            RefreshQualifiedJobs();
             int jobs = 0, commercialJobs = 0;
             long happiness = 0;
             foreach (int index in _orderedConsumers)
@@ -239,45 +245,76 @@ namespace XCity
             _coverageDirty = false;
             _coverageChangedByGrowth = false;
             Array.Clear(_coverage, 0, _coverage.Length);
+            _peopleDirty = true;
+            Array.Clear(_homeSchool, 0, _homeSchool.Length);
             _schoolStudents.Clear();
-            foreach (int index in _serviceCells)
+            if (_coverageServiceOrderDirty)
             {
-                int x = index / GridSize;
-                int z = index % GridSize;
-                BuildingModel model = _cells[x, z].Model;
-                var (coverage, baseRadius) = ServiceCatalog.Get(model);
-                int radius = FundedRadius(model, baseRadius);
-                bool park = ParkCatalog.IsPark(model);
-                if (coverage == ServiceCoverage.None || (!park && !_powered[index]) || _cells[x, z].Level == 0) continue;
-                int minX = Math.Max(0, x - radius), maxX = Math.Min(GridSize - 1, x + radius);
-                int minZ = Math.Max(0, z - radius), maxZ = Math.Min(GridSize - 1, z + radius);
-                bool school = coverage == ServiceCoverage.Education && !park;
-                _schoolCandidates.Clear();
-                for (int cx = minX; cx <= maxX; cx++)
-                for (int cz = minZ; cz <= maxZ; cz++)
-                {
-                    int dx = cx - x, dz = cz - z;
-                    if (dx * dx + dz * dz > radius * radius) continue;
-                    int cell = CellIndex(cx, cz);
-                    // Homes already served by another school keep their seat there.
-                    if (school && _cells[cx, cz].Type == CellType.Residential && (_coverage[cell] & coverage) == 0)
-                        _schoolCandidates.Add((dx * dx + dz * dz, cell));
-                    else _coverage[cell] |= coverage;
-                }
-                if (!school) continue;
-
-                // A school fills its seats with the nearest homes first; homes beyond its capacity go unserved.
-                _schoolCandidates.Sort((a, b) => a.Distance != b.Distance ? a.Distance.CompareTo(b.Distance) : a.Index.CompareTo(b.Index));
-                int seats = BuildingCatalog.Get(model).Seats, enrolled = 0;
-                foreach (var (_, cell) in _schoolCandidates)
-                {
-                    int students = BuildingCatalog.Residents(_cells[cell / GridSize, cell % GridSize]) * StudentPercent / 100;
-                    if (enrolled + students > seats) continue;
-                    enrolled += students;
-                    _coverage[cell] |= coverage;
-                }
-                _schoolStudents[index] = enrolled;
+                _coverageServiceOrder.Clear();
+                _coverageServiceOrder.AddRange(_serviceCells);
+                _coverageServiceOrderDirty = false;
             }
+            foreach (int index in _coverageServiceOrder)
+            {
+                var (coverage, radius) = CoverageSource(index);
+                if (coverage != ServiceCoverage.None && !IsSchoolSeatsSource(index, coverage))
+                    ApplyService(index, coverage, radius, school: false, qualifyingOnly: false);
+            }
+            // First give homes a chance at the school that can advance their current level.
+            // The second pass spends the remaining seats on nearby children who still need a school.
+            for (int pass = 0; pass < 2; pass++)
+                foreach (int index in _coverageServiceOrder)
+                {
+                    var (coverage, radius) = CoverageSource(index);
+                    if (IsSchoolSeatsSource(index, coverage))
+                        ApplyService(index, coverage, radius, school: true, qualifyingOnly: pass == 0);
+                }
+        }
+
+        private bool IsSchoolSeatsSource(int index, ServiceCoverage coverage) =>
+            coverage == ServiceCoverage.Education && !ParkCatalog.IsPark(_cells[index / GridSize, index % GridSize].Model);
+
+        private (ServiceCoverage Coverage, int Radius) CoverageSource(int index)
+        {
+            CityCell cell = _cells[index / GridSize, index % GridSize];
+            if (cell.Level == 0 || (!_powered[index] && !ParkCatalog.IsPark(cell.Model))) return default;
+            var (coverage, radius) = ServiceCatalog.Get(cell.Model);
+            return (coverage, FundedRadius(cell.Model, radius));
+        }
+
+        private void ApplyService(int index, ServiceCoverage coverage, int radius, bool school, bool qualifyingOnly)
+        {
+            int x = index / GridSize, z = index % GridSize;
+            BuildingModel model = _cells[x, z].Model;
+            byte schoolLevel = SchoolEducation(model);
+            if (qualifyingOnly && schoolLevel == 0) return;
+            _schoolCandidates.Clear();
+            for (int cx = Math.Max(0, x - radius); cx <= Math.Min(GridSize - 1, x + radius); cx++)
+            for (int cz = Math.Max(0, z - radius); cz <= Math.Min(GridSize - 1, z + radius); cz++)
+            {
+                int dx = cx - x, dz = cz - z;
+                int distance = dx * dx + dz * dz;
+                if (distance > radius * radius) continue;
+                int cell = CellIndex(cx, cz);
+                if (!school || _cells[cx, cz].Type != CellType.Residential)
+                    _coverage[cell] |= coverage;
+                else if (_homeSchool[cell] == 0 && (!qualifyingOnly || schoolLevel == _homeEducation[cell] + 1))
+                    _schoolCandidates.Add((distance, cell));
+            }
+            if (!school) return;
+
+            _schoolCandidates.Sort();
+            int seats = BuildingCatalog.Get(model).Seats;
+            _schoolStudents.TryGetValue(index, out int enrolled);
+            foreach (var (_, cell) in _schoolCandidates)
+            {
+                int students = AgesAt(cell, _cells[cell / GridSize, cell % GridSize]).Children;
+                if (enrolled + students > seats) continue;
+                enrolled += students;
+                _coverage[cell] |= coverage;
+                if (students != 0) _homeSchool[cell] = (byte)(schoolLevel + 1);
+            }
+            _schoolStudents[index] = enrolled;
         }
 
     }

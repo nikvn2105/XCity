@@ -1549,6 +1549,12 @@ namespace XCity
             }
             else if (_city.ProducesGarbage(point.x, point.y) && !_city.HasGarbageService(point.x, point.y))
                 label += " · " + UiText.MissingGarbage;
+            if (type == CellType.Residential && cell.Level > 0)
+                label += " · " + UiText.HomeAgesFact(_city.HomeAges(point.x, point.y)) +
+                    " · " + UiText.HomeEducationFact(_city.EducationAt(point.x, point.y));
+            if (CitySimulation.IsOffice(cell.Model) && (cell.Level == 0 ? _city.OfficeDemand == 0 :
+                _city.QualificationFill(cell.Model, cell.Type) < 100))
+                label += " · " + UiText.OfficeNeedsGraduates;
             if (_city.NeedsCargoDelivery(point.x, point.y)) label += " · " + UiText.MissingCargo;
             if (_city.CannotShipCargo(point.x, point.y)) label += " · " + UiText.CannotShipCargo;
             return status switch

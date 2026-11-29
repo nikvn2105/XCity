@@ -30,6 +30,9 @@ namespace XCity
 
         // Build bar category accents.
         public static readonly Color RoadGray = new Color(0.66f, 0.72f, 0.80f);
+        internal static readonly Color EducationNone = new Color32(236, 138, 48, 255);
+        internal static readonly Color EducationSecondary = new Color32(72, 208, 122, 255);
+        internal static readonly Color EducationUniversity = new Color32(151, 119, 242, 255);
         public static readonly Color Education = new Color(0.66f, 0.55f, 0.96f);
         public static readonly Color Services = new Color(0.95f, 0.48f, 0.48f);
         public static readonly Color Utilities = new Color(0.96f, 0.84f, 0.28f);

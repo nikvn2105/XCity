@@ -195,7 +195,8 @@ namespace XCity.Tests
             city.TrySetCell(x + 4, z + 10, CellType.School, BuildingModel.PrimarySchool);
             city.TrySetCell(x + 4, z + 20, CellType.CivicService, BuildingModel.PoliceStation);
 
-            for (int i = 0; i <= 400; i++)
+            // The staffing check needs one completed day for homes with school seats to graduate.
+            for (int i = 0; i <= GameClock.FirstMidnightTick; i++)
             {
                 if (i % 50 == 0)
                     _output.WriteLine($"tick {i,3}: pop {city.Population,4} jobs {city.Jobs,4} emp {city.EmploymentPercent,3}% " +

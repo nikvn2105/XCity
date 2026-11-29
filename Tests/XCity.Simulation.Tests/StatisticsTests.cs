@@ -72,7 +72,7 @@ namespace XCity.Tests
             city.Tick();
             city.Tick();
             var saved = city.CreateSnapshot();
-            Assert.Equal(27, saved.schemaVersion);
+            Assert.Equal(CitySimulation.CurrentSchemaVersion, saved.schemaVersion);
             Assert.Equal(1, saved.dayNetTicks);
             Assert.True(CitySimulation.TryRestore(saved, out var restored));
             var roundTrip = restored.CreateSnapshot();

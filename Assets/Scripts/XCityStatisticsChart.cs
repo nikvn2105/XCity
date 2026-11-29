@@ -8,6 +8,7 @@ namespace XCity
     internal sealed class XCityStatisticsChart : MaskableGraphic, IPointerClickHandler
     {
         private readonly float[] _values = new float[DayHistory<CityDaySample>.Capacity];
+        private readonly bool[] _recorded = new bool[DayHistory<CityDaySample>.Capacity];
         private int _count, _selected = -1;
         private float _minimum, _maximum;
         internal Action<int> OnSelect;
@@ -19,12 +20,14 @@ namespace XCity
             _maximum = float.NegativeInfinity;
             for (int i = 0; i < _count; i++)
             {
+                _recorded[i] = metric < 6 || history[i].demographicsRecorded;
+                if (!_recorded[i]) continue;
                 float value = _values[i] = Value(history[i], metric);
                 _minimum = Mathf.Min(_minimum, value);
                 _maximum = Mathf.Max(_maximum, value);
             }
             if (_count == 0) { _minimum = 0f; _maximum = 1f; }
-            if (metric is 2 or 3 or 4)
+            if (metric is 2 or 3 or 4 or 6 or 7 or 8)
             {
                 _minimum = 0f;
                 _maximum = 100f;
@@ -40,7 +43,10 @@ namespace XCity
             2 => sample.happiness,
             3 => sample.JamRate,
             4 => sample.garbageProduced == 0 ? 0f : sample.garbageCollected * 100f / sample.garbageProduced,
-            _ => sample.busRiders + sample.metroRiders
+            5 => sample.busRiders + sample.metroRiders,
+            6 => sample.childrenPercent,
+            7 => sample.seniorsPercent,
+            _ => sample.universityPercent
         };
 
         internal float AxisValue(float at) => Mathf.Lerp(_minimum, _maximum, at);
@@ -71,8 +77,9 @@ namespace XCity
                 Line(mesh, new Vector2(bounds.xMin, y), new Vector2(bounds.xMax, y), 1f, UiTheme.Divider);
             }
             Line(mesh, new Vector2(bounds.xMin, bounds.yMin), new Vector2(bounds.xMin, bounds.yMax), 1.5f, UiTheme.Outline);
-            for (int i = 1; i < _count; i++) Line(mesh, Point(i - 1, bounds), Point(i, bounds), 2.5f, UiTheme.MapTeal);
-            if (_selected >= 0 && _selected < _count)
+            for (int i = 1; i < _count; i++)
+                if (_recorded[i - 1] && _recorded[i]) Line(mesh, Point(i - 1, bounds), Point(i, bounds), 2.5f, UiTheme.MapTeal);
+            if (_selected >= 0 && _selected < _count && _recorded[_selected])
             {
                 Vector2 point = Point(_selected, bounds);
                 Line(mesh, new Vector2(point.x, bounds.yMin), new Vector2(point.x, bounds.yMax), 1f, UiTheme.TextMuted);

@@ -102,7 +102,11 @@ namespace XCity
             RefreshPower();
             _trafficCalculation ??= new TrafficCalculation(this);
             _trafficBuffer ??= new TrafficResult();
-            if (!_trafficCalculation.Active) _trafficCalculation.Begin(_trafficBuffer);
+            if (!_trafficCalculation.Active)
+            {
+                RefreshCoverage();
+                _trafficCalculation.Begin(_trafficBuffer);
+            }
             if (!_trafficCalculation.Prepare(ref budget)) return false;
             if (background && _trafficCalculation.UseWorker)
             {
@@ -135,7 +139,7 @@ namespace XCity
         }
 
         private void UpdateEmploymentPercent() =>
-            EmploymentPercent = Jobs == 0 ? 100 : Math.Min(100, (_trafficResult?.FilledJobs ?? 0) * 100 / Jobs);
+            EmploymentPercent = Jobs == 0 ? 100 : Math.Min(100, QualifiedEmployed * 100 / Jobs);
 
         private sealed class TrafficResult
         {
@@ -383,7 +387,7 @@ namespace XCity
                 int x = lot / GridSize, z = lot % GridSize;
                 CityCell cell = _city._cells[x, z];
                 bool home = cell.Type == CellType.Residential;
-                int count = home ? BuildingCatalog.Residents(cell) * WorkforcePercent / 100 :
+                int count = home ? _city.AgesAt(lot, cell).Workers :
                     _city.OperatingJobs(x, z, cell);
                 int road = LotRoad(lot, x, z);
                 CollectCargo(lot, cell, road);
