@@ -67,10 +67,11 @@ Trên Windows, ca thử 89.771 ô đã sử dụng mất khoảng 1,49 giây đ�
 
 ## Đường sắt mặt đất
 
-- Chọn **Công cộng → Đường ray** để kéo ray trên đất bằng. Ray có liên kết rõ theo nét kéo và chiếm ô mặt đất. Đặt **Ga tàu hỏa** trên ô trống sát ray và đường bộ, rồi chọn ít nhất hai ga trong công cụ tuyến khách hoặc tuyến hàng. Ga nằm cạnh đoạn thẳng đủ dài để dừng đoàn tàu. Mỗi tuyến hoạt động giữ riêng các ô ray đã chọn.
+- Chọn **Công cộng → Đường ray** hoặc **Đường ray đôi** để kéo ray theo địa hình trên cạn. Hai tuyến tìm đường ngắn nhất qua các liên kết đã vẽ, kể cả qua cua. Có thể cắt nhau tại nút giao, nơi một tàu chờ cho đoàn kia qua hết. Các tuyến vẫn giữ riêng từng đoạn ray giữa hai ô.
+- **Ga tàu hỏa** mới chiếm 3×2 ô. Chọn ô giữa ở mặt ray, chừa hai hàng ô trống giữa ray và đường bộ. Hai mặt tiếp giáp dài ba ô. Khi tạo tuyến có thể chạm bất kỳ ô nào trong ga. Ga 1×1 từ save thử nghiệm vẫn dùng được.
 - Tàu khách có 4 toa, trong đó hai toa ở đầu và cuối có buồng lái. Tuyến chở thử tối đa 160 khách mỗi lượt, đi bộ tối đa 8 ô và thu 1 mỗi khách. Tàu hàng có 1 đầu máy và 4 toa, chở thử tối đa 12 lô hàng mỗi lượt. Lô đi tàu vẫn dùng xe tải ngắn ở cả hai đầu. Giao bằng đường bộ tiếp tục cạnh tranh theo chi phí.
-- Ray giá 55 mỗi ô, ga giá 1.600. Phí mỗi lượt của tuyến khách là 155 cộng 2 mỗi bước ray và tuyến hàng là 90 cộng 2 mỗi bước. Mất kết nối thì dừng vận hành. Save 27 lưu ray, thứ tự ga và loại tuyến. Lớp phủ **Giao thông công cộng** có mục **Tàu hỏa** để theo dõi hai loại tuyến.
-- Với `XCITY_REPORT_RAIL=1`, `EconomyReportTests` thử một lượt trên hai bản sao Metropolis có cùng hành lang được dọn. Tuyến khách 26 ô chở 160 người, tổng phần trăm tải đường bộ quy đổi giảm từ 371.231 xuống 364.780. Tuyến hàng thử trong khu hỗn hợp không nhận hàng vì xe tải đi thẳng được chọn, phí vận hành là 140. Ca thử công nghiệp–thương mại có khoảng cách dài hơn xác nhận chuyển hàng sang ray làm giảm lượt xe tải trên chặng giữa, giữ xe tải ở hai đầu và trả hàng về đường bộ khi cắt ray.
+- Ray giá 55 mỗi ô, ga giá 1.600. Phí mỗi lượt của tuyến khách là 155 cộng 2 mỗi bước ray và tuyến hàng là 90 cộng 2 mỗi bước. Mất kết nối thì dừng vận hành. Save 28 lưu cả sáu ô và hướng của ga mới. Lớp phủ **Giao thông công cộng** có mục **Tàu hỏa** để theo dõi hai loại tuyến.
+- Với `XCITY_REPORT_RAIL=1`, `EconomyReportTests` thử một lượt trên hai bản sao Metropolis có cùng hành lang được dọn. Ca thử công nghiệp–thương mại có khoảng cách dài hơn xác nhận chuyển hàng sang ray làm giảm lượt xe tải trên chặng giữa, giữ xe tải ở hai đầu và trả hàng về đường bộ khi cắt ray.
 
 ## Đèn giao thông · bước 3 của công cụ đường
 

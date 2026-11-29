@@ -50,11 +50,14 @@ namespace XCity
         internal const int MaxRailRoutes = 12, MaxRailStations = 12;
         private const int MaxRailLength = 512;
         private readonly List<RailRoute> _railRoutes = new List<RailRoute>();
-        private readonly HashSet<int> _reservedRail = new HashSet<int>();
+        private readonly Dictionary<int, RoadConnections> _reservedRailEdges = new Dictionary<int, RoadConnections>();
+        private readonly HashSet<int> _reservedRailStops = new HashSet<int>();
+        private readonly HashSet<int> _railCrossings = new HashSet<int>();
         private int _nextRailId = 1, _railRouteVersion;
         private bool _railDirty;
         internal int RailRouteVersion { get { RefreshRailRoutes(); return _railRouteVersion; } }
         internal IReadOnlyList<RailRoute> RailRoutes { get { RefreshRailRoutes(); return _railRoutes; } }
+        internal bool IsSharedRailCrossing(int tile) { RefreshRailRoutes(); return _railCrossings.Contains(tile); }
         internal bool CanAddRailRoute => !IsBankrupt && _railRoutes.Count < MaxRailRoutes && _nextRailId < int.MaxValue;
 
         internal bool IsRailStation(int index) => (uint)index < GridSize * GridSize &&
@@ -64,14 +67,21 @@ namespace XCity
         {
             if (!IsRailStation(station)) return -1;
             int x = station / GridSize, z = station % GridSize;
+            var facing = _cells[x, z].RailStationFacing;
+            if (facing != RoadConnections.None) return StationAccess(x, z, facing, rail: false);
             var access = Roads.GetAccess(x, z);
             for (int d = 0; d < 4; d++)
                 if (((int)access & (1 << d)) != 0) return station + RailGraph.Step(d, GridSize);
             return -1;
         }
 
-        internal int RailStationTrack(int station) => IsRailStation(station)
-            ? AdjacentRail(station / GridSize, station % GridSize) : -1;
+        internal int RailStationTrack(int station)
+        {
+            if (!IsRailStation(station)) return -1;
+            int x = station / GridSize, z = station % GridSize;
+            var facing = _cells[x, z].RailStationFacing;
+            return facing == RoadConnections.None ? AdjacentRail(x, z) : StationAccess(x, z, facing, rail: true);
+        }
 
         private int AdjacentRail(int x, int z)
         {
@@ -109,37 +119,59 @@ namespace XCity
                 _railDirty = true;
         }
 
-        internal bool TryQuoteRail(IReadOnlyList<(int X, int Z)> points, out int cost)
+        internal bool TryQuoteRail(IReadOnlyList<(int X, int Z)> points, out int cost, bool paired = false) =>
+            TryPrepareRail(points, paired, out _, out cost);
+
+        private bool TryPrepareRail(IReadOnlyList<(int X, int Z)> points, bool paired,
+            out Dictionary<int, RoadConnections> tiles, out int cost)
         {
             cost = 0;
-            if (IsBankrupt || points == null || points.Count < 2 || points.Count > MaxRailLength) return false;
-            var unique = new HashSet<int>();
-            for (int i = 0; i < points.Count; i++)
+            tiles = null;
+            if (IsBankrupt) return false;
+            var proposed = new Dictionary<int, RoadConnections>();
+            if (!AddPath(points)) return false;
+            if (paired)
             {
-                var (x, z) = points[i];
-                if (!IsInBounds(x, z) || !IsBuildable(x, z, CellType.Rail) ||
-                    !unique.Add(CellIndex(x, z)) || _cells[x, z].Type is not (CellType.Empty or CellType.Rail)) return false;
-                if (_cells[x, z].Type == CellType.Empty) cost += RailTileCost;
-                if (i == 0) continue;
-                var (px, pz) = points[i - 1];
-                if (RailGraph.Direction(x - px, z - pz) == RoadConnections.None ||
-                    WorldTerrain.SurfaceY(x, z) != WorldTerrain.SurfaceY(px, pz)) return false;
+                var parallel = new List<(int, int)>();
+                if (!RailGraph.TryParallel(points, parallel) || !AddPath(parallel)) return false;
             }
+            foreach (int tile in proposed.Keys)
+                if (_cells[tile / GridSize, tile % GridSize].Type == CellType.Empty) cost += RailTileCost;
+            tiles = proposed;
             return true;
+
+            bool AddPath(IReadOnlyList<(int X, int Z)> path)
+            {
+                if (path == null || path.Count < 2 || path.Count > MaxRailLength) return false;
+                for (int i = 0; i < path.Count; i++)
+                {
+                    var (x, z) = path[i];
+                    if (!IsInBounds(x, z) || !IsBuildable(x, z, CellType.Rail) ||
+                        _cells[x, z].Type is not (CellType.Empty or CellType.Rail)) return false;
+                    var links = RoadConnections.None;
+                    if (i > 0)
+                    {
+                        links = RailGraph.Direction(path[i - 1].X - x, path[i - 1].Z - z);
+                        if (links == RoadConnections.None) return false;
+                    }
+                    if (i + 1 < path.Count)
+                        links |= RailGraph.Direction(path[i + 1].X - x, path[i + 1].Z - z);
+                    if (!proposed.TryAdd(CellIndex(x, z), links)) return false;
+                }
+                return true;
+            }
         }
 
-        internal bool TryBuildRail(IReadOnlyList<(int X, int Z)> points)
+        internal bool TryBuildRail(IReadOnlyList<(int X, int Z)> points, bool paired = false)
         {
-            if (!TryQuoteRail(points, out int cost) || cost > Money) return false;
+            if (!TryPrepareRail(points, paired, out var tiles, out int cost) || cost > Money) return false;
             int before = Money;
             var changed = new List<(int X, int Z, CityCell Cell)>();
-            for (int i = 0; i < points.Count; i++)
+            foreach (var tile in tiles)
             {
-                var (x, z) = points[i];
+                int x = tile.Key / GridSize, z = tile.Key % GridSize;
                 CityCell previous = _cells[x, z];
-                var links = previous.RailLinks;
-                if (i > 0) links |= RailGraph.Direction(points[i - 1].X - x, points[i - 1].Z - z);
-                if (i + 1 < points.Count) links |= RailGraph.Direction(points[i + 1].X - x, points[i + 1].Z - z);
+                var links = previous.RailLinks | tile.Value;
                 if (previous.Type == CellType.Rail && previous.RailLinks == links) continue;
                 changed.Add((x, z, previous));
                 _cells[x, z] = new CityCell { Type = CellType.Rail, RailLinks = links };
@@ -155,14 +187,14 @@ namespace XCity
         internal bool TryPlanRailRoute(IReadOnlyList<int> stations, out RailPath path)
         {
             RefreshRailRoutes();
-            return TryPlanRailPath(stations, _reservedRail, out path);
+            return TryPlanRailPath(stations, out path);
         }
 
-        private bool TryPlanRailPath(IReadOnlyList<int> stations, HashSet<int> reserved, out RailPath path)
+        private bool TryPlanRailPath(IReadOnlyList<int> stations, out RailPath path)
         {
             path = null;
             if (stations == null || stations.Count < 2 || stations.Count > MaxRailStations) return false;
-            var unavailable = new HashSet<int>(reserved);
+            var unavailable = new HashSet<int>(_reservedRailStops);
             var steps = new int[stations.Count];
             var cells = new List<int>();
             int previous = -1;
@@ -174,7 +206,7 @@ namespace XCity
                 else
                 {
                     int start = cells.Count;
-                    if (!RailGraph.TryAppendPath(previous, rail, GridSize, RailExits, unavailable, cells, MaxRailLength + 1))
+                    if (!RailGraph.TryAppendPath(previous, rail, GridSize, AvailableRailExits, unavailable, cells, MaxRailLength + 1))
                         return false;
                     for (int j = start - 1; j < cells.Count - 1; j++) unavailable.Add(cells[j]);
                 }
@@ -182,45 +214,56 @@ namespace XCity
                 previous = rail;
             }
             var positions = new float[steps.Length];
+            int last = cells.Count - 1;
+            if (last <= 2 * RailGraph.PlatformOffset) return false;
             for (int i = 0; i < steps.Length; i++)
             {
-                int step = steps[i];
-                bool platform(int a, int b, int c) => cells[b] - cells[a] == cells[c] - cells[b] &&
-                    !IsRailJunction(cells[a]) && !IsRailJunction(cells[b]) && !IsRailJunction(cells[c]);
-                if (step > 0 && step + 1 < cells.Count && platform(step - 1, step, step + 1))
-                    positions[i] = step;
-                else if (step + 2 < cells.Count && platform(step, step + 1, step + 2))
-                    positions[i] = step + RailGraph.PlatformOffset;
-                else if (step >= 2 && platform(step - 2, step - 1, step))
-                    positions[i] = step - RailGraph.PlatformOffset;
-                else return false;
+                positions[i] = Math.Max(RailGraph.PlatformOffset, Math.Min(last - RailGraph.PlatformOffset, steps[i]));
                 if (i > 0 && positions[i] <= positions[i - 1]) return false;
+                for (int j = RailGraph.FirstCrossingStep(positions[i]); j <= RailGraph.LastCrossingStep(positions[i]); j++)
+                    if ((uint)j < cells.Count && _reservedRailEdges.ContainsKey(cells[j])) return false;
             }
             path = new RailPath(cells.ToArray(), steps, positions);
             return true;
         }
 
-        private bool IsRailJunction(int tile)
+        private RoadConnections AvailableRailExits(int tile)
         {
-            int exits = (int)RailExits(tile);
-            exits &= exits - 1;
-            return (exits & (exits - 1)) != 0;
+            _reservedRailEdges.TryGetValue(tile, out var reserved);
+            return RailExits(tile) & ~reserved;
         }
 
         private void RefreshRailRoutes()
         {
             if (!_railDirty) return;
             _railDirty = false;
-            _reservedRail.Clear();
+            _reservedRailEdges.Clear();
+            _reservedRailStops.Clear();
+            _railCrossings.Clear();
             foreach (var route in _railRoutes)
             {
-                TryPlanRailPath(route.Stations, _reservedRail, out var path);
-                if (path != null) foreach (int tile in path.Cells) _reservedRail.Add(tile);
+                TryPlanRailPath(route.Stations, out var path);
+                if (path != null) ReserveRail(path);
                 if (path == null || route.Path == null || !path.Cells.AsSpan().SequenceEqual(route.Path.Cells) ||
                     !path.StationSteps.AsSpan().SequenceEqual(route.Path.StationSteps) ||
                     !path.StopPositions.AsSpan().SequenceEqual(route.Path.StopPositions)) route.Path = path;
             }
             _railRouteVersion++;
+        }
+
+        private void ReserveRail(RailPath path)
+        {
+            for (int i = 0; i < path.Cells.Length; i++)
+            {
+                int tile = path.Cells[i];
+                if (_reservedRailEdges.TryGetValue(tile, out var edges)) _railCrossings.Add(tile);
+                if (i > 0) edges |= RailGraph.Direction(tile, path.Cells[i - 1], GridSize);
+                if (i < path.Length) edges |= RailGraph.Direction(tile, path.Cells[i + 1], GridSize);
+                _reservedRailEdges[tile] = edges;
+            }
+            foreach (float stop in path.StopPositions)
+                for (int i = RailGraph.FirstCrossingStep(stop); i <= RailGraph.LastCrossingStep(stop); i++)
+                    if ((uint)i < path.Cells.Length) _reservedRailStops.Add(path.Cells[i]);
         }
 
         internal bool TryCreateRailRoute(IReadOnlyList<int> stations, bool freight)

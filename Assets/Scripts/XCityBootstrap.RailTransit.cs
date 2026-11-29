@@ -9,6 +9,7 @@ namespace XCity
     {
         private readonly List<int> _railDraft = new List<int>();
         private readonly List<(int X, int Z)> _railStroke = new List<(int, int)>();
+        private readonly List<(int X, int Z)> _parallelRailPreview = new List<(int, int)>();
         private readonly List<RailRoute> _visibleRailRoutes = new List<RailRoute>();
         private TrainSystem _trains;
         private MetroOverlayLayer _railOverlay;
@@ -20,6 +21,7 @@ namespace XCity
         private bool _railOverview;
         private bool IsRailRouteTool => _activeTool is BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute;
         private bool IsFreightTool => _activeTool == BuildTool.RailFreightRoute;
+        private bool IsRailBuildTool => _activeTool is BuildTool.Rail or BuildTool.DoubleRail;
 
         private void SetupRailPanel()
         {
@@ -53,18 +55,48 @@ namespace XCity
 
         private void RefreshRailStroke()
         {
+            HideStreetPreview();
             _railStroke.Clear();
             foreach (var point in _stroke) _railStroke.Add((point.x, point.y));
-            bool valid = _city.TryQuoteRail(_railStroke, out _strokeCost);
+            bool paired = _activeTool == BuildTool.DoubleRail;
+            bool valid = _city.TryQuoteRail(_railStroke, out _strokeCost, paired);
             _strokeOverBudget = _strokeCost > _city.Money;
             if (!valid) _strokeCost = 0;
-            for (int i = 0; i < _stroke.Count; i++)
-                _roadMarkers[i].sharedMaterial = valid && !_strokeOverBudget ? _roadPreviewMat : _invalidPreviewMat;
+            var material = valid && !_strokeOverBudget ? _roadPreviewMat : _invalidPreviewMat;
+            foreach (var cell in _stroke)
+                ShowStreetPreview(_avenuePreviewCount++, cell, material, PreviewRise(cell));
+            if (paired && RailGraph.TryParallel(_railStroke, _parallelRailPreview))
+                foreach (var (x, z) in _parallelRailPreview)
+                {
+                    if ((uint)x >= GridSize || (uint)z >= GridSize) continue;
+                    var cell = new Vector2Int(x, z);
+                    ShowStreetPreview(_avenuePreviewCount++, cell, material, PreviewRise(cell));
+                }
+        }
+
+        private void RefreshRailStationPreview(Vector2Int anchor)
+        {
+            HideStreetPreview();
+            bool fits = _city.TryQuoteRailStation(anchor.x, anchor.y, out var facing);
+            _strokeCost = fits ? CitySimulation.RailStationCost : 0;
+            _strokeOverBudget = _strokeCost > _city.Money;
+            if (!fits)
+            {
+                ShowStreetPreview(_avenuePreviewCount++, anchor, _invalidPreviewMat, PreviewRise(anchor));
+                return;
+            }
+            for (int i = 0; i < 6; i++)
+            {
+                var (x, z) = CitySimulation.RailStationTile(anchor.x, anchor.y, facing, i);
+                var tile = new Vector2Int(x, z);
+                ShowStreetPreview(_avenuePreviewCount++, tile, _strokeOverBudget ? _invalidPreviewMat : _roadPreviewMat,
+                    PreviewRise(tile));
+            }
         }
 
         private bool BuildRailStroke()
         {
-            if (_city.TryBuildRail(_railStroke)) return true;
+            if (_city.TryBuildRail(_railStroke, _activeTool == BuildTool.DoubleRail)) return true;
             ShowToast(UiText.RailTrackBlocked, UiTheme.Warning, UiIcon.Info);
             return false;
         }
@@ -90,7 +122,7 @@ namespace XCity
 
         private void PickRailStation(Vector2Int point)
         {
-            int station = CitySimulation.CellIndex(point.x, point.y);
+            int station = _city.ResolveRailStation(CitySimulation.CellIndex(point.x, point.y));
             if (_city.RailStationRoad(station) < 0 || _city.RailStationTrack(station) < 0 ||
                 _railDraft.Contains(station) || _railDraft.Count >= CitySimulation.MaxRailStations)
             {

@@ -23,11 +23,12 @@ namespace XCity
         private static readonly Color32 Sleeper = new Color32(92, 69, 60, 255);
         private static readonly Color32 RailSteel = new Color32(189, 192, 202, 255);
 
-        private void AddRailTile(MeshBuilder mesh, Vector3 center, CityCell cell, bool detailed)
+        private void AddRailTile(MeshBuilder mesh, Vector3 center, CityCell cell, TerrainPatch surface, bool detailed)
         {
             mesh.SetFrame(center, 0);
             float half = _cellSize * 0.5f;
-            Rect(mesh, -half, -half, half, half, 0.010f, NeutralLand);
+            if (surface.IsSlope) AddSlopedGround(mesh, surface, NeutralLand);
+            else Rect(mesh, -half, -half, half, half, 0.010f, NeutralLand);
             int first = -1, second = -1, count = 0;
             // Keep a visible rail end when the adjacent tile is bulldozed.
             for (int d = 0; d < 4; d++)
@@ -40,6 +41,11 @@ namespace XCity
             if (count == 2)
                 Track(RailAlignment.Direction(first) * half, RailAlignment.Direction(second) * half,
                     first != (second ^ 1) ? (detailed ? 8 : 4) : (detailed ? 6 : 2));
+            else if (count == 4)
+            {
+                Track(Vector3.left * half, Vector3.right * half, detailed ? 6 : 2);
+                Track(Vector3.back * half, Vector3.forward * half, detailed ? 6 : 2);
+            }
             else
                 for (int d = 0; d < 4; d++)
                     if (((int)cell.RailLinks & (1 << d)) != 0)
@@ -68,9 +74,14 @@ namespace XCity
 
             void Strip(Vector3 a, Vector3 sideA, Vector3 b, Vector3 sideB, float offset, float width, float height, Color32 color)
             {
-                a.y = b.y = height;
-                mesh.AddQuad(a + sideA * (offset - width), a + sideA * (offset + width),
-                    b + sideB * (offset + width), b + sideB * (offset - width), Vector3.up, color);
+                mesh.AddQuad(OnGround(a + sideA * (offset - width)), OnGround(a + sideA * (offset + width)),
+                    OnGround(b + sideB * (offset + width)), OnGround(b + sideB * (offset - width)), Vector3.up, color);
+                Vector3 OnGround(Vector3 point)
+                {
+                    point.y = surface.Sample(Mathf.Clamp01(point.x / _cellSize + 0.5f),
+                        Mathf.Clamp01(point.z / _cellSize + 0.5f)) - center.y + height;
+                    return point;
+                }
             }
         }
     }

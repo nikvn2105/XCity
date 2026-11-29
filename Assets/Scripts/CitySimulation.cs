@@ -13,7 +13,8 @@ namespace XCity
         PowerPlant,
         School,
         CivicService,
-        Rail
+        Rail,
+        RailPlatform
     }
 
     public enum BuildingModel
@@ -195,6 +196,8 @@ namespace XCity
         public RoadConnections OneWayExit;
         public RoadConnections PedestrianTwin;
         public RoadConnections RailLinks;
+        public RoadConnections RailStationFacing;
+        public int RailStationOwner;
         internal bool IsBridge => BridgeAxis != RoadConnections.None;
     }
 
@@ -274,7 +277,8 @@ namespace XCity
         internal const float PowerPlantHeight = 3.2f;
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
-        internal const int CurrentSchemaVersion = EducationSchemaVersion;
+        // Version 28 shipped with education on main and station footprints on the railway branch.
+        internal const int CurrentSchemaVersion = 29;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -364,8 +368,7 @@ namespace XCity
 
         internal static bool IsBuildable(int x, int z, CellType type = CellType.Road) =>
             WorldTerrain.IsLand(x, z) &&
-            (type == CellType.Rail ? !WorldTerrain.IsSlope(x, z) :
-                type == CellType.Road || type == CellType.Empty || CanSupportLot(WorldTerrain.SlopeRise(x, z)));
+            (type is CellType.Road or CellType.Rail or CellType.Empty || CanSupportLot(WorldTerrain.SlopeRise(x, z)));
 
         private static bool CanSupportLot(float rise) => rise <= MaxLotSlopeRise;
 
@@ -586,6 +589,14 @@ namespace XCity
 
             CityCell cell = _cells[x, z];
             if (cell.Type == CellType.Rail && type != CellType.Empty) return false;
+            int station = ResolveRailStation(CellIndex(x, z));
+            if (station >= 0 && _cells[station / GridSize, station % GridSize].RailStationFacing != RoadConnections.None)
+            {
+                if (type != CellType.Empty) return false;
+                bridgeGroup = StationDemolitionOffset + station;
+                cost = AffordableDemolition(6, budget);
+                return true;
+            }
             if (cell.IsBridge)
             {
                 if (type != CellType.Empty) return false;
@@ -608,8 +619,13 @@ namespace XCity
             }
 
             if (!IsBuildable(x, z, type) || (BuildingCatalog.NeedsShore(model) && !CanPlaceWaterfront(x, z, model))) return false;
+            if (model == BuildingModel.RailStation)
+            {
+                if (type != CellType.CivicService || !TryQuoteRailStation(x, z, out _)) return false;
+                cost = RailStationCost;
+                return true;
+            }
             if (IsTransitStop(model) && (cell.Type != CellType.Empty || !Roads.HasRoadAccess(x, z))) return false;
-            if (model == BuildingModel.RailStation && AdjacentRail(x, z) < 0) return false;
             var option = BuildingCatalog.Get(model);
             if (model == BuildingModel.Default ? BuildingCatalog.IsPublicService(type) : option.Cost == 0 || option.Type != type)
                 return false;
@@ -635,8 +651,10 @@ namespace XCity
             RoadConnections exit = RoadConnections.None, RoadConnections pedestrianTwin = RoadConnections.None)
         {
             if (!TryQuoteCell(x, z, type, model, out int cost, out int bridgeGroup, roadType: roadType, exit: exit)) return false;
+            if (bridgeGroup >= StationDemolitionOffset) return RemoveRailStation(bridgeGroup - StationDemolitionOffset, cost, changed);
             if (bridgeGroup >= 0) return RemoveBridge(x, z, changed);
             if (cost > 0 && Money < cost) return false;
+            if (model == BuildingModel.RailStation) return PlaceRailStation(x, z, cost, changed);
 
             var option = BuildingCatalog.Get(model);
             ref CityCell cell = ref _cells[x, z];
@@ -710,7 +728,7 @@ namespace XCity
                     continue;
                 }
 
-                if (IsTransitStop(cell.Model) || cell.Type == CellType.Rail) continue;
+                if (IsTransitStop(cell.Model) || cell.Type is CellType.Rail or CellType.RailPlatform) continue;
 
                 if (BuildingCatalog.IsPublicService(cell.Type))
                 {
@@ -987,6 +1005,7 @@ namespace XCity
                 if (!restored.RestoreBusRoutes(snapshot)) return false;
                 if (!restored.RestoreMetroRoutes(snapshot)) return false;
                 if (!restored.RestoreRailRoutes(snapshot)) return false;
+                if (snapshot.schemaVersion >= RailStationSchemaVersion && !restored.ValidateRailStationFootprints()) return false;
                 if (!restored.RestoreTrafficLights(snapshot)) return false;
                 if (!restored.RestoreRoadEdits(snapshot) || !restored.RestoreDistricts(snapshot) ||
                     !restored.RestorePolicies(snapshot) || !restored.RestoreStatistics(snapshot) ||
@@ -1003,6 +1022,15 @@ namespace XCity
 
         private static bool IsValidSavedCell(CityCell cell, int version)
         {
+            if (cell.Type == CellType.RailPlatform)
+                return version >= RailStationSchemaVersion && cell.Model == BuildingModel.Default && cell.Level == 0 &&
+                    cell.Height == 0f && !cell.IsBridge && cell.RoadType == RoadType.Street &&
+                    cell.OneWayExit == RoadConnections.None && cell.PedestrianTwin == RoadConnections.None &&
+                    cell.RailLinks == RoadConnections.None && cell.RailStationFacing == RoadConnections.None &&
+                    cell.RailStationOwner > 0 && cell.RailStationOwner <= GridSize * GridSize;
+            if (cell.RailStationOwner != 0 || (cell.RailStationFacing != RoadConnections.None &&
+                (version < RailStationSchemaVersion || cell.Model != BuildingModel.RailStation ||
+                 !RoadCatalog.IsValid(RoadType.OneWay, cell.RailStationFacing)))) return false;
             if (cell.Type == CellType.Rail)
                 return version >= RailSchemaVersion && cell.Model == BuildingModel.Default && cell.Level == 0 &&
                     cell.Height == 0f && !cell.IsBridge && cell.RoadType == RoadType.Street &&

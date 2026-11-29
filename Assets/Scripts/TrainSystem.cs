@@ -15,6 +15,7 @@ namespace XCity
             internal readonly bool Freight;
             internal readonly GameObject Root;
             internal readonly Transform[] Cars;
+            internal readonly List<int> Crossings = new List<int>();
             internal float Position, Dwell;
             internal int NextStop = 1, Direction = 1;
 
@@ -37,6 +38,7 @@ namespace XCity
         private readonly Dictionary<int, Consist> _existing = new Dictionary<int, Consist>();
         private readonly Mesh[] _models = new Mesh[4];
         private int _version = -1;
+        private Consist _crossingTrain;
 
         internal TrainSystem(CitySimulation city, float size, Material material, Transform parent)
         {
@@ -59,8 +61,17 @@ namespace XCity
                 }
                 float target = train.Path.StopPositions[train.NextStop];
                 float speed = (train.Freight ? 5.5f : 7.5f) / _size;
-                train.Position = Mathf.MoveTowards(train.Position, target, speed * dt);
+                float next = Mathf.MoveTowards(train.Position, target, speed * dt);
+                if (RailGraph.TouchesCrossing(train.Crossings, train.Position, next))
+                {
+                    if (_crossingTrain == null) _crossingTrain = train;
+                    else if (_crossingTrain != train)
+                        next = RailGraph.StopBeforeCrossing(train.Crossings, train.Position, next);
+                }
+                train.Position = next;
                 Place(train);
+                if (_crossingTrain == train && !RailGraph.TouchesCrossing(train.Crossings, next, next))
+                    _crossingTrain = null;
                 if (train.Position != target) continue;
                 train.Dwell = train.Freight ? 1.3f : 0.9f;
                 if (train.NextStop == 0 || train.NextStop == train.Path.StopPositions.Length - 1)
@@ -89,6 +100,9 @@ namespace XCity
                     old = null;
                 }
                 var train = old ?? Create(route);
+                train.Crossings.Clear();
+                for (int i = 0; i <= train.Path.Length; i++)
+                    if (_city.IsSharedRailCrossing(train.Path.Cells[i])) train.Crossings.Add(i);
                 _trains.Add(train);
             }
             foreach (var orphan in _existing.Values) UnityEngine.Object.Destroy(orphan.Root);
@@ -96,6 +110,21 @@ namespace XCity
             int active = 0;
             foreach (var route in routes)
                 if (route.Path != null) _existing.Add(route.Id, _trains[active++]);
+            _crossingTrain = null;
+            foreach (var train in _trains)
+            {
+                if (!RailGraph.TouchesCrossing(train.Crossings, train.Position, train.Position)) continue;
+                if (_crossingTrain == null) _crossingTrain = train;
+                else
+                {
+                    // An edit can create a new intersection beneath a train. Restart that service at its terminal.
+                    train.Position = train.Path.StopPositions[0];
+                    train.NextStop = 1;
+                    train.Direction = 1;
+                    train.Dwell = 1f;
+                    Place(train);
+                }
+            }
         }
 
         private Consist Create(RailRoute route)
@@ -137,8 +166,12 @@ namespace XCity
             Vector3 enter = step > 0 ? Edge(path.Cells[step - 1] - cell) : -Edge(path.Cells[1] - cell);
             Vector3 exit = step < path.Length ? Edge(path.Cells[step + 1] - cell) : -enter;
             int x = cell / CitySimulation.GridSize, z = cell % CitySimulation.GridSize;
-            Vector3 center = new Vector3((x + 0.5f) * _size, WorldTerrain.SurfaceY(x, z) + 0.075f, (z + 0.5f) * _size);
+            Vector3 center = new Vector3((x + 0.5f) * _size, 0f, (z + 0.5f) * _size);
             RailAlignment.Sample(center, enter, exit, progress - step + 0.5f, out point, out facing);
+            point.y = WorldTerrain.SurfaceY(point.x, point.z, _size) + 0.075f;
+            Vector3 ahead = point + facing * 0.15f, behind = point - facing * 0.15f;
+            facing.y = (WorldTerrain.SurfaceY(ahead.x, ahead.z, _size) -
+                WorldTerrain.SurfaceY(behind.x, behind.z, _size)) / 0.3f;
         }
 
         private Vector3 Edge(int delta) => (delta switch

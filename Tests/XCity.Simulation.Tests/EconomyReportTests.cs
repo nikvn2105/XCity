@@ -290,16 +290,21 @@ namespace XCity.Tests
             int best = -1;
             (int X, int Z)[] track = null;
             (int X, int Z) first = default, last = default;
+            RoadConnections facing = RoadConnections.None;
             foreach (int road in roads)
             {
                 int x = road / size, z = road % size;
                 if (z + length >= size || city.GetCell(x, z + length - 1).Type != CellType.Road) continue;
                 foreach (int side in new[] { -1, 1 })
                 {
-                    int tx = x + 2 * side, sx = x + side;
+                    int tx = x + 3 * side, sx = x + 2 * side;
                     if ((uint)tx >= size) continue;
+                    var direction = side < 0 ? RoadConnections.East : RoadConnections.West;
                     var cells = Enumerable.Range(z, length).Select(p => (X: tx, Z: p)).ToArray();
-                    if (!cells.All(p => CanClear(p.X, p.Z)) || !CanClear(sx, z) || !CanClear(sx, z + length - 1)) continue;
+                    int end = z + length - 1;
+                    if (!cells.All(p => CanClear(p.X, p.Z)) ||
+                        !Footprint(sx, z, direction).All(p => CanClear(p.X, p.Z)) ||
+                        !Footprint(sx, end, direction).All(p => CanClear(p.X, p.Z))) continue;
                     var a = Access(sx, z);
                     var b = Access(sx, z + length - 1);
                     int score = Math.Max(Math.Min(a.Origin, b.Destination), Math.Min(b.Origin, a.Destination));
@@ -307,12 +312,13 @@ namespace XCity.Tests
                     best = score;
                     track = cells;
                     first = (sx, z);
-                    last = (sx, z + length - 1);
+                    last = (sx, end);
+                    facing = direction;
                 }
             }
             Assert.NotNull(track);
             Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out var control));
-            foreach (var lot in track.Append(first).Append(last))
+            foreach (var lot in track.Concat(Footprint(first.X, first.Z, facing)).Concat(Footprint(last.X, last.Z, facing)))
                 if (control.GetCell(lot.X, lot.Z).Type != CellType.Empty)
                     Assert.True(control.TrySetCell(lot.X, lot.Z, CellType.Empty));
             Assert.True(CitySimulation.TryRestore(control.CreateSnapshot(), out var rail));
@@ -330,8 +336,11 @@ namespace XCity.Tests
                 $"deliveries {rail.RailDeliveries(route.Id)}, upkeep {rail.LastBudget.RailOperations}.");
             _output.WriteLine($"Surface rail: control {Metrics(control)}; rail {Metrics(rail)}.");
 
-            bool CanClear(int x, int z) => CitySimulation.IsBuildable(x, z, CellType.Rail) &&
+            bool CanClear(int x, int z) => (uint)x < size && (uint)z < size && CitySimulation.IsBuildable(x, z, CellType.Rail) &&
                 (city.GetCell(x, z).Type is CellType.Empty or CellType.Residential or CellType.Commercial or CellType.Industrial);
+
+            IEnumerable<(int X, int Z)> Footprint(int x, int z, RoadConnections direction) =>
+                Enumerable.Range(0, 6).Select(i => CitySimulation.RailStationTile(x, z, direction, i));
 
             (int Origin, int Destination) Access(int x, int z)
             {

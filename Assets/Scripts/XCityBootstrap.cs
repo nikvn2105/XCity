@@ -28,7 +28,8 @@ namespace XCity
         MetroRoute,
         Rail,
         RailPassengerRoute,
-        RailFreightRoute
+        RailFreightRoute,
+        DoubleRail
     }
 
     public partial class XCityBootstrap : MonoBehaviour
@@ -1070,7 +1071,7 @@ namespace XCity
             if (_activeTool == BuildTool.Road &&
                 (UsingWideAvenueTool || _activeRoadType == RoadType.OneWay || (!wasOverBudget && _strokeOverBudget)))
                 RefreshStrokePreview();
-            else if (_activeTool == BuildTool.Rail) RefreshStrokePreview();
+            else if (IsRailBuildTool || _activeBuildingModel == BuildingModel.RailStation) RefreshStrokePreview();
             if (firstSample || changedSlope) RefreshHUD();
             else UpdateStrokeCost();
         }
@@ -1091,7 +1092,7 @@ namespace XCity
         private CellType StrokeType => _activeTool switch
         {
             BuildTool.Road => CellType.Road,
-            BuildTool.Rail => CellType.Rail,
+            BuildTool.Rail or BuildTool.DoubleRail => CellType.Rail,
             BuildTool.Residential => CellType.Residential,
             BuildTool.Commercial => CellType.Commercial,
             BuildTool.Industrial => CellType.Industrial,
@@ -1123,7 +1124,8 @@ namespace XCity
             int index = _stroke.Count;
             _stroke.Add(cell);
             if (UsingWideAvenueTool) return;
-            Material material = _activeTool == BuildTool.Rail || _activeTool == BuildTool.Road && _activeRoadType == RoadType.OneWay
+            Material material = IsRailBuildTool || _activeBuildingModel == BuildingModel.RailStation ||
+                _activeTool == BuildTool.Road && _activeRoadType == RoadType.OneWay
                 ? _invalidPreviewMat : QuoteStrokeMarker(cell);
             ShowStreetPreview(index, cell, material, PreviewRise(cell));
         }
@@ -1165,9 +1167,14 @@ namespace XCity
 
         private void RefreshStrokePreview()
         {
-            if (_activeTool == BuildTool.Rail)
+            if (IsRailBuildTool)
             {
                 RefreshRailStroke();
+                return;
+            }
+            if (_activeBuildingModel == BuildingModel.RailStation && _stroke.Count > 0)
+            {
+                RefreshRailStationPreview(_stroke[0]);
                 return;
             }
             if (UsingWideAvenueTool)
@@ -1522,6 +1529,7 @@ namespace XCity
             {
                 CellType.Road => cell.IsBridge ? UiText.Bridge : UiText.RoadName(cell.RoadType),
                 CellType.Rail => UiText.RailTrack,
+                CellType.RailPlatform => UiText.RailStation,
                 CellType.Residential => "Nhà ở",
                 CellType.Commercial => "Thương mại",
                 CellType.Industrial => "Công nghiệp",
@@ -1777,6 +1785,7 @@ namespace XCity
                     BuildTool.BusRoute => UiText.BusRouteHint,
                     BuildTool.MetroRoute => UiText.MetroRouteHint,
                     BuildTool.Rail => UiText.RailTrackHint,
+                    BuildTool.DoubleRail => UiText.DoubleRailHint,
                     BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute => UiText.RailRouteHint,
                     BuildTool.RaiseTerrain or BuildTool.LowerTerrain => UiText.TerraformHint,
                     BuildTool.LevelTerrain => UiText.LevelTerrainHint,

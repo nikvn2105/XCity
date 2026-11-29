@@ -155,7 +155,8 @@ namespace XCity
         private void FaceCurve(MeshBuilder mesh, int start, int x, int z, CityCell cell, int quarterTurns, Vector3 center)
         {
             // A harbor faces water rather than its access road.
-            if (cell.Model == BuildingModel.Harbor || !_city.RoadCurves.TryFacing(x, z, out var facing)) return;
+            if (cell.Model is BuildingModel.Harbor or BuildingModel.RailStation ||
+                !_city.RoadCurves.TryFacing(x, z, out var facing)) return;
             float width = WorldTerrain.IsSlope(x, z) ? CityChunkRenderer.SlopeFoundationWidth : 0.98f;
             mesh.FitRoadFacing(start, center, quarterTurns, facing, _cellSize * width * 0.5f);
         }
@@ -419,6 +420,14 @@ namespace XCity
                 {
                     CityCell cell = _city.GetCell(x, z);
                     if (cell.Level <= 0) continue;
+                    if (cell.Model == BuildingModel.RailStation && cell.RailStationFacing != RoadConnections.None)
+                    {
+                        var origin = new Vector3((x - originX + 0.5f) * _cellSize, CityChunkRenderer.LotMeshOriginY(x, z),
+                            (z - originZ + 0.5f) * _cellSize);
+                        BuildingMeshFactory.BuildOverview(_farBuilder, cell, PickQuarterTurns(_city, x, z), origin);
+                        _farBuilder.SetFrame(Vector3.zero, 0);
+                        continue;
+                    }
 
                     var (walls, roof, width) = GetFarPalette(cell.Type);
                     float height = Mathf.Max(1.5f, cell.Height);
@@ -446,6 +455,9 @@ namespace XCity
 
         internal static int PickQuarterTurns(CitySimulation city, int x, int z)
         {
+            var station = city.GetCell(x, z).RailStationFacing;
+            if (station != RoadConnections.None)
+                return station switch { RoadConnections.East => 1, RoadConnections.South => 2, RoadConnections.West => 3, _ => 0 };
             if (city.GetCell(x, z).Model == BuildingModel.Harbor &&
                 CitySimulation.TryHarborFacing(x, z, out int towardWater, out _, out _))
                 return towardWater;

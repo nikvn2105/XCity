@@ -394,7 +394,7 @@ namespace XCity
                             AddBoulevardTrees(center, x, z);
                     }
                     else if (cell.Type == CellType.Rail)
-                        AddRailTile(_surface, center, cell, full);
+                        AddRailTile(_surface, center, cell, surface, full);
                     else
                         AddLot(cell, x, z, full, emitScenery, surface);
                 }
@@ -488,6 +488,14 @@ namespace XCity
                         target.SetFrame(Vector3.zero, 0);
                         continue;
                     }
+                    if (cell.Type == CellType.Rail)
+                    {
+                        target.SetFrame(Vector3.zero, 0);
+                        FlushSpan();
+                        AddRailTile(target, groundCenter, cell, surface, detailed: false);
+                        target.SetFrame(Vector3.zero, 0);
+                        continue;
+                    }
                     if (shaped)
                     {
                         target.SetFrame(Vector3.zero, 0);
@@ -570,13 +578,6 @@ namespace XCity
                         continue;
                     }
 
-                    if (cell.Type == CellType.Rail)
-                    {
-                        FlushSpan();
-                        AddRailTile(target, new Vector3(x0 + half, elevation, z0 + half), cell, detailed: false);
-                        target.SetFrame(Vector3.zero, 0);
-                        continue;
-                    }
                     float tileY = elevation + (cell.Type == CellType.Empty ? 0.007f : BuildingBase);
                     Color32 tileColor = GetFarTileColor(cell, x, z);
                     uint colorKey = ((uint)tileColor.r << 16) | ((uint)tileColor.g << 8) | tileColor.b;
