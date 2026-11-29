@@ -43,7 +43,10 @@ namespace XCity
             _overlays = new CityOverlaySystem(_city, CellSize,
                 overlayShader != null ? new Material(overlayShader) : _vertexColorMat, transform);
             Shader.SetGlobalFloat("_XCityInfoView", 0f);
-            _dirtyWater = new CityOverlaySystem(_city, CellSize, _vertexColorMat, transform);
+            // Translucent tint so the water shader still shows under polluted water.
+            var tintShader = Resources.Load<Shader>("XCityWaterTint");
+            _dirtyWater = new CityOverlaySystem(_city, CellSize,
+                tintShader != null ? new Material(tintShader) : _vertexColorMat, transform);
             _dirtyWater.SetMode(CityOverlayMode.PollutedWater);
             _audio = new XCityAudioSystem(transform, _previewOutput != null);
             _emergencies.OnFireStarted += () =>
