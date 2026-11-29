@@ -1,31 +1,30 @@
-# Giai đoạn 6: quận, chính sách, thống kê (bản nháp, chờ Anh NiK duyệt)
+# Giai đoạn 6: quận, chính sách, thống kê, tuổi và học vấn
 
 ## Mục tiêu
-Thành phố 50.000+ dân vẫn quản lý được: chia thành quận, mỗi quận có chính sách riêng, có số liệu và biểu đồ để biết chỗ nào đang có vấn đề.
 
-## Đề xuất
-- **Quận**: tô quận bằng cọ trên lưới ô (giống công cụ địa hình), mỗi ô thuộc tối đa 1 quận; tên + màu; tối đa 16 quận. Lưu trong save (mảng thưa như chỉnh địa hình).
-- **Chính sách theo quận** (mỗi cái có chi phí/lượt và tác dụng rõ):
-  - Cấm xe tải (5c): xe tải đi vòng; +hài lòng, −hàng hóa tới thương mại trong quận.
-  - Ưu đãi thuế thương mại/công nghiệp: −thuế quận đó, +nhu cầu.
-  - Phố đi bộ cuối tuần: +hài lòng, +giá đất, −sức chứa đường trong quận.
-  - Đèn đường tiết kiệm: −phí điện, vệt sáng đèn mờ hơn.
-  - Phân loại rác: −rác 20%, tốn phí.
-- **Chính sách toàn thành phố**: giống trên nhưng áp dụng mọi nơi (gộp vào bảng ngân sách).
-- **Thống kê**: bảng Quận (dân, việc, hài lòng, kẹt xe, thu–chi theo quận) + biểu đồ 30 ngày gần nhất cho dân số, tiền, hài lòng (lưu một vòng đệm nhỏ trong save).
-- **Tuổi và học vấn dân** (CS2 có): để sau giai đoạn 6, vì đụng lại toàn bộ mô phỏng việc làm.
+Giúp người chơi quản lý thành phố trên 50.000 dân bằng quận, chính sách và số liệu theo khu vực.
+
+## Quyết định của Anh NiK (29/11/2026)
+
+1. Tô quận bằng cọ, kéo nhiều nét để cộng dồn. Có tẩy; tô đè sẽ chuyển ô sang quận đang chọn.
+2. Ba chính sách đợt đầu: **ưu đãi thuế, phố đi bộ, phân loại rác**. Mỗi chính sách áp dụng được theo quận hoặc toàn thành phố và có phí mỗi lượt. Chưa làm cấm xe tải và đèn đường tiết kiệm.
+3. Tuổi và học vấn nằm trong giai đoạn 6 nhưng làm sau cùng (6d). Thiết kế và đo riêng trước khi triển khai vì bước này làm thay đổi mô phỏng việc làm.
 
 ## Các bước
-| Bước | Nội dung | Ai |
-|---|---|---|
-| 6a | Dữ liệu quận + công cụ tô + lớp phủ Quận + tên/màu (save mới) | Codex |
-| 6b | Chính sách theo quận/toàn thành phố + bảng chính sách | Claude (mô phỏng) + Codex (giao diện) |
-| 6c | Bảng thống kê + biểu đồ 30 ngày | Codex |
 
-## Cần Anh NiK chốt
-1. Cách tạo quận: tô bằng cọ (đề xuất) hay vẽ đa giác?
-2. Danh sách chính sách đợt đầu.
-3. Có làm tuổi/học vấn dân trong giai đoạn 6 không.
+| Bước | Nội dung | Trạng thái |
+|---|---|---|
+| 6a | Dữ liệu quận, cọ tô/tẩy, lớp phủ và tên quận, lưu/tải | Đã gộp vào `main` (#35). Xem hướng dẫn bên dưới. |
+| 6b | Ba chính sách theo quận hoặc toàn thành phố, phí mỗi lượt, bảng chính sách | Chốt luật mô phỏng, đo cân bằng rồi mới giao Codex làm giao diện. |
+| 6c | Thống kê từng quận và biểu đồ 30 ngày cho dân số, tiền và hài lòng | Sau 6b. |
+| 6d | Tuổi (trẻ em, đi làm, nghỉ hưu) và học vấn (không, phổ thông, đại học) | Làm sau cùng; thiết kế riêng tác động của trường học và yêu cầu học vấn của việc làm. |
+
+## Chuẩn bị 6b
+
+- **Ưu đãi thuế thương mại/công nghiệp:** đo tác động lên thuế thu được và nhu cầu.
+- **Phố đi bộ:** đo tác động lên hài lòng, giá đất và sức chứa đường.
+- **Phân loại rác:** đo lượng rác giảm so với phí mỗi lượt.
+- Chưa chốt mức tác động, phí và cách phối hợp giữa chính sách quận với chính sách toàn thành phố. Đo kịch bản `Metropolis` trong `EconomyReportTests` với mọi chính sách tắt và với từng chính sách bật riêng. Khi tắt hết, kết quả mô phỏng và golden `UtilityPerfTests` phải giữ nguyên. Chỉ bắt đầu giao diện sau khi chốt luật và số liệu.
 
 ## Triển khai 6a
 
