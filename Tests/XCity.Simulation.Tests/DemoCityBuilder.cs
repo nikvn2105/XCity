@@ -60,9 +60,20 @@ namespace XCity.Tests
                     return true;
                 }
 
-                // Water along the shore: pumps first, then sewage; downtown landmarks; services by radius.
-                var shore = lots.Where(p => city.CanPlaceWaterfront(p.X, p.Z, BuildingModel.WaterPump)).ToList();
-                for (int i = 0; i < shore.Count; i++) Place(shore[i], i % 2 == 0 ? BuildingModel.WaterPump : BuildingModel.SewagePlant);
+                // Pumps on the upstream reach, sewage far down the river so its waste flows away from the intakes.
+                var river = new List<((int X, int Z) Lot, int Mouth)>();
+                foreach (var p in lots.Where(p => city.CanPlaceWaterfront(p.X, p.Z, BuildingModel.WaterPump)))
+                {
+                    CitySimulation.TryHarborFacing(p.X, p.Z, out _, out int wx, out int wz, seaOnly: false);
+                    if (WorldTerrain.WaterKind(wx, wz) == WaterKind.River) river.Add((p, StepsToMouth(wx, wz)));
+                }
+                river.Sort((a, b) => b.Mouth.CompareTo(a.Mouth));
+                int reach = river.Count * 2 / 5;
+                for (int i = 0; i < reach; i++)
+                {
+                    Place(river[i].Lot, BuildingModel.WaterPump);
+                    Place(river[river.Count - 1 - i].Lot, BuildingModel.SewagePlant);
+                }
                 var center = lots.OrderBy(Ring).Take(12).ToList();
                 foreach (var model in new[] { BuildingModel.ClockTower, BuildingModel.CityTheatre, BuildingModel.HistoryMuseum,
                     BuildingModel.Plaza, BuildingModel.Plaza })
@@ -87,7 +98,7 @@ namespace XCity.Tests
                 // Industry: power, garbage and factories in one quarter.
                 var industry = lots.Where(Industrial).ToList();
                 int consumers = lots.Count;
-                int plants = consumers / 250 + 2, garbage = consumers / 360 + 1;
+                int plants = consumers / 160 + 3, garbage = consumers / 360 + 1;
                 foreach (var p in industry)
                 {
                     if (plants > 0 && Place(p, plants % 3 == 0 ? BuildingModel.WindPlant : BuildingModel.GasPlant)) plants--;
@@ -111,7 +122,7 @@ namespace XCity.Tests
                 int ticks = 0;
                 while (city.Population < 10000 && ticks < 6000) { city.Tick(); ticks++; }
                 _output.WriteLine($"Seed {Seed}: {lots.Count} lots, {used.Count} built, {ticks} ticks, {city.Population} people, " +
-                    $"happiness {city.AverageHappiness}");
+                    $"happiness {city.AverageHappiness}, river lots {river.Count}, pumps/sewage {reach}, unpowered {city.UnpoweredZones}");
 
                 CitySnapshot snapshot = city.CreateSnapshot();
                 string path = System.IO.Path.Combine(AppContext.BaseDirectory, "../../../../../Assets/Resources/XCityDemoCity.json");
@@ -120,6 +131,14 @@ namespace XCity.Tests
                 Assert.True(city.Population > 5000);
             }
             finally { WorldTerrain.Use(MapSpec.Classic); }
+        }
+
+        private static int StepsToMouth(int x, int z)
+        {
+            int steps = 0;
+            for (int next = WorldTerrain.Downstream(x, z); next >= 0 && steps < 4096; steps++)
+                next = WorldTerrain.Downstream(next / CitySimulation.GridSize, next % CitySimulation.GridSize);
+            return steps;
         }
 
         private static void BuildLine(CitySimulation city, int x0, int z0, int x1, int z1, RoadType type)
