@@ -269,16 +269,18 @@ namespace XCity
             Transform dialog = OpenMenuDialog(title, large: true);
             InputField name = AddCityNameField(dialog, slot);
             AddMapPicker(dialog);
+            AddDialogActions(dialog, occupied ? UiText.OverwriteCity : UiText.CreateCity,
+                occupied ? UiTheme.Danger : UiTheme.Active, () => StartNewCity(slot, name.text));
+            // Sits between Cancel and Create: the map picker fills the dialog, so its own row got squeezed out.
             _newSandbox = false;
             Button sandbox = null;
-            sandbox = AddMenuButton(dialog, UiText.SandboxOff, UiIcon.Settings, () =>
+            sandbox = AddMenuButton(dialog.Find("DialogActions"), UiText.SandboxOff, UiIcon.Settings, () =>
             {
                 _newSandbox = !_newSandbox;
                 sandbox.image.color = _newSandbox ? UiTheme.Active : UiTheme.Button;
                 sandbox.GetComponentInChildren<Text>().text = _newSandbox ? UiText.SandboxOn : UiText.SandboxOff;
             }, UiTheme.Button);
-            AddDialogActions(dialog, occupied ? UiText.OverwriteCity : UiText.CreateCity,
-                occupied ? UiTheme.Danger : UiTheme.Active, () => StartNewCity(slot, name.text));
+            sandbox.transform.SetSiblingIndex(1);
         }
 
         private bool _newSandbox;
