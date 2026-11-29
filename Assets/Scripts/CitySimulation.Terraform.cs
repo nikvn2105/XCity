@@ -47,8 +47,9 @@ namespace XCity
             for (int nz = Math.Max(0, z - 1); nz <= Math.Min(GridSize - 1, z + 2); nz++)
             {
                 CellType type = _cells[nx, nz].Type;
-                if (type != CellType.Empty && type != CellType.Road &&
-                    !CanSupportLot(WorldTerrain.SlopeRiseAfterEdit(nx, nz, changedIndex, target, planned)))
+                if (type == CellType.Empty || type == CellType.Road) continue;
+                float rise = WorldTerrain.SlopeRiseAfterEdit(nx, nz, changedIndex, target, planned);
+                if (type == CellType.Rail ? rise > 0f : !CanSupportLot(rise))
                     return false;
             }
             cost = difference * TerraformCostPerLevel;

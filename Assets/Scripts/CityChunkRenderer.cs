@@ -217,7 +217,7 @@ namespace XCity
             bool roadTouch = before == CellType.Road || after == CellType.Road;
 
             if (roadTouch) MarkRoadNeighborhood(x, z);
-            else if (before != after) MarkChunk(x, z, includeScenery: true);
+            else if (before != after || after == CellType.Rail) MarkChunk(x, z, includeScenery: true);
             else if (_infoView)
             {
                 MarkChunk(x, z, includeScenery: false);
@@ -393,6 +393,8 @@ namespace XCity
                         if (emitScenery && cell.RoadType == RoadType.Boulevard && _city.BusBaySide(x, z) == RoadConnections.None)
                             AddBoulevardTrees(center, x, z);
                     }
+                    else if (cell.Type == CellType.Rail)
+                        AddRailTile(_surface, center, cell, full);
                     else
                         AddLot(cell, x, z, full, emitScenery, surface);
                 }
@@ -568,6 +570,13 @@ namespace XCity
                         continue;
                     }
 
+                    if (cell.Type == CellType.Rail)
+                    {
+                        FlushSpan();
+                        AddRailTile(target, new Vector3(x0 + half, elevation, z0 + half), cell, detailed: false);
+                        target.SetFrame(Vector3.zero, 0);
+                        continue;
+                    }
                     float tileY = elevation + (cell.Type == CellType.Empty ? 0.007f : BuildingBase);
                     Color32 tileColor = GetFarTileColor(cell, x, z);
                     uint colorKey = ((uint)tileColor.r << 16) | ((uint)tileColor.g << 8) | tileColor.b;

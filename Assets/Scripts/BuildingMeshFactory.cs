@@ -254,6 +254,18 @@ namespace XCity
         {
             switch (cell.Model)
             {
+                case BuildingModel.RailStation:
+                    var platform = new Color32(174, 175, 165, 255);
+                    var wall = new Color32(69, 87, 103, 255);
+                    var roof = new Color32(54, 121, 140, 255);
+                    b.AddBox(new Vector3(0f, 0.12f, 0f), new Vector3(3.25f, 0.24f, 2.45f), platform, platform);
+                    b.AddBox(new Vector3(-1.11f, 0.77f, 0.20f), new Vector3(0.18f, 1.3f, 0.18f), wall, wall);
+                    b.AddBox(new Vector3(1.11f, 0.77f, 0.20f), new Vector3(0.18f, 1.3f, 0.18f), wall, wall);
+                    b.AddBox(new Vector3(0f, 0.72f, 0.63f), new Vector3(2.36f, 1.02f, 0.24f), wall, wall);
+                    b.AddBox(new Vector3(0f, 1.49f, 0.10f), new Vector3(2.76f, 0.14f, 1.78f), roof, roof);
+                    b.AddBox(new Vector3(-1.48f, 0.87f, -0.73f), new Vector3(0.11f, 1.44f, 0.11f), wall, wall);
+                    b.AddBox(new Vector3(-1.48f, 1.47f, -0.73f), new Vector3(0.43f, 0.28f, 0.16f), roof, roof);
+                    break;
                 case BuildingModel.MetroStation:
                 {
                     // Modern metro entrance: granite plaza, a stair well walled in stone with glass rails,

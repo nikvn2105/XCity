@@ -67,7 +67,7 @@ namespace XCity
             _nextMetroRouteId < int.MaxValue - 1;
 
         internal static bool IsTransitStop(BuildingModel model) =>
-            model == BuildingModel.BusStop || model == BuildingModel.MetroStation;
+            model is BuildingModel.BusStop or BuildingModel.MetroStation or BuildingModel.RailStation;
 
         internal bool IsMetroStation(int index) => index >= 0 && index < GridSize * GridSize &&
             _cells[index / GridSize, index % GridSize].Model == BuildingModel.MetroStation;

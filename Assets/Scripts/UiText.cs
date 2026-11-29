@@ -150,7 +150,7 @@ namespace XCity
         public const string Spending = "Chi";
         public static readonly string[] TaxZones = { "Thuế nhà ở", "Thuế thương mại", "Thuế công nghiệp" };
         public static readonly string[] SpendingLines =
-            { "Đường", "Điện", "Giáo dục", "Y tế", "Công an", "Cứu hỏa", Garbage, "Tiện ích khác", "Hành chính", "Trả nợ", BusOperations, MetroOperations, Policies };
+            { "Đường", "Điện", "Giáo dục", "Y tế", "Công an", "Cứu hỏa", Garbage, "Tiện ích khác", "Hành chính", "Trả nợ", BusOperations, MetroOperations, RailOperations, Policies };
 
         public static string PowerSupply(int cells) => $"Cấp điện: {cells:N0} ô";
 
@@ -376,6 +376,23 @@ namespace XCity
         public const string TrafficLightRemoved = "Đã tháo đèn giao thông";
         public const string BusStop = "Trạm xe buýt";
         public const string MetroStation = "Ga metro";
+        public const string RailTrack = "Đường ray";
+        public const string RailStation = "Ga tàu hỏa";
+        public const string PassengerTrain = "Tuyến tàu khách";
+        public const string FreightTrain = "Tuyến tàu hàng";
+        public const string RailTransit = "Tàu hỏa";
+        public const string RailFares = "Tiền vé tàu hỏa";
+        public const string RailOperations = "Vận hành tàu hỏa";
+        public const string RailTrackHint = "Kéo để đặt ray trên đất trống bằng phẳng";
+        public const string RailTrackBlocked = "Ray cần đất trống bằng phẳng và đủ ngân quỹ";
+        public const string RailStationHint = "Ga cần một ô trống sát ray và đường bộ";
+        public const string RailRouteHint = "Chạm lần lượt ít nhất hai ga tàu hỏa";
+        public const string RailInvalidRoute = "Kiểm tra ray nối liền, tuyến trùng ray và đoạn thẳng ở ga";
+        public const string RailInvalidStation = "Chọn ga khác có đường bộ và ray liền kề";
+        public const string RailNoRoutes = "Chưa có tuyến tàu hỏa";
+        public const string RailInterrupted = "Gián đoạn · kiểm tra ga và đường ray";
+        public static string RailLength(int tiles) => $"Dài {tiles:N0} ô ray";
+        public static string RailCargoCount(int trips, int capacity) => $"Đã giao {trips:N0}/{capacity:N0} lô hàng mỗi lượt";
         public const string MetroRoutes = "Tuyến metro";
         public const string TransitBuildMenu = "Công cộng";
         public const string PublicTransit = "Giao thông công cộng";

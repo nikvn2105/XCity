@@ -35,11 +35,14 @@ namespace XCity
                 internal readonly IReadOnlyList<int> Stops;
                 internal readonly BusPath BusPath;
                 internal readonly MetroPath MetroPath;
+                internal readonly RailPath RailPath;
                 internal readonly int[] CostAtStop;
                 internal int RoundTripCost;
                 internal int Riders;
                 internal bool IsMetro => MetroPath != null;
-                internal int Capacity => IsMetro ? MetroCapacity : BusCapacity;
+                internal bool IsRail => RailPath != null;
+                internal bool IsRailBased => IsMetro || IsRail;
+                internal int Capacity => IsRail ? RailPassengerCapacity : IsMetro ? MetroCapacity : BusCapacity;
 
                 internal TransitLine(BusRoute route)
                 {
@@ -54,6 +57,14 @@ namespace XCity
                     Id = route.Id;
                     Stops = route.Stations;
                     MetroPath = route.Path;
+                    CostAtStop = new int[Stops.Count];
+                }
+
+                internal TransitLine(RailRoute route)
+                {
+                    Id = route.Id;
+                    Stops = route.Stations;
+                    RailPath = route.Path;
                     CostAtStop = new int[Stops.Count];
                 }
             }
@@ -108,6 +119,8 @@ namespace XCity
                     if (route.Path != null) IndexTransitLine(new TransitLine(route), BusCatchment);
                 foreach (var route in _city.MetroRoutes)
                     if (route.Active) IndexTransitLine(new TransitLine(route), MetroCatchment);
+                foreach (var route in _city.RailRoutes)
+                    if (route.Path != null && !route.Freight) IndexTransitLine(new TransitLine(route), RailCatchment);
             }
 
             private void IndexTransitLine(TransitLine route, int radius)
@@ -207,10 +220,12 @@ namespace XCity
                 foreach (var line in _transit)
                 {
                     line.Riders = 0;
-                    if (line.IsMetro)
+                    if (line.IsRailBased)
                     {
                         for (int i = 0; i < line.Stops.Count; i++)
-                            line.CostAtStop[i] = line.MetroPath.StationDistances[i] * MetroTravelCost + i * MetroStopCostInTravelTime;
+                            line.CostAtStop[i] = line.IsRail
+                                ? line.RailPath.StationSteps[i] * 3 + i * 7
+                                : line.MetroPath.StationDistances[i] * MetroTravelCost + i * MetroStopCostInTravelTime;
                         line.RoundTripCost = 2 * line.CostAtStop[line.Stops.Count - 1];
                         continue;
                     }
@@ -252,9 +267,9 @@ namespace XCity
                     {
                         if (exit == board || !_transitJobs.TryGetValue(line.Stops[exit], out var jobs)) continue;
                         int ride = line.CostAtStop[exit] - line.CostAtStop[board];
-                        if (line.IsMetro) ride = Math.Abs(ride);
+                        if (line.IsRailBased) ride = Math.Abs(ride);
                         else if (ride <= 0) ride += line.RoundTripCost;
-                        int wait = line.IsMetro ? MetroWaitCost : BusWaitCost;
+                        int wait = line.IsRail ? 30 : line.IsMetro ? MetroWaitCost : BusWaitCost;
                         int costBeforeArrival = wait + Math.Min(24, line.RoundTripCost / 30) + startWalk * BusWalkCost + ride;
                         foreach (var (destination, endWalk) in jobs)
                         {
@@ -286,7 +301,8 @@ namespace XCity
                 AssignCommuters(offer.Destination, count, offer.Cost, transit: true);
                 line.Riders += count;
                 if (_pass != 1) return;
-                if (line.IsMetro)
+                if (line.IsRail) _result.RailRiders[line.Id] = line.Riders;
+                else if (line.IsMetro)
                 {
                     _result.MetroRiders[line.Id] = line.Riders;
                     AddMetroStationUsage(line.Stops[offer.Board], count);

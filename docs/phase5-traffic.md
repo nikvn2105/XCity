@@ -65,6 +65,13 @@ Trên Windows, ca thử 89.771 ô đã sử dụng mất khoảng 1,49 giây đ�
 - Giá ga là 1.200, giá hầm là 40 mỗi ô. Vé là 1 mỗi khách. Mỗi tuyến hoạt động chi 120 cộng 2 mỗi ô hầm trong một lượt. Ga không tính thêm việc làm hay phí dịch vụ.
 - Trong kịch bản Metropolis không lắp đèn, so sánh một lượt trên hai bản sao của cùng thành phố ở lượt 4.000. Tuyến 26 ô giữa hai ga (208, 417) và (234, 417) tốn 3.440 để xây, chở 120 khách và thu 120 trên phí vận hành 172. Tải trung bình tại 24 giao lộ đã chọn đi từ 687,54% xuống 567,50%. Tỷ lệ lấp việc tăng từ 86% lên 87% và ngân sách ròng tăng từ 4.558 lên 4.697 trong lượt đo. Đặt `XCITY_REPORT_METRO=1` khi chạy `EconomyReportTests` với console ở mức `detailed` để tái lập. Đây là phép đo mô phỏng một lượt.
 
+## Đường sắt mặt đất
+
+- Chọn **Công cộng → Đường ray** để kéo ray trên đất bằng. Ray có liên kết rõ theo nét kéo và chiếm ô mặt đất. Đặt **Ga tàu hỏa** trên ô trống sát ray và đường bộ, rồi chọn ít nhất hai ga trong công cụ tuyến khách hoặc tuyến hàng. Ga nằm cạnh đoạn thẳng đủ dài để dừng đoàn tàu. Mỗi tuyến hoạt động giữ riêng các ô ray đã chọn.
+- Tàu khách có 4 toa, trong đó hai toa ở đầu và cuối có buồng lái. Tuyến chở thử tối đa 160 khách mỗi lượt, đi bộ tối đa 8 ô và thu 1 mỗi khách. Tàu hàng có 1 đầu máy và 4 toa, chở thử tối đa 12 lô hàng mỗi lượt. Lô đi tàu vẫn dùng xe tải ngắn ở cả hai đầu. Giao bằng đường bộ tiếp tục cạnh tranh theo chi phí.
+- Ray giá 55 mỗi ô, ga giá 1.600. Phí mỗi lượt của tuyến khách là 155 cộng 2 mỗi bước ray và tuyến hàng là 90 cộng 2 mỗi bước. Mất kết nối thì dừng vận hành. Save 27 lưu ray, thứ tự ga và loại tuyến. Lớp phủ **Giao thông công cộng** có mục **Tàu hỏa** để theo dõi hai loại tuyến.
+- Với `XCITY_REPORT_RAIL=1`, `EconomyReportTests` thử một lượt trên hai bản sao Metropolis có cùng hành lang được dọn. Tuyến khách 26 ô chở 160 người, tổng phần trăm tải đường bộ quy đổi giảm từ 371.231 xuống 364.780. Tuyến hàng thử trong khu hỗn hợp không nhận hàng vì xe tải đi thẳng được chọn, phí vận hành là 140. Ca thử công nghiệp–thương mại có khoảng cách dài hơn xác nhận chuyển hàng sang ray làm giảm lượt xe tải trên chặng giữa, giữ xe tải ở hai đầu và trả hàng về đường bộ khi cắt ray.
+
 ## Đèn giao thông · bước 3 của công cụ đường
 
 Ô có đèn tăng sức chứa **25%**. Sức chứa được tính theo phần tư để giữ nguyên phép làm tròn trên đường thường. Giá qua ô tăng **10% hoặc 20%** theo chẵn lẻ tọa độ, trung bình **15%**, để giữ độ phân giải chi phí hiện có. Nhánh main tại commit 956ba54 chưa tính khoản phạt riêng cho góc ngã tư trong định tuyến 5a. Phạt do quá sức chứa vẫn áp dụng theo tải sau khi tính sức chứa mới.

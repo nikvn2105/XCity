@@ -12,7 +12,8 @@ namespace XCity
         Industrial,
         PowerPlant,
         School,
-        CivicService
+        CivicService,
+        Rail
     }
 
     public enum BuildingModel
@@ -56,7 +57,8 @@ namespace XCity
         WindPlant,
         RecyclingCentre,
         NightMarket,
-        MetroStation
+        MetroStation,
+        RailStation
     }
 
     public enum Density
@@ -118,6 +120,7 @@ namespace XCity
                     CitySimulation.PowerPlantHeight, 0),
                 BuildingModel.BusStop => (CellType.CivicService, UiText.BusStop, CitySimulation.BusStopCost, 0.8f, 0),
                 BuildingModel.MetroStation => (CellType.CivicService, UiText.MetroStation, CitySimulation.MetroStationCost, 1.25f, 0),
+                BuildingModel.RailStation => (CellType.CivicService, UiText.RailStation, CitySimulation.RailStationCost, 1.55f, 0),
                 BuildingModel.WindPlant => (CellType.PowerPlant, UiText.WindPlant, 4500, CitySimulation.PowerPlantHeight, 0),
                 _ => default
             };
@@ -191,6 +194,7 @@ namespace XCity
         public RoadType RoadType;
         public RoadConnections OneWayExit;
         public RoadConnections PedestrianTwin;
+        public RoadConnections RailLinks;
         internal bool IsBridge => BridgeAxis != RoadConnections.None;
     }
 
@@ -220,6 +224,8 @@ namespace XCity
         public int nextBusRouteId;
         public MetroRouteData[] metroRoutes;
         public int nextMetroRouteId;
+        public RailRouteData[] railRoutes;
+        public int nextRailRouteId;
         public int[] trafficLights;
         public SavedRoadEdit[] roadEdits, signalSplits;
         public DistrictData[] districts;
@@ -308,6 +314,8 @@ namespace XCity
             public List<HomeEducationData> Education;
             public MetroRoute MetroRoute;
             public bool RemovedMetroRoute;
+            public RailRoute RailRoute;
+            public bool RemovedRailRoute;
         }
 
         public bool CanUndoBuild => _undoSteps.Count > 0;
@@ -356,7 +364,8 @@ namespace XCity
 
         internal static bool IsBuildable(int x, int z, CellType type = CellType.Road) =>
             WorldTerrain.IsLand(x, z) &&
-            (type == CellType.Road || type == CellType.Empty || CanSupportLot(WorldTerrain.SlopeRise(x, z)));
+            (type == CellType.Rail ? !WorldTerrain.IsSlope(x, z) :
+                type == CellType.Road || type == CellType.Empty || CanSupportLot(WorldTerrain.SlopeRise(x, z)));
 
         private static bool CanSupportLot(float rise) => rise <= MaxLotSlopeRise;
 
@@ -379,6 +388,7 @@ namespace XCity
             _coverageServiceOrderDirty |= serviceChanged;
             TrackBusAccess(x, z, type, previous, current);
             TrackMetroAccess(type, previous, current);
+            TrackRailAccess(type, previous, current);
             if (previous.Type == CellType.Road)
             {
                 DropRoadEdit(index);
@@ -521,6 +531,7 @@ namespace XCity
             if (IsBankrupt && step.DistrictTiles == null) return false;
             _undoSteps.RemoveAt(_undoSteps.Count - 1);
             if (step.MetroRoute != null) return UndoMetroRoute(step);
+            if (step.RailRoute != null) return UndoRailRoute(step);
             if (step.DistrictTiles != null)
             {
                 foreach (var tile in step.DistrictTiles)
@@ -574,6 +585,7 @@ namespace XCity
                 return false;
 
             CityCell cell = _cells[x, z];
+            if (cell.Type == CellType.Rail && type != CellType.Empty) return false;
             if (cell.IsBridge)
             {
                 if (type != CellType.Empty) return false;
@@ -597,6 +609,7 @@ namespace XCity
 
             if (!IsBuildable(x, z, type) || (BuildingCatalog.NeedsShore(model) && !CanPlaceWaterfront(x, z, model))) return false;
             if (IsTransitStop(model) && (cell.Type != CellType.Empty || !Roads.HasRoadAccess(x, z))) return false;
+            if (model == BuildingModel.RailStation && AdjacentRail(x, z) < 0) return false;
             var option = BuildingCatalog.Get(model);
             if (model == BuildingModel.Default ? BuildingCatalog.IsPublicService(type) : option.Cost == 0 || option.Type != type)
                 return false;
@@ -697,7 +710,7 @@ namespace XCity
                     continue;
                 }
 
-                if (IsTransitStop(cell.Model)) continue;
+                if (IsTransitStop(cell.Model) || cell.Type == CellType.Rail) continue;
 
                 if (BuildingCatalog.IsPublicService(cell.Type))
                 {
@@ -829,6 +842,7 @@ namespace XCity
             budget.Policies = recyclingUnits * RecyclingFeePer100Units / 100;
             AddBusBudget(ref budget);
             AddMetroBudget(ref budget);
+            AddRailBudget(ref budget);
             budget.CargoExportIncome = CargoExports * CargoExportIncome;
             LastTaxIncome = budget.TaxIncome;
             int repayment = Math.Min(LoanBalance, LoanRepayment);
@@ -837,7 +851,7 @@ namespace XCity
             LastBudget = budget;
             LoanBalance -= repayment;
             LastNetIncome = budget.Income + netIncome - repayment - budget.Admin - budget.BusOperations -
-                budget.MetroOperations - budget.Policies;
+                budget.MetroOperations - budget.RailOperations - budget.Policies;
             Money += LastNetIncome;
             TicksInDebt = Money < 0 ? TicksInDebt + 1 : 0;
             TickCount++;
@@ -876,6 +890,7 @@ namespace XCity
             WriteRoadSegments(snapshot);
             WriteBusRoutes(snapshot);
             WriteMetroRoutes(snapshot);
+            WriteRailRoutes(snapshot);
             WriteTrafficLights(snapshot);
             WriteRoadEdits(snapshot);
             WriteDistricts(snapshot);
@@ -971,6 +986,7 @@ namespace XCity
                 restored.RestoreRoadSegments(snapshot);
                 if (!restored.RestoreBusRoutes(snapshot)) return false;
                 if (!restored.RestoreMetroRoutes(snapshot)) return false;
+                if (!restored.RestoreRailRoutes(snapshot)) return false;
                 if (!restored.RestoreTrafficLights(snapshot)) return false;
                 if (!restored.RestoreRoadEdits(snapshot) || !restored.RestoreDistricts(snapshot) ||
                     !restored.RestorePolicies(snapshot) || !restored.RestoreStatistics(snapshot) ||
@@ -987,6 +1003,12 @@ namespace XCity
 
         private static bool IsValidSavedCell(CityCell cell, int version)
         {
+            if (cell.Type == CellType.Rail)
+                return version >= RailSchemaVersion && cell.Model == BuildingModel.Default && cell.Level == 0 &&
+                    cell.Height == 0f && !cell.IsBridge && cell.RoadType == RoadType.Street &&
+                    cell.OneWayExit == RoadConnections.None && cell.PedestrianTwin == RoadConnections.None &&
+                    cell.RailLinks != RoadConnections.None && (cell.RailLinks & ~RoadConnections.All) == 0;
+            if (cell.RailLinks != RoadConnections.None) return false;
             if (cell.RoadType == RoadType.Pedestrian && (version < 25 || cell.IsBridge)) return false;
             if (cell.PedestrianTwin != RoadConnections.None &&
                 (cell.RoadType != RoadType.Pedestrian || !RoadCatalog.IsValid(RoadType.OneWay, cell.PedestrianTwin)))
@@ -1006,7 +1028,8 @@ namespace XCity
             if (cell.Model != BuildingModel.Default)
             {
                 var option = BuildingCatalog.Get(cell.Model);
-                int modelVersion = cell.Model == BuildingModel.MetroStation ? MetroSchemaVersion :
+                int modelVersion = cell.Model == BuildingModel.RailStation ? RailSchemaVersion :
+                    cell.Model == BuildingModel.MetroStation ? MetroSchemaVersion :
                     cell.Model >= BuildingModel.BotanicalGarden ? 20 :
                     cell.Model == BuildingModel.BusStop ? 19 : cell.Model == BuildingModel.GasPlant ? 15 :
                     GarbageCatalog.IsFacility(cell.Model) ? 13 : ParkCatalog.IsPark(cell.Model) ? 12 : cell.Model >= BuildingModel.PolicePost ? 10 : cell.Model >= BuildingModel.WaterPump ? 8 :

@@ -11,6 +11,7 @@ namespace XCity
         private GameObject _metroPanel;
         private Text _metroTitle, _metroDetails, _metroDeleteLabel;
         private Button _metroBuild, _metroClear, _metroPrevious, _metroNext, _metroDelete;
+        private Button _metroToRail;
         private MetroOverlayLayer _metroOverlay;
         private MetroPath _metroPreview;
         private int _metroSelection, _metroDeleteConfirmation, _metroDraftRoads = -1, _metroDraftVersion = -1;
@@ -26,6 +27,7 @@ namespace XCity
                 new Vector2(12, 104), new Vector2(-12, -50), TextAnchor.UpperLeft);
             _metroBuild = AddButton(UiText.BusConfirmRoute, 12, 153, 56, ConfirmMetroDraft);
             _metroClear = AddButton(UiText.BusClearDraft, 163, 310, 56, ResetMetroDraft);
+            _metroToRail = AddButton(UiText.RailTransit, 163, 310, 56, () => ShowRailOverview(true));
             _metroPrevious = AddButton("‹", 12, 56, 8, () => MoveMetroSelection(-1));
             _metroNext = AddButton("›", 64, 108, 8, () => MoveMetroSelection(1));
             _metroDelete = AddButton(UiText.BusDeleteRoute, 120, 310, 8, RemoveSelectedMetro);
@@ -122,7 +124,7 @@ namespace XCity
         {
             if (_metroPanel == null) return;
             bool editing = _activeTool == BuildTool.MetroRoute;
-            bool all = _overlays.Mode == CityOverlayMode.PublicTransit;
+            bool all = _overlays.Mode == CityOverlayMode.PublicTransit && !_railOverview && !IsRailRouteTool;
             bool visible = (editing || all) && !BudgetOpen;
             if (_metroPanel.activeSelf != visible) _metroPanel.SetActive(visible);
             if (!visible)
@@ -141,6 +143,7 @@ namespace XCity
             _metroTitle.text = editing ? UiText.MetroRoutes : UiText.PublicTransit;
             _metroBuild.gameObject.SetActive(editing);
             _metroClear.gameObject.SetActive(editing);
+            _metroToRail.gameObject.SetActive(all && !editing);
             _metroDelete.gameObject.SetActive(editing);
             int cost = (_metroPreview?.Length ?? 0) * CitySimulation.MetroTunnelCost;
             _metroBuild.interactable = drafting && _metroPreview != null && _city.CanAddMetroRoute && _city.Money >= cost;
