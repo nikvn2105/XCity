@@ -18,6 +18,7 @@ namespace XCity
         private WeatherBlend _from, _transition;
         private float _progress;
         private int _particleLimit;
+        private bool _emitting;
 
         internal int RainParticles => _rain != null ? _rain.particleCount : 0;
         internal WeatherKind Kind { get; private set; }
@@ -89,6 +90,12 @@ namespace XCity
             Apply(_transition, quality, visible: true);
         }
 
+        internal void SimulateRainPreview(float seconds, bool restart)
+        {
+            if (_emitting)
+                _rain.Simulate(seconds, withChildren: false, restart: restart, fixedTimeStep: false);
+        }
+
         private void Apply(WeatherBlend weather, int quality, bool visible)
         {
             Visual = weather;
@@ -100,7 +107,8 @@ namespace XCity
             if (_rain == null) return;
             if (!visible || wet < 0.005f)
             {
-                if (_rain.isPlaying) _rain.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                if (_emitting) _rain.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                _emitting = false;
                 return;
             }
 
@@ -118,6 +126,7 @@ namespace XCity
             Vector3 ahead = Vector3.ProjectOnPlane(_camera.forward, Vector3.up);
             _rain.transform.position = _camera.position + ahead * 11f + Vector3.up * 5f;
             if (!_rain.isPlaying) _rain.Play();
+            _emitting = true;
         }
 
         public void Dispose()

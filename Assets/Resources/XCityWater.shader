@@ -93,12 +93,12 @@ Shader "XCity/Water"
                 // One small expanding ripple per patch of fresh water, fading out with distance.
                 float3 toCamera = _WorldSpaceCameraPos.xyz - worldPos;
                 float fade = 1.0 - smoothstep(650.0, 5200.0, dot(toCamera, toCamera));
-                float2 point = worldPos.xz * 1.12;
-                float2 cell = floor(point);
+                float2 patchUv = worldPos.xz * 1.12;
+                float2 cell = floor(patchUv);
                 float seed = WaterHash(cell);
                 float age = frac(t * (0.9 + seed * 0.8) + seed);
                 float2 centre = 0.5 + (float2(seed, WaterHash(cell + 19.3)) - 0.5) * 0.30;
-                float ring = 1.0 - smoothstep(0.025, 0.071, abs(length(frac(point) - centre) - age * 0.36));
+                float ring = 1.0 - smoothstep(0.025, 0.071, abs(length(frac(patchUv) - centre) - age * 0.36));
                 return ring * (1.0 - age) * fade * _XCityWaterRain;
             }
 

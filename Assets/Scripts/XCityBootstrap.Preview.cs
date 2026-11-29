@@ -100,7 +100,7 @@ namespace XCity
                         _citizens?.Prewarm(6f);
                     }
                     if (_weatherPreview == WeatherKind.Rain)
-                        yield return new WaitForSecondsRealtime(0.9f);
+                        _weather.SimulateRainPreview(.9f, restart: true);
                     var counts = _chunkScheduler.GetChunkCounts();
                     Debug.Log($"XCITY_PREVIEW_LOD {shot.Name} full={counts.Full} overview={counts.Overview} hidden={counts.Hidden} effects={_chunkScheduler.ShowEffects}");
 
@@ -122,21 +122,21 @@ namespace XCity
                 Destroy(tex);
             }
 
-            yield return MeasureWeatherPreview();
+            MeasureWeatherPreview(width, height);
             Debug.Log("XCITY_PREVIEW_DONE");
             Application.Quit();
             yield break;
         }
-        // Same street/camera for all samples. The Player draws normally while this coroutine records frame times.
-        private IEnumerator MeasureWeatherPreview()
+        // Profile the camera at a fixed viewport. Read back one pixel to wait for each render on headless runners.
+        private void MeasureWeatherPreview(int width, int height)
         {
-            const int warmup = 45, frameCount = 150;
+            const int maxFrames = 120;
+            const double maxSeconds = 10.0;
             float offset = CitySimulation.LegacyOffset * CellSize;
             _camTarget = new Vector3(offset + 50f, .8f, offset + 38f);
             _camPitch = 25f;
             _camYaw = 0f;
             _camDistance = 15f;
-            _simSpeed = 0f;
             _dayNight.SetMode(LightingMode.Night);
             UpdateCameraTransform();
 
@@ -144,33 +144,77 @@ namespace XCity
             {
                 (2, WeatherKind.Sunny), (2, WeatherKind.Rain), (1, WeatherKind.Rain), (0, WeatherKind.Rain)
             };
-            var times = new float[frameCount];
+            var times = new float[maxFrames];
             var lines = new string[samples.Length + 1];
-            lines[0] = $"{Application.platform} · {SystemInfo.graphicsDeviceName} · {Screen.width}×{Screen.height}";
-            for (int i = 0; i < samples.Length; i++)
+            lines[0] = $"{Application.platform} · {SystemInfo.graphicsDeviceName} · {width}×{height} · camera render + readback";
+            var pixel = new Texture2D(1, 1, TextureFormat.RGB24, false);
+            var pixelRect = new Rect(0f, 0f, 1f, 1f);
+            var previousTarget = _cam.targetTexture;
+            var previousActive = RenderTexture.active;
+            float phase = 15f;
+            try
             {
-                var sample = samples[i];
-                _graphicsLevel = sample.Quality;
-                _weatherPreview = sample.Weather;
-                ApplyDisplaySettings();
-                Application.targetFrameRate = -1;
-                RefreshSceneDetail(int.MaxValue);
-                SyncWeatherAndClock();
-                for (int frame = 0; frame < warmup; frame++) yield return null;
-
-                double start = Time.realtimeSinceStartupAsDouble;
-                for (int frame = 0; frame < frameCount; frame++)
+                for (int i = 0; i < samples.Length; i++)
                 {
-                    yield return null;
-                    times[frame] = Time.unscaledDeltaTime * 1000f;
+                    var sample = samples[i];
+                    _graphicsLevel = sample.Quality;
+                    _weatherPreview = sample.Weather;
+                    ApplyDisplaySettings();
+                    RefreshSceneDetail(int.MaxValue);
+                    SyncWeatherAndClock();
+                    if (sample.Weather == WeatherKind.Rain)
+                        _weather.SimulateRainPreview(.9f, restart: true);
+
+                    var target = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32)
+                    {
+                        antiAliasing = Mathf.Max(1, QualitySettings.antiAliasing)
+                    };
+                    _cam.targetTexture = target;
+                    try
+                    {
+                        for (int warmup = 0; warmup < 3; warmup++) RenderFrame(target);
+                        double start = Time.realtimeSinceStartupAsDouble, lastFrame = start;
+                        int frames = 0;
+                        do
+                        {
+                            RenderFrame(target);
+                            double now = Time.realtimeSinceStartupAsDouble;
+                            times[frames++] = (float)((now - lastFrame) * 1000.0);
+                            lastFrame = now;
+                        } while (frames < maxFrames && lastFrame - start < maxSeconds);
+
+                        double fps = frames / (lastFrame - start);
+                        Array.Sort(times, 0, frames);
+                        float p95 = times[Mathf.CeilToInt(frames * .95f) - 1];
+                        lines[i + 1] = $"Quality={sample.Quality} Weather={sample.Weather} Night " +
+                            $"FPS={fps:F1} P95={p95:F1}ms Frames={frames} RainParticles={_weather.RainParticles}";
+                        Debug.Log("XCITY_WEATHER_BENCHMARK " + lines[i + 1]);
+                    }
+                    finally
+                    {
+                        RenderTexture.active = previousActive;
+                        _cam.targetTexture = previousTarget;
+                        target.Release();
+                        Destroy(target);
+                    }
                 }
-                double fps = frameCount / (Time.realtimeSinceStartupAsDouble - start);
-                Array.Sort(times);
-                lines[i + 1] = $"Quality={sample.Quality} Weather={sample.Weather} Night " +
-                    $"FPS={fps:F1} P95={times[142]:F1}ms Frames={frameCount} RainParticles={_weather.RainParticles}";
-                Debug.Log("XCITY_WEATHER_BENCHMARK " + lines[i + 1]);
+                File.WriteAllLines(Path.Combine(_previewOutput, "weather-fps.txt"), lines);
             }
-            File.WriteAllLines(Path.Combine(_previewOutput, "weather-fps.txt"), lines);
+            finally
+            {
+                Destroy(pixel);
+            }
+
+            void RenderFrame(RenderTexture target)
+            {
+                if (_weatherPreview == WeatherKind.Rain)
+                    _weather.SimulateRainPreview(1f / 30f, restart: false);
+                phase += 1f / 30f;
+                Shader.SetGlobalFloat("_XCityTime", phase);
+                _cam.Render();
+                RenderTexture.active = target;
+                pixel.ReadPixels(pixelRect, 0, 0, recalculateMipMaps: false);
+            }
         }
     }
 }
