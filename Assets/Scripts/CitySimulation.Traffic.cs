@@ -24,6 +24,7 @@ namespace XCity
         private Task<bool> _trafficWorker;
         private CancellationTokenSource _trafficCancellation;
         private bool _trafficDirty = true;
+        private bool _trafficInspectionRefresh;
         private long _nextTrafficTick;
 
         internal bool DeferTraffic { get; set; }
@@ -93,7 +94,9 @@ namespace XCity
 
         private bool AdvanceTraffic(int budget, bool background)
         {
-            if (!_trafficDirty && TickCount < _nextTrafficTick) return true;
+            bool needsInspection = _inspectedTrafficRoad >= 0 && _trafficResult?.Inspection?.Road != _inspectedTrafficRoad;
+            if (!_trafficDirty && TickCount < _nextTrafficTick && !needsInspection &&
+                _trafficWorker == null && _trafficCalculation?.Active != true) return true;
             if (_trafficWorker != null)
             {
                 if (!_trafficWorker.IsCompleted) return false;
@@ -109,6 +112,7 @@ namespace XCity
             _trafficBuffer ??= new TrafficResult();
             if (!_trafficCalculation.Active)
             {
+                _trafficInspectionRefresh = !_trafficDirty && TickCount < _nextTrafficTick;
                 RefreshCoverage();
                 _trafficCalculation.Begin(_trafficBuffer);
             }
@@ -137,7 +141,8 @@ namespace XCity
             _trafficResult = _trafficBuffer;
             _trafficBuffer = previous;
             _trafficDirty = false;
-            _nextTrafficTick = TickCount + TrafficInterval;
+            // Sampling a newly inspected road does not postpone the next regular traffic update.
+            if (!_trafficInspectionRefresh) _nextTrafficTick = TickCount + TrafficInterval;
             TrafficVersion++;
             UpdateEmploymentPercent();
             return true;
@@ -160,6 +165,7 @@ namespace XCity
             internal readonly Dictionary<int, int> RailDeliveries = new Dictionary<int, int>();
             internal readonly byte[] CargoStatus = new byte[GridSize * GridSize];
             internal readonly Dictionary<int, CargoRoad> CargoRoads = new Dictionary<int, CargoRoad>();
+            internal TrafficFlowSnapshot Inspection;
             internal int CargoExports;
             internal int FilledJobs;
 
@@ -177,6 +183,7 @@ namespace XCity
                 RailDeliveries.Clear();
                 Array.Clear(CargoStatus, 0, CargoStatus.Length);
                 CargoRoads.Clear();
+                Inspection = null;
                 CargoExports = 0;
                 FilledJobs = 0;
             }
@@ -187,6 +194,7 @@ namespace XCity
             private struct Cluster
             {
                 internal int Road;
+                internal int WorkerPoint, JobPoint;
                 internal int Workers;
                 internal int Jobs;
                 internal int WorkerAccessCost;
@@ -273,6 +281,11 @@ namespace XCity
                 _trafficScale = _city._parkingCoverage.Count == 0 ? 1 : 100;
                 _result = result;
                 result.Clear();
+                if (_city._inspectedTrafficRoad >= 0)
+                {
+                    int road = _city._inspectedTrafficRoad;
+                    result.Inspection = new TrafficFlowSnapshot(road, _city.TrafficInspectionDirections(road), _trafficScale);
+                }
                 Array.Clear(_representative, 0, _representative.Length);
                 Array.Clear(_firstFlow, 0, _firstFlow.Length);
                 _clusters.Clear();
@@ -393,6 +406,7 @@ namespace XCity
                     }
                     else
                     {
+                        _result.Inspection?.Publish();
                         Active = false;
                         return true;
                     }
@@ -445,12 +459,14 @@ namespace XCity
                     accessCost += RoadStepCost;
                 if (home)
                 {
+                    if (cluster.WorkerPoint == 0) cluster.WorkerPoint = accessTile + 1;
                     cluster.Workers += count;
                     cluster.WorkerAccessCost += accessCost * count;
                     _workerCount += count;
                 }
                 else
                 {
+                    if (cluster.JobPoint == 0) cluster.JobPoint = accessTile + 1;
                     cluster.Jobs += count;
                     cluster.JobAccessCost += accessCost * count;
                     _jobCount += count;
@@ -543,7 +559,16 @@ namespace XCity
                         int accessCost = source.WorkerAccessCost / source.Workers;
                         if (count > 0 && cost + accessCost + target.JobAccessCost / target.Jobs <= MaxCommuteCost)
                         {
-                            for (int cursor = state; cursor >= 0; cursor = _parent[cursor]) AddFlow(StateRoad(cursor), count, target.Parking);
+                            bool selected = false;
+                            var inspection = Inspection;
+                            for (int cursor = state; cursor >= 0; cursor = _parent[cursor])
+                            {
+                                int traversed = StateRoad(cursor);
+                                AddFlow(traversed, count, target.Parking);
+                                if (inspection != null && traversed == inspection.Road) selected = true;
+                            }
+                            if (selected) ObserveCommute(state, source, target, count,
+                                count * (target.Parking ? 100 - ParkingTrafficDiscount : _trafficScale));
                             AssignCommuters(destination, count, cost, transit: false);
                             if (_workers == 0 || _jobsLeft == 0) return;
                         }
@@ -654,9 +679,15 @@ namespace XCity
                     localFlow -= (int)((long)carTrips * parkingTrips * ParkingTrafficDiscount / carAssignments);
                 }
                 int localCost = 0;
-                for (int index = road; carTrips > 0 && index != cluster.Road; index = _localParent[index])
+                for (int index = road, child = -1; carTrips > 0 && index != cluster.Road; child = index, index = _localParent[index])
                 {
                     AddScaledFlow(index, localFlow);
+                    var inspection = Inspection;
+                    if (inspection != null && index == inspection.Road)
+                    {
+                        int parent = _localParent[index];
+                        inspection.AddLocal(home ? child : parent, home ? parent : child, carTrips, localFlow);
+                    }
                     localCost += TravelCost(index);
                 }
                 if (_pass == 0) return;

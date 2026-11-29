@@ -245,6 +245,9 @@ namespace XCity
                         {
                             _result.BusRoadLoad.TryGetValue(road, out int busFlow);
                             _result.BusRoadLoad[road] = busFlow + CommuteWaves;
+                            var inspection = Inspection;
+                            if (inspection != null && road == inspection.Road)
+                                inspection.AddBus(line.BusPath.Directions[step], CommuteWaves * _trafficScale);
                         }
                     }
                     line.RoundTripCost = time;
