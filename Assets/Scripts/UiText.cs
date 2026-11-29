@@ -11,14 +11,14 @@ namespace XCity
         internal static readonly string[] HighResidentialStyles =
             { "Tháp vuông", "Tháp chữ L", "Tháp bậc thang", "Tháp đôi", "Tháp mái chóp" };
         internal static readonly string[] LowCommercialStyles =
-            { "Cửa hàng mái hiên", "Cà phê sân ngoài", "Cửa hàng tiện lợi", "Nhà phố biển lớn", "Dãy cửa hàng hai mái" };
+            { "Cửa hàng mái hiên", "Cà phê sân ngoài", "Cửa hàng tiện lợi", "Nhà phố biển lớn", "Dãy cửa hàng mái chung" };
         internal static readonly string[] MediumCommercialStyles =
             { "Văn phòng kính", "Khối đế thương mại", "Khách sạn hai cánh", "Văn phòng cầu nối", "Văn phòng bậc thang" };
         internal static readonly string[] HighCommercialStyles =
             { "Tháp văn phòng kính", "Tháp trên khối đế", "Tháp khách sạn", "Tháp có cầu nối", "Tháp thương mại bậc thang" };
         internal static readonly string[] IndustrialStyles =
         {
-            "Trung tâm logistics", "Nhà máy mái răng cưa", "Xưởng bồn hóa chất", "Xưởng silo",
+            "Trung tâm logistics", "Nhà máy mái dốc", "Xưởng bồn hóa chất", "Xưởng silo",
             "Xưởng đúc", "Xưởng công nghệ sạch", "Xưởng gỗ", "Kho lạnh", "Bãi container", "Nhà máy in"
         };
         public const string AudioSettings = "Âm lượng";

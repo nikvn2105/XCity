@@ -4,7 +4,7 @@ namespace XCity
 {
     internal enum ZonedIndustrialStyle
     {
-        LogisticsHub, SawtoothPlant, ChemicalTankFarm, BulkSilosMill, HeavyFoundry, CleanTechFab,
+        LogisticsHub, PitchedRoofPlant, ChemicalTankFarm, BulkSilosMill, HeavyFoundry, CleanTechFab,
         TimberWorkshop, ColdStore, ContainerYard, Printworks
     }
 
@@ -132,9 +132,10 @@ namespace XCity
         {
             switch (style)
             {
-                case 0: // Individual roof lines for a terrace of three houses.
-                    for (int i = -1; i <= 1; i++)
-                        l.Hall(i * 1.05f, -.13f, 1.0f, 2.45f, (i == 0 ? .86f : .74f) * h, .34f, 3);
+                case 0: // One roof over the terrace, with pilasters marking the three fronts.
+                    l.Hall(0, -.13f, 3.10f, 2.45f, h * .82f, .34f, 3);
+                    l.Trim(-.52f, 1.10f, .09f, .13f, 0, h * .82f);
+                    l.Trim(.52f, 1.10f, .09f, .13f, 0, h * .82f);
                     break;
                 case 1: // Apartment with an outside stair and landings.
                     l.Block(-.33f, -.38f, 2.34f, 2.55f, 0, h * .91f, 4);
@@ -183,7 +184,7 @@ namespace XCity
                     break;
                 case 4: // Slender roof lantern above a gabled crown.
                     l.Hall(0, -.20f, 2.21f, 2.82f, h * .85f, h * .13f, 6);
-                    l.Trim(0, -.40f, .75f, .86f, h * .92f, h * .12f);
+                    l.Trim(0, -.40f, .75f, .86f, h * .85f, h * .19f);
                     break;
             }
         }
@@ -194,7 +195,7 @@ namespace XCity
             {
                 case 0:
                     l.Hall(0, -.52f, 2.86f, 1.86f, h * .78f, .32f, 2);
-                    l.Awning(0, .44f, 2.72f, h * .34f, .79f);
+                    l.Awning(0, .40f, 2.72f, h * .34f, .83f);
                     break;
                 case 1: // Cafe with a wing and outdoor tables.
                     l.Block(-.38f, -.44f, 2.0f, 1.92f, 0, h * .82f, 2);
@@ -212,9 +213,9 @@ namespace XCity
                     l.StoreSign(-.50f, 1.31f, 1.55f, h * .71f);
                     break;
                 case 4:
-                    l.Hall(-.64f, -.28f, 1.60f, 2.25f, h * .62f, .28f, 1);
-                    l.Hall(.64f, -.25f, .90f, 1.94f, h * .70f, .28f, 2);
-                    l.Awning(-.28f, .87f, 2.49f, h * .34f, .56f);
+                    l.Hall(-.18f, -.28f, 2.56f, 2.25f, h * .70f, .36f, 2);
+                    l.Trim(.23f, .85f, .09f, .16f, 0, h * .70f);
+                    l.Awning(-.18f, .83f, 2.49f, h * .34f, .60f);
                     break;
             }
         }
@@ -260,10 +261,8 @@ namespace XCity
                     l.Trim(0, .57f, 3.32f, .67f, h * .55f, .15f);
                     l.Shutters(3, .49f);
                     break;
-                case ZonedIndustrialStyle.SawtoothPlant:
-                    l.Block(0, -.19f, 3.02f, 2.74f, 0, h * .68f, 2);
-                    for (int i = -1; i <= 1; i++)
-                        l.ShedRoof(i * .91f, -.19f, .91f, 2.74f, h * .68f, h * .27f);
+                case ZonedIndustrialStyle.PitchedRoofPlant:
+                    l.Hall(0, -.19f, 3.02f, 2.74f, h * .68f, h * .27f, 2);
                     break;
                 case ZonedIndustrialStyle.ChemicalTankFarm:
                     l.Tank(-.89f, -.53f, .63f, h * .60f);
@@ -452,23 +451,6 @@ namespace XCity
                 for (int i = -2; i <= 2; i++)
                     _mesh.AddBox(new Vector3(x + i * width * .14f, Slab + y + .19f, z + .065f),
                         new Vector3(width * .095f, i % 2 == 0 ? .16f : .12f, .018f), _p.Wall, _p.Wall);
-            }
-
-            internal void ShedRoof(float x, float z, float width, float depth, float y, float rise)
-            {
-                float a = x - width * .5f, b = x + width * .5f;
-                float near = z + depth * .5f, far = z - depth * .5f;
-                y += Slab;
-                var lowFront = new Vector3(a, y, near);
-                var lowBack = new Vector3(a, y, far);
-                var highFront = new Vector3(b, y + rise, near);
-                var highBack = new Vector3(b, y + rise, far);
-                var baseFront = new Vector3(b, y, near);
-                var baseBack = new Vector3(b, y, far);
-                _mesh.AddQuad(lowFront, highFront, highBack, lowBack, Vector3.up, _p.Roof, BuildingSurface.Roof);
-                _mesh.AddQuad(highFront, baseFront, baseBack, highBack, Vector3.right, _p.Glass, BuildingSurface.Glazing);
-                _mesh.AddTriangle(lowFront, baseFront, highFront, Vector3.forward, _p.Wall);
-                _mesh.AddTriangle(lowBack, highBack, baseBack, Vector3.back, _p.Wall);
             }
 
             internal void Tank(float x, float z, float radius, float height)
