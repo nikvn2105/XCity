@@ -18,7 +18,8 @@ namespace XCity
 
         internal static int WithZoneLotBonus(int amount) => amount + amount * ZoneLotBonusPercent / 100;
 
-        internal static Density ZoneLotDensity(CityCell cell) => cell.Type == CellType.Industrial
+        internal static Density ZoneLotDensity(CityCell cell) => cell.IsPlannedZone ? (Density)(cell.PlannedZoneDensity - 1) :
+            cell.Type == CellType.Industrial
             ? cell.Height >= 3.27f ? Density.High : cell.Height >= 2.73f ? Density.Medium : Density.Low
             : BuildingStyleCatalog.DensityFor(cell);
 
@@ -34,7 +35,7 @@ namespace XCity
         };
 
         private static bool IsZoneLotCandidate(CityCell cell) =>
-            BuildingStyleCatalog.Applies(cell) && !cell.HasBuildingLot &&
+            BuildingStyleCatalog.Applies(cell) && !cell.HasBuildingLot && !cell.IsPlannedZone &&
             cell.Level == ZoneMaxLevel(cell.Type, ZoneLotDensity(cell));
 
         private void TrackZoneLotCandidate(int x, int z, CityCell previous, CityCell current)
@@ -173,7 +174,7 @@ namespace XCity
         }
 
         private static bool IsValidZoneLot(CityCell cell, int version) =>
-            version >= ZoneLotSchemaVersion && cell.Level > 0 && cell.LotWidth == cell.LotDepth &&
+            version >= ZoneLotSchemaVersion && (cell.Level > 0 || cell.IsPlannedZone) && cell.LotWidth == cell.LotDepth &&
             IsZoneLotSize(cell.Type, ZoneLotDensity(cell), cell.LotWidth);
 
         private int LotUtilityNetwork(int x, int z, int preferred, int[] capacity)

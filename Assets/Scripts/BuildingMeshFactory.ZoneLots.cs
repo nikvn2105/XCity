@@ -10,6 +10,47 @@ namespace XCity
             cell.Style is >= 1 and <= ZoneLotStyleCount ? cell.Style - 1 :
                 (int)(Hash(x, z, 1741 + cell.LotWidth * 13 + (int)cell.Type * 59) % ZoneLotStyleCount);
 
+        internal static void BuildPlannedPlot(MeshBuilder mesh, CityCell cell, int facing, Vector3 center, float span, bool detail)
+        {
+            mesh.SetFrame(center + Vector3.up * CityChunkRenderer.BuildingBase, facing);
+            Color32 tint = cell.Type switch
+            {
+                CellType.Residential => new Color32(116, 148, 97, 255),
+                CellType.Commercial => new Color32(117, 148, 163, 255),
+                _ => new Color32(169, 145, 91, 255)
+            };
+            float edge = span * .45f;
+            mesh.AddFlatQuad(-edge, -edge, edge, edge, .025f, tint);
+            if (cell.ZoneConstruction > 0)
+            {
+                var concrete = new Color32(174, 167, 155, 255);
+                var gravel = new Color32(139, 127, 108, 255);
+                var crane = new Color32(220, 168, 44, 255);
+                float progress = cell.ZoneConstruction / (float)CitySimulation.ZoneConstructionDuration;
+                float height = CitySimulation.PlannedZoneTarget(cell).Height * (.18f + .6f * progress);
+                mesh.AddFlatQuad(-edge, -edge, edge, edge, .045f, gravel);
+                mesh.AddSimpleBox(new Vector3(0, height * .5f, -.05f * span),
+                    new Vector3(span * .53f, height, span * .48f), concrete, gravel);
+                if (detail)
+                {
+                    float post = span * .32f;
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        mesh.AddBox(new Vector3(side * post, height * .5f, -span * .28f),
+                            new Vector3(.15f, height + .45f, .15f), concrete, concrete);
+                        mesh.AddBox(new Vector3(side * post, height * .5f, span * .18f),
+                            new Vector3(.15f, height + .45f, .15f), concrete, concrete);
+                    }
+                    float mast = height + 1.4f;
+                    mesh.AddBox(new Vector3(-post, mast * .5f, -post),
+                        new Vector3(.23f, mast, .23f), crane, crane);
+                    mesh.AddBox(new Vector3(-post * .35f, mast, -post),
+                        new Vector3(span * .64f, .18f, .18f), crane, crane);
+                }
+            }
+            mesh.SetFrame(Vector3.zero, 0);
+        }
+
         internal static void BuildZoneLot(MeshBuilder mesh, CityCell cell, int style, Vector3 center, float cellSize, bool detail)
         {
             mesh.SetFrame(center + Vector3.up * CityChunkRenderer.BuildingBase, cell.LotTurns);

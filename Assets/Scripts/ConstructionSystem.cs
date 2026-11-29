@@ -98,7 +98,8 @@ namespace XCity
             _knownTypes[x, z] = cell.Type;
             _knownLevels[x, z] = cell.Level;
 
-            bool built = (IsZone(cell.Type) && cell.Level > 0 && (cell.Type != prevType || cell.Level > prevLevel)) ||
+            bool plannedCompletion = cell.IsPlannedZone && prevLevel == 0;
+            bool built = (IsZone(cell.Type) && !plannedCompletion && cell.Level > 0 && (cell.Type != prevType || cell.Level > prevLevel)) ||
                          (cell.Type == CellType.PowerPlant && prevType != CellType.PowerPlant);
 
             if (built)

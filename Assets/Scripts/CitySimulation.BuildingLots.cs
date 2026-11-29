@@ -176,7 +176,7 @@ namespace XCity
             if (!cell.HasBuildingLot) return FirstAccessRoad(x, z, Roads.GetAccess(x, z));
             BuildingLot lot = GetBuildingLot(x, z);
             int road = FirstLotRoad(lot, BuildingFronts[cell.LotTurns], network);
-            return road >= 0 ? road : FirstLotRoad(lot, network: network);
+            return road >= 0 || cell.IsPlannedZone ? road : FirstLotRoad(lot, network: network);
         }
 
         internal bool TryBuildLot(int x, int z, CellType type, BuildingModel model, BuildingFootprint size, byte style = 0,

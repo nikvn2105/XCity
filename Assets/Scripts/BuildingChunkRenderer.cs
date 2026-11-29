@@ -194,7 +194,7 @@ namespace XCity
                     _isUnderConstruction != null && _isUnderConstruction(x, z)) continue;
 
                 CityCell cell = _city.GetCell(x, z);
-                bool waiting = IsZone(cell.Type) && cell.Level == 0 &&
+                bool waiting = !cell.IsPlannedZone && IsZone(cell.Type) && cell.Level == 0 &&
                                _city.GetZoneStatus(x, z) == ZoneStatus.WaitingForDevelopment;
                 if (waiting != _waitingRendered[x, z]) AddChunk(x, z);
             }
@@ -296,6 +296,12 @@ namespace XCity
 
                     CityCell cell = _city.GetCell(x, z);
                     if (cell.IsBuildingPart) continue;
+                    if (cell.IsPlannedZone && cell.Level == 0)
+                    {
+                        _waitingRendered[x, z] = false;
+                        AppendPlannedPlot(meshBuilder, x, z, cell, startX, startZ, full);
+                        continue;
+                    }
                     if (cell.Level > 0)
                     {
                         _waitingRendered[x, z] = false;
@@ -492,6 +498,8 @@ namespace XCity
                 for (int z = startZ; z < endZ; z++)
                 {
                     CityCell cell = _city.GetCell(x, z);
+                    if (cell.IsPlannedZone && cell.Level == 0)
+                        AppendPlannedPlot(_farBuilder, x, z, cell, originX, originZ, false);
                     if (cell.Level <= 0) continue;
                     if (cell.Model == BuildingModel.RailStation && cell.RailStationFacing != RoadConnections.None)
                     {
@@ -555,6 +563,14 @@ namespace XCity
             CellType.CivicService => (new Color32(189, 191, 177, 255), new Color32(97, 121, 132, 255), 3.06f),
             _ => (new Color32(159, 154, 141, 255), new Color32(84, 90, 93, 255), 3.02f)
         };
+
+        private void AppendPlannedPlot(MeshBuilder mesh, int x, int z, CityCell cell, int originX, int originZ, bool detail)
+        {
+            BuildingLot lot = _city.GetBuildingLot(x, z);
+            var center = LotCenter(lot, originX, originZ);
+            if (cell.HasBuildingLot) AddLotFoundation(mesh, lot, center);
+            BuildingMeshFactory.BuildPlannedPlot(mesh, cell, PickQuarterTurns(_city, x, z), center, lot.Width * _cellSize, detail);
+        }
 
         private Vector3 LotCenter(BuildingLot lot, int originX, int originZ) => new Vector3(
             (lot.MinX - originX + lot.Width * 0.5f) * _cellSize, lot.SurfaceTop(),

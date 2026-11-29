@@ -412,7 +412,7 @@ namespace XCity
                 CollectCargo(lot, cell, road);
                 if (count == 0 || road < 0) return;
 
-                if (!IsZoneLot(cell))
+                if (!IsZoneLot(cell) || cell.IsPlannedZone)
                 {
                     CollectCommutes(lot, lot, road, count, home, cell.Type == CellType.Commercial && _city.HasParking(x, z));
                     return;

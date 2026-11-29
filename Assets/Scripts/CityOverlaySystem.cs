@@ -250,7 +250,7 @@ namespace XCity
                     if (status == ZoneStatus.NotZoned) return false;
                     color = status switch
                     {
-                        ZoneStatus.Developed or ZoneStatus.WaitingForDevelopment => new Color32(58, 206, 108, 255),
+                        ZoneStatus.Developed or ZoneStatus.WaitingForDevelopment or ZoneStatus.UnderConstruction or ZoneStatus.NeedsWater => new Color32(58, 206, 108, 255),
                         ZoneStatus.NeedsPower or ZoneStatus.DevelopedWithoutPower => new Color32(236, 56, 86, 0),
                         _ => new Color32(240, 146, 44, 255)
                     };
