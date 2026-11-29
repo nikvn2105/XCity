@@ -21,6 +21,7 @@ namespace XCity
         private readonly RoadConnections[,] _oneWayExits;
         private readonly int _size;
         private readonly bool[,] _avenues;
+        private readonly HashSet<int> _pedestrianRoads = new HashSet<int>();
         private readonly Func<int, int, RoadConnections> _getTwin;
         private int[,] _twinVersion;
         private RoadConnections[,] _twins;
@@ -39,6 +40,7 @@ namespace XCity
         }
 
         public int Version { get; private set; }
+        internal bool HasPedestrianRoads => _pedestrianRoads.Count != 0;
         internal int TopologyVersion { get; private set; }
 
         internal void InvalidateAvenuePairing()
@@ -232,6 +234,8 @@ namespace XCity
             if ((GetConnections(x, z) & link) == 0) return false;
             if (link != median) return true;
             var (dx, dz) = Offset(link);
+            if (IsPedestrianRoad(x, z))
+                return CanPedestrianCross(x, z) || CanPedestrianCross(x + dx, z + dz);
             return (CanPedestrianCross(x, z) && CanPedestrianCross(x + dx, z + dz)) ||
                 IsJunction(x, z) || IsJunction(x + dx, z + dz);
         }
@@ -245,6 +249,8 @@ namespace XCity
             if (here == RoadEditRules.Solid || there == RoadEditRules.Solid) return RoadEditRules.Solid;
             return here | there;
         }
+
+        private bool IsPedestrianRoad(int x, int z) => _pedestrianRoads.Contains(x * _size + z);
 
         internal bool IsAvenueCrossing(int x, int z)
         {
@@ -260,6 +266,7 @@ namespace XCity
         {
             var median = GetAvenueMedian(x, z);
             if (median == RoadConnections.None || (_connections[x, z] & median) == 0) return false;
+            if (IsPedestrianRoad(x, z)) return true;
             var (dx, dz) = Offset(median);
             int tx = x + dx, tz = z + dz;
             return (IsAvenueEnd(x, z, median) || IsAvenueEnd(tx, tz, Opposite(median)) ||
@@ -281,13 +288,13 @@ namespace XCity
             _ => RoadConnections.None
         };
 
-        private static RoadConnections Opposite(RoadConnections bit) => bit switch
+        internal static RoadConnections Opposite(RoadConnections bit) => bit switch
         {
             RoadConnections.West => RoadConnections.East, RoadConnections.East => RoadConnections.West,
             RoadConnections.South => RoadConnections.North, _ => RoadConnections.South
         };
 
-        private static (int X, int Z) Offset(RoadConnections bit) => bit switch
+        internal static (int X, int Z) Offset(RoadConnections bit) => bit switch
         {
             RoadConnections.West => (-1, 0), RoadConnections.East => (1, 0),
             RoadConnections.South => (0, -1), _ => (0, 1)
@@ -306,10 +313,12 @@ namespace XCity
         }
 
         internal void SetRoad(int x, int z, bool present, RoadConnections directions = RoadConnections.All,
-            RoadConnections oneWayExit = RoadConnections.None, bool avenue = false)
+            RoadConnections oneWayExit = RoadConnections.None, bool avenue = false, bool pedestrian = false)
         {
             RoadConnections allowed = present ? directions : RoadConnections.None;
             RoadConnections exit = present ? oneWayExit : RoadConnections.None;
+            int key = x * _size + z;
+            bool pedestrianChanged = present && pedestrian ? _pedestrianRoads.Add(key) : _pedestrianRoads.Remove(key);
             bool avenueChanged = _avenues != null && _avenues[x, z] != avenue;
             if (avenueChanged)
             {
@@ -318,7 +327,7 @@ namespace XCity
             }
             if (_allowed[x, z] == allowed)
             {
-                if (_oneWayExits[x, z] != exit || avenueChanged)
+                if (_oneWayExits[x, z] != exit || avenueChanged || pedestrianChanged)
                 {
                     _oneWayExits[x, z] = exit;
                     InvalidateAvenuePairing();

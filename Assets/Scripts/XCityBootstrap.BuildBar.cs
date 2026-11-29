@@ -106,7 +106,7 @@ namespace XCity
             switch (option.Tool)
             {
                 case BuildTool.Pan: return option.Name == UiText.View ? UiIcon.Pointer : UiIcon.Close;
-                case BuildTool.Road:
+                case BuildTool.Road: return option.RoadType == RoadType.Pedestrian ? UiIcon.People : UiIcon.Road;
                 case BuildTool.Bridge: return UiIcon.Road;
                 case BuildTool.District: return UiIcon.Map;
                 case BuildTool.RoadEdit:
@@ -152,7 +152,7 @@ namespace XCity
                 Category(UiText.View, UiIcon.Pointer, UiTheme.TextSoft, new BuildOption(UiText.View, BuildTool.Pan)),
                 Category(UiText.Road, UiIcon.Road, UiTheme.RoadGray,
                     RoadOption(RoadType.Street), RoadOption(RoadType.Avenue),
-                    RoadOption(RoadType.OneWay), RoadOption(RoadType.Boulevard),
+                    RoadOption(RoadType.OneWay), RoadOption(RoadType.Boulevard), RoadOption(RoadType.Pedestrian),
                     new BuildOption(UiText.Bridge, BuildTool.Bridge),
                     new BuildOption(UiText.TrafficLight, BuildTool.TrafficLight),
                     new BuildOption(UiText.RoadEdit, BuildTool.RoadEdit)),

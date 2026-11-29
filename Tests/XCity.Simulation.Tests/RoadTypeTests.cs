@@ -13,17 +13,146 @@ namespace XCity.Tests
         [InlineData(RoadType.Avenue, 250, 4, 20)]
         [InlineData(RoadType.OneWay, 100, 2, 15)]
         [InlineData(RoadType.Boulevard, 200, 3, 10)]
+        [InlineData(RoadType.Pedestrian, 220, 3, 10)]
         public void Roads_ChargePriceAndUpkeep(RoadType type, int price, int upkeep, int capacity)
         {
             var (x, z) = Inland();
             var city = new CitySimulation();
             int before = city.Money;
             Assert.True(city.TryBuildRoad(new[] { (x, z), (x + 1, z) }, type));
-            int tiles = type == RoadType.Avenue ? 4 : 2;
+            int tiles = RoadCatalog.IsPaired(type) ? 4 : 2;
             Assert.Equal(before - price * tiles, city.Money);
             Assert.Equal(capacity * tiles, city.RoadCapacityAt(x, z));
             city.Tick();
             Assert.Equal(upkeep * tiles, city.LastBudget.Roads);
+        }
+
+        [Fact]
+        public void PedestrianStreetBuildsBothHalvesOnASlopeAndUndoRestoresBoth()
+        {
+            var (x, z) = Inland();
+            var city = new CitySimulation();
+            try
+            {
+                Assert.True(city.TryTerraform(new[] { (x, z + 2) }, TerrainTool.Raise));
+                Assert.True(WorldTerrain.IsSlope(x, z + 1));
+                int money = city.Money;
+                Assert.False(city.TryBuildRoad(new[] { (x, z) }, RoadType.Pedestrian));
+                Assert.True(city.TryBuildRoad(new[] { (x, z), (x, z + 1) }, RoadType.Pedestrian));
+                Assert.Equal(RoadConnections.East, city.AvenueTwin(x, z + 1));
+                Assert.Equal(RoadConnections.West, city.AvenueTwin(x + 1, z + 1));
+                Assert.Equal(money - 4 * 220, city.Money);
+                Assert.True(city.TryUndoBuild());
+                Assert.Empty(city.OccupiedIndices);
+                Assert.Equal(money, city.Money);
+            }
+            finally { WorldTerrain.Use(MapSpec.Classic); }
+        }
+
+        [Fact]
+        public void PedestrianStreetConvertsAvenueOneWholePairAtATimeFromEitherHalf()
+        {
+            var (x, z) = Inland();
+            var city = BuildAvenue(x, z);
+            var middle = new[] { (x + 1, z + 2) };
+            int money = city.Money;
+            Assert.True(city.TryBuildRoad(middle, RoadType.Pedestrian));
+            Assert.Equal(RoadType.Pedestrian, city.GetCell(x, z + 2).RoadType);
+            Assert.Equal(RoadType.Pedestrian, city.GetCell(x + 1, z + 2).RoadType);
+            Assert.Equal(RoadType.Avenue, city.GetCell(x, z + 3).RoadType);
+            Assert.Equal(money, city.Money);
+
+            Assert.False(city.TryBuildRoad(middle, RoadType.Street));
+            Assert.True(city.TryBuildRoad(middle, RoadType.Avenue));
+            Assert.Equal(money - 2 * 30, city.Money);
+            Assert.Equal(RoadType.Avenue, city.GetCell(x, z + 2).RoadType);
+            Assert.Equal(RoadType.Avenue, city.GetCell(x + 1, z + 2).RoadType);
+
+            Assert.True(city.TryUndoBuild());
+            Assert.Equal(RoadType.Pedestrian, city.GetCell(x, z + 2).RoadType);
+            Assert.Equal(RoadType.Pedestrian, city.GetCell(x + 1, z + 2).RoadType);
+        }
+
+        [Fact]
+        public void PedestrianStreetExtendsFromTheOtherHalfWithoutAddingAThirdRow()
+        {
+            var (x, z) = Inland();
+            var city = new CitySimulation();
+            Assert.True(city.TryBuildRoad(new[] { (x, z), (x, z + 1) }, RoadType.Pedestrian));
+            Assert.True(city.TryBuildRoad(new[] { (x + 1, z + 1), (x + 1, z + 2), (x + 1, z + 3) },
+                RoadType.Pedestrian));
+            Assert.Equal(8, city.OccupiedIndices.Count());
+            Assert.Equal(RoadConnections.East, city.AvenueTwin(x, z + 3));
+            Assert.Equal(RoadConnections.West, city.AvenueTwin(x + 1, z + 3));
+        }
+
+        [Fact]
+        public void PedestrianStreetKeepsRightHandTravelAllowsUTurnsAndSupportsTransitAndRoadEdits()
+        {
+            var (x, z) = Inland();
+            var city = new CitySimulation();
+            Assert.True(city.TryBuildRoad(Enumerable.Range(0, 6).Select(i => (x, z + i)), RoadType.Pedestrian));
+            Assert.Equal(RoadConnections.South | RoadConnections.East, city.Roads.GetVehicleExits(x, z + 2));
+            Assert.Equal(RoadConnections.North | RoadConnections.West, city.Roads.GetVehicleExits(x + 1, z + 2));
+            var route = new List<int>();
+            Assert.True(city.Roads.TryFindPath(x + 1, z + 1, x, z + 1, route));
+            Assert.Equal(new[] { 0 }, route);
+            Assert.True(city.TrySetRoadEdit(x, z + 1, RoadEditRules.Crosswalk));
+            Assert.True(city.HasCrosswalk(x, z + 1));
+            Assert.True(city.Roads.CanWalkBetween(x + 1, z + 1, 0));
+            Assert.True(city.TrySetCell(x - 1, z + 3, CellType.Road));
+            Assert.True(city.TryToggleTrafficLight(x, z + 3));
+            Assert.Equal(city.TrafficLightAnchor(x, z + 3), city.TrafficLightAnchor(x + 1, z + 3));
+
+            Assert.True(city.TrySetCell(x + 2, z + 1, CellType.CivicService, BuildingModel.BusStop));
+            Assert.True(city.TrySetCell(x + 2, z + 4, CellType.CivicService, BuildingModel.BusStop));
+            Assert.True(city.TryCreateBusRoute(new[] { CitySimulation.CellIndex(x + 2, z + 1),
+                CitySimulation.CellIndex(x + 2, z + 4) }));
+            Assert.Contains(CitySimulation.CellIndex(x + 1, z + 2), Assert.Single(city.BusRoutes).Path.Roads);
+        }
+
+        [Fact]
+        public void PedestrianStreetImprovesHomesAndShopsOnlyAndRoundTrips()
+        {
+            var (x, z) = Inland();
+            var city = new CitySimulation();
+            Assert.True(city.TrySetCell(x - 1, z, CellType.Residential));
+            Assert.True(city.TrySetCell(x + 2, z, CellType.Commercial));
+            Assert.True(city.TrySetCell(x - 1, z + 1, CellType.Industrial));
+            var lots = new[] { (x - 1, z), (x + 2, z), (x - 1, z + 1) };
+            var happiness = lots.Select(p => city.GetHappiness(p.Item1, p.Item2)).ToArray();
+            var values = lots.Select(p => city.GetLandValue(p.Item1, p.Item2)).ToArray();
+            var oldSave = city.CreateSnapshot();
+            oldSave.schemaVersion = 24;
+            Assert.True(CitySimulation.TryRestore(oldSave, out _));
+
+            Assert.True(city.TryBuildRoad(new[] { (x, z), (x, z + 1) }, RoadType.Pedestrian));
+            var options = new JsonSerializerOptions { IncludeFields = true };
+            var snapshot = JsonSerializer.Deserialize<CitySnapshot>(JsonSerializer.Serialize(city.CreateSnapshot(), options), options);
+            Assert.Equal(25, snapshot.schemaVersion);
+            Assert.True(CitySimulation.TryRestore(snapshot, out var loaded));
+            Assert.Equal(RoadConnections.East, loaded.AvenueTwin(x, z));
+            Assert.Equal(RoadType.Pedestrian, loaded.GetCell(x + 1, z).RoadType);
+            for (int i = 0; i < lots.Length; i++)
+            {
+                var (lx, lz) = lots[i];
+                Assert.Equal(happiness[i] + (i == 2 ? 0 : 5), loaded.GetHappiness(lx, lz));
+                Assert.Equal(values[i] + (i == 2 ? 0 : 8), loaded.GetLandValue(lx, lz));
+            }
+        }
+
+        [Fact]
+        public void PedestrianCurveKeepsOneTileWidthAfterReload()
+        {
+            var (x, z) = Inland();
+            var city = new CitySimulation();
+            var segment = new RoadSegment(x + 0.5f, z + 0.5f, x + 0.5f, z + 2.5f, x + 2.5f, z + 2.5f,
+                RoadType.Pedestrian);
+            Assert.True(city.TryBuildSegment(segment, out _));
+            Assert.Equal(CitySimulation.RasterizeSegment(segment).Distinct().Count(), city.OccupiedIndices.Count());
+            Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out var restored));
+            Assert.Equal(RoadType.Pedestrian, Assert.Single(restored.RoadSegments).Value.type);
+            Assert.Equal(RoadConnections.None, restored.AvenueTwin(x, z));
         }
 
         [Theory]

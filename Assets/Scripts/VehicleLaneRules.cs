@@ -6,11 +6,11 @@ namespace XCity
     {
         internal const float BusTurnEntry = 0.22f;
         internal const float BusTurnExit = 0.78f;
-        internal const float BusBayCurb = 0.434f;
-        internal const float BusBayParkingOffset = 0.318f;
+        internal const float BusBayCurb = 0.447f;
+        internal const float BusBayParkingOffset = 0.313f;
         internal const float BusBayPassingOffset = 0.065f;
         internal const float BusBayTaperStart = 0.08f;
-        internal const float BusBayFullStart = 0.15f;
+        internal const float BusBayFullStart = 0.14f;
 
         internal static bool IsBusBayOnRight(RoadConnections side, int heading) =>
             side == (RoadConnections)(1 << RightOf(heading));
@@ -18,6 +18,17 @@ namespace XCity
         internal static float BusBayDepthAt(float progress) =>
             Math.Max(0f, Math.Min(1f, (Math.Min(progress, 1f - progress) - BusBayTaperStart) /
                 (BusBayFullStart - BusBayTaperStart)));
+
+        internal static (float Offset, float Slope) BusBayLane(float t, float entry, float exit, bool parking)
+        {
+            float edge = t < 0.5f ? entry : exit;
+            float target = parking ? BusBayParkingOffset : BusBayPassingOffset;
+            float direction = t < 0.5f ? 1f : -1f;
+            float ramp = Math.Max(0f, Math.Min(1f, 2f * Math.Min(t, 1f - t)));
+            float change = target - edge;
+            return (edge + change * ramp * ramp * (3f - 2f * ramp),
+                change * 12f * direction * ramp * (1f - ramp));
+        }
 
         internal static bool BlocksLaneWhileBoarding(bool parkedInBay) => !parkedInBay;
 

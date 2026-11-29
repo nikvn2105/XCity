@@ -17,6 +17,22 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void BusBayLaneMatchesPedestrianBoundaryAndCentersTheNewBusAtTheStop()
+        {
+            const float pedestrianOffset = -0.25f;
+            float typical = VehicleLaneRules.BusBayPassingOffset;
+            Assert.Equal(pedestrianOffset, VehicleLaneRules.BusBayLane(0f, pedestrianOffset, typical, true).Offset);
+            Assert.Equal(typical, VehicleLaneRules.BusBayLane(1f, pedestrianOffset, typical, true).Offset);
+            var (parked, slope) = VehicleLaneRules.BusBayLane(0.5f, pedestrianOffset, typical, true);
+            Assert.Equal(0f, slope);
+            Assert.Equal(typical, VehicleLaneRules.BusBayLane(0.5f, pedestrianOffset, typical, false).Offset, 5);
+            // The low-floor bus mirrors reach 0.525 m from the center, and the bumper reaches 1.43 m forward.
+            Assert.True(parked * 4f + 0.525f < VehicleLaneRules.BusBayCurb * 4f);
+            Assert.True(parked * 4f - 0.525f > typical * 4f + 0.45f);
+            Assert.True((0.5f - VehicleLaneRules.BusBayFullStart) * 4f >= 1.43f);
+        }
+
+        [Fact]
         public void Bend_ReversePathsDoNotCrossInsideTheSameTile()
         {
             Assert.False(VehicleLaneRules.BlocksAcrossCell(N, S, W, 0.35f, 0.35f));

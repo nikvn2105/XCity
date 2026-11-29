@@ -5,33 +5,51 @@ namespace XCity
 {
     public sealed partial class CitySimulation
     {
-        private bool TryBuildWideAvenue(IEnumerable<(int X, int Z)> path)
+        private bool TryBuildWideRoad(IEnumerable<(int X, int Z)> path, RoadType type)
         {
             var footprint = new HashSet<(int X, int Z)>();
-            if (!GetAvenueFootprint(path, footprint) || IsBankrupt) return false;
+            if (!GetAvenueFootprint(path, footprint, out RoadConnections firstAxis, type) || IsBankrupt) return false;
+
+            int minX = GridSize, maxX = -1, minZ = GridSize, maxZ = -1;
             int cost = 0;
             foreach (var (x, z) in footprint)
             {
-                if (!TryQuoteAvenueTile(x, z, out int tileCost)) return false;
+                if (!TryQuoteAvenueTile(x, z, out int tileCost, type, footprint)) return false;
+                minX = Math.Min(minX, x); maxX = Math.Max(maxX, x);
+                minZ = Math.Min(minZ, z); maxZ = Math.Max(maxZ, z);
                 cost += tileCost;
             }
             if (cost > Money) return false;
-            return TryBuildSingleWidthRoad(footprint, RoadType.Avenue);
+            RoadConnections axis = RoadConnections.None;
+            if (type == RoadType.Pedestrian)
+                axis = firstAxis == BridgeAlongX && maxZ - minZ == 1 ? BridgeAlongX :
+                    firstAxis == BridgeAlongZ && maxX - minX == 1 ? BridgeAlongZ : RoadConnections.None;
+            return TryBuildSingleWidthRoad(footprint, type, axis, axis == BridgeAlongX ? minZ : minX);
         }
 
-        internal bool GetAvenueFootprint(IEnumerable<(int X, int Z)> path, HashSet<(int X, int Z)> footprint)
+        internal bool GetAvenueFootprint(IEnumerable<(int X, int Z)> path, HashSet<(int X, int Z)> footprint,
+            RoadType type = RoadType.Avenue) => GetAvenueFootprint(path, footprint, out _, type);
+
+        private bool GetAvenueFootprint(IEnumerable<(int X, int Z)> path, HashSet<(int X, int Z)> footprint,
+            out RoadConnections firstAxis, RoadType type)
         {
+            firstAxis = RoadConnections.None;
             footprint.Clear();
             using var points = path.GetEnumerator();
             if (!points.MoveNext() || !IsInBounds(points.Current.X, points.Current.Z)) return false;
             var previous = points.Current;
             footprint.Add(previous);
-            RoadConnections previousAxis = AvenueSeam(previous.X, previous.Z) switch
+            bool includesPedestrian = type == RoadType.Pedestrian ||
+                _cells[previous.X, previous.Z].RoadType == RoadType.Pedestrian;
+            RoadConnections startSeam = includesPedestrian
+                ? AvenueTwin(previous.X, previous.Z) : AvenueSeam(previous.X, previous.Z);
+            RoadConnections previousAxis = startSeam switch
             {
                 RoadConnections.North => BridgeAlongX,
                 RoadConnections.East => BridgeAlongZ,
                 _ => RoadConnections.None
             };
+            int side = 1;
             while (points.MoveNext())
             {
                 var next = points.Current;
@@ -40,7 +58,17 @@ namespace XCity
                 int dx = next.X - previous.X, dz = next.Z - previous.Z;
                 if (Math.Abs(dx) + Math.Abs(dz) != 1) return false;
                 RoadConnections axis = dx == 0 ? BridgeAlongZ : BridgeAlongX;
-                int sideX = dx == 0 ? 1 : 0, sideZ = dx == 0 ? 0 : 1;
+                if (firstAxis == RoadConnections.None) firstAxis = axis;
+                if (axis != previousAxis) side = 1;
+                if (includesPedestrian)
+                {
+                    RoadConnections twin = AvenueTwin(previous.X, previous.Z);
+                    if (dx == 0 && twin is (RoadConnections.West or RoadConnections.East))
+                        side = twin == RoadConnections.West ? -1 : 1;
+                    if (dz == 0 && twin is (RoadConnections.South or RoadConnections.North))
+                        side = twin == RoadConnections.South ? -1 : 1;
+                }
+                int sideX = dx == 0 ? side : 0, sideZ = dx == 0 ? 0 : side;
                 footprint.Add(next);
                 footprint.Add((previous.X + sideX, previous.Z + sideZ));
                 footprint.Add((next.X + sideX, next.Z + sideZ));
@@ -49,18 +77,38 @@ namespace XCity
                 previous = next;
                 previousAxis = axis;
             }
+            if (firstAxis == RoadConnections.None && includesPedestrian)
+            {
+                if (startSeam == RoadConnections.None) return false;
+                var (dx, dz) = RoadGraph.Offset(startSeam);
+                footprint.Add((previous.X + dx, previous.Z + dz));
+                firstAxis = dx == 0 ? BridgeAlongX : BridgeAlongZ;
+            }
             return true;
         }
 
-        internal bool TryQuoteAvenueTile(int x, int z, out int cost)
+        internal bool TryQuoteAvenueTile(int x, int z, out int cost, RoadType type = RoadType.Avenue,
+            HashSet<(int X, int Z)> footprint = null)
         {
             cost = 0;
             if (!IsInBounds(x, z) || !WorldTerrain.IsLand(x, z)) return false;
             CityCell cell = _cells[x, z];
-            // Slopes are fine (like any road); sloped tiles just draw as single avenues (IsFlatAvenue).
             if (cell.IsBridge || (cell.Type != CellType.Empty && cell.Type != CellType.Road)) return false;
-            if (cell.Type == CellType.Road && cell.RoadType == RoadType.Avenue) return true;
-            return TryQuoteCell(x, z, CellType.Road, BuildingModel.Default, out cost, out _, roadType: RoadType.Avenue);
+            if (cell.Type == CellType.Road && (type == RoadType.Pedestrian || cell.RoadType == RoadType.Pedestrian))
+            {
+                if (SegmentAt(x, z) != 0) return false;
+                if (cell.RoadType != type && RoadCatalog.IsPaired(cell.RoadType))
+                {
+                    var twin = AvenueTwin(x, z);
+                    if (twin != RoadConnections.None)
+                    {
+                        var (dx, dz) = RoadGraph.Offset(twin);
+                        if (footprint == null || !footprint.Contains((x + dx, z + dz))) return false;
+                    }
+                }
+            }
+            if (cell.Type == CellType.Road && cell.RoadType == type) return true;
+            return TryQuoteCell(x, z, CellType.Road, BuildingModel.Default, out cost, out _, roadType: type);
         }
 
         // Infer a seam from parallel neighbours so existing saves need no new fields.
@@ -78,6 +126,14 @@ namespace XCity
         /// </summary>
         internal RoadConnections AvenueTwin(int x, int z)
         {
+            if (IsInBounds(x, z) && _cells[x, z].RoadType == RoadType.Pedestrian &&
+                _cells[x, z].PedestrianTwin != RoadConnections.None)
+            {
+                var twin = _cells[x, z].PedestrianTwin;
+                var (tx, tz) = RoadGraph.Offset(twin);
+                return IsInBounds(x + tx, z + tz) && _cells[x + tx, z + tz].RoadType == RoadType.Pedestrian &&
+                    _cells[x + tx, z + tz].PedestrianTwin == RoadGraph.Opposite(twin) ? twin : RoadConnections.None;
+            }
             var (dx, dz) = BestAvenuePartner(x, z, anyGround: true);
             if (dx == 0 && dz == 0 || BestAvenuePartner(x + dx, z + dz, anyGround: true) != (-dx, -dz))
                 return RoadConnections.None;
@@ -86,10 +142,11 @@ namespace XCity
 
         private (int X, int Z) BestAvenuePartner(int x, int z, bool anyGround = false)
         {
-            bool Avenue(int ax, int az) => anyGround
-                ? IsInBounds(ax, az) && _cells[ax, az].Type == CellType.Road && _cells[ax, az].RoadType == RoadType.Avenue &&
-                    !_cells[ax, az].IsBridge && SegmentAt(ax, az) == 0
-                : IsFlatAvenue(ax, az);
+            if (!IsInBounds(x, z) || !RoadCatalog.IsPaired(_cells[x, z].RoadType)) return default;
+            RoadType type = _cells[x, z].RoadType;
+            bool Avenue(int ax, int az) => IsInBounds(ax, az) && _cells[ax, az].Type == CellType.Road &&
+                _cells[ax, az].RoadType == type && !_cells[ax, az].IsBridge && SegmentAt(ax, az) == 0 &&
+                (anyGround || !WorldTerrain.IsSlope(ax, az));
             if (!Avenue(x, z)) return default;
             int best = 0;
             (int X, int Z) partner = default;
@@ -123,8 +180,5 @@ namespace XCity
             }
         }
 
-        private bool IsFlatAvenue(int x, int z) =>
-            IsInBounds(x, z) && _cells[x, z].Type == CellType.Road && _cells[x, z].RoadType == RoadType.Avenue &&
-            !_cells[x, z].IsBridge && SegmentAt(x, z) == 0 && !WorldTerrain.IsSlope(x, z);
     }
 }

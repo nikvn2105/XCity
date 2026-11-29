@@ -13,6 +13,25 @@ namespace XCity.Tests
         private static CityCell Harbor => new CityCell { Type = CellType.CivicService, Model = BuildingModel.Harbor, Level = 1, Height = 2.4f };
 
         [Fact]
+        public void TrucksDeliverAlongTheTwoWayPedestrianStreet()
+        {
+            var (x, z) = FindLand(196, 4, 18);
+            var cells = new Dictionary<(int, int), CityCell>
+            {
+                [(x + 3, z + 2)] = Factory(),
+                [(x + 3, z + 15)] = Shop
+            };
+            var city = City(cells);
+            var path = new List<(int, int)>();
+            for (int dz = 0; dz < 18; dz++) path.Add((x + 1, z + dz));
+            Assert.True(city.TryBuildRoad(path, RoadType.Pedestrian));
+            city.Tick();
+            Assert.False(city.NeedsCargoDelivery(x + 3, z + 15));
+            Assert.Equal(1, city.GetCargoTraffic(x + 2, z + 10));
+            Assert.Equal(RoadConnections.North, city.GetCargoExits(x + 2, z + 10, out _));
+        }
+
+        [Fact]
         public void ConnectedStoresReceiveFreightAndDisconnectionCutsBothBusinessTaxes()
         {
             var (x, z) = FindLand(196, 3, 24);

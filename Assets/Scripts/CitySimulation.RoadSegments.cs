@@ -85,9 +85,24 @@ namespace XCity
             List<(int X, int Z)> cells = RasterizeSegment(segment);
             if (cells.Count < 2) return false;
             // Curves stay on land for now (bridges remain straight spans), so nothing is half-built.
+            int cost = 0;
+            bool pedestrian = segment.type == RoadType.Pedestrian;
             foreach (var (x, z) in cells)
-                if (!IsBuildable(x, z) && _cells[x, z].Type != CellType.Road) return false;
-            // shortcut: curved avenues keep a single footprint until the curve tool can quote both lanes.
+            {
+                CityCell cell = _cells[x, z];
+                if ((!IsBuildable(x, z) && cell.Type != CellType.Road) ||
+                    (cell.RoadType == RoadType.Pedestrian && (!pedestrian || AvenueTwin(x, z) != RoadConnections.None)))
+                    return false;
+                if (!pedestrian) continue;
+                if (cell.IsBridge || cell.Type is not (CellType.Empty or CellType.Road) ||
+                    cell.RoadType == RoadType.Avenue || SegmentAt(x, z) != 0) return false;
+                if (cell.Type == CellType.Road && cell.RoadType == RoadType.Pedestrian) continue;
+                if (!TryQuoteCell(x, z, CellType.Road, BuildingModel.Default, out int tileCost, out _,
+                    roadType: segment.type)) return false;
+                cost += tileCost;
+            }
+            if (cost > Money) return false;
+            // Paired road types use a single tile width in the curve tool.
             if (!TryBuildSingleWidthRoad(cells, segment.type)) return false;
             id = AttachSegment(segment, cells);
             if (id == 0) return false;
@@ -112,7 +127,7 @@ namespace XCity
             }
             _segmentCells[id] = owned;
             // Attaching a single-width spline changes whether its stored Avenue tiles may pair.
-            if (segment.type == RoadType.Avenue) Roads.InvalidateAvenuePairing();
+            if (RoadCatalog.IsPaired(segment.type)) Roads.InvalidateAvenuePairing();
             RoadSegmentChanged?.Invoke(id, segment, true);
             return id;
         }
@@ -168,7 +183,8 @@ namespace XCity
             if (snapshot.schemaVersion < 18 || snapshot.roadSegments == null) return;
             foreach (RoadSegment segment in snapshot.roadSegments)
             {
-                if (segment.type > RoadType.Boulevard) continue;
+                if (segment.type > RoadType.Pedestrian ||
+                    (snapshot.schemaVersion < 25 && segment.type == RoadType.Pedestrian)) continue;
                 List<(int X, int Z)> cells = RasterizeSegment(segment);
                 if (cells.Count >= 2) AttachSegment(segment, cells);
             }

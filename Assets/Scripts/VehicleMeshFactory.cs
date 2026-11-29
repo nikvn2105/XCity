@@ -809,7 +809,7 @@ namespace XCity
             const float wheelRadius = 0.13f;
             AddFourWheels(b, tracker, 0.40f, 0.88f, wheelRadius, 0.12f);
 
-            return Bake(b, tracker, 4.1f, wheelRadius, 2.76f, VehicleCategory.Commercial, false, false, false, default, default);
+            return Bake(b, tracker, 4.1f, wheelRadius, 2.81f, VehicleCategory.Commercial, false, false, false, default, default);
         }
 
         private static VehicleTemplate BuildSchoolBus()

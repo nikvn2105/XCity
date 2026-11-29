@@ -998,7 +998,9 @@ namespace XCity
             if (median == RoadConnections.None || vehicle.InDir != heading ||
                 (int)RoadGraph.AvenueForward(median) != 1 << heading) return false;
             Vector2Int step = Dir2D[heading], cell = vehicle.Cell;
-            return _city.SegmentAt(cell.x, cell.y) == 0 &&
+            // A pedestrian pair also has a seam, but only avenues have an inner passing lane.
+            return IsAvenue(cell) && IsAvenue(cell - step) && IsAvenue(cell + step) &&
+                _city.SegmentAt(cell.x, cell.y) == 0 &&
                 _city.Roads.GetAvenueMedian(cell.x - step.x, cell.y - step.y) == median &&
                 _city.Roads.GetAvenueMedian(cell.x + step.x, cell.y + step.y) == median;
         }
@@ -1065,7 +1067,7 @@ namespace XCity
             if (heading < 0) return;
             Vector2Int next = vehicle.Cell + Dir2D[heading];
             RoadConnections median = _city.Roads.GetAvenueMedian(next.x, next.y);
-            if ((int)RoadGraph.AvenueForward(median) != 1 << heading) return;
+            if (!IsAvenue(next) || (int)RoadGraph.AvenueForward(median) != 1 << heading) return;
 
             int turn;
             if (vehicle.BusPath != null)
@@ -1108,6 +1110,21 @@ namespace XCity
 
         private float GridLaneOffset(Vehicle vehicle, Vector2Int neighbor, int direction, bool entering)
         {
+            if (IsPedestrian(vehicle.Cell) || IsPedestrian(neighbor))
+            {
+                bool here = IsPedestrian(vehicle.Cell);
+                Vector2Int pedestrian = here ? vehicle.Cell : neighbor;
+                Vector2Int other = here ? neighbor : vehicle.Cell;
+                RoadConnections seam = _city.Roads.GetAvenueMedian(pedestrian.x, pedestrian.y);
+                if (seam != RoadConnections.None)
+                {
+                    var (dx, dz) = RoadGraph.Offset(seam);
+                    float towardSeam = Right3D[direction].x * dx + Right3D[direction].z * dz;
+                    if (towardSeam != 0f) return towardSeam * 0.25f;
+                    if (other.x == pedestrian.x + dx && other.y == pedestrian.y + dz) return 0f;
+                }
+                return _city.SegmentAt(pedestrian.x, pedestrian.y) != 0 ? 0.125f : 0.17f;
+            }
             if (_city.CanBoardInBusBay(vehicle.Cell.x, vehicle.Cell.y, direction) ||
                 _city.CanBoardInBusBay(neighbor.x, neighbor.y, direction))
                 return VehicleLaneRules.BusBayPassingOffset;
@@ -1125,6 +1142,9 @@ namespace XCity
         private bool IsAvenue(Vector2Int cell) => (uint)cell.x < CitySimulation.GridSize &&
             (uint)cell.y < CitySimulation.GridSize && _city.GetCell(cell.x, cell.y).RoadType == RoadType.Avenue;
 
+        private bool IsPedestrian(Vector2Int cell) => (uint)cell.x < CitySimulation.GridSize &&
+            (uint)cell.y < CitySimulation.GridSize && _city.GetCell(cell.x, cell.y).RoadType == RoadType.Pedestrian;
+
         private bool TryCurvedMotion(Vehicle vehicle, out CurvedRoadMotion motion)
         {
             motion = default;
@@ -1132,7 +1152,7 @@ namespace XCity
             var cell = vehicle.Cell;
             return _city.SegmentAt(cell.x, cell.y) != 0 &&
                 CurvedRoadMotion.TryCreate(_city, cell, vehicle.InDir, vehicle.OutDir,
-                    IsAvenue(cell) ? AvenueLane(vehicle) : 0.17f, LaneOffset(vehicle, cell - Dir2D[vehicle.InDir]),
+                    IsAvenue(cell) ? AvenueLane(vehicle) : IsPedestrian(cell) ? 0.125f : 0.17f, LaneOffset(vehicle, cell - Dir2D[vehicle.InDir]),
                     LaneOffset(vehicle, cell + Dir2D[vehicle.OutDir]), _cellSize, out motion);
         }
 
@@ -1161,6 +1181,8 @@ namespace XCity
             }
             ComputeCurve(vehicle, out Vector3 p0, out Vector3 p1, out Vector3 p2);
             float t = vehicle.T, u = 1f - t;
+            bool bayLane = vehicle.InDir == vehicle.OutDir &&
+                (vehicle.ParkedInBay || _city.CanBoardInBusBay(vehicle.Cell.x, vehicle.Cell.y, vehicle.InDir));
             if (IsReversingBus(vehicle))
             {
                 // A cubic enters and leaves along the lanes instead of pointing across the road at the stop.
@@ -1180,18 +1202,28 @@ namespace XCity
                 pos = p0 + forward * t + lateral * (laneT * laneT * (3f - 2f * laneT));
                 tangent = forward + lateral * (6f * laneT * (1f - laneT) * rate);
             }
+            else if (bayLane)
+            {
+                // Match the shared edge, including a mouth from a pedestrian street, and align
+                // the bus and the passing lane by the middle of the bay.
+                Vector3 forward = Dir3D[vehicle.InDir] * _cellSize;
+                Vector3 right = Right3D[vehicle.InDir] * _cellSize;
+                var center = new Vector3((vehicle.Cell.x + 0.5f) * _cellSize, p0.y,
+                    (vehicle.Cell.y + 0.5f) * _cellSize);
+                float entry = Vector3.Dot(p0 - center, right) / (_cellSize * _cellSize);
+                float exit = Vector3.Dot(p2 - center, right) / (_cellSize * _cellSize);
+                var (offset, slope) = VehicleLaneRules.BusBayLane(t, entry, exit, vehicle.PullIntoBay);
+                pos = center + forward * (t - 0.5f) + right * offset;
+                tangent = forward + right * slope;
+            }
             else
             {
                 pos = u * u * p0 + 2f * u * t * p1 + t * t * p2;
                 tangent = 2f * u * (p1 - p0) + 2f * t * (p2 - p1);
             }
-            if (vehicle.PullToCurb)
+            if (vehicle.PullToCurb && !bayLane)
             {
-                float curbShift = vehicle.PullIntoBay
-                    ? VehicleLaneRules.BusBayParkingOffset - VehicleLaneRules.BusBayPassingOffset : 0.055f;
-                // If the road is edited during boarding, keep the parked bus fixed until it can rejoin.
-                if (vehicle.PullIntoBay && !_city.CanBoardInBusBay(vehicle.Cell.x, vehicle.Cell.y, vehicle.InDir))
-                    curbShift = vehicle.ParkedInBay ? VehicleLaneRules.BusBayParkingOffset - 0.17f : 0.055f;
+                const float curbShift = 0.055f;
                 float stop = VehicleLaneRules.BusStopProgress(vehicle.InDir, vehicle.OutDir);
                 float blend = VehicleLaneRules.StreetBusCurbBlend(t, stop);
                 Vector3 curb = Right3D[vehicle.InDir] * (_cellSize * curbShift);

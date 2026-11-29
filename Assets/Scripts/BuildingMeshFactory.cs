@@ -537,7 +537,7 @@ namespace XCity
                     0.38f, seed + 39u);
         }
 
-        private static void AddParkBench(MeshBuilder b, float x, float z, Color32 stone)
+        internal static void AddParkBench(MeshBuilder b, float x, float z, Color32 stone)
         {
             var wood = new Color32(155, 108, 69, 255);
             b.AddBox(new Vector3(x, 0.22f, z), new Vector3(0.60f, 0.08f, 0.25f), wood, wood);
