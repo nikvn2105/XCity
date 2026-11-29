@@ -38,12 +38,46 @@ namespace XCity
                     AddTerrainQuad(mesh, surface, center.y, u / (float)divisions, v / (float)divisions,
                         (u + 1) / (float)divisions, (v + 1) / (float)divisions, RoadY, asphalt, false);
                 AddJunctionPaving(mesh, surface, center.y, x, z, cell);
+                if (!_infoView)
+                {
+                    AddJunctionMarkings(mesh, x, z, surface, center);
+                    AddRoadSigns(mesh, center, x, z, _cellSize * 0.5f, RoadHalfWidth(cell.RoadType));
+                }
                 return true;
             }
 
             AddSlopedGround(mesh, surface, _infoView ? GetInfoGroundColor(cell, x, z) : GetNaturalGroundColor(x, z));
             AddRoadRibbon(mesh, span, x, z, center, cell.RoadType, asphalt, scenery);
+            if (!_infoView) AddRoadSigns(mesh, center, x, z, _cellSize * 0.5f, RoadHalfWidth(cell.RoadType));
             return true;
+        }
+
+        private void AddJunctionMarkings(MeshBuilder mesh, int x, int z, TerrainPatch surface, Vector3 center)
+        {
+            int marking = _city.Roads.GetEdit(x, z) & RoadEditRules.MarkingMask;
+            if (marking == 0) return;
+            mesh.SetFrame(center, 0);
+            var links = _city.Roads.GetConnections(x, z);
+            for (int d = 0; d < 4; d++)
+            {
+                if (((int)links & (1 << d)) == 0) continue;
+                float edge = (d & 1) == 0 ? 0f : 1f;
+                if (marking == RoadEditRules.Dashed) Stripe(0f, 0.007f, 0.64f, 0.89f);
+                else
+                {
+                    Stripe(-0.018f, 0.006f, 0.55f, 1f);
+                    Stripe(0.018f, 0.006f, 0.55f, 1f);
+                }
+
+                void Stripe(float side, float width, float from, float to)
+                {
+                    float a = Mathf.Lerp(0.5f, edge, from), b = Mathf.Lerp(0.5f, edge, to);
+                    float lo = Mathf.Min(a, b), hi = Mathf.Max(a, b);
+                    float left = 0.5f + side - width, right = 0.5f + side + width;
+                    if (d < 2) AddTerrainQuad(mesh, surface, center.y, lo, left, hi, right, PaintY, LanePaint, false);
+                    else AddTerrainQuad(mesh, surface, center.y, left, lo, right, hi, PaintY, LanePaint, false);
+                }
+            }
         }
 
         private void AddJunctionPaving(MeshBuilder mesh, TerrainPatch surface, float level, int x, int z,
@@ -81,6 +115,7 @@ namespace XCity
             bool joinStart = _curves.Join(span.Previous, span.HasPrevious);
             bool joinEnd = _curves.Join(span.Next, span.HasNext);
             float length = span.End - span.Start;
+            int marking = _city.Roads.GetEdit(x, z) & RoadEditRules.MarkingMask;
             int steps = span.RibbonSteps(joinStart || joinEnd);
             Span<RoadPoint> polygon = stackalloc RoadPoint[4];
             Color32 paving = _infoView ? GetInfoGroundColor(_city.GetCell(x, z), x, z) : Paving;
@@ -94,9 +129,16 @@ namespace XCity
 
                 if (_infoView) continue;
                 bool dash = span.DashAt(i, steps);
+                if (marking == RoadEditRules.Solid)
+                {
+                    PaintStrip(polygon, a, b, -0.027f, -0.014f, PaintY, LanePaint);
+                    PaintStrip(polygon, a, b, 0.014f, 0.027f, PaintY, LanePaint);
+                }
+                else if (marking == RoadEditRules.Dashed && dash)
+                    PaintStrip(polygon, a, b, -0.010f, 0.010f, PaintY, LanePaint);
                 if (type == RoadType.Avenue)
                 {
-                    PaintStrip(polygon, a, b, -0.025f, 0.025f, PaintY + 0.012f, Curb);
+                    if (marking == 0) PaintStrip(polygon, a, b, -0.025f, 0.025f, PaintY + 0.012f, Curb);
                     if (dash)
                     {
                         PaintStrip(polygon, a, b, -0.204f, -0.186f, PaintY, Paint);
@@ -108,7 +150,7 @@ namespace XCity
                     PaintStrip(polygon, a, b, -0.269f, -0.251f, PaintY, Paint);
                     PaintStrip(polygon, a, b, 0.251f, 0.269f, PaintY, Paint);
                 }
-                else if (dash) PaintStrip(polygon, a, b, -0.010f, 0.010f, PaintY, LanePaint);
+                else if (dash && marking == 0) PaintStrip(polygon, a, b, -0.010f, 0.010f, PaintY, LanePaint);
             }
 
             if (!_infoView && type == RoadType.OneWay && length >= 0.32f)

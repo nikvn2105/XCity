@@ -101,12 +101,15 @@ namespace XCity
                 case CityOverlayMode.Garbage: return UiIcon.Recycling;
                 case CityOverlayMode.Water: return UiIcon.Water;
                 case CityOverlayMode.Traffic: return UiIcon.Road;
+                case CityOverlayMode.District: return UiIcon.Map;
             }
             switch (option.Tool)
             {
                 case BuildTool.Pan: return option.Name == UiText.View ? UiIcon.Pointer : UiIcon.Close;
                 case BuildTool.Road:
                 case BuildTool.Bridge: return UiIcon.Road;
+                case BuildTool.District: return UiIcon.Map;
+                case BuildTool.RoadEdit:
                 case BuildTool.TrafficLight:
                 case BuildTool.BusRoute: return UiIcon.Road;
                 case BuildTool.PowerPlant: return UiIcon.Bolt;
@@ -151,7 +154,8 @@ namespace XCity
                     RoadOption(RoadType.Street), RoadOption(RoadType.Avenue),
                     RoadOption(RoadType.OneWay), RoadOption(RoadType.Boulevard),
                     new BuildOption(UiText.Bridge, BuildTool.Bridge),
-                    new BuildOption(UiText.TrafficLight, BuildTool.TrafficLight)),
+                    new BuildOption(UiText.TrafficLight, BuildTool.TrafficLight),
+                    new BuildOption(UiText.RoadEdit, BuildTool.RoadEdit)),
                 Category(UiText.Residential, UiIcon.Home, UiTheme.Residential,
                     ModelOption(BuildTool.Residential, BuildingModel.RowHouse),
                     ModelOption(BuildTool.Residential, BuildingModel.Villa),
@@ -203,6 +207,7 @@ namespace XCity
                 Category(UiText.BusTransit, UiIcon.Road, UiTheme.MapTeal,
                     ModelOption(BuildTool.CivicService, BuildingModel.BusStop),
                     new BuildOption(UiText.BusRoutes, BuildTool.BusRoute)),
+                Category(UiText.District, UiIcon.Map, UiTheme.MapTeal, new BuildOption(UiText.District, BuildTool.District)),
                 new BuildCategory(UiText.Map, UiIcon.Layers, UiTheme.MapTeal, true, new[]
                 {
                     new BuildOption(UiText.Power, BuildTool.Pan, overlay: CityOverlayMode.Power),
@@ -214,6 +219,7 @@ namespace XCity
                     new BuildOption(UiText.Garbage, BuildTool.Pan, overlay: CityOverlayMode.Garbage),
                     new BuildOption(UiText.WaterSupply, BuildTool.Pan, overlay: CityOverlayMode.Water),
                     new BuildOption(UiText.Traffic, BuildTool.Pan, overlay: CityOverlayMode.Traffic),
+                    new BuildOption(UiText.District, BuildTool.Pan, overlay: CityOverlayMode.District),
                     new BuildOption(UiText.WorldMap, BuildTool.Pan, worldMap: true),
                     new BuildOption(UiText.OverlayOff, BuildTool.Pan)
                 }),
@@ -466,9 +472,10 @@ namespace XCity
         private void SetBuildBarOverlay(CityOverlayMode mode)
         {
             CancelGesture();
+            if (_activeTool == BuildTool.District && mode != CityOverlayMode.District) SelectTool(BuildTool.Pan);
             _overlays.SetMode(mode);
             _cityRenderer?.SetMapOverlay(mode);
-            Shader.SetGlobalFloat("_XCityInfoView", mode == CityOverlayMode.None || mode == CityOverlayMode.Traffic ? 0f : 1f);
+            Shader.SetGlobalFloat("_XCityInfoView", mode is CityOverlayMode.None or CityOverlayMode.Traffic or CityOverlayMode.District ? 0f : 1f);
             _audio?.PlayBuild();
             RefreshHUD();
         }
@@ -476,6 +483,8 @@ namespace XCity
         private void SelectTool(BuildTool tool)
         {
             CancelGesture();
+            CloseDistrictTool();
+            CloseRoadEdit();
             ClearRoadAnchor();
             if (tool != BuildTool.BusRoute) ClearBusDraft();
             if (tool != BuildTool.Pan) ClearFollow();
@@ -489,6 +498,7 @@ namespace XCity
             CloseBuildPicker();
             _inspectedCell = null;
             _shoreWarningUntil = 0f;
+            if (tool == BuildTool.District) OpenDistrictTool();
             RefreshHUD();
         }
 

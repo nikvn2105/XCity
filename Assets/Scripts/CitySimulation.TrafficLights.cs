@@ -19,14 +19,17 @@ namespace XCity
         internal const double Cycle = 2d * HalfCycle;
         internal const float StopProgress = 0.78f;
 
-        internal static SignalPhase PhaseAt(int anchor, double seconds)
+        internal static SignalPhase PhaseAt(int anchor, double seconds, int split = 0)
         {
             uint hash = unchecked((uint)anchor * 2654435761u);
             double time = (seconds + hash * (Cycle / 4294967296d)) % Cycle;
-            bool eastWest = time >= HalfCycle;
-            if (eastWest) time -= HalfCycle;
-            if (time < GreenSeconds) return eastWest ? SignalPhase.EastWest : SignalPhase.NorthSouth;
-            if (time < GreenSeconds + YellowSeconds) return eastWest ? SignalPhase.EastWestYellow : SignalPhase.NorthSouthYellow;
+            double northGreen = split == 1 ? 7.8d : split == 2 ? 4.2d : GreenSeconds;
+            double boundary = northGreen + 1d;
+            bool eastWest = time >= boundary;
+            if (eastWest) time -= boundary;
+            double green = eastWest ? GreenSeconds * 2d - northGreen : northGreen;
+            if (time < green) return eastWest ? SignalPhase.EastWest : SignalPhase.NorthSouth;
+            if (time < green + YellowSeconds) return eastWest ? SignalPhase.EastWestYellow : SignalPhase.NorthSouthYellow;
             return eastWest ? SignalPhase.AllRedBeforeNorthSouth : SignalPhase.AllRedBeforeEastWest;
         }
 
@@ -97,6 +100,11 @@ namespace XCity
             if (count == 0) { junction[0] = CellIndex(x, z); count = 1; }
 
             bool installed = quote == SignalQuote.Install;
+            if (!installed)
+            {
+                int anchor = TrafficLightAnchor(x, z);
+                if (anchor >= 0) SetSignalSplit(anchor, 0);
+            }
             var changed = new List<int>(count);
             for (int i = 0; i < count; i++)
                 if (installed ? _lightTiles.Add(junction[i]) : _lightTiles.Remove(junction[i]))
@@ -113,6 +121,8 @@ namespace XCity
             if (type == CellType.Road || _lightTiles.Count == 0) return;
             int key = CellIndex(x, z);
             if (!_lightTiles.Remove(key)) return;
+            // Drop a ratio owned by a removed anchor. Undo restores it with the road.
+            SetSignalSplit(key, 0);
             (_droppedLights ??= new List<int>()).Add(key);
             _lightsDirty = true;
         }
@@ -146,9 +156,9 @@ namespace XCity
 
         private void RefreshLightAnchors()
         {
-            if (!_lightsDirty && _lightRoadVersion == Roads.Version) return;
+            if (!_lightsDirty && _lightRoadVersion == Roads.TopologyVersion) return;
             _lightsDirty = false;
-            _lightRoadVersion = Roads.Version;
+            _lightRoadVersion = Roads.TopologyVersion;
             if (_lightTiles.Count == 0 && _lightAnchors.Count == 0) return;
             _lightRevision++;
             _lightAnchors.Clear();
@@ -179,7 +189,7 @@ namespace XCity
 
             var (dx, dz) = SignalOffset(median);
             int tx = x + dx, tz = z + dz;
-            if (!Roads.IsAvenueCrossing(x, z)) return 0;
+            if (!Roads.IsDefaultAvenueCrossing(x, z)) return 0;
             var outside = SignalDirection(-dx, -dz);
             RoadConnections twinLinks = Roads.GetConnections(tx, tz);
             if ((links & outside) == 0 && (twinLinks & median) == 0) return 0;
@@ -202,8 +212,8 @@ namespace XCity
                 if (WideTile(bx + 2, bz) && WideTile(bx + 2, bz + 1)) arms++;
                 if (WideTile(bx, bz - 1) && WideTile(bx + 1, bz - 1)) arms++;
                 if (WideTile(bx, bz + 2) && WideTile(bx + 1, bz + 2)) arms++;
-                if (arms < 3 || !(Roads.IsAvenueCrossing(bx, bz) || Roads.IsAvenueCrossing(bx + 1, bz) ||
-                    Roads.IsAvenueCrossing(bx, bz + 1) || Roads.IsAvenueCrossing(bx + 1, bz + 1))) continue;
+                if (arms < 3 || !(Roads.IsDefaultAvenueCrossing(bx, bz) || Roads.IsDefaultAvenueCrossing(bx + 1, bz) ||
+                    Roads.IsDefaultAvenueCrossing(bx, bz + 1) || Roads.IsDefaultAvenueCrossing(bx + 1, bz + 1))) continue;
                 result[0] = CellIndex(bx, bz);
                 result[1] = CellIndex(bx, bz + 1);
                 result[2] = CellIndex(bx + 1, bz);

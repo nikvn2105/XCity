@@ -310,6 +310,13 @@ namespace XCity
                 var body = new System.Text.StringBuilder();
                 for (int i = 1; i < parts.Length; i++)
                     body.Append(FactLine(parts[i])).Append('\n');
+                if (inspecting)
+                {
+                    int districtId = _city.DistrictAt(cell.Value.x, cell.Value.y);
+                    string name = _city.GetDistrict(districtId).name ?? UiText.DistrictUnassigned;
+                    // The info body also contains rich text for status colors.
+                    body.Append(FactLine(UiText.DistrictFact(name.Replace('<', '‹').Replace('>', '›')))).Append('\n');
+                }
                 if (!inspecting || showLegend)
                 {
                     if (body.Length > 0) body.Append('\n');

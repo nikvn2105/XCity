@@ -39,7 +39,13 @@ namespace XCity
         }
 
         public int Version { get; private set; }
-        internal void InvalidateAvenuePairing() => Version++;
+        internal int TopologyVersion { get; private set; }
+
+        internal void InvalidateAvenuePairing()
+        {
+            Version++;
+            TopologyVersion++;
+        }
         public RoadConnections GetConnections(int x, int z) => _connections[x, z];
 
         public RoadConnections GetVehicleExits(int x, int z)
@@ -95,7 +101,7 @@ namespace XCity
                 _twins = new RoadConnections[_size, _size];
                 _twinVersion = new int[_size, _size];
             }
-            int stamp = Version + 1;
+            int stamp = TopologyVersion + 1;
             if (_twinVersion[x, z] != stamp)
             {
                 _twins[x, z] = _getTwin(x, z);
@@ -104,14 +110,159 @@ namespace XCity
             return _twins[x, z];
         }
 
+        private readonly Dictionary<int, int> _edits = new Dictionary<int, int>();
+        private int _turnEdits;
+        internal bool HasTurnEdits => _turnEdits != 0;
+        internal int GetEdit(int x, int z) => _edits.TryGetValue(x * _size + z, out int flags) ? flags : 0;
+        internal IEnumerable<KeyValuePair<int, int>> Edits => _edits;
+
+        internal void SetEdit(int x, int z, int flags)
+        {
+            int old = GetEdit(x, z);
+            if (old == flags) return;
+            if (ChangesTurns(old)) _turnEdits--;
+            if (ChangesTurns(flags)) _turnEdits++;
+            int key = x * _size + z;
+            if (flags == 0) _edits.Remove(key);
+            else _edits[key] = flags;
+            Version++;
+        }
+
+        internal static bool ChangesTurns(int flags) =>
+            (flags & RoadEditRules.TurnMask) != 0 || (flags & RoadEditRules.MarkingMask) == RoadEditRules.Solid;
+
+        internal RoadConnections GetVehicleTurns(int x, int z, int arrival)
+        {
+            var exits = GetVehicleExits(x, z);
+            if (!HasTurnEdits || arrival < 0 || arrival == RoadEditRules.NoHeading) return exits;
+            var median = GetAvenueMedian(x, z);
+            int heading = ArrivalHeading(x, z, arrival);
+            int flags = GetEdit(x, z);
+            if (median == RoadConnections.None && (flags & RoadEditRules.MarkingMask) == RoadEditRules.Solid)
+                exits &= ~(RoadConnections)(1 << (heading ^ 1));
+            if ((flags & RoadEditRules.TurnMask) != 0 && IsJunction(x, z))
+            {
+                bool compound = (MedianManeuver(x, z) >> 2) == heading + 1;
+                exits = RoadEditRules.Filter(exits, flags, heading, compound);
+                if (compound && (exits & median) != 0)
+                {
+                    var (dx, dz) = Offset(median);
+                    if (CompleteMedianTurn(GetVehicleExits(x + dx, z + dz), Opposite(median), flags) == RoadConnections.None)
+                        exits &= ~median;
+                }
+            }
+
+            if (arrival == RoadEditRules.ViaMedian && median != RoadConnections.None)
+            {
+                var (dx, dz) = Offset(median);
+                exits = CompleteMedianTurn(exits, median, GetEdit(x + dx, z + dz));
+            }
+            return exits;
+        }
+
+        private static RoadConnections CompleteMedianTurn(RoadConnections exits, RoadConnections median, int flags)
+        {
+            var originalForward = AvenueForward(Opposite(median));
+            int heading = DirectionIndex(originalForward);
+            if ((flags & RoadEditRules.LeftBan(heading)) != 0) exits &= ~Opposite(median);
+            if ((flags & RoadEditRules.UTurnBan(heading)) != 0) exits &= ~Opposite(originalForward);
+            return exits & ~median;
+        }
+
+        // A left turn and a U-turn share the first lateral step. Preserve the original approach
+        // only at the opposite half of that marked crossing, where the two maneuvers diverge.
+        internal int MedianManeuver(int x, int z)
+        {
+            if (_turnEdits == 0) return 0;
+            int flags = GetEdit(x, z);
+            if ((flags & RoadEditRules.TurnMask) == 0 || !IsJunction(x, z)) return 0;
+            var median = GetAvenueMedian(x, z);
+            if (median == RoadConnections.None) return 0;
+            int heading = DirectionIndex(AvenueForward(median));
+            if ((flags & (RoadEditRules.LeftBan(heading) | RoadEditRules.UTurnBan(heading))) == 0) return 0;
+            var (dx, dz) = Offset(median);
+            return GetAvenueMedian(x + dx, z + dz) == Opposite(median) ?
+                EncodeManeuver(heading, DirectionIndex(median)) : 0;
+        }
+
+        private static int DirectionIndex(RoadConnections link) => link switch
+        {
+            RoadConnections.West => 0, RoadConnections.East => 1, RoadConnections.South => 2, _ => 3
+        };
+
+        internal static int EncodeManeuver(int heading, int exit) => ((heading + 1) << 2) | exit;
+
+        internal int ArrivalHeading(int x, int z, int arrival) =>
+            arrival == RoadEditRules.ViaMedian ? DirectionIndex(Opposite(GetAvenueMedian(x, z))) : arrival;
+
+        internal int NextArrival(int x, int z, int heading, int exit) =>
+            HasTurnEdits && heading >= 0 && MedianManeuver(x, z) == EncodeManeuver(heading, exit) ?
+                RoadEditRules.ViaMedian : exit;
+
+        internal bool HasVehicleApproach(int x, int z, int heading)
+        {
+            var approach = (RoadConnections)(1 << (heading ^ 1));
+            if ((GetConnections(x, z) & ~GetAvenueMedian(x, z) & approach) == 0) return false;
+            var (dx, dz) = Offset(approach);
+            return ((int)GetVehicleExits(x + dx, z + dz) & (1 << heading)) != 0;
+        }
+
+        internal bool IsStraight(int x, int z)
+        {
+            var links = GetConnections(x, z) & ~GetAvenueMedian(x, z);
+            return links == (RoadConnections.West | RoadConnections.East) ||
+                links == (RoadConnections.North | RoadConnections.South);
+        }
+
+        internal bool IsJunction(int x, int z)
+        {
+            int links = (int)(GetConnections(x, z) & ~GetAvenueMedian(x, z));
+            links &= links - 1;
+            links &= links - 1;
+            return links != 0;
+        }
+
+        internal bool CanPedestrianCross(int x, int z) =>
+            ((GetEdit(x, z) & RoadEditRules.Crosswalk) != 0 && IsStraight(x, z)) || IsJunction(x, z);
+
+        internal bool CanWalkBetween(int x, int z, int direction)
+        {
+            var link = (RoadConnections)(1 << direction);
+            var median = GetAvenueMedian(x, z);
+            if ((GetConnections(x, z) & link) == 0) return false;
+            if (link != median) return true;
+            var (dx, dz) = Offset(link);
+            return (CanPedestrianCross(x, z) && CanPedestrianCross(x + dx, z + dz)) ||
+                IsJunction(x, z) || IsJunction(x + dx, z + dz);
+        }
+
+        internal int AvenueMarking(int x, int z, RoadConnections median)
+        {
+            if (_edits.Count == 0) return 0;
+            var (dx, dz) = Offset(median);
+            int here = GetEdit(x, z) & RoadEditRules.MarkingMask;
+            int there = GetEdit(x + dx, z + dz) & RoadEditRules.MarkingMask;
+            if (here == RoadEditRules.Solid || there == RoadEditRules.Solid) return RoadEditRules.Solid;
+            return here | there;
+        }
+
         internal bool IsAvenueCrossing(int x, int z)
         {
             RoadConnections median = GetAvenueMedian(x, z);
             if (median == RoadConnections.None) return false;
+            if ((_connections[x, z] & median) == 0) return false;
+            int marking = AvenueMarking(x, z, median);
+            if (marking != 0) return marking == RoadEditRules.Dashed;
+            return IsDefaultAvenueCrossing(x, z);
+        }
+
+        internal bool IsDefaultAvenueCrossing(int x, int z)
+        {
+            var median = GetAvenueMedian(x, z);
+            if (median == RoadConnections.None || (_connections[x, z] & median) == 0) return false;
             var (dx, dz) = Offset(median);
             int tx = x + dx, tz = z + dz;
-            return (_connections[x, z] & median) != 0 &&
-                (IsAvenueEnd(x, z, median) || IsAvenueEnd(tx, tz, Opposite(median)) ||
+            return (IsAvenueEnd(x, z, median) || IsAvenueEnd(tx, tz, Opposite(median)) ||
                  (_connections[x, z] & Opposite(median)) != 0 || (_connections[tx, tz] & median) != 0);
         }
 
@@ -170,7 +321,7 @@ namespace XCity
                 if (_oneWayExits[x, z] != exit || avenueChanged)
                 {
                     _oneWayExits[x, z] = exit;
-                    Version++;
+                    InvalidateAvenuePairing();
                 }
                 return;
             }
@@ -182,7 +333,7 @@ namespace XCity
             UpdateEdge(x, z, x + 1, z, RoadConnections.East, RoadConnections.West);
             UpdateEdge(x, z, x, z - 1, RoadConnections.South, RoadConnections.North);
             UpdateEdge(x, z, x, z + 1, RoadConnections.North, RoadConnections.South);
-            Version++;
+            InvalidateAvenuePairing();
         }
 
         private readonly Queue<int> _frontier = new Queue<int>();
@@ -198,12 +349,17 @@ namespace XCity
         public bool TryFindPath(int startX, int startZ, int goalX, int goalZ, List<int> route, int maxCells = 20000) =>
             TryFindPath(startX, startZ, goalX, goalZ, route, RoadConnections.All, RoadConnections.All, maxCells);
 
+        internal bool TryFindWalkPath(int startX, int startZ, int goalX, int goalZ, List<int> route, int maxCells) =>
+            TryFindPath(startX, startZ, goalX, goalZ, route, RoadConnections.All, RoadConnections.All, maxCells, pedestrian: true);
+
         internal bool TryFindPath(int startX, int startZ, int goalX, int goalZ, List<int> route,
-            RoadConnections departures, RoadConnections arrivals, int maxCells = 20000)
+            RoadConnections departures, RoadConnections arrivals, int maxCells = 20000, bool pedestrian = false)
         {
             route.Clear();
             if (_connections[startX, startZ] == RoadConnections.None || _connections[goalX, goalZ] == RoadConnections.None)
                 return false;
+            if (!pedestrian && HasTurnEdits)
+                return FindDirectedPath(startX * _size + startZ, goalX * _size + goalZ, route, departures, arrivals, maxCells);
             if (_visited == null)
             {
                 _visited = new int[_size * _size];
@@ -224,11 +380,12 @@ namespace XCity
             while (frontier.Count > 0 && _visited[goal] != _search && seen < maxCells)
             {
                 int cell = frontier.Dequeue();
-                RoadConnections edges = GetVehicleExits(cell / _size, cell % _size);
+                int x = cell / _size, z = cell % _size;
+                RoadConnections edges = pedestrian ? GetConnections(x, z) : GetVehicleExits(x, z);
                 if (cell == start) edges &= departures;
                 for (int d = 0; d < 4; d++)
                 {
-                    if (((int)edges & (1 << d)) == 0) continue;
+                    if (((int)edges & (1 << d)) == 0 || (pedestrian && !CanWalkBetween(x, z, d))) continue;
                     int next = cell + Step(d);
                     if (next == goal && ((int)arrivals & (1 << d)) == 0) continue;
                     if (_visited[next] == _search) continue;
@@ -246,6 +403,59 @@ namespace XCity
             return true;
 
             int Step(int d) => d == 0 ? -_size : d == 1 ? _size : d == 2 ? -1 : 1;
+        }
+
+        private int[] _directionSeen;
+        private int[] _directionParent;
+        private int _directionSearch;
+
+        private bool FindDirectedPath(int start, int goal, List<int> route,
+            RoadConnections departures, RoadConnections arrivals, int maxCells)
+        {
+            if (start == goal) return true;
+            _directionSeen ??= new int[_size * _size * RoadEditRules.NoHeading];
+            _directionParent ??= new int[_directionSeen.Length];
+            if (++_directionSearch == int.MaxValue)
+            {
+                Array.Clear(_directionSeen, 0, _directionSeen.Length);
+                _directionSearch = 1;
+            }
+            _frontier.Clear();
+            int origin = ~start;
+            _frontier.Enqueue(origin);
+            int seen = 1;
+            while (_frontier.Count != 0 && seen < maxCells)
+            {
+                int state = _frontier.Dequeue();
+                int cell = state < 0 ? ~state : state / RoadEditRules.NoHeading;
+                int x = cell / _size, z = cell % _size;
+                int arrival = state < 0 ? -1 : state % RoadEditRules.NoHeading;
+                int heading = ArrivalHeading(x, z, arrival);
+                var exits = state < 0 ? GetVehicleExits(x, z) & departures : GetVehicleTurns(x, z, arrival);
+                for (int d = 0; d < 4; d++)
+                {
+                    int bit = 1 << d;
+                    if (((int)exits & bit) == 0) continue;
+                    int next = cell + (d == 0 ? -_size : d == 1 ? _size : d == 2 ? -1 : 1);
+                    int child = next * RoadEditRules.NoHeading + NextArrival(x, z, heading, d);
+                    if (_directionSeen[child] == _directionSearch) continue;
+                    _directionSeen[child] = _directionSearch;
+                    _directionParent[child] = state;
+                    if (next == goal && ((int)arrivals & bit) != 0)
+                    {
+                        for (int cursor = child; cursor >= 0; cursor = _directionParent[cursor])
+                        {
+                            int road = cursor / RoadEditRules.NoHeading;
+                            route.Add(ArrivalHeading(road / _size, road % _size, cursor % RoadEditRules.NoHeading));
+                        }
+                        route.Reverse();
+                        return true;
+                    }
+                    _frontier.Enqueue(child);
+                    seen++;
+                }
+            }
+            return false;
         }
 
         private bool Allows(int x, int z, RoadConnections direction) =>

@@ -23,3 +23,13 @@ Mở nhóm **Đường**, chọn **Đèn giao thông** rồi chạm giao lộ t�
 Chu kỳ **14 giây game** gồm xanh Bắc–Nam 6 giây, vàng 0,5 giây, đỏ chung 0,5 giây, rồi lặp cho Đông–Tây. Vị trí cụm xác định độ lệch pha. Xe chờ sau vạch nếu chưa được đi hoặc cụm và lối ra chưa thoáng. Rẽ phải khi đỏ chỉ áp dụng khi hướng rẽ ra ngoài cụm và đường trống. Người đi bộ chờ ở góc rồi qua khi hướng đó đang đỏ cho xe. Xe buýt có trạm ngay trong cụm đón khách ở lối vào để xe không dừng giữa giao lộ.
 
 Save **schema 21** chỉ lưu chỉ số ô có đèn. Save 20 trở xuống tải với danh sách đèn trống. Sức chứa giao lộ có đèn tăng 25%, chi phí qua ô tăng trung bình khoảng 15%.
+
+## Bước 4 – Sửa đường
+
+Chọn **Đường → Sửa đường**, rồi chạm vào một ô đường. Các nút đang bật hiện màu xanh. Hoàn tác từng lần chỉnh bằng nút hoàn tác xây dựng. Cầu và đoạn Bézier hỗ trợ sửa vạch giữa. Vạch qua đường dành cho ô thẳng ngoài cầu và ngoài đoạn Bézier.
+
+- **Vạch giữa đường.** Mặc định giữ luật mở dải phân cách của bước 1. Trên đại lộ, vạch đứt mở điểm cắt ở cả hai nửa, vạch liền đóng điểm cắt. Có thể chỉnh cùng một vạch từ bất kỳ nửa đường nào. Trên đường một ô, vạch liền cấm quay đầu tại ô đó.
+- **Vạch qua đường.** Chỉ đặt trên ô thẳng. Người đi bộ có thể qua đường ở vạch hoặc ở giao lộ. Trên đoạn đại lộ hai nửa, đặt vạch trên cả hai nửa để mở lối qua giữa đoạn. Xe thường và xe buýt giảm mục tiêu tốc độ qua ô có vạch còn 75%. Bước tính luồng cộng 1 đơn vị vào chi phí cơ sở 10 đơn vị mỗi ô (+10% trước khi cộng chờ đèn và kẹt xe).
+- **Biển cấm rẽ.** Chọn theo hướng xe đi vào. Cấm rẽ trái loại bỏ hướng trái, cấm quay đầu loại bỏ hướng quay ngược. Ở giao lộ đại lộ hai nửa, xe giữ hướng vào khi băng qua dải phân cách để phân biệt rẽ trái với quay đầu. Khi một cặp trạm mất đường nối, bộ lập tuyến báo cặp đó trong bảng tuyến. Điện, nước và lối vào công trình vẫn dùng các kết nối vật lý.
+- **Pha đèn.** 50/50 là 6/6 giây xanh. 65/35 cho Bắc–Nam 7,8 giây xanh và Đông–Tây 4,2 giây, 35/65 đảo lại. Mỗi hướng vẫn có 0,5 giây vàng và 0,5 giây đỏ chung, tổng chu kỳ 14 giây. Chỉnh từ bất kỳ ô có đèn nào trong cùng cụm.
+- **Lưu game.** Schema 22 lưu thưa các ô đã chỉnh và tỷ lệ đèn khác mặc định theo cụm. Save 21 trở xuống dùng giá trị mặc định. Phá hoặc nâng cấp ô đường xóa tùy chọn của ô đó, hoàn tác khôi phục chúng.

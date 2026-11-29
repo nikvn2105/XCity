@@ -18,7 +18,8 @@ namespace XCity
         Water,
         // Always on, separate instance: tints dirty river and lake water. Not in the overlay cycle.
         PollutedWater,
-        Traffic
+        Traffic,
+        District
     }
 
     internal sealed class CityOverlaySystem : IDisposable
@@ -31,6 +32,8 @@ namespace XCity
         private readonly List<Vector2Int> _polluters = new List<Vector2Int>(64);
 
         private readonly GameObject _go;
+        private readonly Material _material;
+        internal DistrictOverlayLayer DistrictLayer { get; private set; }
         private readonly Mesh _mesh;
 
         private WorldView _view;
@@ -43,6 +46,7 @@ namespace XCity
         {
             _city = city;
             _cellSize = cellSize;
+            _material = material;
 
             _mesh = new Mesh { name = "CityOverlay" };
             _mesh.MarkDynamic();
@@ -66,8 +70,11 @@ namespace XCity
             if (Mode == mode) return;
             Mode = mode;
             _dirty = true;
+            if (mode == CityOverlayMode.District && DistrictLayer == null)
+                DistrictLayer = new DistrictOverlayLayer(_city, _cellSize, _material, _go.transform.parent);
+            DistrictLayer?.SetVisible(mode == CityOverlayMode.District);
             // These views tint the existing chunk geometry, including in the far view.
-            _go.SetActive(mode != CityOverlayMode.None && mode != CityOverlayMode.Happiness && mode != CityOverlayMode.Traffic);
+            _go.SetActive(mode != CityOverlayMode.None && mode != CityOverlayMode.Happiness && mode != CityOverlayMode.Traffic && mode != CityOverlayMode.District);
             if (mode == CityOverlayMode.None)
                 _mesh.Clear();
         }
@@ -84,7 +91,8 @@ namespace XCity
                 CityOverlayMode.Happiness => CityOverlayMode.LandValue,
                 CityOverlayMode.LandValue => CityOverlayMode.Garbage,
                 CityOverlayMode.Garbage => CityOverlayMode.Water,
-            CityOverlayMode.Water => CityOverlayMode.Traffic,
+                CityOverlayMode.Water => CityOverlayMode.Traffic,
+                CityOverlayMode.Traffic => CityOverlayMode.District,
                 _ => CityOverlayMode.None
             };
             SetMode(next);
@@ -101,6 +109,7 @@ namespace XCity
             CityOverlayMode.Garbage => UiText.Garbage,
             CityOverlayMode.Water => UiText.WaterSupply,
             CityOverlayMode.Traffic => UiText.Traffic,
+            CityOverlayMode.District => UiText.District,
             _ => "Tắt"
         };
 
@@ -113,6 +122,11 @@ namespace XCity
 
         public void Update()
         {
+            if (Mode == CityOverlayMode.District)
+            {
+                DistrictLayer.Update();
+                return;
+            }
             if (Mode == CityOverlayMode.None || Mode == CityOverlayMode.Happiness || Mode == CityOverlayMode.Traffic) return;
             // Pollution only moves when something is built or removed (CellChanged), not every tick.
             if (Mode != CityOverlayMode.PollutedWater && _lastTick != _city.TickCount)
@@ -308,6 +322,7 @@ namespace XCity
         public void Dispose()
         {
             _city.CellChanged -= OnCellChanged;
+            DistrictLayer?.Dispose();
             if (_mesh != null) UnityEngine.Object.Destroy(_mesh);
             if (_go != null) UnityEngine.Object.Destroy(_go);
         }
