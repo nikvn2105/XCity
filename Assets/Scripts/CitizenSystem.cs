@@ -415,10 +415,22 @@ namespace XCity
             CityChunkRenderer.ApplyRoadGrade(_city, citizen.Cell, _cellSize, ref pos, ref tangent);
         }
 
+        private static Vector3 TwinVector(RoadConnections side) => side switch
+        {
+            RoadConnections.West => Vector3.left,
+            RoadConnections.East => Vector3.right,
+            RoadConnections.South => Vector3.back,
+            _ => Vector3.forward
+        };
+
         private void ComputeSidewalkCurve(Vector2Int cell, int inDir, int outDir, int sideSign, out Vector3 p0, out Vector3 p1, out Vector3 p2)
         {
             float half = _cellSize * 0.5f;
-            float offset = sideSign * 0.39f * _cellSize;
+            // Avenues have no sidewalk on the median: walk the outer side of this tile instead.
+            RoadConnections twin = _city.AvenueTwin(cell.x, cell.y);
+            if (twin != RoadConnections.None && Vector3.Dot(Right3D[inDir] * sideSign, TwinVector(twin)) > 0f)
+                sideSign = -sideSign;
+            float offset = sideSign * (_city.GetCell(cell.x, cell.y).RoadType == RoadType.Avenue ? 0.475f : 0.39f) * _cellSize;
             Vector3 center = new Vector3((cell.x + 0.5f) * _cellSize, CurbY, (cell.y + 0.5f) * _cellSize);
 
             Vector3 sideIn = Right3D[inDir] * offset;

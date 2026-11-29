@@ -72,9 +72,24 @@ namespace XCity
             return RoadCatalog.Direction(dx, dz);
         }
 
-        private (int X, int Z) BestAvenuePartner(int x, int z)
+        /// <summary>
+        /// The side of this Avenue tile that joins its parallel twin (the median), on flat ground or slopes.
+        /// Same pairing as the flat seam, but sloped tiles count too.
+        /// </summary>
+        internal RoadConnections AvenueTwin(int x, int z)
         {
-            if (!IsFlatAvenue(x, z)) return default;
+            var (dx, dz) = BestAvenuePartner(x, z, anyGround: true);
+            if (dx == 0 && dz == 0 || BestAvenuePartner(x + dx, z + dz, anyGround: true) != (-dx, -dz))
+                return RoadConnections.None;
+            return RoadCatalog.Direction(dx, dz);
+        }
+
+        private (int X, int Z) BestAvenuePartner(int x, int z, bool anyGround = false)
+        {
+            bool Avenue(int ax, int az) => anyGround
+                ? IsInBounds(ax, az) && _cells[ax, az].Type == CellType.Road && _cells[ax, az].RoadType == RoadType.Avenue
+                : IsFlatAvenue(ax, az);
+            if (!Avenue(x, z)) return default;
             int best = 0;
             (int X, int Z) partner = default;
             Check(0, -1);
@@ -86,7 +101,7 @@ namespace XCity
             void Check(int dx, int dz)
             {
                 int otherX = x + dx, otherZ = z + dz;
-                if (!IsFlatAvenue(otherX, otherZ)) return;
+                if (!Avenue(otherX, otherZ)) return;
                 int parallel = Run(dz, dx) + Run(-dz, -dx);
                 if (parallel <= best) return;
                 best = parallel;
@@ -98,8 +113,8 @@ namespace XCity
                     for (int step = 1; step <= 2; step++)
                     {
                         int offsetX = stepX * step, offsetZ = stepZ * step;
-                        if (!IsFlatAvenue(x + offsetX, z + offsetZ) ||
-                            !IsFlatAvenue(otherX + offsetX, otherZ + offsetZ)) break;
+                        if (!Avenue(x + offsetX, z + offsetZ) ||
+                            !Avenue(otherX + offsetX, otherZ + offsetZ)) break;
                         length++;
                     }
                     return length;
