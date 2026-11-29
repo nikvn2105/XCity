@@ -1,6 +1,6 @@
 name: Demo release (APK + IPA)
 
-# Push a tag like v0.1.0-demo.3: builds the Android APK and the iOS Xcode project on GitHub, compiles the
+# Create a release with a tag like v0.2.0demo (then v0.2.1demo, ...; old v0.1.0-demo.N still works): builds the Android APK and the iOS Xcode project on GitHub, compiles the
 # unsigned IPA on a GitHub Mac, then publishes a pre-release with both files and the two download buttons.
 # Codemagic is only a fallback: if the Mac job has not started after 20 minutes (macOS queue overloaded)
 # or fails, the ipa-fallback job compiles the same Xcode project there. That path needs the repository
@@ -8,7 +8,7 @@ name: Demo release (APK + IPA)
 
 on:
   push:
-    tags: ['v*-demo.*']
+    tags: ['v*demo', 'v*-demo.*']
 
 permissions:
   contents: read
@@ -34,7 +34,7 @@ jobs:
           key: Library-2022.3.47f1-iOS-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
           restore-keys: Library-2022.3.47f1-iOS-
       - name: Stamp the build label
-        run: echo "${GITHUB_REF_NAME#v0.1.0-} · ${GITHUB_SHA::7}" > Assets/Resources/XCityBuild.txt
+        run: echo "${GITHUB_REF_NAME#v} · ${GITHUB_SHA::7}" > Assets/Resources/XCityBuild.txt
       - uses: game-ci/unity-builder@v4
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -68,12 +68,19 @@ jobs:
         with:
           lfs: true
       - name: Stamp the build label
-        run: echo "${GITHUB_REF_NAME#v0.1.0-} · ${GITHUB_SHA::7}" > Assets/Resources/XCityBuild.txt
+        run: echo "${GITHUB_REF_NAME#v} · ${GITHUB_SHA::7}" > Assets/Resources/XCityBuild.txt
       # Same keystore for every demo, so a new APK installs over the old one (and keeps saves).
-      # versionCode = demo number, so Android accepts each new demo as an update.
+      # versionCode must grow with every demo so Android installs it as an update.
+      # Old v0.1.0-demo.N used N (≤ 99); vX.Y.Zdemo uses X*100000 + Y*1000 + Z (v0.2.0demo = 2000).
       - name: Android version code
         id: android
-        run: echo "code=${GITHUB_REF_NAME##*-demo.}" >> "$GITHUB_OUTPUT"
+        run: |
+          if [[ "$GITHUB_REF_NAME" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)demo$ ]]; then
+            code=$(( BASH_REMATCH[1] * 100000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3] ))
+          else
+            code="${GITHUB_REF_NAME##*-demo.}"
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
       # Decode the keystore ourselves (whitespace/CRLF from a pasted secret break Gradle's reader)
       # and check it opens with the password before spending 10 minutes on the Unity build.
       - name: Prepare and verify the keystore
