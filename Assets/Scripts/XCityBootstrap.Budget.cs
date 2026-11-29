@@ -13,11 +13,14 @@ namespace XCity
         private GameObject _budgetPanel;
         private Text _budgetSummary;
         private Text _busFareIncome;
-        private Text _cargoExportIncome;
+        private Text _cargoExportIncome, _taxIncentiveLoss;
+        private RectTransform _budgetAccounts;
+        private Button _budgetTab, _policyTab;
+        private long _budgetShownTick = -1;
         private readonly Text[] _taxRateTexts = new Text[3];
         private readonly Text[] _taxAmountTexts = new Text[3];
         private readonly Text[] _fundingTexts = new Text[5];
-        private readonly Text[] _spendingTexts = new Text[11];
+        private readonly Text[] _spendingTexts = new Text[12];
 
         private bool BudgetOpen => _budgetPanel != null && _budgetPanel.activeSelf;
 
@@ -38,7 +41,7 @@ namespace XCity
         {
             Font font = UiTheme.Font;
             _budgetPanel = CreatePanel(_safeAreaRoot, "Budget", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                new Vector2(-390, -235), new Vector2(390, 225), new Color(UiTheme.Panel.r, UiTheme.Panel.g, UiTheme.Panel.b, 0.94f));
+                new Vector2(-390, -270), new Vector2(390, 270), new Color(UiTheme.Panel.r, UiTheme.Panel.g, UiTheme.Panel.b, 0.94f));
             UiTheme.Float(_budgetPanel.GetComponent<Image>(), 18f);
 
             Text title = CreateLabel(_budgetPanel.transform, font, UiTheme.TitleSize, UiTheme.Text, TextAnchor.MiddleLeft);
@@ -54,8 +57,14 @@ namespace XCity
                 new Vector2(-UiTheme.MinTouch - 12, -UiTheme.MinTouch - 10), new Vector2(-12, -10));
             close.onClick.AddListener(ToggleBudget);
 
-            Transform income = CreateBudgetColumn(new Vector2(0, 0), new Vector2(0.5f, 1), new Vector2(20, 16), new Vector2(-10, -62), UiText.Income);
-            Transform spending = CreateBudgetColumn(new Vector2(0.5f, 0), Vector2.one, new Vector2(10, 16), new Vector2(-20, -62), UiText.Spending);
+            _budgetTab = AddBudgetTab(UiText.Budget, 20f, false);
+            _policyTab = AddBudgetTab(UiText.Policies, 152f, true);
+            _budgetTab.image.color = UiTheme.Active;
+            _budgetAccounts = BuildRect(_budgetPanel.transform, "Accounts", Vector2.zero, Vector2.one,
+                new Vector2(20f, 16f), new Vector2(-20f, -110f));
+
+            Transform income = CreateBudgetColumn(new Vector2(0, 0), new Vector2(0.5f, 1), Vector2.zero, new Vector2(-10, 0), UiText.Income);
+            Transform spending = CreateBudgetColumn(new Vector2(0.5f, 0), Vector2.one, new Vector2(10, 0), Vector2.zero, UiText.Spending);
 
             Color[] zoneColors = { UiTheme.Residential, UiTheme.Commercial, UiTheme.Industrial };
             for (int i = 0; i < 3; i++)
@@ -64,14 +73,23 @@ namespace XCity
                 _taxAmountTexts[i] = AddBudgetRow(income, UiText.TaxZones[i], zoneColors[i],
                     () => ChangeTax(zone, -1), () => ChangeTax(zone, 1), out _taxRateTexts[i]);
             }
+            _taxIncentiveLoss = CreateLabel(income, font, UiTheme.TinySize, UiTheme.TextMuted, TextAnchor.MiddleRight);
+            _taxIncentiveLoss.gameObject.AddComponent<LayoutElement>().minHeight = 20f;
             _busFareIncome = AddBudgetRow(income, UiText.BusFares, UiTheme.MapTeal, null, null, out _);
             _cargoExportIncome = AddBudgetRow(income, UiText.CargoExportIncome, UiTheme.Industrial, null, null, out _);
+
+            _loanButton = DistrictButton(income, UiText.TakeLoan, () =>
+            {
+                _cityDirty |= _city.TryTakeLoan();
+                RefreshHUD();
+            });
+            _loanButton.interactable = _city.CanTakeLoan;
 
             Color[] lineColors =
             {
                 UiTheme.RoadGray, UiTheme.Utilities, UiTheme.Education, UiTheme.Services,
                 UiTheme.Commercial, UiTheme.Demolish, UiTheme.Residential, UiTheme.TextMuted, UiTheme.Gold, UiTheme.TextMuted,
-                UiTheme.MapTeal
+                UiTheme.MapTeal, UiTheme.Education
             };
             for (int i = 0; i < _spendingTexts.Length; i++)
             {
@@ -87,11 +105,30 @@ namespace XCity
             }
         }
 
+        private Button AddBudgetTab(string title, float left, bool policies)
+        {
+            Button button = DistrictButton(_budgetPanel.transform, title, () => ShowBudgetTab(policies));
+            Place((RectTransform)button.transform, new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(left, -99f), new Vector2(left + 124f, -99f + UiTheme.MinTouch));
+            return button;
+        }
+
+        private void ShowBudgetTab(bool policies)
+        {
+            if (policies && _policyPage == null) BuildPolicyPage();
+            _budgetAccounts.gameObject.SetActive(!policies);
+            if (_policyPage != null) _policyPage.gameObject.SetActive(policies);
+            _budgetSummary.gameObject.SetActive(!policies);
+            _budgetTab.image.color = policies ? UiTheme.Button : UiTheme.Active;
+            _policyTab.image.color = policies ? UiTheme.Active : UiTheme.Button;
+            RefreshBudgetPanel();
+        }
+
         private Transform CreateBudgetColumn(Vector2 min, Vector2 max, Vector2 offsetMin, Vector2 offsetMax, string heading)
         {
             var column = new GameObject("Column", typeof(RectTransform));
             var rect = (RectTransform)column.transform;
-            rect.SetParent(_budgetPanel.transform, false);
+            rect.SetParent(_budgetAccounts, false);
             Place(rect, min, max, offsetMin, offsetMax);
             var layout = column.AddComponent<VerticalLayoutGroup>();
             layout.spacing = 1;
@@ -147,8 +184,8 @@ namespace XCity
         {
             Button button = CreateHudButton(row, UiTheme.Font, label, "Step");
             var size = button.gameObject.AddComponent<LayoutElement>();
-            size.minWidth = size.preferredWidth = 40f;
-            size.minHeight = size.preferredHeight = 38f;
+            size.minWidth = size.preferredWidth = UiTheme.MinTouch;
+            size.minHeight = size.preferredHeight = UiTheme.MinTouch;
             button.onClick.AddListener(() => action());
         }
 
@@ -163,6 +200,7 @@ namespace XCity
         private void ChangeTax(TaxZone zone, int delta)
         {
             _city.SetTaxRate(zone, _city.GetTaxRate(zone) + delta);
+            _budgetShownTick = -1;
             _cityDirty = true;
             _audio?.PlayBuild();
             RefreshBudgetPanel();
@@ -171,6 +209,7 @@ namespace XCity
         private void ChangeFunding(BudgetService service, int delta)
         {
             _city.SetFunding(service, _city.GetFunding(service) + delta);
+            _budgetShownTick = -1;
             _cityDirty = true;
             _audio?.PlayBuild();
             RefreshHUD(); // reach changed: refresh overlays and the info panel too
@@ -179,8 +218,15 @@ namespace XCity
         private void RefreshBudgetPanel()
         {
             if (!BudgetOpen) return;
+            if (!_budgetAccounts.gameObject.activeSelf)
+            {
+                RefreshPolicyPage();
+                return;
+            }
+            if (_budgetShownTick == _city.TickCount) return;
+            _budgetShownTick = _city.TickCount;
             BudgetReport budget = _city.LastBudget;
-            int[] taxes = { budget.ResidentialTax, budget.CommercialTax, budget.IndustrialTax };
+            Span<int> taxes = stackalloc int[] { budget.ResidentialTax, budget.CommercialTax, budget.IndustrialTax };
             for (int i = 0; i < 3; i++)
             {
                 _taxRateTexts[i].text = $"{_city.GetTaxRate((TaxZone)i)}%";
@@ -190,8 +236,9 @@ namespace XCity
                 _fundingTexts[i].text = $"{_city.GetFunding((BudgetService)i)}%";
             _busFareIncome.text = $"${budget.BusFares:N0}";
             _cargoExportIncome.text = $"${budget.CargoExportIncome:N0}";
-            int[] lines = { budget.Roads, budget.Power, budget.Education, budget.Health, budget.Police, budget.Fire,
-                budget.Garbage, budget.Other, budget.Admin, budget.Loan, budget.BusOperations };
+            _taxIncentiveLoss.text = $"{UiText.TaxIncentive} −${budget.TaxIncentiveLoss:N0}";
+            Span<int> lines = stackalloc int[] { budget.Roads, budget.Power, budget.Education, budget.Health, budget.Police, budget.Fire,
+                budget.Garbage, budget.Other, budget.Admin, budget.Loan, budget.BusOperations, budget.Policies };
             for (int i = 0; i < lines.Length; i++)
                 _spendingTexts[i].text = $"${lines[i]:N0}";
 

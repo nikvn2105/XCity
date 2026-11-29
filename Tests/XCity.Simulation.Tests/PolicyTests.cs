@@ -23,6 +23,37 @@ namespace XCity.Tests
             return id;
         }
 
+        [Theory]
+        [InlineData(CityPolicy.TaxIncentive, CityPolicy.Recycling)]
+        [InlineData(CityPolicy.Recycling, CityPolicy.TaxIncentive)]
+        public void PolicyToggleAppliesToSelectedScopeAndPreservesInheritedDistrictSetting(
+            CityPolicy policy, CityPolicy otherPolicy)
+        {
+            var city = new CitySimulation();
+            int district = city.CreateDistrict();
+            int otherDistrict = city.CreateDistrict();
+            Assert.True(PolicyToggle.TryToggle(city, district, otherPolicy));
+            Assert.True(PolicyToggle.TryToggle(city, district, policy));
+            Assert.True(city.HasPolicy(district, policy));
+            Assert.False(city.HasPolicy(otherDistrict, policy));
+            Assert.False(city.HasPolicy(0, policy));
+            Assert.True(PolicyToggle.TryToggle(city, 0, policy));
+            Assert.True(city.HasPolicy(0, policy));
+            Assert.True(PolicyToggle.IsInherited(city, district, policy));
+            int version = city.PolicyVersion;
+            Assert.False(PolicyToggle.TryToggle(city, district, policy));
+            Assert.False(PolicyToggle.TryToggle(city, otherDistrict, policy));
+            Assert.Equal(version, city.PolicyVersion);
+            Assert.True(city.HasPolicy(district, policy));
+            Assert.False(city.HasPolicy(otherDistrict, policy));
+
+            Assert.True(PolicyToggle.TryToggle(city, 0, policy));
+            Assert.False(PolicyToggle.IsInherited(city, district, policy));
+            Assert.True(PolicyToggle.TryToggle(city, district, policy));
+            Assert.False(city.HasPolicy(district, policy));
+            Assert.True(city.HasPolicy(district, otherPolicy));
+        }
+
         [Fact]
         public void Recycling_CutsGarbageByAFifth_AndChargesOnce()
         {

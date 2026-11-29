@@ -99,13 +99,8 @@ namespace XCity
 
             // Icon buttons; SetupUXToolbar adds lighting, follow, audio and settings after a divider.
             _topButtons = CreateTopPanel(bar, "Buttons", 6);
-            _loanButton = CreateIconButton(_topButtons, UiIcon.Bank, "TakeLoan");
-            _loanButton.onClick.AddListener(() =>
-            {
-                CancelGesture();
-                _cityDirty |= _city.TryTakeLoan();
-                RefreshHUD();
-            });
+            Button budget = CreateIconButton(_topButtons, UiIcon.Bank, "OpenBudget");
+            budget.onClick.AddListener(ToggleBudget);
             _undoButton = CreateIconButton(_topButtons, UiIcon.Undo, "UndoBuild");
             _undoButton.onClick.AddListener(UndoBuild);
             CreateDivider(_topButtons);

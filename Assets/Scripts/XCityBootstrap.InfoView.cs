@@ -18,7 +18,9 @@ namespace XCity
         private RectTransform _infoPanel;
         private Text _infoBody;
         private Text _infoTitle;
-        private Text _infoSubtitle;
+        private Text _infoSubtitle, _infoPolicies;
+        private Vector2Int? _infoPolicyCell;
+        private int _infoPolicyVersion = -1, _infoPolicyDistrictVersion = -1;
         private Image _infoBadge;
         private Text _infoGlyph;
         private Coroutine _infoSlide;
@@ -99,6 +101,11 @@ namespace XCity
             var divider = BuildDecoration(_infoPanel, "Divider", new Vector2(0, 1), Vector2.one,
                 new Vector2(14, -67), new Vector2(-14, -66), UiTheme.Divider);
             divider.raycastTarget = false;
+
+            _infoPolicies = BuildLabel(_infoPanel, "", UiTheme.TinySize, new Vector2(0, 1), Vector2.one,
+                new Vector2(14f, -100f), new Vector2(-14f, -69f), TextAnchor.MiddleLeft);
+            _infoPolicies.color = UiTheme.TextSoft;
+            _infoPolicies.gameObject.SetActive(false);
 
             var scrollArea = BuildDecoration(_infoPanel, "InfoScroll", Vector2.zero, Vector2.one,
                 new Vector2(14, 12), new Vector2(-14, -74), Color.clear);
@@ -300,6 +307,7 @@ namespace XCity
             RefreshInfoActions();
             bool inspecting = _activeTool == BuildTool.Pan && _inspectedCell.HasValue &&
                 IsInfoCellInBounds(_inspectedCell.Value);
+            RefreshInfoPolicies(inspecting ? _inspectedCell : null);
             bool traffic = _overlays != null && _overlays.Mode == CityOverlayMode.Traffic;
             bool showLegend = traffic || (_cityRenderer != null && _cityRenderer.InfoViewEnabled);
             bool show = inspecting || showLegend;
@@ -345,6 +353,21 @@ namespace XCity
             if (_infoSlide != null) StopCoroutine(_infoSlide);
             if (show) _infoPanel.gameObject.SetActive(true);
             _infoSlide = StartCoroutine(SlideInfoView(show));
+        }
+
+        private void RefreshInfoPolicies(Vector2Int? cell)
+        {
+            if (_infoPolicyCell == cell && _infoPolicyVersion == _city.PolicyVersion &&
+                _infoPolicyDistrictVersion == _city.DistrictVersion) return;
+            _infoPolicyCell = cell;
+            _infoPolicyVersion = _city.PolicyVersion;
+            _infoPolicyDistrictVersion = _city.DistrictVersion;
+
+            string label = cell.HasValue ? UiText.TilePolicies(_city.PolicyAt(cell.Value.x, cell.Value.y)) : "";
+            bool visible = label.Length != 0;
+            _infoPolicies.text = label;
+            _infoPolicies.gameObject.SetActive(visible);
+            _infoViewport.offsetMax = new Vector2(_infoViewport.offsetMax.x, visible ? -104f : -74f);
         }
 
         private static (string Icon, Color Accent, string Kind) DescribeCell(CityCell cell)
