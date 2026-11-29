@@ -743,26 +743,71 @@ namespace XCity
             return Bake(b, tracker, 5.6f, wheelRadius, 2.02f, VehicleCategory.Commercial, false, false, false, default, default);
         }
 
+        // Modern low-floor city bus: tall front glass, LED route sign, roof air-con, dark skirt,
+        // split side windows and two glazed doors on the curb (+X) side for right-hand traffic.
         private static VehicleTemplate BuildBus(Color32 busColor)
         {
             var b = new MeshBuilder();
             b.SetFrame(Vector3.zero, 0);
             var tracker = new PartTracker();
 
-            Vector3 bodyCenter = new Vector3(0f, 0.59f, 0f);
-            Vector3 bodySize = new Vector3(0.88f, 0.90f, 2.76f);
-            b.AddBox(bodyCenter, bodySize, busColor, new Color32(240, 240, 235, 255));
+            Color32 roof = new Color32(236, 238, 236, 255);
+            Color32 skirt = Darken(busColor, 0.45f);
+            Color32 doorGlass = new Color32(58, 74, 92, 255);
+            Color32 routeSign = new Color32(255, 176, 48, 3); // alpha < 0.025: always lit
+            Color32 trim = new Color32(244, 246, 244, 255);
 
-            b.AddFacadeRect(bodyCenter, bodySize, 0, -0.36f, 0.36f, 0.52f, 0.88f, GlassDark);
-            b.AddFacadeRect(bodyCenter, bodySize, 1, -0.36f, 0.36f, 0.58f, 0.88f, GlassDark);
-            b.AddFacadeRect(bodyCenter, bodySize, 2, -1.20f, 1.20f, 0.56f, 0.88f, GlassDark);
-            b.AddFacadeRect(bodyCenter, bodySize, 3, -1.20f, 1.20f, 0.56f, 0.88f, GlassDark);
+            Vector3 bodyCenter = new Vector3(0f, 0.60f, 0f);
+            Vector3 bodySize = new Vector3(0.88f, 0.92f, 2.76f);
+            b.AddBox(bodyCenter, bodySize, busColor, roof);
+            const float front = 1.38f, rear = -1.38f;
 
-            AddHeadAndTailLights(b, bodyCenter, bodySize, 0.24f, 0.36f);
+            // Roof air-con pod and a low front bumper.
+            b.AddBox(new Vector3(0f, 1.10f, -0.35f), new Vector3(0.62f, 0.10f, 0.95f), new Color32(214, 218, 220, 255),
+                new Color32(200, 205, 208, 255));
+            b.AddBox(new Vector3(0f, 0.20f, front + 0.02f), new Vector3(0.86f, 0.12f, 0.06f), skirt, skirt);
+
+            // Front: tall windshield, route sign above it, lights low on the bumper line.
+            b.AddFacadeRect(bodyCenter, bodySize, 0, -0.40f, 0.40f, 0.42f, 0.92f, GlassDark);
+            b.AddFacadeRect(bodyCenter, bodySize, 0, -0.32f, 0.32f, 0.95f, 1.03f, routeSign);
+            b.AddFacadeRect(bodyCenter, bodySize, 0, -0.38f, -0.24f, 0.26f, 0.34f, HeadlightWarm);
+            b.AddFacadeRect(bodyCenter, bodySize, 0, 0.24f, 0.38f, 0.26f, 0.34f, HeadlightWarm);
+
+            // Rear: small window, route number, tail lights.
+            b.AddFacadeRect(bodyCenter, bodySize, 1, -0.30f, 0.30f, 0.66f, 0.92f, GlassDark);
+            b.AddFacadeRect(bodyCenter, bodySize, 1, -0.16f, 0.16f, 0.95f, 1.02f, routeSign);
+            b.AddFacadeRect(bodyCenter, bodySize, 1, -0.38f, -0.26f, 0.26f, 0.42f, TaillightRed);
+            b.AddFacadeRect(bodyCenter, bodySize, 1, 0.26f, 0.38f, 0.26f, 0.42f, TaillightRed);
+
+            for (int side = 2; side <= 3; side++)
+            {
+                // Dark skirt and a light belt line under the windows.
+                b.AddFacadeRect(bodyCenter, bodySize, side, rear, front, 0.14f, 0.30f, skirt);
+                b.AddFacadeRect(bodyCenter, bodySize, side, rear, front, 0.50f, 0.53f, trim);
+            }
+
+            // Window panes; on the curb side two doors replace panes (front door and centre door).
+            float[] panes = { -1.28f, -0.86f, -0.44f, -0.02f, 0.40f, 0.82f };
+            const float pane = 0.38f;
+            foreach (float z0 in panes)
+            {
+                b.AddFacadeRect(bodyCenter, bodySize, 3, z0, z0 + pane, 0.57f, 0.94f, GlassDark);
+                bool door = z0 > -0.10f && z0 < 0.10f || z0 > 0.75f;
+                if (!door) b.AddFacadeRect(bodyCenter, bodySize, 2, z0, z0 + pane, 0.57f, 0.94f, GlassDark);
+            }
+            foreach (float z0 in new[] { -0.05f, 0.88f })
+            {
+                b.AddFacadeRect(bodyCenter, bodySize, 2, z0, z0 + 0.20f, 0.18f, 0.94f, doorGlass);
+                b.AddFacadeRect(bodyCenter, bodySize, 2, z0 + 0.22f, z0 + 0.42f, 0.18f, 0.94f, doorGlass);
+            }
+
+            // Side mirrors on short arms at the front corners.
+            b.AddBox(new Vector3(0.50f, 0.86f, front - 0.06f), new Vector3(0.05f, 0.16f, 0.04f), skirt, skirt);
+            b.AddBox(new Vector3(-0.50f, 0.86f, front - 0.06f), new Vector3(0.05f, 0.16f, 0.04f), skirt, skirt);
             tracker.AssignFrom(b, 0, PartBody);
 
             const float wheelRadius = 0.13f;
-            AddFourWheels(b, tracker, 0.39f, 0.88f, wheelRadius, 0.12f);
+            AddFourWheels(b, tracker, 0.40f, 0.88f, wheelRadius, 0.12f);
 
             return Bake(b, tracker, 4.1f, wheelRadius, 2.76f, VehicleCategory.Commercial, false, false, false, default, default);
         }
