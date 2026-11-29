@@ -35,7 +35,7 @@ namespace XCity
         public static int Jobs(CityCell cell)
         {
             if (cell.Level == 0) return 0;
-            return cell.Model switch
+            int jobs = cell.Model switch
             {
                 BuildingModel.Market or BuildingModel.NightMarket => 6,
                 BuildingModel.HighStreet => 10,
@@ -55,6 +55,7 @@ namespace XCity
                     _ => 0
                 }
             };
+            return CitySimulation.IsZoneLot(cell) ? CitySimulation.WithZoneLotBonus(jobs * cell.LotWidth * cell.LotDepth) : jobs;
         }
 
         public static int Count(ServiceCoverage coverage)
@@ -80,6 +81,7 @@ namespace XCity
         private bool _coverageServiceOrderDirty = true;
         private readonly List<int> _componentRoadCapacity = new List<int>();
         private readonly Dictionary<int, int> _schoolStudents = new Dictionary<int, int>();
+        private readonly Dictionary<int, int> _schoolLotDistances = new Dictionary<int, int>();
         private readonly List<(int Distance, int Index)> _schoolCandidates = new List<(int, int)>();
         public const int LoanAmount = 20000;
         public const int LoanRepaid = 24000;
@@ -117,33 +119,32 @@ namespace XCity
         public bool HasWater(int x, int z)
         {
             RefreshPower();
-            return IsInBounds(x, z) && _watered[CellIndex(x, z)];
+            return IsInBounds(x, z) && _watered[BuildingAnchorIndex(x, z)];
         }
 
         public bool HasSewage(int x, int z)
         {
             RefreshPower();
-            return IsInBounds(x, z) && _sewered[CellIndex(x, z)];
+            return IsInBounds(x, z) && _sewered[BuildingAnchorIndex(x, z)];
         }
 
         public ServiceCoverage GetCoverage(int x, int z)
         {
             RefreshCoverage();
-            return IsInBounds(x, z) ? _coverage[CellIndex(x, z)] : ServiceCoverage.None;
+            return IsInBounds(x, z) ? ZoneLotCoverage(x, z) : ServiceCoverage.None;
         }
 
         public int GetHappiness(int x, int z)
         {
             ServiceCoverage coverage = GetCoverage(x, z);
             return Math.Min(100, CalculateHappiness(coverage, HasWater(x, z), HasSewage(x, z), GetTrafficLoad(x, z))
-                + ParkBonusAt(x, z) + PedestrianBonusAt(x, z, RoadCatalog.PedestrianHappinessBonus) - GarbageHappinessPenalty(x, z)
+                + ParkBonusAt(x, z) + PedestrianBonusAt(x, z, RoadCatalog.PedestrianHappinessBonus, IsInBounds(x, z) ? _cells[x, z].Type : CellType.Empty) - GarbageHappinessPenalty(x, z)
                 - (HasDirtyWater(x, z) ? DirtyWaterPenalty : 0) - AgeNeedsPenalty(x, z, coverage));
         }
 
-        private int PedestrianBonusAt(int x, int z, int bonus)
+        private int PedestrianBonusAt(int x, int z, int bonus, CellType type)
         {
-            if (!Roads.HasPedestrianRoads || !IsInBounds(x, z) ||
-                _cells[x, z].Type is not (CellType.Residential or CellType.Commercial)) return 0;
+            if (!Roads.HasPedestrianRoads || type is not (CellType.Residential or CellType.Commercial)) return 0;
             return (IsPedestrian(x - 1, z) || IsPedestrian(x + 1, z) ||
                 IsPedestrian(x, z - 1) || IsPedestrian(x, z + 1)) ? bonus : 0;
 
@@ -289,6 +290,7 @@ namespace XCity
             byte schoolLevel = SchoolEducation(model);
             if (qualifyingOnly && schoolLevel == 0) return;
             _schoolCandidates.Clear();
+            _schoolLotDistances.Clear();
             for (int cx = Math.Max(0, x - radius); cx <= Math.Min(GridSize - 1, x + radius); cx++)
             for (int cz = Math.Max(0, z - radius); cz <= Math.Min(GridSize - 1, z + radius); cz++)
             {
@@ -296,13 +298,26 @@ namespace XCity
                 int distance = dx * dx + dz * dz;
                 if (distance > radius * radius) continue;
                 int cell = CellIndex(cx, cz);
-                if (!school || _cells[cx, cz].Type != CellType.Residential)
+                if (!school)
+                {
                     _coverage[cell] |= coverage;
-                else if (_homeSchool[cell] == 0 && (!qualifyingOnly || schoolLevel == _homeEducation[cell] + 1))
-                    _schoolCandidates.Add((distance, cell));
+                    continue;
+                }
+
+                int home = BuildingAnchorIndex(cx, cz);
+                CityCell house = _cells[home / GridSize, home % GridSize];
+                if (house.Type != CellType.Residential)
+                    _coverage[cell] |= coverage;
+                else if (_homeSchool[home] == 0 && (!qualifyingOnly || schoolLevel == _homeEducation[home] + 1))
+                {
+                    if (!house.HasBuildingLot) _schoolCandidates.Add((distance, home));
+                    else if (!_schoolLotDistances.TryGetValue(home, out int nearest) || distance < nearest)
+                        _schoolLotDistances[home] = distance;
+                }
             }
             if (!school) return;
 
+            foreach (var pair in _schoolLotDistances) _schoolCandidates.Add((pair.Value, pair.Key));
             _schoolCandidates.Sort();
             int seats = BuildingCatalog.Get(model).Seats;
             _schoolStudents.TryGetValue(index, out int enrolled);

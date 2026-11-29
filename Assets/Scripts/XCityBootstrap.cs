@@ -603,7 +603,8 @@ namespace XCity
             }
         }
 
-        private BuildingFootprint ActiveFootprint => BuildingCatalog.Footprint(_activeBuildingModel);
+        private BuildingFootprint ActiveFootprint => IsGrowableZoneTool && _activeZoneLotSize > 1
+            ? new BuildingFootprint(_activeZoneLotSize, _activeZoneLotSize) : BuildingCatalog.Footprint(_activeBuildingModel);
         private LotIssue _lotIssue;
         private int _lotPreviewMarkers;
 
@@ -1203,7 +1204,7 @@ namespace XCity
         private void ShowBuildingLotPreview(Vector2Int anchor)
         {
             _lotIssue = _city.QuoteBuildingLot(anchor.x, anchor.y, StrokeType, _activeBuildingModel,
-                ActiveFootprint, out BuildingLot lot, out _strokeCost);
+                ActiveFootprint, out BuildingLot lot, out _strokeCost, _activeZoneLotDensity);
             Material material = _lotIssue == LotIssue.None ? _roadPreviewMat : _invalidPreviewMat;
             float rise = 0f;
             for (int x = Mathf.Max(0, lot.MinX); x <= Mathf.Min(GridSize - 1, lot.MaxX); x++)
@@ -1369,12 +1370,16 @@ namespace XCity
                 ? _city.TryTerraform(GetStrokeCells(), SelectedTerrainTool)
                 : type == CellType.Rail ? BuildRailStroke()
                 : type == CellType.Road ? BuildRoadWithSlopeHint(() => _city.TryBuildRoad(GetStrokeCells(), _activeRoadType))
+                : IsGrowableZoneTool && _activeZoneLotSize > 1 ? _stroke.Count > 0 &&
+                    _city.TryBuildLot(_stroke[0].x, _stroke[0].y, type, BuildingModel.Default, ActiveFootprint,
+                        _activeBuildingStyle, _activeZoneLotDensity)
                 : IsZoneBuildTool(_activeTool) ? _city.TryBuildZoneStroke(GetStrokeCells(), type, _activeBuildingModel, _activeBuildingStyle)
                 : _city.TryApplyBuild(GetStrokeCells(), type, _activeBuildingModel);
             if (!applied)
             {
                 if (IsZoneBuildTool(_activeTool))
-                    ShowToast(_strokeOverBudget ? UiText.BuildingLotIssue(LotIssue.Funds) : UiText.ZoneNeedsRoad,
+                    ShowToast(ActiveFootprint.IsMultiTile && _lotIssue != LotIssue.None ? UiText.BuildingLotIssue(_lotIssue) :
+                        _strokeOverBudget ? UiText.BuildingLotIssue(LotIssue.Funds) : UiText.ZoneNeedsRoad,
                         UiTheme.Warning, UiIcon.Info);
                 return false;
             }
@@ -1561,6 +1566,8 @@ namespace XCity
             }
 
             Vector2Int point = _inspectedCell.Value;
+            int anchor = _city.BuildingAnchorIndex(point.x, point.y);
+            point = new Vector2Int(anchor / GridSize, anchor % GridSize);
             CityCell cell = _city.GetCell(point.x, point.y);
             CellType type = cell.Type;
             ZoneStatus status = _city.GetZoneStatus(point.x, point.y);
@@ -1612,6 +1619,7 @@ namespace XCity
             };
 
             string label = !WorldTerrain.IsLand(point.x, point.y) && !cell.IsBridge ? UiText.DistrictWater :
+                CitySimulation.IsZoneLot(cell) ? UiText.ZoneLotTitle(cell) :
                 cell.Model != BuildingModel.Default ? BuildingCatalog.Get(cell.Model).Name : type switch
             {
                 CellType.Road => cell.IsBridge ? UiText.Bridge : UiText.RoadName(cell.RoadType),

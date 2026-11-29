@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace XCity
 {
-    internal static class BuildingMeshFactory
+    internal static partial class BuildingMeshFactory
     {
         private static readonly Color32 LotGrass = new Color32(105, 137, 92, 255);
         private static readonly Color32 LotPaving = new Color32(185, 185, 180, 255);

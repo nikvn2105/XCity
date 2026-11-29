@@ -61,6 +61,11 @@ namespace XCity
         internal int EmploymentAt(int x, int z) =>
             _trafficResult != null && IsInBounds(x, z) ? _trafficResult.Employment[CellIndex(x, z)] : 0;
 
+        private int ReachableJobsAt(int x, int z, int jobs, CityCell cell) =>
+            IsZoneLot(cell) && _trafficResult != null &&
+                _trafficResult.ZoneLotFilledJobs.TryGetValue(CellIndex(x, z), out int filled)
+                ? filled : (jobs * EmploymentAt(x, z) + 50) / 100;
+
         // Average cost for a staffed trip, expressed in uncongested road tiles.
         internal int GetCommuteTime(int x, int z) =>
             _trafficResult != null && IsInBounds(x, z) ? _trafficResult.Commute[CellIndex(x, z)] : 0;
@@ -147,6 +152,7 @@ namespace XCity
             internal readonly Dictionary<int, int> BusRoadLoad = new Dictionary<int, int>();
             internal readonly byte[] Employment = new byte[GridSize * GridSize];
             internal readonly ushort[] Commute = new ushort[GridSize * GridSize];
+            internal readonly Dictionary<int, int> ZoneLotFilledJobs = new Dictionary<int, int>();
             internal readonly Dictionary<int, int> BusRiders = new Dictionary<int, int>();
             internal readonly Dictionary<int, int> MetroRiders = new Dictionary<int, int>();
             internal readonly Dictionary<int, int> MetroStationUsage = new Dictionary<int, int>();
@@ -163,6 +169,7 @@ namespace XCity
                 BusRoadLoad.Clear();
                 Array.Clear(Employment, 0, Employment.Length);
                 Array.Clear(Commute, 0, Commute.Length);
+                ZoneLotFilledJobs.Clear();
                 BusRiders.Clear();
                 MetroRiders.Clear();
                 MetroStationUsage.Clear();
@@ -220,6 +227,7 @@ namespace XCity
             private HashSet<int>.Enumerator _roads;
             private int _consumer, _source, _workers, _workerCount, _jobsLeft, _jobCount, _lot, _pass, _search, _loadedRoad;
             private bool _distributing;
+            private int _zoneLotCount, _zoneLotTrips, _zoneLotCommute;
             private int _trafficScale;
             private bool _directional;
             private uint[] _turnExits;
@@ -273,6 +281,7 @@ namespace XCity
                 _loadedRoads.Clear();
                 _frontier.Clear();
                 _consumer = _source = _workers = _workerCount = _jobsLeft = _jobCount = _lot = _pass = _loadedRoad = 0;
+                _zoneLotCount = _zoneLotTrips = _zoneLotCommute = 0;
                 _distributing = false;
                 _roadsCopied = false;
                 _roads = _city._utilityRoads.GetEnumerator();
@@ -403,9 +412,33 @@ namespace XCity
                 CollectCargo(lot, cell, road);
                 if (count == 0 || road < 0) return;
 
+                if (!IsZoneLot(cell))
+                {
+                    CollectCommutes(lot, lot, road, count, home, cell.Type == CellType.Commercial && _city.HasParking(x, z));
+                    return;
+                }
+
+                // People and jobs are counted once at the anchor. Allocate their commutes over the
+                // footprint's access points so two disconnected streets still reach their own sides.
+                BuildingLot footprint = _city.GetBuildingLot(x, z);
+                int area = footprint.Width * footprint.Depth;
+                int previous = 0, tile = 0;
+                for (int tx = footprint.MinX; tx <= footprint.MaxX; tx++)
+                for (int tz = footprint.MinZ; tz <= footprint.MaxZ; tz++)
+                {
+                    int tileRoad = FirstAccessRoad(tx, tz, _city.Roads.GetAccess(tx, tz) & LotEdgeAccess(footprint, tx, tz));
+                    int next = count * ++tile / area;
+                    if (next > previous)
+                        CollectCommutes(lot, CellIndex(tx, tz), tileRoad >= 0 ? tileRoad : road, next - previous, home,
+                            cell.Type == CellType.Commercial && _city.HasParking(tx, tz));
+                    previous = next;
+                }
+            }
+
+            private void CollectCommutes(int lot, int accessTile, int road, int count, bool home, bool parking)
+            {
                 int representative = Representative(road);
-                bool parking = cell.Type == CellType.Commercial && _city.HasParking(x, z);
-                int group = GetTrafficCluster(representative, lot, parking);
+                int group = GetTrafficCluster(representative, accessTile, parking);
                 Cluster cluster = _clusters[group];
                 int accessCost = 0;
                 for (int index = road; index != representative; index = _localParent[index])
@@ -430,7 +463,8 @@ namespace XCity
             {
                 int component = _city._cellComponent[lot];
                 if (component == 0) return -1;
-                if (_city._cells[x, z].HasBuildingLot) return _city.BuildingAccessRoad(x, z);
+                CityCell cell = _city._cells[x, z];
+                if (cell.HasBuildingLot) return _city.BuildingAccessRoad(x, z, IsZoneLot(cell) ? component : 0);
                 RoadConnections access = _city.Roads.GetAccess(x, z);
                 for (int direction = 0; direction < 4; direction++)
                 {
@@ -626,10 +660,22 @@ namespace XCity
                     localCost += TravelCost(index);
                 }
                 if (_pass == 0) return;
+                int commute = home && trips > 0 ? (int)((cluster.CommuteTotal + (long)localCost * carAssignments) /
+                    (cluster.Assigned * (long)RoadStepCost)) : 0;
+                if (_zoneLotCount != 0 || (_lot < _lots.Count && _lots[_lot].Lot == lot))
+                {
+                    _zoneLotCount += count;
+                    _zoneLotTrips += trips;
+                    _zoneLotCommute += commute * trips;
+                    if (_lot < _lots.Count && _lots[_lot].Lot == lot) return;
+                    count = _zoneLotCount;
+                    trips = _zoneLotTrips;
+                    commute = trips == 0 ? 0 : _zoneLotCommute / trips;
+                    if (!home) _result.ZoneLotFilledJobs[lot] = trips;
+                    _zoneLotCount = _zoneLotTrips = _zoneLotCommute = 0;
+                }
                 if (!home) _result.Employment[lot] = (byte)(trips * 100 / count);
-                else if (trips > 0)
-                    _result.Commute[lot] = (ushort)((cluster.CommuteTotal + (long)localCost * carAssignments) /
-                        (cluster.Assigned * (long)RoadStepCost));
+                else if (trips > 0) _result.Commute[lot] = (ushort)commute;
             }
 
             private static int Step(int direction) => direction switch { 0 => -GridSize, 1 => GridSize, 2 => -1, _ => 1 };

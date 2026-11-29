@@ -37,6 +37,14 @@ namespace XCity
         internal event Action<int, int> DistrictTileChanged;
         internal DistrictData GetDistrict(int id) => (uint)id <= MaxDistricts ? _districts[id] : default;
         internal int DistrictLandCount(int id) => _districtLand[id];
+        internal int LotDistrictAt(int x, int z)
+        {
+            if (!IsInBounds(x, z)) return 0;
+            int anchor = BuildingAnchorIndex(x, z);
+            int ax = anchor / GridSize, az = anchor % GridSize;
+            return IsZoneLot(_cells[ax, az]) ? DistrictAt(ax, az) : DistrictAt(x, z);
+        }
+
         internal int DistrictAt(int x, int z) => _districtGrid != null && IsInBounds(x, z) ? _districtGrid[CellIndex(x, z)] : 0;
         internal HashSet<int>.Enumerator DistrictCells(int id) => _districtMembers[id].GetEnumerator();
 

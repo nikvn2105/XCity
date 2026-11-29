@@ -307,6 +307,12 @@ namespace XCity
                             centerLocal = LotCenter(lot, startX, startZ);
                             AddLotFoundation(meshBuilder, lot, centerLocal);
                         }
+                        if (CitySimulation.IsZoneLot(cell))
+                        {
+                            BuildingMeshFactory.BuildZoneLot(meshBuilder, cell, BuildingMeshFactory.PickZoneLotStyle(x, z, cell),
+                                centerLocal, _cellSize, full);
+                            continue;
+                        }
                         int quarterTurns = PickQuarterTurns(_city, x, z);
                         int firstVertex = meshBuilder.VertexCount;
                         int style = PickZonedStyle(_city, x, z, cell);
@@ -493,6 +499,14 @@ namespace XCity
                             (z - originZ + 0.5f) * _cellSize);
                         BuildingMeshFactory.BuildOverview(_farBuilder, cell, PickQuarterTurns(_city, x, z), origin);
                         _farBuilder.SetFrame(Vector3.zero, 0);
+                        continue;
+                    }
+
+                    if (CitySimulation.IsZoneLot(cell))
+                    {
+                        var lot = _city.GetBuildingLot(x, z);
+                        BuildingMeshFactory.BuildZoneLot(_farBuilder, cell, BuildingMeshFactory.PickZoneLotStyle(x, z, cell),
+                            LotCenter(lot, originX, originZ), _cellSize, false);
                         continue;
                     }
 

@@ -186,6 +186,8 @@ namespace XCity.Tests
                 _output.WriteLine($"Signal comparison: {loads.Length} junctions, {signalCapex} capex, " +
                     $"mean load {loads.Average():F2}%, congested {loads.Count(load => load > 100)}, " +
                     $"net {city.LastNetIncome}, population {city.Population}, cash {city.Money}.");
+                if (!signals && Environment.GetEnvironmentVariable("XCITY_REPORT_ZONE_LOTS") == "1")
+                    ReportZoneLotComparison(city);
                 if (!signals && Environment.GetEnvironmentVariable("XCITY_REPORT_METRO") == "1")
                     ReportMetroComparison(city, busiestJunctions);
                 if (!signals && Environment.GetEnvironmentVariable("XCITY_REPORT_RAIL") == "1")
@@ -218,6 +220,81 @@ namespace XCity.Tests
                 $"lots left {plan.LotsLeft}");
             _output.WriteLine($"Site: ({plan.Origin.X}, {plan.Origin.Z}); builds: {string.Join(", ", plan.BuildLog)}");
             _output.WriteLine($"Job occupancy: {city.EmploymentPercent}%");
+        }
+
+        private void ReportZoneLotComparison(CitySimulation city)
+        {
+            CitySnapshot snapshot = city.CreateSnapshot();
+            var selected = new HashSet<int>();
+            var mismatchedStyles = new List<SavedBuildingStyle>();
+            foreach (CellType type in new[] { CellType.Residential, CellType.Commercial, CellType.Industrial })
+            {
+                int[] block = null;
+                foreach (int index in snapshot.cellIndices)
+                {
+                    int x = index / CitySimulation.GridSize, z = index % CitySimulation.GridSize;
+                    if (x == 0 || x + 2 >= CitySimulation.GridSize || z + 1 >= CitySimulation.GridSize ||
+                        city.GetCell(x - 1, z).Type != CellType.Road || city.GetCell(x + 2, z).Type != CellType.Road) continue;
+                    var square = new[] { index, index + 1, index + CitySimulation.GridSize, index + CitySimulation.GridSize + 1 };
+                    if (!square.All(tile => Suitable(tile, type))) continue;
+                    block = square;
+                    break;
+                }
+                Assert.NotNull(block);
+                foreach (int tile in block)
+                {
+                    selected.Add(tile);
+                    snapshot.cells[Array.BinarySearch(snapshot.cellIndices, tile)] = CitySimulation.ZoneLotModel(type, Density.Low);
+                }
+                mismatchedStyles.Add(new SavedBuildingStyle { index = block[0], style = 1 });
+            }
+
+            // Hold both cities at the same existing density while the three low-density blocks compete for a merge.
+            snapshot.taxRates[(int)TaxZone.Residential] = CitySimulation.MaxTaxRate;
+            Assert.True(CitySimulation.TryRestore(snapshot, out var merged));
+            snapshot.buildingStyles = mismatchedStyles.OrderBy(item => item.index).ToArray();
+            Assert.True(CitySimulation.TryRestore(snapshot, out var control));
+
+            int turns = 0, lots;
+            do
+            {
+                merged.Tick();
+                control.Tick();
+                turns++;
+                lots = selected.Count(index => CitySimulation.IsZoneLot(
+                    merged.GetCell(index / CitySimulation.GridSize, index % CitySimulation.GridSize)));
+            } while (lots < 3 && turns < 500);
+            Assert.True(lots == 3, $"Merged {lots} blocks in {turns} turns. Remaining levels and densities: " +
+                string.Join(", ", selected.OrderBy(i => i).Select(i =>
+                {
+                    CityCell cell = merged.GetCell(i / CitySimulation.GridSize, i % CitySimulation.GridSize);
+                    return $"{cell.Type} at {i}: {cell.Level}/{CitySimulation.ZoneLotDensity(cell)}";
+                })));
+            // Let both traffic assignments settle before comparing budgets.
+            for (int i = 0; i < 60; i++)
+            {
+                merged.Tick();
+                control.Tick();
+            }
+            Assert.DoesNotContain(control.CreateSnapshot().cells, CitySimulation.IsZoneLot);
+            Assert.Equal(control.Population + 4, merged.Population);
+            Assert.Equal(control.Jobs + 7, merged.Jobs);
+            _output.WriteLine($"Zone lot comparison: {lots} lots after {turns} turns; bonus {CitySimulation.ZoneLotBonusPercent}%; residential tax {CitySimulation.MaxTaxRate}%.");
+            _output.WriteLine($"Zone lot comparison: control {Metrics(control)}; merged {Metrics(merged)}.");
+
+            bool Suitable(int index, CellType type)
+            {
+                int x = index / CitySimulation.GridSize, z = index % CitySimulation.GridSize;
+                CityCell cell = city.GetCell(x, z);
+                return !selected.Contains(index) && cell.Type == type && cell.Level > 0 &&
+                    city.GetZoneStatus(x, z) == ZoneStatus.Developed &&
+                    (type != CellType.Residential || !city.HasWater(x, z) || !city.HasSewage(x, z));
+            }
+
+            static string Metrics(CitySimulation variant) =>
+                $"population {variant.Population}, jobs {variant.Jobs}, tax R/C/I " +
+                $"{variant.LastBudget.ResidentialTax}/{variant.LastBudget.CommercialTax}/{variant.LastBudget.IndustrialTax}, " +
+                $"net {variant.LastNetIncome}";
         }
 
         private void ReportMetroComparison(CitySimulation city, int[] junctions)

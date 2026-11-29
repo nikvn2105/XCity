@@ -47,7 +47,7 @@ namespace XCity
         internal CityPolicy PolicyAt(int x, int z)
         {
             byte flags = _policies[0];
-            int district = DistrictAt(x, z);
+            int district = LotDistrictAt(x, z);
             if (district != 0) flags |= _policies[district];
             return (CityPolicy)flags;
         }

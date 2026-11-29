@@ -77,26 +77,29 @@ namespace XCity
         }
 
         internal LotIssue QuoteBuildingLot(int x, int z, CellType type, BuildingModel model,
-            BuildingFootprint size, out BuildingLot lot, out int cost)
+            BuildingFootprint size, out BuildingLot lot, out int cost, Density density = Density.Low)
         {
             var option = BuildingCatalog.Get(model);
-            cost = option.Cost;
+            bool zoned = model == BuildingModel.Default && IsZoneBuildingType(type);
+            cost = zoned ? ZoneCost * size.Width * size.Depth : option.Cost;
             int adjacentFacing = FindAdjacentBuildingFacing(x, z);
             int firstFacing = adjacentFacing < 0 ? 0 : adjacentFacing;
             lot = new BuildingLot(x, z, size, firstFacing);
             if (!IsInBounds(x, z)) return LotIssue.OutsideMap;
-            if (IsBankrupt || cost == 0 || option.Type != type || BuildingCatalog.UnlockPopulation(model) > PeakPopulation ||
+            bool valid = zoned ? size.Width == size.Depth && IsZoneLotSize(type, density, size.Width) : option.Type == type;
+            if (IsBankrupt || cost == 0 || !valid || BuildingCatalog.UnlockPopulation(model) > PeakPopulation ||
                 IsLandmarkBuilt(model) || BuildingCatalog.NeedsShore(model) || IsTransitStop(model))
                 return LotIssue.Unavailable;
 
             LotIssue issue = CheckLotGround(lot, true);
-            if (issue == LotIssue.None && FirstLotRoad(lot) >= 0 && adjacentFacing >= 0)
+            if (issue == LotIssue.None && adjacentFacing >= 0 &&
+                FirstLotRoad(lot, zoned ? BuildingFronts[adjacentFacing] : RoadConnections.All) >= 0)
                 return Money < cost ? LotIssue.Funds : LotIssue.None;
 
             // With no road beside the anchor, a road along the frontage can still orient the lot.
             for (int turns = 0; turns < BuildingFronts.Length; turns++)
             {
-                if (adjacentFacing >= 0 && turns != adjacentFacing) continue;
+                if (!zoned && adjacentFacing >= 0 && turns != adjacentFacing) continue;
                 var candidate = new BuildingLot(x, z, size, turns);
                 if (CheckLotGround(candidate, true) != LotIssue.None || FirstLotRoad(candidate, BuildingFronts[turns]) < 0)
                     continue;
@@ -104,7 +107,7 @@ namespace XCity
                 return Money < cost ? LotIssue.Funds : LotIssue.None;
             }
 
-            if (issue == LotIssue.None && FirstLotRoad(lot) >= 0)
+            if (!zoned && issue == LotIssue.None && FirstLotRoad(lot) >= 0)
                 return Money < cost ? LotIssue.Funds : LotIssue.None;
             return issue == LotIssue.None ? LotIssue.Road : issue;
         }
@@ -136,15 +139,25 @@ namespace XCity
             return access;
         }
 
-        private int FirstLotRoad(BuildingLot lot, RoadConnections sides = RoadConnections.All)
+        private int FirstLotRoad(BuildingLot lot, RoadConnections sides = RoadConnections.All, int network = 0)
         {
             for (int x = lot.MinX; x <= lot.MaxX; x++)
             for (int z = lot.MinZ; z <= lot.MaxZ; z++)
             {
                 RoadConnections edge = LotEdgeAccess(lot, x, z) & sides;
                 if (edge == RoadConnections.None) continue;
-                int road = FirstAccessRoad(x, z, Roads.GetAccess(x, z) & edge);
-                if (road >= 0) return road;
+                RoadConnections access = Roads.GetAccess(x, z) & edge;
+                if (network == 0)
+                {
+                    int road = FirstAccessRoad(x, z, access);
+                    if (road >= 0) return road;
+                    continue;
+                }
+                foreach (RoadConnections side in BuildingFronts)
+                {
+                    int road = FirstAccessRoad(x, z, access & side);
+                    if (road >= 0 && _roadComponent[road] == network) return road;
+                }
             }
             return -1;
         }
@@ -157,55 +170,61 @@ namespace XCity
             return (access & RoadConnections.North) != 0 ? CellIndex(x, z + 1) : -1;
         }
 
-        internal int BuildingAccessRoad(int x, int z)
+        internal int BuildingAccessRoad(int x, int z, int network = 0)
         {
             CityCell cell = _cells[x, z];
             if (!cell.HasBuildingLot) return FirstAccessRoad(x, z, Roads.GetAccess(x, z));
             BuildingLot lot = GetBuildingLot(x, z);
-            int road = FirstLotRoad(lot, BuildingFronts[cell.LotTurns]);
-            return road >= 0 ? road : FirstLotRoad(lot);
+            int road = FirstLotRoad(lot, BuildingFronts[cell.LotTurns], network);
+            return road >= 0 ? road : FirstLotRoad(lot, network: network);
         }
 
-        internal bool TryBuildLot(int x, int z, CellType type, BuildingModel model, BuildingFootprint size)
+        internal bool TryBuildLot(int x, int z, CellType type, BuildingModel model, BuildingFootprint size, byte style = 0,
+            Density density = Density.Low)
         {
             if (!size.IsMultiTile) return TrySetCell(x, z, type, model);
             var changed = new List<(int X, int Z, CityCell Cell)>();
             int before = Money;
-            if (!TryBuildLot(x, z, type, model, size, changed)) return false;
+            if (!TryBuildLot(x, z, type, model, size, changed, style, density)) return false;
             PushUndo(changed, before - Money);
             return true;
         }
 
         private bool TryBuildLot(int x, int z, CellType type, BuildingModel model, BuildingFootprint size,
-            List<(int X, int Z, CityCell Cell)> changed, byte style = 0)
+            List<(int X, int Z, CityCell Cell)> changed, byte style = 0, Density density = Density.Low)
         {
-            if (QuoteBuildingLot(x, z, type, model, size, out var lot, out int cost) != LotIssue.None) return false;
+            if (QuoteBuildingLot(x, z, type, model, size, out var lot, out int cost, density) != LotIssue.None) return false;
             var option = BuildingCatalog.Get(model);
-            CityCell cell = MakeBuildingCell(type, model, option.Height);
+            CityCell cell = model == BuildingModel.Default ? ZoneLotModel(type, density) : MakeBuildingCell(type, model, option.Height);
             cell.Style = style;
             cell.LotWidth = (byte)size.Width;
             cell.LotDepth = (byte)size.Depth;
             cell.LotTurns = (byte)lot.QuarterTurns;
+            if (BuildingStyleCatalog.NormalizeStyle(cell, style) != style) return false;
+            if (cell.Type == CellType.Residential) Population += BuildingCatalog.Residents(cell);
             Money -= cost;
             SetBuildingLot(x, z, cell, lot, changed);
             return true;
         }
 
         private void SetBuildingLot(int anchorX, int anchorZ, CityCell anchor, BuildingLot lot,
-            List<(int X, int Z, CityCell Cell)> changed)
+            List<(int X, int Z, CityCell Cell)> changed, bool notify = false)
         {
             int anchorIndex = CellIndex(anchorX, anchorZ);
+            bool clearing = anchor.Type == CellType.Empty ||
+                (IsZoneBuildingType(anchor.Type) && !anchor.HasBuildingLot && anchor.Level == 0);
             var part = new CityCell { Type = CellType.BuildingPart, LotAnchor = anchorIndex };
             for (int x = lot.MinX; x <= lot.MaxX; x++)
             for (int z = lot.MinZ; z <= lot.MaxZ; z++)
             {
                 CityCell previous = _cells[x, z];
-                CityCell next = anchor.Type == CellType.Empty ? default : x == anchorX && z == anchorZ ? anchor : part;
+                CityCell next = clearing || (x == anchorX && z == anchorZ) ? anchor : part;
                 changed?.Add((x, z, previous));
                 _cells[x, z] = next;
                 TrackCell(x, z, next.Type, previous);
             }
-            if (changed == null) return;
+            if (IsZoneLot(anchor) || clearing) _powerDirty = true;
+            if (changed == null && !notify) return;
             for (int x = lot.MinX; x <= lot.MaxX; x++)
             for (int z = lot.MinZ; z <= lot.MaxZ; z++)
                 CellChanged?.Invoke(x, z);
