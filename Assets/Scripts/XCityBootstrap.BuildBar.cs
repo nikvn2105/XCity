@@ -494,6 +494,7 @@ namespace XCity
 
         private void SelectTool(BuildTool tool)
         {
+            EndTerrainSelection();
             CancelGesture();
             CloseDistrictTool();
             CloseRoadEdit();

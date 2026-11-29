@@ -73,8 +73,20 @@ namespace XCity
         // and survives save and load.
         public void SyncClock(float timeOfDay)
         {
-            if (Mode == LightingMode.AutoCycle) _timeOfDay = Mathf.Repeat(timeOfDay, 1f);
+            if (Mode == LightingMode.AutoCycle) _timeOfDay = DaylightClock(timeOfDay);
             ApplyAtmosphere();
+        }
+
+        // Daylight (06:00-18:00) takes 70% of the real cycle and evening, night and dawn the other 30%,
+        // so a long day is mostly spent building in daylight.
+        private const float DaylightShare = 0.7f;
+        internal static float DaylightClock(float cycle)
+        {
+            float f = Mathf.Repeat(cycle, 1f);
+            const float dawn = (1f - DaylightShare) * 0.5f;
+            if (f >= dawn && f < 1f - dawn) return 0.25f + (f - dawn) / DaylightShare * 0.5f;
+            float night = f < dawn ? f + 1f : f;
+            return Mathf.Repeat(0.75f + (night - (1f - dawn)) / (1f - DaylightShare) * 0.5f, 1f);
         }
 
         private void ApplyAtmosphere()
