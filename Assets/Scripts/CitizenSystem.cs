@@ -421,6 +421,7 @@ namespace XCity
             ComputeSidewalkCurve(citizen.Cell, citizen.InDir, citizen.OutDir, citizen.SideSign,
                 out Vector3 p0, out Vector3 p1, out Vector3 p2);
             if (IsZebraTurn(citizen)) return _cellSize + Vector3.Distance(p0, p2);
+            if (IsOuterTurn(citizen)) return Vector3.Distance(p0, p1) + Vector3.Distance(p1, p2);
             return Mathf.Max(0.1f, (Vector3.Distance(p1, p0) + Vector3.Distance(p2, p1) + Vector3.Distance(p2, p0)) * 0.5f);
         }
 
@@ -434,6 +435,21 @@ namespace XCity
 
             ComputeSidewalkCurve(citizen.Cell, citizen.InDir, citizen.OutDir, citizen.SideSign,
                 out Vector3 p0, out Vector3 p1, out Vector3 p2);
+            if (IsOuterTurn(citizen))
+            {
+                // Walk to the far corner and turn there, so the walker crosses each side street on its
+                // crossing instead of cutting diagonally through the middle of the junction.
+                float first = Vector3.Distance(p0, p1);
+                float along = citizen.T * (first + Vector3.Distance(p1, p2));
+                if (along < first) { tangent = p1 - p0; pos = Vector3.Lerp(p0, p1, along / Mathf.Max(first, 1e-4f)); }
+                else
+                {
+                    tangent = p2 - p1;
+                    pos = Vector3.Lerp(p1, p2, (along - first) / Mathf.Max(Vector3.Distance(p1, p2), 1e-4f));
+                }
+                CityChunkRenderer.ApplyRoadGrade(_city, citizen.Cell, _cellSize, ref pos, ref tangent);
+                return;
+            }
             if (IsZebraTurn(citizen))
             {
                 SampleZebraTurn(citizen, p0, p2, out pos, out tangent);
@@ -446,6 +462,12 @@ namespace XCity
             if (tangent.sqrMagnitude < 1e-6f) tangent = p2 - p0;
             CityChunkRenderer.ApplyRoadGrade(_city, citizen.Cell, _cellSize, ref pos, ref tangent);
         }
+
+        // A turn away from the walker's sidewalk (e.g. left turn while on the right) goes round the outer
+        // corner; its straight legs follow the junction crossings.
+        private bool IsOuterTurn(Citizen citizen) =>
+            citizen.OutDir != citizen.InDir && citizen.OutDir != (citizen.InDir ^ 1) &&
+            Vector3.Dot(Dir3D[citizen.OutDir], Right3D[citizen.InDir] * citizen.SideSign) < 0f;
 
         private bool IsZebraTurn(Citizen citizen) => citizen.OutDir == (citizen.InDir ^ 1) &&
             _city.HasCrosswalk(citizen.Cell.x, citizen.Cell.y) &&
