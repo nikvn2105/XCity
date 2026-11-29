@@ -66,7 +66,7 @@ namespace XCity.Tests
             var (x, z) = WorldTerrain.Start;
             var city = BusStreet(x, z);
             CitySnapshot legacy = city.CreateSnapshot();
-            Assert.Equal(30, legacy.schemaVersion);
+            Assert.Equal(CitySimulation.CurrentSchemaVersion, legacy.schemaVersion);
             legacy.schemaVersion = CitySimulation.BuildingLotSchemaVersion;
             Assert.True(CitySimulation.TryRestore(legacy, out var imported));
             Assert.True(Assert.Single(imported.BusRoutes).Active);

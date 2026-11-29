@@ -150,6 +150,8 @@ namespace XCity
             internal readonly Dictionary<int, int> BusRiders = new Dictionary<int, int>();
             internal readonly Dictionary<int, int> MetroRiders = new Dictionary<int, int>();
             internal readonly Dictionary<int, int> MetroStationUsage = new Dictionary<int, int>();
+            internal readonly Dictionary<int, int> RailRiders = new Dictionary<int, int>();
+            internal readonly Dictionary<int, int> RailDeliveries = new Dictionary<int, int>();
             internal readonly byte[] CargoStatus = new byte[GridSize * GridSize];
             internal readonly Dictionary<int, CargoRoad> CargoRoads = new Dictionary<int, CargoRoad>();
             internal int CargoExports;
@@ -164,6 +166,8 @@ namespace XCity
                 BusRiders.Clear();
                 MetroRiders.Clear();
                 MetroStationUsage.Clear();
+                RailRiders.Clear();
+                RailDeliveries.Clear();
                 Array.Clear(CargoStatus, 0, CargoStatus.Length);
                 CargoRoads.Clear();
                 CargoExports = 0;
@@ -274,6 +278,7 @@ namespace XCity
                 _roads = _city._utilityRoads.GetEnumerator();
                 PrepareTransitCatchments();
                 ResetCargo();
+                PrepareRailFreight();
                 Active = true;
             }
 

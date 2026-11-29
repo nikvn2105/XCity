@@ -55,7 +55,7 @@ namespace XCity
                         CheckLotGround(GetBuildingLot(nx, nz), false, changedIndex, target, planned) != LotIssue.None)
                         return false;
                 }
-                else if (cell.Type != CellType.Empty && cell.Type != CellType.Road &&
+                else if (cell.Type is not (CellType.Empty or CellType.Road or CellType.Rail) &&
                     !CanSupportLot(WorldTerrain.SurfaceAfterEdit(nx, nz, changedIndex, target, planned).Rise))
                     return false;
             }

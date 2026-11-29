@@ -217,7 +217,7 @@ namespace XCity
             bool roadTouch = before == CellType.Road || after == CellType.Road;
 
             if (roadTouch) MarkRoadNeighborhood(x, z);
-            else if (before != after) MarkChunk(x, z, includeScenery: true);
+            else if (before != after || after == CellType.Rail) MarkChunk(x, z, includeScenery: true);
             else if (_infoView)
             {
                 MarkChunk(x, z, includeScenery: false);
@@ -393,6 +393,8 @@ namespace XCity
                         if (emitScenery && cell.RoadType == RoadType.Boulevard && _city.BusBaySide(x, z) == RoadConnections.None)
                             AddBoulevardTrees(center, x, z);
                     }
+                    else if (cell.Type == CellType.Rail)
+                        AddRailTile(_surface, center, cell, surface, full);
                     else
                         AddLot(cell, x, z, full, emitScenery, surface);
                 }
@@ -483,6 +485,14 @@ namespace XCity
                         var center = new Vector3(x0 + half, elevation, z0 + half);
                         target.SetFrame(center, 0);
                         AddCurvedRoadTile(target, x, z, surface, center, cell, false);
+                        target.SetFrame(Vector3.zero, 0);
+                        continue;
+                    }
+                    if (cell.Type == CellType.Rail)
+                    {
+                        target.SetFrame(Vector3.zero, 0);
+                        FlushSpan();
+                        AddRailTile(target, groundCenter, cell, surface, detailed: false);
                         target.SetFrame(Vector3.zero, 0);
                         continue;
                     }

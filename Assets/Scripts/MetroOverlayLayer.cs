@@ -26,6 +26,7 @@ namespace XCity
         private int _routes = -1, _terrain = -1, _selection, _busiest, _draftCount;
         private bool _showAll;
         private MetroPath _preview;
+        private RailPath _railPreview;
 
         internal MetroOverlayLayer(CitySimulation city, float cellSize, Transform parent, Shader fallback)
         {
@@ -86,14 +87,49 @@ namespace XCity
         }
 
         private void DrawPath(MetroPath path, Color32 color, float width)
+            => DrawPath(path.Cells, color, width);
+
+        internal void ShowRail(bool all, RailRoute selected, RailPath preview, IReadOnlyList<int> draft)
         {
-            for (int i = 1; i < path.Cells.Length; i++)
+            _root.SetActive(true);
+            int selection = selected?.Id ?? 0, count = draft?.Count ?? 0;
+            int version = _city.RailRouteVersion;
+            if (_routes == version && _terrain == _city.TerrainVersion && _showAll == all &&
+                _selection == selection && _railPreview == preview && _draftCount == count) return;
+            _routes = version;
+            _terrain = _city.TerrainVersion;
+            _showAll = all;
+            _selection = selection;
+            _railPreview = preview;
+            _draftCount = count;
+            _builder.Clear();
+            _drawnStations.Clear();
+            if (all)
+                foreach (var route in _city.RailRoutes)
+                    if (route != selected) DrawRailRoute(route, false);
+            if (selected != null && count == 0) DrawRailRoute(selected, true);
+            if (preview != null) DrawPath(preview.Cells, Draft, 0.36f);
+            if (draft != null) foreach (int station in draft) DrawStation(station, Draft);
+            _builder.ApplyTo(_mesh);
+        }
+
+        private void DrawRailRoute(RailRoute route, bool selected)
+        {
+            Color32 color = route.Path == null ? Interrupted : LineColors[route.Freight ? 2 : 1];
+            if (route.Path != null) DrawPath(route.Path.Cells, color, selected ? 0.4f : 0.24f);
+            foreach (int station in route.Stations)
+                if (_city.IsRailStation(station)) DrawStation(station, color);
+        }
+
+        private void DrawPath(int[] cells, Color32 color, float width)
+        {
+            for (int i = 1; i < cells.Length; i++)
             {
-                Vector3 a = Point(path.Cells[i - 1]), b = Point(path.Cells[i]);
+                Vector3 a = Point(cells[i - 1]), b = Point(cells[i]);
                 Vector3 direction = b - a;
                 Vector3 side = new Vector3(-direction.z, 0f, direction.x).normalized * width;
                 _builder.AddQuad(a - side, a + side, b + side, b - side, Vector3.up, color);
-                if (i + 1 < path.Cells.Length) DrawMarker(path.Cells[i], color, width * 1.42f, 0f);
+                if (i + 1 < cells.Length) DrawMarker(cells[i], color, width * 1.42f, 0f);
             }
         }
 

@@ -118,6 +118,7 @@ namespace XCity
 
             private void StartCargoPass()
             {
+                ResetRailFreightPass();
                 _cargoStage = true;
                 _imports = false;
                 _cargoSource = null;
@@ -132,6 +133,14 @@ namespace XCity
             // and road snapshot are exactly those used by commuters, but buses never enter this stage.
             private bool AdvanceCargo(ref int searches)
             {
+                if (_freightTerminalIndex < _freightTerminals.Count && _factories.Count != 0 && _shopsLeft != 0)
+                    return AdvanceFreightTerminal(ref searches);
+                if (_cargoSource != null && _cargoSource.Remaining > 0 && _shopsLeft > 0 && _freightOffers.Count > 0 &&
+                    (_frontier.Count == 0 || _freightOffers.Min.Cost < _frontier[0].Cost))
+                {
+                    VisitRailFreight();
+                    return true;
+                }
                 if (_cargoSource != null && _cargoSource.Remaining > 0 && _frontier.Count != 0 &&
                     (_shopsLeft > 0 || !_imports && _cargoHarbors.Count > 0 && _exportRoad < 0))
                 {
@@ -145,6 +154,7 @@ namespace XCity
                         DispatchCargo(_exportRoad, _distance[_exportRoad], _cargoSource.Remaining, export: true);
                     _cargoSource = null;
                     _frontier.Clear();
+                    _freightOffers.Clear();
                     return true;
                 }
 
@@ -177,6 +187,7 @@ namespace XCity
                 var (state, cost) = Pop();
                 if (cost != _distance[state]) return;
                 int road = StateRoad(state);
+                QueueRailFreight(state, cost);
                 if (!_imports && _exportRoad < 0 && _cargoHarbors.Contains(road)) _exportRoad = state;
                 if (_shopsLeft != 0 && _cargoShops.TryGetValue(road, out var shops))
                 {
