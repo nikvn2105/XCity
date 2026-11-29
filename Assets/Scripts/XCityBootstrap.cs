@@ -874,8 +874,11 @@ namespace XCity
             }
             if (closest <= surfaceDistance && !float.IsPositiveInfinity(closest)) return true;
             point = surface;
-            return hitSurface && (WorldTerrain.IsLand(point.x, point.y) ||
-                _city.DistrictAt(point.x, point.y) != 0 || _overlays.Mode == CityOverlayMode.District);
+            if (!hitSurface) return false;
+            int owner = _city.BuildingAnchorIndex(point.x, point.y);
+            point = new Vector2Int(owner / GridSize, owner % GridSize);
+            return WorldTerrain.IsLand(point.x, point.y) || _city.DistrictAt(point.x, point.y) != 0 ||
+                _overlays.Mode == CityOverlayMode.District;
         }
 
         private bool TryGetCell(Vector2 position, out Vector2Int cell)
@@ -1054,6 +1057,11 @@ namespace XCity
         private void AddStrokeSample(Vector2Int destination)
         {
             if (_stroke.Count > 0 && destination == _lastStrokeSample) return;
+            if (UsingDeepZoning)
+            {
+                SampleDeepZone(destination);
+                return;
+            }
             if (IsTerraformAction(_activeTool) && _stroke.Count > 0)
             {
                 AddTerraformRectangle(_stroke[0], destination);
@@ -1231,6 +1239,11 @@ namespace XCity
 
         private void RefreshStrokePreview()
         {
+            if (UsingDeepZoning)
+            {
+                RefreshDeepZonePreview();
+                return;
+            }
             if (IsRailBuildTool)
             {
                 RefreshRailStroke();
@@ -1370,6 +1383,7 @@ namespace XCity
                 ? _city.TryTerraform(GetStrokeCells(), SelectedTerrainTool)
                 : type == CellType.Rail ? BuildRailStroke()
                 : type == CellType.Road ? BuildRoadWithSlopeHint(() => _city.TryBuildRoad(GetStrokeCells(), _activeRoadType))
+                : UsingDeepZoning ? ApplyDeepZone()
                 : IsGrowableZoneTool && _activeZoneLotSize > 1 ? _stroke.Count > 0 &&
                     _city.TryBuildLot(_stroke[0].x, _stroke[0].y, type, BuildingModel.Default, ActiveFootprint,
                         _activeBuildingStyle, _activeZoneLotDensity)
@@ -1378,8 +1392,9 @@ namespace XCity
             if (!applied)
             {
                 if (IsZoneBuildTool(_activeTool))
-                    ShowToast(ActiveFootprint.IsMultiTile && _lotIssue != LotIssue.None ? UiText.BuildingLotIssue(_lotIssue) :
-                        _strokeOverBudget ? UiText.BuildingLotIssue(LotIssue.Funds) : UiText.ZoneNeedsRoad,
+                    ShowToast(_strokeOverBudget ? UiText.BuildingLotIssue(LotIssue.Funds) :
+                        UsingDeepZoning ? UiText.DeepZoneNoFrontage :
+                        ActiveFootprint.IsMultiTile && _lotIssue != LotIssue.None ? UiText.BuildingLotIssue(_lotIssue) : UiText.ZoneNeedsRoad,
                         UiTheme.Warning, UiIcon.Info);
                 return false;
             }
@@ -1592,10 +1607,24 @@ namespace XCity
             bool raised = _city.TryGetBridgeProfile(point.x, point.y, out BridgeProfile profile);
             float near = inset / CellSize;
             float far = 1f - near;
-            SetCorner(0, near, near);
-            SetCorner(1, far, near);
-            SetCorner(2, far, far);
-            SetCorner(3, near, far);
+            if (cell.HasBuildingLot)
+            {
+                BuildingLot lot = _city.GetBuildingLot(point.x, point.y);
+                float left = lot.MinX * CellSize + inset, right = (lot.MaxX + 1) * CellSize - inset;
+                float bottom = lot.MinZ * CellSize + inset, top = (lot.MaxZ + 1) * CellSize - inset;
+                float grade = lot.SurfaceTop() + .18f;
+                _inspectionOutline.SetPosition(0, new Vector3(left, grade, bottom));
+                _inspectionOutline.SetPosition(1, new Vector3(right, grade, bottom));
+                _inspectionOutline.SetPosition(2, new Vector3(right, grade, top));
+                _inspectionOutline.SetPosition(3, new Vector3(left, grade, top));
+            }
+            else
+            {
+                SetCorner(0, near, near);
+                SetCorner(1, far, near);
+                SetCorner(2, far, far);
+                SetCorner(3, near, far);
+            }
 
             void SetCorner(int index, float u, float v)
             {
@@ -1614,7 +1643,8 @@ namespace XCity
             {
                 ZoneStatus.NeedsRoad or ZoneStatus.DevelopedWithoutRoad => new Color(1f, 0.38f, 0.20f),
                 ZoneStatus.NeedsPower or ZoneStatus.DevelopedWithoutPower => new Color(0.77f, 0.48f, 1f),
-                ZoneStatus.WaitingForDevelopment => new Color(1f, 0.82f, 0.25f),
+                ZoneStatus.WaitingForDevelopment or ZoneStatus.UnderConstruction => new Color(1f, 0.82f, 0.25f),
+                ZoneStatus.NeedsWater => new Color(0.3f, 0.7f, 1f),
                 ZoneStatus.Developed => new Color(0.25f, 1f, 0.48f),
                 _ => Color.white
             };
@@ -1688,6 +1718,8 @@ namespace XCity
             return status switch
             {
                 ZoneStatus.NeedsRoad => label + " · Cần đường liền kề",
+                ZoneStatus.NeedsWater => label + " · " + UiText.PlannedZoneNeedsWater,
+                ZoneStatus.UnderConstruction => label + " · " + UiText.PlannedZoneBuilding,
                 ZoneStatus.WaitingForDevelopment => label + (ZoneDemand(type) > 0
                     ? " · Đang chờ phát triển" : " · Chưa có nhu cầu"),
                 ZoneStatus.DevelopedWithoutRoad => label + " · Mất kết nối đường",
@@ -1904,7 +1936,7 @@ namespace XCity
                     BuildTool.CivicService when _activeBuildingModel == BuildingModel.RailStation => UiText.RailStationHint,
                     BuildTool.School or BuildTool.CivicService => BuildingCatalog.NeedsShore(_activeBuildingModel)
                         ? GetShoreHint() : "Chạm để đặt công trình",
-                    _ => "Chạm hoặc kéo để phân khu"
+                    _ => UsingDeepZoning ? UiText.DeepZoneHint : "Chạm hoặc kéo để phân khu"
                 };
                 if (_activeBuildingModel != BuildingModel.Default)
                 {

@@ -7,7 +7,10 @@ namespace XCity
     public partial class XCityBootstrap
     {
         private GameObject _buildingStylePicker;
-        private RectTransform _buildingStyleRow;
+        private RectTransform _buildingStyleRow, _zoneDepthRow;
+        private Text _buildingPickerLabel;
+        private readonly Button[] _zoneDepthButtons = new Button[CitySimulation.MaxZoneBrushDepth];
+        private int _zoneDepth = CitySimulation.MaxZoneBrushDepth;
         private readonly List<(Button Button, Text Label)> _buildingStyleButtons = new List<(Button, Text)>(4);
         private byte _activeBuildingStyle;
         private int _activeZoneLotSize = 1;
@@ -16,7 +19,8 @@ namespace XCity
         private readonly Button[] _zoneLotSizes = new Button[4];
         private readonly Button[] _zoneLotDensities = new Button[3];
 
-        private bool IsGrowableZoneTool => IsZoneBuildTool(_activeTool) && _activeBuildingModel == BuildingModel.Default;
+        private bool UsingDeepZoning => _activeDeepZoning && IsZoneBuildTool(_activeTool);
+        private bool IsGrowableZoneTool => !UsingDeepZoning && IsZoneBuildTool(_activeTool) && _activeBuildingModel == BuildingModel.Default;
 
         private static bool IsZoneBuildTool(BuildTool tool) =>
             tool is BuildTool.Residential or BuildTool.Commercial or BuildTool.Industrial;
@@ -32,11 +36,22 @@ namespace XCity
 
             if (_buildingStylePicker == null) CreateBuildingStylePicker();
             CellType type = StrokeType;
+            RefreshLotOptions(type);
+            _buildingPickerLabel.text = UsingDeepZoning ? UiText.ZoneBrushDepth : UiText.BuildingStylePicker;
+            _buildingStyleRow.gameObject.SetActive(!UsingDeepZoning);
+            _zoneDepthRow.gameObject.SetActive(UsingDeepZoning);
+            if (UsingDeepZoning)
+            {
+                for (int i = 0; i < _zoneDepthButtons.Length; i++)
+                    _zoneDepthButtons[i].image.color = i + 1 == _zoneDepth ? UiTheme.Active : UiTheme.Button;
+                _buildingStylePicker.SetActive(true);
+                return;
+            }
+
             bool large = IsGrowableZoneTool && _activeZoneLotSize > 1;
             Density density = large ? _activeZoneLotDensity :
                 BuildingStyleCatalog.ChoiceDensity(new CityCell { Type = type, Model = _activeBuildingModel });
             int count = large ? BuildingMeshFactory.ZoneLotStyleCount : BuildingStyleCatalog.Count(type, _activeBuildingModel, density);
-            RefreshLotOptions(type);
             while (_buildingStyleButtons.Count <= count)
             {
                 byte index = (byte)_buildingStyleButtons.Count;
@@ -65,11 +80,23 @@ namespace XCity
                 new Vector2(0, BuildBarTop + UiTheme.MinTouch + 12f), UiTheme.PanelSolid);
             UiTheme.Round(_buildingStylePicker.GetComponent<Image>(), 12f);
             float rowHeight = UiTheme.MinTouch + 12f;
-            BuildLabel(_buildingStylePicker.transform, UiText.BuildingStylePicker, UiTheme.TinySize,
+            _buildingPickerLabel = BuildLabel(_buildingStylePicker.transform, UiText.BuildingStylePicker, UiTheme.TinySize,
                 Vector2.zero, new Vector2(.15f, 0), new Vector2(6, 0), new Vector2(-2, rowHeight));
             _buildingStyleRow = BuildRect(_buildingStylePicker.transform, "Styles", new Vector2(.15f, 0),
                 new Vector2(1, 0), new Vector2(0, 6), new Vector2(-6, rowHeight - 6));
             AddPickerLayout(_buildingStyleRow);
+            _zoneDepthRow = BuildRect(_buildingStylePicker.transform, "Depths", new Vector2(.15f, 0),
+                new Vector2(1, 0), new Vector2(0, 6), new Vector2(-6, rowHeight - 6));
+            AddPickerLayout(_zoneDepthRow);
+            for (int i = 0; i < _zoneDepthButtons.Length; i++)
+            {
+                int depth = i + 1;
+                _zoneDepthButtons[i] = DistrictButton(_zoneDepthRow, UiText.ZoneBrushDepthOption(depth), () =>
+                {
+                    _zoneDepth = depth;
+                    RefreshLotSelection();
+                });
+            }
             _zoneLotOptions = BuildRect(_buildingStylePicker.transform, "Lots", Vector2.zero, new Vector2(1, 0),
                 new Vector2(6, rowHeight), new Vector2(-6, rowHeight * 2f - 6f));
             var sizes = BuildRect(_zoneLotOptions, "Sizes", Vector2.zero, new Vector2(.52f, 1),
@@ -170,7 +197,7 @@ namespace XCity
             BuildingFootprint size = ActiveFootprint;
             Color tint = _activeTool == BuildTool.Residential ? UiTheme.Residential :
                 _activeTool == BuildTool.Commercial ? UiTheme.Commercial : UiTheme.Industrial;
-            _overlays.ShowZoneBuild(StrokeType, Mathf.Max(size.Width, size.Depth), tint);
+            _overlays.ShowZoneBuild(StrokeType, UsingDeepZoning ? _zoneDepth : Mathf.Max(size.Width, size.Depth), tint);
         }
     }
 }

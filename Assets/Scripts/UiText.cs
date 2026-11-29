@@ -8,6 +8,13 @@ namespace XCity
         public const string ZoneNeedsRoad = "Chỉ xây được cạnh đường";
         public const string BuildingStylePicker = "Mô hình";
         internal const string GrowableZone = "Khu tự phát triển";
+        internal const string DeepZoning = "Tô khu theo chiều sâu";
+        internal const string DeepZoneHint = "Kéo chọn vùng cạnh đường";
+        internal const string DeepZoneNoFrontage = "Chọn đất trống liền mặt đường";
+        internal const string ZoneBrushDepth = "Độ sâu";
+        internal const string PlannedZoneNeedsWater = "Thiếu nước để xây";
+        internal const string PlannedZoneBuilding = "Đang xây dựng";
+        internal static string ZoneBrushDepthOption(int depth) => $"{depth} ô";
         internal static readonly string[] ZoneLotDensities = { "Thấp", "Trung bình", "Cao" };
         internal static string ZoneLotSize(int size) => $"{size}×{size}";
         internal static string ZoneLotTitle(CityCell cell)

@@ -155,7 +155,7 @@ namespace XCity.Tests
             string first = JsonSerializer.Serialize(a.CreateSnapshot(), json);
             Assert.Equal(first, JsonSerializer.Serialize(b.CreateSnapshot(), json));
             var saved = JsonSerializer.Deserialize<CitySnapshot>(first, json);
-            Assert.Equal(33, saved.schemaVersion);
+            Assert.Equal(CitySimulation.CurrentSchemaVersion, saved.schemaVersion);
             Assert.Single(saved.cells, cell => cell.Type == CellType.Residential);
             Assert.DoesNotContain(saved.cells, cell => cell.IsBuildingPart);
             Assert.Single(saved.buildingStyles);

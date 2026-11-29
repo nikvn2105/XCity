@@ -15,11 +15,11 @@ namespace XCity
             public readonly BuildTool Tool;
             public readonly BuildingModel Model;
             public readonly CityOverlayMode Overlay;
-            public readonly bool WorldMap;
+            public readonly bool WorldMap, DeepZoning;
             public readonly RoadType RoadType;
 
             public BuildOption(string name, BuildTool tool, BuildingModel model = BuildingModel.Default,
-                CityOverlayMode overlay = CityOverlayMode.None, bool worldMap = false, RoadType roadType = RoadType.Street)
+                CityOverlayMode overlay = CityOverlayMode.None, bool worldMap = false, RoadType roadType = RoadType.Street, bool deepZoning = false)
             {
                 Name = name;
                 ShortName = UiText.ShortModel(model, name);
@@ -27,6 +27,7 @@ namespace XCity
                 Model = model;
                 Overlay = overlay;
                 WorldMap = worldMap;
+                DeepZoning = deepZoning;
                 RoadType = roadType;
             }
 
@@ -68,6 +69,7 @@ namespace XCity
         private int _buildUnlockTier = -1;
         private BuildTool _buildBarTool;
         private BuildingModel _buildBarModel;
+        private bool _activeDeepZoning, _buildBarDeepZoning;
         private CityOverlayMode _buildBarOverlay;
 
         private RoadType _activeRoadType, _buildBarRoadType;
@@ -175,7 +177,8 @@ namespace XCity
                     ModelOption(BuildTool.Residential, BuildingModel.RowHouse),
                     ModelOption(BuildTool.Residential, BuildingModel.Villa),
                     ModelOption(BuildTool.Residential, BuildingModel.Apartment),
-                    new BuildOption(UiText.GrowableZone, BuildTool.Residential)),
+                    new BuildOption(UiText.GrowableZone, BuildTool.Residential),
+                    new BuildOption(UiText.DeepZoning, BuildTool.Residential, deepZoning: true)),
                 Category(UiText.Commercial, UiIcon.Store, UiTheme.Commercial,
                     ModelOption(BuildTool.Commercial, BuildingModel.Market),
                     ModelOption(BuildTool.Commercial, BuildingModel.NightMarket),
@@ -183,12 +186,14 @@ namespace XCity
                     ModelOption(BuildTool.Commercial, BuildingModel.ShoppingMall),
                     ModelOption(BuildTool.Commercial, BuildingModel.Office),
                     ModelOption(BuildTool.Commercial, BuildingModel.OfficeTower),
-                    new BuildOption(UiText.GrowableZone, BuildTool.Commercial)),
+                    new BuildOption(UiText.GrowableZone, BuildTool.Commercial),
+                    new BuildOption(UiText.DeepZoning, BuildTool.Commercial, deepZoning: true)),
                 Category(UiText.Industrial, UiIcon.Factory, UiTheme.Industrial,
                     ModelOption(BuildTool.Industrial, BuildingModel.Workshop),
                     ModelOption(BuildTool.Industrial, BuildingModel.Warehouse),
                     ModelOption(BuildTool.Industrial, BuildingModel.Factory),
-                    new BuildOption(UiText.GrowableZone, BuildTool.Industrial)),
+                    new BuildOption(UiText.GrowableZone, BuildTool.Industrial),
+                    new BuildOption(UiText.DeepZoning, BuildTool.Industrial, deepZoning: true)),
                 Category(UiText.Education, UiIcon.School, UiTheme.Education,
                     ModelOption(BuildTool.School, BuildingModel.Preschool),
                     ModelOption(BuildTool.School, BuildingModel.PrimarySchool),
@@ -448,7 +453,7 @@ namespace XCity
             }
 
             if (option.Model == BuildingModel.Default && IsZoneBuildTool(option.Tool))
-                return UiText.Price(CitySimulation.ZoneCost, true);
+                return UiText.Price(CitySimulation.ZoneCost, true) + (option.DeepZoning ? "\n" + UiText.DeepZoneHint : "");
 
             var item = BuildingCatalog.Get(option.Model);
             var park = ParkCatalog.Get(option.Model);
@@ -538,6 +543,7 @@ namespace XCity
 
             category.Pick = option;
             _activeBuildingModel = option.Model;
+            _activeDeepZoning = option.DeepZoning;
             if (option.Tool == BuildTool.Road) _activeRoadType = option.RoadType;
             SelectTool(option.Tool);
             HintOnBuildCategory(category);
@@ -578,6 +584,7 @@ namespace XCity
                 if (tool == BuildTool.School || tool == BuildTool.CivicService) tool = BuildTool.Road;
             }
             _activeTool = tool;
+            if (!IsZoneBuildTool(tool)) _activeDeepZoning = false;
             _activeBuildingStyle = 0;
             _activeZoneLotSize = 1;
             _activeZoneLotDensity = Density.Low;
@@ -602,7 +609,7 @@ namespace XCity
 
             CityOverlayMode overlay = _overlays.Mode;
             if (tier == _buildUnlockTier && _activeTool == _buildBarTool && _activeRoadType == _buildBarRoadType &&
-                _activeBuildingModel == _buildBarModel && overlay == _buildBarOverlay)
+                _activeBuildingModel == _buildBarModel && _activeDeepZoning == _buildBarDeepZoning && overlay == _buildBarOverlay)
             {
                 UpdateLandmarkCards();
                 return;
@@ -625,6 +632,7 @@ namespace XCity
             _buildBarTool = _activeTool;
             _buildBarRoadType = _activeRoadType;
             _buildBarModel = _activeBuildingModel;
+            _buildBarDeepZoning = _activeDeepZoning;
             _buildBarOverlay = overlay;
             foreach (BuildCategory category in _buildCategories)
             {
@@ -653,7 +661,7 @@ namespace XCity
             bool built = pick != null && _city.IsLandmarkBuilt(pick.Model);
             bool available = pick != null && pick.UnlockPopulation <= _city.PeakPopulation && !built;
             bool selected = available && (category.IsMap ? _overlays.Mode == pick.Overlay :
-                _activeTool == pick.Tool && _activeBuildingModel == pick.Model);
+                _activeTool == pick.Tool && _activeBuildingModel == pick.Model && _activeDeepZoning == pick.DeepZoning);
             category.Button.interactable = available;
             Color tint = category.Swatch;
             category.Button.image.color = selected ? new Color(tint.r, tint.g, tint.b, 0.16f) : Color.clear;

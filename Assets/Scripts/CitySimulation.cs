@@ -195,7 +195,9 @@ namespace XCity
         WaitingForDevelopment,
         DevelopedWithoutRoad,
         DevelopedWithoutPower,
-        Developed
+        Developed,
+        NeedsWater,
+        UnderConstruction
     }
 
     [Serializable]
@@ -213,6 +215,8 @@ namespace XCity
         public RoadConnections RailStationFacing;
         public int RailStationOwner;
         public byte LotWidth, LotDepth, LotTurns;
+        public byte PlannedZoneDensity, ZoneConstruction;
+        internal bool IsPlannedZone => PlannedZoneDensity != 0;
         [NonSerialized] public byte Style;
         internal int LotAnchor;
         internal bool IsBuildingPart => Type == CellType.BuildingPart;
@@ -297,7 +301,7 @@ namespace XCity
         internal const float PowerPlantHeight = 3.2f;
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
-        internal const int CurrentSchemaVersion = ZoneLotSchemaVersion;
+        internal const int CurrentSchemaVersion = DeepZoningSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -476,6 +480,11 @@ namespace XCity
             RefreshPower();
             if (!_powered[CellIndex(x, z)])
                 return cell.Level == 0 ? ZoneStatus.NeedsPower : ZoneStatus.DevelopedWithoutPower;
+            if (cell.IsPlannedZone && cell.Level == 0)
+            {
+                if (!_watered[CellIndex(x, z)]) return ZoneStatus.NeedsWater;
+                if (cell.ZoneConstruction != 0) return ZoneStatus.UnderConstruction;
+            }
             return cell.Level == 0 ? ZoneStatus.WaitingForDevelopment : ZoneStatus.Developed;
         }
 
@@ -807,9 +816,11 @@ namespace XCity
                 }
 
                 ZoneStatus status = GetZoneStatus(x, z);
-                bool operating = status == ZoneStatus.Developed || status == ZoneStatus.WaitingForDevelopment;
+                bool planned = cell.IsPlannedZone && cell.Level == 0;
+                if (planned) status = AdvancePlannedZone(index, x, z, ref cell, status);
+                bool operating = status == ZoneStatus.Developed || (!planned && status == ZoneStatus.WaitingForDevelopment);
                 // The land-value check comes after the roll so blocked cells consume the same random numbers.
-                if (status == ZoneStatus.WaitingForDevelopment && NextRandom() < DevelopmentChance(cell, IncentiveDemandBonus(x, z, cell.Type)) &&
+                if (!planned && status == ZoneStatus.WaitingForDevelopment && NextRandom() < DevelopmentChance(cell, IncentiveDemandBonus(x, z, cell.Type)) &&
                     !LandValueBlocksGrowth(x, z))
                 {
                     CityCell previous = cell;
@@ -832,7 +843,7 @@ namespace XCity
                     CellChanged?.Invoke(x, z);
                 }
 
-                else if (status == ZoneStatus.Developed && cell.Type == CellType.Residential && !cell.HasBuildingLot &&
+                else if (!planned && status == ZoneStatus.Developed && cell.Type == CellType.Residential && !cell.HasBuildingLot &&
                          cell.Level < MaxResidentialLevel && CanUpgradeResidence(x, z, cell.Level) &&
                          NextRandom() < 0.12f && !LandValueBlocksGrowth(x, z))
                 {
@@ -1107,7 +1118,7 @@ namespace XCity
                     BuildingCatalog.NeedsShore(cell.Model) || IsTransitStop(cell.Model))
                     return false;
             }
-            if (cell.Type == CellType.BuildingPart ||
+            if (cell.Type == CellType.BuildingPart || !IsValidPlannedZone(cell, version) ||
                 (IsZoneLot(cell) && !IsValidZoneLot(cell, version))) return false;
             if (cell.Type == CellType.RailPlatform)
                 return version >= RailStationSchemaVersion && cell.Model == BuildingModel.Default && cell.Level == 0 &&
@@ -1197,7 +1208,7 @@ namespace XCity
             {
                 int network = AdjacentComponent(index);
                 int x = index / GridSize, z = index % GridSize;
-                if (IsZoneLot(_cells[x, z])) network = LotUtilityNetwork(x, z, network, _powerCapacity);
+                if (IsZoneLot(_cells[x, z]) && !_cells[x, z].IsPlannedZone) network = LotUtilityNetwork(x, z, network, _powerCapacity);
                 _cellComponent[index] = network;
                 bool powered = network != 0 && _powerCapacity[network] > 0;
                 if (network != 0 && !powered) _unpoweredZones++;
@@ -1229,7 +1240,7 @@ namespace XCity
                 int network = _cellComponent[index];
                 int x = index / GridSize, z = index % GridSize;
                 int waterNetwork = network, sewageNetwork = network;
-                bool zoneLot = IsZoneLot(_cells[x, z]);
+                bool zoneLot = IsZoneLot(_cells[x, z]) && !_cells[x, z].IsPlannedZone;
                 if (zoneLot)
                 {
                     waterNetwork = LotUtilityNetwork(x, z, network, _waterCapacity);
