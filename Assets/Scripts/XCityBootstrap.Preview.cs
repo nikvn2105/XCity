@@ -43,18 +43,9 @@ namespace XCity
 
             var shots = new (string Name, Vector3 Target, float Distance, float Pitch, float Yaw)[]
             {
-                ("catalog", new Vector3(38f, 0f, 34f), 29f, 48f, 180f),
-                ("overview", new Vector3(54f, 0f, 54f), 136f, 54f, 45f),
-                ("residential", new Vector3(34f, 0f, 34f), 30f, 35f, 30f),
-                ("high-rises", new Vector3(74f, 2.3f, 41f), 20.0f, 19f, 180f),
-                ("commercial", new Vector3(85f, 0.6f, 48f), 34f, 48f, 210f),
-                ("public-services", new Vector3(109f, 0.6f, 49f), 40f, 52f, 155f),
-                ("industry", new Vector3(34f, 0f, 94f), 25f, 36f, 135f),
-                ("street", new Vector3(50f, 0.8f, 38f), 13.5f, 20f, 0f),
-                ("waterfront", new Vector3(842f, 0.2f, 511f), 54f, 49f, 210f),
-                ("bridge-clearance", new Vector3(850f, 0.45f, 518f), 29f, 14f, 90f),
-                ("coast", new Vector3(-708f, 0f, -566f), 139f, 57f, 225f),
-                ("night", new Vector3(78f, 1.2f, 44f), 28f, 34f, 200f)
+                ("nha-xe-buyt", new Vector3(104f, 0.8f, 104f), 18f, 37f, 113f),
+                ("bai-do-xe", new Vector3(104f, 0.35f, 116f), 16f, 52f, 112f),
+                ("nha-xe-buyt-ban-dem", new Vector3(104f, 0.8f, 104f), 18f, 37f, 113f)
             };
 
             const int width = 1280;
@@ -71,7 +62,7 @@ namespace XCity
                 for (int i = 0; i < shots.Length; i++)
                 {
                     var shot = shots[i];
-                    _dayNight?.SetMode(shot.Name == "night" ? LightingMode.Night : LightingMode.Day);
+                    _dayNight?.SetMode(shot.Name.EndsWith("-ban-dem", StringComparison.Ordinal) ? LightingMode.Night : LightingMode.Day);
                     float offset = CitySimulation.LegacyOffset * CellSize;
                     _camTarget = shot.Target + new Vector3(offset, 0f, offset);
                     _camDistance = shot.Distance;
