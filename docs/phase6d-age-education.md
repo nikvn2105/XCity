@@ -5,6 +5,8 @@
 - Tác động lên ba thứ: **việc làm cần học vấn**, **người già cần y tế**, **trẻ em cần trường**.
 - **Không** làm thuế nhà ở tăng theo học vấn.
 
+**Lưu ý (29/11):** một ngày game giờ dài 20 phút thực, tức 800 lượt (trước là 400). Các xác suất "mỗi ngày" ở dưới vẫn tính theo ngày.
+
 ## Hiện trạng
 - Lực lượng lao động là `Workers = Population × WorkforcePercent (60%) / 100`. Tỷ lệ này cố định cho cả thành phố.
 - Số học sinh của mỗi nhà là `Residents × StudentPercent (25%) / 100`. Trường nhận học sinh từ những nhà gần nhất cho tới khi đủ chỗ (`Seats`). Nhà có chỗ học thì được cờ phủ `Education`.

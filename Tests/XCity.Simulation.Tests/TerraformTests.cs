@@ -31,6 +31,20 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void Level_ToAChosenTier_MovesTheWholeArea()
+        {
+            var city = new CitySimulation();
+            var (x, z) = WorldTerrain.Start;
+            var area = new[] { (x, z), (x + 1, z), (x, z + 1), (x + 1, z + 1) };
+            Assert.True(city.TryTerraform(area, TerrainTool.Level, 2));
+            foreach (var (cx, cz) in area) Assert.Equal(2, WorldTerrain.Tier(cx, cz));
+            Assert.False(city.TryTerraform(area, TerrainTool.Level, 2)); // nothing left to change
+            Assert.False(city.TryTerraform(area, TerrainTool.Level, 4)); // above the top tier
+            Assert.True(city.TryUndoBuild());
+            foreach (var (cx, cz) in area) Assert.Equal(WorldTerrain.Tier(x + 5, z + 5), WorldTerrain.Tier(cx, cz));
+        }
+
+        [Fact]
         public void Rules_ProtectOccupiedTilesBanksAndNearbyBuildings()
         {
             var city = new CitySimulation();

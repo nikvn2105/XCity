@@ -596,6 +596,7 @@ namespace XCity
         private void BeginGesture(Vector2 position)
         {
             if (IsPointerOverUI(position)) return;
+            if (_terrainPending) EndTerrainSelection(); // a new drag starts a new selection
             StopCameraInertia(); // a new touch catches the gliding camera
             CloseBuildPicker();
             _isDragging = true;
@@ -749,6 +750,11 @@ namespace XCity
                 {
                     HandleRoadTap(cell);
                 }
+                else if (IsTerraformAction(_activeTool))
+                {
+                    AddStrokeSample(cell);
+                    BeginTerrainSelection(); // applied only when the player taps Xong
+                }
                 else
                 {
                     AddStrokeSample(cell);
@@ -757,6 +763,7 @@ namespace XCity
                 }
             }
             CancelGesture();
+            if (_terrainPending) RefreshTerrainSelection();
         }
 
         private void CancelGesture()
@@ -1009,6 +1016,11 @@ namespace XCity
         private void AddStrokeSample(Vector2Int destination)
         {
             if (_stroke.Count > 0 && destination == _lastStrokeSample) return;
+            if (IsTerraformAction(_activeTool) && _stroke.Count > 0)
+            {
+                AddTerraformRectangle(_stroke[0], destination);
+                return;
+            }
             if (IsSinglePlacement && _stroke.Count > 0)
             {
                 HideStreetPreview();
