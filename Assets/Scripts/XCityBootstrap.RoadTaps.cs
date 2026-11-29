@@ -285,12 +285,13 @@ namespace XCity
             if (_roadBendMarker != null) _roadBendMarker.gameObject.SetActive(false);
         }
 
-        // Small "Cong"/"Thẳng" switch above the rotate buttons, shown only with the road tool.
+        // Small "Cong"/"Thẳng" switch above the camera joystick, shown only with the road tool.
         private void SetupCurveToggle()
         {
+            float bottom = BuildBarTop + 16f + CameraJoystickSize + 12f;
             var panel = CreatePanel(_safeAreaRoot, "CurveToggle", new Vector2(1f, 0f), new Vector2(1f, 0f),
-                new Vector2(-16f - 2 * UiTheme.MinTouch - 18f, BuildBarTop + 40f + UiTheme.MinTouch + 12f),
-                new Vector2(-16f, BuildBarTop + 40f + 2 * UiTheme.MinTouch + 24f), UiTheme.Panel);
+                new Vector2(-16f - 2 * UiTheme.MinTouch - 18f, bottom),
+                new Vector2(-16f, bottom + UiTheme.MinTouch + 12f), UiTheme.Panel);
             UiTheme.Float(panel.GetComponent<Image>());
             var row = panel.AddComponent<HorizontalLayoutGroup>();
             row.padding = new RectOffset(6, 6, 6, 6);

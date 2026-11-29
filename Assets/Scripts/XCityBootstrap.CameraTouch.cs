@@ -1,97 +1,244 @@
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace XCity
 {
-    // Two-finger camera control: the first gesture to pass its threshold (twist, pinch, vertical or
-    // sideways drag) owns the touch until the fingers lift, so twisting no longer zooms and pinching
-    // no longer rotates. Pan, rotation and zoom keep gliding briefly after release.
+    // Two-finger Google-Maps-style pan and anchor-locked pinch zoom (simultaneous, no mode lock),
+    // paired with a virtual camera joystick on the right edge for yaw, pitch, and 45° edge taps.
     public partial class XCityBootstrap
     {
-        private enum TwoFingerMode
-        {
-            Undecided,
-            Rotate,
-            Zoom,
-            Tilt,
-            Pan
-        }
-
-        private const float RotateLockDegrees = 6f;
-        private const float ZoomLockLogRatio = 0.095f; // about a 10% change in finger spread
-        private const float MoveLockScreenFraction = 0.03f;
-        private const float MinCamPitch = 25f;
+        private const float MinCamPitch = 10f;
         private const float MaxCamPitch = 80f;
-        private const float TiltDegreesPerScreen = 70f;
         private const float InertiaDamping = 6f;
 
-        private TwoFingerMode _twoFingerMode;
-        private Vector2 _twoFingerStartSpan;
-        private Vector2 _twoFingerStartMid;
+        internal const float CameraJoystickSize = UiTheme.MinTouch * 2f + 12f;
+
+        private Vector2 _twoFingerPrevMid;
+        private float _twoFingerPrevSpan;
+        private float _twoFingerAnchorY;
         private Vector2 _panVelocity;
         private float _yawVelocity;
+        private float _pitchVelocity;
         private float _zoomVelocity;
+        private CameraJoystick _cameraJoystick;
 
         // Inertia glides v / InertiaDamping degrees, so this start speed turns the camera about 45°.
         private const float RotateStepSpeed = 45f * InertiaDamping;
 
-        // Two buttons on the right edge, above the build bar: each tap glides the camera 45°.
-        private void SetupRotateButtons()
-        {
-            var panel = CreatePanel(_safeAreaRoot, "Rotate", new Vector2(1f, 0f), new Vector2(1f, 0f),
-                new Vector2(-16f - 2 * UiTheme.MinTouch - 18f, BuildBarTop + 20f),
-                new Vector2(-16f, BuildBarTop + 20f + UiTheme.MinTouch + 12f), UiTheme.Panel);
-            UiTheme.Float(panel.GetComponent<Image>());
-            var row = panel.AddComponent<HorizontalLayoutGroup>();
-            row.padding = new RectOffset(6, 6, 6, 6);
-            row.spacing = 6;
-            row.childControlWidth = row.childControlHeight = true;
-            row.childForceExpandWidth = row.childForceExpandHeight = true;
-            AddRotateHold(CreateIconButton(panel.transform, UiIcon.RotateLeft, "RotateLeft"), -1f);
-            AddRotateHold(CreateIconButton(panel.transform, UiIcon.RotateRight, "RotateRight"), 1f);
-        }
-
-        // Tap: 45° glide. Hold: slow cinematic turn that eases in, then glides out on release.
+        // Quick tap on left/right edge: 45° step glide. Drag/hold: up to 14°/s with soft acceleration + inertia.
         private const float HoldDelay = 0.35f;
         private const float CinematicDegreesPerSecond = 14f;
+        private const float JoystickDeadzone = 0.15f;
+        private const float JoystickSoftRampSeconds = 0.5f;
+        private const float JoystickDragThreshold = 8f;
+        private const float JoystickEdgeTapMinX = 0.38f;
 
-        private void AddRotateHold(Button button, float direction)
+        private void SetupRotateButtons()
         {
-            var hold = button.gameObject.AddComponent<RotateHold>();
-            hold.Tap = () => RotateStep(direction);
-            hold.Turn = (held, dt) =>
-            {
-                ClearFollow();
-                float speed = direction * CinematicDegreesPerSecond * Mathf.SmoothStep(0f, 1f, (held - HoldDelay) / 0.8f);
-                _camYaw -= speed * dt;
-                _yawVelocity = speed; // Release hands this speed to inertia for a soft stop.
-                UpdateCameraTransform();
-            };
+            var pad = CreatePanel(_safeAreaRoot, "Rotate", new Vector2(1f, 0f), new Vector2(1f, 0f),
+                new Vector2(-16f - CameraJoystickSize, BuildBarTop + 16f),
+                new Vector2(-16f, BuildBarTop + 16f + CameraJoystickSize), UiTheme.Panel);
+            UiTheme.FloatCircle(pad.GetComponent<Image>());
+
+            CreateJoystickGlyph(pad.transform, UiIcon.RotateLeft, 18, new Vector2(0f, 0.5f), new Vector2(15f, 0f));
+            CreateJoystickGlyph(pad.transform, UiIcon.RotateRight, 18, new Vector2(1f, 0.5f), new Vector2(-15f, 0f));
+            CreateJoystickGlyph(pad.transform, UiIcon.ExpandLess, 16, new Vector2(0.5f, 1f), new Vector2(0f, -12f));
+            CreateJoystickGlyph(pad.transform, UiIcon.ExpandMore, 16, new Vector2(0.5f, 0f), new Vector2(0f, 12f));
+
+            var knobObj = new GameObject("Knob", typeof(RectTransform));
+            var knobRect = (RectTransform)knobObj.transform;
+            knobRect.SetParent(pad.transform, false);
+            knobRect.anchorMin = knobRect.anchorMax = new Vector2(0.5f, 0.5f);
+            knobRect.sizeDelta = new Vector2(38f, 38f);
+            knobRect.anchoredPosition = Vector2.zero;
+            var knobImage = knobObj.AddComponent<Image>();
+            knobImage.color = UiTheme.Button;
+            knobImage.raycastTarget = false;
+            UiTheme.Circle(knobImage, outline: true);
+
+            var pipObj = new GameObject("Pip", typeof(RectTransform));
+            var pipRect = (RectTransform)pipObj.transform;
+            pipRect.SetParent(knobRect, false);
+            pipRect.anchorMin = pipRect.anchorMax = new Vector2(0.5f, 0.5f);
+            pipRect.sizeDelta = new Vector2(10f, 10f);
+            var pipImage = pipObj.AddComponent<Image>();
+            pipImage.color = UiTheme.TextMuted;
+            pipImage.raycastTarget = false;
+            UiTheme.Circle(pipImage, outline: false);
+
+            _cameraJoystick = pad.AddComponent<CameraJoystick>();
+            _cameraJoystick.Init(this, (RectTransform)pad.transform, knobRect, knobImage);
         }
 
-        private sealed class RotateHold : MonoBehaviour, UnityEngine.EventSystems.IPointerDownHandler,
-            UnityEngine.EventSystems.IPointerUpHandler
+        private static void CreateJoystickGlyph(Transform parent, string icon, int size, Vector2 anchor, Vector2 offset)
         {
-            public System.Action Tap;
-            public System.Action<float, float> Turn;
-            private float _downAt = -1f;
+            Text glyph = CreateLabel(parent, UiTheme.IconFont, size, UiTheme.TextMuted, TextAnchor.MiddleCenter);
+            glyph.text = icon;
+            RectTransform rect = glyph.rectTransform;
+            rect.anchorMin = rect.anchorMax = anchor;
+            rect.sizeDelta = new Vector2(22f, 22f);
+            rect.anchoredPosition = offset;
+        }
 
-            public void OnPointerDown(UnityEngine.EventSystems.PointerEventData data) => _downAt = Time.unscaledTime;
+        private sealed class CameraJoystick : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler
+        {
+            private XCityBootstrap _owner;
+            private RectTransform _padRect;
+            private RectTransform _knobRect;
+            private Image _knobImage;
 
-            public void OnPointerUp(UnityEngine.EventSystems.PointerEventData data)
+            private int _pointerId = int.MinValue;
+            private float _downTime = -1f;
+            private float _activeDuration;
+            private Vector2 _downLocal;
+            private Vector2 _currentLocal;
+            private float _maxDragSqr;
+            private bool _continuousActive;
+
+            public bool IsHeld { get; private set; }
+            public int ActivePointerId => _pointerId;
+
+            public void Init(XCityBootstrap owner, RectTransform padRect, RectTransform knobRect, Image knobImage)
             {
-                if (_downAt >= 0f && Time.unscaledTime - _downAt < HoldDelay) Tap();
-                _downAt = -1f;
+                _owner = owner;
+                _padRect = padRect;
+                _knobRect = knobRect;
+                _knobImage = knobImage;
             }
 
-            private void OnDisable() => _downAt = -1f;
+            public void OnPointerDown(PointerEventData data)
+            {
+                if (IsHeld) return;
+                if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                        _padRect, data.position, data.pressEventCamera, out Vector2 local))
+                    return;
+
+                IsHeld = true;
+                _pointerId = data.pointerId;
+                _downTime = Time.unscaledTime;
+                _activeDuration = 0f;
+                _downLocal = local;
+                _currentLocal = local;
+                _maxDragSqr = 0f;
+                _continuousActive = false;
+                _knobImage.color = UiTheme.Active;
+                _owner?.StopCameraInertia();
+                UpdateKnobVisual(local);
+            }
+
+            public void OnDrag(PointerEventData data)
+            {
+                if (!IsHeld || data.pointerId != _pointerId) return;
+                if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                        _padRect, data.position, data.pressEventCamera, out Vector2 local))
+                    return;
+
+                _currentLocal = local;
+                float dragSqr = (local - _downLocal).sqrMagnitude;
+                if (dragSqr > _maxDragSqr) _maxDragSqr = dragSqr;
+                if (!_continuousActive && _maxDragSqr > JoystickDragThreshold * JoystickDragThreshold)
+                    _continuousActive = true;
+                UpdateKnobVisual(local);
+            }
+
+            public void OnPointerUp(PointerEventData data)
+            {
+                if (!IsHeld || data.pointerId != _pointerId) return;
+                bool dragged = _maxDragSqr > JoystickDragThreshold * JoystickDragThreshold;
+                float held = Time.unscaledTime - _downTime;
+                if (!dragged && held < HoldDelay && _owner != null)
+                {
+                    float half = CameraJoystickSize * 0.5f;
+                    float nx = _downLocal.x / half;
+                    float ny = _downLocal.y / half;
+                    if (Mathf.Abs(nx) >= JoystickEdgeTapMinX && Mathf.Abs(nx) >= Mathf.Abs(ny) * 0.75f)
+                        _owner.RotateStep(nx < 0f ? -1f : 1f);
+                }
+                ReleaseStick();
+            }
+
+            private void OnDisable() => ReleaseStick();
+
+            private void ReleaseStick()
+            {
+                IsHeld = false;
+                _pointerId = int.MinValue;
+                _downTime = -1f;
+                _continuousActive = false;
+                _activeDuration = 0f;
+                if (_knobImage != null) _knobImage.color = UiTheme.Button;
+            }
 
             private void Update()
             {
-                if (_downAt < 0f) return;
-                float held = Time.unscaledTime - _downAt;
-                if (held >= HoldDelay) Turn(held, Time.unscaledDeltaTime);
+                float dt = Time.unscaledDeltaTime;
+                if (dt <= 0f) return;
+
+                if (!IsHeld)
+                {
+                    if (_knobRect != null && _knobRect.anchoredPosition != Vector2.zero)
+                    {
+                        float alpha = 1f - Mathf.Exp(-18f * dt);
+                        Vector2 next = Vector2.Lerp(_knobRect.anchoredPosition, Vector2.zero, alpha);
+                        _knobRect.anchoredPosition = next.sqrMagnitude < 0.04f ? Vector2.zero : next;
+                    }
+                    return;
+                }
+
+                if (!_continuousActive && Time.unscaledTime - _downTime >= HoldDelay)
+                    _continuousActive = true;
+
+                if (!_continuousActive || _owner == null) return;
+
+                UpdateKnobVisual(_currentLocal);
+                float inputRadius = CameraJoystickSize * 0.42f;
+                Vector2 clamped = Vector2.ClampMagnitude(_currentLocal / inputRadius, 1f);
+                float mag = clamped.magnitude;
+                if (mag <= JoystickDeadzone)
+                {
+                    _activeDuration = 0f;
+                    _owner.DampJoystickVelocity(dt);
+                    return;
+                }
+
+                float scaled = (mag - JoystickDeadzone) / (1f - JoystickDeadzone);
+                Vector2 stick = clamped * (scaled / mag);
+                _activeDuration += dt;
+                float accel = Mathf.SmoothStep(0f, 1f, _activeDuration / JoystickSoftRampSeconds);
+                _owner.ApplyJoystickTurn(stick, accel, dt);
             }
+
+            private void UpdateKnobVisual(Vector2 localPos)
+            {
+                if (_knobRect == null) return;
+                float maxTravel = CameraJoystickSize * 0.5f - _knobRect.sizeDelta.x * 0.5f - 4f;
+                float inputRadius = CameraJoystickSize * 0.42f;
+                Vector2 clamped = Vector2.ClampMagnitude(localPos / inputRadius, 1f);
+                _knobRect.anchoredPosition = clamped * maxTravel;
+            }
+        }
+
+        private void ApplyJoystickTurn(Vector2 stick, float accel, float dt)
+        {
+            ClearFollow();
+            float yawSpeed = stick.x * CinematicDegreesPerSecond * accel;
+            float pitchDeltaPerSec = -stick.y * CinematicDegreesPerSecond * accel;
+
+            _camYaw -= yawSpeed * dt;
+            _yawVelocity = yawSpeed;
+
+            _camPitch = Mathf.Clamp(_camPitch + pitchDeltaPerSec * dt, MinCamPitch, MaxCamPitch);
+            _pitchVelocity = (_camPitch <= MinCamPitch || _camPitch >= MaxCamPitch) ? 0f : pitchDeltaPerSec;
+
+            UpdateCameraTransform();
+        }
+
+        private void DampJoystickVelocity(float dt)
+        {
+            float decay = Mathf.Exp(-InertiaDamping * dt);
+            _yawVelocity *= decay;
+            _pitchVelocity *= decay;
         }
 
         private void RotateStep(float direction)
@@ -102,63 +249,79 @@ namespace XCity
 
         private void BeginTwoFingerGesture(Touch first, Touch second)
         {
-            _twoFingerMode = TwoFingerMode.Undecided;
-            _twoFingerStartSpan = second.position - first.position;
-            _twoFingerStartMid = (first.position + second.position) * 0.5f;
             StopCameraInertia();
+            _twoFingerPrevMid = (first.position + second.position) * 0.5f;
+            _twoFingerPrevSpan = Vector2.Distance(first.position, second.position);
+            _twoFingerAnchorY = SamplePinchAnchorY(_twoFingerPrevMid);
+        }
+
+        private float SamplePinchAnchorY(Vector2 screenMid)
+        {
+            if (_cam == null) return _camTarget.y;
+            Ray ray = _cam.ScreenPointToRay(screenMid);
+            var targetPlane = new Plane(Vector3.up, new Vector3(0f, _camTarget.y, 0f));
+            if (ray.direction.y < -0.05f && targetPlane.Raycast(ray, out float dist) && dist > 0f && dist < _camDistance * 5f)
+            {
+                Vector3 hit = ray.GetPoint(dist);
+                float maxBound = GridSize * CellSize;
+                return WorldTerrain.SurfaceY(Mathf.Clamp(hit.x, 0f, maxBound), Mathf.Clamp(hit.z, 0f, maxBound), CellSize);
+            }
+            return _camTarget.y;
         }
 
         private void ContinueTwoFingerGesture(Touch first, Touch second)
         {
-            Vector2 span = second.position - first.position;
-            Vector2 previousSpan = span - second.deltaPosition + first.deltaPosition;
             Vector2 mid = (first.position + second.position) * 0.5f;
-            Vector2 midDelta = (first.deltaPosition + second.deltaPosition) * 0.5f;
-            if (span.sqrMagnitude < 1f || previousSpan.sqrMagnitude < 1f) return;
-
-            if (_twoFingerMode == TwoFingerMode.Undecided)
+            float span = Vector2.Distance(first.position, second.position);
+            if (span < 4f || _twoFingerPrevSpan < 4f)
             {
-                _twoFingerMode = PickTwoFingerMode(span, mid);
-                if (_twoFingerMode == TwoFingerMode.Undecided) return;
+                _twoFingerPrevMid = mid;
+                _twoFingerPrevSpan = span;
+                return;
             }
 
             float dt = Mathf.Max(Time.unscaledDeltaTime, 0.001f);
-            switch (_twoFingerMode)
-            {
-                case TwoFingerMode.Rotate:
-                    float turn = Vector2.SignedAngle(previousSpan, span);
-                    _camYaw -= turn;
-                    _yawVelocity = Mathf.Lerp(_yawVelocity, turn / dt, 0.5f);
-                    break;
-                case TwoFingerMode.Zoom:
-                    float zoom = Mathf.Log(previousSpan.magnitude / span.magnitude);
-                    _camDistance = Mathf.Clamp(_camDistance * Mathf.Exp(zoom), MinCamDistance, MaxCamDistance);
-                    _zoomVelocity = Mathf.Lerp(_zoomVelocity, zoom / dt, 0.5f);
-                    break;
-                case TwoFingerMode.Tilt:
-                    // Swiping up lowers the camera toward the horizon, as in map apps.
-                    _camPitch = Mathf.Clamp(_camPitch - midDelta.y * TiltDegreesPerScreen / Screen.height,
-                        MinCamPitch, MaxCamPitch);
-                    break;
-                case TwoFingerMode.Pan:
-                    ClearFollow();
-                    PanCamera(midDelta);
-                    _panVelocity = Vector2.Lerp(_panVelocity, midDelta / dt, 0.5f);
-                    break;
-            }
-            UpdateCameraTransform();
-        }
+            Vector2 midDelta = mid - _twoFingerPrevMid;
+            float zoomRatio = _twoFingerPrevSpan / span;
+            float zoomLog = Mathf.Log(zoomRatio);
 
-        private TwoFingerMode PickTwoFingerMode(Vector2 span, Vector2 mid)
-        {
-            if (Mathf.Abs(Vector2.SignedAngle(_twoFingerStartSpan, span)) > RotateLockDegrees)
-                return TwoFingerMode.Rotate;
-            if (Mathf.Abs(Mathf.Log(span.magnitude / _twoFingerStartSpan.magnitude)) > ZoomLockLogRatio)
-                return TwoFingerMode.Zoom;
-            Vector2 moved = mid - _twoFingerStartMid;
-            if (moved.magnitude < MoveLockScreenFraction * Screen.height)
-                return TwoFingerMode.Undecided;
-            return Mathf.Abs(moved.y) > Mathf.Abs(moved.x) * 1.5f ? TwoFingerMode.Tilt : TwoFingerMode.Pan;
+            ClearFollow();
+
+            // Simultaneous pan + pinch-zoom locked to the world point under the two-finger midpoint.
+            var anchorPlane = new Plane(Vector3.up, new Vector3(0f, _twoFingerAnchorY, 0f));
+            Ray prevRay = _cam.ScreenPointToRay(_twoFingerPrevMid);
+            if (prevRay.direction.y < -0.05f &&
+                anchorPlane.Raycast(prevRay, out float prevDist) &&
+                prevDist > 0f && prevDist < _camDistance * 5f)
+            {
+                Vector3 worldBefore = prevRay.GetPoint(prevDist);
+                _camDistance = Mathf.Clamp(_camDistance * zoomRatio, MinCamDistance, MaxCamDistance);
+                UpdateCameraTransform();
+
+                Ray currRay = _cam.ScreenPointToRay(mid);
+                if (currRay.direction.y < -0.05f && anchorPlane.Raycast(currRay, out float currDist) &&
+                    currDist > 0f && currDist < _camDistance * 5f)
+                {
+                    Vector3 worldAfter = currRay.GetPoint(currDist);
+                    Vector3 deltaWorld = worldBefore - worldAfter;
+                    float maxBound = GridSize * CellSize;
+                    _camTarget.x = Mathf.Clamp(_camTarget.x + deltaWorld.x, 0f, maxBound);
+                    _camTarget.z = Mathf.Clamp(_camTarget.z + deltaWorld.z, 0f, maxBound);
+                    _camTarget.y = WorldTerrain.SurfaceY(_camTarget.x, _camTarget.z, CellSize);
+                    UpdateCameraTransform();
+                }
+            }
+            else
+            {
+                _camDistance = Mathf.Clamp(_camDistance * zoomRatio, MinCamDistance, MaxCamDistance);
+                PanCamera(midDelta);
+                UpdateCameraTransform();
+            }
+
+            _panVelocity = Vector2.Lerp(_panVelocity, midDelta / dt, 0.5f);
+            _zoomVelocity = Mathf.Lerp(_zoomVelocity, zoomLog / dt, 0.5f);
+            _twoFingerPrevMid = mid;
+            _twoFingerPrevSpan = span;
         }
 
         // Moves the camera so the ground follows the finger(s) by this many screen pixels.
@@ -184,15 +347,17 @@ namespace XCity
         {
             _panVelocity = Vector2.zero;
             _yawVelocity = 0f;
+            _pitchVelocity = 0f;
             _zoomVelocity = 0f;
         }
 
-        // Runs only while no finger or mouse button is down.
+        // Runs only while no finger, map drag, or joystick drag is active.
         private void UpdateCameraInertia()
         {
-            if (Input.touchCount > 0 || _isDragging) return;
+            if (Input.touchCount > 0 || _isDragging || (_cameraJoystick != null && _cameraJoystick.IsHeld)) return;
             float dt = Time.unscaledDeltaTime;
-            if (_panVelocity.sqrMagnitude < 25f && Mathf.Abs(_yawVelocity) < 2f && Mathf.Abs(_zoomVelocity) < 0.02f)
+            if (_panVelocity.sqrMagnitude < 25f && Mathf.Abs(_yawVelocity) < 2f &&
+                Mathf.Abs(_pitchVelocity) < 0.5f && Mathf.Abs(_zoomVelocity) < 0.02f)
             {
                 StopCameraInertia();
                 return;
@@ -204,12 +369,15 @@ namespace XCity
                 PanCamera(_panVelocity * dt);
             }
             _camYaw -= _yawVelocity * dt;
+            _camPitch = Mathf.Clamp(_camPitch + _pitchVelocity * dt, MinCamPitch, MaxCamPitch);
+            if (_camPitch <= MinCamPitch || _camPitch >= MaxCamPitch) _pitchVelocity = 0f;
             _camDistance = Mathf.Clamp(_camDistance * Mathf.Exp(_zoomVelocity * dt), MinCamDistance, MaxCamDistance);
             UpdateCameraTransform();
 
             float decay = Mathf.Exp(-InertiaDamping * dt);
             _panVelocity *= decay;
             _yawVelocity *= decay;
+            _pitchVelocity *= decay;
             _zoomVelocity *= decay;
         }
     }

@@ -253,13 +253,49 @@ namespace XCity
             UpdateCameraTransform();
         }
 
+        private const float CameraGroundClearance = 1.8f;
+
         private void UpdateCameraTransform()
         {
             Quaternion rot = Quaternion.Euler(_camPitch, _camYaw, 0f);
-            Vector3 offset = rot * new Vector3(0f, 0f, -_camDistance);
-            _cam.transform.position = _camTarget + offset;
+            Vector3 pos = _camTarget + rot * new Vector3(0f, 0f, -_camDistance);
+            pos.y = Mathf.Max(pos.y, RequiredCameraMinY(pos));
+            _cam.transform.position = pos;
             _cam.transform.LookAt(_camTarget);
             UpdateAtmosphereRanges();
+        }
+
+        private float RequiredCameraMinY(Vector3 pos)
+        {
+            float floor = SampleCameraFloorY(pos.x, pos.z);
+            const float probe = 1.2f;
+            floor = Mathf.Max(floor, SampleCameraFloorY(pos.x + probe, pos.z));
+            floor = Mathf.Max(floor, SampleCameraFloorY(pos.x - probe, pos.z));
+            floor = Mathf.Max(floor, SampleCameraFloorY(pos.x, pos.z + probe));
+            floor = Mathf.Max(floor, SampleCameraFloorY(pos.x, pos.z - probe));
+            float minY = floor + CameraGroundClearance;
+
+            // Keep the sightline between camera and target above intermediate hilltops too.
+            for (int i = 1; i <= 2; i++)
+            {
+                float t = i == 1 ? 0.60f : 0.82f;
+                Vector3 sample = Vector3.Lerp(_camTarget, pos, t);
+                float ridge = SampleCameraFloorY(sample.x, sample.z) + 1.0f;
+                if (ridge > sample.y)
+                {
+                    float lift = (ridge - sample.y) / t;
+                    minY = Mathf.Max(minY, pos.y + lift);
+                }
+            }
+            return minY;
+        }
+
+        private static float SampleCameraFloorY(float worldX, float worldZ)
+        {
+            float maxBound = GridSize * CellSize;
+            if (worldX < 0f || worldZ < 0f || worldX >= maxBound || worldZ >= maxBound)
+                return BridgeProfile.WaterSurface;
+            return Mathf.Max(BridgeProfile.WaterSurface, WorldTerrain.SurfaceY(worldX, worldZ, CellSize));
         }
 
         private void SetupHUD()
@@ -458,23 +494,44 @@ namespace XCity
 
         private void HandleTouch()
         {
-            if (Input.touchCount >= 2)
+            int joystickTouchId = _cameraJoystick != null && _cameraJoystick.IsHeld
+                ? _cameraJoystick.ActivePointerId : int.MinValue;
+            int activeCount = 0;
+            Touch first = default, second = default;
+            Touch singleEndedOrCanceled = default;
+            bool hasSingleEnded = false;
+
+            for (int i = 0; i < Input.touchCount; i++)
+            {
+                Touch touch = Input.GetTouch(i);
+                if (touch.fingerId == joystickTouchId) continue;
+                if (touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled)
+                {
+                    if (touch.fingerId == _activeFingerId)
+                    {
+                        singleEndedOrCanceled = touch;
+                        hasSingleEnded = true;
+                    }
+                    continue;
+                }
+                if (activeCount == 0) first = touch;
+                else if (activeCount == 1) second = touch;
+                activeCount++;
+            }
+
+            if (activeCount >= 2)
             {
                 CancelGesture();
                 _waitForTouchRelease = true;
-                Touch first = Input.GetTouch(0);
-                Touch second = Input.GetTouch(1);
-                if (Input.touchCount != 2 || first.phase == TouchPhase.Ended ||
-                    second.phase == TouchPhase.Ended || first.phase == TouchPhase.Canceled ||
-                    second.phase == TouchPhase.Canceled || IsPointerOverUI(first.position) ||
-                    IsPointerOverUI(second.position))
+                bool continuing = first.fingerId == _pinchFirstId && second.fingerId == _pinchSecondId;
+                if (!continuing && (IsPointerOverUI(first.position) || IsPointerOverUI(second.position)))
                 {
                     _pinchFirstId = -1;
                     _pinchSecondId = -1;
                     return;
                 }
 
-                if (first.fingerId == _pinchFirstId && second.fingerId == _pinchSecondId)
+                if (continuing)
                     ContinueTwoFingerGesture(first, second);
                 else
                     BeginTwoFingerGesture(first, second);
@@ -484,18 +541,48 @@ namespace XCity
                 return;
             }
 
-            if (_waitForTouchRelease) return;
-            Touch touch = Input.GetTouch(0);
-            if (touch.phase == TouchPhase.Began)
+            _pinchFirstId = -1;
+            _pinchSecondId = -1;
+
+            if (activeCount == 0)
             {
-                _activeFingerId = touch.fingerId;
-                BeginGesture(touch.position);
+                if (hasSingleEnded && !_waitForTouchRelease)
+                {
+                    if (singleEndedOrCanceled.phase == TouchPhase.Canceled) CancelGesture();
+                    else EndGesture(singleEndedOrCanceled.position);
+                }
+                else
+                {
+                    CancelGesture();
+                }
+                _waitForTouchRelease = false;
+                return;
             }
-            else if (touch.fingerId == _activeFingerId)
+
+            if (_waitForTouchRelease)
             {
-                if (touch.phase == TouchPhase.Canceled) CancelGesture();
-                else if (touch.phase == TouchPhase.Ended) EndGesture(touch.position);
-                else if (touch.phase == TouchPhase.Moved) ContinueGesture(touch.position);
+                if (_activeTool is BuildTool.Pan or BuildTool.BusRoute or BuildTool.TrafficLight or BuildTool.RoadEdit)
+                {
+                    // Seamless handoff from two-finger pan+zoom down to one-finger pan without jumping.
+                    _waitForTouchRelease = false;
+                    _activeFingerId = first.fingerId;
+                    _isDragging = true;
+                    _panMoved = true;
+                    _gestureStart = first.position;
+                    _lastPointerPos = first.position;
+                    StopCameraInertia();
+                }
+                return;
+            }
+
+            if (first.phase == TouchPhase.Began)
+            {
+                _activeFingerId = first.fingerId;
+                BeginGesture(first.position);
+            }
+            else if (first.fingerId == _activeFingerId && first.phase == TouchPhase.Moved)
+            {
+                ContinueGesture(first.position);
             }
         }
 
