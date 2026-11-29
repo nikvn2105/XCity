@@ -231,7 +231,7 @@ namespace XCity
             float pitchDeltaPerSec = -stick.y * CinematicDegreesPerSecond * accel;
 
             _yawVelocity = yawSpeed;
-            TurnInPlace(-yawSpeed * dt, pitchDeltaPerSec * dt);
+            TurnInPlace(yawSpeed * dt, pitchDeltaPerSec * dt);
             _pitchVelocity = (_camPitch <= MinCamPitch || _camPitch >= MaxCamPitch) ? 0f : pitchDeltaPerSec;
         }
 
@@ -403,7 +403,7 @@ namespace XCity
             if (Mathf.Abs(_yawVelocity) >= 2f || Mathf.Abs(_pitchVelocity) >= 0.5f)
             {
                 UpdateCameraTransform(); // settle pan/zoom first so the turn pivots on the current eye
-                TurnInPlace(-_yawVelocity * dt, _pitchVelocity * dt);
+                TurnInPlace(_yawVelocity * dt, _pitchVelocity * dt);
                 if (_camPitch <= MinCamPitch || _camPitch >= MaxCamPitch) _pitchVelocity = 0f;
             }
             else UpdateCameraTransform();
