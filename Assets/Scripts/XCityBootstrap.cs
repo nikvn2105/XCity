@@ -1478,6 +1478,7 @@ namespace XCity
 
         private void LateUpdate()
         {
+            FitBuildBar();
             _city.SignalClock = _city.TickCount * (double)TickInterval + _simTimer;
             UpdateTrafficLightVisuals();
             RefreshSceneDetail(2);

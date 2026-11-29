@@ -64,6 +64,7 @@ namespace XCity
         private BuildCategory[] _buildCategories;
         private BuildCategory _openBuildCategory;
         private ScrollRect _buildPicker;
+        private RectTransform _buildBarRect, _buildBarContent;
         private int _buildUnlockTier = -1;
         private BuildTool _buildBarTool;
         private BuildingModel _buildBarModel;
@@ -262,13 +263,27 @@ namespace XCity
             barRect.anchoredPosition = new Vector2(0f, 12f);
             barRect.sizeDelta = new Vector2(0f, BuildSlotHeight + 12f);
             UiTheme.Float(bar.GetComponent<Image>(), 18f);
-            var row = bar.AddComponent<HorizontalLayoutGroup>();
+            _buildBarRect = barRect;
+            // The dock shrinks to the screen and scrolls sideways when the categories do not fit.
+            // The viewport reaches 30 px above the dock so the picker knobs on top of each slot stay visible.
+            var dockScroll = bar.AddComponent<ScrollRect>();
+            dockScroll.horizontal = true;
+            dockScroll.vertical = false;
+            dockScroll.movementType = ScrollRect.MovementType.Clamped;
+            var dockViewport = BuildRect(bar.transform, "Viewport", Vector2.zero, Vector2.one, Vector2.zero, new Vector2(0, 30));
+            dockViewport.gameObject.AddComponent<RectMask2D>();
+            dockScroll.viewport = dockViewport;
+            _buildBarContent = BuildRect(dockViewport, "Slots", Vector2.zero, Vector2.zero, Vector2.zero, Vector2.zero);
+            _buildBarContent.pivot = Vector2.zero;
+            _buildBarContent.sizeDelta = new Vector2(0f, BuildSlotHeight + 12f);
+            dockScroll.content = _buildBarContent;
+            var row = _buildBarContent.gameObject.AddComponent<HorizontalLayoutGroup>();
             row.padding = new RectOffset(6, 6, 6, 6);
             row.spacing = 4;
             row.childControlWidth = row.childControlHeight = true;
             row.childForceExpandWidth = false;
             row.childForceExpandHeight = true;
-            bar.AddComponent<ContentSizeFitter>().horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+            _buildBarContent.gameObject.AddComponent<ContentSizeFitter>().horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
 
             var picker = CreatePanel(_safeAreaRoot, "BuildPicker", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
                 Vector2.zero, Vector2.zero, new Color(UiTheme.Panel.r, UiTheme.Panel.g, UiTheme.Panel.b, 0.92f));
@@ -289,8 +304,8 @@ namespace XCity
 
             foreach (BuildCategory category in _buildCategories)
             {
-                if (category.Options[0].Tool == BuildTool.Bulldoze) CreateDivider(bar.transform);
-                var slot = BuildRect(bar.transform, "Category", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+                if (category.Options[0].Tool == BuildTool.Bulldoze) CreateDivider(_buildBarContent);
+                var slot = BuildRect(_buildBarContent, "Category", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
                 var slotSize = slot.gameObject.AddComponent<LayoutElement>();
                 slotSize.minWidth = slotSize.preferredWidth = BuildSlotWidth;
                 slotSize.minHeight = BuildSlotHeight;
@@ -333,6 +348,15 @@ namespace XCity
             }
             picker.SetActive(false);
             RefreshBuildBar();
+        }
+
+        // Called every frame; only touches the layout when the screen or the slot row changes size.
+        private void FitBuildBar()
+        {
+            if (_buildBarRect == null) return;
+            float width = Mathf.Min(_buildBarContent.rect.width, _safeAreaRoot.rect.width - 16f);
+            if (Mathf.Abs(_buildBarRect.sizeDelta.x - width) > 0.5f)
+                _buildBarRect.sizeDelta = new Vector2(width, _buildBarRect.sizeDelta.y);
         }
 
         private void CreateBuildCards(RectTransform viewport, BuildCategory category)
