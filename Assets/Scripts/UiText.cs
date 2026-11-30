@@ -700,7 +700,31 @@ namespace XCity
         public const string RiceFarm = "Trang trại lúa";
         public const string VegetableFarm = "Trang trại rau";
         public const string FarmWarehouse = "Kho nông sản";
-        public const string RailStation = "Ga tàu hỏa";
+        public const string RailStation = "Ga tàu khách";
+        internal const string FreightRailStation = "Ga tàu hàng";
+        internal const string RailBuy = "Mua tàu";
+        internal const string RailBuyPassenger = "Tàu khách";
+        internal const string RailBuyFreight = "Tàu hàng";
+        internal const string RailBuyNeedsRoute = "Tạo tuyến qua ga này trước khi mua tàu.";
+        internal const string RailWaitingForTrain = "Chưa mua tàu. Chọn một ga trên tuyến để mua.";
+        internal static string RailEngineName(RailEngine engine) => engine switch
+        {
+            RailEngine.Light => "Đầu máy Nhẹ",
+            RailEngine.Standard => "Đầu máy Tiêu chuẩn",
+            RailEngine.Heavy => "Đầu máy Hạng nặng",
+            _ => "Đầu máy cũ"
+        };
+        internal static string RailBuyStatus(RailPurchaseIssue issue) => issue switch
+        {
+            RailPurchaseIssue.Platform => "Đoàn tàu dài hơn sân ga ngắn nhất.",
+            RailPurchaseIssue.CargoOnTrain => "Chờ tàu dỡ hết hàng trước khi thay đoàn.",
+            RailPurchaseIssue.Funds => "Thiếu ngân sách.",
+            RailPurchaseIssue.Wagons => "Số toa vượt giới hạn đầu máy.",
+            _ => ""
+        };
+        internal const string RailYard = "Bãi container";
+        internal const string RailYardHint = "Bãi 2×2 cần chung cạnh với ga hàng hoặc bãi đã nối với ga.";
+        internal const string RailCurveFailed = "Cua ray quá gắt hoặc bị chắn. Kéo dài đoạn cong để đổi hướng.";
         public const string PassengerTrain = "Tuyến tàu khách";
         public const string FreightTrain = "Tuyến tàu hàng";
         public const string RailTransit = "Tàu hỏa";
@@ -709,7 +733,7 @@ namespace XCity
         public const string RailTrackHint = "Kéo để đặt ray trên đất trống, kể cả ở dốc";
         public const string DoubleRailHint = "Kéo để đặt hai ray song song · đảo chiều kéo để đổi bên";
         public const string RailTrackBlocked = "Kiểm tra đất trống, góc cua và ngân quỹ";
-        public const string RailStationHint = "Chọn ô giữa phía ray · Ga 3×2 cần đường bộ ở mặt đối diện";
+        public const string RailStationHint = "Chọn ô giữa hàng trong của lô 3×2. Đường bộ ở cạnh dài, kéo ray vào hai đầu ngắn.";
         public const string RailRouteHint = "Chạm lần lượt ít nhất hai ga tàu hỏa";
         public const string RailInvalidRoute = "Kiểm tra ray nối liền, độ dài tuyến và phần ray đã có tàu";
         public const string RailInvalidStation = "Chọn ga khác có đường bộ và ray liền kề";

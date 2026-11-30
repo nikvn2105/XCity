@@ -147,7 +147,7 @@ namespace XCity
                     if (line.Active && InspectLine(line.Stations, MetroCatchment, NearbyTransit.Metro)) break;
             if ((nearby & NearbyTransit.PassengerRail) != 0)
                 foreach (RailRoute line in RailRoutes)
-                    if (!line.Freight && line.Path != null && InspectLine(line.Stations, RailCatchment, NearbyTransit.PassengerRail))
+                    if (!line.Freight && line.Active && InspectLine(line.Stations, RailCatchment, NearbyTransit.PassengerRail))
                         break;
 
             facts.Stops = nearby;

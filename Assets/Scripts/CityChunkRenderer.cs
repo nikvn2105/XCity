@@ -404,8 +404,12 @@ namespace XCity
                         if (emitScenery && cell.RoadType == RoadType.Boulevard && _city.BusBaySide(x, z) == RoadConnections.None)
                             AddBoulevardTrees(center, x, z);
                     }
+                    else if (cell.Type == CellType.RailYard)
+                        AddRailYardTile(_surface, center, cell, x, z);
                     else if (cell.Type == CellType.Rail)
-                        AddRailTile(_surface, center, cell, surface, full);
+                        AddRailTile(_surface, center, cell.RailLinks, cell.RailCurve, surface, full);
+                    else if (_city.ThroughStationTrack(x, z) is var stationTrack && stationTrack != RoadConnections.None)
+                        AddRailTile(_surface, center, stationTrack, default, surface, full);
                     else if (cell.Type == CellType.Sidewalk)
                         AddSidewalkPavers(_surface, surface, x, z, full);
                     else
@@ -503,11 +507,20 @@ namespace XCity
                         target.SetFrame(Vector3.zero, 0);
                         continue;
                     }
-                    if (cell.Type == CellType.Rail)
+                    var stationTrack = _city.ThroughStationTrack(x, z);
+                    if (cell.Type == CellType.RailYard)
                     {
                         target.SetFrame(Vector3.zero, 0);
                         FlushSpan();
-                        AddRailTile(target, groundCenter, cell, surface, detailed: false);
+                        AddRailYardTile(target, groundCenter, cell, x, z);
+                        target.SetFrame(Vector3.zero, 0);
+                        continue;
+                    }
+                    if (cell.Type == CellType.Rail || stationTrack != RoadConnections.None)
+                    {
+                        target.SetFrame(Vector3.zero, 0);
+                        FlushSpan();
+                        AddRailTile(target, groundCenter, stationTrack | cell.RailLinks, cell.RailCurve, surface, detailed: false);
                         target.SetFrame(Vector3.zero, 0);
                         continue;
                     }

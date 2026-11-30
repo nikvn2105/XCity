@@ -42,7 +42,8 @@ namespace XCity
                 internal bool IsMetro => MetroPath != null;
                 internal bool IsRail => RailPath != null;
                 internal bool IsRailBased => IsMetro || IsRail;
-                internal int Capacity => IsRail ? RailPassengerCapacity : IsMetro ? MetroCapacity : BusCapacity;
+                internal readonly int RailCapacity;
+                internal int Capacity => IsRail ? RailCapacity : IsMetro ? MetroCapacity : BusCapacity;
 
                 internal TransitLine(BusRoute route)
                 {
@@ -65,6 +66,7 @@ namespace XCity
                     Id = route.Id;
                     Stops = route.Stations;
                     RailPath = route.Path;
+                    RailCapacity = route.Capacity;
                     CostAtStop = new int[Stops.Count];
                 }
             }
@@ -120,7 +122,7 @@ namespace XCity
                 foreach (var route in _city.MetroRoutes)
                     if (route.Active) IndexTransitLine(new TransitLine(route), MetroCatchment);
                 foreach (var route in _city.RailRoutes)
-                    if (route.Path != null && !route.Freight) IndexTransitLine(new TransitLine(route), RailCatchment);
+                    if (route.Active && !route.Freight) IndexTransitLine(new TransitLine(route), RailCatchment);
             }
 
             private void IndexTransitLine(TransitLine route, int radius)

@@ -124,6 +124,8 @@ namespace XCity
                 case BuildTool.MetroRoute: return UiIcon.Layers;
                 case BuildTool.Rail:
                 case BuildTool.DoubleRail:
+                case BuildTool.RailYard:
+                case BuildTool.RailFreightStation:
                 case BuildTool.RailPassengerRoute:
                 case BuildTool.RailFreightRoute: return UiIcon.Layers;
                 case BuildTool.PowerPlant: return UiIcon.Bolt;
@@ -251,10 +253,12 @@ namespace XCity
                     new BuildOption(UiText.BusRoutes, BuildTool.BusRoute)),
                 Category(UiText.MetroBuildMenu, UiIcon.Layers, UiTheme.MapTeal,
                     ModelOption(BuildTool.CivicService, BuildingModel.MetroStation),
-                    new BuildOption(UiText.MetroRoutes, BuildTool.MetroRoute),
+                    new BuildOption(UiText.MetroRoutes, BuildTool.MetroRoute)),
+                Category(UiText.RailTransit, UiIcon.Layers, UiTheme.MapTeal,
                     new BuildOption(UiText.RailTrack, BuildTool.Rail),
-                    new BuildOption(UiText.DoubleRailTrack, BuildTool.DoubleRail),
                     ModelOption(BuildTool.CivicService, BuildingModel.RailStation),
+                    new BuildOption(UiText.FreightRailStation, BuildTool.RailFreightStation, BuildingModel.RailStation),
+                    new BuildOption(UiText.RailYard, BuildTool.RailYard),
                     new BuildOption(UiText.PassengerTrain, BuildTool.RailPassengerRoute),
                     new BuildOption(UiText.FreightTrain, BuildTool.RailFreightRoute)),
                 Category(UiText.District, UiIcon.Map, UiTheme.MapTeal, new BuildOption(UiText.District, BuildTool.District)),
@@ -441,6 +445,7 @@ namespace XCity
             if (option.Tool == BuildTool.MetroRoute)
                 return UiText.MetroRouteHint + "\n" + UiText.Price(CitySimulation.MetroTunnelCost, true);
             if (option.Tool == BuildTool.Rail) return UiText.Price(CitySimulation.RailTileCost, true) + "\n" + UiText.RailTrackHint;
+            if (option.Tool == BuildTool.RailYard) return UiText.Price(CitySimulation.RailYardCost, false) + "\n" + UiText.RailYardHint;
             if (option.Tool == BuildTool.DoubleRail) return UiText.Price(CitySimulation.RailTileCost, true) + "\n" + UiText.DoubleRailHint;
             if (option.Tool is BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute) return UiText.RailRouteHint;
             if (option.Tool == BuildTool.TrafficLight) return UiText.Price(CitySimulation.TrafficLightCost, false);
@@ -594,6 +599,8 @@ namespace XCity
 
         private void SelectTool(BuildTool tool)
         {
+            CancelRailYardChoice();
+            CloseRailPurchase();
             if (tool != _activeTool) ClearCustomParkSelection();
             ClearSidewalkSelection();
             CancelSchoolWingPlacement();

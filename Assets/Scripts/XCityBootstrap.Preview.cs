@@ -103,7 +103,15 @@ namespace XCity
                 ("vessel-showcase", Vector3.zero, 68f, 44f, 22f),
                 ("driver-view", new Vector3(50f, 0.8f, 38f), 13.5f, 20f, 0f),
                 ("driver-view-left", new Vector3(50f, 0.8f, 38f), 13.5f, 20f, 0f),
-                ("driver-view-right", new Vector3(50f, 0.8f, 38f), 13.5f, 20f, 0f)
+                ("driver-view-right", new Vector3(50f, 0.8f, 38f), 13.5f, 20f, 0f),
+                ("rail-network", Vector3.zero, 76f, 63f, 15f),
+                ("driver-view-SchoolBus", new Vector3(50f, .8f, 38f), 13.5f, 20f, 0f),
+                ("driver-view-Sedan", new Vector3(50f, .8f, 38f), 13.5f, 20f, 0f),
+                ("driver-view-Suv", new Vector3(50f, .8f, 38f), 13.5f, 20f, 0f),
+                ("driver-view-Van", new Vector3(50f, .8f, 38f), 13.5f, 20f, 0f),
+                ("driver-view-ContainerTruck", new Vector3(50f, .8f, 38f), 13.5f, 20f, 0f),
+                ("driver-view-FireEngine", new Vector3(50f, .8f, 38f), 13.5f, 20f, 0f),
+                ("driver-view-Scooter", new Vector3(50f, .8f, 38f), 13.5f, 20f, 0f)
             };
 
             const int width = 1280;
@@ -128,6 +136,18 @@ namespace XCity
                     {
                         _cam.targetTexture = wideRt;
                         _cam.aspect = (float)wideWidth / height;
+                    }
+                    if (shot.Name == "rail-network")
+                    {
+                        _cam.targetTexture = rt;
+                        _cam.ResetAspect();
+                        try { shot.Target = BuildRailNetworkPreview(); }
+                        catch (InvalidOperationException error)
+                        {
+                            Debug.LogException(error);
+                            Application.Quit(1);
+                            yield break;
+                        }
                     }
                     if (shot.Name is "cargo-port" or "ferry-terminal" or "marina")
                     {
@@ -222,8 +242,19 @@ namespace XCity
                     else if (shot.Name == "batch-road-edit")
                         RenderBatchRoadEditPreview(warehouse);
                     else if (driverShot)
-                        RenderDriverViewPreview(shot.Name == "driver-view-left" ? -DriverLookYawLimit :
-                            shot.Name == "driver-view-right" ? DriverLookYawLimit : 0f);
+                    {
+                        float yaw = shot.Name == "driver-view-left" ? -DriverLookYawLimit :
+                            shot.Name == "driver-view-right" ? DriverLookYawLimit : 0f;
+                        DriverCabinKind kind = Enum.TryParse(shot.Name.Substring("driver-view".Length).TrimStart('-'), out DriverCabinKind parsed)
+                            ? parsed : DriverCabinKind.CityBus;
+                        try { RenderDriverViewPreview(kind, yaw); }
+                        catch (InvalidOperationException error)
+                        {
+                            Debug.LogException(error);
+                            Application.Quit(1);
+                            yield break;
+                        }
+                    }
                     else _cam.Render();
                     RenderTexture.active = driverShot ? wideRt : rt;
                     Texture2D shotTexture = driverShot ? wideTex : tex;
@@ -252,29 +283,99 @@ namespace XCity
             yield break;
         }
 
-        private void RenderDriverViewPreview(float yaw)
+        private Vector3 BuildRailNetworkPreview()
+        {
+            const int width = 21, depth = 16;
+            for (int x = 195; x < GridSize - width; x++)
+            for (int z = 135; z < GridSize - depth; z++)
+            {
+                float elevation = WorldTerrain.SurfaceY(x, z);
+                bool flat = true;
+                for (int dx = 0; dx < width && flat; dx++)
+                for (int dz = 0; dz < depth && flat; dz++)
+                    flat = _city.GetCell(x + dx, z + dz).Type == CellType.Empty &&
+                        WorldTerrain.IsLand(x + dx, z + dz) && !WorldTerrain.IsSlope(x + dx, z + dz) &&
+                        WorldTerrain.SurfaceY(x + dx, z + dz) == elevation;
+                if (!flat) continue;
+
+                var accessRoad = new (int X, int Z)[17];
+                for (int i = 0; i < accessRoad.Length; i++) accessRoad[i] = (x + 2 + i, z + 5);
+                if (!_city.TryBuildRoad(accessRoad, RoadType.Street))
+                    throw new InvalidOperationException("Could not build the road to the station entrances.");
+
+                _camTarget = new Vector3((x + 10.5f) * CellSize, elevation, (z + 7.5f) * CellSize);
+                _camDistance = 91f;
+                _camPitch = 72f;
+                _camYaw = 0f;
+                UpdateCameraTransform();
+                Canvas.ForceUpdateCanvases();
+                bool wasCurved = _curveRails;
+                _activeBuildingModel = BuildingModel.Default;
+                SelectTool(BuildTool.Rail);
+                if (!_curveRails) PreviewDeliveryClick(_curveToggle);
+                Tap(x + 3, z + 7);
+                Tap(x + 10, z + 7);
+                Tap(x + 10, z + 14);
+                _curveRails = wasCurved;
+                if (_city.GetCell(x + 3, z + 7).RailCurve.IsDefault || _city.GetCell(x + 10, z + 14).RailCurve.IsDefault)
+                    throw new InvalidOperationException("Three map taps did not place the curved rail.");
+
+                _activeBuildingModel = BuildingModel.RailStation;
+                SelectTool(BuildTool.CivicService);
+                Tap(x + 5, z + 3);
+                SelectTool(BuildTool.RailFreightStation);
+                Tap(x + 15, z + 3);
+                SelectTool(BuildTool.Pan);
+                if (_city.GetCell(x + 5, z + 3).RailStationLayout != 1 || _city.GetCell(x + 15, z + 3).RailStationLayout != 2)
+                    throw new InvalidOperationException("Map taps did not place both through stations.");
+                var throughTrack = new (int X, int Z)[9];
+                for (int i = 0; i < throughTrack.Length; i++) throughTrack[i] = (x + 6 + i, z + 4);
+                var stops = new[] { CitySimulation.CellIndex(x + 5, z + 3), CitySimulation.CellIndex(x + 15, z + 3) };
+                if (!_city.TryBuildRail(throughTrack) || !_city.TryPlanRailRoute(stops, out var route) ||
+                    route.Cells[0] != CitySimulation.CellIndex(x + 5, z + 4) ||
+                    route.Cells[route.Cells.Length - 1] != CitySimulation.CellIndex(x + 15, z + 4))
+                    throw new InvalidOperationException("Connected platform selection failed.");
+                Debug.Log("XCITY_RAIL_NETWORK curve and both stations built through map taps; connected platforms verified");
+                int offset = CitySimulation.LegacyOffset;
+                return _camTarget - new Vector3(offset * CellSize, 0f, offset * CellSize);
+
+                void Tap(int tx, int tz)
+                {
+                    Vector3 point = _cam.WorldToScreenPoint(new Vector3((tx + .5f) * CellSize, elevation, (tz + .5f) * CellSize));
+                    BeginGesture(point);
+                    EndGesture(point);
+                }
+            }
+            throw new InvalidOperationException("No flat rail preview site.");
+        }
+
+        private void RenderDriverViewPreview(DriverCabinKind kind, float yaw)
         {
             int nearestIndex = -1;
             float nearestDistance = float.PositiveInfinity;
             for (int i = 0; i < _vehicles.ActiveCount; i++)
             {
-                if (!_vehicles.TryGetDriverPose(_vehicles.VehicleIdAt(i), out var position, out _, out _,
-                    out bool hasDriverCabin) || !hasDriverCabin) continue;
+                if (!_vehicles.TryGetVehicleFocus(_vehicles.VehicleIdAt(i), out var position, out _)) continue;
                 float distance = (position - _camTarget).sqrMagnitude;
                 if (distance >= nearestDistance) continue;
                 nearestIndex = i;
                 nearestDistance = distance;
             }
-            if (nearestIndex < 0) throw new InvalidOperationException("No bus for the driver cabin preview.");
+            VehicleTemplate template = VehicleMeshFactory.PreviewDriverCabinTemplate(kind);
+            if (nearestIndex < 0 || template == null)
+                throw new InvalidOperationException($"No preview vehicle for {kind}.");
 
-            SetFollowTarget(FollowKind.Vehicle, nearestIndex);
-            int id = _followIndex;
+            int id = _vehicles.VehicleIdAt(nearestIndex);
+            VehicleTemplate original = _vehicles.UseDriverCabinPreviewTemplate(nearestIndex, template);
             try
             {
+                SetFollowTarget(FollowKind.Vehicle, nearestIndex);
                 _driverViewButton.onClick.Invoke();
-                if (!_driverView || !_vehicles.TryGetDriverPose(id, out _, out var eye, out var heading, out _) ||
-                    _driverCabin == null || !_driverCabin.gameObject.activeSelf || _driverCabinMesh.vertexCount == 0)
-                    throw new InvalidOperationException("The selected bus did not show its driver cabin.");
+                if (!_driverView || !_vehicles.TryGetDriverPose(id, out _, out var eye, out var heading, out var installedKind) ||
+                    _driverCabin == null || !_driverCabin.gameObject.activeSelf || installedKind != kind ||
+                    _driverCabinMaterial == null || !_driverCabinMaterial.shader.isSupported ||
+                    _driverCabinFilter.sharedMesh.vertexCount == 0)
+                    throw new InvalidOperationException($"The selected {kind} did not show its shaded driver cabin.");
 
                 // Over-rotate at both ends and supply a large pitch input to check the locked axis.
                 TurnInPlace(yaw * 2f, 60f);
@@ -292,12 +393,32 @@ namespace XCity
                     (_cam.transform.position - eye).sqrMagnitude < 1f)
                     throw new InvalidOperationException("Driver view exit did not hide the cabin and restore orbit follow.");
                 _vehicles.Update(0f);
-                Debug.Log($"XCITY_DRIVER_CABIN vehicle={_followLabel} yaw={yaw} seat, cabin, pitch lock and orbit verified");
-                if (yaw == 0f) _vehicles.VerifyFollowRetention();
+                Debug.Log($"XCITY_DRIVER_CABIN kind={kind} yaw={yaw} vertices={_driverCabinFilter.sharedMesh.vertexCount}");
+                if (kind == DriverCabinKind.CityBus && yaw == 0f)
+                {
+                    _vehicles.VerifyFollowRetention();
+                    foreach (DriverCabinKind model in Enum.GetValues(typeof(DriverCabinKind)))
+                    {
+                        if (model == DriverCabinKind.None) continue;
+                        VehicleTemplate entry = VehicleMeshFactory.PreviewDriverCabinTemplate(model);
+                        ShowDriverCabin(model);
+                        if (entry == null || entry.DriverCabin != model || _driverCabinFilter.sharedMesh.vertexCount is <= 0 or > 48000)
+                            throw new InvalidOperationException($"Missing template or mesh budget exceeded for {model}.");
+                        Debug.Log($"XCITY_DRIVER_CABIN_COVERAGE kind={model} vertices={_driverCabinFilter.sharedMesh.vertexCount}");
+                    }
+                    ShowDriverCabin(DriverCabinKind.None);
+                }
             }
             finally
             {
                 ClearFollow();
+                ShowDriverCabin(DriverCabinKind.None);
+                for (int i = 0; i < _vehicles.ActiveCount; i++)
+                {
+                    if (_vehicles.VehicleIdAt(i) != id) continue;
+                    _vehicles.UseDriverCabinPreviewTemplate(i, original);
+                    break;
+                }
             }
         }
 
