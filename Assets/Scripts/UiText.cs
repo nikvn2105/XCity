@@ -702,6 +702,28 @@ namespace XCity
         public const string FarmWarehouse = "Kho nông sản";
         public const string RailStation = "Ga tàu khách";
         internal const string FreightRailStation = "Ga tàu hàng";
+        internal const string RailBuy = "Mua tàu";
+        internal const string RailBuyPassenger = "Tàu khách";
+        internal const string RailBuyFreight = "Tàu hàng";
+        internal const string RailBuyNeedsRoute = "Tạo tuyến qua ga này trước khi mua tàu.";
+        internal const string RailWaitingForTrain = "Chưa mua tàu. Chọn một ga trên tuyến để mua.";
+        internal static string RailEngineName(RailEngine engine) => engine switch
+        {
+            RailEngine.Light => "Đầu máy Nhẹ",
+            RailEngine.Standard => "Đầu máy Tiêu chuẩn",
+            RailEngine.Heavy => "Đầu máy Hạng nặng",
+            _ => "Đầu máy cũ"
+        };
+        internal static string RailBuyStatus(RailPurchaseIssue issue) => issue switch
+        {
+            RailPurchaseIssue.Platform => "Đoàn tàu dài hơn sân ga ngắn nhất.",
+            RailPurchaseIssue.CargoOnTrain => "Chờ tàu dỡ hết hàng trước khi thay đoàn.",
+            RailPurchaseIssue.Funds => "Thiếu ngân sách.",
+            RailPurchaseIssue.Wagons => "Số toa vượt giới hạn đầu máy.",
+            _ => ""
+        };
+        internal const string RailYard = "Bãi container";
+        internal const string RailYardHint = "Bãi 2×2 cần chung cạnh với ga hàng hoặc bãi đã nối với ga.";
         internal const string RailCurveFailed = "Cua ray quá gắt hoặc bị chắn. Kéo dài đoạn cong để đổi hướng.";
         public const string PassengerTrain = "Tuyến tàu khách";
         public const string FreightTrain = "Tuyến tàu hàng";

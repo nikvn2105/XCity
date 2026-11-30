@@ -201,6 +201,10 @@ namespace XCity
                 out _, out _);
             _infoFarmFields.gameObject.GetComponent<LayoutElement>().preferredWidth = 124f;
             _infoFarmFields.onClick.AddListener(BeginFarmPlacement);
+            _infoBuyRailTrain = AddInfoAction(row, "BuyRailTrain", UiIcon.Layers, UiText.RailBuy, UiTheme.Button,
+                out _, out _);
+            _infoBuyRailTrain.gameObject.GetComponent<LayoutElement>().preferredWidth = 106f;
+            _infoBuyRailTrain.onClick.AddListener(OpenRailPurchase);
             _infoOverpassLayer = AddInspectorButton(_infoPanel, "OverpassLayer", ToggleInspectedOverpassLayer,
                 out _infoOverpassLayerLabel);
             float layerBottom = InfoActionMargin + UiTheme.MinTouch + 6f;
@@ -248,6 +252,10 @@ namespace XCity
                 ResetInfoDemolition();
 
             _infoActions.SetActive(show);
+            int station = show ? _city.ResolveRailStation(CitySimulation.CellIndex(point.x, point.y)) : -1;
+            _infoBuyRailTrain.gameObject.SetActive(station >= 0);
+            if (_railOrderStation >= 0 && _railOrderStation != station) CloseRailPurchase();
+            else RefreshRailPurchase();
             _infoDemolish.gameObject.SetActive(demolish);
             CityCell cell = show ? _city.GetCell(point.x, point.y) : default;
             _infoSchoolWing.gameObject.SetActive(show && cell.Type == CellType.School && !cell.HasSchoolWing);
@@ -400,6 +408,7 @@ namespace XCity
 
         private void CloseInfoView()
         {
+            CloseRailPurchase();
             if (_farmDeliveryInspection.IsOpen)
             {
                 int anchor = _farmDeliveryInspection.Anchor;
