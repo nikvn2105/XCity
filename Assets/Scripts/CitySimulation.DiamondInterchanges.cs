@@ -89,6 +89,7 @@ namespace XCity
             plan = null;
             int highway = GroundHighwayAt(x, z);
             if (highway == 0) return DiamondQuote.Highway;
+            if (DiamondAt(x, z) != null) return DiamondQuote.Nearby;
             var geometry = _highways[highway];
             var center = new RoadPoint(x + .5f, z + .5f);
             float middle = geometry.Arc.ClosestDistance(center);
@@ -238,6 +239,8 @@ namespace XCity
                 else Roads.SetRoad(x, z, false);
             }
             HighwayNetworkVersion++;
+            _powerDirty = _coverageDirty = true;
+            InvalidateTraffic();
             foreach (int key in diamond.Tiles) CellChanged?.Invoke(key / GridSize, key % GridSize);
         }
 

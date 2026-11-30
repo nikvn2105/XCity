@@ -61,7 +61,8 @@ namespace XCity.Tests
             UnityJsonSaveTests.LikeJsonUtility(snapshot);
             Assert.True(CitySimulation.TryRestore(snapshot, out var loaded));
             Assert.Single(loaded.DiamondInterchanges);
-            Assert.True(loaded.TrySetCell(x, z, CellType.Empty));
+            Assert.False(loaded.TryBuildRoad(new[] { (x, z - 4) }, RoadType.Street));
+            Assert.True(loaded.TryApplyBuild(new[] { (x - 15, z), (x, z), (x + 15, z) }, CellType.Empty));
             Assert.Empty(loaded.DiamondInterchanges);
             Assert.Equal(RoadType.Highway, loaded.GetCell(x, z).RoadType);
             Assert.True(loaded.Roads.IsHighway(x, z));
