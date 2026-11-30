@@ -499,7 +499,8 @@ namespace XCity
             CancelSchoolWingPlacement();
             CancelFarmPlacement();
             _inspectedCell = null;
-            if (_cityRenderer.InfoViewEnabled || _overlays.Mode is CityOverlayMode.Traffic or CityOverlayMode.Education or CityOverlayMode.FarmSoil)
+            if (_cityRenderer.InfoViewEnabled || _overlays.Mode is CityOverlayMode.Traffic or CityOverlayMode.Education or
+                CityOverlayMode.FarmSoil or CityOverlayMode.ResidentialGrowth)
                 SetBuildBarOverlay(CityOverlayMode.None);
             else RefreshHUD();
         }
@@ -517,7 +518,9 @@ namespace XCity
             bool education = _overlays != null && _overlays.Mode == CityOverlayMode.Education;
             bool soils = _overlays != null && _overlays.Mode == CityOverlayMode.FarmSoil;
             bool water = _overlays != null && _overlays.Mode == CityOverlayMode.Water;
-            bool showLegend = traffic || education || soils || water || (_cityRenderer != null && _cityRenderer.InfoViewEnabled);
+            bool residentialGrowthMap = _overlays != null && _overlays.Mode == CityOverlayMode.ResidentialGrowth;
+            bool showLegend = traffic || education || soils || water || residentialGrowthMap ||
+                (_cityRenderer != null && _cityRenderer.InfoViewEnabled);
             bool show = inspecting || showLegend;
             if (trafficInspector)
             {
@@ -533,7 +536,10 @@ namespace XCity
                 Vector2Int? cell = inspecting ? _inspectedCell : null;
                 BuildingInspection diagnosis = inspecting ? _city.InspectBuilding(cell.Value.x, cell.Value.y) : default;
                 // The inspection hint is "Name · fact · fact …": the name heads the panel, each fact gets a line.
-                string[] parts = inspecting ? GetInspectionHint(hideGrowthStatus: diagnosis.Growth != BuildingGrowth.None).Split(" · ") : new[] { traffic ? UiText.Traffic : education ? UiText.Education : soils ? UiText.FarmSoils : water ? UiText.Utilities : UiText.Happiness };
+                string[] parts = inspecting
+                    ? GetInspectionHint(hideGrowthStatus: diagnosis.Growth != BuildingGrowth.None).Split(" · ")
+                    : new[] { traffic ? UiText.Traffic : education ? UiText.Education : soils ? UiText.FarmSoils :
+                        water ? UiText.Utilities : residentialGrowthMap ? UiText.ResidentialGrowthMap : UiText.Happiness };
                 string title = parts[0];
                 if (_infoTitle.text != title || _infoCell != cell)
                     _infoBody.rectTransform.anchoredPosition = Vector2.zero;
@@ -543,20 +549,26 @@ namespace XCity
                 int anchor = inspecting ? _city.BuildingAnchorIndex(cell.Value.x, cell.Value.y) : 0;
                 CityCell inspected = inspecting ? _city.GetCell(anchor / GridSize, anchor % GridSize) : default;
                 (string icon, Color accent, string kind) = inspecting
-                    ? DescribeCell(inspected) : (traffic ? UiIcon.Road : education ? UiIcon.School : UiIcon.Smile, UiTheme.MapTeal, "");
+                    ? DescribeCell(inspected)
+                    : (traffic ? UiIcon.Road : education ? UiIcon.School : residentialGrowthMap ? UiIcon.Home : UiIcon.Smile,
+                        UiTheme.MapTeal, "");
                 _infoGlyph.text = icon;
                 _infoGlyph.color = accent;
                 _infoBadge.color = new Color(accent.r, accent.g, accent.b, 0.16f);
                 _infoSubtitle.text = kind;
 
                 var body = new System.Text.StringBuilder();
-                if (inspecting) AppendBuildingDiagnosis(body, diagnosis, inspected.Type == CellType.Residential);
+                bool residential = inspected.Type == CellType.Residential;
+                ResidentialGrowthStatus growth = residential && inspected.Level == 0
+                    ? _city.GetResidentialGrowthStatus(anchor / GridSize, anchor % GridSize)
+                    : ResidentialGrowthStatus.None;
+                if (inspecting) AppendBuildingDiagnosis(body, diagnosis, residential, growth);
                 for (int i = 1; i < parts.Length; i++)
                     body.Append(FactLine(parts[i])).Append('\n');
                 if (inspecting)
                 {
                     if (inspected.Type is CellType.Residential or CellType.Commercial or CellType.Industrial)
-                        AppendUtilityDiagnosis(body, anchor / GridSize, anchor % GridSize);
+                        AppendUtilityDiagnosis(body, anchor / GridSize, anchor % GridSize, growth);
                     int districtId = _city.LotDistrictAt(cell.Value.x, cell.Value.y);
                     string name = _city.GetDistrict(districtId).name ?? UiText.DistrictUnassigned;
                     // The info body also contains rich text for status colors.
@@ -573,6 +585,15 @@ namespace XCity
                                 i == 1 ? UiTheme.EducationSecondary : UiTheme.EducationUniversity;
                             body.Append("<color=#").Append(ColorUtility.ToHtmlStringRGB(color)).Append(">• ")
                                 .Append(UiText.HomeEducationLevels[i]).Append("</color>\n");
+                        }
+                    }
+                    else if (residentialGrowthMap)
+                    {
+                        for (var status = ResidentialGrowthStatus.NeedsRoad; status <= ResidentialGrowthStatus.Building; status++)
+                        {
+                            Color32 color = CityOverlaySystem.ResidentialGrowthColor(status);
+                            body.Append("<color=#").Append(ColorUtility.ToHtmlStringRGB(color)).Append(">■</color> ")
+                                .Append(UiText.ResidentialGrowthLabel(status)).Append('\n');
                         }
                     }
                     else if (water)
@@ -636,29 +657,33 @@ namespace XCity
             };
         }
 
-        private void AppendUtilityDiagnosis(System.Text.StringBuilder body, int x, int z)
+        private void AppendUtilityDiagnosis(System.Text.StringBuilder body, int x, int z, ResidentialGrowthStatus growth)
         {
             ZoneStatus status = _city.GetZoneStatus(x, z);
             if (status is ZoneStatus.NotZoned or ZoneStatus.NeedsRoad or ZoneStatus.DevelopedWithoutRoad) return;
-            if (!_city.HasPowerSupply(x, z)) Add(UtilityKind.Power);
-            if (!_city.HasWater(x, z)) Add(UtilityKind.Water);
+            if (growth is not (ResidentialGrowthStatus.NoPowerSource or ResidentialGrowthStatus.PowerCapacity) &&
+                !_city.HasPowerSupply(x, z)) Add(UtilityKind.Power);
+            if (growth != ResidentialGrowthStatus.NeedsWater && !_city.HasWater(x, z)) Add(UtilityKind.Water);
             if (!_city.HasSewage(x, z)) Add(UtilityKind.Sewage);
 
             void Add(UtilityKind kind) => body.Append(FactLine(
                 UiText.UtilityNetworkShortage(kind, _city.HasSupplierOnNetwork(x, z, kind)))).Append('\n');
         }
 
-        private static void AppendBuildingDiagnosis(System.Text.StringBuilder body, BuildingInspection facts, bool residential)
+        private static void AppendBuildingDiagnosis(System.Text.StringBuilder body, BuildingInspection facts, bool residential,
+            ResidentialGrowthStatus growth)
         {
             if (facts.Growth == BuildingGrowth.Upgrade)
                 Add(UiText.InspectionUpgrade(facts.Level + 1, facts.Blocker == GrowthBlocker.None));
             else if (facts.Growth == BuildingGrowth.Construction)
                 Add(UiText.InspectionConstruction(facts.ConstructionStep, CitySimulation.ZoneConstructionDuration,
                     facts.Blocker != GrowthBlocker.None));
-            else if (facts.Growth == BuildingGrowth.Development && facts.Blocker == GrowthBlocker.None)
+            else if (growth == ResidentialGrowthStatus.None && facts.Growth == BuildingGrowth.Development &&
+                facts.Blocker == GrowthBlocker.None)
                 Add(UiText.InspectionWaitingForBuilding);
 
-            string issue = facts.Blocker switch
+            string issue = growth == ResidentialGrowthStatus.Building ? null :
+                growth != ResidentialGrowthStatus.None ? UiText.ResidentialGrowthLabel(growth) : facts.Blocker switch
             {
                 GrowthBlocker.Road => UiText.InspectionMissingRoad,
                 GrowthBlocker.Power => UiText.InspectionMissingPower,

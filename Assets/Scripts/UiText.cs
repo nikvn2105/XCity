@@ -215,6 +215,19 @@ namespace XCity
         internal static string HomeAgesFact(AgeGroups age) =>
             $"Trẻ em {age.Children:N0} / Đi làm {age.Workers:N0} / Người già {age.Seniors:N0}";
         internal const string OfficeNeedsGraduates = "Thiếu lao động có bằng đại học";
+        internal const string ResidentialGrowthMap = "Tiến độ xây nhà";
+        internal static string ResidentialGrowthLabel(ResidentialGrowthStatus status) => status switch
+        {
+            ResidentialGrowthStatus.NeedsRoad => InspectionMissingRoad,
+            ResidentialGrowthStatus.NoPowerSource => "Đường chưa nối tới nguồn điện",
+            ResidentialGrowthStatus.PowerCapacity => "Mạng điện hết công suất",
+            ResidentialGrowthStatus.NeedsWater => InspectionMissingWater,
+            ResidentialGrowthStatus.WaitingForDemand => "Đang chờ nhu cầu nhà ở",
+            ResidentialGrowthStatus.NeedsLandValue => "Giá đất còn thấp",
+            ResidentialGrowthStatus.Ready => InspectionWaitingForBuilding,
+            ResidentialGrowthStatus.Building => PlannedZoneBuilding,
+            _ => ""
+        };
         internal const string InspectionAwaitingDevelopment = "Đang chờ phát triển";
         internal const string InspectionWaitingForBuilding = "Đủ điều kiện, đang chờ khởi công";
         internal const string InspectionMissingRoad = "Cần lối ra đường";

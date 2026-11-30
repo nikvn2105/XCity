@@ -13,6 +13,11 @@ namespace XCity
         None, Road, Power, Water, Sewage, Garbage, Demand, Qualifications, Services, LandValue
     }
 
+    internal enum ResidentialGrowthStatus
+    {
+        None, NeedsRoad, NoPowerSource, PowerCapacity, NeedsWater, WaitingForDemand, NeedsLandValue, Ready, Building
+    }
+
     internal enum InspectionEducation
     {
         None, Secondary, University
@@ -63,6 +68,32 @@ namespace XCity
                 InspectTransit(x, z, cell, ref facts);
             }
             return facts;
+        }
+
+        internal ResidentialGrowthStatus GetResidentialGrowthStatus(int x, int z)
+        {
+            if (!IsInBounds(x, z)) return ResidentialGrowthStatus.None;
+            int anchor = BuildingAnchorIndex(x, z);
+            x = anchor / GridSize;
+            z = anchor % GridSize;
+            CityCell cell = _cells[x, z];
+            if (cell.Type != CellType.Residential || cell.Level != 0) return ResidentialGrowthStatus.None;
+
+            switch (GetZoneStatus(x, z))
+            {
+                case ZoneStatus.NeedsRoad: return ResidentialGrowthStatus.NeedsRoad;
+                case ZoneStatus.NeedsPower:
+                    return HasSupplierOnNetwork(x, z, UtilityKind.Power)
+                        ? ResidentialGrowthStatus.PowerCapacity : ResidentialGrowthStatus.NoPowerSource;
+                case ZoneStatus.NeedsWater: return ResidentialGrowthStatus.NeedsWater;
+                case ZoneStatus.UnderConstruction: return ResidentialGrowthStatus.Building;
+                case ZoneStatus.WaitingForDevelopment:
+                    if (DevelopmentChance(cell, IncentiveDemandBonus(x, z, cell.Type)) <= 0f)
+                        return ResidentialGrowthStatus.WaitingForDemand;
+                    return !cell.IsPlannedZone && LandValueBlocksGrowth(x, z)
+                        ? ResidentialGrowthStatus.NeedsLandValue : ResidentialGrowthStatus.Ready;
+                default: return ResidentialGrowthStatus.None;
+            }
         }
 
         private void InspectGrowth(int x, int z, CityCell cell, ZoneStatus status, ref BuildingInspection facts)

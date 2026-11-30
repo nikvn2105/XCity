@@ -101,6 +101,7 @@ namespace XCity
                 case CityOverlayMode.Environment: return UiIcon.Park;
                 case CityOverlayMode.Happiness: return UiIcon.Smile;
                 case CityOverlayMode.FarmSoil: return UiIcon.Park;
+                case CityOverlayMode.ResidentialGrowth: return UiIcon.Home;
                 case CityOverlayMode.LandValue: return UiIcon.Map;
                 case CityOverlayMode.Garbage: return UiIcon.Recycling;
                 case CityOverlayMode.Water: return UiIcon.Water;
@@ -271,6 +272,7 @@ namespace XCity
                     // Utilities first, then city services, then how people feel, then planning views.
                     new BuildOption(UiText.Power, BuildTool.Pan, overlay: CityOverlayMode.Power),
                     new BuildOption(UiText.WaterSupply, BuildTool.Pan, overlay: CityOverlayMode.Water),
+                    new BuildOption(UiText.ResidentialGrowthMap, BuildTool.Pan, overlay: CityOverlayMode.ResidentialGrowth),
                     new BuildOption(UiText.Garbage, BuildTool.Pan, overlay: CityOverlayMode.Garbage),
                     new BuildOption(UiText.Traffic, BuildTool.Pan, overlay: CityOverlayMode.Traffic),
                     new BuildOption(UiText.PublicTransit, BuildTool.Pan, overlay: CityOverlayMode.PublicTransit),
@@ -607,7 +609,7 @@ namespace XCity
                 _railOverview = true;
                 SelectTool(BuildTool.Pan);
             }
-            if (mode is CityOverlayMode.Traffic or CityOverlayMode.FarmSoil && _overlays.Mode != mode && _activeTool != BuildTool.Pan)
+            if (mode is CityOverlayMode.Traffic or CityOverlayMode.FarmSoil or CityOverlayMode.ResidentialGrowth && _overlays.Mode != mode && _activeTool != BuildTool.Pan)
                 SelectTool(BuildTool.Pan);
             _overlays.SetMode(mode);
             _cityRenderer?.SetMapOverlay(mode);

@@ -21,7 +21,8 @@ namespace XCity
         Traffic,
         District,
         PublicTransit,
-        FarmSoil
+        FarmSoil,
+        ResidentialGrowth
     }
 
     internal sealed class CityOverlaySystem : IDisposable
@@ -32,6 +33,8 @@ namespace XCity
         private readonly float _cellSize;
         private readonly MeshBuilder _builder = new MeshBuilder();
         private readonly List<Vector2Int> _polluters = new List<Vector2Int>(64);
+        private readonly Dictionary<int, (Color32 Color, float Height)> _residentialTiles =
+            new Dictionary<int, (Color32, float)>();
 
         private readonly GameObject _go;
         private readonly Material _material;
@@ -108,6 +111,7 @@ namespace XCity
                 CityOverlayMode.Traffic => CityOverlayMode.PublicTransit,
                 CityOverlayMode.PublicTransit => CityOverlayMode.District,
                 CityOverlayMode.District => CityOverlayMode.FarmSoil,
+                CityOverlayMode.FarmSoil => CityOverlayMode.ResidentialGrowth,
                 _ => CityOverlayMode.None
             };
             SetMode(next);
@@ -126,8 +130,22 @@ namespace XCity
             CityOverlayMode.Traffic => UiText.Traffic,
             CityOverlayMode.District => UiText.District,
             CityOverlayMode.FarmSoil => UiText.FarmSoils,
+            CityOverlayMode.ResidentialGrowth => UiText.ResidentialGrowthMap,
             CityOverlayMode.PublicTransit => UiText.PublicTransit,
             _ => "Tắt"
+        };
+
+        internal static Color32 ResidentialGrowthColor(ResidentialGrowthStatus status) => status switch
+        {
+            ResidentialGrowthStatus.NeedsRoad => new Color32(243, 77, 72, 255),
+            ResidentialGrowthStatus.NoPowerSource => new Color32(162, 106, 246, 255),
+            ResidentialGrowthStatus.PowerCapacity => new Color32(242, 130, 213, 255),
+            ResidentialGrowthStatus.NeedsWater => new Color32(67, 171, 255, 255),
+            ResidentialGrowthStatus.WaitingForDemand => new Color32(249, 193, 62, 255),
+            ResidentialGrowthStatus.NeedsLandValue => new Color32(232, 139, 74, 255),
+            ResidentialGrowthStatus.Ready => new Color32(207, 220, 227, 255),
+            ResidentialGrowthStatus.Building => new Color32(64, 210, 132, 255),
+            _ => new Color32(0, 0, 0, 0)
         };
 
         public void SetView(WorldView view)
@@ -160,6 +178,12 @@ namespace XCity
             _dirty = false;
             _builder.Clear();
             _polluters.Clear();
+            if (Mode == CityOverlayMode.ResidentialGrowth)
+            {
+                RebuildResidentialGrowth();
+                _builder.ApplyTo(_mesh);
+                return;
+            }
 
             int scanMinX = Mathf.Max(0, _view.MinX - 18);
             int scanMaxX = Mathf.Min(CitySimulation.GridSize - 1, _view.MaxX + 18);
@@ -219,6 +243,32 @@ namespace XCity
             }
 
             _builder.ApplyTo(_mesh);
+        }
+
+        private void RebuildResidentialGrowth()
+        {
+            _residentialTiles.Clear();
+            float half = _cellSize * .48f;
+            _builder.SetFrame(Vector3.zero, 0);
+            for (int x = _view.MinX; x <= _view.MaxX; x++)
+            for (int z = _view.MinZ; z <= _view.MaxZ; z++)
+            {
+                CityCell cell = _city.GetCell(x, z);
+                if (cell.Type != CellType.Residential && !cell.IsBuildingPart) continue;
+                int anchor = _city.BuildingAnchorIndex(x, z);
+                if (!_residentialTiles.TryGetValue(anchor, out var tile))
+                {
+                    int ax = anchor / CitySimulation.GridSize, az = anchor % CitySimulation.GridSize;
+                    var status = _city.GetResidentialGrowthStatus(ax, az);
+                    tile = (ResidentialGrowthColor(status), status == ResidentialGrowthStatus.None ? 0f :
+                        _city.GetBuildingLot(ax, az).SurfaceTop() + CityChunkRenderer.BuildingBase + .11f);
+                    _residentialTiles.Add(anchor, tile);
+                }
+                if (tile.Color.a == 0) continue;
+
+                float cx = (x + .5f) * _cellSize, cz = (z + .5f) * _cellSize;
+                _builder.AddFlatQuad(cx - half, cz - half, cx + half, cz + half, tile.Height, tile.Color);
+            }
         }
 
         private bool TryPickOverlayColor(int x, int z, CityCell cell, out Color32 color)
