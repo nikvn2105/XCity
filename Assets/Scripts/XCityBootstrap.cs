@@ -458,6 +458,7 @@ namespace XCity
                 RefreshHUD();
             RunSimulationTick(trafficReady);
             HandleInput();
+            if (_farmDeliveryInspection.IsOpen) RefreshInfoViewHUD();
             UpdateCameraInertia();
             UpdateTopBar();
             UpdateFpsCounter();
@@ -755,7 +756,7 @@ namespace XCity
                 return;
             }
 
-            if (_isDragging && _activeTool == BuildTool.Pan && !_panMoved &&
+            if (_isDragging && _activeTool == BuildTool.Pan && !_panMoved && !_farmDeliveryInspection.IsOpen &&
                 !IsPanMovement(position) && !IsPointerOverUI(position))
             {
                 if (!TrySelectTrafficRoad(position) && !TryBeginFollowFromPointer(position))
@@ -1634,6 +1635,7 @@ namespace XCity
             DisposeUXSystems();
             Destroy(_vertexColorMat);
             if (_busArrowMesh != null) Destroy(_busArrowMesh);
+            if (_farmDeliveryArrowMesh != null) Destroy(_farmDeliveryArrowMesh);
             if (_busLineMaterial != null) Destroy(_busLineMaterial);
             Destroy(_waterMat);
             Destroy(_worldMapTexture);
@@ -1747,7 +1749,7 @@ namespace XCity
             {
                 FarmReport farm = _city.GetFarmReport(point.x, point.y);
                 label += " · " + UiText.FarmArea(farm.Fields) + " · " + UiText.FarmProduction(farm);
-                if (farm.Issue != FarmDeliveryIssue.None) label += " · " + UiText.FarmDeliveryStatus(farm.Issue);
+                if (farm.Issue != FarmDeliveryIssue.None) label += " · " + UiText.FarmIntakeStatus(farm.Issue);
             }
             else if (cell.Model == BuildingModel.FarmWarehouse)
                 label += " · " + UiText.FarmWarehouseUsage(_city.GetFarmWarehouseReport(anchor));

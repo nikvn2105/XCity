@@ -104,6 +104,7 @@ namespace XCity
                 }
                 if (current.Model == BuildingModel.FarmWarehouse) _farmWarehouses.Add(index, new FarmWarehouse());
                 _marketRoutesDirty = true;
+                _farmDeliveryEndpointVersion++;
                 _farmRoutesDirty = true;
             }
             TrackProduceMarket(index, previous, current);

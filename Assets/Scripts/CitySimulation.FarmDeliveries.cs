@@ -29,6 +29,18 @@ namespace XCity
         internal readonly int Warehouse, Market, Road, Units;
         internal readonly List<int> Directions;
 
+        internal void CopyRoadsTo(List<int> roads)
+        {
+            roads.Clear();
+            int road = Road;
+            roads.Add(road);
+            foreach (int direction in Directions)
+            {
+                road += direction switch { 0 => -CitySimulation.GridSize, 1 => CitySimulation.GridSize, 2 => -1, _ => 1 };
+                roads.Add(road);
+            }
+        }
+
         internal FarmShipment(int warehouse, int market, int road, int units, List<int> directions)
         {
             Warehouse = warehouse;
@@ -56,6 +68,7 @@ namespace XCity
         {
             internal readonly int[] Roads = new int[8];
             internal int RoadCount, Received;
+            internal bool HasWarehouseRoute;
         }
 
         private sealed class MarketRoute
@@ -87,6 +100,7 @@ namespace XCity
             if (newMarket) _produceMarkets.Add(index, new ProduceMarket());
             else _produceMarkets.Remove(index);
             _marketRoutesDirty = true;
+            _farmDeliveryEndpointVersion++;
         }
 
         internal bool FarmShipmentEndpointsExist(int warehouse, int market) =>
@@ -117,7 +131,10 @@ namespace XCity
             if (_produceMarkets == null || _produceMarkets.Count == 0) return;
 
             foreach (var pair in _produceMarkets)
+            {
                 pair.Value.RoadCount = CollectFarmRoads(pair.Key, pair.Value.Roads, frontageOnly: true);
+                pair.Value.HasWarehouseRoute = false;
+            }
             _farmRouteScratch ??= new List<int>();
             Span<int> starts = stackalloc int[8];
             foreach (var pair in _farmWarehouses)
@@ -141,8 +158,11 @@ namespace XCity
                         distance = length;
                     }
                     if (bestStart >= 0)
+                    {
+                        market.Value.HasWarehouseRoute = true;
                         routes.Add(new MarketRoute { Market = market.Key, Source = bestStart,
                             Destination = bestDestination, Distance = distance });
+                    }
                 }
                 routes.Sort(CompareMarketRoutes);
             }
@@ -154,9 +174,11 @@ namespace XCity
         private int ShipFarmProduce()
         {
             _farmShipments?.Clear();
-            if (_farmWarehouses == null) return 0;
+            _farmDispatchRoadVersion = Roads.Version;
+            _farmDispatchEndpointVersion = _farmDeliveryEndpointVersion;
             if (_produceMarkets != null)
                 foreach (var market in _produceMarkets.Values) market.Received = 0;
+            if (_farmWarehouses == null) return 0;
             if (_farmWarehouses.Count == 0)
             {
                 if (_farms != null)

@@ -123,19 +123,11 @@ namespace XCity
 
         private void SetupTrafficInspector()
         {
-            _trafficContent = BuildRect(_infoViewport, "TrafficInspector", new Vector2(0, 1), Vector2.one,
-                Vector2.zero, Vector2.zero);
-            _trafficContent.pivot = new Vector2(0.5f, 1f);
-            var layout = _trafficContent.gameObject.AddComponent<VerticalLayoutGroup>();
-            layout.childControlWidth = layout.childControlHeight = true;
-            layout.childForceExpandWidth = true;
-            layout.childForceExpandHeight = false;
-            layout.spacing = 5f;
-            _trafficContent.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            _trafficContent = CreateInspectorContent("TrafficInspector");
 
-            _trafficDirectionButton = AddTrafficButton("TrafficDirection", ChangeTrafficDirection, out _trafficDirectionText);
-            _trafficTotals = AddTrafficText();
-            AddTrafficButton("TrafficFilter", () =>
+            _trafficDirectionButton = AddInspectorButton(_trafficContent, "TrafficDirection", ChangeTrafficDirection, out _trafficDirectionText);
+            _trafficTotals = AddInspectorText(_trafficContent);
+            AddInspectorButton(_trafficContent, "TrafficFilter", () =>
             {
                 _trafficTrucks = !_trafficTrucks;
                 ClearTrafficRoute();
@@ -144,34 +136,13 @@ namespace XCity
             for (int i = 0; i < _trafficPairButtons.Length; i++)
             {
                 int row = i;
-                var button = AddTrafficButton("TrafficPair", () => SelectTrafficPair(row), out _trafficPairTexts[i]);
+                var button = AddInspectorButton(_trafficContent, "TrafficPair", () => SelectTrafficPair(row), out _trafficPairTexts[i]);
                 // District names and coordinates may need more than two lines on a phone.
                 button.GetComponent<LayoutElement>().minHeight = UiTheme.MinTouch * 1.5f;
                 _trafficPairButtons[i] = button;
             }
-            _trafficRouteLabel = AddTrafficText();
+            _trafficRouteLabel = AddInspectorText(_trafficContent);
             _trafficContent.gameObject.SetActive(false);
-        }
-
-        private Text AddTrafficText()
-        {
-            var text = BuildLabel(_trafficContent, "", UiTheme.TinySize + 1, Vector2.zero, Vector2.one,
-                Vector2.zero, Vector2.zero, TextAnchor.UpperLeft);
-            text.resizeTextForBestFit = false;
-            text.color = UiTheme.TextSoft;
-            return text;
-        }
-
-        private Button AddTrafficButton(string name, Action action, out Text text)
-        {
-            var button = BuildButton(_trafficContent, name, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-            UiTheme.Round(button.image, 10f, outline: false);
-            button.gameObject.AddComponent<LayoutElement>().minHeight = UiTheme.MinTouch;
-            text = BuildLabel(button.transform, "", UiTheme.TinySize + 1, Vector2.zero, Vector2.one,
-                new Vector2(8, 3), new Vector2(-8, -3), TextAnchor.MiddleLeft);
-            text.supportRichText = false;
-            button.onClick.AddListener(() => action());
-            return button;
         }
 
         private RoadConnections TrafficDirections => _shownTraffic?.Directions ?? _city.TrafficInspectionDirections(_trafficRoad);

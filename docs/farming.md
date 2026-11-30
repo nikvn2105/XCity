@@ -35,3 +35,11 @@ Tồn kho được lưu thưa theo ô chính trong schema 38. Save cũ tải v�
 | Trang trại lúa hoặc rau | $450 | $6 |
 | Kho nông sản | $900 | $12 |
 | Ô ruộng | $25 | $0 |
+
+## Xem tuyến trên bản đồ
+
+Dùng công cụ di chuyển để chạm vào kho nông sản, chợ khu phố hoặc chợ đêm, rồi chọn **Xem tuyến giao hàng** trong bảng công trình. Từ kho, danh sách hiện các chợ đã nhận hàng. Từ chợ, danh sách hiện các kho đã giao hàng và tổng nhận trên nhu cầu 32 đơn vị. Mỗi dòng lấy số đơn vị giao thành công trong lượt gần nhất. Bảng mở ở tuyến giao nhiều nhất. Chạm một dòng để đổi tuyến. Lựa chọn được giữ khi lượt sau vẫn có giao giữa hai điểm đó.
+
+Viền vàng đánh dấu kho, viền xanh đánh dấu chợ và mũi tên chỉ chiều xe giao hàng. Kéo hoặc chụm hai ngón trên phần bản đồ bên ngoài bảng để di chuyển hay thu phóng. Bấm **Về bảng công trình** hoặc nút đóng để quay lại.
+
+Có thể giữ bảng mở khi đổi công cụ để sửa đường. Bảng báo **Đang cập nhật tuyến** và ẩn đường cũ khi mạng đường hoặc điểm giao thay đổi. Sau lượt điều phối mới, bảng hiện các chuyến đã giao hoặc tình trạng đã xác định, như **Kho hết hàng**, **Chợ đã đủ hàng** hay **Chưa có đường tới chợ**. Khi chỉ biết chợ chưa nhận được hàng, bảng báo **Chưa có nông sản giao trong lượt**. Sau khi tải thành phố, bảng chờ lượt điều phối đầu tiên để hiện kết quả.
