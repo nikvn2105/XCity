@@ -516,7 +516,6 @@ namespace XCity
         internal const string RoadEditMarking = "Vạch kẻ";
         internal const string RoadEditSelectionChanged = "Đường đã thay đổi. Hãy quét chọn lại.";
         internal static string RoadEditCount(int count) => $"Đã chọn {count} ô đường";
-        internal static string RoadEditLocked(string label, string reason) => $"{label}\n{reason}";
         internal static string RoadEditReason(RoadEditStatus status, bool marking = false) => status switch
         {
             RoadEditStatus.Mixed => marking ? "Các ô đang dùng vạch khác nhau" : "Các ô đang dùng thiết lập khác nhau",

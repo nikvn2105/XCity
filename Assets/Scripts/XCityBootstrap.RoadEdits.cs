@@ -9,9 +9,9 @@ namespace XCity
         private ScrollRect _roadEditScroll;
         private Text _roadEditCount, _roadEditNotice, _roadEditMarkingReason;
         private readonly RectTransform[] _roadEditApproachRows = new RectTransform[4];
-        private Button _roadEditBusBay, _roadEditCrosswalk;
+        private RoadEditToggle _roadEditBusBay, _roadEditCrosswalk;
         private readonly Button[] _roadEditMarkings = new Button[3], _roadEditSplits = new Button[3];
-        private readonly Button[] _roadEditLeft = new Button[4], _roadEditUTurn = new Button[4];
+        private readonly RoadEditToggle[] _roadEditLeft = new RoadEditToggle[4], _roadEditUTurn = new RoadEditToggle[4];
         private RectTransform _roadEditSignalRow;
         private Text _roadEditSignalReason;
         private CitySimulation _roadEditCity;
@@ -23,6 +23,21 @@ namespace XCity
         private Mesh _roadEditHighlight;
         private MeshRenderer _roadEditHighlightRenderer;
         private readonly MeshBuilder _roadEditHighlightBuilder = new MeshBuilder();
+
+        private readonly struct RoadEditToggle
+        {
+            internal readonly RectTransform Root;
+            internal readonly Button Button;
+            internal readonly Text Label, Note;
+
+            internal RoadEditToggle(RectTransform root, Button button, Text label, Text note)
+            {
+                Root = root;
+                Button = button;
+                Label = label;
+                Note = note;
+            }
+        }
 
         private bool BeginRoadEditSweep(Vector2 pointer)
         {
@@ -167,14 +182,14 @@ namespace XCity
             _roadEditMarkings[1] = Control(markings, UiText.RoadEditSolid, () => ApplyRoadEdit(RoadEditRules.MarkingMask, RoadEditRules.Solid));
             _roadEditMarkings[2] = Control(markings, UiText.RoadEditDashed, () => ApplyRoadEdit(RoadEditRules.MarkingMask, RoadEditRules.Dashed));
             _roadEditMarkingReason = AddNote(content);
-            _roadEditBusBay = ToggleControl(Row(content, "BusBay"), UiText.RoadEditBusBayOn, RoadEditRules.DisableBusBay);
-            _roadEditCrosswalk = ToggleControl(Row(content, "Crosswalk"), UiText.RoadEditCrosswalk, RoadEditRules.Crosswalk);
+            _roadEditBusBay = ToggleControl(content, "BusBay", UiText.RoadEditBusBayOn, RoadEditRules.DisableBusBay);
+            _roadEditCrosswalk = ToggleControl(content, "Crosswalk", UiText.RoadEditCrosswalk, RoadEditRules.Crosswalk);
             for (int heading = 0; heading < 4; heading++)
             {
                 var row = _roadEditApproachRows[heading] = Row(content, "Approach");
                 AddLabel(row, UiText.RoadEditApproaches[heading], UiTheme.TinySize);
-                _roadEditLeft[heading] = ToggleControl(row, UiText.RoadEditLeft, RoadEditRules.LeftBan(heading));
-                _roadEditUTurn[heading] = ToggleControl(row, UiText.RoadEditUTurn, RoadEditRules.UTurnBan(heading));
+                _roadEditLeft[heading] = ToggleControl(row, "LeftTurn", UiText.RoadEditLeft, RoadEditRules.LeftBan(heading));
+                _roadEditUTurn[heading] = ToggleControl(row, "UTurn", UiText.RoadEditUTurn, RoadEditRules.UTurnBan(heading));
             }
 
             _roadEditSignalRow = Row(content, "Signal");
@@ -214,13 +229,28 @@ namespace XCity
 
             static Text AddNote(Transform parent)
             {
-                var label = AddInspectorText(parent);
+                var label = BuildLabel(parent, "", UiTheme.TinySize - 2, Vector2.zero, Vector2.one,
+                    Vector2.zero, Vector2.zero, TextAnchor.UpperLeft);
+                label.resizeTextForBestFit = false;
                 label.color = UiTheme.TextSoft;
                 return label;
             }
 
-            Button ToggleControl(Transform row, string label, int option) =>
-                Control(row, label, () => ApplyRoadEdit(option, _roadEditOptions[option].Value ^ option));
+            RoadEditToggle ToggleControl(Transform row, string name, string label, int option)
+            {
+                var root = BuildRect(row, name, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+                var stack = root.gameObject.AddComponent<VerticalLayoutGroup>();
+                stack.spacing = 3f;
+                stack.childControlWidth = stack.childControlHeight = stack.childForceExpandWidth = true;
+                stack.childForceExpandHeight = false;
+                var width = root.gameObject.AddComponent<LayoutElement>();
+                width.minWidth = UiTheme.MinTouch;
+                width.preferredWidth = UiTheme.MinTouch;
+                var button = Control(root, label, () => ApplyRoadEdit(option, _roadEditOptions[option].Value ^ option));
+                var note = AddNote(root);
+                note.alignment = TextAnchor.UpperCenter;
+                return new RoadEditToggle(root, button, button.GetComponentInChildren<Text>(), note);
+            }
 
             static Button Control(Transform row, string label, UnityEngine.Events.UnityAction handler)
             {
@@ -290,10 +320,10 @@ namespace XCity
             string bayLabel = bay.Status != RoadEditStatus.Ready ? UiText.RoadEditBusBay :
                 bayEnabled ? UiText.RoadEditBusBayOn : UiText.RoadEditBusBayOff;
             ShowToggle(_roadEditBusBay, bay, bayLabel, bayEnabled);
-            _roadEditBusBay.transform.parent.gameObject.SetActive(batch || bay.Status == RoadEditStatus.Ready);
+            _roadEditBusBay.Root.gameObject.SetActive(batch || bay.Status == RoadEditStatus.Ready);
             var crosswalk = Inspect(RoadEditRules.Crosswalk);
             ShowToggle(_roadEditCrosswalk, crosswalk, UiText.RoadEditCrosswalk, crosswalk.Value != 0);
-            _roadEditCrosswalk.transform.parent.gameObject.SetActive(batch || crosswalk.Status == RoadEditStatus.Ready);
+            _roadEditCrosswalk.Root.gameObject.SetActive(batch || crosswalk.Status == RoadEditStatus.Ready);
 
             for (int heading = 0; heading < 4; heading++)
             {
@@ -324,20 +354,18 @@ namespace XCity
             label.gameObject.SetActive(text.Length != 0);
         }
 
-        private static void ShowToggle(Button button, RoadEditOptionState state, string label, bool active)
+        private static void ShowToggle(RoadEditToggle toggle, RoadEditOptionState state, string label, bool active)
         {
-            Paint(button, state, active);
-            string reason = UiText.RoadEditReason(state.Status);
-            button.GetComponentInChildren<Text>().text = reason.Length == 0 ? label : UiText.RoadEditLocked(label, reason);
-            var size = button.GetComponent<LayoutElement>();
-            size.minHeight = size.preferredHeight = reason.Length == 0 ? UiTheme.MinTouch : 64f;
+            Paint(toggle.Button, state, active);
+            toggle.Label.text = label;
+            SetRoadEditNote(toggle.Note, UiText.RoadEditReason(state.Status));
         }
 
         private static void Paint(Button button, RoadEditOptionState state, bool active)
         {
             bool enabled = state.Status == RoadEditStatus.Ready;
             button.interactable = enabled;
-            button.targetGraphic.color = enabled && active ? UiTheme.Active : UiTheme.Button;
+            button.targetGraphic.color = !enabled ? UiTheme.ButtonLocked : active ? UiTheme.Active : UiTheme.Button;
         }
     }
 }

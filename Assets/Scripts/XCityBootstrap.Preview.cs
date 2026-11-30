@@ -208,7 +208,7 @@ namespace XCity
                 EndGesture(last);
 
                 if (_roadEditSelection.Targets.Count != 6 || _roadEditMarkings[1].interactable ||
-                    !_roadEditMarkingReason.gameObject.activeSelf || !_roadEditCrosswalk.interactable)
+                    !_roadEditMarkingReason.gameObject.activeSelf || !_roadEditCrosswalk.Button.interactable)
                     throw new InvalidOperationException("The road edit panel did not lock only the mixed marking.");
 
                 var target = _camTarget;
@@ -228,7 +228,15 @@ namespace XCity
 
                 RefreshSceneDetail(int.MaxValue);
                 Canvas.ForceUpdateCanvases();
-                var crosswalkCenter = _roadEditCrosswalk.transform.TransformPoint(((RectTransform)_roadEditCrosswalk.transform).rect.center);
+                var busBayButton = (RectTransform)_roadEditBusBay.Button.transform;
+                var busBayNote = _roadEditBusBay.Note.rectTransform;
+                if (_roadEditBusBay.Button.interactable || _roadEditBusBay.Button.image.color != UiTheme.ButtonLocked ||
+                    !busBayNote.gameObject.activeSelf || _roadEditBusBay.Note.fontSize >= _roadEditBusBay.Label.fontSize ||
+                    _roadEditBusBay.Root.InverseTransformPoint(busBayNote.position).y >=
+                    _roadEditBusBay.Root.InverseTransformPoint(busBayButton.position).y)
+                    throw new InvalidOperationException("The locked bus bay must show its smaller note below the button.");
+                var crosswalk = (RectTransform)_roadEditCrosswalk.Button.transform;
+                var crosswalkCenter = crosswalk.TransformPoint(crosswalk.rect.center);
                 Vector3 viewportPoint = _roadEditScroll.viewport.InverseTransformPoint(crosswalkCenter);
                 if (!_roadEditScroll.viewport.rect.Contains((Vector2)viewportPoint))
                     Debug.LogWarning($"XCITY_ROAD_EDIT_VIEWPORT crosswalk={viewportPoint} viewport={_roadEditScroll.viewport.rect}");
