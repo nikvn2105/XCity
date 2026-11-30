@@ -1196,9 +1196,22 @@ namespace XCity
             return snapshot;
         }
 
+        // Unity's JsonUtility reads an omitted (null) array back as an empty one. The sparse save fields
+        // treat null as "not saved", so turn them back into null before validating; cells are always written.
+        private static readonly System.Reflection.FieldInfo[] SparseSnapshotArrays =
+            Array.FindAll(typeof(CitySnapshot).GetFields(), f => f.FieldType.IsArray && f.Name is not "cells" and not "cellIndices");
+
+        private static void RestoreOmittedArrays(CitySnapshot snapshot)
+        {
+            if (snapshot == null) return;
+            foreach (var field in SparseSnapshotArrays)
+                if (field.GetValue(snapshot) is Array { Length: 0 }) field.SetValue(snapshot, null);
+        }
+
         internal static bool TryRestore(CitySnapshot snapshot, out CitySimulation city, bool deferTraffic = false)
         {
             city = null;
+            RestoreOmittedArrays(snapshot);
             if (snapshot == null || (snapshot.schemaVersion < 1 || snapshot.schemaVersion > CurrentSchemaVersion) || snapshot.tick < 0 ||
                 snapshot.randomState <= 0 || snapshot.randomState > uint.MaxValue ||
                 snapshot.cells == null || snapshot.loanBalance < 0 || snapshot.loanBalance > MaxLoanBalance ||
