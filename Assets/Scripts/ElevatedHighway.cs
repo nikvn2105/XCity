@@ -8,6 +8,7 @@ namespace XCity
     {
         public RoadSegment segment;
         public byte level;
+        public float[] piers;
     }
 
     internal enum HighwayDeckQuote { Ready, Geometry, Banks, Ramp, Clearance, Supports, Funds }

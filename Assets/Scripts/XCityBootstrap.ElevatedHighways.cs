@@ -9,6 +9,9 @@ namespace XCity
 
         private bool TryPickElevatedHighway(Ray ray, float limit, out int id, out Vector2Int cell)
         {
+            id = 0;
+            cell = default;
+            if (_city.ElevatedHighways.Count == 0) return false;
             int nearest = 0;
             Vector2Int selected = default;
             Span<RoadPoint> quad = stackalloc RoadPoint[4];

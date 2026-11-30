@@ -70,7 +70,8 @@ namespace XCity.Tests
             var snap = city.CreateSnapshot();
             UnityJsonSaveTests.LikeJsonUtility(snap);
             Assert.True(CitySimulation.TryRestore(snap, out var restored));
-            Assert.Single(restored.ElevatedHighways);
+            var restoredDeck = Assert.Single(restored.ElevatedHighways).Value;
+            Assert.Equal(deck.Piers.OrderBy(p => p.Key), restoredDeck.Piers.OrderBy(p => p.Key));
             Assert.True(restored.TryFindHighwayRoute(last, first, route));
             Assert.False(Assert.Single(route).Forward);
             Assert.True(city.RemoveElevatedHighway(id));
@@ -111,7 +112,6 @@ namespace XCity.Tests
         {
             WorldTerrain.Use(MapSpec.Classic);
             var city = new CitySimulation { Sandbox = true };
-            RoadSegment candidate = default;
             int id = 0;
             for (int z = 40; z < CitySimulation.GridSize - 4 && id == 0; z += 4)
             for (int x = 14; x < CitySimulation.GridSize - 16 && id == 0; x++)
@@ -121,11 +121,10 @@ namespace XCity.Tests
                 while (end < CitySimulation.GridSize - 13 && !WorldTerrain.IsLand(end, z)) end++;
                 if (end - x is < 10 or > 56) continue;
                 var segment = Straight(x - 11, z, end + 11);
-                if (city.TryBuildElevatedHighway(segment, 2, out id)) candidate = segment;
+                city.TryBuildElevatedHighway(segment, 2, out id);
             }
 
             Assert.NotEqual(0, id);
-            Console.WriteLine($"water-highway fixture {candidate.ax} {candidate.az} {candidate.bx}");
             var deck = city.ElevatedHighways[id];
             Assert.Contains(deck.Piers.Keys, tile => !WorldTerrain.IsLand(tile / CitySimulation.GridSize, tile % CitySimulation.GridSize));
             var supports = deck.Piers.Values.Select(deck.DistanceAt).OrderBy(p => p).ToArray();
