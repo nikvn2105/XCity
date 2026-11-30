@@ -19,6 +19,7 @@ jobs:
       - name: Verify both scene checkpoints and attach the screenshots
         shell: bash
         run: |
+          grep -E -A 12 'Exception:|XCITY_RAIL_NETWORK|XCITY_PREVIEW_LOD driver|ERROR:|No usable vehicle' preview/player.log | tail -n 100 || true
           grep -F 'XCITY_EMERGENCY_PREVIEW two fire trucks at the industrial fire' preview/player.log
           grep -F 'XCITY_EMERGENCY_PREVIEW ambulance returning to clinic with patient' preview/player.log
           sudo apt-get update -qq
