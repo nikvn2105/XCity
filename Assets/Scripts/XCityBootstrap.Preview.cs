@@ -318,6 +318,8 @@ namespace XCity
             if (fire)
             {
                 var site = new Vector2Int(x + 6, z + 1);
+                if (_city.GetCell(site.x, site.y).Level == 0)
+                    throw new InvalidOperationException("The emergency preview needs a developed workshop.");
                 _emergencies.PreviewFire(site);
                 for (int frame = 0; frame < 240; frame++)
                 {
@@ -380,9 +382,9 @@ namespace XCity
                     if (!_city.TryBuildRoad(street, RoadType.Street) ||
                         !_city.TrySetCell(x + 2, z - 1, CellType.CivicService, BuildingModel.FireStationSmall) ||
                         !_city.TrySetCell(x + 9, z - 1, CellType.CivicService, BuildingModel.FireStationSmall) ||
-                        !_city.TrySetCell(x + 6, z + 1, CellType.Industrial, BuildingModel.Workshop) ||
+                        !_city.TryBuildLot(x + 6, z + 1, CellType.Industrial, BuildingModel.Default, new BuildingFootprint(2, 2)) ||
                         !_city.TrySetCell(x + 3, z - 1, CellType.CivicService, BuildingModel.Clinic) ||
-                        !_city.TrySetCell(x + 11, z + 1, CellType.Residential, BuildingModel.RowHouse))
+                        !_city.TryBuildLot(x + 11, z + 1, CellType.Residential, BuildingModel.Default, new BuildingFootprint(2, 2)))
                         throw new InvalidOperationException("Cannot build the emergency preview street.");
                     return new Vector2Int(x, z);
                 }
