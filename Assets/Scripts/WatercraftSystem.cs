@@ -605,10 +605,12 @@ namespace XCity
             {
                 Vessel v = _vessels[i];
                 VesselTemplate tpl = v.Template;
-
-                float heave = Mathf.Sin(_time * 2.1f + v.Phase) * 0.025f;
-                float roll = Mathf.Sin(_time * 1.7f + v.Phase) * 2.1f;
-                float pitch = -Mathf.Clamp(v.CurrentSpeed * 0.25f, 0f, 1.4f) + Mathf.Sin(_time * 2.5f + v.Phase) * 0.7f;
+                float speedRatio = Mathf.Clamp01(v.CurrentSpeed / Mathf.Max(1f, tpl.Speed));
+                float motionDamp = (v.CurrentSpeed < 0.25f && (v.PauseTimer > 0f || v.MarineAnchor >= 0)) ? 0.18f : 1f;
+                
+                float heave = Mathf.Sin(_time * 2.1f + v.Phase) * 0.025f * motionDamp;
+                float roll = Mathf.Sin(_time * 1.7f + v.Phase) * 2.1f * motionDamp;
+                float pitch = -Mathf.Clamp(v.CurrentSpeed * 0.25f, 0f, 1.4f) + Mathf.Sin(_time * 2.5f + v.Phase) * 0.7f * motionDamp;
 
                 Vector3 basePos = new Vector3(v.Position.x, WaterY + heave, v.Position.z);
                 Quaternion shipRot = Quaternion.Euler(pitch, v.Yaw, roll);
@@ -616,8 +618,8 @@ namespace XCity
                 bool liftVisible = v.MarineAnchor >= 0 && v.PauseTimer > 0f && !v.Returning;
                 Vector3 liftPosition = liftVisible ? CargoLiftPosition(v) : basePos;
                 Quaternion liftRotation = Quaternion.Euler(0f, v.DockYaw, 0f);
-                float wakeScale = 0.25f + 0.78f * Mathf.Clamp01(v.CurrentSpeed / Mathf.Max(1f, tpl.Speed));
-                float wakeWidthPulse = 1f + Mathf.Sin(_time * 5.2f + v.Phase) * 0.08f;
+                float wakeVis = Mathf.SmoothStep(0f, 1f, speedRatio * 1.4f); float wakeScale = (0.25f + 0.78f * speedRatio) * wakeVis;
+                float wakeWidthPulse = (1f + Mathf.Sin(_time * 5.2f + v.Phase) * 0.08f) * wakeVis;
 
                 Vector3[] srcV = tpl.Vertices;
                 Vector3[] srcN = tpl.Normals;
@@ -629,8 +631,8 @@ namespace XCity
                     if (partId == PartWake)
                     {
                         Vector3 p = srcV[k];
-                        p.x *= v.CurrentSpeed < 0.1f ? 0f : wakeWidthPulse;
-                        p.z *= v.CurrentSpeed < 0.1f ? 0f : wakeScale;
+                        p.x *= wakeWidthPulse;
+                        p.z *= wakeScale;
                         _renderVertices[vertCursor] = new Vector3(v.Position.x, WaterY + 0.02f, v.Position.z) + wakeRot * p;
                         _renderNormals[vertCursor] = Vector3.up;
                     }
@@ -669,50 +671,113 @@ namespace XCity
             }
         }
 
+               public void PreviewVesselShowcase(Vector3 origin)
+        {
+            EnsureTemplates();
+            _vessels.Clear();
+            const int cols = 6;
+            const float colSpacing = 14f;
+            const float rowSpacing = 34f;
+            for (int kind = 0; kind < 6; kind++)
+            {
+                for (int variant = 0; variant < 2; variant++)
+                {
+                    var tpl = Template((VesselKind)kind, variant);
+                    float x = origin.x + (kind - (cols - 1) * 0.5f) * colSpacing;
+                    float z = origin.z + (0.5f - variant) * rowSpacing;
+                    _vessels.Add(new Vessel
+                    {
+                        Id = kind * 2 + variant + 1,
+                        Position = new Vector3(x, WaterY, z),
+                        Yaw = 0f,
+                        CurrentSpeed = Mathf.Max(1.6f, tpl.Speed * 0.45f),
+                        Phase = (kind * 2 + variant) * 0.55f,
+                        Template = tpl,
+                        MarineAnchor = -1
+                    });
+                }
+            }
+            _topologyDirty = true;
+            RenderFleet();
+        }
+
         private static void AddHullShape(MeshBuilder b, float width, float sternLen, float bowLen, float freeboard,
-            Color32 lowerHull, Color32 upperHull, Color32 deckColor)
+            Color32 bootTop, Color32 lowerHull, Color32 upperHull, Color32 deckColor)
         {
             const float keel = -0.16f;
-            float zStern = -sternLen * 0.5f;
+            float bootTopY = Mathf.Min(freeboard * 0.34f, 0.24f);
+            float gunwaleY = freeboard - 0.12f;
             float zShoulder = sternLen * 0.5f;
+            float zMidBow = zShoulder + bowLen * 0.52f;
             float zBow = zShoulder + bowLen;
             float hw = width * 0.5f;
+            float hwMid = hw * 0.56f;
 
-            b.AddBox(new Vector3(0f, (keel + freeboard) * 0.5f, 0f), new Vector3(width, freeboard - keel, sternLen),
-                lowerHull, deckColor);
-            b.AddBox(new Vector3(0f, freeboard - 0.06f, 0f), new Vector3(width + 0.02f, 0.12f, sternLen + 0.02f),
-                upperHull, deckColor);
+            b.AddBox(new Vector3(0f, (keel + bootTopY) * 0.5f, 0f), new Vector3(width * 0.98f, bootTopY - keel, sternLen), bootTop, bootTop);
+            b.AddBox(new Vector3(0f, (bootTopY + gunwaleY) * 0.5f, 0f), new Vector3(width, gunwaleY - bootTopY, sternLen), lowerHull, lowerHull);
+            b.AddBox(new Vector3(0f, (gunwaleY + freeboard) * 0.5f, 0f), new Vector3(width + 0.04f, freeboard - gunwaleY, sternLen + 0.04f), upperHull, deckColor);
+
+            void BowTier(float y0, float y1, Color32 col)
+            {
+                b.AddQuad(new Vector3(-hw, y1, zShoulder), new Vector3(-hwMid, y1, zMidBow),
+                    new Vector3(-hwMid, y0, zMidBow), new Vector3(-hw, y0, zShoulder), Vector3.left, col);
+                b.AddQuad(new Vector3(-hwMid, y1, zMidBow), new Vector3(0f, y1 + 0.02f, zBow),
+                    new Vector3(0f, y0, zBow), new Vector3(-hwMid, y0, zMidBow), Vector3.left, col);
+                b.AddQuad(new Vector3(0f, y1 + 0.02f, zBow), new Vector3(hwMid, y1, zMidBow),
+                    new Vector3(hwMid, y0, zMidBow), new Vector3(0f, y0, zBow), Vector3.right, col);
+                b.AddQuad(new Vector3(hwMid, y1, zMidBow), new Vector3(hw, y1, zShoulder),
+                    new Vector3(hw, y0, zShoulder), new Vector3(hwMid, y0, zMidBow), Vector3.right, col);
+            }
+
+            BowTier(keel, bootTopY, bootTop);
+            BowTier(bootTopY, gunwaleY, lowerHull);
+            BowTier(gunwaleY, freeboard, upperHull);
 
             var deckL = new Vector3(-hw, freeboard, zShoulder);
             var deckR = new Vector3(hw, freeboard, zShoulder);
-            var bowTop = new Vector3(0f, freeboard + 0.05f, zBow);
-            var drop = Vector3.up * (freeboard - keel);
-
-            b.AddTriangle(deckL, deckR, bowTop, Vector3.up, deckColor);
-            b.AddQuad(deckL, bowTop, bowTop - drop, deckL - drop, Vector3.left, lowerHull);
-            b.AddQuad(bowTop, deckR, deckR - drop, bowTop - drop, Vector3.right, lowerHull);
+            var midL = new Vector3(-hwMid, freeboard, zMidBow);
+            var midR = new Vector3(hwMid, freeboard, zMidBow);
+            var bowTop = new Vector3(0f, freeboard + 0.06f, zBow);
+            b.AddQuad(deckL, deckR, midR, midL, Vector3.up, deckColor);
+            b.AddTriangle(midL, midR, bowTop, Vector3.up, deckColor);
         }
 
-        private static void AddWakeFoam(MeshBuilder b, List<byte> parts, float sternZ, float halfBeam, float length, Action<int, byte> mark)
+               private static void AddWakeFoam(MeshBuilder b, List<byte> parts, float sternZ, float halfBeam, float length, Action<int, byte> mark)
         {
             int start = b.VertexCount;
-            float innerTail = halfBeam * 0.65f;
-            float outerTail = halfBeam * 1.65f;
-            float endZ = sternZ - length;
+            Color32 foamBright = new Color32(236, 246, 252, 255);
+            Color32 foamMid = new Color32(158, 206, 228, 255);
+            Color32 seaSoft = new Color32(62, 122, 162, 255);
 
-            b.AddQuad(
-                new Vector3(-halfBeam * 0.85f, 0f, sternZ),
-                new Vector3(-halfBeam * 0.45f, 0f, sternZ),
-                new Vector3(-innerTail, 0f, endZ),
-                new Vector3(-outerTail, 0f, endZ),
-                Vector3.up, WakeFoam);
+            const int steps = 3;
+            for (int i = 0; i < steps; i++)
+            {
+                float t0 = i / (float)steps;
+                float t1 = (i + 1) / (float)steps;
+                float z0 = sternZ - length * t0;
+                float z1 = sternZ - length * t1;
+                Color32 c0 = Color32.Lerp(foamBright, i == 0 ? foamMid : seaSoft, t0);
+                Color32 c1 = Color32.Lerp(foamBright, seaSoft, t1);
 
-            b.AddQuad(
-                new Vector3(halfBeam * 0.45f, 0f, sternZ),
-                new Vector3(halfBeam * 0.85f, 0f, sternZ),
-                new Vector3(outerTail, 0f, endZ),
-                new Vector3(innerTail, 0f, endZ),
-                Vector3.up, WakeFoam);
+                float in0 = Mathf.Lerp(halfBeam * 0.35f, halfBeam * 0.72f, t0);
+                float out0 = Mathf.Lerp(halfBeam * 0.85f, halfBeam * 1.75f, t0);
+                float in1 = Mathf.Lerp(halfBeam * 0.35f, halfBeam * 0.72f, t1);
+                float out1 = Mathf.Lerp(halfBeam * 0.85f, halfBeam * 1.75f, t1);
+
+                b.AddQuadColors(
+                    new Vector3(-out0, 0f, z0), new Vector3(-in0, 0f, z0),
+                    new Vector3(-in1, 0f, z1), new Vector3(-out1, 0f, z1),
+                    c0, c0, c1, c1, Vector3.up);
+                b.AddQuadColors(
+                    new Vector3(in0, 0f, z0), new Vector3(out0, 0f, z0),
+                    new Vector3(out1, 0f, z1), new Vector3(in1, 0f, z1),
+                    c0, c0, c1, c1, Vector3.up);
+            }
+
+            b.AddQuadColors(
+                new Vector3(-halfBeam * 0.28f, 0.01f, sternZ), new Vector3(halfBeam * 0.28f, 0.01f, sternZ),
+                new Vector3(halfBeam * 0.42f, 0.01f, sternZ - length * 0.65f), new Vector3(-halfBeam * 0.42f, 0.01f, sternZ - length * 0.65f),
+                foamBright, foamBright, seaSoft, seaSoft, Vector3.up);
 
             mark(start, PartWake);
         }
