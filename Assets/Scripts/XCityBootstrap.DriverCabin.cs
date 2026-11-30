@@ -36,6 +36,7 @@ namespace XCity
             var panel = new Color32(33, 40, 46, 255);
             var headliner = new Color32(128, 130, 123, 255);
             var door = new Color32(49, 74, 77, 255);
+            var floor = new Color32(72, 78, 77, 255);
             var steel = new Color32(150, 162, 164, 255);
             var amber = new Color32(222, 171, 71, 10);
             var mint = new Color32(127, 218, 186, 10);
@@ -52,8 +53,10 @@ namespace XCity
             Side(left, dash);
             Side(right, door);
             Box(right, .009f, .12f, .041f, .56f, .034f, frame);
-            Box(right - .032f, -.013f, .30f, .022f, .34f, .023f, amber);
+            Box(right - .032f, -.035f, .30f, .022f, .43f, .023f, amber);
             Box(right - .032f, -.126f, .34f, .028f, .026f, .095f, steel);
+            Box(center, -.54f, -.14f, width + .045f, .07f, 1.69f, floor);
+            Box(center, -.421f, front, width + .045f, .31f, .068f, panel);
 
             // Molded dashboard, center console and instrument cluster.
             Box(center, -.353f, .51f, width - .012f, .24f, .34f, panel);
@@ -89,7 +92,7 @@ namespace XCity
 
             void Side(float x, Color32 lower)
             {
-                Box(x, -.361f, -.14f, .043f, .212f, 1.65f, lower);
+                Box(x, -.405f, -.14f, .043f, .31f, 1.65f, lower);
                 Box(x, sill, -.14f, .059f, .042f, 1.65f, frame);
                 Box(x, roof, -.14f, .058f, .059f, 1.65f, frame);
                 Box(x, .035f, -.64f, .052f, .55f, .047f, frame);
