@@ -38,7 +38,7 @@ namespace XCity
             _bridge = tile.BridgeAxis;
             _oneWay = tile.OneWayExit;
             _segment = city.SegmentAt(x, z);
-            _connections = city.Roads.GetConnections(x, z);
+            _connections = city.Roads.SurfaceConnections(x, z);
             _median = city.Roads.GetAvenueMedian(x, z);
         }
 
@@ -48,7 +48,7 @@ namespace XCity
             var tile = city.GetCell(x, z);
             return tile.Type == CellType.Road && _type == tile.RoadType && _bridge == tile.BridgeAxis &&
                 _oneWay == tile.OneWayExit && _segment == city.SegmentAt(x, z) &&
-                _connections == city.Roads.GetConnections(x, z) && _median == city.Roads.GetAvenueMedian(x, z);
+                _connections == city.Roads.SurfaceConnections(x, z) && _median == city.Roads.GetAvenueMedian(x, z);
         }
     }
 
@@ -107,8 +107,10 @@ namespace XCity
             while (_last != index)
             {
                 int x = _last / Size, z = _last % Size;
-                if ((city.Roads.GetConnections(x, z) & direction) == 0 ||
-                    city.Roads.GetAvenueMedian(x, z) == direction)
+                if ((city.Roads.SurfaceConnections(x, z) & direction) == 0 ||
+                    city.Roads.GetAvenueMedian(x, z) == direction ||
+                    (city.Roads.SurfaceConnections((_last + step) / Size, (_last + step) % Size) &
+                        RoadGraph.Opposite(direction)) == 0)
                 {
                     _offRoad = true;
                     return;

@@ -27,6 +27,8 @@ namespace XCity
         private bool _infoOpen;
         private Vector2Int? _infoCell;
         private RectTransform _infoViewport;
+        private Button _infoOverpassLayer;
+        private Text _infoOverpassLayerLabel;
         private GameObject _infoActions;
         private Button _infoDemolish;
         private Text _infoDemolishLabel;
@@ -198,6 +200,13 @@ namespace XCity
                 out _, out _);
             _infoFarmFields.gameObject.GetComponent<LayoutElement>().preferredWidth = 124f;
             _infoFarmFields.onClick.AddListener(BeginFarmPlacement);
+            _infoOverpassLayer = AddInspectorButton(_infoPanel, "OverpassLayer", ToggleInspectedOverpassLayer,
+                out _infoOverpassLayerLabel);
+            float layerBottom = InfoActionMargin + UiTheme.MinTouch + 6f;
+            var layerRect = (RectTransform)_infoOverpassLayer.transform;
+            layerRect.anchorMax = new Vector2(1f, 0f);
+            layerRect.offsetMin = new Vector2(InfoActionMargin, layerBottom);
+            layerRect.offsetMax = new Vector2(-InfoActionMargin, layerBottom + UiTheme.MinTouch);
         }
 
         private static Button AddInfoAction(Transform parent, string name, string glyph, string text, Color color,
@@ -232,8 +241,7 @@ namespace XCity
         {
             bool show = TryGetInfoActionCell(out Vector2Int point);
             // A bridge over water is itself a demolishable object. Bare water has no action.
-            bool demolish = show && _city.TryQuoteCell(point.x, point.y, CellType.Empty, BuildingModel.Default,
-                out _, out _);
+            bool demolish = show && QuoteInspectedDemolition(point, out _, out _);
             if (_infoDemolition.HasValue && (!demolish || _infoDemolition.Value.Cell != point ||
                 Time.unscaledTime >= _infoDemolitionUntil))
                 ResetInfoDemolition();
@@ -251,7 +259,11 @@ namespace XCity
             bool deliveries = show && _city.TryGetFarmDeliveryEndpoint(farmAnchor, out _);
             _infoFarmDelivery.gameObject.SetActive(deliveries);
             float footer = InfoActionMargin + UiTheme.MinTouch + 8f;
-            if (deliveries) footer += UiTheme.MinTouch + 6f;
+            bool stacked = cell.OverpassAxis != RoadConnections.None && !cell.IsBridge;
+            _infoOverpassLayer.gameObject.SetActive(stacked);
+            if (stacked)
+                _infoOverpassLayerLabel.text = _inspectedOverpassUpper ? UiText.OverpassSelectLower : UiText.OverpassSelectUpper;
+            if (deliveries || stacked) footer += UiTheme.MinTouch + 6f;
             _infoViewport.offsetMin = new Vector2(14, show ? footer : 12f);
         }
 
@@ -301,11 +313,28 @@ namespace XCity
             _infoFocus = null;
         }
 
+        private void ToggleInspectedOverpassLayer()
+        {
+            if (!TryGetInfoActionCell(out var point) || _city.Roads.OverpassCrossing(point.x, point.y) == RoadConnections.None)
+                return;
+            ResetInfoDemolition();
+            _inspectedOverpassUpper = !_inspectedOverpassUpper;
+            RefreshHUD();
+        }
+
+        private bool QuoteInspectedDemolition(Vector2Int point, out int cost, out int group)
+        {
+            CityCell cell = _city.GetCell(point.x, point.y);
+            if (cell.OverpassAxis == RoadConnections.None)
+                return _city.TryQuoteCell(point.x, point.y, CellType.Empty, BuildingModel.Default, out cost, out group);
+            group = -1;
+            return _city.QuoteOverpassRemoval(point.x, point.y, cell.IsBridge || _inspectedOverpassUpper, out cost);
+        }
+
         private void DemolishInspectedCell()
         {
             if (!TryGetInfoActionCell(out Vector2Int point) ||
-                !_city.TryQuoteCell(point.x, point.y, CellType.Empty, BuildingModel.Default,
-                    out int cost, out int bridgeGroup))
+                !QuoteInspectedDemolition(point, out int cost, out int bridgeGroup))
             {
                 ResetInfoDemolition();
                 RefreshInfoActions();
@@ -328,7 +357,10 @@ namespace XCity
             }
 
             ResetInfoDemolition();
-            if (!_city.TrySetCell(point.x, point.y, CellType.Empty)) return;
+            bool removed = cell.OverpassAxis != RoadConnections.None
+                ? _city.TryRemoveOverpass(point.x, point.y, cell.IsBridge || _inspectedOverpassUpper)
+                : _city.TrySetCell(point.x, point.y, CellType.Empty);
+            if (!removed) return;
             _cityDirty = true;
             _audio?.PlayBulldoze();
             CloseInfoView();

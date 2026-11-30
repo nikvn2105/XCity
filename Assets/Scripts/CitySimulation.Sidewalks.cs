@@ -77,7 +77,7 @@ namespace XCity
 
         internal bool CanWidenSidewalk(int x, int z) => IsInBounds(x, z) &&
             _cells[x, z].Type == CellType.Road && _cells[x, z].RoadType != RoadType.Pedestrian &&
-            !_cells[x, z].IsBridge && SegmentAt(x, z) == 0;
+            !_cells[x, z].IsBridge && _cells[x, z].OverpassAxis == RoadConnections.None && SegmentAt(x, z) == 0;
 
         internal bool SidewalkRoadRunsAlongX(int x, int z)
         {

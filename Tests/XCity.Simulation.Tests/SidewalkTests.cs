@@ -138,6 +138,9 @@ namespace XCity.Tests
             Assert.Equal(CitySimulation.CellIndex(x + 2, z + 1), restored.BuildingAccessRoad(x + 2, z + 3));
             Assert.True(restored.TrySetCell(x + 2, z + 2, CellType.Empty));
             Assert.Equal(-1, restored.BuildingAccessRoad(x + 2, z + 3));
+            save.schemaVersion = 39;
+            Assert.True(CitySimulation.TryRestore(save, out CitySimulation legacy));
+            Assert.Equal(CellType.Sidewalk, legacy.GetCell(x + 2, z + 2).Type);
         }
 
         private static CityCell Home() => new CityCell { Type = CellType.Residential, Level = 1, Height = 2.6f };

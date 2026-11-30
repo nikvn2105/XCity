@@ -73,8 +73,13 @@ namespace XCity
             BuildingSurface surface = BuildingSurface.Plain) =>
             AddQuadColors(v0, v1, v2, v3, color, color, color, color, outward, surface);
 
+        internal void AddSmoothStrip(Vector3 v0, Vector3 v1, Vector3 v2, Vector3 v3,
+            Vector3 startNormal, Vector3 endNormal, Color32 color) =>
+            AddQuadColors(v0, v1, v2, v3, color, color, color, color, Vector3.up,
+                startNormal: startNormal, endNormal: endNormal);
+
         public void AddQuadColors(Vector3 v0, Vector3 v1, Vector3 v2, Vector3 v3, Color32 c0, Color32 c1, Color32 c2, Color32 c3, Vector3 outward,
-            BuildingSurface surface = BuildingSurface.Plain)
+            BuildingSurface surface = BuildingSurface.Plain, Vector3? startNormal = null, Vector3? endNormal = null)
         {
             Vector3 p0 = TransformPoint(v0);
             Vector3 p1 = TransformPoint(v1);
@@ -83,7 +88,8 @@ namespace XCity
             Vector3 outW = Rotate(outward);
 
             Vector3 n = Vector3.Cross(p1 - p0, p2 - p0);
-            if (Vector3.Dot(n, outW) < 0f)
+            bool reverse = Vector3.Dot(n, outW) < 0f;
+            if (reverse)
             {
                 Vector3 tmp = p1;
                 p1 = p3;
@@ -100,10 +106,12 @@ namespace XCity
             _vertices.Add(p1);
             _vertices.Add(p2);
             _vertices.Add(p3);
-            _normals.Add(normal);
-            _normals.Add(normal);
-            _normals.Add(normal);
-            _normals.Add(normal);
+            Vector3 firstNormal = startNormal.HasValue ? Rotate(startNormal.Value).normalized : normal;
+            Vector3 lastNormal = endNormal.HasValue ? Rotate(endNormal.Value).normalized : normal;
+            _normals.Add(firstNormal);
+            _normals.Add(reverse ? firstNormal : lastNormal);
+            _normals.Add(lastNormal);
+            _normals.Add(reverse ? lastNormal : firstNormal);
             _colors.Add(c0);
             _colors.Add(c1);
             _colors.Add(c2);

@@ -265,8 +265,10 @@ namespace XCity
 
             internal void Begin(TrafficResult result)
             {
-                _directional = _city.Roads.HasTurnEdits;
+                _directional = _city.Roads.UsesDirectedRoads;
                 _restrictedPatches.Clear();
+                foreach (int road in _city.Roads.OverpassCrossings)
+                    _restrictedPatches.Add(TrafficPatch(road));
                 if (_directional)
                     foreach (var edit in _city.Roads.Edits)
                     {
@@ -346,7 +348,7 @@ namespace XCity
                     }
                     int road = _roads.Current;
                     int x = road / GridSize, z = road % GridSize;
-                    _exits[road] = _city.Roads.GetVehicleExits(x, z);
+                    _exits[road] = _city.Roads.GetVehicleTurns(x, z, RoadEditRules.NoHeading);
                     if (_directional)
                     {
                         uint turns = 0;

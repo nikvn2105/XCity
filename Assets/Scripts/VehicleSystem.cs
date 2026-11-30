@@ -336,7 +336,9 @@ namespace XCity
                 bool responding = fireActive && v.Template.IsFireTruck;
                 bool followsCurve = TryCurvedMotion(v, out var motion);
                 float desiredSpeed = !followsCurve && v.InDir != v.OutDir ? v.Speed * 0.78f : v.Speed;
-                if (_city.HasCrosswalk(v.Cell.x, v.Cell.y)) desiredSpeed *= RoadEditRules.CrosswalkSpeed;
+                if (_city.HasCrosswalk(v.Cell.x, v.Cell.y) &&
+                    (_city.Roads.OverpassCrossing(v.Cell.x, v.Cell.y) & (RoadConnections)(1 << v.InDir)) == 0)
+                    desiredSpeed *= RoadEditRules.CrosswalkSpeed;
                 if (responding)
                 {
                     int fireDist = Mathf.Abs(v.Cell.x - _emergency.FireCell.x) + Mathf.Abs(v.Cell.y - _emergency.FireCell.y);
@@ -366,6 +368,8 @@ namespace XCity
                     Vehicle other = _vehicles[j];
                     bool sameCell = other.Cell == v.Cell, exitCell = other.Cell == nextCell;
                     if (!sameCell && !exitCell) continue;
+                    if (((sameCell ? v.InDir : v.OutDir) >> 1) != (other.InDir >> 1) &&
+                        _city.Roads.OverpassCrossing(other.Cell.x, other.Cell.y) != RoadConnections.None) continue;
                     if (!VehicleLaneRules.BlocksLaneWhileBoarding(other.ParkedInBay))
                     {
                         if (exitCell && ApproachesSameBay(v, other))
@@ -803,7 +807,8 @@ namespace XCity
                     CityCell cell = _city.GetCell(x, z);
                     if (cell.Type == CellType.Road)
                     {
-                        if (_city.Roads.GetConnections(x, z) != RoadConnections.None)
+                        if (_city.Roads.GetConnections(x, z) != RoadConnections.None &&
+                            _city.Roads.OverpassCrossing(x, z) == RoadConnections.None)
                         {
                             int load = _city.GetPrivateTrafficLoad(x, z);
                             int weight = VehicleLaneRules.CarSpawnWeight(load);
@@ -1491,7 +1496,7 @@ namespace XCity
                     VehicleLaneRules.StreetBusCurbBlend(t - 0.001f, stop)) / 0.002f;
             }
             if (tangent.sqrMagnitude < 1e-6f) tangent = p2 - p0;
-            CityChunkRenderer.ApplyRoadGrade(_city, vehicle.Cell, _cellSize, ref pos, ref tangent);
+            CityChunkRenderer.ApplyRoadGrade(_city, vehicle.Cell, _cellSize, ref pos, ref tangent, vehicle.InDir);
         }
 
         private void ComputeCurve(Vehicle vehicle, out Vector3 p0, out Vector3 p1, out Vector3 p2)

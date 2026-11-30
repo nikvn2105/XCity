@@ -205,7 +205,7 @@ namespace XCity
                 }
             }
 
-            if (Roads.HasTurnEdits)
+            if (Roads.UsesDirectedRoads)
                 for (int i = closed ? 0 : 1; i < legs; i++)
                 {
                     int from = access[i], to = access[(i + 1) % stops.Count];
@@ -310,7 +310,7 @@ namespace XCity
         {
             if (!IsInBounds(x, z) || _busStopCount == 0) return RoadConnections.None;
             CityCell road = _cells[x, z];
-            if (road.Type != CellType.Road || road.IsBridge ||
+            if (road.Type != CellType.Road || road.IsBridge || road.OverpassAxis != RoadConnections.None ||
                 road.RoadType is not (RoadType.Street or RoadType.OneWay or RoadType.Boulevard) ||
                 !Roads.IsStraight(x, z) || SegmentAt(x, z) != 0 || WorldTerrain.IsSlope(x, z) || HasCrosswalk(x, z) ||
                 (!ignoreDisabled && (Roads.GetEdit(x, z) & RoadEditRules.DisableBusBay) != 0)) return RoadConnections.None;

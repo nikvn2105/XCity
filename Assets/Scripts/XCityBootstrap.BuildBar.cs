@@ -112,7 +112,8 @@ namespace XCity
             {
                 case BuildTool.Pan: return option.Name == UiText.View ? UiIcon.Pointer : UiIcon.Close;
                 case BuildTool.Road: return option.RoadType == RoadType.Pedestrian ? UiIcon.People : UiIcon.Road;
-                case BuildTool.Bridge: return UiIcon.Road;
+                case BuildTool.Bridge:
+                case BuildTool.Overpass: return UiIcon.Road;
                 case BuildTool.District: return UiIcon.Map;
                 case BuildTool.Sidewalk: return UiIcon.People;
                 case BuildTool.RoadEdit:
@@ -173,6 +174,7 @@ namespace XCity
                     RoadOption(RoadType.Street), RoadOption(RoadType.Avenue),
                     RoadOption(RoadType.OneWay), RoadOption(RoadType.Boulevard), RoadOption(RoadType.Pedestrian),
                     new BuildOption(UiText.Bridge, BuildTool.Bridge),
+                    new BuildOption(UiText.Overpass, BuildTool.Overpass),
                     new BuildOption(UiText.TrafficLight, BuildTool.TrafficLight),
                     new BuildOption(UiText.Sidewalk, BuildTool.Sidewalk),
                     new BuildOption(UiText.RoadEdit, BuildTool.RoadEdit),
