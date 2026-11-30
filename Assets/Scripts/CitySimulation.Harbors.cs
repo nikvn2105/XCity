@@ -43,7 +43,7 @@ namespace XCity
 
     public sealed partial class CitySimulation
     {
-        private const int HarborSchemaVersion = 39;
+        private const int HarborSchemaVersion = 40;
         internal const int CargoPortRate = 24, ContainerShipCapacity = 8, SuperContainerShipCapacity = 16;
         private readonly SortedSet<int> _marinePorts = new SortedSet<int>();
         private readonly Dictionary<int, HarborManifest> _harborManifests = new Dictionary<int, HarborManifest>();

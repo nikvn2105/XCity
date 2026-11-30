@@ -53,7 +53,7 @@ namespace XCity
                 foreach (int index in _city.OccupiedIndices)
                 {
                     int x = index / CitySimulation.GridSize, z = index % CitySimulation.GridSize;
-                    if (_city.GetCell(x, z).Type == CellType.Road) MarkTile(x, z);
+                    if (_city.GetCell(x, z).Type is CellType.Road or CellType.Sidewalk) MarkTile(x, z);
                 }
             }
             SetVisible(true);
@@ -68,8 +68,10 @@ namespace XCity
         {
             if (_depth == 0) return;
             int max = CitySimulation.GridSize - 1;
-            for (int cx = Math.Max(0, x - _depth) / Size; cx <= Math.Min(max, x + _depth) / Size; cx++)
-            for (int cz = Math.Max(0, z - _depth) / Size; cz <= Math.Min(max, z + _depth) / Size; cz++)
+            // A road edit can change the frontage behind an adjacent sidewalk.
+            int reach = _city.Roads.HasSidewalks ? _depth + 1 : _depth;
+            for (int cx = Math.Max(0, x - reach) / Size; cx <= Math.Min(max, x + reach) / Size; cx++)
+            for (int cz = Math.Max(0, z - reach) / Size; cz <= Math.Min(max, z + reach) / Size; cz++)
                 MarkChunk(cx, cz);
         }
 
@@ -103,7 +105,7 @@ namespace XCity
             {
                 int distance = ZoneBuildCoverage.Distance(x, z, _depth, _open, _frontage);
                 if (distance == 0) continue;
-                var road = distance == 1 ? _city.Roads.GetAccess(x, z) : RoadConnections.None;
+                var road = distance == 1 ? _city.Roads.GetFrontageAccess(x, z) : RoadConnections.None;
                 float left = (x - startX + .04f) * _cellSize, right = left + .92f * _cellSize;
                 float bottom = (z - startZ + .04f) * _cellSize, top = bottom + .92f * _cellSize;
                 float y = WorldTerrain.SurfaceY(x, z) + .14f;

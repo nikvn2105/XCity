@@ -59,7 +59,8 @@ namespace XCity
             for (int turns = 0; turns < BuildingFronts.Length; turns++)
             {
                 var (dx, dz) = RoadGraph.Offset(BuildingFronts[turns]);
-                if (IsInBounds(x + dx, z + dz) && _cells[x + dx, z + dz].Type == CellType.Road)
+                if (IsInBounds(x + dx, z + dz) && (_cells[x + dx, z + dz].Type == CellType.Road ||
+                    Roads.IsSidewalk(x + dx, z + dz) && Roads.FrontageRoad(x, z, BuildingFronts[turns]) >= 0))
                     return turns;
             }
             return -1;
@@ -161,15 +162,15 @@ namespace XCity
             return access;
         }
 
-        private int FirstLotRoad(BuildingLot lot, RoadConnections sides = RoadConnections.All, int network = 0, bool vehicleRoad = false)
+        private int FirstLotRoad(BuildingLot lot, RoadConnections sides = RoadConnections.All, int network = 0, bool vehicleRoad = false, bool sidewalkOnly = false)
         {
             for (int x = lot.MinX; x <= lot.MaxX; x++)
             for (int z = lot.MinZ; z <= lot.MaxZ; z++)
             {
                 RoadConnections edge = LotEdgeAccess(lot, x, z) & sides;
                 if (edge == RoadConnections.None) continue;
-                RoadConnections access = Roads.GetAccess(x, z) & edge;
-                if (network == 0 && !vehicleRoad)
+                RoadConnections access = (vehicleRoad ? Roads.GetAccess(x, z) : Roads.GetFrontageAccess(x, z)) & edge;
+                if (network == 0 && !vehicleRoad && !sidewalkOnly)
                 {
                     int road = FirstAccessRoad(x, z, access);
                     if (road >= 0) return road;
@@ -178,29 +179,39 @@ namespace XCity
                 foreach (RoadConnections side in BuildingFronts)
                 {
                     int road = FirstAccessRoad(x, z, access & side);
-                    if (road >= 0 && (network == 0 || _roadComponent[road] == network) &&
+                    if (road >= 0 && (!sidewalkOnly || (Roads.GetAccess(x, z) & side) == 0) &&
+                        (network == 0 || _roadComponent[road] == network) &&
                         (!vehicleRoad || IsFarmRoad(road))) return road;
                 }
             }
             return -1;
         }
 
-        private static int FirstAccessRoad(int x, int z, RoadConnections access)
+        private int FirstAccessRoad(int x, int z, RoadConnections access)
         {
-            if ((access & RoadConnections.West) != 0) return CellIndex(x - 1, z);
-            if ((access & RoadConnections.East) != 0) return CellIndex(x + 1, z);
-            if ((access & RoadConnections.South) != 0) return CellIndex(x, z - 1);
-            return (access & RoadConnections.North) != 0 ? CellIndex(x, z + 1) : -1;
+            RoadConnections direct = Roads.HasSidewalks ? Roads.GetAccess(x, z) & access : access;
+            if ((direct & RoadConnections.West) != 0) return CellIndex(x - 1, z);
+            if ((direct & RoadConnections.East) != 0) return CellIndex(x + 1, z);
+            if ((direct & RoadConnections.South) != 0) return CellIndex(x, z - 1);
+            if ((direct & RoadConnections.North) != 0) return CellIndex(x, z + 1);
+            for (int d = 0; access != 0 && d < 4; d++)
+            {
+                var side = (RoadConnections)(1 << d);
+                if ((access & side) != 0) return Roads.FrontageRoad(x, z, side);
+            }
+            return -1;
         }
 
         internal int BuildingAccessRoad(int x, int z, int network = 0)
         {
             CityCell cell = _cells[x, z];
-            if (!cell.HasBuildingLot) return FirstAccessRoad(x, z, Roads.GetAccess(x, z));
+            if (!cell.HasBuildingLot) return FirstAccessRoad(x, z, Roads.GetFrontageAccess(x, z));
             BuildingLot lot = GetBuildingLot(x, z);
             if (IsMarinePort(cell.Model)) return PortRoad(lot, network);
             int road = FirstLotRoad(lot, BuildingFronts[cell.LotTurns], network);
-            return road >= 0 || cell.IsPlannedZone ? road : FirstLotRoad(lot, network: network);
+            if (road >= 0) return road;
+            if (!cell.IsPlannedZone) return FirstLotRoad(lot, network: network);
+            return Roads.HasSidewalks ? FirstLotRoad(lot, network: network, sidewalkOnly: true) : -1;
         }
 
         internal bool TryBuildLot(int x, int z, CellType type, BuildingModel model, BuildingFootprint size, byte style = 0,

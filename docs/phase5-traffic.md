@@ -106,6 +106,13 @@ Giữ mức tăng sức chứa 25%. Tải ở nhóm giao lộ giảm khoảng 20
 - Xe đỗ ban đêm được gộp theo chunk, với tổng giới hạn hiển thị khoảng 400 xe. Chunk bãi và lề được dựng lại khi có lượt vào, lượt ra hoặc khi địa hình và chỗ đỗ thay đổi. Từ 05:00 đến 09:00 xe có các đợt rời chỗ cách nhau 15 phút game. Trong mỗi đợt, các xe trong tầm nhìn nhập làn lần lượt khi đường trống. Trong ngày, lượng xe đỗ trước khu thương mại và văn phòng phản ánh tỷ lệ lấp việc. Mục **Xe đỗ ban đêm** trong Cài đặt mặc định bật và tự tắt khi chọn đồ họa **Thấp**.
 - Khoảng 22:30, xe buýt ở tuyến có depot thật đi hết vòng rồi về đỗ trong nhà xe có đèn. Xe của tuyến dùng depot ảo kết thúc ở trạm cuối. Từ 05:00, xe rời depot hoặc xuất hiện lại cách nhau khoảng 2,5 giây ở tốc độ 1×. Những thay đổi trên chỉ áp dụng cho hình ảnh. Giao thông 5a, khách đi xe, giá vé và chi phí vẫn tính theo mức trung bình cả ngày.
 
+## Vỉa hè mở rộng và lối đi bộ
+
+- Chọn **Đường → Vỉa hè** rồi chạm hoặc kéo trên đất trống. Vỉa hè dùng một ô, giá $15 mỗi ô. Vỉa hè có thể nối hai vỉa hè đường phố để tạo lối đi tắt cho người đi bộ.
+- Chọn **Chỉnh đường → Mở rộng vỉa hè** trên đoạn đường ô tô thẳng, chọn trái, phải hoặc cả hai. Có thể kéo dọc đoạn đường để chọn độ dài. Cả hai cách đều xem trước và xác nhận một lượt, hỗ trợ hoàn tác.
+- Lô được tính có mặt tiền nếu có ít nhất một ô ở mép lô đứng sau đúng một ô vỉa hè và một ô đường ô tô trên cùng hàng hoặc cột. Mặt tiền lấy ô đường ô tô làm điểm kết nối điện, nước và giao thông. Đường nằm chéo, nối ở xa hoặc cách qua hai ô vỉa hè chỉ cho người đi bộ sử dụng lối đi. Xóa đường phía trước làm mất mặt tiền qua ô đó.
+- Dải chọn chạm vào công trình đã xây sẽ bị chặn, và lô nhiều ô được đánh dấu toàn bộ. Ô phân khu đơn còn trống có thể dùng để lát vỉa hè. Vỉa hè nằm ngoài mạng xe cơ giới.
+
 ## Cảng hàng hóa, bến phà và bến du thuyền
 
 Các công trình mới nằm trong nhóm **Đường thủy**. Chạm một góc lô sát biển.
@@ -140,5 +147,5 @@ dựng bằng code cho mỗi nhóm. Tàu kéo hỗ trợ tàu hàng dọc cầu 
 chuyển container trong lúc tàu neo. Bãi container, tàu hàng và toa hàng dùng
 chung mô-đun hình học container.
 
-Save schema 39 lưu tuyến phà và phần chuyến hàng chưa xử lý. Cảng 1×1 trong
+Save schema 40 lưu tuyến phà và phần chuyến hàng chưa xử lý. Cảng 1×1 trong
 save cũ giữ luật vận chuyển hiện có.

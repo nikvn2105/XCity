@@ -4,7 +4,7 @@ namespace XCity
 {
     internal static class XCityPreviewCity
     {
-        public static CitySimulation Create()
+        public static CitySimulation Create(int startingMoney = 50000)
         {
             const int size = CitySimulation.LegacySize;
             var cells = new CityCell[size * size];
@@ -126,7 +126,7 @@ namespace XCity
             var snapshot = new CitySnapshot
             {
                 schemaVersion = 5,
-                money = 50000,
+                money = startingMoney,
                 tick = 0,
                 randomState = 12345,
                 lastTaxIncome = 0,

@@ -538,6 +538,29 @@ namespace XCity
         public const string WaterSupply = "Nước";
         public const string Happiness = "Hài lòng";
         public const string Traffic = "Giao thông";
+        internal const string Sidewalk = "Vỉa hè";
+        internal const string SidewalkWiden = "Mở rộng vỉa hè";
+        internal const string SidewalkDrawHint = "Chạm hoặc kéo để xây vỉa hè";
+        internal const string SidewalkWidenSingle = "Chọn một ô để mở công cụ mở rộng vỉa hè theo đoạn.";
+        internal const string SidewalkWidenHint = "Chọn bên đường hoặc kéo dài đoạn cần mở rộng";
+        internal const string SidewalkRoad = "Chọn một đoạn đường ô tô thẳng và liền nhau";
+        internal const string SidewalkLeft = "Bên trái";
+        internal const string SidewalkRight = "Bên phải";
+        internal const string SidewalkBoth = "Cả hai";
+        internal const string SidewalkConfirm = "Xây vỉa hè";
+        internal static string SidewalkPlacement(SidewalkIssue issue, bool widening, int tiles, int cost) => issue switch
+        {
+            SidewalkIssue.None => $"{Sidewalk} · {tiles:N0} ô · ${cost:N0}",
+            SidewalkIssue.Empty => widening ? SidewalkWidenHint : SidewalkDrawHint,
+            SidewalkIssue.Occupied => "Vướng công trình. Chọn dải ô khác.",
+            SidewalkIssue.Ground => "Vỉa hè cần đất khô và đủ bằng phẳng.",
+            SidewalkIssue.Outside => "Có ô nằm ngoài bản đồ.",
+            SidewalkIssue.Funds => "Thiếu ngân sách.",
+            SidewalkIssue.Road => SidewalkRoad,
+            SidewalkIssue.AlreadyBuilt => "Dải này đã có vỉa hè.",
+            _ => $"Mỗi lần xây tối đa {CitySimulation.MaxSidewalkStroke} ô."
+        };
+
         public const string RoadEdit = "Chỉnh đường";
         public const string RoadEditHint = "Chạm một ô hoặc kéo dọc đường để chọn nhiều ô";
         public const string RoadEditUnsupported = "Ô này không hỗ trợ sửa đường";

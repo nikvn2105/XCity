@@ -228,6 +228,28 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void UtilitiesReachAPlotAtTheEndOfARoadThroughItsSidewalk()
+        {
+            var (x, z) = FindShore(8, 0, 1);
+            var city = new CitySimulation();
+            Assert.True(city.TryApplyBuild(Enumerable.Range(z, 6).Select(row => (x, row)), CellType.Road));
+            Assert.True(city.TrySetCell(x - 1, z, CellType.PowerPlant));
+            Assert.True(city.TrySetCell(x + 1, z, CellType.CivicService, BuildingModel.WaterPump));
+            Assert.True(city.TrySetCell(x + 1, z + 1, CellType.CivicService, BuildingModel.SewagePlant));
+            Assert.True(city.TrySetCell(x, z + 7, CellType.Residential));
+            Assert.False(city.HasWater(x, z + 7));
+
+            Assert.True(city.TrySetCell(x, z + 6, CellType.Sidewalk));
+            Assert.Equal(ZoneStatus.WaitingForDevelopment, city.GetZoneStatus(x, z + 7));
+            Assert.True(city.HasWater(x, z + 7));
+            Assert.True(city.HasSewage(x, z + 7));
+
+            Assert.True(city.TrySetCell(x, z + 5, CellType.Empty));
+            Assert.False(city.HasWater(x, z + 7));
+            Assert.False(city.HasSewage(x, z + 7));
+        }
+
+        [Fact]
         public void WaterBuildings_MustBeBuiltOnTheShore()
         {
             var (x, z) = FindLand(3, 4);

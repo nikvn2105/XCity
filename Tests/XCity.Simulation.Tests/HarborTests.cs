@@ -158,8 +158,10 @@ namespace XCity.Tests
             }
         }
 
-        [Fact]
-        public void InlandPortNeedsWaterAndSchema38Loads()
+        [Theory]
+        [InlineData(38)]
+        [InlineData(39)]
+        public void InlandPortNeedsWaterAndOlderSchemasLoad(int schema)
         {
             var city = new CitySimulation { Sandbox = true };
             var (x, z) = WorldTerrain.Start;
@@ -167,7 +169,7 @@ namespace XCity.Tests
                 city.QuoteBuildingLot(x, z, CellType.CivicService, BuildingModel.CargoPort,
                     BuildingCatalog.Footprint(BuildingModel.CargoPort), out _, out _));
             var snapshot = city.CreateSnapshot();
-            snapshot.schemaVersion = 38;
+            snapshot.schemaVersion = schema;
             Assert.True(CitySimulation.TryRestore(snapshot, out var old));
             Assert.Empty(old.MarinePorts);
             Assert.Empty(old.FerryRoutes);
