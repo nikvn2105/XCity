@@ -100,7 +100,7 @@ namespace XCity
             {
                 if (_followKind != FollowKind.Vehicle ||
                     !_vehicles.TryGetDriverPose(_followIndex, out var roadPosition, out var eye, out var heading,
-                        out bool hasDriverCabin)) return;
+                        out var driverCabin)) return;
                 CancelGesture();
                 StopCameraInertia();
                 _driverView = true;
@@ -108,7 +108,7 @@ namespace XCity
                 _driverLookYaw = 0f;
                 _driverHeading = heading;
                 _vehicles.SetDriverViewVehicle(_followIndex);
-                SetDriverCabinVisible(hasDriverCabin);
+                ShowDriverCabin(driverCabin);
                 ApplyDriverCamera(roadPosition, eye);
             }
             RefreshUXButtons();
@@ -121,7 +121,7 @@ namespace XCity
             _driverView = false;
             SetCameraPitchControlsVisible(true);
             _vehicles.SetDriverViewVehicle(0);
-            SetDriverCabinVisible(false);
+            ShowDriverCabin(DriverCabinKind.None);
             StopCameraInertia();
             UpdateCameraTransform();
         }
@@ -413,7 +413,7 @@ namespace XCity
             _overlays?.Dispose();
             _dirtyWater?.Dispose();
             _audio?.Dispose();
-            if (_driverCabinMesh != null) Destroy(_driverCabinMesh);
+            DisposeDriverCabins();
         }
     }
 }
