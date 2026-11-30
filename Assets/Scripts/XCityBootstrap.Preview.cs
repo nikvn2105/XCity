@@ -58,6 +58,7 @@ namespace XCity
             }
             // Publish the delivery routes after all preview streets are built.
             Vector3 produce = BuildFarmDeliveryPreview(out int warehouse, out int market);
+            (int Anchor, Vector3 Target, float Yaw) cargoPort = default, ferry = default, marina = default;
             var shots = new (string Name, Vector3 Target, float Distance, float Pitch, float Yaw)[]
             {
                 ("catalog", new Vector3(38f, 0f, 34f), 29f, 48f, 180f),
@@ -93,7 +94,10 @@ namespace XCity
                 ("sidewalk-frontage", sidewalks, 31f, 55f, 155f),
                 ("farm-delivery-overlay", produce + Vector3.right * 3f, 31f, 62f, 18f),
                 ("farm-delivery-disconnected", produce + Vector3.right * 3f, 31f, 62f, 18f),
-                ("batch-road-edit", produce - Vector3.right * (4.5f * CellSize) - Vector3.forward * CellSize, 35f, 60f, 18f)
+                ("batch-road-edit", produce - Vector3.right * (4.5f * CellSize) - Vector3.forward * CellSize, 35f, 60f, 18f),
+                ("cargo-port", Vector3.zero, 39f, 57f, 0f),
+                ("ferry-terminal", Vector3.zero, 27f, 50f, 0f),
+                ("marina", Vector3.zero, 23f, 55f, 0f)
             };
 
             const int width = 1280;
@@ -110,6 +114,23 @@ namespace XCity
                 for (int i = 0; i < shots.Length; i++)
                 {
                     var shot = shots[i];
+                    if (shot.Name is "cargo-port" or "ferry-terminal" or "marina")
+                    {
+                        // Adding roads invalidates farm deliveries. Build the harbor fixtures after
+                        // the existing produce and road-edit shots finish using their routes.
+                        if (shot.Name == "cargo-port")
+                        {
+                            cargoPort = BuildMarinePreview(BuildingModel.CargoPort, super: true);
+                            ferry = BuildMarinePreview(BuildingModel.FerryTerminal);
+                            var other = BuildMarinePreview(BuildingModel.FerryTerminal, near: ferry.Anchor);
+                            marina = BuildMarinePreview(BuildingModel.Marina);
+                            if (!_city.TryCreateFerryRoute(ferry.Anchor, other.Anchor))
+                                throw new InvalidOperationException("Cannot connect preview ferry terminals.");
+                        }
+                        var site = shot.Name == "cargo-port" ? cargoPort : shot.Name == "ferry-terminal" ? ferry : marina;
+                        shot.Target = site.Target;
+                        shot.Yaw = site.Yaw;
+                    }
                     _weatherPreview = shot.Name switch
                     {
                         "weather-rain-night" => WeatherKind.Rain,
@@ -136,6 +157,7 @@ namespace XCity
                         _watercraft?.Prewarm(5f);
                         _citizens?.Prewarm(6f);
                     }
+                    if (shot.Name == "cargo-port") _watercraft.PreviewDockedCargo(cargoPort.Anchor);
                     if (farmShot)
                     {
                         if (!_vehicles.PreviewFarmTruck(warehouse, market))
@@ -366,6 +388,43 @@ namespace XCity
         {
             var click = new UnityEngine.EventSystems.PointerEventData(UnityEngine.EventSystems.EventSystem.current);
             button.OnPointerClick(click);
+        }
+
+        private (int Anchor, Vector3 Target, float Yaw) BuildMarinePreview(BuildingModel model, bool super = false, int near = -1)
+        {
+            BuildingFootprint size = BuildingCatalog.Footprint(model);
+            bool sandbox = _city.Sandbox;
+            _city.Sandbox = true;
+            try
+            {
+                for (int x = 12; x < GridSize - 12; x++)
+                for (int z = 12; z < GridSize - 12; z++)
+                {
+                    if (near >= 0 && (Math.Abs(x - near / GridSize) + Math.Abs(z - near % GridSize) is < 16 or > 80)) continue;
+                    if (!WorldTerrain.IsLand(x, z) || _city.GetCell(x, z).Type != CellType.Empty) continue;
+                    for (int turns = 0; turns < 4; turns++)
+                    {
+                        var (dx, dz) = CitySimulation.PortFacing(turns);
+                        if (WorldTerrain.WaterKind(x + dx, z + dz) != WaterKind.Sea ||
+                            !_city.TryPortApproach(x, z, model, turns, super, out _, out _)) continue;
+                        int rx = x - dx * size.Depth + dz, rz = z - dz * size.Depth - dx;
+                        bool addRoad = _city.GetCell(rx, rz).Type != CellType.Road;
+                        if (addRoad && !_city.TrySetCell(rx, rz, CellType.Road)) continue;
+                        LotIssue issue = _city.QuoteBuildingLot(x, z, CellType.CivicService, model, size, out BuildingLot lot, out _);
+                        if (issue == LotIssue.None && lot.QuarterTurns == turns && _city.TrySetCell(x, z, CellType.CivicService, model))
+                        {
+                            int offset = CitySimulation.LegacyOffset;
+                            var center = new Vector3(lot.MinX + lot.Width * 0.5f - offset, 0f, lot.MinZ + lot.Depth * 0.5f - offset)
+                                * CellSize;
+                            center += new Vector3(dx, 0f, dz) * CellSize * (size.Depth * 0.5f - 0.05f);
+                            return (CitySimulation.CellIndex(x, z), center, turns * 90f + 146f);
+                        }
+                        if (addRoad) _city.TryUndoBuild();
+                    }
+                }
+            }
+            finally { _city.Sandbox = sandbox; }
+            throw new InvalidOperationException($"No preview site for {model}.");
         }
 
         private Vector3 BuildSchoolPreview()

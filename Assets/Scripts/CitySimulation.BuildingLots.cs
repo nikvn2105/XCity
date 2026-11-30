@@ -44,7 +44,7 @@ namespace XCity
         }
     }
 
-    internal enum LotIssue { None, OutsideMap, Water, Slope, Occupied, Road, Funds, Unavailable, Adjacent, Frontage, Disconnected, FarmLimit, NoFarmFields }
+    internal enum LotIssue { None, OutsideMap, Water, Slope, Occupied, Road, Funds, Unavailable, Adjacent, Frontage, Disconnected, FarmLimit, NoFarmFields, HarborBerth, HarborChannel }
 
     public sealed partial class CitySimulation
     {
@@ -93,6 +93,12 @@ namespace XCity
                 IsLandmarkBuilt(model) || BuildingCatalog.NeedsShore(model) || IsTransitStop(model))
                 return LotIssue.Unavailable;
 
+            if (IsMarinePort(model))
+            {
+                var footprint = BuildingCatalog.Footprint(model);
+                if (size.Width != footprint.Width || size.Depth != footprint.Depth) return LotIssue.Unavailable;
+                return QuoteMarinePort(x, z, model, size, out lot, cost);
+            }
             bool vehicleRoad = model == BuildingModel.FarmWarehouse;
             if (IsFarm(model)) return LotIssue.Unavailable;
             if (vehicleRoad)
@@ -201,6 +207,7 @@ namespace XCity
             CityCell cell = _cells[x, z];
             if (!cell.HasBuildingLot) return FirstAccessRoad(x, z, Roads.GetFrontageAccess(x, z));
             BuildingLot lot = GetBuildingLot(x, z);
+            if (IsMarinePort(cell.Model)) return PortRoad(lot, network);
             int road = FirstLotRoad(lot, BuildingFronts[cell.LotTurns], network);
             if (road >= 0) return road;
             if (!cell.IsPlannedZone) return FirstLotRoad(lot, network: network);

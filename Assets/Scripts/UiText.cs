@@ -85,6 +85,33 @@ namespace XCity
         internal static string SchoolWingQuote(SchoolWingSpec spec, int total) =>
             $"Dãy lớp +{spec.Seats:N0} chỗ, tổng {total:N0} · ${spec.Cost:N0} · Phí cơ bản +${spec.Upkeep:N0}/lượt";
 
+        internal const string ContainerShip = "Tàu container";
+        internal const string SuperContainerShip = "Tàu siêu container";
+        internal const string FerryVessel = "Phà chở khách";
+        internal const string HarborTug = "Tàu kéo cảng";
+        internal const string CoastGuardVessel = "Tàu tuần duyên";
+        internal const string MarinaYacht = "Du thuyền";
+        internal const string MarineTransport = "Đường thủy";
+        internal const string FerrySecondTerminal = "Chạm bến phà thứ hai";
+        internal const string FerryFares = "Vé phà";
+        internal const string FerryOperations = "Vận hành phà";
+        internal static string FerryLength(int length) => $"Luồng tuyến dài {length} ô";
+        internal static string FerryLine(int number, FerryRoute route) => route.Path == null
+            ? $"Tuyến {number} · {FerryUnavailable}" : $"Tuyến {number} · {FerryPassengers(route.Riders)}";
+        internal static string FerryTerminalReport(int routes, int riders) => $"{routes} tuyến · {riders} khách/lượt";
+        internal const string CargoPort = "Cảng hàng hóa";
+        internal const string FerryTerminal = "Bến phà";
+        internal const string Marina = "Bến du thuyền";
+        internal const string FerryRoute = "Tuyến phà";
+        internal const string FerryHint = "Chạm hai bến phà khác nhau để tạo tuyến";
+        internal const string FerryUnavailable = "Cần hai bến phà có đường nối và luồng nước thông";
+        internal const string FerryNone = "Chưa có tuyến phà";
+        internal const string SuperBerth = "Đón tàu siêu container";
+        internal const string StandardBerth = "Bến container thường";
+        internal static string PortWaiting(int units) => $"Hàng chờ {units}";
+        internal static string PortCargo(HarborTrade trade) =>
+            $"Nhập {trade.Imported} · Xuất {trade.Exported} · {trade.Imported + trade.Exported}/{CitySimulation.CargoPortRate} đơn vị/lượt";
+        internal static string FerryPassengers(int riders) => $"{riders}/{CitySimulation.FerryCapacity} khách/lượt";
         internal static string BuildingLotIssue(LotIssue issue) => issue switch
         {
             LotIssue.OutsideMap => "Ngoài bản đồ",
@@ -98,6 +125,8 @@ namespace XCity
             LotIssue.Disconnected => "Ruộng phải liền cạnh với trại hoặc ruộng hiện có",
             LotIssue.FarmLimit => $"Mỗi trại quản lý tối đa {CitySimulation.MaxFarmFields} ô ruộng",
             LotIssue.NoFarmFields => "Chọn thêm ô đất trống",
+            LotIssue.HarborBerth => "Thiếu vùng nước cập bến",
+            LotIssue.HarborChannel => "Luồng tàu ra vào bị chặn",
             LotIssue.Frontage => "Chừa lối vào ở mặt tiền của trường",
             _ => ""
         };
@@ -305,7 +334,7 @@ namespace XCity
         public const string Spending = "Chi";
         public static readonly string[] TaxZones = { "Thuế nhà ở", "Thuế thương mại", "Thuế công nghiệp" };
         public static readonly string[] SpendingLines =
-            { "Đường", "Điện", "Giáo dục", "Y tế", "Công an", "Cứu hỏa", Garbage, "Tiện ích khác", "Hành chính", "Trả nợ", BusOperations, MetroOperations, RailOperations, Policies };
+            { "Đường", "Điện", "Giáo dục", "Y tế", "Công an", "Cứu hỏa", Garbage, "Tiện ích khác", "Hành chính", "Trả nợ", BusOperations, MetroOperations, RailOperations, FerryOperations, Policies };
 
         public static string PowerSupply(int cells) => $"Cấp điện: {cells:N0} ô";
 
