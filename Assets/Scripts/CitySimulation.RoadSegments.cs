@@ -90,7 +90,7 @@ namespace XCity
             foreach (var (x, z) in cells)
             {
                 CityCell cell = _cells[x, z];
-                if ((!IsBuildable(x, z) && cell.Type != CellType.Road) ||
+                if (cell.AvenueOverpassStep != 0 || (!IsBuildable(x, z) && cell.Type != CellType.Road) ||
                     (cell.RoadType == RoadType.Pedestrian && (!pedestrian || AvenueTwin(x, z) != RoadConnections.None)))
                     return false;
                 if (!pedestrian) continue;

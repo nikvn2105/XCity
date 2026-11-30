@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace XCity
 {
-    internal enum OverpassQuote { Ready, Endpoints, Ground, Obstructed, Crossing, Funds }
+    internal enum OverpassQuote { Ready, Endpoints, Ground, Obstructed, Crossing, Funds, Avenue }
 
     public sealed partial class CitySimulation
     {
@@ -64,6 +64,162 @@ namespace XCity
                 }, changed);
             }
             FinishOverpassChange(changed, cost);
+            return true;
+        }
+
+        private const int AvenueOverpassSchemaVersion = 42;
+        private const int AvenueOverpassCost = OverpassTileCost * (OverpassLength - 1);
+
+        internal OverpassQuote QuoteAvenueOverpass(int x, int z, int endX, int endZ, out int cost,
+            out RoadConnections median)
+        {
+            cost = 0;
+            median = RoadConnections.None;
+            if (!IsInBounds(x, z) || !IsInBounds(endX, endZ) || (x != endX && z != endZ) ||
+                Math.Abs(endX - x) + Math.Abs(endZ - z) != OverpassLength) return OverpassQuote.Endpoints;
+            int dx = Math.Sign(endX - x), dz = Math.Sign(endZ - z);
+            var axis = dx != 0 ? BridgeAlongX : BridgeAlongZ;
+            median = AvenueSeam(x, z);
+            if (median == RoadConnections.None || (median & axis) != 0) return OverpassQuote.Avenue;
+            var (mx, mz) = RoadGraph.Offset(median);
+            var opposite = RoadGraph.Opposite(median);
+            float elevation = WorldTerrain.SurfaceY(x, z);
+            for (int i = 0; i <= OverpassLength; i++)
+            {
+                int tx = x + i * dx, tz = z + i * dz;
+                if (!Check(tx, tz, median) || !Check(tx + mx, tz + mz, opposite)) return OverpassQuote.Avenue;
+                if (WorldTerrain.SurfaceY(tx, tz) != elevation || WorldTerrain.SurfaceY(tx + mx, tz + mz) != elevation)
+                    return OverpassQuote.Ground;
+                bool here = (Roads.GetConnections(tx, tz) & opposite) != 0;
+                bool twin = (Roads.GetConnections(tx + mx, tz + mz) & median) != 0;
+                if (i == OverpassLength / 2)
+                {
+                    if (!here || !twin) return OverpassQuote.Crossing;
+                }
+                else if (i > 0 && i < OverpassLength && (here || twin))
+                    return OverpassQuote.Obstructed;
+            }
+            cost = AvenueOverpassCost;
+            return !IsBankrupt && Money >= cost ? OverpassQuote.Ready : OverpassQuote.Funds;
+
+            bool Check(int tx, int tz, RoadConnections seam) =>
+                IsInBounds(tx, tz) && _cells[tx, tz].Type == CellType.Road &&
+                _cells[tx, tz].RoadType == RoadType.Avenue && !_cells[tx, tz].IsBridge &&
+                _cells[tx, tz].OverpassAxis == RoadConnections.None && _cells[tx, tz].AvenueOverpassStep == 0 &&
+                AvenueSeam(tx, tz) == seam;
+        }
+
+        internal bool TryBuildAvenueOverpass(int x, int z, int endX, int endZ)
+        {
+            if (QuoteAvenueOverpass(x, z, endX, endZ, out int cost, out var median) != OverpassQuote.Ready) return false;
+            var (mx, mz) = RoadGraph.Offset(median);
+            int dx = x != endX ? 1 : 0, dz = 1 - dx;
+            x = Math.Min(x, endX);
+            z = Math.Min(z, endZ);
+            var changed = new List<(int X, int Z, CityCell Cell)>((OverpassLength + 1) * 2);
+            for (int i = 0; i <= OverpassLength; i++)
+            {
+                int tx = x + i * dx, tz = z + i * dz;
+                Set(tx, tz, median, i);
+                Set(tx + mx, tz + mz, RoadGraph.Opposite(median), i);
+            }
+            FinishOverpassChange(changed, cost);
+            return true;
+
+            void Set(int tx, int tz, RoadConnections seam, int i)
+            {
+                CityCell cell = _cells[tx, tz];
+                cell.AvenueOverpassMedian = seam;
+                cell.AvenueOverpassStep = (byte)(i + 1);
+                SetOverpassCell(tx, tz, cell, changed);
+            }
+        }
+
+        internal bool QuoteAvenueOverpassRemoval(int x, int z, out int cost)
+        {
+            cost = 0;
+            if (IsBankrupt || !TryGetAvenueOverpassProfile(x, z, out _)) return false;
+            cost = AffordableDemolition(OverpassLength - 1);
+            return true;
+        }
+
+        internal bool TryRemoveAvenueOverpass(int x, int z)
+        {
+            if (!QuoteAvenueOverpassRemoval(x, z, out int cost)) return false;
+            CityCell cell = _cells[x, z];
+            var (mx, mz) = RoadGraph.Offset(cell.AvenueOverpassMedian);
+            int dx = mz != 0 ? 1 : 0, dz = 1 - dx;
+            x -= (cell.AvenueOverpassStep - 1) * dx;
+            z -= (cell.AvenueOverpassStep - 1) * dz;
+            var changed = new List<(int X, int Z, CityCell Cell)>((OverpassLength + 1) * 2);
+            for (int i = 0; i <= OverpassLength; i++)
+            {
+                int tx = x + i * dx, tz = z + i * dz;
+                Clear(tx, tz);
+                Clear(tx + mx, tz + mz);
+            }
+            FinishOverpassChange(changed, cost);
+            return true;
+
+            void Clear(int tx, int tz)
+            {
+                CityCell old = _cells[tx, tz];
+                old.AvenueOverpassStep = 0;
+                old.AvenueOverpassMedian = RoadConnections.None;
+                SetOverpassCell(tx, tz, old, changed);
+            }
+        }
+
+        internal bool TryGetAvenueOverpassProfile(int x, int z, out BridgeProfile profile)
+        {
+            profile = default;
+            if (!IsInBounds(x, z)) return false;
+            CityCell cell = _cells[x, z];
+            int index = cell.AvenueOverpassStep - 2;
+            if ((uint)index >= OverpassLength - 1) return false;
+            var axis = (cell.AvenueOverpassMedian & BridgeAlongZ) != 0 ? BridgeAlongX : BridgeAlongZ;
+            float elevation = WorldTerrain.SurfaceY(x, z);
+            profile = new BridgeProfile(axis, index, OverpassLength - 1, elevation, elevation, overpass: true);
+            return true;
+        }
+
+        internal static bool AvenueOverpassApproach(CityCell cell, int heading)
+        {
+            if (cell.AvenueOverpassStep != 1 && cell.AvenueOverpassStep != OverpassLength + 1) return false;
+            var forward = RoadGraph.AvenueForward(cell.AvenueOverpassMedian);
+            return (int)forward == (1 << heading) &&
+                ((heading & 1) == 1 ? cell.AvenueOverpassStep == 1 : cell.AvenueOverpassStep == OverpassLength + 1);
+        }
+
+        internal static bool FollowsAvenueOverpass(IReadOnlyList<int> directions, int step, int heading)
+        {
+            if (step < 0 || directions.Count - step < OverpassLength) return false;
+            for (int i = 0; i < OverpassLength; i++)
+                if (directions[step + i] != heading) return false;
+            return true;
+        }
+
+        private bool ValidateSavedAvenueOverpasses()
+        {
+            foreach (int position in _occupied)
+            {
+                int x = position / GridSize, z = position % GridSize;
+                CityCell cell = _cells[x, z];
+                if (cell.AvenueOverpassStep == 0) continue;
+                var (mx, mz) = RoadGraph.Offset(cell.AvenueOverpassMedian);
+                int dx = mz != 0 ? 1 : 0, dz = 1 - dx;
+                float elevation = WorldTerrain.SurfaceY(x, z);
+                if (!WorldTerrain.IsLand(x, z) || WorldTerrain.IsSlope(x, z) ||
+                    !Matches(x + mx, z + mz, RoadGraph.Opposite(cell.AvenueOverpassMedian), cell.AvenueOverpassStep) ||
+                    (cell.AvenueOverpassStep > 1 &&
+                        !Matches(x - dx, z - dz, cell.AvenueOverpassMedian, cell.AvenueOverpassStep - 1)) ||
+                    (cell.AvenueOverpassStep <= OverpassLength &&
+                        !Matches(x + dx, z + dz, cell.AvenueOverpassMedian, cell.AvenueOverpassStep + 1))) return false;
+
+                bool Matches(int tx, int tz, RoadConnections seam, int step) =>
+                    IsInBounds(tx, tz) && _cells[tx, tz].AvenueOverpassStep == step &&
+                    _cells[tx, tz].AvenueOverpassMedian == seam && WorldTerrain.SurfaceY(tx, tz) == elevation;
+            }
             return true;
         }
 

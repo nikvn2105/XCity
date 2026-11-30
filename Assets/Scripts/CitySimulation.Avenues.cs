@@ -114,6 +114,8 @@ namespace XCity
         // Infer a seam from parallel neighbours so existing saves need no new fields.
         internal RoadConnections AvenueSeam(int x, int z)
         {
+            if (IsInBounds(x, z) && _cells[x, z].AvenueOverpassStep != 0)
+                return _cells[x, z].AvenueOverpassMedian;
             var (dx, dz) = BestAvenuePartner(x, z);
             if (dx == 0 && dz == 0 || BestAvenuePartner(x + dx, z + dz) != (-dx, -dz))
                 return RoadConnections.None;
@@ -134,6 +136,8 @@ namespace XCity
                 return IsInBounds(x + tx, z + tz) && _cells[x + tx, z + tz].RoadType == RoadType.Pedestrian &&
                     _cells[x + tx, z + tz].PedestrianTwin == RoadGraph.Opposite(twin) ? twin : RoadConnections.None;
             }
+            if (IsInBounds(x, z) && _cells[x, z].AvenueOverpassStep != 0)
+                return _cells[x, z].AvenueOverpassMedian;
             var (dx, dz) = BestAvenuePartner(x, z, anyGround: true);
             if (dx == 0 && dz == 0 || BestAvenuePartner(x + dx, z + dz, anyGround: true) != (-dx, -dz))
                 return RoadConnections.None;
@@ -159,7 +163,7 @@ namespace XCity
             void Check(int dx, int dz)
             {
                 int otherX = x + dx, otherZ = z + dz;
-                if (!Avenue(otherX, otherZ)) return;
+                if (!Avenue(otherX, otherZ) || _cells[otherX, otherZ].AvenueOverpassStep != 0) return;
                 int parallel = Run(dz, dx) + Run(-dz, -dx);
                 if (parallel <= best) return;
                 best = parallel;

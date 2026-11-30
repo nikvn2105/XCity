@@ -230,7 +230,8 @@ namespace XCity
         public BuildingModel Model;
         public int Level;
         public float Height;
-        public RoadConnections BridgeAxis, OverpassAxis;
+        public RoadConnections BridgeAxis, OverpassAxis, AvenueOverpassMedian;
+        public byte AvenueOverpassStep;
         public RoadType RoadType;
         public RoadConnections OneWayExit;
         public RoadConnections PedestrianTwin;
@@ -333,7 +334,7 @@ namespace XCity
         internal const float PowerPlantHeight = 3.2f;
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
-        internal const int CurrentSchemaVersion = OverpassSchemaVersion;
+        internal const int CurrentSchemaVersion = AvenueOverpassSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -454,7 +455,9 @@ namespace XCity
             TrackMetroAccess(type, previous, current);
             TrackRailAccess(type, previous, current);
             bool keepsLowerRoad = previous.Type == CellType.Road && type == CellType.Road &&
-                !previous.IsBridge && !current.IsBridge && previous.OverpassAxis != current.OverpassAxis;
+                !previous.IsBridge && !current.IsBridge && (previous.OverpassAxis != current.OverpassAxis ||
+                    previous.AvenueOverpassStep != current.AvenueOverpassStep);
+            if (previous.AvenueOverpassStep != current.AvenueOverpassStep) Roads.InvalidateAvenuePairing();
             if (previous.Type == CellType.Road && !keepsLowerRoad)
             {
                 DropRoadEdit(index);
@@ -692,7 +695,7 @@ namespace XCity
                 return false;
 
             CityCell cell = _cells[x, z];
-            if (cell.OverpassAxis != RoadConnections.None) return false;
+            if (cell.OverpassAxis != RoadConnections.None || cell.AvenueOverpassStep != 0) return false;
             if (cell.Type is CellType.Rail or CellType.Sidewalk && type != CellType.Empty) return false;
             int station = ResolveRailStation(CellIndex(x, z));
             if (station >= 0 && _cells[station / GridSize, station % GridSize].RailStationFacing != RoadConnections.None)
@@ -1188,7 +1191,7 @@ namespace XCity
                     if (cell.Type == CellType.Residential) restored.Population += BuildingCatalog.Residents(cell);
                 }
 
-                if (!restored.ValidateSavedOverpasses()) return false;
+                if (!restored.ValidateSavedOverpasses() || !restored.ValidateSavedAvenueOverpasses()) return false;
                 if (!restored.RestoreSchoolWings(schoolWings) || !restored.RestoreCustomParks(snapshot) ||
                     !restored.RestoreFarmFields(snapshot) || !restored.RestoreFarmStock(snapshot)) return false;
                 var strandedWaterfront = new List<int>();
@@ -1231,6 +1234,12 @@ namespace XCity
 
         private static bool IsValidSavedCell(CityCell cell, int version)
         {
+            if ((cell.AvenueOverpassStep == 0) != (cell.AvenueOverpassMedian == RoadConnections.None)) return false;
+            if (cell.AvenueOverpassStep != 0 &&
+                (version < AvenueOverpassSchemaVersion || cell.Type != CellType.Road || cell.RoadType != RoadType.Avenue ||
+                    cell.IsBridge || cell.OverpassAxis != RoadConnections.None || cell.AvenueOverpassStep > OverpassLength + 1 ||
+                    cell.AvenueOverpassMedian is not (RoadConnections.West or RoadConnections.East or RoadConnections.South or RoadConnections.North)))
+                return false;
             if (cell.OverpassAxis != RoadConnections.None &&
                 (version < OverpassSchemaVersion || cell.Type != CellType.Road ||
                 cell.Model != BuildingModel.Default || cell.HasBuildingLot || cell.Height != 0f ||
