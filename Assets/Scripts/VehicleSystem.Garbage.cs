@@ -10,6 +10,14 @@ namespace XCity
         private float _garbageDispatchTimer;
         private int _garbageTripRotation;
 
+        internal int ActiveGarbageTrucks(int facility)
+        {
+            int count = 0;
+            foreach (Vehicle vehicle in _vehicles)
+                if (vehicle.GarbageFacility == facility) count++;
+            return count;
+        }
+
         private void UpdateGarbageTrucks(float dt)
         {
             _garbageDispatchTimer -= dt;
@@ -28,10 +36,7 @@ namespace XCity
             foreach (int facility in _city.GarbageFacilities)
             {
                 if (!_view.Contains(facility / CitySimulation.GridSize, facility % CitySimulation.GridSize)) continue;
-                int fleet = 0;
-                foreach (Vehicle truck in _vehicles)
-                    if (truck.GarbageFacility == facility) fleet++;
-                if (fleet >= _city.GarbageFleetSize(facility) || !_city.TryPlanGarbageTrip(facility, _garbageTripRotation,
+                if (ActiveGarbageTrucks(facility) >= _city.GarbageFleetSize(facility) || !_city.TryPlanGarbageTrip(facility, _garbageTripRotation,
                     _garbageRouteScratch, out int road, out int stop, out int secondStop)) continue;
 
                 var start = new Vector2Int(road / CitySimulation.GridSize, road % CitySimulation.GridSize);

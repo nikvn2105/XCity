@@ -216,7 +216,7 @@ namespace XCity
             _buildingRenderer = new BuildingChunkRenderer(_city, CellSize, _buildingMaterial, _vertexColorMat, transform);
             _chunkScheduler = new ChunkRenderScheduler(_cityRenderer, _buildingRenderer, CellSize);
             _construction = new ConstructionSystem(_city, _buildingRenderer, CellSize, _vertexColorMat, transform);
-            _industrialSmoke = new IndustrialSmokeSystem(_city, _construction, CellSize, _vertexColorMat, transform);
+            _industrialSmoke = new IndustrialSmokeSystem(_city, _construction, _buildingRenderer, CellSize, _vertexColorMat, transform);
             _vehicles = new VehicleSystem(_city, CellSize, _vertexColorMat, transform);
             _trains = new TrainSystem(_city, CellSize, _vertexColorMat, transform);
             _vehicles.SetNightParking(NightParkingEnabled);
@@ -481,6 +481,7 @@ namespace XCity
             HandleInput();
             if (_roadEditCity != null) RefreshRoadEdit();
             if (_farmDeliveryInspection.IsOpen) RefreshInfoViewHUD();
+            else RefreshLiveUtilityInspector();
             UpdateCameraInertia();
             UpdateTopBar();
             UpdateFpsCounter();
@@ -1779,6 +1780,7 @@ namespace XCity
                 _buildingRenderer.RebuildDirtyChunks(1);
                 _cityRenderer.UpdateFades(fadeDt, fadeDuration);
                 _buildingRenderer.UpdateFades(fadeDt, fadeDuration);
+                _industrialSmoke.DrawWindRotors();
                 SyncWeatherAndClock();
                 UpdateCityAudio(cityActive: false, streetVisible: false);
                 return;
@@ -1806,6 +1808,7 @@ namespace XCity
             }
             Shader.SetGlobalFloat("_XCityTime", Time.time);
             _industrialSmoke.Update(simDt);
+            _industrialSmoke.DrawWindRotors();
             _vehicles.Update(simDt);
             _helicopters.Update(simDt);
             _watercraft.Update(simDt);
@@ -1994,8 +1997,21 @@ namespace XCity
             {
                 UtilityReport report = _city.GetUtilityReport(point.x, point.y);
                 string issue = UiText.UtilityDiagnosis(report.Issue);
-                return label + " · " + UiText.UtilityUsage(report.Kind, report.Capacity, report.Used) +
+                string utilityStatus = label + " · " + UiText.UtilityUsage(report.Kind, report.Capacity, report.Used) +
                     " · " + UiText.Upkeep(report.Upkeep) + (issue.Length == 0 ? "" : " · " + issue);
+                if (report.Issue is UtilityIssue.None or UtilityIssue.Capacity)
+                    utilityStatus += " · " + UiText.UtilityReserve(report.Kind, report.Capacity, report.Used);
+                if (cell.HasUtilityModule) utilityStatus += " · " + UiText.UtilityModuleInstalled;
+                else if (UtilityCatalog.ModuleCost(cell.Model) > 0)
+                    utilityStatus += " · " + UiText.UtilityModuleBenefit(UtilityCatalog.ModuleCapacity, UtilityCatalog.ModuleUpkeep);
+                if (report.Kind == UtilityKind.Garbage)
+                {
+                    var route = _city.GarbageRouteReport(anchor);
+                    utilityStatus += " · " + UiText.GarbageTruckCount(_vehicles.ActiveGarbageTrucks(anchor), _city.GarbageFleetSize(anchor)) +
+                        " · " + UiText.GarbagePendingAmount(route.Pending);
+                    if (route.Blocked) utilityStatus += " · " + UiText.GarbageRouteBlocked;
+                }
+                return utilityStatus;
             }
             var service = ServiceCatalog.Get(cell.Model);
             if (service.Radius > 0)

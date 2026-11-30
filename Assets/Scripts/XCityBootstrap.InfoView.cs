@@ -32,6 +32,9 @@ namespace XCity
         private Slider _infoUtilitySlider;
         private Text _infoUtilityPercent;
         private GameObject _infoUtilityControls;
+        private Button _infoUtilityModule;
+        private Text _infoUtilityModuleLabel;
+        private float _nextUtilityInspectorRefresh;
         private GameObject _infoActions;
         private Button _infoDemolish;
         private Text _infoDemolishLabel;
@@ -260,6 +263,33 @@ namespace XCity
                 RefreshHUD();
             });
             _infoUtilityControls.SetActive(false);
+
+            _infoUtilityModule = AddInspectorButton(_infoPanel, "UtilityModule", InstallInspectedUtilityModule,
+                out _infoUtilityModuleLabel);
+            var moduleRect = (RectTransform)_infoUtilityModule.transform;
+            float moduleBottom = bottom + UiTheme.MinTouch + 16f;
+            moduleRect.anchorMax = new Vector2(1f, 0f);
+            moduleRect.offsetMin = new Vector2(InfoActionMargin, moduleBottom);
+            moduleRect.offsetMax = new Vector2(-InfoActionMargin, moduleBottom + UiTheme.MinTouch);
+            _infoUtilityModule.gameObject.SetActive(false);
+        }
+
+        private void InstallInspectedUtilityModule()
+        {
+            if (!TryGetInfoActionCell(out var point) || !_city.TryInstallUtilityModule(point.x, point.y)) return;
+            _cityDirty = true;
+            _audio?.PlayBuild();
+            RefreshHUD();
+        }
+
+        private void RefreshLiveUtilityInspector()
+        {
+            if (Time.unscaledTime < _nextUtilityInspectorRefresh ||
+                !TryGetInfoActionCell(out var point)) return;
+            _nextUtilityInspectorRefresh = Time.unscaledTime + 0.5f;
+            int anchor = _city.BuildingAnchorIndex(point.x, point.y);
+            if (UtilityCatalog.Kind(_city.GetCell(anchor / GridSize, anchor % GridSize)) == UtilityKind.Garbage)
+                RefreshInfoViewHUD();
         }
 
         private bool TryGetInfoActionCell(out Vector2Int point)
@@ -298,6 +328,14 @@ namespace XCity
                 _infoUtilitySlider.SetValueWithoutNotify(output / UtilityCatalog.OutputStep);
                 _infoUtilitySlider.interactable = !_city.IsBankrupt;
             }
+            int moduleCost = UtilityCatalog.ModuleCost(inspected.Model);
+            bool showModule = utility && moduleCost > 0 && !inspected.HasUtilityModule;
+            _infoUtilityModule.gameObject.SetActive(showModule);
+            if (showModule)
+            {
+                _infoUtilityModuleLabel.text = UiText.UtilityModulePurchase(inspected.Model, moduleCost);
+                _infoUtilityModule.interactable = !_city.IsBankrupt && _city.Money >= moduleCost;
+            }
             bool farm = show && CitySimulation.IsFarm(_city.GetCell(farmAnchor / GridSize, farmAnchor % GridSize).Model);
             _infoFarmFields.gameObject.SetActive(farm);
             _infoFarmFields.interactable = farm && !_city.IsBankrupt &&
@@ -312,6 +350,7 @@ namespace XCity
                 _infoOverpassLayerLabel.text = _inspectedOverpassUpper ? UiText.OverpassSelectLower : UiText.OverpassSelectUpper;
             if (deliveries || stacked) footer += UiTheme.MinTouch + 6f;
             if (utility) footer += UiTheme.MinTouch + 16f;
+            if (showModule) footer += UiTheme.MinTouch + 6f;
             _infoViewport.offsetMin = new Vector2(14, show ? footer : 12f);
         }
 
@@ -494,7 +533,7 @@ namespace XCity
                 Vector2Int? cell = inspecting ? _inspectedCell : null;
                 BuildingInspection diagnosis = inspecting ? _city.InspectBuilding(cell.Value.x, cell.Value.y) : default;
                 // The inspection hint is "Name · fact · fact …": the name heads the panel, each fact gets a line.
-                string[] parts = inspecting ? GetInspectionHint(hideGrowthStatus: diagnosis.Growth != BuildingGrowth.None).Split(" · ") : new[] { traffic ? UiText.Traffic : education ? UiText.Education : soils ? UiText.FarmSoils : water ? UiText.WaterSupply : UiText.Happiness };
+                string[] parts = inspecting ? GetInspectionHint(hideGrowthStatus: diagnosis.Growth != BuildingGrowth.None).Split(" · ") : new[] { traffic ? UiText.Traffic : education ? UiText.Education : soils ? UiText.FarmSoils : water ? UiText.Utilities : UiText.Happiness };
                 string title = parts[0];
                 if (_infoTitle.text != title || _infoCell != cell)
                     _infoBody.rectTransform.anchoredPosition = Vector2.zero;
@@ -516,6 +555,8 @@ namespace XCity
                     body.Append(FactLine(parts[i])).Append('\n');
                 if (inspecting)
                 {
+                    if (inspected.Type is CellType.Residential or CellType.Commercial or CellType.Industrial)
+                        AppendUtilityDiagnosis(body, anchor / GridSize, anchor % GridSize);
                     int districtId = _city.LotDistrictAt(cell.Value.x, cell.Value.y);
                     string name = _city.GetDistrict(districtId).name ?? UiText.DistrictUnassigned;
                     // The info body also contains rich text for status colors.
@@ -536,8 +577,10 @@ namespace XCity
                     }
                     else if (water)
                     {
-                        var usage = _city.WaterNetworkTotals();
-                        body.Append(UiText.WaterNetworkSummary(usage.CleanUsed, usage.CleanCapacity, usage.SewageUsed, usage.SewageCapacity));
+                        var power = _city.PowerNetworkTotals();
+                        var waterUsage = _city.WaterNetworkTotals();
+                        body.Append(UiText.UtilityNetworkSummary(power.Used, power.Capacity, waterUsage.CleanUsed,
+                            waterUsage.CleanCapacity, waterUsage.SewageUsed, waterUsage.SewageCapacity));
                     }
                     else body.Append(traffic ? UiText.TrafficTapRoad + "\n\n" + UiText.TrafficLegend : soils ? UiText.FarmSoilLegend : UiText.OverlayLegend);
                 }
@@ -591,6 +634,18 @@ namespace XCity
                 CellType.PowerPlant => (icon, UiTheme.Utilities, UiText.Utilities),
                 _ => (icon, UiTheme.TextSoft, "")
             };
+        }
+
+        private void AppendUtilityDiagnosis(System.Text.StringBuilder body, int x, int z)
+        {
+            ZoneStatus status = _city.GetZoneStatus(x, z);
+            if (status is ZoneStatus.NotZoned or ZoneStatus.NeedsRoad or ZoneStatus.DevelopedWithoutRoad) return;
+            if (!_city.HasPowerSupply(x, z)) Add(UtilityKind.Power);
+            if (!_city.HasWater(x, z)) Add(UtilityKind.Water);
+            if (!_city.HasSewage(x, z)) Add(UtilityKind.Sewage);
+
+            void Add(UtilityKind kind) => body.Append(FactLine(
+                UiText.UtilityNetworkShortage(kind, _city.HasSupplierOnNetwork(x, z, kind)))).Append('\n');
         }
 
         private static void AppendBuildingDiagnosis(System.Text.StringBuilder body, BuildingInspection facts, bool residential)

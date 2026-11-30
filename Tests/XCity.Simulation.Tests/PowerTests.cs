@@ -55,6 +55,8 @@ namespace XCity.Tests
                 UtilityReport report = city.GetUtilityReport(x + 2, z);
                 Assert.Equal(expected, (report.Output, report.Capacity, report.Upkeep));
                 Assert.Equal(System.Math.Min(40, report.Capacity), report.Used);
+                Assert.Equal((report.Used, report.Capacity), city.PowerNetworkTotals());
+                Assert.True(city.HasSupplierOnNetwork(x, z + 20, UtilityKind.Power));
                 Assert.Equal(report.Capacity <= 40 ? UtilityIssue.Capacity : UtilityIssue.None, report.Issue);
             }
             city.Tick();
@@ -112,6 +114,30 @@ namespace XCity.Tests
             Assert.True(city.TrySetUtilityOutput(x + 1, z - 1, 150));
             Assert.True(city.TrySetUtilityOutput(x + 1, z + 4, 50));
             Assert.Equal((540, 180), (city.WaterNetworkTotals().CleanCapacity, city.WaterNetworkTotals().SewageCapacity));
+
+            CitySnapshot legacy = city.CreateSnapshot();
+            legacy.schemaVersion = CitySimulation.UtilitySchemaVersion;
+            Assert.True(CitySimulation.TryRestore(legacy, out var beforeUpgrade));
+            Assert.Equal((540, 180), (beforeUpgrade.WaterNetworkTotals().CleanCapacity, beforeUpgrade.WaterNetworkTotals().SewageCapacity));
+
+            int money = city.Money;
+            Assert.True(city.TryInstallUtilityModule(x + 1, z - 1));
+            Assert.True(city.TryInstallUtilityModule(x + 1, z + 4));
+            Assert.False(city.TryInstallUtilityModule(x + 1, z + 4));
+            Assert.Equal(2750, money - city.Money);
+            Assert.Equal((720, 240), (city.WaterNetworkTotals().CleanCapacity, city.WaterNetworkTotals().SewageCapacity));
+            Assert.Equal(59, city.GetUtilityReport(x + 1, z + 4).Upkeep);
+
+            var options = new JsonSerializerOptions { IncludeFields = true };
+            var snapshot = JsonSerializer.Deserialize<CitySnapshot>(JsonSerializer.Serialize(city.CreateSnapshot(), options), options);
+            Assert.True(CitySimulation.TryRestore(snapshot, out var loaded));
+            Assert.Equal(720, loaded.GetUtilityReport(x + 1, z - 1).Capacity);
+            Assert.Equal(240, loaded.GetUtilityReport(x + 1, z + 4).Capacity);
+            snapshot.schemaVersion = CitySimulation.UtilitySchemaVersion;
+            Assert.False(CitySimulation.TryRestore(snapshot, out _));
+
+            Assert.True(city.TryUndoBuild());
+            Assert.Equal(180, city.WaterNetworkTotals().SewageCapacity);
             Assert.True(city.TrySetCell(x - 1, z + 1, CellType.Empty));
             Assert.Equal(UtilityIssue.Power, city.GetUtilityReport(x, z).Issue);
             Assert.Equal((0, 0), (city.WaterNetworkTotals().CleanCapacity, city.WaterNetworkTotals().SewageCapacity));

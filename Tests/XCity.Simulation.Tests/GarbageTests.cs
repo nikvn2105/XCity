@@ -124,12 +124,14 @@ namespace XCity.Tests
             Assert.Equal(15, city.GarbageCollected);
             Assert.True(city.TryPlanGarbageTrip(facility, 0, route, out int home, out int pickupStep, out int second));
             Assert.Equal(CitySimulation.CellIndex(Center, Center + 1), home);
+            Assert.Equal((0, false), city.GarbageRouteReport(facility));
             Assert.Equal(5, pickupStep);
             Assert.Equal(-1, second);
             Assert.Equal(Enumerable.Repeat(1, 5).Concat(Enumerable.Repeat(0, 5)), route);
             Assert.True(city.TrySetCell(Center + 3, Center + 1, CellType.Empty));
             Assert.Equal(0, city.GarbageCollected);
             Assert.False(city.TryPlanGarbageTrip(facility, 0, route, out _, out _, out _));
+            Assert.Equal((15, true), city.GarbageRouteReport(facility));
             Assert.True(city.TryUndoBuild());
             Assert.Equal(15, city.GarbageCollected);
         }

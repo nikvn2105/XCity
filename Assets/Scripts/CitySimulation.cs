@@ -252,6 +252,7 @@ namespace XCity
         public RoadConnections PedestrianTwin;
         public RoadConnections RailLinks;
         internal byte UtilityOutput;
+        internal bool HasUtilityModule;
         public RoadConnections RailStationFacing;
         public byte RailStationLayout;
         public RailCurveSpan RailCurve;
@@ -359,7 +360,7 @@ namespace XCity
         internal const float PowerPlantHeight = 3.2f;
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
-        internal const int CurrentSchemaVersion = UtilitySchemaVersion;
+        internal const int CurrentSchemaVersion = UtilityModuleSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -520,7 +521,8 @@ namespace XCity
                 _cellComponent[index] = 0;
             }
 
-            if (consumes != usedPower || source != previousSource || (source == 1 && current.Model != previous.Model))
+            if (consumes != usedPower || source != previousSource || previous.HasUtilityModule != current.HasUtilityModule ||
+                (source != 0 && previous.UtilityOutput != current.UtilityOutput) || (source == 1 && current.Model != previous.Model))
                 _powerDirty = true;
             InvalidateTraffic();
             if (previous.SchoolWingOrigin != current.SchoolWingOrigin || _coverageChangedByGrowth ||
@@ -1130,10 +1132,12 @@ namespace XCity
             {
                 snapshot.cellIndices[offset] = index;
                 CityCell cell = _cells[index / GridSize, index % GridSize];
-                if (cell.UtilityOutput != 0)
+                if (cell.UtilityOutput != 0 || cell.HasUtilityModule)
                 {
-                    (output ??= new List<SavedUtilityOutput>()).Add(new SavedUtilityOutput { index = index, percent = cell.UtilityOutput });
+                    (output ??= new List<SavedUtilityOutput>()).Add(new SavedUtilityOutput
+                        { index = index, percent = (byte)UtilityCatalog.Output(cell), module = cell.HasUtilityModule });
                     cell.UtilityOutput = 0;
+                    cell.HasUtilityModule = false;
                 }
                 if (cell.Style != 0)
                 {
@@ -1206,6 +1210,7 @@ namespace XCity
                 {
                     CityCell cell = snapshot.cells[i];
                     cell.UtilityOutput = 0;
+                    cell.HasUtilityModule = false;
                     cell.Style = 0;
                     RestoreLegacyRailCell(ref cell, snapshot.schemaVersion);
                     if (snapshot.schemaVersion < 16)

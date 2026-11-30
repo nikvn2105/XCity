@@ -553,8 +553,33 @@ namespace XCity
             string unit = kind == UtilityKind.Garbage ? "đơn vị/lượt" : "ô";
             return used.HasValue ? $"{name} {used.Value:N0}/{capacity:N0} {unit}" : $"{name} {capacity:N0} {unit}";
         }
-        internal static string WaterNetworkSummary(int used, int capacity, int sewageUsed, int sewageCapacity) =>
-            $"Nước sạch {used:N0}/{capacity:N0} ô\nXử lý nước thải {sewageUsed:N0}/{sewageCapacity:N0} ô";
+        internal static string UtilityReserve(UtilityKind kind, int capacity, int used) =>
+            $"Công suất còn dư {System.Math.Max(0, capacity - used):N0} {(kind == UtilityKind.Garbage ? "đơn vị/lượt" : "ô")}";
+
+        internal static string UtilityNetworkShortage(UtilityKind kind, bool hasSupplier)
+        {
+            string resource = kind == UtilityKind.Power ? "điện" : kind == UtilityKind.Water ? "nước" : "xử lý nước thải";
+            return hasSupplier ? $"Mạng tại đây đã hết công suất {resource}" :
+                $"Mạng tại đây chưa nối với nguồn {resource} đang hoạt động";
+        }
+
+        internal static string UtilityNetworkSummary(int powerUsed, int powerCapacity, int cleanUsed, int cleanCapacity,
+            int sewageUsed, int sewageCapacity) =>
+            Line("Điện", powerUsed, powerCapacity) + "\n" +
+            Line("Nước sạch", cleanUsed, cleanCapacity) + "\n" +
+            Line("Xử lý nước thải", sewageUsed, sewageCapacity);
+
+        private static string Line(string name, int used, int capacity) =>
+            $"{name} {used:N0}/{capacity:N0} ô · Dư {System.Math.Max(0, capacity - used):N0} ô";
+
+        internal static string GarbageTruckCount(int active, int fleet) => $"Xe thu gom đang chạy {active}/{fleet}";
+        internal static string GarbagePendingAmount(int amount) => $"Rác chưa được phục vụ trong vùng {amount:N0} đơn vị/lượt";
+        internal const string GarbageRouteBlocked = "Xe thu gom chưa có tuyến khứ hồi đến một số điểm";
+        internal const string UtilityModuleInstalled = "Đã lắp mô-đun mở rộng";
+        internal static string UtilityModuleBenefit(int capacity, int upkeep) =>
+            $"Mô-đun ở mức 100% tăng {capacity:N0} ô công suất và thêm {Upkeep(upkeep).ToLowerInvariant()}";
+        internal static string UtilityModulePurchase(BuildingModel model, int cost) =>
+            (model == BuildingModel.LargeWaterPump ? "Thêm cụm bơm" : "Thêm bể lắng") + $" · {cost:N0} ₫";
 
         internal static string UtilityDiagnosis(UtilityIssue issue) => issue switch
         {

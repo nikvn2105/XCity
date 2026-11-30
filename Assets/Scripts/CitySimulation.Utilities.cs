@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace XCity
 {
@@ -10,6 +11,7 @@ namespace XCity
     {
         public int index;
         public byte percent;
+        public bool module;
     }
 
     internal static class UtilityCatalog
@@ -37,12 +39,24 @@ namespace XCity
             _ => 0
         };
 
+        internal const int ModuleCapacity = 120;
+        internal const int ModuleUpkeep = 25;
+
+        internal static int ModuleCost(BuildingModel model) => model switch
+        {
+            BuildingModel.LargeWaterPump => 1600,
+            BuildingModel.WastewaterWorks => 1150,
+            _ => 0
+        };
+
         internal static int Output(CityCell cell) => cell.UtilityOutput == 0 ? DefaultOutput : cell.UtilityOutput;
-        internal static int Capacity(CityCell cell) => BaseCapacity(cell) * Output(cell) / DefaultOutput;
+        internal static int Capacity(CityCell cell) =>
+            (BaseCapacity(cell) + (cell.HasUtilityModule ? ModuleCapacity : 0)) * Output(cell) / DefaultOutput;
 
         internal static int Upkeep(CityCell cell, int baseUpkeep)
         {
             int output = Output(cell), excess = Math.Max(output - DefaultOutput, 0);
+            if (cell.HasUtilityModule) baseUpkeep += ModuleUpkeep;
             // 30% fixed costs, 70% proportional operation, and a quadratic surcharge above rated output.
             return (int)((baseUpkeep * (30000L + 700L * output + 13L * excess * excess) + 50000) / 100000);
         }
@@ -69,6 +83,26 @@ namespace XCity
     {
         // Schema 46 is reserved by the civic service tiers PR.
         internal const int UtilitySchemaVersion = 47;
+        internal const int UtilityModuleSchemaVersion = 48;
+
+        internal bool TryInstallUtilityModule(int x, int z)
+        {
+            if (!IsInBounds(x, z) || IsBankrupt) return false;
+            int anchor = BuildingAnchorIndex(x, z);
+            x = anchor / GridSize;
+            z = anchor % GridSize;
+            ref CityCell cell = ref _cells[x, z];
+            int cost = UtilityCatalog.ModuleCost(cell.Model);
+            if (cost == 0 || cell.HasUtilityModule || Money < cost) return false;
+
+            var previous = new List<(int X, int Z, CityCell Cell)>(1) { (x, z, cell) };
+            cell.HasUtilityModule = true;
+            Money -= cost;
+            _powerDirty = true;
+            CellChanged?.Invoke(x, z);
+            PushUndo(previous, cost);
+            return true;
+        }
 
         internal bool TrySetUtilityOutput(int x, int z, int percent)
         {
@@ -105,7 +139,8 @@ namespace XCity
                 int index = entry.index;
                 if (index <= previous || index >= GridSize * GridSize ||
                     entry.percent < UtilityCatalog.MinOutput || entry.percent > UtilityCatalog.MaxOutput ||
-                    entry.percent % UtilityCatalog.OutputStep != 0) return false;
+                    entry.percent % UtilityCatalog.OutputStep != 0 ||
+                    (entry.module && snapshot.schemaVersion < UtilityModuleSchemaVersion)) return false;
                 previous = index;
                 ref CityCell cell = ref _cells[index / GridSize, index % GridSize];
                 UtilityKind kind = UtilityCatalog.Kind(cell);
@@ -116,6 +151,8 @@ namespace XCity
                         UtilityCatalog.Kind(snapshot.cells[original]) == UtilityKind.None) return false;
                     continue;
                 }
+                if (entry.module && UtilityCatalog.ModuleCost(cell.Model) == 0) return false;
+                cell.HasUtilityModule = entry.module;
                 SetUtilityOutput(ref cell, kind, entry.percent);
             }
             return true;
@@ -173,6 +210,54 @@ namespace XCity
             }
             if (issue == UtilityIssue.None && used >= capacity) issue = UtilityIssue.Capacity;
             return new UtilityReport(kind, issue, UtilityCatalog.Output(cell), used, capacity, UtilityCatalog.Upkeep(cell, baseUpkeep));
+        }
+
+        internal (int Used, int Capacity) PowerNetworkTotals()
+        {
+            RefreshPower();
+            int capacity = 0, unused = 0;
+            foreach (int index in _utilitySources)
+                if (_cells[index / GridSize, index % GridSize].Type == CellType.PowerPlant && AdjacentComponent(index) != 0)
+                    capacity += UtilityCatalog.Capacity(_cells[index / GridSize, index % GridSize]);
+            for (int i = 1; i < _componentRoadCapacity.Count; i++) unused += _powerCapacity[i];
+            return (capacity - unused, capacity);
+        }
+
+        internal bool HasPowerSupply(int x, int z)
+        {
+            RefreshPower();
+            return IsInBounds(x, z) && _powered[BuildingAnchorIndex(x, z)];
+        }
+
+        // Zero remaining capacity can mean an exhausted network or a separate road network with no supplier.
+        internal bool HasSupplierOnNetwork(int x, int z, UtilityKind kind)
+        {
+            RefreshPower();
+            int anchor = BuildingAnchorIndex(x, z);
+            x = anchor / GridSize;
+            z = anchor % GridSize;
+            CityCell consumer = _cells[x, z];
+            bool multipleFronts = IsZoneLot(consumer) && !consumer.IsPlannedZone;
+            int currentNetwork = _cellComponent[anchor];
+            if (currentNetwork == 0)
+            {
+                int road = IsFarm(consumer.Model) ? FarmRoad(anchor) : BuildingAccessRoad(x, z);
+                if (road >= 0) currentNetwork = _roadComponent[road];
+            }
+
+            foreach (int index in _utilitySources)
+            {
+                CityCell source = _cells[index / GridSize, index % GridSize];
+                if (UtilityCatalog.Kind(source) != kind) continue;
+                int network = kind == UtilityKind.Power ? AdjacentComponent(index) : _cellComponent[index];
+                if (network == 0 || (network != currentNetwork && (!multipleFronts || BuildingAccessRoad(x, z, network) < 0)))
+                    continue;
+                if (kind != UtilityKind.Power && !_powered[index]) continue;
+                if (kind == UtilityKind.Water && source.Model == BuildingModel.LargeWaterPump &&
+                    !TryUtilityIntake(GetBuildingLot(index / GridSize, index % GridSize), out _)) continue;
+                return true;
+            }
+            return false;
         }
 
         internal (int CleanUsed, int CleanCapacity, int SewageUsed, int SewageCapacity) WaterNetworkTotals()

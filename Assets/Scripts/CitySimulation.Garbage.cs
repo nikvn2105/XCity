@@ -38,6 +38,9 @@ namespace XCity
         private readonly SortedSet<int> _garbageFacilities = new SortedSet<int>();
         private readonly List<int> _garbageAssignments = new List<int>();
         private readonly Dictionary<int, int> _garbageUsed = new Dictionary<int, int>();
+        private readonly Dictionary<int, (int Pending, bool Blocked)> _garbageRouteReports =
+            new Dictionary<int, (int, bool)>();
+        private readonly List<int> _garbageReportRoute = new List<int>();
         private readonly Dictionary<int, List<int>> _garbagePickupRoads = new Dictionary<int, List<int>>();
         private readonly List<int> _garbageOutbound = new List<int>(), _garbageReturn = new List<int>();
         private Func<int, bool> _canDriveGarbageRoad;
@@ -73,6 +76,37 @@ namespace XCity
             int index = CellIndex(x, z);
             _garbageUsed.TryGetValue(index, out int used);
             return (used, UtilityCatalog.Capacity(_cells[x, z]));
+        }
+
+        internal (int Pending, bool Blocked) GarbageRouteReport(int facility)
+        {
+            RefreshGarbage();
+            if (_garbageRouteReports.TryGetValue(facility, out var report)) return report;
+
+            int fx = facility / GridSize, fz = facility % GridSize;
+            int radius = GarbageCatalog.Get(_cells[fx, fz].Model).Radius;
+            int home = GarbageRoad(fx, fz);
+            int network = home < 0 ? 0 : _roadComponent[home];
+            bool canOperate = network != 0 && GarbageTruckCanOperate(facility);
+            if (_garbageDemand != null)
+                foreach (var offset in GarbageOffsets)
+                {
+                    if (offset.Distance > radius * radius) break;
+                    int x = fx + offset.X, z = fz + offset.Z;
+                    if (!IsInBounds(x, z)) continue;
+                    int index = CellIndex(x, z);
+                    int demand = _garbageDemand[index];
+                    if (demand == 0 || (_garbageServed != null && _garbageServed[index])) continue;
+                    report.Pending += demand;
+                    if (!canOperate || report.Blocked) continue;
+                    int road = GarbageRoad(x, z);
+                    report.Blocked = road < 0 || _roadComponent[road] != network ||
+                        (road != home && Roads.HasVehicleRestrictions && !TryFindGarbageRoundTrip(home, road));
+                }
+            if (canOperate && !report.Blocked && _garbageUsed[facility] > 0)
+                report.Blocked = !TryPlanGarbageTrip(facility, 0, _garbageReportRoute, out _, out _, out _);
+            _garbageRouteReports.Add(facility, report);
+            return report;
         }
 
         internal IEnumerable<int> GarbageFacilities => _garbageFacilities;
@@ -213,6 +247,7 @@ namespace XCity
             foreach (int index in _garbageAssignments) _garbageServed[index] = false;
             _garbageAssignments.Clear();
             _garbageUsed.Clear();
+            _garbageRouteReports.Clear();
             foreach (var pickups in _garbagePickupRoads.Values) pickups.Clear();
             if (_garbageProduced == 0 || _garbageFacilities.Count == 0) return;
 
