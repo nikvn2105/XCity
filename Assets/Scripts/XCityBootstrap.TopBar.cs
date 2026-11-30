@@ -338,6 +338,7 @@ namespace XCity
             CancelGesture();
             ClearFollow();
             StopCameraInertia();
+            _cameraHeightOffset = 0f;
             _camTarget = new Vector3(point.x, FocusSurfaceY(point.x, point.z), point.z);
             UpdateCameraTransform();
         }

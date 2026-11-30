@@ -89,6 +89,7 @@ namespace XCity
         // Puts the camera over the middle of the built-up area for the menu orbit.
         private void FrameMenuCamera()
         {
+            _cameraHeightOffset = 0f;
             long sumX = 0, sumZ = 0;
             int count = 0;
             foreach (int index in _city.OccupiedIndices)

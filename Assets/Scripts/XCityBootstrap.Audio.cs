@@ -146,30 +146,9 @@ namespace XCity
                     new Vector2(.37f, y + .07f), new Vector2(22, 0), Vector2.zero, TextAnchor.MiddleLeft);
                 var root = BuildRect(panel, "Volume", new Vector2(.38f, y), new Vector2(1, y),
                     new Vector2(0, -UiTheme.MinTouch / 2), new Vector2(-24, UiTheme.MinTouch / 2));
-                var target = root.gameObject.AddComponent<Image>();
-                target.color = Color.clear;
-                var track = Track(root, "Track", 0, 1, 6f, UiTheme.Button);
-                var fill = Track(track.rectTransform, "Fill", 0, 1, 6f, UiTheme.Active);
-                var handleArea = BuildRect(root, "HandleArea", new Vector2(0, .5f), new Vector2(1, .5f),
-                    new Vector2(10, -10), new Vector2(-10, 10));
-                var handle = Track(handleArea, "Handle", 0, 0, 20f, UiTheme.Text);
-                handle.rectTransform.sizeDelta = new Vector2(20f, 0f);
-                var slider = root.gameObject.AddComponent<Slider>();
-                slider.fillRect = fill.rectTransform;
-                slider.handleRect = handle.rectTransform;
-                slider.targetGraphic = handle;
+                Slider slider = CreateSettingsSlider(root);
                 slider.value = _audio.Volume(channel);
                 slider.onValueChanged.AddListener(value => _audio.SetVolume(channel, value));
-            }
-
-            Image Track(Transform parent, string name, float left, float right, float height, Color color)
-            {
-                var rect = BuildRect(parent, name, new Vector2(left, .5f), new Vector2(right, .5f),
-                    new Vector2(0, -height / 2), new Vector2(0, height / 2));
-                var image = rect.gameObject.AddComponent<Image>();
-                image.color = color;
-                image.raycastTarget = false;
-                return image;
             }
         }
     }
