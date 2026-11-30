@@ -402,6 +402,7 @@ namespace XCity
             }
 
             UpdateFarmTrucks(dt);
+            UpdateFreightMissions(dt);
             UpdateGarbageTrucks(dt);
             int ordinaryTarget = VisibleOrdinaryTarget();
             if (_vehicles.Count - _routeVehicles.Count - (_emergency?.Dispatch.Active.Count ?? 0) < ordinaryTarget)
@@ -1233,16 +1234,12 @@ namespace XCity
                 }
                 if (count == 0) continue;
 
-                RoadConnections cargoExits = _city.GetCargoExits(cell.x, cell.y, out int truckShare);
-                bool cargo = cargoExits != RoadConnections.None && _rng.Next(100) < truckShare;
-                List<int> route = cargo ? null : PlanTrip(cell);
-                int outDir = cargo ? ChooseCargoExit(cell, -1) :
-                    route != null ? route[0] : _dirScratch[_rng.Next(count)];
-                VehicleTemplate tpl = cargo ? VehicleMeshFactory.PickCargoTruck(_rng) : VehicleMeshFactory.PickOrdinary(_rng, cand.District);
+                List<int> route = PlanTrip(cell);
+                int outDir = route != null ? route[0] : _dirScratch[_rng.Next(count)];
+                VehicleTemplate tpl = VehicleMeshFactory.PickOrdinary(_rng, cand.District);
                 var vehicle = new Vehicle
                 {
                     Route = route,
-                    CarriesCargo = cargo,
                     HomeRoad = cell,
                     LeftToWander = _rng.Next(8, 18),
                     Cell = cell,

@@ -88,6 +88,14 @@ namespace XCity
         internal static string SchoolAttendance(int students, int seats) => $"Học sinh {students:N0}/{seats:N0} chỗ";
         internal static string SchoolUnplaced(int students) => $"Chưa phân chỗ cho {students:N0} học sinh trong vùng phục vụ";
         internal static string SchoolDimensions(BuildingFootprint size) => $"Lô {size.Width}×{size.Depth} ô";
+        internal const string FreightToMarket = "Chở hàng tới chợ";
+        internal const string FreightToShop = "Chở hàng tới cửa hàng";
+        internal const string FreightToPort = "Chở container về cảng";
+        internal const string FreightFromPort = "Giao container từ cảng";
+        internal const string FreightUnloading = "Đang giao nhận hàng";
+        internal const string FreightReturning = "Đang quay về điểm xuất phát";
+        internal const string FreightWaiting = "Đang chờ đường thông";
+        internal const string FreightComplete = "Đã hoàn thành chuyến giao hàng";
         internal const string NeighborhoodPolicePost = "Chốt công an khu phố";
         internal const string DistrictPoliceStation = "Đồn công an quận";
         internal const string ProvincialPolice = "Trụ sở công an tỉnh";

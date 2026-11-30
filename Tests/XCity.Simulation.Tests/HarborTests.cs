@@ -284,6 +284,40 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void TwoPortImportsQueueTwoTrucksEvenWhenSeaRestocksTheYard()
+        {
+            var city = new CitySimulation { Sandbox = true };
+            var site = PlacePort(city, BuildingModel.CargoPort, acceptRoad: FlatCargoSite);
+            int port = CitySimulation.CellIndex(site.X, site.Z);
+            var yard = RectAnchor(site.Road, site.Turns, 1, 0, 3);
+            Assert.True(city.TryBuildPortYard(yard.X, yard.Z, port));
+            Assert.True(city.TryBuildRoad(Enumerable.Range(1, 5)
+                .Select(v => Inland(site.Road, site.Turns, 0, v)), RoadType.Street));
+            var first = Inland(site.Road, site.Turns, -1, 3);
+            var second = Inland(site.Road, site.Turns, -1, 4);
+            int[] shops = { CitySimulation.CellIndex(first.X, first.Z), CitySimulation.CellIndex(second.X, second.Z) };
+            var snapshot = city.CreateSnapshot();
+            var cells = new SortedDictionary<int, CityCell>();
+            for (int i = 0; i < snapshot.cells.Length; i++) cells.Add(snapshot.cellIndices[i], snapshot.cells[i]);
+            foreach (int shop in shops) cells.Add(shop, new CityCell { Type = CellType.Commercial, Level = 1, Height = 4f });
+            snapshot.cellIndices = cells.Keys.ToArray();
+            snapshot.cells = cells.Values.ToArray();
+            snapshot.portYardStock = new[] { new PortYardStock { port = port, imports = 2 } };
+            Assert.True(CitySimulation.TryRestore(snapshot, out var loaded));
+            loaded.Tick();
+
+            Assert.Equal(2, loaded.FreightMissions.PendingCount);
+            var received = new List<int>();
+            while (loaded.FreightMissions.TryDispatch(_ => true, out var order))
+            {
+                Assert.Equal(FreightSource.PortYard, order.Source);
+                Assert.Equal(port, order.Origin);
+                received.Add(order.Destination);
+            }
+            Assert.Equal(shops.OrderBy(x => x), received.OrderBy(x => x));
+        }
+
+        [Fact]
         public void ExportsWaitInTheYardAndEarnIncomeWhenShipped()
         {
             var city = new CitySimulation { Sandbox = true };
@@ -306,9 +340,14 @@ namespace XCity.Tests
 
             loaded.Tick();
             Assert.Equal((0, 8, 32), loaded.PortYardInventory(port));
+            Assert.Equal(0, loaded.FreightMissions.PendingCount);
             Assert.Equal(24, loaded.CargoExports);
             loaded.Tick();
             Assert.Equal((0, 1, 32), loaded.PortYardInventory(port));
+            Assert.True(loaded.FreightMissions.TryDispatch(_ => true, out var order));
+            Assert.True(order.PortExport);
+            Assert.Equal((CitySimulation.CellIndex(maker.X, maker.Z), port), (order.Origin, order.Destination));
+            Assert.False(loaded.FreightMissions.TryDispatch(_ => true, out _));
             Assert.Equal(8, loaded.CargoExports);
         }
 
