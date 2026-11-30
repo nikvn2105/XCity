@@ -215,6 +215,7 @@ namespace XCity
             _helicopters = new HelicopterSystem(_city, CellSize, _vertexColorMat, transform);
             _watercraft = new WatercraftSystem(_city, CellSize, _vertexColorMat, transform);
             _citizens = new CitizenSystem(_city, CellSize, _vertexColorMat, transform);
+            _citizens.SetParkVisitorQuality(_graphicsLevel);
             _vehicles.SignalPedestrians = _citizens;
             SetupUXSystems();
         }
