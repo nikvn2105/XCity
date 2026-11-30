@@ -154,9 +154,9 @@ namespace XCity
                 BuildingModel.Workshop => UiIcon.Construction,
                 BuildingModel.Warehouse => UiIcon.Warehouse,
                 BuildingModel.Factory => UiIcon.Factory,
-                BuildingModel.PolicePost or BuildingModel.PoliceStation => UiIcon.Police,
-                BuildingModel.Clinic or BuildingModel.Hospital => UiIcon.Hospital,
-                BuildingModel.FireStationSmall or BuildingModel.FireStation => UiIcon.Fire,
+                BuildingModel.PolicePost or BuildingModel.PoliceStation or BuildingModel.ProvincialPolice => UiIcon.Police,
+                BuildingModel.Clinic or BuildingModel.Hospital or BuildingModel.ProvincialHospital => UiIcon.Hospital,
+                BuildingModel.FireStationSmall or BuildingModel.FireStation or BuildingModel.ProvincialFireStation => UiIcon.Fire,
                 BuildingModel.ClockTower => UiIcon.Clock,
                 BuildingModel.CityTheatre => UiIcon.Business,
                 BuildingModel.HistoryMuseum => UiIcon.School,
@@ -220,7 +220,10 @@ namespace XCity
                     ModelOption(BuildTool.CivicService, BuildingModel.FireStationSmall),
                     ModelOption(BuildTool.CivicService, BuildingModel.PoliceStation),
                     ModelOption(BuildTool.CivicService, BuildingModel.Hospital),
-                    ModelOption(BuildTool.CivicService, BuildingModel.FireStation)),
+                    ModelOption(BuildTool.CivicService, BuildingModel.FireStation),
+                    ModelOption(BuildTool.CivicService, BuildingModel.ProvincialPolice),
+                    ModelOption(BuildTool.CivicService, BuildingModel.ProvincialHospital),
+                    ModelOption(BuildTool.CivicService, BuildingModel.ProvincialFireStation)),
                 Category(UiText.MarineTransport, UiIcon.Boat, UiTheme.MapTeal,
                     ModelOption(BuildTool.CivicService, BuildingModel.CargoPort),
                     new BuildOption(UiText.PortYard, BuildTool.PortYard),
@@ -420,12 +423,14 @@ namespace XCity
                 glyph.font = UiTheme.IconFont;
                 glyph.resizeTextForBestFit = false;
 
+                bool civicFacility = ServiceCatalog.CivicTier(option.Model) != 0;
+                float titleBottom = civicFacility ? -94f : -80f;
                 Text title = BuildLabel(card.transform, option.Name, UiTheme.SmallSize - 1, new Vector2(0, 1), Vector2.one,
-                    new Vector2(10, -80), new Vector2(-10, -60), TextAnchor.MiddleLeft);
+                    new Vector2(10, titleBottom), new Vector2(-10, -60), TextAnchor.MiddleLeft);
                 title.fontStyle = FontStyle.Bold;
                 string stats = BuildOptionStats(option, category.IsMap);
                 Text details = BuildLabel(card.transform, stats, UiTheme.TinySize - 1, Vector2.zero, Vector2.one,
-                    new Vector2(10, 6), new Vector2(-10, -82), TextAnchor.UpperLeft);
+                    new Vector2(10, 6), new Vector2(-10, titleBottom - 2), TextAnchor.UpperLeft);
                 string lockedStats = option.UnlockPopulation == 0 ? stats :
                     UiText.UnlockAt(option.UnlockPopulation) + "\n" + stats;
                 category.Cards.Add((card, ring, title, details, glyph, icon, stats, lockedStats));
@@ -490,6 +495,9 @@ namespace XCity
             var item = BuildingCatalog.Get(option.Model);
             var park = ParkCatalog.Get(option.Model);
             int radius = ParkCatalog.IsPark(option.Model) ? park.Radius : ServiceCatalog.Get(option.Model).Radius;
+            if (ServiceCatalog.CivicTier(option.Model) != 0)
+                return UiText.Price(item.Cost, false) + " · " + UiText.SchoolDimensions(BuildingCatalog.Footprint(option.Model)) +
+                    "\n" + UiText.Upkeep(BuildingCatalog.ServiceUpkeep(option.Model)) + "\n" + UiText.Radius(radius);
             if (item.Type == CellType.Residential || item.Type == CellType.Commercial)
             {
                 Density density = BuildingCatalog.DensityOf(option.Model);

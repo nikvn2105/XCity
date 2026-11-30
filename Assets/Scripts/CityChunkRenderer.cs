@@ -2002,11 +2002,10 @@ namespace XCity
 
             if (cell.Type == CellType.CivicService)
             {
-                Color32 badge = cell.Model switch
+                Color32 badge = ServiceCatalog.Get(cell.Model).Coverage switch
                 {
-                    BuildingModel.Hospital or BuildingModel.Clinic => CoverageHealth,
-                    BuildingModel.PoliceStation or BuildingModel.PolicePost => CoveragePolice,
-                    BuildingModel.FireStation or BuildingModel.FireStationSmall => CoverageFire,
+                    ServiceCoverage.Police => CoveragePolice,
+                    ServiceCoverage.Fire => CoverageFire,
                     _ => CoverageHealth
                 };
                 return Color32.Lerp(NeutralLot, badge, 0.85f);

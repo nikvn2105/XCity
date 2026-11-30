@@ -12,7 +12,7 @@ namespace XCity
 
     public sealed partial class CitySimulation
     {
-        private const int PortYardSchemaVersion = 46;
+        private const int PortYardSchemaVersion = 47;
         private const int PortYardDemolitionOffset = 3 * GridSize * GridSize;
         internal const int PortYardSize = 3, PortYardCapacity = 32, PortYardCost = 2400;
 

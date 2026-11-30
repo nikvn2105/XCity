@@ -122,6 +122,7 @@ namespace XCity.Tests
             Assert.False(at500.TrySetCell(x, z + 3, CellType.CivicService, BuildingModel.Hospital));
 
             var at2000 = CityWithPeak(2000);
+            Assert.True(at2000.TrySetCell(x, z + 2, CellType.Road));
             Assert.True(at2000.TrySetCell(x, z + 1, CellType.CivicService, BuildingModel.Hospital));
             Assert.True(at2000.TrySetCell(sx, sz, CellType.CivicService, BuildingModel.Harbor));
             Assert.False(at2000.TrySetCell(x, z + 2, CellType.Commercial, BuildingModel.ShoppingMall));
