@@ -77,7 +77,10 @@ namespace XCity
                 ("custom-plaza", parks[2], 23f, 68f, 28f),
                 ("farm-delivery", produce, 29f, 64f, 18f),
                 ("farm-district", farms, 62f, 50f, 180f),
-                ("farm-tractor", farms + new Vector3(-16f, .5f, 7.5f), 15f, 29f, 150f)
+                ("farm-tractor", farms + new Vector3(-16f, .5f, 7.5f), 15f, 29f, 150f),
+                ("park-visitors-afternoon", parks[0], 16f, 57f, 26f),
+                ("plaza-visitors-evening", parks[2], 19f, 57f, 28f),
+                ("plaza-visitors-night", parks[2], 19f, 57f, 28f)
             };
 
             const int width = 1280;
@@ -125,6 +128,15 @@ namespace XCity
                         if (!_vehicles.PreviewFarmTruck(warehouse, market))
                             throw new InvalidOperationException("The produce truck did not move on its published delivery route.");
                         Debug.Log($"XCITY_FARM_TRUCK_MOVED warehouse={warehouse} market={market}");
+                    }
+                    if (shot.Name is "park-visitors-afternoon" or "plaza-visitors-evening" or "plaza-visitors-night")
+                    {
+                        bool quiet = shot.Name == "plaza-visitors-night";
+                        float minutes = quiet ? 120f : shot.Name == "plaza-visitors-evening" ? 1140f : 990f;
+                        int visitors = _citizens.PrewarmParkVisitors(minutes, 19f);
+                        if (quiet ? visitors != 0 : visitors == 0)
+                            throw new InvalidOperationException($"Unexpected park attendance in {shot.Name}: {visitors}.");
+                        Debug.Log($"XCITY_PARK_VISITORS {shot.Name} minute={minutes} count={visitors}");
                     }
                     if (_weatherPreview == WeatherKind.Rain)
                         _weather.SimulateRainPreview(.9f, restart: true);

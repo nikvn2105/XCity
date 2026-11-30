@@ -67,6 +67,13 @@ namespace XCity
             return _all[rng.Next(_all.Length)];
         }
 
+        internal static CitizenTemplate PickLeisure(System.Random rng)
+        {
+            EnsureBuilt();
+            CitizenTemplate[] residents = _byGroup[(int)CitizenGroup.Residential];
+            return residents[rng.Next(residents.Length)];
+        }
+
         private static void EnsureBuilt()
         {
             if (_all != null) return;

@@ -18,6 +18,7 @@
     <Compile Include="../../Assets/Scripts/BuildingStyleCatalog.cs" Link="Display/BuildingStyleCatalog.cs" />
     <Compile Include="../../Assets/Scripts/CityAmbienceMix.cs" Link="Simulation/CityAmbienceMix.cs" />
     <Compile Include="../../Assets/Scripts/WeatherSchedule.cs" Link="Display/WeatherSchedule.cs" />
+    <Compile Include="../../Assets/Scripts/ParkVisitorRules.cs" Link="Display/ParkVisitorRules.cs" />
     <Compile Include="../../Assets/Scripts/StreetActivity.cs" Link="Display/StreetActivity.cs" />
     <Compile Include="../../Assets/Scripts/CitySave.cs" Link="Simulation/CitySave.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.cs" Link="Simulation/CitySimulation.cs" />
