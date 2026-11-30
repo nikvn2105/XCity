@@ -9,7 +9,7 @@ namespace XCity
         private ScrollRect _roadEditScroll;
         private Text _roadEditCount, _roadEditNotice, _roadEditMarkingReason;
         private readonly RectTransform[] _roadEditApproachRows = new RectTransform[4];
-        private RoadEditToggle _roadEditBusBay, _roadEditCrosswalk;
+        private RoadEditToggle _roadEditBusBay, _roadEditCrosswalk, _roadEditWidenSidewalk;
         private readonly Button[] _roadEditMarkings = new Button[3], _roadEditSplits = new Button[3];
         private readonly RoadEditToggle[] _roadEditLeft = new RoadEditToggle[4], _roadEditUTurn = new RoadEditToggle[4];
         private RectTransform _roadEditSignalRow;
@@ -184,6 +184,7 @@ namespace XCity
             _roadEditMarkingReason = AddNote(content);
             _roadEditBusBay = ToggleControl(content, "BusBay", UiText.RoadEditBusBayOn, RoadEditRules.DisableBusBay);
             _roadEditCrosswalk = ToggleControl(content, "Crosswalk", UiText.RoadEditCrosswalk, RoadEditRules.Crosswalk);
+            _roadEditWidenSidewalk = NotedControl(content, "WidenSidewalk", UiText.SidewalkWiden, BeginSidewalkWidening);
             for (int heading = 0; heading < 4; heading++)
             {
                 var row = _roadEditApproachRows[heading] = Row(content, "Approach");
@@ -236,7 +237,10 @@ namespace XCity
                 return label;
             }
 
-            RoadEditToggle ToggleControl(Transform row, string name, string label, int option)
+            RoadEditToggle ToggleControl(Transform row, string name, string label, int option) =>
+                NotedControl(row, name, label, () => ApplyRoadEdit(option, _roadEditOptions[option].Value ^ option));
+
+            static RoadEditToggle NotedControl(Transform row, string name, string label, UnityEngine.Events.UnityAction click)
             {
                 var root = BuildRect(row, name, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
                 var stack = root.gameObject.AddComponent<VerticalLayoutGroup>();
@@ -246,7 +250,7 @@ namespace XCity
                 var width = root.gameObject.AddComponent<LayoutElement>();
                 width.minWidth = UiTheme.MinTouch;
                 width.preferredWidth = UiTheme.MinTouch;
-                var button = Control(root, label, () => ApplyRoadEdit(option, _roadEditOptions[option].Value ^ option));
+                var button = Control(root, label, click);
                 var note = AddNote(root);
                 note.alignment = TextAnchor.UpperCenter;
                 return new RoadEditToggle(root, button, button.GetComponentInChildren<Text>(), note);
@@ -324,6 +328,12 @@ namespace XCity
             var crosswalk = Inspect(RoadEditRules.Crosswalk);
             ShowToggle(_roadEditCrosswalk, crosswalk, UiText.RoadEditCrosswalk, crosswalk.Value != 0);
             _roadEditCrosswalk.Root.gameObject.SetActive(batch || crosswalk.Status == RoadEditStatus.Ready);
+
+            bool canWiden = !batch && current && _city.CanWidenSidewalk(first / GridSize, first % GridSize);
+            _roadEditWidenSidewalk.Root.gameObject.SetActive(batch || canWiden);
+            Paint(_roadEditWidenSidewalk.Button,
+                new RoadEditOptionState(canWiden ? RoadEditStatus.Ready : RoadEditStatus.Unsupported), false);
+            SetRoadEditNote(_roadEditWidenSidewalk.Note, batch ? UiText.SidewalkWidenSingle : "");
 
             for (int heading = 0; heading < 4; heading++)
             {

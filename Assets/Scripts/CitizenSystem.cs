@@ -219,7 +219,7 @@ namespace XCity
                     c.InDir = c.OutDir;
                     c.T -= 1f;
 
-                    if (!_view.Contains(c.Cell.x, c.Cell.y) || !IsRoad(c.Cell.x, c.Cell.y))
+                    if (!_view.Contains(c.Cell.x, c.Cell.y) || !IsWalkTile(c.Cell.x, c.Cell.y))
                     {
                         _citizens.RemoveAt(i);
                         _topologyDirty = true;
@@ -235,7 +235,8 @@ namespace XCity
                     }
                     c.OutDir = c.Route != null ? c.Route[c.RouteStep] : ChooseOutDir(c.Cell.x, c.Cell.y, c.InDir);
                     if (!_city.Roads.CanWalkBetween(c.Cell.x, c.Cell.y, c.OutDir) ||
-                        (c.OutDir == (c.InDir ^ 1) && !_city.Roads.CanPedestrianCross(c.Cell.x, c.Cell.y)))
+                        !_city.Roads.CanWalkTurn(c.Cell.x, c.Cell.y, c.InDir, c.OutDir) ||
+                        (c.OutDir == (c.InDir ^ 1) && !CanReverse(c.Cell, c.OutDir)))
                     {
                         // End the walk at this verge instead of traversing the carriageway.
                         _citizens.RemoveAt(i);
@@ -269,15 +270,15 @@ namespace XCity
                 for (int z = _view.MinZ; z <= _view.MaxZ; z++)
                 {
                     CityCell cell = _city.GetCell(x, z);
-                    if (cell.Type == CellType.Road)
+                    if (cell.Type is CellType.Road or CellType.Sidewalk)
                     {
-                        if (_city.Roads.GetConnections(x, z) != RoadConnections.None)
+                        if (_city.Roads.GetWalkConnections(x, z) != RoadConnections.None)
                         {
                             CitizenGroup group = DetectGroup(x, z, out bool nightlife);
                             var candidate = new CandidateCell { Cell = new Vector2Int(x, z), Group = group };
                             _candidates.Add(candidate);
                             if (nightlife) _nightCandidates.Add(candidate);
-                            if (cell.RoadType == RoadType.Pedestrian)
+                            if (cell.Type == CellType.Sidewalk || cell.RoadType == RoadType.Pedestrian)
                             {
                                 _candidates.Add(candidate);
                                 extra++;
@@ -330,7 +331,7 @@ namespace XCity
             var candidates = WalkCandidates();
             CandidateCell candidate = candidates[_rng.Next(candidates.Count)];
             if (_city.TrafficLightAnchor(candidate.Cell.x, candidate.Cell.y) >= 0) return false;
-            RoadConnections conns = _city.Roads.GetConnections(candidate.Cell.x, candidate.Cell.y);
+            RoadConnections conns = _city.Roads.GetWalkConnections(candidate.Cell.x, candidate.Cell.y);
             int count = 0;
             for (int d = 0; d < 4; d++)
             {
@@ -381,30 +382,34 @@ namespace XCity
             for (int i = _citizens.Count - 1; i >= 0; i--)
             {
                 Citizen c = _citizens[i];
-                if (!_view.Contains(c.Cell.x, c.Cell.y) || !IsRoad(c.Cell.x, c.Cell.y))
+                if (!_view.Contains(c.Cell.x, c.Cell.y) || !IsWalkTile(c.Cell.x, c.Cell.y))
                 {
                     _citizens.RemoveAt(i);
                     _topologyDirty = true;
                     continue;
                 }
 
-                RoadConnections conns = _city.Roads.GetConnections(c.Cell.x, c.Cell.y);
+                RoadConnections conns = _city.Roads.GetWalkConnections(c.Cell.x, c.Cell.y);
                 c.Route = null; // the road network changed, so the planned walk may be cut; stroll instead
-                if (((int)conns & (1 << c.OutDir)) == 0)
+                if (((int)conns & (1 << c.OutDir)) == 0 || !_city.Roads.CanWalkTurn(c.Cell.x, c.Cell.y, c.InDir, c.OutDir))
                     c.OutDir = ChooseOutDir(c.Cell.x, c.Cell.y, c.InDir);
+                if (_city.Roads.CanWalkBetween(c.Cell.x, c.Cell.y, c.OutDir)) continue;
+                _citizens.RemoveAt(i);
+                _topologyDirty = true;
             }
         }
 
         private int ChooseOutDir(int x, int z, int inDir)
         {
-            RoadConnections conns = _city.Roads.GetConnections(x, z);
+            RoadConnections conns = _city.Roads.GetWalkConnections(x, z);
             int reverse = inDir ^ 1;
             int count = 0;
 
             for (int d = 0; d < 4; d++)
             {
                 if (d == reverse) continue;
-                if (((int)conns & (1 << d)) == 0 || !_city.Roads.CanWalkBetween(x, z, d)) continue;
+                if (((int)conns & (1 << d)) == 0 || !_city.Roads.CanWalkBetween(x, z, d) ||
+                    !_city.Roads.CanWalkTurn(x, z, inDir, d)) continue;
 
                 _dirScratch[count++] = d;
                 if (d == inDir)
@@ -449,6 +454,7 @@ namespace XCity
             var cell = citizen.Cell;
             float legacySide = citizen.SideSign * 0.39f;
             return _city.SegmentAt(cell.x, cell.y) != 0 &&
+                !IsSidewalkAt(cell - Dir2D[citizen.InDir]) && !IsSidewalkAt(cell + Dir2D[citizen.OutDir]) &&
                 CurvedRoadMotion.TryCreate(_city, cell, citizen.InDir, citizen.OutDir,
                     CurvedSidewalk(cell, citizen.SideSign), legacySide, legacySide, _cellSize, out motion);
         }
@@ -515,6 +521,7 @@ namespace XCity
             Vector3.Dot(Dir3D[citizen.OutDir], Right3D[citizen.InDir] * citizen.SideSign) < 0f;
 
         private bool IsZebraTurn(Citizen citizen) => citizen.OutDir == (citizen.InDir ^ 1) &&
+            !IsSidewalkAt(citizen.Cell + Dir2D[citizen.OutDir]) &&
             _city.HasCrosswalk(citizen.Cell.x, citizen.Cell.y) &&
             _city.Roads.GetAvenueMedian(citizen.Cell.x, citizen.Cell.y) == RoadConnections.None;
 
@@ -559,8 +566,11 @@ namespace XCity
             float offset = CurvedSidewalk(cell, sideSign) * _cellSize;
             Vector3 center = new Vector3((cell.x + 0.5f) * _cellSize, CurbY, (cell.y + 0.5f) * _cellSize);
 
-            Vector3 sideIn = Right3D[inDir] * offset;
-            Vector3 sideOut = Right3D[outDir] * offset;
+            bool onSidewalk = IsSidewalkAt(cell);
+            bool entersFromSidewalk = IsSidewalkAt(cell - Dir2D[inDir]);
+            bool exitsToSidewalk = IsSidewalkAt(cell + Dir2D[outDir]);
+            Vector3 sideIn = onSidewalk || entersFromSidewalk ? Vector3.zero : Right3D[inDir] * offset;
+            Vector3 sideOut = onSidewalk || exitsToSidewalk ? Vector3.zero : Right3D[outDir] * offset;
             p0 = center - Dir3D[inDir] * half + sideIn;
             p2 = center + Dir3D[outDir] * half + sideOut;
 
@@ -570,8 +580,10 @@ namespace XCity
                 p1 = center + sideIn * 0.4f;
             else
                 p1 = center + sideIn + sideOut;
-            CurvedRoadMotion.MatchNeighbor(_city, cell, inDir, true, CurvedSidewalk(cell, sideSign), _cellSize, ref p0);
-            CurvedRoadMotion.MatchNeighbor(_city, cell, outDir, false, CurvedSidewalk(cell, sideSign), _cellSize, ref p2);
+            if (!onSidewalk && !entersFromSidewalk)
+                CurvedRoadMotion.MatchNeighbor(_city, cell, inDir, true, CurvedSidewalk(cell, sideSign), _cellSize, ref p0);
+            if (!onSidewalk && !exitsToSidewalk)
+                CurvedRoadMotion.MatchNeighbor(_city, cell, outDir, false, CurvedSidewalk(cell, sideSign), _cellSize, ref p2);
 
         }
 
@@ -756,6 +768,13 @@ namespace XCity
             }
             _mesh.bounds = _mapBounds;
         }
+
+        private bool IsSidewalkAt(Vector2Int tile) => _city.Roads.IsSidewalk(tile.x, tile.y);
+
+        private bool IsWalkTile(int x, int z) => IsRoad(x, z) || _city.Roads.IsSidewalk(x, z);
+
+        private bool CanReverse(Vector2Int tile, int direction) => IsSidewalkAt(tile) ||
+            IsSidewalkAt(tile + Dir2D[direction]) || _city.Roads.CanPedestrianCross(tile.x, tile.y);
 
         private bool IsRoad(int x, int z) =>
             x >= 0 && z >= 0 && x < CitySimulation.GridSize && z < CitySimulation.GridSize &&

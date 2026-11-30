@@ -153,6 +153,20 @@ namespace XCity
             if (x < CitySimulation.GridSize - 1) AddChunk(x + 1, z);
             if (z > 0) AddChunk(x, z - 1);
             if (z < CitySimulation.GridSize - 1) AddChunk(x, z + 1);
+            if (!_city.Roads.HasSidewalks) return;
+            MarkAcrossSidewalk(-1, 0);
+            MarkAcrossSidewalk(1, 0);
+            MarkAcrossSidewalk(0, -1);
+            MarkAcrossSidewalk(0, 1);
+
+            void MarkAcrossSidewalk(int dx, int dz)
+            {
+                if (!_city.Roads.IsSidewalk(x + dx, z + dz)) return;
+                int nx = x + 2 * dx, nz = z + 2 * dz;
+                if ((uint)nx >= CitySimulation.GridSize || (uint)nz >= CitySimulation.GridSize) return;
+                int anchor = _city.BuildingAnchorIndex(nx, nz);
+                AddChunk(anchor / CitySimulation.GridSize, anchor % CitySimulation.GridSize);
+            }
         }
 
         private void DirtyLot(BuildingLot lot)

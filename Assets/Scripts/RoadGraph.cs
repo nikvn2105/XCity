@@ -231,13 +231,23 @@ namespace XCity
         {
             var link = (RoadConnections)(1 << direction);
             var median = GetAvenueMedian(x, z);
-            if ((GetConnections(x, z) & link) == 0) return false;
+            if ((GetConnections(x, z) & link) == 0) return ConnectsSidewalk(x, z, link);
             if (link != median) return true;
             var (dx, dz) = Offset(link);
             if (IsPedestrianRoad(x, z))
                 return CanPedestrianCross(x, z) || CanPedestrianCross(x + dx, z + dz);
             return (CanPedestrianCross(x, z) && CanPedestrianCross(x + dx, z + dz)) ||
                 IsJunction(x, z) || IsJunction(x + dx, z + dz);
+        }
+
+        internal bool CanWalkTurn(int x, int z, int arrival, int direction)
+        {
+            if (!HasSidewalks || arrival < 0 || IsSidewalk(x, z) || IsPedestrianRoad(x, z)) return true;
+            var (dx, dz) = Offset((RoadConnections)(1 << direction));
+            if (arrival == (direction ^ 1))
+                return IsSidewalk(x + dx, z + dz) || CanPedestrianCross(x, z);
+            return arrival != direction || !IsSidewalk(x - dx, z - dz) ||
+                !IsSidewalk(x + dx, z + dz) || CanPedestrianCross(x, z);
         }
 
         internal int AvenueMarking(int x, int z, RoadConnections median)
@@ -299,6 +309,61 @@ namespace XCity
             RoadConnections.West => (-1, 0), RoadConnections.East => (1, 0),
             RoadConnections.South => (0, -1), _ => (0, 1)
         };
+
+        private readonly HashSet<int> _sidewalks = new HashSet<int>();
+        internal bool HasSidewalks => _sidewalks.Count != 0;
+        internal bool IsSidewalk(int x, int z) => HasSidewalks &&
+            (uint)x < (uint)_size && (uint)z < (uint)_size && _sidewalks.Contains(x * _size + z);
+
+        internal void SetSidewalk(int x, int z, bool present)
+        {
+            if (present ? _sidewalks.Add(x * _size + z) : _sidewalks.Remove(x * _size + z)) Version++;
+        }
+
+        internal int FrontageRoad(int x, int z, RoadConnections side)
+        {
+            var (dx, dz) = Offset(side);
+            RoadConnections face = Opposite(side);
+            int nx = x + dx, nz = z + dz;
+            if (Allows(nx, nz, face)) return nx * _size + nz;
+            if (!IsSidewalk(nx, nz)) return -1;
+            nx += dx;
+            nz += dz;
+            return Allows(nx, nz, face) && !IsPedestrianRoad(nx, nz) ? nx * _size + nz : -1;
+        }
+
+        internal RoadConnections GetFrontageAccess(int x, int z)
+        {
+            RoadConnections access = GetAccess(x, z);
+            if (!HasSidewalks) return access;
+            for (int d = 0; d < 4; d++)
+            {
+                var side = (RoadConnections)(1 << d);
+                if ((access & side) == 0 && FrontageRoad(x, z, side) >= 0) access |= side;
+            }
+            return access;
+        }
+
+        internal RoadConnections GetWalkConnections(int x, int z)
+        {
+            RoadConnections links = _connections[x, z];
+            if (!HasSidewalks) return links;
+            for (int d = 0; d < 4; d++)
+            {
+                var link = (RoadConnections)(1 << d);
+                if ((links & link) == 0 && ConnectsSidewalk(x, z, link)) links |= link;
+            }
+            return links;
+        }
+
+        private bool ConnectsSidewalk(int x, int z, RoadConnections link)
+        {
+            if (!HasSidewalks) return false;
+            var (dx, dz) = Offset(link);
+            int nx = x + dx, nz = z + dz;
+            bool here = IsSidewalk(x, z), there = IsSidewalk(nx, nz);
+            return (here && (there || Allows(nx, nz, Opposite(link)))) || (there && Allows(x, z, link));
+        }
 
         public bool HasRoadAccess(int x, int z) => GetAccess(x, z) != RoadConnections.None;
 
@@ -366,8 +431,12 @@ namespace XCity
             Func<int, bool> canDrive = null)
         {
             route.Clear();
-            if (_connections[startX, startZ] == RoadConnections.None || _connections[goalX, goalZ] == RoadConnections.None)
+            if ((pedestrian ? GetWalkConnections(startX, startZ) : _connections[startX, startZ]) == RoadConnections.None ||
+                (pedestrian ? GetWalkConnections(goalX, goalZ) : _connections[goalX, goalZ]) == RoadConnections.None)
                 return false;
+            if (pedestrian && HasSidewalks)
+                return FindSidewalkWalkPath(startX * _size + startZ, goalX * _size + goalZ, route,
+                    departures, arrivals, maxCells);
             if (!pedestrian && HasTurnEdits)
                 return FindDirectedPath(startX * _size + startZ, goalX * _size + goalZ, route, departures, arrivals, maxCells, canDrive);
             if (_visited == null)
@@ -391,7 +460,7 @@ namespace XCity
             {
                 int cell = frontier.Dequeue();
                 int x = cell / _size, z = cell % _size;
-                RoadConnections edges = pedestrian ? GetConnections(x, z) : GetVehicleExits(x, z);
+                RoadConnections edges = pedestrian ? GetWalkConnections(x, z) : GetVehicleExits(x, z);
                 if (cell == start) edges &= departures;
                 for (int d = 0; d < 4; d++)
                 {
@@ -414,6 +483,49 @@ namespace XCity
             return true;
 
             int Step(int d) => d == 0 ? -_size : d == 1 ? _size : d == 2 ? -1 : 1;
+        }
+
+        private Dictionary<int, int> _walkParents;
+
+        // A road tile must remember the direction of arrival to enforce crosswalks between two sidewalks.
+        // Keep only visited states, since a visual walking trip searches a small part of the map.
+        private bool FindSidewalkWalkPath(int start, int goal, List<int> route,
+            RoadConnections departures, RoadConnections arrivals, int maxCells)
+        {
+            if (start == goal) return true;
+            _walkParents ??= new Dictionary<int, int>();
+            _walkParents.Clear();
+            _frontier.Clear();
+            _frontier.Enqueue(~start);
+            while (_frontier.Count != 0 && _walkParents.Count < maxCells)
+            {
+                int state = _frontier.Dequeue();
+                bool origin = state < 0;
+                int cell = origin ? ~state : state / 4;
+                int arrival = origin ? -1 : state % 4;
+                int x = cell / _size, z = cell % _size;
+                var exits = GetWalkConnections(x, z);
+                if (origin) exits &= departures;
+                for (int d = 0; d < 4; d++)
+                {
+                    var side = (RoadConnections)(1 << d);
+                    if ((exits & side) == 0 || !CanWalkBetween(x, z, d) || !CanWalkTurn(x, z, arrival, d))
+                        continue;
+                    var (dx, dz) = Offset(side);
+                    int next = cell + dx * _size + dz;
+                    if (next == goal && (arrivals & side) == 0) continue;
+                    int child = next * 4 + d;
+                    if (!_walkParents.TryAdd(child, state)) continue;
+                    if (next == goal)
+                    {
+                        for (int cursor = child; cursor >= 0; cursor = _walkParents[cursor]) route.Add(cursor % 4);
+                        route.Reverse();
+                        return true;
+                    }
+                    _frontier.Enqueue(child);
+                }
+            }
+            return false;
         }
 
         private int[] _directionSeen;
