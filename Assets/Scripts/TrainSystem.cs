@@ -191,7 +191,8 @@ namespace XCity
             Color32 body = kind < 2 ? new Color32(48, 160, 214, 255) :
                 kind == 2 ? new Color32(179, 106, 64, 255) : new Color32(146, 89, 65, 255);
             builder.AddBox(new Vector3(0, 0.20f, 0), new Vector3(0.81f, 0.15f, 1.08f), dark, dark);
-            builder.AddBox(new Vector3(0, 0.49f, 0), new Vector3(0.86f, 0.46f, 1.02f), body, roof);
+            if (kind == 3) IndustrialMeshFactory.AddIsoContainer(builder, new Vector3(0f, 0.55f, 0f), 1.02f, 1, body);
+            else builder.AddBox(new Vector3(0, 0.49f, 0), new Vector3(0.86f, 0.46f, 1.02f), body, roof);
             for (int side = -1; side <= 1; side += 2)
             {
                 for (int wheel = -1; wheel <= 1; wheel += 2)
@@ -204,9 +205,6 @@ namespace XCity
                 builder.AddBox(new Vector3(0, 0.57f, 0.518f), new Vector3(0.63f, 0.17f, 0.03f), glass, glass);
             if (kind == 2)
                 builder.AddBox(new Vector3(0, 0.79f, -0.24f), new Vector3(0.34f, 0.15f, 0.35f), dark, dark);
-            if (kind == 3)
-                for (int i = -1; i <= 1; i++)
-                    builder.AddBox(new Vector3(0, 0.53f, i * 0.26f), new Vector3(0.90f, 0.39f, 0.045f), body, dark);
             builder.ApplyTo(mesh);
             return mesh;
         }

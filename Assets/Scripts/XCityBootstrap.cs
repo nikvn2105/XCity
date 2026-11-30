@@ -31,7 +31,8 @@ namespace XCity
         RailFreightRoute,
         DoubleRail,
         CustomPark,
-        CustomPlaza
+        CustomPlaza,
+        FerryRoute
     }
 
     public partial class XCityBootstrap : MonoBehaviour
@@ -392,6 +393,7 @@ namespace XCity
             SetupBusPanel();
             SetupMetroPanel();
             SetupRailPanel();
+            SetupFerryPanel();
 
             SelectTool(BuildTool.Road);
             RefreshHUD();
@@ -586,7 +588,7 @@ namespace XCity
 
             if (_waitForTouchRelease)
             {
-                if (IsRailRouteTool || _activeTool is BuildTool.Pan or BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.TrafficLight or BuildTool.RoadEdit)
+                if (IsFerryRouteTool || IsRailRouteTool || _activeTool is BuildTool.Pan or BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.TrafficLight or BuildTool.RoadEdit)
                 {
                     // Seamless handoff from two-finger pan+zoom down to one-finger pan without jumping.
                     _waitForTouchRelease = false;
@@ -650,7 +652,7 @@ namespace XCity
                     UpdateBridgePreview(bank);
                 }
             }
-            else if (!IsRailRouteTool && _activeTool is not (BuildTool.Pan or BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.TrafficLight or
+            else if (!IsFerryRouteTool && !IsRailRouteTool && _activeTool is not (BuildTool.Pan or BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.TrafficLight or
                 BuildTool.RoadEdit) && TryGetCell(position, out var cell))
                 AddStrokeSample(cell);
         }
@@ -676,7 +678,7 @@ namespace XCity
             else if (_activeTool == BuildTool.District) SampleDistrictStroke(position);
             else if (_roadEditSweeping) ContinueRoadEditSweep(position);
             else if (UsingCurveRoadTool) UpdateCurvePreview(position);
-            else if (IsRailRouteTool || _activeTool is BuildTool.Pan or BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.TrafficLight or BuildTool.RoadEdit)
+            else if (IsFerryRouteTool || IsRailRouteTool || _activeTool is BuildTool.Pan or BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.TrafficLight or BuildTool.RoadEdit)
             {
                 if (!_panMoved && !IsPanMovement(position)) return;
                 _panMoved = true;
@@ -760,12 +762,13 @@ namespace XCity
                 return;
             }
 
-            if (IsRailRouteTool || _activeTool is BuildTool.BusRoute or BuildTool.MetroRoute)
+            if (IsFerryRouteTool || IsRailRouteTool || _activeTool is BuildTool.BusRoute or BuildTool.MetroRoute)
             {
                 if (_isDragging && !_panMoved && !IsPanMovement(position) && !IsPointerOverUI(position) &&
                     TryGetCell(position, out var stop))
                 {
-                    if (IsRailRouteTool) PickRailStation(stop);
+                    if (IsFerryRouteTool) PickFerryTerminal(stop);
+                    else if (IsRailRouteTool) PickRailStation(stop);
                     else if (_activeTool == BuildTool.MetroRoute) PickMetroStation(stop);
                     else PickBusStop(stop);
                 }
@@ -1319,6 +1322,23 @@ namespace XCity
             Mark(3, right, (bottom + top) * 0.5f, line, top - bottom);
             _lotPreviewMarkers = 4;
 
+            if (CitySimulation.IsMarinePort(_activeBuildingModel))
+            {
+                bool super = _activeBuildingModel == BuildingModel.CargoPort &&
+                    _city.TryPortApproach(anchor.x, anchor.y, _activeBuildingModel, lot.QuarterTurns, true, out _, out _);
+                HarborWater water = _city.PortWater(anchor.x, anchor.y, _activeBuildingModel, lot.QuarterTurns, super);
+                rise = BridgeProfile.WaterSurface - 0.04f;
+                left = water.MinX * CellSize;
+                right = (water.MaxX + 1) * CellSize;
+                bottom = water.MinZ * CellSize;
+                top = (water.MaxZ + 1) * CellSize;
+                Mark(4, (left + right) * 0.5f, bottom, right - left, line);
+                Mark(5, (left + right) * 0.5f, top, right - left, line);
+                Mark(6, left, (bottom + top) * 0.5f, line, top - bottom);
+                Mark(7, right, (bottom + top) * 0.5f, line, top - bottom);
+                _lotPreviewMarkers = 8;
+            }
+
             void Mark(int index, float x, float z, float width, float depth)
             {
                 MeshRenderer marker = _roadMarkers[index];
@@ -1774,6 +1794,17 @@ namespace XCity
                 label += " · " + UiText.FarmWarehouseUsage(_city.GetFarmWarehouseReport(anchor));
             else if (CitySimulation.IsProduceMarket(cell))
                 label += " · " + UiText.ProduceMarketUsage(_city.ProduceMarketReceived(anchor));
+            if (cell.Model == BuildingModel.CargoPort)
+                label += " · " + UiText.PortCargo(_city.GetHarborTrade(anchor)) + " · " +
+                    (_city.PortAcceptsSuperShip(anchor) ? UiText.SuperBerth : UiText.StandardBerth) +
+                    " · " + UiText.PortWaiting(Mathf.Max(_city.GetHarborWaiting(anchor), _city.GetHarborManifest(anchor).Remaining));
+            if (cell.Model == BuildingModel.FerryTerminal)
+            {
+                int routes = 0, passengers = 0;
+                foreach (FerryRoute route in _city.FerryRoutes)
+                    if (route.A == anchor || route.B == anchor) { routes++; passengers += route.Riders; }
+                label += " · " + UiText.FerryTerminalReport(routes, passengers);
+            }
             if (type == CellType.Residential && cell.Level > 0)
                 label += $" · Cấp {cell.Level} · {BuildingCatalog.Residents(cell)} dân · {UiText.Happiness} {_city.GetHappiness(point.x, point.y)}%" +
                     $" · Dịch vụ: {DescribeCoverage(_city.GetCoverage(point.x, point.y))}" +
@@ -1820,6 +1851,17 @@ namespace XCity
             }
             else if (_city.ProducesGarbage(point.x, point.y) && !_city.HasGarbageService(point.x, point.y))
                 label += " · " + UiText.MissingGarbage;
+            if (cell.Model == BuildingModel.CargoPort)
+                label += " · " + UiText.PortCargo(_city.GetHarborTrade(anchor)) + " · " +
+                    (_city.PortAcceptsSuperShip(anchor) ? UiText.SuperBerth : UiText.StandardBerth) +
+                    " · " + UiText.PortWaiting(Mathf.Max(_city.GetHarborWaiting(anchor), _city.GetHarborManifest(anchor).Remaining));
+            if (cell.Model == BuildingModel.FerryTerminal)
+            {
+                int routes = 0, passengers = 0;
+                foreach (FerryRoute route in _city.FerryRoutes)
+                    if (route.A == anchor || route.B == anchor) { routes++; passengers += route.Riders; }
+                label += " · " + UiText.FerryTerminalReport(routes, passengers);
+            }
             if (type == CellType.Residential && cell.Level > 0)
                 label += " · " + UiText.HomeAgesFact(_city.HomeAges(point.x, point.y)) +
                     " · " + UiText.HomeEducationFact(_city.EducationAt(point.x, point.y));
@@ -2008,6 +2050,7 @@ namespace XCity
             RefreshBusPanel();
             RefreshMetroPanel();
             RefreshRailPanel();
+            RefreshFerryPanel();
             UpdateTutorialProgress();
             if (_hudStatusText != null)
             {
@@ -2028,6 +2071,7 @@ namespace XCity
                     BuildTool.Rail => UiText.RailTrackHint,
                     BuildTool.DoubleRail => UiText.DoubleRailHint,
                     BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute => UiText.RailRouteHint,
+                    BuildTool.FerryRoute => UiText.FerryHint,
                     BuildTool.RaiseTerrain or BuildTool.LowerTerrain => UiText.TerraformHint,
                     BuildTool.LevelTerrain => UiText.LevelTerrainHint,
                     // A gas plant gets its name and price appended below, like other catalog buildings.

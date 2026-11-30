@@ -117,6 +117,7 @@ namespace XCity
                 case BuildTool.RoadEdit:
                 case BuildTool.TrafficLight:
                 case BuildTool.BusRoute: return UiIcon.Road;
+                case BuildTool.FerryRoute: return UiIcon.Boat;
                 case BuildTool.MetroRoute: return UiIcon.Layers;
                 case BuildTool.Rail:
                 case BuildTool.DoubleRail:
@@ -210,8 +211,12 @@ namespace XCity
                     ModelOption(BuildTool.CivicService, BuildingModel.FireStationSmall),
                     ModelOption(BuildTool.CivicService, BuildingModel.PoliceStation),
                     ModelOption(BuildTool.CivicService, BuildingModel.Hospital),
-                    ModelOption(BuildTool.CivicService, BuildingModel.FireStation),
-                    ModelOption(BuildTool.CivicService, BuildingModel.Harbor)),
+                    ModelOption(BuildTool.CivicService, BuildingModel.FireStation)),
+                Category(UiText.MarineTransport, UiIcon.Boat, UiTheme.MapTeal,
+                    ModelOption(BuildTool.CivicService, BuildingModel.CargoPort),
+                    ModelOption(BuildTool.CivicService, BuildingModel.FerryTerminal),
+                    ModelOption(BuildTool.CivicService, BuildingModel.Marina),
+                    new BuildOption(UiText.FerryRoute, BuildTool.FerryRoute)),
                 Category(UiText.Parks, UiIcon.Park, UiTheme.Residential,
                     new BuildOption(UiText.CustomNeighborhoodPark, BuildTool.CustomPark, BuildingModel.SmallPark),
                     new BuildOption(UiText.CustomPlaza, BuildTool.CustomPlaza, BuildingModel.Plaza),
@@ -594,6 +599,7 @@ namespace XCity
             if (tool != BuildTool.BusRoute) ClearBusDraft();
             if (tool != BuildTool.MetroRoute) ClearMetroDraft();
             if (tool != _activeTool) ClearRailDraft();
+            if (tool != _activeTool) ClearFerryDraft();
             if (tool != BuildTool.Pan) ClearFollow();
             if (tool == BuildTool.Pan) _activeBuildingModel = BuildingModel.Default;
             else if (BuildingCatalog.UnlockPopulation(_activeBuildingModel) > _city.PeakPopulation)

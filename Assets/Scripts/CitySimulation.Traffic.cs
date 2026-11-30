@@ -167,6 +167,8 @@ namespace XCity
             internal readonly Dictionary<int, CargoRoad> CargoRoads = new Dictionary<int, CargoRoad>();
             internal TrafficFlowSnapshot Inspection;
             internal int CargoExports;
+            internal readonly Dictionary<int, int> HarborWaiting = new Dictionary<int, int>();
+            internal readonly Dictionary<int, HarborTrade> HarborTrades = new Dictionary<int, HarborTrade>();
             internal int FilledJobs;
 
             internal void Clear()
@@ -183,6 +185,8 @@ namespace XCity
                 RailDeliveries.Clear();
                 Array.Clear(CargoStatus, 0, CargoStatus.Length);
                 CargoRoads.Clear();
+                HarborTrades.Clear();
+                HarborWaiting.Clear();
                 Inspection = null;
                 CargoExports = 0;
                 FilledJobs = 0;
@@ -233,6 +237,8 @@ namespace XCity
             private readonly List<(int Road, int Cost)> _frontier = new List<(int, int)>();
             private TrafficResult _result;
             private HashSet<int>.Enumerator _roads;
+            private SortedSet<int>.Enumerator _portsToCollect;
+            private bool _marinePortsCopied;
             private int _consumer, _source, _workers, _workerCount, _jobsLeft, _jobCount, _lot, _pass, _search, _loadedRoad;
             private bool _distributing;
             private int _zoneLotCount, _zoneLotTrips, _zoneLotCommute;
@@ -297,6 +303,8 @@ namespace XCity
                 _zoneLotCount = _zoneLotTrips = _zoneLotCommute = 0;
                 _distributing = false;
                 _roadsCopied = false;
+                _marinePortsCopied = _city._marinePorts.Count == 0;
+                _portsToCollect = _city._marinePorts.GetEnumerator();
                 _roads = _city._utilityRoads.GetEnumerator();
                 PrepareTransitCatchments();
                 ResetCargo();
@@ -312,6 +320,21 @@ namespace XCity
                     budget--;
                 }
                 if (_consumer != _city._orderedConsumers.Count) return false;
+                while (!_marinePortsCopied && budget > 0)
+                {
+                    if (!_portsToCollect.MoveNext())
+                    {
+                        _marinePortsCopied = true;
+                        break;
+                    }
+                    int port = _portsToCollect.Current;
+                    int x = port / GridSize, z = port % GridSize;
+                    CityCell cell = _city._cells[x, z];
+                    if (cell.Model == BuildingModel.CargoPort)
+                        CollectCargo(port, cell, _city.BuildingAccessRoad(x, z));
+                    budget--;
+                }
+                if (!_marinePortsCopied) return false;
                 if (!HasCommuters && !HasActiveTransit && !HasCargo) return true;
                 while (!_roadsCopied && budget > 0)
                 {

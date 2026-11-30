@@ -105,3 +105,40 @@ Giữ mức tăng sức chứa 25%. Tải ở nhóm giao lộ giảm khoảng 20
 - Sau 19:00, xe con đi hết chuyến rồi tìm chỗ đỗ trong phạm vi 8 ô theo khoảng cách Manhattan từ một nhà đã phát triển gần điểm xuất phát hoặc điểm cuối. Xe ưu tiên bãi đỗ có chỗ trống và có đường tới, sau đó mới chọn lề đường. Một bãi 2×2 có 16 chỗ. Một ô đường thẳng có tối đa hai xe mỗi chiều. Lề bị loại khi ở đại lộ, phố đi bộ, vịnh xe buýt, vạch qua đường, giao lộ, cầu hoặc đường cong.
 - Xe đỗ ban đêm được gộp theo chunk, với tổng giới hạn hiển thị khoảng 400 xe. Chunk bãi và lề được dựng lại khi có lượt vào, lượt ra hoặc khi địa hình và chỗ đỗ thay đổi. Từ 05:00 đến 09:00 xe có các đợt rời chỗ cách nhau 15 phút game. Trong mỗi đợt, các xe trong tầm nhìn nhập làn lần lượt khi đường trống. Trong ngày, lượng xe đỗ trước khu thương mại và văn phòng phản ánh tỷ lệ lấp việc. Mục **Xe đỗ ban đêm** trong Cài đặt mặc định bật và tự tắt khi chọn đồ họa **Thấp**.
 - Khoảng 22:30, xe buýt ở tuyến có depot thật đi hết vòng rồi về đỗ trong nhà xe có đèn. Xe của tuyến dùng depot ảo kết thúc ở trạm cuối. Từ 05:00, xe rời depot hoặc xuất hiện lại cách nhau khoảng 2,5 giây ở tốc độ 1×. Những thay đổi trên chỉ áp dụng cho hình ảnh. Giao thông 5a, khách đi xe, giá vé và chi phí vẫn tính theo mức trung bình cả ngày.
+
+## Cảng hàng hóa, bến phà và bến du thuyền
+
+Các công trình mới nằm trong nhóm **Đường thủy**. Chạm một góc lô sát biển.
+Game thử các hướng để cầu cảng quay ra biển và tìm lối xe ở mép đối diện.
+Khung xem trước hiển thị cả lô đất lẫn mặt nước. Cầu mới phải tránh vùng cập bến.
+
+| Công trình | Lô đất | Vùng nước cập bến | Giá xây | Phí mỗi lượt |
+|---|---:|---:|---:|---:|
+| Cảng hàng hóa | 4×3, gồm bãi container 3×3 và dải cổng 1×3 | 6×3 thường, 9×3 siêu container | 4.600 | 48 |
+| Bến phà | 3×2 | 4×2 | 1.650 | 12 |
+| Bến du thuyền | 2×2 | 3×2 | 950 | 6 |
+
+Cảng hàng hóa mở ở 2.000 dân. Tàu container 5×1,5 ô chở tối đa **8 đơn vị/chuyến**.
+Tàu siêu container 7×2 ô chở tối đa **16 đơn vị/chuyến** và cần cầu bến 9×3
+cùng đoạn luồng thẳng chạy dọc cầu bến. Tàu lùi ra theo hướng vừa cập bến.
+Một cảng xử lý tối đa **24 đơn vị/lượt**, tính chung hàng nhập và hàng xuất.
+Tuyến tàu hàng đường sắt vận chuyển tối đa **12 đơn vị/lượt**. Xe tải đi giữa
+cảng và các ô sản xuất hoặc tiêu thụ bằng mạng đường hiện tại. Khi hai tàu lớn
+cùng có đủ hàng, lượt đầu xử lý 16 + 8 đơn vị. 8 đơn vị còn lại được ghi vào
+chuyến đang chờ và được tính trước khi xếp chuyến tiếp theo. Bảng thông tin cảng
+hiện lượng nhập, xuất, hàng chờ và khả năng đón tàu siêu container.
+
+Trong **Tuyến phà**, chạm hai bến có đường nối rồi xác nhận. Game tìm luồng biển
+giữa hai bến và kiểm tra khoảng không khi đi dưới cầu. Tuyến tạm ngừng nếu mất
+đường vào bến hoặc luồng nước bị chặn. Mỗi lượt tuyến chở tối đa 60 khách,
+ước tính từ số dân và chỗ làm trong bán kính 6 ô quanh hai bến. Vé 1/khách và
+phí vận hành 10/tuyến/lượt được ghi trong ngân sách. Nhu cầu phà hiện được tính theo
+vùng quanh bến, trong khi bộ phân tuyến xe đường bộ tiếp tục tính theo mạng đường riêng.
+
+Bến du thuyền có cầu nổi và chỗ cập cho du thuyền. Sáu nhóm tàu có hai mẫu mesh
+dựng bằng code cho mỗi nhóm. Tàu kéo hỗ trợ tàu hàng dọc cầu cảng và cần cẩu
+chuyển container trong lúc tàu neo. Bãi container, tàu hàng và toa hàng dùng
+chung mô-đun hình học container.
+
+Save schema 39 lưu tuyến phà và phần chuyến hàng chưa xử lý. Cảng 1×1 trong
+save cũ giữ luật vận chuyển hiện có.

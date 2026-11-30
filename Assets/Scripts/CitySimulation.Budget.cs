@@ -25,14 +25,14 @@ namespace XCity
         public int Roads, Power, Education, Health, Police, Fire, Garbage, Other, Admin, Loan;
         public int BusFares, BusOperations, CargoExportIncome, FarmIncome;
         public int MetroFares, MetroOperations;
-        public int RailFares, RailOperations;
+        public int RailFares, RailOperations, FerryFares, FerryOperations;
         /// <summary>Recycling fees. TaxIncentiveLoss is informational: tax not collected because of incentives.</summary>
         public int Policies, TaxIncentiveLoss;
 
         public int TaxIncome => ResidentialTax + CommercialTax + IndustrialTax;
-        public int Income => TaxIncome + BusFares + MetroFares + RailFares + CargoExportIncome + FarmIncome;
+        public int Income => TaxIncome + BusFares + MetroFares + RailFares + FerryFares + CargoExportIncome + FarmIncome;
         public int Spending => Roads + Power + Education + Health + Police + Fire + Garbage + Other + Admin + Loan +
-            BusOperations + MetroOperations + RailOperations + Policies;
+            BusOperations + MetroOperations + RailOperations + FerryOperations + Policies;
     }
 
     // Tax rates per zone and funding per service. 10% tax and 100% funding reproduce the old fixed economy.

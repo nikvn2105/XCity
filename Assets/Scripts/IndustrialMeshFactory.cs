@@ -577,7 +577,7 @@ namespace XCity
             }
         }
 
-        private static void AddIsoContainer(MeshBuilder b, Vector3 center, float length, int quarterTurn, Color32 color)
+        internal static void AddIsoContainer(MeshBuilder b, Vector3 center, float length, int quarterTurn, Color32 color)
         {
             float w = quarterTurn == 0 ? length : 0.58f;
             float d = quarterTurn == 0 ? 0.58f : length;

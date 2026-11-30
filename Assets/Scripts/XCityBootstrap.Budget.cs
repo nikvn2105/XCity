@@ -12,7 +12,7 @@ namespace XCity
 
         private GameObject _budgetPanel;
         private Text _budgetSummary;
-        private Text _busFareIncome, _metroFareIncome, _railFareIncome;
+        private Text _busFareIncome, _metroFareIncome, _railFareIncome, _ferryFareIncome;
         private Text _cargoExportIncome, _farmIncome, _taxIncentiveLoss;
         private RectTransform _budgetAccounts;
         private Button _budgetTab, _policyTab;
@@ -39,6 +39,7 @@ namespace XCity
             }
             RefreshMetroPanel();
             RefreshRailPanel();
+            RefreshFerryPanel();
         }
 
         private void BuildBudgetPanel()
@@ -85,6 +86,7 @@ namespace XCity
             _busFareIncome = AddBudgetRow(income, UiText.BusFares, UiTheme.MapTeal, null, null, out _);
             _metroFareIncome = AddBudgetRow(income, UiText.MetroFares, UiTheme.Education, null, null, out _);
             _railFareIncome = AddBudgetRow(income, UiText.RailFares, UiTheme.MapTeal, null, null, out _);
+            _ferryFareIncome = AddBudgetRow(income, UiText.FerryFares, UiTheme.MapTeal, null, null, out _);
             _farmIncome = AddBudgetRow(income, UiText.FarmIncome, UiTheme.Residential, null, null, out _);
             _cargoExportIncome = AddBudgetRow(income, UiText.CargoExportIncome, UiTheme.Industrial, null, null, out _);
 
@@ -99,7 +101,7 @@ namespace XCity
             {
                 UiTheme.RoadGray, UiTheme.Utilities, UiTheme.Education, UiTheme.Services,
                 UiTheme.Commercial, UiTheme.Demolish, UiTheme.Residential, UiTheme.TextMuted, UiTheme.Gold, UiTheme.TextMuted,
-                UiTheme.MapTeal, UiTheme.Education, UiTheme.MapTeal, UiTheme.Education
+                UiTheme.MapTeal, UiTheme.Education, UiTheme.MapTeal, UiTheme.MapTeal, UiTheme.Education
             };
             for (int i = 0; i < _spendingTexts.Length; i++)
             {
@@ -266,12 +268,13 @@ namespace XCity
             _busFareIncome.text = $"${budget.BusFares:N0}";
             _metroFareIncome.text = $"${budget.MetroFares:N0}";
             _railFareIncome.text = $"${budget.RailFares:N0}";
+            _ferryFareIncome.text = $"${budget.FerryFares:N0}";
             _farmIncome.text = $"${budget.FarmIncome:N0}";
             _cargoExportIncome.text = $"${budget.CargoExportIncome:N0}";
             _taxIncentiveLoss.text = $"{UiText.TaxIncentive} −${budget.TaxIncentiveLoss:N0}";
             Span<int> lines = stackalloc int[] { budget.Roads, budget.Power, budget.Education, budget.Health, budget.Police, budget.Fire,
                 budget.Garbage, budget.Other, budget.Admin, budget.Loan, budget.BusOperations, budget.MetroOperations,
-                budget.RailOperations, budget.Policies };
+                budget.RailOperations, budget.FerryOperations, budget.Policies };
             for (int i = 0; i < lines.Length; i++)
                 _spendingTexts[i].text = $"${lines[i]:N0}";
 
