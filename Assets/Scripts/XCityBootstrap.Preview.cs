@@ -82,7 +82,8 @@ namespace XCity
                 ("plaza-visitors-evening", parks[2], 19f, 57f, 28f),
                 ("plaza-visitors-night", parks[2], 19f, 57f, 28f),
                 ("farm-delivery-overlay", produce + Vector3.right * 3f, 31f, 62f, 18f),
-                ("farm-delivery-disconnected", produce + Vector3.right * 3f, 31f, 62f, 18f)
+                ("farm-delivery-disconnected", produce + Vector3.right * 3f, 31f, 62f, 18f),
+                ("batch-road-edit", produce - Vector3.right * (4.5f * CellSize) - Vector3.forward * CellSize, 35f, 60f, 18f)
             };
 
             const int width = 1280;
@@ -151,6 +152,8 @@ namespace XCity
                         bool disconnected = shot.Name == "farm-delivery-disconnected";
                         RenderFarmDeliveryInspectorPreview(warehouse, market, disconnected);
                     }
+                    else if (shot.Name == "batch-road-edit")
+                        RenderBatchRoadEditPreview(warehouse);
                     else _cam.Render();
                     RenderTexture.active = rt;
                     tex.ReadPixels(new Rect(0, 0, width, height), 0, 0);
@@ -174,6 +177,80 @@ namespace XCity
             Application.Quit();
             yield break;
         }
+        private void RenderBatchRoadEditPreview(int warehouse)
+        {
+            int startX = warehouse / GridSize - 5, z = warehouse % GridSize - 1;
+            for (int i = 0; i < 6; i++)
+                if (!_city.TrySetRoadMarking(startX + i, z, i < 4 ? RoadEditRules.Dashed : RoadEditRules.Solid))
+                    throw new InvalidOperationException("Cannot set the mixed markings for the road edit preview.");
+
+            var canvas = _safeAreaRoot.GetComponentInParent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceCamera;
+            canvas.worldCamera = _cam;
+            canvas.planeDistance = 1f;
+            try
+            {
+                SelectTool(BuildTool.RoadEdit);
+                // This capture runs in one frame, so finish hiding the previous shot's sliding panel.
+                if (!_infoOpen) _infoPanel.gameObject.SetActive(false);
+                Canvas.ForceUpdateCanvases();
+                Vector2 first = _cam.WorldToScreenPoint(RoutePoint(CitySimulation.CellIndex(startX, z)));
+                Vector2 last = _cam.WorldToScreenPoint(RoutePoint(CitySimulation.CellIndex(startX + 5, z)));
+                BeginGesture(first);
+                EndGesture(first);
+                if (_roadEditSelection.Targets.Count != 1 || !_roadEditMarkings[1].interactable)
+                    throw new InvalidOperationException("Tapping a road did not open single-tile editing.");
+                BeginGesture(first);
+                ContinueGesture(Vector2.Lerp(first, last, .5f));
+                if (_roadEditStroke.Targets.Count <= 1 || !_roadEditHighlightRenderer.enabled)
+                    throw new InvalidOperationException("The drag did not highlight its intermediate cells.");
+                ContinueGesture(last);
+                EndGesture(last);
+
+                if (_roadEditSelection.Targets.Count != 6 || _roadEditMarkings[1].interactable ||
+                    !_roadEditMarkingReason.gameObject.activeSelf || !_roadEditCrosswalk.Button.interactable)
+                    throw new InvalidOperationException("The road edit panel did not lock only the mixed marking.");
+
+                var target = _camTarget;
+                float distance = _camDistance;
+                var touch1 = new Touch { position = first };
+                var touch2 = new Touch { position = first + Vector2.right * 60f };
+                CancelGesture();
+                BeginTwoFingerGesture(touch1, touch2);
+                touch2.position += Vector2.right * 20f;
+                ContinueTwoFingerGesture(touch1, touch2);
+                if (Mathf.Abs(distance - _camDistance) < .1f || _roadEditSelection.Targets.Count != 6)
+                    throw new InvalidOperationException("Pinch zoom did not preserve the road selection.");
+                _camTarget = target;
+                _camDistance = distance;
+                StopCameraInertia();
+                UpdateCameraTransform();
+
+                RefreshSceneDetail(int.MaxValue);
+                Canvas.ForceUpdateCanvases();
+                var busBayButton = (RectTransform)_roadEditBusBay.Button.transform;
+                var busBayNote = _roadEditBusBay.Note.rectTransform;
+                if (_roadEditBusBay.Button.interactable || _roadEditBusBay.Button.image.color != UiTheme.ButtonLocked ||
+                    !busBayNote.gameObject.activeSelf || _roadEditBusBay.Note.fontSize >= _roadEditBusBay.Label.fontSize ||
+                    _roadEditBusBay.Root.InverseTransformPoint(busBayNote.position).y >=
+                    _roadEditBusBay.Root.InverseTransformPoint(busBayButton.position).y)
+                    throw new InvalidOperationException("The locked bus bay must show its smaller note below the button.");
+                var crosswalk = (RectTransform)_roadEditCrosswalk.Button.transform;
+                var crosswalkCenter = crosswalk.TransformPoint(crosswalk.rect.center);
+                Vector3 viewportPoint = _roadEditScroll.viewport.InverseTransformPoint(crosswalkCenter);
+                if (!_roadEditScroll.viewport.rect.Contains((Vector2)viewportPoint))
+                    Debug.LogWarning($"XCITY_ROAD_EDIT_VIEWPORT crosswalk={viewportPoint} viewport={_roadEditScroll.viewport.rect}");
+                _cam.Render();
+                Debug.Log("XCITY_BATCH_ROAD_EDIT tap drag pinch selected=6 marking=mixed crosswalk=enabled");
+            }
+            finally
+            {
+                CloseRoadEdit();
+                canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+                canvas.worldCamera = null;
+            }
+        }
+
         private void RenderFarmDeliveryInspectorPreview(int warehouse, int market, bool disconnected)
         {
             var canvas = _safeAreaRoot.GetComponentInParent<Canvas>();

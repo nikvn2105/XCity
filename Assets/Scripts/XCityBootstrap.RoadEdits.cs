@@ -6,113 +6,259 @@ namespace XCity
     public partial class XCityBootstrap
     {
         private RectTransform _roadEditPanel;
-        private Vector2Int _roadEditCell;
+        private ScrollRect _roadEditScroll;
+        private Text _roadEditCount, _roadEditNotice, _roadEditMarkingReason;
         private readonly RectTransform[] _roadEditApproachRows = new RectTransform[4];
-        private Button _roadEditBusBay;
-        private Text _roadEditBusBayLabel;
-        private int _roadEditBusStopVersion = -1;
+        private RoadEditToggle _roadEditBusBay, _roadEditCrosswalk;
         private readonly Button[] _roadEditMarkings = new Button[3], _roadEditSplits = new Button[3];
-        private readonly Button[] _roadEditLeft = new Button[4], _roadEditUTurn = new Button[4];
-        private Button _roadEditCrosswalk;
+        private readonly RoadEditToggle[] _roadEditLeft = new RoadEditToggle[4], _roadEditUTurn = new RoadEditToggle[4];
         private RectTransform _roadEditSignalRow;
+        private Text _roadEditSignalReason;
         private CitySimulation _roadEditCity;
-        private int _roadEditVersion, _shownRoadSplit;
+        private int _roadEditVersion = -1, _roadEditBusStopVersion, _roadEditLightVersion, _shownRoadSplit;
+        private readonly RoadEditOptionState[] _roadEditOptions = new RoadEditOptionState[RoadEditRules.DisableBusBay + 1];
+        private RoadEditSelection _roadEditSelection = new RoadEditSelection(), _roadEditStroke = new RoadEditSelection();
+        private bool _roadEditSweeping;
+        private int _roadEditHighlightTopology = -1, _roadEditHighlightTerrain = -1;
+        private Mesh _roadEditHighlight;
+        private MeshRenderer _roadEditHighlightRenderer;
+        private readonly MeshBuilder _roadEditHighlightBuilder = new MeshBuilder();
 
-        private void OpenRoadEdit(Vector2Int cell)
+        private readonly struct RoadEditToggle
         {
-            var tile = _city.GetCell(cell.x, cell.y);
-            if (tile.Type != CellType.Road)
+            internal readonly RectTransform Root;
+            internal readonly Button Button;
+            internal readonly Text Label, Note;
+
+            internal RoadEditToggle(RectTransform root, Button button, Text label, Text note)
             {
-                CloseRoadEdit();
-                ShowToast(UiText.RoadEditUnsupported, UiTheme.Warning, UiIcon.Road);
-                return;
+                Root = root;
+                Button = button;
+                Label = label;
+                Note = note;
             }
+        }
+
+        private bool BeginRoadEditSweep(Vector2 pointer)
+        {
+            if (!TryGetCell(pointer, out var cell) || _city.GetCell(cell.x, cell.y).Type != CellType.Road) return false;
+            _roadEditStroke.Clear();
+            _roadEditStroke.Visit(_city, CitySimulation.CellIndex(cell.x, cell.y));
+            _roadEditSweeping = true;
+            if (_roadEditPanel != null) _roadEditPanel.gameObject.SetActive(false);
+            DrawRoadEditSelection(_roadEditStroke);
+            return true;
+        }
+
+        private void ContinueRoadEditSweep(Vector2 pointer)
+        {
+            int before = _roadEditStroke.Targets.Count;
+            float step = Mathf.Max(2f, Screen.height * (5f / 720f));
+            int samples = Mathf.Clamp(Mathf.CeilToInt(Vector2.Distance(pointer, _lastPointerPos) / step), 1, 128);
+            for (int i = 1; i <= samples; i++)
+            {
+                Vector2 sample = Vector2.Lerp(_lastPointerPos, pointer, i / (float)samples);
+                _roadEditStroke.Visit(_city, TryGetCell(sample, out var cell) ? CitySimulation.CellIndex(cell.x, cell.y) : -1);
+            }
+            if (before != _roadEditStroke.Targets.Count) DrawRoadEditSelection(_roadEditStroke);
+        }
+
+        private void EndRoadEditSweep()
+        {
+            _roadEditSweeping = false;
+            (_roadEditSelection, _roadEditStroke) = (_roadEditStroke, _roadEditSelection);
+            _roadEditStroke.Clear();
             if (_roadEditPanel == null) CreateRoadEditPanel();
             _roadEditCity = _city;
-            _roadEditCell = cell;
             _roadEditVersion = -1;
             _roadEditPanel.gameObject.SetActive(true);
             RefreshRoadEdit();
+            _roadEditScroll.StopMovement();
+            _roadEditScroll.content.anchoredPosition = Vector2.zero;
+        }
+
+        private void CancelRoadEditSweep()
+        {
+            if (!_roadEditSweeping) return;
+            _roadEditSweeping = false;
+            _roadEditStroke.Clear();
+            if (_roadEditCity == _city) _roadEditPanel.gameObject.SetActive(true);
+            DrawRoadEditSelection(_roadEditSelection);
         }
 
         private void CloseRoadEdit()
         {
+            _roadEditSweeping = false;
+            _roadEditStroke.Clear();
+            _roadEditSelection.Clear();
             if (_roadEditPanel != null) _roadEditPanel.gameObject.SetActive(false);
+            if (_roadEditHighlightRenderer != null) _roadEditHighlightRenderer.enabled = false;
             _roadEditCity = null;
+        }
+
+        private void DrawRoadEditSelection(RoadEditSelection selection)
+        {
+            _roadEditHighlightTerrain = _city.TerrainVersion;
+            _roadEditHighlightTopology = _city.Roads.TopologyVersion;
+            if (selection.Targets.Count == 0)
+            {
+                if (_roadEditHighlightRenderer != null) _roadEditHighlightRenderer.enabled = false;
+                return;
+            }
+
+            if (_roadEditHighlight == null)
+            {
+                var go = new GameObject("RoadEditSelection");
+                go.transform.SetParent(transform, false);
+                _roadEditHighlight = new Mesh { name = "RoadEditSelection" };
+                _roadEditHighlight.MarkDynamic();
+                go.AddComponent<MeshFilter>().sharedMesh = _roadEditHighlight;
+                _roadEditHighlightRenderer = go.AddComponent<MeshRenderer>();
+                _roadEditHighlightRenderer.sharedMaterial = BusPreviewMaterial();
+                _roadEditHighlightRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+
+            _roadEditHighlightBuilder.Clear();
+            Color32 color = UiTheme.MapTeal;
+            foreach (var target in selection.Targets)
+            {
+                int x = target.Index / GridSize, z = target.Index % GridSize;
+                if (_city.GetCell(x, z).Type != CellType.Road) continue;
+                var tile = new Vector2Int(x, z);
+                _roadEditHighlightBuilder.AddQuad(Corner(.11f, .11f), Corner(.11f, .89f),
+                    Corner(.89f, .89f), Corner(.89f, .11f), Vector3.up, color);
+
+                Vector3 Corner(float u, float v)
+                {
+                    var point = new Vector3((x + u) * CellSize, .32f, (z + v) * CellSize);
+                    var tangent = Vector3.forward;
+                    CityChunkRenderer.ApplyRoadGrade(_city, tile, CellSize, ref point, ref tangent);
+                    return point;
+                }
+            }
+            _roadEditHighlightBuilder.ApplyTo(_roadEditHighlight);
+            _roadEditHighlightRenderer.enabled = true;
         }
 
         private void CreateRoadEditPanel()
         {
-            _roadEditPanel = BuildRect(_safeAreaRoot, "RoadEdit", new Vector2(1f, 0.5f), new Vector2(1f, 0.5f),
-                new Vector2(-352f, -208f), new Vector2(-12f, 208f));
+            _roadEditPanel = BuildRect(_safeAreaRoot, "RoadEdit", new Vector2(1f, 0f), Vector2.one,
+                new Vector2(-372f, 100f), new Vector2(-12f, -82f));
             _roadEditPanel.SetAsLastSibling();
             var image = _roadEditPanel.gameObject.AddComponent<Image>();
             image.color = UiTheme.PanelSolid;
             UiTheme.Float(image);
 
-            var layout = _roadEditPanel.gameObject.AddComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(12, 12, 10, 10);
-            layout.spacing = 4f;
-            layout.childControlWidth = true;
-            layout.childControlHeight = true;
-            layout.childForceExpandWidth = true;
-            layout.childForceExpandHeight = false;
-            layout.childAlignment = TextAnchor.UpperCenter;
-
-            var header = Row("Header");
+            var header = Row(_roadEditPanel, "Header");
+            PlaceHeader(header, -10f);
             AddLabel(header, UiText.RoadEdit, UiTheme.BodySize);
             Control(header, UiText.Close, CloseRoadEdit);
-            var markings = Row("Markings");
-            _roadEditMarkings[0] = Control(markings, UiText.RoadEditAuto, () => ChooseMarking(0));
-            _roadEditMarkings[1] = Control(markings, UiText.RoadEditSolid, () => ChooseMarking(RoadEditRules.Solid));
-            _roadEditMarkings[2] = Control(markings, UiText.RoadEditDashed, () => ChooseMarking(RoadEditRules.Dashed));
-            _roadEditBusBay = Control(Row("BusBay"), UiText.RoadEditBusBayOn, () => ToggleRoadEdit(RoadEditRules.DisableBusBay));
-            _roadEditBusBayLabel = _roadEditBusBay.GetComponentInChildren<Text>();
-            _roadEditCrosswalk = Control(Row("Crosswalk"), UiText.RoadEditCrosswalk, () => ToggleRoadEdit(RoadEditRules.Crosswalk));
+            var selection = Row(_roadEditPanel, "Selection");
+            PlaceHeader(selection, -10f - UiTheme.MinTouch - 4f);
+            _roadEditCount = AddLabel(selection, "", UiTheme.SmallSize);
+            Control(selection, UiText.RoadEditClear, CloseRoadEdit);
+            float noteTop = -10f - 2 * (UiTheme.MinTouch + 4f);
+            _roadEditNotice = AddNote(_roadEditPanel);
+            var notice = _roadEditNotice.rectTransform;
+            notice.anchorMin = new Vector2(0, 1);
+            notice.anchorMax = Vector2.one;
+            notice.offsetMin = new Vector2(12f, noteTop - 22f);
+            notice.offsetMax = new Vector2(-12f, noteTop);
+
+            var viewport = BuildRect(_roadEditPanel, "RoadEditViewport", Vector2.zero, Vector2.one,
+                new Vector2(12f, 10f), new Vector2(-12f, noteTop - 24f));
+            viewport.gameObject.AddComponent<RectMask2D>();
+            viewport.gameObject.AddComponent<Image>().color = Color.clear;
+            _roadEditScroll = viewport.gameObject.AddComponent<ScrollRect>();
+            _roadEditScroll.viewport = viewport;
+            _roadEditScroll.horizontal = false;
+            _roadEditScroll.movementType = ScrollRect.MovementType.Clamped;
+            var content = CreateInspectorContent(viewport, "RoadEditOptions");
+            _roadEditScroll.content = content;
+
+            AddLabel(content, UiText.RoadEditMarking, UiTheme.SmallSize);
+            var markings = Row(content, "Markings");
+            _roadEditMarkings[0] = Control(markings, UiText.RoadEditAuto, () => ApplyRoadEdit(RoadEditRules.MarkingMask, 0));
+            _roadEditMarkings[1] = Control(markings, UiText.RoadEditSolid, () => ApplyRoadEdit(RoadEditRules.MarkingMask, RoadEditRules.Solid));
+            _roadEditMarkings[2] = Control(markings, UiText.RoadEditDashed, () => ApplyRoadEdit(RoadEditRules.MarkingMask, RoadEditRules.Dashed));
+            _roadEditMarkingReason = AddNote(content);
+            _roadEditBusBay = ToggleControl(content, "BusBay", UiText.RoadEditBusBayOn, RoadEditRules.DisableBusBay);
+            _roadEditCrosswalk = ToggleControl(content, "Crosswalk", UiText.RoadEditCrosswalk, RoadEditRules.Crosswalk);
             for (int heading = 0; heading < 4; heading++)
             {
-                int left = RoadEditRules.LeftBan(heading), uturn = RoadEditRules.UTurnBan(heading);
-                var row = _roadEditApproachRows[heading] = Row("Approach");
+                var row = _roadEditApproachRows[heading] = Row(content, "Approach");
                 AddLabel(row, UiText.RoadEditApproaches[heading], UiTheme.TinySize);
-                _roadEditLeft[heading] = Control(row, UiText.RoadEditLeft, () => ToggleRoadEdit(left));
-                _roadEditUTurn[heading] = Control(row, UiText.RoadEditUTurn, () => ToggleRoadEdit(uturn));
+                _roadEditLeft[heading] = ToggleControl(row, "LeftTurn", UiText.RoadEditLeft, RoadEditRules.LeftBan(heading));
+                _roadEditUTurn[heading] = ToggleControl(row, "UTurn", UiText.RoadEditUTurn, RoadEditRules.UTurnBan(heading));
             }
-            _roadEditSignalRow = Row("Signal");
+
+            _roadEditSignalRow = Row(content, "Signal");
             AddLabel(_roadEditSignalRow, UiText.RoadEditSignalSplit, UiTheme.TinySize);
             for (int i = 0; i < _roadEditSplits.Length; i++)
             {
                 int split = i;
-                _roadEditSplits[i] = Control(_roadEditSignalRow, UiText.RoadEditSplits[i], () =>
-                {
-                    if (_roadEditCity == _city && _city.TrySetSignalSplit(_roadEditCell.x, _roadEditCell.y, split))
-                        FinishRoadEdit();
-                });
+                _roadEditSplits[i] = Control(_roadEditSignalRow, UiText.RoadEditSplits[i], () => ApplyRoadEdit(CitySimulation.SignalRoadEdit, split));
+            }
+            _roadEditSignalReason = AddNote(content);
+
+            static void PlaceHeader(RectTransform row, float top)
+            {
+                row.anchorMin = new Vector2(0, 1);
+                row.anchorMax = Vector2.one;
+                row.offsetMin = new Vector2(12f, top - UiTheme.MinTouch);
+                row.offsetMax = new Vector2(-12f, top);
             }
 
-            RectTransform Row(string name)
+            static RectTransform Row(Transform parent, string name)
             {
-                var row = BuildRect(_roadEditPanel, name, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+                var row = BuildRect(parent, name, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
                 var horizontal = row.gameObject.AddComponent<HorizontalLayoutGroup>();
                 horizontal.spacing = 4f;
-                horizontal.childForceExpandWidth = true;
-                horizontal.childForceExpandHeight = true;
-                var element = row.gameObject.AddComponent<LayoutElement>();
-                element.minHeight = UiTheme.MinTouch;
+                horizontal.childControlWidth = horizontal.childControlHeight = true;
+                horizontal.childForceExpandWidth = horizontal.childForceExpandHeight = true;
+                row.gameObject.AddComponent<LayoutElement>().minHeight = UiTheme.MinTouch;
                 return row;
             }
 
-            void AddLabel(Transform row, string value, int size)
+            static Text AddLabel(Transform row, string value, int size)
             {
                 var label = BuildLabel(row, value, size, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-                var element = label.gameObject.AddComponent<LayoutElement>();
-                element.minWidth = 92f;
+                label.gameObject.AddComponent<LayoutElement>().minWidth = 74f;
+                return label;
             }
 
-            Button Control(Transform row, string label, UnityEngine.Events.UnityAction handler)
+            static Text AddNote(Transform parent)
+            {
+                var label = BuildLabel(parent, "", UiTheme.TinySize - 2, Vector2.zero, Vector2.one,
+                    Vector2.zero, Vector2.zero, TextAnchor.UpperLeft);
+                label.resizeTextForBestFit = false;
+                label.color = UiTheme.TextSoft;
+                return label;
+            }
+
+            RoadEditToggle ToggleControl(Transform row, string name, string label, int option)
+            {
+                var root = BuildRect(row, name, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+                var stack = root.gameObject.AddComponent<VerticalLayoutGroup>();
+                stack.spacing = 3f;
+                stack.childControlWidth = stack.childControlHeight = stack.childForceExpandWidth = true;
+                stack.childForceExpandHeight = false;
+                var width = root.gameObject.AddComponent<LayoutElement>();
+                width.minWidth = UiTheme.MinTouch;
+                width.preferredWidth = UiTheme.MinTouch;
+                var button = Control(root, label, () => ApplyRoadEdit(option, _roadEditOptions[option].Value ^ option));
+                var note = AddNote(root);
+                note.alignment = TextAnchor.UpperCenter;
+                return new RoadEditToggle(root, button, button.GetComponentInChildren<Text>(), note);
+            }
+
+            static Button Control(Transform row, string label, UnityEngine.Events.UnityAction handler)
             {
                 var button = BuildButton(row, "Choice", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-                button.gameObject.AddComponent<LayoutElement>().minWidth = UiTheme.MinTouch;
-                UiTheme.Round((Image)button.targetGraphic, outline: false);
+                var size = button.gameObject.AddComponent<LayoutElement>();
+                size.minWidth = UiTheme.MinTouch;
+                size.minHeight = size.preferredHeight = UiTheme.MinTouch;
+                UiTheme.Round(button.image, outline: false);
                 BuildLabel(button.transform, label, UiTheme.TinySize, Vector2.zero, Vector2.one,
                     new Vector2(4f, 0f), new Vector2(-4f, 0f));
                 button.onClick.AddListener(handler);
@@ -120,69 +266,106 @@ namespace XCity
             }
         }
 
-        private void ChooseMarking(int marking)
+        private void ApplyRoadEdit(int option, int value)
         {
             if (_roadEditCity != _city) return;
-            var (x, z) = (_roadEditCell.x, _roadEditCell.y);
-            if (_city.TrySetRoadMarking(x, z, marking)) FinishRoadEdit();
-        }
-
-        private void ToggleRoadEdit(int flag)
-        {
-            if (_roadEditCity != _city) return;
-            var (x, z) = (_roadEditCell.x, _roadEditCell.y);
-            if (_city.TrySetRoadEdit(x, z, _city.Roads.GetEdit(x, z) ^ flag)) FinishRoadEdit();
-        }
-
-        private void FinishRoadEdit()
-        {
-            _cityDirty = true;
-            _audio?.PlayBuild();
-            RefreshHUD();
+            bool applied = _city.TryApplyRoadEdit(_roadEditSelection.Targets, option, value, _roadEditOptions[option], out var status);
+            _roadEditVersion = -1;
+            if (applied)
+            {
+                _cityDirty = true;
+                _audio?.PlayBuild();
+                RefreshHUD();
+            }
+            else
+            {
+                RefreshRoadEdit();
+                if (status == RoadEditStatus.Changed)
+                    SetRoadEditNote(_roadEditNotice, UiText.RoadEditSelectionChanged);
+            }
         }
 
         private void RefreshRoadEdit()
         {
             if (_roadEditPanel == null || !_roadEditPanel.gameObject.activeSelf) return;
-            var (x, z) = (_roadEditCell.x, _roadEditCell.y);
-            if (_roadEditCity != _city || _city.GetCell(x, z).Type != CellType.Road)
+            if (_roadEditCity != _city)
             {
                 CloseRoadEdit();
                 return;
             }
-            int anchor = _city.TrafficLightAnchor(x, z);
+            if (_roadEditHighlightTopology != _city.Roads.TopologyVersion || _roadEditHighlightTerrain != _city.TerrainVersion)
+                DrawRoadEditSelection(_roadEditSelection);
+
+            var targets = _roadEditSelection.Targets;
+            int first = targets[0].Index;
+            int anchor = _city.TrafficLightAnchor(first / GridSize, first % GridSize);
             int split = anchor < 0 ? -1 : _city.GetSignalSplit(anchor);
-            if (_roadEditVersion == _city.Roads.Version && _shownRoadSplit == split &&
-                _roadEditBusStopVersion == _city.BusStopVersion) return;
-            _roadEditBusStopVersion = _city.BusStopVersion;
+            int lights = _city.TrafficLightVersion;
+            if (_roadEditVersion == _city.Roads.Version && _roadEditBusStopVersion == _city.BusStopVersion &&
+                _roadEditLightVersion == lights && _shownRoadSplit == split) return;
             _roadEditVersion = _city.Roads.Version;
+            _roadEditBusStopVersion = _city.BusStopVersion;
+            _roadEditLightVersion = lights;
             _shownRoadSplit = split;
-            int flags = _city.Roads.GetEdit(x, z);
-            int marking = _city.RoadMarkingAt(x, z);
-            for (int i = 0; i < _roadEditMarkings.Length; i++) Paint(_roadEditMarkings[i], i == marking);
-            _roadEditCrosswalk.transform.parent.gameObject.SetActive(_city.CanMarkCrosswalk(x, z));
-            bool bayEnabled = (flags & RoadEditRules.DisableBusBay) == 0;
-            _roadEditBusBay.transform.parent.gameObject.SetActive(
-                _city.BusBaySide(x, z, ignoreDisabled: true) != RoadConnections.None);
-            _roadEditBusBayLabel.text = bayEnabled ? UiText.RoadEditBusBayOn : UiText.RoadEditBusBayOff;
-            Paint(_roadEditBusBay, bayEnabled);
-            Paint(_roadEditCrosswalk, (flags & RoadEditRules.Crosswalk) != 0);
-            bool junction = _city.Roads.IsJunction(x, z);
+
+            bool batch = targets.Count > 1, current = _city.RoadEditTargetsCurrent(targets);
+            _roadEditCount.text = UiText.RoadEditCount(targets.Count);
+            SetRoadEditNote(_roadEditNotice, current ? "" : UiText.RoadEditSelectionChanged);
+            var marking = Inspect(RoadEditRules.MarkingMask);
+            for (int i = 0; i < _roadEditMarkings.Length; i++) Paint(_roadEditMarkings[i], marking, i == marking.Value);
+            SetRoadEditNote(_roadEditMarkingReason, UiText.RoadEditReason(marking.Status, marking: true));
+
+            var bay = Inspect(RoadEditRules.DisableBusBay);
+            bool bayEnabled = bay.Value == 0;
+            string bayLabel = bay.Status != RoadEditStatus.Ready ? UiText.RoadEditBusBay :
+                bayEnabled ? UiText.RoadEditBusBayOn : UiText.RoadEditBusBayOff;
+            ShowToggle(_roadEditBusBay, bay, bayLabel, bayEnabled);
+            _roadEditBusBay.Root.gameObject.SetActive(batch || bay.Status == RoadEditStatus.Ready);
+            var crosswalk = Inspect(RoadEditRules.Crosswalk);
+            ShowToggle(_roadEditCrosswalk, crosswalk, UiText.RoadEditCrosswalk, crosswalk.Value != 0);
+            _roadEditCrosswalk.Root.gameObject.SetActive(batch || crosswalk.Status == RoadEditStatus.Ready);
+
             for (int heading = 0; heading < 4; heading++)
             {
-                _roadEditApproachRows[heading].gameObject.SetActive(junction && _city.Roads.HasVehicleApproach(x, z, heading));
-                Paint(_roadEditLeft[heading], (flags & RoadEditRules.LeftBan(heading)) != 0);
-                Paint(_roadEditUTurn[heading], (flags & RoadEditRules.UTurnBan(heading)) != 0);
+                var left = Inspect(RoadEditRules.LeftBan(heading));
+                var uturn = Inspect(RoadEditRules.UTurnBan(heading));
+                _roadEditApproachRows[heading].gameObject.SetActive(batch || left.Status == RoadEditStatus.Ready);
+                ShowToggle(_roadEditLeft[heading], left, UiText.RoadEditLeft, left.Value != 0);
+                ShowToggle(_roadEditUTurn[heading], uturn, UiText.RoadEditUTurn, uturn.Value != 0);
             }
-            _roadEditSignalRow.gameObject.SetActive(anchor >= 0);
-            if (anchor >= 0)
-                for (int i = 0; i < _roadEditSplits.Length; i++) Paint(_roadEditSplits[i], i == split);
-            LayoutRebuilder.ForceRebuildLayoutImmediate(_roadEditPanel);
-            var size = _roadEditPanel.sizeDelta;
-            size.y = LayoutUtility.GetPreferredHeight(_roadEditPanel);
-            _roadEditPanel.sizeDelta = size;
 
-            static void Paint(Button button, bool active) => button.targetGraphic.color = active ? UiTheme.Active : UiTheme.Button;
+            var signal = Inspect(CitySimulation.SignalRoadEdit);
+            _roadEditSignalRow.gameObject.SetActive(batch || signal.Status == RoadEditStatus.Ready);
+            for (int i = 0; i < _roadEditSplits.Length; i++) Paint(_roadEditSplits[i], signal, i == signal.Value);
+            SetRoadEditNote(_roadEditSignalReason, batch ? UiText.RoadEditReason(signal.Status) : "");
+            LayoutRebuilder.ForceRebuildLayoutImmediate(_roadEditScroll.content);
+
+            RoadEditOptionState Inspect(int option)
+            {
+                var state = current ? _city.InspectCurrentRoadEdit(targets, option) : new RoadEditOptionState(RoadEditStatus.Changed);
+                _roadEditOptions[option] = state;
+                return state;
+            }
+        }
+
+        private static void SetRoadEditNote(Text label, string text)
+        {
+            label.text = text;
+            label.gameObject.SetActive(text.Length != 0);
+        }
+
+        private static void ShowToggle(RoadEditToggle toggle, RoadEditOptionState state, string label, bool active)
+        {
+            Paint(toggle.Button, state, active);
+            toggle.Label.text = label;
+            SetRoadEditNote(toggle.Note, UiText.RoadEditReason(state.Status));
+        }
+
+        private static void Paint(Button button, RoadEditOptionState state, bool active)
+        {
+            bool enabled = state.Status == RoadEditStatus.Ready;
+            button.interactable = enabled;
+            button.targetGraphic.color = !enabled ? UiTheme.ButtonLocked : active ? UiTheme.Active : UiTheme.Button;
         }
     }
 }

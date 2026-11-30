@@ -132,9 +132,11 @@ namespace XCity
             RefreshInfoViewHUD();
         }
 
-        private RectTransform CreateInspectorContent(string name)
+        private RectTransform CreateInspectorContent(string name) => CreateInspectorContent(_infoViewport, name);
+
+        private static RectTransform CreateInspectorContent(Transform parent, string name)
         {
-            var content = BuildRect(_infoViewport, name, new Vector2(0, 1), Vector2.one, Vector2.zero, Vector2.zero);
+            var content = BuildRect(parent, name, new Vector2(0, 1), Vector2.one, Vector2.zero, Vector2.zero);
             content.pivot = new Vector2(.5f, 1f);
             var layout = content.gameObject.AddComponent<VerticalLayoutGroup>();
             layout.childControlWidth = layout.childControlHeight = layout.childForceExpandWidth = true;
