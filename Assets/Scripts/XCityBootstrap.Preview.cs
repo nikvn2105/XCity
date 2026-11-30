@@ -113,7 +113,8 @@ namespace XCity
                 ("driver-view-Van", new Vector3(50f, .8f, 38f), 13.5f, 20f, 0f),
                 ("driver-view-ContainerTruck", new Vector3(50f, .8f, 38f), 13.5f, 20f, 0f),
                 ("driver-view-FireEngine", new Vector3(50f, .8f, 38f), 13.5f, 20f, 0f),
-                ("driver-view-Scooter", new Vector3(50f, .8f, 38f), 13.5f, 20f, 0f)
+                ("driver-view-Scooter", new Vector3(50f, .8f, 38f), 13.5f, 20f, 0f),
+                ("highway-curve", Vector3.zero, 77f, 61f, 27f)
             };
 
             const int width = 1280;
@@ -138,6 +139,13 @@ namespace XCity
                     {
                         _cam.targetTexture = wideRt;
                         _cam.aspect = (float)wideWidth / height;
+                    }
+                    int highway = 0;
+                    if (shot.Name == "highway-curve")
+                    {
+                        _cam.targetTexture = rt;
+                        _cam.ResetAspect();
+                        shot.Target = BuildHighwayPreview(out highway);
                     }
                     if (shot.Name == "rail-network")
                     {
@@ -275,7 +283,11 @@ namespace XCity
                             yield break;
                         }
                     }
-                    else _cam.Render();
+                    else
+                    {
+                        if (highway != 0) _vehicles.PreviewHighwayTraffic(highway);
+                        _cam.Render();
+                    }
                     RenderTexture.active = driverShot ? wideRt : rt;
                     Texture2D shotTexture = driverShot ? wideTex : tex;
                     shotTexture.ReadPixels(new Rect(0, 0, shotTexture.width, height), 0, 0);
@@ -392,6 +404,34 @@ namespace XCity
                 finally { _city.Sandbox = sandbox; }
             }
             throw new InvalidOperationException("No empty site for the emergency preview street.");
+        }
+
+        private Vector3 BuildHighwayPreview(out int id)
+        {
+            bool sandbox = _city.Sandbox;
+            _city.Sandbox = true;
+            try
+            {
+                for (int x = 128; x < GridSize - 27; x++)
+                for (int z = 148; z < GridSize - 27; z++)
+                {
+                    var center = new RoadSegment(x + 2.5f, z + 2.5f, x + 22.5f, z + 2.5f,
+                        x + 22.5f, z + 22.5f, RoadType.Highway);
+                    bool clear = true;
+                    float height = WorldTerrain.SurfaceY(x, z);
+                    for (int i = 0; i < 25 && clear; i++)
+                    for (int j = 0; j < 25 && clear; j++)
+                        clear = WorldTerrain.IsLand(x + i, z + j) && !WorldTerrain.IsSlope(x + i, z + j) &&
+                            WorldTerrain.SurfaceY(x + i, z + j) == height &&
+                            _city.GetCell(x + i, z + j).Type == CellType.Empty;
+                    if (!clear || !_city.TryBuildSegment(center, out id)) continue;
+                    int offset = CitySimulation.LegacyOffset;
+                    var point = center.At(.51f);
+                    return new Vector3((point.X - offset) * CellSize, height, (point.Z - offset) * CellSize);
+                }
+            }
+            finally { _city.Sandbox = sandbox; }
+            throw new InvalidOperationException("Cannot place the preview highway on this map.");
         }
 
         private Vector3 BuildRailNetworkPreview()

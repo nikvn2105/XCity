@@ -2,29 +2,32 @@ using System;
 
 namespace XCity
 {
-    public enum RoadType : byte { Street, Avenue, OneWay, Boulevard, Pedestrian }
+    public enum RoadType : byte { Street, Avenue, OneWay, Boulevard, Pedestrian, Highway }
 
     public static class RoadCatalog
     {
         private const int AvenuePrice = 250, BoulevardPrice = 200;
         private const int AvenueUpkeep = 4, BoulevardUpkeep = 3;
         private const int AvenueCapacity = 20, OneWayCapacity = 15;
+        internal const int HighwayUnlock = 4000, HighwayTravelCost = 6;
         internal const int AvenueResidentialNoise = 5, BoulevardLandBonus = 8;
         internal const int PedestrianHappinessBonus = 5, PedestrianLandBonus = 8;
 
-        internal static bool IsPaired(RoadType type) => type is RoadType.Avenue or RoadType.Pedestrian;
+        internal static bool IsPaired(RoadType type) => type is RoadType.Avenue or RoadType.Pedestrian or RoadType.Highway;
 
         public static int Cost(RoadType type) => type switch
         {
             RoadType.Avenue => AvenuePrice,
             RoadType.Boulevard => BoulevardPrice,
             RoadType.Pedestrian => 220,
+            RoadType.Highway => 320,
             _ => CitySimulation.RoadCost
         };
 
         public static int Upkeep(RoadType type) => type switch
         {
             RoadType.Avenue => AvenueUpkeep,
+            RoadType.Highway => 5,
             RoadType.Boulevard or RoadType.Pedestrian => BoulevardUpkeep,
             _ => CitySimulation.RoadUpkeep
         };
@@ -32,6 +35,7 @@ namespace XCity
         public static int Capacity(RoadType type) => type switch
         {
             RoadType.Avenue => AvenueCapacity,
+            RoadType.Highway => AvenueCapacity * 2,
             RoadType.OneWay => OneWayCapacity,
             _ => CitySimulation.CommutersPerRoad
         };
@@ -41,7 +45,7 @@ namespace XCity
         internal static bool IsValid(RoadType type, RoadConnections exit) =>
             type == RoadType.OneWay
                 ? exit is RoadConnections.West or RoadConnections.East or RoadConnections.South or RoadConnections.North
-                : type <= RoadType.Pedestrian && exit == RoadConnections.None;
+                : type <= RoadType.Highway && exit == RoadConnections.None;
 
         internal static RoadConnections Direction(int dx, int dz)
         {

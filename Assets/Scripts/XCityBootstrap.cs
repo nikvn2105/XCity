@@ -1645,7 +1645,8 @@ namespace XCity
         {
             if (UsingWideAvenueTool && _avenueBlocked)
             {
-                ShowToast(UiText.WideAvenueBlocked, UiTheme.Danger, UiIcon.Warning);
+                ShowToast(_activeRoadType == RoadType.Highway ? UiText.HighwayBuildBlocked : UiText.WideAvenueBlocked,
+                    UiTheme.Danger, UiIcon.Warning);
                 return false;
             }
             if (_activeTool == BuildTool.Road && _strokeOverBudget) return false;

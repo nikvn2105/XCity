@@ -390,6 +390,11 @@ namespace XCity
                     if (cell.Type == CellType.Road)
                     {
                         _surface.WetSurface = true;
+                        if (cell.RoadType == RoadType.Highway)
+                        {
+                            AddHighwaySurface(_surface, x, z, center, full, emitScenery);
+                            continue;
+                        }
                         if (AddCurvedRoadTile(_surface, x, z, surface, center, cell, emitScenery)) continue;
                         if (cell.RoadType == RoadType.Avenue && AddWideAvenueTile(_surface, center, x, z, emitScenery))
                         {
@@ -591,6 +596,12 @@ namespace XCity
                         FlushSpan();
                         target.WetSurface = true;
                         var tileCenter = new Vector3(x0 + half, elevation, z0 + half);
+                        if (cell.RoadType == RoadType.Highway)
+                        {
+                            AddHighwaySurface(target, x, z, tileCenter, near: false, lamps: false);
+                            target.SetFrame(Vector3.zero, 0);
+                            continue;
+                        }
                         if (cell.RoadType == RoadType.Avenue && AddWideAvenueTile(target, tileCenter, x, z, false))
                         {
                             AddAvenueOverpassDeck(target, tileCenter, x, z, cell.AvenueOverpassMedian, false);

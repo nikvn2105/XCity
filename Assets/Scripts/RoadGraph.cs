@@ -21,6 +21,7 @@ namespace XCity
         private readonly RoadConnections[,] _oneWayExits;
         private readonly int _size;
         private readonly bool[,] _avenues;
+        private readonly HashSet<int> _highwayRoads = new HashSet<int>();
         private readonly HashSet<int> _pedestrianRoads = new HashSet<int>();
         private readonly Func<int, int, RoadConnections> _getTwin;
         private int[,] _twinVersion;
@@ -56,6 +57,7 @@ namespace XCity
         {
             RoadConnections exits = _connections[x, z];
             RoadConnections oneWay = _oneWayExits[x, z];
+            if (IsHighway(x, z)) return exits & oneWay;
             if (oneWay != RoadConnections.None) exits &= oneWay;
             // A one-way tile accepts a turning approach, but never an entry from its exit side.
             if ((exits & RoadConnections.West) != 0 && _oneWayExits[x - 1, z] == RoadConnections.East) exits &= ~RoadConnections.West;
@@ -252,6 +254,8 @@ namespace XCity
 
         internal bool CanWalkBetween(int x, int z, int direction)
         {
+            var (hx, hz) = Offset((RoadConnections)(1 << direction));
+            if (IsHighway(x, z) || IsHighway(x + hx, z + hz)) return false;
             var link = (RoadConnections)(1 << direction);
             if (_overpassCrossings.Count != 0)
             {
@@ -354,11 +358,11 @@ namespace XCity
             var (dx, dz) = Offset(side);
             RoadConnections face = Opposite(side);
             int nx = x + dx, nz = z + dz;
-            if (Allows(nx, nz, face)) return nx * _size + nz;
+            if (ProvidesFrontage(nx, nz, face)) return nx * _size + nz;
             if (!IsSidewalk(nx, nz)) return -1;
             nx += dx;
             nz += dz;
-            return Allows(nx, nz, face) && !IsPedestrianRoad(nx, nz) ? nx * _size + nz : -1;
+            return ProvidesFrontage(nx, nz, face) && !IsPedestrianRoad(nx, nz) ? nx * _size + nz : -1;
         }
 
         internal RoadConnections GetFrontageAccess(int x, int z)
@@ -375,6 +379,7 @@ namespace XCity
 
         internal RoadConnections GetWalkConnections(int x, int z)
         {
+            if (IsHighway(x, z)) return RoadConnections.None;
             RoadConnections links = _connections[x, z];
             if (!HasSidewalks) return links;
             for (int d = 0; d < 4; d++)
@@ -391,7 +396,8 @@ namespace XCity
             var (dx, dz) = Offset(link);
             int nx = x + dx, nz = z + dz;
             bool here = IsSidewalk(x, z), there = IsSidewalk(nx, nz);
-            return (here && (there || Allows(nx, nz, Opposite(link)))) || (there && Allows(x, z, link));
+            return (here && (there || ProvidesFrontage(nx, nz, Opposite(link)))) ||
+                (there && ProvidesFrontage(x, z, link));
         }
 
         public bool HasRoadAccess(int x, int z) => GetAccess(x, z) != RoadConnections.None;
@@ -399,15 +405,15 @@ namespace XCity
         internal RoadConnections GetAccess(int x, int z)
         {
             RoadConnections access = RoadConnections.None;
-            if (Allows(x - 1, z, RoadConnections.East)) access |= RoadConnections.West;
-            if (Allows(x + 1, z, RoadConnections.West)) access |= RoadConnections.East;
-            if (Allows(x, z - 1, RoadConnections.North)) access |= RoadConnections.South;
-            if (Allows(x, z + 1, RoadConnections.South)) access |= RoadConnections.North;
+            if (ProvidesFrontage(x - 1, z, RoadConnections.East)) access |= RoadConnections.West;
+            if (ProvidesFrontage(x + 1, z, RoadConnections.West)) access |= RoadConnections.East;
+            if (ProvidesFrontage(x, z - 1, RoadConnections.North)) access |= RoadConnections.South;
+            if (ProvidesFrontage(x, z + 1, RoadConnections.South)) access |= RoadConnections.North;
             return access;
         }
 
         internal void SetRoad(int x, int z, bool present, RoadConnections directions = RoadConnections.All,
-            RoadConnections oneWayExit = RoadConnections.None, bool avenue = false, bool pedestrian = false)
+            RoadConnections oneWayExit = RoadConnections.None, bool avenue = false, bool pedestrian = false, bool highway = false)
         {
             RoadConnections allowed = present ? directions : RoadConnections.None;
             RoadConnections exit = present ? oneWayExit : RoadConnections.None;
@@ -415,6 +421,7 @@ namespace XCity
             if (previousExit == RoadConnections.None && exit != RoadConnections.None) _oneWayCount++;
             else if (previousExit != RoadConnections.None && exit == RoadConnections.None) _oneWayCount--;
             int key = x * _size + z;
+            bool highwayChanged = present && highway ? _highwayRoads.Add(key) : _highwayRoads.Remove(key);
             bool pedestrianChanged = present && pedestrian ? _pedestrianRoads.Add(key) : _pedestrianRoads.Remove(key);
             bool avenueChanged = _avenues != null && _avenues[x, z] != avenue;
             if (avenueChanged)
@@ -422,7 +429,7 @@ namespace XCity
                 _avenues[x, z] = avenue;
                 _avenueCount += avenue ? 1 : -1;
             }
-            if (_allowed[x, z] == allowed)
+            if (_allowed[x, z] == allowed && !highwayChanged)
             {
                 if (_oneWayExits[x, z] != exit || avenueChanged || pedestrianChanged)
                 {
@@ -617,10 +624,16 @@ namespace XCity
         private bool Allows(int x, int z, RoadConnections direction) =>
             x >= 0 && z >= 0 && x < _size && z < _size && (_allowed[x, z] & direction) != 0;
 
+        internal bool IsHighway(int x, int z) => _highwayRoads.Count != 0 &&
+            (uint)x < _size && (uint)z < _size && _highwayRoads.Contains(x * _size + z);
+
+        private bool ProvidesFrontage(int x, int z, RoadConnections side) =>
+            Allows(x, z, side) && !IsHighway(x, z);
+
         private void UpdateEdge(int x, int z, int nx, int nz, RoadConnections direction, RoadConnections reverse)
         {
             if (nx < 0 || nz < 0 || nx >= _size || nz >= _size) return;
-            if (Allows(x, z, direction) && Allows(nx, nz, reverse))
+            if (Allows(x, z, direction) && Allows(nx, nz, reverse) && IsHighway(x, z) == IsHighway(nx, nz))
             {
                 _connections[x, z] |= direction;
                 _connections[nx, nz] |= reverse;
