@@ -239,6 +239,12 @@ namespace XCity
         // where the new view ray meets the ground, so turning never slides the camera across the map.
         private void TurnInPlace(float deltaYaw, float deltaPitch)
         {
+            if (_driverView)
+            {
+                _driverLookYaw = Mathf.Clamp(_driverLookYaw + deltaYaw, -65f, 65f);
+                _driverLookPitch = Mathf.Clamp(_driverLookPitch + deltaPitch, -25f, 25f);
+                return;
+            }
             if (_followKind != FollowKind.None)
             {
                 // While following, keep the target centred and orbit it; turning never stops the follow.

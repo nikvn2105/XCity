@@ -190,6 +190,7 @@ namespace XCity
         }
 
         private int _nextVehicleId;
+        private int _driverViewVehicleId;
 
         /// <summary>Stable id of the vehicle at this list index, for following it while others come and go.</summary>
         public int VehicleIdAt(int index) => index >= 0 && index < _vehicles.Count ? _vehicles[index].Id : 0;
@@ -208,6 +209,29 @@ namespace XCity
             return false;
         }
 
+
+        internal bool TryGetDriverPose(int id, out Vector3 roadPosition, out Vector3 eye, out Quaternion heading)
+        {
+            foreach (Vehicle vehicle in _vehicles)
+            {
+                if (vehicle.Id != id) continue;
+                SampleVehicle(vehicle, out roadPosition, out Vector3 tangent);
+                if (tangent.sqrMagnitude < 1e-6f) tangent = Dir3D[vehicle.InDir];
+                heading = Quaternion.LookRotation(tangent, Vector3.up);
+                eye = roadPosition + heading * vehicle.Template.DriverEye;
+                return true;
+            }
+            roadPosition = eye = default;
+            heading = Quaternion.identity;
+            return false;
+        }
+
+        internal void SetDriverViewVehicle(int id)
+        {
+            if (_driverViewVehicleId == id) return;
+            _driverViewVehicleId = id;
+            _topologyDirty = true; // Opaque exterior models have no cockpit or transparent windshield.
+        }
 
         private Vector3 ComputeWorldPos(Vehicle v)
         {
@@ -1544,10 +1568,18 @@ namespace XCity
                 _hasEmergencyVehicles = false;
                 for (int i = 0; i < count; i++)
                 {
+                    if (_vehicles[i].Id == _driverViewVehicleId) continue;
                     VehicleTemplate tpl = _vehicles[i].Template;
                     totalVerts += tpl.Vertices.Length;
                     totalTris += tpl.Triangles.Length;
                     if (tpl.HasEmergencyLights) _hasEmergencyVehicles = true;
+                }
+
+                if (totalVerts == 0)
+                {
+                    _mesh.Clear();
+                    _topologyDirty = false;
+                    return;
                 }
 
                 if (_renderVertices.Length < totalVerts)
@@ -1565,6 +1597,7 @@ namespace XCity
                 int tOffset = 0;
                 for (int i = 0; i < count; i++)
                 {
+                    if (_vehicles[i].Id == _driverViewVehicleId) continue;
                     VehicleTemplate tpl = _vehicles[i].Template;
                     Array.Copy(tpl.Colors, 0, _renderColors, vOffset, tpl.Colors.Length);
                     int[] srcTris = tpl.Triangles;
@@ -1585,6 +1618,7 @@ namespace XCity
             for (int i = 0; i < count; i++)
             {
                 Vehicle v = _vehicles[i];
+                if (v.Id == _driverViewVehicleId) continue;
                 VehicleTemplate tpl = v.Template;
                 SampleVehicle(v, out Vector3 pos, out Vector3 tangent);
                 Quaternion pathRot = tangent.sqrMagnitude > 1e-6f
@@ -1659,6 +1693,7 @@ namespace XCity
                 _mesh.Clear();
                 _mesh.indexFormat = vertCursor > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16;
             }
+            if (vertCursor == 0) return;
             _mesh.SetVertices(_renderVertices, 0, vertCursor);
             _mesh.SetNormals(_renderNormals, 0, vertCursor);
             if (updateColors) _mesh.SetColors(_renderColors, 0, vertCursor);

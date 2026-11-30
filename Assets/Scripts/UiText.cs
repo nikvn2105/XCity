@@ -68,6 +68,9 @@ namespace XCity
             "Trung tâm logistics", "Nhà máy mái dốc", "Xưởng bồn hóa chất", "Xưởng silo",
             "Xưởng đúc", "Xưởng công nghệ sạch", "Xưởng gỗ", "Kho lạnh", "Bãi container", "Nhà máy in"
         };
+        internal const string DriverView = "Góc nhìn tài xế";
+        internal const string DriverViewExit = "Về góc ngoài";
+        internal static string DriverViewStatus(string vehicle) => $"Góc nhìn tài xế · {vehicle} · Kéo để thoát";
         public const string AudioSettings = "Âm lượng";
         public const string AudioMaster = "Tổng";
         public const string AudioEffects = "Hiệu ứng";

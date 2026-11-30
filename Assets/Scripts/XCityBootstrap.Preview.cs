@@ -99,7 +99,8 @@ namespace XCity
                 ("batch-road-edit", produce - Vector3.right * (4.5f * CellSize) - Vector3.forward * CellSize, 35f, 60f, 18f),
                 ("cargo-port", Vector3.zero, 39f, 57f, 0f),
                 ("ferry-terminal", Vector3.zero, 27f, 50f, 0f),
-                ("marina", Vector3.zero, 23f, 55f, 0f)
+                ("marina", Vector3.zero, 23f, 55f, 0f),
+                ("driver-view", new Vector3(50f, 0.8f, 38f), 13.5f, 20f, 0f)
             };
 
             const int width = 1280;
@@ -188,6 +189,8 @@ namespace XCity
                     }
                     else if (shot.Name == "batch-road-edit")
                         RenderBatchRoadEditPreview(warehouse);
+                    else if (shot.Name == "driver-view")
+                        RenderDriverViewPreview();
                     else _cam.Render();
                     RenderTexture.active = rt;
                     tex.ReadPixels(new Rect(0, 0, width, height), 0, 0);
@@ -211,6 +214,47 @@ namespace XCity
             Application.Quit();
             yield break;
         }
+
+        private void RenderDriverViewPreview()
+        {
+            int nearestIndex = -1;
+            float nearestDistance = float.PositiveInfinity;
+            for (int i = 0; i < _vehicles.ActiveCount; i++)
+            {
+                if (!_vehicles.TryGetVehicleFocus(_vehicles.VehicleIdAt(i), out var position, out _)) continue;
+                float distance = (position - _camTarget).sqrMagnitude;
+                if (distance >= nearestDistance) continue;
+                nearestIndex = i;
+                nearestDistance = distance;
+            }
+            if (nearestIndex < 0) throw new InvalidOperationException("No vehicle for the driver view preview.");
+
+            SetFollowTarget(FollowKind.Vehicle, nearestIndex);
+            int id = _followIndex;
+            try
+            {
+                _driverViewButton.onClick.Invoke();
+                if (!_driverView || !_vehicles.TryGetDriverPose(id, out _, out var eye, out var heading) ||
+                    (_cam.transform.position - eye).sqrMagnitude > 1e-6f ||
+                    Vector3.Dot(_cam.transform.forward, heading * Vector3.forward) < .999f)
+                    throw new InvalidOperationException("Driver view did not use the selected seat pose.");
+
+                RefreshSceneDetail(int.MaxValue);
+                _vehicles.Update(0f);
+                _cam.Render();
+
+                _driverViewButton.onClick.Invoke();
+                if (_driverView || _followIndex != id || (_cam.transform.position - eye).sqrMagnitude < 1f)
+                    throw new InvalidOperationException("Driver view exit did not restore orbit follow.");
+                _vehicles.Update(0f);
+                Debug.Log($"XCITY_DRIVER_VIEW vehicle={_followLabel} seat and orbit verified");
+            }
+            finally
+            {
+                ClearFollow();
+            }
+        }
+
         private void RenderBatchRoadEditPreview(int warehouse)
         {
             int startX = warehouse / GridSize - 5, z = warehouse % GridSize - 1;

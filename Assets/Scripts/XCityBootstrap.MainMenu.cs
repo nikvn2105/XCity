@@ -79,6 +79,7 @@ namespace XCity
 
         private void ShowMainMenu(bool intro = false)
         {
+            if (_driverView) ClearFollow();
             ClearCustomParkSelection();
             ClearSidewalkSelection();
             if (_mainMenu == null) BuildMainMenu();

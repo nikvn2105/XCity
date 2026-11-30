@@ -32,6 +32,11 @@ namespace XCity
         private int _followIndex = -1;
         private int _followCursor;
         private string _followLabel;
+        private Button _driverViewButton;
+        private Text _driverViewButtonLabel;
+        private bool _driverView;
+        private float _driverLookYaw, _driverLookPitch;
+        private Quaternion _driverHeading;
 
         private void SetupUXSystems()
         {
@@ -73,6 +78,56 @@ namespace XCity
 
             RefreshUXButtons();
             RefreshRciBars();
+        }
+
+        private void SetupDriverViewButton()
+        {
+            _driverViewButton = CreateCompactButton(_safeAreaRoot, UiTheme.Font, UiText.DriverView, "Btn_DriverView");
+            var rect = (RectTransform)_driverViewButton.transform;
+            rect.anchorMin = rect.anchorMax = new Vector2(1f, 0f);
+            float bottom = BuildBarTop + 16f + CameraJoystickSize + 12f;
+            rect.offsetMin = new Vector2(-16f - 136f, bottom);
+            rect.offsetMax = new Vector2(-16f, bottom + UiTheme.MinTouch);
+            _driverViewButtonLabel = _driverViewButton.GetComponentInChildren<Text>();
+            _driverViewButton.onClick.AddListener(ToggleDriverView);
+            _driverViewButton.gameObject.SetActive(false);
+        }
+
+        private void ToggleDriverView()
+        {
+            if (_driverView) ExitDriverView();
+            else
+            {
+                if (_followKind != FollowKind.Vehicle ||
+                    !_vehicles.TryGetDriverPose(_followIndex, out var roadPosition, out var eye, out var heading)) return;
+                CancelGesture();
+                StopCameraInertia();
+                _driverView = true;
+                _driverLookYaw = _driverLookPitch = 0f;
+                _driverHeading = heading;
+                _vehicles.SetDriverViewVehicle(_followIndex);
+                ApplyDriverCamera(roadPosition, eye);
+            }
+            RefreshUXButtons();
+            RefreshHUD();
+        }
+
+        private void ExitDriverView()
+        {
+            if (!_driverView) return;
+            _driverView = false;
+            _vehicles.SetDriverViewVehicle(0);
+            StopCameraInertia();
+            UpdateCameraTransform();
+        }
+
+        private void ApplyDriverCamera(Vector3 roadPosition, Vector3 eye)
+        {
+            _camTarget = roadPosition;
+            _cam.transform.SetPositionAndRotation(eye,
+                Quaternion.AngleAxis(_driverLookYaw, Vector3.up) * _driverHeading *
+                Quaternion.Euler(_driverLookPitch, 0f, 0f));
+            UpdateAtmosphereRanges();
         }
 
         private static RectTransform CreateDemandBar(Transform parent, Font font, string code, Color barColor)
@@ -141,6 +196,13 @@ namespace XCity
                 _followButton.image.color = _followKind != FollowKind.None
                     ? UiTheme.Active
                     : UiTheme.Button;
+            }
+
+            if (_driverViewButton != null)
+            {
+                _driverViewButton.gameObject.SetActive(_followKind == FollowKind.Vehicle);
+                _driverViewButtonLabel.text = _driverView ? UiText.DriverViewExit : UiText.DriverView;
+                _driverViewButton.image.color = _driverView ? UiTheme.Active : UiTheme.Button;
             }
 
             if (_audioButton != null && _audio != null)
@@ -223,6 +285,7 @@ namespace XCity
 
         private void SetFollowTarget(FollowKind kind, int index)
         {
+            ExitDriverView();
             _followKind = kind;
             // Vehicles despawn and shift list positions, so follow them by a stable id instead.
             _followIndex = kind == FollowKind.Vehicle && _vehicles != null ? _vehicles.VehicleIdAt(index)
@@ -239,6 +302,7 @@ namespace XCity
         private void ClearFollow()
         {
             if (_followKind == FollowKind.None) return;
+            ExitDriverView();
             _followKind = FollowKind.None;
             _followIndex = -1;
             _followLabel = null;
@@ -299,7 +363,16 @@ namespace XCity
                 RefreshRciBars();
             }
 
-            if (_followKind != FollowKind.None)
+            if (_driverView)
+            {
+                if (_vehicles.TryGetDriverPose(_followIndex, out var roadPosition, out var eye, out var heading))
+                {
+                    _driverHeading = Quaternion.Slerp(_driverHeading, heading, 1f - Mathf.Exp(-14f * Time.unscaledDeltaTime));
+                    ApplyDriverCamera(roadPosition, eye);
+                }
+                else ClearFollow();
+            }
+            else if (_followKind != FollowKind.None)
             {
                 if (TryReadFollowFocus(out Vector3 focus, out string label))
                 {
@@ -317,6 +390,7 @@ namespace XCity
 
         private string GetUXStatusPrefix()
         {
+            if (_driverView) return UiText.DriverViewStatus(_followLabel);
             if (_followKind != FollowKind.None && !string.IsNullOrEmpty(_followLabel))
                 return $"Theo dõi: {_followLabel} · Kéo để thoát";
             if (_emergencies != null && !string.IsNullOrEmpty(_emergencies.StatusBanner))
