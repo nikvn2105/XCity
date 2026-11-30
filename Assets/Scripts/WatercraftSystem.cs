@@ -767,17 +767,17 @@ namespace XCity
                 b.AddQuadColors(
                     new Vector3(-out0, 0f, z0), new Vector3(-in0, 0f, z0),
                     new Vector3(-in1, 0f, z1), new Vector3(-out1, 0f, z1),
-                    Vector3.up, c0, c0, c1, c1);
+                    c0, c0, c1, c1, Vector3.up);
                 b.AddQuadColors(
                     new Vector3(in0, 0f, z0), new Vector3(out0, 0f, z0),
                     new Vector3(out1, 0f, z1), new Vector3(in1, 0f, z1),
-                    Vector3.up, c0, c0, c1, c1);
+                    c0, c0, c1, c1, Vector3.up);
             }
 
             b.AddQuadColors(
                 new Vector3(-halfBeam * 0.28f, 0.01f, sternZ), new Vector3(halfBeam * 0.28f, 0.01f, sternZ),
                 new Vector3(halfBeam * 0.42f, 0.01f, sternZ - length * 0.65f), new Vector3(-halfBeam * 0.42f, 0.01f, sternZ - length * 0.65f),
-                Vector3.up, foamBright, foamBright, seaSoft, seaSoft);
+                foamBright, foamBright, seaSoft, seaSoft, Vector3.up);
 
             mark(start, PartWake);
         }
