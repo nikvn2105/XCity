@@ -14,17 +14,28 @@ namespace XCity
         private const string NightParkingKey = "xcity.nightparking";
         private const string FpsCounterKey = "xcity.fpscounter";
         private const string CameraSensitivityKey = "xcity.cameraSensitivity";
+        private const string CameraPanKey = "xcity.cameraPanSensitivity";
+        private const string CameraHeightKey = "xcity.cameraHeightSensitivity";
         private const float FpsSampleSeconds = 0.5f;
         private const int DefaultGraphics = 2;
         private const int DefaultFrameRate = 30;
         private const int MinCameraSensitivity = 125;
         private const int DefaultCameraSensitivity = 175;
         private const int MaxCameraSensitivity = 225;
+        private const int MinCameraPan = 60;
+        private const int DefaultCameraPan = 90;
+        private const int MaxCameraPan = 120;
+        private const int MinCameraHeight = 50;
+        private const int DefaultCameraHeight = 100;
+        private const int MaxCameraHeight = 150;
 
         private int _graphicsLevel = DefaultGraphics;
         private int _frameRate = DefaultFrameRate;
         private int _cameraSensitivity = DefaultCameraSensitivity;
-        private bool _cameraSensitivityDirty;
+        private int _cameraPanSensitivity = DefaultCameraPan;
+        private int _cameraHeightSensitivity = DefaultCameraHeight;
+        private bool _cameraSettingsDirty;
+        private float CameraPanScale => _cameraPanSensitivity / 100f;
         private GameObject _settingsPanel;
         private Button _returnToMenuButton;
         private readonly Image[] _graphicsButtons = new Image[GraphicsLabels.Length];
@@ -51,6 +62,9 @@ namespace XCity
                 _frameRate = Array.IndexOf(FrameRates, saved) >= 0 ? saved : DefaultFrameRate;
                 _cameraSensitivity = Mathf.Clamp(PlayerPrefs.GetInt(CameraSensitivityKey, DefaultCameraSensitivity),
                     MinCameraSensitivity, MaxCameraSensitivity);
+                _cameraPanSensitivity = Mathf.Clamp(PlayerPrefs.GetInt(CameraPanKey, DefaultCameraPan), MinCameraPan, MaxCameraPan);
+                _cameraHeightSensitivity = Mathf.Clamp(PlayerPrefs.GetInt(CameraHeightKey, DefaultCameraHeight),
+                    MinCameraHeight, MaxCameraHeight);
             }
             _weatherAutomatic = _previewOutput != null || PlayerPrefs.GetInt(WeatherSettingKey, 1) != 0;
             ApplyDisplaySettings();
@@ -127,7 +141,7 @@ namespace XCity
             }
             else
             {
-                SaveCameraSensitivity();
+                SaveCameraSettings();
                 if (_crashLogPanel != null) _crashLogPanel.SetActive(false);
             }
             if (MainMenuOpen) _menuControls.interactable = !SettingsOpen;
@@ -169,7 +183,7 @@ namespace XCity
             KeepTall(_fpsCounterButton.transform);
             _fpsCounterButton.onClick.AddListener(() => SetFpsCounter(_fpsText == null || !_fpsText.gameObject.activeSelf));
 
-            KeepTall(BuildCameraSensitivityRow(_settingsPanel.transform));
+            BuildCameraSettingsRow(_settingsPanel.transform);
 
             Transform environmentRow = AddSettingsRow();
             _nightParkingButton = CreateHudButton(environmentRow, font, "", "NightParking");
@@ -182,7 +196,7 @@ namespace XCity
             BuildCrashLogRow(AddSettingsRow());
 
             _returnToMenuButton = AddMenuButton(_settingsPanel.transform, UiText.ReturnToMenu, UiIcon.Home,
-                () => { SaveCameraSensitivity(); ReturnToMainMenu(); }, UiTheme.Button);
+                () => { SaveCameraSettings(); ReturnToMainMenu(); }, UiTheme.Button);
             Button close = CreateHudButton(_settingsPanel.transform, font, UiText.Close, "CloseSettings");
             KeepTall(close.transform);
             close.onClick.AddListener(ToggleSettings);
@@ -215,34 +229,52 @@ namespace XCity
             }
         }
 
-        private RectTransform BuildCameraSensitivityRow(Transform parent)
+        private void BuildCameraSettingsRow(Transform parent)
         {
-            RectTransform row = BuildRect(parent, "CameraSensitivityRow", Vector2.zero, Vector2.one,
-                Vector2.zero, Vector2.zero);
-            Text label = BuildLabel(row, $"Độ nhạy cần camera · {_cameraSensitivity}%", UiTheme.SmallSize,
-                Vector2.zero, new Vector2(.46f, 1f), Vector2.zero, new Vector2(-8f, 0f), TextAnchor.MiddleLeft);
-            RectTransform control = BuildRect(row, "CameraSensitivity", new Vector2(.46f, 0f), Vector2.one,
-                Vector2.zero, Vector2.zero);
-            Slider slider = CreateSettingsSlider(control);
-            slider.minValue = MinCameraSensitivity;
-            slider.maxValue = MaxCameraSensitivity;
-            slider.wholeNumbers = true;
-            slider.value = _cameraSensitivity;
-            slider.onValueChanged.AddListener(value =>
-            {
-                _cameraSensitivity = (int)value;
-                label.text = $"Độ nhạy cần camera · {_cameraSensitivity}%";
-                _cameraSensitivityDirty = true;
-            });
-            return row;
+            RectTransform row = BuildRect(parent, "CameraSettings", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            row.gameObject.AddComponent<LayoutElement>().minHeight = UiTheme.MinTouch + 24f;
+            var layout = row.gameObject.AddComponent<HorizontalLayoutGroup>();
+            layout.spacing = 12f;
+            layout.childControlWidth = layout.childControlHeight = true;
+            layout.childForceExpandWidth = layout.childForceExpandHeight = true;
+
+            BuildCameraSlider(row, "TurnSensitivity", "Xoay camera", MinCameraSensitivity, MaxCameraSensitivity,
+                _cameraSensitivity, value => _cameraSensitivity = value);
+            BuildCameraSlider(row, "PanSensitivity", "Kéo bản đồ", MinCameraPan, MaxCameraPan,
+                _cameraPanSensitivity, value => _cameraPanSensitivity = value);
+            BuildCameraSlider(row, "HeightSensitivity", "Độ cao camera", MinCameraHeight, MaxCameraHeight,
+                _cameraHeightSensitivity, value => _cameraHeightSensitivity = value);
         }
 
-        private void SaveCameraSensitivity()
+        private void BuildCameraSlider(Transform parent, string name, string caption, int min, int max, int current,
+            Action<int> setValue)
         {
-            if (!_cameraSensitivityDirty) return;
+            RectTransform column = BuildRect(parent, name, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            Text label = BuildLabel(column, $"{caption} · {current}%", UiTheme.SmallSize,
+                new Vector2(0f, .64f), Vector2.one, Vector2.zero, Vector2.zero);
+            RectTransform control = BuildRect(column, "Slider", Vector2.zero, new Vector2(1f, .64f),
+                new Vector2(4f, 0f), new Vector2(-4f, 0f));
+            Slider slider = CreateSettingsSlider(control);
+            slider.minValue = min;
+            slider.maxValue = max;
+            slider.wholeNumbers = true;
+            slider.value = current;
+            slider.onValueChanged.AddListener(value =>
+            {
+                setValue((int)value);
+                label.text = $"{caption} · {value:0}%";
+                _cameraSettingsDirty = true;
+            });
+        }
+
+        private void SaveCameraSettings()
+        {
+            if (!_cameraSettingsDirty) return;
             PlayerPrefs.SetInt(CameraSensitivityKey, _cameraSensitivity);
+            PlayerPrefs.SetInt(CameraPanKey, _cameraPanSensitivity);
+            PlayerPrefs.SetInt(CameraHeightKey, _cameraHeightSensitivity);
             PlayerPrefs.Save();
-            _cameraSensitivityDirty = false;
+            _cameraSettingsDirty = false;
         }
 
         private static Slider CreateSettingsSlider(RectTransform root)
