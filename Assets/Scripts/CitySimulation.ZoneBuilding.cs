@@ -17,8 +17,9 @@ namespace XCity
         internal static bool IsZoneBuildingType(CellType type) =>
             type is CellType.Residential or CellType.Commercial or CellType.Industrial;
 
+        // Same ground rule as every other building: gentle slopes (rise <= MaxLotSlopeRise) are fine.
         internal bool IsOpenZoneTile(int x, int z) => IsInBounds(x, z) && _cells[x, z].Type == CellType.Empty &&
-            WorldTerrain.IsLand(x, z) && !WorldTerrain.IsSlope(x, z);
+            IsBuildable(x, z, CellType.Residential);
 
         internal bool HasZoneRoadAccess(int x, int z) => IsInBounds(x, z) && BuildingAccessRoad(x, z) >= 0;
 
