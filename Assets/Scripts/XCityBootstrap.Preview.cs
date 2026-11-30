@@ -47,8 +47,8 @@ namespace XCity
 
             Vector3 schools = BuildSchoolPreview();
             Vector3[] parks = BuildCustomParkPreview();
-            Vector3 produce = BuildFarmDeliveryPreview(out int warehouse, out int market);
             Vector3 farms = BuildFarmPreview();
+            Vector3 produce = BuildFarmDeliveryPreview(out int warehouse, out int market);
             var shots = new (string Name, Vector3 Target, float Distance, float Pitch, float Yaw)[]
             {
                 ("catalog", new Vector3(38f, 0f, 34f), 29f, 48f, 180f),

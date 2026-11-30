@@ -101,7 +101,7 @@ namespace XCity
             {
                 if (shipment.Warehouse != warehouse || shipment.Market != market || !TrySpawnFarmTruck(shipment))
                     continue;
-                Update(.45f);
+                for (int frame = 0; frame < 5; frame++) Update(.1f);
                 foreach (var vehicle in _vehicles)
                     if (vehicle.FarmDelivery && vehicle.FarmWarehouse == warehouse && vehicle.FarmMarket == market &&
                         (vehicle.T > .5f || vehicle.RouteStep > 0)) return true;
