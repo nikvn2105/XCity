@@ -284,8 +284,5 @@ namespace XCity
             Vector3 Point(float u, float v, float lift) =>
                 new Vector3((u - .5f) * size, surface.Sample(u, v) + lift, (v - .5f) * size);
         }
-
-        private static void Box(MeshBuilder mesh, float x, float y, float z, float width, float height, float length, Color32 color) =>
-            mesh.AddBox(new Vector3(x, y, z), new Vector3(width, height, length), color, color);
     }
 }
