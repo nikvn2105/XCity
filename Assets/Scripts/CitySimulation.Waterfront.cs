@@ -22,25 +22,33 @@ namespace XCity
 
         private readonly float _bankStart;
         private readonly float _bankEnd;
+        internal bool IsOverpass { get; }
 
-        public BridgeProfile(RoadConnections axis, int index, int count, float bankStart = 0f, float bankEnd = 0f)
+        public BridgeProfile(RoadConnections axis, int index, int count, float bankStart = 0f, float bankEnd = 0f, bool overpass = false)
         {
             Axis = axis;
             Index = index;
             Count = count;
             _bankStart = bankStart;
             _bankEnd = bankEnd;
+            IsOverpass = overpass;
         }
 
         public RoadConnections Axis { get; }
         public int Index { get; }
         public int Count { get; }
-        public bool HasNavigationOpening => Math.Abs(Index + 0.5f - Count * 0.5f) <= 1.5f;
+        public bool HasNavigationOpening => !IsOverpass && Math.Abs(Index + 0.5f - Count * 0.5f) <= 1.5f;
         public float Start => Grade(Index);
         public float Middle => Grade(Index + 0.5f);
         public float End => Grade(Index + 1f);
 
-        private float Grade(float offset) => TerrainDeck(offset, Count, _bankStart, _bankEnd);
+        private float Grade(float offset) => IsOverpass
+            ? _bankStart + OverpassGrade(offset)
+            : TerrainDeck(offset, Count, _bankStart, _bankEnd);
+
+        internal static float OverpassGrade(float offset) =>
+            Math.Max(0f, Math.Min(1f, Math.Min(offset, CitySimulation.OverpassLength - 1 - offset) / 4f)) *
+            CitySimulation.OverpassRise;
 
         internal static float TerrainDeck(float offset, int count, float start, float end) =>
             start + (end - start) * (offset / count) + Rise(offset, count);
@@ -70,6 +78,7 @@ namespace XCity
             RoadConnections axis = _cells[x, z].BridgeAxis;
             profile = default;
             if (axis == RoadConnections.None) return false;
+            if (_cells[x, z].OverpassAxis != RoadConnections.None) return TryGetOverpassProfile(x, z, out profile);
 
             if (_bridgeProfilesRoadVersion != Roads.TopologyVersion)
             {
@@ -124,7 +133,8 @@ namespace XCity
             if (distance > MaxBridgeWaterTiles + 1) return BridgeQuote.TooLong;
             CellType start = _cells[x, z].Type;
             CellType end = _cells[endX, endZ].Type;
-            if (!CanUseBridgeBank(start) || !CanUseBridgeBank(end)) return BridgeQuote.SpanObstructed;
+            if (_cells[x, z].OverpassAxis != RoadConnections.None || _cells[endX, endZ].OverpassAxis != RoadConnections.None ||
+                !CanUseBridgeBank(start) || !CanUseBridgeBank(end)) return BridgeQuote.SpanObstructed;
 
             int dx = Math.Sign(endX - x);
             int dz = Math.Sign(endZ - z);

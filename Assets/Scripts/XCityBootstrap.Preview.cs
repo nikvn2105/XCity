@@ -57,6 +57,7 @@ namespace XCity
                 yield break;
             }
             // Publish the delivery routes after all preview streets are built.
+            Vector3 overpass = BuildOverpassPreview();
             Vector3 produce = BuildFarmDeliveryPreview(out int warehouse, out int market);
             var shots = new (string Name, Vector3 Target, float Distance, float Pitch, float Yaw)[]
             {
@@ -91,6 +92,7 @@ namespace XCity
                 ("plaza-visitors-evening", parks[2], 19f, 57f, 28f),
                 ("plaza-visitors-night", parks[2], 19f, 57f, 28f),
                 ("sidewalk-frontage", sidewalks, 31f, 55f, 155f),
+                ("road-overpass", overpass, 47f, 41f, 25f),
                 ("farm-delivery-overlay", produce + Vector3.right * 3f, 31f, 62f, 18f),
                 ("farm-delivery-disconnected", produce + Vector3.right * 3f, 31f, 62f, 18f),
                 ("batch-road-edit", produce - Vector3.right * (4.5f * CellSize) - Vector3.forward * CellSize, 35f, 60f, 18f)
@@ -506,6 +508,45 @@ namespace XCity
                     (z + 2.9f - legacy) * CellSize);
             }
             throw new InvalidOperationException("No flat farm preview site.");
+        }
+
+        private Vector3 BuildOverpassPreview()
+        {
+            const int width = 15, depth = 11;
+            for (int x = 322; x < GridSize - width; x++)
+            for (int z = 148; z < GridSize - depth; z++)
+            {
+                float elevation = WorldTerrain.SurfaceY(x, z);
+                bool fits = true;
+                for (int dx = 0; dx < width && fits; dx++)
+                for (int dz = 0; dz < depth && fits; dz++)
+                    fits = _city.GetCell(x + dx, z + dz).Type == CellType.Empty &&
+                        WorldTerrain.IsLand(x + dx, z + dz) && !WorldTerrain.IsSlope(x + dx, z + dz) &&
+                        WorldTerrain.SurfaceY(x + dx, z + dz) == elevation;
+                if (!fits) continue;
+
+                int cx = x + 7, cz = z + 5;
+                var upper = new (int X, int Z)[13];
+                var lower = new (int X, int Z)[9];
+                for (int i = 0; i < upper.Length; i++) upper[i] = (cx - 6 + i, cz);
+                for (int i = 0; i < lower.Length; i++) lower[i] = (cx, cz - 4 + i);
+                if (!_city.TryBuildRoad(upper, RoadType.Street) || !_city.TryBuildRoad(lower, RoadType.Street) ||
+                    !_city.TryBuildOverpass(cx - 5, cz, cx + 5, cz))
+                    throw new InvalidOperationException("Could not build the overpass preview.");
+                var path = new List<int>();
+                if (!_city.Roads.TryFindPath(cx - 6, cz, cx + 6, cz, path) ||
+                    !_city.Roads.TryFindPath(cx, cz - 4, cx, cz + 4, path) ||
+                    _city.Roads.TryFindPath(cx - 6, cz, cx, cz + 4, path))
+                    throw new InvalidOperationException("The overpass preview connected the wrong lanes.");
+                var ray = new Ray(new Vector3((cx + .5f) * CellSize, elevation + 15f, (cz + .5f) * CellSize), Vector3.down);
+                if (!new Plane(Vector3.up, new Vector3(0f, BridgeProfile.WaterSurface, 0f)).Raycast(ray, out float distance) ||
+                    !TryPickBridge(ray, distance, out var deck, out _) || deck != new Vector2Int(cx, cz))
+                    throw new InvalidOperationException("Could not pick the upper road deck.");
+                Debug.Log("XCITY_OVERPASS separate traffic paths and upper deck pick");
+                int offset = CitySimulation.LegacyOffset;
+                return new Vector3((cx + .5f - offset) * CellSize, elevation + 1f, (cz + .5f - offset) * CellSize);
+            }
+            throw new InvalidOperationException("No flat overpass preview site.");
         }
 
         private Vector3 BuildFarmDeliveryPreview(out int warehouse, out int market)

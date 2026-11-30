@@ -219,7 +219,7 @@ namespace XCity
         public BuildingModel Model;
         public int Level;
         public float Height;
-        public RoadConnections BridgeAxis;
+        public RoadConnections BridgeAxis, OverpassAxis;
         public RoadType RoadType;
         public RoadConnections OneWayExit;
         public RoadConnections PedestrianTwin;
@@ -320,7 +320,7 @@ namespace XCity
         internal const float PowerPlantHeight = 3.2f;
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
-        internal const int CurrentSchemaVersion = SidewalkSchemaVersion;
+        internal const int CurrentSchemaVersion = OverpassSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -439,7 +439,9 @@ namespace XCity
             TrackBusAccess(x, z, type, previous, current);
             TrackMetroAccess(type, previous, current);
             TrackRailAccess(type, previous, current);
-            if (previous.Type == CellType.Road)
+            bool keepsLowerRoad = previous.Type == CellType.Road && type == CellType.Road &&
+                !previous.IsBridge && !current.IsBridge && previous.OverpassAxis != current.OverpassAxis;
+            if (previous.Type == CellType.Road && !keepsLowerRoad)
             {
                 DropRoadEdit(index);
                 if (_signalSplits.Count != 0 && _lightAnchors.TryGetValue(index, out int anchor))
@@ -485,6 +487,7 @@ namespace XCity
                 _powerDirty = _coverageDirty = true;
             }
             RoadConnections axis = current.BridgeAxis;
+            Roads.SetOverpassCrossing(x, z, current.IsBridge ? RoadConnections.None : current.OverpassAxis);
             Roads.SetRoad(x, z, type == CellType.Road, axis == RoadConnections.None ? RoadConnections.All : axis, current.OneWayExit,
                 type == CellType.Road && RoadCatalog.IsPaired(current.RoadType),
                 type == CellType.Road && current.RoadType == RoadType.Pedestrian);
@@ -673,6 +676,7 @@ namespace XCity
                 return false;
 
             CityCell cell = _cells[x, z];
+            if (cell.OverpassAxis != RoadConnections.None) return false;
             if (cell.Type is CellType.Rail or CellType.Sidewalk && type != CellType.Empty) return false;
             int station = ResolveRailStation(CellIndex(x, z));
             if (station >= 0 && _cells[station / GridSize, station % GridSize].RailStationFacing != RoadConnections.None)
@@ -1152,7 +1156,8 @@ namespace XCity
                         continue;
                     }
                     // Drop saved buildings that no longer fit the land or the foundation grade limit.
-                    if (cell.IsBridge ? IsBuildable(x, z) : !IsBuildable(x, z, cell.Type))
+                    if (cell.IsBridge && cell.OverpassAxis == RoadConnections.None ?
+                        IsBuildable(x, z) : !IsBuildable(x, z, cell.Type))
                     {
                         restored.DroppedCellsOnLoad++;
                         continue;
@@ -1163,6 +1168,7 @@ namespace XCity
                     if (cell.Type == CellType.Residential) restored.Population += BuildingCatalog.Residents(cell);
                 }
 
+                if (!restored.ValidateSavedOverpasses()) return false;
                 if (!restored.RestoreSchoolWings(schoolWings) || !restored.RestoreCustomParks(snapshot) ||
                     !restored.RestoreFarmFields(snapshot) || !restored.RestoreFarmStock(snapshot)) return false;
                 var strandedWaterfront = new List<int>();
@@ -1204,6 +1210,12 @@ namespace XCity
 
         private static bool IsValidSavedCell(CityCell cell, int version)
         {
+            if (cell.OverpassAxis != RoadConnections.None &&
+                (version < OverpassSchemaVersion || cell.Type != CellType.Road ||
+                cell.Model != BuildingModel.Default || cell.HasBuildingLot || cell.Height != 0f ||
+                cell.Level != 0 || cell.RoadType != RoadType.Street ||
+                (cell.OverpassAxis != BridgeAlongX && cell.OverpassAxis != BridgeAlongZ) ||
+                (cell.IsBridge && cell.BridgeAxis != cell.OverpassAxis))) return false;
             if (cell.LotWidth != 0 || cell.LotDepth != 0 || cell.LotTurns != 0)
             {
                 if (!cell.HasBuildingLot || cell.Type is CellType.Empty or CellType.Road or CellType.BuildingPart or CellType.Rail or CellType.RailPlatform ||
@@ -1376,34 +1388,62 @@ namespace XCity
             Array.Clear(components, 0, components.Length);
             _componentRoadCapacity.Clear();
             _componentRoadCapacity.Add(0);
+            const int upperOffset = GridSize * GridSize;
             int[] pending = _pendingRoads;
+            var crossings = Roads.OverpassCrossings;
+            var upperComponents = crossings.Count > 0 ? new Dictionary<int, int>(crossings.Count) : null;
 
             foreach (int index in _utilityRoads)
-            {
-                if (components[index] != 0) continue;
-                int component = _componentRoadCapacity.Count;
-                int head = 0;
-                int tail = 1;
-                components[index] = component;
-                pending[0] = index;
+                if (components[index] == 0) Flood(index);
+            foreach (int crossing in crossings)
+                if (!upperComponents.ContainsKey(crossing)) Flood(crossing + upperOffset);
 
+            void Flood(int start)
+            {
+                int component = _componentRoadCapacity.Count;
+                int head = 0, tail = 0;
+                Visit(start);
                 int capacity = 0;
                 while (head < tail)
                 {
-                    int road = pending[head++];
-                    capacity += RoadCatalog.Capacity(_cells[road / GridSize, road % GridSize].RoadType);
-                    RoadConnections edges = Roads.GetConnections(road / GridSize, road % GridSize);
-                    if ((edges & RoadConnections.West) != 0) Visit(road - GridSize);
-                    if ((edges & RoadConnections.East) != 0) Visit(road + GridSize);
-                    if ((edges & RoadConnections.South) != 0) Visit(road - 1);
-                    if ((edges & RoadConnections.North) != 0) Visit(road + 1);
+                    int node = pending[head++];
+                    bool upper = node >= upperOffset;
+                    int road = upper ? node - upperOffset : node;
+                    int x = road / GridSize, z = road % GridSize;
+                    capacity += RoadCatalog.Capacity(_cells[x, z].RoadType);
+                    RoadConnections edges = Roads.GetConnections(x, z);
+                    if (upperComponents != null)
+                    {
+                        RoadConnections axis = Roads.OverpassCrossing(x, z);
+                        edges &= upper ? axis : ~axis;
+                    }
+                    if ((edges & RoadConnections.West) != 0) Link(road - GridSize, RoadConnections.East);
+                    if ((edges & RoadConnections.East) != 0) Link(road + GridSize, RoadConnections.West);
+                    if ((edges & RoadConnections.South) != 0) Link(road - 1, RoadConnections.North);
+                    if ((edges & RoadConnections.North) != 0) Link(road + 1, RoadConnections.South);
                 }
                 _componentRoadCapacity.Add(capacity);
 
+                void Link(int next, RoadConnections approach)
+                {
+                    if (upperComponents != null &&
+                        (Roads.OverpassCrossing(next / GridSize, next % GridSize) & approach) != 0)
+                        next += upperOffset;
+                    Visit(next);
+                }
+
                 void Visit(int next)
                 {
-                    if (components[next] != 0) return;
-                    components[next] = component;
+                    if (next >= upperOffset)
+                    {
+                        if (!upperComponents.TryAdd(next - upperOffset, component)) return;
+                    }
+                    else
+                    {
+                        if (components[next] != 0) return;
+                        components[next] = component;
+                    }
+                    if (tail == pending.Length) Array.Resize(ref pending, pending.Length + crossings.Count);
                     pending[tail++] = next;
                 }
             }

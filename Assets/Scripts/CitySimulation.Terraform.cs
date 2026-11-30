@@ -67,6 +67,7 @@ namespace XCity
                     if (CheckLotGround(GetBuildingLot(nx, nz), false, changedIndex, target, planned,
                             owner.HasSchoolWing ? SchoolWingLot(owner) : (BuildingLot?)null) != LotIssue.None) return false;
                 }
+                else if (cell.OverpassAxis != RoadConnections.None) return false;
                 else if (cell.Type is not (CellType.Empty or CellType.Road or CellType.Rail) &&
                     !CanSupportLot(WorldTerrain.SurfaceAfterEdit(nx, nz, changedIndex, target, planned).Rise))
                     return false;

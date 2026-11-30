@@ -112,6 +112,24 @@ namespace XCity
             return _twins[x, z];
         }
 
+        private readonly Dictionary<int, RoadConnections> _overpassCrossings = new Dictionary<int, RoadConnections>();
+
+        internal RoadConnections OverpassCrossing(int x, int z) =>
+            (uint)x < _size && (uint)z < _size && _overpassCrossings.TryGetValue(x * _size + z, out var axis) ?
+                axis : RoadConnections.None;
+
+        internal void SetOverpassCrossing(int x, int z, RoadConnections axis)
+        {
+            if (OverpassCrossing(x, z) == axis) return;
+            if (axis == RoadConnections.None) _overpassCrossings.Remove(x * _size + z);
+            else _overpassCrossings[x * _size + z] = axis;
+            InvalidateAvenuePairing();
+        }
+
+        internal Dictionary<int, RoadConnections>.KeyCollection OverpassCrossings => _overpassCrossings.Keys;
+        internal bool UsesDirectedRoads => HasTurnEdits || _overpassCrossings.Count != 0;
+        internal RoadConnections SurfaceConnections(int x, int z) => GetConnections(x, z) & ~OverpassCrossing(x, z);
+
         private readonly Dictionary<int, int> _edits = new Dictionary<int, int>();
         private int _turnEdits;
         internal bool HasTurnEdits => _turnEdits != 0;
@@ -136,6 +154,9 @@ namespace XCity
         internal RoadConnections GetVehicleTurns(int x, int z, int arrival)
         {
             var exits = GetVehicleExits(x, z);
+            var upper = OverpassCrossing(x, z);
+            if (upper != RoadConnections.None)
+                return arrival >= 0 && arrival < 4 ? exits & (RoadConnections)(1 << arrival) : exits & ~upper;
             if (!HasTurnEdits || arrival < 0 || arrival == RoadEditRules.NoHeading) return exits;
             var median = GetAvenueMedian(x, z);
             int heading = ArrivalHeading(x, z, arrival);
@@ -211,14 +232,14 @@ namespace XCity
 
         internal bool IsStraight(int x, int z)
         {
-            var links = GetConnections(x, z) & ~GetAvenueMedian(x, z);
+            var links = SurfaceConnections(x, z) & ~GetAvenueMedian(x, z);
             return links == (RoadConnections.West | RoadConnections.East) ||
                 links == (RoadConnections.North | RoadConnections.South);
         }
 
         internal bool IsJunction(int x, int z)
         {
-            int links = (int)(GetConnections(x, z) & ~GetAvenueMedian(x, z));
+            int links = (int)(SurfaceConnections(x, z) & ~GetAvenueMedian(x, z));
             links &= links - 1;
             links &= links - 1;
             return links != 0;
@@ -230,6 +251,12 @@ namespace XCity
         internal bool CanWalkBetween(int x, int z, int direction)
         {
             var link = (RoadConnections)(1 << direction);
+            if (_overpassCrossings.Count != 0)
+            {
+                var (ox, oz) = Offset(link);
+                if ((OverpassCrossing(x, z) & link) != 0 || (OverpassCrossing(x + ox, z + oz) & Opposite(link)) != 0)
+                    return false;
+            }
             var median = GetAvenueMedian(x, z);
             if ((GetConnections(x, z) & link) == 0) return ConnectsSidewalk(x, z, link);
             if (link != median) return true;
@@ -437,7 +464,7 @@ namespace XCity
             if (pedestrian && HasSidewalks)
                 return FindSidewalkWalkPath(startX * _size + startZ, goalX * _size + goalZ, route,
                     departures, arrivals, maxCells);
-            if (!pedestrian && HasTurnEdits)
+            if (!pedestrian && UsesDirectedRoads)
                 return FindDirectedPath(startX * _size + startZ, goalX * _size + goalZ, route, departures, arrivals, maxCells, canDrive);
             if (_visited == null)
             {
@@ -554,7 +581,7 @@ namespace XCity
                 int x = cell / _size, z = cell % _size;
                 int arrival = state < 0 ? -1 : state % RoadEditRules.NoHeading;
                 int heading = ArrivalHeading(x, z, arrival);
-                var exits = state < 0 ? GetVehicleExits(x, z) & departures : GetVehicleTurns(x, z, arrival);
+                var exits = state < 0 ? GetVehicleTurns(x, z, -1) & departures : GetVehicleTurns(x, z, arrival);
                 for (int d = 0; d < 4; d++)
                 {
                     int bit = 1 << d;

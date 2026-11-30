@@ -509,6 +509,23 @@ namespace XCity
         public const string WaterSupply = "Nước";
         public const string Happiness = "Hài lòng";
         public const string Traffic = "Giao thông";
+        internal const string Overpass = "Cầu vượt";
+        internal const string OverpassDeck = "Cầu vượt · Tầng trên";
+        internal const string OverpassLower = "Đường phố · Tầng dưới";
+        internal const string OverpassSelectUpper = "Chọn tầng trên";
+        internal const string OverpassSelectLower = "Chọn tầng dưới";
+        internal const string OverpassHint = "Kéo thẳng 10 ô qua một đường vuông góc ở giữa";
+        internal const string OverpassTopEditing = "Mặt cầu tại ô giao dùng vạch mặc định. Chỉnh đường dưới từ phần đường nhìn thấy.";
+        internal static string OverpassStatus(OverpassQuote quote) => quote switch
+        {
+            OverpassQuote.Ready => "Thả để xây dốc lên, mặt cầu và dốc xuống",
+            OverpassQuote.Ground => "Cầu vượt cần đất bằng, cùng cao độ",
+            OverpassQuote.Obstructed => "Có công trình hoặc nhánh đường chắn dốc",
+            OverpassQuote.Crossing => "Ô giữa cần một đường phố cắt vuông góc",
+            OverpassQuote.Funds => "Thiếu ngân sách",
+            _ => OverpassHint
+        };
+
         internal const string Sidewalk = "Vỉa hè";
         internal const string SidewalkWiden = "Mở rộng vỉa hè";
         internal const string SidewalkDrawHint = "Chạm hoặc kéo để xây vỉa hè";
