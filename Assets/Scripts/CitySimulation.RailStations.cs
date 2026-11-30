@@ -49,6 +49,51 @@ namespace XCity
             return false;
         }
 
+        private const int ThroughRailSchemaVersion = 43;
+
+        internal bool TryQuoteThroughRailStation(int x, int z, out RoadConnections facing)
+        {
+            facing = RoadConnections.None;
+            if (!IsInBounds(x, z) || !WorldTerrain.IsLand(x, z) || WorldTerrain.IsSlope(x, z)) return false;
+            float elevation = WorldTerrain.SurfaceY(x, z);
+            for (int d = 0; d < 4; d++)
+            {
+                var side = (RoadConnections)(1 << d);
+                if (StationAccess(x, z, side, rail: false) < 0) continue;
+                bool clear = true;
+                for (int i = 0; i < 6 && clear; i++)
+                {
+                    var (tx, tz) = RailStationTile(x, z, side, i);
+                    clear = IsInBounds(tx, tz) && _cells[tx, tz].Type == CellType.Empty &&
+                        WorldTerrain.IsLand(tx, tz) && !WorldTerrain.IsSlope(tx, tz) && WorldTerrain.SurfaceY(tx, tz) == elevation;
+                }
+                if (!clear) continue;
+                facing = side;
+                return true;
+            }
+            return false;
+        }
+
+        internal bool TryBuildThroughRailStation(int x, int z, bool freight)
+        {
+            if (IsBankrupt || Money < RailStationCost || !TryQuoteThroughRailStation(x, z, out var facing)) return false;
+            var changed = new List<(int X, int Z, CityCell Cell)>(6);
+            BuildRailStation(x, z, facing, RailStationCost, changed, freight ? (byte)2 : (byte)1);
+            PushUndo(changed, RailStationCost);
+            return true;
+        }
+
+        internal RoadConnections ThroughStationTrack(int x, int z)
+        {
+            if (!IsInBounds(x, z) || (_cells[x, z].Type != CellType.RailPlatform &&
+                _cells[x, z].Model != BuildingModel.RailStation)) return RoadConnections.None;
+            int station = ResolveRailStation(CellIndex(x, z));
+            if (station < 0) return RoadConnections.None;
+            CityCell owner = _cells[station / GridSize, station % GridSize];
+            if (owner.RailStationLayout == 0) return RoadConnections.None;
+            return owner.RailStationFacing is RoadConnections.North or RoadConnections.South ? BridgeAlongX : BridgeAlongZ;
+        }
+
         internal static (int X, int Z) RailStationTile(int x, int z, RoadConnections facing, int index)
         {
             var (dx, dz) = RailStationVector(facing);
@@ -95,6 +140,13 @@ namespace XCity
         private bool PlaceRailStation(int x, int z, int cost, List<(int X, int Z, CityCell Cell)> changed)
         {
             if (!TryQuoteRailStation(x, z, out var facing)) return false;
+            BuildRailStation(x, z, facing, cost, changed, layout: 0);
+            return true;
+        }
+
+        private void BuildRailStation(int x, int z, RoadConnections facing, int cost,
+            List<(int X, int Z, CityCell Cell)> changed, byte layout)
+        {
             int anchor = CellIndex(x, z);
             float height = BuildingCatalog.Get(BuildingModel.RailStation).Height;
             Money -= cost;
@@ -103,12 +155,11 @@ namespace XCity
                 var (tx, tz) = RailStationTile(x, z, facing, i);
                 var cell = i == 1
                     ? new CityCell { Type = CellType.CivicService, Model = BuildingModel.RailStation,
-                        Level = 1, Height = height, RailStationFacing = facing }
+                        Level = 1, Height = height, RailStationFacing = facing, RailStationLayout = layout }
                     : new CityCell { Type = CellType.RailPlatform, RailStationOwner = anchor + 1 };
                 SetRailStationCell(tx, tz, cell, changed);
             }
             NotifyRailStation(x, z, facing);
-            return true;
         }
 
         private bool RemoveRailStation(int station, int cost, List<(int X, int Z, CityCell Cell)> changed)

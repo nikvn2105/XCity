@@ -5,6 +5,10 @@ namespace XCity
     internal static class IndustrialMeshFactory
     {
         private const float CatalogStackHeightRatio = 1.08f;
+        private static readonly Vector3 DieselStack = new Vector3(-1.02f, 2.27f, -1.10f);
+        private const float DieselStackSpacing = 0.48f;
+        private static readonly Vector3 CoalStack = new Vector3(-1.17f, 4.14f, -1.20f);
+        private static readonly Vector3 FusionVent = new Vector3(1.16f, 1.22f, -0.94f);
 
         // CS2 Industrial Palette
         private static readonly Color32 PadAsphalt = new Color32(114, 116, 118, 255);
@@ -79,9 +83,14 @@ namespace XCity
             public int Range(int a, int bExcl) => a + (int)(Next() * (bExcl - a));
         }
 
-        public static void Build(MeshBuilder b, int x, int z, CityCell cell, int quarterTurns, Vector3 cellCenterLocal)
+        public static void Build(MeshBuilder b, int x, int z, CityCell cell, int quarterTurns, Vector3 cellCenterLocal, bool animatedWind = false)
         {
             b.SetFrame(cellCenterLocal + Vector3.up * CityChunkRenderer.BuildingBase, quarterTurns);
+            if (cell.Type == CellType.PowerPlant && UtilityCatalog.IsNewModel(cell.Model))
+            {
+                BuildUtilityPlant(b, cell.Model, detailed: true);
+                return;
+            }
             BuildCompoundBase(b);
 
             var paletteRng = new CellRng(BuildingMeshFactory.Hash(x, z, (int)cell.Type + 404));
@@ -93,7 +102,7 @@ namespace XCity
             if (cell.Type == CellType.PowerPlant)
             {
                 if (cell.Model == BuildingModel.GasPlant) BuildGasPlant(b);
-                else if (cell.Model == BuildingModel.WindPlant) BuildWindTurbine(b);
+                else if (cell.Model == BuildingModel.WindPlant) BuildWindTurbine(b, includeRotor: !animatedWind);
                 else BuildPowerPlant(b);
                 return;
             }
@@ -115,7 +124,7 @@ namespace XCity
 
         public static bool TryGetPlumeEmitter(
             int x, int z, CityCell cell, int quarterTurns, float cellSize, int zonedStyle,
-            out Vector3 worldPos, out bool isCoolingSteam)
+            out Vector3 worldPos, out bool isCoolingSteam, BuildingLot? parcel = null, bool secondary = false)
         {
             Vector3 localOffset;
             if (cell.Model == BuildingModel.WindPlant)
@@ -124,15 +133,26 @@ namespace XCity
                 isCoolingSteam = false;
                 return false;
             }
-            if (cell.Type == CellType.PowerPlant && cell.Model == BuildingModel.GasPlant)
+            if (cell.Model == BuildingModel.FusionPlant)
+            {
+                localOffset = FusionVent;
+                isCoolingSteam = true;
+            }
+            else if (cell.Model == BuildingModel.CoalPlant)
+            {
+                localOffset = CoalStack;
+                isCoolingSteam = false;
+            }
+            else if (cell.Type == CellType.PowerPlant && cell.Model == BuildingModel.GasPlant)
             {
                 localOffset = new Vector3(-1.05f, GasStackHeight + 0.04f, -0.95f);
                 isCoolingSteam = false;
             }
             else if (cell.Type == CellType.PowerPlant)
             {
-                localOffset = new Vector3(-0.60f, 3.28f, -0.58f);
-                isCoolingSteam = true;
+                localOffset = cell.Model == BuildingModel.DieselPlant
+                    ? DieselStack + Vector3.right * (secondary ? DieselStackSpacing : 0f) : new Vector3(-0.60f, 3.28f, -0.58f);
+                isCoolingSteam = cell.Model != BuildingModel.DieselPlant;
             }
             else if (cell.Model == BuildingModel.Incinerator)
             {
@@ -183,7 +203,11 @@ namespace XCity
                     break;
             }
 
-            worldPos = new Vector3((x + 0.5f) * cellSize, CityChunkRenderer.LotTopY(x, z), (z + 0.5f) * cellSize) + rotated;
+            worldPos = parcel is BuildingLot lot
+                ? new Vector3((lot.MinX + lot.Width * 0.5f) * cellSize + rotated.x * lot.Width,
+                    lot.SurfaceTop() + CityChunkRenderer.BuildingBase + rotated.y,
+                    (lot.MinZ + lot.Depth * 0.5f) * cellSize + rotated.z * lot.Depth)
+                : new Vector3((x + 0.5f) * cellSize, CityChunkRenderer.LotTopY(x, z), (z + 0.5f) * cellSize) + rotated;
             return true;
         }
 
@@ -378,26 +402,100 @@ namespace XCity
         private const float GasStackHeight = 3.6f;
 
         // Combined-cycle gas plant: long turbine hall, two slim exhaust stacks, gas tanks and a switchyard.
-        internal static void BuildWindTurbine(MeshBuilder b)
+        internal static readonly Vector3 WindHub = new Vector3(0f, 3.55f, 0.45f);
+        private static readonly Color32 WindSteel = new Color32(214, 222, 220, 255);
+        private static readonly Color32 WindTrim = new Color32(117, 140, 142, 255);
+
+        internal static void BuildWindTurbine(MeshBuilder b, bool includeRotor)
         {
-            var steel = new Color32(202, 218, 219, 255);
-            var trim = new Color32(77, 143, 151, 255);
-            b.AddCylinder(new Vector3(0f, 0.04f, 0f), 0.58f, 0.50f, 0.20f, 8, trim, true, trim);
-            b.AddCylinder(new Vector3(0f, 0.24f, 0f), 0.22f, 0.11f, 2.65f, 8, steel, true, steel);
-            b.AddBox(new Vector3(0f, 2.86f, 0f), new Vector3(0.38f, 0.30f, 0.69f), steel, trim);
-            var hub = new Vector3(0f, 2.86f, 0.42f);
-            b.AddBox(hub, new Vector3(0.25f, 0.25f, 0.19f), trim, steel);
+            b.AddCylinder(new Vector3(0f, 0.04f, 0f), 0.61f, 0.52f, 0.20f, 12, ApronConcrete, true, RoofLight);
+            b.AddCylinder(new Vector3(0f, 0.24f, 0f), 0.235f, 0.105f, 3.30f, 12, WindSteel, true, WindSteel);
+            b.AddBox(new Vector3(0f, 0.34f, 0.23f), new Vector3(0.15f, 0.22f, 0.04f), WindTrim, WindTrim);
+            b.AddBox(new Vector3(0f, WindHub.y, -0.05f), new Vector3(0.39f, 0.30f, 0.76f), WindSteel, WindTrim);
+            if (includeRotor) BuildWindRotor(b, WindHub);
+        }
+
+        internal static void BuildWindRotor(MeshBuilder b, Vector3 hub)
+        {
+            b.AddBox(hub, new Vector3(0.23f, 0.23f, 0.24f), WindSteel, WindSteel);
             for (int blade = 0; blade < 3; blade++)
             {
                 float angle = (0.16f + blade * 2f / 3f) * Mathf.PI;
                 Vector3 radial = new Vector3(Mathf.Sin(angle), Mathf.Cos(angle), 0f);
                 Vector3 side = new Vector3(radial.y, -radial.x, 0f);
-                Vector3 root = hub + radial * 0.12f;
-                Vector3 tip = hub + radial * 1.41f;
-                Vector3 leading = root + side * 0.10f, trailing = root - side * 0.08f;
-                Vector3 swept = tip - side * 0.12f;
-                b.AddTriangle(leading, swept, trailing, Vector3.forward, steel);
-                b.AddTriangle(leading, trailing, swept, Vector3.back, steel);
+                Vector3 root = hub + radial * 0.10f;
+                Vector3 shoulder = hub + radial * 0.48f;
+                Vector3 leading = shoulder + side * 0.11f + Vector3.forward * 0.055f;
+                Vector3 trailing = shoulder - side * 0.15f;
+                Vector3 tip = hub + radial * 1.43f + Vector3.forward * 0.08f - side * 0.08f;
+                b.AddTriangle(root, leading, trailing, Vector3.forward, WindSteel);
+                b.AddTriangle(root, trailing, leading, Vector3.back, WindTrim);
+                b.AddTriangle(leading, tip, trailing, Vector3.forward, WindSteel);
+                b.AddTriangle(leading, trailing, tip, Vector3.back, WindSteel);
+            }
+        }
+
+        internal static void BuildUtilityPlant(MeshBuilder b, BuildingModel model, bool detailed)
+        {
+            var concrete = new Color32(178, 183, 176, 255);
+            var roof = new Color32(77, 88, 94, 255);
+            var metal = new Color32(131, 143, 148, 255);
+            var amber = new Color32(210, 153, 57, 255);
+            b.AddBox(new Vector3(0f, 0.045f, 0f), new Vector3(3.62f, 0.09f, 3.62f), PadAsphalt, PadAsphalt);
+            if (model == BuildingModel.DieselPlant)
+            {
+                var hall = new Vector3(-0.43f, 0.75f, -0.15f);
+                AddSteelHall(b, hall, new Vector3(2.14f, 1.32f, 1.86f), metal, roof, detailed ? 4 : 2);
+                for (int i = 0; i < 2; i++)
+                {
+                    var stack = DieselStack + Vector3.right * (i * DieselStackSpacing);
+                    b.AddCylinder(new Vector3(stack.x, 0.12f, stack.z), 0.125f, 0.10f, stack.y - 0.12f, 10, roof, true, FlueDark);
+                    b.AddCylinder(new Vector3(stack.x, stack.y - 0.13f, stack.z), 0.115f, 0.115f, 0.08f, 10, TankSilver, false, roof);
+                }
+                b.AddBox(new Vector3(1.13f, 0.15f, -0.45f), new Vector3(1.30f, 0.15f, 0.99f), concrete, concrete);
+                b.AddWheelCylinder(new Vector3(1.13f, 0.52f, -0.45f), 0.30f, 1.02f, 14, TankSilver, RoofLight);
+                b.AddBox(new Vector3(0.62f, 0.47f, 0.47f), new Vector3(0.82f, 0.10f, 0.12f), amber, amber);
+                b.AddBox(new Vector3(-0.51f, 0.06f, 1.28f), new Vector3(1.28f, 0.04f, 0.70f), ApronConcrete, ApronConcrete);
+                if (detailed)
+                    for (int i = 0; i < 4; i++)
+                        b.AddBox(new Vector3(0.13f, 0.84f + i * 0.12f, 0.69f), new Vector3(0.90f, 0.042f, 0.02f), roof, roof);
+            }
+            else if (model == BuildingModel.CoalPlant)
+            {
+                var masonry = new Color32(141, 109, 92, 255);
+                AddSteelHall(b, new Vector3(0.40f, 1.17f, -0.42f), new Vector3(2.32f, 2.16f, 2.26f), masonry, roof, detailed ? 5 : 2);
+                b.AddBox(new Vector3(0.58f, 2.36f, -0.70f), new Vector3(1.30f, 0.27f, 0.88f), metal, roof);
+                b.AddCylinder(new Vector3(CoalStack.x, 0.07f, CoalStack.z), 0.24f, 0.15f,
+                    CoalStack.y - 0.07f, 14, masonry, true, FlueDark);
+                b.AddBox(new Vector3(0.68f, 0.12f, 1.20f), new Vector3(1.62f, 0.16f, 0.85f), BasaltPlinth, BasaltPlinth);
+                for (int pile = 0; pile < 3; pile++)
+                    b.AddCylinder(new Vector3(0.19f + pile * 0.48f, 0.18f, 1.21f), 0.35f, 0.065f,
+                        0.23f + (pile % 2) * 0.10f, 7, FlueDark, true, SteelBeam);
+                b.AddBox(new Vector3(-0.47f, 0.90f, 0.22f), new Vector3(0.35f, 0.24f, 1.98f), SteelBeam, RoofLight);
+                b.AddBox(new Vector3(-0.47f, 0.46f, 1.13f), new Vector3(0.08f, 0.92f, 0.08f), SteelBeam, SteelBeam);
+                b.AddCylinder(new Vector3(-1.17f, 3.50f, -1.20f), 0.172f, 0.17f, 0.27f, 10, concrete, false, roof);
+                b.AddBox(new Vector3(-1.10f, 0.25f, 0.75f), new Vector3(0.86f, 0.42f, 1.32f), roof, roof);
+                b.AddGableRoof(new Vector3(-1.10f, 0.46f, 0.75f), 0.86f, 1.32f, 0.43f, 0.07f, roof, roof);
+                if (detailed)
+                    for (int i = 0; i < 5; i++)
+                        b.AddBox(new Vector3(-0.64f + i * 0.43f, 1.46f, 0.91f), new Vector3(0.25f, 0.48f, 0.04f), roof, roof);
+            }
+            else
+            {
+                var cyan = new Color32(61, 148, 159, 255);
+                b.AddBox(new Vector3(-0.38f, 0.62f, 0.13f), new Vector3(2.37f, 1.17f, 2.53f), concrete, roof);
+                b.AddBox(new Vector3(0.45f, 0.52f, 0.07f), new Vector3(1.53f, 0.20f, 0.32f), metal, TankSilver);
+                b.AddCylinder(new Vector3(FusionVent.x, 0.08f, FusionVent.z), 0.47f, 0.35f, 0.66f, 14, metal, false, roof);
+                b.AddCylinder(new Vector3(FusionVent.x, 0.74f, FusionVent.z), 0.35f, 0.43f, FusionVent.y - 0.74f, 14, concrete, true, DarkGlass);
+                b.AddCylinder(new Vector3(FusionVent.x, 1.10f, FusionVent.z), 0.43f, 0.44f, 0.08f, 14, cyan, false, roof);
+                b.AddBox(new Vector3(0.99f, 0.41f, 1.06f), new Vector3(0.83f, 0.64f, 0.87f), metal, roof);
+                b.AddCylinder(new Vector3(0f, 1.39f, -0.17f), 0.91f, 0.91f, 0.79f, 18, concrete, false, roof);
+                b.AddCylinder(new Vector3(0f, 2.18f, -0.17f), 0.91f, 0.65f, 0.48f, 18, metal, false, roof);
+                b.AddCylinder(new Vector3(0f, 2.66f, -0.17f), 0.65f, 0.16f, 0.32f, 18, metal, true, roof);
+                b.AddCylinder(new Vector3(0f, 2.00f, -0.17f), 0.94f, 0.94f, 0.12f, 18, cyan, false, cyan);
+                if (detailed)
+                    for (int i = -1; i <= 1; i++)
+                        b.AddBox(new Vector3(i * 0.72f, 0.82f, 1.33f), new Vector3(0.55f, 0.32f, 0.025f), cyan, cyan);
             }
         }
 

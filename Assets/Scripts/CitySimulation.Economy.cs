@@ -15,6 +15,18 @@ namespace XCity
 
     internal static class ServiceCatalog
     {
+        internal const float HelipadDeckHeight = 0.17f;
+
+        internal static int CivicTier(BuildingModel model) => model switch
+        {
+            BuildingModel.PolicePost or BuildingModel.Clinic or BuildingModel.FireStationSmall => 1,
+            BuildingModel.PoliceStation or BuildingModel.Hospital or BuildingModel.FireStation => 2,
+            BuildingModel.ProvincialPolice or BuildingModel.ProvincialHospital or BuildingModel.ProvincialFireStation => 3,
+            _ => 0
+        };
+
+        internal static bool HasHelipad(BuildingModel model) => CivicTier(model) >= 2;
+
         public static (ServiceCoverage Coverage, int Radius) Get(BuildingModel model) => model switch
         {
             BuildingModel.Preschool => (ServiceCoverage.Education, 6),
@@ -29,6 +41,9 @@ namespace XCity
             BuildingModel.PolicePost => (ServiceCoverage.Police, 8),
             BuildingModel.Clinic => (ServiceCoverage.Health, 10),
             BuildingModel.FireStationSmall => (ServiceCoverage.Fire, 8),
+            BuildingModel.ProvincialPolice => (ServiceCoverage.Police, 24),
+            BuildingModel.ProvincialHospital => (ServiceCoverage.Health, 28),
+            BuildingModel.ProvincialFireStation => (ServiceCoverage.Fire, 24),
             _ => (ServiceCoverage.None, 0)
         };
 
@@ -69,6 +84,27 @@ namespace XCity
     // Demand, jobs and service coverage are all derived from the cells, so saves need no extra data.
     public sealed partial class CitySimulation
     {
+        internal int FindFireHelipad(int targetX, int targetZ)
+        {
+            RefreshPower();
+            int closest = -1, bestDistance = int.MaxValue;
+            foreach (int index in _serviceCells)
+            {
+                int x = index / GridSize, z = index % GridSize;
+                BuildingModel model = _cells[x, z].Model;
+                if (!_powered[index] || !ServiceCatalog.HasHelipad(model) ||
+                    ServiceCatalog.Get(model).Coverage != ServiceCoverage.Fire) continue;
+                BuildingLot lot = GetBuildingLot(x, z);
+                int dx = 2 * (lot.MinX - targetX) + lot.Width - 1;
+                int dz = 2 * (lot.MinZ - targetZ) + lot.Depth - 1;
+                int distance = dx * dx + dz * dz;
+                if (distance >= bestDistance) continue;
+                closest = index;
+                bestDistance = distance;
+            }
+            return closest;
+        }
+
         internal const int BaseHappiness = 40;
         internal const int HappinessPerService = 15;
         internal const int MissingUtilityPenalty = 10;

@@ -11,6 +11,195 @@ namespace XCity.Tests
     public sealed class RailTransitTests
     {
         [Fact]
+        public void ALongRailTurnCanJoinTwoGentleCurvesAtTheSameTrackCenter()
+        {
+            WorldTerrain.Use(MapSpec.Classic);
+            var (x, z) = FindLand(190, 14, 21);
+            var city = new CitySimulation();
+            var first = new RoadSegment(x + .5f, z + .5f, x + 7.5f, z + .5f, x + 7.5f, z + 8.5f, RoadType.Street);
+            var second = new RoadSegment(x + 7.5f, z + 8.5f, x + 7.5f, z + 15.5f, x + .5f, z + 15.5f, RoadType.Street);
+            Assert.True(city.TryBuildRailCurve(first));
+            var before = city.GetCell(x + 7, z + 8).RailCurve;
+            Assert.True(city.TryBuildRailCurve(second));
+            var joined = city.GetCell(x + 7, z + 8).RailCurve;
+            Assert.Equal(RoadConnections.North | RoadConnections.South, joined.Links);
+            Assert.Equal(before.ax, joined.ax);
+            Assert.Equal(before.az, joined.az);
+            Assert.True(city.TryUndoBuild());
+            Assert.Equal(before, city.GetCell(x + 7, z + 8).RailCurve);
+        }
+
+        [Fact]
+        public void AdjacentRailYardClustersKeepSeparateOwners()
+        {
+            WorldTerrain.Use(MapSpec.Classic);
+            var (x, z) = FindLand(190, 19, 10);
+            x += 2;
+            z += 4;
+            var city = new CitySimulation();
+            Assert.True(city.TryBuildRoad(Enumerable.Range(0, 11).Select(i => (x + i, z + 2)), RoadType.Street));
+            Assert.True(city.TryBuildThroughRailStation(x + 2, z, freight: true));
+            Assert.True(city.TryBuildThroughRailStation(x + 7, z, freight: true));
+            int first = CitySimulation.CellIndex(x + 2, z), second = CitySimulation.CellIndex(x + 7, z);
+            Assert.True(city.TryBuildRailYard(x + 2, z - 2, first));
+            Assert.True(city.TryBuildRailYard(x + 6, z - 2, second));
+            var choices = new List<int>();
+            city.RailYardOwners(x + 4, z - 2, choices);
+            Assert.Equal(new[] { first, second }, choices);
+            Assert.True(city.TryBuildRailYard(x + 4, z - 2, second));
+            Assert.Equal(8, city.RailYardInventory(first).Capacity);
+            Assert.Equal(16, city.RailYardInventory(second).Capacity);
+            Assert.Equal(second + 1, city.GetCell(x + 4, z - 2).RailStationOwner);
+            Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out var loaded, deferTraffic: true));
+            Assert.Equal(8, loaded.RailYardInventory(first).Capacity);
+            Assert.Equal(16, loaded.RailYardInventory(second).Capacity);
+        }
+
+        [Fact]
+        public void TrainPurchaseChecksEngineStationAndPlatformAndSurvivesSaveAndUndo()
+        {
+            WorldTerrain.Use(MapSpec.Classic);
+            var (x, z) = FindLand(190, 23, 12);
+            x += 4;
+            z += 4;
+            var city = new CitySimulation();
+            Assert.True(city.TryBuildRoad(Enumerable.Range(-3, 17).Select(i => (x + i, z + 2)), RoadType.Street));
+            Assert.True(city.TryBuildThroughRailStation(x, z, freight: false));
+            Assert.True(city.TryBuildThroughRailStation(x + 10, z, freight: false));
+            int first = CitySimulation.CellIndex(x, z), last = CitySimulation.CellIndex(x + 10, z);
+            Assert.True(city.TryBuildRail(Enumerable.Range(1, 9).Select(i => (x + i, z + 1)).ToArray()));
+            Assert.False(city.TryCreateRailRoute(new[] { first, last }, freight: true));
+            Assert.True(city.TryCreateRailRoute(new[] { first, last }, freight: false));
+            var route = Assert.Single(city.RailRoutes);
+            Assert.False(route.Active);
+            Assert.Equal(0, route.Capacity);
+            Assert.Equal(RailPurchaseIssue.Route, city.QuoteRailTrain(first + 1, route.Id, RailEngine.Heavy, 6).Issue);
+            Assert.Equal(RailPurchaseIssue.Wagons, city.QuoteRailTrain(first, route.Id, RailEngine.Light, 3).Issue);
+            var offer = city.QuoteRailTrain(first, route.Id, RailEngine.Heavy, 6);
+            Assert.Equal(RailPurchaseIssue.Ready, offer.Issue);
+            Assert.Equal(240, offer.Capacity);
+            Assert.True(offer.Length <= offer.Platform);
+            int balance = city.Money;
+            Assert.True(city.TryBuyRailTrain(first, route.Id, RailEngine.Heavy, 6));
+            Assert.Equal(balance - offer.Price, city.Money);
+            Assert.True(route.Active);
+            Assert.Equal(offer.OperatingCost, CitySimulation.RailOperations(route));
+            Assert.Equal(0f, route.Path.StopPositions[0]);
+            Assert.Equal(route.Path.Length, route.Path.StopPositions[1]);
+
+            Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out var loaded, deferTraffic: true));
+            Assert.Equal(RailEngine.Heavy, loaded.RailRoutes.Single().Engine);
+            Assert.Equal(6, loaded.RailRoutes.Single().Wagons);
+            Assert.True(city.TryUndoBuild());
+            Assert.Equal(balance, city.Money);
+            Assert.False(route.Active);
+        }
+
+        [Fact]
+        public void RailYardsKeepOwnershipAndReserveDestinationCapacityAcrossHandoffs()
+        {
+            WorldTerrain.Use(MapSpec.Classic);
+            var (x, z) = FindLand(190, 23, 12);
+            x += 4;
+            z += 4;
+            var city = new CitySimulation();
+            Assert.True(city.TryBuildRoad(Enumerable.Range(-3, 17).Select(i => (x + i, z + 2)), RoadType.Street));
+            Assert.True(city.TryBuildThroughRailStation(x, z, freight: true));
+            Assert.True(city.TryBuildThroughRailStation(x + 10, z, freight: true));
+            int first = CitySimulation.CellIndex(x, z), last = CitySimulation.CellIndex(x + 10, z);
+            Assert.True(city.TryBuildRailYard(x - 1, z - 2, first));
+            Assert.True(city.TryBuildRailYard(x - 1, z - 4, first));
+            Assert.False(city.TrySetCell(x - 1, z - 2, CellType.Empty));
+            Assert.True(city.TryBuildRailYard(x + 9, z - 2, last));
+            Assert.False(city.TryBuildRailYard(x + 5, z - 2, first));
+            Assert.True(city.TryBuildRail(Enumerable.Range(1, 9).Select(i => (x + i, z + 1)).ToArray()));
+            Assert.True(city.TryCreateRailRoute(new[] { first, last }, freight: true));
+            int route = city.RailRoutes.Single().Id;
+            Assert.True(city.TryBuyRailTrain(first, route, RailEngine.Standard, 4));
+            var snapshot = city.CreateSnapshot();
+            snapshot.railShipments = Enumerable.Range(0, 9).Select(i => new RailShipment
+            {
+                route = route, factory = i, shop = 24 + i, origin = first, destination = last,
+                firstRoad = city.RailStationRoad(first), lastRoad = city.RailStationRoad(last)
+            }).ToArray();
+            Assert.True(CitySimulation.TryRestore(snapshot, out var loaded, deferTraffic: true));
+            Assert.Equal((0, 16), loaded.RailYardInventory(first));
+            foreach (RailShipment shipment in loaded.RailShipments) loaded.RailTruckArrived(shipment);
+            Assert.Equal((9, 16), loaded.RailYardInventory(first));
+            loaded.RailTrainDeparted(route, 0, 1, 12);
+            Assert.Equal(8, loaded.RailTrainLoad(route));
+            Assert.Equal((1, 16), loaded.RailYardInventory(first));
+            Assert.Equal((0, 8), loaded.RailYardInventory(last));
+            Assert.False(loaded.TrySetCell(x + 9, z - 2, CellType.Empty));
+
+            Assert.True(CitySimulation.TryRestore(loaded.CreateSnapshot(), out var inTransit, deferTraffic: true));
+            inTransit.RailTrainArrived(route, last);
+            Assert.Equal((8, 8), inTransit.RailYardInventory(last));
+            var pickup = inTransit.RailShipments.First(item => item.phase == RailShipmentPhase.AtDestination);
+            Assert.True(inTransit.StartRailPickup(pickup));
+            Assert.Equal((7, 8), inTransit.RailYardInventory(last));
+            inTransit.RailTruckArrived(pickup);
+            Assert.DoesNotContain(pickup, inTransit.RailShipments);
+        }
+
+        [Fact]
+        public void CurvedRailsShareContinuousSpansAndPersistThroughSaveAndUndo()
+        {
+            WorldTerrain.Use(MapSpec.Classic);
+            var (x, z) = FindLand(190, 14, 14);
+            var city = new CitySimulation();
+            var curve = new RoadSegment(x + .5f, z + .5f, x + 7.5f, z + .5f, x + 7.5f, z + 8.5f, RoadType.Street);
+            Assert.True(city.TryQuoteRailCurve(curve, out var path, out var cost));
+            int balance = city.Money;
+            Assert.True(city.TryBuildRailCurve(curve));
+            Assert.Equal(balance - cost, city.Money);
+            for (int i = 0; i < path.Count - 1; i++)
+            {
+                var a = path[i];
+                var b = path[i + 1];
+                var first = city.GetCell(a.X, a.Z).RailCurve;
+                var second = city.GetCell(b.X, b.Z).RailCurve;
+                Assert.False(first.IsDefault);
+                Assert.Equal(first.bx + a.X, second.ax + b.X, 3);
+                Assert.Equal(first.bz + a.Z, second.az + b.Z, 3);
+            }
+            var tooSharp = new RoadSegment(x + .5f, z + .5f, x + 1.5f, z + .5f, x + .5f, z + 1.5f, RoadType.Street);
+            Assert.False(city.TryBuildRailCurve(tooSharp));
+            Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out var loaded, deferTraffic: true));
+            Assert.Equal(city.GetCell(path[0].X, path[0].Z).RailCurve, loaded.GetCell(path[0].X, path[0].Z).RailCurve);
+            Assert.True(city.TryUndoBuild());
+            Assert.Equal(balance, city.Money);
+            Assert.Equal(CellType.Empty, city.GetCell(path[0].X, path[0].Z).Type);
+        }
+
+        [Fact]
+        public void ThroughStationsUseTheConnectedPlatformEvenWhenTheFirstHasADeadEnd()
+        {
+            WorldTerrain.Use(MapSpec.Classic);
+            var (x, z) = FindLand(190, 25, 10);
+            x += 4;
+            z += 2;
+            var city = new CitySimulation();
+            Assert.True(city.TryBuildRoad(Enumerable.Range(-1, 19).Select(i => (x + i, z + 2)), RoadType.Street));
+            foreach (int d in new[] { 0, 8, 16 })
+                Assert.True(city.TryBuildThroughRailStation(x + d, z, freight: true));
+            Assert.True(city.TryBuildRail(Enumerable.Range(-3, 3).Select(i => (x + i, z)).ToArray()));
+            Assert.True(city.TryBuildRail(Enumerable.Range(1, 7).Select(i => (x + i, z + 1)).ToArray()));
+            Assert.True(city.TryBuildRail(Enumerable.Range(9, 7).Select(i => (x + i, z + 1)).ToArray()));
+            int CityIndex(int d, int row = 0) => CitySimulation.CellIndex(x + d, z + row);
+            var stops = new[] { CityIndex(0), CityIndex(8), CityIndex(16) };
+            Assert.Equal(CityIndex(0), city.RailStationTrack(stops[0]));
+            Assert.True(city.TryPlanRailRoute(stops, out var path));
+            Assert.Equal(new[] { CityIndex(0, 1), CityIndex(8, 1), CityIndex(16, 1) },
+                path.StationSteps.Select(i => path.Cells[i]));
+            Assert.True(city.TryCreateRailRoute(stops, freight: true));
+            Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out var loaded, deferTraffic: true));
+            Assert.NotNull(loaded.RailRoutes.Single().Path);
+            Assert.True(loaded.TrySetCell(x + 11, z + 1, CellType.Empty));
+            Assert.Null(loaded.RailRoutes.Single().Path);
+        }
+
+        [Fact]
         public void TrackCanFollowTerracedLandAndParallelTrackFollowsACorner()
         {
             var (x, z) = FindLand(196, 18, 18);

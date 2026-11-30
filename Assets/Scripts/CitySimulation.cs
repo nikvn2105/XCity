@@ -17,7 +17,9 @@ namespace XCity
         Rail,
         RailPlatform,
         FarmField,
-        Sidewalk
+        Sidewalk,
+        RailYard,
+        PortYard
     }
 
     public enum BuildingModel
@@ -70,7 +72,15 @@ namespace XCity
         FarmWarehouse,
         CargoPort,
         FerryTerminal,
-        Marina
+        Marina,
+        ProvincialPolice,
+        ProvincialHospital,
+        ProvincialFireStation,
+        DieselPlant,
+        CoalPlant,
+        FusionPlant,
+        LargeWaterPump,
+        WastewaterWorks
     }
 
     public enum Density
@@ -84,8 +94,11 @@ namespace XCity
     {
         public static BuildingFootprint Footprint(BuildingModel model) => model switch
         {
-            BuildingModel.BusDepot or BuildingModel.ParkingLot or BuildingModel.PrimarySchool or BuildingModel.FarmWarehouse => new BuildingFootprint(2, 2),
-            BuildingModel.HighSchool => new BuildingFootprint(3, 2),
+            BuildingModel.BusDepot or BuildingModel.ParkingLot or BuildingModel.PrimarySchool or BuildingModel.FarmWarehouse or
+                BuildingModel.PoliceStation or BuildingModel.Hospital or BuildingModel.FireStation or
+                BuildingModel.CoalPlant or BuildingModel.LargeWaterPump or BuildingModel.WastewaterWorks => new BuildingFootprint(2, 2),
+            BuildingModel.HighSchool or BuildingModel.FusionPlant or BuildingModel.ProvincialPolice or
+                BuildingModel.ProvincialHospital or BuildingModel.ProvincialFireStation => new BuildingFootprint(3, 2),
             BuildingModel.University or BuildingModel.CargoPort => new BuildingFootprint(4, 3),
             BuildingModel.FerryTerminal => new BuildingFootprint(3, 2),
             BuildingModel.Marina => new BuildingFootprint(2, 2),
@@ -127,18 +140,23 @@ namespace XCity
                 BuildingModel.NightMarket => (CellType.Commercial, UiText.NightMarket, 60, 2.3f, 0),
                 BuildingModel.ShoppingMall => (CellType.Commercial, "Trung tâm thương mại", 240, 4.5f, 0),
                 BuildingModel.HighStreet => (CellType.Commercial, "Phố cửa hàng", 95, 3.2f, 0),
-                BuildingModel.PoliceStation => (CellType.CivicService, "Sở cảnh sát", 900, 3.6f, 0),
-                BuildingModel.Hospital => (CellType.CivicService, "Bệnh viện", 1800, 5.0f, 0),
-                BuildingModel.FireStation => (CellType.CivicService, "Trạm cứu hỏa", 1150, 3.4f, 0),
+                BuildingModel.PoliceStation => (CellType.CivicService, UiText.DistrictPoliceStation, 900, 3.6f, 0),
+                BuildingModel.Hospital => (CellType.CivicService, UiText.DistrictHospital, 1800, 5.0f, 0),
+                BuildingModel.FireStation => (CellType.CivicService, UiText.DistrictFireStation, 1150, 3.4f, 0),
+                BuildingModel.ProvincialPolice => (CellType.CivicService, UiText.ProvincialPolice, 3150, 5.8f, 0),
+                BuildingModel.ProvincialHospital => (CellType.CivicService, UiText.ProvincialHospital, 6300, 7.0f, 0),
+                BuildingModel.ProvincialFireStation => (CellType.CivicService, UiText.ProvincialFireStation, 4025, 5.3f, 0),
                 BuildingModel.Harbor => (CellType.CivicService, "Cảng tàu thuyền", 1450, 2.4f, 0),
                 BuildingModel.CargoPort => (CellType.CivicService, UiText.CargoPort, 4600, 5.2f, 0),
                 BuildingModel.FerryTerminal => (CellType.CivicService, UiText.FerryTerminal, 1650, 2.4f, 0),
                 BuildingModel.Marina => (CellType.CivicService, UiText.Marina, 950, 1.8f, 0),
-                BuildingModel.WaterPump => (CellType.CivicService, "Trạm bơm nước", 900, 2.6f, 0),
+                BuildingModel.WaterPump => (CellType.CivicService, UiText.SmallWaterPump, 900, 2.6f, 0),
                 BuildingModel.SewagePlant => (CellType.CivicService, "Xử lý nước thải", 1000, 2.2f, 0),
-                BuildingModel.PolicePost => (CellType.CivicService, "Đồn cảnh sát nhỏ", 400, 2.6f, 0),
-                BuildingModel.Clinic => (CellType.CivicService, "Phòng khám", 700, 2.8f, 0),
-                BuildingModel.FireStationSmall => (CellType.CivicService, "Trạm cứu hỏa nhỏ", 500, 2.8f, 0),
+                BuildingModel.LargeWaterPump => (CellType.CivicService, UiText.LargeWaterPump, 4000, 3.5f, 0),
+                BuildingModel.WastewaterWorks => (CellType.CivicService, UiText.WastewaterWorks, 2800, 3.2f, 0),
+                BuildingModel.PolicePost => (CellType.CivicService, UiText.NeighborhoodPolicePost, 400, 2.6f, 0),
+                BuildingModel.Clinic => (CellType.CivicService, UiText.NeighborhoodClinic, 700, 2.8f, 0),
+                BuildingModel.FireStationSmall => (CellType.CivicService, UiText.NeighborhoodFireStation, 500, 2.8f, 0),
                 _ when ParkCatalog.IsPark(model) => ParkCatalog.Building(model),
                 _ when GarbageCatalog.IsFacility(model) => GarbageCatalog.Building(model),
                 BuildingModel.GasPlant => (CellType.PowerPlant, "Nhà máy điện khí", CitySimulation.GasPlantCost,
@@ -152,6 +170,9 @@ namespace XCity
                 BuildingModel.FarmWarehouse => (CellType.CivicService, UiText.FarmWarehouse, 900, 2.8f, 0),
                 BuildingModel.RailStation => (CellType.CivicService, UiText.RailStation, CitySimulation.RailStationCost, 1.55f, 0),
                 BuildingModel.WindPlant => (CellType.PowerPlant, UiText.WindPlant, 4500, CitySimulation.PowerPlantHeight, 0),
+                BuildingModel.DieselPlant => (CellType.PowerPlant, UiText.DieselPlant, 700, CitySimulation.PowerPlantHeight, 0),
+                BuildingModel.CoalPlant => (CellType.PowerPlant, UiText.CoalPlant, 6000, CitySimulation.PowerPlantHeight, 0),
+                BuildingModel.FusionPlant => (CellType.PowerPlant, UiText.FusionPlant, 20000, CitySimulation.PowerPlantHeight, 0),
                 _ => default
             };
 
@@ -170,12 +191,17 @@ namespace XCity
             BuildingModel.PoliceStation => 90,
             BuildingModel.Hospital => 175,
             BuildingModel.FireStation => 120,
+            BuildingModel.ProvincialPolice => 200,
+            BuildingModel.ProvincialHospital => 385,
+            BuildingModel.ProvincialFireStation => 265,
             BuildingModel.Harbor => 22,
             BuildingModel.CargoPort => 48,
             BuildingModel.FerryTerminal => 12,
             BuildingModel.Marina => 6,
             BuildingModel.WaterPump => 20,
             BuildingModel.SewagePlant => 25,
+            BuildingModel.LargeWaterPump => 75,
+            BuildingModel.WastewaterWorks => 65,
             BuildingModel.PolicePost => 16,
             BuildingModel.Clinic => 28,
             BuildingModel.FireStationSmall => 20,
@@ -189,8 +215,10 @@ namespace XCity
             BuildingModel.Apartment or BuildingModel.Office or BuildingModel.Factory or
                 BuildingModel.Preschool or BuildingModel.PrimarySchool => 500,
             BuildingModel.PoliceStation or BuildingModel.HighSchool or BuildingModel.Hospital or BuildingModel.FireStation or BuildingModel.GasPlant or
-                BuildingModel.Harbor or BuildingModel.CargoPort => 2000,
+                BuildingModel.Harbor or BuildingModel.CargoPort or BuildingModel.CoalPlant or BuildingModel.LargeWaterPump => 2000,
+            BuildingModel.FusionPlant => 12000,
             BuildingModel.University or BuildingModel.OfficeTower or BuildingModel.ShoppingMall => 5000,
+            BuildingModel.ProvincialPolice or BuildingModel.ProvincialHospital or BuildingModel.ProvincialFireStation => 8000,
             BuildingModel.WindPlant or BuildingModel.NightMarket => 3000,
             _ when ParkCatalog.IsPark(model) => ParkCatalog.Get(model).UnlockPopulation,
             _ when GarbageCatalog.IsFacility(model) => GarbageCatalog.Get(model).Unlock,
@@ -236,8 +264,13 @@ namespace XCity
         public RoadConnections OneWayExit;
         public RoadConnections PedestrianTwin;
         public RoadConnections RailLinks;
+        internal byte UtilityOutput;
+        internal bool HasUtilityModule;
         public RoadConnections RailStationFacing;
-        public int RailStationOwner;
+        public byte RailStationLayout;
+        public RailCurveSpan RailCurve;
+        public int RailStationOwner, RailYardAnchor;
+        public int PortOwner, PortYardAnchor;
         public byte LotWidth, LotDepth, LotTurns;
         public int SchoolWingOrigin;
         public byte SchoolFront;
@@ -266,6 +299,7 @@ namespace XCity
         public int peakPopulation;
         public int[] taxRates;
         public int[] serviceFunding;
+        public SavedUtilityOutput[] utilityOutputs;
         public int mapStyle;
         public int mapSeed;
         public CityCell[] cells;
@@ -282,8 +316,10 @@ namespace XCity
         public MetroRouteData[] metroRoutes;
         public int nextMetroRouteId;
         public RailRouteData[] railRoutes;
+        public RailShipment[] railShipments;
         public FerryRouteData[] ferryRoutes;
         public SavedHarborManifest[] harborManifests;
+        public PortYardStock[] portYardStock;
         public int nextRailRouteId;
         public int[] trafficLights;
         public SavedRoadEdit[] roadEdits, signalSplits;
@@ -317,6 +353,8 @@ namespace XCity
         public static int PowerCapacity(BuildingModel model) => model switch
         {
             BuildingModel.GasPlant => GasPlantCapacity,
+            BuildingModel.CoalPlant => 260,
+            BuildingModel.FusionPlant => 900,
             BuildingModel.WindPlant => 120,
             _ => PowerPlantCapacity
         };
@@ -324,6 +362,9 @@ namespace XCity
         internal static int PowerUpkeep(BuildingModel model) => model switch
         {
             BuildingModel.GasPlant => GasPlantUpkeep,
+            BuildingModel.DieselPlant => 55,
+            BuildingModel.CoalPlant => 210,
+            BuildingModel.FusionPlant => 650,
             BuildingModel.WindPlant => 120,
             _ => PowerPlantUpkeep
         };
@@ -334,7 +375,8 @@ namespace XCity
         internal const float PowerPlantHeight = 3.2f;
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
-        internal const int CurrentSchemaVersion = AvenueOverpassSchemaVersion;
+        internal const int CivicServiceTierSchemaVersion = 46;
+        internal const int CurrentSchemaVersion = UtilityModuleSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -378,6 +420,9 @@ namespace XCity
             public bool RemovedMetroRoute;
             public RailRoute RailRoute;
             public bool RemovedRailRoute;
+            internal RailRoute RailPurchase;
+            internal RailEngine PriorRailEngine;
+            internal byte PriorRailWagons;
         }
 
         public bool CanUndoBuild => _undoSteps.Count > 0;
@@ -435,6 +480,12 @@ namespace XCity
             int index = CellIndex(x, z);
             TrackSegmentCell(index, type);
             CityCell current = _cells[x, z];
+            if (type == CellType.RailYard || previous.Type == CellType.RailYard)
+            {
+                TrackRailYard(index, previous, current);
+                _railDirty = true;
+            }
+            if (type == CellType.PortYard || previous.Type == CellType.PortYard) TrackPortYard(index, previous, current);
             if (type == CellType.Empty || current.IsBuildingPart) _occupied.Remove(index);
             else _occupied.Add(index);
             TrackFarm(index, previous, current);
@@ -487,7 +538,8 @@ namespace XCity
                 _cellComponent[index] = 0;
             }
 
-            if (consumes != usedPower || source != previousSource || (source == 1 && current.Model != previous.Model))
+            if (consumes != usedPower || source != previousSource || previous.HasUtilityModule != current.HasUtilityModule ||
+                (source != 0 && previous.UtilityOutput != current.UtilityOutput) || (source == 1 && current.Model != previous.Model))
                 _powerDirty = true;
             InvalidateTraffic();
             if (previous.SchoolWingOrigin != current.SchoolWingOrigin || _coverageChangedByGrowth ||
@@ -631,10 +683,12 @@ namespace XCity
             if (_undoSteps.Count == 0) return false;
 
             UndoStep step = _undoSteps[_undoSteps.Count - 1];
-            if (IsBankrupt && step.DistrictTiles == null) return false;
+            if ((IsBankrupt && step.DistrictTiles == null) || !CanUndoRailLogistics(step) || !CanUndoPortYards(step) ||
+                step.RailPurchase != null && HasRailShipments(step.RailPurchase.Id)) return false;
             _undoSteps.RemoveAt(_undoSteps.Count - 1);
             if (step.MetroRoute != null) return UndoMetroRoute(step);
             if (step.RailRoute != null) return UndoRailRoute(step);
+            if (step.RailPurchase != null) return UndoRailTrain(step);
             if (step.DistrictTiles != null)
             {
                 foreach (var tile in step.DistrictTiles)
@@ -697,10 +751,26 @@ namespace XCity
             CityCell cell = _cells[x, z];
             if (cell.OverpassAxis != RoadConnections.None || cell.AvenueOverpassStep != 0) return false;
             if (cell.Type is CellType.Rail or CellType.Sidewalk && type != CellType.Empty) return false;
+            if (cell.Type == CellType.PortYard)
+            {
+                int anchor = cell.PortYardAnchor - 1;
+                if (type != CellType.Empty || !CanRemovePortYard(cell.PortOwner - 1, anchor)) return false;
+                bridgeGroup = PortYardDemolitionOffset + anchor;
+                cost = AffordableDemolition(PortYardSize * PortYardSize, budget);
+                return true;
+            }
+            if (cell.Type == CellType.RailYard)
+            {
+                int anchor = cell.RailYardAnchor - 1;
+                if (type != CellType.Empty || !CanRemoveRailYard(cell.RailStationOwner - 1, anchor)) return false;
+                bridgeGroup = RailYardDemolitionOffset + anchor;
+                cost = AffordableDemolition(4, budget);
+                return true;
+            }
             int station = ResolveRailStation(CellIndex(x, z));
             if (station >= 0 && _cells[station / GridSize, station % GridSize].RailStationFacing != RoadConnections.None)
             {
-                if (type != CellType.Empty) return false;
+                if (type != CellType.Empty || HasRailYards(station)) return false;
                 bridgeGroup = StationDemolitionOffset + station;
                 cost = AffordableDemolition(6, budget);
                 return cost >= 0;
@@ -728,6 +798,7 @@ namespace XCity
                 BuildingLot lot = GetBuildingLot(x, z);
                 bridgeGroup = BuildingAnchorIndex(x, z);
                 CityCell anchor = _cells[bridgeGroup / GridSize, bridgeGroup % GridSize];
+                if (anchor.Model == BuildingModel.CargoPort && HasPortYards(bridgeGroup)) return false;
                 int tiles = lot.Width * lot.Depth;
                 if (anchor.HasSchoolWing)
                 {
@@ -792,6 +863,8 @@ namespace XCity
             RoadConnections exit = RoadConnections.None, RoadConnections pedestrianTwin = RoadConnections.None, byte style = 0)
         {
             if (!TryQuoteCell(x, z, type, model, out int cost, out int bridgeGroup, roadType: roadType, exit: exit)) return false;
+            if (bridgeGroup >= PortYardDemolitionOffset) return RemovePortYard(bridgeGroup - PortYardDemolitionOffset, cost, changed);
+            if (bridgeGroup >= RailYardDemolitionOffset) return RemoveRailYard(bridgeGroup - RailYardDemolitionOffset, cost, changed);
             if (bridgeGroup >= StationDemolitionOffset) return RemoveRailStation(bridgeGroup - StationDemolitionOffset, cost, changed);
             if (bridgeGroup >= 0)
             {
@@ -893,7 +966,7 @@ namespace XCity
 
                 if (cell.Type == CellType.PowerPlant)
                 {
-                    int powerUpkeep = PowerUpkeep(cell.Model);
+                    int powerUpkeep = UtilityCatalog.Upkeep(cell, PowerUpkeep(cell.Model));
                     netIncome -= powerUpkeep;
                     budget.Power += powerUpkeep;
                     continue;
@@ -1081,10 +1154,18 @@ namespace XCity
             };
             int offset = 0;
             List<SavedBuildingStyle> styles = null;
+            List<SavedUtilityOutput> output = null;
             foreach (int index in _occupied)
             {
                 snapshot.cellIndices[offset] = index;
                 CityCell cell = _cells[index / GridSize, index % GridSize];
+                if (cell.UtilityOutput != 0 || cell.HasUtilityModule)
+                {
+                    (output ??= new List<SavedUtilityOutput>()).Add(new SavedUtilityOutput
+                        { index = index, percent = (byte)UtilityCatalog.Output(cell), module = cell.HasUtilityModule });
+                    cell.UtilityOutput = 0;
+                    cell.HasUtilityModule = false;
+                }
                 if (cell.Style != 0)
                 {
                     (styles ??= new List<SavedBuildingStyle>()).Add(new SavedBuildingStyle { index = index, style = cell.Style });
@@ -1093,13 +1174,16 @@ namespace XCity
                 snapshot.cells[offset++] = cell;
             }
             snapshot.buildingStyles = styles?.ToArray();
+            snapshot.utilityOutputs = output?.ToArray();
             WriteTerrainEdits(snapshot);
             WriteRoadSegments(snapshot);
             WriteBusRoutes(snapshot);
             WriteMetroRoutes(snapshot);
             WriteRailRoutes(snapshot);
+            WriteRailLogistics(snapshot);
             WriteFerryRoutes(snapshot);
             WriteHarborManifests(snapshot);
+            WritePortStocks(snapshot);
             WriteTrafficLights(snapshot);
             WriteRoadEdits(snapshot);
             WriteDistricts(snapshot);
@@ -1153,6 +1237,8 @@ namespace XCity
                 for (int i = 0; i < snapshot.cells.Length; i++)
                 {
                     CityCell cell = snapshot.cells[i];
+                    cell.UtilityOutput = 0;
+                    cell.HasUtilityModule = false;
                     cell.Style = 0;
                     RestoreLegacyRailCell(ref cell, snapshot.schemaVersion);
                     if (snapshot.schemaVersion < 16)
@@ -1212,10 +1298,11 @@ namespace XCity
                 restored._peakPopulation = Math.Max(snapshot.peakPopulation, restored.Population);
                 if (!restored.RestoreBuildingStyles(snapshot)) return false;
                 restored.RestoreBudget(snapshot);
+                if (!restored.RestoreUtilityOutputs(snapshot)) return false;
                 restored.RestoreRoadSegments(snapshot);
                 if (!restored.RestoreBusRoutes(snapshot)) return false;
                 if (!restored.RestoreMetroRoutes(snapshot)) return false;
-                if (!restored.RestoreRailRoutes(snapshot) || !restored.RestoreFerryRoutes(snapshot) ||
+                if (!restored.RestoreRailRoutes(snapshot) || !restored.RestorePortStocks(snapshot) || !restored.RestoreRailLogistics(snapshot) || !restored.RestoreFerryRoutes(snapshot) ||
                     !restored.RestoreHarborManifests(snapshot)) return false;
                 if (snapshot.schemaVersion >= RailStationSchemaVersion && !restored.ValidateRailStationFootprints()) return false;
                 if (!restored.RestoreTrafficLights(snapshot)) return false;
@@ -1256,6 +1343,28 @@ namespace XCity
             }
             if (cell.IsBuildingPart || !ValidSavedSchoolWing(cell, version) || !IsValidPlannedZone(cell, version) ||
                 (IsZoneLot(cell) && !IsValidZoneLot(cell, version))) return false;
+            if (cell.RailStationLayout != 0 && (version < ThroughRailSchemaVersion ||
+                cell.RailStationLayout > 2 || cell.Model != BuildingModel.RailStation ||
+                cell.RailStationFacing == RoadConnections.None)) return false;
+            if (!cell.RailCurve.IsDefault && (version < ThroughRailSchemaVersion || cell.Type != CellType.Rail ||
+                !cell.RailCurve.IsValid(cell.RailLinks))) return false;
+            if (cell.Type == CellType.PortYard)
+                return version >= PortYardSchemaVersion && cell.Model == BuildingModel.Default && cell.Level == 0 &&
+                    cell.Height == 0f && !cell.IsBridge && cell.RoadType == RoadType.Street && !cell.HasSchoolWing &&
+                    cell.OneWayExit == RoadConnections.None && cell.PedestrianTwin == RoadConnections.None &&
+                    cell.RailLinks == RoadConnections.None && cell.RailStationFacing == RoadConnections.None &&
+                    cell.RailStationOwner == 0 && cell.RailYardAnchor == 0 &&
+                    cell.PortOwner > 0 && cell.PortOwner <= GridSize * GridSize &&
+                    cell.PortYardAnchor > 0 && cell.PortYardAnchor <= GridSize * GridSize;
+            if (cell.PortOwner != 0 || cell.PortYardAnchor != 0) return false;
+            if (cell.Type == CellType.RailYard)
+                return version >= RailLogisticsSchemaVersion && cell.Model == BuildingModel.Default && cell.Level == 0 &&
+                    cell.Height == 0f && !cell.IsBridge && cell.RoadType == RoadType.Street &&
+                    cell.OneWayExit == RoadConnections.None && cell.PedestrianTwin == RoadConnections.None &&
+                    cell.RailLinks == RoadConnections.None && cell.RailStationFacing == RoadConnections.None &&
+                    cell.RailStationOwner > 0 && cell.RailStationOwner <= GridSize * GridSize &&
+                    cell.RailYardAnchor > 0 && cell.RailYardAnchor <= GridSize * GridSize;
+            if (cell.RailYardAnchor != 0) return false;
             if (cell.Type == CellType.RailPlatform)
                 return version >= RailStationSchemaVersion && cell.Model == BuildingModel.Default && cell.Level == 0 &&
                     cell.Height == 0f && !cell.IsBridge && cell.RoadType == RoadType.Street &&
@@ -1295,13 +1404,28 @@ namespace XCity
             if (cell.Model != BuildingModel.Default)
             {
                 var option = BuildingCatalog.Get(cell.Model);
+                if (UtilityCatalog.IsNewModel(cell.Model))
+                {
+                    var size = BuildingCatalog.Footprint(cell.Model);
+                    if (version < UtilitySchemaVersion || cell.Type != option.Type || cell.Level != 1 ||
+                        cell.Height != option.Height || (size.IsMultiTile
+                            ? cell.LotWidth != size.Width || cell.LotDepth != size.Depth
+                            : cell.HasBuildingLot)) return false;
+                }
+                int civicTier = ServiceCatalog.CivicTier(cell.Model);
+                if (civicTier == 3)
+                {
+                    var footprint = BuildingCatalog.Footprint(cell.Model);
+                    if (cell.LotWidth != footprint.Width || cell.LotDepth != footprint.Depth) return false;
+                }
                 if (IsFarm(cell.Model) && cell.HasBuildingLot) return false;
                 if ((IsTransportLot(cell.Model) || cell.Model == BuildingModel.FarmWarehouse) && (cell.LotWidth != BuildingCatalog.Footprint(cell.Model).Width ||
                     cell.LotDepth != BuildingCatalog.Footprint(cell.Model).Depth)) return false;
                 if (IsMarinePort(cell.Model) && (!cell.HasBuildingLot ||
                     cell.LotWidth != BuildingCatalog.Footprint(cell.Model).Width ||
                     cell.LotDepth != BuildingCatalog.Footprint(cell.Model).Depth)) return false;
-                int modelVersion = IsMarinePort(cell.Model) ? HarborSchemaVersion : IsFarm(cell.Model) || cell.Model == BuildingModel.FarmWarehouse ? FarmSchemaVersion :
+                int modelVersion = civicTier == 3 ? CivicServiceTierSchemaVersion :
+                    IsMarinePort(cell.Model) ? HarborSchemaVersion : IsFarm(cell.Model) || cell.Model == BuildingModel.FarmWarehouse ? FarmSchemaVersion :
                     IsTransportLot(cell.Model) ? TransportLotsSchemaVersion :
                     cell.Model == BuildingModel.RailStation ? RailSchemaVersion :
                     cell.Model == BuildingModel.MetroStation ? MetroSchemaVersion :
@@ -1323,9 +1447,11 @@ namespace XCity
             return cell.Level == 0 ? cell.Height == 0f : UsesPower(cell.Type) && cell.Height >= 2.2f && cell.Height <= 7.5f;
         }
 
-        private static int UtilitySource(CityCell cell) =>
-            cell.Type == CellType.PowerPlant ? 1 : cell.Model == BuildingModel.WaterPump ? 2 :
-            cell.Model == BuildingModel.SewagePlant ? 3 : 0;
+        private static int UtilitySource(CityCell cell)
+        {
+            UtilityKind kind = UtilityCatalog.Kind(cell);
+            return kind is UtilityKind.Power or UtilityKind.Water or UtilityKind.Sewage ? (int)kind : 0;
+        }
 
         private void RefreshPower()
         {
@@ -1341,7 +1467,8 @@ namespace XCity
             RebuildRiverPollution();
             foreach (int index in _utilitySources)
                 if (_cells[index / GridSize, index % GridSize].Type == CellType.PowerPlant)
-                    _powerCapacity[AdjacentComponent(index)] += PowerCapacity(_cells[index / GridSize, index % GridSize].Model);
+                    _powerCapacity[AdjacentComponent(index)] += UtilityCatalog.Capacity(_cells[index / GridSize, index % GridSize]);
+            if (topologyChanged) _garbageDirty = true;
 
             _unpoweredZones = 0;
             if (_consumerOrderDirty)
@@ -1376,14 +1503,16 @@ namespace XCity
             foreach (int index in _utilitySources)
             {
                 if (!_powered[index]) continue;
-                BuildingModel model = _cells[index / GridSize, index % GridSize].Model;
+                CityCell source = _cells[index / GridSize, index % GridSize];
                 int network = _cellComponent[index];
-                if (model == BuildingModel.WaterPump)
+                if (UtilityCatalog.Kind(source) == UtilityKind.Water)
                 {
-                    if (PumpDrawsPollutedWater(index)) _dirtyWaterCapacity[network] += UtilityCapacity;
-                    else _waterCapacity[network] += UtilityCapacity;
+                    if (source.Model == BuildingModel.LargeWaterPump &&
+                        !TryUtilityIntake(GetBuildingLot(index / GridSize, index % GridSize), out _)) continue;
+                    if (PumpDrawsPollutedWater(index)) _dirtyWaterCapacity[network] += UtilityCatalog.Capacity(source);
+                    else _waterCapacity[network] += UtilityCatalog.Capacity(source);
                 }
-                else if (model == BuildingModel.SewagePlant) _sewageCapacity[network] += UtilityCapacity;
+                else if (UtilityCatalog.Kind(source) == UtilityKind.Sewage) _sewageCapacity[network] += UtilityCatalog.Capacity(source);
             }
 
             foreach (int index in _orderedConsumers)
@@ -1497,7 +1626,7 @@ namespace XCity
         private static bool UsesPower(CellType type) =>
             (type >= CellType.Residential && type <= CellType.Industrial) || BuildingCatalog.IsPublicService(type);
 
-        private static bool IsInBounds(int x, int z) =>
+        internal static bool IsInBounds(int x, int z) =>
             x >= 0 && x < GridSize && z >= 0 && z < GridSize;
 
         private float NextRandom()

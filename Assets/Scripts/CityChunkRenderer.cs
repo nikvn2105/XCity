@@ -404,8 +404,12 @@ namespace XCity
                         if (emitScenery && cell.RoadType == RoadType.Boulevard && _city.BusBaySide(x, z) == RoadConnections.None)
                             AddBoulevardTrees(center, x, z);
                     }
+                    else if (cell.Type is CellType.RailYard or CellType.PortYard)
+                        AddContainerYardTile(_surface, center, cell, x, z);
                     else if (cell.Type == CellType.Rail)
-                        AddRailTile(_surface, center, cell, surface, full);
+                        AddRailTile(_surface, center, cell.RailLinks, cell.RailCurve, surface, full);
+                    else if (_city.ThroughStationTrack(x, z) is var stationTrack && stationTrack != RoadConnections.None)
+                        AddRailTile(_surface, center, stationTrack, default, surface, full);
                     else if (cell.Type == CellType.Sidewalk)
                         AddSidewalkPavers(_surface, surface, x, z, full);
                     else
@@ -503,11 +507,20 @@ namespace XCity
                         target.SetFrame(Vector3.zero, 0);
                         continue;
                     }
-                    if (cell.Type == CellType.Rail)
+                    var stationTrack = _city.ThroughStationTrack(x, z);
+                    if (cell.Type is CellType.RailYard or CellType.PortYard)
                     {
                         target.SetFrame(Vector3.zero, 0);
                         FlushSpan();
-                        AddRailTile(target, groundCenter, cell, surface, detailed: false);
+                        AddContainerYardTile(target, groundCenter, cell, x, z);
+                        target.SetFrame(Vector3.zero, 0);
+                        continue;
+                    }
+                    if (cell.Type == CellType.Rail || stationTrack != RoadConnections.None)
+                    {
+                        target.SetFrame(Vector3.zero, 0);
+                        FlushSpan();
+                        AddRailTile(target, groundCenter, stationTrack | cell.RailLinks, cell.RailCurve, surface, detailed: false);
                         target.SetFrame(Vector3.zero, 0);
                         continue;
                     }
@@ -1989,11 +2002,10 @@ namespace XCity
 
             if (cell.Type == CellType.CivicService)
             {
-                Color32 badge = cell.Model switch
+                Color32 badge = ServiceCatalog.Get(cell.Model).Coverage switch
                 {
-                    BuildingModel.Hospital or BuildingModel.Clinic => CoverageHealth,
-                    BuildingModel.PoliceStation or BuildingModel.PolicePost => CoveragePolice,
-                    BuildingModel.FireStation or BuildingModel.FireStationSmall => CoverageFire,
+                    ServiceCoverage.Police => CoveragePolice,
+                    ServiceCoverage.Fire => CoverageFire,
                     _ => CoverageHealth
                 };
                 return Color32.Lerp(NeutralLot, badge, 0.85f);

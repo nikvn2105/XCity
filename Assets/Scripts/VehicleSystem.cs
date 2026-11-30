@@ -73,6 +73,8 @@ namespace XCity
             public bool CarriesCargo, FarmDelivery;
             public int FarmWarehouse, FarmMarket, FarmRoadVersion;
             public int BusRouteId;
+            public int GarbageFacility = -1, GarbagePickupStep, GarbageSecondPickupStep;
+            public float GarbageDwell;
             public BusPath BusPath;
             public BusPath ServicePath;
             public BusDepotConnection Depot;
@@ -191,24 +193,104 @@ namespace XCity
         }
 
         private int _nextVehicleId;
+        private int _driverViewVehicleId, _followedVehicleId;
+        private Vehicle _stoppedFollowVehicle;
+        private Vector3 _followPosition, _followTangent;
+        private int _followParkingCell = -1;
 
         /// <summary>Stable id of the vehicle at this list index, for following it while others come and go.</summary>
         public int VehicleIdAt(int index) => index >= 0 && index < _vehicles.Count ? _vehicles[index].Id : 0;
 
         public bool TryGetVehicleFocus(int id, out Vector3 worldPos, out string displayName)
         {
-            for (int i = 0; i < _vehicles.Count; i++)
+            if (TryReadVehiclePose(id, out var vehicle, out worldPos, out _))
             {
-                if (_vehicles[i].Id != id) continue;
-                worldPos = ComputeWorldPos(_vehicles[i]);
-                displayName = _vehicles[i].Template.DisplayName;
+                displayName = vehicle.Template.DisplayName;
                 return true;
             }
-            worldPos = default;
             displayName = null;
             return false;
         }
 
+
+        internal bool TryGetDriverPose(int id, out Vector3 roadPosition, out Vector3 eye, out Quaternion heading,
+            out DriverCabinKind driverCabin)
+        {
+            if (TryReadVehiclePose(id, out var vehicle, out roadPosition, out var tangent))
+            {
+                if (tangent.sqrMagnitude < 1e-6f) tangent = Dir3D[vehicle.InDir];
+                heading = Quaternion.LookRotation(tangent, Vector3.up);
+                eye = roadPosition + heading * vehicle.Template.DriverEye;
+                driverCabin = vehicle.Template.DriverCabin;
+                return true;
+            }
+            roadPosition = eye = default;
+            heading = Quaternion.identity;
+            driverCabin = DriverCabinKind.None;
+            return false;
+        }
+
+        private bool TryReadVehiclePose(int id, out Vehicle vehicle, out Vector3 position, out Vector3 tangent)
+        {
+            if (_stoppedFollowVehicle != null && _stoppedFollowVehicle.Id == id)
+            {
+                vehicle = _stoppedFollowVehicle;
+                position = _followPosition;
+                tangent = _followTangent;
+                return true;
+            }
+            foreach (Vehicle active in _vehicles)
+            {
+                if (active.Id != id) continue;
+                vehicle = active;
+                SampleVehicle(active, out position, out tangent);
+                if (IsFollowed(active))
+                {
+                    _followPosition = position;
+                    _followTangent = tangent;
+                }
+                return true;
+            }
+            vehicle = null;
+            position = tangent = default;
+            return false;
+        }
+
+        private bool IsFollowed(Vehicle vehicle) => _followedVehicleId != 0 && vehicle.Id == _followedVehicleId;
+
+        internal void SetFollowedVehicle(int id)
+        {
+            if (_followedVehicleId == id) return;
+            ReleaseStoppedFollowVehicle();
+            _followedVehicleId = id;
+            if (!_streetEffectsVisible) _topologyDirty = true;
+            if (id != 0) TryReadVehiclePose(id, out _, out _, out _);
+        }
+
+        private void ReleaseStoppedFollowVehicle()
+        {
+            if (_stoppedFollowVehicle == null) return;
+            if (_followParkingCell >= 0) _parkedRenderer.Mark(_followParkingCell);
+            _followParkingCell = -1;
+            _stoppedFollowVehicle = null;
+            _topologyDirty = true;
+        }
+
+        internal VehicleTemplate UseDriverCabinPreviewTemplate(int index, VehicleTemplate template)
+        {
+            Vehicle vehicle = _vehicles[index];
+            VehicleTemplate previous = vehicle.Template;
+            vehicle.Template = template;
+            _topologyDirty = true;
+            return previous;
+        }
+
+        internal void SetDriverViewVehicle(int id)
+        {
+            if (_driverViewVehicleId == id) return;
+            _driverViewVehicleId = id;
+            _topologyDirty = true; // Opaque exterior models have no cockpit or transparent windshield.
+        }
 
         private Vector3 ComputeWorldPos(Vehicle v)
         {
@@ -261,14 +343,16 @@ namespace XCity
             for (int i = _vehicles.Count - 1; i >= 0; i--)
             {
                 var cell = _vehicles[i].Cell;
-                if (_vehicles[i].BusRouteId != 0 || view.Contains(cell.x, cell.y)) continue;
+                if (_vehicles[i].BusRouteId != 0 || IsFollowed(_vehicles[i]) || view.Contains(cell.x, cell.y)) continue;
                 RemoveVehicleAt(i);
             }
         }
 
         public void SetVisible(bool visible)
         {
-            if (_go.activeSelf != visible) _go.SetActive(visible);
+            bool showVehicles = visible || _followedVehicleId != 0;
+            if (_go.activeSelf != showVehicles) _go.SetActive(showVehicles);
+            if (_followedVehicleId != 0 && visible != _streetEffectsVisible) _topologyDirty = true;
             _streetEffectsVisible = visible;
             _parkedRenderer.SetVisible(visible && _nightParking);
         }
@@ -307,6 +391,7 @@ namespace XCity
             }
 
             UpdateFarmTrucks(dt);
+            UpdateGarbageTrucks(dt);
             int emergency = 0;
             foreach (Vehicle vehicle in _vehicles)
                 if (vehicle.Template.HasEmergencyLights) emergency++;
@@ -326,6 +411,11 @@ namespace XCity
             for (int i = _vehicles.Count - 1; i >= 0; i--)
             {
                 Vehicle v = _vehicles[i];
+                if (v.GarbageDwell > 0f)
+                {
+                    v.GarbageDwell -= dt;
+                    continue;
+                }
                 if (AdvanceParking(v, dt, i) || FinishVirtualBusAtStop(v, i)) continue;
                 if (AdvanceDepotDrive(v, dt))
                 {
@@ -465,7 +555,7 @@ namespace XCity
                 v.CurrentSpeed = Mathf.MoveTowards(v.CurrentSpeed, desiredSpeed, 9f * dt);
                 v.BlockedBy = blocker;
                 v.WaitSeconds = !holdBusTurn && !holdSignal && blocker != null && v.CurrentSpeed <= StoppedSpeed ? v.WaitSeconds + dt : 0f;
-                if (v.WaitSeconds >= DeadlockSeconds && IsWaitingInCycle(v))
+                if (!IsFollowed(v) && v.WaitSeconds >= DeadlockSeconds && IsWaitingInCycle(v))
                 {
                     // shortcut: clear one vehicle in a closed wait cycle; normal spawning fills the slot.
                     // Never force a car through a blocker or remove traffic that's merely queued.
@@ -523,7 +613,7 @@ namespace XCity
                         continue;
                     }
 
-                    if (!_view.Contains(v.Cell.x, v.Cell.y) || !IsRoad(v.Cell.x, v.Cell.y))
+                    if ((!IsFollowed(v) && !_view.Contains(v.Cell.x, v.Cell.y)) || !IsRoad(v.Cell.x, v.Cell.y))
                     {
                         RemoveVehicleAt(i);
                         continue;
@@ -533,7 +623,18 @@ namespace XCity
                     if (v.Template.IsFireTruck && _emergency != null && _emergency.HasActiveFire) v.Route = null;
                     bool finished = v.CarriesCargo ? ++v.RouteStep >= CitySimulation.CargoMaxRoadTiles :
                         v.Route != null ? ++v.RouteStep >= v.Route.Count : --v.LeftToWander <= 0 && !responding;
-                    if (finished)
+                    if (v.GarbageFacility >= 0)
+                    {
+                        if (finished)
+                        {
+                            RemoveVehicleAt(i);
+                            continue;
+                        }
+                        if (v.RouteStep == v.GarbagePickupStep || v.RouteStep == v.GarbageSecondPickupStep) v.GarbageDwell = 1.1f;
+                    }
+                    if (finished && IsFollowed(v) && !v.Parking.HasValue)
+                        ContinueFollowedTrip(v);
+                    else if (finished)
                     {
                         if (v.FarmDelivery)
                             RemoveVehicleAt(i);
@@ -867,9 +968,40 @@ namespace XCity
             return fallback;
         }
 
-        private void RemoveVehicleAt(int index)
+        private void ContinueFollowedTrip(Vehicle vehicle)
+        {
+            // Once the visual delivery or commute ends, use the same rules as ordinary wandering traffic.
+            if (vehicle.FarmDelivery) _activeFarmTrucks--;
+            vehicle.FarmDelivery = vehicle.CarriesCargo = false;
+            vehicle.Route = null;
+            vehicle.RouteStep = 0;
+            vehicle.LeftToWander = 9;
+        }
+
+        private void RemoveVehicleAt(int index, int parkingCell = -1, ParkedVehiclePose? parked = null)
         {
             Vehicle vehicle = _vehicles[index];
+            if (IsFollowed(vehicle))
+            {
+                if (parked is ParkedVehiclePose pose)
+                {
+                    _followPosition = pose.Position;
+                    _followTangent = Quaternion.Euler(0f, pose.Turns * 90f, 0f) * Vector3.forward;
+                }
+                else if ((uint)vehicle.OutDir < 4 && IsRoad(vehicle.Cell.x, vehicle.Cell.y))
+                    SampleVehicle(vehicle, out _followPosition, out _followTangent);
+                // A stopped target stays visible and selectable by the camera without blocking live traffic.
+                _stoppedFollowVehicle = new Vehicle
+                {
+                    Id = vehicle.Id,
+                    Template = vehicle.Template,
+                    InDir = vehicle.InDir,
+                    OutDir = vehicle.InDir,
+                    WheelAngle = vehicle.WheelAngle,
+                    TrailerYaw = vehicle.TrailerYaw
+                };
+                _followParkingCell = parkingCell;
+            }
             if (vehicle.BusRouteId != 0) _routeVehicles.Remove(vehicle.BusRouteId);
             ReleaseParking(vehicle);
             vehicle.BlockedBy = null;
@@ -908,7 +1040,7 @@ namespace XCity
                         if (route.Depot != null) bus.DepotSlot = DepotSlot(routes, route);
                         continue;
                     }
-                    RemoveVehicleAt(i);
+                    if (!IsFollowed(bus) || !TryContinueFormerRouteBus(bus)) RemoveVehicleAt(i);
                 }
             }
             for (int i = 0; i < routes.Count; i++)
@@ -959,7 +1091,9 @@ namespace XCity
                 bus.EntryOuter = (int)RoadGraph.AvenueForward(_city.Roads.GetAvenueMedian(cell.x, cell.y)) ==
                     1 << bus.InDir;
                 PlanAvenueLane(bus);
-                bus.Id = ++_nextVehicleId;
+                bus.Id = _parkedBuses.TryGetValue(route.Id, out var parked) && parked.VehicleId != 0
+                    ? parked.VehicleId : ++_nextVehicleId;
+                if (IsFollowed(bus)) ReleaseStoppedFollowVehicle();
                 _vehicles.Add(bus);
                 _routeVehicles.Add(route.Id, bus);
                 RemoveParkedBus(route.Id);
@@ -970,6 +1104,30 @@ namespace XCity
                     break;
                 }
             }
+        }
+
+        private bool TryContinueFormerRouteBus(Vehicle bus)
+        {
+            if (bus.Drive != DepotDrive.None || !IsRoad(bus.Cell.x, bus.Cell.y)) return false;
+            int arrival = VehicleArrival(bus);
+            var exits = _city.Roads.GetVehicleTurns(bus.Cell.x, bus.Cell.y, arrival);
+            if ((exits & (RoadConnections)(1 << bus.OutDir)) == 0)
+            {
+                int exit = ChooseOutDir(bus.Cell.x, bus.Cell.y, bus.InDir, arrival: arrival);
+                if (exit < 0) return false;
+                bus.OutDir = exit;
+            }
+            _routeVehicles.Remove(bus.BusRouteId);
+            bus.BusRouteId = 0;
+            bus.BusPath = bus.ServicePath = null;
+            bus.Depot = null;
+            bus.NightReturnRequested = bus.ParkingForNight = false;
+            bus.PullToCurb = bus.PullIntoBay = bus.ParkedInBay = false;
+            bus.BusDwell = 0f;
+            bus.SignalTurn = bus.SignalApproach = bus.BusPassRoad = -1;
+            ContinueFollowedTrip(bus);
+            PlanAvenueLane(bus);
+            return true;
         }
 
         private static BusPath DeparturePath(BusRoute route)
@@ -1156,12 +1314,22 @@ namespace XCity
             {
                 Vehicle v = _vehicles[i];
                 if (v.BusRouteId != 0) continue;
-                if (v.FarmDelivery)
+                if (v.GarbageFacility >= 0)
                 {
-                    if (v.FarmRoadVersion != _city.Roads.Version) RemoveVehicleAt(i);
+                    RemoveVehicleAt(i);
                     continue;
                 }
-                if (!_view.Contains(v.Cell.x, v.Cell.y) || !IsRoad(v.Cell.x, v.Cell.y))
+                if (v.FarmDelivery)
+                {
+                    if (v.FarmRoadVersion == _city.Roads.Version) continue;
+                    if (!IsFollowed(v))
+                    {
+                        RemoveVehicleAt(i);
+                        continue;
+                    }
+                    ContinueFollowedTrip(v);
+                }
+                if ((!IsFollowed(v) && !_view.Contains(v.Cell.x, v.Cell.y)) || !IsRoad(v.Cell.x, v.Cell.y))
                 {
                     RemoveVehicleAt(i);
                     continue;
@@ -1582,7 +1750,8 @@ namespace XCity
 
         private void RenderVehicles()
         {
-            int count = _vehicles.Count;
+            int activeCount = _vehicles.Count;
+            int count = activeCount + (_stoppedFollowVehicle != null ? 1 : 0);
             if (count == 0)
             {
                 if (_topologyDirty)
@@ -1600,10 +1769,19 @@ namespace XCity
                 _hasEmergencyVehicles = false;
                 for (int i = 0; i < count; i++)
                 {
-                    VehicleTemplate tpl = _vehicles[i].Template;
+                    Vehicle vehicle = RenderVehicleAt(i);
+                    if (!ShouldRender(vehicle)) continue;
+                    VehicleTemplate tpl = vehicle.Template;
                     totalVerts += tpl.Vertices.Length;
                     totalTris += tpl.Triangles.Length;
                     if (tpl.HasEmergencyLights) _hasEmergencyVehicles = true;
+                }
+
+                if (totalVerts == 0)
+                {
+                    _mesh.Clear();
+                    _topologyDirty = false;
+                    return;
                 }
 
                 if (_renderVertices.Length < totalVerts)
@@ -1621,7 +1799,9 @@ namespace XCity
                 int tOffset = 0;
                 for (int i = 0; i < count; i++)
                 {
-                    VehicleTemplate tpl = _vehicles[i].Template;
+                    Vehicle vehicle = RenderVehicleAt(i);
+                    if (!ShouldRender(vehicle)) continue;
+                    VehicleTemplate tpl = vehicle.Template;
                     Array.Copy(tpl.Colors, 0, _renderColors, vOffset, tpl.Colors.Length);
                     int[] srcTris = tpl.Triangles;
                     for (int t = 0; t < srcTris.Length; t++)
@@ -1640,15 +1820,19 @@ namespace XCity
             int vertCursor = 0;
             for (int i = 0; i < count; i++)
             {
-                Vehicle v = _vehicles[i];
+                Vehicle v = RenderVehicleAt(i);
+                if (!ShouldRender(v)) continue;
                 VehicleTemplate tpl = v.Template;
-                SampleVehicle(v, out Vector3 pos, out Vector3 tangent);
+                bool stopped = i == activeCount;
+                Vector3 pos = _followPosition, tangent = _followTangent;
+                if (!stopped) SampleVehicle(v, out pos, out tangent);
+                if (stopped && tangent.sqrMagnitude < 1e-6f) tangent = Dir3D[v.InDir];
                 Quaternion pathRot = tangent.sqrMagnitude > 1e-6f
                     ? Quaternion.LookRotation(tangent.normalized, Vector3.up)
                     : Quaternion.identity;
 
                 Quaternion bodyRot = pathRot * Quaternion.Euler(v.Pitch, 0f, v.Roll);
-                float bobY = Mathf.Sin(_animTime * 15f + v.Phase) * (0.008f + 0.006f * (v.CurrentSpeed / 6f));
+                float bobY = stopped ? 0f : Mathf.Sin(_animTime * 15f + v.Phase) * (0.008f + 0.006f * (v.CurrentSpeed / 6f));
                 Vector3 bodyOffset = new Vector3(0f, bobY, 0f);
 
                 int turnSign = GetTurnSign(v.InDir, v.OutDir);
@@ -1715,6 +1899,7 @@ namespace XCity
                 _mesh.Clear();
                 _mesh.indexFormat = vertCursor > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16;
             }
+            if (vertCursor == 0) return;
             _mesh.SetVertices(_renderVertices, 0, vertCursor);
             _mesh.SetNormals(_renderNormals, 0, vertCursor);
             if (updateColors) _mesh.SetColors(_renderColors, 0, vertCursor);
@@ -1724,11 +1909,66 @@ namespace XCity
                 _topologyDirty = false;
             }
             _mesh.bounds = _mapBounds;
+
+            Vehicle RenderVehicleAt(int index) => index < activeCount ? _vehicles[index] : _stoppedFollowVehicle;
+            bool ShouldRender(Vehicle vehicle) => vehicle.Id != _driverViewVehicleId &&
+                (_streetEffectsVisible || _followedVehicleId == 0 || IsFollowed(vehicle));
         }
 
         private bool IsRoad(int x, int z) =>
             x >= 0 && z >= 0 && x < CitySimulation.GridSize && z < CitySimulation.GridSize &&
             _city.GetCell(x, z).Type == CellType.Road;
+
+        internal void VerifyFollowRetention()
+        {
+            foreach (Vehicle sample in _vehicles)
+            {
+                int direction = sample.OutDir;
+                Vector2Int next = sample.Cell + Dir2D[direction];
+                if (!IsRoad(next.x, next.y) || _city.Roads.GetVehicleTurns(next.x, next.y, direction) == RoadConnections.None)
+                    continue;
+
+                using var preview = new VehicleSystem(_city, _cellSize, _go.GetComponent<MeshRenderer>().sharedMaterial, _go.transform);
+                var vehicle = new Vehicle
+                {
+                    Id = ++preview._nextVehicleId,
+                    Cell = sample.Cell,
+                    InDir = sample.InDir,
+                    OutDir = direction,
+                    Template = sample.Template,
+                    T = 1f,
+                    Speed = sample.Speed,
+                    LeftToWander = 1
+                };
+                // The camera is well outside the normal vehicle area, and the trip ends on the next tile.
+                preview.SyncClock(120f);
+                preview._lastBusRouteVersion = _city.BusRouteVersion;
+                preview._lastRoadVersion = _city.Roads.Version;
+                preview._view = new WorldView(sample.Cell.x, sample.Cell.y);
+                preview._vehicles.Add(vehicle);
+                preview.SetFollowedVehicle(vehicle.Id);
+                int farX = next.x < CitySimulation.GridSize / 2 ? CitySimulation.GridSize - 1 : 0;
+                preview.SetView(new WorldView(farX, 0));
+                preview.Update(.1f);
+                if (preview._vehicles.Count != 1 || preview._vehicles[0] != vehicle || vehicle.Cell != next || vehicle.LeftToWander <= 0)
+                    throw new InvalidOperationException("The followed vehicle did not survive culling and trip completion.");
+
+                // Forced retirement must preserve both camera poses through the time spent stopped.
+                preview.RemoveVehicleAt(0);
+                preview.Update(0f);
+                if (!preview.TryGetVehicleFocus(vehicle.Id, out var position, out _) ||
+                    !preview.TryGetDriverPose(vehicle.Id, out var driverRoad, out _, out _, out _) || position != driverRoad ||
+                    preview._mesh.vertexCount == 0)
+                    throw new InvalidOperationException("The stopped vehicle was lost by the camera or renderer.");
+                preview.SetFollowedVehicle(0);
+                preview.Update(0f);
+                if (preview.TryGetVehicleFocus(vehicle.Id, out _, out _) || preview._mesh.vertexCount != 0)
+                    throw new InvalidOperationException("The stopped vehicle was not released when follow ended.");
+                Debug.Log("XCITY_FOLLOW_RETENTION culling, trip completion, stopped pose and release verified");
+                return;
+            }
+            throw new InvalidOperationException("No usable vehicle for the follow retention preview.");
+        }
 
         public void Dispose()
         {

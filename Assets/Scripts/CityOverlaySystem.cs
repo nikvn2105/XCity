@@ -235,12 +235,18 @@ namespace XCity
                     };
                     return true;
                 case CityOverlayMode.Water:
-                    if (cell.Model == BuildingModel.WaterPump)
+                    if (cell.IsBuildingPart)
+                    {
+                        int anchor = _city.BuildingAnchorIndex(x, z);
+                        CityCell owner = _city.GetCell(anchor / CitySimulation.GridSize, anchor % CitySimulation.GridSize);
+                        if (owner.Model is BuildingModel.LargeWaterPump or BuildingModel.WastewaterWorks) cell = owner;
+                    }
+                    if (cell.Model is BuildingModel.WaterPump or BuildingModel.LargeWaterPump)
                     {
                         color = _city.PumpOnPollutedWater(x, z) ? new Color32(214, 150, 52, 255) : new Color32(52, 150, 245, 255);
                         return true;
                     }
-                    if (cell.Model == BuildingModel.SewagePlant)
+                    if (cell.Model is BuildingModel.SewagePlant or BuildingModel.WastewaterWorks)
                     {
                         color = new Color32(150, 100, 220, 255);
                         return true;

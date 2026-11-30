@@ -11,14 +11,14 @@ namespace XCity
         internal int RailDeliveries(int route) => _trafficResult != null &&
             _trafficResult.RailDeliveries.TryGetValue(route, out int count) ? count : 0;
 
-        internal static int RailOperations(RailRoute route) => route.Path == null ? 0 :
-            (route.Freight ? 90 : 155) + 2 * route.Path.Length;
+        internal static int RailOperations(RailRoute route) => !route.Active ? 0 :
+            RailTrainOperations(route.Engine, route.Wagons, route.Freight, route.Path.Length);
 
         private void AddRailBudget(ref BudgetReport budget)
         {
             foreach (var route in RailRoutes)
             {
-                if (route.Path == null) continue;
+                if (!route.Active) continue;
                 if (!route.Freight) budget.RailFares += RailRiders(route.Id) * RailFare;
                 budget.RailOperations += RailOperations(route);
             }
@@ -32,11 +32,17 @@ namespace XCity
             {
                 internal readonly int Id;
                 internal readonly int[] Roads, Distances;
+                internal readonly IReadOnlyList<int> Stations;
+                internal readonly bool Managed;
+                internal readonly int Capacity;
                 internal int Remaining;
 
-                internal FreightLine(RailRoute route)
+                internal FreightLine(RailRoute route, bool managed)
                 {
                     Id = route.Id;
+                    Managed = managed;
+                    Capacity = route.Capacity;
+                    Stations = route.Stations;
                     Distances = route.Path.StationSteps;
                     Roads = new int[route.Stations.Count];
                 }
@@ -45,10 +51,10 @@ namespace XCity
             private readonly struct FreightOffer
             {
                 internal readonly FreightLine Line;
-                internal readonly int Shop, Cost, IngressCost, Order;
+                internal readonly int Shop, Cost, IngressCost, Order, Board, Exit;
                 internal readonly int[] Ingress, Egress;
 
-                internal FreightOffer(FreightLine line, int shop, int cost, int ingressCost, int order, int[] ingress, int[] egress)
+                internal FreightOffer(FreightLine line, int shop, int cost, int ingressCost, int order, int[] ingress, int[] egress, int board, int exit)
                 {
                     Line = line;
                     Shop = shop;
@@ -57,6 +63,8 @@ namespace XCity
                     Order = order;
                     Ingress = ingress;
                     Egress = egress;
+                    Board = board;
+                    Exit = exit;
                 }
             }
 
@@ -67,6 +75,7 @@ namespace XCity
             private readonly Dictionary<int, List<(int Shop, int Cost, int[] Roads)>> _freightExits =
                 new Dictionary<int, List<(int, int, int[])>>();
             private readonly HashSet<int> _freightExitLots = new HashSet<int>();
+            private readonly HashSet<int> _portRailShops = new HashSet<int>();
             private readonly SortedSet<FreightOffer> _freightOffers = new SortedSet<FreightOffer>(
                 Comparer<FreightOffer>.Create((a, b) =>
                 {
@@ -81,13 +90,21 @@ namespace XCity
                 _freightLines.Clear();
                 _freightTerminals.Clear();
                 _freightBoards.Clear();
+                _portRailShops.Clear();
+                foreach (var shipment in _city.RailShipments)
+                    if (shipment.portOrigin) _portRailShops.Add(shipment.shop);
                 foreach (var route in _city.RailRoutes)
                 {
-                    if (!route.Freight || route.Path == null) continue;
-                    var line = new FreightLine(route);
+                    if (!route.Freight || !route.Active) continue;
+                    var line = new FreightLine(route, _city.UsesManagedRailFreight(route));
                     _freightLines.Add(line);
                     for (int i = 0; i < route.Stations.Count; i++)
                     {
+                        if (line.Managed && !_city.CanPlanManagedFreight(route.Stations[i]))
+                        {
+                            line.Roads[i] = -1;
+                            continue;
+                        }
                         int road = _city.RailStationRoad(route.Stations[i]);
                         line.Roads[i] = road;
                         if (!_freightBoards.TryGetValue(road, out var boards))
@@ -106,7 +123,7 @@ namespace XCity
                 _freightTerminalSearching = false;
                 _freightExits.Clear();
                 _freightOffers.Clear();
-                foreach (var line in _freightLines) line.Remaining = RailFreightCapacity;
+                foreach (var line in _freightLines) line.Remaining = line.Capacity;
             }
 
             // Snapshot the directed last-mile truck legs within the existing traffic step budget.
@@ -153,12 +170,13 @@ namespace XCity
 
             private void QueueRailFreight(int state, int cost)
             {
-                if (_imports || cost > RailTruckLegCost ||
+                int port = _cargoSource.ManagedPort;
+                if ((_imports && !_portInventories.ContainsKey(port)) || cost > RailTruckLegCost ||
                     !_freightBoards.TryGetValue(StateRoad(state), out var boards)) return;
                 int[] ingress = null;
                 foreach (var (line, board) in boards)
                 {
-                    if (line.Remaining == 0) continue;
+                    if (line.Remaining == 0 || _imports && !line.Managed) continue;
                     for (int exit = 0; exit < line.Roads.Length; exit++)
                     {
                         if (exit == board || !_freightExits.TryGetValue(line.Roads[exit], out var shops)) continue;
@@ -167,9 +185,11 @@ namespace XCity
                         foreach (var (shop, delivery, road) in shops)
                         {
                             int total = beforeDelivery + delivery;
-                            if (total > MaxCommuteCost || _filledShops.Contains(shop)) continue;
+                            if (total > MaxCommuteCost || _filledShops.Contains(shop) || _portRailShops.Contains(shop)) continue;
+                            if (_imports && WatchingImportDemand) _waitingShops.TryAdd(shop, port);
+                            if (_cargoSource.Remaining == 0) continue;
                             _freightOffers.Add(new FreightOffer(line, shop, total, cost, _freightOfferOrder++,
-                                ingress ??= CaptureTruckLeg(state), road));
+                                ingress ??= CaptureTruckLeg(state), road, board, exit));
                         }
                     }
                 }
@@ -181,10 +201,12 @@ namespace XCity
                 _freightOffers.Remove(offer);
                 if (offer.Line.Remaining == 0 || _filledShops.Contains(offer.Shop)) return;
                 CargoSource source = _cargoSource;
-                for (int i = source.Cursor; i < source.Lots.Count; i++)
+                int perLot = source.PerLot;
+                for (int i = source.Cursor / perLot; i < source.Lots.Count; i++)
                 {
                     var (lot, road) = source.Lots[i];
-                    if (_cargoAssigned.ContainsKey(lot)) continue;
+                    int assigned = _cargoAssigned.GetValueOrDefault(lot);
+                    if (assigned >= perLot) continue;
                     int join = road, cost = 0;
                     int joinIndex;
                     while ((joinIndex = Array.IndexOf(offer.Ingress, join)) < 0)
@@ -195,10 +217,11 @@ namespace XCity
                     for (int j = 0; j < joinIndex; j++) cost -= TravelCost(offer.Ingress[j]);
                     if (offer.Cost + cost > MaxCommuteCost || offer.IngressCost + cost > RailTruckLegCost) continue;
 
-                    // Reserve the factory shipment, rail capacity and store together on arrival.
-                    _cargoAssigned[lot] = 1;
-                    while (source.Cursor < source.Lots.Count && _cargoAssigned.ContainsKey(source.Lots[source.Cursor].Lot))
-                        source.Cursor++;
+                    // Assign one unit of the source's supply, train capacity and a store destination.
+                    _cargoAssigned[lot] = assigned + 1;
+                    while (source.Cursor < source.Count &&
+                        _cargoAssigned.GetValueOrDefault(source.Lots[source.Cursor / perLot].Lot) == perLot)
+                        source.Cursor += perLot;
                     source.Remaining--;
                     offer.Line.Remaining--;
                     _filledShops.Add(offer.Shop);
@@ -211,8 +234,22 @@ namespace XCity
                     ObserveTruckLeg(lot, offer.Shop, offer.Egress, 0);
                     if (_pass != 0)
                     {
-                        _result.CargoStatus[lot] = _result.CargoStatus[offer.Shop] = CargoServed;
-                        _result.RailDeliveries[offer.Line.Id] = RailFreightCapacity - offer.Line.Remaining;
+                        if (offer.Line.Managed)
+                        {
+                            if (_result.RailFreightOffers.Count < MaxRailShipments)
+                                _result.RailFreightOffers.Add(new RailShipment
+                                {
+                                    route = offer.Line.Id, factory = lot, shop = offer.Shop,
+                                    portOrigin = _imports,
+                                    origin = offer.Line.Stations[offer.Board], destination = offer.Line.Stations[offer.Exit],
+                                    firstRoad = road, lastRoad = offer.Egress[offer.Egress.Length - 1]
+                                });
+                        }
+                        else
+                        {
+                            _result.CargoStatus[lot] = _result.CargoStatus[offer.Shop] = CargoServed;
+                            _result.RailDeliveries[offer.Line.Id] = offer.Line.Capacity - offer.Line.Remaining;
+                        }
                     }
                     return;
                 }

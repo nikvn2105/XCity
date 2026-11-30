@@ -26,6 +26,7 @@ namespace XCity
         private int[,] _twinVersion;
         private RoadConnections[,] _twins;
         private int _avenueCount;
+        private int _oneWayCount;
 
         public RoadGraph(int size) : this(size, null) { }
 
@@ -41,6 +42,7 @@ namespace XCity
 
         public int Version { get; private set; }
         internal bool HasPedestrianRoads => _pedestrianRoads.Count != 0;
+        internal bool HasVehicleRestrictions => _oneWayCount != 0 || _avenueCount != 0 || HasPedestrianRoads || UsesDirectedRoads;
         internal int TopologyVersion { get; private set; }
 
         internal void InvalidateAvenuePairing()
@@ -409,6 +411,9 @@ namespace XCity
         {
             RoadConnections allowed = present ? directions : RoadConnections.None;
             RoadConnections exit = present ? oneWayExit : RoadConnections.None;
+            RoadConnections previousExit = _oneWayExits[x, z];
+            if (previousExit == RoadConnections.None && exit != RoadConnections.None) _oneWayCount++;
+            else if (previousExit != RoadConnections.None && exit == RoadConnections.None) _oneWayCount--;
             int key = x * _size + z;
             bool pedestrianChanged = present && pedestrian ? _pedestrianRoads.Add(key) : _pedestrianRoads.Remove(key);
             bool avenueChanged = _avenues != null && _avenues[x, z] != avenue;

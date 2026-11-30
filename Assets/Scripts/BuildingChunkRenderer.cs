@@ -181,10 +181,15 @@ namespace XCity
             foreach (var (x, z) in CitySimulation.RasterizeSegment(segment)) MarkDirty(x, z);
         }
 
+        internal bool HasAnimatedWindAt(int x, int z) =>
+            _details[x / ChunkSize, z / ChunkSize] == ChunkDetail.Full && _tracks[x / ChunkSize, z / ChunkSize].Current.Valid;
+
         private void FaceCurve(MeshBuilder mesh, int start, int x, int z, CityCell cell, int quarterTurns, Vector3 center)
         {
             // A harbor faces water rather than its access road.
-            if (cell.HasBuildingLot || cell.Model is BuildingModel.Harbor or BuildingModel.RailStation ||
+            if (cell.HasBuildingLot || ServiceCatalog.HasHelipad(cell.Model) ||
+                cell.Model is BuildingModel.Harbor or BuildingModel.RailStation or
+                    BuildingModel.WindPlant or BuildingModel.DieselPlant or BuildingModel.Incinerator ||
                 !_city.RoadCurves.TryFacing(x, z, out var facing)) return;
             float width = WorldTerrain.IsSlope(x, z) ? CityChunkRenderer.SlopeFoundationWidth : 0.98f;
             mesh.FitRoadFacing(start, center, quarterTurns, facing, _cellSize * width * 0.5f);
@@ -373,7 +378,7 @@ namespace XCity
                             int parkedCars = _daytimeParking && cell.Model == BuildingModel.ParkingLot &&
                                 HasOvernightCars?.Invoke(x, z) != true
                                 ? 2 + _city.ParkingEmployment(x, z) * 6 / 100 : 0;
-                            BuildingMeshFactory.Build(meshBuilder, x, z, cell, quarterTurns, centerLocal, parkedCars, style);
+                            BuildingMeshFactory.Build(meshBuilder, x, z, cell, quarterTurns, centerLocal, parkedCars, style, animatedWind: true);
                         }
                         else
                             BuildingMeshFactory.BuildOverview(meshBuilder, cell, quarterTurns, centerLocal, style);
@@ -594,6 +599,20 @@ namespace XCity
                         int start = _farBuilder.VertexCount;
                         BuildingMeshFactory.BuildOverview(_farBuilder, cell, facing, origin, style);
                         FaceCurve(_farBuilder, start, x, z, cell, facing, origin);
+                        _farBuilder.SetFrame(Vector3.zero, 0);
+                        continue;
+                    }
+
+                    if (UtilityCatalog.IsNewModel(cell.Model) || ServiceCatalog.HasHelipad(cell.Model) ||
+                        cell.Model is BuildingModel.WindPlant or BuildingModel.FireStationSmall)
+                    {
+                        BuildingLot facilityLot = _city.GetBuildingLot(x, z);
+                        Vector3 facilityCenter = LotCenter(facilityLot, originX, originZ);
+                        if (!cell.HasBuildingLot) facilityCenter.y = CityChunkRenderer.LotMeshOriginY(x, z);
+                        int start = _farBuilder.VertexCount;
+                        BuildingMeshFactory.BuildOverview(_farBuilder, cell, PickQuarterTurns(_city, x, z), facilityCenter);
+                        if (cell.HasBuildingLot)
+                            _farBuilder.StretchHorizontal(start, facilityCenter, facilityLot.Width, facilityLot.Depth);
                         _farBuilder.SetFrame(Vector3.zero, 0);
                         continue;
                     }

@@ -124,6 +124,9 @@ namespace XCity
                 case BuildTool.MetroRoute: return UiIcon.Layers;
                 case BuildTool.Rail:
                 case BuildTool.DoubleRail:
+                case BuildTool.RailYard:
+                case BuildTool.PortYard:
+                case BuildTool.RailFreightStation:
                 case BuildTool.RailPassengerRoute:
                 case BuildTool.RailFreightRoute: return UiIcon.Layers;
                 case BuildTool.PowerPlant: return UiIcon.Bolt;
@@ -151,17 +154,17 @@ namespace XCity
                 BuildingModel.Workshop => UiIcon.Construction,
                 BuildingModel.Warehouse => UiIcon.Warehouse,
                 BuildingModel.Factory => UiIcon.Factory,
-                BuildingModel.PolicePost or BuildingModel.PoliceStation => UiIcon.Police,
-                BuildingModel.Clinic or BuildingModel.Hospital => UiIcon.Hospital,
-                BuildingModel.FireStationSmall or BuildingModel.FireStation => UiIcon.Fire,
+                BuildingModel.PolicePost or BuildingModel.PoliceStation or BuildingModel.ProvincialPolice => UiIcon.Police,
+                BuildingModel.Clinic or BuildingModel.Hospital or BuildingModel.ProvincialHospital => UiIcon.Hospital,
+                BuildingModel.FireStationSmall or BuildingModel.FireStation or BuildingModel.ProvincialFireStation => UiIcon.Fire,
                 BuildingModel.ClockTower => UiIcon.Clock,
                 BuildingModel.CityTheatre => UiIcon.Business,
                 BuildingModel.HistoryMuseum => UiIcon.School,
                 _ when ParkCatalog.IsPark(option.Model) => UiIcon.Park,
                 BuildingModel.Harbor => UiIcon.Boat,
-                BuildingModel.WaterPump => UiIcon.Water,
+                BuildingModel.WaterPump or BuildingModel.LargeWaterPump => UiIcon.Water,
                 BuildingModel.Landfill => UiIcon.Delete,
-                BuildingModel.SewagePlant or BuildingModel.Incinerator or BuildingModel.RecyclingCentre => UiIcon.Recycling,
+                BuildingModel.SewagePlant or BuildingModel.WastewaterWorks or BuildingModel.Incinerator or BuildingModel.RecyclingCentre => UiIcon.Recycling,
                 _ => UiIcon.School
             };
         }
@@ -217,9 +220,13 @@ namespace XCity
                     ModelOption(BuildTool.CivicService, BuildingModel.FireStationSmall),
                     ModelOption(BuildTool.CivicService, BuildingModel.PoliceStation),
                     ModelOption(BuildTool.CivicService, BuildingModel.Hospital),
-                    ModelOption(BuildTool.CivicService, BuildingModel.FireStation)),
+                    ModelOption(BuildTool.CivicService, BuildingModel.FireStation),
+                    ModelOption(BuildTool.CivicService, BuildingModel.ProvincialPolice),
+                    ModelOption(BuildTool.CivicService, BuildingModel.ProvincialHospital),
+                    ModelOption(BuildTool.CivicService, BuildingModel.ProvincialFireStation)),
                 Category(UiText.MarineTransport, UiIcon.Boat, UiTheme.MapTeal,
                     ModelOption(BuildTool.CivicService, BuildingModel.CargoPort),
+                    new BuildOption(UiText.PortYard, BuildTool.PortYard),
                     ModelOption(BuildTool.CivicService, BuildingModel.FerryTerminal),
                     ModelOption(BuildTool.CivicService, BuildingModel.Marina),
                     new BuildOption(UiText.FerryRoute, BuildTool.FerryRoute)),
@@ -237,11 +244,14 @@ namespace XCity
                     new BuildOption(UiText.RaiseTerrain, BuildTool.RaiseTerrain),
                     new BuildOption(UiText.LowerTerrain, BuildTool.LowerTerrain),
                     new BuildOption(UiText.LevelTerrain, BuildTool.LevelTerrain)),
-                Category(UiText.Utilities, UiIcon.Bolt, UiTheme.Utilities, new BuildOption(UiText.PowerPlant, BuildTool.PowerPlant),
-                    ModelOption(BuildTool.PowerPlant, BuildingModel.GasPlant),
+                Category(UiText.Utilities, UiIcon.Bolt, UiTheme.Utilities,
+                    ModelOption(BuildTool.PowerPlant, BuildingModel.DieselPlant),
+                    ModelOption(BuildTool.PowerPlant, BuildingModel.CoalPlant),
+                    ModelOption(BuildTool.PowerPlant, BuildingModel.FusionPlant),
                     ModelOption(BuildTool.PowerPlant, BuildingModel.WindPlant),
                     ModelOption(BuildTool.CivicService, BuildingModel.WaterPump),
-                    ModelOption(BuildTool.CivicService, BuildingModel.SewagePlant),
+                    ModelOption(BuildTool.CivicService, BuildingModel.LargeWaterPump),
+                    ModelOption(BuildTool.CivicService, BuildingModel.WastewaterWorks),
                     ModelOption(BuildTool.CivicService, BuildingModel.Landfill),
                     ModelOption(BuildTool.CivicService, BuildingModel.Incinerator),
                     ModelOption(BuildTool.CivicService, BuildingModel.RecyclingCentre)),
@@ -251,10 +261,12 @@ namespace XCity
                     new BuildOption(UiText.BusRoutes, BuildTool.BusRoute)),
                 Category(UiText.MetroBuildMenu, UiIcon.Layers, UiTheme.MapTeal,
                     ModelOption(BuildTool.CivicService, BuildingModel.MetroStation),
-                    new BuildOption(UiText.MetroRoutes, BuildTool.MetroRoute),
+                    new BuildOption(UiText.MetroRoutes, BuildTool.MetroRoute)),
+                Category(UiText.RailTransit, UiIcon.Layers, UiTheme.MapTeal,
                     new BuildOption(UiText.RailTrack, BuildTool.Rail),
-                    new BuildOption(UiText.DoubleRailTrack, BuildTool.DoubleRail),
                     ModelOption(BuildTool.CivicService, BuildingModel.RailStation),
+                    new BuildOption(UiText.FreightRailStation, BuildTool.RailFreightStation, BuildingModel.RailStation),
+                    new BuildOption(UiText.RailYard, BuildTool.RailYard),
                     new BuildOption(UiText.PassengerTrain, BuildTool.RailPassengerRoute),
                     new BuildOption(UiText.FreightTrain, BuildTool.RailFreightRoute)),
                 Category(UiText.District, UiIcon.Map, UiTheme.MapTeal, new BuildOption(UiText.District, BuildTool.District)),
@@ -414,12 +426,14 @@ namespace XCity
                 glyph.font = UiTheme.IconFont;
                 glyph.resizeTextForBestFit = false;
 
+                bool longName = UtilityCatalog.IsNewModel(option.Model) || ServiceCatalog.CivicTier(option.Model) != 0;
+                float titleBottom = longName ? -94f : -80f;
                 Text title = BuildLabel(card.transform, option.Name, UiTheme.SmallSize - 1, new Vector2(0, 1), Vector2.one,
-                    new Vector2(10, -80), new Vector2(-10, -60), TextAnchor.MiddleLeft);
+                    new Vector2(10, titleBottom), new Vector2(-10, -60), TextAnchor.MiddleLeft);
                 title.fontStyle = FontStyle.Bold;
                 string stats = BuildOptionStats(option, category.IsMap);
                 Text details = BuildLabel(card.transform, stats, UiTheme.TinySize - 1, Vector2.zero, Vector2.one,
-                    new Vector2(10, 6), new Vector2(-10, -82), TextAnchor.UpperLeft);
+                    new Vector2(10, 6), new Vector2(-10, titleBottom - 2), TextAnchor.UpperLeft);
                 string lockedStats = option.UnlockPopulation == 0 ? stats :
                     UiText.UnlockAt(option.UnlockPopulation) + "\n" + stats;
                 category.Cards.Add((card, ring, title, details, glyph, icon, stats, lockedStats));
@@ -441,6 +455,8 @@ namespace XCity
             if (option.Tool == BuildTool.MetroRoute)
                 return UiText.MetroRouteHint + "\n" + UiText.Price(CitySimulation.MetroTunnelCost, true);
             if (option.Tool == BuildTool.Rail) return UiText.Price(CitySimulation.RailTileCost, true) + "\n" + UiText.RailTrackHint;
+            if (option.Tool == BuildTool.RailYard) return UiText.Price(CitySimulation.RailYardCost, false) + "\n" + UiText.RailYardHint;
+            if (option.Tool == BuildTool.PortYard) return UiText.Price(CitySimulation.PortYardCost, false) + "\n" + UiText.PortYardHint;
             if (option.Tool == BuildTool.DoubleRail) return UiText.Price(CitySimulation.RailTileCost, true) + "\n" + UiText.DoubleRailHint;
             if (option.Tool is BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute) return UiText.RailRouteHint;
             if (option.Tool == BuildTool.TrafficLight) return UiText.Price(CitySimulation.TrafficLightCost, false);
@@ -466,7 +482,17 @@ namespace XCity
             if (option.Tool == BuildTool.PowerPlant)
                 return UiText.Price(option.Model == BuildingModel.Default ? CitySimulation.PowerPlantCost : BuildingCatalog.Get(option.Model).Cost, false) +
                     "\n" + UiText.Upkeep(CitySimulation.PowerUpkeep(option.Model)) + "\n" + UiText.PowerSupply(CitySimulation.PowerCapacity(option.Model)) +
+                    " · " + UiText.SchoolDimensions(BuildingCatalog.Footprint(option.Model)) +
                     (option.Model == BuildingModel.WindPlant ? "\n" + UiText.CleanPower : "");
+
+            if (option.Model is BuildingModel.WaterPump or BuildingModel.LargeWaterPump or BuildingModel.WastewaterWorks)
+            {
+                var source = new CityCell { Type = CellType.CivicService, Model = option.Model };
+                return UiText.Price(BuildingCatalog.Get(option.Model).Cost, false) + "\n" +
+                    UiText.Upkeep(BuildingCatalog.ServiceUpkeep(option.Model)) + "\n" +
+                    UiText.UtilityUsage(UtilityCatalog.Kind(source), UtilityCatalog.Capacity(source)) + " · " +
+                    UiText.SchoolDimensions(BuildingCatalog.Footprint(option.Model));
+            }
 
             if (GarbageCatalog.IsFacility(option.Model))
             {
@@ -482,6 +508,9 @@ namespace XCity
             var item = BuildingCatalog.Get(option.Model);
             var park = ParkCatalog.Get(option.Model);
             int radius = ParkCatalog.IsPark(option.Model) ? park.Radius : ServiceCatalog.Get(option.Model).Radius;
+            if (ServiceCatalog.CivicTier(option.Model) != 0)
+                return UiText.Price(item.Cost, false) + " · " + UiText.SchoolDimensions(BuildingCatalog.Footprint(option.Model)) +
+                    "\n" + UiText.Upkeep(BuildingCatalog.ServiceUpkeep(option.Model)) + "\n" + UiText.Radius(radius);
             if (item.Type == CellType.Residential || item.Type == CellType.Commercial)
             {
                 Density density = BuildingCatalog.DensityOf(option.Model);
@@ -594,6 +623,8 @@ namespace XCity
 
         private void SelectTool(BuildTool tool)
         {
+            CancelContainerYardChoice();
+            CloseRailPurchase();
             if (tool != _activeTool) ClearCustomParkSelection();
             ClearSidewalkSelection();
             CancelSchoolWingPlacement();

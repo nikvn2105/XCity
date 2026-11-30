@@ -140,6 +140,7 @@ namespace XCity
             TrafficResult previous = _trafficResult;
             _trafficResult = _trafficBuffer;
             _trafficBuffer = previous;
+            QueueRailShipments(_trafficResult.RailFreightOffers);
             _trafficDirty = false;
             // Sampling a newly inspected road does not postpone the next regular traffic update.
             if (!_trafficInspectionRefresh) _nextTrafficTick = TickCount + TrafficInterval;
@@ -163,11 +164,13 @@ namespace XCity
             internal readonly Dictionary<int, int> MetroStationUsage = new Dictionary<int, int>();
             internal readonly Dictionary<int, int> RailRiders = new Dictionary<int, int>();
             internal readonly Dictionary<int, int> RailDeliveries = new Dictionary<int, int>();
+            internal readonly List<RailShipment> RailFreightOffers = new List<RailShipment>();
             internal readonly byte[] CargoStatus = new byte[GridSize * GridSize];
             internal readonly Dictionary<int, CargoRoad> CargoRoads = new Dictionary<int, CargoRoad>();
             internal TrafficFlowSnapshot Inspection;
             internal int CargoExports;
             internal readonly Dictionary<int, int> HarborWaiting = new Dictionary<int, int>();
+            internal readonly Dictionary<int, int> HarborImportWaiting = new Dictionary<int, int>();
             internal readonly Dictionary<int, HarborTrade> HarborTrades = new Dictionary<int, HarborTrade>();
             internal int FilledJobs;
 
@@ -183,10 +186,12 @@ namespace XCity
                 MetroStationUsage.Clear();
                 RailRiders.Clear();
                 RailDeliveries.Clear();
+                RailFreightOffers.Clear();
                 Array.Clear(CargoStatus, 0, CargoStatus.Length);
                 CargoRoads.Clear();
                 HarborTrades.Clear();
                 HarborWaiting.Clear();
+                HarborImportWaiting.Clear();
                 Inspection = null;
                 CargoExports = 0;
                 FilledJobs = 0;
@@ -333,7 +338,7 @@ namespace XCity
                     int x = port / GridSize, z = port % GridSize;
                     CityCell cell = _city._cells[x, z];
                     if (cell.Model == BuildingModel.CargoPort)
-                        CollectCargo(port, cell, _city.BuildingAccessRoad(x, z));
+                        CollectCargo(port, cell, _city.CargoPortRoad(port));
                     budget--;
                 }
                 if (!_marinePortsCopied) return false;

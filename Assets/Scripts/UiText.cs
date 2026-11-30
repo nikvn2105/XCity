@@ -68,6 +68,9 @@ namespace XCity
             "Trung tâm logistics", "Nhà máy mái dốc", "Xưởng bồn hóa chất", "Xưởng silo",
             "Xưởng đúc", "Xưởng công nghệ sạch", "Xưởng gỗ", "Kho lạnh", "Bãi container", "Nhà máy in"
         };
+        internal const string DriverView = "Góc nhìn tài xế";
+        internal const string DriverViewExit = "Về góc ngoài";
+        internal static string DriverViewStatus(string vehicle) => $"Góc nhìn tài xế · {vehicle} · Kéo để thoát";
         public const string AudioSettings = "Âm lượng";
         public const string AudioMaster = "Tổng";
         public const string AudioEffects = "Hiệu ứng";
@@ -81,6 +84,17 @@ namespace XCity
         internal static string SchoolAttendance(int students, int seats) => $"Học sinh {students:N0}/{seats:N0} chỗ";
         internal static string SchoolUnplaced(int students) => $"Chưa phân chỗ cho {students:N0} học sinh trong vùng phục vụ";
         internal static string SchoolDimensions(BuildingFootprint size) => $"Lô {size.Width}×{size.Depth} ô";
+        internal const string NeighborhoodPolicePost = "Chốt công an khu phố";
+        internal const string DistrictPoliceStation = "Đồn công an quận";
+        internal const string ProvincialPolice = "Trụ sở công an tỉnh";
+        internal const string NeighborhoodClinic = "Phòng khám khu phố";
+        internal const string DistrictHospital = "Bệnh viện đa khoa quận";
+        internal const string ProvincialHospital = "Bệnh viện đa khoa tỉnh";
+        internal const string NeighborhoodFireStation = "Trạm cứu hỏa khu phố";
+        internal const string DistrictFireStation = "Trạm cứu hỏa quận";
+        internal const string ProvincialFireStation = "Trụ sở cảnh sát PCCC tỉnh";
+        internal const string FireRespondersOnScene = "🔥 Đang dập lửa · Lực lượng cứu hỏa đã tiếp cận";
+        internal const string HeliFireRescue = "Trực thăng cứu hỏa";
         internal static string SchoolUpkeep(int upkeep) => $"Phí duy trì ${upkeep:N0}";
         internal static string SchoolWingQuote(SchoolWingSpec spec, int total) =>
             $"Dãy lớp +{spec.Seats:N0} chỗ, tổng {total:N0} · ${spec.Cost:N0} · Phí cơ bản +${spec.Upkeep:N0}/lượt";
@@ -127,6 +141,7 @@ namespace XCity
             LotIssue.NoFarmFields => "Chọn thêm ô đất trống",
             LotIssue.HarborBerth => "Thiếu vùng nước cập bến",
             LotIssue.HarborChannel => "Luồng tàu ra vào bị chặn",
+            LotIssue.UtilityIntake => "Cần nguồn nước sát mặt sau của máy bơm",
             LotIssue.Frontage => "Chừa lối vào ở mặt tiền của trường",
             _ => ""
         };
@@ -292,7 +307,7 @@ namespace XCity
         public const string ClockTower = "Tháp đồng hồ";
         public const string CityTheatre = "Nhà hát thành phố";
         public const string HistoryMuseum = "Bảo tàng lịch sử";
-        public const string WindPlant = "Nhà máy điện gió";
+        public const string WindPlant = "Tuabin gió";
         public const string RecyclingCentre = "Trạm tái chế";
         public const string NightMarket = "Chợ đêm";
         public const string LandmarkBuilt = "Đã xây";
@@ -529,6 +544,63 @@ namespace XCity
         public const string LargePark = "Công viên lớn";
         public const string LandValue = "Giá đất";
         public const string Utilities = "Tiện ích";
+        internal const string DieselPlant = "Nhà máy điện diesel";
+        internal const string CoalPlant = "Nhà máy điện than";
+        internal const string FusionPlant = "Nhà máy điện nhiệt hạch";
+        internal const string SmallWaterPump = "Máy bơm nước nhỏ";
+        internal const string LargeWaterPump = "Máy bơm nước lớn";
+        internal const string WastewaterWorks = "Nhà máy xử lý nước thải";
+        internal const string UtilityOutput = "Công suất";
+        internal const string GarbageBulkOutput = "Rác · Áp cho mọi cơ sở";
+        internal static string UtilityUsage(UtilityKind kind, int capacity, int? used = null)
+        {
+            string name = kind switch
+            {
+                UtilityKind.Power => "Cấp điện",
+                UtilityKind.Water => "Cấp nước",
+                UtilityKind.Sewage => "Xử lý nước thải",
+                _ => "Thu gom rác"
+            };
+            string unit = kind == UtilityKind.Garbage ? "đơn vị/lượt" : "ô";
+            return used.HasValue ? $"{name} {used.Value:N0}/{capacity:N0} {unit}" : $"{name} {capacity:N0} {unit}";
+        }
+        internal static string UtilityReserve(UtilityKind kind, int capacity, int used) =>
+            $"Công suất còn dư {System.Math.Max(0, capacity - used):N0} {(kind == UtilityKind.Garbage ? "đơn vị/lượt" : "ô")}";
+
+        internal static string UtilityNetworkShortage(UtilityKind kind, bool hasSupplier)
+        {
+            string resource = kind == UtilityKind.Power ? "điện" : kind == UtilityKind.Water ? "nước" : "xử lý nước thải";
+            return hasSupplier ? $"Mạng tại đây đã hết công suất {resource}" :
+                $"Mạng tại đây chưa nối với nguồn {resource} đang hoạt động";
+        }
+
+        internal static string UtilityNetworkSummary(int powerUsed, int powerCapacity, int cleanUsed, int cleanCapacity,
+            int sewageUsed, int sewageCapacity) =>
+            Line("Điện", powerUsed, powerCapacity) + "\n" +
+            Line("Nước sạch", cleanUsed, cleanCapacity) + "\n" +
+            Line("Xử lý nước thải", sewageUsed, sewageCapacity);
+
+        private static string Line(string name, int used, int capacity) =>
+            $"{name} {used:N0}/{capacity:N0} ô · Dư {System.Math.Max(0, capacity - used):N0} ô";
+
+        internal static string GarbageTruckCount(int active, int fleet) => $"Xe thu gom đang chạy {active}/{fleet}";
+        internal static string GarbagePendingAmount(int amount) => $"Rác chưa được phục vụ trong vùng {amount:N0} đơn vị/lượt";
+        internal const string GarbageRouteBlocked = "Xe thu gom chưa có tuyến khứ hồi đến một số điểm";
+        internal const string UtilityModuleInstalled = "Đã lắp mô-đun mở rộng";
+        internal static string UtilityModuleBenefit(int capacity, int upkeep) =>
+            $"Mô-đun ở mức 100% tăng {capacity:N0} ô công suất và thêm {Upkeep(upkeep).ToLowerInvariant()}";
+        internal static string UtilityModulePurchase(BuildingModel model, int cost) =>
+            (model == BuildingModel.LargeWaterPump ? "Thêm cụm bơm" : "Thêm bể lắng") + $" · {cost:N0} ₫";
+
+        internal static string UtilityDiagnosis(UtilityIssue issue) => issue switch
+        {
+            UtilityIssue.Road => "Chưa nối với đường",
+            UtilityIssue.Power => "Công trình mất điện",
+            UtilityIssue.Intake => "Thiếu nguồn nước tại cửa hút",
+            UtilityIssue.PollutedWater => "Nguồn nước bị ô nhiễm",
+            UtilityIssue.Capacity => "Đã dùng hết công suất",
+            _ => ""
+        };
         public const string OverlayOff = "Tắt lớp phủ";
         public const string Map = "Bản đồ";
         public const string Bulldoze = "Phá bỏ";
@@ -697,7 +769,38 @@ namespace XCity
         public const string RiceFarm = "Trang trại lúa";
         public const string VegetableFarm = "Trang trại rau";
         public const string FarmWarehouse = "Kho nông sản";
-        public const string RailStation = "Ga tàu hỏa";
+        public const string RailStation = "Ga tàu khách";
+        internal const string FreightRailStation = "Ga tàu hàng";
+        internal const string RailBuy = "Mua tàu";
+        internal const string RailBuyPassenger = "Tàu khách";
+        internal const string RailBuyFreight = "Tàu hàng";
+        internal const string RailBuyNeedsRoute = "Tạo tuyến qua ga này trước khi mua tàu.";
+        internal const string RailWaitingForTrain = "Chưa mua tàu. Chọn một ga trên tuyến để mua.";
+        internal static string RailEngineName(RailEngine engine) => engine switch
+        {
+            RailEngine.Light => "Đầu máy Nhẹ",
+            RailEngine.Standard => "Đầu máy Tiêu chuẩn",
+            RailEngine.Heavy => "Đầu máy Hạng nặng",
+            _ => "Đầu máy cũ"
+        };
+        internal static string RailBuyStatus(RailPurchaseIssue issue) => issue switch
+        {
+            RailPurchaseIssue.Platform => "Đoàn tàu dài hơn sân ga ngắn nhất.",
+            RailPurchaseIssue.CargoOnTrain => "Chờ tàu dỡ hết hàng trước khi thay đoàn.",
+            RailPurchaseIssue.Funds => "Thiếu ngân sách.",
+            RailPurchaseIssue.Wagons => "Số toa vượt giới hạn đầu máy.",
+            _ => ""
+        };
+        internal const string RailYard = "Bãi container";
+        internal const string RailYardHint = "Bãi 2×2 cần chung cạnh với ga hàng hoặc bãi đã nối với ga.";
+        internal const string PortYard = "Bãi container cảng";
+        internal const string PortYardHint = "Bãi 3×3 chứa 32 container. Đặt chung cạnh với cảng hàng hoặc bãi đã nối cảng.";
+        internal const string ChangeYardOwner = "Đổi nơi quản lý";
+        internal static string ContainerYardOwner(bool port, int x, int z, int selected, int count) =>
+            $"{(port ? "Cảng" : "Ga")} quản lý: ({x}, {z}) · {selected}/{count}";
+        internal static string PortStock((int Imports, int Exports, int Capacity) stock) =>
+            $"Kho {stock.Imports + stock.Exports}/{stock.Capacity} · Chờ giao {stock.Imports} · Chờ xuất {stock.Exports}";
+        internal const string RailCurveFailed = "Cua ray quá gắt hoặc bị chắn. Kéo dài đoạn cong để đổi hướng.";
         public const string PassengerTrain = "Tuyến tàu khách";
         public const string FreightTrain = "Tuyến tàu hàng";
         public const string RailTransit = "Tàu hỏa";
@@ -706,7 +809,7 @@ namespace XCity
         public const string RailTrackHint = "Kéo để đặt ray trên đất trống, kể cả ở dốc";
         public const string DoubleRailHint = "Kéo để đặt hai ray song song · đảo chiều kéo để đổi bên";
         public const string RailTrackBlocked = "Kiểm tra đất trống, góc cua và ngân quỹ";
-        public const string RailStationHint = "Chọn ô giữa phía ray · Ga 3×2 cần đường bộ ở mặt đối diện";
+        public const string RailStationHint = "Chọn ô giữa hàng trong của lô 3×2. Đường bộ ở cạnh dài, kéo ray vào hai đầu ngắn.";
         public const string RailRouteHint = "Chạm lần lượt ít nhất hai ga tàu hỏa";
         public const string RailInvalidRoute = "Kiểm tra ray nối liền, độ dài tuyến và phần ray đã có tàu";
         public const string RailInvalidStation = "Chọn ga khác có đường bộ và ray liền kề";
@@ -841,12 +944,22 @@ namespace XCity
             BuildingModel.OfficeTower => "Tháp VP",
             BuildingModel.ShoppingMall => "Trung tâm TM",
             BuildingModel.HighStreet => "Phố cửa hàng",
-            BuildingModel.PolicePost => "Công an nhỏ",
-            BuildingModel.FireStationSmall => "Cứu hỏa nhỏ",
-            BuildingModel.FireStation => "Cứu hỏa",
+            BuildingModel.PolicePost => "Chốt công an",
+            BuildingModel.PoliceStation => "Công an quận",
+            BuildingModel.ProvincialPolice => "Công an tỉnh",
+            BuildingModel.Clinic => "Phòng khám",
+            BuildingModel.Hospital => "BV quận",
+            BuildingModel.ProvincialHospital => "BV tỉnh",
+            BuildingModel.FireStationSmall => "Cứu hỏa phố",
+            BuildingModel.FireStation => "Cứu hỏa quận",
+            BuildingModel.ProvincialFireStation => "PCCC tỉnh",
             BuildingModel.Harbor => "Cảng",
-            BuildingModel.WaterPump => "Trạm bơm",
-            BuildingModel.SewagePlant => "Nước thải",
+            BuildingModel.WaterPump => "Bơm nhỏ",
+            BuildingModel.LargeWaterPump => "Bơm lớn",
+            BuildingModel.SewagePlant or BuildingModel.WastewaterWorks => "Nước thải",
+            BuildingModel.DieselPlant => "Điện diesel",
+            BuildingModel.CoalPlant => "Điện than",
+            BuildingModel.FusionPlant => "Nhiệt hạch",
             BuildingModel.Workshop => "Xưởng",
             BuildingModel.BotanicalGarden => "Vườn cảnh",
             BuildingModel.ClockTower => "Tháp đồng hồ",

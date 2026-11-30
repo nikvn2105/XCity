@@ -73,11 +73,17 @@ namespace XCity
 
         public void SetFunding(BudgetService service, int percent)
         {
+            if (service == BudgetService.Garbage)
+            {
+                int output = UtilityCatalog.ClampOutput(percent);
+                _funding[(int)service] = output;
+                SetGarbageOutput(output);
+                return;
+            }
             int clamped = Math.Max(MinFunding, Math.Min(MaxFunding, percent));
             if (clamped == _funding[(int)service]) return;
             _funding[(int)service] = clamped;
-            if (service == BudgetService.Garbage) _garbageDirty = true;
-            else _coverageDirty = true; // funding changes service reach
+            _coverageDirty = true; // funding changes service reach
         }
 
         internal int TaxDemandShift(TaxZone zone)
@@ -133,7 +139,12 @@ namespace XCity
                 for (int i = 0; i < _taxRates.Length; i++) SetTaxRate((TaxZone)i, snapshot.taxRates[i]);
             if (snapshot.serviceFunding != null && (snapshot.serviceFunding.Length == _funding.Length ||
                 (snapshot.schemaVersion < 13 && snapshot.serviceFunding.Length == (int)BudgetService.Garbage)))
-                for (int i = 0; i < snapshot.serviceFunding.Length; i++) SetFunding((BudgetService)i, snapshot.serviceFunding[i]);
+                for (int i = 0; i < snapshot.serviceFunding.Length; i++)
+                {
+                    if (i == (int)BudgetService.Garbage && snapshot.schemaVersion >= UtilitySchemaVersion)
+                        _funding[i] = UtilityCatalog.ClampOutput(snapshot.serviceFunding[i]);
+                    else SetFunding((BudgetService)i, snapshot.serviceFunding[i]);
+                }
         }
     }
 }

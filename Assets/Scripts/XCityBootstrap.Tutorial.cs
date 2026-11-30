@@ -137,7 +137,7 @@ namespace XCity
                     ShowFirstHint(FirstHint.Traffic, UiText.FirstTrafficHint);
                     checkTraffic = false;
                 }
-                if (checkPump && cell.Model == BuildingModel.WaterPump &&
+                if (checkPump && UtilityCatalog.Kind(cell) == UtilityKind.Water &&
                     (_city.GetZoneStatus(x, z) is ZoneStatus.WaitingForDevelopment or ZoneStatus.Developed) &&
                     _city.PumpOnPollutedWater(x, z))
                 {
@@ -193,7 +193,7 @@ namespace XCity
                 else if (cell.Type == CellType.PowerPlant && _city.Roads.HasRoadAccess(x, z)) hasPoweredPlant = true;
                 else if (cell.Type == CellType.Residential) hasResidential = true;
                 else if (cell.Type == CellType.Commercial || cell.Type == CellType.Industrial) hasBusiness = true;
-                if (cell.Model == BuildingModel.WaterPump) hasWaterPump = true;
+                if (UtilityCatalog.Kind(cell) == UtilityKind.Water) hasWaterPump = true;
             }
 
             int before = _tutorialStep;

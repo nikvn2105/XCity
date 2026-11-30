@@ -574,6 +574,7 @@ namespace XCity.Tests
                 Assert.Equal(CellType.Empty, City.GetCell(x, z).Type);
                 Assert.True(City.PeakPopulation >= BuildingCatalog.UnlockPopulation(model));
                 bool built = type == CellType.School ? City.TryPlaceLegacySchoolForEconomy(x, z, model) :
+                    ServiceCatalog.CivicTier(model) == 2 ? City.TryPlaceLegacyCivicServiceForEconomy(x, z, model) :
                     City.TrySetCell(x, z, type, model);
                 Assert.True(built,
                     $"Cannot build {type}/{model} at ({x}, {z}), turn {City.TickCount + 1}, cash {before}.");

@@ -15,7 +15,7 @@ namespace XCity
         private readonly Mesh[] _roadGuideMeshes = new Mesh[2];
         private readonly MeshBuilder _roadGuideBuilder = new MeshBuilder();
         private const int RoadGuideCells = 60;
-        private bool _curveRoads;
+        private bool _curveRoads, _curveRails;
         private Vector2Int? _roadBend;
         private MeshRenderer _roadBendMarker;
         private Button _curveToggle;
@@ -26,7 +26,8 @@ namespace XCity
         private int _avenuePreviewCount;
         private bool _avenueBlocked;
 
-        private bool UsingCurveRoadTool => _activeTool == BuildTool.Road && _curveRoads;
+        private bool UsingCurveTool => _activeTool == BuildTool.Road && _curveRoads ||
+            _activeTool == BuildTool.Rail && _curveRails;
         private bool UsingWideAvenueTool => _activeTool == BuildTool.Road && !_curveRoads && RoadCatalog.IsPaired(_activeRoadType);
 
         private void RefreshAvenuePreview()
@@ -115,6 +116,23 @@ namespace XCity
                 return false;
             }
 
+            if (_activeTool == BuildTool.Rail)
+            {
+                bool ready = _city.TryQuoteRailCurve(RoadCurve(_roadAnchor.Value, _curvePreviewEnd.Value),
+                    out var cells, out _strokeCost);
+                _strokeOverBudget = _strokeCost > _city.Money;
+                bool valid = ready && !_strokeOverBudget;
+                List<(int X, int Z)> display = cells.Count > 0 ? cells : _curvePreviewPath;
+                foreach (var (x, z) in display)
+                {
+                    var tile = new Vector2Int(x, z);
+                    if (!_strokeCells.Add(tile)) continue;
+                    ShowStreetPreview(_stroke.Count, tile, valid ? _roadPreviewMat : _invalidPreviewMat, PreviewRise(tile));
+                    _stroke.Add(tile);
+                }
+                return valid;
+            }
+
             bool buildable = _curvePreviewPath.Count >= 2;
             var exit = RoadConnections.None;
             for (int i = 0; i < _curvePreviewPath.Count; i++)
@@ -151,7 +169,7 @@ namespace XCity
             if (!_roadAnchor.HasValue)
             {
                 SetRoadAnchor(cell);
-                if (_curveRoads) RefreshHUD();
+                if (UsingCurveTool) RefreshHUD();
                 return;
             }
 
@@ -159,11 +177,11 @@ namespace XCity
             if (cell == start)
             {
                 ClearRoadAnchor();
-                if (_curveRoads) RefreshHUD();
+                if (UsingCurveTool) RefreshHUD();
                 return;
             }
 
-            if (_curveRoads)
+            if (UsingCurveTool)
             {
                 if (!_roadBend.HasValue)
                 {
@@ -176,13 +194,15 @@ namespace XCity
                 SetCurvePreviewEnd(cell, onMap: true);
                 bool canBuild = RefreshCurvePreview();
                 HideCurvePreview();
-                if (canBuild && BuildRoadWithSlopeHint(() => _city.TryBuildSegment(segment, out _)))
+                bool rail = _activeTool == BuildTool.Rail;
+                if (canBuild && (rail ? _city.TryBuildRailCurve(segment) :
+                    BuildRoadWithSlopeHint(() => _city.TryBuildSegment(segment, out _))))
                 {
                     _audio?.PlayRoad();
                     _cityDirty = true;
                     SetRoadAnchor(cell);
                 }
-                else ShowToast(UiText.CurveFailed, UiTheme.Danger, UiIcon.Warning);
+                else ShowToast(rail ? UiText.RailCurveFailed : UiText.CurveFailed, UiTheme.Danger, UiIcon.Warning);
                 RefreshHUD();
                 return;
             }
@@ -243,7 +263,7 @@ namespace XCity
             _roadGuideBuilder.Clear();
             int anchor = alongX ? cell.x : cell.y;
             // An avenue also lays the next row (z+1) or column (x+1), so it gets a second, parallel guide there.
-            int rows = RoadCatalog.IsPaired(_activeRoadType) && !_curveRoads ? 2 : 1;
+            int rows = UsingWideAvenueTool ? 2 : 1;
             for (int row = 0; row < rows; row++)
             for (int i = Mathf.Max(0, anchor - RoadGuideCells); i <= Mathf.Min(GridSize - 1, anchor + RoadGuideCells); i++)
             {
@@ -304,7 +324,8 @@ namespace XCity
             _curveToggle.onClick.AddListener(() =>
             {
                 CancelGesture();
-                _curveRoads = !_curveRoads;
+                if (_activeTool == BuildTool.Rail) _curveRails = !_curveRails;
+                else _curveRoads = !_curveRoads;
                 ClearRoadAnchor();
                 RefreshHUD();
             });
@@ -313,9 +334,9 @@ namespace XCity
         private void RefreshCurveToggle()
         {
             if (_curveToggle == null) return;
-            _curveToggle.transform.parent.gameObject.SetActive(_activeTool == BuildTool.Road);
-            _curveToggleText.text = _curveRoads ? UiText.CurveModeOn : UiText.CurveModeOff;
-            ((Image)_curveToggle.targetGraphic).color = _curveRoads ? UiTheme.Active : UiTheme.Button;
+            _curveToggle.transform.parent.gameObject.SetActive(_activeTool is BuildTool.Road or BuildTool.Rail);
+            _curveToggleText.text = UsingCurveTool ? UiText.CurveModeOn : UiText.CurveModeOff;
+            ((Image)_curveToggle.targetGraphic).color = UsingCurveTool ? UiTheme.Active : UiTheme.Button;
         }
 
         private void ClearRoadAnchor()
@@ -328,8 +349,10 @@ namespace XCity
             HideCurvePreview();
         }
 
-        private string RoadHint => _curveRoads
-            ? (!_roadAnchor.HasValue ? UiText.CurveTapStart : !_roadBend.HasValue ? UiText.CurveTapBend : UiText.CurveTapEnd)
-            : _roadAnchor.HasValue ? UiText.RoadTapEnd : UiText.RoadTapStart;
+        private string CurveHint => !_roadAnchor.HasValue ? UiText.CurveTapStart :
+            !_roadBend.HasValue ? UiText.CurveTapBend : UiText.CurveTapEnd;
+
+        private string RoadHint => _curveRoads ? CurveHint :
+            _roadAnchor.HasValue ? UiText.RoadTapEnd : UiText.RoadTapStart;
     }
 }
