@@ -97,6 +97,15 @@ namespace XCity
         private static WeightedTemplate[] _pool;
         private static VehicleTemplate[] _cargoTrucks;
 
+        internal static VehicleTemplate FarmTruck
+        {
+            get
+            {
+                EnsureBuilt();
+                return _cargoTrucks[0];
+            }
+        }
+
         internal static VehicleTemplate PickCargoTruck(System.Random rng)
         {
             EnsureBuilt();

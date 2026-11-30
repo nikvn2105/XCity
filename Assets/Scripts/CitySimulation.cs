@@ -259,6 +259,7 @@ namespace XCity
         public int[] cellIndices;
         public SavedBuildingStyle[] buildingStyles;
         public SavedFarmField[] farmFields;
+        public SavedFarmStock[] farmStock;
         public int[] terrainIndices;
         public byte[] terrainTiers;
         public RoadSegment[] roadSegments;
@@ -318,7 +319,7 @@ namespace XCity
         internal const float PowerPlantHeight = 3.2f;
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
-        internal const int CurrentSchemaVersion = 37;
+        internal const int CurrentSchemaVersion = FarmDeliverySchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -348,6 +349,7 @@ namespace XCity
         private sealed class UndoStep
         {
             internal List<(int Gate, CustomPark Previous)> CustomParks;
+            internal List<SavedFarmStock> FarmStock;
             public List<(int X, int Z, CityCell Cell)> Cells;
             public List<(int X, int Z, byte Tier)> Terrain;
             public List<RoadSegment> Segments;
@@ -582,7 +584,8 @@ namespace XCity
                 Cells = cells, Spent = spent, Terrain = terrain, Segments = TakeDroppedSegments(),
                 Lights = lights, InstalledLights = installedLights, DroppedLights = TakeDroppedLights(),
                 RoadEdits = TakeChanges(ref _droppedRoadEdits), SignalSplits = TakeChanges(ref _droppedSignalSplits),
-                Education = TakeDroppedEducation(), CustomParks = TakeCustomParkChanges()
+                Education = TakeDroppedEducation(), CustomParks = TakeCustomParkChanges(),
+                FarmStock = TakeRemovedFarmStock()
             });
         }
 
@@ -624,6 +627,7 @@ namespace XCity
             }
 
             Money += step.Spent;
+            RestoreRemovedFarmStock(step.FarmStock);
             RestoreDroppedSegments(step.Segments);
             UndoTrafficLights(step);
             TakeDroppedLights();
@@ -807,13 +811,13 @@ namespace XCity
             bool captureStatistics = day != GameClock.DayAt(TickCount + 1);
             if (captureStatistics) AdvanceEducation();
             RefreshTraffic();
-            RefreshFarms();
+            int farmIncome = ShipFarmProduce();
             RefreshQualifiedJobs();
             RefreshGarbage();
             _garbageTickSnapshot = true;
             int population = 0;
             int netIncome = 0;
-            var budget = new BudgetReport();
+            var budget = new BudgetReport { FarmIncome = farmIncome };
             // Untaxed base per zone, before the rate is applied (10% = the base amount).
             int residentialBase = 0, commercialBase = 0, industrialBase = 0;
             int commercialIncentiveBase = 0, industrialIncentiveBase = 0, recyclingUnits = 0;
@@ -856,7 +860,6 @@ namespace XCity
 
                 if (BuildingCatalog.IsPublicService(cell.Type))
                 {
-                    if (IsFarm(cell.Model)) budget.FarmIncome += _farms[index].Report.Income;
                     int upkeep = ParkCatalog.IsPark(cell.Model) && _customParks.TryGetValue(index, out var park)
                         ? park.Upkeep : BuildingServiceUpkeep(cell);
                     netIncome -= upkeep;
@@ -902,6 +905,7 @@ namespace XCity
                         _peopleDirty = true;
                     }
                     TrackZoneLotCandidate(x, z, previous, cell);
+                    TrackProduceMarket(index, previous, cell);
                     if (IsOffice(cell.Model)) _officeWorkerSurplus = Math.Max(0, _officeWorkerSurplus - ServiceCatalog.Jobs(cell));
                     TrackGarbageDemand(index, cell);
                     CellChanged?.Invoke(x, z);
@@ -1058,6 +1062,7 @@ namespace XCity
             WriteHomeEducation(snapshot);
             WriteCustomParks(snapshot);
             SaveFarmFields(snapshot);
+            SaveFarmStock(snapshot);
             return snapshot;
         }
 
@@ -1140,7 +1145,7 @@ namespace XCity
                 }
 
                 if (!restored.RestoreSchoolWings(schoolWings) || !restored.RestoreCustomParks(snapshot) ||
-                    !restored.RestoreFarmFields(snapshot)) return false;
+                    !restored.RestoreFarmFields(snapshot) || !restored.RestoreFarmStock(snapshot)) return false;
                 var strandedWaterfront = new List<int>();
                 foreach (int index in restored._occupied)
                 {
@@ -1257,7 +1262,6 @@ namespace XCity
         {
             bool topologyChanged = _componentRoadVersion != Roads.TopologyVersion;
             if (!_powerDirty && !topologyChanged) return;
-            _farmReportsDirty |= _farms != null;
             if (topologyChanged) RebuildRoadComponents();
 
             int networks = _componentRoadCapacity.Count;

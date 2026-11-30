@@ -545,14 +545,37 @@ namespace XCity
         internal const string FarmExpand = "Mở rộng ruộng";
         internal const string FarmSelect = "Chạm hoặc kéo để chọn đất liền cạnh với trại hay ruộng";
         internal const string FarmConfirm = "Thêm ruộng";
-        internal const string FarmWarehouseFull = "Các kho có thể tới đã hết công suất";
+        internal const string FarmWarehouseFull = "Kho đầy";
+        internal const string FarmWarehouseIntakeLimit = "Kho đã đạt giới hạn nhập lượt này";
+        internal const string FarmNoMarketRoute = "Chưa có đường tới chợ";
+        internal const string FarmMarketsSatisfied = "Chợ trên tuyến đã đủ nhu cầu";
+        internal const string ProduceMarketShortage = "Thiếu nông sản";
+        internal const string FarmMissingRoad = "Trại thiếu đường cho xe tải";
+        internal const string FarmMissingPower = "Trại thiếu điện";
         internal const string FarmNoWarehouse = "Chưa nối đường tới kho nông sản";
         internal const string FarmIncome = "Thu nông sản";
         internal static string FarmArea(int count) => $"Ruộng {count}/{CitySimulation.MaxFarmFields} ô";
         internal static string FarmQuote(int count) => $"+{count} ô · ${count * CitySimulation.FarmFieldCost:N0}";
         internal static string FarmProduction(FarmReport report) =>
-            $"Thu hoạch {report.Produced}/{report.Potential} · Giao kho {report.Delivered} · {report.Jobs} việc làm · ${report.Income:N0}/lượt";
-        internal static string FarmWarehouseUsage(int used) => $"Nhận {used}/{CitySimulation.FarmWarehouseCapacity} đơn vị/lượt";
+            $"Thu hoạch {report.Produced}/{report.Potential} đơn vị/lượt · Kho nhận lượt trước {report.Accepted} · {report.Jobs} việc làm";
+        internal static string FarmDeliveryStatus(FarmDeliveryIssue issue) => issue switch
+        {
+            FarmDeliveryIssue.NoRoad => FarmMissingRoad,
+            FarmDeliveryIssue.NoPower => FarmMissingPower,
+            FarmDeliveryIssue.NoWarehouse => FarmNoWarehouse,
+            FarmDeliveryIssue.WarehouseFull => FarmWarehouseFull,
+            FarmDeliveryIssue.IntakeLimit => FarmWarehouseIntakeLimit,
+            _ => ""
+        };
+        internal static string FarmWarehouseUsage(FarmWarehouseReport report) =>
+            $"Tồn kho {report.Stock}/{CitySimulation.FarmStockCapacity} đơn vị · " +
+            $"Nhập lượt trước {report.Received}/{CitySimulation.FarmWarehouseCapacity} · Giao lượt trước {report.Delivered}" +
+            (report.Stock == CitySimulation.FarmStockCapacity ? " · " + FarmWarehouseFull : "") +
+            (report.HasMarketRoute ? report.MarketDemandMet ? " · " + FarmMarketsSatisfied : "" :
+                " · " + FarmNoMarketRoute);
+        internal static string ProduceMarketUsage(int received) =>
+            $"Nông sản nhận lượt trước {received}/{CitySimulation.FarmMarketDemand} đơn vị" +
+            (received < CitySimulation.FarmMarketDemand ? " · " + ProduceMarketShortage : "");
         internal static string FarmSoilName(FarmSoil soil) => soil switch
         {
             FarmSoil.Alluvial => "Đất phù sa",

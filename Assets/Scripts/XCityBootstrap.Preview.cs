@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
 
@@ -47,6 +48,7 @@ namespace XCity
             Vector3 schools = BuildSchoolPreview();
             Vector3[] parks = BuildCustomParkPreview();
             Vector3 farms = BuildFarmPreview();
+            Vector3 produce = BuildFarmDeliveryPreview(out int warehouse, out int market);
             var shots = new (string Name, Vector3 Target, float Distance, float Pitch, float Yaw)[]
             {
                 ("catalog", new Vector3(38f, 0f, 34f), 29f, 48f, 180f),
@@ -73,6 +75,7 @@ namespace XCity
                 ("custom-park-l", parks[0], 21f, 68f, 26f),
                 ("custom-park-strip", parks[1], 29f, 67f, 0f),
                 ("custom-plaza", parks[2], 23f, 68f, 28f),
+                ("farm-delivery", produce, 29f, 64f, 18f),
                 ("farm-district", farms, 62f, 50f, 180f),
                 ("farm-tractor", farms + new Vector3(-16f, .5f, 7.5f), 15f, 29f, 150f),
                 ("park-visitors-afternoon", parks[0], 16f, 57f, 26f),
@@ -108,14 +111,23 @@ namespace XCity
                     _camPitch = shot.Pitch;
                     _camYaw = shot.Yaw;
                     UpdateCameraTransform();
+                    bool farmShot = shot.Name == "farm-delivery";
+                    if (farmShot)
+                        _construction.Update(4f, draw: false, LocalView);
                     RefreshSceneDetail(int.MaxValue);
                     SyncWeatherAndClock();
-                    if (_chunkScheduler.ShowEffects && !LocalView.SameAnchor(lastPrewarmed))
+                    if (!farmShot && _chunkScheduler.ShowEffects && !LocalView.SameAnchor(lastPrewarmed))
                     {
                         lastPrewarmed = LocalView;
                         _vehicles?.Prewarm(8f);
                         _watercraft?.Prewarm(5f);
                         _citizens?.Prewarm(6f);
+                    }
+                    if (farmShot)
+                    {
+                        if (!_vehicles.PreviewFarmTruck(warehouse, market))
+                            throw new InvalidOperationException("The produce truck did not move on its published delivery route.");
+                        Debug.Log($"XCITY_FARM_TRUCK_MOVED warehouse={warehouse} market={market}");
                     }
                     if (shot.Name is "park-visitors-afternoon" or "plaza-visitors-evening" or "plaza-visitors-night")
                     {
@@ -292,6 +304,48 @@ namespace XCity
                     (z + 2.9f - legacy) * CellSize);
             }
             throw new InvalidOperationException("No flat farm preview site.");
+        }
+
+        private Vector3 BuildFarmDeliveryPreview(out int warehouse, out int market)
+        {
+            const int span = 16, depth = 6;
+            int x = 0, z = 0;
+            for (int tx = 305; tx < GridSize - span && x == 0; tx++)
+            for (int tz = 140; tz < GridSize - depth && x == 0; tz++)
+            {
+                bool fits = true;
+                float height = WorldTerrain.SurfaceY(tx, tz);
+                for (int dx = 0; dx < span && fits; dx++)
+                for (int dz = 0; dz < depth && fits; dz++)
+                    fits = _city.GetCell(tx + dx, tz + dz).Type == CellType.Empty &&
+                        WorldTerrain.IsLand(tx + dx, tz + dz) && !WorldTerrain.IsSlope(tx + dx, tz + dz) &&
+                        WorldTerrain.SurfaceY(tx + dx, tz + dz) == height;
+                if (fits) (x, z) = (tx, tz);
+            }
+            if (x == 0) throw new InvalidOperationException("No flat farm delivery preview site.");
+
+            var road = new (int X, int Z)[span];
+            for (int i = 0; i < span; i++) road[i] = (x + i, z + 1);
+            int farm = CitySimulation.CellIndex(x + 2, z + 2);
+            warehouse = CitySimulation.CellIndex(x + 6, z + 2);
+            market = CitySimulation.CellIndex(x + 12, z + 2);
+            if (!_city.TryBuildRoad(road, RoadType.Street) ||
+                !_city.TrySetCell(x + 1, z, CellType.PowerPlant) ||
+                !_city.TrySetCell(x + 2, z + 2, CellType.CivicService, BuildingModel.VegetableFarm) ||
+                !_city.TryAddFarmFields(farm, x + 1, z + 3, x + 4, z + 5, new List<int>()) ||
+                !_city.TrySetCell(x + 6, z + 2, CellType.CivicService, BuildingModel.FarmWarehouse) ||
+                !_city.TrySetCell(x + 12, z + 2, CellType.Commercial, BuildingModel.Market))
+                throw new InvalidOperationException("Cannot place the farm delivery preview.");
+
+            for (int i = 0; i < 45 && _city.GetCell(x + 12, z + 2).Level == 0; i++) _city.Tick();
+            _city.Tick();
+            int received = _city.ProduceMarketReceived(market);
+            if (received <= 0 || _city.GetFarmWarehouseReport(warehouse).Delivered != received)
+                throw new InvalidOperationException("The Unity preview did not publish a delivery to the market.");
+            Debug.Log($"XCITY_FARM_DELIVERY_RECEIVED units={received}");
+            int legacy = CitySimulation.LegacyOffset;
+            return new Vector3((x + 9.5f - legacy) * CellSize,
+                WorldTerrain.SurfaceY(x + 9, z + 2), (z + 2.2f - legacy) * CellSize);
         }
 
         private Vector3 FactoryRoofPreviewTarget()

@@ -70,7 +70,8 @@ namespace XCity
             public VehicleTemplate Template;
             public List<int> Route; // directions to the destination; null while wandering
             public int RouteStep;
-            public bool CarriesCargo;
+            public bool CarriesCargo, FarmDelivery;
+            public int FarmWarehouse, FarmMarket, FarmRoadVersion;
             public int BusRouteId;
             public BusPath BusPath;
             public BusPath ServicePath;
@@ -254,6 +255,7 @@ namespace XCity
         {
             if (_view.SameAnchor(view)) return;
             _view = view;
+            ResetFarmTruckView();
             _recountTimer = RecountInterval;
             for (int i = _vehicles.Count - 1; i >= 0; i--)
             {
@@ -281,6 +283,7 @@ namespace XCity
             UpdateParkedCars(dt);
             if (dt <= 0f)
             {
+                UpdateFarmTrucks(0f);
                 if (terrainChanged || _topologyDirty) RenderVehicles();
                 if (_nightParking) _parkedRenderer.Rebuild(this, 2);
                 return;
@@ -302,6 +305,7 @@ namespace XCity
                 Recount();
             }
 
+            UpdateFarmTrucks(dt);
             int emergency = 0;
             foreach (Vehicle vehicle in _vehicles)
                 if (vehicle.Template.HasEmergencyLights) emergency++;
@@ -523,7 +527,9 @@ namespace XCity
                         v.Route != null ? ++v.RouteStep >= v.Route.Count : --v.LeftToWander <= 0 && !responding;
                     if (finished)
                     {
-                        if (v.Parking.HasValue)
+                        if (v.FarmDelivery)
+                            RemoveVehicleAt(i);
+                        else if (v.Parking.HasValue)
                         {
                             if (ParkingRoad(v.Parking.Value) == CitySimulation.CellIndex(v.Cell.x, v.Cell.y))
                                 StartParking(v);
@@ -856,6 +862,7 @@ namespace XCity
             vehicle.BlockedBy = null;
             vehicle.WaitSeconds = 0f;
             _vehicles.RemoveAt(index);
+            if (vehicle.FarmDelivery) ReturnFarmTruck(vehicle);
             _topologyDirty = true;
         }
 
@@ -1136,6 +1143,11 @@ namespace XCity
             {
                 Vehicle v = _vehicles[i];
                 if (v.BusRouteId != 0) continue;
+                if (v.FarmDelivery)
+                {
+                    if (v.FarmRoadVersion != _city.Roads.Version) RemoveVehicleAt(i);
+                    continue;
+                }
                 if (!_view.Contains(v.Cell.x, v.Cell.y) || !IsRoad(v.Cell.x, v.Cell.y))
                 {
                     RemoveVehicleAt(i);

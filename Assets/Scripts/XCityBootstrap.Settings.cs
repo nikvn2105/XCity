@@ -73,6 +73,7 @@ namespace XCity
             Shader.SetGlobalFloat("_XCityQuality", _graphicsLevel);
             ApplyPostProcessing(_graphicsLevel);
             _vehicles?.SetNightParking(NightParkingEnabled);
+            _vehicles?.SetFarmTruckQuality(_graphicsLevel);
             _citizens?.SetParkVisitorQuality(_graphicsLevel);
             UpdateAtmosphereRanges();
 

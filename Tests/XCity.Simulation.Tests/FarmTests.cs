@@ -73,7 +73,7 @@ namespace XCity.Tests
         }
 
         [Fact]
-        public void TwoFarmsShareAConnectedWarehouseAndPayIntoTheBudget()
+        public void TwoFarmsShareAConnectedWarehouseWithoutIncomeBeforeMarketDelivery()
         {
             CitySimulation city = Create();
             int rice = BuildFarm(city, _x, BuildingModel.RiceFarm);
@@ -81,7 +81,7 @@ namespace XCity.Tests
             Assert.True(city.TryAddFarmFields(rice, _x, _z + 1, _x + 3, _z + 4, _selection));
             Assert.True(city.TryAddFarmFields(vegetables, _x + 4, _z + 1, _x + 7, _z + 4, _selection));
             Assert.True(city.GetFarmReport(_x, _z).Produced > 0);
-            Assert.Equal(0, city.GetFarmReport(_x, _z).Delivered);
+            Assert.Equal(0, city.GetFarmReport(_x, _z).Accepted);
             Assert.Equal(-1, city.GetFarmReport(_x, _z).Warehouse);
 
             int warehouseX = _x + 11;
@@ -90,22 +90,24 @@ namespace XCity.Tests
             BuildingLot footprint = city.GetBuildingLot(warehouseX, _z);
             Assert.Equal(2, footprint.Width);
             Assert.Equal(2, footprint.Depth);
+            Assert.Equal(0, city.GetFarmWarehouseReport(warehouse).Stock);
+            city.Tick();
             FarmReport a = city.GetFarmReport(_x, _z), b = city.GetFarmReport(_x + 4, _z);
             Assert.Equal(warehouse, a.Warehouse);
             Assert.Equal(warehouse, b.Warehouse);
-            Assert.True(a.Delivered > 0);
-            Assert.True(b.Delivered > 0);
+            Assert.True(a.Accepted > 0);
+            Assert.True(b.Accepted > 0);
             int delivered = Math.Min(a.Produced + b.Produced, CitySimulation.FarmWarehouseCapacity);
-            Assert.Equal(delivered, a.Delivered + b.Delivered);
-            Assert.Equal(delivered, city.GetFarmWarehouseUsage(warehouse));
-            city.Tick();
-            Assert.Equal(a.Income + b.Income, city.LastBudget.FarmIncome);
+            Assert.Equal(delivered, a.Accepted + b.Accepted);
+            Assert.Equal(delivered, city.GetFarmWarehouseReport(warehouse).Stock);
+            Assert.Equal(delivered, city.GetFarmWarehouseReport(warehouse).Received);
+            Assert.Equal(0, city.LastBudget.FarmIncome);
 
             Assert.True(city.TrySetCell(_x + 8, _z - 1, CellType.Empty));
             Assert.True(city.GetFarmReport(_x, _z).Produced > 0);
-            Assert.Equal(0, city.GetFarmReport(_x, _z).Delivered);
+            Assert.Equal(FarmDeliveryIssue.NoWarehouse, city.GetFarmReport(_x, _z).Issue);
             Assert.True(city.TryUndoBuild());
-            Assert.Equal(a.Delivered, city.GetFarmReport(_x, _z).Delivered);
+            Assert.Equal(warehouse, city.GetFarmReport(_x, _z).Warehouse);
 
             Assert.True(city.TrySetCell(_x, _z - 2, CellType.Empty));
             Assert.Equal(0, city.GetFarmReport(_x, _z).Produced);
@@ -135,7 +137,7 @@ namespace XCity.Tests
             Assert.Equal(farm, restored.BuildingAnchorIndex(_x, _z + 1));
             FarmReport after = restored.GetFarmReport(_x, _z);
             Assert.Equal(before.Potential, after.Potential);
-            Assert.Equal(before.Delivered, after.Delivered);
+            Assert.Equal(before.Accepted, after.Accepted);
             Assert.Equal(before.Warehouse, after.Warehouse);
             save.farmFields[0].owner = -1;
             Assert.False(CitySimulation.TryRestore(save, out _));
@@ -151,7 +153,8 @@ namespace XCity.Tests
             int[] park = { CitySimulation.CellIndex(parkX, _z), CitySimulation.CellIndex(parkX, _z + 1) };
             Assert.True(city.TryBuildCustomPark(park, BuildingModel.SmallPark));
             CitySnapshot save = city.CreateSnapshot();
-            Assert.Equal(37, save.schemaVersion);
+            Assert.Equal(CitySimulation.CurrentSchemaVersion, save.schemaVersion);
+            save.schemaVersion = 37;
 
             Assert.True(CitySimulation.TryRestore(save, out CitySimulation restored));
             Assert.Equal(owner, restored.BuildingAnchorIndex(_x + 1, _z + 2));
