@@ -11,6 +11,25 @@ namespace XCity.Tests
     public sealed class RailTransitTests
     {
         [Fact]
+        public void ALongRailTurnCanJoinTwoGentleCurvesAtTheSameTrackCenter()
+        {
+            WorldTerrain.Use(MapSpec.Classic);
+            var (x, z) = FindLand(190, 14, 21);
+            var city = new CitySimulation();
+            var first = new RoadSegment(x + .5f, z + .5f, x + 7.5f, z + .5f, x + 7.5f, z + 8.5f, RoadType.Street);
+            var second = new RoadSegment(x + 7.5f, z + 8.5f, x + 7.5f, z + 15.5f, x + .5f, z + 15.5f, RoadType.Street);
+            Assert.True(city.TryBuildRailCurve(first));
+            var before = city.GetCell(x + 7, z + 8).RailCurve;
+            Assert.True(city.TryBuildRailCurve(second));
+            var joined = city.GetCell(x + 7, z + 8).RailCurve;
+            Assert.Equal(RoadConnections.North | RoadConnections.South, joined.Links);
+            Assert.Equal(before.ax, joined.ax);
+            Assert.Equal(before.az, joined.az);
+            Assert.True(city.TryUndoBuild());
+            Assert.Equal(before, city.GetCell(x + 7, z + 8).RailCurve);
+        }
+
+        [Fact]
         public void AdjacentRailYardClustersKeepSeparateOwners()
         {
             WorldTerrain.Use(MapSpec.Classic);
