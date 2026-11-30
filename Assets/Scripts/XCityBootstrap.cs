@@ -1833,6 +1833,7 @@ namespace XCity
             _construction?.Dispose();
             _industrialSmoke?.Dispose();
             _buildingRenderer?.Dispose();
+            _vehicles?.DisposeFreightVisuals();
             _vehicles?.Dispose();
             _metroOverlay?.Dispose();
             _trains?.Dispose();

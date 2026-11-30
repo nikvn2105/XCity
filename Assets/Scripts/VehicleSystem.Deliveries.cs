@@ -20,15 +20,17 @@ namespace XCity
         }
 
         private const float FreightDwell = 5f;
+        private const int FreightPathBudget = 3;
         private readonly List<FreightTruck> _freightTrucks = new List<FreightTruck>(FreightMissionQueue.ActiveLimit);
         private readonly Stack<FreightTruck> _freightPool = new Stack<FreightTruck>(FreightMissionQueue.ActiveLimit);
-        private readonly HashSet<FreightOrder> _freightDisconnected = new HashSet<FreightOrder>();
+        private readonly Dictionary<FreightOrder, (int Start, int End)> _freightDisconnected =
+            new Dictionary<FreightOrder, (int, int)>();
         private readonly List<int> _freightDispatchRoute = new List<int>();
         private readonly List<int> _freightReturnCheck = new List<int>();
         private Func<FreightOrder, bool> _canDispatchFreight;
         private Predicate<FreightOrder> _isInvalidFreight;
         private Mesh _freightBoxMesh, _freightContainerMesh;
-        private int _freightRoadVersion = -1, _freightDispatchRoad;
+        private int _freightRoadVersion = -1, _freightDispatchRoad, _freightSearches;
         private long _freightTick = -1;
         private float _freightDispatchTimer;
 
@@ -40,9 +42,9 @@ namespace XCity
             int roads = _city.Roads.Version;
             if (_freightRoadVersion != roads || _freightTick != _city.TickCount)
             {
+                if (_freightRoadVersion != roads) _freightDisconnected.Clear();
                 _freightRoadVersion = roads;
                 _freightTick = _city.TickCount;
-                _freightDisconnected.Clear();
                 _isInvalidFreight ??= order => !_city.FreightEndpointsExist(order);
                 _city.FreightMissions.RemoveInvalid(_isInvalidFreight);
             }
@@ -59,14 +61,13 @@ namespace XCity
                     _freightPool.Push(truck);
                     continue;
                 }
-                truck.Body.gameObject.SetActive(truck.Vehicle.Id != _driverViewVehicleId &&
-                    (_streetEffectsVisible && _view.Contains(truck.Vehicle.Cell.x, truck.Vehicle.Cell.y) || IsFollowed(truck.Vehicle)));
             }
 
             if (dt <= 0f || _freightTrucks.Count >= FreightMissionQueue.ActiveLimit) return;
             _freightDispatchTimer = Mathf.Max(0f, _freightDispatchTimer - dt);
             if (_freightDispatchTimer > 0f) return;
             _freightDispatchTimer = .25f;
+            _freightSearches = 0;
             _canDispatchFreight ??= CanDispatchFreight;
             if (_city.FreightMissions.TryDispatch(_canDispatchFreight, out var order))
                 SpawnFreightTruck(order);
@@ -74,15 +75,18 @@ namespace XCity
 
         private bool CanDispatchFreight(FreightOrder order)
         {
-            if (_freightDisconnected.Contains(order)) return false;
+            if (_freightSearches >= FreightPathBudget) return false;
             int start = _city.FreightAccessRoad(order, origin: true);
-            if (start >= 0 && FreightRoadOccupied(ToFreightCell(start), null)) return false;
             int end = _city.FreightAccessRoad(order, origin: false);
+            if (_freightDisconnected.TryGetValue(order, out var blocked) && blocked == (start, end)) return false;
+            if (start >= 0 && FreightRoadOccupied(ToFreightCell(start), null)) return false;
+            _freightSearches++;
             if (!FindFreightPath(start, end, _freightDispatchRoute) || !FindFreightPath(end, start, _freightReturnCheck))
             {
-                _freightDisconnected.Add(order);
+                _freightDisconnected[order] = (start, end);
                 return false;
             }
+            _freightDisconnected.Remove(order);
             _freightDispatchRoad = start;
             return true;
         }
@@ -159,7 +163,7 @@ namespace XCity
             float limit = truck.AtTerminal ? .5f : 1f;
             if (!preview && !truck.AtTerminal && FreightRoadOccupied(vehicle.Cell + Dir2D[vehicle.OutDir], truck, vehicle.OutDir))
                 limit = .76f;
-            if (!preview && !truck.AtTerminal && HoldsAtSignal(vehicle, vehicle.Cell + Dir2D[vehicle.OutDir]))
+            if (!preview && !truck.AtTerminal && HoldsAtSignal(vehicle, vehicle.Cell + Dir2D[vehicle.OutDir], busesOnly: !_streetEffectsVisible))
                 limit = Mathf.Min(limit, TrafficLightRules.StopProgress);
             float step = vehicle.Template.Speed * dt / VehiclePathLength(vehicle);
             vehicle.T = Mathf.MoveTowards(vehicle.T, Mathf.Max(vehicle.T, limit), step);
@@ -249,8 +253,9 @@ namespace XCity
             foreach (var other in _freightTrucks)
                 if (other != except && other.Itinerary.Leg is not (FreightLeg.Complete or FreightLeg.Unloading) &&
                     Conflicts(other.Vehicle)) return true;
-            foreach (var other in _vehicles)
-                if (Conflicts(other) && other.T < .6f) return true;
+            if (_streetEffectsVisible)
+                foreach (var other in _vehicles)
+                    if (Conflicts(other) && other.T < .6f) return true;
             return false;
 
             bool Conflicts(Vehicle other) => other.Cell == cell &&
@@ -317,6 +322,26 @@ namespace XCity
             _previewFreightTruck = null;
         }
 
+        internal void DisposeFreightVisuals()
+        {
+            foreach (var truck in _freightTrucks) _city.FreightMissions.Complete(truck.Order);
+            _freightTrucks.Clear();
+            _freightPool.Clear();
+            if (_freightBoxMesh != null) UnityEngine.Object.Destroy(_freightBoxMesh);
+            if (_freightContainerMesh != null) UnityEngine.Object.Destroy(_freightContainerMesh);
+        }
+
+        internal void RefreshFreightVisibility()
+        {
+            foreach (var truck in _freightTrucks)
+            {
+                Vehicle vehicle = truck.Vehicle;
+                bool visible = vehicle.Id != _driverViewVehicleId &&
+                    (_streetEffectsVisible && _view.Contains(vehicle.Cell.x, vehicle.Cell.y) || IsFollowed(vehicle));
+                if (truck.Body.gameObject.activeSelf != visible) truck.Body.gameObject.SetActive(visible);
+            }
+        }
+
         internal bool TryPickFreightTruck(Ray ray, out int id, out float nearest)
         {
             id = -1;
@@ -324,9 +349,9 @@ namespace XCity
             foreach (var truck in _freightTrucks)
             {
                 if (!truck.Body.gameObject.activeInHierarchy) continue;
-                var bounds = new Bounds(truck.Position + Vector3.up * .55f,
-                    new Vector3(1.4f, 1.6f, truck.Vehicle.Template.Length));
-                if (!bounds.IntersectRay(ray, out float distance) || distance >= nearest) continue;
+                var localRay = new Ray(truck.Body.InverseTransformPoint(ray.origin),
+                    truck.Body.InverseTransformDirection(ray.direction));
+                if (!truck.Filter.sharedMesh.bounds.IntersectRay(localRay, out float distance) || distance >= nearest) continue;
                 nearest = distance;
                 id = truck.Vehicle.Id;
             }

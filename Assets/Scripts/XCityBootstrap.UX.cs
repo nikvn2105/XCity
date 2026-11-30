@@ -383,6 +383,7 @@ namespace XCity
 
         private void LateUpdateUX()
         {
+            _vehicles?.RefreshFreightVisibility();
             _overlays?.Update();
             UpdateDistrictLabels();
             _dirtyWater?.Update();
