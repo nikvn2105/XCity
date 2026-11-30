@@ -2,6 +2,8 @@ name: XCity Preview Screenshots
 
 on:
   workflow_dispatch:
+  push:
+    branches: [codex/driver-view]
 
 permissions:
   contents: read
