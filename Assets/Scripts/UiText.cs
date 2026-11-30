@@ -509,9 +509,21 @@ namespace XCity
         public const string WaterSupply = "Nước";
         public const string Happiness = "Hài lòng";
         public const string Traffic = "Giao thông";
-        public const string RoadEdit = "Sửa đường";
-        public const string RoadEditHint = "Chạm vào ô đường để xem các tùy chọn sửa đường";
+        public const string RoadEdit = "Chỉnh đường";
+        public const string RoadEditHint = "Chạm một ô hoặc kéo dọc đường để chọn nhiều ô";
         public const string RoadEditUnsupported = "Ô này không hỗ trợ sửa đường";
+        internal const string RoadEditClear = "Bỏ chọn";
+        internal const string RoadEditMarking = "Vạch kẻ";
+        internal const string RoadEditSelectionChanged = "Đường đã thay đổi. Hãy quét chọn lại.";
+        internal static string RoadEditCount(int count) => $"Đã chọn {count} ô đường";
+        internal static string RoadEditLocked(string label, string reason) => $"{label}\n{reason}";
+        internal static string RoadEditReason(RoadEditStatus status, bool marking = false) => status switch
+        {
+            RoadEditStatus.Mixed => marking ? "Các ô đang dùng vạch khác nhau" : "Các ô đang dùng thiết lập khác nhau",
+            RoadEditStatus.Unsupported => "Có ô không hỗ trợ mục này",
+            RoadEditStatus.DifferentSignals => "Các ô thuộc nhiều cụm đèn",
+            _ => ""
+        };
         public const string RoadEditAuto = "Vạch mặc định";
         public const string RoadEditSolid = "Vạch liền";
         public const string RoadEditDashed = "Vạch đứt";

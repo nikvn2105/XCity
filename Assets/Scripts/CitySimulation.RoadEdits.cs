@@ -67,42 +67,58 @@ namespace XCity
 
         internal bool TrySetRoadEdit(int x, int z, int flags, bool chooseMarking = false)
         {
-            if (!IsInBounds(x, z) || !ValidRoadEdit(x, z, flags)) return false;
+            if (!CanSetRoadEdit(x, z, flags)) return false;
             int old = Roads.GetEdit(x, z);
-            int added = flags & ~old;
-            if ((added & RoadEditRules.DisableBusBay) != 0 && BusBaySide(x, z, ignoreDisabled: true) == RoadConnections.None)
+            if (old == flags && !chooseMarking) return false;
+            var changes = new Dictionary<int, int>();
+            PlanRoadEdit(changes, x, z, flags, chooseMarking || ((old ^ flags) & RoadEditRules.MarkingMask) != 0);
+            return ApplyRoadEdits(changes);
+        }
+
+        private bool CanSetRoadEdit(int x, int z, int flags)
+        {
+            if (!IsInBounds(x, z) || !ValidRoadEdit(x, z, flags)) return false;
+            int added = flags & ~Roads.GetEdit(x, z);
+            if ((added & RoadEditRules.DisableBusBay) != 0 && !SupportsRoadEditOption(x, z, RoadEditRules.DisableBusBay))
                 return false;
-            if ((added & RoadEditRules.Crosswalk) != 0 && !CanMarkCrosswalk(x, z)) return false;
+            if ((added & RoadEditRules.Crosswalk) != 0 && !SupportsRoadEditOption(x, z, RoadEditRules.Crosswalk))
+                return false;
             if ((added & RoadEditRules.TurnMask) != 0)
-            {
-                if (!Roads.IsJunction(x, z)) return false;
                 for (int heading = 0; heading < 4; heading++)
                     if ((added & (RoadEditRules.LeftBan(heading) | RoadEditRules.UTurnBan(heading))) != 0 &&
-                        !Roads.HasVehicleApproach(x, z, heading)) return false;
-            }
-            if (old == flags && !chooseMarking) return false;
-            _droppedRoadEdits = new List<SavedRoadEdit>();
-            if (old != flags)
-            {
-                _droppedRoadEdits.Add(new SavedRoadEdit(CellIndex(x, z), old));
-                SetRoadEdit(x, z, flags);
-            }
+                        !SupportsRoadEditOption(x, z, RoadEditRules.LeftBan(heading))) return false;
+            return true;
+        }
 
-            if (chooseMarking || ((old ^ flags) & RoadEditRules.MarkingMask) != 0)
+        private void PlanRoadEdit(Dictionary<int, int> changes, int x, int z, int flags, bool marking)
+        {
+            changes.Add(CellIndex(x, z), flags);
+            if (!marking) return;
+            var median = Roads.GetAvenueMedian(x, z);
+            if (median == RoadConnections.None) return;
+            var (dx, dz) = SignalOffset(median);
+            changes.Add(CellIndex(x + dx, z + dz), Roads.GetEdit(x + dx, z + dz) & ~RoadEditRules.MarkingMask);
+        }
+
+        private bool ApplyRoadEdits(Dictionary<int, int> changes)
+        {
+            _droppedRoadEdits = new List<SavedRoadEdit>(changes.Count);
+            var changedTiles = new HashSet<int>();
+            foreach (var entry in changes)
             {
-                var median = Roads.GetAvenueMedian(x, z);
-                if (median != RoadConnections.None)
-                {
-                    var (dx, dz) = SignalOffset(median);
-                    int twinFlags = Roads.GetEdit(x + dx, z + dz);
-                    if ((twinFlags & RoadEditRules.MarkingMask) != 0)
-                    {
-                        _droppedRoadEdits.Add(new SavedRoadEdit(CellIndex(x + dx, z + dz), twinFlags));
-                        SetRoadEdit(x + dx, z + dz, twinFlags & ~RoadEditRules.MarkingMask);
-                    }
-                }
+                int x = entry.Key / GridSize, z = entry.Key % GridSize;
+                int old = Roads.GetEdit(x, z);
+                if (old == entry.Value) continue;
+                _droppedRoadEdits.Add(new SavedRoadEdit(entry.Key, old));
+                SetRoadEdit(x, z, entry.Value, changedTiles);
+            }
+            if (_droppedRoadEdits.Count == 0)
+            {
+                _droppedRoadEdits = null;
+                return false;
             }
             PushUndo(new List<(int, int, CityCell)>(0), 0);
+            PublishRoadEdits(changedTiles);
             return true;
         }
 
@@ -111,19 +127,38 @@ namespace XCity
             (flags & ~(RoadEditRules.MarkingMask | RoadEditRules.Crosswalk | RoadEditRules.TurnMask | RoadEditRules.DisableBusBay)) == 0 &&
             (flags & RoadEditRules.MarkingMask) != RoadEditRules.MarkingMask;
 
-        private void SetRoadEdit(int x, int z, int flags)
+        private void SetRoadEdit(int x, int z, int flags, HashSet<int> changedTiles = null)
         {
-            RoadConnections median = Roads.GetAvenueMedian(x, z);
             int old = Roads.GetEdit(x, z);
+            if (flags == old) return;
+            var median = Roads.GetAvenueMedian(x, z);
             Roads.SetEdit(x, z, flags);
-            _busPathsDirty = true;
-            InvalidateTraffic();
-            RoadEditChanged?.Invoke(x, z);
+            if (changedTiles == null)
+            {
+                _busPathsDirty = true;
+                InvalidateTraffic();
+            }
+            Notify(x, z);
             if (median != RoadConnections.None && ((old ^ flags) & RoadEditRules.MarkingMask) != 0)
             {
                 var (dx, dz) = SignalOffset(median);
-                RoadEditChanged?.Invoke(x + dx, z + dz);
+                Notify(x + dx, z + dz);
             }
+
+            void Notify(int tx, int tz)
+            {
+                if (changedTiles == null) RoadEditChanged?.Invoke(tx, tz);
+                else changedTiles.Add(CellIndex(tx, tz));
+            }
+        }
+
+        private void PublishRoadEdits(HashSet<int> changedTiles)
+        {
+            if (changedTiles.Count == 0) return;
+            _busPathsDirty = true;
+            InvalidateTraffic();
+            foreach (int index in changedTiles)
+                RoadEditChanged?.Invoke(index / GridSize, index % GridSize);
         }
 
         private void DropRoadEdit(int index)
@@ -177,11 +212,15 @@ namespace XCity
         {
             _droppedRoadEdits = null;
             if (step.RoadEdits != null)
+            {
+                var changedTiles = new HashSet<int>();
                 for (int i = step.RoadEdits.Count - 1; i >= 0; i--)
                 {
                     var edit = step.RoadEdits[i];
-                    SetRoadEdit(edit.index / GridSize, edit.index % GridSize, edit.flags);
+                    SetRoadEdit(edit.index / GridSize, edit.index % GridSize, edit.flags, changedTiles);
                 }
+                PublishRoadEdits(changedTiles);
+            }
             if (step.SignalSplits != null)
                 for (int i = step.SignalSplits.Count - 1; i >= 0; i--)
                 {
