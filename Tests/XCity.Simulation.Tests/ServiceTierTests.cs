@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Text.Json;
 using Xunit;
 
 namespace XCity.Tests
@@ -83,6 +84,67 @@ namespace XCity.Tests
 
             snapshot.schemaVersion = 9;
             Assert.False(CitySimulation.TryRestore(snapshot, out _));
+        }
+
+        [Theory]
+        [InlineData(BuildingModel.PoliceStation, BuildingModel.ProvincialPolice, ServiceCoverage.Police, 24)]
+        [InlineData(BuildingModel.Hospital, BuildingModel.ProvincialHospital, ServiceCoverage.Health, 28)]
+        [InlineData(BuildingModel.FireStation, BuildingModel.ProvincialFireStation, ServiceCoverage.Fire, 24)]
+        public void DistrictAndProvincialFacilitiesUseTheirLotsAndKeepTheirCoverage(
+            BuildingModel district, BuildingModel provincial, ServiceCoverage coverage, int radius)
+        {
+            var (x, z) = FindLand(4, 12);
+            CitySnapshot starter = new CitySimulation().CreateSnapshot();
+            starter.peakPopulation = 7999;
+            Assert.True(CitySimulation.TryRestore(starter, out var locked));
+            Assert.True(locked.TrySetCell(x, z + 2, CellType.Road));
+            Assert.False(locked.TrySetCell(x + 1, z + 2, CellType.CivicService, provincial));
+            Assert.Equal(8000, BuildingCatalog.UnlockPopulation(provincial));
+
+            starter.peakPopulation = 8000;
+            Assert.True(CitySimulation.TryRestore(starter, out var city));
+            Assert.True(city.TryApplyBuild(Enumerable.Range(z, 12).Select(dz => (x, dz)), CellType.Road));
+            Assert.True(city.TrySetCell(x + 1, z, CellType.PowerPlant));
+            Assert.True(city.TrySetCell(x + 1, z + 7, CellType.CivicService, district));
+            Assert.Equal(2, city.GetCell(x + 1, z + 7).LotWidth);
+            Assert.Equal(2, city.GetCell(x + 1, z + 7).LotDepth);
+            Assert.True(city.TrySetCell(x + 2, z + 4, CellType.Residential));
+            Assert.False(city.TrySetCell(x + 1, z + 2, CellType.CivicService, provincial));
+            Assert.True(city.TrySetCell(x + 2, z + 4, CellType.Empty));
+            int money = city.Money;
+            Assert.True(city.TrySetCell(x + 1, z + 2, CellType.CivicService, provincial));
+            Assert.Equal(BuildingCatalog.Get(provincial).Cost, money - city.Money);
+            var lot = city.GetBuildingLot(x + 2, z + 4);
+            Assert.Equal((2, 3, 3), (lot.Width, lot.Depth, lot.QuarterTurns));
+            Assert.Equal(coverage, city.GetCoverage(x + 1 + radius, z + 2));
+            Assert.Equal(ServiceCoverage.None, city.GetCoverage(x + 2 + radius, z + 2));
+
+            var options = new JsonSerializerOptions { IncludeFields = true };
+            var saved = JsonSerializer.Deserialize<CitySnapshot>(JsonSerializer.Serialize(city.CreateSnapshot(), options), options);
+            Assert.True(CitySimulation.TryRestore(saved, out var loaded));
+            Assert.Equal(provincial, loaded.GetCell(x + 1, z + 2).Model);
+            Assert.True(loaded.TrySetCell(x + 2, z + 4, CellType.Empty));
+            Assert.Equal(CellType.Empty, loaded.GetCell(x + 1, z + 2).Type);
+            Assert.True(loaded.TryUndoBuild());
+            Assert.Equal(coverage, loaded.GetCoverage(x + 1 + radius, z + 2));
+            saved.schemaVersion = CitySimulation.CivicServiceTierSchemaVersion - 1;
+            Assert.False(CitySimulation.TryRestore(saved, out _));
+        }
+
+        [Fact]
+        public void LegacyDistrictFacilityKeepsItsSingleTileAfterResaving()
+        {
+            var (x, z) = FindLand(3, 4);
+            var city = UnlockTests.UnlockedCity();
+            Assert.True(city.TryPlaceLegacyCivicServiceForEconomy(x, z, BuildingModel.Hospital));
+            Assert.True(city.TrySetCell(x + 1, z, CellType.Residential));
+            CitySnapshot old = city.CreateSnapshot();
+            old.schemaVersion = CitySimulation.CivicServiceTierSchemaVersion - 1;
+            Assert.True(CitySimulation.TryRestore(old, out var loaded));
+            Assert.True(CitySimulation.TryRestore(loaded.CreateSnapshot(), out var roundTrip));
+            Assert.Equal(1, roundTrip.GetBuildingLot(x, z).Width);
+            Assert.Equal(1, roundTrip.GetBuildingLot(x, z).Depth);
+            Assert.Equal(CellType.Residential, roundTrip.GetCell(x + 1, z).Type);
         }
     }
 }

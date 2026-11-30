@@ -139,7 +139,7 @@ namespace XCity
                 {
                     CityCell cell = _city.GetCell(x, z);
                     if (cell.Height <= 0f || cell.Type == CellType.Empty || cell.Type == CellType.Road) continue;
-                    if (cell.Model == BuildingModel.FireStation || cell.Model == BuildingModel.FireStationSmall)
+                    if (ServiceCatalog.Get(cell.Model).Coverage == ServiceCoverage.Fire)
                     {
                         fireStationNearby = true;
                         continue;

@@ -15,6 +15,14 @@ namespace XCity
 
     internal static class ServiceCatalog
     {
+        internal static int CivicTier(BuildingModel model) => model switch
+        {
+            BuildingModel.PolicePost or BuildingModel.Clinic or BuildingModel.FireStationSmall => 1,
+            BuildingModel.PoliceStation or BuildingModel.Hospital or BuildingModel.FireStation => 2,
+            BuildingModel.ProvincialPolice or BuildingModel.ProvincialHospital or BuildingModel.ProvincialFireStation => 3,
+            _ => 0
+        };
+
         public static (ServiceCoverage Coverage, int Radius) Get(BuildingModel model) => model switch
         {
             BuildingModel.Preschool => (ServiceCoverage.Education, 6),
@@ -29,6 +37,9 @@ namespace XCity
             BuildingModel.PolicePost => (ServiceCoverage.Police, 8),
             BuildingModel.Clinic => (ServiceCoverage.Health, 10),
             BuildingModel.FireStationSmall => (ServiceCoverage.Fire, 8),
+            BuildingModel.ProvincialPolice => (ServiceCoverage.Police, 24),
+            BuildingModel.ProvincialHospital => (ServiceCoverage.Health, 28),
+            BuildingModel.ProvincialFireStation => (ServiceCoverage.Fire, 24),
             _ => (ServiceCoverage.None, 0)
         };
 

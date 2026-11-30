@@ -311,9 +311,16 @@ namespace XCity
                     developed++;
 
                     Vector3 worldCenter = new Vector3((x + 0.5f) * _cellSize, CityChunkRenderer.LotMeshOriginY(x, z), (z + 0.5f) * _cellSize);
+                    if (cell.HasBuildingLot && ServiceCatalog.CivicTier(cell.Model) >= 2)
+                    {
+                        BuildingLot lot = _city.GetBuildingLot(x, z);
+                        worldCenter = new Vector3((lot.MinX + lot.Width * 0.5f) * _cellSize,
+                            lot.SurfaceTop() + CityChunkRenderer.BuildingBase, (lot.MinZ + lot.Depth * 0.5f) * _cellSize);
+                    }
                     switch (cell.Model)
                     {
                         case BuildingModel.Hospital:
+                        case BuildingModel.ProvincialHospital:
                             _waypoints.Add(new Waypoint
                             {
                                 HoverPos = worldCenter + Vector3.up * (cell.Height + 2.0f),
@@ -322,6 +329,7 @@ namespace XCity
                             });
                             break;
                         case BuildingModel.FireStation:
+                        case BuildingModel.ProvincialFireStation:
                             _waypoints.Add(new Waypoint
                             {
                                 HoverPos = worldCenter + Vector3.up * (cell.Height + 3.2f),
@@ -329,6 +337,7 @@ namespace XCity
                             });
                             break;
                         case BuildingModel.PoliceStation:
+                        case BuildingModel.ProvincialPolice:
                             _waypoints.Add(new Waypoint
                             {
                                 HoverPos = worldCenter + Vector3.up * (cell.Height + 3.4f),

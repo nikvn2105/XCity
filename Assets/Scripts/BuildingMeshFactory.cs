@@ -145,6 +145,12 @@ namespace XCity
 
             b.SetFrame(cellCenterLocal + Vector3.up * CityChunkRenderer.BuildingBase, quarterTurns);
 
+            if (cell.HasBuildingLot && ServiceCatalog.CivicTier(cell.Model) >= 2)
+            {
+                BuildCivicFacility(b, cell, detailed: true);
+                return;
+            }
+
             if (CitySimulation.IsTransportLot(cell.Model))
             {
                 BuildTransportLot(b, cell, x, z, parkedCars, detailed: true);
@@ -184,6 +190,11 @@ namespace XCity
             if (cell.Model == BuildingModel.RailStation && cell.RailStationFacing != RoadConnections.None)
             {
                 BuildLargeRailStation(builder, detailed: false, cell.RailStationLayout);
+                return;
+            }
+            if (cell.HasBuildingLot && ServiceCatalog.CivicTier(cell.Model) >= 2)
+            {
+                BuildCivicFacility(builder, cell, detailed: false);
                 return;
             }
             if (CitySimulation.IsTransportLot(cell.Model))
@@ -387,6 +398,64 @@ namespace XCity
             {
                 b.AddBox(new Vector3(lampX, 0.9f, lampZ), new Vector3(0.04f, 1.75f, 0.04f), steel, steel);
                 b.AddBox(new Vector3(lampX, 1.77f, lampZ), new Vector3(0.16f, 0.08f, 0.12f), light, light);
+            }
+        }
+
+        // Model coordinates use one tile; the chunk renderer stretches the mesh to the rotated parcel.
+        private static void BuildCivicFacility(MeshBuilder b, CityCell cell, bool detailed)
+        {
+            var coverage = ServiceCatalog.Get(cell.Model).Coverage;
+            bool provincial = ServiceCatalog.CivicTier(cell.Model) == 3;
+            var stone = new Color32(217, 211, 196, 255);
+            var slate = new Color32(83, 97, 105, 255);
+            var accent = coverage switch
+            {
+                ServiceCoverage.Police => new Color32(49, 80, 112, 255),
+                ServiceCoverage.Health => new Color32(62, 128, 126, 255),
+                _ => new Color32(155, 65, 54, 255)
+            };
+            float height = cell.Height;
+            b.AddBox(new Vector3(0f, 0.025f, 0f), new Vector3(3.78f, 0.05f, 3.78f), LotPaving, LotPaving);
+
+            if (coverage == ServiceCoverage.Fire)
+            {
+                float baysHeight = height * 0.56f;
+                var bayCenter = new Vector3(-0.42f, 0.05f + baysHeight * 0.5f, -0.44f);
+                b.AddBox(bayCenter, new Vector3(2.50f, baysHeight, 1.95f), accent, slate);
+                Block(1.19f, -0.70f, 0.84f, 1.30f, height, stone);
+                int bays = provincial ? 4 : 2;
+                for (int i = 0; i < bays; i++)
+                    b.AddBox(new Vector3(-1.67f + (i + 0.5f) * 2.50f / bays, baysHeight * 0.39f, 0.55f),
+                        new Vector3(2.13f / bays, baysHeight * 0.72f, 0.05f), slate, slate);
+                return;
+            }
+
+            float mainWidth = coverage == ServiceCoverage.Health ? 1.65f : 1.92f;
+            Block(0f, -0.60f, mainWidth, 1.90f, height, stone);
+            float wingX = (mainWidth + 0.67f) * 0.5f;
+            float wingHeight = height * (provincial ? 0.70f : 0.49f);
+            Block(-wingX, -0.54f, 0.67f, 1.63f, wingHeight, accent);
+            Block(wingX, -0.54f, 0.67f, 1.63f, wingHeight, stone);
+            b.AddBox(new Vector3(0f, height * 0.30f, 0.64f), new Vector3(1.14f, 0.13f, 0.64f), accent, slate);
+            b.AddBox(new Vector3(0f, height * 0.13f, 0.38f), new Vector3(0.76f, height * 0.23f, 0.05f),
+                WindowGlass, WindowGlass);
+            if (coverage == ServiceCoverage.Health)
+                AddHospitalMark(b, new Vector3(0f, height + 0.065f, -0.60f), 0.74f);
+            else if (detailed)
+            {
+                var gold = new Color32(216, 183, 91, 255);
+                b.AddBox(new Vector3(0f, height * 0.43f, 0.363f), new Vector3(0.35f, 0.24f, 0.04f), gold, gold);
+            }
+
+            void Block(float x, float z, float width, float depth, float top, Color32 wall)
+            {
+                const float baseY = 0.05f;
+                if (detailed)
+                    AddWindowBlock(b, new Vector3(x, baseY, z), width, depth, top - baseY,
+                        Mathf.Max(2, Mathf.FloorToInt(top)), wall, slate);
+                else
+                    b.AddSimpleBox(new Vector3(x, (top + baseY) * 0.5f, z),
+                        new Vector3(width, top - baseY, depth), wall, slate);
             }
         }
 

@@ -598,6 +598,17 @@ namespace XCity
                         continue;
                     }
 
+                    if (cell.HasBuildingLot && ServiceCatalog.CivicTier(cell.Model) >= 2)
+                    {
+                        BuildingLot civicLot = _city.GetBuildingLot(x, z);
+                        Vector3 civicCenter = LotCenter(civicLot, originX, originZ);
+                        int start = _farBuilder.VertexCount;
+                        BuildingMeshFactory.BuildOverview(_farBuilder, cell, civicLot.QuarterTurns, civicCenter);
+                        _farBuilder.StretchHorizontal(start, civicCenter, civicLot.Width, civicLot.Depth);
+                        _farBuilder.SetFrame(Vector3.zero, 0);
+                        continue;
+                    }
+
                     var (walls, roof, width) = GetFarPalette(cell.Type);
                     bool parking = cell.Model == BuildingModel.ParkingLot;
                     float height = parking ? 0.08f : Mathf.Max(1.5f, cell.Height);
