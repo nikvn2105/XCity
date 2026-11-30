@@ -13,7 +13,7 @@ namespace XCity
         private GameObject _budgetPanel;
         private Text _budgetSummary;
         private Text _busFareIncome, _metroFareIncome, _railFareIncome;
-        private Text _cargoExportIncome, _taxIncentiveLoss;
+        private Text _cargoExportIncome, _farmIncome, _taxIncentiveLoss;
         private RectTransform _budgetAccounts;
         private Button _budgetTab, _policyTab;
         private long _budgetShownTick = -1;
@@ -85,6 +85,7 @@ namespace XCity
             _busFareIncome = AddBudgetRow(income, UiText.BusFares, UiTheme.MapTeal, null, null, out _);
             _metroFareIncome = AddBudgetRow(income, UiText.MetroFares, UiTheme.Education, null, null, out _);
             _railFareIncome = AddBudgetRow(income, UiText.RailFares, UiTheme.MapTeal, null, null, out _);
+            _farmIncome = AddBudgetRow(income, UiText.FarmIncome, UiTheme.Residential, null, null, out _);
             _cargoExportIncome = AddBudgetRow(income, UiText.CargoExportIncome, UiTheme.Industrial, null, null, out _);
 
             _loanButton = DistrictButton(income, UiText.TakeLoan, () =>
@@ -265,6 +266,7 @@ namespace XCity
             _busFareIncome.text = $"${budget.BusFares:N0}";
             _metroFareIncome.text = $"${budget.MetroFares:N0}";
             _railFareIncome.text = $"${budget.RailFares:N0}";
+            _farmIncome.text = $"${budget.FarmIncome:N0}";
             _cargoExportIncome.text = $"${budget.CargoExportIncome:N0}";
             _taxIncentiveLoss.text = $"{UiText.TaxIncentive} −${budget.TaxIncentiveLoss:N0}";
             Span<int> lines = stackalloc int[] { budget.Roads, budget.Power, budget.Education, budget.Health, budget.Police, budget.Fire,

@@ -44,7 +44,7 @@ namespace XCity
         }
     }
 
-    internal enum LotIssue { None, OutsideMap, Water, Slope, Occupied, Road, Funds, Unavailable, Adjacent, Frontage }
+    internal enum LotIssue { None, OutsideMap, Water, Slope, Occupied, Road, Funds, Unavailable, Adjacent, Frontage, Disconnected, FarmLimit, NoFarmFields }
 
     public sealed partial class CitySimulation
     {
@@ -81,7 +81,7 @@ namespace XCity
         {
             var option = BuildingCatalog.Get(model);
             bool zoned = model == BuildingModel.Default && IsZoneBuildingType(type);
-            bool faceFrontage = zoned || type == CellType.School;
+            bool faceFrontage = zoned || type == CellType.School || model == BuildingModel.FarmWarehouse;
             cost = zoned ? ZoneCost * size.Width * size.Depth : option.Cost;
             int adjacentFacing = FindAdjacentBuildingFacing(x, z);
             int firstFacing = adjacentFacing < 0 ? 0 : adjacentFacing;
@@ -92,9 +92,17 @@ namespace XCity
                 IsLandmarkBuilt(model) || BuildingCatalog.NeedsShore(model) || IsTransitStop(model))
                 return LotIssue.Unavailable;
 
+            bool vehicleRoad = model == BuildingModel.FarmWarehouse;
+            if (IsFarm(model)) return LotIssue.Unavailable;
+            if (vehicleRoad)
+            {
+                BuildingFootprint warehouse = BuildingCatalog.Footprint(model);
+                if (size.Width != warehouse.Width || size.Depth != warehouse.Depth) return LotIssue.Unavailable;
+            }
+
             LotIssue issue = CheckLotGround(lot, true);
             if (issue == LotIssue.None && adjacentFacing >= 0 &&
-                FirstLotRoad(lot, faceFrontage ? BuildingFronts[adjacentFacing] : RoadConnections.All) >= 0)
+                FirstLotRoad(lot, faceFrontage ? BuildingFronts[adjacentFacing] : RoadConnections.All, vehicleRoad: vehicleRoad) >= 0)
                 return Money < cost ? LotIssue.Funds : LotIssue.None;
 
             // With no road beside the anchor, a road along the frontage can still orient the lot.
@@ -102,13 +110,13 @@ namespace XCity
             {
                 if (!faceFrontage && adjacentFacing >= 0 && turns != adjacentFacing) continue;
                 var candidate = new BuildingLot(x, z, size, turns);
-                if (CheckLotGround(candidate, true) != LotIssue.None || FirstLotRoad(candidate, BuildingFronts[turns]) < 0)
+                if (CheckLotGround(candidate, true) != LotIssue.None || FirstLotRoad(candidate, BuildingFronts[turns], vehicleRoad: vehicleRoad) < 0)
                     continue;
                 lot = candidate;
                 return Money < cost ? LotIssue.Funds : LotIssue.None;
             }
 
-            if (!faceFrontage && issue == LotIssue.None && FirstLotRoad(lot) >= 0)
+            if (!faceFrontage && issue == LotIssue.None && FirstLotRoad(lot, vehicleRoad: vehicleRoad) >= 0)
                 return Money < cost ? LotIssue.Funds : LotIssue.None;
             return issue == LotIssue.None ? LotIssue.Road : issue;
         }
@@ -147,7 +155,7 @@ namespace XCity
             return access;
         }
 
-        private int FirstLotRoad(BuildingLot lot, RoadConnections sides = RoadConnections.All, int network = 0)
+        private int FirstLotRoad(BuildingLot lot, RoadConnections sides = RoadConnections.All, int network = 0, bool vehicleRoad = false)
         {
             for (int x = lot.MinX; x <= lot.MaxX; x++)
             for (int z = lot.MinZ; z <= lot.MaxZ; z++)
@@ -155,7 +163,7 @@ namespace XCity
                 RoadConnections edge = LotEdgeAccess(lot, x, z) & sides;
                 if (edge == RoadConnections.None) continue;
                 RoadConnections access = Roads.GetAccess(x, z) & edge;
-                if (network == 0)
+                if (network == 0 && !vehicleRoad)
                 {
                     int road = FirstAccessRoad(x, z, access);
                     if (road >= 0) return road;
@@ -164,7 +172,8 @@ namespace XCity
                 foreach (RoadConnections side in BuildingFronts)
                 {
                     int road = FirstAccessRoad(x, z, access & side);
-                    if (road >= 0 && _roadComponent[road] == network) return road;
+                    if (road >= 0 && (network == 0 || _roadComponent[road] == network) &&
+                        (!vehicleRoad || IsFarmRoad(road))) return road;
                 }
             }
             return -1;

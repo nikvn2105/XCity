@@ -158,6 +158,10 @@ namespace XCity
                 out _, out _);
             _infoSchoolWing.gameObject.GetComponent<LayoutElement>().preferredWidth = 104f;
             _infoSchoolWing.onClick.AddListener(BeginSchoolWingPlacement);
+            _infoFarmFields = AddInfoAction(row, "FarmFields", UiIcon.ExpandMore, UiText.FarmExpand, UiTheme.Button,
+                out _, out _);
+            _infoFarmFields.gameObject.GetComponent<LayoutElement>().preferredWidth = 124f;
+            _infoFarmFields.onClick.AddListener(BeginFarmPlacement);
         }
 
         private static Button AddInfoAction(Transform parent, string name, string glyph, string text, Color color,
@@ -203,6 +207,11 @@ namespace XCity
             CityCell cell = show ? _city.GetCell(point.x, point.y) : default;
             _infoSchoolWing.gameObject.SetActive(show && cell.Type == CellType.School && !cell.HasSchoolWing);
             _infoSchoolWing.interactable = !_city.IsBankrupt;
+            int farmAnchor = show ? _city.BuildingAnchorIndex(point.x, point.y) : 0;
+            bool farm = show && CitySimulation.IsFarm(_city.GetCell(farmAnchor / GridSize, farmAnchor % GridSize).Model);
+            _infoFarmFields.gameObject.SetActive(farm);
+            _infoFarmFields.interactable = farm && !_city.IsBankrupt &&
+                _city.FarmFieldsAt(farmAnchor).Count < CitySimulation.MaxFarmFields;
             _infoViewport.offsetMin = new Vector2(14, show ? InfoActionMargin + UiTheme.MinTouch + 8f : 12f);
         }
 
@@ -310,8 +319,9 @@ namespace XCity
         private void CloseInfoView()
         {
             CancelSchoolWingPlacement();
+            CancelFarmPlacement();
             _inspectedCell = null;
-            if (_cityRenderer.InfoViewEnabled || _overlays.Mode is CityOverlayMode.Traffic or CityOverlayMode.Education)
+            if (_cityRenderer.InfoViewEnabled || _overlays.Mode is CityOverlayMode.Traffic or CityOverlayMode.Education or CityOverlayMode.FarmSoil)
                 SetBuildBarOverlay(CityOverlayMode.None);
             else RefreshHUD();
         }
@@ -326,7 +336,8 @@ namespace XCity
                 IsInfoCellInBounds(_inspectedCell.Value);
             RefreshInfoPolicies(inspecting ? _inspectedCell : null);
             bool education = _overlays != null && _overlays.Mode == CityOverlayMode.Education;
-            bool showLegend = traffic || education || (_cityRenderer != null && _cityRenderer.InfoViewEnabled);
+            bool soils = _overlays != null && _overlays.Mode == CityOverlayMode.FarmSoil;
+            bool showLegend = traffic || education || soils || (_cityRenderer != null && _cityRenderer.InfoViewEnabled);
             bool show = inspecting || showLegend;
             if (trafficInspector)
             {
@@ -342,7 +353,7 @@ namespace XCity
                 Vector2Int? cell = inspecting ? _inspectedCell : null;
                 BuildingInspection diagnosis = inspecting ? _city.InspectBuilding(cell.Value.x, cell.Value.y) : default;
                 // The inspection hint is "Name · fact · fact …": the name heads the panel, each fact gets a line.
-                string[] parts = inspecting ? GetInspectionHint(hideGrowthStatus: diagnosis.Growth != BuildingGrowth.None).Split(" · ") : new[] { traffic ? UiText.Traffic : education ? UiText.Education : UiText.Happiness };
+                string[] parts = inspecting ? GetInspectionHint(hideGrowthStatus: diagnosis.Growth != BuildingGrowth.None).Split(" · ") : new[] { traffic ? UiText.Traffic : education ? UiText.Education : soils ? UiText.FarmSoils : UiText.Happiness };
                 string title = parts[0];
                 if (_infoTitle.text != title || _infoCell != cell)
                     _infoBody.rectTransform.anchoredPosition = Vector2.zero;
@@ -382,7 +393,7 @@ namespace XCity
                                 .Append(UiText.HomeEducationLevels[i]).Append("</color>\n");
                         }
                     }
-                    else body.Append(traffic ? UiText.TrafficTapRoad + "\n\n" + UiText.TrafficLegend : UiText.OverlayLegend);
+                    else body.Append(traffic ? UiText.TrafficTapRoad + "\n\n" + UiText.TrafficLegend : soils ? UiText.FarmSoilLegend : UiText.OverlayLegend);
                 }
                 _infoBody.text = body.ToString().TrimEnd('\n');
             }
