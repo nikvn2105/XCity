@@ -10,6 +10,7 @@ namespace XCity
     {
         public int route, factory, shop, origin, destination, firstRoad, lastRoad;
         public RailShipmentPhase phase;
+        public bool portOrigin, portPickedUp;
 
         internal RailShipment Copy() => (RailShipment)MemberwiseClone();
     }
@@ -243,8 +244,10 @@ namespace XCity
             {
                 if (_railShipments.Count >= MaxRailShipments) break;
                 if (!RailYardRoom(item.origin) || !HasRailYards(item.destination) || !_railRoutes.Exists(r => r.Id == item.route && r.Active) ||
-                    _railShipments.Exists(existing => existing.factory == item.factory || existing.shop == item.shop))
+                    _railShipments.Exists(existing => (!item.portOrigin && existing.factory == item.factory) || existing.shop == item.shop))
                     continue;
+                if (item.portOrigin && (!HasPortYards(item.factory) ||
+                    _portStocks.GetValueOrDefault(item.factory).imports <= ReservedPortRailImports(item.factory))) continue;
                 _railShipments.Add(item);
             }
         }
@@ -256,6 +259,7 @@ namespace XCity
             if (!_railShipments.Contains(shipment)) return;
             if (shipment.phase == RailShipmentPhase.TruckToOrigin)
             {
+                if (!StartPortRailPickup(shipment)) return;
                 shipment.phase = RailShipmentPhase.Waiting;
                 NotifyRailYards(shipment.origin);
             }
@@ -263,11 +267,13 @@ namespace XCity
             {
                 if (_trafficResult != null)
                 {
-                    _trafficResult.CargoStatus[shipment.factory] = _trafficResult.CargoStatus[shipment.shop] = CargoServed;
+                    _trafficResult.CargoStatus[shipment.shop] = CargoServed;
+                    if (!shipment.portOrigin) _trafficResult.CargoStatus[shipment.factory] = CargoServed;
                     _trafficResult.RailDeliveries.TryGetValue(shipment.route, out int count);
                     _trafficResult.RailDeliveries[shipment.route] = count + 1;
                 }
                 _railShipments.Remove(shipment);
+                if (shipment.portOrigin) InvalidateTraffic();
             }
         }
 
@@ -377,8 +383,12 @@ namespace XCity
                     (uint)item.factory >= GridSize * GridSize || (uint)item.shop >= GridSize * GridSize ||
                     !_railRoutes.Exists(r => r.Id == item.route && r.Freight && ContainsStation(r, item.origin) &&
                         ContainsStation(r, item.destination))) return false;
+                if (item.portPickedUp && !item.portOrigin || item.portOrigin && (snapshot.schemaVersion < PortYardSchemaVersion ||
+                    !item.portPickedUp && (item.phase != RailShipmentPhase.TruckToOrigin || !HasPortYards(item.factory)))) return false;
                 _railShipments.Add(item.Copy());
             }
+            foreach (int port in _portYards.Keys)
+                if (ReservedPortRailImports(port) > _portStocks.GetValueOrDefault(port).imports) return false;
             foreach (var pair in _railYards)
                 if (RailYardUsed(pair.Key, includeReservations: true) > pair.Value.Count * RailYardCapacity) return false;
             return true;

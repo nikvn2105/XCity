@@ -208,7 +208,12 @@ namespace XCity
             CityCell cell = _cells[x, z];
             if (!cell.HasBuildingLot) return FirstAccessRoad(x, z, Roads.GetFrontageAccess(x, z));
             BuildingLot lot = GetBuildingLot(x, z);
-            if (IsMarinePort(cell.Model)) return PortRoad(lot, network);
+            if (IsMarinePort(cell.Model))
+            {
+                int portRoad = PortRoad(lot, network);
+                return portRoad < 0 && cell.Model == BuildingModel.CargoPort
+                    ? PortYardRoad(CellIndex(x, z), network) : portRoad;
+            }
             int road = FirstLotRoad(lot, BuildingFronts[cell.LotTurns], network);
             if (road >= 0) return road;
             if (!cell.IsPlannedZone) return FirstLotRoad(lot, network: network);

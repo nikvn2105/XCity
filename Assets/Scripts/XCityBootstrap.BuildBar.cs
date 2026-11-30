@@ -125,6 +125,7 @@ namespace XCity
                 case BuildTool.Rail:
                 case BuildTool.DoubleRail:
                 case BuildTool.RailYard:
+                case BuildTool.PortYard:
                 case BuildTool.RailFreightStation:
                 case BuildTool.RailPassengerRoute:
                 case BuildTool.RailFreightRoute: return UiIcon.Layers;
@@ -225,6 +226,7 @@ namespace XCity
                     ModelOption(BuildTool.CivicService, BuildingModel.ProvincialFireStation)),
                 Category(UiText.MarineTransport, UiIcon.Boat, UiTheme.MapTeal,
                     ModelOption(BuildTool.CivicService, BuildingModel.CargoPort),
+                    new BuildOption(UiText.PortYard, BuildTool.PortYard),
                     ModelOption(BuildTool.CivicService, BuildingModel.FerryTerminal),
                     ModelOption(BuildTool.CivicService, BuildingModel.Marina),
                     new BuildOption(UiText.FerryRoute, BuildTool.FerryRoute)),
@@ -451,6 +453,7 @@ namespace XCity
                 return UiText.MetroRouteHint + "\n" + UiText.Price(CitySimulation.MetroTunnelCost, true);
             if (option.Tool == BuildTool.Rail) return UiText.Price(CitySimulation.RailTileCost, true) + "\n" + UiText.RailTrackHint;
             if (option.Tool == BuildTool.RailYard) return UiText.Price(CitySimulation.RailYardCost, false) + "\n" + UiText.RailYardHint;
+            if (option.Tool == BuildTool.PortYard) return UiText.Price(CitySimulation.PortYardCost, false) + "\n" + UiText.PortYardHint;
             if (option.Tool == BuildTool.DoubleRail) return UiText.Price(CitySimulation.RailTileCost, true) + "\n" + UiText.DoubleRailHint;
             if (option.Tool is BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute) return UiText.RailRouteHint;
             if (option.Tool == BuildTool.TrafficLight) return UiText.Price(CitySimulation.TrafficLightCost, false);
@@ -607,7 +610,7 @@ namespace XCity
 
         private void SelectTool(BuildTool tool)
         {
-            CancelRailYardChoice();
+            CancelContainerYardChoice();
             CloseRailPurchase();
             if (tool != _activeTool) ClearCustomParkSelection();
             ClearSidewalkSelection();

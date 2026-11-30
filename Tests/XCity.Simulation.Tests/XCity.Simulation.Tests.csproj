@@ -48,6 +48,7 @@
     <Compile Include="../../Assets/Scripts/CitySimulation.Policies.cs" Link="Simulation/CitySimulation.Policies.cs" />
     <Compile Include="../../Assets/Scripts/PolicyToggle.cs" Link="UI/PolicyToggle.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.Cargo.cs" Link="Simulation/CitySimulation.Cargo.cs" />
+    <Compile Include="../../Assets/Scripts/CitySimulation.PortYards.cs" Link="Simulation/CitySimulation.PortYards.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.BusTransit.cs" Link="Simulation/CitySimulation.BusTransit.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.BusTraffic.cs" Link="Simulation/CitySimulation.BusTraffic.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.MetroTransit.cs" Link="Simulation/CitySimulation.MetroTransit.cs" />

@@ -37,7 +37,8 @@ namespace XCity
         Overpass,
         AvenueOverpass,
         RailFreightStation,
-        RailYard
+        RailYard,
+        PortYard
     }
 
     public partial class XCityBootstrap : MonoBehaviour
@@ -638,7 +639,7 @@ namespace XCity
         private int _lotPreviewMarkers;
 
         private bool IsSinglePlacement => ActiveFootprint.IsMultiTile ||
-            _activeTool is BuildTool.PowerPlant or BuildTool.School or BuildTool.CivicService or BuildTool.RailFreightStation or BuildTool.RailYard;
+            _activeTool is BuildTool.PowerPlant or BuildTool.School or BuildTool.CivicService or BuildTool.RailFreightStation || UsingContainerYard;
 
         private void BeginGesture(Vector2 position)
         {
@@ -646,7 +647,7 @@ namespace XCity
             if (_terrainPending) EndTerrainSelection(); // a new drag starts a new selection
             StopCameraInertia(); // a new touch catches the gliding camera
             CloseBuildPicker();
-            CancelRailYardChoice();
+            CancelContainerYardChoice();
             _isDragging = true;
             _gestureStart = position;
             _panMoved = false;
@@ -859,11 +860,11 @@ namespace XCity
                         }
                     }
                 }
-                else if (_activeTool == BuildTool.RailYard)
+                else if (UsingContainerYard)
                 {
                     bool tap = !IsPanMovement(position);
                     CancelGesture();
-                    if (tap) PlaceRailYard(cell);
+                    if (tap) PlaceContainerYard(cell);
                     return;
                 }
                 else if (IsSinglePlacement)
@@ -1297,7 +1298,7 @@ namespace XCity
                 (UsingWideAvenueTool || _activeRoadType == RoadType.OneWay || (!wasOverBudget && _strokeOverBudget)))
                 RefreshStrokePreview();
             else if (IsRailBuildTool || _activeBuildingModel == BuildingModel.RailStation ||
-                _activeTool == BuildTool.RailYard) RefreshStrokePreview();
+                UsingContainerYard) RefreshStrokePreview();
             if (firstSample || changedSlope) RefreshHUD();
             else UpdateStrokeCost();
         }
@@ -1478,9 +1479,9 @@ namespace XCity
                 RefreshRailStroke();
                 return;
             }
-            if (_activeTool == BuildTool.RailYard && _stroke.Count > 0)
+            if (UsingContainerYard && _stroke.Count > 0)
             {
-                PreviewRailYard(_stroke[0]);
+                PreviewContainerYard(_stroke[0]);
                 return;
             }
             if (_activeBuildingModel == BuildingModel.RailStation && _stroke.Count > 0)
@@ -1947,12 +1948,15 @@ namespace XCity
                 CellType.Sidewalk => UiText.Sidewalk,
                 CellType.RailPlatform => UiText.RailStation,
                 CellType.RailYard => UiText.RailYard,
+                CellType.PortYard => UiText.PortYard,
                 CellType.Residential => "Nhà ở",
                 CellType.Commercial => "Thương mại",
                 CellType.Industrial => "Công nghiệp",
                 CellType.PowerPlant => "Nhà máy điện",
                 _ => "Ô trống"
             };
+            if (type == CellType.PortYard)
+                return label + " · " + UiText.PortStock(_city.PortYardInventory(cell.PortOwner - 1));
             var park = ParkCatalog.IsPark(cell.Model) ? _city.CustomParkAt(point.x, point.y) : null;
             if (park != null)
                 return UiText.CustomParkName(park.Model) + " · " + UiText.CustomParkArea(park.Tiles.Length) +
@@ -1973,7 +1977,8 @@ namespace XCity
             if (cell.Model == BuildingModel.CargoPort)
                 label += " · " + UiText.PortCargo(_city.GetHarborTrade(anchor)) + " · " +
                     (_city.PortAcceptsSuperShip(anchor) ? UiText.SuperBerth : UiText.StandardBerth) +
-                    " · " + UiText.PortWaiting(Mathf.Max(_city.GetHarborWaiting(anchor), _city.GetHarborManifest(anchor).Remaining));
+                    " · " + UiText.PortWaiting(Mathf.Max(_city.GetHarborWaiting(anchor), _city.GetHarborManifest(anchor).Remaining)) +
+                    (_city.HasPortYards(anchor) ? " · " + UiText.PortStock(_city.PortYardInventory(anchor)) : "");
             if (cell.Model == BuildingModel.FerryTerminal)
             {
                 int routes = 0, passengers = 0;
@@ -2038,10 +2043,6 @@ namespace XCity
             }
             else if (_city.ProducesGarbage(point.x, point.y) && !_city.HasGarbageService(point.x, point.y))
                 label += " · " + UiText.MissingGarbage;
-            if (cell.Model == BuildingModel.CargoPort)
-                label += " · " + UiText.PortCargo(_city.GetHarborTrade(anchor)) + " · " +
-                    (_city.PortAcceptsSuperShip(anchor) ? UiText.SuperBerth : UiText.StandardBerth) +
-                    " · " + UiText.PortWaiting(Mathf.Max(_city.GetHarborWaiting(anchor), _city.GetHarborManifest(anchor).Remaining));
             if (cell.Model == BuildingModel.FerryTerminal)
             {
                 int routes = 0, passengers = 0;
@@ -2262,6 +2263,7 @@ namespace XCity
                     BuildTool.MetroRoute => UiText.MetroRouteHint,
                     BuildTool.Rail => _curveRails ? CurveHint : UiText.RailTrackHint,
                     BuildTool.RailYard => UiText.RailYardHint,
+                    BuildTool.PortYard => UiText.PortYardHint,
                     BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute => UiText.RailRouteHint,
                     BuildTool.FerryRoute => UiText.FerryHint,
                     BuildTool.RaiseTerrain or BuildTool.LowerTerrain => UiText.TerraformHint,

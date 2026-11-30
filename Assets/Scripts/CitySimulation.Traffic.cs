@@ -170,6 +170,7 @@ namespace XCity
             internal TrafficFlowSnapshot Inspection;
             internal int CargoExports;
             internal readonly Dictionary<int, int> HarborWaiting = new Dictionary<int, int>();
+            internal readonly Dictionary<int, int> HarborImportWaiting = new Dictionary<int, int>();
             internal readonly Dictionary<int, HarborTrade> HarborTrades = new Dictionary<int, HarborTrade>();
             internal int FilledJobs;
 
@@ -190,6 +191,7 @@ namespace XCity
                 CargoRoads.Clear();
                 HarborTrades.Clear();
                 HarborWaiting.Clear();
+                HarborImportWaiting.Clear();
                 Inspection = null;
                 CargoExports = 0;
                 FilledJobs = 0;
@@ -336,7 +338,7 @@ namespace XCity
                     int x = port / GridSize, z = port % GridSize;
                     CityCell cell = _city._cells[x, z];
                     if (cell.Model == BuildingModel.CargoPort)
-                        CollectCargo(port, cell, _city.BuildingAccessRoad(x, z));
+                        CollectCargo(port, cell, _city.CargoPortRoad(port));
                     budget--;
                 }
                 if (!_marinePortsCopied) return false;

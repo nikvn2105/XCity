@@ -61,6 +61,8 @@ namespace XCity
                 {
                     trip.Progress -= 1f;
                     trip.Road += RailGraph.Step(trip.Directions[trip.Step++], CitySimulation.GridSize);
+                    if (trip.Shipment.portOrigin && trip.Shipment.phase == RailShipmentPhase.TruckToOrigin)
+                        trip.Shipment.firstRoad = trip.Road;
                 }
                 if (trip.Step == trip.Directions.Count)
                 {
@@ -90,9 +92,18 @@ namespace XCity
                     _trips.Exists(t => t.Shipment == item)) continue;
                 bool collecting = item.phase == RailShipmentPhase.TruckToOrigin;
                 int gate = _city.RailStationRoad(collecting ? item.origin : item.destination);
-                int start = collecting ? item.firstRoad : gate;
+                bool loadingAtPort = collecting && item.portOrigin && !item.portPickedUp;
+                int start = loadingAtPort ? _city.CargoPortRoad(item.factory) : collecting ? item.firstRoad : gate;
                 int goal = collecting ? gate : item.lastRoad;
-                if (_trips.Exists(t => t.Road == start && t.Progress < .8f) || !Path(start, goal, _route)) continue;
+                if (_trips.Exists(t => t.Road == start && t.Progress < .8f)) continue;
+                if (!Path(start, goal, _route))
+                {
+                    if (!collecting || !item.portOrigin || loadingAtPort) continue;
+                    start = _city.CargoPortRoad(item.factory);
+                    if (_trips.Exists(t => t.Road == start && t.Progress < .8f) || !Path(start, goal, _route)) continue;
+                }
+                if (loadingAtPort && !_city.StartPortRailPickup(item)) continue;
+                if (collecting && item.portOrigin) item.firstRoad = start;
                 if (!collecting && !_city.StartRailPickup(item)) continue;
                 int gateCell = _city.RailStationGateCell(collecting ? item.origin : item.destination, gate);
                 if (_route.Count == 0 && gateCell == gate)
@@ -100,7 +111,8 @@ namespace XCity
                     _city.RailTruckArrived(item);
                     return;
                 }
-                var truck = new GameObject(collecting ? "Rail cargo inbound" : "Rail cargo delivery");
+                string name = !collecting ? "Rail cargo delivery" : item.portOrigin ? "Port cargo to freight station" : "Rail cargo inbound";
+                var truck = new GameObject(name);
                 truck.transform.SetParent(_parent, false);
                 truck.AddComponent<MeshFilter>().sharedMesh = _mesh ??= BuildMesh();
                 truck.AddComponent<MeshRenderer>().sharedMaterial = _material;

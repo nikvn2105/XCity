@@ -75,6 +75,7 @@ namespace XCity
             private readonly Dictionary<int, List<(int Shop, int Cost, int[] Roads)>> _freightExits =
                 new Dictionary<int, List<(int, int, int[])>>();
             private readonly HashSet<int> _freightExitLots = new HashSet<int>();
+            private readonly HashSet<int> _portRailShops = new HashSet<int>();
             private readonly SortedSet<FreightOffer> _freightOffers = new SortedSet<FreightOffer>(
                 Comparer<FreightOffer>.Create((a, b) =>
                 {
@@ -89,6 +90,9 @@ namespace XCity
                 _freightLines.Clear();
                 _freightTerminals.Clear();
                 _freightBoards.Clear();
+                _portRailShops.Clear();
+                foreach (var shipment in _city.RailShipments)
+                    if (shipment.portOrigin) _portRailShops.Add(shipment.shop);
                 foreach (var route in _city.RailRoutes)
                 {
                     if (!route.Freight || !route.Active) continue;
@@ -166,12 +170,13 @@ namespace XCity
 
             private void QueueRailFreight(int state, int cost)
             {
-                if (_imports || cost > RailTruckLegCost ||
+                int port = _cargoSource.ManagedPort;
+                if ((_imports && !_portInventories.ContainsKey(port)) || cost > RailTruckLegCost ||
                     !_freightBoards.TryGetValue(StateRoad(state), out var boards)) return;
                 int[] ingress = null;
                 foreach (var (line, board) in boards)
                 {
-                    if (line.Remaining == 0) continue;
+                    if (line.Remaining == 0 || _imports && !line.Managed) continue;
                     for (int exit = 0; exit < line.Roads.Length; exit++)
                     {
                         if (exit == board || !_freightExits.TryGetValue(line.Roads[exit], out var shops)) continue;
@@ -180,7 +185,9 @@ namespace XCity
                         foreach (var (shop, delivery, road) in shops)
                         {
                             int total = beforeDelivery + delivery;
-                            if (total > MaxCommuteCost || _filledShops.Contains(shop)) continue;
+                            if (total > MaxCommuteCost || _filledShops.Contains(shop) || _portRailShops.Contains(shop)) continue;
+                            if (_imports && WatchingImportDemand) _waitingShops.TryAdd(shop, port);
+                            if (_cargoSource.Remaining == 0) continue;
                             _freightOffers.Add(new FreightOffer(line, shop, total, cost, _freightOfferOrder++,
                                 ingress ??= CaptureTruckLeg(state), road, board, exit));
                         }
@@ -194,10 +201,12 @@ namespace XCity
                 _freightOffers.Remove(offer);
                 if (offer.Line.Remaining == 0 || _filledShops.Contains(offer.Shop)) return;
                 CargoSource source = _cargoSource;
-                for (int i = source.Cursor; i < source.Lots.Count; i++)
+                int perLot = source.PerLot;
+                for (int i = source.Cursor / perLot; i < source.Lots.Count; i++)
                 {
                     var (lot, road) = source.Lots[i];
-                    if (_cargoAssigned.ContainsKey(lot)) continue;
+                    int assigned = _cargoAssigned.GetValueOrDefault(lot);
+                    if (assigned >= perLot) continue;
                     int join = road, cost = 0;
                     int joinIndex;
                     while ((joinIndex = Array.IndexOf(offer.Ingress, join)) < 0)
@@ -208,10 +217,11 @@ namespace XCity
                     for (int j = 0; j < joinIndex; j++) cost -= TravelCost(offer.Ingress[j]);
                     if (offer.Cost + cost > MaxCommuteCost || offer.IngressCost + cost > RailTruckLegCost) continue;
 
-                    // Reserve the factory shipment, rail capacity and store together on arrival.
-                    _cargoAssigned[lot] = 1;
-                    while (source.Cursor < source.Lots.Count && _cargoAssigned.ContainsKey(source.Lots[source.Cursor].Lot))
-                        source.Cursor++;
+                    // Assign one unit of the source's supply, train capacity and a store destination.
+                    _cargoAssigned[lot] = assigned + 1;
+                    while (source.Cursor < source.Count &&
+                        _cargoAssigned.GetValueOrDefault(source.Lots[source.Cursor / perLot].Lot) == perLot)
+                        source.Cursor += perLot;
                     source.Remaining--;
                     offer.Line.Remaining--;
                     _filledShops.Add(offer.Shop);
@@ -230,6 +240,7 @@ namespace XCity
                                 _result.RailFreightOffers.Add(new RailShipment
                                 {
                                     route = offer.Line.Id, factory = lot, shop = offer.Shop,
+                                    portOrigin = _imports,
                                     origin = offer.Line.Stations[offer.Board], destination = offer.Line.Stations[offer.Exit],
                                     firstRoad = road, lastRoad = offer.Egress[offer.Egress.Length - 1]
                                 });
