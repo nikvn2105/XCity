@@ -338,7 +338,7 @@ namespace XCity
         internal const float PowerPlantHeight = 3.2f;
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
-        internal const int CurrentSchemaVersion = RailLogisticsSchemaVersion;
+        internal const int CurrentSchemaVersion = RailStockSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -382,6 +382,9 @@ namespace XCity
             public bool RemovedMetroRoute;
             public RailRoute RailRoute;
             public bool RemovedRailRoute;
+            internal RailRoute RailPurchase;
+            internal RailEngine PriorRailEngine;
+            internal byte PriorRailWagons;
         }
 
         public bool CanUndoBuild => _undoSteps.Count > 0;
@@ -640,10 +643,12 @@ namespace XCity
             if (_undoSteps.Count == 0) return false;
 
             UndoStep step = _undoSteps[_undoSteps.Count - 1];
-            if ((IsBankrupt && step.DistrictTiles == null) || !CanUndoRailLogistics(step)) return false;
+            if ((IsBankrupt && step.DistrictTiles == null) || !CanUndoRailLogistics(step) ||
+                step.RailPurchase != null && HasRailShipments(step.RailPurchase.Id)) return false;
             _undoSteps.RemoveAt(_undoSteps.Count - 1);
             if (step.MetroRoute != null) return UndoMetroRoute(step);
             if (step.RailRoute != null) return UndoRailRoute(step);
+            if (step.RailPurchase != null) return UndoRailTrain(step);
             if (step.DistrictTiles != null)
             {
                 foreach (var tile in step.DistrictTiles)

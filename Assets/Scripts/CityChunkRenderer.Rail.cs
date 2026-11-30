@@ -84,14 +84,26 @@ namespace XCity
                 int tx = x + dx, tz = z + dz;
                 if (!CitySimulation.IsInBounds(tx, tz)) continue;
                 CityCell neighbor = _city.GetCell(tx, tz);
+                bool loadingDock = _city.ResolveRailStation(CitySimulation.CellIndex(tx, tz)) == station;
                 bool connected = neighbor.Type == CellType.RailYard && neighbor.RailStationOwner == tile.RailStationOwner ||
-                    _city.ResolveRailStation(CitySimulation.CellIndex(tx, tz)) == station ||
+                    loadingDock ||
                     ((int)_city.Roads.GetAccess(x, z) & (1 << side)) != 0;
                 if (connected)
                 {
                     mesh.AddFlatQuad(dx == 0 ? -.45f : Mathf.Min(0f, dx * half),
                         dz == 0 ? -.45f : Mathf.Min(0f, dz * half), dx == 0 ? .45f : Mathf.Max(0f, dx * half),
                         dz == 0 ? .45f : Mathf.Max(0f, dz * half), .039f, driveway);
+                    if (loadingDock)
+                    {
+                        // Amber transfer markings face the yard that actually touches the freight station.
+                        for (int i = 0; i < 3; i++)
+                        {
+                            float d = half - .22f - .25f * i;
+                            float sx = dx * d, sz = dz * d;
+                            mesh.AddFlatQuad(sx - (dx == 0 ? .67f : .05f), sz - (dz == 0 ? .67f : .05f),
+                                sx + (dx == 0 ? .67f : .05f), sz + (dz == 0 ? .67f : .05f), .048f, marking);
+                        }
+                    }
                 }
                 else
                 {

@@ -242,7 +242,7 @@ namespace XCity
             foreach (var item in offers)
             {
                 if (_railShipments.Count >= MaxRailShipments) break;
-                if (!RailYardRoom(item.origin) || !HasRailYards(item.destination) || !_railRoutes.Exists(r => r.Id == item.route && r.Path != null) ||
+                if (!RailYardRoom(item.origin) || !HasRailYards(item.destination) || !_railRoutes.Exists(r => r.Id == item.route && r.Active) ||
                     _railShipments.Exists(existing => existing.factory == item.factory || existing.shop == item.shop))
                     continue;
                 _railShipments.Add(item);
@@ -284,9 +284,10 @@ namespace XCity
         {
             RefreshRailRoutes();
             var route = _railRoutes.Find(item => item.Id == routeId);
-            if (route == null || route.Path == null || !UsesManagedRailFreight(route)) return;
+            if (route == null || !route.Active || !UsesManagedRailFreight(route)) return;
             int station = route.Stations[stop];
             int load = RailTrainLoad(routeId);
+            int previousLoad = load;
             foreach (var item in _railShipments)
             {
                 if (load >= capacity) break;
@@ -299,7 +300,7 @@ namespace XCity
                 item.phase = RailShipmentPhase.OnTrain;
                 load++;
             }
-            NotifyRailYards(station);
+            if (load != previousLoad) NotifyRailYards(station);
         }
 
         internal void RailTrainArrived(int routeId, int station)

@@ -9,6 +9,7 @@ namespace XCity
         public int id;
         public bool freight;
         public int[] stations;
+        public byte engine, wagons;
     }
 
     internal sealed class RailPath
@@ -31,6 +32,10 @@ namespace XCity
         internal readonly bool Freight;
         internal readonly IReadOnlyList<int> Stations;
         internal RailPath Path;
+        internal RailEngine Engine;
+        internal byte Wagons;
+        internal bool Active => Path != null && Engine != RailEngine.None;
+        internal int Capacity => CitySimulation.RailTrainCapacity(Engine, Wagons, Freight);
 
         internal RailRoute(int id, bool freight, int[] stations)
         {
@@ -323,7 +328,9 @@ namespace XCity
                 if (last <= 2 * RailGraph.PlatformOffset) return false;
                 for (int i = 0; i < steps.Length; i++)
                 {
-                    positions[i] = Math.Max(RailGraph.PlatformOffset, Math.Min(last - RailGraph.PlatformOffset, steps[i]));
+                    int station = stations[i];
+                    positions[i] = _cells[station / GridSize, station % GridSize].RailStationLayout != 0 ? steps[i] :
+                        Math.Max(RailGraph.PlatformOffset, Math.Min(last - RailGraph.PlatformOffset, steps[i]));
                     if (i > 0 && positions[i] <= positions[i - 1]) return false;
                     for (int j = RailGraph.FirstCrossingStep(positions[i]); j <= RailGraph.LastCrossingStep(positions[i]); j++)
                         if ((uint)j < cells.Count && _reservedRailEdges.ContainsKey(cells[j])) return false;
@@ -374,17 +381,21 @@ namespace XCity
                     if ((uint)i < path.Cells.Length) _reservedRailStops.Add(path.Cells[i]);
         }
 
+        internal bool RailStationAcceptsRoute(int station, bool freight)
+        {
+            if (!IsRailStation(station)) return false;
+            byte layout = _cells[station / GridSize, station % GridSize].RailStationLayout;
+            return layout == 0 || layout == (freight ? 2 : 1);
+        }
+
         internal bool TryCreateRailRoute(IReadOnlyList<int> stations, bool freight)
         {
             if (!CanAddRailRoute || !TryPlanRailRoute(stations, out var path)) return false;
             foreach (int station in stations)
-            {
-                byte layout = _cells[station / GridSize, station % GridSize].RailStationLayout;
-                if (layout != 0 && (freight ? layout != 2 : layout != 1)) return false;
-            }
+                if (!RailStationAcceptsRoute(station, freight)) return false;
             var copy = new int[stations.Count];
             for (int i = 0; i < copy.Length; i++) copy[i] = stations[i];
-            var route = new RailRoute(_nextRailId++, freight, copy) { Path = path };
+            var route = new RailRoute(_nextRailId++, freight, copy) { Path = path, Engine = InitialRailEngine(copy) };
             _railRoutes.Add(route);
             TrackRouteEdit(route, removed: false);
             return true;
@@ -431,7 +442,10 @@ namespace XCity
                 var route = _railRoutes[i];
                 var stations = new int[route.Stations.Count];
                 for (int j = 0; j < stations.Length; j++) stations[j] = route.Stations[j];
-                snapshot.railRoutes[i] = new RailRouteData { id = route.Id, freight = route.Freight, stations = stations };
+                snapshot.railRoutes[i] = new RailRouteData
+                {
+                    id = route.Id, freight = route.Freight, stations = stations, engine = (byte)route.Engine, wagons = route.Wagons
+                };
             }
         }
 
@@ -450,7 +464,15 @@ namespace XCity
                 var unique = new HashSet<int>();
                 foreach (int station in route.stations)
                     if ((uint)station >= GridSize * GridSize || !unique.Add(station)) return false;
-                _railRoutes.Add(new RailRoute(route.id, route.freight, (int[])route.stations.Clone()));
+                var engine = snapshot.schemaVersion < RailStockSchemaVersion ? RailEngine.Legacy : (RailEngine)route.engine;
+                byte wagons = snapshot.schemaVersion < RailStockSchemaVersion ? (byte)0 : route.wagons;
+                if (engine > RailEngine.Heavy || (engine is RailEngine.None or RailEngine.Legacy
+                    ? wagons != 0 : wagons < 1 || wagons > RailWagonLimit(engine))) return false;
+                _railRoutes.Add(new RailRoute(route.id, route.freight, (int[])route.stations.Clone())
+                {
+                    Engine = engine,
+                    Wagons = wagons
+                });
                 previous = route.id;
             }
             _railDirty = true;

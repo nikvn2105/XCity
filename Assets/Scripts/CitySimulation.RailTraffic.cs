@@ -11,14 +11,14 @@ namespace XCity
         internal int RailDeliveries(int route) => _trafficResult != null &&
             _trafficResult.RailDeliveries.TryGetValue(route, out int count) ? count : 0;
 
-        internal static int RailOperations(RailRoute route) => route.Path == null ? 0 :
-            (route.Freight ? 90 : 155) + 2 * route.Path.Length;
+        internal static int RailOperations(RailRoute route) => !route.Active ? 0 :
+            RailTrainOperations(route.Engine, route.Wagons, route.Freight, route.Path.Length);
 
         private void AddRailBudget(ref BudgetReport budget)
         {
             foreach (var route in RailRoutes)
             {
-                if (route.Path == null) continue;
+                if (!route.Active) continue;
                 if (!route.Freight) budget.RailFares += RailRiders(route.Id) * RailFare;
                 budget.RailOperations += RailOperations(route);
             }
@@ -34,12 +34,14 @@ namespace XCity
                 internal readonly int[] Roads, Distances;
                 internal readonly IReadOnlyList<int> Stations;
                 internal readonly bool Managed;
+                internal readonly int Capacity;
                 internal int Remaining;
 
                 internal FreightLine(RailRoute route, bool managed)
                 {
                     Id = route.Id;
                     Managed = managed;
+                    Capacity = route.Capacity;
                     Stations = route.Stations;
                     Distances = route.Path.StationSteps;
                     Roads = new int[route.Stations.Count];
@@ -89,7 +91,7 @@ namespace XCity
                 _freightBoards.Clear();
                 foreach (var route in _city.RailRoutes)
                 {
-                    if (!route.Freight || route.Path == null) continue;
+                    if (!route.Freight || !route.Active) continue;
                     var line = new FreightLine(route, _city.UsesManagedRailFreight(route));
                     _freightLines.Add(line);
                     for (int i = 0; i < route.Stations.Count; i++)
@@ -117,7 +119,7 @@ namespace XCity
                 _freightTerminalSearching = false;
                 _freightExits.Clear();
                 _freightOffers.Clear();
-                foreach (var line in _freightLines) line.Remaining = RailFreightCapacity;
+                foreach (var line in _freightLines) line.Remaining = line.Capacity;
             }
 
             // Snapshot the directed last-mile truck legs within the existing traffic step budget.
@@ -235,7 +237,7 @@ namespace XCity
                         else
                         {
                             _result.CargoStatus[lot] = _result.CargoStatus[offer.Shop] = CargoServed;
-                            _result.RailDeliveries[offer.Line.Id] = RailFreightCapacity - offer.Line.Remaining;
+                            _result.RailDeliveries[offer.Line.Id] = offer.Line.Capacity - offer.Line.Remaining;
                         }
                     }
                     return;
