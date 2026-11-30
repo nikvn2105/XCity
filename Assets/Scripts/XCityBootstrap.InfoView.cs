@@ -126,9 +126,43 @@ namespace XCity
             _infoBody.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
             scroll.content = _infoBody.rectTransform;
             SetupInfoActions();
+            SetupFarmDeliveryAction();
 
             _infoPanel.gameObject.SetActive(false);
             RefreshInfoViewHUD();
+        }
+
+        private RectTransform CreateInspectorContent(string name)
+        {
+            var content = BuildRect(_infoViewport, name, new Vector2(0, 1), Vector2.one, Vector2.zero, Vector2.zero);
+            content.pivot = new Vector2(.5f, 1f);
+            var layout = content.gameObject.AddComponent<VerticalLayoutGroup>();
+            layout.childControlWidth = layout.childControlHeight = layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = false;
+            layout.spacing = 5f;
+            content.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            return content;
+        }
+
+        private static Text AddInspectorText(Transform content)
+        {
+            var text = BuildLabel(content, "", UiTheme.TinySize + 1, Vector2.zero, Vector2.one,
+                Vector2.zero, Vector2.zero, TextAnchor.UpperLeft);
+            text.resizeTextForBestFit = false;
+            text.color = UiTheme.TextSoft;
+            return text;
+        }
+
+        private static Button AddInspectorButton(Transform content, string name, System.Action action, out Text text)
+        {
+            var button = BuildButton(content, name, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            UiTheme.Round(button.image, 10f, outline: false);
+            button.gameObject.AddComponent<LayoutElement>().minHeight = UiTheme.MinTouch;
+            text = BuildLabel(button.transform, "", UiTheme.TinySize + 1, Vector2.zero, Vector2.one,
+                new Vector2(8, 3), new Vector2(-8, -3), TextAnchor.MiddleLeft);
+            text.supportRichText = false;
+            button.onClick.AddListener(() => action());
+            return button;
         }
 
         private void SetupInfoActions()
@@ -212,7 +246,11 @@ namespace XCity
             _infoFarmFields.gameObject.SetActive(farm);
             _infoFarmFields.interactable = farm && !_city.IsBankrupt &&
                 _city.FarmFieldsAt(farmAnchor).Count < CitySimulation.MaxFarmFields;
-            _infoViewport.offsetMin = new Vector2(14, show ? InfoActionMargin + UiTheme.MinTouch + 8f : 12f);
+            bool deliveries = show && _city.TryGetFarmDeliveryEndpoint(farmAnchor, out _);
+            _infoFarmDelivery.gameObject.SetActive(deliveries);
+            float footer = InfoActionMargin + UiTheme.MinTouch + 8f;
+            if (deliveries) footer += UiTheme.MinTouch + 6f;
+            _infoViewport.offsetMin = new Vector2(14, show ? footer : 12f);
         }
 
         private void FocusInspectedCell()
@@ -318,6 +356,15 @@ namespace XCity
 
         private void CloseInfoView()
         {
+            if (_farmDeliveryInspection.IsOpen)
+            {
+                int anchor = _farmDeliveryInspection.Anchor;
+                CloseFarmDeliveryInspector();
+                if (_activeTool != BuildTool.Pan) SelectTool(BuildTool.Pan);
+                _inspectedCell = new Vector2Int(anchor / GridSize, anchor % GridSize);
+                RefreshInfoViewHUD();
+                return;
+            }
             CancelSchoolWingPlacement();
             CancelFarmPlacement();
             _inspectedCell = null;
@@ -329,6 +376,7 @@ namespace XCity
         private void RefreshInfoViewHUD()
         {
             if (_infoPanel == null) return;
+            if (_farmDeliveryInspection.IsOpen && RefreshFarmDeliveryInspector()) return;
             RefreshInfoActions();
             bool traffic = _overlays != null && _overlays.Mode == CityOverlayMode.Traffic;
             bool trafficInspector = RefreshTrafficInspector(traffic);

@@ -80,7 +80,9 @@ namespace XCity
                 ("farm-tractor", farms + new Vector3(-16f, .5f, 7.5f), 15f, 29f, 150f),
                 ("park-visitors-afternoon", parks[0], 16f, 57f, 26f),
                 ("plaza-visitors-evening", parks[2], 19f, 57f, 28f),
-                ("plaza-visitors-night", parks[2], 19f, 57f, 28f)
+                ("plaza-visitors-night", parks[2], 19f, 57f, 28f),
+                ("farm-delivery-overlay", produce + Vector3.right * 3f, 31f, 62f, 18f),
+                ("farm-delivery-disconnected", produce + Vector3.right * 3f, 31f, 62f, 18f)
             };
 
             const int width = 1280;
@@ -143,7 +145,13 @@ namespace XCity
                     var counts = _chunkScheduler.GetChunkCounts();
                     Debug.Log($"XCITY_PREVIEW_LOD {shot.Name} full={counts.Full} overview={counts.Overview} hidden={counts.Hidden} effects={_chunkScheduler.ShowEffects}");
 
-                    _cam.Render();
+                    bool deliveryInspectorShot = shot.Name is "farm-delivery-overlay" or "farm-delivery-disconnected";
+                    if (deliveryInspectorShot)
+                    {
+                        bool disconnected = shot.Name == "farm-delivery-disconnected";
+                        RenderFarmDeliveryInspectorPreview(warehouse, market, disconnected);
+                    }
+                    else _cam.Render();
                     RenderTexture.active = rt;
                     tex.ReadPixels(new Rect(0, 0, width, height), 0, 0);
                     tex.Apply();
@@ -166,6 +174,103 @@ namespace XCity
             Application.Quit();
             yield break;
         }
+        private void RenderFarmDeliveryInspectorPreview(int warehouse, int market, bool disconnected)
+        {
+            var canvas = _safeAreaRoot.GetComponentInParent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceCamera;
+            canvas.worldCamera = _cam;
+            canvas.planeDistance = 1f;
+            try
+            {
+                if (!disconnected)
+                {
+                    SelectTool(BuildTool.Pan);
+                    _inspectedCell = new Vector2Int(warehouse / GridSize, warehouse % GridSize);
+                    RefreshInfoViewHUD();
+                    if (_infoSlide != null)
+                    {
+                        StopCoroutine(_infoSlide);
+                        _infoSlide = null;
+                    }
+                    _infoPanel.anchoredPosition = new Vector2(-InfoPanelWidth * _infoPanel.pivot.x, _infoPanel.anchoredPosition.y);
+                    PreviewDeliveryClick(_infoFarmDelivery);
+                    Canvas.ForceUpdateCanvases();
+                    PreviewDeliveryClick(_farmDeliveryButtons[0].Button);
+                    if (_farmDeliveryInspection.Selected?.Market != market || !_farmDeliveryLine.enabled)
+                        throw new InvalidOperationException("The delivery inspector did not show the published route.");
+                    VerifyFarmDeliveryGestures();
+                    Debug.Log($"XCITY_FARM_INSPECTOR_ACTIVE delivered={_farmDeliveryInspection.Units}");
+                }
+                else
+                {
+                    SelectTool(BuildTool.Road);
+                    int gapX = (warehouse / GridSize + market / GridSize) / 2;
+                    if (!_city.TrySetCell(gapX, market % GridSize - 1, CellType.Empty))
+                        throw new InvalidOperationException("Cannot cut the produce road for the preview.");
+                    RefreshInfoViewHUD();
+                    if (_farmDeliveryInspection.Status != FarmDeliveryStatus.Updating || _farmDeliveryLine.enabled)
+                        throw new InvalidOperationException("The delivery inspector kept a stale route after a road edit.");
+                    _city.Tick();
+                    RefreshInfoViewHUD();
+                    RefreshSceneDetail(int.MaxValue);
+                    if (_farmDeliveryInspection.Status != FarmDeliveryStatus.NoRoute || _farmDeliveryLine.enabled)
+                        throw new InvalidOperationException("The delivery inspector did not show the disconnected warehouse.");
+                    Debug.Log("XCITY_FARM_INSPECTOR_DISCONNECTED");
+                }
+
+                Canvas.ForceUpdateCanvases();
+                _cam.Render();
+                if (disconnected)
+                {
+                    CloseInfoView();
+                    if (_farmDeliveryInspection.IsOpen || !_infoFarmDelivery.gameObject.activeSelf)
+                        throw new InvalidOperationException("Closing the delivery inspector did not restore building information.");
+                }
+            }
+            finally
+            {
+                canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+                canvas.worldCamera = null;
+            }
+        }
+
+        private void VerifyFarmDeliveryGestures()
+        {
+            Vector3 initialTarget = _camTarget;
+            float initialDistance = _camDistance;
+            var start = new Vector2(Screen.width * .32f, Screen.height * .53f);
+            var end = start + Vector2.right * (Screen.width * .06f);
+            if (IsPointerOverUI(start) || IsPointerOverUI(end))
+                throw new InvalidOperationException("The map gesture positions are covered by the HUD.");
+            BeginGesture(start);
+            EndGesture(start);
+            BeginGesture(start);
+            ContinueGesture(end);
+            EndGesture(end);
+            if (Vector3.Distance(initialTarget, _camTarget) < .1f)
+                throw new InvalidOperationException("The camera could not drag while the delivery inspector was open.");
+
+            var first = new Touch { position = start };
+            var second = new Touch { position = end };
+            BeginTwoFingerGesture(first, second);
+            first.position -= Vector2.right * 12f;
+            second.position += Vector2.right * 12f;
+            ContinueTwoFingerGesture(first, second);
+            if (!_farmDeliveryInspection.IsOpen || Mathf.Abs(initialDistance - _camDistance) < .1f)
+                throw new InvalidOperationException("The camera could not pinch while the delivery inspector was open.");
+            _camTarget = initialTarget;
+            _camDistance = initialDistance;
+            StopCameraInertia();
+            UpdateCameraTransform();
+            Debug.Log("XCITY_FARM_INSPECTOR_GESTURES tap drag pinch");
+        }
+
+        private static void PreviewDeliveryClick(UnityEngine.UI.Button button)
+        {
+            var click = new UnityEngine.EventSystems.PointerEventData(UnityEngine.EventSystems.EventSystem.current);
+            button.OnPointerClick(click);
+        }
+
         private Vector3 BuildSchoolPreview()
         {
             const int span = 25, clearance = 6;
