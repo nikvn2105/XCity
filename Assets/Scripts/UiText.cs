@@ -527,6 +527,7 @@ namespace XCity
         public const string RoadEditAuto = "Vạch mặc định";
         public const string RoadEditSolid = "Vạch liền";
         public const string RoadEditDashed = "Vạch đứt";
+        internal const string RoadEditBusBay = "Vịnh dừng xe buýt";
         public const string RoadEditBusBayOn = "Vịnh dừng xe buýt: Bật";
         public const string RoadEditBusBayOff = "Vịnh dừng xe buýt: Tắt";
         public const string RoadEditCrosswalk = "Vạch qua đường";

@@ -217,6 +217,7 @@ namespace XCity
                 var button = BuildButton(row, "Choice", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
                 var size = button.gameObject.AddComponent<LayoutElement>();
                 size.minWidth = UiTheme.MinTouch;
+                size.minHeight = size.preferredHeight = UiTheme.MinTouch;
                 UiTheme.Round(button.image, outline: false);
                 BuildLabel(button.transform, label, UiTheme.TinySize, Vector2.zero, Vector2.one,
                     new Vector2(4f, 0f), new Vector2(-4f, 0f));
@@ -276,7 +277,9 @@ namespace XCity
 
             var bay = Inspect(RoadEditRules.DisableBusBay);
             bool bayEnabled = bay.Value == 0;
-            ShowToggle(_roadEditBusBay, bay, bayEnabled ? UiText.RoadEditBusBayOn : UiText.RoadEditBusBayOff, bayEnabled);
+            string bayLabel = bay.Status != RoadEditStatus.Ready ? UiText.RoadEditBusBay :
+                bayEnabled ? UiText.RoadEditBusBayOn : UiText.RoadEditBusBayOff;
+            ShowToggle(_roadEditBusBay, bay, bayLabel, bayEnabled);
             _roadEditBusBay.transform.parent.gameObject.SetActive(batch || bay.Status == RoadEditStatus.Ready);
             var crosswalk = Inspect(RoadEditRules.Crosswalk);
             ShowToggle(_roadEditCrosswalk, crosswalk, UiText.RoadEditCrosswalk, crosswalk.Value != 0);
@@ -316,7 +319,8 @@ namespace XCity
             Paint(button, state, active);
             string reason = UiText.RoadEditReason(state.Status);
             button.GetComponentInChildren<Text>().text = reason.Length == 0 ? label : UiText.RoadEditLocked(label, reason);
-            button.GetComponent<LayoutElement>().minHeight = reason.Length == 0 ? UiTheme.MinTouch : 64f;
+            var size = button.GetComponent<LayoutElement>();
+            size.minHeight = size.preferredHeight = reason.Length == 0 ? UiTheme.MinTouch : 64f;
         }
 
         private static void Paint(Button button, RoadEditOptionState state, bool active)

@@ -191,6 +191,8 @@ namespace XCity
             try
             {
                 SelectTool(BuildTool.RoadEdit);
+                // This capture runs in one frame, so finish hiding the previous shot's sliding panel.
+                if (!_infoOpen) _infoPanel.gameObject.SetActive(false);
                 Canvas.ForceUpdateCanvases();
                 Vector2 first = _cam.WorldToScreenPoint(RoutePoint(CitySimulation.CellIndex(startX, z)));
                 Vector2 last = _cam.WorldToScreenPoint(RoutePoint(CitySimulation.CellIndex(startX + 5, z)));
@@ -226,6 +228,10 @@ namespace XCity
 
                 RefreshSceneDetail(int.MaxValue);
                 Canvas.ForceUpdateCanvases();
+                var crosswalkCenter = _roadEditCrosswalk.transform.TransformPoint(((RectTransform)_roadEditCrosswalk.transform).rect.center);
+                Vector3 viewportPoint = _roadEditScroll.viewport.InverseTransformPoint(crosswalkCenter);
+                if (!_roadEditScroll.viewport.rect.Contains(viewportPoint))
+                    throw new InvalidOperationException("The crosswalk control is outside the initial road edit viewport.");
                 _cam.Render();
                 Debug.Log("XCITY_BATCH_ROAD_EDIT tap drag pinch selected=6 marking=mixed crosswalk=enabled");
             }
