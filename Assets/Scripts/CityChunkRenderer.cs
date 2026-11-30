@@ -111,6 +111,7 @@ namespace XCity
             _city.CellChanged += MarkDirty;
             _city.RoadEditChanged += MarkRoadEditDirty;
             _city.TerrainChanged += MarkTerrainDirty;
+            _city.DiamondTileChanged += MarkDiamondDirty;
         }
 
         public bool InfoViewEnabled => _infoView;
@@ -236,6 +237,8 @@ namespace XCity
             if (_infoView && (roadTouch || BuildingCatalog.IsPublicService(before) || BuildingCatalog.IsPublicService(after)))
                 MarkAllActiveInfoDirty();
         }
+
+        private void MarkDiamondDirty(int x, int z) => MarkChunk(x, z, includeScenery: true);
 
         private void MarkTerrainDirty(int x, int z)
         {
@@ -405,7 +408,8 @@ namespace XCity
                         }
                         if (cell.RoadType == RoadType.Pedestrian || full || surface.IsSlope || ConnectsToSlope(x, z) ||
                             _city.Roads.GetEdit(x, z) != 0 || _city.BusBaySide(x, z) != RoadConnections.None)
-                            AddStreet(_surface, center, surface, x, z, emitScenery && cell.RoadType != RoadType.Boulevard);
+                            AddStreet(_surface, center, surface, x, z, emitScenery &&
+                                cell.RoadType != RoadType.Boulevard && _city.DiamondAt(x, z) == null);
                         else AddOverviewStreet(center, x, z);
                         AddRoadDetails(_surface, center, x, z, cell);
                         if (emitScenery && cell.RoadType == RoadType.Boulevard && _city.BusBaySide(x, z) == RoadConnections.None)
@@ -1755,7 +1759,7 @@ namespace XCity
                 return;
             }
 
-            if (!full) return;
+            if (!full || _city.DiamondAt(x, z) != null) return;
             uint seed = BuildingMeshFactory.Hash(x, z, 921);
             if (!surface.IsSlope && _city.Roads.HasRoadAccess(x, z) && CountAdjacentBuildings(x, z) >= 2)
             {
@@ -2105,6 +2109,7 @@ namespace XCity
             _city.CellChanged -= MarkDirty;
             _city.RoadEditChanged -= MarkRoadEditDirty;
             _city.TerrainChanged -= MarkTerrainDirty;
+            _city.DiamondTileChanged -= MarkDiamondDirty;
             for (int x = 0; x < ChunkCount; x++)
             for (int z = 0; z < ChunkCount; z++)
             {

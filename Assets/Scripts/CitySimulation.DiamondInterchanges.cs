@@ -80,6 +80,7 @@ namespace XCity
         private readonly SortedDictionary<int, DiamondInterchange> _diamonds = new SortedDictionary<int, DiamondInterchange>();
         private readonly Dictionary<int, DiamondInterchange> _diamondTiles = new Dictionary<int, DiamondInterchange>();
         private List<DiamondInterchange> _removedDiamonds;
+        internal event Action<int, int> DiamondTileChanged;
         internal IReadOnlyDictionary<int, DiamondInterchange> DiamondInterchanges => _diamonds;
         internal DiamondInterchange DiamondAt(int x, int z) =>
             IsInBounds(x, z) ? _diamondTiles.GetValueOrDefault(CellIndex(x, z)) : null;
@@ -241,7 +242,11 @@ namespace XCity
             HighwayNetworkVersion++;
             _powerDirty = _coverageDirty = true;
             InvalidateTraffic();
-            foreach (int key in diamond.Tiles) CellChanged?.Invoke(key / GridSize, key % GridSize);
+            foreach (int key in diamond.Tiles)
+            {
+                CellChanged?.Invoke(key / GridSize, key % GridSize);
+                DiamondTileChanged?.Invoke(key / GridSize, key % GridSize);
+            }
         }
 
         internal bool TryFindDiamondRoute(DiamondInterchange diamond, DiamondRamp ramp, RoadPoint highwayEndpoint,
