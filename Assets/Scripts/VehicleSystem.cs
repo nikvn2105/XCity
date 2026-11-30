@@ -212,19 +212,19 @@ namespace XCity
 
 
         internal bool TryGetDriverPose(int id, out Vector3 roadPosition, out Vector3 eye, out Quaternion heading,
-            out bool hasDriverCabin)
+            out DriverCabinKind driverCabin)
         {
             if (TryReadVehiclePose(id, out var vehicle, out roadPosition, out var tangent))
             {
                 if (tangent.sqrMagnitude < 1e-6f) tangent = Dir3D[vehicle.InDir];
                 heading = Quaternion.LookRotation(tangent, Vector3.up);
                 eye = roadPosition + heading * vehicle.Template.DriverEye;
-                hasDriverCabin = vehicle.Template.HasDriverCabin;
+                driverCabin = vehicle.Template.DriverCabin;
                 return true;
             }
             roadPosition = eye = default;
             heading = Quaternion.identity;
-            hasDriverCabin = false;
+            driverCabin = DriverCabinKind.None;
             return false;
         }
 
@@ -272,6 +272,15 @@ namespace XCity
             _followParkingCell = -1;
             _stoppedFollowVehicle = null;
             _topologyDirty = true;
+        }
+
+        internal VehicleTemplate UseDriverCabinPreviewTemplate(int index, VehicleTemplate template)
+        {
+            Vehicle vehicle = _vehicles[index];
+            VehicleTemplate previous = vehicle.Template;
+            vehicle.Template = template;
+            _topologyDirty = true;
+            return previous;
         }
 
         internal void SetDriverViewVehicle(int id)
