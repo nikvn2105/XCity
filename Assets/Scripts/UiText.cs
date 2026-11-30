@@ -84,6 +84,17 @@ namespace XCity
         internal static string SchoolAttendance(int students, int seats) => $"Học sinh {students:N0}/{seats:N0} chỗ";
         internal static string SchoolUnplaced(int students) => $"Chưa phân chỗ cho {students:N0} học sinh trong vùng phục vụ";
         internal static string SchoolDimensions(BuildingFootprint size) => $"Lô {size.Width}×{size.Depth} ô";
+        internal const string NeighborhoodPolicePost = "Chốt công an khu phố";
+        internal const string DistrictPoliceStation = "Đồn công an quận";
+        internal const string ProvincialPolice = "Trụ sở công an tỉnh";
+        internal const string NeighborhoodClinic = "Phòng khám khu phố";
+        internal const string DistrictHospital = "Bệnh viện đa khoa quận";
+        internal const string ProvincialHospital = "Bệnh viện đa khoa tỉnh";
+        internal const string NeighborhoodFireStation = "Trạm cứu hỏa khu phố";
+        internal const string DistrictFireStation = "Trạm cứu hỏa quận";
+        internal const string ProvincialFireStation = "Trụ sở cảnh sát PCCC tỉnh";
+        internal const string FireRespondersOnScene = "🔥 Đang dập lửa · Lực lượng cứu hỏa đã tiếp cận";
+        internal const string HeliFireRescue = "Trực thăng cứu hỏa";
         internal static string SchoolUpkeep(int upkeep) => $"Phí duy trì ${upkeep:N0}";
         internal static string SchoolWingQuote(SchoolWingSpec spec, int total) =>
             $"Dãy lớp +{spec.Seats:N0} chỗ, tổng {total:N0} · ${spec.Cost:N0} · Phí cơ bản +${spec.Upkeep:N0}/lượt";
@@ -868,9 +879,15 @@ namespace XCity
             BuildingModel.OfficeTower => "Tháp VP",
             BuildingModel.ShoppingMall => "Trung tâm TM",
             BuildingModel.HighStreet => "Phố cửa hàng",
-            BuildingModel.PolicePost => "Công an nhỏ",
-            BuildingModel.FireStationSmall => "Cứu hỏa nhỏ",
-            BuildingModel.FireStation => "Cứu hỏa",
+            BuildingModel.PolicePost => "Chốt công an",
+            BuildingModel.PoliceStation => "Công an quận",
+            BuildingModel.ProvincialPolice => "Công an tỉnh",
+            BuildingModel.Clinic => "Phòng khám",
+            BuildingModel.Hospital => "BV quận",
+            BuildingModel.ProvincialHospital => "BV tỉnh",
+            BuildingModel.FireStationSmall => "Cứu hỏa phố",
+            BuildingModel.FireStation => "Cứu hỏa quận",
+            BuildingModel.ProvincialFireStation => "PCCC tỉnh",
             BuildingModel.Harbor => "Cảng",
             BuildingModel.WaterPump => "Trạm bơm",
             BuildingModel.SewagePlant => "Nước thải",

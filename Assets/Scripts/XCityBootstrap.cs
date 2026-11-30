@@ -1796,21 +1796,22 @@ namespace XCity
             _cityRenderer.UpdateFades(fadeDt, fadeDuration);
             _buildingRenderer.UpdateFades(fadeDt, fadeDuration);
 
+            _emergencies?.Update(visible || _emergencies.HasActiveFire ? simDt : 0f);
+            _helicopters.Update(simDt);
             if (!visible)
             {
                 if (_followKind == FollowKind.Vehicle) _vehicles.Update(simDt);
                 else _vehicles.UpdateHiddenBusRoutes(simDt);
-                LateUpdateUX(0f);
+                LateUpdateUX();
                 UpdateCityAudio(cityActive: true, streetVisible: false);
                 return;
             }
             Shader.SetGlobalFloat("_XCityTime", Time.time);
             _industrialSmoke.Update(simDt);
             _vehicles.Update(simDt);
-            _helicopters.Update(simDt);
             _watercraft.Update(simDt);
             _citizens.Update(simDt);
-            LateUpdateUX(simDt);
+            LateUpdateUX();
             UpdateCityAudio(cityActive: true, streetVisible: true);
         }
 
@@ -1995,8 +1996,11 @@ namespace XCity
             if (cell.Model == BuildingModel.WaterPump || cell.Model == BuildingModel.SewagePlant)
                 label += $" · Cấp {CitySimulation.UtilityCapacity} ô qua đường";
             var service = ServiceCatalog.Get(cell.Model);
+            bool civicFacility = ServiceCatalog.CivicTier(cell.Model) != 0;
             if (service.Radius > 0)
-                label += $" · Bán kính {service.Radius} ô";
+                label += " · " + UiText.Radius(civicFacility ? _city.FundedRadius(cell.Model, service.Radius) : service.Radius);
+            if (civicFacility && cell.HasBuildingLot)
+                label += " · " + UiText.SchoolDimensions(new BuildingFootprint(cell.LotWidth, cell.LotDepth));
             if (type == CellType.School)
             {
                 label += " · " + UiText.SchoolAttendance(_city.GetSchoolStudents(point.x, point.y), CitySimulation.SchoolSeats(cell)) +
@@ -2023,6 +2027,8 @@ namespace XCity
             else if (cell.Model == BuildingModel.RailStation)
                 return label + " · " + (_city.RailStationTrack(CitySimulation.CellIndex(point.x, point.y)) >= 0 &&
                     _city.RailStationRoad(CitySimulation.CellIndex(point.x, point.y)) >= 0 ? UiText.RailTransit : UiText.RailStationHint);
+            else if (civicFacility)
+                label += " · " + UiText.Upkeep(_city.BuildingServiceUpkeep(cell));
             else if (type == CellType.CivicService)
                 label += $" · Phí duy trì: ${BuildingCatalog.ServiceUpkeep(cell.Model):N0}";
             if (GarbageCatalog.IsFacility(cell.Model))

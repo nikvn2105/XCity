@@ -71,7 +71,10 @@ namespace XCity
         FarmWarehouse,
         CargoPort,
         FerryTerminal,
-        Marina
+        Marina,
+        ProvincialPolice,
+        ProvincialHospital,
+        ProvincialFireStation
     }
 
     public enum Density
@@ -85,8 +88,10 @@ namespace XCity
     {
         public static BuildingFootprint Footprint(BuildingModel model) => model switch
         {
-            BuildingModel.BusDepot or BuildingModel.ParkingLot or BuildingModel.PrimarySchool or BuildingModel.FarmWarehouse => new BuildingFootprint(2, 2),
-            BuildingModel.HighSchool => new BuildingFootprint(3, 2),
+            BuildingModel.BusDepot or BuildingModel.ParkingLot or BuildingModel.PrimarySchool or BuildingModel.FarmWarehouse or
+                BuildingModel.PoliceStation or BuildingModel.Hospital or BuildingModel.FireStation => new BuildingFootprint(2, 2),
+            BuildingModel.HighSchool or BuildingModel.ProvincialPolice or BuildingModel.ProvincialHospital or
+                BuildingModel.ProvincialFireStation => new BuildingFootprint(3, 2),
             BuildingModel.University or BuildingModel.CargoPort => new BuildingFootprint(4, 3),
             BuildingModel.FerryTerminal => new BuildingFootprint(3, 2),
             BuildingModel.Marina => new BuildingFootprint(2, 2),
@@ -128,18 +133,21 @@ namespace XCity
                 BuildingModel.NightMarket => (CellType.Commercial, UiText.NightMarket, 60, 2.3f, 0),
                 BuildingModel.ShoppingMall => (CellType.Commercial, "Trung tâm thương mại", 240, 4.5f, 0),
                 BuildingModel.HighStreet => (CellType.Commercial, "Phố cửa hàng", 95, 3.2f, 0),
-                BuildingModel.PoliceStation => (CellType.CivicService, "Sở cảnh sát", 900, 3.6f, 0),
-                BuildingModel.Hospital => (CellType.CivicService, "Bệnh viện", 1800, 5.0f, 0),
-                BuildingModel.FireStation => (CellType.CivicService, "Trạm cứu hỏa", 1150, 3.4f, 0),
+                BuildingModel.PoliceStation => (CellType.CivicService, UiText.DistrictPoliceStation, 900, 3.6f, 0),
+                BuildingModel.Hospital => (CellType.CivicService, UiText.DistrictHospital, 1800, 5.0f, 0),
+                BuildingModel.FireStation => (CellType.CivicService, UiText.DistrictFireStation, 1150, 3.4f, 0),
+                BuildingModel.ProvincialPolice => (CellType.CivicService, UiText.ProvincialPolice, 3150, 5.8f, 0),
+                BuildingModel.ProvincialHospital => (CellType.CivicService, UiText.ProvincialHospital, 6300, 7.0f, 0),
+                BuildingModel.ProvincialFireStation => (CellType.CivicService, UiText.ProvincialFireStation, 4025, 5.3f, 0),
                 BuildingModel.Harbor => (CellType.CivicService, "Cảng tàu thuyền", 1450, 2.4f, 0),
                 BuildingModel.CargoPort => (CellType.CivicService, UiText.CargoPort, 4600, 5.2f, 0),
                 BuildingModel.FerryTerminal => (CellType.CivicService, UiText.FerryTerminal, 1650, 2.4f, 0),
                 BuildingModel.Marina => (CellType.CivicService, UiText.Marina, 950, 1.8f, 0),
                 BuildingModel.WaterPump => (CellType.CivicService, "Trạm bơm nước", 900, 2.6f, 0),
                 BuildingModel.SewagePlant => (CellType.CivicService, "Xử lý nước thải", 1000, 2.2f, 0),
-                BuildingModel.PolicePost => (CellType.CivicService, "Đồn cảnh sát nhỏ", 400, 2.6f, 0),
-                BuildingModel.Clinic => (CellType.CivicService, "Phòng khám", 700, 2.8f, 0),
-                BuildingModel.FireStationSmall => (CellType.CivicService, "Trạm cứu hỏa nhỏ", 500, 2.8f, 0),
+                BuildingModel.PolicePost => (CellType.CivicService, UiText.NeighborhoodPolicePost, 400, 2.6f, 0),
+                BuildingModel.Clinic => (CellType.CivicService, UiText.NeighborhoodClinic, 700, 2.8f, 0),
+                BuildingModel.FireStationSmall => (CellType.CivicService, UiText.NeighborhoodFireStation, 500, 2.8f, 0),
                 _ when ParkCatalog.IsPark(model) => ParkCatalog.Building(model),
                 _ when GarbageCatalog.IsFacility(model) => GarbageCatalog.Building(model),
                 BuildingModel.GasPlant => (CellType.PowerPlant, "Nhà máy điện khí", CitySimulation.GasPlantCost,
@@ -171,6 +179,9 @@ namespace XCity
             BuildingModel.PoliceStation => 90,
             BuildingModel.Hospital => 175,
             BuildingModel.FireStation => 120,
+            BuildingModel.ProvincialPolice => 200,
+            BuildingModel.ProvincialHospital => 385,
+            BuildingModel.ProvincialFireStation => 265,
             BuildingModel.Harbor => 22,
             BuildingModel.CargoPort => 48,
             BuildingModel.FerryTerminal => 12,
@@ -192,6 +203,7 @@ namespace XCity
             BuildingModel.PoliceStation or BuildingModel.HighSchool or BuildingModel.Hospital or BuildingModel.FireStation or BuildingModel.GasPlant or
                 BuildingModel.Harbor or BuildingModel.CargoPort => 2000,
             BuildingModel.University or BuildingModel.OfficeTower or BuildingModel.ShoppingMall => 5000,
+            BuildingModel.ProvincialPolice or BuildingModel.ProvincialHospital or BuildingModel.ProvincialFireStation => 8000,
             BuildingModel.WindPlant or BuildingModel.NightMarket => 3000,
             _ when ParkCatalog.IsPark(model) => ParkCatalog.Get(model).UnlockPopulation,
             _ when GarbageCatalog.IsFacility(model) => GarbageCatalog.Get(model).Unlock,
@@ -338,7 +350,8 @@ namespace XCity
         internal const float PowerPlantHeight = 3.2f;
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
-        internal const int CurrentSchemaVersion = RailStockSchemaVersion;
+        internal const int CivicServiceTierSchemaVersion = 46;
+        internal const int CurrentSchemaVersion = CivicServiceTierSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -1332,13 +1345,20 @@ namespace XCity
             if (cell.Model != BuildingModel.Default)
             {
                 var option = BuildingCatalog.Get(cell.Model);
+                int civicTier = ServiceCatalog.CivicTier(cell.Model);
+                if (civicTier == 3)
+                {
+                    var footprint = BuildingCatalog.Footprint(cell.Model);
+                    if (cell.LotWidth != footprint.Width || cell.LotDepth != footprint.Depth) return false;
+                }
                 if (IsFarm(cell.Model) && cell.HasBuildingLot) return false;
                 if ((IsTransportLot(cell.Model) || cell.Model == BuildingModel.FarmWarehouse) && (cell.LotWidth != BuildingCatalog.Footprint(cell.Model).Width ||
                     cell.LotDepth != BuildingCatalog.Footprint(cell.Model).Depth)) return false;
                 if (IsMarinePort(cell.Model) && (!cell.HasBuildingLot ||
                     cell.LotWidth != BuildingCatalog.Footprint(cell.Model).Width ||
                     cell.LotDepth != BuildingCatalog.Footprint(cell.Model).Depth)) return false;
-                int modelVersion = IsMarinePort(cell.Model) ? HarborSchemaVersion : IsFarm(cell.Model) || cell.Model == BuildingModel.FarmWarehouse ? FarmSchemaVersion :
+                int modelVersion = civicTier == 3 ? CivicServiceTierSchemaVersion :
+                    IsMarinePort(cell.Model) ? HarborSchemaVersion : IsFarm(cell.Model) || cell.Model == BuildingModel.FarmWarehouse ? FarmSchemaVersion :
                     IsTransportLot(cell.Model) ? TransportLotsSchemaVersion :
                     cell.Model == BuildingModel.RailStation ? RailSchemaVersion :
                     cell.Model == BuildingModel.MetroStation ? MetroSchemaVersion :

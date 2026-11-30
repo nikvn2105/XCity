@@ -82,7 +82,8 @@ namespace XCity
         {
             var option = BuildingCatalog.Get(model);
             bool zoned = model == BuildingModel.Default && IsZoneBuildingType(type);
-            bool faceFrontage = zoned || type == CellType.School || model == BuildingModel.FarmWarehouse;
+            bool civicFacility = ServiceCatalog.CivicTier(model) >= 2;
+            bool faceFrontage = zoned || type == CellType.School || model == BuildingModel.FarmWarehouse || civicFacility;
             cost = zoned ? ZoneCost * size.Width * size.Depth : option.Cost;
             int adjacentFacing = FindAdjacentBuildingFacing(x, z);
             int firstFacing = adjacentFacing < 0 ? 0 : adjacentFacing;
@@ -101,10 +102,10 @@ namespace XCity
             }
             bool vehicleRoad = model == BuildingModel.FarmWarehouse;
             if (IsFarm(model)) return LotIssue.Unavailable;
-            if (vehicleRoad)
+            if (vehicleRoad || civicFacility)
             {
-                BuildingFootprint warehouse = BuildingCatalog.Footprint(model);
-                if (size.Width != warehouse.Width || size.Depth != warehouse.Depth) return LotIssue.Unavailable;
+                BuildingFootprint required = BuildingCatalog.Footprint(model);
+                if (size.Width != required.Width || size.Depth != required.Depth) return LotIssue.Unavailable;
             }
 
             LotIssue issue = CheckLotGround(lot, true);
