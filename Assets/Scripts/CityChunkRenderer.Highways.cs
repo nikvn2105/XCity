@@ -133,9 +133,12 @@ namespace XCity
             {
                 if (deck == null) return LocalRibbonPoint(point, x, z, center, lift);
                 float from = step / (float)geometry.Steps, to = Math.Min(step + interval, geometry.Steps) / (float)geometry.Steps;
-                RoadPoint a = geometry.Offset(from, 0f, out _), b = geometry.Offset(to, 0f, out _);
-                float t = Math.Max(0f, Math.Min(1f, RoadPoint.Dot(point - a, b - a) / (b - a).LengthSquared));
-                float height = deck.Height(from + (to - from) * t);
+                RoadPoint a = geometry.Offset(from, 0f, out var forwardA);
+                RoadPoint b = geometry.Offset(to, 0f, out var forwardB);
+                float afterStart = Math.Max(0f, RoadPoint.Dot(point - a, forwardA));
+                float beforeEnd = Math.Max(0f, RoadPoint.Dot(b - point, forwardB));
+                float fraction = afterStart / Math.Max(1e-6f, afterStart + beforeEnd);
+                float height = deck.Height(from + (to - from) * fraction);
                 return new Vector3((point.X - x - .5f) * _cellSize, height - center.y + lift,
                     (point.Z - z - .5f) * _cellSize);
             }

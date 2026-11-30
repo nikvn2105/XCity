@@ -19,6 +19,17 @@ namespace XCity
             {
                 ElevatedHighway deck = entry.Value;
                 HighwayGeometry geometry = deck.Geometry;
+                RoadSegment shape = geometry.Segment;
+                float margin = HighwayGeometry.HalfWidth;
+                float minX = (Math.Min(shape.ax, Math.Min(shape.cx, shape.bx)) - margin) * CellSize;
+                float maxX = (Math.Max(shape.ax, Math.Max(shape.cx, shape.bx)) + margin) * CellSize;
+                float minZ = (Math.Min(shape.az, Math.Min(shape.cz, shape.bz)) - margin) * CellSize;
+                float maxZ = (Math.Max(shape.az, Math.Max(shape.cz, shape.bz)) + margin) * CellSize;
+                float low = Math.Min(deck.Height(0f), deck.Height(1f)) - .05f;
+                float high = Math.Max(deck.Height(0f), deck.Height(1f)) + deck.Level * ElevatedHighway.LevelRise + .05f;
+                var bounds = new Bounds((new Vector3(minX, low, minZ) + new Vector3(maxX, high, maxZ)) * .5f,
+                    new Vector3(maxX - minX, high - low, maxZ - minZ));
+                if (!bounds.IntersectRay(ray, out float entrance) || entrance >= limit) continue;
                 for (int step = 0; step < geometry.Steps; step += 2)
                 {
                     geometry.Quad(step, -HighwayGeometry.HalfWidth, HighwayGeometry.HalfWidth, quad, 2);
