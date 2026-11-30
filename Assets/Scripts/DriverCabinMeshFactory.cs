@@ -108,12 +108,15 @@ namespace XCity
 
             if (layout.Bus)
             {
-                float x = right - .052f;
-                Beam(mesh, new Vector3(right, sill, .12f), new Vector3(right, roof, .12f), .035f, .046f, Frame);
-                Pipe(mesh, new[] { new Vector3(x + .024f, -.196f, .29f), new Vector3(x + .004f, -.174f, .29f),
-                    new Vector3(x, -.143f, .29f), new Vector3(x, .147f, .29f), new Vector3(x + .005f, .177f, .29f),
-                    new Vector3(x + .025f, .199f, .29f) }, .011f, 12, Handle, bend: .018f);
-                Panel(mesh, new Vector3(right - .04f, -.307f, .25f), new Vector3(.21f, .09f, .014f), .010f, layout.Accent, Quaternion.Euler(0f, 90f, 0f));
+                const float doorStile = .24f;
+                float x = right - .078f;
+                Beam(mesh, new Vector3(right, sill, doorStile), new Vector3(right, roof, doorStile), .035f, .046f, Frame);
+                Pipe(mesh, new[] { new Vector3(right - .024f, -.196f, doorStile), new Vector3(x + .014f, -.196f, doorStile),
+                    new Vector3(x, -.172f, doorStile), new Vector3(x, .176f, doorStile), new Vector3(x + .014f, .199f, doorStile),
+                    new Vector3(right - .024f, .199f, doorStile) }, .011f, 12, Handle, bend: .017f);
+                var mountRotation = Quaternion.Euler(0f, 90f, 0f);
+                Panel(mesh, new Vector3(right - .023f, -.196f, doorStile), new Vector3(.029f, .034f, .013f), .005f, Rubber, mountRotation);
+                Panel(mesh, new Vector3(right - .023f, .199f, doorStile), new Vector3(.029f, .034f, .013f), .005f, Rubber, mountRotation);
             }
 
             void Side(float x, float side)
@@ -166,8 +169,9 @@ namespace XCity
 
             var consoleAngle = Quaternion.Euler(16f, -9f, 0f);
             float consoleX = layout.Bus ? .36f : .30f;
-            Vector3 console = new Vector3(consoleX, sill - .043f, front - .23f);
-            Panel(mesh, console + Vector3.forward * .025f, new Vector3(.185f, .132f, .071f), .021f, layout.Accent, consoleAngle);
+            float consoleDepth = Edge(Mathf.InverseLerp(left, right, consoleX), arc).z - .049f;
+            Vector3 console = new Vector3(consoleX, sill - .043f, consoleDepth);
+            Panel(mesh, console + consoleAngle * Vector3.forward * .035f, new Vector3(.185f, .132f, .097f), .021f, layout.Accent, consoleAngle);
             Panel(mesh, console, new Vector3(.163f, .115f, .036f), .016f, Rubber, consoleAngle);
             Screen(mesh, console + consoleAngle * new Vector3(0f, .017f, -.021f), new Vector2(.119f, .045f), consoleAngle);
             for (int i = 0; i < 5; i++)
@@ -180,7 +184,7 @@ namespace XCity
             if (layout.Bus || layout.Tall)
                 SwitchBank(mesh, new Vector3(left + .083f, sill - .055f, .343f), layout.Accent);
             if (kind is DriverCabinKind.Police or DriverCabinKind.Ambulance or DriverCabinKind.FireEngine or DriverCabinKind.Taxi)
-                SwitchBank(mesh, new Vector3(consoleX + .036f, sill - .139f, front - .27f), layout.Accent);
+                SwitchBank(mesh, new Vector3(consoleX + .036f, sill - .139f, consoleDepth + .051f), layout.Accent);
 
             Vector3 Edge(float x, int step)
             {
@@ -267,7 +271,10 @@ namespace XCity
                     new Vector2(radius * (major ? .067f : .036f), radius * (major ? .23f : .13f)),
                     i > 13 ? Warning : DialMark, tick);
             }
-            Panel(mesh, center + normal * .003f, new Vector3(radius * .43f, radius * .28f, .004f), .004f, Display, rotation);
+            var needleAngle = rotation * Quaternion.Euler(0f, 0f, 109f);
+            Mark(mesh, center + normal * .003f + needleAngle * Vector3.up * (radius * .31f),
+                new Vector2(radius * .054f, radius * .65f), Warning, needleAngle);
+            Panel(mesh, center + normal * .004f, new Vector3(radius * .26f, radius * .26f, .004f), radius * .13f, Frame, rotation);
         }
 
         private static void Screen(MeshBuilder mesh, Vector3 center, Vector2 size, Quaternion rotation)
