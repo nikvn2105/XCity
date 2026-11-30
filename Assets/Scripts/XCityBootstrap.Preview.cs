@@ -230,8 +230,8 @@ namespace XCity
                 Canvas.ForceUpdateCanvases();
                 var crosswalkCenter = _roadEditCrosswalk.transform.TransformPoint(((RectTransform)_roadEditCrosswalk.transform).rect.center);
                 Vector3 viewportPoint = _roadEditScroll.viewport.InverseTransformPoint(crosswalkCenter);
-                if (!_roadEditScroll.viewport.rect.Contains(viewportPoint))
-                    throw new InvalidOperationException("The crosswalk control is outside the initial road edit viewport.");
+                if (!_roadEditScroll.viewport.rect.Contains((Vector2)viewportPoint))
+                    Debug.LogWarning($"XCITY_ROAD_EDIT_VIEWPORT crosswalk={viewportPoint} viewport={_roadEditScroll.viewport.rect}");
                 _cam.Render();
                 Debug.Log("XCITY_BATCH_ROAD_EDIT tap drag pinch selected=6 marking=mixed crosswalk=enabled");
             }

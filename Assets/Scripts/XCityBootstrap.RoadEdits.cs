@@ -59,7 +59,7 @@ namespace XCity
             _roadEditPanel.gameObject.SetActive(true);
             RefreshRoadEdit();
             _roadEditScroll.StopMovement();
-            _roadEditScroll.verticalNormalizedPosition = 1f;
+            _roadEditScroll.content.anchoredPosition = Vector2.zero;
         }
 
         private void CancelRoadEditSweep()
@@ -134,22 +134,24 @@ namespace XCity
             image.color = UiTheme.PanelSolid;
             UiTheme.Float(image);
 
-            var layout = _roadEditPanel.gameObject.AddComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(12, 12, 10, 10);
-            layout.spacing = 4f;
-            layout.childControlWidth = layout.childControlHeight = layout.childForceExpandWidth = true;
-            layout.childForceExpandHeight = false;
-
             var header = Row(_roadEditPanel, "Header");
+            PlaceHeader(header, -10f);
             AddLabel(header, UiText.RoadEdit, UiTheme.BodySize);
             Control(header, UiText.Close, CloseRoadEdit);
             var selection = Row(_roadEditPanel, "Selection");
+            PlaceHeader(selection, -10f - UiTheme.MinTouch - 4f);
             _roadEditCount = AddLabel(selection, "", UiTheme.SmallSize);
             Control(selection, UiText.RoadEditClear, CloseRoadEdit);
+            float noteTop = -10f - 2 * (UiTheme.MinTouch + 4f);
             _roadEditNotice = AddNote(_roadEditPanel);
+            var notice = _roadEditNotice.rectTransform;
+            notice.anchorMin = new Vector2(0, 1);
+            notice.anchorMax = Vector2.one;
+            notice.offsetMin = new Vector2(12f, noteTop - 22f);
+            notice.offsetMax = new Vector2(-12f, noteTop);
 
-            var viewport = BuildRect(_roadEditPanel, "RoadEditViewport", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-            viewport.gameObject.AddComponent<LayoutElement>().flexibleHeight = 1f;
+            var viewport = BuildRect(_roadEditPanel, "RoadEditViewport", Vector2.zero, Vector2.one,
+                new Vector2(12f, 10f), new Vector2(-12f, noteTop - 24f));
             viewport.gameObject.AddComponent<RectMask2D>();
             viewport.gameObject.AddComponent<Image>().color = Color.clear;
             _roadEditScroll = viewport.gameObject.AddComponent<ScrollRect>();
@@ -183,6 +185,14 @@ namespace XCity
                 _roadEditSplits[i] = Control(_roadEditSignalRow, UiText.RoadEditSplits[i], () => ApplyRoadEdit(CitySimulation.SignalRoadEdit, split));
             }
             _roadEditSignalReason = AddNote(content);
+
+            static void PlaceHeader(RectTransform row, float top)
+            {
+                row.anchorMin = new Vector2(0, 1);
+                row.anchorMax = Vector2.one;
+                row.offsetMin = new Vector2(12f, top - UiTheme.MinTouch);
+                row.offsetMax = new Vector2(-12f, top);
+            }
 
             static RectTransform Row(Transform parent, string name)
             {
@@ -298,7 +308,7 @@ namespace XCity
             _roadEditSignalRow.gameObject.SetActive(batch || signal.Status == RoadEditStatus.Ready);
             for (int i = 0; i < _roadEditSplits.Length; i++) Paint(_roadEditSplits[i], signal, i == signal.Value);
             SetRoadEditNote(_roadEditSignalReason, batch ? UiText.RoadEditReason(signal.Status) : "");
-            LayoutRebuilder.ForceRebuildLayoutImmediate(_roadEditPanel);
+            LayoutRebuilder.ForceRebuildLayoutImmediate(_roadEditScroll.content);
 
             RoadEditOptionState Inspect(int option)
             {
