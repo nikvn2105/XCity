@@ -93,6 +93,8 @@ namespace XCity
         internal const string NeighborhoodFireStation = "Trạm cứu hỏa khu phố";
         internal const string DistrictFireStation = "Trạm cứu hỏa quận";
         internal const string ProvincialFireStation = "Trụ sở cảnh sát PCCC tỉnh";
+        internal const string FireRespondersOnScene = "🔥 Đang dập lửa · Lực lượng cứu hỏa đã tiếp cận";
+        internal const string HeliFireRescue = "Trực thăng cứu hỏa";
         internal static string SchoolUpkeep(int upkeep) => $"Phí duy trì ${upkeep:N0}";
         internal static string SchoolWingQuote(SchoolWingSpec spec, int total) =>
             $"Dãy lớp +{spec.Seats:N0} chỗ, tổng {total:N0} · ${spec.Cost:N0} · Phí cơ bản +${spec.Upkeep:N0}/lượt";

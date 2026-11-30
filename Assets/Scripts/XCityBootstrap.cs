@@ -1783,21 +1783,22 @@ namespace XCity
             _cityRenderer.UpdateFades(fadeDt, fadeDuration);
             _buildingRenderer.UpdateFades(fadeDt, fadeDuration);
 
+            _emergencies?.Update(visible || _emergencies.HasActiveFire ? simDt : 0f);
+            _helicopters.Update(simDt);
             if (!visible)
             {
                 if (_followKind == FollowKind.Vehicle) _vehicles.Update(simDt);
                 else _vehicles.UpdateHiddenBusRoutes(simDt);
-                LateUpdateUX(0f);
+                LateUpdateUX();
                 UpdateCityAudio(cityActive: true, streetVisible: false);
                 return;
             }
             Shader.SetGlobalFloat("_XCityTime", Time.time);
             _industrialSmoke.Update(simDt);
             _vehicles.Update(simDt);
-            _helicopters.Update(simDt);
             _watercraft.Update(simDt);
             _citizens.Update(simDt);
-            LateUpdateUX(simDt);
+            LateUpdateUX();
             UpdateCityAudio(cityActive: true, streetVisible: true);
         }
 

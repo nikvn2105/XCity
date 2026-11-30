@@ -145,7 +145,7 @@ namespace XCity
 
             b.SetFrame(cellCenterLocal + Vector3.up * CityChunkRenderer.BuildingBase, quarterTurns);
 
-            if (cell.HasBuildingLot && ServiceCatalog.CivicTier(cell.Model) >= 2)
+            if (ServiceCatalog.HasHelipad(cell.Model))
             {
                 BuildCivicFacility(b, cell, detailed: true);
                 return;
@@ -192,9 +192,18 @@ namespace XCity
                 BuildLargeRailStation(builder, detailed: false, cell.RailStationLayout);
                 return;
             }
-            if (cell.HasBuildingLot && ServiceCatalog.CivicTier(cell.Model) >= 2)
+            if (ServiceCatalog.HasHelipad(cell.Model))
             {
                 BuildCivicFacility(builder, cell, detailed: false);
+                return;
+            }
+            if (cell.Model == BuildingModel.FireStationSmall)
+            {
+                float stationHeight = cell.Height * 0.78f;
+                builder.AddSimpleBox(new Vector3(0f, stationHeight * 0.5f, -0.43f),
+                    new Vector3(2.10f, stationHeight, 1.62f), FireWallRed, FireTrimRed);
+                builder.AddSimpleBox(new Vector3(-0.53f, 0.53f, 0.39f),
+                    new Vector3(0.80f, 0.94f, 0.08f), WindowGlass, WindowGlass);
                 return;
             }
             if (CitySimulation.IsTransportLot(cell.Model))
@@ -401,63 +410,103 @@ namespace XCity
             }
         }
 
-        // Model coordinates use one tile; the chunk renderer stretches the mesh to the rotated parcel.
+        private static readonly Color32 FireWallRed = new Color32(173, 45, 46, 255);
+        private static readonly Color32 FireTrimRed = new Color32(120, 35, 40, 255);
+
+        // Coordinates use one tile; the chunk renderer scales them to the rotated parcel.
         private static void BuildCivicFacility(MeshBuilder b, CityCell cell, bool detailed)
         {
-            var coverage = ServiceCatalog.Get(cell.Model).Coverage;
+            ServiceCoverage service = ServiceCatalog.Get(cell.Model).Coverage;
             bool provincial = ServiceCatalog.CivicTier(cell.Model) == 3;
-            var stone = new Color32(217, 211, 196, 255);
-            var slate = new Color32(83, 97, 105, 255);
-            var accent = coverage switch
+            var concrete = new Color32(212, 208, 197, 255);
+            var slate = new Color32(62, 72, 80, 255);
+            var deck = new Color32(48, 55, 61, 255);
+            var painted = new Color32(233, 232, 214, 255);
+            var accent = service switch
             {
-                ServiceCoverage.Police => new Color32(49, 80, 112, 255),
-                ServiceCoverage.Health => new Color32(62, 128, 126, 255),
-                _ => new Color32(155, 65, 54, 255)
+                ServiceCoverage.Police => new Color32(49, 76, 103, 255),
+                ServiceCoverage.Health => new Color32(52, 115, 119, 255),
+                _ => FireWallRed
             };
             float height = cell.Height;
             b.AddBox(new Vector3(0f, 0.025f, 0f), new Vector3(3.78f, 0.05f, 3.78f), LotPaving, LotPaving);
-
-            if (coverage == ServiceCoverage.Fire)
+            b.AddFlatQuad(-1.76f, 0.64f, 1.76f, 1.84f, 0.054f, LotAsphalt);
+            if (service == ServiceCoverage.Fire)
             {
-                float baysHeight = height * 0.56f;
-                var bayCenter = new Vector3(-0.42f, 0.05f + baysHeight * 0.5f, -0.44f);
-                b.AddBox(bayCenter, new Vector3(2.50f, baysHeight, 1.95f), accent, slate);
-                Block(1.19f, -0.70f, 0.84f, 1.30f, height, stone);
+                float garageTop = height * 0.53f;
+                Block(0f, -0.34f, 2.84f, 2.38f, height, FireWallRed, FireTrimRed);
+                b.AddBox(new Vector3(0f, garageTop * 0.5f, 0.48f), new Vector3(3.35f, garageTop, 1.32f), FireWallRed, FireTrimRed,
+                    wallSurface: BuildingSurface.Masonry);
+                b.AddBox(new Vector3(0f, garageTop - 0.16f, 1.15f), new Vector3(3.40f, 0.17f, 0.18f), FireTrimRed, FireTrimRed);
                 int bays = provincial ? 4 : 2;
+                float spacing = 3.1f / bays;
                 for (int i = 0; i < bays; i++)
-                    b.AddBox(new Vector3(-1.67f + (i + 0.5f) * 2.50f / bays, baysHeight * 0.39f, 0.55f),
-                        new Vector3(2.13f / bays, baysHeight * 0.72f, 0.05f), slate, slate);
-                return;
+                {
+                    float x = (i + 0.5f) * spacing - 1.55f;
+                    b.AddBox(new Vector3(x, garageTop * 0.38f, 1.15f), new Vector3(spacing * 0.83f, garageTop * 0.70f, 0.035f), slate, slate);
+                    if (!detailed) continue;
+                    for (int row = 1; row <= 3; row++)
+                        b.AddBox(new Vector3(x, garageTop * (0.11f + row * 0.14f), 1.173f),
+                            new Vector3(spacing * 0.79f, 0.035f, 0.014f), FireTrimRed, FireTrimRed);
+                    b.AddFlatQuad(x - 0.011f, 1.19f, x + 0.011f, 1.81f, 0.056f, painted);
+                }
             }
-
-            float mainWidth = coverage == ServiceCoverage.Health ? 1.65f : 1.92f;
-            Block(0f, -0.60f, mainWidth, 1.90f, height, stone);
-            float wingX = (mainWidth + 0.67f) * 0.5f;
-            float wingHeight = height * (provincial ? 0.70f : 0.49f);
-            Block(-wingX, -0.54f, 0.67f, 1.63f, wingHeight, accent);
-            Block(wingX, -0.54f, 0.67f, 1.63f, wingHeight, stone);
-            b.AddBox(new Vector3(0f, height * 0.30f, 0.64f), new Vector3(1.14f, 0.13f, 0.64f), accent, slate);
-            b.AddBox(new Vector3(0f, height * 0.13f, 0.38f), new Vector3(0.76f, height * 0.23f, 0.05f),
-                WindowGlass, WindowGlass);
-            if (coverage == ServiceCoverage.Health)
-                AddHospitalMark(b, new Vector3(0f, height + 0.065f, -0.60f), 0.74f);
-            else if (detailed)
+            else
             {
-                var gold = new Color32(216, 183, 91, 255);
-                b.AddBox(new Vector3(0f, height * 0.43f, 0.363f), new Vector3(0.35f, 0.24f, 0.04f), gold, gold);
+                bool hospital = service == ServiceCoverage.Health;
+                float wings = height * (provincial ? 0.74f : 0.53f);
+                Block(0f, -0.18f, 2.53f, 2.56f, height, hospital ? concrete : accent, slate);
+                Block(-1.38f, -0.50f, 0.66f, 2.03f, wings, accent, slate);
+                Block(1.38f, -0.42f, 0.68f, 1.91f, wings * 0.87f, hospital ? accent : concrete, slate);
+                b.AddBox(new Vector3(0f, height * 0.17f, 1.13f), new Vector3(1.18f, height * 0.29f, 0.07f),
+                    WindowGlass, slate, wallSurface: BuildingSurface.Glazing);
+                b.AddBox(new Vector3(0f, height * 0.34f, 1.43f), new Vector3(1.49f, 0.13f, 0.69f), accent, slate);
+                if (detailed)
+                {
+                    var sign = hospital ? new Color32(54, 154, 147, 3) : new Color32(220, 182, 86, 255);
+                    b.AddBox(new Vector3(0f, height * 0.43f, 1.15f), new Vector3(0.70f, 0.22f, 0.052f), sign, sign);
+                    AddPlanter(b, new Vector3(-1.45f, 0.09f, 1.50f), 0.39f);
+                    AddPlanter(b, new Vector3(1.45f, 0.09f, 1.50f), 0.39f);
+                    if (hospital)
+                    {
+                        b.AddFlatQuad(0.96f, 1.12f, 1.53f, 1.72f, 0.057f, accent);
+                        b.AddFlatQuad(1.20f, 1.22f, 1.29f, 1.62f, 0.06f, painted);
+                        b.AddFlatQuad(1.04f, 1.37f, 1.45f, 1.46f, 0.06f, painted);
+                    }
+                }
             }
 
-            void Block(float x, float z, float width, float depth, float top, Color32 wall)
+            float deckY = height + ServiceCatalog.HelipadDeckHeight;
+            b.AddBox(new Vector3(0f, height + ServiceCatalog.HelipadDeckHeight * 0.5f, 0f),
+                new Vector3(2.84f, ServiceCatalog.HelipadDeckHeight, 2.84f), slate, deck);
+            float paintY = deckY + 0.01f;
+            b.AddFlatQuad(-0.46f, -0.46f, -0.32f, 0.46f, paintY, painted);
+            b.AddFlatQuad(0.32f, -0.46f, 0.46f, 0.46f, paintY, painted);
+            b.AddFlatQuad(-0.32f, -0.07f, 0.32f, 0.07f, paintY, painted);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float edge = side * 1.23f;
+                b.AddFlatQuad(edge - 0.032f, -1.26f, edge + 0.032f, 1.26f, paintY, painted);
+                b.AddFlatQuad(-1.19f, edge - 0.032f, 1.19f, edge + 0.032f, paintY, painted);
+                if (detailed)
+                {
+                    var lamp = new Color32(235, 194, 88, 3);
+                    b.AddBox(new Vector3(edge, deckY + 0.023f, -1.32f), new Vector3(0.08f, 0.05f, 0.08f), lamp, lamp);
+                    b.AddBox(new Vector3(edge, deckY + 0.023f, 1.32f), new Vector3(0.08f, 0.05f, 0.08f), lamp, lamp);
+                }
+            }
+
+            void Block(float x, float z, float width, float depth, float top, Color32 wall, Color32 roof)
             {
                 const float baseY = 0.05f;
                 if (detailed)
                     AddWindowBlock(b, new Vector3(x, baseY, z), width, depth, top - baseY,
-                        Mathf.Max(2, Mathf.FloorToInt(top)), wall, slate);
+                        Mathf.Max(2, Mathf.FloorToInt(top * 0.73f)), wall, roof, BuildingSurface.Panel);
                 else
-                    b.AddSimpleBox(new Vector3(x, (top + baseY) * 0.5f, z),
-                        new Vector3(width, top - baseY, depth), wall, slate);
+                    b.AddSimpleBox(new Vector3(x, (top + baseY) * 0.5f, z), new Vector3(width, top - baseY, depth), wall, roof);
             }
         }
+
 
         private static void BuildCatalogModel(MeshBuilder b, int x, int z, CityCell cell, float height,
             ref CellRng palette, ref CellRng shape, ref CellRng detail)
@@ -563,11 +612,6 @@ namespace XCity
                     break;
                 case BuildingModel.Harbor:
                     BuildHarbor(b);
-                    break;
-                case BuildingModel.PoliceStation:
-                case BuildingModel.Hospital:
-                case BuildingModel.FireStation:
-                    BuildCivicService(b, cell.Model, height, CatalogVariant(x, z), ref palette, ref detail);
                     break;
                 case BuildingModel.PolicePost:
                 case BuildingModel.Clinic:
@@ -1561,8 +1605,13 @@ namespace XCity
             {
                 BuildingModel.PolicePost => new Color32(49, 80, 112, 255),
                 BuildingModel.Clinic => new Color32(62, 128, 126, 255),
-                _ => new Color32(155, 65, 54, 255)
+                _ => FireWallRed
             };
+            if (model == BuildingModel.FireStationSmall)
+            {
+                wall = FireWallRed;
+                slate = FireTrimRed;
+            }
             float wallTop = h * 0.78f;
             b.AddBox(new Vector3(0, 0.067f, 1.05f), new Vector3(2.6f, 0.054f, 1.3f), plaza, plaza);
             var mainFoot = new Vector3(0f, 0.04f, -0.45f);
@@ -1576,10 +1625,10 @@ namespace XCity
             AddCivicEntry(b, model == BuildingModel.FireStationSmall ? 0.45f * sx : 0f, 0.36f, 0.8f, accent);
             if (model == BuildingModel.Clinic)
             {
-                if (variant == 2)
-                    b.AddBox(new Vector3(-0.62f * sx, 1.10f, 0.40f), new Vector3(0.42f, 0.42f, 0.04f), ConcreteLight, accent);
-                else
-                    AddHospitalMark(b, new Vector3(0f, wallTop + 0.05f, -0.45f), 0.5f);
+                var sign = new Vector3(-0.62f * sx, 1.10f, 0.41f);
+                b.AddBox(sign, new Vector3(0.42f, 0.42f, 0.04f), accent, accent);
+                b.AddBox(sign + Vector3.forward * 0.025f, new Vector3(0.08f, 0.28f, 0.015f), ConcreteLight, ConcreteLight);
+                b.AddBox(sign + Vector3.forward * 0.028f, new Vector3(0.28f, 0.08f, 0.015f), ConcreteLight, ConcreteLight);
             }
             else if (model == BuildingModel.FireStationSmall)
             {
@@ -1605,135 +1654,6 @@ namespace XCity
                 AddSlopedAwning(b, new Vector3(0.55f * sx, 0.92f, 0.35f), 0.64f, 0.24f, 0.09f, accent, ConcreteLight);
         }
 
-        private static void BuildCivicService(MeshBuilder b, BuildingModel model, float h, int variant,
-            ref CellRng palette, ref CellRng detail)
-        {
-            float sx = variant == 1 ? -1f : 1f; // variant 1 mirrors the layout
-            var wall = variant == 2 ? new Color32(188, 176, 160, 255) : new Color32(202, 199, 186, 255);
-            var slate = new Color32(84, 98, 105, 255);
-            var plaza = new Color32(157, 159, 149, 255);
-            b.AddBox(new Vector3(0, 0.067f, 1.19f), new Vector3(3.38f, 0.054f, 1.13f), plaza, plaza);
-
-            switch (model)
-            {
-                case BuildingModel.PoliceStation:
-                {
-                    var navy = new Color32(49, 80, 112, 255);
-                    float roof = h * 0.80f;
-                    var blockFoot = new Vector3(-0.33f * sx, 0.04f, -0.57f);
-                    var blockSize = new Vector3(2.48f, roof, 1.83f);
-                    AddWindowBlock(b, blockFoot, 2.48f, 1.83f, roof,
-                        3, wall, slate);
-                    AddWindowBlock(b, new Vector3(1.13f * sx, 0.04f, -0.61f), 0.75f, 1.74f, h * 0.56f,
-                        2, navy, slate, BuildingSurface.Panel);
-                    AddCivicEntry(b, -0.21f * sx, 0.38f, 1.11f, navy);
-                    float x = -0.21f * sx;
-                    float y = 1.57f;
-                    const float z = 0.43f;
-                    var gold = new Color32(218, 191, 120, 255);
-                    b.AddBox(new Vector3(x, y, 0.40f), new Vector3(0.63f, 0.45f, 0.045f), navy, navy);
-                    b.AddQuad(new Vector3(x, y + 0.17f, z), new Vector3(x + 0.14f, y + 0.035f, z),
-                        new Vector3(x, y - 0.16f, z), new Vector3(x - 0.14f, y + 0.035f, z), Vector3.forward, gold);
-                    if (variant == 2)
-                    {
-                        // Communications mast and a rooftop plant room.
-                        b.AddBox(new Vector3(-1.10f, roof + 0.60f, -1.05f), new Vector3(0.07f, 1.20f, 0.07f), slate, slate);
-                        AddRoofPlant(b, new Vector3(-0.10f, roof + 0.04f, -0.75f), slate);
-                    }
-                    AddPlanter(b, new Vector3(1.24f * sx, 0.09f, 1.30f), 0.51f);
-                    AddWallAcUnit(b, blockFoot + Vector3.up * (roof * 0.5f), blockSize, variant == 1 ? 2 : 3, 0.25f, 0.95f, ConcreteLight);
-                    AddSolarPanel(b, new Vector3(0.25f * sx, roof + 0.04f, -0.30f), 0.70f, 0.46f, 0.15f);
-                    AddFlowerBox(b, new Vector3(-1.10f * sx, 0.15f, 1.28f), 0.54f, PickFlowerColor(ref palette));
-                    break;
-                }
-                case BuildingModel.Hospital:
-                {
-                    var teal = new Color32(62, 128, 126, 255);
-                    float roof = h * 0.80f + 0.04f;
-                    var mainFoot = new Vector3(0.48f * sx, 0.04f, -0.62f);
-                    var mainSize = new Vector3(1.96f, h * 0.80f, 1.81f);
-                    AddWindowBlock(b, mainFoot, 1.96f, 1.81f, h * 0.80f,
-                        4, wall, slate);
-                    AddWindowBlock(b, new Vector3(-1.04f * sx, 0.04f, -0.42f), 1.01f, 2.12f, h * 0.45f,
-                        2, teal, slate, BuildingSurface.Panel);
-                    AddCivicEntry(b, -1.04f * sx, 0.64f, 0.92f, teal);
-                    if (variant == 2)
-                    {
-                        // Rooftop helipad: round deck with an H.
-                        var pad = new Vector3(0.49f, roof, -0.60f);
-                        var paint = new Color32(223, 228, 216, 255);
-                        b.AddCylinder(pad, 0.80f, 0.80f, 0.10f, 16, slate, true, new Color32(64, 72, 76, 255));
-                        for (int side = -1; side <= 1; side += 2)
-                            b.AddBox(pad + new Vector3(side * 0.20f, 0.105f, 0f), new Vector3(0.08f, 0.01f, 0.62f), paint, paint);
-                        b.AddBox(pad + new Vector3(0f, 0.107f, 0f), new Vector3(0.40f, 0.01f, 0.08f), paint, paint);
-                    }
-                    else
-                    {
-                        b.AddBox(new Vector3(0.49f * sx, roof + 0.07f, -0.60f), new Vector3(1.56f, 0.14f, 1.52f), slate, slate);
-                        AddHospitalMark(b, new Vector3(0.49f * sx, roof + 0.151f, -0.60f), 0.74f);
-                    }
-                    AddPlanter(b, new Vector3(1.22f * sx, 0.09f, 1.28f), 0.52f);
-                    AddWallAcUnit(b, mainFoot + Vector3.up * (h * 0.40f), mainSize, variant == 1 ? 3 : 2, -0.18f, 1.15f, ConcreteLight);
-                    AddSolarPanel(b, new Vector3(-1.04f * sx, 0.04f + h * 0.45f, -0.45f), 0.68f, 0.46f, 0.15f);
-                    AddFlowerBox(b, new Vector3(-0.18f * sx, 0.15f, 1.28f), 0.52f, PickFlowerColor(ref palette));
-                    break;
-                }
-                case BuildingModel.FireStation:
-                {
-                    var red = variant == 2 ? new Color32(176, 92, 58, 255) : new Color32(155, 65, 54, 255);
-                    var garage = new Color32(72, 86, 88, 255);
-                    var size = new Vector3(2.77f, 1.72f, 1.97f);
-                    var center = new Vector3(-0.29f * sx, 0.90f, -0.54f);
-                    b.AddBox(center, size, red, slate, wallSurface: BuildingSurface.Masonry);
-                    if (variant == 2)
-                    {
-                        // Slim training tower instead of the side block.
-                        var tower = new Vector3(1.22f, h * 0.55f + 0.04f, -1.00f);
-                        b.AddBox(tower, new Vector3(0.48f, h * 1.10f, 0.48f), wall, slate,
-                            wallSurface: BuildingSurface.Masonry);
-                        for (int floor = 1; floor <= 3; floor++)
-                            b.AddBox(new Vector3(1.22f, 0.04f + h * 0.27f * floor, -0.755f),
-                                new Vector3(0.22f, 0.20f, 0.02f), WindowGlass, WindowGlass,
-                                wallSurface: BuildingSurface.Glazing);
-                    }
-                    else
-                        b.AddBox(new Vector3(1.17f * sx, h * 0.46f + 0.04f, -0.72f), new Vector3(0.69f, h * 0.92f, 1.39f),
-                            wall, slate, wallSurface: BuildingSurface.Masonry);
-                    for (int bay = 0; bay < 2; bay++)
-                    {
-                        float u = bay == 0 ? -0.68f : 0.66f;
-                        b.AddFacadeRect(center, size, 0, u - 0.53f, u + 0.53f, 0.12f, 1.30f, garage);
-                        b.AddBox(new Vector3(center.x + u, 1.17f, 0.48f), new Vector3(0.87f, 0.14f, 0.05f),
-                            WindowGlass, WindowGlass, wallSurface: BuildingSurface.Glazing);
-                        for (int bar = 1; bar <= 4; bar++)
-                            b.AddBox(new Vector3(center.x + u, 0.14f + bar * 0.19f, 0.48f),
-                                new Vector3(1.03f, 0.033f, 0.05f), slate, slate);
-                    }
-                    b.AddBox(new Vector3(-0.29f * sx, 1.55f, 0.58f), new Vector3(2.44f, 0.11f, 0.26f), red, wall);
-
-                    // Keep FireStation additions <= 22 tris (min baseline 154 tris)
-                    int fireRoll = detail.Range(0, 3);
-                    AddShopSignboard(b, center, size, 0, -0.58f, 0.58f, 1.38f, 1.54f,
-                        new Color32(224, 174, 50, 255), ConcreteLight);
-                    if (fireRoll == 0)
-                    {
-                        AddWallAcUnit(b, center, size, variant == 1 ? 2 : 3, -0.20f, 0.96f, ConcreteLight);
-                        AddSolarPanel(b, new Vector3(center.x - 0.50f, 1.76f, center.z), 0.72f, 0.46f, 0.16f);
-                    }
-                    else if (fireRoll == 1)
-                    {
-                        AddRooftopWaterTank(b, new Vector3(center.x - 0.45f, 1.76f, center.z - 0.25f), 0.82f);
-                    }
-                    else
-                    {
-                        AddFlowerBox(b, new Vector3(-1.22f * sx, 0.15f, 1.18f), 0.52f, PickFlowerColor(ref palette));
-                        AddSolarPanel(b, new Vector3(center.x - 0.50f, 1.76f, center.z), 0.72f, 0.46f, 0.16f);
-                    }
-                    break;
-                }
-            }
-        }
-
         private static void AddCivicEntry(MeshBuilder b, float x, float front, float width, Color32 color)
         {
             b.AddBox(new Vector3(x, 0.55f, front + 0.07f), new Vector3(width * 0.72f, 0.98f, 0.11f),
@@ -1744,16 +1664,6 @@ namespace XCity
                 ConcreteLight, ConcreteLight);
         }
 
-        private static void AddHospitalMark(MeshBuilder b, Vector3 center, float height)
-        {
-            var paint = new Color32(223, 228, 216, 255);
-            const float thickness = 0.085f;
-            for (int side = -1; side <= 1; side += 2)
-                b.AddBox(center + Vector3.right * (side * height * 0.27f),
-                    new Vector3(thickness, 0.008f, height), paint, paint);
-            b.AddBox(center + Vector3.up * 0.002f,
-                new Vector3(height * 0.54f, 0.008f, thickness), paint, paint);
-        }
         private static void AddWindowBlock(MeshBuilder b, Vector3 foot, float width, float depth, float height,
             int floors, Color32 wall, Color32 top, BuildingSurface facade = BuildingSurface.Masonry)
         {

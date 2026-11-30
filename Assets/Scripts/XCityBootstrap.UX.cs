@@ -358,12 +358,11 @@ namespace XCity
             _dirtyWater?.SetView(view);
         }
 
-        private void LateUpdateUX(float simDt)
+        private void LateUpdateUX()
         {
             _overlays?.Update();
             UpdateDistrictLabels();
             _dirtyWater?.Update();
-            _emergencies?.Update(simDt);
 
             _rciRefreshTimer += Time.unscaledDeltaTime;
             if (_rciRefreshTimer >= 1.2f)

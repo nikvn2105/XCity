@@ -146,5 +146,35 @@ namespace XCity.Tests
             Assert.Equal(1, roundTrip.GetBuildingLot(x, z).Depth);
             Assert.Equal(CellType.Residential, roundTrip.GetCell(x + 1, z).Type);
         }
+
+        [Fact]
+        public void FireDispatchChoosesTheNearestPoweredDistrictOrProvincialHelipad()
+        {
+            var (x, z) = FindLand(5, 26);
+            var city = new CitySimulation { Sandbox = true };
+            Assert.True(city.TryApplyBuild(Enumerable.Range(z, 26).Select(dz => (x, dz)), CellType.Road));
+            Assert.True(city.TrySetCell(x + 1, z, CellType.PowerPlant));
+            Assert.True(city.TrySetCell(x + 1, z + 3, CellType.CivicService, BuildingModel.FireStationSmall));
+            Assert.True(city.TrySetCell(x + 1, z + 5, CellType.CivicService, BuildingModel.Hospital));
+            Assert.True(city.TrySetCell(x + 1, z + 8, CellType.CivicService, BuildingModel.ProvincialPolice));
+            Assert.False(ServiceCatalog.HasHelipad(BuildingModel.FireStationSmall));
+            Assert.False(ServiceCatalog.HasHelipad(BuildingModel.PolicePost));
+            Assert.False(ServiceCatalog.HasHelipad(BuildingModel.Clinic));
+            Assert.True(ServiceCatalog.HasHelipad(BuildingModel.Hospital));
+            Assert.True(ServiceCatalog.HasHelipad(BuildingModel.ProvincialPolice));
+            Assert.Equal(-1, city.FindFireHelipad(x + 2, z + 4));
+
+            Assert.True(city.TrySetCell(x + 1, z + 13, CellType.CivicService, BuildingModel.FireStation));
+            Assert.True(city.TrySetCell(x + 1, z + 21, CellType.CivicService, BuildingModel.ProvincialFireStation));
+            int district = CitySimulation.CellIndex(x + 1, z + 13);
+            int provincial = CitySimulation.CellIndex(x + 1, z + 21);
+            Assert.Equal(district, city.FindFireHelipad(x + 2, z + 4));
+            Assert.Equal(provincial, city.FindFireHelipad(x + 2, z + 25));
+
+            Assert.True(city.TrySetCell(x, z + 19, CellType.Empty));
+            Assert.Equal(district, city.FindFireHelipad(x + 2, z + 25));
+            Assert.True(city.TrySetCell(x + 2, z + 14, CellType.Empty));
+            Assert.Equal(-1, city.FindFireHelipad(x + 2, z + 25));
+        }
     }
 }
