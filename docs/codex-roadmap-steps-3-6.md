@@ -29,8 +29,8 @@ Anh NiK đã chốt thứ tự. **Làm tuần tự**, mỗi bước là một ho
 
 ---
 
-## Bước 3: cao tốc mặt đất, lối vào từ ngoài map, nút giao hình thoi
-Chia làm 3 PR: **3a → 3b → 3c**.
+## Bước 3: cao tốc mặt đất, cao tốc trên cao, lối vào từ ngoài map, nút giao hình thoi
+Chia làm 4 PR, làm theo thứ tự **3a → 3a2 → 3b → 3c**. Cao tốc trên cao (3a2) phải xong trước 3b, để tuyến cao tốc từ cổng **đi qua được cả sông, hồ, biển**.
 
 ### 3a. Loại đường Cao tốc (`codex/highway-road`)
 - Thêm `RoadType.Highway` vào `RoadCatalog.cs`, cạnh `Street, Avenue, OneWay, Boulevard, Pedestrian`.
@@ -54,9 +54,20 @@ Chia làm 3 PR: **3a → 3b → 3c**.
   - lưu và tải lại; tải save cũ;
   - golden không đổi.
 
+### 3a2. Cao tốc trên cao (`codex/elevated-highway`)
+Nội dung giống mục **5a** ở dưới, nhưng làm ngay sau 3a. Tóm tắt:
+- 3 mức cao độ cố định;
+- dốc tính theo mức và bo mượt;
+- vượt được đường bộ, ray, **mặt nước** và đất trống;
+- trụ cầu tránh lòng đường và ray; **trên mặt nước, trụ đặt trong nước** với khoảng cách giữa hai trụ tối đa là hằng số;
+- bên dưới cầu vẫn xây đường và ray được.
+
 ### 3b. Lối vào từ ngoài map (`codex/map-connections`)
 - **Kết nối ngoài map** là ô đường nằm ở mép bản đồ, được đánh dấu là cổng. Hiện game **chưa có khái niệm này**.
-- **Map mới:** khi tạo map, sinh sẵn **một tuyến cao tốc** chạy từ mép này sang mép kia, tránh nước và dốc gắt.
+- **Map mới:** khi tạo map, sinh sẵn **một tuyến cao tốc** chạy từ mép này sang mép kia.
+  - Đi trên mặt đất khi có thể.
+  - Gặp **nước** (sông, hồ, biển) hoặc dốc gắt thì chuyển sang **đoạn trên cao** (3a2), có dốc lên và dốc xuống ở hai đầu.
+  - Ưu tiên tuyến ít đoạn trên cao nhất.
   - Tất định theo seed.
   - Hai đầu tuyến là cổng.
   - Người chơi không phá được ô cổng, nhưng phá được phần giữa (cảnh báo trước).
@@ -64,7 +75,8 @@ Chia làm 3 PR: **3a → 3b → 3c**.
 - Luồng xe coi cổng là điểm đi và điểm đến hợp lệ. **Chưa tính** hàng hóa hay dân từ ngoài map; phần đó ở bước 4.
 - **Test bắt buộc:**
   - map mới cùng seed sinh cùng tuyến;
-  - tuyến không đi qua nước;
+  - đoạn qua nước luôn là đoạn trên cao, không có ô cao tốc mặt đất nằm trên nước;
+  - map có sông chắn ngang (Continent) vẫn sinh được tuyến hoàn chỉnh từ cổng này sang cổng kia;
   - cổng không phá được;
   - save cũ không bị thêm cao tốc;
   - golden không đổi (golden dùng save hoặc map cũ).
@@ -105,9 +117,9 @@ Làm sau 3b. Nếu muốn xe đi đúng nhánh thì làm sau 3c.
 ---
 
 ## Bước 5: cao tốc trên cao và công cụ vẽ nhánh tự do
-Đây là bước **rủi ro nhất**. Chia làm 3 PR: **5a → 5b → 5c**. Dùng lại tối đa code cầu vượt (#83, #86: `CitySimulation.Overpasses.cs`, dốc cong liên tục, pháp tuyến mượt).
+Đây là bước **rủi ro nhất**. Còn 2 PR: **5b → 5c** (5a đã làm ở bước 3a2). Dùng lại tối đa code cầu vượt (#83, #86: `CitySimulation.Overpasses.cs`, dốc cong liên tục, pháp tuyến mượt).
 
-### 5a. Cao tốc trên cao (`codex/elevated-highway`)
+### 5a. Cao tốc trên cao (`codex/elevated-highway`): **đã chuyển lên làm ở bước 3a2**, đây là đặc tả đầy đủ
 - Cao tốc có **3 mức cao độ cố định**, ví dụ 1, 2, 3 tầng cầu vượt.
 - Game tự tính chiều dài dốc theo mức đã chọn, và bo mượt ở đầu dốc, chân dốc giống cầu vượt hiện tại.
 - Vượt được đường bộ, đường sắt, mặt nước và đất trống.
@@ -163,9 +175,9 @@ Chỉ làm **sau R1 và R2** trong `docs/codex-rail-upgrade.md` (ga xuyên ray v
 
 ## Thứ tự gộp gợi ý
 1. Bước 1 và 2 (song song).
-2. 3a → 3b → 3c.
+2. 3a → 3a2 (cao tốc trên cao) → 3b → 3c.
 3. Bước 4.
-4. 5a → 5b → 5c.
+4. 5b → 5c.
 5. R1 → R2 của đường sắt.
 6. Bước 6.
 
