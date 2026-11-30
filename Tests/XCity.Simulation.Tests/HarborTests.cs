@@ -182,6 +182,162 @@ namespace XCity.Tests
             Assert.Empty(old.FerryRoutes);
         }
 
+        [Fact]
+        public void PortYardsExpandBySharedEdgeAndKeepStockAndGateOnLoad()
+        {
+            var city = new CitySimulation { Sandbox = true };
+            var site = PlacePort(city, BuildingModel.CargoPort, acceptRoad: FlatCargoSite);
+            int port = CitySimulation.CellIndex(site.X, site.Z);
+            var first = RectAnchor(site.Road, site.Turns, 1, 0, 3);
+            var second = RectAnchor(site.Road, site.Turns, 1, 3, 3);
+            Assert.False(city.TryBuildPortYard(second.X, second.Z, port));
+            Assert.True(city.TryBuildPortYard(first.X, first.Z, port));
+            Assert.Equal((0, 0, 32), city.PortYardInventory(port));
+            Assert.True(city.TryBuildPortYard(second.X, second.Z, port));
+            Assert.False(city.TrySetCell(first.X + 1, first.Z + 1, CellType.Empty));
+            Assert.False(city.TrySetCell(site.X, site.Z, CellType.Empty));
+
+            var (gx, gz) = Inland(site.Road, site.Turns, 4, 1);
+            Assert.True(city.TrySetCell(gx, gz, CellType.Road));
+            Assert.True(city.TrySetCell(site.Road / CitySimulation.GridSize, site.Road % CitySimulation.GridSize, CellType.Empty));
+            Assert.Equal(CitySimulation.CellIndex(gx, gz), city.CargoPortRoad(port));
+            var snapshot = city.CreateSnapshot();
+            snapshot.portYardStock = new[] { new PortYardStock { port = port, imports = 32, exports = 1 } };
+            Assert.True(CitySimulation.TryRestore(snapshot, out var loaded));
+            Assert.Equal((32, 1, 64), loaded.PortYardInventory(port));
+            Assert.Equal(CitySimulation.CellIndex(gx, gz), loaded.CargoPortRoad(port));
+            Assert.False(loaded.TrySetCell(second.X, second.Z, CellType.Empty));
+            snapshot.portYardStock[0].imports = 64;
+            Assert.False(CitySimulation.TryRestore(snapshot, out _));
+        }
+
+        [Fact]
+        public void PortImportsCrossTheTwoRailYardsWhenRoadNetworksAreSeparate()
+        {
+            var city = new CitySimulation { Sandbox = true };
+            var site = PlacePort(city, BuildingModel.CargoPort, acceptRoad: FlatCargoSite);
+            int port = CitySimulation.CellIndex(site.X, site.Z);
+            var yard = RectAnchor(site.Road, site.Turns, 1, 0, 3);
+            Assert.True(city.TryBuildPortYard(yard.X, yard.Z, port));
+
+            (int X, int Z) At(int u, int v) => Inland(site.Road, site.Turns, u, v);
+            Assert.True(city.TryBuildRoad(Enumerable.Range(1, 7).Select(v => At(0, v)), RoadType.Street));
+            var exitRoad = At(10, 7);
+            Assert.True(city.TrySetCell(exitRoad.X, exitRoad.Z, CellType.Road));
+            var first = At(0, 9);
+            var last = At(10, 9);
+            Assert.True(city.TryBuildThroughRailStation(first.X, first.Z, freight: true));
+            Assert.True(city.TryBuildThroughRailStation(last.X, last.Z, freight: true));
+            int firstStation = CitySimulation.CellIndex(first.X, first.Z), lastStation = CitySimulation.CellIndex(last.X, last.Z);
+            foreach (var (offset, station) in new[] { (0, firstStation), (10, lastStation) })
+            {
+                var railYard = RectAnchor(site.Road, site.Turns, offset - 1, 10, 2);
+                Assert.True(city.TryBuildRailYard(railYard.X, railYard.Z, station));
+            }
+            Assert.True(city.TryBuildRail(Enumerable.Range(1, 9).Select(u => At(u, 9)).ToArray()));
+            Assert.True(city.TryCreateRailRoute(new[] { firstStation, lastStation }, freight: true));
+            int route = Assert.Single(city.RailRoutes).Id;
+            Assert.True(city.TryBuyRailTrain(firstStation, route, RailEngine.Standard, 2));
+
+            var store = At(10, 6);
+            var otherStore = At(11, 7);
+            var shops = new[] { CitySimulation.CellIndex(store.X, store.Z), CitySimulation.CellIndex(otherStore.X, otherStore.Z) };
+            var snapshot = city.CreateSnapshot();
+            var cells = new SortedDictionary<int, CityCell>();
+            for (int i = 0; i < snapshot.cells.Length; i++) cells.Add(snapshot.cellIndices[i], snapshot.cells[i]);
+            foreach (int shop in shops) cells.Add(shop, new CityCell { Type = CellType.Commercial, Level = 1, Height = 4f });
+            snapshot.cellIndices = cells.Keys.ToArray();
+            snapshot.cells = cells.Values.ToArray();
+            Assert.True(CitySimulation.TryRestore(snapshot, out var loaded));
+            Assert.Empty(loaded.RailShipments);
+            Assert.True(loaded.NeedsCargoDelivery(store.X, store.Z));
+
+            loaded.Tick();
+            Assert.Equal(2, loaded.GetHarborTrade(port).Imported);
+            Assert.Equal((2, 0, 32), loaded.PortYardInventory(port));
+            Assert.Equal(shops.OrderBy(shop => shop), loaded.RailShipments.Select(item => item.shop).OrderBy(shop => shop));
+            Assert.All(loaded.RailShipments, item =>
+            {
+                Assert.True(item.portOrigin);
+                Assert.Equal((port, firstStation, lastStation), (item.factory, item.origin, item.destination));
+            });
+
+            Assert.True(CitySimulation.TryRestore(loaded.CreateSnapshot(), out var reloaded, deferTraffic: true));
+            var shipments = reloaded.RailShipments.ToArray();
+            foreach (RailShipment item in shipments)
+            {
+                Assert.True(reloaded.StartPortRailPickup(item));
+                Assert.True(reloaded.StartPortRailPickup(item));
+                reloaded.RailTruckArrived(item);
+            }
+            Assert.Equal((0, 0, 32), reloaded.PortYardInventory(port));
+            Assert.Equal((2, 8), reloaded.RailYardInventory(firstStation));
+            reloaded.RailTrainDeparted(route, 0, 1, 8);
+            reloaded.RailTrainArrived(route, lastStation);
+            Assert.Equal((2, 8), reloaded.RailYardInventory(lastStation));
+            foreach (RailShipment item in shipments)
+            {
+                Assert.True(reloaded.StartRailPickup(item));
+                reloaded.RailTruckArrived(item);
+            }
+            Assert.Empty(reloaded.RailShipments);
+        }
+
+        [Fact]
+        public void ExportsWaitInTheYardAndEarnIncomeWhenShipped()
+        {
+            var city = new CitySimulation { Sandbox = true };
+            var site = PlacePort(city, BuildingModel.CargoPort, acceptRoad: FlatCargoSite);
+            int port = CitySimulation.CellIndex(site.X, site.Z);
+            var yard = RectAnchor(site.Road, site.Turns, 1, 0, 3);
+            Assert.True(city.TryBuildPortYard(yard.X, yard.Z, port));
+
+            var maker = Inland(site.Road, site.Turns, 0, 1);
+            var snapshot = city.CreateSnapshot();
+            var cells = new SortedDictionary<int, CityCell>();
+            for (int i = 0; i < snapshot.cells.Length; i++) cells.Add(snapshot.cellIndices[i], snapshot.cells[i]);
+            cells.Add(CitySimulation.CellIndex(maker.X, maker.Z), new CityCell { Type = CellType.Industrial, Level = 1, Height = 4f });
+            snapshot.cellIndices = cells.Keys.ToArray();
+            snapshot.cells = cells.Values.ToArray();
+            snapshot.portYardStock = new[] { new PortYardStock { port = port, exports = 32 } };
+            Assert.True(CitySimulation.TryRestore(snapshot, out var loaded));
+            Assert.True(loaded.CannotShipCargo(maker.X, maker.Z));
+            Assert.Equal(0, loaded.CargoExports);
+
+            loaded.Tick();
+            Assert.Equal((0, 8, 32), loaded.PortYardInventory(port));
+            Assert.Equal(24, loaded.CargoExports);
+            loaded.Tick();
+            Assert.Equal((0, 1, 32), loaded.PortYardInventory(port));
+            Assert.Equal(8, loaded.CargoExports);
+        }
+
+        private static bool FlatCargoSite(int rx, int rz, int dx, int dz)
+        {
+            float y = WorldTerrain.SurfaceY(rx, rz);
+            for (int u = -2; u <= 12; u++)
+            for (int v = 0; v <= 12; v++)
+            {
+                int x = rx + dz * u - dx * v, z = rz - dx * u - dz * v;
+                if (!CitySimulation.IsInBounds(x, z) || !WorldTerrain.IsLand(x, z) || WorldTerrain.IsSlope(x, z) ||
+                    WorldTerrain.SurfaceY(x, z) != y) return false;
+            }
+            return true;
+        }
+
+        private static (int X, int Z) Inland(int road, int turns, int u, int v)
+        {
+            var (dx, dz) = CitySimulation.PortFacing(turns);
+            return (road / CitySimulation.GridSize + dz * u - dx * v, road % CitySimulation.GridSize - dx * u - dz * v);
+        }
+
+        private static (int X, int Z) RectAnchor(int road, int turns, int u, int v, int size)
+        {
+            var a = Inland(road, turns, u, v);
+            var b = Inland(road, turns, u + size - 1, v + size - 1);
+            return (Math.Min(a.X, b.X), Math.Min(a.Z, b.Z));
+        }
+
         private static (int X, int Z, int Road, int Turns) PlacePort(CitySimulation city, BuildingModel model,
             bool mustFitSuper = false, (int X, int Z)? near = null, Func<int, int, int, int, bool> acceptRoad = null)
         {

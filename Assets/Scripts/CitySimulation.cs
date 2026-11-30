@@ -18,7 +18,8 @@ namespace XCity
         RailPlatform,
         FarmField,
         Sidewalk,
-        RailYard
+        RailYard,
+        PortYard
     }
 
     public enum BuildingModel
@@ -241,6 +242,7 @@ namespace XCity
         public byte RailStationLayout;
         public RailCurveSpan RailCurve;
         public int RailStationOwner, RailYardAnchor;
+        public int PortOwner, PortYardAnchor;
         public byte LotWidth, LotDepth, LotTurns;
         public int SchoolWingOrigin;
         public byte SchoolFront;
@@ -288,6 +290,7 @@ namespace XCity
         public RailShipment[] railShipments;
         public FerryRouteData[] ferryRoutes;
         public SavedHarborManifest[] harborManifests;
+        public PortYardStock[] portYardStock;
         public int nextRailRouteId;
         public int[] trafficLights;
         public SavedRoadEdit[] roadEdits, signalSplits;
@@ -338,7 +341,7 @@ namespace XCity
         internal const float PowerPlantHeight = 3.2f;
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
-        internal const int CurrentSchemaVersion = RailStockSchemaVersion;
+        internal const int CurrentSchemaVersion = PortYardSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -447,6 +450,7 @@ namespace XCity
                 TrackRailYard(index, previous, current);
                 _railDirty = true;
             }
+            if (type == CellType.PortYard || previous.Type == CellType.PortYard) TrackPortYard(index, previous, current);
             if (type == CellType.Empty || current.IsBuildingPart) _occupied.Remove(index);
             else _occupied.Add(index);
             TrackFarm(index, previous, current);
@@ -643,7 +647,7 @@ namespace XCity
             if (_undoSteps.Count == 0) return false;
 
             UndoStep step = _undoSteps[_undoSteps.Count - 1];
-            if ((IsBankrupt && step.DistrictTiles == null) || !CanUndoRailLogistics(step) ||
+            if ((IsBankrupt && step.DistrictTiles == null) || !CanUndoRailLogistics(step) || !CanUndoPortYards(step) ||
                 step.RailPurchase != null && HasRailShipments(step.RailPurchase.Id)) return false;
             _undoSteps.RemoveAt(_undoSteps.Count - 1);
             if (step.MetroRoute != null) return UndoMetroRoute(step);
@@ -711,6 +715,14 @@ namespace XCity
             CityCell cell = _cells[x, z];
             if (cell.OverpassAxis != RoadConnections.None || cell.AvenueOverpassStep != 0) return false;
             if (cell.Type is CellType.Rail or CellType.Sidewalk && type != CellType.Empty) return false;
+            if (cell.Type == CellType.PortYard)
+            {
+                int anchor = cell.PortYardAnchor - 1;
+                if (type != CellType.Empty || !CanRemovePortYard(cell.PortOwner - 1, anchor)) return false;
+                bridgeGroup = PortYardDemolitionOffset + anchor;
+                cost = AffordableDemolition(PortYardSize * PortYardSize, budget);
+                return true;
+            }
             if (cell.Type == CellType.RailYard)
             {
                 int anchor = cell.RailYardAnchor - 1;
@@ -750,6 +762,7 @@ namespace XCity
                 BuildingLot lot = GetBuildingLot(x, z);
                 bridgeGroup = BuildingAnchorIndex(x, z);
                 CityCell anchor = _cells[bridgeGroup / GridSize, bridgeGroup % GridSize];
+                if (anchor.Model == BuildingModel.CargoPort && HasPortYards(bridgeGroup)) return false;
                 int tiles = lot.Width * lot.Depth;
                 if (anchor.HasSchoolWing)
                 {
@@ -814,6 +827,7 @@ namespace XCity
             RoadConnections exit = RoadConnections.None, RoadConnections pedestrianTwin = RoadConnections.None, byte style = 0)
         {
             if (!TryQuoteCell(x, z, type, model, out int cost, out int bridgeGroup, roadType: roadType, exit: exit)) return false;
+            if (bridgeGroup >= PortYardDemolitionOffset) return RemovePortYard(bridgeGroup - PortYardDemolitionOffset, cost, changed);
             if (bridgeGroup >= RailYardDemolitionOffset) return RemoveRailYard(bridgeGroup - RailYardDemolitionOffset, cost, changed);
             if (bridgeGroup >= StationDemolitionOffset) return RemoveRailStation(bridgeGroup - StationDemolitionOffset, cost, changed);
             if (bridgeGroup >= 0)
@@ -1124,6 +1138,7 @@ namespace XCity
             WriteRailLogistics(snapshot);
             WriteFerryRoutes(snapshot);
             WriteHarborManifests(snapshot);
+            WritePortStocks(snapshot);
             WriteTrafficLights(snapshot);
             WriteRoadEdits(snapshot);
             WriteDistricts(snapshot);
@@ -1239,7 +1254,7 @@ namespace XCity
                 restored.RestoreRoadSegments(snapshot);
                 if (!restored.RestoreBusRoutes(snapshot)) return false;
                 if (!restored.RestoreMetroRoutes(snapshot)) return false;
-                if (!restored.RestoreRailRoutes(snapshot) || !restored.RestoreRailLogistics(snapshot) || !restored.RestoreFerryRoutes(snapshot) ||
+                if (!restored.RestoreRailRoutes(snapshot) || !restored.RestorePortStocks(snapshot) || !restored.RestoreRailLogistics(snapshot) || !restored.RestoreFerryRoutes(snapshot) ||
                     !restored.RestoreHarborManifests(snapshot)) return false;
                 if (snapshot.schemaVersion >= RailStationSchemaVersion && !restored.ValidateRailStationFootprints()) return false;
                 if (!restored.RestoreTrafficLights(snapshot)) return false;
@@ -1285,6 +1300,15 @@ namespace XCity
                 cell.RailStationFacing == RoadConnections.None)) return false;
             if (!cell.RailCurve.IsDefault && (version < ThroughRailSchemaVersion || cell.Type != CellType.Rail ||
                 !cell.RailCurve.IsValid(cell.RailLinks))) return false;
+            if (cell.Type == CellType.PortYard)
+                return version >= PortYardSchemaVersion && cell.Model == BuildingModel.Default && cell.Level == 0 &&
+                    cell.Height == 0f && !cell.IsBridge && cell.RoadType == RoadType.Street && !cell.HasSchoolWing &&
+                    cell.OneWayExit == RoadConnections.None && cell.PedestrianTwin == RoadConnections.None &&
+                    cell.RailLinks == RoadConnections.None && cell.RailStationFacing == RoadConnections.None &&
+                    cell.RailStationOwner == 0 && cell.RailYardAnchor == 0 &&
+                    cell.PortOwner > 0 && cell.PortOwner <= GridSize * GridSize &&
+                    cell.PortYardAnchor > 0 && cell.PortYardAnchor <= GridSize * GridSize;
+            if (cell.PortOwner != 0 || cell.PortYardAnchor != 0) return false;
             if (cell.Type == CellType.RailYard)
                 return version >= RailLogisticsSchemaVersion && cell.Model == BuildingModel.Default && cell.Level == 0 &&
                     cell.Height == 0f && !cell.IsBridge && cell.RoadType == RoadType.Street &&

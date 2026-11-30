@@ -404,8 +404,8 @@ namespace XCity
                         if (emitScenery && cell.RoadType == RoadType.Boulevard && _city.BusBaySide(x, z) == RoadConnections.None)
                             AddBoulevardTrees(center, x, z);
                     }
-                    else if (cell.Type == CellType.RailYard)
-                        AddRailYardTile(_surface, center, cell, x, z);
+                    else if (cell.Type is CellType.RailYard or CellType.PortYard)
+                        AddContainerYardTile(_surface, center, cell, x, z);
                     else if (cell.Type == CellType.Rail)
                         AddRailTile(_surface, center, cell.RailLinks, cell.RailCurve, surface, full);
                     else if (_city.ThroughStationTrack(x, z) is var stationTrack && stationTrack != RoadConnections.None)
@@ -508,11 +508,11 @@ namespace XCity
                         continue;
                     }
                     var stationTrack = _city.ThroughStationTrack(x, z);
-                    if (cell.Type == CellType.RailYard)
+                    if (cell.Type is CellType.RailYard or CellType.PortYard)
                     {
                         target.SetFrame(Vector3.zero, 0);
                         FlushSpan();
-                        AddRailYardTile(target, groundCenter, cell, x, z);
+                        AddContainerYardTile(target, groundCenter, cell, x, z);
                         target.SetFrame(Vector3.zero, 0);
                         continue;
                     }

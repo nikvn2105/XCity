@@ -724,6 +724,13 @@ namespace XCity
         };
         internal const string RailYard = "Bãi container";
         internal const string RailYardHint = "Bãi 2×2 cần chung cạnh với ga hàng hoặc bãi đã nối với ga.";
+        internal const string PortYard = "Bãi container cảng";
+        internal const string PortYardHint = "Bãi 3×3 chứa 32 container. Đặt chung cạnh với cảng hàng hoặc bãi đã nối cảng.";
+        internal const string ChangeYardOwner = "Đổi nơi quản lý";
+        internal static string ContainerYardOwner(bool port, int x, int z, int selected, int count) =>
+            $"{(port ? "Cảng" : "Ga")} quản lý: ({x}, {z}) · {selected}/{count}";
+        internal static string PortStock((int Imports, int Exports, int Capacity) stock) =>
+            $"Kho {stock.Imports + stock.Exports}/{stock.Capacity} · Chờ giao {stock.Imports} · Chờ xuất {stock.Exports}";
         internal const string RailCurveFailed = "Cua ray quá gắt hoặc bị chắn. Kéo dài đoạn cong để đổi hướng.";
         public const string PassengerTrain = "Tuyến tàu khách";
         public const string FreightTrain = "Tuyến tàu hàng";

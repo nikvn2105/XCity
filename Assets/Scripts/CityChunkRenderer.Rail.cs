@@ -68,7 +68,7 @@ namespace XCity
         private static readonly Color32 Sleeper = new Color32(92, 69, 60, 255);
         private static readonly Color32 RailSteel = new Color32(189, 192, 202, 255);
 
-        private void AddRailYardTile(MeshBuilder mesh, Vector3 center, CityCell tile, int x, int z)
+        private void AddContainerYardTile(MeshBuilder mesh, Vector3 center, CityCell tile, int x, int z)
         {
             float half = _cellSize * .5f;
             var floor = new Color32(111, 116, 115, 255);
@@ -77,15 +77,18 @@ namespace XCity
             mesh.SetFrame(center, 0);
             mesh.AddFlatQuad(-half, -half, half, half, .025f, floor);
             mesh.AddFlatQuad(-.45f, -.45f, .45f, .45f, .039f, driveway);
-            int station = tile.RailStationOwner - 1;
+            bool atPort = tile.Type == CellType.PortYard;
             for (int side = 0; side < 4; side++)
             {
                 var (dx, dz) = RoadGraph.Offset((RoadConnections)(1 << side));
                 int tx = x + dx, tz = z + dz;
                 if (!CitySimulation.IsInBounds(tx, tz)) continue;
                 CityCell neighbor = _city.GetCell(tx, tz);
-                bool loadingDock = _city.ResolveRailStation(CitySimulation.CellIndex(tx, tz)) == station;
-                bool connected = neighbor.Type == CellType.RailYard && neighbor.RailStationOwner == tile.RailStationOwner ||
+                bool loadingDock = atPort ? _city.BuildingAnchorIndex(tx, tz) == tile.PortOwner - 1 :
+                    _city.ResolveRailStation(CitySimulation.CellIndex(tx, tz)) == tile.RailStationOwner - 1;
+                bool sameYard = neighbor.Type == tile.Type && (atPort ? neighbor.PortOwner == tile.PortOwner :
+                    neighbor.RailStationOwner == tile.RailStationOwner);
+                bool connected = sameYard ||
                     loadingDock ||
                     ((int)_city.Roads.GetAccess(x, z) & (1 << side)) != 0;
                 if (connected)
@@ -112,9 +115,9 @@ namespace XCity
                         bx + (dx == 0 ? half : .035f), bz + (dz == 0 ? half : .035f), .038f, marking);
                 }
             }
-            int count = _city.YardTileContainers(x, z, tile);
+            int count = atPort ? _city.PortYardTileContainers(x, z, tile) : _city.YardTileContainers(x, z, tile);
             for (int i = 0; i < count; i++)
-                IndustrialMeshFactory.AddIsoContainer(mesh, new Vector3(i == 0 ? -.88f : .88f, .32f, 0f), 1.36f, 1,
+                IndustrialMeshFactory.AddIsoContainer(mesh, new Vector3((i & 1) == 0 ? -.88f : .88f, .32f + .56f * (i / 2), 0f), 1.36f, 1,
                     (x + z + i & 1) == 0 ? new Color32(175, 76, 60, 255) : new Color32(56, 114, 151, 255));
         }
 
