@@ -255,7 +255,7 @@ namespace XCity
                     Conflicts(other.Vehicle)) return true;
             if (_streetEffectsVisible)
                 foreach (var other in _vehicles)
-                    if (Conflicts(other) && other.T < .6f) return true;
+                    if (other.Emergency?.Visible != false && Conflicts(other) && other.T < .6f) return true;
             return false;
 
             bool Conflicts(Vehicle other) => other.Cell == cell &&

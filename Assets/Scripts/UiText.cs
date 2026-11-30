@@ -105,6 +105,16 @@ namespace XCity
         internal const string NeighborhoodFireStation = "Trạm cứu hỏa khu phố";
         internal const string DistrictFireStation = "Trạm cứu hỏa quận";
         internal const string ProvincialFireStation = "Trụ sở cảnh sát PCCC tỉnh";
+        internal const string FireDispatching = "🔥 Có đám cháy · Đang điều lực lượng cứu hỏa";
+        internal const string FireNeedsStation = "🔥 Có đám cháy · Hãy xây thêm Trạm cứu hỏa";
+        internal const string EmergencyStopped = "Đã dừng trên đường";
+        internal const string EmergencyAtBase = "Đã về đơn vị";
+        internal const string EmergencyAtScene = "Đã tới hiện trường";
+        internal const string EmergencyResponding = "Đang tới hiện trường";
+        internal const string EmergencyReturning = "Đang về đơn vị";
+        internal const string EmergencyPatrol = "Đang tuần tra";
+        internal const string EmergencyWaiting = "Đang chờ thông đường";
+        internal const string EmergencyTransportPatient = "Đang chở bệnh nhân";
         internal const string FireRespondersOnScene = "🔥 Đang dập lửa · Lực lượng cứu hỏa đã tiếp cận";
         internal const string HeliFireRescue = "Trực thăng cứu hỏa";
         internal static string SchoolUpkeep(int upkeep) => $"Phí duy trì ${upkeep:N0}";

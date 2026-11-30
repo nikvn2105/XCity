@@ -101,6 +101,8 @@ namespace XCity
                 ("ferry-terminal", Vector3.zero, 27f, 50f, 0f),
                 ("marina", Vector3.zero, 23f, 55f, 0f),
                 ("vessel-showcase", Vector3.zero, 68f, 44f, 22f),
+                ("emergency-two-fire-trucks", Vector3.zero, 22f, 57f, 192f),
+                ("emergency-ambulance-transport", Vector3.zero, 29f, 58f, 192f),
                 ("driver-view", new Vector3(50f, 0.8f, 38f), 13.5f, 20f, 0f),
                 ("driver-view-left", new Vector3(50f, 0.8f, 38f), 13.5f, 20f, 0f),
                 ("driver-view-right", new Vector3(50f, 0.8f, 38f), 13.5f, 20f, 0f),
@@ -178,6 +180,17 @@ namespace XCity
                         shot.Target = site.Target;
                         shot.Yaw = site.Yaw;
                     }
+                    bool emergencyShot = shot.Name is "emergency-two-fire-trucks" or "emergency-ambulance-transport";
+                    if (emergencyShot)
+                    {
+                        try { shot.Target = StageEmergencyPreview(shot.Name == "emergency-two-fire-trucks"); }
+                        catch (InvalidOperationException error)
+                        {
+                            Debug.LogException(error);
+                            Application.Quit(1);
+                            yield break;
+                        }
+                    }
                     _weatherPreview = shot.Name switch
                     {
                         "weather-rain-night" => WeatherKind.Rain,
@@ -193,9 +206,10 @@ namespace XCity
                     _camYaw = shot.Yaw;
                     UpdateCameraTransform();
                     bool farmShot = shot.Name == "farm-delivery";
-                    if (farmShot)
+                    if (farmShot || emergencyShot)
                         _construction.Update(4f, draw: false, LocalView);
                     RefreshSceneDetail(int.MaxValue);
+                    if (emergencyShot) _buildingRenderer.RebuildDirtyChunks(int.MaxValue);
                     SyncWeatherAndClock();
                     if (!farmShot && _chunkScheduler.ShowEffects && !LocalView.SameAnchor(lastPrewarmed))
                     {
@@ -203,6 +217,12 @@ namespace XCity
                         _vehicles?.Prewarm(8f);
                         _watercraft?.Prewarm(5f);
                         _citizens?.Prewarm(6f);
+                    }
+                    if (emergencyShot)
+                    {
+                        _vehicles.SetVisible(true);
+                        _emergencies.SetVisible(true);
+                        _vehicles.Update(0f);
                     }
                     if (shot.Name == "cargo-port") _watercraft.PreviewDockedCargo(cargoPort.Anchor); 
                     if (shot.Name == "vessel-showcase")
@@ -277,6 +297,12 @@ namespace XCity
                     File.WriteAllBytes(path, shotTexture.EncodeToPNG());
                     Debug.Log($"XCITY_PREVIEW_SHOT {path}");
                     _vehicles.ClearPreviewFreightTruck();
+                    if (shot.Name == "emergency-ambulance-transport")
+                    {
+                        _emergencies.Dispatch.Update(20f, patrol: false);
+                        _emergencies.Dispatch.Update(2f, patrol: false);
+                        _vehicles.Update(0f);
+                    }
                 }
             }
             finally
@@ -294,6 +320,91 @@ namespace XCity
             Debug.Log("XCITY_PREVIEW_DONE");
             Application.Quit();
             yield break;
+        }
+
+        private Vector2Int? _emergencyPreviewStreet;
+
+        private Vector3 StageEmergencyPreview(bool fire)
+        {
+            var dispatch = _emergencies.Dispatch;
+            Vector2Int street = _emergencyPreviewStreet ??= BuildEmergencyPreviewStreet();
+            int x = street.x, z = street.y;
+            if (fire)
+            {
+                var site = new Vector2Int(x + 6, z + 1);
+                if (_city.GetCell(site.x, site.y).Level == 0)
+                    throw new InvalidOperationException("The emergency preview needs a developed workshop.");
+                _emergencies.PreviewFire(site);
+                for (int frame = 0; frame < 240; frame++)
+                {
+                    dispatch.Update(.10f, patrol: false);
+                    int responders = 0;
+                    for (int i = 0; i < dispatch.Active.Count; i++)
+                        if (dispatch.Active[i].Kind == EmergencyKind.Fire &&
+                            dispatch.Active[i].State == EmergencyTripState.OnScene) responders++;
+                    if (responders != 2) continue;
+                    _emergencies.RenderPreviewFire();
+                    Debug.Log("XCITY_EMERGENCY_PREVIEW two fire trucks at the industrial fire");
+                    return Center(x + 6, z + .5f);
+                }
+            }
+            else
+            {
+                _emergencies.ClearPreviewFire();
+                int origin = CitySimulation.CellIndex(x + 11, z + 1);
+                dispatch.Report(EmergencyKind.Medical, origin);
+                for (int frame = 0; frame < 400; frame++)
+                {
+                    dispatch.Update(.10f, patrol: false);
+                    for (int i = 0; i < dispatch.Active.Count; i++)
+                    {
+                        var unit = dispatch.Active[i];
+                        if (unit.Kind != EmergencyKind.Medical || !unit.CarryingPatient || unit.InBay ||
+                            unit.Home.Site != CitySimulation.CellIndex(x + 3, z - 1) ||
+                            unit.Road / GridSize > x + 6) continue;
+                        Debug.Log("XCITY_EMERGENCY_PREVIEW ambulance returning to clinic with patient");
+                        return Center(x + 4.5f, z - .4f);
+                    }
+                }
+            }
+            throw new InvalidOperationException("Emergency dispatch did not reach the preview checkpoint.");
+
+            Vector3 Center(float tx, float tz) => new Vector3((tx - CitySimulation.LegacyOffset + .5f) * CellSize,
+                WorldTerrain.SurfaceY((int)tx, (int)tz), (tz - CitySimulation.LegacyOffset + .5f) * CellSize);
+        }
+
+        private Vector2Int BuildEmergencyPreviewStreet()
+        {
+            int offset = CitySimulation.LegacyOffset;
+            for (int x = offset; x < offset + 130; x++)
+            for (int z = offset + 28; z < offset + 130; z++)
+            {
+                bool clear = true;
+                for (int dx = -1; dx <= 13 && clear; dx++)
+                for (int dz = -2; dz <= 2 && clear; dz++)
+                    clear = _city.GetCell(x + dx, z + dz).Type == CellType.Empty &&
+                        CitySimulation.IsBuildable(x + dx, z + dz, CellType.Residential) &&
+                        !WorldTerrain.IsSlope(x + dx, z + dz);
+                if (!clear) continue;
+
+                bool sandbox = _city.Sandbox;
+                _city.Sandbox = true;
+                try
+                {
+                    var street = new List<(int X, int Z)>();
+                    for (int dx = 0; dx <= 12; dx++) street.Add((x + dx, z));
+                    if (!_city.TryBuildRoad(street, RoadType.Street) ||
+                        !_city.TrySetCell(x + 2, z - 1, CellType.CivicService, BuildingModel.FireStationSmall) ||
+                        !_city.TrySetCell(x + 9, z - 1, CellType.CivicService, BuildingModel.FireStationSmall) ||
+                        !_city.TryBuildLot(x + 6, z + 1, CellType.Industrial, BuildingModel.Default, new BuildingFootprint(2, 2)) ||
+                        !_city.TrySetCell(x + 3, z - 1, CellType.CivicService, BuildingModel.Clinic) ||
+                        !_city.TryBuildLot(x + 11, z + 1, CellType.Residential, BuildingModel.Default, new BuildingFootprint(2, 2)))
+                        throw new InvalidOperationException("Cannot build the emergency preview street.");
+                    return new Vector2Int(x, z);
+                }
+                finally { _city.Sandbox = sandbox; }
+            }
+            throw new InvalidOperationException("No empty site for the emergency preview street.");
         }
 
         private Vector3 BuildRailNetworkPreview()

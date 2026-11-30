@@ -28,7 +28,6 @@ namespace XCity
         public DriverCabinKind DriverCabin;
         public VehicleCategory Category;
         public string DisplayName;
-        public bool IsFireTruck;
         public bool IsTwoWheeler;
         public bool CanPark;
         public bool HasTrailer;
@@ -141,21 +140,6 @@ namespace XCity
             foreach (var template in _cargoTrucks)
                 if (template.DriverCabin == kind) return template;
             return null;
-        }
-
-        private static VehicleTemplate[] _emergencyFleet;
-
-        internal static VehicleTemplate PickEmergency(System.Random rng)
-        {
-            EnsureBuilt();
-            if (_emergencyFleet == null)
-            {
-                var templates = new List<VehicleTemplate>();
-                foreach (var entry in _pool)
-                    if (entry.Template.HasEmergencyLights) templates.Add(entry.Template);
-                _emergencyFleet = templates.ToArray();
-            }
-            return _emergencyFleet[rng.Next(_emergencyFleet.Length)];
         }
 
         internal static VehicleTemplate PickOrdinary(System.Random rng, VehicleCategory district)
@@ -1053,7 +1037,6 @@ namespace XCity
                 DriverEye = driverEye,
                 DriverCabin = driverCabin,
                 Category = category,
-                IsFireTruck = hasEmergencyLights && strobeLeft.r > 200 && length > 2.4f,
                 DisplayName = ResolveDisplayName(category, length, isTwoWheeler, hasTrailer, hasEmergencyLights, strobeLeft),
                 IsTwoWheeler = isTwoWheeler,
                 HasTrailer = hasTrailer,

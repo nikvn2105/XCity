@@ -9,6 +9,7 @@
   <ItemGroup>
     <Compile Include="../../Assets/Scripts/CitySimulation.FreightMissions.cs" Link="Simulation/CitySimulation.FreightMissions.cs" />
     <Compile Include="../../Assets/Scripts/FreightMissionQueue.cs" Link="Simulation/FreightMissionQueue.cs" />
+    <Compile Include="../../Assets/Scripts/EmergencyDispatch.cs" Link="Display/EmergencyDispatch.cs" />
     <Compile Include="../../Assets/Scripts/PortCargoTransfer.cs" Link="Display/PortCargoTransfer.cs" />
     <Compile Include="../../Assets/Scripts/FarmHarvestProgress.cs" Link="Display/FarmHarvestProgress.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.FarmDeliveries.cs" Link="Simulation/CitySimulation.FarmDeliveries.cs" />
