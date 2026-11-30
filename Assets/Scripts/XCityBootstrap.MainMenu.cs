@@ -50,7 +50,8 @@ namespace XCity
 
         private CitySimulation OpenStartupCity()
         {
-            if (_previewOutput != null) return XCityPreviewCity.Create();
+            // The screenshot city funds every fixture and several simulation ticks.
+            if (_previewOutput != null) return XCityPreviewCity.Create(startingMoney: 250000);
             SaveSession session = _nextSaveSession;
             _nextSaveSession = null;
             if (session != null)

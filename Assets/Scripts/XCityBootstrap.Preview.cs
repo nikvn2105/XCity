@@ -49,7 +49,14 @@ namespace XCity
             Vector3[] parks = BuildCustomParkPreview();
             Vector3 farms = BuildFarmPreview();
             Vector3 produce = BuildFarmDeliveryPreview(out int warehouse, out int market);
-            Vector3 sidewalks = BuildSidewalkPreview();
+            Vector3 sidewalks;
+            try { sidewalks = BuildSidewalkPreview(); }
+            catch (Exception error)
+            {
+                Debug.LogException(error);
+                Application.Quit(1);
+                yield break;
+            }
             var shots = new (string Name, Vector3 Target, float Distance, float Pitch, float Yaw)[]
             {
                 ("catalog", new Vector3(38f, 0f, 34f), 29f, 48f, 180f),
@@ -366,7 +373,7 @@ namespace XCity
                 var road = new (int X, int Z)[width];
                 for (int i = 0; i < width; i++) road[i] = (x + i, street);
                 if (!_city.TryBuildRoad(road, RoadType.Street))
-                    throw new InvalidOperationException("Cannot build the sidewalk preview road.");
+                    throw new InvalidOperationException($"Cannot build the sidewalk preview road (cash: {_city.Money}).");
 
                 _camTarget = new Vector3((x + 5.5f) * CellSize, WorldTerrain.SurfaceY(x, z), (street + .5f) * CellSize);
                 _camPitch = 72f;
@@ -378,7 +385,7 @@ namespace XCity
                 int cash = _city.Money;
                 Drag(x + 1, x + 5, street + 1);
                 if (!_sidewalkConfirm.interactable || _sidewalkTiles.Count != 5 || _city.Money != cash)
-                    throw new InvalidOperationException("Manual sidewalk preview did not select five cells.");
+                    throw new InvalidOperationException($"Manual sidewalk preview selected {_sidewalkTiles.Count}/5 cells. {_sidewalkHint?.text}");
                 _sidewalkConfirm.onClick.Invoke();
                 if (_city.GetCell(x + 5, street + 1).Type != CellType.Sidewalk ||
                     _city.Money != cash - 5 * CitySimulation.SidewalkCost)
