@@ -40,6 +40,15 @@ Chia làm 4 PR, làm theo thứ tự **3a → 3a2 → 3b → 3c**. Cao tốc tr�
   - làn khẩn cấp cũng là **làn tăng tốc và giảm tốc** ở đoạn gần lối ra vào;
   - xe thường không chạy trên làn khẩn cấp, trừ đoạn nhập và tách làn.
 - Dùng lại cách đại lộ 2 ô ghép cặp (`RoadCatalog.IsPaired`, `TryBuildWideRoad`), mở rộng cho 3 ô. Đọc `CitySimulation.Avenues.cs` trước khi làm.
+- **Cao tốc phải cong được** (Anh NiK yêu cầu):
+  - dùng công cụ đường cong 3 chạm có sẵn (`RoadSegment`, `CitySimulation.RoadSegments.cs`, `CurvedRoadMotion.cs`);
+  - **lưu ý:** công cụ cong hiện chỉ hỗ trợ đường **1 ô** ("Paired road types use a single tile width in the curve tool"), nên phải mở rộng cho dải 3 ô;
+  - **bán kính cong tối thiểu** (gợi ý ≥ 8 ô tính ở tim đường) đặt thành hằng số; cong gắt hơn thì xem trước báo đỏ;
+  - các ô lưới mà dải cong đi qua đều thành ô cao tốc;
+  - mặt đường, vạch làn, hàng rào giữa và làn khẩn cấp vẽ theo spline liền, không gãy theo ô;
+  - xe bám theo đường cong đúng làn (`CurvedRoadMotion`);
+  - **cao tốc trên cao (3a2) cũng phải cong được**, kể cả đoạn dốc, giống cầu vượt cong ở #83 và #86.
+  - **Test bắt buộc:** cung cong đúng bán kính thì đặt được, cong gắt hơn thì bị từ chối; xe đi hết đoạn cong không rời làn; lưu và tải lại giữ nguyên đường cong.
 - **Cao tốc không có lối vào nhà:**
   - `BuildingAccessRoad` và `GetAccess` không tính ô cao tốc;
   - không có vỉa hè, người đi bộ, trạm buýt hay đỗ xe ven đường;
@@ -59,6 +68,7 @@ Nội dung giống mục **5a** ở dưới, nhưng làm ngay sau 3a. Tóm tắt
 - 3 mức cao độ cố định;
 - dốc tính theo mức và bo mượt;
 - vượt được đường bộ, ray, **mặt nước** và đất trống;
+- **cong được** như cao tốc mặt đất (xem 3a);
 - trụ cầu tránh lòng đường và ray; **trên mặt nước, trụ đặt trong nước** với khoảng cách giữa hai trụ tối đa là hằng số;
 - bên dưới cầu vẫn xây đường và ray được.
 
@@ -68,6 +78,7 @@ Nội dung giống mục **5a** ở dưới, nhưng làm ngay sau 3a. Tóm tắt
   - Đi trên mặt đất khi có thể.
   - Gặp **nước** (sông, hồ, biển) hoặc dốc gắt thì chuyển sang **đoạn trên cao** (3a2), có dốc lên và dốc xuống ở hai đầu.
   - Ưu tiên tuyến ít đoạn trên cao nhất.
+  - Tuyến dùng **đoạn cong** (bán kính ≥ mức tối thiểu) để vòng tránh địa hình, không chỉ đi thẳng hoặc gãy góc vuông.
   - Tất định theo seed.
   - Hai đầu tuyến là cổng.
   - Người chơi không phá được ô cổng, nhưng phá được phần giữa (cảnh báo trước).
