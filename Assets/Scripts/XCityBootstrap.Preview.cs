@@ -49,12 +49,7 @@ namespace XCity
             Vector3[] parks = BuildCustomParkPreview();
             Vector3 farms = BuildFarmPreview();
             Vector3 produce = BuildFarmDeliveryPreview(out int warehouse, out int market);
-            var cargoPort = BuildMarinePreview(BuildingModel.CargoPort, super: true);
-            var ferry = BuildMarinePreview(BuildingModel.FerryTerminal);
-            var otherFerry = BuildMarinePreview(BuildingModel.FerryTerminal, near: ferry.Anchor);
-            var marina = BuildMarinePreview(BuildingModel.Marina);
-            if (!_city.TryCreateFerryRoute(ferry.Anchor, otherFerry.Anchor))
-                throw new InvalidOperationException("Cannot connect preview ferry terminals.");
+            (int Anchor, Vector3 Target, float Yaw) cargoPort = default, ferry = default, marina = default;
             var shots = new (string Name, Vector3 Target, float Distance, float Pitch, float Yaw)[]
             {
                 ("catalog", new Vector3(38f, 0f, 34f), 29f, 48f, 180f),
@@ -90,9 +85,9 @@ namespace XCity
                 ("farm-delivery-overlay", produce + Vector3.right * 3f, 31f, 62f, 18f),
                 ("farm-delivery-disconnected", produce + Vector3.right * 3f, 31f, 62f, 18f),
                 ("batch-road-edit", produce - Vector3.right * (4.5f * CellSize) - Vector3.forward * CellSize, 35f, 60f, 18f),
-                ("cargo-port", cargoPort.Target, 39f, 57f, cargoPort.Yaw),
-                ("ferry-terminal", ferry.Target, 27f, 50f, ferry.Yaw),
-                ("marina", marina.Target, 23f, 55f, marina.Yaw)
+                ("cargo-port", Vector3.zero, 39f, 57f, 0f),
+                ("ferry-terminal", Vector3.zero, 27f, 50f, 0f),
+                ("marina", Vector3.zero, 23f, 55f, 0f)
             };
 
             const int width = 1280;
@@ -109,6 +104,23 @@ namespace XCity
                 for (int i = 0; i < shots.Length; i++)
                 {
                     var shot = shots[i];
+                    if (shot.Name is "cargo-port" or "ferry-terminal" or "marina")
+                    {
+                        // Adding roads invalidates farm deliveries. Build the harbor fixtures after
+                        // the existing produce and road-edit shots finish using their routes.
+                        if (shot.Name == "cargo-port")
+                        {
+                            cargoPort = BuildMarinePreview(BuildingModel.CargoPort, super: true);
+                            ferry = BuildMarinePreview(BuildingModel.FerryTerminal);
+                            var other = BuildMarinePreview(BuildingModel.FerryTerminal, near: ferry.Anchor);
+                            marina = BuildMarinePreview(BuildingModel.Marina);
+                            if (!_city.TryCreateFerryRoute(ferry.Anchor, other.Anchor))
+                                throw new InvalidOperationException("Cannot connect preview ferry terminals.");
+                        }
+                        var site = shot.Name == "cargo-port" ? cargoPort : shot.Name == "ferry-terminal" ? ferry : marina;
+                        shot.Target = site.Target;
+                        shot.Yaw = site.Yaw;
+                    }
                     _weatherPreview = shot.Name switch
                     {
                         "weather-rain-night" => WeatherKind.Rain,
