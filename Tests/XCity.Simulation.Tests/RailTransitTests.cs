@@ -11,6 +11,72 @@ namespace XCity.Tests
     public sealed class RailTransitTests
     {
         [Fact]
+        public void AdjacentRailYardClustersKeepSeparateOwners()
+        {
+            WorldTerrain.Use(MapSpec.Classic);
+            var (x, z) = FindLand(190, 19, 10);
+            x += 2;
+            z += 4;
+            var city = new CitySimulation();
+            Assert.True(city.TryBuildRoad(Enumerable.Range(0, 11).Select(i => (x + i, z + 2)), RoadType.Street));
+            Assert.True(city.TryBuildThroughRailStation(x + 2, z, freight: true));
+            Assert.True(city.TryBuildThroughRailStation(x + 7, z, freight: true));
+            int first = CitySimulation.CellIndex(x + 2, z), second = CitySimulation.CellIndex(x + 7, z);
+            Assert.True(city.TryBuildRailYard(x + 2, z - 2, first));
+            Assert.True(city.TryBuildRailYard(x + 6, z - 2, second));
+            var choices = new List<int>();
+            city.RailYardOwners(x + 4, z - 2, choices);
+            Assert.Equal(new[] { first, second }, choices);
+            Assert.True(city.TryBuildRailYard(x + 4, z - 2, second));
+            Assert.Equal(8, city.RailYardInventory(first).Capacity);
+            Assert.Equal(16, city.RailYardInventory(second).Capacity);
+            Assert.Equal(second + 1, city.GetCell(x + 4, z - 2).RailStationOwner);
+            Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out var loaded, deferTraffic: true));
+            Assert.Equal(8, loaded.RailYardInventory(first).Capacity);
+            Assert.Equal(16, loaded.RailYardInventory(second).Capacity);
+        }
+
+        [Fact]
+        public void TrainPurchaseChecksEngineStationAndPlatformAndSurvivesSaveAndUndo()
+        {
+            WorldTerrain.Use(MapSpec.Classic);
+            var (x, z) = FindLand(190, 23, 12);
+            x += 4;
+            z += 4;
+            var city = new CitySimulation();
+            Assert.True(city.TryBuildRoad(Enumerable.Range(-3, 17).Select(i => (x + i, z + 2)), RoadType.Street));
+            Assert.True(city.TryBuildThroughRailStation(x, z, freight: false));
+            Assert.True(city.TryBuildThroughRailStation(x + 10, z, freight: false));
+            int first = CitySimulation.CellIndex(x, z), last = CitySimulation.CellIndex(x + 10, z);
+            Assert.True(city.TryBuildRail(Enumerable.Range(1, 9).Select(i => (x + i, z + 1)).ToArray()));
+            Assert.False(city.TryCreateRailRoute(new[] { first, last }, freight: true));
+            Assert.True(city.TryCreateRailRoute(new[] { first, last }, freight: false));
+            var route = Assert.Single(city.RailRoutes);
+            Assert.False(route.Active);
+            Assert.Equal(0, route.Capacity);
+            Assert.Equal(RailPurchaseIssue.Route, city.QuoteRailTrain(first + 1, route.Id, RailEngine.Heavy, 6).Issue);
+            Assert.Equal(RailPurchaseIssue.Wagons, city.QuoteRailTrain(first, route.Id, RailEngine.Light, 3).Issue);
+            var offer = city.QuoteRailTrain(first, route.Id, RailEngine.Heavy, 6);
+            Assert.Equal(RailPurchaseIssue.Ready, offer.Issue);
+            Assert.Equal(240, offer.Capacity);
+            Assert.True(offer.Length <= offer.Platform);
+            int balance = city.Money;
+            Assert.True(city.TryBuyRailTrain(first, route.Id, RailEngine.Heavy, 6));
+            Assert.Equal(balance - offer.Price, city.Money);
+            Assert.True(route.Active);
+            Assert.Equal(offer.OperatingCost, CitySimulation.RailOperations(route));
+            Assert.Equal(0f, route.Path.StopPositions[0]);
+            Assert.Equal(route.Path.Length, route.Path.StopPositions[1]);
+
+            Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out var loaded, deferTraffic: true));
+            Assert.Equal(RailEngine.Heavy, loaded.RailRoutes.Single().Engine);
+            Assert.Equal(6, loaded.RailRoutes.Single().Wagons);
+            Assert.True(city.TryUndoBuild());
+            Assert.Equal(balance, city.Money);
+            Assert.False(route.Active);
+        }
+
+        [Fact]
         public void RailYardsKeepOwnershipAndReserveDestinationCapacityAcrossHandoffs()
         {
             WorldTerrain.Use(MapSpec.Classic);
@@ -30,6 +96,7 @@ namespace XCity.Tests
             Assert.True(city.TryBuildRail(Enumerable.Range(1, 9).Select(i => (x + i, z + 1)).ToArray()));
             Assert.True(city.TryCreateRailRoute(new[] { first, last }, freight: true));
             int route = city.RailRoutes.Single().Id;
+            Assert.True(city.TryBuyRailTrain(first, route, RailEngine.Standard, 4));
             var snapshot = city.CreateSnapshot();
             snapshot.railShipments = Enumerable.Range(0, 9).Select(i => new RailShipment
             {

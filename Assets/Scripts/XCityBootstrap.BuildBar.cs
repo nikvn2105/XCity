@@ -253,7 +253,8 @@ namespace XCity
                     new BuildOption(UiText.BusRoutes, BuildTool.BusRoute)),
                 Category(UiText.MetroBuildMenu, UiIcon.Layers, UiTheme.MapTeal,
                     ModelOption(BuildTool.CivicService, BuildingModel.MetroStation),
-                    new BuildOption(UiText.MetroRoutes, BuildTool.MetroRoute),
+                    new BuildOption(UiText.MetroRoutes, BuildTool.MetroRoute)),
+                Category(UiText.RailTransit, UiIcon.Layers, UiTheme.MapTeal,
                     new BuildOption(UiText.RailTrack, BuildTool.Rail),
                     ModelOption(BuildTool.CivicService, BuildingModel.RailStation),
                     new BuildOption(UiText.FreightRailStation, BuildTool.RailFreightStation, BuildingModel.RailStation),
@@ -599,6 +600,7 @@ namespace XCity
         private void SelectTool(BuildTool tool)
         {
             CancelRailYardChoice();
+            CloseRailPurchase();
             if (tool != _activeTool) ClearCustomParkSelection();
             ClearSidewalkSelection();
             CancelSchoolWingPlacement();

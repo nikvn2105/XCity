@@ -217,7 +217,8 @@ namespace XCity
         private void PickRailStation(Vector2Int point)
         {
             int station = _city.ResolveRailStation(CitySimulation.CellIndex(point.x, point.y));
-            if (_city.RailStationRoad(station) < 0 || _city.RailStationTrack(station) < 0 ||
+            if (!_city.RailStationAcceptsRoute(station, IsFreightTool) ||
+                _city.RailStationRoad(station) < 0 || _city.RailStationTrack(station) < 0 ||
                 _railDraft.Contains(station) || _railDraft.Count >= CitySimulation.MaxRailStations)
             {
                 ShowToast(UiText.RailInvalidStation, UiTheme.Warning, UiIcon.Info);
@@ -320,10 +321,12 @@ namespace XCity
             if (route == null) return UiText.RailNoRoutes + "\n" + UiText.RailRouteHint;
             string title = $"{UiText.BusRouteName(route.Id)} · {(route.Freight ? UiText.FreightTrain : UiText.PassengerTrain)}";
             if (route.Path == null) return title + "\n" + UiText.RailInterrupted;
+            if (!route.Active) return title + "\n" + UiText.RailWaitingForTrain;
             int count = route.Freight ? _city.RailDeliveries(route.Id) : _city.RailRiders(route.Id);
-            string use = route.Freight ? UiText.RailCargoCount(count, CitySimulation.RailFreightCapacity) :
-                UiText.BusRoutePassengers(count, CitySimulation.RailPassengerCapacity);
-            return title + "\n" + UiText.RailLength(route.Path.Length) + "\n" + use + "\n" +
+            string use = route.Freight ? UiText.RailCargoCount(count, route.Capacity) :
+                UiText.BusRoutePassengers(count, route.Capacity);
+            return title + "\n" + UiText.RailLength(route.Path.Length) + "\n" +
+                (route.Engine == RailEngine.Legacy ? "" : $"{UiText.RailEngineName(route.Engine)} · {route.Wagons} toa\n") + use + "\n" +
                 UiText.BusRouteBudget(route.Freight ? 0 : count * CitySimulation.RailFare, CitySimulation.RailOperations(route));
         }
     }
