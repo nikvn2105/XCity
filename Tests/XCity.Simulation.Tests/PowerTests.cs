@@ -1,8 +1,10 @@
 using System.Linq;
+using System.Text.Json;
 using Xunit;
 
 namespace XCity.Tests
 {
+    [Collection("WorldMap")]
     public class PowerTests
     {
         [Fact]
@@ -25,10 +27,94 @@ namespace XCity.Tests
             Assert.Equal(CitySimulation.GasPlantUpkeep, city.LastBudget.Power);
 
             CitySnapshot snapshot = city.CreateSnapshot();
+            snapshot.schemaVersion = 45;
             Assert.True(CitySimulation.TryRestore(snapshot, out var restored));
             Assert.Equal(BuildingModel.GasPlant, restored.GetCell(x + 1, z).Model);
+            Assert.Equal((250, 300), (restored.GetUtilityReport(x + 1, z).Capacity, restored.GetUtilityReport(x + 1, z).Upkeep));
             snapshot.schemaVersion = 14;
             Assert.False(CitySimulation.TryRestore(snapshot, out _));
+        }
+
+        [Fact]
+        public void DieselSliderUpdatesSupplyAndBudgetAndRoundTripsThroughJson()
+        {
+            var (x, z) = EconomyTests.FindLand(4, 23);
+            var city = new CitySimulation();
+            Assert.True(city.TryApplyBuild(Enumerable.Range(z, 23).Select(dz => (x + 1, dz)), CellType.Road));
+            int before = city.Money;
+            Assert.True(city.TrySetCell(x + 2, z, CellType.PowerPlant, BuildingModel.DieselPlant));
+            Assert.Equal(700, before - city.Money);
+            for (int i = 1; i < 21; i++)
+            {
+                Assert.True(city.TrySetCell(x, z + i, CellType.Residential));
+                Assert.True(city.TrySetCell(x + 2, z + i, CellType.Residential));
+            }
+            foreach (var expected in new[] { (50, 30, 36), (100, 60, 55), (150, 90, 92), (200, 120, 165) })
+            {
+                Assert.True(city.TrySetUtilityOutput(x + 2, z, expected.Item1));
+                UtilityReport report = city.GetUtilityReport(x + 2, z);
+                Assert.Equal(expected, (report.Output, report.Capacity, report.Upkeep));
+                Assert.Equal(System.Math.Min(40, report.Capacity), report.Used);
+                Assert.Equal(report.Capacity <= 40 ? UtilityIssue.Capacity : UtilityIssue.None, report.Issue);
+            }
+            city.Tick();
+            Assert.Equal(165, city.LastBudget.Power);
+            var options = new JsonSerializerOptions { IncludeFields = true };
+            var snapshot = JsonSerializer.Deserialize<CitySnapshot>(JsonSerializer.Serialize(city.CreateSnapshot(), options), options);
+            Assert.True(CitySimulation.TryRestore(snapshot, out var loaded));
+            Assert.Equal(200, loaded.GetUtilityReport(x + 2, z).Output);
+            Assert.True(loaded.TrySetCell(x + 1, z, CellType.Empty));
+            Assert.Equal(UtilityIssue.Road, loaded.GetUtilityReport(x + 2, z).Issue);
+        }
+
+        [Theory]
+        [InlineData(BuildingModel.CoalPlant, 2000, 2, 260, 6000)]
+        [InlineData(BuildingModel.FusionPlant, 12000, 3, 900, 20000)]
+        public void LargerGeneratorsUseTheirMilestonesAndFootprints(BuildingModel model, int peak, int width, int capacity, int cost)
+        {
+            var (x, z) = EconomyTests.FindLand(5, 6);
+            var save = new CitySimulation().CreateSnapshot();
+            save.peakPopulation = peak - 1;
+            Assert.True(CitySimulation.TryRestore(save, out var locked));
+            Assert.True(locked.TrySetCell(x, z + 1, CellType.Road));
+            Assert.False(locked.TrySetCell(x + 1, z + 1, CellType.PowerPlant, model));
+            save.peakPopulation = peak;
+            Assert.True(CitySimulation.TryRestore(save, out var city));
+            Assert.True(city.TrySetCell(x, z + 1, CellType.Road));
+            int before = city.Money;
+            Assert.True(city.TrySetCell(x + 1, z + 1, CellType.PowerPlant, model));
+            Assert.Equal(cost, before - city.Money);
+            BuildingLot lot = city.GetBuildingLot(x + 2, z + 2);
+            Assert.Equal((2, width), (lot.Width, lot.Depth));
+            Assert.Equal(capacity, city.GetUtilityReport(x + 2, z + 2).Capacity);
+            Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out _));
+        }
+
+        [Fact]
+        public void LargeIntakeAndTreatmentHaveSeparatePoweredNetworkCapacities()
+        {
+            WorldTerrain.Use(MapSpec.Classic);
+            var (x, z) = (from ix in Enumerable.Range(40, CitySimulation.GridSize - 45)
+                          from iz in Enumerable.Range(2, CitySimulation.GridSize - 7)
+                          where !WorldTerrain.IsLand(ix, iz - 2) &&
+                              Enumerable.Range(0, 2).All(dx => Enumerable.Range(-1, 3)
+                                  .All(dz => CitySimulation.IsBuildable(ix + dx, iz + dz))) &&
+                              CitySimulation.IsBuildable(ix - 1, iz + 1) &&
+                              Enumerable.Range(2, 3).All(dz => CitySimulation.IsBuildable(ix, iz + dz)) &&
+                              Enumerable.Range(3, 2).All(dz => CitySimulation.IsBuildable(ix + 1, iz + dz))
+                          select (ix, iz)).First();
+            var city = UnlockTests.UnlockedCity();
+            Assert.True(city.TryApplyBuild(Enumerable.Range(1, 4).Select(dz => (x, z + dz)), CellType.Road));
+            Assert.True(city.TrySetCell(x - 1, z + 1, CellType.PowerPlant, BuildingModel.DieselPlant));
+            Assert.True(city.TrySetCell(x, z, CellType.CivicService, BuildingModel.LargeWaterPump));
+            Assert.True(city.TrySetCell(x + 1, z + 3, CellType.CivicService, BuildingModel.WastewaterWorks));
+            Assert.Equal((360, 360), (city.WaterNetworkTotals().CleanCapacity, city.WaterNetworkTotals().SewageCapacity));
+            Assert.True(city.TrySetUtilityOutput(x + 1, z - 1, 150));
+            Assert.True(city.TrySetUtilityOutput(x + 1, z + 4, 50));
+            Assert.Equal((540, 180), (city.WaterNetworkTotals().CleanCapacity, city.WaterNetworkTotals().SewageCapacity));
+            Assert.True(city.TrySetCell(x - 1, z + 1, CellType.Empty));
+            Assert.Equal(UtilityIssue.Power, city.GetUtilityReport(x, z).Issue);
+            Assert.Equal((0, 0), (city.WaterNetworkTotals().CleanCapacity, city.WaterNetworkTotals().SewageCapacity));
         }
     }
 }

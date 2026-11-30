@@ -196,6 +196,12 @@ namespace XCity
                 IndustrialMeshFactory.BuildWindTurbine(builder);
                 return;
             }
+            if (UtilityCatalog.IsNewModel(cell.Model))
+            {
+                if (cell.Type == CellType.PowerPlant) IndustrialMeshFactory.BuildUtilityPlant(builder, cell.Model, detailed: false);
+                else BuildModernWaterWorks(builder, cell.Model, detailed: false);
+                return;
+            }
             if (ParkCatalog.IsLandmark(cell.Model))
             {
                 builder.AddFlatQuad(-1.85f, -1.85f, 1.85f, 1.85f, 0.04f, LotGrass);
@@ -532,6 +538,10 @@ namespace XCity
                 case BuildingModel.SewagePlant:
                     BuildUtility(b, cell.Model, height, CatalogVariant(x, z), ref palette, ref detail);
                     break;
+                case BuildingModel.LargeWaterPump:
+                case BuildingModel.WastewaterWorks:
+                    BuildModernWaterWorks(b, cell.Model, detailed: true);
+                    break;
             }
         }
 
@@ -740,6 +750,28 @@ namespace XCity
             b.AddBox(new Vector3(x, 0.22f, z), new Vector3(0.60f, 0.08f, 0.25f), wood, wood);
             b.AddBox(new Vector3(x, 0.33f, z - 0.10f), new Vector3(0.60f, 0.15f, 0.05f), wood, wood);
             b.AddBox(new Vector3(x, 0.12f, z), new Vector3(0.44f, 0.14f, 0.13f), stone, stone);
+        }
+
+        private static void BuildModernWaterWorks(MeshBuilder b, BuildingModel model, bool detailed)
+        {
+            bool pump = model == BuildingModel.LargeWaterPump;
+            var concrete = new Color32(189, 195, 188, 255);
+            var roof = new Color32(63, 87, 95, 255);
+            var water = pump ? new Color32(65, 146, 164, 255) : new Color32(91, 119, 109, 255);
+            b.AddBox(new Vector3(0f, 0.075f, 0f), new Vector3(3.62f, 0.14f, 3.61f), concrete, concrete);
+            b.AddBox(new Vector3(-0.90f, 0.78f, 0.28f), new Vector3(1.27f, 1.48f, 2.19f), concrete, roof);
+            for (int i = 0; i < 2; i++)
+            {
+                var tank = new Vector3(0.67f, 0.14f, -0.87f + i * 1.45f);
+                b.AddCylinder(tank, 0.64f, 0.64f, pump ? 1.54f : 0.31f, 14, concrete, true, water);
+                if (!pump)
+                    b.AddBox(tank + new Vector3(0f, 0.34f, 0f), new Vector3(1.3f, 0.065f, 0.085f), roof, roof);
+                else if (detailed)
+                    b.AddBox(tank + new Vector3(0f, 0.28f, -0.49f), new Vector3(0.14f, 0.19f, 0.81f), roof, water);
+            }
+            if (detailed)
+                for (int i = 0; i < 3; i++)
+                    b.AddBox(new Vector3(-1.34f + i * 0.38f, 0.87f, 1.39f), new Vector3(.24f, .36f, .035f), water, water);
         }
 
         private static void BuildUtility(MeshBuilder b, BuildingModel model, float h, int variant,

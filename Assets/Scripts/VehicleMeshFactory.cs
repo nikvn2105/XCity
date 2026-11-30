@@ -127,6 +127,8 @@ namespace XCity
 
         private static VehicleTemplate _routeBus;
         internal static VehicleTemplate RouteBus => _routeBus ??= BuildBus(new Color32(34, 161, 166, 255));
+        private static VehicleTemplate _garbageTruck;
+        internal static VehicleTemplate GarbageTruck => _garbageTruck ??= BuildGarbageTruck();
 
         internal static VehicleTemplate PreviewDriverCabinTemplate(DriverCabinKind kind)
         {
@@ -219,7 +221,6 @@ namespace XCity
             list.Add(new WeightedTemplate(BuildSchoolBus(), 5));
 
             // Municipal service vehicles. City buses only enter traffic through scheduled routes.
-            list.Add(new WeightedTemplate(BuildGarbageTruck(), 5));
 
             // Freight vehicles enter the scene in proportion to modeled cargo trips.
             _cargoTrucks = new[]

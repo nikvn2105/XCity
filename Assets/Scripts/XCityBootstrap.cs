@@ -1986,14 +1986,17 @@ namespace XCity
                     (!_city.HasWater(point.x, point.y) ? " · Thiếu nước" : _city.HasDirtyWater(point.x, point.y) ? " · Thiếu nước sạch" : "") +
                     (_city.HasSewage(point.x, point.y) ? "" : " · Thiếu thoát nước") +
                     (_city.GetTrafficLoad(point.x, point.y) > CitySimulation.JammedRoadLoad ? $" · {UiText.TrafficJam}" : "");
-            if (cell.Model == BuildingModel.WaterPump && _city.PumpOnPollutedWater(point.x, point.y))
-                label += " · Mất nước sạch: nguồn bị ô nhiễm";
             if (type == CellType.Residential || type == CellType.Commercial)
                 label += " · " + UiText.LandValueFact(_city.GetLandValue(point.x, point.y));
             if (type == CellType.Road)
                 label += $" · {UiText.TrafficLoad(_city.GetTrafficLoad(point.x, point.y))}";
-            if (cell.Model == BuildingModel.WaterPump || cell.Model == BuildingModel.SewagePlant)
-                label += $" · Cấp {CitySimulation.UtilityCapacity} ô qua đường";
+            if (UtilityCatalog.Kind(cell) != UtilityKind.None)
+            {
+                UtilityReport report = _city.GetUtilityReport(point.x, point.y);
+                string issue = UiText.UtilityDiagnosis(report.Issue);
+                return label + " · " + UiText.UtilityUsage(report.Kind, report.Capacity, report.Used) +
+                    " · " + UiText.Upkeep(report.Upkeep) + (issue.Length == 0 ? "" : " · " + issue);
+            }
             var service = ServiceCatalog.Get(cell.Model);
             if (service.Radius > 0)
                 label += $" · Bán kính {service.Radius} ô";
@@ -2025,12 +2028,7 @@ namespace XCity
                     _city.RailStationRoad(CitySimulation.CellIndex(point.x, point.y)) >= 0 ? UiText.RailTransit : UiText.RailStationHint);
             else if (type == CellType.CivicService)
                 label += $" · Phí duy trì: ${BuildingCatalog.ServiceUpkeep(cell.Model):N0}";
-            if (GarbageCatalog.IsFacility(cell.Model))
-            {
-                var (used, capacity) = _city.GarbageFacilityAt(point.x, point.y);
-                label += " · " + UiText.GarbageCollection(used, capacity);
-            }
-            else if (_city.ProducesGarbage(point.x, point.y) && !_city.HasGarbageService(point.x, point.y))
+            if (_city.ProducesGarbage(point.x, point.y) && !_city.HasGarbageService(point.x, point.y))
                 label += " · " + UiText.MissingGarbage;
             if (cell.Model == BuildingModel.CargoPort)
                 label += " · " + UiText.PortCargo(_city.GetHarborTrade(anchor)) + " · " +
@@ -2058,10 +2056,7 @@ namespace XCity
                 ZoneStatus.DevelopedWithoutRoad => label + " · Mất kết nối đường",
                 ZoneStatus.NeedsPower or ZoneStatus.DevelopedWithoutPower => label + " · Thiếu điện",
                 ZoneStatus.Developed => label + (BuildingCatalog.IsPublicService(type) ? " · Đang hoạt động" : " · Đã phát triển"),
-                _ => type == CellType.PowerPlant
-                    ? label + (_city.Roads.HasRoadAccess(point.x, point.y)
-                        ? $" · Cấp {CitySimulation.PowerCapacity(cell.Model)} ô" : " · Cần đường liền kề")
-                    : label
+                _ => label
             };
         }
 

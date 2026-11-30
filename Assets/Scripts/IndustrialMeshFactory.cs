@@ -82,6 +82,11 @@ namespace XCity
         public static void Build(MeshBuilder b, int x, int z, CityCell cell, int quarterTurns, Vector3 cellCenterLocal)
         {
             b.SetFrame(cellCenterLocal + Vector3.up * CityChunkRenderer.BuildingBase, quarterTurns);
+            if (cell.Type == CellType.PowerPlant && UtilityCatalog.IsNewModel(cell.Model))
+            {
+                BuildUtilityPlant(b, cell.Model, detailed: true);
+                return;
+            }
             BuildCompoundBase(b);
 
             var paletteRng = new CellRng(BuildingMeshFactory.Hash(x, z, (int)cell.Type + 404));
@@ -115,24 +120,30 @@ namespace XCity
 
         public static bool TryGetPlumeEmitter(
             int x, int z, CityCell cell, int quarterTurns, float cellSize, int zonedStyle,
-            out Vector3 worldPos, out bool isCoolingSteam)
+            out Vector3 worldPos, out bool isCoolingSteam, BuildingLot? parcel = null)
         {
             Vector3 localOffset;
-            if (cell.Model == BuildingModel.WindPlant)
+            if (cell.Model is BuildingModel.WindPlant or BuildingModel.FusionPlant)
             {
                 worldPos = default;
                 isCoolingSteam = false;
                 return false;
             }
-            if (cell.Type == CellType.PowerPlant && cell.Model == BuildingModel.GasPlant)
+            if (cell.Model == BuildingModel.CoalPlant)
+            {
+                localOffset = new Vector3(-1.17f, 3.91f, -1.20f);
+                isCoolingSteam = false;
+            }
+            else if (cell.Type == CellType.PowerPlant && cell.Model == BuildingModel.GasPlant)
             {
                 localOffset = new Vector3(-1.05f, GasStackHeight + 0.04f, -0.95f);
                 isCoolingSteam = false;
             }
             else if (cell.Type == CellType.PowerPlant)
             {
-                localOffset = new Vector3(-0.60f, 3.28f, -0.58f);
-                isCoolingSteam = true;
+                localOffset = cell.Model == BuildingModel.DieselPlant
+                    ? new Vector3(-0.83f, 2.57f, -0.62f) : new Vector3(-0.60f, 3.28f, -0.58f);
+                isCoolingSteam = cell.Model != BuildingModel.DieselPlant;
             }
             else if (cell.Model == BuildingModel.Incinerator)
             {
@@ -183,7 +194,11 @@ namespace XCity
                     break;
             }
 
-            worldPos = new Vector3((x + 0.5f) * cellSize, CityChunkRenderer.LotTopY(x, z), (z + 0.5f) * cellSize) + rotated;
+            worldPos = parcel is BuildingLot lot
+                ? new Vector3((lot.MinX + lot.Width * 0.5f) * cellSize + rotated.x * lot.Width,
+                    lot.SurfaceTop() + CityChunkRenderer.BuildingBase + rotated.y,
+                    (lot.MinZ + lot.Depth * 0.5f) * cellSize + rotated.z * lot.Depth)
+                : new Vector3((x + 0.5f) * cellSize, CityChunkRenderer.LotTopY(x, z), (z + 0.5f) * cellSize) + rotated;
             return true;
         }
 
@@ -398,6 +413,48 @@ namespace XCity
                 Vector3 swept = tip - side * 0.12f;
                 b.AddTriangle(leading, swept, trailing, Vector3.forward, steel);
                 b.AddTriangle(leading, trailing, swept, Vector3.back, steel);
+            }
+        }
+
+        internal static void BuildUtilityPlant(MeshBuilder b, BuildingModel model, bool detailed)
+        {
+            var concrete = new Color32(178, 183, 176, 255);
+            var roof = new Color32(77, 88, 94, 255);
+            var metal = new Color32(131, 143, 148, 255);
+            var amber = new Color32(210, 153, 57, 255);
+            b.AddBox(new Vector3(0f, 0.045f, 0f), new Vector3(3.62f, 0.09f, 3.62f), PadAsphalt, PadAsphalt);
+            if (model == BuildingModel.DieselPlant)
+            {
+                b.AddBox(new Vector3(-0.22f, 0.89f, -0.19f), new Vector3(2.28f, 1.69f, 1.73f), metal, roof);
+                b.AddCylinder(new Vector3(-0.83f, 1.64f, -0.62f), 0.10f, 0.084f, 0.90f, 8, roof, true, roof);
+                b.AddCylinder(new Vector3(1.12f, 0.08f, -0.39f), 0.31f, 0.31f, 0.67f, 10, concrete, true, amber);
+                if (detailed)
+                    for (int i = 0; i < 4; i++)
+                        b.AddBox(new Vector3(0.13f, 0.84f + i * 0.12f, 0.69f), new Vector3(0.90f, 0.042f, 0.02f), roof, roof);
+            }
+            else if (model == BuildingModel.CoalPlant)
+            {
+                var masonry = new Color32(141, 109, 92, 255);
+                b.AddBox(new Vector3(0.27f, 1.12f, -0.31f), new Vector3(2.57f, 2.15f, 2.42f), masonry, roof);
+                b.AddCylinder(new Vector3(-1.17f, 0.07f, -1.20f), 0.24f, 0.15f, 3.83f, 10, masonry, true, roof);
+                b.AddCylinder(new Vector3(-1.17f, 3.50f, -1.20f), 0.172f, 0.17f, 0.27f, 10, concrete, false, roof);
+                b.AddBox(new Vector3(-1.10f, 0.25f, 0.75f), new Vector3(0.86f, 0.42f, 1.32f), roof, roof);
+                b.AddGableRoof(new Vector3(-1.10f, 0.46f, 0.75f), 0.86f, 1.32f, 0.43f, 0.07f, roof, roof);
+                if (detailed)
+                    for (int i = 0; i < 5; i++)
+                        b.AddBox(new Vector3(-0.64f + i * 0.43f, 1.46f, 0.91f), new Vector3(0.25f, 0.48f, 0.04f), roof, roof);
+            }
+            else
+            {
+                var cyan = new Color32(61, 148, 159, 255);
+                b.AddBox(new Vector3(0f, 0.74f, 0.05f), new Vector3(3.14f, 1.38f, 2.52f), concrete, roof);
+                b.AddCylinder(new Vector3(0f, 1.39f, -0.17f), 0.91f, 0.91f, 0.79f, 18, concrete, false, roof);
+                b.AddCylinder(new Vector3(0f, 2.18f, -0.17f), 0.91f, 0.65f, 0.48f, 18, metal, false, roof);
+                b.AddCylinder(new Vector3(0f, 2.66f, -0.17f), 0.65f, 0.16f, 0.32f, 18, metal, true, roof);
+                b.AddCylinder(new Vector3(0f, 2.00f, -0.17f), 0.94f, 0.94f, 0.12f, 18, cyan, false, cyan);
+                if (detailed)
+                    for (int i = -1; i <= 1; i++)
+                        b.AddBox(new Vector3(i * 0.72f, 0.82f, 1.33f), new Vector3(0.55f, 0.32f, 0.025f), cyan, cyan);
             }
         }
 

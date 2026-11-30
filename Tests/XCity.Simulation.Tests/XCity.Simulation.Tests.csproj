@@ -29,6 +29,7 @@
     <Compile Include="../../Assets/Scripts/CitySimulation.BuildingLots.cs" Link="Simulation/CitySimulation.BuildingLots.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.Avenues.cs" Link="Simulation/CitySimulation.Avenues.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.Garbage.cs" Link="Simulation/CitySimulation.Garbage.cs" />
+    <Compile Include="../../Assets/Scripts/CitySimulation.Utilities.cs" Link="Simulation/CitySimulation.Utilities.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.Sidewalks.cs" Link="Simulation/CitySimulation.Sidewalks.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.CustomParks.cs" Link="Simulation/CitySimulation.CustomParks.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.LandValue.cs" Link="Simulation/CitySimulation.LandValue.cs" />

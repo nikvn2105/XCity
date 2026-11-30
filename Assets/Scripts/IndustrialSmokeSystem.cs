@@ -268,7 +268,8 @@ namespace XCity
                     int quarterTurns = BuildingChunkRenderer.PickQuarterTurns(_city, x, z);
                     int style = cell.Type == CellType.Industrial ? BuildingChunkRenderer.PickZonedStyle(_city, x, z, cell) : -1;
                     if (IndustrialMeshFactory.TryGetPlumeEmitter(x, z, cell, quarterTurns, _cellSize, style,
-                            out Vector3 worldPos, out bool isSteam))
+                            out Vector3 worldPos, out bool isSteam,
+                            cell.Model == BuildingModel.CoalPlant ? _city.GetBuildingLot(x, z) : (BuildingLot?)null))
                     {
                         _emitters.Add(new Emitter
                         {

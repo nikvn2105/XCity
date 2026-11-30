@@ -73,6 +73,8 @@ namespace XCity
             public bool CarriesCargo, FarmDelivery;
             public int FarmWarehouse, FarmMarket, FarmRoadVersion;
             public int BusRouteId;
+            public int GarbageFacility = -1, GarbagePickupStep, GarbageSecondPickupStep;
+            public float GarbageDwell;
             public BusPath BusPath;
             public BusPath ServicePath;
             public BusDepotConnection Depot;
@@ -389,6 +391,7 @@ namespace XCity
             }
 
             UpdateFarmTrucks(dt);
+            UpdateGarbageTrucks(dt);
             int emergency = 0;
             foreach (Vehicle vehicle in _vehicles)
                 if (vehicle.Template.HasEmergencyLights) emergency++;
@@ -408,6 +411,11 @@ namespace XCity
             for (int i = _vehicles.Count - 1; i >= 0; i--)
             {
                 Vehicle v = _vehicles[i];
+                if (v.GarbageDwell > 0f)
+                {
+                    v.GarbageDwell -= dt;
+                    continue;
+                }
                 if (AdvanceParking(v, dt, i) || FinishVirtualBusAtStop(v, i)) continue;
                 if (AdvanceDepotDrive(v, dt))
                 {
@@ -615,6 +623,15 @@ namespace XCity
                     if (v.Template.IsFireTruck && _emergency != null && _emergency.HasActiveFire) v.Route = null;
                     bool finished = v.CarriesCargo ? ++v.RouteStep >= CitySimulation.CargoMaxRoadTiles :
                         v.Route != null ? ++v.RouteStep >= v.Route.Count : --v.LeftToWander <= 0 && !responding;
+                    if (v.GarbageFacility >= 0)
+                    {
+                        if (finished)
+                        {
+                            RemoveVehicleAt(i);
+                            continue;
+                        }
+                        if (v.RouteStep == v.GarbagePickupStep || v.RouteStep == v.GarbageSecondPickupStep) v.GarbageDwell = 1.1f;
+                    }
                     if (finished && IsFollowed(v) && !v.Parking.HasValue)
                         ContinueFollowedTrip(v);
                     else if (finished)
@@ -1297,6 +1314,11 @@ namespace XCity
             {
                 Vehicle v = _vehicles[i];
                 if (v.BusRouteId != 0) continue;
+                if (v.GarbageFacility >= 0)
+                {
+                    RemoveVehicleAt(i);
+                    continue;
+                }
                 if (v.FarmDelivery)
                 {
                     if (v.FarmRoadVersion == _city.Roads.Version) continue;

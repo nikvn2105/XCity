@@ -32,8 +32,11 @@ namespace XCity
         internal static int SchoolSeats(CityCell cell) =>
             BuildingCatalog.Get(cell.Model).Seats + (cell.HasSchoolWing ? SchoolWing(cell.Model).Seats : 0);
 
-        internal int BuildingServiceUpkeep(CityCell cell) => FundedUpkeep(cell.Model,
-            BuildingCatalog.ServiceUpkeep(cell.Model) + (cell.HasSchoolWing ? SchoolWing(cell.Model).Upkeep : 0));
+        internal int BuildingServiceUpkeep(CityCell cell)
+        {
+            int upkeep = BuildingCatalog.ServiceUpkeep(cell.Model) + (cell.HasSchoolWing ? SchoolWing(cell.Model).Upkeep : 0);
+            return UtilityCatalog.Kind(cell) == UtilityKind.None ? FundedUpkeep(cell.Model, upkeep) : UtilityCatalog.Upkeep(cell, upkeep);
+        }
 
         private HashSet<int> _unplacedSchoolHomes;
 

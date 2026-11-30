@@ -130,6 +130,7 @@ namespace XCity
             LotIssue.NoFarmFields => "Chọn thêm ô đất trống",
             LotIssue.HarborBerth => "Thiếu vùng nước cập bến",
             LotIssue.HarborChannel => "Luồng tàu ra vào bị chặn",
+            LotIssue.UtilityIntake => "Cần nguồn nước sát mặt sau của máy bơm",
             LotIssue.Frontage => "Chừa lối vào ở mặt tiền của trường",
             _ => ""
         };
@@ -295,7 +296,7 @@ namespace XCity
         public const string ClockTower = "Tháp đồng hồ";
         public const string CityTheatre = "Nhà hát thành phố";
         public const string HistoryMuseum = "Bảo tàng lịch sử";
-        public const string WindPlant = "Nhà máy điện gió";
+        public const string WindPlant = "Tuabin gió";
         public const string RecyclingCentre = "Trạm tái chế";
         public const string NightMarket = "Chợ đêm";
         public const string LandmarkBuilt = "Đã xây";
@@ -532,6 +533,38 @@ namespace XCity
         public const string LargePark = "Công viên lớn";
         public const string LandValue = "Giá đất";
         public const string Utilities = "Tiện ích";
+        internal const string DieselPlant = "Nhà máy điện diesel";
+        internal const string CoalPlant = "Nhà máy điện than";
+        internal const string FusionPlant = "Nhà máy điện nhiệt hạch";
+        internal const string SmallWaterPump = "Máy bơm nước nhỏ";
+        internal const string LargeWaterPump = "Máy bơm nước lớn";
+        internal const string WastewaterWorks = "Nhà máy xử lý nước thải";
+        internal const string UtilityOutput = "Công suất";
+        internal const string GarbageBulkOutput = "Rác · Áp cho mọi cơ sở";
+        internal static string UtilityUsage(UtilityKind kind, int capacity, int? used = null)
+        {
+            string name = kind switch
+            {
+                UtilityKind.Power => "Cấp điện",
+                UtilityKind.Water => "Cấp nước",
+                UtilityKind.Sewage => "Xử lý nước thải",
+                _ => "Thu gom rác"
+            };
+            string unit = kind == UtilityKind.Garbage ? "đơn vị/lượt" : "ô";
+            return used.HasValue ? $"{name} {used.Value:N0}/{capacity:N0} {unit}" : $"{name} {capacity:N0} {unit}";
+        }
+        internal static string WaterNetworkSummary(int used, int capacity, int sewageUsed, int sewageCapacity) =>
+            $"Nước sạch {used:N0}/{capacity:N0} ô\nXử lý nước thải {sewageUsed:N0}/{sewageCapacity:N0} ô";
+
+        internal static string UtilityDiagnosis(UtilityIssue issue) => issue switch
+        {
+            UtilityIssue.Road => "Chưa nối với đường",
+            UtilityIssue.Power => "Công trình mất điện",
+            UtilityIssue.Intake => "Thiếu nguồn nước tại cửa hút",
+            UtilityIssue.PollutedWater => "Nguồn nước bị ô nhiễm",
+            UtilityIssue.Capacity => "Đã dùng hết công suất",
+            _ => ""
+        };
         public const string OverlayOff = "Tắt lớp phủ";
         public const string Map = "Bản đồ";
         public const string Bulldoze = "Phá bỏ";
@@ -872,8 +905,12 @@ namespace XCity
             BuildingModel.FireStationSmall => "Cứu hỏa nhỏ",
             BuildingModel.FireStation => "Cứu hỏa",
             BuildingModel.Harbor => "Cảng",
-            BuildingModel.WaterPump => "Trạm bơm",
-            BuildingModel.SewagePlant => "Nước thải",
+            BuildingModel.WaterPump => "Bơm nhỏ",
+            BuildingModel.LargeWaterPump => "Bơm lớn",
+            BuildingModel.SewagePlant or BuildingModel.WastewaterWorks => "Nước thải",
+            BuildingModel.DieselPlant => "Điện diesel",
+            BuildingModel.CoalPlant => "Điện than",
+            BuildingModel.FusionPlant => "Nhiệt hạch",
             BuildingModel.Workshop => "Xưởng",
             BuildingModel.BotanicalGarden => "Vườn cảnh",
             BuildingModel.ClockTower => "Tháp đồng hồ",

@@ -32,10 +32,16 @@ namespace XCity
         public bool PumpOnPollutedWater(int x, int z)
         {
             RefreshPower();
-            return IsInBounds(x, z) && TouchesPollutedWater(x, z);
+            return IsInBounds(x, z) && PumpDrawsPollutedWater(BuildingAnchorIndex(x, z));
         }
 
-        private bool PumpDrawsPollutedWater(int index) => TouchesPollutedWater(index / GridSize, index % GridSize);
+        private bool PumpDrawsPollutedWater(int index)
+        {
+            int x = index / GridSize, z = index % GridSize;
+            return _cells[x, z].Model == BuildingModel.LargeWaterPump
+                ? TryUtilityIntake(GetBuildingLot(x, z), out int intake) && _pollutedWater.Contains(intake)
+                : TouchesPollutedWater(x, z);
+        }
 
         private void RebuildRiverPollution()
         {

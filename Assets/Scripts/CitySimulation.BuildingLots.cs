@@ -44,7 +44,7 @@ namespace XCity
         }
     }
 
-    internal enum LotIssue { None, OutsideMap, Water, Slope, Occupied, Road, Funds, Unavailable, Adjacent, Frontage, Disconnected, FarmLimit, NoFarmFields, HarborBerth, HarborChannel }
+    internal enum LotIssue { None, OutsideMap, Water, Slope, Occupied, Road, Funds, Unavailable, Adjacent, Frontage, Disconnected, FarmLimit, NoFarmFields, HarborBerth, HarborChannel, UtilityIntake }
 
     public sealed partial class CitySimulation
     {
@@ -82,7 +82,8 @@ namespace XCity
         {
             var option = BuildingCatalog.Get(model);
             bool zoned = model == BuildingModel.Default && IsZoneBuildingType(type);
-            bool faceFrontage = zoned || type == CellType.School || model == BuildingModel.FarmWarehouse;
+            bool utilityLot = UtilityCatalog.IsNewModel(model);
+            bool faceFrontage = zoned || type == CellType.School || model == BuildingModel.FarmWarehouse || utilityLot;
             cost = zoned ? ZoneCost * size.Width * size.Depth : option.Cost;
             int adjacentFacing = FindAdjacentBuildingFacing(x, z);
             int firstFacing = adjacentFacing < 0 ? 0 : adjacentFacing;
@@ -101,7 +102,8 @@ namespace XCity
             }
             bool vehicleRoad = model == BuildingModel.FarmWarehouse;
             if (IsFarm(model)) return LotIssue.Unavailable;
-            if (vehicleRoad)
+            if (model == BuildingModel.LargeWaterPump) return QuoteLargeWaterPump(x, z, size, out lot, cost);
+            if (vehicleRoad || utilityLot)
             {
                 BuildingFootprint warehouse = BuildingCatalog.Footprint(model);
                 if (size.Width != warehouse.Width || size.Depth != warehouse.Depth) return LotIssue.Unavailable;
