@@ -8,6 +8,37 @@ namespace XCity.Tests
     [Collection("WorldMap")]
     public sealed class OverpassTests
     {
+        [Fact]
+        public void RampHeightAndSlopeAreSmoothThroughEveryTileAndMeetTheLevelDeck()
+        {
+            const float elevation = 2f;
+            int tiles = CitySimulation.OverpassLength - 1;
+            BridgeProfile Profile(int i) => new BridgeProfile(CitySimulation.BridgeAlongX,
+                i, tiles, elevation, elevation, overpass: true);
+
+            Assert.Equal(elevation, Profile(0).HeightAt(0f));
+            Assert.Equal(0f, Profile(0).SlopeAt(0f));
+            Assert.Equal(elevation, Profile(tiles - 1).HeightAt(1f));
+            Assert.Equal(0f, Profile(tiles - 1).SlopeAt(1f));
+            Assert.True(Profile(0).HeightAt(.25f) < elevation + CitySimulation.OverpassRise * .25f / 4f);
+            Assert.True(Profile(0).SlopeAt(.75f) > Profile(0).SlopeAt(.25f));
+            Assert.Equal(elevation + CitySimulation.OverpassRise, Profile(tiles / 2).HeightAt(.5f));
+            Assert.Equal(0f, Profile(tiles / 2).SlopeAt(.5f));
+
+            for (int i = 0; i < tiles - 1; i++)
+            {
+                Assert.Equal(Profile(i).HeightAt(1f), Profile(i + 1).HeightAt(0f));
+                Assert.Equal(Profile(i).SlopeAt(1f), Profile(i + 1).SlopeAt(0f));
+            }
+            for (int i = 0; i < tiles; i++)
+            {
+                var ramp = Profile(i);
+                float derivative = (ramp.HeightAt(.501f) - ramp.HeightAt(.499f)) / .002f;
+                Assert.InRange(derivative - ramp.SlopeAt(.5f), -.001f, .001f);
+                Assert.Equal(ramp.HeightAt(.25f), Profile(tiles - i - 1).HeightAt(.75f), 5);
+            }
+        }
+
         [Theory]
         [InlineData(false)]
         [InlineData(true)]

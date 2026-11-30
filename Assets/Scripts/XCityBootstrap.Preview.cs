@@ -92,7 +92,7 @@ namespace XCity
                 ("plaza-visitors-evening", parks[2], 19f, 57f, 28f),
                 ("plaza-visitors-night", parks[2], 19f, 57f, 28f),
                 ("sidewalk-frontage", sidewalks, 31f, 55f, 155f),
-                ("road-overpass", overpass, 47f, 41f, 25f),
+                ("road-overpass", overpass, 44f, 27f, 18f),
                 ("farm-delivery-overlay", produce + Vector3.right * 3f, 31f, 62f, 18f),
                 ("farm-delivery-disconnected", produce + Vector3.right * 3f, 31f, 62f, 18f),
                 ("batch-road-edit", produce - Vector3.right * (4.5f * CellSize) - Vector3.forward * CellSize, 35f, 60f, 18f)
@@ -542,7 +542,13 @@ namespace XCity
                 if (!new Plane(Vector3.up, new Vector3(0f, BridgeProfile.WaterSurface, 0f)).Raycast(ray, out float distance) ||
                     !TryPickBridge(ray, distance, out var deck, out _) || deck != new Vector2Int(cx, cz))
                     throw new InvalidOperationException("Could not pick the upper road deck.");
-                Debug.Log("XCITY_OVERPASS separate traffic paths and upper deck pick");
+                var rampRay = new Ray(new Vector3((cx - 3 + .25f) * CellSize, elevation + 15f, (cz + .5f) * CellSize), Vector3.down);
+                if (!_city.TryGetOverpassProfile(cx - 3, cz, out var profile) ||
+                    !TryPickBridge(rampRay, distance, out var ramp, out float rampDistance) ||
+                    ramp != new Vector2Int(cx - 3, cz) || Mathf.Abs(rampRay.GetPoint(rampDistance).y -
+                        (profile.HeightAt(.25f) + CityChunkRenderer.RoadY)) > .001f)
+                    throw new InvalidOperationException("The ramp pick did not match the curved road surface.");
+                Debug.Log("XCITY_OVERPASS separate traffic paths, upper deck and curved ramp picks");
                 int offset = CitySimulation.LegacyOffset;
                 return new Vector3((cx + .5f - offset) * CellSize, elevation + 1f, (cz + .5f - offset) * CellSize);
             }

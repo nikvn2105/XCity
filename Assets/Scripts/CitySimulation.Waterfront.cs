@@ -19,6 +19,8 @@ namespace XCity
         internal const float DeckThickness = 0.25f;
         internal const float WaterSurface = -1.05f;
         private const float RisePerTile = 0.85f;
+        private const float OverpassRampLength = 4f;
+        internal const int OverpassSlices = 8;
 
         private readonly float _bankStart;
         private readonly float _bankEnd;
@@ -46,9 +48,22 @@ namespace XCity
             ? _bankStart + OverpassGrade(offset)
             : TerrainDeck(offset, Count, _bankStart, _bankEnd);
 
-        internal static float OverpassGrade(float offset) =>
-            Math.Max(0f, Math.Min(1f, Math.Min(offset, CitySimulation.OverpassLength - 1 - offset) / 4f)) *
-            CitySimulation.OverpassRise;
+        internal static float OverpassGrade(float offset)
+        {
+            float t = OverpassRampProgress(offset);
+            // Cubic smoothstep has zero slope at the road and at the level deck.
+            return CitySimulation.OverpassRise * t * t * (3f - 2f * t);
+        }
+
+        private static float OverpassRampProgress(float offset) =>
+            Math.Max(0f, Math.Min(1f, Math.Min(offset, CitySimulation.OverpassLength - 1 - offset) / OverpassRampLength));
+
+        private static float OverpassSlope(float offset)
+        {
+            float t = OverpassRampProgress(offset);
+            float direction = offset < (CitySimulation.OverpassLength - 1) * .5f ? 1f : -1f;
+            return direction * CitySimulation.OverpassRise / OverpassRampLength * 6f * t * (1f - t);
+        }
 
         internal static float TerrainDeck(float offset, int count, float start, float end) =>
             start + (end - start) * (offset / count) + Rise(offset, count);
@@ -56,12 +71,12 @@ namespace XCity
         internal static float Rise(float offset, int count) =>
             Math.Max(0f, Math.Min(MaxRise, Math.Min(offset, count - offset) * RisePerTile));
 
-        public float HeightAt(float progress) => progress <= 0.5f
-            ? Start + (Middle - Start) * (progress * 2f)
-            : Middle + (End - Middle) * (progress * 2f - 1f);
+        public float HeightAt(float progress) => IsOverpass ? Grade(Index + progress) :
+            progress <= 0.5f ? Start + (Middle - Start) * (progress * 2f) :
+            Middle + (End - Middle) * (progress * 2f - 1f);
 
-        public float SlopeAt(float progress) => progress <= 0.5f
-            ? (Middle - Start) * 2f : (End - Middle) * 2f;
+        public float SlopeAt(float progress) => IsOverpass ? OverpassSlope(Index + progress) :
+            progress <= 0.5f ? (Middle - Start) * 2f : (End - Middle) * 2f;
     }
 
     public sealed partial class CitySimulation

@@ -1153,11 +1153,44 @@ namespace XCity
                     var bounds = new Bounds(new Vector3((x + 0.5f) * CellSize, (lower + upper) * 0.5f,
                         (z + 0.5f) * CellSize), size);
                     if (!bounds.IntersectRay(ray, out float distance) || distance >= nearest) continue;
+                    if (bridge.IsOverpass && !TryPickOverpassDeck(ray, x, z, bridge, nearest, out distance)) continue;
                     nearest = distance;
                     tile = new Vector2Int(x, z);
                 }
             }
             return !float.IsPositiveInfinity(nearest);
+        }
+
+        private static bool TryPickOverpassDeck(Ray ray, int x, int z, BridgeProfile profile, float limit, out float nearest)
+        {
+            bool alongX = profile.Axis == CitySimulation.BridgeAlongX;
+            float alongStart = alongX ? ray.origin.x / CellSize - x : ray.origin.z / CellSize - z;
+            float acrossStart = alongX ? ray.origin.z / CellSize - z : ray.origin.x / CellSize - x;
+            float alongSpeed = (alongX ? ray.direction.x : ray.direction.z) / CellSize;
+            float acrossSpeed = (alongX ? ray.direction.z : ray.direction.x) / CellSize;
+            const int slices = BridgeProfile.OverpassSlices;
+            nearest = limit;
+            float startY = profile.Start + CityChunkRenderer.RoadY;
+            for (int i = 0; i < slices; i++)
+            {
+                float from = i / (float)slices, to = (i + 1f) / slices;
+                float endY = profile.HeightAt(to) + CityChunkRenderer.RoadY;
+                float slope = (endY - startY) * slices;
+                float denominator = ray.direction.y - alongSpeed * slope;
+                if (Mathf.Abs(denominator) > 0.0001f)
+                {
+                    float distance = (startY + (alongStart - from) * slope - ray.origin.y) / denominator;
+                    if (distance >= 0f && distance < nearest)
+                    {
+                        float along = alongStart + distance * alongSpeed;
+                        float across = acrossStart + distance * acrossSpeed;
+                        if (along >= from - 0.00001f && along <= to + 0.00001f && across >= 0.03f && across <= 0.97f)
+                            nearest = distance;
+                    }
+                }
+                startY = endY;
+            }
+            return nearest < limit;
         }
 
         private void AddStrokeSample(Vector2Int destination)

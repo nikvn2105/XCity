@@ -543,14 +543,24 @@ namespace XCity
                         int turn = bridge.Axis == CitySimulation.BridgeAlongX ? 1 : 0;
                         target.SetFrame(new Vector3(x0 + half, 0f, z0 + half), turn);
                         float spanLane = RoadHalfWidth(cell.RoadType);
-                        Strip(-half, 0f, bridge.Start + RoadY, bridge.Middle + RoadY);
-                        Strip(0f, half, bridge.Middle + RoadY, bridge.End + RoadY);
+                        int slices = bridge.IsOverpass ? BridgeProfile.OverpassSlices : 2;
+                        for (int i = 0; i < slices; i++)
+                            Strip(i / (float)slices, (i + 1f) / slices);
                         AddRoadDetails(target, new Vector3(x0 + half, 0f, z0 + half), x, z, cell, bridge);
                         target.SetFrame(Vector3.zero, 0);
 
-                        void Strip(float from, float to, float lower, float upper) =>
-                            target.AddQuad(new Vector3(-spanLane, lower, from), new Vector3(-spanLane, upper, to),
-                                new Vector3(spanLane, upper, to), new Vector3(spanLane, lower, from), Vector3.up, roadColor);
+                        void Strip(float from, float to)
+                        {
+                            float lower = bridge.HeightAt(from) + RoadY, upper = bridge.HeightAt(to) + RoadY;
+                            float z0 = from * _cellSize - half, z1 = to * _cellSize - half;
+                            var a = new Vector3(-spanLane, lower, z0);
+                            var b = new Vector3(-spanLane, upper, z1);
+                            var c = new Vector3(spanLane, upper, z1);
+                            var d = new Vector3(spanLane, lower, z0);
+                            if (bridge.IsOverpass)
+                                target.AddSmoothStrip(a, b, c, d, BridgeNormal(bridge, from), BridgeNormal(bridge, to), roadColor);
+                            else target.AddQuad(a, b, c, d, Vector3.up, roadColor);
+                        }
                         if (cell.IsBridge) continue;
                     }
 
@@ -663,9 +673,22 @@ namespace XCity
             Color32 roadColor = GetRoadColor(x, z);
             Color32 walkwayColor = _infoView ? GetInfoGroundColor(_city.GetCell(x, z), x, z) : Paving;
 
-            // Keep the rendered road and its traffic on the same piecewise-linear grade.
-            DeckHalf(-half, 0f);
-            DeckHalf(0f, half);
+            int slices = bridge.IsOverpass && bridge.Start != bridge.End ? BridgeProfile.OverpassSlices : 2;
+            for (int i = 0; i < slices; i++)
+                DeckSlice(i * _cellSize / slices - half, (i + 1) * _cellSize / slices - half);
+
+            if (emitScenery)
+            {
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    float rail = side * (edge - 0.065f);
+                    AddPost(-half * .5f);
+                    AddPost(half * .5f);
+
+                    void AddPost(float zPos) => _props.AddBox(new Vector3(rail, Grade(zPos) + 0.21f, zPos),
+                        new Vector3(0.061f, 0.22f, 0.065f), steel, steel);
+                }
+            }
 
             if (full && emitScenery && bridge.HasNavigationOpening &&
                 Mathf.Abs(bridge.Index + 0.5f - bridge.Count * 0.5f) <= 0.55f)
@@ -697,7 +720,7 @@ namespace XCity
 
             float Grade(float zPos) => bridge.HeightAt((zPos + half) / _cellSize);
 
-            void DeckHalf(float from, float to)
+            void DeckSlice(float from, float to)
             {
                 Strip(-lane, lane, from, to, RoadY, roadColor);
                 for (int side = -1; side <= 1; side += 2)
@@ -713,9 +736,6 @@ namespace XCity
                         float rail = rim - side * 0.065f;
                         Side(rail, from, to, 0.27f, 0.33f, Vector3.right, steel);
                         Side(rail, from, to, 0.27f, 0.33f, Vector3.left, steel);
-                        float post = (from + to) * 0.5f;
-                        _props.AddBox(new Vector3(rail, Grade(post) + 0.21f, post),
-                            new Vector3(0.061f, 0.22f, 0.065f), steel, steel);
                     }
                 }
 
@@ -729,8 +749,15 @@ namespace XCity
 
             void Strip(float left, float right, float from, float to, float y, Color32 color)
             {
-                _surface.AddQuad(new Vector3(left, Grade(from) + y, from), new Vector3(left, Grade(to) + y, to),
-                    new Vector3(right, Grade(to) + y, to), new Vector3(right, Grade(from) + y, from), Vector3.up, color);
+                if (from >= to) return;
+                var a = new Vector3(left, Grade(from) + y, from);
+                var b = new Vector3(left, Grade(to) + y, to);
+                var c = new Vector3(right, Grade(to) + y, to);
+                var d = new Vector3(right, Grade(from) + y, from);
+                if (bridge.IsOverpass)
+                    _surface.AddSmoothStrip(a, b, c, d, BridgeNormal(bridge, (from + half) / _cellSize),
+                        BridgeNormal(bridge, (to + half) / _cellSize), color);
+                else _surface.AddQuad(a, b, c, d, Vector3.up, color);
             }
 
             void Side(float xPos, float from, float to, float bottom, float top, Vector3 normal, Color32 color)
@@ -739,6 +766,9 @@ namespace XCity
                     new Vector3(xPos, Grade(to) + top, to), new Vector3(xPos, Grade(from) + top, from), normal, color);
             }
         }
+
+        private Vector3 BridgeNormal(BridgeProfile profile, float progress) =>
+            new Vector3(0f, 1f, -profile.SlopeAt(progress) / _cellSize);
 
         internal static void ApplyRoadGrade(CitySimulation city, Vector2Int cell, float cellSize,
             ref Vector3 position, ref Vector3 tangent, int heading = -1)
@@ -1159,9 +1189,10 @@ namespace XCity
 
                 void Strip(float from, float to, float side, float halfWidth, Color32 color)
                 {
-                    float middle = (from + to) * 0.5f;
-                    Patch(from, middle);
-                    Patch(middle, to);
+                    int slices = bridge.HasValue && bridge.Value.IsOverpass
+                        ? Mathf.Max(2, Mathf.CeilToInt((to - from) * BridgeProfile.OverpassSlices)) : 2;
+                    for (int i = 0; i < slices; i++)
+                        Patch(Mathf.Lerp(from, to, i / (float)slices), Mathf.Lerp(from, to, (i + 1f) / slices));
                     void Patch(float a, float b) => mesh.AddQuad(Point(a, side - halfWidth), Point(b, side - halfWidth),
                         Point(b, side + halfWidth), Point(a, side + halfWidth), Vector3.up, color);
                 }
