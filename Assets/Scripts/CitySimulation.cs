@@ -16,7 +16,8 @@ namespace XCity
         BuildingPart,
         Rail,
         RailPlatform,
-        FarmField
+        FarmField,
+        Sidewalk
     }
 
     public enum BuildingModel
@@ -319,7 +320,7 @@ namespace XCity
         internal const float PowerPlantHeight = 3.2f;
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
-        internal const int CurrentSchemaVersion = FarmDeliverySchemaVersion;
+        internal const int CurrentSchemaVersion = SidewalkSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -478,6 +479,11 @@ namespace XCity
                 (type == CellType.Residential && BuildingCatalog.Residents(previous) != BuildingCatalog.Residents(current)))
                 _coverageDirty = true;
 
+            if ((type == CellType.Sidewalk) != (previous.Type == CellType.Sidewalk))
+            {
+                Roads.SetSidewalk(x, z, type == CellType.Sidewalk);
+                _powerDirty = _coverageDirty = true;
+            }
             RoadConnections axis = current.BridgeAxis;
             Roads.SetRoad(x, z, type == CellType.Road, axis == RoadConnections.None ? RoadConnections.All : axis, current.OneWayExit,
                 type == CellType.Road && RoadCatalog.IsPaired(current.RoadType),
@@ -519,6 +525,13 @@ namespace XCity
         public bool TryApplyBuild(IEnumerable<(int X, int Z)> points, CellType type, BuildingModel model = BuildingModel.Default)
         {
             if (type == CellType.Road && model == BuildingModel.Default) return TryBuildRoad(points, RoadType.Street);
+            if (type == CellType.Sidewalk && model == BuildingModel.Default)
+            {
+                using var stroke = points.GetEnumerator();
+                var tiles = new List<(int, int)>();
+                while (tiles.Count <= MaxSidewalkStroke && stroke.MoveNext()) tiles.Add(stroke.Current);
+                return TryBuildSidewalks(tiles);
+            }
             if (IsBankrupt) return false;
             if (type != CellType.Empty && BuildingCatalog.UnlockPopulation(model) > PeakPopulation) return false;
             int moneyBefore = Money;
@@ -615,6 +628,7 @@ namespace XCity
                 return true;
             }
             UndoCustomParks(step.CustomParks);
+            bool sidewalkUndo = false;
             for (int i = step.Cells.Count - 1; i >= 0; i--)
             {
                 var entry = step.Cells[i];
@@ -624,6 +638,7 @@ namespace XCity
                 CityCell previous = cell;
                 cell = entry.Cell;
                 TrackCell(entry.X, entry.Z, entry.Cell.Type, previous);
+                sidewalkUndo |= entry.Cell.Type == CellType.Sidewalk || previous.Type == CellType.Sidewalk;
             }
 
             Money += step.Spent;
@@ -636,7 +651,10 @@ namespace XCity
             if (step.Education != null)
                 foreach (var education in step.Education) _homeEducation[education.index] = education.level;
             foreach (var entry in step.Cells)
-                CellChanged?.Invoke(entry.X, entry.Z);
+            {
+                if (sidewalkUndo) NotifySidewalkChange(entry.X, entry.Z);
+                else CellChanged?.Invoke(entry.X, entry.Z);
+            }
             return true;
         }
 
@@ -655,7 +673,7 @@ namespace XCity
                 return false;
 
             CityCell cell = _cells[x, z];
-            if (cell.Type == CellType.Rail && type != CellType.Empty) return false;
+            if (cell.Type is CellType.Rail or CellType.Sidewalk && type != CellType.Empty) return false;
             int station = ResolveRailStation(CellIndex(x, z));
             if (station >= 0 && _cells[station / GridSize, station % GridSize].RailStationFacing != RoadConnections.None)
             {
@@ -789,7 +807,8 @@ namespace XCity
             cell.Style = style;
             Money -= cost;
             TrackCell(x, z, type, previous);
-            CellChanged?.Invoke(x, z);
+            if (previous.Type == CellType.Sidewalk) NotifySidewalkChange(x, z);
+            else CellChanged?.Invoke(x, z);
             return true;
         }
 
@@ -856,7 +875,7 @@ namespace XCity
                     continue;
                 }
 
-                if (IsTransitStop(cell.Model) || cell.Type is CellType.Rail or CellType.RailPlatform) continue;
+                if (IsTransitStop(cell.Model) || cell.Type is CellType.Rail or CellType.RailPlatform or CellType.Sidewalk) continue;
 
                 if (BuildingCatalog.IsPublicService(cell.Type))
                 {
@@ -1204,6 +1223,11 @@ namespace XCity
             if (cell.RailStationOwner != 0 || (cell.RailStationFacing != RoadConnections.None &&
                 (version < RailStationSchemaVersion || cell.Model != BuildingModel.RailStation ||
                  !RoadCatalog.IsValid(RoadType.OneWay, cell.RailStationFacing)))) return false;
+            if (cell.Type == CellType.Sidewalk)
+                return version >= SidewalkSchemaVersion && cell.Model == BuildingModel.Default && cell.Level == 0 &&
+                    cell.Height == 0f && !cell.HasBuildingLot && !cell.IsBridge && cell.RoadType == RoadType.Street &&
+                    cell.OneWayExit == RoadConnections.None && cell.PedestrianTwin == RoadConnections.None &&
+                    cell.RailLinks == RoadConnections.None;
             if (cell.Type == CellType.Rail)
                 return version >= RailSchemaVersion && cell.Model == BuildingModel.Default && cell.Level == 0 &&
                     cell.Height == 0f && !cell.IsBridge && cell.RoadType == RoadType.Street &&

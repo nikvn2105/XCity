@@ -398,6 +398,8 @@ namespace XCity
                     }
                     else if (cell.Type == CellType.Rail)
                         AddRailTile(_surface, center, cell, surface, full);
+                    else if (cell.Type == CellType.Sidewalk)
+                        AddSidewalkPavers(_surface, surface, x, z, full);
                     else
                         AddLot(cell, x, z, full, emitScenery, surface);
                 }
@@ -513,6 +515,8 @@ namespace XCity
                             AddStreet(target, center, surface, x, z, false);
                             AddRoadDetails(target, center, x, z, cell);
                         }
+                        else if (cell.Type == CellType.Sidewalk)
+                            AddSidewalkPavers(target, surface, x, z, detail: false);
                         else
                         {
                             Color32 color = GetFarTileColor(cell, x, z);
@@ -587,7 +591,7 @@ namespace XCity
                     }
 
                     bool naturalHeight = cell.Type is CellType.Empty or CellType.FarmField || HasCustomParkSurface(cell, x, z);
-                    float tileY = elevation + (naturalHeight ? 0.007f : BuildingBase);
+                    float tileY = elevation + (cell.Type == CellType.Sidewalk ? SidewalkPavingY : naturalHeight ? 0.007f : BuildingBase);
                     Color32 tileColor = GetFarTileColor(cell, x, z);
                     uint colorKey = ((uint)tileColor.r << 16) | ((uint)tileColor.g << 8) | tileColor.b;
 
@@ -901,6 +905,29 @@ namespace XCity
                 mesh.AddQuad(new Vector3(topA.x, bottom, topA.z), new Vector3(topB.x, bottom, topB.z),
                     topB, topA, normal, BankEarth);
             }
+        }
+
+        internal const float SidewalkPavingY = .106f;
+        private static readonly Color32 SidewalkStone = new Color32(193, 188, 175, 255);
+        private static readonly Color32 SidewalkSeam = new Color32(157, 153, 143, 255);
+
+        private void AddSidewalkPavers(MeshBuilder mesh, TerrainPatch surface, int x, int z, bool detail)
+        {
+            float center = surface.Sample(.5f, .5f);
+            mesh.WetSurface = true;
+            for (int row = 0; row < 2; row++)
+            for (int column = 0; column < 2; column++)
+            {
+                float u = row * .5f, v = column * .5f;
+                AddTerrainQuad(mesh, surface, center, u, v, u + .5f, v + .5f,
+                    SidewalkPavingY - .008f, detail ? SidewalkSeam : SidewalkStone, tintSlope: false);
+                if (!detail) continue;
+                bool pale = ((row + column + x + z) & 1) == 0;
+                Color32 color = pale ? SidewalkStone : new Color32(184, 179, 168, 255);
+                AddTerrainQuad(mesh, surface, center, u + .008f, v + .008f, u + .492f, v + .492f,
+                    SidewalkPavingY, color, tintSlope: false);
+            }
+            mesh.WetSurface = false;
         }
 
         private void AddSlopedGround(MeshBuilder mesh, TerrainPatch surface, Color32 grass)
@@ -1718,6 +1745,7 @@ namespace XCity
 
         private Color32 GetFarTileColor(CityCell cell, int x, int z)
         {
+            if (cell.Type == CellType.Sidewalk) return SidewalkStone;
             if (_infoView) return GetInfoLotColor(cell, x, z);
             if (cell.Type != CellType.Empty) return GetStandardPlotColor(cell.Type);
             if (!WorldTerrain.IsLand(x + 1, z) || !WorldTerrain.IsLand(x - 1, z) ||

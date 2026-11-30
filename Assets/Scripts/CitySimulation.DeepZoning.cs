@@ -50,7 +50,7 @@ namespace XCity
                 for (int z = minZ; z <= maxZ; z++)
                 {
                     if (!available[(x - minX) * length + z - minZ]) continue;
-                    RoadConnections access = Roads.GetAccess(x, z);
+                    RoadConnections access = Roads.GetFrontageAccess(x, z);
                     for (int turns = 0; turns < BuildingFronts.Length; turns++)
                     {
                         if ((access & BuildingFronts[turns]) == 0) continue;

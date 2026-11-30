@@ -49,6 +49,7 @@ namespace XCity
             Vector3[] parks = BuildCustomParkPreview();
             Vector3 farms = BuildFarmPreview();
             Vector3 produce = BuildFarmDeliveryPreview(out int warehouse, out int market);
+            Vector3 sidewalks = BuildSidewalkPreview();
             var shots = new (string Name, Vector3 Target, float Distance, float Pitch, float Yaw)[]
             {
                 ("catalog", new Vector3(38f, 0f, 34f), 29f, 48f, 180f),
@@ -80,7 +81,8 @@ namespace XCity
                 ("farm-tractor", farms + new Vector3(-16f, .5f, 7.5f), 15f, 29f, 150f),
                 ("park-visitors-afternoon", parks[0], 16f, 57f, 26f),
                 ("plaza-visitors-evening", parks[2], 19f, 57f, 28f),
-                ("plaza-visitors-night", parks[2], 19f, 57f, 28f)
+                ("plaza-visitors-night", parks[2], 19f, 57f, 28f),
+                ("sidewalk-frontage", sidewalks, 31f, 55f, 155f)
             };
 
             const int width = 1280;
@@ -346,6 +348,87 @@ namespace XCity
             int legacy = CitySimulation.LegacyOffset;
             return new Vector3((x + 9.5f - legacy) * CellSize,
                 WorldTerrain.SurfaceY(x + 9, z + 2), (z + 2.2f - legacy) * CellSize);
+        }
+
+        private Vector3 BuildSidewalkPreview()
+        {
+            const int width = 12, depth = 8;
+            for (int x = 150; x < GridSize - width; x++)
+            for (int z = 190; z < GridSize - depth; z++)
+            {
+                bool fits = true;
+                for (int dx = 0; dx < width && fits; dx++)
+                for (int dz = 0; dz < depth && fits; dz++)
+                    fits = _city.GetCell(x + dx, z + dz).Type == CellType.Empty &&
+                        WorldTerrain.IsLand(x + dx, z + dz) && !WorldTerrain.IsSlope(x + dx, z + dz);
+                if (!fits) continue;
+                int street = z + 3;
+                var road = new (int X, int Z)[width];
+                for (int i = 0; i < width; i++) road[i] = (x + i, street);
+                if (!_city.TryBuildRoad(road, RoadType.Street))
+                    throw new InvalidOperationException("Cannot build the sidewalk preview road.");
+
+                _camTarget = new Vector3((x + 5.5f) * CellSize, WorldTerrain.SurfaceY(x, z), (street + .5f) * CellSize);
+                _camPitch = 72f;
+                _camYaw = 0f;
+                _camDistance = 42f;
+                UpdateCameraTransform();
+
+                SelectTool(BuildTool.Sidewalk);
+                int cash = _city.Money;
+                Drag(x + 1, x + 5, street + 1);
+                if (!_sidewalkConfirm.interactable || _sidewalkTiles.Count != 5 || _city.Money != cash)
+                    throw new InvalidOperationException("Manual sidewalk preview did not select five cells.");
+                _sidewalkConfirm.onClick.Invoke();
+                if (_city.GetCell(x + 5, street + 1).Type != CellType.Sidewalk ||
+                    _city.Money != cash - 5 * CitySimulation.SidewalkCost)
+                    throw new InvalidOperationException("Manual sidewalk confirmation did not charge for five cells.");
+                Debug.Log("XCITY_SIDEWALK_MANUAL tiles=5");
+
+                SelectTool(BuildTool.RoadEdit);
+                Drag(x + 6, x + 6, street);
+                _roadEditWidenSidewalk.onClick.Invoke();
+                Drag(x + 6, x + 9, street);
+                _sidewalkSideButtons[2].onClick.Invoke();
+                if (!_sidewalkConfirm.interactable || _sidewalkTiles.Count != 8)
+                    throw new InvalidOperationException("Road edit did not select four tiles per side.");
+                _sidewalkConfirm.onClick.Invoke();
+                if (_city.GetCell(x + 9, street - 1).Type != CellType.Sidewalk ||
+                    _city.GetCell(x + 9, street + 1).Type != CellType.Sidewalk)
+                    throw new InvalidOperationException("Road edit did not build sidewalks on both sides.");
+                Debug.Log("XCITY_SIDEWALK_WIDEN tiles=8");
+
+                var houseSize = new BuildingFootprint(2, 2);
+                if (!_city.TryBuildLot(x + 2, street + 2, CellType.Residential, BuildingModel.Default, houseSize) ||
+                    !_city.TryBuildLot(x + 8, street + 2, CellType.Residential, BuildingModel.Default, houseSize) ||
+                    !_city.TrySetCell(x + 4, street - 1, CellType.School, BuildingModel.PrimarySchool))
+                    throw new InvalidOperationException("Cannot build the frontage or blocked sidewalk preview lots.");
+                if (_city.BuildingAccessRoad(x + 2, street + 2) != CitySimulation.CellIndex(x + 2, street))
+                    throw new InvalidOperationException("Preview house did not get frontage through the sidewalk.");
+
+                OpenRoadEdit(new Vector2Int(x + 4, street));
+                _roadEditWidenSidewalk.onClick.Invoke();
+                _sidewalkSideButtons[1].onClick.Invoke();
+                if (_sidewalkConfirm.interactable || _blockedSidewalkLots.Count != 4)
+                    throw new InvalidOperationException("Road edit did not highlight the full blocked 2×2 lot.");
+                Debug.Log("XCITY_SIDEWALK_BLOCKED lot=2x2");
+
+                SelectTool(BuildTool.Pan);
+                float offset = CitySimulation.LegacyOffset * CellSize;
+                return _camTarget + new Vector3(0f, 0f, 4f) - new Vector3(offset, 0f, offset);
+
+                void Drag(int startX, int endX, int row)
+                {
+                    Vector2 start = ScreenPoint(startX, row), end = ScreenPoint(endX, row);
+                    BeginGesture(start);
+                    if (startX != endX) ContinueGesture(end);
+                    EndGesture(end);
+                }
+
+                Vector2 ScreenPoint(int column, int row) => _cam.WorldToScreenPoint(
+                    new Vector3((column + .5f) * CellSize, WorldTerrain.SurfaceY(column, row), (row + .5f) * CellSize));
+            }
+            throw new InvalidOperationException("No flat sidewalk preview site.");
         }
 
         private Vector3 FactoryRoofPreviewTarget()

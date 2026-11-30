@@ -13,7 +13,7 @@ namespace XCity
         private int _roadEditBusStopVersion = -1;
         private readonly Button[] _roadEditMarkings = new Button[3], _roadEditSplits = new Button[3];
         private readonly Button[] _roadEditLeft = new Button[4], _roadEditUTurn = new Button[4];
-        private Button _roadEditCrosswalk;
+        private Button _roadEditCrosswalk, _roadEditWidenSidewalk;
         private RectTransform _roadEditSignalRow;
         private CitySimulation _roadEditCity;
         private int _roadEditVersion, _shownRoadSplit;
@@ -69,6 +69,7 @@ namespace XCity
             _roadEditBusBay = Control(Row("BusBay"), UiText.RoadEditBusBayOn, () => ToggleRoadEdit(RoadEditRules.DisableBusBay));
             _roadEditBusBayLabel = _roadEditBusBay.GetComponentInChildren<Text>();
             _roadEditCrosswalk = Control(Row("Crosswalk"), UiText.RoadEditCrosswalk, () => ToggleRoadEdit(RoadEditRules.Crosswalk));
+            _roadEditWidenSidewalk = Control(Row("WidenSidewalk"), UiText.SidewalkWiden, BeginSidewalkWidening);
             for (int heading = 0; heading < 4; heading++)
             {
                 int left = RoadEditRules.LeftBan(heading), uturn = RoadEditRules.UTurnBan(heading);
@@ -167,6 +168,7 @@ namespace XCity
             _roadEditBusBayLabel.text = bayEnabled ? UiText.RoadEditBusBayOn : UiText.RoadEditBusBayOff;
             Paint(_roadEditBusBay, bayEnabled);
             Paint(_roadEditCrosswalk, (flags & RoadEditRules.Crosswalk) != 0);
+            _roadEditWidenSidewalk.transform.parent.gameObject.SetActive(_city.CanWidenSidewalk(x, z));
             bool junction = _city.Roads.IsJunction(x, z);
             for (int heading = 0; heading < 4; heading++)
             {

@@ -191,12 +191,13 @@ namespace XCity
             for (int tx = lot.MinX; tx <= lot.MaxX; tx++)
             for (int tz = lot.MinZ; tz <= lot.MaxZ; tz++)
             {
-                RoadConnections edge = LotEdgeAccess(lot, tx, tz) & Roads.GetAccess(tx, tz);
+                RoadConnections edge = LotEdgeAccess(lot, tx, tz) & Roads.GetFrontageAccess(tx, tz);
                 foreach (RoadConnections side in BuildingFronts)
                 {
                     if ((edge & side) == 0) continue;
-                    var (dx, dz) = RoadGraph.Offset(side);
-                    int network = _roadComponent[CellIndex(tx + dx, tz + dz)];
+                    int road = Roads.FrontageRoad(tx, tz, side);
+                    if (road < 0) continue;
+                    int network = _roadComponent[road];
                     if (network != 0 && capacity[network] > 0) return network;
                 }
             }

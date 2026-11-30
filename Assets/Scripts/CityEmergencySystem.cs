@@ -144,7 +144,8 @@ namespace XCity
                         fireStationNearby = true;
                         continue;
                     }
-                    if (!_city.Roads.HasRoadAccess(x, z)) continue;
+                    if (!_city.Roads.HasRoadAccess(x, z) &&
+                        (!_city.Roads.HasSidewalks || _city.BuildingAccessRoad(x, z) < 0)) continue;
 
                     _burnables.Add(new Vector2Int(x, z));
                     if (cell.Type == CellType.Industrial || cell.Type == CellType.PowerPlant)

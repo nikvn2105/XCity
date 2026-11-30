@@ -190,7 +190,7 @@ namespace XCity.Tests
             city.Tick();
             var options = new JsonSerializerOptions { IncludeFields = true };
             var save = JsonSerializer.Deserialize<CitySnapshot>(JsonSerializer.Serialize(city.CreateSnapshot(), options), options);
-            Assert.Equal(38, save.schemaVersion);
+            Assert.Equal(CitySimulation.CurrentSchemaVersion, save.schemaVersion);
             Assert.Equal(48, Assert.Single(save.farmStock).stock);
 
             Assert.True(CitySimulation.TryRestore(save, out var loaded, deferTraffic: true));

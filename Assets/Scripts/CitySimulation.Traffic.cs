@@ -440,7 +440,7 @@ namespace XCity
                 for (int tx = footprint.MinX; tx <= footprint.MaxX; tx++)
                 for (int tz = footprint.MinZ; tz <= footprint.MaxZ; tz++)
                 {
-                    int tileRoad = FirstAccessRoad(tx, tz, _city.Roads.GetAccess(tx, tz) & LotEdgeAccess(footprint, tx, tz));
+                    int tileRoad = _city.FirstAccessRoad(tx, tz, _city.Roads.GetFrontageAccess(tx, tz) & LotEdgeAccess(footprint, tx, tz));
                     int next = count * ++tile / area;
                     if (next > previous)
                         CollectCommutes(lot, CellIndex(tx, tz), tileRoad >= 0 ? tileRoad : road, next - previous, home,
@@ -482,12 +482,12 @@ namespace XCity
                 CityCell cell = _city._cells[x, z];
                 if (IsFarm(cell.Model)) return _city.FarmRoad(lot, component);
                 if (cell.HasBuildingLot) return _city.BuildingAccessRoad(x, z, IsZoneLot(cell) ? component : 0);
-                RoadConnections access = _city.Roads.GetAccess(x, z);
+                RoadConnections access = _city.Roads.GetFrontageAccess(x, z);
                 for (int direction = 0; direction < 4; direction++)
                 {
                     if (((int)access & (1 << direction)) == 0) continue;
-                    int road = lot + Step(direction);
-                    if (_city._roadComponent[road] == component) return road;
+                    int road = _city.Roads.FrontageRoad(x, z, (RoadConnections)(1 << direction));
+                    if (road >= 0 && _city._roadComponent[road] == component) return road;
                 }
                 return -1;
             }

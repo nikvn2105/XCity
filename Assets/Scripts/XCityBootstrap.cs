@@ -31,7 +31,8 @@ namespace XCity
         RailFreightRoute,
         DoubleRail,
         CustomPark,
-        CustomPlaza
+        CustomPlaza,
+        Sidewalk
     }
 
     public partial class XCityBootstrap : MonoBehaviour
@@ -632,6 +633,11 @@ namespace XCity
                 _farmStart = _farmEnd = TryGetCell(position, out var field, allowWater: true) ? field : (Vector2Int?)null;
                 RefreshFarmPreview();
             }
+            else if (UsingSidewalkTool)
+            {
+                _lastSidewalkTile = null;
+                SampleSidewalk(position);
+            }
             else if (IsCustomParkTool(_activeTool))
             {
                 _lastParkTile = null;
@@ -660,10 +666,12 @@ namespace XCity
                 HideCurvePreview();
                 _districtLastSample = null;
                 _lastParkTile = null;
+                _lastSidewalkTile = null;
                 return;
             }
 
             if (_farmOwner.HasValue) SampleFarmField(position);
+            else if (UsingSidewalkTool) SampleSidewalk(position);
             else if (IsCustomParkTool(_activeTool)) SampleCustomPark(position);
             else if (_activeTool == BuildTool.District) SampleDistrictStroke(position);
             else if (UsingCurveRoadTool) UpdateCurvePreview(position);
@@ -700,6 +708,12 @@ namespace XCity
             if (_farmOwner.HasValue)
             {
                 if (_isDragging && !IsPointerOverUI(position)) SampleFarmField(position);
+                CancelGesture();
+                return;
+            }
+            if (UsingSidewalkTool)
+            {
+                if (_isDragging && !IsPointerOverUI(position)) SampleSidewalk(position);
                 CancelGesture();
                 return;
             }
@@ -847,6 +861,7 @@ namespace XCity
         {
             CancelDistrictStroke();
             _lastParkTile = null;
+            _lastSidewalkTile = null;
             _isDragging = false;
             _activeFingerId = -1;
             _bridgeStart = null;
@@ -1729,6 +1744,7 @@ namespace XCity
             {
                 CellType.Road => cell.IsBridge ? UiText.Bridge : UiText.RoadName(cell.RoadType),
                 CellType.Rail => UiText.RailTrack,
+                CellType.Sidewalk => UiText.Sidewalk,
                 CellType.RailPlatform => UiText.RailStation,
                 CellType.Residential => "Nhà ở",
                 CellType.Commercial => "Thương mại",
@@ -1978,6 +1994,7 @@ namespace XCity
             RefreshInfoViewHUD();
             if (_schoolWingOwner.HasValue) RefreshSchoolWingPreview();
             if (IsCustomParkTool(_activeTool)) RefreshCustomParkPreview();
+            if (UsingSidewalkTool) RefreshSidewalkPreview();
             RefreshCurveToggle();
 
             if (_undoButton != null) _undoButton.interactable = _city.CanUndoBuild;
@@ -1999,7 +2016,8 @@ namespace XCity
                     BuildTool.Road => RoadHint,
                     BuildTool.Bridge => GetBridgeHint(),
                     BuildTool.TrafficLight => UiText.TrafficLightHint,
-                    BuildTool.RoadEdit => UiText.RoadEditHint,
+                    BuildTool.RoadEdit => _sidewalkRoad.HasValue ? UiText.SidewalkWidenHint : UiText.RoadEditHint,
+                    BuildTool.Sidewalk => UiText.SidewalkDrawHint,
                     BuildTool.District => UiText.DistrictHint,
                     BuildTool.CustomPark or BuildTool.CustomPlaza => UiText.CustomParkHint,
                     BuildTool.BusRoute => UiText.BusRouteHint,

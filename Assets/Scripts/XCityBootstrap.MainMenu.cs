@@ -79,6 +79,7 @@ namespace XCity
         private void ShowMainMenu(bool intro = false)
         {
             ClearCustomParkSelection();
+            ClearSidewalkSelection();
             if (_mainMenu == null) BuildMainMenu();
             FrameMenuCamera();
             CloseMenuDialog();

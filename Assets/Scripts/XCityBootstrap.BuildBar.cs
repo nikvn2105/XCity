@@ -114,6 +114,7 @@ namespace XCity
                 case BuildTool.Road: return option.RoadType == RoadType.Pedestrian ? UiIcon.People : UiIcon.Road;
                 case BuildTool.Bridge: return UiIcon.Road;
                 case BuildTool.District: return UiIcon.Map;
+                case BuildTool.Sidewalk: return UiIcon.People;
                 case BuildTool.RoadEdit:
                 case BuildTool.TrafficLight:
                 case BuildTool.BusRoute: return UiIcon.Road;
@@ -172,6 +173,7 @@ namespace XCity
                     RoadOption(RoadType.OneWay), RoadOption(RoadType.Boulevard), RoadOption(RoadType.Pedestrian),
                     new BuildOption(UiText.Bridge, BuildTool.Bridge),
                     new BuildOption(UiText.TrafficLight, BuildTool.TrafficLight),
+                    new BuildOption(UiText.Sidewalk, BuildTool.Sidewalk),
                     new BuildOption(UiText.RoadEdit, BuildTool.RoadEdit),
                     ModelOption(BuildTool.CivicService, BuildingModel.ParkingLot)),
                 Category(UiText.Residential, UiIcon.Home, UiTheme.Residential,
@@ -584,6 +586,7 @@ namespace XCity
         private void SelectTool(BuildTool tool)
         {
             if (tool != _activeTool) ClearCustomParkSelection();
+            ClearSidewalkSelection();
             CancelSchoolWingPlacement();
             CancelFarmPlacement();
             EndTerrainSelection();
