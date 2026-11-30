@@ -1803,8 +1803,12 @@ namespace XCity
             _helicopters.Update(simDt);
             if (!visible)
             {
-                if (_followKind == FollowKind.Vehicle) _vehicles.Update(simDt);
-                else _vehicles.UpdateHiddenBusRoutes(simDt);
+                if (FollowingRoadVehicle) _vehicles.Update(simDt);
+                else
+                {
+                    _vehicles.UpdateHiddenBusRoutes(simDt);
+                    _vehicles.UpdateFreightMissions(simDt);
+                }
                 LateUpdateUX();
                 UpdateCityAudio(cityActive: true, streetVisible: false);
                 return;
@@ -1829,6 +1833,7 @@ namespace XCity
             _construction?.Dispose();
             _industrialSmoke?.Dispose();
             _buildingRenderer?.Dispose();
+            _vehicles?.DisposeFreightVisuals();
             _vehicles?.Dispose();
             _metroOverlay?.Dispose();
             _trains?.Dispose();

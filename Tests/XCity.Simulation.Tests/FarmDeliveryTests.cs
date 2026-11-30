@@ -74,6 +74,30 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void MarketUsesItsAssignedWarehouseBeforeIndustrialTruck()
+        {
+            var city = WithMarkets(Create(), (23, BuildingModel.Market));
+            int factory = Market(12);
+            Assert.True(city.TrySetCell(_x + 12, _z, CellType.Industrial));
+            var save = city.CreateSnapshot();
+            int index = Array.BinarySearch(save.cellIndices, factory);
+            save.cells[index].Level = 1;
+            save.cells[index].Height = 4f;
+            Assert.True(CitySimulation.TryRestore(save, out city, deferTraffic: true));
+
+            var supplied = WithStock(city, 32);
+            supplied.DeferTraffic = false;
+            supplied.Tick();
+            Assert.Equal(Warehouse, Assert.Single(supplied.FarmShipments).Warehouse);
+            Assert.Equal(0, supplied.FreightMissions.PendingCount);
+
+            city.DeferTraffic = false;
+            city.Tick();
+            Assert.True(city.FreightMissions.TryDispatch(_ => true, out var order));
+            Assert.Equal((FreightSource.Industry, factory, Market(23)), (order.Source, order.Origin, order.Destination));
+        }
+
+        [Fact]
         public void MultipleWarehousesCannotDoubleFillOneMarket()
         {
             var city = WithMarkets(Create(), (23, BuildingModel.NightMarket));

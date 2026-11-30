@@ -113,7 +113,9 @@ namespace XCity
                 ("driver-view-Van", new Vector3(50f, .8f, 38f), 13.5f, 20f, 0f),
                 ("driver-view-ContainerTruck", new Vector3(50f, .8f, 38f), 13.5f, 20f, 0f),
                 ("driver-view-FireEngine", new Vector3(50f, .8f, 38f), 13.5f, 20f, 0f),
-                ("driver-view-Scooter", new Vector3(50f, .8f, 38f), 13.5f, 20f, 0f)
+                ("driver-view-Scooter", new Vector3(50f, .8f, 38f), 13.5f, 20f, 0f),
+                ("freight-market-unloading", Vector3.zero, 19f, 49f, 32f),
+                ("freight-port-departure", Vector3.zero, 28f, 52f, 18f)
             };
 
             const int width = 1280;
@@ -138,6 +140,16 @@ namespace XCity
                     {
                         _cam.targetTexture = wideRt;
                         _cam.aspect = (float)wideWidth / height;
+                    }
+                    if (shot.Name is "freight-market-unloading" or "freight-port-departure")
+                    {
+                        _cam.targetTexture = rt;
+                        _cam.ResetAspect();
+                        bool marketShot = shot.Name == "freight-market-unloading";
+                        FreightOrder order = marketShot ? MarketFreightPreviewOrder() : BuildPortFreightPreviewOrder();
+                        Vector3 freightPosition = _vehicles.PreviewFreightMission(order, unloading: marketShot);
+                        shot.Target = freightPosition - new Vector3(CitySimulation.LegacyOffset * CellSize, 0f,
+                            CitySimulation.LegacyOffset * CellSize);
                     }
                     if (shot.Name == "rail-network")
                     {
@@ -284,6 +296,7 @@ namespace XCity
                     string path = Path.Combine(_previewOutput, $"{i:00}-{shot.Name}.png");
                     File.WriteAllBytes(path, shotTexture.EncodeToPNG());
                     Debug.Log($"XCITY_PREVIEW_SHOT {path}");
+                    _vehicles.ClearPreviewFreightTruck();
                     if (shot.Name == "emergency-ambulance-transport")
                     {
                         _emergencies.Dispatch.Update(20f, patrol: false);
@@ -714,7 +727,7 @@ namespace XCity
             button.OnPointerClick(click);
         }
 
-        private (int Anchor, Vector3 Target, float Yaw) BuildMarinePreview(BuildingModel model, bool super = false, int near = -1)
+        private (int Anchor, Vector3 Target, float Yaw) BuildMarinePreview(BuildingModel model, bool super = false, int near = -1, bool freight = false)
         {
             BuildingFootprint size = BuildingCatalog.Footprint(model);
             bool sandbox = _city.Sandbox;
@@ -732,6 +745,7 @@ namespace XCity
                         if (WorldTerrain.WaterKind(x + dx, z + dz) != WaterKind.Sea ||
                             !_city.TryPortApproach(x, z, model, turns, super, out _, out _)) continue;
                         int rx = x - dx * size.Depth + dz, rz = z - dz * size.Depth - dx;
+                        if (freight && !FitsFreightPortPreview(rx, rz, dx, dz)) continue;
                         bool addRoad = _city.GetCell(rx, rz).Type != CellType.Road;
                         if (addRoad && !_city.TrySetCell(rx, rz, CellType.Road)) continue;
                         LotIssue issue = _city.QuoteBuildingLot(x, z, CellType.CivicService, model, size, out BuildingLot lot, out _);
@@ -749,6 +763,51 @@ namespace XCity
             }
             finally { _city.Sandbox = sandbox; }
             throw new InvalidOperationException($"No preview site for {model}.");
+        }
+
+        private static FreightOrder MarketFreightPreviewOrder()
+        {
+            int legacy = CitySimulation.LegacyOffset;
+            return new FreightOrder(FreightSource.Industry, CitySimulation.CellIndex(legacy + 11, legacy + 8),
+                CitySimulation.CellIndex(legacy + 10, legacy + 7));
+        }
+
+        private bool FitsFreightPortPreview(int rx, int rz, int dx, int dz)
+        {
+            float height = WorldTerrain.SurfaceY(rx, rz);
+            for (int u = -2; u <= 4; u++)
+            for (int v = 0; v <= 6; v++)
+            {
+                int x = rx + dz * u - dx * v, z = rz - dx * u - dz * v;
+                if (!CitySimulation.IsInBounds(x, z) || !WorldTerrain.IsLand(x, z) ||
+                    WorldTerrain.IsSlope(x, z) || WorldTerrain.SurfaceY(x, z) != height ||
+                    _city.GetCell(x, z).Type != CellType.Empty) return false;
+            }
+            return true;
+        }
+
+        private FreightOrder BuildPortFreightPreviewOrder()
+        {
+            var port = BuildMarinePreview(BuildingModel.CargoPort, freight: true);
+            int x = port.Anchor / GridSize, z = port.Anchor % GridSize;
+            CityCell cell = _city.GetCell(x, z);
+            var (dx, dz) = CitySimulation.PortFacing(cell.LotTurns);
+            int depth = BuildingCatalog.Footprint(cell.Model).Depth;
+            int rx = x - dx * depth + dz, rz = z - dz * depth - dx;
+            (int X, int Z) At(int u, int v) => (rx + dz * u - dx * v, rz - dx * u - dz * v);
+            var a = At(1, 0);
+            var b = At(3, 2);
+            if (!_city.TryBuildPortYard(Math.Min(a.X, b.X), Math.Min(a.Z, b.Z), port.Anchor))
+                throw new InvalidOperationException("Cannot build the preview container yard.");
+            var road = new (int X, int Z)[6];
+            for (int i = 0; i < road.Length; i++) road[i] = At(0, i);
+            var shop = At(-1, 5);
+            var power = At(-1, 2);
+            if (!_city.TryBuildRoad(road, RoadType.Street) || !_city.TrySetCell(power.X, power.Z, CellType.PowerPlant) ||
+                !_city.TrySetCell(shop.X, shop.Z, CellType.Commercial))
+                throw new InvalidOperationException("Cannot connect the preview yard to its customer.");
+            for (int i = 0; i < 40 && _city.GetCell(shop.X, shop.Z).Level == 0; i++) _city.Tick();
+            return new FreightOrder(FreightSource.PortYard, port.Anchor, CitySimulation.CellIndex(shop.X, shop.Z));
         }
 
         private Vector3 BuildSchoolPreview()
