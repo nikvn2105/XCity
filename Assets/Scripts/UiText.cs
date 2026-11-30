@@ -512,6 +512,7 @@ namespace XCity
         internal const string Sidewalk = "Vỉa hè";
         internal const string SidewalkWiden = "Mở rộng vỉa hè";
         internal const string SidewalkDrawHint = "Chạm hoặc kéo để xây vỉa hè";
+        internal const string SidewalkWidenSingle = "Chọn một ô để mở công cụ mở rộng vỉa hè theo đoạn.";
         internal const string SidewalkWidenHint = "Chọn bên đường hoặc kéo dài đoạn cần mở rộng";
         internal const string SidewalkRoad = "Chọn một đoạn đường ô tô thẳng và liền nhau";
         internal const string SidewalkLeft = "Bên trái";
@@ -531,12 +532,24 @@ namespace XCity
             _ => $"Mỗi lần xây tối đa {CitySimulation.MaxSidewalkStroke} ô."
         };
 
-        public const string RoadEdit = "Sửa đường";
-        public const string RoadEditHint = "Chạm vào ô đường để xem các tùy chọn sửa đường";
+        public const string RoadEdit = "Chỉnh đường";
+        public const string RoadEditHint = "Chạm một ô hoặc kéo dọc đường để chọn nhiều ô";
         public const string RoadEditUnsupported = "Ô này không hỗ trợ sửa đường";
+        internal const string RoadEditClear = "Bỏ chọn";
+        internal const string RoadEditMarking = "Vạch kẻ";
+        internal const string RoadEditSelectionChanged = "Đường đã thay đổi. Hãy quét chọn lại.";
+        internal static string RoadEditCount(int count) => $"Đã chọn {count} ô đường";
+        internal static string RoadEditReason(RoadEditStatus status, bool marking = false) => status switch
+        {
+            RoadEditStatus.Mixed => marking ? "Các ô đang dùng vạch khác nhau" : "Các ô đang dùng thiết lập khác nhau",
+            RoadEditStatus.Unsupported => "Có ô không hỗ trợ mục này",
+            RoadEditStatus.DifferentSignals => "Các ô thuộc nhiều cụm đèn",
+            _ => ""
+        };
         public const string RoadEditAuto = "Vạch mặc định";
         public const string RoadEditSolid = "Vạch liền";
         public const string RoadEditDashed = "Vạch đứt";
+        internal const string RoadEditBusBay = "Vịnh dừng xe buýt";
         public const string RoadEditBusBayOn = "Vịnh dừng xe buýt: Bật";
         public const string RoadEditBusBayOff = "Vịnh dừng xe buýt: Tắt";
         public const string RoadEditCrosswalk = "Vạch qua đường";
@@ -580,7 +593,7 @@ namespace XCity
         internal static string FarmQuote(int count) => $"+{count} ô · ${count * CitySimulation.FarmFieldCost:N0}";
         internal static string FarmProduction(FarmReport report) =>
             $"Thu hoạch {report.Produced}/{report.Potential} đơn vị/lượt · Kho nhận lượt trước {report.Accepted} · {report.Jobs} việc làm";
-        internal static string FarmDeliveryStatus(FarmDeliveryIssue issue) => issue switch
+        internal static string FarmIntakeStatus(FarmDeliveryIssue issue) => issue switch
         {
             FarmDeliveryIssue.NoRoad => FarmMissingRoad,
             FarmDeliveryIssue.NoPower => FarmMissingPower,
@@ -598,6 +611,33 @@ namespace XCity
         internal static string ProduceMarketUsage(int received) =>
             $"Nông sản nhận lượt trước {received}/{CitySimulation.FarmMarketDemand} đơn vị" +
             (received < CitySimulation.FarmMarketDemand ? " · " + ProduceMarketShortage : "");
+        internal const string ViewFarmDelivery = "Xem tuyến giao hàng";
+        internal const string FarmDeliveryTitle = "Tuyến giao nông sản";
+        internal const string FarmDeliveryDirection = "Kho → Chợ";
+        internal const string FarmDeliveryBack = "Về bảng công trình";
+        internal const string FarmDeliveryUpdating = "Đang cập nhật tuyến";
+        internal const string FarmDeliveryNoResult = "Chưa có kết quả giao hàng";
+        internal const string FarmDeliveryNoDeliveries = "Chưa có nông sản giao trong lượt";
+        internal const string FarmDeliveryWarehouseEmpty = "Kho hết hàng";
+        internal const string FarmDeliveryMarketFull = "Chợ đã đủ hàng";
+        internal const string FarmDeliverySameRoad = "Kho và chợ chung ô đường mặt tiền";
+        internal static string FarmDeliveryStop(BuildingModel model, int x, int z) =>
+            $"{(model == BuildingModel.FarmWarehouse ? "Kho nông sản" : model == BuildingModel.NightMarket ? NightMarket : "Chợ khu phố")} ({x}, {z})";
+        internal static string FarmDeliveryRow(string name, int units) => $"{name}\n{units} đơn vị";
+        internal static string FarmDeliveryDemand => $"Nhu cầu {CitySimulation.FarmMarketDemand} đơn vị mỗi lượt";
+        internal static string FarmDeliveryTotal(bool warehouse, int units) => warehouse
+            ? $"Đã giao lượt gần nhất {units} đơn vị"
+            : $"Đã nhận lượt gần nhất {units}/{CitySimulation.FarmMarketDemand} đơn vị";
+        internal static string FarmDeliveryState(FarmDeliveryStatus status, bool warehouse) => status switch
+        {
+            FarmDeliveryStatus.NoResult => FarmDeliveryNoResult,
+            FarmDeliveryStatus.Updating => FarmDeliveryUpdating,
+            FarmDeliveryStatus.WarehouseEmpty => FarmDeliveryWarehouseEmpty,
+            FarmDeliveryStatus.MarketFull => warehouse ? FarmMarketsSatisfied : FarmDeliveryMarketFull,
+            FarmDeliveryStatus.NoRoute => FarmNoMarketRoute,
+            FarmDeliveryStatus.NoDeliveries => FarmDeliveryNoDeliveries,
+            _ => ""
+        };
         internal static string FarmSoilName(FarmSoil soil) => soil switch
         {
             FarmSoil.Alluvial => "Đất phù sa",

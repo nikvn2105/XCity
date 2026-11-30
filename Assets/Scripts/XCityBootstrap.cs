@@ -459,6 +459,8 @@ namespace XCity
                 RefreshHUD();
             RunSimulationTick(trafficReady);
             HandleInput();
+            if (_roadEditCity != null) RefreshRoadEdit();
+            if (_farmDeliveryInspection.IsOpen) RefreshInfoViewHUD();
             UpdateCameraInertia();
             UpdateTopBar();
             UpdateFpsCounter();
@@ -643,6 +645,7 @@ namespace XCity
                 _lastParkTile = null;
                 SampleCustomPark(position);
             }
+            else if (_activeTool == BuildTool.RoadEdit) BeginRoadEditSweep(position);
             else if (_activeTool == BuildTool.District) BeginDistrictStroke(position);
             else if (UsingCurveRoadTool) UpdateCurvePreview(position);
             else if (_activeTool == BuildTool.Bridge && TryGetCell(position, out var bank))
@@ -663,6 +666,11 @@ namespace XCity
             if (!_isDragging) return;
             if (IsPointerOverUI(position))
             {
+                if (_roadEditSweeping)
+                {
+                    _roadEditStroke.Visit(_city, -1);
+                    _lastPointerPos = position;
+                }
                 HideCurvePreview();
                 _districtLastSample = null;
                 _lastParkTile = null;
@@ -674,6 +682,7 @@ namespace XCity
             else if (UsingSidewalkTool) SampleSidewalk(position);
             else if (IsCustomParkTool(_activeTool)) SampleCustomPark(position);
             else if (_activeTool == BuildTool.District) SampleDistrictStroke(position);
+            else if (_roadEditSweeping) ContinueRoadEditSweep(position);
             else if (UsingCurveRoadTool) UpdateCurvePreview(position);
             else if (IsRailRouteTool || _activeTool is BuildTool.Pan or BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.TrafficLight or BuildTool.RoadEdit)
             {
@@ -742,8 +751,17 @@ namespace XCity
             }
             if (_activeTool == BuildTool.RoadEdit)
             {
-                if (_isDragging && !_panMoved && !IsPanMovement(position) && !IsPointerOverUI(position) &&
-                    TryGetCell(position, out var roadCell)) OpenRoadEdit(roadCell);
+                if (_roadEditSweeping)
+                {
+                    if (!IsPointerOverUI(position)) ContinueRoadEditSweep(position);
+                    EndRoadEditSweep();
+                }
+                else if (_isDragging && !_panMoved && !IsPanMovement(position) && !IsPointerOverUI(position) &&
+                    TryGetCell(position, out _))
+                {
+                    CloseRoadEdit();
+                    ShowToast(UiText.RoadEditUnsupported, UiTheme.Warning, UiIcon.Road);
+                }
                 CancelGesture();
                 return;
             }
@@ -769,7 +787,7 @@ namespace XCity
                 return;
             }
 
-            if (_isDragging && _activeTool == BuildTool.Pan && !_panMoved &&
+            if (_isDragging && _activeTool == BuildTool.Pan && !_panMoved && !_farmDeliveryInspection.IsOpen &&
                 !IsPanMovement(position) && !IsPointerOverUI(position))
             {
                 if (!TrySelectTrafficRoad(position) && !TryBeginFollowFromPointer(position))
@@ -860,6 +878,7 @@ namespace XCity
         private void CancelGesture()
         {
             CancelDistrictStroke();
+            CancelRoadEditSweep();
             _lastParkTile = null;
             _lastSidewalkTile = null;
             _isDragging = false;
@@ -1649,6 +1668,8 @@ namespace XCity
             DisposeUXSystems();
             Destroy(_vertexColorMat);
             if (_busArrowMesh != null) Destroy(_busArrowMesh);
+            if (_farmDeliveryArrowMesh != null) Destroy(_farmDeliveryArrowMesh);
+            if (_roadEditHighlight != null) Destroy(_roadEditHighlight);
             if (_busLineMaterial != null) Destroy(_busLineMaterial);
             Destroy(_waterMat);
             Destroy(_worldMapTexture);
@@ -1763,7 +1784,7 @@ namespace XCity
             {
                 FarmReport farm = _city.GetFarmReport(point.x, point.y);
                 label += " · " + UiText.FarmArea(farm.Fields) + " · " + UiText.FarmProduction(farm);
-                if (farm.Issue != FarmDeliveryIssue.None) label += " · " + UiText.FarmDeliveryStatus(farm.Issue);
+                if (farm.Issue != FarmDeliveryIssue.None) label += " · " + UiText.FarmIntakeStatus(farm.Issue);
             }
             else if (cell.Model == BuildingModel.FarmWarehouse)
                 label += " · " + UiText.FarmWarehouseUsage(_city.GetFarmWarehouseReport(anchor));

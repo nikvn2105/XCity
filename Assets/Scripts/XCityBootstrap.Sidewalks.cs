@@ -22,8 +22,10 @@ namespace XCity
 
         private void BeginSidewalkWidening()
         {
-            if (_roadEditCity != _city) return;
-            Vector2Int tile = _roadEditCell;
+            if (_roadEditCity != _city || _roadEditSelection.Targets.Count != 1 ||
+                !_city.RoadEditTargetsCurrent(_roadEditSelection.Targets)) return;
+            int index = _roadEditSelection.Targets[0].Index;
+            var tile = new Vector2Int(index / GridSize, index % GridSize);
             if (!_city.CanWidenSidewalk(tile.x, tile.y))
             {
                 ShowToast(UiText.SidewalkRoad, UiTheme.Warning, UiIcon.Road);
@@ -130,8 +132,15 @@ namespace XCity
         {
             Vector2Int? road = _sidewalkRoad;
             ClearSidewalkSelection();
-            if (road.HasValue) OpenRoadEdit(road.Value);
-            else RefreshSidewalkPreview();
+            if (!road.HasValue)
+            {
+                RefreshSidewalkPreview();
+                return;
+            }
+            if (_city.GetCell(road.Value.x, road.Value.y).Type != CellType.Road) return;
+            _roadEditStroke.Clear();
+            _roadEditStroke.Visit(_city, CitySimulation.CellIndex(road.Value.x, road.Value.y));
+            EndRoadEditSweep();
         }
 
         private void ConfirmSidewalkPlacement()

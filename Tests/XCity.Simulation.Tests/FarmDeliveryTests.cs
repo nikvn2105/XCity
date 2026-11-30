@@ -218,6 +218,152 @@ namespace XCity.Tests
             Assert.Equal(0, legacy.GetFarmWarehouseReport(Warehouse).Stock);
         }
 
+        [Fact]
+        public void WarehouseInspectorShowsActualDeliveriesAndKeepsTheChosenMarket()
+        {
+            var city = WithStock(WithMarkets(Create(), (23, BuildingModel.Market), (27, BuildingModel.NightMarket)), 120);
+            city.Tick();
+            var view = new FarmDeliveryInspection();
+            Assert.True(view.Open(city, Warehouse));
+            Assert.True(view.Warehouse);
+            Assert.Equal(64, view.Units);
+            Assert.Collection(view.Rows, first => Assert.Equal(Market(23), first.Market),
+                second => Assert.Equal(Market(27), second.Market));
+            Assert.Equal(Market(23), view.Selected.Value.Market);
+            view.Select(1);
+            Assert.Equal(Market(27), view.Selected.Value.Market);
+
+            city.Tick();
+            Assert.True(view.Refresh(city));
+            Assert.Equal(56, view.Units);
+            Assert.Equal(Market(27), view.Selected.Value.Market);
+            Assert.Equal(24, view.Selected.Value.Units);
+            Assert.Equal(FarmDeliveryStatus.WarehouseEmpty, view.Status);
+            CheckInspectedRoads(city, view.Selected.Value);
+            Assert.False(view.Refresh(city));
+        }
+
+        [Fact]
+        public void MarketInspectorShowsBothWarehousesAndTheirSharedDemand()
+        {
+            var city = WithMarkets(Create(), (23, BuildingModel.NightMarket));
+            int other = Market(26);
+            Assert.True(city.TrySetCell(_x + 26, _z, CellType.CivicService, BuildingModel.FarmWarehouse));
+            var save = city.CreateSnapshot();
+            save.farmStock = new[]
+            {
+                new SavedFarmStock { warehouse = Warehouse, stock = 12 },
+                new SavedFarmStock { warehouse = other, stock = 48 }
+            };
+            Assert.True(CitySimulation.TryRestore(save, out city, deferTraffic: true));
+            city.Tick();
+
+            var view = new FarmDeliveryInspection();
+            Assert.True(view.Open(city, Market(23)));
+            Assert.False(view.Warehouse);
+            Assert.Equal(CitySimulation.FarmMarketDemand, view.Units);
+            Assert.Equal(FarmDeliveryStatus.MarketFull, view.Status);
+            Assert.Equal(other, view.Selected.Value.Warehouse);
+            Assert.Collection(view.Rows, first => Assert.Equal((other, 20), (first.Warehouse, first.Units)),
+                second => Assert.Equal((Warehouse, 12), (second.Warehouse, second.Units)));
+            foreach (var shipment in view.Rows) CheckInspectedRoads(city, shipment);
+        }
+
+        [Fact]
+        public void RoadEditsHideTheOldLineBeforePublishingTheDetour()
+        {
+            var city = WithStock(WithMarkets(Create(), (24, BuildingModel.Market)), 160);
+            city.Tick();
+            var view = new FarmDeliveryInspection();
+            Assert.True(view.Open(city, Warehouse));
+            var road = new List<int>();
+            view.Selected.Value.CopyRoadsTo(road);
+            int missing = Index(_x + 21, _z - 1);
+            Assert.Contains(missing, road);
+
+            Assert.True(city.TrySetCell(_x + 21, _z - 1, CellType.Empty));
+            // The existing building panel may refresh route availability before the simulation ticks.
+            city.GetFarmWarehouseReport(Warehouse);
+            Assert.True(view.Refresh(city));
+            Assert.Equal(FarmDeliveryStatus.Updating, view.Status);
+            Assert.Null(view.Selected);
+            city.Tick();
+            Assert.True(view.Refresh(city));
+            Assert.Equal(FarmDeliveryStatus.NoRoute, view.Status);
+            Assert.Empty(view.Rows);
+
+            Assert.True(city.TryBuildRoad(new[] { (_x + 20, _z - 1), (_x + 20, _z - 2),
+                (_x + 21, _z - 2), (_x + 22, _z - 2), (_x + 22, _z - 1) }, RoadType.Street));
+            Assert.True(view.Refresh(city));
+            Assert.Equal(FarmDeliveryStatus.Updating, view.Status);
+            city.Tick();
+            Assert.True(view.Refresh(city));
+            CheckInspectedRoads(city, view.Selected.Value);
+            view.Selected.Value.CopyRoadsTo(road);
+            Assert.DoesNotContain(missing, road);
+            Assert.Contains(Index(_x + 21, _z - 2), road);
+
+            Assert.True(city.TrySetCell(_x + WarehouseOffset, _z, CellType.Empty));
+            Assert.True(view.Refresh(city));
+            Assert.False(view.IsOpen);
+            Assert.Null(view.Selected);
+        }
+
+        [Fact]
+        public void EmptyInspectionAndRepeatedReadsLeaveDispatchAndMoneyUntouched()
+        {
+            var city = WithMarkets(Create(), (23, BuildingModel.Market));
+            var view = new FarmDeliveryInspection();
+            Assert.True(view.Open(city, Warehouse));
+            Assert.Equal(FarmDeliveryStatus.NoResult, view.Status);
+            city.Tick();
+
+            Assert.True(view.Refresh(city));
+            Assert.Equal(FarmDeliveryStatus.WarehouseEmpty, view.Status);
+            Assert.True(view.Open(city, Market(23)));
+            Assert.Equal(FarmDeliveryStatus.NoDeliveries, view.Status);
+            Assert.Empty(view.Rows);
+            Assert.Equal(0, view.Units);
+
+            city = WithStock(city, 44);
+            var save = city.CreateSnapshot();
+            Assert.True(CitySimulation.TryRestore(save, out var control, deferTraffic: true));
+            Assert.True(view.Open(city, Warehouse));
+            for (int i = 0; i < 2; i++)
+            {
+                city.Tick();
+                control.Tick();
+                int balance = city.Money, farmIncome = city.LastBudget.FarmIncome;
+                Assert.True(view.Refresh(city));
+                Assert.True(view.Open(city, Market(23)));
+                Assert.Equal(city.ProduceMarketReceived(Market(23)), view.Units);
+                view.Select(0);
+                Assert.Equal(balance, city.Money);
+                Assert.Equal(farmIncome, city.LastBudget.FarmIncome);
+                Assert.Equal(control.Money, balance);
+                Assert.Equal(control.LastBudget.FarmIncome, farmIncome);
+                Assert.Equal(control.GetFarmWarehouseReport(Warehouse).Stock, city.GetFarmWarehouseReport(Warehouse).Stock);
+                Assert.True(view.Open(city, Warehouse));
+            }
+        }
+
+        private static void CheckInspectedRoads(CitySimulation city, FarmShipment row)
+        {
+            var actual = Assert.Single(city.FarmShipments, s => s.Warehouse == row.Warehouse && s.Market == row.Market);
+            Assert.Equal(actual.Units, row.Units);
+            var cells = new List<int>();
+            row.CopyRoadsTo(cells);
+            int expected = actual.Road;
+            Assert.Equal(actual.Directions.Count + 1, cells.Count);
+            Assert.Equal(expected, cells[0]);
+            for (int step = 0; step < actual.Directions.Count; step++)
+            {
+                expected += actual.Directions[step] switch { 0 => -CitySimulation.GridSize, 1 => CitySimulation.GridSize, 2 => -1, _ => 1 };
+                Assert.Equal(expected, cells[step + 1]);
+                Assert.Equal(CellType.Road, city.GetCell(expected / CitySimulation.GridSize, expected % CitySimulation.GridSize).Type);
+            }
+        }
+
         private CitySimulation Create(bool farms = false)
         {
             var city = new CitySimulation { DeferTraffic = true };
