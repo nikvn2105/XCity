@@ -53,7 +53,7 @@ namespace XCity.Tests
 
             var json = new JsonSerializerOptions { IncludeFields = true };
             CitySnapshot saved = JsonSerializer.Deserialize<CitySnapshot>(JsonSerializer.Serialize(city.CreateSnapshot(), json), json);
-            Assert.Equal(35, saved.schemaVersion);
+            Assert.Equal(CitySimulation.CurrentSchemaVersion, saved.schemaVersion);
             Assert.Equal(2, saved.cells.Length);
             Assert.True(CitySimulation.TryRestore(saved, out CitySimulation restored));
             Assert.Equal(CitySimulation.CellIndex(x, z), restored.BuildingAnchorIndex(siteX, siteZ));

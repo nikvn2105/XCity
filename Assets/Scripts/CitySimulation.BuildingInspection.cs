@@ -194,7 +194,7 @@ namespace XCity
                         // Merged lots can use this tile for commutes. Planned lots only use their anchor.
                         if (!IsZoneLot(cell) || cell.IsPlannedZone) continue;
                     }
-                    if (ServiceCatalog.Jobs(cell) > 0 && OperatingJobs(ax, az, cell) > 0) return true;
+                    if ((IsFarm(cell.Model) || ServiceCatalog.Jobs(cell) > 0) && OperatingJobs(ax, az, cell) > 0) return true;
                 }
             }
             return false;

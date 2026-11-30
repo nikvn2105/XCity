@@ -517,7 +517,7 @@ namespace XCity
                         {
                             Color32 color = GetFarTileColor(cell, x, z);
                             AddSlopedGround(target, surface, color);
-                            if (cell.Type != CellType.Empty)
+                            if (cell.Type is not (CellType.Empty or CellType.FarmField))
                                 AddLotFoundation(target, surface, color, color);
                         }
                     }
@@ -586,7 +586,7 @@ namespace XCity
                         continue;
                     }
 
-                    float tileY = elevation + (cell.Type == CellType.Empty ? 0.007f : BuildingBase);
+                    float tileY = elevation + (cell.Type is CellType.Empty or CellType.FarmField ? 0.007f : BuildingBase);
                     Color32 tileColor = GetFarTileColor(cell, x, z);
                     uint colorKey = ((uint)tileColor.r << 16) | ((uint)tileColor.g << 8) | tileColor.b;
 
@@ -1577,6 +1577,7 @@ namespace XCity
             if (surface.IsSlope) AddSlopedGround(_surface, surface, ground);
             else Rect(_surface, -half, -half, half, half, 0.007f, ground);
 
+            if (type == CellType.FarmField) return; // Crop mesh follows the natural ground.
             if (type != CellType.Empty)
             {
                 Color32 plot = _infoView ? GetInfoLotColor(cell, x, z) : GetStandardPlotColor(type);

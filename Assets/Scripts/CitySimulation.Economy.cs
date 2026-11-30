@@ -199,6 +199,7 @@ namespace XCity
         }
 
         private int OperatingJobs(int x, int z, CityCell cell) =>
+            IsFarm(cell.Model) ? FarmJobs(x, z) :
             cell.Type != CellType.Residential && cell.Type != CellType.Road && cell.Type != CellType.PowerPlant &&
             GetZoneStatus(x, z) == ZoneStatus.Developed ? ServiceCatalog.Jobs(cell) : 0;
 
