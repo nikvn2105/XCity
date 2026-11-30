@@ -309,7 +309,7 @@ namespace XCity
         public SavedFarmStock[] farmStock;
         public int[] terrainIndices;
         public byte[] terrainTiers;
-        public RoadSegment[] roadSegments;
+        public RoadSegment[] roadSegments, highways;
         public bool sandbox;
         public BusRouteData[] busRoutes;
         public int nextBusRouteId;
@@ -376,7 +376,7 @@ namespace XCity
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
         internal const int CivicServiceTierSchemaVersion = 46;
-        internal const int CurrentSchemaVersion = ResidentialBrushSchemaVersion;
+        internal const int CurrentSchemaVersion = HighwaySchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -405,6 +405,8 @@ namespace XCity
 
         private sealed class UndoStep
         {
+            internal int HighwayAdded;
+            internal List<(int Id, HighwayGeometry Geometry)> HighwaysRemoved;
             internal List<(int Gate, CustomPark Previous)> CustomParks;
             internal List<SavedFarmStock> FarmStock;
             public List<(int X, int Z, CityCell Cell)> Cells;
@@ -556,10 +558,11 @@ namespace XCity
                 _powerDirty = _coverageDirty = true;
             }
             RoadConnections axis = current.BridgeAxis;
+            bool highway = type == CellType.Road && current.RoadType == RoadType.Highway;
             Roads.SetOverpassCrossing(x, z, current.IsBridge ? RoadConnections.None : current.OverpassAxis);
-            Roads.SetRoad(x, z, type == CellType.Road, axis == RoadConnections.None ? RoadConnections.All : axis, current.OneWayExit,
-                type == CellType.Road && RoadCatalog.IsPaired(current.RoadType),
-                type == CellType.Road && current.RoadType == RoadType.Pedestrian);
+            Roads.SetRoad(x, z, type == CellType.Road, highway ? RoadConnections.None : axis == RoadConnections.None ? RoadConnections.All : axis,
+                current.OneWayExit, type == CellType.Road && !highway && RoadCatalog.IsPaired(current.RoadType),
+                type == CellType.Road && current.RoadType == RoadType.Pedestrian, highway);
             if (type == CellType.Road && previous.Type == CellType.Road && previous.RoadType != current.RoadType)
                 _componentRoadVersion = -1;
         }
@@ -625,6 +628,7 @@ namespace XCity
         }
 
         public bool TryBuildRoad(IEnumerable<(int X, int Z)> points, RoadType roadType) =>
+            roadType == RoadType.Highway ? TryBuildHighwayPath(points) :
             RoadCatalog.IsPaired(roadType) ? TryBuildWideRoad(points, roadType) : TryBuildSingleWidthRoad(points, roadType);
 
         private bool TryBuildSingleWidthRoad(IEnumerable<(int X, int Z)> points, RoadType roadType,
@@ -669,11 +673,13 @@ namespace XCity
             _undoSteps.Add(new UndoStep
             {
                 Cells = cells, Spent = spent, Terrain = terrain, Segments = TakeDroppedSegments(),
+                HighwaysRemoved = _removedHighways,
                 Lights = lights, InstalledLights = installedLights, DroppedLights = TakeDroppedLights(),
                 RoadEdits = TakeChanges(ref _droppedRoadEdits), SignalSplits = TakeChanges(ref _droppedSignalSplits),
                 Education = TakeDroppedEducation(), CustomParks = TakeCustomParkChanges(),
                 FarmStock = TakeRemovedFarmStock()
             });
+            _removedHighways = null;
         }
 
         // Steps are undone newest first, so each restored cell is exactly the state that step replaced.
@@ -703,6 +709,7 @@ namespace XCity
                 NotifyTerrainChanged(step.Terrain);
                 return true;
             }
+            if (step.HighwayAdded != 0) DetachHighway(step.HighwayAdded);
             UndoCustomParks(step.CustomParks);
             bool sidewalkUndo = false;
             for (int i = step.Cells.Count - 1; i >= 0; i--)
@@ -720,6 +727,8 @@ namespace XCity
             Money += step.Spent;
             RestoreRemovedFarmStock(step.FarmStock);
             RestoreDroppedSegments(step.Segments);
+            if (step.HighwaysRemoved != null)
+                foreach (var (id, geometry) in step.HighwaysRemoved) AttachHighway(geometry, id);
             UndoTrafficLights(step);
             TakeDroppedLights();
             UndoRoadEdits(step);
@@ -749,6 +758,14 @@ namespace XCity
                 return false;
 
             CityCell cell = _cells[x, z];
+            if (cell.RoadType == RoadType.Highway)
+            {
+                if (type != CellType.Empty || !QuoteHighwayDemolition(x, z, out int highway, out int tiles)) return false;
+                bridgeGroup = HighwayDemolitionOffset + highway;
+                cost = AffordableDemolition(tiles, budget);
+                return true;
+            }
+            if (roadType == RoadType.Highway) return false;
             if (cell.OverpassAxis != RoadConnections.None || cell.AvenueOverpassStep != 0) return false;
             if (cell.Type is CellType.Rail or CellType.Sidewalk && type != CellType.Empty) return false;
             if (cell.Type == CellType.PortYard)
@@ -863,6 +880,7 @@ namespace XCity
             RoadConnections exit = RoadConnections.None, RoadConnections pedestrianTwin = RoadConnections.None, byte style = 0)
         {
             if (!TryQuoteCell(x, z, type, model, out int cost, out int bridgeGroup, roadType: roadType, exit: exit)) return false;
+            if (bridgeGroup >= HighwayDemolitionOffset) return RemoveHighway(bridgeGroup - HighwayDemolitionOffset, cost, changed);
             if (bridgeGroup >= PortYardDemolitionOffset) return RemovePortYard(bridgeGroup - PortYardDemolitionOffset, cost, changed);
             if (bridgeGroup >= RailYardDemolitionOffset) return RemoveRailYard(bridgeGroup - RailYardDemolitionOffset, cost, changed);
             if (bridgeGroup >= StationDemolitionOffset) return RemoveRailStation(bridgeGroup - StationDemolitionOffset, cost, changed);
@@ -928,6 +946,7 @@ namespace XCity
             RefreshTraffic();
             UpdateHarborManifests();
             int farmIncome = ShipFarmProduce();
+            PublishFreightMissions();
             RefreshQualifiedJobs();
             RefreshGarbage();
             _garbageTickSnapshot = true;
@@ -1177,6 +1196,7 @@ namespace XCity
             snapshot.utilityOutputs = output?.ToArray();
             WriteTerrainEdits(snapshot);
             WriteRoadSegments(snapshot);
+            WriteHighways(snapshot);
             WriteBusRoutes(snapshot);
             WriteMetroRoutes(snapshot);
             WriteRailRoutes(snapshot);
@@ -1313,6 +1333,7 @@ namespace XCity
                 restored.RestoreBudget(snapshot);
                 if (!restored.RestoreUtilityOutputs(snapshot)) return false;
                 restored.RestoreRoadSegments(snapshot);
+                if (!restored.RestoreHighways(snapshot)) return false;
                 if (!restored.RestoreBusRoutes(snapshot)) return false;
                 if (!restored.RestoreMetroRoutes(snapshot)) return false;
                 if (!restored.RestoreRailRoutes(snapshot) || !restored.RestorePortStocks(snapshot) || !restored.RestoreRailLogistics(snapshot) || !restored.RestoreFerryRoutes(snapshot) ||
@@ -1399,6 +1420,8 @@ namespace XCity
                     cell.RailLinks != RoadConnections.None && (cell.RailLinks & ~RoadConnections.All) == 0;
             if (cell.RailLinks != RoadConnections.None) return false;
             if (cell.RoadType == RoadType.Pedestrian && (version < 25 || cell.IsBridge)) return false;
+            if (cell.RoadType == RoadType.Highway && (version < HighwaySchemaVersion || cell.IsBridge ||
+                cell.Model != BuildingModel.Default || cell.Level != 0 || cell.Height != 0f)) return false;
             if (cell.PedestrianTwin != RoadConnections.None &&
                 (cell.RoadType != RoadType.Pedestrian || !RoadCatalog.IsValid(RoadType.OneWay, cell.PedestrianTwin)))
                 return false;

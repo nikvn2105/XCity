@@ -88,6 +88,14 @@ namespace XCity
         internal static string SchoolAttendance(int students, int seats) => $"Học sinh {students:N0}/{seats:N0} chỗ";
         internal static string SchoolUnplaced(int students) => $"Chưa phân chỗ cho {students:N0} học sinh trong vùng phục vụ";
         internal static string SchoolDimensions(BuildingFootprint size) => $"Lô {size.Width}×{size.Depth} ô";
+        internal const string FreightToMarket = "Chở hàng tới chợ";
+        internal const string FreightToShop = "Chở hàng tới cửa hàng";
+        internal const string FreightToPort = "Chở container về cảng";
+        internal const string FreightFromPort = "Giao container từ cảng";
+        internal const string FreightUnloading = "Đang giao nhận hàng";
+        internal const string FreightReturning = "Đang quay về điểm xuất phát";
+        internal const string FreightWaiting = "Đang chờ đường thông";
+        internal const string FreightComplete = "Đã hoàn thành chuyến giao hàng";
         internal const string NeighborhoodPolicePost = "Chốt công an khu phố";
         internal const string DistrictPoliceStation = "Đồn công an quận";
         internal const string ProvincialPolice = "Trụ sở công an tỉnh";
@@ -97,6 +105,16 @@ namespace XCity
         internal const string NeighborhoodFireStation = "Trạm cứu hỏa khu phố";
         internal const string DistrictFireStation = "Trạm cứu hỏa quận";
         internal const string ProvincialFireStation = "Trụ sở cảnh sát PCCC tỉnh";
+        internal const string FireDispatching = "🔥 Có đám cháy · Đang điều lực lượng cứu hỏa";
+        internal const string FireNeedsStation = "🔥 Có đám cháy · Hãy xây thêm Trạm cứu hỏa";
+        internal const string EmergencyStopped = "Đã dừng trên đường";
+        internal const string EmergencyAtBase = "Đã về đơn vị";
+        internal const string EmergencyAtScene = "Đã tới hiện trường";
+        internal const string EmergencyResponding = "Đang tới hiện trường";
+        internal const string EmergencyReturning = "Đang về đơn vị";
+        internal const string EmergencyPatrol = "Đang tuần tra";
+        internal const string EmergencyWaiting = "Đang chờ thông đường";
+        internal const string EmergencyTransportPatient = "Đang chở bệnh nhân";
         internal const string FireRespondersOnScene = "🔥 Đang dập lửa · Lực lượng cứu hỏa đã tiếp cận";
         internal const string HeliFireRescue = "Trực thăng cứu hỏa";
         internal static string SchoolUpkeep(int upkeep) => $"Phí duy trì ${upkeep:N0}";
@@ -423,9 +441,12 @@ namespace XCity
             RoadType.OneWay => "Đường 1 chiều",
             RoadType.Boulevard => "Đường hàng cây",
             RoadType.Pedestrian => "Phố đi bộ",
+            RoadType.Highway => "Cao tốc",
             _ => "Đường 2 làn"
         };
         public static string RoadCapacity(int capacity) => $"Sức chứa: {capacity:N0} xe/ô";
+        public const string HighwayBuildBlocked = "Cao tốc cần dải đất phẳng rộng 3 ô. Bật chế độ cong để đổi hướng.";
+        public const string HighwayCurveBlocked = "Đường cong cần đủ chỗ cho dải 3 ô và bán kính ít nhất 8 ô.";
         public const string RoadTapStart = "Chạm điểm đầu rồi điểm cuối, hoặc kéo để vẽ đường";
         public const string SampleCity = "Thành phố mẫu";
         public const string SandboxOff = "Thử nghiệm: Tắt";

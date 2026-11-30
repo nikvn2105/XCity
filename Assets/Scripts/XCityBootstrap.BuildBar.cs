@@ -31,7 +31,8 @@ namespace XCity
                 RoadType = roadType;
             }
 
-            public int UnlockPopulation => BuildingCatalog.UnlockPopulation(Model);
+            public int UnlockPopulation => Tool == BuildTool.Road && RoadType == RoadType.Highway
+                ? RoadCatalog.HighwayUnlock : BuildingCatalog.UnlockPopulation(Model);
         }
 
         private sealed class BuildCategory
@@ -177,7 +178,7 @@ namespace XCity
                 Category(UiText.View, UiIcon.Pointer, UiTheme.TextSoft, new BuildOption(UiText.View, BuildTool.Pan)),
                 Category(UiText.Road, UiIcon.Road, UiTheme.RoadGray,
                     RoadOption(RoadType.Street), RoadOption(RoadType.Avenue),
-                    RoadOption(RoadType.OneWay), RoadOption(RoadType.Boulevard), RoadOption(RoadType.Pedestrian),
+                    RoadOption(RoadType.OneWay), RoadOption(RoadType.Boulevard), RoadOption(RoadType.Pedestrian), RoadOption(RoadType.Highway),
                     new BuildOption(UiText.Bridge, BuildTool.Bridge),
                     new BuildOption(UiText.Overpass, BuildTool.Overpass),
                     new BuildOption(UiText.AvenueOverpass, BuildTool.AvenueOverpass),

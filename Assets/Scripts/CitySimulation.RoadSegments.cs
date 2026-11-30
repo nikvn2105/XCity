@@ -81,6 +81,7 @@ namespace XCity
         /// <summary>Builds the curve as road cells (one undo step) and records it over the cells it now owns.</summary>
         public bool TryBuildSegment(RoadSegment segment, out int id)
         {
+            if (segment.type == RoadType.Highway) return TryBuildHighway(segment, out id);
             id = 0;
             List<(int X, int Z)> cells = RasterizeSegment(segment);
             if (cells.Count < 2) return false;
@@ -90,7 +91,7 @@ namespace XCity
             foreach (var (x, z) in cells)
             {
                 CityCell cell = _cells[x, z];
-                if (cell.AvenueOverpassStep != 0 || (!IsBuildable(x, z) && cell.Type != CellType.Road) ||
+                if (cell.RoadType == RoadType.Highway || cell.AvenueOverpassStep != 0 || (!IsBuildable(x, z) && cell.Type != CellType.Road) ||
                     (cell.RoadType == RoadType.Pedestrian && (!pedestrian || AvenueTwin(x, z) != RoadConnections.None)))
                     return false;
                 if (!pedestrian) continue;
@@ -114,7 +115,7 @@ namespace XCity
         private int AttachSegment(RoadSegment segment, List<(int X, int Z)> cells)
         {
             foreach (var (x, z) in cells)
-                if (_cells[x, z].Type != CellType.Road) return 0;
+                if (_cells[x, z].Type != CellType.Road || _cells[x, z].RoadType == RoadType.Highway) return 0;
             int id = _nextSegmentId++;
             _segments[id] = segment;
             var owned = new List<int>(cells.Count);

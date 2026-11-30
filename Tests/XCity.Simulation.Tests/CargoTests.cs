@@ -27,6 +27,11 @@ namespace XCity.Tests
             Assert.True(city.TryBuildRoad(path, RoadType.Pedestrian));
             city.Tick();
             Assert.False(city.NeedsCargoDelivery(x + 3, z + 15));
+            Assert.Equal(1, city.FreightMissions.PendingCount);
+            Assert.True(city.FreightMissions.TryDispatch(_ => true, out var delivery));
+            Assert.Equal(FreightSource.Industry, delivery.Source);
+            Assert.Equal(CitySimulation.CellIndex(x + 3, z + 2), delivery.Origin);
+            Assert.Equal(CitySimulation.CellIndex(x + 3, z + 15), delivery.Destination);
             Assert.Equal(1, city.GetCargoTraffic(x + 2, z + 10));
             Assert.Equal(RoadConnections.North, city.GetCargoExits(x + 2, z + 10, out _));
         }

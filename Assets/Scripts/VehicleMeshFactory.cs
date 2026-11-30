@@ -28,7 +28,6 @@ namespace XCity
         public DriverCabinKind DriverCabin;
         public VehicleCategory Category;
         public string DisplayName;
-        public bool IsFireTruck;
         public bool IsTwoWheeler;
         public bool CanPark;
         public bool HasTrailer;
@@ -108,11 +107,12 @@ namespace XCity
             }
         }
 
-        internal static VehicleTemplate PickCargoTruck(System.Random rng)
+        internal static VehicleTemplate FreightTruck(bool container)
         {
             EnsureBuilt();
-            return _cargoTrucks[rng.Next(_cargoTrucks.Length)];
+            return _cargoTrucks[container ? 3 : 0];
         }
+
         private static int _totalWeight;
         private static WeightedTemplate[][] _categoryPools;
         private static int[] _categoryWeights;
@@ -133,27 +133,13 @@ namespace XCity
         internal static VehicleTemplate PreviewDriverCabinTemplate(DriverCabinKind kind)
         {
             if (kind == DriverCabinKind.CityBus) return RouteBus;
+            if (kind == DriverCabinKind.RefuseTruck) return GarbageTruck;
             EnsureBuilt();
             foreach (var entry in _pool)
                 if (entry.Template.DriverCabin == kind) return entry.Template;
             foreach (var template in _cargoTrucks)
                 if (template.DriverCabin == kind) return template;
             return null;
-        }
-
-        private static VehicleTemplate[] _emergencyFleet;
-
-        internal static VehicleTemplate PickEmergency(System.Random rng)
-        {
-            EnsureBuilt();
-            if (_emergencyFleet == null)
-            {
-                var templates = new List<VehicleTemplate>();
-                foreach (var entry in _pool)
-                    if (entry.Template.HasEmergencyLights) templates.Add(entry.Template);
-                _emergencyFleet = templates.ToArray();
-            }
-            return _emergencyFleet[rng.Next(_emergencyFleet.Length)];
         }
 
         internal static VehicleTemplate PickOrdinary(System.Random rng, VehicleCategory district)
@@ -1051,7 +1037,6 @@ namespace XCity
                 DriverEye = driverEye,
                 DriverCabin = driverCabin,
                 Category = category,
-                IsFireTruck = hasEmergencyLights && strobeLeft.r > 200 && length > 2.4f,
                 DisplayName = ResolveDisplayName(category, length, isTwoWheeler, hasTrailer, hasEmergencyLights, strobeLeft),
                 IsTwoWheeler = isTwoWheeler,
                 HasTrailer = hasTrailer,

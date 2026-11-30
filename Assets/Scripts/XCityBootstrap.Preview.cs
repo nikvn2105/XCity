@@ -101,6 +101,8 @@ namespace XCity
                 ("ferry-terminal", Vector3.zero, 27f, 50f, 0f),
                 ("marina", Vector3.zero, 23f, 55f, 0f),
                 ("vessel-showcase", Vector3.zero, 68f, 44f, 22f),
+                ("emergency-two-fire-trucks", Vector3.zero, 22f, 57f, 192f),
+                ("emergency-ambulance-transport", Vector3.zero, 29f, 58f, 192f),
                 ("driver-view", new Vector3(50f, 0.8f, 38f), 13.5f, 20f, 0f),
                 ("driver-view-left", new Vector3(50f, 0.8f, 38f), 13.5f, 20f, 0f),
                 ("driver-view-right", new Vector3(50f, 0.8f, 38f), 13.5f, 20f, 0f),
@@ -111,7 +113,10 @@ namespace XCity
                 ("driver-view-Van", new Vector3(50f, .8f, 38f), 13.5f, 20f, 0f),
                 ("driver-view-ContainerTruck", new Vector3(50f, .8f, 38f), 13.5f, 20f, 0f),
                 ("driver-view-FireEngine", new Vector3(50f, .8f, 38f), 13.5f, 20f, 0f),
-                ("driver-view-Scooter", new Vector3(50f, .8f, 38f), 13.5f, 20f, 0f)
+                ("driver-view-Scooter", new Vector3(50f, .8f, 38f), 13.5f, 20f, 0f),
+                ("freight-market-unloading", Vector3.zero, 19f, 49f, 32f),
+                ("freight-port-departure", Vector3.zero, 28f, 52f, 18f),
+                ("highway-curve", Vector3.zero, 77f, 61f, 27f)
             };
 
             const int width = 1280;
@@ -136,6 +141,23 @@ namespace XCity
                     {
                         _cam.targetTexture = wideRt;
                         _cam.aspect = (float)wideWidth / height;
+                    }
+                    int highway = 0;
+                    if (shot.Name == "highway-curve")
+                    {
+                        _cam.targetTexture = rt;
+                        _cam.ResetAspect();
+                        shot.Target = BuildHighwayPreview(out highway);
+                    }
+                    if (shot.Name is "freight-market-unloading" or "freight-port-departure")
+                    {
+                        _cam.targetTexture = rt;
+                        _cam.ResetAspect();
+                        bool marketShot = shot.Name == "freight-market-unloading";
+                        FreightOrder order = marketShot ? MarketFreightPreviewOrder() : BuildPortFreightPreviewOrder();
+                        Vector3 freightPosition = _vehicles.PreviewFreightMission(order, unloading: marketShot);
+                        shot.Target = freightPosition - new Vector3(CitySimulation.LegacyOffset * CellSize, 0f,
+                            CitySimulation.LegacyOffset * CellSize);
                     }
                     if (shot.Name == "rail-network")
                     {
@@ -166,6 +188,17 @@ namespace XCity
                         shot.Target = site.Target;
                         shot.Yaw = site.Yaw;
                     }
+                    bool emergencyShot = shot.Name is "emergency-two-fire-trucks" or "emergency-ambulance-transport";
+                    if (emergencyShot)
+                    {
+                        try { shot.Target = StageEmergencyPreview(shot.Name == "emergency-two-fire-trucks"); }
+                        catch (InvalidOperationException error)
+                        {
+                            Debug.LogException(error);
+                            Application.Quit(1);
+                            yield break;
+                        }
+                    }
                     _weatherPreview = shot.Name switch
                     {
                         "weather-rain-night" => WeatherKind.Rain,
@@ -181,9 +214,10 @@ namespace XCity
                     _camYaw = shot.Yaw;
                     UpdateCameraTransform();
                     bool farmShot = shot.Name == "farm-delivery";
-                    if (farmShot)
+                    if (farmShot || emergencyShot)
                         _construction.Update(4f, draw: false, LocalView);
                     RefreshSceneDetail(int.MaxValue);
+                    if (emergencyShot) _buildingRenderer.RebuildDirtyChunks(int.MaxValue);
                     SyncWeatherAndClock();
                     if (!farmShot && _chunkScheduler.ShowEffects && !LocalView.SameAnchor(lastPrewarmed))
                     {
@@ -191,6 +225,12 @@ namespace XCity
                         _vehicles?.Prewarm(8f);
                         _watercraft?.Prewarm(5f);
                         _citizens?.Prewarm(6f);
+                    }
+                    if (emergencyShot)
+                    {
+                        _vehicles.SetVisible(true);
+                        _emergencies.SetVisible(true);
+                        _vehicles.Update(0f);
                     }
                     if (shot.Name == "cargo-port") _watercraft.PreviewDockedCargo(cargoPort.Anchor); 
                     if (shot.Name == "vessel-showcase")
@@ -255,7 +295,11 @@ namespace XCity
                             yield break;
                         }
                     }
-                    else _cam.Render();
+                    else
+                    {
+                        if (highway != 0) _vehicles.PreviewHighwayTraffic(highway);
+                        _cam.Render();
+                    }
                     RenderTexture.active = driverShot ? wideRt : rt;
                     Texture2D shotTexture = driverShot ? wideTex : tex;
                     shotTexture.ReadPixels(new Rect(0, 0, shotTexture.width, height), 0, 0);
@@ -264,6 +308,13 @@ namespace XCity
                     string path = Path.Combine(_previewOutput, $"{i:00}-{shot.Name}.png");
                     File.WriteAllBytes(path, shotTexture.EncodeToPNG());
                     Debug.Log($"XCITY_PREVIEW_SHOT {path}");
+                    _vehicles.ClearPreviewFreightTruck();
+                    if (shot.Name == "emergency-ambulance-transport")
+                    {
+                        _emergencies.Dispatch.Update(20f, patrol: false);
+                        _emergencies.Dispatch.Update(2f, patrol: false);
+                        _vehicles.Update(0f);
+                    }
                 }
             }
             finally
@@ -281,6 +332,119 @@ namespace XCity
             Debug.Log("XCITY_PREVIEW_DONE");
             Application.Quit();
             yield break;
+        }
+
+        private Vector2Int? _emergencyPreviewStreet;
+
+        private Vector3 StageEmergencyPreview(bool fire)
+        {
+            var dispatch = _emergencies.Dispatch;
+            Vector2Int street = _emergencyPreviewStreet ??= BuildEmergencyPreviewStreet();
+            int x = street.x, z = street.y;
+            if (fire)
+            {
+                var site = new Vector2Int(x + 6, z + 1);
+                if (_city.GetCell(site.x, site.y).Level == 0)
+                    throw new InvalidOperationException("The emergency preview needs a developed workshop.");
+                _emergencies.PreviewFire(site);
+                for (int frame = 0; frame < 240; frame++)
+                {
+                    dispatch.Update(.10f, patrol: false);
+                    int responders = 0;
+                    for (int i = 0; i < dispatch.Active.Count; i++)
+                        if (dispatch.Active[i].Kind == EmergencyKind.Fire &&
+                            dispatch.Active[i].State == EmergencyTripState.OnScene) responders++;
+                    if (responders != 2) continue;
+                    _emergencies.RenderPreviewFire();
+                    Debug.Log("XCITY_EMERGENCY_PREVIEW two fire trucks at the industrial fire");
+                    return Center(x + 6, z + .5f);
+                }
+            }
+            else
+            {
+                _emergencies.ClearPreviewFire();
+                int origin = CitySimulation.CellIndex(x + 11, z + 1);
+                dispatch.Report(EmergencyKind.Medical, origin);
+                for (int frame = 0; frame < 400; frame++)
+                {
+                    dispatch.Update(.10f, patrol: false);
+                    for (int i = 0; i < dispatch.Active.Count; i++)
+                    {
+                        var unit = dispatch.Active[i];
+                        if (unit.Kind != EmergencyKind.Medical || !unit.CarryingPatient || unit.InBay ||
+                            unit.Home.Site != CitySimulation.CellIndex(x + 3, z - 1) ||
+                            unit.Road / GridSize > x + 6) continue;
+                        Debug.Log("XCITY_EMERGENCY_PREVIEW ambulance returning to clinic with patient");
+                        return Center(x + 4.5f, z - .4f);
+                    }
+                }
+            }
+            throw new InvalidOperationException("Emergency dispatch did not reach the preview checkpoint.");
+
+            Vector3 Center(float tx, float tz) => new Vector3((tx - CitySimulation.LegacyOffset + .5f) * CellSize,
+                WorldTerrain.SurfaceY((int)tx, (int)tz), (tz - CitySimulation.LegacyOffset + .5f) * CellSize);
+        }
+
+        private Vector2Int BuildEmergencyPreviewStreet()
+        {
+            int offset = CitySimulation.LegacyOffset;
+            for (int x = offset; x < offset + 130; x++)
+            for (int z = offset + 28; z < offset + 130; z++)
+            {
+                bool clear = true;
+                for (int dx = -1; dx <= 13 && clear; dx++)
+                for (int dz = -2; dz <= 2 && clear; dz++)
+                    clear = _city.GetCell(x + dx, z + dz).Type == CellType.Empty &&
+                        CitySimulation.IsBuildable(x + dx, z + dz, CellType.Residential) &&
+                        !WorldTerrain.IsSlope(x + dx, z + dz);
+                if (!clear) continue;
+
+                bool sandbox = _city.Sandbox;
+                _city.Sandbox = true;
+                try
+                {
+                    var street = new List<(int X, int Z)>();
+                    for (int dx = 0; dx <= 12; dx++) street.Add((x + dx, z));
+                    if (!_city.TryBuildRoad(street, RoadType.Street) ||
+                        !_city.TrySetCell(x + 2, z - 1, CellType.CivicService, BuildingModel.FireStationSmall) ||
+                        !_city.TrySetCell(x + 9, z - 1, CellType.CivicService, BuildingModel.FireStationSmall) ||
+                        !_city.TryBuildLot(x + 6, z + 1, CellType.Industrial, BuildingModel.Default, new BuildingFootprint(2, 2)) ||
+                        !_city.TrySetCell(x + 3, z - 1, CellType.CivicService, BuildingModel.Clinic) ||
+                        !_city.TryBuildLot(x + 11, z + 1, CellType.Residential, BuildingModel.Default, new BuildingFootprint(2, 2)))
+                        throw new InvalidOperationException("Cannot build the emergency preview street.");
+                    return new Vector2Int(x, z);
+                }
+                finally { _city.Sandbox = sandbox; }
+            }
+            throw new InvalidOperationException("No empty site for the emergency preview street.");
+        }
+
+        private Vector3 BuildHighwayPreview(out int id)
+        {
+            bool sandbox = _city.Sandbox;
+            _city.Sandbox = true;
+            try
+            {
+                for (int x = 128; x < GridSize - 27; x++)
+                for (int z = 148; z < GridSize - 27; z++)
+                {
+                    var center = new RoadSegment(x + 2.5f, z + 2.5f, x + 22.5f, z + 2.5f,
+                        x + 22.5f, z + 22.5f, RoadType.Highway);
+                    bool clear = true;
+                    float height = WorldTerrain.SurfaceY(x, z);
+                    for (int i = 0; i < 25 && clear; i++)
+                    for (int j = 0; j < 25 && clear; j++)
+                        clear = WorldTerrain.IsLand(x + i, z + j) && !WorldTerrain.IsSlope(x + i, z + j) &&
+                            WorldTerrain.SurfaceY(x + i, z + j) == height &&
+                            _city.GetCell(x + i, z + j).Type == CellType.Empty;
+                    if (!clear || !_city.TryBuildSegment(center, out id)) continue;
+                    int offset = CitySimulation.LegacyOffset;
+                    var point = center.At(.51f);
+                    return new Vector3((point.X - offset) * CellSize, height, (point.Z - offset) * CellSize);
+                }
+            }
+            finally { _city.Sandbox = sandbox; }
+            throw new InvalidOperationException("Cannot place the preview highway on this map.");
         }
 
         private Vector3 BuildRailNetworkPreview()
@@ -603,7 +767,7 @@ namespace XCity
             button.OnPointerClick(click);
         }
 
-        private (int Anchor, Vector3 Target, float Yaw) BuildMarinePreview(BuildingModel model, bool super = false, int near = -1)
+        private (int Anchor, Vector3 Target, float Yaw) BuildMarinePreview(BuildingModel model, bool super = false, int near = -1, bool freight = false)
         {
             BuildingFootprint size = BuildingCatalog.Footprint(model);
             bool sandbox = _city.Sandbox;
@@ -621,6 +785,7 @@ namespace XCity
                         if (WorldTerrain.WaterKind(x + dx, z + dz) != WaterKind.Sea ||
                             !_city.TryPortApproach(x, z, model, turns, super, out _, out _)) continue;
                         int rx = x - dx * size.Depth + dz, rz = z - dz * size.Depth - dx;
+                        if (freight && !FitsFreightPortPreview(rx, rz, dx, dz)) continue;
                         bool addRoad = _city.GetCell(rx, rz).Type != CellType.Road;
                         if (addRoad && !_city.TrySetCell(rx, rz, CellType.Road)) continue;
                         LotIssue issue = _city.QuoteBuildingLot(x, z, CellType.CivicService, model, size, out BuildingLot lot, out _);
@@ -638,6 +803,51 @@ namespace XCity
             }
             finally { _city.Sandbox = sandbox; }
             throw new InvalidOperationException($"No preview site for {model}.");
+        }
+
+        private static FreightOrder MarketFreightPreviewOrder()
+        {
+            int legacy = CitySimulation.LegacyOffset;
+            return new FreightOrder(FreightSource.Industry, CitySimulation.CellIndex(legacy + 11, legacy + 8),
+                CitySimulation.CellIndex(legacy + 10, legacy + 7));
+        }
+
+        private bool FitsFreightPortPreview(int rx, int rz, int dx, int dz)
+        {
+            float height = WorldTerrain.SurfaceY(rx, rz);
+            for (int u = -2; u <= 4; u++)
+            for (int v = 0; v <= 6; v++)
+            {
+                int x = rx + dz * u - dx * v, z = rz - dx * u - dz * v;
+                if (!CitySimulation.IsInBounds(x, z) || !WorldTerrain.IsLand(x, z) ||
+                    WorldTerrain.IsSlope(x, z) || WorldTerrain.SurfaceY(x, z) != height ||
+                    _city.GetCell(x, z).Type != CellType.Empty) return false;
+            }
+            return true;
+        }
+
+        private FreightOrder BuildPortFreightPreviewOrder()
+        {
+            var port = BuildMarinePreview(BuildingModel.CargoPort, freight: true);
+            int x = port.Anchor / GridSize, z = port.Anchor % GridSize;
+            CityCell cell = _city.GetCell(x, z);
+            var (dx, dz) = CitySimulation.PortFacing(cell.LotTurns);
+            int depth = BuildingCatalog.Footprint(cell.Model).Depth;
+            int rx = x - dx * depth + dz, rz = z - dz * depth - dx;
+            (int X, int Z) At(int u, int v) => (rx + dz * u - dx * v, rz - dx * u - dz * v);
+            var a = At(1, 0);
+            var b = At(3, 2);
+            if (!_city.TryBuildPortYard(Math.Min(a.X, b.X), Math.Min(a.Z, b.Z), port.Anchor))
+                throw new InvalidOperationException("Cannot build the preview container yard.");
+            var road = new (int X, int Z)[6];
+            for (int i = 0; i < road.Length; i++) road[i] = At(0, i);
+            var shop = At(-1, 5);
+            var power = At(-1, 2);
+            if (!_city.TryBuildRoad(road, RoadType.Street) || !_city.TrySetCell(power.X, power.Z, CellType.PowerPlant) ||
+                !_city.TrySetCell(shop.X, shop.Z, CellType.Commercial))
+                throw new InvalidOperationException("Cannot connect the preview yard to its customer.");
+            for (int i = 0; i < 40 && _city.GetCell(shop.X, shop.Z).Level == 0; i++) _city.Tick();
+            return new FreightOrder(FreightSource.PortYard, port.Anchor, CitySimulation.CellIndex(shop.X, shop.Z));
         }
 
         private Vector3 BuildSchoolPreview()

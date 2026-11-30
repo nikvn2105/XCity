@@ -1645,7 +1645,8 @@ namespace XCity
         {
             if (UsingWideAvenueTool && _avenueBlocked)
             {
-                ShowToast(UiText.WideAvenueBlocked, UiTheme.Danger, UiIcon.Warning);
+                ShowToast(_activeRoadType == RoadType.Highway ? UiText.HighwayBuildBlocked : UiText.WideAvenueBlocked,
+                    UiTheme.Danger, UiIcon.Warning);
                 return false;
             }
             if (_activeTool == BuildTool.Road && _strokeOverBudget) return false;
@@ -1799,12 +1800,16 @@ namespace XCity
             _cityRenderer.UpdateFades(fadeDt, fadeDuration);
             _buildingRenderer.UpdateFades(fadeDt, fadeDuration);
 
-            _emergencies?.Update(visible || _emergencies.HasActiveFire ? simDt : 0f);
+            _emergencies?.Update(simDt, allowFireStart: visible);
             _helicopters.Update(simDt);
             if (!visible)
             {
-                if (_followKind == FollowKind.Vehicle) _vehicles.Update(simDt);
-                else _vehicles.UpdateHiddenBusRoutes(simDt);
+                if (FollowingRoadVehicle) _vehicles.Update(simDt);
+                else
+                {
+                    _vehicles.UpdateHiddenBusRoutes(simDt);
+                    _vehicles.UpdateFreightMissions(simDt);
+                }
                 LateUpdateUX();
                 UpdateCityAudio(cityActive: true, streetVisible: false);
                 return;
@@ -1829,6 +1834,7 @@ namespace XCity
             _construction?.Dispose();
             _industrialSmoke?.Dispose();
             _buildingRenderer?.Dispose();
+            _vehicles?.DisposeFreightVisuals();
             _vehicles?.Dispose();
             _metroOverlay?.Dispose();
             _trains?.Dispose();

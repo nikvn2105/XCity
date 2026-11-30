@@ -217,6 +217,7 @@ namespace XCity
 
         private void UpdateHarborManifests()
         {
+            _freightPortHandoffs.Clear();
             _portExportsBySea = 0;
             foreach (int anchor in _marinePorts)
             {

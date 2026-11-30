@@ -7,6 +7,9 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../Assets/Scripts/CitySimulation.FreightMissions.cs" Link="Simulation/CitySimulation.FreightMissions.cs" />
+    <Compile Include="../../Assets/Scripts/FreightMissionQueue.cs" Link="Simulation/FreightMissionQueue.cs" />
+    <Compile Include="../../Assets/Scripts/EmergencyDispatch.cs" Link="Display/EmergencyDispatch.cs" />
     <Compile Include="../../Assets/Scripts/PortCargoTransfer.cs" Link="Display/PortCargoTransfer.cs" />
     <Compile Include="../../Assets/Scripts/FarmHarvestProgress.cs" Link="Display/FarmHarvestProgress.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.FarmDeliveries.cs" Link="Simulation/CitySimulation.FarmDeliveries.cs" />
@@ -36,6 +39,8 @@
     <Compile Include="../../Assets/Scripts/CitySimulation.LandValue.cs" Link="Simulation/CitySimulation.LandValue.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.RiverPollution.cs" Link="Simulation/CitySimulation.RiverPollution.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.RoadSegments.cs" Link="Simulation/CitySimulation.RoadSegments.cs" />
+    <Compile Include="../../Assets/Scripts/HighwayGeometry.cs" Link="Simulation/HighwayGeometry.cs" />
+    <Compile Include="../../Assets/Scripts/CitySimulation.Highways.cs" Link="Simulation/CitySimulation.Highways.cs" />
     <Compile Include="../../Assets/Scripts/RoadCurveGeometry.cs" Link="Simulation/RoadCurveGeometry.cs" />
     <Compile Include="../../Assets/Scripts/UiText.cs" Link="Simulation/UiText.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.Economy.cs" Link="Simulation/CitySimulation.Economy.cs" />
