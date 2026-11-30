@@ -13,12 +13,18 @@ namespace XCity
         private const string FrameRateKey = "xcity.fps";
         private const string NightParkingKey = "xcity.nightparking";
         private const string FpsCounterKey = "xcity.fpscounter";
+        private const string CameraSensitivityKey = "xcity.cameraSensitivity";
         private const float FpsSampleSeconds = 0.5f;
         private const int DefaultGraphics = 2;
         private const int DefaultFrameRate = 30;
+        private const int MinCameraSensitivity = 125;
+        private const int DefaultCameraSensitivity = 175;
+        private const int MaxCameraSensitivity = 225;
 
         private int _graphicsLevel = DefaultGraphics;
         private int _frameRate = DefaultFrameRate;
+        private int _cameraSensitivity = DefaultCameraSensitivity;
+        private bool _cameraSensitivityDirty;
         private GameObject _settingsPanel;
         private Button _returnToMenuButton;
         private readonly Image[] _graphicsButtons = new Image[GraphicsLabels.Length];
@@ -43,6 +49,8 @@ namespace XCity
                 _nightParkingSetting = PlayerPrefs.GetInt(NightParkingKey, 1) != 0;
                 int saved = PlayerPrefs.GetInt(FrameRateKey, DefaultFrameRate);
                 _frameRate = Array.IndexOf(FrameRates, saved) >= 0 ? saved : DefaultFrameRate;
+                _cameraSensitivity = Mathf.Clamp(PlayerPrefs.GetInt(CameraSensitivityKey, DefaultCameraSensitivity),
+                    MinCameraSensitivity, MaxCameraSensitivity);
             }
             _weatherAutomatic = _previewOutput != null || PlayerPrefs.GetInt(WeatherSettingKey, 1) != 0;
             ApplyDisplaySettings();
@@ -117,7 +125,11 @@ namespace XCity
                 _settingsPanel.transform.SetAsLastSibling();
                 RefreshCrashLogCount();
             }
-            else if (_crashLogPanel != null) _crashLogPanel.SetActive(false);
+            else
+            {
+                SaveCameraSensitivity();
+                if (_crashLogPanel != null) _crashLogPanel.SetActive(false);
+            }
             if (MainMenuOpen) _menuControls.interactable = !SettingsOpen;
             RefreshSettingsButtons();
         }
@@ -157,6 +169,8 @@ namespace XCity
             KeepTall(_fpsCounterButton.transform);
             _fpsCounterButton.onClick.AddListener(() => SetFpsCounter(_fpsText == null || !_fpsText.gameObject.activeSelf));
 
+            KeepTall(BuildCameraSensitivityRow(_settingsPanel.transform));
+
             Transform environmentRow = AddSettingsRow();
             _nightParkingButton = CreateHudButton(environmentRow, font, "", "NightParking");
             Button audioSettings = CreateHudButton(environmentRow, font, UiText.AudioSettings, "SoundSettings");
@@ -168,7 +182,7 @@ namespace XCity
             BuildCrashLogRow(AddSettingsRow());
 
             _returnToMenuButton = AddMenuButton(_settingsPanel.transform, UiText.ReturnToMenu, UiIcon.Home,
-                () => ReturnToMainMenu(), UiTheme.Button);
+                () => { SaveCameraSensitivity(); ReturnToMainMenu(); }, UiTheme.Button);
             Button close = CreateHudButton(_settingsPanel.transform, font, UiText.Close, "CloseSettings");
             KeepTall(close.transform);
             close.onClick.AddListener(ToggleSettings);
@@ -198,6 +212,62 @@ namespace XCity
                 rowLayout.childForceExpandHeight = true;
                 KeepTall(row.transform);
                 return row.transform;
+            }
+        }
+
+        private RectTransform BuildCameraSensitivityRow(Transform parent)
+        {
+            RectTransform row = BuildRect(parent, "CameraSensitivityRow", Vector2.zero, Vector2.one,
+                Vector2.zero, Vector2.zero);
+            Text label = BuildLabel(row, $"Độ nhạy cần camera · {_cameraSensitivity}%", UiTheme.SmallSize,
+                Vector2.zero, new Vector2(.46f, 1f), Vector2.zero, new Vector2(-8f, 0f), TextAnchor.MiddleLeft);
+            RectTransform control = BuildRect(row, "CameraSensitivity", new Vector2(.46f, 0f), Vector2.one,
+                Vector2.zero, Vector2.zero);
+            Slider slider = CreateSettingsSlider(control);
+            slider.minValue = MinCameraSensitivity;
+            slider.maxValue = MaxCameraSensitivity;
+            slider.wholeNumbers = true;
+            slider.value = _cameraSensitivity;
+            slider.onValueChanged.AddListener(value =>
+            {
+                _cameraSensitivity = (int)value;
+                label.text = $"Độ nhạy cần camera · {_cameraSensitivity}%";
+                _cameraSensitivityDirty = true;
+            });
+            return row;
+        }
+
+        private void SaveCameraSensitivity()
+        {
+            if (!_cameraSensitivityDirty) return;
+            PlayerPrefs.SetInt(CameraSensitivityKey, _cameraSensitivity);
+            PlayerPrefs.Save();
+            _cameraSensitivityDirty = false;
+        }
+
+        private static Slider CreateSettingsSlider(RectTransform root)
+        {
+            root.gameObject.AddComponent<Image>().color = Color.clear;
+            Image track = Track(root, "Track", 0, 1, 6f, UiTheme.Button);
+            Image fill = Track(track.rectTransform, "Fill", 0, 1, 6f, UiTheme.Active);
+            RectTransform handleArea = BuildRect(root, "HandleArea", new Vector2(0, .5f), new Vector2(1, .5f),
+                new Vector2(10, -10), new Vector2(-10, 10));
+            Image handle = Track(handleArea, "Handle", 0, 0, 20f, UiTheme.Text);
+            handle.rectTransform.sizeDelta = new Vector2(20f, 0f);
+            Slider slider = root.gameObject.AddComponent<Slider>();
+            slider.fillRect = fill.rectTransform;
+            slider.handleRect = handle.rectTransform;
+            slider.targetGraphic = handle;
+            return slider;
+
+            static Image Track(Transform parent, string name, float left, float right, float height, Color color)
+            {
+                var rect = BuildRect(parent, name, new Vector2(left, .5f), new Vector2(right, .5f),
+                    new Vector2(0, -height / 2), new Vector2(0, height / 2));
+                var image = rect.gameObject.AddComponent<Image>();
+                image.color = color;
+                image.raycastTarget = false;
+                return image;
             }
         }
 

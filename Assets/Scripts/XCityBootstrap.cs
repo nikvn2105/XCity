@@ -1709,11 +1709,16 @@ namespace XCity
             if (paused)
             {
                 CancelGesture();
+                SaveCameraSensitivity();
                 SaveCity();
             }
         }
 
-        private void OnApplicationQuit() => SaveCity();
+        private void OnApplicationQuit()
+        {
+            SaveCameraSensitivity();
+            SaveCity();
+        }
 
         // Autosaves run in the background; pausing or quitting saves synchronously so iOS cannot suspend mid-write.
         private bool SaveCity(bool background = false, bool force = false)

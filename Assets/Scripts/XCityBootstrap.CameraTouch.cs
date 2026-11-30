@@ -26,8 +26,10 @@ namespace XCity
         private float _yawVelocity;
         private float _pitchVelocity;
         private float _zoomVelocity;
+        private bool _cameraSlowMotion;
         private CameraJoystick _cameraJoystick;
         private Text _cameraPitchUpGlyph, _cameraPitchDownGlyph;
+        private float CameraTurnScale => _cameraSlowMotion ? 1f : _cameraSensitivity / 100f;
 
         // Inertia glides v / InertiaDamping degrees, so this start speed turns the camera about 45°.
         private const float RotateStepSpeed = 45f * InertiaDamping;
@@ -76,6 +78,21 @@ namespace XCity
 
             _cameraJoystick = pad.AddComponent<CameraJoystick>();
             _cameraJoystick.Init(this, (RectTransform)pad.transform, knobRect, knobImage);
+
+            var slowButton = CreateCompactButton(_safeAreaRoot, UiTheme.Font, "SloMo", "Btn_CameraSlowMotion");
+            var slowRect = (RectTransform)slowButton.transform;
+            slowRect.anchorMin = slowRect.anchorMax = new Vector2(1f, 0f);
+            // Leave room for the road/rail curve selector and the driver-view button above the joystick.
+            float slowBottom = BuildBarTop + 16f + CameraJoystickSize + 12f + UiTheme.MinTouch + 12f + 8f;
+            slowRect.offsetMin = new Vector2(-124f, slowBottom);
+            slowRect.offsetMax = new Vector2(-16f, slowBottom + UiTheme.MinTouch);
+            Text slowLabel = slowButton.GetComponentInChildren<Text>();
+            slowButton.onClick.AddListener(() =>
+            {
+                _cameraSlowMotion = !_cameraSlowMotion;
+                slowButton.image.color = _cameraSlowMotion ? UiTheme.Active : UiTheme.Button;
+                slowLabel.text = _cameraSlowMotion ? "SloMo · Bật" : "SloMo";
+            });
         }
 
         private static Text CreateJoystickGlyph(Transform parent, string icon, int size, Vector2 anchor, Vector2 offset)
@@ -240,8 +257,9 @@ namespace XCity
 
         private void ApplyJoystickTurn(Vector2 stick, float accel, float dt)
         {
-            float yawSpeed = stick.x * CinematicDegreesPerSecond * accel;
-            float pitchDeltaPerSec = -stick.y * CinematicDegreesPerSecond * accel;
+            float turnSpeed = CinematicDegreesPerSecond * CameraTurnScale * accel;
+            float yawSpeed = stick.x * turnSpeed;
+            float pitchDeltaPerSec = -stick.y * turnSpeed;
 
             _yawVelocity = yawSpeed;
             TurnInPlace(yawSpeed * dt, pitchDeltaPerSec * dt);
