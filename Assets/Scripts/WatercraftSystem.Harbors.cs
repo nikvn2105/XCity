@@ -244,15 +244,37 @@ namespace XCity
                 sea * (BuildingCatalog.Footprint(cell.Model).Depth * _cellSize * 0.5f) + quay * (_cellSize * 0.68f);
         }
 
-        private static Vector3 CargoLiftPosition(Vessel vessel)
+        private Vector3 CargoLiftPosition(Vessel vessel)
         {
             float elapsed = Mathf.Clamp01(1f - vessel.PauseTimer / 9f);
-            Vector3 shore = vessel.Crane - vessel.Offshore * 0.78f;
-            Vector3 ship = vessel.Crane + vessel.Offshore * 5.3f;
-            float deck = vessel.Crane.y - Mathf.Max(WaterY + 1.8f, vessel.Crane.y - 3.2f);
-            Vector3 center = Vector3.Lerp(ship, shore, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.19f, 0.80f, elapsed)));
-            center.y -= deck * Mathf.Max(1f - Mathf.InverseLerp(0f, 0.19f, elapsed), Mathf.InverseLerp(0.80f, 1f, elapsed));
-            return center;
+            HarborTrade trade = _city.GetHarborTrade(vessel.MarineAnchor);
+            PortTransferDirection dir = trade.Exported > trade.Imported
+                ? PortTransferDirection.Export
+                : trade.Imported > trade.Exported
+                    ? PortTransferDirection.Import
+                    : (vessel.Visit & 1) == 0 ? PortTransferDirection.Export : PortTransferDirection.Import;
+
+            Vector3 quay = new Vector3(vessel.Offshore.z, 0f, -vessel.Offshore.x);
+            Vector3 pad = vessel.Crane - vessel.Offshore * 2.30f;
+            float groundY = Mathf.Max(WaterY + 0.45f, vessel.Crane.y - 3.35f);
+            Vector3 yard = pad - quay * 4.4f - vessel.Offshore * 2.2f;
+            Vector3 standby = pad - quay * 2.0f - vessel.Offshore * 3.4f;
+            Vector3 ship = vessel.Crane + vessel.Offshore * 5.20f;
+            float shipY = WaterY + (vessel.Template.Kind == VesselKind.SuperContainer ? 2.15f : 1.75f);
+
+            var anchors = new PortTransferAnchors(
+                new PortPoint(standby.x, groundY, standby.z),
+                new PortPoint(yard.x, groundY, yard.z),
+                new PortPoint(pad.x, groundY, pad.z),
+                new PortPoint(ship.x, shipY, ship.z),
+                vessel.Crane.y - 0.15f,
+                vessel.Crane.y + 0.55f);
+
+            var transfer = new PortCargoTransfer();
+            transfer.Start(dir, anchors);
+            transfer.Advance(elapsed * 8.90f, berthValid: true, shipDocked: true);
+            PortPoint p = transfer.ContainerPosition;
+            return new Vector3(p.X, p.Y, p.Z);
         }
 
         private void SetFerryLeg(Vessel ferry)
