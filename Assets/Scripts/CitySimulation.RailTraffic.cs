@@ -32,11 +32,15 @@ namespace XCity
             {
                 internal readonly int Id;
                 internal readonly int[] Roads, Distances;
+                internal readonly IReadOnlyList<int> Stations;
+                internal readonly bool Managed;
                 internal int Remaining;
 
-                internal FreightLine(RailRoute route)
+                internal FreightLine(RailRoute route, bool managed)
                 {
                     Id = route.Id;
+                    Managed = managed;
+                    Stations = route.Stations;
                     Distances = route.Path.StationSteps;
                     Roads = new int[route.Stations.Count];
                 }
@@ -45,10 +49,10 @@ namespace XCity
             private readonly struct FreightOffer
             {
                 internal readonly FreightLine Line;
-                internal readonly int Shop, Cost, IngressCost, Order;
+                internal readonly int Shop, Cost, IngressCost, Order, Board, Exit;
                 internal readonly int[] Ingress, Egress;
 
-                internal FreightOffer(FreightLine line, int shop, int cost, int ingressCost, int order, int[] ingress, int[] egress)
+                internal FreightOffer(FreightLine line, int shop, int cost, int ingressCost, int order, int[] ingress, int[] egress, int board, int exit)
                 {
                     Line = line;
                     Shop = shop;
@@ -57,6 +61,8 @@ namespace XCity
                     Order = order;
                     Ingress = ingress;
                     Egress = egress;
+                    Board = board;
+                    Exit = exit;
                 }
             }
 
@@ -84,10 +90,15 @@ namespace XCity
                 foreach (var route in _city.RailRoutes)
                 {
                     if (!route.Freight || route.Path == null) continue;
-                    var line = new FreightLine(route);
+                    var line = new FreightLine(route, _city.UsesManagedRailFreight(route));
                     _freightLines.Add(line);
                     for (int i = 0; i < route.Stations.Count; i++)
                     {
+                        if (line.Managed && !_city.CanPlanManagedFreight(route.Stations[i]))
+                        {
+                            line.Roads[i] = -1;
+                            continue;
+                        }
                         int road = _city.RailStationRoad(route.Stations[i]);
                         line.Roads[i] = road;
                         if (!_freightBoards.TryGetValue(road, out var boards))
@@ -169,7 +180,7 @@ namespace XCity
                             int total = beforeDelivery + delivery;
                             if (total > MaxCommuteCost || _filledShops.Contains(shop)) continue;
                             _freightOffers.Add(new FreightOffer(line, shop, total, cost, _freightOfferOrder++,
-                                ingress ??= CaptureTruckLeg(state), road));
+                                ingress ??= CaptureTruckLeg(state), road, board, exit));
                         }
                     }
                 }
@@ -211,8 +222,21 @@ namespace XCity
                     ObserveTruckLeg(lot, offer.Shop, offer.Egress, 0);
                     if (_pass != 0)
                     {
-                        _result.CargoStatus[lot] = _result.CargoStatus[offer.Shop] = CargoServed;
-                        _result.RailDeliveries[offer.Line.Id] = RailFreightCapacity - offer.Line.Remaining;
+                        if (offer.Line.Managed)
+                        {
+                            if (_result.RailFreightOffers.Count < MaxRailShipments)
+                                _result.RailFreightOffers.Add(new RailShipment
+                                {
+                                    route = offer.Line.Id, factory = lot, shop = offer.Shop,
+                                    origin = offer.Line.Stations[offer.Board], destination = offer.Line.Stations[offer.Exit],
+                                    firstRoad = road, lastRoad = offer.Egress[offer.Egress.Length - 1]
+                                });
+                        }
+                        else
+                        {
+                            _result.CargoStatus[lot] = _result.CargoStatus[offer.Shop] = CargoServed;
+                            _result.RailDeliveries[offer.Line.Id] = RailFreightCapacity - offer.Line.Remaining;
+                        }
                     }
                     return;
                 }

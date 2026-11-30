@@ -68,7 +68,11 @@ namespace XCity
             if (!IsRailStation(station)) return -1;
             int x = station / GridSize, z = station % GridSize;
             var facing = _cells[x, z].RailStationFacing;
-            if (facing != RoadConnections.None) return StationAccess(x, z, facing, rail: false);
+            if (facing != RoadConnections.None)
+            {
+                int road = StationAccess(x, z, facing, rail: false);
+                return road >= 0 ? road : RailYardRoad(station);
+            }
             var access = Roads.GetAccess(x, z);
             for (int d = 0; d < 4; d++)
                 if (((int)access & (1 << d)) != 0) return station + RailGraph.Step(d, GridSize);
@@ -373,6 +377,11 @@ namespace XCity
         internal bool TryCreateRailRoute(IReadOnlyList<int> stations, bool freight)
         {
             if (!CanAddRailRoute || !TryPlanRailRoute(stations, out var path)) return false;
+            foreach (int station in stations)
+            {
+                byte layout = _cells[station / GridSize, station % GridSize].RailStationLayout;
+                if (layout != 0 && (freight ? layout != 2 : layout != 1)) return false;
+            }
             var copy = new int[stations.Count];
             for (int i = 0; i < copy.Length; i++) copy[i] = stations[i];
             var route = new RailRoute(_nextRailId++, freight, copy) { Path = path };
@@ -384,7 +393,7 @@ namespace XCity
         internal bool TryRemoveRailRoute(int id)
         {
             int index = _railRoutes.FindIndex(route => route.Id == id);
-            if (index < 0 || IsBankrupt) return false;
+            if (index < 0 || IsBankrupt || HasRailShipments(id)) return false;
             var route = _railRoutes[index];
             _railRoutes.RemoveAt(index);
             TrackRouteEdit(route, removed: true);

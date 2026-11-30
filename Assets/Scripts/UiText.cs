@@ -702,6 +702,8 @@ namespace XCity
         public const string FarmWarehouse = "Kho nông sản";
         public const string RailStation = "Ga tàu khách";
         internal const string FreightRailStation = "Ga tàu hàng";
+        internal const string RailYard = "Bãi container";
+        internal const string RailYardHint = "Bãi 2×2 cần chung cạnh với ga hàng hoặc bãi đã nối với ga.";
         internal const string RailCurveFailed = "Cua ray quá gắt hoặc bị chắn. Kéo dài đoạn cong để đổi hướng.";
         public const string PassengerTrain = "Tuyến tàu khách";
         public const string FreightTrain = "Tuyến tàu hàng";

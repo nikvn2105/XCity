@@ -11,6 +11,52 @@ namespace XCity.Tests
     public sealed class RailTransitTests
     {
         [Fact]
+        public void RailYardsKeepOwnershipAndReserveDestinationCapacityAcrossHandoffs()
+        {
+            WorldTerrain.Use(MapSpec.Classic);
+            var (x, z) = FindLand(190, 23, 12);
+            x += 4;
+            z += 4;
+            var city = new CitySimulation();
+            Assert.True(city.TryBuildRoad(Enumerable.Range(-3, 17).Select(i => (x + i, z + 2)), RoadType.Street));
+            Assert.True(city.TryBuildThroughRailStation(x, z, freight: true));
+            Assert.True(city.TryBuildThroughRailStation(x + 10, z, freight: true));
+            int first = CitySimulation.CellIndex(x, z), last = CitySimulation.CellIndex(x + 10, z);
+            Assert.True(city.TryBuildRailYard(x - 1, z - 2, first));
+            Assert.True(city.TryBuildRailYard(x - 1, z - 4, first));
+            Assert.False(city.TrySetCell(x - 1, z - 2, CellType.Empty));
+            Assert.True(city.TryBuildRailYard(x + 9, z - 2, last));
+            Assert.False(city.TryBuildRailYard(x + 5, z - 2, first));
+            Assert.True(city.TryBuildRail(Enumerable.Range(1, 9).Select(i => (x + i, z + 1)).ToArray()));
+            Assert.True(city.TryCreateRailRoute(new[] { first, last }, freight: true));
+            int route = city.RailRoutes.Single().Id;
+            var snapshot = city.CreateSnapshot();
+            snapshot.railShipments = Enumerable.Range(0, 9).Select(i => new RailShipment
+            {
+                route = route, factory = i, shop = 24 + i, origin = first, destination = last,
+                firstRoad = city.RailStationRoad(first), lastRoad = city.RailStationRoad(last)
+            }).ToArray();
+            Assert.True(CitySimulation.TryRestore(snapshot, out var loaded, deferTraffic: true));
+            Assert.Equal((0, 16), loaded.RailYardInventory(first));
+            foreach (RailShipment shipment in loaded.RailShipments) loaded.RailTruckArrived(shipment);
+            Assert.Equal((9, 16), loaded.RailYardInventory(first));
+            loaded.RailTrainDeparted(route, 0, 1, 12);
+            Assert.Equal(8, loaded.RailTrainLoad(route));
+            Assert.Equal((1, 16), loaded.RailYardInventory(first));
+            Assert.Equal((0, 8), loaded.RailYardInventory(last));
+            Assert.False(loaded.TrySetCell(x + 9, z - 2, CellType.Empty));
+
+            Assert.True(CitySimulation.TryRestore(loaded.CreateSnapshot(), out var inTransit, deferTraffic: true));
+            inTransit.RailTrainArrived(route, last);
+            Assert.Equal((8, 8), inTransit.RailYardInventory(last));
+            var pickup = inTransit.RailShipments.First(item => item.phase == RailShipmentPhase.AtDestination);
+            Assert.True(inTransit.StartRailPickup(pickup));
+            Assert.Equal((7, 8), inTransit.RailYardInventory(last));
+            inTransit.RailTruckArrived(pickup);
+            Assert.DoesNotContain(pickup, inTransit.RailShipments);
+        }
+
+        [Fact]
         public void CurvedRailsShareContinuousSpansAndPersistThroughSaveAndUndo()
         {
             WorldTerrain.Use(MapSpec.Classic);

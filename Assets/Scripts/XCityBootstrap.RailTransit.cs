@@ -87,6 +87,107 @@ namespace XCity
             }
         }
 
+        private readonly List<int> _railYardOwners = new List<int>();
+        private Vector2Int? _railYardDraft;
+        private int _railYardOwnerChoice;
+        private GameObject _railYardChoicePanel;
+        private Text _railYardChoiceLabel;
+
+        private void PreviewRailYard(Vector2Int anchor, bool showOwner = false)
+        {
+            HideStreetPreview();
+            _city.RailYardOwners(anchor.x, anchor.y, _railYardOwners);
+            _strokeCost = _railYardOwners.Count > 0 ? CitySimulation.RailYardCost : 0;
+            _strokeOverBudget = _strokeCost > _city.Money;
+            var material = _railYardOwners.Count > 0 && !_strokeOverBudget ? _roadPreviewMat : _invalidPreviewMat;
+            for (int dx = 0; dx < 2; dx++)
+            for (int dz = 0; dz < 2; dz++)
+            {
+                var tile = anchor + new Vector2Int(dx, dz);
+                if (CitySimulation.IsInBounds(tile.x, tile.y))
+                    ShowStreetPreview(_avenuePreviewCount++, tile, material, PreviewRise(tile));
+            }
+            if (!showOwner || _railYardOwners.Count == 0) return;
+            _railYardOwnerChoice %= _railYardOwners.Count;
+            int station = _railYardOwners[_railYardOwnerChoice], x = station / GridSize, z = station % GridSize;
+            _railYardChoiceLabel.text = $"Ga quản lý: ({x}, {z}) · {_railYardOwnerChoice + 1}/{_railYardOwners.Count}";
+            var facing = _city.GetCell(x, z).RailStationFacing;
+            for (int i = 0; i < 6; i++)
+            {
+                var (tx, tz) = CitySimulation.RailStationTile(x, z, facing, i);
+                var tile = new Vector2Int(tx, tz);
+                ShowStreetPreview(_avenuePreviewCount++, tile, _roadPreviewMat, PreviewRise(tile));
+            }
+        }
+
+        private void PlaceRailYard(Vector2Int anchor)
+        {
+            _city.RailYardOwners(anchor.x, anchor.y, _railYardOwners);
+            if (_railYardOwners.Count == 0 || _city.Money < CitySimulation.RailYardCost)
+            {
+                ShowToast(_railYardOwners.Count == 0 ? UiText.RailYardHint : UiText.MetroCannotAfford,
+                    UiTheme.Warning, UiIcon.Info);
+                return;
+            }
+            if (_railYardOwners.Count == 1)
+            {
+                FinishRailYard(anchor, _railYardOwners[0]);
+                return;
+            }
+            _railYardDraft = anchor;
+            _railYardOwnerChoice = 0;
+            EnsureRailYardPicker();
+            _railYardChoicePanel.SetActive(true);
+            PreviewRailYard(anchor, showOwner: true);
+        }
+
+        private void EnsureRailYardPicker()
+        {
+            if (_railYardChoicePanel != null) return;
+            _railYardChoicePanel = CreatePanel(_safeAreaRoot, "RailYardOwner", Vector2.one, Vector2.one,
+                new Vector2(-340, -248), new Vector2(-14, -112), UiTheme.Panel);
+            Transform panel = _railYardChoicePanel.transform;
+            _railYardChoiceLabel = BuildLabel(panel, "", UiTheme.SmallSize, Vector2.zero, Vector2.one,
+                new Vector2(12, 72), new Vector2(-12, -12));
+            Add("Đổi ga", 12, 116, () =>
+            {
+                if (!_railYardDraft.HasValue) return;
+                _railYardOwnerChoice++;
+                PreviewRailYard(_railYardDraft.Value, showOwner: true);
+            });
+            Add("Xây bãi", 122, 224, () =>
+            {
+                if (!_railYardDraft.HasValue || _railYardOwners.Count == 0) return;
+                FinishRailYard(_railYardDraft.Value, _railYardOwners[_railYardOwnerChoice % _railYardOwners.Count]);
+                CancelRailYardChoice();
+            });
+            Add("Hủy", 230, 313, CancelRailYardChoice);
+
+            void Add(string label, int left, int right, UnityAction action)
+            {
+                var button = BuildButton(panel, label, Vector2.zero, Vector2.zero,
+                    new Vector2(left, 12), new Vector2(right, 12 + UiTheme.MinTouch));
+                BuildLabel(button.transform, label, UiTheme.TinySize + 1, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+                button.onClick.AddListener(action);
+            }
+        }
+
+        private void FinishRailYard(Vector2Int anchor, int owner)
+        {
+            if (!_city.TryBuildRailYard(anchor.x, anchor.y, owner)) return;
+            _cityDirty = true;
+            _audio?.PlayBuild();
+            RefreshHUD();
+        }
+
+        private void CancelRailYardChoice()
+        {
+            if (!_railYardDraft.HasValue) return;
+            _railYardDraft = null;
+            if (_railYardChoicePanel != null) _railYardChoicePanel.SetActive(false);
+            HideStreetPreview();
+        }
+
         private bool BuildRailStroke()
         {
             if (_city.TryBuildRail(_railStroke)) return true;

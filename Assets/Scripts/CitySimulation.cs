@@ -17,7 +17,8 @@ namespace XCity
         Rail,
         RailPlatform,
         FarmField,
-        Sidewalk
+        Sidewalk,
+        RailYard
     }
 
     public enum BuildingModel
@@ -239,7 +240,7 @@ namespace XCity
         public RoadConnections RailStationFacing;
         public byte RailStationLayout;
         public RailCurveSpan RailCurve;
-        public int RailStationOwner;
+        public int RailStationOwner, RailYardAnchor;
         public byte LotWidth, LotDepth, LotTurns;
         public int SchoolWingOrigin;
         public byte SchoolFront;
@@ -284,6 +285,7 @@ namespace XCity
         public MetroRouteData[] metroRoutes;
         public int nextMetroRouteId;
         public RailRouteData[] railRoutes;
+        public RailShipment[] railShipments;
         public FerryRouteData[] ferryRoutes;
         public SavedHarborManifest[] harborManifests;
         public int nextRailRouteId;
@@ -336,7 +338,7 @@ namespace XCity
         internal const float PowerPlantHeight = 3.2f;
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
-        internal const int CurrentSchemaVersion = ThroughRailSchemaVersion;
+        internal const int CurrentSchemaVersion = RailLogisticsSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -437,6 +439,11 @@ namespace XCity
             int index = CellIndex(x, z);
             TrackSegmentCell(index, type);
             CityCell current = _cells[x, z];
+            if (type == CellType.RailYard || previous.Type == CellType.RailYard)
+            {
+                TrackRailYard(index, previous, current);
+                _railDirty = true;
+            }
             if (type == CellType.Empty || current.IsBuildingPart) _occupied.Remove(index);
             else _occupied.Add(index);
             TrackFarm(index, previous, current);
@@ -633,7 +640,7 @@ namespace XCity
             if (_undoSteps.Count == 0) return false;
 
             UndoStep step = _undoSteps[_undoSteps.Count - 1];
-            if (IsBankrupt && step.DistrictTiles == null) return false;
+            if ((IsBankrupt && step.DistrictTiles == null) || !CanUndoRailLogistics(step)) return false;
             _undoSteps.RemoveAt(_undoSteps.Count - 1);
             if (step.MetroRoute != null) return UndoMetroRoute(step);
             if (step.RailRoute != null) return UndoRailRoute(step);
@@ -699,10 +706,18 @@ namespace XCity
             CityCell cell = _cells[x, z];
             if (cell.OverpassAxis != RoadConnections.None || cell.AvenueOverpassStep != 0) return false;
             if (cell.Type is CellType.Rail or CellType.Sidewalk && type != CellType.Empty) return false;
+            if (cell.Type == CellType.RailYard)
+            {
+                int anchor = cell.RailYardAnchor - 1;
+                if (type != CellType.Empty || !CanRemoveRailYard(cell.RailStationOwner - 1, anchor)) return false;
+                bridgeGroup = RailYardDemolitionOffset + anchor;
+                cost = AffordableDemolition(4, budget);
+                return true;
+            }
             int station = ResolveRailStation(CellIndex(x, z));
             if (station >= 0 && _cells[station / GridSize, station % GridSize].RailStationFacing != RoadConnections.None)
             {
-                if (type != CellType.Empty) return false;
+                if (type != CellType.Empty || HasRailYards(station)) return false;
                 bridgeGroup = StationDemolitionOffset + station;
                 cost = AffordableDemolition(6, budget);
                 return cost >= 0;
@@ -794,6 +809,7 @@ namespace XCity
             RoadConnections exit = RoadConnections.None, RoadConnections pedestrianTwin = RoadConnections.None, byte style = 0)
         {
             if (!TryQuoteCell(x, z, type, model, out int cost, out int bridgeGroup, roadType: roadType, exit: exit)) return false;
+            if (bridgeGroup >= RailYardDemolitionOffset) return RemoveRailYard(bridgeGroup - RailYardDemolitionOffset, cost, changed);
             if (bridgeGroup >= StationDemolitionOffset) return RemoveRailStation(bridgeGroup - StationDemolitionOffset, cost, changed);
             if (bridgeGroup >= 0)
             {
@@ -1100,6 +1116,7 @@ namespace XCity
             WriteBusRoutes(snapshot);
             WriteMetroRoutes(snapshot);
             WriteRailRoutes(snapshot);
+            WriteRailLogistics(snapshot);
             WriteFerryRoutes(snapshot);
             WriteHarborManifests(snapshot);
             WriteTrafficLights(snapshot);
@@ -1217,7 +1234,7 @@ namespace XCity
                 restored.RestoreRoadSegments(snapshot);
                 if (!restored.RestoreBusRoutes(snapshot)) return false;
                 if (!restored.RestoreMetroRoutes(snapshot)) return false;
-                if (!restored.RestoreRailRoutes(snapshot) || !restored.RestoreFerryRoutes(snapshot) ||
+                if (!restored.RestoreRailRoutes(snapshot) || !restored.RestoreRailLogistics(snapshot) || !restored.RestoreFerryRoutes(snapshot) ||
                     !restored.RestoreHarborManifests(snapshot)) return false;
                 if (snapshot.schemaVersion >= RailStationSchemaVersion && !restored.ValidateRailStationFootprints()) return false;
                 if (!restored.RestoreTrafficLights(snapshot)) return false;
@@ -1263,6 +1280,14 @@ namespace XCity
                 cell.RailStationFacing == RoadConnections.None)) return false;
             if (!cell.RailCurve.IsDefault && (version < ThroughRailSchemaVersion || cell.Type != CellType.Rail ||
                 !cell.RailCurve.IsValid(cell.RailLinks))) return false;
+            if (cell.Type == CellType.RailYard)
+                return version >= RailLogisticsSchemaVersion && cell.Model == BuildingModel.Default && cell.Level == 0 &&
+                    cell.Height == 0f && !cell.IsBridge && cell.RoadType == RoadType.Street &&
+                    cell.OneWayExit == RoadConnections.None && cell.PedestrianTwin == RoadConnections.None &&
+                    cell.RailLinks == RoadConnections.None && cell.RailStationFacing == RoadConnections.None &&
+                    cell.RailStationOwner > 0 && cell.RailStationOwner <= GridSize * GridSize &&
+                    cell.RailYardAnchor > 0 && cell.RailYardAnchor <= GridSize * GridSize;
+            if (cell.RailYardAnchor != 0) return false;
             if (cell.Type == CellType.RailPlatform)
                 return version >= RailStationSchemaVersion && cell.Model == BuildingModel.Default && cell.Level == 0 &&
                     cell.Height == 0f && !cell.IsBridge && cell.RoadType == RoadType.Street &&
@@ -1504,7 +1529,7 @@ namespace XCity
         private static bool UsesPower(CellType type) =>
             (type >= CellType.Residential && type <= CellType.Industrial) || BuildingCatalog.IsPublicService(type);
 
-        private static bool IsInBounds(int x, int z) =>
+        internal static bool IsInBounds(int x, int z) =>
             x >= 0 && x < GridSize && z >= 0 && z < GridSize;
 
         private float NextRandom()
