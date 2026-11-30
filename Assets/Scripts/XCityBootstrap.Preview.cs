@@ -194,9 +194,10 @@ namespace XCity
                     _camYaw = shot.Yaw;
                     UpdateCameraTransform();
                     bool farmShot = shot.Name == "farm-delivery";
-                    if (farmShot)
+                    if (farmShot || emergencyShot)
                         _construction.Update(4f, draw: false, LocalView);
                     RefreshSceneDetail(int.MaxValue);
+                    if (emergencyShot) _buildingRenderer.RebuildDirtyChunks(int.MaxValue);
                     SyncWeatherAndClock();
                     if (!farmShot && _chunkScheduler.ShowEffects && !LocalView.SameAnchor(lastPrewarmed))
                     {
