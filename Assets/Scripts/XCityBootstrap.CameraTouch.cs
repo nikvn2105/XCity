@@ -13,6 +13,8 @@ namespace XCity
         private const float MinCamPitch = -60f;
         private const float MaxCamPitch = 89f;
         private const float OrbitFloorPitch = 10f;
+        private const float DriverLookYawLimit = 45f;
+        private const float DriverViewPitch = 8f;
         private const float InertiaDamping = 6f;
 
         internal const float CameraJoystickSize = UiTheme.MinTouch * 2f + 12f;
@@ -25,6 +27,7 @@ namespace XCity
         private float _pitchVelocity;
         private float _zoomVelocity;
         private CameraJoystick _cameraJoystick;
+        private Text _cameraPitchUpGlyph, _cameraPitchDownGlyph;
 
         // Inertia glides v / InertiaDamping degrees, so this start speed turns the camera about 45°.
         private const float RotateStepSpeed = 45f * InertiaDamping;
@@ -47,8 +50,8 @@ namespace XCity
 
             CreateJoystickGlyph(pad.transform, UiIcon.RotateLeft, 18, new Vector2(0f, 0.5f), new Vector2(15f, 0f));
             CreateJoystickGlyph(pad.transform, UiIcon.RotateRight, 18, new Vector2(1f, 0.5f), new Vector2(-15f, 0f));
-            CreateJoystickGlyph(pad.transform, UiIcon.ExpandLess, 16, new Vector2(0.5f, 1f), new Vector2(0f, -12f));
-            CreateJoystickGlyph(pad.transform, UiIcon.ExpandMore, 16, new Vector2(0.5f, 0f), new Vector2(0f, 12f));
+            _cameraPitchUpGlyph = CreateJoystickGlyph(pad.transform, UiIcon.ExpandLess, 16, new Vector2(0.5f, 1f), new Vector2(0f, -12f));
+            _cameraPitchDownGlyph = CreateJoystickGlyph(pad.transform, UiIcon.ExpandMore, 16, new Vector2(0.5f, 0f), new Vector2(0f, 12f));
 
             var knobObj = new GameObject("Knob", typeof(RectTransform));
             var knobRect = (RectTransform)knobObj.transform;
@@ -75,7 +78,7 @@ namespace XCity
             _cameraJoystick.Init(this, (RectTransform)pad.transform, knobRect, knobImage);
         }
 
-        private static void CreateJoystickGlyph(Transform parent, string icon, int size, Vector2 anchor, Vector2 offset)
+        private static Text CreateJoystickGlyph(Transform parent, string icon, int size, Vector2 anchor, Vector2 offset)
         {
             Text glyph = CreateLabel(parent, UiTheme.IconFont, size, UiTheme.TextMuted, TextAnchor.MiddleCenter);
             glyph.text = icon;
@@ -83,6 +86,13 @@ namespace XCity
             rect.anchorMin = rect.anchorMax = anchor;
             rect.sizeDelta = new Vector2(22f, 22f);
             rect.anchoredPosition = offset;
+            return glyph;
+        }
+
+        private void SetCameraPitchControlsVisible(bool visible)
+        {
+            _cameraPitchUpGlyph.enabled = visible;
+            _cameraPitchDownGlyph.enabled = visible;
         }
 
         private sealed class CameraJoystick : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler
@@ -155,7 +165,7 @@ namespace XCity
                 {
                     float half = CameraJoystickSize * 0.5f;
                     float nx = _downLocal.x / half;
-                    float ny = _downLocal.y / half;
+                    float ny = _owner._driverView ? 0f : _downLocal.y / half;
                     if (Mathf.Abs(nx) >= JoystickEdgeTapMinX && Mathf.Abs(nx) >= Mathf.Abs(ny) * 0.75f)
                         _owner.RotateStep(nx < 0f ? -1f : 1f);
                     else if (Mathf.Abs(ny) >= JoystickEdgeTapMinX)
@@ -199,7 +209,9 @@ namespace XCity
 
                 UpdateKnobVisual(_currentLocal);
                 float inputRadius = CameraJoystickSize * 0.42f;
-                Vector2 clamped = Vector2.ClampMagnitude(_currentLocal / inputRadius, 1f);
+                Vector2 input = _currentLocal;
+                if (_owner._driverView) input.y = 0f;
+                Vector2 clamped = Vector2.ClampMagnitude(input / inputRadius, 1f);
                 float mag = clamped.magnitude;
                 if (mag <= JoystickDeadzone)
                 {
@@ -220,6 +232,7 @@ namespace XCity
                 if (_knobRect == null) return;
                 float maxTravel = CameraJoystickSize * 0.5f - _knobRect.sizeDelta.x * 0.5f - 4f;
                 float inputRadius = CameraJoystickSize * 0.42f;
+                if (_owner != null && _owner._driverView) localPos.y = 0f;
                 Vector2 clamped = Vector2.ClampMagnitude(localPos / inputRadius, 1f);
                 _knobRect.anchoredPosition = clamped * maxTravel;
             }
@@ -232,13 +245,20 @@ namespace XCity
 
             _yawVelocity = yawSpeed;
             TurnInPlace(yawSpeed * dt, pitchDeltaPerSec * dt);
-            _pitchVelocity = (_camPitch <= MinCamPitch || _camPitch >= MaxCamPitch) ? 0f : pitchDeltaPerSec;
+            _pitchVelocity = CameraPitchAtLimit ? 0f : pitchDeltaPerSec;
         }
+
+        private bool CameraPitchAtLimit => _driverView || _camPitch <= MinCamPitch || _camPitch >= MaxCamPitch;
 
         // The joystick turns the camera where it stands (around the followed object while following): the eye stays put and the look-at point moves to
         // where the new view ray meets the ground, so turning never slides the camera across the map.
         private void TurnInPlace(float deltaYaw, float deltaPitch)
         {
+            if (_driverView)
+            {
+                _driverLookYaw = Mathf.Clamp(_driverLookYaw + deltaYaw, -DriverLookYawLimit, DriverLookYawLimit);
+                return;
+            }
             if (_followKind != FollowKind.None)
             {
                 // While following, keep the target centred and orbit it; turning never stops the follow.
@@ -272,7 +292,10 @@ namespace XCity
             _pitchVelocity *= decay;
         }
 
-        private void PitchStep(float direction) => _pitchVelocity = direction * PitchStepSpeed;
+        private void PitchStep(float direction)
+        {
+            if (!_driverView) _pitchVelocity = direction * PitchStepSpeed;
+        }
 
         private void RotateStep(float direction)
         {
@@ -405,7 +428,7 @@ namespace XCity
             {
                 UpdateCameraTransform(); // settle pan/zoom first so the turn pivots on the current eye
                 TurnInPlace(_yawVelocity * dt, _pitchVelocity * dt);
-                if (_camPitch <= MinCamPitch || _camPitch >= MaxCamPitch) _pitchVelocity = 0f;
+                if (CameraPitchAtLimit) _pitchVelocity = 0f;
             }
             else UpdateCameraTransform();
 

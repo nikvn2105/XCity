@@ -11,12 +11,14 @@ namespace XCity
 
         private readonly struct ParkedCar
         {
+            internal readonly int Id;
             internal readonly ParkingSpot Spot;
             internal readonly VehicleTemplate Template;
             internal readonly int ReleaseMinute;
 
-            internal ParkedCar(ParkingSpot spot, VehicleTemplate template, int releaseMinute)
+            internal ParkedCar(int id, ParkingSpot spot, VehicleTemplate template, int releaseMinute)
             {
+                Id = id;
                 Spot = spot;
                 Template = template;
                 ReleaseMinute = releaseMinute;
@@ -109,7 +111,7 @@ namespace XCity
                 if (exit < 0) continue;
                 var vehicle = new Vehicle
                 {
-                    Id = ++_nextVehicleId,
+                    Id = car.Id,
                     Template = car.Template,
                     Speed = car.Template.Speed,
                     Cell = cell,
@@ -124,6 +126,7 @@ namespace XCity
                 if (car.Spot.IsLot) vehicle.Route = route;
                 PlanAvenueLane(vehicle);
                 TakeParkedCar(i);
+                if (IsFollowed(vehicle)) ReleaseStoppedFollowVehicle();
                 _vehicles.Add(vehicle);
                 _topologyDirty = true;
                 _nextCarDeparture = MorningCarGap;
@@ -290,12 +293,13 @@ namespace XCity
                 uint seed = BuildingMeshFactory.Hash(spot.Cell, spot.Slot, spot.Heading + 71);
                 int periods = (StreetActivity.MorningEnd - StreetActivity.MorningStart) / StreetActivity.ParkingInterval;
                 int release = StreetActivity.MorningStart + (int)(seed % periods) * StreetActivity.ParkingInterval;
-                _parkedCars.Add(new ParkedCar(spot, vehicle.Template, release));
+                _parkedCars.Add(new ParkedCar(vehicle.Id, spot, vehicle.Template, release));
                 ChangeLotOccupancy(spot, 1);
                 _parkedRenderer.Mark(spot.Cell);
                 vehicle.Parking = null; // The parked car now owns the reservation.
+                RemoveVehicleAt(index, spot.Cell, vehicle.ParkingPose);
             }
-            RemoveVehicleAt(index);
+            else RemoveVehicleAt(index);
             return true;
         }
 
@@ -378,7 +382,7 @@ namespace XCity
         internal void AppendParkedVehicles(int chunk, Vector3 origin, MeshBuilder mesh)
         {
             foreach (ParkedCar car in _parkedCars)
-                if (ParkedVehicleRenderer.ChunkAt(car.Spot.Cell) == chunk)
+                if (car.Id != _followedVehicleId && ParkedVehicleRenderer.ChunkAt(car.Spot.Cell) == chunk)
                     ParkedVehicleRenderer.Append(mesh, origin, CarPose(car.Spot, car.Template));
             AppendParkedBuses(chunk, origin, mesh);
         }

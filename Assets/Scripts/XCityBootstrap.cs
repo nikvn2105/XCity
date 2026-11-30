@@ -280,6 +280,7 @@ namespace XCity
 
         private void UpdateCameraTransform()
         {
+            if (_driverView) return;
             float orbitPitch = Mathf.Max(_camPitch, OrbitFloorPitch);
             Quaternion rot = Quaternion.Euler(orbitPitch, _camYaw, 0f);
             Vector3 pos = _camTarget + rot * new Vector3(0f, 0f, -_camDistance);
@@ -394,6 +395,7 @@ namespace XCity
             SetupWorldMap();
             SetupUXToolbar(_topButtons);
             SetupRotateButtons();
+            SetupDriverViewButton();
             SetupCurveToggle();
             SetupInfoView();
             SetupTutorial();
@@ -518,7 +520,7 @@ namespace XCity
             else if (Input.GetMouseButton(0)) ContinueGesture(Input.mousePosition);
 
             float scroll = Input.mouseScrollDelta.y;
-            if (Mathf.Abs(scroll) > 0.01f)
+            if (!_driverView && Mathf.Abs(scroll) > 0.01f)
             {
                 float step = Mathf.Max(3f, _camDistance * 0.12f);
                 _camDistance = Mathf.Clamp(_camDistance - scroll * step, MinCamDistance, MaxCamDistance);
@@ -1765,19 +1767,20 @@ namespace XCity
 
             if (!visible)
             {
-                _vehicles.UpdateHiddenBusRoutes(simDt);
-                UpdateCityAudio(cityActive: true, streetVisible: false);
+                if (_followKind == FollowKind.Vehicle) _vehicles.Update(simDt);
+                else _vehicles.UpdateHiddenBusRoutes(simDt);
                 LateUpdateUX(0f);
+                UpdateCityAudio(cityActive: true, streetVisible: false);
                 return;
             }
             Shader.SetGlobalFloat("_XCityTime", Time.time);
             _industrialSmoke.Update(simDt);
             _vehicles.Update(simDt);
-            UpdateCityAudio(cityActive: true, streetVisible: true);
             _helicopters.Update(simDt);
             _watercraft.Update(simDt);
             _citizens.Update(simDt);
             LateUpdateUX(simDt);
+            UpdateCityAudio(cityActive: true, streetVisible: true);
         }
 
         private void OnDestroy()

@@ -8,7 +8,8 @@ namespace XCity
     {
         private const float BusDepartureGap = 2.5f;
 
-        private readonly Dictionary<int, (int Depot, int Slot)> _parkedBuses = new Dictionary<int, (int, int)>(CitySimulation.MaxBusRoutes);
+        private readonly Dictionary<int, (int Depot, int Slot, int VehicleId)> _parkedBuses =
+            new Dictionary<int, (int, int, int)>(CitySimulation.MaxBusRoutes);
         private readonly List<int> _retiredBusRoutes = new List<int>(CitySimulation.MaxBusRoutes);
         private bool _busRest;
         private bool _busScheduleInitialized;
@@ -68,10 +69,10 @@ namespace XCity
             foreach (int id in _retiredBusRoutes) RemoveParkedBus(id);
         }
 
-        private void ParkBus(int id, int depot, int slot)
+        private void ParkBus(int id, int depot, int slot, int vehicleId = 0)
         {
             if (_parkedBuses.ContainsKey(id)) return;
-            _parkedBuses.Add(id, (depot, slot));
+            _parkedBuses.Add(id, (depot, slot, vehicleId));
             _parkedRenderer.Mark(depot);
         }
 
@@ -83,14 +84,15 @@ namespace XCity
 
         private void FinishDepotDrive(Vehicle bus, int index)
         {
+            int depot = bus.Depot.Depot;
             if (bus.ParkingForNight)
-                ParkBus(bus.BusRouteId, bus.Depot.Depot, bus.DepotSlot);
-            RemoveVehicleAt(index);
+                ParkBus(bus.BusRouteId, depot, bus.DepotSlot, bus.Id);
+            RemoveVehicleAt(index, bus.ParkingForNight ? depot : -1, BusPose(depot, bus.DepotSlot));
         }
 
         private bool FinishVirtualBusAtStop(Vehicle bus, int index)
         {
-            if (!bus.NightReturnRequested || bus.Depot != null || bus.BusDwell > 0f ||
+            if (IsFollowed(bus) || !bus.NightReturnRequested || bus.Depot != null || bus.BusDwell > 0f ||
                 bus.BusPath.StopSteps.Length == 0 || bus.NextBusStop != 0 ||
                 bus.RouteStep != bus.BusPath.StopSteps[bus.BusPath.StopSteps.Length - 1])
                 return false;
@@ -141,7 +143,8 @@ namespace XCity
             foreach (var entry in _parkedBuses)
             {
                 var parked = entry.Value;
-                if (ParkedVehicleRenderer.ChunkAt(parked.Depot) == chunk)
+                if ((parked.VehicleId == 0 || parked.VehicleId != _followedVehicleId) &&
+                    ParkedVehicleRenderer.ChunkAt(parked.Depot) == chunk)
                     ParkedVehicleRenderer.Append(mesh, origin, BusPose(parked.Depot, parked.Slot));
             }
         }
