@@ -210,17 +210,20 @@ namespace XCity
         }
 
 
-        internal bool TryGetDriverPose(int id, out Vector3 roadPosition, out Vector3 eye, out Quaternion heading)
+        internal bool TryGetDriverPose(int id, out Vector3 roadPosition, out Vector3 eye, out Quaternion heading,
+            out bool hasDriverCabin)
         {
             if (TryReadVehiclePose(id, out var vehicle, out roadPosition, out var tangent))
             {
                 if (tangent.sqrMagnitude < 1e-6f) tangent = Dir3D[vehicle.InDir];
                 heading = Quaternion.LookRotation(tangent, Vector3.up);
                 eye = roadPosition + heading * vehicle.Template.DriverEye;
+                hasDriverCabin = vehicle.Template.HasDriverCabin;
                 return true;
             }
             roadPosition = eye = default;
             heading = Quaternion.identity;
+            hasDriverCabin = false;
             return false;
         }
 
@@ -1867,7 +1870,7 @@ namespace XCity
                 preview.RemoveVehicleAt(0);
                 preview.Update(0f);
                 if (!preview.TryGetVehicleFocus(vehicle.Id, out var position, out _) ||
-                    !preview.TryGetDriverPose(vehicle.Id, out var driverRoad, out _, out _) || position != driverRoad ||
+                    !preview.TryGetDriverPose(vehicle.Id, out var driverRoad, out _, out _, out _) || position != driverRoad ||
                     preview._mesh.vertexCount == 0)
                     throw new InvalidOperationException("The stopped vehicle was lost by the camera or renderer.");
                 preview.SetFollowedVehicle(0);

@@ -25,6 +25,7 @@ namespace XCity
         public float WheelRadius;
         public float Length;
         public Vector3 DriverEye;
+        public bool HasDriverCabin;
         public VehicleCategory Category;
         public string DisplayName;
         public bool IsFireTruck;
@@ -866,8 +867,10 @@ namespace XCity
             const float wheelRadius = 0.13f;
             AddFourWheels(b, tracker, 0.40f, 0.88f, wheelRadius, 0.12f);
 
-            return Bake(b, tracker, 4.1f, wheelRadius, 2.81f, VehicleCategory.Commercial, false, false, false, default, default,
+            var template = Bake(b, tracker, 4.1f, wheelRadius, 2.81f, VehicleCategory.Commercial, false, false, false, default, default,
                 new Vector3(-0.22f, 0.81f, 1.2f));
+            template.HasDriverCabin = true;
+            return template;
         }
 
         private static VehicleTemplate BuildSchoolBus()
@@ -900,8 +903,10 @@ namespace XCity
 
             const float wheelRadius = 0.13f;
             AddFourWheels(b, tracker, 0.38f, 0.82f, wheelRadius, 0.12f);
-            return Bake(b, tracker, 4.3f, wheelRadius, 2.66f, VehicleCategory.Civic, false, false, false, default, default,
+            var template = Bake(b, tracker, 4.3f, wheelRadius, 2.66f, VehicleCategory.Civic, false, false, false, default, default,
                 new Vector3(-0.21f, 0.79f, 0.78f));
+            template.HasDriverCabin = true;
+            return template;
         }
 
         private static VehicleTemplate BuildScooter(Color32 scooterColor, Color32 shirtColor)

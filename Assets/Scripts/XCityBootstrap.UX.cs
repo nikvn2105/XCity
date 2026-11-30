@@ -35,7 +35,7 @@ namespace XCity
         private Button _driverViewButton;
         private Text _driverViewButtonLabel;
         private bool _driverView;
-        private float _driverLookYaw, _driverLookPitch;
+        private float _driverLookYaw;
         private Quaternion _driverHeading;
 
         private void SetupUXSystems()
@@ -99,13 +99,16 @@ namespace XCity
             else
             {
                 if (_followKind != FollowKind.Vehicle ||
-                    !_vehicles.TryGetDriverPose(_followIndex, out var roadPosition, out var eye, out var heading)) return;
+                    !_vehicles.TryGetDriverPose(_followIndex, out var roadPosition, out var eye, out var heading,
+                        out bool hasDriverCabin)) return;
                 CancelGesture();
                 StopCameraInertia();
                 _driverView = true;
-                _driverLookYaw = _driverLookPitch = 0f;
+                SetCameraPitchControlsVisible(false);
+                _driverLookYaw = 0f;
                 _driverHeading = heading;
                 _vehicles.SetDriverViewVehicle(_followIndex);
+                SetDriverCabinVisible(hasDriverCabin);
                 ApplyDriverCamera(roadPosition, eye);
             }
             RefreshUXButtons();
@@ -116,7 +119,9 @@ namespace XCity
         {
             if (!_driverView) return;
             _driverView = false;
+            SetCameraPitchControlsVisible(true);
             _vehicles.SetDriverViewVehicle(0);
+            SetDriverCabinVisible(false);
             StopCameraInertia();
             UpdateCameraTransform();
         }
@@ -125,8 +130,9 @@ namespace XCity
         {
             _camTarget = roadPosition;
             _cam.transform.SetPositionAndRotation(eye,
-                Quaternion.AngleAxis(_driverLookYaw, Vector3.up) * _driverHeading *
-                Quaternion.Euler(_driverLookPitch, 0f, 0f));
+                _driverHeading * Quaternion.Euler(0f, _driverLookYaw, 0f) * Quaternion.Euler(DriverViewPitch, 0f, 0f));
+            if (_driverCabin != null && _driverCabin.gameObject.activeSelf)
+                _driverCabin.SetPositionAndRotation(eye, _driverHeading);
             UpdateAtmosphereRanges();
         }
 
@@ -368,7 +374,7 @@ namespace XCity
 
             if (_driverView)
             {
-                if (_vehicles.TryGetDriverPose(_followIndex, out var roadPosition, out var eye, out var heading))
+                if (_vehicles.TryGetDriverPose(_followIndex, out var roadPosition, out var eye, out var heading, out _))
                 {
                     _driverHeading = Quaternion.Slerp(_driverHeading, heading, 1f - Mathf.Exp(-14f * Time.unscaledDeltaTime));
                     ApplyDriverCamera(roadPosition, eye);
@@ -407,6 +413,7 @@ namespace XCity
             _overlays?.Dispose();
             _dirtyWater?.Dispose();
             _audio?.Dispose();
+            if (_driverCabinMesh != null) Destroy(_driverCabinMesh);
         }
     }
 }

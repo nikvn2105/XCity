@@ -100,13 +100,18 @@ namespace XCity
                 ("cargo-port", Vector3.zero, 39f, 57f, 0f),
                 ("ferry-terminal", Vector3.zero, 27f, 50f, 0f),
                 ("marina", Vector3.zero, 23f, 55f, 0f),
-                ("driver-view", new Vector3(50f, 0.8f, 38f), 13.5f, 20f, 0f)
+                ("driver-view", new Vector3(50f, 0.8f, 38f), 13.5f, 20f, 0f),
+                ("driver-view-left", new Vector3(50f, 0.8f, 38f), 13.5f, 20f, 0f),
+                ("driver-view-right", new Vector3(50f, 0.8f, 38f), 13.5f, 20f, 0f)
             };
 
             const int width = 1280;
             const int height = 720;
+            const int wideWidth = 1560; // 19.5:9 phone display
             var rt = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
             var tex = new Texture2D(width, height, TextureFormat.RGB24, false);
+            var wideRt = new RenderTexture(wideWidth, height, 24, RenderTextureFormat.ARGB32);
+            var wideTex = new Texture2D(wideWidth, height, TextureFormat.RGB24, false);
             RenderTexture prevActive = RenderTexture.active;
             RenderTexture prevCamTarget = _cam.targetTexture;
             WorldView lastPrewarmed = LocalView;
@@ -117,6 +122,12 @@ namespace XCity
                 for (int i = 0; i < shots.Length; i++)
                 {
                     var shot = shots[i];
+                    bool driverShot = shot.Name.StartsWith("driver-view", StringComparison.Ordinal);
+                    if (driverShot)
+                    {
+                        _cam.targetTexture = wideRt;
+                        _cam.aspect = (float)wideWidth / height;
+                    }
                     if (shot.Name is "cargo-port" or "ferry-terminal" or "marina")
                     {
                         // Adding roads invalidates farm deliveries. Build the harbor fixtures after
@@ -189,24 +200,29 @@ namespace XCity
                     }
                     else if (shot.Name == "batch-road-edit")
                         RenderBatchRoadEditPreview(warehouse);
-                    else if (shot.Name == "driver-view")
-                        RenderDriverViewPreview();
+                    else if (driverShot)
+                        RenderDriverViewPreview(shot.Name == "driver-view-left" ? -DriverLookYawLimit :
+                            shot.Name == "driver-view-right" ? DriverLookYawLimit : 0f);
                     else _cam.Render();
-                    RenderTexture.active = rt;
-                    tex.ReadPixels(new Rect(0, 0, width, height), 0, 0);
-                    tex.Apply();
+                    RenderTexture.active = driverShot ? wideRt : rt;
+                    Texture2D shotTexture = driverShot ? wideTex : tex;
+                    shotTexture.ReadPixels(new Rect(0, 0, shotTexture.width, height), 0, 0);
+                    shotTexture.Apply();
 
                     string path = Path.Combine(_previewOutput, $"{i:00}-{shot.Name}.png");
-                    File.WriteAllBytes(path, tex.EncodeToPNG());
+                    File.WriteAllBytes(path, shotTexture.EncodeToPNG());
                     Debug.Log($"XCITY_PREVIEW_SHOT {path}");
                 }
             }
             finally
             {
                 _cam.targetTexture = prevCamTarget;
+                _cam.ResetAspect();
                 RenderTexture.active = prevActive;
                 Destroy(rt);
                 Destroy(tex);
+                Destroy(wideRt);
+                Destroy(wideTex);
             }
 
             MeasureWeatherPreview(width, height);
@@ -215,46 +231,48 @@ namespace XCity
             yield break;
         }
 
-        private void RenderDriverViewPreview()
+        private void RenderDriverViewPreview(float yaw)
         {
             int nearestIndex = -1;
             float nearestDistance = float.PositiveInfinity;
             for (int i = 0; i < _vehicles.ActiveCount; i++)
             {
-                if (!_vehicles.TryGetVehicleFocus(_vehicles.VehicleIdAt(i), out var position, out _)) continue;
+                if (!_vehicles.TryGetDriverPose(_vehicles.VehicleIdAt(i), out var position, out _, out _,
+                    out bool hasDriverCabin) || !hasDriverCabin) continue;
                 float distance = (position - _camTarget).sqrMagnitude;
                 if (distance >= nearestDistance) continue;
                 nearestIndex = i;
                 nearestDistance = distance;
             }
-            if (nearestIndex < 0) throw new InvalidOperationException("No vehicle for the driver view preview.");
+            if (nearestIndex < 0) throw new InvalidOperationException("No bus for the driver cabin preview.");
 
             SetFollowTarget(FollowKind.Vehicle, nearestIndex);
             int id = _followIndex;
             try
             {
                 _driverViewButton.onClick.Invoke();
-                if (!_driverView || !_vehicles.TryGetDriverPose(id, out _, out var eye, out var heading) ||
-                    (_cam.transform.position - eye).sqrMagnitude > 1e-6f ||
-                    Vector3.Dot(_cam.transform.forward, heading * Vector3.forward) < .999f)
-                    throw new InvalidOperationException("Driver view did not use the selected seat pose.");
+                if (!_driverView || !_vehicles.TryGetDriverPose(id, out _, out var eye, out var heading, out _) ||
+                    _driverCabin == null || !_driverCabin.gameObject.activeSelf || _driverCabinMesh.vertexCount == 0)
+                    throw new InvalidOperationException("The selected bus did not show its driver cabin.");
+
+                // Over-rotate at both ends and supply a large pitch input to check the locked axis.
+                TurnInPlace(yaw * 2f, 60f);
+                ApplyDriverCamera(_camTarget, eye);
+                Quaternion expected = heading * Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(DriverViewPitch, 0f, 0f);
+                if ((_cam.transform.position - eye).sqrMagnitude > 1e-6f || Quaternion.Angle(_cam.transform.rotation, expected) > .1f)
+                    throw new InvalidOperationException("Driver view did not keep its seat, yaw limit and locked pitch.");
 
                 RefreshSceneDetail(int.MaxValue);
                 _vehicles.Update(0f);
                 _cam.Render();
 
-                TurnInPlace(25f, 0f);
-                ApplyDriverCamera(_camTarget, eye);
-                if ((_cam.transform.position - eye).sqrMagnitude > 1e-6f ||
-                    Vector3.Dot(_cam.transform.forward, heading * Vector3.forward) > .99f)
-                    throw new InvalidOperationException("Driver view look input did not turn in place.");
-
                 _driverViewButton.onClick.Invoke();
-                if (_driverView || _followIndex != id || (_cam.transform.position - eye).sqrMagnitude < 1f)
-                    throw new InvalidOperationException("Driver view exit did not restore orbit follow.");
+                if (_driverView || _driverCabin.gameObject.activeSelf || _followIndex != id ||
+                    (_cam.transform.position - eye).sqrMagnitude < 1f)
+                    throw new InvalidOperationException("Driver view exit did not hide the cabin and restore orbit follow.");
                 _vehicles.Update(0f);
-                Debug.Log($"XCITY_DRIVER_VIEW vehicle={_followLabel} seat, look and orbit verified");
-                _vehicles.VerifyFollowRetention();
+                Debug.Log($"XCITY_DRIVER_CABIN vehicle={_followLabel} yaw={yaw} seat, cabin, pitch lock and orbit verified");
+                if (yaw == 0f) _vehicles.VerifyFollowRetention();
             }
             finally
             {
