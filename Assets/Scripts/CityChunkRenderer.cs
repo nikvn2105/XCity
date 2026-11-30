@@ -369,6 +369,7 @@ namespace XCity
                     _surface.SetFrame(center, 0);
                     if (emitScenery) _props.SetFrame(center, 0);
                     AddElevatedHighwaySurface(_surface, x, z, center, full, emitScenery);
+                    AddDiamondRamps(_surface, x, z, center);
                     if (_city.TryGetBridgeProfile(x, z, out BridgeProfile bridge) || _city.TryGetOverpassProfile(x, z, out bridge))
                     {
                         if (bridge.IsOverpass && cell.IsBridge)
@@ -496,6 +497,7 @@ namespace XCity
                     target.WetSurface = false;
                     target.SetFrame(groundCenter, 0);
                     AddElevatedHighwaySurface(target, x, z, groundCenter, near: false, lamps: false);
+                    AddDiamondRamps(target, x, z, groundCenter);
                     TerrainPatch surface = WorldTerrain.GetSurface(x, z);
                     bool shaped = surface.IsSlope;
                     if (WorldTerrain.IsLand(x, z))
@@ -731,7 +733,8 @@ namespace XCity
 
             bool isGatewayTower = !bridge.IsOverpass && full && bridge.Count >= 5 && !bridge.HasNavigationOpening &&
                 (IsNavigationIndex(bridge.Index - 1, bridge.Count) || IsNavigationIndex(bridge.Index + 1, bridge.Count));
-            if ((bridge.IsOverpass && bridge.Index == bridge.Count / 2) ||
+            if ((bridge.IsOverpass && (bridge.Index == bridge.Count / 2 ||
+                _city.Roads.IsDiamondDeck(x, z) && _city.GetCell(x, z).RoadType == RoadType.Highway)) ||
                 bridge.HasNavigationOpening || (!isGatewayTower && bridge.Index % 2 != 0 && bridge.Index != bridge.Count - 1))
                 return;
             if (!full || emitScenery)
