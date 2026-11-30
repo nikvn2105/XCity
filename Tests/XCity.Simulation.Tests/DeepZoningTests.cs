@@ -76,12 +76,15 @@ namespace XCity.Tests
             Assert.Equal(4, plot.Lot.Width);
             Assert.Equal(0, city.Population);
             Assert.Equal(ZoneStatus.NeedsWater, city.GetZoneStatus(x - 4, z + 4));
+            Assert.Equal(ResidentialGrowthStatus.NeedsWater, city.GetResidentialGrowthStatus(x - 4, z + 4));
             for (int i = 0; i < 30; i++) city.Tick();
             Assert.Equal(0, city.GetCell(plot.X, plot.Z).ZoneConstruction);
 
             Assert.True(city.TrySetCell(x + 1, z, CellType.CivicService, BuildingModel.WaterPump));
+            Assert.Equal(ResidentialGrowthStatus.Ready, city.GetResidentialGrowthStatus(plot.X, plot.Z));
             for (int i = 0; i < 100 && city.GetZoneStatus(plot.X, plot.Z) != ZoneStatus.UnderConstruction; i++) city.Tick();
             Assert.Equal(ZoneStatus.UnderConstruction, city.GetZoneStatus(x - 4, z + 4));
+            Assert.Equal(ResidentialGrowthStatus.Building, city.GetResidentialGrowthStatus(x - 4, z + 4));
             Assert.Equal(0, city.Population);
             Assert.Equal(1, city.GetCell(plot.X, plot.Z).ZoneConstruction);
 
@@ -89,6 +92,7 @@ namespace XCity.Tests
             for (int i = 0; i < 10; i++) city.Tick();
             Assert.Equal(1, city.GetCell(plot.X, plot.Z).ZoneConstruction);
             Assert.Equal(ZoneStatus.NeedsWater, city.GetZoneStatus(plot.X, plot.Z));
+            Assert.Equal(ResidentialGrowthStatus.NeedsWater, city.GetResidentialGrowthStatus(plot.X, plot.Z));
             Assert.True(city.TryUndoBuild());
 
             var json = new JsonSerializerOptions { IncludeFields = true };
@@ -128,6 +132,7 @@ namespace XCity.Tests
             Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out CitySimulation loaded));
             CityCell home = loaded.GetCell(plot.X, plot.Z);
             Assert.Equal(ZoneStatus.Developed, loaded.GetZoneStatus(x - 2, z + 2));
+            Assert.Equal(ResidentialGrowthStatus.None, loaded.GetResidentialGrowthStatus(x - 2, z + 2));
             Assert.Equal((1, 2, 2), ((int)home.LotWidth, (int)home.LotDepth, home.Level));
             Assert.Equal(BuildingCatalog.Residents(home), loaded.Population);
         }
@@ -147,6 +152,7 @@ namespace XCity.Tests
             Assert.True(city.ResidentialDemand <= 0);
             for (int i = 0; i < 35; i++) city.Tick();
             Assert.Equal(ZoneStatus.WaitingForDevelopment, city.GetZoneStatus(plot.X, plot.Z));
+            Assert.Equal(ResidentialGrowthStatus.WaitingForDemand, city.GetResidentialGrowthStatus(plot.X, plot.Z));
             Assert.Equal(0, city.Population);
         }
 

@@ -1929,7 +1929,10 @@ namespace XCity
                 _inspectionOutline.SetPosition(index, new Vector3(x + u * CellSize, grade + 0.18f, z + v * CellSize));
             }
             _inspectionOutline.enabled = true;
-            _inspectionMaterial.color = status switch
+            ResidentialGrowthStatus residentialGrowth = type == CellType.Residential && cell.Level == 0
+                ? _city.GetResidentialGrowthStatus(point.x, point.y) : ResidentialGrowthStatus.None;
+            _inspectionMaterial.color = residentialGrowth != ResidentialGrowthStatus.None
+                ? (Color)CityOverlaySystem.ResidentialGrowthColor(residentialGrowth) : status switch
             {
                 ZoneStatus.NeedsRoad or ZoneStatus.DevelopedWithoutRoad => new Color(1f, 0.38f, 0.20f),
                 ZoneStatus.NeedsPower or ZoneStatus.DevelopedWithoutPower => new Color(0.77f, 0.48f, 1f),
@@ -2070,6 +2073,8 @@ namespace XCity
             if (_city.NeedsCargoDelivery(point.x, point.y)) label += " · " + UiText.MissingCargo;
             if (_city.CannotShipCargo(point.x, point.y)) label += " · " + UiText.CannotShipCargo;
             if (hideGrowthStatus && status != ZoneStatus.Developed) return label;
+            if (residentialGrowth != ResidentialGrowthStatus.None)
+                return label + " · " + UiText.ResidentialGrowthLabel(residentialGrowth);
             return status switch
             {
                 ZoneStatus.WaitingForDevelopment => label + " · " + UiText.InspectionAwaitingDevelopment,
