@@ -13,7 +13,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 46450054618
+          run-id: 46451295461
           name: XCity-preview-screenshots
           path: preview
       - name: Verify both scene checkpoints and attach the screenshots
