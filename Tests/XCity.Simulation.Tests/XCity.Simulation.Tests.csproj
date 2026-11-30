@@ -52,6 +52,7 @@
     <Compile Include="../../Assets/Scripts/CitySimulation.MetroTraffic.cs" Link="Simulation/CitySimulation.MetroTraffic.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.RailTransit.cs" Link="Simulation/CitySimulation.RailTransit.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.RailStations.cs" Link="Simulation/CitySimulation.RailStations.cs" />
+    <Compile Include="../../Assets/Scripts/CitySimulation.RailLogistics.cs" Link="Simulation/CitySimulation.RailLogistics.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.RailTraffic.cs" Link="Simulation/CitySimulation.RailTraffic.cs" />
     <Compile Include="../../Assets/Scripts/RailGraph.cs" Link="Simulation/RailGraph.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.Budget.cs" Link="Simulation/CitySimulation.Budget.cs" />

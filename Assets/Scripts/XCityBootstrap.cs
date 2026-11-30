@@ -36,7 +36,8 @@ namespace XCity
         FerryRoute,
         Overpass,
         AvenueOverpass,
-        RailFreightStation
+        RailFreightStation,
+        RailYard
     }
 
     public partial class XCityBootstrap : MonoBehaviour
@@ -629,7 +630,7 @@ namespace XCity
         private int _lotPreviewMarkers;
 
         private bool IsSinglePlacement => ActiveFootprint.IsMultiTile ||
-            _activeTool is BuildTool.PowerPlant or BuildTool.School or BuildTool.CivicService or BuildTool.RailFreightStation;
+            _activeTool is BuildTool.PowerPlant or BuildTool.School or BuildTool.CivicService or BuildTool.RailFreightStation or BuildTool.RailYard;
 
         private void BeginGesture(Vector2 position)
         {
@@ -637,6 +638,7 @@ namespace XCity
             if (_terrainPending) EndTerrainSelection(); // a new drag starts a new selection
             StopCameraInertia(); // a new touch catches the gliding camera
             CloseBuildPicker();
+            CancelRailYardChoice();
             _isDragging = true;
             _gestureStart = position;
             _panMoved = false;
@@ -848,6 +850,13 @@ namespace XCity
                             _audio?.PlayBridge();
                         }
                     }
+                }
+                else if (_activeTool == BuildTool.RailYard)
+                {
+                    bool tap = !IsPanMovement(position);
+                    CancelGesture();
+                    if (tap) PlaceRailYard(cell);
+                    return;
                 }
                 else if (IsSinglePlacement)
                 {
@@ -1279,7 +1288,8 @@ namespace XCity
             if (_activeTool == BuildTool.Road &&
                 (UsingWideAvenueTool || _activeRoadType == RoadType.OneWay || (!wasOverBudget && _strokeOverBudget)))
                 RefreshStrokePreview();
-            else if (IsRailBuildTool || _activeBuildingModel == BuildingModel.RailStation) RefreshStrokePreview();
+            else if (IsRailBuildTool || _activeBuildingModel == BuildingModel.RailStation ||
+                _activeTool == BuildTool.RailYard) RefreshStrokePreview();
             if (firstSample || changedSlope) RefreshHUD();
             else UpdateStrokeCost();
         }
@@ -1458,6 +1468,11 @@ namespace XCity
             if (IsRailBuildTool)
             {
                 RefreshRailStroke();
+                return;
+            }
+            if (_activeTool == BuildTool.RailYard && _stroke.Count > 0)
+            {
+                PreviewRailYard(_stroke[0]);
                 return;
             }
             if (_activeBuildingModel == BuildingModel.RailStation && _stroke.Count > 0)
@@ -1917,6 +1932,7 @@ namespace XCity
                 CellType.Rail => UiText.RailTrack,
                 CellType.Sidewalk => UiText.Sidewalk,
                 CellType.RailPlatform => UiText.RailStation,
+                CellType.RailYard => UiText.RailYard,
                 CellType.Residential => "Nhà ở",
                 CellType.Commercial => "Thương mại",
                 CellType.Industrial => "Công nghiệp",
@@ -1984,6 +2000,12 @@ namespace XCity
                 return label + " · " + UiText.Radius(CitySimulation.MetroCatchment) + " · " +
                     (_city.HasMetroAccess(station) ? UiText.MetroStationUsage(_city.MetroStationUsage(station)) :
                         UiText.MetroStationHint);
+            }
+            else if (cell.Type == CellType.RailYard || cell.RailStationLayout == 2)
+            {
+                int station = cell.Type == CellType.RailYard ? cell.RailStationOwner - 1 : CitySimulation.CellIndex(point.x, point.y);
+                var (stock, capacity) = _city.RailYardInventory(station);
+                return (cell.Type == CellType.RailYard ? UiText.RailYard : UiText.FreightRailStation) + $" · Container {stock}/{capacity}";
             }
             else if (cell.Model == BuildingModel.RailStation)
                 return label + " · " + (_city.RailStationTrack(CitySimulation.CellIndex(point.x, point.y)) >= 0 &&
@@ -2220,6 +2242,7 @@ namespace XCity
                     BuildTool.BusRoute => UiText.BusRouteHint,
                     BuildTool.MetroRoute => UiText.MetroRouteHint,
                     BuildTool.Rail => _curveRails ? CurveHint : UiText.RailTrackHint,
+                    BuildTool.RailYard => UiText.RailYardHint,
                     BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute => UiText.RailRouteHint,
                     BuildTool.FerryRoute => UiText.FerryHint,
                     BuildTool.RaiseTerrain or BuildTool.LowerTerrain => UiText.TerraformHint,
