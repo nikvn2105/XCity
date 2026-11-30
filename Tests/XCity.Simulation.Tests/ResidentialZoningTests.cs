@@ -166,6 +166,41 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void ContinentCurveProvidesFrontageToEveryTileOfTheNarrowLot()
+        {
+            WorldTerrain.Use(new MapSpec(MapStyle.Continent, 39359));
+            var city = new CitySimulation { Sandbox = true };
+            var (startX, startZ) = WorldTerrain.Start;
+            int x = startX - 5, z = startZ - 5;
+            var curve = new RoadSegment(x + .5f, z + .5f, x + 10.5f, z + .5f,
+                x + 10.5f, z + 10.5f, RoadType.Street);
+            Assert.True(city.TryBuildSegment(curve, out int segment));
+
+            var path = CitySimulation.RasterizeSegment(curve);
+            foreach (var (rx, rz) in path.Skip(3).Take(path.Count - 6))
+            {
+                foreach (RoadConnections side in new[] { RoadConnections.North, RoadConnections.East,
+                    RoadConnections.South, RoadConnections.West })
+                {
+                    var (dx, dz) = RoadGraph.Offset(side);
+                    int frontX = rx + dx, frontZ = rz + dz;
+                    int rearX = rx + dx * 2, rearZ = rz + dz * 2;
+                    if (city.PlanResidentialZone(frontX, frontZ, rearX, rearZ, null, _plan, _issues) !=
+                        2 * CitySimulation.ZoneCost || _plan.Count != 1) continue;
+                    ZonedPlot plot = _plan[0];
+                    Assert.Equal((frontX, frontZ), (plot.X, plot.Z));
+                    Assert.True(city.TryPaintResidentialZone(frontX, frontZ, rearX, rearZ, null, _plan, _issues));
+                    int road = city.BuildingAccessRoad(frontX, frontZ);
+                    Assert.Equal(segment, city.SegmentAt(road / CitySimulation.GridSize, road % CitySimulation.GridSize));
+                    Assert.Equal(ResidentialGrowthStatus.NoPowerSource, city.GetResidentialGrowthStatus(frontX, frontZ));
+                    Assert.Equal(ResidentialGrowthStatus.NoPowerSource, city.GetResidentialGrowthStatus(rearX, rearZ));
+                    return;
+                }
+            }
+            Assert.Fail("No valid narrow residential lot along the curve on Continent.");
+        }
+
+        [Fact]
         public void UnattachedLandAndWaterHaveDifferentPlacementMessages()
         {
             var city = new CitySimulation();

@@ -69,6 +69,29 @@ namespace XCity.Tests
             Assert.Equal(UtilityIssue.Road, loaded.GetUtilityReport(x + 2, z).Issue);
         }
 
+        [Fact]
+        public void ResidentialGrowthDistinguishesDisconnectedPowerFromAnExhaustedPlant()
+        {
+            var (x, z) = EconomyTests.FindLand(4, 23);
+            var city = new CitySimulation();
+            Assert.True(city.TryApplyBuild(Enumerable.Range(z, 22).Select(dz => (x + 1, dz)), CellType.Road));
+            for (int i = 1; i <= 20; i++)
+            {
+                Assert.True(city.TrySetCell(x, z + i, CellType.Residential));
+                Assert.True(city.TrySetCell(x + 2, z + i, CellType.Residential));
+            }
+            Assert.Equal(ResidentialGrowthStatus.NoPowerSource, city.GetResidentialGrowthStatus(x + 2, z + 20));
+
+            Assert.True(city.TrySetCell(x + 2, z, CellType.PowerPlant, BuildingModel.DieselPlant));
+            Assert.True(city.TrySetUtilityOutput(x + 2, z, 50));
+            Assert.Equal(ResidentialGrowthStatus.PowerCapacity, city.GetResidentialGrowthStatus(x + 2, z + 20));
+            Assert.True(city.TrySetUtilityOutput(x + 2, z, 200));
+            Assert.Equal(ResidentialGrowthStatus.Ready, city.GetResidentialGrowthStatus(x + 2, z + 20));
+
+            Assert.True(city.TrySetCell(x + 1, z + 20, CellType.Empty));
+            Assert.Equal(ResidentialGrowthStatus.NeedsRoad, city.GetResidentialGrowthStatus(x + 2, z + 20));
+        }
+
         [Theory]
         [InlineData(BuildingModel.CoalPlant, 2000, 2, 260, 6000)]
         [InlineData(BuildingModel.FusionPlant, 12000, 3, 900, 20000)]
