@@ -7,6 +7,7 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../Assets/Scripts/PortCargoTransfer.cs" Link="Display/PortCargoTransfer.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.FarmDeliveries.cs" Link="Simulation/CitySimulation.FarmDeliveries.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.FarmDeliveryInspection.cs" Link="Simulation/CitySimulation.FarmDeliveryInspection.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.Farms.cs" Link="Simulation/CitySimulation.Farms.cs" />
