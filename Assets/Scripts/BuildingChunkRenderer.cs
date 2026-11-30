@@ -187,8 +187,9 @@ namespace XCity
         private void FaceCurve(MeshBuilder mesh, int start, int x, int z, CityCell cell, int quarterTurns, Vector3 center)
         {
             // A harbor faces water rather than its access road.
-            if (cell.HasBuildingLot || cell.Model is BuildingModel.Harbor or BuildingModel.RailStation or
-                BuildingModel.WindPlant or BuildingModel.DieselPlant or BuildingModel.Incinerator ||
+            if (cell.HasBuildingLot || ServiceCatalog.HasHelipad(cell.Model) ||
+                cell.Model is BuildingModel.Harbor or BuildingModel.RailStation or
+                    BuildingModel.WindPlant or BuildingModel.DieselPlant or BuildingModel.Incinerator ||
                 !_city.RoadCurves.TryFacing(x, z, out var facing)) return;
             float width = WorldTerrain.IsSlope(x, z) ? CityChunkRenderer.SlopeFoundationWidth : 0.98f;
             mesh.FitRoadFacing(start, center, quarterTurns, facing, _cellSize * width * 0.5f);
@@ -602,15 +603,16 @@ namespace XCity
                         continue;
                     }
 
-                    if (UtilityCatalog.IsNewModel(cell.Model) || cell.Model == BuildingModel.WindPlant)
+                    if (UtilityCatalog.IsNewModel(cell.Model) || ServiceCatalog.HasHelipad(cell.Model) ||
+                        cell.Model is BuildingModel.WindPlant or BuildingModel.FireStationSmall)
                     {
-                        BuildingLot utilityLot = _city.GetBuildingLot(x, z);
-                        Vector3 utilityCenter = LotCenter(utilityLot, originX, originZ);
-                        if (!cell.HasBuildingLot) utilityCenter.y = CityChunkRenderer.LotMeshOriginY(x, z);
+                        BuildingLot facilityLot = _city.GetBuildingLot(x, z);
+                        Vector3 facilityCenter = LotCenter(facilityLot, originX, originZ);
+                        if (!cell.HasBuildingLot) facilityCenter.y = CityChunkRenderer.LotMeshOriginY(x, z);
                         int start = _farBuilder.VertexCount;
-                        BuildingMeshFactory.BuildOverview(_farBuilder, cell, PickQuarterTurns(_city, x, z), utilityCenter);
+                        BuildingMeshFactory.BuildOverview(_farBuilder, cell, PickQuarterTurns(_city, x, z), facilityCenter);
                         if (cell.HasBuildingLot)
-                            _farBuilder.StretchHorizontal(start, utilityCenter, utilityLot.Width, utilityLot.Depth);
+                            _farBuilder.StretchHorizontal(start, facilityCenter, facilityLot.Width, facilityLot.Depth);
                         _farBuilder.SetFrame(Vector3.zero, 0);
                         continue;
                     }

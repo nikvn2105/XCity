@@ -207,6 +207,7 @@ namespace XCity
         internal HarborTrade GetHarborTrade(int anchor)
         {
             RefreshTraffic();
+            if (HasPortYards(anchor)) return _portSeaTrade.GetValueOrDefault(anchor);
             return _trafficResult != null && _trafficResult.HarborTrades.TryGetValue(anchor, out HarborTrade trade)
                 ? trade : default;
         }
@@ -216,10 +217,18 @@ namespace XCity
 
         private void UpdateHarborManifests()
         {
+            _portExportsBySea = 0;
             foreach (int anchor in _marinePorts)
             {
-                if (_cells[anchor / GridSize, anchor % GridSize].Model != BuildingModel.CargoPort) continue;
+                int x = anchor / GridSize, z = anchor % GridSize;
+                CityCell cell = _cells[x, z];
+                if (cell.Model != BuildingModel.CargoPort) continue;
                 HarborTrade handled = _trafficResult?.HarborTrades.GetValueOrDefault(anchor) ?? default;
+                if (HasPortYards(anchor))
+                {
+                    bool berthOpen = TryPortApproach(x, z, cell.Model, cell.LotTurns, false, out _, out _);
+                    handled = AdvancePortYard(anchor, handled, berthOpen);
+                }
                 HarborManifest previous = GetHarborManifest(anchor);
                 _harborManifests[anchor] = PlanHarborManifest(
                     handled.Imported + handled.Exported, GetHarborWaiting(anchor), PortAcceptsSuperShip(anchor), previous.Remaining);

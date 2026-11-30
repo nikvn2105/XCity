@@ -83,7 +83,9 @@ namespace XCity
             var option = BuildingCatalog.Get(model);
             bool zoned = model == BuildingModel.Default && IsZoneBuildingType(type);
             bool utilityLot = UtilityCatalog.IsNewModel(model);
-            bool faceFrontage = zoned || type == CellType.School || model == BuildingModel.FarmWarehouse || utilityLot;
+            bool civicFacility = ServiceCatalog.CivicTier(model) >= 2;
+            bool faceFrontage = zoned || type == CellType.School || model == BuildingModel.FarmWarehouse ||
+                utilityLot || civicFacility;
             cost = zoned ? ZoneCost * size.Width * size.Depth : option.Cost;
             int adjacentFacing = FindAdjacentBuildingFacing(x, z);
             int firstFacing = adjacentFacing < 0 ? 0 : adjacentFacing;
@@ -103,10 +105,10 @@ namespace XCity
             bool vehicleRoad = model == BuildingModel.FarmWarehouse;
             if (IsFarm(model)) return LotIssue.Unavailable;
             if (model == BuildingModel.LargeWaterPump) return QuoteLargeWaterPump(x, z, size, out lot, cost);
-            if (vehicleRoad || utilityLot)
+            if (vehicleRoad || utilityLot || civicFacility)
             {
-                BuildingFootprint warehouse = BuildingCatalog.Footprint(model);
-                if (size.Width != warehouse.Width || size.Depth != warehouse.Depth) return LotIssue.Unavailable;
+                BuildingFootprint required = BuildingCatalog.Footprint(model);
+                if (size.Width != required.Width || size.Depth != required.Depth) return LotIssue.Unavailable;
             }
 
             LotIssue issue = CheckLotGround(lot, true);
@@ -209,7 +211,12 @@ namespace XCity
             CityCell cell = _cells[x, z];
             if (!cell.HasBuildingLot) return FirstAccessRoad(x, z, Roads.GetFrontageAccess(x, z));
             BuildingLot lot = GetBuildingLot(x, z);
-            if (IsMarinePort(cell.Model)) return PortRoad(lot, network);
+            if (IsMarinePort(cell.Model))
+            {
+                int portRoad = PortRoad(lot, network);
+                return portRoad < 0 && cell.Model == BuildingModel.CargoPort
+                    ? PortYardRoad(CellIndex(x, z), network) : portRoad;
+            }
             int road = FirstLotRoad(lot, BuildingFronts[cell.LotTurns], network);
             if (road >= 0) return road;
             if (!cell.IsPlannedZone) return FirstLotRoad(lot, network: network);

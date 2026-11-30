@@ -11,6 +11,7 @@ namespace XCity.Tests
             var (x, z) = EconomyTests.FindLand(3, 12);
             var city = new CitySimulation { Sandbox = true };
             Assert.Equal(CitySimulation.SandboxMoney, city.Money);
+            Assert.True(city.TrySetCell(x, z + 1, CellType.Road));
             Assert.True(city.TrySetCell(x, z, CellType.CivicService, BuildingModel.Hospital)); // Normally locked until 2,000 people.
             Assert.Equal(CitySimulation.SandboxMoney, city.Money);
             for (int i = 0; i < 50; i++) city.Tick();

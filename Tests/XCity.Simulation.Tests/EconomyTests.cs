@@ -114,10 +114,10 @@ namespace XCity.Tests
         {
             var (x, z) = FindLand(3, 4);
             var city = UnlockTests.UnlockedCity();
+            Assert.True(city.TryApplyBuild(Enumerable.Range(z, 4).Select(dz => (x, dz)), CellType.Road));
             Assert.True(city.TrySetCell(x + 1, z + 1, CellType.CivicService, BuildingModel.PoliceStation));
             Assert.Equal(ServiceCoverage.None, city.GetCoverage(x + 1, z + 1));
 
-            Assert.True(city.TryApplyBuild(Enumerable.Range(z, 4).Select(dz => (x, dz)), CellType.Road));
             Assert.True(city.TrySetCell(x + 1, z, CellType.PowerPlant));
             int radius = ServiceCatalog.Get(BuildingModel.PoliceStation).Radius;
             Assert.Equal(ServiceCoverage.Police, city.GetCoverage(x + 1, z + 1));
@@ -156,7 +156,7 @@ namespace XCity.Tests
             if (withServices)
             {
                 Assert.True(city.TryPlaceLegacySchoolForEconomy(x + 1, z + 8, BuildingModel.PrimarySchool));
-                Assert.True(city.TrySetCell(x + 1, z + 9, CellType.CivicService, BuildingModel.Hospital));
+                Assert.True(city.TryPlaceLegacyCivicServiceForEconomy(x + 1, z + 9, BuildingModel.Hospital));
                 Assert.True(city.TrySetCell(x + 1, z + 10, CellType.CivicService, BuildingModel.WaterPump));
                 Assert.True(city.TrySetCell(x + 1, z + 11, CellType.CivicService, BuildingModel.SewagePlant));
             }

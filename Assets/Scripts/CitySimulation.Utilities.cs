@@ -82,8 +82,8 @@ namespace XCity
     public sealed partial class CitySimulation
     {
         // Schema 46 is reserved by the civic service tiers PR.
-        internal const int UtilitySchemaVersion = 47;
-        internal const int UtilityModuleSchemaVersion = 48;
+        internal const int UtilitySchemaVersion = 48;
+        internal const int UtilityModuleSchemaVersion = 49;
 
         internal bool TryInstallUtilityModule(int x, int z)
         {

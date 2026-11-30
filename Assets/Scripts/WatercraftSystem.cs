@@ -616,6 +616,11 @@ namespace XCity
                 Quaternion shipRot = Quaternion.Euler(pitch, v.Yaw, roll);
                 Quaternion wakeRot = Quaternion.Euler(0f, v.Yaw, 0f);
                 bool liftVisible = v.MarineAnchor >= 0 && v.PauseTimer > 0f && !v.Returning;
+                if (liftVisible && _city.HasPortYards(v.MarineAnchor))
+                {
+                    HarborTrade trade = _city.GetHarborTrade(v.MarineAnchor);
+                    liftVisible = trade.Imported > 0 || trade.Exported > 0;
+                }
                 Vector3 liftPosition = liftVisible ? CargoLiftPosition(v) : basePos;
                 Quaternion liftRotation = Quaternion.Euler(0f, v.DockYaw, 0f);
                 float wakeVis = Mathf.SmoothStep(0f, 1f, speedRatio * 1.4f); float wakeScale = (0.25f + 0.78f * speedRatio) * wakeVis;

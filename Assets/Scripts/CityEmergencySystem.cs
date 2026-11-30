@@ -35,10 +35,14 @@ namespace XCity
         private float _remaining;
         private float _time;
         private float _responderPulse;
+        private float _airResponderPulse;
+        private Vector3 _airResponder;
+        internal bool AirResponderDispatched { private get; set; }
         private bool _hasFireStation;
         private int _renderedTerrainVersion;
 
         public bool HasActiveFire { get; private set; }
+        public int FireSerial { get; private set; }
         public Vector2Int FireCell { get; private set; }
         public Vector3 FireWorldPos => new Vector3((FireCell.x + 0.5f) * _cellSize,
             CityChunkRenderer.LotTopY(FireCell.x, FireCell.y), (FireCell.y + 0.5f) * _cellSize);
@@ -47,9 +51,9 @@ namespace XCity
 
         public string StatusBanner => !HasActiveFire
             ? null
-            : _responderPulse > 0f
-                ? "🔥 Đang dập lửa · Xe & trực thăng cứu hỏa đã tiếp cận!"
-                : _hasFireStation
+            : _responderPulse > 0f || _airResponderPulse > 0f
+                ? UiText.FireRespondersOnScene
+                : _hasFireStation || AirResponderDispatched
                     ? "🔥 Có đám cháy · Đang điều lực lượng cứu hỏa"
                     : "🔥 Có đám cháy · Hãy xây thêm Trạm cứu hỏa";
 
@@ -88,6 +92,13 @@ namespace XCity
                 _responderPulse = 0.6f;
         }
 
+        internal void NotifyAirResponder(Vector3 position)
+        {
+            if (!HasActiveFire) return;
+            _airResponder = position;
+            _airResponderPulse = 0.6f;
+        }
+
         public void Update(float dt)
         {
             if (_previewMode) return;
@@ -98,6 +109,7 @@ namespace XCity
             }
             _time += dt;
             if (_responderPulse > 0f) _responderPulse = Mathf.Max(0f, _responderPulse - dt);
+            if (_airResponderPulse > 0f) _airResponderPulse = Mathf.Max(0f, _airResponderPulse - dt);
 
             if (!HasActiveFire)
             {
@@ -117,7 +129,8 @@ namespace XCity
                 return;
             }
 
-            float suppressRate = 1f + (_hasFireStation ? 0.9f : 0f) + (_responderPulse > 0f ? 1.8f : 0f);
+            float suppressRate = 1f + (_hasFireStation ? 0.9f : 0f) + (_responderPulse > 0f ? 1.8f : 0f) +
+                (_airResponderPulse > 0f ? 1.8f : 0f);
             _remaining -= dt * suppressRate;
             if (_remaining <= 0f)
             {
@@ -139,7 +152,7 @@ namespace XCity
                 {
                     CityCell cell = _city.GetCell(x, z);
                     if (cell.Height <= 0f || cell.Type == CellType.Empty || cell.Type == CellType.Road) continue;
-                    if (cell.Model == BuildingModel.FireStation || cell.Model == BuildingModel.FireStationSmall)
+                    if (ServiceCatalog.Get(cell.Model).Coverage == ServiceCoverage.Fire)
                     {
                         fireStationNearby = true;
                         continue;
@@ -164,6 +177,7 @@ namespace XCity
             _hasFireStation = fireStationNearby;
             _remaining = BaseFireDuration;
             HasActiveFire = true;
+            FireSerial++;
             _hasView = true;
             RebuildFireMesh();
             OnFireStarted?.Invoke();
@@ -173,6 +187,8 @@ namespace XCity
         {
             HasActiveFire = false;
             _responderPulse = 0f;
+            _airResponderPulse = 0f;
+            AirResponderDispatched = false;
             _mesh.Clear();
         }
 
@@ -223,6 +239,19 @@ namespace XCity
                 }
             }
 
+            if (_airResponderPulse > 0f)
+            {
+                Vector3 source = _airResponder - FireWorldPos - Vector3.up * 0.35f;
+                var roof = new Vector3(0f, topY + 0.1f, 0f);
+                for (int j = 0; j < 9; j++)
+                {
+                    float t = Mathf.Repeat(_time * 2.8f + j / 9f, 1f);
+                    Vector3 drop = Vector3.Lerp(source, roof, t);
+                    drop.x += Mathf.Sin(j * 2.4f) * t * 0.62f;
+                    drop.z += Mathf.Cos(j * 2.4f) * t * 0.62f;
+                    _builder.AddBox(drop, new Vector3(0.17f, 0.26f, 0.17f), WaterSpray, WaterSpray);
+                }
+            }
             _builder.ApplyTo(_mesh);
             _ = _hasView;
         }
