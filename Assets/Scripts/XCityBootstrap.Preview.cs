@@ -101,12 +101,12 @@ namespace XCity
                 ("ferry-terminal", Vector3.zero, 27f, 50f, 0f),
                 ("marina", Vector3.zero, 23f, 55f, 0f),
                 ("vessel-showcase", Vector3.zero, 68f, 44f, 22f),
+                ("emergency-two-fire-trucks", Vector3.zero, 22f, 57f, 192f),
+                ("emergency-ambulance-transport", Vector3.zero, 29f, 58f, 192f),
                 ("driver-view", new Vector3(50f, 0.8f, 38f), 13.5f, 20f, 0f),
                 ("driver-view-left", new Vector3(50f, 0.8f, 38f), 13.5f, 20f, 0f),
                 ("driver-view-right", new Vector3(50f, 0.8f, 38f), 13.5f, 20f, 0f),
                 ("rail-network", Vector3.zero, 76f, 63f, 15f),
-                ("emergency-two-fire-trucks", Vector3.zero, 22f, 57f, 192f),
-                ("emergency-ambulance-transport", Vector3.zero, 29f, 58f, 192f),
                 ("driver-view-SchoolBus", new Vector3(50f, .8f, 38f), 13.5f, 20f, 0f),
                 ("driver-view-Sedan", new Vector3(50f, .8f, 38f), 13.5f, 20f, 0f),
                 ("driver-view-Suv", new Vector3(50f, .8f, 38f), 13.5f, 20f, 0f),
@@ -283,6 +283,12 @@ namespace XCity
                     string path = Path.Combine(_previewOutput, $"{i:00}-{shot.Name}.png");
                     File.WriteAllBytes(path, shotTexture.EncodeToPNG());
                     Debug.Log($"XCITY_PREVIEW_SHOT {path}");
+                    if (shot.Name == "emergency-ambulance-transport")
+                    {
+                        _emergencies.Dispatch.Update(20f, patrol: false);
+                        _emergencies.Dispatch.Update(2f, patrol: false);
+                        _vehicles.Update(0f);
+                    }
                 }
             }
             finally

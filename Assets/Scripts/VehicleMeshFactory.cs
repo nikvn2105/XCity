@@ -28,7 +28,6 @@ namespace XCity
         public DriverCabinKind DriverCabin;
         public VehicleCategory Category;
         public string DisplayName;
-        public bool IsFireTruck;
         public bool IsTwoWheeler;
         public bool CanPark;
         public bool HasTrailer;
@@ -133,6 +132,7 @@ namespace XCity
         internal static VehicleTemplate PreviewDriverCabinTemplate(DriverCabinKind kind)
         {
             if (kind == DriverCabinKind.CityBus) return RouteBus;
+            if (kind == DriverCabinKind.RefuseTruck) return GarbageTruck;
             EnsureBuilt();
             foreach (var entry in _pool)
                 if (entry.Template.DriverCabin == kind) return entry.Template;
@@ -1036,7 +1036,6 @@ namespace XCity
                 DriverEye = driverEye,
                 DriverCabin = driverCabin,
                 Category = category,
-                IsFireTruck = hasEmergencyLights && strobeLeft.r > 200 && length > 2.4f,
                 DisplayName = ResolveDisplayName(category, length, isTwoWheeler, hasTrailer, hasEmergencyLights, strobeLeft),
                 IsTwoWheeler = isTwoWheeler,
                 HasTrailer = hasTrailer,

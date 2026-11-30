@@ -1512,8 +1512,7 @@ namespace XCity
 
         private bool PlansAvenueOverpass(Vehicle vehicle, int heading)
         {
-            if (vehicle.NightReturnRequested || vehicle.Drive != DepotDrive.None ||
-                vehicle.Template.IsFireTruck && _emergency != null && _emergency.HasActiveFire) return false;
+            if (vehicle.NightReturnRequested || vehicle.Drive != DepotDrive.None) return false;
             if (vehicle.BusPath != null)
             {
                 if (!CitySimulation.FollowsAvenueOverpass(vehicle.BusPath.Directions, vehicle.RouteStep, heading))
