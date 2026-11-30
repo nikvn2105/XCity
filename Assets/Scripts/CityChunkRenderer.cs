@@ -392,7 +392,10 @@ namespace XCity
                         _surface.WetSurface = true;
                         if (AddCurvedRoadTile(_surface, x, z, surface, center, cell, emitScenery)) continue;
                         if (cell.RoadType == RoadType.Avenue && AddWideAvenueTile(_surface, center, x, z, emitScenery))
+                        {
+                            AddAvenueOverpassDeck(_surface, center, x, z, cell.AvenueOverpassMedian, full);
                             continue;
+                        }
                         if (cell.RoadType == RoadType.Pedestrian || full || surface.IsSlope || ConnectsToSlope(x, z) ||
                             _city.Roads.GetEdit(x, z) != 0 || _city.BusBaySide(x, z) != RoadConnections.None)
                             AddStreet(_surface, center, surface, x, z, emitScenery && cell.RoadType != RoadType.Boulevard);
@@ -577,6 +580,7 @@ namespace XCity
                         var tileCenter = new Vector3(x0 + half, elevation, z0 + half);
                         if (cell.RoadType == RoadType.Avenue && AddWideAvenueTile(target, tileCenter, x, z, false))
                         {
+                            AddAvenueOverpassDeck(target, tileCenter, x, z, cell.AvenueOverpassMedian, false);
                             target.SetFrame(Vector3.zero, 0);
                             continue;
                         }
@@ -770,10 +774,72 @@ namespace XCity
         private Vector3 BridgeNormal(BridgeProfile profile, float progress) =>
             new Vector3(0f, 1f, -profile.SlopeAt(progress) / _cellSize);
 
+        private void AddAvenueOverpassDeck(MeshBuilder mesh, Vector3 center, int x, int z,
+            RoadConnections median, bool detail)
+        {
+            if (median == RoadConnections.None || !_city.TryGetAvenueOverpassProfile(x, z, out var profile)) return;
+            bool alongX = profile.Axis == CitySimulation.BridgeAlongX;
+            float sign = median is RoadConnections.East or RoadConnections.North ? 1f : -1f;
+            float half = _cellSize * 0.5f;
+            float elevation = center.y;
+            var asphalt = GetRoadColor(x, z);
+            var concrete = new Color32(147, 153, 150, 255);
+            var rail = new Color32(82, 98, 100, 255);
+            const float lift = RoadY + .004f;
+            int slices = profile.Start != profile.End ? BridgeProfile.OverpassSlices : 1;
+            center.y = 0f;
+            mesh.SetFrame(center, 0);
+            for (int i = 0; i < slices; i++)
+            {
+                float from = i / (float)slices, to = (i + 1f) / slices;
+                Strip(0f, half, lift, asphalt);
+                mesh.AddQuad(Point(from, 0f, lift - BridgeProfile.DeckThickness),
+                    Point(from, half, lift - BridgeProfile.DeckThickness), Point(to, half, lift - BridgeProfile.DeckThickness),
+                    Point(to, 0f, lift - BridgeProfile.DeckThickness), Vector3.down, concrete);
+                Side(0f, lift - BridgeProfile.DeckThickness, lift, concrete);
+                if (!_infoView) Strip(half * .92f, half * .96f, lift + .006f, LanePaint);
+                if (detail) Side(0.035f, lift, lift + .22f, rail, true);
+
+                void Strip(float lo, float hi, float y, Color32 color)
+                {
+                    Vector3 Normal(float t) => (Vector3.up - (alongX ? Vector3.right : Vector3.forward) *
+                        (profile.SlopeAt(t) / _cellSize)).normalized;
+                    mesh.AddSmoothStrip(Point(from, lo, y), Point(from, hi, y), Point(to, hi, y),
+                        Point(to, lo, y), Normal(from), Normal(to), color);
+                }
+
+                void Side(float across, float bottom, float top, Color32 color, bool tapered = false)
+                {
+                    float First(float t) => tapered ? Mathf.Clamp01((profile.HeightAt(t) - elevation) * 3f) : 1f;
+                    var outward = (alongX ? Vector3.back : Vector3.left) * sign;
+                    Vector3 a = Point(from, across, bottom), b = Point(to, across, bottom);
+                    Vector3 c = Point(to, across, Mathf.Lerp(bottom, top, First(to)));
+                    Vector3 d = Point(from, across, Mathf.Lerp(bottom, top, First(from)));
+                    mesh.AddQuad(a, b, c, d, outward, color);
+                    if (tapered) mesh.AddQuad(a, b, c, d, -outward, color);
+                }
+
+                Vector3 Point(float along, float across, float y) => alongX
+                    ? new Vector3(along * _cellSize - half, profile.HeightAt(along) + y, across * sign)
+                    : new Vector3(across * sign, profile.HeightAt(along) + y, along * _cellSize - half);
+            }
+
+            // Each half contributes one side of the median pier. Keep the crossing itself clear.
+            if (profile.Index is 3 or 5)
+            {
+                float height = profile.Middle + lift - BridgeProfile.DeckThickness - elevation;
+                float centerAcross = sign * (half - .16f);
+                var pier = new Vector3(alongX ? 0f : centerAcross, elevation + height * .5f, alongX ? centerAcross : 0f);
+                mesh.AddBox(pier, new Vector3(alongX ? .55f : .32f, height, alongX ? .32f : .55f), concrete, concrete);
+            }
+        }
+
         internal static void ApplyRoadGrade(CitySimulation city, Vector2Int cell, float cellSize,
-            ref Vector3 position, ref Vector3 tangent, int heading = -1)
+            ref Vector3 position, ref Vector3 tangent, int heading = -1, bool avenueOverpass = false)
         {
             bool bridgeRoad = city.TryGetBridgeProfile(cell.x, cell.y, out BridgeProfile bridge);
+            if (avenueOverpass && !bridgeRoad)
+                bridgeRoad = city.TryGetAvenueOverpassProfile(cell.x, cell.y, out bridge);
             if (!bridgeRoad && heading >= 0 &&
                 (city.Roads.OverpassCrossing(cell.x, cell.y) & (RoadConnections)(1 << heading)) != 0)
                 bridgeRoad = city.TryGetOverpassProfile(cell.x, cell.y, out bridge);

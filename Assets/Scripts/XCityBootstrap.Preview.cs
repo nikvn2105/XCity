@@ -100,6 +100,7 @@ namespace XCity
                 ("cargo-port", Vector3.zero, 39f, 57f, 0f),
                 ("ferry-terminal", Vector3.zero, 27f, 50f, 0f),
                 ("marina", Vector3.zero, 23f, 55f, 0f),
+                ("vessel-showcase", Vector3.zero, 68f, 44f, 22f),
                 ("driver-view", new Vector3(50f, 0.8f, 38f), 13.5f, 20f, 0f),
                 ("driver-view-left", new Vector3(50f, 0.8f, 38f), 13.5f, 20f, 0f),
                 ("driver-view-right", new Vector3(50f, 0.8f, 38f), 13.5f, 20f, 0f)
@@ -171,7 +172,27 @@ namespace XCity
                         _watercraft?.Prewarm(5f);
                         _citizens?.Prewarm(6f);
                     }
-                    if (shot.Name == "cargo-port") _watercraft.PreviewDockedCargo(cargoPort.Anchor);
+                    if (shot.Name == "cargo-port") _watercraft.PreviewDockedCargo(cargoPort.Anchor); 
+                    if (shot.Name == "vessel-showcase")
+                    {
+                        Vector3 showcaseWorld = _camTarget;
+                        for (int sx = 24; sx < GridSize - 24; sx += 8)
+                            for (int sz = 24; sz < GridSize - 24; sz += 8)
+                            {
+                                bool openSea = true;
+                                for (int dx = -8; dx <= 8 && openSea; dx += 4)
+                                    for (int dz = -8; dz <= 8 && openSea; dz += 4)
+                                        openSea = WorldTerrain.WaterKind(sx + dx, sz + dz) == WaterKind.Sea;
+                                if (!openSea) continue;
+                                showcaseWorld = new Vector3((sx + 0.5f) * CellSize, 0f, (sz + 0.5f) * CellSize);
+                                sx = GridSize;
+                                break;
+                            }
+                        _camTarget = showcaseWorld;
+                        UpdateCameraTransform();
+                        RefreshSceneDetail(int.MaxValue);
+                        _watercraft.PreviewVesselShowcase(showcaseWorld);
+                    }
                     if (farmShot)
                     {
                         if (!_vehicles.PreviewFarmTruck(warehouse, market))

@@ -96,6 +96,7 @@ namespace XCity
             public int SignalTurn = -1;
             public int SignalApproach = -1;
             public bool EntryOuter, ExitOuter;
+            public bool OnAvenueOverpass, EnteringAvenueOverpass;
             public int NextAvenueExit = -1;
         }
 
@@ -409,7 +410,7 @@ namespace XCity
                 bool responding = fireActive && v.Template.IsFireTruck;
                 bool followsCurve = TryCurvedMotion(v, out var motion);
                 float desiredSpeed = !followsCurve && v.InDir != v.OutDir ? v.Speed * 0.78f : v.Speed;
-                if (_city.HasCrosswalk(v.Cell.x, v.Cell.y) &&
+                if (!OnAvenueDeck(v) && _city.HasCrosswalk(v.Cell.x, v.Cell.y) &&
                     (_city.Roads.OverpassCrossing(v.Cell.x, v.Cell.y) & (RoadConnections)(1 << v.InDir)) == 0)
                     desiredSpeed *= RoadEditRules.CrosswalkSpeed;
                 if (responding)
@@ -441,6 +442,8 @@ namespace XCity
                     Vehicle other = _vehicles[j];
                     bool sameCell = other.Cell == v.Cell, exitCell = other.Cell == nextCell;
                     if (!sameCell && !exitCell) continue;
+                    if ((sameCell ? OnAvenueDeck(v) : ApproachesAvenueDeck(v, nextCell)) != OnAvenueDeck(other))
+                        continue;
                     if (((sameCell ? v.InDir : v.OutDir) >> 1) != (other.InDir >> 1) &&
                         _city.Roads.OverpassCrossing(other.Cell.x, other.Cell.y) != RoadConnections.None) continue;
                     if (!VehicleLaneRules.BlocksLaneWhileBoarding(other.ParkedInBay))
@@ -580,6 +583,7 @@ namespace XCity
                     v.EntryOuter = v.ExitOuter;
                     v.EnteredThroughMedian = ArrivalAtNextCell(v) == RoadEditRules.ViaMedian;
                     v.Cell += Dir2D[v.OutDir];
+                    v.OnAvenueOverpass = ApproachesAvenueDeck(v, v.Cell);
                     v.InDir = v.OutDir;
                     v.T -= 1f;
 
@@ -622,7 +626,8 @@ namespace XCity
                         continue;
                     }
                     int arrival = VehicleArrival(v);
-                    v.OutDir = v.Route != null ? v.Route[v.RouteStep] : plannedExit >= 0 && !responding ? plannedExit :
+                    v.OutDir = OnAvenueDeck(v) ? v.InDir : v.Route != null ? v.Route[v.RouteStep] :
+                        plannedExit >= 0 && !responding ? plannedExit :
                         v.CarriesCargo ? ChooseCargoExit(v.Cell, v.InDir, arrival) :
                         ChooseOutDir(v.Cell.x, v.Cell.y, v.InDir, v.Template.IsFireTruck, arrival);
                     if (v.OutDir < 0) RemoveVehicleAt(i);
@@ -659,9 +664,9 @@ namespace XCity
                 bus.CurrentSpeed = Mathf.MoveTowards(bus.CurrentSpeed, bus.Speed, 9f * dt);
                 Vector2Int next = bus.Cell + Dir2D[bus.OutDir];
                 float distance = bus.CurrentSpeed * dt;
-                if (_city.HasCrosswalk(bus.Cell.x, bus.Cell.y)) distance *= RoadEditRules.CrosswalkSpeed;
+                if (!OnAvenueDeck(bus) && _city.HasCrosswalk(bus.Cell.x, bus.Cell.y)) distance *= RoadEditRules.CrosswalkSpeed;
                 foreach (Vehicle other in _routeVehicles.Values)
-                    if (other.ParkedInBay && other.Cell == next && ApproachesSameBay(bus, other))
+                    if (!ApproachesAvenueDeck(bus, next) && other.ParkedInBay && other.Cell == next && ApproachesSameBay(bus, other))
                         distance = Mathf.Min(distance, Mathf.Max(0f, 0.58f - bus.T) * length);
                 if (HoldsAtSignal(bus, next, busesOnly: true))
                 {
@@ -673,6 +678,7 @@ namespace XCity
                 bus.EntryOuter = bus.ExitOuter;
                 bus.EnteredThroughMedian = ArrivalAtNextCell(bus) == RoadEditRules.ViaMedian;
                 bus.Cell += Dir2D[bus.OutDir];
+                bus.OnAvenueOverpass = ApproachesAvenueDeck(bus, bus.Cell);
                 bus.InDir = bus.OutDir;
                 bus.T -= 1f;
                 if (!AdvanceBusPath(bus)) continue;
@@ -683,6 +689,7 @@ namespace XCity
 
         private bool HoldsAtSignal(Vehicle v, Vector2Int next, bool busesOnly = false)
         {
+            if (ApproachesAvenueDeck(v, next)) return false;
             int anchor = _city.TrafficLightAnchor(next.x, next.y);
             if (anchor < 0 || _city.TrafficLightAnchor(v.Cell.x, v.Cell.y) == anchor) return false;
             int turn = NextSignalTurn(v, next);
@@ -695,7 +702,8 @@ namespace XCity
             int ax = anchor / CitySimulation.GridSize, az = anchor % CitySimulation.GridSize;
             foreach (Vehicle other in _vehicles)
             {
-                if (other == v || other.ParkedInBay || busesOnly && other.BusPath == null) continue;
+                if (other == v || other.ParkedInBay || OnAvenueDeck(other) ||
+                    busesOnly && other.BusPath == null) continue;
                 if (_city.TrafficLightAnchor(other.Cell.x, other.Cell.y) == anchor) return true;
                 if (other.T >= 0.38f || Mathf.Abs(other.Cell.x - ax) > 2 || Mathf.Abs(other.Cell.y - az) > 2) continue;
                 Vector2Int from = other.Cell - Dir2D[other.InDir];
@@ -1304,7 +1312,8 @@ namespace XCity
                 ReleaseParking(v);
                 if (v.ParkingMotion == CarParkingMotion.PullingIn) v.ParkingMotion = CarParkingMotion.None;
                 v.Route = null; // the road network changed, so the planned route may be cut; wander instead
-                if (v.CarriesCargo) v.OutDir = ChooseCargoExit(v.Cell, v.InDir, VehicleArrival(v));
+                if (OnAvenueDeck(v)) v.OutDir = v.InDir;
+                else if (v.CarriesCargo) v.OutDir = ChooseCargoExit(v.Cell, v.InDir, VehicleArrival(v));
                 else if (((int)conns & (1 << v.OutDir)) == 0)
                     v.OutDir = ChooseOutDir(v.Cell.x, v.Cell.y, v.InDir, arrival: VehicleArrival(v));
                 if (v.OutDir < 0) RemoveVehicleAt(i);
@@ -1392,7 +1401,8 @@ namespace XCity
 
         private void TryPlanBusPass(Vehicle car, Vector2Int next, RoadConnections median)
         {
-            if (car.BusPath != null || car.BusPassRoad >= 0 || !car.EntryOuter || !car.ExitOuter ||
+            if (_city.GetCell(car.Cell.x, car.Cell.y).AvenueOverpassStep != 0 ||
+                car.BusPath != null || car.BusPassRoad >= 0 || !car.EntryOuter || !car.ExitOuter ||
                 !VehicleLaneRules.CanStartAvenuePass(car.T) || !HasContinuousAvenueLanes(car, median) ||
                 _city.Roads.IsAvenueCrossing(car.Cell.x, car.Cell.y)) return;
 
@@ -1442,6 +1452,7 @@ namespace XCity
         private void PlanAvenueLane(Vehicle vehicle)
         {
             vehicle.ExitOuter = vehicle.EntryOuter;
+            vehicle.EnteringAvenueOverpass = false;
             vehicle.NextAvenueExit = -1;
             if (vehicle.BusPassRoad >= 0 && CitySimulation.CellIndex(vehicle.Cell.x, vehicle.Cell.y) != vehicle.BusPassRoad)
                 vehicle.BusPassRoad = -1;
@@ -1453,6 +1464,17 @@ namespace XCity
             Vector2Int next = vehicle.Cell + Dir2D[heading];
             RoadConnections median = _city.Roads.GetAvenueMedian(next.x, next.y);
             if (!IsAvenue(next) || (int)RoadGraph.AvenueForward(median) != 1 << heading) return;
+
+            CityCell here = _city.GetCell(vehicle.Cell.x, vehicle.Cell.y);
+            bool onDeck = OnAvenueDeck(vehicle);
+            bool onSpan = _city.TryGetAvenueOverpassProfile(next.x, next.y, out _);
+            if (onDeck || onSpan)
+            {
+                vehicle.EnteringAvenueOverpass = onSpan && (onDeck ||
+                    CitySimulation.AvenueOverpassApproach(here, heading) && PlansAvenueOverpass(vehicle, heading));
+                vehicle.ExitOuter = !vehicle.EnteringAvenueOverpass && !onDeck;
+                return;
+            }
 
             int turn;
             if (vehicle.BusPath != null)
@@ -1479,6 +1501,40 @@ namespace XCity
             }
             vehicle.ExitOuter = vehicle.BusPassRoad < 0 &&
                 VehicleLaneRules.AvenueOuterLane(vehicle.EntryOuter, heading, turn);
+        }
+
+        private bool OnAvenueDeck(Vehicle vehicle) =>
+            vehicle.OnAvenueOverpass && _city.TryGetAvenueOverpassProfile(vehicle.Cell.x, vehicle.Cell.y, out _);
+
+        private bool ApproachesAvenueDeck(Vehicle vehicle, Vector2Int next) =>
+            vehicle.EnteringAvenueOverpass && _city.TryGetAvenueOverpassProfile(next.x, next.y, out _);
+
+        private bool PlansAvenueOverpass(Vehicle vehicle, int heading)
+        {
+            if (vehicle.NightReturnRequested || vehicle.Drive != DepotDrive.None ||
+                vehicle.Template.IsFireTruck && _emergency != null && _emergency.HasActiveFire) return false;
+            if (vehicle.BusPath != null)
+            {
+                if (!CitySimulation.FollowsAvenueOverpass(vehicle.BusPath.Directions, vehicle.RouteStep, heading))
+                    return false;
+                for (int i = 0; i <= CitySimulation.OverpassLength; i++)
+                    if (IsBusBoardingHere(vehicle, vehicle.RouteStep + i)) return false;
+                return true;
+            }
+            if (vehicle.Route != null)
+                return CitySimulation.FollowsAvenueOverpass(vehicle.Route, vehicle.RouteStep, heading);
+
+            // Unrouted cars choose a through trip at the ramp entrance; turning traffic keeps the surface lane.
+            if (vehicle.CarriesCargo || vehicle.LeftToWander <= CitySimulation.OverpassLength ||
+                vehicle.Parking.HasValue || vehicle.ParkingForNight) return false;
+            Vector2Int step = Dir2D[heading];
+            for (int i = 1; i < CitySimulation.OverpassLength; i++)
+            {
+                Vector2Int tile = vehicle.Cell + step * i;
+                if (((int)_city.Roads.GetVehicleTurns(tile.x, tile.y, heading) & (1 << heading)) == 0)
+                    return false;
+            }
+            return true;
         }
 
         private bool ShouldPullToStreetCurb(Vehicle bus)
@@ -1633,7 +1689,7 @@ namespace XCity
                     VehicleLaneRules.StreetBusCurbBlend(t - 0.001f, stop)) / 0.002f;
             }
             if (tangent.sqrMagnitude < 1e-6f) tangent = p2 - p0;
-            CityChunkRenderer.ApplyRoadGrade(_city, vehicle.Cell, _cellSize, ref pos, ref tangent, vehicle.InDir);
+            CityChunkRenderer.ApplyRoadGrade(_city, vehicle.Cell, _cellSize, ref pos, ref tangent, vehicle.InDir, OnAvenueDeck(vehicle));
         }
 
         private void ComputeCurve(Vehicle vehicle, out Vector3 p0, out Vector3 p1, out Vector3 p2)

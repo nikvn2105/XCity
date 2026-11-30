@@ -148,7 +148,8 @@ namespace XCity
             if (distance > MaxBridgeWaterTiles + 1) return BridgeQuote.TooLong;
             CellType start = _cells[x, z].Type;
             CellType end = _cells[endX, endZ].Type;
-            if (_cells[x, z].OverpassAxis != RoadConnections.None || _cells[endX, endZ].OverpassAxis != RoadConnections.None ||
+            if (_cells[x, z].AvenueOverpassStep != 0 || _cells[endX, endZ].AvenueOverpassStep != 0 ||
+                _cells[x, z].OverpassAxis != RoadConnections.None || _cells[endX, endZ].OverpassAxis != RoadConnections.None ||
                 !CanUseBridgeBank(start) || !CanUseBridgeBank(end)) return BridgeQuote.SpanObstructed;
 
             int dx = Math.Sign(endX - x);

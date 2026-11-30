@@ -542,6 +542,8 @@ namespace XCity
         public const string Happiness = "Hài lòng";
         public const string Traffic = "Giao thông";
         internal const string Overpass = "Cầu vượt";
+        internal const string AvenueOverpass = "Cầu vượt đại lộ";
+        internal const string AvenueOverpassHint = "Kéo 10 ô dọc đại lộ 4 làn, đặt ngã tư ở giữa";
         internal const string OverpassDeck = "Cầu vượt · Tầng trên";
         internal const string OverpassLower = "Đường phố · Tầng dưới";
         internal const string OverpassSelectUpper = "Chọn tầng trên";
@@ -555,6 +557,7 @@ namespace XCity
             OverpassQuote.Obstructed => "Có công trình hoặc nhánh đường chắn dốc",
             OverpassQuote.Crossing => "Ô giữa cần một đường phố cắt vuông góc",
             OverpassQuote.Funds => "Thiếu ngân sách",
+            OverpassQuote.Avenue => "Cần đại lộ 4 làn thẳng, trống mặt cầu",
             _ => OverpassHint
         };
 

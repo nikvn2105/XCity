@@ -110,6 +110,79 @@ namespace XCity.Tests
             Assert.Equal(RoadConnections.None, city.GetCell(x, z).OverpassAxis);
         }
 
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public void AvenueFlyoverKeepsGroundRoutesAndSignalsAndSupportsBothDirections(bool northSouth, bool reverseDrag)
+        {
+            var (x, z) = FlatSite();
+            var city = new CitySimulation();
+            int dx = northSouth ? 0 : 1, dz = 1 - dx;
+            Assert.True(city.TryBuildRoad(Enumerable.Range(-6, 13).Select(i => (x + dx * i, z + dz * i)), RoadType.Avenue));
+            var crossStreet = Enumerable.Range(-2, 6).Select(i => (x + dz * i, z + dx * i))
+                .Where(p => p != (x, z) && p != (x + dz, z + dx));
+            Assert.True(city.TryBuildRoad(crossStreet, RoadType.Street));
+            Assert.True(city.TryToggleTrafficLight(x, z));
+            int signal = city.TrafficLightAnchor(x, z);
+            Assert.True(signal >= 0);
+
+            int sign = reverseDrag ? -1 : 1;
+            int sx = x - 5 * sign * dx, sz = z - 5 * sign * dz;
+            int ex = x + 5 * sign * dx, ez = z + 5 * sign * dz;
+            Assert.Equal(OverpassQuote.Ready, city.QuoteAvenueOverpass(sx, sz, ex, ez, out int cost, out _));
+            int balance = city.Money;
+            Assert.True(city.TryBuildAvenueOverpass(sx, sz, ex, ez));
+            Assert.Equal(balance - cost, city.Money);
+            Assert.Equal(signal, city.TrafficLightAnchor(x, z));
+            Assert.Equal(signal, city.TrafficLightAnchor(x + dz, z + dx));
+            Assert.True(city.Roads.IsAvenueCrossing(x, z));
+            Assert.False(city.TrySetCell(x, z, CellType.Empty));
+
+            CheckDirection(city, x, z);
+            CheckDirection(city, x + dz, z + dx);
+            var turns = new List<int>();
+            Assert.True(city.Roads.TryFindPath(x - 2 * dz, z - 2 * dx, x + 3 * dz, z + 3 * dx, turns));
+            Assert.True(city.Roads.TryFindPath(x - 2 * dz, z - 2 * dx, x + 5 * dx + dz, z + 5 * dz + dx, turns) ||
+                city.Roads.TryFindPath(x - 2 * dz, z - 2 * dx, x - 5 * dx + dz, z - 5 * dz + dx, turns));
+
+            Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out var loaded, deferTraffic: true));
+            Assert.Equal(signal, loaded.TrafficLightAnchor(x, z));
+            CheckDirection(loaded, x, z);
+            CheckDirection(loaded, x + dz, z + dx);
+
+            Assert.True(city.TryRemoveAvenueOverpass(x + dz, z + dx));
+            Assert.False(city.TryGetAvenueOverpassProfile(x, z, out _));
+            Assert.Equal(RoadType.Avenue, city.GetCell(x, z).RoadType);
+            Assert.Equal(signal, city.TrafficLightAnchor(x, z));
+            Assert.True(city.TryUndoBuild());
+            CheckDirection(city, x, z);
+            Assert.True(city.TryUndoBuild());
+            Assert.Equal(balance, city.Money);
+            Assert.False(city.TryGetAvenueOverpassProfile(x, z, out _));
+
+            void CheckDirection(CitySimulation sim, int centerX, int centerZ)
+            {
+                Assert.True(sim.TryGetAvenueOverpassProfile(centerX, centerZ, out var deck));
+                Assert.False(sim.TryGetBridgeProfile(centerX, centerZ, out _));
+                Assert.Equal(CitySimulation.OverpassRise, deck.Middle - WorldTerrain.SurfaceY(centerX, centerZ), 4);
+                int heading = Enumerable.Range(0, 4).Single(i =>
+                    (1 << i) == (int)RoadGraph.AvenueForward(sim.AvenueSeam(centerX, centerZ)));
+                var (fx, fz) = RoadGraph.Offset((RoadConnections)(1 << heading));
+                int ax = centerX - 5 * fx, az = centerZ - 5 * fz;
+                Assert.True(CitySimulation.AvenueOverpassApproach(sim.GetCell(ax, az), heading));
+                Assert.False(CitySimulation.AvenueOverpassApproach(sim.GetCell(ax, az), heading ^ 1));
+                Assert.False(CitySimulation.AvenueOverpassApproach(sim.GetCell(centerX, centerZ), heading));
+                var directions = new List<int>();
+                Assert.True(sim.Roads.TryFindPath(ax, az, centerX + 5 * fx, centerZ + 5 * fz, directions));
+                Assert.True(CitySimulation.FollowsAvenueOverpass(directions, 0, heading));
+                Assert.False(CitySimulation.FollowsAvenueOverpass(directions, 1, heading));
+                directions[directions.Count / 2] = (heading + 2) % 4;
+                Assert.False(CitySimulation.FollowsAvenueOverpass(directions, 0, heading));
+            }
+        }
+
         private static CitySimulation Cross(int x, int z, bool northbound = false)
         {
             var cells = new Dictionary<(int, int), CityCell>();

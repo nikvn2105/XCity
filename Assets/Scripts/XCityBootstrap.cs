@@ -34,7 +34,8 @@ namespace XCity
         CustomPlaza,
         Sidewalk,
         FerryRoute,
-        Overpass
+        Overpass,
+        AvenueOverpass
     }
 
     public partial class XCityBootstrap : MonoBehaviour
@@ -122,7 +123,8 @@ namespace XCity
         private Vector2Int? _bridgeStart;
         private OverpassQuote _overpassQuote;
         private bool _pickedOverpassUpper, _inspectedOverpassUpper;
-        private bool BuildingOverpass => _activeTool == BuildTool.Overpass;
+        private bool BuildingOverpass => _activeTool is BuildTool.Overpass or BuildTool.AvenueOverpass;
+        private bool BuildingAvenueOverpass => _activeTool == BuildTool.AvenueOverpass;
         private Vector2Int _bridgeEnd;
         private BridgeQuote _bridgeQuote;
         private Vector2Int _lastStrokeSample;
@@ -812,6 +814,16 @@ namespace XCity
                 !IsPointerOverUI(position) && TryGetCell(position, out var cell))
             {
                 if (_activeTool == BuildTool.Bulldoze && !_panMoved && !IsPanMovement(position) &&
+                    _pickedOverpassUpper && _city.GetCell(cell.x, cell.y).AvenueOverpassStep != 0)
+                {
+                    if (_city.TryRemoveAvenueOverpass(cell.x, cell.y))
+                    {
+                        _cityDirty = true;
+                        _audio?.PlayBuild();
+                        RefreshHUD();
+                    }
+                }
+                else if (_activeTool == BuildTool.Bulldoze && !_panMoved && !IsPanMovement(position) &&
                     _city.GetCell(cell.x, cell.y).OverpassAxis != RoadConnections.None)
                 {
                     if (_city.TryRemoveOverpass(cell.x, cell.y, _pickedOverpassUpper))
@@ -827,7 +839,8 @@ namespace XCity
                     if (_bridgeStart.HasValue && (BuildingOverpass ? _overpassQuote == OverpassQuote.Ready : _bridgeQuote == BridgeQuote.Ready))
                     {
                         Vector2Int start = _bridgeStart.Value;
-                        if (BuildingOverpass ? _city.TryBuildOverpass(start.x, start.y, _bridgeEnd.x, _bridgeEnd.y) :
+                        if (BuildingAvenueOverpass ? _city.TryBuildAvenueOverpass(start.x, start.y, _bridgeEnd.x, _bridgeEnd.y) :
+                            BuildingOverpass ? _city.TryBuildOverpass(start.x, start.y, _bridgeEnd.x, _bridgeEnd.y) :
                             _city.TryBuildBridge(start.x, start.y, _bridgeEnd.x, _bridgeEnd.y, _activeRoadType))
                         {
                             _cityDirty = true;
@@ -976,7 +989,8 @@ namespace XCity
                 bridgeDistance < Mathf.Min(closest, surfaceDistance))
             {
                 point = bridge;
-                _pickedOverpassUpper = _city.GetCell(bridge.x, bridge.y).OverpassAxis != RoadConnections.None;
+                CityCell picked = _city.GetCell(bridge.x, bridge.y);
+                _pickedOverpassUpper = picked.OverpassAxis != RoadConnections.None || picked.AvenueOverpassStep != 0;
                 return true;
             }
             if (closest <= surfaceDistance && !float.IsPositiveInfinity(closest)) return true;
@@ -1002,7 +1016,8 @@ namespace XCity
                 bridgeDistance < surfaceDistance)
             {
                 cell = bridge;
-                _pickedOverpassUpper = _city.GetCell(bridge.x, bridge.y).OverpassAxis != RoadConnections.None;
+                CityCell picked = _city.GetCell(bridge.x, bridge.y);
+                _pickedOverpassUpper = picked.OverpassAxis != RoadConnections.None || picked.AvenueOverpassStep != 0;
                 return true;
             }
             return found && (allowWater || _activeTool != BuildTool.Pan || WorldTerrain.IsLand(cell.x, cell.y));
@@ -1148,17 +1163,26 @@ namespace XCity
                 for (int z = z0; z <= z1; z++)
                 {
                     if (!_city.TryGetBridgeProfile(x, z, out BridgeProfile bridge) &&
-                        !_city.TryGetOverpassProfile(x, z, out bridge)) continue;
+                        !_city.TryGetOverpassProfile(x, z, out bridge) &&
+                        !_city.TryGetAvenueOverpassProfile(x, z, out bridge)) continue;
                     bool alongX = bridge.Axis == CitySimulation.BridgeAlongX;
-                    var size = new Vector3(alongX ? CellSize : CellSize * 0.94f, 0f,
-                        alongX ? CellSize * 0.94f : CellSize);
+                    var median = _city.GetCell(x, z).AvenueOverpassMedian;
+                    float width = median == RoadConnections.None ? CellSize * .94f : CellSize;
+                    var size = new Vector3(alongX ? CellSize : width, 0f, alongX ? width : CellSize);
                     float lower = Mathf.Min(bridge.Start, bridge.End) - BridgeProfile.DeckThickness;
                     float upper = Mathf.Max(bridge.Middle, Mathf.Max(bridge.Start, bridge.End)) + 0.30f;
                     size.y = upper - lower;
                     var bounds = new Bounds(new Vector3((x + 0.5f) * CellSize, (lower + upper) * 0.5f,
                         (z + 0.5f) * CellSize), size);
                     if (!bounds.IntersectRay(ray, out float distance) || distance >= nearest) continue;
-                    if (bridge.IsOverpass && !TryPickOverpassDeck(ray, x, z, bridge, nearest, out distance)) continue;
+                    var (minAcross, maxAcross) = median switch
+                    {
+                        RoadConnections.East or RoadConnections.North => (.5f, 1f),
+                        RoadConnections.West or RoadConnections.South => (0f, .5f),
+                        _ => (.03f, .97f)
+                    };
+                    if (bridge.IsOverpass &&
+                        !TryPickOverpassDeck(ray, x, z, bridge, nearest, out distance, minAcross, maxAcross)) continue;
                     nearest = distance;
                     tile = new Vector2Int(x, z);
                 }
@@ -1166,7 +1190,8 @@ namespace XCity
             return !float.IsPositiveInfinity(nearest);
         }
 
-        private static bool TryPickOverpassDeck(Ray ray, int x, int z, BridgeProfile profile, float limit, out float nearest)
+        private static bool TryPickOverpassDeck(Ray ray, int x, int z, BridgeProfile profile, float limit, out float nearest,
+            float minAcross, float maxAcross)
         {
             bool alongX = profile.Axis == CitySimulation.BridgeAlongX;
             float alongStart = alongX ? ray.origin.x / CellSize - x : ray.origin.z / CellSize - z;
@@ -1189,7 +1214,7 @@ namespace XCity
                     {
                         float along = alongStart + distance * alongSpeed;
                         float across = acrossStart + distance * acrossSpeed;
-                        if (along >= from - 0.00001f && along <= to + 0.00001f && across >= 0.03f && across <= 0.97f)
+                        if (along >= from - 0.00001f && along <= to + 0.00001f && across >= minAcross && across <= maxAcross)
                             nearest = distance;
                     }
                 }
@@ -1482,7 +1507,14 @@ namespace XCity
             BridgeQuote quote = default;
             OverpassQuote overpass = default;
             int cost;
-            if (BuildingOverpass) overpass = _city.QuoteOverpass(start.x, start.y, end.x, end.y, out cost);
+            RoadConnections median = RoadConnections.None;
+            if (BuildingAvenueOverpass)
+            {
+                median = _city.AvenueSeam(start.x, start.y);
+                overpass = _city.QuoteAvenueOverpass(start.x, start.y, end.x, end.y, out cost, out var validMedian);
+                if (validMedian != RoadConnections.None) median = validMedian;
+            }
+            else if (BuildingOverpass) overpass = _city.QuoteOverpass(start.x, start.y, end.x, end.y, out cost);
             else quote = _city.QuoteBridge(start.x, start.y, end.x, end.y, out cost, _activeRoadType);
             bool ready = BuildingOverpass ? overpass == OverpassQuote.Ready : quote == BridgeQuote.Ready;
             bool overBudget = BuildingOverpass ? overpass == OverpassQuote.Funds : quote == BridgeQuote.InsufficientFunds;
@@ -1513,7 +1545,15 @@ namespace XCity
                     rise = WorldTerrain.SurfaceY(tile.x, tile.y) +
                         (i > 0 && i < Mathf.Abs(span) && Mathf.Abs(span) == CitySimulation.OverpassLength
                             ? BridgeProfile.OverpassGrade(i - 0.5f) : 0f);
-                ShowStreetPreview(i, tile, ready ? _roadPreviewMat : _invalidPreviewMat, rise);
+                Material material = ready ? _roadPreviewMat : _invalidPreviewMat;
+                ShowStreetPreview(_stroke.Count - 1, tile, material, rise, median);
+                if (BuildingAvenueOverpass && median != RoadConnections.None)
+                {
+                    var (mx, mz) = RoadGraph.Offset(median);
+                    var twin = tile + new Vector2Int(mx, mz);
+                    _stroke.Add(twin);
+                    ShowStreetPreview(_stroke.Count - 1, twin, material, rise, RoadGraph.Opposite(median));
+                }
             }
             if (hintChanged) RefreshHUD();
             else if (HasBridgePrice) UpdateStrokeCost();
@@ -1547,7 +1587,8 @@ namespace XCity
             _roadMarkers.Add(renderer);
         }
 
-        private void ShowStreetPreview(int index, Vector2Int cell, Material material, float rise = 0f)
+        private void ShowStreetPreview(int index, Vector2Int cell, Material material, float rise = 0f,
+            RoadConnections median = RoadConnections.None)
         {
             if (index == _roadMarkers.Count) CreateStreetMarker();
             MeshRenderer preview = _roadMarkers[index];
@@ -1558,6 +1599,13 @@ namespace XCity
             float markerWidth = CellSize * (onGrade ? 0.40f : 0.98f);
             preview.transform.localScale = new Vector3(markerWidth, 0.06f, markerWidth);
             preview.transform.position = new Vector3((cell.x + 0.5f) * CellSize, 0.15f + rise, (cell.y + 0.5f) * CellSize);
+            if (median != RoadConnections.None)
+            {
+                var (mx, mz) = RoadGraph.Offset(median);
+                preview.transform.localScale = new Vector3(mx == 0 ? markerWidth : markerWidth * .5f, .06f,
+                    mz == 0 ? markerWidth : markerWidth * .5f);
+                preview.transform.position += new Vector3(mx, 0f, mz) * (CellSize * .25f);
+            }
             preview.gameObject.SetActive(true);
         }
 
@@ -1803,7 +1851,8 @@ namespace XCity
             float z = point.y * CellSize;
             const float inset = 0.12f;
             bool raised = _city.TryGetBridgeProfile(point.x, point.y, out BridgeProfile profile) ||
-                (_inspectedOverpassUpper && _city.TryGetOverpassProfile(point.x, point.y, out profile));
+                (_inspectedOverpassUpper && (_city.TryGetOverpassProfile(point.x, point.y, out profile) ||
+                    _city.TryGetAvenueOverpassProfile(point.x, point.y, out profile)));
             float near = inset / CellSize;
             float far = 1f - near;
             if (cell.HasBuildingLot)
@@ -1827,6 +1876,12 @@ namespace XCity
 
             void SetCorner(int index, float u, float v)
             {
+                if (raised && cell.AvenueOverpassStep != 0)
+                {
+                    var (mx, mz) = RoadGraph.Offset(cell.AvenueOverpassMedian);
+                    if (mx != 0) u = u * .5f + (mx > 0 ? .5f : 0f);
+                    if (mz != 0) v = v * .5f + (mz > 0 ? .5f : 0f);
+                }
                 float grade = raised ? profile.HeightAt(profile.Axis == CitySimulation.BridgeAlongX ? u : v)
                     : !WorldTerrain.IsLand(point.x, point.y) ? (WorldTerrain.IsFreshWater(point.x, point.y) ?
                         FreshWaterProfile.At(point.x, point.y).Sample(u, v) : BridgeProfile.WaterSurface)
@@ -1848,7 +1903,8 @@ namespace XCity
                 _ => Color.white
             };
 
-            string label = cell.OverpassAxis != RoadConnections.None ?
+            string label = cell.AvenueOverpassStep != 0 && _inspectedOverpassUpper ? UiText.AvenueOverpass :
+                cell.OverpassAxis != RoadConnections.None ?
                 cell.IsBridge || _inspectedOverpassUpper ? UiText.OverpassDeck : UiText.OverpassLower :
                 !WorldTerrain.IsLand(point.x, point.y) && !cell.IsBridge ? UiText.DistrictWater :
                 CitySimulation.IsZoneLot(cell) ? UiText.ZoneLotTitle(cell) :
@@ -2151,6 +2207,8 @@ namespace XCity
                     BuildTool.Road => RoadHint,
                     BuildTool.Bridge => GetBridgeHint(),
                     BuildTool.Overpass => !_bridgeStart.HasValue ? UiText.OverpassHint : UiText.OverpassStatus(_overpassQuote),
+                    BuildTool.AvenueOverpass => !_bridgeStart.HasValue || _overpassQuote == OverpassQuote.Endpoints ?
+                        UiText.AvenueOverpassHint : UiText.OverpassStatus(_overpassQuote),
                     BuildTool.TrafficLight => UiText.TrafficLightHint,
                     BuildTool.RoadEdit => _sidewalkRoad.HasValue ? UiText.SidewalkWidenHint : UiText.RoadEditHint,
                     BuildTool.Sidewalk => UiText.SidewalkDrawHint,
