@@ -15,13 +15,19 @@ namespace XCity
 
         private readonly Stack<Vehicle> _highwayDrivers = new Stack<Vehicle>(8);
         private int _activeHighwayDrivers;
+        private readonly List<HighwayLeg> _outboundGateRoute = new List<HighwayLeg>();
+        private readonly List<HighwayLeg> _inboundGateRoute = new List<HighwayLeg>();
+        private int _gateRouteVersion = -1, _gateTrafficSequence;
+        private float _gateDepartureTimer;
+        private bool _seededGateTraffic;
 
-        private Vehicle CreateHighwayDriver(RoadPoint start, RoadPoint end, bool outer)
+        private Vehicle CreateHighwayDriver(RoadPoint start, RoadPoint end, bool outer, List<HighwayLeg> route = null)
         {
             if (_vehicles.Count >= MaxVehicles) return null;
             Vehicle vehicle = _highwayDrivers.Count != 0 ? _highwayDrivers.Pop() : new Vehicle { Highway = new HighwayDrive() };
             HighwayDrive drive = vehicle.Highway;
-            if (!_city.TryFindHighwayRoute(start, end, drive.Legs))
+            if (route != null) drive.Legs.AddRange(route);
+            else if (!_city.TryFindHighwayRoute(start, end, drive.Legs))
             {
                 _highwayDrivers.Push(vehicle);
                 return null;
@@ -43,8 +49,57 @@ namespace XCity
             return vehicle;
         }
 
+        private void UpdateMapGateTraffic(float dt)
+        {
+            if (_gateRouteVersion != _city.HighwayNetworkVersion)
+            {
+                _gateRouteVersion = _city.HighwayNetworkVersion;
+                _outboundGateRoute.Clear();
+                _inboundGateRoute.Clear();
+                foreach (int a in _city.MapGates.Keys)
+                {
+                    foreach (int b in _city.MapGates.Keys)
+                    {
+                        if (b <= a) continue;
+                        RoadPoint start = _city.MapGates[a].Position, end = _city.MapGates[b].Position;
+                        if (_city.TryFindHighwayRoute(start, end, _outboundGateRoute) &&
+                            _city.TryFindHighwayRoute(end, start, _inboundGateRoute))
+                            break;
+                        _outboundGateRoute.Clear();
+                    }
+                    if (_outboundGateRoute.Count != 0) break;
+                }
+            }
+
+            if (_outboundGateRoute.Count == 0) return;
+            if (!_seededGateTraffic)
+            {
+                _seededGateTraffic = true;
+                SeedGateCarriageway(_outboundGateRoute, .08f);
+                SeedGateCarriageway(_inboundGateRoute, .14f);
+            }
+            _gateDepartureTimer -= dt;
+            if (_gateDepartureTimer > 0f || _activeHighwayDrivers >= 16) return;
+            _gateDepartureTimer = 7f;
+            int sequence = _gateTrafficSequence++;
+            var route = (sequence & 1) == 0 ? _outboundGateRoute : _inboundGateRoute;
+            CreateHighwayDriver(default, default, (sequence & 2) != 0, route);
+        }
+
+        private void SeedGateCarriageway(List<HighwayLeg> route, float offset)
+        {
+            float length = 0f;
+            foreach (var leg in route) length += leg.Length;
+            for (int i = 0; i < 4; i++)
+            {
+                Vehicle vehicle = CreateHighwayDriver(default, default, (i & 1) != 0, route);
+                if (vehicle != null) AdvanceHighwayDriver(vehicle, length * (offset + i * .22f));
+            }
+        }
+
         private void UpdateHighwayDrives(float dt)
         {
+            UpdateMapGateTraffic(dt);
             if (_activeHighwayDrivers == 0) return;
             for (int i = _vehicles.Count - 1; i >= 0; i--)
             {
@@ -61,6 +116,7 @@ namespace XCity
                             : _city.ElevatedHighways.TryGetValue(leg.Id, out var deck) && deck == leg.Deck;
                         if (valid) continue;
                         drive.Finished = true;
+                        vehicle.CurrentSpeed = 0f;
                         break;
                     }
                 }
@@ -118,6 +174,15 @@ namespace XCity
             vehicle.Highway.Legs.Clear();
             _highwayDrivers.Push(vehicle);
             _activeHighwayDrivers--;
+        }
+
+        internal void PreviewMapGateTraffic()
+        {
+            UpdateHighwayDrives(.1f);
+            Update(0f);
+            if (_outboundGateRoute.Count == 0 || _inboundGateRoute.Count == 0 || _activeHighwayDrivers < 8)
+                throw new System.InvalidOperationException("Starter gates lack bidirectional through traffic.");
+            Debug.Log($"XCITY_MAP_GATE_TRAFFIC gates={_city.MapGates.Count} vehicles={_activeHighwayDrivers}");
         }
 
         internal void PreviewElevatedHighwayTraffic(int id)

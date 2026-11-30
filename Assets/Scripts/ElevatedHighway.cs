@@ -9,12 +9,15 @@ namespace XCity
         public RoadSegment segment;
         public byte level;
         public float[] piers;
+        public float datum;
+        public byte endFlags;
     }
 
     internal enum HighwayDeckQuote { Ready, Geometry, Banks, Ramp, Clearance, Supports, Funds }
 
     internal sealed class ElevatedHighway
     {
+        internal const byte StartHigh = 1, EndHigh = 2;
         internal const float TileSize = 4f;
         internal const float LevelRise = CitySimulation.OverpassRise;
         internal const float DeckThickness = .32f;
@@ -26,18 +29,21 @@ namespace XCity
         private readonly float[] _distance;
         private readonly float _start, _end, _top;
         internal readonly HighwayGeometry Geometry;
-        internal readonly byte Level;
+        internal readonly byte Level, EndFlags;
+        internal readonly float Datum;
         internal readonly float RampUp, RampDown;
         internal float Length => _distance[_distance.Length - 1];
         internal readonly Dictionary<int, float> Piers = new Dictionary<int, float>();
 
-        internal ElevatedHighway(HighwayGeometry geometry, byte level, float start, float end)
+        internal ElevatedHighway(HighwayGeometry geometry, byte level, float start, float end, float datum = 0f, byte endFlags = 0)
         {
             Geometry = geometry;
             Level = level;
-            _start = start;
-            _end = end;
-            _top = Math.Max(start, end) + level * LevelRise;
+            Datum = datum;
+            EndFlags = endFlags;
+            _top = datum == 0f ? Math.Max(start, end) + level * LevelRise : datum;
+            _start = (endFlags & StartHigh) != 0 ? _top : start;
+            _end = (endFlags & EndHigh) != 0 ? _top : end;
             _distance = new float[geometry.Steps + 1];
             RoadPoint previous = geometry.Offset(0f, 0f, out _);
             for (int i = 1; i < _distance.Length; i++)
@@ -50,8 +56,8 @@ namespace XCity
             // Smoothstep reaches 1.5 times the mean grade at mid-ramp. Reserve enough
             // distance for the inside shoulder of an 8-cell-radius curve as well.
             float grade = MaximumGrade * (1f - HighwayGeometry.HalfWidth / HighwayGeometry.MinimumRadius);
-            RampUp = 1.5f * (_top - start) / grade;
-            RampDown = 1.5f * (_top - end) / grade;
+            RampUp = 1.5f * (_top - _start) / grade;
+            RampDown = 1.5f * (_top - _end) / grade;
         }
 
         internal bool FitsRamps => Length >= RampUp + RampDown + TileSize;

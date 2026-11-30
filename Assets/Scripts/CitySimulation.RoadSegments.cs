@@ -13,14 +13,35 @@ namespace XCity
     {
         public float ax, az, cx, cz, bx, bz;
         public RoadType type;
+        public bool starterCubic;
+        public float c2x, c2z;
 
         public RoadSegment(float ax, float az, float cx, float cz, float bx, float bz, RoadType type)
         {
             this.ax = ax; this.az = az; this.cx = cx; this.cz = cz; this.bx = bx; this.bz = bz; this.type = type;
+            starterCubic = false; c2x = c2z = 0f;
+        }
+
+        internal static RoadSegment HighwayS(float ax, float az, float bx, float bz, bool alongX)
+        {
+            float distance = alongX ? (bx - ax) / 3f : (bz - az) / 3f;
+            return new RoadSegment(ax, az, ax + (alongX ? distance : 0f),
+                az + (alongX ? 0f : distance), bx, bz, RoadType.Highway)
+            {
+                starterCubic = true,
+                c2x = bx - (alongX ? distance : 0f),
+                c2z = bz - (alongX ? 0f : distance)
+            };
         }
 
         public (float X, float Z) At(float t)
         {
+            if (starterCubic)
+            {
+                float reverse = 1f - t, v = 3f * reverse * reverse * t, w = 3f * reverse * t * t, end = t * t * t;
+                return (ax + (cx - ax) * v + (c2x - ax) * w + (bx - ax) * end,
+                    az + (cz - az) * v + (c2z - az) * w + (bz - az) * end);
+            }
             float u = 1f - t;
             return (u * u * ax + 2f * u * t * cx + t * t * bx, u * u * az + 2f * u * t * cz + t * t * bz);
         }
@@ -184,7 +205,7 @@ namespace XCity
             if (snapshot.schemaVersion < 18 || snapshot.roadSegments == null) return;
             foreach (RoadSegment segment in snapshot.roadSegments)
             {
-                if (segment.type > RoadType.Pedestrian ||
+                if (segment.starterCubic || segment.type > RoadType.Pedestrian ||
                     (snapshot.schemaVersion < 25 && segment.type == RoadType.Pedestrian)) continue;
                 List<(int X, int Z)> cells = RasterizeSegment(segment);
                 if (cells.Count >= 2) AttachSegment(segment, cells);

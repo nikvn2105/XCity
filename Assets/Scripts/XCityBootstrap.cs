@@ -828,7 +828,9 @@ namespace XCity
             {
                 if (_activeTool == BuildTool.Bulldoze && _pickedElevatedHighway != 0)
                 {
-                    if (!_panMoved && !IsPanMovement(position) && _city.RemoveElevatedHighway(_pickedElevatedHighway))
+                    if (!_panMoved && !IsPanMovement(position) &&
+                        ConfirmMapHighwayDemolition(cell, _pickedElevatedHighway) &&
+                        _city.RemoveElevatedHighway(_pickedElevatedHighway))
                     {
                         _cityDirty = true;
                         _audio?.PlayBuild();
@@ -1667,6 +1669,7 @@ namespace XCity
                 return false;
             }
             if (_activeTool == BuildTool.Road && _strokeOverBudget) return false;
+            if (_activeTool == BuildTool.Bulldoze && !ConfirmGroundHighwayStroke()) return false;
             CellType type = StrokeType;
             bool applied = IsTerraformAction(_activeTool)
                 ? _city.TryTerraform(GetStrokeCells(), SelectedTerrainTool)

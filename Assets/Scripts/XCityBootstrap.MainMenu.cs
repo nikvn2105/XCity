@@ -1,4 +1,6 @@
 using System;
+using System.Collections;
+using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
@@ -9,6 +11,7 @@ namespace XCity
     {
         private const string LastSaveSlotKey = "xcity.last-save-slot";
         private const int CityNameLimit = 36;
+        private bool _creatingNewCity;
 
         private sealed class SaveSession
         {
@@ -51,7 +54,14 @@ namespace XCity
         private CitySimulation OpenStartupCity()
         {
             // The screenshot city funds every fixture and several simulation ticks.
-            if (_previewOutput != null) return XCityPreviewCity.Create(startingMoney: 450000);
+            if (_previewOutput != null)
+            {
+                if (!StarterHighwayPreview) return XCityPreviewCity.Create(startingMoney: 450000);
+                WorldTerrain.Use(new MapSpec(MapStyle.Continent, 9));
+                var preview = new CitySimulation();
+                if (!preview.TryGenerateStarterHighway()) throw new InvalidOperationException("Starter highway preview could not generate its route.");
+                return preview;
+            }
             SaveSession session = _nextSaveSession;
             _nextSaveSession = null;
             if (session != null)
@@ -308,6 +318,7 @@ namespace XCity
 
         private void LoadSampleCity(int slot)
         {
+            if (_creatingNewCity) return;
             CloseMenuDialog();
             var asset = Resources.Load<TextAsset>("XCityDemoCity");
             CitySnapshot snapshot = asset != null ? JsonUtility.FromJson<CitySnapshot>(asset.text) : null;
@@ -349,6 +360,7 @@ namespace XCity
 
         private void LoadSavedCity(int slot)
         {
+            if (_creatingNewCity) return;
             // The city behind the menu is already this slot: start playing it without reloading.
             if (_activeSaveSlot == 0 && slot == _menuBackgroundSlot)
             {
@@ -373,18 +385,46 @@ namespace XCity
 
         private void StartNewCity(int slot, string inputName)
         {
+            if (_creatingNewCity) return;
             CloseMenuDialog();
+            _creatingNewCity = true;
             string name = string.IsNullOrWhiteSpace(inputName) ? UiText.DefaultCityName(slot) : inputName.Trim();
             // Preserve a valid previous primary as the backup when overwriting a slot.
             if (_save.HasSave(slot)) _save.TryLoad(slot, out _, out _);
             // The new city lives on the chosen map; the scene reload that follows builds that terrain.
             WorldTerrain.Use(NewMapSpec);
             var city = new CitySimulation { Sandbox = _newSandbox };
+            var start = WorldTerrain.Start;
+            var flat = new bool[GridSize * GridSize];
+            for (int x = 0; x < GridSize; x++) StarterHighwayPlanner.CaptureFlatLand(flat, x);
+            _city.ActivateTerrain();
+            _menuNotice.text = UiText.PlanningStarterHighway;
+            StartCoroutine(CompleteNewCity(slot, name, city, start, flat));
+        }
+
+        private IEnumerator CompleteNewCity(int slot, string name, CitySimulation city, (int X, int Z) start, bool[] flat)
+        {
+            Task<RoadSegment[]> planning = Task.Run(() => StarterHighwayPlanner.Select(flat, start, city.Map.Seed));
+            while (!planning.IsCompleted) yield return null;
+            _creatingNewCity = false;
+            if (!planning.IsCompletedSuccessfully)
+            {
+                _menuNotice.text = UiText.StarterHighwayFailed;
+                yield break;
+            }
+
+            city.ActivateTerrain();
+            if (!city.TryInstallStarterHighway(planning.Result))
+            {
+                _city.ActivateTerrain();
+                _menuNotice.text = UiText.StarterHighwayFailed;
+                yield break;
+            }
             if (!_save.Write(slot, name, city))
             {
                 _city.ActivateTerrain();
                 _menuNotice.text = UiText.CreateFailed;
-                return;
+                yield break;
             }
             EnterSavedCity(slot, name, city);
         }

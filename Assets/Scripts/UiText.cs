@@ -457,6 +457,12 @@ namespace XCity
             _ => HighwayCurveBlocked
         };
 
+        public const string PlanningStarterHighway = "Đang tạo tuyến cao tốc và hai cổng ngoài bản đồ…";
+        public const string StarterHighwayFailed = "Chưa tạo được tuyến cao tốc cho bản đồ này.";
+        public const string MapGateProtected = "Đoạn cổng ngoài bản đồ được bảo vệ.";
+        public const string ConfirmStarterHighwayDemolition = "Phá đoạn này sẽ ngắt tuyến qua bản đồ. Chạm lại cùng đoạn để xác nhận.";
+        public const string StarterBulldozeTap = "Chạm từng đoạn cao tốc khởi đầu để xem cảnh báo trước khi phá.";
+
         public const string HighwayBuildBlocked = "Cao tốc cần dải đất phẳng rộng 3 ô. Bật chế độ cong để đổi hướng.";
         public const string HighwayCurveBlocked = "Đường cong cần đủ chỗ cho dải 3 ô và bán kính ít nhất 8 ô.";
         public const string RoadTapStart = "Chạm điểm đầu rồi điểm cuối, hoặc kéo để vẽ đường";
