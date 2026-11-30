@@ -36,6 +36,23 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void PlayerBuildAcceptsGentleSlopesLikeEveryOtherBuilding()
+        {
+            WorldTerrain.Use(new MapSpec(MapStyle.Continent, 39359));
+            var city = new CitySimulation { Sandbox = true };
+            for (int x = 2; x < CitySimulation.GridSize - 2; x++)
+            for (int z = 2; z < CitySimulation.GridSize - 2; z++)
+            {
+                if (!WorldTerrain.IsSlope(x, z) || !CitySimulation.IsBuildable(x, z, CellType.Residential) ||
+                    !city.TrySetCell(x, z + 1, CellType.Road)) continue;
+                Assert.True(city.TryQuoteZoneBuilding(x, z, CellType.Residential, BuildingModel.RowHouse, out _));
+                Assert.True(city.TryBuildZoneStroke(new[] { (x, z) }, CellType.Residential, BuildingModel.RowHouse, 0));
+                return;
+            }
+            Assert.Fail("No gentle slope beside a buildable road tile on this map");
+        }
+
+        [Fact]
         public void SixLotsShareTheChosenStyleAndUndoTogetherWhileDisconnectedLotsAreSkipped()
         {
             var city = NetworkTests.City(new Dictionary<(int, int), CityCell>());
@@ -108,8 +125,10 @@ namespace XCity.Tests
             Assert.Equal(0, Depth(x + 2, z, 3));
 
             Assert.True(city.TrySetCell(x + 4, z + 2, CellType.Road));
-            Assert.True(city.TryTerraform(new[] { (x + 4, z + 3) }, TerrainTool.Raise));
-            Assert.True(WorldTerrain.IsSlope(x + 4, z + 3));
+            // Gentle slopes take buildings like everywhere else; raise until the slope is too steep to build on.
+            for (int step = 0; step < 6 && CitySimulation.IsBuildable(x + 4, z + 3, CellType.Residential); step++)
+                Assert.True(city.TryTerraform(new[] { (x + 4, z + 3) }, TerrainTool.Raise));
+            Assert.False(CitySimulation.IsBuildable(x + 4, z + 3, CellType.Residential));
             Assert.Equal(0, Depth(x + 4, z + 3, 3));
             Assert.False(city.TryBuildZoneStroke(new[] { (x + 4, z + 3) }, CellType.Residential, BuildingModel.RowHouse, 0));
             var water = Enumerable.Range(0, CitySimulation.GridSize)
