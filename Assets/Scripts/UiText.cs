@@ -593,6 +593,33 @@ namespace XCity
         public static string BusRouteBudget(int fares, int operating) =>
             $"Vé ${fares:N0} · Chi ${operating:N0} · Ròng {(fares - operating):+#,##0;-#,##0;0}";
         public const string TrafficJam = "Kẹt xe";
+        public const string CustomNeighborhoodPark = "Công viên khu phố";
+        public const string CustomPlaza = "Quảng trường tự vẽ";
+        public const string CustomParkHint = "Kéo tô từ 1 đến 16 ô liền cạnh, có mép giáp đường.";
+        public const string CustomParkClear = "Xóa vùng tô";
+        public const string CustomParkConfirm = "Xác nhận xây";
+        internal static string CustomParkName(BuildingModel model) =>
+            model == BuildingModel.Plaza ? CustomPlaza : CustomNeighborhoodPark;
+        internal static string CustomParkArea(int area) => $"Diện tích {area:N0} ô";
+        internal static string CustomParkUnitStats(int cost, int upkeep) => $"Mỗi ô · Giá ${cost:N0} · Duy trì ${upkeep:N0}";
+        internal static string CustomParkPlacement(CustomParkQuote quote)
+        {
+            if (quote.Issue == CustomParkIssue.Empty) return CustomParkHint;
+            if (quote.Issue == CustomParkIssue.Size) return "Tối đa 16 ô. Xóa vùng tô để chọn lại.";
+            string issue = quote.Issue switch
+            {
+                CustomParkIssue.Water => "Chỉ đặt trên đất liền.",
+                CustomParkIssue.Slope => "Các ô phải phẳng và cùng cao độ.",
+                CustomParkIssue.Occupied => "Có ô đã bị chiếm.",
+                CustomParkIssue.Disconnected => "Các ô phải liền nhau theo cạnh.",
+                CustomParkIssue.Road => "Cần ít nhất một mép giáp đường để đặt cổng.",
+                CustomParkIssue.Funds => "Không đủ ngân sách.",
+                CustomParkIssue.Unavailable => "Chưa thể xây công trình này.",
+                _ => "Mũi tên chỉ vị trí cổng."
+            };
+            return $"{CustomParkArea(quote.Area)} · Giá ${quote.Cost:N0} · {Upkeep(quote.Upkeep)}\n{issue}";
+        }
+
         public const string TrafficTapRoad = "Chạm ô đường để xem luồng giao thông.";
         public const string TrafficUpdating = "Đang cập nhật";
         public const string TrafficNoTrips = "Chưa có chuyến qua đoạn này";

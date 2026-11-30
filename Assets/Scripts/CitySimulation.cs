@@ -269,6 +269,7 @@ namespace XCity
         public long dayNetSum;
         public int dayNetTicks;
         public byte[] policies;
+        public SavedCustomPark[] customParks;
     }
 
     public sealed partial class CitySimulation
@@ -307,7 +308,7 @@ namespace XCity
         internal const float PowerPlantHeight = 3.2f;
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
-        internal const int CurrentSchemaVersion = SchoolCampusSchemaVersion;
+        internal const int CurrentSchemaVersion = CustomParkSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -336,6 +337,7 @@ namespace XCity
 
         private sealed class UndoStep
         {
+            internal List<(int Gate, CustomPark Previous)> CustomParks;
             public List<(int X, int Z, CityCell Cell)> Cells;
             public List<(int X, int Z, byte Tier)> Terrain;
             public List<RoadSegment> Segments;
@@ -565,7 +567,7 @@ namespace XCity
                 Cells = cells, Spent = spent, Terrain = terrain, Segments = TakeDroppedSegments(),
                 Lights = lights, InstalledLights = installedLights, DroppedLights = TakeDroppedLights(),
                 RoadEdits = TakeChanges(ref _droppedRoadEdits), SignalSplits = TakeChanges(ref _droppedSignalSplits),
-                Education = TakeDroppedEducation()
+                Education = TakeDroppedEducation(), CustomParks = TakeCustomParkChanges()
             });
         }
 
@@ -594,6 +596,7 @@ namespace XCity
                 NotifyTerrainChanged(step.Terrain);
                 return true;
             }
+            UndoCustomParks(step.CustomParks);
             for (int i = step.Cells.Count - 1; i >= 0; i--)
             {
                 var entry = step.Cells[i];
@@ -641,6 +644,14 @@ namespace XCity
                 bridgeGroup = StationDemolitionOffset + station;
                 cost = AffordableDemolition(6, budget);
                 return cost >= 0;
+            }
+            var customPark = (cell.IsBuildingPart || ParkCatalog.IsPark(cell.Model)) ? CustomParkAt(x, z) : null;
+            if (customPark != null)
+            {
+                if (type != CellType.Empty) return false;
+                bridgeGroup = customPark.Gate;
+                cost = AffordableDemolition(customPark.Tiles.Length, budget);
+                return true;
             }
             if (cell.IsBuildingPart || cell.HasBuildingLot || cell.HasSchoolWing)
             {
@@ -715,6 +726,7 @@ namespace XCity
             if (bridgeGroup >= 0)
             {
                 if (_cells[x, z].IsBridge) return RemoveBridge(x, z, changed);
+                if (_customParks.TryGetValue(bridgeGroup, out var park)) return RemoveCustomPark(park, cost, changed);
                 int anchorX = bridgeGroup / GridSize, anchorZ = bridgeGroup % GridSize;
                 CityCell anchor = _cells[anchorX, anchorZ];
                 if (anchor.Type == CellType.Residential) Population -= BuildingCatalog.Residents(anchor);
@@ -817,7 +829,8 @@ namespace XCity
 
                 if (BuildingCatalog.IsPublicService(cell.Type))
                 {
-                    int upkeep = BuildingServiceUpkeep(cell);
+                    int upkeep = ParkCatalog.IsPark(cell.Model) && _customParks.TryGetValue(index, out var park)
+                        ? park.Upkeep : BuildingServiceUpkeep(cell);
                     netIncome -= upkeep;
                     switch (ServiceOf(cell.Model))
                     {
@@ -1015,6 +1028,7 @@ namespace XCity
             WritePolicies(snapshot);
             WriteStatistics(snapshot);
             WriteHomeEducation(snapshot);
+            WriteCustomParks(snapshot);
             return snapshot;
         }
 
@@ -1096,7 +1110,7 @@ namespace XCity
                     if (cell.Type == CellType.Residential) restored.Population += BuildingCatalog.Residents(cell);
                 }
 
-                if (!restored.RestoreSchoolWings(schoolWings)) return false;
+                if (!restored.RestoreSchoolWings(schoolWings) || !restored.RestoreCustomParks(snapshot)) return false;
                 var strandedWaterfront = new List<int>();
                 foreach (int index in restored._occupied)
                 {

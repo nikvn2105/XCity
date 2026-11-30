@@ -29,7 +29,9 @@ namespace XCity
         Rail,
         RailPassengerRoute,
         RailFreightRoute,
-        DoubleRail
+        DoubleRail,
+        CustomPark,
+        CustomPlaza
     }
 
     public partial class XCityBootstrap : MonoBehaviour
@@ -623,7 +625,12 @@ namespace XCity
             _gestureStart = position;
             _panMoved = false;
             _lastPointerPos = position;
-            if (_activeTool == BuildTool.District) BeginDistrictStroke(position);
+            if (IsCustomParkTool(_activeTool))
+            {
+                _lastParkTile = null;
+                SampleCustomPark(position);
+            }
+            else if (_activeTool == BuildTool.District) BeginDistrictStroke(position);
             else if (UsingCurveRoadTool) UpdateCurvePreview(position);
             else if (_activeTool == BuildTool.Bridge && TryGetCell(position, out var bank))
             {
@@ -645,10 +652,12 @@ namespace XCity
             {
                 HideCurvePreview();
                 _districtLastSample = null;
+                _lastParkTile = null;
                 return;
             }
 
-            if (_activeTool == BuildTool.District) SampleDistrictStroke(position);
+            if (IsCustomParkTool(_activeTool)) SampleCustomPark(position);
+            else if (_activeTool == BuildTool.District) SampleDistrictStroke(position);
             else if (UsingCurveRoadTool) UpdateCurvePreview(position);
             else if (IsRailRouteTool || _activeTool is BuildTool.Pan or BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.TrafficLight or BuildTool.RoadEdit)
             {
@@ -680,6 +689,12 @@ namespace XCity
 
         private void EndGesture(Vector2 position)
         {
+            if (IsCustomParkTool(_activeTool))
+            {
+                if (_isDragging && !IsPointerOverUI(position)) SampleCustomPark(position);
+                CancelGesture();
+                return;
+            }
             if (_schoolWingOwner.HasValue)
             {
                 if (_isDragging && !_panMoved && !IsPanMovement(position) && !IsPointerOverUI(position) &&
@@ -815,6 +830,7 @@ namespace XCity
         private void CancelGesture()
         {
             CancelDistrictStroke();
+            _lastParkTile = null;
             _isDragging = false;
             _activeFingerId = -1;
             _bridgeStart = null;
@@ -1693,6 +1709,10 @@ namespace XCity
                 CellType.PowerPlant => "Nhà máy điện",
                 _ => "Ô trống"
             };
+            var park = ParkCatalog.IsPark(cell.Model) ? _city.CustomParkAt(point.x, point.y) : null;
+            if (park != null)
+                return UiText.CustomParkName(park.Model) + " · " + UiText.CustomParkArea(park.Tiles.Length) +
+                    " · " + UiText.Upkeep(park.Upkeep) + " · " + UiText.Radius(ParkCatalog.Get(park.Model).Radius);
             if (type == CellType.Residential && cell.Level > 0)
                 label += $" · Cấp {cell.Level} · {BuildingCatalog.Residents(cell)} dân · {UiText.Happiness} {_city.GetHappiness(point.x, point.y)}%" +
                     $" · Dịch vụ: {DescribeCoverage(_city.GetCoverage(point.x, point.y))}" +
@@ -1917,6 +1937,7 @@ namespace XCity
             RefreshBuildBar();
             RefreshInfoViewHUD();
             if (_schoolWingOwner.HasValue) RefreshSchoolWingPreview();
+            if (IsCustomParkTool(_activeTool)) RefreshCustomParkPreview();
             RefreshCurveToggle();
 
             if (_undoButton != null) _undoButton.interactable = _city.CanUndoBuild;
@@ -1940,6 +1961,7 @@ namespace XCity
                     BuildTool.TrafficLight => UiText.TrafficLightHint,
                     BuildTool.RoadEdit => UiText.RoadEditHint,
                     BuildTool.District => UiText.DistrictHint,
+                    BuildTool.CustomPark or BuildTool.CustomPlaza => UiText.CustomParkHint,
                     BuildTool.BusRoute => UiText.BusRouteHint,
                     BuildTool.MetroRoute => UiText.MetroRouteHint,
                     BuildTool.Rail => UiText.RailTrackHint,
