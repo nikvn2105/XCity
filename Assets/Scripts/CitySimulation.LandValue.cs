@@ -69,6 +69,7 @@ namespace XCity
         private const byte NearPollution = 8;
         private const byte NearIncinerator = 16;
         private const byte NearRecycling = 32;
+        private const byte NearCoal = 64;
 
         // Unknown (or invalidated) flags are resolved only for cells somebody actually reads.
         private byte[] _landFeatures;
@@ -83,7 +84,8 @@ namespace XCity
             byte features = LandFeaturesAt(x, z, index);
             int value = 50 + 8 * ServiceCatalog.Count(GetCoverage(x, z)) + ParkInfluence(index);
             if ((features & NearWater) != 0) value += 12;
-            if ((features & NearPollution) != 0) value -= 18;
+            if ((features & NearCoal) != 0) value -= 26;
+            else if ((features & NearPollution) != 0) value -= 18;
             else if ((features & NearIncinerator) != 0) value -= 10;
             else if ((features & NearRecycling) != 0) value -= 5;
             CityCell cell = _cells[x, z];
@@ -206,8 +208,8 @@ namespace XCity
                 else
                 {
                     byte flag = PollutionFlag(_cells[cx, cz]);
-                    if (flag == NearPollution) return flag;
-                    if (flag == NearIncinerator) nearby = flag;
+                    if (flag == NearCoal) return flag;
+                    if (flag == NearPollution || (flag == NearIncinerator && nearby != NearPollution)) nearby = flag;
                     else if (flag == NearRecycling && nearby == 0) nearby = flag;
                 }
             }
@@ -231,9 +233,11 @@ namespace XCity
         }
 
         internal static bool EmitsIndustrialPollution(CityCell cell) =>
-            cell.Type == CellType.Industrial || (cell.Type == CellType.PowerPlant && cell.Model != BuildingModel.WindPlant);
+            cell.Type == CellType.Industrial || (cell.Type == CellType.PowerPlant &&
+                cell.Model is not (BuildingModel.WindPlant or BuildingModel.FusionPlant));
 
         private static byte PollutionFlag(CityCell cell) =>
+            cell.Model == BuildingModel.CoalPlant ? NearCoal :
             EmitsIndustrialPollution(cell) || cell.Model == BuildingModel.Landfill ? NearPollution : cell.Model switch
             {
                 BuildingModel.Incinerator => NearIncinerator,

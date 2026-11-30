@@ -128,7 +128,7 @@ namespace XCity
             public int Range(int a, int bExcl) => a + (int)(Next() * (bExcl - a));
         }
 
-        public static void Build(MeshBuilder b, int x, int z, CityCell cell, int quarterTurns, Vector3 cellCenterLocal, int parkedCars = 0, int zonedStyle = -1)
+        public static void Build(MeshBuilder b, int x, int z, CityCell cell, int quarterTurns, Vector3 cellCenterLocal, int parkedCars = 0, int zonedStyle = -1, bool animatedWind = false)
         {
             if (zonedStyle >= 0)
             {
@@ -139,7 +139,7 @@ namespace XCity
 
             if (cell.Type == CellType.Industrial || cell.Type == CellType.PowerPlant)
             {
-                IndustrialMeshFactory.Build(b, x, z, cell, quarterTurns, cellCenterLocal);
+                IndustrialMeshFactory.Build(b, x, z, cell, quarterTurns, cellCenterLocal, animatedWind);
                 return;
             }
 
@@ -213,7 +213,13 @@ namespace XCity
             }
             if (cell.Model == BuildingModel.WindPlant)
             {
-                IndustrialMeshFactory.BuildWindTurbine(builder);
+                IndustrialMeshFactory.BuildWindTurbine(builder, includeRotor: true);
+                return;
+            }
+            if (UtilityCatalog.IsNewModel(cell.Model))
+            {
+                if (cell.Type == CellType.PowerPlant) IndustrialMeshFactory.BuildUtilityPlant(builder, cell.Model, detailed: false);
+                else BuildModernWaterWorks(builder, cell.Model, cell.HasUtilityModule, detailed: false);
                 return;
             }
             if (ParkCatalog.IsLandmark(cell.Model))
@@ -230,6 +236,14 @@ namespace XCity
                     LotGrass, LotGrass);
                 builder.AddSimpleBox(new Vector3(0.94f, 0.42f, 0.70f), new Vector3(0.55f, 0.76f, 0.55f),
                     LotGrass, LotGrass);
+                return;
+            }
+            if (UtilityCatalog.Kind(cell) is UtilityKind.Water or UtilityKind.Sewage or UtilityKind.Garbage)
+            {
+                var palette = new CellRng(1);
+                var shape = new CellRng(2);
+                var detail = new CellRng(3);
+                BuildCatalogModel(builder, 0, 0, cell, Mathf.Max(1.5f, cell.Height), ref palette, ref shape, ref detail);
                 return;
             }
             var (walls, roof, width) = cell.Type switch
@@ -645,6 +659,10 @@ namespace XCity
                 case BuildingModel.SewagePlant:
                     BuildUtility(b, cell.Model, height, CatalogVariant(x, z), ref palette, ref detail);
                     break;
+                case BuildingModel.LargeWaterPump:
+                case BuildingModel.WastewaterWorks:
+                    BuildModernWaterWorks(b, cell.Model, cell.HasUtilityModule, detailed: true);
+                    break;
             }
         }
 
@@ -723,11 +741,19 @@ namespace XCity
             var teal = new Color32(56, 136, 112, 255);
             b.AddBox(new Vector3(0f, 0.96f, -0.45f), new Vector3(2.96f, 1.84f, 2.39f), steel, steel);
             b.AddGableRoof(new Vector3(0f, 1.87f, -0.45f), 3.16f, 2.55f, 0.66f, 0.08f, teal, steel);
+            b.AddBox(new Vector3(0f, 0.061f, 1.10f), new Vector3(3.55f, 0.06f, 1.38f), ConcreteLight, ConcreteLight);
+            b.AddBox(new Vector3(0f, 1.24f, 1.04f), new Vector3(2.89f, 0.12f, 0.58f), teal, steel);
             for (int bay = -1; bay <= 1; bay++)
             {
                 float x = bay * 0.90f;
                 b.AddBox(new Vector3(x, 0.59f, 0.75f), new Vector3(0.70f, 1.04f, 0.05f), LotAsphalt, steel);
-                b.AddBox(new Vector3(x, 0.30f, 1.27f), new Vector3(0.58f, 0.53f, 0.68f), teal, steel);
+                b.AddBox(new Vector3(x - 0.42f, 0.10f, 1.41f), new Vector3(0.045f, 0.07f, 0.61f), LotPaving, LotPaving);
+                if (bay != 1)
+                {
+                    var bale = bay < 0 ? new Color32(151, 131, 95, 255) : new Color32(160, 171, 160, 255);
+                    b.AddBox(new Vector3(x, 0.23f, 1.45f), new Vector3(0.56f, 0.31f, 0.47f), bale, bale);
+                    b.AddBox(new Vector3(x, 0.39f, 1.45f), new Vector3(0.065f, 0.018f, 0.47f), steel, steel);
+                }
             }
         }
 
@@ -749,6 +775,11 @@ namespace XCity
                 if (variant == 1) b.AddGableRoof(roof, width, 2.24f, 0.64f, 0.04f, metal, concrete);
                 if (variant == 2)
                     b.AddBox(new Vector3(1.16f, 0.72f, 0.46f), new Vector3(0.99f, 1.36f, 1.37f), concrete, metal);
+
+                b.AddBox(new Vector3(-0.35f, 0.62f, 1.10f), new Vector3(1.66f, 1.13f, 0.38f), metal, metal);
+                b.AddBox(new Vector3(-0.35f, 0.56f, 1.30f), new Vector3(0.83f, 0.98f, 0.04f), LotAsphalt, metal);
+                b.AddBox(new Vector3(-0.35f, 1.19f, 1.32f), new Vector3(1.77f, 0.12f, 0.52f), amber, metal);
+                b.AddBox(new Vector3(-0.35f, 0.063f, 1.48f), new Vector3(1.85f, 0.045f, 0.61f), ConcreteLight, ConcreteLight);
 
                 int roll = detail.Range(0, 3);
                 if (roll != 1 && variant != 1)
@@ -781,6 +812,11 @@ namespace XCity
                         new Vector3(0.09f, 0.53f, 0.09f), metal, metal);
             }
 
+            var lane = new Color32(121, 116, 102, 255);
+            b.AddBox(new Vector3(1.23f, 0.089f, 0.15f), new Vector3(0.74f, 0.03f, 3.00f), lane, lane);
+            b.AddBox(new Vector3(0f, 0.091f, -1.35f), new Vector3(2.55f, 0.03f, 0.54f), lane, lane);
+            b.AddBox(new Vector3(-1.22f, 0.089f, -0.17f), new Vector3(0.57f, 0.03f, 2.13f), lane, lane);
+            b.AddBox(new Vector3(0f, 0.16f, -0.63f), new Vector3(0.11f, 0.18f, 1.33f), dirtTop, dirt);
             float moundX = variant == 1 ? 0.55f : -0.55f;
             b.AddCylinder(new Vector3(moundX, 0.08f, -0.66f), variant == 2 ? 0.59f : 0.88f,
                 0.28f, variant == 2 ? 0.95f : 0.67f, 7, dirt, true, dirtTop);
@@ -855,6 +891,54 @@ namespace XCity
             b.AddBox(new Vector3(x, 0.12f, z), new Vector3(0.44f, 0.14f, 0.13f), stone, stone);
         }
 
+        private static void BuildModernWaterWorks(MeshBuilder b, BuildingModel model, bool upgraded, bool detailed)
+        {
+            bool pump = model == BuildingModel.LargeWaterPump;
+            var concrete = new Color32(186, 188, 180, 255);
+            var steel = new Color32(121, 143, 150, 255);
+            var roof = new Color32(62, 81, 88, 255);
+            var water = new Color32(91, 119, 109, 255);
+            var pipe = new Color32(61, 132, 153, 255);
+            b.AddBox(new Vector3(0f, 0.075f, 0f), new Vector3(3.62f, 0.14f, 3.61f), concrete, concrete);
+            b.AddBox(new Vector3(-0.95f, 0.66f, 0.39f), new Vector3(1.23f, 1.17f, 2.25f), concrete, roof);
+            b.AddBox(new Vector3(-0.95f, 1.22f, 0.39f), new Vector3(1.34f, 0.16f, 2.34f), roof, roof);
+            b.AddBox(new Vector3(-0.94f, 0.62f, 1.53f), new Vector3(0.53f, 0.70f, 0.035f), roof, roof);
+            if (pump)
+            {
+                b.AddBox(new Vector3(0.61f, 0.43f, -1.18f), new Vector3(0.23f, 0.26f, 1.00f), pipe, steel);
+                for (int i = 0; i < (upgraded ? 3 : 2); i++)
+                {
+                    float z = -0.76f + i * 0.88f;
+                    b.AddBox(new Vector3(0.78f, 0.23f, z), new Vector3(1.52f, 0.14f, 0.62f), concrete, concrete);
+                    b.AddWheelCylinder(new Vector3(0.82f, 0.50f, z), 0.27f, 1.10f, 12, steel, pipe);
+                    b.AddBox(new Vector3(1.32f, 0.39f, z), new Vector3(0.31f, 0.43f, 0.29f), pipe, pipe);
+                }
+                b.AddBox(new Vector3(1.42f, 0.48f, upgraded ? 0.05f : -0.27f),
+                    new Vector3(0.15f, 0.16f, upgraded ? 2.50f : 1.86f), pipe, steel);
+            }
+            else
+            {
+                b.AddBox(new Vector3(0.59f, 0.27f, -0.77f), new Vector3(1.91f, 0.28f, 1.34f), concrete, roof);
+                for (int i = 0; i < 2; i++)
+                    b.AddBox(new Vector3(0.16f + 0.86f * i, 0.418f, -0.77f),
+                        new Vector3(0.77f, 0.016f, 1.17f), water, water);
+                for (int i = 0; i < (upgraded ? 2 : 1); i++)
+                {
+                    var tank = new Vector3(0.08f + i * 1.05f, 0.14f, 0.84f);
+                    const float radius = 0.49f;
+                    b.AddCylinder(tank, radius, radius, 0.34f, 16, concrete, true, water);
+                    b.AddBox(tank + new Vector3(0f, 0.38f, 0f),
+                        new Vector3(radius * 2.07f, 0.06f, 0.09f), roof, steel);
+                }
+            }
+            if (detailed)
+            {
+                for (int i = 0; i < 4; i++)
+                    b.AddBox(new Vector3(-0.30f, 0.87f, -0.42f + i * 0.43f),
+                        new Vector3(0.025f, 0.25f, 0.25f), steel, steel);
+            }
+        }
+
         private static void BuildUtility(MeshBuilder b, BuildingModel model, float h, int variant,
             ref CellRng palette, ref CellRng detail)
         {
@@ -874,24 +958,11 @@ namespace XCity
                 if (detail.Next() < 0.5f)
                     AddWallAcUnit(b, pumpFoot + Vector3.up * (pumpH * 0.5f), new Vector3(1.35f, pumpH, 1.75f),
                         variant == 1 ? 2 : 3, 0.20f, pumpFoot.y + 0.65f, ConcreteLight);
-                if (variant == 2)
-                {
-                    // Elevated water tower on four legs.
-                    var tower = new Vector3(0.85f, 0.09f, 0f);
-                    for (int i = 0; i < 4; i++)
-                        b.AddBox(tower + new Vector3(i < 2 ? -0.38f : 0.38f, h * 0.30f, i % 2 == 0 ? -0.38f : 0.38f),
-                            new Vector3(0.08f, h * 0.60f, 0.08f), slate, slate);
-                    b.AddCylinder(tower + Vector3.up * (h * 0.58f), 0.66f, 0.66f, h * 0.36f, 14, steel, true, slate);
-                    b.AddCylinder(tower + Vector3.up * (h * 0.94f), 0.70f, 0.08f, 0.32f, 14, slate, false, slate);
-                }
-                else
-                {
-                    for (int i = 0; i < 2; i++)
-                    {
-                        var tank = new Vector3(0.85f * sx, 0.09f, -0.80f + i * 1.45f);
-                        b.AddCylinder(tank, 0.62f, 0.62f, h * 0.85f, 14, steel, true, slate);
-                    }
-                }
+                b.AddBox(new Vector3(0.78f * sx, 0.18f, -0.32f), new Vector3(1.46f, 0.15f, 1.27f), concrete, concrete);
+                b.AddWheelCylinder(new Vector3(0.80f * sx, 0.50f, -0.29f), 0.27f, 1.13f, 12, steel, water);
+                b.AddBox(new Vector3(1.28f * sx, 0.36f, -0.78f), new Vector3(0.22f, 0.26f, 0.89f), water, slate);
+                b.AddBox(new Vector3(0.84f * sx, 0.35f, -1.26f), new Vector3(1.10f, 0.24f, 0.23f), water, water);
+                b.AddBox(new Vector3(0.80f * sx, 0.10f, 0.82f), new Vector3(1.12f, 0.08f, 0.56f), slate, slate);
             }
             else
             {

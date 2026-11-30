@@ -109,7 +109,7 @@ namespace XCity
                 bool funded = service >= 0 && service < _fundingTexts.Length;
                 Text rate = null;
                 _spendingTexts[i] = funded
-                    ? AddBudgetRow(spending, UiText.SpendingLines[i], lineColors[i],
+                    ? AddBudgetRow(spending, service == (int)BudgetService.Garbage ? UiText.GarbageBulkOutput : UiText.SpendingLines[i], lineColors[i],
                         () => ChangeFunding((BudgetService)service, -FundingStep),
                         () => ChangeFunding((BudgetService)service, FundingStep), out rate)
                     : AddBudgetRow(spending, UiText.SpendingLines[i], lineColors[i], null, null, out rate);

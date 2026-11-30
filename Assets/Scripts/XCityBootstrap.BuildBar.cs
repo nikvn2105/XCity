@@ -162,9 +162,9 @@ namespace XCity
                 BuildingModel.HistoryMuseum => UiIcon.School,
                 _ when ParkCatalog.IsPark(option.Model) => UiIcon.Park,
                 BuildingModel.Harbor => UiIcon.Boat,
-                BuildingModel.WaterPump => UiIcon.Water,
+                BuildingModel.WaterPump or BuildingModel.LargeWaterPump => UiIcon.Water,
                 BuildingModel.Landfill => UiIcon.Delete,
-                BuildingModel.SewagePlant or BuildingModel.Incinerator or BuildingModel.RecyclingCentre => UiIcon.Recycling,
+                BuildingModel.SewagePlant or BuildingModel.WastewaterWorks or BuildingModel.Incinerator or BuildingModel.RecyclingCentre => UiIcon.Recycling,
                 _ => UiIcon.School
             };
         }
@@ -244,11 +244,14 @@ namespace XCity
                     new BuildOption(UiText.RaiseTerrain, BuildTool.RaiseTerrain),
                     new BuildOption(UiText.LowerTerrain, BuildTool.LowerTerrain),
                     new BuildOption(UiText.LevelTerrain, BuildTool.LevelTerrain)),
-                Category(UiText.Utilities, UiIcon.Bolt, UiTheme.Utilities, new BuildOption(UiText.PowerPlant, BuildTool.PowerPlant),
-                    ModelOption(BuildTool.PowerPlant, BuildingModel.GasPlant),
+                Category(UiText.Utilities, UiIcon.Bolt, UiTheme.Utilities,
+                    ModelOption(BuildTool.PowerPlant, BuildingModel.DieselPlant),
+                    ModelOption(BuildTool.PowerPlant, BuildingModel.CoalPlant),
+                    ModelOption(BuildTool.PowerPlant, BuildingModel.FusionPlant),
                     ModelOption(BuildTool.PowerPlant, BuildingModel.WindPlant),
                     ModelOption(BuildTool.CivicService, BuildingModel.WaterPump),
-                    ModelOption(BuildTool.CivicService, BuildingModel.SewagePlant),
+                    ModelOption(BuildTool.CivicService, BuildingModel.LargeWaterPump),
+                    ModelOption(BuildTool.CivicService, BuildingModel.WastewaterWorks),
                     ModelOption(BuildTool.CivicService, BuildingModel.Landfill),
                     ModelOption(BuildTool.CivicService, BuildingModel.Incinerator),
                     ModelOption(BuildTool.CivicService, BuildingModel.RecyclingCentre)),
@@ -423,8 +426,8 @@ namespace XCity
                 glyph.font = UiTheme.IconFont;
                 glyph.resizeTextForBestFit = false;
 
-                bool civicFacility = ServiceCatalog.CivicTier(option.Model) != 0;
-                float titleBottom = civicFacility ? -94f : -80f;
+                bool longName = UtilityCatalog.IsNewModel(option.Model) || ServiceCatalog.CivicTier(option.Model) != 0;
+                float titleBottom = longName ? -94f : -80f;
                 Text title = BuildLabel(card.transform, option.Name, UiTheme.SmallSize - 1, new Vector2(0, 1), Vector2.one,
                     new Vector2(10, titleBottom), new Vector2(-10, -60), TextAnchor.MiddleLeft);
                 title.fontStyle = FontStyle.Bold;
@@ -479,7 +482,17 @@ namespace XCity
             if (option.Tool == BuildTool.PowerPlant)
                 return UiText.Price(option.Model == BuildingModel.Default ? CitySimulation.PowerPlantCost : BuildingCatalog.Get(option.Model).Cost, false) +
                     "\n" + UiText.Upkeep(CitySimulation.PowerUpkeep(option.Model)) + "\n" + UiText.PowerSupply(CitySimulation.PowerCapacity(option.Model)) +
+                    " · " + UiText.SchoolDimensions(BuildingCatalog.Footprint(option.Model)) +
                     (option.Model == BuildingModel.WindPlant ? "\n" + UiText.CleanPower : "");
+
+            if (option.Model is BuildingModel.WaterPump or BuildingModel.LargeWaterPump or BuildingModel.WastewaterWorks)
+            {
+                var source = new CityCell { Type = CellType.CivicService, Model = option.Model };
+                return UiText.Price(BuildingCatalog.Get(option.Model).Cost, false) + "\n" +
+                    UiText.Upkeep(BuildingCatalog.ServiceUpkeep(option.Model)) + "\n" +
+                    UiText.UtilityUsage(UtilityCatalog.Kind(source), UtilityCatalog.Capacity(source)) + " · " +
+                    UiText.SchoolDimensions(BuildingCatalog.Footprint(option.Model));
+            }
 
             if (GarbageCatalog.IsFacility(option.Model))
             {

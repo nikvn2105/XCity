@@ -13,6 +13,7 @@ namespace XCity.Tests
         {
             var city = Restore((0, 0, Building(BuildingModel.Landfill)),
                 (1, 0, Home), (-2, 0, Home), (3, 0, Home), (4, 0, Home), (12, 0, Home), (13, 0, Home));
+            Assert.True(city.TryApplyBuild(Enumerable.Range(-2, 16).Select(x => (Center + x, Center + 1)), CellType.Road));
             city.SetFunding(BudgetService.Garbage, 50);
 
             Assert.Equal(90, city.GarbageProduced);
@@ -28,7 +29,7 @@ namespace XCity.Tests
             Assert.Equal((75, 180), city.GarbageFacilityAt(Center, Center));
 
             city.Tick();
-            Assert.Equal(27, city.LastBudget.Garbage);
+            Assert.Equal(30, city.LastBudget.Garbage);
             Assert.Equal(city.LastBudget.Income - city.LastBudget.Spending, city.LastNetIncome);
         }
 
@@ -49,6 +50,7 @@ namespace XCity.Tests
         {
             var city = Restore((-2, 0, Building(BuildingModel.Landfill)),
                 (2, 0, Building(BuildingModel.Landfill)), (0, 0, Home), (13, 0, Home));
+            Assert.True(city.TryApplyBuild(Enumerable.Range(-2, 16).Select(x => (Center + x, Center + 1)), CellType.Road));
             Assert.Equal(30, city.GarbageProduced);
             Assert.Equal(30, city.GarbageCollected);
             Assert.Equal((15, 120), city.GarbageFacilityAt(Center - 2, Center));
@@ -104,11 +106,58 @@ namespace XCity.Tests
             unserved.Tick();
             Assert.Equal(12, unserved.LastBudget.IndustrialTax);
 
-            cells.Add((7, 0, Building(BuildingModel.Landfill)));
+            cells.Add((1, 4, Building(BuildingModel.Landfill)));
             var served = Restore(cells.ToArray());
             Assert.True(served.HasGarbageService(Center + 1, Center));
             served.Tick();
             Assert.Equal(15, served.LastBudget.IndustrialTax);
+        }
+
+        [Fact]
+        public void TrucksPlanAReturnTripAndStopCollectingWhenTheRoadIsCut()
+        {
+            var city = Restore((0, 0, Building(BuildingModel.Landfill)), (5, 0, Home));
+            int facility = CitySimulation.CellIndex(Center, Center);
+            var route = new List<int>();
+            Assert.Equal(0, city.GarbageCollected);
+            Assert.True(city.TryApplyBuild(Enumerable.Range(0, 6).Select(x => (Center + x, Center + 1)), CellType.Road));
+            Assert.Equal(15, city.GarbageCollected);
+            Assert.True(city.TryPlanGarbageTrip(facility, 0, route, out int home, out int pickupStep, out int second));
+            Assert.Equal(CitySimulation.CellIndex(Center, Center + 1), home);
+            Assert.Equal((0, false), city.GarbageRouteReport(facility));
+            Assert.Equal(5, pickupStep);
+            Assert.Equal(-1, second);
+            Assert.Equal(Enumerable.Repeat(1, 5).Concat(Enumerable.Repeat(0, 5)), route);
+            Assert.True(city.TrySetCell(Center + 3, Center + 1, CellType.Empty));
+            Assert.Equal(0, city.GarbageCollected);
+            Assert.False(city.TryPlanGarbageTrip(facility, 0, route, out _, out _, out _));
+            Assert.Equal((15, true), city.GarbageRouteReport(facility));
+            Assert.True(city.TryUndoBuild());
+            Assert.Equal(15, city.GarbageCollected);
+        }
+
+        [Fact]
+        public void TruckCanCollectAtTwoStopsBeforeReturning()
+        {
+            var city = Restore((0, 0, Building(BuildingModel.Landfill)), (2, 0, Home), (5, 0, Home));
+            Assert.True(city.TryApplyBuild(Enumerable.Range(0, 6).Select(x => (Center + x, Center + 1)), CellType.Road));
+            var route = new List<int>();
+            Assert.True(city.TryPlanGarbageTrip(CitySimulation.CellIndex(Center, Center), 0, route, out _, out int first, out int second));
+            Assert.Equal((2, 5, 10), (first, second, route.Count));
+        }
+
+        [Fact]
+        public void AnIndividualGarbageSettingOverridesTheBulkRateAndNewFacilitiesStartAt100()
+        {
+            var city = Restore((0, 0, Building(BuildingModel.Landfill)), (3, 0, Building(BuildingModel.Landfill)));
+            city.SetFunding(BudgetService.Garbage, 150);
+            Assert.True(city.TrySetUtilityOutput(Center, Center, 200));
+            Assert.True(city.TrySetCell(Center + 5, Center, CellType.CivicService, BuildingModel.Landfill));
+            Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out var loaded));
+            UtilityReport individual = loaded.GetUtilityReport(Center, Center);
+            Assert.Equal((200, 240, 54), (individual.Output, individual.Capacity, individual.Upkeep));
+            Assert.Equal(150, loaded.GetUtilityReport(Center + 3, Center).Output);
+            Assert.Equal(100, loaded.GetUtilityReport(Center + 5, Center).Output);
         }
 
         [Theory]
