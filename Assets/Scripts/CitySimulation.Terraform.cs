@@ -48,7 +48,7 @@ namespace XCity
             for (int nz = Math.Max(0, z - 1); nz <= Math.Min(GridSize - 1, z + 2); nz++)
             {
                 CityCell cell = _cells[nx, nz];
-                if (cell.Type is CellType.RailYard or CellType.PortYard || cell.RoadType == RoadType.Highway ||
+                if (cell.Type is CellType.RailYard or CellType.PortYard || cell.RoadType == RoadType.Highway || ElevatedHighwayAt(nx, nz) != 0 ||
                     ThroughStationTrack(nx, nz) != RoadConnections.None)
                 {
                     TerrainPatch after = WorldTerrain.SurfaceAfterEdit(nx, nz, changedIndex, target, planned);

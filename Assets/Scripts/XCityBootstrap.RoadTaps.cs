@@ -25,6 +25,10 @@ namespace XCity
         private readonly HashSet<(int X, int Z)> _avenueFootprint = new HashSet<(int X, int Z)>();
         private int _avenuePreviewCount;
         private bool _avenueBlocked;
+        private byte _highwayLevel;
+        private HighwayDeckQuote _deckQuote;
+        private bool BuildingElevatedHighway => _activeTool == BuildTool.Road &&
+            _activeRoadType == RoadType.Highway && _highwayLevel > 0;
 
         private bool UsingCurveTool => _activeTool == BuildTool.Road && _curveRoads ||
             _activeTool == BuildTool.Rail && _curveRails;
@@ -38,6 +42,7 @@ namespace XCity
             {
                 RoadSegment segment = default;
                 bool straight = CitySimulation.TryHighwayPath(GetStrokeCells(), out segment);
+                if (!straight) _deckQuote = HighwayDeckQuote.Geometry;
                 _avenueBlocked = !straight || !ShowHighwayPreview(segment);
                 if (!straight && _stroke.Count != 0)
                 {
@@ -120,6 +125,7 @@ namespace XCity
             _strokeCells.Clear();
             _strokeCost = 0;
             _strokeOverBudget = false;
+            if (BuildingElevatedHighway) _deckQuote = HighwayDeckQuote.Geometry;
 
             if (_curvePreviewPath == null || _curvePreviewPath.Count == 0)
             {
@@ -182,7 +188,15 @@ namespace XCity
 
         private bool ShowHighwayPreview(RoadSegment segment, List<(int X, int Z)> fallback = null)
         {
-            bool ready = _city.QuoteHighway(segment, out var geometry, out _strokeCost);
+            ElevatedHighway deck = null;
+            HighwayGeometry geometry;
+            bool ready;
+            if (BuildingElevatedHighway)
+            {
+                _deckQuote = _city.QuoteElevatedHighway(segment, _highwayLevel, out deck, out geometry, out _strokeCost);
+                ready = _deckQuote == HighwayDeckQuote.Ready;
+            }
+            else ready = _city.QuoteHighway(segment, out geometry, out _strokeCost);
             _strokeOverBudget = _strokeCost > _city.Money;
             if (geometry != null)
             {
@@ -190,7 +204,14 @@ namespace XCity
                 foreach (int key in geometry.Tiles.Keys)
                 {
                     Vector2Int tile = new Vector2Int(key / GridSize, key % GridSize);
-                    ShowStreetPreview(index++, tile, ready ? _roadPreviewMat : _invalidPreviewMat, PreviewRise(tile));
+                    float rise = PreviewRise(tile);
+                    if (deck != null && deck.FitsRamps)
+                    {
+                        var slice = geometry.Tiles[key];
+                        float t = (slice.First + slice.Last + 1f) * .5f / geometry.Steps;
+                        rise += Mathf.Max(0f, deck.Height(t) - WorldTerrain.SurfaceY(tile.x, tile.y));
+                    }
+                    ShowStreetPreview(index++, tile, ready ? _roadPreviewMat : _invalidPreviewMat, rise);
                 }
                 _avenuePreviewCount = index;
             }
@@ -239,6 +260,7 @@ namespace XCity
                 HideCurvePreview();
                 bool rail = _activeTool == BuildTool.Rail;
                 if (canBuild && (rail ? _city.TryBuildRailCurve(segment) :
+                    BuildingElevatedHighway ? _city.TryBuildElevatedHighway(segment, _highwayLevel, out _) :
                     BuildRoadWithSlopeHint(() => _city.TryBuildSegment(segment, out _))))
                 {
                     _audio?.PlayRoad();
@@ -246,6 +268,7 @@ namespace XCity
                     SetRoadAnchor(cell);
                 }
                 else ShowToast(rail ? UiText.RailCurveFailed :
+                    BuildingElevatedHighway ? UiText.ElevatedHighwayError(_deckQuote) :
                     _activeRoadType == RoadType.Highway ? UiText.HighwayCurveBlocked : UiText.CurveFailed, UiTheme.Danger, UiIcon.Warning);
                 RefreshHUD();
                 return;

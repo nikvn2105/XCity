@@ -71,6 +71,7 @@ namespace XCity
             public List<int> Route; // directions to the destination; null while wandering
             public int RouteStep;
             public bool CarriesCargo, FarmDelivery;
+            public HighwayDrive Highway;
             public int FarmWarehouse, FarmMarket, FarmRoadVersion;
             public int BusRouteId;
             public int GarbageFacility = -1, GarbagePickupStep, GarbageSecondPickupStep;
@@ -353,7 +354,7 @@ namespace XCity
             for (int i = _vehicles.Count - 1; i >= 0; i--)
             {
                 var cell = _vehicles[i].Cell;
-                if (_vehicles[i].Emergency != null || _vehicles[i].BusRouteId != 0 || IsFollowed(_vehicles[i]) || view.Contains(cell.x, cell.y)) continue;
+                if (_vehicles[i].Highway != null || _vehicles[i].Emergency != null || _vehicles[i].BusRouteId != 0 || IsFollowed(_vehicles[i]) || view.Contains(cell.x, cell.y)) continue;
                 RemoveVehicleAt(i);
             }
         }
@@ -385,6 +386,7 @@ namespace XCity
                 return;
             }
             _animTime += dt;
+            UpdateHighwayDrives(dt);
 
             int roadVersion = _city.Roads.Version;
             if (roadVersion != _lastRoadVersion)
@@ -418,7 +420,7 @@ namespace XCity
             for (int i = _vehicles.Count - 1; i >= 0; i--)
             {
                 Vehicle v = _vehicles[i];
-                if (v.Emergency != null) continue;
+                if (v.Emergency != null || v.Highway != null) continue;
                 if (v.GarbageDwell > 0f)
                 {
                     v.GarbageDwell -= dt;
@@ -450,7 +452,7 @@ namespace XCity
                 {
                     if (j == i) continue;
                     Vehicle other = _vehicles[j];
-                    if (other.Emergency != null) continue;
+                    if (other.Emergency != null || other.Highway != null) continue;
                     bool sameCell = other.Cell == v.Cell, exitCell = other.Cell == nextCell;
                     if (!sameCell && !exitCell) continue;
                     if ((sameCell ? OnAvenueDeck(v) : ApproachesAvenueDeck(v, nextCell)) != OnAvenueDeck(other))
@@ -664,6 +666,7 @@ namespace XCity
 
         internal void UpdateHiddenBusRoutes(float dt)
         {
+            if (dt > 0f) UpdateHighwayDrives(dt);
             SyncEmergencyVehicles(dt);
             UpdateBusSchedule(dt);
             SyncRouteVehicles();
@@ -981,7 +984,7 @@ namespace XCity
                     _followPosition = pose.Position;
                     _followTangent = Quaternion.Euler(0f, pose.Turns * 90f, 0f) * Vector3.forward;
                 }
-                else if ((uint)vehicle.OutDir < 4 && IsRoad(vehicle.Cell.x, vehicle.Cell.y))
+                else if (vehicle.Highway != null || (uint)vehicle.OutDir < 4 && IsRoad(vehicle.Cell.x, vehicle.Cell.y))
                     SampleVehicle(vehicle, out _followPosition, out _followTangent);
                 // A stopped target stays visible and selectable by the camera without blocking live traffic.
                 _stoppedFollowVehicle = new Vehicle
@@ -1001,6 +1004,7 @@ namespace XCity
             vehicle.WaitSeconds = 0f;
             _vehicles.RemoveAt(index);
             if (vehicle.FarmDelivery) ReturnFarmTruck(vehicle);
+            if (vehicle.Highway != null) ReturnHighwayDriver(vehicle);
             _topologyDirty = true;
         }
 
@@ -1301,7 +1305,7 @@ namespace XCity
             for (int i = _vehicles.Count - 1; i >= 0; i--)
             {
                 Vehicle v = _vehicles[i];
-                if (v.Emergency != null || v.BusRouteId != 0) continue;
+                if (v.Emergency != null || v.Highway != null || v.BusRouteId != 0) continue;
                 if (v.GarbageFacility >= 0)
                 {
                     RemoveVehicleAt(i);
@@ -1614,6 +1618,11 @@ namespace XCity
 
         private void SampleVehicle(Vehicle vehicle, out Vector3 pos, out Vector3 tangent)
         {
+            if (vehicle.Highway != null)
+            {
+                SampleHighwayDriver(vehicle, out pos, out tangent);
+                return;
+            }
             if (vehicle.Emergency != null)
             {
                 SampleEmergencyVehicle(vehicle, out pos, out tangent);

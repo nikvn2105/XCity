@@ -38,6 +38,8 @@ namespace XCity
             }
         }
 
+        private RoadArc _arc;
+        internal RoadArc Arc => _arc ??= new RoadArc(Segment);
         internal RoadSegment Segment { get; }
         internal int Steps { get; }
         internal readonly Dictionary<int, Slice> Tiles = new Dictionary<int, Slice>();

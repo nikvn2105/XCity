@@ -182,7 +182,8 @@ namespace XCity
                 for (int i = 0; i < path.Count; i++)
                 {
                     var (x, z) = path[i];
-                    if (!IsInBounds(x, z) || !IsBuildable(x, z, CellType.Rail)) return false;
+                    if (!IsInBounds(x, z) || !IsBuildable(x, z, CellType.Rail) ||
+                        !CanBuildUnderHighway(x, z, CellType.Rail)) return false;
                     CityCell cell = _cells[x, z];
                     var links = RoadConnections.None;
                     if (i > 0)

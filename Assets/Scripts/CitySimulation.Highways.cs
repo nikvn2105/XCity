@@ -23,6 +23,9 @@ namespace XCity
             {
                 int x = key / GridSize, z = key % GridSize;
                 if (!HighwayGround(x, z)) return false;
+                int deck = ElevatedHighwayAt(x, z);
+                if (deck != 0 && !geometry.SharesEndpoint(_elevatedHighways[deck].Geometry, key) &&
+                    !CanBuildUnderHighway(x, z, CellType.Road)) return false;
                 if (_cells[x, z].Type == CellType.Empty) cost += RoadCatalog.Cost(RoadType.Highway);
                 else if (!HighwayCanShare(key, geometry)) return false;
             }
@@ -86,6 +89,7 @@ namespace XCity
         {
             if (id == 0) id = _nextHighway++;
             _highways.Add(id, geometry);
+            HighwayNetworkVersion++;
             foreach (int key in geometry.Tiles.Keys)
             {
                 if (!_highwayTiles.TryGetValue(key, out var owners))
@@ -100,6 +104,7 @@ namespace XCity
         {
             HighwayGeometry geometry = _highways[id];
             _highways.Remove(id);
+            HighwayNetworkVersion++;
             foreach (int key in geometry.Tiles.Keys)
             {
                 var owners = _highwayTiles[key];

@@ -826,7 +826,16 @@ namespace XCity
             if (_isDragging && _activeTool != BuildTool.Pan &&
                 !IsPointerOverUI(position) && TryGetCell(position, out var cell))
             {
-                if (_activeTool == BuildTool.Bulldoze && !_panMoved && !IsPanMovement(position) &&
+                if (_activeTool == BuildTool.Bulldoze && _pickedElevatedHighway != 0)
+                {
+                    if (!_panMoved && !IsPanMovement(position) && _city.RemoveElevatedHighway(_pickedElevatedHighway))
+                    {
+                        _cityDirty = true;
+                        _audio?.PlayBuild();
+                        RefreshHUD();
+                    }
+                }
+                else if (_activeTool == BuildTool.Bulldoze && !_panMoved && !IsPanMovement(position) &&
                     _pickedOverpassUpper && _city.GetCell(cell.x, cell.y).AvenueOverpassStep != 0)
                 {
                     if (_city.TryRemoveAvenueOverpass(cell.x, cell.y))
@@ -1028,11 +1037,18 @@ namespace XCity
         private bool TryGetCell(Vector2 position, out Vector2Int cell, bool includeBridgeDeck = false, bool allowWater = false)
         {
             cell = default;
+            _pickedElevatedHighway = 0;
             _pickedOverpassUpper = false;
             Ray ray = _cam.ScreenPointToRay(position);
             Plane water = new Plane(Vector3.up, new Vector3(0f, BridgeProfile.WaterSurface, 0f));
             if (!water.Raycast(ray, out float distance)) return false;
             bool found = TryPickTerrain(ray, distance, out cell, out float surfaceDistance);
+            if (_activeTool == BuildTool.Bulldoze &&
+                TryPickElevatedHighway(ray, Mathf.Min(distance, surfaceDistance), out _pickedElevatedHighway, out var deckCell))
+            {
+                cell = deckCell;
+                return true;
+            }
             if ((includeBridgeDeck || _activeTool is BuildTool.Bulldoze or BuildTool.RoadEdit) &&
                 TryPickBridge(ray, distance, out var bridge, out float bridgeDistance) &&
                 bridgeDistance < surfaceDistance)
@@ -1645,7 +1661,8 @@ namespace XCity
         {
             if (UsingWideAvenueTool && _avenueBlocked)
             {
-                ShowToast(_activeRoadType == RoadType.Highway ? UiText.HighwayBuildBlocked : UiText.WideAvenueBlocked,
+                ShowToast(BuildingElevatedHighway ? UiText.ElevatedHighwayError(_deckQuote) :
+                    _activeRoadType == RoadType.Highway ? UiText.HighwayBuildBlocked : UiText.WideAvenueBlocked,
                     UiTheme.Danger, UiIcon.Warning);
                 return false;
             }
@@ -1654,6 +1671,8 @@ namespace XCity
             bool applied = IsTerraformAction(_activeTool)
                 ? _city.TryTerraform(GetStrokeCells(), SelectedTerrainTool)
                 : type == CellType.Rail ? BuildRailStroke()
+                : BuildingElevatedHighway ? CitySimulation.TryHighwayPath(GetStrokeCells(), out var deck) &&
+                    _city.TryBuildElevatedHighway(deck, _highwayLevel, out _)
                 : type == CellType.Road ? BuildRoadWithSlopeHint(() => _city.TryBuildRoad(GetStrokeCells(), _activeRoadType))
                 : UsingDeepZoning ? ApplyDeepZone()
                 : IsGrowableZoneTool && _activeZoneLotSize > 1 ? _stroke.Count > 0 &&

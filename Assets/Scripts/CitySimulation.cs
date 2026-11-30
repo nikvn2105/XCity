@@ -310,6 +310,7 @@ namespace XCity
         public int[] terrainIndices;
         public byte[] terrainTiers;
         public RoadSegment[] roadSegments, highways;
+        public SavedElevatedHighway[] elevatedHighways;
         public bool sandbox;
         public BusRouteData[] busRoutes;
         public int nextBusRouteId;
@@ -376,7 +377,7 @@ namespace XCity
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
         internal const int CivicServiceTierSchemaVersion = 46;
-        internal const int CurrentSchemaVersion = HighwaySchemaVersion;
+        internal const int CurrentSchemaVersion = ElevatedHighwaySchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -405,7 +406,8 @@ namespace XCity
 
         private sealed class UndoStep
         {
-            internal int HighwayAdded;
+            internal int HighwayAdded, DeckAdded;
+            internal (int Id, ElevatedHighway Deck) DeckRemoved;
             internal List<(int Id, HighwayGeometry Geometry)> HighwaysRemoved;
             internal List<(int Gate, CustomPark Previous)> CustomParks;
             internal List<SavedFarmStock> FarmStock;
@@ -710,6 +712,8 @@ namespace XCity
                 return true;
             }
             if (step.HighwayAdded != 0) DetachHighway(step.HighwayAdded);
+            if (step.DeckAdded != 0) SetElevatedHighway(step.DeckAdded, _elevatedHighways[step.DeckAdded], false);
+            if (step.DeckRemoved.Deck != null) SetElevatedHighway(step.DeckRemoved.Id, step.DeckRemoved.Deck, true);
             UndoCustomParks(step.CustomParks);
             bool sidewalkUndo = false;
             for (int i = step.Cells.Count - 1; i >= 0; i--)
@@ -765,7 +769,7 @@ namespace XCity
                 cost = AffordableDemolition(tiles, budget);
                 return true;
             }
-            if (roadType == RoadType.Highway) return false;
+            if (roadType == RoadType.Highway || !CanBuildUnderHighway(x, z, type, model)) return false;
             if (cell.OverpassAxis != RoadConnections.None || cell.AvenueOverpassStep != 0) return false;
             if (cell.Type is CellType.Rail or CellType.Sidewalk && type != CellType.Empty) return false;
             if (cell.Type == CellType.PortYard)
@@ -952,7 +956,9 @@ namespace XCity
             _garbageTickSnapshot = true;
             int population = 0;
             int netIncome = 0;
-            var budget = new BudgetReport { FarmIncome = farmIncome };
+            int elevatedMaintenance = _elevatedTiles.Count * ElevatedUpkeep;
+            netIncome -= elevatedMaintenance;
+            var budget = new BudgetReport { FarmIncome = farmIncome, Roads = elevatedMaintenance };
             // Untaxed base per zone, before the rate is applied (10% = the base amount).
             int residentialBase = 0, commercialBase = 0, industrialBase = 0;
             int commercialIncentiveBase = 0, industrialIncentiveBase = 0, recyclingUnits = 0;
@@ -1197,6 +1203,7 @@ namespace XCity
             WriteTerrainEdits(snapshot);
             WriteRoadSegments(snapshot);
             WriteHighways(snapshot);
+            WriteElevatedHighways(snapshot);
             WriteBusRoutes(snapshot);
             WriteMetroRoutes(snapshot);
             WriteRailRoutes(snapshot);
@@ -1333,7 +1340,7 @@ namespace XCity
                 restored.RestoreBudget(snapshot);
                 if (!restored.RestoreUtilityOutputs(snapshot)) return false;
                 restored.RestoreRoadSegments(snapshot);
-                if (!restored.RestoreHighways(snapshot)) return false;
+                if (!restored.RestoreHighways(snapshot) || !restored.RestoreElevatedHighways(snapshot)) return false;
                 if (!restored.RestoreBusRoutes(snapshot)) return false;
                 if (!restored.RestoreMetroRoutes(snapshot)) return false;
                 if (!restored.RestoreRailRoutes(snapshot) || !restored.RestorePortStocks(snapshot) || !restored.RestoreRailLogistics(snapshot) || !restored.RestoreFerryRoutes(snapshot) ||
