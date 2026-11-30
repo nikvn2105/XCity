@@ -368,6 +368,7 @@ namespace XCity
                     _surface.WetSurface = false;
                     _surface.SetFrame(center, 0);
                     if (emitScenery) _props.SetFrame(center, 0);
+                    AddElevatedHighwaySurface(_surface, x, z, center, full, emitScenery);
                     if (_city.TryGetBridgeProfile(x, z, out BridgeProfile bridge) || _city.TryGetOverpassProfile(x, z, out bridge))
                     {
                         if (bridge.IsOverpass && cell.IsBridge)
@@ -494,6 +495,7 @@ namespace XCity
                     var groundCenter = new Vector3(x0 + half, elevation, z0 + half);
                     target.WetSurface = false;
                     target.SetFrame(groundCenter, 0);
+                    AddElevatedHighwaySurface(target, x, z, groundCenter, near: false, lamps: false);
                     TerrainPatch surface = WorldTerrain.GetSurface(x, z);
                     bool shaped = surface.IsSlope;
                     if (WorldTerrain.IsLand(x, z))

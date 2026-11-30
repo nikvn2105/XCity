@@ -445,6 +445,18 @@ namespace XCity
             _ => "Đường 2 làn"
         };
         public static string RoadCapacity(int capacity) => $"Sức chứa: {capacity:N0} xe/ô";
+        public static string ElevatedHighwayName(byte level) => $"Cao tốc trên cao · Mức {level}";
+
+        internal static string ElevatedHighwayError(HighwayDeckQuote quote) => quote switch
+        {
+            HighwayDeckQuote.Banks => "Hai đầu dốc cần nằm trên dải đất phẳng.",
+            HighwayDeckQuote.Ramp => "Kéo dài đoạn để dốc lên và xuống đủ thoải.",
+            HighwayDeckQuote.Clearance => "Mặt cầu không đủ khoảng hở hoặc đang vướng công trình.",
+            HighwayDeckQuote.Supports => "Không đủ chỗ đặt trụ an toàn trong giới hạn chiều dài nhịp.",
+            HighwayDeckQuote.Funds => "Chưa đủ ngân sách hoặc cao tốc chưa mở khóa.",
+            _ => HighwayCurveBlocked
+        };
+
         public const string HighwayBuildBlocked = "Cao tốc cần dải đất phẳng rộng 3 ô. Bật chế độ cong để đổi hướng.";
         public const string HighwayCurveBlocked = "Đường cong cần đủ chỗ cho dải 3 ô và bán kính ít nhất 8 ô.";
         public const string RoadTapStart = "Chạm điểm đầu rồi điểm cuối, hoặc kéo để vẽ đường";

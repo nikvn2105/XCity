@@ -147,7 +147,8 @@ namespace XCity
                 for (int z = area.MinZ; z <= area.MaxZ; z++)
                 {
                     if (!WorldTerrain.IsLand(x, z)) return LotIssue.Water;
-                    if (checkOccupied && _cells[x, z].Type != CellType.Empty) return LotIssue.Occupied;
+                    if (checkOccupied && (_cells[x, z].Type != CellType.Empty ||
+                        !CanBuildUnderHighway(x, z, CellType.Residential))) return LotIssue.Occupied;
                     var patch = edited < 0 ? WorldTerrain.GetSurface(x, z) : WorldTerrain.SurfaceAfterEdit(x, z, edited, tier, planned);
                     bottom = Math.Min(bottom, patch.MinY);
                     top = Math.Max(top, patch.MaxY);

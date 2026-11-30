@@ -116,7 +116,9 @@ namespace XCity
                 ("driver-view-Scooter", new Vector3(50f, .8f, 38f), 13.5f, 20f, 0f),
                 ("freight-market-unloading", Vector3.zero, 19f, 49f, 32f),
                 ("freight-port-departure", Vector3.zero, 28f, 52f, 18f),
-                ("highway-curve", Vector3.zero, 77f, 61f, 27f)
+                ("highway-curve", Vector3.zero, 77f, 61f, 27f),
+                ("elevated-highway-curve", Vector3.zero, 69f, 37f, 32f),
+                ("elevated-highway-water", Vector3.zero, 106f, 39f, 14f)
             };
 
             const int width = 1280;
@@ -142,7 +144,9 @@ namespace XCity
                         _cam.targetTexture = wideRt;
                         _cam.aspect = (float)wideWidth / height;
                     }
-                    int highway = 0;
+                    int highway = 0, deck = 0;
+                    if (shot.Name is "elevated-highway-curve" or "elevated-highway-water")
+                        shot.Target = BuildElevatedHighwayPreview(shot.Name == "elevated-highway-water", out deck);
                     if (shot.Name == "highway-curve")
                     {
                         _cam.targetTexture = rt;
@@ -298,6 +302,7 @@ namespace XCity
                     else
                     {
                         if (highway != 0) _vehicles.PreviewHighwayTraffic(highway);
+                        if (deck != 0) _vehicles.PreviewElevatedHighwayTraffic(deck);
                         _cam.Render();
                     }
                     RenderTexture.active = driverShot ? wideRt : rt;

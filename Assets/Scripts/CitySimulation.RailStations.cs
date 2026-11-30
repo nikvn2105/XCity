@@ -35,7 +35,7 @@ namespace XCity
                 {
                     var (tx, tz) = RailStationTile(x, z, side, i);
                     if (!IsInBounds(tx, tz) || _cells[tx, tz].Type != CellType.Empty ||
-                        !IsBuildable(tx, tz, CellType.CivicService) ||
+                        !IsBuildable(tx, tz, CellType.CivicService) || !CanBuildUnderHighway(tx, tz, CellType.CivicService) ||
                         !CanSupportLot(Math.Abs(WorldTerrain.SurfaceY(tx, tz) - elevation)))
                     {
                         clear = false;
@@ -65,7 +65,8 @@ namespace XCity
                 {
                     var (tx, tz) = RailStationTile(x, z, side, i);
                     clear = IsInBounds(tx, tz) && _cells[tx, tz].Type == CellType.Empty &&
-                        WorldTerrain.IsLand(tx, tz) && !WorldTerrain.IsSlope(tx, tz) && WorldTerrain.SurfaceY(tx, tz) == elevation;
+                        WorldTerrain.IsLand(tx, tz) && !WorldTerrain.IsSlope(tx, tz) && WorldTerrain.SurfaceY(tx, tz) == elevation &&
+                        CanBuildUnderHighway(tx, tz, CellType.CivicService);
                 }
                 if (!clear) continue;
                 facing = side;

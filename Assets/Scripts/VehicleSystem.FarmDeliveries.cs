@@ -60,8 +60,7 @@ namespace XCity
                 return false;
             var cell = new Vector2Int(shipment.Road / CitySimulation.GridSize, shipment.Road % CitySimulation.GridSize);
             if (!_view.Contains(cell.x, cell.y) || !IsRoad(cell.x, cell.y)) return false;
-            foreach (var active in _vehicles)
-                if (active.Cell == cell) return false;
+            if (IsSpawnOccupied(cell)) return false;
 
             Vehicle truck = _farmTruckPool.Count == 0 ? new Vehicle() : _farmTruckPool.Pop();
             truck.FarmDelivery = true;

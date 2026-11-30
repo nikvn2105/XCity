@@ -22,7 +22,8 @@ namespace XCity
         private LotIssue ZoneGroundIssue(int x, int z)
         {
             if (!IsInBounds(x, z)) return LotIssue.OutsideMap;
-            if (_cells[x, z].Type != CellType.Empty) return LotIssue.Occupied;
+            if (_cells[x, z].Type != CellType.Empty || !CanBuildUnderHighway(x, z, CellType.Residential))
+                return LotIssue.Occupied;
             if (!WorldTerrain.IsLand(x, z)) return LotIssue.Water;
             return IsBuildable(x, z, CellType.Residential) ? LotIssue.None : LotIssue.Slope;
         }

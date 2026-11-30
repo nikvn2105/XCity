@@ -40,10 +40,7 @@ namespace XCity
                     _garbageRouteScratch, out int road, out int stop, out int secondStop)) continue;
 
                 var start = new Vector2Int(road / CitySimulation.GridSize, road % CitySimulation.GridSize);
-                bool occupied = false;
-                foreach (Vehicle vehicle in _vehicles)
-                    if (vehicle.Cell == start) { occupied = true; break; }
-                if (occupied) continue;
+                if (IsSpawnOccupied(start)) continue;
 
                 var template = VehicleMeshFactory.GarbageTruck;
                 int direction = _garbageRouteScratch[0];
