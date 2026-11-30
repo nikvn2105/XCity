@@ -21,6 +21,14 @@ namespace XCity
             return point;
         }
 
+        internal float EndpointHeight(bool entry)
+        {
+            float parameter = entry == Forward ? 0f : 1f;
+            if (Deck != null) return Deck.Height(parameter);
+            RoadPoint point = Geometry.Offset(parameter, 0f, out _);
+            return WorldTerrain.SurfaceY(point.X * ElevatedHighway.TileSize, point.Z * ElevatedHighway.TileSize, ElevatedHighway.TileSize);
+        }
+
         internal RoadPoint Sample(float distance, bool outer, out float elevation, out RoadPoint direction, out float grade)
         {
             float s = Forward ? distance : Length - distance;
@@ -48,7 +56,7 @@ namespace XCity
         internal int HighwayNetworkVersion { get; private set; }
 
         // A deck is its own segment, independent of every road or track beneath it.
-        // Only compatible end-to-end tangents join the two carriageways at ground level.
+        // End-to-end joins must agree in both bearing and elevation.
         internal bool TryFindHighwayRoute(RoadPoint origin, RoadPoint destination, List<HighwayLeg> result)
         {
             result.Clear();
@@ -95,7 +103,8 @@ namespace XCity
                 {
                     if (prev[next] != -2) continue;
                     RoadPoint start = legs[next].Endpoint(entry: true, out var bearing);
-                    if (!Same(end, start) || RoadPoint.Dot(direction, bearing) < .9999f) continue;
+                    if (!Same(end, start) || RoadPoint.Dot(direction, bearing) < .9999f ||
+                        Math.Abs(legs[i].EndpointHeight(false) - legs[next].EndpointHeight(true)) > .04f) continue;
                     prev[next] = i;
                     pending.Enqueue(next);
                 }

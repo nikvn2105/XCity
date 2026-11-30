@@ -90,6 +90,7 @@ namespace XCity
             if (id == 0) id = _nextHighway++;
             _highways.Add(id, geometry);
             HighwayNetworkVersion++;
+            TrackMapGates(geometry, id, elevated: false, present: true);
             foreach (int key in geometry.Tiles.Keys)
             {
                 if (!_highwayTiles.TryGetValue(key, out var owners))
@@ -105,6 +106,7 @@ namespace XCity
             HighwayGeometry geometry = _highways[id];
             _highways.Remove(id);
             HighwayNetworkVersion++;
+            TrackMapGates(geometry, id, elevated: false, present: false);
             foreach (int key in geometry.Tiles.Keys)
             {
                 var owners = _highwayTiles[key];
@@ -172,6 +174,7 @@ namespace XCity
             id = tiles = 0;
             if (!_highwayTiles.TryGetValue(CellIndex(x, z), out var owners)) return false;
             id = owners[0];
+            if (IsGateSegment(id, elevated: false)) return false;
             foreach (int tile in _highways[id].Tiles.Keys)
                 if (_highwayTiles[tile].Count == 1) tiles++;
             return true;
@@ -201,7 +204,8 @@ namespace XCity
             if (snapshot.highways != null)
                 foreach (var segment in snapshot.highways)
                 {
-                    if (!HighwayGeometry.TryCreate(segment, out var geometry)) return false;
+                    if (segment.starterCubic && snapshot.schemaVersion < MapGateSchemaVersion ||
+                        !HighwayGeometry.TryCreate(segment, out var geometry)) return false;
                     foreach (int key in geometry.Tiles.Keys)
                     {
                         int x = key / GridSize, z = key % GridSize;

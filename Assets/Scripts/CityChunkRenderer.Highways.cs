@@ -98,6 +98,40 @@ namespace XCity
                 }
             }
 
+            if (!_infoView && _city.MapGates.TryGetValue(CitySimulation.CellIndex(x, z), out var gate) &&
+                gate.Elevated == (deck != null))
+            {
+                bool startsHere = (geometry.Offset(0f, 0f, out _) - gate.Position).LengthSquared < 1e-6f;
+                bool endsHere = (geometry.Offset(1f, 0f, out _) - gate.Position).LengthSquared < 1e-6f;
+                if (startsHere || endsHere) AddMapGateSign(startsHere ? 0f : 1f);
+            }
+
+            void AddMapGateSign(float end)
+            {
+                RoadPoint point = geometry.Offset(end, 0f, out var bearing);
+                RoadPoint across = bearing.Right;
+                Vector3 at = Point(point, end == 0f ? 0 : geometry.Steps, RoadY);
+                at += new Vector3(bearing.X, 0f, bearing.Z) * (end == 0f ? .65f : -.65f);
+                const float height = 4.1f;
+                var steel = new Color32(110, 126, 132, 255);
+                var panel = new Color32(28, 118, 119, 255);
+                var rim = new Color32(116, 220, 188, 255);
+                var right = new Vector3(across.X, 0f, across.Z);
+                bool acrossX = Math.Abs(across.X) > Math.Abs(across.Z);
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    Vector3 column = at + right * (side * 1.42f * _cellSize);
+                    mesh.AddBox(column + Vector3.up * (height / 2f), new Vector3(.20f, height, .20f), steel, steel);
+                    Vector3 sign = at + right * (side * .72f * _cellSize) + Vector3.up * (height + .47f);
+                    mesh.AddBox(sign, AcrossSize(3.3f, .91f, .24f), panel, panel, bottom: true);
+                    mesh.AddBox(sign + Vector3.up * .43f, AcrossSize(3.3f, .09f, .27f), rim, rim);
+                }
+                mesh.AddBox(at + Vector3.up * height, AcrossSize(_cellSize * 2.9f, .24f, .28f), steel, steel, bottom: true);
+
+                Vector3 AcrossSize(float width, float tall, float depth) =>
+                    acrossX ? new Vector3(width, tall, depth) : new Vector3(depth, tall, width);
+            }
+
             void Mark(HighwayGeometry geometry, int step, float offset) =>
                 Strip(geometry, step, offset - .009f, offset + .009f, PaintY, Paint);
 

@@ -9,6 +9,7 @@ namespace XCity
     public partial class XCityBootstrap
     {
         private string _previewOutput;
+        private static bool StarterHighwayPreview => Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityStarterPreview") >= 0;
 
         private static string GetPreviewOutputArg()
         {
@@ -25,6 +26,12 @@ namespace XCity
         {
             Debug.Log("XCITY_PREVIEW_START");
             Directory.CreateDirectory(_previewOutput);
+            if (StarterHighwayPreview)
+            {
+                yield return null;
+                CaptureStarterHighwayPreview();
+                yield break;
+            }
             VerifyBuildingVarietyMeshes();
 
             _weatherPreview = WeatherKind.Sunny;
@@ -337,6 +344,93 @@ namespace XCity
             Debug.Log("XCITY_PREVIEW_DONE");
             Application.Quit();
             yield break;
+        }
+
+        private void CaptureStarterHighwayPreview()
+        {
+            _weatherPreview = WeatherKind.Sunny;
+            _dayNight.SetMode(LightingMode.Day);
+            SyncWeatherAndClock();
+            RefreshWorldMap();
+            File.WriteAllBytes(Path.Combine(_previewOutput, "starter-highway-map.png"), _worldMapTexture.EncodeToPNG());
+
+            // Frame the generated bridge that crosses the river and a coastal gate.
+            Vector3 crossing = default, gateTarget = default;
+            foreach (var deck in _city.ElevatedHighways.Values)
+            {
+                foreach (int tile in deck.Geometry.Tiles.Keys)
+                {
+                    int x = tile / GridSize, z = tile % GridSize;
+                    if (WorldTerrain.WaterKind(x, z) != WaterKind.River) continue;
+                    crossing = new Vector3((x + .5f) * CellSize, deck.Datum, (z + .5f) * CellSize);
+                    break;
+                }
+                if (crossing != default) break;
+            }
+            float gateYaw = 0f;
+            foreach (var gate in _city.MapGates.Values)
+            {
+                var deck = _city.ElevatedHighways[gate.Segment];
+                bool atStart = (deck.Geometry.Offset(0f, 0f, out _) - gate.Position).LengthSquared < 1e-6f;
+                var point = deck.Geometry.Offset(atStart ? .45f : .55f, 0f, out var direction);
+                if (!atStart) direction *= -1f;
+                gateTarget = new Vector3(point.X * CellSize, deck.Datum, point.Z * CellSize);
+                gateYaw = Mathf.Atan2(direction.X, direction.Z) * Mathf.Rad2Deg + 150f;
+                break;
+            }
+            if (crossing == default || gateTarget == default)
+                throw new InvalidOperationException("The preview seed must have a river crossing and a sea gate.");
+
+            using var capture = new StarterPreviewCapture(_cam);
+            Capture("starter-highway-river.png", crossing, 105f, 59f, 35f);
+            Capture("starter-highway-gate.png", gateTarget, 67f, 48f, gateYaw);
+            Debug.Log("XCITY_STARTER_HIGHWAY_PREVIEW_DONE");
+            Application.Quit();
+
+            void Capture(string name, Vector3 target, float distance, float pitch, float yaw)
+            {
+                _camTarget = target;
+                _camDistance = distance;
+                _camPitch = pitch;
+                _camYaw = yaw;
+                UpdateCameraTransform();
+                RefreshSceneDetail(int.MaxValue);
+                _vehicles.PreviewMapGateTraffic();
+                capture.Write(Path.Combine(_previewOutput, name));
+            }
+        }
+
+        private sealed class StarterPreviewCapture : IDisposable
+        {
+            private readonly Camera _camera;
+            private readonly RenderTexture _previous, _active;
+            private readonly RenderTexture _target = new RenderTexture(1280, 720, 24);
+            private readonly Texture2D _texture = new Texture2D(1280, 720, TextureFormat.RGB24, false);
+
+            internal StarterPreviewCapture(Camera camera)
+            {
+                _camera = camera;
+                _previous = camera.targetTexture;
+                _active = RenderTexture.active;
+                camera.targetTexture = _target;
+            }
+
+            internal void Write(string path)
+            {
+                _camera.Render();
+                RenderTexture.active = _target;
+                _texture.ReadPixels(new Rect(0, 0, _texture.width, _texture.height), 0, 0);
+                _texture.Apply();
+                File.WriteAllBytes(path, _texture.EncodeToPNG());
+            }
+
+            public void Dispose()
+            {
+                _camera.targetTexture = _previous;
+                RenderTexture.active = _active;
+                Destroy(_target);
+                Destroy(_texture);
+            }
         }
 
         private Vector2Int? _emergencyPreviewStreet;

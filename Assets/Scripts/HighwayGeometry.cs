@@ -48,12 +48,15 @@ namespace XCity
         private HighwayGeometry(RoadSegment segment)
         {
             Segment = segment;
-            float length = (Start - Control).Length + (Control - End).Length;
+            float length = Segment.starterCubic
+                ? (Start - Control).Length + (Control - Control2).Length + (Control2 - End).Length
+                : (Start - Control).Length + (Control - End).Length;
             Steps = Math.Max(8, (int)Math.Ceiling(length * 8f));
         }
 
         private RoadPoint Start => new RoadPoint(Segment.ax, Segment.az);
         private RoadPoint Control => new RoadPoint(Segment.cx, Segment.cz);
+        private RoadPoint Control2 => new RoadPoint(Segment.c2x, Segment.c2z);
         private RoadPoint End => new RoadPoint(Segment.bx, Segment.bz);
 
         internal static bool TryCreate(RoadSegment segment, out HighwayGeometry geometry)
@@ -63,6 +66,7 @@ namespace XCity
                 !ValidPoint(segment.ax, segment.az) || !ValidPoint(segment.cx, segment.cz) || !ValidPoint(segment.bx, segment.bz))
                 return false;
 
+            if (segment.starterCubic && !ValidPoint(segment.c2x, segment.c2z)) return false;
             var shape = new HighwayGeometry(segment);
             var a = shape.Control - shape.Start;
             var b = shape.End - shape.Control;
@@ -71,8 +75,9 @@ namespace XCity
                 Math.Max(0f, Math.Min(1f, -RoadPoint.Dot(a, acceleration) / acceleration.LengthSquared));
             float speed = (a + acceleration * closest).Length;
             double determinant = Math.Abs((double)a.X * b.Z - (double)a.Z * b.X);
-            if ((shape.End - shape.Start).Length < 1f || speed < 1e-4f ||
-                determinant > 1e-7 && 2.0 * speed * speed * speed < MinimumRadius * determinant ||
+            bool validCurve = segment.starterCubic ? shape.IsStarterCurve() : speed >= 1e-4f &&
+                (determinant <= 1e-7 || 2.0 * speed * speed * speed >= MinimumRadius * determinant);
+            if ((shape.End - shape.Start).Length < 1f || !validCurve ||
                 shape.Steps > CitySimulation.MaxSegmentCells * 8)
                 return false;
             if (!shape.BuildTiles() || !shape.BuildLane(1) || !shape.BuildLane(-1)) return false;
@@ -83,8 +88,32 @@ namespace XCity
                 z >= 0f && z <= CitySimulation.GridSize;
         }
 
+        private bool IsStarterCurve()
+        {
+            // A starter curve has two parallel end tangents and linear distance along
+            // the primary axis. Its transverse second derivative is largest at the ends.
+            var delta = End - Start;
+            bool alongX = Math.Abs(delta.X) >= Math.Abs(delta.Z);
+            float longitudinal = alongX ? delta.X : delta.Z;
+            float across = alongX ? delta.Z : delta.X;
+            if (longitudinal <= 0f || Math.Abs(across) * (6f * MinimumRadius) > longitudinal * longitudinal) return false;
+            var a = Control - Start;
+            var b = End - Control2;
+            return (a - b).LengthSquared < .0001f &&
+                Math.Abs((alongX ? a.X : a.Z) - longitudinal / 3f) < .01f &&
+                Math.Abs(alongX ? a.Z : a.X) < .001f;
+        }
+
         internal RoadPoint Offset(float t, float offset, out RoadPoint tangent)
         {
+            if (Segment.starterCubic)
+            {
+                float reverse = 1f - t;
+                tangent = ((Control - Start) * (reverse * reverse) + (Control2 - Control) * (2f * reverse * t) +
+                    (End - Control2) * (t * t)).Unit;
+                var (x, z) = Segment.At(t);
+                return new RoadPoint(x, z) + tangent.Right * offset;
+            }
             float u = 1f - t;
             tangent = ((Control - Start) * u + (End - Control) * t).Unit;
             return Start + (Control - Start) * (2f * u * t) + (End - Start) * (t * t) + tangent.Right * offset;
@@ -152,7 +181,8 @@ namespace XCity
             for (int i = 0; i <= samples; i++)
             {
                 float t = side > 0 ? (float)i / samples : 1f - (float)i / samples;
-                RoadPoint p = Offset(t, side * RoutingOffset, out _);
+                float sampleT = Segment.starterCubic ? Math.Max(1e-4f, Math.Min(1f - 1e-4f, t)) : t;
+                RoadPoint p = Offset(sampleT, side * RoutingOffset, out _);
                 int x = (int)Math.Floor(p.X), z = (int)Math.Floor(p.Z);
                 if (i == 0) { path.Add((x, z, t)); continue; }
                 var previous = path[path.Count - 1];

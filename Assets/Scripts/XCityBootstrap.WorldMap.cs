@@ -130,6 +130,27 @@ namespace XCity
                 if (_city.GetCell(x, z).Type != CellType.Road) _worldMapPixels[pixel] = build;
                 else if (!_worldMapPixels[pixel].Equals(build)) _worldMapPixels[pixel] = road;
             }
+            var elevatedRoad = new Color32(130, 138, 144, 255);
+            foreach (var deck in _city.ElevatedHighways.Values)
+            foreach (int tile in deck.Geometry.Tiles.Keys)
+            {
+                int px = (tile / GridSize) * MapResolution / GridSize;
+                int py = (tile % GridSize) * MapResolution / GridSize;
+                int pixel = py * MapResolution + px;
+                if (!_worldMapPixels[pixel].Equals(build)) _worldMapPixels[pixel] = elevatedRoad;
+            }
+
+            var gateColor = new Color32(93, 240, 205, 255);
+            foreach (int key in _city.MapGates.Keys)
+            {
+                int x = key / GridSize * MapResolution / GridSize;
+                int z = key % GridSize * MapResolution / GridSize;
+                for (int dz = -2; dz <= 2; dz++)
+                for (int dx = -2; dx <= 2; dx++)
+                    if ((uint)(x + dx) < MapResolution && (uint)(z + dz) < MapResolution)
+                        _worldMapPixels[(z + dz) * MapResolution + x + dx] = gateColor;
+            }
+
             float span = GridSize * CellSize;
             int markerX = Mathf.Clamp(Mathf.FloorToInt(_camTarget.x / span * MapResolution), 0, MapResolution - 1);
             int markerZ = Mathf.Clamp(Mathf.FloorToInt(_camTarget.z / span * MapResolution), 0, MapResolution - 1);

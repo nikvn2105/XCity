@@ -40,6 +40,8 @@
     <Compile Include="../../Assets/Scripts/CitySimulation.RiverPollution.cs" Link="Simulation/CitySimulation.RiverPollution.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.RoadSegments.cs" Link="Simulation/CitySimulation.RoadSegments.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.HighwayNetwork.cs" Link="Simulation/CitySimulation.HighwayNetwork.cs" />
+    <Compile Include="../../Assets/Scripts/CitySimulation.MapGates.cs" Link="Simulation/CitySimulation.MapGates.cs" />
+    <Compile Include="../../Assets/Scripts/StarterHighwayPlanner.cs" Link="Simulation/StarterHighwayPlanner.cs" />
     <Compile Include="../../Assets/Scripts/ElevatedHighway.cs" Link="Simulation/ElevatedHighway.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.ElevatedHighways.cs" Link="Simulation/CitySimulation.ElevatedHighways.cs" />
     <Compile Include="../../Assets/Scripts/HighwayGeometry.cs" Link="Simulation/HighwayGeometry.cs" />

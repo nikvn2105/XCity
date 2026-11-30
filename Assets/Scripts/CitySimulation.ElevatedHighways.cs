@@ -9,7 +9,7 @@ namespace XCity
         internal const int ElevatedTileCost = 540, ElevatedUpkeep = 8;
         private readonly SortedDictionary<int, ElevatedHighway> _elevatedHighways = new SortedDictionary<int, ElevatedHighway>();
         private readonly Dictionary<int, int> _elevatedTiles = new Dictionary<int, int>();
-        private int _nextElevatedHighway = 1;
+        private int _nextElevatedHighway = 1, _starterDeckTiles;
 
         internal IReadOnlyDictionary<int, ElevatedHighway> ElevatedHighways => _elevatedHighways;
 
@@ -23,12 +23,37 @@ namespace XCity
         }
 
         private HighwayDeckQuote PlanElevatedHighway(RoadSegment segment, byte level,
-            out ElevatedHighway deck, out HighwayGeometry geometry, float[] savedPiers = null)
+            out ElevatedHighway deck, out HighwayGeometry geometry, float[] savedPiers = null, float datum = 0f, byte endFlags = 0)
         {
             deck = null;
             if (!HighwayGeometry.TryCreate(segment, out geometry) || level < 1 || level > 3) return HighwayDeckQuote.Geometry;
-            if (!Bank(geometry, 0f, out float start) || !Bank(geometry, 1f, out float end)) return HighwayDeckQuote.Banks;
-            deck = new ElevatedHighway(geometry, level, start, end);
+            if (!(datum >= 0f && datum <= WorldTerrain.MaxSurfaceY + 3f * ElevatedHighway.LevelRise) ||
+                (endFlags & ~(ElevatedHighway.StartHigh | ElevatedHighway.EndHigh)) != 0)
+                return HighwayDeckQuote.Geometry;
+            bool startLand = Bank(geometry, 0f, out float start);
+            bool endLand = Bank(geometry, 1f, out float end);
+            RoadPoint a = geometry.Offset(0f, 0f, out var aForward), b = geometry.Offset(1f, 0f, out var bForward);
+            bool startGate = GateBoundary(a, aForward), endGate = GateBoundary(b, bForward);
+            if (!startLand && (endFlags & ElevatedHighway.StartHigh) == 0)
+            {
+                if (!startGate) return HighwayDeckQuote.Banks;
+                endFlags |= ElevatedHighway.StartHigh;
+                start = 0f;
+            }
+            if (!endLand && (endFlags & ElevatedHighway.EndHigh) == 0)
+            {
+                if (!endGate) return HighwayDeckQuote.Banks;
+                endFlags |= ElevatedHighway.EndHigh;
+                end = 0f;
+            }
+            if (!segment.starterCubic &&
+                ((endFlags & ElevatedHighway.StartHigh) != 0 && !startGate ||
+                 (endFlags & ElevatedHighway.EndHigh) != 0 && !endGate))
+                return HighwayDeckQuote.Banks;
+            if (datum == 0f && endFlags != 0) datum = Math.Max(start, end) + level * ElevatedHighway.LevelRise;
+            if (datum > 0f && ((endFlags & ElevatedHighway.StartHigh) == 0 && datum < start ||
+                (endFlags & ElevatedHighway.EndHigh) == 0 && datum < end)) return HighwayDeckQuote.Banks;
+            deck = new ElevatedHighway(geometry, level, start, end, datum, endFlags);
             if (!deck.FitsRamps) return HighwayDeckQuote.Ramp;
 
             foreach (var (key, slice) in geometry.Tiles)
@@ -58,6 +83,16 @@ namespace XCity
             }
 
             bool supports = savedPiers is { Length: > 0 } ? RestoreHighwayPiers(deck, savedPiers) : PlaceHighwayPiers(deck);
+            if (supports && segment.starterCubic && (endFlags & ElevatedHighway.EndHigh) != 0 && !endGate &&
+                savedPiers is not { Length: > 0 })
+            {
+                // A high seam between generated pieces has its own support in the
+                // previous piece; the next piece starts on that same support.
+                float parameter = 1f - 1e-4f;
+                RoadPoint point = deck.Geometry.Offset(parameter, 0f, out _);
+                int key = CellIndex((int)point.X, (int)point.Z);
+                if (!deck.Piers.ContainsKey(key)) supports = TryAddHighwayPier(deck, parameter);
+            }
             return supports ? HighwayDeckQuote.Ready : HighwayDeckQuote.Supports;
 
             static bool Bank(HighwayGeometry shape, float t, out float height)
@@ -153,7 +188,7 @@ namespace XCity
 
         internal bool RemoveElevatedHighway(int id)
         {
-            if (IsBankrupt || !_elevatedHighways.TryGetValue(id, out var deck)) return false;
+            if (IsBankrupt || IsGateSegment(id, elevated: true) || !_elevatedHighways.TryGetValue(id, out var deck)) return false;
             int cost = AffordableDemolition(deck.Geometry.Tiles.Count);
             SetElevatedHighway(id, deck, false);
             Money -= cost;
@@ -165,6 +200,9 @@ namespace XCity
         private void SetElevatedHighway(int id, ElevatedHighway deck, bool present)
         {
             HighwayNetworkVersion++;
+            if (deck.Geometry.Segment.starterCubic)
+                _starterDeckTiles += present ? deck.Geometry.Tiles.Count : -deck.Geometry.Tiles.Count;
+            TrackMapGates(deck.Geometry, id, elevated: true, present);
             if (present) _elevatedHighways.Add(id, deck);
             else _elevatedHighways.Remove(id);
             foreach (int key in deck.Geometry.Tiles.Keys)
@@ -200,7 +238,8 @@ namespace XCity
                 deck.Piers.Values.CopyTo(piers, 0);
                 Array.Sort(piers);
                 snapshot.elevatedHighways[i++] = new SavedElevatedHighway
-                    { segment = deck.Geometry.Segment, level = deck.Level, piers = piers };
+                    { segment = deck.Geometry.Segment, level = deck.Level, piers = piers,
+                        datum = deck.Datum, endFlags = deck.EndFlags };
             }
         }
 
@@ -210,7 +249,10 @@ namespace XCity
             if (snapshot.schemaVersion < ElevatedHighwaySchemaVersion) return false;
             foreach (var saved in snapshot.elevatedHighways)
             {
-                if (PlanElevatedHighway(saved.segment, saved.level, out var deck, out _, saved.piers) != HighwayDeckQuote.Ready)
+                if (snapshot.schemaVersion < MapGateSchemaVersion && (saved.segment.starterCubic || saved.datum != 0f || saved.endFlags != 0))
+                    return false;
+                if (PlanElevatedHighway(saved.segment, saved.level, out var deck, out _, saved.piers,
+                    saved.datum, saved.endFlags) != HighwayDeckQuote.Ready)
                     return false;
                 SetElevatedHighway(_nextElevatedHighway++, deck, true);
             }

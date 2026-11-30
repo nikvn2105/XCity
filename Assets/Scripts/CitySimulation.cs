@@ -377,7 +377,7 @@ namespace XCity
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
         internal const int CivicServiceTierSchemaVersion = 46;
-        internal const int CurrentSchemaVersion = ElevatedHighwaySchemaVersion;
+        internal const int CurrentSchemaVersion = MapGateSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -956,7 +956,7 @@ namespace XCity
             _garbageTickSnapshot = true;
             int population = 0;
             int netIncome = 0;
-            int elevatedMaintenance = _elevatedTiles.Count * ElevatedUpkeep;
+            int elevatedMaintenance = (_elevatedTiles.Count - _starterDeckTiles) * ElevatedUpkeep;
             netIncome -= elevatedMaintenance;
             var budget = new BudgetReport { FarmIncome = farmIncome, Roads = elevatedMaintenance };
             // Untaxed base per zone, before the rate is applied (10% = the base amount).
@@ -978,7 +978,8 @@ namespace XCity
                 if (policiesOn && (PolicyAt(x, z) & CityPolicy.Recycling) != 0) recyclingUnits += GarbageUnits(cell);
                 if (cell.Type == CellType.Road)
                 {
-                    int upkeep = RoadCatalog.Upkeep(cell.RoadType);
+                    int upkeep = cell.RoadType == RoadType.Highway && IsStarterHighwayAt(x, z, 0)
+                        ? 0 : RoadCatalog.Upkeep(cell.RoadType);
                     netIncome -= upkeep;
                     budget.Roads += upkeep;
                     if (captureStatistics)
