@@ -13,7 +13,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 46447131269
+          run-id: 46448816496
           name: XCity-preview-screenshots
           path: preview
       - name: Verify both scene checkpoints and attach the screenshots
@@ -22,8 +22,10 @@ jobs:
           grep -E -A 12 'Exception:|XCITY_RAIL_NETWORK|XCITY_PREVIEW_LOD driver|ERROR:|No usable vehicle' preview/player.log | tail -n 100 || true
           grep -F 'XCITY_EMERGENCY_PREVIEW two fire trucks at the industrial fire' preview/player.log
           grep -F 'XCITY_EMERGENCY_PREVIEW ambulance returning to clinic with patient' preview/player.log
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq webp
+          if ! command -v cwebp >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq webp
+          fi
           mkdir -p docs/emergency-dispatch-preview
           cwebp -quiet -lossless preview/*-emergency-two-fire-trucks.png -o docs/emergency-dispatch-preview/two-fire-trucks.webp
           cwebp -quiet -lossless preview/*-emergency-ambulance-transport.png -o docs/emergency-dispatch-preview/ambulance-return.webp
