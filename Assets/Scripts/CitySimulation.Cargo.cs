@@ -193,7 +193,7 @@ namespace XCity
                 if (count == 0) return;
                 _orderedImportShops.Sort();
                 int quota = Math.Max(1, (count * ImportSharepercent + 50) / 100);
-                int first = (int)(_importShareTurn % count);
+                int first = (int)((_importShareTurn % count) * quota % count);
                 for (int i = 0; i < quota; i++)
                     _reservedImportShops.Add(_orderedImportShops[(first + i) % count]);
                 _reservedLeft = quota;

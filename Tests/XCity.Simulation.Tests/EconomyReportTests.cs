@@ -177,6 +177,8 @@ namespace XCity.Tests
             Assert.Equal(startingCash + operatingResult - plan.Capex.Sum() - signalCapex, (long)city.Money);
             if (metropolis)
             {
+                if (Environment.GetEnvironmentVariable("XCITY_REPORT_RAIL") == "1")
+                    ReportCargo(city, signals ? "Metropolis signals" : "Metropolis");
                 // Seed 1, same 4,000-turn builder as the pre-6d reference (16,332 residents, happiness 68).
                 Assert.True(city.Population * 100 >= 16332 * 90, $"Metropolis population {city.Population} fell more than 10%.");
                 Assert.True(city.AverageHappiness >= 60, $"Metropolis happiness fell to {city.AverageHappiness}.");
@@ -186,8 +188,6 @@ namespace XCity.Tests
                 _output.WriteLine($"Signal comparison: {loads.Length} junctions, {signalCapex} capex, " +
                     $"mean load {loads.Average():F2}%, congested {loads.Count(load => load > 100)}, " +
                     $"net {city.LastNetIncome}, population {city.Population}, cash {city.Money}.");
-                if (Environment.GetEnvironmentVariable("XCITY_REPORT_RAIL") == "1")
-                    ReportCargo(city, signals ? "Metropolis signals" : "Metropolis");
                 if (!signals && Environment.GetEnvironmentVariable("XCITY_REPORT_ZONE_LOTS") == "1")
                     ReportZoneLotComparison(city);
                 if (!signals && Environment.GetEnvironmentVariable("XCITY_REPORT_METRO") == "1")

@@ -365,6 +365,47 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void ThreeOfTenConnectedShopsUseImportsAndTheReservedGroupRotates()
+        {
+            var city = new CitySimulation { Sandbox = true };
+            var site = PlacePort(city, BuildingModel.CargoPort, acceptRoad: FlatCargoSite);
+            int port = CitySimulation.CellIndex(site.X, site.Z);
+            var yard = RectAnchor(site.Road, site.Turns, 1, 0, 3);
+            Assert.True(city.TryBuildPortYard(yard.X, yard.Z, port));
+            Assert.True(city.TryBuildRoad(Enumerable.Range(1, 12)
+                .Select(v => Inland(site.Road, site.Turns, 0, v)), RoadType.Street));
+            CitySnapshot snapshot = city.CreateSnapshot();
+            var cells = new SortedDictionary<int, CityCell>();
+            for (int i = 0; i < snapshot.cells.Length; i++) cells.Add(snapshot.cellIndices[i], snapshot.cells[i]);
+            for (int v = 3; v <= 12; v++)
+            {
+                var shop = Inland(site.Road, site.Turns, -1, v);
+                var factory = Inland(site.Road, site.Turns, 1, v);
+                cells.Add(CitySimulation.CellIndex(shop.X, shop.Z), new CityCell { Type = CellType.Commercial, Level = 1, Height = 4f });
+                cells.Add(CitySimulation.CellIndex(factory.X, factory.Z), NetworkTests.Factory());
+            }
+            snapshot.cellIndices = cells.Keys.ToArray();
+            snapshot.cells = cells.Values.ToArray();
+            snapshot.portYardStock = new[] { new PortYardStock { port = port, imports = 15 } };
+            var first = ImportsAt(0);
+            var second = ImportsAt(30);
+            Assert.Equal(3, first.Count);
+            Assert.Equal(3, second.Count);
+            Assert.Empty(first.Intersect(second));
+
+            List<int> ImportsAt(int tick)
+            {
+                snapshot.tick = tick;
+                Assert.True(CitySimulation.TryRestore(snapshot, out var restored));
+                restored.Tick();
+                var destinations = new List<int>();
+                while (restored.FreightMissions.TryDispatch(order => order.Source == FreightSource.PortYard, out var shipment))
+                    destinations.Add(shipment.Destination);
+                return destinations;
+            }
+        }
+
+        [Fact]
         public void ExportsWaitInTheYardAndEarnIncomeWhenShipped()
         {
             var city = new CitySimulation { Sandbox = true };
