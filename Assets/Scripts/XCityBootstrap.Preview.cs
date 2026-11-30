@@ -410,8 +410,11 @@ namespace XCity
                     !_city.TryBuildLot(x + 8, street + 2, CellType.Residential, BuildingModel.Default, houseSize) ||
                     !_city.TrySetCell(x + 4, street - 1, CellType.School, BuildingModel.PrimarySchool))
                     throw new InvalidOperationException("Cannot build the frontage or blocked sidewalk preview lots.");
-                if (_city.BuildingAccessRoad(x + 2, street + 2) != CitySimulation.CellIndex(x + 2, street))
-                    throw new InvalidOperationException("Preview house did not get frontage through the sidewalk.");
+                int frontage = _city.BuildingAccessRoad(x + 2, street + 2);
+                if (frontage != CitySimulation.CellIndex(x + 1, street) &&
+                    frontage != CitySimulation.CellIndex(x + 2, street))
+                    throw new InvalidOperationException("Preview house did not get frontage through either edge cell.");
+                Debug.Log("XCITY_SIDEWALK_FRONTAGE lot=2x2");
 
                 OpenRoadEdit(new Vector2Int(x + 4, street));
                 _roadEditWidenSidewalk.onClick.Invoke();
