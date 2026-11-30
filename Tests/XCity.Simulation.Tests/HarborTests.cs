@@ -11,8 +11,10 @@ namespace XCity.Tests
         public HarborTests() => WorldTerrain.Use(MapSpec.Classic);
         public void Dispose() => WorldTerrain.Use(MapSpec.Classic);
 
-        [Fact]
-        public void CargoPortFacesSeaAndRoundTripsItsFootprintAndManifest()
+        [Theory]
+        [InlineData(40)]
+        [InlineData(CitySimulation.CurrentSchemaVersion)]
+        public void CargoPortFacesSeaAndRoundTripsItsFootprintAndManifest(int schema)
         {
             var city = new CitySimulation { Sandbox = true };
             var site = PlacePort(city, BuildingModel.CargoPort, mustFitSuper: true);
@@ -27,6 +29,7 @@ namespace XCity.Tests
             Assert.All(city.MarinePorts, i => Assert.Equal(anchor, i));
 
             var snapshot = city.CreateSnapshot();
+            snapshot.schemaVersion = schema;
             snapshot.harborManifests = new[] { new SavedHarborManifest { anchor = anchor, remaining = 8 } };
             Assert.True(CitySimulation.TryRestore(snapshot, out var loaded));
             Assert.Equal(8, loaded.GetHarborManifest(anchor).Remaining);
@@ -96,8 +99,10 @@ namespace XCity.Tests
             Assert.Equal(0, standard.Remaining);
         }
 
-        [Fact]
-        public void FerryRouteStoresTerminalsAndPausesWithoutRoadAccess()
+        [Theory]
+        [InlineData(40)]
+        [InlineData(CitySimulation.CurrentSchemaVersion)]
+        public void FerryRouteStoresTerminalsAndPausesWithoutRoadAccess(int schema)
         {
             var city = new CitySimulation { Sandbox = true };
             var first = PlacePort(city, BuildingModel.FerryTerminal);
@@ -112,7 +117,9 @@ namespace XCity.Tests
             Assert.Null(Assert.Single(city.FerryRoutes).Path);
             Assert.True(city.TryUndoBuild());
             Assert.NotNull(Assert.Single(city.FerryRoutes).Path);
-            Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out var loaded));
+            var snapshot = city.CreateSnapshot();
+            snapshot.schemaVersion = schema;
+            Assert.True(CitySimulation.TryRestore(snapshot, out var loaded));
             route = Assert.Single(loaded.FerryRoutes);
             Assert.Equal(a, route.A);
             Assert.Equal(b, route.B);

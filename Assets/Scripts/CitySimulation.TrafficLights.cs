@@ -177,7 +177,7 @@ namespace XCity
         {
             if (_cells[x, z].Type != CellType.Road || _cells[x, z].IsBridge) return 0;
             RoadConnections median = Roads.GetAvenueMedian(x, z);
-            RoadConnections links = Roads.GetConnections(x, z);
+            RoadConnections links = Roads.SurfaceConnections(x, z);
             result[0] = CellIndex(x, z);
             if (RoadCatalog.IsPaired(_cells[x, z].RoadType) && TryWideSignalSquare(x, z, result)) return 4;
             if (median == RoadConnections.None)

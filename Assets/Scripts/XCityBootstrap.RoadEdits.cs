@@ -42,6 +42,13 @@ namespace XCity
         private bool BeginRoadEditSweep(Vector2 pointer)
         {
             if (!TryGetCell(pointer, out var cell) || _city.GetCell(cell.x, cell.y).Type != CellType.Road) return false;
+            if (_pickedOverpassUpper && !_city.GetCell(cell.x, cell.y).IsBridge)
+            {
+                CloseRoadEdit();
+                ShowToast(UiText.OverpassTopEditing, UiTheme.Warning, UiIcon.Road);
+                _isDragging = false;
+                return false;
+            }
             _roadEditStroke.Clear();
             _roadEditStroke.Visit(_city, CitySimulation.CellIndex(cell.x, cell.y));
             _roadEditSweeping = true;
@@ -58,7 +65,9 @@ namespace XCity
             for (int i = 1; i <= samples; i++)
             {
                 Vector2 sample = Vector2.Lerp(_lastPointerPos, pointer, i / (float)samples);
-                _roadEditStroke.Visit(_city, TryGetCell(sample, out var cell) ? CitySimulation.CellIndex(cell.x, cell.y) : -1);
+                bool hit = TryGetCell(sample, out var cell);
+                if (hit && _pickedOverpassUpper && !_city.GetCell(cell.x, cell.y).IsBridge) hit = false;
+                _roadEditStroke.Visit(_city, hit ? CitySimulation.CellIndex(cell.x, cell.y) : -1);
             }
             if (before != _roadEditStroke.Targets.Count) DrawRoadEditSelection(_roadEditStroke);
         }

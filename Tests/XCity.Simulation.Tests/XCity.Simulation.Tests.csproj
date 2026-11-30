@@ -58,6 +58,7 @@
     <Compile Include="../../Assets/Scripts/CitySimulation.Harbors.cs" Link="Simulation/CitySimulation.Harbors.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.Ferries.cs" Link="Simulation/CitySimulation.Ferries.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.Waterfront.cs" Link="Simulation/CitySimulation.Waterfront.cs" />
+    <Compile Include="../../Assets/Scripts/CitySimulation.Overpasses.cs" Link="Simulation/CitySimulation.Overpasses.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.Terraform.cs" Link="Simulation/CitySimulation.Terraform.cs" />
     <Compile Include="../../Assets/Scripts/RoadGraph.cs" Link="Simulation/RoadGraph.cs" />
     <Compile Include="../../Assets/Scripts/RoadCatalog.cs" Link="Simulation/RoadCatalog.cs" />
