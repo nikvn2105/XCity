@@ -362,13 +362,14 @@ namespace XCity
             TryFindPath(startX, startZ, goalX, goalZ, route, RoadConnections.All, RoadConnections.All, maxCells, pedestrian: true);
 
         internal bool TryFindPath(int startX, int startZ, int goalX, int goalZ, List<int> route,
-            RoadConnections departures, RoadConnections arrivals, int maxCells = 20000, bool pedestrian = false)
+            RoadConnections departures, RoadConnections arrivals, int maxCells = 20000, bool pedestrian = false,
+            Func<int, bool> canDrive = null)
         {
             route.Clear();
             if (_connections[startX, startZ] == RoadConnections.None || _connections[goalX, goalZ] == RoadConnections.None)
                 return false;
             if (!pedestrian && HasTurnEdits)
-                return FindDirectedPath(startX * _size + startZ, goalX * _size + goalZ, route, departures, arrivals, maxCells);
+                return FindDirectedPath(startX * _size + startZ, goalX * _size + goalZ, route, departures, arrivals, maxCells, canDrive);
             if (_visited == null)
             {
                 _visited = new int[_size * _size];
@@ -396,6 +397,7 @@ namespace XCity
                 {
                     if (((int)edges & (1 << d)) == 0 || (pedestrian && !CanWalkBetween(x, z, d))) continue;
                     int next = cell + Step(d);
+                    if (canDrive != null && !canDrive(next)) continue;
                     if (next == goal && ((int)arrivals & (1 << d)) == 0) continue;
                     if (_visited[next] == _search) continue;
                     _visited[next] = _search;
@@ -419,7 +421,7 @@ namespace XCity
         private int _directionSearch;
 
         private bool FindDirectedPath(int start, int goal, List<int> route,
-            RoadConnections departures, RoadConnections arrivals, int maxCells)
+            RoadConnections departures, RoadConnections arrivals, int maxCells, Func<int, bool> canDrive)
         {
             if (start == goal) return true;
             _directionSeen ??= new int[_size * _size * RoadEditRules.NoHeading];
@@ -446,6 +448,7 @@ namespace XCity
                     int bit = 1 << d;
                     if (((int)exits & bit) == 0) continue;
                     int next = cell + (d == 0 ? -_size : d == 1 ? _size : d == 2 ? -1 : 1);
+                    if (canDrive != null && !canDrive(next)) continue;
                     int child = next * RoadEditRules.NoHeading + NextArrival(x, z, heading, d);
                     if (_directionSeen[child] == _directionSearch) continue;
                     _directionSeen[child] = _directionSearch;

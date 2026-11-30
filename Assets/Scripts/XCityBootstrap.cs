@@ -1746,11 +1746,12 @@ namespace XCity
             {
                 FarmReport farm = _city.GetFarmReport(point.x, point.y);
                 label += " · " + UiText.FarmArea(farm.Fields) + " · " + UiText.FarmProduction(farm);
-                if (farm.Warehouse < 0) label += " · " + UiText.FarmNoWarehouse;
-                else if (farm.Delivered < farm.Produced) label += " · " + UiText.FarmWarehouseFull;
+                if (farm.Issue != FarmDeliveryIssue.None) label += " · " + UiText.FarmDeliveryStatus(farm.Issue);
             }
             else if (cell.Model == BuildingModel.FarmWarehouse)
-                label += " · " + UiText.FarmWarehouseUsage(_city.GetFarmWarehouseUsage(anchor));
+                label += " · " + UiText.FarmWarehouseUsage(_city.GetFarmWarehouseReport(anchor));
+            else if (CitySimulation.IsProduceMarket(cell))
+                label += " · " + UiText.ProduceMarketUsage(_city.ProduceMarketReceived(anchor));
             if (type == CellType.Residential && cell.Level > 0)
                 label += $" · Cấp {cell.Level} · {BuildingCatalog.Residents(cell)} dân · {UiText.Happiness} {_city.GetHappiness(point.x, point.y)}%" +
                     $" · Dịch vụ: {DescribeCoverage(_city.GetCoverage(point.x, point.y))}" +

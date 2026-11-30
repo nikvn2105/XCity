@@ -73,6 +73,7 @@ namespace XCity
             Shader.SetGlobalFloat("_XCityQuality", _graphicsLevel);
             ApplyPostProcessing(_graphicsLevel);
             _vehicles?.SetNightParking(NightParkingEnabled);
+            _vehicles?.SetFarmTruckQuality(_graphicsLevel);
             UpdateAtmosphereRanges();
 
             // Rendering fewer pixels is the biggest GPU saving on a 2796x1290 panel. Preview captures keep their size.

@@ -4,20 +4,22 @@ using System.Collections.Generic;
 namespace XCity
 {
     internal enum FarmSoil : byte { None, Alluvial, Loam, Poor }
+    internal enum FarmDeliveryIssue : byte { None, NoRoad, NoPower, NoWarehouse, WarehouseFull, IntakeLimit }
 
     internal readonly struct FarmReport
     {
-        internal readonly int Fields, Potential, Produced, Delivered, Warehouse, Jobs;
-        internal int Income => Delivered * CitySimulation.FarmUnitIncome;
+        internal readonly int Fields, Potential, Produced, Accepted, Warehouse, Jobs;
+        internal readonly FarmDeliveryIssue Issue;
 
-        internal FarmReport(int fields, int potential, int produced, int delivered, int warehouse, int jobs)
+        internal FarmReport(int fields, int potential, int produced, int accepted, int warehouse, int jobs, FarmDeliveryIssue issue = FarmDeliveryIssue.None)
         {
             Fields = fields;
             Potential = potential;
             Produced = produced;
-            Delivered = delivered;
+            Accepted = accepted;
             Warehouse = warehouse;
             Jobs = jobs;
+            Issue = issue;
         }
     }
 
@@ -38,14 +40,15 @@ namespace XCity
         {
             internal readonly List<int> Fields = new List<int>(MaxFarmFields);
             internal readonly List<(int Warehouse, int Distance)> Warehouses = new List<(int, int)>();
-            internal FarmReport Report;
+            internal int Accepted;
+            internal FarmDeliveryIssue IntakeIssue;
         }
 
         private SortedDictionary<int, Farm> _farms;
-        private SortedSet<int> _farmWarehouses;
+        private SortedDictionary<int, FarmWarehouse> _farmWarehouses;
         private List<int> _farmRouteScratch;
         private byte[] _farmSoils;
-        private bool _farmRoutesDirty, _farmReportsDirty;
+        private bool _farmRoutesDirty;
         private int _farmRoadVersion = -1;
 
         internal static bool IsFarm(BuildingModel model) => model is BuildingModel.RiceFarm or BuildingModel.VegetableFarm;
@@ -86,26 +89,32 @@ namespace XCity
                 _farms ??= new SortedDictionary<int, Farm>();
                 if (IsFarm(previous.Model)) _farms.Remove(index);
                 if (IsFarm(current.Model)) _farms.Add(index, new Farm());
-                _farmRoutesDirty = _farmReportsDirty = true;
+                _farmRoutesDirty = true;
             }
             if (previous.Model != current.Model &&
                 (previous.Model == BuildingModel.FarmWarehouse || current.Model == BuildingModel.FarmWarehouse))
             {
-                _farmWarehouses ??= new SortedSet<int>();
-                if (previous.Model == BuildingModel.FarmWarehouse) _farmWarehouses.Remove(index);
-                if (current.Model == BuildingModel.FarmWarehouse) _farmWarehouses.Add(index);
-                _farmRoutesDirty = _farmReportsDirty = true;
+                _farmWarehouses ??= new SortedDictionary<int, FarmWarehouse>();
+                if (previous.Model == BuildingModel.FarmWarehouse)
+                {
+                    int stock = _farmWarehouses[index].Stock;
+                    if (stock > 0)
+                        (_removedFarmStock ??= new List<SavedFarmStock>()).Add(new SavedFarmStock { warehouse = index, stock = stock });
+                    _farmWarehouses.Remove(index);
+                }
+                if (current.Model == BuildingModel.FarmWarehouse) _farmWarehouses.Add(index, new FarmWarehouse());
+                _marketRoutesDirty = true;
+                _farmRoutesDirty = true;
             }
+            TrackProduceMarket(index, previous, current);
             if (previous.Type == CellType.FarmField && _farms != null && _farms.TryGetValue(previous.LotAnchor, out Farm former))
             {
                 former.Fields.Remove(index);
-                _farmReportsDirty = true;
             }
             if (current.Type == CellType.FarmField && _farms != null && _farms.TryGetValue(current.LotAnchor, out Farm farm))
             {
                 int at = farm.Fields.BinarySearch(index);
                 if (at < 0) farm.Fields.Insert(~at, index);
-                _farmReportsDirty = true;
             }
         }
 
@@ -283,11 +292,11 @@ namespace XCity
             int version = Roads.Version;
             if (!_farmRoutesDirty && _farmRoadVersion == version) return;
             _farmRoutesDirty = false;
-            _farmReportsDirty = true;
             _farmRoadVersion = version;
 
             Span<int> sources = stackalloc int[4];
             Span<int> destinations = stackalloc int[8];
+            if (_farms == null) return;
             foreach (var pair in _farms)
             {
                 var routes = pair.Value.Warehouses;
@@ -295,9 +304,9 @@ namespace XCity
                 if (_farmWarehouses == null) continue;
                 int sourceCount = CollectFarmRoads(pair.Key, sources);
                 if (sourceCount == 0) continue;
-                foreach (int warehouse in _farmWarehouses)
+                foreach (int warehouse in _farmWarehouses.Keys)
                 {
-                    int destinationCount = CollectFarmRoads(warehouse, destinations);
+                    int destinationCount = CollectFarmRoads(warehouse, destinations, frontageOnly: true);
                     int distance = FarmRouteDistance(sources[..sourceCount], destinations[..destinationCount]);
                     if (distance < int.MaxValue) routes.Add((warehouse, distance));
                 }
@@ -315,11 +324,9 @@ namespace XCity
             foreach (int destination in destinations)
             {
                 if (source == destination) return 0;
-                if (_roadComponent[source] != _roadComponent[destination]) continue;
                 _farmRouteScratch ??= new List<int>();
-                if (Roads.TryFindPath(source / GridSize, source % GridSize,
-                    destination / GridSize, destination % GridSize, _farmRouteScratch))
-                    nearest = Math.Min(nearest, _farmRouteScratch.Count - 1);
+                if (TryFindFarmPath(source, destination, _farmRouteScratch))
+                    nearest = Math.Min(nearest, _farmRouteScratch.Count);
             }
             return nearest;
         }
@@ -327,16 +334,21 @@ namespace XCity
         private bool IsFarmRoad(int index) => _cells[index / GridSize, index % GridSize].RoadType != RoadType.Pedestrian;
 
         private int FarmRoad(int index, int network = 0) =>
-            FirstLotRoad(GetBuildingLot(index / GridSize, index % GridSize), network: network, vehicleRoad: true);
+            FirstLotRoad(GetBuildingLot(index / GridSize, index % GridSize),
+                _cells[index / GridSize, index % GridSize].Model == BuildingModel.FarmWarehouse
+                    ? BuildingFronts[_cells[index / GridSize, index % GridSize].LotTurns] : RoadConnections.All,
+                network, vehicleRoad: true);
 
-        private int CollectFarmRoads(int index, Span<int> roads)
+        private int CollectFarmRoads(int index, Span<int> roads, bool frontageOnly = false)
         {
             BuildingLot lot = GetBuildingLot(index / GridSize, index % GridSize);
+            CityCell cell = _cells[index / GridSize, index % GridSize];
+            RoadConnections sides = frontageOnly && cell.HasBuildingLot ? BuildingFronts[cell.LotTurns] : RoadConnections.All;
             int count = 0;
             for (int tx = lot.MinX; tx <= lot.MaxX; tx++)
             for (int tz = lot.MinZ; tz <= lot.MaxZ; tz++)
             {
-                RoadConnections access = Roads.GetAccess(tx, tz) & LotEdgeAccess(lot, tx, tz);
+                RoadConnections access = Roads.GetAccess(tx, tz) & LotEdgeAccess(lot, tx, tz) & sides;
                 foreach (RoadConnections side in BuildingFronts)
                 {
                     int road = FirstAccessRoad(tx, tz, access & side);
@@ -353,58 +365,29 @@ namespace XCity
             return GetZoneStatus(x, z) == ZoneStatus.Developed ? FarmJobCapacity(x, z) : 0;
         }
 
-        private void RefreshFarms()
+        private FarmReport ReadFarmReport(int owner, Farm farm)
         {
-            if (_farms == null || _farms.Count == 0) return;
-            RefreshPower();
-            RefreshFarmRoutes();
-            if (!_farmReportsDirty) return;
-            _farmReportsDirty = false;
-
-            if (_farmWarehouses != null)
-            {
-                _farmRemaining ??= new Dictionary<int, int>();
-                _farmRemaining.Clear();
-                foreach (int warehouse in _farmWarehouses) _farmRemaining.Add(warehouse, FarmWarehouseCapacity);
-            }
-            foreach (var pair in _farms)
-            {
-                int x = pair.Key / GridSize, z = pair.Key % GridSize;
-                CityCell cell = _cells[x, z];
-                Farm farm = pair.Value;
-                int potential = 0;
-                foreach (int field in farm.Fields)
-                    potential += FieldYield(cell.Model, GetFarmSoil(field / GridSize, field % GridSize));
-                int jobs = FarmJobs(x, z);
-                int produced = jobs > 0 ? potential : 0, delivered = 0, warehouse = -1;
-                foreach (var route in farm.Warehouses)
-                {
-                    if (warehouse < 0) warehouse = route.Warehouse;
-                    int amount = Math.Min(produced - delivered, _farmRemaining[route.Warehouse]);
-                    _farmRemaining[route.Warehouse] -= amount;
-                    if (delivered == 0 && amount > 0) warehouse = route.Warehouse;
-                    delivered += amount;
-                    if (delivered == produced) break;
-                }
-                farm.Report = new FarmReport(farm.Fields.Count, potential, produced, delivered, warehouse, jobs);
-            }
-        }
-
-        private Dictionary<int, int> _farmRemaining;
-
-        internal int GetFarmWarehouseUsage(int index)
-        {
-            RefreshFarms();
-            return _farms != null && _farms.Count > 0 && _farmRemaining != null &&
-                _farmRemaining.TryGetValue(index, out int remaining) ? FarmWarehouseCapacity - remaining : 0;
+            int x = owner / GridSize, z = owner % GridSize, potential = 0;
+            foreach (int field in farm.Fields)
+                potential += FieldYield(_cells[x, z].Model, GetFarmSoil(field / GridSize, field % GridSize));
+            bool hasRoad = FarmRoad(owner) >= 0;
+            int jobs = hasRoad ? FarmJobs(x, z) : 0;
+            int produced = jobs == 0 ? 0 : potential;
+            int warehouse = farm.Warehouses.Count == 0 ? -1 : farm.Warehouses[0].Warehouse;
+            var issue = !hasRoad ? FarmDeliveryIssue.NoRoad : jobs == 0 ? FarmDeliveryIssue.NoPower :
+                warehouse < 0 ? FarmDeliveryIssue.NoWarehouse : farm.IntakeIssue;
+            return new FarmReport(farm.Fields.Count, potential, produced, farm.Accepted, warehouse, jobs, issue);
         }
 
         internal FarmReport GetFarmReport(int x, int z)
         {
-            if (!IsInBounds(x, z) || _farms == null || !_farms.TryGetValue(BuildingAnchorIndex(x, z), out Farm farm))
+            if (!IsInBounds(x, z) || _farms == null)
                 return new FarmReport(0, 0, 0, 0, -1, 0);
-            RefreshFarms();
-            return farm.Report;
+            int owner = BuildingAnchorIndex(x, z);
+            if (!_farms.TryGetValue(owner, out Farm farm)) return new FarmReport(0, 0, 0, 0, -1, 0);
+            RefreshPower();
+            RefreshFarmRoutes();
+            return ReadFarmReport(owner, farm);
         }
     }
 }

@@ -12,7 +12,23 @@ Mở **Bản đồ → Đất nông nghiệp** để xem đất. Vùng gần nư
 | Đất thịt | 2 | 4 |
 | Bạc màu | 1 | 1 |
 
-Các con số trong bảng là đơn vị thu hoạch mỗi ô mỗi lượt. Mỗi kho dùng chung nhận tối đa 96 đơn vị mỗi lượt. Trại xét các kho theo độ dài đường đi và có thể dùng thêm kho khác khi kho gần nhất đã đầy. Kho xử lý hàng trong cùng lượt. Mỗi đơn vị giao thành công đóng góp $1 vào mục **Thu nông sản**. Trại tạo 3 việc làm cơ bản và 1 việc làm cho mỗi 2 ô ruộng khi có đường và điện. Máy kéo đỗ tại sân trại.
+Các con số trên là đơn vị thu hoạch mỗi ô mỗi lượt. Trại tạo 3 việc làm cơ bản và 1 việc làm cho mỗi 2 ô ruộng khi có đường và điện. Máy kéo đỗ tại sân trại.
+
+## Từ trang trại đến chợ
+
+1. Trại xét các kho theo độ dài đường đi, rồi theo chỉ số ô nếu bằng nhau. Các trại dùng chung mức nhập **96 đơn vị mỗi kho mỗi lượt**. Một kho 2×2 chứa tối đa **192 đơn vị**. Trại có thể chia hàng sang kho khác khi hết công suất nhập hoặc sức chứa.
+2. Sau khi nhập, mỗi kho giao từ đường trước mặt tiền tới chợ gần nhất còn nhu cầu. Kho được xét theo thứ tự chỉ số ô. Mỗi chợ thường hoặc chợ đêm đã xây nhận tối đa **32 đơn vị mỗi lượt**. Nếu bằng quãng đường, chọn chợ có chỉ số ô nhỏ hơn. Kho tiếp tục giao sang chợ kế tiếp khi chợ trước đã đủ. Hai loại chợ dùng cùng luật ở mọi giờ.
+3. Mỗi đơn vị tới chợ đem về **$1** ở mục **Thu nông sản**. Phần chưa giao nằm lại trong kho. Phần thu hoạch vượt giới hạn nhập hoặc sức chứa sẽ không vào kho. Chỗ trống do giao hàng tạo ra được dùng từ lượt thu hoạch kế tiếp.
+
+Tuyến dùng đường xe chạy ngắn nhất theo số ô và tôn trọng hướng một chiều, cấm rẽ và phố đi bộ. Khi tháo đường, hàng chưa giao vẫn nằm trong kho. Lượt tiếp theo tìm tuyến mới nếu có đường nối. Phá chợ xóa nhu cầu của chợ ở lượt sau. Phá kho làm mất tồn kho của kho đó. Hoàn tác việc phá kho khôi phục lượng tồn chưa giao lúc phá. Tiền đã ghi nhận cho các lượt trước được giữ.
+
+Tồn kho được lưu thưa theo ô chính trong schema 38. Save cũ tải với kho trống. Mỗi lượt ghi tồn kho và thu nhập khi giao hoàn tất. Xe trên màn hình là chuyến đại diện chạy theo tuyến từ lượt đã công bố. Số xe hiện tối đa theo mức đồ họa là 2, 3, 5 hoặc 8. Camera, tốc độ khung hình và việc xe có được vẽ không tham gia tính tồn kho hay doanh thu.
+
+## Đọc bảng thông tin
+
+- **Trại** hiện sản lượng hiện tại, lượng kho nhận lượt trước và nguyên nhân giao thiếu khi có. Các nguyên nhân gồm thiếu điện hoặc đường xe tải, chưa tới kho, kho đầy và giới hạn nhập.
+- **Kho** hiện tồn kho trên 192, số nhập trên 96 và số giao ở lượt trước. **Kho đầy** nghĩa là tồn kho đã đạt 192. **Chưa có đường tới chợ** nghĩa là hiện không tìm được tuyến xe tải từ mặt tiền tới chợ đã xây. Kho còn hàng và mọi chợ có tuyến đã dùng hết nhu cầu sẽ hiện **Chợ trên tuyến đã đủ nhu cầu**.
+- **Chợ** hiện nông sản đã nhận ở lượt trước trên nhu cầu 32. Sau khi tải game, các bộ đếm của lượt trước bắt đầu lại từ 0, còn tồn kho và tiền được khôi phục.
 
 | Hạng mục | Giá | Duy trì mỗi lượt |
 | --- | ---: | ---: |
