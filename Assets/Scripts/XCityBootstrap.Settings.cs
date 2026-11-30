@@ -13,12 +13,29 @@ namespace XCity
         private const string FrameRateKey = "xcity.fps";
         private const string NightParkingKey = "xcity.nightparking";
         private const string FpsCounterKey = "xcity.fpscounter";
+        private const string CameraSensitivityKey = "xcity.cameraSensitivity";
+        private const string CameraPanKey = "xcity.cameraPanSensitivity";
+        private const string CameraHeightKey = "xcity.cameraHeightSensitivity";
         private const float FpsSampleSeconds = 0.5f;
         private const int DefaultGraphics = 2;
         private const int DefaultFrameRate = 30;
+        private const int MinCameraSensitivity = 125;
+        private const int DefaultCameraSensitivity = 175;
+        private const int MaxCameraSensitivity = 225;
+        private const int MinCameraPan = 60;
+        private const int DefaultCameraPan = 90;
+        private const int MaxCameraPan = 120;
+        private const int MinCameraHeight = 50;
+        private const int DefaultCameraHeight = 100;
+        private const int MaxCameraHeight = 150;
 
         private int _graphicsLevel = DefaultGraphics;
         private int _frameRate = DefaultFrameRate;
+        private int _cameraSensitivity = DefaultCameraSensitivity;
+        private int _cameraPanSensitivity = DefaultCameraPan;
+        private int _cameraHeightSensitivity = DefaultCameraHeight;
+        private bool _cameraSettingsDirty;
+        private float CameraPanScale => _cameraPanSensitivity / 100f;
         private GameObject _settingsPanel;
         private Button _returnToMenuButton;
         private readonly Image[] _graphicsButtons = new Image[GraphicsLabels.Length];
@@ -43,6 +60,11 @@ namespace XCity
                 _nightParkingSetting = PlayerPrefs.GetInt(NightParkingKey, 1) != 0;
                 int saved = PlayerPrefs.GetInt(FrameRateKey, DefaultFrameRate);
                 _frameRate = Array.IndexOf(FrameRates, saved) >= 0 ? saved : DefaultFrameRate;
+                _cameraSensitivity = Mathf.Clamp(PlayerPrefs.GetInt(CameraSensitivityKey, DefaultCameraSensitivity),
+                    MinCameraSensitivity, MaxCameraSensitivity);
+                _cameraPanSensitivity = Mathf.Clamp(PlayerPrefs.GetInt(CameraPanKey, DefaultCameraPan), MinCameraPan, MaxCameraPan);
+                _cameraHeightSensitivity = Mathf.Clamp(PlayerPrefs.GetInt(CameraHeightKey, DefaultCameraHeight),
+                    MinCameraHeight, MaxCameraHeight);
             }
             _weatherAutomatic = _previewOutput != null || PlayerPrefs.GetInt(WeatherSettingKey, 1) != 0;
             ApplyDisplaySettings();
@@ -117,7 +139,11 @@ namespace XCity
                 _settingsPanel.transform.SetAsLastSibling();
                 RefreshCrashLogCount();
             }
-            else if (_crashLogPanel != null) _crashLogPanel.SetActive(false);
+            else
+            {
+                SaveCameraSettings();
+                if (_crashLogPanel != null) _crashLogPanel.SetActive(false);
+            }
             if (MainMenuOpen) _menuControls.interactable = !SettingsOpen;
             RefreshSettingsButtons();
         }
@@ -157,6 +183,8 @@ namespace XCity
             KeepTall(_fpsCounterButton.transform);
             _fpsCounterButton.onClick.AddListener(() => SetFpsCounter(_fpsText == null || !_fpsText.gameObject.activeSelf));
 
+            BuildCameraSettingsRow(_settingsPanel.transform);
+
             Transform environmentRow = AddSettingsRow();
             _nightParkingButton = CreateHudButton(environmentRow, font, "", "NightParking");
             Button audioSettings = CreateHudButton(environmentRow, font, UiText.AudioSettings, "SoundSettings");
@@ -168,7 +196,7 @@ namespace XCity
             BuildCrashLogRow(AddSettingsRow());
 
             _returnToMenuButton = AddMenuButton(_settingsPanel.transform, UiText.ReturnToMenu, UiIcon.Home,
-                () => ReturnToMainMenu(), UiTheme.Button);
+                () => { SaveCameraSettings(); ReturnToMainMenu(); }, UiTheme.Button);
             Button close = CreateHudButton(_settingsPanel.transform, font, UiText.Close, "CloseSettings");
             KeepTall(close.transform);
             close.onClick.AddListener(ToggleSettings);
@@ -198,6 +226,80 @@ namespace XCity
                 rowLayout.childForceExpandHeight = true;
                 KeepTall(row.transform);
                 return row.transform;
+            }
+        }
+
+        private void BuildCameraSettingsRow(Transform parent)
+        {
+            RectTransform row = BuildRect(parent, "CameraSettings", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            row.gameObject.AddComponent<LayoutElement>().minHeight = UiTheme.MinTouch + 24f;
+            var layout = row.gameObject.AddComponent<HorizontalLayoutGroup>();
+            layout.spacing = 12f;
+            layout.childControlWidth = layout.childControlHeight = true;
+            layout.childForceExpandWidth = layout.childForceExpandHeight = true;
+
+            BuildCameraSlider(row, "TurnSensitivity", "Xoay camera", MinCameraSensitivity, MaxCameraSensitivity,
+                _cameraSensitivity, value => _cameraSensitivity = value);
+            BuildCameraSlider(row, "PanSensitivity", "Kéo bản đồ", MinCameraPan, MaxCameraPan,
+                _cameraPanSensitivity, value => _cameraPanSensitivity = value);
+            BuildCameraSlider(row, "HeightSensitivity", "Độ cao camera", MinCameraHeight, MaxCameraHeight,
+                _cameraHeightSensitivity, value => _cameraHeightSensitivity = value);
+        }
+
+        private void BuildCameraSlider(Transform parent, string name, string caption, int min, int max, int current,
+            Action<int> setValue)
+        {
+            RectTransform column = BuildRect(parent, name, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            Text label = BuildLabel(column, $"{caption} · {current}%", UiTheme.SmallSize,
+                new Vector2(0f, .64f), Vector2.one, Vector2.zero, Vector2.zero);
+            RectTransform control = BuildRect(column, "Slider", Vector2.zero, new Vector2(1f, .64f),
+                new Vector2(4f, 0f), new Vector2(-4f, 0f));
+            Slider slider = CreateSettingsSlider(control);
+            slider.minValue = min;
+            slider.maxValue = max;
+            slider.wholeNumbers = true;
+            slider.value = current;
+            slider.onValueChanged.AddListener(value =>
+            {
+                setValue((int)value);
+                label.text = $"{caption} · {value:0}%";
+                _cameraSettingsDirty = true;
+            });
+        }
+
+        private void SaveCameraSettings()
+        {
+            if (!_cameraSettingsDirty) return;
+            PlayerPrefs.SetInt(CameraSensitivityKey, _cameraSensitivity);
+            PlayerPrefs.SetInt(CameraPanKey, _cameraPanSensitivity);
+            PlayerPrefs.SetInt(CameraHeightKey, _cameraHeightSensitivity);
+            PlayerPrefs.Save();
+            _cameraSettingsDirty = false;
+        }
+
+        private static Slider CreateSettingsSlider(RectTransform root)
+        {
+            root.gameObject.AddComponent<Image>().color = Color.clear;
+            Image track = Track(root, "Track", 0, 1, 6f, UiTheme.Button);
+            Image fill = Track(track.rectTransform, "Fill", 0, 1, 6f, UiTheme.Active);
+            RectTransform handleArea = BuildRect(root, "HandleArea", new Vector2(0, .5f), new Vector2(1, .5f),
+                new Vector2(10, -10), new Vector2(-10, 10));
+            Image handle = Track(handleArea, "Handle", 0, 0, 20f, UiTheme.Text);
+            handle.rectTransform.sizeDelta = new Vector2(20f, 0f);
+            Slider slider = root.gameObject.AddComponent<Slider>();
+            slider.fillRect = fill.rectTransform;
+            slider.handleRect = handle.rectTransform;
+            slider.targetGraphic = handle;
+            return slider;
+
+            static Image Track(Transform parent, string name, float left, float right, float height, Color color)
+            {
+                var rect = BuildRect(parent, name, new Vector2(left, .5f), new Vector2(right, .5f),
+                    new Vector2(0, -height / 2), new Vector2(0, height / 2));
+                var image = rect.gameObject.AddComponent<Image>();
+                image.color = color;
+                image.raycastTarget = false;
+                return image;
             }
         }
 

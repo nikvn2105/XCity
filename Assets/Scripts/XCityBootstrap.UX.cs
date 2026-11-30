@@ -211,6 +211,9 @@ namespace XCity
                 _driverViewButton.image.color = _driverView ? UiTheme.Active : UiTheme.Button;
             }
 
+            if (_cameraHeightStick != null)
+                _cameraHeightStick.gameObject.SetActive(_followKind == FollowKind.None);
+
             if (_audioButton != null && _audio != null)
             {
                 _audioButton.GetComponentInChildren<Text>().text = _audio.Muted ? UiIcon.VolumeOff : UiIcon.VolumeOn;
@@ -292,6 +295,7 @@ namespace XCity
         private void SetFollowTarget(FollowKind kind, int index)
         {
             ExitDriverView();
+            _cameraHeightOffset = 0f;
             _followKind = kind;
             // Vehicles despawn and shift list positions, so follow them by a stable id instead.
             _followIndex = kind == FollowKind.Vehicle && _vehicles != null ? _vehicles.VehicleIdAt(index)

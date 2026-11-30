@@ -41,7 +41,7 @@ namespace XCity
         private void UpdateAtmosphereRanges()
         {
             float lowHorizon = _driverView ? 1f : Mathf.InverseLerp(30f, OrbitFloorPitch, _camPitch);
-            float distance = _driverView ? MinCamDistance : _camDistance;
+            float distance = _driverView ? MinCamDistance : _camDistance + Mathf.Max(0f, _appliedCameraHeight);
             bool lowQuality = _graphicsLevel <= 0;
             float normalStart = distance <= 55f ? 120f : Mathf.Max(120f, distance * 1.48f);
             float normalEnd = distance <= 55f ? 265f : Mathf.Max(265f, distance * 2.50f);
@@ -304,6 +304,7 @@ namespace XCity
             {
                 yield return null;
                 if (_activeTool != BuildTool.Pan || (requireInspection && _inspectedCell != cell) || _isDragging ||
+                    _cameraHeightStick.IsHeld ||
                     _camTarget != expectedTarget || !Mathf.Approximately(_camDistance, expectedDistance))
                     break;
 

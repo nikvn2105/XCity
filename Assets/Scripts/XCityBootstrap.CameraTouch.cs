@@ -26,8 +26,10 @@ namespace XCity
         private float _yawVelocity;
         private float _pitchVelocity;
         private float _zoomVelocity;
+        private bool _cameraSlowMotion;
         private CameraJoystick _cameraJoystick;
         private Text _cameraPitchUpGlyph, _cameraPitchDownGlyph;
+        private float CameraTurnScale => _cameraSlowMotion ? 1f : _cameraSensitivity / 100f;
 
         // Inertia glides v / InertiaDamping degrees, so this start speed turns the camera about 45°.
         private const float RotateStepSpeed = 45f * InertiaDamping;
@@ -76,6 +78,21 @@ namespace XCity
 
             _cameraJoystick = pad.AddComponent<CameraJoystick>();
             _cameraJoystick.Init(this, (RectTransform)pad.transform, knobRect, knobImage);
+
+            var slowButton = CreateCompactButton(_safeAreaRoot, UiTheme.Font, "SloMo", "Btn_CameraSlowMotion");
+            var slowRect = (RectTransform)slowButton.transform;
+            slowRect.anchorMin = slowRect.anchorMax = new Vector2(1f, 0f);
+            // Leave room for the road/rail curve selector and the driver-view button above the joystick.
+            float slowBottom = BuildBarTop + 16f + CameraJoystickSize + 12f + UiTheme.MinTouch + 12f + 8f;
+            slowRect.offsetMin = new Vector2(-124f, slowBottom);
+            slowRect.offsetMax = new Vector2(-16f, slowBottom + UiTheme.MinTouch);
+            Text slowLabel = slowButton.GetComponentInChildren<Text>();
+            slowButton.onClick.AddListener(() =>
+            {
+                _cameraSlowMotion = !_cameraSlowMotion;
+                slowButton.image.color = _cameraSlowMotion ? UiTheme.Active : UiTheme.Button;
+                slowLabel.text = _cameraSlowMotion ? "SloMo · Bật" : "SloMo";
+            });
         }
 
         private static Text CreateJoystickGlyph(Transform parent, string icon, int size, Vector2 anchor, Vector2 offset)
@@ -240,8 +257,9 @@ namespace XCity
 
         private void ApplyJoystickTurn(Vector2 stick, float accel, float dt)
         {
-            float yawSpeed = stick.x * CinematicDegreesPerSecond * accel;
-            float pitchDeltaPerSec = -stick.y * CinematicDegreesPerSecond * accel;
+            float turnSpeed = CinematicDegreesPerSecond * CameraTurnScale * accel;
+            float yawSpeed = stick.x * turnSpeed;
+            float pitchDeltaPerSec = -stick.y * turnSpeed;
 
             _yawVelocity = yawSpeed;
             TurnInPlace(yawSpeed * dt, pitchDeltaPerSec * dt);
@@ -268,7 +286,7 @@ namespace XCity
                 UpdateCameraTransform();
                 return;
             }
-            Vector3 eye = _cam.transform.position;
+            Vector3 eye = _cam.transform.position - Vector3.up * _appliedCameraHeight;
             _camYaw += deltaYaw;
             _camPitch = Mathf.Clamp(_camPitch + deltaPitch, MinCamPitch, MaxCamPitch);
             Vector3 forward = Quaternion.Euler(Mathf.Max(_camPitch, OrbitFloorPitch), _camYaw, 0f) * Vector3.forward;
@@ -342,7 +360,7 @@ namespace XCity
 
             ClearFollow();
 
-            // Simultaneous pan + pinch-zoom locked to the world point under the two-finger midpoint.
+            // Keep the pinch anchor for zoom and scale the midpoint's pan displacement independently.
             var anchorPlane = new Plane(Vector3.up, new Vector3(0f, _twoFingerAnchorY, 0f));
             Ray prevRay = _cam.ScreenPointToRay(_twoFingerPrevMid);
             if (prevRay.direction.y < -0.05f &&
@@ -353,7 +371,7 @@ namespace XCity
                 _camDistance = Mathf.Clamp(_camDistance * zoomRatio, MinCamDistance, MaxCamDistance);
                 UpdateCameraTransform();
 
-                Ray currRay = _cam.ScreenPointToRay(mid);
+                Ray currRay = _cam.ScreenPointToRay(_twoFingerPrevMid + midDelta * CameraPanScale);
                 if (currRay.direction.y < -0.05f && anchorPlane.Raycast(currRay, out float currDist) &&
                     currDist > 0f && currDist < _camDistance * 5f)
                 {
@@ -384,7 +402,7 @@ namespace XCity
         {
             Vector3 right = Vector3.ProjectOnPlane(_cam.transform.right, Vector3.up).normalized;
             Vector3 forward = Vector3.ProjectOnPlane(_cam.transform.forward, Vector3.up).normalized;
-            float panSpeed = _camDistance * 1.6f / Screen.height;
+            float panSpeed = _camDistance * 1.6f * CameraPanScale / Screen.height;
             _camTarget -= (right * screenDelta.x + forward * screenDelta.y) * panSpeed;
             float maxBound = GridSize * CellSize;
             _camTarget.x = Mathf.Clamp(_camTarget.x, 0f, maxBound);
@@ -409,7 +427,8 @@ namespace XCity
         // Runs only while no finger, map drag, or joystick drag is active.
         private void UpdateCameraInertia()
         {
-            if (Input.touchCount > 0 || _isDragging || (_cameraJoystick != null && _cameraJoystick.IsHeld)) return;
+            if (Input.touchCount > 0 || _isDragging || (_cameraJoystick != null && _cameraJoystick.IsHeld) ||
+                (_cameraHeightStick != null && _cameraHeightStick.IsHeld)) return;
             float dt = Time.unscaledDeltaTime;
             if (_panVelocity.sqrMagnitude < 25f && Mathf.Abs(_yawVelocity) < 2f &&
                 Mathf.Abs(_pitchVelocity) < 0.5f && Mathf.Abs(_zoomVelocity) < 0.02f)
