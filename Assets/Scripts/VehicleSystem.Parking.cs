@@ -224,7 +224,7 @@ namespace XCity
                     }
                     else if (CurbAllowed(x, z))
                     {
-                        int exits = (int)_city.Roads.GetVehicleExits(x, z);
+                        int exits = (int)CurbExits(x, z);
                         for (int direction = 0; direction < 4; direction++)
                             if ((exits & (1 << direction)) != 0 && _city.Roads.HasVehicleApproach(x, z, direction))
                                 AddFreeSlot(cell, direction, distance, isLot: false);
@@ -248,6 +248,9 @@ namespace XCity
                 _city.SegmentAt(x, z) != 0 || _city.RoadCurves.IsJunction(x, z));
         }
 
+        private RoadConnections CurbExits(int x, int z) =>
+            _city.Roads.GetVehicleExits(x, z) & ~_city.Roads.OverpassCrossing(x, z);
+
         private bool ParkingAvailable(ParkingSpot spot) => ParkingRoad(spot) >= 0;
 
         private int ParkingRoad(ParkingSpot spot)
@@ -255,7 +258,7 @@ namespace XCity
             int x = spot.Cell / CitySimulation.GridSize, z = spot.Cell % CitySimulation.GridSize;
             if (spot.IsLot)
                 return _city.GetCell(x, z).Model == BuildingModel.ParkingLot ? _city.BuildingAccessRoad(x, z) : -1;
-            return CurbAllowed(x, z) && ((int)_city.Roads.GetVehicleExits(x, z) & (1 << spot.Heading)) != 0 ? spot.Cell : -1;
+            return CurbAllowed(x, z) && ((int)CurbExits(x, z) & (1 << spot.Heading)) != 0 ? spot.Cell : -1;
         }
 
         private void StartParking(Vehicle vehicle)
