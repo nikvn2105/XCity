@@ -35,7 +35,8 @@ namespace XCity
         Sidewalk,
         FerryRoute,
         Overpass,
-        AvenueOverpass
+        AvenueOverpass,
+        RailFreightStation
     }
 
     public partial class XCityBootstrap : MonoBehaviour
@@ -628,7 +629,7 @@ namespace XCity
         private int _lotPreviewMarkers;
 
         private bool IsSinglePlacement => ActiveFootprint.IsMultiTile ||
-            _activeTool == BuildTool.PowerPlant || _activeTool == BuildTool.School || _activeTool == BuildTool.CivicService;
+            _activeTool is BuildTool.PowerPlant or BuildTool.School or BuildTool.CivicService or BuildTool.RailFreightStation;
 
         private void BeginGesture(Vector2 position)
         {
@@ -657,7 +658,7 @@ namespace XCity
             }
             else if (_activeTool == BuildTool.RoadEdit) BeginRoadEditSweep(position);
             else if (_activeTool == BuildTool.District) BeginDistrictStroke(position);
-            else if (UsingCurveRoadTool) UpdateCurvePreview(position);
+            else if (UsingCurveTool) UpdateCurvePreview(position);
             else if ((_activeTool == BuildTool.Bridge || BuildingOverpass) && TryGetCell(position, out var bank))
             {
                 if (CitySimulation.IsBuildable(bank.x, bank.y))
@@ -693,7 +694,7 @@ namespace XCity
             else if (IsCustomParkTool(_activeTool)) SampleCustomPark(position);
             else if (_activeTool == BuildTool.District) SampleDistrictStroke(position);
             else if (_roadEditSweeping) ContinueRoadEditSweep(position);
-            else if (UsingCurveRoadTool) UpdateCurvePreview(position);
+            else if (UsingCurveTool) UpdateCurvePreview(position);
             else if (IsFerryRouteTool || IsRailRouteTool || _activeTool is BuildTool.Pan or BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.TrafficLight or BuildTool.RoadEdit)
             {
                 if (!_panMoved && !IsPanMovement(position)) return;
@@ -857,7 +858,9 @@ namespace XCity
                             AddStrokeSample(cell);
                             ApplyBuildStroke();
                         }
-                        else if (_city.TrySetCell(cell.x, cell.y, StrokeType, _activeBuildingModel))
+                        else if (_activeBuildingModel == BuildingModel.RailStation
+                            ? _city.TryBuildThroughRailStation(cell.x, cell.y, _activeTool == BuildTool.RailFreightStation)
+                            : _city.TrySetCell(cell.x, cell.y, StrokeType, _activeBuildingModel))
                         {
                             _shoreWarningUntil = 0f;
                             _cityDirty = true;
@@ -889,7 +892,7 @@ namespace XCity
                     }
                     RefreshHUD();
                 }
-                else if (_activeTool == BuildTool.Road && (_curveRoads || !IsPanMovement(position)))
+                else if (UsingCurveTool || _activeTool == BuildTool.Road && !IsPanMovement(position))
                 {
                     HandleRoadTap(cell);
                 }
@@ -1297,12 +1300,12 @@ namespace XCity
         private CellType StrokeType => _activeTool switch
         {
             BuildTool.Road => CellType.Road,
-            BuildTool.Rail or BuildTool.DoubleRail => CellType.Rail,
+            BuildTool.Rail => CellType.Rail,
             BuildTool.Residential => CellType.Residential,
             BuildTool.Commercial => CellType.Commercial,
             BuildTool.Industrial => CellType.Industrial,
             BuildTool.PowerPlant => CellType.PowerPlant,
-            BuildTool.School or BuildTool.CivicService => BuildingCatalog.Get(_activeBuildingModel).Type,
+            BuildTool.School or BuildTool.CivicService or BuildTool.RailFreightStation => BuildingCatalog.Get(_activeBuildingModel).Type,
             _ => CellType.Empty
         };
 
@@ -2216,8 +2219,7 @@ namespace XCity
                     BuildTool.CustomPark or BuildTool.CustomPlaza => UiText.CustomParkHint,
                     BuildTool.BusRoute => UiText.BusRouteHint,
                     BuildTool.MetroRoute => UiText.MetroRouteHint,
-                    BuildTool.Rail => UiText.RailTrackHint,
-                    BuildTool.DoubleRail => UiText.DoubleRailHint,
+                    BuildTool.Rail => _curveRails ? CurveHint : UiText.RailTrackHint,
                     BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute => UiText.RailRouteHint,
                     BuildTool.FerryRoute => UiText.FerryHint,
                     BuildTool.RaiseTerrain or BuildTool.LowerTerrain => UiText.TerraformHint,
@@ -2230,8 +2232,8 @@ namespace XCity
                     BuildTool.CivicService when _activeBuildingModel == BuildingModel.ParkingLot => UiText.ParkingLotHint,
                     BuildTool.CivicService when _activeBuildingModel == BuildingModel.BusStop => UiText.BusStopHint,
                     BuildTool.CivicService when _activeBuildingModel == BuildingModel.MetroStation => UiText.MetroStationHint,
-                    BuildTool.CivicService when _activeBuildingModel == BuildingModel.RailStation => UiText.RailStationHint,
-                    BuildTool.School or BuildTool.CivicService => BuildingCatalog.NeedsShore(_activeBuildingModel)
+                    BuildTool.CivicService or BuildTool.RailFreightStation when _activeBuildingModel == BuildingModel.RailStation => UiText.RailStationHint,
+                    BuildTool.School or BuildTool.CivicService or BuildTool.RailFreightStation => BuildingCatalog.NeedsShore(_activeBuildingModel)
                         ? GetShoreHint() : "Chạm để đặt công trình",
                     _ => UsingDeepZoning ? UiText.DeepZoneHint : "Chạm hoặc kéo để phân khu"
                 };

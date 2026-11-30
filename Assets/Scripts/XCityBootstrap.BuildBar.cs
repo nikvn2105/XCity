@@ -124,6 +124,7 @@ namespace XCity
                 case BuildTool.MetroRoute: return UiIcon.Layers;
                 case BuildTool.Rail:
                 case BuildTool.DoubleRail:
+                case BuildTool.RailFreightStation:
                 case BuildTool.RailPassengerRoute:
                 case BuildTool.RailFreightRoute: return UiIcon.Layers;
                 case BuildTool.PowerPlant: return UiIcon.Bolt;
@@ -253,8 +254,8 @@ namespace XCity
                     ModelOption(BuildTool.CivicService, BuildingModel.MetroStation),
                     new BuildOption(UiText.MetroRoutes, BuildTool.MetroRoute),
                     new BuildOption(UiText.RailTrack, BuildTool.Rail),
-                    new BuildOption(UiText.DoubleRailTrack, BuildTool.DoubleRail),
                     ModelOption(BuildTool.CivicService, BuildingModel.RailStation),
+                    new BuildOption(UiText.FreightRailStation, BuildTool.RailFreightStation, BuildingModel.RailStation),
                     new BuildOption(UiText.PassengerTrain, BuildTool.RailPassengerRoute),
                     new BuildOption(UiText.FreightTrain, BuildTool.RailFreightRoute)),
                 Category(UiText.District, UiIcon.Map, UiTheme.MapTeal, new BuildOption(UiText.District, BuildTool.District)),

@@ -237,6 +237,8 @@ namespace XCity
         public RoadConnections PedestrianTwin;
         public RoadConnections RailLinks;
         public RoadConnections RailStationFacing;
+        public byte RailStationLayout;
+        public RailCurveSpan RailCurve;
         public int RailStationOwner;
         public byte LotWidth, LotDepth, LotTurns;
         public int SchoolWingOrigin;
@@ -334,7 +336,7 @@ namespace XCity
         internal const float PowerPlantHeight = 3.2f;
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
-        internal const int CurrentSchemaVersion = AvenueOverpassSchemaVersion;
+        internal const int CurrentSchemaVersion = ThroughRailSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -1256,6 +1258,11 @@ namespace XCity
             }
             if (cell.IsBuildingPart || !ValidSavedSchoolWing(cell, version) || !IsValidPlannedZone(cell, version) ||
                 (IsZoneLot(cell) && !IsValidZoneLot(cell, version))) return false;
+            if (cell.RailStationLayout != 0 && (version < ThroughRailSchemaVersion ||
+                cell.RailStationLayout > 2 || cell.Model != BuildingModel.RailStation ||
+                cell.RailStationFacing == RoadConnections.None)) return false;
+            if (!cell.RailCurve.IsDefault && (version < ThroughRailSchemaVersion || cell.Type != CellType.Rail ||
+                !cell.RailCurve.IsValid(cell.RailLinks))) return false;
             if (cell.Type == CellType.RailPlatform)
                 return version >= RailStationSchemaVersion && cell.Model == BuildingModel.Default && cell.Level == 0 &&
                     cell.Height == 0f && !cell.IsBridge && cell.RoadType == RoadType.Street &&

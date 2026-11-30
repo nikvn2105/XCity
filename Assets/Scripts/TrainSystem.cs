@@ -167,7 +167,8 @@ namespace XCity
             Vector3 exit = step < path.Length ? Edge(path.Cells[step + 1] - cell) : -enter;
             int x = cell / CitySimulation.GridSize, z = cell % CitySimulation.GridSize;
             Vector3 center = new Vector3((x + 0.5f) * _size, 0f, (z + 0.5f) * _size);
-            RailAlignment.Sample(center, enter, exit, progress - step + 0.5f, out point, out facing);
+            RailAlignment.SampleTrack(_city.GetCell(x, z).RailCurve, _size, center, enter, exit,
+                progress - step + 0.5f, out point, out facing);
             point.y = WorldTerrain.SurfaceY(point.x, point.z, _size) + 0.075f;
             Vector3 ahead = point + facing * 0.15f, behind = point - facing * 0.15f;
             facing.y = (WorldTerrain.SurfaceY(ahead.x, ahead.z, _size) -
