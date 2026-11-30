@@ -724,7 +724,7 @@ namespace XCity
             int ax = anchor / CitySimulation.GridSize, az = anchor % CitySimulation.GridSize;
             foreach (Vehicle other in _vehicles)
             {
-                if (other == v || other.ParkedInBay || OnAvenueDeck(other) ||
+                if (other == v || other.Highway != null || other.ParkedInBay || OnAvenueDeck(other) ||
                     busesOnly && other.BusPath == null) continue;
                 if (_city.TrafficLightAnchor(other.Cell.x, other.Cell.y) == anchor) return true;
                 if (other.T >= 0.38f || Mathf.Abs(other.Cell.x - ax) > 2 || Mathf.Abs(other.Cell.y - az) > 2) continue;
@@ -765,7 +765,7 @@ namespace XCity
             Vector2Int step = Dir2D[bus.InDir];
             foreach (Vehicle other in _vehicles)
             {
-                if (other == bus || other.ParkedInBay || (busesOnly && other.BusPath == null)) continue;
+                if (other == bus || other.Highway != null || other.ParkedInBay || (busesOnly && other.BusPath == null)) continue;
                 if (other.InDir != bus.InDir && other.OutDir != bus.InDir) continue;
                 int offset;
                 if (other.Cell == bus.Cell) offset = 0;
@@ -1198,7 +1198,7 @@ namespace XCity
         private bool IsSpawnOccupied(Vector2Int cell)
         {
             foreach (var vehicle in _vehicles)
-                if (vehicle.Cell == cell) return true;
+                if (vehicle.Highway == null && vehicle.Cell == cell) return true;
             return false;
         }
 
@@ -1219,7 +1219,7 @@ namespace XCity
 
             _occupied.Clear();
             for (int i = 0; i < _vehicles.Count; i++)
-                if (_vehicles[i].Emergency?.Visible != false) _occupied.Add(_vehicles[i].Cell);
+                if (_vehicles[i].Highway == null && _vehicles[i].Emergency?.Visible != false) _occupied.Add(_vehicles[i].Cell);
 
             int roll = _rng.Next(_candidateWeight), start = 0;
             while (roll >= _candidates[start].Weight) roll -= _candidates[start++].Weight;
@@ -1428,7 +1428,7 @@ namespace XCity
             Vector2Int step = Dir2D[car.OutDir];
             foreach (Vehicle other in _vehicles)
             {
-                if (other == car || other == bus) continue;
+                if (other == car || other == bus || other.Highway != null) continue;
                 Vector2Int delta = other.Cell - car.Cell;
                 int along = delta.x * step.x + delta.y * step.y;
                 if (along < -1 || along > 2 || delta != step * along) continue;
