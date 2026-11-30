@@ -21,10 +21,11 @@ workflows:
           if [ -n "${XCODE_ARTIFACT_ID:-}" ]; then
             url="https://api.github.com/repos/nikvn2105/XCity/actions/artifacts/$XCODE_ARTIFACT_ID/zip"
           else
-            api="https://api.github.com/repos/nikvn2105/XCity/actions/artifacts?name=XCity-XcodeProject&per_page=20"
+            # Manual builds name it XCity-XcodeProject, demo releases XCity-XcodeProject-<tag>; newest first.
+            api="https://api.github.com/repos/nikvn2105/XCity/actions/artifacts?per_page=100"
             url=$(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" "$api" |
-              python3 -c 'import json,sys; a=[x for x in json.load(sys.stdin)["artifacts"] if not x["expired"]]; print(a[0]["archive_download_url"] if a else "")')
-            if [ -z "$url" ]; then echo "No unexpired XCity-XcodeProject artifact on GitHub"; exit 1; fi
+              python3 -c 'import json,sys; a=[x for x in json.load(sys.stdin)["artifacts"] if x["name"].startswith("XCity-XcodeProject") and not x["expired"]]; print(a[0]["archive_download_url"] if a else "")')
+            if [ -z "$url" ]; then echo "No unexpired XCity-XcodeProject artifact on GitHub: run the 'Build XCity iOS (.ipa)' workflow on GitHub first"; exit 1; fi
           fi
           mkdir -p ios-build
           curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" -o ios-build/project.zip "$url"

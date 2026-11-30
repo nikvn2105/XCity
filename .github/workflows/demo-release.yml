@@ -216,11 +216,25 @@ jobs:
           if [ -z "$CM_TOKEN" ] || [ -z "$CM_APP" ]; then
             echo "::error::Fallback needs the CODEMAGIC_API_TOKEN and CODEMAGIC_APP_ID repository secrets"; exit 1
           fi
-          body=$(jq -n --arg app "$CM_APP" --arg tag "$GITHUB_REF_NAME" --arg id "$ARTIFACT_ID" \
-            '{appId: $app, workflowId: "ios-unsigned-ipa", tag: $tag,
-              environment: {variables: {XCODE_ARTIFACT_ID: $id, DEMO_VERSION: $tag}}}')
-          build=$(curl -fsS -X POST https://api.codemagic.io/builds -H "x-auth-token: $CM_TOKEN" \
-            -H 'Content-Type: application/json' -d "$body" | jq -r .buildId)
+          # Pasted secrets can carry a trailing newline, which breaks the header and the app id.
+          CM_TOKEN=$(printf %s "$CM_TOKEN" | tr -d '[:space:]')
+          CM_APP=$(printf %s "$CM_APP" | tr -d '[:space:]')
+          # The Xcode project comes from the artifact, so the ref only picks which codemagic.yaml runs.
+          # Codemagic can reject a tag it has not fetched yet (HTTP 400); main has the same workflow.
+          start_build() {
+            local body response code
+            body=$(jq -n --arg app "$CM_APP" --arg tag "$GITHUB_REF_NAME" --arg id "$ARTIFACT_ID" --arg key "$1" --arg ref "$2" \
+              '{appId: $app, workflowId: "ios-unsigned-ipa", ($key): $ref,
+                environment: {variables: {XCODE_ARTIFACT_ID: $id, DEMO_VERSION: $tag}}}')
+            response=$(curl -sS -w '\n%{http_code}' -X POST https://api.codemagic.io/builds -H "x-auth-token: $CM_TOKEN" \
+              -H 'Content-Type: application/json' -d "$body")
+            code=${response##*$'\n'}
+            if [ "$code" = 200 ] || [ "$code" = 201 ]; then jq -r .buildId <<<"${response%$'\n'*}"; return 0; fi
+            echo "::warning::Codemagic refused $1=$2 (HTTP $code): ${response%$'\n'*}" >&2
+            return 1
+          }
+          build=$(start_build tag "$GITHUB_REF_NAME" || start_build branch main) ||
+            { echo "::error::Codemagic did not start a build (see the warnings above)"; exit 1; }
           echo "Codemagic build: https://codemagic.io/app/$CM_APP/build/$build"
           status=""
           for i in $(seq 1 140); do
@@ -247,8 +261,9 @@ jobs:
           if-no-files-found: error
           retention-days: 3
       # The ~200 MB Xcode project only bridges the build machines; drop it once an IPA is safe.
+      # On failure keep it (1 day) so the IPA can still be built by starting Codemagic by hand.
       - name: Delete the Xcode project artifact
-        if: always()
+        if: success()
         env:
           GH_TOKEN: ${{ github.token }}
           ARTIFACT_ID: ${{ needs.ios-project.outputs.artifact-id }}
