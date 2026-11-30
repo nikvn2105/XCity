@@ -243,11 +243,17 @@ namespace XCity
                 _vehicles.Update(0f);
                 _cam.Render();
 
+                TurnInPlace(25f, 0f);
+                ApplyDriverCamera(_camTarget, eye);
+                if ((_cam.transform.position - eye).sqrMagnitude > 1e-6f ||
+                    Vector3.Dot(_cam.transform.forward, heading * Vector3.forward) > .99f)
+                    throw new InvalidOperationException("Driver view look input did not turn in place.");
+
                 _driverViewButton.onClick.Invoke();
                 if (_driverView || _followIndex != id || (_cam.transform.position - eye).sqrMagnitude < 1f)
                     throw new InvalidOperationException("Driver view exit did not restore orbit follow.");
                 _vehicles.Update(0f);
-                Debug.Log($"XCITY_DRIVER_VIEW vehicle={_followLabel} seat and orbit verified");
+                Debug.Log($"XCITY_DRIVER_VIEW vehicle={_followLabel} seat, look and orbit verified");
             }
             finally
             {

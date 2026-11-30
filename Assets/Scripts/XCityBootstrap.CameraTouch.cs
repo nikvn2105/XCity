@@ -13,6 +13,8 @@ namespace XCity
         private const float MinCamPitch = -60f;
         private const float MaxCamPitch = 89f;
         private const float OrbitFloorPitch = 10f;
+        private const float DriverLookYawLimit = 65f;
+        private const float DriverLookPitchLimit = 25f;
         private const float InertiaDamping = 6f;
 
         internal const float CameraJoystickSize = UiTheme.MinTouch * 2f + 12f;
@@ -232,8 +234,11 @@ namespace XCity
 
             _yawVelocity = yawSpeed;
             TurnInPlace(yawSpeed * dt, pitchDeltaPerSec * dt);
-            _pitchVelocity = (_camPitch <= MinCamPitch || _camPitch >= MaxCamPitch) ? 0f : pitchDeltaPerSec;
+            _pitchVelocity = CameraPitchAtLimit ? 0f : pitchDeltaPerSec;
         }
+
+        private bool CameraPitchAtLimit => _driverView ? Mathf.Abs(_driverLookPitch) >= DriverLookPitchLimit :
+            _camPitch <= MinCamPitch || _camPitch >= MaxCamPitch;
 
         // The joystick turns the camera where it stands (around the followed object while following): the eye stays put and the look-at point moves to
         // where the new view ray meets the ground, so turning never slides the camera across the map.
@@ -241,8 +246,8 @@ namespace XCity
         {
             if (_driverView)
             {
-                _driverLookYaw = Mathf.Clamp(_driverLookYaw + deltaYaw, -65f, 65f);
-                _driverLookPitch = Mathf.Clamp(_driverLookPitch + deltaPitch, -25f, 25f);
+                _driverLookYaw = Mathf.Clamp(_driverLookYaw + deltaYaw, -DriverLookYawLimit, DriverLookYawLimit);
+                _driverLookPitch = Mathf.Clamp(_driverLookPitch + deltaPitch, -DriverLookPitchLimit, DriverLookPitchLimit);
                 return;
             }
             if (_followKind != FollowKind.None)
@@ -411,7 +416,7 @@ namespace XCity
             {
                 UpdateCameraTransform(); // settle pan/zoom first so the turn pivots on the current eye
                 TurnInPlace(_yawVelocity * dt, _pitchVelocity * dt);
-                if (_camPitch <= MinCamPitch || _camPitch >= MaxCamPitch) _pitchVelocity = 0f;
+                if (CameraPitchAtLimit) _pitchVelocity = 0f;
             }
             else UpdateCameraTransform();
 
