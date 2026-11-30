@@ -386,6 +386,29 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void RailReceivesTheReservedLoadEvenWhenTheDirectTruckIsCheaper()
+        {
+            var city = Corridor(16, out int x, out int z);
+            int a = Station(city, x, z + 2), b = Station(city, x, z + 13);
+            CitySnapshot snapshot = city.CreateSnapshot();
+            var cells = new SortedDictionary<int, CityCell>();
+            for (int i = 0; i < snapshot.cells.Length; i++) cells.Add(snapshot.cellIndices[i], snapshot.cells[i]);
+            cells.Add(CitySimulation.CellIndex(x + 6, z + 7), Factory());
+            cells.Add(CitySimulation.CellIndex(x + 6, z + 8),
+                new CityCell { Type = CellType.Commercial, Model = BuildingModel.Market, Level = 1, Height = 3.4f });
+            snapshot.cellIndices = cells.Keys.ToArray();
+            snapshot.cells = cells.Values.ToArray();
+            Assert.True(CitySimulation.TryRestore(snapshot, out city));
+            Assert.False(city.NeedsCargoDelivery(x + 6, z + 8));
+            Assert.Equal(1, city.GetCargoTraffic(x + 5, z + 8));
+
+            Assert.True(city.TryCreateRailRoute(new[] { a, b }, freight: true));
+            city.Tick();
+            Assert.Equal(1, city.RailDeliveries(Assert.Single(city.RailRoutes).Id));
+            Assert.False(city.NeedsCargoDelivery(x + 6, z + 8));
+        }
+
+        [Fact]
         public void FreightCannotDeliverWithoutTheLastMileAndCanBridgeDisconnectedTruckNetworks()
         {
             var city = Corridor(54, out int x, out int z, freight: true, populated: true);
