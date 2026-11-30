@@ -134,6 +134,7 @@ namespace XCity
         internal static VehicleTemplate PreviewDriverCabinTemplate(DriverCabinKind kind)
         {
             if (kind == DriverCabinKind.CityBus) return RouteBus;
+            if (kind == DriverCabinKind.RefuseTruck) return GarbageTruck;
             EnsureBuilt();
             foreach (var entry in _pool)
                 if (entry.Template.DriverCabin == kind) return entry.Template;
