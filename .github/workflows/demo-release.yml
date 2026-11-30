@@ -261,8 +261,9 @@ jobs:
           if-no-files-found: error
           retention-days: 3
       # The ~200 MB Xcode project only bridges the build machines; drop it once an IPA is safe.
+      # On failure keep it (1 day) so the IPA can still be built by starting Codemagic by hand.
       - name: Delete the Xcode project artifact
-        if: always()
+        if: success()
         env:
           GH_TOKEN: ${{ github.token }}
           ARTIFACT_ID: ${{ needs.ios-project.outputs.artifact-id }}
