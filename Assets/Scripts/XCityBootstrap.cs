@@ -1719,7 +1719,8 @@ namespace XCity
 
             if (!visible)
             {
-                _vehicles.UpdateHiddenBusRoutes(simDt);
+                if (_followKind == FollowKind.Vehicle) _vehicles.Update(simDt);
+                else _vehicles.UpdateHiddenBusRoutes(simDt);
                 LateUpdateUX(0f);
                 UpdateCityAudio(cityActive: true, streetVisible: false);
                 return;

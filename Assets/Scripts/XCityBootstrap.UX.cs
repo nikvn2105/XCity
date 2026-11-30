@@ -290,6 +290,7 @@ namespace XCity
             // Vehicles despawn and shift list positions, so follow them by a stable id instead.
             _followIndex = kind == FollowKind.Vehicle && _vehicles != null ? _vehicles.VehicleIdAt(index)
                 : kind == FollowKind.Vessel && _watercraft != null ? _watercraft.VesselIdAt(index) : index;
+            _vehicles?.SetFollowedVehicle(kind == FollowKind.Vehicle ? _followIndex : 0);
             _inspectedCell = null;
             if (_activeTool != BuildTool.Pan) SelectTool(BuildTool.Pan);
             _camDistance = Mathf.Min(_camDistance, 26f);
@@ -303,6 +304,7 @@ namespace XCity
         {
             if (_followKind == FollowKind.None) return;
             ExitDriverView();
+            _vehicles?.SetFollowedVehicle(0);
             _followKind = FollowKind.None;
             _followIndex = -1;
             _followLabel = null;
@@ -314,6 +316,7 @@ namespace XCity
         {
             if (!TryReadFollowFocus(out _, out _followLabel))
             {
+                _vehicles?.SetFollowedVehicle(0);
                 _followKind = FollowKind.None;
                 _followIndex = -1;
                 _followLabel = null;

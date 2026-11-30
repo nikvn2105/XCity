@@ -254,6 +254,7 @@ namespace XCity
                     throw new InvalidOperationException("Driver view exit did not restore orbit follow.");
                 _vehicles.Update(0f);
                 Debug.Log($"XCITY_DRIVER_VIEW vehicle={_followLabel} seat, look and orbit verified");
+                _vehicles.VerifyFollowRetention();
             }
             finally
             {
