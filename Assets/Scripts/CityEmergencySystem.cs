@@ -22,6 +22,10 @@ namespace XCity
         private readonly CitySimulation _city;
         private readonly float _cellSize;
         private readonly System.Random _rng = new System.Random(9001);
+        private readonly System.Random _incidentRandom = new System.Random(9011);
+        private float _medicalCooldown, _policeCooldown;
+        private EmergencyDispatch.Incident _fireIncident;
+        internal EmergencyDispatch Dispatch { get; }
         private readonly List<Vector2Int> _burnables = new List<Vector2Int>(128);
         private readonly MeshBuilder _builder = new MeshBuilder();
 
@@ -29,7 +33,6 @@ namespace XCity
         private readonly Mesh _mesh;
 
         private WorldView _view;
-        private bool _hasView;
         private bool _previewMode;
         private float _cooldown = InitialCooldown;
         private float _remaining;
@@ -54,13 +57,19 @@ namespace XCity
             : _responderPulse > 0f || _airResponderPulse > 0f
                 ? UiText.FireRespondersOnScene
                 : _hasFireStation || AirResponderDispatched
-                    ? "🔥 Có đám cháy · Đang điều lực lượng cứu hỏa"
-                    : "🔥 Có đám cháy · Hãy xây thêm Trạm cứu hỏa";
+                    ? UiText.FireDispatching
+                    : UiText.FireNeedsStation;
 
         public CityEmergencySystem(CitySimulation city, float cellSize, Material material, Transform parent)
         {
             _city = city;
             _cellSize = cellSize;
+            Dispatch = new EmergencyDispatch(city.Roads, CitySimulation.GridSize, AccessRoad, IsRoad);
+            foreach (int index in city.OccupiedIndices)
+                SyncBuilding(index / CitySimulation.GridSize, index % CitySimulation.GridSize);
+            city.CellChanged += SyncBuilding;
+            _medicalCooldown = NextIncidentInterval();
+            _policeCooldown = NextIncidentInterval();
 
             _mesh = new Mesh { name = "CityEmergencies" };
             _mesh.MarkDynamic();
@@ -83,13 +92,52 @@ namespace XCity
             if (_go.activeSelf != visible) _go.SetActive(visible);
         }
 
-        public void NotifyResponderNear(Vector3 pos)
+        private void NotifyResponderNear(EmergencyDispatch.Unit responder)
         {
-            if (!HasActiveFire) return;
-            float dx = pos.x - (FireCell.x + 0.5f) * _cellSize;
-            float dz = pos.z - (FireCell.y + 0.5f) * _cellSize;
-            if (dx * dx + dz * dz <= 14f * 14f)
-                _responderPulse = 0.6f;
+            if (HasActiveFire && responder.Incident == _fireIncident && responder.State == EmergencyTripState.OnScene &&
+                responder.Road >= 0 && responder.Road == AccessRoad(_fireIncident.Site))
+                _responderPulse = .6f;
+        }
+
+        private int AccessRoad(int site) => _city.BuildingAccessRoad(site / CitySimulation.GridSize, site % CitySimulation.GridSize);
+        private bool IsRoad(int index) =>
+            _city.GetCell(index / CitySimulation.GridSize, index % CitySimulation.GridSize).Type == CellType.Road;
+
+        private void SyncBuilding(int x, int z)
+        {
+            CityCell cell = _city.GetCell(x, z);
+            int index = CitySimulation.CellIndex(x, z);
+            int tier = ServiceCatalog.CivicTier(cell.Model);
+            var (coverage, radius) = ServiceCatalog.Get(cell.Model);
+            EmergencyKind kind = coverage == ServiceCoverage.Fire ? EmergencyKind.Fire :
+                coverage == ServiceCoverage.Health ? EmergencyKind.Medical : EmergencyKind.Police;
+            Dispatch.SetStation(index, kind, tier, radius);
+            if (cell.Height <= 0f) Dispatch.CancelSite(index);
+        }
+
+        private float NextIncidentInterval() => 180f + (float)_incidentRandom.NextDouble() * 180f;
+
+        private void UpdateIncidentClock(ref float clock, float dt, EmergencyKind kind)
+        {
+            clock -= dt;
+            if (clock > 0f) return;
+            clock = NextIncidentInterval();
+            int chosen = -1, count = 0;
+            foreach (int index in _city.OccupiedIndices)
+            {
+                int x = index / CitySimulation.GridSize, z = index % CitySimulation.GridSize;
+                CityCell cell = _city.GetCell(x, z);
+                if (cell.Level <= 0 || cell.IsBuildingPart) continue;
+                bool eligible = kind == EmergencyKind.Police
+                    ? cell.Type is CellType.Commercial or CellType.Industrial
+                    : cell.Type == CellType.Residential || ServiceCatalog.Jobs(cell) > 0;
+                if (eligible && AccessRoad(index) >= 0 && _incidentRandom.Next(++count) == 0) chosen = index;
+            }
+            if (chosen < 0) return;
+            var coverage = kind == EmergencyKind.Police ? ServiceCoverage.Police : ServiceCoverage.Health;
+            if ((_city.GetCoverage(chosen / CitySimulation.GridSize, chosen % CitySimulation.GridSize) & coverage) != 0 &&
+                _incidentRandom.NextDouble() < PreventedByCoverage) return;
+            Dispatch.Report(kind, chosen);
         }
 
         internal void NotifyAirResponder(Vector3 position)
@@ -99,7 +147,7 @@ namespace XCity
             _airResponderPulse = 0.6f;
         }
 
-        public void Update(float dt)
+        public void Update(float dt, bool allowFireStart)
         {
             if (_previewMode) return;
             if (dt <= 0f)
@@ -111,7 +159,9 @@ namespace XCity
             if (_responderPulse > 0f) _responderPulse = Mathf.Max(0f, _responderPulse - dt);
             if (_airResponderPulse > 0f) _airResponderPulse = Mathf.Max(0f, _airResponderPulse - dt);
 
-            if (!HasActiveFire)
+            UpdateIncidentClock(ref _medicalCooldown, dt, EmergencyKind.Medical);
+            UpdateIncidentClock(ref _policeCooldown, dt, EmergencyKind.Police);
+            if (!HasActiveFire && allowFireStart)
             {
                 _cooldown -= dt;
                 if (_cooldown <= 0f)
@@ -119,8 +169,10 @@ namespace XCity
                     _cooldown = RepeatInterval;
                     TryStartFire();
                 }
-                return;
             }
+            Dispatch.Update(dt);
+            if (!HasActiveFire) return;
+            SampleGroundResponders();
 
             CityCell current = _city.GetCell(FireCell.x, FireCell.y);
             if (current.Type == CellType.Empty || current.Height <= 0f)
@@ -171,21 +223,49 @@ namespace XCity
             Vector2Int chosen = _burnables[_rng.Next(_burnables.Count)];
             if ((_city.GetCoverage(chosen.x, chosen.y) & ServiceCoverage.Fire) != 0 && _rng.NextDouble() < PreventedByCoverage)
                 return;
-            CityCell chosenCell = _city.GetCell(chosen.x, chosen.y);
-            FireCell = chosen;
-            FireHeight = chosenCell.Height;
+            StartFire(chosen, fireStationNearby);
+        }
+
+        private void StartFire(Vector2Int site, bool fireStationNearby)
+        {
+            CityCell cell = _city.GetCell(site.x, site.y);
+            FireCell = site;
+            FireHeight = cell.Height;
             _hasFireStation = fireStationNearby;
             _remaining = BaseFireDuration;
             HasActiveFire = true;
             FireSerial++;
-            _hasView = true;
+            _fireIncident = Dispatch.Report(EmergencyKind.Fire, CitySimulation.CellIndex(site.x, site.y),
+                EmergencyDispatch.FireResponders(cell.Type, cell.Height));
             RebuildFireMesh();
             OnFireStarted?.Invoke();
         }
 
+        internal void PreviewFire(Vector2Int site)
+        {
+            if (HasActiveFire) Extinguish();
+            StartFire(site, true);
+        }
+
+        internal void SampleGroundResponders()
+        {
+            for (int i = 0; i < Dispatch.Active.Count; i++)
+                NotifyResponderNear(Dispatch.Active[i]);
+        }
+
+        internal void RenderPreviewFire()
+        {
+            SampleGroundResponders();
+            RebuildFireMesh();
+        }
+
+        internal void ClearPreviewFire() => Extinguish();
+
         private void Extinguish()
         {
             HasActiveFire = false;
+            Dispatch.Close(_fireIncident);
+            _fireIncident = null;
             _responderPulse = 0f;
             _airResponderPulse = 0f;
             AirResponderDispatched = false;
@@ -253,11 +333,11 @@ namespace XCity
                 }
             }
             _builder.ApplyTo(_mesh);
-            _ = _hasView;
         }
 
         public void Dispose()
         {
+            _city.CellChanged -= SyncBuilding;
             if (_mesh != null) UnityEngine.Object.Destroy(_mesh);
             if (_go != null) UnityEngine.Object.Destroy(_go);
         }
