@@ -5,7 +5,7 @@ using UnityEngine.Rendering;
 
 namespace XCity
 {
-    internal sealed class CitizenSystem : IDisposable
+    internal sealed partial class CitizenSystem : IDisposable
     {
         private const int MaxWalkCells = 600;
         private const int DaytimeCitizens = 90;
@@ -126,6 +126,7 @@ namespace XCity
         {
             if (_view.SameAnchor(view)) return;
             _view = view;
+            CullParkVisitors();
             _recountTimer = RecountInterval;
             for (int i = _citizens.Count - 1; i >= 0; i--)
             {
@@ -161,7 +162,8 @@ namespace XCity
             _renderedTerrainVersion = _city.TerrainVersion;
             if (dt <= 0f)
             {
-                if (terrainChanged) RenderCitizens();
+                CullParkVisitors();
+                if (terrainChanged || _topologyDirty) RenderCitizens();
                 return;
             }
             _animTime += dt;
@@ -251,6 +253,7 @@ namespace XCity
                 }
             }
 
+            UpdateParkVisitors(dt);
             RenderCitizens();
         }
 
@@ -258,6 +261,7 @@ namespace XCity
         {
             _candidates.Clear();
             _nightCandidates.Clear();
+            _parkCandidates.Clear();
             int developed = 0, extra = 0;
 
             for (int x = _view.MinX; x <= _view.MaxX; x++)
@@ -284,6 +288,7 @@ namespace XCity
                     {
                         developed++;
                     }
+                    else if (TryParkCandidate(x, z, cell, out ParkCandidate park)) _parkCandidates.Add(park);
                 }
             }
 
@@ -570,9 +575,13 @@ namespace XCity
 
         }
 
+        private Citizen RenderActor(int index) => index < _citizens.Count
+            ? _citizens[index] : _parkVisitors[index - _citizens.Count].Actor;
+
         private void RenderCitizens()
         {
-            int count = _citizens.Count;
+            int streetCount = _citizens.Count;
+            int count = streetCount + _parkVisitors.Count;
             if (count == 0)
             {
                 if (_topologyDirty)
@@ -589,7 +598,7 @@ namespace XCity
                 int totalTris = 0;
                 for (int i = 0; i < count; i++)
                 {
-                    CitizenTemplate tpl = _citizens[i].Template;
+                    CitizenTemplate tpl = RenderActor(i).Template;
                     totalVerts += tpl.Vertices.Length;
                     totalTris += tpl.Triangles.Length;
                 }
@@ -609,7 +618,7 @@ namespace XCity
                 int tOffset = 0;
                 for (int i = 0; i < count; i++)
                 {
-                    CitizenTemplate tpl = _citizens[i].Template;
+                    CitizenTemplate tpl = RenderActor(i).Template;
                     Array.Copy(tpl.Colors, 0, _renderColors, vOffset, tpl.Colors.Length);
                     int[] srcTris = tpl.Triangles;
                     for (int t = 0; t < srcTris.Length; t++)
@@ -623,9 +632,16 @@ namespace XCity
             int vertCursor = 0;
             for (int i = 0; i < count; i++)
             {
-                Citizen c = _citizens[i];
+                Citizen c = RenderActor(i);
                 CitizenTemplate tpl = c.Template;
-                SampleCitizen(c, out Vector3 pos, out Vector3 tangent);
+                Vector3 pos, tangent;
+                if (i < streetCount) SampleCitizen(c, out pos, out tangent);
+                else
+                {
+                    ParkVisitor visitor = _parkVisitors[i - streetCount];
+                    pos = visitor.Position;
+                    tangent = visitor.Tangent;
+                }
 
                 Quaternion rootRot = c.PauseTimer > 0f
                     ? Quaternion.Euler(0f, c.PauseYaw, 0f)

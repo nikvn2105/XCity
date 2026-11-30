@@ -16,6 +16,15 @@ namespace XCity
         private static readonly Color32 PlaySurface = new Color32(201, 135, 86, 255);
         private static readonly Color32 PlaySlide = new Color32(61, 148, 142, 255);
 
+        private static uint CustomParkSeed(CustomPark park, int tile, int mapSeed) =>
+            unchecked((uint)(tile * 73856093 ^ park.Gate * 19349663 ^ mapSeed));
+
+        internal static (float X, float Z) CustomParkDecoration(CustomPark park, int tile, int mapSeed)
+        {
+            uint seed = CustomParkSeed(park, tile, mapSeed);
+            return ((seed & 2u) == 0u ? 1f : -1f, (seed & 4u) == 0u ? 1f : -1f);
+        }
+
         private bool AppendCustomParkTile(MeshBuilder mesh, CityCell cell, int x, int z, int originX, int originZ, bool detail)
         {
             if (!cell.IsBuildingPart && !ParkCatalog.IsPark(cell.Model)) return false;
@@ -24,7 +33,7 @@ namespace XCity
             int tile = CitySimulation.CellIndex(x, z);
             int offset = Array.BinarySearch(park.Tiles, tile);
             bool plaza = park.Model == BuildingModel.Plaza;
-            uint seed = unchecked((uint)(tile * 73856093 ^ park.Gate * 19349663 ^ _city.Map.Seed));
+            uint seed = CustomParkSeed(park, tile, _city.Map.Seed);
             float edge = _cellSize * .5f;
             mesh.SetFrame(new Vector3((x - originX + .5f) * _cellSize, WorldTerrain.SurfaceY(x, z) + .025f,
                 (z - originZ + .5f) * _cellSize), 0);
@@ -53,8 +62,7 @@ namespace XCity
             if (detail && (!plaza || tile != park.FeatureTile || park.Tiles.Length == 1))
             {
                 // Corners sit beyond the cross of possible path arms, including on a one-cell strip.
-                float sx = (seed & 2u) == 0u ? 1f : -1f;
-                float sz = (seed & 4u) == 0u ? 1f : -1f;
+                var (sx, sz) = CustomParkDecoration(park, tile, _city.Map.Seed);
                 float position = edge * .62f;
                 var corner = new Vector3(sx * position, .03f, sz * position);
                 if (plaza) TreeMeshFactory.AddStreetTree(mesh, corner, .80f, seed);
