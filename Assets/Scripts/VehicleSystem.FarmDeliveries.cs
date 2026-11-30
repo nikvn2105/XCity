@@ -14,7 +14,7 @@ namespace XCity
         {
             _farmTruckLimit = level switch { 0 => 2, 1 => 3, 2 => 5, _ => 8 };
             for (int i = _vehicles.Count - 1; i >= 0 && _activeFarmTrucks > _farmTruckLimit; i--)
-                if (_vehicles[i].FarmDelivery) RemoveVehicleAt(i);
+                if (_vehicles[i].FarmDelivery && !IsFollowed(_vehicles[i])) RemoveVehicleAt(i);
         }
 
         private void ResetFarmTruckView()
@@ -28,8 +28,10 @@ namespace XCity
                 for (int i = _vehicles.Count - 1; i >= 0; i--)
                 {
                     var vehicle = _vehicles[i];
-                    if (vehicle.FarmDelivery && (vehicle.FarmRoadVersion != _city.Roads.Version ||
-                        !_city.FarmShipmentEndpointsExist(vehicle.FarmWarehouse, vehicle.FarmMarket))) RemoveVehicleAt(i);
+                    if (!vehicle.FarmDelivery || (vehicle.FarmRoadVersion == _city.Roads.Version &&
+                        _city.FarmShipmentEndpointsExist(vehicle.FarmWarehouse, vehicle.FarmMarket))) continue;
+                    if (IsFollowed(vehicle) && IsRoad(vehicle.Cell.x, vehicle.Cell.y)) ContinueFollowedTrip(vehicle);
+                    else RemoveVehicleAt(i);
                 }
             if (dt <= 0f || _activeFarmTrucks >= _farmTruckLimit || _vehicles.Count >= MaxVehicles ||
                 _city.FarmShipmentRoadVersion != _city.Roads.Version) return;
