@@ -141,21 +141,6 @@ namespace XCity
             return null;
         }
 
-        private static VehicleTemplate[] _emergencyFleet;
-
-        internal static VehicleTemplate PickEmergency(System.Random rng)
-        {
-            EnsureBuilt();
-            if (_emergencyFleet == null)
-            {
-                var templates = new List<VehicleTemplate>();
-                foreach (var entry in _pool)
-                    if (entry.Template.HasEmergencyLights) templates.Add(entry.Template);
-                _emergencyFleet = templates.ToArray();
-            }
-            return _emergencyFleet[rng.Next(_emergencyFleet.Length)];
-        }
-
         internal static VehicleTemplate PickOrdinary(System.Random rng, VehicleCategory district)
         {
             VehicleTemplate template;

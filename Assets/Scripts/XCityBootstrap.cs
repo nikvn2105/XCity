@@ -1799,7 +1799,7 @@ namespace XCity
             _cityRenderer.UpdateFades(fadeDt, fadeDuration);
             _buildingRenderer.UpdateFades(fadeDt, fadeDuration);
 
-            _emergencies?.Update(visible || _emergencies.HasActiveFire ? simDt : 0f);
+            _emergencies?.Update(simDt, allowFireStart: visible);
             _helicopters.Update(simDt);
             if (!visible)
             {
