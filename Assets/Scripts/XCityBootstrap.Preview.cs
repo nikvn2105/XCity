@@ -134,7 +134,13 @@ namespace XCity
                     {
                         _cam.targetTexture = rt;
                         _cam.ResetAspect();
-                        shot.Target = BuildRailNetworkPreview();
+                        try { shot.Target = BuildRailNetworkPreview(); }
+                        catch (InvalidOperationException error)
+                        {
+                            Debug.LogException(error);
+                            Application.Quit(1);
+                            yield break;
+                        }
                     }
                     if (shot.Name is "cargo-port" or "ferry-terminal" or "marina")
                     {
@@ -275,11 +281,9 @@ namespace XCity
                 if (!flat) continue;
 
                 var accessRoad = new (int X, int Z)[17];
-                var throughTrack = new (int X, int Z)[7];
                 for (int i = 0; i < accessRoad.Length; i++) accessRoad[i] = (x + 2 + i, z + 5);
-                for (int i = 0; i < throughTrack.Length; i++) throughTrack[i] = (x + 7 + i, z + 4);
-                if (!_city.TryBuildRoad(accessRoad, RoadType.Street) || !_city.TryBuildRail(throughTrack))
-                    throw new InvalidOperationException("Could not build the rail preview approaches.");
+                if (!_city.TryBuildRoad(accessRoad, RoadType.Street))
+                    throw new InvalidOperationException("Could not build the road to the station entrances.");
 
                 _camTarget = new Vector3((x + 10.5f) * CellSize, elevation, (z + 7.5f) * CellSize);
                 _camDistance = 91f;
@@ -304,11 +308,15 @@ namespace XCity
                 SelectTool(BuildTool.RailFreightStation);
                 Tap(x + 15, z + 3);
                 SelectTool(BuildTool.Pan);
+                if (_city.GetCell(x + 5, z + 3).RailStationLayout != 1 || _city.GetCell(x + 15, z + 3).RailStationLayout != 2)
+                    throw new InvalidOperationException("Map taps did not place both through stations.");
+                var throughTrack = new (int X, int Z)[9];
+                for (int i = 0; i < throughTrack.Length; i++) throughTrack[i] = (x + 6 + i, z + 4);
                 var stops = new[] { CitySimulation.CellIndex(x + 5, z + 3), CitySimulation.CellIndex(x + 15, z + 3) };
-                if (_city.GetCell(x + 5, z + 3).RailStationLayout != 1 || _city.GetCell(x + 15, z + 3).RailStationLayout != 2 ||
-                    !_city.TryPlanRailRoute(stops, out var route) || route.Cells[0] != CitySimulation.CellIndex(x + 5, z + 4) ||
+                if (!_city.TryBuildRail(throughTrack) || !_city.TryPlanRailRoute(stops, out var route) ||
+                    route.Cells[0] != CitySimulation.CellIndex(x + 5, z + 4) ||
                     route.Cells[route.Cells.Length - 1] != CitySimulation.CellIndex(x + 15, z + 4))
-                    throw new InvalidOperationException("Station placement or connected platform selection failed.");
+                    throw new InvalidOperationException("Connected platform selection failed.");
                 Debug.Log("XCITY_RAIL_NETWORK curve and both stations built through map taps; connected platforms verified");
                 int offset = CitySimulation.LegacyOffset;
                 return _camTarget - new Vector3(offset * CellSize, 0f, offset * CellSize);
