@@ -21,7 +21,7 @@ namespace XCity
         private bool _railOverview;
         private bool IsRailRouteTool => _activeTool is BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute;
         private bool IsFreightTool => _activeTool == BuildTool.RailFreightRoute;
-        private bool IsRailBuildTool => _activeTool is BuildTool.Rail or BuildTool.DoubleRail;
+        private bool IsRailBuildTool => _activeTool == BuildTool.Rail;
 
         private void SetupRailPanel()
         {
@@ -58,26 +58,19 @@ namespace XCity
             HideStreetPreview();
             _railStroke.Clear();
             foreach (var point in _stroke) _railStroke.Add((point.x, point.y));
-            bool paired = _activeTool == BuildTool.DoubleRail;
-            bool valid = _city.TryQuoteRail(_railStroke, out _strokeCost, paired);
+            bool valid = _city.TryQuoteRail(_railStroke, out _strokeCost);
             _strokeOverBudget = _strokeCost > _city.Money;
             if (!valid) _strokeCost = 0;
             var material = valid && !_strokeOverBudget ? _roadPreviewMat : _invalidPreviewMat;
             foreach (var cell in _stroke)
                 ShowStreetPreview(_avenuePreviewCount++, cell, material, PreviewRise(cell));
-            if (paired && RailGraph.TryParallel(_railStroke, _parallelRailPreview))
-                foreach (var (x, z) in _parallelRailPreview)
-                {
-                    if ((uint)x >= GridSize || (uint)z >= GridSize) continue;
-                    var cell = new Vector2Int(x, z);
-                    ShowStreetPreview(_avenuePreviewCount++, cell, material, PreviewRise(cell));
-                }
+
         }
 
         private void RefreshRailStationPreview(Vector2Int anchor)
         {
             HideStreetPreview();
-            bool fits = _city.TryQuoteRailStation(anchor.x, anchor.y, out var facing);
+            bool fits = _city.TryQuoteThroughRailStation(anchor.x, anchor.y, out var facing);
             _strokeCost = fits ? CitySimulation.RailStationCost : 0;
             _strokeOverBudget = _strokeCost > _city.Money;
             if (!fits)
@@ -96,7 +89,7 @@ namespace XCity
 
         private bool BuildRailStroke()
         {
-            if (_city.TryBuildRail(_railStroke, _activeTool == BuildTool.DoubleRail)) return true;
+            if (_city.TryBuildRail(_railStroke)) return true;
             ShowToast(UiText.RailTrackBlocked, UiTheme.Warning, UiIcon.Info);
             return false;
         }

@@ -103,7 +103,8 @@ namespace XCity
                 ("vessel-showcase", Vector3.zero, 68f, 44f, 22f),
                 ("driver-view", new Vector3(50f, 0.8f, 38f), 13.5f, 20f, 0f),
                 ("driver-view-left", new Vector3(50f, 0.8f, 38f), 13.5f, 20f, 0f),
-                ("driver-view-right", new Vector3(50f, 0.8f, 38f), 13.5f, 20f, 0f)
+                ("driver-view-right", new Vector3(50f, 0.8f, 38f), 13.5f, 20f, 0f),
+                ("rail-network", Vector3.zero, 76f, 63f, 15f)
             };
 
             const int width = 1280;
@@ -128,6 +129,18 @@ namespace XCity
                     {
                         _cam.targetTexture = wideRt;
                         _cam.aspect = (float)wideWidth / height;
+                    }
+                    if (shot.Name == "rail-network")
+                    {
+                        _cam.targetTexture = rt;
+                        _cam.ResetAspect();
+                        try { shot.Target = BuildRailNetworkPreview(); }
+                        catch (InvalidOperationException error)
+                        {
+                            Debug.LogException(error);
+                            Application.Quit(1);
+                            yield break;
+                        }
                     }
                     if (shot.Name is "cargo-port" or "ferry-terminal" or "marina")
                     {
@@ -250,6 +263,72 @@ namespace XCity
             Debug.Log("XCITY_PREVIEW_DONE");
             Application.Quit();
             yield break;
+        }
+
+        private Vector3 BuildRailNetworkPreview()
+        {
+            const int width = 21, depth = 16;
+            for (int x = 195; x < GridSize - width; x++)
+            for (int z = 135; z < GridSize - depth; z++)
+            {
+                float elevation = WorldTerrain.SurfaceY(x, z);
+                bool flat = true;
+                for (int dx = 0; dx < width && flat; dx++)
+                for (int dz = 0; dz < depth && flat; dz++)
+                    flat = _city.GetCell(x + dx, z + dz).Type == CellType.Empty &&
+                        WorldTerrain.IsLand(x + dx, z + dz) && !WorldTerrain.IsSlope(x + dx, z + dz) &&
+                        WorldTerrain.SurfaceY(x + dx, z + dz) == elevation;
+                if (!flat) continue;
+
+                var accessRoad = new (int X, int Z)[17];
+                for (int i = 0; i < accessRoad.Length; i++) accessRoad[i] = (x + 2 + i, z + 5);
+                if (!_city.TryBuildRoad(accessRoad, RoadType.Street))
+                    throw new InvalidOperationException("Could not build the road to the station entrances.");
+
+                _camTarget = new Vector3((x + 10.5f) * CellSize, elevation, (z + 7.5f) * CellSize);
+                _camDistance = 91f;
+                _camPitch = 72f;
+                _camYaw = 0f;
+                UpdateCameraTransform();
+                Canvas.ForceUpdateCanvases();
+                bool wasCurved = _curveRails;
+                _activeBuildingModel = BuildingModel.Default;
+                SelectTool(BuildTool.Rail);
+                if (!_curveRails) PreviewDeliveryClick(_curveToggle);
+                Tap(x + 3, z + 7);
+                Tap(x + 10, z + 7);
+                Tap(x + 10, z + 14);
+                _curveRails = wasCurved;
+                if (_city.GetCell(x + 3, z + 7).RailCurve.IsDefault || _city.GetCell(x + 10, z + 14).RailCurve.IsDefault)
+                    throw new InvalidOperationException("Three map taps did not place the curved rail.");
+
+                _activeBuildingModel = BuildingModel.RailStation;
+                SelectTool(BuildTool.CivicService);
+                Tap(x + 5, z + 3);
+                SelectTool(BuildTool.RailFreightStation);
+                Tap(x + 15, z + 3);
+                SelectTool(BuildTool.Pan);
+                if (_city.GetCell(x + 5, z + 3).RailStationLayout != 1 || _city.GetCell(x + 15, z + 3).RailStationLayout != 2)
+                    throw new InvalidOperationException("Map taps did not place both through stations.");
+                var throughTrack = new (int X, int Z)[9];
+                for (int i = 0; i < throughTrack.Length; i++) throughTrack[i] = (x + 6 + i, z + 4);
+                var stops = new[] { CitySimulation.CellIndex(x + 5, z + 3), CitySimulation.CellIndex(x + 15, z + 3) };
+                if (!_city.TryBuildRail(throughTrack) || !_city.TryPlanRailRoute(stops, out var route) ||
+                    route.Cells[0] != CitySimulation.CellIndex(x + 5, z + 4) ||
+                    route.Cells[route.Cells.Length - 1] != CitySimulation.CellIndex(x + 15, z + 4))
+                    throw new InvalidOperationException("Connected platform selection failed.");
+                Debug.Log("XCITY_RAIL_NETWORK curve and both stations built through map taps; connected platforms verified");
+                int offset = CitySimulation.LegacyOffset;
+                return _camTarget - new Vector3(offset * CellSize, 0f, offset * CellSize);
+
+                void Tap(int tx, int tz)
+                {
+                    Vector3 point = _cam.WorldToScreenPoint(new Vector3((tx + .5f) * CellSize, elevation, (tz + .5f) * CellSize));
+                    BeginGesture(point);
+                    EndGesture(point);
+                }
+            }
+            throw new InvalidOperationException("No flat rail preview site.");
         }
 
         private void RenderDriverViewPreview(float yaw)

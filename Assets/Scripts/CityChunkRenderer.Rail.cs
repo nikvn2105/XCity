@@ -15,6 +15,51 @@ namespace XCity
             point = center + u * u * entry + t * t * exit;
             tangent = (-u * entry + t * exit).normalized;
         }
+
+        internal static void SampleSpan(RailCurveSpan span, float size, float t, out Vector3 point, out Vector3 tangent)
+        {
+            var (x, z) = span.At(t);
+            var (dx, dz) = span.Tangent(t);
+            point = new Vector3(x * size, 0f, z * size);
+            tangent = new Vector3(dx, 0f, dz).normalized;
+        }
+
+        internal static void SampleTrack(RailCurveSpan span, float size, Vector3 center, Vector3 entry, Vector3 exit,
+            float t, out Vector3 point, out Vector3 tangent)
+        {
+            byte a = Side(entry), b = Side(exit);
+            bool forward = (span.entry == a || span.entry == 0 && span.exit != a) &&
+                (span.exit == b || span.exit == 0 && span.entry != b);
+            bool reverse = (span.exit == a || span.exit == 0 && span.entry != a) &&
+                (span.entry == b || span.entry == 0 && span.exit != b);
+            if (span.IsDefault || !forward && !reverse)
+            {
+                Sample(center, entry, exit, t, out point, out tangent);
+                return;
+            }
+            bool startAtCenter = (forward ? span.entry : span.exit) == 0;
+            bool endAtCenter = (forward ? span.exit : span.entry) == 0;
+            if (startAtCenter && t < .5f)
+            {
+                point = center + entry * (1f - t * 2f);
+                tangent = -entry.normalized;
+                return;
+            }
+            if (endAtCenter && t > .5f)
+            {
+                point = center + exit * ((t - .5f) * 2f);
+                tangent = exit.normalized;
+                return;
+            }
+            float fraction = startAtCenter ? (t - .5f) * 2f : endAtCenter ? t * 2f : t;
+            SampleSpan(span, size, forward ? fraction : 1f - fraction, out point, out tangent);
+            point += center;
+            if (!forward) tangent = -tangent;
+
+            static byte Side(Vector3 direction) => (byte)RailGraph.Direction(
+                (int)Mathf.Sign(direction.x) * (direction.x != 0f ? 1 : 0),
+                (int)Mathf.Sign(direction.z) * (direction.z != 0f ? 1 : 0));
+        }
     }
 
     internal sealed partial class CityChunkRenderer
@@ -23,16 +68,25 @@ namespace XCity
         private static readonly Color32 Sleeper = new Color32(92, 69, 60, 255);
         private static readonly Color32 RailSteel = new Color32(189, 192, 202, 255);
 
-        private void AddRailTile(MeshBuilder mesh, Vector3 center, CityCell cell, TerrainPatch surface, bool detailed)
+        private void AddRailTile(MeshBuilder mesh, Vector3 center, RoadConnections links, RailCurveSpan curve,
+            TerrainPatch surface, bool detailed)
         {
             mesh.SetFrame(center, 0);
             float half = _cellSize * 0.5f;
             if (surface.IsSlope) AddSlopedGround(mesh, surface, NeutralLand);
             else Rect(mesh, -half, -half, half, half, 0.010f, NeutralLand);
+            if (!curve.IsDefault)
+            {
+                Track(Vector3.zero, Vector3.zero, detailed ? 8 : 4, curved: true);
+                for (int d = 0; d < 4; d++)
+                    if (((int)(links & ~curve.Links) & (1 << d)) != 0)
+                        Track(RailAlignment.Direction(d) * half, Vector3.zero, detailed ? 4 : 2);
+                return;
+            }
             int first = -1, second = -1, count = 0;
             // Keep a visible rail end when the adjacent tile is bulldozed.
             for (int d = 0; d < 4; d++)
-                if (((int)cell.RailLinks & (1 << d)) != 0)
+                if (((int)links & (1 << d)) != 0)
                 {
                     if (count == 0) first = d;
                     else if (count == 1) second = d;
@@ -46,17 +100,27 @@ namespace XCity
                 Track(Vector3.left * half, Vector3.right * half, detailed ? 6 : 2);
                 Track(Vector3.back * half, Vector3.forward * half, detailed ? 6 : 2);
             }
+            else if (count == 3)
+            {
+                for (int a = 0; a < 4; a++)
+                for (int b = a + 1; b < 4; b++)
+                    if (((int)links & ((1 << a) | (1 << b))) == ((1 << a) | (1 << b)))
+                        Track(RailAlignment.Direction(a) * half, RailAlignment.Direction(b) * half, detailed ? 8 : 4);
+            }
             else
                 for (int d = 0; d < 4; d++)
-                    if (((int)cell.RailLinks & (1 << d)) != 0)
+                    if (((int)links & (1 << d)) != 0)
                         Track(RailAlignment.Direction(d) * half, Vector3.zero, detailed ? 4 : 2);
 
-            void Track(Vector3 start, Vector3 end, int segments)
+            void Track(Vector3 start, Vector3 end, int segments, bool curved = false)
             {
                 Vector3 previous = default, previousSide = default;
                 for (int i = 0; i <= segments; i++)
                 {
-                    RailAlignment.Sample(Vector3.zero, start, end, (float)i / segments, out var point, out var along);
+                    float t = (float)i / segments;
+                    Vector3 point, along;
+                    if (curved) RailAlignment.SampleSpan(curve, _cellSize, t, out point, out along);
+                    else RailAlignment.Sample(Vector3.zero, start, end, t, out point, out along);
                     if (along == Vector3.zero) along = (end - start).normalized;
                     Vector3 side = new Vector3(-along.z, 0f, along.x);
                     if (i > 0)

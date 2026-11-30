@@ -183,7 +183,7 @@ namespace XCity
             }
             if (cell.Model == BuildingModel.RailStation && cell.RailStationFacing != RoadConnections.None)
             {
-                BuildLargeRailStation(builder, detailed: false);
+                BuildLargeRailStation(builder, detailed: false, cell.RailStationLayout);
                 return;
             }
             if (CitySimulation.IsTransportLot(cell.Model))
@@ -270,8 +270,13 @@ namespace XCity
             b.AddCylinder(new Vector3(0.65f, 0.03f, 1.10f), 0.11f, 0.03f, 0.28f, 6, coneOrange, true, coneOrange);
         }
 
-        private static void BuildLargeRailStation(MeshBuilder b, bool detailed)
+        private static void BuildLargeRailStation(MeshBuilder b, bool detailed, byte layout)
         {
+            if (layout != 0)
+            {
+                BuildThroughRailStation(b, detailed, freight: layout == 2);
+                return;
+            }
             var paving = new Color32(177, 179, 170, 255);
             var structure = new Color32(68, 88, 98, 255);
             var canopy = new Color32(53, 119, 136, 255);
@@ -289,6 +294,33 @@ namespace XCity
                 b.AddBox(new Vector3(x, 0.86f, 5.20f), new Vector3(1.44f, 0.68f, 0.08f), glass, glass);
             }
             b.AddBox(new Vector3(0f, 1.21f, 5.24f), new Vector3(2.07f, 0.24f, 0.13f), canopy, canopy);
+        }
+
+        private static void BuildThroughRailStation(MeshBuilder b, bool detailed, bool freight)
+        {
+            var concrete = new Color32(182, 186, 179, 255);
+            var steel = new Color32(57, 78, 90, 255);
+            var roof = freight ? new Color32(174, 112, 62, 255) : new Color32(52, 130, 147, 255);
+            var stripe = new Color32(249, 189, 68, 255);
+            // Tracks are at local z=0 and z=4, so the island and curb platforms leave both 12 m tracks clear.
+            b.AddSimpleBox(new Vector3(0f, .16f, 2f), new Vector3(11.65f, .32f, 2.28f), concrete, concrete);
+            b.AddSimpleBox(new Vector3(0f, .13f, 5.48f), new Vector3(11.65f, .26f, 1f), concrete, concrete);
+            b.AddSimpleBox(new Vector3(0f, 2.47f, 2f), new Vector3(9.8f, .14f, 4.95f), steel, roof);
+            b.AddSimpleBox(new Vector3(0f, .57f, 5.69f), new Vector3(freight ? 4.4f : 2.6f, 1.15f, .56f), steel, roof);
+            b.AddFlatQuad(-5.78f, .91f, 5.78f, 1.00f, .325f, stripe);
+            b.AddFlatQuad(-5.78f, 3f, 5.78f, 3.09f, .325f, stripe);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float end = side * 5.54f;
+                b.AddSimpleBox(new Vector3(end, 2.12f, 2f), new Vector3(.23f, .25f, 6f), steel, roof);
+                foreach (float z in new[] { -.96f, 2f, 4.96f })
+                    b.AddSimpleBox(new Vector3(end, 1.04f, z), new Vector3(.22f, 2.08f, .22f), steel, steel);
+                if (detailed)
+                    foreach (float z in new[] { 0f, 4f })
+                        b.AddBox(new Vector3(end, 2.14f, z), new Vector3(.27f, .12f, .73f), stripe, stripe);
+            }
+            if (freight)
+                b.AddSimpleBox(new Vector3(0f, 1.5f, 5.42f), new Vector3(5.2f, .12f, 1.05f), steel, roof);
         }
 
         private const int DepotParkingLanes = 3;
@@ -366,7 +398,7 @@ namespace XCity
                 case BuildingModel.RailStation:
                     if (cell.RailStationFacing != RoadConnections.None)
                     {
-                        BuildLargeRailStation(b, detailed: true);
+                        BuildLargeRailStation(b, detailed: true, cell.RailStationLayout);
                         break;
                     }
                     var platform = new Color32(174, 175, 165, 255);
