@@ -103,7 +103,8 @@ namespace XCity
             for (int x = startX; x < endX; x++)
             for (int z = startZ; z < endZ; z++)
             {
-                int distance = ZoneBuildCoverage.Distance(x, z, _depth, _open, _frontage);
+                int distance = _type == CellType.Residential ? _city.ResidentialBuildDistance(x, z) :
+                    ZoneBuildCoverage.Distance(x, z, _depth, _open, _frontage);
                 if (distance == 0) continue;
                 var road = distance == 1 ? _city.Roads.GetFrontageAccess(x, z) : RoadConnections.None;
                 float left = (x - startX + .04f) * _cellSize, right = left + .92f * _cellSize;

@@ -1662,7 +1662,7 @@ namespace XCity
                 : _city.TryApplyBuild(GetStrokeCells(), type, _activeBuildingModel);
             if (!applied)
             {
-                if (IsZoneBuildTool(_activeTool))
+                if (IsZoneBuildTool(_activeTool) && !UsingResidentialBrush)
                     ShowToast(_strokeOverBudget ? UiText.BuildingLotIssue(LotIssue.Funds) :
                         UsingDeepZoning ? UiText.DeepZoneNoFrontage :
                         ActiveFootprint.IsMultiTile && _lotIssue != LotIssue.None ? UiText.BuildingLotIssue(_lotIssue) : UiText.ZoneNeedsRoad,
@@ -2077,7 +2077,8 @@ namespace XCity
                 ZoneStatus.NeedsWater => label + " · " + UiText.PlannedZoneNeedsWater,
                 ZoneStatus.UnderConstruction => label + " · " + UiText.PlannedZoneBuilding,
                 ZoneStatus.DevelopedWithoutRoad => label + " · Mất kết nối đường",
-                ZoneStatus.NeedsPower or ZoneStatus.DevelopedWithoutPower => label + " · Thiếu điện",
+                ZoneStatus.NeedsPower or ZoneStatus.DevelopedWithoutPower => label + " · " +
+                    UiText.UtilityNetworkShortage(UtilityKind.Power, _city.HasSupplierOnNetwork(point.x, point.y, UtilityKind.Power)),
                 ZoneStatus.Developed => label + (BuildingCatalog.IsPublicService(type) ? " · Đang hoạt động" : " · Đã phát triển"),
                 _ => label
             };
@@ -2185,9 +2186,13 @@ namespace XCity
 
         private void UpdateStrokeCost()
         {
-            if (_lotPreviewMarkers > 0 && _lotIssue != LotIssue.None)
+            string issue = null;
+            if (_lotPreviewMarkers > 0)
+                issue = UsingResidentialBrush ? ResidentialPreviewIssue() :
+                    _lotIssue != LotIssue.None ? UiText.BuildingLotIssue(_lotIssue) : null;
+            if (issue != null)
             {
-                _strokeCostLabel.text = UiText.BuildingLotIssue(_lotIssue);
+                _strokeCostLabel.text = issue;
                 _strokeCostLabel.gameObject.SetActive(true);
                 _shownStrokeCost = -1;
                 foreach (Text digit in _strokeCostDigits) digit.enabled = false;
@@ -2314,7 +2319,7 @@ namespace XCity
                     _strokeCostLabel.gameObject.SetActive(false);
                     _shownStrokeCost = -1;
                 }
-                if (BlocksBuildingOnSlope && (Time.unscaledTime < _slopeWarningUntil ||
+                if (!UsingResidentialBrush && BlocksBuildingOnSlope && (Time.unscaledTime < _slopeWarningUntil ||
                     (_stroke.Count > 0 && IsSteepLot(_lastStrokeSample))))
                     hint = UiText.SlopeRoadOnly;
                 int unpowered = _stroke.Count == 0 ? _city.UnpoweredZones : 0;

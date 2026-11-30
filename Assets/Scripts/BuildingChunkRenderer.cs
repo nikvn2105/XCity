@@ -655,7 +655,9 @@ namespace XCity
             BuildingLot lot = _city.GetBuildingLot(x, z);
             var center = LotCenter(lot, originX, originZ);
             if (cell.HasBuildingLot) AddLotFoundation(mesh, lot, center);
-            BuildingMeshFactory.BuildPlannedPlot(mesh, cell, PickQuarterTurns(_city, x, z), center, lot.Width * _cellSize, detail);
+            BuildingMeshFactory.BuildPlannedPlot(mesh, cell, PickQuarterTurns(_city, x, z), center,
+                (cell.HasBuildingLot ? cell.LotWidth : 1) * _cellSize,
+                (cell.HasBuildingLot ? cell.LotDepth : 1) * _cellSize, detail);
         }
 
         private void AppendFarmField(MeshBuilder mesh, int x, int z, CityCell field, int originX, int originZ, bool detail)

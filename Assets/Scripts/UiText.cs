@@ -11,6 +11,8 @@ namespace XCity
         internal const string DeepZoning = "Tô khu theo chiều sâu";
         internal const string DeepZoneHint = "Kéo chọn vùng cạnh đường";
         internal const string DeepZoneNoFrontage = "Chọn đất trống liền mặt đường";
+        internal const string ResidentialBrush = "Tô khu nhà ở";
+        internal const string ResidentialBrushDensity = "Mật độ";
         internal const string ZoneBrushDepth = "Độ sâu";
         internal const string PlannedZoneNeedsWater = "Thiếu nước để xây";
         internal const string PlannedZoneBuilding = "Đang xây dựng";
@@ -19,6 +21,8 @@ namespace XCity
         internal static string ZoneLotSize(int size) => $"{size}×{size}";
         internal static string ZoneLotTitle(CityCell cell)
         {
+            if (cell.Type == CellType.Residential && cell.LotWidth == 1 && cell.LotDepth == 2)
+                return "Nhà 1×2";
             string kind = cell.Type switch
             {
                 CellType.Residential when CitySimulation.ZoneLotDensity(cell) == Density.Low => "Khu nhà ở",
@@ -26,7 +30,7 @@ namespace XCity
                 CellType.Commercial => "Trung tâm thương mại",
                 _ => "Khu nhà máy"
             };
-            return $"{kind} {ZoneLotSize(cell.LotWidth)}";
+            return $"{kind} {cell.LotWidth}×{cell.LotDepth}";
         }
         private static readonly string[] VillageLotStyles = { "Biệt thự có hồ", "Dãy nhà sân chung", "Nhà vườn mái bằng" };
         private static readonly string[] ApartmentLotStyles = { "Cụm hai tháp", "Chung cư sân trong", "Chung cư sân mái" };
@@ -145,6 +149,20 @@ namespace XCity
             LotIssue.Frontage => "Chừa lối vào ở mặt tiền của trường",
             _ => ""
         };
+
+        internal static string ResidentialPlacementIssue(ResidentialBrushIssue issue) => issue.Reason switch
+        {
+            LotIssue.Water => "Ô nằm dưới nước",
+            LotIssue.Slope => "Địa hình quá dốc",
+            LotIssue.Road => "Thiếu mặt đường để vào lô",
+            LotIssue.Leftover => "Ô dư, không đủ diện tích cho một lô nhà",
+            LotIssue.Locked => $"Chưa mở khóa nhà {issue.Width}×{issue.Depth}",
+            LotIssue.Density => $"Mật độ đã chọn không có nhà {issue.Width}×{issue.Depth}",
+            _ => BuildingLotIssue(issue.Reason)
+        };
+
+        internal static string ResidentialPlacementCount(int count, ResidentialBrushIssue issue) =>
+            $"{count} ô — {ResidentialPlacementIssue(issue)}";
 
         internal const string WeatherAutomatic = "Thời tiết: Tự động";
         internal const string WeatherAlwaysSunny = "Thời tiết: Luôn nắng";

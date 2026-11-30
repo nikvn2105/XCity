@@ -112,6 +112,27 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void ResidentialBrushKeepsANarrowLotThroughConstructionAndSave()
+        {
+            var (x, z) = FindWaterfront();
+            var city = new CitySimulation();
+            Assert.True(city.TryApplyBuild(Enumerable.Range(0, 7).Select(i => (x, z + i)), CellType.Road));
+            Assert.True(city.TrySetCell(x + 1, z + 1, CellType.PowerPlant));
+            Assert.True(city.TrySetCell(x + 1, z, CellType.CivicService, BuildingModel.WaterPump));
+            var issues = new Dictionary<int, ResidentialBrushIssue>();
+            Assert.True(city.TryPaintResidentialZone(x - 1, z + 2, x - 2, z + 2, Density.Medium, _plan, issues));
+            Assert.Empty(issues);
+            ZonedPlot plot = Assert.Single(_plan);
+            for (int i = 0; i < 100 && city.GetCell(plot.X, plot.Z).Level == 0; i++) city.Tick();
+
+            Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out CitySimulation loaded));
+            CityCell home = loaded.GetCell(plot.X, plot.Z);
+            Assert.Equal(ZoneStatus.Developed, loaded.GetZoneStatus(x - 2, z + 2));
+            Assert.Equal((1, 2, 2), ((int)home.LotWidth, (int)home.LotDepth, home.Level));
+            Assert.Equal(BuildingCatalog.Residents(home), loaded.Population);
+        }
+
+        [Fact]
         public void WithUtilitiesButNoDemandAPlotStaysVacant()
         {
             var (x, z) = FindWaterfront();
