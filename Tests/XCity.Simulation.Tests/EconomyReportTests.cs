@@ -186,6 +186,8 @@ namespace XCity.Tests
                 _output.WriteLine($"Signal comparison: {loads.Length} junctions, {signalCapex} capex, " +
                     $"mean load {loads.Average():F2}%, congested {loads.Count(load => load > 100)}, " +
                     $"net {city.LastNetIncome}, population {city.Population}, cash {city.Money}.");
+                if (Environment.GetEnvironmentVariable("XCITY_REPORT_RAIL") == "1")
+                    ReportCargo(city, signals ? "Metropolis signals" : "Metropolis");
                 if (!signals && Environment.GetEnvironmentVariable("XCITY_REPORT_ZONE_LOTS") == "1")
                     ReportZoneLotComparison(city);
                 if (!signals && Environment.GetEnvironmentVariable("XCITY_REPORT_METRO") == "1")
@@ -411,6 +413,11 @@ namespace XCity.Tests
                 $"track {track[0]} to {track[track.Length - 1]}, capex {capex}, riders {rail.RailRiders(route.Id)}, " +
                 $"deliveries {rail.RailDeliveries(route.Id)}, upkeep {rail.LastBudget.RailOperations}.");
             _output.WriteLine($"Surface rail: control {Metrics(control)}; rail {Metrics(rail)}.");
+            if (freight)
+            {
+                ReportCargo(control, "Metropolis freight control");
+                ReportCargo(rail, "Metropolis freight rail");
+            }
 
             bool CanClear(int x, int z) => (uint)x < size && (uint)z < size && CitySimulation.IsBuildable(x, z, CellType.Rail) &&
                 (city.GetCell(x, z).Type is CellType.Empty or CellType.Residential or CellType.Commercial or CellType.Industrial);
@@ -447,6 +454,30 @@ namespace XCity.Tests
                 $"private load sum {roads.Sum(i => (long)sim.GetPrivateTrafficLoad(i / size, i % size))}, " +
                 $"truck tile traversals {roads.Sum(i => (long)sim.GetCargoTraffic(i / size, i % size))}, " +
                 $"employment {sim.EmploymentPercent}%, net {sim.LastNetIncome}";
+        }
+
+        private void ReportCargo(CitySimulation city, string scenario)
+        {
+            const int size = CitySimulation.GridSize;
+            int shops = 0, shortShops = 0, ports = 0, imports = 0, visits = 0;
+            foreach (int index in city.OccupiedIndices)
+            {
+                int x = index / size, z = index % size;
+                CityCell cell = city.GetCell(x, z);
+                if (cell.Type == CellType.Commercial && cell.Level > 0)
+                {
+                    shops++;
+                    if (city.NeedsCargoDelivery(x, z)) shortShops++;
+                }
+                if (cell.Model is not (BuildingModel.Harbor or BuildingModel.CargoPort)) continue;
+                ports++;
+                imports += city.GetHarborTrade(index).Imported;
+                var manifest = city.GetHarborManifest(index);
+                visits += manifest.StandardVisits + manifest.SuperVisits;
+            }
+            _output.WriteLine($"Cargo report [{scenario}]: commercial tax {city.LastBudget.CommercialTax}, " +
+                $"short shops {shortShops}/{shops} ({Percent(shortShops, shops):F2}%), ports {ports}, " +
+                $"port imports {imports}, ship visits {visits}, rail deliveries {city.RailRoutes.Sum(route => city.RailDeliveries(route.Id))}.");
         }
 
         private static string Turn(int? turn) => turn?.ToString() ?? "—";

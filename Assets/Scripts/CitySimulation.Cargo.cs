@@ -10,6 +10,7 @@ namespace XCity
         private const int CargoTaxWithShortage = 75;
         private const int TruckCarEquivalent = 2;
         private const int HarborImportCapacity = 8;
+        internal const int ImportSharepercent = 30;
 
         public bool NeedsCargoDelivery(int x, int z) => CargoShortageAt(x, z, CellType.Commercial);
         public bool CannotShipCargo(int x, int z) => CargoShortageAt(x, z, CellType.Industrial);
@@ -46,11 +47,13 @@ namespace XCity
 
         private sealed partial class TrafficCalculation
         {
+            private enum CargoPhase { DiscoverPorts, DiscoverRail, ReservePorts, ReserveRail, Local, ImportFallback }
+
             private sealed class CargoSource
             {
                 internal readonly int Road, PerLot, ManagedPort;
                 internal readonly List<(int Lot, int Road)> Lots = new List<(int, int)>();
-                internal int Count, Remaining, Cursor;
+                internal int Count, Remaining, Cursor, Used;
 
                 internal CargoSource(int road, int perLot, int managedPort)
                 {
@@ -73,8 +76,19 @@ namespace XCity
             private readonly HashSet<int> _seenExportPorts = new HashSet<int>();
             private readonly Dictionary<int, int> _waitingShops = new Dictionary<int, int>();
             private readonly HashSet<int> _filledShops = new HashSet<int>();
-            private int _cargoSourceIndex, _shopCount, _shopsLeft, _exportRoad;
-            private bool _cargoStage, _imports;
+            private readonly HashSet<int> _eligibleImportShops = new HashSet<int>();
+            private readonly List<int> _orderedImportShops = new List<int>();
+            private readonly HashSet<int> _reservedImportShops = new HashSet<int>();
+            private readonly Dictionary<int, int> _reservedPortUses = new Dictionary<int, int>();
+            private long _importShareTurn;
+            private int _cargoSourceIndex, _shopCount, _shopsLeft, _reservedLeft, _exportRoad;
+            private CargoPhase _cargoPhase;
+            private bool _cargoStage;
+            private bool _imports => _cargoPhase is CargoPhase.DiscoverPorts or CargoPhase.ReservePorts or CargoPhase.ImportFallback;
+            private bool Discovering => _cargoPhase is CargoPhase.DiscoverPorts or CargoPhase.DiscoverRail;
+            private bool Reserving => _cargoPhase is CargoPhase.ReservePorts or CargoPhase.ReserveRail;
+            private bool RailOnly => _cargoPhase is CargoPhase.DiscoverRail or CargoPhase.ReserveRail;
+            private bool CargoHasShops => _shopsLeft > 0 && (!Reserving || _reservedLeft > 0);
             private CargoSource _cargoSource;
 
             private bool HasCargo => (_factories.Count != 0 && (_shopCount != 0 || _ports.Count != 0)) ||
@@ -83,7 +97,8 @@ namespace XCity
 
             private void ResetCargo()
             {
-                _cargoStage = _imports = false;
+                _importShareTurn = _city.TickCount / TrafficInterval;
+                _cargoStage = false;
                 _cargoSource = null;
                 _cargoSourceIndex = _shopCount = _shopsLeft = 0;
                 _factories.Clear();
@@ -151,31 +166,72 @@ namespace XCity
             {
                 ResetRailFreightPass();
                 _cargoStage = true;
-                _imports = false;
+                _cargoPhase = _shopCount > 0 && (_ports.Count > 0 || _freightTerminals.Count > 0)
+                    ? CargoPhase.DiscoverPorts : CargoPhase.Local;
                 _cargoSource = null;
-                _cargoSourceIndex = 0;
+                _cargoSourceIndex = _reservedLeft = 0;
                 _shopsLeft = _shopCount;
                 _filledShops.Clear();
                 _waitingShops.Clear();
                 _cargoAssigned.Clear();
                 _portExports.Clear();
+                _reservedPortUses.Clear();
+                _eligibleImportShops.Clear();
+                _orderedImportShops.Clear();
+                _reservedImportShops.Clear();
+                foreach (CargoSource source in _factories) source.Cursor = source.Used = 0;
+                foreach (CargoSource source in _ports) source.Cursor = source.Used = 0;
                 _frontier.Clear();
             }
 
-            // One visit (or source change) per budget step. The frontier, congestion costs
-            // and road snapshot are exactly those used by commuters, but buses never enter this stage.
+            // Reserve a whole load per selected shop. The rotating block avoids splitting an indivisible
+            // cargo unit or always assigning imports to the same stores. Connected small markets get one slot.
+            private void ReserveImportShare()
+            {
+                foreach (int shop in _eligibleImportShops) _orderedImportShops.Add(shop);
+                int count = _orderedImportShops.Count;
+                if (count == 0) return;
+                _orderedImportShops.Sort();
+                int quota = Math.Max(1, (count * ImportSharepercent + 50) / 100);
+                int first = (int)(_importShareTurn % count);
+                for (int i = 0; i < quota; i++)
+                    _reservedImportShops.Add(_orderedImportShops[(first + i) % count]);
+                _reservedLeft = quota;
+            }
+
+            private bool CanTargetShop(int shop) =>
+                !_filledShops.Contains(shop) && !_portRailShops.Contains(shop) &&
+                (Discovering || _reservedImportShops.Contains(shop) == Reserving);
+
+            private void FillCargoShop(int shop)
+            {
+                _filledShops.Add(shop);
+                _shopsLeft--;
+                if (Reserving) _reservedLeft--;
+            }
+
+            private void CountReservedPortUse(int port, int sent)
+            {
+                if (_cargoPhase == CargoPhase.ReservePorts && port >= 0)
+                    _reservedPortUses[port] = _reservedPortUses.GetValueOrDefault(port) + sent;
+            }
+
+            // Each search and road visit remains inside the existing background traffic budget.
             private bool AdvanceCargo(ref int searches)
             {
                 if (_freightTerminalIndex < _freightTerminals.Count && (_factories.Count != 0 || _portInventories.Count != 0) && _shopsLeft != 0)
                     return AdvanceFreightTerminal(ref searches);
-                if (_cargoSource != null && _cargoSource.Remaining > 0 && _shopsLeft > 0 && _freightOffers.Count > 0 &&
-                    (_frontier.Count == 0 || _freightOffers.Min.Cost < _frontier[0].Cost))
+
+                if (!Discovering && _cargoSource != null && _cargoSource.Remaining > 0 && CargoHasShops && _freightOffers.Count > 0 &&
+                    (Reserving || _frontier.Count == 0 || _freightOffers.Min.Cost < _frontier[0].Cost))
                 {
                     VisitRailFreight();
                     return true;
                 }
-                if (_cargoSource != null && (_cargoSource.Remaining > 0 || WatchingImportDemand) && _frontier.Count != 0 &&
-                    (_shopsLeft > 0 || !_imports && (_managedPortRoads.Count > 0 || _cargoHarbors.Count > 0 && _exportRoad < 0)))
+                bool exports = _cargoPhase == CargoPhase.Local && (_managedPortRoads.Count > 0 || _cargoHarbors.Count > 0);
+                if (_cargoSource != null && (Discovering || _cargoSource.Remaining > 0 || WatchingImportDemand) &&
+                    _frontier.Count != 0 && (!RailOnly || _frontier[0].Cost <= RailTruckLegCost) &&
+                    (CargoHasShops || exports && (_managedPortRoads.Count > 0 || _exportRoad < 0)))
                 {
                     VisitCargoRoad();
                     return true;
@@ -183,7 +239,7 @@ namespace XCity
 
                 if (_cargoSource != null)
                 {
-                    if (!_imports && _cargoSource.Remaining > 0)
+                    if (exports && _cargoSource.Remaining > 0)
                     {
                         if (_managedPortRoads.Count > 0) ExportToPorts();
                         else if (_exportRoad >= 0)
@@ -196,12 +252,13 @@ namespace XCity
                 }
 
                 List<CargoSource> sources = _imports ? _ports : _factories;
-                bool hasTargets = _shopsLeft > 0 || !_imports && (_cargoHarbors.Count > 0 || _managedPortRoads.Count > 0);
+                bool hasTargets = (!RailOnly || _freightTerminals.Count != 0) && (CargoHasShops || exports);
                 if (_cargoSourceIndex >= sources.Count || !hasTargets)
                 {
-                    if (!_imports)
+                    if (_cargoPhase != CargoPhase.ImportFallback)
                     {
-                        _imports = true;
+                        if (_cargoPhase == CargoPhase.DiscoverRail) ReserveImportShare();
+                        _cargoPhase++;
                         _cargoSourceIndex = 0;
                         return true;
                     }
@@ -219,23 +276,23 @@ namespace XCity
                 if (searches == TrafficSearchesPerBatch) return false;
                 searches++;
                 _cargoSource = sources[_cargoSourceIndex++];
-                _cargoSource.Remaining = _cargoSource.Count;
+                _cargoSource.Remaining = _cargoSource.Count - _cargoSource.Used;
                 int port = _cargoSource.ManagedPort;
                 if (port >= 0)
                 {
                     _cargoSource.Remaining -= _portExports.GetValueOrDefault(port);
                     if (_portInventories.TryGetValue(port, out var inventory))
-                        _cargoSource.Remaining = Math.Min(_cargoSource.Remaining, inventory.Imports);
+                        _cargoSource.Remaining = Math.Min(_cargoSource.Remaining, inventory.Imports - _cargoSource.Used);
                 }
+                _cargoSource.Remaining = Math.Max(0, _cargoSource.Remaining);
                 _exportOptions.Clear();
                 _seenExportPorts.Clear();
-                _cargoSource.Cursor = 0;
                 _exportRoad = -1;
                 BeginRoadSearch(_cargoSource.Road);
                 return true;
             }
 
-            private bool WatchingImportDemand => _pass != 0 && _imports && _cargoSource.ManagedPort >= 0;
+            private bool WatchingImportDemand => _pass != 0 && _imports && !Discovering && _cargoSource.ManagedPort >= 0;
             private void AddWaitingCargo(int port, int quantity) =>
                 _result.HarborWaiting[port] = _result.HarborWaiting.GetValueOrDefault(port) + quantity;
 
@@ -245,7 +302,7 @@ namespace XCity
                 if (cost != _distance[state]) return;
                 int road = StateRoad(state);
                 QueueRailFreight(state, cost);
-                if (!_imports)
+                if (_cargoPhase == CargoPhase.Local)
                 {
                     if (_exportRoad < 0 && _cargoHarbors.Contains(road))
                     {
@@ -257,11 +314,26 @@ namespace XCity
                             if (_seenExportPorts.Add(port))
                                 _exportOptions.Add((state, port));
                 }
-                if (_shopsLeft != 0 && _cargoShops.TryGetValue(road, out var shops))
+                if (!RailOnly && CargoHasShops && _cargoShops.TryGetValue(road, out var shops))
                 {
+                    if (Discovering)
+                    {
+                        _cargoJoins.Clear();
+                        for (int cursor = state; cursor >= 0; cursor = _parent[cursor])
+                            _cargoJoins[StateRoad(cursor)] = (cursor, 0);
+                        foreach (var sourceLot in _cargoSource.Lots)
+                        {
+                            if (!TryCargoJoin(sourceLot.Road, cost, out _, out _)) continue;
+                            foreach (int shop in shops)
+                                if (CanTargetShop(shop)) _eligibleImportShops.Add(shop);
+                            break;
+                        }
+                        QueueRoadNeighbors(state, cost);
+                        return;
+                    }
                     foreach (int lot in shops)
                     {
-                        if (_filledShops.Contains(lot) || _portRailShops.Contains(lot)) continue;
+                        if (!CanTargetShop(lot)) continue;
                         if (_cargoSource.Remaining == 0)
                         {
                             if (WatchingImportDemand && cost + TravelCost(road) + ImportBranchCost() <= MaxCommuteCost)
@@ -269,8 +341,7 @@ namespace XCity
                             continue;
                         }
                         if (DispatchCargo(state, cost, 1, export: false, destinationLot: lot) == 0) continue;
-                        _filledShops.Add(lot);
-                        _shopsLeft--;
+                        FillCargoShop(lot);
                         if (_pass != 0) _result.CargoStatus[lot] = CargoServed;
                         if (_cargoSource.Remaining == 0 && !WatchingImportDemand) return;
                     }
@@ -292,7 +363,8 @@ namespace XCity
                 foreach (var (state, port) in _exportOptions)
                 {
                     if (_cargoSource.Remaining == 0) break;
-                    int capacity = port < 0 ? _cargoSource.Remaining : CargoPortRate - _portExports.GetValueOrDefault(port);
+                    int capacity = port < 0 ? _cargoSource.Remaining : CargoPortRate - _portExports.GetValueOrDefault(port) -
+                    _reservedPortUses.GetValueOrDefault(port);
                     bool hasYard = _portInventories.TryGetValue(port, out var inventory);
                     if (hasYard) capacity = Math.Min(capacity, inventory.Space - _portExports.GetValueOrDefault(port));
                     int sent = capacity <= 0 ? 0 : DispatchCargo(state, _distance[state],
@@ -304,7 +376,8 @@ namespace XCity
                     }
                     if (port < 0 || sent == 0) continue;
                     _portExports[port] = _portExports.GetValueOrDefault(port) + sent;
-                    if (_pass != 0) _result.HarborTrades[port] = new HarborTrade(0, _portExports[port]);
+                    if (_pass != 0)
+                        _result.HarborTrades[port] = new HarborTrade(_result.HarborTrades.GetValueOrDefault(port).Imported, _portExports[port]);
                 }
                 if (_pass != 0 && _cargoSource.Remaining > 0 && waitingPort >= 0)
                 {
@@ -354,7 +427,15 @@ namespace XCity
                         else if (!export && _portInventories.ContainsKey(source.ManagedPort))
                             _result.FreightAllocations.Add((new FreightOrder(FreightSource.PortYard, source.ManagedPort, destinationLot), trips));
                     }
-                    if (!_imports && _pass != 0) _result.CargoStatus[lot] = CargoServed;
+                    if (_pass != 0)
+                    {
+                        if (!_imports) _result.CargoStatus[lot] = CargoServed;
+                        else
+                        {
+                            HarborTrade trade = _result.HarborTrades.GetValueOrDefault(lot);
+                            _result.HarborTrades[lot] = new HarborTrade(trade.Imported + trips, trade.Exported);
+                        }
+                    }
                     bool localHit = false;
                     var inspection = Inspection;
                     for (int index = road; index != join; index = _localParent[index])
@@ -378,16 +459,9 @@ namespace XCity
                     next = road;
                 }
                 source.Remaining -= sent;
-                if (_pass != 0)
-                {
-                    if (export && !stagedExport) _result.CargoExports += sent;
-                    if (_imports && source.ManagedPort >= 0)
-                    {
-                        int port = source.ManagedPort;
-                        HarborTrade trade = _result.HarborTrades.GetValueOrDefault(port);
-                        _result.HarborTrades[port] = new HarborTrade(trade.Imported + sent, trade.Exported);
-                    }
-                }
+                source.Used += sent;
+                CountReservedPortUse(source.ManagedPort, sent);
+                if (_pass != 0 && export && !stagedExport) _result.CargoExports += sent;
                 return sent;
             }
 
