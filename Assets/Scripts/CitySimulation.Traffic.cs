@@ -165,6 +165,7 @@ namespace XCity
             internal readonly Dictionary<int, int> RailRiders = new Dictionary<int, int>();
             internal readonly Dictionary<int, int> RailDeliveries = new Dictionary<int, int>();
             internal readonly List<RailShipment> RailFreightOffers = new List<RailShipment>();
+            internal readonly List<(FreightOrder Order, int Units)> FreightAllocations = new List<(FreightOrder, int)>();
             internal readonly byte[] CargoStatus = new byte[GridSize * GridSize];
             internal readonly Dictionary<int, CargoRoad> CargoRoads = new Dictionary<int, CargoRoad>();
             internal TrafficFlowSnapshot Inspection;
@@ -187,6 +188,7 @@ namespace XCity
                 RailRiders.Clear();
                 RailDeliveries.Clear();
                 RailFreightOffers.Clear();
+                FreightAllocations.Clear();
                 Array.Clear(CargoStatus, 0, CargoStatus.Length);
                 CargoRoads.Clear();
                 HarborTrades.Clear();

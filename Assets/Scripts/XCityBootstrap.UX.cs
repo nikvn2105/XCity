@@ -10,7 +10,8 @@ namespace XCity
             None,
             Vehicle,
             Helicopter,
-            Vessel
+            Vessel,
+            Freight
         }
 
         private CityEmergencySystem _emergencies;
@@ -35,6 +36,7 @@ namespace XCity
         private Button _driverViewButton;
         private Text _driverViewButtonLabel;
         private bool _driverView;
+        private bool FollowingRoadVehicle => _followKind is FollowKind.Vehicle or FollowKind.Freight;
         private float _driverLookYaw;
         private Quaternion _driverHeading;
 
@@ -98,8 +100,8 @@ namespace XCity
             if (_driverView) ExitDriverView();
             else
             {
-                if (_followKind != FollowKind.Vehicle ||
-                    !_vehicles.TryGetDriverPose(_followIndex, out var roadPosition, out var eye, out var heading,
+                if (!FollowingRoadVehicle ||
+                    !TryGetFollowedDriverPose(out var roadPosition, out var eye, out var heading,
                         out var driverCabin)) return;
                 CancelGesture();
                 StopCameraInertia();
@@ -114,6 +116,11 @@ namespace XCity
             RefreshUXButtons();
             RefreshHUD();
         }
+
+        private bool TryGetFollowedDriverPose(out Vector3 roadPosition, out Vector3 eye, out Quaternion heading,
+            out DriverCabinKind cabin) => _followKind == FollowKind.Freight
+            ? _vehicles.TryGetFreightDriverPose(_followIndex, out roadPosition, out eye, out heading, out cabin)
+            : _vehicles.TryGetDriverPose(_followIndex, out roadPosition, out eye, out heading, out cabin);
 
         private void ExitDriverView()
         {
@@ -206,7 +213,7 @@ namespace XCity
 
             if (_driverViewButton != null)
             {
-                _driverViewButton.gameObject.SetActive(_followKind == FollowKind.Vehicle);
+                _driverViewButton.gameObject.SetActive(FollowingRoadVehicle);
                 _driverViewButtonLabel.text = _driverView ? UiText.DriverViewExit : UiText.DriverView;
                 _driverViewButton.image.color = _driverView ? UiTheme.Active : UiTheme.Button;
             }
@@ -259,6 +266,11 @@ namespace XCity
                 bestIndex = vIdx;
             }
 
+            if (_vehicles != null && _vehicles.TryPickFreightTruck(ray, out int truckId, out float truckDist) && truckDist < bestDist)
+            {
+                bestKind = FollowKind.Freight;
+                bestIndex = truckId;
+            }
             if (bestKind == FollowKind.None) return false;
             SetFollowTarget(bestKind, bestIndex);
             return true;
@@ -269,7 +281,8 @@ namespace XCity
             int helis = _helicopters != null ? _helicopters.ActiveCount : 0;
             int ships = _watercraft != null ? _watercraft.ActiveCount : 0;
             int vehs = _vehicles != null ? _vehicles.ActiveCount : 0;
-            int total = helis + ships + vehs;
+            int freight = _vehicles != null ? _vehicles.FreightTruckCount : 0;
+            int total = helis + ships + vehs + freight;
             if (total == 0)
             {
                 ClearFollow();
@@ -288,8 +301,10 @@ namespace XCity
                 SetFollowTarget(FollowKind.Helicopter, pick);
             else if (pick < helis + ships)
                 SetFollowTarget(FollowKind.Vessel, pick - helis);
-            else
+            else if (pick < helis + ships + vehs)
                 SetFollowTarget(FollowKind.Vehicle, pick - helis - ships);
+            else
+                SetFollowTarget(FollowKind.Freight, _vehicles.FreightTruckIdAt(pick - helis - ships - vehs));
         }
 
         private void SetFollowTarget(FollowKind kind, int index)
@@ -300,7 +315,7 @@ namespace XCity
             // Vehicles despawn and shift list positions, so follow them by a stable id instead.
             _followIndex = kind == FollowKind.Vehicle && _vehicles != null ? _vehicles.VehicleIdAt(index)
                 : kind == FollowKind.Vessel && _watercraft != null ? _watercraft.VesselIdAt(index) : index;
-            _vehicles?.SetFollowedVehicle(kind == FollowKind.Vehicle ? _followIndex : 0);
+            _vehicles?.SetFollowedVehicle(FollowingRoadVehicle ? _followIndex : 0);
             _inspectedCell = null;
             if (_activeTool != BuildTool.Pan) SelectTool(BuildTool.Pan);
             _camDistance = Mathf.Min(_camDistance, 26f);
@@ -345,6 +360,10 @@ namespace XCity
                     if (_watercraft != null && _watercraft.TryGetVesselFocus(_followIndex, out pos, out label))
                         return true;
                     break;
+                case FollowKind.Freight:
+                    if (_vehicles != null && _vehicles.TryGetFreightFocus(_followIndex, out pos, out label))
+                        return true;
+                    break;
                 case FollowKind.Vehicle:
                     if (_vehicles != null && _vehicles.TryGetVehicleFocus(_followIndex, out pos, out label))
                         return true;
@@ -377,7 +396,7 @@ namespace XCity
 
             if (_driverView)
             {
-                if (_vehicles.TryGetDriverPose(_followIndex, out var roadPosition, out var eye, out var heading, out _))
+                if (TryGetFollowedDriverPose(out var roadPosition, out var eye, out var heading, out _))
                 {
                     _driverHeading = Quaternion.Slerp(_driverHeading, heading, 1f - Mathf.Exp(-14f * Time.unscaledDeltaTime));
                     ApplyDriverCamera(roadPosition, eye);

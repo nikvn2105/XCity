@@ -232,7 +232,9 @@ namespace XCity
             int reserved = ReservedPortRailImports(port);
             int truckImports = Math.Min(road.Imported, Math.Max(0, stock.imports - reserved));
             stock.imports -= truckImports;
-            stock.exports += Math.Min(road.Exported, capacity - stock.Total);
+            int truckExports = Math.Min(road.Exported, capacity - stock.Total);
+            stock.exports += truckExports;
+            _freightPortHandoffs[port] = (truckImports, truckExports);
 
             int waiting = _trafficResult?.HarborImportWaiting.GetValueOrDefault(port) ?? 0;
             int needed = Math.Max(0, waiting + truckImports - (stock.imports - reserved));

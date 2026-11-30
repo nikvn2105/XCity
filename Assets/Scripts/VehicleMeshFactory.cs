@@ -108,11 +108,12 @@ namespace XCity
             }
         }
 
-        internal static VehicleTemplate PickCargoTruck(System.Random rng)
+        internal static VehicleTemplate FreightTruck(bool container)
         {
             EnsureBuilt();
-            return _cargoTrucks[rng.Next(_cargoTrucks.Length)];
+            return _cargoTrucks[container ? 3 : 0];
         }
+
         private static int _totalWeight;
         private static WeightedTemplate[][] _categoryPools;
         private static int[] _categoryWeights;

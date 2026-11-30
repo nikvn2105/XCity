@@ -296,7 +296,7 @@ namespace XCity
                     bool hasYard = _portInventories.TryGetValue(port, out var inventory);
                     if (hasYard) capacity = Math.Min(capacity, inventory.Space - _portExports.GetValueOrDefault(port));
                     int sent = capacity <= 0 ? 0 : DispatchCargo(state, _distance[state],
-                        Math.Min(_cargoSource.Remaining, capacity), export: true, stagedExport: hasYard);
+                        Math.Min(_cargoSource.Remaining, capacity), export: true, destinationLot: port, stagedExport: hasYard);
                     if (port >= 0 && sent == capacity && waitingPort < 0)
                     {
                         waitingPort = port;
@@ -345,6 +345,15 @@ namespace XCity
                         _cargoAssigned.TryGetValue(source.Lots[source.Cursor / perLot].Lot, out int used) && used == perLot)
                         source.Cursor = (source.Cursor / perLot + 1) * perLot;
                     sent += trips;
+                    if (_pass != 0)
+                    {
+                        if (stagedExport)
+                            _result.FreightAllocations.Add((new FreightOrder(FreightSource.Industry, lot, destinationLot, portExport: true), trips));
+                        else if (!export && !_imports)
+                            _result.FreightAllocations.Add((new FreightOrder(FreightSource.Industry, lot, destinationLot), trips));
+                        else if (!export && _portInventories.ContainsKey(source.ManagedPort))
+                            _result.FreightAllocations.Add((new FreightOrder(FreightSource.PortYard, source.ManagedPort, destinationLot), trips));
+                    }
                     if (!_imports && _pass != 0) _result.CargoStatus[lot] = CargoServed;
                     bool localHit = false;
                     var inspection = Inspection;

@@ -391,6 +391,7 @@ namespace XCity
             }
 
             UpdateFarmTrucks(dt);
+            UpdateFreightMissions(dt);
             UpdateGarbageTrucks(dt);
             int emergency = 0;
             foreach (Vehicle vehicle in _vehicles)
@@ -1241,17 +1242,13 @@ namespace XCity
                 }
                 if (count == 0) continue;
 
-                RoadConnections cargoExits = _city.GetCargoExits(cell.x, cell.y, out int truckShare);
-                bool cargo = !emergency && cargoExits != RoadConnections.None && _rng.Next(100) < truckShare;
-                List<int> route = cargo ? null : PlanTrip(cell);
-                int outDir = cargo ? ChooseCargoExit(cell, -1) :
-                    route != null ? route[0] : _dirScratch[_rng.Next(count)];
+                List<int> route = PlanTrip(cell);
+                int outDir = route != null ? route[0] : _dirScratch[_rng.Next(count)];
                 VehicleTemplate tpl = emergency ? VehicleMeshFactory.PickEmergency(_rng) :
-                    cargo ? VehicleMeshFactory.PickCargoTruck(_rng) : VehicleMeshFactory.PickOrdinary(_rng, cand.District);
+                    VehicleMeshFactory.PickOrdinary(_rng, cand.District);
                 var vehicle = new Vehicle
                 {
                     Route = route,
-                    CarriesCargo = cargo,
                     HomeRoad = cell,
                     LeftToWander = _rng.Next(8, 18),
                     Cell = cell,

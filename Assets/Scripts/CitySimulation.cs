@@ -928,6 +928,7 @@ namespace XCity
             RefreshTraffic();
             UpdateHarborManifests();
             int farmIncome = ShipFarmProduce();
+            PublishFreightMissions();
             RefreshQualifiedJobs();
             RefreshGarbage();
             _garbageTickSnapshot = true;

@@ -1,0 +1,380 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace XCity
+{
+    internal sealed partial class VehicleSystem
+    {
+        private sealed class FreightTruck
+        {
+            internal readonly Vehicle Vehicle = new Vehicle();
+            internal readonly FreightItinerary Itinerary = new FreightItinerary();
+            internal FreightOrder Order;
+            internal Transform Body;
+            internal MeshFilter Filter;
+            internal Vector3 Position, Tangent;
+            internal int RoadVersion, PreviousRoad;
+            internal float UnloadTime;
+            internal bool AtTerminal;
+        }
+
+        private const float FreightDwell = 5f;
+        private readonly List<FreightTruck> _freightTrucks = new List<FreightTruck>(FreightMissionQueue.ActiveLimit);
+        private readonly Stack<FreightTruck> _freightPool = new Stack<FreightTruck>(FreightMissionQueue.ActiveLimit);
+        private readonly HashSet<FreightOrder> _freightDisconnected = new HashSet<FreightOrder>();
+        private readonly List<int> _freightDispatchRoute = new List<int>();
+        private readonly List<int> _freightReturnCheck = new List<int>();
+        private Func<FreightOrder, bool> _canDispatchFreight;
+        private Predicate<FreightOrder> _isInvalidFreight;
+        private Mesh _freightBoxMesh, _freightContainerMesh;
+        private int _freightRoadVersion = -1, _freightDispatchRoad;
+        private long _freightTick = -1;
+        private float _freightDispatchTimer;
+
+        internal int FreightTruckCount => _freightTrucks.Count;
+        internal int FreightTruckIdAt(int index) => _freightTrucks[index].Vehicle.Id;
+
+        internal void UpdateFreightMissions(float dt)
+        {
+            int roads = _city.Roads.Version;
+            if (_freightRoadVersion != roads || _freightTick != _city.TickCount)
+            {
+                _freightRoadVersion = roads;
+                _freightTick = _city.TickCount;
+                _freightDisconnected.Clear();
+                _isInvalidFreight ??= order => !_city.FreightEndpointsExist(order);
+                _city.FreightMissions.RemoveInvalid(_isInvalidFreight);
+            }
+
+            for (int i = _freightTrucks.Count - 1; i >= 0; i--)
+            {
+                FreightTruck truck = _freightTrucks[i];
+                AdvanceFreightTruck(truck, dt);
+                if (truck.Itinerary.CanRecycle(IsFollowed(truck.Vehicle)))
+                {
+                    truck.Body.gameObject.SetActive(false);
+                    _freightTrucks.RemoveAt(i);
+                    _city.FreightMissions.Complete(truck.Order);
+                    _freightPool.Push(truck);
+                    continue;
+                }
+                truck.Body.gameObject.SetActive(truck.Vehicle.Id != _driverViewVehicleId &&
+                    (_streetEffectsVisible && _view.Contains(truck.Vehicle.Cell.x, truck.Vehicle.Cell.y) || IsFollowed(truck.Vehicle)));
+            }
+
+            if (dt <= 0f || _freightTrucks.Count >= FreightMissionQueue.ActiveLimit) return;
+            _freightDispatchTimer = Mathf.Max(0f, _freightDispatchTimer - dt);
+            if (_freightDispatchTimer > 0f) return;
+            _freightDispatchTimer = .25f;
+            _canDispatchFreight ??= CanDispatchFreight;
+            if (_city.FreightMissions.TryDispatch(_canDispatchFreight, out var order))
+                SpawnFreightTruck(order);
+        }
+
+        private bool CanDispatchFreight(FreightOrder order)
+        {
+            if (_freightDisconnected.Contains(order)) return false;
+            int start = _city.FreightAccessRoad(order, origin: true);
+            if (start >= 0 && FreightRoadOccupied(ToFreightCell(start), null)) return false;
+            int end = _city.FreightAccessRoad(order, origin: false);
+            if (!FindFreightPath(start, end, _freightDispatchRoute) || !FindFreightPath(end, start, _freightReturnCheck))
+            {
+                _freightDisconnected.Add(order);
+                return false;
+            }
+            _freightDispatchRoad = start;
+            return true;
+        }
+
+        private void SpawnFreightTruck(FreightOrder order)
+        {
+            FreightTruck truck = _freightPool.Count == 0 ? CreateFreightTruck() : _freightPool.Pop();
+            truck.Order = order;
+            truck.Itinerary.Reset();
+            truck.Itinerary.Directions.AddRange(_freightDispatchRoute);
+            truck.RoadVersion = _freightRoadVersion;
+            truck.PreviousRoad = -1;
+            truck.UnloadTime = 0f;
+            var vehicle = truck.Vehicle;
+            vehicle.Id = ++_nextVehicleId;
+            vehicle.Template = VehicleMeshFactory.FreightTruck(order.IsContainer);
+            vehicle.Cell = ToFreightCell(_freightDispatchRoad);
+            vehicle.InDir = _freightDispatchRoute.Count == 0 ? FreightHeading(vehicle.Cell) : _freightDispatchRoute[0];
+            vehicle.Route = truck.Itinerary.Directions;
+            vehicle.RouteStep = 0;
+            vehicle.T = .5f;
+            vehicle.CurrentSpeed = 0f;
+            vehicle.EntryOuter = vehicle.ExitOuter = true;
+            vehicle.OnAvenueOverpass = false;
+            vehicle.BusPassRoad = vehicle.NextAvenueExit = vehicle.SignalTurn = vehicle.SignalApproach = -1;
+            SetFreightHeading(truck);
+            truck.Filter.sharedMesh = FreightMesh(vehicle.Template, order.IsContainer);
+            PlaceFreightTruck(truck);
+            truck.Body.gameObject.SetActive(_streetEffectsVisible && _view.Contains(vehicle.Cell.x, vehicle.Cell.y));
+            _freightTrucks.Add(truck);
+        }
+
+        private FreightTruck CreateFreightTruck()
+        {
+            var go = new GameObject("Freight mission truck");
+            go.transform.SetParent(_go.transform, false);
+            var filter = go.AddComponent<MeshFilter>();
+            go.AddComponent<MeshRenderer>().sharedMaterial = _go.GetComponent<MeshRenderer>().sharedMaterial;
+            return new FreightTruck { Body = go.transform, Filter = filter };
+        }
+
+        private Mesh FreightMesh(VehicleTemplate template, bool container)
+        {
+            Mesh existing = container ? _freightContainerMesh : _freightBoxMesh;
+            if (existing != null) return existing;
+            var mesh = new Mesh { name = template.DisplayName };
+            mesh.vertices = template.Vertices;
+            mesh.normals = template.Normals;
+            mesh.colors32 = template.Colors;
+            mesh.triangles = template.Triangles;
+            if (container) _freightContainerMesh = mesh;
+            else _freightBoxMesh = mesh;
+            return mesh;
+        }
+
+        private void AdvanceFreightTruck(FreightTruck truck, float dt, bool preview = false)
+        {
+            var vehicle = truck.Vehicle;
+            if (dt <= 0f || truck.Itinerary.Leg == FreightLeg.Complete) return;
+            if (truck.Itinerary.Leg == FreightLeg.Unloading)
+            {
+                truck.UnloadTime -= dt;
+                if (truck.UnloadTime > 0f) return;
+                truck.Itinerary.ReturnHome();
+                if (!ReplanFreightTruck(truck)) return;
+            }
+            else if (truck.RoadVersion != _freightRoadVersion ||
+                truck.Itinerary.Leg == FreightLeg.Outbound && !_city.FreightEndpointExists(truck.Order, origin: false))
+            {
+                if (!ReplanFreightTruck(truck)) return;
+            }
+            if (truck.Itinerary.Leg == FreightLeg.Waiting) return;
+
+            float limit = truck.AtTerminal ? .5f : 1f;
+            if (!preview && !truck.AtTerminal && FreightRoadOccupied(vehicle.Cell + Dir2D[vehicle.OutDir], truck, vehicle.OutDir))
+                limit = .76f;
+            if (!preview && !truck.AtTerminal && HoldsAtSignal(vehicle, vehicle.Cell + Dir2D[vehicle.OutDir]))
+                limit = Mathf.Min(limit, TrafficLightRules.StopProgress);
+            float step = vehicle.Template.Speed * dt / VehiclePathLength(vehicle);
+            vehicle.T = Mathf.MoveTowards(vehicle.T, Mathf.Max(vehicle.T, limit), step);
+            PlaceFreightTruck(truck);
+            if (truck.AtTerminal && vehicle.T >= .5f)
+            {
+                truck.Itinerary.Arrive();
+                truck.UnloadTime = FreightDwell;
+                return;
+            }
+            if (vehicle.T < 1f) return;
+
+            truck.PreviousRoad = CitySimulation.CellIndex(vehicle.Cell.x, vehicle.Cell.y);
+            vehicle.EnteredThroughMedian = ArrivalAtNextCell(vehicle) == RoadEditRules.ViaMedian;
+            vehicle.Cell += Dir2D[vehicle.OutDir];
+            vehicle.OnAvenueOverpass = ApproachesAvenueDeck(vehicle, vehicle.Cell);
+            vehicle.InDir = vehicle.OutDir;
+            vehicle.EntryOuter = vehicle.ExitOuter;
+            vehicle.RouteStep++;
+            vehicle.T = 0f;
+            SetFreightHeading(truck);
+        }
+
+        private bool ReplanFreightTruck(FreightTruck truck)
+        {
+            truck.RoadVersion = _freightRoadVersion;
+            Vehicle vehicle = truck.Vehicle;
+            int start = CitySimulation.CellIndex(vehicle.Cell.x, vehicle.Cell.y);
+            if (!IsRoad(vehicle.Cell.x, vehicle.Cell.y) && truck.PreviousRoad >= 0)
+            {
+                Vector2Int previous = ToFreightCell(truck.PreviousRoad);
+                if (IsRoad(previous.x, previous.y))
+                {
+                    start = truck.PreviousRoad;
+                    vehicle.Cell = previous;
+                    vehicle.InDir = vehicle.OutDir = FreightHeading(previous);
+                    vehicle.T = .5f;
+                    truck.AtTerminal = false;
+                    PlaceFreightTruck(truck);
+                }
+            }
+            bool planned = truck.Itinerary.Plan((home, directions) =>
+                FindFreightPath(start, _city.FreightAccessRoad(truck.Order, origin: home), directions,
+                    start == CitySimulation.CellIndex(vehicle.Cell.x, vehicle.Cell.y)
+                        ? _city.Roads.GetVehicleTurns(vehicle.Cell.x, vehicle.Cell.y, VehicleArrival(vehicle))
+                        : RoadConnections.All));
+            if (!planned) return false;
+            vehicle.Cell = ToFreightCell(start);
+            vehicle.RouteStep = 0;
+            vehicle.T = .5f;
+            SetFreightHeading(truck);
+            return true;
+        }
+
+        private void SetFreightHeading(FreightTruck truck)
+        {
+            Vehicle vehicle = truck.Vehicle;
+            truck.AtTerminal = vehicle.RouteStep >= vehicle.Route.Count;
+            vehicle.OutDir = truck.AtTerminal ? vehicle.InDir : vehicle.Route[vehicle.RouteStep];
+            vehicle.SignalTurn = vehicle.SignalApproach = -1;
+            PlanAvenueLane(vehicle);
+        }
+
+        private bool FindFreightPath(int start, int goal, List<int> route,
+            RoadConnections departures = RoadConnections.All)
+        {
+            route.Clear();
+            if (start < 0 || goal < 0) return false;
+            Vector2Int a = ToFreightCell(start), b = ToFreightCell(goal);
+            if (!IsRoad(a.x, a.y) || !IsRoad(b.x, b.y)) return false;
+            return start == goal || _city.Roads.TryFindPath(a.x, a.y, b.x, b.y, route, departures, RoadConnections.All);
+        }
+
+        private static Vector2Int ToFreightCell(int road) =>
+            new Vector2Int(road / CitySimulation.GridSize, road % CitySimulation.GridSize);
+
+        private int FreightHeading(Vector2Int cell)
+        {
+            int exits = (int)_city.Roads.GetVehicleExits(cell.x, cell.y);
+            for (int direction = 0; direction < 4; direction++)
+                if ((exits & (1 << direction)) != 0) return direction;
+            return 3;
+        }
+
+        private bool FreightRoadOccupied(Vector2Int cell, FreightTruck except, int heading = -1)
+        {
+            foreach (var other in _freightTrucks)
+                if (other != except && other.Itinerary.Leg is not (FreightLeg.Complete or FreightLeg.Unloading) &&
+                    Conflicts(other.Vehicle)) return true;
+            foreach (var other in _vehicles)
+                if (Conflicts(other) && other.T < .6f) return true;
+            return false;
+
+            bool Conflicts(Vehicle other) => other.Cell == cell &&
+                (heading < 0 || other.InDir != (heading ^ 1) || other.OutDir != other.InDir);
+        }
+
+        private void PlaceFreightTruck(FreightTruck truck)
+        {
+            SampleVehicle(truck.Vehicle, out truck.Position, out truck.Tangent);
+            if (truck.AtTerminal)
+            {
+                int lot = truck.Itinerary.Leg == FreightLeg.Returning ? truck.Order.Origin : truck.Order.Destination;
+                var right = Right3D[truck.Vehicle.InDir];
+                Vector2Int endpoint = ToFreightCell(lot);
+                Vector2Int cell = truck.Vehicle.Cell;
+                float side = Math.Sign(right.x * (endpoint.x - cell.x) + right.z * (endpoint.y - cell.y));
+                float t = Mathf.Clamp01(truck.Vehicle.T * 2f);
+                truck.Position += right * side * (_cellSize * .22f * t * t * (3f - 2f * t));
+            }
+            if (truck.Tangent.sqrMagnitude < 1e-6f) truck.Tangent = Dir3D[truck.Vehicle.InDir];
+            truck.Body.SetPositionAndRotation(truck.Position, Quaternion.LookRotation(truck.Tangent));
+        }
+
+        internal Vector3 PreviewFreightMission(FreightOrder order, bool unloading)
+        {
+            int start = _city.FreightAccessRoad(order, origin: true);
+            int end = _city.FreightAccessRoad(order, origin: false);
+            if (!FindFreightPath(start, end, _freightDispatchRoute) || _freightDispatchRoute.Count == 0)
+                throw new InvalidOperationException("Freight preview has no outbound road route.");
+            _freightDispatchRoad = start;
+            int prior = _freightTrucks.Count;
+            _freightRoadVersion = _city.Roads.Version;
+            SpawnFreightTruck(order);
+            FreightTruck truck = _freightTrucks[prior];
+            try
+            {
+                for (int frame = 0; frame < 700; frame++)
+                {
+                    AdvanceFreightTruck(truck, .08f, preview: true);
+                    if (unloading ? truck.Itinerary.Leg != FreightLeg.Unloading : truck.Vehicle.RouteStep < 1)
+                        continue;
+                    truck.Body.gameObject.SetActive(true);
+                    Debug.Log($"XCITY_FREIGHT_PREVIEW source={order.Source} destination={order.Destination} leg={truck.Itinerary.Leg}");
+                    return truck.Position;
+                }
+                throw new InvalidOperationException("Freight preview truck did not reach the requested stage.");
+            }
+            finally
+            {
+                // The preview truck is removed from dispatch bookkeeping, but remains visible for the render.
+                _freightTrucks.RemoveAt(prior);
+                if (_previewFreightTruck != null) UnityEngine.Object.Destroy(_previewFreightTruck.gameObject);
+                _previewFreightTruck = truck.Body;
+            }
+        }
+
+        private Transform _previewFreightTruck;
+
+        internal void ClearPreviewFreightTruck()
+        {
+            if (_previewFreightTruck == null) return;
+            _previewFreightTruck.gameObject.SetActive(false);
+            UnityEngine.Object.Destroy(_previewFreightTruck.gameObject);
+            _previewFreightTruck = null;
+        }
+
+        internal bool TryPickFreightTruck(Ray ray, out int id, out float nearest)
+        {
+            id = -1;
+            nearest = float.PositiveInfinity;
+            foreach (var truck in _freightTrucks)
+            {
+                if (!truck.Body.gameObject.activeInHierarchy) continue;
+                var bounds = new Bounds(truck.Position + Vector3.up * .55f,
+                    new Vector3(1.4f, 1.6f, truck.Vehicle.Template.Length));
+                if (!bounds.IntersectRay(ray, out float distance) || distance >= nearest) continue;
+                nearest = distance;
+                id = truck.Vehicle.Id;
+            }
+            return id >= 0;
+        }
+
+        internal bool TryGetFreightFocus(int id, out Vector3 position, out string label)
+        {
+            foreach (var truck in _freightTrucks)
+            {
+                if (truck.Vehicle.Id != id) continue;
+                position = truck.Position;
+                label = FreightLabel(truck);
+                return true;
+            }
+            position = default;
+            label = null;
+            return false;
+        }
+
+        private string FreightLabel(FreightTruck truck) => truck.Itinerary.Leg switch
+        {
+            FreightLeg.Unloading => UiText.FreightUnloading,
+            FreightLeg.Returning => UiText.FreightReturning,
+            FreightLeg.Waiting => UiText.FreightWaiting,
+            FreightLeg.Complete => UiText.FreightComplete,
+            _ => truck.Order.PortExport ? UiText.FreightToPort :
+                truck.Order.IsContainer ? UiText.FreightFromPort :
+                CitySimulation.IsProduceMarket(_city.GetCell(truck.Order.Destination / CitySimulation.GridSize,
+                    truck.Order.Destination % CitySimulation.GridSize)) ? UiText.FreightToMarket : UiText.FreightToShop
+        };
+
+        internal bool TryGetFreightDriverPose(int id, out Vector3 position, out Vector3 eye,
+            out Quaternion heading, out DriverCabinKind kind)
+        {
+            foreach (var truck in _freightTrucks)
+            {
+                if (truck.Vehicle.Id != id) continue;
+                position = truck.Position;
+                heading = Quaternion.LookRotation(truck.Tangent, Vector3.up);
+                eye = position + heading * truck.Vehicle.Template.DriverEye;
+                kind = truck.Vehicle.Template.DriverCabin;
+                return true;
+            }
+            position = eye = default;
+            heading = Quaternion.identity;
+            kind = DriverCabinKind.None;
+            return false;
+        }
+    }
+}
