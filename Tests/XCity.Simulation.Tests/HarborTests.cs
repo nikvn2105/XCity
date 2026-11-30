@@ -317,6 +317,94 @@ namespace XCity.Tests
             Assert.Equal(shops.OrderBy(x => x), received.OrderBy(x => x));
         }
 
+        [Theory]
+        [InlineData(true, 10)]
+        [InlineData(false, 10)]
+        [InlineData(true, 0)]
+        public void ImportShareUsesPortStockOnlyWhileThePortCanReachTheShop(bool connected, int stock)
+        {
+            var city = new CitySimulation { Sandbox = true };
+            var site = PlacePort(city, BuildingModel.CargoPort, acceptRoad: FlatCargoSite);
+            int port = CitySimulation.CellIndex(site.X, site.Z);
+            var yard = RectAnchor(site.Road, site.Turns, 1, 0, 3);
+            Assert.True(city.TryBuildPortYard(yard.X, yard.Z, port));
+            Assert.True(city.TryBuildRoad(Enumerable.Range(1, 6)
+                .Select(v => Inland(site.Road, site.Turns, 0, v)), RoadType.Street));
+            if (!connected)
+            {
+                var gap = Inland(site.Road, site.Turns, 0, 3);
+                Assert.True(city.TrySetCell(gap.X, gap.Z, CellType.Empty));
+            }
+            var shop = Inland(site.Road, site.Turns, -1, 4);
+            var factory = Inland(site.Road, site.Turns, -1, 5);
+            CitySnapshot snapshot = city.CreateSnapshot();
+            var cells = new SortedDictionary<int, CityCell>();
+            for (int i = 0; i < snapshot.cells.Length; i++) cells.Add(snapshot.cellIndices[i], snapshot.cells[i]);
+            cells.Add(CitySimulation.CellIndex(shop.X, shop.Z), new CityCell { Type = CellType.Commercial, Level = 1, Height = 4f });
+            cells.Add(CitySimulation.CellIndex(factory.X, factory.Z), NetworkTests.Factory());
+            snapshot.cellIndices = cells.Keys.ToArray();
+            snapshot.cells = cells.Values.ToArray();
+            if (stock > 0) snapshot.portYardStock = new[] { new PortYardStock { port = port, imports = stock } };
+            Assert.True(CitySimulation.TryRestore(snapshot, out city));
+            city.Tick();
+
+            if (stock == 0)
+            {
+                // A nearby factory cannot take the reserved load. The empty yard books a sea delivery first.
+                Assert.True(city.NeedsCargoDelivery(shop.X, shop.Z));
+                Assert.Equal(1, city.GetHarborTrade(port).Imported);
+                Assert.Equal(1, city.PortYardInventory(port).Imports);
+                Assert.True(city.GetHarborManifest(port).StandardVisits + city.GetHarborManifest(port).SuperVisits > 0);
+                city.Tick();
+            }
+            else Assert.Equal(connected ? stock - 1 : stock, city.PortYardInventory(port).Imports);
+            Assert.False(city.NeedsCargoDelivery(shop.X, shop.Z));
+            Assert.True(city.FreightMissions.TryDispatch(order => !order.PortExport, out var delivery));
+            Assert.Equal(connected ? FreightSource.PortYard : FreightSource.Industry, delivery.Source);
+            Assert.Equal(CitySimulation.CellIndex(shop.X, shop.Z), delivery.Destination);
+        }
+
+        [Fact]
+        public void ThreeOfTenConnectedShopsUseImportsAndTheReservedGroupRotates()
+        {
+            var city = new CitySimulation { Sandbox = true };
+            var site = PlacePort(city, BuildingModel.CargoPort, acceptRoad: FlatCargoSite);
+            int port = CitySimulation.CellIndex(site.X, site.Z);
+            var yard = RectAnchor(site.Road, site.Turns, 1, 0, 3);
+            Assert.True(city.TryBuildPortYard(yard.X, yard.Z, port));
+            Assert.True(city.TryBuildRoad(Enumerable.Range(1, 12)
+                .Select(v => Inland(site.Road, site.Turns, 0, v)), RoadType.Street));
+            CitySnapshot snapshot = city.CreateSnapshot();
+            var cells = new SortedDictionary<int, CityCell>();
+            for (int i = 0; i < snapshot.cells.Length; i++) cells.Add(snapshot.cellIndices[i], snapshot.cells[i]);
+            for (int v = 3; v <= 12; v++)
+            {
+                var shop = Inland(site.Road, site.Turns, -1, v);
+                var factory = Inland(site.Road, site.Turns, 1, v);
+                cells.Add(CitySimulation.CellIndex(shop.X, shop.Z), new CityCell { Type = CellType.Commercial, Level = 1, Height = 4f });
+                cells.Add(CitySimulation.CellIndex(factory.X, factory.Z), NetworkTests.Factory());
+            }
+            snapshot.cellIndices = cells.Keys.ToArray();
+            snapshot.cells = cells.Values.ToArray();
+            snapshot.portYardStock = new[] { new PortYardStock { port = port, imports = 15 } };
+            var first = ImportsAt(0);
+            var second = ImportsAt(30);
+            Assert.Equal(3, first.Count);
+            Assert.Equal(3, second.Count);
+            Assert.Empty(first.Intersect(second));
+
+            List<int> ImportsAt(int tick)
+            {
+                snapshot.tick = tick;
+                Assert.True(CitySimulation.TryRestore(snapshot, out var restored));
+                restored.Tick();
+                var destinations = new List<int>();
+                while (restored.FreightMissions.TryDispatch(order => order.Source == FreightSource.PortYard, out var shipment))
+                    destinations.Add(shipment.Destination);
+                return destinations;
+            }
+        }
+
         [Fact]
         public void ExportsWaitInTheYardAndEarnIncomeWhenShipped()
         {
