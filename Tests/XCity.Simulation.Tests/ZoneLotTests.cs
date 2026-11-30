@@ -13,8 +13,6 @@ namespace XCity.Tests
         public void Dispose() => WorldTerrain.Use(MapSpec.Classic);
 
         [Theory]
-        [InlineData(CellType.Residential, Density.Low, 2, 52)]
-        [InlineData(CellType.Residential, Density.High, 4, 633)]
         [InlineData(CellType.Commercial, Density.Medium, 3, 79)]
         [InlineData(CellType.Industrial, Density.Low, 3, 118)]
         [InlineData(CellType.Industrial, Density.High, 4, 211)]
@@ -22,7 +20,6 @@ namespace XCity.Tests
         {
             var (cells, x, z) = Block(type, density, size);
             CitySimulation city = NetworkTests.City(cells);
-            int before = city.Population;
             var dirty = new HashSet<(int, int)>();
             city.CellChanged += (cx, cz) => dirty.Add((cx, cz));
 
@@ -33,25 +30,19 @@ namespace XCity.Tests
             Assert.Equal(size, result.LotDepth);
             Assert.Equal(0, result.LotTurns);
             Assert.Equal(size * size, dirty.Count);
-            if (type == CellType.Residential)
-            {
-                Assert.Equal(capacity, city.Population);
-                Assert.Equal(CitySimulation.WithZoneLotBonus(before), city.Population);
-            }
-            else Assert.Equal(capacity, ServiceCatalog.Jobs(result));
+            Assert.Equal(capacity, ServiceCatalog.Jobs(result));
             Assert.Single(city.CreateSnapshot().cells, CitySimulation.IsZoneLot);
         }
 
         [Theory]
         [InlineData("vacant")]
-        [InlineData("lower level")]
         [InlineData("road")]
         [InlineData("different style")]
         [InlineData("named model")]
         [InlineData("no frontage")]
         public void RejectsIneligibleBlocks(string obstacle)
         {
-            var (cells, x, z) = Block(CellType.Residential, Density.Medium, 2);
+            var (cells, x, z) = Block(CellType.Commercial, Density.Low, 2);
             if (obstacle == "no frontage")
             {
                 for (int dx = 0; dx < 2; dx++)
@@ -65,10 +56,9 @@ namespace XCity.Tests
             switch (obstacle)
             {
                 case "vacant": cell.Level = 0; cell.Height = 0f; break;
-                case "lower level": cell.Level = 1; cell.Height = 3f; break;
                 case "road": cell = NetworkTests.Road; break;
                 case "different style": break;
-                case "named model": cell.Model = BuildingModel.RowHouse; break;
+                case "named model": cell.Model = BuildingModel.Market; break;
             }
             cells[(x + 1, z + 1)] = cell;
             var snapshot = NetworkTests.City(cells).CreateSnapshot();
@@ -134,7 +124,7 @@ namespace XCity.Tests
         }
 
         [Fact]
-        public void Save32LoadsWithoutMergingThenTwoRunsProduceTheSameSparseSave()
+        public void Save32KeepsMatureHomesOnTheirOriginalLots()
         {
             var (cells, x, z) = Block(CellType.Residential, Density.Low, 2);
             CitySnapshot old = NetworkTests.City(cells).CreateSnapshot();
@@ -147,8 +137,11 @@ namespace XCity.Tests
             Assert.Equal(48, a.Population);
             Assert.DoesNotContain(a.CreateSnapshot().cells, CitySimulation.IsZoneLot);
 
-            TickUntilLot(a, x, z);
-            TickUntilLot(b, x, z);
+            for (int i = 0; i < 680; i++)
+            {
+                a.Tick();
+                b.Tick();
+            }
             Assert.Equal(a.TickCount, b.TickCount);
             Assert.Equal(a.Population, b.Population);
             var json = new JsonSerializerOptions { IncludeFields = true };
@@ -156,9 +149,9 @@ namespace XCity.Tests
             Assert.Equal(first, JsonSerializer.Serialize(b.CreateSnapshot(), json));
             var saved = JsonSerializer.Deserialize<CitySnapshot>(first, json);
             Assert.Equal(CitySimulation.CurrentSchemaVersion, saved.schemaVersion);
-            Assert.Single(saved.cells, cell => cell.Type == CellType.Residential);
+            Assert.Equal(4, saved.cells.Count(cell => cell.Type == CellType.Residential));
             Assert.DoesNotContain(saved.cells, cell => cell.IsBuildingPart);
-            Assert.Single(saved.buildingStyles);
+            Assert.Equal(4, saved.buildingStyles.Length);
             Assert.True(CitySimulation.TryRestore(saved, out CitySimulation loaded));
             Assert.Equal(a.Population, loaded.Population);
             int anchor = a.BuildingAnchorIndex(x, z);
@@ -169,7 +162,7 @@ namespace XCity.Tests
         [Fact]
         public void MergingDoesNotConsumeTheGrowthRandomStream()
         {
-            var (cells, x, z) = Block(CellType.Residential, Density.Low, 2);
+            var (cells, x, z) = Block(CellType.Commercial, Density.Low, 2);
             CitySnapshot saved = NetworkTests.City(cells).CreateSnapshot();
             Assert.True(CitySimulation.TryRestore(saved, out CitySimulation merged));
             saved.buildingStyles = new[] { new SavedBuildingStyle { index = CitySimulation.CellIndex(x, z), style = 1 } };
@@ -190,8 +183,15 @@ namespace XCity.Tests
             cells[(x, z - 2)] = NetworkTests.Plant;
             cells[(clinicX, z)] = new CityCell
                 { Type = CellType.CivicService, Model = BuildingModel.Clinic, Level = 1, Height = BuildingCatalog.Get(BuildingModel.Clinic).Height };
-            CitySimulation city = NetworkTests.City(cells);
-            TickUntilLot(city, x, z);
+            for (int dx = 0; dx < 4; dx++)
+            for (int dz = 0; dz < 4; dz++)
+                cells.Remove((x + dx, z + dz));
+            CityCell existing = CitySimulation.ZoneLotModel(CellType.Residential, Density.High);
+            existing.LotWidth = existing.LotDepth = 4;
+            cells[(x, z + 3)] = existing;
+            CitySnapshot legacy = NetworkTests.City(cells).CreateSnapshot();
+            legacy.schemaVersion = CitySimulation.UtilityModuleSchemaVersion;
+            Assert.True(CitySimulation.TryRestore(legacy, out CitySimulation city));
             int anchor = city.BuildingAnchorIndex(x, z);
             int ax = anchor / CitySimulation.GridSize, az = anchor % CitySimulation.GridSize;
             Assert.Equal(z + 3, az);

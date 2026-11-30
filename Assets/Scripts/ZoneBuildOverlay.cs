@@ -103,14 +103,18 @@ namespace XCity
             for (int x = startX; x < endX; x++)
             for (int z = startZ; z < endZ; z++)
             {
-                int distance = ZoneBuildCoverage.Distance(x, z, _depth, _open, _frontage);
+                int distance = _type == CellType.Residential ? _city.ResidentialBuildDistance(x, z) :
+                    ZoneBuildCoverage.Distance(x, z, _depth, _open, _frontage);
                 if (distance == 0) continue;
                 var road = distance == 1 ? _city.Roads.GetFrontageAccess(x, z) : RoadConnections.None;
                 float left = (x - startX + .04f) * _cellSize, right = left + .92f * _cellSize;
                 float bottom = (z - startZ + .04f) * _cellSize, top = bottom + .92f * _cellSize;
-                float y = WorldTerrain.SurfaceY(x, z) + .14f;
-                _builder.AddQuadColors(new Vector3(left, y, bottom), new Vector3(left, y, top),
-                    new Vector3(right, y, top), new Vector3(right, y, bottom),
+                TerrainPatch surface = WorldTerrain.GetSurface(x, z);
+                const float lift = .14f;
+                _builder.AddQuadColors(new Vector3(left, surface.Sample(.04f, .04f) + lift, bottom),
+                    new Vector3(left, surface.Sample(.04f, .96f) + lift, top),
+                    new Vector3(right, surface.Sample(.96f, .96f) + lift, top),
+                    new Vector3(right, surface.Sample(.96f, .04f) + lift, bottom),
                     Tint(RoadConnections.West | RoadConnections.South), Tint(RoadConnections.West | RoadConnections.North),
                     Tint(RoadConnections.East | RoadConnections.North), Tint(RoadConnections.East | RoadConnections.South),
                     Vector3.up);

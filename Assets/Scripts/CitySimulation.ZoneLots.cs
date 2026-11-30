@@ -42,7 +42,7 @@ namespace XCity
         };
 
         private static bool IsZoneLotCandidate(CityCell cell) =>
-            BuildingStyleCatalog.Applies(cell) && !cell.HasBuildingLot && !cell.IsPlannedZone &&
+            cell.Type != CellType.Residential && BuildingStyleCatalog.Applies(cell) && !cell.HasBuildingLot && !cell.IsPlannedZone &&
             cell.Level == ZoneMaxLevel(cell.Type, ZoneLotDensity(cell));
 
         private void TrackZoneLotCandidate(int x, int z, CityCell previous, CityCell current)
@@ -155,15 +155,9 @@ namespace XCity
             }
 
             CityCell cell = _cells[x, z];
-            int formerResidents = cell.Type == CellType.Residential ? BuildingCatalog.Residents(cell) * lot.Width * lot.Depth : 0;
             cell.LotWidth = (byte)lot.Width;
             cell.LotDepth = (byte)lot.Depth;
             cell.LotTurns = (byte)lot.QuarterTurns;
-            if (formerResidents != 0)
-            {
-                Population += BuildingCatalog.Residents(cell) - formerResidents;
-                _peakPopulation = Math.Max(_peakPopulation, Population);
-            }
             SetBuildingLot(x, z, cell, lot, null, notify: true);
             TakeDroppedEducation();
         }
@@ -181,8 +175,10 @@ namespace XCity
         }
 
         private static bool IsValidZoneLot(CityCell cell, int version) =>
-            version >= ZoneLotSchemaVersion && (cell.Level > 0 || cell.IsPlannedZone) && cell.LotWidth == cell.LotDepth &&
-            IsZoneLotSize(cell.Type, ZoneLotDensity(cell), cell.LotWidth);
+            version >= ZoneLotSchemaVersion && (cell.Level > 0 || cell.IsPlannedZone) &&
+            (cell.LotWidth == cell.LotDepth ? IsZoneLotSize(cell.Type, ZoneLotDensity(cell), cell.LotWidth) :
+                version >= ResidentialBrushSchemaVersion && cell.Type == CellType.Residential && cell.IsPlannedZone &&
+                cell.LotWidth == 1 && cell.LotDepth == 2 && SupportsResidentialFootprint(1, 2, ZoneLotDensity(cell)));
 
         private int LotUtilityNetwork(int x, int z, int preferred, int[] capacity)
         {

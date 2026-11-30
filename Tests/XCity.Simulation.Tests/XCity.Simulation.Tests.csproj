@@ -15,6 +15,7 @@
     <Compile Include="../../Assets/Scripts/CitySimulation.SchoolCampuses.cs" Link="Simulation/CitySimulation.SchoolCampuses.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.BuildingInspection.cs" Link="Simulation/CitySimulation.BuildingInspection.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.DeepZoning.cs" Link="Simulation/CitySimulation.DeepZoning.cs" />
+    <Compile Include="../../Assets/Scripts/CitySimulation.ResidentialZoning.cs" Link="Simulation/CitySimulation.ResidentialZoning.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.ZoneLots.cs" Link="Simulation/CitySimulation.ZoneLots.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.ZoneBuilding.cs" Link="Simulation/CitySimulation.ZoneBuilding.cs" />
     <Compile Include="../../Assets/Scripts/ZoneBuildCoverage.cs" Link="Display/ZoneBuildCoverage.cs" />

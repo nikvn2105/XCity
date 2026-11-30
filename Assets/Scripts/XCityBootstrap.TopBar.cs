@@ -272,7 +272,7 @@ namespace XCity
         }
 
         // A toast with a focus point flies the camera there when tapped.
-        private void ShowToast(string message, Color accent, string icon, Vector3? focus = null)
+        private void ShowToast(string message, Color accent, string icon, Vector3? focus = null, int lines = 1)
         {
             if (accent == UiTheme.Warning || accent == UiTheme.Danger) _audio?.PlayAlert();
             if (_toastRoot == null || _previewOutput != null) return;
@@ -283,7 +283,7 @@ namespace XCity
             UiTheme.Float(root.GetComponent<Image>());
             // The toast column has zero height, so the layout falls back to minHeight: set both.
             var size = root.AddComponent<LayoutElement>();
-            size.minHeight = size.preferredHeight = UiTheme.MinTouch + 10f;
+            size.minHeight = size.preferredHeight = UiTheme.MinTouch + 10f + (lines - 1) * (UiTheme.SmallSize + 5f);
             var toast = new Toast
             {
                 Root = root,

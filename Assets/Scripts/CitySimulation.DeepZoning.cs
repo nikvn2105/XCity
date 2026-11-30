@@ -91,16 +91,22 @@ namespace XCity
         {
             if (IsBankrupt) return false;
             int cost = PlanDeepZone(startX, startZ, endX, endZ, type, depth, plan);
+            return CommitPlannedZone(type, plan, cost);
+        }
+
+        private bool CommitPlannedZone(CellType type, List<ZonedPlot> plan, int cost)
+        {
             if (cost == 0 || cost > Money) return false;
             var changed = new List<(int X, int Z, CityCell Cell)>(cost / ZoneCost);
             foreach (ZonedPlot plot in plan)
             {
                 BuildingLot lot = plot.Lot;
                 var cell = new CityCell { Type = type, PlannedZoneDensity = (byte)((int)plot.Density + 1) };
-                if (lot.Width > 1)
+                if (lot.Width > 1 || lot.Depth > 1)
                 {
-                    cell.LotWidth = (byte)lot.Width;
-                    cell.LotDepth = (byte)lot.Depth;
+                    bool rotated = (lot.QuarterTurns & 1) != 0;
+                    cell.LotWidth = (byte)(rotated ? lot.Depth : lot.Width);
+                    cell.LotDepth = (byte)(rotated ? lot.Width : lot.Depth);
                     cell.LotTurns = (byte)lot.QuarterTurns;
                 }
                 SetBuildingLot(plot.X, plot.Z, cell, lot, changed);
@@ -117,7 +123,9 @@ namespace XCity
                 cell.Model == BuildingModel.Default && cell.PlannedZoneDensity <= (int)Density.High + 1 &&
                 cell.ZoneConstruction <= ZoneConstructionDuration && (cell.Level == 0 || cell.ZoneConstruction == 0) &&
                 (cell.HasBuildingLot ? cell.Level == 0 || cell.Level == ZoneMaxLevel(cell.Type, ZoneLotDensity(cell)) :
-                    cell.PlannedZoneDensity == 1);
+                    cell.PlannedZoneDensity == 1 ||
+                    version >= ResidentialBrushSchemaVersion && cell.Type == CellType.Residential &&
+                    (cell.Level == 0 || cell.Level >= ZoneMaxLevel(cell.Type, ZoneLotDensity(cell))));
         }
 
         internal static CityCell PlannedZoneTarget(CityCell cell) => ZoneLotModel(cell.Type, ZoneLotDensity(cell));

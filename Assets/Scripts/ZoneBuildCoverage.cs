@@ -4,7 +4,7 @@ namespace XCity
 {
     internal static class ZoneBuildCoverage
     {
-        // Distance through uninterrupted flat, empty lots from a valid frontage.
+        // Distance through uninterrupted buildable, empty tiles from a valid frontage.
         // Depth one is the current 1x1 tool. Wider tools may display deeper rows.
         internal static int Distance(int x, int z, int depth, Func<int, int, bool> open, Func<int, int, bool> frontage)
         {

@@ -7,9 +7,11 @@ namespace XCity
     public partial class XCityBootstrap
     {
         private GameObject _buildingStylePicker;
-        private RectTransform _buildingStyleRow, _zoneDepthRow;
+        private RectTransform _buildingStyleRow, _zoneDepthRow, _residentialDensityRow;
         private Text _buildingPickerLabel;
         private readonly Button[] _zoneDepthButtons = new Button[CitySimulation.MaxZoneBrushDepth];
+        private readonly Button[] _residentialDensityButtons = new Button[4];
+        private Density? _residentialDensity;
         private int _zoneDepth = CitySimulation.MaxZoneBrushDepth;
         private readonly List<(Button Button, Text Label)> _buildingStyleButtons = new List<(Button, Text)>(4);
         private byte _activeBuildingStyle;
@@ -19,7 +21,8 @@ namespace XCity
         private readonly Button[] _zoneLotSizes = new Button[4];
         private readonly Button[] _zoneLotDensities = new Button[3];
 
-        private bool UsingDeepZoning => _activeDeepZoning && IsZoneBuildTool(_activeTool);
+        private bool UsingResidentialBrush => _activeTool == BuildTool.Residential;
+        private bool UsingDeepZoning => UsingResidentialBrush || _activeDeepZoning && IsZoneBuildTool(_activeTool);
         private bool IsGrowableZoneTool => !UsingDeepZoning && IsZoneBuildTool(_activeTool) && _activeBuildingModel == BuildingModel.Default;
 
         private static bool IsZoneBuildTool(BuildTool tool) =>
@@ -37,9 +40,19 @@ namespace XCity
             if (_buildingStylePicker == null) CreateBuildingStylePicker();
             CellType type = StrokeType;
             RefreshLotOptions(type);
-            _buildingPickerLabel.text = UsingDeepZoning ? UiText.ZoneBrushDepth : UiText.BuildingStylePicker;
+            _buildingPickerLabel.text = UsingResidentialBrush ? UiText.ResidentialBrushDensity :
+                UsingDeepZoning ? UiText.ZoneBrushDepth : UiText.BuildingStylePicker;
             _buildingStyleRow.gameObject.SetActive(!UsingDeepZoning);
-            _zoneDepthRow.gameObject.SetActive(UsingDeepZoning);
+            _zoneDepthRow.gameObject.SetActive(UsingDeepZoning && !UsingResidentialBrush);
+            _residentialDensityRow.gameObject.SetActive(UsingResidentialBrush);
+            if (UsingResidentialBrush)
+            {
+                for (int i = 0; i < _residentialDensityButtons.Length; i++)
+                    _residentialDensityButtons[i].image.color =
+                        i == ((int?)_residentialDensity ?? -1) + 1 ? UiTheme.Active : UiTheme.Button;
+                _buildingStylePicker.SetActive(true);
+                return;
+            }
             if (UsingDeepZoning)
             {
                 for (int i = 0; i < _zoneDepthButtons.Length; i++)
@@ -96,6 +109,22 @@ namespace XCity
                     _zoneDepth = depth;
                     RefreshLotSelection();
                 });
+            }
+            _residentialDensityRow = BuildRect(_buildingStylePicker.transform, "ResidentialDensity", new Vector2(.15f, 0),
+                new Vector2(1, 0), new Vector2(0, 6), new Vector2(-6, rowHeight - 6));
+            AddPickerLayout(_residentialDensityRow);
+            for (int i = 0; i < _residentialDensityButtons.Length; i++)
+            {
+                Density? density = i == 0 ? (Density?)null : (Density)(i - 1);
+                string label = i == 0 ? UiText.BuildingStyleAuto : UiText.ZoneLotDensities[i - 1];
+                var button = DistrictButton(_residentialDensityRow, label, () =>
+                {
+                    if (_residentialDensity == density) return;
+                    _residentialDensity = density;
+                    RefreshLotSelection();
+                });
+                button.GetComponentInChildren<Text>().fontSize = UiTheme.SmallSize;
+                _residentialDensityButtons[i] = button;
             }
             _zoneLotOptions = BuildRect(_buildingStylePicker.transform, "Lots", Vector2.zero, new Vector2(1, 0),
                 new Vector2(6, rowHeight), new Vector2(-6, rowHeight * 2f - 6f));
@@ -197,7 +226,9 @@ namespace XCity
             BuildingFootprint size = ActiveFootprint;
             Color tint = _activeTool == BuildTool.Residential ? UiTheme.Residential :
                 _activeTool == BuildTool.Commercial ? UiTheme.Commercial : UiTheme.Industrial;
-            _overlays.ShowZoneBuild(StrokeType, UsingDeepZoning ? _zoneDepth : Mathf.Max(size.Width, size.Depth), tint);
+            int depth = UsingResidentialBrush ? CitySimulation.MaxZoneBrushDepth :
+                UsingDeepZoning ? _zoneDepth : Mathf.Max(size.Width, size.Depth);
+            _overlays.ShowZoneBuild(StrokeType, depth, tint);
         }
     }
 }

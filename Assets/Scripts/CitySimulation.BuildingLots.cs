@@ -44,7 +44,7 @@ namespace XCity
         }
     }
 
-    internal enum LotIssue { None, OutsideMap, Water, Slope, Occupied, Road, Funds, Unavailable, Adjacent, Frontage, Disconnected, FarmLimit, NoFarmFields, HarborBerth, HarborChannel, UtilityIntake }
+    internal enum LotIssue { None, OutsideMap, Water, Slope, Occupied, Road, Funds, Unavailable, Adjacent, Frontage, Disconnected, FarmLimit, NoFarmFields, HarborBerth, HarborChannel, UtilityIntake, Leftover, Locked, Density }
 
     public sealed partial class CitySimulation
     {
