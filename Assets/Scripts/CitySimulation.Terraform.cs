@@ -48,6 +48,11 @@ namespace XCity
             for (int nz = Math.Max(0, z - 1); nz <= Math.Min(GridSize - 1, z + 2); nz++)
             {
                 CityCell cell = _cells[nx, nz];
+                if ((cell.IsBuildingPart || ParkCatalog.IsPark(cell.Model)) && CustomParkAt(nx, nz) != null)
+                {
+                    if (WorldTerrain.SurfaceAfterEdit(nx, nz, changedIndex, target, planned).Rise > 0f) return false;
+                    continue;
+                }
                 if (cell.Type == CellType.FarmField)
                 {
                     if (!CanSupportLot(WorldTerrain.SurfaceAfterEdit(nx, nz, changedIndex, target, planned).Rise))

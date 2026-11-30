@@ -5,7 +5,7 @@ using UnityEngine.Rendering;
 
 namespace XCity
 {
-    internal sealed class BuildingChunkRenderer : IDisposable
+    internal sealed partial class BuildingChunkRenderer : IDisposable
     {
         private const int ChunkSize = ChunkRenderScheduler.Size;
         private const int ChunkCount = ChunkRenderScheduler.Count;
@@ -302,6 +302,11 @@ namespace XCity
                     }
 
                     CityCell cell = _city.GetCell(x, z);
+                    if (AppendCustomParkTile(meshBuilder, cell, x, z, startX, startZ, full))
+                    {
+                        _waitingRendered[x, z] = false;
+                        continue;
+                    }
                     if (cell.Type == CellType.FarmField)
                     {
                         AppendFarmField(meshBuilder, x, z, cell, startX, startZ, full);
@@ -520,6 +525,7 @@ namespace XCity
                 for (int z = startZ; z < endZ; z++)
                 {
                     CityCell cell = _city.GetCell(x, z);
+                    if (AppendCustomParkTile(_farBuilder, cell, x, z, originX, originZ, false)) continue;
                     if (cell.Type == CellType.FarmField)
                     {
                         AppendFarmField(_farBuilder, x, z, cell, originX, originZ, false);

@@ -45,6 +45,7 @@ namespace XCity
             File.WriteAllBytes(Path.Combine(_previewOutput, "world-map.png"), _worldMapTexture.EncodeToPNG());
 
             Vector3 schools = BuildSchoolPreview();
+            Vector3[] parks = BuildCustomParkPreview();
             Vector3 farms = BuildFarmPreview();
             var shots = new (string Name, Vector3 Target, float Distance, float Pitch, float Yaw)[]
             {
@@ -69,6 +70,9 @@ namespace XCity
                 ("variety-factory-roof", FactoryRoofPreviewTarget(), 12f, 43f, 135f),
                 ("school-campuses", schools, 99f, 56f, 180f),
                 ("school-wing", schools + new Vector3(27f, 0f, -3f), 32f, 40f, 155f),
+                ("custom-park-l", parks[0], 21f, 68f, 26f),
+                ("custom-park-strip", parks[1], 29f, 67f, 0f),
+                ("custom-plaza", parks[2], 23f, 68f, 28f),
                 ("farm-district", farms, 62f, 50f, 180f),
                 ("farm-tractor", farms + new Vector3(-16f, .5f, 7.5f), 15f, 29f, 150f)
             };
@@ -176,6 +180,74 @@ namespace XCity
 
             int legacy = CitySimulation.LegacyOffset;
             return new Vector3((x + span * .5f - legacy) * CellSize, .4f, (z + clearance * .58f - legacy) * CellSize);
+        }
+
+        private Vector3[] BuildCustomParkPreview()
+        {
+            const int span = 30, depth = 5;
+            int x = 0, z = 0;
+            for (int tx = 160; tx < GridSize - span && x == 0; tx++)
+            for (int tz = 170; tz < GridSize - depth && x == 0; tz++)
+            {
+                // The L shape crosses a chunk boundary so this image also checks per-tile meshing.
+                if (tx % ChunkRenderScheduler.Size != ChunkRenderScheduler.Size - 3) break;
+                bool fits = true;
+                for (int dx = 0; dx < span && fits; dx++)
+                for (int dz = 0; dz < depth && fits; dz++)
+                    fits = _city.GetCell(tx + dx, tz + dz).Type == CellType.Empty &&
+                        WorldTerrain.IsLand(tx + dx, tz + dz) && !WorldTerrain.IsSlope(tx + dx, tz + dz);
+                if (fits) (x, z) = (tx, tz);
+            }
+            if (x == 0) throw new InvalidOperationException("No flat custom park preview site.");
+            var road = new (int X, int Z)[span];
+            for (int i = 0; i < span; i++) road[i] = (x + i, z);
+            if (!_city.TryApplyBuild(road, CellType.Road)) throw new InvalidOperationException("Cannot build the custom park preview road.");
+
+            var result = new Vector3[3];
+            Capture(0, x + 2, BuildTool.CustomPark, new[]
+            {
+                (0, 0), (1, 0), (2, 0), (1, 0), (1, 1), (0, 1), (0, 2)
+            }, 6, 22f);
+            Capture(1, x + 10, BuildTool.CustomPark, new[]
+            {
+                (0, 0), (7, 0)
+            }, 8, 44f);
+            Capture(2, x + 23, BuildTool.CustomPlaza, new[]
+            {
+                (0, 0), (2, 0), (2, 1), (0, 1), (0, 2), (2, 2)
+            }, 9, 24f);
+            SelectTool(BuildTool.Pan);
+            return result;
+
+            void Capture(int entry, int left, BuildTool tool, (int X, int Z)[] stroke, int area, float distance)
+            {
+                int bottom = z + 1;
+                Vector3 target = new Vector3((left + (entry == 1 ? 4f : 1.5f)) * CellSize,
+                    WorldTerrain.SurfaceY(left, bottom), (bottom + (entry == 1 ? .5f : 1.5f)) * CellSize);
+                _camTarget = target;
+                _camPitch = 72f;
+                _camYaw = 0f;
+                _camDistance = distance;
+                UpdateCameraTransform();
+                SelectTool(tool);
+                var model = CustomParkModel(tool);
+                int cash = _city.Money;
+                BeginGesture(Screen(stroke[0]));
+                for (int i = 1; i < stroke.Length; i++) ContinueGesture(Screen(stroke[i]));
+                EndGesture(Screen(stroke[stroke.Length - 1]));
+                if (!_parkConfirm.interactable || _parkTiles.Count != area || _city.Money != cash)
+                    throw new InvalidOperationException($"Custom park preview brush selected {_parkTiles.Count}/{area} cells.");
+                _parkConfirm.onClick.Invoke();
+                CustomPark park = _city.CustomParkAt(left, bottom);
+                if (park == null || park.Tiles.Length != area || _city.Money != cash - area * ParkCatalog.Get(model).Cost)
+                    throw new InvalidOperationException("Custom park preview confirmation did not build the selected area.");
+                float offset = CitySimulation.LegacyOffset * CellSize;
+                result[entry] = target - new Vector3(offset, 0f, offset);
+                Debug.Log($"XCITY_PARK_GESTURE_CONFIRMED {model} tiles={area}");
+
+                Vector2 Screen((int X, int Z) tile) => _cam.WorldToScreenPoint(new Vector3(
+                    (left + tile.X + .5f) * CellSize, target.y, (bottom + tile.Z + .5f) * CellSize));
+            }
         }
 
         private Vector3 BuildFarmPreview()

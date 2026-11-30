@@ -58,6 +58,9 @@ namespace XCity.Tests
             Assert.True(CitySimulation.TryRestore(saved, out CitySimulation restored));
             Assert.Equal(CitySimulation.CellIndex(x, z), restored.BuildingAnchorIndex(siteX, siteZ));
             Assert.Equal((byte)(facing + 1), restored.GetCell(x, z).SchoolFront);
+            saved.schemaVersion = 35;
+            Assert.True(CitySimulation.TryRestore(saved, out var legacy));
+            Assert.Equal(expandedSeats, CitySimulation.SchoolSeats(legacy.GetCell(x, z)));
 
             Assert.True(restored.TrySetCell(siteX, siteZ, CellType.Empty));
             Assert.Equal(CellType.Empty, restored.GetCell(siteX, siteZ).Type);

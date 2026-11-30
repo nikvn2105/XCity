@@ -127,7 +127,7 @@ namespace XCity.Tests
             FarmSoil soil = city.GetFarmSoil(_x, _z + 1);
             var options = new JsonSerializerOptions { IncludeFields = true };
             var save = JsonSerializer.Deserialize<CitySnapshot>(JsonSerializer.Serialize(city.CreateSnapshot(), options), options);
-            Assert.Equal(36, save.schemaVersion);
+            Assert.Equal(CitySimulation.CurrentSchemaVersion, save.schemaVersion);
             Assert.Equal(6, save.farmFields.Length);
             Assert.DoesNotContain(save.cells, cell => cell.Type == CellType.FarmField);
             Assert.True(CitySimulation.TryRestore(save, out CitySimulation restored));
@@ -139,6 +139,29 @@ namespace XCity.Tests
             Assert.Equal(before.Warehouse, after.Warehouse);
             save.farmFields[0].owner = -1;
             Assert.False(CitySimulation.TryRestore(save, out _));
+        }
+
+        [Fact]
+        public void FarmFieldsAndCustomParkTilesSurviveTheSameSave()
+        {
+            CitySimulation city = Create();
+            int owner = BuildFarm(city, _x, BuildingModel.RiceFarm);
+            Assert.True(city.TryAddFarmFields(owner, _x, _z + 1, _x + 1, _z + 2, _selection));
+            int parkX = _x + 9;
+            int[] park = { CitySimulation.CellIndex(parkX, _z), CitySimulation.CellIndex(parkX, _z + 1) };
+            Assert.True(city.TryBuildCustomPark(park, BuildingModel.SmallPark));
+            CitySnapshot save = city.CreateSnapshot();
+            Assert.Equal(37, save.schemaVersion);
+
+            Assert.True(CitySimulation.TryRestore(save, out CitySimulation restored));
+            Assert.Equal(owner, restored.BuildingAnchorIndex(_x + 1, _z + 2));
+            Assert.Equal(4, restored.GetFarmReport(_x, _z).Fields);
+            Assert.Equal(park, restored.CustomParkAt(parkX, _z + 1).Tiles);
+
+            save.schemaVersion = 36;
+            Assert.True(CitySimulation.TryRestore(save, out restored));
+            Assert.Equal(4, restored.GetFarmReport(_x, _z).Fields);
+            Assert.Equal(park, restored.CustomParkAt(parkX, _z + 1).Tiles);
         }
 
         [Fact]

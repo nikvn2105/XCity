@@ -213,6 +213,8 @@ namespace XCity
                     ModelOption(BuildTool.CivicService, BuildingModel.FireStation),
                     ModelOption(BuildTool.CivicService, BuildingModel.Harbor)),
                 Category(UiText.Parks, UiIcon.Park, UiTheme.Residential,
+                    new BuildOption(UiText.CustomNeighborhoodPark, BuildTool.CustomPark, BuildingModel.SmallPark),
+                    new BuildOption(UiText.CustomPlaza, BuildTool.CustomPlaza, BuildingModel.Plaza),
                     ModelOption(BuildTool.CivicService, BuildingModel.SmallPark),
                     ModelOption(BuildTool.CivicService, BuildingModel.Plaza),
                     ModelOption(BuildTool.CivicService, BuildingModel.LargePark),
@@ -419,6 +421,11 @@ namespace XCity
         private string BuildOptionStats(BuildOption option, bool isMap)
         {
             if (isMap) return "";
+            if (IsCustomParkTool(option.Tool))
+            {
+                var kind = ParkCatalog.Get(option.Model);
+                return UiText.CustomParkUnitStats(kind.Cost, kind.Upkeep) + "\n" + UiText.Radius(kind.Radius);
+            }
             if (option.Tool == BuildTool.BusRoute) return UiText.BusRouteHint;
             if (option.Tool == BuildTool.MetroRoute)
                 return UiText.MetroRouteHint + "\n" + UiText.Price(CitySimulation.MetroTunnelCost, true);
@@ -576,6 +583,7 @@ namespace XCity
 
         private void SelectTool(BuildTool tool)
         {
+            if (tool != _activeTool) ClearCustomParkSelection();
             CancelSchoolWingPlacement();
             CancelFarmPlacement();
             EndTerrainSelection();

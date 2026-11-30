@@ -256,7 +256,7 @@ namespace XCity
             RefreshTrafficRows();
         }
 
-        private LineRenderer CreateTrafficLine(string name, Color color, float width)
+        private LineRenderer CreateMapLine(string name, Color color, float width)
         {
             var line = new GameObject(name).AddComponent<LineRenderer>();
             line.transform.SetParent(transform, false);
@@ -271,7 +271,7 @@ namespace XCity
         {
             if (_trafficOutline == null)
             {
-                _trafficOutline = CreateTrafficLine("TrafficRoad", UiTheme.Warning, 0.2f);
+                _trafficOutline = CreateMapLine("TrafficRoad", UiTheme.Warning, 0.2f);
                 _trafficOutline.loop = true;
                 _trafficOutline.positionCount = 4;
             }
@@ -298,7 +298,7 @@ namespace XCity
         {
             if (_shownTrafficRoute == path) return;
             if (_trafficRoute == null)
-                _trafficRoute = CreateTrafficLine("TrafficRoute", UiTheme.MapTeal, 0.45f);
+                _trafficRoute = CreateMapLine("TrafficRoute", UiTheme.MapTeal, 0.45f);
             _trafficRoute.positionCount = path.Length;
             for (int i = 0; i < path.Length; i++)
                 _trafficRoute.SetPosition(i, RoutePoint(path[i]));
