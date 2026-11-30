@@ -146,7 +146,8 @@ namespace XCity
 
         private (int X, int Z) BestAvenuePartner(int x, int z, bool anyGround = false)
         {
-            if (!IsInBounds(x, z) || !RoadCatalog.IsPaired(_cells[x, z].RoadType)) return default;
+            if (!IsInBounds(x, z) || !RoadCatalog.IsPaired(_cells[x, z].RoadType) ||
+                _cells[x, z].RoadType == RoadType.Highway) return default;
             RoadType type = _cells[x, z].RoadType;
             bool Avenue(int ax, int az) => IsInBounds(ax, az) && _cells[ax, az].Type == CellType.Road &&
                 _cells[ax, az].RoadType == type && !_cells[ax, az].IsBridge && SegmentAt(ax, az) == 0 &&

@@ -34,6 +34,19 @@ namespace XCity
         {
             HideStreetPreview();
             _strokeCost = 0;
+            if (_activeRoadType == RoadType.Highway)
+            {
+                RoadSegment segment = default;
+                bool straight = CitySimulation.TryHighwayPath(GetStrokeCells(), out segment);
+                _avenueBlocked = !straight || !ShowHighwayPreview(segment);
+                if (!straight && _stroke.Count != 0)
+                {
+                    var end = _stroke[_stroke.Count - 1];
+                    ShowStreetPreview(0, end, _invalidPreviewMat, PreviewRise(end));
+                    _avenuePreviewCount = 1;
+                }
+                return;
+            }
             _avenueBlocked = !_city.GetAvenueFootprint(GetStrokeCells(), _avenueFootprint, _activeRoadType);
             foreach (var (x, z) in _avenueFootprint)
             {
@@ -116,6 +129,9 @@ namespace XCity
                 return false;
             }
 
+            if (_activeTool == BuildTool.Road && _activeRoadType == RoadType.Highway)
+                return ShowHighwayPreview(RoadCurve(_roadAnchor.Value, _curvePreviewEnd.Value), _curvePreviewPath);
+
             if (_activeTool == BuildTool.Rail)
             {
                 bool ready = _city.TryQuoteRailCurve(RoadCurve(_roadAnchor.Value, _curvePreviewEnd.Value),
@@ -164,6 +180,33 @@ namespace XCity
             return buildable && !_strokeOverBudget && !_city.IsBankrupt;
         }
 
+        private bool ShowHighwayPreview(RoadSegment segment, List<(int X, int Z)> fallback = null)
+        {
+            bool ready = _city.QuoteHighway(segment, out var geometry, out _strokeCost);
+            _strokeOverBudget = _strokeCost > _city.Money;
+            if (geometry != null)
+            {
+                int index = 0;
+                foreach (int key in geometry.Tiles.Keys)
+                {
+                    Vector2Int tile = new Vector2Int(key / GridSize, key % GridSize);
+                    ShowStreetPreview(index++, tile, ready ? _roadPreviewMat : _invalidPreviewMat, PreviewRise(tile));
+                }
+                _avenuePreviewCount = index;
+            }
+            else if (fallback != null)
+            {
+                int index = 0;
+                foreach (var (x, z) in fallback)
+                {
+                    Vector2Int tile = new Vector2Int(x, z);
+                    ShowStreetPreview(index++, tile, _invalidPreviewMat, PreviewRise(tile));
+                }
+                _avenuePreviewCount = index;
+            }
+            return ready;
+        }
+
         private void HandleRoadTap(Vector2Int cell)
         {
             if (!_roadAnchor.HasValue)
@@ -202,7 +245,8 @@ namespace XCity
                     _cityDirty = true;
                     SetRoadAnchor(cell);
                 }
-                else ShowToast(rail ? UiText.RailCurveFailed : UiText.CurveFailed, UiTheme.Danger, UiIcon.Warning);
+                else ShowToast(rail ? UiText.RailCurveFailed :
+                    _activeRoadType == RoadType.Highway ? UiText.HighwayCurveBlocked : UiText.CurveFailed, UiTheme.Danger, UiIcon.Warning);
                 RefreshHUD();
                 return;
             }
@@ -263,12 +307,12 @@ namespace XCity
             _roadGuideBuilder.Clear();
             int anchor = alongX ? cell.x : cell.y;
             // An avenue also lays the next row (z+1) or column (x+1), so it gets a second, parallel guide there.
-            int rows = UsingWideAvenueTool ? 2 : 1;
-            for (int row = 0; row < rows; row++)
+            int rows = UsingWideAvenueTool ? _activeRoadType == RoadType.Highway ? 3 : 2 : 1;
+            for (int row = rows == 3 ? -1 : 0; row < (rows == 3 ? 2 : rows); row++)
             for (int i = Mathf.Max(0, anchor - RoadGuideCells); i <= Mathf.Min(GridSize - 1, anchor + RoadGuideCells); i++)
             {
                 int x = alongX ? i : cell.x + row, z = alongX ? cell.y + row : i;
-                if (x >= GridSize || z >= GridSize) continue;
+                if ((uint)x >= GridSize || (uint)z >= GridSize) continue;
                 if (!WorldTerrain.IsLand(x, z)) continue;
                 TerrainPatch surface = WorldTerrain.GetSurface(x, z);
                 if (alongX) Strip(0f, 0.46f, 1f, 0.54f);

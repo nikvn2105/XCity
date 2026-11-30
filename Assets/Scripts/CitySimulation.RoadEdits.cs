@@ -77,7 +77,7 @@ namespace XCity
 
         private bool CanSetRoadEdit(int x, int z, int flags)
         {
-            if (!IsInBounds(x, z) || !ValidRoadEdit(x, z, flags)) return false;
+            if (!IsInBounds(x, z) || Roads.IsHighway(x, z) || !ValidRoadEdit(x, z, flags)) return false;
             int added = flags & ~Roads.GetEdit(x, z);
             if ((added & RoadEditRules.DisableBusBay) != 0 && !SupportsRoadEditOption(x, z, RoadEditRules.DisableBusBay))
                 return false;

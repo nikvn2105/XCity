@@ -432,7 +432,8 @@ namespace XCity
                 }
                 if (WaitAtBusStop(v, dt) || !TryLeaveBusBay(v)) continue;
                 bool followsCurve = TryCurvedMotion(v, out var motion);
-                float desiredSpeed = !followsCurve && v.InDir != v.OutDir ? v.Speed * 0.78f : v.Speed;
+                bool highway = _city.Roads.IsHighway(v.Cell.x, v.Cell.y);
+                float desiredSpeed = highway ? v.Speed * 1.45f : !followsCurve && v.InDir != v.OutDir ? v.Speed * 0.78f : v.Speed;
                 if (!OnAvenueDeck(v) && _city.HasCrosswalk(v.Cell.x, v.Cell.y) &&
                     (_city.Roads.OverpassCrossing(v.Cell.x, v.Cell.y) & (RoadConnections)(1 << v.InDir)) == 0)
                     desiredSpeed *= RoadEditRules.CrosswalkSpeed;
@@ -908,7 +909,7 @@ namespace XCity
                     CityCell cell = _city.GetCell(x, z);
                     if (cell.Type == CellType.Road)
                     {
-                        if (_city.Roads.GetConnections(x, z) != RoadConnections.None &&
+                        if (cell.RoadType != RoadType.Highway && _city.Roads.GetConnections(x, z) != RoadConnections.None &&
                             _city.Roads.OverpassCrossing(x, z) == RoadConnections.None)
                         {
                             int load = _city.GetPrivateTrafficLoad(x, z);
@@ -1601,6 +1602,7 @@ namespace XCity
 
         private float GridPathLength(Vehicle vehicle)
         {
+            if (TryHighwayMotion(vehicle, out _, out _, out float highwayLength)) return highwayLength;
             ComputeCurve(vehicle, out Vector3 p0, out Vector3 p1, out Vector3 p2);
             if (IsReversingBus(vehicle))
             {
@@ -1636,8 +1638,23 @@ namespace XCity
             SampleRoadVehicle(vehicle, out pos, out tangent);
         }
 
+        private bool TryHighwayMotion(Vehicle vehicle, out Vector3 position, out Vector3 tangent, out float length)
+        {
+            position = tangent = default;
+            length = 0f;
+            if (!_city.Roads.IsHighway(vehicle.Cell.x, vehicle.Cell.y) ||
+                !_city.TryHighwayMotion(vehicle.Cell.x, vehicle.Cell.y, vehicle.InDir, vehicle.OutDir, vehicle.T,
+                    vehicle.Phase >= Mathf.PI, out var point, out var forward, out float cells)) return false;
+            float x = point.X * _cellSize, z = point.Z * _cellSize;
+            position = new Vector3(x, WorldTerrain.SurfaceY(x, z, _cellSize) + .05f, z);
+            tangent = new Vector3(forward.X, 0f, forward.Z);
+            length = Mathf.Max(.1f, cells * _cellSize);
+            return true;
+        }
+
         private void SampleRoadVehicle(Vehicle vehicle, out Vector3 pos, out Vector3 tangent)
         {
+            if (TryHighwayMotion(vehicle, out pos, out tangent, out _)) return;
             if (TryCurvedMotion(vehicle, out var motion))
             {
                 motion.Evaluate(vehicle.T, 0.05f, out pos, out tangent);

@@ -234,6 +234,7 @@ namespace XCity
             private readonly int[] _localParent = new int[GridSize * GridSize];
             private readonly RoadConnections[] _exits = new RoadConnections[GridSize * GridSize];
             private readonly byte[] _capacity = new byte[GridSize * GridSize];
+            private readonly HashSet<int> _fastRoads = new HashSet<int>();
             private readonly byte[] _signalDelay = new byte[GridSize * GridSize];
             private readonly int[] _localRoads = new int[TrafficClusterSize * TrafficClusterSize];
             private readonly int[] _firstFlow = new int[GridSize * GridSize];
@@ -307,6 +308,7 @@ namespace XCity
                 _clusterByRoad.Clear();
                 _lots.Clear();
                 _loadedRoads.Clear();
+                _fastRoads.Clear();
                 _frontier.Clear();
                 _consumer = _source = _workers = _workerCount = _jobsLeft = _jobCount = _lot = _pass = _loadedRoad = 0;
                 _zoneLotCount = _zoneLotTrips = _zoneLotCommute = 0;
@@ -365,6 +367,7 @@ namespace XCity
                         _maneuvers[road] = (byte)_city.Roads.MedianManeuver(x, z);
                     }
                     bool signaled = _city.TrafficLightAnchor(x, z) >= 0;
+                    if (_city._cells[x, z].RoadType == RoadType.Highway) _fastRoads.Add(road);
                     _capacity[road] = TrafficLightRules.CapacityUnits(RoadCatalog.Capacity(_city._cells[x, z].RoadType), signaled);
                     _signalDelay[road] = signaled ? (byte)TrafficLightRules.WaitDecitiles(x, z) : (byte)0;
                     if (_city.HasCrosswalk(x, z)) _signalDelay[road] += RoadEditRules.CrosswalkDelay;
@@ -664,7 +667,7 @@ namespace XCity
 
             private int TravelCost(int road)
             {
-                int baseCost = RoadStepCost + _signalDelay[road];
+                int baseCost = (_fastRoads.Count != 0 && _fastRoads.Contains(road) ? RoadCatalog.HighwayTravelCost : RoadStepCost) + _signalDelay[road];
                 if (_pass == 0) return baseCost;
                 int excess = Math.Max(0, PercentLoad(road, _firstFlow[road]) - JammedRoadLoad);
                 return baseCost + Math.Min(30, (excess + 9) / 10);

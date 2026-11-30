@@ -441,9 +441,12 @@ namespace XCity
             RoadType.OneWay => "Đường 1 chiều",
             RoadType.Boulevard => "Đường hàng cây",
             RoadType.Pedestrian => "Phố đi bộ",
+            RoadType.Highway => "Cao tốc",
             _ => "Đường 2 làn"
         };
         public static string RoadCapacity(int capacity) => $"Sức chứa: {capacity:N0} xe/ô";
+        public const string HighwayBuildBlocked = "Cao tốc cần dải đất phẳng rộng 3 ô. Bật chế độ cong để đổi hướng.";
+        public const string HighwayCurveBlocked = "Đường cong cần đủ chỗ cho dải 3 ô và bán kính ít nhất 8 ô.";
         public const string RoadTapStart = "Chạm điểm đầu rồi điểm cuối, hoặc kéo để vẽ đường";
         public const string SampleCity = "Thành phố mẫu";
         public const string SandboxOff = "Thử nghiệm: Tắt";

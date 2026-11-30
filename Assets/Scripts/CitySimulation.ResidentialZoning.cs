@@ -24,7 +24,7 @@ namespace XCity
 
     public sealed partial class CitySimulation
     {
-        private const int ResidentialBrushSchemaVersion = 50;
+        internal const int ResidentialBrushSchemaVersion = 50;
 
         internal int PlanResidentialZone(int startX, int startZ, int endX, int endZ, Density? requestedDensity,
             List<ZonedPlot> plan, Dictionary<int, ResidentialBrushIssue> issues)
