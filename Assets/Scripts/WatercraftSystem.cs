@@ -5,7 +5,7 @@ using UnityEngine.Rendering;
 
 namespace XCity
 {
-    internal sealed class WatercraftSystem : IDisposable
+    internal sealed partial class WatercraftSystem : IDisposable
     {
         private const int MaxVessels = 10;
         private const float WaterY = BridgeProfile.WaterSurface;
@@ -13,6 +13,7 @@ namespace XCity
         private const byte PartHull = 0;
         private const byte PartWake = 1;
         private const byte PartStrobe = 2;
+        private const byte PartCargoLift = 3;
 
         private enum VesselKind
         {
@@ -20,7 +21,8 @@ namespace XCity
             Ferry,
             Tugboat,
             CoastGuard,
-            Yacht
+            Yacht,
+            SuperContainer
         }
 
         private sealed class VesselTemplate
@@ -34,6 +36,7 @@ namespace XCity
             public string DisplayName;
             public float Speed;
             public float Radius;
+            public float Length;
             public Color32 StrobeColor;
         }
 
@@ -57,12 +60,21 @@ namespace XCity
             public float Phase;
             public bool ChannelRunner;
             public VesselTemplate Template;
+            public int MarineAnchor = -1;
+            public FerryRoute Ferry;
+            public int[] FerryPath;
+            public int PathIndex, PathStep;
+            public Vector3 Dock, Approach, Offshore, Crane;
+            public int ApproachSide, Visit;
+            public bool Returning;
+            public float DockYaw;
+            public Vessel Escort;
+            public bool Managed => MarineAnchor >= 0 || Ferry != null;
         }
 
         private static readonly Color32 WakeFoam = new Color32(232, 246, 252, 255);
         private static readonly Color32 GlassDark = new Color32(36, 54, 72, 0);
         private static readonly Color32 NavGlowWhite = new Color32(246, 250, 255, 0);
-        private static readonly Color32 NavGlowRed = new Color32(255, 62, 54, 0);
         private static readonly Color32 StrobeDim = new Color32(42, 42, 48, 255);
 
         private static VesselTemplate[] _templates;
@@ -104,6 +116,7 @@ namespace XCity
             _mapBounds = new Bounds(new Vector3(span * 0.5f, 0f, span * 0.5f), new Vector3(span, 12f, span));
 
             _mesh = new Mesh { name = "CityWatercraft" };
+            _mesh.indexFormat = IndexFormat.UInt32;
             _mesh.MarkDynamic();
 
             _go = new GameObject("Watercraft");
@@ -156,9 +169,10 @@ namespace XCity
             for (int i = 0; i < _vessels.Count; i++)
             {
                 Vessel v = _vessels[i];
-                float r = v.Template.Radius;
-                var bounds = new Bounds(v.Position + Vector3.up * 0.8f, new Vector3(r * 2.2f, 2.2f, r * 2.2f));
-                if (bounds.IntersectRay(ray, out float dist) && dist < nearest)
+                Quaternion rotation = Quaternion.Euler(0f, -v.Yaw, 0f);
+                var localRay = new Ray(rotation * (ray.origin - v.Position), rotation * ray.direction);
+                var bounds = new Bounds(Vector3.up, new Vector3(v.Template.Radius + 0.3f, 3.3f, v.Template.Length));
+                if (bounds.IntersectRay(localRay, out float dist) && dist < nearest)
                 {
                     nearest = dist;
                     index = i;
@@ -198,7 +212,12 @@ namespace XCity
             }
 
             if (_waterDirty)
+            {
                 RebuildWaterGraph();
+                RefreshServiceVessels();
+            }
+            else if (_serviceFerryVersion != _city.FerryRouteVersion)
+                RefreshServiceVessels();
 
             SyncFleet();
             if (_vessels.Count == 0)
@@ -219,6 +238,7 @@ namespace XCity
 
         private void UpdateVessel(Vessel v, float dt)
         {
+            if (v.Managed) { UpdateServiceVessel(v, dt); return; }
             if (v.PauseTimer > 0f)
             {
                 v.PauseTimer -= dt;
@@ -325,19 +345,24 @@ namespace XCity
 
         private void SyncFleet()
         {
-            while (_vessels.Count > _targetCount)
+            int ambient = 0;
+            foreach (Vessel vessel in _vessels)
+                if (!vessel.Managed) ambient++;
+            for (int i = _vessels.Count - 1; i >= 0 && ambient > _targetCount; i--)
             {
-                _vessels.RemoveAt(_vessels.Count - 1);
+                if (_vessels[i].Managed) continue;
+                _vessels.RemoveAt(i);
+                ambient--;
                 _topologyDirty = true;
             }
 
-            if (_vessels.Count >= _targetCount || _targetCount == 0) return;
-
+            if (ambient >= _targetCount) return;
             EnsureTemplates();
-            while (_vessels.Count < _targetCount)
+            while (ambient < _targetCount)
             {
-                int idx = _vessels.Count;
-                VesselTemplate tpl = _templates[idx % _templates.Length];
+                int idx = ambient++;
+                VesselKind kind = idx % 3 == 0 ? VesselKind.CoastGuard : idx % 3 == 1 ? VesselKind.Tugboat : VesselKind.Yacht;
+                VesselTemplate tpl = Template(kind, idx / 3);
                 var v = new Vessel
                 {
                     Phase = (float)_rng.NextDouble() * 6.283f,
@@ -588,6 +613,9 @@ namespace XCity
                 Vector3 basePos = new Vector3(v.Position.x, WaterY + heave, v.Position.z);
                 Quaternion shipRot = Quaternion.Euler(pitch, v.Yaw, roll);
                 Quaternion wakeRot = Quaternion.Euler(0f, v.Yaw, 0f);
+                bool liftVisible = v.MarineAnchor >= 0 && v.PauseTimer > 0f && !v.Returning;
+                Vector3 liftPosition = liftVisible ? CargoLiftPosition(v) : basePos;
+                Quaternion liftRotation = Quaternion.Euler(0f, v.DockYaw, 0f);
                 float wakeScale = 0.25f + 0.78f * Mathf.Clamp01(v.CurrentSpeed / Mathf.Max(1f, tpl.Speed));
                 float wakeWidthPulse = 1f + Mathf.Sin(_time * 5.2f + v.Phase) * 0.08f;
 
@@ -601,10 +629,15 @@ namespace XCity
                     if (partId == PartWake)
                     {
                         Vector3 p = srcV[k];
-                        p.x *= wakeWidthPulse;
-                        p.z *= wakeScale;
+                        p.x *= v.CurrentSpeed < 0.1f ? 0f : wakeWidthPulse;
+                        p.z *= v.CurrentSpeed < 0.1f ? 0f : wakeScale;
                         _renderVertices[vertCursor] = new Vector3(v.Position.x, WaterY + 0.02f, v.Position.z) + wakeRot * p;
                         _renderNormals[vertCursor] = Vector3.up;
+                    }
+                    else if (partId == PartCargoLift)
+                    {
+                        _renderVertices[vertCursor] = liftVisible ? liftPosition + liftRotation * srcV[k] : basePos;
+                        _renderNormals[vertCursor] = liftRotation * srcN[k];
                     }
                     else
                     {
@@ -634,221 +667,6 @@ namespace XCity
                 if (updateColors) _mesh.colors32 = _renderColors;
                 _mesh.bounds = _mapBounds;
             }
-        }
-
-        private static void EnsureTemplates()
-        {
-            if (_templates != null) return;
-            _templates = new[]
-            {
-                BuildCargoShip(),
-                BuildFerry(),
-                BuildCoastGuard(),
-                BuildTugboat(),
-                BuildYacht()
-            };
-        }
-
-        private static VesselTemplate BuildCargoShip()
-        {
-            var b = new MeshBuilder();
-            b.SetFrame(Vector3.zero, 0);
-            var parts = new List<byte>(256);
-
-            void Mark(int start, byte part)
-            {
-                while (parts.Count < b.VertexCount) parts.Add(part);
-                for (int i = start; i < b.VertexCount; i++) parts[i] = part;
-            }
-
-            Color32 hullRed = new Color32(158, 48, 42, 255);
-            Color32 hullNavy = new Color32(42, 54, 72, 255);
-            Color32 deck = new Color32(106, 114, 120, 255);
-            Color32 bridgeWhite = new Color32(238, 240, 242, 255);
-            Color32[] crates =
-            {
-                new Color32(52, 138, 196, 255),
-                new Color32(204, 86, 42, 255),
-                new Color32(42, 134, 84, 255)
-            };
-
-            AddHullShape(b, 1.10f, 3.30f, 0.90f, 0.44f, hullRed, hullNavy, deck);
-
-            // Stacked ISO containers on forward cargo deck
-            for (int row = 0; row < 2; row++)
-            {
-                float cz = 0.05f + row * 0.96f;
-                for (int col = -1; col <= 1; col += 2)
-                {
-                    Color32 c1 = crates[(row + (col < 0 ? 0 : 1)) % crates.Length];
-                    Color32 c2 = crates[(row + 2) % crates.Length];
-                    b.AddBox(new Vector3(col * 0.24f, 0.56f, cz), new Vector3(0.42f, 0.34f, 0.86f), c1, c1);
-                    b.AddBox(new Vector3(col * 0.24f, 0.90f, cz), new Vector3(0.42f, 0.34f, 0.86f), c2, c2);
-                }
-            }
-
-            // Stern superstructure bridge + smokestack
-            Vector3 bridge = new Vector3(0f, 0.84f, -1.16f);
-            Vector3 bridgeSize = new Vector3(0.92f, 0.80f, 0.72f);
-            b.AddBox(bridge, bridgeSize, bridgeWhite, deck);
-            b.AddFacadeRect(bridge, bridgeSize, 0, -0.36f, 0.36f, 0.96f, 1.18f, GlassDark);
-            b.AddFacadeRect(bridge, bridgeSize, 2, -0.26f, 0.26f, 0.96f, 1.18f, GlassDark);
-            b.AddFacadeRect(bridge, bridgeSize, 3, -0.26f, 0.26f, 0.96f, 1.18f, GlassDark);
-            b.AddBox(new Vector3(0f, 1.38f, -1.10f), new Vector3(1.12f, 0.16f, 0.36f), bridgeWhite, bridgeWhite);
-            b.AddCylinder(new Vector3(0f, 1.24f, -1.36f), 0.13f, 0.11f, 0.44f, 6, crates[1], true, hullNavy);
-            b.AddBox(new Vector3(0f, 1.72f, -1.08f), new Vector3(0.05f, 0.54f, 0.05f), bridgeWhite, NavGlowWhite);
-            Mark(0, PartHull);
-
-            int s = b.VertexCount;
-            b.AddBox(new Vector3(0f, 2.02f, -1.08f), new Vector3(0.09f, 0.09f, 0.09f), NavGlowWhite, NavGlowWhite);
-            Mark(s, PartStrobe);
-
-            AddWakeFoam(b, parts, -1.70f, 0.48f, 2.4f, Mark);
-            return Bake(b, parts, VesselKind.CargoShip, "Tàu hàng Container", 3.6f, 2.2f, NavGlowWhite);
-        }
-
-        private static VesselTemplate BuildFerry()
-        {
-            var b = new MeshBuilder();
-            b.SetFrame(Vector3.zero, 0);
-            var parts = new List<byte>(220);
-
-            void Mark(int start, byte part)
-            {
-                while (parts.Count < b.VertexCount) parts.Add(part);
-                for (int i = start; i < b.VertexCount; i++) parts[i] = part;
-            }
-
-            Color32 hullTeal = new Color32(46, 114, 126, 255);
-            Color32 white = new Color32(242, 244, 246, 255);
-            Color32 deck = new Color32(166, 150, 122, 255);
-
-            AddHullShape(b, 1.00f, 2.75f, 0.80f, 0.40f, hullTeal, hullTeal, deck);
-
-            Vector3 lower = new Vector3(0f, 0.64f, -0.18f);
-            Vector3 lowerSize = new Vector3(0.92f, 0.48f, 2.04f);
-            b.AddBox(lower, lowerSize, white, deck);
-            b.AddFacadeRect(lower, lowerSize, 2, -0.84f, 0.84f, 0.52f, 0.78f, GlassDark);
-            b.AddFacadeRect(lower, lowerSize, 3, -0.84f, 0.84f, 0.52f, 0.78f, GlassDark);
-
-            Vector3 wheelhouse = new Vector3(0f, 1.06f, 0.22f);
-            Vector3 wheelSize = new Vector3(0.76f, 0.36f, 0.96f);
-            b.AddBox(wheelhouse, wheelSize, white, hullTeal);
-            b.AddFacadeRect(wheelhouse, wheelSize, 0, -0.32f, 0.32f, 0.96f, 1.18f, GlassDark);
-            b.AddFacadeRect(wheelhouse, wheelSize, 2, -0.34f, 0.34f, 0.96f, 1.18f, GlassDark);
-            b.AddFacadeRect(wheelhouse, wheelSize, 3, -0.34f, 0.34f, 0.96f, 1.18f, GlassDark);
-            Mark(0, PartHull);
-
-            int s = b.VertexCount;
-            b.AddBox(new Vector3(0f, 1.38f, 0.22f), new Vector3(0.08f, 0.08f, 0.08f), NavGlowWhite, NavGlowWhite);
-            Mark(s, PartStrobe);
-
-            AddWakeFoam(b, parts, -1.40f, 0.44f, 2.1f, Mark);
-            return Bake(b, parts, VesselKind.Ferry, "Phà chở khách", 4.2f, 1.8f, NavGlowWhite);
-        }
-
-        private static VesselTemplate BuildCoastGuard()
-        {
-            var b = new MeshBuilder();
-            b.SetFrame(Vector3.zero, 0);
-            var parts = new List<byte>(180);
-
-            void Mark(int start, byte part)
-            {
-                while (parts.Count < b.VertexCount) parts.Add(part);
-                for (int i = start; i < b.VertexCount; i++) parts[i] = part;
-            }
-
-            Color32 white = new Color32(242, 245, 248, 255);
-            Color32 navy = new Color32(38, 64, 102, 255);
-            Color32 rescueOrange = new Color32(236, 98, 36, 255);
-
-            AddHullShape(b, 0.74f, 1.65f, 0.65f, 0.34f, navy, white, new Color32(158, 166, 174, 255));
-            b.AddBox(new Vector3(0f, 0.24f, 0.46f), new Vector3(0.76f, 0.14f, 0.56f), rescueOrange, rescueOrange);
-
-            Vector3 cabin = new Vector3(0f, 0.54f, -0.18f);
-            Vector3 cabinSize = new Vector3(0.56f, 0.40f, 0.84f);
-            b.AddBox(cabin, cabinSize, white, navy);
-            b.AddFacadeRect(cabin, cabinSize, 0, -0.22f, 0.22f, 0.44f, 0.66f, GlassDark);
-            b.AddFacadeRect(cabin, cabinSize, 2, -0.30f, 0.30f, 0.44f, 0.66f, GlassDark);
-            b.AddFacadeRect(cabin, cabinSize, 3, -0.30f, 0.30f, 0.44f, 0.66f, GlassDark);
-            b.AddBox(new Vector3(0f, 0.92f, -0.32f), new Vector3(0.05f, 0.36f, 0.05f), white, white);
-            Mark(0, PartHull);
-
-            int s = b.VertexCount;
-            b.AddBox(new Vector3(0f, 1.12f, -0.32f), new Vector3(0.09f, 0.09f, 0.09f), new Color32(46, 138, 255, 0), new Color32(46, 138, 255, 0));
-            Mark(s, PartStrobe);
-
-            AddWakeFoam(b, parts, -0.88f, 0.34f, 1.8f, Mark);
-            return Bake(b, parts, VesselKind.CoastGuard, "Tàu tuần duyên", 5.4f, 1.2f, new Color32(46, 138, 255, 0));
-        }
-
-        private static VesselTemplate BuildTugboat()
-        {
-            var b = new MeshBuilder();
-            b.SetFrame(Vector3.zero, 0);
-            var parts = new List<byte>(160);
-
-            void Mark(int start, byte part)
-            {
-                while (parts.Count < b.VertexCount) parts.Add(part);
-                for (int i = start; i < b.VertexCount; i++) parts[i] = part;
-            }
-
-            Color32 tugRed = new Color32(192, 54, 44, 255);
-            Color32 charcoal = new Color32(42, 46, 54, 255);
-            Color32 cabinYellow = new Color32(236, 184, 54, 255);
-
-            AddHullShape(b, 0.80f, 1.40f, 0.56f, 0.34f, tugRed, charcoal, new Color32(118, 112, 98, 255));
-            Vector3 cabin = new Vector3(0f, 0.58f, 0.06f);
-            Vector3 cabinSize = new Vector3(0.56f, 0.46f, 0.66f);
-            b.AddBox(cabin, cabinSize, cabinYellow, charcoal);
-            b.AddFacadeRect(cabin, cabinSize, 0, -0.22f, 0.22f, 0.50f, 0.74f, GlassDark);
-            b.AddFacadeRect(cabin, cabinSize, 2, -0.22f, 0.22f, 0.50f, 0.74f, GlassDark);
-            b.AddFacadeRect(cabin, cabinSize, 3, -0.22f, 0.22f, 0.50f, 0.74f, GlassDark);
-            b.AddCylinder(new Vector3(-0.14f, 0.78f, -0.34f), 0.06f, 0.05f, 0.34f, 6, charcoal, true, tugRed);
-            b.AddCylinder(new Vector3(0.14f, 0.78f, -0.34f), 0.06f, 0.05f, 0.34f, 6, charcoal, true, tugRed);
-            Mark(0, PartHull);
-
-            int s = b.VertexCount;
-            b.AddBox(new Vector3(0f, 1.02f, 0.06f), new Vector3(0.08f, 0.07f, 0.08f), new Color32(255, 182, 42, 0), new Color32(255, 182, 42, 0));
-            Mark(s, PartStrobe);
-
-            AddWakeFoam(b, parts, -0.74f, 0.36f, 1.5f, Mark);
-            return Bake(b, parts, VesselKind.Tugboat, "Tàu kéo cảng", 3.8f, 1.1f, new Color32(255, 182, 42, 0));
-        }
-
-        private static VesselTemplate BuildYacht()
-        {
-            var b = new MeshBuilder();
-            b.SetFrame(Vector3.zero, 0);
-            var parts = new List<byte>(140);
-
-            void Mark(int start, byte part)
-            {
-                while (parts.Count < b.VertexCount) parts.Add(part);
-                for (int i = start; i < b.VertexCount; i++) parts[i] = part;
-            }
-
-            Color32 white = new Color32(246, 248, 250, 255);
-            Color32 stripe = new Color32(48, 108, 168, 255);
-            Color32 teak = new Color32(174, 146, 104, 255);
-
-            AddHullShape(b, 0.66f, 1.38f, 0.58f, 0.28f, stripe, white, teak);
-            Vector3 salon = new Vector3(0f, 0.44f, -0.14f);
-            Vector3 salonSize = new Vector3(0.50f, 0.30f, 0.78f);
-            b.AddBox(salon, salonSize, white, white);
-            b.AddFacadeRect(salon, salonSize, 0, -0.20f, 0.20f, 0.36f, 0.54f, GlassDark);
-            b.AddFacadeRect(salon, salonSize, 2, -0.28f, 0.28f, 0.36f, 0.54f, GlassDark);
-            b.AddFacadeRect(salon, salonSize, 3, -0.28f, 0.28f, 0.36f, 0.54f, GlassDark);
-            Mark(0, PartHull);
-
-            int s = b.VertexCount;
-            b.AddBox(new Vector3(0f, 0.68f, -0.22f), new Vector3(0.07f, 0.06f, 0.07f), NavGlowRed, NavGlowRed);
-            Mark(s, PartStrobe);
-
-            AddWakeFoam(b, parts, -0.72f, 0.30f, 1.6f, Mark);
-            return Bake(b, parts, VesselKind.Yacht, "Du thuyền", 4.8f, 1.0f, NavGlowRed);
         }
 
         private static void AddHullShape(MeshBuilder b, float width, float sternLen, float bowLen, float freeboard,

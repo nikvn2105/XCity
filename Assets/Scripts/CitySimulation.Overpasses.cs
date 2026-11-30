@@ -7,7 +7,7 @@ namespace XCity
 
     public sealed partial class CitySimulation
     {
-        private const int OverpassSchemaVersion = 40;
+        private const int OverpassSchemaVersion = 41;
         internal const int OverpassLength = 10;
         internal const int OverpassTileCost = 220;
         internal const float OverpassRise = 3.4f;

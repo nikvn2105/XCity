@@ -341,6 +341,11 @@ namespace XCity
                             AppendFarmBuilding(meshBuilder, x, z, startX, startZ, cell, full);
                             continue;
                         }
+                        if (CitySimulation.IsMarinePort(cell.Model))
+                        {
+                            AppendMarinePort(meshBuilder, x, z, startX, startZ, cell, full);
+                            continue;
+                        }
                         if (cell.Type == CellType.School)
                         {
                             AppendSchool(meshBuilder, x, z, cell, startX, startZ, full);
@@ -553,6 +558,11 @@ namespace XCity
                     if (cell.IsPlannedZone && cell.Level == 0)
                         AppendPlannedPlot(_farBuilder, x, z, cell, originX, originZ, false);
                     if (cell.Level <= 0) continue;
+                    if (CitySimulation.IsMarinePort(cell.Model))
+                    {
+                        AppendMarinePort(_farBuilder, x, z, originX, originZ, cell, false);
+                        continue;
+                    }
                     if (cell.Type == CellType.School)
                     {
                         AppendSchool(_farBuilder, x, z, cell, originX, originZ, false);
@@ -636,6 +646,14 @@ namespace XCity
             var center = new Vector3((x - originX + .5f) * _cellSize, 0f, (z - originZ + .5f) * _cellSize);
             BuildingMeshFactory.BuildFarmField(mesh, WorldTerrain.GetSurface(x, z), center, _cellSize,
                 _city.GetFarmSoil(x, z), model == BuildingModel.RiceFarm, detail, (field.LotAnchor & 1) == 0);
+        }
+
+        private void AppendMarinePort(MeshBuilder mesh, int x, int z, int originX, int originZ, CityCell cell, bool detail)
+        {
+            BuildingLot lot = _city.GetBuildingLot(x, z);
+            Vector3 center = LotCenter(lot, originX, originZ);
+            AddLotFoundation(mesh, lot, center);
+            BuildingMeshFactory.BuildMarinePort(mesh, cell.Model, center, lot.QuarterTurns, _cellSize, detail);
         }
 
         private void AppendFarmBuilding(MeshBuilder mesh, int x, int z, int originX, int originZ, CityCell cell, bool detail)

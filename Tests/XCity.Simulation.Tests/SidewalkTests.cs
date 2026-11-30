@@ -131,6 +131,9 @@ namespace XCity.Tests
             CitySnapshot save = city.CreateSnapshot();
             Assert.Equal(CitySimulation.CurrentSchemaVersion, save.schemaVersion);
             Assert.True(CitySimulation.TryRestore(save, out CitySimulation restored));
+            save.schemaVersion = 39;
+            Assert.True(CitySimulation.TryRestore(save, out CitySimulation legacySidewalk));
+            Assert.Equal(CellType.Sidewalk, legacySidewalk.GetCell(x + 2, z + 2).Type);
             Assert.Equal(CellType.Sidewalk, restored.GetCell(x + 2, z + 2).Type);
             Assert.Equal(CitySimulation.CellIndex(x + 2, z + 1), restored.BuildingAccessRoad(x + 2, z + 3));
             Assert.True(restored.TrySetCell(x + 2, z + 2, CellType.Empty));

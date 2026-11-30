@@ -251,7 +251,7 @@ namespace XCity
         }
 
         private bool IsHarborBerth(int x, int z) =>
-            FacesHarborBerth(x - 1, z, x, z) || FacesHarborBerth(x + 1, z, x, z) ||
+            IsPortBerth(x, z) || FacesHarborBerth(x - 1, z, x, z) || FacesHarborBerth(x + 1, z, x, z) ||
             FacesHarborBerth(x, z - 1, x, z) || FacesHarborBerth(x, z + 1, x, z);
 
         private bool FacesHarborBerth(int harborX, int harborZ, int x, int z) =>
