@@ -480,6 +480,7 @@ namespace XCity
                 int component = _city._cellComponent[lot];
                 if (component == 0) return -1;
                 CityCell cell = _city._cells[x, z];
+                if (IsFarm(cell.Model)) return _city.FarmRoad(lot, component);
                 if (cell.HasBuildingLot) return _city.BuildingAccessRoad(x, z, IsZoneLot(cell) ? component : 0);
                 RoadConnections access = _city.Roads.GetAccess(x, z);
                 for (int direction = 0; direction < 4; direction++)

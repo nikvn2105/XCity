@@ -307,6 +307,11 @@ namespace XCity
                         _waitingRendered[x, z] = false;
                         continue;
                     }
+                    if (cell.Type == CellType.FarmField)
+                    {
+                        AppendFarmField(meshBuilder, x, z, cell, startX, startZ, full);
+                        continue;
+                    }
                     if (cell.IsBuildingPart) continue;
                     if (cell.IsPlannedZone && cell.Level == 0)
                     {
@@ -317,6 +322,11 @@ namespace XCity
                     if (cell.Level > 0)
                     {
                         _waitingRendered[x, z] = false;
+                        if (CitySimulation.IsFarm(cell.Model) || cell.Model == BuildingModel.FarmWarehouse)
+                        {
+                            AppendFarmBuilding(meshBuilder, x, z, startX, startZ, cell, full);
+                            continue;
+                        }
                         if (cell.Type == CellType.School)
                         {
                             AppendSchool(meshBuilder, x, z, cell, startX, startZ, full);
@@ -516,6 +526,16 @@ namespace XCity
                 {
                     CityCell cell = _city.GetCell(x, z);
                     if (AppendCustomParkTile(_farBuilder, cell, x, z, originX, originZ, false)) continue;
+                    if (cell.Type == CellType.FarmField)
+                    {
+                        AppendFarmField(_farBuilder, x, z, cell, originX, originZ, false);
+                        continue;
+                    }
+                    if (CitySimulation.IsFarm(cell.Model) || cell.Model == BuildingModel.FarmWarehouse)
+                    {
+                        AppendFarmBuilding(_farBuilder, x, z, originX, originZ, cell, false);
+                        continue;
+                    }
                     if (cell.IsPlannedZone && cell.Level == 0)
                         AppendPlannedPlot(_farBuilder, x, z, cell, originX, originZ, false);
                     if (cell.Level <= 0) continue;
@@ -593,6 +613,23 @@ namespace XCity
             var center = LotCenter(lot, originX, originZ);
             if (cell.HasBuildingLot) AddLotFoundation(mesh, lot, center);
             BuildingMeshFactory.BuildPlannedPlot(mesh, cell, PickQuarterTurns(_city, x, z), center, lot.Width * _cellSize, detail);
+        }
+
+        private void AppendFarmField(MeshBuilder mesh, int x, int z, CityCell field, int originX, int originZ, bool detail)
+        {
+            int ownerX = field.LotAnchor / CitySimulation.GridSize, ownerZ = field.LotAnchor % CitySimulation.GridSize;
+            BuildingModel model = _city.GetCell(ownerX, ownerZ).Model;
+            var center = new Vector3((x - originX + .5f) * _cellSize, 0f, (z - originZ + .5f) * _cellSize);
+            BuildingMeshFactory.BuildFarmField(mesh, WorldTerrain.GetSurface(x, z), center, _cellSize,
+                _city.GetFarmSoil(x, z), model == BuildingModel.RiceFarm, detail, (field.LotAnchor & 1) == 0);
+        }
+
+        private void AppendFarmBuilding(MeshBuilder mesh, int x, int z, int originX, int originZ, CityCell cell, bool detail)
+        {
+            BuildingLot lot = _city.GetBuildingLot(x, z);
+            Vector3 center = LotCenter(lot, originX, originZ);
+            AddLotFoundation(mesh, lot, center);
+            BuildingMeshFactory.BuildFarmBuilding(mesh, cell.Model, center, PickQuarterTurns(_city, x, z), detail);
         }
 
         private void AppendSchool(MeshBuilder mesh, int x, int z, CityCell cell, int originX, int originZ, bool detail)

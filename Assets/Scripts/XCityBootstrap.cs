@@ -99,6 +99,7 @@ namespace XCity
             new Dictionary<Vector2Int, RoadConnections>(PreviewPoolCapacity);
         private readonly HashSet<Vector2Int> _strokeCells = new HashSet<Vector2Int>(PreviewPoolCapacity);
         private readonly List<MeshRenderer> _roadMarkers = new List<MeshRenderer>(PreviewPoolCapacity);
+        private readonly HashSet<int> _quotedFarmTiles = new HashSet<int>(PreviewPoolCapacity);
         private readonly HashSet<int> _quotedBridges = new HashSet<int>(PreviewPoolCapacity);
         private Material _roadPreviewMat;
         private Material _invalidPreviewMat;
@@ -625,7 +626,12 @@ namespace XCity
             _gestureStart = position;
             _panMoved = false;
             _lastPointerPos = position;
-            if (IsCustomParkTool(_activeTool))
+            if (_farmOwner.HasValue)
+            {
+                _farmStart = _farmEnd = TryGetCell(position, out var field, allowWater: true) ? field : (Vector2Int?)null;
+                RefreshFarmPreview();
+            }
+            else if (IsCustomParkTool(_activeTool))
             {
                 _lastParkTile = null;
                 SampleCustomPark(position);
@@ -656,7 +662,8 @@ namespace XCity
                 return;
             }
 
-            if (IsCustomParkTool(_activeTool)) SampleCustomPark(position);
+            if (_farmOwner.HasValue) SampleFarmField(position);
+            else if (IsCustomParkTool(_activeTool)) SampleCustomPark(position);
             else if (_activeTool == BuildTool.District) SampleDistrictStroke(position);
             else if (UsingCurveRoadTool) UpdateCurvePreview(position);
             else if (IsRailRouteTool || _activeTool is BuildTool.Pan or BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.TrafficLight or BuildTool.RoadEdit)
@@ -689,6 +696,12 @@ namespace XCity
 
         private void EndGesture(Vector2 position)
         {
+            if (_farmOwner.HasValue)
+            {
+                if (_isDragging && !IsPointerOverUI(position)) SampleFarmField(position);
+                CancelGesture();
+                return;
+            }
             if (IsCustomParkTool(_activeTool))
             {
                 if (_isDragging && !IsPointerOverUI(position)) SampleCustomPark(position);
@@ -789,6 +802,8 @@ namespace XCity
                                 ActiveFootprint, out _, out _);
                             ShowToast(UiText.BuildingLotIssue(issue), UiTheme.Warning, UiIcon.Info);
                         }
+                        else if (CitySimulation.IsFarm(_activeBuildingModel))
+                            ShowToast(UiText.BuildingLotIssue(_city.QuoteFarmHouse(cell.x, cell.y, _activeBuildingModel)), UiTheme.Warning, UiIcon.Info);
                         else if (IsSteepLot(cell))
                             _slopeWarningUntil = Time.unscaledTime + ShoreWarningDuration;
                         else if (_activeBuildingModel == BuildingModel.BusStop && _city.Money >= CitySimulation.BusStopCost)
@@ -844,6 +859,7 @@ namespace XCity
             _strokeRoadExits.Clear();
             _plannedTerraform.Clear();
             _quotedBridges.Clear();
+            _quotedFarmTiles.Clear();
             _strokeCost = 0;
             _strokeOverBudget = false;
             _strokeCostLabel.gameObject.SetActive(false);
@@ -880,6 +896,7 @@ namespace XCity
                 {
                     CityCell cell = _city.GetCell(x, z);
                     int anchor = _city.BuildingAnchorIndex(x, z);
+                    if (cell.Type == CellType.FarmField) continue;
                     CityCell building = cell.IsBuildingPart ? _city.GetCell(anchor / GridSize, anchor % GridSize) : cell;
                     float height = building.Height;
                     if (height <= 0f) continue;
@@ -907,6 +924,7 @@ namespace XCity
             if (closest <= surfaceDistance && !float.IsPositiveInfinity(closest)) return true;
             point = surface;
             if (!hitSurface) return false;
+            if (_city.GetCell(point.x, point.y).Type == CellType.FarmField) return true;
             int owner = _city.BuildingAnchorIndex(point.x, point.y);
             point = new Vector2Int(owner / GridSize, owner % GridSize);
             return WorldTerrain.IsLand(point.x, point.y) || _city.DistrictAt(point.x, point.y) != 0 ||
@@ -1221,6 +1239,13 @@ namespace XCity
                 {
                     int x = bridge / GridSize, z = bridge % GridSize;
                     CityCell school = _city.GetCell(x, z);
+                    if (CitySimulation.IsFarm(school.Model))
+                    {
+                        cost = _city.QuoteFarmDemolition(bridge, CitySimulation.CellIndex(cell.x, cell.y), _strokeBudget, _quotedFarmTiles);
+                        _strokeCost += cost;
+                        _strokeBudget -= cost;
+                        return _bulldozePreviewMat;
+                    }
                     if (school.HasSchoolWing)
                     {
                         if (_quotedBridges.Contains(bridge)) return _bulldozePreviewMat;
@@ -1316,6 +1341,7 @@ namespace XCity
             _strokeOverBudget = false;
             _plannedTerraform.Clear();
             _quotedBridges.Clear();
+            _quotedFarmTiles.Clear();
             for (int i = 0; i < _stroke.Count; i++)
                 _roadMarkers[i].sharedMaterial = QuoteStrokeMarker(_stroke[i]);
             if (_activeTool == BuildTool.Road && _strokeOverBudget)
@@ -1625,7 +1651,7 @@ namespace XCity
             if (!_inspectedCell.HasValue)
             {
                 if (_inspectionOutline != null) _inspectionOutline.enabled = false;
-                return "Chạm vào ô để xem trạng thái";
+                return _overlays.Mode == CityOverlayMode.FarmSoil ? UiText.FarmSoilLegend : "Chạm vào ô để xem trạng thái";
             }
 
             Vector2Int point = _inspectedCell.Value;
@@ -1713,6 +1739,18 @@ namespace XCity
             if (park != null)
                 return UiText.CustomParkName(park.Model) + " · " + UiText.CustomParkArea(park.Tiles.Length) +
                     " · " + UiText.Upkeep(park.Upkeep) + " · " + UiText.Radius(ParkCatalog.Get(park.Model).Radius);
+            if ((_overlays.Mode == CityOverlayMode.FarmSoil || _city.GetCell(_inspectedCell.Value.x, _inspectedCell.Value.y).Type == CellType.FarmField) &&
+                WorldTerrain.IsLand(_inspectedCell.Value.x, _inspectedCell.Value.y))
+                label += " · " + UiText.FarmSoilName(_city.GetFarmSoil(_inspectedCell.Value.x, _inspectedCell.Value.y));
+            if (CitySimulation.IsFarm(cell.Model))
+            {
+                FarmReport farm = _city.GetFarmReport(point.x, point.y);
+                label += " · " + UiText.FarmArea(farm.Fields) + " · " + UiText.FarmProduction(farm);
+                if (farm.Warehouse < 0) label += " · " + UiText.FarmNoWarehouse;
+                else if (farm.Delivered < farm.Produced) label += " · " + UiText.FarmWarehouseFull;
+            }
+            else if (cell.Model == BuildingModel.FarmWarehouse)
+                label += " · " + UiText.FarmWarehouseUsage(_city.GetFarmWarehouseUsage(anchor));
             if (type == CellType.Residential && cell.Level > 0)
                 label += $" · Cấp {cell.Level} · {BuildingCatalog.Residents(cell)} dân · {UiText.Happiness} {_city.GetHappiness(point.x, point.y)}%" +
                     $" · Dịch vụ: {DescribeCoverage(_city.GetCoverage(point.x, point.y))}" +

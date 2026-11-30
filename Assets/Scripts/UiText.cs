@@ -95,6 +95,9 @@ namespace XCity
             LotIssue.Funds => "Thiếu ngân sách",
             LotIssue.Unavailable => "Chưa thể xây công trình",
             LotIssue.Adjacent => "Chọn ô trống sát một cạnh của trường",
+            LotIssue.Disconnected => "Ruộng phải liền cạnh với trại hoặc ruộng hiện có",
+            LotIssue.FarmLimit => $"Mỗi trại quản lý tối đa {CitySimulation.MaxFarmFields} ô ruộng",
+            LotIssue.NoFarmFields => "Chọn thêm ô đất trống",
             LotIssue.Frontage => "Chừa lối vào ở mặt tiền của trường",
             _ => ""
         };
@@ -536,6 +539,30 @@ namespace XCity
         public const string MetroStation = "Ga metro";
         public const string RailTrack = "Đường ray";
         public const string DoubleRailTrack = "Đường ray đôi";
+        internal const string Agriculture = "Nông nghiệp";
+        internal const string FarmSoils = "Đất nông nghiệp";
+        internal const string FarmSoilLegend = "Xanh: phù sa · Vàng: đất thịt · Nâu: đất bạc màu";
+        internal const string FarmExpand = "Mở rộng ruộng";
+        internal const string FarmSelect = "Chạm hoặc kéo để chọn đất liền cạnh với trại hay ruộng";
+        internal const string FarmConfirm = "Thêm ruộng";
+        internal const string FarmWarehouseFull = "Các kho có thể tới đã hết công suất";
+        internal const string FarmNoWarehouse = "Chưa nối đường tới kho nông sản";
+        internal const string FarmIncome = "Thu nông sản";
+        internal static string FarmArea(int count) => $"Ruộng {count}/{CitySimulation.MaxFarmFields} ô";
+        internal static string FarmQuote(int count) => $"+{count} ô · ${count * CitySimulation.FarmFieldCost:N0}";
+        internal static string FarmProduction(FarmReport report) =>
+            $"Thu hoạch {report.Produced}/{report.Potential} · Giao kho {report.Delivered} · {report.Jobs} việc làm · ${report.Income:N0}/lượt";
+        internal static string FarmWarehouseUsage(int used) => $"Nhận {used}/{CitySimulation.FarmWarehouseCapacity} đơn vị/lượt";
+        internal static string FarmSoilName(FarmSoil soil) => soil switch
+        {
+            FarmSoil.Alluvial => "Đất phù sa",
+            FarmSoil.Loam => "Đất thịt",
+            FarmSoil.Poor => "Đất bạc màu",
+            _ => ""
+        };
+        public const string RiceFarm = "Trang trại lúa";
+        public const string VegetableFarm = "Trang trại rau";
+        public const string FarmWarehouse = "Kho nông sản";
         public const string RailStation = "Ga tàu hỏa";
         public const string PassengerTrain = "Tuyến tàu khách";
         public const string FreightTrain = "Tuyến tàu hàng";

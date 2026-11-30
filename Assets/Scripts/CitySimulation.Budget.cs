@@ -23,14 +23,14 @@ namespace XCity
     {
         public int ResidentialTax, CommercialTax, IndustrialTax;
         public int Roads, Power, Education, Health, Police, Fire, Garbage, Other, Admin, Loan;
-        public int BusFares, BusOperations, CargoExportIncome;
+        public int BusFares, BusOperations, CargoExportIncome, FarmIncome;
         public int MetroFares, MetroOperations;
         public int RailFares, RailOperations;
         /// <summary>Recycling fees. TaxIncentiveLoss is informational: tax not collected because of incentives.</summary>
         public int Policies, TaxIncentiveLoss;
 
         public int TaxIncome => ResidentialTax + CommercialTax + IndustrialTax;
-        public int Income => TaxIncome + BusFares + MetroFares + RailFares + CargoExportIncome;
+        public int Income => TaxIncome + BusFares + MetroFares + RailFares + CargoExportIncome + FarmIncome;
         public int Spending => Roads + Power + Education + Health + Police + Fire + Garbage + Other + Admin + Loan +
             BusOperations + MetroOperations + RailOperations + Policies;
     }

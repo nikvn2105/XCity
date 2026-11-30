@@ -46,6 +46,7 @@ namespace XCity
 
             Vector3 schools = BuildSchoolPreview();
             Vector3[] parks = BuildCustomParkPreview();
+            Vector3 farms = BuildFarmPreview();
             var shots = new (string Name, Vector3 Target, float Distance, float Pitch, float Yaw)[]
             {
                 ("catalog", new Vector3(38f, 0f, 34f), 29f, 48f, 180f),
@@ -71,7 +72,9 @@ namespace XCity
                 ("school-wing", schools + new Vector3(27f, 0f, -3f), 32f, 40f, 155f),
                 ("custom-park-l", parks[0], 21f, 68f, 26f),
                 ("custom-park-strip", parks[1], 29f, 67f, 0f),
-                ("custom-plaza", parks[2], 23f, 68f, 28f)
+                ("custom-plaza", parks[2], 23f, 68f, 28f),
+                ("farm-district", farms, 62f, 50f, 180f),
+                ("farm-tractor", farms + new Vector3(-16f, .5f, 7.5f), 15f, 29f, 150f)
             };
 
             const int width = 1280;
@@ -245,6 +248,38 @@ namespace XCity
                 Vector2 Screen((int X, int Z) tile) => _cam.WorldToScreenPoint(new Vector3(
                     (left + tile.X + .5f) * CellSize, target.y, (bottom + tile.Z + .5f) * CellSize));
             }
+        }
+
+        private Vector3 BuildFarmPreview()
+        {
+            const int width = 14, depth = 7;
+            for (int x = 150; x <= GridSize - width; x++)
+            for (int z = 180; z <= GridSize - depth; z++)
+            {
+                bool fits = true;
+                for (int dx = 0; dx < width && fits; dx++)
+                for (int dz = 0; dz < depth && fits; dz++)
+                    fits = _city.GetCell(x + dx, z + dz).Type == CellType.Empty &&
+                        WorldTerrain.IsLand(x + dx, z + dz) && !WorldTerrain.IsSlope(x + dx, z + dz);
+                if (!fits) continue;
+
+                var road = new (int X, int Z)[width];
+                for (int i = 0; i < width; i++) road[i] = (x + i, z + 5);
+                var fields = new System.Collections.Generic.List<int>(CitySimulation.MaxFarmFields);
+                int riceX = x + 2, vegetableX = x + 7, warehouseX = x + 11, farmZ = z + 4;
+                if (!_city.TryBuildRoad(road, RoadType.Street) ||
+                    !_city.TrySetCell(riceX, farmZ, CellType.CivicService, BuildingModel.RiceFarm) ||
+                    !_city.TrySetCell(vegetableX, farmZ, CellType.CivicService, BuildingModel.VegetableFarm) ||
+                    !_city.TrySetCell(warehouseX, farmZ, CellType.CivicService, BuildingModel.FarmWarehouse) ||
+                    !_city.TryAddFarmFields(CitySimulation.CellIndex(riceX, farmZ), x + 1, z, x + 4, z + 3, fields) ||
+                    !_city.TryAddFarmFields(CitySimulation.CellIndex(vegetableX, farmZ), x + 6, z, x + 9, z + 3, fields))
+                    throw new InvalidOperationException("Cannot build the farm preview.");
+
+                int legacy = CitySimulation.LegacyOffset;
+                return new Vector3((x + 6.8f - legacy) * CellSize, WorldTerrain.SurfaceY(x, z),
+                    (z + 2.9f - legacy) * CellSize);
+            }
+            throw new InvalidOperationException("No flat farm preview site.");
         }
 
         private Vector3 FactoryRoofPreviewTarget()

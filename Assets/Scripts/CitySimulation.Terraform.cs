@@ -53,7 +53,12 @@ namespace XCity
                     if (WorldTerrain.SurfaceAfterEdit(nx, nz, changedIndex, target, planned).Rise > 0f) return false;
                     continue;
                 }
-                if (cell.IsBuildingPart || cell.HasBuildingLot || cell.HasSchoolWing)
+                if (cell.Type == CellType.FarmField)
+                {
+                    if (!CanSupportLot(WorldTerrain.SurfaceAfterEdit(nx, nz, changedIndex, target, planned).Rise))
+                        return false;
+                }
+                else if (cell.IsBuildingPart || cell.HasBuildingLot || cell.HasSchoolWing)
                 {
                     checkedLots ??= new HashSet<int>();
                     int anchor = BuildingAnchorIndex(nx, nz);

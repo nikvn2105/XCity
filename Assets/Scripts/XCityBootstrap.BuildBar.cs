@@ -100,6 +100,7 @@ namespace XCity
                 case CityOverlayMode.Education: return UiIcon.School;
                 case CityOverlayMode.Environment: return UiIcon.Park;
                 case CityOverlayMode.Happiness: return UiIcon.Smile;
+                case CityOverlayMode.FarmSoil: return UiIcon.Park;
                 case CityOverlayMode.LandValue: return UiIcon.Map;
                 case CityOverlayMode.Garbage: return UiIcon.Recycling;
                 case CityOverlayMode.Water: return UiIcon.Water;
@@ -194,6 +195,10 @@ namespace XCity
                     ModelOption(BuildTool.Industrial, BuildingModel.Factory),
                     new BuildOption(UiText.GrowableZone, BuildTool.Industrial),
                     new BuildOption(UiText.DeepZoning, BuildTool.Industrial, deepZoning: true)),
+                Category(UiText.Agriculture, UiIcon.Park, UiTheme.Residential,
+                    ModelOption(BuildTool.CivicService, BuildingModel.RiceFarm),
+                    ModelOption(BuildTool.CivicService, BuildingModel.VegetableFarm),
+                    ModelOption(BuildTool.CivicService, BuildingModel.FarmWarehouse)),
                 Category(UiText.Education, UiIcon.School, UiTheme.Education,
                     ModelOption(BuildTool.School, BuildingModel.Preschool),
                     ModelOption(BuildTool.School, BuildingModel.PrimarySchool),
@@ -256,6 +261,7 @@ namespace XCity
                     new BuildOption(UiText.LandValue, BuildTool.Pan, overlay: CityOverlayMode.LandValue),
                     new BuildOption(UiText.Environment, BuildTool.Pan, overlay: CityOverlayMode.Environment),
                     new BuildOption(UiText.District, BuildTool.Pan, overlay: CityOverlayMode.District),
+                    new BuildOption(UiText.FarmSoils, BuildTool.Pan, overlay: CityOverlayMode.FarmSoil),
                     new BuildOption(UiText.WorldMap, BuildTool.Pan, worldMap: true),
                     new BuildOption(UiText.OverlayOff, BuildTool.Pan)
                 }),
@@ -565,7 +571,7 @@ namespace XCity
                 _railOverview = true;
                 SelectTool(BuildTool.Pan);
             }
-            if (mode == CityOverlayMode.Traffic && _overlays.Mode != mode && _activeTool != BuildTool.Pan)
+            if (mode is CityOverlayMode.Traffic or CityOverlayMode.FarmSoil && _overlays.Mode != mode && _activeTool != BuildTool.Pan)
                 SelectTool(BuildTool.Pan);
             _overlays.SetMode(mode);
             _cityRenderer?.SetMapOverlay(mode);
@@ -579,6 +585,7 @@ namespace XCity
         {
             if (tool != _activeTool) ClearCustomParkSelection();
             CancelSchoolWingPlacement();
+            CancelFarmPlacement();
             EndTerrainSelection();
             CancelGesture();
             CloseDistrictTool();

@@ -517,7 +517,7 @@ namespace XCity
                         {
                             Color32 color = GetFarTileColor(cell, x, z);
                             AddSlopedGround(target, surface, color);
-                            if (cell.Type != CellType.Empty)
+                            if (cell.Type is not (CellType.Empty or CellType.FarmField))
                                 AddLotFoundation(target, surface, color, color);
                         }
                     }
@@ -586,7 +586,7 @@ namespace XCity
                         continue;
                     }
 
-                    bool naturalHeight = cell.Type == CellType.Empty || HasCustomParkSurface(cell, x, z);
+                    bool naturalHeight = cell.Type is CellType.Empty or CellType.FarmField || HasCustomParkSurface(cell, x, z);
                     float tileY = elevation + (naturalHeight ? 0.007f : BuildingBase);
                     Color32 tileColor = GetFarTileColor(cell, x, z);
                     uint colorKey = ((uint)tileColor.r << 16) | ((uint)tileColor.g << 8) | tileColor.b;
@@ -1578,6 +1578,7 @@ namespace XCity
             if (surface.IsSlope) AddSlopedGround(_surface, surface, ground);
             else Rect(_surface, -half, -half, half, half, 0.007f, ground);
 
+            if (type == CellType.FarmField) return; // Crop mesh follows the natural ground.
             if (type != CellType.Empty)
             {
                 // The building chunk supplies the turf or paving for a custom park.

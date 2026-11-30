@@ -20,7 +20,8 @@ namespace XCity
         PollutedWater,
         Traffic,
         District,
-        PublicTransit
+        PublicTransit,
+        FarmSoil
     }
 
     internal sealed class CityOverlaySystem : IDisposable
@@ -106,6 +107,7 @@ namespace XCity
                 CityOverlayMode.Water => CityOverlayMode.Traffic,
                 CityOverlayMode.Traffic => CityOverlayMode.PublicTransit,
                 CityOverlayMode.PublicTransit => CityOverlayMode.District,
+                CityOverlayMode.District => CityOverlayMode.FarmSoil,
                 _ => CityOverlayMode.None
             };
             SetMode(next);
@@ -123,6 +125,7 @@ namespace XCity
             CityOverlayMode.Water => UiText.WaterSupply,
             CityOverlayMode.Traffic => UiText.Traffic,
             CityOverlayMode.District => UiText.District,
+            CityOverlayMode.FarmSoil => UiText.FarmSoils,
             CityOverlayMode.PublicTransit => UiText.PublicTransit,
             _ => "Tắt"
         };
@@ -143,7 +146,7 @@ namespace XCity
             }
             if (Mode is CityOverlayMode.None or CityOverlayMode.Happiness or CityOverlayMode.Traffic or CityOverlayMode.PublicTransit) return;
             // Pollution only moves when something is built or removed (CellChanged), not every tick.
-            if (Mode != CityOverlayMode.PollutedWater && _lastTick != _city.TickCount)
+            if (Mode is not (CityOverlayMode.PollutedWater or CityOverlayMode.FarmSoil) && _lastTick != _city.TickCount)
             {
                 _lastTick = _city.TickCount;
                 _dirty = true;
@@ -203,10 +206,10 @@ namespace XCity
                         !TryPickOverlayColor(x, z, cell, out color)) continue;
 
                     Vector3 center = new Vector3((x + 0.5f) * _cellSize, WorldTerrain.SurfaceY(x, z), (z + 0.5f) * _cellSize);
-                    float y = OverlayY; // Always on the ground; the overlay shader draws it over buildings.
+                    float y = cell.Type == CellType.FarmField ? .22f : OverlayY;
                     _builder.SetFrame(center, 0);
                     TerrainPatch surface = WorldTerrain.GetSurface(x, z);
-                    bool onFoundation = surface.IsSlope && cell.Type is not (CellType.Empty or CellType.Road);
+                    bool onFoundation = surface.IsSlope && cell.Type is not (CellType.Empty or CellType.Road or CellType.FarmField);
                     _builder.AddQuad(Point(-size, -size), Point(-size, size), Point(size, size), Point(size, -size), Vector3.up, color);
 
                     Vector3 Point(float localX, float localZ) => new Vector3(localX,
@@ -223,6 +226,14 @@ namespace XCity
             color = default;
             switch (Mode)
             {
+                case CityOverlayMode.FarmSoil:
+                    color = _city.GetFarmSoil(x, z) switch
+                    {
+                        FarmSoil.Alluvial => new Color32(42, 184, 126, 255),
+                        FarmSoil.Loam => new Color32(229, 185, 66, 255),
+                        _ => new Color32(158, 96, 64, 255)
+                    };
+                    return true;
                 case CityOverlayMode.Water:
                     if (cell.Model == BuildingModel.WaterPump)
                     {
