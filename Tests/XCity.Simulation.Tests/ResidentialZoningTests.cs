@@ -43,7 +43,7 @@ namespace XCity.Tests
             CitySnapshot save = city.CreateSnapshot();
             Assert.True(CitySimulation.TryRestore(save, out CitySimulation loaded));
             Assert.Equal(CitySimulation.CellIndex(x, z), loaded.BuildingAnchorIndex(x + dx, z + dz));
-            save.schemaVersion--;
+            save.schemaVersion = CitySimulation.ResidentialBrushSchemaVersion - 1;
             Assert.False(CitySimulation.TryRestore(save, out _));
 
             Assert.True(city.TryUndoBuild());
