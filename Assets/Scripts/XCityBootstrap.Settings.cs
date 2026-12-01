@@ -158,12 +158,13 @@ namespace XCity
 
         private void BuildSettingsPanel()
         {
-            _settingsPanel = CreatePanel(_safeAreaRoot, "Settings", new Vector2(.13f, .13f), new Vector2(.87f, .87f),
-                Vector2.zero, Vector2.zero, UiTheme.PanelSolid);
-            UiTheme.Float(_settingsPanel.GetComponent<Image>());
             const float inset = UiTheme.SpaceLarge, rowHeight = UiTheme.MinTouch;
             const float titleHeight = UiTheme.TitleSize + 2f * UiTheme.SpaceSmall;
             const float tabTop = inset + titleHeight + UiTheme.SpaceMedium;
+            const float halfHeight = 205f;
+            _settingsPanel = CreatePanel(_safeAreaRoot, "Settings", new Vector2(.20f, .5f), new Vector2(.80f, .5f),
+                new Vector2(0f, -halfHeight), new Vector2(0f, halfHeight), UiTheme.PanelSolid);
+            UiTheme.Float(_settingsPanel.GetComponent<Image>());
             BuildLabel(_settingsPanel.transform, UiText.Settings, UiTheme.TitleSize, Vector2.up, Vector2.one,
                 new Vector2(inset, -inset - titleHeight), new Vector2(-inset, -inset), TextAnchor.MiddleLeft);
             var tabs = AddSettingsRow(_settingsPanel.transform, "Tabs");
@@ -270,7 +271,9 @@ namespace XCity
             layout.childControlWidth = layout.childControlHeight = true;
             layout.childForceExpandWidth = false;
             layout.childForceExpandHeight = true;
-            row.gameObject.AddComponent<LayoutElement>().minHeight = UiTheme.MinTouch;
+            var size = row.gameObject.AddComponent<LayoutElement>();
+            size.minHeight = size.preferredHeight = UiTheme.MinTouch;
+            size.flexibleHeight = 0f;
             return row;
         }
 

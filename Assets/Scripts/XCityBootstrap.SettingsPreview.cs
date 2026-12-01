@@ -12,6 +12,15 @@ namespace XCity
             Application.runInBackground = true;
             _simSpeed = 0f;
             yield return null;
+            int center = CitySimulation.LegacyOffset + 16;
+            float position = (center + .5f) * CellSize;
+            _camTarget = new Vector3(position, WorldTerrain.SurfaceY(center, center), position);
+            _camDistance = 65f;
+            _camPitch = 62f;
+            _camYaw = 35f;
+            _dayNight.SetMode(LightingMode.Day);
+            UpdateCameraTransform();
+            RefreshSceneDetail(int.MaxValue);
             ToggleSettings();
             if (!SettingsOpen || _settingsTab != 0)
             {
@@ -36,6 +45,7 @@ namespace XCity
                     Application.Quit(1);
                     yield break;
                 }
+                yield return new WaitForSecondsRealtime(.12f);
                 yield return new WaitForEndOfFrame();
                 try { WriteUiKitPreviewFrame("settings-" + names[i] + ".png"); }
                 catch (Exception error)
