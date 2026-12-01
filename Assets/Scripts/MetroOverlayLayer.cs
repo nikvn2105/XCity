@@ -117,6 +117,7 @@ namespace XCity
         {
             Color32 color = route.Path == null ? Interrupted : LineColors[route.Freight ? 2 : 1];
             if (route.Path != null) DrawPath(route.Path.Cells, color, selected ? 0.4f : 0.24f);
+            if (route.SecondActive) DrawPath(route.SecondPath.Cells, color, selected ? 0.4f : 0.24f);
             foreach (int station in route.Stations)
                 if (_city.IsRailStation(station)) DrawStation(station, color);
         }

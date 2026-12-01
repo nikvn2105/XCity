@@ -9,6 +9,8 @@ namespace XCity
     public partial class XCityBootstrap
     {
         private string _previewOutput;
+        private static bool DemoCityPreview => Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityDemoCityPreview") >= 0;
+        private static bool StarterHighwayPreview => Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityStarterPreview") >= 0;
 
         private static string GetPreviewOutputArg()
         {
@@ -25,6 +27,20 @@ namespace XCity
         {
             Debug.Log("XCITY_PREVIEW_START");
             Directory.CreateDirectory(_previewOutput);
+            if (DemoCityPreview)
+            {
+                _simSpeed = 0f;
+                yield return null;
+                CaptureDemoCityPreview();
+                yield break;
+            }
+            if (StarterHighwayPreview)
+            {
+                _simSpeed = 0f;
+                yield return null;
+                CaptureStarterHighwayPreview();
+                yield break;
+            }
             VerifyBuildingVarietyMeshes();
 
             _weatherPreview = WeatherKind.Sunny;
@@ -116,7 +132,27 @@ namespace XCity
                 ("driver-view-Scooter", new Vector3(50f, .8f, 38f), 13.5f, 20f, 0f),
                 ("freight-market-unloading", Vector3.zero, 19f, 49f, 32f),
                 ("freight-port-departure", Vector3.zero, 28f, 52f, 18f),
-                ("highway-curve", Vector3.zero, 77f, 61f, 27f)
+                ("highway-curve", Vector3.zero, 77f, 61f, 27f),
+                ("elevated-highway-curve", Vector3.zero, 69f, 37f, 32f),
+                ("elevated-highway-water", Vector3.zero, 106f, 39f, 14f),
+                ("diamond-interchange", Vector3.zero, 77f, 59f, 24f),
+                ("preset-ground-ramp", Vector3.zero, 60f, 58f, 24f),
+                ("preset-elevated-ramp", Vector3.zero, 94f, 25f, 330f),
+                ("free-ramp-review", Vector3.zero, 138f, 68f, 14f),
+                ("free-ramp-traffic", Vector3.zero, 110f, 35f, 330f),
+                ("rail-forklift-loading", Vector3.zero, 22f, 54f, 328f),
+                ("rail-forklift-unloading", Vector3.zero, 22f, 53f, 32f),
+                ("rail-two-passenger-trains", Vector3.zero, 26f, 49f, 20f),
+                ("rail-two-freight-trains", Vector3.zero, 26f, 48f, 330f),
+                ("rail-stock-passenger", Vector3.zero, 13.2f, 42f, 208f),
+                ("rail-stock-freight", Vector3.zero, 13.2f, 42f, 208f),
+                ("rail-stock-passenger-detail", Vector3.zero, 3.8f, 29f, 219f),
+                ("rail-stock-freight-detail", Vector3.zero, 3.9f, 29f, 222f),
+                ("port-forklift-transfer", Vector3.zero, 32f, 62f, 315f),
+                ("industrial-lots-2x2", Vector3.zero, 39f, 47f, 194f),
+                ("industrial-lots-3x3", Vector3.zero, 54f, 48f, 193f),
+                ("industrial-lots-4x4", Vector3.zero, 46f, 49f, 194f),
+                ("industrial-lots-detail", Vector3.zero, 16f, 37f, 213f)
             };
 
             const int width = 1280;
@@ -129,6 +165,9 @@ namespace XCity
             RenderTexture prevActive = RenderTexture.active;
             RenderTexture prevCamTarget = _cam.targetTexture;
             WorldView lastPrewarmed = LocalView;
+            bool previewSandbox = _city.Sandbox;
+            (int Origin, int Destination) forkliftStations = default;
+            int forkliftPort = -1;
 
             try
             {
@@ -142,7 +181,80 @@ namespace XCity
                         _cam.targetTexture = wideRt;
                         _cam.aspect = (float)wideWidth / height;
                     }
-                    int highway = 0;
+                    if (shot.Name.StartsWith("rail-stock-", StringComparison.Ordinal))
+                        shot.Target = StageRailStockPreview(shot.Name.Contains("freight"), shot.Name.EndsWith("-detail", StringComparison.Ordinal));
+                    bool industrialLotShot = shot.Name.StartsWith("industrial-lots-", StringComparison.Ordinal);
+                    if (industrialLotShot)
+                        shot.Target = shot.Name switch
+                        {
+                            "industrial-lots-2x2" => StageIndustrialLotPreview(2),
+                            "industrial-lots-3x3" => StageIndustrialLotPreview(3),
+                            "industrial-lots-4x4" => StageIndustrialLotPreview(4),
+                            _ => _industrialLotDetailTarget
+                        };
+                    int highway = 0, deck = 0;
+                    DiamondInterchange diamond = null;
+                    HighwayRamp ramp = null;
+                    if (shot.Name is "preset-ground-ramp" or "preset-elevated-ramp")
+                        shot.Target = BuildPresetRampPreview(shot.Name == "preset-elevated-ramp", out ramp);
+                    if (shot.Name == "free-ramp-review")
+                    {
+                        _city.Sandbox = true;
+                        shot.Target = BuildPresetRampPreview(elevated: true, out _, free: true);
+                    }
+                    else if (shot.Name == "free-ramp-traffic")
+                    {
+                        ConfirmFreeRamp();
+                        ramp = _city.PresetRampAt(_freeRampScene.x, _freeRampScene.y);
+                        if (ramp == null || ramp.Saved.guidePlusOne == 0)
+                            throw new InvalidOperationException("The free ramp review did not build a ramp.");
+                        shot.Target = RampPreviewFocus(ramp);
+                        SelectTool(BuildTool.Pan);
+                    }
+                    if (shot.Name is "rail-forklift-loading" or "rail-forklift-unloading")
+                    {
+                        try
+                        {
+                            bool loading = shot.Name == "rail-forklift-loading";
+                            if (loading) forkliftStations = BuildRailForkliftPreview();
+                            shot.Target = StageRailForkliftPreview(loading ? forkliftStations.Origin :
+                                forkliftStations.Destination, loading);
+                        }
+                        catch (InvalidOperationException error)
+                        {
+                            Debug.LogException(error);
+                            Application.Quit(1);
+                            yield break;
+                        }
+                    }
+                    if (shot.Name is "rail-two-passenger-trains" or "rail-two-freight-trains")
+                    {
+                        try
+                        {
+                            bool freight = shot.Name == "rail-two-freight-trains";
+                            shot.Target = StageRailPairPreview(freight);
+                        }
+                        catch (InvalidOperationException error)
+                        {
+                            Debug.LogException(error);
+                            Application.Quit(1);
+                            yield break;
+                        }
+                    }
+                    if (shot.Name == "port-forklift-transfer")
+                    {
+                        var order = BuildPortFreightPreviewOrder();
+                        forkliftPort = order.Origin;
+                        int x = forkliftPort / GridSize, z = forkliftPort % GridSize;
+                        var portLot = _city.GetBuildingLot(x, z);
+                        int origin = CitySimulation.LegacyOffset;
+                        shot.Target = new Vector3(portLot.MinX + portLot.Width * .5f - origin, 0f,
+                            portLot.MinZ + portLot.Depth * .5f - origin) * CellSize;
+                        shot.Yaw = _city.GetCell(x, z).LotTurns * 90f + 315f;
+                    }
+                    if (shot.Name == "diamond-interchange") shot.Target = BuildDiamondPreview(out diamond);
+                    if (shot.Name is "elevated-highway-curve" or "elevated-highway-water")
+                        shot.Target = BuildElevatedHighwayPreview(shot.Name == "elevated-highway-water", out deck);
                     if (shot.Name == "highway-curve")
                     {
                         _cam.targetTexture = rt;
@@ -214,7 +326,7 @@ namespace XCity
                     _camYaw = shot.Yaw;
                     UpdateCameraTransform();
                     bool farmShot = shot.Name == "farm-delivery";
-                    if (farmShot || emergencyShot)
+                    if (farmShot || emergencyShot || industrialLotShot)
                         _construction.Update(4f, draw: false, LocalView);
                     RefreshSceneDetail(int.MaxValue);
                     if (emergencyShot) _buildingRenderer.RebuildDirtyChunks(int.MaxValue);
@@ -233,6 +345,18 @@ namespace XCity
                         _vehicles.Update(0f);
                     }
                     if (shot.Name == "cargo-port") _watercraft.PreviewDockedCargo(cargoPort.Anchor); 
+                    if (shot.Name == "port-forklift-transfer")
+                    {
+                        if (!_watercraft.PreviewPortForkliftCarry(forkliftPort, out var load))
+                        {
+                            Debug.LogError($"No port forklift handoff at {forkliftPort}.");
+                            Application.Quit(1);
+                            yield break;
+                        }
+                        _camTarget = Vector3.Lerp(_camTarget, load, .72f);
+                        UpdateCameraTransform();
+                        Debug.Log("XCITY_PORT_FORKLIFT carrying a sea container");
+                    }
                     if (shot.Name == "vessel-showcase")
                     {
                         Vector3 showcaseWorld = _camTarget;
@@ -281,6 +405,8 @@ namespace XCity
                     }
                     else if (shot.Name == "batch-road-edit")
                         RenderBatchRoadEditPreview(warehouse);
+                    else if (shot.Name == "free-ramp-review")
+                        RenderFreeRampReview();
                     else if (driverShot)
                     {
                         float yaw = shot.Name == "driver-view-left" ? -DriverLookYawLimit :
@@ -298,6 +424,9 @@ namespace XCity
                     else
                     {
                         if (highway != 0) _vehicles.PreviewHighwayTraffic(highway);
+                        if (deck != 0) _vehicles.PreviewElevatedHighwayTraffic(deck);
+                        if (diamond != null) _vehicles.PreviewDiamondTraffic(diamond);
+                        if (ramp != null) _vehicles.PreviewPresetRampTraffic(ramp);
                         _cam.Render();
                     }
                     RenderTexture.active = driverShot ? wideRt : rt;
@@ -319,6 +448,7 @@ namespace XCity
             }
             finally
             {
+                _city.Sandbox = previewSandbox;
                 _cam.targetTexture = prevCamTarget;
                 _cam.ResetAspect();
                 RenderTexture.active = prevActive;
@@ -332,6 +462,170 @@ namespace XCity
             Debug.Log("XCITY_PREVIEW_DONE");
             Application.Quit();
             yield break;
+        }
+
+        private Vector3 BuildDiamondPreview(out DiamondInterchange diamond)
+        {
+            bool sandbox = _city.Sandbox;
+            _city.Sandbox = true;
+            try
+            {
+                for (int x = 280; x < GridSize - 20; x++)
+                for (int z = 160; z < GridSize - 20; z++)
+                {
+                    if (!WorldTerrain.IsLand(x - 17, z) || !WorldTerrain.IsLand(x + 17, z)) continue;
+                    var segment = new RoadSegment(x - 16.5f, z + .5f, x + .5f, z + .5f,
+                        x + 17.5f, z + .5f, RoadType.Highway);
+                    if (!_city.TryBuildSegment(segment, out _)) continue;
+                    if (!_city.TryBuildDiamond(x, z))
+                    {
+                        _city.TryUndoBuild();
+                        continue;
+                    }
+                    diamond = _city.DiamondAt(x, z);
+                    var approaches = new (int, int)[4];
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        for (int i = 0; i < approaches.Length; i++) approaches[i] = (x, z + side * (i + 6));
+                        _city.TryBuildRoad(approaches, RoadType.Street);
+                    }
+                    float offset = CitySimulation.LegacyOffset;
+                    return new Vector3((x + .5f - offset) * CellSize, diamond.Height, (z + .5f - offset) * CellSize);
+                }
+            }
+            finally { _city.Sandbox = sandbox; }
+            throw new InvalidOperationException("Could not place the diamond interchange preview.");
+        }
+
+        private void CaptureDemoCityPreview()
+        {
+            _weatherPreview = WeatherKind.Sunny;
+            _dayNight.SetMode(LightingMode.Day);
+            SyncWeatherAndClock();
+            RefreshWorldMap();
+            File.WriteAllBytes(Path.Combine(_previewOutput, "demo-city-map.png"), _worldMapTexture.EncodeToPNG());
+
+            var start = WorldTerrain.Start;
+            using var capture = new StarterPreviewCapture(_cam);
+            Capture("demo-city-overview.png", start.X, start.Z, 320f, 76f, 12f);
+            Capture("demo-city-centre.png", start.X + 2, start.Z + 2, 106f, 55f, 315f);
+
+            foreach (int index in _city.OccupiedIndices)
+            {
+                int x = index / GridSize, z = index % GridSize;
+                if (_city.GetCell(x, z).Model != BuildingModel.CargoPort) continue;
+                _camTarget = new Vector3((x + .5f) * CellSize, WorldTerrain.SurfaceY(x, z), (z + .5f) * CellSize);
+                _camDistance = 52f;
+                _camPitch = 57f;
+                _camYaw = _city.GetCell(x, z).LotTurns * 90f + 315f;
+                UpdateCameraTransform();
+                RefreshSceneDetail(int.MaxValue);
+                _watercraft.PreviewDockedCargo(index);
+                capture.Write(Path.Combine(_previewOutput, "demo-city-port.png"));
+                break;
+            }
+
+            Debug.Log($"XCITY_DEMO_CITY population={_city.Population} sandbox={_city.Sandbox}");
+            Application.Quit();
+
+            void Capture(string name, int x, int z, float distance, float pitch, float yaw)
+            {
+                _camTarget = new Vector3((x + .5f) * CellSize, WorldTerrain.SurfaceY(x, z), (z + .5f) * CellSize);
+                _camDistance = distance;
+                _camPitch = pitch;
+                _camYaw = yaw;
+                UpdateCameraTransform();
+                RefreshSceneDetail(int.MaxValue);
+                capture.Write(Path.Combine(_previewOutput, name));
+            }
+        }
+
+        private void CaptureStarterHighwayPreview()
+        {
+            _weatherPreview = WeatherKind.Sunny;
+            _dayNight.SetMode(LightingMode.Day);
+            SyncWeatherAndClock();
+            RefreshWorldMap();
+            File.WriteAllBytes(Path.Combine(_previewOutput, "starter-highway-map.png"), _worldMapTexture.EncodeToPNG());
+
+            // Frame the generated bridge that crosses the river and a coastal gate.
+            Vector3 crossing = default, gateTarget = default;
+            foreach (var deck in _city.ElevatedHighways.Values)
+            {
+                foreach (int tile in deck.Geometry.Tiles.Keys)
+                {
+                    int x = tile / GridSize, z = tile % GridSize;
+                    if (WorldTerrain.WaterKind(x, z) != WaterKind.River) continue;
+                    crossing = new Vector3((x + .5f) * CellSize, deck.Datum, (z + .5f) * CellSize);
+                    break;
+                }
+                if (crossing != default) break;
+            }
+            float gateYaw = 0f;
+            foreach (var gate in _city.MapGates.Values)
+            {
+                var deck = _city.ElevatedHighways[gate.Segment];
+                bool atStart = (deck.Geometry.Offset(0f, 0f, out _) - gate.Position).LengthSquared < 1e-6f;
+                var point = deck.Geometry.Offset(atStart ? .45f : .55f, 0f, out var direction);
+                if (!atStart) direction *= -1f;
+                gateTarget = new Vector3(point.X * CellSize, deck.Datum, point.Z * CellSize);
+                gateYaw = Mathf.Atan2(direction.X, direction.Z) * Mathf.Rad2Deg + 150f;
+                break;
+            }
+            if (crossing == default || gateTarget == default)
+                throw new InvalidOperationException("The preview seed must have a river crossing and a sea gate.");
+
+            using var capture = new StarterPreviewCapture(_cam);
+            Capture("starter-highway-river.png", crossing, 105f, 59f, 35f);
+            Capture("starter-highway-gate.png", gateTarget, 67f, 48f, gateYaw);
+            CaptureOutsidePreview(capture);
+            Debug.Log("XCITY_STARTER_HIGHWAY_PREVIEW_DONE");
+            Application.Quit();
+
+            void Capture(string name, Vector3 target, float distance, float pitch, float yaw)
+            {
+                _camTarget = target;
+                _camDistance = distance;
+                _camPitch = pitch;
+                _camYaw = yaw;
+                UpdateCameraTransform();
+                RefreshSceneDetail(int.MaxValue);
+                _vehicles.PreviewMapGateTraffic();
+                capture.Write(Path.Combine(_previewOutput, name));
+            }
+        }
+
+        private sealed class StarterPreviewCapture : IDisposable
+        {
+            private readonly Camera _camera;
+            private readonly RenderTexture _previous, _active;
+            private readonly RenderTexture _target = new RenderTexture(1280, 720, 24);
+            private readonly Texture2D _texture = new Texture2D(1280, 720, TextureFormat.RGB24, false);
+
+            internal StarterPreviewCapture(Camera camera)
+            {
+                _camera = camera;
+                _previous = camera.targetTexture;
+                _active = RenderTexture.active;
+                camera.targetTexture = _target;
+            }
+
+            internal void Write(string path)
+            {
+                _camera.Render();
+                RenderTexture.active = _target;
+                _texture.ReadPixels(new Rect(0, 0, _texture.width, _texture.height), 0, 0);
+                _texture.Apply();
+                File.WriteAllBytes(path, _texture.EncodeToPNG());
+            }
+
+            public void Dispose()
+            {
+                _camera.targetTexture = _previous;
+                RenderTexture.active = _active;
+                Destroy(_target);
+                Destroy(_texture);
+            }
         }
 
         private Vector2Int? _emergencyPreviewStreet;
@@ -445,6 +739,109 @@ namespace XCity
             }
             finally { _city.Sandbox = sandbox; }
             throw new InvalidOperationException("Cannot place the preview highway on this map.");
+        }
+
+        private (int Origin, int Destination) BuildRailForkliftPreview(bool freight = true, bool parallel = false)
+        {
+            const int width = 18, depth = 8;
+            for (int x = 165; x < GridSize - width; x++)
+            for (int z = 350; z < GridSize - depth; z++)
+            {
+                float elevation = WorldTerrain.SurfaceY(x, z);
+                bool flat = true;
+                for (int dx = 0; dx < width && flat; dx++)
+                for (int dz = 0; dz < depth && flat; dz++)
+                {
+                    int tx = x + dx, tz = z + dz;
+                    flat = WorldTerrain.IsLand(tx, tz) && !WorldTerrain.IsSlope(tx, tz) &&
+                        WorldTerrain.SurfaceY(tx, tz) == elevation && _city.GetCell(tx, tz).Type == CellType.Empty &&
+                        _city.ElevatedHighwayAt(tx, tz) == 0 && _city.PresetRampAt(tx, tz) == null;
+                }
+                if (!flat) continue;
+
+                int sx = x + 3, sz = z + 3;
+                int origin = CitySimulation.CellIndex(sx, sz);
+                int destination = CitySimulation.CellIndex(sx + 10, sz);
+                var road = new (int, int)[width];
+                var rail = new (int, int)[9];
+                for (int i = 0; i < road.Length; i++) road[i] = (x + i, sz + 2);
+                for (int i = 0; i < rail.Length; i++) rail[i] = (sx + i + 1, sz + 1);
+                if (!_city.TryBuildRoad(road, RoadType.Street) ||
+                    !_city.TryBuildThroughRailStation(sx, sz, freight) ||
+                    !_city.TryBuildThroughRailStation(sx + 10, sz, freight) ||
+                    freight && (!_city.TryBuildRailYard(sx - 1, sz - 2, origin) ||
+                        !_city.TryBuildRailYard(sx + 9, sz - 2, destination)) ||
+                    !_city.TryBuildRail(rail) || !_city.TryCreateRailRoute(new[] { origin, destination }, freight))
+                    throw new InvalidOperationException("Could not build the rail forklift preview site.");
+
+                var routes = _city.RailRoutes;
+                int route = routes[routes.Count - 1].Id;
+                if (!_city.TryBuyRailTrain(origin, route, RailEngine.Standard, 4))
+                    throw new InvalidOperationException("Could not buy the rail forklift preview train.");
+                if (parallel)
+                {
+                    for (int i = 0; i < rail.Length; i++) rail[i] = (sx + i + 1, sz);
+                    if (!_city.TryBuildRail(rail) || !_city.TryBuyRailTrain(origin, route, RailEngine.Light, 2, extra: true))
+                        throw new InvalidOperationException("Could not buy a second train on a separate track.");
+                    return (origin, destination);
+                }
+
+                var arrivals = new List<RailShipment>();
+                for (int i = 0; i < 3; i++)
+                {
+                    int factory = CitySimulation.CellIndex(x + i, sz + 2);
+                    int shop = CitySimulation.CellIndex(x + width - 1 - i, sz + 2);
+                    arrivals.Add(new RailShipment
+                    {
+                        route = route, origin = origin, destination = destination,
+                        factory = factory, shop = shop, firstRoad = factory, lastRoad = shop
+                    });
+                }
+                _city.QueueRailShipments(arrivals);
+                foreach (var item in arrivals) _city.RailTruckArrived(item);
+                if (_city.RailYardInventory(origin).Stock != arrivals.Count)
+                    throw new InvalidOperationException("The preview yard did not receive its truck containers.");
+                return (origin, destination);
+            }
+            throw new InvalidOperationException("No flat rail forklift preview site.");
+        }
+
+        private Vector3 StageRailPairPreview(bool freight)
+        {
+            var site = BuildRailForkliftPreview(freight, parallel: true);
+            var routes = _city.RailRoutes;
+            var route = routes[routes.Count - 1];
+            if (!route.SecondActive || route.Stations[0] != site.Origin)
+                throw new InvalidOperationException("The preview's second rail consist is inactive.");
+            for (int i = 0; i < 500; i++)
+            {
+                _trains.Update(.05f);
+                if (!_trains.TryPreviewRailPair(route.Id, out var pair)) continue;
+                Debug.Log($"XCITY_RAIL_PAIR freight={freight}");
+                float offset = CitySimulation.LegacyOffset * CellSize;
+                return pair - new Vector3(offset, 0f, offset);
+            }
+            throw new InvalidOperationException("The two trains did not pass on the preview's separate tracks.");
+        }
+
+        private Vector3 StageRailForkliftPreview(int station, bool loading)
+        {
+            for (int i = 0; i < 1800; i++)
+            {
+                _trains.Update(.05f);
+                // Wait until the forklift is out from under the platform canopy
+                // and far enough into the yard for both the forks and load to show.
+                if (!_trains.TryPreviewForklift(station, loading, out var crate)) continue;
+                int x = Mathf.FloorToInt(crate.x / CellSize), z = Mathf.FloorToInt(crate.z / CellSize);
+                var cell = _city.GetCell(x, z);
+                if (cell.Type != CellType.RailYard || cell.RailStationOwner != station + 1) continue;
+                int anchorZ = (cell.RailYardAnchor - 1) % GridSize;
+                if (crate.z > (anchorZ + 2) * CellSize - 1.6f) continue;
+                Debug.Log($"XCITY_RAIL_FORKLIFT loading={loading} station={station}");
+                float offset = CitySimulation.LegacyOffset * CellSize;
+                return crate - new Vector3(offset, 0f, offset);
+            }
+            throw new InvalidOperationException($"No rail forklift cargo movement at station {station}.");
         }
 
         private Vector3 BuildRailNetworkPreview()

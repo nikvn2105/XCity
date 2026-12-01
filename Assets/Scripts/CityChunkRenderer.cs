@@ -111,6 +111,8 @@ namespace XCity
             _city.CellChanged += MarkDirty;
             _city.RoadEditChanged += MarkRoadEditDirty;
             _city.TerrainChanged += MarkTerrainDirty;
+            _city.DiamondTileChanged += MarkSceneryDirty;
+            _city.RampTileChanged += MarkSceneryDirty;
         }
 
         public bool InfoViewEnabled => _infoView;
@@ -236,6 +238,8 @@ namespace XCity
             if (_infoView && (roadTouch || BuildingCatalog.IsPublicService(before) || BuildingCatalog.IsPublicService(after)))
                 MarkAllActiveInfoDirty();
         }
+
+        private void MarkSceneryDirty(int x, int z) => MarkChunk(x, z, includeScenery: true);
 
         private void MarkTerrainDirty(int x, int z)
         {
@@ -368,6 +372,9 @@ namespace XCity
                     _surface.WetSurface = false;
                     _surface.SetFrame(center, 0);
                     if (emitScenery) _props.SetFrame(center, 0);
+                    AddElevatedHighwaySurface(_surface, x, z, center, full, emitScenery);
+                    AddDiamondRamps(_surface, x, z, center);
+                    AddPresetRamp(_surface, x, z, center, full);
                     if (_city.TryGetBridgeProfile(x, z, out BridgeProfile bridge) || _city.TryGetOverpassProfile(x, z, out bridge))
                     {
                         if (bridge.IsOverpass && cell.IsBridge)
@@ -403,7 +410,8 @@ namespace XCity
                         }
                         if (cell.RoadType == RoadType.Pedestrian || full || surface.IsSlope || ConnectsToSlope(x, z) ||
                             _city.Roads.GetEdit(x, z) != 0 || _city.BusBaySide(x, z) != RoadConnections.None)
-                            AddStreet(_surface, center, surface, x, z, emitScenery && cell.RoadType != RoadType.Boulevard);
+                            AddStreet(_surface, center, surface, x, z, emitScenery &&
+                                cell.RoadType != RoadType.Boulevard && _city.DiamondAt(x, z) == null && _city.PresetRampAt(x, z) == null);
                         else AddOverviewStreet(center, x, z);
                         AddRoadDetails(_surface, center, x, z, cell);
                         if (emitScenery && cell.RoadType == RoadType.Boulevard && _city.BusBaySide(x, z) == RoadConnections.None)
@@ -494,6 +502,9 @@ namespace XCity
                     var groundCenter = new Vector3(x0 + half, elevation, z0 + half);
                     target.WetSurface = false;
                     target.SetFrame(groundCenter, 0);
+                    AddElevatedHighwaySurface(target, x, z, groundCenter, near: false, lamps: false);
+                    AddDiamondRamps(target, x, z, groundCenter);
+                    AddPresetRamp(target, x, z, groundCenter, near: false);
                     TerrainPatch surface = WorldTerrain.GetSurface(x, z);
                     bool shaped = surface.IsSlope;
                     if (WorldTerrain.IsLand(x, z))
@@ -729,7 +740,8 @@ namespace XCity
 
             bool isGatewayTower = !bridge.IsOverpass && full && bridge.Count >= 5 && !bridge.HasNavigationOpening &&
                 (IsNavigationIndex(bridge.Index - 1, bridge.Count) || IsNavigationIndex(bridge.Index + 1, bridge.Count));
-            if ((bridge.IsOverpass && bridge.Index == bridge.Count / 2) ||
+            if ((bridge.IsOverpass && (bridge.Index == bridge.Count / 2 ||
+                _city.Roads.IsDiamondDeck(x, z) && _city.GetCell(x, z).RoadType == RoadType.Highway)) ||
                 bridge.HasNavigationOpening || (!isGatewayTower && bridge.Index % 2 != 0 && bridge.Index != bridge.Count - 1))
                 return;
             if (!full || emitScenery)
@@ -1327,6 +1339,7 @@ namespace XCity
         {
             CityCell cell = _city.GetCell(x, z);
             RoadConnections links = _city.Roads.SurfaceConnections(x, z);
+            RoadConnections rampMouth = PresetRampMouth(x, z);
             float half = _cellSize * 0.5f;
             float lane = RoadHalfWidth(cell.RoadType);
             float shoulder = (half + lane) * 0.5f;
@@ -1361,11 +1374,14 @@ namespace XCity
                 mesh.SetFrame(center, turn);
                 bool connected = (links & Directions[turn]) != 0;
                 bool rightConnected = (links & Directions[(turn + 1) % 4]) != 0;
+                bool opensAtRamp = Directions[turn] == rampMouth;
+                bool opensRightAtRamp = Directions[(turn + 1) % 4] == rampMouth;
+                bool opensLeftAtRamp = Directions[(turn + 3) % 4] == rampMouth;
                 bool medianCorner = (Directions[turn] == twin && rightConnected) ||
                     (Directions[(turn + 1) % 4] == twin && connected);
                 if (bay == RoadConnections.None)
                 {
-                    if (medianCorner) SurfaceRect(lane, lane, half, half, RoadY, roadColor);
+                    if (medianCorner || opensAtRamp || opensRightAtRamp) SurfaceRect(lane, lane, half, half, RoadY, roadColor);
                     else SurfaceRect(lane, lane, half, half, CurbY, sidewalk);
                 }
 
@@ -1374,9 +1390,9 @@ namespace XCity
                     if (bay == RoadConnections.None)
                     {
                         SurfaceRect(-lane, lane, lane, half, RoadY, roadColor);
-                        if (Directions[turn] != twin && Directions[(turn + 1) % 4] != twin)
+                        if (!opensRightAtRamp && Directions[turn] != twin && Directions[(turn + 1) % 4] != twin)
                             CurbFace(lane, lane, lane, half, Vector3.left);
-                        if (Directions[turn] != twin && Directions[(turn + 3) % 4] != twin)
+                        if (!opensLeftAtRamp && Directions[turn] != twin && Directions[(turn + 3) % 4] != twin)
                             CurbFace(-lane, half, -lane, lane, Vector3.right);
                     }
 
@@ -1395,12 +1411,16 @@ namespace XCity
                 }
                 else if (bay == RoadConnections.None)
                 {
-                    SurfaceRect(-lane, lane, lane, half, CurbY, sidewalk);
-                    CurbFace(-lane, lane, lane, lane, Vector3.back);
+                    if (opensAtRamp) SurfaceRect(-lane, lane, lane, half, RoadY, roadColor);
+                    else
+                    {
+                        SurfaceRect(-lane, lane, lane, half, CurbY, sidewalk);
+                        CurbFace(-lane, lane, lane, lane, Vector3.back);
+                    }
                 }
 
                 // At the inner corner of a bend the two curb faces meet without covering the road.
-                if (degree == 2 && connected && rightConnected)
+                if (degree == 2 && connected && rightConnected && !opensAtRamp && !opensRightAtRamp)
                     SurfaceRect(lane + 0.12f, lane + 0.12f, half - 0.12f, half - 0.12f,
                         CurbY + 0.003f, Curb);
             }
@@ -1750,7 +1770,7 @@ namespace XCity
                 return;
             }
 
-            if (!full) return;
+            if (!full || _city.DiamondAt(x, z) != null || _city.PresetRampAt(x, z) != null) return;
             uint seed = BuildingMeshFactory.Hash(x, z, 921);
             if (!surface.IsSlope && _city.Roads.HasRoadAccess(x, z) && CountAdjacentBuildings(x, z) >= 2)
             {
@@ -2100,6 +2120,8 @@ namespace XCity
             _city.CellChanged -= MarkDirty;
             _city.RoadEditChanged -= MarkRoadEditDirty;
             _city.TerrainChanged -= MarkTerrainDirty;
+            _city.DiamondTileChanged -= MarkSceneryDirty;
+            _city.RampTileChanged -= MarkSceneryDirty;
             for (int x = 0; x < ChunkCount; x++)
             for (int z = 0; z < ChunkCount; z++)
             {

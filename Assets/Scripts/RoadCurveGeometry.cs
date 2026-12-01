@@ -56,6 +56,14 @@ namespace XCity
             index = Math.Max(1, index);
             float from = _distances[index - 1], to = _distances[index];
             float t = (index - 1 + (to > from ? (distance - from) / (to - from) : 0f)) / (_distances.Length - 1);
+            if (_segment.starterCubic)
+            {
+                float u = 1f - t;
+                forward = (new RoadPoint(_segment.cx - _segment.ax, _segment.cz - _segment.az) * (u * u) +
+                    new RoadPoint(_segment.c2x - _segment.cx, _segment.c2z - _segment.cz) * (2f * u * t) +
+                    new RoadPoint(_segment.bx - _segment.c2x, _segment.bz - _segment.c2z) * (t * t)).Unit;
+                return At(t);
+            }
             forward = (new RoadPoint(_segment.cx - _segment.ax, _segment.cz - _segment.az) * (1f - t) +
                 new RoadPoint(_segment.bx - _segment.cx, _segment.bz - _segment.cz) * t).Unit;
             return At(t);

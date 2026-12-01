@@ -30,13 +30,33 @@ namespace XCity
                 CellType.Commercial => "Trung tâm thương mại",
                 _ => "Khu nhà máy"
             };
+            if (BuildingStyleCatalog.IndustrialLotModelIndex(cell, cell.Style) >= 0)
+                kind = ZoneLotStyle(cell.Type, CitySimulation.ZoneLotDensity(cell), cell.LotWidth,
+                    BuildingStyleCatalog.ZoneLotChoice(cell.Type, cell.LotWidth, cell.Style) - 1);
             return $"{kind} {cell.LotWidth}×{cell.LotDepth}";
         }
         private static readonly string[] VillageLotStyles = { "Biệt thự có hồ", "Dãy nhà sân chung", "Nhà vườn mái bằng" };
         private static readonly string[] ApartmentLotStyles = { "Cụm hai tháp", "Chung cư sân trong", "Chung cư sân mái" };
         private static readonly string[] CommercialLotStyles = { "Khối có bãi xe mái", "Trung tâm quảng trường", "Cụm tháp thương mại" };
         private static readonly string[] IndustrialLotStyles = { "Kho và sân xe tải", "Xưởng dãy mái dốc", "Nhà máy khu bồn chứa" };
-        internal static string ZoneLotStyle(CellType type, Density density, int index) => (type switch
+        private static readonly string[] SmallIndustrialLotStyles =
+            { "Xưởng cơ khí", "Xưởng mộc", "Xưởng in", "Xưởng sửa máy", "Xưởng đóng gói" };
+        private static readonly string[] MediumIndustrialLotStyles =
+            { "Kho lạnh", "Kho phân phối", "Nhà máy lắp ráp", "Nhà máy thực phẩm", "Xưởng vật liệu" };
+        private static readonly string[] LargeIndustrialLotStyles =
+            { "Trung tâm logistics", "Tổ hợp luyện kim", "Nhà máy bồn chứa" };
+        internal static string[] IndustrialLotNames(int size) => size switch
+        {
+            2 => SmallIndustrialLotStyles,
+            3 => MediumIndustrialLotStyles,
+            4 => LargeIndustrialLotStyles,
+            _ => System.Array.Empty<string>()
+        };
+
+        internal static string ZoneLotStyle(CellType type, Density density, int size, int index) =>
+            type == CellType.Industrial && index >= IndustrialLotStyles.Length
+                ? IndustrialLotNames(size)[index - IndustrialLotStyles.Length]
+                : (type switch
         {
             CellType.Residential when density == Density.Low => VillageLotStyles,
             CellType.Residential => ApartmentLotStyles,
@@ -445,6 +465,84 @@ namespace XCity
             _ => "Đường 2 làn"
         };
         public static string RoadCapacity(int capacity) => $"Sức chứa: {capacity:N0} xe/ô";
+        public static string ElevatedHighwayName(byte level) => $"Cao tốc trên cao · Mức {level}";
+
+        internal static string ElevatedHighwayError(HighwayDeckQuote quote) => quote switch
+        {
+            HighwayDeckQuote.Banks => "Hai đầu dốc cần nằm trên dải đất phẳng.",
+            HighwayDeckQuote.Ramp => "Kéo dài đoạn để dốc lên và xuống đủ thoải.",
+            HighwayDeckQuote.Clearance => "Mặt cầu không đủ khoảng hở hoặc đang vướng công trình.",
+            HighwayDeckQuote.Supports => "Không đủ chỗ đặt trụ an toàn trong giới hạn chiều dài nhịp.",
+            HighwayDeckQuote.Funds => "Chưa đủ ngân sách hoặc cao tốc chưa mở khóa.",
+            _ => HighwayCurveBlocked
+        };
+
+        public const string OutsideMovingVan = "Xe chuyển nhà";
+        public const string OutsideImportTruck = "Xe giao hàng từ ngoài bản đồ";
+        public const string OutsideExportTruck = "Xe chở hàng ra ngoài bản đồ";
+
+        public const string FreeExitRamp = "Vẽ nhánh ra";
+        public const string FreeEntranceRamp = "Vẽ nhánh vào";
+        internal const string FreeRampPickStart = "Chạm phía làn muốn nối trên cao tốc";
+        internal const string FreeRampPickEnd = "Chạm đường đích để game tự vẽ nhánh";
+        internal const string FreeRampReview = "Kiểm tra độ dốc hoặc chạm ô đường khác";
+        internal const string FreeRampPlace = "Đặt nhánh";
+        internal const string FreeRampGrades = "Độ dốc theo chiều xe ";
+        internal static string FreeRampPrice(int cost) => $"Đặt nhánh · ${cost:N0}";
+        internal static string FreeRampError(RampQuote quote) => quote switch
+        {
+            RampQuote.Road => "Chọn đoạn đường thẳng hoặc đầu đường cụt",
+            RampQuote.Direction => "Làn đường đích đi ngược hướng. Chọn điểm khác",
+            RampQuote.Guide or RampQuote.Side => "Chọn đường ở phía ngoài làn cao tốc và xuôi theo hướng nhánh",
+            RampQuote.TooFar => "Điểm nối ngoài tầm của nhánh. Chọn ô đường gần hơn",
+            RampQuote.TargetHeight => "Đường đích cao hơn điểm nối trên cao tốc",
+            RampQuote.RoadBlocked => "Nhánh vướng đường bộ hoặc đường ray. Chọn điểm nối khác",
+            RampQuote.BuildingBlocked => "Nhánh vướng công trình. Chọn điểm nối khác",
+            RampQuote.TerrainBlocked => "Địa hình hoặc mặt nước cản nhánh. Chọn điểm nối khác",
+            RampQuote.RampBlocked => "Nhánh vướng nút giao hoặc một nhánh đã có",
+            RampQuote.Length => "Cần kéo dài nhánh để nối đủ hai đầu",
+            RampQuote.Curvature => "Đoạn đỏ cua quá gắt. Chọn điểm nối xa hơn",
+            RampQuote.Grade => "Đoạn đỏ quá dốc. Kéo dài nhánh để xuống đủ cao độ",
+            _ => RampError(quote)
+        };
+
+        public const string ExitRampName = "Nhánh ra cao tốc";
+        public const string EntranceRampName = "Nhánh vào cao tốc";
+        public const string RampHint = "Chạm phía làn muốn nối với đường gom song song";
+        internal static string RampPrice(int cost) => $"Thả tay để đặt nhánh · ${cost:N0}";
+        internal static string RampError(RampQuote quote) => quote switch
+        {
+            RampQuote.Ready => "Thả tay để đặt nhánh cao tốc",
+            RampQuote.Highway => "Chọn một bên cao tốc",
+            RampQuote.Level => "Cần đoạn cao tốc đủ dài và nằm ngang tại điểm nối",
+            RampQuote.Road => "Không tìm thấy đường gom song song phù hợp",
+            RampQuote.Direction => "Đường gom một chiều đang đi ngược hướng",
+            RampQuote.Length => "Thiếu chiều dài để bo cong hoặc chuyển cao độ",
+            RampQuote.Obstructed => "Vướng đường, nhánh khác, công trình hoặc địa hình",
+            RampQuote.Supports => "Thiếu chỗ đặt trụ cho nhánh trên cao",
+            _ => "Thiếu ngân sách để đặt nhánh cao tốc"
+        };
+
+        public const string DiamondName = "Nút giao hình thoi";
+        public const string DiamondHint = "Chạm tim đoạn cao tốc mặt đất để xem và đặt nút giao hình thoi";
+        internal static string DiamondError(DiamondQuote quote) => quote switch
+        {
+            DiamondQuote.Ready => $"Đặt nút giao hình thoi · ${CitySimulation.DiamondCost:N0}",
+            DiamondQuote.Highway => "Chọn cao tốc mặt đất",
+            DiamondQuote.Alignment => "Cần đoạn cao tốc đủ dài, gần thẳng và còn trống hai bên",
+            DiamondQuote.Water => "Phạm vi nút giao chạm mặt nước",
+            DiamondQuote.Slope => "Phạm vi nút giao cần mặt đất bằng",
+            DiamondQuote.Obstructed => "Có công trình hoặc đường vướng trong phạm vi nút giao",
+            DiamondQuote.Nearby => "Quá gần một nút giao hình thoi khác",
+            _ => "Thiếu ngân sách để đặt nút giao"
+        };
+
+        public const string PlanningStarterHighway = "Đang tạo tuyến cao tốc và hai cổng ngoài bản đồ…";
+        public const string StarterHighwayFailed = "Chưa tạo được tuyến cao tốc cho bản đồ này.";
+        public const string MapGateProtected = "Đoạn cổng ngoài bản đồ được bảo vệ.";
+        public const string ConfirmStarterHighwayDemolition = "Phá đoạn này sẽ ngắt tuyến qua bản đồ. Chạm lại cùng đoạn để xác nhận.";
+        public const string StarterBulldozeTap = "Chạm từng đoạn cao tốc khởi đầu để xem cảnh báo trước khi phá.";
+
         public const string HighwayBuildBlocked = "Cao tốc cần dải đất phẳng rộng 3 ô. Bật chế độ cong để đổi hướng.";
         public const string HighwayCurveBlocked = "Đường cong cần đủ chỗ cho dải 3 ô và bán kính ít nhất 8 ô.";
         public const string RoadTapStart = "Chạm điểm đầu rồi điểm cuối, hoặc kéo để vẽ đường";
@@ -835,11 +933,20 @@ namespace XCity
             RailEngine.Heavy => "Đầu máy Hạng nặng",
             _ => "Đầu máy cũ"
         };
+        internal static string RailConsistLabel(bool second, RailEngine engine) =>
+            $"Đoàn {(second ? 2 : 1)} · {(engine == RailEngine.None ? "Chưa mua" : RailEngineName(engine))}";
+        internal static string RailBuyAction(bool second, RailEngine engine) =>
+            engine != RailEngine.None ? "Thay đoàn" : second ? "Mua thêm đoàn" : RailBuy;
+        internal static string RailSecondConsist(RailEngine engine, int wagons, bool active) =>
+            $"Đoàn 2 · {RailEngineName(engine)} · {wagons} toa" +
+            (active ? "" : " · Chờ nối lại ray riêng");
         internal static string RailBuyStatus(RailPurchaseIssue issue) => issue switch
         {
             RailPurchaseIssue.Platform => "Đoàn tàu dài hơn sân ga ngắn nhất.",
             RailPurchaseIssue.CargoOnTrain => "Chờ tàu dỡ hết hàng trước khi thay đoàn.",
             RailPurchaseIssue.Funds => "Thiếu ngân sách.",
+            RailPurchaseIssue.SecondTrack => "Đoàn 2 cần một đường ray riêng nối qua tất cả các ga của tuyến.",
+            RailPurchaseIssue.FirstTrain => "Mua đoàn 1 trước khi thêm đoàn 2.",
             RailPurchaseIssue.Wagons => "Số toa vượt giới hạn đầu máy.",
             _ => ""
         };

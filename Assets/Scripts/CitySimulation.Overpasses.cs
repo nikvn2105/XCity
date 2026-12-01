@@ -27,7 +27,7 @@ namespace XCity
                 CityCell tile = _cells[tx, tz];
                 if (!WorldTerrain.IsLand(tx, tz) || WorldTerrain.IsSlope(tx, tz) ||
                     WorldTerrain.SurfaceY(tx, tz) != elevation) return OverpassQuote.Ground;
-                if (tile.OverpassAxis != RoadConnections.None || tile.IsBridge || SegmentAt(tx, tz) != 0)
+                if (DiamondAt(tx, tz) != null || PresetRampAt(tx, tz) != null || tile.OverpassAxis != RoadConnections.None || tile.IsBridge || SegmentAt(tx, tz) != 0)
                     return OverpassQuote.Obstructed;
                 if (i == OverpassLength / 2)
                 {
@@ -226,7 +226,7 @@ namespace XCity
         internal bool QuoteOverpassRemoval(int x, int z, bool upper, out int cost)
         {
             cost = 0;
-            if (IsBankrupt || !IsInBounds(x, z) || !TryGetOverpassProfile(x, z, out var profile) ||
+            if (IsBankrupt || !IsInBounds(x, z) || DiamondAt(x, z) != null || !TryGetOverpassProfile(x, z, out var profile) ||
                 (!upper && _cells[x, z].IsBridge)) return false;
             cost = AffordableDemolition(upper ? profile.Count : 1);
             return true;
@@ -278,6 +278,8 @@ namespace XCity
 
         internal bool TryGetOverpassProfile(int x, int z, out BridgeProfile profile)
         {
+            var diamond = DiamondAt(x, z);
+            if (diamond != null && diamond.TryBridgeProfile(x, z, out profile)) return true;
             profile = default;
             RoadConnections axis = _cells[x, z].OverpassAxis;
             if (axis == RoadConnections.None) return false;

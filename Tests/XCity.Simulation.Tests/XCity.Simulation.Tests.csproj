@@ -11,6 +11,7 @@
     <Compile Include="../../Assets/Scripts/FreightMissionQueue.cs" Link="Simulation/FreightMissionQueue.cs" />
     <Compile Include="../../Assets/Scripts/EmergencyDispatch.cs" Link="Display/EmergencyDispatch.cs" />
     <Compile Include="../../Assets/Scripts/PortCargoTransfer.cs" Link="Display/PortCargoTransfer.cs" />
+    <Compile Include="../../Assets/Scripts/RailForkliftTransfer.cs" Link="Display/RailForkliftTransfer.cs" />
     <Compile Include="../../Assets/Scripts/FarmHarvestProgress.cs" Link="Display/FarmHarvestProgress.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.FarmDeliveries.cs" Link="Simulation/CitySimulation.FarmDeliveries.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.FarmDeliveryInspection.cs" Link="Simulation/CitySimulation.FarmDeliveryInspection.cs" />
@@ -39,6 +40,15 @@
     <Compile Include="../../Assets/Scripts/CitySimulation.LandValue.cs" Link="Simulation/CitySimulation.LandValue.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.RiverPollution.cs" Link="Simulation/CitySimulation.RiverPollution.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.RoadSegments.cs" Link="Simulation/CitySimulation.RoadSegments.cs" />
+    <Compile Include="../../Assets/Scripts/CitySimulation.HighwayNetwork.cs" Link="Simulation/CitySimulation.HighwayNetwork.cs" />
+    <Compile Include="../../Assets/Scripts/CitySimulation.MapGates.cs" Link="Simulation/CitySimulation.MapGates.cs" />
+    <Compile Include="../../Assets/Scripts/CitySimulation.DiamondInterchanges.cs" Link="Simulation/CitySimulation.DiamondInterchanges.cs" />
+    <Compile Include="../../Assets/Scripts/CitySimulation.OutsideTraffic.cs" Link="Simulation/CitySimulation.OutsideTraffic.cs" />
+    <Compile Include="../../Assets/Scripts/CitySimulation.HighwayRamps.cs" Link="Simulation/CitySimulation.HighwayRamps.cs" />
+    <Compile Include="../../Assets/Scripts/HighwayRamp.cs" Link="Simulation/HighwayRamp.cs" />
+    <Compile Include="../../Assets/Scripts/StarterHighwayPlanner.cs" Link="Simulation/StarterHighwayPlanner.cs" />
+    <Compile Include="../../Assets/Scripts/ElevatedHighway.cs" Link="Simulation/ElevatedHighway.cs" />
+    <Compile Include="../../Assets/Scripts/CitySimulation.ElevatedHighways.cs" Link="Simulation/CitySimulation.ElevatedHighways.cs" />
     <Compile Include="../../Assets/Scripts/HighwayGeometry.cs" Link="Simulation/HighwayGeometry.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.Highways.cs" Link="Simulation/CitySimulation.Highways.cs" />
     <Compile Include="../../Assets/Scripts/RoadCurveGeometry.cs" Link="Simulation/RoadCurveGeometry.cs" />
@@ -63,6 +73,7 @@
     <Compile Include="../../Assets/Scripts/CitySimulation.RailTransit.cs" Link="Simulation/CitySimulation.RailTransit.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.RailStations.cs" Link="Simulation/CitySimulation.RailStations.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.RailStock.cs" Link="Simulation/CitySimulation.RailStock.cs" />
+    <Compile Include="../../Assets/Scripts/CitySimulation.RailForklifts.cs" Link="Simulation/CitySimulation.RailForklifts.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.RailLogistics.cs" Link="Simulation/CitySimulation.RailLogistics.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.RailTraffic.cs" Link="Simulation/CitySimulation.RailTraffic.cs" />
     <Compile Include="../../Assets/Scripts/RailGraph.cs" Link="Simulation/RailGraph.cs" />

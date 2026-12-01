@@ -17,9 +17,10 @@ namespace XCity
             public readonly CityOverlayMode Overlay;
             public readonly bool WorldMap, DeepZoning;
             public readonly RoadType RoadType;
+            public readonly byte HighwayLevel;
 
             public BuildOption(string name, BuildTool tool, BuildingModel model = BuildingModel.Default,
-                CityOverlayMode overlay = CityOverlayMode.None, bool worldMap = false, RoadType roadType = RoadType.Street, bool deepZoning = false)
+                CityOverlayMode overlay = CityOverlayMode.None, bool worldMap = false, RoadType roadType = RoadType.Street, bool deepZoning = false, byte highwayLevel = 0)
             {
                 Name = name;
                 ShortName = UiText.ShortModel(model, name);
@@ -29,6 +30,7 @@ namespace XCity
                 WorldMap = worldMap;
                 DeepZoning = deepZoning;
                 RoadType = roadType;
+                HighwayLevel = highwayLevel;
             }
 
             public int UnlockPopulation => Tool == BuildTool.Road && RoadType == RoadType.Highway
@@ -75,6 +77,9 @@ namespace XCity
 
         private RoadType _activeRoadType, _buildBarRoadType;
 
+        private static BuildOption ElevatedHighwayOption(byte level) =>
+            new BuildOption(UiText.ElevatedHighwayName(level), BuildTool.Road, roadType: RoadType.Highway, highwayLevel: level);
+
         private static BuildOption RoadOption(RoadType type) => new BuildOption(UiText.RoadName(type), BuildTool.Road, roadType: type);
 
         private static BuildOption ModelOption(BuildTool tool, BuildingModel model) =>
@@ -115,6 +120,11 @@ namespace XCity
                 case BuildTool.Pan: return option.Name == UiText.View ? UiIcon.Pointer : UiIcon.Close;
                 case BuildTool.Road: return option.RoadType == RoadType.Pedestrian ? UiIcon.People : UiIcon.Road;
                 case BuildTool.Bridge:
+                case BuildTool.Diamond:
+                case BuildTool.ExitRamp:
+                case BuildTool.EntranceRamp:
+                case BuildTool.FreeExitRamp:
+                case BuildTool.FreeEntranceRamp:
                 case BuildTool.Overpass:
                 case BuildTool.AvenueOverpass: return UiIcon.Road;
                 case BuildTool.District: return UiIcon.Map;
@@ -179,8 +189,14 @@ namespace XCity
                 Category(UiText.Road, UiIcon.Road, UiTheme.RoadGray,
                     RoadOption(RoadType.Street), RoadOption(RoadType.Avenue),
                     RoadOption(RoadType.OneWay), RoadOption(RoadType.Boulevard), RoadOption(RoadType.Pedestrian), RoadOption(RoadType.Highway),
+                    ElevatedHighwayOption(1), ElevatedHighwayOption(2), ElevatedHighwayOption(3),
                     new BuildOption(UiText.Bridge, BuildTool.Bridge),
                     new BuildOption(UiText.Overpass, BuildTool.Overpass),
+                    new BuildOption(UiText.DiamondName, BuildTool.Diamond),
+                    new BuildOption(UiText.ExitRampName, BuildTool.ExitRamp),
+                    new BuildOption(UiText.EntranceRampName, BuildTool.EntranceRamp),
+                    new BuildOption(UiText.FreeExitRamp, BuildTool.FreeExitRamp),
+                    new BuildOption(UiText.FreeEntranceRamp, BuildTool.FreeEntranceRamp),
                     new BuildOption(UiText.AvenueOverpass, BuildTool.AvenueOverpass),
                     new BuildOption(UiText.TrafficLight, BuildTool.TrafficLight),
                     new BuildOption(UiText.Sidewalk, BuildTool.Sidewalk),
@@ -476,8 +492,8 @@ namespace XCity
                 return UiText.BridgePrice(CitySimulation.BridgeTileCost + RoadCatalog.UpgradeCost(RoadType.Street, _activeRoadType),
                     RoadCatalog.Cost(_activeRoadType)) + "\n" + UiText.Upkeep(RoadCatalog.Upkeep(_activeRoadType));
             if (option.Tool == BuildTool.Road)
-                return UiText.Price(RoadCatalog.Cost(option.RoadType), true) + "\n" +
-                    UiText.Upkeep(RoadCatalog.Upkeep(option.RoadType)) + "\n" + UiText.RoadCapacity(RoadCatalog.Capacity(option.RoadType));
+                return UiText.Price(option.HighwayLevel == 0 ? RoadCatalog.Cost(option.RoadType) : CitySimulation.ElevatedTileCost, true) + "\n" +
+                    UiText.Upkeep(option.HighwayLevel == 0 ? RoadCatalog.Upkeep(option.RoadType) : CitySimulation.ElevatedUpkeep) + "\n" + UiText.RoadCapacity(RoadCatalog.Capacity(option.RoadType));
             if (option.Tool == BuildTool.PowerPlant)
                 return UiText.Price(option.Model == BuildingModel.Default ? CitySimulation.PowerPlantCost : BuildingCatalog.Get(option.Model).Cost, false) +
                     "\n" + UiText.Upkeep(CitySimulation.PowerUpkeep(option.Model)) + "\n" + UiText.PowerSupply(CitySimulation.PowerCapacity(option.Model)) +
@@ -596,7 +612,11 @@ namespace XCity
             category.Pick = option;
             _activeBuildingModel = option.Model;
             _activeDeepZoning = option.DeepZoning;
-            if (option.Tool == BuildTool.Road) _activeRoadType = option.RoadType;
+            if (option.Tool == BuildTool.Road)
+            {
+                _activeRoadType = option.RoadType;
+                _highwayLevel = option.HighwayLevel;
+            }
             SelectTool(option.Tool);
             HintOnBuildCategory(category);
         }

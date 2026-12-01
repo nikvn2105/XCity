@@ -240,7 +240,8 @@ namespace XCity
                     Plume profile = steam ? Steam : cell.Model == BuildingModel.CoalPlant ? Coal :
                         cell.Model is BuildingModel.DieselPlant or BuildingModel.GasPlant ? Diesel : Exhaust;
                     _emitters.Add((position, phase, profile));
-                    if (cell.Model == BuildingModel.DieselPlant && IndustrialMeshFactory.TryGetPlumeEmitter(x, z, cell, turns,
+                    if ((cell.Model == BuildingModel.DieselPlant || BuildingStyleCatalog.IndustrialLotModelIndex(cell, cell.Style) >= 0) &&
+                        IndustrialMeshFactory.TryGetPlumeEmitter(x, z, cell, turns,
                         _cellSize, style, out Vector3 second, out _, lot, secondary: true))
                         _emitters.Add((second, phase + 0.41f, profile));
                 }

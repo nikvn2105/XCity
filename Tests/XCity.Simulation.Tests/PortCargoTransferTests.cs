@@ -77,6 +77,39 @@ namespace XCity.Simulation.Tests
             Assert.True(transfer.ContainerPosition.DistanceTo(anchors.YardSlot) < 0.01f);
         }
 
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void ForkliftUsesTheApronTurnAndReturnsEmptyAfterHandingOff(bool export)
+        {
+            var yard = new PortPoint(0, .4f, 0);
+            var corner = new PortPoint(0, .4f, 4);
+            var pad = new PortPoint(4, .4f, 4);
+            var path = new PortStackerPath(new[] { yard, corner, pad });
+            var anchors = new PortTransferAnchors(yard, yard, pad, new PortPoint(4, 1, 9), 3, 4, path);
+            var transfer = new PortCargoTransfer();
+            transfer.Start(export ? PortTransferDirection.Export : PortTransferDirection.Import, anchors);
+            bool tookTurn = false, returnedEmpty = false;
+            for (int i = 0; i < 300 && transfer.IsActive; i++)
+            {
+                transfer.Advance(.05f, berthValid: true, shipDocked: true);
+                if (transfer.Stage == PortTransferStage.StackerTransport)
+                {
+                    Assert.Equal(ContainerHolder.ReachStacker, transfer.Holder);
+                    PortPoint p = transfer.StackerPosition;
+                    Assert.True(System.MathF.Abs(p.X) < .01f || System.MathF.Abs(p.Z - 4) < .01f);
+                    tookTurn |= p.X > .5f;
+                }
+                if (transfer.Stage == PortTransferStage.StackerReturn)
+                {
+                    returnedEmpty = true;
+                    Assert.Equal(export ? ContainerHolder.TransferPad : ContainerHolder.Yard, transfer.Holder);
+                }
+            }
+            Assert.True(tookTurn && returnedEmpty);
+            Assert.Equal(PortTransferStage.Completed, transfer.Stage);
+        }
+
         [Fact]
         public void Advance_CancelsGracefully_WhenBerthDestroyedOrShipDeparts()
         {

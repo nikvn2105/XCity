@@ -25,6 +25,7 @@ namespace XCity
         StackerAlignAndLock,
         StackerTransport,
         StackerRelease,
+        StackerReturn,
         CraneApproach,
         CraneLowerAndLock,
         CraneHoistClear,
@@ -56,6 +57,32 @@ namespace XCity
         }
     }
 
+    internal sealed class PortStackerPath
+    {
+        private readonly PortPoint[] _points;
+        private readonly float[] _distances;
+        internal float Length => _distances[_distances.Length - 1];
+
+        internal PortStackerPath(PortPoint[] points)
+        {
+            _points = points;
+            _distances = new float[points.Length];
+            for (int i = 1; i < points.Length; i++)
+                _distances[i] = _distances[i - 1] + points[i - 1].DistanceTo(points[i]);
+        }
+
+        internal PortPoint Sample(float t, out PortPoint bearing)
+        {
+            float distance = Length * Math.Clamp(t, 0f, 1f);
+            int end = 1;
+            while (end < _points.Length - 1 && distance >= _distances[end]) end++;
+            PortPoint a = _points[end - 1], b = _points[end];
+            bearing = new PortPoint(b.X - a.X, 0f, b.Z - a.Z);
+            float span = _distances[end] - _distances[end - 1];
+            return PortPoint.Lerp(a, b, span > .001f ? (distance - _distances[end - 1]) / span : 0f);
+        }
+    }
+
     internal readonly struct PortTransferAnchors
     {
         public readonly PortPoint StackerStandby;
@@ -64,9 +91,10 @@ namespace XCity
         public readonly PortPoint ShipSlot;
         public readonly float ClearanceY;
         public readonly float BoomY;
+        internal readonly PortStackerPath StackerPath;
 
         public PortTransferAnchors(PortPoint stackerStandby, PortPoint yardSlot, PortPoint transferPad,
-            PortPoint shipSlot, float clearanceY, float boomY)
+            PortPoint shipSlot, float clearanceY, float boomY, PortStackerPath stackerPath = null)
         {
             StackerStandby = stackerStandby;
             YardSlot = yardSlot;
@@ -74,6 +102,7 @@ namespace XCity
             ShipSlot = shipSlot;
             ClearanceY = clearanceY;
             BoomY = boomY;
+            StackerPath = stackerPath;
         }
     }
 
@@ -90,6 +119,7 @@ namespace XCity
             PortTransferStage.StackerAlignAndLock,
             PortTransferStage.StackerTransport,
             PortTransferStage.StackerRelease,
+            PortTransferStage.StackerReturn,
             PortTransferStage.CraneApproach,
             PortTransferStage.CraneLowerAndLock,
             PortTransferStage.CraneHoistClear,
@@ -109,7 +139,8 @@ namespace XCity
             PortTransferStage.StackerApproach,
             PortTransferStage.StackerAlignAndLock,
             PortTransferStage.StackerTransport,
-            PortTransferStage.StackerRelease
+            PortTransferStage.StackerRelease,
+            PortTransferStage.StackerReturn
         };
 
         private PortTransferAnchors _anchors;
@@ -127,6 +158,8 @@ namespace XCity
         public PortPoint ContainerPosition { get; private set; }
         public PortPoint SpreaderPosition { get; private set; }
         public PortPoint StackerPosition { get; private set; }
+        internal PortPoint StackerBearing { get; private set; }
+        internal float Duration { get; private set; }
         public float LoadSwayOffset { get; private set; }
         public float SpreaderCableLength => MathF.Max(0.15f, _anchors.BoomY - SpreaderPosition.Y);
 
@@ -141,6 +174,8 @@ namespace XCity
             StackerPosition = anchors.StackerStandby;
             SpreaderPosition = new PortPoint(anchors.TransferPad.X, anchors.ClearanceY, anchors.TransferPad.Z);
             LoadSwayOffset = 0f;
+            Duration = 0f;
+            foreach (PortTransferStage stage in _sequence) Duration += StageDuration(stage);
             EnterStage(_sequence[0]);
             EvaluatePositions();
         }
@@ -186,12 +221,20 @@ namespace XCity
         {
             Stage = stage;
             _stageElapsed = 0f;
-            _stageDuration = stage switch
+            _stageDuration = StageDuration(stage);
+        }
+
+        private float StageDuration(PortTransferStage stage)
+        {
+            float travel = _anchors.StackerPath == null ? 1.15f : MathF.Max(.65f, _anchors.StackerPath.Length / 4.2f);
+            bool export = Direction == PortTransferDirection.Export;
+            return stage switch
             {
-                PortTransferStage.StackerApproach => 0.90f,
+                PortTransferStage.StackerApproach => _anchors.StackerPath != null && !export ? travel : .90f,
                 PortTransferStage.StackerAlignAndLock => 0.45f,
-                PortTransferStage.StackerTransport => 1.15f,
+                PortTransferStage.StackerTransport => travel,
                 PortTransferStage.StackerRelease => 0.45f,
+                PortTransferStage.StackerReturn => _anchors.StackerPath != null && export ? travel : .65f,
                 PortTransferStage.CraneApproach => 0.70f,
                 PortTransferStage.CraneLowerAndLock => 0.85f,
                 PortTransferStage.CraneHoistClear => 0.90f,
@@ -237,11 +280,14 @@ namespace XCity
             PortPoint cranePickupHigh = new PortPoint(cranePickup.X, _anchors.ClearanceY, cranePickup.Z);
             PortPoint craneDropHigh = new PortPoint(craneDrop.X, _anchors.ClearanceY, craneDrop.Z);
             LoadSwayOffset = 0f;
+            StackerBearing = Bearing(stackerPickup, stackerDrop);
 
             switch (Stage)
             {
                 case PortTransferStage.StackerApproach:
-                    StackerPosition = PortPoint.Lerp(_anchors.StackerStandby, stackerPickup, t);
+                    StackerPosition = _anchors.StackerPath != null && !export
+                        ? FollowStackerPath(t, towardsPad: true)
+                        : PortPoint.Lerp(_anchors.StackerStandby, stackerPickup, t);
                     SpreaderPosition = cranePickupHigh;
                     break;
                 case PortTransferStage.StackerAlignAndLock:
@@ -249,15 +295,22 @@ namespace XCity
                     SpreaderPosition = cranePickupHigh;
                     break;
                 case PortTransferStage.StackerTransport:
-                    float carryLift = 0.55f * MathF.Sin(StageProgress * MathF.PI);
-                    PortPoint carried = PortPoint.Lerp(stackerPickup, stackerDrop, t);
+                    float carryLift = 0.34f * MathF.Sin(StageProgress * MathF.PI);
+                    PortPoint carried = _anchors.StackerPath == null ? PortPoint.Lerp(stackerPickup, stackerDrop, t)
+                        : FollowStackerPath(t, towardsPad: export);
                     StackerPosition = carried;
                     ContainerPosition = new PortPoint(carried.X, carried.Y + carryLift, carried.Z);
                     SpreaderPosition = cranePickupHigh;
                     break;
                 case PortTransferStage.StackerRelease:
-                    StackerPosition = PortPoint.Lerp(stackerDrop, _anchors.StackerStandby, t * 0.45f);
+                    StackerPosition = stackerDrop;
                     ContainerPosition = stackerDrop;
+                    SpreaderPosition = cranePickupHigh;
+                    break;
+                case PortTransferStage.StackerReturn:
+                    StackerPosition = _anchors.StackerPath != null && export
+                        ? FollowStackerPath(t, towardsPad: false)
+                        : PortPoint.Lerp(stackerDrop, _anchors.StackerStandby, t);
                     SpreaderPosition = cranePickupHigh;
                     break;
                 case PortTransferStage.CraneApproach:
@@ -294,6 +347,16 @@ namespace XCity
                     break;
             }
         }
+
+        private PortPoint FollowStackerPath(float t, bool towardsPad)
+        {
+            PortPoint point = _anchors.StackerPath.Sample(towardsPad ? t : 1f - t, out var facing);
+            StackerBearing = towardsPad ? facing : new PortPoint(-facing.X, 0f, -facing.Z);
+            return point;
+        }
+
+        private static PortPoint Bearing(PortPoint from, PortPoint to) =>
+            new PortPoint(to.X - from.X, 0f, to.Z - from.Z);
 
         private static float Clamp01(float v) => v < 0f ? 0f : v > 1f ? 1f : v;
         private static float SmoothStep(float t) => t * t * (3f - 2f * t);

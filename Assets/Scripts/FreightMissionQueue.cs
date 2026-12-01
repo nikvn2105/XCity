@@ -11,6 +11,8 @@ namespace XCity
         internal readonly FreightSource Source;
         internal readonly int Origin, Destination;
         internal readonly bool PortExport;
+        internal bool IsOffMap => Source == FreightSource.OffMap;
+        internal bool IsOutsideExport => IsOffMap && Destination < 0;
         internal bool IsContainer => Source == FreightSource.PortYard || PortExport;
 
         internal FreightOrder(FreightSource source, int origin, int destination, bool portExport = false)
@@ -34,14 +36,20 @@ namespace XCity
 
         private readonly List<FreightOrder> _pending = new List<FreightOrder>();
         private readonly HashSet<int> _shops = new HashSet<int>();
+        private readonly HashSet<int> _outsideExports = new HashSet<int>();
         internal int ActiveCount { get; private set; }
         internal int PendingCount => _pending.Count;
 
         internal void EnqueueShop(FreightOrder order, bool needsDelivery, bool assigned)
         {
-            if ((!needsDelivery && !assigned) || order.Source == FreightSource.OffMap || order.IsContainer ||
+            if ((!needsDelivery && !assigned) || order.IsOutsideExport || order.IsContainer ||
                 !_shops.Add(order.Destination)) return;
             _pending.Add(order);
+        }
+
+        internal void EnqueueOutsideExport(FreightOrder order)
+        {
+            if (order.IsOutsideExport && _outsideExports.Add(order.Origin)) _pending.Add(order);
         }
 
         internal void EnqueueContainer(FreightOrder order, int handoffs)
@@ -72,14 +80,25 @@ namespace XCity
                 FreightOrder order = _pending[i];
                 if (!invalid(order)) continue;
                 _pending.RemoveAt(i);
-                if (!order.IsContainer) _shops.Remove(order.Destination);
+                ReleaseOrder(order);
             }
         }
 
         internal void Complete(FreightOrder order)
         {
             ActiveCount--;
-            if (!order.IsContainer) _shops.Remove(order.Destination);
+            ReleaseOrder(order);
+        }
+        internal void RetryOutside(FreightOrder order)
+        {
+            ActiveCount--;
+            _pending.Add(order);
+        }
+
+        private void ReleaseOrder(FreightOrder order)
+        {
+            if (order.IsOutsideExport) _outsideExports.Remove(order.Origin);
+            else if (!order.IsContainer) _shops.Remove(order.Destination);
         }
     }
 

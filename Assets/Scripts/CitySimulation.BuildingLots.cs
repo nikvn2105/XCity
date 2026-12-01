@@ -147,7 +147,8 @@ namespace XCity
                 for (int z = area.MinZ; z <= area.MaxZ; z++)
                 {
                     if (!WorldTerrain.IsLand(x, z)) return LotIssue.Water;
-                    if (checkOccupied && _cells[x, z].Type != CellType.Empty) return LotIssue.Occupied;
+                    if (checkOccupied && (_cells[x, z].Type != CellType.Empty ||
+                        !CanBuildUnderHighway(x, z, CellType.Residential))) return LotIssue.Occupied;
                     var patch = edited < 0 ? WorldTerrain.GetSurface(x, z) : WorldTerrain.SurfaceAfterEdit(x, z, edited, tier, planned);
                     bottom = Math.Min(bottom, patch.MinY);
                     top = Math.Max(top, patch.MaxY);
@@ -245,6 +246,8 @@ namespace XCity
             cell.LotDepth = (byte)size.Depth;
             cell.LotTurns = (byte)lot.QuarterTurns;
             if (BuildingStyleCatalog.NormalizeStyle(cell, style) != style) return false;
+            if (style == 0 && cell.Type == CellType.Industrial && cell.Model == BuildingModel.Default)
+                cell.Style = PickIndustrialLotStyle(x, z, size.Width);
             if (cell.Type == CellType.Residential) Population += BuildingCatalog.Residents(cell);
             Money -= cost;
             SetBuildingLot(x, z, cell, lot, changed);

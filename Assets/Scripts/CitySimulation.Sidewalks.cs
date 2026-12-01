@@ -40,7 +40,8 @@ namespace XCity
             if (cell.Type == CellType.Sidewalk) return SidewalkIssue.AlreadyBuilt;
             bool vacantZone = IsZoneBuildingType(cell.Type) && cell.Model == BuildingModel.Default && cell.Level == 0 &&
                 cell.ZoneConstruction == 0 && !cell.HasBuildingLot;
-            if (cell.Type != CellType.Empty && !vacantZone) return SidewalkIssue.Occupied;
+            if (cell.Type != CellType.Empty && !vacantZone || !CanBuildUnderHighway(x, z, CellType.Sidewalk))
+                return SidewalkIssue.Occupied;
             return IsBuildable(x, z, CellType.Sidewalk) ? SidewalkIssue.None : SidewalkIssue.Ground;
         }
 

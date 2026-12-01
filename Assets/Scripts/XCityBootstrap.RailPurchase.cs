@@ -6,12 +6,13 @@ namespace XCity
 {
     public partial class XCityBootstrap
     {
-        private Button _infoBuyRailTrain, _railOrderBuy;
+        private Button _infoBuyRailTrain, _railOrderBuy, _railOrderSlot;
         private GameObject _railOrderPanel;
         private Text _railOrderTypeLabel, _railOrderRouteLabel, _railOrderEngineLabel, _railOrderWagonLabel, _railOrderQuoteLabel;
+        private Text _railOrderSlotLabel, _railOrderBuyLabel;
         private readonly List<RailRoute> _railOrderRoutes = new List<RailRoute>();
         private int _railOrderStation = -1, _railOrderRouteIndex, _railOrderWagons = 2;
-        private bool _railOrderFreight;
+        private bool _railOrderFreight, _railOrderSecond;
         private RailEngine _railOrderEngine = RailEngine.Light;
 
         private void OpenRailPurchase()
@@ -21,6 +22,7 @@ namespace XCity
             if (_railOrderStation < 0) return;
             _railOrderFreight = _city.IsFreightRailStation(_railOrderStation);
             _railOrderRouteIndex = 0;
+            _railOrderSecond = false;
             _railOrderEngine = RailEngine.Light;
             _railOrderWagons = 2;
             EnsureRailPurchasePanel();
@@ -32,20 +34,27 @@ namespace XCity
         {
             if (_railOrderPanel != null) return;
             _railOrderPanel = CreatePanel(_safeAreaRoot, "RailPurchase", Vector2.one, Vector2.one,
-                new Vector2(-356, -412), new Vector2(-12, -92), UiTheme.Panel);
+                new Vector2(-356, -464), new Vector2(-12, -92), UiTheme.Panel);
             Transform panel = _railOrderPanel.transform;
             BuildLabel(panel, UiText.RailBuy, UiTheme.BodySize, Vector2.zero, Vector2.one,
-                new Vector2(12, 272), new Vector2(-58, -8), TextAnchor.MiddleLeft);
-            Add("×", 274, 330, 265, CloseRailPurchase, out _);
+                new Vector2(12, 324), new Vector2(-58, -8), TextAnchor.MiddleLeft);
+            Add("×", 274, 330, 317, CloseRailPurchase, out _);
+            _railOrderSlot = Add("", 12, 330, 255, () =>
+            {
+                _railOrderSecond = !_railOrderSecond;
+                RefreshRailPurchase();
+            }, out _railOrderSlotLabel);
             Add("", 12, 151, 204, () =>
             {
                 _railOrderFreight = !_railOrderFreight;
                 _railOrderRouteIndex = 0;
+                _railOrderSecond = false;
                 RefreshRailPurchase();
             }, out _railOrderTypeLabel);
             Add("", 160, 330, 204, () =>
             {
                 _railOrderRouteIndex++;
+                _railOrderSecond = false;
                 RefreshRailPurchase();
             }, out _railOrderRouteLabel);
             Add("", 12, 151, 150, () =>
@@ -61,7 +70,7 @@ namespace XCity
             }, out _railOrderWagonLabel);
             _railOrderQuoteLabel = BuildLabel(panel, "", UiTheme.SmallSize, Vector2.zero, Vector2.one,
                 new Vector2(12, 65), new Vector2(-12, -174), TextAnchor.UpperLeft);
-            _railOrderBuy = Add(UiText.RailBuy, 12, 330, 12, ConfirmRailPurchase, out _);
+            _railOrderBuy = Add(UiText.RailBuy, 12, 330, 12, ConfirmRailPurchase, out _railOrderBuyLabel);
 
             Button Add(string label, int left, int right, int bottom, UnityEngine.Events.UnityAction action, out Text text)
             {
@@ -91,6 +100,9 @@ namespace XCity
             _railOrderWagonLabel.text = $"{_railOrderWagons}/{CitySimulation.RailWagonLimit(_railOrderEngine)} toa";
             if (_railOrderRoutes.Count == 0)
             {
+                _railOrderSlot.interactable = false;
+                _railOrderSlotLabel.text = UiText.RailConsistLabel(false, RailEngine.None);
+                _railOrderBuyLabel.text = UiText.RailBuy;
                 _railOrderRouteLabel.text = UiText.RailNoRoutes;
                 _railOrderQuoteLabel.text = UiText.RailBuyNeedsRoute;
                 _railOrderBuy.interactable = false;
@@ -99,8 +111,13 @@ namespace XCity
             _railOrderRouteIndex %= _railOrderRoutes.Count;
             RailRoute line = _railOrderRoutes[_railOrderRouteIndex];
             _railOrderRouteLabel.text = $"Tuyến {line.Id} · {_railOrderRouteIndex + 1}/{_railOrderRoutes.Count}";
-            var quote = _city.QuoteRailTrain(_railOrderStation, line.Id, _railOrderEngine, _railOrderWagons);
+            _railOrderSlot.interactable = true;
+            RailEngine existing = _railOrderSecond ? line.SecondEngine : line.Engine;
+            _railOrderSlotLabel.text = UiText.RailConsistLabel(_railOrderSecond, existing);
+            _railOrderBuyLabel.text = UiText.RailBuyAction(_railOrderSecond, existing);
+            var quote = _city.QuoteRailTrain(_railOrderStation, line.Id, _railOrderEngine, _railOrderWagons, _railOrderSecond);
             _railOrderQuoteLabel.text = quote.Issue == RailPurchaseIssue.Route ? UiText.RailInterrupted :
+                quote.Price == 0 ? UiText.RailBuyStatus(quote.Issue) :
                 $"{UiText.Price(quote.Price, false)} · Vận hành {quote.OperatingCost}/lượt\n" +
                 $"Sức chứa {quote.Capacity} {(_railOrderFreight ? "container" : "khách")} · Đoàn {quote.Length:0.0}/{quote.Platform:0.0} m\n" +
                 UiText.RailBuyStatus(quote.Issue);
@@ -111,7 +128,7 @@ namespace XCity
         {
             if (_railOrderRoutes.Count == 0 ||
                 !_city.TryBuyRailTrain(_railOrderStation, _railOrderRoutes[_railOrderRouteIndex].Id,
-                    _railOrderEngine, _railOrderWagons))
+                    _railOrderEngine, _railOrderWagons, _railOrderSecond))
             {
                 RefreshRailPurchase();
                 return;
