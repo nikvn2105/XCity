@@ -377,9 +377,31 @@ namespace XCity
         public const string RaiseTerrain = "Nâng";
         public const string LowerTerrain = "Hạ";
         public const string LevelTerrain = "San phẳng";
-        public const string TerraformHint = "Kéo chọn vùng, chỉnh ▲▼ rồi bấm Xong";
+        public const string TerraformHint = "Kéo chọn vùng, chỉnh ▲▼ rồi bấm Áp dụng";
         public const string TerrainApply = "Áp dụng";
         public static string TerrainTierLabel(int tier, int cost) => $"Tầng {tier} · ${cost:N0}";
+        internal static string TerrainHeightChange(float lower, float upper)
+        {
+            const string format = "+0;-0;0";
+            return lower == upper ? $"Cao độ {lower.ToString(format)} m" :
+                $"Cao độ {lower.ToString(format)} / {upper.ToString(format)} m";
+        }
+
+        internal static string TerraformIssue(TerrainIssue issue, bool hasChanges)
+        {
+            string message = issue switch
+            {
+                TerrainIssue.Unchanged => "Địa hình đã ở tầng này",
+                TerrainIssue.Transport => "Vướng đường, ray hoặc bến",
+                TerrainIssue.Building => "Vướng công trình",
+                TerrainIssue.Water => "Vướng nước hoặc bờ",
+                TerrainIssue.Funds => "Thiếu ngân sách",
+                TerrainIssue.Unavailable => "Không thể chỉnh địa hình ở đây",
+                _ => null
+            };
+            return hasChanges && message != null ? $"{message} · Chỉ áp dụng ô hợp lệ" : message;
+        }
+
         public const string LevelTerrainHint = "Kéo chọn vùng, chỉnh ▲▼ rồi bấm Áp dụng";
         public static string TerraformPrice(int price) => $"Chi phí: ${price:N0}/ô/tầng";
 

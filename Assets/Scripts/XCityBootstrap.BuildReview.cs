@@ -76,6 +76,7 @@ namespace XCity
         private void ClearBuildReview()
         {
             _pendingBuild = PendingBuild.None;
+            HideTerrainGhost();
             _pendingRoadEnd = null;
             _placementTurns = -1;
             if (_buildReview != null) _buildReview.SetActive(false);
@@ -162,10 +163,11 @@ namespace XCity
                     break;
                 case PendingBuild.Terrain:
                     RequoteTerrainSelection();
-                    cost = _strokeCost;
+                    ShowTerrainGhost();
+                    cost = _terrainPlan.Cost;
                     _terrainLabel.text = UiText.TerrainTierLabel(_terrainTarget, cost);
-                    valid = _plannedTerraform.Count > 0;
-                    message = valid ? null : UiText.BuildingLotIssue(_strokeOverBudget ? LotIssue.Funds : LotIssue.Occupied);
+                    valid = _terrainPlan.Tiers.Count > 0;
+                    message = UiText.TerraformIssue(_terrainPlan.Issue, valid);
                     break;
                 default:
                     return false;
@@ -222,10 +224,11 @@ namespace XCity
 
         private void ConfirmBuildReview()
         {
-            int price = _presentedBuildCost, facing = _quotedTurns;
+            int price = _presentedBuildCost, facing = _quotedTurns, terrainRevision = _terrainQuoteRevision;
             if (_buildViewOnly || !RefreshBuildReview()) return;
             var kind = _pendingBuild;
-            if (price != _presentedBuildCost || kind == PendingBuild.Building && facing != _quotedTurns)
+            if (price != _presentedBuildCost || kind == PendingBuild.Building && facing != _quotedTurns ||
+                kind == PendingBuild.Terrain && terrainRevision != _terrainQuoteRevision)
             {
                 ShowToast(UiText.BuildQuoteChanged, UiTheme.Warning, UiIcon.Info);
                 return;

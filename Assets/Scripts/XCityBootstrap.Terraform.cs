@@ -1,13 +1,12 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.Rendering;
 
 namespace XCity
 {
     public partial class XCityBootstrap
     {
-        private readonly Dictionary<int, byte> _plannedTerraform = new Dictionary<int, byte>(PreviewPoolCapacity);
-
         private static bool IsTerraformAction(BuildTool tool) =>
             tool is BuildTool.RaiseTerrain or BuildTool.LowerTerrain or BuildTool.LevelTerrain;
 
@@ -18,49 +17,50 @@ namespace XCity
             _ => TerrainTool.Level
         };
 
-        // Terrain tools work on the rectangle between the first touch and the finger, not on the drag path,
-        // so a whole building pad can be raised, lowered or levelled in one stroke. The first cell stays
-        // first: Level flattens everything to its tier.
-        private const int MaxTerraformSide = 16; // 16 x 16 = the preview pool size
+        private const int MaxTerraformSide = 16;
+        private bool _terrainPending;
+        private byte _terrainTarget;
+        private int _terrainQuoteRevision;
+        private readonly List<(int X, int Z)> _terrainSelection = new List<(int, int)>(MaxTerraformSide * MaxTerraformSide);
+        private TerraformPlan _terrainPlan = new TerraformPlan();
+        private TerraformPlan _terrainScratch = new TerraformPlan();
+        private RectTransform _terrainPanel;
+        private Text _terrainLabel;
+        private readonly MeshBuilder _terrainGhost = new MeshBuilder();
+        private Mesh _terrainGhostMesh;
+        private MeshRenderer _terrainGhostRenderer;
+        private Material _terrainGhostMaterial;
+        private RectTransform _terrainDelta;
+        private Text _terrainDeltaText;
+        private Vector3 _terrainDeltaPoint;
 
         private void AddTerraformRectangle(Vector2Int origin, Vector2Int corner)
         {
             corner.x = Mathf.Clamp(corner.x, origin.x - MaxTerraformSide + 1, origin.x + MaxTerraformSide - 1);
             corner.y = Mathf.Clamp(corner.y, origin.y - MaxTerraformSide + 1, origin.y + MaxTerraformSide - 1);
-            HideStreetPreview();
-            _stroke.Clear();
-            _strokeCells.Clear();
-            _plannedTerraform.Clear();
-            _strokeCost = 0;
-            _strokeOverBudget = false;
-            _strokeBudget = _city.Money;
-            AddStrokeCell(origin);
+            if (_stroke.Count == 0) _stroke.Add(origin);
+            else if (_lastStrokeSample == corner) return;
+
+            _lastStrokeSample = corner;
+            _terrainSelection.Clear();
             int stepX = corner.x >= origin.x ? 1 : -1, stepZ = corner.y >= origin.y ? 1 : -1;
             for (int x = origin.x; x != corner.x + stepX; x += stepX)
             for (int z = origin.y; z != corner.y + stepZ; z += stepZ)
-                if (x >= 0 && z >= 0 && x < GridSize && z < GridSize) AddStrokeCell(new Vector2Int(x, z));
-            _lastStrokeSample = corner;
+                if (CitySimulation.IsInBounds(x, z)) _terrainSelection.Add((x, z));
+
+            byte tier = WorldTerrain.Tier(origin.x, origin.y);
+            _terrainTarget = CitySimulation.TerraformTarget(SelectedTerrainTool, tier, tier);
+            RequoteTerrainSelection();
+            ShowTerrainGhost();
+            // During the drag there is no action area yet.
+            _strokeCost = _terrainPlan.Cost;
+            _strokeOverBudget = _terrainPlan.Issue == TerrainIssue.Funds;
             UpdateStrokeCost();
         }
 
-        // After the drag the selection waits for the player: ▲/▼ move the target tier for the whole area,
-        // Xong applies it (one undo step), Hủy drops it. The default target follows the chosen tool from the
-        // first cell's tier: Level keeps it, Raise is one above, Lower one below.
-        private bool _terrainPending;
-        private byte _terrainTarget;
-        private readonly List<Vector2Int> _terrainSelection = new List<Vector2Int>();
-        private RectTransform _terrainPanel;
-        private Text _terrainLabel;
-
         private void BeginTerrainSelection()
         {
-            if (_stroke.Count == 0) return;
-            _terrainSelection.Clear();
-            _terrainSelection.AddRange(_stroke);
-            Vector2Int first = _stroke[0];
-            byte tier = WorldTerrain.Tier(first.x, first.y);
-            _terrainTarget = CitySimulation.TerraformTarget(SelectedTerrainTool, tier, tier);
-            _terrainPending = true;
+            _terrainPending = _terrainSelection.Count != 0;
         }
 
         private void RefreshTerrainSelection()
@@ -72,18 +72,14 @@ namespace XCity
 
         private void RequoteTerrainSelection()
         {
-            HideStreetPreview();
-            _stroke.Clear();
-            _strokeCells.Clear();
-            _plannedTerraform.Clear();
-            _strokeCost = 0;
-            _strokeOverBudget = false;
-            _strokeBudget = _city.Money;
-            foreach (Vector2Int cell in _terrainSelection) AddStrokeCell(cell);
+            _city.QuoteTerraform(_terrainSelection, TerrainTool.Level, _terrainTarget, _terrainScratch);
+            if (!_terrainPlan.Matches(_terrainScratch)) _terrainQuoteRevision++;
+            (_terrainPlan, _terrainScratch) = (_terrainScratch, _terrainPlan);
         }
 
         private void StepTerrainTarget(int delta)
         {
+            if (_buildViewOnly || !_terrainPending) return;
             int next = Mathf.Clamp(_terrainTarget + delta, 0, 3);
             if (next == _terrainTarget) return;
             _terrainTarget = (byte)next;
@@ -92,9 +88,7 @@ namespace XCity
 
         private void ApplyTerrainSelection()
         {
-            var cells = new List<(int X, int Z)>(_terrainSelection.Count);
-            foreach (Vector2Int cell in _terrainSelection) cells.Add((cell.x, cell.y));
-            if (_city.TryTerraform(cells, TerrainTool.Level, _terrainTarget))
+            if (_city.ApplyTerraform(_terrainPlan))
             {
                 _cityDirty = true;
                 _audio?.PlayTerrain();
@@ -107,8 +101,15 @@ namespace XCity
             if (!_terrainPending) return;
             _terrainPending = false;
             _terrainSelection.Clear();
-            if (_terrainPanel != null) _terrainPanel.gameObject.SetActive(false);
             CancelGesture();
+            RefreshHUD();
+        }
+
+        private void HideTerrainGhost()
+        {
+            if (_terrainPanel != null) _terrainPanel.gameObject.SetActive(false);
+            if (_terrainGhostRenderer != null) _terrainGhostRenderer.enabled = false;
+            if (_terrainDelta != null) _terrainDelta.gameObject.SetActive(false);
         }
 
         private void SetupTerrainPanel()
@@ -131,28 +132,141 @@ namespace XCity
             DistrictButton(_terrainPanel, "▲", () => StepTerrainTarget(1));
         }
 
-        private Material QuoteTerraformMarker(Vector2Int cell)
+        private void EnsureTerrainGhost()
         {
-            if (_strokeOverBudget) return _invalidPreviewMat;
-            Vector2Int start = _stroke[0];
-            if (_activeTool == BuildTool.LevelTerrain && !WorldTerrain.IsLand(start.x, start.y))
-                return _invalidPreviewMat;
+            if (_terrainGhostRenderer != null) return;
+            var root = new GameObject("TerrainPreview");
+            root.transform.SetParent(transform, false);
+            _terrainGhostMesh = new Mesh { name = "Terrain preview surface" };
+            _terrainGhostMesh.MarkDynamic();
+            root.AddComponent<MeshFilter>().sharedMesh = _terrainGhostMesh;
+            _terrainGhostRenderer = root.AddComponent<MeshRenderer>();
+            _terrainGhostMaterial = new Material(Resources.Load<Shader>("XCityOverlay"));
+            _terrainGhostMaterial.SetFloat("_UseVertexAlpha", 1f);
+            // A cut must remain visible through the terrain that will be removed.
+            _terrainGhostMaterial.SetFloat("_OverlayZTest", (float)CompareFunction.Always);
+            _terrainGhostRenderer.sharedMaterial = _terrainGhostMaterial;
+            _terrainGhostRenderer.shadowCastingMode = ShadowCastingMode.Off;
+            _terrainGhostRenderer.receiveShadows = false;
 
-            byte target = _terrainPending ? _terrainTarget : CitySimulation.TerraformTarget(SelectedTerrainTool,
-                WorldTerrain.Tier(cell.x, cell.y), WorldTerrain.Tier(start.x, start.y));
-            if (target == WorldTerrain.Tier(cell.x, cell.y)) return _roadPreviewMat; // already at the target, free
-            if (!_city.TryQuoteTerraform(cell.x, cell.y, target, out int cost, _plannedTerraform))
-                return _invalidPreviewMat;
-            if (cost > _strokeBudget)
+            var pill = CreatePanel(_safeAreaRoot, "TerrainHeightChange", Vector2.one * .5f, Vector2.one * .5f,
+                new Vector2(-80f, 0f), new Vector2(80f, 26f), UiTheme.PanelSolid).GetComponent<Image>();
+            pill.raycastTarget = false;
+            UiTheme.Round(pill, 10f);
+            _terrainDelta = pill.rectTransform;
+            _terrainDeltaText = BuildLabel(_terrainDelta, "", UiTheme.SmallSize, Vector2.zero, Vector2.one,
+                Vector2.zero, Vector2.zero);
+        }
+
+        private void ShowTerrainGhost()
+        {
+            EnsureTerrainGhost();
+            var mesh = _terrainGhost;
+            mesh.Clear();
+            int minX = GridSize, maxX = 0, maxZ = 0;
+            int minDelta = int.MaxValue, maxDelta = int.MinValue;
+            float labelY = 0f;
+            foreach (var point in _terrainSelection)
             {
-                _strokeOverBudget = true;
-                return _invalidPreviewMat;
+                int x = point.X, z = point.Z;
+                int index = CitySimulation.CellIndex(x, z);
+                if (!_terrainPlan.Cells.TryGetValue(index, out TerrainIssue issue)) continue;
+                TerrainPatch before = WorldTerrain.GetSurface(x, z);
+                TerrainPatch after = _terrainPlan.SurfaceAt(x, z);
+                Color32 tint;
+                if (_terrainPlan.Tiers.TryGetValue(index, out byte tier))
+                {
+                    int delta = tier - WorldTerrain.Tier(x, z);
+                    minDelta = Mathf.Min(minDelta, delta);
+                    maxDelta = Mathf.Max(maxDelta, delta);
+                    tint = delta > 0 ? new Color32(55, 221, 191, 107) : new Color32(255, 174, 88, 111);
+                    // An edge wall connects the proposed surface to ground level where the two differ.
+                    if (!_terrainPlan.Tiers.ContainsKey(index - GridSize) || x == 0) Edge(0f, 0f, 0f, 1f);
+                    if (!_terrainPlan.Tiers.ContainsKey(index + GridSize) || x == GridSize - 1) Edge(1f, 0f, 1f, 1f);
+                    if (!_terrainPlan.Tiers.ContainsKey(index - 1) || z == 0) Edge(0f, 0f, 1f, 0f);
+                    if (!_terrainPlan.Tiers.ContainsKey(index + 1) || z == GridSize - 1) Edge(0f, 1f, 1f, 1f);
+                }
+                else if (issue == TerrainIssue.Unchanged)
+                    tint = new Color32(152, 176, 192, 51);
+                else
+                {
+                    tint = new Color32(255, 84, 102, 115);
+                    after = before;
+                }
+
+                if (issue == TerrainIssue.Water && !WorldTerrain.IsLand(x, z))
+                {
+                    float water = WorldTerrain.IsFreshWater(x, z) ? before.MaxY : BridgeProfile.WaterSurface;
+                    after = new TerrainPatch(water, water, water, water);
+                }
+
+                for (int u = 0; u < 2; u++)
+                for (int v = 0; v < 2; v++)
+                    Quad(u * .5f, v * .5f, (u + 1) * .5f, (v + 1) * .5f, .045f, tint);
+
+                var line = tint;
+                line.a = 193;
+                const float grid = .023f;
+                Quad(0f, 0f, grid, 1f, .055f, line);
+                Quad(1f - grid, 0f, 1f, 1f, .055f, line);
+                Quad(grid, 0f, 1f - grid, grid, .055f, line);
+                Quad(grid, 1f - grid, 1f - grid, 1f, .055f, line);
+                minX = Mathf.Min(minX, x);
+                maxX = Mathf.Max(maxX, x);
+                maxZ = Mathf.Max(maxZ, z);
+                labelY = Mathf.Max(labelY, Mathf.Max(before.MaxY, after.MaxY));
+
+                void Edge(float u0, float v0, float u1, float v1)
+                {
+                    var side = tint;
+                    side.a = 65;
+                    for (int i = 0; i < 2; i++)
+                    {
+                        float a = i * .5f, b = (i + 1) * .5f;
+                        float ua = Mathf.Lerp(u0, u1, a), va = Mathf.Lerp(v0, v1, a);
+                        float ub = Mathf.Lerp(u0, u1, b), vb = Mathf.Lerp(v0, v1, b);
+                        mesh.AddQuad(Point(ua, va, before, 0f), Point(ub, vb, before, 0f),
+                            Point(ub, vb, after, 0f), Point(ua, va, after, 0f), Vector3.up, side);
+                    }
+                }
+
+                void Quad(float u0, float v0, float u1, float v1, float lift, Color32 color) =>
+                    mesh.AddQuad(Point(u0, v0, after, lift), Point(u0, v1, after, lift),
+                        Point(u1, v1, after, lift), Point(u1, v0, after, lift), Vector3.up, color);
+
+                Vector3 Point(float u, float v, TerrainPatch surface, float lift) =>
+                    new Vector3((x + u) * CellSize, surface.Sample(u, v) + lift, (z + v) * CellSize);
             }
 
-            _strokeCost += cost;
-            _strokeBudget -= cost;
-            _plannedTerraform.Add(CitySimulation.CellIndex(cell.x, cell.y), target);
-            return _roadPreviewMat;
+            mesh.ApplyTo(_terrainGhostMesh);
+            _terrainGhostRenderer.enabled = mesh.VertexCount != 0;
+            if (_terrainPlan.Tiers.Count == 0)
+            {
+                _terrainDeltaText.text = "";
+                _terrainDelta.gameObject.SetActive(false);
+                return;
+            }
+
+            _terrainDeltaPoint = new Vector3((minX + maxX + 1) * .5f * CellSize, labelY + .3f,
+                (maxZ + 1) * CellSize);
+            _terrainDeltaText.text = UiText.TerrainHeightChange(minDelta * WorldTerrain.TerraceStep, maxDelta * WorldTerrain.TerraceStep);
+            PositionTerrainDelta();
+        }
+
+        private void PositionTerrainDelta()
+        {
+            if (_terrainDelta == null || !_terrainGhostRenderer.enabled || string.IsNullOrEmpty(_terrainDeltaText.text)) return;
+            Vector3 point = _cam.WorldToScreenPoint(_terrainDeltaPoint);
+            bool visible = point.z > 0f && point.x >= 0 && point.y >= 0 && point.x < Screen.width && point.y < Screen.height;
+            _terrainDelta.gameObject.SetActive(visible);
+            if (visible && RectTransformUtility.ScreenPointToLocalPointInRectangle(_safeAreaRoot, point, null, out Vector2 local))
+                _terrainDelta.anchoredPosition = local + new Vector2(0f, 20f);
+        }
+
+        private void DisposeTerrainGhost()
+        {
+            if (_terrainGhostMesh != null) Destroy(_terrainGhostMesh);
+            if (_terrainGhostMaterial != null) Destroy(_terrainGhostMaterial);
         }
     }
 }
