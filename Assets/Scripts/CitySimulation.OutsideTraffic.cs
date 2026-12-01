@@ -8,6 +8,7 @@ namespace XCity
         internal readonly List<HighwayLeg> Highway = new List<HighwayLeg>();
         internal readonly List<int> Streets = new List<int>();
         internal int Road, BankHeading, Gate;
+        internal float StreetOffset;
 
         internal void Clear()
         {
@@ -18,7 +19,7 @@ namespace XCity
 
     public sealed partial class CitySimulation
     {
-        private const int OutsideTrafficSchemaVersion = DiamondSchemaVersion + 1;
+        internal const int OutsideTrafficSchemaVersion = DiamondSchemaVersion + 1;
         internal const int MoveInLimit = 6;
         private readonly SortedSet<int> _moveInPending = new SortedSet<int>();
         private readonly HashSet<int> _moveInActive = new HashSet<int>();
@@ -36,6 +37,7 @@ namespace XCity
             internal int Gate, Bank, Heading;
             internal bool Export;
             internal float HighwayLength;
+            internal float StreetOffset = .19f;
             internal readonly List<HighwayLeg> Highway = new List<HighwayLeg>();
         }
 
@@ -99,7 +101,7 @@ namespace XCity
         internal bool TryFindOutsideRoute(int localRoad, bool export, OutsideRoute result)
         {
             result.Clear();
-            if ((uint)localRoad >= GridSize * GridSize || _mapGates.Count == 0 || _diamonds.Count == 0) return false;
+            if ((uint)localRoad >= GridSize * GridSize || _mapGates.Count == 0 || _diamonds.Count == 0 && _presetRamps.Count == 0) return false;
             RefreshOutsideConnections();
 
             _outsideStreetFilter ??= IsOutsideStreet;
@@ -125,6 +127,7 @@ namespace XCity
                 result.Road = start;
                 result.BankHeading = connection.Heading;
                 result.Gate = connection.Gate;
+                result.StreetOffset = connection.StreetOffset;
             }
             return result.Highway.Count != 0;
         }
@@ -146,6 +149,18 @@ namespace XCity
                 ramp.Sample(ramp.Entrance ? 0f : ramp.Length, out RoadPoint bearing, out _, out _);
                 connection.Heading = Math.Abs(bearing.X) > Math.Abs(bearing.Z)
                     ? (bearing.X > 0f ? 1 : 0) : (bearing.Z > 0f ? 3 : 2);
+                _outsideConnections.Add(connection);
+            }
+            foreach (var ramp in _presetRamps.Values)
+            foreach (var pair in _mapGates)
+            {
+                var connection = new OutsideConnection
+                {
+                    Gate = pair.Key, Bank = ramp.Saved.road, Export = ramp.Saved.entrance,
+                    Heading = ramp.Heading, StreetOffset = HighwayRamp.StreetLane
+                };
+                if (!TryFindPresetRampRoute(ramp, pair.Value.Position, connection.Highway)) continue;
+                foreach (var leg in connection.Highway) connection.HighwayLength += leg.Length;
                 _outsideConnections.Add(connection);
             }
         }
