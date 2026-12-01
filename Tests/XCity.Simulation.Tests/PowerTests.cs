@@ -49,7 +49,7 @@ namespace XCity.Tests
                 Assert.True(city.TrySetCell(x, z + i, CellType.Residential));
                 Assert.True(city.TrySetCell(x + 2, z + i, CellType.Residential));
             }
-            foreach (var expected in new[] { (50, 30, 36), (100, 60, 55), (150, 90, 92), (200, 120, 165) })
+            foreach (var expected in new[] { (50, 30, 33), (100, 60, 50), (150, 90, 84), (200, 120, 150) })
             {
                 Assert.True(city.TrySetUtilityOutput(x + 2, z, expected.Item1));
                 UtilityReport report = city.GetUtilityReport(x + 2, z);
@@ -60,7 +60,7 @@ namespace XCity.Tests
                 Assert.Equal(report.Capacity <= 40 ? UtilityIssue.Capacity : UtilityIssue.None, report.Issue);
             }
             city.Tick();
-            Assert.Equal(165, city.LastBudget.Power);
+            Assert.Equal(150, city.LastBudget.Power);
             var options = new JsonSerializerOptions { IncludeFields = true };
             var snapshot = JsonSerializer.Deserialize<CitySnapshot>(JsonSerializer.Serialize(city.CreateSnapshot(), options), options);
             Assert.True(CitySimulation.TryRestore(snapshot, out var loaded));

@@ -174,7 +174,9 @@ namespace XCity
                 bool open = !panel.gameObject.activeSelf;
                 if (open)
                 {
-                    string current = option.Tool == BuildTool.Bridge ? BuildOptionStats(option, false) : stats;
+                    bool dynamicStats = option.Tool == BuildTool.Bridge ||
+                        CitySimulation.ServiceOf(option.Model) is BudgetService.Education or BudgetService.Health or BudgetService.Police or BudgetService.Fire;
+                    string current = dynamicStats ? BuildOptionStats(option, false) : stats;
                     body.text = connection.Length == 0 ? current : current + "\n" + connection;
                 }
                 label.text = open ? UiIcon.Close : UiIcon.Info;

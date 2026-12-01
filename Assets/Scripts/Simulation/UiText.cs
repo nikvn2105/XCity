@@ -450,6 +450,55 @@ namespace XCity
 
         // Budget panel.
         public const string Budget = "Ngân sách";
+        internal const string LogisticsTab = "Logistics";
+        internal const string LogisticsPin = "Ghim mốc so sánh";
+        internal const string LogisticsWaiting = "Cho game chạy để ghi số liệu logistics.";
+        internal const string LogisticsCurrent = "TB mỗi lượt";
+        internal const string LogisticsChange = "So với mốc";
+        internal const string LogisticsMetricsNote =
+            "Chuyến xe và lượt xe qua ô đường lấy từ điều phối hàng hóa và tính cả chặng xe tải nối ga. " +
+            "Nông sản dùng đơn vị riêng. Doanh thu xuất khẩu ghi khi hàng rời cảng.";
+        internal static string LogisticsTime(int ticks, int baselineTicks) => baselineTicks > 0
+            ? $"Trung bình {ticks:N0} lượt gần nhất · Mốc ghim {baselineTicks:N0} lượt"
+            : $"Trung bình {ticks:N0} lượt gần nhất";
+        internal static readonly string[] LogisticsMetrics =
+        {
+            "Lô giao đến cửa hàng bằng đường bộ",
+            "Lô giao đến cửa hàng qua tàu hàng",
+            "Đơn vị nông sản giao tới chợ",
+            "Chuyến xe tải theo điều phối",
+            "Lượt xe tải qua các ô đường",
+            "Lô hàng xuất khẩu",
+            "Doanh thu xuất khẩu",
+            "Chi vận hành tàu hàng",
+            "Chi duy trì cảng hàng hóa"
+        };
+        internal const string GrowthDemandTitle = "Nhu cầu phát triển";
+        internal const string GrowthNoFactors = "Nhu cầu đang cân bằng";
+        internal static string GrowthSectorName(GrowthSector sector) => sector switch
+        {
+            GrowthSector.Housing => "Nhà ở",
+            GrowthSector.Retail => "Thương mại",
+            GrowthSector.Industry => "Công nghiệp",
+            _ => "Văn phòng"
+        };
+        internal static string GrowthFactorText(GrowthFactor factor) => factor.Reason switch
+        {
+            GrowthReason.JobsAvailable => "Còn việc làm cho dân chuyển đến",
+            GrowthReason.JobsScarce => "Thiếu việc làm cho cư dân",
+            GrowthReason.ReadyHomes => "Còn nhà trống đủ hạ tầng",
+            GrowthReason.Tax => factor.Points > 0 ? "Thuế thấp hỗ trợ phát triển" : "Thuế cao làm giảm nhu cầu",
+            GrowthReason.RetailGap => factor.Points > 0 ? "Còn dư địa cho cửa hàng" : "Đã có nhiều cửa hàng",
+            GrowthReason.Customers => factor.Points > 0 ? "Dân cư tạo thêm sức mua" : "Sức mua dân cư còn thấp",
+            GrowthReason.GoodsShortage => "Nhiều cửa hàng thiếu hàng giao",
+            GrowthReason.IndustryGap => factor.Points > 0 ? "Còn dư địa cho công nghiệp" : "Khu sản xuất đã nhiều so với lực lượng lao động",
+            GrowthReason.FreightBlocked => "Cơ sở sản xuất khó giao hàng",
+            GrowthReason.IndustrialStaff => "Nhà máy còn vị trí chưa lấp",
+            GrowthReason.LocalSuppliers => "Cửa hàng cần thêm nguồn cung nội vùng",
+            GrowthReason.Graduates => factor.Points > 0 ? "Có lao động đại học cho văn phòng mới" : "Thiếu lao động đại học còn rảnh",
+            GrowthReason.OfficeStaff => "Văn phòng hiện tại còn thiếu nhân sự phù hợp",
+            _ => ""
+        };
         public const string TakeLoan = "Vay vốn";
         public const string Policies = "Chính sách";
         public const string CityWidePolicies = "Toàn thành phố";
@@ -474,9 +523,24 @@ namespace XCity
         };
         public const string Income = "Thu";
         public const string Spending = "Chi";
+        internal const string BudgetWaitingForTicks = "Chờ mô phỏng để tính dòng tiền";
+        internal const string BudgetSandbox = "Chế độ tự do dùng ngân quỹ không giới hạn";
+        internal const string BudgetCashAndDebtHeader = "NGÂN QUỸ";
+        internal static string BudgetBalance(int cash, int debt) => $"Số dư ${cash:N0}  ·  Dư nợ ${debt:N0}";
+        internal static string BudgetOperatingAverage(decimal net, int ticks) =>
+            $"Vận hành {net:+#,##0.0;-#,##0.0;0.0}{PerTick}  ·  TB {ticks:N0} lượt";
+        internal static string BudgetCapitalAndBorrowing(long capital, long borrowed) =>
+            $"Xây dựng ròng ${capital:N0}  ·  Vay hôm nay ${borrowed:N0}";
+        internal static string BudgetRunway(long ticks) => $"Dự kiến âm quỹ sau {ticks:N0} lượt ở mức thu chi này";
+        internal static string BudgetDebtCountdown(int ticks) =>
+            $"Âm ngân quỹ · Còn {System.Math.Max(0, ticks):N0} lượt nếu chưa bù đủ";
+        internal static string BudgetLargestCost(string name, int amount) => $"Chi lớn nhất · {name} ${amount:N0}{PerTick}";
+        internal static string UtilityOperatingCost(int output, int upkeep, int delta) =>
+            $"{UtilityOutput} {output}% · ${upkeep:N0}{PerTick}" +
+            (delta == 0 ? "" : $" ({delta:+#,##0;-#,##0;0} so với 100%)");
         public static readonly string[] TaxZones = { "Thuế nhà ở", "Thuế thương mại", "Thuế công nghiệp" };
         public static readonly string[] SpendingLines =
-            { "Đường", "Điện", "Giáo dục", "Y tế", "Công an", "Cứu hỏa", Garbage, "Tiện ích khác", "Hành chính", "Trả nợ", BusOperations, MetroOperations, RailOperations, FerryOperations, Policies };
+            { "Đường", "Điện", "Giáo dục", "Y tế", "Công an", "Cứu hỏa", Garbage, "Tiện ích khác", "Hành chính", "Trả nợ", BusOperations, MetroOperations, RailOperations, FerryOperations, Policies, "Nước và thoát nước" };
 
         public static string PowerSupply(int cells) => $"Cấp điện: {cells:N0} ô";
 
@@ -808,7 +872,7 @@ namespace XCity
         internal const string LargeWaterPump = "Máy bơm nước lớn";
         internal const string WastewaterWorks = "Nhà máy xử lý nước thải";
         internal const string UtilityOutput = "Công suất";
-        internal const string GarbageBulkOutput = "Rác · Áp cho mọi cơ sở";
+        internal const string GarbageBulkOutput = "Rác toàn TP";
         internal static string UtilityUsage(UtilityKind kind, int capacity, int? used = null)
         {
             string name = kind switch

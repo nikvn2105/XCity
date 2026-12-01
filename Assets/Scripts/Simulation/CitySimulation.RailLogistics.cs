@@ -249,12 +249,17 @@ namespace XCity
             }
             else if (shipment.phase == RailShipmentPhase.TruckToShop)
             {
-                if (_trafficResult != null)
+                CityCell shop = _cells[shipment.shop / GridSize, shipment.shop % GridSize];
+                if (shop.Type == CellType.Commercial && shop.Level > 0)
                 {
-                    _trafficResult.CargoStatus[shipment.shop] = CargoServed;
-                    if (!shipment.portOrigin) _trafficResult.CargoStatus[shipment.factory] = CargoServed;
-                    _trafficResult.RailDeliveries.TryGetValue(shipment.route, out int count);
-                    _trafficResult.RailDeliveries[shipment.route] = count + 1;
+                    _railDeliveriesAwaitingTick++;
+                    if (_trafficResult != null)
+                    {
+                        _trafficResult.CargoStatus[shipment.shop] = CargoServed;
+                        if (!shipment.portOrigin) _trafficResult.CargoStatus[shipment.factory] = CargoServed;
+                        _trafficResult.RailDeliveries.TryGetValue(shipment.route, out int count);
+                        _trafficResult.RailDeliveries[shipment.route] = count + 1;
+                    }
                 }
                 _railShipments.Remove(shipment);
                 if (shipment.portOrigin) InvalidateTraffic();

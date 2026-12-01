@@ -34,6 +34,8 @@
     <Compile Include="../../Assets/Scripts/Simulation/CitySave.cs" Link="Simulation/CitySave.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/CitySnapshot.cs" Link="Simulation/CitySnapshot.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/GameClock.cs" Link="Simulation/GameClock.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/CitySimulation.GrowthDemand.cs" Link="Simulation/CitySimulation.GrowthDemand.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/CitySimulation.LogisticsReport.cs" Link="Simulation/CitySimulation.LogisticsReport.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/CitySimulation.cs" Link="Simulation/CitySimulation.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/CitySimulation.TransportLots.cs" Link="Simulation/CitySimulation.TransportLots.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/CitySimulation.BuildingLots.cs" Link="Simulation/CitySimulation.BuildingLots.cs" />

@@ -53,6 +53,12 @@ namespace XCity
         public CityDaySample[] cityHistory;
         public HomeEducationData[] homeEducation;
         public DistrictHistoryData[] districtHistory;
+        public GrowthPressure[] growthPressure;
+        public LogisticsTotals[] logisticsSamples;
+        public int logisticsPendingRail;
+        public int[] budgetOperatingSamples;
+        public long budgetCapitalSpending;
+        public long budgetBorrowed;
         public long dayNetSum;
         public int dayNetTicks;
         public byte[] policies;

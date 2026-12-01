@@ -64,6 +64,13 @@ namespace XCity.Tests
             Assert.Equal(100, disconnected.EmploymentAt(x, z + 21));
             Assert.Equal(connected.LastBudget.IndustrialTax * 75 / 100, disconnected.LastBudget.IndustrialTax);
             Assert.Equal(connected.LastBudget.CommercialTax * 75 / 100, disconnected.LastBudget.CommercialTax);
+            GrowthPressure clear = Assert.Single(connected.CreateSnapshot().growthPressure);
+            GrowthPressure blocked = Assert.Single(disconnected.CreateSnapshot().growthPressure);
+            Assert.Equal(0, clear.shopShortage);
+            Assert.Equal(0, clear.blockedFreight);
+            Assert.True(blocked.shopShortage > 0);
+            Assert.True(blocked.blockedFreight > 0);
+            Assert.True(disconnected.CommercialDemand < connected.CommercialDemand);
 
             CitySimulation WithEducatedWorkforce()
             {

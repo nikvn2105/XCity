@@ -112,6 +112,8 @@ namespace XCity.Tests
             Tick(city, CitySimulation.HousingInterval);
             Assert.True(city.HousingInDistrict(0).ReadyVacancies > 0);
             Assert.True(city.ResidentialDemand < HousingDemandWithSamePopulation(city));
+            GrowthOutlook outlook = city.GrowthDemand(GrowthSector.Housing);
+            Assert.Contains(GrowthReason.ReadyHomes, new[] { outlook.First.Reason, outlook.Second.Reason, outlook.Third.Reason });
             Assert.True(city.TrySetCell(x - 1, z, CellType.Empty));
             Assert.Equal(0, city.HousingInDistrict(0).ReadyVacancies);
             var blocked = city.HousingBlocker(0, HousingIssue.Power);

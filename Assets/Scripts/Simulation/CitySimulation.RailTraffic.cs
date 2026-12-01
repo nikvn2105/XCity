@@ -22,7 +22,9 @@ namespace XCity
             {
                 if (!route.Active) continue;
                 if (!route.Freight) budget.RailFares += RailRiders(route.Id) * RailFare;
-                budget.RailOperations += RailOperations(route);
+                int operating = RailOperations(route);
+                budget.RailOperations += operating;
+                if (route.Freight) budget.FreightRailOperations += operating;
             }
         }
 
@@ -249,6 +251,8 @@ namespace XCity
                     ObserveTruckLeg(lot, offer.Shop, offer.Egress, 0);
                     if (_pass != 0)
                     {
+                        _result.FreightTruckLegs += (road != offer.Ingress[offer.Ingress.Length - 1] ? 1 : 0) +
+                            (offer.Egress.Length > 1 ? 1 : 0);
                         if (offer.Line.Managed)
                         {
                             _result.RailFreightOffers.Add(new RailShipment
@@ -262,6 +266,7 @@ namespace XCity
                         else
                         {
                             _result.CargoStatus[lot] = _result.CargoStatus[offer.Shop] = CargoServed;
+                            _result.DirectRailDeliveries++;
                             _result.RailDeliveries[offer.Line.Id] = offer.Line.Capacity - offer.Line.Remaining;
                         }
                     }

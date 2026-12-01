@@ -287,12 +287,23 @@ namespace XCity.Tests
                 Assert.True(reloaded.TryPlaceRailForklift(unload));
             }
             Assert.Equal((2, 8), reloaded.RailYardInventory(lastStation));
+            Assert.Equal(0, reloaded.RecentLogistics.Totals.railDeliveries);
             foreach (RailShipment item in shipments)
             {
                 Assert.True(reloaded.StartRailPickup(item));
                 reloaded.RailTruckArrived(item);
+                reloaded.RailTruckArrived(item);
             }
             Assert.Empty(reloaded.RailShipments);
+            var afterDelivery = reloaded.CreateSnapshot();
+            Assert.Equal(2, afterDelivery.logisticsPendingRail);
+            UnityJsonSaveTests.LikeJsonUtility(afterDelivery);
+            Assert.True(CitySimulation.TryRestore(afterDelivery, out var afterReload));
+            afterReload.Tick();
+            Assert.Equal(2, afterReload.RecentLogistics.Totals.railDeliveries);
+            afterReload.Tick();
+            Assert.Equal(2, afterReload.RecentLogistics.Totals.railDeliveries);
+            Assert.Equal(0, afterReload.RecentLogistics.Totals.exportIncome);
         }
 
         [Fact]
@@ -449,6 +460,8 @@ namespace XCity.Tests
             Assert.Equal((0, 8, 32), loaded.PortYardInventory(port));
             Assert.Equal(0, loaded.FreightMissions.PendingCount);
             Assert.Equal(24, loaded.CargoExports);
+            Assert.Equal(24 * CitySimulation.CargoExportIncome, loaded.LastBudget.CargoExportIncome);
+            Assert.Equal(24, loaded.RecentLogistics.Totals.exports);
             loaded.Tick();
             Assert.Equal((0, 1, 32), loaded.PortYardInventory(port));
             Assert.True(loaded.FreightMissions.TryDispatch(_ => true, out var order));
@@ -456,6 +469,29 @@ namespace XCity.Tests
             Assert.Equal((CitySimulation.CellIndex(maker.X, maker.Z), port), (order.Origin, order.Destination));
             Assert.False(loaded.FreightMissions.TryDispatch(_ => true, out _));
             Assert.Equal(8, loaded.CargoExports);
+            Assert.Equal(32, loaded.RecentLogistics.Totals.exports);
+            Assert.Equal(32 * CitySimulation.CargoExportIncome, loaded.RecentLogistics.Totals.exportIncome);
+            Assert.Equal(loaded.LastBudget.CargoPortUpkeep * 2, loaded.RecentLogistics.Totals.cargoPortCost);
+        }
+
+        [Fact]
+        public void CargoPortWithoutAYardBillsExportOnTheSimulatedSeaHandoff()
+        {
+            var city = new CitySimulation { Sandbox = true };
+            var site = PlacePort(city, BuildingModel.CargoPort, acceptRoad: FlatCargoSite);
+            var maker = Inland(site.Road, site.Turns, 0, 1);
+            var snapshot = city.CreateSnapshot();
+            var cells = new SortedDictionary<int, CityCell>();
+            for (int i = 0; i < snapshot.cells.Length; i++) cells.Add(snapshot.cellIndices[i], snapshot.cells[i]);
+            cells.Add(CitySimulation.CellIndex(maker.X, maker.Z), NetworkTests.Factory());
+            snapshot.cellIndices = cells.Keys.ToArray();
+            snapshot.cells = cells.Values.ToArray();
+            Assert.True(CitySimulation.TryRestore(snapshot, out var loaded));
+            Assert.Equal(0, loaded.CargoExports);
+            loaded.Tick();
+            Assert.Equal(1, loaded.CargoExports);
+            Assert.Equal(CitySimulation.CargoExportIncome, loaded.LastBudget.CargoExportIncome);
+            Assert.Equal(1, loaded.RecentLogistics.Totals.exports);
         }
 
         private static bool FlatCargoSite(int rx, int rz, int dx, int dz)
