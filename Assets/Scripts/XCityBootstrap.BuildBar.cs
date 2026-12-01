@@ -344,12 +344,12 @@ namespace XCity
 
             // A floating dock centred on the bottom edge; BuildBarTop stays the height it reserves.
             var bar = CreatePanel(_safeAreaRoot, "BuildBar", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
-                Vector2.zero, Vector2.zero, UiTheme.Panel);
+                Vector2.zero, Vector2.zero, UiTheme.HudSurface);
             var barRect = (RectTransform)bar.transform;
             barRect.pivot = new Vector2(0.5f, 0f);
             barRect.anchoredPosition = new Vector2(0f, 12f);
             barRect.sizeDelta = new Vector2(0f, BuildSlotHeight + 12f);
-            UiTheme.Float(bar.GetComponent<Image>(), 18f);
+            UiTheme.Float(bar.GetComponent<Image>(), UiTheme.HudPanelRadius);
             _buildBarRect = barRect;
             var pinned = BuildRect(bar.transform, "PinnedView", Vector2.zero, Vector2.up,
                 new Vector2(BuildDockInset, BuildDockInset), new Vector2(BuildDockInset + BuildViewWidth, -BuildDockInset));
@@ -445,7 +445,7 @@ namespace XCity
             UnityEngine.Events.UnityAction selected, out Text label)
         {
             var button = BuildButton(parent, "Choose", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-            UiTheme.Round(button.image, UiTheme.ButtonRadius, outline: false);
+            UiTheme.Round(button.image, UiTheme.HudButtonRadius, outline: false);
             Text glyph = BuildLabel(button.transform, icon, 24,
                 new Vector2(0f, .42f), Vector2.one, Vector2.zero, new Vector2(0f, -UiTheme.SpaceSmall));
             glyph.font = UiTheme.IconFont;
@@ -729,12 +729,12 @@ namespace XCity
         {
             if (_buildGroups == null) return;
             _buildViewLabel.text = _buildViewOnly ? UiText.BuildResume : UiText.BuildView;
-            _buildViewButton.image.color = ViewingMap ? UiTheme.Selected : UiTheme.Button;
+            _buildViewButton.image.color = ViewingMap ? UiTheme.HudAccent : UiTheme.Button;
             _buildDemolishButton.image.color = !ViewingMap && _activeTool == BuildTool.Bulldoze
                 ? UiTheme.Danger : UiTheme.Button;
             var activeGroup = _openBuildCategory?.Group;
             foreach (BuildGroup group in _buildGroups)
-                group.Button.image.color = group == activeGroup ? UiTheme.Selected : UiTheme.Button;
+                group.Button.image.color = group == activeGroup ? UiTheme.HudAccent : UiTheme.Button;
             RefreshHudOverlayButton();
             if (_spotlightCategory != null) SetSpotlight(_spotlightCategory);
         }

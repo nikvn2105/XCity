@@ -15,7 +15,8 @@ namespace XCity
         private const float IntroHoldUntil = 1.5f;
         private const float IntroRevealUntil = 2.3f;
         private const float IntroMenuUntil = 2.9f;
-        private const float MenuOrbitDegreesPerSecond = 4f;
+        private const float MenuStreetPitch = 16f;
+        private const float MenuStreetSweep = 5f;
         private const float OpeningPrepareTimeout = 2.5f;
         private const float OpeningMenuFade = 0.38f;
         private const float OpeningDuration = 4f;
@@ -23,6 +24,8 @@ namespace XCity
         private GameObject _introOverlay;
         private bool _skipIntro;
         private float _openingRenderedTime;
+        private float _menuStreetYaw;
+        private float _menuStreetTime;
         private RectTransform _menuWindow;
         private CanvasGroup _menuWindowGroup;
 
@@ -92,7 +95,7 @@ namespace XCity
             return row;
         }
 
-        // Puts the camera over the middle of the built-up area for the menu orbit.
+        // Frame the city from a street with a clear view between its buildings.
         private void FrameMenuCamera()
         {
             _cameraHeightOffset = 0f;
@@ -100,22 +103,83 @@ namespace XCity
             int count = 0;
             foreach (int index in _city.OccupiedIndices)
             {
-                sumX += index / GridSize;
-                sumZ += index % GridSize;
+                int x = index / GridSize;
+                int z = index % GridSize;
+                CityCell cell = _city.GetCell(x, z);
+                if (cell.Level == 0 || cell.Type == CellType.Road) continue;
+                sumX += x;
+                sumZ += z;
                 count++;
             }
             _camTarget = count == 0
                 ? new Vector3((WorldTerrain.Start.X + 0.5f) * CellSize, 0f, (WorldTerrain.Start.Z + 0.5f) * CellSize)
                 : new Vector3((sumX / (float)count + 0.5f) * CellSize, 0f, (sumZ / (float)count + 0.5f) * CellSize);
-            _camTarget.y = WorldTerrain.SurfaceY(_camTarget.x, _camTarget.z, CellSize);
-            _camDistance = Mathf.Clamp(Mathf.Sqrt(count) * CellSize * 0.9f, 60f, 260f);
-            _camPitch = 34f;
+            _camDistance = Mathf.Clamp(Mathf.Sqrt(count) * CellSize * .54f, 36f, 84f);
+            _menuStreetYaw = 45f;
+            _menuStreetTime = 0f;
+            AlignMenuCameraWithStreet();
+            _camTarget.y = WorldTerrain.SurfaceY(_camTarget.x, _camTarget.z, CellSize) + CellSize * .65f;
+            _camPitch = MenuStreetPitch;
+            _camYaw = _menuStreetYaw;
             UpdateCameraTransform();
+        }
+
+        private void AlignMenuCameraWithStreet()
+        {
+            int centerX = Mathf.FloorToInt(_camTarget.x / CellSize);
+            int centerZ = Mathf.FloorToInt(_camTarget.z / CellSize);
+            int bestScore = int.MinValue;
+            int bestX = centerX, bestZ = centerZ, approach = 0;
+            const int radius = 6;
+            for (int x = Mathf.Max(0, centerX - radius); x <= Mathf.Min(GridSize - 1, centerX + radius); x++)
+            for (int z = Mathf.Max(0, centerZ - radius); z <= Mathf.Min(GridSize - 1, centerZ + radius); z++)
+            {
+                if (!IsMenuStreet(x, z)) continue;
+                ScoreDirection(x, z, 0, 1, 0f);
+                ScoreDirection(x, z, 1, 0, 90f);
+                ScoreDirection(x, z, 0, -1, 180f);
+                ScoreDirection(x, z, -1, 0, 270f);
+            }
+            if (approach == 0) return;
+
+            _camTarget.x = (bestX + .5f) * CellSize;
+            _camTarget.z = (bestZ + .5f) * CellSize;
+            _camDistance = Mathf.Min(_camDistance, approach * CellSize);
+
+            void ScoreDirection(int x, int z, int dx, int dz, float yaw)
+            {
+                int behind = StreetLength(x, z, -dx, -dz);
+                if (behind < 6) return;
+                int ahead = StreetLength(x, z, dx, dz);
+                if (ahead < 3) return;
+                int score = behind + 2 * ahead - Mathf.Abs(x - centerX) - Mathf.Abs(z - centerZ);
+                if (score <= bestScore) return;
+                bestScore = score;
+                bestX = x;
+                bestZ = z;
+                approach = behind;
+                _menuStreetYaw = yaw;
+            }
+        }
+
+        private int StreetLength(int x, int z, int dx, int dz)
+        {
+            int length = 0;
+            while (length < 12 && IsMenuStreet(x + (length + 1) * dx, z + (length + 1) * dz)) length++;
+            return length;
+        }
+
+        private bool IsMenuStreet(int x, int z)
+        {
+            if (!CitySimulation.IsInBounds(x, z)) return false;
+            CityCell cell = _city.GetCell(x, z);
+            return cell.Type == CellType.Road && !cell.IsBridge && cell.RoadType != RoadType.Highway;
         }
 
         private void OrbitMenuCamera()
         {
-            _camYaw += MenuOrbitDegreesPerSecond * Time.unscaledDeltaTime;
+            _menuStreetTime += Time.unscaledDeltaTime;
+            _camYaw = _menuStreetYaw + MenuStreetSweep * Mathf.Sin(_menuStreetTime * .32f);
             UpdateCameraTransform();
         }
 

@@ -10,6 +10,15 @@ namespace XCity
         public static readonly Color Panel = new Color(0.05f, 0.07f, 0.10f, 0.80f);
         public static readonly Color PanelSolid = new Color(0.06f, 0.08f, 0.12f, 0.96f);
         public static readonly Color Inset = new Color(0.08f, 0.10f, 0.14f, 1f);
+        internal static readonly Color HudSurface = new Color32(22, 27, 35, 242);
+        internal static readonly Color HudInset = new Color32(34, 41, 52, 255);
+        internal static readonly Color HudPanel = new Color32(22, 27, 35, 252);
+        internal static readonly Color MenuScrim = new Color32(11, 17, 27, 28);
+        internal static readonly Color HudAccent = new Color32(36, 86, 159, 255);
+        internal static readonly Color HudAccentText = new Color32(177, 209, 255, 255);
+        internal static readonly Color AlertText = new Color32(255, 174, 151, 255);
+        internal const float HudPanelRadius = 12f;
+        internal const float HudButtonRadius = 8f;
 
         // Controls.
         public static readonly Color Button = new Color(1f, 1f, 1f, 0.07f);

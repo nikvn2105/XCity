@@ -161,21 +161,25 @@ namespace XCity
         }
 
         public bool TryLoad(int number, out CitySimulation city, out CitySaveSummary summary)
+            => TryLoad(number, out city, out summary, out _);
+
+        private bool TryLoad(int number, out CitySimulation city, out CitySaveSummary summary, out CitySnapshot snapshot)
         {
             SaveSlot slot = GetSlot(number);
             slot.Pending.GetAwaiter().GetResult();
-            city = Read(slot.Path, out summary);
+            city = Read(slot.Path, out summary, out snapshot);
             slot.PrimaryValid = city != null;
-            if (city == null) city = Read(slot.Backup, out summary);
+            if (city == null) city = Read(slot.Backup, out summary, out snapshot);
             return city != null;
         }
 
-        private CitySimulation Read(string path, out CitySaveSummary summary)
+        private CitySimulation Read(string path, out CitySaveSummary summary, out CitySnapshot snapshot)
         {
             summary = null;
+            snapshot = null;
             try
             {
-                return File.Exists(path) ? DecodeCity(File.ReadAllText(path), path, out summary) : null;
+                return File.Exists(path) ? DecodeCity(File.ReadAllText(path), path, out summary, out snapshot) : null;
             }
             catch (Exception ex) when (IsSaveError(ex))
             {
@@ -185,11 +189,14 @@ namespace XCity
         }
 
         private CitySimulation DecodeCity(string json, string path, out CitySaveSummary summary)
+            => DecodeCity(json, path, out summary, out _);
+
+        private CitySimulation DecodeCity(string json, string path, out CitySaveSummary summary, out CitySnapshot snapshot)
         {
             summary = null;
+            snapshot = null;
             try
             {
-                CitySnapshot snapshot;
                 if (json.StartsWith(HeaderPrefix, StringComparison.Ordinal))
                 {
                     var document = (SaveDocument)_decode(json, typeof(SaveDocument));
@@ -211,6 +218,7 @@ namespace XCity
                 _warn($"Invalid XCity save {Path.GetFileName(path)}: {ex.Message}");
             }
             summary = null;
+            snapshot = null;
             return null;
         }
 
@@ -227,6 +235,18 @@ namespace XCity
             SaveSlot slot = GetSlot(number);
             slot.Pending.GetAwaiter().GetResult();
             bool written = WriteSnapshot(slot, city.CreateSnapshot(), Summarize(city, name, DateTime.UtcNow));
+            slot.Pending = Task.FromResult(written);
+            return written;
+        }
+
+        public bool TryRenameSlot(int number, string name)
+        {
+            if (string.IsNullOrWhiteSpace(name) || !TryLoad(number, out var city, out var summary, out var snapshot))
+                return false;
+            var slot = GetSlot(number);
+            summary ??= Summarize(city, name, DateTime.UtcNow);
+            summary.name = name;
+            bool written = WriteSnapshot(slot, snapshot, summary, preserveBackup: true);
             slot.Pending = Task.FromResult(written);
             return written;
         }
@@ -260,14 +280,14 @@ namespace XCity
                 savedUtcTicks = savedAt.Ticks
             };
 
-        private bool WriteSnapshot(SaveSlot slot, CitySnapshot snapshot, CitySaveSummary summary)
+        private bool WriteSnapshot(SaveSlot slot, CitySnapshot snapshot, CitySaveSummary summary, bool preserveBackup = false)
         {
             try
             {
                 Directory.CreateDirectory(_directory);
                 WriteDocument(slot.Temporary, summary, _encode(snapshot));
                 if (File.Exists(slot.Path))
-                    File.Replace(slot.Temporary, slot.Path, slot.PrimaryValid ? slot.Backup : null);
+                    File.Replace(slot.Temporary, slot.Path, slot.PrimaryValid && !preserveBackup ? slot.Backup : null);
                 else
                     File.Move(slot.Temporary, slot.Path);
                 slot.PrimaryValid = true;

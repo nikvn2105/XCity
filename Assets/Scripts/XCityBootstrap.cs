@@ -348,6 +348,8 @@ namespace XCity
             return Mathf.Max(BridgeProfile.WaterSurface, WorldTerrain.SurfaceY(worldX, worldZ, CellSize));
         }
 
+        private const float HudReferenceWidth = 1280f;
+
         private void SetupHUD()
         {
             if (FindObjectOfType<EventSystem>() == null)
@@ -363,7 +365,7 @@ namespace XCity
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             var scaler = canvasObj.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1280, 720);
+            scaler.referenceResolution = new Vector2(HudReferenceWidth, 720);
             _hudRaycaster = canvasObj.AddComponent<GraphicRaycaster>();
             _hudPointer = new PointerEventData(EventSystem.current);
             _safeAreaRoot = new GameObject("SafeArea", typeof(RectTransform)).GetComponent<RectTransform>();
@@ -393,8 +395,8 @@ namespace XCity
                 $"{UiText.MapStyleName((int)WorldTerrain.Current.Style)} #{WorldTerrain.Current.Seed}";
             // A small pill under the top bar. While a fire burns, tapping it flies the camera there.
             var hintPill = CreatePanel(_safeAreaRoot, "HintPill", new Vector2(0.32f, 1), new Vector2(0.68f, 1),
-                new Vector2(0, -110), new Vector2(0, -78), UiTheme.Panel);
-            UiTheme.Round(hintPill.GetComponent<Image>(), 16f);
+                new Vector2(0, -110), new Vector2(0, -78), UiTheme.HudSurface);
+            UiTheme.Round(hintPill.GetComponent<Image>(), UiTheme.HudButtonRadius);
             hintPill.AddComponent<Button>().onClick.AddListener(FocusActiveFire);
             var statusObj = new GameObject("StatusText");
             statusObj.transform.SetParent(hintPill.transform, false);
@@ -482,6 +484,7 @@ namespace XCity
             if (SettingsOpen) RefreshCrashLogCount();
             if (MainMenuOpen)
             {
+                UpdateCityNameKeyboardLayout();
                 OrbitMenuCamera();
                 UpdateToasts();
                 UpdateFpsCounter();
@@ -523,6 +526,7 @@ namespace XCity
             _safeAreaRoot.offsetMax = Vector2.zero;
             FitBuildPicker();
             FitBudgetPanel();
+            if (MainMenuOpen) FitMenuWindow(_menuActions.activeSelf);
         }
 
         private void HandleInput()
@@ -2232,28 +2236,21 @@ namespace XCity
         {
             if (_bankruptPanel != null) return;
             CancelGesture();
-            Font font = UiTheme.Font;
-            _bankruptPanel = CreatePanel(_safeAreaRoot, "Bankruptcy", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero,
-                new Color(0.05f, 0.06f, 0.09f, 0.92f));
-            var message = new GameObject("Message", typeof(RectTransform));
-            message.transform.SetParent(_bankruptPanel.transform, false);
-            var rect = (RectTransform)message.transform;
-            rect.anchorMin = new Vector2(0.15f, 0.45f);
-            rect.anchorMax = new Vector2(0.85f, 0.80f);
-            rect.offsetMin = rect.offsetMax = Vector2.zero;
-            var text = message.AddComponent<Text>();
-            text.font = font;
-            text.fontSize = 30;
-            text.color = Color.white;
-            text.alignment = TextAnchor.MiddleCenter;
-            text.text = $"Thành phố đã phá sản\n<size=22>Ngân sách âm suốt {CitySimulation.BankruptcyTicks} lượt liên tiếp. " +
-                $"Dân số cuối cùng: {_city.Population:N0}</size>";
-            Button restart = CreateHudButton(_bankruptPanel.transform, font, UiText.NewCity, "NewCity");
-            var buttonRect = (RectTransform)restart.transform;
-            buttonRect.anchorMin = buttonRect.anchorMax = new Vector2(0.5f, 0.35f);
-            buttonRect.sizeDelta = new Vector2(320, 72);
-            restart.onClick.AddListener(OpenNewCityFromBankruptcy);
+            _bankruptPanel = CreateUiModal(_safeAreaRoot, new Vector2(.22f, .25f), new Vector2(.78f, .75f),
+                out Transform panel);
+            _bankruptPanel.name = "Bankruptcy";
+            AddMenuColumn(panel, UiTheme.SpaceLarge, UiTheme.SpaceMedium);
+            AddMenuLabel(panel, UiText.BankruptcyTitle, UiTheme.TitleSize, 48f, UiTheme.Text).fontStyle = FontStyle.Bold;
+            AddMenuLabel(panel, UiText.BankruptcySummary(CitySimulation.BankruptcyTicks, _city.Population),
+                UiTheme.BodySize, 64f, UiTheme.TextSoft);
+            Flexible(AddMenuGroup(panel, "DialogSpace", horizontal: false));
+            GameObject row = AddMenuActionRow(panel, "DialogActions");
+            var spacer = AddMenuGroup(row.transform, "Spacer", horizontal: false);
+            spacer.AddComponent<LayoutElement>().flexibleWidth = 1f;
+            var restart = CreateUiPrimaryButton(row.transform, UiText.NewCity, OpenNewCityFromBankruptcy);
+            restart.name = "NewCity";
         }
+
 
         private static void RestartAfterLoad(Scene scene, LoadSceneMode mode)
         {

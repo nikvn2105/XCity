@@ -67,16 +67,19 @@ namespace XCity
 
         private void SetupUXToolbar(Transform buttons)
         {
-            _lightButton = CreateIconButton(buttons, UiIcon.LightAuto, "Btn_Light");
+            _lightButton = CreateIconButton(buttons, UiIcon.LightAuto, "Btn_Light", UiTheme.BodySize);
+            _lightButton.image.color = Color.clear;
             _lightButton.onClick.AddListener(CycleLightingMode);
 
-            _followButton = CreateIconButton(buttons, UiIcon.Eye, "Btn_Follow");
+            _followButton = CreateIconButton(buttons, UiIcon.Eye, "Btn_Follow", UiTheme.BodySize);
             _followButton.onClick.AddListener(CycleFollowTarget);
 
-            _audioButton = CreateIconButton(buttons, UiIcon.VolumeOn, "Btn_Audio");
+            _audioButton = CreateIconButton(buttons, UiIcon.VolumeOn, "Btn_Audio", UiTheme.BodySize);
+            _audioButton.image.color = Color.clear;
             _audioButton.onClick.AddListener(ToggleAudioMute);
 
-            Button settingsButton = CreateIconButton(buttons, UiIcon.Settings, "Btn_Settings");
+            Button settingsButton = CreateIconButton(buttons, UiIcon.Settings, "Btn_Settings", UiTheme.BodySize);
+            settingsButton.image.color = UiTheme.HudInset;
             settingsButton.onClick.AddListener(ToggleSettings);
 
             RefreshUXButtons();
@@ -208,8 +211,8 @@ namespace XCity
             if (_followButton != null)
             {
                 _followButton.image.color = _followKind != FollowKind.None
-                    ? UiTheme.Active
-                    : UiTheme.Button;
+                    ? UiTheme.HudAccent
+                    : Color.clear;
             }
 
             if (_driverViewButton != null)

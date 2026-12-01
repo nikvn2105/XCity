@@ -25,33 +25,18 @@ namespace XCity
 
         private void SetupRailPanel()
         {
-            _railPanel = CreatePanel(_safeAreaRoot, "SurfaceRail", Vector2.one, Vector2.one,
-                new Vector2(-336, -402), new Vector2(-14, -112), UiTheme.Panel);
-            Transform panel = _railPanel.transform;
-            _railTitle = BuildLabel(panel, UiText.RailTransit, UiTheme.BodySize, Vector2.zero, Vector2.one,
-                new Vector2(12, 246), new Vector2(-59, -9), TextAnchor.MiddleLeft);
-            _railDetails = BuildLabel(panel, "", UiTheme.SmallSize, Vector2.zero, Vector2.one,
-                new Vector2(12, 104), new Vector2(-12, -50), TextAnchor.UpperLeft);
-            _railConfirm = AddButton(UiText.BusConfirmRoute, 12, 153, 56, ConfirmRailRoute);
-            _railClear = AddButton(UiText.BusClearDraft, 163, 310, 56, ResetRailDraft);
-            _railToMetro = AddButton(UiText.MetroRoutes, 163, 310, 56, () => ShowRailOverview(false));
-            _railPrevious = AddButton("‹", 12, 56, 8, () => MoveRailSelection(-1));
-            _railNext = AddButton("›", 64, 108, 8, () => MoveRailSelection(1));
-            _railDelete = AddButton(UiText.BusDeleteRoute, 120, 310, 8, RemoveRailRoute);
-            _railDeleteLabel = _railDelete.GetComponentInChildren<Text>();
-            AddButton("×", 266, 310, 240, CloseRailPanel);
-            _railPanel.SetActive(false);
-
-            Button AddButton(string label, float left, float right, float bottom, UnityAction action)
-            {
-                var button = BuildButton(panel, label, Vector2.zero, Vector2.zero,
-                    new Vector2(left, bottom), new Vector2(right, bottom + UiTheme.MinTouch));
-                BuildLabel(button.transform, label, UiTheme.TinySize + 1, Vector2.zero, Vector2.one,
-                    new Vector2(3, 0), new Vector2(-3, 0));
-                button.onClick.AddListener(action);
-                return button;
-            }
+            _railPanel = CreateUiRoutePanel("SurfaceRail", UiText.RailTransit, 290f, CloseRailPanel,
+                out _railTitle, out _railDetails);
+            Transform root = _railPanel.transform;
+            _railClear = AddUiRouteButton(root, UiText.BusClearDraft, 12f, 155f, true, ResetRailDraft);
+            _railToMetro = AddUiRouteButton(root, UiText.MetroRoutes, 163f, 310f, true, () => ShowRailOverview(false));
+            _railConfirm = AddUiRouteButton(root, UiText.BusConfirmRoute, 163f, 310f, true, ConfirmRailRoute, primary: true);
+            _railPrevious = AddUiRouteButton(root, UiText.RoutePrevious, 12f, 56f, false, () => MoveRailSelection(-1));
+            _railNext = AddUiRouteButton(root, UiText.RouteNext, 62f, 106f, false, () => MoveRailSelection(1));
+            _railDelete = AddUiRouteButton(root, UiText.BusDeleteRoute, 118f, 310f, false, RemoveRailRoute);
+            _railDeleteLabel = UiButtonCaption(_railDelete);
         }
+
 
         private void RefreshRailStroke()
         {

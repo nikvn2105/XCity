@@ -18,33 +18,18 @@ namespace XCity
 
         private void SetupMetroPanel()
         {
-            _metroPanel = CreatePanel(_safeAreaRoot, "MetroRoutes", Vector2.one, Vector2.one,
-                new Vector2(-336, -360), new Vector2(-14, -112), UiTheme.Panel);
-            Transform panel = _metroPanel.transform;
-            _metroTitle = BuildLabel(panel, UiText.MetroRoutes, UiTheme.BodySize, Vector2.zero, Vector2.one,
-                new Vector2(12, 204), new Vector2(-59, -9), TextAnchor.MiddleLeft);
-            _metroDetails = BuildLabel(panel, "", UiTheme.SmallSize, Vector2.zero, Vector2.one,
-                new Vector2(12, 104), new Vector2(-12, -50), TextAnchor.UpperLeft);
-            _metroBuild = AddButton(UiText.BusConfirmRoute, 12, 153, 56, ConfirmMetroDraft);
-            _metroClear = AddButton(UiText.BusClearDraft, 163, 310, 56, ResetMetroDraft);
-            _metroToRail = AddButton(UiText.RailTransit, 163, 310, 56, () => ShowRailOverview(true));
-            _metroPrevious = AddButton("‹", 12, 56, 8, () => MoveMetroSelection(-1));
-            _metroNext = AddButton("›", 64, 108, 8, () => MoveMetroSelection(1));
-            _metroDelete = AddButton(UiText.BusDeleteRoute, 120, 310, 8, RemoveSelectedMetro);
-            _metroDeleteLabel = _metroDelete.GetComponentInChildren<Text>();
-            AddButton("×", 266, 310, 198, CloseMetroPanel);
-            _metroPanel.SetActive(false);
-
-            Button AddButton(string label, float left, float right, float bottom, UnityAction onClick)
-            {
-                var button = BuildButton(panel, label, Vector2.zero, Vector2.zero,
-                    new Vector2(left, bottom), new Vector2(right, bottom + UiTheme.MinTouch));
-                BuildLabel(button.transform, label, UiTheme.TinySize + 1, Vector2.zero, Vector2.one,
-                    new Vector2(3, 0), new Vector2(-3, 0));
-                button.onClick.AddListener(onClick);
-                return button;
-            }
+            _metroPanel = CreateUiRoutePanel("MetroRoutes", UiText.MetroRoutes, 248f, CloseMetroPanel,
+                out _metroTitle, out _metroDetails);
+            Transform root = _metroPanel.transform;
+            _metroClear = AddUiRouteButton(root, UiText.BusClearDraft, 12f, 155f, true, ResetMetroDraft);
+            _metroToRail = AddUiRouteButton(root, UiText.RailTransit, 163f, 310f, true, () => ShowRailOverview(true));
+            _metroBuild = AddUiRouteButton(root, UiText.BusConfirmRoute, 163f, 310f, true, ConfirmMetroDraft, primary: true);
+            _metroPrevious = AddUiRouteButton(root, UiText.RoutePrevious, 12f, 56f, false, () => MoveMetroSelection(-1));
+            _metroNext = AddUiRouteButton(root, UiText.RouteNext, 62f, 106f, false, () => MoveMetroSelection(1));
+            _metroDelete = AddUiRouteButton(root, UiText.BusDeleteRoute, 118f, 310f, false, RemoveSelectedMetro);
+            _metroDeleteLabel = UiButtonCaption(_metroDelete);
         }
+
 
         private void PickMetroStation(Vector2Int point)
         {
