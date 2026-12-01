@@ -2369,7 +2369,9 @@ namespace XCity
                     _inspectionOutline.enabled = false;
 
                 bool reviewing = _pendingBuild != PendingBuild.None;
-                string hint = _buildViewOnly ? UiText.BuildViewHint : reviewing ? UiText.ReviewBuildHint : _activeTool switch
+                string hint = _buildViewOnly ? UiText.BuildViewHint :
+                    _pendingBuild == PendingBuild.Terrain ? UiText.ReviewTerrainHint :
+                    reviewing ? UiText.ReviewBuildHint : _activeTool switch
                 {
                     BuildTool.Pan => _trafficRoad >= 0 ? UiText.TrafficTapRoad : GetInspectionHint(),
                     BuildTool.Road => RoadHint,

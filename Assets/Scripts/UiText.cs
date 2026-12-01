@@ -662,6 +662,7 @@ namespace XCity
         internal const string BuildZoneLegend = "Xanh: hợp lệ · Vàng: ô dư · Đỏ: ô lỗi";
         internal const string BuildQuoteChanged = "Bản xem trước đã đổi. Kiểm tra lại rồi xác nhận.";
         internal const string ReviewBuildHint = "Kiểm tra phương án rồi bấm Xây hoặc Áp dụng";
+        internal const string ReviewTerrainHint = "Kiểm tra rồi bấm Áp dụng";
         internal const string UiKitConfirmTitle = "Xác nhận áp dụng";
         internal const string UiKitConfirmMessage = "Áp dụng các thay đổi đang xem trước?";
         internal static string BuildingCardSize(int width, int depth) => $"Kích thước: {width}×{depth} ô";
