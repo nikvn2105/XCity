@@ -236,6 +236,8 @@ namespace XCity.Tests
             Assert.Equal((0, 16), loaded.RailYardInventory(first));
             foreach (RailShipment shipment in loaded.RailShipments) loaded.RailTruckArrived(shipment);
             Assert.Equal((9, 16), loaded.RailYardInventory(first));
+            var staged = loaded.ReadRailDispatch(first);
+            Assert.Equal((9, 0, 0), (staged.Waiting, staged.Moving, staged.Delivered));
             var service = loaded.RailRoutes.Single();
             while (loaded.TryPlanRailForklift(service, 0, 1, 12, out var load))
                 Assert.True(loaded.TryPlaceRailForklift(load));
@@ -258,6 +260,8 @@ namespace XCity.Tests
             Assert.Equal(RailContainerHolder.Forklift, transfer.Holder);
             Assert.Equal(8, inTransit.RailTrainLoad(route));
             Assert.Equal((0, 8), inTransit.RailYardInventory(last));
+            var riding = inTransit.ReadRailDispatch(first);
+            Assert.Equal((1, 8, 0), (riding.Waiting, riding.Moving, riding.Delivered));
             var duringTrip = inTransit.CreateSnapshot();
             transfer.Cancel();
             Assert.Equal(RailContainerHolder.Train, transfer.Holder);
@@ -283,6 +287,9 @@ namespace XCity.Tests
             Assert.Equal(8, unloaded);
             Assert.Equal(0, inTransit.RailTrainLoad(route));
             Assert.Equal((8, 8), inTransit.RailYardInventory(last));
+            Assert.True(inTransit.TryFindLogisticsIssue(out int atCapacity, out var issue));
+            Assert.Equal((last, LogisticsIssue.Full), (atCapacity, issue));
+            Assert.Equal(9, inTransit.ReadRailDispatch(last).Waiting);
             var pickup = inTransit.RailShipments.First(item => item.phase == RailShipmentPhase.AtDestination);
             Assert.True(inTransit.StartRailPickup(pickup));
             Assert.Equal((7, 8), inTransit.RailYardInventory(last));

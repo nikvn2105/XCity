@@ -6,7 +6,8 @@ namespace XCity
 {
     public partial class XCityBootstrap
     {
-        private Button _logisticsTab, _logisticsPin;
+        private Button _logisticsTab, _logisticsPin, _logisticsFocus;
+        private Text _logisticsFocusLabel;
         private RectTransform _logisticsPage;
         private Text _logisticsPeriod;
         private readonly Text[] _logisticsValues = new Text[UiText.LogisticsMetrics.Length];
@@ -60,12 +61,27 @@ namespace XCity
             scroll.movementType = ScrollRect.MovementType.Clamped;
             scroll.content = CreateInspectorContent(viewport, "LogisticsRows");
             var content = scroll.content;
+            _logisticsFocus = AddInspectorButton(content, "LogisticsFocus", FocusLogisticsIssue, out _logisticsFocusLabel);
             AddLogisticsRow(content, "", UiText.LogisticsCurrent, UiText.LogisticsChange);
             for (int i = 0; i < _logisticsValues.Length; i++)
                 (_logisticsValues[i], _logisticsChanges[i]) = AddLogisticsRow(content, UiText.LogisticsMetrics[i], "", "");
             Text note = AddInspectorText(content);
             note.text = UiText.LogisticsMetricsNote;
             note.color = UiTheme.TextMuted;
+        }
+
+        private void FocusLogisticsIssue()
+        {
+            if (!_city.TryFindLogisticsIssue(out int anchor, out _)) return;
+            if (BudgetOpen) ToggleBudget();
+            SetBuildBarOverlay(CityOverlayMode.None);
+            SelectTool(BuildTool.Pan);
+            ClearTrafficRoad();
+            int x = anchor / GridSize, z = anchor % GridSize;
+            _inspectedCell = new Vector2Int(x, z);
+            _inspectedOverpassUpper = false;
+            FocusCamera(new Vector3((x + .5f) * CellSize, WorldTerrain.SurfaceY(x, z), (z + .5f) * CellSize));
+            RefreshHUD();
         }
 
         private static (Text Value, Text Change) AddLogisticsRow(Transform parent, string name, string value, string change)
@@ -89,6 +105,9 @@ namespace XCity
             _logisticsShownCity = _city;
             _logisticsShownTick = _city.TickCount;
 
+            _logisticsFocus.interactable = _city.TryFindLogisticsIssue(out int hub, out var issue);
+            _logisticsFocusLabel.text = _logisticsFocus.interactable
+                ? UiText.LogisticsFocusIssue(issue, hub / GridSize, hub % GridSize) : UiText.LogisticsNoIssue;
             LogisticsReport report = _city.RecentLogistics;
             _logisticsPin.interactable = report.Ticks > 0;
             _logisticsPeriod.text = report.Ticks == 0 ? UiText.LogisticsWaiting : UiText.LogisticsTime(report.Ticks, _logisticsBaseline.Ticks);
