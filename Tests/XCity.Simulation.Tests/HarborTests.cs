@@ -194,6 +194,12 @@ namespace XCity.Tests
             Assert.True(city.TryBuildPortYard(first.X, first.Z, port));
             Assert.Equal((0, 0, 32), city.PortYardInventory(port));
             Assert.True(city.TryBuildPortYard(second.X, second.Z, port));
+            Assert.True(city.TryPortForkliftYard(port, out int forkliftYard, out int staging, out int entrance));
+            Assert.Equal(CitySimulation.CellIndex(first.X, first.Z), forkliftYard);
+            Assert.Equal(port, city.BuildingAnchorIndex(entrance / CitySimulation.GridSize, entrance % CitySimulation.GridSize));
+            Assert.Equal(port + 1, city.GetCell(staging / CitySimulation.GridSize, staging % CitySimulation.GridSize).PortOwner);
+            Assert.Equal(1, System.Math.Abs(staging / CitySimulation.GridSize - entrance / CitySimulation.GridSize) +
+                System.Math.Abs(staging % CitySimulation.GridSize - entrance % CitySimulation.GridSize));
             Assert.False(city.TrySetCell(first.X + 1, first.Z + 1, CellType.Empty));
             Assert.False(city.TrySetCell(site.X, site.Z, CellType.Empty));
 
@@ -352,6 +358,12 @@ namespace XCity.Tests
             snapshot.cells = cells.Values.ToArray();
             if (stock > 0) snapshot.portYardStock = new[] { new PortYardStock { port = port, imports = stock } };
             Assert.True(CitySimulation.TryRestore(snapshot, out city));
+            HarborTrade notified = default;
+            city.PortSeaHandoff += (anchor, trade) =>
+            {
+                Assert.Equal(port, anchor);
+                notified = trade;
+            };
             city.Tick();
 
             if (stock == 0)
@@ -359,6 +371,7 @@ namespace XCity.Tests
                 // A nearby factory cannot take the reserved load. The empty yard books a sea delivery first.
                 Assert.True(city.NeedsCargoDelivery(shop.X, shop.Z));
                 Assert.Equal(1, city.GetHarborTrade(port).Imported);
+                Assert.Equal(1, notified.Imported);
                 Assert.Equal(1, city.PortYardInventory(port).Imports);
                 Assert.True(city.GetHarborManifest(port).StandardVisits + city.GetHarborManifest(port).SuperVisits > 0);
                 city.Tick();

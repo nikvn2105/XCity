@@ -135,7 +135,8 @@ namespace XCity
                 ("rail-forklift-loading", Vector3.zero, 22f, 54f, 328f),
                 ("rail-forklift-unloading", Vector3.zero, 22f, 53f, 32f),
                 ("rail-two-passenger-trains", Vector3.zero, 26f, 49f, 20f),
-                ("rail-two-freight-trains", Vector3.zero, 26f, 48f, 330f)
+                ("rail-two-freight-trains", Vector3.zero, 26f, 48f, 330f),
+                ("port-forklift-transfer", Vector3.zero, 32f, 62f, 315f)
             };
 
             const int width = 1280;
@@ -150,6 +151,7 @@ namespace XCity
             WorldView lastPrewarmed = LocalView;
             bool previewSandbox = _city.Sandbox;
             (int Origin, int Destination) forkliftStations = default;
+            int forkliftPort = -1;
 
             try
             {
@@ -211,6 +213,17 @@ namespace XCity
                             Application.Quit(1);
                             yield break;
                         }
+                    }
+                    if (shot.Name == "port-forklift-transfer")
+                    {
+                        var order = BuildPortFreightPreviewOrder();
+                        forkliftPort = order.Origin;
+                        int x = forkliftPort / GridSize, z = forkliftPort % GridSize;
+                        var portLot = _city.GetBuildingLot(x, z);
+                        int origin = CitySimulation.LegacyOffset;
+                        shot.Target = new Vector3(portLot.MinX + portLot.Width * .5f - origin, 0f,
+                            portLot.MinZ + portLot.Depth * .5f - origin) * CellSize;
+                        shot.Yaw = _city.GetCell(x, z).LotTurns * 90f + 315f;
                     }
                     if (shot.Name == "diamond-interchange") shot.Target = BuildDiamondPreview(out diamond);
                     if (shot.Name is "elevated-highway-curve" or "elevated-highway-water")
@@ -305,6 +318,18 @@ namespace XCity
                         _vehicles.Update(0f);
                     }
                     if (shot.Name == "cargo-port") _watercraft.PreviewDockedCargo(cargoPort.Anchor); 
+                    if (shot.Name == "port-forklift-transfer")
+                    {
+                        if (!_watercraft.PreviewPortForkliftCarry(forkliftPort, out var load))
+                        {
+                            Debug.LogError($"No port forklift handoff at {forkliftPort}.");
+                            Application.Quit(1);
+                            yield break;
+                        }
+                        _camTarget = Vector3.Lerp(_camTarget, load, .72f);
+                        UpdateCameraTransform();
+                        Debug.Log("XCITY_PORT_FORKLIFT carrying a sea container");
+                    }
                     if (shot.Name == "vessel-showcase")
                     {
                         Vector3 showcaseWorld = _camTarget;

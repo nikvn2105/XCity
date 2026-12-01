@@ -7,7 +7,7 @@ namespace XCity
 {
     internal sealed class RailYardForklifts : IDisposable
     {
-        private const float ForkReach = .80f;
+
         private const float CarryClearance = .46f;
 
         private sealed class Worker
@@ -148,8 +148,8 @@ namespace XCity
             Vector3 trackSide = crate.right;
             trackSide.y = 0f;
             Vector3 trainFacing = trackSide.normalized * Mathf.Sign(Vector3.Dot(trackSide, wagon - yard));
-            Vector3 yardBody = OnGround(yard - yardFacing * ForkReach);
-            Vector3 trainBody = OnGround(wagon - trainFacing * ForkReach);
+            Vector3 yardBody = OnGround(yard - yardFacing * ForkliftMeshFactory.Reach);
+            Vector3 trainBody = OnGround(wagon - trainFacing * ForkliftMeshFactory.Reach);
             Vector3 pickup = job.Loading ? yard : wagon, drop = job.Loading ? wagon : yard;
             Vector3 pickupBody = job.Loading ? yardBody : trainBody, dropBody = job.Loading ? trainBody : yardBody;
             int trainCell = CellOf(wagon);
@@ -233,7 +233,7 @@ namespace XCity
                 else if (t > .83f) facing = Vector3.Slerp(facing, worker.DropFacing, (t - .83f) / .17f);
                 float groundOffset = Mathf.Lerp(worker.Pickup.y - worker.Carry[0].y,
                     worker.Drop.y - worker.Carry[worker.Carry.Count - 1].y, t);
-                container = position + facing * ForkReach + Vector3.up * (groundOffset + CarryClearance);
+                container = position + facing * ForkliftMeshFactory.Reach + Vector3.up * (groundOffset + CarryClearance);
                 size = Mathf.Lerp(size, worker.Job.Loading ? .29f / 1.36f : 1f, t);
             }
             else
@@ -388,31 +388,7 @@ namespace XCity
 
         private void EnsureMeshes()
         {
-            if (_body != null) return;
-            var yellow = new Color32(234, 175, 39, 255);
-            var steel = new Color32(62, 67, 74, 255);
-            var glass = new Color32(78, 116, 132, 255);
-            _builder.Clear();
-            _builder.SetFrame(Vector3.zero, 0);
-            _builder.AddBox(new Vector3(0f, .24f, -.13f), new Vector3(.62f, .27f, .92f), yellow, yellow);
-            _builder.AddBox(new Vector3(0f, .56f, -.17f), new Vector3(.43f, .38f, .40f), glass, steel);
-            _builder.AddBox(new Vector3(0f, .78f, -.17f), new Vector3(.54f, .07f, .47f), yellow, yellow);
-            for (int side = -1; side <= 1; side += 2)
-            {
-                _builder.AddBox(new Vector3(.29f * side, .16f, -.42f), new Vector3(.12f, .30f, .25f), steel, steel);
-                _builder.AddBox(new Vector3(.30f * side, .16f, .22f), new Vector3(.14f, .30f, .26f), steel, steel);
-                _builder.AddBox(new Vector3(.19f * side, .53f, .34f), new Vector3(.058f, .93f, .058f), steel, steel);
-            }
-            _body = new Mesh { name = "Freight yard forklift" };
-            _builder.ApplyTo(_body);
-
-            _builder.Clear();
-            _builder.SetFrame(Vector3.zero, 0);
-            _builder.AddBox(new Vector3(0f, .04f, .40f), new Vector3(.48f, .12f, .08f), steel, steel);
-            for (int side = -1; side <= 1; side += 2)
-                _builder.AddBox(new Vector3(.17f * side, .01f, .64f), new Vector3(.075f, .045f, .54f), steel, steel);
-            _forks = new Mesh { name = "Forklift carriage" };
-            _builder.ApplyTo(_forks);
+            if (_body == null) ForkliftMeshFactory.Build(_builder, out _body, out _forks);
         }
 
         public void Dispose()
