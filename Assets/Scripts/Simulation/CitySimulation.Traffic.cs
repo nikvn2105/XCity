@@ -91,11 +91,25 @@ namespace XCity
         // drains the same calculation before proceeding, so routing and publication order are identical.
         internal bool AdvanceTraffic(int budget = TrafficFrameBudget) => AdvanceTraffic(budget, background: false);
 
-        internal bool AdvanceTrafficFrame() => AdvanceTraffic(TrafficFrameBudget, background: true);
+        internal bool AdvanceTrafficFrame()
+        {
+            bool ready = AdvanceTraffic(TrafficFrameBudget, background: true);
+            return ready || _trafficInspectionRefresh && !_trafficDirty && TickCount < _nextTrafficTick;
+        }
 
         private bool AdvanceTraffic(int budget, bool background)
         {
-            bool needsInspection = _inspectedTrafficRoad >= 0 && _trafficResult?.Inspection?.Road != _inspectedTrafficRoad;
+            bool needsInspection = _inspectedTrafficRoad >= 0 && _publishedTrafficInspection?.Road != _inspectedTrafficRoad;
+            if (_trafficInspectionRefresh && (_trafficDirty || TickCount >= _nextTrafficTick ||
+                _inspectionWorkRoad != _inspectedTrafficRoad))
+            {
+                if (_trafficWorker != null) _trafficCancellation.Cancel();
+                else
+                {
+                    _trafficCalculation.Cancel();
+                    _trafficInspectionRefresh = false;
+                }
+            }
             if (!_trafficDirty && TickCount < _nextTrafficTick && !needsInspection &&
                 _trafficWorker == null && _trafficCalculation?.Active != true) return true;
             if (_trafficWorker != null)
@@ -107,13 +121,16 @@ namespace XCity
                 _trafficCancellation = null;
                 if (current) return CommitTraffic();
                 _trafficCalculation.Cancel();
+                _trafficInspectionRefresh = false;
             }
+            if (!_trafficDirty && TickCount < _nextTrafficTick && !needsInspection && _trafficCalculation?.Active != true) return true;
             RefreshPower();
             _trafficCalculation ??= new TrafficCalculation(this);
             _trafficBuffer ??= new TrafficResult();
             if (!_trafficCalculation.Active)
             {
                 _trafficInspectionRefresh = !_trafficDirty && TickCount < _nextTrafficTick;
+                _inspectionWorkRoad = _inspectedTrafficRoad;
                 RefreshCoverage();
                 _trafficCalculation.Begin(_trafficBuffer);
             }
@@ -138,13 +155,20 @@ namespace XCity
 
         private bool CommitTraffic()
         {
+            if (_trafficInspectionRefresh)
+            {
+                _trafficInspectionRefresh = false;
+                _publishedTrafficInspection = _trafficBuffer.Inspection;
+                return true;
+            }
+
+            _publishedTrafficInspection = _trafficBuffer.Inspection;
             TrafficResult previous = _trafficResult;
             _trafficResult = _trafficBuffer;
             _trafficBuffer = previous;
             QueueRailShipments(_trafficResult.RailFreightOffers);
             _trafficDirty = false;
-            // Sampling a newly inspected road does not postpone the next regular traffic update.
-            if (!_trafficInspectionRefresh) _nextTrafficTick = TickCount + TrafficInterval;
+            _nextTrafficTick = TickCount + TrafficInterval;
             TrafficVersion++;
             UpdateEmploymentPercent();
             return true;
@@ -303,7 +327,7 @@ namespace XCity
                 if (_city._inspectedTrafficRoad >= 0)
                 {
                     int road = _city._inspectedTrafficRoad;
-                    result.Inspection = new TrafficFlowSnapshot(road, _city.TrafficInspectionDirections(road), _trafficScale);
+                    result.Inspection = new TrafficFlowSnapshot(road, _city.TrafficInspectionDirections(road), _trafficScale, _city.TickCount);
                 }
                 Array.Clear(_representative, 0, _representative.Length);
                 Array.Clear(_firstFlow, 0, _firstFlow.Length);

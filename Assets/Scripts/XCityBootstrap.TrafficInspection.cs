@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -17,6 +18,9 @@ namespace XCity
         private int _trafficGradeVersion = -1, _trafficGradeRoad = -1;
         private int[] _shownTrafficRoute;
         private LineRenderer _trafficOutline, _trafficRoute;
+        private Text _trafficPinText, _trafficComparison;
+        private Button _trafficPinButton;
+        private (int Heading, long Tick, double Load, double TruckShare)? _trafficPinned;
         private RectTransform _trafficContent;
         private ScrollRect _infoScroll;
         private Text _trafficDirectionText, _trafficFilterText, _trafficTotals, _trafficRouteLabel;
@@ -37,6 +41,7 @@ namespace XCity
             {
                 _trafficRoad = road;
                 _trafficHeading = -1;
+                _trafficPinned = null;
                 ClearTrafficRoute();
                 _city.InspectTrafficRoad(road);
             }
@@ -49,6 +54,7 @@ namespace XCity
         {
             if (_trafficRoad < 0) return;
             _trafficRoad = -1;
+            _trafficPinned = null;
             _trafficGradeRoad = -1;
             _trafficViewRoad = -1;
             _shownTraffic = null;
@@ -127,6 +133,8 @@ namespace XCity
 
             _trafficDirectionButton = AddInspectorButton(_trafficContent, "TrafficDirection", ChangeTrafficDirection, out _trafficDirectionText);
             _trafficTotals = AddInspectorText(_trafficContent);
+            _trafficPinButton = AddInspectorButton(_trafficContent, "PinTraffic", ToggleTrafficPin, out _trafficPinText);
+            _trafficComparison = AddInspectorText(_trafficContent);
             AddInspectorButton(_trafficContent, "TrafficFilter", () =>
             {
                 _trafficTrucks = !_trafficTrucks;
@@ -190,6 +198,7 @@ namespace XCity
                     UiText.TrafficDirectionLoad(flow, _shownTraffic.UnitsPerCar, _trafficTrucks);
             }
 
+            RefreshTrafficComparison();
             TrafficFlowPair selected = null;
             for (int i = 0; i < _trafficPairButtons.Length; i++)
             {
@@ -210,6 +219,32 @@ namespace XCity
                 DrawTrafficRoute(selected.Route);
             }
             else HideTrafficRoute();
+        }
+
+        private void ToggleTrafficPin()
+        {
+            if (_trafficPinned.HasValue) _trafficPinned = null;
+            else if (_shownTraffic != null && _trafficHeading >= 0)
+            {
+                var flow = _shownTraffic.Flow(_trafficHeading);
+                _trafficPinned = (_trafficHeading, _shownTraffic.Tick,
+                    (double)flow.TotalLoad / _shownTraffic.UnitsPerCar, flow.TruckLoadShare);
+            }
+            RefreshTrafficComparison();
+        }
+
+        private void RefreshTrafficComparison()
+        {
+            bool ready = _shownTraffic != null && _trafficHeading >= 0;
+            _trafficPinButton.interactable = ready || _trafficPinned.HasValue;
+            _trafficPinText.text = _trafficPinned.HasValue ? UiText.TrafficUnpin : UiText.TrafficPin;
+            _trafficComparison.gameObject.SetActive(ready);
+            if (!ready) return;
+            var flow = _shownTraffic.Flow(_trafficHeading);
+            _trafficComparison.text = _trafficPinned is { } pinned && pinned.Heading == _trafficHeading
+                ? UiText.TrafficComparison(pinned.Tick, pinned.Load, (double)flow.TotalLoad / _shownTraffic.UnitsPerCar,
+                    pinned.TruckShare, flow.TruckLoadShare)
+                : UiText.TrafficSampleTick(_shownTraffic.Tick);
         }
 
         private string TrafficEndpoint(int index)
@@ -265,15 +300,34 @@ namespace XCity
             }
         }
 
+        private void DrawInspectorRoute(LineRenderer line, IReadOnlyList<int> path, MeshBuilder arrows = null)
+        {
+            line.positionCount = path.Count;
+            arrows?.Clear();
+            Vector3 previous = RoutePoint(path[0]);
+            line.SetPosition(0, previous);
+            for (int i = 1; i < path.Count; i++)
+            {
+                Vector3 point = RoutePoint(path[i]);
+                line.SetPosition(i, point);
+                if (arrows != null && i % 4 == 1)
+                {
+                    Vector3 side = Vector3.Cross(Vector3.up, point - previous).normalized * .74f;
+                    Vector3 tail = Vector3.Lerp(previous, point, .30f) + Vector3.up * .25f;
+                    Vector3 tip = Vector3.Lerp(previous, point, .75f) + Vector3.up * .25f;
+                    arrows.AddTriangle(tail - side, tip, tail + side, Vector3.up, UiTheme.Gold);
+                }
+                previous = point;
+            }
+            line.enabled = true;
+        }
+
         private void DrawTrafficRoute(int[] path)
         {
             if (_shownTrafficRoute == path) return;
             if (_trafficRoute == null)
                 _trafficRoute = CreateMapLine("TrafficRoute", UiTheme.MapTeal, 0.45f);
-            _trafficRoute.positionCount = path.Length;
-            for (int i = 0; i < path.Length; i++)
-                _trafficRoute.SetPosition(i, RoutePoint(path[i]));
-            _trafficRoute.enabled = true;
+            DrawInspectorRoute(_trafficRoute, path);
             _shownTrafficRoute = path;
         }
     }

@@ -127,6 +127,37 @@ namespace XCity.Tests
             Assert.Empty(result.Flow(2).Trucks);
         }
 
+        [Fact]
+        public void InspectingSeveralRoadsDoesNotRepublishDispatchOrAdvanceTheTick()
+        {
+            var city = Sample(false, out int x, out int z);
+            while (!city.AdvanceTraffic()) { }
+            int version = city.TrafficVersion;
+            int money = city.Money;
+            int load = city.GetTrafficLoad(x + 1, z + 12);
+            long tick = city.TickCount;
+            for (int i = 8; i < 14; i++)
+            {
+                int road = CitySimulation.CellIndex(x + 1, z + i);
+                city.InspectTrafficRoad(road);
+                Assert.Equal(tick, Finish(city, road).Tick);
+                Assert.Equal(version, city.TrafficVersion);
+                Assert.Equal(load, city.GetTrafficLoad(x + 1, z + 12));
+                Assert.Equal(money, city.Money);
+            }
+        }
+
+        [Fact]
+        public void FrameCanAdvanceWhileInspectionHasNoResultYet()
+        {
+            var city = Sample(false, out int x, out int z);
+            while (!city.AdvanceTraffic()) { }
+            int road = CitySimulation.CellIndex(x + 1, z + 12);
+            city.InspectTrafficRoad(road);
+            Assert.True(city.AdvanceTrafficFrame());
+            Assert.Equal(city.TickCount, Finish(city, road).Tick);
+        }
+
         private static CitySimulation Sample(bool oneWay, out int x, out int z)
         {
             (x, z) = FindLand(196, 4, 26);
