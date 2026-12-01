@@ -698,6 +698,8 @@ namespace XCity
         public const string CurveModeOn = "Cong";
         public const string WideAvenueBlocked = "Đại lộ cần hai ô đất bằng cạnh nhau, không vướng công trình hoặc mép bản đồ.";
         public const string CurveModeOff = "Thẳng";
+        public const string RailCurveOn = "Vẽ ray cong";
+        public const string RailCurveOff = "Vẽ ray thẳng";
 
         // Top bar.
         public const string PerTick = "/lượt";

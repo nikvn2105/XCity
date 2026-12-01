@@ -23,8 +23,23 @@ namespace XCity
                 _camDistance = 86f;
                 _camPitch = 67f;
                 UpdateCameraTransform();
+                CheckReview(_activeTool == BuildTool.Pan && !_roadModePanel.gameObject.activeInHierarchy,
+                    "road modes visible before selecting a road");
+                SelectTool(BuildTool.Rail);
+                CheckReview(!_roadModePanel.gameObject.activeInHierarchy && _railCurveToggle.gameObject.activeInHierarchy,
+                    "rail tool showed the road controls");
+                _railCurveToggle.onClick.Invoke();
+                CheckReview(_curveRails && !_curveRoads, "rail curve mode changed the road mode");
+                _railCurveToggle.onClick.Invoke();
+                SelectTool(BuildTool.Residential);
+                CheckReview(!_roadModePanel.gameObject.activeInHierarchy && !_railCurvePanel.gameObject.activeInHierarchy,
+                    "road or rail controls visible for buildings");
+
                 _activeRoadType = RoadType.Avenue;
                 SelectTool(BuildTool.Road);
+                OpenBuildPicker(_buildGroups[1].Categories[0]);
+                CheckReview(!_roadModePanel.gameObject.activeInHierarchy, "road modes visible while browsing another tool");
+                CloseBuildPicker();
                 Canvas.ForceUpdateCanvases();
                 FitBuildBar();
                 CheckReview(_curveMode.interactable && _straightMode.gameObject.activeInHierarchy, "road modes missing");
@@ -46,6 +61,12 @@ namespace XCity
                 CheckReview(curve.At(.5f).Z > straight.az && (curve.ax, curve.az, curve.bx, curve.bz) ==
                     (straight.ax, straight.az, straight.bx, straight.bz) && _confirmBuild.interactable &&
                     _roadAnchor == start && _curvePreviewEnd == end && _city.Money == money, "slider moved an endpoint");
+                ToggleBuildView();
+                CheckReview(!_roadModePanel.gameObject.activeInHierarchy && _pendingBuild == PendingBuild.Curve,
+                    "view mode showed road controls or lost the draft");
+                ToggleBuildView();
+                CheckReview(_roadModePanel.gameObject.activeInHierarchy && _roadBendSlider.value == -10f &&
+                    _pendingBuild == PendingBuild.Curve, "resuming construction did not restore road controls");
             }
             catch (Exception error)
             {
@@ -86,7 +107,7 @@ namespace XCity
             WriteUiKitPreviewFrame("curve-blocked.png");
             CancelBuildReview();
             CheckReview(_city.Money == money && _pendingBuild == PendingBuild.None, "cancel altered the city");
-            Debug.Log($"XCITY_CURVE_SLIDER {Screen.width}x{Screen.height} twoTaps=ok endpoints=fixed obstruction=local undo=ok");
+            Debug.Log($"XCITY_CURVE_SLIDER {Screen.width}x{Screen.height} twoTaps=ok endpoints=fixed obstruction=local undo=ok roadContext=pass");
             Application.Quit();
 
             void Tap(Vector2Int cell)

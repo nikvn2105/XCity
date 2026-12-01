@@ -15,11 +15,14 @@ namespace XCity
         private readonly Mesh[] _roadGuideMeshes = new Mesh[2];
         private readonly MeshBuilder _roadGuideBuilder = new MeshBuilder();
         private const int RoadGuideCells = 60;
+        private const float RoadModeWidth = 2f * (UiTheme.MinTouch + 24f) + 3f * UiTheme.SpaceMedium;
         private bool _curveRoads, _curveRails;
         private Vector2Int? _roadBend;
         private MeshRenderer _roadBendMarker;
         private RectTransform _roadModePanel;
-        private Button _straightMode, _curveMode;
+        private Button _straightMode, _curveMode, _railCurveToggle;
+        private Text _railCurveLabel;
+        private RectTransform _railCurvePanel;
         private RectTransform _roadBendRow;
         private Slider _roadBendSlider;
         private float _roadBendAmount;
@@ -430,10 +433,8 @@ namespace XCity
             _roadModePanel = CreatePanel(_safeAreaRoot, "RoadMode", new Vector2(.15f, 0f), new Vector2(1f, 0f),
                 Vector2.zero, Vector2.zero, UiTheme.PanelSolid).GetComponent<RectTransform>();
             UiTheme.Round(_roadModePanel.GetComponent<Image>(), UiTheme.PanelRadius);
-            const float buttonWidth = UiTheme.MinTouch + 24f;
-            const float modesWidth = 2f * buttonWidth + 3f * UiTheme.SpaceMedium;
             var modes = BuildRect(_roadModePanel, "Modes", Vector2.zero, Vector2.up,
-                new Vector2(UiTheme.SpaceMedium, 4f), new Vector2(modesWidth - UiTheme.SpaceMedium, -4f));
+                new Vector2(UiTheme.SpaceMedium, 4f), new Vector2(RoadModeWidth - UiTheme.SpaceMedium, -4f));
             var layout = modes.gameObject.AddComponent<HorizontalLayoutGroup>();
             layout.spacing = UiTheme.SpaceMedium;
             layout.childControlWidth = layout.childControlHeight = true;
@@ -442,14 +443,23 @@ namespace XCity
             _curveMode = CreateUiSecondaryButton(modes, UiText.CurveModeOn, () => SetCurveMode(true));
             SetButtonArtwork(_curveMode, FindBuildArt("tool/curved-road"), 24f);
             _roadBendRow = BuildRect(_roadModePanel, "Curvature", Vector2.zero, Vector2.one,
-                new Vector2(modesWidth, 4f), new Vector2(-UiTheme.SpaceMedium, -4f));
+                new Vector2(RoadModeWidth, 4f), new Vector2(-UiTheme.SpaceMedium, -4f));
             _roadBendSlider = CreateUiLabeledSlider(_roadBendRow, UiText.UnifiedRampCurve, -RoadSegment.MaxSliderBend,
                 RoadSegment.MaxSliderBend, 0f, SetRoadCurvature, wholeNumbers: true);
+
+            _railCurvePanel = CreatePanel(_safeAreaRoot, "RailCurveMode", new Vector2(.15f, 0f), new Vector2(.15f, 0f),
+                Vector2.zero, Vector2.right * RoadModeWidth, UiTheme.PanelSolid).GetComponent<RectTransform>();
+            UiTheme.Round(_railCurvePanel.GetComponent<Image>(), UiTheme.PanelRadius);
+            var railControls = BuildRect(_railCurvePanel, "Controls", Vector2.zero, Vector2.one,
+                new Vector2(UiTheme.SpaceMedium, 4f), new Vector2(-UiTheme.SpaceMedium, -4f));
+            _railCurveToggle = CreateUiSecondaryButton(railControls, UiText.RailCurveOn, () => SetCurveMode(!_curveRails));
+            _railCurveLabel = _railCurveToggle.GetComponentInChildren<Text>();
         }
 
         private void SetCurveMode(bool curved)
         {
-            if (_buildViewOnly || curved == UsingCurveTool) return;
+            if (_buildViewOnly || _openBuildCategory != null ||
+                _activeTool is not (BuildTool.Road or BuildTool.Rail) || curved == UsingCurveTool) return;
             CancelGesture();
             if (_activeTool == BuildTool.Rail) _curveRails = curved;
             else _curveRoads = curved;
@@ -470,27 +480,39 @@ namespace XCity
         private void RefreshCurveToggle()
         {
             if (_roadModePanel == null) return;
-            bool visible = _activeTool is BuildTool.Road or BuildTool.Rail;
-            if (_roadModePanel.gameObject.activeSelf != visible) _roadModePanel.gameObject.SetActive(visible);
-            if (!visible) return;
+            bool placing = !_buildViewOnly && _openBuildCategory == null;
+            bool showRoadMode = placing && _activeTool == BuildTool.Road;
+            bool showRailMode = placing && _activeTool == BuildTool.Rail;
+            if (_roadModePanel.gameObject.activeSelf != showRoadMode) _roadModePanel.gameObject.SetActive(showRoadMode);
+            if (_railCurvePanel.gameObject.activeSelf != showRailMode) _railCurvePanel.gameObject.SetActive(showRailMode);
+            if (!showRoadMode && !showRailMode) return;
+
             bool reviewing = _pendingBuild is PendingBuild.Stroke or PendingBuild.Curve;
-            bool slider = _pendingBuild == PendingBuild.Curve && _activeTool == BuildTool.Road;
-            bool curved = UsingCurveTool;
             float bottom = reviewing ? BuildBarTop + UiTheme.MinTouch + 3f * UiTheme.SpaceMedium + 35f : BuildBarTop + UiTheme.SpaceMedium;
+            if (showRailMode)
+            {
+                var railMin = new Vector2(0f, bottom);
+                var railMax = new Vector2(RoadModeWidth, bottom + UiTheme.MinTouch + 8f);
+                if (_railCurvePanel.offsetMin != railMin) _railCurvePanel.offsetMin = railMin;
+                if (_railCurvePanel.offsetMax != railMax) _railCurvePanel.offsetMax = railMax;
+                string label = _curveRails ? UiText.RailCurveOff : UiText.RailCurveOn;
+                if (_railCurveLabel.text != label) _railCurveLabel.text = label;
+                return;
+            }
+
+            bool slider = _pendingBuild == PendingBuild.Curve;
+            bool curved = _curveRoads;
             if (_roadBendRow.gameObject.activeSelf != slider) _roadBendRow.gameObject.SetActive(slider);
             Vector2 anchor = new Vector2(slider ? 1f : .15f, 0f);
             Vector2 min = new Vector2(0f, bottom);
-            Vector2 max = new Vector2(slider ? -BuildPanelRightInset :
-                2f * (UiTheme.MinTouch + 24f) + 3f * UiTheme.SpaceMedium, bottom + UiTheme.MinTouch + 8f);
+            Vector2 max = new Vector2(slider ? -BuildPanelRightInset : RoadModeWidth, bottom + UiTheme.MinTouch + 8f);
             if (_roadModePanel.anchorMax != anchor) _roadModePanel.anchorMax = anchor;
             if (_roadModePanel.offsetMin != min) _roadModePanel.offsetMin = min;
             if (_roadModePanel.offsetMax != max) _roadModePanel.offsetMax = max;
-            _straightMode.interactable = _curveMode.interactable = !_buildViewOnly;
             Color straightColor = curved ? UiTheme.Button : UiTheme.Active;
             Color curveColor = curved ? UiTheme.Active : UiTheme.Button;
             if (_straightMode.colors.normalColor != straightColor) StyleUiButton(_straightMode, straightColor);
             if (_curveMode.colors.normalColor != curveColor) StyleUiButton(_curveMode, curveColor);
-            _roadBendSlider.interactable = !_buildViewOnly;
             _roadBendSlider.SetValueWithoutNotify(_roadBendAmount);
         }
 
