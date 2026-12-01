@@ -17,8 +17,46 @@ namespace XCity
         internal static Density ChoiceDensity(CityCell cell) => cell.Model == BuildingModel.Default
             ? DensityFor(cell) : BuildingCatalog.DensityOf(cell.Model);
 
-        internal static byte NormalizeStyle(CityCell cell, byte style) => style == 0 ||
+        internal static byte NormalizeStyle(CityCell cell, byte style) =>
+            style == 0 || IndustrialLotModelIndex(cell, style) >= 0 ||
             style <= Count(cell.Type, cell.Model, ChoiceDensity(cell)) ? style : (byte)0;
+
+        internal const int LegacyZoneLotStyleCount = 3;
+
+        // 1–10 already occur in saves, including lots merged from styled 1×1 factories.
+        private const int FirstIndustrialLotStyle = 11;
+
+        private static int IndustrialLotStyleOffset(int size) => size switch
+        {
+            2 => 0,
+            3 => 5,
+            4 => 10,
+            _ => -1
+        };
+
+        internal static int ZoneLotStyleCount(CellType type, int size) => LegacyZoneLotStyleCount +
+            (type == CellType.Industrial ? UiText.IndustrialLotNames(size).Length : 0);
+
+        // Picker choice 0 is automatic, followed by the legacy choices and the new models.
+        internal static byte ZoneLotStyleId(CellType type, int size, int choice) =>
+            type == CellType.Industrial && choice > LegacyZoneLotStyleCount
+                ? (byte)(FirstIndustrialLotStyle + IndustrialLotStyleOffset(size) + choice - LegacyZoneLotStyleCount - 1)
+                : (byte)choice;
+
+        internal static int IndustrialLotModelIndex(CityCell cell, byte style)
+        {
+            if (style < FirstIndustrialLotStyle || cell.Type != CellType.Industrial ||
+                cell.Model != BuildingModel.Default || cell.LotWidth != cell.LotDepth) return -1;
+            int offset = IndustrialLotStyleOffset(cell.LotWidth);
+            int index = style - FirstIndustrialLotStyle;
+            return offset >= 0 && index >= offset && index < offset + UiText.IndustrialLotNames(cell.LotWidth).Length
+                ? index : -1;
+        }
+
+        internal static int ZoneLotChoice(CellType type, int size, byte style) =>
+            type == CellType.Industrial && style >= FirstIndustrialLotStyle
+                ? style - ZoneLotStyleId(type, size, LegacyZoneLotStyleCount + 1) + LegacyZoneLotStyleCount + 1
+                : style;
 
         internal static int Count(CellType type, BuildingModel model, Density density) => Names(type, model, density).Length;
 

@@ -140,7 +140,11 @@ namespace XCity
                 ("rail-stock-freight", Vector3.zero, 13.2f, 42f, 208f),
                 ("rail-stock-passenger-detail", Vector3.zero, 3.8f, 29f, 219f),
                 ("rail-stock-freight-detail", Vector3.zero, 3.9f, 29f, 222f),
-                ("port-forklift-transfer", Vector3.zero, 32f, 62f, 315f)
+                ("port-forklift-transfer", Vector3.zero, 32f, 62f, 315f),
+                ("industrial-lots-2x2", Vector3.zero, 39f, 47f, 194f),
+                ("industrial-lots-3x3", Vector3.zero, 54f, 48f, 193f),
+                ("industrial-lots-4x4", Vector3.zero, 46f, 49f, 194f),
+                ("industrial-lots-detail", Vector3.zero, 16f, 37f, 213f)
             };
 
             const int width = 1280;
@@ -171,6 +175,15 @@ namespace XCity
                     }
                     if (shot.Name.StartsWith("rail-stock-", StringComparison.Ordinal))
                         shot.Target = StageRailStockPreview(shot.Name.Contains("freight"), shot.Name.EndsWith("-detail", StringComparison.Ordinal));
+                    bool industrialLotShot = shot.Name.StartsWith("industrial-lots-", StringComparison.Ordinal);
+                    if (industrialLotShot)
+                        shot.Target = shot.Name switch
+                        {
+                            "industrial-lots-2x2" => StageIndustrialLotPreview(2),
+                            "industrial-lots-3x3" => StageIndustrialLotPreview(3),
+                            "industrial-lots-4x4" => StageIndustrialLotPreview(4),
+                            _ => _industrialLotDetailTarget
+                        };
                     int highway = 0, deck = 0;
                     DiamondInterchange diamond = null;
                     HighwayRamp ramp = null;
@@ -305,7 +318,7 @@ namespace XCity
                     _camYaw = shot.Yaw;
                     UpdateCameraTransform();
                     bool farmShot = shot.Name == "farm-delivery";
-                    if (farmShot || emergencyShot)
+                    if (farmShot || emergencyShot || industrialLotShot)
                         _construction.Update(4f, draw: false, LocalView);
                     RefreshSceneDetail(int.MaxValue);
                     if (emergencyShot) _buildingRenderer.RebuildDirtyChunks(int.MaxValue);

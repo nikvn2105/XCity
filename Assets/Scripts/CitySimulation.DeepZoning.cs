@@ -108,6 +108,8 @@ namespace XCity
                     cell.LotWidth = (byte)(rotated ? lot.Depth : lot.Width);
                     cell.LotDepth = (byte)(rotated ? lot.Width : lot.Depth);
                     cell.LotTurns = (byte)lot.QuarterTurns;
+                    if (type == CellType.Industrial)
+                        cell.Style = PickIndustrialLotStyle(plot.X, plot.Z, cell.LotWidth);
                 }
                 SetBuildingLot(plot.X, plot.Z, cell, lot, changed);
             }
