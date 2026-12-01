@@ -176,9 +176,11 @@ namespace XCity
             };
             player.loopPointReached += _ => ended = true;
 
+            // Let the first frame initialize the graphics device before opening the decoder.
+            yield return null;
             // Android packages StreamingAssets inside the APK. Give its native decoder a local file.
             string cachePath = null;
-            if (Application.platform == RuntimePlatform.Android)
+            if (!_skipIntro && Application.platform == RuntimePlatform.Android)
             {
                 cachePath = Path.Combine(Application.temporaryCachePath, "XCityOpeningPlayback.mp4");
                 using var request = new UnityWebRequest(path, UnityWebRequest.kHttpVerbGET);
