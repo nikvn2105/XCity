@@ -26,6 +26,7 @@ namespace XCity
         private readonly Image[] _questDots = new Image[TutorialSteps];
         private Image _spotlight;
         private BuildCategory _spotlightCategory;
+        private Button _spotlightButton;
 
         private bool HasAnyOccupiedCell()
         {
@@ -234,7 +235,8 @@ namespace XCity
             string category = _tutorialStep switch
             {
                 0 => UiText.RoadTransport,
-                1 or 4 => UiText.Utilities,
+                1 => UiText.Power,
+                4 => UiText.BuildCleanWater,
                 2 => UiText.Residential,
                 _ => UiText.Commercial
             };
@@ -247,11 +249,14 @@ namespace XCity
 
         private void SetSpotlight(BuildCategory category)
         {
+            Button button = category?.Group == _openBuildCategory?.Group ? category?.Tab : category?.Group?.Button;
+            if (_spotlightCategory == category && _spotlightButton == button) return;
             if (_spotlight != null) Destroy(_spotlight.transform.parent.gameObject);
             _spotlight = null;
             _spotlightCategory = category;
-            if (category == null) return;
-            var holder = BuildDecoration(category.Button.transform, "Spotlight", Vector2.zero, Vector2.one,
+            _spotlightButton = button;
+            if (button == null) return;
+            var holder = BuildDecoration(button.transform, "Spotlight", Vector2.zero, Vector2.one,
                 new Vector2(-3, -3), new Vector2(3, 3), Color.clear);
             UiTheme.Round(holder, 14f);
             _spotlight = holder.transform.Find("Outline").GetComponent<Image>();

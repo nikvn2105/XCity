@@ -39,21 +39,7 @@ namespace XCity
             _rampAnchor = null;
         }
 
-        private void FinishPresetRamp(Vector2 position)
-        {
-            if (!_isDragging || IsPointerOverUI(position)) return;
-            PreviewPresetRamp(position);
-            if (!_rampAnchor.HasValue) return;
-            var cell = _rampAnchor.Value;
-            if (_rampQuote != RampQuote.Ready || !_city.TryBuildPresetRamp(cell.x, cell.y, _rampOnDeck, _activeTool == BuildTool.EntranceRamp))
-            {
-                var quote = _city.QuotePresetRamp(cell.x, cell.y, _rampOnDeck, _activeTool == BuildTool.EntranceRamp, out _, out _);
-                ShowToast(UiText.RampError(quote), UiTheme.Warning, UiIcon.Info);
-                return;
-            }
-            _cityDirty = true;
-            _audio?.PlayBridge();
-        }
+
 
         private bool TryPickPresetRamp(Ray ray, float limit, out Vector2Int cell)
         {

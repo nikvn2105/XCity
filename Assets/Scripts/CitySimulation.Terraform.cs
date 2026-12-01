@@ -5,6 +5,37 @@ namespace XCity
 {
     public enum TerrainTool : byte { Raise, Lower, Level }
 
+    internal enum TerrainIssue : byte { None, Unchanged, Water, Transport, Building, Funds, Unavailable }
+
+    internal sealed class TerraformPlan
+    {
+        internal readonly Dictionary<int, TerrainIssue> Cells = new Dictionary<int, TerrainIssue>();
+        internal readonly Dictionary<int, byte> Tiers = new Dictionary<int, byte>();
+        internal int Cost;
+        internal int Version;
+        internal TerrainIssue Issue;
+
+        internal bool Matches(TerraformPlan other)
+        {
+            if (Version != other.Version || Cost != other.Cost || Tiers.Count != other.Tiers.Count) return false;
+            foreach (var item in Tiers)
+                if (!other.Tiers.TryGetValue(item.Key, out byte tier) || tier != item.Value) return false;
+            return true;
+        }
+
+        internal TerrainPatch SurfaceAt(int x, int z) => WorldTerrain.IsLand(x, z)
+            ? WorldTerrain.SurfaceAfterEdit(x, z, -1, 0, Tiers) : WorldTerrain.GetSurface(x, z);
+
+        internal void Clear(int version)
+        {
+            Cells.Clear();
+            Tiers.Clear();
+            Issue = TerrainIssue.None;
+            Cost = 0;
+            Version = version;
+        }
+    }
+
     public sealed partial class CitySimulation
     {
         public const int TerraformCostPerLevel = 50;
@@ -31,15 +62,13 @@ namespace XCity
             return true;
         }
 
-        internal bool TryQuoteTerraform(int x, int z, byte target, out int cost,
-            IReadOnlyDictionary<int, byte> planned = null)
+        private TerrainIssue QuoteTerrainTile(int x, int z, byte target, IReadOnlyDictionary<int, byte> planned)
         {
-            cost = 0;
-            if (IsBankrupt || target > 3 || !IsInBounds(x, z) ||
-                _cells[x, z].Type != CellType.Empty || !IsTerraformLand(x, z)) return false;
-
-            int difference = Math.Abs(target - WorldTerrain.Tier(x, z));
-            if (difference == 0) return false;
+            if (!IsTerraformLand(x, z)) return TerrainIssue.Water;
+            var selected = _cells[x, z];
+            if (selected.Type != CellType.Empty) return selected.Type is CellType.Road or CellType.Rail or
+                CellType.RailPlatform or CellType.RailYard or CellType.PortYard or CellType.Sidewalk
+                ? TerrainIssue.Transport : TerrainIssue.Building;
 
             int changedIndex = CellIndex(x, z);
             HashSet<int> checkedLots = null;
@@ -48,22 +77,25 @@ namespace XCity
             for (int nz = Math.Max(0, z - 1); nz <= Math.Min(GridSize - 1, z + 2); nz++)
             {
                 CityCell cell = _cells[nx, nz];
-                if (cell.Type is CellType.RailYard or CellType.PortYard || cell.RoadType == RoadType.Highway || ElevatedHighwayAt(nx, nz) != 0 || DiamondAt(nx, nz) != null || PresetRampAt(nx, nz) != null ||
+                if (cell.Type is CellType.RailYard or CellType.PortYard || cell.RoadType == RoadType.Highway ||
+                    ElevatedHighwayAt(nx, nz) != 0 || DiamondAt(nx, nz) != null || PresetRampAt(nx, nz) != null ||
                     ThroughStationTrack(nx, nz) != RoadConnections.None)
                 {
                     TerrainPatch after = WorldTerrain.SurfaceAfterEdit(nx, nz, changedIndex, target, planned);
-                    if (after.IsSlope || after.MaxY != WorldTerrain.SurfaceY(nx, nz)) return false;
+                    var before = WorldTerrain.SurfaceAfterEdit(nx, nz, -1, 0, planned);
+                    if (after.IsSlope || after.MaxY != before.Sample(.5f, .5f)) return TerrainIssue.Transport;
                     continue;
                 }
                 if ((cell.IsBuildingPart || ParkCatalog.IsPark(cell.Model)) && CustomParkAt(nx, nz) != null)
                 {
-                    if (WorldTerrain.SurfaceAfterEdit(nx, nz, changedIndex, target, planned).Rise > 0f) return false;
+                    if (WorldTerrain.SurfaceAfterEdit(nx, nz, changedIndex, target, planned).Rise > 0f)
+                        return TerrainIssue.Building;
                     continue;
                 }
                 if (cell.Type == CellType.FarmField)
                 {
                     if (!CanSupportLot(WorldTerrain.SurfaceAfterEdit(nx, nz, changedIndex, target, planned).Rise))
-                        return false;
+                        return TerrainIssue.Building;
                 }
                 else if (cell.IsBuildingPart || cell.HasBuildingLot || cell.HasSchoolWing)
                 {
@@ -72,46 +104,91 @@ namespace XCity
                     if (!checkedLots.Add(anchor)) continue;
                     CityCell owner = _cells[anchor / GridSize, anchor % GridSize];
                     if (CheckLotGround(GetBuildingLot(nx, nz), false, changedIndex, target, planned,
-                            owner.HasSchoolWing ? SchoolWingLot(owner) : (BuildingLot?)null) != LotIssue.None) return false;
+                            owner.HasSchoolWing ? SchoolWingLot(owner) : (BuildingLot?)null) != LotIssue.None)
+                        return TerrainIssue.Building;
                 }
-                else if (cell.OverpassAxis != RoadConnections.None || cell.AvenueOverpassStep != 0) return false;
+                else if (cell.OverpassAxis != RoadConnections.None || cell.AvenueOverpassStep != 0)
+                    return TerrainIssue.Transport;
                 else if (cell.Type is not (CellType.Empty or CellType.Road or CellType.Rail) &&
                     !CanSupportLot(WorldTerrain.SurfaceAfterEdit(nx, nz, changedIndex, target, planned).Rise))
-                    return false;
+                    return TerrainIssue.Building;
             }
-            cost = difference * TerraformCostPerLevel;
-            return true;
+            return TerrainIssue.None;
+        }
+
+        internal void QuoteTerraform(IEnumerable<(int X, int Z)> points, TerrainTool tool, byte? levelTier,
+            TerraformPlan plan, bool reportRemaining = true)
+        {
+            plan.Clear(TerrainVersion);
+            using var stroke = points.GetEnumerator();
+            if (IsBankrupt || tool > TerrainTool.Level || !stroke.MoveNext())
+            {
+                plan.Issue = IsBankrupt ? TerrainIssue.Funds : TerrainIssue.Unavailable;
+                return;
+            }
+            var first = stroke.Current;
+            byte anchor = levelTier ?? WorldTerrain.Tier(first.X, first.Z);
+            bool invalidAnchor = tool == TerrainTool.Level && !WorldTerrain.IsLand(first.X, first.Z);
+            if (anchor > 3)
+            {
+                plan.Issue = TerrainIssue.Unavailable;
+                return;
+            }
+
+            bool pastBudget = false;
+            do
+            {
+                var (x, z) = stroke.Current;
+                if (!IsInBounds(x, z)) continue;
+                int index = CellIndex(x, z);
+                if (plan.Cells.ContainsKey(index)) continue;
+
+                byte old = WorldTerrain.Tier(x, z);
+                byte target = TerraformTarget(tool, old, anchor);
+                int cost = Math.Abs(target - old) * TerraformCostPerLevel;
+                TerrainIssue issue = invalidAnchor || !WorldTerrain.IsLand(x, z) ? TerrainIssue.Water :
+                    cost == 0 ? TerrainIssue.Unchanged : QuoteTerrainTile(x, z, target, plan.Tiers);
+                if (issue == TerrainIssue.None && (pastBudget || cost > Money - plan.Cost))
+                {
+                    pastBudget = true;
+                    issue = TerrainIssue.Funds;
+                }
+                if (issue == TerrainIssue.None)
+                {
+                    plan.Cost += cost;
+                    plan.Tiers.Add(index, target);
+                }
+                else if (issue != TerrainIssue.Unchanged && (plan.Issue == TerrainIssue.None || issue == TerrainIssue.Funds))
+                    plan.Issue = issue;
+
+                plan.Cells.Add(index, issue);
+            } while ((!pastBudget || reportRemaining) && stroke.MoveNext());
+            if (plan.Tiers.Count == 0 && plan.Issue == TerrainIssue.None) plan.Issue = TerrainIssue.Unchanged;
         }
 
         /// <summary>Level uses <paramref name="levelTier"/> when given, otherwise the first cell's tier.</summary>
         public bool TryTerraform(IEnumerable<(int X, int Z)> points, TerrainTool tool, byte? levelTier = null)
         {
-            if (IsBankrupt || tool > TerrainTool.Level) return false;
-            using var stroke = points.GetEnumerator();
-            if (!stroke.MoveNext()) return false;
-            var first = stroke.Current;
-            if (tool == TerrainTool.Level && !WorldTerrain.IsLand(first.X, first.Z)) return false;
-            byte anchor = levelTier ?? WorldTerrain.Tier(first.X, first.Z);
-            if (anchor > 3) return false;
-            var previous = new List<(int X, int Z, byte Tier)>();
-            var seen = new HashSet<int>();
-            int moneyBefore = Money;
-            do
+            var plan = new TerraformPlan();
+            QuoteTerraform(points, tool, levelTier, plan, reportRemaining: false);
+            return ApplyTerraform(plan);
+        }
+
+        // The build-review flow re-quotes immediately before applying, then commits those exact tiers in one undo step.
+        internal bool ApplyTerraform(TerraformPlan plan)
+        {
+            if (IsBankrupt || plan.Version != TerrainVersion || plan.Tiers.Count == 0 || plan.Cost > Money)
+                return false;
+            var previous = new List<(int X, int Z, byte Tier)>(plan.Tiers.Count);
+            foreach (var edit in plan.Tiers)
             {
-                var (x, z) = stroke.Current;
-                if (!IsInBounds(x, z) || !seen.Add(CellIndex(x, z))) continue;
-                byte old = WorldTerrain.Tier(x, z);
-                byte target = TerraformTarget(tool, old, anchor);
-                if (!TryQuoteTerraform(x, z, target, out int cost)) continue;
-                if (cost > Money) break;
+                int x = edit.Key / GridSize, z = edit.Key % GridSize;
+                previous.Add((x, z, WorldTerrain.Tier(x, z)));
+                SetTerrainTier(x, z, edit.Value);
+            }
 
-                Money -= cost;
-                previous.Add((x, z, old));
-                SetTerrainTier(x, z, target);
-            } while (stroke.MoveNext());
-
-            if (previous.Count == 0) return false;
-            PushUndo(null, moneyBefore - Money, previous);
+            Money -= plan.Cost;
+            PushUndo(null, plan.Cost, previous);
             NotifyTerrainChanged(previous);
             return true;
         }

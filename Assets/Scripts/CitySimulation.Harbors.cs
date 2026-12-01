@@ -149,18 +149,19 @@ namespace XCity
         }
 
         private LotIssue QuoteMarinePort(int x, int z, BuildingModel model, BuildingFootprint size,
-            out BuildingLot lot, int cost)
+            out BuildingLot lot, int cost, int facing = -1)
         {
             lot = new BuildingLot(x, z, size, 0);
             LotIssue failure = LotIssue.Water;
             int best = -1, failureScore = 0;
             for (int turns = 0; turns < BuildingFronts.Length; turns++)
             {
+                if (facing >= 0 && turns != facing) continue;
                 var candidate = new BuildingLot(x, z, size, turns);
                 LotIssue ground = CheckLotGround(candidate, true);
                 if (ground != LotIssue.None)
                 {
-                    if (turns == 0) failure = ground;
+                    if (turns == 0 || turns == facing) failure = ground;
                     continue;
                 }
                 LotIssue issue;

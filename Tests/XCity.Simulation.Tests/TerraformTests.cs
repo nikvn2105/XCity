@@ -90,6 +90,75 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void Preview_LeavesTheMapAloneAndMatchesAppliedCornersAndCost()
+        {
+            var city = new CitySimulation();
+            var (x, z) = WorldTerrain.Start;
+            Assert.True(city.TryTerraform(new[] { (x, z), (x + 1, z) }, TerrainTool.Level, 2));
+            var area = new[] { (x, z), (x + 1, z), (x, z + 1), (x + 1, z + 1) };
+            var quote = new TerraformPlan();
+            int beforeMoney = city.Money, beforeVersion = city.TerrainVersion;
+            city.QuoteTerraform(area, TerrainTool.Level, 1, quote);
+
+            Assert.Equal(4, quote.Tiers.Count);
+            Assert.Equal(4 * CitySimulation.TerraformCostPerLevel, quote.Cost);
+            Assert.Equal(beforeMoney, city.Money);
+            Assert.Equal(beforeVersion, city.TerrainVersion);
+            Assert.Equal(2, WorldTerrain.Tier(x, z));
+            Assert.Equal(0, WorldTerrain.Tier(x, z + 1));
+
+            var surfaces = (from dx in Enumerable.Range(-1, 5)
+                            from dz in Enumerable.Range(-1, 5)
+                            select (cx: x + dx, cz: z + dz, patch: quote.SurfaceAt(x + dx, z + dz))).ToArray();
+            Assert.True(city.TryTerraform(area, TerrainTool.Level, 1));
+            Assert.Equal(beforeMoney - quote.Cost, city.Money);
+            foreach (var (cx, cz, expected) in surfaces)
+            {
+                var applied = WorldTerrain.GetSurface(cx, cz);
+                for (int u = 0; u <= 1; u++)
+                for (int v = 0; v <= 1; v++)
+                    Assert.Equal(expected.Sample(u, v), applied.Sample(u, v));
+            }
+
+            Assert.All(area, cell => Assert.Equal(1, WorldTerrain.Tier(cell.Item1, cell.Item2)));
+            Assert.True(city.TryUndoBuild());
+            Assert.Equal(beforeMoney, city.Money);
+            Assert.Equal(2, WorldTerrain.Tier(x, z));
+            Assert.Equal(0, WorldTerrain.Tier(x, z + 1));
+        }
+
+        [Fact]
+        public void Preview_GivesSpecificReasonsAndPricesOnlyEditsItWillApply()
+        {
+            var city = new CitySimulation();
+            var (x, z) = WorldTerrain.Start;
+            Assert.True(city.TrySetCell(x, z, CellType.Road));
+            Assert.True(city.TrySetCell(x, z + 2, CellType.Residential));
+            var snapshot = city.CreateSnapshot();
+            snapshot.money = CitySimulation.TerraformCostPerLevel;
+            Assert.True(CitySimulation.TryRestore(snapshot, out city));
+            var water = (from wx in Enumerable.Range(1, CitySimulation.GridSize - 2)
+                         from wz in Enumerable.Range(1, CitySimulation.GridSize - 2)
+                         where !WorldTerrain.IsLand(wx, wz)
+                         select (wx, wz)).First();
+            var area = new[] { (x, z), (x, z + 2), water, (x + 4, z), (x + 5, z) };
+
+            var quote = new TerraformPlan();
+            city.QuoteTerraform(area, TerrainTool.Level, 1, quote);
+            Assert.Equal(TerrainIssue.Transport, quote.Cells[CitySimulation.CellIndex(x, z)]);
+            Assert.Equal(TerrainIssue.Building, quote.Cells[CitySimulation.CellIndex(x, z + 2)]);
+            Assert.Equal(TerrainIssue.Water, quote.Cells[CitySimulation.CellIndex(water.wx, water.wz)]);
+            Assert.Equal(TerrainIssue.Funds, quote.Cells[CitySimulation.CellIndex(x + 5, z)]);
+            Assert.Single(quote.Tiers);
+            Assert.Equal(CitySimulation.TerraformCostPerLevel, quote.Cost);
+            Assert.True(city.ApplyTerraform(quote));
+            Assert.Equal(1, WorldTerrain.Tier(x + 4, z));
+            Assert.Equal(0, WorldTerrain.Tier(x + 5, z));
+            Assert.Equal(0, city.Money);
+            Assert.False(city.ApplyTerraform(quote));
+        }
+
+        [Fact]
         public void Saves_UseSparseEditsAndLegacySaveIgnoresThem()
         {
             var city = new CitySimulation();

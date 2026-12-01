@@ -34,6 +34,8 @@ namespace XCity
         private int _cameraSensitivity = DefaultCameraSensitivity;
         private int _cameraPanSensitivity = DefaultCameraPan;
         private int _cameraHeightSensitivity = DefaultCameraHeight;
+        private const string QuickBuildKey = "xcity.quickBuild";
+        private bool _quickBuild;
         private bool _cameraSettingsDirty;
         private float CameraPanScale => _cameraPanSensitivity / 100f;
         private GameObject _settingsPanel;
@@ -57,6 +59,7 @@ namespace XCity
             if (_previewOutput == null)
             {
                 _graphicsLevel = Mathf.Clamp(PlayerPrefs.GetInt(GraphicsKey, DefaultGraphics), 0, GraphicsLabels.Length - 1);
+                _quickBuild = PlayerPrefs.GetInt(QuickBuildKey, 0) != 0;
                 _nightParkingSetting = PlayerPrefs.GetInt(NightParkingKey, 1) != 0;
                 int saved = PlayerPrefs.GetInt(FrameRateKey, DefaultFrameRate);
                 _frameRate = Array.IndexOf(FrameRates, saved) >= 0 ? saved : DefaultFrameRate;
@@ -192,6 +195,19 @@ namespace XCity
             _nightParkingButton.onClick.AddListener(ToggleNightParking);
             _weatherButton = CreateHudButton(environmentRow, font, "", "Weather");
             _weatherButton.onClick.AddListener(ToggleWeather);
+            var quick = CreateHudButton(environmentRow, font, _quickBuild ? UiText.QuickBuildOn : UiText.QuickBuildOff,
+                "QuickBuild");
+            Text quickLabel = quick.GetComponentInChildren<Text>();
+            quickLabel.resizeTextForBestFit = true;
+            quickLabel.resizeTextMinSize = UiTheme.TinySize;
+            quickLabel.resizeTextMaxSize = UiTheme.BodySize;
+            quick.onClick.AddListener(() =>
+            {
+                _quickBuild = !_quickBuild;
+                quickLabel.text = _quickBuild ? UiText.QuickBuildOn : UiText.QuickBuildOff;
+                PlayerPrefs.SetInt(QuickBuildKey, _quickBuild ? 1 : 0);
+                PlayerPrefs.Save();
+            });
 
             BuildCrashLogRow(AddSettingsRow());
 

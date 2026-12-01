@@ -14,16 +14,17 @@ namespace XCity
         internal IReadOnlyDictionary<int, ElevatedHighway> ElevatedHighways => _elevatedHighways;
 
         internal HighwayDeckQuote QuoteElevatedHighway(RoadSegment segment, byte level,
-            out ElevatedHighway deck, out HighwayGeometry geometry, out int cost)
+            out ElevatedHighway deck, out HighwayGeometry geometry, out int cost, HashSet<int> blocked = null)
         {
-            HighwayDeckQuote quote = PlanElevatedHighway(segment, level, out deck, out geometry);
+            HighwayDeckQuote quote = PlanElevatedHighway(segment, level, out deck, out geometry, blocked: blocked);
             cost = quote == HighwayDeckQuote.Ready ? geometry.Tiles.Count * ElevatedTileCost : 0;
             return quote == HighwayDeckQuote.Ready && (IsBankrupt || Money < cost || PeakPopulation < RoadCatalog.HighwayUnlock)
                 ? HighwayDeckQuote.Funds : quote;
         }
 
         private HighwayDeckQuote PlanElevatedHighway(RoadSegment segment, byte level,
-            out ElevatedHighway deck, out HighwayGeometry geometry, float[] savedPiers = null, float datum = 0f, byte endFlags = 0)
+            out ElevatedHighway deck, out HighwayGeometry geometry, float[] savedPiers = null, float datum = 0f, byte endFlags = 0,
+            HashSet<int> blocked = null)
         {
             deck = null;
             if (!HighwayGeometry.TryCreate(segment, out geometry) || level < 1 || level > 3) return HighwayDeckQuote.Geometry;
@@ -58,29 +59,11 @@ namespace XCity
 
             foreach (var (key, slice) in geometry.Tiles)
             {
-                int x = key / GridSize, z = key % GridSize;
-                CityCell cell = _cells[x, z];
-                if (DiamondAt(x, z) != null || PresetRampAt(x, z) != null || _elevatedTiles.ContainsKey(key) || cell.AvenueOverpassStep != 0 || cell.OverpassAxis != RoadConnections.None ||
-                    cell.IsBridge || cell.Type is CellType.PortYard or CellType.RailYard)
-                    return HighwayDeckQuote.Clearance;
-                float clearance = deck.Clearance(x, z, slice);
-                if (cell.RoadType == RoadType.Highway && SharesHighwayBank(key, geometry)) continue;
-                if (!WorldTerrain.IsLand(x, z))
-                {
-                    if (clearance < .6f) return HighwayDeckQuote.Clearance;
-                    continue;
-                }
-                float needed = ClearanceNeeded(cell.Type);
-                if (cell.Type != CellType.Empty)
-                {
-                    CityCell root = cell.IsBuildingPart ? _cells[BuildingAnchorIndex(x, z) / GridSize,
-                        BuildingAnchorIndex(x, z) % GridSize] : cell;
-                    needed = Math.Max(needed, root.Height + .35f);
-                }
-                if (cell.Type == CellType.Empty && ThroughStationTrack(x, z) != RoadConnections.None)
-                    needed = ElevatedHighway.RailClearance;
-                if (clearance < needed) return HighwayDeckQuote.Clearance;
+                if (HasDeckClearance(key, slice, deck)) continue;
+                if (blocked == null) return HighwayDeckQuote.Clearance;
+                blocked.Add(key);
             }
+            if (blocked != null && blocked.Count > 0) return HighwayDeckQuote.Clearance;
 
             bool supports = savedPiers is { Length: > 0 } ? RestoreHighwayPiers(deck, savedPiers) : PlaceHighwayPiers(deck);
             if (supports && segment.starterCubic && (endFlags & ElevatedHighway.EndHigh) != 0 && !endGate &&
@@ -108,6 +91,27 @@ namespace XCity
                 }
                 return true;
             }
+        }
+
+        private bool HasDeckClearance(int key, HighwayGeometry.Slice slice, ElevatedHighway deck)
+        {
+            int x = key / GridSize, z = key % GridSize;
+            CityCell cell = _cells[x, z];
+            if (DiamondAt(x, z) != null || PresetRampAt(x, z) != null || _elevatedTiles.ContainsKey(key) ||
+                cell.AvenueOverpassStep != 0 || cell.OverpassAxis != RoadConnections.None ||
+                cell.IsBridge || cell.Type is CellType.PortYard or CellType.RailYard)
+                return false;
+            float clearance = deck.Clearance(x, z, slice);
+            if (cell.RoadType == RoadType.Highway && SharesHighwayBank(key, deck.Geometry)) return true;
+            if (!WorldTerrain.IsLand(x, z)) return clearance >= .6f;
+            float needed = ClearanceNeeded(cell.Type);
+            if (cell.Type != CellType.Empty)
+            {
+                int anchor = cell.IsBuildingPart ? BuildingAnchorIndex(x, z) : key;
+                needed = Math.Max(needed, _cells[anchor / GridSize, anchor % GridSize].Height + .35f);
+            }
+            else if (ThroughStationTrack(x, z) != RoadConnections.None) needed = ElevatedHighway.RailClearance;
+            return clearance >= needed;
         }
 
         private bool SharesHighwayBank(int key, HighwayGeometry geometry)

@@ -69,7 +69,7 @@ namespace XCity
                     widest = category;
             }
             if (widest == null) throw new InvalidOperationException("No build picker to open.");
-            widest.Tab.onClick.Invoke();
+            OpenBuildPicker(widest);
             Canvas.ForceUpdateCanvases();
 
             var picker = BoundsOnCanvas(_buildPickerRect);

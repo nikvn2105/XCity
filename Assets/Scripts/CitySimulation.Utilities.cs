@@ -283,13 +283,15 @@ namespace XCity
             return (clean - unusedClean, clean, sewage - unusedSewage, sewage);
         }
 
-        private LotIssue QuoteLargeWaterPump(int x, int z, BuildingFootprint size, out BuildingLot lot, int cost)
+        private LotIssue QuoteLargeWaterPump(int x, int z, BuildingFootprint size, out BuildingLot lot, int cost,
+            int facing = -1)
         {
             lot = new BuildingLot(x, z, size, 0);
             if (size.Width != 2 || size.Depth != 2) return LotIssue.Unavailable;
             LotIssue failure = LotIssue.UtilityIntake;
             for (int turns = 0; turns < BuildingFronts.Length; turns++)
             {
+                if (facing >= 0 && turns != facing) continue;
                 var candidate = new BuildingLot(x, z, size, turns);
                 if (!TryUtilityIntake(candidate, out _)) continue;
                 lot = candidate;

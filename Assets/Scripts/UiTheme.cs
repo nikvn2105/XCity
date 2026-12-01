@@ -45,6 +45,13 @@ namespace XCity
         public const int SmallSize = 15;
         public const int TinySize = 13;
 
+        public const int SpaceSmall = 4;
+        public const int SpaceMedium = 8;
+        public const int SpaceLarge = 16;
+        public const float ButtonRadius = 14f;
+        public const float PanelRadius = 16f;
+        public const float BuildingCardWidth = 176f;
+
         // Apple's minimum comfortable touch target, in canvas units.
         public const float MinTouch = 44f;
 
@@ -53,6 +60,12 @@ namespace XCity
         public static readonly Color Positive = new Color(0.37f, 0.88f, 0.60f);
         public static readonly Color Gold = new Color(0.96f, 0.77f, 0.32f);
         public static readonly Color Sky = new Color(0.50f, 0.85f, 1f);
+        public static readonly Color ModalScrim = new Color(0f, 0f, 0f, 0.55f);
+
+        public static Color Valid => Positive;
+        public static Color Error => Danger;
+        public static Color Selected => Active;
+        public static Color Locked => ButtonLocked;
 
         private static Font _font;
         public static Font Font => _font != null ? _font : _font = Resources.Load<Font>("NotoSans-Regular");

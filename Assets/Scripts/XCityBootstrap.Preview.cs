@@ -61,6 +61,26 @@ namespace XCity
                 yield return CaptureOpeningPreview();
                 yield break;
             }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityUiKitPreview") >= 0)
+            {
+                yield return CaptureUiKitPreview();
+                yield break;
+            }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityBuildBarPreview") >= 0)
+            {
+                yield return CaptureBuildBarPreview();
+                yield break;
+            }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityBuildReviewPreview") >= 0)
+            {
+                yield return CaptureBuildReviewPreview();
+                yield break;
+            }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityCurveSliderPreview") >= 0)
+            {
+                yield return CaptureCurveSliderPreview();
+                yield break;
+            }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityUnifiedRampPreview") >= 0)
             {
                 _simSpeed = 0f;
@@ -102,6 +122,11 @@ namespace XCity
                 _simSpeed = 0f;
                 yield return null;
                 CaptureStarterHighwayPreview();
+                yield break;
+            }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityTerrainPreview") >= 0)
+            {
+                yield return CaptureTerrainPreview();
                 yield break;
             }
             VerifyBuildingVarietyMeshes();
@@ -936,7 +961,7 @@ namespace XCity
                 bool wasCurved = _curveRails;
                 _activeBuildingModel = BuildingModel.Default;
                 SelectTool(BuildTool.Rail);
-                if (!_curveRails) PreviewDeliveryClick(_curveToggle);
+                if (!_curveRails) PreviewDeliveryClick(_curveMode);
                 Tap(x + 3, z + 7);
                 Tap(x + 10, z + 7);
                 Tap(x + 10, z + 14);
@@ -968,6 +993,7 @@ namespace XCity
                     Vector3 point = _cam.WorldToScreenPoint(new Vector3((tx + .5f) * CellSize, elevation, (tz + .5f) * CellSize));
                     BeginGesture(point);
                     EndGesture(point);
+                    if (_pendingBuild != PendingBuild.None) ConfirmBuildReview();
                 }
             }
             throw new InvalidOperationException("No flat rail preview site.");

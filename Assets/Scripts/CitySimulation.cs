@@ -386,7 +386,8 @@ namespace XCity
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
         internal const int CivicServiceTierSchemaVersion = 46;
-        internal const int CurrentSchemaVersion = PopulationSchemaVersion;
+        internal const int WideAvenueCurveSchemaVersion = PlacementFacingSchemaVersion + 1;
+        internal const int CurrentSchemaVersion = WideAvenueCurveSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -415,7 +416,7 @@ namespace XCity
 
         private sealed class UndoStep
         {
-            internal int HighwayAdded, DeckAdded;
+            internal int HighwayAdded, DeckAdded, RoadSegmentAdded;
             internal DiamondInterchange DiamondAdded;
             internal HighwayRamp PresetRampAdded, PresetRampRemoved;
             internal List<DiamondInterchange> DiamondsRemoved;
@@ -427,7 +428,7 @@ namespace XCity
             internal long HousingDay;
             public List<(int X, int Z, CityCell Cell)> Cells;
             public List<(int X, int Z, byte Tier)> Terrain;
-            public List<RoadSegment> Segments;
+            public List<(int Id, RoadSegment Segment)> Segments;
             public int Spent;
             public List<int> Lights, DroppedLights;
             public bool InstalledLights;
@@ -764,6 +765,7 @@ namespace XCity
             if (step.PresetRampRemoved != null) SetPresetRamp(step.PresetRampRemoved, true);
             if (step.DiamondAdded != null) SetDiamond(step.DiamondAdded, false);
             if (step.HighwayAdded != 0) DetachHighway(step.HighwayAdded);
+            if (step.RoadSegmentAdded != 0) DetachSegment(step.RoadSegmentAdded);
             if (step.DeckAdded != 0) SetElevatedHighway(step.DeckAdded, _elevatedHighways[step.DeckAdded], false);
             if (step.DeckRemoved.Deck != null) SetElevatedHighway(step.DeckRemoved.Id, step.DeckRemoved.Deck, true);
             UndoCustomParks(step.CustomParks);
@@ -946,7 +948,8 @@ namespace XCity
 
         private bool TrySetCell(int x, int z, CellType type, BuildingModel model,
             List<(int X, int Z, CityCell Cell)> changed, RoadType roadType = RoadType.Street,
-            RoadConnections exit = RoadConnections.None, RoadConnections pedestrianTwin = RoadConnections.None, byte style = 0)
+            RoadConnections exit = RoadConnections.None, RoadConnections pedestrianTwin = RoadConnections.None, byte style = 0,
+            byte placementFacing = 0)
         {
             if (!TryQuoteCell(x, z, type, model, out int cost, out int bridgeGroup, roadType: roadType, exit: exit)) return false;
             if (bridgeGroup >= DiamondDemolitionOffset) return RemoveDiamond(_diamonds[bridgeGroup - DiamondDemolitionOffset], cost, changed);
@@ -990,6 +993,11 @@ namespace XCity
                 ? new CityCell { Type = type, RoadType = roadType, OneWayExit = exit, PedestrianTwin = pedestrianTwin }
                 : MakeBuildingCell(type, model, option.Height);
             cell.Style = style;
+            if (placementFacing != 0)
+            {
+                cell.LotWidth = cell.LotDepth = 1;
+                cell.LotTurns = (byte)(placementFacing - 1);
+            }
             Money -= cost;
             TrackCell(x, z, type, previous);
             if (previous.Type == CellType.Sidewalk) NotifySidewalkChange(x, z);
@@ -1459,7 +1467,12 @@ namespace XCity
                 cell.Level != 0 || cell.RoadType != RoadType.Street ||
                 (cell.OverpassAxis != BridgeAlongX && cell.OverpassAxis != BridgeAlongZ) ||
                 (cell.IsBridge && cell.BridgeAxis != cell.OverpassAxis))) return false;
-            if (cell.LotWidth != 0 || cell.LotDepth != 0 || cell.LotTurns != 0)
+            if (HasManualFacing(cell))
+            {
+                if (version < PlacementFacingSchemaVersion || cell.LotTurns >= BuildingFronts.Length ||
+                    !CanStoreManualFacing(cell.Type, cell.Model) || BuildingCatalog.Footprint(cell.Model).IsMultiTile) return false;
+            }
+            else if (cell.LotWidth != 0 || cell.LotDepth != 0 || cell.LotTurns != 0)
             {
                 if (!cell.HasBuildingLot || cell.Type is CellType.Empty or CellType.Road or CellType.BuildingPart or CellType.Rail or CellType.RailPlatform ||
                     cell.LotWidth < 1 || cell.LotWidth > BuildingFootprint.MaxSize ||

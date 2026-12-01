@@ -295,7 +295,7 @@ namespace XCity
         private bool TryGetInfoActionCell(out Vector2Int point)
         {
             point = _inspectedCell.GetValueOrDefault();
-            return _activeTool == BuildTool.Pan && _inspectedCell.HasValue && IsInfoCellInBounds(point) &&
+            return ViewingMap && _inspectedCell.HasValue && IsInfoCellInBounds(point) &&
                 _city.GetCell(point.x, point.y).Type != CellType.Empty;
         }
 
@@ -380,7 +380,7 @@ namespace XCity
             while (true)
             {
                 yield return null;
-                if (_activeTool != BuildTool.Pan || (requireInspection && _inspectedCell != cell) || _isDragging ||
+                if (!ViewingMap || (requireInspection && _inspectedCell != cell) || _isDragging ||
                     _cameraHeightStick.IsHeld ||
                     _camTarget != expectedTarget || !Mathf.Approximately(_camDistance, expectedDistance))
                     break;
@@ -491,13 +491,16 @@ namespace XCity
             {
                 int anchor = _farmDeliveryInspection.Anchor;
                 CloseFarmDeliveryInspector();
-                if (_activeTool != BuildTool.Pan) SelectTool(BuildTool.Pan);
+                if (!ViewingMap) SelectTool(BuildTool.Pan);
                 _inspectedCell = new Vector2Int(anchor / GridSize, anchor % GridSize);
                 RefreshInfoViewHUD();
                 return;
             }
-            CancelSchoolWingPlacement();
-            CancelFarmPlacement();
+            if (!_buildViewOnly)
+            {
+                CancelSchoolWingPlacement();
+                CancelFarmPlacement();
+            }
             _inspectedCell = null;
             if (_cityRenderer.InfoViewEnabled || _overlays.Mode is CityOverlayMode.Traffic or CityOverlayMode.Education or
                 CityOverlayMode.FarmSoil or CityOverlayMode.ResidentialGrowth)
@@ -512,7 +515,7 @@ namespace XCity
             RefreshInfoActions();
             bool traffic = _overlays != null && _overlays.Mode == CityOverlayMode.Traffic;
             bool trafficInspector = RefreshTrafficInspector(traffic);
-            bool inspecting = !trafficInspector && _activeTool == BuildTool.Pan && _inspectedCell.HasValue &&
+            bool inspecting = !trafficInspector && ViewingMap && _inspectedCell.HasValue &&
                 IsInfoCellInBounds(_inspectedCell.Value);
             RefreshInfoPolicies(inspecting ? _inspectedCell : null);
             bool education = _overlays != null && _overlays.Mode == CityOverlayMode.Education;

@@ -27,12 +27,15 @@
     <Compile Include="../../Assets/Scripts/CityAmbienceMix.cs" Link="Simulation/CityAmbienceMix.cs" />
     <Compile Include="../../Assets/Scripts/WeatherSchedule.cs" Link="Display/WeatherSchedule.cs" />
     <Compile Include="../../Assets/Scripts/CameraLookSpeed.cs" Link="Display/CameraLookSpeed.cs" />
+    <Compile Include="../../Assets/Scripts/BuildingCardLayout.cs" Link="Display/BuildingCardLayout.cs" />
+    <Compile Include="../../Assets/Scripts/BuildPickerLayout.cs" Link="Display/BuildPickerLayout.cs" />
     <Compile Include="../../Assets/Scripts/ParkVisitorRules.cs" Link="Display/ParkVisitorRules.cs" />
     <Compile Include="../../Assets/Scripts/StreetActivity.cs" Link="Display/StreetActivity.cs" />
     <Compile Include="../../Assets/Scripts/CitySave.cs" Link="Simulation/CitySave.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.cs" Link="Simulation/CitySimulation.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.TransportLots.cs" Link="Simulation/CitySimulation.TransportLots.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.BuildingLots.cs" Link="Simulation/CitySimulation.BuildingLots.cs" />
+    <Compile Include="../../Assets/Scripts/CitySimulation.ManualPlacement.cs" Link="Simulation/CitySimulation.ManualPlacement.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.Avenues.cs" Link="Simulation/CitySimulation.Avenues.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.Garbage.cs" Link="Simulation/CitySimulation.Garbage.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.Utilities.cs" Link="Simulation/CitySimulation.Utilities.cs" />
