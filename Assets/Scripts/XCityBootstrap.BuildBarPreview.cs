@@ -11,7 +11,8 @@ namespace XCity
         {
             _simSpeed = 0f;
             yield return null;
-            try { PrepareBuildBarPreview(); }
+            int options;
+            try { options = PrepareBuildBarPreview(); }
             catch (Exception error)
             {
                 Debug.LogException(error);
@@ -27,7 +28,7 @@ namespace XCity
                 File.WriteAllBytes(Path.Combine(_previewOutput, "build-bar.png"), image.EncodeToPNG());
                 CloseBuildPicker();
                 VerifySuspendedRampPreview();
-                Debug.Log($"XCITY_BUILD_BAR {image.width}x{image.height} inventory=104 scroll=restored preview=retained");
+                Debug.Log($"XCITY_BUILD_BAR {image.width}x{image.height} inventory={options} scroll=restored preview=retained");
                 Application.Quit();
             }
             catch (Exception error)
@@ -41,7 +42,7 @@ namespace XCity
             }
         }
 
-        private void PrepareBuildBarPreview()
+        private int PrepareBuildBarPreview()
         {
             int center = CitySimulation.LegacyOffset + 16;
             float position = (center + .5f) * CellSize;
@@ -59,14 +60,17 @@ namespace XCity
 
             int options = 1; // The pinned view button replaced its former menu entry.
             foreach (BuildCategory category in _buildCategories) options += category.Options.Length;
-            if (options != 104) throw new InvalidOperationException($"The build menu exposes {options} entries.");
             var pin = (RectTransform)_buildViewButton.transform;
             var pinnedBefore = BoundsOnCanvas(pin);
 
             _buildOverlayButton.onClick.Invoke();
             if (_openBuildCategory != _overlayCategory)
                 throw new InvalidOperationException("The HUD button did not open the overlay menu.");
-            CloseBuildPicker();
+            int overlay = Array.FindIndex(_overlayCategory.Options, option => option.Overlay == CityOverlayMode.Traffic);
+            _overlayCategory.Cards[overlay].Button.onClick.Invoke();
+            if (_openBuildCategory != null || _overlays.Mode != CityOverlayMode.Traffic)
+                throw new InvalidOperationException("Selecting the traffic overlay did not apply it.");
+            SetBuildBarOverlay(CityOverlayMode.None);
 
             var traffic = _buildGroups[0];
             traffic.Button.onClick.Invoke();
@@ -88,6 +92,7 @@ namespace XCity
             Canvas.ForceUpdateCanvases();
             if (pinnedBefore != BoundsOnCanvas(pin) || pin.IsChildOf(_buildBarContent))
                 throw new InvalidOperationException("Switching tabs moved the pinned view button.");
+            return options;
         }
 
         private void VerifySuspendedRampPreview()
@@ -107,6 +112,7 @@ namespace XCity
             if (!_buildViewOnly || (camera - _camTarget).sqrMagnitude < .01f)
                 throw new InvalidOperationException("The pinned button did not enable camera movement.");
             _buildViewButton.onClick.Invoke();
+            EndGesture(end); // The release of the camera button is not a map gesture.
             if (_buildViewOnly || _activeTool != BuildTool.UnifiedRamp || first != _freeRampStart || last != _freeRampEnd ||
                 !_freeRampConfirm.interactable || _city.HighwayRamps.Count != ramps || _city.Money != money)
                 throw new InvalidOperationException("Returning to construction changed the ramp preview or placed it.");

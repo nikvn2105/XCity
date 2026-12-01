@@ -667,6 +667,8 @@ namespace XCity
             }
             _isDragging = false;
             _activeFingerId = -1;
+            _waitForTouchRelease = false;
+            _pinchFirstId = _pinchSecondId = -1;
             StopCameraInertia();
             RefreshBuildDockState();
             RefreshHUD();

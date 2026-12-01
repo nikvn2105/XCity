@@ -763,6 +763,7 @@ namespace XCity
 
         private void EndGesture(Vector2 position)
         {
+            if (!_isDragging) return;
             if (_buildViewOnly)
             {
                 InspectMapTap(position);
