@@ -161,6 +161,46 @@ namespace XCity.Tests
             }
         }
 
+        [Theory]
+        [InlineData(0, false)]
+        [InlineData(2, false)]
+        [InlineData(0, true)]
+        public void FreeRampConnectsToAOneWayDeadEndAndSurvivesReload(int level, bool entrance)
+        {
+            var city = MakeFixture(level, out int x, out int z, roadType: RoadType.OneWay,
+                collectorStart: entrance ? 0 : 79, collectorLength: entrance ? 12 : 15);
+            int targetX = x + (entrance ? -34 : 34), targetZ = z - 6;
+            int guideX = x + (entrance ? -16 : 16);
+            Assert.Equal(entrance ? RoadConnections.West : RoadConnections.East,
+                city.Roads.SurfaceConnections(targetX, targetZ));
+            Assert.True(city.TryBuildFreeRamp(x, z, level > 0, entrance, guideX, z - 3, targetX, targetZ));
+            var ramp = Assert.Single(city.HighwayRamps).Value;
+            Assert.Equal(1, ramp.Heading);
+            var directions = new List<int>();
+            Assert.True(city.Roads.TryFindPath(entrance ? targetX - 1 : targetX, targetZ,
+                entrance ? targetX : targetX + 1, targetZ, directions));
+            Assert.Equal(1, Assert.Single(directions));
+            var legs = new List<HighwayLeg>();
+            var highway = level > 0 ? city.ElevatedHighways[ramp.Parent].Geometry : city.Highways[ramp.Parent];
+            Assert.True(city.TryFindPresetRampRoute(ramp, highway.Offset(entrance ? 1f : 0f, 0f, out _), legs));
+            Assert.Same(ramp, legs[entrance ? 0 : legs.Count - 1].Preset);
+            var snapshot = city.CreateSnapshot();
+            UnityJsonSaveTests.LikeJsonUtility(snapshot);
+            Assert.True(CitySimulation.TryRestore(snapshot, out var loaded));
+            Assert.Equal(ramp.Saved.road, Assert.Single(loaded.HighwayRamps).Value.Saved.road);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void FreeRampRejectsADeadEndWithTheWrongOneWayFlow(bool entrance)
+        {
+            var city = MakeFixture(0, out int x, out int z, roadType: RoadType.OneWay, reverse: true,
+                collectorStart: entrance ? 0 : 79, collectorLength: entrance ? 12 : 15);
+            Assert.Equal(RampQuote.Direction, city.QuoteFreeRamp(x, z, false, entrance,
+                x + (entrance ? -16 : 16), z - 3, x + (entrance ? -34 : 34), z - 6, out _, out _));
+        }
+
         [Fact]
         public void FreeRampRejectsWrongWayCollectorAndTightCurve()
         {
@@ -222,7 +262,7 @@ namespace XCity.Tests
         }
 
         private static CitySimulation MakeFixture(int level, out int x, out int z,
-            RoadType roadType = RoadType.Street, bool reverse = false, int collectorLength = 110)
+            RoadType roadType = RoadType.Street, bool reverse = false, int collectorLength = 110, int collectorStart = 0)
         {
             WorldTerrain.Use(MapSpec.Classic);
             var (left, bottom) = NetworkTests.FindLand(183, 112, 12);
@@ -237,7 +277,7 @@ namespace XCity.Tests
                 Assert.True(city.TryBuildElevatedHighway(segment, (byte)level, out _));
             }
             else Assert.True(city.TryBuildRoad(Enumerable.Range(left, 89).Select(i => (i, center)), RoadType.Highway));
-            var collector = Enumerable.Range(left, collectorLength).Select(i => (i, bottom + 2));
+            var collector = Enumerable.Range(left + collectorStart, collectorLength).Select(i => (i, bottom + 2));
             Assert.True(city.TryBuildRoad(reverse ? collector.Reverse() : collector, roadType));
             return city;
         }

@@ -33,8 +33,9 @@ namespace XCity
                     int center = z + 9;
                     var highway = new RoadSegment(x + 1.5f, center + .5f, x + 43.5f, center + .5f,
                         x + 85.5f, center + .5f, RoadType.Highway);
-                    var street = new (int, int)[104];
-                    for (int i = 0; i < street.Length; i++) street[i] = (x + 1 + i, z + 2);
+                    int streetStart = free ? x + 77 : x + 1;
+                    var street = new (int, int)[free ? 27 : 104];
+                    for (int i = 0; i < street.Length; i++) street[i] = (streetStart + i, z + 2);
                     bool placed = elevated ? _city.TryBuildElevatedHighway(highway, 2, out _) :
                         _city.TryBuildSegment(highway, out _);
                     if (!placed || !_city.TryBuildRoad(street, RoadType.OneWay))
@@ -80,6 +81,11 @@ namespace XCity
             {
                 Tap(x, z, WorldTerrain.SurfaceY(x, z) + 2f * ElevatedHighway.LevelRise);
                 Tap(x + 16, z - 3, WorldTerrain.SurfaceY(x + 16, z - 3));
+                if (_freeRampPanel.activeSelf)
+                    throw new InvalidOperationException("The review panel covered the destination before it was selected.");
+                CancelGesture(preserveFreeRamp: true);
+                if (!_freeRampStart.HasValue || !_freeRampGuide.HasValue)
+                    throw new InvalidOperationException("A cancelled camera touch cleared the ramp's two points.");
                 Tap(x + 34, z - 6, WorldTerrain.SurfaceY(x + 34, z - 6));
                 if (_freeRampConfirm == null || !_freeRampConfirm.interactable)
                     throw new InvalidOperationException($"Could not select the free ramp's three points. {_freeRampSummary?.text}");
@@ -89,7 +95,7 @@ namespace XCity
                 canvas.planeDistance = 1f;
                 Canvas.ForceUpdateCanvases();
                 _cam.Render();
-                Debug.Log("XCITY_FREE_RAMP_PREVIEW selected three points and rendered grade review");
+                Debug.Log("XCITY_FREE_RAMP_PREVIEW connected a one-way dead end without hiding the selected points");
             }
             finally
             {

@@ -465,14 +465,15 @@ namespace XCity
         public const string FreeEntranceRamp = "Vẽ nhánh vào";
         internal const string FreeRampPickStart = "Chạm phía làn muốn nối trên cao tốc";
         internal const string FreeRampPickGuide = "Chạm điểm dẫn hướng cong ở ngoài cao tốc";
-        internal const string FreeRampPickEnd = "Chạm ô đường muốn nối";
+        internal const string FreeRampPickEnd = "Chạm đoạn đường thẳng hoặc đầu cụt để nối";
         internal const string FreeRampReview = "Kiểm tra độ dốc hoặc chạm ô đường khác";
         internal const string FreeRampPlace = "Đặt nhánh";
+        internal const string FreeRampReviseGuide = "Sửa hướng cong";
         internal const string FreeRampGrades = "Độ dốc theo chiều xe ";
         internal static string FreeRampPrice(int cost) => $"Đặt nhánh · ${cost:N0}";
         internal static string FreeRampError(RampQuote quote) => quote switch
         {
-            RampQuote.Road => "Chọn đoạn đường đích thẳng có làn xe",
+            RampQuote.Road => "Chọn đoạn đường thẳng hoặc đầu đường cụt",
             RampQuote.Direction => "Làn đường đích đi ngược hướng. Chọn điểm khác",
             RampQuote.Guide => "Điểm dẫn hướng cần nằm giữa cao tốc và đường đích",
             RampQuote.Length => "Cần kéo dài nhánh để nối đủ hai đầu",
