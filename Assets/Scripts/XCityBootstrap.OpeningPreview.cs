@@ -2,7 +2,6 @@ using System.Collections;
 using System.IO;
 using UnityEngine;
 using UnityEngine.UI;
-using UnityEngine.Video;
 
 namespace XCity
 {
@@ -17,23 +16,19 @@ namespace XCity
             yield return null;
             ShowMainMenu(intro: true);
             Debug.Log("XCITY_OPENING_PREVIEW started");
-            var player = _introOverlay.GetComponentInChildren<VideoPlayer>();
             bool city = false, title = false;
             float deadline = Time.realtimeSinceStartup + 15f;
             while (_introOverlay != null && Time.realtimeSinceStartup < deadline)
             {
-                if (player != null && player.texture != null && player.isPlaying)
+                if (!city && _openingRenderedTime >= .55 && _openingRenderedTime < 1.5)
                 {
-                    if (!city && player.time >= .55 && player.time < 1.5)
-                    {
-                        yield return SaveOpeningFrame("city");
-                        city = true;
-                    }
-                    if (!title && player.time >= 3.2)
-                    {
-                        yield return SaveOpeningFrame("title");
-                        title = true;
-                    }
+                    yield return SaveOpeningFrame("city");
+                    city = true;
+                }
+                if (!title && _openingRenderedTime >= 3.2)
+                {
+                    yield return SaveOpeningFrame("title");
+                    title = true;
                 }
                 yield return null;
             }

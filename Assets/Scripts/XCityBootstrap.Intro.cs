@@ -1,5 +1,6 @@
 using System.Collections;
 using System.IO;
+using System.IO.Compression;
 using UnityEngine;
 using UnityEngine.Networking;
 using UnityEngine.UI;
@@ -21,6 +22,7 @@ namespace XCity
 
         private GameObject _introOverlay;
         private bool _skipIntro;
+        private float _openingRenderedTime;
         private RectTransform _menuWindow;
         private CanvasGroup _menuWindowGroup;
 
@@ -120,16 +122,17 @@ namespace XCity
         private void PlayIntro()
         {
             _skipIntro = false;
+            _openingRenderedTime = -1;
             _menuControls.interactable = false;
             _menuWindowGroup.alpha = 0f;
             _introOverlay = CreatePanel(_safeAreaRoot.parent, "Intro", Vector2.zero, Vector2.one,
                 Vector2.zero, Vector2.zero, Color.black);
             _introOverlay.AddComponent<Button>().onClick.AddListener(() => _skipIntro = true);
             bool linux = Application.platform is RuntimePlatform.LinuxPlayer or RuntimePlatform.LinuxEditor;
-            string path = Path.Combine(Application.streamingAssetsPath, linux ? "XCityOpeningLinux.webm" : "XCityOpening.mp4");
+            string path = Path.Combine(Application.streamingAssetsPath, linux ? "XCityOpeningFrames.zip" : "XCityOpening.mp4");
             if (Application.platform == RuntimePlatform.Android || File.Exists(path))
             {
-                StartCoroutine(PlayOpeningClip(path));
+                StartCoroutine(linux ? PlayOpeningFrames(path) : PlayOpeningClip(path));
                 return;
             }
 
@@ -147,10 +150,8 @@ namespace XCity
             StartCoroutine(IntroRoutine(_introOverlay.GetComponent<Image>(), logoGroup.GetComponent<CanvasGroup>(), logoRect));
         }
 
-        private IEnumerator PlayOpeningClip(string path)
+        private RawImage CreateOpeningSurface()
         {
-            Vector2 windowHome = _menuWindow.anchoredPosition;
-            var overlay = _introOverlay.AddComponent<CanvasGroup>();
             var frame = new GameObject("OpeningVideo", typeof(RectTransform), typeof(RawImage), typeof(AspectRatioFitter));
             frame.transform.SetParent(_introOverlay.transform, false);
             var fit = frame.GetComponent<AspectRatioFitter>();
@@ -159,8 +160,15 @@ namespace XCity
             var image = frame.GetComponent<RawImage>();
             image.raycastTarget = false;
             image.enabled = false;
+            return image;
+        }
 
-            var player = frame.AddComponent<VideoPlayer>();
+        private IEnumerator PlayOpeningClip(string path)
+        {
+            Vector2 windowHome = _menuWindow.anchoredPosition;
+            var overlay = _introOverlay.AddComponent<CanvasGroup>();
+            RawImage image = CreateOpeningSurface();
+            var player = image.gameObject.AddComponent<VideoPlayer>();
             player.playOnAwake = false;
             player.renderMode = VideoRenderMode.APIOnly;
             player.audioOutputMode = VideoAudioOutputMode.None;
@@ -217,10 +225,86 @@ namespace XCity
                     image.enabled = true;
                     deadline = Time.realtimeSinceStartup + OpeningDuration + 0.75f;
                     while (!_skipIntro && !failed && !ended && Time.realtimeSinceStartup < deadline)
+                    {
+                        _openingRenderedTime = (float)player.time;
                         yield return null;
+                    }
                 }
             }
 
+            yield return RevealOpeningMenu(overlay);
+            player.Stop();
+            FinishIntro(windowHome);
+        }
+
+        private IEnumerator PlayOpeningFrames(string path)
+        {
+            const int framesPerSecond = 24;
+            Vector2 windowHome = _menuWindow.anchoredPosition;
+            var overlay = _introOverlay.AddComponent<CanvasGroup>();
+            RawImage image = CreateOpeningSurface();
+            yield return null;
+
+            Texture2D texture = null;
+            using (ZipArchive archive = _skipIntro ? null : OpenOpeningFrames(path))
+            {
+                if (archive != null)
+                {
+                    texture = new Texture2D(2, 2, TextureFormat.RGB24, false);
+                    image.texture = texture;
+                    float start = Time.realtimeSinceStartup;
+                    int shown = -1;
+                    while (!_skipIntro)
+                    {
+                        float elapsed = Time.realtimeSinceStartup - start;
+                        if (elapsed >= OpeningDuration) break;
+                        int index = (int)(elapsed * framesPerSecond);
+                        if (index != shown)
+                        {
+                            if (!ReadOpeningFrame(archive, index, texture)) break;
+                            shown = index;
+                            image.enabled = true;
+                            _openingRenderedTime = index / (float)framesPerSecond;
+                        }
+                        yield return null;
+                    }
+                }
+            }
+            yield return RevealOpeningMenu(overlay);
+            if (texture != null) Destroy(texture);
+            FinishIntro(windowHome);
+        }
+
+        private static ZipArchive OpenOpeningFrames(string path)
+        {
+            try { return ZipFile.OpenRead(path); }
+            catch (System.Exception failure) when (failure is IOException or InvalidDataException or System.UnauthorizedAccessException)
+            {
+                Debug.LogWarning($"Opening frames could not be read. {failure.Message}");
+                return null;
+            }
+        }
+
+        private static bool ReadOpeningFrame(ZipArchive archive, int index, Texture2D texture)
+        {
+            ZipArchiveEntry entry = archive.GetEntry($"frame{index:D3}.jpg");
+            if (entry == null) return false;
+            try
+            {
+                using Stream stream = entry.Open();
+                using var bytes = new MemoryStream((int)entry.Length);
+                stream.CopyTo(bytes);
+                return texture.LoadImage(bytes.ToArray());
+            }
+            catch (System.Exception failure) when (failure is IOException or InvalidDataException)
+            {
+                Debug.LogWarning($"Opening frame {index} could not be read. {failure.Message}");
+                return false;
+            }
+        }
+
+        private IEnumerator RevealOpeningMenu(CanvasGroup overlay)
+        {
             float revealStart = Time.realtimeSinceStartup;
             while (!_skipIntro && Time.realtimeSinceStartup - revealStart < OpeningMenuFade)
             {
@@ -229,8 +313,6 @@ namespace XCity
                 _menuWindowGroup.alpha = reveal;
                 yield return null;
             }
-            player.Stop();
-            FinishIntro(windowHome);
         }
 
         private IEnumerator IntroRoutine(Image black, CanvasGroup logo, RectTransform logoRect)
