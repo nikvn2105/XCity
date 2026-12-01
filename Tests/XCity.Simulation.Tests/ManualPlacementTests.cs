@@ -67,6 +67,37 @@ namespace XCity.Tests
             Assert.Equal(3, city.GetCell(x, z).LotTurns);
         }
 
+        [Theory]
+        [InlineData(0, 0, 2)]
+        [InlineData(1, 2, 0)]
+        [InlineData(2, 0, -2)]
+        [InlineData(3, -2, 0)]
+        public void StationPreviewKeepsItsFootprintAndMatchesTheSixBuiltTiles(int turns, int roadX, int roadZ)
+        {
+            var city = new CitySimulation();
+            var (x, z) = WorldTerrain.Start;
+            Assert.Equal(LotIssue.Disconnected, city.QuoteManualPlacement(x, z, CellType.CivicService,
+                BuildingModel.RailStation, -1, out var blocked, out _, out _));
+            Assert.Equal(6, blocked.Width * blocked.Depth);
+
+            Assert.True(city.TrySetCell(x + roadX, z + roadZ, CellType.Road));
+            int money = city.Money;
+            Assert.Equal(LotIssue.None, city.QuoteManualPlacement(x, z, CellType.CivicService,
+                BuildingModel.RailStation, turns, out var lot, out int cost, out _));
+            Assert.Equal(turns, lot.QuarterTurns);
+            Assert.Equal(6, lot.Width * lot.Depth);
+            Assert.Equal(money, city.Money);
+            int station = CitySimulation.CellIndex(x, z);
+            Assert.True(city.TryPlaceManualBuilding(x, z, CellType.CivicService, BuildingModel.RailStation, turns, true));
+            Assert.Equal(money - cost, city.Money);
+            for (int tx = lot.MinX; tx <= lot.MaxX; tx++)
+            for (int tz = lot.MinZ; tz <= lot.MaxZ; tz++)
+                Assert.Equal(station, city.ResolveRailStation(CitySimulation.CellIndex(tx, tz)));
+            Assert.True(city.TryUndoBuild());
+            Assert.Equal(money, city.Money);
+            Assert.Equal(CellType.Empty, city.GetCell(x, z).Type);
+        }
+
         [Fact]
         public void RevalidateAnOccupiedSiteBeforeCharging()
         {

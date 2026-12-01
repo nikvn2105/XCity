@@ -94,6 +94,10 @@ jobs:
             test -s "$folder/confirm-road.png"
             test -s "$folder/confirm-building.png"
             grep -q "XCITY_BUILD_REVIEW ${width}x${height} cancel=ok confirm=ok undo=ok quick=straight rotation=ok" "$folder/player.log"
+            for shot in passenger-station freight-station rail-yard port-yard; do
+              test -s "$folder/confirm-$shot.png"
+            done
+            grep -q "XCITY_LOGISTICS_BUILD_REVIEW ${width}x${height} passenger=ok freight=ok railYard=ok portYard=ok cancel=ok undo=ok" "$folder/player.log"
             folder="$PWD/preview/terrain-$name"
             mkdir -p "$folder"
             LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 ${width}x${height}x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width "$width" -screen-height "$height" -force-glcore -logFile "$folder/player.log" -xcityPreview "$folder" -xcityTerrainPreview || { tail -n 100 "$folder/player.log"; exit 1; }

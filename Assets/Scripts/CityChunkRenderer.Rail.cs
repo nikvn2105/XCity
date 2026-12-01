@@ -68,14 +68,56 @@ namespace XCity
         private static readonly Color32 Sleeper = new Color32(92, 69, 60, 255);
         private static readonly Color32 RailSteel = new Color32(189, 192, 202, 255);
 
-        private void AddContainerYardTile(MeshBuilder mesh, Vector3 center, CityCell tile, int x, int z)
+        internal void AddContainerYardGhost(MeshBuilder mesh, int x, int z, bool atPort, int owner)
+        {
+            int size = atPort ? CitySimulation.PortYardSize : 2;
+            var tile = new CityCell
+            {
+                Type = atPort ? CellType.PortYard : CellType.RailYard,
+                PortOwner = atPort ? owner + 1 : 0,
+                RailStationOwner = atPort ? 0 : owner + 1
+            };
+            for (int dx = 0; dx < size; dx++)
+            for (int dz = 0; dz < size; dz++)
+            {
+                int tx = x + dx, tz = z + dz;
+                if (!CitySimulation.IsInBounds(tx, tz)) continue;
+                var center = new Vector3((tx + .5f) * _cellSize, WorldTerrain.GetSurface(tx, tz).MaxY + .045f,
+                    (tz + .5f) * _cellSize);
+                AddContainerYardTile(mesh, center, tile, tx, tz, CitySimulation.CellIndex(x, z));
+            }
+        }
+
+        internal void AddThroughStationGhost(MeshBuilder mesh, int x, int z, int turns, float elevation, bool freight)
+        {
+            RoadConnections front = CitySimulation.ThroughStationFront(turns);
+            var links = front is RoadConnections.North or RoadConnections.South ?
+                RoadConnections.West | RoadConnections.East : RoadConnections.South | RoadConnections.North;
+            var surface = new TerrainPatch(elevation, elevation, elevation, elevation);
+            for (int i = 0; i < 6; i++)
+            {
+                var (tx, tz) = CitySimulation.RailStationTile(x, z, front, i);
+                AddRailTile(mesh, new Vector3((tx + .5f) * _cellSize, elevation, (tz + .5f) * _cellSize),
+                    links, default, surface, detailed: true);
+            }
+            var origin = new Vector3((x + .5f) * _cellSize, elevation, (z + .5f) * _cellSize);
+            var cell = new CityCell { Model = BuildingModel.RailStation, Type = CellType.CivicService,
+                RailStationFacing = front, RailStationLayout = freight ? (byte)2 : (byte)1 };
+            BuildingMeshFactory.Build(mesh, x, z, cell, turns, origin);
+        }
+
+        private void AddContainerYardTile(MeshBuilder mesh, Vector3 center, CityCell tile, int x, int z,
+            int previewAnchor = -1)
         {
             float half = _cellSize * .5f;
             var floor = new Color32(111, 116, 115, 255);
             var driveway = new Color32(74, 81, 85, 255);
             var marking = new Color32(225, 180, 79, 255);
             mesh.SetFrame(center, 0);
-            mesh.AddFlatQuad(-half, -half, half, half, .025f, floor);
+            if (previewAnchor >= 0)
+                mesh.AddSimpleBox(new Vector3(0f, -.055f, 0f), new Vector3(_cellSize, .16f, _cellSize), driveway, floor);
+            else
+                mesh.AddFlatQuad(-half, -half, half, half, .025f, floor);
             mesh.AddFlatQuad(-.45f, -.45f, .45f, .45f, .039f, driveway);
             bool atPort = tile.Type == CellType.PortYard;
             for (int side = 0; side < 4; side++)
@@ -84,10 +126,17 @@ namespace XCity
                 int tx = x + dx, tz = z + dz;
                 if (!CitySimulation.IsInBounds(tx, tz)) continue;
                 CityCell neighbor = _city.GetCell(tx, tz);
-                bool loadingDock = atPort ? _city.BuildingAnchorIndex(tx, tz) == tile.PortOwner - 1 :
-                    _city.ResolveRailStation(CitySimulation.CellIndex(tx, tz)) == tile.RailStationOwner - 1;
+                int owner = (atPort ? tile.PortOwner : tile.RailStationOwner) - 1;
+                bool loadingDock = owner >= 0 && (atPort ? _city.BuildingAnchorIndex(tx, tz) :
+                    _city.ResolveRailStation(CitySimulation.CellIndex(tx, tz))) == owner;
                 bool sameYard = neighbor.Type == tile.Type && (atPort ? neighbor.PortOwner == tile.PortOwner :
                     neighbor.RailStationOwner == tile.RailStationOwner);
+                if (previewAnchor >= 0)
+                {
+                    int size = atPort ? CitySimulation.PortYardSize : 2;
+                    sameYard |= (uint)(tx - previewAnchor / CitySimulation.GridSize) < size &&
+                        (uint)(tz - previewAnchor % CitySimulation.GridSize) < size;
+                }
                 bool connected = sameYard ||
                     loadingDock ||
                     ((int)_city.Roads.GetAccess(x, z) & (1 << side)) != 0;
@@ -115,7 +164,7 @@ namespace XCity
                         bx + (dx == 0 ? half : .035f), bz + (dz == 0 ? half : .035f), .038f, marking);
                 }
             }
-            if (!atPort) return; // The forklift renderer swaps the yard model at the same instant as the carried load.
+            if (!atPort || previewAnchor >= 0) return; // The forklift renderer swaps the yard model at the same instant as the carried load.
             int count = _city.PortYardTileContainers(x, z, tile);
             for (int i = 0; i < count; i++)
                 IndustrialMeshFactory.AddIsoContainer(mesh, new Vector3((i & 1) == 0 ? -.88f : .88f, .32f + .56f * (i / 2), 0f), 1.36f, 1,
