@@ -170,11 +170,13 @@ namespace XCity.Tests
             var city = MakeFixture(level, out int x, out int z, roadType: RoadType.OneWay,
                 collectorStart: entrance ? 0 : 79, collectorLength: entrance ? 12 : 15);
             int targetX = x + (entrance ? -34 : 34), targetZ = z - 6;
-            int guideX = x + (entrance ? -16 : 16);
             Assert.Equal(entrance ? RoadConnections.West : RoadConnections.East,
                 city.Roads.SurfaceConnections(targetX, targetZ));
-            Assert.True(city.TryBuildFreeRamp(x, z, level > 0, entrance, guideX, z - 3, targetX, targetZ));
+            Assert.Equal(RampQuote.Ready, city.QuoteAutomaticFreeRamp(x, z, level > 0, entrance, targetX, targetZ,
+                out var preview, out _));
+            Assert.True(city.TryBuildAutomaticFreeRamp(x, z, level > 0, entrance, targetX, targetZ));
             var ramp = Assert.Single(city.HighwayRamps).Value;
+            Assert.Equal(preview.Saved.guidePlusOne, ramp.Saved.guidePlusOne);
             Assert.Equal(1, ramp.Heading);
             var directions = new List<int>();
             Assert.True(city.Roads.TryFindPath(entrance ? targetX - 1 : targetX, targetZ,
@@ -197,8 +199,46 @@ namespace XCity.Tests
         {
             var city = MakeFixture(0, out int x, out int z, roadType: RoadType.OneWay, reverse: true,
                 collectorStart: entrance ? 0 : 79, collectorLength: entrance ? 12 : 15);
-            Assert.Equal(RampQuote.Direction, city.QuoteFreeRamp(x, z, false, entrance,
-                x + (entrance ? -16 : 16), z - 3, x + (entrance ? -34 : 34), z - 6, out _, out _));
+            Assert.Equal(RampQuote.Direction, city.QuoteAutomaticFreeRamp(x, z, false, entrance,
+                x + (entrance ? -34 : 34), z - 6, out _, out _));
+        }
+
+        [Fact]
+        public void AutomaticRampDistinguishesInvalidTargetsAndObstructions()
+        {
+            var city = MakeFixture(0, out int x, out int z);
+            Assert.Equal(RampQuote.Road, Quote(x + 34, z - 5));
+            Assert.Equal(RampQuote.Side, Quote(x - 24, z - 6));
+
+            var clear = city.QuoteAutomaticFreeRamp(x, z, false, false, x + 34, z - 6, out _, out _);
+            Assert.Equal(RampQuote.Ready, clear);
+            int barrierX = x + 18;
+            Assert.True(city.TryBuildRoad(Enumerable.Range(z - 6, 6).Select(zz => (barrierX, zz)), RoadType.Street));
+            Assert.Equal(RampQuote.RoadBlocked, Quote(x + 34, z - 6));
+            Assert.Empty(city.HighwayRamps);
+
+            RampQuote Quote(int tx, int tz) =>
+                city.QuoteAutomaticFreeRamp(x, z, false, false, tx, tz, out _, out _);
+        }
+
+        [Fact]
+        public void AutomaticRampExplainsExcessiveRangeAndGrade()
+        {
+            var city = MakeFixture(3, out int x, out int z, collectorLength: 112);
+            Assert.Equal(RampQuote.TooFar, city.QuoteAutomaticFreeRamp(x, z, true, false, x + 66, z - 6,
+                out _, out _));
+            Assert.Equal(RampQuote.Grade, city.QuoteAutomaticFreeRamp(x, z, true, false, x + 21, z - 6,
+                out _, out _));
+        }
+
+        [Fact]
+        public void AutomaticRampFindsADifferentBendForTheSameRoadEnd()
+        {
+            var city = MakeFixture(0, out int x, out int z);
+            Assert.Equal(RampQuote.Curvature, city.QuoteFreeRamp(x, z, false, false, x + 5, z - 4,
+                x + 24, z - 6, out _, out _));
+            Assert.Equal(RampQuote.Ready, city.QuoteAutomaticFreeRamp(x, z, false, false, x + 24, z - 6,
+                out _, out _));
         }
 
         [Fact]

@@ -3,7 +3,11 @@ using System.Collections.Generic;
 
 namespace XCity
 {
-    internal enum RampQuote { Ready, Highway, Level, Road, Direction, Length, Obstructed, Supports, Funds, Guide, Curvature, Grade }
+    internal enum RampQuote
+    {
+        Ready, Highway, Level, Road, Direction, Length, Obstructed, Supports, Funds, Guide, Curvature, Grade,
+        Side, TooFar, TargetHeight, RoadBlocked, BuildingBlocked, TerrainBlocked, RampBlocked
+    }
 
     [Serializable]
     public struct SavedHighwayRamp

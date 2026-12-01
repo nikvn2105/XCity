@@ -7,7 +7,7 @@ namespace XCity
     public partial class XCityBootstrap
     {
         private const int RampGradeSections = 6;
-        private Vector2Int? _freeRampStart, _freeRampGuide, _freeRampEnd;
+        private Vector2Int? _freeRampStart, _freeRampEnd;
         private bool _freeRampElevated;
         private MeshBuilder _freeRampBuilder;
         private Mesh _freeRampMesh;
@@ -18,7 +18,6 @@ namespace XCity
         private bool FreeRampEntrance => _activeTool == BuildTool.FreeEntranceRamp;
 
         private string FreeRampHint => !_freeRampStart.HasValue ? UiText.FreeRampPickStart :
-            !_freeRampGuide.HasValue ? UiText.FreeRampPickGuide :
             !_freeRampEnd.HasValue ? UiText.FreeRampPickEnd : UiText.FreeRampReview;
 
         private void FinishFreeRampTap(Vector2 position)
@@ -38,11 +37,6 @@ namespace XCity
                 }
                 _freeRampStart = cell;
                 _freeRampElevated = elevated;
-            }
-            else if (!_freeRampGuide.HasValue)
-            {
-                if (cell == _freeRampStart.Value) return;
-                _freeRampGuide = cell;
             }
             else _freeRampEnd = FindFreeRampEnd(position, cell);
             RefreshFreeRampPreview();
@@ -77,20 +71,17 @@ namespace XCity
         private RampQuote QuoteFreeRamp(out HighwayRamp ramp, out int cost)
         {
             var start = _freeRampStart.Value;
-            var guide = _freeRampGuide.Value;
             var end = _freeRampEnd.Value;
-            return _city.QuoteFreeRamp(start.x, start.y, _freeRampElevated, FreeRampEntrance,
-                guide.x, guide.y, end.x, end.y, out ramp, out cost);
+            return _city.QuoteAutomaticFreeRamp(start.x, start.y, _freeRampElevated, FreeRampEntrance,
+                end.x, end.y, out ramp, out cost);
         }
 
         private void ConfirmFreeRamp()
         {
             if (!UsingFreeRamp || !_freeRampEnd.HasValue) return;
             var start = _freeRampStart.Value;
-            var guide = _freeRampGuide.Value;
             var end = _freeRampEnd.Value;
-            if (!_city.TryBuildFreeRamp(start.x, start.y, _freeRampElevated, FreeRampEntrance,
-                guide.x, guide.y, end.x, end.y))
+            if (!_city.TryBuildAutomaticFreeRamp(start.x, start.y, _freeRampElevated, FreeRampEntrance, end.x, end.y))
             {
                 RefreshFreeRampPreview();
                 return;
@@ -122,22 +113,14 @@ namespace XCity
             UiTheme.Round(panelImage, 10f);
             _freeRampSummary = BuildLabel(_freeRampPanel.transform, "", UiTheme.SmallSize,
                 new Vector2(0f, .49f), Vector2.one, new Vector2(8f, 0f), new Vector2(-8f, -4f));
-            var cancel = BuildRect(_freeRampPanel.transform, "Cancel", Vector2.zero, new Vector2(.30f, .49f),
+            var cancel = BuildRect(_freeRampPanel.transform, "Cancel", Vector2.zero, new Vector2(.5f, .49f),
                 new Vector2(8f, 5f), new Vector2(-3f, -3f));
             DistrictButton(cancel, UiText.Cancel, () =>
             {
                 ClearFreeRampPreview();
                 RefreshHUD();
             });
-            var guide = BuildRect(_freeRampPanel.transform, "ReviseGuide", new Vector2(.30f, 0f), new Vector2(.65f, .49f),
-                new Vector2(3f, 5f), new Vector2(-3f, -3f));
-            DistrictButton(guide, UiText.FreeRampReviseGuide, () =>
-            {
-                _freeRampGuide = _freeRampEnd = null;
-                RefreshFreeRampPreview();
-                RefreshHUD();
-            });
-            var confirm = BuildRect(_freeRampPanel.transform, "Confirm", new Vector2(.65f, 0f), new Vector2(1f, .49f),
+            var confirm = BuildRect(_freeRampPanel.transform, "Confirm", new Vector2(.5f, 0f), new Vector2(1f, .49f),
                 new Vector2(3f, 5f), new Vector2(-8f, -3f));
             _freeRampConfirm = DistrictButton(confirm, UiText.FreeRampPlace, ConfirmFreeRamp);
         }
@@ -161,13 +144,8 @@ namespace XCity
                     _freeRampSummary.text += "\n" + FreeRampGradeText(ramp);
                     DrawFreeRampStrip(ramp, quote, readyTint, invalidTint);
                 }
-                else
-                {
-                    Mark(_freeRampGuide.Value, false, invalidTint);
-                    Mark(_freeRampEnd.Value, false, invalidTint);
-                }
+                else Mark(_freeRampEnd.Value, false, invalidTint);
             }
-            else if (_freeRampGuide.HasValue) Mark(_freeRampGuide.Value, false, readyTint);
             Mark(_freeRampStart.Value, _freeRampElevated, readyTint);
             _freeRampBuilder.ApplyTo(_freeRampMesh);
             _freeRampVisual.SetActive(true);
@@ -232,7 +210,7 @@ namespace XCity
 
         private void ClearFreeRampPreview()
         {
-            _freeRampStart = _freeRampGuide = _freeRampEnd = null;
+            _freeRampStart = _freeRampEnd = null;
             if (_freeRampVisual != null) _freeRampVisual.SetActive(false);
             if (_freeRampPanel != null) _freeRampPanel.SetActive(false);
         }

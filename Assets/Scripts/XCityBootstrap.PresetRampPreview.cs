@@ -44,7 +44,7 @@ namespace XCity
                     if (free)
                     {
                         _freeRampScene = new Vector2Int(rx, rz);
-                        RampQuote quote = _city.QuoteFreeRamp(rx, rz, true, false, rx + 16, rz - 3, rx + 34, rz - 6,
+                        RampQuote quote = _city.QuoteAutomaticFreeRamp(rx, rz, true, false, rx + 34, rz - 6,
                             out ramp, out _);
                         if (quote != RampQuote.Ready)
                             throw new InvalidOperationException($"Free ramp preview fixture was rejected: {quote}.");
@@ -80,16 +80,15 @@ namespace XCity
             try
             {
                 Tap(x, z, WorldTerrain.SurfaceY(x, z) + 2f * ElevatedHighway.LevelRise);
-                Tap(x + 16, z - 3, WorldTerrain.SurfaceY(x + 16, z - 3));
                 if (_freeRampPanel.activeSelf)
                     throw new InvalidOperationException("The review panel covered the destination before it was selected.");
                 CancelGesture(preserveFreeRamp: true);
-                if (!_freeRampStart.HasValue || !_freeRampGuide.HasValue)
-                    throw new InvalidOperationException("A cancelled camera touch cleared the ramp's two points.");
+                if (!_freeRampStart.HasValue || _freeRampEnd.HasValue)
+                    throw new InvalidOperationException("A cancelled camera touch cleared the ramp's first point.");
                 // Tap just past the edge on the land side of the road end.
                 Tap(x + 34, z - 6, WorldTerrain.SurfaceY(x + 34, z - 6), xOffset: -.56f);
                 if (_freeRampEnd != new Vector2Int(x + 34, z - 6) || !_freeRampConfirm.interactable)
-                    throw new InvalidOperationException($"Could not select the free ramp's three points. {_freeRampSummary?.text}");
+                    throw new InvalidOperationException($"Could not select the free ramp's two points. {_freeRampSummary?.text}");
 
                 canvas.renderMode = RenderMode.ScreenSpaceCamera;
                 canvas.worldCamera = _cam;
