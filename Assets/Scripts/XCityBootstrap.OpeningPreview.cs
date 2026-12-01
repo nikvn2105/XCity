@@ -24,15 +24,15 @@ namespace XCity
             float deadline = Time.realtimeSinceStartup + 60f;
             while (_introOverlay != null && Time.realtimeSinceStartup < deadline)
             {
-                if (!city && _openingRenderedTime >= .55 && _openingRenderedTime < 1.5)
-                {
-                    yield return SaveOpeningFrame("city");
-                    city = true;
-                }
-                if (!title && _openingRenderedTime >= 3.2)
+                if (!title && _openingRenderedTime >= .52 && _openingRenderedTime < 1.30)
                 {
                     yield return SaveOpeningFrame("title");
                     title = true;
+                }
+                if (!city && _openingRenderedTime >= 1.65)
+                {
+                    yield return SaveOpeningFrame("city");
+                    city = true;
                 }
                 yield return null;
             }
@@ -60,14 +60,13 @@ namespace XCity
         }
 
         private bool OpeningMenuReady() => _introOverlay == null && _mainMenu.activeSelf &&
-            _menuControls.interactable && Mathf.Approximately(_menuWindowGroup.alpha, 1f);
+            _menuControls.interactable && Mathf.Approximately(_menuWindowGroup.alpha, 1f) &&
+            Mathf.Approximately(_menuLogoGroup.alpha, 1f);
 
         private IEnumerator SaveOpeningFrame(string name)
         {
             yield return new WaitForEndOfFrame();
-            Texture2D screenshot = ScreenCapture.CaptureScreenshotAsTexture();
-            File.WriteAllBytes(Path.Combine(_previewOutput, $"opening-{name}.png"), screenshot.EncodeToPNG());
-            Destroy(screenshot);
+            WriteUiKitPreviewFrame($"opening-{name}.png");
         }
     }
 }
