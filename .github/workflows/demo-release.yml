@@ -120,6 +120,10 @@ jobs:
         run: |
           apk=build/Android/XCity.apk
           unzip -tq "$apk"
+          if unzip -Z1 "$apk" | grep -E '(^|/)XCityOpeningFrames\.zip$'; then
+            echo "::error::The Linux opening archive must stay out of mobile packages."
+            exit 1
+          fi
           unzip -Z1 "$apk" lib/arm64-v8a/libil2cpp.so
           apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
           "$apksigner" verify --verbose --print-certs "$apk"
@@ -171,6 +175,10 @@ jobs:
           ditto "$app" "ipa-out/Payload/$(basename "$app")"
           ditto -c -k --keepParent ipa-out/Payload "XCity-${GITHUB_REF_NAME}-unsigned.ipa"
           unzip -tq "XCity-${GITHUB_REF_NAME}-unsigned.ipa"
+          if unzip -Z1 "XCity-${GITHUB_REF_NAME}-unsigned.ipa" | grep -E '(^|/)XCityOpeningFrames\.zip$'; then
+            echo "::error::The Linux opening archive must stay out of mobile packages."
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: XCity-ipa-mac
@@ -253,6 +261,10 @@ jobs:
           [ -n "$url" ] || { echo "::error::No IPA in the Codemagic artefacts"; exit 1; }
           curl -fsSL -H "x-auth-token: $CM_TOKEN" -o "XCity-${GITHUB_REF_NAME}-unsigned.ipa" "$url"
           unzip -tq "XCity-${GITHUB_REF_NAME}-unsigned.ipa"
+          if unzip -Z1 "XCity-${GITHUB_REF_NAME}-unsigned.ipa" | grep -E '(^|/)XCityOpeningFrames\.zip$'; then
+            echo "::error::The Linux opening archive must stay out of mobile packages."
+            exit 1
+          fi
       - if: steps.watch.outputs.used == 'codemagic'
         uses: actions/upload-artifact@v4
         with:

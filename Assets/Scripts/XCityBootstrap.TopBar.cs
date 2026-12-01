@@ -37,7 +37,7 @@ namespace XCity
         private readonly List<Toast> _toasts = new List<Toast>(MaxToasts);
 
         // Game time in days since the city was founded; the integer part is the day, the rest the clock.
-        private double GameDays => GameClock.TimeAt(_city.TickCount, _simTimer);
+        private double GameDays => GameClock.TimeAt(_city.TickCount, _simulationTimer.Remainder);
 
         // Builds the top bar inside `bar` (a transparent strip across the top of the safe area).
         private void SetupTopBar(RectTransform bar, Font font)

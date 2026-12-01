@@ -10,7 +10,7 @@ namespace XCity
 
     // Each style describes the same structural blocks for all LODs. Only facade
     // panels and small fixtures are omitted at distance.
-    internal static partial class BuildingStyleCatalog
+    internal static class BuildingStyleMeshes
     {
         private readonly struct Palette
         {

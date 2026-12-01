@@ -25,6 +25,9 @@ jobs:
         with:
           lfs: true
 
+      - name: Enable capture-only scripts
+        run: printf '%s\n' '-define:XCITY_CAPTURE_PREVIEW' > Assets/csc.rsp
+
       - uses: actions/cache@v4
         with:
           path: Library
@@ -41,6 +44,7 @@ jobs:
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
           targetPlatform: StandaloneLinux64
+          allowDirtyBuild: true
           unityVersion: 2022.3.47f1
           buildName: XCity
           buildsPath: build

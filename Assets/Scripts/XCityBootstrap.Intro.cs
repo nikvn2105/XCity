@@ -130,6 +130,9 @@ namespace XCity
             _introOverlay.AddComponent<Button>().onClick.AddListener(() => _skipIntro = true);
             bool linux = Application.platform is RuntimePlatform.LinuxPlayer or RuntimePlatform.LinuxEditor;
             string path = Path.Combine(Application.streamingAssetsPath, linux ? "XCityOpeningFrames.zip" : "XCityOpening.mp4");
+#if UNITY_EDITOR_LINUX
+            path = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "BuildSupport", "XCityOpeningFrames.zip"));
+#endif
             if (Application.platform == RuntimePlatform.Android || File.Exists(path))
             {
                 StartCoroutine(linux ? PlayOpeningFrames(path) : PlayOpeningClip(path));

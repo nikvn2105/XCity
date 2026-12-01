@@ -287,69 +287,6 @@ namespace XCity
         internal bool IsBridge => BridgeAxis != RoadConnections.None;
     }
 
-    [Serializable]
-    internal sealed class CitySnapshot
-    {
-        public int schemaVersion;
-        public int money;
-        public long tick;
-        public long randomState;
-        public int lastTaxIncome;
-        public int lastNetIncome;
-        public int loanBalance;
-        public int ticksInDebt;
-        public int peakPopulation;
-        public int[] taxRates;
-        public int[] serviceFunding;
-        public SavedUtilityOutput[] utilityOutputs;
-        public HousingState[] housing;
-        public SavedHousingMigration[] housingMigration;
-        public int housingReadyForDemand;
-        public byte housingUtilities;
-        public int mapStyle;
-        public int mapSeed;
-        public CityCell[] cells;
-        public int[] cellIndices;
-        public SavedBuildingStyle[] buildingStyles;
-        public SavedFarmField[] farmFields;
-        public SavedFarmStock[] farmStock;
-        public int[] terrainIndices;
-        public byte[] terrainTiers;
-        public RoadSegment[] roadSegments, highways;
-        public SavedElevatedHighway[] elevatedHighways;
-        public SavedDiamondInterchange[] diamondInterchanges;
-        public int[] pendingMoveIns;
-        public SavedHighwayRamp[] highwayRamps;
-        public bool sandbox;
-        public BusRouteData[] busRoutes;
-        public int nextBusRouteId;
-        public MetroRouteData[] metroRoutes;
-        public int nextMetroRouteId;
-        public RailRouteData[] railRoutes;
-        public RailShipment[] railShipments;
-        public FerryRouteData[] ferryRoutes;
-        public SavedHarborManifest[] harborManifests;
-        public PortYardStock[] portYardStock;
-        public int nextRailRouteId;
-        public int[] trafficLights;
-        public SavedRoadEdit[] roadEdits, signalSplits;
-        public DistrictData[] districts;
-        public DistrictTile[] districtTiles;
-        public CityDaySample[] cityHistory;
-        public HomeEducationData[] homeEducation;
-        public DistrictHistoryData[] districtHistory;
-        public GrowthPressure[] growthPressure;
-        public LogisticsTotals[] logisticsSamples;
-        public int logisticsPendingRail;
-        public int[] budgetOperatingSamples;
-        public long budgetCapitalSpending;
-        public long budgetBorrowed;
-        public long dayNetSum;
-        public int dayNetTicks;
-        public byte[] policies;
-        public SavedCustomPark[] customParks;
-    }
-
     public sealed partial class CitySimulation
     {
         internal const int LegacySize = 32;
@@ -1323,22 +1260,10 @@ namespace XCity
             return snapshot;
         }
 
-        // Unity's JsonUtility reads an omitted (null) array back as an empty one. The sparse save fields
-        // treat null as "not saved", so turn them back into null before validating; cells are always written.
-        private static readonly System.Reflection.FieldInfo[] SparseSnapshotArrays =
-            Array.FindAll(typeof(CitySnapshot).GetFields(), f => f.FieldType.IsArray && f.Name is not "cells" and not "cellIndices");
-
-        private static void RestoreOmittedArrays(CitySnapshot snapshot)
-        {
-            if (snapshot == null) return;
-            foreach (var field in SparseSnapshotArrays)
-                if (field.GetValue(snapshot) is Array { Length: 0 }) field.SetValue(snapshot, null);
-        }
-
         internal static bool TryRestore(CitySnapshot snapshot, out CitySimulation city, bool deferTraffic = false)
         {
             city = null;
-            RestoreOmittedArrays(snapshot);
+            snapshot?.NormalizeOmittedArrays();
             if (snapshot == null || (snapshot.schemaVersion < 1 || snapshot.schemaVersion > CurrentSchemaVersion) || snapshot.tick < 0 ||
                 snapshot.randomState <= 0 || snapshot.randomState > uint.MaxValue ||
                 snapshot.cells == null || snapshot.loanBalance < 0 || snapshot.loanBalance > MaxLoanBalance ||

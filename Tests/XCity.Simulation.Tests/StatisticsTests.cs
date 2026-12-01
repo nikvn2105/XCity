@@ -8,6 +8,20 @@ namespace XCity.Tests
     public sealed class StatisticsTests
     {
         [Fact]
+        public void TickTimerKeepsPauseAndTrafficBackpressureIndependentOfFrameRate()
+        {
+            var timer = new SimulationTickTimer();
+            Assert.False(timer.Advance(9f, 0f, trafficReady: true));
+            Assert.Equal(0f, timer.Remainder);
+            Assert.False(timer.Advance(.25f, 3f, trafficReady: true));
+            Assert.Equal(.75f, timer.Remainder);
+            Assert.False(timer.Advance(9f, 3f, trafficReady: false));
+            Assert.Equal(GameClock.TickSeconds, timer.Remainder);
+            Assert.True(timer.Advance(.25f, 3f, trafficReady: true));
+            Assert.Equal(.75f, timer.Remainder);
+        }
+
+        [Fact]
         public void HistoryKeepsThirtyNewestSamplesInChronologicalOrder()
         {
             var history = new DayHistory<CityDaySample>();

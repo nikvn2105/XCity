@@ -1,0 +1,62 @@
+name: XCity Unity Runtime Build
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'Assets/**'
+      - 'BuildSupport/**'
+      - 'Packages/**'
+      - 'ProjectSettings/**'
+      - '.github/workflows/unity-runtime-build.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unity-runtime-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unity-runtime:
+    name: Compile Editor, packages and runtime in Unity 2022.3
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Cache Unity Library
+        uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-2022.3.47f1-Linux64-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: |
+            Library-2022.3.47f1-Linux64-
+
+      - name: Build normal Unity player
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: StandaloneLinux64
+          unityVersion: 2022.3.47f1
+          buildName: XCity
+          buildsPath: build
+          versioning: None
+
+      - name: Verify runtime build contents
+        shell: bash
+        run: |
+          files=build/StandaloneLinux64/XCity_Data
+          test -f "$files/Managed/XCity.Simulation.dll"
+          cmp BuildSupport/XCityOpeningFrames.zip "$files/StreamingAssets/XCityOpeningFrames.zip"
+          if grep -aFq CapturePreviewShots "$files/Managed/Assembly-CSharp.dll"; then
+            echo "::error::Capture routines must stay out of a normal player."
+            exit 1
+          fi

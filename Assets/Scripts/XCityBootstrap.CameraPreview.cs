@@ -1,3 +1,4 @@
+#if XCITY_CAPTURE_PREVIEW
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -106,3 +107,4 @@ namespace XCity
         }
     }
 }
+#endif

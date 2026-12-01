@@ -52,6 +52,10 @@ namespace XCity
         private const int GridSize = CitySimulation.GridSize;
         private const float CellSize = 4f;
         private const float TickInterval = GameClock.TickSeconds;
+#if !XCITY_CAPTURE_PREVIEW
+        private static string _previewOutput => null;
+        private static bool OpeningPreview => false;
+#endif
 
         private CitySimulation _city;
         private CitySave _save;
@@ -76,7 +80,7 @@ namespace XCity
         private float _camPitch = 48f;
         private float _camYaw = 45f;
 
-        private float _simTimer;
+        private SimulationTickTimer _simulationTimer;
 
         private Text _hudStatusText;
         private Button _undoButton;
@@ -152,7 +156,9 @@ namespace XCity
 
         private void Awake()
         {
+#if XCITY_CAPTURE_PREVIEW
             _previewOutput = GetPreviewOutputArg();
+#endif
             _city = OpenStartupCity();
             _city.DeferTraffic = true;
             CrashLog.SetMap(_city.Map);
@@ -168,7 +174,9 @@ namespace XCity
                 ShowToast(string.Format(UiText.DroppedOnLoad, _city.DroppedCellsOnLoad), UiTheme.Warning, UiIcon.Info);
             RestoreFpsCounter();
             if (_previewOutput == null && _activeSaveSlot == 0) ShowMainMenu(intro: true);
+#if XCITY_CAPTURE_PREVIEW
             if (_previewOutput != null) StartCoroutine(CapturePreviewShots());
+#endif
             else if (CrashLog.TakeStartupNotice()) ShowCrashLogToast(UiText.CrashLogPreviousSession, UiTheme.Warning);
         }
 
@@ -1783,15 +1791,7 @@ namespace XCity
 
         private void RunSimulationTick(bool trafficReady)
         {
-            if (_previewOutput != null || _simSpeed <= 0f) return;
-            _simTimer += Time.deltaTime * _simSpeed;
-            if (!trafficReady)
-            {
-                _simTimer = Mathf.Min(_simTimer, TickInterval);
-                return;
-            }
-            if (_simTimer < TickInterval) return;
-            _simTimer -= TickInterval;
+            if (_previewOutput != null || !_simulationTimer.Advance(Time.deltaTime, _simSpeed, trafficReady)) return;
             int previousNet = _city.LastNetIncome;
             _city.Tick();
             if (previousNet < 0 && _city.LastNetIncome > 0) _audio?.PlayMoney();
@@ -1857,7 +1857,7 @@ namespace XCity
             FitBuildBar();
             RotateBuildCardArtwork(Time.unscaledTime);
             PositionTerrainDelta();
-            _city.SignalClock = _city.TickCount * (double)TickInterval + _simTimer;
+            _city.SignalClock = _city.TickCount * (double)TickInterval + _simulationTimer.Remainder;
             UpdateTrafficLightVisuals();
             RefreshSceneDetail(2);
             _cityRenderer.RebuildDirtyChunks(1);

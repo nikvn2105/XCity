@@ -1,6 +1,6 @@
 namespace XCity
 {
-    internal static partial class BuildingStyleCatalog
+    internal static class BuildingStyleCatalog
     {
         internal static bool Applies(CityCell cell) => cell.Level > 0 && cell.Model == BuildingModel.Default &&
             cell.Type is CellType.Residential or CellType.Commercial or CellType.Industrial;
