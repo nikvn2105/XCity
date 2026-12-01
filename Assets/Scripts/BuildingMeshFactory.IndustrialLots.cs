@@ -93,7 +93,7 @@ namespace XCity
                         .30f * span, .54f * span, height * .15f, 3, FactoryWhite);
                     Office(.23f, .18f, .30f, .20f, .49f, FactoryBlue);
                     Loading(-.19f, .135f, .40f, 2, .025f);
-                    Vent(-.13f, -.31f, 1.02f, .07f, .07f);
+                    Vent(-.13f, -.15f, 1.00f, .07f, .07f);
                     break;
                 case 8: // Food processing plant
                     Hall(-.13f, -.15f, .55f, .52f, .79f, FactoryWhite, FactoryGreen, 3);
@@ -266,18 +266,28 @@ namespace XCity
                 float radius = r * span, top = h * height;
                 int sides = detail ? 16 : 7;
                 mesh.AddCylinder(foot, radius * 1.11f, radius * 1.11f, .16f, sides, FactoryConcrete, true, FactoryConcrete);
-                mesh.AddCylinder(foot + Vector3.up * .14f, radius, radius, top, sides, Darken(shell, .84f), shell, true, shell);
+                mesh.AddCylinder(foot + Vector3.up * .14f, radius, radius, top, sides, Darken(shell, .84f), shell, false, shell);
                 mesh.AddCylinder(foot + Vector3.up * (top + .14f), radius, radius * .67f, .22f, sides,
                     shell, true, FactoryWhite);
                 if (!detail) return;
-                for (int i = 1; i <= 3; i++)
-                    mesh.AddCylinder(foot + Vector3.up * (top * i * .24f), radius * 1.015f, radius * 1.015f, .05f,
+                for (int i = 1; i <= 2; i++)
+                    mesh.AddCylinder(foot + Vector3.up * (top * i / 3f), radius * 1.015f, radius * 1.015f, .05f,
                         sides, Darken(shell, .89f), false, shell);
                 float front = z + r;
                 for (int side = -1; side <= 1; side += 2)
                     Box(x + side * .012f, front, .14f, .005f, .009f, top, FactorySteel, FactorySteel);
+                float left = (x - .0135f) * span, right = (x + .0135f) * span;
+                float outZ = (front + .006f) * span, innerZ = (front + .002f) * span;
                 for (float rung = .33f; rung < top; rung += .34f)
-                    Box(x, front + .004f, rung, .027f, .004f, .055f, FactoryRoof, FactorySteel);
+                {
+                    float y = rung + .055f;
+                    var outLeft = new Vector3(left, y, outZ);
+                    var outRight = new Vector3(right, y, outZ);
+                    mesh.AddQuad(new Vector3(left, rung, outZ), new Vector3(right, rung, outZ), outRight, outLeft,
+                        Vector3.forward, FactorySteel);
+                    mesh.AddQuad(outLeft, outRight, new Vector3(right, y, innerZ), new Vector3(left, y, innerZ),
+                        Vector3.up, FactorySteel);
+                }
             }
 
             void Stack(Vector3 stack, float r)
@@ -299,9 +309,9 @@ namespace XCity
                 float unit = thickness / span;
                 Box((x0 + x1) * .5f, (z0 + z1) * .5f, y, Mathf.Abs(x1 - x0) + unit,
                     Mathf.Abs(z1 - z0) + unit, thickness, FactorySteel, FactoryWhite);
+                if (!detail) return;
                 Box(x0, z0, .08f, unit, unit, y, FactorySteel, FactorySteel);
                 Box(x1, z1, .08f, unit, unit, y, FactorySteel, FactorySteel);
-                if (!detail) return;
                 Box(x0, z0, y - .035f, unit * 1.43f, unit * 1.43f, thickness + .07f, FactoryRoof, FactorySteel);
                 Box(x1, z1, y - .035f, unit * 1.43f, unit * 1.43f, thickness + .07f, FactoryRoof, FactorySteel);
             }

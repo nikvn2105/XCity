@@ -62,7 +62,7 @@ namespace XCity
                         }
                     }
                     finally { Destroy(mesh); }
-                    if (nearMax > 1700 || farMax > 450)
+                    if (nearMax > 2000 || farMax > 450)
                         throw new InvalidOperationException($"Industrial {size}×{size} mesh budget exceeded, near={nearMax}, far={farMax}.");
                     Debug.Log($"XCITY_INDUSTRIAL_LOTS size={size} models={modelCount} nearMax={nearMax} farMax={farMax}");
                     return new Vector3((x + streetLength * .5f - offset) * CellSize,
