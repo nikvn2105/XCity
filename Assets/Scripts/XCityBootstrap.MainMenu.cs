@@ -56,6 +56,11 @@ namespace XCity
             // The screenshot city funds every fixture and several simulation ticks.
             if (_previewOutput != null)
             {
+                if (DemoCityPreview)
+                {
+                    if (TryReadSampleCity(out var sample)) return sample;
+                    throw new InvalidOperationException("The bundled sample city could not be restored.");
+                }
                 if (!StarterHighwayPreview) return XCityPreviewCity.Create(startingMoney: 900000);
                 WorldTerrain.Use(new MapSpec(MapStyle.Continent, 9));
                 var preview = new CitySimulation();
@@ -320,14 +325,19 @@ namespace XCity
         {
             if (_creatingNewCity) return;
             CloseMenuDialog();
-            var asset = Resources.Load<TextAsset>("XCityDemoCity");
-            CitySnapshot snapshot = asset != null ? JsonUtility.FromJson<CitySnapshot>(asset.text) : null;
-            if (snapshot == null || !CitySimulation.TryRestore(snapshot, out var city) || !_save.Write(slot, UiText.SampleCity, city))
+            if (!TryReadSampleCity(out var city) || !_save.Write(slot, UiText.SampleCity, city))
             {
                 _menuNotice.text = UiText.LoadFailed;
                 return;
             }
             EnterSavedCity(slot, UiText.SampleCity, city);
+        }
+
+        private static bool TryReadSampleCity(out CitySimulation city)
+        {
+            var asset = Resources.Load<TextAsset>("XCityDemoCity");
+            CitySnapshot snapshot = asset != null ? JsonUtility.FromJson<CitySnapshot>(asset.text) : null;
+            return CitySimulation.TryRestore(snapshot, out city);
         }
 
         private void ConfirmDeleteSlot(int slot)
