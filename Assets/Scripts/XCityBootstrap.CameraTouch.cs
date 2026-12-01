@@ -17,7 +17,14 @@ namespace XCity
         private const float DriverViewPitch = 8f;
         private const float InertiaDamping = 6f;
 
-        internal const float CameraJoystickSize = UiTheme.MinTouch * 2f + 12f;
+        private const float CameraJoystickScale = 1.25f;
+        private const float FormerCameraJoystickSize = UiTheme.MinTouch * 2f + 12f;
+        internal const float CameraJoystickSize = FormerCameraJoystickSize * CameraJoystickScale;
+        private const float CameraControlEdge = 16f;
+        private const float CameraHeightStickWidth = UiTheme.MinTouch + 4f;
+        private const float CameraStickGap = 8f;
+        private const float BuildPanelRightInset = CameraControlEdge + CameraJoystickSize +
+            CameraStickGap + CameraHeightStickWidth + 8f;
 
         private Vector2 _twoFingerPrevMid;
         private float _twoFingerPrevSpan;
@@ -29,37 +36,37 @@ namespace XCity
         private bool _cameraSlowMotion;
         private CameraJoystick _cameraJoystick;
         private Text _cameraPitchUpGlyph, _cameraPitchDownGlyph;
-        private float CameraTurnScale => _cameraSlowMotion ? 1f : _cameraSensitivity / 100f;
+        private float CameraStepScale => CameraLookSpeed.StepScale(_cameraSensitivity, _cameraSlowMotion, _driverView);
 
         // Inertia glides v / InertiaDamping degrees, so this start speed turns the camera about 45°.
         private const float RotateStepSpeed = 45f * InertiaDamping;
         private const float PitchStepSpeed = 20f * InertiaDamping; // one tap glides the view 20 degrees
 
-        // Quick tap on left/right edge: 45° step glide. Drag/hold: up to 14°/s with soft acceleration + inertia.
+        // SloMo reference speeds for the edge glide and the accelerated hold.
         private const float HoldDelay = 0.35f;
         private const float CinematicDegreesPerSecond = 14f;
         private const float JoystickDeadzone = 0.15f;
         private const float JoystickSoftRampSeconds = 0.5f;
-        private const float JoystickDragThreshold = 8f;
+        private const float JoystickDragThreshold = 8f * CameraJoystickScale;
         private const float JoystickEdgeTapMinX = 0.38f;
 
         private void SetupRotateButtons()
         {
             var pad = CreatePanel(_safeAreaRoot, "Rotate", new Vector2(1f, 0f), new Vector2(1f, 0f),
-                new Vector2(-16f - CameraJoystickSize, BuildBarTop + 16f),
-                new Vector2(-16f, BuildBarTop + 16f + CameraJoystickSize), UiTheme.Panel);
+                new Vector2(-CameraControlEdge - CameraJoystickSize, BuildBarTop + 16f),
+                new Vector2(-CameraControlEdge, BuildBarTop + 16f + CameraJoystickSize), UiTheme.Panel);
             UiTheme.FloatCircle(pad.GetComponent<Image>());
 
-            CreateJoystickGlyph(pad.transform, UiIcon.RotateLeft, 18, new Vector2(0f, 0.5f), new Vector2(15f, 0f));
-            CreateJoystickGlyph(pad.transform, UiIcon.RotateRight, 18, new Vector2(1f, 0.5f), new Vector2(-15f, 0f));
-            _cameraPitchUpGlyph = CreateJoystickGlyph(pad.transform, UiIcon.ExpandLess, 16, new Vector2(0.5f, 1f), new Vector2(0f, -12f));
-            _cameraPitchDownGlyph = CreateJoystickGlyph(pad.transform, UiIcon.ExpandMore, 16, new Vector2(0.5f, 0f), new Vector2(0f, 12f));
+            CreateJoystickGlyph(pad.transform, UiIcon.RotateLeft, 22, new Vector2(0f, 0.5f), new Vector2(19f, 0f), CameraJoystickScale);
+            CreateJoystickGlyph(pad.transform, UiIcon.RotateRight, 22, new Vector2(1f, 0.5f), new Vector2(-19f, 0f), CameraJoystickScale);
+            _cameraPitchUpGlyph = CreateJoystickGlyph(pad.transform, UiIcon.ExpandLess, 20, new Vector2(0.5f, 1f), new Vector2(0f, -15f), CameraJoystickScale);
+            _cameraPitchDownGlyph = CreateJoystickGlyph(pad.transform, UiIcon.ExpandMore, 20, new Vector2(0.5f, 0f), new Vector2(0f, 15f), CameraJoystickScale);
 
             var knobObj = new GameObject("Knob", typeof(RectTransform));
             var knobRect = (RectTransform)knobObj.transform;
             knobRect.SetParent(pad.transform, false);
             knobRect.anchorMin = knobRect.anchorMax = new Vector2(0.5f, 0.5f);
-            knobRect.sizeDelta = new Vector2(38f, 38f);
+            knobRect.sizeDelta = Vector2.one * (38f * CameraJoystickScale);
             knobRect.anchoredPosition = Vector2.zero;
             var knobImage = knobObj.AddComponent<Image>();
             knobImage.color = UiTheme.Button;
@@ -70,7 +77,7 @@ namespace XCity
             var pipRect = (RectTransform)pipObj.transform;
             pipRect.SetParent(knobRect, false);
             pipRect.anchorMin = pipRect.anchorMax = new Vector2(0.5f, 0.5f);
-            pipRect.sizeDelta = new Vector2(10f, 10f);
+            pipRect.sizeDelta = Vector2.one * (10f * CameraJoystickScale);
             var pipImage = pipObj.AddComponent<Image>();
             pipImage.color = UiTheme.TextMuted;
             pipImage.raycastTarget = false;
@@ -79,7 +86,7 @@ namespace XCity
             _cameraJoystick = pad.AddComponent<CameraJoystick>();
             _cameraJoystick.Init(this, (RectTransform)pad.transform, knobRect, knobImage);
 
-            var slowButton = CreateCompactButton(_safeAreaRoot, UiTheme.Font, "SloMo", "Btn_CameraSlowMotion");
+            var slowButton = CreateCompactButton(_safeAreaRoot, UiTheme.Font, UiText.CameraSlowMotion, "Btn_CameraSlowMotion");
             var slowRect = (RectTransform)slowButton.transform;
             slowRect.anchorMin = slowRect.anchorMax = new Vector2(1f, 0f);
             // Leave room for the road/rail curve selector and the driver-view button above the joystick.
@@ -91,17 +98,18 @@ namespace XCity
             {
                 _cameraSlowMotion = !_cameraSlowMotion;
                 slowButton.image.color = _cameraSlowMotion ? UiTheme.Active : UiTheme.Button;
-                slowLabel.text = _cameraSlowMotion ? "SloMo · Bật" : "SloMo";
+                slowLabel.text = _cameraSlowMotion ? UiText.CameraSlowMotionOn : UiText.CameraSlowMotion;
             });
         }
 
-        private static Text CreateJoystickGlyph(Transform parent, string icon, int size, Vector2 anchor, Vector2 offset)
+        private static Text CreateJoystickGlyph(Transform parent, string icon, int size, Vector2 anchor, Vector2 offset,
+            float scale = 1f)
         {
             Text glyph = CreateLabel(parent, UiTheme.IconFont, size, UiTheme.TextMuted, TextAnchor.MiddleCenter);
             glyph.text = icon;
             RectTransform rect = glyph.rectTransform;
             rect.anchorMin = rect.anchorMax = anchor;
-            rect.sizeDelta = new Vector2(22f, 22f);
+            rect.sizeDelta = Vector2.one * (22f * scale);
             rect.anchoredPosition = offset;
             return glyph;
         }
@@ -257,7 +265,8 @@ namespace XCity
 
         private void ApplyJoystickTurn(Vector2 stick, float accel, float dt)
         {
-            float turnSpeed = CinematicDegreesPerSecond * CameraTurnScale * accel;
+            float turnSpeed = CinematicDegreesPerSecond *
+                CameraLookSpeed.HoldScale(_cameraSensitivity, _cameraSlowMotion, _driverView) * accel;
             float yawSpeed = stick.x * turnSpeed;
             float pitchDeltaPerSec = -stick.y * turnSpeed;
 
@@ -312,12 +321,12 @@ namespace XCity
 
         private void PitchStep(float direction)
         {
-            if (!_driverView) _pitchVelocity = direction * PitchStepSpeed;
+            if (!_driverView) _pitchVelocity = direction * PitchStepSpeed * CameraStepScale;
         }
 
         private void RotateStep(float direction)
         {
-            _yawVelocity = direction * RotateStepSpeed;
+            _yawVelocity = direction * RotateStepSpeed * CameraStepScale;
         }
 
         private void BeginTwoFingerGesture(Touch first, Touch second)

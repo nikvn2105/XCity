@@ -17,11 +17,11 @@ namespace XCity
 
         private void SetupCameraHeightStick()
         {
-            const float width = UiTheme.MinTouch + 4f;
             float bottom = BuildBarTop + 16f;
-            float right = -16f - CameraJoystickSize - 8f;
+            float right = -CameraControlEdge - CameraJoystickSize - CameraStickGap;
             var pad = CreatePanel(_safeAreaRoot, "CameraHeight", new Vector2(1f, 0f), new Vector2(1f, 0f),
-                new Vector2(right - width, bottom), new Vector2(right, bottom + CameraJoystickSize), UiTheme.Panel);
+                new Vector2(right - CameraHeightStickWidth, bottom),
+                new Vector2(right, bottom + FormerCameraJoystickSize), UiTheme.Panel);
             UiTheme.Float(pad.GetComponent<Image>());
             CreateJoystickGlyph(pad.transform, UiIcon.ExpandLess, 16, new Vector2(.5f, 1f), new Vector2(0f, -12f));
             CreateJoystickGlyph(pad.transform, UiIcon.ExpandMore, 16, new Vector2(.5f, 0f), new Vector2(0f, 12f));
@@ -77,7 +77,7 @@ namespace XCity
                 if (data.pointerId != ActivePointerId || !RectTransformUtility.ScreenPointToLocalPointInRectangle(
                         _pad, data.position, data.pressEventCamera, out Vector2 local)) return;
 
-                float position = Mathf.Clamp(local.y / (CameraJoystickSize * .36f), -1f, 1f);
+                float position = Mathf.Clamp(local.y / (FormerCameraJoystickSize * .36f), -1f, 1f);
                 _input = Mathf.Sign(position) * Mathf.InverseLerp(JoystickDeadzone, 1f, Mathf.Abs(position));
                 _knob.rectTransform.anchoredPosition = Vector2.up * (position * 24f);
             }

@@ -548,9 +548,7 @@ namespace XCity
             if (wasOpen) return;
             _openBuildCategory = category;
             RefreshBuildingStylePicker();
-            float maxWidth = _safeAreaRoot.rect.width - 32f;
-            _buildPickerRect.sizeDelta = new Vector2(
-                Mathf.Min(maxWidth, category.Options.Length * (BuildCardWidth + 8f) + 16f), BuildPickerHeight);
+            FitBuildPicker();
             string hex = ColorUtility.ToHtmlStringRGB(category.Swatch);
             _buildPickerTitle.text = $"<color=#{hex}><b>{category.Name}</b></color>";
             category.Content.gameObject.SetActive(true);
@@ -562,6 +560,17 @@ namespace XCity
             category.Content.anchoredPosition = Vector2.zero;
             UpdateBuildCategory(category);
             HintOnBuildCategory(category);
+        }
+
+        private void FitBuildPicker()
+        {
+            if (_openBuildCategory == null) return;
+            float safeWidth = _safeAreaRoot.rect.width;
+            float width = Mathf.Min(safeWidth - 16f - BuildPanelRightInset,
+                _openBuildCategory.Options.Length * (BuildCardWidth + 8f) + 16f);
+            float center = Mathf.Min(0f, (safeWidth - width) * .5f - BuildPanelRightInset);
+            _buildPickerRect.sizeDelta = new Vector2(width, BuildPickerHeight);
+            _buildPickerRect.anchoredPosition = new Vector2(center, BuildBarTop);
         }
 
         private void CloseBuildPicker()

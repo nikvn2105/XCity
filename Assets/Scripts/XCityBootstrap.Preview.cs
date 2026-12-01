@@ -40,6 +40,11 @@ namespace XCity
                 CaptureDemoCityPreview();
                 yield break;
             }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityCameraControlsPreview") >= 0)
+            {
+                yield return CaptureCameraControlsPreview();
+                yield break;
+            }
             if (StarterHighwayPreview)
             {
                 _simSpeed = 0f;

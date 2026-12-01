@@ -106,8 +106,8 @@ namespace XCity
             renderer.receiveShadows = false;
 
             _freeRampPanel = CreatePanel(_safeAreaRoot, "FreeRampPlacement",
-                new Vector2(.12f, 0f), new Vector2(.88f, 0f), new Vector2(0f, BuildBarTop + 6f),
-                new Vector2(0f, BuildBarTop + 110f), UiTheme.PanelSolid);
+                new Vector2(.12f, 0f), new Vector2(1f, 0f), new Vector2(0f, BuildBarTop + 6f),
+                new Vector2(-BuildPanelRightInset, BuildBarTop + 110f), UiTheme.PanelSolid);
             var panelImage = _freeRampPanel.GetComponent<Image>();
             panelImage.raycastTarget = false;
             UiTheme.Round(panelImage, 10f);

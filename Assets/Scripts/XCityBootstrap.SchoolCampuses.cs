@@ -31,8 +31,8 @@ namespace XCity
         private void CreateSchoolWingPanel()
         {
             const float height = 108f;
-            _schoolWingPanel = CreatePanel(_safeAreaRoot, "SchoolWingPlacement", new Vector2(.12f, 0), new Vector2(.88f, 0),
-                new Vector2(0, BuildBarTop + 6f), new Vector2(0, BuildBarTop + 6f + height), UiTheme.PanelSolid);
+            _schoolWingPanel = CreatePanel(_safeAreaRoot, "SchoolWingPlacement", new Vector2(.12f, 0), new Vector2(1f, 0),
+                new Vector2(0, BuildBarTop + 6f), new Vector2(-BuildPanelRightInset, BuildBarTop + 6f + height), UiTheme.PanelSolid);
             UiTheme.Round(_schoolWingPanel.GetComponent<Image>(), 10f);
             _schoolWingHint = BuildLabel(_schoolWingPanel.transform, "", UiTheme.SmallSize, new Vector2(0, .45f), Vector2.one,
                 new Vector2(10, 2), new Vector2(-10, -3));

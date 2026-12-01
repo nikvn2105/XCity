@@ -48,8 +48,8 @@ namespace XCity
 
         private void SetupCustomParkPanel()
         {
-            _parkPanel = CreatePanel(_safeAreaRoot, "CustomParkPlacement", new Vector2(.12f, 0), new Vector2(.88f, 0),
-                new Vector2(0, BuildBarTop + 6f), new Vector2(0, BuildBarTop + 120f), UiTheme.PanelSolid);
+            _parkPanel = CreatePanel(_safeAreaRoot, "CustomParkPlacement", new Vector2(.12f, 0), new Vector2(1f, 0),
+                new Vector2(0, BuildBarTop + 6f), new Vector2(-BuildPanelRightInset, BuildBarTop + 120f), UiTheme.PanelSolid);
             UiTheme.Round(_parkPanel.GetComponent<Image>(), 10f);
             _parkQuote = BuildLabel(_parkPanel.transform, "", UiTheme.SmallSize, new Vector2(0, .45f), Vector2.one,
                 new Vector2(10, 2), new Vector2(-10, -3));

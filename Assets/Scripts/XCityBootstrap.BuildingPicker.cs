@@ -102,8 +102,8 @@ namespace XCity
         private void CreateBuildingStylePicker()
         {
             _buildingStylePicker = CreatePanel(_safeAreaRoot, "BuildingStylePicker",
-                new Vector2(.10f, 0), new Vector2(.90f, 0), new Vector2(0, BuildBarTop),
-                new Vector2(0, BuildBarTop + UiTheme.MinTouch + 12f), UiTheme.PanelSolid);
+                new Vector2(.10f, 0), new Vector2(1f, 0), new Vector2(0, BuildBarTop),
+                new Vector2(-BuildPanelRightInset, BuildBarTop + UiTheme.MinTouch + 12f), UiTheme.PanelSolid);
             UiTheme.Round(_buildingStylePicker.GetComponent<Image>(), 12f);
             float rowHeight = UiTheme.MinTouch + 12f;
             _buildingPickerLabel = BuildLabel(_buildingStylePicker.transform, UiText.BuildingStylePicker, UiTheme.TinySize,
@@ -180,7 +180,7 @@ namespace XCity
             _zoneLotOptions.gameObject.SetActive(visible);
             var panel = (RectTransform)_buildingStylePicker.transform;
             float rowHeight = UiTheme.MinTouch + 12f;
-            panel.offsetMax = new Vector2(0, BuildBarTop + rowHeight * (extraRow ? 3f : visible ? 2f : 1f));
+            panel.offsetMax = new Vector2(panel.offsetMax.x, BuildBarTop + rowHeight * (extraRow ? 3f : visible ? 2f : 1f));
             if (!visible) return;
             float optionsY = rowHeight * (extraRow ? 2f : 1f);
             _zoneLotOptions.offsetMin = new Vector2(6f, optionsY);
