@@ -27,6 +27,7 @@ namespace XCity
             {
                 image = ScreenCapture.CaptureScreenshotAsTexture();
                 File.WriteAllBytes(Path.Combine(_previewOutput, "camera-controls.png"), image.EncodeToPNG());
+                VerifyCameraControlReach();
                 Debug.Log($"XCITY_CAMERA_CONTROLS {image.width}x{image.height} fixed=True reachable=True");
                 Application.Quit();
             }
@@ -64,19 +65,26 @@ namespace XCity
             if (!_buildPicker.gameObject.activeInHierarchy || lookBefore != BoundsOnCanvas(look) ||
                 heightBefore != BoundsOnCanvas(height) || picker.Overlaps(lookBefore) || picker.Overlaps(heightBefore))
                 throw new InvalidOperationException("Opening the build picker moved or covered a camera stick.");
-            if (Mathf.Abs(look.rect.width - FormerCameraJoystickSize * 1.25f) > .01f ||
-                !CanPointerReach(look, new Vector2(.43f, 0f)) || !CanPointerReach(height, new Vector2(0f, .3f)))
-                throw new InvalidOperationException("The build picker blocked a camera stick or its enlarged hit area.");
+            if (Mathf.Abs(look.rect.width - FormerCameraJoystickSize * 1.25f) > .01f)
+                throw new InvalidOperationException($"The look stick measures {look.rect.width} instead of {CameraJoystickSize}.");
         }
 
-        private bool CanPointerReach(RectTransform control, Vector2 offset)
+        private void VerifyCameraControlReach()
+        {
+            CheckCameraControlHit((RectTransform)_cameraJoystick.transform, new Vector2(.43f, 0f));
+            CheckCameraControlHit((RectTransform)_cameraHeightStick.transform, new Vector2(0f, .3f));
+        }
+
+        private void CheckCameraControlHit(RectTransform control, Vector2 offset)
         {
             var screenPosition = RectTransformUtility.WorldToScreenPoint(null,
                 control.TransformPoint(control.rect.center + Vector2.Scale(control.rect.size, offset)));
             var pointer = new PointerEventData(EventSystem.current) { position = screenPosition };
             var hits = new List<RaycastResult>();
             _hudRaycaster.Raycast(pointer, hits);
-            return hits.Count > 0 && hits[0].gameObject.transform.IsChildOf(control);
+            Transform hit = hits.Count > 0 ? hits[0].gameObject.transform : null;
+            if (hit != control && (hit == null || !hit.IsChildOf(control)))
+                throw new InvalidOperationException($"{control.name} at {screenPosition} hit {hit?.name ?? "nothing"}.");
         }
 
         private static Rect BoundsOnCanvas(RectTransform control)
