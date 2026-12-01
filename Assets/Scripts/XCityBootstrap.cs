@@ -43,7 +43,8 @@ namespace XCity
         ExitRamp,
         EntranceRamp,
         FreeExitRamp,
-        FreeEntranceRamp
+        FreeEntranceRamp,
+        UnifiedRamp
     }
 
     public partial class XCityBootstrap : MonoBehaviour
@@ -1095,12 +1096,12 @@ namespace XCity
             Plane water = new Plane(Vector3.up, new Vector3(0f, BridgeProfile.WaterSurface, 0f));
             if (!water.Raycast(ray, out float distance)) return false;
             bool found = TryPickTerrain(ray, distance, out cell, out float surfaceDistance);
-            if (_activeTool == BuildTool.Bulldoze && TryPickPresetRamp(ray, Mathf.Min(distance, surfaceDistance), out var rampCell))
+            if ((_activeTool == BuildTool.Bulldoze || _activeTool == BuildTool.UnifiedRamp) && TryPickPresetRamp(ray, Mathf.Min(distance, surfaceDistance), out var rampCell))
             {
                 cell = rampCell;
                 return true;
             }
-            if ((_activeTool == BuildTool.Bulldoze || UsingPresetRamp || UsingFreeRamp && !_freeRampStart.HasValue) &&
+            if ((_activeTool == BuildTool.Bulldoze || UsingPresetRamp || UsingFreeRamp && CanPickFreeRampHighway) &&
                 TryPickElevatedHighway(ray, Mathf.Min(distance, surfaceDistance), out _pickedElevatedHighway, out var deckCell))
             {
                 cell = deckCell;
@@ -1923,6 +1924,7 @@ namespace XCity
             DisposeUXSystems();
             Destroy(_vertexColorMat);
             if (_freeRampMesh != null) Destroy(_freeRampMesh);
+            if (_freeRampMaterial != null) Destroy(_freeRampMaterial);
             if (_busArrowMesh != null) Destroy(_busArrowMesh);
             if (_farmDeliveryArrowMesh != null) Destroy(_farmDeliveryArrowMesh);
             if (_roadEditHighlight != null) Destroy(_roadEditHighlight);
@@ -2356,7 +2358,7 @@ namespace XCity
                     BuildTool.Pan => _trafficRoad >= 0 ? UiText.TrafficTapRoad : GetInspectionHint(),
                     BuildTool.Road => RoadHint,
                     BuildTool.Bridge => GetBridgeHint(),
-                    BuildTool.FreeExitRamp or BuildTool.FreeEntranceRamp => FreeRampHint,
+                    BuildTool.FreeExitRamp or BuildTool.FreeEntranceRamp or BuildTool.UnifiedRamp => FreeRampHint,
                     BuildTool.ExitRamp or BuildTool.EntranceRamp => _rampAnchor.HasValue ? _rampQuote == RampQuote.Ready ? UiText.RampPrice(_rampCost) : UiText.RampError(_rampQuote) : UiText.RampHint,
                     BuildTool.Diamond => _diamondAnchor.HasValue ? UiText.DiamondError(_diamondQuote) : UiText.DiamondHint,
                     BuildTool.Overpass => !_bridgeStart.HasValue ? UiText.OverpassHint : UiText.OverpassStatus(_overpassQuote),

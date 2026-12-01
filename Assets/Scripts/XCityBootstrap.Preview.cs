@@ -27,6 +27,22 @@ namespace XCity
         {
             Debug.Log("XCITY_PREVIEW_START");
             Directory.CreateDirectory(_previewOutput);
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityUnifiedRampPreview") >= 0)
+            {
+                _simSpeed = 0f;
+                yield return null;
+                try
+                {
+                    CaptureUnifiedRampPreview();
+                    Application.Quit();
+                }
+                catch (Exception error)
+                {
+                    Debug.LogException(error);
+                    Application.Quit(1);
+                }
+                yield break;
+            }
             if (DemoCityPreview)
             {
                 _simSpeed = 0f;

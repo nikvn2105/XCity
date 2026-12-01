@@ -69,9 +69,52 @@ namespace XCity
             return new Vector3((point.X - offset) * CellSize, y, (point.Z - offset) * CellSize);
         }
 
+        private void CaptureUnifiedRampPreview()
+        {
+            var target = BuildPresetRampPreview(elevated: true, out _, free: true);
+            _city.Sandbox = true;
+            float offset = CitySimulation.LegacyOffset * CellSize;
+            _camTarget = target + new Vector3(offset, 0f, offset);
+            _camDistance = 140f;
+            _camPitch = 60f;
+            _camYaw = 0f;
+            _weatherPreview = WeatherKind.Sunny;
+            _dayNight.SetMode(LightingMode.Day);
+            UpdateCameraTransform();
+            RefreshSceneDetail(int.MaxValue);
+            int width = Screen.width, height = Screen.height;
+            var rt = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
+            var image = new Texture2D(width, height, TextureFormat.RGB24, false);
+            var previous = RenderTexture.active;
+            try
+            {
+                _cam.targetTexture = rt;
+                RenderFreeRampReview();
+                RenderTexture.active = rt;
+                image.ReadPixels(new Rect(0, 0, width, height), 0, 0);
+                image.Apply();
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(_previewOutput, "unified-ramp.png"), image.EncodeToPNG());
+
+                ConfirmFreeRamp();
+                var ramp = _city.PresetRampAt(_freeRampScene.x, _freeRampScene.y);
+                if (ramp == null || ramp.Saved.entrance ||
+                    !_city.TryFindPresetRampRoute(ramp, _city.ElevatedHighways[ramp.Parent].Geometry.Offset(0f, 0f, out _),
+                        new System.Collections.Generic.List<HighwayLeg>()))
+                    throw new InvalidOperationException("The reviewed route did not carry traffic into the dead end.");
+                Debug.Log($"XCITY_UNIFIED_RAMP {width}x{height} dead-end reviewed and built");
+            }
+            finally
+            {
+                _cam.targetTexture = null;
+                RenderTexture.active = previous;
+                Destroy(rt);
+                Destroy(image);
+            }
+        }
+
         private void RenderFreeRampReview()
         {
-            SelectTool(BuildTool.FreeExitRamp);
+            SelectTool(BuildTool.UnifiedRamp);
             int x = _freeRampScene.x, z = _freeRampScene.y;
             var canvas = _safeAreaRoot.GetComponentInParent<Canvas>();
             var previous = canvas.renderMode;
@@ -79,6 +122,8 @@ namespace XCity
             float plane = canvas.planeDistance;
             try
             {
+                int opening = _city.Money;
+                int ramps = _city.HighwayRamps.Count;
                 Tap(x, z, WorldTerrain.SurfaceY(x, z) + 2f * ElevatedHighway.LevelRise);
                 if (_freeRampPanel.activeSelf)
                     throw new InvalidOperationException("The review panel covered the destination before it was selected.");
@@ -90,6 +135,17 @@ namespace XCity
                 if (_freeRampEnd != new Vector2Int(x + 34, z - 6) || !_freeRampConfirm.interactable)
                     throw new InvalidOperationException($"Could not select the free ramp's two points. {_freeRampSummary?.text}");
 
+                if (_freeRampAutomatic == null || _freeRampAutomatic.Saved.entrance ||
+                    _city.Money != opening || _city.HighwayRamps.Count != ramps)
+                    throw new InvalidOperationException("Preview changed the city before confirmation.");
+                var original = _freeRampAutomatic.Saved;
+                _freeRampCurve.value = 1f;
+                QuoteFreeRamp(out var curved, out _);
+                if (curved != null && (curved.Saved.attachment != original.attachment || curved.Saved.road != original.road ||
+                    curved.Heading != _freeRampAutomatic.Heading))
+                    throw new InvalidOperationException("Adjusting curvature moved a ramp endpoint.");
+                ResetFreeRampCurve();
+                RefreshFreeRampPreview();
                 canvas.renderMode = RenderMode.ScreenSpaceCamera;
                 canvas.worldCamera = _cam;
                 canvas.planeDistance = 1f;
