@@ -380,7 +380,7 @@ namespace XCity
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
         internal const int CivicServiceTierSchemaVersion = 46;
-        internal const int CurrentSchemaVersion = RailForkliftSchemaVersion;
+        internal const int CurrentSchemaVersion = RailSecondConsistSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -433,6 +433,7 @@ namespace XCity
             internal RailRoute RailPurchase;
             internal RailEngine PriorRailEngine;
             internal byte PriorRailWagons;
+            internal bool ExtraRailPurchase;
         }
 
         public bool CanUndoBuild => _undoSteps.Count > 0;

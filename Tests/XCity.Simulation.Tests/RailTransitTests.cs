@@ -95,6 +95,116 @@ namespace XCity.Tests
             Assert.False(route.Active);
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void TwoConsistsNeedDisjointTracksAndResumeAfterTheSecondTrackIsRepaired(bool freight)
+        {
+            var city = FleetCorridor(freight, out int x, out int z, out int first, out _);
+            var line = city.RailRoutes.Single();
+            Assert.Equal(RailPurchaseIssue.FirstTrain, city.QuoteRailTrain(first, line.Id, RailEngine.Light, 2,
+                extra: true).Issue);
+            Assert.True(city.TryBuyRailTrain(first, line.Id, RailEngine.Standard, 4));
+            Assert.Equal(RailPurchaseIssue.SecondTrack, city.QuoteRailTrain(first, line.Id, RailEngine.Light, 2,
+                extra: true).Issue);
+            var oldSave = city.CreateSnapshot();
+            oldSave.schemaVersion = 58;
+            UnityJsonSaveTests.LikeJsonUtility(oldSave);
+            Assert.True(CitySimulation.TryRestore(oldSave, out var oldCity, deferTraffic: true));
+            Assert.False(oldCity.RailRoutes.Single().HasSecond);
+
+            AddParallel(city, x, z);
+            var offer = city.QuoteRailTrain(first, line.Id, RailEngine.Light, 2, extra: true);
+            Assert.Equal(RailPurchaseIssue.Ready, offer.Issue);
+            int balance = city.Money, capacity = line.Capacity, operation = CitySimulation.RailOperations(line);
+            Assert.True(city.TryBuyRailTrain(first, line.Id, RailEngine.Light, 2, extra: true));
+            Assert.Equal(balance - offer.Price, city.Money);
+            Assert.True(city.RailRoutes.Single().SecondActive);
+            Assert.Empty(line.Path.Cells.Intersect(line.SecondPath.Cells));
+            Assert.Equal(capacity + offer.Capacity, line.Capacity);
+            Assert.Equal(operation + offer.OperatingCost, CitySimulation.RailOperations(line));
+            Assert.True(city.TryUndoBuild());
+            Assert.False(city.RailRoutes.Single().SecondActive);
+            Assert.Equal(balance, city.Money);
+            Assert.True(city.TryBuyRailTrain(first, line.Id, RailEngine.Light, 2, extra: true));
+            var active = city.RailRoutes.Single();
+            int cut = active.SecondPath.Cells[4];
+            Assert.True(city.TrySetCell(cut / CitySimulation.GridSize, cut % CitySimulation.GridSize, CellType.Empty));
+            Assert.False(city.RailRoutes.Single().SecondActive);
+            Assert.True(line.Active);
+            Assert.Equal(capacity, line.Capacity);
+            Assert.True(line.HasSecond);
+            Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out var cutCity, deferTraffic: true));
+            Assert.True(cutCity.RailRoutes.Single().HasSecond);
+            Assert.False(cutCity.RailRoutes.Single().SecondActive);
+            Assert.True(city.TryUndoBuild());
+            Assert.True(city.RailRoutes.Single().SecondActive);
+        }
+
+        [Fact]
+        public void EachFreightConsistUnloadsOnlyItsOwnContainersAfterRestore()
+        {
+            var city = FleetCorridor(freight: true, out int x, out int z, out int first, out int last);
+            AddParallel(city, x, z);
+            int id = city.RailRoutes.Single().Id;
+            Assert.True(city.TryBuyRailTrain(first, id, RailEngine.Light, 2));
+            Assert.True(city.TryBuyRailTrain(first, id, RailEngine.Standard, 2, extra: true));
+            var snapshot = city.CreateSnapshot();
+            snapshot.railShipments = Enumerable.Range(0, 2).Select(i => new RailShipment
+            {
+                route = id, factory = i, shop = 24 + i, origin = first, destination = last,
+                firstRoad = city.RailStationRoad(first), lastRoad = city.RailStationRoad(last),
+                phase = RailShipmentPhase.Waiting
+            }).ToArray();
+            Assert.True(CitySimulation.TryRestore(snapshot, out city, deferTraffic: true));
+            var line = city.RailRoutes.Single();
+            for (byte slot = 0; slot < 2; slot++)
+            {
+                Assert.True(city.TryPlanRailForklift(line, 0, 1, 6, out var load, slot));
+                Assert.True(city.TryPlaceRailForklift(load));
+                Assert.Equal(1, city.RailTrainLoad(id, slot));
+            }
+            var save = city.CreateSnapshot();
+            UnityJsonSaveTests.LikeJsonUtility(save);
+            Assert.True(CitySimulation.TryRestore(save, out var restored, deferTraffic: true));
+            line = restored.RailRoutes.Single();
+            Assert.True(line.SecondActive);
+            Assert.True(restored.TryPlanRailForklift(line, 1, -1, 6, out var unload, consist: 1));
+            Assert.Equal(1, unload.Shipment.factory);
+            Assert.True(restored.TryPlaceRailForklift(unload));
+            Assert.False(restored.TryPlanRailForklift(line, 1, -1, 6, out _, consist: 1));
+            Assert.Equal(1, restored.RailTrainLoad(id));
+            Assert.Equal(0, restored.RailTrainLoad(id, 1));
+            Assert.True(restored.TryPlanRailForklift(line, 1, -1, 6, out unload));
+            Assert.Equal(0, unload.Shipment.factory);
+            Assert.True(restored.TryPlaceRailForklift(unload));
+            Assert.Equal((2, 8), restored.RailYardInventory(last));
+        }
+
+        private static CitySimulation FleetCorridor(bool freight, out int x, out int z, out int first, out int last)
+        {
+            WorldTerrain.Use(MapSpec.Classic);
+            var site = FindLand(190, 23, 12);
+            int sx = x = site.X + 4, sz = z = site.Z + 4;
+            var city = new CitySimulation();
+            Assert.True(city.TryBuildRoad(Enumerable.Range(-3, 17).Select(i => (sx + i, sz + 2)), RoadType.Street));
+            Assert.True(city.TryBuildThroughRailStation(x, z, freight));
+            Assert.True(city.TryBuildThroughRailStation(x + 10, z, freight));
+            first = CitySimulation.CellIndex(x, z);
+            last = CitySimulation.CellIndex(x + 10, z);
+            if (freight)
+            {
+                Assert.True(city.TryBuildRailYard(x - 1, z - 2, first));
+                Assert.True(city.TryBuildRailYard(x + 9, z - 2, last));
+            }
+            Assert.True(city.TryBuildRail(Enumerable.Range(1, 9).Select(i => (sx + i, sz + 1)).ToArray()));
+            Assert.True(city.TryCreateRailRoute(new[] { first, last }, freight));
+            return city;
+        }
+
+        private static void AddParallel(CitySimulation city, int x, int z) =>
+            Assert.True(city.TryBuildRail(Enumerable.Range(1, 9).Select(i => (x + i, z)).ToArray()));
+
         [Fact]
         public void RailYardsKeepOwnershipAndReserveDestinationCapacityAcrossHandoffs()
         {
@@ -138,7 +248,7 @@ namespace XCity.Tests
             previousSave.schemaVersion = 57;
             UnityJsonSaveTests.LikeJsonUtility(previousSave);
             Assert.True(CitySimulation.TryRestore(previousSave, out var inTransit, deferTraffic: true));
-            Assert.Equal(58, inTransit.CreateSnapshot().schemaVersion);
+            Assert.Equal(CitySimulation.CurrentSchemaVersion, inTransit.CreateSnapshot().schemaVersion);
             int unloaded = 0;
             service = inTransit.RailRoutes.Single();
             Assert.True(inTransit.TryPlanRailForklift(service, 1, -1, 12, out var cancelled));

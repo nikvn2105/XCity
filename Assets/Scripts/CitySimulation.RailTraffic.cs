@@ -12,7 +12,9 @@ namespace XCity
             _trafficResult.RailDeliveries.TryGetValue(route, out int count) ? count : 0;
 
         internal static int RailOperations(RailRoute route) => !route.Active ? 0 :
-            RailTrainOperations(route.Engine, route.Wagons, route.Freight, route.Path.Length);
+            RailTrainOperations(route.Engine, route.Wagons, route.Freight, route.Path.Length) +
+            (route.SecondActive ? RailTrainOperations(route.SecondEngine, route.SecondWagons, route.Freight,
+                route.SecondPath.Length) : 0);
 
         private void AddRailBudget(ref BudgetReport budget)
         {

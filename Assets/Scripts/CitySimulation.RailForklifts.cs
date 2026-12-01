@@ -16,13 +16,15 @@ namespace XCity
         internal readonly RailYardSlot Slot;
         internal readonly int Station;
         internal readonly bool Loading;
+        internal readonly byte Consist;
 
-        internal RailForkliftJob(RailShipment item, RailYardSlot slot, int station, bool loading)
+        internal RailForkliftJob(RailShipment item, RailYardSlot slot, int station, bool loading, byte consist)
         {
             Shipment = item;
             Slot = slot;
             Station = station;
             Loading = loading;
+            Consist = consist;
         }
     }
 
@@ -61,28 +63,28 @@ namespace XCity
         }
 
         internal bool TryPlanRailForklift(RailRoute route, int stop, int direction, int capacity,
-            out RailForkliftJob job)
+            out RailForkliftJob job, byte consist = 0)
         {
             job = default;
-            if (!route.Active || direction is not (1 or -1) || !UsesManagedRailFreight(route)) return false;
+            if ((consist == 0 ? !route.Active : consist != 1 || !route.SecondActive) || direction is not (1 or -1) || !UsesManagedRailFreight(route)) return false;
             int station = route.Stations[stop];
             int stock = RailYardUsed(station, includeReservations: false);
-            bool canLoad = RailTrainLoad(route.Id) < capacity;
+            bool canLoad = RailTrainLoad(route.Id, consist) < capacity;
             RailShipment load = null;
             foreach (var item in _railShipments)
             {
                 if (item.route != route.Id) continue;
-                if (item.phase == RailShipmentPhase.OnTrain && item.destination == station)
+                if (item.phase == RailShipmentPhase.OnTrain && item.consist == consist && item.destination == station)
                 {
                     if (!TryRailYardSlot(station, stock, out var unloadSlot)) return false;
-                    job = new RailForkliftJob(item, unloadSlot, station, loading: false);
+                    job = new RailForkliftJob(item, unloadSlot, station, loading: false, consist);
                     return true;
                 }
                 if (load == null && canLoad && item.phase == RailShipmentPhase.Waiting && item.origin == station &&
                     RailYardRoom(item.destination) && IsAhead(route, stop, direction, item.destination)) load = item;
             }
             if (load == null || !TryRailYardSlot(station, stock - 1, out var loadSlot)) return false;
-            job = new RailForkliftJob(load, loadSlot, station, loading: true);
+            job = new RailForkliftJob(load, loadSlot, station, loading: true, consist);
             return true;
         }
 
@@ -102,11 +104,13 @@ namespace XCity
                 if (item.phase != RailShipmentPhase.Waiting || item.origin != job.Station ||
                     !RailYardRoom(item.destination)) return false;
                 item.phase = RailShipmentPhase.OnTrain;
+                item.consist = job.Consist;
             }
             else
             {
-                if (item.phase != RailShipmentPhase.OnTrain || item.destination != job.Station) return false;
+                if (item.phase != RailShipmentPhase.OnTrain || item.consist != job.Consist || item.destination != job.Station) return false;
                 item.phase = RailShipmentPhase.AtDestination;
+                item.consist = 0;
             }
             NotifyRailYards(job.Station);
             return true;

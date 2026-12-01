@@ -9,7 +9,7 @@ namespace XCity
         public int id;
         public bool freight;
         public int[] stations;
-        public byte engine, wagons;
+        public byte engine, wagons, secondEngine, secondWagons;
     }
 
     internal sealed class RailPath
@@ -31,11 +31,15 @@ namespace XCity
         internal readonly int Id;
         internal readonly bool Freight;
         internal readonly IReadOnlyList<int> Stations;
-        internal RailPath Path;
-        internal RailEngine Engine;
-        internal byte Wagons;
+        internal RailPath Path, SecondPath, SecondQuote;
+        internal int SecondQuoteVersion = -1;
+        internal RailEngine Engine, SecondEngine;
+        internal byte Wagons, SecondWagons;
         internal bool Active => Path != null && Engine != RailEngine.None;
-        internal int Capacity => CitySimulation.RailTrainCapacity(Engine, Wagons, Freight);
+        internal bool SecondActive => Active && SecondPath != null && HasSecond;
+        internal bool HasSecond => SecondEngine != RailEngine.None;
+        internal int Capacity => CitySimulation.RailTrainCapacity(Engine, Wagons, Freight) +
+            (SecondActive ? CitySimulation.RailTrainCapacity(SecondEngine, SecondWagons, Freight) : 0);
 
         internal RailRoute(int id, bool freight, int[] stations)
         {
@@ -278,11 +282,12 @@ namespace XCity
             return TryPlanRailPath(stations, out path);
         }
 
-        private bool TryPlanRailPath(IReadOnlyList<int> stations, out RailPath path)
+        private bool TryPlanRailPath(IReadOnlyList<int> stations, out RailPath path, RailPath separateFrom = null)
         {
             path = null;
             if (stations == null || stations.Count < 2 || stations.Count > MaxRailStations) return false;
             var unavailable = new HashSet<int>(_reservedRailStops);
+            if (separateFrom != null) unavailable.UnionWith(separateFrom.Cells);
             var steps = new int[stations.Count];
             var cells = new List<int>();
             var candidates = new (int First, int Second)[stations.Count];
@@ -360,12 +365,20 @@ namespace XCity
             {
                 TryPlanRailPath(route.Stations, out var path);
                 if (path != null) ReserveRail(path);
-                if (path == null || route.Path == null || !path.Cells.AsSpan().SequenceEqual(route.Path.Cells) ||
-                    !path.StationSteps.AsSpan().SequenceEqual(route.Path.StationSteps) ||
-                    !path.StopPositions.AsSpan().SequenceEqual(route.Path.StopPositions)) route.Path = path;
+                if (!SameRailPath(path, route.Path)) route.Path = path;
+            }
+            foreach (var route in _railRoutes)
+            {
+                RailPath path = null;
+                if (route.HasSecond && route.Active && TryPlanRailPath(route.Stations, out path, route.Path)) ReserveRail(path);
+                if (!SameRailPath(path, route.SecondPath)) route.SecondPath = path;
             }
             _railRouteVersion++;
         }
+
+        private static bool SameRailPath(RailPath a, RailPath b) => a == b || a != null && b != null &&
+            a.Cells.AsSpan().SequenceEqual(b.Cells) && a.StationSteps.AsSpan().SequenceEqual(b.StationSteps) &&
+            a.StopPositions.AsSpan().SequenceEqual(b.StopPositions);
 
         private void ReserveRail(RailPath path)
         {
@@ -445,7 +458,8 @@ namespace XCity
                 for (int j = 0; j < stations.Length; j++) stations[j] = route.Stations[j];
                 snapshot.railRoutes[i] = new RailRouteData
                 {
-                    id = route.Id, freight = route.Freight, stations = stations, engine = (byte)route.Engine, wagons = route.Wagons
+                    id = route.Id, freight = route.Freight, stations = stations, engine = (byte)route.Engine, wagons = route.Wagons,
+                    secondEngine = (byte)route.SecondEngine, secondWagons = route.SecondWagons
                 };
             }
         }
@@ -469,10 +483,16 @@ namespace XCity
                 byte wagons = snapshot.schemaVersion < RailStockSchemaVersion ? (byte)0 : route.wagons;
                 if (engine > RailEngine.Heavy || (engine is RailEngine.None or RailEngine.Legacy
                     ? wagons != 0 : wagons < 1 || wagons > RailWagonLimit(engine))) return false;
+                var second = (RailEngine)route.secondEngine;
+                if (second == RailEngine.None ? route.secondWagons != 0 :
+                    snapshot.schemaVersion < RailSecondConsistSchemaVersion || engine == RailEngine.None ||
+                    route.secondWagons < 1 || route.secondWagons > RailWagonLimit(second)) return false;
                 _railRoutes.Add(new RailRoute(route.id, route.freight, (int[])route.stations.Clone())
                 {
                     Engine = engine,
-                    Wagons = wagons
+                    Wagons = wagons,
+                    SecondEngine = second,
+                    SecondWagons = route.secondWagons
                 });
                 previous = route.id;
             }

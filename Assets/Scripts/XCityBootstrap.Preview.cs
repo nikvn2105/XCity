@@ -133,7 +133,9 @@ namespace XCity
                 ("free-ramp-review", Vector3.zero, 138f, 68f, 14f),
                 ("free-ramp-traffic", Vector3.zero, 110f, 35f, 330f),
                 ("rail-forklift-loading", Vector3.zero, 22f, 54f, 328f),
-                ("rail-forklift-unloading", Vector3.zero, 22f, 53f, 32f)
+                ("rail-forklift-unloading", Vector3.zero, 22f, 53f, 32f),
+                ("rail-two-passenger-trains", Vector3.zero, 26f, 49f, 20f),
+                ("rail-two-freight-trains", Vector3.zero, 26f, 48f, 330f)
             };
 
             const int width = 1280;
@@ -188,6 +190,20 @@ namespace XCity
                             if (loading) forkliftStations = BuildRailForkliftPreview();
                             shot.Target = StageRailForkliftPreview(loading ? forkliftStations.Origin :
                                 forkliftStations.Destination, loading);
+                        }
+                        catch (InvalidOperationException error)
+                        {
+                            Debug.LogException(error);
+                            Application.Quit(1);
+                            yield break;
+                        }
+                    }
+                    if (shot.Name is "rail-two-passenger-trains" or "rail-two-freight-trains")
+                    {
+                        try
+                        {
+                            bool freight = shot.Name == "rail-two-freight-trains";
+                            shot.Target = StageRailPairPreview(freight);
                         }
                         catch (InvalidOperationException error)
                         {
@@ -630,7 +646,7 @@ namespace XCity
             throw new InvalidOperationException("Cannot place the preview highway on this map.");
         }
 
-        private (int Origin, int Destination) BuildRailForkliftPreview()
+        private (int Origin, int Destination) BuildRailForkliftPreview(bool freight = true, bool parallel = false)
         {
             const int width = 18, depth = 8;
             for (int x = 165; x < GridSize - width; x++)
@@ -656,17 +672,25 @@ namespace XCity
                 for (int i = 0; i < road.Length; i++) road[i] = (x + i, sz + 2);
                 for (int i = 0; i < rail.Length; i++) rail[i] = (sx + i + 1, sz + 1);
                 if (!_city.TryBuildRoad(road, RoadType.Street) ||
-                    !_city.TryBuildThroughRailStation(sx, sz, freight: true) ||
-                    !_city.TryBuildThroughRailStation(sx + 10, sz, freight: true) ||
-                    !_city.TryBuildRailYard(sx - 1, sz - 2, origin) ||
-                    !_city.TryBuildRailYard(sx + 9, sz - 2, destination) ||
-                    !_city.TryBuildRail(rail) || !_city.TryCreateRailRoute(new[] { origin, destination }, freight: true))
+                    !_city.TryBuildThroughRailStation(sx, sz, freight) ||
+                    !_city.TryBuildThroughRailStation(sx + 10, sz, freight) ||
+                    freight && (!_city.TryBuildRailYard(sx - 1, sz - 2, origin) ||
+                        !_city.TryBuildRailYard(sx + 9, sz - 2, destination)) ||
+                    !_city.TryBuildRail(rail) || !_city.TryCreateRailRoute(new[] { origin, destination }, freight))
                     throw new InvalidOperationException("Could not build the rail forklift preview site.");
 
                 var routes = _city.RailRoutes;
                 int route = routes[routes.Count - 1].Id;
                 if (!_city.TryBuyRailTrain(origin, route, RailEngine.Standard, 4))
                     throw new InvalidOperationException("Could not buy the rail forklift preview train.");
+                if (parallel)
+                {
+                    for (int i = 0; i < rail.Length; i++) rail[i] = (sx + i + 1, sz);
+                    if (!_city.TryBuildRail(rail) || !_city.TryBuyRailTrain(origin, route, RailEngine.Light, 2, extra: true))
+                        throw new InvalidOperationException("Could not buy a second train on a separate track.");
+                    return (origin, destination);
+                }
+
                 var arrivals = new List<RailShipment>();
                 for (int i = 0; i < 3; i++)
                 {
@@ -685,6 +709,24 @@ namespace XCity
                 return (origin, destination);
             }
             throw new InvalidOperationException("No flat rail forklift preview site.");
+        }
+
+        private Vector3 StageRailPairPreview(bool freight)
+        {
+            var site = BuildRailForkliftPreview(freight, parallel: true);
+            var routes = _city.RailRoutes;
+            var route = routes[routes.Count - 1];
+            if (!route.SecondActive || route.Stations[0] != site.Origin)
+                throw new InvalidOperationException("The preview's second rail consist is inactive.");
+            for (int i = 0; i < 500; i++)
+            {
+                _trains.Update(.05f);
+                if (!_trains.TryPreviewRailPair(route.Id, out var pair)) continue;
+                Debug.Log($"XCITY_RAIL_PAIR freight={freight}");
+                float offset = CitySimulation.LegacyOffset * CellSize;
+                return pair - new Vector3(offset, 0f, offset);
+            }
+            throw new InvalidOperationException("The two trains did not pass on the preview's separate tracks.");
         }
 
         private Vector3 StageRailForkliftPreview(int station, bool loading)

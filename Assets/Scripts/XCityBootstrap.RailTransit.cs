@@ -26,10 +26,10 @@ namespace XCity
         private void SetupRailPanel()
         {
             _railPanel = CreatePanel(_safeAreaRoot, "SurfaceRail", Vector2.one, Vector2.one,
-                new Vector2(-336, -360), new Vector2(-14, -112), UiTheme.Panel);
+                new Vector2(-336, -402), new Vector2(-14, -112), UiTheme.Panel);
             Transform panel = _railPanel.transform;
             _railTitle = BuildLabel(panel, UiText.RailTransit, UiTheme.BodySize, Vector2.zero, Vector2.one,
-                new Vector2(12, 204), new Vector2(-59, -9), TextAnchor.MiddleLeft);
+                new Vector2(12, 246), new Vector2(-59, -9), TextAnchor.MiddleLeft);
             _railDetails = BuildLabel(panel, "", UiTheme.SmallSize, Vector2.zero, Vector2.one,
                 new Vector2(12, 104), new Vector2(-12, -50), TextAnchor.UpperLeft);
             _railConfirm = AddButton(UiText.BusConfirmRoute, 12, 153, 56, ConfirmRailRoute);
@@ -39,7 +39,7 @@ namespace XCity
             _railNext = AddButton("›", 64, 108, 8, () => MoveRailSelection(1));
             _railDelete = AddButton(UiText.BusDeleteRoute, 120, 310, 8, RemoveRailRoute);
             _railDeleteLabel = _railDelete.GetComponentInChildren<Text>();
-            AddButton("×", 266, 310, 198, CloseRailPanel);
+            AddButton("×", 266, 310, 240, CloseRailPanel);
             _railPanel.SetActive(false);
 
             Button AddButton(string label, float left, float right, float bottom, UnityAction action)
@@ -352,8 +352,9 @@ namespace XCity
             string use = route.Freight ? UiText.RailCargoCount(count, route.Capacity) :
                 UiText.BusRoutePassengers(count, route.Capacity);
             return title + "\n" + UiText.RailLength(route.Path.Length) + "\n" +
-                (route.Engine == RailEngine.Legacy ? "" : $"{UiText.RailEngineName(route.Engine)} · {route.Wagons} toa\n") + use + "\n" +
-                UiText.BusRouteBudget(route.Freight ? 0 : count * CitySimulation.RailFare, CitySimulation.RailOperations(route));
+                (route.Engine == RailEngine.Legacy ? "" : $"{UiText.RailEngineName(route.Engine)} · {route.Wagons} toa\n") +
+                (route.HasSecond ? UiText.RailSecondConsist(route.SecondEngine, route.SecondWagons, route.SecondActive) + "\n" : "") +
+                use + "\n" + UiText.BusRouteBudget(route.Freight ? 0 : count * CitySimulation.RailFare, CitySimulation.RailOperations(route));
         }
     }
 }
