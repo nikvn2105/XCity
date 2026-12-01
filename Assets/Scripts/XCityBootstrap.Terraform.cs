@@ -114,8 +114,8 @@ namespace XCity
 
         private void SetupTerrainPanel()
         {
-            var panel = CreatePanel(_safeAreaRoot, "TerrainPanel", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
-                new Vector2(-215f, BuildBarTop + 111f), new Vector2(215f, BuildBarTop + 111f + UiTheme.MinTouch + 16f),
+            var panel = CreatePanel(_safeAreaRoot, "TerrainPanel", Vector2.zero, Vector2.zero,
+                new Vector2(16f, BuildBarTop + 111f), new Vector2(288f, BuildBarTop + 111f + UiTheme.MinTouch + 16f),
                 UiTheme.PanelSolid).GetComponent<Image>();
             UiTheme.Float(panel);
             _terrainPanel = panel.rectTransform;
@@ -127,7 +127,7 @@ namespace XCity
             DistrictButton(_terrainPanel, "▼", () => StepTerrainTarget(-1));
             _terrainLabel = BuildLabel(_terrainPanel, "", UiTheme.SmallSize, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
             var labelLayout = _terrainLabel.gameObject.AddComponent<LayoutElement>();
-            labelLayout.minWidth = 150f;
+            labelLayout.minWidth = 96f;
             labelLayout.flexibleWidth = 2f;
             DistrictButton(_terrainPanel, "▲", () => StepTerrainTarget(1));
         }

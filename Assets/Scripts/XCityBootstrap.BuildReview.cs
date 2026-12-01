@@ -165,7 +165,7 @@ namespace XCity
                     RequoteTerrainSelection();
                     ShowTerrainGhost();
                     cost = _terrainPlan.Cost;
-                    _terrainLabel.text = UiText.TerrainTierLabel(_terrainTarget, cost);
+                    _terrainLabel.text = UiText.TerrainTierLabel(_terrainTarget);
                     valid = _terrainPlan.Tiers.Count > 0;
                     message = UiText.TerraformIssue(_terrainPlan.Issue, valid);
                     break;

@@ -379,7 +379,7 @@ namespace XCity
         public const string LevelTerrain = "San phẳng";
         public const string TerraformHint = "Kéo chọn vùng, chỉnh ▲▼ rồi bấm Áp dụng";
         public const string TerrainApply = "Áp dụng";
-        public static string TerrainTierLabel(int tier, int cost) => $"Tầng {tier} · ${cost:N0}";
+        internal static string TerrainTierLabel(int tier) => $"Tầng {tier}";
         internal static string TerrainHeightChange(float lower, float upper)
         {
             const string format = "+0;-0;0";
