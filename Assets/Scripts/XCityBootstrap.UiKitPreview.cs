@@ -10,6 +10,7 @@ namespace XCity
     {
         private IEnumerator CaptureUiKitPreview()
         {
+            Application.runInBackground = true;
             _simSpeed = 0f;
             yield return null;
             Button confirm;
@@ -36,6 +37,7 @@ namespace XCity
                 Application.Quit(1);
                 yield break;
             }
+            yield return null;
             yield return new WaitForEndOfFrame();
             try
             {
@@ -63,6 +65,7 @@ namespace XCity
             UpdateCameraTransform();
             RefreshSceneDetail(int.MaxValue);
             RefreshHUD();
+            _hudStatusText.transform.parent.gameObject.SetActive(false);
 
             var panel = CreatePanel(_safeAreaRoot, "UiKitPreview", new Vector2(.20f, .32f), new Vector2(.76f, .88f),
                 Vector2.zero, Vector2.zero, UiTheme.PanelSolid);

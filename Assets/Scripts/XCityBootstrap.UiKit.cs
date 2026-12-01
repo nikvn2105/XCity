@@ -24,17 +24,26 @@ namespace XCity
             layout.minWidth = layout.minHeight = UiTheme.MinTouch;
             layout.flexibleWidth = 1f;
 
-            float labelInset = UiTheme.SpaceMedium;
-            if (!string.IsNullOrEmpty(icon))
+            if (string.IsNullOrEmpty(icon))
             {
-                float iconWidth = UiTheme.MinTouch * .65f;
-                var glyph = BuildLabel(button.transform, icon, UiTheme.BodySize, Vector2.zero, Vector2.up,
-                    new Vector2(UiTheme.SpaceSmall, 0f), new Vector2(iconWidth, 0f));
-                glyph.font = UiTheme.IconFont;
-                labelInset = iconWidth + UiTheme.SpaceSmall;
+                BuildLabel(button.transform, text, UiTheme.SmallSize, Vector2.zero, Vector2.one,
+                    new Vector2(UiTheme.SpaceMedium, 0f), new Vector2(-UiTheme.SpaceMedium, 0f));
             }
-            BuildLabel(button.transform, text, UiTheme.SmallSize, Vector2.zero, Vector2.one,
-                new Vector2(labelInset, 0f), new Vector2(-UiTheme.SpaceMedium, 0f));
+            else
+            {
+                var content = BuildRect(button.transform, "IconAndLabel", Vector2.zero, Vector2.one,
+                    new Vector2(UiTheme.SpaceMedium, 0f), new Vector2(-UiTheme.SpaceMedium, 0f));
+                var row = content.gameObject.AddComponent<HorizontalLayoutGroup>();
+                row.spacing = UiTheme.SpaceSmall;
+                row.childAlignment = TextAnchor.MiddleCenter;
+                row.childControlWidth = row.childControlHeight = true;
+                row.childForceExpandWidth = false;
+                var glyph = BuildLabel(content, icon, UiTheme.BodySize, Vector2.zero, Vector2.one,
+                    Vector2.zero, Vector2.zero);
+                glyph.font = UiTheme.IconFont;
+                glyph.gameObject.AddComponent<LayoutElement>().preferredWidth = UiTheme.BodySize;
+                BuildLabel(content, text, UiTheme.SmallSize, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            }
             StyleUiButton(button, background);
             button.onClick.AddListener(() =>
             {
@@ -83,14 +92,14 @@ namespace XCity
             picture.raycastTarget = false;
             picture.sprite = artwork;
             picture.preserveAspect = artwork != null;
-            picture.color = artwork != null ? Color.white : UiTheme.Inset;
+            picture.color = artwork == null ? UiTheme.Inset : locked ? UiTheme.TextMuted : UiTheme.Text;
             if (artwork == null && !string.IsNullOrEmpty(fallbackIcon))
             {
                 UiTheme.Round(picture, UiTheme.ButtonRadius, outline: false);
                 var glyph = BuildLabel(art, fallbackIcon, 32, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
                 glyph.font = UiTheme.IconFont;
+                glyph.color = locked ? UiTheme.TextMuted : UiTheme.Text;
             }
-            if (locked) picture.color = Color.Lerp(picture.color, UiTheme.TextMuted, .45f);
 
             AddCardLabel(title, UiTheme.BodySize, layout.TitleTop, layout.SizeTop).fontStyle = FontStyle.Bold;
             AddCardLabel(UiText.BuildingCardSize(width, depth), UiTheme.SmallSize, layout.SizeTop, layout.PriceTop)
