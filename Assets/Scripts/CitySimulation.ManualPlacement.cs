@@ -58,7 +58,8 @@ namespace XCity
                 else facings = 15;
                 if ((uint)desiredTurns < 4 && (facings & (1 << desiredTurns)) != 0) turns = desiredTurns;
             }
-            lot = new BuildingLot(x, z, size, turns);
+            lot = model == BuildingModel.RailStation ? ThroughStationPlacementLot(x, z, turns) :
+                new BuildingLot(x, z, size, turns);
             cost = 0;
             if (!IsInBounds(x, z)) return LotIssue.OutsideMap;
             if (!WorldTerrain.IsLand(x, z)) return LotIssue.Water;
@@ -72,24 +73,26 @@ namespace XCity
                 for (int turn = 0; turn < BuildingFronts.Length; turn++)
                     if (TryQuoteThroughRailStation(x, z, out _, BuildingFronts[turn])) facings |= 1 << turn;
                 if ((uint)desiredTurns < 4 && (facings & (1 << desiredTurns)) != 0) front = BuildingFronts[desiredTurns];
-                turns = Array.IndexOf(BuildingFronts, front);
-                int left = x, right = x, bottom = z, top = z;
-                for (int index = 0; index < 6; index++)
-                {
-                    var (tx, tz) = RailStationTile(x, z, front, index);
-                    left = Math.Min(left, tx);
-                    right = Math.Max(right, tx);
-                    bottom = Math.Min(bottom, tz);
-                    top = Math.Max(top, tz);
-                }
-                lot = new BuildingLot(turns is 1 or 2 ? right : left, turns is 0 or 1 ? top : bottom,
-                    new BuildingFootprint(3, 2), turns);
+                lot = ThroughStationPlacementLot(x, z, Array.IndexOf(BuildingFronts, front));
                 cost = RailStationCost;
             }
             else if (!TryQuoteCell(x, z, type, model, out cost, out _))
                 return BuildingCatalog.NeedsShore(model) ? LotIssue.Water :
                     IsTransitStop(model) ? LotIssue.Road : LotIssue.Unavailable;
             return Money < cost || IsBankrupt ? LotIssue.Funds : LotIssue.None;
+        }
+
+        internal static RoadConnections ThroughStationFront(int turns) => BuildingFronts[turns];
+
+        private static BuildingLot ThroughStationPlacementLot(int x, int z, int turns)
+        {
+            RoadConnections front = ThroughStationFront(turns);
+            var (ax, az) = RailStationTile(x, z, front, 0);
+            var (bx, bz) = RailStationTile(x, z, front, 5);
+            int left = Math.Min(ax, bx), right = Math.Max(ax, bx);
+            int bottom = Math.Min(az, bz), top = Math.Max(az, bz);
+            return new BuildingLot(turns is 1 or 2 ? right : left, turns is 0 or 1 ? top : bottom,
+                new BuildingFootprint(3, 2), turns);
         }
 
         internal bool TryPlaceManualBuilding(int x, int z, CellType type, BuildingModel model, int turns, bool freight,
@@ -99,7 +102,7 @@ namespace XCity
             if (IsZoneBuildingType(type) &&
                 BuildingStyleCatalog.NormalizeStyle(new CityCell { Type = type, Model = model }, style) != style) return false;
             var size = BuildingCatalog.Footprint(model);
-            if (model == BuildingModel.RailStation) return TryBuildThroughRailStation(x, z, freight, BuildingFronts[lot.QuarterTurns]);
+            if (model == BuildingModel.RailStation) return TryBuildThroughRailStation(x, z, freight, ThroughStationFront(lot.QuarterTurns));
             var changed = new List<(int X, int Z, CityCell Cell)>();
             int before = Money;
             bool built = size.IsMultiTile

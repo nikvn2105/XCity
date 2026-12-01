@@ -45,7 +45,11 @@ namespace XCity
             bool side = (lot.QuarterTurns & 1) != 0;
             var cell = new CityCell { Type = StrokeType, Model = _activeBuildingModel, Level = 1, Style = _activeBuildingStyle,
                 Height = Mathf.Max(1.5f, BuildingCatalog.Get(_activeBuildingModel).Height) };
-            if (CitySimulation.IsFarm(cell.Model) || cell.Model == BuildingModel.FarmWarehouse)
+            bool station = cell.Model == BuildingModel.RailStation;
+            if (station)
+                _cityRenderer.AddThroughStationGhost(mesh, _pendingBuildCell.x, _pendingBuildCell.y, lot.QuarterTurns, y,
+                    _activeTool == BuildTool.RailFreightStation);
+            else if (CitySimulation.IsFarm(cell.Model) || cell.Model == BuildingModel.FarmWarehouse)
                 BuildingMeshFactory.BuildFarmBuilding(mesh, cell.Model, center, lot.QuarterTurns, true);
             else if (CitySimulation.IsMarinePort(cell.Model))
                 BuildingMeshFactory.BuildMarinePort(mesh, cell.Model, center, lot.QuarterTurns, CellSize, true);
@@ -61,7 +65,8 @@ namespace XCity
                     zonedStyle: style);
                 if (lot.Width > 1 || lot.Depth > 1) mesh.StretchHorizontal(0, center, lot.Width, lot.Depth);
             }
-            mesh.SetVertexColor(0, mesh.VertexCount, tint);
+            if (station) mesh.TintVertexColors(tint);
+            else mesh.SetVertexColor(0, mesh.VertexCount, tint);
             mesh.SetFrame(Vector3.zero, 0);
             const float edge = .24f;
             mesh.AddFlatQuad(left, bottom, right, bottom + edge, y, tint);
@@ -72,6 +77,19 @@ namespace XCity
             AddConstructionArrow(center + front * ((side ? lot.Width : lot.Depth) * CellSize * .5f + .8f), front, tint);
             mesh.ApplyTo(_constructionGhostMesh);
             _constructionGhostRenderer.enabled = true;
+        }
+
+        private void ShowContainerYardGhost(Vector2Int anchor, bool valid, int owner)
+        {
+            EnsureConstructionGhost();
+            var mesh = _constructionGhost;
+            mesh.Clear();
+            _cityRenderer.AddContainerYardGhost(mesh, anchor.x, anchor.y, UsingPortYard, owner);
+            Color32 tint = valid ? UiTheme.Valid : UiTheme.Error;
+            tint.a = 144;
+            mesh.TintVertexColors(tint);
+            mesh.ApplyTo(_constructionGhostMesh);
+            _constructionGhostRenderer.enabled = mesh.VertexCount != 0;
         }
 
         private void ShowConstructionDirections(bool valid)
