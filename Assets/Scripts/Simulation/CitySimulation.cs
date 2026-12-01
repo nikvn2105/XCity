@@ -353,6 +353,7 @@ namespace XCity
         private int _componentRoadVersion = -1;
         private bool _powerDirty = true;
         private int _unpoweredZones;
+        private int _unwateredZones;
         private uint _randomState;
         internal const int MaxUndoSteps = 20;
         private const int DemolishCost = 10;
@@ -400,6 +401,15 @@ namespace XCity
             {
                 RefreshPower();
                 return _unpoweredZones;
+            }
+        }
+
+        internal int UnwateredZones
+        {
+            get
+            {
+                RefreshPower();
+                return _unwateredZones;
             }
         }
 
@@ -1593,6 +1603,7 @@ namespace XCity
                 else if (UtilityCatalog.Kind(source) == UtilityKind.Sewage) _sewageCapacity[network] += UtilityCatalog.Capacity(source);
             }
 
+            _unwateredZones = 0;
             foreach (int index in _orderedConsumers)
             {
                 int network = _cellComponent[index];
@@ -1608,6 +1619,7 @@ namespace XCity
                 }
                 bool clean = _waterCapacity[waterNetwork] > 0;
                 bool water = clean || _dirtyWaterCapacity[waterNetwork] > 0;
+                if (network != 0 && !water && IsZoneBuildingType(_cells[x, z].Type)) _unwateredZones++;
                 bool sewage = _sewageCapacity[sewageNetwork] > 0;
                 _watered[index] = water;
                 _dirtyWater[index] = water && !clean;

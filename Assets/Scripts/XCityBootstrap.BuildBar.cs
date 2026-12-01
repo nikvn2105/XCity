@@ -83,7 +83,7 @@ namespace XCity
         private BuildCategory[] _buildCategories;
         private BuildCategory _overlayCategory;
         private BuildCategory _openBuildCategory;
-        private Button _buildViewButton, _buildDemolishButton, _buildOverlayButton;
+        private Button _buildViewButton, _buildDemolishButton;
         private Text _buildViewLabel;
         private bool _buildViewOnly;
         private bool ViewingMap => _buildViewOnly || _activeTool == BuildTool.Pan;
@@ -438,11 +438,6 @@ namespace XCity
             foreach (BuildCategory category in _buildCategories) CreateBuildCards(viewport, category);
             picker.SetActive(false);
 
-            // Temporary HUD entry until the shared overlay control lands with the HUD redesign.
-            var overlay = BuildRect(_safeAreaRoot, "BuildOverlays", Vector2.one, Vector2.one,
-                new Vector2(-144f, -126f), new Vector2(-16f, -126f + UiTheme.MinTouch));
-            _buildOverlayButton = CreateUiIconButton(overlay, UiIcon.Layers, UiText.BuildOverlays,
-                () => ToggleBuildPicker(_overlayCategory));
             RefreshBuildBar();
         }
 
@@ -740,8 +735,7 @@ namespace XCity
             var activeGroup = _openBuildCategory?.Group;
             foreach (BuildGroup group in _buildGroups)
                 group.Button.image.color = group == activeGroup ? UiTheme.Selected : UiTheme.Button;
-            StyleUiButton(_buildOverlayButton, _openBuildCategory == _overlayCategory || _overlays.Mode != CityOverlayMode.None
-                ? UiTheme.Selected : UiTheme.Panel);
+            RefreshHudOverlayButton();
             if (_spotlightCategory != null) SetSpotlight(_spotlightCategory);
         }
 
@@ -758,7 +752,6 @@ namespace XCity
 
             if (category.IsMap)
             {
-                if (option.Overlay != CityOverlayMode.None) category.Pick = option;
                 SetBuildBarOverlay(option.Overlay);
                 return;
             }
@@ -896,7 +889,6 @@ namespace XCity
         private void UpdateBuildCategory(BuildCategory category)
         {
             if (_openBuildCategory != category) return;
-            BuildOption pick = category.Pick;
             Color tint = category.Swatch;
             for (int i = 0; i < category.Cards.Count; i++)
             {
@@ -905,14 +897,10 @@ namespace XCity
                 bool alreadyBuilt = _city.IsLandmarkBuilt(option.Model);
                 bool unlocked = option.UnlockPopulation <= _city.PeakPopulation && !alreadyBuilt;
                 card.Button.interactable = unlocked && (card.DetailPanel == null || !card.DetailPanel.activeSelf);
-                bool chosen = category.IsMap ? pick == option :
+                bool chosen = category.IsMap ? !option.WorldMap && _overlays.Mode == option.Overlay :
                     !ViewingMap && _activeTool == option.Tool && _activeBuildingModel == option.Model &&
                     _activeDeepZoning == option.DeepZoning &&
                     (option.Tool != BuildTool.Road || _activeRoadType == option.RoadType && _highwayLevel == option.HighwayLevel);
-                if (category.IsMap && !option.WorldMap && option.Overlay == CityOverlayMode.None)
-                    chosen = _overlays.Mode == CityOverlayMode.None;
-                else if (category.IsMap)
-                    chosen = _overlays.Mode != CityOverlayMode.None && chosen;
                 chosen &= unlocked;
                 card.Button.image.color = chosen ? Color.Lerp(UiTheme.Inset, tint, .28f) : UiTheme.Button;
                 card.Ring.color = chosen ? tint : UiTheme.Outline;

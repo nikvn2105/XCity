@@ -79,6 +79,12 @@ jobs:
               test -s "$folder/settings-$tab.png"
             done
             grep -q "XCITY_SETTINGS ${width}x${height} tabs=4 controls=3 audio=4" "$folder/player.log"
+            folder="$PWD/preview/hud-$name"
+            mkdir -p "$folder"
+            LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 ${width}x${height}x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width "$width" -screen-height "$height" -force-glcore -logFile "$folder/player.log" -xcityPreview "$folder" -xcityHudPreview || { tail -n 100 "$folder/player.log"; exit 1; }
+            test -s "$folder/hud.png"
+            test -s "$folder/hud-warnings.png"
+            grep -q "XCITY_HUD ${width}x${height} budget=pass growth=pass overlays=pass warnings=pass" "$folder/player.log"
             folder="$PWD/preview/ui-kit-$name"
             mkdir -p "$folder"
             LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 ${width}x${height}x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width "$width" -screen-height "$height" -force-glcore -logFile "$folder/player.log" -xcityPreview "$folder" -xcityUiKitPreview || { grep -E 'Exception|XCITY_UI_KIT' "$folder/player.log"; exit 1; }

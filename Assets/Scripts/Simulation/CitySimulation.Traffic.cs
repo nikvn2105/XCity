@@ -29,6 +29,7 @@ namespace XCity
 
         internal bool DeferTraffic { get; set; }
         internal int TrafficVersion { get; private set; }
+        internal bool HasTrafficJam => _trafficResult?.HasJam == true;
 
         internal int GetPrivateTrafficLoad(int x, int z)
         {
@@ -175,10 +176,12 @@ namespace XCity
             internal readonly Dictionary<int, int> HarborImportWaiting = new Dictionary<int, int>();
             internal readonly Dictionary<int, HarborTrade> HarborTrades = new Dictionary<int, HarborTrade>();
             internal int FilledJobs;
+            internal bool HasJam;
 
             internal void Clear()
             {
                 Array.Clear(RoadLoad, 0, RoadLoad.Length);
+                HasJam = false;
                 BusRoadLoad.Clear();
                 Array.Clear(Employment, 0, Employment.Length);
                 Array.Clear(Commute, 0, Commute.Length);
@@ -455,6 +458,7 @@ namespace XCity
                             _result.CargoRoads[road] = cargo;
                         }
                         _result.RoadLoad[road] = total;
+                        if (total > JammedRoadLoad) _result.HasJam = true;
                     }
                     else
                     {

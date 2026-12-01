@@ -121,6 +121,28 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void WaterShortageCountsConnectedZonesUntilTheyHaveWater()
+        {
+            var (x, z) = (from cx in Enumerable.Range(35, CitySimulation.GridSize - 40)
+                          from cz in Enumerable.Range(2, CitySimulation.GridSize - 5)
+                          where !WorldTerrain.IsLand(cx + 2, cz - 1) &&
+                              Enumerable.Range(0, 4).All(dx => Enumerable.Range(0, 3)
+                                  .All(dz => CitySimulation.IsBuildable(cx + dx, cz + dz)))
+                          select (cx, cz)).First();
+            var cells = new Dictionary<(int, int), CityCell>
+            {
+                [(x + 1, z)] = Road,
+                [(x + 1, z + 1)] = Road,
+                [(x, z)] = Apartment(1),
+                [(x + 3, z + 2)] = Apartment(1),
+                [(x, z + 1)] = Plant
+            };
+            Assert.Equal(1, City(cells).UnwateredZones);
+            cells[(x + 2, z)] = Service(BuildingModel.WaterPump);
+            Assert.Equal(0, City(cells).UnwateredZones);
+        }
+
+        [Fact]
         public void Traffic_LeavesUnusedRoadInTheSameNetworkClear()
         {
             var (x, z) = FindLand(CitySimulation.GridSize / 2 - 60, 3, 20);
@@ -134,15 +156,18 @@ namespace XCity.Tests
 
             int bottleneck = city.GetTrafficLoad(x + 1, z);
             Assert.True(bottleneck > CitySimulation.JammedRoadLoad);
+            Assert.True(city.HasTrafficJam);
             Assert.Equal(0, city.GetTrafficLoad(x + 1, z + 10));
             Assert.Equal(0, city.GetTrafficLoad(x, z + 10));
 
             Assert.True(city.TryBuildRoad(new[] { (x + 1, z) }, RoadType.Avenue));
             while (!city.AdvanceTraffic()) { }
             Assert.Equal(bottleneck / 2, city.GetTrafficLoad(x + 1, z));
+            Assert.False(city.HasTrafficJam);
             Assert.True(city.TryUndoBuild());
             while (!city.AdvanceTraffic()) { }
             Assert.Equal(bottleneck, city.GetTrafficLoad(x + 1, z));
+            Assert.True(city.HasTrafficJam);
         }
     }
 }

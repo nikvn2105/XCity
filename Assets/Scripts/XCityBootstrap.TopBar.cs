@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Events;
 using UnityEngine.UI;
 
 namespace XCity
@@ -13,6 +14,8 @@ namespace XCity
         private const float FocusToastSeconds = 8f;
         private const float ToastFadeSeconds = 0.4f;
         private const float TopBarHeight = 56f;
+        private const float HudSecondaryTop = 78f;
+        private const float HudWarningWidth = 126f;
 
         private sealed class Toast
         {
@@ -32,6 +35,10 @@ namespace XCity
         private int _lastTicksInDebt;
         private bool _warnedCashShortfall;
         private Transform _topButtons;
+        private Button _hudOverlayButton;
+        private Button _powerWarning;
+        private Button _waterWarning;
+        private Button _trafficWarning;
 
         private RectTransform _toastRoot;
         private readonly List<Toast> _toasts = new List<Toast>(MaxToasts);
@@ -51,22 +58,15 @@ namespace XCity
             // Stats: money | people | demand.
             Transform stats = CreateTopPanel(bar, "Stats", 14);
             _moneyText = CreateIconStat(stats, UiIcon.Wallet, UiTheme.Gold, 128f, font);
-            // Tapping the money opens the budget.
-            GameObject moneyStat = _moneyText.transform.parent.gameObject;
-            moneyStat.AddComponent<Image>().color = Color.clear;
-            moneyStat.AddComponent<Button>().onClick.AddListener(ToggleBudget);
+            WireTopBarAction(_moneyText.transform.parent.gameObject, ToggleBudget);
             CreateDivider(stats);
             _peopleText = CreateIconStat(stats, UiIcon.People, UiTheme.Sky, 112f, font);
+            WireTopBarAction(_peopleText.transform.parent.gameObject, ToggleGrowthOutlook);
             CreateDivider(stats);
             var rci = new GameObject("RCIBars", typeof(RectTransform));
             rci.transform.SetParent(stats, false);
             rci.AddComponent<LayoutElement>().preferredWidth = 76f;
-            var demandClick = rci.AddComponent<Image>();
-            demandClick.color = Color.clear;
-            var demandButton = rci.AddComponent<Button>();
-            demandButton.targetGraphic = demandClick;
-            demandButton.onClick.AddListener(ToggleGrowthOutlook);
-            UiAudio.Wire(demandButton);
+            WireTopBarAction(rci, ToggleGrowthOutlook);
             var rciRow = rci.AddComponent<HorizontalLayoutGroup>();
             rciRow.spacing = 5;
             rciRow.padding = new RectOffset(0, 0, 6, 6);
@@ -108,11 +108,15 @@ namespace XCity
 
             // Icon buttons; SetupUXToolbar adds lighting, follow, audio and settings after a divider.
             _topButtons = CreateTopPanel(bar, "Buttons", 6);
-            Button budget = CreateIconButton(_topButtons, UiIcon.Bank, "OpenBudget");
-            budget.onClick.AddListener(ToggleBudget);
+            _hudOverlayButton = CreateUiIconButton(_topButtons, UiIcon.Layers, UiText.BuildOverlays,
+                () => ToggleBuildPicker(_overlayCategory));
+            var overlaySize = _hudOverlayButton.GetComponent<LayoutElement>();
+            overlaySize.preferredWidth = 118f;
+            overlaySize.flexibleWidth = 0f;
             _undoButton = CreateIconButton(_topButtons, UiIcon.Undo, "UndoBuild");
             _undoButton.onClick.AddListener(UndoBuild);
             CreateDivider(_topButtons);
+            SetupHudWarnings();
 
             _toastRoot = new GameObject("Toasts", typeof(RectTransform)).GetComponent<RectTransform>();
             _toastRoot.SetParent(_safeAreaRoot, false);
@@ -128,6 +132,64 @@ namespace XCity
             column.childForceExpandHeight = false;
 
             _lastTicksInDebt = _city.TicksInDebt;
+        }
+
+        private static void WireTopBarAction(GameObject stat, UnityAction action)
+        {
+            var hitArea = stat.AddComponent<Image>();
+            hitArea.color = Color.clear;
+            var button = stat.AddComponent<Button>();
+            button.targetGraphic = hitArea;
+            button.transition = Selectable.Transition.None;
+            button.onClick.AddListener(action);
+            UiAudio.Wire(button);
+        }
+
+        private void SetupHudWarnings()
+        {
+            var right = Vector2.one;
+            const float rightMargin = 16f;
+            const float stripWidth = 3f * HudWarningWidth + 2f * UiTheme.SpaceSmall;
+            var strip = BuildRect(_safeAreaRoot, "HudWarnings", right, right,
+                new Vector2(-rightMargin - stripWidth, -HudSecondaryTop - UiTheme.MinTouch),
+                new Vector2(-rightMargin, -HudSecondaryTop));
+            var row = strip.gameObject.AddComponent<HorizontalLayoutGroup>();
+            row.childAlignment = TextAnchor.MiddleRight;
+            row.childControlWidth = row.childControlHeight = true;
+            row.childForceExpandWidth = false;
+            row.spacing = UiTheme.SpaceSmall;
+
+            _powerWarning = CreateHudWarning(strip, UiIcon.Bolt, UiText.HudPowerWarning, CityOverlayMode.Power);
+            _waterWarning = CreateHudWarning(strip, UiIcon.Water, UiText.HudWaterWarning, CityOverlayMode.Water);
+            _trafficWarning = CreateHudWarning(strip, UiIcon.Road, UiText.HudTrafficWarning, CityOverlayMode.Traffic);
+        }
+
+        private Button CreateHudWarning(Transform strip, string icon, string label, CityOverlayMode mode)
+        {
+            var button = CreateUiIconButton(strip, icon, label, () =>
+            {
+                CloseBuildPicker();
+                SetBuildBarOverlay(mode);
+            });
+            var size = button.GetComponent<LayoutElement>();
+            size.preferredWidth = HudWarningWidth;
+            size.flexibleWidth = 0f;
+            StyleUiButton(button, UiTheme.Panel);
+            button.transform.Find("IconAndLabel").GetChild(0).GetComponent<Text>().color = UiTheme.Warning;
+            button.gameObject.SetActive(false);
+            return button;
+        }
+
+        private void RefreshHudOverlayButton()
+        {
+            Color color = _openBuildCategory == _overlayCategory || _overlays.Mode != CityOverlayMode.None
+                ? UiTheme.Selected : UiTheme.Button;
+            if (_hudOverlayButton.colors.normalColor != color) StyleUiButton(_hudOverlayButton, color);
+        }
+
+        private static void SetHudWarning(Button warning, bool visible)
+        {
+            if (warning.gameObject.activeSelf != visible) warning.gameObject.SetActive(visible);
         }
 
         private static Transform CreateTopPanel(Transform bar, string name, int padding)
@@ -221,6 +283,17 @@ namespace XCity
         private void RefreshTopBar()
         {
             if (_moneyText == null) return;
+
+            SetHudWarning(_powerWarning, _city.UnpoweredZones > 0);
+            SetHudWarning(_waterWarning, _city.UnwateredZones > 0);
+            SetHudWarning(_trafficWarning, _city.HasTrafficJam);
+            if (_infoClip != null)
+            {
+                bool hasWarning = _powerWarning.gameObject.activeSelf || _waterWarning.gameObject.activeSelf ||
+                    _trafficWarning.gameObject.activeSelf;
+                float top = hasWarning ? HudSecondaryTop + UiTheme.MinTouch + UiTheme.SpaceSmall : HudSecondaryTop;
+                if (_infoClip.offsetMax.y != -top) _infoClip.offsetMax = new Vector2(_infoClip.offsetMax.x, -top);
+            }
 
             string net = _city.LastNetIncome.ToString("+#,##0;-#,##0;0");
             string netColor = _city.LastNetIncome < 0 ? "#ff7a7a" : "#5fe09a";
