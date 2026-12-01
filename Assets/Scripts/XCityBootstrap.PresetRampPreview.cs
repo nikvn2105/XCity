@@ -69,9 +69,48 @@ namespace XCity
             return new Vector3((point.X - offset) * CellSize, y, (point.Z - offset) * CellSize);
         }
 
-        private void RenderFreeRampReview()
+        private void PrepareUnifiedRampPreview()
         {
-            SelectTool(BuildTool.FreeExitRamp);
+            var target = BuildPresetRampPreview(elevated: true, out _, free: true);
+            _city.Sandbox = true;
+            float offset = CitySimulation.LegacyOffset * CellSize;
+            _camTarget = target + new Vector3(offset, 0f, offset - 4f * CellSize);
+            _camDistance = 140f;
+            _camPitch = 60f;
+            _camYaw = 0f;
+            _weatherPreview = WeatherKind.Sunny;
+            _dayNight.SetMode(LightingMode.Day);
+            UpdateCameraTransform();
+            RefreshSceneDetail(int.MaxValue);
+            RenderFreeRampReview(renderToCamera: false);
+        }
+
+        private void CaptureUnifiedRampPreview()
+        {
+            if (!_freeRampPanel.activeInHierarchy || !_freeRampConfirm.interactable)
+                throw new InvalidOperationException("The ramp review panel is hidden at capture time.");
+            var image = ScreenCapture.CaptureScreenshotAsTexture();
+            try
+            {
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(_previewOutput, "unified-ramp.png"), image.EncodeToPNG());
+
+                ConfirmFreeRamp();
+                var ramp = _city.PresetRampAt(_freeRampScene.x, _freeRampScene.y);
+                if (ramp == null || ramp.Saved.entrance ||
+                    !_city.TryFindPresetRampRoute(ramp, _city.ElevatedHighways[ramp.Parent].Geometry.Offset(0f, 0f, out _),
+                        new System.Collections.Generic.List<HighwayLeg>()))
+                    throw new InvalidOperationException("The reviewed route did not carry traffic into the dead end.");
+                Debug.Log($"XCITY_UNIFIED_RAMP {image.width}x{image.height} dead-end reviewed and built");
+            }
+            finally
+            {
+                Destroy(image);
+            }
+        }
+
+        private void RenderFreeRampReview(bool renderToCamera = true)
+        {
+            SelectTool(BuildTool.UnifiedRamp);
             int x = _freeRampScene.x, z = _freeRampScene.y;
             var canvas = _safeAreaRoot.GetComponentInParent<Canvas>();
             var previous = canvas.renderMode;
@@ -79,6 +118,8 @@ namespace XCity
             float plane = canvas.planeDistance;
             try
             {
+                int opening = _city.Money;
+                int ramps = _city.HighwayRamps.Count;
                 Tap(x, z, WorldTerrain.SurfaceY(x, z) + 2f * ElevatedHighway.LevelRise);
                 if (_freeRampPanel.activeSelf)
                     throw new InvalidOperationException("The review panel covered the destination before it was selected.");
@@ -90,11 +131,25 @@ namespace XCity
                 if (_freeRampEnd != new Vector2Int(x + 34, z - 6) || !_freeRampConfirm.interactable)
                     throw new InvalidOperationException($"Could not select the free ramp's two points. {_freeRampSummary?.text}");
 
-                canvas.renderMode = RenderMode.ScreenSpaceCamera;
-                canvas.worldCamera = _cam;
-                canvas.planeDistance = 1f;
-                Canvas.ForceUpdateCanvases();
-                _cam.Render();
+                if (_freeRampAutomatic == null || _freeRampAutomatic.Saved.entrance ||
+                    _city.Money != opening || _city.HighwayRamps.Count != ramps)
+                    throw new InvalidOperationException("Preview changed the city before confirmation.");
+                var original = _freeRampAutomatic.Saved;
+                _freeRampCurve.value = 1f;
+                QuoteFreeRamp(out var curved, out _);
+                if (curved != null && (curved.Saved.attachment != original.attachment || curved.Saved.road != original.road ||
+                    curved.Heading != _freeRampAutomatic.Heading))
+                    throw new InvalidOperationException("Adjusting curvature moved a ramp endpoint.");
+                ResetFreeRampCurve();
+                RefreshFreeRampPreview();
+                if (renderToCamera)
+                {
+                    canvas.renderMode = RenderMode.ScreenSpaceCamera;
+                    canvas.worldCamera = _cam;
+                    canvas.planeDistance = 1f;
+                    Canvas.ForceUpdateCanvases();
+                    _cam.Render();
+                }
                 Debug.Log("XCITY_FREE_RAMP_PREVIEW connected a one-way dead end without hiding the selected points");
             }
             finally

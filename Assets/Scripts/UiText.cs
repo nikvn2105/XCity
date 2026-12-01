@@ -511,14 +511,23 @@ namespace XCity
         public const string OutsideImportTruck = "Xe giao hàng từ ngoài bản đồ";
         public const string OutsideExportTruck = "Xe chở hàng ra ngoài bản đồ";
 
+        internal const string RoadTransport = "Đường bộ";
+        internal const string UnifiedRamp = "Lối ra/vào cao tốc";
+        internal const string UnifiedRampStart = "Chạm cao tốc trước để tạo lối ra, chạm đường địa phương trước để tạo lối vào";
+        internal const string UnifiedRampPickHighway = "Chạm làn cao tốc để nối lối vào";
+        internal const string UnifiedRampCurve = "Độ cong";
+        internal const string UnifiedRampAuto = "Tự động";
+        internal const string UnifiedRampChangeStart = "Đổi điểm đầu";
+        internal const string UnifiedRampBuild = "Xây";
+        internal static string UnifiedRampPrice(bool entrance, int cost) => entrance ?
+            $"Lối vào cao tốc · ${cost:N0}" : $"Lối ra cao tốc · ${cost:N0}";
+
         public const string FreeExitRamp = "Vẽ nhánh ra";
         public const string FreeEntranceRamp = "Vẽ nhánh vào";
         internal const string FreeRampPickStart = "Chạm phía làn muốn nối trên cao tốc";
         internal const string FreeRampPickEnd = "Chạm đường đích để game tự vẽ nhánh";
         internal const string FreeRampReview = "Kiểm tra độ dốc hoặc chạm ô đường khác";
-        internal const string FreeRampPlace = "Đặt nhánh";
         internal const string FreeRampGrades = "Độ dốc theo chiều xe ";
-        internal static string FreeRampPrice(int cost) => $"Đặt nhánh · ${cost:N0}";
         internal static string FreeRampError(RampQuote quote) => quote switch
         {
             RampQuote.Road => "Chọn đoạn đường thẳng hoặc đầu đường cụt",

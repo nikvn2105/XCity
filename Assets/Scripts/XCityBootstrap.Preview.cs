@@ -33,6 +33,30 @@ namespace XCity
                 yield return CaptureOpeningPreview();
                 yield break;
             }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityUnifiedRampPreview") >= 0)
+            {
+                _simSpeed = 0f;
+                yield return null;
+                try { PrepareUnifiedRampPreview(); }
+                catch (Exception error)
+                {
+                    Debug.LogException(error);
+                    Application.Quit(1);
+                    yield break;
+                }
+                yield return new WaitForEndOfFrame();
+                try
+                {
+                    CaptureUnifiedRampPreview();
+                    Application.Quit();
+                }
+                catch (Exception error)
+                {
+                    Debug.LogException(error);
+                    Application.Quit(1);
+                }
+                yield break;
+            }
             if (DemoCityPreview)
             {
                 _simSpeed = 0f;

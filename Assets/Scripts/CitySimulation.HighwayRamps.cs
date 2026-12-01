@@ -17,6 +17,93 @@ namespace XCity
         internal HighwayRamp PresetRampAt(int x, int z) => IsInBounds(x, z) && _presetRampTiles.Count != 0
             ? _presetRampTiles.GetValueOrDefault(CellIndex(x, z)) : null;
 
+        internal bool IsUnifiedRampHighway(int x, int z, bool elevated) =>
+            IsInBounds(x, z) && (elevated ? ElevatedHighwayAt(x, z) : GroundHighwayAt(x, z)) != 0;
+
+        internal RampQuote QuoteUnifiedRampStart(int x, int z, bool elevated, out bool highway)
+        {
+            highway = IsUnifiedRampHighway(x, z, elevated);
+            if (PresetRampAt(x, z) != null || DiamondAt(x, z) != null) return RampQuote.RampBlocked;
+            if (highway)
+            {
+                // The final search can attach just beside this pick if the exact tile
+                // lacks room for the taper.
+                var status = QuoteFreeRampStart(x, z, elevated, entrance: false);
+                return status == RampQuote.Level ? RampQuote.Ready : status;
+            }
+            return CanSelectFreeRampStreet(x, z) ? RampQuote.Ready : RampQuote.Road;
+        }
+
+        internal RampQuote QuoteUnifiedRamp(int startX, int startZ, bool startElevated, int endX, int endZ,
+            bool endElevated, out HighwayRamp plan, out int cost)
+        {
+            plan = null;
+            cost = 0;
+            var first = QuoteUnifiedRampStart(startX, startZ, startElevated, out bool startsOnHighway);
+            if (first != RampQuote.Ready) return first;
+            if (PresetRampAt(endX, endZ) != null || DiamondAt(endX, endZ) != null) return RampQuote.RampBlocked;
+            if (startsOnHighway == IsUnifiedRampHighway(endX, endZ, endElevated))
+                return startsOnHighway ? RampQuote.Road : RampQuote.Highway;
+
+            int hx = startsOnHighway ? startX : endX, hz = startsOnHighway ? startZ : endZ;
+            int tx = startsOnHighway ? endX : startX, tz = startsOnHighway ? endZ : startZ;
+            bool elevated = startsOnHighway ? startElevated : endElevated;
+            bool entrance = !startsOnHighway;
+            var status = QuoteAutomaticFreeRamp(hx, hz, elevated, entrance, tx, tz, out plan, out cost, searchElbow: true);
+            if (status is RampQuote.Ready or RampQuote.Funds) return status;
+
+            int parent = elevated ? ElevatedHighwayAt(hx, hz) : GroundHighwayAt(hx, hz);
+            // Prefer the touched lane. If it cannot connect, visit nearby tiles on
+            // the same highway by grid distance, then by tile index.
+            for (int radius = 1; radius <= 2; radius++)
+            for (int dx = -1; dx <= 1; dx++)
+            for (int dz = -1; dz <= 1; dz++)
+            {
+                int x = hx + dx, z = hz + dz;
+                if (dx * dx + dz * dz != radius || !IsInBounds(x, z) ||
+                    (elevated ? ElevatedHighwayAt(x, z) : GroundHighwayAt(x, z)) != parent)
+                    continue;
+                RampQuote adjacent = QuoteAutomaticFreeRamp(x, z, elevated, entrance, tx, tz,
+                    out var alternate, out int alternateCost, searchElbow: true);
+                if (adjacent is not (RampQuote.Ready or RampQuote.Funds)) continue;
+                plan = alternate;
+                cost = alternateCost;
+                return adjacent;
+            }
+            return status;
+        }
+
+        internal RampQuote QuoteUnifiedRampCurve(HighwayRamp automatic, int bend, out HighwayRamp plan, out int cost)
+        {
+            var saved = automatic.Saved;
+            cost = 0;
+            plan = null;
+            int x = saved.attachment / GridSize, z = saved.attachment % GridSize;
+            int tx = saved.road / GridSize, tz = saved.road % GridSize;
+            int guide = saved.guidePlusOne - 1;
+            if (guide < 0) return RampQuote.Guide;
+            var shoulder = automatic.SampleOutward(automatic.TaperLength, out _, out _, out _);
+            var end = automatic.SampleOutward(automatic.Length, out _, out _, out _);
+            var offset = (end - shoulder).Unit.Right * bend;
+            int gx = (int)Math.Floor(guide / GridSize + .5f + offset.X);
+            int gz = (int)Math.Floor(guide % GridSize + .5f + offset.Z);
+            var quote = QuoteFreeRamp(x, z, saved.elevated, saved.entrance, gx, gz, tx, tz, out plan, out cost);
+            if (plan != null && (plan.Heading != automatic.Heading || plan.Parent != automatic.Parent ||
+                plan.Saved.forward != saved.forward))
+            {
+                plan = null;
+                cost = 0;
+                return RampQuote.Curvature;
+            }
+            return quote;
+        }
+
+        internal bool TryBuildUnifiedRamp(HighwayRamp automatic, int bend)
+        {
+            return QuoteUnifiedRampCurve(automatic, bend, out var ramp, out int cost) == RampQuote.Ready &&
+                BuildQuotedRamp(ramp, cost);
+        }
+
         internal RampQuote QuotePresetRamp(int x, int z, bool elevated, bool entrance, out HighwayRamp plan, out int cost)
         {
             plan = null; cost = 0;
@@ -195,7 +282,7 @@ namespace XCity
         }
 
         internal RampQuote QuoteAutomaticFreeRamp(int x, int z, bool elevated, bool entrance, int tx, int tz,
-            out HighwayRamp plan, out int cost)
+            out HighwayRamp plan, out int cost, bool searchElbow = false)
         {
             plan = null;
             cost = 0;
@@ -215,9 +302,15 @@ namespace XCity
 
             saved.road = CellIndex(tx, tz);
             var side = toward.Unit.Right;
-            ReadOnlySpan<float> alongFractions = stackalloc float[] { .42f, .52f, .34f, .62f, .26f, .72f };
-            ReadOnlySpan<float> offsets = stackalloc float[] { 0f, -.85f, .85f, -1.7f, 1.7f, -2.6f, 2.6f };
-            Span<int> tried = stackalloc int[42];
+            RoadConnections axis = Math.Abs(attach.Travel.X) >= Math.Abs(attach.Travel.Z) ? BridgeAlongX : BridgeAlongZ;
+            bool elbow = searchElbow && (Roads.SurfaceConnections(tx, tz) & ~axis) != 0;
+            ReadOnlySpan<float> alongFractions = elbow
+                ? stackalloc float[] { .70f, .80f, .88f, .94f, .97f, .62f, .52f, .42f }
+                : stackalloc float[] { .42f, .52f, .34f, .62f, .26f, .72f };
+            ReadOnlySpan<float> offsets = elbow
+                ? stackalloc float[] { 0f, -1.7f, 1.7f, -3.4f, 3.4f, -5.1f, 5.1f, -6.8f, 6.8f }
+                : stackalloc float[] { 0f, -.85f, .85f, -1.7f, 1.7f, -2.6f, 2.6f };
+            Span<int> tried = stackalloc int[alongFractions.Length * offsets.Length];
             int count = 0;
             RampQuote failure = RampQuote.Length;
             foreach (float along in alongFractions)
@@ -355,18 +448,18 @@ namespace XCity
                 bool ownHighway = saved.elevated ? ElevatedHighwayAt(tx, tz) == ramp.Parent :
                     GroundHighwayAt(tx, tz) == ramp.Parent;
                 if (_presetRampTiles.ContainsKey(key) || DiamondAt(tx, tz) != null)
-                    return free ? RampQuote.RampBlocked : RampQuote.Obstructed;
+                    return Block(free ? RampQuote.RampBlocked : RampQuote.Obstructed, slice);
                 if (_cells[tx, tz].OverpassAxis != RoadConnections.None || _cells[tx, tz].AvenueOverpassStep != 0 ||
                     ElevatedHighwayAt(tx, tz) != 0 && !ownHighway)
-                    return free ? RampQuote.RoadBlocked : RampQuote.Obstructed;
+                    return Block(free ? RampQuote.RoadBlocked : RampQuote.Obstructed, slice);
                 if (ownHighway && last <= ramp.FlatStart + .9f) continue;
 
                 CityCell tile = _cells[tx, tz];
                 if (GroundHighwayAt(tx, tz) != 0 || ElevatedHighwayAt(tx, tz) != 0)
-                    return free ? RampQuote.RoadBlocked : RampQuote.Obstructed;
+                    return Block(free ? RampQuote.RoadBlocked : RampQuote.Obstructed, slice);
                 if (!WorldTerrain.IsLand(tx, tz))
                 {
-                    if (lower < .6f) return free ? RampQuote.TerrainBlocked : RampQuote.Obstructed;
+                    if (lower < .6f) return Block(free ? RampQuote.TerrainBlocked : RampQuote.Obstructed, slice);
                     continue;
                 }
 
@@ -379,7 +472,7 @@ namespace XCity
                 if (tile.Type == CellType.Empty && !throughRail)
                 {
                     if (clearance < -ElevatedHighway.DeckThickness - .06f)
-                        return free ? RampQuote.TerrainBlocked : RampQuote.Obstructed;
+                        return Block(free ? RampQuote.TerrainBlocked : RampQuote.Obstructed, slice);
                     continue;
                 }
                 int owner = tile.IsBuildingPart ? BuildingAnchorIndex(tx, tz) : key;
@@ -389,12 +482,19 @@ namespace XCity
                 if (tile.IsBridge || tile.Type is CellType.PortYard or CellType.RailYard || clearance < required)
                 {
                     if (!free) return RampQuote.Obstructed;
-                    return throughRail || tile.IsBridge || tile.Type is CellType.Road or CellType.Rail
-                        ? RampQuote.RoadBlocked : RampQuote.BuildingBlocked;
+                    return Block(throughRail || tile.IsBridge || tile.Type is CellType.Road or CellType.Rail
+                        ? RampQuote.RoadBlocked : RampQuote.BuildingBlocked, slice);
                 }
             }
             if (!SupportPresetRamp(ramp)) return RampQuote.Supports;
             return RampQuote.Ready;
+
+            RampQuote Block(RampQuote reason, (int First, int Last) slice)
+            {
+                ramp.BlockedStart = slice.First;
+                ramp.BlockedEnd = slice.Last;
+                return reason;
+            }
         }
 
         internal bool CanSelectFreeRampStreet(int x, int z)
