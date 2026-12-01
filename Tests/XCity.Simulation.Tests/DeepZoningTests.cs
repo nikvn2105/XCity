@@ -64,6 +64,29 @@ namespace XCity.Tests
             Assert.All(_plan, plot => Assert.True(plot.Lot.MaxX < x + 1 || plot.Lot.MinZ > z));
         }
 
+        [Theory]
+        [InlineData(2)]
+        [InlineData(3)]
+        [InlineData(4)]
+        public void PaintedIndustrialLotKeepsItsAutomaticStyleThroughGrowthAndSave(int size)
+        {
+            const CellType type = CellType.Industrial;
+            var (x, z) = FindWaterfront();
+            var city = new CitySimulation();
+            Assert.True(city.TryBuildRoad(Enumerable.Range(0, 7).Select(i => (x, z + i)), RoadType.Street));
+            Assert.True(city.TrySetCell(x + 1, z + 1, CellType.PowerPlant));
+            Assert.True(city.TrySetCell(x + 1, z, CellType.CivicService, BuildingModel.WaterPump));
+            Assert.True(city.TryPaintDeepZone(x - size, z + 2, x - 1, z + size + 1, type, size, _plan));
+            ZonedPlot plot = Assert.Single(_plan);
+            byte style = city.GetCell(plot.X, plot.Z).Style;
+            Assert.InRange(BuildingStyleCatalog.ZoneLotChoice(type, size, style),
+                1, BuildingStyleCatalog.ZoneLotStyleCount(type, size));
+            Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out city));
+            for (int i = 0; i < 150 && city.GetCell(plot.X, plot.Z).Level == 0; i++) city.Tick();
+            Assert.Equal(ZoneStatus.Developed, city.GetZoneStatus(plot.X, plot.Z));
+            Assert.Equal(style, city.GetCell(plot.X, plot.Z).Style);
+        }
+
         [Fact]
         public void ConstructionWaitsForWaterResumesAfterReloadAndUsesOneFrontage()
         {

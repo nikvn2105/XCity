@@ -953,6 +953,7 @@ namespace XCity
                 if (anchor.Type == CellType.Residential) Population -= BuildingCatalog.Residents(anchor);
                 Money -= cost;
                 CityCell replacement = IsZoneLot(anchor) ? new CityCell { Type = anchor.Type, Style = anchor.Style } : default;
+                if (BuildingStyleCatalog.IndustrialLotModelIndex(anchor, anchor.Style) >= 0) replacement.Style = 0;
                 BuildingLot campus = GetBuildingLot(x, z);
                 if (!anchor.HasSchoolWing)
                 {

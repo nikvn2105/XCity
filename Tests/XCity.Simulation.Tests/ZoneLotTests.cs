@@ -77,6 +77,15 @@ namespace XCity.Tests
                 Assert.Equal(legacy + i + 1, BuildingStyleCatalog.ZoneLotChoice(type, size, lot.Style));
                 Assert.Contains(UiText.IndustrialLotNames(size)[i], UiText.ZoneLotTitle(lot));
             }
+
+            Assert.True(restored.TrySetCell(CellX(0), z, CellType.Empty));
+            CityCell cleared = restored.GetCell(CellX(0), z);
+            Assert.Equal(type, cleared.Type);
+            Assert.False(cleared.HasBuildingLot);
+            Assert.Equal(0, cleared.Style);
+            Assert.True(CitySimulation.TryRestore(restored.CreateSnapshot(), out _));
+            Assert.True(restored.TryUndoBuild());
+            Assert.Equal(BuildingStyleCatalog.ZoneLotStyleId(type, size, legacy + 1), restored.GetCell(CellX(0), z).Style);
         }
 
         [Theory]
