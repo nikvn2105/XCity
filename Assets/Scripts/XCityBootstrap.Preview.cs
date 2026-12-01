@@ -28,6 +28,20 @@ namespace XCity
         {
             Debug.Log("XCITY_PREVIEW_START");
             Directory.CreateDirectory(_previewOutput);
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityStatisticsPreview") >= 0)
+            {
+                try
+                {
+                    VerifyStatisticsChartPreview();
+                    Application.Quit();
+                }
+                catch (Exception error)
+                {
+                    Debug.LogException(error);
+                    Application.Quit(1);
+                }
+                yield break;
+            }
             if (OpeningPreview)
             {
                 yield return CaptureOpeningPreview();
@@ -1618,6 +1632,36 @@ namespace XCity
                 target = new Vector3((x + .5f) * CellSize, cell.Height * .5f, (z + .5f) * CellSize);
             }
             return target;
+        }
+
+        private void VerifyStatisticsChartPreview()
+        {
+            ToggleBudget();
+            _statisticsTab.onClick.Invoke();
+            var renderer = _statisticsChart.GetComponent<CanvasRenderer>();
+            if (renderer == null || _statSelection.text != UiText.StatsNoHistory)
+                throw new InvalidOperationException("The statistics tab did not open with a renderer and an empty history.");
+
+            Canvas.ForceUpdateCanvases();
+            if (renderer.materialCount == 0)
+                throw new InvalidOperationException("The statistics chart could not rebuild with an empty history.");
+
+            _city.CityHistory.Add(new CityDaySample { day = 1, population = 100, money = 50000 });
+            var latest = new CityDaySample { day = 2, population = 150, money = 51000 };
+            _city.CityHistory.Add(latest);
+            _statMetrics[1].onClick.Invoke();
+            Canvas.ForceUpdateCanvases();
+            if (renderer.materialCount == 0 || _statSelection.text != UiText.StatsPoint(latest, 1) ||
+                _statAxis[2].text != UiText.StatsAxisValue(latest.money, 1))
+                throw new InvalidOperationException("The statistics chart could not rebuild with the populated money series.");
+
+            _budgetTab.onClick.Invoke();
+            _statisticsTab.onClick.Invoke();
+            Canvas.ForceUpdateCanvases();
+            if (_statisticsChart.GetComponent<CanvasRenderer>() != renderer || !renderer.gameObject.activeInHierarchy)
+                throw new InvalidOperationException("The statistics chart lost its renderer when reopening the tab.");
+
+            Debug.Log("XCITY_STATISTICS_CHART empty=pass populated=pass reopened=pass");
         }
 
         private void VerifyBuildingVarietyMeshes()

@@ -5,6 +5,7 @@ using UnityEngine.UI;
 
 namespace XCity
 {
+    [RequireComponent(typeof(CanvasRenderer))]
     internal sealed class XCityStatisticsChart : MaskableGraphic, IPointerClickHandler
     {
         private readonly float[] _values = new float[DayHistory<CityDaySample>.Capacity];
