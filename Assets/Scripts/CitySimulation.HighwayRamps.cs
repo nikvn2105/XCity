@@ -227,7 +227,7 @@ namespace XCity
                 int gx = (int)Math.Floor(point.X), gz = (int)Math.Floor(point.Z);
                 if (!IsInBounds(gx, gz)) continue;
                 int key = CellIndex(gx, gz) + 1;
-                if (tried.Slice(0, count).Contains(key)) continue;
+                if (tried.Slice(0, count).IndexOf(key) >= 0) continue;
                 tried[count++] = key;
                 saved.guidePlusOne = key;
                 var quote = PlanFreeRamp(saved, attach, out var candidate);
