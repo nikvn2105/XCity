@@ -37,6 +37,9 @@ namespace XCity.Tests
             UnityJsonSaveTests.LikeJsonUtility(save);
             Assert.True(CitySimulation.TryRestore(save, out var restored));
             Assert.Equal(1, restored.PendingMoveIns);
+            save.schemaVersion--;
+            Assert.True(CitySimulation.TryRestore(save, out var legacy));
+            Assert.Equal(0, legacy.PendingMoveIns);
             city.FinishMoveIn(lot, arrived: true);
             Assert.Equal(0, city.ActiveMoveIns);
             Assert.Equal(0, city.PendingMoveIns);

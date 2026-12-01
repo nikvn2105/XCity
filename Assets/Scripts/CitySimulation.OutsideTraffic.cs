@@ -90,8 +90,7 @@ namespace XCity
 
         private bool RestoreMoveIns(CitySnapshot snapshot)
         {
-            if (snapshot.pendingMoveIns == null || snapshot.pendingMoveIns.Length == 0) return true;
-            if (snapshot.schemaVersion < OutsideTrafficSchemaVersion) return false;
+            if (snapshot.schemaVersion < OutsideTrafficSchemaVersion || snapshot.pendingMoveIns == null) return true;
             foreach (int lot in snapshot.pendingMoveIns)
                 if (IsMoveInHome(lot)) _moveInPending.Add(lot);
             return true;
