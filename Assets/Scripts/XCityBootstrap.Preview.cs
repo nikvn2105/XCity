@@ -135,7 +135,11 @@ namespace XCity
                 ("rail-forklift-loading", Vector3.zero, 22f, 54f, 328f),
                 ("rail-forklift-unloading", Vector3.zero, 22f, 53f, 32f),
                 ("rail-two-passenger-trains", Vector3.zero, 26f, 49f, 20f),
-                ("rail-two-freight-trains", Vector3.zero, 26f, 48f, 330f)
+                ("rail-two-freight-trains", Vector3.zero, 26f, 48f, 330f),
+                ("rail-stock-passenger", Vector3.zero, 13.2f, 42f, 208f),
+                ("rail-stock-freight", Vector3.zero, 13.2f, 42f, 208f),
+                ("rail-stock-passenger-detail", Vector3.zero, 3.8f, 29f, 219f),
+                ("rail-stock-freight-detail", Vector3.zero, 3.9f, 29f, 222f)
             };
 
             const int width = 1280;
@@ -163,6 +167,8 @@ namespace XCity
                         _cam.targetTexture = wideRt;
                         _cam.aspect = (float)wideWidth / height;
                     }
+                    if (shot.Name.StartsWith("rail-stock-", StringComparison.Ordinal))
+                        shot.Target = StageRailStockPreview(shot.Name.Contains("freight"), shot.Name.EndsWith("-detail", StringComparison.Ordinal));
                     int highway = 0, deck = 0;
                     DiamondInterchange diamond = null;
                     HighwayRamp ramp = null;
