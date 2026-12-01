@@ -10,7 +10,7 @@ Workflow **XCity Build Card Art** (`.github/workflows/build-card-art.yml`) dựn
 
 Ảnh trong nhóm dùng cùng góc máy và ánh sáng ban ngày. Khung máy tự căn theo kích thước mô hình. Nút giao dùng góc nhìn dốc hơn để thấy các hướng nối. Mỗi trang RGBA rộng 2048 px, ô 160 px có lề 2 px quanh vùng ảnh 156 px. Bản Android và iOS dùng ASTC 6×6.
 
-Trong JSON, `model/<BuildingModel>` dùng giá trị số của enum, `zone/<CellType>/<Density>/<size>/<style>` dùng giá trị số của loại khu và mật độ, còn chỉ số mẫu bắt đầu từ 0. Công cụ có khóa riêng như `tool/rail-freight-station` và `tool/diamond-interchange`. `page` bắt đầu từ 0. Tọa độ pixel tính từ góc dưới trái của trang. Dùng cùng texture khi đổi mẫu và đổi vùng UV theo chỉ mục.
+Trong JSON, `model/<BuildingModel>` dùng giá trị số của enum. Khóa `model/<BuildingModel>/<style>` của biến thể dùng giá trị `CityCell.Style` bắt đầu từ 1. Khóa `zone/<CellType>/<Density>/<size>/<style>` dùng giá trị số của loại khu và mật độ, với chỉ số mẫu bắt đầu từ 0. Công cụ có khóa riêng như `tool/rail-freight-station` và `tool/diamond-interchange`. `page` bắt đầu từ 0. Tọa độ pixel tính từ góc dưới trái của trang. Dùng cùng texture khi đổi mẫu và đổi vùng UV theo chỉ mục.
 
 ## Atlas icon
 

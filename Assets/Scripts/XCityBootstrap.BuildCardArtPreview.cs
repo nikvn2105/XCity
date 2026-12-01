@@ -62,6 +62,7 @@ namespace XCity
 
             try
             {
+                _weatherPreview = WeatherKind.Sunny;
                 SyncWeatherAndClock();
                 _dayNight.SetMode(LightingMode.Day);
                 Shader.SetGlobalFloat("_XCityNight", 0f);
@@ -81,6 +82,13 @@ namespace XCity
                     }
                     BuildNamed(cell);
                     Capture("model/" + (int)model);
+                    int styles = BuildingStyleCatalog.Count(cell.Type, model, BuildingCatalog.DensityOf(model));
+                    for (int style = 1; style <= styles; style++)
+                    {
+                        cell.Style = (byte)style;
+                        BuildNamed(cell);
+                        Capture($"model/{(int)model}/{style}");
+                    }
                     if (model == BuildingModel.RailStation)
                     {
                         cell.RailStationLayout = 2;
