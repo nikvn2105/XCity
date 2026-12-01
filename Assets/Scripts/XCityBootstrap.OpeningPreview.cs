@@ -11,6 +11,9 @@ namespace XCity
         private IEnumerator CaptureOpeningPreview()
         {
             _simSpeed = 0f;
+            _save = new CitySave(Path.Combine(_previewOutput, "opening-preview-save"), JsonUtility.ToJson,
+                JsonUtility.FromJson, tick => (int)GameClock.DayAt(tick), message => Debug.LogWarning(message),
+                deferTraffic: true);
             ShowMainMenu(intro: true);
             var player = _introOverlay.GetComponentInChildren<VideoPlayer>();
             bool city = false, title = false;
