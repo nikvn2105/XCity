@@ -21,28 +21,38 @@ namespace XCity
                 throw new InvalidOperationException("Could not prepare management preview saves.");
             File.WriteAllText(Path.Combine(directory, "slot-1.json"), "{}");
 
+            _menuBackgroundSlot = 2;
+            _menuBackgroundName = UiText.DefaultCityName(2);
             ShowMainMenu();
             RefreshSceneDetail(int.MaxValue);
             yield return new WaitForSecondsRealtime(.35f);
             if (_hudOverlayButton.gameObject.activeInHierarchy)
                 throw new InvalidOperationException("The gameplay HUD is visible behind the main menu.");
-            yield return ManagementFrame("home", _menuWindow, _menuActions.GetComponentsInChildren<Button>());
-            MenuPreviewButton(_menuActions.transform, UiText.Settings).onClick.Invoke();
-            _settingsTabs[3].onClick.Invoke();
-            _settingsPages[3].Find("CrashLogActions/ViewCrashLog").GetComponent<Button>().onClick.Invoke();
+            if (_recentCityName.text != UiText.DefaultCityName(2) || _recentCityAction.text != UiText.MenuEnterCity)
+                throw new InvalidOperationException("The recent city did not show the background save.");
+            foreach (var (mode, shot) in new[] { (LightingMode.Day, "home-day"), (LightingMode.Sunset, "home-sunset"),
+                (LightingMode.Night, "home-night") })
+            {
+                _dayNight.SetMode(mode);
+                yield return ManagementFrame(shot, _menuWindow, _menuActions.GetComponentsInChildren<Button>());
+            }
+            _dayNight.SetMode(LightingMode.Day);
+            MenuPreviewButton(_menuActions.transform, UiText.CrashLogTitle).onClick.Invoke();
             if (!_crashLogPanel.activeInHierarchy || !_crashLogCopy.gameObject.activeInHierarchy)
                 throw new InvalidOperationException("The crash log viewer or copy action was lost.");
             ToggleSettings();
-            MenuPreviewButton(_menuActions.transform, UiText.LoadCity).onClick.Invoke();
+            MenuPreviewButton(_menuActions.transform, UiText.MenuLoadCity).onClick.Invoke();
             _slotCards[0].Choose.onClick.Invoke();
             if (!MainMenuOpen || _menuNotice.text != UiText.LoadFailed)
                 throw new InvalidOperationException("Loading a corrupt slot changed the existing error flow.");
             _slotCards[1].Rename.onClick.Invoke();
+            yield return ManagementFrame("rename", _menuDialogPanel, _menuDialog.GetComponentsInChildren<Button>());
             _menuCityName.text = UiText.SampleCity + " 2";
             MenuPreviewButton(_menuDialog.transform, UiText.SaveCityName).onClick.Invoke();
             if (_save.ReadSummary(2)?.name != UiText.SampleCity + " 2")
                 throw new InvalidOperationException("Renaming did not update the save.");
             _slotCards[0].Delete.onClick.Invoke();
+            yield return ManagementFrame("delete", _menuDialogPanel, _menuDialog.GetComponentsInChildren<Button>());
             MenuPreviewButton(_menuDialog.transform, UiText.Cancel).onClick.Invoke();
             if (!_save.HasSave(1)) throw new InvalidOperationException("Cancel deleted a save.");
             _slotCards[0].Delete.onClick.Invoke();
@@ -78,10 +88,16 @@ namespace XCity
             if (!MainMenuOpen || !_slotScreen.activeSelf || !_creatingCity)
                 throw new InvalidOperationException("Bankruptcy did not lead to new-city slot selection.");
             _bankruptPanel.SetActive(false);
+            _dayNight.SetMode(LightingMode.Night);
             HideMainMenu();
+            if (_dayNight.Mode != LightingMode.Day)
+                throw new InvalidOperationException("Leaving the menu did not restore the player's lighting.");
             if (!_hudOverlayButton.gameObject.activeInHierarchy)
                 throw new InvalidOperationException("The gameplay HUD did not return after leaving the menu.");
             FrameManagementPreview();
+            if (_hudOverlayButton.transform.GetSiblingIndex() != _topButtons.childCount - 1)
+                throw new InvalidOperationException("The overlay button was not at the right end of the toolbar.");
+            yield return ManagementFrame("hud", _safeAreaRoot, _hudOverlayButton);
             SelectTool(BuildTool.Pan);
             foreach (int index in _city.OccupiedIndices)
             {

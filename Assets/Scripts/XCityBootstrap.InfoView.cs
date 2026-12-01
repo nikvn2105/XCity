@@ -14,7 +14,7 @@ namespace XCity
         private const float InfoDemolitionSeconds = 3f;
         private const float InfoFocusDistance = 40f;
         private const float InfoFocusSeconds = 0.38f;
-        private static readonly Color InfoDemolitionTint = Color.Lerp(UiTheme.Button, UiTheme.Demolish, 0.42f);
+        private static readonly Color InfoDemolitionTint = UiTheme.HudInset;
         private RectTransform _infoPanel;
         private RectTransform _infoClip;
         private Text _infoBody;
@@ -83,8 +83,8 @@ namespace XCity
             _infoClip.gameObject.AddComponent<RectMask2D>();
             var panel = CreatePanel(_infoClip, "InfoPanel", new Vector2(1, 0), Vector2.one,
                 new Vector2(-InfoPanelWidth, 0), Vector2.zero,
-                UiTheme.HudPanel);
-            UiTheme.Float(panel.GetComponent<Image>(), UiTheme.HudPanelRadius);
+                UiTheme.Panel);
+            UiTheme.Glass(panel.GetComponent<Image>());
             _infoPanel = (RectTransform)panel.transform;
             _infoPanel.anchoredPosition += new Vector2(InfoPanelWidth, 0);
 
@@ -198,6 +198,7 @@ namespace XCity
             _infoDemolish = AddInfoAction(row, "DemolishCell", UiIcon.Delete, UiText.Bulldoze, InfoDemolitionTint,
                 out _infoDemolishLabel, out _infoDemolishIcon);
             _infoDemolish.gameObject.GetComponent<LayoutElement>().flexibleWidth = 1f;
+            _infoDemolishIcon.color = UiTheme.AlertText;
             _infoDemolish.onClick.AddListener(DemolishInspectedCell);
 
             _infoSchoolWing = AddInfoAction(row, "SchoolWing", UiIcon.ExpandMore, UiText.SchoolWingButton, UiTheme.Button,

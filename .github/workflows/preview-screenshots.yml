@@ -88,7 +88,7 @@ jobs:
             folder="$PWD/preview/management-$name"
             mkdir -p "$folder"
             LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 ${width}x${height}x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width "$width" -screen-height "$height" -force-glcore -logFile "$folder/player.log" -xcityPreview "$folder" -xcityManagementPreview || { tail -n 100 "$folder/player.log"; exit 1; }
-            for shot in home slots new-city building bus metro rail ferry; do
+            for shot in home-day home-sunset home-night slots rename delete hud new-city building bus metro rail ferry; do
               test -s "$folder/management-$shot.png"
             done
             grep -q "XCITY_MANAGEMENT ${width}x${height} slots=pass dialogs=pass inspection=pass routes=4 crashlog=pass" "$folder/player.log"

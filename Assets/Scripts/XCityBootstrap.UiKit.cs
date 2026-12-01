@@ -74,6 +74,15 @@ namespace XCity
             button.transition = Selectable.Transition.ColorTint;
         }
 
+        private static Image CreateUiSelectionMark(Button button)
+        {
+            var mark = BuildDecoration(button.transform, "Selected", Vector2.zero, Vector2.right,
+                new Vector2(UiTheme.SpaceLarge, 3f), new Vector2(-UiTheme.SpaceLarge, 5f), UiTheme.HudAccentText);
+            mark.raycastTarget = false;
+            mark.enabled = false;
+            return mark;
+        }
+
         private static Button CreateUiBuildingCard(Transform parent, Sprite artwork, string fallbackIcon, string title,
             int width, int depth, int price, string unlockCondition, UnityAction pressed)
         {
@@ -84,7 +93,7 @@ namespace XCity
             var size = card.gameObject.AddComponent<LayoutElement>();
             size.minWidth = size.preferredWidth = layout.Width;
             size.minHeight = size.preferredHeight = layout.Height;
-            UiTheme.Round(card.image, UiTheme.PanelRadius);
+            UiTheme.Glass(card.image);
             StyleUiButton(card, UiTheme.Panel);
             card.interactable = !locked;
             card.onClick.AddListener(() =>
@@ -167,7 +176,7 @@ namespace XCity
             var backdrop = CreatePanel(parent, "Confirmation", Vector2.zero, Vector2.one,
                 Vector2.zero, Vector2.zero, UiTheme.ModalScrim);
             var panel = CreatePanel(backdrop.transform, "Dialog", min, max, Vector2.zero, Vector2.zero, UiTheme.PanelSolid);
-            UiTheme.Float(panel.GetComponent<Image>(), UiTheme.PanelRadius);
+            UiTheme.Glass(panel.GetComponent<Image>());
             dialog = panel.transform;
             return backdrop;
         }
@@ -177,8 +186,8 @@ namespace XCity
         {
             const float top = HudSecondaryTop + UiTheme.MinTouch + UiTheme.SpaceMedium;
             var panel = CreatePanel(_safeAreaRoot, name, Vector2.one, Vector2.one,
-                new Vector2(-336f, -top - height), new Vector2(-14f, -top), UiTheme.PanelSolid);
-            UiTheme.Float(panel.GetComponent<Image>(), UiTheme.PanelRadius);
+                new Vector2(-336f, -top - height), new Vector2(-14f, -top), UiTheme.Panel);
+            UiTheme.Glass(panel.GetComponent<Image>());
             var root = panel.transform;
             float inset = UiTheme.SpaceMedium;
             heading = BuildLabel(root, title, UiTheme.TitleSize, Vector2.up, Vector2.one,
@@ -215,7 +224,7 @@ namespace XCity
                 new Vector2(0f, BuildBarTop + UiTheme.SpaceMedium),
                 new Vector2(-BuildPanelRightInset, BuildBarTop + UiTheme.MinTouch + 3f * UiTheme.SpaceMedium),
                 UiTheme.PanelSolid);
-            UiTheme.Round(panel.GetComponent<Image>(), UiTheme.PanelRadius);
+            UiTheme.Glass(panel.GetComponent<Image>());
             var confirm = CreateUiActionButtons(panel.transform, UiTheme.SpaceMedium, confirmText, confirmed,
                 cancelled, editText, editIcon, edited);
             confirm.interactable = false;

@@ -114,6 +114,12 @@ namespace XCity
             Canvas.ForceUpdateCanvases();
             if (pinnedBefore != BoundsOnCanvas(pin) || pin.IsChildOf(_buildBarContent))
                 throw new InvalidOperationException("Switching tabs moved the pinned view button.");
+            var tabBounds = BoundsOnCanvas(traffic.Tabs);
+            var viewportBounds = BoundsOnCanvas(_buildPicker.viewport);
+            var dockBounds = BoundsOnCanvas(_buildBarRect);
+            if (viewportBounds.yMin <= tabBounds.yMax || tabBounds.yMin <= dockBounds.yMax ||
+                tabBounds.yMin - dockBounds.yMax > UiTheme.SpaceLarge)
+                throw new InvalidOperationException("The tabs should sit just above the dock and below the cards.");
             rail.Cards[2].Button.onClick.Invoke();
             OpenBuildPicker(rail);
             VerifyPinnedDemolition();
