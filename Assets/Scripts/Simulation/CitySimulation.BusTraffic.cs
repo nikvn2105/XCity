@@ -240,7 +240,8 @@ namespace XCity
                             time += BusStopCostInTravelTime;
                         }
                         int road = line.BusPath.Roads[step];
-                        time += BusTravelCost + TravelCost(road) - RoadStepCost;
+                        int heading = step == 0 ? RoadEditRules.NoHeading : line.BusPath.Directions[step - 1];
+                        time += BusTravelCost + TravelCost(road, heading) - RoadStepCost;
                         // A bus uses one road slot per departure wave, regardless of its passenger count.
                         AddFlow(road, CommuteWaves);
                         if (_pass == 1)

@@ -265,6 +265,7 @@ namespace XCity
             private readonly byte[] _capacity = new byte[GridSize * GridSize];
             private readonly HashSet<int> _fastRoads = new HashSet<int>();
             private readonly byte[] _signalDelay = new byte[GridSize * GridSize];
+            private readonly Dictionary<int, int> _signalPreferences = new Dictionary<int, int>();
             private readonly int[] _localRoads = new int[TrafficClusterSize * TrafficClusterSize];
             private readonly int[] _firstFlow = new int[GridSize * GridSize];
             private readonly List<int> _loadedRoads = new List<int>();
@@ -304,6 +305,7 @@ namespace XCity
             {
                 _directional = _city.Roads.UsesDirectedRoads;
                 _restrictedPatches.Clear();
+                _signalPreferences.Clear();
                 if (_directional)
                     foreach (var edit in _city.Roads.Edits)
                     {
@@ -408,7 +410,8 @@ namespace XCity
                     _turnExits[road] = turns;
                     _maneuvers[road] = (byte)_city.Roads.MedianManeuver(x, z);
                 }
-                bool signaled = _city.TrafficLightAnchor(x, z) >= 0;
+                int signal = _city.TrafficLightAnchor(x, z);
+                bool signaled = signal >= 0;
                 RoadType type = _city._cells[x, z].RoadType;
                 if (type == RoadType.Highway)
                 {
@@ -418,6 +421,8 @@ namespace XCity
                 _capacity[road] = TrafficLightRules.CapacityUnits(RoadCatalog.Capacity(type), signaled);
                 _signalDelay[road] = signaled ? (byte)TrafficLightRules.WaitDecitiles(x, z) : (byte)0;
                 if (_city.HasCrosswalk(x, z)) _signalDelay[road] += RoadEditRules.CrosswalkDelay;
+                int preference = signaled ? TrafficLightRules.SignalPreference(_city.GetSignalSplit(signal)) : 0;
+                if (preference != 0) _signalPreferences[road] = preference;
             }
 
             internal bool Advance(int budget)
@@ -670,7 +675,7 @@ namespace XCity
                 {
                     if (((int)exits & (1 << direction)) == 0) continue;
                     int next = road + Step(direction);
-                    int nextCost = cost + TravelCost(next);
+                    int nextCost = cost + TravelCost(next, direction);
                     int nextArrival = _directional && arrival < 4 &&
                         _maneuvers[road] == RoadGraph.EncodeManeuver(arrival, direction) ?
                         RoadEditRules.ViaMedian : direction;
@@ -710,9 +715,12 @@ namespace XCity
                 _clusters[sourceIndex] = source;
             }
 
-            private int TravelCost(int road)
+            private int TravelCost(int road, int heading = RoadEditRules.NoHeading)
             {
-                int baseCost = (_fastRoads.Count != 0 && _fastRoads.Contains(road) ? RoadCatalog.HighwayTravelCost : RoadStepCost) + _signalDelay[road];
+                int wait = _signalDelay[road];
+                if (_signalPreferences.Count != 0 && _signalPreferences.TryGetValue(road, out int preference))
+                    wait = TrafficLightRules.WaitForApproach(wait, preference, heading);
+                int baseCost = (_fastRoads.Count != 0 && _fastRoads.Contains(road) ? RoadCatalog.HighwayTravelCost : RoadStepCost) + wait;
                 if (_pass == 0) return baseCost;
                 int excess = Math.Max(0, PercentLoad(road, _firstFlow[road]) - JammedRoadLoad);
                 return baseCost + Math.Min(30, (excess + 9) / 10);
