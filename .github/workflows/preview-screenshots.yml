@@ -85,6 +85,9 @@ jobs:
           compgen -G "preview/*-industrial-lots-detail.png" > /dev/null
           compgen -G "preview/*-port-forklift-transfer.png" > /dev/null || { tail -n 100 preview/player.log; exit 1; }
           grep -q 'XCITY_PORT_FORKLIFT carrying' preview/player.log
+          compgen -G "preview/*-free-ramp-review.png" > /dev/null || { grep -E 'Exception|XCITY_FREE_RAMP' preview/player.log; exit 1; }
+          compgen -G "preview/*-free-ramp-traffic.png" > /dev/null
+          grep -q 'XCITY_FREE_RAMP_PREVIEW connected a one-way dead end' preview/player.log
           test -s preview/starter-highway-map.png
           test -s preview/starter-highway-river.png
           test -s preview/starter-highway-gate.png
