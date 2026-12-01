@@ -5,11 +5,11 @@ using UnityEngine;
 
 namespace XCity.EditorTools
 {
-    // Sets the default app icon from the logo before every build, so CI builds pick it up too.
+    // Sets the default app icon before every build, so CI builds pick it up too.
     // Unity derives every iOS icon size from the default icon when no per-platform icons are set.
     internal sealed class XCityAppIcon : IPreprocessBuildWithReport
     {
-        private const string IconPath = "Assets/Resources/XCityLogo.png";
+        private const string IconPath = "Assets/Branding/XCityAppIcon.png";
 
         public int callbackOrder => 0;
 
@@ -18,10 +18,23 @@ namespace XCity.EditorTools
             var icon = AssetDatabase.LoadAssetAtPath<Texture2D>(IconPath);
             if (icon == null)
             {
-                Debug.LogWarning($"XCity app icon missing at {IconPath}; keeping the current icon.");
-                return;
+                AssetDatabase.ImportAsset(IconPath, ImportAssetOptions.ForceSynchronousImport |
+                    ImportAssetOptions.ForceUpdate);
+                icon = AssetDatabase.LoadAssetAtPath<Texture2D>(IconPath);
             }
+            if (icon == null || icon.width != 1024 || icon.height != 1024)
+                throw new BuildFailedException($"XCity requires a 1024×1024 app icon at {IconPath}.");
+
             PlayerSettings.SetIconsForTargetGroup(BuildTargetGroup.Unknown, new[] { icon });
+            if (report.summary.platform == BuildTarget.iOS)
+            {
+                foreach (PlatformIconKind kind in PlayerSettings.GetSupportedIconKinds(NamedBuildTarget.iOS))
+                {
+                    PlatformIcon[] slots = PlayerSettings.GetPlatformIcons(NamedBuildTarget.iOS, kind);
+                    foreach (PlatformIcon slot in slots) slot.SetTexture(icon);
+                    PlayerSettings.SetPlatformIcons(NamedBuildTarget.iOS, kind, slots);
+                }
+            }
         }
     }
 }
