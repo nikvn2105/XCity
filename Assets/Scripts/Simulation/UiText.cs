@@ -721,6 +721,21 @@ namespace XCity
         public const string NewCity = "Thành phố mới";
         public const string LoadCity = "Tải";
         public const string Settings = "Cài đặt";
+        internal const string SettingsControls = "Điều khiển";
+        internal const string SettingsGraphics = "Đồ họa";
+        internal const string SettingsAudio = "Âm thanh";
+        internal const string SettingsGameplay = "Trò chơi";
+        internal const string GraphicsQuality = "Chất lượng đồ họa";
+        internal const string GraphicsLow = "Thấp";
+        internal const string GraphicsMedium = "Trung bình";
+        internal const string GraphicsHigh = "Cao";
+        internal const string GraphicsUltra = "Cực cao";
+        internal const string SettingsFpsHint = "Tốc độ khung hình (FPS) · cao hơn thì mượt hơn nhưng nóng máy và tốn pin hơn";
+        internal const string SettingsFpsOn = "Hiện FPS: Bật";
+        internal const string SettingsFpsOff = "Hiện FPS: Tắt";
+        internal static string SettingsFps(int fps) => $"{fps} FPS";
+        internal static string FpsReadout(float fps, float averageMs, float worstMs) =>
+            $"FPS {fps:0} · {averageMs:0.0} ms · chậm nhất {worstMs:0} ms";
         public const string ReturnToMenu = "Về menu chính";
         public const string Back = "Quay lại";
         public const string Cancel = "Hủy";

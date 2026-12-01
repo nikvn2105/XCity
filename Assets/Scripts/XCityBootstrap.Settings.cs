@@ -7,7 +7,10 @@ namespace XCity
 {
     public partial class XCityBootstrap
     {
-        private static readonly string[] GraphicsLabels = { "Thấp", "Trung bình", "Cao", "Cực cao" };
+        private static readonly string[] GraphicsLabels =
+            { UiText.GraphicsLow, UiText.GraphicsMedium, UiText.GraphicsHigh, UiText.GraphicsUltra };
+        private static readonly string[] SettingsTabs =
+            { UiText.SettingsControls, UiText.SettingsGraphics, UiText.SettingsAudio, UiText.SettingsGameplay };
         private static readonly int[] FrameRates = { 30, 60, 120 };
         private const string GraphicsKey = "xcity.graphics";
         private const string FrameRateKey = "xcity.fps";
@@ -36,12 +39,15 @@ namespace XCity
         private int _cameraHeightSensitivity = DefaultCameraHeight;
         private const string QuickBuildKey = "xcity.quickBuild";
         private bool _quickBuild;
-        private bool _cameraSettingsDirty;
+        private bool _cameraSettingsDirty, _audioSettingsDirty;
         private float CameraPanScale => _cameraPanSensitivity / 100f;
         private GameObject _settingsPanel;
         private Button _returnToMenuButton;
-        private readonly Image[] _graphicsButtons = new Image[GraphicsLabels.Length];
-        private readonly Image[] _frameRateButtons = new Image[FrameRates.Length];
+        private readonly Button[] _graphicsButtons = new Button[GraphicsLabels.Length];
+        private readonly Button[] _settingsTabs = new Button[SettingsTabs.Length];
+        private readonly RectTransform[] _settingsPages = new RectTransform[SettingsTabs.Length];
+        private int _settingsTab = -1;
+        private readonly Button[] _frameRateButtons = new Button[FrameRates.Length];
 
         private Button _fpsCounterButton;
         private Button _nightParkingButton;
@@ -136,7 +142,6 @@ namespace XCity
             else _settingsPanel.SetActive(!_settingsPanel.activeSelf);
             _returnToMenuButton.gameObject.SetActive(!MainMenuOpen && _activeSaveSlot != 0);
             _audio?.PlayPanel(SettingsOpen);
-            if (!SettingsOpen && _audioSettingsPanel != null && _audioSettingsPanel.activeSelf) ToggleAudioSettings();
             if (SettingsOpen)
             {
                 _settingsPanel.transform.SetAsLastSibling();
@@ -144,7 +149,7 @@ namespace XCity
             }
             else
             {
-                SaveCameraSettings();
+                SaveSettings();
                 if (_crashLogPanel != null) _crashLogPanel.SetActive(false);
             }
             if (MainMenuOpen) _menuControls.interactable = !SettingsOpen;
@@ -153,128 +158,140 @@ namespace XCity
 
         private void BuildSettingsPanel()
         {
-            Font font = UiTheme.Font;
-            _settingsPanel = CreatePanel(_safeAreaRoot, "Settings", new Vector2(0.2f, 0.08f), new Vector2(0.8f, 0.92f),
-                Vector2.zero, Vector2.zero, UiTheme.PanelSolid);
-            var layout = _settingsPanel.AddComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(18, 18, 14, 14);
-            layout.spacing = 10;
-            layout.childForceExpandWidth = true;
-            layout.childForceExpandHeight = true;
+            const float inset = UiTheme.SpaceLarge, rowHeight = UiTheme.MinTouch;
+            const float titleHeight = UiTheme.TitleSize + 2f * UiTheme.SpaceSmall;
+            const float tabTop = inset + titleHeight + UiTheme.SpaceMedium;
+            const float halfHeight = 205f;
+            _settingsPanel = CreatePanel(_safeAreaRoot, "Settings", new Vector2(.20f, .5f), new Vector2(.80f, .5f),
+                new Vector2(0f, -halfHeight), new Vector2(0f, halfHeight), UiTheme.PanelSolid);
+            UiTheme.Float(_settingsPanel.GetComponent<Image>());
+            BuildLabel(_settingsPanel.transform, UiText.Settings, UiTheme.TitleSize, Vector2.up, Vector2.one,
+                new Vector2(inset, -inset - titleHeight), new Vector2(-inset, -inset), TextAnchor.MiddleLeft);
+            var tabs = AddSettingsRow(_settingsPanel.transform, "Tabs");
+            Place(tabs, Vector2.up, Vector2.one, new Vector2(inset, -tabTop - rowHeight), new Vector2(-inset, -tabTop));
+            var body = BuildRect(_settingsPanel.transform, "Pages", Vector2.zero, Vector2.one,
+                new Vector2(inset, inset + rowHeight + UiTheme.SpaceMedium),
+                new Vector2(-inset, -tabTop - rowHeight - UiTheme.SpaceMedium));
+            for (int i = 0; i < SettingsTabs.Length; i++)
+            {
+                int index = i;
+                _settingsTabs[i] = CreateUiSecondaryButton(tabs, SettingsTabs[i], () => SelectSettingsTab(index));
+                var page = BuildRect(body, "Page" + i, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+                var rows = page.gameObject.AddComponent<VerticalLayoutGroup>();
+                rows.spacing = UiTheme.SpaceMedium;
+                rows.childControlWidth = rows.childControlHeight = true;
+                rows.childForceExpandWidth = true;
+                rows.childForceExpandHeight = false;
+                _settingsPages[i] = page;
+                page.gameObject.SetActive(false);
+            }
 
-            AddSettingsLabel(font, "Đồ họa");
-            Transform graphicsRow = AddSettingsRow();
+            var controls = _settingsPages[0];
+            BuildCameraSlider(controls, "TurnSensitivity", UiText.CameraLookSensitivity, MinCameraSensitivity, MaxCameraSensitivity,
+                _cameraSensitivity, value => _cameraSensitivity = value);
+            BuildCameraSlider(controls, "PanSensitivity", UiText.CameraPanSensitivity, MinCameraPan, MaxCameraPan,
+                _cameraPanSensitivity, value => _cameraPanSensitivity = value);
+            BuildCameraSlider(controls, "HeightSensitivity", UiText.CameraHeightSensitivity, MinCameraHeight, MaxCameraHeight,
+                _cameraHeightSensitivity, value => _cameraHeightSensitivity = value);
+
+            var graphics = _settingsPages[1];
+            AddSettingsLabel(graphics, UiText.GraphicsQuality);
+            var graphicsRow = AddSettingsRow(graphics, "GraphicsQuality");
             for (int i = 0; i < GraphicsLabels.Length; i++)
             {
                 int level = i;
-                Button button = CreateHudButton(graphicsRow, font, GraphicsLabels[i], "Graphics_" + i);
-                button.onClick.AddListener(() => SetGraphicsLevel(level));
-                _graphicsButtons[i] = button.image;
+                _graphicsButtons[i] = CreateUiSecondaryButton(graphicsRow, GraphicsLabels[i], () => SetGraphicsLevel(level));
             }
 
-            AddSettingsLabel(font, "Tốc độ khung hình (FPS) · cao hơn thì mượt hơn nhưng nóng máy và tốn pin hơn");
-            Transform fpsRow = AddSettingsRow();
+            AddSettingsLabel(graphics, UiText.SettingsFpsHint);
+            var fpsRow = AddSettingsRow(graphics, "FrameRates");
             for (int i = 0; i < FrameRates.Length; i++)
             {
                 int fps = FrameRates[i];
-                Button button = CreateHudButton(fpsRow, font, fps + " FPS", "Fps_" + fps);
-                button.onClick.AddListener(() => SetFrameRate(fps));
-                _frameRateButtons[i] = button.image;
+                _frameRateButtons[i] = CreateUiSecondaryButton(fpsRow, UiText.SettingsFps(fps), () => SetFrameRate(fps));
             }
 
-            _fpsCounterButton = CreateHudButton(_settingsPanel.transform, font, "", "FpsCounter");
-            KeepTall(_fpsCounterButton.transform);
-            _fpsCounterButton.onClick.AddListener(() => SetFpsCounter(_fpsText == null || !_fpsText.gameObject.activeSelf));
+            var environment = AddSettingsRow(graphics, "DisplayToggles");
+            _fpsCounterButton = CreateUiSecondaryButton(environment, "", () => SetFpsCounter(_fpsText == null || !_fpsText.gameObject.activeSelf));
+            _weatherButton = CreateUiSecondaryButton(environment, "", ToggleWeather);
+            _nightParkingButton = CreateUiSecondaryButton(environment, "", ToggleNightParking);
 
-            BuildCameraSettingsRow(_settingsPanel.transform);
+            BuildAudioSettings(_settingsPages[2]);
 
-            Transform environmentRow = AddSettingsRow();
-            _nightParkingButton = CreateHudButton(environmentRow, font, "", "NightParking");
-            Button audioSettings = CreateHudButton(environmentRow, font, UiText.AudioSettings, "SoundSettings");
-            audioSettings.onClick.AddListener(ToggleAudioSettings);
-            _nightParkingButton.onClick.AddListener(ToggleNightParking);
-            _weatherButton = CreateHudButton(environmentRow, font, "", "Weather");
-            _weatherButton.onClick.AddListener(ToggleWeather);
-            var quick = CreateHudButton(environmentRow, font, _quickBuild ? UiText.QuickBuildOn : UiText.QuickBuildOff,
-                "QuickBuild");
-            Text quickLabel = quick.GetComponentInChildren<Text>();
-            quickLabel.resizeTextForBestFit = true;
-            quickLabel.resizeTextMinSize = UiTheme.TinySize;
-            quickLabel.resizeTextMaxSize = UiTheme.BodySize;
-            quick.onClick.AddListener(() =>
+            var gameplay = _settingsPages[3];
+            var quickRow = AddSettingsRow(gameplay, "QuickBuild");
+            Text quickLabel = null;
+            Button quick = null;
+            quick = CreateUiSecondaryButton(quickRow, _quickBuild ? UiText.QuickBuildOn : UiText.QuickBuildOff, () =>
             {
                 _quickBuild = !_quickBuild;
                 quickLabel.text = _quickBuild ? UiText.QuickBuildOn : UiText.QuickBuildOff;
+                StyleUiButton(quick, _quickBuild ? UiTheme.Selected : UiTheme.Button);
                 PlayerPrefs.SetInt(QuickBuildKey, _quickBuild ? 1 : 0);
                 PlayerPrefs.Save();
             });
+            quickLabel = quick.GetComponentInChildren<Text>();
+            StyleUiButton(quick, _quickBuild ? UiTheme.Selected : UiTheme.Button);
+            BuildCrashLogRow(AddSettingsRow(gameplay, "CrashLogActions"));
 
-            BuildCrashLogRow(AddSettingsRow());
-
-            _returnToMenuButton = AddMenuButton(_settingsPanel.transform, UiText.ReturnToMenu, UiIcon.Home,
-                () => { SaveCameraSettings(); ReturnToMainMenu(); }, UiTheme.Button);
-            Button close = CreateHudButton(_settingsPanel.transform, font, UiText.Close, "CloseSettings");
-            KeepTall(close.transform);
-            close.onClick.AddListener(ToggleSettings);
-
-            void AddSettingsLabel(Font labelFont, string label)
+            var actions = AddSettingsRow(_settingsPanel.transform, "Actions");
+            Place(actions, Vector2.zero, Vector2.right, new Vector2(inset, inset), new Vector2(-inset, inset + rowHeight));
+            actions.GetComponent<HorizontalLayoutGroup>().childAlignment = TextAnchor.LowerRight;
+            _returnToMenuButton = CreateUiIconButton(actions, UiIcon.Home, UiText.ReturnToMenu,
+                () => { SaveSettings(); ReturnToMainMenu(); });
+            Button close = CreateUiPrimaryButton(actions, UiText.Close, ToggleSettings);
+            foreach (var action in new[] { _returnToMenuButton, close })
             {
-                var go = new GameObject("Label", typeof(RectTransform));
-                go.transform.SetParent(_settingsPanel.transform, false);
-                var text = go.AddComponent<Text>();
-                text.font = labelFont;
-                text.fontSize = 18;
-                text.color = UiTheme.TextSoft;
-                text.alignment = TextAnchor.LowerLeft;
-                text.text = label;
+                var size = action.GetComponent<LayoutElement>();
+                size.preferredWidth = 3.5f * UiTheme.MinTouch;
+                size.flexibleWidth = 0f;
             }
-
-            // Unity hides a Text that does not fit its rect, so rows keep enough height for the 20pt button labels.
-            void KeepTall(Transform item) => item.gameObject.AddComponent<LayoutElement>().minHeight = UiTheme.MinTouch;
-
-            Transform AddSettingsRow()
-            {
-                var row = new GameObject("Row", typeof(RectTransform));
-                row.transform.SetParent(_settingsPanel.transform, false);
-                var rowLayout = row.AddComponent<HorizontalLayoutGroup>();
-                rowLayout.spacing = 8;
-                rowLayout.childForceExpandWidth = true;
-                rowLayout.childForceExpandHeight = true;
-                KeepTall(row.transform);
-                return row.transform;
-            }
+            SelectSettingsTab(0);
         }
 
-        private void BuildCameraSettingsRow(Transform parent)
+        private void SelectSettingsTab(int index)
         {
-            RectTransform row = BuildRect(parent, "CameraSettings", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-            row.gameObject.AddComponent<LayoutElement>().minHeight = UiTheme.MinTouch + 24f;
-            var layout = row.gameObject.AddComponent<HorizontalLayoutGroup>();
-            layout.spacing = 12f;
-            layout.childControlWidth = layout.childControlHeight = true;
-            layout.childForceExpandWidth = layout.childForceExpandHeight = true;
+            if (index == _settingsTab) return;
+            if (_settingsTab >= 0)
+            {
+                if (_settingsTab == 2 && _audioSettingsDirty) SaveSettings();
+                _settingsPages[_settingsTab].gameObject.SetActive(false);
+                StyleUiButton(_settingsTabs[_settingsTab], UiTheme.Button);
+            }
+            _settingsTab = index;
+            _settingsPages[index].gameObject.SetActive(true);
+            StyleUiButton(_settingsTabs[index], UiTheme.Selected);
+        }
 
-            BuildCameraSlider(row, "TurnSensitivity", UiText.CameraLookSensitivity, MinCameraSensitivity, MaxCameraSensitivity,
-                _cameraSensitivity, value => _cameraSensitivity = value);
-            BuildCameraSlider(row, "PanSensitivity", UiText.CameraPanSensitivity, MinCameraPan, MaxCameraPan,
-                _cameraPanSensitivity, value => _cameraPanSensitivity = value);
-            BuildCameraSlider(row, "HeightSensitivity", UiText.CameraHeightSensitivity, MinCameraHeight, MaxCameraHeight,
-                _cameraHeightSensitivity, value => _cameraHeightSensitivity = value);
+        private static RectTransform AddSettingsRow(Transform parent, string name)
+        {
+            var row = BuildRect(parent, name, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            var layout = row.gameObject.AddComponent<HorizontalLayoutGroup>();
+            layout.spacing = UiTheme.SpaceMedium;
+            layout.childControlWidth = layout.childControlHeight = true;
+            layout.childForceExpandWidth = false;
+            layout.childForceExpandHeight = true;
+            var size = row.gameObject.AddComponent<LayoutElement>();
+            size.minHeight = size.preferredHeight = UiTheme.MinTouch;
+            size.flexibleHeight = 0f;
+            return row;
+        }
+
+        private static void AddSettingsLabel(Transform parent, string caption, int fontSize = UiTheme.SmallSize)
+        {
+            var label = CreateLabel(parent, UiTheme.Font, fontSize, UiTheme.TextSoft, TextAnchor.MiddleLeft);
+            label.text = caption;
+            label.raycastTarget = false;
+            label.gameObject.AddComponent<LayoutElement>().minHeight = fontSize + 2f * UiTheme.SpaceSmall;
         }
 
         private void BuildCameraSlider(Transform parent, string name, string caption, int min, int max, int current,
             Action<int> setValue)
         {
-            RectTransform column = BuildRect(parent, name, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-            Text label = BuildLabel(column, UiText.CameraSensitivityValue(caption, current), UiTheme.SmallSize,
-                new Vector2(0f, .64f), Vector2.one, Vector2.zero, Vector2.zero);
-            RectTransform control = BuildRect(column, "Slider", Vector2.zero, new Vector2(1f, .64f),
-                new Vector2(4f, 0f), new Vector2(-4f, 0f));
-            Slider slider = CreateSettingsSlider(control);
-            slider.minValue = min;
-            slider.maxValue = max;
-            slider.wholeNumbers = true;
-            slider.value = current;
+            var row = BuildRect(parent, name, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            Slider slider = CreateUiLabeledSlider(row, UiText.CameraSensitivityValue(caption, current), min, max, current,
+                null, wholeNumbers: true);
+            Text label = row.GetComponentInChildren<Text>();
             slider.onValueChanged.AddListener(value =>
             {
                 setValue((int)value);
@@ -283,14 +300,18 @@ namespace XCity
             });
         }
 
-        private void SaveCameraSettings()
+        private void SaveSettings()
         {
-            if (!_cameraSettingsDirty) return;
-            PlayerPrefs.SetInt(CameraSensitivityKey, _cameraSensitivity);
-            PlayerPrefs.SetInt(CameraPanKey, _cameraPanSensitivity);
-            PlayerPrefs.SetInt(CameraHeightKey, _cameraHeightSensitivity);
+            if (!_cameraSettingsDirty && !_audioSettingsDirty) return;
+            if (_cameraSettingsDirty)
+            {
+                PlayerPrefs.SetInt(CameraSensitivityKey, _cameraSensitivity);
+                PlayerPrefs.SetInt(CameraPanKey, _cameraPanSensitivity);
+                PlayerPrefs.SetInt(CameraHeightKey, _cameraHeightSensitivity);
+                _cameraSettingsDirty = false;
+            }
             PlayerPrefs.Save();
-            _cameraSettingsDirty = false;
+            _audioSettingsDirty = false;
         }
 
         private static Slider CreateSettingsSlider(RectTransform root)
@@ -337,8 +358,8 @@ namespace XCity
                 rect.sizeDelta = new Vector2(420f, 28f);
                 _fpsText = go.AddComponent<Text>();
                 _fpsText.font = UiTheme.Font;
-                _fpsText.fontSize = 18;
-                _fpsText.color = new Color(1f, 0.95f, 0.55f);
+                _fpsText.fontSize = UiTheme.BodySize;
+                _fpsText.color = UiTheme.Warning;
                 _fpsText.raycastTarget = false;
             }
             _fpsText.gameObject.SetActive(visible);
@@ -358,7 +379,7 @@ namespace XCity
             _fpsFrames++;
             _fpsWorst = Mathf.Max(_fpsWorst, dt);
             if (_fpsWindow < FpsSampleSeconds) return;
-            _fpsText.text = $"FPS {_fpsFrames / _fpsWindow:0} · {_fpsWindow * 1000f / _fpsFrames:0.0} ms · chậm nhất {_fpsWorst * 1000f:0} ms";
+            _fpsText.text = UiText.FpsReadout(_fpsFrames / _fpsWindow, _fpsWindow * 1000f / _fpsFrames, _fpsWorst * 1000f);
             _fpsWindow = _fpsFrames = 0;
             _fpsWorst = 0f;
         }
@@ -377,26 +398,26 @@ namespace XCity
             var active = UiTheme.Active;
             var idle = UiTheme.Button;
             for (int i = 0; i < _graphicsButtons.Length; i++)
-                if (_graphicsButtons[i] != null) _graphicsButtons[i].color = i == _graphicsLevel ? active : idle;
+                if (_graphicsButtons[i] != null) StyleUiButton(_graphicsButtons[i], i == _graphicsLevel ? active : idle);
             for (int i = 0; i < _frameRateButtons.Length; i++)
-                if (_frameRateButtons[i] != null) _frameRateButtons[i].color = FrameRates[i] == _frameRate ? active : idle;
+                if (_frameRateButtons[i] != null) StyleUiButton(_frameRateButtons[i], FrameRates[i] == _frameRate ? active : idle);
             if (_weatherButton != null)
             {
                 _weatherButton.GetComponentInChildren<Text>().text = _weatherAutomatic ? UiText.WeatherAutomatic : UiText.WeatherAlwaysSunny;
-                _weatherButton.image.color = _weatherAutomatic ? active : idle;
+                StyleUiButton(_weatherButton, _weatherAutomatic ? active : idle);
             }
             if (_nightParkingButton != null)
             {
                 _nightParkingButton.interactable = _graphicsLevel > 0;
                 _nightParkingButton.GetComponentInChildren<Text>().text = _graphicsLevel == 0 ? UiText.NightParkingLow :
                     NightParkingEnabled ? UiText.NightParkingOn : UiText.NightParkingOff;
-                _nightParkingButton.image.color = NightParkingEnabled ? active : idle;
+                StyleUiButton(_nightParkingButton, NightParkingEnabled ? active : idle);
             }
             if (_fpsCounterButton != null)
             {
                 bool on = _fpsText != null && _fpsText.gameObject.activeSelf;
-                _fpsCounterButton.GetComponentInChildren<Text>().text = on ? "Hiện FPS: Bật" : "Hiện FPS: Tắt";
-                _fpsCounterButton.image.color = on ? active : idle;
+                _fpsCounterButton.GetComponentInChildren<Text>().text = on ? UiText.SettingsFpsOn : UiText.SettingsFpsOff;
+                StyleUiButton(_fpsCounterButton, on ? active : idle);
             }
         }
     }
