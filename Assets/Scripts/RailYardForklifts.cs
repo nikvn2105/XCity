@@ -300,7 +300,7 @@ namespace XCity
         private Vector3 SlotPosition(RailYardSlot slot)
         {
             Vector3 center = CellCenter(slot.Cell);
-            center.x += slot.Layer == 0 ? -.88f : .88f;
+            center.x -= .88f;
             center.y += .32f + .56f * slot.Layer;
             return center;
         }

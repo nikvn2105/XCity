@@ -148,11 +148,11 @@ namespace XCity.Tests
             Assert.Equal(RailContainerHolder.Forklift, transfer.Holder);
             Assert.Equal(8, inTransit.RailTrainLoad(route));
             Assert.Equal((0, 8), inTransit.RailYardInventory(last));
+            var duringTrip = inTransit.CreateSnapshot();
             transfer.Cancel();
             Assert.Equal(RailContainerHolder.Train, transfer.Holder);
             Assert.True(inTransit.TryPlanRailForklift(service, 1, -1, 12, out var retry));
             Assert.Same(cancelled.Shipment, retry.Shipment);
-            var duringTrip = inTransit.CreateSnapshot();
             UnityJsonSaveTests.LikeJsonUtility(duringTrip);
             Assert.True(CitySimulation.TryRestore(duringTrip, out inTransit, deferTraffic: true));
             service = inTransit.RailRoutes.Single();

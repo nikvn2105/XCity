@@ -180,13 +180,22 @@ namespace XCity
                         shot.Target = RampPreviewFocus(ramp);
                         SelectTool(BuildTool.Pan);
                     }
-                    if (shot.Name == "rail-forklift-loading")
+                    if (shot.Name is "rail-forklift-loading" or "rail-forklift-unloading")
                     {
-                        forkliftStations = BuildRailForkliftPreview();
-                        shot.Target = StageRailForkliftPreview(forkliftStations.Origin, loading: true);
+                        try
+                        {
+                            bool loading = shot.Name == "rail-forklift-loading";
+                            if (loading) forkliftStations = BuildRailForkliftPreview();
+                            shot.Target = StageRailForkliftPreview(loading ? forkliftStations.Origin :
+                                forkliftStations.Destination, loading);
+                        }
+                        catch (InvalidOperationException error)
+                        {
+                            Debug.LogException(error);
+                            Application.Quit(1);
+                            yield break;
+                        }
                     }
-                    else if (shot.Name == "rail-forklift-unloading")
-                        shot.Target = StageRailForkliftPreview(forkliftStations.Destination, loading: false);
                     if (shot.Name == "diamond-interchange") shot.Target = BuildDiamondPreview(out diamond);
                     if (shot.Name is "elevated-highway-curve" or "elevated-highway-water")
                         shot.Target = BuildElevatedHighwayPreview(shot.Name == "elevated-highway-water", out deck);
