@@ -653,6 +653,14 @@ namespace XCity
         private void BeginGesture(Vector2 position)
         {
             if (IsPointerOverUI(position)) return;
+            Vector2Int? bridgeAnchor = null;
+            if (!_buildViewOnly && _pendingBuild != PendingBuild.None)
+            {
+                int facing = _pendingBuild == PendingBuild.Building ? _placementTurns : -1;
+                if (_pendingBuild == PendingBuild.Bridge && _bridgeStart == _bridgeEnd) bridgeAnchor = _bridgeStart;
+                CancelGesture();
+                _placementTurns = facing;
+            }
             if (!_buildViewOnly && _terrainPending) EndTerrainSelection(); // a new drag starts a new selection
             StopCameraInertia(); // a new touch catches the gliding camera
             CloseBuildPicker();
@@ -685,9 +693,9 @@ namespace XCity
             else if (UsingCurveTool) UpdateCurvePreview(position);
             else if ((_activeTool == BuildTool.Bridge || BuildingOverpass) && TryGetCell(position, out var bank))
             {
-                if (CitySimulation.IsBuildable(bank.x, bank.y))
+                if (bridgeAnchor.HasValue || CitySimulation.IsBuildable(bank.x, bank.y))
                 {
-                    _bridgeStart = bank;
+                    _bridgeStart = bridgeAnchor ?? bank;
                     UpdateBridgePreview(bank);
                 }
             }
@@ -777,16 +785,16 @@ namespace XCity
             }
             if (UsingPresetRamp)
             {
-                FinishPresetRamp(position);
-                CancelGesture();
-                RefreshHUD();
+                PreviewPresetRamp(position);
+                if (_rampAnchor.HasValue) StageBuild(PendingBuild.Ramp);
+                else CancelGesture();
                 return;
             }
             if (_activeTool == BuildTool.Diamond)
             {
-                FinishDiamond(position);
-                CancelGesture();
-                RefreshHUD();
+                PreviewDiamond(position);
+                if (_diamondAnchor.HasValue) StageBuild(PendingBuild.Diamond);
+                else CancelGesture();
                 return;
             }
             if (_farmOwner.HasValue)
@@ -844,8 +852,12 @@ namespace XCity
             if (_activeTool == BuildTool.TrafficLight)
             {
                 if (_isDragging && !_panMoved && !IsPanMovement(position) && !IsPointerOverUI(position) &&
-                    TryGetCell(position, out var signalCell)) ToggleTrafficLight(signalCell);
-                CancelGesture();
+                    TryGetCell(position, out var signalCell))
+                {
+                    _pendingBuildCell = signalCell;
+                    StageBuild(PendingBuild.Signal);
+                }
+                else CancelGesture();
                 return;
             }
 
@@ -920,71 +932,26 @@ namespace XCity
                 else if (_activeTool == BuildTool.Bridge || BuildingOverpass)
                 {
                     UpdateBridgePreview(cell);
-                    if (_bridgeStart.HasValue && (BuildingOverpass ? _overpassQuote == OverpassQuote.Ready : _bridgeQuote == BridgeQuote.Ready))
+                    if (_bridgeStart.HasValue)
                     {
-                        Vector2Int start = _bridgeStart.Value;
-                        if (BuildingAvenueOverpass ? _city.TryBuildAvenueOverpass(start.x, start.y, _bridgeEnd.x, _bridgeEnd.y) :
-                            BuildingOverpass ? _city.TryBuildOverpass(start.x, start.y, _bridgeEnd.x, _bridgeEnd.y) :
-                            _city.TryBuildBridge(start.x, start.y, _bridgeEnd.x, _bridgeEnd.y, _activeRoadType))
-                        {
-                            _cityDirty = true;
-                            _audio?.PlayBridge();
-                        }
+                        StageBuild(PendingBuild.Bridge);
+                        return;
                     }
                 }
-                else if (UsingContainerYard)
-                {
-                    bool tap = !IsPanMovement(position);
-                    CancelGesture();
-                    if (tap) PlaceContainerYard(cell);
-                    return;
-                }
-                else if (IsSinglePlacement)
+                else if (UsingContainerYard || IsSinglePlacement && !UsingDeepZoning)
                 {
                     if (!IsPanMovement(position))
                     {
-                        if (IsZoneBuildTool(_activeTool))
-                        {
-                            AddStrokeSample(cell);
-                            ApplyBuildStroke();
-                        }
-                        else if (_activeBuildingModel == BuildingModel.RailStation
-                            ? _city.TryBuildThroughRailStation(cell.x, cell.y, _activeTool == BuildTool.RailFreightStation)
-                            : _city.TrySetCell(cell.x, cell.y, StrokeType, _activeBuildingModel))
-                        {
-                            _shoreWarningUntil = 0f;
-                            _cityDirty = true;
-                            _audio?.PlayBuild();
-                        }
-                        else if (ActiveFootprint.IsMultiTile)
-                        {
-                            LotIssue issue = _city.QuoteBuildingLot(cell.x, cell.y, StrokeType, _activeBuildingModel,
-                                ActiveFootprint, out _, out _);
-                            ShowToast(UiText.BuildingLotIssue(issue), UiTheme.Warning, UiIcon.Info);
-                        }
-                        else if (CitySimulation.IsFarm(_activeBuildingModel))
-                            ShowToast(UiText.BuildingLotIssue(_city.QuoteFarmHouse(cell.x, cell.y, _activeBuildingModel)), UiTheme.Warning, UiIcon.Info);
-                        else if (IsSteepLot(cell))
-                            _slopeWarningUntil = Time.unscaledTime + ShoreWarningDuration;
-                        else if (_activeBuildingModel == BuildingModel.BusStop && _city.Money >= CitySimulation.BusStopCost)
-                            ShowToast(UiText.BusStopNeedsRoad, UiTheme.Warning, UiIcon.Info);
-                        else if (_activeBuildingModel == BuildingModel.MetroStation)
-                            ShowToast(_city.Money < CitySimulation.MetroStationCost ? UiText.MetroCannotAfford :
-                                UiText.MetroStationHint, UiTheme.Warning, UiIcon.Info);
-                        else if (_activeBuildingModel == BuildingModel.RailStation)
-                            ShowToast(_city.Money < CitySimulation.RailStationCost ? UiText.MetroCannotAfford :
-                                UiText.RailStationHint, UiTheme.Warning, UiIcon.Info);
-                        else if (BuildingCatalog.NeedsShore(_activeBuildingModel))
-                        {
-                            _shoreWarningUntil = _city.CanPlaceWaterfront(cell.x, cell.y, _activeBuildingModel)
-                                ? 0f : Time.unscaledTime + ShoreWarningDuration;
-                        }
+                        _pendingBuildCell = cell;
+                        StageBuild(UsingContainerYard ? PendingBuild.Yard :
+                            IsZoneBuildTool(_activeTool) ? PendingBuild.Stroke : PendingBuild.Building);
+                        return;
                     }
-                    RefreshHUD();
                 }
-                else if (UsingCurveTool || _activeTool == BuildTool.Road && !IsPanMovement(position))
+                else if (UsingCurveTool || (_activeTool == BuildTool.Road || IsRailBuildTool) && !IsPanMovement(position))
                 {
                     HandleRoadTap(cell);
+                    if (_pendingBuild != PendingBuild.None) return;
                 }
                 else if (IsTerraformAction(_activeTool))
                 {
@@ -994,6 +961,11 @@ namespace XCity
                 else
                 {
                     AddStrokeSample(cell);
+                    if (_activeTool != BuildTool.Bulldoze && _stroke.Count != 0)
+                    {
+                        StageStroke(continueFrom: null);
+                        return;
+                    }
                     ApplyBuildStroke();
                     ClearRoadAnchor();
                 }
@@ -1017,12 +989,13 @@ namespace XCity
 
         private void CancelGesture(bool preserveFreeRamp = false)
         {
-            if (_buildViewOnly)
+            if (_buildViewOnly || preserveFreeRamp && _pendingBuild != PendingBuild.None)
             {
                 _isDragging = false;
                 _activeFingerId = -1;
                 return;
             }
+            ClearBuildReview();
             ClearPresetRampPreview();
             if (!preserveFreeRamp) ClearFreeRampPreview();
             ClearDiamondPreview();
@@ -1035,7 +1008,7 @@ namespace XCity
             _bridgeStart = null;
             _curvePreviewEnd = null;
             _curvePreviewPath = null;
-            if (_stroke.Count == 0) return;
+            if (_stroke.Count == 0 && _lotPreviewMarkers == 0 && _avenuePreviewCount == 0) return;
             HideStreetPreview();
             _stroke.Clear();
             _strokeCells.Clear();
@@ -1457,7 +1430,7 @@ namespace XCity
             int index = _stroke.Count;
             _stroke.Add(cell);
             if (UsingWideAvenueTool) return;
-            if (ActiveFootprint.IsMultiTile)
+            if (IsSinglePlacement && !UsingDeepZoning && !UsingContainerYard && _activeBuildingModel != BuildingModel.RailStation)
             {
                 ShowBuildingLotPreview(cell);
                 return;
@@ -1471,6 +1444,7 @@ namespace XCity
         private Material QuoteStrokeMarker(Vector2Int cell)
         {
             if (IsTerraformAction(_activeTool)) return QuoteTerraformMarker(cell);
+            if (_activeTool == BuildTool.Road && !CanPreviewRoadTile(cell.x, cell.y)) return _invalidPreviewMat;
             _strokeRoadExits.TryGetValue(cell, out RoadConnections exit);
             int bridge = -1;
             bool quoted = IsZoneBuildTool(_activeTool)
@@ -1956,6 +1930,9 @@ namespace XCity
             Destroy(_vertexColorMat);
             if (_freeRampMesh != null) Destroy(_freeRampMesh);
             if (_freeRampMaterial != null) Destroy(_freeRampMaterial);
+            if (_constructionGhostMaterial != null) Destroy(_constructionGhostMaterial);
+            if (_constructionGhostMesh != null) Destroy(_constructionGhostMesh);
+            if (_unusedZonePreviewMat != null) Destroy(_unusedZonePreviewMat);
             if (_busArrowMesh != null) Destroy(_busArrowMesh);
             if (_farmDeliveryArrowMesh != null) Destroy(_farmDeliveryArrowMesh);
             if (_roadEditHighlight != null) Destroy(_roadEditHighlight);
@@ -2226,10 +2203,10 @@ namespace XCity
 
         private string GetBridgeHint()
         {
-            if (!_bridgeStart.HasValue) return "Kéo thẳng từ bờ này sang bờ kia để xây cầu";
+            if (!_bridgeStart.HasValue) return UiText.ReviewBridgeStart;
             return _bridgeQuote switch
             {
-                BridgeQuote.Ready => "Thả để xây cầu",
+                BridgeQuote.Ready => UiText.ReviewBridgeReady,
                 BridgeQuote.InsufficientFunds => "Thiếu ngân sách",
                 BridgeQuote.TooLong => $"Cầu tối đa {CitySimulation.MaxBridgeWaterTiles} ô nước",
                 BridgeQuote.SpanObstructed => "Cần một nhịp nước trống giữa hai đầu cầu",

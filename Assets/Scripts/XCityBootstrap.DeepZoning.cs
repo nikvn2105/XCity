@@ -7,6 +7,7 @@ namespace XCity
     public partial class XCityBootstrap
     {
         private readonly List<ZonedPlot> _zoneBrushPlan = new List<ZonedPlot>(PreviewPoolCapacity);
+        private Material _unusedZonePreviewMat;
 
         private readonly Dictionary<int, ResidentialBrushIssue> _residentialIssues =
             new Dictionary<int, ResidentialBrushIssue>(PreviewPoolCapacity);
@@ -35,6 +36,7 @@ namespace XCity
         {
             if (_stroke.Count == 0) return;
             HideStreetPreview();
+            _unusedZonePreviewMat ??= MakeMat(_roadPreviewMat.shader, new Color(.88f, .72f, .3f));
             Vector2Int start = _stroke[0], end = _lastStrokeSample;
             if (UsingResidentialBrush)
             {
@@ -45,10 +47,10 @@ namespace XCity
                 int index = 0;
                 foreach (ZonedPlot plot in _zoneBrushPlan)
                     MarkPlot(index++, plot.Lot, _roadPreviewMat);
-                foreach (int cell in _residentialIssues.Keys)
+                foreach (var entry in _residentialIssues)
                 {
-                    int x = cell / CitySimulation.GridSize, z = cell % CitySimulation.GridSize;
-                    Mark(index++, x, z, x, z, _invalidPreviewMat);
+                    int x = entry.Key / CitySimulation.GridSize, z = entry.Key % CitySimulation.GridSize;
+                    Mark(index++, x, z, x, z, entry.Value.Reason == LotIssue.Leftover ? _unusedZonePreviewMat : _invalidPreviewMat);
                 }
                 _lotPreviewMarkers = index;
             }
@@ -58,13 +60,24 @@ namespace XCity
                 _strokeOverBudget = _strokeCost > _city.Money;
                 _lotIssue = _zoneBrushPlan.Count == 0 ? LotIssue.Road : LotIssue.None;
                 Material material = _strokeOverBudget || _lotIssue != LotIssue.None ? _invalidPreviewMat : _roadPreviewMat;
-                if (_zoneBrushPlan.Count == 0)
-                    Mark(0, Mathf.Min(start.x, end.x), Mathf.Min(start.y, end.y),
-                        Mathf.Max(start.x, end.x), Mathf.Max(start.y, end.y), material);
-                else
-                    for (int i = 0; i < _zoneBrushPlan.Count; i++)
-                        MarkPlot(i, _zoneBrushPlan[i].Lot, material);
-                _lotPreviewMarkers = Mathf.Max(1, _zoneBrushPlan.Count);
+                _strokeCells.Clear();
+                int index = 0;
+                foreach (ZonedPlot plot in _zoneBrushPlan)
+                {
+                    MarkPlot(index++, plot.Lot, material);
+                    for (int x = plot.Lot.MinX; x <= plot.Lot.MaxX; x++)
+                    for (int z = plot.Lot.MinZ; z <= plot.Lot.MaxZ; z++)
+                        _strokeCells.Add(new Vector2Int(x, z));
+                }
+                for (int x = Mathf.Min(start.x, end.x); x <= Mathf.Max(start.x, end.x); x++)
+                for (int z = Mathf.Min(start.y, end.y); z <= Mathf.Max(start.y, end.y); z++)
+                {
+                    if (_strokeCells.Contains(new Vector2Int(x, z))) continue;
+                    bool leftover = _zoneBrushPlan.Count != 0 && _city.GetCell(x, z).Type == CellType.Empty &&
+                        CitySimulation.IsBuildable(x, z, StrokeType);
+                    Mark(index++, x, z, x, z, leftover ? _unusedZonePreviewMat : _invalidPreviewMat);
+                }
+                _lotPreviewMarkers = index;
             }
 
             void MarkPlot(int index, BuildingLot lot, Material material) =>

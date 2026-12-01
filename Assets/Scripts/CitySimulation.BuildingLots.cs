@@ -78,7 +78,7 @@ namespace XCity
         }
 
         internal LotIssue QuoteBuildingLot(int x, int z, CellType type, BuildingModel model,
-            BuildingFootprint size, out BuildingLot lot, out int cost, Density density = Density.Low)
+            BuildingFootprint size, out BuildingLot lot, out int cost, Density density = Density.Low, int facing = -1)
         {
             var option = BuildingCatalog.Get(model);
             bool zoned = model == BuildingModel.Default && IsZoneBuildingType(type);
@@ -112,6 +112,16 @@ namespace XCity
             }
 
             LotIssue issue = CheckLotGround(lot, true);
+            if ((uint)facing < BuildingFronts.Length)
+            {
+                var chosen = new BuildingLot(x, z, size, facing);
+                if (CheckLotGround(chosen, true) == LotIssue.None &&
+                    FirstLotRoad(chosen, BuildingFronts[facing], vehicleRoad: vehicleRoad) >= 0)
+                {
+                    lot = chosen;
+                    return Money < cost ? LotIssue.Funds : LotIssue.None;
+                }
+            }
             if (issue == LotIssue.None && adjacentFacing >= 0 &&
                 FirstLotRoad(lot, faceFrontage ? BuildingFronts[adjacentFacing] : RoadConnections.All, vehicleRoad: vehicleRoad) >= 0)
                 return Money < cost ? LotIssue.Funds : LotIssue.None;
@@ -236,9 +246,9 @@ namespace XCity
         }
 
         private bool TryBuildLot(int x, int z, CellType type, BuildingModel model, BuildingFootprint size,
-            List<(int X, int Z, CityCell Cell)> changed, byte style = 0, Density density = Density.Low)
+            List<(int X, int Z, CityCell Cell)> changed, byte style = 0, Density density = Density.Low, int facing = -1)
         {
-            if (QuoteBuildingLot(x, z, type, model, size, out var lot, out int cost, density) != LotIssue.None) return false;
+            if (QuoteBuildingLot(x, z, type, model, size, out var lot, out int cost, density, facing) != LotIssue.None) return false;
             var option = BuildingCatalog.Get(model);
             CityCell cell = model == BuildingModel.Default ? ZoneLotModel(type, density) : MakeBuildingCell(type, model, option.Height);
             cell.Style = style;
