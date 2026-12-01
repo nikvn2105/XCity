@@ -65,16 +65,18 @@ namespace XCity
     {
         internal readonly int Road;
         internal readonly int UnitsPerCar;
+        internal readonly long Tick;
         internal readonly RoadConnections Directions;
         private readonly TrafficDirectionFlow[] _flows = new TrafficDirectionFlow[4];
         private readonly Dictionary<(int Heading, bool Truck, int Origin, int Destination), TrafficFlowPair> _pairs =
             new Dictionary<(int, bool, int, int), TrafficFlowPair>();
 
-        internal TrafficFlowSnapshot(int road, RoadConnections directions, int scale)
+        internal TrafficFlowSnapshot(int road, RoadConnections directions, int scale, long tick = 0)
         {
             Road = road;
             Directions = directions;
             UnitsPerCar = scale;
+            Tick = tick;
             for (int i = 0; i < _flows.Length; i++) _flows[i] = new TrafficDirectionFlow();
         }
 
@@ -167,7 +169,8 @@ namespace XCity
 
     public sealed partial class CitySimulation
     {
-        private int _inspectedTrafficRoad = -1;
+        private int _inspectedTrafficRoad = -1, _inspectionWorkRoad = -1;
+        private TrafficFlowSnapshot _publishedTrafficInspection;
 
         internal void InspectTrafficRoad(int road) => _inspectedTrafficRoad = road;
 
@@ -200,9 +203,9 @@ namespace XCity
             snapshot = null;
             if ((uint)road >= GridSize * GridSize || _cells[road / GridSize, road % GridSize].Type != CellType.Road)
                 return TrafficInspectionStatus.Unavailable;
-            if (_trafficDirty || _trafficResult?.Inspection?.Road != road)
+            if (_trafficDirty || _publishedTrafficInspection?.Road != road)
                 return _inspectedTrafficRoad == road ? TrafficInspectionStatus.Updating : TrafficInspectionStatus.Unavailable;
-            snapshot = _trafficResult.Inspection;
+            snapshot = _publishedTrafficInspection;
             return TrafficInspectionStatus.Ready;
         }
 

@@ -176,23 +176,7 @@ namespace XCity
             }
 
             route.Value.CopyRoadsTo(_farmDeliveryRoads);
-            _farmDeliveryLine.positionCount = _farmDeliveryRoads.Count;
-            _farmDeliveryArrowBuilder.Clear();
-            Vector3 previous = RoutePoint(_farmDeliveryRoads[0]);
-            _farmDeliveryLine.SetPosition(0, previous);
-            for (int i = 1; i < _farmDeliveryRoads.Count; i++)
-            {
-                Vector3 point = RoutePoint(_farmDeliveryRoads[i]);
-                _farmDeliveryLine.SetPosition(i, point);
-                if (i % 4 == 1)
-                {
-                    Vector3 side = Vector3.Cross(Vector3.up, point - previous).normalized * .74f;
-                    Vector3 tail = Vector3.Lerp(previous, point, .30f) + Vector3.up * .25f;
-                    Vector3 tip = Vector3.Lerp(previous, point, .75f) + Vector3.up * .25f;
-                    _farmDeliveryArrowBuilder.AddTriangle(tail - side, tip, tail + side, Vector3.up, UiTheme.Gold);
-                }
-                previous = point;
-            }
+            DrawInspectorRoute(_farmDeliveryLine, _farmDeliveryRoads, _farmDeliveryArrowBuilder);
             _farmDeliveryArrowBuilder.ApplyTo(_farmDeliveryArrowMesh);
             _farmDeliveryArrows.enabled = _farmDeliveryLine.enabled = true;
         }
