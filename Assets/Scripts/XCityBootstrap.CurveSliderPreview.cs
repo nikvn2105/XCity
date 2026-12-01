@@ -37,10 +37,10 @@ namespace XCity
                     _city.GetCell(start.x, start.y).Type == CellType.Empty, "two taps did not stage the curve");
                 RoadSegment straight = RoadCurve(start, end);
                 CheckReview(straight.At(.5f).Z == straight.az, "center of slider was not straight");
-                _roadBendSlider.value = -5f;
+                _roadBendSlider.value = 5f;
                 CheckReview(RoadCurve(start, end).At(.5f).Z < straight.az && _confirmBuild.interactable,
-                    "negative slider did not curve to the other side");
-                _roadBendSlider.value = 10f;
+                    "positive slider did not curve to the right");
+                _roadBendSlider.value = -10f;
                 curve = RoadCurve(start, end);
                 CheckReview(curve.At(.5f).Z > straight.az && (curve.ax, curve.az, curve.bx, curve.bz) ==
                     (straight.ax, straight.az, straight.bx, straight.bz) && _confirmBuild.interactable &&
@@ -69,7 +69,7 @@ namespace XCity
                 money = _city.Money;
                 Tap(start);
                 Tap(end);
-                _roadBendSlider.value = 10f;
+                _roadBendSlider.value = -10f;
                 CheckReview(!_confirmBuild.interactable && _blockedRoadTiles.Count == 1 &&
                     _blockedRoadTiles.Contains(CitySimulation.CellIndex(blocker.x, blocker.y)), "obstruction did not isolate its tile");
                 CheckReview(_city.Money == money && _city.SegmentAt(end.x, end.y) == 0, "preview altered the city");

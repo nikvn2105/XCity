@@ -30,8 +30,9 @@ namespace XCity
             float dx = endX - x, dz = endZ - z;
             float length = (float)Math.Sqrt(dx * dx + dz * dz);
             float offset = length > 0f ? bend / length : 0f;
+            // Positive is to the right when looking from the start towards the end.
             return new RoadSegment(x + .5f, z + .5f,
-                (x + endX + 1f) * .5f - dz * offset, (z + endZ + 1f) * .5f + dx * offset,
+                (x + endX + 1f) * .5f + dz * offset, (z + endZ + 1f) * .5f - dx * offset,
                 endX + .5f, endZ + .5f, type) { wideAvenue = type == RoadType.Avenue };
         }
 

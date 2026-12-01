@@ -14,7 +14,7 @@ namespace XCity.Tests
         public void SliderMatchesTheEquivalentThreeTapCurve(int bend)
         {
             var slider = RoadSegment.FromBend(160, 170, 180, 170, RoadType.Street, bend);
-            var threeTaps = new RoadSegment(160.5f, 170.5f, 170.5f, 170.5f + bend, 180.5f, 170.5f, RoadType.Street);
+            var threeTaps = new RoadSegment(160.5f, 170.5f, 170.5f, 170.5f - bend, 180.5f, 170.5f, RoadType.Street);
             Assert.Equal((threeTaps.ax, threeTaps.az, threeTaps.bx, threeTaps.bz), (slider.ax, slider.az, slider.bx, slider.bz));
             Assert.Equal(CitySimulation.RasterizeSegment(threeTaps), CitySimulation.RasterizeSegment(slider));
         }
@@ -65,7 +65,7 @@ namespace XCity.Tests
             Assert.Equal(38, straightFootprint.Count);
             Assert.All(straightFootprint, cell => Assert.InRange(cell.Z, z + 3, z + 4));
 
-            var curve = RoadSegment.FromBend(x + 2, z + 3, x + 20, z + 3, RoadType.Avenue, 8f);
+            var curve = RoadSegment.FromBend(x + 2, z + 3, x + 20, z + 3, RoadType.Avenue, -8f);
             var footprint = CitySimulation.SegmentFootprint(curve);
             Assert.Contains(footprint, tile => tile.Z >= z + 8);
             Assert.DoesNotContain(footprint, tile => tile == (x + 11, z + 3));
@@ -100,7 +100,7 @@ namespace XCity.Tests
         {
             WorldTerrain.Use(MapSpec.Classic);
             var (x, z) = NetworkTests.FindLand(196, 17, 8);
-            var curve = RoadSegment.FromBend(x + 1, z + 2, x + 15, z + 2, RoadType.Boulevard, 6f);
+            var curve = RoadSegment.FromBend(x + 1, z + 2, x + 15, z + 2, RoadType.Boulevard, -6f);
             var cells = CitySimulation.RasterizeSegment(curve);
             var city = new CitySimulation();
             Assert.True(city.TryBuildRoad(cells, RoadType.Street));
@@ -119,7 +119,7 @@ namespace XCity.Tests
         {
             WorldTerrain.Use(MapSpec.Classic);
             var (x, z) = NetworkTests.FindLand(196, 26, 14);
-            var curve = RoadSegment.FromBend(x + 3, z + 3, x + 22, z + 3, RoadType.Highway, 7f);
+            var curve = RoadSegment.FromBend(x + 3, z + 3, x + 22, z + 3, RoadType.Highway, -7f);
             var city = new CitySimulation { Sandbox = true };
             var blocked = new HashSet<int>();
             Assert.True(city.QuoteHighway(curve, out var original, out _, blocked, out _));
