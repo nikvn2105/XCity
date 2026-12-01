@@ -428,6 +428,32 @@ namespace XCity
 
         // Budget panel.
         public const string Budget = "Ngân sách";
+        internal const string GrowthDemandTitle = "Nhu cầu phát triển";
+        internal const string GrowthNoFactors = "Nhu cầu đang cân bằng";
+        internal static string GrowthSectorName(GrowthSector sector) => sector switch
+        {
+            GrowthSector.Housing => "Nhà ở",
+            GrowthSector.Retail => "Thương mại",
+            GrowthSector.Industry => "Công nghiệp",
+            _ => "Văn phòng"
+        };
+        internal static string GrowthFactorText(GrowthFactor factor) => factor.Reason switch
+        {
+            GrowthReason.JobsAvailable => "Còn việc làm cho dân chuyển đến",
+            GrowthReason.JobsScarce => "Thiếu việc làm cho cư dân",
+            GrowthReason.ReadyHomes => "Còn nhà trống đủ hạ tầng",
+            GrowthReason.Tax => factor.Points > 0 ? "Thuế thấp hỗ trợ phát triển" : "Thuế cao làm giảm nhu cầu",
+            GrowthReason.RetailGap => factor.Points > 0 ? "Còn dư địa cho cửa hàng" : "Đã có nhiều cửa hàng",
+            GrowthReason.Customers => factor.Points > 0 ? "Dân cư tạo thêm sức mua" : "Sức mua dân cư còn thấp",
+            GrowthReason.GoodsShortage => "Nhiều cửa hàng thiếu hàng giao",
+            GrowthReason.IndustryGap => factor.Points > 0 ? "Còn dư địa cho công nghiệp" : "Khu sản xuất đã nhiều so với lực lượng lao động",
+            GrowthReason.FreightBlocked => "Cơ sở sản xuất khó giao hàng",
+            GrowthReason.IndustrialStaff => "Nhà máy còn vị trí chưa lấp",
+            GrowthReason.LocalSuppliers => "Cửa hàng cần thêm nguồn cung nội vùng",
+            GrowthReason.Graduates => factor.Points > 0 ? "Có lao động đại học cho văn phòng mới" : "Thiếu lao động đại học còn rảnh",
+            GrowthReason.OfficeStaff => "Văn phòng hiện tại còn thiếu nhân sự phù hợp",
+            _ => ""
+        };
         public const string TakeLoan = "Vay vốn";
         public const string Policies = "Chính sách";
         public const string CityWidePolicies = "Toàn thành phố";

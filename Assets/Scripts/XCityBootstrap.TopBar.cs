@@ -60,7 +60,13 @@ namespace XCity
             CreateDivider(stats);
             var rci = new GameObject("RCIBars", typeof(RectTransform));
             rci.transform.SetParent(stats, false);
-            rci.AddComponent<LayoutElement>().preferredWidth = 46f;
+            rci.AddComponent<LayoutElement>().preferredWidth = 76f;
+            var demandClick = rci.AddComponent<Image>();
+            demandClick.color = Color.clear;
+            var demandButton = rci.AddComponent<Button>();
+            demandButton.targetGraphic = demandClick;
+            demandButton.onClick.AddListener(ToggleGrowthOutlook);
+            UiAudio.Wire(demandButton);
             var rciRow = rci.AddComponent<HorizontalLayoutGroup>();
             rciRow.spacing = 5;
             rciRow.padding = new RectOffset(0, 0, 6, 6);
@@ -68,6 +74,7 @@ namespace XCity
             _rciResFill = CreateDemandBar(rci.transform, font, "R", UiTheme.Residential);
             _rciComFill = CreateDemandBar(rci.transform, font, "C", UiTheme.Commercial);
             _rciIndFill = CreateDemandBar(rci.transform, font, "I", UiTheme.Industrial);
+            _rciOfficeFill = CreateDemandBar(rci.transform, font, "O", UiTheme.Sky);
 
             // Clock and speed.
             Transform clock = CreateTopPanel(bar, "Clock", 12);

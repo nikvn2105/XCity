@@ -338,6 +338,7 @@ namespace XCity
         public CityDaySample[] cityHistory;
         public HomeEducationData[] homeEducation;
         public DistrictHistoryData[] districtHistory;
+        public GrowthPressure[] growthPressure;
         public int[] budgetOperatingSamples;
         public long budgetCapitalSpending;
         public long budgetBorrowed;
@@ -391,7 +392,7 @@ namespace XCity
         internal const int CivicServiceTierSchemaVersion = 46;
         // Version 61 was used by an unpublished residential-health branch.
         internal const int BudgetLedgerSchemaVersion = PopulationSchemaVersion + 2;
-        internal const int CurrentSchemaVersion = BudgetLedgerSchemaVersion;
+        internal const int CurrentSchemaVersion = GrowthDemandSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -470,7 +471,7 @@ namespace XCity
         {
             Roads = new RoadGraph(GridSize, AvenueTwin);
             _randomState = seed == 0 ? 1u : seed;
-            UpdateDemand(0, 0, 0);
+            UpdateDemand(0, default, 0);
         }
 
         // Sandbox: money never runs out and every building is unlocked (for testing). Saved with the city.
@@ -1038,7 +1039,7 @@ namespace XCity
             int parkingCommercialBase = 0, parkingIncentiveBase = 0;
             bool policiesOn = AnyPolicy();
             int jobs = 0;
-            int commercialJobs = 0;
+            var business = new GrowthBusiness();
             long happiness = 0;
             if (captureStatistics) Array.Clear(_dailyDistricts, 0, _dailyDistricts.Length);
             foreach (int index in _occupied)
@@ -1162,7 +1163,7 @@ namespace XCity
                     int cellJobs = ServiceCatalog.Jobs(cell);
                     jobs += cellJobs;
                     if (captureStatistics) totals.Jobs += cellJobs;
-                    if (cell.Type == CellType.Commercial) commercialJobs += cellJobs;
+                    CountGrowthBusiness(ref business, x, z, cell, cellJobs);
                 }
                 if (operating)
                 {
@@ -1200,8 +1201,7 @@ namespace XCity
 
             Population = population;
             _peakPopulation = Math.Max(_peakPopulation, Population);
-            UpdateDemand(jobs, commercialJobs, happiness);
-            if (_officeWorkerSurplus == 0) OfficeDemand = 0;
+            UpdateDemand(jobs, business, happiness, sample: true);
             budget.ResidentialTax = residentialBase * EffectiveTaxRate(TaxZone.Residential) / (2 * DefaultTaxRate);
             int commercialRate = EffectiveTaxRate(TaxZone.Commercial), incentiveRate = IncentiveTaxRate(TaxZone.Commercial);
             budget.CommercialTax = (int)(((long)commercialBase * commercialRate * 100 +
@@ -1302,6 +1302,7 @@ namespace XCity
             WritePolicies(snapshot);
             WriteStatistics(snapshot);
             WriteBudgetLedger(snapshot);
+            WriteGrowthDemand(snapshot);
             WriteHousing(snapshot);
             WriteHomeEducation(snapshot);
             WriteCustomParks(snapshot);
@@ -1438,7 +1439,7 @@ namespace XCity
                 if (!restored.RestoreTrafficLights(snapshot)) return false;
                 if (!restored.RestoreRoadEdits(snapshot) || !restored.RestoreDistricts(snapshot) ||
                     !restored.RestorePolicies(snapshot) || !restored.RestoreStatistics(snapshot) ||
-                    !restored.RestoreBudgetLedger(snapshot) ||
+                    !restored.RestoreBudgetLedger(snapshot) || !restored.RestoreGrowthDemand(snapshot) ||
                     !restored.RestoreHomeEducation(snapshot) || !restored.RestoreHousing(snapshot)) return false;
                 restored._peakPopulation = Math.Max(snapshot.peakPopulation, restored.Population);
                 restored.RecalculateEconomy();

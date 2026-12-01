@@ -68,11 +68,11 @@ namespace XCity.Tests
             // and per-road load. In 5c, truck trips change per-road load and rerouting. The two undo
             // steps still reproduce the previous states exactly. 6d changes school enrollment, the
             // work-age population and happiness in the absence of schools or healthcare.
-            // The budget rebalance changes the cash component only after the first tick.
+            // The budget rebalance changes cash after the first tick; growth adds freight and staffing to demand.
             Assert.Equal(new[]
             {
-                0xF6815806C6DB9FD0UL, 0x62CC8B31232452EDUL, 0xD6AFE0012C106EF5UL,
-                0x62CC8B31232452EDUL, 0xF6815806C6DB9FD0UL, 0x27784A48410F3B53UL
+                0x6923382AE3B36A46UL, 0x7ABA4A453F4F4727UL, 0xD956BE8F47835F9FUL,
+                0x7ABA4A453F4F4727UL, 0x6923382AE3B36A46UL, 0xB830482409069E29UL
             }, states);
         }
 
@@ -141,13 +141,14 @@ namespace XCity.Tests
             // applies qualification shortages to business tax. The route hash and random states stay the same.
             // The budget rebalance raises administration for this fixture by 346,780 per tick.
             // Five ticks are still before the first midnight after the clock change to 800 ticks/day.
+            // Demand scores change with the growth model; cash, routes and RNG stay at the budget reference.
             var expected = new (ulong Fingerprint, int Money, long RandomState)[]
             {
-                (0xA00B2142293AB54FUL, 153849, 2647435461),
-                (0xE513FE2C91EC13DBUL, -692202, 307599695),
-                (0xE513FE2C91EC13DBUL, -1538253, 2398689233),
-                (0xE513FE2C91EC13DBUL, -2384304, 745495504),
-                (0xE513FE2C91EC13DBUL, -3230355, 632435482)
+                (0xDBED245A722C7475UL, 153849, 2647435461),
+                (0x7A1EF9A92E0FB939UL, -692202, 307599695),
+                (0x7A1EF9A92E0FB939UL, -1538253, 2398689233),
+                (0x7A1EF9A92E0FB939UL, -2384304, 745495504),
+                (0x7A1EF9A92E0FB939UL, -3230355, 632435482)
             };
             var actual = new List<(ulong Fingerprint, int Money, long RandomState)>();
             foreach (var state in expected)

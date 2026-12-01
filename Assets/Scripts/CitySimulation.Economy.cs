@@ -246,7 +246,8 @@ namespace XCity
             RefreshCoverage();
             RefreshTraffic();
             RefreshQualifiedJobs();
-            int jobs = 0, commercialJobs = 0;
+            int jobs = 0;
+            var business = new GrowthBusiness();
             long happiness = 0;
             foreach (int index in _orderedConsumers)
             {
@@ -255,38 +256,22 @@ namespace XCity
                 CityCell cell = _cells[x, z];
                 int cellJobs = OperatingJobs(x, z, cell);
                 jobs += cellJobs;
-                if (cell.Type == CellType.Commercial) commercialJobs += cellJobs;
+                CountGrowthBusiness(ref business, x, z, cell, cellJobs);
                 if (cell.Type == CellType.Residential)
                 {
                     int local = GetHappiness(x, z);
                     happiness += (long)local * OccupiedResidents(cell);
                 }
             }
-            UpdateDemand(jobs, commercialJobs, happiness);
+            UpdateDemand(jobs, business, happiness);
         }
 
-        private void UpdateDemand(int jobs, int commercialJobs, long happinessByResident)
+        private void UpdateDemand(int jobs, GrowthBusiness business, long happinessByResident, bool sample = false)
         {
-            int population = Population;
-            int workers = Workers;
             Jobs = jobs;
             UpdateEmploymentPercent();
-            AverageHappiness = population == 0 ? 0 : (int)(happinessByResident / population);
-            int industrialJobs = jobs - commercialJobs;
-            // Homes want jobs; workers want slightly more jobs than exist, split between shops and industry.
-            // The small surplus keeps a balanced city growing instead of settling where every demand is zero.
-            _residentialMarketDemand = Clamp(10 + (jobs - workers) * 100 / Math.Max(40, workers) + TaxDemandShift(TaxZone.Residential));
-            int vacancyPressure = Math.Min(30, _readyHousingForDemand / Math.Max(4, population / 40));
-            ResidentialDemand = Clamp(_residentialMarketDemand - vacancyPressure);
-            int wantedJobs = workers * 110 / 100 + 20;
-            int wantedCommercial = wantedJobs * 35 / 100;
-            int wantedIndustrial = wantedJobs - wantedCommercial;
-            CommercialDemand = Clamp((wantedCommercial - commercialJobs) * 100 / Math.Max(20, wantedCommercial) +
-                TaxDemandShift(TaxZone.Commercial));
-            IndustrialDemand = Clamp((wantedIndustrial - industrialJobs) * 100 / Math.Max(20, wantedIndustrial) +
-                TaxDemandShift(TaxZone.Industrial));
-
-            static int Clamp(int value) => Math.Max(-100, Math.Min(100, value));
+            AverageHappiness = Population == 0 ? 0 : (int)(happinessByResident / Population);
+            RefreshGrowthDemand(jobs, business, sample);
         }
 
         private void RefreshCoverage()
