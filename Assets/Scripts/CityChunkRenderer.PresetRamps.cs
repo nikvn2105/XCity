@@ -5,6 +5,21 @@ namespace XCity
 {
     internal sealed partial class CityChunkRenderer
     {
+        private RoadConnections PresetRampMouth(int x, int z)
+        {
+            var ramp = _city.PresetRampAt(x, z);
+            if (ramp == null) return RoadConnections.None;
+            int road = ramp.Saved.road;
+            return ramp.Heading switch
+            {
+                0 when z == road % CitySimulation.GridSize => RoadConnections.South,
+                1 when z == road % CitySimulation.GridSize => RoadConnections.North,
+                2 when x == road / CitySimulation.GridSize => RoadConnections.East,
+                3 when x == road / CitySimulation.GridSize => RoadConnections.West,
+                _ => RoadConnections.None
+            };
+        }
+
         private void AddPresetRamp(MeshBuilder mesh, int x, int z, Vector3 center, bool near)
         {
             var ramp = _city.PresetRampAt(x, z);

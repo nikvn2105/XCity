@@ -129,7 +129,7 @@ namespace XCity
                 ("elevated-highway-water", Vector3.zero, 106f, 39f, 14f),
                 ("diamond-interchange", Vector3.zero, 77f, 59f, 24f),
                 ("preset-ground-ramp", Vector3.zero, 60f, 58f, 24f),
-                ("preset-elevated-ramp", Vector3.zero, 104f, 42f, 330f)
+                ("preset-elevated-ramp", Vector3.zero, 94f, 25f, 330f)
             };
 
             const int width = 1280;

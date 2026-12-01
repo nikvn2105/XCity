@@ -1339,6 +1339,7 @@ namespace XCity
         {
             CityCell cell = _city.GetCell(x, z);
             RoadConnections links = _city.Roads.SurfaceConnections(x, z);
+            RoadConnections rampMouth = PresetRampMouth(x, z);
             float half = _cellSize * 0.5f;
             float lane = RoadHalfWidth(cell.RoadType);
             float shoulder = (half + lane) * 0.5f;
@@ -1373,11 +1374,14 @@ namespace XCity
                 mesh.SetFrame(center, turn);
                 bool connected = (links & Directions[turn]) != 0;
                 bool rightConnected = (links & Directions[(turn + 1) % 4]) != 0;
+                bool opensAtRamp = Directions[turn] == rampMouth;
+                bool opensRightAtRamp = Directions[(turn + 1) % 4] == rampMouth;
+                bool opensLeftAtRamp = Directions[(turn + 3) % 4] == rampMouth;
                 bool medianCorner = (Directions[turn] == twin && rightConnected) ||
                     (Directions[(turn + 1) % 4] == twin && connected);
                 if (bay == RoadConnections.None)
                 {
-                    if (medianCorner) SurfaceRect(lane, lane, half, half, RoadY, roadColor);
+                    if (medianCorner || opensAtRamp || opensRightAtRamp) SurfaceRect(lane, lane, half, half, RoadY, roadColor);
                     else SurfaceRect(lane, lane, half, half, CurbY, sidewalk);
                 }
 
@@ -1386,9 +1390,9 @@ namespace XCity
                     if (bay == RoadConnections.None)
                     {
                         SurfaceRect(-lane, lane, lane, half, RoadY, roadColor);
-                        if (Directions[turn] != twin && Directions[(turn + 1) % 4] != twin)
+                        if (!opensRightAtRamp && Directions[turn] != twin && Directions[(turn + 1) % 4] != twin)
                             CurbFace(lane, lane, lane, half, Vector3.left);
-                        if (Directions[turn] != twin && Directions[(turn + 3) % 4] != twin)
+                        if (!opensLeftAtRamp && Directions[turn] != twin && Directions[(turn + 3) % 4] != twin)
                             CurbFace(-lane, half, -lane, lane, Vector3.right);
                     }
 
@@ -1407,12 +1411,16 @@ namespace XCity
                 }
                 else if (bay == RoadConnections.None)
                 {
-                    SurfaceRect(-lane, lane, lane, half, CurbY, sidewalk);
-                    CurbFace(-lane, lane, lane, lane, Vector3.back);
+                    if (opensAtRamp) SurfaceRect(-lane, lane, lane, half, RoadY, roadColor);
+                    else
+                    {
+                        SurfaceRect(-lane, lane, lane, half, CurbY, sidewalk);
+                        CurbFace(-lane, lane, lane, lane, Vector3.back);
+                    }
                 }
 
                 // At the inner corner of a bend the two curb faces meet without covering the road.
-                if (degree == 2 && connected && rightConnected)
+                if (degree == 2 && connected && rightConnected && !opensAtRamp && !opensRightAtRamp)
                     SurfaceRect(lane + 0.12f, lane + 0.12f, half - 0.12f, half - 0.12f,
                         CurbY + 0.003f, Curb);
             }
