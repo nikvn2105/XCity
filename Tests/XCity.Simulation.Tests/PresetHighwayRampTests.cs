@@ -111,6 +111,116 @@ namespace XCity.Tests
             Assert.Equal(CellType.Rail, city.GetCell(rx, rz).Type);
         }
 
+        [Theory]
+        [InlineData(0, false, 16, 34)]
+        [InlineData(0, true, -16, -34)]
+        [InlineData(3, false, 22, 43)]
+        public void FreeRampJoinsAnSLaneAndAcceptsVehicleTravel(int level, bool entrance, int bend, int reach)
+        {
+            var city = MakeFixture(level, out int x, out int z);
+            int gx = x + bend, gz = z - 3, tx = x + reach, tz = z - 6;
+            Assert.Equal(RampQuote.Ready, city.QuoteFreeRamp(x, z, level > 0, entrance, gx, gz, tx, tz,
+                out var plan, out int cost));
+            Assert.True(cost > 0);
+            Assert.True(city.TryBuildFreeRamp(x, z, level > 0, entrance, gx, gz, tx, tz));
+            var ramp = Assert.Single(city.HighwayRamps).Value;
+            Assert.Equal(CitySimulation.CellIndex(gx, gz) + 1, ramp.Saved.guidePlusOne);
+            Assert.Equal(CitySimulation.CellIndex(tx, tz), ramp.Saved.road);
+            Assert.Equal(1, ramp.Heading);
+            Assert.Equal(0f, GradeAt(0f));
+            Assert.Equal(0f, GradeAt(ramp.Length));
+            Assert.All(Enumerable.Range(0, 101), i =>
+                Assert.InRange(Math.Abs(GradeAt(ramp.Length * i / 100f)), 0f, HighwayRamp.MaximumGrade + .001f));
+            RoadPoint end = ramp.SampleOutward(ramp.Length, out var facing, out _, out _);
+            Assert.Equal(tx + .5f, end.X, 3);
+            Assert.Equal(tz + .5f - HighwayRamp.StreetLane, end.Z, 3);
+            Assert.Equal(entrance ? -1f : 1f, facing.X, 3);
+
+            var legs = new List<HighwayLeg>();
+            var geometry = level > 0 ? city.ElevatedHighways[ramp.Parent].Geometry : city.Highways[ramp.Parent];
+            Assert.True(city.TryFindPresetRampRoute(ramp, geometry.Offset(entrance ? 1f : 0f, 0f, out _), legs));
+            var branch = legs[entrance ? 0 : legs.Count - 1];
+            Assert.Same(ramp, branch.Preset);
+            var prior = branch.Sample(0f, true, out _, out var previousDirection, out _);
+            for (int i = 1; i <= 96; i++)
+            {
+                var point = branch.Sample(branch.Length * i / 96f, true, out _, out var heading, out _);
+                Assert.True(RoadPoint.Dot(point - prior, previousDirection) > 0f);
+                Assert.True(RoadPoint.Dot(heading, previousDirection) > .97f);
+                prior = point;
+                previousDirection = heading;
+            }
+
+            var streetPath = new List<int>();
+            Assert.True(city.Roads.TryFindPath(entrance ? tx - 1 : tx, tz, entrance ? tx : tx + 1, tz, streetPath));
+            Assert.Equal(1, Assert.Single(streetPath));
+            float GradeAt(float s)
+            {
+                ramp.SampleOutward(s, out _, out _, out float grade);
+                return grade;
+            }
+        }
+
+        [Fact]
+        public void FreeRampRejectsWrongWayCollectorAndTightCurve()
+        {
+            var wrongWay = MakeFixture(0, out int x, out int z, roadType: RoadType.OneWay, reverse: true);
+            Assert.Equal(RampQuote.Direction, wrongWay.QuoteFreeRamp(x, z, false, false, x + 16, z - 3, x + 34, z - 6,
+                out var invalidDirection, out _));
+            Assert.NotNull(invalidDirection);
+            Assert.Empty(wrongWay.HighwayRamps);
+
+            var city = MakeFixture(0, out x, out z);
+            Assert.Equal(RampQuote.Curvature, city.QuoteFreeRamp(x, z, false, false, x + 5, z - 4, x + 24, z - 6,
+                out var tight, out _));
+            Assert.InRange(tight.BadCurveStart, 0f, tight.BadCurveEnd);
+            Assert.True(tight.BadCurveEnd > tight.BadCurveStart);
+            Assert.False(city.TryBuildFreeRamp(x, z, false, false, x + 5, z - 4, x + 24, z - 6));
+        }
+
+        [Fact]
+        public void FreeRampRejectsGradeThatCannotFitBetweenTheFlatEnds()
+        {
+            var city = MakeFixture(3, out int x, out int z);
+            Assert.Equal(RampQuote.Grade, city.QuoteFreeRamp(x, z, true, false, x + 10, z - 3, x + 21, z - 6,
+                out var steep, out _));
+            Assert.NotNull(steep);
+            Assert.False(steep.FitsGrade);
+            Assert.Empty(city.HighwayRamps);
+        }
+
+        [Fact]
+        public void FreeGeometryRoundTripsAndSchema56StillLoadsPresetRamps()
+        {
+            var city = MakeFixture(2, out int x, out int z);
+            Assert.True(city.TryBuildFreeRamp(x, z, true, false, x + 16, z - 3, x + 34, z - 6));
+            var save = city.CreateSnapshot();
+            UnityJsonSaveTests.LikeJsonUtility(save);
+            Assert.True(CitySimulation.TryRestore(save, out var restored));
+            var prior = Assert.Single(city.HighwayRamps).Value;
+            var ramp = Assert.Single(restored.HighwayRamps).Value;
+            Assert.Equal(prior.Saved.guidePlusOne, ramp.Saved.guidePlusOne);
+            Assert.Equal(prior.Piers.OrderBy(p => p.Key), ramp.Piers.OrderBy(p => p.Key));
+            Assert.Equal(prior.Length, ramp.Length);
+            for (int i = 0; i <= 8; i++)
+                Assert.Equal(prior.SampleOutward(prior.Length * i / 8f, out _, out _, out _),
+                    ramp.SampleOutward(ramp.Length * i / 8f, out _, out _, out _));
+            save.schemaVersion--;
+            Assert.False(CitySimulation.TryRestore(save, out _));
+
+            var legacy = MakeFixture(1, out x, out z);
+            Assert.True(legacy.TryBuildPresetRamp(x, z, true, false));
+            var legacySave = legacy.CreateSnapshot();
+            legacySave.schemaVersion = 56;
+            Assert.True(CitySimulation.TryRestore(legacySave, out restored));
+            Assert.Equal(0, Assert.Single(restored.HighwayRamps).Value.Saved.guidePlusOne);
+
+            legacySave.highwayRamps = null;
+            UnityJsonSaveTests.LikeJsonUtility(legacySave);
+            Assert.True(CitySimulation.TryRestore(legacySave, out restored));
+            Assert.Empty(restored.HighwayRamps);
+        }
+
         private static CitySimulation MakeFixture(int level, out int x, out int z,
             RoadType roadType = RoadType.Street, bool reverse = false, int collectorLength = 110)
         {

@@ -3,12 +3,12 @@ using System.Collections.Generic;
 
 namespace XCity
 {
-    internal enum RampQuote { Ready, Highway, Level, Road, Direction, Length, Obstructed, Supports, Funds }
+    internal enum RampQuote { Ready, Highway, Level, Road, Direction, Length, Obstructed, Supports, Funds, Guide, Curvature, Grade }
 
     [Serializable]
     public struct SavedHighwayRamp
     {
-        public int attachment, road;
+        public int attachment, road, guidePlusOne;
         public bool elevated, entrance, forward;
     }
 
@@ -26,19 +26,23 @@ namespace XCity
         internal readonly Dictionary<int, float> Piers = new Dictionary<int, float>();
         internal readonly int Steps;
 
-        private readonly RoadArc _taper, _curve;
+        private readonly RoadArc _taper, _curve, _tail;
+        private readonly float _branchLength;
+        internal int MinX = int.MaxValue, MinZ = int.MaxValue, MaxX = int.MinValue, MaxZ = int.MinValue;
+        internal float BadCurveStart, BadCurveEnd;
         private readonly float _high, _low;
-        internal float Length => (_taper.Length + _curve.Length) * ElevatedHighway.TileSize;
+        internal float Length => (_taper.Length + _branchLength) * ElevatedHighway.TileSize;
         internal float TaperLength => _taper.Length * ElevatedHighway.TileSize;
         internal bool FitsGrade => FlatEnd > FlatStart &&
             1.5f * Math.Abs(_low - _high) <= (FlatEnd - FlatStart) * MaximumGrade;
 
         internal HighwayRamp(SavedHighwayRamp saved, int parent, int heading, float highwayDistance,
-            RoadArc taper, RoadArc curve, float high, float low)
+            RoadArc taper, RoadArc curve, float high, float low, RoadArc tail = null)
         {
             Saved = saved; Parent = parent; Heading = heading; HighwayDistance = highwayDistance;
-            _taper = taper; _curve = curve; _high = high; _low = low;
-            float branch = _curve.Length * ElevatedHighway.TileSize;
+            _taper = taper; _curve = curve; _tail = tail; _high = high; _low = low;
+            _branchLength = curve.Length + (tail?.Length ?? 0f);
+            float branch = _branchLength * ElevatedHighway.TileSize;
             FlatStart = TaperLength + Math.Max(4f, branch * .26f);
             FlatEnd = Length - Math.Max(8f, branch * .30f);
             Steps = Math.Max(24, (int)Math.Ceiling(Length * 2f));
@@ -55,8 +59,11 @@ namespace XCity
         internal RoadPoint SampleOutward(float distance, out RoadPoint bearing, out float height, out float grade)
         {
             float s = distance / ElevatedHighway.TileSize;
-            var point = s <= _taper.Length ? _taper.Sample(s, out bearing) :
-                _curve.Sample(s - _taper.Length, out bearing);
+            RoadPoint point;
+            if (s <= _taper.Length) point = _taper.Sample(s, out bearing);
+            else if (_tail == null || s <= _taper.Length + _curve.Length)
+                point = _curve.Sample(s - _taper.Length, out bearing);
+            else point = _tail.Sample(s - _taper.Length - _curve.Length, out bearing);
             float t = GradeProgress(distance);
             height = HeightAtProgress(t);
             grade = (_low - _high) / Math.Max(.001f, FlatEnd - FlatStart) * 6f * t * (1f - t);
@@ -64,6 +71,14 @@ namespace XCity
         }
 
         internal float Height(float distance) => HeightAtProgress(GradeProgress(distance));
+
+        internal float PeakGrade(float from, float to)
+        {
+            float a = GradeProgress(Saved.entrance ? Length - to : from);
+            float b = GradeProgress(Saved.entrance ? Length - from : to);
+            float t = Math.Clamp(.5f, a, b);
+            return Math.Abs(_low - _high) / Math.Max(.001f, FlatEnd - FlatStart) * 6f * t * (1f - t);
+        }
 
         private float GradeProgress(float distance) =>
             Math.Clamp((distance - FlatStart) / Math.Max(.001f, FlatEnd - FlatStart), 0f, 1f);
