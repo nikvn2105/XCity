@@ -17,6 +17,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Verify Unity asset metadata
+        run: python3 .github/scripts/verify-unity-meta.py
+
       - name: Set up .NET
         uses: actions/setup-dotnet@v4
         with:
@@ -25,5 +28,8 @@ jobs:
       - name: Test
         run: dotnet test Tests/XCity.Simulation.Tests/XCity.Simulation.Tests.csproj --nologo
 
-      - name: Compile all game scripts against Unity reference assemblies
+      - name: Compile runtime scripts against Unity reference assemblies
         run: dotnet build Tests/XCity.CompileCheck/XCity.CompileCheck.csproj --nologo
+
+      - name: Compile capture scripts against Unity reference assemblies
+        run: dotnet build Tests/XCity.CompileCheck/XCity.CompileCheck.csproj --nologo -p:CapturePreview=true

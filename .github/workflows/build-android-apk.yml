@@ -45,6 +45,10 @@ jobs:
         run: |
           apk=build/Android/XCity.apk
           unzip -tq "$apk"
+          if unzip -Z1 "$apk" | grep -E '(^|/)XCityOpeningFrames\.zip$'; then
+            echo "::error::The Linux opening archive must stay out of mobile packages."
+            exit 1
+          fi
           unzip -Z1 "$apk" lib/arm64-v8a/libil2cpp.so
           apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
           "$apksigner" verify --verbose --print-certs "$apk"

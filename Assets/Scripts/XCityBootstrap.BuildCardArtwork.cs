@@ -8,6 +8,23 @@ namespace XCity
     public partial class XCityBootstrap
     {
         [Serializable]
+        private sealed class BuildArtIndex
+        {
+            public int version = 1;
+            public int pageSize;
+            public int tileSize;
+            public int pages;
+            public BuildArtEntry[] entries;
+        }
+
+        [Serializable]
+        private struct BuildArtEntry
+        {
+            public string key;
+            public int page, x, y, width, height;
+        }
+
+        [Serializable]
         private sealed class BuildIconIndex
         {
             public BuildArtEntry[] icons;

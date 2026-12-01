@@ -1,3 +1,4 @@
+#if XCITY_CAPTURE_PREVIEW
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -10,23 +11,6 @@ namespace XCity
         private const int BuildArtPageSize = 2048;
         private const int BuildArtTile = 160;
         private const int BuildArtPadding = 2;
-
-        [Serializable]
-        private sealed class BuildArtIndex
-        {
-            public int version = 1;
-            public int pageSize = BuildArtPageSize;
-            public int tileSize = BuildArtTile;
-            public int pages;
-            public BuildArtEntry[] entries;
-        }
-
-        [Serializable]
-        private struct BuildArtEntry
-        {
-            public string key;
-            public int page, x, y, width, height;
-        }
 
         private void CaptureBuildCardArt()
         {
@@ -109,7 +93,7 @@ namespace XCity
                         for (int style = 0; style < count; style++)
                         {
                             if (size == 1)
-                                BuildingStyleCatalog.Build(builder, cell, density, style, detailed: true);
+                                BuildingStyleMeshes.Build(builder, cell, density, style, detailed: true);
                             else
                             {
                                 cell.LotWidth = cell.LotDepth = (byte)size;
@@ -128,7 +112,7 @@ namespace XCity
                 CaptureMesh("tool/diamond-interchange");
 
                 if (entries.Count % pageCapacity != 0) SavePage();
-                var index = new BuildArtIndex { pages = pages, entries = entries.ToArray() };
+                var index = new BuildArtIndex { pageSize = BuildArtPageSize, tileSize = BuildArtTile, pages = pages, entries = entries.ToArray() };
                 File.WriteAllText(Path.Combine(_previewOutput, "build-card-art.json"), JsonUtility.ToJson(index, true));
                 Debug.Log($"XCITY_BUILD_CARD_ART entries={entries.Count} pages={pages}");
             }
@@ -218,3 +202,4 @@ namespace XCity
         }
     }
 }
+#endif

@@ -10,6 +10,7 @@
     <LangVersion>9.0</LangVersion>
     <OutputType>Library</OutputType>
     <Nullable>disable</Nullable>
+    <DefineConstants Condition="'$(CapturePreview)' == 'true'">$(DefineConstants);XCITY_CAPTURE_PREVIEW</DefineConstants>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <NoWarn>CS0649;CS0414;NU1701</NoWarn>
   </PropertyGroup>

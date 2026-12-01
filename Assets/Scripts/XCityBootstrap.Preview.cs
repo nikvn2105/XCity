@@ -1,3 +1,4 @@
+#if XCITY_CAPTURE_PREVIEW
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -1712,10 +1713,10 @@ namespace XCity
                 for (int style = 0; style < count; style++)
                 {
                     mesh.Clear();
-                    BuildingStyleCatalog.Build(mesh, cell, density, style, detailed: true);
+                    BuildingStyleMeshes.Build(mesh, cell, density, style, detailed: true);
                     maxDetailed = Math.Max(maxDetailed, mesh.TriangleCount);
                     mesh.Clear();
-                    BuildingStyleCatalog.Build(mesh, cell, density, style, detailed: false);
+                    BuildingStyleMeshes.Build(mesh, cell, density, style, detailed: false);
                     maxOverview = Math.Max(maxOverview, mesh.TriangleCount);
                 }
             }
@@ -1815,3 +1816,4 @@ namespace XCity
         }
     }
 }
+#endif

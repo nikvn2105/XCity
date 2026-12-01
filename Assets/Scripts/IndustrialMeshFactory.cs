@@ -176,7 +176,7 @@ namespace XCity
                     isCoolingSteam = false;
                 }
                 else if (zonedStyle >= 0 &&
-                    BuildingStyleCatalog.TryIndustrialPlume(zonedStyle, cell.Height, out localOffset))
+                    BuildingStyleMeshes.TryIndustrialPlume(zonedStyle, cell.Height, out localOffset))
                 {
                     isCoolingSteam = false;
                 }
