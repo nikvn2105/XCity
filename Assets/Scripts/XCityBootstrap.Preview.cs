@@ -28,6 +28,20 @@ namespace XCity
         {
             Debug.Log("XCITY_PREVIEW_START");
             Directory.CreateDirectory(_previewOutput);
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityBuildCardArt") >= 0)
+            {
+                try
+                {
+                    CaptureBuildCardArt();
+                    Application.Quit();
+                }
+                catch (Exception error)
+                {
+                    Debug.LogException(error);
+                    Application.Quit(1);
+                }
+                yield break;
+            }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityStatisticsPreview") >= 0)
             {
                 try
