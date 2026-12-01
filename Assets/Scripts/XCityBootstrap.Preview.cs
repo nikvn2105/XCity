@@ -977,7 +977,7 @@ namespace XCity
                 bool wasCurved = _curveRails;
                 _activeBuildingModel = BuildingModel.Default;
                 SelectTool(BuildTool.Rail);
-                if (!_curveRails) PreviewDeliveryClick(_curveMode);
+                if (!_curveRails) PreviewDeliveryClick(_railCurveToggle);
                 Tap(x + 3, z + 7);
                 Tap(x + 10, z + 7);
                 Tap(x + 10, z + 14);

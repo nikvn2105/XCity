@@ -73,7 +73,7 @@ namespace XCity
         private DayNightSystem _dayNight;
         private Material _skyMat;
         private Light _sunLight;
-        private BuildTool _activeTool = BuildTool.Road;
+        private BuildTool _activeTool = BuildTool.Pan;
         private Camera _cam;
         private Vector3 _camTarget;
         private float _camDistance = 42f;
@@ -431,7 +431,7 @@ namespace XCity
             SetupRailPanel();
             SetupFerryPanel();
 
-            SelectTool(BuildTool.Road);
+            SelectTool(BuildTool.Pan);
             RefreshHUD();
         }
 
