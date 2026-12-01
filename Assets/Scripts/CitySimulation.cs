@@ -386,7 +386,8 @@ namespace XCity
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
         internal const int CivicServiceTierSchemaVersion = 46;
-        internal const int CurrentSchemaVersion = PlacementFacingSchemaVersion;
+        internal const int WideAvenueCurveSchemaVersion = PlacementFacingSchemaVersion + 1;
+        internal const int CurrentSchemaVersion = WideAvenueCurveSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -415,7 +416,7 @@ namespace XCity
 
         private sealed class UndoStep
         {
-            internal int HighwayAdded, DeckAdded;
+            internal int HighwayAdded, DeckAdded, RoadSegmentAdded;
             internal DiamondInterchange DiamondAdded;
             internal HighwayRamp PresetRampAdded, PresetRampRemoved;
             internal List<DiamondInterchange> DiamondsRemoved;
@@ -427,7 +428,7 @@ namespace XCity
             internal long HousingDay;
             public List<(int X, int Z, CityCell Cell)> Cells;
             public List<(int X, int Z, byte Tier)> Terrain;
-            public List<RoadSegment> Segments;
+            public List<(int Id, RoadSegment Segment)> Segments;
             public int Spent;
             public List<int> Lights, DroppedLights;
             public bool InstalledLights;
@@ -764,6 +765,7 @@ namespace XCity
             if (step.PresetRampRemoved != null) SetPresetRamp(step.PresetRampRemoved, true);
             if (step.DiamondAdded != null) SetDiamond(step.DiamondAdded, false);
             if (step.HighwayAdded != 0) DetachHighway(step.HighwayAdded);
+            if (step.RoadSegmentAdded != 0) DetachSegment(step.RoadSegmentAdded);
             if (step.DeckAdded != 0) SetElevatedHighway(step.DeckAdded, _elevatedHighways[step.DeckAdded], false);
             if (step.DeckRemoved.Deck != null) SetElevatedHighway(step.DeckRemoved.Id, step.DeckRemoved.Deck, true);
             UndoCustomParks(step.CustomParks);

@@ -102,14 +102,14 @@ namespace XCity
             }
         }
 
-        private Vector2Int PrepareReviewSite()
+        private Vector2Int PrepareReviewSite(int width = 8, int depth = 5)
         {
-            for (int x = 170; x < GridSize - 9; x++)
-            for (int z = 180; z < GridSize - 6; z++)
+            for (int x = 170; x < GridSize - width; x++)
+            for (int z = 180; z < GridSize - depth; z++)
             {
                 bool clear = true;
-                for (int dx = 0; dx < 8 && clear; dx++)
-                for (int dz = 0; dz < 5 && clear; dz++)
+                for (int dx = 0; dx < width && clear; dx++)
+                for (int dz = 0; dz < depth && clear; dz++)
                     clear = _city.GetCell(x + dx, z + dz).Type == CellType.Empty &&
                         WorldTerrain.IsLand(x + dx, z + dz) && !WorldTerrain.IsSlope(x + dx, z + dz);
                 if (!clear) continue;

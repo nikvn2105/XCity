@@ -6,7 +6,7 @@ namespace XCity
 {
     // Road by taps: the first tap sets a start point, each next tap builds an L-shaped road to it
     // (longer side first) and becomes the new start. Tapping the start again stops. Dragging still
-    // draws freehand roads. Curve mode (phase 4c): start, bend, end — three taps build one curved segment.
+    // draws freehand roads. Curved roads use two endpoints and a signed bend; curved rail keeps its bend tap.
     public partial class XCityBootstrap
     {
         private Vector2Int? _roadAnchor;
@@ -18,8 +18,15 @@ namespace XCity
         private bool _curveRoads, _curveRails;
         private Vector2Int? _roadBend;
         private MeshRenderer _roadBendMarker;
-        private Button _curveToggle;
-        private Text _curveToggleText;
+        private RectTransform _roadModePanel;
+        private Button _straightMode, _curveMode;
+        private RectTransform _roadBendRow;
+        private Slider _roadBendSlider;
+        private float _roadBendAmount;
+        private HighwayGeometry _wideCurvePreview;
+        private ElevatedHighway _elevatedCurvePreview;
+        private readonly HashSet<int> _blockedRoadTiles = new HashSet<int>();
+        private string _curveIssue;
         private Vector2Int? _curvePreviewEnd;
         private List<(int X, int Z)> _curvePreviewPath;
         private readonly HashSet<(int X, int Z)> _avenueFootprint = new HashSet<(int X, int Z)>();
@@ -70,6 +77,9 @@ namespace XCity
 
         private RoadSegment RoadCurve(Vector2Int start, Vector2Int end)
         {
+            if (_activeTool == BuildTool.Road)
+                return RoadSegment.FromBend(start.x, start.y, end.x, end.y, _activeRoadType, _roadBendAmount);
+
             // Before the bend is chosen, a midpoint control point makes the guide straight.
             float cx = _roadBend.HasValue ? _roadBend.Value.x : (start.x + end.x) * 0.5f;
             float cz = _roadBend.HasValue ? _roadBend.Value.y : (start.y + end.y) * 0.5f;
@@ -105,6 +115,7 @@ namespace XCity
             if (_curvePreviewEnd == end && (_curvePreviewPath != null) == onMap) return false;
             _curvePreviewEnd = end;
             _curvePreviewPath = onMap ? CitySimulation.RasterizeSegment(RoadCurve(_roadAnchor.Value, end)) : null;
+            RefreshCurvePreview();
             return true;
         }
 
@@ -126,6 +137,10 @@ namespace XCity
             _strokeCells.Clear();
             _strokeCost = 0;
             _strokeOverBudget = false;
+            _curveIssue = UiText.CurveFailed;
+            _wideCurvePreview = null;
+            _elevatedCurvePreview = null;
+            _blockedRoadTiles.Clear();
             if (BuildingElevatedHighway) _deckQuote = HighwayDeckQuote.Geometry;
 
             if (_curvePreviewPath == null || _curvePreviewPath.Count == 0)
@@ -136,8 +151,8 @@ namespace XCity
                 return false;
             }
 
-            if (_activeTool == BuildTool.Road && _activeRoadType == RoadType.Highway)
-                return ShowHighwayPreview(RoadCurve(_roadAnchor.Value, _curvePreviewEnd.Value), _curvePreviewPath);
+            if (_activeTool == BuildTool.Road)
+                return RefreshSliderRoadQuote(RoadCurve(_roadAnchor.Value, _curvePreviewEnd.Value));
 
             if (_activeTool == BuildTool.Rail)
             {
@@ -156,41 +171,98 @@ namespace XCity
                 return valid;
             }
 
-            bool buildable = _curvePreviewPath.Count >= 2;
-            var exit = RoadConnections.None;
-            for (int i = 0; i < _curvePreviewPath.Count; i++)
-            {
-                var (x, z) = _curvePreviewPath[i];
-                if (i + 1 < _curvePreviewPath.Count)
-                {
-                    var (nextX, nextZ) = _curvePreviewPath[i + 1];
-                    exit = RoadCatalog.ExitForStep(_activeRoadType, nextX - x, nextZ - z, exit);
-                }
-
-                var tile = new Vector2Int(x, z);
-                if (!_strokeCells.Add(tile)) continue;
-                CityCell cell = _city.GetCell(x, z);
-                bool valid = CanPreviewRoadTile(x, z) && !cell.IsBridge;
-                if (valid)
-                {
-                    bool quoted = _city.TryQuoteCell(x, z, CellType.Road, BuildingModel.Default,
-                        out int cost, out _, roadType: _activeRoadType, exit: exit);
-                    valid = quoted || cell.Type == CellType.Road && cell.RoadType == _activeRoadType;
-                    if (quoted) _strokeCost += cost;
-                }
-                buildable &= valid;
-                ShowStreetPreview(_stroke.Count, tile, valid ? _roadPreviewMat : _invalidPreviewMat, PreviewRise(tile));
-                _stroke.Add(tile);
-            }
-
-            _strokeOverBudget = _strokeCost > _city.Money;
-            if (_strokeOverBudget)
-                for (int i = 0; i < _stroke.Count; i++)
-                    _roadMarkers[i].sharedMaterial = _invalidPreviewMat;
-            return buildable && !_strokeOverBudget && !_city.IsBankrupt;
+            return false;
         }
 
-        private bool ShowHighwayPreview(RoadSegment segment, List<(int X, int Z)> fallback = null)
+        private bool RefreshSliderRoadQuote(RoadSegment segment)
+        {
+            if (_activeRoadType == RoadType.Highway)
+            {
+                bool ready;
+                if (BuildingElevatedHighway)
+                {
+                    _deckQuote = _city.QuoteElevatedHighway(segment, _highwayLevel, out _elevatedCurvePreview,
+                        out _wideCurvePreview, out _strokeCost, _blockedRoadTiles);
+                    ready = _deckQuote == HighwayDeckQuote.Ready;
+                    _curveIssue = ready ? null : UiText.ElevatedHighwayError(_deckQuote);
+                }
+                else
+                {
+                    ready = _city.QuoteHighway(segment, out _wideCurvePreview, out _strokeCost,
+                        _blockedRoadTiles, out LotIssue issue);
+                    _curveIssue = ready ? null : _wideCurvePreview == null ? UiText.HighwayCurveBlocked : UiText.CurveRoadIssue(issue);
+                }
+                if (!ready && !segment.SliderRadiusFits()) _curveIssue = UiText.CurveTooSharp;
+                if (_wideCurvePreview != null)
+                    ShowHighwayPreviewTiles(_wideCurvePreview, _elevatedCurvePreview, ready, highlightBlocked: true);
+                return ready;
+            }
+
+            if (!segment.SliderRadiusFits())
+            {
+                _curveIssue = UiText.CurveTooSharp;
+                return false;
+            }
+            if (segment.wideAvenue && !HighwayGeometry.TryCreateAvenue(segment, out _wideCurvePreview))
+            {
+                _curveIssue = UiText.WideAvenueBlocked;
+                return false;
+            }
+
+            LotIssue issueFound = LotIssue.None;
+            bool changed = false;
+            if (_wideCurvePreview != null)
+            {
+                foreach (int key in _wideCurvePreview.Tiles.Keys)
+                    CheckTile(key / GridSize, key % GridSize, RoadConnections.None);
+            }
+            else
+            {
+                var exit = RoadConnections.None;
+                for (int i = 0; i < _curvePreviewPath.Count; i++)
+                {
+                    var (x, z) = _curvePreviewPath[i];
+                    if (i + 1 < _curvePreviewPath.Count)
+                    {
+                        var (nextX, nextZ) = _curvePreviewPath[i + 1];
+                        exit = RoadCatalog.ExitForStep(_activeRoadType, nextX - x, nextZ - z, exit);
+                    }
+                    if (_strokeCells.Add(new Vector2Int(x, z))) CheckTile(x, z, exit);
+                }
+            }
+
+            _strokeOverBudget = _strokeCost > _city.Money || _city.IsBankrupt;
+            if (issueFound == LotIssue.None)
+                issueFound = _strokeOverBudget ? LotIssue.Funds : !changed ? LotIssue.Unavailable : LotIssue.None;
+            bool valid = issueFound == LotIssue.None;
+            if (_wideCurvePreview != null) ShowHighwayPreviewTiles(_wideCurvePreview, null, valid, highlightBlocked: true);
+            else
+                for (int i = 0; i < _stroke.Count; i++)
+                {
+                    var tile = _stroke[i];
+                    bool good = valid || _blockedRoadTiles.Count > 0 && !_blockedRoadTiles.Contains(CitySimulation.CellIndex(tile.x, tile.y));
+                    ShowStreetPreview(i, tile, good ? _roadPreviewMat : _invalidPreviewMat, PreviewRise(tile));
+                }
+            _curveIssue = valid ? null : UiText.CurveRoadIssue(issueFound);
+            return valid;
+
+            void CheckTile(int x, int z, RoadConnections exit)
+            {
+                if (_wideCurvePreview == null) _stroke.Add(new Vector2Int(x, z));
+                LotIssue issue = _city.QuoteSliderRoadTile(x, z, _activeRoadType, exit, out int cost);
+                if (issue != LotIssue.None)
+                {
+                    if (issueFound == LotIssue.None) issueFound = issue;
+                    _blockedRoadTiles.Add(CitySimulation.CellIndex(x, z));
+                    return;
+                }
+                _strokeCost += cost;
+                CityCell cell = _city.GetCell(x, z);
+                changed |= cell.Type != CellType.Road || cell.RoadType != _activeRoadType || cell.OneWayExit != exit;
+            }
+        }
+
+        private bool ShowHighwayPreview(RoadSegment segment)
         {
             ElevatedHighway deck = null;
             HighwayGeometry geometry;
@@ -202,34 +274,26 @@ namespace XCity
             }
             else ready = _city.QuoteHighway(segment, out geometry, out _strokeCost);
             _strokeOverBudget = _strokeCost > _city.Money;
-            if (geometry != null)
-            {
-                int index = 0;
-                foreach (int key in geometry.Tiles.Keys)
-                {
-                    Vector2Int tile = new Vector2Int(key / GridSize, key % GridSize);
-                    float rise = PreviewRise(tile);
-                    if (deck != null && deck.FitsRamps)
-                    {
-                        var slice = geometry.Tiles[key];
-                        float t = (slice.First + slice.Last + 1f) * .5f / geometry.Steps;
-                        rise += Mathf.Max(0f, deck.Height(t) - WorldTerrain.SurfaceY(tile.x, tile.y));
-                    }
-                    ShowStreetPreview(index++, tile, ready ? _roadPreviewMat : _invalidPreviewMat, rise);
-                }
-                _avenuePreviewCount = index;
-            }
-            else if (fallback != null)
-            {
-                int index = 0;
-                foreach (var (x, z) in fallback)
-                {
-                    Vector2Int tile = new Vector2Int(x, z);
-                    ShowStreetPreview(index++, tile, _invalidPreviewMat, PreviewRise(tile));
-                }
-                _avenuePreviewCount = index;
-            }
+            if (geometry != null) ShowHighwayPreviewTiles(geometry, deck, ready);
             return ready;
+        }
+
+        private void ShowHighwayPreviewTiles(HighwayGeometry geometry, ElevatedHighway deck, bool ready, bool highlightBlocked = false)
+        {
+            int index = 0;
+            foreach (var (key, slice) in geometry.Tiles)
+            {
+                var tile = new Vector2Int(key / GridSize, key % GridSize);
+                float rise = PreviewRise(tile);
+                if (deck != null && deck.FitsRamps)
+                {
+                    float t = (slice.First + slice.Last + 1f) * .5f / geometry.Steps;
+                    rise += Mathf.Max(0f, deck.Height(t) - WorldTerrain.SurfaceY(tile.x, tile.y));
+                }
+                bool valid = ready || highlightBlocked && _blockedRoadTiles.Count > 0 && !_blockedRoadTiles.Contains(key);
+                ShowStreetPreview(index++, tile, valid ? _roadPreviewMat : _invalidPreviewMat, rise);
+            }
+            _avenuePreviewCount = index;
         }
 
         private void HandleRoadTap(Vector2Int cell)
@@ -251,7 +315,7 @@ namespace XCity
 
             if (UsingCurveTool)
             {
-                if (!_roadBend.HasValue)
+                if (_activeTool == BuildTool.Rail && !_roadBend.HasValue)
                 {
                     SetRoadBend(cell);
                     HideCurvePreview();
@@ -292,6 +356,7 @@ namespace XCity
                 _roadAnchorMarker.transform.localScale = new Vector3(CellSize * 0.6f, 0.5f, CellSize * 0.6f);
             }
             _roadAnchor = cell;
+            _roadBendAmount = 0f;
             _roadAnchorMarker.transform.position = new Vector3((cell.x + 0.5f) * CellSize, PreviewRise(cell) + 0.3f, (cell.y + 0.5f) * CellSize);
             _roadAnchorMarker.transform.rotation = TerrainRotation(WorldTerrain.GetSurface(cell.x, cell.y));
             _roadAnchorMarker.gameObject.SetActive(true);
@@ -360,44 +425,78 @@ namespace XCity
             if (_roadBendMarker != null) _roadBendMarker.gameObject.SetActive(false);
         }
 
-        // Small "Cong"/"Thẳng" switch above the camera joystick, shown only with the road tool.
         private void SetupCurveToggle()
         {
-            float bottom = BuildBarTop + 16f + CameraJoystickSize + 12f;
-            var panel = CreatePanel(_safeAreaRoot, "CurveToggle", new Vector2(1f, 0f), new Vector2(1f, 0f),
-                new Vector2(-16f - 2 * UiTheme.MinTouch - 18f, bottom),
-                new Vector2(-16f, bottom + UiTheme.MinTouch + 12f), UiTheme.Panel);
-            UiTheme.Float(panel.GetComponent<Image>());
-            var row = panel.AddComponent<HorizontalLayoutGroup>();
-            row.padding = new RectOffset(6, 6, 6, 6);
-            row.childControlWidth = row.childControlHeight = true;
-            row.childForceExpandWidth = row.childForceExpandHeight = true;
-            _curveToggle = CreateIconButton(panel.transform, "", "CurveMode");
-            _curveToggleText = _curveToggle.GetComponentInChildren<Text>();
-            _curveToggleText.font = UiTheme.Font;
-            _curveToggleText.fontSize = UiTheme.SmallSize;
-            _curveToggle.onClick.AddListener(() =>
-            {
-                if (_buildViewOnly) return;
-                CancelGesture();
-                if (_activeTool == BuildTool.Rail) _curveRails = !_curveRails;
-                else _curveRoads = !_curveRoads;
-                ClearRoadAnchor();
-                RefreshHUD();
-            });
+            _roadModePanel = CreatePanel(_safeAreaRoot, "RoadMode", new Vector2(.15f, 0f), new Vector2(1f, 0f),
+                Vector2.zero, Vector2.zero, UiTheme.PanelSolid).GetComponent<RectTransform>();
+            UiTheme.Round(_roadModePanel.GetComponent<Image>(), UiTheme.PanelRadius);
+            const float buttonWidth = UiTheme.MinTouch + 24f;
+            const float modesWidth = 2f * buttonWidth + 3f * UiTheme.SpaceMedium;
+            var modes = BuildRect(_roadModePanel, "Modes", Vector2.zero, Vector2.up,
+                new Vector2(UiTheme.SpaceMedium, 4f), new Vector2(modesWidth - UiTheme.SpaceMedium, -4f));
+            var layout = modes.gameObject.AddComponent<HorizontalLayoutGroup>();
+            layout.spacing = UiTheme.SpaceMedium;
+            layout.childControlWidth = layout.childControlHeight = true;
+            layout.childForceExpandWidth = layout.childForceExpandHeight = true;
+            _straightMode = CreateUiSecondaryButton(modes, UiText.CurveModeOff, () => SetCurveMode(false));
+            _curveMode = CreateUiSecondaryButton(modes, UiText.CurveModeOn, () => SetCurveMode(true));
+            _roadBendRow = BuildRect(_roadModePanel, "Curvature", Vector2.zero, Vector2.one,
+                new Vector2(modesWidth, 4f), new Vector2(-UiTheme.SpaceMedium, -4f));
+            _roadBendSlider = CreateUiLabeledSlider(_roadBendRow, UiText.UnifiedRampCurve, -RoadSegment.MaxSliderBend,
+                RoadSegment.MaxSliderBend, 0f, SetRoadCurvature, wholeNumbers: true);
+        }
+
+        private void SetCurveMode(bool curved)
+        {
+            if (_buildViewOnly || curved == UsingCurveTool) return;
+            CancelGesture();
+            if (_activeTool == BuildTool.Rail) _curveRails = curved;
+            else _curveRoads = curved;
+            ClearRoadAnchor();
+            RefreshHUD();
+        }
+
+        private void SetRoadCurvature(float value)
+        {
+            if (_pendingBuild != PendingBuild.Curve || _activeTool != BuildTool.Road ||
+                _buildViewOnly || _roadBendAmount == value) return;
+            _roadBendAmount = value;
+            if (_curvePreviewEnd is Vector2Int end && CitySimulation.IsInBounds(end.x, end.y))
+                _curvePreviewPath = CitySimulation.RasterizeSegment(RoadCurve(_roadAnchor.Value, end));
+            RefreshBuildReview();
         }
 
         private void RefreshCurveToggle()
         {
-            if (_curveToggle == null) return;
-            _curveToggle.transform.parent.gameObject.SetActive(_activeTool is BuildTool.Road or BuildTool.Rail);
-            _curveToggleText.text = UsingCurveTool ? UiText.CurveModeOn : UiText.CurveModeOff;
-            ((Image)_curveToggle.targetGraphic).color = UsingCurveTool ? UiTheme.Active : UiTheme.Button;
+            if (_roadModePanel == null) return;
+            bool visible = _activeTool is BuildTool.Road or BuildTool.Rail;
+            if (_roadModePanel.gameObject.activeSelf != visible) _roadModePanel.gameObject.SetActive(visible);
+            if (!visible) return;
+            bool reviewing = _pendingBuild is PendingBuild.Stroke or PendingBuild.Curve;
+            bool slider = _pendingBuild == PendingBuild.Curve && _activeTool == BuildTool.Road;
+            bool curved = UsingCurveTool;
+            float bottom = reviewing ? BuildBarTop + UiTheme.MinTouch + 3f * UiTheme.SpaceMedium + 35f : BuildBarTop + UiTheme.SpaceMedium;
+            if (_roadBendRow.gameObject.activeSelf != slider) _roadBendRow.gameObject.SetActive(slider);
+            Vector2 anchor = new Vector2(slider ? 1f : .15f, 0f);
+            Vector2 min = new Vector2(0f, bottom);
+            Vector2 max = new Vector2(slider ? -BuildPanelRightInset :
+                2f * (UiTheme.MinTouch + 24f) + 3f * UiTheme.SpaceMedium, bottom + UiTheme.MinTouch + 8f);
+            if (_roadModePanel.anchorMax != anchor) _roadModePanel.anchorMax = anchor;
+            if (_roadModePanel.offsetMin != min) _roadModePanel.offsetMin = min;
+            if (_roadModePanel.offsetMax != max) _roadModePanel.offsetMax = max;
+            _straightMode.interactable = _curveMode.interactable = !_buildViewOnly;
+            Color straightColor = curved ? UiTheme.Button : UiTheme.Active;
+            Color curveColor = curved ? UiTheme.Active : UiTheme.Button;
+            if (_straightMode.colors.normalColor != straightColor) StyleUiButton(_straightMode, straightColor);
+            if (_curveMode.colors.normalColor != curveColor) StyleUiButton(_curveMode, curveColor);
+            _roadBendSlider.interactable = !_buildViewOnly;
+            _roadBendSlider.SetValueWithoutNotify(_roadBendAmount);
         }
 
         private void ClearRoadAnchor()
         {
             _roadAnchor = null;
+            _roadBendAmount = 0f;
             ClearRoadBend();
             if (_roadAnchorMarker != null) _roadAnchorMarker.gameObject.SetActive(false);
             foreach (MeshRenderer guide in _roadGuides)
@@ -406,7 +505,7 @@ namespace XCity
         }
 
         private string CurveHint => !_roadAnchor.HasValue ? UiText.CurveTapStart :
-            !_roadBend.HasValue ? UiText.CurveTapBend : UiText.CurveTapEnd;
+            _activeTool == BuildTool.Rail && !_roadBend.HasValue ? UiText.CurveTapBend : UiText.CurveTapEnd;
 
         private string RoadHint => _curveRoads ? CurveHint :
             _roadAnchor.HasValue ? UiText.RoadTapEnd : UiText.RoadTapStart;

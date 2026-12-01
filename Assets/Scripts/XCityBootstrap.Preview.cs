@@ -62,6 +62,11 @@ namespace XCity
                 yield return CaptureBuildReviewPreview();
                 yield break;
             }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityCurveSliderPreview") >= 0)
+            {
+                yield return CaptureCurveSliderPreview();
+                yield break;
+            }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityUnifiedRampPreview") >= 0)
             {
                 _simSpeed = 0f;
@@ -937,7 +942,7 @@ namespace XCity
                 bool wasCurved = _curveRails;
                 _activeBuildingModel = BuildingModel.Default;
                 SelectTool(BuildTool.Rail);
-                if (!_curveRails) PreviewDeliveryClick(_curveToggle);
+                if (!_curveRails) PreviewDeliveryClick(_curveMode);
                 Tap(x + 3, z + 7);
                 Tap(x + 10, z + 7);
                 Tap(x + 10, z + 14);
