@@ -716,7 +716,21 @@ namespace XCity
 
         // Main menu and saves.
         public const string GameTitle = "XCity";
-        public const string Wordmark = "XCITY";
+        public const string Wordmark = "CITY";
+        internal const string MenuContinue = "TIẾP TỤC";
+        internal const string MenuNewCity = "THÀNH PHỐ MỚI";
+        internal const string MenuLoadCity = "TẢI THÀNH PHỐ";
+        internal const string MenuSampleCity = "THÀNH PHỐ MẪU";
+        internal const string MenuSettings = "CÀI ĐẶT";
+        internal const string MenuRecentCity = "THÀNH PHỐ GẦN NHẤT";
+        internal const string MenuNotifications = "THÔNG BÁO";
+        internal const string MenuNoNotifications = "Không có thông báo mới.";
+        internal const string MenuNoRecentCity = "Tạo thành phố đầu tiên.";
+        internal const string MenuEnterCity = "Vào thành phố";
+        internal const string MenuDevelopmentBuild = "dev";
+        internal static string MenuVersion(string build) => $"XCity  ·  {build}";
+        internal static string MenuCityFacts(int population, int money, int day) =>
+            $"Dân số {population:N0}   ·   Ngân quỹ ${money:N0}\nNgày {day:N0}";
         public const string ContinueCity = "Tiếp tục";
         public const string NewCity = "Thành phố mới";
         public const string LoadCity = "Tải";

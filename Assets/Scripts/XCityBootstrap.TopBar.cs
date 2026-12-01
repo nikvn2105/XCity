@@ -35,6 +35,7 @@ namespace XCity
         private bool _warnedCashShortfall;
         private Transform _topButtons;
         private Button _hudOverlayButton;
+        private Image _hudOverlayMark;
         private Button _powerWarning;
         private Button _waterWarning;
         private Button _trafficWarning;
@@ -48,9 +49,10 @@ namespace XCity
         // Builds the top bar inside `bar` (a transparent strip across the top of the safe area).
         private void SetupTopBar(RectTransform bar, Font font)
         {
+            if (_loadedCityLighting is LightingMode mode) _dayNight.SetMode(mode);
             var surface = bar.gameObject.AddComponent<Image>();
-            surface.color = UiTheme.HudSurface;
-            UiTheme.Float(surface, UiTheme.HudPanelRadius);
+            surface.color = UiTheme.Panel;
+            UiTheme.Glass(surface);
             var row = bar.gameObject.AddComponent<HorizontalLayoutGroup>();
             row.spacing = UiTheme.SpaceMedium;
             row.childControlWidth = row.childControlHeight = true;
@@ -117,6 +119,7 @@ namespace XCity
             overlaySize.preferredWidth = 118f;
             overlaySize.flexibleWidth = 0f;
             StyleUiButton(_hudOverlayButton, UiTheme.HudInset);
+            _hudOverlayMark = CreateUiSelectionMark(_hudOverlayButton);
             _undoButton = CreateIconButton(_topButtons, UiIcon.Undo, "UndoBuild", UiTheme.BodySize);
             _undoButton.image.color = Color.clear;
             _undoButton.onClick.AddListener(UndoBuild);
@@ -179,7 +182,8 @@ namespace XCity
             var size = button.GetComponent<LayoutElement>();
             size.preferredWidth = HudWarningWidth;
             size.flexibleWidth = 0f;
-            StyleUiButton(button, UiTheme.HudSurface);
+            UiTheme.Glass(button.image, UiTheme.ButtonRadius);
+            StyleUiButton(button, UiTheme.Panel);
             button.transform.Find("IconAndLabel").GetChild(0).GetComponent<Text>().color = UiTheme.Warning;
             button.gameObject.SetActive(false);
             return button;
@@ -187,8 +191,11 @@ namespace XCity
 
         private void RefreshHudOverlayButton()
         {
-            Color color = _openBuildCategory == _overlayCategory || _overlays.Mode != CityOverlayMode.None
-                ? UiTheme.HudAccent : UiTheme.HudInset;
+            Transform control = _hudOverlayButton.transform;
+            if (control.GetSiblingIndex() < control.parent.childCount - 1) control.SetAsLastSibling();
+            bool selected = _openBuildCategory == _overlayCategory || _overlays.Mode != CityOverlayMode.None;
+            Color color = selected ? UiTheme.Selected : UiTheme.HudInset;
+            if (_hudOverlayMark.enabled != selected) _hudOverlayMark.enabled = selected;
             if (_hudOverlayButton.colors.normalColor != color) StyleUiButton(_hudOverlayButton, color);
         }
 
@@ -314,7 +321,7 @@ namespace XCity
             for (int i = 0; i < SpeedSteps.Length; i++)
             {
                 bool active = Mathf.Approximately(_simSpeed, SpeedSteps[i]);
-                _speedButtons[i].color = !active ? Color.clear : i == 0 ? UiTheme.PanelSolid : UiTheme.HudAccent;
+                _speedButtons[i].color = !active ? Color.clear : i == 0 ? UiTheme.PanelSolid : UiTheme.Selected;
             }
 
             if (_lastTicksInDebt == 0 && _city.TicksInDebt > 0 && !_city.IsBankrupt)

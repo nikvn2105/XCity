@@ -1,10 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 828 192" role="img" aria-label="XCity">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 691 192" role="img" aria-label="XCity">
   <g id="symbol">
-    <path fill="#EDF3F6" d="M19 45 H83 C94 45 102 53 110 62 L130 82 Q135 87 141 82 L192 27 H232 L159 109 Q147 123 133 112 L97 83 Q89 75 80 75 H45 Z" transform="translate(0 -8)"/>
-    <path fill="#9CC9DC" d="M18 165 L86 91 Q99 77 113 88 L148 117 Q157 124 168 124 H204 L232 154 H166 Q154 154 141 142 L114 119 Q109 114 103 119 L58 165 Z" transform="translate(0 8)"/>
+    <path fill="#EDF3F6" d="M24 29 H65 L113 83 Q125 96 113 109 L65 163 H24 L82 96 Z"/>
+    <path fill="#9CC9DC" d="M226 29 H185 L137 83 Q125 96 137 109 L185 163 H226 L168 96 Z"/>
   </g>
-  <g id="wordmark" fill="#EDF3F6">
-    <path d="M276 50 H303 L332 81 L361 50 H388 L346 95 L391 142 H364 L332 109 L300 142 H273 L318 95 Z"/>
+  <g id="wordmark" fill="#EDF3F6" transform="translate(-137 0)">
     <path d="M499 50 H438 Q410 50 410 77 V115 Q410 142 438 142 H499 V124 H440 Q431 124 431 114 V78 Q431 68 440 68 H499 Z"/>
     <path d="M528 50 H549 V142 H528 Z"/>
     <path d="M577 50 H678 V69 H638 V142 H617 V69 H577 Z"/>

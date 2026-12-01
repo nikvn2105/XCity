@@ -66,6 +66,7 @@ namespace XCity
             public readonly BuildCategory[] Categories;
             public BuildCategory Current;
             public Button Button;
+            public Image SelectionMark;
             public RectTransform Tabs;
 
             public BuildGroup(string name, string icon, Color swatch, params BuildCategory[] categories)
@@ -84,6 +85,7 @@ namespace XCity
         private BuildCategory _overlayCategory;
         private BuildCategory _openBuildCategory;
         private Button _buildViewButton, _buildDemolishButton;
+        private Image _buildViewMark;
         private Text _buildViewLabel;
         private bool _buildViewOnly;
         private bool ViewingMap => _buildViewOnly || _activeTool == BuildTool.Pan;
@@ -117,6 +119,8 @@ namespace XCity
         private const float BuildCardWidth = UiTheme.BuildingCardWidth;
         private const float BuildCardHeight = 190f;
         private const float BuildPickerHeight = BuildCardHeight + UiTheme.MinTouch + 22f;
+        private const float BuildPickerBottom = 12f + BuildSlotHeight + 12f + UiTheme.SpaceSmall;
+        private const float BuildPickerTabSpace = UiTheme.MinTouch + 12f;
         private RectTransform _buildPickerRect;
         private Text _buildPickerTitle;
 
@@ -344,17 +348,18 @@ namespace XCity
 
             // A floating dock centred on the bottom edge; BuildBarTop stays the height it reserves.
             var bar = CreatePanel(_safeAreaRoot, "BuildBar", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
-                Vector2.zero, Vector2.zero, UiTheme.HudSurface);
+                Vector2.zero, Vector2.zero, UiTheme.Panel);
             var barRect = (RectTransform)bar.transform;
             barRect.pivot = new Vector2(0.5f, 0f);
             barRect.anchoredPosition = new Vector2(0f, 12f);
             barRect.sizeDelta = new Vector2(0f, BuildSlotHeight + 12f);
-            UiTheme.Float(bar.GetComponent<Image>(), UiTheme.HudPanelRadius);
+            UiTheme.Glass(bar.GetComponent<Image>());
             _buildBarRect = barRect;
             var pinned = BuildRect(bar.transform, "PinnedView", Vector2.zero, Vector2.up,
                 new Vector2(BuildDockInset, BuildDockInset), new Vector2(BuildDockInset + BuildViewWidth, -BuildDockInset));
             _buildViewButton = CreateDockButton(pinned, UiIcon.Pointer, UiText.BuildView, UiTheme.TextSoft,
                 ToggleBuildView, out _buildViewLabel);
+            _buildViewMark = CreateUiSelectionMark(_buildViewButton);
             var pinnedDemolish = BuildRect(bar.transform, "PinnedDemolish", Vector2.right, Vector2.one,
                 new Vector2(-BuildPinnedRightWidth, BuildDockInset), new Vector2(-BuildDockInset, -BuildDockInset));
             _buildDemolishButton = CreateDockButton(pinnedDemolish, UiIcon.Delete, UiText.Bulldoze, UiTheme.Demolish,
@@ -386,11 +391,11 @@ namespace XCity
             _buildBarContent.gameObject.AddComponent<ContentSizeFitter>().horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
 
             var picker = CreatePanel(_safeAreaRoot, "BuildPicker", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
-                Vector2.zero, Vector2.zero, new Color(UiTheme.Panel.r, UiTheme.Panel.g, UiTheme.Panel.b, 0.92f));
+                Vector2.zero, Vector2.zero, UiTheme.PanelSolid);
             _buildPickerRect = (RectTransform)picker.transform;
             _buildPickerRect.pivot = new Vector2(0.5f, 0f);
-            _buildPickerRect.anchoredPosition = new Vector2(0f, BuildBarTop);
-            UiTheme.Float(picker.GetComponent<Image>(), 16f);
+            _buildPickerRect.anchoredPosition = new Vector2(0f, BuildPickerBottom);
+            UiTheme.Glass(picker.GetComponent<Image>());
             _buildPickerTitle = BuildLabel(picker.transform, "", UiTheme.SmallSize - 1, new Vector2(0, 1), Vector2.one,
                 new Vector2(16, -34), new Vector2(-16, -8), TextAnchor.MiddleLeft);
             _buildPickerTitle.supportRichText = true;
@@ -398,7 +403,8 @@ namespace XCity
             _buildPicker.horizontal = true;
             _buildPicker.vertical = false;
             _buildPicker.movementType = ScrollRect.MovementType.Clamped;
-            var viewport = BuildRect(picker.transform, "Viewport", Vector2.zero, Vector2.one, new Vector2(4, 4), new Vector2(-4, -UiTheme.MinTouch - 12f));
+            var viewport = BuildRect(picker.transform, "Viewport", Vector2.zero, Vector2.one,
+                new Vector2(UiTheme.SpaceSmall, UiTheme.SpaceSmall), new Vector2(-UiTheme.SpaceSmall, -BuildPickerTabSpace));
             viewport.gameObject.AddComponent<RectMask2D>();
             _buildPicker.viewport = viewport;
 
@@ -421,11 +427,12 @@ namespace XCity
                     _ => null
                 };
                 SetButtonArtwork(group.Button, FindBuildArt(artwork), 30f, dock: true);
+                group.SelectionMark = CreateUiSelectionMark(group.Button);
 
                 if (group.Categories.Length <= 1) continue;
-                group.Tabs = BuildRect(picker.transform, "Tabs", Vector2.up, Vector2.one,
-                    new Vector2(UiTheme.SpaceMedium, -UiTheme.MinTouch - UiTheme.SpaceSmall),
-                    new Vector2(-UiTheme.SpaceMedium, -UiTheme.SpaceSmall));
+                group.Tabs = BuildRect(picker.transform, "Tabs", Vector2.zero, Vector2.right,
+                    new Vector2(UiTheme.SpaceMedium, UiTheme.SpaceSmall),
+                    new Vector2(-UiTheme.SpaceMedium, UiTheme.MinTouch + UiTheme.SpaceSmall));
                 var tabs = group.Tabs.gameObject.AddComponent<HorizontalLayoutGroup>();
                 tabs.spacing = UiTheme.SpaceSmall;
                 tabs.childControlWidth = tabs.childControlHeight = true;
@@ -659,8 +666,11 @@ namespace XCity
                         StyleUiButton(tab.Tab, tab == category ? UiTheme.Selected : UiTheme.Button);
                 }
             }
-            _buildPickerTitle.gameObject.SetActive(group?.Tabs == null);
+            bool hasTabs = group?.Tabs != null;
+            _buildPickerTitle.gameObject.SetActive(!hasTabs);
             _buildPickerTitle.text = category.Name;
+            _buildPicker.viewport.offsetMin = new Vector2(UiTheme.SpaceSmall, hasTabs ? BuildPickerTabSpace : UiTheme.SpaceSmall);
+            _buildPicker.viewport.offsetMax = new Vector2(-UiTheme.SpaceSmall, hasTabs ? -UiTheme.SpaceSmall : -BuildPickerTabSpace);
             RefreshBuildingStylePicker();
             FitBuildPicker();
             category.Content.gameObject.SetActive(true);
@@ -686,7 +696,7 @@ namespace XCity
                 _openBuildCategory.Group?.Categories.Length ?? 1);
             float center = Mathf.Min(0f, (safeWidth - width) * .5f - BuildPanelRightInset);
             _buildPickerRect.sizeDelta = new Vector2(width, BuildPickerHeight);
-            _buildPickerRect.anchoredPosition = new Vector2(center, BuildBarTop);
+            _buildPickerRect.anchoredPosition = new Vector2(center, BuildPickerBottom);
         }
 
         private void CloseBuildPicker()
@@ -729,12 +739,17 @@ namespace XCity
         {
             if (_buildGroups == null) return;
             _buildViewLabel.text = _buildViewOnly ? UiText.BuildResume : UiText.BuildView;
-            _buildViewButton.image.color = ViewingMap ? UiTheme.HudAccent : UiTheme.Button;
+            _buildViewButton.image.color = ViewingMap ? UiTheme.Selected : UiTheme.HudInset;
+            _buildViewMark.enabled = ViewingMap;
             _buildDemolishButton.image.color = !ViewingMap && _activeTool == BuildTool.Bulldoze
                 ? UiTheme.Danger : UiTheme.Button;
             var activeGroup = _openBuildCategory?.Group;
             foreach (BuildGroup group in _buildGroups)
-                group.Button.image.color = group == activeGroup ? UiTheme.HudAccent : UiTheme.Button;
+            {
+                bool selected = group == activeGroup;
+                group.Button.image.color = selected ? UiTheme.Selected : UiTheme.HudInset;
+                group.SelectionMark.enabled = selected;
+            }
             RefreshHudOverlayButton();
             if (_spotlightCategory != null) SetSpotlight(_spotlightCategory);
         }

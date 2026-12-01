@@ -28,6 +28,43 @@ namespace XCity
         private float _menuStreetTime;
         private RectTransform _menuWindow;
         private CanvasGroup _menuWindowGroup;
+        private CanvasGroup _menuLogoGroup;
+        private LightingMode _lightingBeforeMenu;
+        private float _menuLightingTime;
+        private const float MenuLightingDuration = 14f;
+
+        private void BeginMenuLighting()
+        {
+            _lightingBeforeMenu = _dayNight.Mode;
+            _menuLightingTime = 0f;
+            if (_previewOutput == null) _dayNight.SetMode(LightingMode.Day);
+        }
+
+        private void EndMenuLighting()
+        {
+            _dayNight.SetMode(_lightingBeforeMenu);
+            RefreshUXButtons();
+        }
+
+        private void UpdateMenuLighting()
+        {
+            if (_previewOutput != null || _introOverlay != null) return;
+            _menuLightingTime += Time.unscaledDeltaTime;
+            if (_menuLightingTime < MenuLightingDuration) return;
+            _menuLightingTime -= MenuLightingDuration;
+            _dayNight.SetMode(_dayNight.Mode switch
+            {
+                LightingMode.Day => LightingMode.Sunset,
+                LightingMode.Sunset => LightingMode.Night,
+                _ => LightingMode.Day
+            });
+        }
+
+        private void SetMenuFade(float alpha)
+        {
+            _menuWindowGroup.alpha = alpha;
+            _menuLogoGroup.alpha = alpha;
+        }
 
         // Menu and intro share the complete title artwork. The OS icon stays a separate asset.
         private static GameObject CreateTitleArtwork(Transform parent, float height, float fallbackIconSize, int fallbackTextSize)
@@ -178,6 +215,7 @@ namespace XCity
 
         private void OrbitMenuCamera()
         {
+            UpdateMenuLighting();
             _menuStreetTime += Time.unscaledDeltaTime;
             _camYaw = _menuStreetYaw + MenuStreetSweep * Mathf.Sin(_menuStreetTime * .32f);
             UpdateCameraTransform();
@@ -188,7 +226,7 @@ namespace XCity
             _skipIntro = false;
             _openingRenderedTime = -1;
             _menuControls.interactable = false;
-            _menuWindowGroup.alpha = 0f;
+            SetMenuFade(0f);
             _introOverlay = CreatePanel(_safeAreaRoot.parent, "Intro", Vector2.zero, Vector2.one,
                 Vector2.zero, Vector2.zero, Color.black);
             _introOverlay.AddComponent<Button>().onClick.AddListener(() => _skipIntro = true);
@@ -380,7 +418,7 @@ namespace XCity
             {
                 float reveal = Smooth(0f, OpeningMenuFade, Time.realtimeSinceStartup - revealStart);
                 overlay.alpha = 1f - reveal;
-                _menuWindowGroup.alpha = reveal;
+                SetMenuFade(reveal);
                 yield return null;
             }
         }
@@ -397,7 +435,7 @@ namespace XCity
                 logoRect.localScale = Vector3.one * (1f + 0.12f * reveal);
                 black.color = new Color(0f, 0f, 0f, 1f - reveal);
                 float menu = Smooth(IntroRevealUntil - 0.3f, IntroMenuUntil, t);
-                _menuWindowGroup.alpha = menu;
+                SetMenuFade(menu);
                 _menuWindow.anchoredPosition = windowHome + new Vector2(-60f * (1f - menu), 0f);
                 if (t >= IntroMenuUntil) break;
                 yield return null;
@@ -408,7 +446,7 @@ namespace XCity
         private void FinishIntro(Vector2 windowHome)
         {
             _menuWindow.anchoredPosition = windowHome;
-            _menuWindowGroup.alpha = 1f;
+            SetMenuFade(1f);
             _menuControls.interactable = true;
             Destroy(_introOverlay);
             _introOverlay = null;
