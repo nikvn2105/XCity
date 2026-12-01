@@ -58,6 +58,11 @@ jobs:
           mkdir -p preview
           LIBGL_ALWAYS_SOFTWARE=1 timeout 360 xvfb-run -a -s "-screen 0 1280x720x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width 1280 -screen-height 720 -force-glcore -logFile "$PWD/preview/player.log" -xcityPreview "$PWD/preview" || true
           LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 1280x720x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width 1280 -screen-height 720 -force-glcore -logFile "$PWD/preview/starter-player.log" -xcityPreview "$PWD/preview" -xcityStarterPreview || { tail -n 80 preview/starter-player.log; exit 1; }
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 1280x720x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width 1280 -screen-height 720 -force-glcore -logFile "$PWD/preview/demo-city-player.log" -xcityPreview "$PWD/preview" -xcityDemoCityPreview || { tail -n 80 preview/demo-city-player.log; exit 1; }
+          for shot in map overview centre port; do
+            test -s "preview/demo-city-${shot}.png"
+          done
+          grep -Eq 'XCITY_DEMO_CITY population=10[0-9]{3} sandbox=True' preview/demo-city-player.log
           compgen -G "preview/*-diamond-interchange.png" > /dev/null
           grep -q XCITY_DIAMOND_PREVIEW preview/player.log
           compgen -G "preview/*-preset-ground-ramp.png" > /dev/null
