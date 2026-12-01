@@ -119,12 +119,16 @@ namespace XCity
             int lineEnd = details.IndexOf('\n');
             string firstLine = lineEnd < 0 ? details : details.Substring(0, lineEnd);
             if (option.Model == BuildingModel.Default)
+            {
+                if (IsZoneBuildTool(option.Tool)) return UiText.BuildCardVariableSize + "\n" + firstLine;
                 return option.Tool is BuildTool.RailYard or BuildTool.PortYard
                     ? UiText.BuildingCardSize(3, 3) + "\n" + firstLine : firstLine;
+            }
 
             int extra = firstLine.IndexOf(" · ", StringComparison.Ordinal);
             if (extra >= 0) firstLine = firstLine.Substring(0, extra);
-            var footprint = BuildingCatalog.Footprint(option.Model);
+            var footprint = option.Model == BuildingModel.RailStation
+                ? new BuildingFootprint(3, 2) : BuildingCatalog.Footprint(option.Model);
             return UiText.BuildingCardSize(footprint.Width, footprint.Depth) + "\n" + firstLine;
         }
 

@@ -124,6 +124,7 @@ namespace XCity
         {
             if (!rail.Cards[1].Picture.enabled || !rail.Cards[2].Picture.enabled ||
                 rail.Cards[1].Picture.uvRect == rail.Cards[2].Picture.uvRect ||
+                !rail.Cards[2].Summary.StartsWith(UiText.BuildingCardSize(3, 2), StringComparison.Ordinal) ||
                 rail.Cards[0].Picture.enabled || !rail.Cards[0].Glyph.enabled)
                 throw new InvalidOperationException("Rail artwork or missing-art fallback is incorrect.");
 

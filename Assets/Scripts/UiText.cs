@@ -677,6 +677,7 @@ namespace XCity
         internal const string UiKitConfirmMessage = "Áp dụng các thay đổi đang xem trước?";
         internal static string BuildingCardSize(int width, int depth) => $"Kích thước: {width}×{depth} ô";
         internal const string BuildCardShore = "Cần vị trí ven bờ";
+        internal const string BuildCardVariableSize = "Kích thước theo vùng tô";
         public const string DeleteCity = "Xóa";
         public const string CreateCity = "Tạo thành phố";
         public const string OverwriteCity = "Ghi đè";

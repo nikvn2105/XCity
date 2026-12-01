@@ -515,6 +515,13 @@ namespace XCity
                 var still = ArtworkForOption(option);
                 still.Show(picture);
                 glyph.enabled = !picture.enabled;
+                if (option.Tool == BuildTool.RailFreightStation)
+                {
+                    var badge = FindBuildArt("tool/freight-station");
+                    if (badge.Texture != null && badge.Texture != still.Texture)
+                        badge.Show(CreateCardPicture(thumb.transform, Vector2.up, Vector2.up,
+                            new Vector2(UiTheme.SpaceSmall, -32f), new Vector2(32f, -UiTheme.SpaceSmall)));
+                }
                 var entry = new BuildCard
                 {
                     Button = card, Ring = ring, Title = title, Details = caption, Picture = picture, Glyph = glyph,
