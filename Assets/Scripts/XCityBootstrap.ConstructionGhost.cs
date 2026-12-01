@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -6,6 +7,7 @@ namespace XCity
     public partial class XCityBootstrap
     {
         private Material _constructionGhostMaterial;
+        private readonly HashSet<Vector2Int> _blockedCurvePreview = new HashSet<Vector2Int>();
 
         private void EnsureConstructionGhost()
         {
@@ -40,7 +42,7 @@ namespace XCity
             Color32 tint = valid ? UiTheme.Valid : UiTheme.Error;
             tint.a = 144;
             bool side = (lot.QuarterTurns & 1) != 0;
-            var cell = new CityCell { Type = StrokeType, Model = _activeBuildingModel, Level = 1,
+            var cell = new CityCell { Type = StrokeType, Model = _activeBuildingModel, Level = 1, Style = _activeBuildingStyle,
                 Height = Mathf.Max(1.5f, BuildingCatalog.Get(_activeBuildingModel).Height) };
             if (CitySimulation.IsFarm(cell.Model) || cell.Model == BuildingModel.FarmWarehouse)
                 BuildingMeshFactory.BuildFarmBuilding(mesh, cell.Model, center, lot.QuarterTurns, true);
@@ -51,7 +53,11 @@ namespace XCity
                     (side ? lot.Depth : lot.Width) * CellSize, (side ? lot.Width : lot.Depth) * CellSize, true);
             else
             {
-                BuildingMeshFactory.Build(mesh, _pendingBuildCell.x, _pendingBuildCell.y, cell, lot.QuarterTurns, center);
+                int style = IsZoneBuildTool(_activeTool)
+                    ? BuildingChunkRenderer.PickZonedStyle(_city, _pendingBuildCell.x, _pendingBuildCell.y, cell)
+                    : -1;
+                BuildingMeshFactory.Build(mesh, _pendingBuildCell.x, _pendingBuildCell.y, cell, lot.QuarterTurns, center,
+                    zonedStyle: style);
                 if (lot.Width > 1 || lot.Depth > 1) mesh.StretchHorizontal(0, center, lot.Width, lot.Depth);
             }
             mesh.SetVertexColor(0, mesh.VertexCount, tint);
@@ -67,7 +73,7 @@ namespace XCity
             _constructionGhostRenderer.enabled = true;
         }
 
-        private void ShowConstructionDirections()
+        private void ShowConstructionDirections(bool valid)
         {
             if (_activeTool != BuildTool.Road && !IsRailBuildTool && _pendingBuild != PendingBuild.Bridge) return;
             EnsureConstructionGhost();
@@ -75,7 +81,7 @@ namespace XCity
             mesh.Clear();
             mesh.SetFrame(Vector3.zero, 0);
             if (_pendingBuild == PendingBuild.Curve && _roadAnchor.HasValue && _curvePreviewEnd.HasValue)
-                ShowCurvedConstruction();
+                ShowCurvedConstruction(valid);
             else
             {
                 var path = _roadTrace.Count > 1 && _activeTool == BuildTool.Road ? _roadTrace : _stroke;
@@ -105,7 +111,7 @@ namespace XCity
             }
         }
 
-        private void ShowCurvedConstruction()
+        private void ShowCurvedConstruction(bool valid)
         {
             var segment = RoadCurve(_roadAnchor.Value, _curvePreviewEnd.Value);
             var arc = new RoadArc(segment);
@@ -114,8 +120,10 @@ namespace XCity
                 _city.QuoteElevatedHighway(segment, _highwayLevel, out elevated, out _, out _);
             float halfWidth = _activeRoadType == RoadType.Highway && !IsRailBuildTool ? CellSize * 1.2f :
                 !IsRailBuildTool && RoadCatalog.IsPaired(_activeRoadType) ? CellSize * .81f : CellSize * .35f;
-            Color32 tint = _confirmBuild.interactable ? UiTheme.Valid : UiTheme.Error;
-            tint.a = 108;
+            _blockedCurvePreview.Clear();
+            if (!valid && _activeTool == BuildTool.Road && !RoadCatalog.IsPaired(_activeRoadType) && !_strokeOverBudget)
+                for (int i = 0; i < _stroke.Count; i++)
+                    if (_roadMarkers[i].sharedMaterial == _invalidPreviewMat) _blockedCurvePreview.Add(_stroke[i]);
             int steps = Mathf.Clamp(Mathf.CeilToInt(arc.Length * 4f), 1, PreviewPoolCapacity);
             for (int i = 0; i < steps; i++)
             {
@@ -123,8 +131,13 @@ namespace XCity
                 Vector3 a = Point(t0, out Vector3 forwardA), b = Point(t1, out Vector3 forwardB);
                 Vector3 leftA = Vector3.Cross(Vector3.up, forwardA) * halfWidth;
                 Vector3 leftB = Vector3.Cross(Vector3.up, forwardB) * halfWidth;
+                Vector3 middle = (a + b) * .5f;
+                var tile = new Vector2Int(Mathf.FloorToInt(middle.x / CellSize), Mathf.FloorToInt(middle.z / CellSize));
+                bool good = valid || _blockedCurvePreview.Count != 0 && !_blockedCurvePreview.Contains(tile);
+                Color32 tint = good ? UiTheme.Valid : UiTheme.Error;
+                tint.a = 108;
                 _constructionGhost.AddQuad(a - leftA, a + leftA, b + leftB, b - leftB, Vector3.up, tint);
-                if ((i & 3) == 1) AddConstructionArrow((a + b) * .5f + Vector3.up * .03f, forwardA,
+                if ((i & 3) == 1) AddConstructionArrow(middle + Vector3.up * .03f, forwardA,
                     new Color32(255, 255, 255, 220));
             }
 

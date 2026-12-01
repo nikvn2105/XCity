@@ -52,6 +52,22 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void AShopRequiresAnExistingRoadAndUsesItsFront()
+        {
+            var city = new CitySimulation();
+            var (x, z) = WorldTerrain.Start;
+            Assert.Equal(LotIssue.Road, city.QuoteManualPlacement(x, z, CellType.Commercial, BuildingModel.Market,
+                -1, out _, out _, out _));
+            Assert.True(city.TrySetCell(x - 1, z, CellType.Road));
+            Assert.Equal(LotIssue.None, city.QuoteManualPlacement(x, z, CellType.Commercial, BuildingModel.Market,
+                -1, out var lot, out _, out int facings));
+            Assert.Equal(3, lot.QuarterTurns);
+            Assert.Equal(8, facings);
+            Assert.True(city.TryPlaceManualBuilding(x, z, CellType.Commercial, BuildingModel.Market, lot.QuarterTurns, false));
+            Assert.Equal(3, city.GetCell(x, z).LotTurns);
+        }
+
+        [Fact]
         public void RevalidateAnOccupiedSiteBeforeCharging()
         {
             var city = new CitySimulation();

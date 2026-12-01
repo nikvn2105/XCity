@@ -938,13 +938,16 @@ namespace XCity
                         return;
                     }
                 }
-                else if (UsingContainerYard || IsSinglePlacement && !UsingDeepZoning)
+                else if (UsingContainerYard || IsSinglePlacement && !UsingDeepZoning ||
+                    IsZoneBuildTool(_activeTool) && !UsingDeepZoning && _activeBuildingModel != BuildingModel.Default &&
+                    !IsPanMovement(position))
                 {
                     if (!IsPanMovement(position))
                     {
                         _pendingBuildCell = cell;
                         StageBuild(UsingContainerYard ? PendingBuild.Yard :
-                            IsZoneBuildTool(_activeTool) ? PendingBuild.Stroke : PendingBuild.Building);
+                            IsZoneBuildTool(_activeTool) && _activeBuildingModel == BuildingModel.Default
+                                ? PendingBuild.Stroke : PendingBuild.Building);
                         return;
                     }
                 }
@@ -1672,7 +1675,8 @@ namespace XCity
 
         private void HideStreetPreview()
         {
-            int count = Mathf.Min(_roadMarkers.Count, Mathf.Max(_stroke.Count, Mathf.Max(_avenuePreviewCount, _lotPreviewMarkers)));
+            int markers = Mathf.Max(_lotPreviewMarkers, Mathf.Max(_avenuePreviewCount, _stroke.Count));
+            int count = Mathf.Min(_roadMarkers.Count, Mathf.Max(markers, Mathf.Max(_rampMarkers, _diamondPreviewCount)));
             for (int i = 0; i < count; i++)
                 _roadMarkers[i].gameObject.SetActive(false);
             _avenuePreviewCount = 0;
