@@ -301,6 +301,93 @@ namespace XCity.Tests
             Assert.Empty(restored.HighwayRamps);
         }
 
+        [Theory]
+        [InlineData(false, 0)]
+        [InlineData(true, 2)]
+        public void UnifiedTapOrderJoinsTheOneWayDeadEndAndBuildsOnlyOnConfirmation(bool entrance, int level)
+        {
+            var city = MakeFixture(level, out int x, out int z, roadType: RoadType.OneWay,
+                collectorStart: entrance ? 0 : 79, collectorLength: entrance ? 12 : 15);
+            int tx = x + (entrance ? -34 : 34), tz = z - 6;
+            int balance = city.Money;
+            RampQuote quote = entrance
+                ? city.QuoteUnifiedRamp(tx, tz, false, x, z, level > 0, out var ramp, out int cost)
+                : city.QuoteUnifiedRamp(x, z, level > 0, tx, tz, false, out ramp, out cost);
+            Assert.Equal(RampQuote.Ready, quote);
+            Assert.True(cost > 0);
+            Assert.Equal(entrance, ramp.Saved.entrance);
+            Assert.Equal(1, ramp.Heading);
+            Assert.Empty(city.HighwayRamps);
+            Assert.Equal(balance, city.Money);
+            Assert.True(city.TryBuildUnifiedRamp(ramp, 0));
+
+            var installed = Assert.Single(city.HighwayRamps).Value;
+            var road = new List<int>();
+            Assert.True(city.Roads.TryFindPath(entrance ? tx - 1 : tx, tz, entrance ? tx : tx + 1, tz, road));
+            Assert.Equal(1, Assert.Single(road));
+            var highway = level > 0 ? city.ElevatedHighways[ramp.Parent].Geometry : city.Highways[ramp.Parent];
+            var legs = new List<HighwayLeg>();
+            Assert.True(city.TryFindPresetRampRoute(installed, highway.Offset(entrance ? 1f : 0f, 0f, out _), legs));
+            Assert.Same(installed, legs[entrance ? 0 : legs.Count - 1].Preset);
+            Assert.Equal(RampQuote.RampBlocked, city.QuoteUnifiedRampStart(x, z, level > 0, out _));
+            Assert.True(city.TryUndoBuild());
+            Assert.Empty(city.HighwayRamps);
+            Assert.Equal(balance, city.Money);
+        }
+
+        [Fact]
+        public void CurveAdjustsTheGuideButKeepsBothLanesAndRoundTrips()
+        {
+            var city = MakeFixture(0, out int x, out int z);
+            Assert.Equal(RampQuote.Ready, city.QuoteUnifiedRamp(x, z, false, x + 34, z - 6, false, out var original, out _));
+            int bend = Enumerable.Range(-4, 9).First(offset => offset != 0 &&
+                city.QuoteUnifiedRampCurve(original, offset, out _, out _) == RampQuote.Ready);
+            Assert.Equal(RampQuote.Ready, city.QuoteUnifiedRampCurve(original, bend, out var adjusted, out _));
+            Assert.NotEqual(original.Saved.guidePlusOne, adjusted.Saved.guidePlusOne);
+            Assert.Equal(original.Saved.attachment, adjusted.Saved.attachment);
+            Assert.Equal(original.Saved.road, adjusted.Saved.road);
+            Assert.Equal(original.Saved.forward, adjusted.Saved.forward);
+            Assert.Equal(original.Heading, adjusted.Heading);
+            Assert.Equal(original.SampleOutward(0, out _, out _, out _), adjusted.SampleOutward(0, out _, out _, out _));
+            var originalEnd = original.SampleOutward(original.Length, out _, out _, out _);
+            var adjustedEnd = adjusted.SampleOutward(adjusted.Length, out _, out _, out _);
+            Assert.InRange((originalEnd - adjustedEnd).Length, 0f, .001f);
+            Assert.Equal(RampQuote.Ready, city.QuoteUnifiedRampCurve(original, 0, out var reset, out _));
+            Assert.Equal(original.Saved.guidePlusOne, reset.Saved.guidePlusOne);
+            Assert.True(city.TryBuildUnifiedRamp(original, bend));
+            var save = city.CreateSnapshot();
+            UnityJsonSaveTests.LikeJsonUtility(save);
+            Assert.True(CitySimulation.TryRestore(save, out var restored));
+            Assert.Equal(adjusted.Saved.guidePlusOne, Assert.Single(restored.HighwayRamps).Value.Saved.guidePlusOne);
+        }
+
+        [Fact]
+        public void UnifiedRampFollowsTheNearestValidHighwayTileAndRejectsReverseTraffic()
+        {
+            var city = MakeFixture(0, out int x, out int z, roadType: RoadType.OneWay,
+                reverse: true, collectorStart: 79, collectorLength: 15);
+            Assert.Equal(RampQuote.Direction, city.QuoteUnifiedRamp(x, z, false, x + 34, z - 6, false, out _, out _));
+            city = MakeFixture(0, out x, out z, roadType: RoadType.OneWay, collectorStart: 79, collectorLength: 15);
+            Assert.Equal(RampQuote.Ready, city.QuoteUnifiedRamp(x, z + 2, false, x + 34, z - 6, false, out var ramp, out _));
+            Assert.Equal(CitySimulation.CellIndex(x, z + 1), ramp.Saved.attachment);
+            Assert.Equal(1, ramp.Heading);
+        }
+
+        [Fact]
+        public void UnifiedRampCanTurnIntoAPerpendicularStreet()
+        {
+            WorldTerrain.Use(MapSpec.Classic);
+            var (left, bottom) = NetworkTests.FindLand(183, 80, 21);
+            var city = new CitySimulation { Sandbox = true };
+            int x = left + 35, z = bottom + 17;
+            Assert.True(city.TryBuildRoad(Enumerable.Range(left, 78).Select(col => (col, z + 1)), RoadType.Highway));
+            int tx = x + 30, start = z - 15;
+            Assert.True(city.TryBuildRoad(Enumerable.Range(start, 7).Select(row => (tx, row)), RoadType.Street));
+            Assert.Equal(RampQuote.Ready, city.QuoteUnifiedRamp(x, z, false, tx, start + 2, false, out var plan, out _));
+            Assert.Equal(2, plan.Heading);
+            Assert.True(city.TryBuildUnifiedRamp(plan, 0));
+        }
+
         private static CitySimulation MakeFixture(int level, out int x, out int z,
             RoadType roadType = RoadType.Street, bool reverse = false, int collectorLength = 110, int collectorStart = 0)
         {

@@ -92,7 +92,7 @@ namespace XCity
 
         private void HintOnBuildCategory(BuildCategory category)
         {
-            if (category.Name == UiText.Road) ShowFirstHint(FirstHint.Roads, UiText.FirstRoadHint);
+            if (category.Name == UiText.RoadTransport) ShowFirstHint(FirstHint.Roads, UiText.FirstRoadHint);
             else if (category.Name == UiText.Terraform) ShowFirstHint(FirstHint.Terrain, UiText.FirstTerrainHint);
         }
 
@@ -233,7 +233,7 @@ namespace XCity
 
             string category = _tutorialStep switch
             {
-                0 => UiText.Road,
+                0 => UiText.RoadTransport,
                 1 or 4 => UiText.Utilities,
                 2 => UiText.Residential,
                 _ => UiText.Commercial

@@ -87,6 +87,8 @@ namespace XCity
             _cameraJoystick.Init(this, (RectTransform)pad.transform, knobRect, knobImage);
 
             var slowButton = CreateCompactButton(_safeAreaRoot, UiTheme.Font, UiText.CameraSlowMotion, "Btn_CameraSlowMotion");
+            slowButton.image.color = UiTheme.Panel;
+            UiTheme.Float(slowButton.image);
             var slowRect = (RectTransform)slowButton.transform;
             slowRect.anchorMin = slowRect.anchorMax = new Vector2(1f, 0f);
             // Leave room for the road/rail curve selector and the driver-view button above the joystick.
@@ -97,7 +99,7 @@ namespace XCity
             slowButton.onClick.AddListener(() =>
             {
                 _cameraSlowMotion = !_cameraSlowMotion;
-                slowButton.image.color = _cameraSlowMotion ? UiTheme.Active : UiTheme.Button;
+                slowButton.image.color = _cameraSlowMotion ? UiTheme.Active : UiTheme.Panel;
                 slowLabel.text = _cameraSlowMotion ? UiText.CameraSlowMotionOn : UiText.CameraSlowMotion;
             });
         }

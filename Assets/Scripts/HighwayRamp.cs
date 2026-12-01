@@ -34,6 +34,7 @@ namespace XCity
         private readonly float _branchLength;
         internal int MinX = int.MaxValue, MinZ = int.MaxValue, MaxX = int.MinValue, MaxZ = int.MinValue;
         internal float BadCurveStart, BadCurveEnd;
+        internal int BlockedStart = -1, BlockedEnd = -1;
         private readonly float _high, _low;
         internal float Length => (_taper.Length + _branchLength) * ElevatedHighway.TileSize;
         internal float TaperLength => _taper.Length * ElevatedHighway.TileSize;

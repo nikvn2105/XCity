@@ -125,6 +125,7 @@ namespace XCity
                 case BuildTool.EntranceRamp:
                 case BuildTool.FreeExitRamp:
                 case BuildTool.FreeEntranceRamp:
+                case BuildTool.UnifiedRamp:
                 case BuildTool.Overpass:
                 case BuildTool.AvenueOverpass: return UiIcon.Road;
                 case BuildTool.District: return UiIcon.Map;
@@ -186,17 +187,14 @@ namespace XCity
             _buildCategories = new[]
             {
                 Category(UiText.View, UiIcon.Pointer, UiTheme.TextSoft, new BuildOption(UiText.View, BuildTool.Pan)),
-                Category(UiText.Road, UiIcon.Road, UiTheme.RoadGray,
+                Category(UiText.RoadTransport, UiIcon.Road, UiTheme.RoadGray,
                     RoadOption(RoadType.Street), RoadOption(RoadType.Avenue),
                     RoadOption(RoadType.OneWay), RoadOption(RoadType.Boulevard), RoadOption(RoadType.Pedestrian), RoadOption(RoadType.Highway),
                     ElevatedHighwayOption(1), ElevatedHighwayOption(2), ElevatedHighwayOption(3),
                     new BuildOption(UiText.Bridge, BuildTool.Bridge),
                     new BuildOption(UiText.Overpass, BuildTool.Overpass),
                     new BuildOption(UiText.DiamondName, BuildTool.Diamond),
-                    new BuildOption(UiText.ExitRampName, BuildTool.ExitRamp),
-                    new BuildOption(UiText.EntranceRampName, BuildTool.EntranceRamp),
-                    new BuildOption(UiText.FreeExitRamp, BuildTool.FreeExitRamp),
-                    new BuildOption(UiText.FreeEntranceRamp, BuildTool.FreeEntranceRamp),
+                    new BuildOption(UiText.UnifiedRamp, BuildTool.UnifiedRamp),
                     new BuildOption(UiText.AvenueOverpass, BuildTool.AvenueOverpass),
                     new BuildOption(UiText.TrafficLight, BuildTool.TrafficLight),
                     new BuildOption(UiText.Sidewalk, BuildTool.Sidewalk),

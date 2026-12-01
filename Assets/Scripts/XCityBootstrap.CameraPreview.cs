@@ -44,6 +44,17 @@ namespace XCity
 
         private void PrepareCameraControlsPreview()
         {
+            int center = CitySimulation.LegacyOffset + 16;
+            float position = (center + .5f) * CellSize;
+            _camTarget = new Vector3(position, WorldTerrain.SurfaceY(center, center), position);
+            _camDistance = 65f;
+            _camPitch = 62f;
+            _camYaw = 35f;
+            _weatherPreview = WeatherKind.Sunny;
+            _dayNight.SetMode(LightingMode.Day);
+            UpdateCameraTransform();
+            RefreshSceneDetail(int.MaxValue);
+            RefreshHUD();
             Canvas.ForceUpdateCanvases();
             var look = (RectTransform)_cameraJoystick.transform;
             var height = (RectTransform)_cameraHeightStick.transform;
