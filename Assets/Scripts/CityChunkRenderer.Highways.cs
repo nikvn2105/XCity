@@ -54,7 +54,11 @@ namespace XCity
         {
             Color32 asphalt = deck == null ? GetRoadColor(x, z) : new Color32(67, 74, 79, 255);
             int interval = near ? 1 : 4;
-            var span = geometry.Tiles[CitySimulation.CellIndex(x, z)];
+            int tile = CitySimulation.CellIndex(x, z);
+            var span = geometry.Tiles[tile];
+            var branch = deck == null ? null : _city.PresetRampAt(x, z);
+            int branchSide = branch != null && branch.Saved.elevated && branch.Parent == _city.ElevatedHighwayAt(x, z)
+                ? branch.Saved.forward ? 1 : -1 : 0;
             for (int i = span.First / interval * interval; i <= span.Last; i += interval)
             {
                 Strip(geometry, i, -HighwayGeometry.HalfWidth, HighwayGeometry.HalfWidth, RoadY, asphalt);
@@ -64,6 +68,9 @@ namespace XCity
                     for (int side = -1; side <= 1; side += 2)
                     {
                         SideWall(geometry, i, side * 1.5f, -ElevatedHighway.DeckThickness, RoadY, HighwayMedian);
+                        float middle = Math.Min(geometry.Steps, i + interval * .5f) / geometry.Steps;
+                        if (side == branchSide && branch.CoversBarrier(tile, geometry.Offset(middle, side * 1.48f, out _)))
+                            continue;
                         SideWall(geometry, i, side * 1.48f, RoadY, RoadY + .22f, HighwayRail);
                         Strip(geometry, i, side * 1.455f, side * 1.49f, RoadY + .22f, HighwayRail);
                     }

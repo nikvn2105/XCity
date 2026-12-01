@@ -80,6 +80,21 @@ namespace XCity
             quad[3] = b + last.Right * (offset - halfWidth);
         }
 
+        internal bool CoversBarrier(int tile, RoadPoint point)
+        {
+            if (!Tiles.TryGetValue(tile, out var span)) return false;
+            RoadPoint a = SampleOutward(Length * span.First / Steps, out _, out _, out _);
+            for (int i = span.First; i <= span.Last; i++)
+            {
+                RoadPoint b = SampleOutward(Length * (i + 1) / Steps, out _, out _, out _);
+                RoadPoint line = b - a;
+                float t = Math.Clamp(RoadPoint.Dot(point - a, line) / Math.Max(.00001f, line.LengthSquared), 0f, 1f);
+                if ((point - (a + line * t)).LengthSquared <= (HalfWidth + .045f) * (HalfWidth + .045f)) return true;
+                a = b;
+            }
+            return false;
+        }
+
         internal static RoadArc Curve(RoadPoint a, RoadPoint from, RoadPoint b, RoadPoint to, float handle)
         {
             RoadPoint c = a + from * handle, d = b - to * handle;

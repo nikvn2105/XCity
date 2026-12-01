@@ -51,7 +51,7 @@ namespace XCity
                     RoadPoint left = a + heading.Right * offset, right = b + ahead.Right * offset;
                     var facing = heading.Right * side;
                     DrawWall(left, right, from, to, -ElevatedHighway.DeckThickness, RoadY, facing, concrete);
-                    if (from > ramp.TaperLength + 5f)
+                    if (from > ramp.FlatStart)
                         DrawWall(left, right, from, to, RoadY, RoadY + .27f, facing, edge);
                 }
 
