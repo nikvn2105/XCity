@@ -8,14 +8,19 @@ namespace XCity.Tests
     public sealed class OutsideTrafficTests
     {
         [Fact]
-        public void FirstFoundationWaitsThenJoinsTheGateRampAndLocalRoad()
+        public void FirstArrivalsWaitThenJoinTheGateRampAndLocalRoad()
         {
             var city = StarterCity();
             var street = BuildInterchange(city, out var home);
             int lot = CitySimulation.CellIndex(home.X, home.Z);
             Assert.True(city.TrySetCell(home.X, home.Z, CellType.Residential));
-            Assert.Equal(1, city.PendingMoveIns);
+            Assert.Equal(0, city.PendingMoveIns);
             Assert.True(city.TryBuildRoad(street.Skip(2), RoadType.Street));
+            var last = street[^1];
+            var previous = street[^2];
+            Assert.True(city.TrySetCell(home.X + last.X - previous.X, home.Z + last.Z - previous.Z, CellType.PowerPlant));
+            for (int i = 0; i < 100 && city.PendingMoveIns == 0; i++) city.Tick();
+            Assert.Equal(1, city.PendingMoveIns);
             var route = new OutsideRoute();
             bool Ready(int target) => city.TryFindOutsideRoute(
                 city.BuildingAccessRoad(target / CitySimulation.GridSize, target % CitySimulation.GridSize), false, route);
@@ -51,7 +56,11 @@ namespace XCity.Tests
             WorldTerrain.Use(MapSpec.Classic);
             var city = new CitySimulation { Sandbox = true };
             var (x, z) = NetworkTests.FindLand(248, 9, 2);
-            for (int i = 0; i < 8; i++) Assert.True(city.TrySetCell(x + i, z, CellType.Residential));
+            for (int i = 0; i < 8; i++)
+            {
+                Assert.True(city.TrySetCell(x + i, z, CellType.Residential));
+                city.QueueMoveIn(CitySimulation.CellIndex(x + i, z));
+            }
             Assert.Equal(8, city.PendingMoveIns);
             Assert.True(city.TrySetCell(x + 7, z, CellType.Empty));
             for (int i = 0; i < 6; i++) Assert.True(city.TryDispatchMoveIn(_ => true, out _));

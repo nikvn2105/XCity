@@ -180,7 +180,7 @@ namespace XCity
                 int otherDistance = Math.Abs(x - other / GridSize) + Math.Abs(z - other % GridSize);
                 if (otherDistance < distance || otherDistance == distance && other < anchor) continue;
                 CityCell cell = _cells[x, z];
-                if (cell.Type == CellType.Residential) homes += BuildingCatalog.Residents(cell);
+                if (cell.Type == CellType.Residential) homes += OccupiedResidents(cell);
                 if (cell.Type is CellType.Commercial or CellType.Industrial) jobs += ServiceCatalog.Jobs(cell);
             }
             return (homes, jobs);

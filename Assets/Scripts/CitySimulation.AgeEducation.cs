@@ -73,7 +73,7 @@ namespace XCity
         }
 
         private AgeGroups AgesAt(int index, CityCell cell) => cell.Type == CellType.Residential ?
-            DivideAges(cell.Model, BuildingCatalog.Residents(cell), (ZoneLotCoverage(index / GridSize, index % GridSize) & ServiceCoverage.Health) != 0) : default;
+            DivideAges(cell.Model, OccupiedResidents(cell), (ZoneLotCoverage(index / GridSize, index % GridSize) & ServiceCoverage.Health) != 0) : default;
 
         internal int EducationAt(int x, int z) => IsInBounds(x, z) ? _homeEducation[CellIndex(x, z)] : 0;
 
@@ -102,7 +102,7 @@ namespace XCity
                 _workersByEducation[education] += ages.Workers;
                 _children += ages.Children;
                 _seniors += ages.Seniors;
-                if (education == 2) _universityResidents += BuildingCatalog.Residents(cell);
+                if (education == 2) _universityResidents += OccupiedResidents(cell);
             }
         }
 

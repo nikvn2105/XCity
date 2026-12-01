@@ -248,7 +248,7 @@ namespace XCity
             if (BuildingStyleCatalog.NormalizeStyle(cell, style) != style) return false;
             if (style == 0 && cell.Type == CellType.Industrial && cell.Model == BuildingModel.Default)
                 cell.Style = PickIndustrialLotStyle(x, z, size.Width);
-            if (cell.Type == CellType.Residential) Population += BuildingCatalog.Residents(cell);
+            if (cell.Type == CellType.Residential) SetResidentCount(ref cell, 0);
             Money -= cost;
             SetBuildingLot(x, z, cell, lot, changed);
             return true;

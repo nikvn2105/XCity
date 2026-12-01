@@ -137,7 +137,8 @@ namespace XCity.Tests
             Assert.Equal(LotIssue.OutsideMap, city.QuoteBuildingLot(-1, z, CellType.Residential, BuildingModel.Default,
                 size, out _, out _, Density.Medium));
             Assert.True(city.TryBuildLot(x, z, CellType.Residential, BuildingModel.Default, size, 2, Density.Medium));
-            Assert.Equal(237, city.Population);
+            Assert.Equal((0, 237), city.HousingAt(x, z));
+            Assert.Equal(0, city.Population);
             Assert.Equal(2, city.GetCell(x, z).Style);
             Assert.False(city.TryBuildLot(x, z, CellType.Residential, BuildingModel.Default, size, 0, Density.Medium));
 
@@ -154,7 +155,8 @@ namespace XCity.Tests
             }
 
             Assert.True(city.TryUndoBuild());
-            Assert.Equal(237, city.Population);
+            Assert.Equal((0, 237), city.HousingAt(x, z));
+            Assert.Equal(0, city.Population);
             Assert.Equal(CellType.BuildingPart, city.GetCell(lot.MaxX, lot.MinZ).Type);
             Assert.True(city.TryUndoBuild());
             Assert.Equal(0, city.Population);

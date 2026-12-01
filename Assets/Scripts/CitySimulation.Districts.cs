@@ -122,6 +122,7 @@ namespace XCity
             _districtMembers[id].CopyTo(cells);
             foreach (int index in cells) SetDistrictTile(index, 0);
             ClearDistrictPolicies(id);
+            RemoveHousingDistrict(id);
             _districtMembers[id] = null;
             _districts[id] = default;
             _districtHistories[id] = null;

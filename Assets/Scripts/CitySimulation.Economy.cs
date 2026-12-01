@@ -129,6 +129,7 @@ namespace XCity
 
         /// <summary>Demand for new homes, shops and industry, from -100 (oversupplied) to +100.</summary>
         public int ResidentialDemand { get; private set; }
+        private int _residentialMarketDemand;
         public int CommercialDemand { get; private set; }
         public int IndustrialDemand { get; private set; }
         public int Jobs { get; private set; }
@@ -257,7 +258,7 @@ namespace XCity
                 if (cell.Type == CellType.Residential)
                 {
                     int local = GetHappiness(x, z);
-                    happiness += (long)local * BuildingCatalog.Residents(cell);
+                    happiness += (long)local * OccupiedResidents(cell);
                 }
             }
             UpdateDemand(jobs, commercialJobs, happiness);
@@ -273,7 +274,9 @@ namespace XCity
             int industrialJobs = jobs - commercialJobs;
             // Homes want jobs; workers want slightly more jobs than exist, split between shops and industry.
             // The small surplus keeps a balanced city growing instead of settling where every demand is zero.
-            ResidentialDemand = Clamp(10 + (jobs - workers) * 100 / Math.Max(40, workers) + TaxDemandShift(TaxZone.Residential));
+            _residentialMarketDemand = Clamp(10 + (jobs - workers) * 100 / Math.Max(40, workers) + TaxDemandShift(TaxZone.Residential));
+            int vacancyPressure = Math.Min(30, _readyHousingForDemand / Math.Max(4, population / 40));
+            ResidentialDemand = Clamp(_residentialMarketDemand - vacancyPressure);
             int wantedJobs = workers * 110 / 100 + 20;
             int wantedCommercial = wantedJobs * 35 / 100;
             int wantedIndustrial = wantedJobs - wantedCommercial;

@@ -167,7 +167,8 @@ namespace XCity.Tests
 
             Assert.Equal(0, city.Population);
             Assert.Equal(recordedPeak, city.PeakPopulation);
-            Assert.True(city.TrySetCell(x + 5, z + 7, CellType.School, BuildingModel.PrimarySchool));
+            Assert.True(city.TrySetCell(x + 5, z + 7, CellType.School, BuildingModel.PrimarySchool),
+                $"The unlocked school should still be buildable at peak {city.PeakPopulation} with {city.Money} in cash.");
         }
 
         [Fact]
@@ -311,7 +312,7 @@ namespace XCity.Tests
             for (int i = 0; i < 1000; i++)
                 city.Tick();
 
-            Assert.True(city.Population > 500, $"expected population > 500 after 1000 ticks, got {city.Population} (peak {city.PeakPopulation}, happiness {city.AverageHappiness})");
+            Assert.True(city.Population > 500, $"expected population > 500 after 1000 ticks, got {city.Population} (peak {city.PeakPopulation}, happiness {city.AverageHappiness}, cash {city.Money}, tick {city.TickCount})");
             Assert.True(city.PeakPopulation > 500);
             Assert.False(city.IsBankrupt);
             Assert.True(city.Money > 0);
