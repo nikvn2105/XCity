@@ -253,6 +253,7 @@ namespace XCity
                 if (shop.Type == CellType.Commercial && shop.Level > 0)
                 {
                     _railDeliveriesAwaitingTick++;
+                    RecordCompletedRailShipment(shipment);
                     if (_trafficResult != null)
                     {
                         _trafficResult.CargoStatus[shipment.shop] = CargoServed;

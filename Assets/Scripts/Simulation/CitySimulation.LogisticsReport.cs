@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace XCity
 {
@@ -40,6 +41,13 @@ namespace XCity
         }
     }
 
+    internal enum LogisticsIssue { None, Full, NoMarketRoute, MarketShortage }
+
+    internal struct RailDispatchReport
+    {
+        internal int Offered, Waiting, Moving, Delivered;
+    }
+
     public sealed partial class CitySimulation
     {
         internal const int LogisticsReportSchemaVersion = GrowthDemandSchemaVersion + 1;
@@ -50,6 +58,87 @@ namespace XCity
         private int _railDeliveriesAwaitingTick, _portRoadDeliveries;
 
         internal LogisticsReport RecentLogistics => new LogisticsReport(_logisticsTotals, _logisticsCount);
+
+        private Dictionary<int, int> _railDeliveredThisTick = new Dictionary<int, int>();
+        private Dictionary<int, int> _railDeliveredLastTick = new Dictionary<int, int>();
+
+        internal RailDispatchReport ReadRailDispatch(int anchor)
+        {
+            var report = new RailDispatchReport { Delivered = _railDeliveredLastTick.GetValueOrDefault(anchor) };
+            if (!_trafficDirty && _trafficResult != null)
+                foreach (var shipment in _trafficResult.RailFreightOffers)
+                    if (Touches(shipment, anchor)) report.Offered++;
+            foreach (var shipment in _railShipments)
+            {
+                if (!Touches(shipment, anchor)) continue;
+                if (shipment.phase is RailShipmentPhase.Waiting or RailShipmentPhase.AtDestination) report.Waiting++;
+                else report.Moving++;
+            }
+            return report;
+
+            static bool Touches(RailShipment shipment, int anchor) =>
+                shipment.origin == anchor || shipment.destination == anchor || shipment.factory == anchor || shipment.shop == anchor;
+        }
+
+        private void RecordCompletedRailShipment(RailShipment shipment)
+        {
+            Add(shipment.origin);
+            if (shipment.destination != shipment.origin) Add(shipment.destination);
+            if (shipment.factory != shipment.origin && shipment.factory != shipment.destination) Add(shipment.factory);
+            if (shipment.shop != shipment.origin && shipment.shop != shipment.destination && shipment.shop != shipment.factory)
+                Add(shipment.shop);
+
+            void Add(int index) => _railDeliveredThisTick[index] = _railDeliveredThisTick.GetValueOrDefault(index) + 1;
+        }
+
+        internal bool TryFindLogisticsIssue(out int anchor, out LogisticsIssue issue)
+        {
+            int best = -1;
+            LogisticsIssue found = LogisticsIssue.None;
+            bool currentFarm = _farmDispatchRoadVersion == Roads.Version &&
+                _farmDispatchEndpointVersion == _farmDeliveryEndpointVersion;
+            if (_farmWarehouses != null)
+                foreach (var (warehouse, stock) in _farmWarehouses)
+                {
+                    if (currentFarm && stock.Stock > 0 && stock.Routes.Count == 0)
+                        Consider(warehouse, LogisticsIssue.NoMarketRoute);
+                    else if (stock.Stock >= FarmStockCapacity) Consider(warehouse, LogisticsIssue.Full);
+                }
+            foreach (int port in _portYards.Keys)
+            {
+                var inventory = PortYardInventory(port);
+                if (inventory.Capacity > 0 && inventory.Imports + inventory.Exports >= inventory.Capacity)
+                    Consider(port, LogisticsIssue.Full);
+            }
+            foreach (int station in _railYards.Keys)
+            {
+                var inventory = RailYardInventory(station);
+                if (inventory.Capacity > 0 && inventory.Stock >= inventory.Capacity)
+                    Consider(station, LogisticsIssue.Full);
+            }
+            if (currentFarm && _farmWarehouses?.Count > 0 && _produceMarkets != null)
+                foreach (var (market, supply) in _produceMarkets)
+                    if (supply.Received < FarmMarketDemand) Consider(market, LogisticsIssue.MarketShortage);
+            anchor = best;
+            issue = found;
+            return best >= 0;
+
+            void Consider(int index, LogisticsIssue candidate)
+            {
+                int priority = Rank(candidate), previous = Rank(found);
+                if (priority < previous || priority == previous && index >= best) return;
+                best = index;
+                found = candidate;
+            }
+
+            static int Rank(LogisticsIssue value) => value switch
+            {
+                LogisticsIssue.NoMarketRoute => 3,
+                LogisticsIssue.Full => 2,
+                LogisticsIssue.MarketShortage => 1,
+                _ => 0
+            };
+        }
 
         private void RecordLogisticsTick(BudgetReport budget)
         {
@@ -67,6 +156,8 @@ namespace XCity
                 cargoPortCost = budget.CargoPortUpkeep
             });
             _railDeliveriesAwaitingTick = 0;
+            (_railDeliveredThisTick, _railDeliveredLastTick) = (_railDeliveredLastTick, _railDeliveredThisTick);
+            _railDeliveredThisTick.Clear();
         }
 
         private void AddLogisticsSample(LogisticsTotals sample)

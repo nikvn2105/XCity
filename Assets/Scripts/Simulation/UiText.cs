@@ -1280,6 +1280,18 @@ namespace XCity
                 $"Đông–Tây: {TrafficLightRules.WaitForApproach(average, preference, 0) / 10d:0.#} ô";
         }
 
+        internal const string LogisticsNoIssue = "Chưa thấy điểm nghẽn trong số liệu hiện có";
+        internal static string LogisticsFocusIssue(LogisticsIssue issue, int x, int z) => issue switch
+        {
+            LogisticsIssue.Full => $"Xem kho hoặc bãi đầy ({x}, {z})",
+            LogisticsIssue.NoMarketRoute => $"Xem kho chưa có đường tới chợ ({x}, {z})",
+            LogisticsIssue.MarketShortage => $"Xem chợ thiếu nông sản ({x}, {z})",
+            _ => LogisticsNoIssue
+        };
+
+        internal static string RailDispatchLine(RailDispatchReport report) =>
+            $"Hàng qua ga · Đề xuất: {report.Offered:N0} · Chờ trên chuỗi: {report.Waiting:N0} · Đang đi: {report.Moving:N0} · Đã giao lượt trước: {report.Delivered:N0}";
+
         internal const string TransitModeBus = "Buýt";
         internal const string TransitModeMetro = "Metro";
         internal const string TransitModeRail = "Tàu";

@@ -155,11 +155,14 @@ namespace XCity.Tests
             Assert.Equal(0, city.LastBudget.FarmIncome);
             Assert.Equal(100, city.GetFarmWarehouseReport(Warehouse).Stock);
             Assert.False(city.GetFarmWarehouseReport(Warehouse).HasMarketRoute);
+            Assert.True(city.TryFindLogisticsIssue(out int issueAt, out var issue));
+            Assert.Equal((Warehouse, LogisticsIssue.NoMarketRoute), (issueAt, issue));
 
             Assert.True(city.TryUndoBuild());
             city.Tick();
             Assert.Equal(32, city.LastBudget.FarmIncome);
             Assert.Equal(68, city.GetFarmWarehouseReport(Warehouse).Stock);
+            Assert.False(city.TryFindLogisticsIssue(out _, out _));
 
             Assert.True(city.TryBuildRoad(new[] { (_x + 22, _z - 1), (_x + 21, _z - 1), (_x + 20, _z - 1) },
                 RoadType.OneWay));

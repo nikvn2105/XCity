@@ -564,6 +564,13 @@ namespace XCity
                     ? _city.GetResidentialGrowthStatus(anchor / GridSize, anchor % GridSize)
                     : ResidentialGrowthStatus.None;
                 if (inspecting) AppendBuildingDiagnosis(body, diagnosis, residential, growth);
+                if (inspecting && (inspected.Model == BuildingModel.CargoPort ||
+                    inspected.Type is CellType.Industrial or CellType.Commercial || _city.IsFreightRailStation(anchor)))
+                {
+                    RailDispatchReport dispatch = _city.ReadRailDispatch(anchor);
+                    if (dispatch.Offered != 0 || dispatch.Waiting != 0 || dispatch.Moving != 0 || dispatch.Delivered != 0)
+                        body.Append(FactLine(UiText.RailDispatchLine(dispatch))).Append('\n');
+                }
                 if (inspected.Type is CellType.Residential or CellType.Commercial or CellType.Industrial)
                     AppendUtilityDiagnosis(body, anchor / GridSize, anchor % GridSize, growth);
                 for (int i = 1; i < parts.Length; i++)
