@@ -2,6 +2,8 @@
 
 Workflow **XCity Build Card Art** (`.github/workflows/build-card-art.yml`) dựng bản Unity Linux riêng và chạy chế độ `-xcityBuildCardArt`. Workflow **XCity Preview Screenshots** tiếp tục chụp ảnh toàn cảnh bằng thiết lập hiện tại.
 
+Xem [ảnh mẫu công trình](build-card-samples.png) và [bộ icon ở hai kích cỡ](tool-icon-samples.png).
+
 ## Cập nhật atlas
 
 1. Sau khi thêm hoặc đổi mô hình, chạy **Actions → XCity Build Card Art → Run workflow** trên nhánh chứa thay đổi.
@@ -14,7 +16,7 @@ Trong JSON, `model/<BuildingModel>` dùng giá trị số của enum. Khóa `mod
 
 ## Atlas icon
 
-Nguồn icon là [build-tool-icons.svg](build-tool-icons.svg). Khi cập nhật, xuất lại PNG bằng Inkscape và cập nhật `build-tool-icons.json` nếu vị trí thay đổi. Mỗi ô là 64×64 px và dùng cùng hệ tọa độ góc dưới trái. Bản Android và iOS dùng ASTC 4×4.
+Mỗi ô icon là 64×64 px và dùng cùng hệ tọa độ góc dưới trái. Bản Android và iOS dùng ASTC 4×4. Khi chỉnh [nguồn icon](build-tool-icons.svg), xuất lại PNG bằng Inkscape và cập nhật `build-tool-icons.json` nếu vị trí thay đổi.
 
 ```sh
 inkscape docs/build-card-art/build-tool-icons.svg \
