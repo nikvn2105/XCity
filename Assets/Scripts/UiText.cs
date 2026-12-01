@@ -628,6 +628,12 @@ namespace XCity
         public const string ReturnToMenu = "Về menu chính";
         public const string Back = "Quay lại";
         public const string Cancel = "Hủy";
+        internal const string UiKitTitle = "Thẻ công trình";
+        internal const string UiKitRotate = "Xoay";
+        internal const string UiKitApply = "Áp dụng";
+        internal const string UiKitConfirmTitle = "Xác nhận áp dụng";
+        internal const string UiKitConfirmMessage = "Áp dụng các thay đổi đang xem trước?";
+        internal static string BuildingCardSize(int width, int depth) => $"Kích thước: {width}×{depth} ô";
         public const string DeleteCity = "Xóa";
         public const string CreateCity = "Tạo thành phố";
         public const string OverwriteCity = "Ghi đè";
