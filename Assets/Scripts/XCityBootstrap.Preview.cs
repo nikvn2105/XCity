@@ -62,11 +62,6 @@ namespace XCity
                 yield return CaptureBuildReviewPreview();
                 yield break;
             }
-            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityTerrainPreview") >= 0)
-            {
-                yield return CaptureTerrainPreview();
-                yield break;
-            }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityUnifiedRampPreview") >= 0)
             {
                 _simSpeed = 0f;
@@ -108,6 +103,11 @@ namespace XCity
                 _simSpeed = 0f;
                 yield return null;
                 CaptureStarterHighwayPreview();
+                yield break;
+            }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityTerrainPreview") >= 0)
+            {
+                yield return CaptureTerrainPreview();
                 yield break;
             }
             VerifyBuildingVarietyMeshes();
