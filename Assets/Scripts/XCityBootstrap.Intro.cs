@@ -242,11 +242,10 @@ namespace XCity
             var startLow = new Vector2(.23f, .365f);
             var startHigh = new Vector2(.77f, .635f);
             Vector2 windowHome = _menuWindow.anchoredPosition;
-            float start = Time.unscaledTime;
+            float t = 0f;
 
             while (!_skipIntro)
             {
-                float t = Time.unscaledTime - start;
                 _openingRenderedTime = t;
                 float city = Smooth(IntroHoldUntil, IntroRevealUntil, t);
                 float dock = Smooth(1.55f, 2.53f, t);
@@ -268,6 +267,8 @@ namespace XCity
                 _menuWindow.anchoredPosition = windowHome - new Vector2(0f, 18f * (1f - menu));
                 if (t >= IntroMenuUntil) break;
                 yield return null;
+                // First-frame scene and shader work can take longer than the entire opening.
+                t += Mathf.Min(Time.unscaledDeltaTime, 1f / 15f);
             }
 
             FinishIntro(windowHome);
