@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -141,39 +142,142 @@ namespace XCity
         {
             var segment = RoadCurve(_roadAnchor.Value, _curvePreviewEnd.Value);
             var arc = new RoadArc(segment);
-            ElevatedHighway elevated = null;
-            if (BuildingElevatedHighway)
-                _city.QuoteElevatedHighway(segment, _highwayLevel, out elevated, out _, out _);
-            float halfWidth = _activeRoadType == RoadType.Highway && !IsRailBuildTool ? CellSize * 1.2f :
-                !IsRailBuildTool && RoadCatalog.IsPaired(_activeRoadType) ? CellSize * .81f : CellSize * .35f;
-            _blockedCurvePreview.Clear();
-            if (!valid && _activeTool == BuildTool.Road && !RoadCatalog.IsPaired(_activeRoadType) && !_strokeOverBudget)
+            bool road = _activeTool == BuildTool.Road;
+            if (road)
+            {
                 for (int i = 0; i < _stroke.Count; i++)
-                    if (_roadMarkers[i].sharedMaterial == _invalidPreviewMat) _blockedCurvePreview.Add(_stroke[i]);
-            int steps = Mathf.Clamp(Mathf.CeilToInt(arc.Length * 4f), 1, PreviewPoolCapacity);
+                {
+                    var tile = _stroke[i];
+                    bool blocked = _blockedRoadTiles.Contains(CitySimulation.CellIndex(tile.x, tile.y));
+                    _roadMarkers[i].gameObject.SetActive(blocked);
+                }
+                for (int i = 0; i < _avenuePreviewCount; i++) _roadMarkers[i].gameObject.SetActive(false);
+            }
+            if (road && _wideCurvePreview != null)
+            {
+                DrawWideCurvePreview(_wideCurvePreview, valid, segment.wideAvenue);
+                return;
+            }
+
+            float halfWidth = (road && segment.type == RoadType.Highway ? HighwayGeometry.HalfWidth :
+                road && segment.wideAvenue ? HighwayGeometry.AvenueHalfWidth : .35f) * CellSize;
+            int steps = Mathf.Clamp(Mathf.CeilToInt(arc.Length * (road ? 8f : 4f)), 1, PreviewPoolCapacity);
             for (int i = 0; i < steps; i++)
             {
                 float t0 = (float)i / steps, t1 = (float)(i + 1) / steps;
-                Vector3 a = Point(t0, out Vector3 forwardA), b = Point(t1, out Vector3 forwardB);
+                Vector3 a = Point(t0, out Vector3 forwardA, out float paramA), b = Point(t1, out Vector3 forwardB, out float paramB);
                 Vector3 leftA = Vector3.Cross(Vector3.up, forwardA) * halfWidth;
                 Vector3 leftB = Vector3.Cross(Vector3.up, forwardB) * halfWidth;
                 Vector3 middle = (a + b) * .5f;
-                var tile = new Vector2Int(Mathf.FloorToInt(middle.x / CellSize), Mathf.FloorToInt(middle.z / CellSize));
-                bool good = valid || _blockedCurvePreview.Count != 0 && !_blockedCurvePreview.Contains(tile);
-                Color32 tint = good ? UiTheme.Valid : UiTheme.Error;
-                tint.a = 108;
+                int x = Mathf.FloorToInt(middle.x / CellSize), z = Mathf.FloorToInt(middle.z / CellSize);
+                bool outsideTightBend = _curveIssue == UiText.CurveTooSharp && segment.SliderRadiusFitsAt((paramA + paramB) * .5f);
+                Color32 tint = CurvePreviewColor(x, z, valid || outsideTightBend);
                 _constructionGhost.AddQuad(a - leftA, a + leftA, b + leftB, b - leftB, Vector3.up, tint);
-                if ((i & 3) == 1) AddConstructionArrow(middle + Vector3.up * .03f, forwardA,
-                    new Color32(255, 255, 255, 220));
+                if ((i & 3) < 2 && road && segment.type is not (RoadType.Pedestrian or RoadType.OneWay))
+                    AddPreviewStripe(a, b, leftA.normalized, leftB.normalized);
+                if ((i & (road ? 15 : 3)) != 1 || road && segment.type == RoadType.Pedestrian) continue;
+                var arrow = middle + Vector3.up * .05f;
+                var paint = new Color32(255, 255, 255, 230);
+                if (!road || segment.type == RoadType.OneWay) AddConstructionArrow(arrow, forwardA, paint);
+                else
+                {
+                    AddConstructionArrow(arrow + leftA * .54f, forwardA, paint);
+                    AddConstructionArrow(arrow - leftA * .54f, -forwardA, paint);
+                }
             }
 
-            Vector3 Point(float t, out Vector3 forward)
+            Vector3 Point(float t, out Vector3 forward, out float parameter)
             {
-                RoadPoint sample = arc.Sample(t * arc.Length, out RoadPoint tangent);
+                RoadPoint sample = arc.Sample(t * arc.Length, out RoadPoint tangent, out parameter);
                 forward = new Vector3(tangent.X, 0f, tangent.Z);
-                float x = sample.X * CellSize, z = sample.Z * CellSize;
-                float y = elevated != null && elevated.FitsRamps ? elevated.Height(t) : WorldTerrain.SurfaceY(x, z, CellSize);
-                return new Vector3(x, y + .30f, z);
+                return PreviewCurvePoint(sample, t);
+            }
+        }
+
+        private Color32 CurvePreviewColor(int x, int z, bool valid)
+        {
+            bool good = valid || _blockedRoadTiles.Count > 0 && CitySimulation.IsInBounds(x, z) &&
+                !_blockedRoadTiles.Contains(CitySimulation.CellIndex(x, z));
+            Color32 tint = good ? UiTheme.Valid : UiTheme.Error;
+            tint.a = 168;
+            return tint;
+        }
+
+        private Vector3 PreviewCurvePoint(RoadPoint p, float t)
+        {
+            float x = p.X * CellSize, z = p.Z * CellSize;
+            float y = _elevatedCurvePreview != null && _elevatedCurvePreview.FitsRamps
+                ? _elevatedCurvePreview.Height(t) : WorldTerrain.SurfaceY(x, z, CellSize);
+            return new Vector3(x, y + .32f, z);
+        }
+
+        private void AddPreviewStripe(Vector3 a, Vector3 b, Vector3 sideA, Vector3 sideB)
+        {
+            Vector3 lift = Vector3.up * .04f;
+            Vector3 leftA = sideA * .055f, leftB = sideB * .055f;
+            _constructionGhost.AddQuad(a - leftA + lift, a + leftA + lift, b + leftB + lift, b - leftB + lift,
+                Vector3.up, new Color32(255, 255, 255, 205));
+        }
+
+        private void DrawWideCurvePreview(HighwayGeometry shape, bool valid, bool avenue)
+        {
+            float half = avenue ? HighwayGeometry.AvenueHalfWidth : HighwayGeometry.HalfWidth;
+            Span<RoadPoint> quad = stackalloc RoadPoint[4];
+            Span<RoadPoint> clipped = stackalloc RoadPoint[8];
+            foreach (var (key, slice) in shape.Tiles)
+            {
+                int x = key / GridSize, z = key % GridSize;
+                Color32 color = CurvePreviewColor(x, z, valid);
+                for (int i = slice.First; i <= slice.Last; i++)
+                {
+                    shape.Quad(i, -half, half, quad);
+                    int count = HighwayGeometry.ClipToTile(quad, x, z, clipped);
+                    if (count < 3) continue;
+                    float t0 = (float)i / shape.Steps, t1 = (float)(i + 1) / shape.Steps;
+                    RoadPoint cross = shape.Offset(t1, 0f, out _) - shape.Offset(t0, 0f, out _);
+                    RoadPoint start = shape.Offset(t0, 0f, out _);
+                    Vector3 first = Point(clipped[0]);
+                    for (int j = 2; j < count; j++)
+                        _constructionGhost.AddTriangle(first, Point(clipped[j - 1]), Point(clipped[j]), Vector3.up, color);
+
+                    Vector3 Point(RoadPoint p)
+                    {
+                        float along = Mathf.Clamp01(RoadPoint.Dot(p - start, cross) / Mathf.Max(.00001f, cross.LengthSquared));
+                        return PreviewCurvePoint(p, Mathf.Lerp(t0, t1, along));
+                    }
+                }
+            }
+
+            float lane = avenue ? .45f : HighwayGeometry.LaneDivider;
+            for (int i = 0; i < shape.Steps; i++)
+            {
+                float t0 = (float)i / shape.Steps, t1 = (float)(i + 1) / shape.Steps;
+                if ((i % 8) < 4)
+                {
+                    Stripe(lane);
+                    Stripe(-lane);
+                }
+                if (i % 16 == 6)
+                {
+                    Arrow(half * .72f, 1f);
+                    Arrow(-half * .72f, -1f);
+                }
+
+                void Stripe(float offset)
+                {
+                    Vector3 a = PreviewCurvePoint(shape.Offset(t0, offset, out var tangentA), t0);
+                    Vector3 b = PreviewCurvePoint(shape.Offset(t1, offset, out var tangentB), t1);
+                    AddPreviewStripe(a, b, new Vector3(tangentA.Right.X, 0f, tangentA.Right.Z),
+                        new Vector3(tangentB.Right.X, 0f, tangentB.Right.Z));
+                }
+
+                void Arrow(float offset, float sign)
+                {
+                    float t = (t0 + t1) * .5f;
+                    Vector3 p = PreviewCurvePoint(shape.Offset(t, offset, out var tangent), t) + Vector3.up * .04f;
+                    AddConstructionArrow(p, new Vector3(tangent.X * sign, 0f, tangent.Z * sign),
+                        new Color32(255, 255, 255, 230));
+                }
             }
         }
 

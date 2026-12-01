@@ -2418,7 +2418,6 @@ namespace XCity
                 }
                 bool isBridge = _activeTool == BuildTool.Bridge || BuildingOverpass;
                 bool hasCurvePreview = !reviewing && _curvePreviewEnd.HasValue;
-                if (hasCurvePreview) RefreshCurvePreview();
                 bool showStrokeCost = !reviewing && (hasCurvePreview ? _curvePreviewPath?.Count > 0
                     : isBridge ? HasBridgePrice : _stroke.Count > 0);
                 if (showStrokeCost)

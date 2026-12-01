@@ -14,22 +14,46 @@ namespace XCity
 
         internal IReadOnlyDictionary<int, HighwayGeometry> Highways => _highways;
 
-        internal bool QuoteHighway(RoadSegment segment, out HighwayGeometry geometry, out int cost)
+        internal bool QuoteHighway(RoadSegment segment, out HighwayGeometry geometry, out int cost) =>
+            QuoteHighway(segment, out geometry, out cost, null, out _);
+
+        internal bool QuoteHighway(RoadSegment segment, out HighwayGeometry geometry, out int cost,
+            HashSet<int> blocked, out LotIssue issue)
         {
             cost = 0;
-            if (!HighwayGeometry.TryCreate(segment, out geometry) || IsBankrupt || PeakPopulation < RoadCatalog.HighwayUnlock)
-                return false;
+            issue = LotIssue.Unavailable;
+            if (!HighwayGeometry.TryCreate(segment, out geometry)) return false;
+            if (IsBankrupt) { issue = LotIssue.Funds; return false; }
+            if (PeakPopulation < RoadCatalog.HighwayUnlock) { issue = LotIssue.Locked; return false; }
+            issue = LotIssue.None;
             foreach (int key in geometry.Tiles.Keys)
             {
-                int x = key / GridSize, z = key % GridSize;
-                if (!HighwayGround(x, z) || DiamondAt(x, z) != null || PresetRampAt(x, z) != null) return false;
-                int deck = ElevatedHighwayAt(x, z);
-                if (deck != 0 && !geometry.SharesEndpoint(_elevatedHighways[deck].Geometry, key) &&
-                    !CanBuildUnderHighway(x, z, CellType.Road)) return false;
-                if (_cells[x, z].Type == CellType.Empty) cost += RoadCatalog.Cost(RoadType.Highway);
-                else if (!HighwayCanShare(key, geometry)) return false;
+                LotIssue tile = HighwayTileIssue(key, geometry);
+                if (tile != LotIssue.None)
+                {
+                    if (issue == LotIssue.None) issue = tile;
+                    if (blocked == null) return false;
+                    blocked.Add(key);
+                }
+                else if (_cells[key / GridSize, key % GridSize].Type == CellType.Empty)
+                    cost += RoadCatalog.Cost(RoadType.Highway);
             }
-            return cost > 0 && Money >= cost;
+            if (issue != LotIssue.None) return false;
+            issue = cost == 0 ? LotIssue.Unavailable : Money < cost ? LotIssue.Funds : LotIssue.None;
+            return issue == LotIssue.None;
+        }
+
+        private LotIssue HighwayTileIssue(int key, HighwayGeometry geometry)
+        {
+            int x = key / GridSize, z = key % GridSize;
+            if (!WorldTerrain.IsLand(x, z)) return LotIssue.Water;
+            if (WorldTerrain.IsSlope(x, z)) return LotIssue.Slope;
+            if (DiamondAt(x, z) != null || PresetRampAt(x, z) != null) return LotIssue.Occupied;
+            int deck = ElevatedHighwayAt(x, z);
+            if (deck != 0 && !geometry.SharesEndpoint(_elevatedHighways[deck].Geometry, key) &&
+                !CanBuildUnderHighway(x, z, CellType.Road)) return LotIssue.Occupied;
+            return _cells[x, z].Type == CellType.Empty || HighwayCanShare(key, geometry)
+                ? LotIssue.None : LotIssue.Occupied;
         }
 
         private static bool HighwayGround(int x, int z) =>
