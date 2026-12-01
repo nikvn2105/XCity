@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="128" viewBox="0 0 512 128">
+  <g fill="none" stroke="#eef5f7" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+    <g id="transport">
+      <path d="M13 52l13-40m12 0 13 40"/>
+      <path stroke="#60dccc" d="M32 14v7m0 8v7m0 8v6"/>
+    </g>
+    <g id="zoning" transform="translate(64)">
+      <path d="M9 50h46M14 50V29l11-8 11 8v21M36 50V15h14v35"/>
+      <path stroke="#60dccc" d="M24 36h2m-2 7h2m16-20h2m-2 8h2m-2 8h2"/>
+    </g>
+    <g id="utilities" transform="translate(128)">
+      <path d="M26 12 12 35h14l-3 17 12-18"/>
+      <path stroke="#60dccc" d="M43 16c7 10 12 16 12 23a12 12 0 0 1-24 0c0-7 5-13 12-23Z"/>
+    </g>
+    <g id="services" transform="translate(192)">
+      <path d="M32 11c7 5 13 6 20 8v12c0 11-8 18-20 23-12-5-20-12-20-23V19c7-2 13-3 20-8Z"/>
+      <path stroke="#60dccc" d="M32 24v16m-8-8h16"/>
+    </g>
+    <g id="parks" transform="translate(256)">
+      <path d="M14 51c3-11 12-20 23-25"/>
+      <path stroke="#8de29c" d="M20 41c-7-6-5-17 3-22 7-5 18-5 29-6-3 12-6 22-13 27-6 5-13 6-19 1Z"/>
+    </g>
+    <g id="terrain" transform="translate(320)">
+      <path d="M9 49h46M9 42c9 0 16-5 21-11 6-7 13 6 25 7"/>
+      <path stroke="#60dccc" d="M9 32c9 0 13-6 19-13 8-9 16 9 27 9"/>
+    </g>
+    <g id="curved-road" transform="translate(0 64)">
+      <path d="M12 52C11 25 25 11 52 12M32 52c-1-14 5-21 20-20"/>
+      <path stroke="#60dccc" d="M22 49c0-3 0-5 1-8m3-7c1-2 3-4 5-6m7-4 8-2"/>
+    </g>
+    <g id="freight-station" transform="translate(64 64)">
+      <path d="M11 42h42M11 51h42m-36-9v9m13-9v9m13-9v9"/>
+      <rect x="12" y="15" width="40" height="21" rx="2" stroke="#f5ae72"/>
+      <path stroke="#f5ae72" d="M22 21v9m10-9v9m10-9v9"/>
+    </g>
+    <g id="raise-terrain" transform="translate(128 64)">
+      <path d="M9 46h11l7-7h10l7 7h11M9 53h46"/>
+      <path stroke="#60dccc" d="M32 31V12m-8 8 8-8 8 8"/>
+    </g>
+    <g id="lower-terrain" transform="translate(192 64)">
+      <path d="M9 39h11l7 7h10l7-7h11M9 53h46"/>
+      <path stroke="#f5ae72" d="M32 12v19m-8-8 8 8 8-8"/>
+    </g>
+    <g id="level-terrain" transform="translate(256 64)">
+      <path d="M9 44h46M9 53h46"/>
+      <path stroke="#60dccc" d="M12 26h40m-33-6-7 6 7 6m26-12 7 6-7 6"/>
+    </g>
+    <g id="container-yard" transform="translate(320 64)">
+      <path d="M9 51h46M12 44h40"/>
+      <path stroke="#f5ae72" d="M15 44V28h17v16m0-16h17v16M23 28V14h18v14"/>
+    </g>
+  </g>
+</svg>

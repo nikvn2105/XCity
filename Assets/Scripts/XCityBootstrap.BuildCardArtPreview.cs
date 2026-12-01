@@ -38,7 +38,8 @@ namespace XCity
             var mesh = new Mesh { name = "BuildCardPreview" };
             var stage = new GameObject("BuildCardStage") { layer = 31 };
             stage.AddComponent<MeshFilter>().sharedMesh = mesh;
-            stage.AddComponent<MeshRenderer>().sharedMaterial = _buildingMaterial;
+            var stageRenderer = stage.AddComponent<MeshRenderer>();
+            stageRenderer.sharedMaterial = _buildingMaterial;
             var cameraHost = new GameObject("BuildCardCamera");
             var camera = cameraHost.AddComponent<Camera>();
             camera.enabled = false;
@@ -112,6 +113,12 @@ namespace XCity
                     }
                 }
 
+                BuildDiamondPreview(out var diamond);
+                _cityRenderer.BuildCardDiamond(mesh, diamond);
+                stageRenderer.sharedMaterial = _vertexColorMat;
+                camera.transform.rotation = Quaternion.LookRotation(new Vector3(-.42f, -1.5f, -1f), Vector3.up);
+                CaptureMesh("tool/diamond-interchange");
+
                 if (entries.Count % pageCapacity != 0) SavePage();
                 var index = new BuildArtIndex { pages = pages, entries = entries.ToArray() };
                 File.WriteAllText(Path.Combine(_previewOutput, "build-card-art.json"), JsonUtility.ToJson(index, true));
@@ -159,6 +166,11 @@ namespace XCity
             {
                 builder.ApplyTo(mesh);
                 builder.Clear();
+                CaptureMesh(key);
+            }
+
+            void CaptureMesh(string key)
+            {
                 if (mesh.vertexCount == 0) throw new InvalidOperationException($"Empty build-card mesh: {key}.");
                 Bounds bounds = mesh.bounds;
                 Vector3 e = bounds.extents;

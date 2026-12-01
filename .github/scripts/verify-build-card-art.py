@@ -39,7 +39,7 @@ def verify(directory):
     assert len(keys) >= 100
     for family in ("model/", "zone/"):
         assert any(key.startswith(family) for key in keys)
-    assert "tool/rail-freight-station" in keys
+    assert {"tool/rail-freight-station", "tool/diamond-interchange"} <= keys
     print(f"Atlas verified: {len(keys)} tiles on {index['pages']} pages")
 
 
