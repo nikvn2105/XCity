@@ -5,11 +5,11 @@ using UnityEngine;
 
 namespace XCity.EditorTools
 {
-    // Sets the default app icon from the logo before every build, so CI builds pick it up too.
+    // Sets the default app icon before every build, so CI builds pick it up too.
     // Unity derives every iOS icon size from the default icon when no per-platform icons are set.
     internal sealed class XCityAppIcon : IPreprocessBuildWithReport
     {
-        private const string IconPath = "Assets/Resources/XCityLogo.png";
+        private const string IconPath = "Assets/Branding/XCityAppIcon.png";
 
         public int callbackOrder => 0;
 
