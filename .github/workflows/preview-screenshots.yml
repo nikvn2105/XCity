@@ -63,6 +63,10 @@ jobs:
           test -s preview/starter-highway-map.png
           test -s preview/starter-highway-river.png
           test -s preview/starter-highway-gate.png
+          test -s preview/outside-moving-van.png
+          test -s preview/outside-delivery.png
+          grep -q XCITY_MOVE_IN_ON_RAMP preview/starter-player.log
+          grep -q XCITY_OUTSIDE_FREIGHT_ARRIVED preview/starter-player.log
           grep -q XCITY_STARTER_HIGHWAY_PREVIEW_DONE preview/starter-player.log
           ls -la preview
           tail -n 80 preview/player.log || true

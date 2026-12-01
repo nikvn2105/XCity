@@ -312,6 +312,7 @@ namespace XCity
         public RoadSegment[] roadSegments, highways;
         public SavedElevatedHighway[] elevatedHighways;
         public SavedDiamondInterchange[] diamondInterchanges;
+        public int[] pendingMoveIns;
         public bool sandbox;
         public BusRouteData[] busRoutes;
         public int nextBusRouteId;
@@ -378,7 +379,7 @@ namespace XCity
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
         internal const int CivicServiceTierSchemaVersion = 46;
-        internal const int CurrentSchemaVersion = DiamondSchemaVersion;
+        internal const int CurrentSchemaVersion = OutsideTrafficSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -487,6 +488,7 @@ namespace XCity
             int index = CellIndex(x, z);
             TrackSegmentCell(index, type);
             CityCell current = _cells[x, z];
+            ForgetRemovedFoundation(index, previous);
             if (type == CellType.RailYard || previous.Type == CellType.RailYard)
             {
                 TrackRailYard(index, previous, current);
@@ -694,6 +696,7 @@ namespace XCity
         private void PushUndo(List<(int X, int Z, CityCell Cell)> cells, int spent,
             List<(int X, int Z, byte Tier)> terrain = null, List<int> lights = null, bool installedLights = false)
         {
+            RegisterMoveInFoundations(cells);
             if (_undoSteps.Count == MaxUndoSteps) _undoSteps.RemoveAt(0);
             _undoSteps.Add(new UndoStep
             {
@@ -1242,6 +1245,7 @@ namespace XCity
             WriteHighways(snapshot);
             WriteElevatedHighways(snapshot);
             WriteDiamonds(snapshot);
+            SaveMoveIns(snapshot);
             WriteBusRoutes(snapshot);
             WriteMetroRoutes(snapshot);
             WriteRailRoutes(snapshot);
@@ -1378,7 +1382,7 @@ namespace XCity
                 restored.RestoreBudget(snapshot);
                 if (!restored.RestoreUtilityOutputs(snapshot)) return false;
                 restored.RestoreRoadSegments(snapshot);
-                if (!restored.RestoreHighways(snapshot) || !restored.RestoreElevatedHighways(snapshot) || !restored.RestoreDiamonds(snapshot)) return false;
+                if (!restored.RestoreHighways(snapshot) || !restored.RestoreElevatedHighways(snapshot) || !restored.RestoreDiamonds(snapshot) || !restored.RestoreMoveIns(snapshot)) return false;
                 if (!restored.RestoreBusRoutes(snapshot)) return false;
                 if (!restored.RestoreMetroRoutes(snapshot)) return false;
                 if (!restored.RestoreRailRoutes(snapshot) || !restored.RestorePortStocks(snapshot) || !restored.RestoreRailLogistics(snapshot) || !restored.RestoreFerryRoutes(snapshot) ||

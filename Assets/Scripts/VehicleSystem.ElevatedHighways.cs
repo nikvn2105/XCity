@@ -11,6 +11,12 @@ namespace XCity
             internal int Leg, Version;
             internal float Distance;
             internal bool Outer, Finished;
+            internal OutsideTrip Outside;
+            internal FreightOrder Freight;
+            internal readonly List<int> Streets = new List<int>();
+            internal int OutsideLot, StreetStart, StreetVersion, BankHeading;
+            internal bool StreetActive, StreetPassed;
+            internal float Dwell;
         }
 
         private readonly Stack<Vehicle> _highwayDrivers = new Stack<Vehicle>(8);
@@ -24,7 +30,7 @@ namespace XCity
         private int _diamondRouteVersion = -1, _diamondTrafficIndex;
         private float _diamondDepartureTimer;
 
-        private Vehicle CreateHighwayDriver(RoadPoint start, RoadPoint end, bool outer, List<HighwayLeg> route = null)
+        private Vehicle CreateHighwayDriver(RoadPoint start, RoadPoint end, bool outer, List<HighwayLeg> route = null, VehicleTemplate template = null)
         {
             if (_vehicles.Count >= MaxVehicles) return null;
             Vehicle vehicle = _highwayDrivers.Count != 0 ? _highwayDrivers.Pop() : new Vehicle { Highway = new HighwayDrive() };
@@ -40,8 +46,11 @@ namespace XCity
             drive.Version = _city.HighwayNetworkVersion;
             drive.Outer = outer;
             drive.Finished = false;
+            drive.Outside = OutsideTrip.None;
+            drive.StreetActive = drive.StreetPassed = false;
+            drive.Dwell = 0f;
             vehicle.Id = ++_nextVehicleId;
-            vehicle.Template = VehicleMeshFactory.PickOrdinary(_rng, VehicleCategory.Residential);
+            vehicle.Template = template ?? VehicleMeshFactory.PickOrdinary(_rng, VehicleCategory.Residential);
             vehicle.Speed = vehicle.Template.Speed * 1.45f;
             vehicle.CurrentSpeed = vehicle.Speed;
             vehicle.WheelAngle = 0f;
@@ -142,13 +151,29 @@ namespace XCity
         {
             UpdateMapGateTraffic(dt);
             UpdateDiamondTraffic(dt);
-            if (_activeHighwayDrivers == 0) return;
+            if (_activeHighwayDrivers == 0)
+            {
+                UpdateMoveInTraffic(dt);
+                return;
+            }
             for (int i = _vehicles.Count - 1; i >= 0; i--)
             {
                 Vehicle vehicle = _vehicles[i];
                 HighwayDrive drive = vehicle.Highway;
                 if (drive == null) continue;
-                if (drive.Version != _city.HighwayNetworkVersion)
+                if (drive.Finished)
+                {
+                    drive.Dwell -= dt;
+                    if (drive.Dwell <= 0f && !IsFollowed(vehicle)) RemoveVehicleAt(i);
+                    continue;
+                }
+                if (drive.Outside != OutsideTrip.None && !IsOutsideTripStillValid(vehicle))
+                {
+                    FinishOutsideTrip(vehicle, arrived: false);
+                    continue;
+                }
+                if (drive.Version != _city.HighwayNetworkVersion &&
+                    !(drive.StreetActive && drive.Outside is OutsideTrip.MoveIn or OutsideTrip.Import))
                 {
                     drive.Version = _city.HighwayNetworkVersion;
                     foreach (var leg in drive.Legs)
@@ -157,19 +182,24 @@ namespace XCity
                             ? _city.Highways.TryGetValue(leg.Id, out var geometry) && geometry == leg.Geometry
                             : _city.ElevatedHighways.TryGetValue(leg.Id, out var deck) && deck == leg.Deck;
                         if (valid) continue;
-                        drive.Finished = true;
-                        vehicle.CurrentSpeed = 0f;
+                        if (drive.Outside != OutsideTrip.None) FinishOutsideTrip(vehicle, arrived: false);
+                        else
+                        {
+                            drive.Finished = true;
+                            vehicle.CurrentSpeed = 0f;
+                        }
                         break;
                     }
                 }
-                if (drive.Finished)
+                if (drive.Finished) continue;
+                if (drive.StreetActive)
                 {
-                    if (!IsFollowed(vehicle)) RemoveVehicleAt(i);
+                    AdvanceOutsideStreet(vehicle, dt);
                     continue;
                 }
-
-                AdvanceHighwayDriver(vehicle, vehicle.Speed * dt);
+                AdvanceOutsideHighway(vehicle, dt);
             }
+            UpdateMoveInTraffic(dt);
         }
 
         private void AdvanceHighwayDriver(Vehicle vehicle, float distance)
@@ -205,6 +235,11 @@ namespace XCity
         private void SampleHighwayDriver(Vehicle vehicle, out Vector3 position, out Vector3 tangent)
         {
             var drive = vehicle.Highway;
+            if (drive.StreetActive)
+            {
+                SampleOutsideStreet(vehicle, out position, out tangent);
+                return;
+            }
             RoadPoint point = drive.Legs[drive.Leg].Sample(drive.Distance, drive.Outer,
                 out float y, out var bearing, out float grade);
             position = new Vector3(point.X * _cellSize, y + .05f, point.Z * _cellSize);
@@ -213,7 +248,11 @@ namespace XCity
 
         private void ReturnHighwayDriver(Vehicle vehicle)
         {
+            if (vehicle.Highway.Outside != OutsideTrip.None && !vehicle.Highway.Finished)
+                FinishOutsideTrip(vehicle, arrived: false);
             vehicle.Highway.Legs.Clear();
+            vehicle.Highway.Streets.Clear();
+            vehicle.Route = null;
             _highwayDrivers.Push(vehicle);
             _activeHighwayDrivers--;
         }
@@ -237,7 +276,7 @@ namespace XCity
 
         internal void PreviewMapGateTraffic()
         {
-            UpdateHighwayDrives(.1f);
+            UpdateMapGateTraffic(.1f);
             Update(0f);
             if (_outboundGateRoute.Count == 0 || _inboundGateRoute.Count == 0 || _activeHighwayDrivers < 8)
                 throw new System.InvalidOperationException("Starter gates lack bidirectional through traffic.");

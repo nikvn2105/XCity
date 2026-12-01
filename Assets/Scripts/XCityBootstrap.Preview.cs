@@ -28,6 +28,7 @@ namespace XCity
             Directory.CreateDirectory(_previewOutput);
             if (StarterHighwayPreview)
             {
+                _simSpeed = 0f;
                 yield return null;
                 CaptureStarterHighwayPreview();
                 yield break;
@@ -421,6 +422,7 @@ namespace XCity
             using var capture = new StarterPreviewCapture(_cam);
             Capture("starter-highway-river.png", crossing, 105f, 59f, 35f);
             Capture("starter-highway-gate.png", gateTarget, 67f, 48f, gateYaw);
+            CaptureOutsidePreview(capture);
             Debug.Log("XCITY_STARTER_HIGHWAY_PREVIEW_DONE");
             Application.Quit();
 

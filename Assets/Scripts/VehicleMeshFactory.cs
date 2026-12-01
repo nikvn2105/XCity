@@ -113,6 +113,10 @@ namespace XCity
             return _cargoTrucks[container ? 3 : 0];
         }
 
+        private static VehicleTemplate _movingVan;
+        internal static VehicleTemplate MovingVan => _movingVan ??=
+            BuildDeliveryVan(new Color32(241, 233, 211, 255), new Color32(202, 104, 45, 255));
+
         private static int _totalWeight;
         private static WeightedTemplate[][] _categoryPools;
         private static int[] _categoryWeights;
