@@ -28,6 +28,7 @@ namespace XCity
             Directory.CreateDirectory(_previewOutput);
             if (StarterHighwayPreview)
             {
+                _simSpeed = 0f;
                 yield return null;
                 CaptureStarterHighwayPreview();
                 yield break;

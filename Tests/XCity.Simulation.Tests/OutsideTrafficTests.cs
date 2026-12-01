@@ -112,6 +112,20 @@ namespace XCity.Tests
             Assert.Equal(0, city.LastBudget.CargoExportIncome);
         }
 
+        [Fact]
+        public void OutsideAndLocalFreightShareOneDispatchLimit()
+        {
+            var queue = new FreightMissionQueue();
+            for (int i = 0; i < 12; i++)
+                queue.EnqueueContainer(new FreightOrder(FreightSource.PortYard, 3, i), 1);
+            for (int i = 12; i < 18; i++)
+                queue.EnqueueShop(new FreightOrder(FreightSource.OffMap, -1, i), needsDelivery: true, assigned: false);
+            for (int i = 0; i < FreightMissionQueue.ActiveLimit; i++)
+                Assert.True(queue.TryDispatch(_ => true, out _));
+            Assert.False(queue.TryDispatch(_ => true, out _));
+            Assert.Equal(2, queue.PendingCount);
+        }
+
         private static CitySimulation StarterCity()
         {
             WorldTerrain.Use(new MapSpec(MapStyle.Continent, 9));

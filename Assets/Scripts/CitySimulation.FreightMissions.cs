@@ -8,7 +8,7 @@ namespace XCity
             new Dictionary<int, (int, int)>();
         private readonly HashSet<int> _marketsWithProduce = new HashSet<int>();
         private readonly FreightMissionQueue _freightMissions = new FreightMissionQueue();
-        private int _outsideFreightVersion = -1;
+        private int _outsideFreightVersion = -1, _outsideFreightNetwork = -1;
         private System.Predicate<FreightOrder> _discardOutsideFreight;
 
         internal FreightMissionQueue FreightMissions => _freightMissions;
@@ -57,8 +57,10 @@ namespace XCity
 
         private void PublishOutsideFreight()
         {
-            if (_mapGates.Count == 0 || _outsideFreightVersion == TrafficVersion) return;
+            if (_mapGates.Count == 0 || _outsideFreightVersion == TrafficVersion &&
+                _outsideFreightNetwork == HighwayNetworkVersion) return;
             _outsideFreightVersion = TrafficVersion;
+            _outsideFreightNetwork = HighwayNetworkVersion;
             foreach (int lot in _occupied)
             {
                 int x = lot / GridSize, z = lot % GridSize;

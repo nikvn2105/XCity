@@ -276,7 +276,7 @@ namespace XCity
 
         internal void PreviewMapGateTraffic()
         {
-            UpdateHighwayDrives(.1f);
+            UpdateMapGateTraffic(.1f);
             Update(0f);
             if (_outboundGateRoute.Count == 0 || _inboundGateRoute.Count == 0 || _activeHighwayDrivers < 8)
                 throw new System.InvalidOperationException("Starter gates lack bidirectional through traffic.");
