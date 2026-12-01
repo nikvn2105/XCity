@@ -1,4 +1,5 @@
 using System.Linq;
+using System.Text.Json;
 using Xunit;
 
 namespace XCity.Tests
@@ -24,6 +25,91 @@ namespace XCity.Tests
         {
             Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out var copy));
             return copy;
+        }
+
+        [Fact]
+        public void LedgerSeparatesConstructionRefundsAndBorrowingFromOperations()
+        {
+            var (x, z) = EconomyTests.FindLand(2, 4);
+            var city = new CitySimulation();
+            Assert.True(city.TrySetCell(x, z, CellType.Road));
+            Assert.Equal(CitySimulation.RoadCost, city.BudgetCapitalSpendingToday);
+            Assert.True(city.TryUndoBuild());
+            Assert.Equal(0, city.BudgetCapitalSpendingToday);
+            Assert.True(city.TrySetCell(x, z, CellType.Road));
+            Assert.True(city.TryTakeLoan());
+            int cash = city.Money;
+            city.Tick();
+
+            Assert.Equal(CitySimulation.LoanAmount, city.BudgetBorrowedToday);
+            Assert.Equal(CitySimulation.RoadCost, city.BudgetCapitalSpendingToday);
+            Assert.Equal(city.LastBudget.Net, city.Money - cash);
+            Assert.Equal(city.LastBudget.Income - city.LastBudget.Spending, city.LastNetIncome);
+            Assert.Equal(city.LastBudget.OperatingNet, city.AverageOperatingNet);
+
+            var options = new JsonSerializerOptions { IncludeFields = true };
+            string json = JsonSerializer.Serialize(city.CreateSnapshot(), options);
+            Assert.True(CitySimulation.TryRestore(JsonSerializer.Deserialize<CitySnapshot>(json, options), out var loaded));
+            Assert.Equal(city.Money, loaded.Money);
+            Assert.Equal(city.LoanBalance, loaded.LoanBalance);
+            Assert.Equal(city.BudgetCapitalSpendingToday, loaded.BudgetCapitalSpendingToday);
+            Assert.Equal(city.BudgetBorrowedToday, loaded.BudgetBorrowedToday);
+            Assert.Equal(city.AverageOperatingNet, loaded.AverageOperatingNet);
+            while (loaded.TickCount < GameClock.FirstMidnightTick) loaded.Tick();
+            Assert.Equal(0, loaded.BudgetCapitalSpendingToday);
+            Assert.Equal(0, loaded.BudgetBorrowedToday);
+            Assert.Equal(-RoadCatalog.Upkeep(RoadType.Street), loaded.AverageOperatingNet);
+        }
+
+        [Fact]
+        public void LegacyBudgetStartsRecordingFromLoadAndPreservesFinances()
+        {
+            var city = new CitySimulation();
+            city.SetTaxRate(TaxZone.Commercial, 13);
+            Assert.True(city.TryTakeLoan());
+            city.Tick();
+            CitySnapshot save = city.CreateSnapshot();
+            save.schemaVersion = CitySimulation.PopulationSchemaVersion;
+            Assert.True(CitySimulation.TryRestore(save, out var legacy));
+            Assert.Equal(city.Money, legacy.Money);
+            Assert.Equal(city.LoanBalance, legacy.LoanBalance);
+            Assert.Equal(13, legacy.GetTaxRate(TaxZone.Commercial));
+            Assert.Equal(0, legacy.BudgetSampleCount);
+            Assert.Equal(0, legacy.BudgetBorrowedToday);
+            Assert.Equal(0, legacy.BudgetCapitalSpendingToday);
+            legacy.Tick();
+            Assert.Equal(1, legacy.BudgetSampleCount);
+        }
+
+        [Theory]
+        [InlineData(250, 0, -2, 126)]
+        [InlineData(1, 500, 249, 2)]
+        [InlineData(200, 500, 249, -1)]
+        [InlineData(10, 251, 0, 1)]
+        public void RunwayAccountsForPaymentsEndingAndFirstNegativeCash(int cash, int debt, int operating, int expected)
+        {
+            CitySnapshot save = new CitySimulation().CreateSnapshot();
+            save.money = cash;
+            save.loanBalance = debt;
+            save.budgetOperatingSamples = new[] { operating };
+            Assert.True(CitySimulation.TryRestore(save, out var city));
+            Assert.Equal(expected < 0 ? (long?)null : expected, city.TicksUntilCashShortfall());
+        }
+
+        [Fact]
+        public void OperatingAverageDropsOldSamplesEvenAfterReload()
+        {
+            int count = CitySimulation.BudgetOperatingWindow;
+            CitySnapshot save = new CitySimulation().CreateSnapshot();
+            save.budgetOperatingSamples = Enumerable.Range(1, count).ToArray();
+            Assert.True(CitySimulation.TryRestore(save, out var city));
+            city.Tick();
+            city = Copy(city);
+            city.Tick();
+            Assert.Equal(count, city.BudgetSampleCount);
+            Assert.Equal((Enumerable.Range(3, count - 2).Sum()) / (decimal)count, city.AverageOperatingNet);
+            save.budgetOperatingSamples = new int[count + 1];
+            Assert.False(CitySimulation.TryRestore(save, out _));
         }
 
         [Fact]
@@ -119,8 +205,9 @@ namespace XCity.Tests
             Assert.Equal(0, CitySimulation.AdministrationCost(0));
             Assert.Equal(4, CitySimulation.AdministrationCost(300));
             Assert.Equal(50, CitySimulation.AdministrationCost(1000));
-            Assert.Equal(5000, CitySimulation.AdministrationCost(10000));
-            Assert.Equal(53000, CitySimulation.AdministrationCost(50000)); // 1.2 per resident past 10,000
+            Assert.Equal(450, CitySimulation.AdministrationCost(3000));
+            Assert.Equal(5700, CitySimulation.AdministrationCost(10000));
+            Assert.Equal(63700, CitySimulation.AdministrationCost(50000));
 
             var city = GrownStreet();
             city.Tick();

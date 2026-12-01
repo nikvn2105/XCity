@@ -11,6 +11,54 @@ namespace XCity.Tests
     {
         public enum Scenario { Balanced, HousingHeavy, IndustryHeavy, EarlyServices, Growth, Metropolis }
 
+        [Theory]
+        [InlineData(MapStyle.Classic, 0, 1u)]
+        [InlineData(MapStyle.Continent, 217, 5u)]
+        [InlineData(MapStyle.Islands, 421, 9u)]
+        public void CurrentStarterUtilitiesSupportABalancedNeighborhood(MapStyle style, int mapSeed, uint citySeed)
+        {
+            WorldTerrain.Use(new MapSpec(style, mapSeed));
+            try
+            {
+                const int length = 28;
+                var (x, z) = (from ix in Enumerable.Range(35, CitySimulation.GridSize - 40)
+                              from iz in Enumerable.Range(2, CitySimulation.GridSize - length - 4)
+                              where !WorldTerrain.IsLand(ix + 1, iz - 1) &&
+                                  Enumerable.Range(-1, 4).All(dx => Enumerable.Range(0, length)
+                                      .All(dz => CitySimulation.IsBuildable(ix + dx, iz + dz, CellType.Residential)))
+                              select (ix, iz)).First();
+                var city = new CitySimulation(citySeed);
+                Assert.True(city.TryApplyBuild(Enumerable.Range(0, length).Select(dz => (x, z + dz)), CellType.Road));
+                Assert.True(city.TrySetCell(x + 1, z, CellType.CivicService, BuildingModel.WaterPump));
+                Assert.True(city.TrySetCell(x - 1, z, CellType.PowerPlant, BuildingModel.DieselPlant));
+                Assert.True(city.TrySetCell(x + 1, z + 2, CellType.CivicService, BuildingModel.WastewaterWorks));
+                Assert.True(city.TrySetCell(x - 1, z + 5, CellType.CivicService, BuildingModel.PolicePost));
+                for (int dz = 5; dz < length; dz++)
+                {
+                    Assert.True(city.TrySetCell(x + 1, z + dz, CellType.Residential, BuildingModel.RowHouse));
+                    if (dz != 5 && dz % 4 != 0)
+                        Assert.True(city.TrySetCell(x - 1, z + dz, dz % 2 == 0 ? CellType.Industrial : CellType.Commercial));
+                }
+
+                int opening = city.Money, low = opening, peak = 0, breakEven = 0;
+                for (int tick = 1; tick <= 300 && !city.IsBankrupt; tick++)
+                {
+                    city.Tick();
+                    low = Math.Min(low, city.Money);
+                    peak = Math.Max(peak, city.Population);
+                    if (breakEven == 0 && city.LastNetIncome > 0) breakEven = tick;
+                }
+                _output.WriteLine($"Starter {style}/{mapSeed}: opening {opening}; low {low}; peak {peak}; break-even tick {breakEven}; net {city.LastNetIncome}; cash {city.Money}.");
+                Assert.Equal((80, 360), (city.WaterNetworkTotals().CleanCapacity, city.WaterNetworkTotals().SewageCapacity));
+                Assert.True(city.HasWater(x + 1, z + 6) && !city.HasDirtyWater(x + 1, z + 6));
+                Assert.True(city.HasSewage(x + 1, z + 6));
+                Assert.InRange(breakEven, 1, 120);
+                Assert.False(city.IsBankrupt);
+                Assert.True(city.LastNetIncome > 0 && low > 5000);
+            }
+            finally { WorldTerrain.Use(MapSpec.Classic); }
+        }
+
         private const int Turns = 2000;
         private const int StreetDepth = 22;
         private const int StreetCount = 14;
@@ -182,7 +230,7 @@ namespace XCity.Tests
                 // Seed 1, same 4,000-turn builder as the pre-6d reference (16,332 residents, happiness 68).
                 Assert.True(city.Population * 100 >= 16332 * 90, $"Metropolis population {city.Population} fell more than 10%.");
                 Assert.True(city.AverageHappiness >= 60, $"Metropolis happiness fell to {city.AverageHappiness}.");
-                Assert.True(city.LastNetIncome > 0);
+                Assert.InRange(city.LastNetIncome, 1, 3000);
                 int[] loads = busiestJunctions.Select(i => city.GetTrafficLoad(i / CitySimulation.GridSize,
                     i % CitySimulation.GridSize)).ToArray();
                 _output.WriteLine($"Signal comparison: {loads.Length} junctions, {signalCapex} capex, " +

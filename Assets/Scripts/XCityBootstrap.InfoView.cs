@@ -324,7 +324,11 @@ namespace XCity
             if (utility)
             {
                 int output = UtilityCatalog.Output(inspected);
-                _infoUtilityPercent.text = $"{UiText.UtilityOutput} {output}%";
+                int baseUpkeep = inspected.Type == CellType.PowerPlant ? CitySimulation.PowerUpkeep(inspected.Model) :
+                    BuildingCatalog.ServiceUpkeep(inspected.Model);
+                int upkeep = UtilityCatalog.Upkeep(inspected, baseUpkeep);
+                int ratedUpkeep = baseUpkeep + (inspected.HasUtilityModule ? UtilityCatalog.ModuleUpkeep : 0);
+                _infoUtilityPercent.text = UiText.UtilityOperatingCost(output, upkeep, upkeep - ratedUpkeep);
                 _infoUtilitySlider.SetValueWithoutNotify(output / UtilityCatalog.OutputStep);
                 _infoUtilitySlider.interactable = !_city.IsBankrupt;
             }

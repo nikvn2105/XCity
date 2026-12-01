@@ -11,12 +11,14 @@ namespace XCity
         private const int FundingStep = 10;
 
         private GameObject _budgetPanel;
-        private Text _budgetSummary;
+        private Text _budgetSummary, _budgetBalance, _budgetAverage, _budgetCapital, _budgetWarning, _budgetLargestCost;
         private Text _busFareIncome, _metroFareIncome, _railFareIncome, _ferryFareIncome;
         private Text _cargoExportIncome, _farmIncome, _taxIncentiveLoss;
         private RectTransform _budgetAccounts;
         private Button _budgetTab, _policyTab;
         private long _budgetShownTick = -1;
+        private int _budgetShownCash;
+        private CitySimulation _budgetShownCity;
         private readonly Text[] _taxRateTexts = new Text[3];
         private readonly Text[] _taxAmountTexts = new Text[3];
         private readonly Text[] _fundingTexts = new Text[5];
@@ -46,7 +48,7 @@ namespace XCity
         {
             Font font = UiTheme.Font;
             _budgetPanel = CreatePanel(_safeAreaRoot, "Budget", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                new Vector2(-390, -282), new Vector2(390, 282), new Color(UiTheme.Panel.r, UiTheme.Panel.g, UiTheme.Panel.b, 0.94f));
+                new Vector2(-390, -297), new Vector2(390, 297), new Color(UiTheme.Panel.r, UiTheme.Panel.g, UiTheme.Panel.b, 0.94f));
             UiTheme.Float(_budgetPanel.GetComponent<Image>(), 18f);
 
             Text title = CreateLabel(_budgetPanel.transform, font, UiTheme.TitleSize, UiTheme.Text, TextAnchor.MiddleLeft);
@@ -96,12 +98,13 @@ namespace XCity
                 RefreshHUD();
             });
             _loanButton.interactable = _city.CanTakeLoan;
+            AddBudgetLedger(income);
 
             Color[] lineColors =
             {
                 UiTheme.RoadGray, UiTheme.Utilities, UiTheme.Education, UiTheme.Services,
                 UiTheme.Commercial, UiTheme.Demolish, UiTheme.Residential, UiTheme.TextMuted, UiTheme.Gold, UiTheme.TextMuted,
-                UiTheme.MapTeal, UiTheme.Education, UiTheme.MapTeal, UiTheme.MapTeal, UiTheme.Education
+                UiTheme.MapTeal, UiTheme.Education, UiTheme.MapTeal, UiTheme.MapTeal, UiTheme.Education, UiTheme.Sky
             };
             for (int i = 0; i < _spendingTexts.Length; i++)
             {
@@ -115,6 +118,24 @@ namespace XCity
                     : AddBudgetRow(spending, UiText.SpendingLines[i], lineColors[i], null, null, out rate);
                 if (funded) _fundingTexts[service] = rate;
             }
+        }
+
+        private void AddBudgetLedger(Transform column)
+        {
+            AddLedgerLine(column, UiText.BudgetCashAndDebtHeader, UiTheme.TextMuted, 22f).fontStyle = FontStyle.Bold;
+            _budgetBalance = AddLedgerLine(column, "", UiTheme.Text, 20f);
+            _budgetAverage = AddLedgerLine(column, "", UiTheme.TextSoft, 20f);
+            _budgetCapital = AddLedgerLine(column, "", UiTheme.TextSoft, 20f);
+            _budgetWarning = AddLedgerLine(column, "", UiTheme.Gold, 22f);
+            _budgetLargestCost = AddLedgerLine(column, "", UiTheme.TextMuted, 20f);
+        }
+
+        private Text AddLedgerLine(Transform parent, string text, Color color, float height)
+        {
+            Text label = CreateLabel(parent, UiTheme.Font, UiTheme.SmallSize, color, TextAnchor.MiddleLeft);
+            label.text = text;
+            label.gameObject.AddComponent<LayoutElement>().minHeight = height;
+            return label;
         }
 
         private Button AddBudgetTab(string title, float left, bool policies)
@@ -174,7 +195,7 @@ namespace XCity
         {
             var row = new GameObject("Row", typeof(RectTransform));
             row.transform.SetParent(column, false);
-            row.AddComponent<LayoutElement>().minHeight = minus != null ? UiTheme.MinTouch : 20f;
+            row.AddComponent<LayoutElement>().minHeight = minus != null ? UiTheme.MinTouch : 18f;
             var layout = row.AddComponent<HorizontalLayoutGroup>();
             layout.spacing = 6;
             layout.childAlignment = TextAnchor.MiddleLeft;
@@ -254,8 +275,10 @@ namespace XCity
                 RefreshPolicyPage();
                 return;
             }
-            if (_budgetShownTick == _city.TickCount) return;
+            if (_budgetShownCity == _city && _budgetShownTick == _city.TickCount && _budgetShownCash == _city.Money) return;
+            _budgetShownCity = _city;
             _budgetShownTick = _city.TickCount;
+            _budgetShownCash = _city.Money;
             BudgetReport budget = _city.LastBudget;
             Span<int> taxes = stackalloc int[] { budget.ResidentialTax, budget.CommercialTax, budget.IndustrialTax };
             for (int i = 0; i < 3; i++)
@@ -274,11 +297,26 @@ namespace XCity
             _taxIncentiveLoss.text = $"{UiText.TaxIncentive} −${budget.TaxIncentiveLoss:N0}";
             Span<int> lines = stackalloc int[] { budget.Roads, budget.Power, budget.Education, budget.Health, budget.Police, budget.Fire,
                 budget.Garbage, budget.Other, budget.Admin, budget.Loan, budget.BusOperations, budget.MetroOperations,
-                budget.RailOperations, budget.FerryOperations, budget.Policies };
+                budget.RailOperations, budget.FerryOperations, budget.Policies, budget.WaterAndSewage };
+            int largest = 0;
             for (int i = 0; i < lines.Length; i++)
+            {
                 _spendingTexts[i].text = $"${lines[i]:N0}";
+                if (lines[i] > lines[largest]) largest = i;
+            }
+            _budgetBalance.text = _city.Sandbox ? UiText.BudgetSandbox : UiText.BudgetBalance(_city.Money, _city.LoanBalance);
+            _budgetAverage.text = _city.BudgetSampleCount == 0 ? UiText.BudgetWaitingForTicks :
+                UiText.BudgetOperatingAverage(_city.AverageOperatingNet, _city.BudgetSampleCount);
+            _budgetCapital.text = _city.Sandbox ? "" : UiText.BudgetCapitalAndBorrowing(_city.BudgetCapitalSpendingToday, _city.BudgetBorrowedToday);
+            long? runway = _city.TicksUntilCashShortfall();
+            bool inDebt = !_city.Sandbox && _city.Money < 0;
+            _budgetWarning.color = inDebt ? new Color(1f, .48f, .48f) : UiTheme.Gold;
+            _budgetWarning.text = inDebt ? UiText.BudgetDebtCountdown(CitySimulation.BankruptcyTicks - _city.TicksInDebt) :
+                runway.HasValue ? UiText.BudgetRunway(runway.Value) : "";
+            _budgetLargestCost.text = _budgetWarning.text.Length > 0 && lines[largest] > 0 ?
+                UiText.BudgetLargestCost(UiText.SpendingLines[largest], lines[largest]) : "";
 
-            int net = budget.Income - budget.Spending;
+            int net = budget.Net;
             string netColor = net < 0 ? "#ff7a7a" : "#5fe09a";
             _budgetSummary.text = $"{UiText.Income} ${budget.Income:N0} · {UiText.Spending} ${budget.Spending:N0} · " +
                 $"<color={netColor}><b>{net:+#,##0;-#,##0;0}</b></color>{UiText.PerTick}";

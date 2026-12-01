@@ -149,6 +149,7 @@ namespace XCity
         {
             if (!CanTakeLoan) return false;
             Money += LoanAmount;
+            RecordBudgetBorrowing(LoanAmount);
             LoanBalance += LoanRepaid;
             return true;
         }

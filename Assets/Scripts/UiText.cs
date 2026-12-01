@@ -452,9 +452,24 @@ namespace XCity
         };
         public const string Income = "Thu";
         public const string Spending = "Chi";
+        internal const string BudgetWaitingForTicks = "Chờ mô phỏng để tính dòng tiền";
+        internal const string BudgetSandbox = "Chế độ tự do dùng ngân quỹ không giới hạn";
+        internal const string BudgetCashAndDebtHeader = "NGÂN QUỸ";
+        internal static string BudgetBalance(int cash, int debt) => $"Số dư ${cash:N0}  ·  Dư nợ ${debt:N0}";
+        internal static string BudgetOperatingAverage(decimal net, int ticks) =>
+            $"Vận hành {net:+#,##0.0;-#,##0.0;0.0}{PerTick}  ·  TB {ticks:N0} lượt";
+        internal static string BudgetCapitalAndBorrowing(long capital, long borrowed) =>
+            $"Xây dựng ròng ${capital:N0}  ·  Vay hôm nay ${borrowed:N0}";
+        internal static string BudgetRunway(long ticks) => $"Dự kiến âm quỹ sau {ticks:N0} lượt ở mức thu chi này";
+        internal static string BudgetDebtCountdown(int ticks) =>
+            $"Âm ngân quỹ · Còn {System.Math.Max(0, ticks):N0} lượt nếu chưa bù đủ";
+        internal static string BudgetLargestCost(string name, int amount) => $"Chi lớn nhất · {name} ${amount:N0}{PerTick}";
+        internal static string UtilityOperatingCost(int output, int upkeep, int delta) =>
+            $"{UtilityOutput} {output}% · ${upkeep:N0}{PerTick}" +
+            (delta == 0 ? "" : $" ({delta:+#,##0;-#,##0;0} so với 100%)");
         public static readonly string[] TaxZones = { "Thuế nhà ở", "Thuế thương mại", "Thuế công nghiệp" };
         public static readonly string[] SpendingLines =
-            { "Đường", "Điện", "Giáo dục", "Y tế", "Công an", "Cứu hỏa", Garbage, "Tiện ích khác", "Hành chính", "Trả nợ", BusOperations, MetroOperations, RailOperations, FerryOperations, Policies };
+            { "Đường", "Điện", "Giáo dục", "Y tế", "Công an", "Cứu hỏa", Garbage, "Tiện ích khác", "Hành chính", "Trả nợ", BusOperations, MetroOperations, RailOperations, FerryOperations, Policies, "Nước và thoát nước" };
 
         public static string PowerSupply(int cells) => $"Cấp điện: {cells:N0} ô";
 

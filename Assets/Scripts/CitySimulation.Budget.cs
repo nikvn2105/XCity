@@ -22,7 +22,7 @@ namespace XCity
     public struct BudgetReport
     {
         public int ResidentialTax, CommercialTax, IndustrialTax;
-        public int Roads, Power, Education, Health, Police, Fire, Garbage, Other, Admin, Loan;
+        public int Roads, Power, Education, Health, Police, Fire, Garbage, Other, Admin, Loan, WaterAndSewage;
         public int BusFares, BusOperations, CargoExportIncome, FarmIncome;
         public int MetroFares, MetroOperations;
         public int RailFares, RailOperations, FerryFares, FerryOperations;
@@ -31,8 +31,11 @@ namespace XCity
 
         public int TaxIncome => ResidentialTax + CommercialTax + IndustrialTax;
         public int Income => TaxIncome + BusFares + MetroFares + RailFares + FerryFares + CargoExportIncome + FarmIncome;
-        public int Spending => Roads + Power + Education + Health + Police + Fire + Garbage + Other + Admin + Loan +
+        public int OperatingSpending => Roads + Power + WaterAndSewage + Education + Health + Police + Fire + Garbage + Other + Admin +
             BusOperations + MetroOperations + RailOperations + FerryOperations + Policies;
+        public int Spending => OperatingSpending + Loan;
+        public int OperatingNet => Income - OperatingSpending;
+        public int Net => OperatingNet - Loan;
     }
 
     // Tax rates per zone and funding per service. 10% tax and 100% funding reproduce the old fixed economy.
@@ -56,14 +59,18 @@ namespace XCity
 
         public BudgetReport LastBudget { get; private set; }
 
-        // City administration grows with the square of the population up to 10,000 people: negligible
-        // in a small town (300: 4 per tick), noticeable mid-game (3,700: 684), half a coin per resident
-        // at 10,000. Beyond that it stays half a coin per resident (continuous), so big cities remain
-        // solvable and money cannot overflow. The 10,000-person report city went bankrupt at 1 per resident.
         internal const int AdministrationThreshold = 10000;
+        private const int RegionalAdministrationStart = 3000;
 
-        public static int AdministrationCost(int population) => population >= AdministrationThreshold
-            ? AdministrationThreshold / 2 + (population - AdministrationThreshold) * 6 / 5 : (int)((long)population * population / (2 * AdministrationThreshold));
+        public static int AdministrationCost(int population)
+        {
+            // A quadratic base builds pressure gradually. Beyond 10,000 the marginal rate is constant.
+            long baseCost = population <= AdministrationThreshold
+                ? (long)population * population / (2 * AdministrationThreshold)
+                : AdministrationThreshold / 2 + (population - (long)AdministrationThreshold) * 27 / 20;
+            long regionalCost = Math.Max(0, population - RegionalAdministrationStart) / 10;
+            return (int)Math.Min(int.MaxValue, baseCost + regionalCost);
+        }
 
         public int GetTaxRate(TaxZone zone) => _taxRates[(int)zone];
 
@@ -130,6 +137,104 @@ namespace XCity
         {
             BudgetService? service = ServiceOf(model);
             return service == null ? upkeep : upkeep * _funding[(int)service.Value] / 100;
+        }
+
+        internal const int BudgetOperatingWindow = 80;
+        private readonly int[] _budgetOperating = new int[BudgetOperatingWindow];
+        private int _budgetOperatingStart, _budgetOperatingCount;
+        private long _budgetOperatingSum;
+        private long _budgetCapitalBaseline = StartingMoney;
+        private long _budgetBorrowedToday;
+
+        internal int BudgetSampleCount => _budgetOperatingCount;
+        internal decimal AverageOperatingNet => _budgetOperatingCount == 0 ? 0 :
+            (decimal)_budgetOperatingSum / _budgetOperatingCount;
+        internal long BudgetCapitalSpendingToday => Sandbox ? 0 : _budgetCapitalBaseline - Money;
+        internal long BudgetBorrowedToday => Sandbox ? 0 : _budgetBorrowedToday;
+
+        internal long? TicksUntilCashShortfall()
+        {
+            if (Sandbox || _budgetOperatingCount == 0) return null;
+            if (Money < 0) return 0;
+            decimal cash = Money, operating = AverageOperatingNet;
+            int fullPayments = LoanBalance / LoanRepayment;
+            decimal afterPayment = operating - LoanRepayment;
+            if (fullPayments > 0 && afterPayment < 0 && cash + fullPayments * afterPayment < 0)
+                return (long)decimal.Floor(cash / -afterPayment) + 1;
+            cash += fullPayments * afterPayment;
+            int finalPayment = LoanBalance % LoanRepayment;
+            long elapsed = fullPayments;
+            if (finalPayment > 0)
+            {
+                elapsed++;
+                cash += operating - finalPayment;
+                if (cash < 0) return elapsed;
+            }
+            return operating < 0 ? elapsed + (long)decimal.Floor(cash / -operating) + 1 : (long?)null;
+        }
+
+        private void RecordBudgetTick(BudgetReport budget, bool newDay)
+        {
+            AddBudgetOperatingSample(budget.OperatingNet);
+            if (Sandbox) return;
+            // Every non-recurring cash change other than a loan is a capital transaction.
+            _budgetCapitalBaseline += budget.Net;
+            if (newDay)
+            {
+                _budgetCapitalBaseline = Money;
+                _budgetBorrowedToday = 0;
+            }
+        }
+
+        private void RecordBudgetBorrowing(int amount)
+        {
+            if (Sandbox) return;
+            _budgetCapitalBaseline += amount;
+            _budgetBorrowedToday += amount;
+        }
+
+        private void AddBudgetOperatingSample(int sample)
+        {
+            if (_budgetOperatingCount == BudgetOperatingWindow)
+            {
+                _budgetOperatingSum -= _budgetOperating[_budgetOperatingStart];
+                _budgetOperating[_budgetOperatingStart] = sample;
+                _budgetOperatingStart = (_budgetOperatingStart + 1) % BudgetOperatingWindow;
+            }
+            else
+            {
+                _budgetOperating[_budgetOperatingCount] = sample;
+                _budgetOperatingCount++;
+            }
+            _budgetOperatingSum += sample;
+        }
+
+        private void WriteBudgetLedger(CitySnapshot snapshot)
+        {
+            if (_budgetOperatingCount > 0)
+            {
+                snapshot.budgetOperatingSamples = new int[_budgetOperatingCount];
+                for (int i = 0; i < _budgetOperatingCount; i++)
+                    snapshot.budgetOperatingSamples[i] = _budgetOperating[(_budgetOperatingStart + i) % BudgetOperatingWindow];
+            }
+            snapshot.budgetCapitalSpending = BudgetCapitalSpendingToday;
+            snapshot.budgetBorrowed = BudgetBorrowedToday;
+        }
+
+        private bool RestoreBudgetLedger(CitySnapshot snapshot)
+        {
+            _budgetCapitalBaseline = Money;
+            if (snapshot.schemaVersion < BudgetLedgerSchemaVersion) return true;
+            const long capitalLimit = (long)uint.MaxValue * GameClock.TicksPerDay;
+            if (snapshot.budgetOperatingSamples?.Length > BudgetOperatingWindow || snapshot.budgetBorrowed < 0 ||
+                snapshot.budgetBorrowed % LoanAmount != 0 || snapshot.budgetBorrowed > (long)LoanAmount * GameClock.TicksPerDay ||
+                snapshot.budgetCapitalSpending < -capitalLimit || snapshot.budgetCapitalSpending > capitalLimit) return false;
+
+            _budgetCapitalBaseline += snapshot.budgetCapitalSpending;
+            _budgetBorrowedToday = snapshot.budgetBorrowed;
+            if (snapshot.budgetOperatingSamples != null)
+                foreach (int sample in snapshot.budgetOperatingSamples) AddBudgetOperatingSample(sample);
+            return true;
         }
 
         private void RestoreBudget(CitySnapshot snapshot)
