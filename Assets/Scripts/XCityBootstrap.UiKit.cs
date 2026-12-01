@@ -1,0 +1,184 @@
+using UnityEngine;
+using UnityEngine.Events;
+using UnityEngine.UI;
+
+namespace XCity
+{
+    public partial class XCityBootstrap
+    {
+        private static Button CreateUiPrimaryButton(Transform parent, string text, UnityAction pressed) =>
+            CreateUiButton(parent, "Primary", text, pressed, UiTheme.Selected);
+
+        private static Button CreateUiSecondaryButton(Transform parent, string text, UnityAction pressed) =>
+            CreateUiButton(parent, "Secondary", text, pressed, UiTheme.Button);
+
+        private static Button CreateUiIconButton(Transform parent, string icon, string text, UnityAction pressed) =>
+            CreateUiButton(parent, "IconAction", text, pressed, UiTheme.Button, icon);
+
+        private static Button CreateUiButton(Transform parent, string name, string text, UnityAction pressed,
+            Color background, string icon = null)
+        {
+            var button = BuildButton(parent, name, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            UiTheme.Round(button.image, UiTheme.ButtonRadius, outline: false);
+            var layout = button.gameObject.AddComponent<LayoutElement>();
+            layout.minWidth = layout.minHeight = UiTheme.MinTouch;
+            layout.flexibleWidth = 1f;
+
+            float labelInset = UiTheme.SpaceMedium;
+            if (!string.IsNullOrEmpty(icon))
+            {
+                float iconWidth = UiTheme.MinTouch * .65f;
+                var glyph = BuildLabel(button.transform, icon, UiTheme.BodySize, Vector2.zero, Vector2.up,
+                    new Vector2(UiTheme.SpaceSmall, 0f), new Vector2(iconWidth, 0f));
+                glyph.font = UiTheme.IconFont;
+                labelInset = iconWidth + UiTheme.SpaceSmall;
+            }
+            BuildLabel(button.transform, text, UiTheme.SmallSize, Vector2.zero, Vector2.one,
+                new Vector2(labelInset, 0f), new Vector2(-UiTheme.SpaceMedium, 0f));
+            StyleUiButton(button, background);
+            button.onClick.AddListener(() =>
+            {
+                if (button.interactable) pressed?.Invoke();
+            });
+            return button;
+        }
+
+        private static void StyleUiButton(Button button, Color background)
+        {
+            button.image.color = Color.white;
+            button.colors = new ColorBlock
+            {
+                normalColor = background,
+                highlightedColor = Color.Lerp(background, UiTheme.Selected, .24f),
+                pressedColor = Color.Lerp(background, UiTheme.Selected, .55f),
+                selectedColor = background,
+                disabledColor = UiTheme.Locked,
+                colorMultiplier = 1f,
+                fadeDuration = .08f
+            };
+            button.transition = Selectable.Transition.ColorTint;
+        }
+
+        private static Button CreateUiBuildingCard(Transform parent, Sprite artwork, string fallbackIcon, string title,
+            int width, int depth, int price, string unlockCondition, UnityAction pressed)
+        {
+            var layout = new BuildingCardLayout(UiTheme.BuildingCardWidth, UiTheme.MinTouch, UiTheme.SpaceMedium);
+            bool locked = !string.IsNullOrEmpty(unlockCondition);
+            var card = BuildButton(parent, "BuildingCard", new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(0f, -layout.Height), new Vector2(layout.Width, 0f));
+            var size = card.gameObject.AddComponent<LayoutElement>();
+            size.minWidth = size.preferredWidth = layout.Width;
+            size.minHeight = size.preferredHeight = layout.Height;
+            UiTheme.Round(card.image, UiTheme.PanelRadius);
+            StyleUiButton(card, UiTheme.Panel);
+            card.interactable = !locked;
+            card.onClick.AddListener(() =>
+            {
+                if (card.interactable) pressed?.Invoke();
+            });
+
+            var art = BuildRect(card.transform, "Artwork", new Vector2(0f, 1f), Vector2.one,
+                new Vector2(layout.Inset, -layout.Inset - layout.ArtHeight), new Vector2(-layout.Inset, -layout.Inset));
+            var picture = art.gameObject.AddComponent<Image>();
+            picture.raycastTarget = false;
+            picture.sprite = artwork;
+            picture.preserveAspect = artwork != null;
+            picture.color = artwork != null ? Color.white : UiTheme.Inset;
+            if (artwork == null && !string.IsNullOrEmpty(fallbackIcon))
+            {
+                UiTheme.Round(picture, UiTheme.ButtonRadius, outline: false);
+                var glyph = BuildLabel(art, fallbackIcon, 32, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+                glyph.font = UiTheme.IconFont;
+            }
+            if (locked) picture.color = Color.Lerp(picture.color, UiTheme.TextMuted, .45f);
+
+            AddCardLabel(title, UiTheme.BodySize, layout.TitleTop, layout.SizeTop).fontStyle = FontStyle.Bold;
+            AddCardLabel(UiText.BuildingCardSize(width, depth), UiTheme.SmallSize, layout.SizeTop, layout.PriceTop)
+                .color = UiTheme.TextSoft;
+            AddCardLabel(UiText.Price(price, false), UiTheme.SmallSize, layout.PriceTop, layout.LockTop);
+            if (locked)
+                AddCardLabel(unlockCondition, UiTheme.TinySize, layout.LockTop, layout.Height - layout.Inset)
+                    .color = UiTheme.Warning;
+            return card;
+
+            Text AddCardLabel(string value, int fontSize, float top, float bottom) =>
+                BuildLabel(card.transform, value, fontSize, new Vector2(0f, 1f), Vector2.one,
+                    new Vector2(layout.Inset, -bottom), new Vector2(-layout.Inset, -top), TextAnchor.MiddleLeft);
+        }
+
+        private static Slider CreateUiLabeledSlider(RectTransform row, string title, float minimum, float maximum,
+            float value, UnityAction<float> changed, bool wholeNumbers = false)
+        {
+            const float labelWidth = .22f;
+            BuildLabel(row, title, UiTheme.SmallSize, Vector2.zero, new Vector2(labelWidth, 1f),
+                new Vector2(UiTheme.SpaceMedium, 0f), Vector2.zero);
+            var track = BuildRect(row, "Slider", new Vector2(labelWidth, 0f), Vector2.one,
+                new Vector2(6f, 0f), new Vector2(-12f, 0f));
+            row.gameObject.AddComponent<LayoutElement>().minHeight = UiTheme.MinTouch;
+            var slider = CreateSettingsSlider(track);
+            slider.minValue = minimum;
+            slider.maxValue = maximum;
+            slider.wholeNumbers = wholeNumbers;
+            slider.SetValueWithoutNotify(value);
+            if (changed != null) slider.onValueChanged.AddListener(changed);
+            return slider;
+        }
+
+        private static GameObject CreateUiConfirmation(RectTransform safeArea, string title, string message,
+            string confirmText, UnityAction confirmed, UnityAction cancelled = null)
+        {
+            var backdrop = CreatePanel(safeArea, "Confirmation", Vector2.zero, Vector2.one,
+                Vector2.zero, Vector2.zero, UiTheme.ModalScrim);
+            var panel = CreatePanel(backdrop.transform, "Dialog", new Vector2(.22f, .29f), new Vector2(.78f, .71f),
+                Vector2.zero, Vector2.zero, UiTheme.PanelSolid);
+            UiTheme.Round(panel.GetComponent<Image>(), UiTheme.PanelRadius);
+            float inset = UiTheme.SpaceLarge;
+            BuildLabel(panel.transform, title, UiTheme.TitleSize, Vector2.up, Vector2.one,
+                new Vector2(inset, -inset - UiTheme.MinTouch), new Vector2(-inset, -inset),
+                TextAnchor.MiddleLeft).fontStyle = FontStyle.Bold;
+            BuildLabel(panel.transform, message, UiTheme.BodySize, Vector2.zero, Vector2.one,
+                new Vector2(inset, UiTheme.MinTouch + 2f * inset),
+                new Vector2(-inset, -2f * inset - UiTheme.MinTouch), TextAnchor.UpperLeft);
+            CreateUiActionButtons(panel.transform, inset, confirmText, () =>
+            {
+                backdrop.SetActive(false);
+                confirmed?.Invoke();
+            }, () =>
+            {
+                backdrop.SetActive(false);
+                cancelled?.Invoke();
+            });
+            return backdrop;
+        }
+
+        private static (GameObject Root, Button Confirm) CreateUiActionArea(RectTransform safeArea,
+            string confirmText, UnityAction confirmed,
+            UnityAction cancelled, string editText = null, string editIcon = null, UnityAction edited = null)
+        {
+            var panel = CreatePanel(safeArea, "ActionArea", new Vector2(.15f, 0f), new Vector2(1f, 0f),
+                new Vector2(0f, BuildBarTop + UiTheme.SpaceMedium),
+                new Vector2(-BuildPanelRightInset, BuildBarTop + UiTheme.MinTouch + 3f * UiTheme.SpaceMedium),
+                UiTheme.PanelSolid);
+            UiTheme.Round(panel.GetComponent<Image>(), UiTheme.PanelRadius);
+            var confirm = CreateUiActionButtons(panel.transform, UiTheme.SpaceMedium, confirmText, confirmed,
+                cancelled, editText, editIcon, edited);
+            confirm.interactable = false;
+            return (panel, confirm);
+        }
+
+        private static Button CreateUiActionButtons(Transform parent, float inset, string confirmText, UnityAction confirmed,
+            UnityAction cancelled, string editText = null, string editIcon = null, UnityAction edited = null)
+        {
+            var row = BuildRect(parent, "Actions", Vector2.zero, Vector2.right,
+                new Vector2(inset, inset), new Vector2(-inset, inset + UiTheme.MinTouch));
+            var layout = row.gameObject.AddComponent<HorizontalLayoutGroup>();
+            layout.spacing = UiTheme.SpaceMedium;
+            layout.childAlignment = TextAnchor.LowerRight;
+            layout.childControlWidth = layout.childControlHeight = true;
+            layout.childForceExpandWidth = layout.childForceExpandHeight = true;
+            CreateUiSecondaryButton(row, UiText.Cancel, cancelled);
+            if (edited != null) CreateUiIconButton(row, editIcon, editText, edited);
+            return CreateUiPrimaryButton(row, confirmText, confirmed);
+        }
+    }
+}

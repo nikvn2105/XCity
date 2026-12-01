@@ -170,20 +170,13 @@ namespace XCity
             var root = _freeRampPanel.transform;
             _freeRampSummary = BuildLabel(root, "", UiTheme.SmallSize,
                 new Vector2(0f, .66f), Vector2.one, new Vector2(8f, 0f), new Vector2(-8f, -4f));
-            BuildLabel(root, UiText.UnifiedRampCurve, UiTheme.SmallSize,
-                new Vector2(0f, 0f), new Vector2(.22f, 0f), new Vector2(8f, touch + 8f), new Vector2(0f, 2 * touch + 8f));
-            var sliderRect = BuildRect(root, "Curvature",
-                new Vector2(.22f, 0f), new Vector2(1f, 0f), new Vector2(6f, touch + 8f), new Vector2(-12f, 2f * touch + 8f));
-            _freeRampCurve = CreateSettingsSlider(sliderRect);
-            _freeRampCurve.minValue = -4f;
-            _freeRampCurve.maxValue = 4f;
-            _freeRampCurve.wholeNumbers = true;
-            _freeRampCurve.SetValueWithoutNotify(0f);
-            _freeRampCurve.onValueChanged.AddListener(value =>
+            var curveRow = BuildRect(root, "Curvature", Vector2.zero, Vector2.right,
+                new Vector2(0f, touch + 8f), new Vector2(0f, 2f * touch + 8f));
+            _freeRampCurve = CreateUiLabeledSlider(curveRow, UiText.UnifiedRampCurve, -4f, 4f, 0f, value =>
             {
                 _freeRampBend = (int)value;
                 RefreshFreeRampPreview();
-            });
+            }, wholeNumbers: true);
             AddAction(0, UiText.Cancel, Cancel);
             AddAction(1, UiText.UnifiedRampChangeStart, Cancel);
             AddAction(2, UiText.UnifiedRampAuto, () =>
@@ -191,13 +184,13 @@ namespace XCity
                 ResetFreeRampCurve();
                 RefreshFreeRampPreview();
             });
-            _freeRampConfirm = AddAction(3, UiText.UnifiedRampBuild, ConfirmFreeRamp);
+            _freeRampConfirm = AddAction(3, UiText.UnifiedRampBuild, ConfirmFreeRamp, primary: true);
 
-            Button AddAction(int index, string label, UnityEngine.Events.UnityAction action)
+            Button AddAction(int index, string label, UnityEngine.Events.UnityAction action, bool primary = false)
             {
                 var slot = BuildRect(root, "RampAction", new Vector2(index * .25f, 0f),
                     new Vector2((index + 1f) * .25f, 0f), new Vector2(8f, 5f), new Vector2(-8f, touch + 5f));
-                return DistrictButton(slot, label, action);
+                return primary ? CreateUiPrimaryButton(slot, label, action) : CreateUiSecondaryButton(slot, label, action);
             }
 
             void Cancel()

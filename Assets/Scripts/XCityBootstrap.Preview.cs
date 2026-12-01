@@ -33,6 +33,11 @@ namespace XCity
                 yield return CaptureOpeningPreview();
                 yield break;
             }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityUiKitPreview") >= 0)
+            {
+                yield return CaptureUiKitPreview();
+                yield break;
+            }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityUnifiedRampPreview") >= 0)
             {
                 _simSpeed = 0f;

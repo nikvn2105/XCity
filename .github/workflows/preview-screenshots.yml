@@ -63,6 +63,15 @@ jobs:
           grep -q 'XCITY_OPENING_PREVIEW playback=complete skip=complete' preview/opening-player.log
           for format in "phone 1560 720" "tablet 1024 768"; do
             read -r name width height <<< "$format"
+            folder="$PWD/preview/ui-kit-$name"
+            mkdir -p "$folder"
+            LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 ${width}x${height}x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width "$width" -screen-height "$height" -force-glcore -logFile "$folder/player.log" -xcityPreview "$folder" -xcityUiKitPreview || { grep -E 'Exception|XCITY_UI_KIT' "$folder/player.log"; exit 1; }
+            test -s "$folder/ui-kit.png"
+            test -s "$folder/ui-kit-dialog.png"
+            grep -q "XCITY_UI_KIT ${width}x${height} locked=True confirm=True" "$folder/player.log"
+          done
+          for format in "phone 1560 720" "tablet 1024 768"; do
+            read -r name width height <<< "$format"
             folder="$PWD/preview/camera-controls-$name"
             mkdir -p "$folder"
             LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 ${width}x${height}x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width "$width" -screen-height "$height" -force-glcore -logFile "$folder/player.log" -xcityPreview "$folder" -xcityCameraControlsPreview || { grep -E 'Exception|XCITY_CAMERA_CONTROLS' "$folder/player.log"; exit 1; }
