@@ -69,7 +69,7 @@ namespace XCity
             return new Vector3((point.X - offset) * CellSize, y, (point.Z - offset) * CellSize);
         }
 
-        private void CaptureUnifiedRampPreview()
+        private void PrepareUnifiedRampPreview()
         {
             var target = BuildPresetRampPreview(elevated: true, out _, free: true);
             _city.Sandbox = true;
@@ -82,17 +82,16 @@ namespace XCity
             _dayNight.SetMode(LightingMode.Day);
             UpdateCameraTransform();
             RefreshSceneDetail(int.MaxValue);
-            int width = Screen.width, height = Screen.height;
-            var rt = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
-            var image = new Texture2D(width, height, TextureFormat.RGB24, false);
-            var previous = RenderTexture.active;
+            RenderFreeRampReview(renderToCamera: false);
+        }
+
+        private void CaptureUnifiedRampPreview()
+        {
+            if (!_freeRampPanel.activeInHierarchy || !_freeRampConfirm.interactable)
+                throw new InvalidOperationException("The ramp review panel is hidden at capture time.");
+            var image = ScreenCapture.CaptureScreenshotAsTexture();
             try
             {
-                _cam.targetTexture = rt;
-                RenderFreeRampReview();
-                RenderTexture.active = rt;
-                image.ReadPixels(new Rect(0, 0, width, height), 0, 0);
-                image.Apply();
                 System.IO.File.WriteAllBytes(System.IO.Path.Combine(_previewOutput, "unified-ramp.png"), image.EncodeToPNG());
 
                 ConfirmFreeRamp();
@@ -101,18 +100,15 @@ namespace XCity
                     !_city.TryFindPresetRampRoute(ramp, _city.ElevatedHighways[ramp.Parent].Geometry.Offset(0f, 0f, out _),
                         new System.Collections.Generic.List<HighwayLeg>()))
                     throw new InvalidOperationException("The reviewed route did not carry traffic into the dead end.");
-                Debug.Log($"XCITY_UNIFIED_RAMP {width}x{height} dead-end reviewed and built");
+                Debug.Log($"XCITY_UNIFIED_RAMP {image.width}x{image.height} dead-end reviewed and built");
             }
             finally
             {
-                _cam.targetTexture = null;
-                RenderTexture.active = previous;
-                Destroy(rt);
                 Destroy(image);
             }
         }
 
-        private void RenderFreeRampReview()
+        private void RenderFreeRampReview(bool renderToCamera = true)
         {
             SelectTool(BuildTool.UnifiedRamp);
             int x = _freeRampScene.x, z = _freeRampScene.y;
@@ -146,11 +142,14 @@ namespace XCity
                     throw new InvalidOperationException("Adjusting curvature moved a ramp endpoint.");
                 ResetFreeRampCurve();
                 RefreshFreeRampPreview();
-                canvas.renderMode = RenderMode.ScreenSpaceCamera;
-                canvas.worldCamera = _cam;
-                canvas.planeDistance = 1f;
-                Canvas.ForceUpdateCanvases();
-                _cam.Render();
+                if (renderToCamera)
+                {
+                    canvas.renderMode = RenderMode.ScreenSpaceCamera;
+                    canvas.worldCamera = _cam;
+                    canvas.planeDistance = 1f;
+                    Canvas.ForceUpdateCanvases();
+                    _cam.Render();
+                }
                 Debug.Log("XCITY_FREE_RAMP_PREVIEW connected a one-way dead end without hiding the selected points");
             }
             finally

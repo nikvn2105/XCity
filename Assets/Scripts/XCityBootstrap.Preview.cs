@@ -31,6 +31,14 @@ namespace XCity
             {
                 _simSpeed = 0f;
                 yield return null;
+                try { PrepareUnifiedRampPreview(); }
+                catch (Exception error)
+                {
+                    Debug.LogException(error);
+                    Application.Quit(1);
+                    yield break;
+                }
+                yield return new WaitForEndOfFrame();
                 try
                 {
                     CaptureUnifiedRampPreview();
