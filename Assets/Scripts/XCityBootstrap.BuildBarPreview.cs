@@ -1,6 +1,5 @@
 using System;
 using System.Collections;
-using System.IO;
 using UnityEngine;
 
 namespace XCity
@@ -9,6 +8,7 @@ namespace XCity
     {
         private IEnumerator CaptureBuildBarPreview()
         {
+            Application.runInBackground = true;
             _simSpeed = 0f;
             yield return null;
             int options;
@@ -21,23 +21,36 @@ namespace XCity
             }
 
             yield return new WaitForEndOfFrame();
-            SaveBuildCardScreenshot("build-bar.png");
-            var rail = _openBuildCategory;
-            try { VerifyBuildCardArtwork(rail); }
+            try
+            {
+                WriteUiKitPreviewFrame("build-bar.png");
+                VerifyBuildCardArtwork(_openBuildCategory);
+            }
             catch (Exception error)
             {
                 Debug.LogException(error);
                 Application.Quit(1);
                 yield break;
             }
+            yield return null;
             yield return new WaitForEndOfFrame();
-            SaveBuildCardScreenshot("build-cards-zone.png");
-            OpenBuildPicker(_buildGroups[2].Categories[0]);
-            yield return new WaitForEndOfFrame();
-            SaveBuildCardScreenshot("build-cards-locked.png");
-            Debug.Log("XCITY_BUILD_CARDS artwork=pass fallback=pass locked=pass rotation=pass");
             try
             {
+                WriteUiKitPreviewFrame("build-cards-zone.png");
+                OpenBuildPicker(_buildGroups[2].Categories[0]);
+            }
+            catch (Exception error)
+            {
+                Debug.LogException(error);
+                Application.Quit(1);
+                yield break;
+            }
+            yield return null;
+            yield return new WaitForEndOfFrame();
+            try
+            {
+                WriteUiKitPreviewFrame("build-cards-locked.png");
+                Debug.Log("XCITY_BUILD_CARDS artwork=pass fallback=pass locked=pass rotation=pass");
                 CloseBuildPicker();
                 VerifySuspendedRampPreview();
                 Debug.Log($"XCITY_BUILD_BAR {Screen.width}x{Screen.height} inventory={options} scroll=restored preview=retained");
@@ -47,20 +60,6 @@ namespace XCity
             {
                 Debug.LogException(error);
                 Application.Quit(1);
-            }
-        }
-
-        private void SaveBuildCardScreenshot(string name)
-        {
-            Texture2D image = null;
-            try
-            {
-                image = ScreenCapture.CaptureScreenshotAsTexture();
-                File.WriteAllBytes(Path.Combine(_previewOutput, name), image.EncodeToPNG());
-            }
-            finally
-            {
-                if (image != null) Destroy(image);
             }
         }
 

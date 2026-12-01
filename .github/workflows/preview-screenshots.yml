@@ -76,7 +76,7 @@ jobs:
             grep -q "XCITY_UI_KIT ${width}x${height} locked=True confirm=True" "$folder/player.log"
             folder="$PWD/preview/build-bar-$name"
             mkdir -p "$folder"
-            LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 ${width}x${height}x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width "$width" -screen-height "$height" -force-glcore -logFile "$folder/player.log" -xcityPreview "$folder" -xcityBuildBarPreview || { grep -E 'Exception|XCITY_BUILD_BAR' "$folder/player.log"; exit 1; }
+            LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 ${width}x${height}x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width "$width" -screen-height "$height" -force-glcore -logFile "$folder/player.log" -xcityPreview "$folder" -xcityBuildBarPreview || { tail -n 100 "$folder/player.log"; exit 1; }
             test -s "$folder/build-bar.png"
             test -s "$folder/build-cards-zone.png"
             test -s "$folder/build-cards-locked.png"
