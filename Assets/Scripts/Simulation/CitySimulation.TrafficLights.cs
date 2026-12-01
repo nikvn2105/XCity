@@ -52,6 +52,13 @@ namespace XCity
         // Capacity is represented in quarters to keep the base load ratios byte-for-byte identical.
         internal static byte CapacityUnits(int capacity, bool signaled) => (byte)(capacity * (signaled ? 5 : 4));
         internal static int WaitDecitiles(int x, int z) => 1 + ((x ^ z) & 1);
+        internal static int SignalPreference(int split) => split == 1 ? 1 : split == 2 ? -1 : 0;
+
+        internal static int WaitForApproach(int average, int preference, int heading)
+        {
+            if ((uint)heading >= 4) return average;
+            return Math.Max(0, average + (heading < 2 ? preference : -preference));
+        }
     }
 
     public sealed partial class CitySimulation

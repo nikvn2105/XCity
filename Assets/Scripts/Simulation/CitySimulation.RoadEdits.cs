@@ -199,6 +199,7 @@ namespace XCity
             (_droppedSignalSplits ??= new List<SavedRoadEdit>()).Add(new SavedRoadEdit(anchor, old));
             if (split == 0) _signalSplits.Remove(anchor);
             else _signalSplits[anchor] = split;
+            InvalidateTraffic();
         }
 
         private static List<SavedRoadEdit> TakeChanges(ref List<SavedRoadEdit> changes)

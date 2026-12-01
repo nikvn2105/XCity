@@ -1273,6 +1273,13 @@ namespace XCity
             string.IsNullOrEmpty(district) ? $"Khu ({x}, {z})" : $"{district} ({x}, {z})";
         internal static string TrafficPair(string from, string to, int trips) =>
             $"{from} → {to}\n{trips:N0} chuyến";
+        internal static string SignalApproachCosts(int average, int split)
+        {
+            int preference = TrafficLightRules.SignalPreference(split);
+            return $"Chi phí chờ tại nút · Bắc–Nam: {TrafficLightRules.WaitForApproach(average, preference, 2) / 10d:0.#} ô · " +
+                $"Đông–Tây: {TrafficLightRules.WaitForApproach(average, preference, 0) / 10d:0.#} ô";
+        }
+
         internal const string TrafficPin = "Ghim số hiện tại";
         internal const string TrafficUnpin = "Bỏ ghim";
         internal static string TrafficSampleTick(long tick) => $"Lượt tính {tick:N0}";

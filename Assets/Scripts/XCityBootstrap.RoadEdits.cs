@@ -356,7 +356,9 @@ namespace XCity
             var signal = Inspect(CitySimulation.SignalRoadEdit);
             _roadEditSignalRow.gameObject.SetActive(batch || signal.Status == RoadEditStatus.Ready);
             for (int i = 0; i < _roadEditSplits.Length; i++) Paint(_roadEditSplits[i], signal, i == signal.Value);
-            SetRoadEditNote(_roadEditSignalReason, batch ? UiText.RoadEditReason(signal.Status) : "");
+            SetRoadEditNote(_roadEditSignalReason, signal.Status == RoadEditStatus.Ready
+                ? UiText.SignalApproachCosts(TrafficLightRules.WaitDecitiles(anchor / GridSize, anchor % GridSize), split)
+                : batch ? UiText.RoadEditReason(signal.Status) : "");
             LayoutRebuilder.ForceRebuildLayoutImmediate(_roadEditScroll.content);
 
             RoadEditOptionState Inspect(int option)

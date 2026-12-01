@@ -7,6 +7,27 @@ namespace XCity.Tests
     public sealed class TrafficLightTests
     {
         [Fact]
+        public void SignalPriorityChangesBothApproachCostsAndRepublishesOnUndo()
+        {
+            var city = Junction(out int x, out int z);
+            Assert.True(city.TryToggleTrafficLight(x, z));
+            while (!city.AdvanceTraffic()) { }
+            int version = city.TrafficVersion;
+            int average = TrafficLightRules.WaitDecitiles(x, z);
+            Assert.True(city.TrySetSignalSplit(x, z, 1));
+            int preference = TrafficLightRules.SignalPreference(city.GetSignalSplit(CitySimulation.CellIndex(x, z)));
+            Assert.True(TrafficLightRules.WaitForApproach(average, preference, 2) < average);
+            Assert.True(TrafficLightRules.WaitForApproach(average, preference, 0) > average);
+            while (!city.AdvanceTraffic()) { }
+            Assert.Equal(version + 1, city.TrafficVersion);
+
+            Assert.True(city.TryUndoBuild());
+            while (!city.AdvanceTraffic()) { }
+            Assert.Equal(version + 2, city.TrafficVersion);
+            Assert.Equal(0, city.GetSignalSplit(CitySimulation.CellIndex(x, z)));
+        }
+
+        [Fact]
         public void InstallationAndRemovalAreUndoableAndCostOnlyOnce()
         {
             var city = Junction(out int x, out int z);
