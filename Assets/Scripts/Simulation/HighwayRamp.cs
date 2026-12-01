@@ -115,6 +115,21 @@ namespace XCity
             return false;
         }
 
+        internal bool CoversSurface(int tile, RoadPoint point, float from, float to)
+        {
+            if (!Tiles.TryGetValue(tile, out var span)) return false;
+            Span<RoadPoint> quad = stackalloc RoadPoint[4];
+            float step = Length / Steps;
+            int first = Math.Max(span.First, (int)(from / step));
+            int last = Math.Min(span.Last, (int)(to / step));
+            for (int i = first; i <= last; i++)
+            {
+                Quad(i, HalfWidth, 0f, quad);
+                if (RoadRibbonClip.Contains(quad, point)) return true;
+            }
+            return false;
+        }
+
         internal static RoadArc Curve(RoadPoint a, RoadPoint from, RoadPoint b, RoadPoint to, float handle)
         {
             RoadPoint c = a + from * handle, d = b - to * handle;

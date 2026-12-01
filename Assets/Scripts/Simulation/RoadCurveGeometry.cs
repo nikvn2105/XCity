@@ -176,6 +176,54 @@ namespace XCity
 
     internal static class RoadRibbonClip
     {
+        internal static bool Contains(ReadOnlySpan<RoadPoint> polygon, RoadPoint point)
+        {
+            bool left = false, right = false;
+            for (int i = 0; i < polygon.Length; i++)
+            {
+                RoadPoint edge = polygon[(i + 1) % polygon.Length] - polygon[i];
+                float side = RoadPoint.Dot(point - polygon[i], edge.Right);
+                left |= side < -1e-6f;
+                right |= side > 1e-6f;
+                if (left && right) return false;
+            }
+            return left || right;
+        }
+
+        internal static int HalfPlane(ReadOnlySpan<RoadPoint> input, Span<RoadPoint> output,
+            RoadPoint origin, RoadPoint normal)
+        {
+            int count = 0;
+            RoadPoint previous = input[input.Length - 1];
+            float a = RoadPoint.Dot(previous - origin, normal);
+            foreach (RoadPoint point in input)
+            {
+                float b = RoadPoint.Dot(point - origin, normal);
+                if (a < 0f && b > 0f || a > 0f && b < 0f)
+                    output[count++] = previous + (point - previous) * (a / (a - b));
+                if (b >= 0f) output[count++] = point;
+                previous = point;
+                a = b;
+            }
+            return count;
+        }
+
+        // The clip polygon is counter-clockwise in XZ, as used by ramp quads.
+        internal static bool ClipSegment(ReadOnlySpan<RoadPoint> polygon, RoadPoint a, RoadPoint b,
+            ref float first, ref float last)
+        {
+            for (int i = 0; i < polygon.Length; i++)
+            {
+                RoadPoint origin = polygon[i], normal = (origin - polygon[(i + 1) % polygon.Length]).Right;
+                float start = RoadPoint.Dot(a - origin, normal), end = RoadPoint.Dot(b - origin, normal);
+                if (start < 0f && end < 0f) return false;
+                if (start < 0f) first = Math.Max(first, start / (start - end));
+                else if (end < 0f) last = Math.Min(last, start / (start - end));
+                if (first >= last) return false;
+            }
+            return true;
+        }
+
         internal static int HalfPlane(ReadOnlySpan<RoadPoint> input, Span<RoadPoint> output,
             bool useX, float boundary, bool positive)
         {

@@ -409,6 +409,8 @@ namespace XCity
                             continue;
                         }
                         if (cell.RoadType == RoadType.Pedestrian || full || surface.IsSlope || ConnectsToSlope(x, z) ||
+                            RampLanding(x, z) != null ||
+                            (_city.DiamondAt(x, z)?.TryBankOutward(x, z, out _) ?? false) ||
                             _city.Roads.GetEdit(x, z) != 0 || _city.BusBaySide(x, z) != RoadConnections.None)
                             AddStreet(_surface, center, surface, x, z, emitScenery &&
                                 cell.RoadType != RoadType.Boulevard && _city.DiamondAt(x, z) == null && _city.PresetRampAt(x, z) == null);
@@ -506,7 +508,7 @@ namespace XCity
                     AddDiamondRamps(target, x, z, groundCenter);
                     AddPresetRamp(target, x, z, groundCenter, near: false);
                     TerrainPatch surface = WorldTerrain.GetSurface(x, z);
-                    bool shaped = surface.IsSlope;
+                    bool shaped = surface.IsSlope || (cell.Type == CellType.Road && RampLanding(x, z) != null);
                     if (WorldTerrain.IsLand(x, z))
                     {
                         AddFreshWaterBanks(target, x, z, groundCenter);
@@ -574,7 +576,9 @@ namespace XCity
                         Color32 roadColor = GetRoadColor(x, z);
                         int turn = bridge.Axis == CitySimulation.BridgeAlongX ? 1 : 0;
                         target.SetFrame(new Vector3(x0 + half, 0f, z0 + half), turn);
-                        float spanLane = RoadHalfWidth(cell.RoadType);
+                        bool diamondApproach = bridge.IsOverpass && (bridge.Index == 0 || bridge.Index == bridge.Count - 1) &&
+                            _city.DiamondAt(x, z) != null;
+                        float spanLane = diamondApproach ? DiamondDeckRim * _cellSize : RoadHalfWidth(cell.RoadType);
                         int slices = bridge.IsOverpass ? BridgeProfile.OverpassSlices : 2;
                         for (int i = 0; i < slices; i++)
                             Strip(i / (float)slices, (i + 1f) / slices);
@@ -620,6 +624,7 @@ namespace XCity
                             continue;
                         }
                         if (cell.RoadType == RoadType.Pedestrian || ConnectsToSlope(x, z) ||
+                            (_city.DiamondAt(x, z)?.TryBankOutward(x, z, out _) ?? false) ||
                             _city.Roads.GetEdit(x, z) != 0 || _city.BusBaySide(x, z) != RoadConnections.None)
                         {
                             AddStreet(target, tileCenter, surface, x, z, false);
@@ -711,6 +716,8 @@ namespace XCity
             var steel = new Color32(77, 94, 97, 255);
             Color32 roadColor = GetRoadColor(x, z);
             Color32 walkwayColor = _infoView ? GetInfoGroundColor(_city.GetCell(x, z), x, z) : Paving;
+            var diamond = bridge.IsOverpass && (bridge.Index == 0 || bridge.Index == bridge.Count - 1)
+                ? _city.DiamondAt(x, z) : null;
 
             int slices = bridge.IsOverpass && bridge.Start != bridge.End ? BridgeProfile.OverpassSlices : 2;
             for (int i = 0; i < slices; i++)
@@ -724,8 +731,12 @@ namespace XCity
                     AddPost(-half * .5f);
                     AddPost(half * .5f);
 
-                    void AddPost(float zPos) => _props.AddBox(new Vector3(rail, Grade(zPos) + 0.21f, zPos),
-                        new Vector3(0.061f, 0.22f, 0.065f), steel, steel);
+                    void AddPost(float zPos)
+                    {
+                        if (OpensIntoRamp(side, zPos)) return;
+                        _props.AddBox(new Vector3(rail, Grade(zPos) + 0.21f, zPos),
+                            new Vector3(0.061f, 0.22f, 0.065f), steel, steel);
+                    }
                 }
             }
 
@@ -760,6 +771,19 @@ namespace XCity
 
             float Grade(float zPos) => bridge.HeightAt((zPos + half) / _cellSize);
 
+            bool OpensIntoRamp(int side, float along)
+            {
+                if (diamond == null || Grade(along) - diamond.Height > DiamondJoinRise) return false;
+                return Covers(side * lane) || Covers(side * edge);
+
+                bool Covers(float across)
+                {
+                    var p = turn == 0 ? new RoadPoint(across, along) : new RoadPoint(along, -across);
+                    var point = new RoadPoint(x + .5f, z + .5f) + p / _cellSize;
+                    return DiamondCoversPoint(diamond, point);
+                }
+            }
+
             void DeckSlice(float from, float to)
             {
                 Strip(-lane, lane, from, to, RoadY, roadColor);
@@ -767,6 +791,11 @@ namespace XCity
                 {
                     float curb = side * lane;
                     float rim = side * edge;
+                    if (OpensIntoRamp(side, (from + to) * .5f))
+                    {
+                        Strip(Mathf.Min(curb, rim), Mathf.Max(curb, rim), from, to, RoadY, roadColor);
+                        continue;
+                    }
                     Strip(Mathf.Min(curb, rim), Mathf.Max(curb, rim), from, to, CurbY, walkwayColor);
                     float low = RoadY - BridgeProfile.DeckThickness;
                     Side(rim, from, to, low, CurbY, side * Vector3.right, concrete);
@@ -1219,6 +1248,9 @@ namespace XCity
                 _city.Roads.SurfaceConnections(x, z)) & ~twin;
             bool straight = connections == (RoadConnections.North | RoadConnections.South) ||
                 connections == (RoadConnections.East | RoadConnections.West);
+            var landing = bridge.HasValue ? null : RampLanding(x, z);
+            bool terminal = landing != null && landing.Saved.road == CitySimulation.CellIndex(x, z) &&
+                connections is RoadConnections.North or RoadConnections.South or RoadConnections.East or RoadConnections.West;
             for (int d = 0; d < 4; d++)
             {
                 RoadConnections direction = (RoadConnections)(1 << d);
@@ -1270,8 +1302,9 @@ namespace XCity
                     }
                     else if (cell.RoadType == RoadType.OneWay)
                     {
-                        Strip(start, 0.5f, 0.26f, 0.009f, Paint);
-                        Strip(start, 0.5f, -0.26f, 0.009f, Paint);
+                        float edgeStart = terminal ? -RoadHalfWidthRatio(cell.RoadType) : start;
+                        Strip(edgeStart, 0.5f, 0.26f, 0.009f, Paint, cutAtRamp: !terminal);
+                        Strip(edgeStart, 0.5f, -0.26f, 0.009f, Paint, cutAtRamp: !terminal);
                     }
                 }
                 if (cell.RoadType == RoadType.OneWay && cell.OneWayExit == direction)
@@ -1289,14 +1322,27 @@ namespace XCity
                     return local * _cellSize + Vector3.up * (surface + PaintY + 0.012f);
                 }
 
-                void Strip(float from, float to, float side, float halfWidth, Color32 color)
+                void Strip(float from, float to, float side, float halfWidth, Color32 color, bool cutAtRamp = false)
                 {
+                    if (cutAtRamp && landing != null)
+                    {
+                        Span<RoadPoint> polygon = stackalloc RoadPoint[]
+                        {
+                            World(from, side - halfWidth), World(to, side - halfWidth),
+                            World(to, side + halfWidth), World(from, side + halfWidth)
+                        };
+                        var curbNormal = new RoadPoint(across.x, across.z) * Mathf.Sign(side);
+                        AddSurfaceOutsideRamp(mesh, landing, x, z, center, PaintY + .012f, color, polygon, curbNormal);
+                        return;
+                    }
                     int slices = bridge.HasValue && bridge.Value.IsOverpass
                         ? Mathf.Max(2, Mathf.CeilToInt((to - from) * BridgeProfile.OverpassSlices)) : 2;
                     for (int i = 0; i < slices; i++)
                         Patch(Mathf.Lerp(from, to, i / (float)slices), Mathf.Lerp(from, to, (i + 1f) / slices));
                     void Patch(float a, float b) => mesh.AddQuad(Point(a, side - halfWidth), Point(b, side - halfWidth),
                         Point(b, side + halfWidth), Point(a, side + halfWidth), Vector3.up, color);
+                    RoadPoint World(float along, float cross) => new RoadPoint(
+                        x + .5f + forward.x * along + across.x * cross, z + .5f + forward.z * along + across.z * cross);
                 }
             }
         }
@@ -1339,7 +1385,14 @@ namespace XCity
         {
             CityCell cell = _city.GetCell(x, z);
             RoadConnections links = _city.Roads.SurfaceConnections(x, z);
-            RoadConnections rampMouth = PresetRampMouth(x, z);
+            var landing = RampLanding(x, z);
+            var diamond = _city.DiamondAt(x, z);
+            if (diamond != null)
+            {
+                if (!diamond.TryBankOutward(x, z, out var outward)) diamond = null;
+                else if (AddTerminalDiamondBank(mesh, center, surface, x, z, links, outward)) return;
+            }
+            var rampCuts = RampCuts(landing, diamond, x, z);
             float half = _cellSize * 0.5f;
             float lane = RoadHalfWidth(cell.RoadType);
             float shoulder = (half + lane) * 0.5f;
@@ -1374,14 +1427,11 @@ namespace XCity
                 mesh.SetFrame(center, turn);
                 bool connected = (links & Directions[turn]) != 0;
                 bool rightConnected = (links & Directions[(turn + 1) % 4]) != 0;
-                bool opensAtRamp = Directions[turn] == rampMouth;
-                bool opensRightAtRamp = Directions[(turn + 1) % 4] == rampMouth;
-                bool opensLeftAtRamp = Directions[(turn + 3) % 4] == rampMouth;
                 bool medianCorner = (Directions[turn] == twin && rightConnected) ||
                     (Directions[(turn + 1) % 4] == twin && connected);
                 if (bay == RoadConnections.None)
                 {
-                    if (medianCorner || opensAtRamp || opensRightAtRamp) SurfaceRect(lane, lane, half, half, RoadY, roadColor);
+                    if (medianCorner) SurfaceRect(lane, lane, half, half, RoadY, roadColor);
                     else SurfaceRect(lane, lane, half, half, CurbY, sidewalk);
                 }
 
@@ -1390,9 +1440,9 @@ namespace XCity
                     if (bay == RoadConnections.None)
                     {
                         SurfaceRect(-lane, lane, lane, half, RoadY, roadColor);
-                        if (!opensRightAtRamp && Directions[turn] != twin && Directions[(turn + 1) % 4] != twin)
+                        if (Directions[turn] != twin && Directions[(turn + 1) % 4] != twin)
                             CurbFace(lane, lane, lane, half, Vector3.left);
-                        if (!opensLeftAtRamp && Directions[turn] != twin && Directions[(turn + 3) % 4] != twin)
+                        if (Directions[turn] != twin && Directions[(turn + 3) % 4] != twin)
                             CurbFace(-lane, half, -lane, lane, Vector3.right);
                     }
 
@@ -1411,16 +1461,12 @@ namespace XCity
                 }
                 else if (bay == RoadConnections.None)
                 {
-                    if (opensAtRamp) SurfaceRect(-lane, lane, lane, half, RoadY, roadColor);
-                    else
-                    {
-                        SurfaceRect(-lane, lane, lane, half, CurbY, sidewalk);
-                        CurbFace(-lane, lane, lane, lane, Vector3.back);
-                    }
+                    SurfaceRect(-lane, lane, lane, half, CurbY, sidewalk);
+                    CurbFace(-lane, lane, lane, lane, Vector3.back);
                 }
 
                 // At the inner corner of a bend the two curb faces meet without covering the road.
-                if (degree == 2 && connected && rightConnected && !opensAtRamp && !opensRightAtRamp)
+                if (degree == 2 && connected && rightConnected)
                     SurfaceRect(lane + 0.12f, lane + 0.12f, half - 0.12f, half - 0.12f,
                         CurbY + 0.003f, Curb);
             }
@@ -1573,6 +1619,17 @@ namespace XCity
             void SurfaceRect(float x0, float z0, float x1, float z1, float lift, Color32 color)
             {
                 if (x0 >= x1 || z0 >= z1) return;
+                if (rampCuts.Count > 0 && lift >= CurbY)
+                {
+                    Span<RoadPoint> rectangle = stackalloc RoadPoint[]
+                    {
+                        WorldPoint(x0, z0), WorldPoint(x0, z1), WorldPoint(x1, z1), WorldPoint(x1, z0)
+                    };
+                    mesh.SetFrame(center, 0);
+                    AddSurfaceOutsideRamp(mesh, landing, x, z, center, lift, color, rectangle, diamond: diamond);
+                    mesh.SetFrame(center, turn);
+                    return;
+                }
                 // Keep the slope's existing 4×4 surface grid and its shared edge samples.
                 float splitX = graded && x0 < 0f && x1 > 0f ? 0f : x1;
                 float splitZ = graded && z0 < 0f && z1 > 0f ? 0f : z1;
@@ -1591,9 +1648,51 @@ namespace XCity
                 }
             }
 
-            void CurbFace(float x0, float z0, float x1, float z1, Vector3 outward) =>
-                mesh.AddQuad(Point(x0, z0, RoadY), Point(x1, z1, RoadY),
-                    Point(x1, z1, CurbY), Point(x0, z0, CurbY), outward, Curb);
+            void CurbFace(float x0, float z0, float x1, float z1, Vector3 outward)
+            {
+                if (rampCuts.Count == 0)
+                {
+                    Emit(0f, 1f);
+                    return;
+                }
+                RoadPoint a = WorldPoint(x0, z0), b = WorldPoint(x1, z1);
+                Clip(0f, 1f, 0);
+
+                void Clip(float from, float to, int step)
+                {
+                    Span<RoadPoint> quad = stackalloc RoadPoint[4];
+                    for (; step < rampCuts.Count; step++)
+                    {
+                        rampCuts.Quad(step, quad);
+                        float first = from, last = to;
+                        if (!RoadRibbonClip.ClipSegment(quad, a, b, ref first, ref last)) continue;
+                        if (first - from > 1e-5f) Clip(from, first, step + 1);
+                        if (to - last > 1e-5f) Clip(last, to, step + 1);
+                        return;
+                    }
+                    Emit(from, to);
+                }
+
+                void Emit(float from, float to)
+                {
+                    float a = Mathf.Lerp(x0, x1, from), b = Mathf.Lerp(z0, z1, from);
+                    float c = Mathf.Lerp(x0, x1, to), d = Mathf.Lerp(z0, z1, to);
+                    mesh.AddQuad(Point(a, b, RoadY), Point(c, d, RoadY),
+                        Point(c, d, CurbY), Point(a, b, CurbY), outward, Curb);
+                }
+            }
+
+            RoadPoint WorldPoint(float localX, float localZ)
+            {
+                var (u, v) = turn switch
+                {
+                    1 => (localZ, -localX),
+                    2 => (-localX, -localZ),
+                    3 => (-localZ, localX),
+                    _ => (localX, localZ)
+                };
+                return new RoadPoint(x + .5f + u / _cellSize, z + .5f + v / _cellSize);
+            }
 
             Vector3 Point(float localX, float localZ, float lift)
             {
