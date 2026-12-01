@@ -6,6 +6,7 @@ namespace XCity
     public sealed partial class CitySimulation
     {
         private const int PresetRampSchemaVersion = OutsideTrafficSchemaVersion + 1;
+        private const int FreeRampSchemaVersion = PresetRampSchemaVersion + 1;
         private const int MinimumRampRun = 7, MaximumRampRun = 47, MaximumStreetOffset = 14;
         private const int RampTileCost = 355;
         private readonly SortedDictionary<int, HighwayRamp> _presetRamps = new SortedDictionary<int, HighwayRamp>();
@@ -19,17 +20,8 @@ namespace XCity
         internal RampQuote QuotePresetRamp(int x, int z, bool elevated, bool entrance, out HighwayRamp plan, out int cost)
         {
             plan = null; cost = 0;
-            int parent = elevated ? ElevatedHighwayAt(x, z) : GroundHighwayAt(x, z);
-            if (parent == 0) return RampQuote.Highway;
-            if (PresetRampAt(x, z) != null || DiamondAt(x, z) != null) return RampQuote.Obstructed;
-            var deck = elevated ? _elevatedHighways[parent] : null;
-            var shape = deck?.Geometry ?? _highways[parent];
-            var pick = new RoadPoint(x + .5f, z + .5f);
-            float position = shape.Arc.ClosestDistance(pick);
-            var center = shape.Arc.Sample(position, out var bearing);
-            bool forward = RoadPoint.Dot(pick - center, bearing.Right) >= -.05f;
-            var saved = new SavedHighwayRamp { attachment = CellIndex(x, z), elevated = elevated, entrance = entrance, forward = forward };
-            if (!TryRampAttachment(saved, parent, out var attach)) return RampQuote.Level;
+            RampQuote start = QuoteRampStart(x, z, elevated, entrance, out var saved, out var attach);
+            if (start != RampQuote.Ready) return start;
 
             RoadPoint axis = Cardinal(attach.Travel);
             RoadPoint scan = entrance ? axis * -1f : axis;
@@ -56,6 +48,30 @@ namespace XCity
             return rejected;
         }
 
+        internal RampQuote QuoteFreeRampStart(int x, int z, bool elevated, bool entrance) =>
+            QuoteRampStart(x, z, elevated, entrance, out _, out _, free: true);
+
+        private RampQuote QuoteRampStart(int x, int z, bool elevated, bool entrance,
+            out SavedHighwayRamp saved, out RampAttachment attach, bool free = false)
+        {
+            saved = default;
+            attach = default;
+            if (!IsInBounds(x, z)) return RampQuote.Highway;
+            int parent = elevated ? ElevatedHighwayAt(x, z) : GroundHighwayAt(x, z);
+            if (parent == 0) return RampQuote.Highway;
+            if (PresetRampAt(x, z) != null || DiamondAt(x, z) != null) return RampQuote.Obstructed;
+            var deck = elevated ? _elevatedHighways[parent] : null;
+            var shape = deck?.Geometry ?? _highways[parent];
+            var pick = new RoadPoint(x + .5f, z + .5f);
+            float position = shape.Arc.ClosestDistance(pick);
+            var center = shape.Arc.Sample(position, out var bearing);
+            bool forward = RoadPoint.Dot(pick - center, bearing.Right) >= -.05f;
+            saved = new SavedHighwayRamp { attachment = CellIndex(x, z), elevated = elevated, entrance = entrance, forward = forward };
+            if (!TryRampAttachment(saved, parent, out attach, free)) return RampQuote.Level;
+
+            return RampQuote.Ready;
+        }
+
         private readonly struct RampAttachment
         {
             internal readonly int Parent;
@@ -70,7 +86,7 @@ namespace XCity
             }
         }
 
-        private bool TryRampAttachment(SavedHighwayRamp saved, int parent, out RampAttachment attach)
+        private bool TryRampAttachment(SavedHighwayRamp saved, int parent, out RampAttachment attach, bool free = false)
         {
             attach = default;
             var deck = saved.elevated ? _elevatedHighways[parent] : null;
@@ -88,7 +104,7 @@ namespace XCity
             if (Math.Abs(grade) > .002f || Math.Abs(grade2) > .002f || Math.Abs(y - y2) > .015f ||
                 !saved.elevated && (!HighwayGround((int)b.X, (int)b.Z) || !HighwayGround((int)a.X, (int)a.Z))) return false;
             if (!saved.forward) { travel *= -1f; shoulder *= -1f; }
-            if (RoadPoint.Dot(travel, Cardinal(travel)) < .975f) return false;
+            if (!free && saved.guidePlusOne == 0 && RoadPoint.Dot(travel, Cardinal(travel)) < .975f) return false;
             float outward = saved.entrance ? -1f : 1f;
             attach = new RampAttachment(parent, a + travel.Right * .8f, b + shoulder.Right * HighwayRamp.ShoulderLane,
                 travel * outward, shoulder * outward, travel, y, saved.forward ? along : full - along);
@@ -155,6 +171,94 @@ namespace XCity
             var ramp = new HighwayRamp(saved, attach.Parent, heading, attach.Distance, taper, route,
                 attach.Height, streetHeight);
             if (!ramp.FitsGrade) return RampQuote.Length;
+            RampQuote quote = ValidateRamp(ramp, x, z, travel, parallel);
+            if (quote == RampQuote.Ready) plan = ramp;
+            return quote;
+        }
+
+        internal RampQuote QuoteFreeRamp(int x, int z, bool elevated, bool entrance, int gx, int gz, int tx, int tz,
+            out HighwayRamp plan, out int cost)
+        {
+            plan = null;
+            cost = 0;
+            RampQuote start = QuoteRampStart(x, z, elevated, entrance, out var saved, out var attachment, free: true);
+            if (start != RampQuote.Ready) return start;
+            if (!IsInBounds(gx, gz)) return RampQuote.Guide;
+            if (!IsInBounds(tx, tz)) return RampQuote.Road;
+            saved.guidePlusOne = CellIndex(gx, gz) + 1;
+            saved.road = CellIndex(tx, tz);
+            var quote = PlanFreeRamp(saved, attachment, out plan);
+            if (quote != RampQuote.Ready) return quote;
+            cost = Math.Max(1, plan.Tiles.Count) * RampTileCost;
+            return !IsBankrupt && Money >= cost ? RampQuote.Ready : RampQuote.Funds;
+        }
+
+        private RampQuote PlanFreeRamp(SavedHighwayRamp saved, RampAttachment attach, out HighwayRamp plan)
+        {
+            plan = null;
+            if ((uint)saved.road >= GridSize * GridSize) return RampQuote.Road;
+            int guideIndex = saved.guidePlusOne - 1;
+            if ((uint)guideIndex >= GridSize * GridSize) return RampQuote.Guide;
+            var guide = new RoadPoint(guideIndex / GridSize + .5f, guideIndex % GridSize + .5f);
+            int x = saved.road / GridSize, z = saved.road % GridSize;
+            if (!IsPresetSurfaceStreet(x, z) || Roads.GetAvenueMedian(x, z) != RoadConnections.None) return RampQuote.Road;
+
+            RoadPoint center = new RoadPoint(x + .5f, z + .5f);
+            RoadPoint highway = Cardinal(attach.Travel);
+            var links = Roads.SurfaceConnections(x, z);
+            var highwayDirection = RoadCatalog.Direction((int)highway.X, (int)highway.Z);
+            var axis = highwayDirection | RoadGraph.Opposite(highwayDirection);
+            RoadPoint travel = highway;
+            if ((links & axis) != axis)
+            {
+                var cross = highway.Right;
+                float along = RoadPoint.Dot(center - guide, cross);
+                if (Math.Abs(along) < .1f) return RampQuote.Guide;
+                travel = cross * Math.Sign(saved.entrance ? -along : along);
+            }
+            var facing = RoadCatalog.Direction((int)travel.X, (int)travel.Z);
+            int heading = facing == RoadConnections.West ? 0 : facing == RoadConnections.East ? 1 :
+                facing == RoadConnections.South ? 2 : 3;
+            var parallel = facing | RoadGraph.Opposite(facing);
+            if ((links & parallel) != parallel) return RampQuote.Road;
+
+            float streetHeight = WorldTerrain.SurfaceY(x, z);
+            if (saved.elevated && streetHeight > attach.Height + .01f) return RampQuote.Level;
+            RoadPoint outward = saved.entrance ? travel * -1f : travel;
+            RoadPoint finish = center + travel.Right * HighwayRamp.StreetLane;
+            RoadPoint from = guide - attach.BranchStart, to = finish - guide;
+            if (from.Length < 1f || to.Length < 1f || from.Length + to.Length > MaximumRampRun + MaximumStreetOffset)
+                return RampQuote.Length;
+            if (RoadPoint.Dot(from, attach.BranchBearing) <= 0f || RoadPoint.Dot(to, outward) <= 0f ||
+                RoadPoint.Dot(from, attach.Travel.Right) <= .10f ||
+                RoadPoint.Dot(finish - attach.BranchStart, attach.Travel.Right) < .75f)
+                return RampQuote.Guide;
+
+            var taper = HighwayRamp.Curve(attach.Lane, attach.Bearing, attach.BranchStart, attach.BranchBearing, 1.14f);
+            RoadPoint middle = (from.Unit + to.Unit).Unit;
+            var start = HighwayRamp.Curve(attach.BranchStart, attach.BranchBearing, guide, middle, from.Length / 3f);
+            var tail = HighwayRamp.Curve(guide, middle, finish, outward, to.Length / 3f);
+            plan = new HighwayRamp(saved, attach.Parent, heading, attach.Distance, taper, start,
+                attach.Height, streetHeight, tail);
+            if ((Roads.GetVehicleExits(x, z) & facing) == 0 || !Roads.HasVehicleApproach(x, z, heading))
+                return RampQuote.Direction;
+
+            bool taperFits = HighwayRamp.HasGentleCurve(taper), firstFits = HighwayRamp.HasGentleCurve(start),
+                tailFits = HighwayRamp.HasGentleCurve(tail);
+            if (!taperFits || !firstFits || !tailFits)
+            {
+                float split = plan.TaperLength + start.Length * ElevatedHighway.TileSize;
+                plan.BadCurveStart = !taperFits ? 0f : !firstFits ? plan.TaperLength : split;
+                plan.BadCurveEnd = !tailFits ? plan.Length : !firstFits ? split : plan.TaperLength;
+                return RampQuote.Curvature;
+            }
+            if (!plan.FitsGrade) return RampQuote.Grade;
+            return ValidateRamp(plan, x, z, travel, parallel);
+        }
+
+        private RampQuote ValidateRamp(HighwayRamp ramp, int x, int z, RoadPoint travel, RoadConnections parallel)
+        {
+            var saved = ramp.Saved;
             if (!CollectRampTiles(ramp)) return RampQuote.Obstructed;
 
             foreach (var (key, slice) in ramp.Tiles)
@@ -163,8 +267,8 @@ namespace XCity
                 float first = ramp.Length * slice.First / ramp.Steps, last = ramp.Length * (slice.Last + 1) / ramp.Steps;
                 float lower = Math.Min(ramp.Height(first), ramp.Height(last));
                 float clearance = lower - ElevatedHighway.DeckThickness - WorldTerrain.GetSurface(tx, tz).MaxY;
-                bool ownHighway = saved.elevated ? ElevatedHighwayAt(tx, tz) == attach.Parent :
-                    GroundHighwayAt(tx, tz) == attach.Parent;
+                bool ownHighway = saved.elevated ? ElevatedHighwayAt(tx, tz) == ramp.Parent :
+                    GroundHighwayAt(tx, tz) == ramp.Parent;
                 if (_presetRampTiles.ContainsKey(key) || DiamondAt(tx, tz) != null ||
                     _cells[tx, tz].OverpassAxis != RoadConnections.None || _cells[tx, tz].AvenueOverpassStep != 0 ||
                     ElevatedHighwayAt(tx, tz) != 0 && !ownHighway) return RampQuote.Obstructed;
@@ -197,7 +301,6 @@ namespace XCity
                     return RampQuote.Obstructed;
             }
             if (!SupportPresetRamp(ramp)) return RampQuote.Supports;
-            plan = ramp;
             return RampQuote.Ready;
         }
 
@@ -230,6 +333,8 @@ namespace XCity
                 {
                     if (HighwayGeometry.ClipToTile(quad, x, z, clip) < 3) continue;
                     if (!IsInBounds(x, z)) return false;
+                    ramp.MinX = Math.Min(ramp.MinX, x); ramp.MinZ = Math.Min(ramp.MinZ, z);
+                    ramp.MaxX = Math.Max(ramp.MaxX, x); ramp.MaxZ = Math.Max(ramp.MaxZ, z);
                     int key = CellIndex(x, z);
                     ramp.Tiles[key] = ramp.Tiles.TryGetValue(key, out var prior) ? (prior.First, step) : (step, step);
                 }
@@ -268,6 +373,18 @@ namespace XCity
         internal bool TryBuildPresetRamp(int x, int z, bool elevated, bool entrance)
         {
             if (QuotePresetRamp(x, z, elevated, entrance, out var ramp, out int cost) != RampQuote.Ready) return false;
+            return BuildQuotedRamp(ramp, cost);
+        }
+
+        internal bool TryBuildFreeRamp(int x, int z, bool elevated, bool entrance, int gx, int gz, int tx, int tz)
+        {
+            if (QuoteFreeRamp(x, z, elevated, entrance, gx, gz, tx, tz, out var ramp, out int cost) != RampQuote.Ready)
+                return false;
+            return BuildQuotedRamp(ramp, cost);
+        }
+
+        private bool BuildQuotedRamp(HighwayRamp ramp, int cost)
+        {
             SetPresetRamp(ramp, true);
             Money -= cost;
             PushUndo(new List<(int, int, CityCell)>(), cost);
@@ -323,8 +440,11 @@ namespace XCity
                 if ((uint)saved.attachment >= GridSize * GridSize || _presetRamps.ContainsKey(saved.attachment)) return false;
                 int x = saved.attachment / GridSize, z = saved.attachment % GridSize;
                 int parent = saved.elevated ? ElevatedHighwayAt(x, z) : GroundHighwayAt(x, z);
-                if (parent == 0 || !TryRampAttachment(saved, parent, out var attach) ||
-                    PlanPresetRamp(saved, attach, out var ramp) != RampQuote.Ready) return false;
+                if (saved.guidePlusOne != 0 && snapshot.schemaVersion < FreeRampSchemaVersion) return false;
+                if (parent == 0 || !TryRampAttachment(saved, parent, out var attach)) return false;
+                RampQuote quote = saved.guidePlusOne == 0
+                    ? PlanPresetRamp(saved, attach, out var ramp) : PlanFreeRamp(saved, attach, out ramp);
+                if (quote != RampQuote.Ready) return false;
                 SetPresetRamp(ramp, true);
             }
             return true;

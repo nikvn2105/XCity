@@ -461,6 +461,26 @@ namespace XCity
         public const string OutsideImportTruck = "Xe giao hàng từ ngoài bản đồ";
         public const string OutsideExportTruck = "Xe chở hàng ra ngoài bản đồ";
 
+        public const string FreeExitRamp = "Vẽ nhánh ra";
+        public const string FreeEntranceRamp = "Vẽ nhánh vào";
+        internal const string FreeRampPickStart = "Chạm phía làn muốn nối trên cao tốc";
+        internal const string FreeRampPickGuide = "Chạm điểm dẫn hướng cong ở ngoài cao tốc";
+        internal const string FreeRampPickEnd = "Chạm ô đường muốn nối";
+        internal const string FreeRampReview = "Kiểm tra độ dốc hoặc chạm ô đường khác";
+        internal const string FreeRampPlace = "Đặt nhánh";
+        internal const string FreeRampGrades = "Độ dốc theo chiều xe ";
+        internal static string FreeRampPrice(int cost) => $"Đặt nhánh · ${cost:N0}";
+        internal static string FreeRampError(RampQuote quote) => quote switch
+        {
+            RampQuote.Road => "Chọn đoạn đường đích thẳng có làn xe",
+            RampQuote.Direction => "Làn đường đích đi ngược hướng. Chọn điểm khác",
+            RampQuote.Guide => "Điểm dẫn hướng cần nằm giữa cao tốc và đường đích",
+            RampQuote.Length => "Cần kéo dài nhánh để nối đủ hai đầu",
+            RampQuote.Curvature => "Đoạn đỏ cua quá gắt. Chọn điểm nối xa hơn",
+            RampQuote.Grade => "Đoạn đỏ quá dốc. Kéo dài nhánh để xuống đủ cao độ",
+            _ => RampError(quote)
+        };
+
         public const string ExitRampName = "Nhánh ra cao tốc";
         public const string EntranceRampName = "Nhánh vào cao tốc";
         public const string RampHint = "Chạm phía làn muốn nối với đường gom song song";

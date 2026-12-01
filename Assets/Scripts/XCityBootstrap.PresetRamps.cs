@@ -62,11 +62,11 @@ namespace XCity
             Span<RoadPoint> quad = stackalloc RoadPoint[4];
             foreach (var ramp in _city.HighwayRamps.Values)
             {
-                var a = ramp.SampleOutward(0f, out _, out float y, out _);
-                var b = ramp.SampleOutward(ramp.Length, out _, out float y2, out _);
-                Vector3 first = ToWorld(a, y), last = ToWorld(b, y2);
-                var bounds = new Bounds((first + last) * .5f, new Vector3(Mathf.Abs(first.x - last.x) + CellSize * 2f,
-                    Mathf.Abs(y - y2) + .5f, Mathf.Abs(first.z - last.z) + CellSize * 2f));
+                float y = ramp.Height(0f), y2 = ramp.Height(ramp.Length);
+                var bounds = new Bounds(new Vector3((ramp.MinX + ramp.MaxX + 1f) * CellSize * .5f, (y + y2) * .5f,
+                    (ramp.MinZ + ramp.MaxZ + 1f) * CellSize * .5f),
+                    new Vector3((ramp.MaxX - ramp.MinX + 1f) * CellSize, Mathf.Abs(y - y2) + .6f,
+                        (ramp.MaxZ - ramp.MinZ + 1f) * CellSize));
                 if (!bounds.IntersectRay(ray, out float entrance) || entrance >= nearest) continue;
                 for (int step = 0; step < ramp.Steps; step++)
                 {

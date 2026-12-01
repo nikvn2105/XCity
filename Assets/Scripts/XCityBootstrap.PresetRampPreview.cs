@@ -5,7 +5,9 @@ namespace XCity
 {
     public partial class XCityBootstrap
     {
-        private Vector3 BuildPresetRampPreview(bool elevated, out HighwayRamp ramp)
+        private Vector2Int _freeRampScene;
+
+        private Vector3 BuildPresetRampPreview(bool elevated, out HighwayRamp ramp, bool free = false)
         {
             bool sandbox = _city.Sandbox;
             _city.Sandbox = true;
@@ -13,7 +15,7 @@ namespace XCity
             try
             {
                 for (int x = 128; x < GridSize - width - 2; x += 2)
-                for (int z = elevated ? 286 : 239; z < GridSize - depth - 2; z += 2)
+                for (int z = free ? 330 : elevated ? 286 : 239; z < GridSize - depth - 2; z += 2)
                 {
                     bool clear = true;
                     float height = WorldTerrain.SurfaceY(x, z);
@@ -35,17 +37,73 @@ namespace XCity
                     for (int i = 0; i < street.Length; i++) street[i] = (x + 1 + i, z + 2);
                     bool placed = elevated ? _city.TryBuildElevatedHighway(highway, 2, out _) :
                         _city.TryBuildSegment(highway, out _);
-                    if (!placed || !_city.TryBuildRoad(street, RoadType.OneWay) ||
-                        !_city.TryBuildPresetRamp(x + 43, center - 1, elevated, entrance: !elevated))
-                        throw new InvalidOperationException("Could not build the preset highway ramp preview.");
-                    ramp = _city.PresetRampAt(x + 43, center - 1);
-                    var point = ramp.SampleOutward(ramp.Length * .55f, out _, out float y, out _);
-                    float offset = CitySimulation.LegacyOffset;
-                    return new Vector3((point.X - offset) * CellSize, y, (point.Z - offset) * CellSize);
+                    if (!placed || !_city.TryBuildRoad(street, RoadType.OneWay))
+                        throw new InvalidOperationException("Could not build the highway ramp preview corridor.");
+                    int rx = x + 43, rz = center - 1;
+                    if (free)
+                    {
+                        _freeRampScene = new Vector2Int(rx, rz);
+                        RampQuote quote = _city.QuoteFreeRamp(rx, rz, true, false, rx + 16, rz - 3, rx + 34, rz - 6,
+                            out ramp, out _);
+                        if (quote != RampQuote.Ready)
+                            throw new InvalidOperationException($"Free ramp preview fixture was rejected: {quote}.");
+                    }
+                    else
+                    {
+                        if (!_city.TryBuildPresetRamp(rx, rz, elevated, entrance: !elevated))
+                            throw new InvalidOperationException("Could not build the preset highway ramp preview.");
+                        ramp = _city.PresetRampAt(rx, rz);
+                    }
+                    return RampPreviewFocus(ramp);
                 }
             }
             finally { _city.Sandbox = sandbox; }
             throw new InvalidOperationException("No clear corridor for highway ramp preview.");
+        }
+
+        private static Vector3 RampPreviewFocus(HighwayRamp ramp)
+        {
+            var point = ramp.SampleOutward(ramp.Length * .55f, out _, out float y, out _);
+            float offset = CitySimulation.LegacyOffset;
+            return new Vector3((point.X - offset) * CellSize, y, (point.Z - offset) * CellSize);
+        }
+
+        private void RenderFreeRampReview()
+        {
+            SelectTool(BuildTool.FreeExitRamp);
+            int x = _freeRampScene.x, z = _freeRampScene.y;
+            var canvas = _safeAreaRoot.GetComponentInParent<Canvas>();
+            var previous = canvas.renderMode;
+            var camera = canvas.worldCamera;
+            float plane = canvas.planeDistance;
+            try
+            {
+                Tap(x, z, WorldTerrain.SurfaceY(x, z) + 2f * ElevatedHighway.LevelRise);
+                Tap(x + 16, z - 3, WorldTerrain.SurfaceY(x + 16, z - 3));
+                Tap(x + 34, z - 6, WorldTerrain.SurfaceY(x + 34, z - 6));
+                if (_freeRampConfirm == null || !_freeRampConfirm.interactable)
+                    throw new InvalidOperationException($"Could not select the free ramp's three points. {_freeRampSummary?.text}");
+
+                canvas.renderMode = RenderMode.ScreenSpaceCamera;
+                canvas.worldCamera = _cam;
+                canvas.planeDistance = 1f;
+                Canvas.ForceUpdateCanvases();
+                _cam.Render();
+                Debug.Log("XCITY_FREE_RAMP_PREVIEW selected three points and rendered grade review");
+            }
+            finally
+            {
+                canvas.renderMode = previous;
+                canvas.worldCamera = camera;
+                canvas.planeDistance = plane;
+            }
+
+            void Tap(int cx, int cz, float height)
+            {
+                Vector2 screen = _cam.WorldToScreenPoint(new Vector3((cx + .5f) * CellSize, height, (cz + .5f) * CellSize));
+                BeginGesture(screen);
+                EndGesture(screen);
+            }
         }
     }
 }

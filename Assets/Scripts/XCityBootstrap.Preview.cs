@@ -129,7 +129,9 @@ namespace XCity
                 ("elevated-highway-water", Vector3.zero, 106f, 39f, 14f),
                 ("diamond-interchange", Vector3.zero, 77f, 59f, 24f),
                 ("preset-ground-ramp", Vector3.zero, 60f, 58f, 24f),
-                ("preset-elevated-ramp", Vector3.zero, 94f, 25f, 330f)
+                ("preset-elevated-ramp", Vector3.zero, 94f, 25f, 330f),
+                ("free-ramp-review", Vector3.zero, 138f, 68f, 14f),
+                ("free-ramp-traffic", Vector3.zero, 110f, 35f, 330f)
             };
 
             const int width = 1280;
@@ -142,6 +144,7 @@ namespace XCity
             RenderTexture prevActive = RenderTexture.active;
             RenderTexture prevCamTarget = _cam.targetTexture;
             WorldView lastPrewarmed = LocalView;
+            bool previewSandbox = _city.Sandbox;
 
             try
             {
@@ -160,6 +163,20 @@ namespace XCity
                     HighwayRamp ramp = null;
                     if (shot.Name is "preset-ground-ramp" or "preset-elevated-ramp")
                         shot.Target = BuildPresetRampPreview(shot.Name == "preset-elevated-ramp", out ramp);
+                    if (shot.Name == "free-ramp-review")
+                    {
+                        _city.Sandbox = true;
+                        shot.Target = BuildPresetRampPreview(elevated: true, out _, free: true);
+                    }
+                    else if (shot.Name == "free-ramp-traffic")
+                    {
+                        ConfirmFreeRamp();
+                        ramp = _city.PresetRampAt(_freeRampScene.x, _freeRampScene.y);
+                        if (ramp == null || ramp.Saved.guidePlusOne == 0)
+                            throw new InvalidOperationException("The free ramp review did not build a ramp.");
+                        shot.Target = RampPreviewFocus(ramp);
+                        SelectTool(BuildTool.Pan);
+                    }
                     if (shot.Name == "diamond-interchange") shot.Target = BuildDiamondPreview(out diamond);
                     if (shot.Name is "elevated-highway-curve" or "elevated-highway-water")
                         shot.Target = BuildElevatedHighwayPreview(shot.Name == "elevated-highway-water", out deck);
@@ -301,6 +318,8 @@ namespace XCity
                     }
                     else if (shot.Name == "batch-road-edit")
                         RenderBatchRoadEditPreview(warehouse);
+                    else if (shot.Name == "free-ramp-review")
+                        RenderFreeRampReview();
                     else if (driverShot)
                     {
                         float yaw = shot.Name == "driver-view-left" ? -DriverLookYawLimit :
@@ -342,6 +361,7 @@ namespace XCity
             }
             finally
             {
+                _city.Sandbox = previewSandbox;
                 _cam.targetTexture = prevCamTarget;
                 _cam.ResetAspect();
                 RenderTexture.active = prevActive;

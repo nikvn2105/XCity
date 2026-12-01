@@ -123,6 +123,8 @@ namespace XCity
                 case BuildTool.Diamond:
                 case BuildTool.ExitRamp:
                 case BuildTool.EntranceRamp:
+                case BuildTool.FreeExitRamp:
+                case BuildTool.FreeEntranceRamp:
                 case BuildTool.Overpass:
                 case BuildTool.AvenueOverpass: return UiIcon.Road;
                 case BuildTool.District: return UiIcon.Map;
@@ -193,6 +195,8 @@ namespace XCity
                     new BuildOption(UiText.DiamondName, BuildTool.Diamond),
                     new BuildOption(UiText.ExitRampName, BuildTool.ExitRamp),
                     new BuildOption(UiText.EntranceRampName, BuildTool.EntranceRamp),
+                    new BuildOption(UiText.FreeExitRamp, BuildTool.FreeExitRamp),
+                    new BuildOption(UiText.FreeEntranceRamp, BuildTool.FreeEntranceRamp),
                     new BuildOption(UiText.AvenueOverpass, BuildTool.AvenueOverpass),
                     new BuildOption(UiText.TrafficLight, BuildTool.TrafficLight),
                     new BuildOption(UiText.Sidewalk, BuildTool.Sidewalk),

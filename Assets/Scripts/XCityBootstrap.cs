@@ -41,7 +41,9 @@ namespace XCity
         PortYard,
         Diamond,
         ExitRamp,
-        EntranceRamp
+        EntranceRamp,
+        FreeExitRamp,
+        FreeEntranceRamp
     }
 
     public partial class XCityBootstrap : MonoBehaviour
@@ -673,6 +675,7 @@ namespace XCity
             }
             else if (_activeTool == BuildTool.RoadEdit) BeginRoadEditSweep(position);
             else if (_activeTool == BuildTool.District) BeginDistrictStroke(position);
+            else if (UsingFreeRamp) return;
             else if (UsingPresetRamp) PreviewPresetRamp(position);
             else if (_activeTool == BuildTool.Diamond) PreviewDiamond(position);
             else if (UsingCurveTool) UpdateCurvePreview(position);
@@ -711,6 +714,7 @@ namespace XCity
             else if (IsCustomParkTool(_activeTool)) SampleCustomPark(position);
             else if (_activeTool == BuildTool.District) SampleDistrictStroke(position);
             else if (_roadEditSweeping) ContinueRoadEditSweep(position);
+            else if (UsingFreeRamp) return;
             else if (UsingPresetRamp) PreviewPresetRamp(position);
             else if (_activeTool == BuildTool.Diamond) PreviewDiamond(position);
             else if (UsingCurveTool) UpdateCurvePreview(position);
@@ -744,6 +748,11 @@ namespace XCity
 
         private void EndGesture(Vector2 position)
         {
+            if (UsingFreeRamp)
+            {
+                FinishFreeRampTap(position);
+                return;
+            }
             if (UsingPresetRamp)
             {
                 FinishPresetRamp(position);
@@ -984,6 +993,7 @@ namespace XCity
         private void CancelGesture()
         {
             ClearPresetRampPreview();
+            ClearFreeRampPreview();
             ClearDiamondPreview();
             CancelDistrictStroke();
             CancelRoadEditSweep();
@@ -1091,7 +1101,7 @@ namespace XCity
                 cell = rampCell;
                 return true;
             }
-            if ((_activeTool == BuildTool.Bulldoze || UsingPresetRamp) &&
+            if ((_activeTool == BuildTool.Bulldoze || UsingPresetRamp || UsingFreeRamp && !_freeRampStart.HasValue) &&
                 TryPickElevatedHighway(ray, Mathf.Min(distance, surfaceDistance), out _pickedElevatedHighway, out var deckCell))
             {
                 cell = deckCell;
@@ -1913,6 +1923,7 @@ namespace XCity
             DisposeWeather();
             DisposeUXSystems();
             Destroy(_vertexColorMat);
+            if (_freeRampMesh != null) Destroy(_freeRampMesh);
             if (_busArrowMesh != null) Destroy(_busArrowMesh);
             if (_farmDeliveryArrowMesh != null) Destroy(_farmDeliveryArrowMesh);
             if (_roadEditHighlight != null) Destroy(_roadEditHighlight);
@@ -2346,6 +2357,7 @@ namespace XCity
                     BuildTool.Pan => _trafficRoad >= 0 ? UiText.TrafficTapRoad : GetInspectionHint(),
                     BuildTool.Road => RoadHint,
                     BuildTool.Bridge => GetBridgeHint(),
+                    BuildTool.FreeExitRamp or BuildTool.FreeEntranceRamp => FreeRampHint,
                     BuildTool.ExitRamp or BuildTool.EntranceRamp => _rampAnchor.HasValue ? _rampQuote == RampQuote.Ready ? UiText.RampPrice(_rampCost) : UiText.RampError(_rampQuote) : UiText.RampHint,
                     BuildTool.Diamond => _diamondAnchor.HasValue ? UiText.DiamondError(_diamondQuote) : UiText.DiamondHint,
                     BuildTool.Overpass => !_bridgeStart.HasValue ? UiText.OverpassHint : UiText.OverpassStatus(_overpassQuote),
