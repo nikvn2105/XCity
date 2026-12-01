@@ -647,7 +647,7 @@ namespace XCity
         private LotIssue _lotIssue;
         private int _lotPreviewMarkers;
 
-        private bool IsSinglePlacement => ActiveFootprint.IsMultiTile ||
+        private bool IsSinglePlacement => !IsTerraformAction(_activeTool) && ActiveFootprint.IsMultiTile ||
             _activeTool is BuildTool.PowerPlant or BuildTool.School or BuildTool.CivicService or BuildTool.RailFreightStation || UsingContainerYard;
 
         private void BeginGesture(Vector2 position)
@@ -959,7 +959,7 @@ namespace XCity
                 else if (IsTerraformAction(_activeTool))
                 {
                     AddStrokeSample(cell);
-                    BeginTerrainSelection(); // applied only when the player taps Xong
+                    BeginTerrainSelection();
                 }
                 else
                 {
@@ -1017,7 +1017,6 @@ namespace XCity
             _strokeCells.Clear();
             _roadTrace.Clear();
             _strokeRoadExits.Clear();
-            _plannedTerraform.Clear();
             _quotedBridges.Clear();
             _quotedFarmTiles.Clear();
             _strokeCost = 0;
@@ -1334,9 +1333,9 @@ namespace XCity
                 SampleDeepZone(destination);
                 return;
             }
-            if (IsTerraformAction(_activeTool) && _stroke.Count > 0)
+            if (IsTerraformAction(_activeTool))
             {
-                AddTerraformRectangle(_stroke[0], destination);
+                AddTerraformRectangle(_stroke.Count == 0 ? destination : _stroke[0], destination);
                 return;
             }
             if (IsSinglePlacement && _stroke.Count > 0)
@@ -1446,7 +1445,6 @@ namespace XCity
 
         private Material QuoteStrokeMarker(Vector2Int cell)
         {
-            if (IsTerraformAction(_activeTool)) return QuoteTerraformMarker(cell);
             if (_activeTool == BuildTool.Road && !CanPreviewRoadTile(cell.x, cell.y)) return _invalidPreviewMat;
             _strokeRoadExits.TryGetValue(cell, out RoadConnections exit);
             int bridge = -1;
@@ -1552,6 +1550,7 @@ namespace XCity
 
         private void RefreshStrokePreview()
         {
+            if (IsTerraformAction(_activeTool)) return;
             if (UsingDeepZoning)
             {
                 RefreshDeepZonePreview();
@@ -1585,7 +1584,6 @@ namespace XCity
             _strokeBudget = _city.Money;
             _strokeCost = 0;
             _strokeOverBudget = false;
-            _plannedTerraform.Clear();
             _quotedBridges.Clear();
             _quotedFarmTiles.Clear();
             for (int i = 0; i < _stroke.Count; i++)
@@ -1736,9 +1734,7 @@ namespace XCity
             if (_activeTool == BuildTool.Road && _strokeOverBudget) return false;
             if (_activeTool == BuildTool.Bulldoze && !ConfirmGroundHighwayStroke()) return false;
             CellType type = StrokeType;
-            bool applied = IsTerraformAction(_activeTool)
-                ? _city.TryTerraform(GetStrokeCells(), SelectedTerrainTool)
-                : type == CellType.Rail ? BuildRailStroke()
+            bool applied = type == CellType.Rail ? BuildRailStroke()
                 : BuildingElevatedHighway ? CitySimulation.TryHighwayPath(GetStrokeCells(), out var deck) &&
                     _city.TryBuildElevatedHighway(deck, _highwayLevel, out _)
                 : type == CellType.Road ? BuildRoadWithSlopeHint(() => _city.TryBuildRoad(GetStrokeCells(), _activeRoadType))
@@ -1858,6 +1854,7 @@ namespace XCity
         private void LateUpdate()
         {
             FitBuildBar();
+            PositionTerrainDelta();
             _city.SignalClock = _city.TickCount * (double)TickInterval + _simTimer;
             UpdateTrafficLightVisuals();
             RefreshSceneDetail(2);
@@ -1931,6 +1928,7 @@ namespace XCity
             _citizens?.Dispose();
             DisposeWeather();
             DisposeUXSystems();
+            DisposeTerrainGhost();
             Destroy(_vertexColorMat);
             if (_freeRampMesh != null) Destroy(_freeRampMesh);
             if (_freeRampMaterial != null) Destroy(_freeRampMaterial);
@@ -2371,7 +2369,9 @@ namespace XCity
                     _inspectionOutline.enabled = false;
 
                 bool reviewing = _pendingBuild != PendingBuild.None;
-                string hint = _buildViewOnly ? UiText.BuildViewHint : reviewing ? UiText.ReviewBuildHint : _activeTool switch
+                string hint = _buildViewOnly ? UiText.BuildViewHint :
+                    _pendingBuild == PendingBuild.Terrain ? UiText.ReviewTerrainHint :
+                    reviewing ? UiText.ReviewBuildHint : _activeTool switch
                 {
                     BuildTool.Pan => _trafficRoad >= 0 ? UiText.TrafficTapRoad : GetInspectionHint(),
                     BuildTool.Road => RoadHint,

@@ -377,9 +377,31 @@ namespace XCity
         public const string RaiseTerrain = "Nâng";
         public const string LowerTerrain = "Hạ";
         public const string LevelTerrain = "San phẳng";
-        public const string TerraformHint = "Kéo chọn vùng, chỉnh ▲▼ rồi bấm Xong";
+        public const string TerraformHint = "Kéo chọn vùng, chỉnh ▲▼ rồi bấm Áp dụng";
         public const string TerrainApply = "Áp dụng";
-        public static string TerrainTierLabel(int tier, int cost) => $"Tầng {tier} · ${cost:N0}";
+        internal static string TerrainTierLabel(int tier) => $"Tầng {tier}";
+        internal static string TerrainHeightChange(float lower, float upper)
+        {
+            const string format = "+0;-0;0";
+            return lower == upper ? $"Cao độ {lower.ToString(format)} m" :
+                $"Cao độ {lower.ToString(format)} / {upper.ToString(format)} m";
+        }
+
+        internal static string TerraformIssue(TerrainIssue issue, bool hasChanges)
+        {
+            string message = issue switch
+            {
+                TerrainIssue.Unchanged => "Địa hình đã ở tầng này",
+                TerrainIssue.Transport => "Vướng đường, ray hoặc bến",
+                TerrainIssue.Building => "Vướng công trình",
+                TerrainIssue.Water => "Vướng nước hoặc bờ",
+                TerrainIssue.Funds => "Thiếu ngân sách",
+                TerrainIssue.Unavailable => "Không thể chỉnh địa hình ở đây",
+                _ => null
+            };
+            return hasChanges && message != null ? $"{message} · Chỉ áp dụng ô hợp lệ" : message;
+        }
+
         public const string LevelTerrainHint = "Kéo chọn vùng, chỉnh ▲▼ rồi bấm Áp dụng";
         public static string TerraformPrice(int price) => $"Chi phí: ${price:N0}/ô/tầng";
 
@@ -650,6 +672,7 @@ namespace XCity
         internal const string BuildZoneLegend = "Xanh: hợp lệ · Vàng: ô dư · Đỏ: ô lỗi";
         internal const string BuildQuoteChanged = "Bản xem trước đã đổi. Kiểm tra lại rồi xác nhận.";
         internal const string ReviewBuildHint = "Kiểm tra phương án rồi bấm Xây hoặc Áp dụng";
+        internal const string ReviewTerrainHint = "Kiểm tra rồi bấm Áp dụng";
         internal const string UiKitConfirmTitle = "Xác nhận áp dụng";
         internal const string UiKitConfirmMessage = "Áp dụng các thay đổi đang xem trước?";
         internal static string BuildingCardSize(int width, int depth) => $"Kích thước: {width}×{depth} ô";

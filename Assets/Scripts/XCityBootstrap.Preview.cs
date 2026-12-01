@@ -110,6 +110,11 @@ namespace XCity
                 CaptureStarterHighwayPreview();
                 yield break;
             }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityTerrainPreview") >= 0)
+            {
+                yield return CaptureTerrainPreview();
+                yield break;
+            }
             VerifyBuildingVarietyMeshes();
 
             _weatherPreview = WeatherKind.Sunny;
