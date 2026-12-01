@@ -49,7 +49,7 @@ namespace XCity.Tests
                 if (Environment.GetEnvironmentVariable("XCITY_WRITE_DEMO_CITY") == "1") Regenerate();
                 var snapshot = JsonSerializer.Deserialize<CitySnapshot>(File.ReadAllText(AssetPath), Format);
                 UnityJsonSaveTests.LikeJsonUtility(snapshot);
-                Assert.True(CitySimulation.TryRestore(snapshot, out var loaded, deferTraffic: true));
+                Assert.True(CitySimulation.TryRestore(snapshot, out var loaded));
                 VerifyCity(loaded);
             }
             finally { WorldTerrain.Use(MapSpec.Classic); }
