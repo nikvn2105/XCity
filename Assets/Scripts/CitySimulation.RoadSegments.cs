@@ -14,12 +14,42 @@ namespace XCity
         public float ax, az, cx, cz, bx, bz;
         public RoadType type;
         public bool starterCubic;
+        public bool wideAvenue;
         public float c2x, c2z;
 
         public RoadSegment(float ax, float az, float cx, float cz, float bx, float bz, RoadType type)
         {
             this.ax = ax; this.az = az; this.cx = cx; this.cz = cz; this.bx = bx; this.bz = bz; this.type = type;
-            starterCubic = false; c2x = c2z = 0f;
+            starterCubic = wideAvenue = false; c2x = c2z = 0f;
+        }
+
+        internal const float MaxSliderBend = 16f;
+
+        internal static RoadSegment FromBend(int x, int z, int endX, int endZ, RoadType type, float bend)
+        {
+            float dx = endX - x, dz = endZ - z;
+            float length = (float)Math.Sqrt(dx * dx + dz * dz);
+            float offset = length > 0f ? bend / length : 0f;
+            return new RoadSegment(x + .5f, z + .5f,
+                (x + endX + 1f) * .5f - dz * offset, (z + endZ + 1f) * .5f + dx * offset,
+                endX + .5f, endZ + .5f, type) { wideAvenue = type == RoadType.Avenue };
+        }
+
+        internal float SliderMinimumRadius => type == RoadType.Highway ? HighwayGeometry.MinimumRadius :
+            wideAvenue ? 3f : 1.5f;
+
+        // The control point moves perpendicular to the chord, so the midpoint
+        // has the smallest radius. Samples near the ends may still be valid.
+        internal bool SliderRadiusFits() => SliderRadiusFitsAt(.5f);
+
+        internal bool SliderRadiusFitsAt(float t)
+        {
+            double ax = cx - this.ax, az = cz - this.az;
+            double bx = this.bx - cx, bz = this.bz - cz;
+            double speedX = ax + (bx - ax) * t, speedZ = az + (bz - az) * t;
+            double speedSquared = speedX * speedX + speedZ * speedZ;
+            return speedSquared > 1e-8 &&
+                2.0 * speedSquared * Math.Sqrt(speedSquared) >= Math.Abs(ax * bz - az * bx) * SliderMinimumRadius;
         }
 
         internal static RoadSegment HighwayS(float ax, float az, float bx, float bz, bool alongX)
@@ -96,6 +126,36 @@ namespace XCity
             return cells;
         }
 
+        internal static List<(int X, int Z)> SegmentFootprint(RoadSegment segment)
+        {
+            if (!segment.wideAvenue) return RasterizeSegment(segment);
+            if (!HighwayGeometry.TryCreateAvenue(segment, out var geometry)) return new List<(int X, int Z)>();
+            var cells = new List<(int X, int Z)>(geometry.Tiles.Count);
+            foreach (int key in geometry.Tiles.Keys) cells.Add((key / GridSize, key % GridSize));
+            return cells;
+        }
+
+        internal LotIssue QuoteSliderRoadTile(int x, int z, RoadType type, RoadConnections exit, out int cost)
+        {
+            cost = 0;
+            if (!IsInBounds(x, z)) return LotIssue.OutsideMap;
+            if (!WorldTerrain.IsLand(x, z)) return LotIssue.Water;
+            CityCell cell = _cells[x, z];
+            if (cell.Type is not (CellType.Empty or CellType.Road) || cell.IsBridge ||
+                cell.OverpassAxis != RoadConnections.None || cell.AvenueOverpassStep != 0 ||
+                cell.RoadType == RoadType.Highway || DiamondAt(x, z) != null || PresetRampAt(x, z) != null ||
+                !CanBuildUnderHighway(x, z, CellType.Road) ||
+                (cell.RoadType == RoadType.Pedestrian && type != RoadType.Pedestrian) ||
+                (type == RoadType.Pedestrian && (cell.RoadType == RoadType.Avenue ||
+                    SegmentAt(x, z) != 0 || AvenueTwin(x, z) != RoadConnections.None)))
+                return LotIssue.Occupied;
+            if (cell.Type == CellType.Road && cell.RoadType == type &&
+                (type != RoadType.OneWay || cell.OneWayExit == exit)) return LotIssue.None;
+            if (TryQuoteCell(x, z, CellType.Road, BuildingModel.Default, out cost, out _,
+                budget: int.MaxValue, roadType: type, exit: exit)) return LotIssue.None;
+            return LotIssue.Occupied;
+        }
+
         private static float Distance(float ax, float az, float bx, float bz) =>
             (float)Math.Sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
 
@@ -103,6 +163,7 @@ namespace XCity
         public bool TryBuildSegment(RoadSegment segment, out int id)
         {
             if (segment.type == RoadType.Highway) return TryBuildHighway(segment, out id);
+            if (segment.wideAvenue) return TryBuildWideAvenueCurve(segment, out id);
             id = 0;
             List<(int X, int Z)> cells = RasterizeSegment(segment);
             if (cells.Count < 2) return false;
@@ -128,16 +189,63 @@ namespace XCity
             if (!TryBuildSingleWidthRoad(cells, segment.type)) return false;
             id = AttachSegment(segment, cells);
             if (id == 0) return false;
+            _undoSteps[_undoSteps.Count - 1].RoadSegmentAdded = id;
+            ClearEditsOnNewRibbon(_segmentCells[id]);
+            return true;
+        }
+
+        internal bool TryBuildSliderRoad(RoadSegment segment)
+        {
+            if (segment.type == RoadType.Highway || segment.wideAvenue) return TryBuildSegment(segment, out _);
+            if (!segment.SliderRadiusFits()) return false;
+
+            var cells = RasterizeSegment(segment);
+            if (cells.Count < 2) return false;
+            int cost = 0;
+            var quoted = new HashSet<(int X, int Z)>();
+            var exit = RoadConnections.None;
+            for (int i = 0; i < cells.Count; i++)
+            {
+                var (x, z) = cells[i];
+                if (i + 1 < cells.Count)
+                {
+                    var (nextX, nextZ) = cells[i + 1];
+                    exit = RoadCatalog.ExitForStep(segment.type, nextX - x, nextZ - z, exit);
+                }
+                if (!quoted.Add((x, z))) continue;
+                if (QuoteSliderRoadTile(x, z, segment.type, exit, out int tileCost) != LotIssue.None) return false;
+                cost += tileCost;
+            }
+            return cost <= Money && TryBuildSegment(segment, out _);
+        }
+
+        private bool TryBuildWideAvenueCurve(RoadSegment segment, out int id)
+        {
+            id = 0;
+            if (IsBankrupt) return false;
+            var cells = SegmentFootprint(segment);
+            if (cells.Count < 2) return false;
+            int cost = 0;
+            foreach (var (x, z) in cells)
+            {
+                if (QuoteSliderRoadTile(x, z, segment.type, RoadConnections.None, out int tileCost) != LotIssue.None)
+                    return false;
+                cost += tileCost;
+            }
+            if (cost > Money || !TryBuildSingleWidthRoad(cells, segment.type)) return false;
+            id = AttachSegment(segment, cells);
+            if (id == 0) return false;
+            _undoSteps[_undoSteps.Count - 1].RoadSegmentAdded = id;
             ClearEditsOnNewRibbon(_segmentCells[id]);
             return true;
         }
 
         // Junction cells already owned by an earlier curve keep that owner.
-        private int AttachSegment(RoadSegment segment, List<(int X, int Z)> cells)
+        private int AttachSegment(RoadSegment segment, List<(int X, int Z)> cells, int id = 0)
         {
             foreach (var (x, z) in cells)
                 if (_cells[x, z].Type != CellType.Road || _cells[x, z].RoadType == RoadType.Highway) return 0;
-            int id = _nextSegmentId++;
+            if (id == 0) id = _nextSegmentId++;
             _segments[id] = segment;
             var owned = new List<int>(cells.Count);
             foreach (var (x, z) in cells)
@@ -160,33 +268,37 @@ namespace XCity
         {
             int id = _cellSegment[index];
             if (id == 0 || type == CellType.Road) return;
-            RoadSegment segment = _segments[id];
-            _segments.Remove(id);
+            _droppedSegments.Add((id, _segments[id]));
+            DetachSegment(id);
+        }
+
+        private void DetachSegment(int id)
+        {
+            if (!_segments.Remove(id, out var segment)) return;
             foreach (int cell in _segmentCells[id]) _cellSegment[cell] = 0;
             _segmentCells.Remove(id);
-            _droppedSegments.Add(segment);
+            if (RoadCatalog.IsPaired(segment.type)) Roads.InvalidateAvenuePairing();
             RoadSegmentChanged?.Invoke(id, segment, false);
         }
 
-        private readonly List<RoadSegment> _droppedSegments = new List<RoadSegment>();
+        private readonly List<(int Id, RoadSegment Segment)> _droppedSegments = new List<(int Id, RoadSegment Segment)>();
 
-        // Hands the curves dropped since the last undo step to the step being recorded.
-        private List<RoadSegment> TakeDroppedSegments()
+        private List<(int Id, RoadSegment Segment)> TakeDroppedSegments()
         {
             if (_droppedSegments.Count == 0) return null;
-            var taken = new List<RoadSegment>(_droppedSegments);
+            var taken = new List<(int Id, RoadSegment Segment)>(_droppedSegments);
             _droppedSegments.Clear();
             return taken;
         }
 
-        private void RestoreDroppedSegments(List<RoadSegment> segments)
+        private void RestoreDroppedSegments(List<(int Id, RoadSegment Segment)> segments)
         {
-            _droppedSegments.Clear(); // Curves removed by the undo itself (undoing their own build) stay gone.
+            _droppedSegments.Clear();
             if (segments == null) return;
-            foreach (RoadSegment segment in segments)
+            foreach (var (id, segment) in segments)
             {
-                List<(int X, int Z)> cells = RasterizeSegment(segment);
-                if (cells.Count >= 2) AttachSegment(segment, cells);
+                List<(int X, int Z)> cells = SegmentFootprint(segment);
+                if (cells.Count >= 2) AttachSegment(segment, cells, id);
             }
         }
 
@@ -206,8 +318,9 @@ namespace XCity
             foreach (RoadSegment segment in snapshot.roadSegments)
             {
                 if (segment.starterCubic || segment.type > RoadType.Pedestrian ||
+                    segment.wideAvenue && snapshot.schemaVersion < WideAvenueCurveSchemaVersion ||
                     (snapshot.schemaVersion < 25 && segment.type == RoadType.Pedestrian)) continue;
-                List<(int X, int Z)> cells = RasterizeSegment(segment);
+                List<(int X, int Z)> cells = SegmentFootprint(segment);
                 if (cells.Count >= 2) AttachSegment(segment, cells);
             }
         }

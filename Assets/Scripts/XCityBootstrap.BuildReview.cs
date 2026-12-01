@@ -116,7 +116,7 @@ namespace XCity
                     cost = _strokeCost;
                     message = valid ? null : _strokeOverBudget ? UiText.BuildingLotIssue(LotIssue.Funds) :
                         _activeTool == BuildTool.Rail ? UiText.RailCurveFailed :
-                        BuildingElevatedHighway ? UiText.ElevatedHighwayError(_deckQuote) : UiText.CurveFailed;
+                        _curveIssue ?? UiText.CurveFailed;
                     break;
                 case PendingBuild.Bridge:
                     UpdateBridgePreview(_bridgeEnd);
@@ -276,7 +276,7 @@ namespace XCity
             var segment = RoadCurve(_roadAnchor.Value, end);
             bool built = _activeTool == BuildTool.Rail ? _city.TryBuildRailCurve(segment) :
                 BuildingElevatedHighway ? _city.TryBuildElevatedHighway(segment, _highwayLevel, out _) :
-                BuildRoadWithSlopeHint(() => _city.TryBuildSegment(segment, out _));
+                BuildRoadWithSlopeHint(() => _city.TryBuildSliderRoad(segment));
             next = built ? end : null;
             if (built)
             {

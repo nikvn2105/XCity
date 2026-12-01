@@ -598,6 +598,16 @@ namespace XCity
         public const string CurveTapStart = "Đường cong: chạm điểm đầu";
         public const string CurveTapBend = "Chạm điểm uốn · Chạm lại điểm đầu để dừng";
         public const string CurveTapEnd = "Chạm điểm cuối để xem trước đường cong";
+        internal const string CurveTooSharp = "Cua quá gắt. Giảm độ cong hoặc đặt hai đầu xa hơn";
+        internal static string CurveRoadIssue(LotIssue issue) => issue switch
+        {
+            LotIssue.Slope => "Đoạn đỏ có dốc không phù hợp",
+            LotIssue.Water => "Đoạn đỏ nằm dưới nước",
+            LotIssue.Occupied => "Đoạn đỏ vướng công trình hoặc đường hiện có",
+            LotIssue.Unavailable => "Không có ô đường mới để xây hoặc nâng cấp",
+            LotIssue.Locked => "Cao tốc chưa mở khóa",
+            _ => BuildingLotIssue(issue)
+        };
         public const string CurveFailed = "Không xây được đường cong: vướng ô cấm, quá dài hoặc thiếu tiền";
         public const string CurveModeOn = "Cong";
         public const string WideAvenueBlocked = "Đại lộ cần hai ô đất bằng cạnh nhau, không vướng công trình hoặc mép bản đồ.";

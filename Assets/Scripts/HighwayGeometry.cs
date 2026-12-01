@@ -88,6 +88,30 @@ namespace XCity
                 z >= 0f && z <= CitySimulation.GridSize;
         }
 
+        internal const float AvenueHalfWidth = .98f;
+
+        internal static bool TryCreateAvenue(RoadSegment segment, out HighwayGeometry geometry)
+        {
+            geometry = null;
+            if (!segment.wideAvenue || segment.type != RoadType.Avenue || segment.starterCubic ||
+                !float.IsFinite(segment.cx) || !float.IsFinite(segment.cz) || !segment.SliderRadiusFits() ||
+                !CitySimulation.IsInBounds((int)Math.Floor(segment.ax), (int)Math.Floor(segment.az)) ||
+                !CitySimulation.IsInBounds((int)Math.Floor(segment.bx), (int)Math.Floor(segment.bz))) return false;
+            // Match the positive-side companion row of the straight avenue tool.
+            if (Math.Abs(segment.bx - segment.ax) >= Math.Abs(segment.bz - segment.az))
+            {
+                segment.az += .5f; segment.cz += .5f; segment.bz += .5f;
+            }
+            else
+            {
+                segment.ax += .5f; segment.cx += .5f; segment.bx += .5f;
+            }
+            var shape = new HighwayGeometry(segment);
+            if (shape.Steps > CitySimulation.MaxSegmentCells * 8 || !shape.BuildTiles(AvenueHalfWidth)) return false;
+            geometry = shape;
+            return true;
+        }
+
         private bool IsStarterCurve()
         {
             // A starter curve has two parallel end tangents and linear distance along
@@ -128,13 +152,13 @@ namespace XCity
             result[3] = Offset(a, right, out _);
         }
 
-        private bool BuildTiles()
+        private bool BuildTiles(float halfWidth = HalfWidth)
         {
             Span<RoadPoint> quad = stackalloc RoadPoint[4];
             Span<RoadPoint> clipped = stackalloc RoadPoint[8];
             for (int i = 0; i < Steps; i++)
             {
-                Quad(i, -HalfWidth, HalfWidth, quad);
+                Quad(i, -halfWidth, halfWidth, quad);
                 float minX = quad[0].X, maxX = minX, minZ = quad[0].Z, maxZ = minZ;
                 foreach (var p in quad)
                 {
