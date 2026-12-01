@@ -80,7 +80,7 @@ namespace XCity
             Canvas.ForceUpdateCanvases();
             FitBuildBar();
 
-            int options = 1; // The pinned view button replaced its former menu entry.
+            int options = 2; // View and demolition have their own dock buttons.
             foreach (BuildCategory category in _buildCategories) options += category.Options.Length;
             var pin = (RectTransform)_buildViewButton.transform;
             var pinnedBefore = BoundsOnCanvas(pin);
@@ -116,9 +116,32 @@ namespace XCity
                 throw new InvalidOperationException("Switching tabs moved the pinned view button.");
             rail.Cards[2].Button.onClick.Invoke();
             OpenBuildPicker(rail);
+            VerifyPinnedDemolition();
+            OpenBuildPicker(rail);
+            rail.Cards[2].Button.onClick.Invoke();
+            OpenBuildPicker(rail);
             if (rail.Cards[2].Ring.color != rail.Swatch || rail.Cards[2].Button.image.color == UiTheme.Button)
                 throw new InvalidOperationException("The selected rail tool did not show its border and background.");
             return options;
+        }
+
+        private void VerifyPinnedDemolition()
+        {
+            var button = (RectTransform)_buildDemolishButton.transform;
+            var viewport = (RectTransform)_buildBarContent.parent;
+            var before = BoundsOnCanvas(button);
+            var position = _buildBarContent.anchoredPosition;
+            _buildBarContent.anchoredPosition = position + Vector2.left * BuildSlotWidth;
+            if (before != BoundsOnCanvas(button) || before.xMin < BoundsOnCanvas(viewport).xMax - .5f ||
+                button.IsChildOf(viewport))
+                throw new InvalidOperationException("The demolition button is not pinned to the right of the scroller.");
+            _buildBarContent.anchoredPosition = position;
+
+            int money = _city.Money;
+            _buildDemolishButton.onClick.Invoke();
+            if (_activeTool != BuildTool.Bulldoze || _activeBuildingModel != BuildingModel.Default ||
+                _openBuildCategory != null || _buildDemolishButton.image.color != UiTheme.Danger || _city.Money != money)
+                throw new InvalidOperationException("The pinned demolition button did not select the tool directly.");
         }
 
         private void VerifyBuildCardArtwork(BuildCategory rail)
