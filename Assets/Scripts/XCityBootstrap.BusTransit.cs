@@ -30,7 +30,7 @@ namespace XCity
         private void SetupBusPanel()
         {
             _busPanel = CreateUiRoutePanel("BusRoutes", UiText.BusRoutes, 218f, () => SelectTool(BuildTool.Pan),
-                out _, out _busPanelText);
+                BuildTool.BusRoute, out _, out _busPanelText);
             Transform root = _busPanel.transform;
             _cancelBus = AddUiRouteButton(root, UiText.BusClearDraft, 12f, 155f, true, ResetBusDraft);
             _confirmBus = AddUiRouteButton(root, UiText.BusConfirmRoute, 163f, 310f, true, ConfirmBusDraft, primary: true);
@@ -105,7 +105,7 @@ namespace XCity
         private void RefreshBusPanel()
         {
             if (_busPanel == null) return;
-            bool open = _activeTool == BuildTool.BusRoute;
+            bool open = _activeTool == BuildTool.BusRoute && !BudgetOpen;
             if (_busPanel.activeSelf != open) _busPanel.SetActive(open);
             if (!open)
             {
@@ -148,8 +148,9 @@ namespace XCity
                 $"{UiText.BusStopCount(route.Stops.Count)} · {status}\n";
             if (!active && route.InterruptedLeg >= 0)
                 return title + UiText.BusInterruptedLeg(route.InterruptedLeg, route.Stops.Count);
+            int transfers = _city.TransferRiders(false, route.Id);
             return title + UiText.BusRoutePassengers(riders, CitySimulation.BusCapacity) + "\n" +
-                UiText.BusRouteBudget(riders * CitySimulation.BusFare, active ? CitySimulation.BusUpkeep : 0);
+                (transfers > 0 ? UiText.TransitTransferRiders(transfers) + "\n" : "") + UiText.BusRouteBudget(riders * CitySimulation.BusFare, active ? CitySimulation.BusUpkeep : 0);
         }
 
         private void ShowBusPath(BusPath path, bool openLeg)

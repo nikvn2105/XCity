@@ -26,10 +26,9 @@ namespace XCity
         private void SetupRailPanel()
         {
             _railPanel = CreateUiRoutePanel("SurfaceRail", UiText.RailTransit, 290f, CloseRailPanel,
-                out _railTitle, out _railDetails);
+                BuildTool.RailPassengerRoute, out _railTitle, out _railDetails);
             Transform root = _railPanel.transform;
             _railClear = AddUiRouteButton(root, UiText.BusClearDraft, 12f, 155f, true, ResetRailDraft);
-            _railToMetro = AddUiRouteButton(root, UiText.MetroRoutes, 163f, 310f, true, () => ShowRailOverview(false));
             _railConfirm = AddUiRouteButton(root, UiText.BusConfirmRoute, 163f, 310f, true, ConfirmRailRoute, primary: true);
             _railPrevious = AddUiRouteButton(root, UiText.RoutePrevious, 12f, 56f, false, () => MoveRailSelection(-1));
             _railNext = AddUiRouteButton(root, UiText.RouteNext, 62f, 106f, false, () => MoveRailSelection(1));
@@ -285,7 +284,7 @@ namespace XCity
         {
             if (_railPanel == null) return;
             bool editing = IsRailRouteTool;
-            bool overview = _overlays.Mode == CityOverlayMode.PublicTransit && _railOverview && _activeTool != BuildTool.MetroRoute;
+            bool overview = _overlays.Mode == CityOverlayMode.PublicTransit && _railOverview && !IsTransitRouteEditor;
             bool visible = (editing || overview) && !BudgetOpen;
             if (_railPanel.activeSelf != visible) _railPanel.SetActive(visible);
             if (!visible)
@@ -305,7 +304,6 @@ namespace XCity
             _railConfirm.gameObject.SetActive(editing);
             _railClear.gameObject.SetActive(editing);
             _railDelete.gameObject.SetActive(editing);
-            _railToMetro.gameObject.SetActive(overview && !editing);
             _railConfirm.interactable = drafting && _railPreview != null && _city.CanAddRailRoute;
             _railClear.interactable = drafting;
             _railDelete.interactable = selected != null && !_city.IsBankrupt;

@@ -184,6 +184,7 @@ namespace XCity
             internal readonly byte[] Employment = new byte[GridSize * GridSize];
             internal readonly ushort[] Commute = new ushort[GridSize * GridSize];
             internal readonly Dictionary<int, int> ZoneLotFilledJobs = new Dictionary<int, int>();
+            internal readonly Dictionary<(bool Metro, int Route), int> TransferRiders = new Dictionary<(bool, int), int>();
             internal readonly Dictionary<int, int> BusRiders = new Dictionary<int, int>();
             internal readonly Dictionary<int, int> MetroRiders = new Dictionary<int, int>();
             internal readonly Dictionary<int, int> MetroStationUsage = new Dictionary<int, int>();
@@ -211,6 +212,7 @@ namespace XCity
                 Array.Clear(Commute, 0, Commute.Length);
                 ZoneLotFilledJobs.Clear();
                 BusRiders.Clear();
+                TransferRiders.Clear();
                 MetroRiders.Clear();
                 MetroStationUsage.Clear();
                 RailRiders.Clear();

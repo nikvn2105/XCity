@@ -181,12 +181,16 @@ namespace XCity
             return backdrop;
         }
 
+        private bool IsTransitRouteEditor => _activeTool is BuildTool.BusRoute or BuildTool.MetroRoute or
+            BuildTool.FerryRoute or BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute;
+
         private GameObject CreateUiRoutePanel(string name, string title, float height, UnityAction closed,
-            out Text heading, out Text details)
+            BuildTool mode, out Text heading, out Text details)
         {
+            const float tabHeight = UiTheme.MinTouch + UiTheme.SpaceMedium;
             const float top = HudSecondaryTop + UiTheme.MinTouch + UiTheme.SpaceMedium;
             var panel = CreatePanel(_safeAreaRoot, name, Vector2.one, Vector2.one,
-                new Vector2(-336f, -top - height), new Vector2(-14f, -top), UiTheme.Panel);
+                new Vector2(-336f, -top - height - tabHeight), new Vector2(-14f, -top), UiTheme.Panel);
             UiTheme.Glass(panel.GetComponent<Image>());
             var root = panel.transform;
             float inset = UiTheme.SpaceMedium;
@@ -195,9 +199,36 @@ namespace XCity
                 TextAnchor.MiddleLeft);
             heading.fontStyle = FontStyle.Bold;
             details = BuildLabel(root, "", UiTheme.SmallSize, Vector2.zero, Vector2.one,
-                new Vector2(2f * inset, 2f * UiTheme.MinTouch + 3f * inset), new Vector2(-2f * inset, -UiTheme.MinTouch - 2f * inset),
+                new Vector2(2f * inset, 2f * UiTheme.MinTouch + 3f * inset), new Vector2(-2f * inset, -UiTheme.MinTouch - 2f * inset - tabHeight),
                 TextAnchor.UpperLeft);
             details.color = UiTheme.TextSoft;
+            var tabs = BuildRect(root, "TransitModes", Vector2.up, Vector2.one,
+                new Vector2(inset, -2f * UiTheme.MinTouch - 2f * inset),
+                new Vector2(-inset, -UiTheme.MinTouch - 2f * inset));
+            var layout = tabs.gameObject.AddComponent<HorizontalLayoutGroup>();
+            layout.spacing = UiTheme.SpaceSmall;
+            layout.childControlWidth = layout.childControlHeight = true;
+            layout.childForceExpandWidth = layout.childForceExpandHeight = true;
+            AddTab(BuildTool.BusRoute, UiText.TransitModeBus);
+            var metroTab = AddTab(BuildTool.MetroRoute, UiText.TransitModeMetro);
+            var railTab = AddTab(BuildTool.RailPassengerRoute, UiText.TransitModeRail);
+            if (mode == BuildTool.MetroRoute) _metroToRail = railTab;
+            if (mode == BuildTool.RailPassengerRoute) _railToMetro = metroTab;
+            AddTab(BuildTool.FerryRoute, UiText.TransitModeFerry);
+
+            Button AddTab(BuildTool tool, string label)
+            {
+                bool selected = tool == mode;
+                return selected
+                    ? CreateUiPrimaryButton(tabs, label, null)
+                    : CreateUiSecondaryButton(tabs, label, () =>
+                    {
+                        if (!IsTransitRouteEditor && _overlays.Mode == CityOverlayMode.PublicTransit &&
+                            tool is BuildTool.MetroRoute or BuildTool.RailPassengerRoute)
+                            ShowRailOverview(tool == BuildTool.RailPassengerRoute);
+                        else SelectTool(tool);
+                    });
+            }
             Button close = CreateIconButton(root, UiIcon.Close, "Close", UiTheme.BodySize);
             Place((RectTransform)close.transform, Vector2.one, Vector2.one,
                 new Vector2(-inset - UiTheme.MinTouch, -inset - UiTheme.MinTouch), new Vector2(-inset, -inset));
