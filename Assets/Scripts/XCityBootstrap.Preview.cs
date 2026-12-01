@@ -132,8 +132,8 @@ namespace XCity
                 ("preset-elevated-ramp", Vector3.zero, 94f, 25f, 330f),
                 ("free-ramp-review", Vector3.zero, 138f, 68f, 14f),
                 ("free-ramp-traffic", Vector3.zero, 110f, 35f, 330f),
-                ("rail-forklift-loading", Vector3.zero, 26f, 59f, 328f),
-                ("rail-forklift-unloading", Vector3.zero, 26f, 58f, 32f)
+                ("rail-forklift-loading", Vector3.zero, 22f, 54f, 328f),
+                ("rail-forklift-unloading", Vector3.zero, 22f, 53f, 32f)
             };
 
             const int width = 1280;
@@ -692,10 +692,14 @@ namespace XCity
             for (int i = 0; i < 1800; i++)
             {
                 _trains.Update(.05f);
-                // Advance a little into the carry segment so the vehicle is clear of the rack.
-                if (!_trains.TryPreviewForklift(station, loading, out _)) continue;
-                _trains.Update(.35f);
+                // Wait until the forklift is out from under the platform canopy
+                // and far enough into the yard for both the forks and load to show.
                 if (!_trains.TryPreviewForklift(station, loading, out var crate)) continue;
+                int x = Mathf.FloorToInt(crate.x / CellSize), z = Mathf.FloorToInt(crate.z / CellSize);
+                var cell = _city.GetCell(x, z);
+                if (cell.Type != CellType.RailYard || cell.RailStationOwner != station + 1) continue;
+                int anchorZ = (cell.RailYardAnchor - 1) % GridSize;
+                if (crate.z > (anchorZ + 2) * CellSize - 1.6f) continue;
                 Debug.Log($"XCITY_RAIL_FORKLIFT loading={loading} station={station}");
                 float offset = CitySimulation.LegacyOffset * CellSize;
                 return crate - new Vector3(offset, 0f, offset);
