@@ -55,7 +55,8 @@ namespace XCity
             _avenueBlocked = !_city.GetAvenueFootprint(GetStrokeCells(), _avenueFootprint, _activeRoadType);
             foreach (var (x, z) in _avenueFootprint)
             {
-                bool valid = _city.TryQuoteAvenueTile(x, z, out int cost, _activeRoadType, _avenueFootprint);
+                bool valid = _city.TryQuoteAvenueTile(x, z, out int cost, _activeRoadType, _avenueFootprint) &&
+                    CanPreviewRoadTile(x, z);
                 _strokeCost += cost;
                 _avenueBlocked |= !valid;
                 var tile = new Vector2Int(x, z);
@@ -169,11 +170,14 @@ namespace XCity
                 var tile = new Vector2Int(x, z);
                 if (!_strokeCells.Add(tile)) continue;
                 CityCell cell = _city.GetCell(x, z);
-                bool valid = WorldTerrain.IsLand(x, z) && !cell.IsBridge &&
-                    (cell.Type == CellType.Empty || cell.Type == CellType.Road);
-                if (valid && _city.TryQuoteCell(x, z, CellType.Road, BuildingModel.Default,
-                    out int cost, out _, roadType: _activeRoadType, exit: exit))
-                    _strokeCost += cost;
+                bool valid = CanPreviewRoadTile(x, z) && !cell.IsBridge;
+                if (valid)
+                {
+                    bool quoted = _city.TryQuoteCell(x, z, CellType.Road, BuildingModel.Default,
+                        out int cost, out _, roadType: _activeRoadType, exit: exit);
+                    valid = quoted || cell.Type == CellType.Road && cell.RoadType == _activeRoadType;
+                    if (quoted) _strokeCost += cost;
+                }
                 buildable &= valid;
                 ShowStreetPreview(_stroke.Count, tile, valid ? _roadPreviewMat : _invalidPreviewMat, PreviewRise(tile));
                 _stroke.Add(tile);
@@ -254,23 +258,8 @@ namespace XCity
                     RefreshHUD();
                     return;
                 }
-                RoadSegment segment = RoadCurve(start, cell);
                 SetCurvePreviewEnd(cell, onMap: true);
-                bool canBuild = RefreshCurvePreview();
-                HideCurvePreview();
-                bool rail = _activeTool == BuildTool.Rail;
-                if (canBuild && (rail ? _city.TryBuildRailCurve(segment) :
-                    BuildingElevatedHighway ? _city.TryBuildElevatedHighway(segment, _highwayLevel, out _) :
-                    BuildRoadWithSlopeHint(() => _city.TryBuildSegment(segment, out _))))
-                {
-                    _audio?.PlayRoad();
-                    _cityDirty = true;
-                    SetRoadAnchor(cell);
-                }
-                else ShowToast(rail ? UiText.RailCurveFailed :
-                    BuildingElevatedHighway ? UiText.ElevatedHighwayError(_deckQuote) :
-                    _activeRoadType == RoadType.Highway ? UiText.HighwayCurveBlocked : UiText.CurveFailed, UiTheme.Danger, UiIcon.Warning);
-                RefreshHUD();
+                StageBuild(PendingBuild.Curve);
                 return;
             }
 
@@ -289,8 +278,7 @@ namespace XCity
             AddStrokeSample(start);
             AddStrokeSample(corner);
             AddStrokeSample(cell);
-            // Keep going from the end point unless money ran out (an all-existing path builds nothing).
-            if (ApplyBuildStroke() || (!_strokeOverBudget && (!UsingWideAvenueTool || !_avenueBlocked))) SetRoadAnchor(cell);
+            StageStroke(cell);
         }
 
         private void SetRoadAnchor(Vector2Int cell)
@@ -390,6 +378,7 @@ namespace XCity
             _curveToggleText.fontSize = UiTheme.SmallSize;
             _curveToggle.onClick.AddListener(() =>
             {
+                if (_buildViewOnly) return;
                 CancelGesture();
                 if (_activeTool == BuildTool.Rail) _curveRails = !_curveRails;
                 else _curveRoads = !_curveRoads;

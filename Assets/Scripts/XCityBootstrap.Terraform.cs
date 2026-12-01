@@ -65,6 +65,13 @@ namespace XCity
 
         private void RefreshTerrainSelection()
         {
+            if (_terrainPanel == null) SetupTerrainPanel();
+            _terrainPanel.gameObject.SetActive(true);
+            StageBuild(PendingBuild.Terrain);
+        }
+
+        private void RequoteTerrainSelection()
+        {
             HideStreetPreview();
             _stroke.Clear();
             _strokeCells.Clear();
@@ -73,9 +80,6 @@ namespace XCity
             _strokeOverBudget = false;
             _strokeBudget = _city.Money;
             foreach (Vector2Int cell in _terrainSelection) AddStrokeCell(cell);
-            if (_terrainPanel == null) SetupTerrainPanel();
-            _terrainPanel.gameObject.SetActive(true);
-            _terrainLabel.text = UiText.TerrainTierLabel(_terrainTarget, _strokeCost);
         }
 
         private void StepTerrainTarget(int delta)
@@ -110,7 +114,7 @@ namespace XCity
         private void SetupTerrainPanel()
         {
             var panel = CreatePanel(_safeAreaRoot, "TerrainPanel", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
-                new Vector2(-260f, BuildBarTop + 12f), new Vector2(260f, BuildBarTop + 12f + UiTheme.MinTouch + 16f),
+                new Vector2(-215f, BuildBarTop + 111f), new Vector2(215f, BuildBarTop + 111f + UiTheme.MinTouch + 16f),
                 UiTheme.PanelSolid).GetComponent<Image>();
             UiTheme.Float(panel);
             _terrainPanel = panel.rectTransform;
@@ -125,9 +129,6 @@ namespace XCity
             labelLayout.minWidth = 150f;
             labelLayout.flexibleWidth = 2f;
             DistrictButton(_terrainPanel, "▲", () => StepTerrainTarget(1));
-            DistrictButton(_terrainPanel, UiText.Cancel, EndTerrainSelection);
-            Button done = DistrictButton(_terrainPanel, UiText.TerrainApply, ApplyTerrainSelection);
-            done.image.color = UiTheme.Active;
         }
 
         private Material QuoteTerraformMarker(Vector2Int cell)

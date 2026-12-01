@@ -670,6 +670,7 @@ namespace XCity
             _waitForTouchRelease = false;
             _pinchFirstId = _pinchSecondId = -1;
             StopCameraInertia();
+            if (_pendingBuild != PendingBuild.None) RefreshBuildReview();
             RefreshBuildDockState();
             RefreshHUD();
         }

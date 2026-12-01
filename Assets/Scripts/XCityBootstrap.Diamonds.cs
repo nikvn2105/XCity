@@ -35,19 +35,6 @@ namespace XCity
             _diamondAnchor = null;
         }
 
-        private void FinishDiamond(Vector2 position)
-        {
-            if (!_isDragging || IsPointerOverUI(position)) return;
-            PreviewDiamond(position);
-            if (!_diamondAnchor.HasValue) return;
-            var cell = _diamondAnchor.Value;
-            if (_diamondQuote != DiamondQuote.Ready || !_city.TryBuildDiamond(cell.x, cell.y))
-            {
-                ShowToast(UiText.DiamondError(_city.QuoteDiamond(cell.x, cell.y, out _)), UiTheme.Warning, UiIcon.Info);
-                return;
-            }
-            _cityDirty = true;
-            _audio?.PlayBridge();
-        }
+
     }
 }

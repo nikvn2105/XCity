@@ -75,7 +75,7 @@ namespace XCity
 
         internal int SchoolFacing(int x, int z, CityCell cell)
         {
-            if (cell.HasBuildingLot) return cell.LotTurns;
+            if (cell.HasBuildingLot || HasManualFacing(cell)) return cell.LotTurns;
             if (cell.SchoolFront != 0) return cell.SchoolFront - 1;
             int adjacent = FindAdjacentBuildingFacing(x, z);
             return adjacent >= 0 ? adjacent : 0;

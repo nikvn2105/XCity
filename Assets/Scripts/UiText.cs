@@ -378,9 +378,9 @@ namespace XCity
         public const string LowerTerrain = "Hạ";
         public const string LevelTerrain = "San phẳng";
         public const string TerraformHint = "Kéo chọn vùng, chỉnh ▲▼ rồi bấm Xong";
-        public const string TerrainApply = "Xong";
+        public const string TerrainApply = "Áp dụng";
         public static string TerrainTierLabel(int tier, int cost) => $"Tầng {tier} · ${cost:N0}";
-        public const string LevelTerrainHint = "Kéo chọn vùng (mặc định tầng ô đầu), chỉnh ▲▼ rồi bấm Xong";
+        public const string LevelTerrainHint = "Kéo chọn vùng, chỉnh ▲▼ rồi bấm Áp dụng";
         public static string TerraformPrice(int price) => $"Chi phí: ${price:N0}/ô/tầng";
 
         public const string SlopeRoadOnly = "Ô dốc gắt chỉ đặt được đường";
@@ -594,10 +594,10 @@ namespace XCity
         public const string SampleCity = "Thành phố mẫu";
         public const string SandboxOff = "Thử nghiệm: Tắt";
         public const string SandboxOn = "Thử nghiệm: Bật";
-        public const string RoadTapEnd = "Chạm điểm cuối để xây · Chạm lại điểm đầu để dừng";
+        public const string RoadTapEnd = "Chạm điểm cuối để xem trước · Chạm lại điểm đầu để dừng";
         public const string CurveTapStart = "Đường cong: chạm điểm đầu";
         public const string CurveTapBend = "Chạm điểm uốn · Chạm lại điểm đầu để dừng";
-        public const string CurveTapEnd = "Chạm điểm cuối để xây đường cong";
+        public const string CurveTapEnd = "Chạm điểm cuối để xem trước đường cong";
         public const string CurveFailed = "Không xây được đường cong: vướng ô cấm, quá dài hoặc thiếu tiền";
         public const string CurveModeOn = "Cong";
         public const string WideAvenueBlocked = "Đại lộ cần hai ô đất bằng cạnh nhau, không vướng công trình hoặc mép bản đồ.";
@@ -631,6 +631,15 @@ namespace XCity
         internal const string UiKitTitle = "Thẻ công trình";
         internal const string UiKitRotate = "Xoay";
         internal const string UiKitApply = "Áp dụng";
+        internal const string BuildTurn = "Xoay 90°";
+        internal const string BuildFront = "Đổi mặt tiền";
+        internal const string QuickBuildOn = "Xây nhanh · Bật";
+        internal const string QuickBuildOff = "Xây nhanh · Tắt";
+        internal const string ReviewBridgeStart = "Kéo từ bờ này sang bờ kia để xem trước cầu";
+        internal const string ReviewBridgeReady = "Kiểm tra nhịp cầu rồi bấm Xây";
+        internal const string BuildZoneLegend = "Xanh: hợp lệ · Vàng: ô dư · Đỏ: ô lỗi";
+        internal const string BuildQuoteChanged = "Bản xem trước đã đổi. Kiểm tra lại rồi xác nhận.";
+        internal const string ReviewBuildHint = "Kiểm tra phương án rồi bấm Xây hoặc Áp dụng";
         internal const string UiKitConfirmTitle = "Xác nhận áp dụng";
         internal const string UiKitConfirmMessage = "Áp dụng các thay đổi đang xem trước?";
         internal static string BuildingCardSize(int width, int depth) => $"Kích thước: {width}×{depth} ô";

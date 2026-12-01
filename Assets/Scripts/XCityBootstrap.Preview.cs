@@ -57,6 +57,11 @@ namespace XCity
                 yield return CaptureBuildBarPreview();
                 yield break;
             }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityBuildReviewPreview") >= 0)
+            {
+                yield return CaptureBuildReviewPreview();
+                yield break;
+            }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityUnifiedRampPreview") >= 0)
             {
                 _simSpeed = 0f;
@@ -964,6 +969,7 @@ namespace XCity
                     Vector3 point = _cam.WorldToScreenPoint(new Vector3((tx + .5f) * CellSize, elevation, (tz + .5f) * CellSize));
                     BeginGesture(point);
                     EndGesture(point);
+                    if (_pendingBuild != PendingBuild.None) ConfirmBuildReview();
                 }
             }
             throw new InvalidOperationException("No flat rail preview site.");
