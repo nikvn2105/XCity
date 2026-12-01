@@ -6,9 +6,23 @@ namespace XCity
     internal sealed partial class CityChunkRenderer
     {
         private static readonly Color32 HighwayShoulder = new Color32(61, 67, 72, 255);
+        private static readonly Color32 HighwayDeckAsphalt = new Color32(67, 74, 79, 255);
         private static readonly Color32 HighwayRail = new Color32(151, 163, 167, 255);
         private static readonly Color32 HighwayMedian = new Color32(81, 87, 89, 255);
         private static readonly Color32 HighwayLamp = new Color32(237, 221, 162, 0);
+
+        private static bool HighwayRibbonContains(HighwayGeometry geometry, RoadPoint point)
+        {
+            if (!geometry.Tiles.TryGetValue(CitySimulation.CellIndex((int)point.X, (int)point.Z), out var span))
+                return false;
+            Span<RoadPoint> quad = stackalloc RoadPoint[4];
+            for (int i = span.First; i <= span.Last; i++)
+            {
+                geometry.Quad(i, -HighwayGeometry.HalfWidth, HighwayGeometry.HalfWidth, quad);
+                if (RoadRibbonClip.Contains(quad, point)) return true;
+            }
+            return false;
+        }
 
         private void AddHighwaySurface(MeshBuilder mesh, int x, int z, Vector3 center, bool near, bool lamps)
         {
@@ -52,15 +66,19 @@ namespace XCity
         private void DrawHighwayRibbon(MeshBuilder mesh, int x, int z, Vector3 center, bool near, bool lamps,
             HighwayGeometry geometry, ElevatedHighway deck)
         {
-            Color32 asphalt = deck == null ? GetRoadColor(x, z) : new Color32(67, 74, 79, 255);
+            Color32 asphalt = deck == null ? GetRoadColor(x, z) : HighwayDeckAsphalt;
             int interval = near ? 1 : 4;
             int tile = CitySimulation.CellIndex(x, z);
             var span = geometry.Tiles[tile];
-            var branch = deck == null ? null : _city.PresetRampAt(x, z);
-            int branchSide = branch != null && branch.Saved.elevated && branch.Parent == _city.ElevatedHighwayAt(x, z)
+            var branch = _city.PresetRampAt(x, z);
+            var diamond = deck == null ? _city.DiamondAt(x, z) : null;
+            if (diamond != null && !ReferenceEquals(geometry, _city.Highways[diamond.Highway])) diamond = null;
+            int branchSide = branch != null && branch.Saved.elevated == (deck != null) &&
+                (deck != null ? branch.Parent == _city.ElevatedHighwayAt(x, z) : ReferenceEquals(geometry, _city.Highways[branch.Parent]))
                 ? branch.Saved.forward ? 1 : -1 : 0;
             for (int i = span.First / interval * interval; i <= span.Last; i += interval)
             {
+                float middle = Math.Min(geometry.Steps, i + interval * .5f) / geometry.Steps;
                 Strip(geometry, i, -HighwayGeometry.HalfWidth, HighwayGeometry.HalfWidth, RoadY, asphalt);
                 if (deck != null)
                 {
@@ -68,7 +86,6 @@ namespace XCity
                     for (int side = -1; side <= 1; side += 2)
                     {
                         SideWall(geometry, i, side * 1.5f, -ElevatedHighway.DeckThickness, RoadY, HighwayMedian);
-                        float middle = Math.Min(geometry.Steps, i + interval * .5f) / geometry.Steps;
                         if (side == branchSide && branch.CoversBarrier(tile, geometry.Offset(middle, side * 1.48f, out _)))
                             continue;
                         SideWall(geometry, i, side * 1.48f, RoadY, RoadY + .22f, HighwayRail);
@@ -78,8 +95,13 @@ namespace XCity
                 if (_infoView) continue;
                 for (int side = -1; side <= 1; side += 2)
                 {
-                    Strip(geometry, i, side * HighwayGeometry.ShoulderStart, side * 1.475f, RoadY + .002f, HighwayShoulder);
-                    Mark(geometry, i, side * HighwayGeometry.ShoulderStart);
+                    float shoulder = side * HighwayGeometry.ShoulderStart;
+                    RoadPoint marking = geometry.Offset(middle, shoulder, out _);
+                    bool merge = side == branchSide && branch.CoversSurface(
+                        CitySimulation.CellIndex((int)marking.X, (int)marking.Z), marking, 0f, branch.FlatStart);
+                    merge |= diamond != null && DiamondCoversPoint(diamond, marking);
+                    Strip(geometry, i, shoulder, side * 1.475f, RoadY + .002f, HighwayShoulder);
+                    if (!merge || (i / 3) % 2 == 0) Mark(geometry, i, shoulder);
                     Mark(geometry, i, side * .115f);
                     if ((i / 4) % 2 == 0) Mark(geometry, i, side * HighwayGeometry.LaneDivider);
                 }
@@ -140,7 +162,7 @@ namespace XCity
             }
 
             void Mark(HighwayGeometry geometry, int step, float offset) =>
-                Strip(geometry, step, offset - .009f, offset + .009f, PaintY, Paint);
+                Strip(geometry, step, offset - .009f, offset + .009f, PaintY + (branchSide == 0 ? 0f : .003f), Paint);
 
             void Strip(HighwayGeometry geometry, int step, float a, float b, float height, Color32 color)
             {

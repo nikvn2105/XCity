@@ -83,7 +83,7 @@ namespace XCity
         private BuildCategory[] _buildCategories;
         private BuildCategory _overlayCategory;
         private BuildCategory _openBuildCategory;
-        private Button _buildViewButton, _buildOverlayButton;
+        private Button _buildViewButton, _buildDemolishButton, _buildOverlayButton;
         private Text _buildViewLabel;
         private bool _buildViewOnly;
         private bool ViewingMap => _buildViewOnly || _activeTool == BuildTool.Pan;
@@ -111,7 +111,8 @@ namespace XCity
         private const float BuildSlotWidth = 112f;
         private const float BuildViewWidth = 128f;
         private const float BuildDockInset = 6f;
-        private const float BuildPinnedWidth = BuildViewWidth + 2f * BuildDockInset;
+        private const float BuildPinnedLeftWidth = BuildViewWidth + 2f * BuildDockInset;
+        private const float BuildPinnedRightWidth = BuildSlotWidth + BuildDockInset;
         private const float BuildSlotHeight = 66f;
         private const float BuildCardWidth = UiTheme.BuildingCardWidth;
         private const float BuildCardHeight = 190f;
@@ -334,8 +335,7 @@ namespace XCity
                     Category(UiText.Terraform, UiIcon.Layers, UiTheme.Residential,
                         new BuildOption(UiText.RaiseTerrain, BuildTool.RaiseTerrain),
                         new BuildOption(UiText.LowerTerrain, BuildTool.LowerTerrain),
-                        new BuildOption(UiText.LevelTerrain, BuildTool.LevelTerrain)),
-                    Category(UiText.Bulldoze, UiIcon.Delete, UiTheme.Demolish, new BuildOption(UiText.Bulldoze, BuildTool.Bulldoze))),
+                        new BuildOption(UiText.LevelTerrain, BuildTool.LevelTerrain))),
             };
             var categories = new List<BuildCategory> { _overlayCategory };
             foreach (BuildGroup group in _buildGroups)
@@ -355,10 +355,18 @@ namespace XCity
                 new Vector2(BuildDockInset, BuildDockInset), new Vector2(BuildDockInset + BuildViewWidth, -BuildDockInset));
             _buildViewButton = CreateDockButton(pinned, UiIcon.Pointer, UiText.BuildView, UiTheme.TextSoft,
                 ToggleBuildView, out _buildViewLabel);
+            var pinnedDemolish = BuildRect(bar.transform, "PinnedDemolish", Vector2.right, Vector2.one,
+                new Vector2(-BuildPinnedRightWidth, BuildDockInset), new Vector2(-BuildDockInset, -BuildDockInset));
+            _buildDemolishButton = CreateDockButton(pinnedDemolish, UiIcon.Delete, UiText.Bulldoze, UiTheme.Demolish,
+                () =>
+                {
+                    _activeBuildingModel = BuildingModel.Default;
+                    SelectTool(BuildTool.Bulldoze);
+                }, out _);
 
-            // Only the six category buttons scroll. The view button lives outside the viewport.
+            // Only the six category buttons scroll.
             var dockViewport = BuildRect(bar.transform, "Viewport", Vector2.zero, Vector2.one,
-                new Vector2(BuildPinnedWidth, 0f), Vector2.zero);
+                new Vector2(BuildPinnedLeftWidth, 0f), new Vector2(-BuildPinnedRightWidth, 0f));
             var dockScroll = dockViewport.gameObject.AddComponent<ScrollRect>();
             dockScroll.horizontal = true;
             dockScroll.vertical = false;
@@ -458,7 +466,8 @@ namespace XCity
         private void FitBuildBar()
         {
             if (_buildBarRect == null) return;
-            float width = Mathf.Min(_buildBarContent.rect.width + BuildPinnedWidth, _safeAreaRoot.rect.width - 16f);
+            float width = Mathf.Min(_buildBarContent.rect.width + BuildPinnedLeftWidth + BuildPinnedRightWidth,
+                _safeAreaRoot.rect.width - 16f);
             if (Mathf.Abs(_buildBarRect.sizeDelta.x - width) > 0.5f)
                 _buildBarRect.sizeDelta = new Vector2(width, _buildBarRect.sizeDelta.y);
         }
@@ -726,6 +735,8 @@ namespace XCity
             if (_buildGroups == null) return;
             _buildViewLabel.text = _buildViewOnly ? UiText.BuildResume : UiText.BuildView;
             _buildViewButton.image.color = ViewingMap ? UiTheme.Selected : UiTheme.Button;
+            _buildDemolishButton.image.color = !ViewingMap && _activeTool == BuildTool.Bulldoze
+                ? UiTheme.Danger : UiTheme.Button;
             var activeGroup = _openBuildCategory?.Group;
             foreach (BuildGroup group in _buildGroups)
                 group.Button.image.color = group == activeGroup ? UiTheme.Selected : UiTheme.Button;

@@ -10,6 +10,40 @@ namespace XCity.Tests
     {
         [Theory]
         [InlineData(0, false)]
+        [InlineData(2, true)]
+        public void MergeMarkingUsesThePavedRibbonAndStopsBeforeTheLanding(int level, bool entrance)
+        {
+            var city = MakeFixture(level, out int x, out int z);
+            Assert.Equal(RampQuote.Ready, city.QuotePresetRamp(x, z, level > 0, entrance, out var ramp, out _));
+            var center = ramp.SampleOutward(.8f * ramp.TaperLength, out var bearing, out _, out _);
+            var outside = center + bearing.Right * (HighwayRamp.HalfWidth + .1f);
+            var landing = ramp.SampleOutward(ramp.Length - .5f, out _, out _, out _);
+
+            Assert.True(ramp.CoversSurface(Tile(center), center, 0f, ramp.FlatStart));
+            Assert.False(ramp.CoversSurface(Tile(outside), outside, 0f, ramp.FlatStart));
+            Assert.False(ramp.CoversSurface(Tile(landing), landing, 0f, ramp.FlatStart));
+
+            static int Tile(RoadPoint p) => CitySimulation.CellIndex((int)p.X, (int)p.Z);
+        }
+
+        [Fact]
+        public void DiagonalRampCutsOnlyTheIntersectingSectionOfACurb()
+        {
+            Span<RoadPoint> ramp = stackalloc RoadPoint[]
+            {
+                new RoadPoint(0f, 0f), new RoadPoint(1f, 0f),
+                new RoadPoint(3f, 2f), new RoadPoint(2f, 2f)
+            };
+            var a = new RoadPoint(0f, 1f);
+            var b = new RoadPoint(4f, 1f);
+            float start = 0f, end = 1f;
+            Assert.True(RoadRibbonClip.ClipSegment(ramp, a, b, ref start, ref end));
+            Assert.Equal(.25f, start, 4);
+            Assert.Equal(.50f, end, 4);
+        }
+
+        [Theory]
+        [InlineData(0, false)]
         [InlineData(0, true)]
         [InlineData(1, false)]
         [InlineData(2, false)]

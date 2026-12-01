@@ -20,6 +20,13 @@ namespace XCity.Tests
             Assert.Equal(4, diamond.Ramps.Length);
             var (ax, az) = diamond.CrossSection(-5);
             var (bx, bz) = diamond.CrossSection(5);
+            Assert.True(diamond.TryBankOutward(ax, az, out var aOutward));
+            Assert.True(diamond.TryBankOutward(bx, bz, out var bOutward));
+            Assert.Equal(-diamond.Dz, aOutward.X);
+            Assert.Equal(-diamond.Dx, aOutward.Z);
+            Assert.Equal(diamond.Dz, bOutward.X);
+            Assert.Equal(diamond.Dx, bOutward.Z);
+            Assert.False(diamond.TryBankOutward(x, z, out _));
             var streetRoute = new List<int>();
             Assert.True(city.Roads.TryFindPath(ax, az, bx, bz, streetRoute));
             Assert.Equal(10, streetRoute.Count);

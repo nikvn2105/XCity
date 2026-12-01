@@ -16,6 +16,7 @@ namespace XCity
     {
         internal const float HalfWidth = .37f;
         internal const float TaperCells = 3.5f;
+        internal const float StreetLane = .19f;
         internal readonly bool Entrance, Forward;
         internal readonly int Bank;
         internal readonly float HighwayDistance;
@@ -58,6 +59,15 @@ namespace XCity
         internal RoadConnections BridgeAxis => Dx != 0 ? CitySimulation.BridgeAlongZ : CitySimulation.BridgeAlongX;
 
         internal (int X, int Z) CrossSection(int offset) => (Saved.x + Dz * offset, Saved.z + Dx * offset);
+
+        internal bool TryBankOutward(int x, int z, out RoadPoint outward)
+        {
+            int offset = CitySimulation.OverpassLength / 2;
+            if ((x, z) == CrossSection(-offset)) { outward = new RoadPoint(-Dz, -Dx); return true; }
+            if ((x, z) == CrossSection(offset)) { outward = new RoadPoint(Dz, Dx); return true; }
+            outward = default;
+            return false;
+        }
 
         internal bool TryBridgeProfile(int x, int z, out BridgeProfile profile)
         {
@@ -128,7 +138,7 @@ namespace XCity
                     lane += laneTangent.Right * .8f;
                     shoulder += shoulderTangent.Right * 1.27f;
                     var streetTangent = rampSide * (entrance ? -1f : 1f);
-                    var streetLane = bankPoint + streetTangent.Right * .19f;
+                    var streetLane = bankPoint + streetTangent.Right * DiamondRamp.StreetLane;
                     RoadArc taper = entrance ? Curve(shoulder, shoulderTangent, lane, laneTangent, 1.05f, 1.05f) :
                         Curve(lane, laneTangent, shoulder, shoulderTangent, 1.05f, 1.05f);
                     RoadArc ramp = entrance ? Curve(streetLane, streetTangent, shoulder, shoulderTangent, 1.65f, 3.15f) :
