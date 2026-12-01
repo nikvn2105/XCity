@@ -66,6 +66,11 @@ namespace XCity
                 yield return CaptureUiKitPreview();
                 yield break;
             }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcitySettingsPreview") >= 0)
+            {
+                yield return CaptureSettingsPreview();
+                yield break;
+            }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityBuildBarPreview") >= 0)
             {
                 yield return CaptureBuildBarPreview();

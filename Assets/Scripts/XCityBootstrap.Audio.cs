@@ -1,5 +1,4 @@
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace XCity
 {
@@ -12,7 +11,6 @@ namespace XCity
         private bool _audioMetroNearby;
         private float _audioSampleTime, _sirenCooldown, _trafficPan, _busDoorDelay;
         private Vector3 _busDoorPosition;
-        private GameObject _audioSettingsPanel;
 
         private void UpdateCityAudio(bool cityActive, bool streetVisible)
         {
@@ -115,40 +113,18 @@ namespace XCity
             _busDoorDelay = .22f;
         }
 
-        private void ToggleAudioSettings()
+        private void BuildAudioSettings(Transform parent)
         {
-            if (_audioSettingsPanel == null) BuildAudioSettings();
-            else _audioSettingsPanel.SetActive(!_audioSettingsPanel.activeSelf);
-            bool open = _audioSettingsPanel.activeSelf;
-            _audio.PlayPanel(open);
-            if (open) _audioSettingsPanel.transform.SetAsLastSibling();
-            else PlayerPrefs.Save();
-        }
-
-        private void BuildAudioSettings()
-        {
-            _audioSettingsPanel = CreatePanel(_safeAreaRoot, "AudioSettings", new Vector2(.25f, .18f),
-                new Vector2(.75f, .82f), Vector2.zero, Vector2.zero, UiTheme.PanelSolid);
-            Transform panel = _audioSettingsPanel.transform;
-            BuildLabel(panel, UiText.AudioSettings, UiTheme.BodySize, new Vector2(0, .82f), Vector2.one,
-                new Vector2(22, 0), new Vector2(-60, 0), TextAnchor.MiddleLeft);
-            var close = CreateIconButton(panel, UiIcon.Close, "CloseAudio");
-            ((RectTransform)close.transform).anchorMin = ((RectTransform)close.transform).anchorMax = Vector2.one;
-            ((RectTransform)close.transform).anchoredPosition = new Vector2(-34f, -32f);
-            ((RectTransform)close.transform).sizeDelta = new Vector2(UiTheme.MinTouch, UiTheme.MinTouch);
-            close.onClick.AddListener(ToggleAudioSettings);
-
             for (int i = 0; i < AudioVolumeLabels.Length; i++)
             {
                 var channel = (AudioVolume)i;
-                float y = .73f - i * .18f;
-                BuildLabel(panel, AudioVolumeLabels[i], UiTheme.SmallSize, new Vector2(0, y - .07f),
-                    new Vector2(.37f, y + .07f), new Vector2(22, 0), Vector2.zero, TextAnchor.MiddleLeft);
-                var root = BuildRect(panel, "Volume", new Vector2(.38f, y), new Vector2(1, y),
-                    new Vector2(0, -UiTheme.MinTouch / 2), new Vector2(-24, UiTheme.MinTouch / 2));
-                Slider slider = CreateSettingsSlider(root);
-                slider.value = _audio.Volume(channel);
-                slider.onValueChanged.AddListener(value => _audio.SetVolume(channel, value));
+                var row = BuildRect(parent, "Volume" + i, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+                CreateUiLabeledSlider(row, AudioVolumeLabels[i], 0f, 1f, _audio.Volume(channel),
+                    value =>
+                    {
+                        _audio.SetVolume(channel, value);
+                        _audioSettingsDirty = true;
+                    });
             }
         }
     }

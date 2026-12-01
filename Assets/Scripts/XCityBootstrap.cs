@@ -1804,14 +1804,14 @@ namespace XCity
             if (paused)
             {
                 CancelGesture();
-                SaveCameraSettings();
+                SaveSettings();
                 SaveCity();
             }
         }
 
         private void OnApplicationQuit()
         {
-            SaveCameraSettings();
+            SaveSettings();
             SaveCity();
         }
 
