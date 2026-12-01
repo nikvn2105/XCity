@@ -464,17 +464,22 @@ namespace XCity
         public const string FreeExitRamp = "Vẽ nhánh ra";
         public const string FreeEntranceRamp = "Vẽ nhánh vào";
         internal const string FreeRampPickStart = "Chạm phía làn muốn nối trên cao tốc";
-        internal const string FreeRampPickGuide = "Chạm điểm dẫn hướng cong ở ngoài cao tốc";
-        internal const string FreeRampPickEnd = "Chạm ô đường muốn nối";
+        internal const string FreeRampPickEnd = "Chạm đường đích để game tự vẽ nhánh";
         internal const string FreeRampReview = "Kiểm tra độ dốc hoặc chạm ô đường khác";
         internal const string FreeRampPlace = "Đặt nhánh";
         internal const string FreeRampGrades = "Độ dốc theo chiều xe ";
         internal static string FreeRampPrice(int cost) => $"Đặt nhánh · ${cost:N0}";
         internal static string FreeRampError(RampQuote quote) => quote switch
         {
-            RampQuote.Road => "Chọn đoạn đường đích thẳng có làn xe",
+            RampQuote.Road => "Chọn đoạn đường thẳng hoặc đầu đường cụt",
             RampQuote.Direction => "Làn đường đích đi ngược hướng. Chọn điểm khác",
-            RampQuote.Guide => "Điểm dẫn hướng cần nằm giữa cao tốc và đường đích",
+            RampQuote.Guide or RampQuote.Side => "Chọn đường ở phía ngoài làn cao tốc và xuôi theo hướng nhánh",
+            RampQuote.TooFar => "Điểm nối ngoài tầm của nhánh. Chọn ô đường gần hơn",
+            RampQuote.TargetHeight => "Đường đích cao hơn điểm nối trên cao tốc",
+            RampQuote.RoadBlocked => "Nhánh vướng đường bộ hoặc đường ray. Chọn điểm nối khác",
+            RampQuote.BuildingBlocked => "Nhánh vướng công trình. Chọn điểm nối khác",
+            RampQuote.TerrainBlocked => "Địa hình hoặc mặt nước cản nhánh. Chọn điểm nối khác",
+            RampQuote.RampBlocked => "Nhánh vướng nút giao hoặc một nhánh đã có",
             RampQuote.Length => "Cần kéo dài nhánh để nối đủ hai đầu",
             RampQuote.Curvature => "Đoạn đỏ cua quá gắt. Chọn điểm nối xa hơn",
             RampQuote.Grade => "Đoạn đỏ quá dốc. Kéo dài nhánh để xuống đủ cao độ",

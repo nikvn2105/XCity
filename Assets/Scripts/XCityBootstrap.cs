@@ -525,7 +525,7 @@ namespace XCity
 
             if (_waitForTouchRelease || _activeFingerId >= 0)
             {
-                CancelGesture();
+                CancelGesture(preserveFreeRamp: true);
                 _waitForTouchRelease = false;
                 _pinchFirstId = -1;
                 _pinchSecondId = -1;
@@ -574,7 +574,7 @@ namespace XCity
 
             if (activeCount >= 2)
             {
-                CancelGesture();
+                CancelGesture(preserveFreeRamp: true);
                 _waitForTouchRelease = true;
                 bool continuing = first.fingerId == _pinchFirstId && second.fingerId == _pinchSecondId;
                 if (!continuing && (IsPointerOverUI(first.position) || IsPointerOverUI(second.position)))
@@ -601,12 +601,12 @@ namespace XCity
             {
                 if (hasSingleEnded && !_waitForTouchRelease)
                 {
-                    if (singleEndedOrCanceled.phase == TouchPhase.Canceled) CancelGesture();
+                    if (singleEndedOrCanceled.phase == TouchPhase.Canceled) CancelGesture(preserveFreeRamp: true);
                     else EndGesture(singleEndedOrCanceled.position);
                 }
                 else
                 {
-                    CancelGesture();
+                    CancelGesture(preserveFreeRamp: true);
                 }
                 _waitForTouchRelease = false;
                 return;
@@ -714,11 +714,10 @@ namespace XCity
             else if (IsCustomParkTool(_activeTool)) SampleCustomPark(position);
             else if (_activeTool == BuildTool.District) SampleDistrictStroke(position);
             else if (_roadEditSweeping) ContinueRoadEditSweep(position);
-            else if (UsingFreeRamp) return;
             else if (UsingPresetRamp) PreviewPresetRamp(position);
             else if (_activeTool == BuildTool.Diamond) PreviewDiamond(position);
             else if (UsingCurveTool) UpdateCurvePreview(position);
-            else if (IsFerryRouteTool || IsRailRouteTool || _activeTool is BuildTool.Pan or BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.TrafficLight or BuildTool.RoadEdit)
+            else if (UsingFreeRamp || IsFerryRouteTool || IsRailRouteTool || _activeTool is BuildTool.Pan or BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.TrafficLight or BuildTool.RoadEdit)
             {
                 if (!_panMoved && !IsPanMovement(position)) return;
                 _panMoved = true;
@@ -742,7 +741,7 @@ namespace XCity
 
         private bool IsPanMovement(Vector2 position)
         {
-            float threshold = 8f * Screen.height / 720f;
+            float threshold = (UsingFreeRamp ? 14f : 8f) * Screen.height / 720f;
             return (position - _gestureStart).sqrMagnitude > threshold * threshold;
         }
 
@@ -990,10 +989,10 @@ namespace XCity
             if (_terrainPending) RefreshTerrainSelection();
         }
 
-        private void CancelGesture()
+        private void CancelGesture(bool preserveFreeRamp = false)
         {
             ClearPresetRampPreview();
-            ClearFreeRampPreview();
+            if (!preserveFreeRamp) ClearFreeRampPreview();
             ClearDiamondPreview();
             CancelDistrictStroke();
             CancelRoadEditSweep();

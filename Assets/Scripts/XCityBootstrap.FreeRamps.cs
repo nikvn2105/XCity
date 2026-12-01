@@ -7,7 +7,7 @@ namespace XCity
     public partial class XCityBootstrap
     {
         private const int RampGradeSections = 6;
-        private Vector2Int? _freeRampStart, _freeRampGuide, _freeRampEnd;
+        private Vector2Int? _freeRampStart, _freeRampEnd;
         private bool _freeRampElevated;
         private MeshBuilder _freeRampBuilder;
         private Mesh _freeRampMesh;
@@ -18,12 +18,11 @@ namespace XCity
         private bool FreeRampEntrance => _activeTool == BuildTool.FreeEntranceRamp;
 
         private string FreeRampHint => !_freeRampStart.HasValue ? UiText.FreeRampPickStart :
-            !_freeRampGuide.HasValue ? UiText.FreeRampPickGuide :
             !_freeRampEnd.HasValue ? UiText.FreeRampPickEnd : UiText.FreeRampReview;
 
         private void FinishFreeRampTap(Vector2 position)
         {
-            bool tap = _isDragging && !IsPanMovement(position) && !IsPointerOverUI(position);
+            bool tap = _isDragging && !_panMoved && !IsPanMovement(position) && !IsPointerOverUI(position);
             _isDragging = false;
             _activeFingerId = -1;
             if (!tap || !TryGetCell(position, out var cell, allowWater: true)) return;
@@ -39,33 +38,50 @@ namespace XCity
                 _freeRampStart = cell;
                 _freeRampElevated = elevated;
             }
-            else if (!_freeRampGuide.HasValue)
-            {
-                if (cell == _freeRampStart.Value) return;
-                _freeRampGuide = cell;
-            }
-            else _freeRampEnd = cell;
+            else _freeRampEnd = FindFreeRampEnd(position, cell);
             RefreshFreeRampPreview();
             RefreshHUD();
+        }
+
+        private Vector2Int FindFreeRampEnd(Vector2 position, Vector2Int cell)
+        {
+            if (_city.GetCell(cell.x, cell.y).Type == CellType.Road) return cell;
+            // Allow a small miss alongside the target on a phone. An explicit
+            // road tap always stays on that tile so its quoted error is visible.
+            var nearest = cell;
+            float maxDistance = 30f * Screen.height / 720f;
+            float best = maxDistance * maxDistance;
+            for (int dx = -1; dx <= 1; dx++)
+            for (int dz = -1; dz <= 1; dz++)
+            {
+                var candidate = cell + new Vector2Int(dx, dz);
+                if (!_city.CanSelectFreeRampStreet(candidate.x, candidate.y)) continue;
+                var center = new Vector3((candidate.x + .5f) * CellSize, PreviewRise(candidate),
+                    (candidate.y + .5f) * CellSize);
+                var projected = _cam.WorldToScreenPoint(center);
+                if (projected.z <= 0f) continue;
+                float distance = ((Vector2)projected - position).sqrMagnitude;
+                if (distance >= best) continue;
+                best = distance;
+                nearest = candidate;
+            }
+            return nearest;
         }
 
         private RampQuote QuoteFreeRamp(out HighwayRamp ramp, out int cost)
         {
             var start = _freeRampStart.Value;
-            var guide = _freeRampGuide.Value;
             var end = _freeRampEnd.Value;
-            return _city.QuoteFreeRamp(start.x, start.y, _freeRampElevated, FreeRampEntrance,
-                guide.x, guide.y, end.x, end.y, out ramp, out cost);
+            return _city.QuoteAutomaticFreeRamp(start.x, start.y, _freeRampElevated, FreeRampEntrance,
+                end.x, end.y, out ramp, out cost);
         }
 
         private void ConfirmFreeRamp()
         {
             if (!UsingFreeRamp || !_freeRampEnd.HasValue) return;
             var start = _freeRampStart.Value;
-            var guide = _freeRampGuide.Value;
             var end = _freeRampEnd.Value;
-            if (!_city.TryBuildFreeRamp(start.x, start.y, _freeRampElevated, FreeRampEntrance,
-                guide.x, guide.y, end.x, end.y))
+            if (!_city.TryBuildAutomaticFreeRamp(start.x, start.y, _freeRampElevated, FreeRampEntrance, end.x, end.y))
             {
                 RefreshFreeRampPreview();
                 return;
@@ -92,7 +108,9 @@ namespace XCity
             _freeRampPanel = CreatePanel(_safeAreaRoot, "FreeRampPlacement",
                 new Vector2(.12f, 0f), new Vector2(.88f, 0f), new Vector2(0f, BuildBarTop + 6f),
                 new Vector2(0f, BuildBarTop + 110f), UiTheme.PanelSolid);
-            UiTheme.Round(_freeRampPanel.GetComponent<Image>(), 10f);
+            var panelImage = _freeRampPanel.GetComponent<Image>();
+            panelImage.raycastTarget = false;
+            UiTheme.Round(panelImage, 10f);
             _freeRampSummary = BuildLabel(_freeRampPanel.transform, "", UiTheme.SmallSize,
                 new Vector2(0f, .49f), Vector2.one, new Vector2(8f, 0f), new Vector2(-8f, -4f));
             var cancel = BuildRect(_freeRampPanel.transform, "Cancel", Vector2.zero, new Vector2(.5f, .49f),
@@ -126,17 +144,12 @@ namespace XCity
                     _freeRampSummary.text += "\n" + FreeRampGradeText(ramp);
                     DrawFreeRampStrip(ramp, quote, readyTint, invalidTint);
                 }
-                else
-                {
-                    Mark(_freeRampGuide.Value, false, invalidTint);
-                    Mark(_freeRampEnd.Value, false, invalidTint);
-                }
+                else Mark(_freeRampEnd.Value, false, invalidTint);
             }
-            else if (_freeRampGuide.HasValue) Mark(_freeRampGuide.Value, false, readyTint);
             Mark(_freeRampStart.Value, _freeRampElevated, readyTint);
             _freeRampBuilder.ApplyTo(_freeRampMesh);
             _freeRampVisual.SetActive(true);
-            _freeRampPanel.SetActive(true);
+            _freeRampPanel.SetActive(_freeRampEnd.HasValue);
 
             void Mark(Vector2Int cell, bool elevated, Color32 tint)
             {
@@ -169,7 +182,8 @@ namespace XCity
                     RampQuote.Curvature => mid >= ramp.BadCurveStart && mid <= ramp.BadCurveEnd,
                     _ => true
                 };
-                int section = Mathf.Min(RampGradeSections - 1, (int)(mid * RampGradeSections / ramp.Length));
+                float progress = ramp.Saved.entrance ? ramp.Length - mid : mid;
+                int section = Mathf.Min(RampGradeSections - 1, (int)(progress * RampGradeSections / ramp.Length));
                 Color32 color = rejected ? bad : (section & 1) == 0 ? good : new Color32(33, 185, 106, 255);
                 ramp.Quad(i, HighwayRamp.HalfWidth, 0f, quad);
                 _freeRampBuilder.AddQuad(Point(quad[0], from), Point(quad[1], from),
@@ -196,7 +210,7 @@ namespace XCity
 
         private void ClearFreeRampPreview()
         {
-            _freeRampStart = _freeRampGuide = _freeRampEnd = null;
+            _freeRampStart = _freeRampEnd = null;
             if (_freeRampVisual != null) _freeRampVisual.SetActive(false);
             if (_freeRampPanel != null) _freeRampPanel.SetActive(false);
         }
