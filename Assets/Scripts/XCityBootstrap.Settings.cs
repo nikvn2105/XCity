@@ -161,17 +161,16 @@ namespace XCity
             _settingsPanel = CreatePanel(_safeAreaRoot, "Settings", new Vector2(.13f, .13f), new Vector2(.87f, .87f),
                 Vector2.zero, Vector2.zero, UiTheme.PanelSolid);
             UiTheme.Float(_settingsPanel.GetComponent<Image>());
-            var layout = _settingsPanel.AddComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(UiTheme.SpaceLarge, UiTheme.SpaceLarge, UiTheme.SpaceLarge, UiTheme.SpaceLarge);
-            layout.spacing = UiTheme.SpaceMedium;
-            layout.childControlWidth = layout.childControlHeight = true;
-            layout.childForceExpandWidth = true;
-            layout.childForceExpandHeight = false;
-
-            AddSettingsLabel(_settingsPanel.transform, UiText.Settings, UiTheme.TitleSize);
+            const float inset = UiTheme.SpaceLarge, rowHeight = UiTheme.MinTouch;
+            const float titleHeight = UiTheme.TitleSize + 2f * UiTheme.SpaceSmall;
+            const float tabTop = inset + titleHeight + UiTheme.SpaceMedium;
+            BuildLabel(_settingsPanel.transform, UiText.Settings, UiTheme.TitleSize, Vector2.up, Vector2.one,
+                new Vector2(inset, -inset - titleHeight), new Vector2(-inset, -inset), TextAnchor.MiddleLeft);
             var tabs = AddSettingsRow(_settingsPanel.transform, "Tabs");
-            var body = BuildRect(_settingsPanel.transform, "Pages", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-            body.gameObject.AddComponent<LayoutElement>().flexibleHeight = 1f;
+            Place(tabs, Vector2.up, Vector2.one, new Vector2(inset, -tabTop - rowHeight), new Vector2(-inset, -tabTop));
+            var body = BuildRect(_settingsPanel.transform, "Pages", Vector2.zero, Vector2.one,
+                new Vector2(inset, inset + rowHeight + UiTheme.SpaceMedium),
+                new Vector2(-inset, -tabTop - rowHeight - UiTheme.SpaceMedium));
             for (int i = 0; i < SettingsTabs.Length; i++)
             {
                 int index = i;
@@ -235,6 +234,7 @@ namespace XCity
             BuildCrashLogRow(AddSettingsRow(gameplay, "CrashLogActions"));
 
             var actions = AddSettingsRow(_settingsPanel.transform, "Actions");
+            Place(actions, Vector2.zero, Vector2.right, new Vector2(inset, inset), new Vector2(-inset, inset + rowHeight));
             actions.GetComponent<HorizontalLayoutGroup>().childAlignment = TextAnchor.LowerRight;
             _returnToMenuButton = CreateUiIconButton(actions, UiIcon.Home, UiText.ReturnToMenu,
                 () => { SaveSettings(); ReturnToMainMenu(); });

@@ -71,7 +71,7 @@ namespace XCity
             {
                 var rowBounds = BoundsOnCanvas(row);
                 if (rowBounds.yMin < bounds.yMin - .5f || rowBounds.yMax > bounds.yMax + .5f)
-                    throw new InvalidOperationException($"Settings row {row.name} clips on tab {index}.");
+                    throw new InvalidOperationException($"Settings row {row.name} clips on tab {index}. Page {bounds}. Row {rowBounds}.");
             }
             switch (index)
             {
