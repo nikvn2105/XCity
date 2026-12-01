@@ -1,6 +1,6 @@
 # Ảnh thẻ công trình
 
-Workflow **XCity Build Card Art** (`.github/workflows/build-card-art.yml`) dựng bản Unity Linux riêng và chạy chế độ `-xcityBuildCardArt`. Workflow **XCity Preview Screenshots** tiếp tục chụp ảnh toàn cảnh bằng thiết lập hiện tại.
+Workflow **XCity Preview Screenshots** chạy chế độ `-xcityBuildCardArt` bằng cùng bản dựng Unity Linux dùng để chụp giao diện. Artifact `XCity-preview-screenshots` có thư mục `build-card-art/` và ảnh thẻ tại `build-bar-phone/`, `build-bar-tablet/`. Dùng **XCity Build Card Art** nếu chỉ cần xuất atlas.
 
 Xem [ảnh mẫu công trình](build-card-samples.png) và [bộ icon ở hai kích cỡ](tool-icon-samples.png).
 

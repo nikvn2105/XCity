@@ -1854,6 +1854,7 @@ namespace XCity
         private void LateUpdate()
         {
             FitBuildBar();
+            RotateBuildCardArtwork(Time.unscaledTime);
             PositionTerrainDelta();
             _city.SignalClock = _city.TickCount * (double)TickInterval + _simTimer;
             UpdateTrafficLightVisuals();

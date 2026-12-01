@@ -55,7 +55,9 @@ jobs:
           exe="$(find build/StandaloneLinux64 -maxdepth 2 -type f -name XCity | head -n1)"
           test -n "$exe"
           chmod +x "$exe" || sudo chmod +x "$exe"
-          mkdir -p preview
+          mkdir -p preview/build-card-art
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 180 xvfb-run -a -s "-screen 0 1280x720x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width 1280 -screen-height 720 -force-glcore -logFile "$PWD/preview/build-card-art/player.log" -xcityPreview "$PWD/preview/build-card-art" -xcityBuildCardArt || { tail -n 100 preview/build-card-art/player.log; exit 1; }
+          python3 .github/scripts/verify-build-card-art.py preview/build-card-art
           LIBGL_ALWAYS_SOFTWARE=1 timeout 90 xvfb-run -a -s "-screen 0 1280x720x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width 1280 -screen-height 720 -force-glcore -logFile "$PWD/preview/statistics-player.log" -xcityPreview "$PWD/preview" -xcityStatisticsPreview || { tail -n 80 preview/statistics-player.log; exit 1; }
           grep -q 'XCITY_STATISTICS_CHART empty=pass populated=pass reopened=pass' preview/statistics-player.log
           if grep -q 'MissingComponentException' preview/statistics-player.log; then tail -n 80 preview/statistics-player.log; exit 1; fi
@@ -76,6 +78,9 @@ jobs:
             mkdir -p "$folder"
             LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 ${width}x${height}x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width "$width" -screen-height "$height" -force-glcore -logFile "$folder/player.log" -xcityPreview "$folder" -xcityBuildBarPreview || { grep -E 'Exception|XCITY_BUILD_BAR' "$folder/player.log"; exit 1; }
             test -s "$folder/build-bar.png"
+            test -s "$folder/build-cards-zone.png"
+            test -s "$folder/build-cards-locked.png"
+            grep -q 'XCITY_BUILD_CARDS artwork=pass fallback=pass locked=pass rotation=pass' "$folder/player.log"
             grep -Eq "XCITY_BUILD_BAR ${width}x${height} inventory=[0-9]+ scroll=restored preview=retained" "$folder/player.log"
             folder="$PWD/preview/curve-slider-$name"
             mkdir -p "$folder"
