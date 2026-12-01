@@ -219,16 +219,20 @@ namespace XCity
         {
             _freightPortHandoffs.Clear();
             _portExportsBySea = 0;
+            _portRoadDeliveries = 0;
             foreach (int anchor in _marinePorts)
             {
                 int x = anchor / GridSize, z = anchor % GridSize;
                 CityCell cell = _cells[x, z];
                 if (cell.Model != BuildingModel.CargoPort) continue;
                 HarborTrade handled = _trafficResult?.HarborTrades.GetValueOrDefault(anchor) ?? default;
-                if (HasPortYards(anchor))
+                bool hasYard = HasPortYards(anchor);
+                if (hasYard || handled.Imported != 0 || handled.Exported != 0)
                 {
                     bool berthOpen = TryPortApproach(x, z, cell.Model, cell.LotTurns, false, out _, out _);
-                    handled = AdvancePortYard(anchor, handled, berthOpen);
+                    if (hasYard) handled = AdvancePortYard(anchor, handled, berthOpen);
+                    else if (berthOpen) _portExportsBySea += handled.Exported;
+                    else handled = default;
                 }
                 HarborManifest previous = GetHarborManifest(anchor);
                 _harborManifests[anchor] = PlanHarborManifest(

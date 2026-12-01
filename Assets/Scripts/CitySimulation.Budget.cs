@@ -26,6 +26,8 @@ namespace XCity
         public int BusFares, BusOperations, CargoExportIncome, FarmIncome;
         public int MetroFares, MetroOperations;
         public int RailFares, RailOperations, FerryFares, FerryOperations;
+        // These breakdowns are already included in RailOperations and Other.
+        public int FreightRailOperations, CargoPortUpkeep;
         /// <summary>Recycling fees. TaxIncentiveLoss is informational: tax not collected because of incentives.</summary>
         public int Policies, TaxIncentiveLoss;
 

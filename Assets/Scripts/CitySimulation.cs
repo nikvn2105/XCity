@@ -339,6 +339,8 @@ namespace XCity
         public HomeEducationData[] homeEducation;
         public DistrictHistoryData[] districtHistory;
         public GrowthPressure[] growthPressure;
+        public LogisticsTotals[] logisticsSamples;
+        public int logisticsPendingRail;
         public int[] budgetOperatingSamples;
         public long budgetCapitalSpending;
         public long budgetBorrowed;
@@ -392,7 +394,7 @@ namespace XCity
         internal const int CivicServiceTierSchemaVersion = 46;
         // Version 61 was used by an unpublished residential-health branch.
         internal const int BudgetLedgerSchemaVersion = PopulationSchemaVersion + 2;
-        internal const int CurrentSchemaVersion = GrowthDemandSchemaVersion;
+        internal const int CurrentSchemaVersion = LogisticsReportSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -1088,6 +1090,7 @@ namespace XCity
                             else budget.Other += upkeep;
                             break;
                     }
+                    if (cell.Model == BuildingModel.CargoPort) budget.CargoPortUpkeep += upkeep;
                     int serviceJobs = OperatingJobs(x, z, cell);
                     jobs += serviceJobs;
                     if (captureStatistics)
@@ -1230,6 +1233,7 @@ namespace XCity
             LastNetIncome = budget.Net;
             Money += LastNetIncome;
             RecordBudgetTick(budget, captureStatistics);
+            RecordLogisticsTick(budget);
             TicksInDebt = Money < 0 ? TicksInDebt + 1 : 0;
             TickCount++;
             CompleteStatisticsTick(captureStatistics, day, budget);
@@ -1303,6 +1307,7 @@ namespace XCity
             WriteStatistics(snapshot);
             WriteBudgetLedger(snapshot);
             WriteGrowthDemand(snapshot);
+            WriteLogisticsReport(snapshot);
             WriteHousing(snapshot);
             WriteHomeEducation(snapshot);
             WriteCustomParks(snapshot);
@@ -1440,6 +1445,7 @@ namespace XCity
                 if (!restored.RestoreRoadEdits(snapshot) || !restored.RestoreDistricts(snapshot) ||
                     !restored.RestorePolicies(snapshot) || !restored.RestoreStatistics(snapshot) ||
                     !restored.RestoreBudgetLedger(snapshot) || !restored.RestoreGrowthDemand(snapshot) ||
+                    !restored.RestoreLogisticsReport(snapshot) ||
                     !restored.RestoreHomeEducation(snapshot) || !restored.RestoreHousing(snapshot)) return false;
                 restored._peakPopulation = Math.Max(snapshot.peakPopulation, restored.Population);
                 restored.RecalculateEconomy();

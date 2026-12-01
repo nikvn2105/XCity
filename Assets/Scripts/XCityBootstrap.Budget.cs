@@ -70,6 +70,9 @@ namespace XCity
             _statisticsTab = DistrictButton(_budgetPanel.transform, UiText.Statistics, ShowStatisticsTab);
             Place((RectTransform)_statisticsTab.transform, new Vector2(0f, 1f), new Vector2(0f, 1f),
                 new Vector2(284f, -99f), new Vector2(408f, -99f + UiTheme.MinTouch));
+            _logisticsTab = DistrictButton(_budgetPanel.transform, UiText.LogisticsTab, ShowLogisticsTab);
+            Place((RectTransform)_logisticsTab.transform, new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(416f, -99f), new Vector2(540f, -99f + UiTheme.MinTouch));
             _budgetTab.image.color = UiTheme.Active;
             _budgetAccounts = BuildRect(_budgetPanel.transform, "Accounts", Vector2.zero, Vector2.one,
                 new Vector2(20f, 10f), new Vector2(-20f, -110f));
@@ -169,6 +172,7 @@ namespace XCity
 
         private void ShowStatisticsTab()
         {
+            HideLogisticsTab();
             if (_statisticsPage == null) BuildStatisticsPage();
             _statisticsPage.gameObject.SetActive(true);
             _budgetAccounts.gameObject.SetActive(false);
@@ -181,6 +185,7 @@ namespace XCity
 
         private void ShowBudgetTab(bool policies)
         {
+            HideLogisticsTab();
             if (_statisticsPage != null) _statisticsPage.gameObject.SetActive(false);
             _statisticsTab.image.color = UiTheme.Button;
             if (policies && _policyPage == null) BuildPolicyPage();
@@ -289,6 +294,11 @@ namespace XCity
         private void RefreshBudgetPanel()
         {
             if (!BudgetOpen) return;
+            if (_logisticsPage != null && _logisticsPage.gameObject.activeSelf)
+            {
+                RefreshLogisticsTab();
+                return;
+            }
             if (_statisticsPage != null && _statisticsPage.gameObject.activeSelf)
             {
                 RefreshStatisticsPage();

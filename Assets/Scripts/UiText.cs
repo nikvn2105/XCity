@@ -428,6 +428,29 @@ namespace XCity
 
         // Budget panel.
         public const string Budget = "Ngân sách";
+        internal const string LogisticsTab = "Logistics";
+        internal const string LogisticsPin = "Ghim mốc so sánh";
+        internal const string LogisticsWaiting = "Cho game chạy để ghi số liệu logistics.";
+        internal const string LogisticsCurrent = "TB mỗi lượt";
+        internal const string LogisticsChange = "So với mốc";
+        internal const string LogisticsMetricsNote =
+            "Chuyến xe và lượt xe qua ô đường lấy từ điều phối hàng hóa và tính cả chặng xe tải nối ga. " +
+            "Nông sản dùng đơn vị riêng. Doanh thu xuất khẩu ghi khi hàng rời cảng.";
+        internal static string LogisticsTime(int ticks, int baselineTicks) => baselineTicks > 0
+            ? $"Trung bình {ticks:N0} lượt gần nhất · Mốc ghim {baselineTicks:N0} lượt"
+            : $"Trung bình {ticks:N0} lượt gần nhất";
+        internal static readonly string[] LogisticsMetrics =
+        {
+            "Lô giao đến cửa hàng bằng đường bộ",
+            "Lô giao đến cửa hàng qua tàu hàng",
+            "Đơn vị nông sản giao tới chợ",
+            "Chuyến xe tải theo điều phối",
+            "Lượt xe tải qua các ô đường",
+            "Lô hàng xuất khẩu",
+            "Doanh thu xuất khẩu",
+            "Chi vận hành tàu hàng",
+            "Chi duy trì cảng hàng hóa"
+        };
         internal const string GrowthDemandTitle = "Nhu cầu phát triển";
         internal const string GrowthNoFactors = "Nhu cầu đang cân bằng";
         internal static string GrowthSectorName(GrowthSector sector) => sector switch

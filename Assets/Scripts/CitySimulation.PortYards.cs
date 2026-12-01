@@ -263,6 +263,7 @@ namespace XCity
             int truckExports = Math.Min(road.Exported, capacity - stock.Total);
             stock.exports += truckExports;
             _freightPortHandoffs[port] = (truckImports, truckExports);
+            _portRoadDeliveries += truckImports;
 
             int waiting = _trafficResult?.HarborImportWaiting.GetValueOrDefault(port) ?? 0;
             int needed = Math.Max(0, waiting + truckImports - (stock.imports - reserved));
