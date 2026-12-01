@@ -86,8 +86,9 @@ namespace XCity
                 CancelGesture(preserveFreeRamp: true);
                 if (!_freeRampStart.HasValue || !_freeRampGuide.HasValue)
                     throw new InvalidOperationException("A cancelled camera touch cleared the ramp's two points.");
-                Tap(x + 34, z - 6, WorldTerrain.SurfaceY(x + 34, z - 6));
-                if (_freeRampConfirm == null || !_freeRampConfirm.interactable)
+                // Tap just past the edge on the land side of the road end.
+                Tap(x + 34, z - 6, WorldTerrain.SurfaceY(x + 34, z - 6), xOffset: -.56f);
+                if (_freeRampEnd != new Vector2Int(x + 34, z - 6) || !_freeRampConfirm.interactable)
                     throw new InvalidOperationException($"Could not select the free ramp's three points. {_freeRampSummary?.text}");
 
                 canvas.renderMode = RenderMode.ScreenSpaceCamera;
@@ -104,9 +105,10 @@ namespace XCity
                 canvas.planeDistance = plane;
             }
 
-            void Tap(int cx, int cz, float height)
+            void Tap(int cx, int cz, float height, float xOffset = 0f)
             {
-                Vector2 screen = _cam.WorldToScreenPoint(new Vector3((cx + .5f) * CellSize, height, (cz + .5f) * CellSize));
+                Vector2 screen = _cam.WorldToScreenPoint(new Vector3((cx + .5f + xOffset) * CellSize,
+                    height, (cz + .5f) * CellSize));
                 BeginGesture(screen);
                 EndGesture(screen);
             }
