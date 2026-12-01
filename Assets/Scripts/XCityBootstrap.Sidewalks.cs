@@ -80,8 +80,8 @@ namespace XCity
 
         private void SetupSidewalkPanel()
         {
-            _sidewalkPanel = CreatePanel(_safeAreaRoot, "SidewalkPlacement", new Vector2(.12f, 0), new Vector2(.88f, 0),
-                new Vector2(0, BuildBarTop + 6), new Vector2(0, BuildBarTop + 158), UiTheme.PanelSolid);
+            _sidewalkPanel = CreatePanel(_safeAreaRoot, "SidewalkPlacement", new Vector2(.12f, 0), new Vector2(1f, 0),
+                new Vector2(0, BuildBarTop + 6), new Vector2(-BuildPanelRightInset, BuildBarTop + 158), UiTheme.PanelSolid);
             UiTheme.Round(_sidewalkPanel.GetComponent<Image>(), 10f);
             var controls = _sidewalkPanel.AddComponent<VerticalLayoutGroup>();
             controls.padding = new RectOffset(8, 8, 5, 5);

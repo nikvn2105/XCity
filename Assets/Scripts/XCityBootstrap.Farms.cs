@@ -33,8 +33,8 @@ namespace XCity
         private void CreateFarmPanel()
         {
             float bottom = BuildBarTop + 6f;
-            _farmPanel = CreatePanel(_safeAreaRoot, "FarmPlacement", new Vector2(.12f, 0), new Vector2(.88f, 0),
-                new Vector2(0, bottom), new Vector2(0, bottom + 108f), UiTheme.PanelSolid);
+            _farmPanel = CreatePanel(_safeAreaRoot, "FarmPlacement", new Vector2(.12f, 0), new Vector2(1f, 0),
+                new Vector2(0, bottom), new Vector2(-BuildPanelRightInset, bottom + 108f), UiTheme.PanelSolid);
             UiTheme.Round(_farmPanel.GetComponent<Image>(), 10f);
             _farmHint = BuildLabel(_farmPanel.transform, "", UiTheme.SmallSize, new Vector2(0, .45f), Vector2.one,
                 new Vector2(10, 2), new Vector2(-10, -3));

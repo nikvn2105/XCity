@@ -162,8 +162,8 @@ namespace XCity
 
             float touch = UiTheme.MinTouch;
             _freeRampPanel = CreatePanel(_safeAreaRoot, "FreeRampPlacement",
-                new Vector2(.15f, 0f), new Vector2(.85f, 0f), new Vector2(0f, BuildBarTop + 6f),
-                new Vector2(0f, BuildBarTop + 2f * touch + 62f), UiTheme.PanelSolid);
+                new Vector2(.15f, 0f), new Vector2(1f, 0f), new Vector2(0f, BuildBarTop + 6f),
+                new Vector2(-BuildPanelRightInset, BuildBarTop + 2f * touch + 62f), UiTheme.PanelSolid);
             var panelImage = _freeRampPanel.GetComponent<Image>();
             panelImage.raycastTarget = false;
             UiTheme.Round(panelImage, 10f);

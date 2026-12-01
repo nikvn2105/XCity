@@ -1,0 +1,108 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using UnityEngine;
+using UnityEngine.EventSystems;
+
+namespace XCity
+{
+    public partial class XCityBootstrap
+    {
+        private IEnumerator CaptureCameraControlsPreview()
+        {
+            _simSpeed = 0f;
+            yield return null;
+            try { PrepareCameraControlsPreview(); }
+            catch (Exception error)
+            {
+                Debug.LogException(error);
+                Application.Quit(1);
+                yield break;
+            }
+
+            yield return new WaitForEndOfFrame();
+            Texture2D image = null;
+            try
+            {
+                image = ScreenCapture.CaptureScreenshotAsTexture();
+                File.WriteAllBytes(Path.Combine(_previewOutput, "camera-controls.png"), image.EncodeToPNG());
+                VerifyCameraControlReach();
+                Debug.Log($"XCITY_CAMERA_CONTROLS {image.width}x{image.height} fixed=True reachable=True");
+                Application.Quit();
+            }
+            catch (Exception error)
+            {
+                Debug.LogException(error);
+                Application.Quit(1);
+            }
+            finally
+            {
+                if (image != null) Destroy(image);
+            }
+        }
+
+        private void PrepareCameraControlsPreview()
+        {
+            int center = CitySimulation.LegacyOffset + 16;
+            float position = (center + .5f) * CellSize;
+            _camTarget = new Vector3(position, WorldTerrain.SurfaceY(center, center), position);
+            _camDistance = 65f;
+            _camPitch = 62f;
+            _camYaw = 35f;
+            _weatherPreview = WeatherKind.Sunny;
+            _dayNight.SetMode(LightingMode.Day);
+            UpdateCameraTransform();
+            RefreshSceneDetail(int.MaxValue);
+            RefreshHUD();
+            Canvas.ForceUpdateCanvases();
+            var look = (RectTransform)_cameraJoystick.transform;
+            var height = (RectTransform)_cameraHeightStick.transform;
+            var lookBefore = BoundsOnCanvas(look);
+            var heightBefore = BoundsOnCanvas(height);
+
+            BuildCategory widest = null;
+            foreach (var category in _buildCategories)
+            {
+                if (!category.IsMap && category.Tab != null &&
+                    (widest == null || category.Options.Length > widest.Options.Length))
+                    widest = category;
+            }
+            if (widest == null) throw new InvalidOperationException("No build picker to open.");
+            widest.Tab.onClick.Invoke();
+            Canvas.ForceUpdateCanvases();
+
+            var picker = BoundsOnCanvas(_buildPickerRect);
+            if (!_buildPicker.gameObject.activeInHierarchy || lookBefore != BoundsOnCanvas(look) ||
+                heightBefore != BoundsOnCanvas(height) || picker.Overlaps(lookBefore) || picker.Overlaps(heightBefore))
+                throw new InvalidOperationException("Opening the build picker moved or covered a camera stick.");
+            if (Mathf.Abs(look.rect.width - FormerCameraJoystickSize * 1.25f) > .01f)
+                throw new InvalidOperationException($"The look stick measures {look.rect.width} instead of {CameraJoystickSize}.");
+        }
+
+        private void VerifyCameraControlReach()
+        {
+            CheckCameraControlHit((RectTransform)_cameraJoystick.transform, new Vector2(.43f, 0f));
+            CheckCameraControlHit((RectTransform)_cameraHeightStick.transform, new Vector2(0f, .3f));
+        }
+
+        private void CheckCameraControlHit(RectTransform control, Vector2 offset)
+        {
+            var screenPosition = RectTransformUtility.WorldToScreenPoint(null,
+                control.TransformPoint(control.rect.center + Vector2.Scale(control.rect.size, offset)));
+            var pointer = new PointerEventData(EventSystem.current) { position = screenPosition };
+            var hits = new List<RaycastResult>();
+            _hudRaycaster.Raycast(pointer, hits);
+            Transform hit = hits.Count > 0 ? hits[0].gameObject.transform : null;
+            if (hit != control && (hit == null || !hit.IsChildOf(control)))
+                throw new InvalidOperationException($"{control.name} at {screenPosition} hit {hit?.name ?? "nothing"}.");
+        }
+
+        private static Rect BoundsOnCanvas(RectTransform control)
+        {
+            Vector2 min = control.TransformPoint(control.rect.min);
+            Vector2 max = control.TransformPoint(control.rect.max);
+            return Rect.MinMaxRect(min.x, min.y, max.x, max.y);
+        }
+    }
+}

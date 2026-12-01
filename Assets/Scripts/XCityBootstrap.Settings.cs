@@ -20,7 +20,7 @@ namespace XCity
         private const int DefaultGraphics = 2;
         private const int DefaultFrameRate = 30;
         private const int MinCameraSensitivity = 125;
-        private const int DefaultCameraSensitivity = 175;
+        private const int DefaultCameraSensitivity = CameraLookSpeed.DefaultSensitivity;
         private const int MaxCameraSensitivity = 225;
         private const int MinCameraPan = 60;
         private const int DefaultCameraPan = 90;
@@ -238,11 +238,11 @@ namespace XCity
             layout.childControlWidth = layout.childControlHeight = true;
             layout.childForceExpandWidth = layout.childForceExpandHeight = true;
 
-            BuildCameraSlider(row, "TurnSensitivity", "Xoay camera", MinCameraSensitivity, MaxCameraSensitivity,
+            BuildCameraSlider(row, "TurnSensitivity", UiText.CameraLookSensitivity, MinCameraSensitivity, MaxCameraSensitivity,
                 _cameraSensitivity, value => _cameraSensitivity = value);
-            BuildCameraSlider(row, "PanSensitivity", "Kéo bản đồ", MinCameraPan, MaxCameraPan,
+            BuildCameraSlider(row, "PanSensitivity", UiText.CameraPanSensitivity, MinCameraPan, MaxCameraPan,
                 _cameraPanSensitivity, value => _cameraPanSensitivity = value);
-            BuildCameraSlider(row, "HeightSensitivity", "Độ cao camera", MinCameraHeight, MaxCameraHeight,
+            BuildCameraSlider(row, "HeightSensitivity", UiText.CameraHeightSensitivity, MinCameraHeight, MaxCameraHeight,
                 _cameraHeightSensitivity, value => _cameraHeightSensitivity = value);
         }
 
@@ -250,7 +250,7 @@ namespace XCity
             Action<int> setValue)
         {
             RectTransform column = BuildRect(parent, name, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-            Text label = BuildLabel(column, $"{caption} · {current}%", UiTheme.SmallSize,
+            Text label = BuildLabel(column, UiText.CameraSensitivityValue(caption, current), UiTheme.SmallSize,
                 new Vector2(0f, .64f), Vector2.one, Vector2.zero, Vector2.zero);
             RectTransform control = BuildRect(column, "Slider", Vector2.zero, new Vector2(1f, .64f),
                 new Vector2(4f, 0f), new Vector2(-4f, 0f));
@@ -262,7 +262,7 @@ namespace XCity
             slider.onValueChanged.AddListener(value =>
             {
                 setValue((int)value);
-                label.text = $"{caption} · {value:0}%";
+                label.text = UiText.CameraSensitivityValue(caption, (int)value);
                 _cameraSettingsDirty = true;
             });
         }

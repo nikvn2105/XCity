@@ -513,6 +513,7 @@ namespace XCity
             _safeAreaRoot.anchorMax = new Vector2(area.xMax / size.x, area.yMax / size.y);
             _safeAreaRoot.offsetMin = Vector2.zero;
             _safeAreaRoot.offsetMax = Vector2.zero;
+            FitBuildPicker();
         }
 
         private void HandleInput()
