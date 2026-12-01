@@ -246,6 +246,9 @@ namespace XCity
             yield return null;
 
             Texture2D texture = null;
+            // The screenshot runner can render below 10 FPS. Sample each twelfth of a second there.
+            bool captureFrames = OpeningPreview;
+            int captureTick = 0;
             using (ZipArchive archive = _skipIntro ? null : OpenOpeningFrames(path))
             {
                 if (archive != null)
@@ -256,7 +259,7 @@ namespace XCity
                     int shown = -1;
                     while (!_skipIntro)
                     {
-                        float elapsed = Time.realtimeSinceStartup - start;
+                        float elapsed = captureFrames ? captureTick++ / 12f : Time.realtimeSinceStartup - start;
                         if (elapsed >= OpeningDuration) break;
                         int index = (int)(elapsed * framesPerSecond);
                         if (index != shown)

@@ -20,7 +20,7 @@ namespace XCity
             ShowMainMenu(intro: true);
             Debug.Log("XCITY_OPENING_PREVIEW started");
             bool city = false, title = false;
-            float deadline = Time.realtimeSinceStartup + 15f;
+            float deadline = Time.realtimeSinceStartup + 60f;
             while (_introOverlay != null && Time.realtimeSinceStartup < deadline)
             {
                 if (!city && _openingRenderedTime >= .55 && _openingRenderedTime < 1.5)
