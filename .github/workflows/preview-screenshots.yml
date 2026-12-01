@@ -76,6 +76,8 @@ jobs:
             compgen -G "preview/*-rail-stock-${shot}.png" > /dev/null || { tail -n 100 preview/player.log; exit 1; }
           done
           grep -q XCITY_RAIL_STOCK preview/player.log
+          compgen -G "preview/*-port-forklift-transfer.png" > /dev/null || { tail -n 100 preview/player.log; exit 1; }
+          grep -q 'XCITY_PORT_FORKLIFT carrying' preview/player.log
           test -s preview/starter-highway-map.png
           test -s preview/starter-highway-river.png
           test -s preview/starter-highway-gate.png
