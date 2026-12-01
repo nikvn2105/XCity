@@ -2435,8 +2435,6 @@ namespace XCity
                 if (!reviewing && !UsingResidentialBrush && BlocksBuildingOnSlope && (Time.unscaledTime < _slopeWarningUntil ||
                     (_stroke.Count > 0 && IsSteepLot(_lastStrokeSample))))
                     hint = UiText.SlopeRoadOnly;
-                int unpowered = _stroke.Count == 0 ? _city.UnpoweredZones : 0;
-                if (unpowered > 0) hint = $"Thiếu điện: {unpowered} ô  |  {hint}";
                 string uxPrefix = GetUXStatusPrefix();
                 if (uxPrefix != null) hint = $"{uxPrefix}  |  {hint}";
                 if (_simSpeed <= 0f) hint = $"Đang tạm dừng  |  {hint}";

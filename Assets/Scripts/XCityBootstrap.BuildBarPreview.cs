@@ -85,7 +85,7 @@ namespace XCity
             var pin = (RectTransform)_buildViewButton.transform;
             var pinnedBefore = BoundsOnCanvas(pin);
 
-            _buildOverlayButton.onClick.Invoke();
+            _hudOverlayButton.onClick.Invoke();
             if (_openBuildCategory != _overlayCategory)
                 throw new InvalidOperationException("The HUD button did not open the overlay menu.");
             int overlay = Array.FindIndex(_overlayCategory.Options, option => option.Overlay == CityOverlayMode.Traffic);

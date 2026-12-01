@@ -557,7 +557,7 @@ namespace XCity
         public const string TutorialDone = "Xong hướng dẫn cơ bản! Chúc bạn xây thành phố vui vẻ.";
         public const string FirstRoadHint = "Trong Giao thông → Đường bộ, chọn Thẳng/Cong. Vẽ cong bằng ba chạm.";
         public const string FirstTerrainHint = "Nâng, hạ, san: $50/ô/tầng.\nKhông sửa ô có nhà hoặc sát nước.";
-        public const string FirstTrafficHint = "Kẹt xe? Mở Lớp phủ → Giao thông.\nNâng cấp lên Đại lộ hoặc làm đường song song.";
+        public const string FirstTrafficHint = "Kẹt xe? Chạm cảnh báo Kẹt xe hoặc chọn Lớp phủ → Giao thông trên thanh trên cùng.\nNâng cấp lên Đại lộ hoặc làm đường song song.";
         public const string FirstDirtyPumpHint = "Nước bẩn. Hãy đặt trạm bơm ở thượng nguồn.";
         public static readonly string[] QuestTitles =
         {
@@ -859,6 +859,9 @@ namespace XCity
         internal const string BuildResume = "Quay lại xây";
         internal const string BuildViewHint = "Kéo để di chuyển. Bấm Quay lại xây để tiếp tục.";
         internal const string BuildOverlays = "Lớp phủ";
+        internal const string HudPowerWarning = "Thiếu điện";
+        internal const string HudWaterWarning = "Thiếu nước";
+        internal const string HudTrafficWarning = "Kẹt xe";
         internal const string BuildRail = "Đường sắt";
         internal const string BuildMetro = "Metro";
         internal const string BuildingZones = "Khu xây dựng";

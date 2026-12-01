@@ -15,7 +15,6 @@ namespace XCity
         private int _seenFirstHints;
         private const string FirstHintsKey = "xcity.tutorial.firstHints";
         private bool _checkDirtyPump;
-        private int _checkedTrafficVersion = -1;
 
         private bool _tutorialActive;
         private int _tutorialStep;
@@ -121,32 +120,22 @@ namespace XCity
         private void UpdateFirstHints()
         {
             if (_previewOutput != null || SettingsOpen) return;
-            int trafficVersion = _city.TrafficVersion;
-            bool checkTraffic = !HasSeenFirstHint(FirstHint.Traffic) && _checkedTrafficVersion != trafficVersion;
-            bool checkPump = _checkDirtyPump;
-            if (!checkTraffic && !checkPump) return;
-            _checkedTrafficVersion = trafficVersion;
+            if (_city.HasTrafficJam) ShowFirstHint(FirstHint.Traffic, UiText.FirstTrafficHint);
+            if (!_checkDirtyPump) return;
             _checkDirtyPump = false;
 
             foreach (int index in _city.OccupiedIndices)
             {
                 int x = index / GridSize, z = index % GridSize;
                 CityCell cell = _city.GetCell(x, z);
-                if (checkTraffic && cell.Type == CellType.Road &&
-                    _city.GetTrafficLoad(x, z) >= CitySimulation.JammedRoadLoad)
-                {
-                    ShowFirstHint(FirstHint.Traffic, UiText.FirstTrafficHint);
-                    checkTraffic = false;
-                }
-                if (checkPump && UtilityCatalog.Kind(cell) == UtilityKind.Water &&
+                if (UtilityCatalog.Kind(cell) == UtilityKind.Water &&
                     (_city.GetZoneStatus(x, z) is ZoneStatus.WaitingForDevelopment or ZoneStatus.Developed) &&
                     _city.PumpOnPollutedWater(x, z))
                 {
                     ShowFirstHint(FirstHint.DirtyPump, UiText.FirstDirtyPumpHint);
                     _city.CellChanged -= CheckDirtyPumpAfterChange;
-                    checkPump = false;
+                    break;
                 }
-                if (!checkTraffic && !checkPump) break;
             }
         }
 

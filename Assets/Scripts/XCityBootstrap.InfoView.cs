@@ -16,6 +16,7 @@ namespace XCity
         private const float InfoFocusSeconds = 0.38f;
         private static readonly Color InfoDemolitionTint = Color.Lerp(UiTheme.Button, UiTheme.Demolish, 0.42f);
         private RectTransform _infoPanel;
+        private RectTransform _infoClip;
         private Text _infoBody;
         private Text _infoTitle;
         private Text _infoSubtitle, _infoPolicies;
@@ -77,10 +78,10 @@ namespace XCity
                 ocean.localScale = new Vector3(GridSize * CellSize + 16000f, 0.2f, GridSize * CellSize + 16000f);
 
             // Clip keeps a 16-unit margin from the right edge; the panel slides in from behind it.
-            var clip = BuildRect(_safeAreaRoot, "InfoClip", Vector2.zero, Vector2.one,
-                new Vector2(0, BuildBarTop + 6), new Vector2(-16, -78));
-            clip.gameObject.AddComponent<RectMask2D>();
-            var panel = CreatePanel(clip, "InfoPanel", new Vector2(1, 0), Vector2.one,
+            _infoClip = BuildRect(_safeAreaRoot, "InfoClip", Vector2.zero, Vector2.one,
+                new Vector2(0, BuildBarTop + 6), new Vector2(-16, -HudSecondaryTop));
+            _infoClip.gameObject.AddComponent<RectMask2D>();
+            var panel = CreatePanel(_infoClip, "InfoPanel", new Vector2(1, 0), Vector2.one,
                 new Vector2(-InfoPanelWidth, 0), Vector2.zero,
                 new Color(UiTheme.Panel.r, UiTheme.Panel.g, UiTheme.Panel.b, 0.92f));
             UiTheme.Round(panel.GetComponent<Image>(), 16f);
