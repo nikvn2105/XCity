@@ -153,6 +153,51 @@ namespace XCity.Tests
             Assert.Equal(metro, city.MetroStationUsage(a));
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void BusMetroTransferRequiresBothActiveLinesAndReservesBothLegs(bool startsOnMetro)
+        {
+            var (x, z) = FindLand(196, 8, 52);
+            var cells = new Dictionary<(int, int), CityCell>();
+            int street = x + 3;
+            for (int i = 0; i <= 19; i++) cells[(street, z + i)] = Road;
+            for (int i = 23; i <= 50; i++) cells[(street, z + i)] = Road;
+            cells[(street - 1, z + 1)] = Plant;
+            cells[(street - 1, z + 49)] = Plant;
+            for (int i = 2; i <= 6; i++)
+            {
+                cells[(street + 1, z + i)] = startsOnMetro ? Factory() : Apartment(3);
+                cells[(street + 1, z + 50 - i)] = startsOnMetro ? Apartment(3) : Factory();
+            }
+
+            var city = City(cells);
+            Assert.True(city.TrySetCell(street - 1, z + 9, CellType.CivicService, BuildingModel.BusDepot));
+            Assert.True(city.TrySetCell(street - 1, z + 5, CellType.CivicService, BuildingModel.BusStop));
+            Assert.True(city.TrySetCell(street, z + 20, CellType.CivicService, BuildingModel.BusStop));
+            Assert.True(city.TryCreateBusRoute(new[]
+            {
+                CitySimulation.CellIndex(street - 1, z + 5),
+                CitySimulation.CellIndex(street, z + 20)
+            }));
+            int bus = Assert.Single(city.BusRoutes).Id;
+            int metroA = Station(city, street, z + 22);
+            int metroB = Station(city, street - 1, z + 46);
+            Assert.True(city.TryCreateMetroRoute(new[] { metroA, metroB }));
+            int metro = Assert.Single(city.MetroRoutes).Id;
+            city.Tick();
+
+            int transfers = city.TransferRiders(false, bus);
+            Assert.InRange(transfers, 1, CitySimulation.BusCapacity);
+            Assert.Equal(transfers, city.TransferRiders(true, metro));
+            Assert.Equal(transfers, city.BusRiders(bus));
+            Assert.Equal(transfers, city.MetroRiders(metro));
+            Assert.True(city.TryRemoveBusRoute(bus));
+            city.Tick();
+            Assert.Equal(0, city.TransferRiders(true, metro));
+            Assert.Equal(0, city.MetroRiders(metro));
+        }
+
         private static CitySimulation Street(int length, out int x, out int z, bool commutes = false)
         {
             (x, z) = FindLand(196, 6, length);

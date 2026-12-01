@@ -19,10 +19,9 @@ namespace XCity
         private void SetupMetroPanel()
         {
             _metroPanel = CreateUiRoutePanel("MetroRoutes", UiText.MetroRoutes, 248f, CloseMetroPanel,
-                out _metroTitle, out _metroDetails);
+                BuildTool.MetroRoute, out _metroTitle, out _metroDetails);
             Transform root = _metroPanel.transform;
             _metroClear = AddUiRouteButton(root, UiText.BusClearDraft, 12f, 155f, true, ResetMetroDraft);
-            _metroToRail = AddUiRouteButton(root, UiText.RailTransit, 163f, 310f, true, () => ShowRailOverview(true));
             _metroBuild = AddUiRouteButton(root, UiText.BusConfirmRoute, 163f, 310f, true, ConfirmMetroDraft, primary: true);
             _metroPrevious = AddUiRouteButton(root, UiText.RoutePrevious, 12f, 56f, false, () => MoveMetroSelection(-1));
             _metroNext = AddUiRouteButton(root, UiText.RouteNext, 62f, 106f, false, () => MoveMetroSelection(1));
@@ -109,7 +108,7 @@ namespace XCity
         {
             if (_metroPanel == null) return;
             bool editing = _activeTool == BuildTool.MetroRoute;
-            bool all = _overlays.Mode == CityOverlayMode.PublicTransit && !_railOverview && !IsRailRouteTool;
+            bool all = _overlays.Mode == CityOverlayMode.PublicTransit && !_railOverview && !IsTransitRouteEditor;
             bool visible = (editing || all) && !BudgetOpen;
             if (_metroPanel.activeSelf != visible) _metroPanel.SetActive(visible);
             if (!visible)
@@ -128,7 +127,6 @@ namespace XCity
             _metroTitle.text = editing ? UiText.MetroRoutes : UiText.PublicTransit;
             _metroBuild.gameObject.SetActive(editing);
             _metroClear.gameObject.SetActive(editing);
-            _metroToRail.gameObject.SetActive(all && !editing);
             _metroDelete.gameObject.SetActive(editing);
             int cost = (_metroPreview?.Length ?? 0) * CitySimulation.MetroTunnelCost;
             _metroBuild.interactable = drafting && _metroPreview != null && _city.CanAddMetroRoute && _city.Money >= cost;
@@ -140,6 +138,8 @@ namespace XCity
                 ? UiText.BusConfirmDelete : UiText.BusDeleteRoute;
             _metroDetails.text = drafting ? DescribeMetroDraft(cost) : DescribeMetroRoute(selected, routes.Count, busiest);
 
+            int transferred = selected != null && selected.Active ? _city.TransferRiders(true, selected.Id) : 0;
+            if (transferred > 0) _metroDetails.text += "\n" + UiText.TransitTransferRiders(transferred);
             if (_metroOverlay == null) _metroOverlay = new MetroOverlayLayer(_city, CellSize, transform, _vertexColorMat.shader);
             _metroOverlay.Show(all, selected, drafting ? _metroPreview : null, drafting ? _metroDraft : null, busiest);
         }

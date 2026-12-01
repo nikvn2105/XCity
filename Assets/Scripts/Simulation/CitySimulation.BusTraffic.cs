@@ -9,6 +9,9 @@ namespace XCity
         internal int BusRiders(int routeId) =>
             _trafficResult != null && _trafficResult.BusRiders.TryGetValue(routeId, out int riders) ? riders : 0;
 
+        internal int TransferRiders(bool metro, int routeId) =>
+            _trafficResult != null ? _trafficResult.TransferRiders.GetValueOrDefault((metro, routeId)) : 0;
+
         private void AddBusBudget(ref BudgetReport budget)
         {
             foreach (var route in BusRoutes)
@@ -28,6 +31,7 @@ namespace XCity
             private const int MetroTravelCost = 3;
             private const int MetroWaitCost = 20;
             private const int MetroStopCostInTravelTime = 6;
+            private const int TransferWalkLimit = 3;
 
             private sealed class TransitLine
             {
@@ -74,14 +78,19 @@ namespace XCity
             private readonly struct TransitOffer
             {
                 internal readonly int Destination, Line, Cost, Board, Exit;
+                internal readonly int Connection, ConnectionBoard, ConnectionExit;
 
-                internal TransitOffer(int destination, int line, int cost, int board, int exit)
+                internal TransitOffer(int destination, int line, int cost, int board, int exit,
+                    int connection = -1, int connectionBoard = -1, int connectionExit = -1)
                 {
                     Destination = destination;
                     Line = line;
                     Cost = cost;
                     Board = board;
                     Exit = exit;
+                    Connection = connection;
+                    ConnectionBoard = connectionBoard;
+                    ConnectionExit = connectionExit;
                 }
             }
 
@@ -93,8 +102,8 @@ namespace XCity
             private readonly Dictionary<(int Road, int Access, bool Parking), int> _trafficGroups = new Dictionary<(int, int, bool), int>();
             private readonly Dictionary<int, List<(int Line, int Board)>> _boarding = new Dictionary<int, List<(int, int)>>();
             private readonly Dictionary<int, List<(int Group, int Distance)>> _transitJobs = new Dictionary<int, List<(int, int)>>();
-            private readonly Dictionary<(int Destination, int Line), TransitOffer> _offerCosts =
-                new Dictionary<(int, int), TransitOffer>();
+            private readonly Dictionary<(int Destination, int Line, int Connection), TransitOffer> _offerCosts =
+                new Dictionary<(int, int, int), TransitOffer>();
             private readonly List<TransitOffer> _transitOffers = new List<TransitOffer>();
             private readonly StringBuilder _accessKey = new StringBuilder();
             private int _transitOffer, _transitPass;
@@ -271,19 +280,27 @@ namespace XCity
                     if (line.Riders >= line.Capacity) continue;
                     for (int exit = 0; exit < line.Stops.Count; exit++)
                     {
-                        if (exit == board || !_transitJobs.TryGetValue(line.Stops[exit], out var jobs)) continue;
-                        int ride = line.CostAtStop[exit] - line.CostAtStop[board];
-                        if (line.IsRailBased) ride = Math.Abs(ride);
-                        else if (ride <= 0) ride += line.RoundTripCost;
-                        int wait = line.IsRail ? 30 : line.IsMetro ? MetroWaitCost : BusWaitCost;
-                        int costBeforeArrival = wait + Math.Min(24, line.RoundTripCost / 30) + startWalk * BusWalkCost + ride;
-                        foreach (var (destination, endWalk) in jobs)
+                        if (exit == board) continue;
+                        int costToStop = TransitLegCost(line, board, exit) + startWalk * BusWalkCost;
+                        int station = line.Stops[exit];
+                        AddTransitDestinations(station, costToStop, lineIndex, board, exit);
+                        if (line.IsRail || costToStop >= MaxCommuteCost ||
+                            !_transitCatchment.TryGetValue(station, out var nearbyStops)) continue;
+                        foreach (var (otherStop, walk) in nearbyStops)
                         {
-                            int cost = costBeforeArrival + endWalk * BusWalkCost;
-                            if (cost > MaxCommuteCost || UnfilledJobs(_clusters[destination]) == 0) continue;
-                            var key = (destination, lineIndex);
-                            if (!_offerCosts.TryGetValue(key, out var previous) || cost < previous.Cost)
-                                _offerCosts[key] = new TransitOffer(destination, lineIndex, cost, board, exit);
+                            if (walk > TransferWalkLimit) continue;
+                            foreach (var (otherIndex, otherBoard) in _boarding[otherStop])
+                            {
+                                TransitLine other = _transit[otherIndex];
+                                if (other.IsRail || line.IsMetro == other.IsMetro || other.Riders >= other.Capacity) continue;
+                                for (int otherExit = 0; otherExit < other.Stops.Count; otherExit++)
+                                {
+                                    if (otherExit == otherBoard) continue;
+                                    int cost = costToStop + walk * BusWalkCost + TransitLegCost(other, otherBoard, otherExit);
+                                    AddTransitDestinations(other.Stops[otherExit], cost, lineIndex, board, exit,
+                                        otherIndex, otherBoard, otherExit);
+                                }
+                            }
                         }
                     }
                 }
@@ -294,25 +311,67 @@ namespace XCity
                     int cost = a.Cost.CompareTo(b.Cost);
                     if (cost != 0) return cost;
                     int job = a.Destination.CompareTo(b.Destination);
-                    return job != 0 ? job : a.Line.CompareTo(b.Line);
+                    if (job != 0) return job;
+                    int transfers = (a.Connection >= 0).CompareTo(b.Connection >= 0);
+                    if (transfers != 0) return transfers;
+                    int first = a.Line.CompareTo(b.Line);
+                    return first != 0 ? first : a.Connection.CompareTo(b.Connection);
                 });
+            }
+
+            private static int TransitLegCost(TransitLine line, int board, int exit)
+            {
+                int ride = line.CostAtStop[exit] - line.CostAtStop[board];
+                if (line.IsRailBased) ride = Math.Abs(ride);
+                else if (ride <= 0) ride += line.RoundTripCost;
+                int wait = line.IsRail ? 30 : line.IsMetro ? MetroWaitCost : BusWaitCost;
+                return wait + Math.Min(24, line.RoundTripCost / 30) + ride;
+            }
+
+            private void AddTransitDestinations(int stop, int costToStop, int line, int board, int exit,
+                int connection = -1, int connectionBoard = -1, int connectionExit = -1)
+            {
+                if (costToStop > MaxCommuteCost || !_transitJobs.TryGetValue(stop, out var jobs)) return;
+                foreach (var (destination, endWalk) in jobs)
+                {
+                    int cost = costToStop + endWalk * BusWalkCost;
+                    if (cost > MaxCommuteCost || UnfilledJobs(_clusters[destination]) == 0) continue;
+                    var key = (destination, line, connection);
+                    if (!_offerCosts.TryGetValue(key, out var previous) || cost < previous.Cost)
+                        _offerCosts[key] = new TransitOffer(destination, line, cost, board, exit,
+                            connection, connectionBoard, connectionExit);
+                }
             }
 
             private void VisitTransitOffer()
             {
                 var offer = _transitOffers[_transitOffer++];
                 TransitLine line = _transit[offer.Line];
+                TransitLine connection = offer.Connection >= 0 ? _transit[offer.Connection] : null;
                 int count = Math.Min(_workers, Math.Min(line.Capacity - line.Riders, UnfilledJobs(_clusters[offer.Destination])));
+                if (connection != null) count = Math.Min(count, connection.Capacity - connection.Riders);
                 if (count == 0) return;
                 AssignCommuters(offer.Destination, count, offer.Cost, transit: true);
+                AddTransitBoarding(line, offer.Board, offer.Exit, count, connection != null);
+                if (connection != null)
+                    AddTransitBoarding(connection, offer.ConnectionBoard, offer.ConnectionExit, count, transfer: true);
+            }
+
+            private void AddTransitBoarding(TransitLine line, int board, int exit, int count, bool transfer)
+            {
                 line.Riders += count;
                 if (_pass != 1) return;
+                if (transfer)
+                {
+                    var key = (line.IsMetro, line.Id);
+                    _result.TransferRiders[key] = _result.TransferRiders.GetValueOrDefault(key) + count;
+                }
                 if (line.IsRail) _result.RailRiders[line.Id] = line.Riders;
                 else if (line.IsMetro)
                 {
                     _result.MetroRiders[line.Id] = line.Riders;
-                    AddMetroStationUsage(line.Stops[offer.Board], count);
-                    AddMetroStationUsage(line.Stops[offer.Exit], count);
+                    AddMetroStationUsage(line.Stops[board], count);
+                    AddMetroStationUsage(line.Stops[exit], count);
                 }
                 else _result.BusRiders[line.Id] = line.Riders;
             }

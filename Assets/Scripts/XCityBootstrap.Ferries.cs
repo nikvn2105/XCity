@@ -19,7 +19,7 @@ namespace XCity
         private void SetupFerryPanel()
         {
             _ferryPanel = CreateUiRoutePanel("FerryRoutes", UiText.FerryRoute, 240f, () => SelectTool(BuildTool.Pan),
-                out _, out _ferryDetails);
+                BuildTool.FerryRoute, out _, out _ferryDetails);
             Transform root = _ferryPanel.transform;
             _ferryClear = AddUiRouteButton(root, UiText.BusClearDraft, 12f, 155f, true, () => { ClearFerryDraft(); RefreshHUD(); });
             _ferryConfirm = AddUiRouteButton(root, UiText.BusConfirmRoute, 163f, 310f, true, ConfirmFerryRoute, primary: true);

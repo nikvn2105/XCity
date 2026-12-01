@@ -1280,6 +1280,12 @@ namespace XCity
                 $"Đông–Tây: {TrafficLightRules.WaitForApproach(average, preference, 0) / 10d:0.#} ô";
         }
 
+        internal const string TransitModeBus = "Buýt";
+        internal const string TransitModeMetro = "Metro";
+        internal const string TransitModeRail = "Tàu";
+        internal const string TransitModeFerry = "Phà";
+        internal static string TransitTransferRiders(int count) => $"Khách chuyển tuyến: {count:N0}";
+
         internal const string TrafficPin = "Ghim số hiện tại";
         internal const string TrafficUnpin = "Bỏ ghim";
         internal static string TrafficSampleTick(long tick) => $"Lượt tính {tick:N0}";
