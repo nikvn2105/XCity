@@ -275,8 +275,6 @@ namespace XCity
             {
                 _directional = _city.Roads.UsesDirectedRoads;
                 _restrictedPatches.Clear();
-                foreach (int road in _city.Roads.OverpassCrossings)
-                    _restrictedPatches.Add(TrafficPatch(road));
                 if (_directional)
                     foreach (var edit in _city.Roads.Edits)
                     {
@@ -309,6 +307,14 @@ namespace XCity
                 _lots.Clear();
                 _loadedRoads.Clear();
                 _fastRoads.Clear();
+                foreach (int road in _city.Roads.OverpassCrossings)
+                {
+                    _restrictedPatches.Add(TrafficPatch(road));
+                    // Diamond decks include road graph nodes without a surface road cell.
+                    int x = road / GridSize, z = road % GridSize;
+                    if (_city._cells[x, z].Type != CellType.Road && _city.Roads.IsDiamondDeck(x, z))
+                        CopyRoad(road);
+                }
                 _frontier.Clear();
                 _consumer = _source = _workers = _workerCount = _jobsLeft = _jobCount = _lot = _pass = _loadedRoad = 0;
                 _zoneLotCount = _zoneLotTrips = _zoneLotCommute = 0;
@@ -355,25 +361,34 @@ namespace XCity
                         _roadsCopied = true;
                         break;
                     }
-                    int road = _roads.Current;
-                    int x = road / GridSize, z = road % GridSize;
-                    _exits[road] = _city.Roads.GetVehicleTurns(x, z, RoadEditRules.NoHeading);
-                    if (_directional)
-                    {
-                        uint turns = 0;
-                        for (int arrival = 0; arrival <= RoadEditRules.ViaMedian; arrival++)
-                            turns |= (uint)_city.Roads.GetVehicleTurns(x, z, arrival) << (arrival * 4);
-                        _turnExits[road] = turns;
-                        _maneuvers[road] = (byte)_city.Roads.MedianManeuver(x, z);
-                    }
-                    bool signaled = _city.TrafficLightAnchor(x, z) >= 0;
-                    if (_city._cells[x, z].RoadType == RoadType.Highway) _fastRoads.Add(road);
-                    _capacity[road] = TrafficLightRules.CapacityUnits(RoadCatalog.Capacity(_city._cells[x, z].RoadType), signaled);
-                    _signalDelay[road] = signaled ? (byte)TrafficLightRules.WaitDecitiles(x, z) : (byte)0;
-                    if (_city.HasCrosswalk(x, z)) _signalDelay[road] += RoadEditRules.CrosswalkDelay;
+                    CopyRoad(_roads.Current);
                     budget--;
                 }
                 return _roadsCopied;
+            }
+
+            private void CopyRoad(int road)
+            {
+                int x = road / GridSize, z = road % GridSize;
+                _exits[road] = _city.Roads.GetVehicleTurns(x, z, RoadEditRules.NoHeading);
+                if (_directional)
+                {
+                    uint turns = 0;
+                    for (int arrival = 0; arrival <= RoadEditRules.ViaMedian; arrival++)
+                        turns |= (uint)_city.Roads.GetVehicleTurns(x, z, arrival) << (arrival * 4);
+                    _turnExits[road] = turns;
+                    _maneuvers[road] = (byte)_city.Roads.MedianManeuver(x, z);
+                }
+                bool signaled = _city.TrafficLightAnchor(x, z) >= 0;
+                RoadType type = _city._cells[x, z].RoadType;
+                if (type == RoadType.Highway)
+                {
+                    if (_city.Roads.IsDiamondDeck(x, z)) type = RoadType.Street;
+                    else _fastRoads.Add(road);
+                }
+                _capacity[road] = TrafficLightRules.CapacityUnits(RoadCatalog.Capacity(type), signaled);
+                _signalDelay[road] = signaled ? (byte)TrafficLightRules.WaitDecitiles(x, z) : (byte)0;
+                if (_city.HasCrosswalk(x, z)) _signalDelay[road] += RoadEditRules.CrosswalkDelay;
             }
 
             internal bool Advance(int budget)
