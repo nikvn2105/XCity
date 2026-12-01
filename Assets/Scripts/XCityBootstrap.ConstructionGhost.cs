@@ -84,7 +84,18 @@ namespace XCity
                 ShowCurvedConstruction(valid);
             else
             {
+                bool drawRibbon = _pendingBuild == PendingBuild.Stroke && !UsingWideAvenueTool && _stroke.Count > 1;
                 var path = _roadTrace.Count > 1 && _activeTool == BuildTool.Road ? _roadTrace : _stroke;
+                if (drawRibbon)
+                {
+                    _blockedCurvePreview.Clear();
+                    for (int i = 0; i < _stroke.Count; i++)
+                    {
+                        MeshRenderer marker = _roadMarkers[i];
+                        if (marker.sharedMaterial == _invalidPreviewMat) _blockedCurvePreview.Add(_stroke[i]);
+                        marker.gameObject.SetActive(false);
+                    }
+                }
                 for (int i = 1; i < path.Count; i++)
                 {
                     var first = path[i - 1];
@@ -93,7 +104,22 @@ namespace XCity
                     Vector3 a = ConstructionPoint(first), b = ConstructionPoint(last);
                     Vector3 forward = b - a;
                     forward.y = 0f;
-                    AddConstructionArrow((a + b) * .5f, forward.normalized, new Color32(255, 255, 255, 186));
+                    forward.Normalize();
+                    Vector3 middle = (a + b) * .5f;
+                    if (drawRibbon)
+                    {
+                        Vector3 side = Vector3.Cross(Vector3.up, forward) * (CellSize * .38f);
+                        DrawHalf(a, middle, first);
+                        DrawHalf(middle, b, last);
+
+                        void DrawHalf(Vector3 start, Vector3 finish, Vector2Int tile)
+                        {
+                            Color32 tint = _blockedCurvePreview.Contains(tile) ? UiTheme.Error : UiTheme.Valid;
+                            tint.a = 158;
+                            mesh.AddQuad(start - side, start + side, finish + side, finish - side, Vector3.up, tint);
+                        }
+                    }
+                    AddConstructionArrow(middle + Vector3.up * .03f, forward, new Color32(255, 255, 255, 186));
                 }
             }
             mesh.ApplyTo(_constructionGhostMesh);

@@ -17,6 +17,8 @@ namespace XCity
             try
             {
                 site = PrepareReviewSite();
+                Canvas.ForceUpdateCanvases();
+                FitBuildBar();
                 SelectTool(BuildTool.Road);
                 DragRoad(site, site + 5 * Vector2Int.right);
                 CheckReview(_pendingBuild == PendingBuild.Stroke && _confirmBuild.interactable &&
@@ -66,6 +68,11 @@ namespace XCity
                 int previous = _quotedTurns;
                 _adjustBuild.onClick.Invoke();
                 CheckReview(_quotedTurns == ((previous + 1) & 3) && _city.Money == money, "rotation did not update the quote");
+                _camTarget = new Vector3((site.x + 2.5f) * CellSize, WorldTerrain.SurfaceY(site.x, site.y),
+                    (site.y + .5f) * CellSize);
+                _camPitch = 52f;
+                _camDistance = 32f;
+                UpdateCameraTransform();
             }
             catch (Exception error)
             {

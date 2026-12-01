@@ -2370,7 +2370,8 @@ namespace XCity
                 if ((!ViewingMap || _trafficRoad >= 0) && _inspectionOutline != null)
                     _inspectionOutline.enabled = false;
 
-                string hint = _buildViewOnly ? UiText.BuildViewHint : _activeTool switch
+                bool reviewing = _pendingBuild != PendingBuild.None;
+                string hint = _buildViewOnly ? UiText.BuildViewHint : reviewing ? UiText.ReviewBuildHint : _activeTool switch
                 {
                     BuildTool.Pan => _trafficRoad >= 0 ? UiText.TrafficTapRoad : GetInspectionHint(),
                     BuildTool.Road => RoadHint,
@@ -2408,7 +2409,7 @@ namespace XCity
                         ? GetShoreHint() : "Chạm để đặt công trình",
                     _ => UsingDeepZoning ? UiText.DeepZoneHint : "Chạm hoặc kéo để phân khu"
                 };
-                if (!_buildViewOnly && _activeBuildingModel != BuildingModel.Default)
+                if (!_buildViewOnly && !reviewing && _activeBuildingModel != BuildingModel.Default)
                 {
                     var item = BuildingCatalog.Get(_activeBuildingModel);
                     hint = _city.Money < item.Cost && Time.unscaledTime >= _shoreWarningUntil
@@ -2416,10 +2417,10 @@ namespace XCity
                         : $"{hint} · {item.Name} · ${item.Cost:N0}";
                 }
                 bool isBridge = _activeTool == BuildTool.Bridge || BuildingOverpass;
-                bool hasCurvePreview = _curvePreviewEnd.HasValue;
+                bool hasCurvePreview = !reviewing && _curvePreviewEnd.HasValue;
                 if (hasCurvePreview) RefreshCurvePreview();
-                bool showStrokeCost = hasCurvePreview ? _curvePreviewPath?.Count > 0
-                    : isBridge ? HasBridgePrice : _stroke.Count > 0;
+                bool showStrokeCost = !reviewing && (hasCurvePreview ? _curvePreviewPath?.Count > 0
+                    : isBridge ? HasBridgePrice : _stroke.Count > 0);
                 if (showStrokeCost)
                 {
                     if (!isBridge && !hasCurvePreview) RefreshStrokePreview();
@@ -2430,7 +2431,7 @@ namespace XCity
                     _strokeCostLabel.gameObject.SetActive(false);
                     _shownStrokeCost = -1;
                 }
-                if (!UsingResidentialBrush && BlocksBuildingOnSlope && (Time.unscaledTime < _slopeWarningUntil ||
+                if (!reviewing && !UsingResidentialBrush && BlocksBuildingOnSlope && (Time.unscaledTime < _slopeWarningUntil ||
                     (_stroke.Count > 0 && IsSteepLot(_lastStrokeSample))))
                     hint = UiText.SlopeRoadOnly;
                 int unpowered = _stroke.Count == 0 ? _city.UnpoweredZones : 0;

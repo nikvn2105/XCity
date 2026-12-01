@@ -61,6 +61,7 @@ namespace XCity
             _buildReview.SetActive(true);
             _buildReview.transform.SetAsLastSibling();
             RefreshBuildReview();
+            RefreshHUD();
         }
 
         private void CancelBuildReview()
