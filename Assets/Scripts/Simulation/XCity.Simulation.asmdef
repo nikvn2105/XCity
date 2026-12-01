@@ -1,0 +1,5 @@
+{
+  "name": "XCity.Simulation",
+  "rootNamespace": "XCity",
+  "noEngineReferences": true
+}

@@ -1,3 +1,4 @@
+#if XCITY_CAPTURE_PREVIEW
 using System;
 using System.IO;
 using UnityEngine;
@@ -73,3 +74,4 @@ namespace XCity
         }
     }
 }
+#endif

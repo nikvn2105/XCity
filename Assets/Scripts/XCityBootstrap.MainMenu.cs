@@ -53,6 +53,7 @@ namespace XCity
 
         private CitySimulation OpenStartupCity()
         {
+#if XCITY_CAPTURE_PREVIEW
             // The screenshot city funds every fixture and several simulation ticks.
             if (_previewOutput != null)
             {
@@ -67,6 +68,7 @@ namespace XCity
                 if (!preview.TryGenerateStarterHighway()) throw new InvalidOperationException("Starter highway preview could not generate its route.");
                 return PrepareOutsidePreview(preview);
             }
+#endif
             SaveSession session = _nextSaveSession;
             _nextSaveSession = null;
             if (session != null)

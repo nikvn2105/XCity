@@ -133,7 +133,7 @@ namespace XCity
             if (zonedStyle >= 0)
             {
                 b.SetFrame(cellCenterLocal + Vector3.up * CityChunkRenderer.BuildingBase, quarterTurns);
-                BuildingStyleCatalog.Build(b, cell, BuildingStyleCatalog.DensityFor(cell), zonedStyle, detailed: true);
+                BuildingStyleMeshes.Build(b, cell, BuildingStyleCatalog.DensityFor(cell), zonedStyle, detailed: true);
                 return;
             }
 
@@ -184,7 +184,7 @@ namespace XCity
             builder.SetFrame(center + Vector3.up * CityChunkRenderer.BuildingBase, quarterTurns);
             if (zonedStyle >= 0)
             {
-                BuildingStyleCatalog.Build(builder, cell, BuildingStyleCatalog.DensityFor(cell), zonedStyle, detailed: false);
+                BuildingStyleMeshes.Build(builder, cell, BuildingStyleCatalog.DensityFor(cell), zonedStyle, detailed: false);
                 return;
             }
             if (cell.Model == BuildingModel.RailStation && cell.RailStationFacing != RoadConnections.None)
