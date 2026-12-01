@@ -457,6 +457,20 @@ namespace XCity
             _ => HighwayCurveBlocked
         };
 
+        public const string DiamondName = "Nút giao hình thoi";
+        public const string DiamondHint = "Chạm tim đoạn cao tốc mặt đất để xem và đặt nút giao hình thoi";
+        internal static string DiamondError(DiamondQuote quote) => quote switch
+        {
+            DiamondQuote.Ready => $"Đặt nút giao hình thoi · ${CitySimulation.DiamondCost:N0}",
+            DiamondQuote.Highway => "Chọn cao tốc mặt đất",
+            DiamondQuote.Alignment => "Cần đoạn cao tốc đủ dài, gần thẳng và còn trống hai bên",
+            DiamondQuote.Water => "Phạm vi nút giao chạm mặt nước",
+            DiamondQuote.Slope => "Phạm vi nút giao cần mặt đất bằng",
+            DiamondQuote.Obstructed => "Có công trình hoặc đường vướng trong phạm vi nút giao",
+            DiamondQuote.Nearby => "Quá gần một nút giao hình thoi khác",
+            _ => "Thiếu ngân sách để đặt nút giao"
+        };
+
         public const string PlanningStarterHighway = "Đang tạo tuyến cao tốc và hai cổng ngoài bản đồ…";
         public const string StarterHighwayFailed = "Chưa tạo được tuyến cao tốc cho bản đồ này.";
         public const string MapGateProtected = "Đoạn cổng ngoài bản đồ được bảo vệ.";

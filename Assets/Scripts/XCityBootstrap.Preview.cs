@@ -125,7 +125,8 @@ namespace XCity
                 ("freight-port-departure", Vector3.zero, 28f, 52f, 18f),
                 ("highway-curve", Vector3.zero, 77f, 61f, 27f),
                 ("elevated-highway-curve", Vector3.zero, 69f, 37f, 32f),
-                ("elevated-highway-water", Vector3.zero, 106f, 39f, 14f)
+                ("elevated-highway-water", Vector3.zero, 106f, 39f, 14f),
+                ("diamond-interchange", Vector3.zero, 77f, 59f, 24f)
             };
 
             const int width = 1280;
@@ -152,6 +153,8 @@ namespace XCity
                         _cam.aspect = (float)wideWidth / height;
                     }
                     int highway = 0, deck = 0;
+                    DiamondInterchange diamond = null;
+                    if (shot.Name == "diamond-interchange") shot.Target = BuildDiamondPreview(out diamond);
                     if (shot.Name is "elevated-highway-curve" or "elevated-highway-water")
                         shot.Target = BuildElevatedHighwayPreview(shot.Name == "elevated-highway-water", out deck);
                     if (shot.Name == "highway-curve")
@@ -310,6 +313,7 @@ namespace XCity
                     {
                         if (highway != 0) _vehicles.PreviewHighwayTraffic(highway);
                         if (deck != 0) _vehicles.PreviewElevatedHighwayTraffic(deck);
+                        if (diamond != null) _vehicles.PreviewDiamondTraffic(diamond);
                         _cam.Render();
                     }
                     RenderTexture.active = driverShot ? wideRt : rt;
@@ -344,6 +348,39 @@ namespace XCity
             Debug.Log("XCITY_PREVIEW_DONE");
             Application.Quit();
             yield break;
+        }
+
+        private Vector3 BuildDiamondPreview(out DiamondInterchange diamond)
+        {
+            bool sandbox = _city.Sandbox;
+            _city.Sandbox = true;
+            try
+            {
+                for (int x = 280; x < GridSize - 20; x++)
+                for (int z = 160; z < GridSize - 20; z++)
+                {
+                    if (!WorldTerrain.IsLand(x - 17, z) || !WorldTerrain.IsLand(x + 17, z)) continue;
+                    var segment = new RoadSegment(x - 16.5f, z + .5f, x + .5f, z + .5f,
+                        x + 17.5f, z + .5f, RoadType.Highway);
+                    if (!_city.TryBuildSegment(segment, out _)) continue;
+                    if (!_city.TryBuildDiamond(x, z))
+                    {
+                        _city.TryUndoBuild();
+                        continue;
+                    }
+                    diamond = _city.DiamondAt(x, z);
+                    var approaches = new (int, int)[4];
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        for (int i = 0; i < approaches.Length; i++) approaches[i] = (x, z + side * (i + 6));
+                        _city.TryBuildRoad(approaches, RoadType.Street);
+                    }
+                    float offset = CitySimulation.LegacyOffset;
+                    return new Vector3((x + .5f - offset) * CellSize, diamond.Height, (z + .5f - offset) * CellSize);
+                }
+            }
+            finally { _city.Sandbox = sandbox; }
+            throw new InvalidOperationException("Could not place the diamond interchange preview.");
         }
 
         private void CaptureStarterHighwayPreview()

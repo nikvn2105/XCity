@@ -1922,7 +1922,7 @@ namespace XCity
 
         private bool IsRoad(int x, int z) =>
             x >= 0 && z >= 0 && x < CitySimulation.GridSize && z < CitySimulation.GridSize &&
-            _city.GetCell(x, z).Type == CellType.Road;
+            (_city.GetCell(x, z).Type == CellType.Road || _city.Roads.IsDiamondDeck(x, z));
 
         internal void VerifyFollowRetention()
         {

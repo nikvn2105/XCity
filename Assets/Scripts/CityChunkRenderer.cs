@@ -111,6 +111,7 @@ namespace XCity
             _city.CellChanged += MarkDirty;
             _city.RoadEditChanged += MarkRoadEditDirty;
             _city.TerrainChanged += MarkTerrainDirty;
+            _city.DiamondTileChanged += MarkDiamondDirty;
         }
 
         public bool InfoViewEnabled => _infoView;
@@ -236,6 +237,8 @@ namespace XCity
             if (_infoView && (roadTouch || BuildingCatalog.IsPublicService(before) || BuildingCatalog.IsPublicService(after)))
                 MarkAllActiveInfoDirty();
         }
+
+        private void MarkDiamondDirty(int x, int z) => MarkChunk(x, z, includeScenery: true);
 
         private void MarkTerrainDirty(int x, int z)
         {
@@ -369,6 +372,7 @@ namespace XCity
                     _surface.SetFrame(center, 0);
                     if (emitScenery) _props.SetFrame(center, 0);
                     AddElevatedHighwaySurface(_surface, x, z, center, full, emitScenery);
+                    AddDiamondRamps(_surface, x, z, center);
                     if (_city.TryGetBridgeProfile(x, z, out BridgeProfile bridge) || _city.TryGetOverpassProfile(x, z, out bridge))
                     {
                         if (bridge.IsOverpass && cell.IsBridge)
@@ -404,7 +408,8 @@ namespace XCity
                         }
                         if (cell.RoadType == RoadType.Pedestrian || full || surface.IsSlope || ConnectsToSlope(x, z) ||
                             _city.Roads.GetEdit(x, z) != 0 || _city.BusBaySide(x, z) != RoadConnections.None)
-                            AddStreet(_surface, center, surface, x, z, emitScenery && cell.RoadType != RoadType.Boulevard);
+                            AddStreet(_surface, center, surface, x, z, emitScenery &&
+                                cell.RoadType != RoadType.Boulevard && _city.DiamondAt(x, z) == null);
                         else AddOverviewStreet(center, x, z);
                         AddRoadDetails(_surface, center, x, z, cell);
                         if (emitScenery && cell.RoadType == RoadType.Boulevard && _city.BusBaySide(x, z) == RoadConnections.None)
@@ -496,6 +501,7 @@ namespace XCity
                     target.WetSurface = false;
                     target.SetFrame(groundCenter, 0);
                     AddElevatedHighwaySurface(target, x, z, groundCenter, near: false, lamps: false);
+                    AddDiamondRamps(target, x, z, groundCenter);
                     TerrainPatch surface = WorldTerrain.GetSurface(x, z);
                     bool shaped = surface.IsSlope;
                     if (WorldTerrain.IsLand(x, z))
@@ -731,7 +737,8 @@ namespace XCity
 
             bool isGatewayTower = !bridge.IsOverpass && full && bridge.Count >= 5 && !bridge.HasNavigationOpening &&
                 (IsNavigationIndex(bridge.Index - 1, bridge.Count) || IsNavigationIndex(bridge.Index + 1, bridge.Count));
-            if ((bridge.IsOverpass && bridge.Index == bridge.Count / 2) ||
+            if ((bridge.IsOverpass && (bridge.Index == bridge.Count / 2 ||
+                _city.Roads.IsDiamondDeck(x, z) && _city.GetCell(x, z).RoadType == RoadType.Highway)) ||
                 bridge.HasNavigationOpening || (!isGatewayTower && bridge.Index % 2 != 0 && bridge.Index != bridge.Count - 1))
                 return;
             if (!full || emitScenery)
@@ -1752,7 +1759,7 @@ namespace XCity
                 return;
             }
 
-            if (!full) return;
+            if (!full || _city.DiamondAt(x, z) != null) return;
             uint seed = BuildingMeshFactory.Hash(x, z, 921);
             if (!surface.IsSlope && _city.Roads.HasRoadAccess(x, z) && CountAdjacentBuildings(x, z) >= 2)
             {
@@ -2102,6 +2109,7 @@ namespace XCity
             _city.CellChanged -= MarkDirty;
             _city.RoadEditChanged -= MarkRoadEditDirty;
             _city.TerrainChanged -= MarkTerrainDirty;
+            _city.DiamondTileChanged -= MarkDiamondDirty;
             for (int x = 0; x < ChunkCount; x++)
             for (int z = 0; z < ChunkCount; z++)
             {

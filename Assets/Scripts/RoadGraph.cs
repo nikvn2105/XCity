@@ -624,11 +624,23 @@ namespace XCity
         private bool Allows(int x, int z, RoadConnections direction) =>
             x >= 0 && z >= 0 && x < _size && z < _size && (_allowed[x, z] & direction) != 0;
 
+        private readonly HashSet<int> _diamondDecks = new HashSet<int>();
+
+        internal void SetDiamondDeck(int x, int z, bool present)
+        {
+            int key = x * _size + z;
+            if (present) _diamondDecks.Add(key);
+            else _diamondDecks.Remove(key);
+        }
+
+        internal bool IsDiamondDeck(int x, int z) =>
+            _diamondDecks.Count != 0 && _diamondDecks.Contains(x * _size + z);
+
         internal bool IsHighway(int x, int z) => _highwayRoads.Count != 0 &&
             (uint)x < _size && (uint)z < _size && _highwayRoads.Contains(x * _size + z);
 
         private bool ProvidesFrontage(int x, int z, RoadConnections side) =>
-            Allows(x, z, side) && !IsHighway(x, z);
+            Allows(x, z, side) && !IsHighway(x, z) && !IsDiamondDeck(x, z);
 
         private void UpdateEdge(int x, int z, int nx, int nz, RoadConnections direction, RoadConnections reverse)
         {
