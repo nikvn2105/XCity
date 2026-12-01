@@ -176,6 +176,13 @@ namespace XCity
             width == 1 ? depth == 1 || depth == 2 && density is Density.Low or Density.Medium :
                 IsZoneLotSize(CellType.Residential, density, width);
 
+        internal static BuildingModel ResidentialDensityModel(Density density) => density switch
+        {
+            Density.High => BuildingModel.Apartment,
+            Density.Medium => BuildingModel.RowHouse,
+            _ => BuildingModel.Villa
+        };
+
         private LotIssue ChooseResidentialDensity(int width, int depth, Density? requested, int x, int z, out Density result)
         {
             result = Density.Low;
@@ -188,12 +195,7 @@ namespace XCity
                 var density = (Density)((first + offset) % 3);
                 if (!SupportsResidentialFootprint(width, depth, density)) continue;
                 compatible = true;
-                BuildingModel model = density switch
-                {
-                    Density.High => BuildingModel.Apartment,
-                    Density.Medium => BuildingModel.RowHouse,
-                    _ => BuildingModel.Villa
-                };
+                BuildingModel model = ResidentialDensityModel(density);
                 if (PeakPopulation < BuildingCatalog.UnlockPopulation(model)) continue;
                 result = density;
                 return LotIssue.None;

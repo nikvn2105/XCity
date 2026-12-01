@@ -122,6 +122,15 @@ namespace XCity
                     (x + z + i & 1) == 0 ? new Color32(175, 76, 60, 255) : new Color32(56, 114, 151, 255));
         }
 
+        internal void AddBuildCardTracks(MeshBuilder mesh)
+        {
+            // The station model leaves these two tracks open at z=0 and z=4.
+            for (int row = 0; row < 2; row++)
+            for (int tile = -1; tile <= 1; tile++)
+                AddRailTile(mesh, new Vector3(tile * _cellSize, 0f, row * _cellSize),
+                    RoadConnections.West | RoadConnections.East, default, default, detailed: true);
+        }
+
         private void AddRailTile(MeshBuilder mesh, Vector3 center, RoadConnections links, RailCurveSpan curve,
             TerrainPatch surface, bool detailed)
         {

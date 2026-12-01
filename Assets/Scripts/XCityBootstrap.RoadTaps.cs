@@ -440,6 +440,7 @@ namespace XCity
             layout.childForceExpandWidth = layout.childForceExpandHeight = true;
             _straightMode = CreateUiSecondaryButton(modes, UiText.CurveModeOff, () => SetCurveMode(false));
             _curveMode = CreateUiSecondaryButton(modes, UiText.CurveModeOn, () => SetCurveMode(true));
+            SetButtonArtwork(_curveMode, FindBuildArt("tool/curved-road"), 24f);
             _roadBendRow = BuildRect(_roadModePanel, "Curvature", Vector2.zero, Vector2.one,
                 new Vector2(modesWidth, 4f), new Vector2(-UiTheme.SpaceMedium, -4f));
             _roadBendSlider = CreateUiLabeledSlider(_roadBendRow, UiText.UnifiedRampCurve, -RoadSegment.MaxSliderBend,

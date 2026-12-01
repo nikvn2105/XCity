@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "image": "build-tool-icons.png",
+  "width": 512,
+  "height": 128,
+  "icons": [
+    {
+      "key": "group/transport",
+      "x": 0,
+      "y": 64,
+      "width": 64,
+      "height": 64
+    },
+    {
+      "key": "group/zoning",
+      "x": 64,
+      "y": 64,
+      "width": 64,
+      "height": 64
+    },
+    {
+      "key": "group/utilities",
+      "x": 128,
+      "y": 64,
+      "width": 64,
+      "height": 64
+    },
+    {
+      "key": "group/services",
+      "x": 192,
+      "y": 64,
+      "width": 64,
+      "height": 64
+    },
+    {
+      "key": "group/parks",
+      "x": 256,
+      "y": 64,
+      "width": 64,
+      "height": 64
+    },
+    {
+      "key": "group/terrain",
+      "x": 320,
+      "y": 64,
+      "width": 64,
+      "height": 64
+    },
+    {
+      "key": "tool/curved-road",
+      "x": 0,
+      "y": 0,
+      "width": 64,
+      "height": 64
+    },
+    {
+      "key": "tool/freight-station",
+      "x": 64,
+      "y": 0,
+      "width": 64,
+      "height": 64
+    },
+    {
+      "key": "tool/raise-terrain",
+      "x": 128,
+      "y": 0,
+      "width": 64,
+      "height": 64
+    },
+    {
+      "key": "tool/lower-terrain",
+      "x": 192,
+      "y": 0,
+      "width": 64,
+      "height": 64
+    },
+    {
+      "key": "tool/level-terrain",
+      "x": 256,
+      "y": 0,
+      "width": 64,
+      "height": 64
+    },
+    {
+      "key": "tool/container-yard",
+      "x": 320,
+      "y": 0,
+      "width": 64,
+      "height": 64
+    }
+  ]
+}

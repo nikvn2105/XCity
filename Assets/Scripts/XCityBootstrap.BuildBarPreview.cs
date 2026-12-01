@@ -1,6 +1,5 @@
 using System;
 using System.Collections;
-using System.IO;
 using UnityEngine;
 
 namespace XCity
@@ -9,6 +8,7 @@ namespace XCity
     {
         private IEnumerator CaptureBuildBarPreview()
         {
+            Application.runInBackground = true;
             _simSpeed = 0f;
             yield return null;
             int options;
@@ -21,24 +21,45 @@ namespace XCity
             }
 
             yield return new WaitForEndOfFrame();
-            Texture2D image = null;
             try
             {
-                image = ScreenCapture.CaptureScreenshotAsTexture();
-                File.WriteAllBytes(Path.Combine(_previewOutput, "build-bar.png"), image.EncodeToPNG());
+                WriteUiKitPreviewFrame("build-bar.png");
+                VerifyBuildCardArtwork(_openBuildCategory);
+            }
+            catch (Exception error)
+            {
+                Debug.LogException(error);
+                Application.Quit(1);
+                yield break;
+            }
+            yield return null;
+            yield return new WaitForEndOfFrame();
+            try
+            {
+                WriteUiKitPreviewFrame("build-cards-zone.png");
+                OpenBuildPicker(_buildGroups[2].Categories[0]);
+            }
+            catch (Exception error)
+            {
+                Debug.LogException(error);
+                Application.Quit(1);
+                yield break;
+            }
+            yield return null;
+            yield return new WaitForEndOfFrame();
+            try
+            {
+                WriteUiKitPreviewFrame("build-cards-locked.png");
+                Debug.Log("XCITY_BUILD_CARDS artwork=pass fallback=pass locked=pass rotation=pass");
                 CloseBuildPicker();
                 VerifySuspendedRampPreview();
-                Debug.Log($"XCITY_BUILD_BAR {image.width}x{image.height} inventory={options} scroll=restored preview=retained");
+                Debug.Log($"XCITY_BUILD_BAR {Screen.width}x{Screen.height} inventory={options} scroll=restored preview=retained");
                 Application.Quit();
             }
             catch (Exception error)
             {
                 Debug.LogException(error);
                 Application.Quit(1);
-            }
-            finally
-            {
-                if (image != null) Destroy(image);
             }
         }
 
@@ -92,7 +113,50 @@ namespace XCity
             Canvas.ForceUpdateCanvases();
             if (pinnedBefore != BoundsOnCanvas(pin) || pin.IsChildOf(_buildBarContent))
                 throw new InvalidOperationException("Switching tabs moved the pinned view button.");
+            rail.Cards[2].Button.onClick.Invoke();
+            OpenBuildPicker(rail);
+            if (rail.Cards[2].Ring.color != rail.Swatch || rail.Cards[2].Button.image.color == UiTheme.Button)
+                throw new InvalidOperationException("The selected rail tool did not show its border and background.");
             return options;
+        }
+
+        private void VerifyBuildCardArtwork(BuildCategory rail)
+        {
+            if (!rail.Cards[1].Picture.enabled || !rail.Cards[2].Picture.enabled ||
+                rail.Cards[1].Picture.uvRect == rail.Cards[2].Picture.uvRect ||
+                !rail.Cards[2].Summary.StartsWith(UiText.BuildingCardSize(3, 2), StringComparison.Ordinal) ||
+                rail.Cards[0].Picture.enabled || !rail.Cards[0].Glyph.enabled)
+                throw new InvalidOperationException("Rail artwork or missing-art fallback is incorrect.");
+
+            var power = _buildGroups[2].Categories[0];
+            OpenBuildPicker(power);
+            var locked = power.Cards[Array.FindIndex(power.Options, option => option.Model == BuildingModel.FusionPlant)];
+            if (locked.Button.interactable || !locked.Picture.enabled || string.IsNullOrEmpty(locked.Lock.text))
+                throw new InvalidOperationException("The locked model did not retain its artwork and unlock condition.");
+
+            _residentialDensity = Density.Low;
+            OpenBuildPicker(_buildGroups[1].Categories[0]);
+            var card = _openBuildCategory.Cards[0];
+            RotateBuildCardArtwork(10f);
+            var first = card.Picture.uvRect;
+            RotateBuildCardArtwork(10.5f);
+            if (first != card.Picture.uvRect)
+                throw new InvalidOperationException("The gallery advanced before one second elapsed.");
+            RotateBuildCardArtwork(11f);
+            if (first == card.Picture.uvRect || card.Frames.Count < 2 || card.GalleryMask != 1)
+                throw new InvalidOperationException("The gallery did not rotate among unlocked residential styles.");
+            int frame = card.Frame;
+            var position = _openBuildCategory.Content.anchoredPosition;
+            _openBuildCategory.Content.anchoredPosition = position + Vector2.left * 10000f;
+            RotateBuildCardArtwork(14f);
+            if (card.Frame != frame)
+                throw new InvalidOperationException("The gallery advanced outside the viewport.");
+            _openBuildCategory.Content.anchoredPosition = position;
+            CloseBuildPicker();
+            RotateBuildCardArtwork(15f);
+            if (card.Frame != frame)
+                throw new InvalidOperationException("The gallery advanced while hidden.");
+            OpenBuildPicker(_buildGroups[1].Categories[0]);
         }
 
         private void VerifySuspendedRampPreview()

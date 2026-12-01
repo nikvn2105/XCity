@@ -42,8 +42,7 @@ namespace XCity
             public readonly BuildOption[] Options;
             public readonly bool IsMap;
             public readonly string Icon;
-            public readonly List<(Button Button, Image Ring, Text Title, Text Details, Text Glyph, string Icon, string Stats, string LockedStats)> Cards =
-                new List<(Button, Image, Text, Text, Text, string, string, string)>();
+            public readonly List<BuildCard> Cards = new List<BuildCard>();
             public BuildOption Pick;
             public Button Tab;
             public RectTransform Content;
@@ -114,8 +113,8 @@ namespace XCity
         private const float BuildDockInset = 6f;
         private const float BuildPinnedWidth = BuildViewWidth + 2f * BuildDockInset;
         private const float BuildSlotHeight = 66f;
-        private const float BuildCardWidth = 176f;
-        private const float BuildCardHeight = 164f;
+        private const float BuildCardWidth = UiTheme.BuildingCardWidth;
+        private const float BuildCardHeight = 190f;
         private const float BuildPickerHeight = BuildCardHeight + UiTheme.MinTouch + 22f;
         private RectTransform _buildPickerRect;
         private Text _buildPickerTitle;
@@ -227,6 +226,7 @@ namespace XCity
                     new BuildOption(UiText.WorldMap, BuildTool.Pan, worldMap: true),
                     new BuildOption(UiText.OverlayOff, BuildTool.Pan)
                 });
+            LoadBuildCardArtwork();
             _buildGroups = new[]
             {
                 new BuildGroup(UiText.Traffic, UiIcon.Road, UiTheme.RoadGray,
@@ -402,6 +402,17 @@ namespace XCity
                 slotSize.minHeight = BuildSlotHeight;
                 group.Button = CreateDockButton(slot, group.Icon, group.Name, group.Swatch,
                     () => ToggleBuildGroup(group), out _);
+                string artwork = group.Name switch
+                {
+                    UiText.Traffic => "group/transport",
+                    UiText.BuildingZones => "group/zoning",
+                    UiText.Utilities => "group/utilities",
+                    UiText.Services => "group/services",
+                    UiText.Parks => "group/parks",
+                    UiText.Terraform => "group/terrain",
+                    _ => null
+                };
+                SetButtonArtwork(group.Button, FindBuildArt(artwork), 30f, dock: true);
 
                 if (group.Categories.Length <= 1) continue;
                 group.Tabs = BuildRect(picker.transform, "Tabs", Vector2.up, Vector2.one,
@@ -475,25 +486,58 @@ namespace XCity
                 UiTheme.Round(card.image, 12f);
                 Image ring = card.transform.Find("Outline").GetComponent<Image>();
 
-                var thumb = BuildDecoration(card.transform, "Thumb", new Vector2(0, 1), Vector2.one,
-                    new Vector2(4, -56), new Vector2(-4, -4), new Color(category.Swatch.r, category.Swatch.g, category.Swatch.b, 0.14f));
-                UiTheme.Round(thumb, 9f, outline: false);
+                float inset = UiTheme.SpaceMedium;
+                const float artHeight = 88f;
+                var thumb = BuildDecoration(card.transform, "Thumb", Vector2.up, Vector2.one,
+                    new Vector2(inset, -artHeight - inset), new Vector2(-inset, -inset), UiTheme.Inset);
+                UiTheme.Round(thumb, UiTheme.ButtonRadius, outline: false);
+                Vector2 artSize = new Vector2(artHeight, artHeight) - Vector2.one * (2f * UiTheme.SpaceSmall);
+                var picture = CreateCardPicture(thumb.transform, Vector2.one * .5f, Vector2.one * .5f,
+                    -.5f * artSize, .5f * artSize);
                 string icon = OptionIcon(option);
                 Text glyph = BuildLabel(thumb.transform, icon, 32, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
                 glyph.font = UiTheme.IconFont;
                 glyph.resizeTextForBestFit = false;
 
-                bool longName = UtilityCatalog.IsNewModel(option.Model) || ServiceCatalog.CivicTier(option.Model) != 0;
-                float titleBottom = longName ? -94f : -80f;
-                Text title = BuildLabel(card.transform, option.Name, UiTheme.SmallSize - 1, new Vector2(0, 1), Vector2.one,
-                    new Vector2(10, titleBottom), new Vector2(-10, -60), TextAnchor.MiddleLeft);
+                float titleTop = artHeight + inset;
+                Text title = BuildLabel(card.transform, option.Name, UiTheme.SmallSize, Vector2.up, Vector2.one,
+                    new Vector2(inset, -titleTop - 27f), new Vector2(-inset, -titleTop), TextAnchor.MiddleLeft);
                 title.fontStyle = FontStyle.Bold;
                 string stats = BuildOptionStats(option, category.IsMap);
-                Text details = BuildLabel(card.transform, stats, UiTheme.TinySize - 1, Vector2.zero, Vector2.one,
-                    new Vector2(10, 6), new Vector2(-10, titleBottom - 2), TextAnchor.UpperLeft);
-                string lockedStats = option.UnlockPopulation == 0 ? stats :
-                    UiText.UnlockAt(option.UnlockPopulation) + "\n" + stats;
-                category.Cards.Add((card, ring, title, details, glyph, icon, stats, lockedStats));
+                string summary = BuildCardSummary(option, stats);
+                var caption = BuildLabel(card.transform, summary, UiTheme.TinySize, Vector2.up, Vector2.one,
+                    new Vector2(inset, -titleTop - 63f), new Vector2(-inset, -titleTop - 27f), TextAnchor.UpperLeft);
+                caption.color = UiTheme.TextSoft;
+                var status = BuildLabel(card.transform, "", UiTheme.TinySize, Vector2.zero, Vector2.right,
+                    new Vector2(inset, UiTheme.SpaceSmall), new Vector2(-inset, 26f), TextAnchor.MiddleLeft);
+                status.color = UiTheme.Warning;
+
+                var still = ArtworkForOption(option);
+                still.Show(picture);
+                glyph.enabled = !picture.enabled;
+                if (option.Tool == BuildTool.RailFreightStation)
+                {
+                    var badge = FindBuildArt("tool/freight-station");
+                    if (badge.Texture != null && badge.Texture != still.Texture)
+                        badge.Show(CreateCardPicture(thumb.transform, Vector2.up, Vector2.up,
+                            new Vector2(UiTheme.SpaceSmall, -32f), new Vector2(32f, -UiTheme.SpaceSmall)));
+                }
+                var entry = new BuildCard
+                {
+                    Button = card, Ring = ring, Title = title, Details = caption, Picture = picture, Glyph = glyph,
+                    Lock = status, Still = still, Summary = summary,
+                    UnlockText = option.UnlockPopulation == 0 ? "" : UiText.UnlockAt(option.UnlockPopulation),
+                    Zone = option.Model == BuildingModel.Default ? option.Tool switch
+                    {
+                        BuildTool.Residential => CellType.Residential,
+                        BuildTool.Commercial => CellType.Commercial,
+                        BuildTool.Industrial => CellType.Industrial,
+                        _ => CellType.Empty
+                    } : CellType.Empty
+                };
+                category.Cards.Add(entry);
+                if (stats.Length != 0 && !category.IsMap)
+                    CreateBuildCardDetails(entry, option, thumb.rectTransform, stats);
                 card.onClick.AddListener(() => PickBuildOption(category, option));
             }
 
@@ -644,6 +688,7 @@ namespace XCity
         {
             if (_openBuildCategory == null) return;
             var category = _openBuildCategory;
+            foreach (var card in category.Cards) card.NextFrame = 0f;
             category.ScrollOffset = BuildPickerLayout.ClampOffset(-category.Content.anchoredPosition.x,
                 category.Content.rect.width, _buildPicker.viewport.rect.width);
             _openBuildCategory = null;
@@ -847,21 +892,26 @@ namespace XCity
                 BuildOption option = category.Options[i];
                 bool alreadyBuilt = _city.IsLandmarkBuilt(option.Model);
                 bool unlocked = option.UnlockPopulation <= _city.PeakPopulation && !alreadyBuilt;
-                card.Button.interactable = unlocked;
-                bool chosen = pick == option;
+                card.Button.interactable = unlocked && (card.DetailPanel == null || !card.DetailPanel.activeSelf);
+                bool chosen = category.IsMap ? pick == option :
+                    !ViewingMap && _activeTool == option.Tool && _activeBuildingModel == option.Model &&
+                    _activeDeepZoning == option.DeepZoning &&
+                    (option.Tool != BuildTool.Road || _activeRoadType == option.RoadType && _highwayLevel == option.HighwayLevel);
                 if (category.IsMap && !option.WorldMap && option.Overlay == CityOverlayMode.None)
                     chosen = _overlays.Mode == CityOverlayMode.None;
                 else if (category.IsMap)
                     chosen = _overlays.Mode != CityOverlayMode.None && chosen;
                 chosen &= unlocked;
-                card.Button.image.color = chosen ? new Color(tint.r, tint.g, tint.b, 0.10f) : UiTheme.Button;
+                card.Button.image.color = chosen ? Color.Lerp(UiTheme.Inset, tint, .28f) : UiTheme.Button;
                 card.Ring.color = chosen ? tint : UiTheme.Outline;
                 card.Title.color = unlocked ? UiTheme.Text : UiTheme.TextMuted;
-                card.Glyph.text = unlocked ? card.Icon : UiIcon.Lock;
+                card.Picture.color = unlocked ? Color.white : Color.Lerp(Color.white, UiTheme.TextMuted, .35f);
                 card.Glyph.color = unlocked ? tint : UiTheme.TextMuted;
-                card.Details.color = unlocked ? UiTheme.TextSoft : UiTheme.TextMuted;
-                card.Details.text = alreadyBuilt ? UiText.LandmarkBuilt + "\n" + card.Stats :
-                    unlocked ? (option.Tool == BuildTool.Bridge ? BuildOptionStats(option, false) : card.Stats) : card.LockedStats;
+                card.Lock.text = alreadyBuilt ? UiText.LandmarkBuilt :
+                    unlocked ? "" : card.UnlockText;
+                card.Details.text = option.Tool == BuildTool.Bridge
+                    ? BuildCardSummary(option, BuildOptionStats(option, false)) : card.Summary;
+                RefreshCardGallery(card, option);
             }
         }
 
