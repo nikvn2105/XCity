@@ -7,7 +7,10 @@ namespace XCity
     {
         private RectTransform _roadEditPanel;
         private ScrollRect _roadEditScroll;
-        private Text _roadEditCount, _roadEditNotice, _roadEditMarkingReason;
+        private Text _roadEditCount, _roadEditNotice, _roadEditMarkingReason, _roadUpgradeNote;
+        private Button _roadUpgradeStreet, _roadUpgradeBoulevard;
+        private RoadType _roadUpgradeType;
+        private int _shownRoadUpgradeVersion;
         private readonly RectTransform[] _roadEditApproachRows = new RectTransform[4];
         private RoadEditToggle _roadEditBusBay, _roadEditCrosswalk, _roadEditWidenSidewalk;
         private readonly Button[] _roadEditMarkings = new Button[3], _roadEditSplits = new Button[3];
@@ -185,6 +188,11 @@ namespace XCity
             var content = CreateInspectorContent(viewport, "RoadEditOptions");
             _roadEditScroll.content = content;
 
+            AddLabel(content, UiText.RoadUpgradeTitle, UiTheme.SmallSize);
+            var upgrade = Row(content, "RoadUpgrade");
+            _roadUpgradeStreet = Control(upgrade, UiText.RoadName(RoadType.Street), () => PreviewRoadUpgrade(RoadType.Street));
+            _roadUpgradeBoulevard = Control(upgrade, UiText.RoadName(RoadType.Boulevard), () => PreviewRoadUpgrade(RoadType.Boulevard));
+            _roadUpgradeNote = AddNote(content);
             AddLabel(content, UiText.RoadEditMarking, UiTheme.SmallSize);
             var markings = Row(content, "Markings");
             _roadEditMarkings[0] = Control(markings, UiText.RoadEditAuto, () => ApplyRoadEdit(RoadEditRules.MarkingMask, 0));
@@ -279,6 +287,22 @@ namespace XCity
             }
         }
 
+        private void PreviewRoadUpgrade(RoadType type)
+        {
+            if (_roadEditCity != _city) return;
+            _roadUpgradeType = type;
+            StageBuild(PendingBuild.RoadUpgrade);
+        }
+
+        private bool ApplyReviewedRoadUpgrade(int cost)
+        {
+            var targets = _roadEditSelection.Targets;
+            if (!_city.TryApplyRoadUpgrade(targets, _roadUpgradeType, cost)) return false;
+            _roadEditSelection.RefreshTargets(_city);
+            _roadEditVersion = -1;
+            return true;
+        }
+
         private void ApplyRoadEdit(int option, int value)
         {
             if (_roadEditCity != _city) return;
@@ -315,15 +339,22 @@ namespace XCity
             int split = anchor < 0 ? -1 : _city.GetSignalSplit(anchor);
             int lights = _city.TrafficLightVersion;
             if (_roadEditVersion == _city.Roads.Version && _roadEditBusStopVersion == _city.BusStopVersion &&
-                _roadEditLightVersion == lights && _shownRoadSplit == split) return;
+                _roadEditLightVersion == lights && _shownRoadSplit == split &&
+                _shownRoadUpgradeVersion == _city.RoadUpgradeVersion) return;
             _roadEditVersion = _city.Roads.Version;
             _roadEditBusStopVersion = _city.BusStopVersion;
             _roadEditLightVersion = lights;
             _shownRoadSplit = split;
+            _shownRoadUpgradeVersion = _city.RoadUpgradeVersion;
 
             bool batch = targets.Count > 1, current = _city.RoadEditTargetsCurrent(targets);
             _roadEditCount.text = UiText.RoadEditCount(targets.Count);
             SetRoadEditNote(_roadEditNotice, current ? "" : UiText.RoadEditSelectionChanged);
+            RoadUpgradeIssue street = _city.QuoteRoadUpgrade(targets, RoadType.Street, out _);
+            RoadUpgradeIssue boulevard = _city.QuoteRoadUpgrade(targets, RoadType.Boulevard, out _);
+            Paint(_roadUpgradeStreet, UpgradeStyle(street), false);
+            Paint(_roadUpgradeBoulevard, UpgradeStyle(boulevard), false);
+            SetRoadEditNote(_roadUpgradeNote, street == RoadUpgradeIssue.Unsupported ? UiText.RoadUpgradeMessage(street) : "");
             var marking = Inspect(RoadEditRules.MarkingMask);
             for (int i = 0; i < _roadEditMarkings.Length; i++) Paint(_roadEditMarkings[i], marking, i == marking.Value);
             SetRoadEditNote(_roadEditMarkingReason, UiText.RoadEditReason(marking.Status, marking: true));
@@ -368,6 +399,10 @@ namespace XCity
                 return state;
             }
         }
+
+        private static RoadEditOptionState UpgradeStyle(RoadUpgradeIssue issue) =>
+            new RoadEditOptionState(issue is RoadUpgradeIssue.None or RoadUpgradeIssue.Funds
+                ? RoadEditStatus.Ready : RoadEditStatus.Unsupported);
 
         private static void SetRoadEditNote(Text label, string text)
         {

@@ -361,6 +361,7 @@ namespace XCity
 
         private sealed class UndoStep
         {
+            internal bool RoadTypeUpgrade;
             internal int HighwayAdded, DeckAdded, RoadSegmentAdded;
             internal DiamondInterchange DiamondAdded;
             internal HighwayRamp PresetRampAdded, PresetRampRemoved;
@@ -450,7 +451,8 @@ namespace XCity
 
         private static bool CanSupportLot(float rise) => rise <= MaxLotSlopeRise;
 
-        private void TrackCell(int x, int z, CellType type, CityCell previous = default)
+        private void TrackCell(int x, int z, CellType type, CityCell previous = default,
+            bool preserveRoadEdits = false)
         {
             int index = CellIndex(x, z);
             TrackSegmentCell(index, type);
@@ -485,7 +487,7 @@ namespace XCity
                 !previous.IsBridge && !current.IsBridge && (previous.OverpassAxis != current.OverpassAxis ||
                     previous.AvenueOverpassStep != current.AvenueOverpassStep);
             if (previous.AvenueOverpassStep != current.AvenueOverpassStep) Roads.InvalidateAvenuePairing();
-            if (previous.Type == CellType.Road && !keepsLowerRoad)
+            if (previous.Type == CellType.Road && !keepsLowerRoad && !preserveRoadEdits)
             {
                 DropRoadEdit(index);
                 if (_signalSplits.Count != 0 && _lightAnchors.TryGetValue(index, out int anchor))
@@ -735,11 +737,12 @@ namespace XCity
                 Population += residentDifference;
                 CityCell previous = cell;
                 cell = entry.Cell;
-                TrackCell(entry.X, entry.Z, entry.Cell.Type, previous);
+                TrackCell(entry.X, entry.Z, entry.Cell.Type, previous, preserveRoadEdits: step.RoadTypeUpgrade);
                 sidewalkUndo |= entry.Cell.Type == CellType.Sidewalk || previous.Type == CellType.Sidewalk;
             }
 
             Money += step.Spent;
+            if (step.RoadTypeUpgrade) RoadUpgradeVersion++;
             RestoreRemovedFarmStock(step.FarmStock);
             RestoreDroppedSegments(step.Segments);
             if (step.HighwaysRemoved != null)

@@ -3,6 +3,8 @@ using System.Collections.Generic;
 
 namespace XCity
 {
+    internal enum RoadUpgradeIssue { None, Changed, Unsupported, Unchanged, Funds }
+
     internal enum RoadEditStatus { Ready, Mixed, Unsupported, DifferentSignals, Changed }
 
     internal readonly struct RoadEditOptionState : IEquatable<RoadEditOptionState>
@@ -70,6 +72,11 @@ namespace XCity
             _offRoad = false;
         }
 
+        internal void RefreshTargets(CitySimulation city)
+        {
+            for (int i = 0; i < _targets.Count; i++) _targets[i] = new RoadEditTarget(city, _targets[i].Index);
+        }
+
         internal void Visit(CitySimulation city, int index)
         {
             if ((uint)index >= Size * Size || city.GetCell(index / Size, index % Size).Type != CellType.Road)
@@ -129,12 +136,60 @@ namespace XCity
     public sealed partial class CitySimulation
     {
         internal const int SignalRoadEdit = 0;
+        internal int RoadUpgradeVersion { get; private set; }
 
         internal bool RoadEditTargetsCurrent(IReadOnlyList<RoadEditTarget> targets)
         {
             if (targets.Count == 0) return false;
             for (int i = 0; i < targets.Count; i++)
                 if (!targets[i].IsCurrent(this)) return false;
+            return true;
+        }
+
+        internal RoadUpgradeIssue QuoteRoadUpgrade(IReadOnlyList<RoadEditTarget> targets, RoadType target, out int cost)
+        {
+            cost = 0;
+            if (!RoadEditTargetsCurrent(targets)) return RoadUpgradeIssue.Changed;
+            if (target is not (RoadType.Street or RoadType.Boulevard)) return RoadUpgradeIssue.Unsupported;
+            bool changes = false;
+            var counted = targets.Count > 1 ? new HashSet<int>() : null;
+            foreach (RoadEditTarget entry in targets)
+            {
+                if (counted != null && !counted.Add(entry.Index)) continue;
+                int x = entry.Index / GridSize, z = entry.Index % GridSize;
+                CityCell cell = _cells[x, z];
+                if (cell.RoadType is not (RoadType.Street or RoadType.Boulevard) || cell.IsBridge ||
+                    cell.OverpassAxis != RoadConnections.None || cell.AvenueOverpassStep != 0 ||
+                    SegmentAt(x, z) != 0 || DiamondAt(x, z) != null || PresetRampAt(x, z) != null)
+                    return RoadUpgradeIssue.Unsupported;
+                if (cell.RoadType == target) continue;
+                changes = true;
+                cost += RoadCatalog.UpgradeCost(cell.RoadType, target);
+            }
+
+            if (!changes) return RoadUpgradeIssue.Unchanged;
+            return IsBankrupt || Money < cost ? RoadUpgradeIssue.Funds : RoadUpgradeIssue.None;
+        }
+
+        internal bool TryApplyRoadUpgrade(IReadOnlyList<RoadEditTarget> targets, RoadType target, int expectedCost)
+        {
+            if (QuoteRoadUpgrade(targets, target, out int cost) != RoadUpgradeIssue.None || cost != expectedCost) return false;
+            var changed = new List<(int X, int Z, CityCell Cell)>(targets.Count);
+            foreach (RoadEditTarget entry in targets)
+            {
+                int x = entry.Index / GridSize, z = entry.Index % GridSize;
+                ref CityCell cell = ref _cells[x, z];
+                if (cell.RoadType == target) continue;
+                changed.Add((x, z, cell));
+                cell.RoadType = target;
+            }
+            foreach (var (x, z, previous) in changed)
+                TrackCell(x, z, CellType.Road, previous, preserveRoadEdits: true);
+            Money -= cost;
+            PushUndo(changed, cost);
+            _undoSteps[_undoSteps.Count - 1].RoadTypeUpgrade = true;
+            RoadUpgradeVersion++;
+            foreach (var (x, z, _) in changed) CellChanged?.Invoke(x, z);
             return true;
         }
 

@@ -5,7 +5,7 @@ namespace XCity
 {
     public partial class XCityBootstrap
     {
-        private enum PendingBuild { None, Stroke, Curve, Bridge, Building, Yard, Signal, Ramp, Diamond, Terrain }
+        private enum PendingBuild { None, Stroke, Curve, Bridge, Building, Yard, Signal, Ramp, Diamond, Terrain, RoadUpgrade }
 
         private PendingBuild _pendingBuild;
         private Vector2Int _pendingBuildCell;
@@ -161,6 +161,12 @@ namespace XCity
                     cost = CitySimulation.DiamondCost;
                     message = valid ? null : UiText.DiamondError(_diamondQuote);
                     break;
+                case PendingBuild.RoadUpgrade:
+                    RoadUpgradeIssue upgrade = _city.QuoteRoadUpgrade(_roadEditSelection.Targets, _roadUpgradeType, out cost);
+                    valid = upgrade == RoadUpgradeIssue.None;
+                    message = valid ? UiText.RoadUpgradeSummary(_roadUpgradeType, _roadEditSelection.Targets.Count) :
+                        UiText.RoadUpgradeMessage(upgrade);
+                    break;
                 case PendingBuild.Terrain:
                     RequoteTerrainSelection();
                     ShowTerrainGhost();
@@ -173,7 +179,7 @@ namespace XCity
                     return false;
             }
             _confirmBuild.interactable = valid && !_buildViewOnly && !_city.IsBankrupt;
-            _confirmBuildText.text = _pendingBuild is PendingBuild.Signal or PendingBuild.Terrain ? UiText.UiKitApply : UiText.UnifiedRampBuild;
+            _confirmBuildText.text = _pendingBuild is PendingBuild.Signal or PendingBuild.Terrain or PendingBuild.RoadUpgrade ? UiText.UiKitApply : UiText.UnifiedRampBuild;
             _adjustBuild.gameObject.SetActive(rotate);
             _adjustBuildText.text = _placementFacings == 15 ? UiText.BuildTurn : UiText.BuildFront;
             _presentedBuildCost = cost;
@@ -239,6 +245,7 @@ namespace XCity
             {
                 PendingBuild.Stroke => ApplyBuildStroke(),
                 PendingBuild.Curve => ApplyReviewedCurve(out nextAnchor),
+                PendingBuild.RoadUpgrade => ApplyReviewedRoadUpgrade(_presentedBuildCost),
                 PendingBuild.Bridge => ApplyReviewedBridge(),
                 PendingBuild.Building => _city.TryPlaceManualBuilding(cell.x, cell.y, StrokeType, _activeBuildingModel,
                     _quotedTurns, _activeTool == BuildTool.RailFreightStation, _activeBuildingStyle),
@@ -266,7 +273,7 @@ namespace XCity
             if (!success) return;
             _cityDirty = true;
             if (kind is PendingBuild.Bridge or PendingBuild.Ramp or PendingBuild.Diamond) _audio?.PlayBridge();
-            else if (kind == PendingBuild.Building) _audio?.PlayBuild();
+            else if (kind is PendingBuild.Building or PendingBuild.RoadUpgrade) _audio?.PlayBuild();
             CancelGesture();
             if (nextAnchor.HasValue) SetRoadAnchor(nextAnchor.Value);
             else ClearRoadAnchor();

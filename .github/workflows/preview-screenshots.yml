@@ -153,6 +153,7 @@ jobs:
           done
           grep -Eq 'XCITY_DEMO_CITY population=10[0-9]{3} sandbox=True' preview/demo-city-player.log
           compgen -G "preview/*-diamond-interchange.png" > /dev/null
+          grep -q 'XCITY_ROAD_UPGRADE quote=ok applied=ok markings=retained undo=ok' preview/player.log
           grep -q XCITY_DIAMOND_PREVIEW preview/player.log
           compgen -G "preview/*-preset-ground-ramp.png" > /dev/null
           compgen -G "preview/*-preset-elevated-ramp.png" > /dev/null
