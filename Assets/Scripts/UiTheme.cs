@@ -12,6 +12,7 @@ namespace XCity
         public static readonly Color Inset = new Color32(17, 27, 40, 255);
         internal static readonly Color HudInset = new Color32(34, 45, 57, 255);
         internal static readonly Color MenuScrim = new Color32(11, 17, 27, 14);
+        internal static readonly Color IntroBackdrop = new Color32(13, 21, 32, 255);
         internal static readonly Color HudAccentText = new Color32(156, 201, 220, 255);
         internal static readonly Color AlertText = new Color32(255, 174, 151, 255);
         internal const float HudPanelRadius = 14f;
