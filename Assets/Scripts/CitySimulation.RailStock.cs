@@ -67,8 +67,16 @@ namespace XCity
             if (extra)
             {
                 path = route.SecondPath;
-                if (path == null && !TryPlanRailPath(route.Stations, out path, route.Path))
-                    return new RailTrainQuote(RailPurchaseIssue.SecondTrack);
+                if (path == null)
+                {
+                    if (route.SecondQuoteVersion != _railRouteVersion)
+                    {
+                        TryPlanRailPath(route.Stations, out route.SecondQuote, route.Path);
+                        route.SecondQuoteVersion = _railRouteVersion;
+                    }
+                    path = route.SecondQuote;
+                    if (path == null) return new RailTrainQuote(RailPurchaseIssue.SecondTrack);
+                }
             }
             if (wagons < 1 || wagons > RailWagonLimit(engine))
                 return new RailTrainQuote(RailPurchaseIssue.Wagons);

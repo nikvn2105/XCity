@@ -31,7 +31,8 @@ namespace XCity
         internal readonly int Id;
         internal readonly bool Freight;
         internal readonly IReadOnlyList<int> Stations;
-        internal RailPath Path, SecondPath;
+        internal RailPath Path, SecondPath, SecondQuote;
+        internal int SecondQuoteVersion = -1;
         internal RailEngine Engine, SecondEngine;
         internal byte Wagons, SecondWagons;
         internal bool Active => Path != null && Engine != RailEngine.None;

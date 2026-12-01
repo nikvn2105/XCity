@@ -339,6 +339,9 @@ namespace XCity
                     !item.portPickedUp && (item.phase != RailShipmentPhase.TruckToOrigin || !HasPortYards(item.factory)))) return false;
                 _railShipments.Add(item.Copy());
             }
+            foreach (var route in _railRoutes)
+                if (route.HasSecond && RailTrainLoad(route.Id, 1) > RailTrainCapacity(route.SecondEngine, route.SecondWagons, true))
+                    return false;
             foreach (int port in _portYards.Keys)
                 if (ReservedPortRailImports(port) > _portStocks.GetValueOrDefault(port).imports) return false;
             foreach (var pair in _railYards)
