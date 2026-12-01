@@ -16,7 +16,7 @@ namespace XCity
             internal readonly RailRoute Route;
             internal readonly Transform[] Containers;
             internal readonly RailEngine Engine;
-            internal readonly byte Wagons;
+            internal readonly byte Wagons, Slot;
             internal readonly bool ThroughStart, ThroughEnd;
             internal float FirstSample;
             internal float[] Distances;
@@ -29,20 +29,27 @@ namespace XCity
             internal int VisibleLoad = -1;
             internal int NextStop = 1, Direction = 1;
 
-            internal Consist(RailRoute route, GameObject root, bool managed, bool throughStart, bool throughEnd)
+            internal Consist(RailRoute route, byte slot, GameObject root, bool managed, bool throughStart, bool throughEnd)
             {
                 Route = route;
-                Path = route.Path;
+                Slot = slot;
+                Path = slot == 0 ? route.Path : route.SecondPath;
                 Freight = route.Freight;
                 Root = root;
-                Engine = route.Engine;
-                Wagons = route.Wagons;
+                Engine = slot == 0 ? route.Engine : route.SecondEngine;
+                Wagons = slot == 0 ? route.Wagons : route.SecondWagons;
                 ThroughStart = throughStart;
                 ThroughEnd = throughEnd;
                 int count = Engine == RailEngine.Legacy ? route.Freight ? 5 : 4 : Wagons + 1;
                 Cars = new Transform[count];
-                Containers = managed ? new Transform[route.Capacity] : null;
-                Position = Path.StopPositions[0];
+                Containers = managed ? new Transform[CitySimulation.RailTrainCapacity(Engine, Wagons, Freight)] : null;
+                if (slot != 0)
+                {
+                    CurrentStop = Path.StopPositions.Length - 1;
+                    NextStop = CurrentStop - 1;
+                    Direction = -1;
+                }
+                Position = Path.StopPositions[CurrentStop];
                 Dwell = 1f;
             }
         }
@@ -52,7 +59,7 @@ namespace XCity
         private readonly Material _material;
         private readonly Transform _parent;
         private readonly List<Consist> _trains = new List<Consist>();
-        private readonly Dictionary<int, Consist> _existing = new Dictionary<int, Consist>();
+        private readonly Dictionary<(int Route, byte Slot), Consist> _existing = new Dictionary<(int, byte), Consist>();
         private readonly Mesh[] _models = new Mesh[11];
         private readonly Mesh[] _containerModels = new Mesh[4];
         private readonly RailCargoTrucks _cargoTrucks;
@@ -73,6 +80,17 @@ namespace XCity
         internal bool TryPreviewForklift(int station, bool loading, out Vector3 position) =>
             _forklifts.TryCarrying(station, loading, out position);
 
+        internal bool TryPreviewRailPair(int route, out Vector3 center)
+        {
+            center = default;
+            if (!_existing.TryGetValue((route, 0), out var first) ||
+                !_existing.TryGetValue((route, 1), out var second) || first.AtStop || second.AtStop) return false;
+            Vector3 a = first.Cars[0].position, b = second.Cars[0].position;
+            if ((a - b).sqrMagnitude > 64f) return false;
+            center = (a + b) * .5f;
+            return true;
+        }
+
         internal void Update(float dt)
         {
             if (_version != _city.RailRouteVersion) Sync();
@@ -87,7 +105,7 @@ namespace XCity
                     if (train.Dwell > 0f) continue;
                     if (train.Containers != null)
                     {
-                        bool done = _forklifts.Service(train.Route, train.CurrentStop, train.Direction,
+                        bool done = _forklifts.Service(train.Route, train.Slot, train.CurrentStop, train.Direction,
                             train.Containers, dt, out bool carried, out bool placed);
                         if (placed || carried != train.WagonContainerCarried) RefreshLoad(train, carried);
                         if (!done) continue;
@@ -135,29 +153,12 @@ namespace XCity
             _trains.Clear();
             foreach (var route in routes)
             {
-                _existing.TryGetValue(route.Id, out var old);
-                if (old != null) _existing.Remove(route.Id);
-                if (!route.Active)
-                {
-                    if (old != null) Retire(old);
-                    continue;
-                }
-                if (old != null && (old.Path != route.Path || old.Engine != route.Engine || old.Wagons != route.Wagons))
-                {
-                    Retire(old);
-                    old = null;
-                }
-                var train = old ?? Create(route);
-                train.Crossings.Clear();
-                for (int i = 0; i <= train.Path.Length; i++)
-                    if (_city.IsSharedRailCrossing(train.Path.Cells[i])) train.Crossings.Add(i);
-                _trains.Add(train);
+                if (route.Active) SyncTrain(route, 0, route.Path, route.Engine, route.Wagons);
+                if (route.SecondActive) SyncTrain(route, 1, route.SecondPath, route.SecondEngine, route.SecondWagons);
             }
             foreach (var orphan in _existing.Values) Retire(orphan);
             _existing.Clear();
-            int active = 0;
-            foreach (var route in routes)
-                if (route.Active) _existing.Add(route.Id, _trains[active++]);
+            foreach (var train in _trains) _existing.Add((train.Route.Id, train.Slot), train);
             _crossingTrain = null;
             foreach (var train in _trains)
             {
@@ -166,7 +167,7 @@ namespace XCity
                 else
                 {
                     // An edit can create a new intersection beneath a train. Restart that service at its terminal.
-                    _forklifts.Cancel(train.Route.Id, train.Route.Stations[train.CurrentStop]);
+                    _forklifts.Cancel(train.Route.Id, train.Slot, train.Route.Stations[train.CurrentStop]);
                     if (train.Containers != null) RefreshLoad(train);
                     train.AtStop = true;
                     train.Position = train.Path.StopPositions[0];
@@ -179,23 +180,42 @@ namespace XCity
             }
         }
 
+        private void SyncTrain(RailRoute route, byte slot, RailPath path, RailEngine engine, byte wagons)
+        {
+            var key = (route.Id, slot);
+            if (_existing.TryGetValue(key, out var old))
+            {
+                _existing.Remove(key);
+                if (old.Path != path || old.Engine != engine || old.Wagons != wagons)
+                {
+                    Retire(old);
+                    old = null;
+                }
+            }
+            var train = old ?? Create(route, slot);
+            train.Crossings.Clear();
+            for (int i = 0; i <= path.Length; i++)
+                if (_city.IsSharedRailCrossing(path.Cells[i])) train.Crossings.Add(i);
+            _trains.Add(train);
+        }
+
         private void Retire(Consist train)
         {
-            _forklifts.Cancel(train.Route.Id, train.Route.Stations[train.CurrentStop]);
+            _forklifts.Cancel(train.Route.Id, train.Slot, train.Route.Stations[train.CurrentStop]);
             train.Root.SetActive(false);
             UnityEngine.Object.Destroy(train.Root);
         }
 
-        private Consist Create(RailRoute route)
+        private Consist Create(RailRoute route, byte slot)
         {
             var root = new GameObject(route.Freight ? "Freight train" : "Passenger train");
             root.transform.SetParent(_parent, false);
-            var train = new Consist(route, root, _city.UsesManagedRailFreight(route),
+            var train = new Consist(route, slot, root, _city.UsesManagedRailFreight(route),
                 IsThroughStation(route.Stations[0]), IsThroughStation(route.Stations[route.Stations.Count - 1]));
             BuildDistanceTable(train);
             for (int i = 0; i < train.Cars.Length; i++)
             {
-                int engine = (int)route.Engine - (int)RailEngine.Light;
+                int engine = (int)train.Engine - (int)RailEngine.Light;
                 int model = i == 0 && engine >= 0 ? 5 + engine :
                     route.Freight ? (i == 0 ? 2 : train.Containers == null ? 3 : 4) :
                     engine >= 0 ? 8 + engine : (i == 0 || i == train.Cars.Length - 1 ? 0 : 1);
@@ -227,7 +247,7 @@ namespace XCity
         private void RefreshLoad(Consist train, bool carried = false)
         {
             train.WagonContainerCarried = carried;
-            int count = _city.RailTrainLoad(train.Route.Id) - (carried ? 1 : 0);
+            int count = _city.RailTrainLoad(train.Route.Id, train.Slot) - (carried ? 1 : 0);
             if (count == train.VisibleLoad) return;
             train.VisibleLoad = count;
             for (int i = 0; i < train.Containers.Length; i++)

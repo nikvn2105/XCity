@@ -352,8 +352,9 @@ namespace XCity
             string use = route.Freight ? UiText.RailCargoCount(count, route.Capacity) :
                 UiText.BusRoutePassengers(count, route.Capacity);
             return title + "\n" + UiText.RailLength(route.Path.Length) + "\n" +
-                (route.Engine == RailEngine.Legacy ? "" : $"{UiText.RailEngineName(route.Engine)} · {route.Wagons} toa\n") + use + "\n" +
-                UiText.BusRouteBudget(route.Freight ? 0 : count * CitySimulation.RailFare, CitySimulation.RailOperations(route));
+                (route.Engine == RailEngine.Legacy ? "" : $"{UiText.RailEngineName(route.Engine)} · {route.Wagons} toa\n") +
+                (route.HasSecond ? UiText.RailSecondConsist(route.SecondEngine, route.SecondWagons, route.SecondActive) + "\n" : "") +
+                use + "\n" + UiText.BusRouteBudget(route.Freight ? 0 : count * CitySimulation.RailFare, CitySimulation.RailOperations(route));
         }
     }
 }

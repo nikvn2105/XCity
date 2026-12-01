@@ -908,11 +908,20 @@ namespace XCity
             RailEngine.Heavy => "Đầu máy Hạng nặng",
             _ => "Đầu máy cũ"
         };
+        internal static string RailConsistLabel(bool second, RailEngine engine) =>
+            $"Đoàn {(second ? 2 : 1)} · {(engine == RailEngine.None ? "Chưa mua" : RailEngineName(engine))}";
+        internal static string RailBuyAction(bool second, RailEngine engine) =>
+            engine != RailEngine.None ? "Thay đoàn" : second ? "Mua thêm đoàn" : RailBuy;
+        internal static string RailSecondConsist(RailEngine engine, int wagons, bool active) =>
+            $"Đoàn 2 · {RailEngineName(engine)} · {wagons} toa" +
+            (active ? "" : " · Chờ nối lại ray riêng");
         internal static string RailBuyStatus(RailPurchaseIssue issue) => issue switch
         {
             RailPurchaseIssue.Platform => "Đoàn tàu dài hơn sân ga ngắn nhất.",
             RailPurchaseIssue.CargoOnTrain => "Chờ tàu dỡ hết hàng trước khi thay đoàn.",
             RailPurchaseIssue.Funds => "Thiếu ngân sách.",
+            RailPurchaseIssue.SecondTrack => "Đoàn 2 cần một đường ray riêng nối qua tất cả các ga của tuyến.",
+            RailPurchaseIssue.FirstTrain => "Mua đoàn 1 trước khi thêm đoàn 2.",
             RailPurchaseIssue.Wagons => "Số toa vượt giới hạn đầu máy.",
             _ => ""
         };

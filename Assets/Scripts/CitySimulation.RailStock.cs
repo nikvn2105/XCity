@@ -4,7 +4,7 @@ namespace XCity
 {
     internal enum RailEngine : byte { None, Legacy, Light, Standard, Heavy }
 
-    internal enum RailPurchaseIssue { Ready, Route, Wagons, Platform, CargoOnTrain, Funds }
+    internal enum RailPurchaseIssue { Ready, Route, Wagons, Platform, CargoOnTrain, Funds, SecondTrack, FirstTrain }
 
     internal readonly struct RailTrainQuote
     {
@@ -27,6 +27,7 @@ namespace XCity
     public sealed partial class CitySimulation
     {
         private const int RailStockSchemaVersion = 45;
+        private const int RailSecondConsistSchemaVersion = RailForkliftSchemaVersion + 1;
         internal const float RailCarSpacing = 1.16f;
         internal const int CargoPerRailWagon = 3;
 
@@ -55,12 +56,20 @@ namespace XCity
             (engine == RailEngine.Light ? 950 : engine == RailEngine.Standard ? 1650 : 2700) +
             wagons * (freight ? 245 : 315);
 
-        internal RailTrainQuote QuoteRailTrain(int station, int routeId, RailEngine engine, int wagons)
+        internal RailTrainQuote QuoteRailTrain(int station, int routeId, RailEngine engine, int wagons, bool extra = false)
         {
             RefreshRailRoutes();
             var route = _railRoutes.Find(candidate => candidate.Id == routeId);
             if (route?.Path == null || !IsRailStation(station) || !RailRouteStopsAt(route, station))
                 return new RailTrainQuote(RailPurchaseIssue.Route);
+            if (extra && route.Engine == RailEngine.None) return new RailTrainQuote(RailPurchaseIssue.FirstTrain);
+            RailPath path = route.Path;
+            if (extra)
+            {
+                path = route.SecondPath;
+                if (path == null && !TryPlanRailPath(route.Stations, out path, route.Path))
+                    return new RailTrainQuote(RailPurchaseIssue.SecondTrack);
+            }
             if (wagons < 1 || wagons > RailWagonLimit(engine))
                 return new RailTrainQuote(RailPurchaseIssue.Wagons);
 
@@ -73,39 +82,50 @@ namespace XCity
             }
             int cost = RailTrainCost(engine, wagons, route.Freight);
             int capacity = RailTrainCapacity(engine, wagons, route.Freight);
-            int operation = RailTrainOperations(engine, wagons, route.Freight, route.Path.Length);
+            int operation = RailTrainOperations(engine, wagons, route.Freight, path.Length);
             RailPurchaseIssue issue = length > platform ? RailPurchaseIssue.Platform :
-                RailTrainLoad(route.Id) != 0 ? RailPurchaseIssue.CargoOnTrain :
+                RailTrainLoad(route.Id, extra ? (byte)1 : (byte)0) != 0 ? RailPurchaseIssue.CargoOnTrain :
                 IsBankrupt || Money < cost ? RailPurchaseIssue.Funds : RailPurchaseIssue.Ready;
             return new RailTrainQuote(issue, cost, operation, capacity, length, platform);
         }
 
-        internal bool TryBuyRailTrain(int station, int routeId, RailEngine engine, int wagons)
+        internal bool TryBuyRailTrain(int station, int routeId, RailEngine engine, int wagons, bool extra = false)
         {
-            var quote = QuoteRailTrain(station, routeId, engine, wagons);
+            var quote = QuoteRailTrain(station, routeId, engine, wagons, extra);
             if (quote.Issue != RailPurchaseIssue.Ready) return false;
             var route = _railRoutes.Find(candidate => candidate.Id == routeId);
             if (_undoSteps.Count == MaxUndoSteps) _undoSteps.RemoveAt(0);
             _undoSteps.Add(new UndoStep
             {
-                RailPurchase = route, PriorRailEngine = route.Engine, PriorRailWagons = route.Wagons, Spent = quote.Price
+                RailPurchase = route, ExtraRailPurchase = extra, Spent = quote.Price,
+                PriorRailEngine = extra ? route.SecondEngine : route.Engine,
+                PriorRailWagons = extra ? route.SecondWagons : route.Wagons
             });
             Money -= quote.Price;
-            SetRailTrain(route, engine, (byte)wagons);
+            SetRailTrain(route, engine, (byte)wagons, extra);
             return true;
         }
 
         private bool UndoRailTrain(UndoStep step)
         {
-            SetRailTrain(step.RailPurchase, step.PriorRailEngine, step.PriorRailWagons);
+            SetRailTrain(step.RailPurchase, step.PriorRailEngine, step.PriorRailWagons, step.ExtraRailPurchase);
             Money += step.Spent;
             return true;
         }
 
-        private void SetRailTrain(RailRoute route, RailEngine engine, byte wagons)
+        private void SetRailTrain(RailRoute route, RailEngine engine, byte wagons, bool extra)
         {
-            route.Engine = engine;
-            route.Wagons = wagons;
+            if (extra)
+            {
+                route.SecondEngine = engine;
+                route.SecondWagons = wagons;
+                _railDirty = true;
+            }
+            else
+            {
+                route.Engine = engine;
+                route.Wagons = wagons;
+            }
             _railRouteVersion++;
             InvalidateTraffic();
         }

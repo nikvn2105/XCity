@@ -21,6 +21,7 @@ namespace XCity
             internal Vector3 Pickup, Drop, PickupFacing, DropFacing;
             internal float ApproachDistance, CarryDistance;
             internal int Route, Park;
+            internal byte Consist;
 
             internal Worker(Transform body, Transform forks, Transform container, Mesh yard, GameObject stock)
             {
@@ -95,7 +96,7 @@ namespace XCity
 
         // Called only for stopped freight trains. A second train waits if the station
         // is already using its one forklift.
-        internal bool Service(RailRoute route, int stop, int direction, Transform[] containers, float dt,
+        internal bool Service(RailRoute route, byte consist, int stop, int direction, Transform[] containers, float dt,
             out bool hideWagonContainer, out bool placed)
         {
             hideWagonContainer = false;
@@ -103,11 +104,11 @@ namespace XCity
             int station = route.Stations[stop];
             if (!_workers.TryGetValue(station, out var worker)) return true;
             var transfer = worker.Transfer;
-            if (transfer.Active && worker.Route != route.Id) return false;
+            if (transfer.Active && (worker.Route != route.Id || worker.Consist != consist)) return false;
             if (!transfer.Active)
             {
-                if (!_city.TryPlanRailForklift(route, stop, direction, containers.Length, out var job)) return true;
-                int load = _city.RailTrainLoad(route.Id);
+                if (!_city.TryPlanRailForklift(route, stop, direction, containers.Length, out var job, consist)) return true;
+                int load = _city.RailTrainLoad(route.Id, consist);
                 int index = job.Loading ? load : load - 1;
                 if ((uint)index >= containers.Length || !Start(worker, job, route.Id, containers[index]))
                     return true;
@@ -131,9 +132,9 @@ namespace XCity
             return false;
         }
 
-        internal void Cancel(int route, int station)
+        internal void Cancel(int route, byte consist, int station)
         {
-            if (!_workers.TryGetValue(station, out var worker) || worker.Route != route) return;
+            if (!_workers.TryGetValue(station, out var worker) || worker.Route != route || worker.Consist != consist) return;
             Stop(worker);
             Mark(station);
         }
@@ -167,6 +168,7 @@ namespace XCity
                     out worker.CarryDistance)) return false;
             worker.Job = job;
             worker.Route = route;
+            worker.Consist = job.Consist;
             worker.Pickup = pickup;
             worker.Drop = drop;
             worker.PickupFacing = job.Loading ? yardFacing : trainFacing;

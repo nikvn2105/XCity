@@ -10,6 +10,7 @@ namespace XCity
     {
         public int route, factory, shop, origin, destination, firstRoad, lastRoad;
         public RailShipmentPhase phase;
+        public byte consist;
         public bool portOrigin, portPickedUp;
 
         internal RailShipment Copy() => (RailShipment)MemberwiseClone();
@@ -269,11 +270,11 @@ namespace XCity
             return true;
         }
 
-        internal int RailTrainLoad(int route)
+        internal int RailTrainLoad(int route, byte consist = 0)
         {
             int count = 0;
             foreach (var item in _railShipments)
-                if (item.route == route && item.phase == RailShipmentPhase.OnTrain) count++;
+                if (item.route == route && item.consist == consist && item.phase == RailShipmentPhase.OnTrain) count++;
             return count;
         }
 
@@ -331,6 +332,9 @@ namespace XCity
                     (uint)item.factory >= GridSize * GridSize || (uint)item.shop >= GridSize * GridSize ||
                     !_railRoutes.Exists(r => r.Id == item.route && r.Freight && ContainsStation(r, item.origin) &&
                         ContainsStation(r, item.destination))) return false;
+                if (item.consist != 0 && (snapshot.schemaVersion < RailSecondConsistSchemaVersion || item.consist != 1 ||
+                    item.phase != RailShipmentPhase.OnTrain || !_railRoutes.Exists(r => r.Id == item.route && r.HasSecond)))
+                    return false;
                 if (item.portPickedUp && !item.portOrigin || item.portOrigin && (snapshot.schemaVersion < PortYardSchemaVersion ||
                     !item.portPickedUp && (item.phase != RailShipmentPhase.TruckToOrigin || !HasPortYards(item.factory)))) return false;
                 _railShipments.Add(item.Copy());
