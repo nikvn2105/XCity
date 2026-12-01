@@ -317,7 +317,7 @@ namespace XCity
                 : kind == FollowKind.Vessel && _watercraft != null ? _watercraft.VesselIdAt(index) : index;
             _vehicles?.SetFollowedVehicle(FollowingRoadVehicle ? _followIndex : 0);
             _inspectedCell = null;
-            if (_activeTool != BuildTool.Pan) SelectTool(BuildTool.Pan);
+            if (!ViewingMap) SelectTool(BuildTool.Pan);
             _camDistance = Mathf.Min(_camDistance, 26f);
             UpdateFollowFocusLabel();
             _audio?.PlayBuild();

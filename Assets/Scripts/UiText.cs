@@ -469,9 +469,9 @@ namespace XCity
         public static string QuestStep(int step, int total) => $"NHIỆM VỤ {step}/{total}";
         public static string QuestDone(string title) => $"Hoàn thành: {title}";
         public const string TutorialDone = "Xong hướng dẫn cơ bản! Chúc bạn xây thành phố vui vẻ.";
-        public const string FirstRoadHint = "Có 4 loại đường. Chọn Thẳng/Cong, vẽ cong bằng ba chạm.";
+        public const string FirstRoadHint = "Trong Giao thông → Đường bộ, chọn Thẳng/Cong. Vẽ cong bằng ba chạm.";
         public const string FirstTerrainHint = "Nâng, hạ, san: $50/ô/tầng.\nKhông sửa ô có nhà hoặc sát nước.";
-        public const string FirstTrafficHint = "Kẹt xe? Mở lớp phủ Giao thông.\nNâng cấp lên Đại lộ hoặc làm đường song song.";
+        public const string FirstTrafficHint = "Kẹt xe? Mở Lớp phủ → Giao thông.\nNâng cấp lên Đại lộ hoặc làm đường song song.";
         public const string FirstDirtyPumpHint = "Nước bẩn. Hãy đặt trạm bơm ở thượng nguồn.";
         public static readonly string[] QuestTitles =
         {
@@ -483,11 +483,11 @@ namespace XCity
         };
         public static readonly string[] QuestBodies =
         {
-            "Chọn Đường, chạm điểm đầu rồi điểm cuối (hoặc kéo) để vẽ.",
-            "Chọn Tiện ích, đặt sát đường. Điện tự truyền theo đường.",
-            "Chọn Nhà ở, chạm hoặc kéo dọc hai bên đường.",
-            "Chọn Thương mại (hoặc Công nghiệp) để người dân có việc làm.",
-            "Mở mục Tiện ích, chọn Trạm bơm rồi đặt sát bờ nước."
+            "Mở Giao thông → Đường bộ, chọn đường rồi chạm hai điểm hoặc kéo để vẽ.",
+            "Mở Tiện ích → Điện, chọn nhà máy và đặt sát đường.",
+            "Mở Khu xây dựng → Nhà ở, chọn công cụ rồi tô dọc hai bên đường.",
+            "Mở Khu xây dựng → Thương mại hoặc Công nghiệp để tạo việc làm.",
+            "Mở Tiện ích → Nước sạch, chọn trạm bơm và đặt sát bờ nước."
         };
 
         // Road tool.
@@ -732,6 +732,18 @@ namespace XCity
 
         // Build bar.
         public const string View = "Xem";
+        internal const string BuildView = "Xem / Di chuyển";
+        internal const string BuildResume = "Quay lại xây";
+        internal const string BuildViewHint = "Kéo để di chuyển. Bấm Quay lại xây để tiếp tục.";
+        internal const string BuildOverlays = "Lớp phủ";
+        internal const string BuildRail = "Đường sắt";
+        internal const string BuildMetro = "Metro";
+        internal const string BuildingZones = "Khu xây dựng";
+        internal const string BuildCleanWater = "Nước sạch";
+        internal const string BuildWastewater = "Nước thải";
+        internal const string BuildHealth = "Y tế";
+        internal const string BuildPolice = "Công an";
+        internal const string BuildFire = "Cứu hỏa";
         public const string Road = "Đường";
         public const string Bridge = "Cầu";
         public const string Residential = "Nhà ở";

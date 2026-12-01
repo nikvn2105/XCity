@@ -539,7 +539,7 @@ namespace XCity
             else if (Input.GetMouseButton(0)) ContinueGesture(Input.mousePosition);
 
             float scroll = Input.mouseScrollDelta.y;
-            if (!_driverView && Mathf.Abs(scroll) > 0.01f)
+            if (!_driverView && Mathf.Abs(scroll) > 0.01f && !IsPointerOverUI(Input.mousePosition))
             {
                 float step = Mathf.Max(3f, _camDistance * 0.12f);
                 _camDistance = Mathf.Clamp(_camDistance - scroll * step, MinCamDistance, MaxCamDistance);
@@ -576,7 +576,6 @@ namespace XCity
 
             if (activeCount >= 2)
             {
-                CancelGesture(preserveFreeRamp: true);
                 _waitForTouchRelease = true;
                 bool continuing = first.fingerId == _pinchFirstId && second.fingerId == _pinchSecondId;
                 if (!continuing && (IsPointerOverUI(first.position) || IsPointerOverUI(second.position)))
@@ -586,6 +585,7 @@ namespace XCity
                     return;
                 }
 
+                CancelGesture(preserveFreeRamp: true);
                 if (continuing)
                     ContinueTwoFingerGesture(first, second);
                 else
@@ -601,22 +601,23 @@ namespace XCity
 
             if (activeCount == 0)
             {
-                if (hasSingleEnded && !_waitForTouchRelease)
+                if (hasSingleEnded && _isDragging && !_waitForTouchRelease)
                 {
                     if (singleEndedOrCanceled.phase == TouchPhase.Canceled) CancelGesture(preserveFreeRamp: true);
                     else EndGesture(singleEndedOrCanceled.position);
                 }
-                else
+                else if (_isDragging)
                 {
                     CancelGesture(preserveFreeRamp: true);
                 }
                 _waitForTouchRelease = false;
+                _activeFingerId = -1;
                 return;
             }
 
             if (_waitForTouchRelease)
             {
-                if (IsFerryRouteTool || IsRailRouteTool || _activeTool is BuildTool.Pan or BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.TrafficLight or BuildTool.RoadEdit)
+                if (_buildViewOnly || IsFerryRouteTool || IsRailRouteTool || _activeTool is BuildTool.Pan or BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.TrafficLight or BuildTool.RoadEdit)
                 {
                     // Seamless handoff from two-finger pan+zoom down to one-finger pan without jumping.
                     _waitForTouchRelease = false;
@@ -632,8 +633,8 @@ namespace XCity
 
             if (first.phase == TouchPhase.Began)
             {
-                _activeFingerId = first.fingerId;
                 BeginGesture(first.position);
+                _activeFingerId = _isDragging ? first.fingerId : -1;
             }
             else if (first.fingerId == _activeFingerId && first.phase == TouchPhase.Moved)
             {
@@ -652,14 +653,15 @@ namespace XCity
         private void BeginGesture(Vector2 position)
         {
             if (IsPointerOverUI(position)) return;
-            if (_terrainPending) EndTerrainSelection(); // a new drag starts a new selection
+            if (!_buildViewOnly && _terrainPending) EndTerrainSelection(); // a new drag starts a new selection
             StopCameraInertia(); // a new touch catches the gliding camera
             CloseBuildPicker();
-            CancelContainerYardChoice();
             _isDragging = true;
             _gestureStart = position;
             _panMoved = false;
             _lastPointerPos = position;
+            if (_buildViewOnly) return;
+            CancelContainerYardChoice();
             if (_farmOwner.HasValue)
             {
                 _farmStart = _farmEnd = TryGetCell(position, out var field, allowWater: true) ? field : (Vector2Int?)null;
@@ -697,6 +699,12 @@ namespace XCity
         private void ContinueGesture(Vector2 position)
         {
             if (!_isDragging) return;
+            if (_buildViewOnly)
+            {
+                if (!IsPointerOverUI(position)) PanMapGesture(position);
+                _lastPointerPos = position;
+                return;
+            }
             if (IsPointerOverUI(position))
             {
                 if (_roadEditSweeping)
@@ -721,13 +729,7 @@ namespace XCity
             else if (UsingCurveTool) UpdateCurvePreview(position);
             else if (UsingFreeRamp || IsFerryRouteTool || IsRailRouteTool || _activeTool is BuildTool.Pan or BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.TrafficLight or BuildTool.RoadEdit)
             {
-                if (!_panMoved && !IsPanMovement(position)) return;
-                _panMoved = true;
-                ClearFollow();
-                Vector2 delta = position - _lastPointerPos;
-                PanCamera(delta);
-                TrackPanVelocity(delta);
-                UpdateCameraTransform();
+                if (!PanMapGesture(position)) return;
             }
             else if (IsSinglePlacement && IsPanMovement(position))
             {
@@ -741,6 +743,18 @@ namespace XCity
             _lastPointerPos = position;
         }
 
+        private bool PanMapGesture(Vector2 position)
+        {
+            if (!_panMoved && !IsPanMovement(position)) return false;
+            _panMoved = true;
+            ClearFollow();
+            Vector2 delta = position - _lastPointerPos;
+            PanCamera(delta);
+            TrackPanVelocity(delta);
+            UpdateCameraTransform();
+            return true;
+        }
+
         private bool IsPanMovement(Vector2 position)
         {
             float threshold = (UsingFreeRamp ? 14f : 8f) * Screen.height / 720f;
@@ -749,6 +763,13 @@ namespace XCity
 
         private void EndGesture(Vector2 position)
         {
+            if (!_isDragging) return;
+            if (_buildViewOnly)
+            {
+                InspectMapTap(position);
+                CancelGesture();
+                return;
+            }
             if (UsingFreeRamp)
             {
                 FinishFreeRampTap(position);
@@ -842,17 +863,7 @@ namespace XCity
                 return;
             }
 
-            if (_isDragging && _activeTool == BuildTool.Pan && !_panMoved && !_farmDeliveryInspection.IsOpen &&
-                !IsPanMovement(position) && !IsPointerOverUI(position))
-            {
-                if (!TrySelectTrafficRoad(position) && !TryBeginFollowFromPointer(position))
-                {
-                    ClearFollow();
-                    _inspectedCell = TryInspectCell(position, out var inspected) ? inspected : (Vector2Int?)null;
-                    _inspectedOverpassUpper = _inspectedCell.HasValue && _pickedOverpassUpper;
-                }
-                RefreshHUD();
-            }
+            if (_activeTool == BuildTool.Pan) InspectMapTap(position);
 
             if (_isDragging && _activeTool != BuildTool.Pan &&
                 !IsPointerOverUI(position) && TryGetCell(position, out var cell))
@@ -991,8 +1002,27 @@ namespace XCity
             if (_terrainPending) RefreshTerrainSelection();
         }
 
+        private void InspectMapTap(Vector2 position)
+        {
+            if (!_isDragging || _panMoved || _farmDeliveryInspection.IsOpen ||
+                IsPanMovement(position) || IsPointerOverUI(position)) return;
+            if (!TrySelectTrafficRoad(position) && !TryBeginFollowFromPointer(position))
+            {
+                ClearFollow();
+                _inspectedCell = TryInspectCell(position, out var inspected) ? inspected : (Vector2Int?)null;
+                _inspectedOverpassUpper = _inspectedCell.HasValue && _pickedOverpassUpper;
+            }
+            RefreshHUD();
+        }
+
         private void CancelGesture(bool preserveFreeRamp = false)
         {
+            if (_buildViewOnly)
+            {
+                _isDragging = false;
+                _activeFingerId = -1;
+                return;
+            }
             ClearPresetRampPreview();
             if (!preserveFreeRamp) ClearFreeRampPreview();
             ClearDiamondPreview();
@@ -2356,10 +2386,10 @@ namespace XCity
             UpdateTutorialProgress();
             if (_hudStatusText != null)
             {
-                if ((_activeTool != BuildTool.Pan || _trafficRoad >= 0) && _inspectionOutline != null)
+                if ((!ViewingMap || _trafficRoad >= 0) && _inspectionOutline != null)
                     _inspectionOutline.enabled = false;
 
-                string hint = _activeTool switch
+                string hint = _buildViewOnly ? UiText.BuildViewHint : _activeTool switch
                 {
                     BuildTool.Pan => _trafficRoad >= 0 ? UiText.TrafficTapRoad : GetInspectionHint(),
                     BuildTool.Road => RoadHint,
@@ -2397,7 +2427,7 @@ namespace XCity
                         ? GetShoreHint() : "Chạm để đặt công trình",
                     _ => UsingDeepZoning ? UiText.DeepZoneHint : "Chạm hoặc kéo để phân khu"
                 };
-                if (_activeBuildingModel != BuildingModel.Default)
+                if (!_buildViewOnly && _activeBuildingModel != BuildingModel.Default)
                 {
                     var item = BuildingCatalog.Get(_activeBuildingModel);
                     hint = _city.Money < item.Cost && Time.unscaledTime >= _shoreWarningUntil
