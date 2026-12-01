@@ -4,11 +4,9 @@ namespace XCity
 {
     internal static partial class BuildingMeshFactory
     {
-        internal const int ZoneLotStyleCount = 3;
-
         internal static int PickZoneLotStyle(int x, int z, CityCell cell) =>
-            cell.Style is >= 1 and <= ZoneLotStyleCount ? cell.Style - 1 :
-                (int)(Hash(x, z, 1741 + cell.LotWidth * 13 + (int)cell.Type * 59) % ZoneLotStyleCount);
+            cell.Style is >= 1 and <= BuildingStyleCatalog.LegacyZoneLotStyleCount ? cell.Style - 1 :
+                (int)(Hash(x, z, 1741 + cell.LotWidth * 13 + (int)cell.Type * 59) % BuildingStyleCatalog.LegacyZoneLotStyleCount);
 
         internal static void BuildPlannedPlot(MeshBuilder mesh, CityCell cell, int facing, Vector3 center, float span, float depth, bool detail)
         {
@@ -119,6 +117,13 @@ namespace XCity
             float baseH = cell.Height;
             float scale = CitySimulation.ZoneLotHeightScale(cell.Type, density, cell.LotWidth);
             float h = baseH * scale;
+            int industrialModel = BuildingStyleCatalog.IndustrialLotModelIndex(cell, cell.Style);
+            if (industrialModel >= 0)
+            {
+                BuildIndustrialLot(mesh, industrialModel, span, h, detail);
+                mesh.SetFrame(Vector3.zero, 0);
+                return;
+            }
             Color32 surface = cell.Type == CellType.Residential ? LotGrass :
                 cell.Type == CellType.Commercial ? LotPaving : LotAsphalt;
             var concrete = new Color32(190, 184, 169, 255);

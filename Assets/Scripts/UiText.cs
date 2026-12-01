@@ -30,13 +30,33 @@ namespace XCity
                 CellType.Commercial => "Trung tâm thương mại",
                 _ => "Khu nhà máy"
             };
+            if (BuildingStyleCatalog.IndustrialLotModelIndex(cell, cell.Style) >= 0)
+                kind = ZoneLotStyle(cell.Type, CitySimulation.ZoneLotDensity(cell), cell.LotWidth,
+                    BuildingStyleCatalog.ZoneLotChoice(cell.Type, cell.LotWidth, cell.Style) - 1);
             return $"{kind} {cell.LotWidth}×{cell.LotDepth}";
         }
         private static readonly string[] VillageLotStyles = { "Biệt thự có hồ", "Dãy nhà sân chung", "Nhà vườn mái bằng" };
         private static readonly string[] ApartmentLotStyles = { "Cụm hai tháp", "Chung cư sân trong", "Chung cư sân mái" };
         private static readonly string[] CommercialLotStyles = { "Khối có bãi xe mái", "Trung tâm quảng trường", "Cụm tháp thương mại" };
         private static readonly string[] IndustrialLotStyles = { "Kho và sân xe tải", "Xưởng dãy mái dốc", "Nhà máy khu bồn chứa" };
-        internal static string ZoneLotStyle(CellType type, Density density, int index) => (type switch
+        private static readonly string[] SmallIndustrialLotStyles =
+            { "Xưởng cơ khí", "Xưởng mộc", "Xưởng in", "Xưởng sửa máy", "Xưởng đóng gói" };
+        private static readonly string[] MediumIndustrialLotStyles =
+            { "Kho lạnh", "Kho phân phối", "Nhà máy lắp ráp", "Nhà máy thực phẩm", "Xưởng vật liệu" };
+        private static readonly string[] LargeIndustrialLotStyles =
+            { "Trung tâm logistics", "Tổ hợp luyện kim", "Nhà máy bồn chứa" };
+        internal static string[] IndustrialLotNames(int size) => size switch
+        {
+            2 => SmallIndustrialLotStyles,
+            3 => MediumIndustrialLotStyles,
+            4 => LargeIndustrialLotStyles,
+            _ => System.Array.Empty<string>()
+        };
+
+        internal static string ZoneLotStyle(CellType type, Density density, int size, int index) =>
+            type == CellType.Industrial && index >= IndustrialLotStyles.Length
+                ? IndustrialLotNames(size)[index - IndustrialLotStyles.Length]
+                : (type switch
         {
             CellType.Residential when density == Density.Low => VillageLotStyles,
             CellType.Residential => ApartmentLotStyles,

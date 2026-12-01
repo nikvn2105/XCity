@@ -158,8 +158,17 @@ namespace XCity
             cell.LotWidth = (byte)lot.Width;
             cell.LotDepth = (byte)lot.Depth;
             cell.LotTurns = (byte)lot.QuarterTurns;
+            if (cell.Style == 0 && cell.Type == CellType.Industrial)
+                cell.Style = PickIndustrialLotStyle(x, z, lot.Width);
             SetBuildingLot(x, z, cell, lot, null, notify: true);
             TakeDroppedEducation();
+        }
+
+        private byte PickIndustrialLotStyle(int x, int z, int size)
+        {
+            int count = BuildingStyleCatalog.ZoneLotStyleCount(CellType.Industrial, size);
+            int choice = 1 + (int)(ZoneLotHash(1741, x, z, Map.Seed) % (uint)count);
+            return BuildingStyleCatalog.ZoneLotStyleId(CellType.Industrial, size, choice);
         }
 
         internal static CityCell ZoneLotModel(CellType type, Density density)

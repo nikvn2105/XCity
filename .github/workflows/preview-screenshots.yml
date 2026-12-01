@@ -76,6 +76,13 @@ jobs:
             compgen -G "preview/*-rail-stock-${shot}.png" > /dev/null || { tail -n 100 preview/player.log; exit 1; }
           done
           grep -q XCITY_RAIL_STOCK preview/player.log
+          for size in 2 3 4; do
+            compgen -G "preview/*-industrial-lots-${size}x${size}.png" > /dev/null || { tail -n 100 preview/player.log; exit 1; }
+            models=5
+            if [[ "$size" == 4 ]]; then models=3; fi
+            grep -q "XCITY_INDUSTRIAL_LOTS size=$size models=$models" preview/player.log
+          done
+          compgen -G "preview/*-industrial-lots-detail.png" > /dev/null
           compgen -G "preview/*-port-forklift-transfer.png" > /dev/null || { tail -n 100 preview/player.log; exit 1; }
           grep -q 'XCITY_PORT_FORKLIFT carrying' preview/player.log
           test -s preview/starter-highway-map.png

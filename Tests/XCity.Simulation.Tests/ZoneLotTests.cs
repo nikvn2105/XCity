@@ -32,6 +32,51 @@ namespace XCity.Tests
             Assert.Equal(size * size, dirty.Count);
             Assert.Equal(capacity, ServiceCatalog.Jobs(result));
             Assert.Single(city.CreateSnapshot().cells, CitySimulation.IsZoneLot);
+            if (type == CellType.Industrial)
+            {
+                int choice = BuildingStyleCatalog.ZoneLotChoice(type, size, result.Style);
+                Assert.InRange(choice, 1, BuildingStyleCatalog.ZoneLotStyleCount(type, size));
+                Assert.Equal(result.Style, BuildingStyleCatalog.NormalizeStyle(result, result.Style));
+            }
+        }
+
+        [Theory]
+        [InlineData(2, Density.Low, 5)]
+        [InlineData(3, Density.Medium, 5)]
+        [InlineData(4, Density.High, 3)]
+        public void IndustrialLotModelsAreSizeSpecificAndSurviveSave(int size, Density density, int addedStyles)
+        {
+            const CellType type = CellType.Industrial;
+            int legacy = BuildingStyleCatalog.LegacyZoneLotStyleCount;
+            Assert.Equal(legacy + addedStyles, BuildingStyleCatalog.ZoneLotStyleCount(type, size));
+            var (left, bottom) = NetworkTests.FindLand(170, addedStyles * (size + 1) + 3, size + 4);
+            int z = bottom + size;
+            int CellX(int choice) => left + 1 + choice * (size + 1);
+            var city = new CitySimulation { Sandbox = true };
+            Assert.True(city.TryBuildRoad(Enumerable.Range(left + 1, addedStyles * (size + 1))
+                .Select(x => (x, z + 1)), RoadType.Street));
+
+            for (int i = 0; i < addedStyles; i++)
+            {
+                int x = CellX(i);
+                byte style = BuildingStyleCatalog.ZoneLotStyleId(type, size, legacy + i + 1);
+                var footprint = new BuildingFootprint(size, size);
+                int otherSize = size == 2 ? 3 : 2;
+                byte incompatible = BuildingStyleCatalog.ZoneLotStyleId(type, otherSize, legacy + 1);
+                Assert.False(city.TryBuildLot(x, z, type, BuildingModel.Default, footprint, incompatible, density));
+                Assert.True(city.TryBuildLot(x, z, type, BuildingModel.Default, footprint, style, density));
+            }
+
+            var snapshot = JsonSerializer.Deserialize<CitySnapshot>(JsonSerializer.Serialize(city.CreateSnapshot(),
+                new JsonSerializerOptions { IncludeFields = true }), new JsonSerializerOptions { IncludeFields = true });
+            Assert.True(CitySimulation.TryRestore(snapshot, out CitySimulation restored));
+            for (int i = 0; i < addedStyles; i++)
+            {
+                CityCell lot = restored.GetCell(CellX(i), z);
+                Assert.Equal(size, lot.LotWidth);
+                Assert.Equal(legacy + i + 1, BuildingStyleCatalog.ZoneLotChoice(type, size, lot.Style));
+                Assert.Contains(UiText.IndustrialLotNames(size)[i], UiText.ZoneLotTitle(lot));
+            }
         }
 
         [Theory]

@@ -161,8 +161,16 @@ namespace XCity
             }
             else if (cell.Type == CellType.Industrial && cell.Level > 0)
             {
+                int lotModel = BuildingStyleCatalog.IndustrialLotModelIndex(cell, cell.Style);
                 float h = Mathf.Max(1.8f, cell.Height);
-                if (cell.Model == BuildingModel.Factory)
+                if (lotModel >= 0)
+                {
+                    isCoolingSteam = false;
+                    worldPos = default;
+                    if (!BuildingMeshFactory.TryIndustrialLotPlume(cell, lotModel, cellSize, secondary, out localOffset))
+                        return false;
+                }
+                else if (cell.Model == BuildingModel.Factory)
                 {
                     localOffset = new Vector3(-1.18f, 0.04f + h * CatalogStackHeightRatio, -1.38f);
                     isCoolingSteam = false;
@@ -643,7 +651,7 @@ namespace XCity
             }
         }
 
-        private static void AddSawtoothSkylights(MeshBuilder b, Vector3 roofCenter, float width, float depth, float height, int teeth, Color32 endWall)
+        internal static void AddSawtoothSkylights(MeshBuilder b, Vector3 roofCenter, float width, float depth, float height, int teeth, Color32 endWall)
         {
             float toothW = width / teeth;
             float z0 = roofCenter.z - depth * 0.5f;

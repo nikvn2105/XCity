@@ -246,6 +246,8 @@ namespace XCity
             cell.LotDepth = (byte)size.Depth;
             cell.LotTurns = (byte)lot.QuarterTurns;
             if (BuildingStyleCatalog.NormalizeStyle(cell, style) != style) return false;
+            if (style == 0 && cell.Type == CellType.Industrial && cell.Model == BuildingModel.Default)
+                cell.Style = PickIndustrialLotStyle(x, z, size.Width);
             if (cell.Type == CellType.Residential) Population += BuildingCatalog.Residents(cell);
             Money -= cost;
             SetBuildingLot(x, z, cell, lot, changed);
