@@ -805,7 +805,7 @@ namespace XCity
         internal const string LargeWaterPump = "Máy bơm nước lớn";
         internal const string WastewaterWorks = "Nhà máy xử lý nước thải";
         internal const string UtilityOutput = "Công suất";
-        internal const string GarbageBulkOutput = "Rác · Áp cho mọi cơ sở";
+        internal const string GarbageBulkOutput = "Rác toàn TP";
         internal static string UtilityUsage(UtilityKind kind, int capacity, int? used = null)
         {
             string name = kind switch
