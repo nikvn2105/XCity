@@ -1,12 +1,14 @@
 using System.Collections;
+using System.IO;
+using System.IO.Compression;
 using UnityEngine;
+using UnityEngine.Networking;
 using UnityEngine.UI;
+using UnityEngine.Video;
 
 namespace XCity
 {
-    // Opening: black screen with the logo, then the city fades in while the camera circles it and the
-    // menu slides in from the left. A tap anywhere skips to the end. The camera keeps circling while
-    // the menu stays open.
+    // The opening plays on app startup. The city keeps orbiting behind the menu once the video ends.
     public partial class XCityBootstrap
     {
         private const float IntroLogoIn = 0.6f;
@@ -14,9 +16,13 @@ namespace XCity
         private const float IntroRevealUntil = 2.3f;
         private const float IntroMenuUntil = 2.9f;
         private const float MenuOrbitDegreesPerSecond = 4f;
+        private const float OpeningPrepareTimeout = 2.5f;
+        private const float OpeningMenuFade = 0.38f;
+        private const float OpeningDuration = 4f;
 
         private GameObject _introOverlay;
         private bool _skipIntro;
+        private float _openingRenderedTime;
         private RectTransform _menuWindow;
         private CanvasGroup _menuWindowGroup;
 
@@ -115,9 +121,21 @@ namespace XCity
 
         private void PlayIntro()
         {
+            _skipIntro = false;
+            _openingRenderedTime = -1;
+            _menuControls.interactable = false;
+            _menuWindowGroup.alpha = 0f;
             _introOverlay = CreatePanel(_safeAreaRoot.parent, "Intro", Vector2.zero, Vector2.one,
                 Vector2.zero, Vector2.zero, Color.black);
             _introOverlay.AddComponent<Button>().onClick.AddListener(() => _skipIntro = true);
+            bool linux = Application.platform is RuntimePlatform.LinuxPlayer or RuntimePlatform.LinuxEditor;
+            string path = Path.Combine(Application.streamingAssetsPath, linux ? "XCityOpeningFrames.zip" : "XCityOpening.mp4");
+            if (Application.platform == RuntimePlatform.Android || File.Exists(path))
+            {
+                StartCoroutine(linux ? PlayOpeningFrames(path) : PlayOpeningClip(path));
+                return;
+            }
+
             var logoGroup = new GameObject("IntroLogo", typeof(RectTransform), typeof(CanvasGroup));
             var logoRect = (RectTransform)logoGroup.transform;
             logoRect.SetParent(_introOverlay.transform, false);
@@ -130,6 +148,174 @@ namespace XCity
             logoRow.anchorMax = Vector2.one;
             logoRow.offsetMin = logoRow.offsetMax = Vector2.zero;
             StartCoroutine(IntroRoutine(_introOverlay.GetComponent<Image>(), logoGroup.GetComponent<CanvasGroup>(), logoRect));
+        }
+
+        private RawImage CreateOpeningSurface()
+        {
+            var frame = new GameObject("OpeningVideo", typeof(RectTransform), typeof(RawImage), typeof(AspectRatioFitter));
+            frame.transform.SetParent(_introOverlay.transform, false);
+            var fit = frame.GetComponent<AspectRatioFitter>();
+            fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+            fit.aspectRatio = 16f / 9f;
+            var image = frame.GetComponent<RawImage>();
+            image.raycastTarget = false;
+            image.enabled = false;
+            return image;
+        }
+
+        private IEnumerator PlayOpeningClip(string path)
+        {
+            Vector2 windowHome = _menuWindow.anchoredPosition;
+            var overlay = _introOverlay.AddComponent<CanvasGroup>();
+            RawImage image = CreateOpeningSurface();
+            var player = image.gameObject.AddComponent<VideoPlayer>();
+            player.playOnAwake = false;
+            player.renderMode = VideoRenderMode.APIOnly;
+            player.audioOutputMode = VideoAudioOutputMode.None;
+            player.waitForFirstFrame = true;
+            player.skipOnDrop = true;
+            player.source = VideoSource.Url;
+            bool failed = false;
+            bool ended = false;
+            player.errorReceived += (_, message) =>
+            {
+                failed = true;
+                Debug.LogWarning($"Opening video could not be played. {message}");
+            };
+            player.loopPointReached += _ => ended = true;
+
+            // Let the first frame initialize the graphics device before opening the decoder.
+            yield return null;
+            // Android packages StreamingAssets inside the APK. Give its native decoder a local file.
+            string cachePath = null;
+            if (!_skipIntro && Application.platform == RuntimePlatform.Android)
+            {
+                cachePath = Path.Combine(Application.temporaryCachePath, "XCityOpeningPlayback.mp4");
+                using var request = new UnityWebRequest(path, UnityWebRequest.kHttpVerbGET);
+                request.downloadHandler = new DownloadHandlerFile(cachePath) { removeFileOnAbort = true };
+                request.timeout = 3;
+                UnityWebRequestAsyncOperation copy = request.SendWebRequest();
+                while (!_skipIntro && !copy.isDone) yield return null;
+                if (_skipIntro) request.Abort();
+                else if (request.result == UnityWebRequest.Result.Success) path = cachePath;
+                else
+                {
+                    Debug.LogWarning($"Opening video could not be copied. {request.error}");
+                    failed = true;
+                }
+            }
+            if (!_skipIntro && !failed)
+            {
+                player.url = path;
+                player.Prepare();
+            }
+            float deadline = Time.realtimeSinceStartup + OpeningPrepareTimeout;
+            while (!_skipIntro && !failed && !player.isPrepared && Time.realtimeSinceStartup < deadline)
+                yield return null;
+
+            if (!_skipIntro && !failed && player.isPrepared)
+            {
+                player.Play();
+                deadline = Time.realtimeSinceStartup + OpeningPrepareTimeout;
+                while (!_skipIntro && !failed && player.frame < 0 && Time.realtimeSinceStartup < deadline)
+                    yield return null;
+                if (!_skipIntro && !failed && player.frame >= 0 && player.texture != null)
+                {
+                    image.texture = player.texture;
+                    image.enabled = true;
+                    deadline = Time.realtimeSinceStartup + OpeningDuration + 0.75f;
+                    while (!_skipIntro && !failed && !ended && Time.realtimeSinceStartup < deadline)
+                    {
+                        _openingRenderedTime = (float)player.time;
+                        yield return null;
+                    }
+                }
+            }
+
+            yield return RevealOpeningMenu(overlay);
+            player.Stop();
+            FinishIntro(windowHome);
+        }
+
+        private IEnumerator PlayOpeningFrames(string path)
+        {
+            const int framesPerSecond = 24;
+            Vector2 windowHome = _menuWindow.anchoredPosition;
+            var overlay = _introOverlay.AddComponent<CanvasGroup>();
+            RawImage image = CreateOpeningSurface();
+            yield return null;
+
+            Texture2D texture = null;
+            // The screenshot runner can render below 10 FPS. Sample each twelfth of a second there.
+            bool captureFrames = OpeningPreview;
+            int captureTick = 0;
+            using (ZipArchive archive = _skipIntro ? null : OpenOpeningFrames(path))
+            {
+                if (archive != null)
+                {
+                    texture = new Texture2D(2, 2, TextureFormat.RGB24, false);
+                    image.texture = texture;
+                    float start = Time.realtimeSinceStartup;
+                    int shown = -1;
+                    while (!_skipIntro)
+                    {
+                        float elapsed = captureFrames ? captureTick++ / 12f : Time.realtimeSinceStartup - start;
+                        if (elapsed >= OpeningDuration) break;
+                        int index = (int)(elapsed * framesPerSecond);
+                        if (index != shown)
+                        {
+                            if (!ReadOpeningFrame(archive, index, texture)) break;
+                            shown = index;
+                            image.enabled = true;
+                            _openingRenderedTime = index / (float)framesPerSecond;
+                        }
+                        yield return null;
+                    }
+                }
+            }
+            yield return RevealOpeningMenu(overlay);
+            if (texture != null) Destroy(texture);
+            FinishIntro(windowHome);
+        }
+
+        private static ZipArchive OpenOpeningFrames(string path)
+        {
+            try { return ZipFile.OpenRead(path); }
+            catch (System.Exception failure) when (failure is IOException or InvalidDataException or System.UnauthorizedAccessException)
+            {
+                Debug.LogWarning($"Opening frames could not be read. {failure.Message}");
+                return null;
+            }
+        }
+
+        private static bool ReadOpeningFrame(ZipArchive archive, int index, Texture2D texture)
+        {
+            ZipArchiveEntry entry = archive.GetEntry($"frame{index:D3}.jpg");
+            if (entry == null) return false;
+            try
+            {
+                using Stream stream = entry.Open();
+                using var bytes = new MemoryStream((int)entry.Length);
+                stream.CopyTo(bytes);
+                return texture.LoadImage(bytes.ToArray());
+            }
+            catch (System.Exception failure) when (failure is IOException or InvalidDataException)
+            {
+                Debug.LogWarning($"Opening frame {index} could not be read. {failure.Message}");
+                return false;
+            }
+        }
+
+        private IEnumerator RevealOpeningMenu(CanvasGroup overlay)
+        {
+            float revealStart = Time.realtimeSinceStartup;
+            while (!_skipIntro && Time.realtimeSinceStartup - revealStart < OpeningMenuFade)
+            {
+                float reveal = Smooth(0f, OpeningMenuFade, Time.realtimeSinceStartup - revealStart);
+                overlay.alpha = 1f - reveal;
+                _menuWindowGroup.alpha = reveal;
+                yield return null;
+            }
         }
 
         private IEnumerator IntroRoutine(Image black, CanvasGroup logo, RectTransform logoRect)
@@ -149,6 +335,14 @@ namespace XCity
                 if (t >= IntroMenuUntil) break;
                 yield return null;
             }
+            FinishIntro(windowHome);
+        }
+
+        private void FinishIntro(Vector2 windowHome)
+        {
+            _menuWindow.anchoredPosition = windowHome;
+            _menuWindowGroup.alpha = 1f;
+            _menuControls.interactable = true;
             Destroy(_introOverlay);
             _introOverlay = null;
         }

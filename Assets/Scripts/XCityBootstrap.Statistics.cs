@@ -21,6 +21,11 @@ namespace XCity
         private int _statMetric, _statColumn, _statSelected = -1;
         private bool _statDescending;
         private long _statsShownDay = -1;
+        private GameObject _housingStatsPanel;
+        private Text _housingDistrictLabel, _housingSummary;
+        private readonly Text[] _housingReasonLabels = new Text[(int)HousingIssue.Count];
+        private readonly Button[] _housingReasonButtons = new Button[(int)HousingIssue.Count];
+        private int _housingStatsDistrict;
 
         private void BuildStatisticsPage()
         {
@@ -67,7 +72,13 @@ namespace XCity
                     new Vector2(-38f, -22f), new Vector2(38f, -4f));
             }
             _statSelection = BuildLabel(page, "", UiTheme.SmallSize, new Vector2(0, 1), Vector2.one,
-                new Vector2(0, -265f), new Vector2(0, -244f));
+                new Vector2(0, -265f), new Vector2(-158f, -244f));
+            var housing = DistrictButton(page, UiText.StatsHousing, () =>
+            {
+                _housingStatsPanel.SetActive(true);
+                RefreshHousingStatistics();
+            });
+            Place((RectTransform)housing.transform, Vector2.one, Vector2.one, new Vector2(-156f, -269f), new Vector2(0, -231f));
 
             var columns = BuildRect(page, "DistrictStatColumns", new Vector2(0, 1), Vector2.one,
                 new Vector2(0, -313f), new Vector2(0, -269f));
@@ -119,6 +130,7 @@ namespace XCity
             }
             _statNoDistricts = BuildLabel(viewport, UiText.StatsNoDistricts, UiTheme.SmallSize,
                 Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            BuildHousingStatistics(page);
         }
 
         private static void PlaceStatColumn(RectTransform rect, int column, float inset)
@@ -132,6 +144,7 @@ namespace XCity
 
         private void RefreshStatisticsPage(bool force = false)
         {
+            if (_housingStatsPanel.activeSelf) RefreshHousingStatistics();
             var history = _city.CityHistory;
             long day = history.Count == 0 ? 0 : history[history.Count - 1].day;
             if (!force && _statsShownDay == day) return;
@@ -260,6 +273,86 @@ namespace XCity
                 _statDistrictText[i, 4].text = data.day == 0 ? UiText.StatsMissing : UiText.StatsPercent(data.JamRate);
                 _statDistrictRows[i].interactable = _city.DistrictCenter(id) >= 0;
             }
+        }
+
+        private void BuildHousingStatistics(RectTransform page)
+        {
+            var panel = CreatePanel(page, "HousingStatistics", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, UiTheme.Panel);
+            _housingStatsPanel = panel;
+            Transform root = panel.transform;
+            var back = DistrictButton(root, UiText.StatsHousingBack, () => panel.SetActive(false));
+            Place((RectTransform)back.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(10, -50), new Vector2(150, -6));
+            var previous = DistrictButton(root, "‹", () => ChangeHousingDistrict(-1));
+            var next = DistrictButton(root, "›", () => ChangeHousingDistrict(1));
+            Place((RectTransform)previous.transform, new Vector2(.5f, 1), new Vector2(.5f, 1), new Vector2(-154, -102), new Vector2(-110, -58));
+            Place((RectTransform)next.transform, new Vector2(.5f, 1), new Vector2(.5f, 1), new Vector2(110, -102), new Vector2(154, -58));
+            _housingDistrictLabel = BuildLabel(root, "", UiTheme.SmallSize + 2, new Vector2(.5f, 1), new Vector2(.5f, 1),
+                new Vector2(-106, -102), new Vector2(106, -58));
+            var viewport = BuildRect(root, "HousingScroll", Vector2.zero, Vector2.one, new Vector2(12, 10), new Vector2(-12, -108));
+            viewport.gameObject.AddComponent<Image>().color = UiTheme.Inset;
+            viewport.gameObject.AddComponent<RectMask2D>();
+            var scroll = viewport.gameObject.AddComponent<ScrollRect>();
+            scroll.horizontal = false;
+            scroll.viewport = viewport;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            var content = CreateInspectorContent(viewport, "HousingRows");
+            scroll.content = content;
+            _housingSummary = AddInspectorText(content);
+            for (int i = 1; i < _housingReasonLabels.Length; i++)
+            {
+                HousingIssue issue = (HousingIssue)i;
+                _housingReasonButtons[i] = AddInspectorButton(content, issue.ToString(), () => FocusHousingIssue(issue),
+                    out _housingReasonLabels[i]);
+            }
+            panel.SetActive(false);
+        }
+
+        private void ChangeHousingDistrict(int direction)
+        {
+            do
+            {
+                _housingStatsDistrict = (_housingStatsDistrict + direction + CitySimulation.MaxDistricts + 1) %
+                    (CitySimulation.MaxDistricts + 1);
+            }
+            while (_housingStatsDistrict != 0 && _city.GetDistrict(_housingStatsDistrict).id == 0);
+            RefreshHousingStatistics();
+        }
+
+        private void RefreshHousingStatistics()
+        {
+            int district = _housingStatsDistrict;
+            if (district != 0 && _city.GetDistrict(district).id == 0) district = _housingStatsDistrict = 0;
+            _housingDistrictLabel.text = district == 0 ? UiText.DistrictUnassigned : _city.GetDistrict(district).name;
+            DistrictHousing housing = _city.HousingInDistrict(district);
+            MigrationCounts today = _city.HousingMigrationToday(district);
+            CityDaySample lastCity = _city.CityHistory.Count == 0 ? default : _city.CityHistory[_city.CityHistory.Count - 1];
+            DistrictDaySample lastDistrict = district == 0 ? default : LatestDistrictStats(district);
+            bool hasHistory = district == 0 ? lastCity.housingRecorded : lastDistrict.housingRecorded;
+            MigrationCounts yesterday = district == 0 ? lastCity.unassignedMigration : lastDistrict.migration;
+            _housingSummary.text = UiText.HousingOccupancy(housing.Residents, housing.Capacity) + "\n" +
+                UiText.HousingReady(housing.ReadyVacancies) + "\n" + UiText.HousingMigrationLine(UiText.HousingToday, today) +
+                (today.displaced > 0 ? "\n" + UiText.HousingDisplaced(today.displaced) : "") + "\n" +
+                (hasHistory ? UiText.HousingMigrationLine(UiText.HousingYesterday, yesterday) : UiText.HousingNoHistory) +
+                "\n" + UiText.HousingFocusHint;
+            for (int i = 1; i < _housingReasonLabels.Length; i++)
+            {
+                HousingIssue issue = (HousingIssue)i;
+                var blocked = _city.HousingBlocker(district, issue);
+                int departed = today.ByCause(issue);
+                var row = _housingReasonButtons[i];
+                row.gameObject.SetActive(blocked.Vacancies > 0 || departed > 0);
+                row.interactable = blocked.Example >= 0;
+                _housingReasonLabels[i].text = UiText.HousingReasonCounts(issue, blocked.Vacancies, departed);
+            }
+        }
+
+        private void FocusHousingIssue(HousingIssue issue)
+        {
+            int index = _city.HousingBlocker(_housingStatsDistrict, issue).Example;
+            if (index < 0) return;
+            ToggleBudget();
+            SelectTool(BuildTool.Pan);
+            BeginCameraFlight(new Vector2Int(index / GridSize, index % GridSize), requireInspection: false);
         }
 
         private void FocusStatisticsDistrict(int id)

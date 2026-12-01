@@ -60,6 +60,7 @@
     <Compile Include="../../Assets/Scripts/CitySimulation.RoadEdits.cs" Link="Simulation/CitySimulation.RoadEdits.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.RoadEditSelection.cs" Link="Simulation/CitySimulation.RoadEditSelection.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.Districts.cs" Link="Simulation/CitySimulation.Districts.cs" />
+    <Compile Include="../../Assets/Scripts/CitySimulation.Population.cs" Link="Simulation/CitySimulation.Population.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.Statistics.cs" Link="Simulation/CitySimulation.Statistics.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.AgeEducation.cs" Link="Simulation/CitySimulation.AgeEducation.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.Policies.cs" Link="Simulation/CitySimulation.Policies.cs" />

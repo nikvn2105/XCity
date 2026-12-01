@@ -222,6 +222,7 @@ namespace XCity
 
         internal Vector3 PreviewMoveInOnRamp(int home)
         {
+            _city.QueueMoveIn(home);
             if (!_city.TryDispatchMoveIn(lot => lot == home && PlanOutsideTrip(lot, false, _moveInRoute, out _), out int lot))
                 throw new InvalidOperationException("Move-in preview has no gate-to-home path.");
             SpawnOutsideTrip(OutsideTrip.MoveIn, lot, default, _moveInRoute);

@@ -2079,11 +2079,16 @@ namespace XCity
                 label += " · " + UiText.FerryTerminalReport(routes, passengers);
             }
             if (type == CellType.Residential && cell.Level > 0)
-                label += $" · Cấp {cell.Level} · {BuildingCatalog.Residents(cell)} dân · {UiText.Happiness} {_city.GetHappiness(point.x, point.y)}%" +
+            {
+                var housing = _city.HousingAt(point.x, point.y);
+                label += $" · Cấp {cell.Level} · {UiText.HousingOccupancy(housing.Residents, housing.Capacity)} · {UiText.Happiness} {_city.GetHappiness(point.x, point.y)}%" +
                     $" · Dịch vụ: {DescribeCoverage(_city.GetCoverage(point.x, point.y))}" +
                     (!_city.HasWater(point.x, point.y) ? " · Thiếu nước" : _city.HasDirtyWater(point.x, point.y) ? " · Thiếu nước sạch" : "") +
                     (_city.HasSewage(point.x, point.y) ? "" : " · Thiếu thoát nước") +
                     (_city.GetTrafficLoad(point.x, point.y) > CitySimulation.JammedRoadLoad ? $" · {UiText.TrafficJam}" : "");
+                HousingIssue housingIssue = _city.HousingIssueAt(point.x, point.y);
+                if (housingIssue != HousingIssue.None) label += " · " + UiText.HousingReason(housingIssue);
+            }
             if (type == CellType.Residential || type == CellType.Commercial)
                 label += " · " + UiText.LandValueFact(_city.GetLandValue(point.x, point.y));
             if (type == CellType.Road)

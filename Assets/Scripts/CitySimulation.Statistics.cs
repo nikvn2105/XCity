@@ -24,6 +24,9 @@ namespace XCity
         public int population, money, netPerTick, happiness, employed, vacant;
         public int childrenPercent, seniorsPercent, universityPercent;
         public bool demographicsRecorded;
+        public bool housingRecorded;
+        public int housingCapacity;
+        public MigrationCounts migration, unassignedMigration;
         public int roads, jammed, garbageCollected, garbageProduced, busRiders, metroRiders;
         internal float JamRate => roads == 0 ? 0f : jammed * 100f / roads;
     }
@@ -33,6 +36,9 @@ namespace XCity
     {
         public long day;
         public int population, jobs, happiness, tax, serviceSpending, roads, jammed;
+        public bool housingRecorded;
+        public int housingCapacity;
+        public MigrationCounts migration;
         internal int Net => tax - serviceSpending;
         internal float JamRate => roads == 0 ? 0f : jammed * 100f / roads;
     }
@@ -102,6 +108,14 @@ namespace XCity
                 foreach (int riders in _trafficResult.MetroRiders.Values) metroRiders += riders;
             }
 
+            RefreshHousingReport();
+            var cityMigration = new MigrationCounts();
+            int totalHousingCapacity = 0;
+            for (int id = 0; id <= MaxDistricts; id++)
+            {
+                totalHousingCapacity += _housingByDistrict[id].Capacity;
+                cityMigration.Add(_migrationToday[id]);
+            }
             int filled = Math.Min(Jobs, QualifiedEmployed);
             CityHistory.Add(new CityDaySample
             {
@@ -110,6 +124,8 @@ namespace XCity
                 garbageProduced = _garbageProduced, garbageCollected = _garbageCollected,
                 busRiders = busRiders, metroRiders = metroRiders,
                 demographicsRecorded = true,
+                housingRecorded = true, housingCapacity = totalHousingCapacity,
+                migration = cityMigration, unassignedMigration = _migrationToday[0],
                 childrenPercent = Population == 0 ? 0 : Children * 100 / Population,
                 seniorsPercent = Population == 0 ? 0 : Seniors * 100 / Population,
                 universityPercent = Population == 0 ? 0 : UniversityResidents * 100 / Population
@@ -137,12 +153,14 @@ namespace XCity
                     {
                         day = day, population = totals.Population, jobs = totals.Jobs, roads = totals.Roads,
                         jammed = totals.Jammed, happiness = totals.Population == 0 ? 0 : (int)(totals.Happiness / totals.Population),
-                        tax = taxPrefix - allocatedTax, serviceSpending = spendingPrefix - allocatedSpending
+                        tax = taxPrefix - allocatedTax, serviceSpending = spendingPrefix - allocatedSpending,
+                        housingRecorded = true, housingCapacity = _housingByDistrict[id].Capacity, migration = _migrationToday[id]
                     });
                 }
                 allocatedTax = taxPrefix;
                 allocatedSpending = spendingPrefix;
             }
+            Array.Clear(_migrationToday, 0, _migrationToday.Length);
         }
 
         private void WriteStatistics(CitySnapshot snapshot)
@@ -167,11 +185,19 @@ namespace XCity
             _dailyNet = snapshot.dayNetSum;
             _dailyTicks = snapshot.dayNetTicks;
             long nextDay = GameClock.DayAt(snapshot.tick);
+            if (snapshot.cityHistory != null)
+                foreach (CityDaySample sample in snapshot.cityHistory)
+                    if (sample.housingRecorded && snapshot.schemaVersion >= PopulationSchemaVersion && (
+                        sample.housingCapacity < sample.population || !sample.migration.IsValid || !sample.unassignedMigration.IsValid)) return false;
             if (!RestoreHistory(CityHistory, snapshot.cityHistory, sample => sample.day, nextDay)) return false;
             if (snapshot.districtHistory == null) return true;
             foreach (var district in snapshot.districtHistory)
             {
                 if (GetDistrict(district.id).id == 0 || _districtHistories[district.id] != null) return false;
+                if (district.samples != null)
+                    foreach (DistrictDaySample sample in district.samples)
+                        if (sample.housingRecorded && snapshot.schemaVersion >= PopulationSchemaVersion && (
+                            sample.housingCapacity < sample.population || !sample.migration.IsValid)) return false;
                 var history = new DayHistory<DistrictDaySample>();
                 if (!RestoreHistory(history, district.samples, sample => sample.day, nextDay)) return false;
                 _districtHistories[district.id] = history;

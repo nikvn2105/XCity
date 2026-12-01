@@ -211,14 +211,16 @@ namespace XCity
 
         private int ResidentialTaxBase(int x, int z, CityCell cell)
         {
-            if (!IsZoneLot(cell)) return BuildingCatalog.Residents(cell) * 5 / 4 * LandValueTaxPercent(x, z) / 100;
+            int residents = OccupiedResidents(cell);
+            if (residents == 0) return 0;
+            if (!IsZoneLot(cell)) return residents * 5 / 4 * LandValueTaxPercent(x, z) / 100;
             int tileBase = cell.Level * ResidentsPerLevel * 5 / 4;
             BuildingLot lot = GetBuildingLot(x, z);
             int total = 0;
             for (int tx = lot.MinX; tx <= lot.MaxX; tx++)
             for (int tz = lot.MinZ; tz <= lot.MaxZ; tz++)
                 total += tileBase * LandValueTaxPercent(tx, tz) / 100;
-            return WithZoneLotBonus(total);
+            return WithZoneLotBonus(total) * residents / HousingCapacity(cell);
         }
 
         private int BusinessTaxBase(int x, int z, CityCell cell, out int parkingBase)

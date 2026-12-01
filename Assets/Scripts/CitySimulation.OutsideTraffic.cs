@@ -41,13 +41,9 @@ namespace XCity
             internal readonly List<HighwayLeg> Highway = new List<HighwayLeg>();
         }
 
-        private void RegisterMoveInFoundations(List<(int X, int Z, CityCell Cell)> changes)
+        internal void QueueMoveIn(int lot)
         {
-            if (changes == null) return;
-            foreach (var (x, z, previous) in changes)
-                if ((previous.Type != CellType.Residential || previous.IsBuildingPart) &&
-                    IsMoveInHome(CellIndex(x, z)))
-                    _moveInPending.Add(CellIndex(x, z));
+            if (IsMoveInHome(lot)) _moveInPending.Add(lot);
         }
 
         internal bool IsMoveInHome(int lot) => (uint)lot < GridSize * GridSize &&
@@ -56,7 +52,8 @@ namespace XCity
 
         private void ForgetRemovedFoundation(int lot, CityCell previous)
         {
-            if (previous.Type == CellType.Residential && !previous.IsBuildingPart && !IsMoveInHome(lot))
+            if (previous.Type == CellType.Residential && !previous.IsBuildingPart &&
+                (!IsMoveInHome(lot) || (previous.Level > 0 && _cells[lot / GridSize, lot % GridSize].Level == 0)))
             {
                 _moveInPending.Remove(lot);
                 _moveInActive.Remove(lot);

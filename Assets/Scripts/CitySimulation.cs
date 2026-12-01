@@ -266,6 +266,8 @@ namespace XCity
         public RoadConnections RailLinks;
         internal byte UtilityOutput;
         internal bool HasUtilityModule;
+        internal ushort ResidentCountPlusOne;
+        internal byte HousingStress, HousingServicesSeen;
         public RoadConnections RailStationFacing;
         public byte RailStationLayout;
         public RailCurveSpan RailCurve;
@@ -300,6 +302,10 @@ namespace XCity
         public int[] taxRates;
         public int[] serviceFunding;
         public SavedUtilityOutput[] utilityOutputs;
+        public HousingState[] housing;
+        public SavedHousingMigration[] housingMigration;
+        public int housingReadyForDemand;
+        public byte housingUtilities;
         public int mapStyle;
         public int mapSeed;
         public CityCell[] cells;
@@ -380,7 +386,7 @@ namespace XCity
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
         internal const int CivicServiceTierSchemaVersion = 46;
-        internal const int CurrentSchemaVersion = RailSecondConsistSchemaVersion;
+        internal const int CurrentSchemaVersion = PopulationSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -417,6 +423,8 @@ namespace XCity
             internal List<(int Id, HighwayGeometry Geometry)> HighwaysRemoved;
             internal List<(int Gate, CustomPark Previous)> CustomParks;
             internal List<SavedFarmStock> FarmStock;
+            internal List<(int District, int Residents)> HousingDisplaced;
+            internal long HousingDay;
             public List<(int X, int Z, CityCell Cell)> Cells;
             public List<(int X, int Z, byte Tier)> Terrain;
             public List<RoadSegment> Segments;
@@ -530,6 +538,7 @@ namespace XCity
             TrackSignalRoad(x, z, type);
             TrackLandValueCell(x, z, previous, current);
             TrackGarbageCell(index, previous, current);
+            TrackHousing(index, previous, current);
             bool consumes = UsesPower(type) && !ParkCatalog.IsPark(current.Model) &&
                 current.Model != BuildingModel.Landfill && !IsTransitStop(current.Model) && !IsTransportLot(current.Model) &&
                 current.Model != BuildingModel.FarmWarehouse && !IsMarinePort(current.Model);
@@ -559,7 +568,7 @@ namespace XCity
                  (ServiceCatalog.Get(previous.Model).Coverage != ServiceCoverage.None ||
                   ServiceCatalog.Get(current.Model).Coverage != ServiceCoverage.None)) ||
                 (previous.Type != type && (previous.Type == CellType.Residential || type == CellType.Residential)) ||
-                (type == CellType.Residential && BuildingCatalog.Residents(previous) != BuildingCatalog.Residents(current)))
+                (type == CellType.Residential && OccupiedResidents(previous) != OccupiedResidents(current)))
                 _coverageDirty = true;
 
             if ((type == CellType.Sidewalk) != (previous.Type == CellType.Sidewalk))
@@ -709,7 +718,6 @@ namespace XCity
         private void PushUndo(List<(int X, int Z, CityCell Cell)> cells, int spent,
             List<(int X, int Z, byte Tier)> terrain = null, List<int> lights = null, bool installedLights = false)
         {
-            RegisterMoveInFoundations(cells);
             if (_undoSteps.Count == MaxUndoSteps) _undoSteps.RemoveAt(0);
             _undoSteps.Add(new UndoStep
             {
@@ -718,7 +726,8 @@ namespace XCity
                 Lights = lights, InstalledLights = installedLights, DroppedLights = TakeDroppedLights(),
                 RoadEdits = TakeChanges(ref _droppedRoadEdits), SignalSplits = TakeChanges(ref _droppedSignalSplits),
                 Education = TakeDroppedEducation(), CustomParks = TakeCustomParkChanges(),
-                FarmStock = TakeRemovedFarmStock()
+                FarmStock = TakeRemovedFarmStock(),
+                HousingDisplaced = TakeHousingDisplacements(), HousingDay = GameClock.DayAt(TickCount)
             });
             _removedHighways = null;
             _removedDiamonds = null;
@@ -758,13 +767,15 @@ namespace XCity
             if (step.DeckAdded != 0) SetElevatedHighway(step.DeckAdded, _elevatedHighways[step.DeckAdded], false);
             if (step.DeckRemoved.Deck != null) SetElevatedHighway(step.DeckRemoved.Id, step.DeckRemoved.Deck, true);
             UndoCustomParks(step.CustomParks);
+            UndoHousingDisplacements(step);
             bool sidewalkUndo = false;
             for (int i = step.Cells.Count - 1; i >= 0; i--)
             {
                 var entry = step.Cells[i];
                 ref CityCell cell = ref _cells[entry.X, entry.Z];
-                if (cell.Type == CellType.Residential) Population -= BuildingCatalog.Residents(cell);
-                if (entry.Cell.Type == CellType.Residential) Population += BuildingCatalog.Residents(entry.Cell);
+                int residentDifference = OccupiedResidents(entry.Cell) - OccupiedResidents(cell);
+                if (residentDifference < 0) _migrationToday[DistrictAt(entry.X, entry.Z)].displaced -= residentDifference;
+                Population += residentDifference;
                 CityCell previous = cell;
                 cell = entry.Cell;
                 TrackCell(entry.X, entry.Z, entry.Cell.Type, previous);
@@ -950,7 +961,7 @@ namespace XCity
                 int anchorX = bridgeGroup / GridSize, anchorZ = bridgeGroup % GridSize;
                 CityCell anchor = _cells[anchorX, anchorZ];
                 if (IsFarm(anchor.Model)) return RemoveFarmTiles(bridgeGroup, CellIndex(x, z), cost, changed);
-                if (anchor.Type == CellType.Residential) Population -= BuildingCatalog.Residents(anchor);
+                RecordDisplacement(anchorX, anchorZ, anchor);
                 Money -= cost;
                 CityCell replacement = IsZoneLot(anchor) ? new CityCell { Type = anchor.Type, Style = anchor.Style } : default;
                 if (BuildingStyleCatalog.IndustrialLotModelIndex(anchor, anchor.Style) >= 0) replacement.Style = 0;
@@ -974,7 +985,7 @@ namespace XCity
             ref CityCell cell = ref _cells[x, z];
             CityCell previous = cell;
             changed.Add((x, z, previous));
-            if (cell.Type == CellType.Residential) Population -= BuildingCatalog.Residents(cell);
+            RecordDisplacement(x, z, previous);
             cell = type == CellType.Road
                 ? new CityCell { Type = type, RoadType = roadType, OneWayExit = exit, PedestrianTwin = pedestrianTwin }
                 : MakeBuildingCell(type, model, option.Height);
@@ -999,6 +1010,8 @@ namespace XCity
             ConsiderZoneLot(TickCount + 1);
             // Apply residential growth from the previous tick before assigning school seats.
             _coverageDirty |= _coverageChangedByGrowth;
+            RefreshCoverage();
+            AdvanceHousing();
             RefreshCoverage();
             long day = GameClock.DayAt(TickCount);
             bool captureStatistics = day != GameClock.DayAt(TickCount + 1);
@@ -1090,6 +1103,7 @@ namespace XCity
                 {
                     CityCell previous = cell;
                     cell.Level = 1;
+                    _housingReportTick = -1;
                     cell.Height = cell.Model != BuildingModel.Default
                         ? BuildingCatalog.Get(cell.Model).Height : cell.Type switch
                     {
@@ -1099,6 +1113,8 @@ namespace XCity
                     };
                     if (cell.Type == CellType.Residential)
                     {
+                        SetResidentCount(ref cell, 0);
+                        _housingReportTick = -1;
                         _coverageChangedByGrowth = true;
                         _peopleDirty = true;
                     }
@@ -1113,7 +1129,10 @@ namespace XCity
                          cell.Level < MaxResidentialLevel && CanUpgradeResidence(x, z, cell.Level) &&
                          NextRandom() < 0.12f && !LandValueBlocksGrowth(x, z))
                 {
+                    int residents = OccupiedResidents(cell);
                     cell.Level++;
+                    SetResidentCount(ref cell, residents);
+                    _housingReportTick = -1;
                     cell.Height = Math.Min(cell.Height + 0.9f, 7.5f);
                     if (cell.Style != 0) cell.Style = BuildingStyleCatalog.NormalizeStyle(cell, cell.Style);
                     _coverageChangedByGrowth = true;
@@ -1124,7 +1143,7 @@ namespace XCity
 
                 if (cell.Type == CellType.Residential)
                 {
-                    int residents = BuildingCatalog.Residents(cell);
+                    int residents = OccupiedResidents(cell);
                     long satisfaction = (long)GetHappiness(x, z) * residents;
                     population += residents;
                     happiness += satisfaction;
@@ -1253,6 +1272,8 @@ namespace XCity
                     (styles ??= new List<SavedBuildingStyle>()).Add(new SavedBuildingStyle { index = index, style = cell.Style });
                     cell.Style = 0;
                 }
+                cell.ResidentCountPlusOne = 0;
+                cell.HousingStress = cell.HousingServicesSeen = 0;
                 snapshot.cells[offset++] = cell;
             }
             snapshot.buildingStyles = styles?.ToArray();
@@ -1276,6 +1297,7 @@ namespace XCity
             WriteDistricts(snapshot);
             WritePolicies(snapshot);
             WriteStatistics(snapshot);
+            WriteHousing(snapshot);
             WriteHomeEducation(snapshot);
             WriteCustomParks(snapshot);
             SaveFarmFields(snapshot);
@@ -1339,6 +1361,8 @@ namespace XCity
                     CityCell cell = snapshot.cells[i];
                     cell.UtilityOutput = 0;
                     cell.HasUtilityModule = false;
+                    cell.ResidentCountPlusOne = 0;
+                    cell.HousingStress = cell.HousingServicesSeen = 0;
                     cell.Style = 0;
                     RestoreLegacyRailCell(ref cell, snapshot.schemaVersion);
                     if (snapshot.schemaVersion < 16)
@@ -1395,7 +1419,7 @@ namespace XCity
                     restored.TrackCell(index / GridSize, index % GridSize, CellType.Empty);
                     restored.DroppedCellsOnLoad++;
                 }
-                restored._peakPopulation = Math.Max(snapshot.peakPopulation, restored.Population);
+                restored._peakPopulation = snapshot.peakPopulation;
                 if (!restored.RestoreBuildingStyles(snapshot)) return false;
                 restored.RestoreBudget(snapshot);
                 if (!restored.RestoreUtilityOutputs(snapshot)) return false;
@@ -1409,7 +1433,8 @@ namespace XCity
                 if (!restored.RestoreTrafficLights(snapshot)) return false;
                 if (!restored.RestoreRoadEdits(snapshot) || !restored.RestoreDistricts(snapshot) ||
                     !restored.RestorePolicies(snapshot) || !restored.RestoreStatistics(snapshot) ||
-                    !restored.RestoreHomeEducation(snapshot)) return false;
+                    !restored.RestoreHomeEducation(snapshot) || !restored.RestoreHousing(snapshot)) return false;
+                restored._peakPopulation = Math.Max(snapshot.peakPopulation, restored.Population);
                 restored.RecalculateEconomy();
                 city = restored;
                 return true;
@@ -1644,6 +1669,7 @@ namespace XCity
 
             InvalidateTraffic();
             _powerDirty = false;
+            _housingReportTick = -1;
         }
 
         private void RebuildRoadComponents()

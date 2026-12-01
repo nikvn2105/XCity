@@ -157,6 +157,8 @@ namespace XCity
             cell.ZoneConstruction = 0;
             if (cell.Type == CellType.Residential)
             {
+                SetResidentCount(ref cell, 0);
+                _housingReportTick = -1;
                 _coverageChangedByGrowth = true;
                 _peopleDirty = true;
             }
