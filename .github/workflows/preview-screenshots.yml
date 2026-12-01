@@ -72,6 +72,11 @@ jobs:
             test -s "$folder/ui-kit.png"
             test -s "$folder/ui-kit-dialog.png"
             grep -q "XCITY_UI_KIT ${width}x${height} locked=True confirm=True" "$folder/player.log"
+            folder="$PWD/preview/build-bar-$name"
+            mkdir -p "$folder"
+            LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 ${width}x${height}x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width "$width" -screen-height "$height" -force-glcore -logFile "$folder/player.log" -xcityPreview "$folder" -xcityBuildBarPreview || { grep -E 'Exception|XCITY_BUILD_BAR' "$folder/player.log"; exit 1; }
+            test -s "$folder/build-bar.png"
+            grep -q "XCITY_BUILD_BAR ${width}x${height} inventory=104 scroll=restored preview=retained" "$folder/player.log"
           done
           for format in "phone 1560 720" "tablet 1024 768"; do
             read -r name width height <<< "$format"
