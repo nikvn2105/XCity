@@ -358,6 +358,12 @@ namespace XCity.Tests
             snapshot.cells = cells.Values.ToArray();
             if (stock > 0) snapshot.portYardStock = new[] { new PortYardStock { port = port, imports = stock } };
             Assert.True(CitySimulation.TryRestore(snapshot, out city));
+            HarborTrade notified = default;
+            city.PortSeaHandoff += (anchor, trade) =>
+            {
+                Assert.Equal(port, anchor);
+                notified = trade;
+            };
             city.Tick();
 
             if (stock == 0)
@@ -365,6 +371,7 @@ namespace XCity.Tests
                 // A nearby factory cannot take the reserved load. The empty yard books a sea delivery first.
                 Assert.True(city.NeedsCargoDelivery(shop.X, shop.Z));
                 Assert.Equal(1, city.GetHarborTrade(port).Imported);
+                Assert.Equal(1, notified.Imported);
                 Assert.Equal(1, city.PortYardInventory(port).Imports);
                 Assert.True(city.GetHarborManifest(port).StandardVisits + city.GetHarborManifest(port).SuperVisits > 0);
                 city.Tick();

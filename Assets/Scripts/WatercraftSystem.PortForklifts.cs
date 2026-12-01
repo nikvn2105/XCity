@@ -15,6 +15,7 @@ namespace XCity
             internal int Yard, Gate, Entrance;
         }
 
+        private readonly Dictionary<int, HarborTrade> _pendingForkliftHandoffs = new Dictionary<int, HarborTrade>();
         private readonly Dictionary<int, PortForklift> _portForklifts = new Dictionary<int, PortForklift>();
         private readonly Stack<PortForklift> _forkliftPool = new Stack<PortForklift>();
         private readonly List<int> _outOfViewForklifts = new List<int>();
@@ -22,6 +23,9 @@ namespace XCity
         private bool _forkliftViewDirty = true;
         private Material _forkliftMaterial;
         private Mesh _forkliftBody, _forkliftForks;
+
+        private void QueueForkliftHandoff(int port, HarborTrade handoff) =>
+            _pendingForkliftHandoffs[port] = handoff;
 
         private void SyncPortForklifts()
         {
@@ -38,6 +42,14 @@ namespace XCity
                 _portForklifts.Remove(port);
                 worker.Body.gameObject.SetActive(false);
                 _forkliftPool.Push(worker);
+            }
+
+            if (layoutChanged)
+            {
+                _outOfViewForklifts.Clear();
+                foreach (int port in _pendingForkliftHandoffs.Keys)
+                    if (!_city.HasPortYards(port)) _outOfViewForklifts.Add(port);
+                foreach (int port in _outOfViewForklifts) _pendingForkliftHandoffs.Remove(port);
             }
 
             foreach (int port in _city.PortYardPorts)

@@ -258,9 +258,12 @@ namespace XCity
         private void StartCargoHandling(Vessel vessel)
         {
             if (vessel.Template.Kind is not (VesselKind.CargoShip or VesselKind.SuperContainer)) return;
-            HarborTrade trade = _city.GetHarborTrade(vessel.MarineAnchor);
-            if (_city.HasPortYards(vessel.MarineAnchor) && trade.Imported == 0 && trade.Exported == 0) return;
-            StartCargoHandling(vessel, trade);
+            if (_city.HasPortYards(vessel.MarineAnchor))
+            {
+                if (_pendingForkliftHandoffs.Remove(vessel.MarineAnchor, out var pending))
+                    StartCargoHandling(vessel, pending);
+            }
+            else StartCargoHandling(vessel, _city.GetHarborTrade(vessel.MarineAnchor));
         }
 
         private void StartCargoHandling(Vessel vessel, HarborTrade trade)
@@ -317,9 +320,10 @@ namespace XCity
                 cargo.PauseTimer = 9f;
             }
 
-            // The preview supplies one import handoff at the dock. Gameplay takes
-            // the same input from the port's current sea trade.
-            StartCargoHandling(cargo, new HarborTrade(imported: 1, exported: 0));
+            // The preview queues one import at a docked ship. Gameplay queues
+            // the same handoff from the port economy tick.
+            QueueForkliftHandoff(port, new HarborTrade(imported: 1, exported: 0));
+            StartCargoHandling(cargo);
             var transfer = cargo.CargoTransfer;
             for (int i = 0; i < 600 && transfer.IsActive; i++)
             {

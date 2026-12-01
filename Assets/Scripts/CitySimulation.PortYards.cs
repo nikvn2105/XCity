@@ -25,6 +25,7 @@ namespace XCity
 
         internal SortedDictionary<int, SortedSet<int>>.KeyCollection PortYardPorts => _portYards.Keys;
         internal int PortYardLayoutVersion { get; private set; }
+        internal event Action<int, HarborTrade> PortSeaHandoff;
 
         internal bool TryPortForkliftYard(int port, out int yard, out int gate, out int entrance)
         {
@@ -269,7 +270,10 @@ namespace XCity
             stock.imports += imports;
             SetPortStock(stock);
             _portExportsBySea += exports;
-            return _portSeaTrade[port] = new HarborTrade(imports, exports);
+            var handoff = new HarborTrade(imports, exports);
+            _portSeaTrade[port] = handoff;
+            if (imports != 0 || exports != 0) PortSeaHandoff?.Invoke(port, handoff);
+            return handoff;
         }
 
         internal int PortYardTileContainers(int x, int z, CityCell tile)

@@ -132,6 +132,7 @@ namespace XCity
             renderer.receiveShadows = true;
 
             _city.CellChanged += OnCellChanged;
+            _city.PortSeaHandoff += QueueForkliftHandoff;
         }
 
         private void OnCellChanged(int x, int z)
@@ -832,6 +833,7 @@ namespace XCity
         public void Dispose()
         {
             _city.CellChanged -= OnCellChanged;
+            _city.PortSeaHandoff -= QueueForkliftHandoff;
             if (_forkliftBody != null) UnityEngine.Object.Destroy(_forkliftBody);
             if (_forkliftForks != null) UnityEngine.Object.Destroy(_forkliftForks);
             if (_mesh != null) UnityEngine.Object.Destroy(_mesh);
