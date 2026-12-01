@@ -9,6 +9,56 @@ namespace XCity.Tests
     public sealed class RoadEditSelectionTests
     {
         [Fact]
+        public void SameWidthUpgradeKeepsStopsConnectionsAndEditsWithOneUndo()
+        {
+            var city = Straight(out int x, out int z);
+            Assert.True(city.TrySetRoadMarking(x, z + 1, RoadEditRules.Dashed));
+            Assert.True(city.TrySetRoadEdit(x, z + 2, RoadEditRules.Crosswalk));
+            Assert.True(city.TrySetCell(x + 1, z + 2, CellType.CivicService, BuildingModel.BusStop));
+            var targets = Sweep(city, (x, z + 1), (x, z + 3)).Targets;
+            int money = city.Money;
+            int stop = Index(x + 1, z + 2);
+            var surface = city.Roads.SurfaceConnections(x, z + 2);
+            Assert.True(city.TryGetBusBoarding(stop, out int before, out _));
+            Assert.Equal(RoadUpgradeIssue.None, city.QuoteRoadUpgrade(targets, RoadType.Boulevard, out int cost));
+            Assert.Equal(3 * RoadCatalog.UpgradeCost(RoadType.Street, RoadType.Boulevard), cost);
+            Assert.False(city.TryApplyRoadUpgrade(targets, RoadType.Boulevard, cost - 1));
+            Assert.True(city.TryApplyRoadUpgrade(targets, RoadType.Boulevard, cost));
+            Assert.Equal(money - cost, city.Money);
+            Assert.Equal(surface, city.Roads.SurfaceConnections(x, z + 2));
+            Assert.True(city.TryGetBusBoarding(stop, out int after, out _));
+            Assert.Equal(before, after);
+            Assert.Equal(RoadEditRules.Dashed, city.RoadMarkingAt(x, z + 1));
+            Assert.True(city.HasCrosswalk(x, z + 2));
+            Assert.Equal(RoadType.Boulevard, city.GetCell(x, z + 3).RoadType);
+            var snapshot = city.CreateSnapshot();
+            UnityJsonSaveTests.LikeJsonUtility(snapshot);
+            Assert.True(CitySimulation.TryRestore(snapshot, out var loaded));
+            Assert.Equal(RoadType.Boulevard, loaded.GetCell(x, z + 3).RoadType);
+            Assert.True(loaded.HasCrosswalk(x, z + 2));
+            Assert.True(city.TryUndoBuild());
+            Assert.Equal(money, city.Money);
+            Assert.Equal(RoadType.Street, city.GetCell(x, z + 3).RoadType);
+            Assert.Equal(RoadEditRules.Dashed, city.RoadMarkingAt(x, z + 1));
+            Assert.True(city.HasCrosswalk(x, z + 2));
+        }
+
+        [Fact]
+        public void UpgradeRejectsAnInvalidTargetOrStaleSelectionWithoutPartialChanges()
+        {
+            var city = Straight(out int x, out int z);
+            var targets = Sweep(city, (x, z + 1), (x, z + 4)).Targets;
+            Assert.Equal(RoadUpgradeIssue.Unsupported, city.QuoteRoadUpgrade(targets, RoadType.Avenue, out _));
+            Assert.Equal(RoadUpgradeIssue.None, city.QuoteRoadUpgrade(targets, RoadType.Boulevard, out int cost));
+            Assert.True(city.TrySetCell(x, z + 4, CellType.Empty));
+            int money = city.Money;
+            Assert.Equal(RoadUpgradeIssue.Changed, city.QuoteRoadUpgrade(targets, RoadType.Boulevard, out _));
+            Assert.False(city.TryApplyRoadUpgrade(targets, RoadType.Boulevard, cost));
+            Assert.Equal(money, city.Money);
+            Assert.Equal(RoadType.Street, city.GetCell(x, z + 2).RoadType);
+        }
+
+        [Fact]
         public void UniformSweepUpdatesAllTilesAndPublishesAfterTheBatch()
         {
             var city = Straight(out int x, out int z);

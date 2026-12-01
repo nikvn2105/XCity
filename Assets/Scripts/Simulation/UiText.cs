@@ -1280,6 +1280,19 @@ namespace XCity
                 $"Đông–Tây: {TrafficLightRules.WaitForApproach(average, preference, 0) / 10d:0.#} ô";
         }
 
+        internal const string RoadUpgradeTitle = "Đổi loại đường tại chỗ";
+        internal static string RoadUpgradeSummary(RoadType type, int count) =>
+            $"{RoadName(type)} · {count:N0} ô chọn · Không cần thêm đất";
+
+        internal static string RoadUpgradeMessage(RoadUpgradeIssue issue) => issue switch
+        {
+            RoadUpgradeIssue.Changed => RoadEditSelectionChanged,
+            RoadUpgradeIssue.Unsupported => "Chỉ đổi giữa đường 2 làn và đường hàng cây trên mặt đất, ngoài cầu và đoạn cong",
+            RoadUpgradeIssue.Unchanged => "Các ô đã dùng loại đường này",
+            RoadUpgradeIssue.Funds => "Thiếu ngân sách để đổi loại đường",
+            _ => ""
+        };
+
         internal const string LogisticsNoIssue = "Chưa thấy điểm nghẽn trong số liệu hiện có";
         internal static string LogisticsFocusIssue(LogisticsIssue issue, int x, int z) => issue switch
         {

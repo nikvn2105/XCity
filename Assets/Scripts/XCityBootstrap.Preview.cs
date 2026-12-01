@@ -1147,6 +1147,20 @@ namespace XCity
                 StopCameraInertia();
                 UpdateCameraTransform();
 
+                int money = _city.Money;
+                PreviewDeliveryClick(_roadUpgradeBoulevard);
+                if (_pendingBuild != PendingBuild.RoadUpgrade || !_confirmBuild.interactable || _city.Money != money)
+                    throw new InvalidOperationException("Same-width upgrade did not stage a quote.");
+                PreviewDeliveryClick(_confirmBuild);
+                if (_city.GetCell(startX, z).RoadType != RoadType.Boulevard || _city.Money >= money ||
+                    _city.RoadMarkingAt(startX, z) != RoadEditRules.Dashed)
+                    throw new InvalidOperationException("Same-width upgrade lost the road markings or price.");
+                if (!_city.TryUndoBuild() || _city.GetCell(startX, z).RoadType != RoadType.Street || _city.Money != money)
+                    throw new InvalidOperationException("Same-width upgrade did not restore the road in one undo.");
+                _roadEditSelection.RefreshTargets(_city);
+                RefreshHUD();
+                Debug.Log("XCITY_ROAD_UPGRADE quote=ok applied=ok markings=retained undo=ok");
+
                 RefreshSceneDetail(int.MaxValue);
                 Canvas.ForceUpdateCanvases();
                 var busBayButton = (RectTransform)_roadEditBusBay.Button.transform;
