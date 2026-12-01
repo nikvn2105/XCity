@@ -22,7 +22,7 @@ namespace XCity
             foreach (int key in geometry.Tiles.Keys)
             {
                 int x = key / GridSize, z = key % GridSize;
-                if (!HighwayGround(x, z) || DiamondAt(x, z) != null) return false;
+                if (!HighwayGround(x, z) || DiamondAt(x, z) != null || PresetRampAt(x, z) != null) return false;
                 int deck = ElevatedHighwayAt(x, z);
                 if (deck != 0 && !geometry.SharesEndpoint(_elevatedHighways[deck].Geometry, key) &&
                     !CanBuildUnderHighway(x, z, CellType.Road)) return false;
@@ -174,7 +174,7 @@ namespace XCity
             id = tiles = 0;
             if (!_highwayTiles.TryGetValue(CellIndex(x, z), out var owners)) return false;
             id = owners[0];
-            if (IsGateSegment(id, elevated: false)) return false;
+            if (IsGateSegment(id, elevated: false) || HighwayHasPresetRamp(id, elevated: false)) return false;
             foreach (var diamond in _diamonds.Values)
                 if (diamond.Highway == id) return false;
             foreach (int tile in _highways[id].Tiles.Keys)

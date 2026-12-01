@@ -27,7 +27,7 @@ namespace XCity
                 CityCell tile = _cells[tx, tz];
                 if (!WorldTerrain.IsLand(tx, tz) || WorldTerrain.IsSlope(tx, tz) ||
                     WorldTerrain.SurfaceY(tx, tz) != elevation) return OverpassQuote.Ground;
-                if (DiamondAt(tx, tz) != null || tile.OverpassAxis != RoadConnections.None || tile.IsBridge || SegmentAt(tx, tz) != 0)
+                if (DiamondAt(tx, tz) != null || PresetRampAt(tx, tz) != null || tile.OverpassAxis != RoadConnections.None || tile.IsBridge || SegmentAt(tx, tz) != 0)
                     return OverpassQuote.Obstructed;
                 if (i == OverpassLength / 2)
                 {

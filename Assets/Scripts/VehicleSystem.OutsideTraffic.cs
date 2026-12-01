@@ -37,7 +37,7 @@ namespace XCity
         private void UpdateMoveInTraffic(float dt)
         {
             if (_city.PendingMoveIns == 0 || _city.ActiveMoveIns >= CitySimulation.MoveInLimit ||
-                _city.MapGates.Count == 0 || _city.DiamondInterchanges.Count == 0 || _vehicles.Count >= MaxVehicles) return;
+                _city.MapGates.Count == 0 || (_city.DiamondInterchanges.Count == 0 && _city.HighwayRamps.Count == 0) || _vehicles.Count >= MaxVehicles) return;
             _moveInTimer -= dt;
             if (_moveInTimer > 0f) return;
             _moveInTimer = .4f;
@@ -73,6 +73,7 @@ namespace XCity
             drive.StreetVersion = _city.Roads.Version;
             drive.StreetStart = route.Road;
             drive.BankHeading = route.BankHeading;
+            drive.StreetOffset = route.StreetOffset;
             drive.Streets.AddRange(route.Streets);
             if (kind == OutsideTrip.Export && drive.Streets.Count != 0) StartOutsideStreet(vehicle);
         }
@@ -153,7 +154,7 @@ namespace XCity
             int heading = drive.BankHeading;
             var center = new Vector3((tile.x + .5f) * _cellSize, WorldTerrain.SurfaceY(tile.x, tile.y) + .05f,
                 (tile.y + .5f) * _cellSize);
-            var rampLane = center + Right3D[heading] * (.19f * _cellSize);
+            var rampLane = center + Right3D[heading] * (drive.StreetOffset * _cellSize);
             int street = export ? vehicle.InDir : vehicle.OutDir;
             Vector2Int neighbor = tile + Dir2D[street] * (export ? -1 : 1);
             float offset = GridLaneOffset(vehicle, neighbor, street, entering: export);

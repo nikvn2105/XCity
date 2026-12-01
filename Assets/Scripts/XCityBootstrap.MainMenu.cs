@@ -56,7 +56,7 @@ namespace XCity
             // The screenshot city funds every fixture and several simulation ticks.
             if (_previewOutput != null)
             {
-                if (!StarterHighwayPreview) return XCityPreviewCity.Create(startingMoney: 450000);
+                if (!StarterHighwayPreview) return XCityPreviewCity.Create(startingMoney: 900000);
                 WorldTerrain.Use(new MapSpec(MapStyle.Continent, 9));
                 var preview = new CitySimulation();
                 if (!preview.TryGenerateStarterHighway()) throw new InvalidOperationException("Starter highway preview could not generate its route.");

@@ -127,7 +127,9 @@ namespace XCity
                 ("highway-curve", Vector3.zero, 77f, 61f, 27f),
                 ("elevated-highway-curve", Vector3.zero, 69f, 37f, 32f),
                 ("elevated-highway-water", Vector3.zero, 106f, 39f, 14f),
-                ("diamond-interchange", Vector3.zero, 77f, 59f, 24f)
+                ("diamond-interchange", Vector3.zero, 77f, 59f, 24f),
+                ("preset-ground-ramp", Vector3.zero, 60f, 58f, 24f),
+                ("preset-elevated-ramp", Vector3.zero, 104f, 42f, 330f)
             };
 
             const int width = 1280;
@@ -155,6 +157,9 @@ namespace XCity
                     }
                     int highway = 0, deck = 0;
                     DiamondInterchange diamond = null;
+                    HighwayRamp ramp = null;
+                    if (shot.Name is "preset-ground-ramp" or "preset-elevated-ramp")
+                        shot.Target = BuildPresetRampPreview(shot.Name == "preset-elevated-ramp", out ramp);
                     if (shot.Name == "diamond-interchange") shot.Target = BuildDiamondPreview(out diamond);
                     if (shot.Name is "elevated-highway-curve" or "elevated-highway-water")
                         shot.Target = BuildElevatedHighwayPreview(shot.Name == "elevated-highway-water", out deck);
@@ -315,6 +320,7 @@ namespace XCity
                         if (highway != 0) _vehicles.PreviewHighwayTraffic(highway);
                         if (deck != 0) _vehicles.PreviewElevatedHighwayTraffic(deck);
                         if (diamond != null) _vehicles.PreviewDiamondTraffic(diamond);
+                        if (ramp != null) _vehicles.PreviewPresetRampTraffic(ramp);
                         _cam.Render();
                     }
                     RenderTexture.active = driverShot ? wideRt : rt;

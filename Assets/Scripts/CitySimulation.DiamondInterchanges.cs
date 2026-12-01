@@ -167,7 +167,7 @@ namespace XCity
             foreach (int key in diamond.Tiles)
             {
                 int tx = key / GridSize, tz = key % GridSize;
-                if (DiamondAt(tx, tz) != null) return DiamondQuote.Nearby;
+                if (DiamondAt(tx, tz) != null || PresetRampAt(tx, tz) != null) return DiamondQuote.Nearby;
                 if (!WorldTerrain.IsLand(tx, tz)) return DiamondQuote.Water;
                 if (WorldTerrain.IsSlope(tx, tz) || Math.Abs(WorldTerrain.SurfaceY(tx, tz) - level) > .02f) return DiamondQuote.Slope;
                 var cell = _cells[tx, tz];
@@ -255,20 +255,26 @@ namespace XCity
             route.Clear();
             if (DiamondAt(diamond.Saved.x, diamond.Saved.z) != diamond ||
                 Array.IndexOf(diamond.Ramps, ramp) < 0 || !_highways.TryGetValue(diamond.Highway, out var shape)) return false;
-            RoadPoint seam = shape.Offset(ramp.Entrance == ramp.Forward ? 0f : 1f, 0f, out _);
-            bool found = ramp.Entrance ? TryFindHighwayRoute(seam, highwayEndpoint, route) :
+            return TrySpliceHighwayRamp(shape, ramp.Entrance, ramp.Forward, ramp.HighwayDistance, highwayEndpoint,
+                new HighwayLeg(diamond, ramp), route);
+        }
+
+        private bool TrySpliceHighwayRamp(HighwayGeometry shape, bool entrance, bool forward, float distance,
+            RoadPoint highwayEndpoint, HighwayLeg branch, List<HighwayLeg> route)
+        {
+            RoadPoint seam = shape.Offset(entrance == forward ? 0f : 1f, 0f, out _);
+            bool found = entrance ? TryFindHighwayRoute(seam, highwayEndpoint, route) :
                 TryFindHighwayRoute(highwayEndpoint, seam, route);
             if (!found) return false;
-            int legIndex = ramp.Entrance ? 0 : route.Count - 1;
+            int legIndex = entrance ? 0 : route.Count - 1;
             var leg = route[legIndex];
-            if (leg.Geometry != shape || leg.Forward != ramp.Forward)
+            if (leg.Geometry != shape || leg.Forward != forward)
             {
                 route.Clear();
                 return false;
             }
-            route[legIndex] = ramp.Entrance ? leg.Trim(ramp.HighwayDistance, leg.Length) : leg.Trim(0f, ramp.HighwayDistance);
-            var branch = new HighwayLeg(diamond, ramp);
-            if (ramp.Entrance) route.Insert(0, branch);
+            route[legIndex] = entrance ? leg.Trim(distance, leg.Length) : leg.Trim(0f, distance);
+            if (entrance) route.Insert(0, branch);
             else route.Add(branch);
             return true;
         }

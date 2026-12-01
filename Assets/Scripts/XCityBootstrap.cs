@@ -39,7 +39,9 @@ namespace XCity
         RailFreightStation,
         RailYard,
         PortYard,
-        Diamond
+        Diamond,
+        ExitRamp,
+        EntranceRamp
     }
 
     public partial class XCityBootstrap : MonoBehaviour
@@ -671,6 +673,7 @@ namespace XCity
             }
             else if (_activeTool == BuildTool.RoadEdit) BeginRoadEditSweep(position);
             else if (_activeTool == BuildTool.District) BeginDistrictStroke(position);
+            else if (UsingPresetRamp) PreviewPresetRamp(position);
             else if (_activeTool == BuildTool.Diamond) PreviewDiamond(position);
             else if (UsingCurveTool) UpdateCurvePreview(position);
             else if ((_activeTool == BuildTool.Bridge || BuildingOverpass) && TryGetCell(position, out var bank))
@@ -708,6 +711,7 @@ namespace XCity
             else if (IsCustomParkTool(_activeTool)) SampleCustomPark(position);
             else if (_activeTool == BuildTool.District) SampleDistrictStroke(position);
             else if (_roadEditSweeping) ContinueRoadEditSweep(position);
+            else if (UsingPresetRamp) PreviewPresetRamp(position);
             else if (_activeTool == BuildTool.Diamond) PreviewDiamond(position);
             else if (UsingCurveTool) UpdateCurvePreview(position);
             else if (IsFerryRouteTool || IsRailRouteTool || _activeTool is BuildTool.Pan or BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.TrafficLight or BuildTool.RoadEdit)
@@ -740,6 +744,13 @@ namespace XCity
 
         private void EndGesture(Vector2 position)
         {
+            if (UsingPresetRamp)
+            {
+                FinishPresetRamp(position);
+                CancelGesture();
+                RefreshHUD();
+                return;
+            }
             if (_activeTool == BuildTool.Diamond)
             {
                 FinishDiamond(position);
@@ -836,7 +847,16 @@ namespace XCity
             if (_isDragging && _activeTool != BuildTool.Pan &&
                 !IsPointerOverUI(position) && TryGetCell(position, out var cell))
             {
-                if (_activeTool == BuildTool.Bulldoze && _city.DiamondAt(cell.x, cell.y) != null)
+                if (_activeTool == BuildTool.Bulldoze && _city.PresetRampAt(cell.x, cell.y) != null)
+                {
+                    if (_city.TryRemovePresetRamp(cell.x, cell.y))
+                    {
+                        _cityDirty = true;
+                        _audio?.PlayBulldoze();
+                        RefreshHUD();
+                    }
+                }
+                else if (_activeTool == BuildTool.Bulldoze && _city.DiamondAt(cell.x, cell.y) != null)
                 {
                     if (_city.TrySetCell(cell.x, cell.y, CellType.Empty))
                     {
@@ -963,6 +983,7 @@ namespace XCity
 
         private void CancelGesture()
         {
+            ClearPresetRampPreview();
             ClearDiamondPreview();
             CancelDistrictStroke();
             CancelRoadEditSweep();
@@ -1065,7 +1086,12 @@ namespace XCity
             Plane water = new Plane(Vector3.up, new Vector3(0f, BridgeProfile.WaterSurface, 0f));
             if (!water.Raycast(ray, out float distance)) return false;
             bool found = TryPickTerrain(ray, distance, out cell, out float surfaceDistance);
-            if (_activeTool == BuildTool.Bulldoze &&
+            if (_activeTool == BuildTool.Bulldoze && TryPickPresetRamp(ray, Mathf.Min(distance, surfaceDistance), out var rampCell))
+            {
+                cell = rampCell;
+                return true;
+            }
+            if ((_activeTool == BuildTool.Bulldoze || UsingPresetRamp) &&
                 TryPickElevatedHighway(ray, Mathf.Min(distance, surfaceDistance), out _pickedElevatedHighway, out var deckCell))
             {
                 cell = deckCell;
@@ -2320,6 +2346,7 @@ namespace XCity
                     BuildTool.Pan => _trafficRoad >= 0 ? UiText.TrafficTapRoad : GetInspectionHint(),
                     BuildTool.Road => RoadHint,
                     BuildTool.Bridge => GetBridgeHint(),
+                    BuildTool.ExitRamp or BuildTool.EntranceRamp => _rampAnchor.HasValue ? _rampQuote == RampQuote.Ready ? UiText.RampPrice(_rampCost) : UiText.RampError(_rampQuote) : UiText.RampHint,
                     BuildTool.Diamond => _diamondAnchor.HasValue ? UiText.DiamondError(_diamondQuote) : UiText.DiamondHint,
                     BuildTool.Overpass => !_bridgeStart.HasValue ? UiText.OverpassHint : UiText.OverpassStatus(_overpassQuote),
                     BuildTool.AvenueOverpass => !_bridgeStart.HasValue || _overpassQuote == OverpassQuote.Endpoints ?

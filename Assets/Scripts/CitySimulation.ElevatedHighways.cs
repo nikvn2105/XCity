@@ -60,7 +60,7 @@ namespace XCity
             {
                 int x = key / GridSize, z = key % GridSize;
                 CityCell cell = _cells[x, z];
-                if (DiamondAt(x, z) != null || _elevatedTiles.ContainsKey(key) || cell.AvenueOverpassStep != 0 || cell.OverpassAxis != RoadConnections.None ||
+                if (DiamondAt(x, z) != null || PresetRampAt(x, z) != null || _elevatedTiles.ContainsKey(key) || cell.AvenueOverpassStep != 0 || cell.OverpassAxis != RoadConnections.None ||
                     cell.IsBridge || cell.Type is CellType.PortYard or CellType.RailYard)
                     return HighwayDeckQuote.Clearance;
                 float clearance = deck.Clearance(x, z, slice);
@@ -188,7 +188,7 @@ namespace XCity
 
         internal bool RemoveElevatedHighway(int id)
         {
-            if (IsBankrupt || IsGateSegment(id, elevated: true) || !_elevatedHighways.TryGetValue(id, out var deck)) return false;
+            if (IsBankrupt || IsGateSegment(id, elevated: true) || HighwayHasPresetRamp(id, elevated: true) || !_elevatedHighways.TryGetValue(id, out var deck)) return false;
             int cost = AffordableDemolition(deck.Geometry.Tiles.Count);
             SetElevatedHighway(id, deck, false);
             Money -= cost;
@@ -218,7 +218,7 @@ namespace XCity
 
         internal bool CanBuildUnderHighway(int x, int z, CellType type, BuildingModel model = BuildingModel.Default)
         {
-            if (type != CellType.Empty && DiamondAt(x, z) != null) return false;
+            if (type != CellType.Empty && (DiamondAt(x, z) != null || PresetRampAt(x, z) != null)) return false;
             int id = ElevatedHighwayAt(x, z);
             if (id == 0 || type == CellType.Empty) return true;
             int key = CellIndex(x, z);

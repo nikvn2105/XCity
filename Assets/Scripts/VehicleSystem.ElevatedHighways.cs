@@ -16,7 +16,7 @@ namespace XCity
             internal readonly List<int> Streets = new List<int>();
             internal int OutsideLot, StreetStart, StreetVersion, BankHeading;
             internal bool StreetActive, StreetPassed;
-            internal float Dwell;
+            internal float Dwell, StreetOffset;
         }
 
         private readonly Stack<Vehicle> _highwayDrivers = new Stack<Vehicle>(8);
@@ -26,9 +26,9 @@ namespace XCity
         private int _gateRouteVersion = -1, _gateTrafficSequence;
         private float _gateDepartureTimer;
         private bool _seededGateTraffic;
-        private readonly List<(int Bank, RoadConnections Inward, List<HighwayLeg> Legs)> _diamondTraffic = new List<(int, RoadConnections, List<HighwayLeg>)>();
-        private int _diamondRouteVersion = -1, _diamondTrafficIndex;
-        private float _diamondDepartureTimer;
+        private readonly List<(int Bank, RoadConnections Inward, List<HighwayLeg> Legs)> _junctionTraffic = new List<(int, RoadConnections, List<HighwayLeg>)>();
+        private int _junctionRouteVersion = -1, _junctionTrafficIndex;
+        private float _junctionDepartureTimer;
 
         private Vehicle CreateHighwayDriver(RoadPoint start, RoadPoint end, bool outer, List<HighwayLeg> route = null, VehicleTemplate template = null)
         {
@@ -109,12 +109,12 @@ namespace XCity
             }
         }
 
-        private void UpdateDiamondTraffic(float dt)
+        private void UpdateJunctionTraffic(float dt)
         {
-            if (_diamondRouteVersion != _city.HighwayNetworkVersion)
+            if (_junctionRouteVersion != _city.HighwayNetworkVersion)
             {
-                _diamondRouteVersion = _city.HighwayNetworkVersion;
-                _diamondTraffic.Clear();
+                _junctionRouteVersion = _city.HighwayNetworkVersion;
+                _junctionTraffic.Clear();
                 foreach (var diamond in _city.DiamondInterchanges.Values)
                 {
                     var shape = _city.Highways[diamond.Highway];
@@ -127,18 +127,29 @@ namespace XCity
                         foreach (var gate in _city.MapGates.Values)
                             if (_city.TryFindDiamondRoute(diamond, ramp, gate.Position, route)) break;
                         if (route.Count != 0 || _city.TryFindDiamondRoute(diamond, ramp, endpoint, route))
-                            _diamondTraffic.Add((ramp.Bank, inward, route));
+                            _junctionTraffic.Add((ramp.Bank, inward, route));
                     }
                 }
+                foreach (var ramp in _city.HighwayRamps.Values)
+                {
+                    var saved = ramp.Saved;
+                    var shape = saved.elevated ? _city.ElevatedHighways[ramp.Parent].Geometry : _city.Highways[ramp.Parent];
+                    var endpoint = shape.Offset(saved.entrance == saved.forward ? 1f : 0f, 0f, out _);
+                    var route = new List<HighwayLeg>();
+                    foreach (var gate in _city.MapGates.Values)
+                        if (_city.TryFindPresetRampRoute(ramp, gate.Position, route)) break;
+                    if (route.Count != 0 || _city.TryFindPresetRampRoute(ramp, endpoint, route))
+                        _junctionTraffic.Add((saved.road, RoadConnections.None, route));
+                }
             }
-            if (_diamondTraffic.Count == 0 || _activeHighwayDrivers >= 24) return;
-            _diamondDepartureTimer -= dt;
-            if (_diamondDepartureTimer > 0f) return;
-            _diamondDepartureTimer = 5.5f;
-            for (int i = 0; i < _diamondTraffic.Count; i++)
+            if (_junctionTraffic.Count == 0 || _activeHighwayDrivers >= 24) return;
+            _junctionDepartureTimer -= dt;
+            if (_junctionDepartureTimer > 0f) return;
+            _junctionDepartureTimer = 5.5f;
+            for (int i = 0; i < _junctionTraffic.Count; i++)
             {
-                if (_diamondTrafficIndex >= _diamondTraffic.Count) _diamondTrafficIndex = 0;
-                var route = _diamondTraffic[_diamondTrafficIndex++];
+                if (_junctionTrafficIndex >= _junctionTraffic.Count) _junctionTrafficIndex = 0;
+                var route = _junctionTraffic[_junctionTrafficIndex++];
                 int x = route.Bank / CitySimulation.GridSize, z = route.Bank % CitySimulation.GridSize;
                 if (!_view.Contains(x, z) || (_city.Roads.GetConnections(x, z) & ~route.Inward) == RoadConnections.None)
                     continue;
@@ -150,7 +161,7 @@ namespace XCity
         private void UpdateHighwayDrives(float dt)
         {
             UpdateMapGateTraffic(dt);
-            UpdateDiamondTraffic(dt);
+            UpdateJunctionTraffic(dt);
             if (_activeHighwayDrivers == 0)
             {
                 UpdateMoveInTraffic(dt);
@@ -178,10 +189,7 @@ namespace XCity
                     drive.Version = _city.HighwayNetworkVersion;
                     foreach (var leg in drive.Legs)
                     {
-                        bool valid = leg.Diamond != null ? _city.DiamondAt(leg.Diamond.Saved.x, leg.Diamond.Saved.z) == leg.Diamond : leg.Deck == null
-                            ? _city.Highways.TryGetValue(leg.Id, out var geometry) && geometry == leg.Geometry
-                            : _city.ElevatedHighways.TryGetValue(leg.Id, out var deck) && deck == leg.Deck;
-                        if (valid) continue;
+                        if (HighwayLegStillExists(leg)) continue;
                         if (drive.Outside != OutsideTrip.None) FinishOutsideTrip(vehicle, arrived: false);
                         else
                         {
@@ -200,6 +208,17 @@ namespace XCity
                 AdvanceOutsideHighway(vehicle, dt);
             }
             UpdateMoveInTraffic(dt);
+        }
+
+        private bool HighwayLegStillExists(HighwayLeg leg)
+        {
+            if (leg.Preset != null)
+                return _city.HighwayRamps.TryGetValue(leg.Preset.Saved.attachment, out var preset) && preset == leg.Preset;
+            if (leg.Diamond != null)
+                return _city.DiamondAt(leg.Diamond.Saved.x, leg.Diamond.Saved.z) == leg.Diamond;
+            return leg.Deck == null
+                ? _city.Highways.TryGetValue(leg.Id, out var geometry) && geometry == leg.Geometry
+                : _city.ElevatedHighways.TryGetValue(leg.Id, out var deck) && deck == leg.Deck;
         }
 
         private void AdvanceHighwayDriver(Vehicle vehicle, float distance)
@@ -272,6 +291,24 @@ namespace XCity
             }
             Update(0f);
             Debug.Log("XCITY_DIAMOND_PREVIEW traffic=4");
+        }
+
+        internal void PreviewPresetRampTraffic(HighwayRamp ramp)
+        {
+            var saved = ramp.Saved;
+            var geometry = saved.elevated ? _city.ElevatedHighways[ramp.Parent].Geometry : _city.Highways[ramp.Parent];
+            var endpoint = geometry.Offset(saved.entrance == saved.forward ? 1f : 0f, 0f, out _);
+            var route = new List<HighwayLeg>();
+            if (!_city.TryFindPresetRampRoute(ramp, endpoint, route))
+                throw new System.InvalidOperationException("The preset ramp is missing its highway connection.");
+            Vehicle vehicle = CreateHighwayDriver(default, default, true, route);
+            if (vehicle == null) throw new System.InvalidOperationException("Could not spawn preset ramp traffic.");
+            if (!saved.entrance) AdvanceHighwayDriver(vehicle, route[0].Length);
+            AdvanceHighwayDriver(vehicle, ramp.Length * .44f);
+            if (!ReferenceEquals(vehicle.Highway.Legs[vehicle.Highway.Leg].Preset, ramp))
+                throw new System.InvalidOperationException("The preset vehicle did not advance onto the branch.");
+            Update(0f);
+            Debug.Log($"XCITY_PRESET_RAMP elevated={saved.elevated} entrance={saved.entrance} piers={ramp.Piers.Count} traffic=1");
         }
 
         internal void PreviewMapGateTraffic()

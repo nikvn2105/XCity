@@ -10,27 +10,34 @@ namespace XCity
         internal readonly ElevatedHighway Deck;
         internal readonly bool Forward;
         internal readonly DiamondRamp Ramp;
+        internal readonly HighwayRamp Preset;
         internal readonly DiamondInterchange Diamond;
         private readonly float _offset, _limit;
         private float FullLength => Deck?.Length ?? Geometry.Arc.Length * ElevatedHighway.TileSize;
-        internal float Length => Ramp != null ? Ramp.Length : _limit > 0f ? _limit : FullLength;
+        internal float Length => Preset?.Length ?? Ramp?.Length ?? (_limit > 0f ? _limit : FullLength);
 
         internal HighwayLeg(int id, HighwayGeometry geometry, ElevatedHighway deck, bool forward)
         {
             Id = id; Geometry = geometry; Deck = deck; Forward = forward;
-            Ramp = null; Diamond = null; _offset = _limit = 0f;
+            Ramp = null; Diamond = null; Preset = null; _offset = _limit = 0f;
         }
 
         private HighwayLeg(HighwayLeg source, float offset, float length)
         {
             Id = source.Id; Geometry = source.Geometry; Deck = source.Deck; Forward = source.Forward;
-            Ramp = null; Diamond = null; _offset = offset; _limit = length;
+            Ramp = null; Diamond = null; Preset = null; _offset = offset; _limit = length;
         }
 
         internal HighwayLeg(DiamondInterchange diamond, DiamondRamp ramp)
         {
             Id = 0; Geometry = null; Deck = null; Forward = ramp.Forward;
-            Diamond = diamond; Ramp = ramp; _offset = _limit = 0f;
+            Diamond = diamond; Ramp = ramp; Preset = null; _offset = _limit = 0f;
+        }
+
+        internal HighwayLeg(HighwayRamp ramp)
+        {
+            Id = 0; Geometry = null; Deck = null; Forward = ramp.Saved.forward;
+            Diamond = null; Ramp = null; Preset = ramp; _offset = _limit = 0f;
         }
 
         internal HighwayLeg Trim(float start, float end) => new HighwayLeg(this, start, end - start);
@@ -52,6 +59,7 @@ namespace XCity
 
         internal RoadPoint Sample(float distance, bool outer, out float elevation, out RoadPoint direction, out float grade)
         {
+            if (Preset != null) return Preset.Sample(distance, out direction, out elevation, out grade);
             if (Ramp != null) return Ramp.Sample(distance, out direction, out elevation, out grade);
             float traveled = distance + _offset;
             float s = Forward ? traveled : FullLength - traveled;

@@ -313,6 +313,7 @@ namespace XCity
         public SavedElevatedHighway[] elevatedHighways;
         public SavedDiamondInterchange[] diamondInterchanges;
         public int[] pendingMoveIns;
+        public SavedHighwayRamp[] highwayRamps;
         public bool sandbox;
         public BusRouteData[] busRoutes;
         public int nextBusRouteId;
@@ -379,7 +380,7 @@ namespace XCity
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
         // 15: gas power plant.
         internal const int CivicServiceTierSchemaVersion = 46;
-        internal const int CurrentSchemaVersion = OutsideTrafficSchemaVersion;
+        internal const int CurrentSchemaVersion = PresetRampSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -410,6 +411,7 @@ namespace XCity
         {
             internal int HighwayAdded, DeckAdded;
             internal DiamondInterchange DiamondAdded;
+            internal HighwayRamp PresetRampAdded, PresetRampRemoved;
             internal List<DiamondInterchange> DiamondsRemoved;
             internal (int Id, ElevatedHighway Deck) DeckRemoved;
             internal List<(int Id, HighwayGeometry Geometry)> HighwaysRemoved;
@@ -617,6 +619,16 @@ namespace XCity
                 return TryBuildSidewalks(tiles);
             }
             if (IsBankrupt) return false;
+            if (type == CellType.Empty && _presetRamps.Count != 0)
+            {
+                var selection = new List<(int X, int Z)>();
+                foreach (var point in points)
+                {
+                    if (PresetRampAt(point.X, point.Z) != null) return TryRemovePresetRamp(point.X, point.Z);
+                    selection.Add(point);
+                }
+                points = selection;
+            }
             if (type != CellType.Empty && BuildingCatalog.UnlockPopulation(model) > PeakPopulation) return false;
             int moneyBefore = Money;
             var changed = new List<(int X, int Z, CityCell Cell)>();
@@ -738,6 +750,8 @@ namespace XCity
                 NotifyTerrainChanged(step.Terrain);
                 return true;
             }
+            if (step.PresetRampAdded != null) SetPresetRamp(step.PresetRampAdded, false);
+            if (step.PresetRampRemoved != null) SetPresetRamp(step.PresetRampRemoved, true);
             if (step.DiamondAdded != null) SetDiamond(step.DiamondAdded, false);
             if (step.HighwayAdded != 0) DetachHighway(step.HighwayAdded);
             if (step.DeckAdded != 0) SetElevatedHighway(step.DeckAdded, _elevatedHighways[step.DeckAdded], false);
@@ -791,6 +805,7 @@ namespace XCity
             if (IsBankrupt || !IsInBounds(x, z) || type < CellType.Empty || type > CellType.CivicService)
                 return false;
 
+            if (PresetRampAt(x, z) != null) return false;
             var diamond = DiamondAt(x, z);
             if (diamond != null)
             {
@@ -1246,6 +1261,7 @@ namespace XCity
             WriteElevatedHighways(snapshot);
             WriteDiamonds(snapshot);
             SaveMoveIns(snapshot);
+            WritePresetRamps(snapshot);
             WriteBusRoutes(snapshot);
             WriteMetroRoutes(snapshot);
             WriteRailRoutes(snapshot);
@@ -1382,7 +1398,7 @@ namespace XCity
                 restored.RestoreBudget(snapshot);
                 if (!restored.RestoreUtilityOutputs(snapshot)) return false;
                 restored.RestoreRoadSegments(snapshot);
-                if (!restored.RestoreHighways(snapshot) || !restored.RestoreElevatedHighways(snapshot) || !restored.RestoreDiamonds(snapshot) || !restored.RestoreMoveIns(snapshot)) return false;
+                if (!restored.RestoreHighways(snapshot) || !restored.RestoreElevatedHighways(snapshot) || !restored.RestoreDiamonds(snapshot) || !restored.RestoreMoveIns(snapshot) || !restored.RestorePresetRamps(snapshot)) return false;
                 if (!restored.RestoreBusRoutes(snapshot)) return false;
                 if (!restored.RestoreMetroRoutes(snapshot)) return false;
                 if (!restored.RestoreRailRoutes(snapshot) || !restored.RestorePortStocks(snapshot) || !restored.RestoreRailLogistics(snapshot) || !restored.RestoreFerryRoutes(snapshot) ||
