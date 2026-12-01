@@ -77,13 +77,13 @@ namespace XCity
             var shape = deck?.Geometry ?? _highways[parent];
             var point = new RoadPoint(saved.attachment / GridSize + .5f, saved.attachment % GridSize + .5f);
             float location = shape.Arc.ClosestDistance(point);
-            float miles = deck == null ? location * ElevatedHighway.TileSize :
+            float along = deck == null ? location * ElevatedHighway.TileSize :
                 ClosestDeckDistance(deck, point, location / shape.Arc.Length);
             float full = deck?.Length ?? shape.Arc.Length * ElevatedHighway.TileSize;
-            float other = miles + (saved.forward != saved.entrance ? 1f : -1f) *
+            float other = along + (saved.forward != saved.entrance ? 1f : -1f) *
                 DiamondRamp.TaperCells * ElevatedHighway.TileSize;
-            if (miles < 2f || miles > full - 2f || other < 2f || other > full - 2f) return false;
-            RoadPoint a = At(miles, out var travel, out float y, out float grade);
+            if (along < 2f || along > full - 2f || other < 2f || other > full - 2f) return false;
+            RoadPoint a = At(along, out var travel, out float y, out float grade);
             RoadPoint b = At(other, out var shoulder, out float y2, out float grade2);
             if (Math.Abs(grade) > .002f || Math.Abs(grade2) > .002f || Math.Abs(y - y2) > .015f ||
                 !saved.elevated && (!HighwayGround((int)b.X, (int)b.Z) || !HighwayGround((int)a.X, (int)a.Z))) return false;
@@ -91,7 +91,7 @@ namespace XCity
             if (RoadPoint.Dot(travel, Cardinal(travel)) < .975f) return false;
             float outward = saved.entrance ? -1f : 1f;
             attach = new RampAttachment(parent, a + travel.Right * .8f, b + shoulder.Right * HighwayRamp.ShoulderLane,
-                travel * outward, shoulder * outward, travel, y, saved.forward ? miles : full - miles);
+                travel * outward, shoulder * outward, travel, y, saved.forward ? along : full - along);
             return true;
 
             RoadPoint At(float distance, out RoadPoint bearing, out float height, out float gradient)
@@ -150,8 +150,10 @@ namespace XCity
             var taper = HighwayRamp.Curve(attach.Lane, attach.Bearing, attach.BranchStart, attach.BranchBearing, 1.14f);
             var route = HighwayRamp.Curve(attach.BranchStart, attach.BranchBearing, finish, outward, run / 3f);
             if (!HighwayRamp.HasGentleCurve(taper) || !HighwayRamp.HasGentleCurve(route)) return RampQuote.Length;
+            float streetHeight = WorldTerrain.SurfaceY(x, z);
+            if (saved.elevated && streetHeight > attach.Height + .01f) return RampQuote.Level;
             var ramp = new HighwayRamp(saved, attach.Parent, heading, attach.Distance, taper, route,
-                attach.Height, WorldTerrain.SurfaceY(x, z));
+                attach.Height, streetHeight);
             if (!ramp.FitsGrade) return RampQuote.Length;
             if (!CollectRampTiles(ramp)) return RampQuote.Obstructed;
 

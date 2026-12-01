@@ -96,6 +96,21 @@ namespace XCity.Tests
             Assert.Single(restored.HighwayRamps);
         }
 
+        [Fact]
+        public void ElevatedBranchCanCrossRailWithoutPlacingAPierOnIt()
+        {
+            var city = MakeFixture(3, out int x, out int z);
+            Assert.Equal(RampQuote.Ready, city.QuotePresetRamp(x, z, true, false, out var plan, out _));
+            int overRail = plan.Piers.Keys.First(key => plan.Height(plan.Piers[key]) > ElevatedHighway.RailClearance + .7f);
+            int rx = overRail / CitySimulation.GridSize, rz = overRail % CitySimulation.GridSize;
+            Assert.True(city.TryBuildRail(new[] { (rx, rz), (rx + 1, rz) }));
+            Assert.True(city.TryBuildPresetRamp(x, z, true, false));
+            var installed = Assert.Single(city.HighwayRamps).Value;
+            Assert.Contains(overRail, installed.Tiles.Keys);
+            Assert.DoesNotContain(overRail, installed.Piers.Keys);
+            Assert.Equal(CellType.Rail, city.GetCell(rx, rz).Type);
+        }
+
         private static CitySimulation MakeFixture(int level, out int x, out int z,
             RoadType roadType = RoadType.Street, bool reverse = false, int collectorLength = 110)
         {
