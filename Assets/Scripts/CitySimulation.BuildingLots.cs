@@ -100,11 +100,11 @@ namespace XCity
             {
                 var footprint = BuildingCatalog.Footprint(model);
                 if (size.Width != footprint.Width || size.Depth != footprint.Depth) return LotIssue.Unavailable;
-                return QuoteMarinePort(x, z, model, size, out lot, cost);
+                return QuoteMarinePort(x, z, model, size, out lot, cost, facing);
             }
             bool vehicleRoad = model == BuildingModel.FarmWarehouse;
             if (IsFarm(model)) return LotIssue.Unavailable;
-            if (model == BuildingModel.LargeWaterPump) return QuoteLargeWaterPump(x, z, size, out lot, cost);
+            if (model == BuildingModel.LargeWaterPump) return QuoteLargeWaterPump(x, z, size, out lot, cost, facing);
             if (vehicleRoad || utilityLot || civicFacility)
             {
                 BuildingFootprint required = BuildingCatalog.Footprint(model);

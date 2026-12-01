@@ -24,22 +24,27 @@ namespace XCity
             if (size.IsMultiTile)
             {
                 LotIssue issue = QuoteBuildingLot(x, z, type, model, size, out lot, out cost);
-                if (issue is not (LotIssue.None or LotIssue.Funds) ||
-                    IsMarinePort(model) || model == BuildingModel.LargeWaterPump) return issue;
+                if (issue is not (LotIssue.None or LotIssue.Funds)) return issue;
                 for (int turn = 0; turn < BuildingFronts.Length; turn++)
                 {
                     var candidate = new BuildingLot(x, z, size, turn);
-                    if (CheckLotGround(candidate, true) == LotIssue.None &&
-                        FirstLotRoad(candidate, BuildingFronts[turn], vehicleRoad: model == BuildingModel.FarmWarehouse) >= 0)
-                        facings |= 1 << turn;
+                    bool valid = IsMarinePort(model)
+                        ? QuoteMarinePort(x, z, model, size, out candidate, cost, turn) is LotIssue.None or LotIssue.Funds
+                        : model == BuildingModel.LargeWaterPump
+                            ? QuoteLargeWaterPump(x, z, size, out candidate, cost, turn) is LotIssue.None or LotIssue.Funds
+                            : CheckLotGround(candidate, true) == LotIssue.None &&
+                                FirstLotRoad(candidate, BuildingFronts[turn], vehicleRoad: model == BuildingModel.FarmWarehouse) >= 0;
+                    if (!valid) continue;
+                    facings |= 1 << turn;
+                    if (turn == desiredTurns) lot = candidate;
                 }
-                if ((uint)desiredTurns < 4 && (facings & (1 << desiredTurns)) != 0)
-                    lot = new BuildingLot(x, z, size, desiredTurns);
                 return issue;
             }
 
             int facing = IsInBounds(x, z) ? FindAdjacentBuildingFacing(x, z) : -1;
             int turns = facing < 0 ? 0 : facing;
+            if (model == BuildingModel.Harbor && TryHarborFacing(x, z, out int towardWater, out _, out _))
+                turns = towardWater;
             if (CanStoreManualFacing(type, model))
             {
                 if ((IsTransitStop(model) || IsZoneBuildingType(type)) && IsInBounds(x, z))
