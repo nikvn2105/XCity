@@ -259,9 +259,12 @@ namespace XCity
         {
             if (vessel.Template.Kind is not (VesselKind.CargoShip or VesselKind.SuperContainer)) return;
             HarborTrade trade = _city.GetHarborTrade(vessel.MarineAnchor);
-            bool hasYard = _city.HasPortYards(vessel.MarineAnchor);
-            if (hasYard && trade.Imported == 0 && trade.Exported == 0) return;
+            if (_city.HasPortYards(vessel.MarineAnchor) && trade.Imported == 0 && trade.Exported == 0) return;
+            StartCargoHandling(vessel, trade);
+        }
 
+        private void StartCargoHandling(Vessel vessel, HarborTrade trade)
+        {
             PortTransferDirection direction = trade.Exported > trade.Imported
                 ? PortTransferDirection.Export
                 : trade.Imported > trade.Exported
@@ -294,20 +297,38 @@ namespace XCity
         internal bool PreviewPortForkliftCarry(int port, out Vector3 position)
         {
             PreviewDockedCargo(port);
+            if (!_portForklifts.ContainsKey(port))
+                throw new System.InvalidOperationException($"The preview port {port} has no forklift at a connected yard.");
+
+            Vessel cargo = null;
             foreach (var vessel in _vessels)
+                if (vessel.MarineAnchor == port && vessel.Escort == null) { cargo = vessel; break; }
+            if (cargo == null)
             {
-                var transfer = vessel.CargoTransfer;
-                if (vessel.MarineAnchor != port || vessel.Escort != null || transfer == null || vessel.ForkliftPath == null)
+                int x = port / CitySimulation.GridSize, z = port % CitySimulation.GridSize;
+                var cell = _city.GetCell(x, z);
+                if (!_city.TryPortApproach(x, z, cell.Model, cell.LotTurns, false, out var water, out int side))
+                    throw new System.InvalidOperationException($"The preview port {port} has no berth.");
+                cargo = NewVessel(VesselKind.CargoShip, x ^ z);
+                cargo.MarineAnchor = port;
+                SetCargoBerth(cargo, water, side, super: false, cell);
+                cargo.DockYaw = cargo.Yaw = Bearing(cargo.Dock - cargo.Approach);
+                cargo.Position = cargo.Dock;
+                cargo.PauseTimer = 9f;
+            }
+
+            // The preview supplies one import handoff at the dock. Gameplay takes
+            // the same input from the port's current sea trade.
+            StartCargoHandling(cargo, new HarborTrade(imported: 1, exported: 0));
+            var transfer = cargo.CargoTransfer;
+            for (int i = 0; i < 600 && transfer.IsActive; i++)
+            {
+                UpdateServiceVessel(cargo, .05f);
+                if (transfer.Stage != PortTransferStage.StackerTransport || transfer.StageProgress is < .32f or > .68f)
                     continue;
-                for (int i = 0; i < 600 && transfer.IsActive; i++)
-                {
-                    UpdateServiceVessel(vessel, .05f);
-                    if (transfer.Stage != PortTransferStage.StackerTransport || transfer.StageProgress is < .32f or > .68f)
-                        continue;
-                    position = Vector(transfer.ContainerPosition);
-                    RenderFleet();
-                    return true;
-                }
+                position = Vector(transfer.ContainerPosition);
+                RenderFleet();
+                return true;
             }
             position = default;
             return false;

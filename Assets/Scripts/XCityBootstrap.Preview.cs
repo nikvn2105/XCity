@@ -218,8 +218,6 @@ namespace XCity
                     {
                         var order = BuildPortFreightPreviewOrder();
                         forkliftPort = order.Origin;
-                        for (int tick = 0; tick < 12 && _city.GetHarborTrade(forkliftPort).Imported == 0; tick++)
-                            _city.Tick();
                         int x = forkliftPort / GridSize, z = forkliftPort % GridSize;
                         var portLot = _city.GetBuildingLot(x, z);
                         int origin = CitySimulation.LegacyOffset;
