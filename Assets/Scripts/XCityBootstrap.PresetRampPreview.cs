@@ -74,7 +74,7 @@ namespace XCity
             var target = BuildPresetRampPreview(elevated: true, out _, free: true);
             _city.Sandbox = true;
             float offset = CitySimulation.LegacyOffset * CellSize;
-            _camTarget = target + new Vector3(offset, 0f, offset);
+            _camTarget = target + new Vector3(offset, 0f, offset - 4f * CellSize);
             _camDistance = 140f;
             _camPitch = 60f;
             _camYaw = 0f;
