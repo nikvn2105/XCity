@@ -9,6 +9,9 @@ namespace XCity
     {
         private IEnumerator CaptureOpeningPreview()
         {
+            // Xvfb can leave the window unfocused; this capture needs frames across several seconds.
+            Application.runInBackground = true;
+            QualitySettings.vSyncCount = 0;
             _simSpeed = 0f;
             _save = new CitySave(Path.Combine(_previewOutput, "opening-preview-save"), JsonUtility.ToJson,
                 JsonUtility.FromJson, tick => (int)GameClock.DayAt(tick), message => Debug.LogWarning(message),
