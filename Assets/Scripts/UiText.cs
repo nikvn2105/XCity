@@ -457,6 +457,10 @@ namespace XCity
             _ => HighwayCurveBlocked
         };
 
+        public const string OutsideMovingVan = "Xe chuyển nhà";
+        public const string OutsideImportTruck = "Xe giao hàng từ ngoài bản đồ";
+        public const string OutsideExportTruck = "Xe chở hàng ra ngoài bản đồ";
+
         public const string DiamondName = "Nút giao hình thoi";
         public const string DiamondHint = "Chạm tim đoạn cao tốc mặt đất để xem và đặt nút giao hình thoi";
         internal static string DiamondError(DiamondQuote quote) => quote switch

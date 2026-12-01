@@ -69,13 +69,24 @@ namespace XCity
             _freightDispatchTimer = .25f;
             _freightSearches = 0;
             _canDispatchFreight ??= CanDispatchFreight;
-            if (_city.FreightMissions.TryDispatch(_canDispatchFreight, out var order))
-                SpawnFreightTruck(order);
+            if (!_city.FreightMissions.TryDispatch(_canDispatchFreight, out var order)) return;
+            if (order.IsOffMap)
+                SpawnOutsideTrip(order.IsOutsideExport ? OutsideTrip.Export : OutsideTrip.Import,
+                    order.IsOutsideExport ? order.Origin : order.Destination, order, _freightOutsideRoute);
+            else SpawnFreightTruck(order);
         }
 
         private bool CanDispatchFreight(FreightOrder order)
         {
             if (_freightSearches >= FreightPathBudget) return false;
+            if (order.IsOffMap)
+            {
+                if (_vehicles.Count >= MaxVehicles || !_city.IsOutsideFreightEligible(order)) return false;
+                bool ready = PlanOutsideTrip(order.IsOutsideExport ? order.Origin : order.Destination,
+                    order.IsOutsideExport, _freightOutsideRoute, out bool searched);
+                if (searched) _freightSearches++;
+                return ready;
+            }
             int start = _city.FreightAccessRoad(order, origin: true);
             int end = _city.FreightAccessRoad(order, origin: false);
             if (_freightDisconnected.TryGetValue(order, out var blocked) && blocked == (start, end)) return false;
@@ -255,7 +266,8 @@ namespace XCity
                     Conflicts(other.Vehicle)) return true;
             if (_streetEffectsVisible)
                 foreach (var other in _vehicles)
-                    if (other.Highway == null && other.Emergency?.Visible != false && Conflicts(other) && other.T < .6f) return true;
+                    if ((other.Highway == null || other.Highway.StreetActive && !other.Highway.Finished) &&
+                        other.Emergency?.Visible != false && Conflicts(other) && other.T < .6f) return true;
             return false;
 
             bool Conflicts(Vehicle other) => other.Cell == cell &&

@@ -213,7 +213,8 @@ namespace XCity
         {
             if (TryReadVehiclePose(id, out var vehicle, out worldPos, out _))
             {
-                displayName = vehicle.Emergency == null ? vehicle.Template.DisplayName : EmergencyFollowLabel(vehicle);
+                displayName = vehicle.Emergency != null ? EmergencyFollowLabel(vehicle) :
+                    OutsideTripLabel(vehicle.Highway?.Outside ?? OutsideTrip.None) ?? vehicle.Template.DisplayName;
                 return true;
             }
             displayName = null;
@@ -1977,6 +1978,9 @@ namespace XCity
 
         public void Dispose()
         {
+            foreach (Vehicle vehicle in _vehicles)
+                if (vehicle.Highway is { Outside: not OutsideTrip.None, Finished: false })
+                    FinishOutsideTrip(vehicle, arrived: false);
             _city.CellChanged -= OnParkingCellChanged;
             _parkedRenderer.Dispose();
             if (_mesh != null) UnityEngine.Object.Destroy(_mesh);

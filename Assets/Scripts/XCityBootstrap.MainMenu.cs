@@ -60,7 +60,7 @@ namespace XCity
                 WorldTerrain.Use(new MapSpec(MapStyle.Continent, 9));
                 var preview = new CitySimulation();
                 if (!preview.TryGenerateStarterHighway()) throw new InvalidOperationException("Starter highway preview could not generate its route.");
-                return preview;
+                return PrepareOutsidePreview(preview);
             }
             SaveSession session = _nextSaveSession;
             _nextSaveSession = null;

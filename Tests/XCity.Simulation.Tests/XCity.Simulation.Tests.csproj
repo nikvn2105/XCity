@@ -42,6 +42,7 @@
     <Compile Include="../../Assets/Scripts/CitySimulation.HighwayNetwork.cs" Link="Simulation/CitySimulation.HighwayNetwork.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.MapGates.cs" Link="Simulation/CitySimulation.MapGates.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.DiamondInterchanges.cs" Link="Simulation/CitySimulation.DiamondInterchanges.cs" />
+    <Compile Include="../../Assets/Scripts/CitySimulation.OutsideTraffic.cs" Link="Simulation/CitySimulation.OutsideTraffic.cs" />
     <Compile Include="../../Assets/Scripts/StarterHighwayPlanner.cs" Link="Simulation/StarterHighwayPlanner.cs" />
     <Compile Include="../../Assets/Scripts/ElevatedHighway.cs" Link="Simulation/ElevatedHighway.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.ElevatedHighways.cs" Link="Simulation/CitySimulation.ElevatedHighways.cs" />

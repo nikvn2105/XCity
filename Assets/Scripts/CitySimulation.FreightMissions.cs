@@ -8,6 +8,8 @@ namespace XCity
             new Dictionary<int, (int, int)>();
         private readonly HashSet<int> _marketsWithProduce = new HashSet<int>();
         private readonly FreightMissionQueue _freightMissions = new FreightMissionQueue();
+        private int _outsideFreightVersion = -1;
+        private System.Predicate<FreightOrder> _discardOutsideFreight;
 
         internal FreightMissionQueue FreightMissions => _freightMissions;
 
@@ -17,6 +19,12 @@ namespace XCity
             _marketsWithProduce.Clear();
             if (_farmShipments != null)
                 foreach (var shipment in _farmShipments) _marketsWithProduce.Add(shipment.Market);
+
+            if (_mapGates.Count != 0)
+            {
+                _discardOutsideFreight ??= order => order.IsOffMap && !IsOutsideFreightEligible(order);
+                _freightMissions.RemoveInvalid(_discardOutsideFreight);
+            }
 
             foreach (var (order, units) in _trafficResult.FreightAllocations)
             {
@@ -44,6 +52,30 @@ namespace XCity
                     _freightPortHandoffs[port] = (accepted.Imports - count, accepted.Exports);
                 }
             }
+            PublishOutsideFreight();
+        }
+
+        private void PublishOutsideFreight()
+        {
+            if (_mapGates.Count == 0 || _outsideFreightVersion == TrafficVersion) return;
+            _outsideFreightVersion = TrafficVersion;
+            foreach (int lot in _occupied)
+            {
+                int x = lot / GridSize, z = lot % GridSize;
+                if (NeedsCargoDelivery(x, z) && !_marketsWithProduce.Contains(lot))
+                    _freightMissions.EnqueueShop(new FreightOrder(FreightSource.OffMap, -1, lot), needsDelivery: true, assigned: false);
+                else if (CannotShipCargo(x, z))
+                    _freightMissions.EnqueueOutsideExport(new FreightOrder(FreightSource.OffMap, lot, -1));
+            }
+        }
+
+        internal bool IsOutsideFreightEligible(FreightOrder order)
+        {
+            if (!order.IsOffMap || !FreightEndpointsExist(order)) return false;
+            int lot = order.IsOutsideExport ? order.Origin : order.Destination;
+            int x = lot / GridSize, z = lot % GridSize;
+            return order.IsOutsideExport ? CannotShipCargo(x, z) :
+                NeedsCargoDelivery(x, z) && !_marketsWithProduce.Contains(lot);
         }
 
         internal bool FreightEndpointsExist(FreightOrder order) =>
@@ -51,6 +83,7 @@ namespace XCity
 
         internal bool FreightEndpointExists(FreightOrder order, bool origin)
         {
+            if (order.IsOffMap && origin != order.IsOutsideExport) return _mapGates.Count != 0;
             int lot = origin ? order.Origin : order.Destination;
             if ((uint)lot >= GridSize * GridSize) return false;
             CityCell cell = _cells[lot / GridSize, lot % GridSize];
