@@ -131,7 +131,9 @@ namespace XCity
                 ("preset-ground-ramp", Vector3.zero, 60f, 58f, 24f),
                 ("preset-elevated-ramp", Vector3.zero, 94f, 25f, 330f),
                 ("free-ramp-review", Vector3.zero, 138f, 68f, 14f),
-                ("free-ramp-traffic", Vector3.zero, 110f, 35f, 330f)
+                ("free-ramp-traffic", Vector3.zero, 110f, 35f, 330f),
+                ("rail-forklift-loading", Vector3.zero, 26f, 59f, 328f),
+                ("rail-forklift-unloading", Vector3.zero, 26f, 58f, 32f)
             };
 
             const int width = 1280;
@@ -145,6 +147,7 @@ namespace XCity
             RenderTexture prevCamTarget = _cam.targetTexture;
             WorldView lastPrewarmed = LocalView;
             bool previewSandbox = _city.Sandbox;
+            (int Origin, int Destination) forkliftStations = default;
 
             try
             {
@@ -177,6 +180,13 @@ namespace XCity
                         shot.Target = RampPreviewFocus(ramp);
                         SelectTool(BuildTool.Pan);
                     }
+                    if (shot.Name == "rail-forklift-loading")
+                    {
+                        forkliftStations = BuildRailForkliftPreview();
+                        shot.Target = StageRailForkliftPreview(forkliftStations.Origin, loading: true);
+                    }
+                    else if (shot.Name == "rail-forklift-unloading")
+                        shot.Target = StageRailForkliftPreview(forkliftStations.Destination, loading: false);
                     if (shot.Name == "diamond-interchange") shot.Target = BuildDiamondPreview(out diamond);
                     if (shot.Name is "elevated-highway-curve" or "elevated-highway-water")
                         shot.Target = BuildElevatedHighwayPreview(shot.Name == "elevated-highway-water", out deck);
@@ -609,6 +619,79 @@ namespace XCity
             }
             finally { _city.Sandbox = sandbox; }
             throw new InvalidOperationException("Cannot place the preview highway on this map.");
+        }
+
+        private (int Origin, int Destination) BuildRailForkliftPreview()
+        {
+            const int width = 18, depth = 8;
+            for (int x = 165; x < GridSize - width; x++)
+            for (int z = 350; z < GridSize - depth; z++)
+            {
+                float elevation = WorldTerrain.SurfaceY(x, z);
+                bool flat = true;
+                for (int dx = 0; dx < width && flat; dx++)
+                for (int dz = 0; dz < depth && flat; dz++)
+                {
+                    int tx = x + dx, tz = z + dz;
+                    flat = WorldTerrain.IsLand(tx, tz) && !WorldTerrain.IsSlope(tx, tz) &&
+                        WorldTerrain.SurfaceY(tx, tz) == elevation && _city.GetCell(tx, tz).Type == CellType.Empty &&
+                        _city.ElevatedHighwayAt(tx, tz) == 0 && _city.PresetRampAt(tx, tz) == null;
+                }
+                if (!flat) continue;
+
+                int sx = x + 3, sz = z + 3;
+                int origin = CitySimulation.CellIndex(sx, sz);
+                int destination = CitySimulation.CellIndex(sx + 10, sz);
+                var road = new (int, int)[width];
+                var rail = new (int, int)[9];
+                for (int i = 0; i < road.Length; i++) road[i] = (x + i, sz + 2);
+                for (int i = 0; i < rail.Length; i++) rail[i] = (sx + i + 1, sz + 1);
+                if (!_city.TryBuildRoad(road, RoadType.Street) ||
+                    !_city.TryBuildThroughRailStation(sx, sz, freight: true) ||
+                    !_city.TryBuildThroughRailStation(sx + 10, sz, freight: true) ||
+                    !_city.TryBuildRailYard(sx - 1, sz - 2, origin) ||
+                    !_city.TryBuildRailYard(sx + 9, sz - 2, destination) ||
+                    !_city.TryBuildRail(rail) || !_city.TryCreateRailRoute(new[] { origin, destination }, freight: true))
+                    throw new InvalidOperationException("Could not build the rail forklift preview site.");
+
+                var routes = _city.RailRoutes;
+                int route = routes[routes.Count - 1].Id;
+                if (!_city.TryBuyRailTrain(origin, route, RailEngine.Standard, 4))
+                    throw new InvalidOperationException("Could not buy the rail forklift preview train.");
+                var arrivals = new List<RailShipment>();
+                for (int i = 0; i < 3; i++)
+                {
+                    int factory = CitySimulation.CellIndex(x + i, sz + 2);
+                    int shop = CitySimulation.CellIndex(x + width - 1 - i, sz + 2);
+                    arrivals.Add(new RailShipment
+                    {
+                        route = route, origin = origin, destination = destination,
+                        factory = factory, shop = shop, firstRoad = factory, lastRoad = shop
+                    });
+                }
+                _city.QueueRailShipments(arrivals);
+                foreach (var item in arrivals) _city.RailTruckArrived(item);
+                if (_city.RailYardInventory(origin).Stock != arrivals.Count)
+                    throw new InvalidOperationException("The preview yard did not receive its truck containers.");
+                return (origin, destination);
+            }
+            throw new InvalidOperationException("No flat rail forklift preview site.");
+        }
+
+        private Vector3 StageRailForkliftPreview(int station, bool loading)
+        {
+            for (int i = 0; i < 1800; i++)
+            {
+                _trains.Update(.05f);
+                // Advance a little into the carry segment so the vehicle is clear of the rack.
+                if (!_trains.TryPreviewForklift(station, loading, out _)) continue;
+                _trains.Update(.35f);
+                if (!_trains.TryPreviewForklift(station, loading, out var crate)) continue;
+                Debug.Log($"XCITY_RAIL_FORKLIFT loading={loading} station={station}");
+                float offset = CitySimulation.LegacyOffset * CellSize;
+                return crate - new Vector3(offset, 0f, offset);
+            }
+            throw new InvalidOperationException($"No rail forklift cargo movement at station {station}.");
         }
 
         private Vector3 BuildRailNetworkPreview()

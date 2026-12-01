@@ -272,8 +272,14 @@ namespace XCity.Tests
             }
             Assert.Equal((0, 0, 32), reloaded.PortYardInventory(port));
             Assert.Equal((2, 8), reloaded.RailYardInventory(firstStation));
-            reloaded.RailTrainDeparted(route, 0, 1, 8);
-            reloaded.RailTrainArrived(route, lastStation);
+            var service = reloaded.RailRoutes.Single(r => r.Id == route);
+            while (reloaded.TryPlanRailForklift(service, 0, 1, 8, out var load))
+                Assert.True(reloaded.TryPlaceRailForklift(load));
+            while (reloaded.TryPlanRailForklift(service, 1, -1, 8, out var unload))
+            {
+                Assert.Equal(lastStation, unload.Station);
+                Assert.True(reloaded.TryPlaceRailForklift(unload));
+            }
             Assert.Equal((2, 8), reloaded.RailYardInventory(lastStation));
             foreach (RailShipment item in shipments)
             {

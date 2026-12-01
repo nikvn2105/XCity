@@ -90,6 +90,7 @@ namespace XCity
             {
                 old.Remove(index);
                 if (old.Count == 0) _railYards.Remove(previous.RailStationOwner - 1);
+                RailYardLayoutChanged?.Invoke(previous.RailStationOwner - 1);
             }
             if (current.Type == CellType.RailYard && current.RailYardAnchor == index + 1)
             {
@@ -97,6 +98,7 @@ namespace XCity
                 if (!_railYards.TryGetValue(station, out var yards))
                     _railYards.Add(station, yards = new SortedSet<int>());
                 yards.Add(index);
+                RailYardLayoutChanged?.Invoke(station);
             }
         }
 
@@ -189,21 +191,6 @@ namespace XCity
             (RailYardUsed(station, includeReservations: false), _railYards.TryGetValue(station, out var yards)
                 ? yards.Count * RailYardCapacity : 0);
 
-        internal int YardTileContainers(int x, int z, CityCell tile)
-        {
-            int station = tile.RailStationOwner - 1;
-            if (!_railYards.TryGetValue(station, out var yards)) return 0;
-            int stock = RailYardUsed(station, includeReservations: false);
-            int own = tile.RailYardAnchor - 1;
-            foreach (int anchor in yards)
-            {
-                if (anchor != own) { stock -= RailYardCapacity; continue; }
-                int ordinal = (x - anchor / GridSize) * 2 + z - anchor % GridSize;
-                return Math.Max(0, Math.Min(2, stock - 2 * ordinal));
-            }
-            return 0;
-        }
-
         private int RailYardUsed(int station, bool includeReservations)
         {
             int count = 0;
@@ -223,11 +210,7 @@ namespace XCity
         private void NotifyRailYards(int station)
         {
             if (IsRailStation(station)) CellChanged?.Invoke(station / GridSize, station % GridSize);
-            if (!_railYards.TryGetValue(station, out var yards)) return;
-            foreach (int anchor in yards)
-            for (int dx = 0; dx < 2; dx++)
-            for (int dz = 0; dz < 2; dz++)
-                CellChanged?.Invoke(anchor / GridSize + dx, anchor % GridSize + dz);
+            RailYardChanged?.Invoke(station);
         }
 
         internal bool UsesManagedRailFreight(RailRoute route)
@@ -238,7 +221,7 @@ namespace XCity
             return true;
         }
 
-        private void QueueRailShipments(List<RailShipment> offers)
+        internal void QueueRailShipments(List<RailShipment> offers)
         {
             foreach (var item in offers)
             {
@@ -284,41 +267,6 @@ namespace XCity
             shipment.phase = RailShipmentPhase.TruckToShop;
             NotifyRailYards(shipment.destination);
             return true;
-        }
-
-        internal void RailTrainDeparted(int routeId, int stop, int direction, int capacity)
-        {
-            RefreshRailRoutes();
-            var route = _railRoutes.Find(item => item.Id == routeId);
-            if (route == null || !route.Active || !UsesManagedRailFreight(route)) return;
-            int station = route.Stations[stop];
-            int load = RailTrainLoad(routeId);
-            int previousLoad = load;
-            foreach (var item in _railShipments)
-            {
-                if (load >= capacity) break;
-                if (item.route != routeId || item.origin != station || item.phase != RailShipmentPhase.Waiting ||
-                    !RailYardRoom(item.destination)) continue;
-                int target = stop + direction;
-                while (target >= 0 && target < route.Stations.Count && route.Stations[target] != item.destination)
-                    target += direction;
-                if (target < 0 || target >= route.Stations.Count) continue;
-                item.phase = RailShipmentPhase.OnTrain;
-                load++;
-            }
-            if (load != previousLoad) NotifyRailYards(station);
-        }
-
-        internal void RailTrainArrived(int routeId, int station)
-        {
-            bool unloaded = false;
-            foreach (var item in _railShipments)
-            {
-                if (item.route != routeId || item.destination != station || item.phase != RailShipmentPhase.OnTrain) continue;
-                item.phase = RailShipmentPhase.AtDestination;
-                unloaded = true;
-            }
-            if (unloaded) NotifyRailYards(station);
         }
 
         internal int RailTrainLoad(int route)
