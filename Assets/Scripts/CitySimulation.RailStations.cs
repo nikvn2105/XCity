@@ -51,7 +51,8 @@ namespace XCity
 
         private const int ThroughRailSchemaVersion = 43;
 
-        internal bool TryQuoteThroughRailStation(int x, int z, out RoadConnections facing)
+        internal bool TryQuoteThroughRailStation(int x, int z, out RoadConnections facing,
+            RoadConnections preferred = RoadConnections.None)
         {
             facing = RoadConnections.None;
             if (!IsInBounds(x, z) || !WorldTerrain.IsLand(x, z) || WorldTerrain.IsSlope(x, z)) return false;
@@ -59,6 +60,7 @@ namespace XCity
             for (int d = 0; d < 4; d++)
             {
                 var side = (RoadConnections)(1 << d);
+                if (preferred != RoadConnections.None && side != preferred) continue;
                 if (StationAccess(x, z, side, rail: false) < 0) continue;
                 bool clear = true;
                 for (int i = 0; i < 6 && clear; i++)
@@ -75,9 +77,10 @@ namespace XCity
             return false;
         }
 
-        internal bool TryBuildThroughRailStation(int x, int z, bool freight)
+        internal bool TryBuildThroughRailStation(int x, int z, bool freight,
+            RoadConnections preferred = RoadConnections.None)
         {
-            if (IsBankrupt || Money < RailStationCost || !TryQuoteThroughRailStation(x, z, out var facing)) return false;
+            if (IsBankrupt || Money < RailStationCost || !TryQuoteThroughRailStation(x, z, out var facing, preferred)) return false;
             var changed = new List<(int X, int Z, CityCell Cell)>(6);
             BuildRailStation(x, z, facing, RailStationCost, changed, freight ? (byte)2 : (byte)1);
             PushUndo(changed, RailStationCost);

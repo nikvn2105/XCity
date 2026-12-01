@@ -1,0 +1,267 @@
+using System;
+using System.Collections;
+using System.IO;
+using UnityEngine;
+
+namespace XCity
+{
+    public partial class XCityBootstrap
+    {
+        private IEnumerator CaptureBuildReviewPreview()
+        {
+            Application.runInBackground = true;
+            _simSpeed = 0f;
+            yield return null;
+            Vector2Int site;
+            int money = _city.Money;
+            try
+            {
+                site = PrepareReviewSite();
+                Canvas.ForceUpdateCanvases();
+                FitBuildBar();
+                SelectTool(BuildTool.Road);
+                DragRoad(site, site + 5 * Vector2Int.right);
+                CheckReview(_pendingBuild == PendingBuild.Stroke && _confirmBuild.interactable &&
+                    _city.Money == money && _city.GetCell(site.x, site.y).Type == CellType.Empty, "road not staged");
+            }
+            catch (Exception error)
+            {
+                Debug.LogException(error);
+                Application.Quit(1);
+                yield break;
+            }
+
+            yield return new WaitForEndOfFrame();
+            try
+            {
+                WriteUiKitPreviewFrame("confirm-road.png");
+                CancelBuildReview();
+                CheckReview(_city.Money == money && _city.GetCell(site.x, site.y).Type == CellType.Empty, "cancel built a road");
+                DragRoad(site, site + 5 * Vector2Int.right);
+                _confirmBuild.onClick.Invoke();
+                CheckReview(_city.GetCell(site.x + 5, site.y).Type == CellType.Road && _city.Money < money, "confirm did not build road");
+                CheckReview(_city.TryUndoBuild() && _city.Money == money, "road did not undo in one step");
+
+                _quickBuild = true;
+                DragRoad(site, site + 5 * Vector2Int.right);
+                CheckReview(_pendingBuild == PendingBuild.None && _city.GetCell(site.x + 5, site.y).Type == CellType.Road,
+                    "quick build did not accept a straight stroke");
+                CheckReview(_city.TryUndoBuild() && _city.Money == money, "quick road did not undo");
+                Vector2 start = ReviewScreen(site);
+                Vector2 corner = ReviewScreen(site + 5 * Vector2Int.right);
+                Vector2 end = ReviewScreen(site + 5 * Vector2Int.right + 2 * Vector2Int.up);
+                BeginGesture(start);
+                ContinueGesture(corner);
+                ContinueGesture(end);
+                EndGesture(end);
+                CheckReview(_pendingBuild == PendingBuild.Stroke && _city.Money == money, "quick build accepted a turn");
+                CancelBuildReview();
+                _quickBuild = false;
+
+                SelectTool(BuildTool.PowerPlant);
+                _activeBuildingModel = BuildingModel.DieselPlant;
+                Vector2 spot = ReviewScreen(site + 2 * Vector2Int.right);
+                BeginGesture(spot);
+                EndGesture(spot);
+                CheckReview(_pendingBuild == PendingBuild.Building && _confirmBuild.interactable &&
+                    _constructionGhostRenderer.enabled && _city.Money == money, "building not staged");
+                int previous = _quotedTurns;
+                _adjustBuild.onClick.Invoke();
+                CheckReview(_quotedTurns == ((previous + 1) & 3) && _city.Money == money, "rotation did not update the quote");
+                _camTarget = new Vector3((site.x + 2.5f) * CellSize, WorldTerrain.SurfaceY(site.x, site.y),
+                    (site.y + .5f) * CellSize);
+                _camPitch = 52f;
+                _camDistance = 32f;
+                UpdateCameraTransform();
+            }
+            catch (Exception error)
+            {
+                Debug.LogException(error);
+                Application.Quit(1);
+                yield break;
+            }
+
+            yield return null;
+            yield return new WaitForEndOfFrame();
+            try
+            {
+                WriteUiKitPreviewFrame("confirm-building.png");
+                int turns = _quotedTurns;
+                _confirmBuild.onClick.Invoke();
+                var cell = _city.GetCell(site.x + 2, site.y);
+                CheckReview(cell.Model == BuildingModel.DieselPlant && cell.LotTurns == turns && _city.Money < money,
+                    "confirmed building did not match its preview");
+                CheckReview(_city.TryUndoBuild() && _city.Money == money, "building did not undo in one step");
+                Debug.Log($"XCITY_BUILD_REVIEW {Screen.width}x{Screen.height} cancel=ok confirm=ok undo=ok quick=straight rotation=ok");
+            }
+            catch (Exception error)
+            {
+                Debug.LogException(error);
+                Application.Quit(1);
+                yield break;
+            }
+
+            IEnumerator logistics = CaptureLogisticsBuildReview();
+            while (true)
+            {
+                try
+                {
+                    if (!logistics.MoveNext()) break;
+                }
+                catch (Exception error)
+                {
+                    Debug.LogException(error);
+                    Application.Quit(1);
+                    yield break;
+                }
+                yield return logistics.Current;
+            }
+            Application.Quit();
+        }
+
+        private IEnumerator CaptureLogisticsBuildReview()
+        {
+            Vector2Int site = PrepareReviewSite(width: 14, depth: 10) + new Vector2Int(2, 2);
+            Vector2Int station = site + 3 * Vector2Int.right;
+            Vector2Int road = station + 2 * Vector2Int.up;
+            CheckReview(_city.TrySetCell(road.x, road.y, CellType.Road), "station access road failed");
+            int money = _city.Money;
+            FocusLogisticsReview(station, 36f, 24f);
+            yield return null;
+
+            StageLogisticsReview(BuildTool.CivicService, BuildingModel.RailStation, station);
+            CheckReview(_pendingBuild == PendingBuild.Building && _confirmBuild.interactable &&
+                _constructionGhostMesh.bounds.size.x >= 3 * CellSize && _constructionGhostMesh.bounds.size.y > 2f &&
+                _city.Money == money && _city.GetCell(station.x, station.y).Type == CellType.Empty, "passenger station ghost");
+            int passengerVertices = _constructionGhostMesh.vertexCount;
+            yield return new WaitForEndOfFrame();
+            WriteUiKitPreviewFrame("confirm-passenger-station.png");
+            CancelBuildReview();
+            CheckReview(!_constructionGhostRenderer.enabled && _city.Money == money, "station cancel left a ghost or charged money");
+            StageLogisticsReview(BuildTool.CivicService, BuildingModel.RailStation, station);
+            _confirmBuild.onClick.Invoke();
+            CheckReview(_city.GetCell(station.x, station.y).RailStationLayout == 1 && _city.TryUndoBuild() &&
+                _city.Money == money, "passenger station confirm/undo");
+
+            StageLogisticsReview(BuildTool.RailFreightStation, BuildingModel.RailStation, station);
+            CheckReview(_confirmBuild.interactable && _constructionGhostMesh.vertexCount > passengerVertices &&
+                _city.Money == money, "freight station needs its own model");
+            yield return new WaitForEndOfFrame();
+            WriteUiKitPreviewFrame("confirm-freight-station.png");
+            _confirmBuild.onClick.Invoke();
+            CheckReview(_city.GetCell(station.x, station.y).RailStationLayout == 2, "freight station confirmation");
+            int freightMoney = _city.Money;
+            FocusLogisticsReview(site + Vector2Int.right, 43f, 22f);
+            yield return null;
+
+            StageLogisticsReview(BuildTool.RailYard, BuildingModel.Default, site);
+            VerifyYardGhost(site, 2, freightMoney);
+            yield return new WaitForEndOfFrame();
+            WriteUiKitPreviewFrame("confirm-rail-yard.png");
+            CancelBuildReview();
+            CheckReview(!_constructionGhostRenderer.enabled && _city.Money == freightMoney, "rail yard cancel left a ghost");
+            StageLogisticsReview(BuildTool.RailYard, BuildingModel.Default, site);
+            _confirmBuild.onClick.Invoke();
+            CheckReview(_city.GetCell(site.x, site.y).Type == CellType.RailYard && _city.TryUndoBuild() &&
+                _city.Money == freightMoney, "rail yard confirm/undo");
+
+            var port = BuildMarinePreview(BuildingModel.CargoPort, freight: true);
+            int px = port.Anchor / GridSize, pz = port.Anchor % GridSize;
+            var lot = _city.GetBuildingLot(px, pz);
+            Vector2Int? portYard = null;
+            for (int x = lot.MinX - CitySimulation.PortYardSize; x <= lot.MaxX + 1 && !portYard.HasValue; x++)
+            for (int z = lot.MinZ - CitySimulation.PortYardSize; z <= lot.MaxZ + 1 && !portYard.HasValue; z++)
+            {
+                _city.PortYardOwners(x, z, _containerYardOwners);
+                if (_containerYardOwners.Contains(port.Anchor)) portYard = new Vector2Int(x, z);
+            }
+            CheckReview(portYard.HasValue, "no port yard preview site");
+            site = portYard.Value;
+            money = _city.Money;
+            FocusLogisticsReview(site + Vector2Int.one, 57f, port.Yaw);
+            yield return null;
+
+            StageLogisticsReview(BuildTool.PortYard, BuildingModel.Default, site);
+            VerifyYardGhost(site, CitySimulation.PortYardSize, money);
+            yield return new WaitForEndOfFrame();
+            WriteUiKitPreviewFrame("confirm-port-yard.png");
+            _confirmBuild.onClick.Invoke();
+            CheckReview(_city.GetCell(site.x, site.y).Type == CellType.PortYard && _city.TryUndoBuild() &&
+                _city.Money == money && !_constructionGhostRenderer.enabled, "port yard confirm/undo");
+
+            Debug.Log($"XCITY_LOGISTICS_BUILD_REVIEW {Screen.width}x{Screen.height} passenger=ok freight=ok railYard=ok portYard=ok cancel=ok undo=ok");
+        }
+
+        private void StageLogisticsReview(BuildTool tool, BuildingModel model, Vector2Int anchor)
+        {
+            SelectTool(tool);
+            _activeBuildingModel = model;
+            Vector2 spot = ReviewScreen(anchor);
+            CheckReview(!IsPointerOverUI(spot), "logistics tool point hidden by HUD");
+            BeginGesture(spot);
+            EndGesture(spot);
+        }
+
+        private void VerifyYardGhost(Vector2Int anchor, int size, int money)
+        {
+            Vector3 bounds = _constructionGhostMesh.bounds.size;
+            CheckReview(_pendingBuild == PendingBuild.Yard && _confirmBuild.interactable &&
+                _constructionGhostRenderer.enabled && Mathf.Abs(bounds.x - size * CellSize) < .01f &&
+                Mathf.Abs(bounds.z - size * CellSize) < .01f && bounds.y > .1f &&
+                _city.GetCell(anchor.x, anchor.y).Type == CellType.Empty && _city.Money == money, "yard ghost or staged quote");
+        }
+
+        private void FocusLogisticsReview(Vector2Int anchor, float distance, float yaw)
+        {
+            _camTarget = new Vector3((anchor.x + .5f) * CellSize, WorldTerrain.SurfaceY(anchor.x, anchor.y),
+                (anchor.y + .5f) * CellSize);
+            _camPitch = 61f;
+            _camDistance = distance;
+            _camYaw = yaw;
+            UpdateCameraTransform();
+            RefreshSceneDetail(int.MaxValue);
+        }
+
+        private Vector2Int PrepareReviewSite(int width = 8, int depth = 5)
+        {
+            for (int x = 170; x < GridSize - width; x++)
+            for (int z = 180; z < GridSize - depth; z++)
+            {
+                bool clear = true;
+                for (int dx = 0; dx < width && clear; dx++)
+                for (int dz = 0; dz < depth && clear; dz++)
+                    clear = _city.GetCell(x + dx, z + dz).Type == CellType.Empty &&
+                        WorldTerrain.IsLand(x + dx, z + dz) && !WorldTerrain.IsSlope(x + dx, z + dz);
+                if (!clear) continue;
+                _camTarget = new Vector3((x + 3f) * CellSize, WorldTerrain.SurfaceY(x, z), (z + .5f) * CellSize);
+                _camPitch = 64f;
+                _camDistance = 52f;
+                _camYaw = 0f;
+                _weatherPreview = WeatherKind.Sunny;
+                _dayNight.SetMode(LightingMode.Day);
+                UpdateCameraTransform();
+                RefreshSceneDetail(int.MaxValue);
+                return new Vector2Int(x, z);
+            }
+            throw new InvalidOperationException("No construction preview site.");
+        }
+
+        private void DragRoad(Vector2Int first, Vector2Int last)
+        {
+            Vector2 begin = ReviewScreen(first), end = ReviewScreen(last);
+            CheckReview(!IsPointerOverUI(begin) && !IsPointerOverUI(end), "road endpoints hidden by HUD");
+            BeginGesture(begin);
+            ContinueGesture(end);
+            EndGesture(end);
+        }
+
+        private Vector2 ReviewScreen(Vector2Int cell) =>
+            _cam.WorldToScreenPoint(new Vector3((cell.x + .5f) * CellSize, WorldTerrain.SurfaceY(cell.x, cell.y),
+                (cell.y + .5f) * CellSize));
+
+        private static void CheckReview(bool condition, string issue)
+        {
+            if (!condition) throw new InvalidOperationException($"Construction preview: {issue}.");
+        }
+    }
+}

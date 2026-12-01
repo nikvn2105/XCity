@@ -402,6 +402,16 @@ namespace XCity
             for (int i = start; i < start + count; i++) _colors[i] = color;
         }
 
+        internal void TintVertexColors(Color32 tint)
+        {
+            for (int i = 0; i < _colors.Count; i++)
+            {
+                Color32 color = Color32.Lerp(_colors[i], tint, .48f);
+                color.a = tint.a;
+                _colors[i] = color;
+            }
+        }
+
         internal void ApplyColors(Mesh mesh) => mesh.SetColors(_colors);
 
         public void ApplyTo(Mesh mesh)

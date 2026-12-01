@@ -35,6 +35,7 @@
     <Compile Include="../../Assets/Scripts/CitySimulation.cs" Link="Simulation/CitySimulation.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.TransportLots.cs" Link="Simulation/CitySimulation.TransportLots.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.BuildingLots.cs" Link="Simulation/CitySimulation.BuildingLots.cs" />
+    <Compile Include="../../Assets/Scripts/CitySimulation.ManualPlacement.cs" Link="Simulation/CitySimulation.ManualPlacement.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.Avenues.cs" Link="Simulation/CitySimulation.Avenues.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.Garbage.cs" Link="Simulation/CitySimulation.Garbage.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.Utilities.cs" Link="Simulation/CitySimulation.Utilities.cs" />

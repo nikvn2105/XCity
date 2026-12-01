@@ -187,7 +187,7 @@ namespace XCity
         private void FaceCurve(MeshBuilder mesh, int start, int x, int z, CityCell cell, int quarterTurns, Vector3 center)
         {
             // A harbor faces water rather than its access road.
-            if (cell.HasBuildingLot || ServiceCatalog.HasHelipad(cell.Model) ||
+            if (cell.HasBuildingLot || CitySimulation.HasManualFacing(cell) || ServiceCatalog.HasHelipad(cell.Model) ||
                 cell.Model is BuildingModel.Harbor or BuildingModel.RailStation or
                     BuildingModel.WindPlant or BuildingModel.DieselPlant or BuildingModel.Incinerator ||
                 !_city.RoadCurves.TryFacing(x, z, out var facing)) return;
@@ -751,7 +751,7 @@ namespace XCity
         internal static int PickQuarterTurns(CitySimulation city, int x, int z)
         {
             CityCell cell = city.GetCell(x, z);
-            if (cell.HasBuildingLot) return cell.LotTurns;
+            if (cell.HasBuildingLot || CitySimulation.HasManualFacing(cell)) return cell.LotTurns;
             if (cell.RailStationFacing != RoadConnections.None)
                 return cell.RailStationFacing switch
                 {

@@ -9,7 +9,7 @@ namespace XCity
 
         private void OnRoadSegmentChanged(int id, RoadSegment segment, bool added)
         {
-            foreach (var (x, z) in CitySimulation.RasterizeSegment(segment))
+            foreach (var (x, z) in CitySimulation.SegmentFootprint(segment))
             {
                 if (RoadCatalog.IsPaired(segment.type)) MarkRoadNeighborhood(x, z);
                 else MarkChunk(x, z, includeScenery: true);
@@ -25,7 +25,9 @@ namespace XCity
             Vector3 center, CityCell cell, bool scenery)
         {
             bool junction = _curves.IsJunction(x, z);
-            if (!_curves.TryGet(x, z, out RoadCurveCell span) && !junction) return false;
+            bool wide = _curves.TryGetWideAvenue(x, z, out var slice);
+            bool curved = _curves.TryGet(x, z, out var span);
+            if (!wide && !curved && !junction) return false;
 
             Color32 asphalt = GetRoadColor(x, z);
             if (junction)
@@ -47,9 +49,41 @@ namespace XCity
             }
 
             AddSlopedGround(mesh, surface, _infoView ? GetInfoGroundColor(cell, x, z) : GetNaturalGroundColor(x, z));
-            AddRoadRibbon(mesh, span, x, z, center, cell.RoadType, asphalt, scenery);
+            if (wide) AddWideAvenueCurve(mesh, slice, x, z, center, asphalt);
+            else AddRoadRibbon(mesh, span, x, z, center, cell.RoadType, asphalt, scenery);
             if (!_infoView) AddRoadSigns(mesh, center, x, z, _cellSize * 0.5f, RoadHalfWidth(cell.RoadType));
             return true;
+        }
+
+        private void AddWideAvenueCurve(MeshBuilder mesh, HighwayGeometry.Slice slice, int x, int z,
+            Vector3 center, Color32 asphalt)
+        {
+            const float half = HighwayGeometry.AvenueHalfWidth;
+            Span<RoadPoint> quad = stackalloc RoadPoint[4];
+            Span<RoadPoint> clipped = stackalloc RoadPoint[8];
+            Color32 paving = _infoView ? GetInfoGroundColor(_city.GetCell(x, z), x, z) : Paving;
+            for (int i = slice.First; i <= slice.Last; i++)
+            {
+                Strip(i, -.86f, .86f, RoadY, asphalt, quad, clipped);
+                Strip(i, -half, -.86f, CurbY, paving, quad, clipped);
+                Strip(i, .86f, half, CurbY, paving, quad, clipped);
+                if (_infoView) continue;
+                Strip(i, -.035f, .035f, CurbY, Curb, quad, clipped);
+                if ((i / 3 & 1) != 0) continue;
+                Strip(i, -.46f, -.44f, PaintY, LanePaint, quad, clipped);
+                Strip(i, .44f, .46f, PaintY, LanePaint, quad, clipped);
+            }
+
+            void Strip(int step, float a, float b, float height, Color32 tint, Span<RoadPoint> strip, Span<RoadPoint> tile)
+            {
+                slice.Geometry.Quad(step, a, b, strip);
+                int count = HighwayGeometry.ClipToTile(strip, x, z, tile);
+                if (count < 3) return;
+                Vector3 first = LocalRibbonPoint(tile[0], x, z, center, height);
+                for (int i = 2; i < count; i++)
+                    mesh.AddTriangle(first, LocalRibbonPoint(tile[i - 1], x, z, center, height),
+                        LocalRibbonPoint(tile[i], x, z, center, height), Vector3.up, tint);
+            }
         }
 
         private void AddJunctionMarkings(MeshBuilder mesh, int x, int z, TerrainPatch surface, Vector3 center)

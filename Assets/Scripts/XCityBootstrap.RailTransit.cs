@@ -109,20 +109,14 @@ namespace XCity
             FindContainerYardOwners(anchor);
             _strokeCost = _containerYardOwners.Count > 0 ? ContainerYardCost : 0;
             _strokeOverBudget = _strokeCost > _city.Money;
-            var material = _containerYardOwners.Count > 0 && !_strokeOverBudget ? _roadPreviewMat : _invalidPreviewMat;
-            int size = UsingPortYard ? CitySimulation.PortYardSize : 2;
-            for (int dx = 0; dx < size; dx++)
-            for (int dz = 0; dz < size; dz++)
-            {
-                var tile = anchor + new Vector2Int(dx, dz);
-                if (CitySimulation.IsInBounds(tile.x, tile.y))
-                    ShowStreetPreview(_avenuePreviewCount++, tile, material, PreviewRise(tile));
-            }
-            if (!showOwner || _containerYardOwners.Count == 0) return;
-            _containerYardOwnerChoice %= _containerYardOwners.Count;
-            int station = _containerYardOwners[_containerYardOwnerChoice], x = station / GridSize, z = station % GridSize;
+            bool valid = _containerYardOwners.Count > 0 && !_strokeOverBudget && !_city.IsBankrupt;
+            int owner = _containerYardOwners.Count == 0 ? -1 :
+                _containerYardOwners[showOwner ? _containerYardOwnerChoice % _containerYardOwners.Count : 0];
+            ShowContainerYardGhost(anchor, valid, owner);
+            if (!showOwner || owner < 0) return;
+            int x = owner / GridSize, z = owner % GridSize;
             _containerYardChoiceLabel.text = UiText.ContainerYardOwner(UsingPortYard, x, z,
-                _containerYardOwnerChoice + 1, _containerYardOwners.Count);
+                _containerYardOwnerChoice % _containerYardOwners.Count + 1, _containerYardOwners.Count);
             if (UsingPortYard)
             {
                 BuildingLot lot = _city.GetBuildingLot(x, z);
@@ -211,6 +205,7 @@ namespace XCity
             if (!_containerYardDraft.HasValue) return;
             _containerYardDraft = null;
             if (_containerYardChoicePanel != null) _containerYardChoicePanel.SetActive(false);
+            if (_constructionGhostRenderer != null) _constructionGhostRenderer.enabled = false;
             HideStreetPreview();
         }
 

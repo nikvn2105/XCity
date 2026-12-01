@@ -5,6 +5,33 @@ namespace XCity
 {
     internal sealed partial class CityChunkRenderer
     {
+        internal void BuildCardDiamond(Mesh mesh, DiamondInterchange diamond)
+        {
+            _surface.Clear();
+            for (int dx = -14; dx <= 14; dx++)
+            for (int dz = -9; dz <= 9; dz++)
+            {
+                int x = diamond.Saved.x + dx, z = diamond.Saved.z + dz;
+                CityCell cell = _city.GetCell(x, z);
+                var center = new Vector3(dx * _cellSize, WorldTerrain.SurfaceY(x, z), dz * _cellSize);
+                AddDiamondRamps(_surface, x, z, center);
+                bool hasDeck = _city.TryGetOverpassProfile(x, z, out var deck);
+                if (hasDeck)
+                {
+                    var bridgeCenter = new Vector3(center.x, 0f, center.z);
+                    AddBridge(bridgeCenter, deck, full: false, emitScenery: false, x, z);
+                    AddRoadDetails(_surface, bridgeCenter, x, z, cell, deck);
+                }
+                if (cell.Type != CellType.Road) continue;
+                if (cell.RoadType == RoadType.Highway)
+                    AddHighwaySurface(_surface, x, z, center, near: true, lamps: false);
+                else if (!hasDeck)
+                    AddStreet(_surface, center, WorldTerrain.GetSurface(x, z), x, z, false);
+            }
+            _surface.ApplyTo(mesh);
+            _surface.Clear();
+        }
+
         private void AddDiamondRamps(MeshBuilder mesh, int x, int z, Vector3 center)
         {
             var diamond = _city.DiamondAt(x, z);

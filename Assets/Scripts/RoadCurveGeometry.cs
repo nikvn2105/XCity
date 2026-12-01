@@ -48,7 +48,9 @@ namespace XCity
             return new RoadPoint(x, z);
         }
 
-        internal RoadPoint Sample(float distance, out RoadPoint forward)
+        internal RoadPoint Sample(float distance, out RoadPoint forward) => Sample(distance, out forward, out _);
+
+        internal RoadPoint Sample(float distance, out RoadPoint forward, out float parameter)
         {
             distance = Math.Max(0f, Math.Min(Length, distance));
             int index = Array.BinarySearch(_distances, distance);
@@ -56,6 +58,7 @@ namespace XCity
             index = Math.Max(1, index);
             float from = _distances[index - 1], to = _distances[index];
             float t = (index - 1 + (to > from ? (distance - from) / (to - from) : 0f)) / (_distances.Length - 1);
+            parameter = t;
             if (_segment.starterCubic)
             {
                 float u = 1f - t;
@@ -212,6 +215,15 @@ namespace XCity
             city.RoadSegmentChanged += Changed;
         }
 
+        private readonly Dictionary<int, HighwayGeometry> _wideAvenues = new Dictionary<int, HighwayGeometry>();
+
+        internal bool TryGetWideAvenue(int x, int z, out HighwayGeometry.Slice slice)
+        {
+            slice = default;
+            return _wideAvenues.TryGetValue(_city.SegmentAt(x, z), out var geometry) &&
+                geometry.Tiles.TryGetValue(CitySimulation.CellIndex(x, z), out slice);
+        }
+
         private void Changed(int id, RoadSegment segment, bool added)
         {
             if (added) { Add(id, segment); return; }
@@ -222,16 +234,32 @@ namespace XCity
                 if (_memberships[index] == 1) _memberships.Remove(index);
                 else _memberships[index]--;
             }
+            _wideAvenues.Remove(id);
             _paths.Remove(id);
             _arcs.Remove(id);
         }
 
         private void Add(int id, RoadSegment segment)
         {
-            var arc = new RoadArc(segment);
+            HighwayGeometry avenue = null;
+            if (segment.wideAvenue && HighwayGeometry.TryCreateAvenue(segment, out avenue))
+                _wideAvenues[id] = avenue;
+            var arc = avenue != null ? avenue.Arc : new RoadArc(segment);
             var path = CitySimulation.RasterizeSegment(segment);
             _arcs[id] = arc;
             _paths[id] = path;
+            if (avenue != null)
+            {
+                _paths[id] = new List<(int X, int Z)>(avenue.Tiles.Count);
+                foreach (int tile in avenue.Tiles.Keys)
+                    _paths[id].Add((tile / CitySimulation.GridSize, tile % CitySimulation.GridSize));
+            }
+            foreach (var (x, z) in _paths[id])
+            {
+                int index = CitySimulation.CellIndex(x, z);
+                _memberships.TryGetValue(index, out int count);
+                _memberships[index] = count + 1;
+            }
             var cuts = new float[path.Count + 1];
             cuts[path.Count] = arc.Length;
             float minimum = arc.Length / (path.Count * 32f);
@@ -244,8 +272,6 @@ namespace XCity
             {
                 var (x, z) = path[i];
                 int index = CitySimulation.CellIndex(x, z);
-                _memberships.TryGetValue(index, out int count);
-                _memberships[index] = count + 1;
                 if (_city.SegmentAt(x, z) != id || _cells.ContainsKey(index)) continue;
                 bool before = i > 0, after = i + 1 < path.Count;
                 _cells[index] = new RoadCurveCell(arc, Center(path[i]), before ? Center(path[i - 1]) : default,
@@ -269,6 +295,18 @@ namespace XCity
             _memberships.TryGetValue(CitySimulation.CellIndex(x, z), out int count);
             if (count > 1 || (count > 0 && owner == 0)) return true;
             if (owner == 0) return false;
+
+            if (_wideAvenues.ContainsKey(owner))
+            {
+                int connections = (int)_city.Roads.GetConnections(x, z);
+                for (int dir = 0; dir < 4; dir++)
+                {
+                    if ((connections & (1 << dir)) == 0) continue;
+                    RoadPoint step = Step(dir);
+                    if (_city.SegmentAt(x + (int)step.X, z + (int)step.Z) != owner) return true;
+                }
+                return false;
+            }
 
             if (!TryGet(x, z, out RoadCurveCell span)) return false;
             int links = (int)_city.Roads.GetConnections(x, z), degree = 0;
