@@ -24,7 +24,9 @@ namespace XCity
             if (_newMapSeed == 0) _newMapSeed = Random.Range(1, 1000000);
             GameObject row = AddMenuGroup(dialog, "MapPicker", horizontal: true);
             row.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;
-            row.AddComponent<LayoutElement>().minHeight = 150f;
+            var rowSize = row.AddComponent<LayoutElement>();
+            rowSize.minHeight = rowSize.preferredHeight = 150f;
+            rowSize.flexibleHeight = 0f;
 
             var frame = new GameObject("Preview", typeof(RectTransform));
             frame.transform.SetParent(row.transform, false);
@@ -39,8 +41,7 @@ namespace XCity
             AddMenuColumn(controls.transform, 0, 8);
             AddMenuLabel(controls.transform, UiText.MapLabel, UiTheme.SmallSize, 22f, UiTheme.TextMuted);
 
-            GameObject styles = AddMenuGroup(controls.transform, "Styles", horizontal: true);
-            styles.AddComponent<LayoutElement>().minHeight = UiTheme.MinTouch;
+            GameObject styles = AddMenuActionRow(controls.transform, "Styles");
             for (int i = 0; i < PickerStyles.Length; i++)
             {
                 MapStyle style = PickerStyles[i];
@@ -51,8 +52,7 @@ namespace XCity
                 }, UiTheme.Button);
             }
 
-            GameObject seedRow = AddMenuGroup(controls.transform, "Seed", horizontal: true);
-            seedRow.AddComponent<LayoutElement>().minHeight = UiTheme.MinTouch;
+            GameObject seedRow = AddMenuActionRow(controls.transform, "Seed");
             _mapSeedText = AddMenuLabel(seedRow.transform, "", UiTheme.SmallSize, UiTheme.MinTouch, UiTheme.TextSoft);
             AddMenuButton(seedRow.transform, UiText.RandomMap, UiIcon.Recycling, () =>
             {
@@ -66,7 +66,7 @@ namespace XCity
         private void RefreshMapPicker()
         {
             for (int i = 0; i < PickerStyles.Length; i++)
-                _mapStyleButtons[i].image.color = PickerStyles[i] == _newMapStyle ? UiTheme.Active : UiTheme.Button;
+                StyleUiButton(_mapStyleButtons[i], PickerStyles[i] == _newMapStyle ? UiTheme.Selected : UiTheme.Button);
             _mapSeedText.text = _newMapStyle == MapStyle.Classic ? UiText.ClassicMapNote : UiText.MapSeed(_newMapSeed);
 
             float[] height = MapGenerator.Generate(NewMapSpec, out var start, out var water, out _);

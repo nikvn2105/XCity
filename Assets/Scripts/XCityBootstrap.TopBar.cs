@@ -5,8 +5,7 @@ using UnityEngine.UI;
 
 namespace XCity
 {
-    // Top bar as three floating panels (stats, clock and speed, icon buttons) and toasts that appear
-    // in the centre under the hint, separate from the tool hint itself.
+    // City status, simulation controls and actions share one strip above the map.
     public partial class XCityBootstrap
     {
         private const int MaxToasts = 3;
@@ -49,18 +48,21 @@ namespace XCity
         // Builds the top bar inside `bar` (a transparent strip across the top of the safe area).
         private void SetupTopBar(RectTransform bar, Font font)
         {
+            var surface = bar.gameObject.AddComponent<Image>();
+            surface.color = UiTheme.HudSurface;
+            UiTheme.Float(surface, UiTheme.HudPanelRadius);
             var row = bar.gameObject.AddComponent<HorizontalLayoutGroup>();
-            row.spacing = 10;
+            row.spacing = UiTheme.SpaceMedium;
             row.childControlWidth = row.childControlHeight = true;
             row.childForceExpandWidth = false;
             row.childForceExpandHeight = true;
 
             // Stats: money | people | demand.
-            Transform stats = CreateTopPanel(bar, "Stats", 14);
-            _moneyText = CreateIconStat(stats, UiIcon.Wallet, UiTheme.Gold, 128f, font);
+            Transform stats = CreateTopGroup(bar, "Stats", UiTheme.SpaceLarge);
+            _moneyText = CreateIconStat(stats, UiIcon.Wallet, UiTheme.HudAccentText, 128f, font);
             WireTopBarAction(_moneyText.transform.parent.gameObject, ToggleBudget);
             CreateDivider(stats);
-            _peopleText = CreateIconStat(stats, UiIcon.People, UiTheme.Sky, 112f, font);
+            _peopleText = CreateIconStat(stats, UiIcon.People, UiTheme.HudAccentText, 112f, font);
             WireTopBarAction(_peopleText.transform.parent.gameObject, ToggleGrowthOutlook);
             CreateDivider(stats);
             var rci = new GameObject("RCIBars", typeof(RectTransform));
@@ -77,11 +79,11 @@ namespace XCity
             _rciOfficeFill = CreateDemandBar(rci.transform, font, "O", UiTheme.Sky);
 
             // Clock and speed.
-            Transform clock = CreateTopPanel(bar, "Clock", 12);
+            Transform clock = CreateTopGroup(bar, "Clock", UiTheme.SpaceMedium);
             _clockText = CreateIconStat(clock, UiIcon.Clock, UiTheme.TextSoft, 62f, font);
             SetupWeatherIcon(clock);
-            var seg = CreatePanel(clock, "Speed", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, UiTheme.Button);
-            UiTheme.Round(seg.GetComponent<Image>(), 11f, outline: false);
+            var seg = CreatePanel(clock, "Speed", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, UiTheme.HudInset);
+            UiTheme.Round(seg.GetComponent<Image>(), UiTheme.HudButtonRadius, outline: false);
             var segRow = seg.AddComponent<HorizontalLayoutGroup>();
             segRow.padding = new RectOffset(3, 3, 6, 6);
             segRow.spacing = 2;
@@ -96,7 +98,8 @@ namespace XCity
                     ? CreateIconButton(seg.transform, labels[i], "Speed_" + i, 20)
                     : CreateHudButton(seg.transform, font, labels[i], "Speed_" + i);
                 button.GetComponentInChildren<Text>().fontSize = i == 0 ? 20 : UiTheme.SmallSize;
-                button.gameObject.AddComponent<LayoutElement>().preferredWidth = 44f;
+                var size = button.GetComponent<LayoutElement>() ?? button.gameObject.AddComponent<LayoutElement>();
+                size.minWidth = size.preferredWidth = UiTheme.MinTouch;
                 button.image.color = Color.clear;
                 button.onClick.AddListener(() => SetSimSpeed(speed));
                 _speedButtons[i] = button.image;
@@ -107,13 +110,15 @@ namespace XCity
             spacer.AddComponent<LayoutElement>().flexibleWidth = 1f;
 
             // Icon buttons; SetupUXToolbar adds lighting, follow, audio and settings after a divider.
-            _topButtons = CreateTopPanel(bar, "Buttons", 6);
+            _topButtons = CreateTopGroup(bar, "Buttons", UiTheme.SpaceMedium);
             _hudOverlayButton = CreateUiIconButton(_topButtons, UiIcon.Layers, UiText.BuildOverlays,
                 () => ToggleBuildPicker(_overlayCategory));
             var overlaySize = _hudOverlayButton.GetComponent<LayoutElement>();
             overlaySize.preferredWidth = 118f;
             overlaySize.flexibleWidth = 0f;
-            _undoButton = CreateIconButton(_topButtons, UiIcon.Undo, "UndoBuild");
+            StyleUiButton(_hudOverlayButton, UiTheme.HudInset);
+            _undoButton = CreateIconButton(_topButtons, UiIcon.Undo, "UndoBuild", UiTheme.BodySize);
+            _undoButton.image.color = Color.clear;
             _undoButton.onClick.AddListener(UndoBuild);
             CreateDivider(_topButtons);
             SetupHudWarnings();
@@ -137,10 +142,10 @@ namespace XCity
         private static void WireTopBarAction(GameObject stat, UnityAction action)
         {
             var hitArea = stat.AddComponent<Image>();
-            hitArea.color = Color.clear;
+            UiTheme.Round(hitArea, UiTheme.HudButtonRadius, outline: false);
             var button = stat.AddComponent<Button>();
             button.targetGraphic = hitArea;
-            button.transition = Selectable.Transition.None;
+            StyleUiButton(button, Color.clear);
             button.onClick.AddListener(action);
             UiAudio.Wire(button);
         }
@@ -174,7 +179,7 @@ namespace XCity
             var size = button.GetComponent<LayoutElement>();
             size.preferredWidth = HudWarningWidth;
             size.flexibleWidth = 0f;
-            StyleUiButton(button, UiTheme.Panel);
+            StyleUiButton(button, UiTheme.HudSurface);
             button.transform.Find("IconAndLabel").GetChild(0).GetComponent<Text>().color = UiTheme.Warning;
             button.gameObject.SetActive(false);
             return button;
@@ -183,7 +188,7 @@ namespace XCity
         private void RefreshHudOverlayButton()
         {
             Color color = _openBuildCategory == _overlayCategory || _overlays.Mode != CityOverlayMode.None
-                ? UiTheme.Selected : UiTheme.Button;
+                ? UiTheme.HudAccent : UiTheme.HudInset;
             if (_hudOverlayButton.colors.normalColor != color) StyleUiButton(_hudOverlayButton, color);
         }
 
@@ -192,18 +197,17 @@ namespace XCity
             if (warning.gameObject.activeSelf != visible) warning.gameObject.SetActive(visible);
         }
 
-        private static Transform CreateTopPanel(Transform bar, string name, int padding)
+        private static Transform CreateTopGroup(Transform bar, string name, int padding)
         {
-            var panel = CreatePanel(bar, name, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, UiTheme.Panel);
-            UiTheme.Float(panel.GetComponent<Image>());
-            var row = panel.AddComponent<HorizontalLayoutGroup>();
+            var group = BuildRect(bar, name, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            var row = group.gameObject.AddComponent<HorizontalLayoutGroup>();
             row.padding = new RectOffset(padding, padding, 6, 6);
-            row.spacing = 10;
+            row.spacing = UiTheme.SpaceMedium;
             row.childAlignment = TextAnchor.MiddleLeft;
             row.childControlWidth = row.childControlHeight = true;
             row.childForceExpandWidth = false;
             row.childForceExpandHeight = true;
-            return panel.transform;
+            return group;
         }
 
         private static void CreateDivider(Transform parent)
@@ -226,11 +230,11 @@ namespace XCity
             row.childForceExpandWidth = false;
             row.childForceExpandHeight = true;
 
-            Text glyph = CreateLabel(group.transform, UiTheme.IconFont, 24, iconColor, TextAnchor.MiddleCenter);
+            Text glyph = CreateLabel(group.transform, UiTheme.IconFont, UiTheme.BodySize, iconColor, TextAnchor.MiddleCenter);
             glyph.text = icon;
             glyph.gameObject.AddComponent<LayoutElement>().preferredWidth = 26f;
 
-            Text text = CreateLabel(group.transform, font, UiTheme.TinySize, UiTheme.TextMuted, TextAnchor.MiddleLeft);
+            Text text = CreateLabel(group.transform, font, UiTheme.TinySize, UiTheme.TextSoft, TextAnchor.MiddleLeft);
             text.lineSpacing = 0.9f;
             text.gameObject.AddComponent<LayoutElement>().preferredWidth = textWidth;
             return text;
@@ -310,7 +314,7 @@ namespace XCity
             for (int i = 0; i < SpeedSteps.Length; i++)
             {
                 bool active = Mathf.Approximately(_simSpeed, SpeedSteps[i]);
-                _speedButtons[i].color = !active ? Color.clear : i == 0 ? UiTheme.Danger : UiTheme.Active;
+                _speedButtons[i].color = !active ? Color.clear : i == 0 ? UiTheme.PanelSolid : UiTheme.HudAccent;
             }
 
             if (_lastTicksInDebt == 0 && _city.TicksInDebt > 0 && !_city.IsBankrupt)

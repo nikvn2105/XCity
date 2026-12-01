@@ -29,33 +29,17 @@ namespace XCity
 
         private void SetupBusPanel()
         {
-            var anchor = new Vector2(1, 1);
-            _busPanel = CreatePanel(_safeAreaRoot, "BusRoutes", anchor, anchor,
-                new Vector2(-304, -330), new Vector2(-14, -112), UiTheme.Panel);
-            Transform panel = _busPanel.transform;
-            BuildLabel(panel, UiText.BusRoutes, UiTheme.BodySize, Vector2.zero, Vector2.one,
-                new Vector2(12, 175), new Vector2(-59, -9), TextAnchor.MiddleLeft);
-            _busPanelText = BuildLabel(panel, "", UiTheme.BodySize, Vector2.zero, Vector2.one,
-                new Vector2(12, 99), new Vector2(-12, -49), TextAnchor.MiddleLeft);
-            _confirmBus = AddButton(UiText.BusConfirmRoute, 12, 139, 54, ConfirmBusDraft);
-            _cancelBus = AddButton(UiText.BusClearDraft, 146, 278, 54, ResetBusDraft);
-            _previousBus = AddButton("‹", 12, 56, 8, () => SelectBusRoute(-1));
-            _nextBus = AddButton("›", 64, 108, 8, () => SelectBusRoute(1));
-            _deleteBus = AddButton(UiText.BusDeleteRoute, 120, 278, 8, ConfirmRemoveBusRoute);
-            _deleteBusLabel = _deleteBus.GetComponentInChildren<Text>();
-            AddButton("×", 235, 278, 175, () => SelectTool(BuildTool.Pan));
-            _busPanel.SetActive(false);
-
-            Button AddButton(string label, float left, float right, float bottom, UnityEngine.Events.UnityAction onClick)
-            {
-                Button button = BuildButton(panel, label, Vector2.zero, Vector2.zero,
-                    new Vector2(left, bottom), new Vector2(right, bottom + UiTheme.MinTouch));
-                BuildLabel(button.transform, label, UiTheme.TinySize + 1, Vector2.zero, Vector2.one,
-                    new Vector2(3, 0), new Vector2(-3, 0));
-                button.onClick.AddListener(onClick);
-                return button;
-            }
+            _busPanel = CreateUiRoutePanel("BusRoutes", UiText.BusRoutes, 218f, () => SelectTool(BuildTool.Pan),
+                out _, out _busPanelText);
+            Transform root = _busPanel.transform;
+            _cancelBus = AddUiRouteButton(root, UiText.BusClearDraft, 12f, 155f, true, ResetBusDraft);
+            _confirmBus = AddUiRouteButton(root, UiText.BusConfirmRoute, 163f, 310f, true, ConfirmBusDraft, primary: true);
+            _previousBus = AddUiRouteButton(root, UiText.RoutePrevious, 12f, 56f, false, () => SelectBusRoute(-1));
+            _nextBus = AddUiRouteButton(root, UiText.RouteNext, 62f, 106f, false, () => SelectBusRoute(1));
+            _deleteBus = AddUiRouteButton(root, UiText.BusDeleteRoute, 118f, 310f, false, ConfirmRemoveBusRoute);
+            _deleteBusLabel = UiButtonCaption(_deleteBus);
         }
+
 
         private void PickBusStop(Vector2Int cell)
         {

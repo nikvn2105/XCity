@@ -11,6 +11,28 @@ namespace XCity.Tests
         private readonly string _directory = Directory.CreateTempSubdirectory("xcity-saves-").FullName;
 
         [Fact]
+        public void RenameRecoversFromBackupAndKeepsCityProgress()
+        {
+            var save = NewStore();
+            var city = BuildCity();
+            Assert.True(save.Write(1, "Old name", city));
+            Assert.True(save.Write(1, "Old name", city));
+            string slot = Path.Combine(_directory, "slot-1.json");
+            string backup = File.ReadAllText(slot + ".bak");
+            File.WriteAllText(slot, "{}");
+
+            Assert.True(save.TryRenameSlot(1, "Đà Lạt"));
+            Assert.Equal("Đà Lạt", NewStore().ReadSummary(1).name);
+            Assert.True(NewStore().TryLoad(1, out var loaded, out var summary));
+            Assert.Equal("Đà Lạt", summary.name);
+            Assert.Equal(city.TickCount, loaded.TickCount);
+            Assert.Equal(city.Money, loaded.Money);
+            Assert.Equal(backup, File.ReadAllText(slot + ".bak"));
+            Assert.False(save.TryRenameSlot(2, "Missing city"));
+            Assert.False(save.HasSave(2));
+        }
+
+        [Fact]
         public void BusRouteRoundTripsThroughAJsonSlotEvenIfInterrupted()
         {
             var (x, z) = NetworkTests.FindLand(196, 4, 12);

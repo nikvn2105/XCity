@@ -83,8 +83,8 @@ namespace XCity
             _infoClip.gameObject.AddComponent<RectMask2D>();
             var panel = CreatePanel(_infoClip, "InfoPanel", new Vector2(1, 0), Vector2.one,
                 new Vector2(-InfoPanelWidth, 0), Vector2.zero,
-                new Color(UiTheme.Panel.r, UiTheme.Panel.g, UiTheme.Panel.b, 0.92f));
-            UiTheme.Round(panel.GetComponent<Image>(), 16f);
+                UiTheme.HudPanel);
+            UiTheme.Float(panel.GetComponent<Image>(), UiTheme.HudPanelRadius);
             _infoPanel = (RectTransform)panel.transform;
             _infoPanel.anchoredPosition += new Vector2(InfoPanelWidth, 0);
 
@@ -95,11 +95,11 @@ namespace XCity
             _infoGlyph.font = UiTheme.IconFont;
             _infoGlyph.resizeTextForBestFit = false;
 
-            _infoTitle = BuildLabel(_infoPanel, UiText.InfoTitle, UiTheme.SmallSize + 1, new Vector2(0, 1), Vector2.one,
-                new Vector2(64, -36), new Vector2(-58, -12), TextAnchor.MiddleLeft);
+            _infoTitle = BuildLabel(_infoPanel, UiText.InfoTitle, UiTheme.BodySize, new Vector2(0, 1), Vector2.one,
+                new Vector2(64, -39), new Vector2(-58, -10), TextAnchor.MiddleLeft);
             _infoTitle.fontStyle = FontStyle.Bold;
             _infoSubtitle = BuildLabel(_infoPanel, "", UiTheme.TinySize - 1, new Vector2(0, 1), Vector2.one,
-                new Vector2(64, -56), new Vector2(-58, -36), TextAnchor.MiddleLeft);
+                new Vector2(64, -56), new Vector2(-58, -39), TextAnchor.MiddleLeft);
             _infoSubtitle.color = UiTheme.TextMuted;
 
             Button close = CreateIconButton(_infoPanel, UiIcon.Close, "CloseInfo", 20);
@@ -131,7 +131,7 @@ namespace XCity
                 Vector2.zero, Vector2.zero, TextAnchor.UpperLeft);
             _infoBody.rectTransform.pivot = new Vector2(0.5f, 1f);
             _infoBody.resizeTextForBestFit = false;
-            _infoBody.lineSpacing = 1.25f;
+            _infoBody.lineSpacing = 1.32f;
             _infoBody.color = UiTheme.TextSoft;
             _infoBody.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
             scroll.content = _infoBody.rectTransform;
@@ -168,13 +168,11 @@ namespace XCity
 
         private static Button AddInspectorButton(Transform content, string name, System.Action action, out Text text)
         {
-            var button = BuildButton(content, name, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-            UiTheme.Round(button.image, 10f, outline: false);
-            button.gameObject.AddComponent<LayoutElement>().minHeight = UiTheme.MinTouch;
-            text = BuildLabel(button.transform, "", UiTheme.TinySize + 1, Vector2.zero, Vector2.one,
-                new Vector2(8, 3), new Vector2(-8, -3), TextAnchor.MiddleLeft);
+            var button = CreateUiSecondaryButton(content, "", () => action());
+            button.name = name;
+            text = UiButtonCaption(button);
+            text.alignment = TextAnchor.MiddleLeft;
             text.supportRichText = false;
-            button.onClick.AddListener(() => action());
             return button;
         }
 
@@ -194,6 +192,7 @@ namespace XCity
                 out _, out _);
             var focusSize = focus.gameObject.GetComponent<LayoutElement>();
             focusSize.preferredWidth = 96f;
+            focusSize.flexibleWidth = 0f;
             focus.onClick.AddListener(FocusInspectedCell);
 
             _infoDemolish = AddInfoAction(row, "DemolishCell", UiIcon.Delete, UiText.Bulldoze, InfoDemolitionTint,
@@ -225,18 +224,13 @@ namespace XCity
         private static Button AddInfoAction(Transform parent, string name, string glyph, string text, Color color,
             out Text label, out Text icon)
         {
-            var button = BuildButton(parent, name, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-            button.image.color = color;
-            UiTheme.Round(button.image, 10f, outline: false);
-            var size = button.gameObject.AddComponent<LayoutElement>();
-            size.minWidth = size.minHeight = UiTheme.MinTouch;
-            icon = BuildLabel(button.transform, glyph, UiTheme.SmallSize + 1, Vector2.zero, new Vector2(0, 1),
-                new Vector2(4, 0), new Vector2(25, 0));
-            icon.font = UiTheme.IconFont;
-            icon.resizeTextForBestFit = false;
-            label = BuildLabel(button.transform, text, UiTheme.TinySize, Vector2.zero, Vector2.one,
-                new Vector2(26, 2), new Vector2(-4, -2));
-            label.resizeTextForBestFit = false;
+            var button = CreateUiIconButton(parent, glyph, text, null);
+            button.name = name;
+            StyleUiButton(button, color);
+            icon = button.transform.Find("IconAndLabel").GetChild(0).GetComponent<Text>();
+            label = UiButtonCaption(button);
+            label.resizeTextMaxSize = UiTheme.TinySize;
+            label.supportRichText = false;
             return button;
         }
 
@@ -447,9 +441,8 @@ namespace XCity
                 ResetInfoDemolition();
                 _infoDemolition = quote;
                 _infoDemolitionUntil = Time.unscaledTime + InfoDemolitionSeconds;
-                _infoDemolish.image.color = UiTheme.Danger;
-                _infoDemolishIcon.enabled = false;
-                _infoDemolishLabel.rectTransform.offsetMin = new Vector2(4, 2);
+                StyleUiButton(_infoDemolish, UiTheme.Danger);
+                _infoDemolishIcon.gameObject.SetActive(false);
                 _infoDemolishLabel.text = UiText.ConfirmInspectedDemolition(cost);
                 _infoDemolitionTimeout = StartCoroutine(ExpireInfoDemolition());
                 return;
@@ -483,9 +476,8 @@ namespace XCity
                 StopCoroutine(_infoDemolitionTimeout);
                 _infoDemolitionTimeout = null;
             }
-            _infoDemolish.image.color = InfoDemolitionTint;
-            _infoDemolishIcon.enabled = true;
-            _infoDemolishLabel.rectTransform.offsetMin = new Vector2(26, 2);
+            StyleUiButton(_infoDemolish, InfoDemolitionTint);
+            _infoDemolishIcon.gameObject.SetActive(true);
             _infoDemolishLabel.text = UiText.Bulldoze;
         }
 
@@ -563,7 +555,7 @@ namespace XCity
                 _infoGlyph.text = icon;
                 _infoGlyph.color = accent;
                 _infoBadge.color = new Color(accent.r, accent.g, accent.b, 0.16f);
-                _infoSubtitle.text = kind;
+                _infoSubtitle.text = kind == title ? "" : kind;
 
                 var body = new System.Text.StringBuilder();
                 bool residential = inspected.Type == CellType.Residential;
@@ -571,12 +563,12 @@ namespace XCity
                     ? _city.GetResidentialGrowthStatus(anchor / GridSize, anchor % GridSize)
                     : ResidentialGrowthStatus.None;
                 if (inspecting) AppendBuildingDiagnosis(body, diagnosis, residential, growth);
+                if (inspected.Type is CellType.Residential or CellType.Commercial or CellType.Industrial)
+                    AppendUtilityDiagnosis(body, anchor / GridSize, anchor % GridSize, growth);
                 for (int i = 1; i < parts.Length; i++)
                     body.Append(FactLine(parts[i])).Append('\n');
                 if (inspecting)
                 {
-                    if (inspected.Type is CellType.Residential or CellType.Commercial or CellType.Industrial)
-                        AppendUtilityDiagnosis(body, anchor / GridSize, anchor % GridSize, growth);
                     int districtId = _city.LotDistrictAt(cell.Value.x, cell.Value.y);
                     string name = _city.GetDistrict(districtId).name ?? UiText.DistrictUnassigned;
                     // The info body also contains rich text for status colors.
@@ -735,7 +727,7 @@ namespace XCity
         {
             if (fact.StartsWith("Thiếu") || fact.StartsWith("Cần") || fact.StartsWith("Mất") ||
                 fact.StartsWith("Kẹt") || fact.StartsWith("Chưa") || fact == UiText.CannotShipCargo)
-                return $"<color=#ff9a8a>• {fact}</color>";
+                return $"<color=#{ColorUtility.ToHtmlStringRGB(UiTheme.AlertText)}>• {fact}</color>";
             if (fact.StartsWith("Đang hoạt động") || fact.StartsWith("Đã phát triển"))
                 return $"<color=#7fe0a0>• {fact}</color>";
             return "• " + fact;

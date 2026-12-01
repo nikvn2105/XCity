@@ -761,6 +761,14 @@ namespace XCity
         public const string CreateCity = "Tạo thành phố";
         public const string OverwriteCity = "Ghi đè";
         public const string CityName = "Tên thành phố";
+        public const string RenameCity = "Đổi tên";
+        public const string SaveCityName = "Lưu tên";
+        public const string RenameCityFailed = "Không thể đổi tên bản lưu.";
+        internal const string RoutePrevious = "‹";
+        internal const string RouteNext = "›";
+        internal const string BankruptcyTitle = "Thành phố đã phá sản";
+        internal static string BankruptcySummary(int turns, int population) =>
+            $"Ngân sách âm suốt {turns} lượt liên tiếp.\nDân số cuối cùng: {population:N0}";
         public const string EmptySlot = "Ô lưu trống";
         public const string SummaryUnavailable = "Chưa đọc được thông tin bản lưu";
         public const string SaveFailed = "Lưu thất bại. Thành phố vẫn đang mở.";

@@ -15,6 +15,12 @@ namespace XCity
         private static Button CreateUiIconButton(Transform parent, string icon, string text, UnityAction pressed) =>
             CreateUiButton(parent, "IconAction", text, pressed, UiTheme.Button, icon);
 
+        private static Text UiButtonCaption(Button button)
+        {
+            var content = button.transform.Find("IconAndLabel");
+            return content != null ? content.GetChild(1).GetComponent<Text>() : button.GetComponentInChildren<Text>();
+        }
+
         private static Button CreateUiButton(Transform parent, string name, string text, UnityAction pressed,
             Color background, string icon = null)
         {
@@ -136,19 +142,15 @@ namespace XCity
         private static GameObject CreateUiConfirmation(RectTransform safeArea, string title, string message,
             string confirmText, UnityAction confirmed, UnityAction cancelled = null)
         {
-            var backdrop = CreatePanel(safeArea, "Confirmation", Vector2.zero, Vector2.one,
-                Vector2.zero, Vector2.zero, UiTheme.ModalScrim);
-            var panel = CreatePanel(backdrop.transform, "Dialog", new Vector2(.22f, .29f), new Vector2(.78f, .71f),
-                Vector2.zero, Vector2.zero, UiTheme.PanelSolid);
-            UiTheme.Round(panel.GetComponent<Image>(), UiTheme.PanelRadius);
+            var backdrop = CreateUiModal(safeArea, new Vector2(.22f, .29f), new Vector2(.78f, .71f), out Transform panel);
             float inset = UiTheme.SpaceLarge;
-            BuildLabel(panel.transform, title, UiTheme.TitleSize, Vector2.up, Vector2.one,
+            BuildLabel(panel, title, UiTheme.TitleSize, Vector2.up, Vector2.one,
                 new Vector2(inset, -inset - UiTheme.MinTouch), new Vector2(-inset, -inset),
                 TextAnchor.MiddleLeft).fontStyle = FontStyle.Bold;
-            BuildLabel(panel.transform, message, UiTheme.BodySize, Vector2.zero, Vector2.one,
+            BuildLabel(panel, message, UiTheme.BodySize, Vector2.zero, Vector2.one,
                 new Vector2(inset, UiTheme.MinTouch + 2f * inset),
                 new Vector2(-inset, -2f * inset - UiTheme.MinTouch), TextAnchor.UpperLeft);
-            CreateUiActionButtons(panel.transform, inset, confirmText, () =>
+            CreateUiActionButtons(panel, inset, confirmText, () =>
             {
                 backdrop.SetActive(false);
                 confirmed?.Invoke();
@@ -158,6 +160,51 @@ namespace XCity
                 cancelled?.Invoke();
             });
             return backdrop;
+        }
+
+        private static GameObject CreateUiModal(Transform parent, Vector2 min, Vector2 max, out Transform dialog)
+        {
+            var backdrop = CreatePanel(parent, "Confirmation", Vector2.zero, Vector2.one,
+                Vector2.zero, Vector2.zero, UiTheme.ModalScrim);
+            var panel = CreatePanel(backdrop.transform, "Dialog", min, max, Vector2.zero, Vector2.zero, UiTheme.PanelSolid);
+            UiTheme.Float(panel.GetComponent<Image>(), UiTheme.PanelRadius);
+            dialog = panel.transform;
+            return backdrop;
+        }
+
+        private GameObject CreateUiRoutePanel(string name, string title, float height, UnityAction closed,
+            out Text heading, out Text details)
+        {
+            const float top = HudSecondaryTop + UiTheme.MinTouch + UiTheme.SpaceMedium;
+            var panel = CreatePanel(_safeAreaRoot, name, Vector2.one, Vector2.one,
+                new Vector2(-336f, -top - height), new Vector2(-14f, -top), UiTheme.PanelSolid);
+            UiTheme.Float(panel.GetComponent<Image>(), UiTheme.PanelRadius);
+            var root = panel.transform;
+            float inset = UiTheme.SpaceMedium;
+            heading = BuildLabel(root, title, UiTheme.TitleSize, Vector2.up, Vector2.one,
+                new Vector2(2f * inset, -inset - UiTheme.MinTouch), new Vector2(-2f * inset - UiTheme.MinTouch, -inset),
+                TextAnchor.MiddleLeft);
+            heading.fontStyle = FontStyle.Bold;
+            details = BuildLabel(root, "", UiTheme.SmallSize, Vector2.zero, Vector2.one,
+                new Vector2(2f * inset, 2f * UiTheme.MinTouch + 3f * inset), new Vector2(-2f * inset, -UiTheme.MinTouch - 2f * inset),
+                TextAnchor.UpperLeft);
+            details.color = UiTheme.TextSoft;
+            Button close = CreateIconButton(root, UiIcon.Close, "Close", UiTheme.BodySize);
+            Place((RectTransform)close.transform, Vector2.one, Vector2.one,
+                new Vector2(-inset - UiTheme.MinTouch, -inset - UiTheme.MinTouch), new Vector2(-inset, -inset));
+            close.onClick.AddListener(closed);
+            panel.SetActive(false);
+            return panel;
+        }
+
+        private static Button AddUiRouteButton(Transform root, string text, float left, float right, bool draft,
+            UnityAction pressed, bool primary = false)
+        {
+            float bottom = draft ? UiTheme.SpaceMedium : UiTheme.MinTouch + 2f * UiTheme.SpaceMedium;
+            var button = primary ? CreateUiPrimaryButton(root, text, pressed) : CreateUiSecondaryButton(root, text, pressed);
+            Place((RectTransform)button.transform, Vector2.zero, Vector2.zero,
+                new Vector2(left, bottom), new Vector2(right, bottom + UiTheme.MinTouch));
+            return button;
         }
 
         private static (GameObject Root, Button Confirm) CreateUiActionArea(RectTransform safeArea,

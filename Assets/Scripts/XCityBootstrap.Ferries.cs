@@ -18,32 +18,17 @@ namespace XCity
 
         private void SetupFerryPanel()
         {
-            _ferryPanel = CreatePanel(_safeAreaRoot, "FerryRoutes", Vector2.one, Vector2.one,
-                new Vector2(-336, -352), new Vector2(-14, -112), UiTheme.Panel);
-            Transform panel = _ferryPanel.transform;
-            BuildLabel(panel, UiText.FerryRoute, UiTheme.BodySize, Vector2.zero, Vector2.one,
-                new Vector2(12, 188), new Vector2(-60, -10), TextAnchor.MiddleLeft);
-            _ferryDetails = BuildLabel(panel, "", UiTheme.SmallSize, Vector2.zero, Vector2.one,
-                new Vector2(12, 105), new Vector2(-12, -52), TextAnchor.UpperLeft);
-            _ferryConfirm = Add(UiText.BusConfirmRoute, 12, 153, 56, ConfirmFerryRoute);
-            _ferryClear = Add(UiText.BusClearDraft, 163, 310, 56, () => { ClearFerryDraft(); RefreshHUD(); });
-            _ferryPrevious = Add("‹", 12, 56, 8, () => MoveFerrySelection(-1));
-            _ferryNext = Add("›", 64, 108, 8, () => MoveFerrySelection(1));
-            _ferryDelete = Add(UiText.BusDeleteRoute, 120, 310, 8, RemoveFerryRoute);
-            _ferryDeleteText = _ferryDelete.GetComponentInChildren<Text>();
-            Add("×", 266, 310, 188, () => SelectTool(BuildTool.Pan));
-            _ferryPanel.SetActive(false);
-
-            Button Add(string name, float left, float right, float bottom, UnityEngine.Events.UnityAction action)
-            {
-                var button = BuildButton(panel, name, Vector2.zero, Vector2.zero,
-                    new Vector2(left, bottom), new Vector2(right, bottom + UiTheme.MinTouch));
-                BuildLabel(button.transform, name, UiTheme.TinySize + 1, Vector2.zero, Vector2.one,
-                    new Vector2(3, 0), new Vector2(-3, 0));
-                button.onClick.AddListener(action);
-                return button;
-            }
+            _ferryPanel = CreateUiRoutePanel("FerryRoutes", UiText.FerryRoute, 240f, () => SelectTool(BuildTool.Pan),
+                out _, out _ferryDetails);
+            Transform root = _ferryPanel.transform;
+            _ferryClear = AddUiRouteButton(root, UiText.BusClearDraft, 12f, 155f, true, () => { ClearFerryDraft(); RefreshHUD(); });
+            _ferryConfirm = AddUiRouteButton(root, UiText.BusConfirmRoute, 163f, 310f, true, ConfirmFerryRoute, primary: true);
+            _ferryPrevious = AddUiRouteButton(root, UiText.RoutePrevious, 12f, 56f, false, () => MoveFerrySelection(-1));
+            _ferryNext = AddUiRouteButton(root, UiText.RouteNext, 62f, 106f, false, () => MoveFerrySelection(1));
+            _ferryDelete = AddUiRouteButton(root, UiText.BusDeleteRoute, 118f, 310f, false, RemoveFerryRoute);
+            _ferryDeleteText = UiButtonCaption(_ferryDelete);
         }
+
 
         private void PickFerryTerminal(Vector2Int cell)
         {
