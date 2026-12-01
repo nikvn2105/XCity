@@ -57,6 +57,8 @@
     <Compile Include="../../Assets/Scripts/CitySimulation.Highways.cs" Link="Simulation/CitySimulation.Highways.cs" />
     <Compile Include="../../Assets/Scripts/RoadCurveGeometry.cs" Link="Simulation/RoadCurveGeometry.cs" />
     <Compile Include="../../Assets/Scripts/UiText.cs" Link="Simulation/UiText.cs" />
+    <Compile Include="../../Assets/Scripts/CitySimulation.LogisticsReport.cs" Link="Simulation/CitySimulation.LogisticsReport.cs" />
+    <Compile Include="../../Assets/Scripts/CitySimulation.GrowthDemand.cs" Link="Simulation/CitySimulation.GrowthDemand.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.Economy.cs" Link="Simulation/CitySimulation.Economy.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.Traffic.cs" Link="Simulation/CitySimulation.Traffic.cs" />
     <Compile Include="../../Assets/Scripts/CitySimulation.TrafficInspection.cs" Link="Simulation/CitySimulation.TrafficInspection.cs" />

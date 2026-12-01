@@ -169,7 +169,8 @@ namespace XCity
             internal readonly byte[] CargoStatus = new byte[GridSize * GridSize];
             internal readonly Dictionary<int, CargoRoad> CargoRoads = new Dictionary<int, CargoRoad>();
             internal TrafficFlowSnapshot Inspection;
-            internal int CargoExports;
+            internal int CargoExports, DirectRoadDeliveries, DirectRailDeliveries, FreightTruckLegs;
+            internal long FreightRoadTileTrips;
             internal readonly Dictionary<int, int> HarborWaiting = new Dictionary<int, int>();
             internal readonly Dictionary<int, int> HarborImportWaiting = new Dictionary<int, int>();
             internal readonly Dictionary<int, HarborTrade> HarborTrades = new Dictionary<int, HarborTrade>();
@@ -195,7 +196,8 @@ namespace XCity
                 HarborWaiting.Clear();
                 HarborImportWaiting.Clear();
                 Inspection = null;
-                CargoExports = 0;
+                CargoExports = DirectRoadDeliveries = DirectRailDeliveries = FreightTruckLegs = 0;
+                FreightRoadTileTrips = 0;
                 FilledJobs = 0;
             }
         }

@@ -288,6 +288,7 @@ namespace XCity.Tests
             Assert.Equal((7, 8), inTransit.RailYardInventory(last));
             inTransit.RailTruckArrived(pickup);
             Assert.DoesNotContain(pickup, inTransit.RailShipments);
+            Assert.Equal(0, inTransit.CreateSnapshot().logisticsPendingRail);
         }
 
         [Fact]
@@ -513,6 +514,9 @@ namespace XCity.Tests
             var city = Corridor(54, out int x, out int z, freight: true, populated: true);
             int without = city.GetCargoTraffic(x + 5, z + 27);
             Assert.Equal(14, without);
+            Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out var roadOnly));
+            roadOnly.Tick();
+            LogisticsTotals before = roadOnly.RecentLogistics.Totals;
             int a = Station(city, x, z + 4), b = Station(city, x, z + 49);
             Assert.True(city.TryCreateRailRoute(new[] { b, a }, freight: true));
             city.Tick();
@@ -524,6 +528,12 @@ namespace XCity.Tests
             Assert.True(city.GetCargoTraffic(x + 5, z + 49) > 0);
             Assert.Equal(0, city.RailRiders(route.Id));
             Assert.Equal(0, city.LastBudget.RailFares);
+            LogisticsTotals after = city.RecentLogistics.Totals;
+            Assert.Equal(shifted, after.railDeliveries);
+            Assert.Equal(before.roadDeliveries, after.roadDeliveries + after.railDeliveries);
+            Assert.True(after.roadTileTrips < before.roadTileTrips);
+            Assert.Equal(CitySimulation.RailOperations(route), after.freightRailCost);
+            Assert.Equal(city.LastBudget.Income - city.LastBudget.Spending, city.LastNetIncome);
             for (int i = 1; i <= 14; i++) Assert.False(city.NeedsCargoDelivery(x + 6, z + 53 - i));
 
             Assert.True(city.TrySetCell(x + 2, z + 27, CellType.Empty));

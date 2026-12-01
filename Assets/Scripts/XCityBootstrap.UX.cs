@@ -24,6 +24,7 @@ namespace XCity
         private RectTransform _rciResFill;
         private RectTransform _rciComFill;
         private RectTransform _rciIndFill;
+        private RectTransform _rciOfficeFill;
 
         private Button _lightButton;
         private Button _followButton;
@@ -237,6 +238,8 @@ namespace XCity
             _rciResFill.anchorMax = new Vector2(1f, r);
             _rciComFill.anchorMax = new Vector2(1f, c);
             _rciIndFill.anchorMax = new Vector2(1f, ind);
+            _rciOfficeFill.anchorMax = new Vector2(1f, _city.OfficeDemand / 100f);
+            RefreshGrowthOutlook();
         }
 
         private bool TryBeginFollowFromPointer(Vector2 position)

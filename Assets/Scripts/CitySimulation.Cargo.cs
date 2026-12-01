@@ -461,7 +461,13 @@ namespace XCity
                 source.Remaining -= sent;
                 source.Used += sent;
                 CountReservedPortUse(source.ManagedPort, sent);
-                if (_pass != 0 && export && !stagedExport) _result.CargoExports += sent;
+                if (_pass != 0)
+                {
+                    _result.FreightTruckLegs += sent;
+                    // A simple harbor has no yard or manifest and settles directly to the outside network.
+                    if (export && destinationLot < 0) _result.CargoExports += sent;
+                    else if (!export && !_portInventories.ContainsKey(source.ManagedPort)) _result.DirectRoadDeliveries += sent;
+                }
                 return sent;
             }
 
@@ -486,6 +492,7 @@ namespace XCity
                 if (_pass == 0) return;
                 _result.CargoRoads.TryGetValue(road, out CargoRoad entry);
                 entry.Trips += trips;
+                _result.FreightRoadTileTrips += trips;
                 if (next >= 0)
                 {
                     int step = next - road;

@@ -134,7 +134,7 @@ namespace XCity
             _dailyTicks = 0;
 
             // Include unassigned cells in the cumulative totals; allocate integer rounding remainders once.
-            int serviceBudget = budget.Education + budget.Health + budget.Police + budget.Fire + budget.Garbage + budget.Other;
+            int serviceBudget = budget.Education + budget.Health + budget.Police + budget.Fire + budget.Garbage + budget.Other + budget.WaterAndSewage;
             long residential = 0, commercial = 0, industrial = 0;
             int allocatedTax = 0, allocatedSpending = 0, servicePrefix = 0;
             for (int id = 0; id <= MaxDistricts; id++)

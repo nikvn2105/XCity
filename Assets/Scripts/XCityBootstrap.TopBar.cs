@@ -30,6 +30,7 @@ namespace XCity
         private long _shownClockDay = -1;
         private int _shownClockSlot = -1;
         private int _lastTicksInDebt;
+        private bool _warnedCashShortfall;
         private Transform _topButtons;
 
         private RectTransform _toastRoot;
@@ -59,7 +60,13 @@ namespace XCity
             CreateDivider(stats);
             var rci = new GameObject("RCIBars", typeof(RectTransform));
             rci.transform.SetParent(stats, false);
-            rci.AddComponent<LayoutElement>().preferredWidth = 46f;
+            rci.AddComponent<LayoutElement>().preferredWidth = 76f;
+            var demandClick = rci.AddComponent<Image>();
+            demandClick.color = Color.clear;
+            var demandButton = rci.AddComponent<Button>();
+            demandButton.targetGraphic = demandClick;
+            demandButton.onClick.AddListener(ToggleGrowthOutlook);
+            UiAudio.Wire(demandButton);
             var rciRow = rci.AddComponent<HorizontalLayoutGroup>();
             rciRow.spacing = 5;
             rciRow.padding = new RectOffset(0, 0, 6, 6);
@@ -67,6 +74,7 @@ namespace XCity
             _rciResFill = CreateDemandBar(rci.transform, font, "R", UiTheme.Residential);
             _rciComFill = CreateDemandBar(rci.transform, font, "C", UiTheme.Commercial);
             _rciIndFill = CreateDemandBar(rci.transform, font, "I", UiTheme.Industrial);
+            _rciOfficeFill = CreateDemandBar(rci.transform, font, "O", UiTheme.Sky);
 
             // Clock and speed.
             Transform clock = CreateTopPanel(bar, "Clock", 12);
@@ -217,7 +225,10 @@ namespace XCity
             string net = _city.LastNetIncome.ToString("+#,##0;-#,##0;0");
             string netColor = _city.LastNetIncome < 0 ? "#ff7a7a" : "#5fe09a";
             string debt = _city.LoanBalance > 0 ? $" · {UiText.Debt}${_city.LoanBalance:N0}" : "";
-            string money = _city.Money < 0 ? $"<color=#ff7a7a>${_city.Money:N0}</color>" : $"${_city.Money:N0}";
+            long? runway = _city.TicksUntilCashShortfall();
+            bool cashShortfallSoon = runway is > 0 and <= CitySimulation.BankruptcyTicks;
+            string moneyColor = _city.Money < 0 ? "#ff7a7a" : cashShortfallSoon ? "#f5c452" : "#ffffff";
+            string money = $"<color={moneyColor}>${_city.Money:N0}</color>";
             _moneyText.text = $"<size=19><b><color=#ffffff>{money}</color></b></size>\n<color={netColor}>{net}</color>{UiText.PerTick}{debt}";
 
             string happiness = _city.Population > 0 ? $"{UiText.HappinessLabel}{_city.AverageHappiness}%" : "";
@@ -230,7 +241,10 @@ namespace XCity
             }
 
             if (_lastTicksInDebt == 0 && _city.TicksInDebt > 0 && !_city.IsBankrupt)
-                ShowToast(UiText.DebtWarning, UiTheme.Danger, UiIcon.Warning);
+                ShowToast(UiText.BudgetDebtCountdown(CitySimulation.BankruptcyTicks - _city.TicksInDebt), UiTheme.Danger, UiIcon.Warning);
+            else if (cashShortfallSoon && !_warnedCashShortfall)
+                ShowToast(UiText.BudgetRunway(runway.Value), UiTheme.Gold, UiIcon.Warning);
+            _warnedCashShortfall = cashShortfallSoon;
             _lastTicksInDebt = _city.TicksInDebt;
 
             RefreshClock();

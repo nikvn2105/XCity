@@ -159,7 +159,6 @@ namespace XCity
             _qualifiedFilled[SecondaryJobs] = Math.Min(university + secondary, _reachableJobsByEducation[SecondaryJobs]);
             _qualifiedFilled[UnrestrictedJobs] = Math.Min(university + secondary + unqualified -
                 _qualifiedFilled[SecondaryJobs], _reachableJobsByEducation[UnrestrictedJobs]);
-            OfficeDemand = Math.Min(100, _officeWorkerSurplus * 100 / Math.Max(20, _workersByEducation[2]));
             _staffingTrafficVersion = TrafficVersion;
             UpdateEmploymentPercent();
         }

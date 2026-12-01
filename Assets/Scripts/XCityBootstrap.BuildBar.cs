@@ -609,9 +609,10 @@ namespace XCity
             var item = BuildingCatalog.Get(option.Model);
             var park = ParkCatalog.Get(option.Model);
             int radius = ParkCatalog.IsPark(option.Model) ? park.Radius : ServiceCatalog.Get(option.Model).Radius;
+            int upkeep = _city.FundedUpkeep(option.Model, BuildingCatalog.ServiceUpkeep(option.Model));
             if (ServiceCatalog.CivicTier(option.Model) != 0)
                 return UiText.Price(item.Cost, false) + " · " + UiText.SchoolDimensions(BuildingCatalog.Footprint(option.Model)) +
-                    "\n" + UiText.Upkeep(BuildingCatalog.ServiceUpkeep(option.Model)) + "\n" + UiText.Radius(radius);
+                    "\n" + UiText.Upkeep(upkeep) + "\n" + UiText.Radius(_city.FundedRadius(option.Model, radius));
             if (item.Type == CellType.Residential || item.Type == CellType.Commercial)
             {
                 Density density = BuildingCatalog.DensityOf(option.Model);
@@ -620,7 +621,7 @@ namespace XCity
                     (option.Model == BuildingModel.NightMarket ? "\n" + UiText.NightMarketTax : "");
             }
             return UiText.Price(item.Cost, !BuildingCatalog.IsPublicService(item.Type)) + "\n" +
-                UiText.Upkeep(BuildingCatalog.ServiceUpkeep(option.Model)) +
+                UiText.Upkeep(upkeep) +
                 (radius > 0 ? "\n" + (option.Model == BuildingModel.HistoryMuseum ? UiText.Education + " · " : "") + UiText.Radius(radius) : "") +
                 (item.Seats > 0 ? "\n" + UiText.Seats(item.Seats) + " · " + UiText.SchoolDimensions(BuildingCatalog.Footprint(option.Model)) : "") +
                 (park.Bonus > 0 ? "\n" + UiText.ParkHappiness(park.Bonus) : "");
@@ -907,6 +908,7 @@ namespace XCity
                 card.Title.color = unlocked ? UiTheme.Text : UiTheme.TextMuted;
                 card.Picture.color = unlocked ? Color.white : Color.Lerp(Color.white, UiTheme.TextMuted, .35f);
                 card.Glyph.color = unlocked ? tint : UiTheme.TextMuted;
+                card.Details.color = unlocked ? UiTheme.TextSoft : UiTheme.TextMuted;
                 card.Lock.text = alreadyBuilt ? UiText.LandmarkBuilt :
                     unlocked ? "" : card.UnlockText;
                 card.Details.text = option.Tool == BuildTool.Bridge
