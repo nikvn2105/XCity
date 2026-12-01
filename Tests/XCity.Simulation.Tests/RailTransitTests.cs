@@ -126,14 +126,52 @@ namespace XCity.Tests
             Assert.Equal((0, 16), loaded.RailYardInventory(first));
             foreach (RailShipment shipment in loaded.RailShipments) loaded.RailTruckArrived(shipment);
             Assert.Equal((9, 16), loaded.RailYardInventory(first));
-            loaded.RailTrainDeparted(route, 0, 1, 12);
+            var service = loaded.RailRoutes.Single();
+            while (loaded.TryPlanRailForklift(service, 0, 1, 12, out var load))
+                Assert.True(loaded.TryPlaceRailForklift(load));
             Assert.Equal(8, loaded.RailTrainLoad(route));
             Assert.Equal((1, 16), loaded.RailYardInventory(first));
             Assert.Equal((0, 8), loaded.RailYardInventory(last));
             Assert.False(loaded.TrySetCell(x + 9, z - 2, CellType.Empty));
 
-            Assert.True(CitySimulation.TryRestore(loaded.CreateSnapshot(), out var inTransit, deferTraffic: true));
-            inTransit.RailTrainArrived(route, last);
+            var previousSave = loaded.CreateSnapshot();
+            previousSave.schemaVersion = 57;
+            UnityJsonSaveTests.LikeJsonUtility(previousSave);
+            Assert.True(CitySimulation.TryRestore(previousSave, out var inTransit, deferTraffic: true));
+            Assert.Equal(58, inTransit.CreateSnapshot().schemaVersion);
+            int unloaded = 0;
+            service = inTransit.RailRoutes.Single();
+            Assert.True(inTransit.TryPlanRailForklift(service, 1, -1, 12, out var cancelled));
+            var transfer = new RailForkliftTransfer();
+            transfer.Start(cancelled.Loading, 4f, 4f);
+            transfer.Advance(1.6f);
+            Assert.Equal(RailContainerHolder.Forklift, transfer.Holder);
+            Assert.Equal(8, inTransit.RailTrainLoad(route));
+            Assert.Equal((0, 8), inTransit.RailYardInventory(last));
+            var duringTrip = inTransit.CreateSnapshot();
+            transfer.Cancel();
+            Assert.Equal(RailContainerHolder.Train, transfer.Holder);
+            Assert.True(inTransit.TryPlanRailForklift(service, 1, -1, 12, out var retry));
+            Assert.Same(cancelled.Shipment, retry.Shipment);
+            UnityJsonSaveTests.LikeJsonUtility(duringTrip);
+            Assert.True(CitySimulation.TryRestore(duringTrip, out inTransit, deferTraffic: true));
+            service = inTransit.RailRoutes.Single();
+            while (inTransit.TryPlanRailForklift(service, 1, -1, 12, out var unload))
+            {
+                Assert.False(unload.Loading);
+                Assert.Equal(unloaded / 4 * CitySimulation.GridSize + unloaded / 2 % 2,
+                    unload.Slot.Cell - CitySimulation.CellIndex(x + 9, z - 2));
+                Assert.Equal(unloaded % 2, unload.Slot.Layer);
+                transfer.Start(unload.Loading, 4f, 4f);
+                transfer.Advance(5f);
+                Assert.Equal(RailForkliftStage.Place, transfer.Stage);
+                transfer.Place(inTransit.TryPlaceRailForklift(unload));
+                Assert.Equal(RailContainerHolder.Yard, transfer.Holder);
+                Assert.False(inTransit.TryPlaceRailForklift(unload));
+                unloaded++;
+            }
+            Assert.Equal(8, unloaded);
+            Assert.Equal(0, inTransit.RailTrainLoad(route));
             Assert.Equal((8, 8), inTransit.RailYardInventory(last));
             var pickup = inTransit.RailShipments.First(item => item.phase == RailShipmentPhase.AtDestination);
             Assert.True(inTransit.StartRailPickup(pickup));

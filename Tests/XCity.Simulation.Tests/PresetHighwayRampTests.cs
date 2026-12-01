@@ -205,7 +205,7 @@ namespace XCity.Tests
             for (int i = 0; i <= 8; i++)
                 Assert.Equal(prior.SampleOutward(prior.Length * i / 8f, out _, out _, out _),
                     ramp.SampleOutward(ramp.Length * i / 8f, out _, out _, out _));
-            save.schemaVersion--;
+            save.schemaVersion = 56;
             Assert.False(CitySimulation.TryRestore(save, out _));
 
             var legacy = MakeFixture(1, out x, out z);

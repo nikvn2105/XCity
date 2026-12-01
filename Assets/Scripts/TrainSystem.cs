@@ -25,6 +25,8 @@ namespace XCity
             internal readonly Transform[] Cars;
             internal readonly List<int> Crossings = new List<int>();
             internal float Position, Dwell;
+            internal bool AtStop = true, WagonContainerCarried;
+            internal int VisibleLoad = -1;
             internal int NextStop = 1, Direction = 1;
 
             internal Consist(RailRoute route, GameObject root, bool managed, bool throughStart, bool throughEnd)
@@ -54,6 +56,7 @@ namespace XCity
         private readonly Mesh[] _models = new Mesh[11];
         private readonly Mesh[] _containerModels = new Mesh[4];
         private readonly RailCargoTrucks _cargoTrucks;
+        private readonly RailYardForklifts _forklifts;
         private int _version = -1;
         private Consist _crossingTrain;
 
@@ -64,23 +67,32 @@ namespace XCity
             _material = material;
             _parent = parent;
             _cargoTrucks = new RailCargoTrucks(city, size, material, parent);
+            _forklifts = new RailYardForklifts(city, size, material, parent);
         }
+
+        internal bool TryPreviewForklift(int station, bool loading, out Vector3 position) =>
+            _forklifts.TryCarrying(station, loading, out position);
 
         internal void Update(float dt)
         {
             if (_version != _city.RailRouteVersion) Sync();
             _cargoTrucks.Update(dt);
+            _forklifts.Flush();
             foreach (var train in _trains)
             {
                 if (dt <= 0f) continue;
-                if (train.Dwell > 0f)
+                if (train.AtStop)
                 {
                     train.Dwell -= dt;
-                    if (train.Dwell <= 0f && train.Containers != null)
+                    if (train.Dwell > 0f) continue;
+                    if (train.Containers != null)
                     {
-                        _city.RailTrainDeparted(train.Route.Id, train.CurrentStop, train.Direction, train.Containers.Length);
-                        RefreshLoad(train);
+                        bool done = _forklifts.Service(train.Route, train.CurrentStop, train.Direction,
+                            train.Containers, dt, out bool carried, out bool placed);
+                        if (placed || carried != train.WagonContainerCarried) RefreshLoad(train, carried);
+                        if (!done) continue;
                     }
+                    train.AtStop = false;
                     continue;
                 }
                 float target = train.Path.StopPositions[train.NextStop];
@@ -107,16 +119,13 @@ namespace XCity
                     _crossingTrain = null;
                 if (train.Position != target) continue;
                 train.CurrentStop = train.NextStop;
-                if (train.Containers != null)
-                {
-                    _city.RailTrainArrived(train.Route.Id, train.Route.Stations[train.CurrentStop]);
-                    RefreshLoad(train);
-                }
+                train.AtStop = true;
                 train.Dwell = train.Freight ? 1.3f : 0.9f;
                 if (train.NextStop == 0 || train.NextStop == train.Path.StopPositions.Length - 1)
                     train.Direction = -train.Direction;
                 train.NextStop += train.Direction;
             }
+            _forklifts.Flush();
         }
 
         private void Sync()
@@ -130,12 +139,12 @@ namespace XCity
                 if (old != null) _existing.Remove(route.Id);
                 if (!route.Active)
                 {
-                    if (old != null) UnityEngine.Object.Destroy(old.Root);
+                    if (old != null) Retire(old);
                     continue;
                 }
                 if (old != null && (old.Path != route.Path || old.Engine != route.Engine || old.Wagons != route.Wagons))
                 {
-                    UnityEngine.Object.Destroy(old.Root);
+                    Retire(old);
                     old = null;
                 }
                 var train = old ?? Create(route);
@@ -144,7 +153,7 @@ namespace XCity
                     if (_city.IsSharedRailCrossing(train.Path.Cells[i])) train.Crossings.Add(i);
                 _trains.Add(train);
             }
-            foreach (var orphan in _existing.Values) UnityEngine.Object.Destroy(orphan.Root);
+            foreach (var orphan in _existing.Values) Retire(orphan);
             _existing.Clear();
             int active = 0;
             foreach (var route in routes)
@@ -157,6 +166,9 @@ namespace XCity
                 else
                 {
                     // An edit can create a new intersection beneath a train. Restart that service at its terminal.
+                    _forklifts.Cancel(train.Route.Id, train.Route.Stations[train.CurrentStop]);
+                    if (train.Containers != null) RefreshLoad(train);
+                    train.AtStop = true;
                     train.Position = train.Path.StopPositions[0];
                     train.CurrentStop = 0;
                     train.NextStop = 1;
@@ -165,6 +177,13 @@ namespace XCity
                     Place(train);
                 }
             }
+        }
+
+        private void Retire(Consist train)
+        {
+            _forklifts.Cancel(train.Route.Id, train.Route.Stations[train.CurrentStop]);
+            train.Root.SetActive(false);
+            UnityEngine.Object.Destroy(train.Root);
         }
 
         private Consist Create(RailRoute route)
@@ -205,9 +224,12 @@ namespace XCity
             return train;
         }
 
-        private void RefreshLoad(Consist train)
+        private void RefreshLoad(Consist train, bool carried = false)
         {
-            int count = _city.RailTrainLoad(train.Route.Id);
+            train.WagonContainerCarried = carried;
+            int count = _city.RailTrainLoad(train.Route.Id) - (carried ? 1 : 0);
+            if (count == train.VisibleLoad) return;
+            train.VisibleLoad = count;
             for (int i = 0; i < train.Containers.Length; i++)
                 train.Containers[i].gameObject.SetActive(i < count);
         }
@@ -384,6 +406,7 @@ namespace XCity
             foreach (var mesh in _models) if (mesh != null) UnityEngine.Object.Destroy(mesh);
             foreach (var mesh in _containerModels) if (mesh != null) UnityEngine.Object.Destroy(mesh);
             _cargoTrucks.Dispose();
+            _forklifts.Dispose();
         }
     }
 }

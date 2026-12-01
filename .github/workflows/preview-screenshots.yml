@@ -64,6 +64,10 @@ jobs:
           compgen -G "preview/*-preset-elevated-ramp.png" > /dev/null
           grep -q 'XCITY_PRESET_RAMP elevated=False entrance=True' preview/player.log
           grep -q 'XCITY_PRESET_RAMP elevated=True entrance=False' preview/player.log
+          compgen -G "preview/*-rail-forklift-loading.png" > /dev/null || { tail -n 100 preview/player.log; exit 1; }
+          compgen -G "preview/*-rail-forklift-unloading.png" > /dev/null || { tail -n 100 preview/player.log; exit 1; }
+          grep -q 'XCITY_RAIL_FORKLIFT loading=True' preview/player.log
+          grep -q 'XCITY_RAIL_FORKLIFT loading=False' preview/player.log
           test -s preview/starter-highway-map.png
           test -s preview/starter-highway-river.png
           test -s preview/starter-highway-gate.png
