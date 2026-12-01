@@ -130,8 +130,8 @@ namespace XCity.Tests
             CityCell result = restored.GetCell(plot.X, plot.Z);
             Assert.Equal(ZoneStatus.Developed, restored.GetZoneStatus(x - 4, z + 4));
             Assert.Equal((int)plot.Density + 1, result.Level);
-            Assert.Equal(BuildingCatalog.Residents(result), restored.Population);
-            Assert.True(restored.Population >= 400);
+            Assert.Equal((0, 633), restored.HousingAt(plot.X, plot.Z));
+            Assert.Equal(0, restored.Population);
             Assert.True(restored.TrySetCell(x - 4, z + 4, CellType.Empty));
             Assert.Equal(0, restored.Population);
             Assert.True(restored.TryUndoBuild());
@@ -157,7 +157,8 @@ namespace XCity.Tests
             Assert.Equal(ZoneStatus.Developed, loaded.GetZoneStatus(x - 2, z + 2));
             Assert.Equal(ResidentialGrowthStatus.None, loaded.GetResidentialGrowthStatus(x - 2, z + 2));
             Assert.Equal((1, 2, 2), ((int)home.LotWidth, (int)home.LotDepth, home.Level));
-            Assert.Equal(BuildingCatalog.Residents(home), loaded.Population);
+            Assert.Equal((0, 52), loaded.HousingAt(plot.X, plot.Z));
+            Assert.Equal(0, loaded.Population);
         }
 
         [Fact]

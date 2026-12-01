@@ -201,7 +201,7 @@ namespace XCity
         {
             if (cell.Level == 0) return 0;
             return cell.Type == CellType.Residential
-                ? (BuildingCatalog.Residents(cell) + 3) / 4
+                ? (OccupiedResidents(cell) + 3) / 4
                 : (ServiceCatalog.Jobs(cell) + 2) / 3;
         }
 

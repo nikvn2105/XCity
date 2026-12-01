@@ -218,6 +218,36 @@ namespace XCity
 
         public const string Statistics = "Thống kê";
         public const string StatsMissing = "—";
+        internal const string StatsHousing = "Dân cư theo quận";
+        internal const string StatsHousingBack = "Về thống kê";
+        internal const string HousingYesterday = "Ngày trước";
+        internal const string HousingToday = "Hôm nay";
+        internal const string HousingNoHistory = "Chưa có dữ liệu chuyển cư của ngày trước";
+        internal const string HousingFocusHint = "Chạm vào lý do để xem lô nhà trên bản đồ";
+
+        internal static string HousingOccupancy(int residents, int capacity) =>
+            $"{residents:N0}/{capacity:N0} người · {capacity - residents:N0} chỗ trống";
+
+        internal static string HousingReady(int ready) => $"{ready:N0} chỗ có thể ở ngay";
+
+        internal static string HousingMigrationLine(string period, MigrationCounts counts) =>
+            $"{period}    Đến {counts.arrived:N0}    Đi {counts.Departed:N0}    Tăng ròng {counts.arrived - counts.Departed - counts.displaced:+#,0;-#,0;0}";
+
+        internal static string HousingDisplaced(int count) => $"{count:N0} người mất chỗ ở do phá dỡ";
+
+        internal static string HousingReason(HousingIssue issue) => issue switch
+        {
+            HousingIssue.Road => "Thiếu đường tiếp cận",
+            HousingIssue.Power => "Thiếu điện",
+            HousingIssue.Water => "Thiếu nước sạch",
+            HousingIssue.Sewage => "Thiếu thoát nước",
+            HousingIssue.Jobs => "Thiếu việc làm trên mạng đường",
+            HousingIssue.Happiness => "Mức hài lòng thấp",
+            _ => ""
+        };
+
+        internal static string HousingReasonCounts(HousingIssue issue, int blocked, int departed) =>
+            $"{HousingReason(issue)}   ·   {blocked:N0} chỗ khó lấp    /    {departed:N0} người đã đi";
         public const string StatsNoDistricts = "Chưa có quận";
         public const string StatsNoHistory = "Mẫu đầu tiên xuất hiện khi hết ngày game";
         internal static readonly string[] StatsCards = { "Dân số", "Tiền", "Ròng mỗi lượt", "Hài lòng" };
