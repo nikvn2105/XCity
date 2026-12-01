@@ -23,6 +23,32 @@ namespace XCity
 
         internal bool HasPortYards(int port) => _portYards.ContainsKey(port);
 
+        internal SortedDictionary<int, SortedSet<int>>.KeyCollection PortYardPorts => _portYards.Keys;
+        internal int PortYardLayoutVersion { get; private set; }
+
+        internal bool TryPortForkliftYard(int port, out int yard, out int gate, out int entrance)
+        {
+            yard = gate = entrance = -1;
+            if (!_portYards.TryGetValue(port, out var yards) || !IsCargoPort(port)) return false;
+
+            int best = int.MaxValue;
+            foreach (int anchor in yards)
+            foreach (int neighbor in YardNeighbors(anchor))
+            {
+                int x = neighbor / GridSize, z = neighbor % GridSize;
+                if (BuildingAnchorIndex(x, z) != port) continue;
+                int gx = Math.Clamp(x, anchor / GridSize, anchor / GridSize + PortYardSize - 1);
+                int gz = Math.Clamp(z, anchor % GridSize, anchor % GridSize + PortYardSize - 1);
+                int distance = Math.Abs(x - port / GridSize) + Math.Abs(z - port % GridSize);
+                if (distance >= best) continue;
+                best = distance;
+                yard = anchor;
+                gate = CellIndex(gx, gz);
+                entrance = neighbor;
+            }
+            return yard >= 0;
+        }
+
         private bool IsCargoPort(int index) => (uint)index < GridSize * GridSize &&
             _cells[index / GridSize, index % GridSize].Model == BuildingModel.CargoPort;
 
@@ -97,6 +123,7 @@ namespace XCity
                 _portYards.TryGetValue(previous.PortOwner - 1, out var old))
             {
                 old.Remove(index);
+                PortYardLayoutVersion++;
                 if (old.Count == 0)
                 {
                     _portYards.Remove(previous.PortOwner - 1);
@@ -108,7 +135,7 @@ namespace XCity
             int port = current.PortOwner - 1;
             if (!_portYards.TryGetValue(port, out var yards))
                 _portYards.Add(port, yards = new SortedSet<int>());
-            yards.Add(index);
+            if (yards.Add(index)) PortYardLayoutVersion++;
         }
 
         private bool CanRemovePortYard(int port, int anchor) =>

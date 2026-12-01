@@ -69,6 +69,9 @@ namespace XCity
             public bool Returning;
             public float DockYaw;
             public Vessel Escort;
+            public PortCargoTransfer CargoTransfer;
+            public PortStackerPath ForkliftPath;
+            public bool CargoHandled;
             public bool Managed => MarineAnchor >= 0 || Ferry != null;
         }
 
@@ -111,6 +114,7 @@ namespace XCity
         {
             _city = city;
             _cellSize = cellSize;
+            _forkliftMaterial = material;
 
             float span = CitySimulation.GridSize * cellSize;
             _mapBounds = new Bounds(new Vector3(span * 0.5f, 0f, span * 0.5f), new Vector3(span, 12f, span));
@@ -141,6 +145,7 @@ namespace XCity
             if (_hasView && _view.SameAnchor(view)) return;
             _hasView = true;
             _view = view;
+            _forkliftViewDirty = true;
             _waterDirty = true;
             TrimOutOfView();
         }
@@ -201,6 +206,7 @@ namespace XCity
 
         public void Update(float dt)
         {
+            SyncPortForklifts();
             if (dt <= 0f) return;
             _time += dt;
 
@@ -222,6 +228,7 @@ namespace XCity
             SyncFleet();
             if (_vessels.Count == 0)
             {
+                FinishPortForklifts();
                 if (_topologyDirty)
                 {
                     _mesh.Clear();
@@ -615,14 +622,22 @@ namespace XCity
                 Vector3 basePos = new Vector3(v.Position.x, WaterY + heave, v.Position.z);
                 Quaternion shipRot = Quaternion.Euler(pitch, v.Yaw, roll);
                 Quaternion wakeRot = Quaternion.Euler(0f, v.Yaw, 0f);
-                bool liftVisible = v.MarineAnchor >= 0 && v.PauseTimer > 0f && !v.Returning;
-                if (liftVisible && _city.HasPortYards(v.MarineAnchor))
-                {
-                    HarborTrade trade = _city.GetHarborTrade(v.MarineAnchor);
-                    liftVisible = trade.Imported > 0 || trade.Exported > 0;
-                }
-                Vector3 liftPosition = liftVisible ? CargoLiftPosition(v) : basePos;
+                var transfer = v.CargoTransfer;
+                bool handling = transfer != null && transfer.IsActive && v.PauseTimer > 0f && !v.Returning &&
+                    ForkliftStillConnected(v);
+                bool liftVisible = handling && (v.ForkliftPath == null || transfer.Holder != ContainerHolder.Yard);
+                Vector3 liftPosition = liftVisible ? Vector(transfer.ContainerPosition) : basePos;
                 Quaternion liftRotation = Quaternion.Euler(0f, v.DockYaw, 0f);
+                if (handling)
+                {
+                    UpdatePortForklift(v, transfer);
+                    if (transfer.Holder == ContainerHolder.ReachStacker && v.ForkliftPath != null)
+                    {
+                        Vector3 bearing = Vector(transfer.StackerBearing);
+                        if (bearing.sqrMagnitude > .001f)
+                            liftRotation = Quaternion.LookRotation(new Vector3(bearing.z, 0f, -bearing.x));
+                    }
+                }
                 float wakeVis = Mathf.SmoothStep(0f, 1f, speedRatio * 1.4f); float wakeScale = (0.25f + 0.78f * speedRatio) * wakeVis;
                 float wakeWidthPulse = (1f + Mathf.Sin(_time * 5.2f + v.Phase) * 0.08f) * wakeVis;
 
@@ -656,6 +671,8 @@ namespace XCity
                     vertCursor++;
                 }
             }
+
+            FinishPortForklifts();
 
             if (_topologyDirty)
             {
@@ -815,6 +832,8 @@ namespace XCity
         public void Dispose()
         {
             _city.CellChanged -= OnCellChanged;
+            if (_forkliftBody != null) UnityEngine.Object.Destroy(_forkliftBody);
+            if (_forkliftForks != null) UnityEngine.Object.Destroy(_forkliftForks);
             if (_mesh != null) UnityEngine.Object.Destroy(_mesh);
             if (_go != null) UnityEngine.Object.Destroy(_go);
         }

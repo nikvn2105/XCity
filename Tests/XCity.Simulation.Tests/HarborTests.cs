@@ -194,6 +194,12 @@ namespace XCity.Tests
             Assert.True(city.TryBuildPortYard(first.X, first.Z, port));
             Assert.Equal((0, 0, 32), city.PortYardInventory(port));
             Assert.True(city.TryBuildPortYard(second.X, second.Z, port));
+            Assert.True(city.TryPortForkliftYard(port, out int forkliftYard, out int staging, out int entrance));
+            Assert.Equal(CitySimulation.CellIndex(first.X, first.Z), forkliftYard);
+            Assert.Equal(port, city.BuildingAnchorIndex(entrance / CitySimulation.GridSize, entrance % CitySimulation.GridSize));
+            Assert.Equal(port + 1, city.GetCell(staging / CitySimulation.GridSize, staging % CitySimulation.GridSize).PortOwner);
+            Assert.Equal(1, System.Math.Abs(staging / CitySimulation.GridSize - entrance / CitySimulation.GridSize) +
+                System.Math.Abs(staging % CitySimulation.GridSize - entrance % CitySimulation.GridSize));
             Assert.False(city.TrySetCell(first.X + 1, first.Z + 1, CellType.Empty));
             Assert.False(city.TrySetCell(site.X, site.Z, CellType.Empty));
 
