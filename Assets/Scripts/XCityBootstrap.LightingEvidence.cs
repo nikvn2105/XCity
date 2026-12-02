@@ -28,6 +28,7 @@ namespace XCity
             {
                 Shot("terrain-day", FindHill(), 42f, 32f, 218f, LightingMode.Day);
                 Shot("city-day", city, 235f, 66f, 315f, LightingMode.Day);
+                Shot("street-day", near, 26f, 28f, 315f, LightingMode.Day);
                 Shot("street-night", near, 26f, 28f, 315f, LightingMode.Night);
                 Shot("street-rain", near, 26f, 28f, 315f, LightingMode.Day, WeatherKind.Rain);
                 Shot("city-cloudy", city, 92f, 42f, 315f, LightingMode.Day, WeatherKind.Cloudy);
@@ -53,6 +54,19 @@ namespace XCity
             _dayNight.SetMode(LightingMode.Night);
             CycleLightingMode();
             CheckReview(_dayNight.Mode == LightingMode.AutoCycle, "night did not return to the automatic clock");
+            _dayNight.SyncClock(0d);
+            float maxAngle = 0f, maxIntensity = 0f, maxNight = 0f;
+            for (int minute = 1; minute <= 1440; minute++)
+            {
+                Quaternion previousRotation = _sunLight.transform.rotation;
+                float previousIntensity = _sunLight.intensity, previousNight = _dayNight.NightFactor;
+                _dayNight.SyncClock(minute / 1440d);
+                maxAngle = Mathf.Max(maxAngle, Quaternion.Angle(previousRotation, _sunLight.transform.rotation));
+                maxIntensity = Mathf.Max(maxIntensity, Mathf.Abs(_sunLight.intensity - previousIntensity));
+                maxNight = Mathf.Max(maxNight, Mathf.Abs(_dayNight.NightFactor - previousNight));
+            }
+            File.WriteAllText(Path.Combine(folder, "transition.txt"), FormattableString.Invariant(
+                $"Largest change per game minute: rotation={maxAngle:F3} degrees; intensity={maxIntensity:F4}; night={maxNight:F4}\n"));
             _dayNight.SetMode(LightingMode.Day);
             SetGraphicsLevel(0);
             CheckReview(_sunLight.shadows == LightShadows.None, "Low still casts shadows");
