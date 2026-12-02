@@ -661,6 +661,8 @@ namespace XCity
         {
             if (_openBuildCategory == category) return;
             CloseBuildPicker();
+            bool hadOverlay = _overlays.Mode != CityOverlayMode.None;
+            if (hadOverlay) ApplyMapOverlay(CityOverlayMode.None);
             _openBuildCategory = category;
             BuildGroup group = category.Group;
             if (group != null)
@@ -691,6 +693,7 @@ namespace XCity
             _audio?.PlayPanel(true);
             UpdateBuildCategory(category);
             RefreshBuildDockState();
+            if (hadOverlay) RefreshInfoViewHUD();
             RefreshCurvatureControls();
             HintOnBuildCategory(category);
         }
@@ -803,12 +806,17 @@ namespace XCity
             }
             if (mode is CityOverlayMode.Traffic or CityOverlayMode.FarmSoil or CityOverlayMode.ResidentialGrowth && _overlays.Mode != mode && _activeTool != BuildTool.Pan)
                 SelectTool(BuildTool.Pan);
+            ApplyMapOverlay(mode);
+            _audio?.PlayBuild();
+            RefreshHUD();
+        }
+
+        private void ApplyMapOverlay(CityOverlayMode mode)
+        {
             _overlays.SetMode(mode);
             _cityRenderer?.SetMapOverlay(mode);
             Shader.SetGlobalFloat("_XCityInfoView", mode is CityOverlayMode.None or CityOverlayMode.Traffic or
                 CityOverlayMode.District or CityOverlayMode.PublicTransit ? 0f : 1f);
-            _audio?.PlayBuild();
-            RefreshHUD();
         }
 
         private void SelectTool(BuildTool tool)
@@ -837,6 +845,8 @@ namespace XCity
                 if (tool == BuildTool.School || tool == BuildTool.CivicService) tool = BuildTool.Road;
             }
             _activeTool = tool;
+            if (tool != BuildTool.Pan && _overlays.Mode != CityOverlayMode.None)
+                ApplyMapOverlay(CityOverlayMode.None);
             if (!IsZoneBuildTool(tool)) _activeDeepZoning = false;
             _activeBuildingStyle = 0;
             _activeZoneLotSize = 1;
