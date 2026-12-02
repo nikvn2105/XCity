@@ -16,6 +16,18 @@ namespace XCity
         private CitySimulation _logisticsShownCity;
         private long _logisticsShownTick = -1;
 
+        private void OpenLogisticsReport()
+        {
+            CancelGesture();
+            CloseBuildPicker();
+            if (_budgetPanel == null) BuildBudgetPanel();
+            _budgetPanel.SetActive(true);
+            FitBudgetPanel();
+            _budgetPanel.transform.SetAsLastSibling();
+            ShowLogisticsTab();
+            _audio?.PlayPanel(true);
+        }
+
         private void ShowLogisticsTab()
         {
             if (_logisticsPage == null) BuildLogisticsTab();

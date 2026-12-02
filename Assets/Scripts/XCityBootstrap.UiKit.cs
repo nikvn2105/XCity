@@ -276,5 +276,224 @@ namespace XCity
             if (edited != null) CreateUiIconButton(row, editIcon, editText, edited);
             return CreateUiPrimaryButton(row, confirmText, confirmed);
         }
+
+        private static RectTransform CreateUiSectionHeader(Transform parent, string title)
+        {
+            var row = BuildRect(parent, "SectionHeader", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            var size = row.gameObject.AddComponent<LayoutElement>();
+            size.minHeight = size.preferredHeight = 24f;
+            var line = BuildDecoration(row, "Rule", new Vector2(0f, 1f), Vector2.one,
+                new Vector2(0f, -1f), Vector2.zero, UiTheme.Divider);
+            line.raycastTarget = false;
+            var label = BuildLabel(row, title, UiTheme.TinySize - 1, Vector2.zero, Vector2.one,
+                new Vector2(0f, 0f), new Vector2(0f, -4f), TextAnchor.LowerLeft);
+            label.fontStyle = FontStyle.Bold;
+            label.color = UiTheme.TextMuted;
+            label.resizeTextForBestFit = false;
+            return row;
+        }
+
+        private static RectTransform CreateUiMetricBar(Transform parent, string label, string value, float ratio, Color fillColor)
+        {
+            var block = BuildRect(parent, "MetricBar", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            var size = block.gameObject.AddComponent<LayoutElement>();
+            size.minHeight = size.preferredHeight = 34f;
+
+            var nameText = BuildLabel(block, label, UiTheme.TinySize, new Vector2(0f, 1f), new Vector2(0.58f, 1f),
+                new Vector2(0f, -19f), Vector2.zero, TextAnchor.MiddleLeft);
+            nameText.color = UiTheme.TextSoft;
+            nameText.resizeTextForBestFit = false;
+
+            var valText = BuildLabel(block, value, UiTheme.TinySize, new Vector2(0.58f, 1f), Vector2.one,
+                new Vector2(0f, -19f), Vector2.zero, TextAnchor.MiddleRight);
+            valText.fontStyle = FontStyle.Bold;
+            valText.color = UiTheme.Text;
+            valText.resizeTextForBestFit = false;
+
+            var track = BuildDecoration(block, "Track", new Vector2(0f, 0f), new Vector2(1f, 0f),
+                new Vector2(0f, 3f), new Vector2(0f, 11f), UiTheme.Inset);
+            UiTheme.Round(track, 4f, outline: false);
+            track.raycastTarget = false;
+
+            float clamped = Mathf.Clamp01(ratio);
+            if (clamped > 0.001f)
+            {
+                var fill = BuildDecoration(track.transform, "Fill", Vector2.zero, new Vector2(clamped, 1f),
+                    Vector2.zero, Vector2.zero, fillColor);
+                UiTheme.Round(fill, 4f, outline: false);
+                fill.raycastTarget = false;
+            }
+            return block;
+        }
+
+        private static RectTransform CreateUiSegmentedBar(Transform parent, string label, string value,
+            (float Weight, Color Color)[] segments)
+        {
+            var block = BuildRect(parent, "SegmentedBar", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            var size = block.gameObject.AddComponent<LayoutElement>();
+            size.minHeight = size.preferredHeight = 36f;
+
+            var nameText = BuildLabel(block, label, UiTheme.TinySize, new Vector2(0f, 1f), new Vector2(0.62f, 1f),
+                new Vector2(0f, -20f), Vector2.zero, TextAnchor.MiddleLeft);
+            nameText.color = UiTheme.TextSoft;
+            nameText.resizeTextForBestFit = false;
+
+            var valText = BuildLabel(block, value, UiTheme.TinySize, new Vector2(0.62f, 1f), Vector2.one,
+                new Vector2(0f, -20f), Vector2.zero, TextAnchor.MiddleRight);
+            valText.fontStyle = FontStyle.Bold;
+            valText.color = UiTheme.Text;
+            valText.resizeTextForBestFit = false;
+
+            var track = BuildDecoration(block, "Track", new Vector2(0f, 0f), new Vector2(1f, 0f),
+                new Vector2(0f, 3f), new Vector2(0f, 11f), UiTheme.Inset);
+            UiTheme.Round(track, 4f, outline: false);
+            track.raycastTarget = false;
+
+            float total = 0f;
+            for (int i = 0; i < segments.Length; i++) total += Mathf.Max(0f, segments[i].Weight);
+            if (total > 0f)
+            {
+                float cursor = 0f;
+                for (int i = 0; i < segments.Length; i++)
+                {
+                    float w = Mathf.Max(0f, segments[i].Weight) / total;
+                    if (w <= 0.002f) continue;
+                    float end = Mathf.Min(1f, cursor + w);
+                    var seg = BuildDecoration(track.transform, "Seg_" + i, new Vector2(cursor, 0f), new Vector2(end, 1f),
+                        new Vector2(cursor > 0f ? 1f : 0f, 0f), Vector2.zero, segments[i].Color);
+                    seg.raycastTarget = false;
+                    cursor = end;
+                }
+            }
+            return block;
+        }
+
+        private static RectTransform CreateUiChipRow(Transform parent, string name, float height = 34f)
+        {
+            var row = BuildRect(parent, name, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            var size = row.gameObject.AddComponent<LayoutElement>();
+            size.minHeight = size.preferredHeight = height;
+            var layout = row.gameObject.AddComponent<HorizontalLayoutGroup>();
+            layout.spacing = 6f;
+            layout.childControlWidth = layout.childControlHeight = true;
+            layout.childForceExpandWidth = layout.childForceExpandHeight = true;
+            return row;
+        }
+
+        private static Button CreateUiStatusChip(Transform parent, string icon, string text, Color accent,
+            bool active, UnityAction pressed = null)
+        {
+            Color bg = active
+                ? new Color(accent.r, accent.g, accent.b, 0.22f)
+                : new Color(UiTheme.HudInset.r, UiTheme.HudInset.g, UiTheme.HudInset.b, 0.72f);
+            Color fg = active ? Color.Lerp(accent, Color.white, 0.45f) : UiTheme.TextMuted;
+            var button = BuildButton(parent, "StatusChip", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            UiTheme.Round(button.image, 8f, outline: false);
+            var layout = button.gameObject.AddComponent<LayoutElement>();
+            layout.minHeight = 34f;
+            layout.flexibleWidth = 1f;
+
+            var content = BuildRect(button.transform, "ChipContent", Vector2.zero, Vector2.one,
+                new Vector2(6f, 0f), new Vector2(-6f, 0f));
+            var row = content.gameObject.AddComponent<HorizontalLayoutGroup>();
+            row.spacing = 4f;
+            row.childAlignment = TextAnchor.MiddleCenter;
+            row.childControlWidth = row.childControlHeight = true;
+            row.childForceExpandWidth = false;
+
+            if (!string.IsNullOrEmpty(icon))
+            {
+                var glyph = BuildLabel(content, icon, 15, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+                glyph.font = UiTheme.IconFont;
+                glyph.color = fg;
+                glyph.resizeTextForBestFit = false;
+                glyph.gameObject.AddComponent<LayoutElement>().preferredWidth = 16f;
+            }
+            var label = BuildLabel(content, text, UiTheme.TinySize, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            label.color = fg;
+            label.fontStyle = active ? FontStyle.Bold : FontStyle.Normal;
+            label.resizeTextMinSize = 10;
+            label.resizeTextMaxSize = UiTheme.TinySize;
+
+            StyleUiButton(button, bg);
+            button.interactable = pressed != null;
+            if (pressed != null)
+            {
+                button.onClick.AddListener(pressed);
+            }
+            else
+            {
+                var colors = button.colors;
+                colors.disabledColor = bg;
+                button.colors = colors;
+            }
+            return button;
+        }
+
+        private static RectTransform CreateUiAccordion(Transform parent, string title, bool expanded, Color accent,
+            out RectTransform body, UnityAction<bool> onToggled)
+        {
+            var container = BuildRect(parent, "Accordion", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            var vLayout = container.gameObject.AddComponent<VerticalLayoutGroup>();
+            vLayout.childControlWidth = vLayout.childControlHeight = vLayout.childForceExpandWidth = true;
+            vLayout.childForceExpandHeight = false;
+            vLayout.spacing = 4f;
+
+            var header = BuildButton(container, "AccordionHeader", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            UiTheme.Round(header.image, 8f, outline: false);
+            var headerSize = header.gameObject.AddComponent<LayoutElement>();
+            headerSize.minHeight = headerSize.preferredHeight = 36f;
+            Color bg = new Color(accent.r, accent.g, accent.b, 0.14f);
+            StyleUiButton(header, bg);
+
+            var chevron = BuildLabel(header.transform, expanded ? UiIcon.ExpandMore : UiIcon.ChevronRight, 18,
+                new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(6f, 0f), new Vector2(26f, 0f));
+            chevron.font = UiTheme.IconFont;
+            chevron.color = Color.Lerp(accent, Color.white, 0.35f);
+            chevron.resizeTextForBestFit = false;
+
+            var caption = BuildLabel(header.transform, title, UiTheme.TinySize, Vector2.zero, Vector2.one,
+                new Vector2(28f, 0f), new Vector2(-8f, 0f), TextAnchor.MiddleLeft);
+            caption.fontStyle = FontStyle.Bold;
+            caption.color = Color.Lerp(accent, Color.white, 0.45f);
+            caption.resizeTextForBestFit = false;
+
+            body = BuildRect(container, "AccordionBody", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            var bodyLayout = body.gameObject.AddComponent<VerticalLayoutGroup>();
+            bodyLayout.padding = new RectOffset(6, 4, 2, 4);
+            bodyLayout.spacing = 4f;
+            bodyLayout.childControlWidth = bodyLayout.childControlHeight = bodyLayout.childForceExpandWidth = true;
+            bodyLayout.childForceExpandHeight = false;
+            body.gameObject.SetActive(expanded);
+
+            var bodyRef = body;
+            bool isOpen = expanded;
+            header.onClick.AddListener(() =>
+            {
+                isOpen = !isOpen;
+                bodyRef.gameObject.SetActive(isOpen);
+                chevron.text = isOpen ? UiIcon.ExpandMore : UiIcon.ChevronRight;
+                onToggled?.Invoke(isOpen);
+            });
+            return container;
+        }
+
+        private static RectTransform CreateUiSwatchRow(Transform parent, Color swatch, string text)
+        {
+            var row = BuildRect(parent, "SwatchRow", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            var size = row.gameObject.AddComponent<LayoutElement>();
+            size.minHeight = size.preferredHeight = 22f;
+
+            var box = BuildDecoration(row, "Swatch", new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
+                new Vector2(0f, -6f), new Vector2(12f, 6f), swatch);
+            UiTheme.Round(box, 3f, outline: false);
+            box.raycastTarget = false;
+
+            var label = BuildLabel(row, text, UiTheme.TinySize, Vector2.zero, Vector2.one,
+                new Vector2(20f, 0f), Vector2.zero, TextAnchor.MiddleLeft);
+            label.color = UiTheme.TextSoft;
+            label.resizeTextForBestFit = false;
+            return row;
+        }
     }
 }

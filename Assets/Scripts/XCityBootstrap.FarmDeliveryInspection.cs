@@ -21,14 +21,10 @@ namespace XCity
 
         private void SetupFarmDeliveryAction()
         {
-            float bottom = InfoActionMargin + UiTheme.MinTouch + 6f;
-            _infoFarmDelivery = AddInspectorButton(_infoPanel, "InspectFarmDelivery", OpenFarmDeliveryInspector, out var label);
+            _infoFarmDelivery = AddInspectorButton(_infoUpgradeSection, "InspectFarmDelivery", OpenFarmDeliveryInspector, out var label);
             label.text = UiText.ViewFarmDelivery;
             label.alignment = TextAnchor.MiddleCenter;
-            var rect = (RectTransform)_infoFarmDelivery.transform;
-            rect.anchorMax = new Vector2(1f, 0f);
-            rect.offsetMin = new Vector2(InfoActionMargin, bottom);
-            rect.offsetMax = new Vector2(-InfoActionMargin, bottom + UiTheme.MinTouch);
+            _infoFarmDelivery.gameObject.SetActive(false);
         }
 
         private void OpenFarmDeliveryInspector()
@@ -49,6 +45,7 @@ namespace XCity
             }
 
             _infoBody.gameObject.SetActive(false);
+            if (_infoModularContent != null) _infoModularContent.gameObject.SetActive(false);
             _infoActions.SetActive(false);
             _infoFarmDelivery.gameObject.SetActive(false);
             RefreshInfoPolicies(null);
@@ -69,10 +66,19 @@ namespace XCity
         {
             _farmDeliveryInspection.Close();
             _farmDeliveryContent.gameObject.SetActive(false);
-            _infoBody.gameObject.SetActive(true);
-            _infoScroll.content = _infoBody.rectTransform;
+            if (_infoModularContent != null)
+            {
+                _infoModularContent.gameObject.SetActive(true);
+                _infoScroll.content = _infoModularContent;
+            }
+            else
+            {
+                _infoBody.gameObject.SetActive(true);
+                _infoScroll.content = _infoBody.rectTransform;
+            }
             _infoScroll.StopMovement();
             _infoCell = null;
+            _infoModularSignature = null;
             DrawFarmDeliveryRoute();
         }
 
