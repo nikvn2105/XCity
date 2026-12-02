@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using static XCity.Tests.NetworkTests;
 using System.Linq;
 using System.Text.Json;
 using Xunit;
@@ -7,6 +9,33 @@ namespace XCity.Tests
     [Collection("WorldMap")]
     public class PowerTests
     {
+        [Fact]
+        public void CityWidePowerHasSpareCapacityWhileAnotherNetworkLacksSupply()
+        {
+            var (x, z) = FindLand(196, 6, 7);
+            var cells = new Dictionary<(int, int), CityCell>();
+            for (int i = 0; i < 6; i++)
+            {
+                cells[(x + 1, z + i)] = Road;
+                cells[(x + 4, z + i)] = Road;
+            }
+            cells[(x + 3, z + 2)] = Plant;
+            cells[(x + 5, z + 3)] = Apartment(3);
+            cells[(x, z + 3)] = Apartment(3);
+
+            var city = City(cells);
+            var totals = city.PowerNetworkTotals();
+            Assert.InRange(totals.Used, 1, totals.Capacity - 1);
+            Assert.True(city.HasPowerSupply(x + 5, z + 3));
+            Assert.False(city.HasPowerSupply(x, z + 3));
+            var disconnected = city.UtilityNetworkAt(x + 1, z + 3);
+            Assert.True(disconnected.Connected);
+            Assert.Equal(0, disconnected.Power);
+            var supplied = city.UtilityNetworkAt(x + 4, z + 3);
+            Assert.Equal(totals.Capacity, supplied.Power);
+            Assert.Equal(totals.Capacity - totals.Used, supplied.PowerSpare);
+        }
+
         [Fact]
         public void GasPlant_UnlocksAt2000AndOutpowersTheBasicPlant()
         {
