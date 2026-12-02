@@ -10,6 +10,61 @@ namespace XCity.Tests
     public class PowerTests
     {
         [Fact]
+        public void WindCapacityUsesTheSameElevationBonusInAllReports()
+        {
+            var (x, z) = EconomyTests.FindLand(3, 4);
+            var city = UnlockTests.UnlockedCity();
+            Assert.True(city.TrySetCell(x, z, CellType.Road));
+            Assert.True(city.TrySetCell(x + 1, z, CellType.PowerPlant, BuildingModel.WindPlant));
+            int efficiency = UtilityCatalog.WindEfficiencyPercent(x + 1, z);
+            Assert.InRange(efficiency, 100, 130);
+            int capacity = (CitySimulation.PowerCapacity(BuildingModel.WindPlant) * efficiency + 50) / 100;
+            Assert.Equal(capacity, city.GetUtilityReport(x + 1, z).Capacity);
+            Assert.Equal(capacity, city.UtilityNetworkAt(x, z).Power);
+            Assert.Equal(capacity, city.PowerNetworkTotals().Capacity);
+        }
+
+        [Fact]
+        public void UtilityHoursChangeEveryFortyTicksAndAgreeWithTheDisplayedClock()
+        {
+            for (int hour = 0; hour < 24; hour++)
+            {
+                long tick = GameClock.FirstMidnightTick + hour * 40L;
+                Assert.Equal(hour, GameClock.ClockHourAt(tick));
+                Assert.Equal(hour * 60, (int)GameClock.ClockMinutes(GameClock.CycleAt(tick, 0f)));
+                Assert.Equal(hour, GameClock.ClockHourAt(tick + 39));
+                Assert.Equal(hour * 60 + 59, (int)GameClock.ClockMinutes(GameClock.CycleAt(tick + 39, 1f)));
+            }
+            Assert.Equal(0, GameClock.ClockHourAt(GameClock.FirstMidnightTick + GameClock.TicksPerDay));
+        }
+
+        [Fact]
+        public void UtilityDemandRefreshesAfterAHomeDevelopsWithinTheSameHour()
+        {
+            var (x, z) = FindLand(196, 4, 6);
+            var city = new CitySimulation();
+            Assert.True(city.TrySetCell(x + 1, z, CellType.Road));
+            Assert.True(city.TrySetCell(x + 2, z, CellType.PowerPlant));
+            Assert.True(city.TrySetCell(x, z, CellType.Residential));
+            Assert.Equal(30, city.PowerNetworkTotals().Used);
+            Assert.Equal(default, city.GetCellUtilityDemand(x + 1, z));
+            Assert.Equal(default, city.GetCellUtilityDemand(x + 2, z));
+
+            for (int i = 0; i < 180; i++)
+            {
+                int before = city.CurrentUtilityHour;
+                city.Tick();
+                if (city.GetCell(x, z).Level == 0) continue;
+                Assert.Equal(before, city.CurrentUtilityHour);
+                int demand = city.GetCellUtilityDemand(x, z).PowerKw;
+                Assert.NotEqual(30, demand);
+                Assert.Equal(demand, city.PowerNetworkTotals().Used);
+                return;
+            }
+            Assert.Fail("Expected the connected residential plot to develop.");
+        }
+
+        [Fact]
         public void CityWidePowerHasSpareCapacityWhileAnotherNetworkLacksSupply()
         {
             var (x, z) = FindLand(196, 6, 7);
@@ -203,6 +258,13 @@ namespace XCity.Tests
             var industry = new CityCell { Type = CellType.Industrial, Level = 1 };
             var pump = new CityCell { Type = CellType.CivicService, Model = BuildingModel.WaterPump, Level = 1 };
 
+            CityCell vacantTower = tower;
+            vacantTower.ResidentCountPlusOne = 1;
+            var farm = new CityCell { Type = CellType.CivicService, Model = BuildingModel.RiceFarm, Level = 1 };
+            Assert.True(UtilityCatalog.PowerDemandKw(tower, 19) > UtilityCatalog.PowerDemandKw(vacantTower, 19));
+            Assert.True(UtilityCatalog.WaterDemandM3h(tower, 19) > UtilityCatalog.WaterDemandM3h(vacantTower, 19));
+            Assert.True(UtilityCatalog.PowerDemandKw(farm, 10, 16) > UtilityCatalog.PowerDemandKw(farm, 10));
+            Assert.True(UtilityCatalog.WaterDemandM3h(farm, 10, 16) > UtilityCatalog.WaterDemandM3h(farm, 10));
             Assert.True(UtilityCatalog.PowerDemandKw(tower, 19) > UtilityCatalog.PowerDemandKw(house, 19));
             Assert.True(UtilityCatalog.PowerDemandKw(house, 19) > UtilityCatalog.PowerDemandKw(house, 2));
             Assert.True(UtilityCatalog.WaterDemandM3h(tower, 19) > UtilityCatalog.WaterDemandM3h(tower, 2));

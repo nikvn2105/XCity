@@ -730,15 +730,15 @@ namespace XCity
 
             if (inspecting)
             {
-                if (overlayMode == CityOverlayMode.Water)
+                if (overlayMode is CityOverlayMode.Water or CityOverlayMode.Power)
                 {
                     var local = _city.UtilityNetworkAt(ax, az);
                     CreateUiSectionHeader(_infoDynamicSection, UiText.UtilityLocalNetwork);
                     if (local.Connected)
                     {
-                        int pUsed = local.Power - local.PowerSpare;
-                        int wUsed = local.Water - local.WaterSpare;
-                        int sUsed = local.Sewage - local.SewageSpare;
+                        long pUsed = local.Power - local.PowerSpare;
+                        long wUsed = local.Water - local.WaterSpare;
+                        long sUsed = local.Sewage - local.SewageSpare;
                         CreateUiMetricBar(_infoDynamicSection, UiText.InspectorChipPower,
                             UiText.FormatUtilityPair(UtilityKind.Power, pUsed, local.Power),
                             local.Power > 0 ? (float)pUsed / local.Power : 0f, UiTheme.Utilities);
@@ -748,12 +748,15 @@ namespace XCity
                         CreateUiMetricBar(_infoDynamicSection, UiText.InspectorChipSewage,
                             UiText.FormatUtilityPair(UtilityKind.Sewage, sUsed, local.Sewage),
                             local.Sewage > 0 ? (float)sUsed / local.Sewage : 0f, UiTheme.MapTeal);
-                        var demand = _city.GetCellUtilityDemand(ax, az);
-                        if (demand.PowerKw > 0 || demand.WaterM3h > 0)
-                            AddRichFactLine(_infoDynamicSection, UiText.BuildingUtilityDemand(demand.PowerKw, demand.WaterM3h, demand.SewageM3h));
                         if (local.PollutedSource) AddRichFactLine(_infoDynamicSection, UiText.UtilityDiagnosis(UtilityIssue.PollutedWater));
                     }
                     else AddRichFactLine(_infoDynamicSection, UiText.UtilityLocalDisconnected);
+                }
+                var demand = _city.GetCellUtilityDemand(ax, az);
+                if (demand.PowerKw > 0 || demand.WaterM3h > 0 || demand.SewageM3h > 0)
+                {
+                    AddRichFactLine(_infoDynamicSection, UiText.BuildingUtilityDemand(demand.PowerKw, demand.WaterM3h, demand.SewageM3h));
+                    AddRichFactLine(_infoDynamicSection, UiText.UtilityHourLoadBadge(_city.CurrentUtilityHour));
                 }
                 if (inspected.Type == CellType.Residential)
                     BuildResidentialModularView(ax, az, inspected, diagnosis, growth);
@@ -913,9 +916,8 @@ namespace XCity
             UtilityReport report = _city.GetUtilityReport(ax, az);
             float load = report.Capacity > 0 ? (float)report.Used / report.Capacity : 0f;
             Color loadColor = load >= 0.95f ? UiTheme.Danger : load >= 0.80f ? UiTheme.Warning : UiTheme.Positive;
-            string unit = report.Kind == UtilityKind.Garbage ? "đv" : "ô";
             CreateUiMetricBar(_infoDynamicSection, UiText.InspectorCapacity,
-                $"{report.Used:N0}/{report.Capacity:N0} {unit}", load, loadColor);
+                UiText.FormatUtilityPair(report.Kind, report.Used, report.Capacity), load, loadColor);
 
             string issue = UiText.UtilityDiagnosis(report.Issue);
             if (issue.Length > 0) AddRichFactLine(_infoDynamicSection, issue);

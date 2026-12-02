@@ -189,7 +189,7 @@ namespace XCity
                 version >= ResidentialBrushSchemaVersion && cell.Type == CellType.Residential && cell.IsPlannedZone &&
                 cell.LotWidth == 1 && cell.LotDepth == 2 && SupportsResidentialFootprint(1, 2, ZoneLotDensity(cell)));
 
-        private int LotUtilityNetwork(int x, int z, int preferred, int[] capacity, int required = 1)
+        private int LotUtilityNetwork(int x, int z, int preferred, long[] capacity, int required)
         {
             if (preferred != 0 && capacity[preferred] >= required) return preferred;
             BuildingLot lot = GetBuildingLot(x, z);

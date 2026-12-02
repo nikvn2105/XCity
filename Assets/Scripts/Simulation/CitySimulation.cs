@@ -338,7 +338,7 @@ namespace XCity
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
-        public const int UtilityCapacity = 240; // raised from 40 in phase 2e: water was the upgrade bottleneck
+        public const int UtilityCapacity = 480; // m³/h at rated output.
         // Fixed grid-sized buffers so a power refresh after every build allocates nothing.
         private readonly bool[] _powered = new bool[GridSize * GridSize];
         private readonly bool[] _watered = new bool[GridSize * GridSize];
@@ -348,13 +348,15 @@ namespace XCity
         private readonly HashSet<int> _utilityRoads = new HashSet<int>();
         private readonly SortedSet<int> _utilityConsumers = new SortedSet<int>();
         private readonly List<int> _orderedConsumers = new List<int>();
-        private int _lastUtilityHour = -1;
+        private int _lastUtilityHour = -1, _lastUtilityTerrain = -1;
+        private Comparison<int> _compareUtilityConsumers;
         private bool _consumerOrderDirty = true;
         private readonly HashSet<int> _utilitySources = new HashSet<int>();
-        private int[] _powerCapacity = new int[1];
-        private int[] _waterCapacity = new int[1];
-        private int[] _sewageCapacity = new int[1];
+        private long[] _powerCapacity = new long[1];
+        private long[] _waterCapacity = new long[1];
+        private long[] _sewageCapacity = new long[1];
         private int _componentRoadVersion = -1;
+        private Dictionary<int, (int Water, int Sewage)> _alternateUtilityNetworks;
         private bool _powerDirty = true;
         private int _unpoweredZones;
         private int _unwateredZones;
@@ -501,12 +503,8 @@ namespace XCity
             TrackLandValueCell(x, z, previous, current);
             TrackGarbageCell(index, previous, current);
             TrackHousing(index, previous, current);
-            bool consumes = UsesPower(type) && !ParkCatalog.IsPark(current.Model) &&
-                current.Model != BuildingModel.Landfill && !IsTransitStop(current.Model) && !IsTransportLot(current.Model) &&
-                current.Model != BuildingModel.FarmWarehouse && !IsMarinePort(current.Model);
-            bool usedPower = UsesPower(previous.Type) && !ParkCatalog.IsPark(previous.Model) &&
-                previous.Model != BuildingModel.Landfill && !IsTransitStop(previous.Model) && !IsTransportLot(previous.Model) &&
-                previous.Model != BuildingModel.FarmWarehouse && !IsMarinePort(previous.Model);
+            bool consumes = UtilityCatalog.IsConsumer(current);
+            bool usedPower = UtilityCatalog.IsConsumer(previous);
             int source = UtilitySource(current);
             int previousSource = UtilitySource(previous);
             if (type == CellType.Road) _utilityRoads.Add(index);
@@ -514,15 +512,18 @@ namespace XCity
             if (source != 0) _utilitySources.Add(index);
             else _utilitySources.Remove(index);
             bool consumersChanged = consumes ? _utilityConsumers.Add(index) : _utilityConsumers.Remove(index);
-            _consumerOrderDirty |= consumersChanged;
+            _consumerOrderDirty |= consumersChanged || consumes && usedPower &&
+                UtilityCatalog.PriorityTier(previous) != UtilityCatalog.PriorityTier(current);
             if (!consumes)
             {
-                _powered[index] = _watered[index] = _sewered[index] = false;
+                _powered[index] = _watered[index] = _sewered[index] = _dirtyWater[index] = false;
                 _cellComponent[index] = 0;
             }
 
-            if (consumes != usedPower || source != previousSource || previous.HasUtilityModule != current.HasUtilityModule ||
-                (source != 0 && previous.UtilityOutput != current.UtilityOutput) || (source == 1 && current.Model != previous.Model))
+            if (consumes != usedPower || source != previousSource || (consumes || source != 0) &&
+                (previous.Type != current.Type || previous.Model != current.Model || previous.Level != current.Level ||
+                 previous.LotWidth != current.LotWidth || previous.LotDepth != current.LotDepth || previous.LotTurns != current.LotTurns ||
+                 previous.HasUtilityModule != current.HasUtilityModule || previous.UtilityOutput != current.UtilityOutput))
                 _powerDirty = true;
             InvalidateTraffic();
             if (previous.SchoolWingOrigin != current.SchoolWingOrigin || _coverageChangedByGrowth ||
@@ -979,7 +980,6 @@ namespace XCity
             if (IsBankrupt) return;
             ConsiderZoneLot(TickCount + 1);
             // Apply residential growth from the previous tick before assigning school seats.
-            if (GameClock.ClockHourAt(TickCount) != _lastUtilityHour) _powerDirty = true;
             _coverageDirty |= _coverageChangedByGrowth;
             RefreshCoverage();
             AdvanceHousing();
@@ -994,6 +994,7 @@ namespace XCity
             RefreshQualifiedJobs();
             RefreshGarbage();
             _garbageTickSnapshot = true;
+            bool utilityDemandChanged = false;
             int population = 0;
             int elevatedMaintenance = (_elevatedTiles.Count - _starterDeckTiles) * ElevatedUpkeep;
             var budget = new BudgetReport { FarmIncome = farmIncome, Roads = elevatedMaintenance };
@@ -1065,7 +1066,11 @@ namespace XCity
 
                 ZoneStatus status = GetZoneStatus(x, z);
                 bool planned = cell.IsPlannedZone && cell.Level == 0;
-                if (planned) status = AdvancePlannedZone(index, x, z, ref cell, status);
+                if (planned)
+                {
+                    status = AdvancePlannedZone(index, x, z, ref cell, status);
+                    utilityDemandChanged |= cell.Level != 0;
+                }
                 bool operating = status == ZoneStatus.Developed || (!planned && status == ZoneStatus.WaitingForDevelopment);
                 // The land-value check comes after the roll so blocked cells consume the same random numbers.
                 if (!planned && status == ZoneStatus.WaitingForDevelopment && NextRandom() < DevelopmentChance(cell, IncentiveDemandBonus(x, z, cell.Type)) &&
@@ -1073,6 +1078,7 @@ namespace XCity
                 {
                     CityCell previous = cell;
                     cell.Level = 1;
+                    utilityDemandChanged = true;
                     _housingReportTick = -1;
                     cell.Height = cell.Model != BuildingModel.Default
                         ? BuildingCatalog.Get(cell.Model).Height : cell.Type switch
@@ -1101,6 +1107,7 @@ namespace XCity
                 {
                     int residents = OccupiedResidents(cell);
                     cell.Level++;
+                    utilityDemandChanged = true;
                     SetResidentCount(ref cell, residents);
                     _housingReportTick = -1;
                     cell.Height = Math.Min(cell.Height + 0.9f, 7.5f);
@@ -1202,6 +1209,9 @@ namespace XCity
             ScheduleFire();
             CompleteStatisticsTick(captureStatistics, day, budget);
             _garbageTickSnapshot = false;
+            // Finish the turn with the same allocation used for the budget and growth decisions.
+            _powerDirty |= utilityDemandChanged;
+            _consumerOrderDirty |= utilityDemandChanged;
         }
 
         internal CitySnapshot CreateSnapshot()
@@ -1556,10 +1566,12 @@ namespace XCity
         private void RefreshPower()
         {
             int hour = GameClock.ClockHourAt(TickCount);
-            bool hourChanged = hour != _lastUtilityHour;
             bool topologyChanged = _componentRoadVersion != Roads.TopologyVersion;
-            if (!_powerDirty && !topologyChanged && !hourChanged) return;
+            bool terrainChanged = _lastUtilityTerrain != TerrainVersion;
+            bool networksChanged = _powerDirty || topologyChanged || terrainChanged;
+            if (!networksChanged && hour == _lastUtilityHour) return;
             _lastUtilityHour = hour;
+            _lastUtilityTerrain = TerrainVersion;
             if (topologyChanged) RebuildRoadComponents();
 
             int networks = _componentRoadCapacity.Count;
@@ -1567,12 +1579,13 @@ namespace XCity
             ClearCapacity(ref _waterCapacity, networks);
             ClearCapacity(ref _sewageCapacity, networks);
             ClearCapacity(ref _dirtyWaterCapacity, networks);
-            RebuildRiverPollution();
+            if (networksChanged) RebuildRiverPollution();
             foreach (int index in _utilitySources)
             {
                 int sx = index / GridSize, sz = index % GridSize;
-                if (_cells[sx, sz].Type == CellType.PowerPlant)
-                    _powerCapacity[AdjacentComponent(index)] += UtilityCatalog.CapacityAt(_cells[sx, sz], sx, sz);
+                if (_cells[sx, sz].Type != CellType.PowerPlant) continue;
+                int network = AdjacentComponent(index);
+                if (network != 0) _powerCapacity[network] += UtilityCatalog.CapacityAt(_cells[sx, sz], sx, sz);
             }
             if (topologyChanged) _garbageDirty = true;
 
@@ -1581,17 +1594,11 @@ namespace XCity
             {
                 _orderedConsumers.Clear();
                 _orderedConsumers.AddRange(_utilityConsumers);
+                _orderedConsumers.Sort(_compareUtilityConsumers ??= CompareUtilityConsumers);
                 _consumerOrderDirty = false;
             }
-            // Allocate by priority tier (water/sewage infrastructure -> civic -> residential -> commercial/industrial)
-            // so critical pumps and services are never shed before non-essential zones.
-            _orderedConsumers.Sort((a, b) =>
-            {
-                int tierA = UtilityCatalog.PriorityTier(_cells[a / GridSize, a % GridSize]);
-                int tierB = UtilityCatalog.PriorityTier(_cells[b / GridSize, b % GridSize]);
-                return tierA != tierB ? tierA.CompareTo(tierB) : a.CompareTo(b);
-            });
 
+            bool supplyChanged = topologyChanged;
             foreach (int index in _orderedConsumers)
             {
                 int network = AdjacentComponent(index);
@@ -1602,9 +1609,11 @@ namespace XCity
                     int road = FarmRoad(index);
                     network = road < 0 ? 0 : _roadComponent[road];
                 }
-                int powerDemand = UtilityCatalog.PowerDemandKw(cell, hour);
+                int fields = IsFarm(cell.Model) ? FarmFieldsAt(index).Count : 0;
+                int powerDemand = UtilityCatalog.PowerDemandKw(cell, hour, fields);
                 int required = Math.Max(1, powerDemand);
                 if (IsZoneLot(cell) && !cell.IsPlannedZone) network = LotUtilityNetwork(x, z, network, _powerCapacity, required);
+                supplyChanged |= _cellComponent[index] != network;
                 _cellComponent[index] = network;
                 bool powered = network != 0 && (powerDemand <= 0 ? _powerCapacity[network] > 0 : _powerCapacity[network] >= powerDemand);
                 if (network != 0 && !powered) _unpoweredZones++;
@@ -1615,6 +1624,7 @@ namespace XCity
                     _coverageDirty = true;
                     if (GarbageCatalog.NeedsPower(cell.Model)) _garbageDirty = true;
                 }
+                supplyChanged |= _powered[index] != powered;
                 _powered[index] = powered;
             }
 
@@ -1635,12 +1645,14 @@ namespace XCity
             }
 
             _unwateredZones = 0;
+            _alternateUtilityNetworks?.Clear();
             foreach (int index in _orderedConsumers)
             {
                 int network = _cellComponent[index];
                 int x = index / GridSize, z = index % GridSize;
                 CityCell cell = _cells[x, z];
-                int waterDemand = UtilityCatalog.WaterDemandM3h(cell, hour);
+                int fields = IsFarm(cell.Model) ? FarmFieldsAt(index).Count : 0;
+                int waterDemand = UtilityCatalog.WaterDemandM3h(cell, hour, fields);
                 int sewageDemand = UtilityCatalog.SewageDemandM3h(cell, waterDemand);
 
                 int waterNetwork = network, sewageNetwork = network;
@@ -1656,6 +1668,9 @@ namespace XCity
                     if (sewageDemand > 0)
                         sewageNetwork = LotUtilityNetwork(x, z, network, _sewageCapacity, sewageDemand);
                 }
+
+                if (waterNetwork != network || sewageNetwork != network)
+                    (_alternateUtilityNetworks ??= new Dictionary<int, (int, int)>())[index] = (waterNetwork, sewageNetwork);
 
                 bool clean, water;
                 if (waterDemand <= 0)
@@ -1683,14 +1698,26 @@ namespace XCity
                     if (sewage) _sewageCapacity[sewageNetwork] -= sewageDemand;
                 }
 
+                bool dirty = water && !clean;
+                supplyChanged |= _watered[index] != water || _dirtyWater[index] != dirty || _sewered[index] != sewage;
                 _watered[index] = water;
-                _dirtyWater[index] = water && !clean;
+                _dirtyWater[index] = dirty;
                 _sewered[index] = sewage;
             }
 
-            InvalidateTraffic();
+            if (supplyChanged)
+            {
+                InvalidateTraffic();
+                _housingReportTick = -1;
+            }
             _powerDirty = false;
-            _housingReportTick = -1;
+        }
+
+        private int CompareUtilityConsumers(int a, int b)
+        {
+            int first = UtilityCatalog.PriorityTier(_cells[a / GridSize, a % GridSize]);
+            int second = UtilityCatalog.PriorityTier(_cells[b / GridSize, b % GridSize]);
+            return first != second ? first.CompareTo(second) : a.CompareTo(b);
         }
 
         private void RebuildRoadComponents()
@@ -1767,9 +1794,9 @@ namespace XCity
             return road >= 0 ? _roadComponent[road] : 0;
         }
 
-        private static void ClearCapacity(ref int[] buffer, int count)
+        private static void ClearCapacity<T>(ref T[] buffer, int count)
         {
-            if (buffer.Length < count) buffer = new int[Math.Max(count, buffer.Length * 2)];
+            if (buffer.Length < count) buffer = new T[Math.Max(count, buffer.Length * 2)];
             else Array.Clear(buffer, 0, count);
         }
 

@@ -28,14 +28,15 @@ namespace XCity
             return wrapped - (float)Math.Floor(wrapped);
         }
 
-        internal static float ClockMinutesAt(long tick)
-        {
-            double days = TimeAt(tick, 0f);
-            float cycle = (float)(days - Math.Floor(days));
-            return DaylightFraction(cycle) * 1440f;
-        }
+        internal static double CycleAt(long tick, float remainder) =>
+            (tick % TicksPerDay + StartTicks + remainder / (double)TickSeconds) / TicksPerDay;
 
-        internal static int ClockHourAt(long tick) => ((int)(ClockMinutesAt(tick) / 60f)) % 24;
+        internal static float ClockMinutes(double cycle) =>
+            Math.Min(1439.9999f, (float)((cycle - Math.Floor(cycle)) * 1440));
+
+        internal static int ClockHourAt(long tick) =>
+            (int)((tick % TicksPerDay + StartTicks) % TicksPerDay) / (TicksPerDay / 24);
+
     }
 
     internal struct SimulationTickTimer

@@ -940,24 +940,25 @@ namespace XCity
         internal const string SmallWaterPump = "Máy bơm nước nhỏ";
         internal const string LargeWaterPump = "Máy bơm nước lớn";
         internal const string WastewaterWorks = "Nhà máy xử lý nước thải";
+        internal const string WindCapacityNote = "Công suất thực tế tăng theo độ cao địa hình";
         internal const string UtilityOutput = "Công suất";
         internal const string GarbageBulkOutput = "Rác toàn TP";
-        internal static string FormatPower(int kw) =>
-            kw >= 1000 ? $"{kw / 1000f:0.##} MW" : $"{kw:N0} kW";
+        internal static string FormatPower(long kw) =>
+            kw >= 1000 ? $"{kw / 1000m:0.###} MW" : $"{kw:N0} kW";
 
-        internal static string FormatWater(int m3h) => $"{m3h:N0} m³/h";
+        internal static string FormatWater(long m3h) => $"{m3h:N0} m³/h";
 
-        internal static string FormatUtilityAmount(UtilityKind kind, int amount) => kind switch
+        internal static string FormatUtilityAmount(UtilityKind kind, long amount) => kind switch
         {
             UtilityKind.Power => FormatPower(amount),
             UtilityKind.Water or UtilityKind.Sewage => FormatWater(amount),
             _ => $"{amount:N0} đơn vị/lượt"
         };
 
-        internal static string FormatUtilityPair(UtilityKind kind, int used, int capacity) => kind switch
+        internal static string FormatUtilityPair(UtilityKind kind, long used, long capacity) => kind switch
         {
             UtilityKind.Power => capacity >= 1000
-                ? $"{used / 1000f:0.##}/{capacity / 1000f:0.##} MW"
+                ? $"{used / 1000m:0.###}/{capacity / 1000m:0.###} MW"
                 : $"{used:N0}/{capacity:N0} kW",
             UtilityKind.Water or UtilityKind.Sewage => $"{used:N0}/{capacity:N0} m³/h",
             _ => $"{used:N0}/{capacity:N0} đơn vị/lượt"
@@ -973,7 +974,7 @@ namespace XCity
         }
 
         internal static string BuildingUtilityDemand(int powerKw, int waterM3h, int sewageM3h) =>
-            $"Tiêu thụ: Điện {FormatPower(powerKw)} · Nước {FormatWater(waterM3h)} · Thải {FormatWater(sewageM3h)}";
+            $"Nhu cầu điện {FormatPower(powerKw)} · Nước sạch {FormatWater(waterM3h)} · Nước thải {FormatWater(sewageM3h)}";
 
         internal static string UtilityUsage(UtilityKind kind, int capacity, int? used = null)
         {
@@ -994,7 +995,7 @@ namespace XCity
         internal static string UtilityNetworkShortage(UtilityKind kind, bool hasSupplier)
         {
             string resource = kind == UtilityKind.Power ? "điện" : kind == UtilityKind.Water ? "nước" : "xử lý nước thải";
-            return hasSupplier ? $"Mạng tại đây đã hết công suất {resource}" :
+            return hasSupplier ? $"Mạng tại đây không đủ công suất {resource}" :
                 $"Mạng tại đây chưa nối với nguồn {resource} đang hoạt động";
         }
 
@@ -1002,13 +1003,13 @@ namespace XCity
         internal const string UtilityLocalDisconnected = "Ô này chưa nối mạng tiện ích";
         internal const string UtilityWholeCity = "Tổng công suất toàn thành phố";
 
-        internal static string UtilityNetworkSummary(int powerUsed, int powerCapacity, int cleanUsed, int cleanCapacity,
-            int sewageUsed, int sewageCapacity) =>
+        internal static string UtilityNetworkSummary(long powerUsed, long powerCapacity, long cleanUsed, long cleanCapacity,
+            long sewageUsed, long sewageCapacity) =>
             Line("Điện", UtilityKind.Power, powerUsed, powerCapacity) + "\n" +
             Line("Nước sạch", UtilityKind.Water, cleanUsed, cleanCapacity) + "\n" +
             Line("Xử lý nước thải", UtilityKind.Sewage, sewageUsed, sewageCapacity);
 
-        private static string Line(string name, UtilityKind kind, int used, int capacity) =>
+        private static string Line(string name, UtilityKind kind, long used, long capacity) =>
             $"{name} {FormatUtilityPair(kind, used, capacity)} · Dư {FormatUtilityAmount(kind, System.Math.Max(0, capacity - used))}";
 
         internal static string GarbageTruckCount(int active, int fleet) => $"Xe thu gom đang chạy {active}/{fleet}";
