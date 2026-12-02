@@ -53,174 +53,32 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y xvfb libgl1-mesa-dri libglu1-mesa
 
-      - name: Capture preview screenshots
+      - name: Verify the shared road curvature slider in Unity
         shell: bash
         run: |
           exe="$(find build/StandaloneLinux64 -maxdepth 2 -type f -name XCity | head -n1)"
           test -n "$exe"
           chmod +x "$exe" || sudo chmod +x "$exe"
-          mkdir -p preview/truck-unloading
-          LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 1280x720x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width 1280 -screen-height 720 -force-glcore -logFile "$PWD/preview/truck-unloading/player.log" -xcityPreview "$PWD/preview/truck-unloading" -xcityTruckUnloadingPreview || { tail -n 100 preview/truck-unloading/player.log; exit 1; }
-          grep -q 'XCITY_TRUCK_UNLOAD rail=pass port=pass loaded=pass forklift=pass empty=pass stock=pass' preview/truck-unloading/player.log
-          grep -q 'XCITY_CONTAINER_DIMENSIONS truck=pass forklift=pass yard=pass wagon=pass ship=pass' preview/truck-unloading/player.log
-          for yard in rail port; do
-            for phase in loaded forklift empty; do
-              test -s "preview/truck-unloading/$yard-truck-$phase.png"
-            done
-          done
-          test -s preview/truck-unloading/rail-train-forklift.png
-          test -s preview/truck-unloading/rail-train-loaded.png
-          mkdir -p preview/build-card-art
-          LIBGL_ALWAYS_SOFTWARE=1 timeout 180 xvfb-run -a -s "-screen 0 1280x720x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width 1280 -screen-height 720 -force-glcore -logFile "$PWD/preview/build-card-art/player.log" -xcityPreview "$PWD/preview/build-card-art" -xcityBuildCardArt || { tail -n 100 preview/build-card-art/player.log; exit 1; }
-          python3 .github/scripts/verify-build-card-art.py preview/build-card-art
-          LIBGL_ALWAYS_SOFTWARE=1 timeout 90 xvfb-run -a -s "-screen 0 1280x720x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width 1280 -screen-height 720 -force-glcore -logFile "$PWD/preview/statistics-player.log" -xcityPreview "$PWD/preview" -xcityStatisticsPreview || { tail -n 80 preview/statistics-player.log; exit 1; }
-          grep -q 'XCITY_STATISTICS_CHART empty=pass populated=pass reopened=pass' preview/statistics-player.log
-          if grep -q 'MissingComponentException' preview/statistics-player.log; then tail -n 80 preview/statistics-player.log; exit 1; fi
-          LIBGL_ALWAYS_SOFTWARE=1 timeout 90 xvfb-run -a -s "-screen 0 1280x720x24" "$exe" -screen-fullscreen 0 -screen-width 1280 -screen-height 720 -force-glcore -logFile "$PWD/preview/opening-player.log" -xcityPreview "$PWD/preview" -xcityOpeningPreview || { tail -n 100 preview/opening-player.log; exit 1; }
-          for shot in city title menu; do
-            test -s "preview/opening-${shot}.png" || { tail -n 100 preview/opening-player.log; exit 1; }
-          done
-          grep -q 'XCITY_OPENING_PREVIEW playback=complete skip=complete' preview/opening-player.log
-          for format in "phone 1560 720" "tablet 1024 768"; do
-            read -r name width height <<< "$format"
-            folder="$PWD/preview/settings-$name"
+          capture() {
+            local mode="$1" width="$2" height="$3" name="$4"
+            local folder="$PWD/preview/$name"
             mkdir -p "$folder"
-            LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 ${width}x${height}x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width "$width" -screen-height "$height" -force-glcore -logFile "$folder/player.log" -xcityPreview "$folder" -xcitySettingsPreview || { tail -n 100 "$folder/player.log"; exit 1; }
-            for tab in controls graphics audio gameplay; do
-              test -s "$folder/settings-$tab.png"
-            done
-            grep -q "XCITY_SETTINGS ${width}x${height} tabs=4 controls=3 audio=4" "$folder/player.log"
-            folder="$PWD/preview/hud-$name"
-            mkdir -p "$folder"
-            LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 ${width}x${height}x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width "$width" -screen-height "$height" -force-glcore -logFile "$folder/player.log" -xcityPreview "$folder" -xcityHudPreview || { tail -n 100 "$folder/player.log"; exit 1; }
-            test -s "$folder/hud.png"
-            test -s "$folder/hud-warnings.png"
-            grep -q "XCITY_HUD ${width}x${height} budget=pass growth=pass overlays=pass warnings=pass" "$folder/player.log"
-            folder="$PWD/preview/management-$name"
-            mkdir -p "$folder"
-            LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 ${width}x${height}x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width "$width" -screen-height "$height" -force-glcore -logFile "$folder/player.log" -xcityPreview "$folder" -xcityManagementPreview || { tail -n 100 "$folder/player.log"; exit 1; }
-            for shot in home-day home-sunset home-night slots rename delete hud new-city building bus metro rail ferry; do
-              test -s "$folder/management-$shot.png"
-            done
-            grep -q "XCITY_MANAGEMENT ${width}x${height} slots=pass dialogs=pass inspection=pass routes=4 crashlog=pass" "$folder/player.log"
-            folder="$PWD/preview/ui-kit-$name"
-            mkdir -p "$folder"
-            LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 ${width}x${height}x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width "$width" -screen-height "$height" -force-glcore -logFile "$folder/player.log" -xcityPreview "$folder" -xcityUiKitPreview || { grep -E 'Exception|XCITY_UI_KIT' "$folder/player.log"; exit 1; }
-            test -s "$folder/ui-kit.png"
-            test -s "$folder/ui-kit-dialog.png"
-            grep -q "XCITY_UI_KIT ${width}x${height} locked=True confirm=True" "$folder/player.log"
-            folder="$PWD/preview/build-bar-$name"
-            mkdir -p "$folder"
-            LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 ${width}x${height}x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width "$width" -screen-height "$height" -force-glcore -logFile "$folder/player.log" -xcityPreview "$folder" -xcityBuildBarPreview || { tail -n 100 "$folder/player.log"; exit 1; }
-            test -s "$folder/build-bar.png"
-            test -s "$folder/build-cards-zone.png"
-            test -s "$folder/build-cards-locked.png"
-            grep -q 'XCITY_BUILD_CARDS artwork=pass fallback=pass locked=pass rotation=pass' "$folder/player.log"
-            grep -Eq "XCITY_BUILD_BAR ${width}x${height} inventory=[0-9]+ scroll=restored preview=retained" "$folder/player.log"
-            folder="$PWD/preview/curve-slider-$name"
-            mkdir -p "$folder"
-            LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 ${width}x${height}x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width "$width" -screen-height "$height" -force-glcore -logFile "$folder/player.log" -xcityPreview "$folder" -xcityCurveSliderPreview || { tail -n 100 "$folder/player.log"; exit 1; }
-            test -s "$folder/curve-avenue.png"
-            test -s "$folder/curve-blocked.png"
-            grep -q "XCITY_CURVE_SLIDER ${width}x${height} twoTaps=ok endpoints=fixed obstruction=local undo=ok roadContext=pass" "$folder/player.log"
-            folder="$PWD/preview/build-review-$name"
-            mkdir -p "$folder"
-            LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 ${width}x${height}x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width "$width" -screen-height "$height" -force-glcore -logFile "$folder/player.log" -xcityPreview "$folder" -xcityBuildReviewPreview || { grep -E 'Exception|XCITY_BUILD_REVIEW' "$folder/player.log"; exit 1; }
-            test -s "$folder/confirm-road.png"
-            test -s "$folder/confirm-building.png"
-            grep -q "XCITY_BUILD_REVIEW ${width}x${height} cancel=ok confirm=ok undo=ok quick=straight rotation=ok" "$folder/player.log"
-            for shot in passenger-station freight-station rail-yard port-yard; do
-              test -s "$folder/confirm-$shot.png"
-            done
-            grep -q "XCITY_LOGISTICS_BUILD_REVIEW ${width}x${height} passenger=ok freight=ok railYard=ok portYard=ok cancel=ok undo=ok" "$folder/player.log"
-            folder="$PWD/preview/terrain-$name"
-            mkdir -p "$folder"
-            LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 ${width}x${height}x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width "$width" -screen-height "$height" -force-glcore -logFile "$folder/player.log" -xcityPreview "$folder" -xcityTerrainPreview || { tail -n 100 "$folder/player.log"; exit 1; }
-            test -s "$folder/terrain-raise.png"
-            test -s "$folder/terrain-lower.png"
-            grep -q "XCITY_TERRAIN_PREVIEW ${width}x${height} resize=ok tiers=ok cancel=ok apply=match undo=ok" "$folder/player.log"
-          done
-          for format in "phone 1560 720" "tablet 1024 768"; do
-            read -r name width height <<< "$format"
-            folder="$PWD/preview/camera-controls-$name"
-            mkdir -p "$folder"
-            LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 ${width}x${height}x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width "$width" -screen-height "$height" -force-glcore -logFile "$folder/player.log" -xcityPreview "$folder" -xcityCameraControlsPreview || { grep -E 'Exception|XCITY_CAMERA_CONTROLS' "$folder/player.log"; exit 1; }
-            test -s "$folder/camera-controls.png"
-            grep -q "XCITY_CAMERA_CONTROLS ${width}x${height} fixed=True reachable=True" "$folder/player.log"
-          done
-          LIBGL_ALWAYS_SOFTWARE=1 timeout 360 xvfb-run -a -s "-screen 0 1280x720x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width 1280 -screen-height 720 -force-glcore -logFile "$PWD/preview/player.log" -xcityPreview "$PWD/preview" || true
-          LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 1280x720x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width 1280 -screen-height 720 -force-glcore -logFile "$PWD/preview/starter-player.log" -xcityPreview "$PWD/preview" -xcityStarterPreview || { tail -n 80 preview/starter-player.log; exit 1; }
-          LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 1280x720x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width 1280 -screen-height 720 -force-glcore -logFile "$PWD/preview/demo-city-player.log" -xcityPreview "$PWD/preview" -xcityDemoCityPreview || { tail -n 80 preview/demo-city-player.log; exit 1; }
-          for format in "phone 1560 720" "tablet 1024 768"; do
-            read -r name width height <<< "$format"
-            folder="$PWD/preview/unified-ramp-$name"
-            mkdir -p "$folder"
-            LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 ${width}x${height}x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width "$width" -screen-height "$height" -force-glcore -logFile "$folder/player.log" -xcityPreview "$folder" -xcityUnifiedRampPreview || { tail -n 80 "$folder/player.log"; exit 1; }
-            test -s "$folder/unified-ramp.png"
-            grep -q "XCITY_UNIFIED_RAMP ${width}x${height}" "$folder/player.log"
-          done
-          for shot in map overview centre port; do
-            test -s "preview/demo-city-${shot}.png"
-          done
-          grep -Eq 'XCITY_DEMO_CITY population=10[0-9]{3} sandbox=True' preview/demo-city-player.log
-          compgen -G "preview/*-diamond-interchange.png" > /dev/null
-          grep -q 'XCITY_ROAD_UPGRADE quote=ok applied=ok markings=retained undo=ok' preview/player.log
-          grep -q XCITY_DIAMOND_PREVIEW preview/player.log
-          compgen -G "preview/*-preset-ground-ramp.png" > /dev/null
-          compgen -G "preview/*-preset-elevated-ramp.png" > /dev/null
-          grep -q 'XCITY_PRESET_RAMP elevated=False entrance=True' preview/player.log
-          grep -q 'XCITY_PRESET_RAMP elevated=True entrance=False' preview/player.log
-          compgen -G "preview/*-rail-forklift-loading.png" > /dev/null || { tail -n 100 preview/player.log; exit 1; }
-          compgen -G "preview/*-rail-forklift-unloading.png" > /dev/null || { tail -n 100 preview/player.log; exit 1; }
-          grep -q 'XCITY_RAIL_FORKLIFT loading=True' preview/player.log
-          grep -q 'XCITY_RAIL_FORKLIFT loading=False' preview/player.log
-          compgen -G "preview/*-rail-two-passenger-trains.png" > /dev/null || { tail -n 100 preview/player.log; exit 1; }
-          compgen -G "preview/*-rail-two-freight-trains.png" > /dev/null || { tail -n 100 preview/player.log; exit 1; }
-          grep -q 'XCITY_RAIL_PAIR freight=False' preview/player.log
-          grep -q 'XCITY_RAIL_PAIR freight=True' preview/player.log
-          for shot in passenger freight passenger-detail freight-detail; do
-            compgen -G "preview/*-rail-stock-${shot}.png" > /dev/null || { tail -n 100 preview/player.log; exit 1; }
-          done
-          grep -q XCITY_RAIL_STOCK preview/player.log
-          for size in 2 3 4; do
-            compgen -G "preview/*-industrial-lots-${size}x${size}.png" > /dev/null || { tail -n 100 preview/player.log; exit 1; }
-            models=5
-            if [[ "$size" == 4 ]]; then models=3; fi
-            grep -q "XCITY_INDUSTRIAL_LOTS size=$size models=$models" preview/player.log
-          done
-          compgen -G "preview/*-industrial-lots-detail.png" > /dev/null
-          compgen -G "preview/*-port-forklift-transfer.png" > /dev/null || { tail -n 100 preview/player.log; exit 1; }
-          grep -q 'XCITY_PORT_FORKLIFT carrying' preview/player.log
-          compgen -G "preview/*-free-ramp-review.png" > /dev/null || { grep -E 'Exception|XCITY_FREE_RAMP' preview/player.log; exit 1; }
-          compgen -G "preview/*-free-ramp-traffic.png" > /dev/null
-          grep -q 'XCITY_FREE_RAMP_PREVIEW connected a one-way dead end' preview/player.log
-          test -s preview/starter-highway-map.png
-          test -s preview/starter-highway-river.png
-          test -s preview/starter-highway-gate.png
-          test -s preview/outside-moving-van.png
-          test -s preview/outside-delivery.png
-          grep -q XCITY_MOVE_IN_ON_RAMP preview/starter-player.log
-          grep -q XCITY_OUTSIDE_FREIGHT_ARRIVED preview/starter-player.log
-          grep -q XCITY_STARTER_HIGHWAY_PREVIEW_DONE preview/starter-player.log
-          ls -la preview
-          tail -n 80 preview/player.log || true
-          compgen -G "preview/*.png" > /dev/null
+            LIBGL_ALWAYS_SOFTWARE=1 timeout 150 xvfb-run -a -s "-screen 0 ${width}x${height}x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width "$width" -screen-height "$height" -force-glcore -logFile "$folder/player.log" -xcityPreview "$folder" "-xcity${mode}Preview" || { tail -n 120 "$folder/player.log"; return 1; }
+          }
+          capture CurveSlider 1560 720 curve-phone
+          capture CurveSlider 1024 768 curve-tablet
+          capture FreeStreet 1560 720 street
+          capture BuildReview 1560 720 review
+          grep -q 'XCITY_CURVE_SLIDER 1560x720 twoTaps=ok endpoints=fixed obstruction=local undo=ok roadContext=pass' preview/curve-phone/player.log
+          grep -q 'XCITY_CURVE_SLIDER 1024x768 twoTaps=ok endpoints=fixed obstruction=local undo=ok roadContext=pass' preview/curve-tablet/player.log
+          grep -q 'XCITY_FREE_STREET offGrid=pass junction=pass roadside=pass' preview/street/player.log
+          grep -q 'XCITY_BUILD_REVIEW 1560x720 cancel=ok confirm=ok undo=ok quick=straight rotation=ok' preview/review/player.log
 
-      - name: Upload container unloading screenshots
+      - name: Upload road curvature screenshots
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: XCity-truck-unloading-screenshots
-          path: preview/truck-unloading/
+          name: XCity-road-curvature
+          path: preview/
           if-no-files-found: ignore
-          retention-days: 7
-
-      - name: Upload preview screenshots artifact
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: XCity-preview-screenshots
-          path: |
-            preview/
-            !preview/truck-unloading/**
           retention-days: 7

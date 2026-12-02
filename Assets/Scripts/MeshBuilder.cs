@@ -456,6 +456,18 @@ namespace XCity
             }
         }
 
+        internal void RotateHorizontal(int start, Vector3 center, RoadPoint forward)
+        {
+            for (int i = start; i < _vertices.Count; i++)
+            {
+                _vertices[i] = center + Rotate(_vertices[i] - center);
+                _normals[i] = Rotate(_normals[i]);
+            }
+
+            Vector3 Rotate(Vector3 v) => new Vector3(forward.Z * v.x + forward.X * v.z,
+                v.y, forward.Z * v.z - forward.X * v.x);
+        }
+
         internal void FitRoadFacing(int start, Vector3 center, int quarterTurns, RoadPoint facing, float lotHalf)
         {
             Vector3 original = quarterTurns switch

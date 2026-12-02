@@ -393,6 +393,38 @@ namespace XCity
             return best < float.PositiveInfinity;
         }
 
+        internal bool TryProjectStreet(RoadPoint point, float radius, out RoadPoint onRoad,
+            out RoadPoint forward, out int roadCell)
+        {
+            onRoad = forward = default;
+            roadCell = -1;
+            float best = radius * radius;
+            int reach = (int)Math.Ceiling(radius) + 1;
+            int cx = (int)Math.Floor(point.X), cz = (int)Math.Floor(point.Z);
+            Span<int> examined = stackalloc int[(2 * reach + 1) * (2 * reach + 1)];
+            int count = 0;
+            for (int x = Math.Max(0, cx - reach); x <= Math.Min(CitySimulation.GridSize - 1, cx + reach); x++)
+            for (int z = Math.Max(0, cz - reach); z <= Math.Min(CitySimulation.GridSize - 1, cz + reach); z++)
+            {
+                int owner = _city.SegmentAt(x, z);
+                if (owner == 0 || examined.Slice(0, count).IndexOf(owner) >= 0 ||
+                    !_city.RoadSegments.TryGetValue(owner, out var segment) || segment.type != RoadType.Street ||
+                    !_arcs.TryGetValue(owner, out var arc)) continue;
+                examined[count++] = owner;
+                RoadPoint projected = arc.Sample(arc.ClosestDistance(point), out var tangent);
+                float distance = (projected - point).LengthSquared;
+                int px = (int)Math.Floor(projected.X), pz = (int)Math.Floor(projected.Z);
+                if (distance >= best || !CitySimulation.IsInBounds(px, pz) ||
+                    _city.GetCell(px, pz).Type != CellType.Road || _city.GetCell(px, pz).RoadType != RoadType.Street)
+                    continue;
+                best = distance;
+                onRoad = projected;
+                forward = tangent;
+                roadCell = CitySimulation.CellIndex(px, pz);
+            }
+            return roadCell >= 0;
+        }
+
         internal static RoadPoint Step(int dir) => dir switch
         {
             0 => new RoadPoint(-1f, 0f), 1 => new RoadPoint(1f, 0f),

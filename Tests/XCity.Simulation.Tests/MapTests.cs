@@ -54,6 +54,40 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void TerrainRoundsIntoPlateausAndRetainsSharedEdges()
+        {
+            WorldTerrain.Use(MapSpec.Classic);
+            var (x, z) = WorldTerrain.Start;
+            try
+            {
+                for (int east = x; east <= x + 4; east++)
+                for (int north = z - 4; north <= z + 4; north++)
+                    WorldTerrain.SetTier(east, north, 1);
+
+                var lower = WorldTerrain.GetSurface(x - 1, z);
+                var middle = WorldTerrain.GetSurface(x, z);
+                var upper = WorldTerrain.GetSurface(x + 1, z);
+                Assert.InRange(lower.Sample(0.25f, 0.5f), 0.001f, lower.Rise * 0.20f);
+                Assert.InRange(upper.MaxY - upper.Sample(0.75f, 0.5f), 0.001f, upper.Rise * 0.20f);
+                Assert.InRange(lower.SlopeAt(0f, 0.5f).X, 0f, 0.025f);
+                Assert.InRange(Math.Abs(lower.SlopeAt(1f, 0.5f).X - middle.SlopeAt(0f, 0.5f).X), 0f, 0.025f);
+
+                var northOfMiddle = WorldTerrain.GetSurface(x, z + 1);
+                for (int i = 0; i <= 8; i++)
+                {
+                    float t = i / 8f;
+                    Assert.Equal(lower.Sample(1f, t), middle.Sample(0f, t), 5);
+                    Assert.Equal(middle.Sample(t, 1f), northOfMiddle.Sample(t, 0f), 5);
+                    Assert.InRange(middle.Sample(t, 0.5f), middle.MinY, middle.MaxY);
+                }
+            }
+            finally
+            {
+                WorldTerrain.Use(MapSpec.Classic);
+            }
+        }
+
+        [Fact]
         public void ClassicMap_MatchesTheOriginalFormulaEverywhere()
         {
             float[] grid = MapGenerator.Generate(MapSpec.Classic, out _, out var water, out _, out var tiers);

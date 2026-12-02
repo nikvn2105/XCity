@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Xunit;
 
 namespace XCity.Tests
@@ -73,6 +74,63 @@ namespace XCity.Tests
             Assert.True(CitySimulation.TryRestore(snapshot, out var old));
             Assert.Empty(old.RoadSegments);
             Assert.Equal(CellType.Road, old.GetCell(x, z).Type);
+        }
+
+        [Fact]
+        public void OffGridStreetJunctionAndRoadsideStationRouteSurviveReload()
+        {
+            var (x, z) = EconomyTests.FindLand(34, 25);
+            var city = new CitySimulation();
+            var start = new RoadPoint(x + 2.2f, z + 4.7f);
+            var end = new RoadPoint(x + 27.8f, z + 13.1f);
+            var street = RoadSegment.FromBend(start, end, RoadType.Street, 0f);
+            Assert.True(city.TryBuildSliderRoad(street));
+
+            var arc = new RoadArc(street);
+            RoadPoint crossing = arc.Sample(arc.Length * .61f, out var tangent);
+            Assert.True(city.RoadCurves.TryProjectStreet(crossing - tangent.Right * .3f, .6f,
+                out var snapped, out _, out int junction));
+            Assert.InRange((snapped - crossing).Length, 0f, .001f);
+            var branchStart = new RoadPoint(x + 26.2f, z + 22.3f);
+            var branch = RoadSegment.FromBend(branchStart, snapped, RoadType.Street, 1.5f);
+            Assert.True(city.TryBuildSliderRoad(branch));
+            Assert.True(city.RoadCurves.IsJunction(junction / CitySimulation.GridSize, junction % CitySimulation.GridSize));
+
+            RoadPoint edge = arc.Sample(arc.Length * .30f, out tangent);
+            RoadPoint request = edge + tangent.Right * 1.4f;
+            Assert.Equal(LotIssue.None, city.QuoteRoadsideStation(request, out var pose, out var lot, out int cost));
+            Assert.InRange(RoadPoint.Dot(pose.Facing, tangent.Right), -1.001f, -.995f);
+            int before = city.Money;
+            Assert.True(city.TryPlaceRoadsideStation(request));
+            Assert.Equal(before - cost, city.Money);
+            Assert.Equal(LotIssue.Occupied, city.QuoteRoadsideStation(request, out _, out _, out _));
+
+            CitySnapshot snapshot = city.CreateSnapshot();
+            Assert.Single(snapshot.roadsideStations);
+            Assert.True(CitySimulation.TryRestore(snapshot, out var restored));
+            Assert.Equal(street, restored.RoadSegments.Values.First());
+            Assert.Contains(branch, restored.RoadSegments.Values);
+            int size = CitySimulation.GridSize;
+            int station = CitySimulation.CellIndex(lot.MinX, lot.MaxZ);
+            Assert.Equal(pose, restored.GetCell(lot.MinX, lot.MaxZ).Roadside);
+            Assert.Equal(pose.roadPlusOne - 1, restored.BuildingAccessRoad(lot.MinX, lot.MaxZ));
+
+            int goalRoad = CitySimulation.CellIndex((int)branchStart.X, (int)branchStart.Z);
+            const int incidentSite = 0;
+            var dispatch = new EmergencyDispatch(restored.Roads, size,
+                site => site == incidentSite ? goalRoad : restored.BuildingAccessRoad(site / size, site % size),
+                index => restored.GetCell(index / size, index % size).Type == CellType.Road);
+            dispatch.SetStation(station, EmergencyKind.Fire, 1, 20);
+            var incident = dispatch.Report(EmergencyKind.Fire, incidentSite);
+            dispatch.Update(.1f);
+            var engine = Assert.Single(dispatch.Active);
+            Assert.Equal(pose.roadPlusOne - 1, engine.Road);
+            Assert.Same(incident, engine.Incident);
+            Assert.NotEmpty(engine.Route);
+
+            Assert.True(city.TryUndoBuild());
+            Assert.Equal(before, city.Money);
+            Assert.Empty(city.CreateSnapshot().roadsideStations ?? Array.Empty<SavedRoadsideStation>());
         }
     }
 }

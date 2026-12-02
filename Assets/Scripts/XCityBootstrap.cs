@@ -113,9 +113,6 @@ namespace XCity
         private readonly List<RaycastResult> _hudHits = new List<RaycastResult>();
         private const int PreviewPoolCapacity = 256;
         private readonly List<Vector2Int> _stroke = new List<Vector2Int>(PreviewPoolCapacity);
-        private readonly List<Vector2Int> _roadTrace = new List<Vector2Int>(PreviewPoolCapacity);
-        private readonly Dictionary<Vector2Int, RoadConnections> _strokeRoadExits =
-            new Dictionary<Vector2Int, RoadConnections>(PreviewPoolCapacity);
         private readonly HashSet<Vector2Int> _strokeCells = new HashSet<Vector2Int>(PreviewPoolCapacity);
         private readonly List<MeshRenderer> _roadMarkers = new List<MeshRenderer>(PreviewPoolCapacity);
         private readonly HashSet<int> _quotedFarmTiles = new HashSet<int>(PreviewPoolCapacity);
@@ -425,7 +422,7 @@ namespace XCity
             SetupRotateButtons();
             SetupCameraHeightStick();
             SetupDriverViewButton();
-            SetupCurveToggle();
+            SetupCurvatureControls();
             SetupInfoView();
             SetupTutorial();
             SetupBusPanel();
@@ -682,6 +679,7 @@ namespace XCity
             CloseBuildPicker();
             _isDragging = true;
             _gestureStart = position;
+            _roadPlacementDrag = false;
             _panMoved = false;
             _lastPointerPos = position;
             if (_buildViewOnly) return;
@@ -706,7 +704,9 @@ namespace XCity
             else if (UsingFreeRamp) return;
             else if (UsingPresetRamp) PreviewPresetRamp(position);
             else if (_activeTool == BuildTool.Diamond) PreviewDiamond(position);
-            else if (UsingCurveTool) UpdateCurvePreview(position);
+            else if (UsingRoadsideStation) PreviewRoadsideStation(position);
+            else if (_activeTool == BuildTool.Road) UpdateRoadPlacement(position);
+            else if (UsingRailCurve) UpdateRailCurvePreview(position);
             else if ((_activeTool == BuildTool.Bridge || BuildingOverpass) && TryGetCell(position, out var bank))
             {
                 if (bridgeAnchor.HasValue || CitySimulation.IsBuildable(bank.x, bank.y))
@@ -750,7 +750,9 @@ namespace XCity
             else if (_roadEditSweeping) ContinueRoadEditSweep(position);
             else if (UsingPresetRamp) PreviewPresetRamp(position);
             else if (_activeTool == BuildTool.Diamond) PreviewDiamond(position);
-            else if (UsingCurveTool) UpdateCurvePreview(position);
+            else if (UsingRoadsideStation) PreviewRoadsideStation(position);
+            else if (_activeTool == BuildTool.Road) UpdateRoadPlacement(position);
+            else if (UsingRailCurve) UpdateRailCurvePreview(position);
             else if (UsingFreeRamp || IsFerryRouteTool || IsRailRouteTool || _activeTool is BuildTool.Pan or BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.TrafficLight or BuildTool.RoadEdit)
             {
                 if (!PanMapGesture(position)) return;
@@ -794,6 +796,14 @@ namespace XCity
                 CancelGesture();
                 return;
             }
+            if (_activeTool == BuildTool.Road)
+            {
+                if (IsPointerOverUI(position)) CancelGesture();
+                else FinishRoadPlacement(position);
+                return;
+            }
+            if (UsingRoadsideStation && !IsPointerOverUI(position) && PreviewRoadsideStation(position, stage: true))
+                return;
             if (UsingFreeRamp)
             {
                 FinishFreeRampTap(position);
@@ -967,9 +977,9 @@ namespace XCity
                         return;
                     }
                 }
-                else if (UsingCurveTool || (_activeTool == BuildTool.Road || IsRailBuildTool) && !IsPanMovement(position))
+                else if (UsingRailCurve || IsRailBuildTool && !IsPanMovement(position))
                 {
-                    HandleRoadTap(cell);
+                    HandleRailTap(cell);
                     if (_pendingBuild != PendingBuild.None) return;
                 }
                 else if (IsTerraformAction(_activeTool))
@@ -1027,12 +1037,11 @@ namespace XCity
             _bridgeStart = null;
             _curvePreviewEnd = null;
             _curvePreviewPath = null;
+            _streetEnd = null;
             if (_stroke.Count == 0 && _lotPreviewMarkers == 0 && _avenuePreviewCount == 0) return;
             HideStreetPreview();
             _stroke.Clear();
             _strokeCells.Clear();
-            _roadTrace.Clear();
-            _strokeRoadExits.Clear();
             _quotedBridges.Clear();
             _quotedFarmTiles.Clear();
             _strokeCost = 0;
@@ -1083,6 +1092,14 @@ namespace XCity
                         baseY = Mathf.Max(baseY, CitySimulation.SchoolWingLot(building).SurfaceTop() + CityChunkRenderer.BuildingBase);
                     var center = new Vector3((x + 0.5f) * CellSize, baseY + height * 0.5f, (z + 0.5f) * CellSize);
                     float span = building.HasBuildingLot || building.HasSchoolWing ? CellSize : width;
+                    if (building.Roadside.Exists)
+                    {
+                        if (x != anchor / GridSize || z != anchor % GridSize) continue;
+                        var pose = building.Roadside;
+                        center = new Vector3(pose.x * CellSize, baseY + height * .5f, pose.z * CellSize);
+                        RoadPoint front = pose.Facing;
+                        span = RoadsideStation.HalfWidth * 2f * CellSize * (Mathf.Abs(front.X) + Mathf.Abs(front.Z));
+                    }
                     var bounds = new Bounds(center, new Vector3(span, height, span));
                     if (!bounds.IntersectRay(ray, out float distance) || distance >= closest) continue;
                     closest = distance;
@@ -1216,7 +1233,7 @@ namespace XCity
                             }
                         }
                     }
-                    int subdivisions = !surface.IsSlope ? 1 : road ? 4 : 2;
+                    int subdivisions = !surface.IsSlope ? 1 : road ? 4 : TerrainPatch.GroundSubdivisions;
                     for (int ix = 0; ix < subdivisions; ix++)
                     for (int iz = 0; iz < subdivisions; iz++)
                     {
@@ -1226,7 +1243,8 @@ namespace XCity
                         TestTriangle(x, z, a, c, d);
                     }
 
-                    float Cut(int index) => subdivisions == 4 ? CityChunkRenderer.RoadBoundary(index, tile.RoadType) : index / (float)subdivisions;
+                    float Cut(int index) => road && surface.IsSlope ? CityChunkRenderer.RoadBoundary(index, tile.RoadType)
+                        : index / (float)subdivisions;
                     Vector3 Point(float u, float v) => new Vector3((x + u) * CellSize,
                         surface.Sample(u, v) + (road ? CityChunkRenderer.RoadY : 0.007f), (z + v) * CellSize);
                 }
@@ -1364,7 +1382,6 @@ namespace XCity
             }
             bool firstSample = _stroke.Count == 0 && !_strokeCostLabel.gameObject.activeSelf;
             if (_stroke.Count == 0) _strokeBudget = _city.Money;
-            bool wasOverBudget = _strokeOverBudget;
             bool changedSlope = BlocksBuildingOnSlope &&
                 (_stroke.Count == 0 || IsSteepLot(destination) != IsSteepLot(_lastStrokeSample));
             Vector2Int cursor = _stroke.Count == 0 ? destination : _lastStrokeSample;
@@ -1391,10 +1408,7 @@ namespace XCity
                 AddStrokeCell(cursor);
             }
             _lastStrokeSample = destination;
-            if (_activeTool == BuildTool.Road &&
-                (UsingWideAvenueTool || _activeRoadType == RoadType.OneWay || (!wasOverBudget && _strokeOverBudget)))
-                RefreshStrokePreview();
-            else if (IsRailBuildTool || _activeBuildingModel == BuildingModel.RailStation ||
+            if (IsRailBuildTool || _activeBuildingModel == BuildingModel.RailStation ||
                 UsingContainerYard) RefreshStrokePreview();
             if (firstSample || changedSlope) RefreshHUD();
             else UpdateStrokeCost();
@@ -1427,47 +1441,26 @@ namespace XCity
 
         private void AddStrokeCell(Vector2Int cell)
         {
-            if (UsingWideAvenueTool && (_roadTrace.Count == 0 || _roadTrace[_roadTrace.Count - 1] != cell))
-                _roadTrace.Add(cell);
-            else if (_activeTool == BuildTool.Road && _activeRoadType == RoadType.OneWay)
-            {
-                if (_roadTrace.Count == 0) _roadTrace.Add(cell);
-                else
-                {
-                    Vector2Int previous = _roadTrace[_roadTrace.Count - 1];
-                    if (previous != cell)
-                    {
-                        RoadConnections exit = RoadCatalog.Direction(cell.x - previous.x, cell.y - previous.y);
-                        _strokeRoadExits[previous] = _strokeRoadExits[cell] = exit;
-                        _roadTrace.Add(cell);
-                    }
-                }
-            }
             if (!_strokeCells.Add(cell)) return;
 
             int index = _stroke.Count;
             _stroke.Add(cell);
-            if (UsingWideAvenueTool) return;
             if (IsSinglePlacement && !UsingDeepZoning && !UsingContainerYard && _activeBuildingModel != BuildingModel.RailStation)
             {
                 ShowBuildingLotPreview(cell);
                 return;
             }
-            Material material = IsRailBuildTool || _activeBuildingModel == BuildingModel.RailStation ||
-                _activeTool == BuildTool.Road && _activeRoadType == RoadType.OneWay
+            Material material = IsRailBuildTool || _activeBuildingModel == BuildingModel.RailStation
                 ? _invalidPreviewMat : QuoteStrokeMarker(cell);
             ShowStreetPreview(index, cell, material, PreviewRise(cell));
         }
 
         private Material QuoteStrokeMarker(Vector2Int cell)
         {
-            if (_activeTool == BuildTool.Road && !CanPreviewRoadTile(cell.x, cell.y)) return _invalidPreviewMat;
-            _strokeRoadExits.TryGetValue(cell, out RoadConnections exit);
             int bridge = -1;
             bool quoted = IsZoneBuildTool(_activeTool)
                 ? _city.TryQuoteZoneBuilding(cell.x, cell.y, StrokeType, _activeBuildingModel, out int cost)
-                : _city.TryQuoteCell(cell.x, cell.y, StrokeType, _activeBuildingModel, out cost, out bridge, _strokeBudget,
-                    _activeRoadType, exit);
+                : _city.TryQuoteCell(cell.x, cell.y, StrokeType, _activeBuildingModel, out cost, out bridge, _strokeBudget);
             if (!quoted) return _invalidPreviewMat;
 
             if (_activeTool == BuildTool.Bulldoze)
@@ -1503,11 +1496,6 @@ namespace XCity
             }
 
             _strokeCost += cost;
-            if (_activeTool == BuildTool.Road)
-            {
-                _strokeOverBudget = _strokeCost > _city.Money;
-                return _strokeOverBudget ? _invalidPreviewMat : _roadPreviewMat;
-            }
 
             // The simulation applies eligible cells in stroke order and skips cells it cannot afford.
             if (cost <= _strokeBudget)
@@ -1592,11 +1580,6 @@ namespace XCity
                 ShowBuildingLotPreview(_stroke[0]);
                 return;
             }
-            if (UsingWideAvenueTool)
-            {
-                RefreshAvenuePreview();
-                return;
-            }
             _strokeBudget = _city.Money;
             _strokeCost = 0;
             _strokeOverBudget = false;
@@ -1604,9 +1587,6 @@ namespace XCity
             _quotedFarmTiles.Clear();
             for (int i = 0; i < _stroke.Count; i++)
                 _roadMarkers[i].sharedMaterial = QuoteStrokeMarker(_stroke[i]);
-            if (_activeTool == BuildTool.Road && _strokeOverBudget)
-                for (int i = 0; i < _stroke.Count; i++)
-                    _roadMarkers[i].sharedMaterial = _invalidPreviewMat;
         }
 
         private float PreviewRise(Vector2Int cell)
@@ -1734,26 +1714,18 @@ namespace XCity
             preview.gameObject.SetActive(true);
         }
 
-        private static Quaternion TerrainRotation(TerrainPatch surface) => surface.IsSlope
-            ? Quaternion.FromToRotation(Vector3.up, new Vector3(-surface.DeltaX(0.5f), CellSize, -surface.DeltaZ(0.5f)))
-            : Quaternion.identity;
+        private static Quaternion TerrainRotation(TerrainPatch surface)
+        {
+            if (!surface.IsSlope) return Quaternion.identity;
+            var slope = surface.SlopeAt(0.5f, 0.5f);
+            return Quaternion.FromToRotation(Vector3.up, new Vector3(-slope.X, CellSize, -slope.Z));
+        }
 
         private bool ApplyBuildStroke()
         {
-            if (UsingWideAvenueTool && _avenueBlocked)
-            {
-                ShowToast(BuildingElevatedHighway ? UiText.ElevatedHighwayError(_deckQuote) :
-                    _activeRoadType == RoadType.Highway ? UiText.HighwayBuildBlocked : UiText.WideAvenueBlocked,
-                    UiTheme.Danger, UiIcon.Warning);
-                return false;
-            }
-            if (_activeTool == BuildTool.Road && _strokeOverBudget) return false;
             if (_activeTool == BuildTool.Bulldoze && !ConfirmGroundHighwayStroke()) return false;
             CellType type = StrokeType;
             bool applied = type == CellType.Rail ? BuildRailStroke()
-                : BuildingElevatedHighway ? CitySimulation.TryHighwayPath(GetStrokeCells(), out var deck) &&
-                    _city.TryBuildElevatedHighway(deck, _highwayLevel, out _)
-                : type == CellType.Road ? BuildRoadWithSlopeHint(() => _city.TryBuildRoad(GetStrokeCells(), _activeRoadType))
                 : UsingDeepZoning ? ApplyDeepZone()
                 : IsGrowableZoneTool && _activeZoneLotSize > 1 ? _stroke.Count > 0 &&
                     _city.TryBuildLot(_stroke[0].x, _stroke[0].y, type, BuildingModel.Default, ActiveFootprint,
@@ -1771,16 +1743,13 @@ namespace XCity
             }
             _cityDirty = true;
             if (_activeTool == BuildTool.Bulldoze) _audio?.PlayBulldoze();
-            else if (_activeTool == BuildTool.Road) _audio?.PlayRoad();
             else _audio?.PlayBuild();
             return true;
         }
 
         private IEnumerable<(int X, int Z)> GetStrokeCells()
         {
-            var path = _activeTool == BuildTool.Road && (_activeRoadType == RoadType.OneWay || UsingWideAvenueTool)
-                ? _roadTrace : _stroke;
-            foreach (Vector2Int point in path)
+            foreach (Vector2Int point in _stroke)
                 yield return (point.x, point.y);
         }
 
@@ -2367,7 +2336,7 @@ namespace XCity
             if (_schoolWingOwner.HasValue) RefreshSchoolWingPreview();
             if (IsCustomParkTool(_activeTool)) RefreshCustomParkPreview();
             if (UsingSidewalkTool) RefreshSidewalkPreview();
-            RefreshCurveToggle();
+            RefreshCurvatureControls();
 
             if (_undoButton != null) _undoButton.interactable = _city.CanUndoBuild;
             if (_loanButton != null) _loanButton.interactable = _city.CanTakeLoan;
