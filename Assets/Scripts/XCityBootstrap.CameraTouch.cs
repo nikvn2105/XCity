@@ -38,9 +38,9 @@ namespace XCity
         private Text _cameraPitchUpGlyph, _cameraPitchDownGlyph;
         private float CameraStepScale => CameraLookSpeed.StepScale(_cameraSensitivity, _cameraSlowMotion, _driverView);
 
-        // Inertia glides v / InertiaDamping degrees, so this start speed turns the camera about 45°.
+        // Inertia glides v / InertiaDamping degrees, giving SloMo 45° yaw and 20° pitch taps.
         private const float RotateStepSpeed = 45f * InertiaDamping;
-        private const float PitchStepSpeed = 20f * InertiaDamping; // one tap glides the view 20 degrees
+        private const float PitchStepSpeed = 20f * InertiaDamping;
 
         // SloMo reference speeds for the edge glide and the accelerated hold.
         private const float HoldDelay = 0.35f;
@@ -91,10 +91,11 @@ namespace XCity
             UiTheme.Float(slowButton.image);
             var slowRect = (RectTransform)slowButton.transform;
             slowRect.anchorMin = slowRect.anchorMax = new Vector2(1f, 0f);
-            // Leave room for the road/rail curve selector and the driver-view button above the joystick.
-            float slowBottom = BuildBarTop + 16f + CameraJoystickSize + 12f + UiTheme.MinTouch + 12f + 8f;
-            slowRect.offsetMin = new Vector2(-124f, slowBottom);
-            slowRect.offsetMax = new Vector2(-16f, slowBottom + UiTheme.MinTouch);
+            const float slowWidth = 108f;
+            float slowRight = -CameraControlEdge - (CameraJoystickSize - slowWidth) * .5f;
+            float slowBottom = ((RectTransform)pad.transform).offsetMax.y + CameraStickGap;
+            slowRect.offsetMin = new Vector2(slowRight - slowWidth, slowBottom);
+            slowRect.offsetMax = new Vector2(slowRight, slowBottom + UiTheme.MinTouch);
             Text slowLabel = slowButton.GetComponentInChildren<Text>();
             slowButton.onClick.AddListener(() =>
             {

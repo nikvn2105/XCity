@@ -113,7 +113,7 @@ namespace XCity
 
         private void ShowMainMenu(bool intro = false)
         {
-            if (_followKind == FollowKind.Vehicle) ClearFollow();
+            ClearFollow();
             ClearCustomParkSelection();
             ClearSidewalkSelection();
             if (!MainMenuOpen) BeginMenuLighting();

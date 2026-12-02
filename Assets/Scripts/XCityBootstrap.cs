@@ -421,7 +421,6 @@ namespace XCity
             SetupUXToolbar(_topButtons);
             SetupRotateButtons();
             SetupCameraHeightStick();
-            SetupDriverViewButton();
             SetupCurvatureControls();
             SetupInfoView();
             SetupTutorial();

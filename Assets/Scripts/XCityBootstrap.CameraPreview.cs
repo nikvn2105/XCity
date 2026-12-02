@@ -29,7 +29,8 @@ namespace XCity
                 image = ScreenCapture.CaptureScreenshotAsTexture();
                 File.WriteAllBytes(Path.Combine(_previewOutput, "camera-controls.png"), image.EncodeToPNG());
                 VerifyCameraControlReach();
-                Debug.Log($"XCITY_CAMERA_CONTROLS {image.width}x{image.height} fixed=True reachable=True");
+                VerifyCameraFollowCycle();
+                Debug.Log($"XCITY_CAMERA_CONTROLS {image.width}x{image.height} fixed=True reachable=True follow=outside-driver-free");
                 Application.Quit();
             }
             catch (Exception error)
@@ -61,6 +62,11 @@ namespace XCity
             var height = (RectTransform)_cameraHeightStick.transform;
             var lookBefore = BoundsOnCanvas(look);
             var heightBefore = BoundsOnCanvas(height);
+            var slow = (RectTransform)_safeAreaRoot.Find("Btn_CameraSlowMotion");
+            var slowBefore = BoundsOnCanvas(slow);
+            if (Mathf.Abs(slow.offsetMin.y - look.offsetMax.y - CameraStickGap) > .01f ||
+                Mathf.Abs(slowBefore.center.x - lookBefore.center.x) > .01f || slow.rect.height < UiTheme.MinTouch)
+                throw new InvalidOperationException("SloMo must sit directly above the look stick.");
 
             BuildCategory widest = null;
             foreach (var category in _buildCategories)
@@ -75,7 +81,8 @@ namespace XCity
 
             var picker = BoundsOnCanvas(_buildPickerRect);
             if (!_buildPicker.gameObject.activeInHierarchy || lookBefore != BoundsOnCanvas(look) ||
-                heightBefore != BoundsOnCanvas(height) || picker.Overlaps(lookBefore) || picker.Overlaps(heightBefore))
+                heightBefore != BoundsOnCanvas(height) || slowBefore != BoundsOnCanvas(slow) ||
+                picker.Overlaps(lookBefore) || picker.Overlaps(heightBefore) || picker.Overlaps(slowBefore))
                 throw new InvalidOperationException("Opening the build picker moved or covered a camera stick.");
             if (Mathf.Abs(look.rect.width - FormerCameraJoystickSize * 1.25f) > .01f)
                 throw new InvalidOperationException($"The look stick measures {look.rect.width} instead of {CameraJoystickSize}.");
@@ -85,6 +92,37 @@ namespace XCity
         {
             CheckCameraControlHit((RectTransform)_cameraJoystick.transform, new Vector2(.43f, 0f));
             CheckCameraControlHit((RectTransform)_cameraHeightStick.transform, new Vector2(0f, .3f));
+            var slow = (RectTransform)_safeAreaRoot.Find("Btn_CameraSlowMotion");
+            CheckCameraControlHit(slow, Vector2.zero);
+            PreviewDeliveryClick(slow.GetComponent<UnityEngine.UI.Button>());
+            if (!_cameraSlowMotion || CameraStepScale != 1f)
+                throw new InvalidOperationException("Tapping the nearby SloMo control did not restore the slow speed.");
+            PreviewDeliveryClick(slow.GetComponent<UnityEngine.UI.Button>());
+            if (_cameraSlowMotion)
+                throw new InvalidOperationException("Tapping SloMo again did not restore normal speed.");
+        }
+
+        private void VerifyCameraFollowCycle()
+        {
+            CloseBuildPicker();
+            _vehicles.Prewarm(6f);
+            CheckCameraControlHit((RectTransform)_followButton.transform, Vector2.zero);
+            PreviewDeliveryClick(_followButton);
+            if (!FollowingRoadVehicle || _driverView || !TryReadFollowFocus(out _, out _) ||
+                _cameraHeightStick.gameObject.activeSelf)
+                throw new InvalidOperationException("The first tap did not start an outside view of a road vehicle.");
+
+            int followed = _followIndex;
+            PreviewDeliveryClick(_followButton);
+            if (!_driverView || _followIndex != followed || _cameraPitchUpGlyph.enabled ||
+                !TryGetFollowedDriverPose(out _, out var eye, out _, out _) ||
+                (_cam.transform.position - eye).sqrMagnitude > 1e-6f)
+                throw new InvalidOperationException("The second tap did not enter the driver view of the same vehicle.");
+
+            PreviewDeliveryClick(_followButton);
+            if (_followKind != FollowKind.None || _followIndex != -1 || _driverView || !_cameraPitchUpGlyph.enabled ||
+                (_driverCabin != null && _driverCabin.gameObject.activeSelf) || !_cameraHeightStick.gameObject.activeSelf)
+                throw new InvalidOperationException("The third tap did not restore free camera control.");
         }
 
         private void CheckCameraControlHit(RectTransform control, Vector2 offset)
