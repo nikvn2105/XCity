@@ -200,7 +200,7 @@ namespace XCity
             id = owners[0];
             if (IsGateSegment(id, elevated: false) || HighwayHasPresetRamp(id, elevated: false)) return false;
             foreach (var diamond in _diamonds.Values)
-                if (diamond.Highway == id) return false;
+                if (!diamond.Elevated && diamond.Highway == id) return false;
             foreach (int tile in _highways[id].Tiles.Keys)
                 if (_highwayTiles[tile].Count == 1) tiles++;
             return true;

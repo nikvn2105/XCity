@@ -117,7 +117,7 @@ namespace XCity
                 _junctionTraffic.Clear();
                 foreach (var diamond in _city.DiamondInterchanges.Values)
                 {
-                    var shape = _city.Highways[diamond.Highway];
+                    var shape = diamond.Elevated ? _city.ElevatedHighways[diamond.Highway].Geometry : _city.Highways[diamond.Highway];
                     foreach (var ramp in diamond.Ramps)
                     {
                         var endpoint = shape.Offset(ramp.Entrance == ramp.Forward ? 1f : 0f, 0f, out _);
@@ -278,7 +278,7 @@ namespace XCity
 
         internal void PreviewDiamondTraffic(DiamondInterchange diamond)
         {
-            var shape = _city.Highways[diamond.Highway];
+            var shape = diamond.Elevated ? _city.ElevatedHighways[diamond.Highway].Geometry : _city.Highways[diamond.Highway];
             var route = new List<HighwayLeg>();
             foreach (var ramp in diamond.Ramps)
             {

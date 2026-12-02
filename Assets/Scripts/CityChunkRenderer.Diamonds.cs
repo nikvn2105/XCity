@@ -111,6 +111,11 @@ namespace XCity
         {
             var diamond = _city.DiamondAt(x, z);
             if (diamond == null || !diamond.RampTiles.TryGetValue(CitySimulation.CellIndex(x, z), out var slices)) return;
+            if (diamond.Elevated)
+            {
+                AddElevatedDiamondRamps(mesh, diamond, slices, x, z, center);
+                return;
+            }
             mesh.SetFrame(center, 0);
             mesh.WetSurface = true;
             bool alongZ = diamond.Dx != 0;
@@ -250,6 +255,112 @@ namespace XCity
                 float surfaceBias = marking == 0 ? .006f * Mathf.InverseLerp(0f, .018f, grade) : 0f;
                 return grade * seam * rise + Mathf.Max(bankBias, surfaceBias * seam * rise);
             }
+        }
+
+        private void AddElevatedDiamondRamps(MeshBuilder mesh, DiamondInterchange diamond,
+            System.Collections.Generic.List<(DiamondRamp Ramp, int Step)> slices, int x, int z, Vector3 center)
+        {
+            mesh.SetFrame(center, 0);
+            mesh.WetSurface = true;
+            var geometry = _city.ElevatedHighways[diamond.Highway].Geometry;
+            Color32 roadColor = GetRoadColor(x, z);
+            var edge = new Color32(126, 141, 146, 255);
+            var concrete = new Color32(136, 140, 138, 255);
+            bool onHighway = _city.ElevatedHighwayAt(x, z) == diamond.Highway;
+            bool onUnderpass = diamond.IsUnderpassTile(x, z);
+
+            Span<RoadPoint> wallQuad = stackalloc RoadPoint[4];
+            int midStep = DiamondInterchange.RampSteps / 2;
+
+            foreach (var (ramp, step) in slices)
+            {
+                float from = ramp.Length * step / DiamondInterchange.RampSteps;
+                float to = ramp.Length * (step + 1) / DiamondInterchange.RampSteps;
+                float mid = (from + to) * .5f;
+                RoadPoint a = ramp.Sample(from, out var first, out float hFrom, out float grade);
+                RoadPoint b = ramp.Sample(to, out var last, out float hTo, out _);
+                float hMid = (hFrom + hTo) * .5f;
+                float blend = Mathf.Clamp01((hMid - ramp.GroundHeight) / Math.Max(0.01f, ramp.DeckHeight - ramp.GroundHeight));
+                var asphalt = Color32.Lerp(roadColor, HighwayDeckAsphalt, blend);
+                Vector3 upNormal = new Vector3(-first.X * grade, 1f, -first.Z * grade).normalized;
+
+                DrawSlopedStrip(0, RoadY - .006f, asphalt, upNormal);
+
+                if (!_infoView)
+                {
+                    for (int side = -1; side <= 1; side += 2)
+                        DrawSlopedStrip(side, PaintY + .003f, Paint, upNormal, checkOverlap: true);
+                }
+
+                bool inTaper = ramp.Entrance ? mid > ramp.RampLength : mid < ramp.TaperLength;
+                if (hMid - center.y >= .42f && !inTaper)
+                {
+                    DrawSlopedStrip(0, -ElevatedHighway.DeckThickness, concrete, Vector3.down);
+                    DiamondVisualQuad(ramp, step, wallQuad, 0);
+                    RoadPoint aLeft = wallQuad[0], aRight = wallQuad[1], bRight = wallQuad[2], bLeft = wallQuad[3];
+                    RoadPoint leftOut = first.Right * -1f;
+                    DrawSideWall(aLeft, bLeft, leftOut, -ElevatedHighway.DeckThickness, RoadY, concrete);
+                    DrawSideWall(aRight, bRight, first.Right, -ElevatedHighway.DeckThickness, RoadY, concrete);
+                    DrawSideWall(aLeft, bLeft, leftOut, RoadY, RoadY + .27f, edge);
+                    DrawSideWall(aRight, bRight, first.Right, RoadY, RoadY + .27f, edge);
+                }
+
+                if (step == midStep && !onHighway && !onUnderpass && hMid - center.y >= .75f)
+                {
+                    RoadPoint p = ramp.Sample(mid, out _, out float ph, out _);
+                    int px = (int)Math.Floor(p.X), pz = (int)Math.Floor(p.Z);
+                    if (px == x && pz == z)
+                    {
+                        float pierH = ph - center.y - ElevatedHighway.DeckThickness;
+                        if (pierH > .2f)
+                        {
+                            Vector3 col = new Vector3((p.X - x - .5f) * _cellSize, pierH * .5f, (p.Z - z - .5f) * _cellSize);
+                            mesh.AddBox(col, new Vector3(.68f, pierH, .68f), concrete, concrete);
+                        }
+                    }
+                }
+
+                void DrawSlopedStrip(int marking, float lift, Color32 color, Vector3 normal, bool checkOverlap = false)
+                {
+                    Span<RoadPoint> quad = stackalloc RoadPoint[4];
+                    Span<RoadPoint> clipped = stackalloc RoadPoint[8];
+                    DiamondVisualQuad(ramp, step, quad, marking);
+                    int count = HighwayGeometry.ClipToTile(quad, x, z, clipped);
+                    if (count < 3) return;
+                    if (checkOverlap)
+                    {
+                        RoadPoint centroid = default;
+                        for (int i = 0; i < count; i++) centroid += clipped[i];
+                        centroid /= count;
+                        if (HighwayRibbonContains(geometry, centroid)) return;
+                    }
+                    Vector3 v0 = SlopedVertex(clipped[0], lift);
+                    for (int i = 2; i < count; i++)
+                    {
+                        RoadPoint e1 = clipped[i - 1] - clipped[0];
+                        if (Math.Abs(RoadPoint.Dot(clipped[i] - clipped[0], e1.Right)) < 1e-7f) continue;
+                        mesh.AddTriangle(v0, SlopedVertex(clipped[i - 1], lift), SlopedVertex(clipped[i], lift), normal, color);
+                    }
+                }
+
+                void DrawSideWall(RoadPoint p0, RoadPoint p1, RoadPoint outward, float bottom, float top, Color32 color)
+                {
+                    if ((int)Math.Floor((p0.X + p1.X) * .5f) != x || (int)Math.Floor((p0.Z + p1.Z) * .5f) != z) return;
+                    Vector3 n = new Vector3(outward.X, 0f, outward.Z).normalized;
+                    mesh.AddQuad(SlopedVertex(p0, bottom), SlopedVertex(p1, bottom),
+                        SlopedVertex(p1, top), SlopedVertex(p0, top), n, color);
+                }
+
+                Vector3 SlopedVertex(RoadPoint p, float lift)
+                {
+                    float after = Math.Max(0f, RoadPoint.Dot(p - a, first));
+                    float before = Math.Max(0f, RoadPoint.Dot(b - p, last));
+                    float frac = after / Math.Max(.00001f, after + before);
+                    float y = Mathf.Lerp(hFrom, hTo, frac) - center.y + lift;
+                    return new Vector3((p.X - x - .5f) * _cellSize, y, (p.Z - z - .5f) * _cellSize);
+                }
+            }
+            mesh.WetSurface = false;
         }
     }
 }
