@@ -27,7 +27,7 @@ namespace XCity.Tests
 
         // Land in columns x-1..x+1 for `depth` rows, with water just east of column x+1 on the given rows,
         // so pumps and treatment plants placed at (x+1, z+row) sit on the shore.
-        private static (int X, int Z) FindShore(int depth, params int[] waterRows)
+        internal static (int X, int Z) FindShore(int depth, params int[] waterRows)
         {
             for (int x = 1; x < CitySimulation.GridSize - 2; x++)
             for (int z = 0; z < CitySimulation.GridSize - depth; z++)
