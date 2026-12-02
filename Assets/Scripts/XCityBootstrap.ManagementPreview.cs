@@ -112,6 +112,25 @@ namespace XCity
                 throw new InvalidOperationException("Building inspection did not show the selected lot.");
             yield return ManagementFrame("building", _infoPanel, _infoActions.GetComponentsInChildren<Button>());
             CloseInfoView();
+            var closeInfo = _infoPanel.Find("CloseInfo").GetComponent<Button>();
+            foreach (var mode in new[] { CityOverlayMode.Power, CityOverlayMode.Water, CityOverlayMode.Garbage })
+            {
+                SetBuildBarOverlay(mode);
+                CheckClose(mode);
+            }
+            _powerWarning.onClick.Invoke();
+            CheckClose(CityOverlayMode.Power);
+            _waterWarning.onClick.Invoke();
+            CheckClose(CityOverlayMode.Water);
+
+            void CheckClose(CityOverlayMode expected)
+            {
+                if (_overlays.Mode != expected || !_infoPanel.gameObject.activeInHierarchy)
+                    throw new InvalidOperationException($"Missing {expected} legend.");
+                closeInfo.onClick.Invoke();
+                if (_overlays.Mode != CityOverlayMode.None || _infoPanel.gameObject.activeInHierarchy)
+                    throw new InvalidOperationException($"Closing {expected} left the legend active.");
+            }
             yield return CaptureInspectorActions();
 
             SelectTool(BuildTool.BusRoute);
@@ -250,7 +269,7 @@ namespace XCity
             PreviewDeliveryClick(_infoPrimaryButton);
             if (!_infoUpgradeSection.gameObject.activeInHierarchy || !_infoUtilitySlider.gameObject.activeInHierarchy)
                 throw new InvalidOperationException("Adjusting output did not expand the utility controls.");
-            PreviewDeliveryClick(_infoPinButton);
+            PreviewDeliveryClick(_infoPanel.Find("CloseInfo").GetComponent<Button>());
             if (_overlays.Mode != CityOverlayMode.None || _inspectedCell != home ||
                 _camTarget != center || _camDistance != distance || _infoDiagnosisText.text != UiText.UtilityNetworkShortage(UtilityKind.Water, false))
                 throw new InvalidOperationException("Returning did not restore the home and refresh the cause after connecting power.");

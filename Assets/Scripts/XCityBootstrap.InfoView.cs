@@ -615,11 +615,15 @@ namespace XCity
                 CancelFarmPlacement();
             }
             _inspectedCell = null;
-            if (_cityRenderer.InfoViewEnabled || _overlays.Mode is CityOverlayMode.Traffic or CityOverlayMode.Education or CityOverlayMode.Age or
-                CityOverlayMode.FarmSoil or CityOverlayMode.ResidentialGrowth)
+            if (OverlayShowsInfoLegend)
                 SetBuildBarOverlay(CityOverlayMode.None);
             else RefreshHUD();
         }
+
+        private bool OverlayShowsInfoLegend => (_cityRenderer != null && _cityRenderer.InfoViewEnabled) ||
+            _overlays != null && _overlays.Mode is CityOverlayMode.Traffic or CityOverlayMode.Education or
+                CityOverlayMode.Age or CityOverlayMode.FarmSoil or CityOverlayMode.ResidentialGrowth or
+                CityOverlayMode.Power or CityOverlayMode.Water or CityOverlayMode.Garbage;
 
         private bool IsRightRoutePanelOpen =>
             (_busPanel != null && _busPanel.activeSelf) ||
@@ -648,8 +652,7 @@ namespace XCity
             bool powerOverlay = _overlays != null && _overlays.Mode == CityOverlayMode.Power;
             bool garbageOverlay = _overlays != null && _overlays.Mode == CityOverlayMode.Garbage;
             bool residentialGrowthMap = _overlays != null && _overlays.Mode == CityOverlayMode.ResidentialGrowth;
-            bool showLegend = traffic || education || ageOverlay || soils || water || powerOverlay || garbageOverlay ||
-                residentialGrowthMap || (_cityRenderer != null && _cityRenderer.InfoViewEnabled);
+            bool showLegend = OverlayShowsInfoLegend;
 
             // Prevent right-edge overlap when a route editor or rail purchase modal occupies the right dock.
             bool suppressedByRouteDock = !inspecting && !trafficInspector && IsRightRoutePanelOpen;
