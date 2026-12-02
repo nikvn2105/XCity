@@ -69,6 +69,12 @@ namespace XCity
                 yield break;
             }
 
+            _camDistance = 105f;
+            UpdateCameraTransform();
+            RefreshSceneDetail(int.MaxValue);
+            _cityRenderer.RebuildDirtyChunks(int.MaxValue);
+            _buildingRenderer.RebuildDirtyChunks(int.MaxValue);
+            for (int i = 0; i < 8; i++) yield return null;
             yield return new WaitForEndOfFrame();
             WriteUiKitPreviewFrame("free-street-station-preview.png");
             RoadsideStation pose = _quotedStation;
