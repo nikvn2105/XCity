@@ -106,6 +106,11 @@ namespace XCity
                 yield return CaptureBuildBarPreview();
                 yield break;
             }
+            if (HasTerrainArg("-xcityRoadBenchmark"))
+            {
+                yield return RoadDragBenchmark();
+                yield break;
+            }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityFreeStreetPreview") >= 0)
             {
                 yield return CaptureFreeStreetPreview();
