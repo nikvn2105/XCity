@@ -1424,6 +1424,9 @@ namespace XCity
         internal const string InspectorOverlaySoil = "Đất NN";
         internal const string InspectorOverlayHappiness = "Hạnh phúc";
         internal const string AgeOverlay = "Độ tuổi";
+        internal static string ExportByPort(int units) => $"Xuất khẩu qua Cảng: {units:N0}";
+        internal static string ExportByGate(int units) => $"Xuất khẩu qua Cổng rìa map: {units:N0}";
+        internal const string IndustrialGateExportActive = "Đang xuất khẩu dư qua Cổng rìa map";
         internal const string StatsAgeTitle = "Cơ cấu độ tuổi";
         internal const string StatsAgeOverlay = "Bản đồ tuổi";
         internal const string AgeLegendChildren = "Nhiều trẻ em (nhà liền kề, biệt thự)";

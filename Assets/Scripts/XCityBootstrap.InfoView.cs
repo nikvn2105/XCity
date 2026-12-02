@@ -759,7 +759,7 @@ namespace XCity
                     BuildSchoolModularView(ax, az, inspected);
                 else if (inspected.Model == BuildingModel.CargoPort || inspected.Type == CellType.PortYard ||
                     inspected.Type == CellType.RailYard || inspected.RailStationLayout == 2 ||
-                    CitySimulation.IsFarm(inspected.Model) || inspected.Model == BuildingModel.FarmWarehouse ||
+                    CitySimulation.IsFarm(inspected.Model) || inspected.Model is BuildingModel.FarmWarehouse or BuildingModel.RiceMill ||
                     CitySimulation.IsProduceMarket(inspected))
                     BuildLogisticsOrFarmModularView(ax, az, anchor, inspected, parts);
                 else
@@ -872,7 +872,9 @@ namespace XCity
             // Cargo & Logistics 1-tap status chip.
             bool cargoMissing = _city.NeedsCargoDelivery(ax, az);
             bool cargoBlocked = _city.CannotShipCargo(ax, az);
-            bool cargoIssue = cargoMissing || cargoBlocked;
+            bool gateExporting = cell.Type == CellType.Industrial && cargoBlocked && _city.IndustrialGateExports > 0;
+            bool cargoIssue = cargoMissing || (cargoBlocked && !gateExporting);
+            if (gateExporting) AddRichFactLine(_infoDynamicSection, UiText.IndustrialGateExportActive);
             var cargoRow = CreateUiChipRow(_infoDynamicSection, "CargoStatus", 36f);
             CreateUiStatusChip(cargoRow, cargoIssue ? UiIcon.Warning : UiIcon.Warehouse,
                 cargoIssue ? UiText.InspectorCargoIssue : UiText.InspectorCargoOk,
@@ -969,6 +971,8 @@ namespace XCity
                             (Mathf.Max(0, capacity - imports - exports), UiTheme.Inset)
                         });
                 }
+                if (_city.FarmPortExports > 0)
+                    AddRichFactLine(_infoDynamicSection, UiText.ExportByPort(_city.FarmPortExports));
                 var logRow = CreateUiChipRow(_infoDynamicSection, "PortLogisticsChip", 36f);
                 CreateUiStatusChip(logRow, UiIcon.Warehouse, UiText.InspectorCargoOk, UiTheme.MapTeal, true, OpenLogisticsReport);
             }
@@ -989,11 +993,13 @@ namespace XCity
                 if (farm.Issue != FarmDeliveryIssue.None)
                     AddRichFactLine(_infoDynamicSection, UiText.FarmIntakeStatus(farm.Issue));
             }
-            else if (cell.Model == BuildingModel.FarmWarehouse)
+            else if (cell.Model is BuildingModel.FarmWarehouse or BuildingModel.RiceMill)
             {
                 FarmWarehouseReport wh = _city.GetFarmWarehouseReport(anchor);
-                int refCap = Mathf.Max(100, wh.Stock + wh.Delivered);
+                int refCap = Mathf.Max(100, wh.Stock + wh.Delivered + wh.ExportedPort + wh.ExportedGate);
                 CreateUiMetricBar(_infoDynamicSection, UiText.InspectorStorage, $"{wh.Stock:N0}", (float)wh.Stock / refCap, UiTheme.Gold);
+                if (wh.ExportedPort > 0) AddRichFactLine(_infoDynamicSection, UiText.ExportByPort(wh.ExportedPort));
+                if (wh.ExportedGate > 0) AddRichFactLine(_infoDynamicSection, UiText.ExportByGate(wh.ExportedGate));
             }
 
             if (parts.Length > 1)

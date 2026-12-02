@@ -1183,7 +1183,8 @@ namespace XCity
             AddMetroBudget(ref budget);
             AddRailBudget(ref budget);
             AddFerryBudget(ref budget);
-            budget.CargoExportIncome = CargoExports * CargoExportIncome;
+            RefreshIndustrialGateExports();
+            budget.CargoExportIncome = IndustrialPortExports * CargoExportIncome + IndustrialGateExports * GateExportIncome;
             LastTaxIncome = budget.TaxIncome;
             int repayment = Math.Min(LoanBalance, LoanRepayment);
             budget.Loan = repayment;
