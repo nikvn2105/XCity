@@ -269,8 +269,7 @@ namespace XCity
             bool onHighway = _city.ElevatedHighwayAt(x, z) == diamond.Highway;
             bool onUnderpass = diamond.IsUnderpassTile(x, z);
 
-            Span<RoadPoint> quad = stackalloc RoadPoint[4];
-            Span<RoadPoint> clipped = stackalloc RoadPoint[8];
+            Span<RoadPoint> wallQuad = stackalloc RoadPoint[4];
             int midStep = DiamondInterchange.RampSteps / 2;
 
             foreach (var (ramp, step) in slices)
@@ -297,11 +296,12 @@ namespace XCity
                 if (hMid - center.y >= .42f && !inTaper)
                 {
                     DrawSlopedStrip(0, -ElevatedHighway.DeckThickness, concrete, Vector3.down);
-                    DiamondVisualQuad(ramp, step, quad, 0);
-                    RoadPoint aLeft = quad[0], aRight = quad[1], bRight = quad[2], bLeft = quad[3];
-                    DrawSideWall(aLeft, bLeft, -first.Right, -ElevatedHighway.DeckThickness, RoadY, concrete);
+                    DiamondVisualQuad(ramp, step, wallQuad, 0);
+                    RoadPoint aLeft = wallQuad[0], aRight = wallQuad[1], bRight = wallQuad[2], bLeft = wallQuad[3];
+                    RoadPoint leftOut = first.Right * -1f;
+                    DrawSideWall(aLeft, bLeft, leftOut, -ElevatedHighway.DeckThickness, RoadY, concrete);
                     DrawSideWall(aRight, bRight, first.Right, -ElevatedHighway.DeckThickness, RoadY, concrete);
-                    DrawSideWall(aLeft, bLeft, -first.Right, RoadY, RoadY + .27f, edge);
+                    DrawSideWall(aLeft, bLeft, leftOut, RoadY, RoadY + .27f, edge);
                     DrawSideWall(aRight, bRight, first.Right, RoadY, RoadY + .27f, edge);
                 }
 
@@ -322,6 +322,8 @@ namespace XCity
 
                 void DrawSlopedStrip(int marking, float lift, Color32 color, Vector3 normal, bool checkOverlap = false)
                 {
+                    Span<RoadPoint> quad = stackalloc RoadPoint[4];
+                    Span<RoadPoint> clipped = stackalloc RoadPoint[8];
                     DiamondVisualQuad(ramp, step, quad, marking);
                     int count = HighwayGeometry.ClipToTile(quad, x, z, clipped);
                     if (count < 3) return;
