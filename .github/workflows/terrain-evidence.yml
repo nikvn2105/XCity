@@ -2,6 +2,13 @@ name: XCity Terrain Evidence
 
 on:
   workflow_dispatch:
+    inputs:
+      fixed:
+        type: string
+        required: true
+      lighting:
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -19,11 +26,11 @@ jobs:
       matrix:
         include:
           - label: before
-            revision: 3b41008d0e80eb297d2c74f3b2080f8d35e01a05
-            check: ''
+            revision: c72ccfc95d98d06016c0318c40a1234e36999e74
+          - label: lighting
+            revision: ${{ inputs.lighting }}
           - label: after
-            revision: 8374c663c46e443694c3e9c8c9c32092e7d2234b
-            check: '-xcityRequireRightAngleCorner'
+            revision: ${{ inputs.fixed }}
     env:
       UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
       UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
@@ -73,7 +80,7 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s '-screen 0 1280x720x24' "$exe" \
             -force-gfx-direct -force-glcore -screen-fullscreen 0 -screen-width 1280 -screen-height 720 \
             -logFile "$PWD/terrain-evidence/triangle/player.log" \
-            -xcityPreview "$PWD/terrain-evidence/triangle" -xcityTerrainEvidence -xcityTriangleRoad ${{ matrix.check }} || {
+            -xcityPreview "$PWD/terrain-evidence/triangle" -xcityTerrainEvidence -xcityTriangleRoad -xcityRequireRightAngleCorner || {
               tail -n 100 terrain-evidence/triangle/player.log
               exit 1
             }
@@ -82,10 +89,25 @@ jobs:
           test -s terrain-evidence/triangle/right-angle-oblique.png
           test -s terrain-evidence/triangle/right-angle-plan.png
 
+      - name: Capture the same corner on level land
+        if: matrix.label != 'lighting'
+        run: |
+          mkdir -p terrain-evidence/flat
+          exe=terrain-player-after/StandaloneLinux64/XCity
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s '-screen 0 1280x720x24' "$exe" \
+            -force-gfx-direct -force-glcore -screen-fullscreen 0 -screen-width 1280 -screen-height 720 \
+            -logFile "$PWD/terrain-evidence/flat/player.log" \
+            -xcityPreview "$PWD/terrain-evidence/flat" -xcityTerrainEvidence -xcityTriangleRoad \
+            -xcityRequireRightAngleCorner -xcityFlatTriangle || {
+              tail -n 100 terrain-evidence/flat/player.log
+              exit 1
+            }
+          test -s terrain-evidence/flat/right-angle-plan.png
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: XCity-right-angle-${{ matrix.label }}
+          name: XCity-corner-finish-${{ matrix.label }}
           path: |
             terrain-evidence/
             !terrain-evidence/after/zoom/

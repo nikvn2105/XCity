@@ -20,9 +20,18 @@ namespace XCity
             city.Sandbox = true;
             _terrainEvidenceSite = FindTerrainEvidenceSite(city);
             int x = _terrainEvidenceSite.x, z = _terrainEvidenceSite.y;
-            city.TryTerraform(Rectangle(x - 12, z - 7, 26, 15), TerrainTool.Level, 0);
-            CheckReview(city.TryTerraform(Rectangle(x + 2, z - 4, 10, 9), TerrainTool.Level, 1),
-                "could not form the terrain evidence hillside");
+            if (HasTerrainArg("-xcityFlatTriangle"))
+            {
+                CheckReview(city.TryTerraform(Rectangle(x - 12, z - 8, 26, 17), TerrainTool.Level, 0),
+                    "could not flatten the triangle site");
+                CheckReview(!WorldTerrain.IsSlope(x + 4, z - 7), "the right angle must be on flat land");
+            }
+            else
+            {
+                city.TryTerraform(Rectangle(x - 12, z - 7, 26, 15), TerrainTool.Level, 0);
+                CheckReview(city.TryTerraform(Rectangle(x + 2, z - 4, 10, 9), TerrainTool.Level, 1),
+                    "could not form the terrain evidence hillside");
+            }
 
             if (HasTerrainArg("-xcityTriangleRoad"))
             {
