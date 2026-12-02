@@ -302,13 +302,18 @@ namespace XCity
         private void OpenOverlayFromInspector(CityOverlayMode mode)
         {
             if (!TryGetInfoActionCell(out var point)) return;
-            _infoReturn ??= (ReadInspectorTarget(point), _overlays.Mode, _camTarget, _camDistance, _camPitch, _camYaw,
-                _cameraHeightOffset, _trafficHeading);
+            RememberInspectorTarget(point);
             CloseInspectorMore();
             ApplyMapOverlay(mode);
             if (mode == CityOverlayMode.Traffic && _city.GetCell(point.x, point.y).Type == CellType.Road)
                 SelectTrafficRoad(point, _inspectedOverpassUpper);
             RefreshHUD();
+        }
+
+        private void RememberInspectorTarget(Vector2Int point)
+        {
+            _infoReturn ??= (ReadInspectorTarget(point), _overlays.Mode, _camTarget, _camDistance, _camPitch, _camYaw,
+                _cameraHeightOffset, _trafficHeading);
         }
 
         private void ReturnToInspectorTarget()
