@@ -169,7 +169,9 @@ namespace XCity
             CheckReview(_city.GetCell(placed.X, placed.Z).IsPlannedZone &&
                 _city.GetCell(placed.X, placed.Z).Roadside.Equals(placed.Frontage),
                 "zoning changed the parcel shown in the brush preview");
-            yield return CaptureJunctionMotion(junction, branch, start, end);
+            SelectTool(BuildTool.Pan);
+            yield return CaptureJunctionMotion(junction, branch, start, end, reverse: false);
+            yield return CaptureJunctionMotion(junction, branch, start, end, reverse: true);
             MeasureDenseJunctions();
             Debug.Log("XCITY_FRONTAGE_BUILD brush=pass drag=pass keepPose=pass material=pass");
             Debug.Log("XCITY_FREE_STREET offGrid=pass junction=pass roadside=pass liveSnap=pass");

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - 'Assets/Scripts/Simulation/StreetJunctionSurface.cs'
+      - 'Assets/Scripts/Simulation/StreetJunction*.cs'
       - 'Assets/Scripts/CurvedRoadMotion.cs'
       - 'Assets/Scripts/XCityBootstrap.JunctionEvidence.cs'
       - '.github/workflows/free-street-evidence.yml'
@@ -75,10 +75,12 @@ jobs:
               tail -n 100 "$folder/player.log"
               exit 1
             }
-          grep -q XCITY_JUNCTION_MOTION "$folder/player.log"
           grep -q XCITY_DENSE_JUNCTIONS "$folder/player.log"
-          ffmpeg -loglevel error -framerate 10 -i "$folder/junction-motion-%03d.png" -pix_fmt yuv420p "$folder/junction-motion.mp4"
-          rm "$folder"/junction-motion-*.png
+          for route in from-main from-branch; do
+            grep -q "XCITY_JUNCTION_MOTION route=$route" "$folder/player.log"
+            ffmpeg -loglevel error -framerate 10 -i "$folder/junction-$route-%03d.png" -pix_fmt yuv420p "$folder/junction-$route.mp4"
+            rm "$folder"/junction-"$route"-*.png
+          done
           grep -q 'XCITY_FRONTAGE_BUILD brush=pass drag=pass keepPose=pass material=pass' preview/frontage-FreeStreet/player.log
           test -s "$folder/free-street-station-built.png"
 

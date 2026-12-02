@@ -73,7 +73,6 @@ namespace XCity
             }
             return false;
         }
-
     }
 
     internal sealed partial class RoadCurveGeometry
@@ -103,7 +102,10 @@ namespace XCity
             var next = new List<StreetFace>();
             foreach (int near in Neighborhood(x, z, 3))
             {
-                if (near == key && !_overlappingStreets.ContainsKey(key) || !_streetSources.ContainsKey(near)) continue;
+                if (!_streetSources.ContainsKey(near)) continue;
+                if (!_overlappingStreets.ContainsKey(near) && !_overlappingStreets.ContainsKey(key) &&
+                    _city.SegmentAt(near / CitySimulation.GridSize, near % CitySimulation.GridSize) == _city.SegmentAt(x, z))
+                    continue;
                 foreach (var mask in Source(near))
                 {
                     if (mask.Layer > StreetLayer.Curb) continue;
@@ -138,6 +140,7 @@ namespace XCity
 
         private void RebuildStreetSurfaces()
         {
+            _streetPasses.Clear();
             _streetSurfaces.Clear();
             _splineJunctions.Clear();
             _streetSources.Clear();

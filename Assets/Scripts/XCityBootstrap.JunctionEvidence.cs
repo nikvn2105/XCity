@@ -9,10 +9,11 @@ namespace XCity
     public partial class XCityBootstrap
     {
         // Step real routed actors at fixed positions so screenshots do not depend on the runner's frame rate.
-        private IEnumerator CaptureJunctionMotion(RoadPoint junction, RoadPoint branch, RoadPoint left, RoadPoint right)
+        private IEnumerator CaptureJunctionMotion(RoadPoint junction, RoadPoint branch, RoadPoint left, RoadPoint right, bool reverse)
         {
-            var driving = Route(branch, left, false);
-            var walking = Route(left, right, true);
+            var driving = reverse ? Route(right, branch, false) : Route(branch, left, false);
+            var walking = reverse ? Route(right, left, true) : Route(left, right, true);
+            string clip = reverse ? "from-main" : "from-branch";
             _camTarget = new Vector3(junction.X * CellSize, WorldTerrain.SurfaceY((int)junction.X, (int)junction.Z),
                 junction.Z * CellSize);
             _camPitch = 70f;
@@ -41,10 +42,10 @@ namespace XCity
                 car = nextCar;
                 walker = nextWalker;
                 yield return new WaitForEndOfFrame();
-                WriteUiKitPreviewFrame($"junction-motion-{frame:D3}.png");
+                WriteUiKitPreviewFrame($"junction-{clip}-{frame:D3}.png");
             }
-            Debug.Log($"XCITY_JUNCTION_MOTION frames={frames} carSeamCells={carSeam:F4} walkerSeamCells={walkerSeam:F4}");
-            CheckReview(carSeam < .015f && walkerSeam < .015f, "junction motion jumped at a cell boundary");
+            CheckReview(carSeam < .015f && walkerSeam < .015f, $"junction seam {clip} car={carSeam} walker={walkerSeam}");
+            Debug.Log($"XCITY_JUNCTION_MOTION route={clip} frames={frames} carSeamCells={carSeam:F4} walkerSeamCells={walkerSeam:F4}");
 
             List<(Vector2Int Cell, int Enter, int Leave)> Route(RoadPoint from, RoadPoint to, bool pedestrian)
             {

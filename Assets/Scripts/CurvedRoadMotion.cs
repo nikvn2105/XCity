@@ -6,11 +6,13 @@ namespace XCity
     internal readonly struct CurvedRoadMotion
     {
         private readonly RoadCurveCell _span;
+        private readonly StreetPass _pass;
         private readonly bool _reverse, _joinStart, _joinEnd;
         private readonly float _offset, _startOffset, _endOffset, _cellSize;
 
         private CurvedRoadMotion(RoadCurveCell span, bool reverse, bool joinStart, bool joinEnd, float offset, float enterOffset, float exitOffset, float cellSize)
         {
+            _pass = default;
             _span = span; _reverse = reverse; _joinStart = joinStart; _joinEnd = joinEnd;
             _offset = reverse ? -offset : offset;
             _startOffset = reverse ? -exitOffset : enterOffset;
@@ -18,15 +20,30 @@ namespace XCity
             _cellSize = cellSize;
         }
 
-        internal float Length => (_span.End - _span.Start) * _cellSize;
+        private CurvedRoadMotion(StreetPass pass, float offset, float cellSize) : this()
+        {
+            _pass = pass;
+            _offset = offset;
+            _cellSize = cellSize;
+        }
+
+        internal float Length => (_pass.First != null ? _pass.Length : _span.End - _span.Start) * _cellSize;
 
         internal static bool TryCreate(CitySimulation city, Vector2Int cell, int incoming, int outgoing,
             float side, float enterSide, float exitSide, float cellSize, out CurvedRoadMotion motion)
         {
             motion = default;
             var geometry = city.RoadCurves;
-            if (city.SegmentAt(cell.x, cell.y) == 0 || !geometry.TryGet(cell.x, cell.y, out var span) ||
-                geometry.IsJunction(cell.x, cell.y) && !geometry.HasStreetSurface(cell.x, cell.y)) return false;
+            if (city.SegmentAt(cell.x, cell.y) == 0 || !geometry.TryGet(cell.x, cell.y, out var span)) return false;
+            if (geometry.IsJunction(cell.x, cell.y))
+            {
+                if (!geometry.HasStreetSurface(cell.x, cell.y)) return false;
+                if (geometry.TryStreetPass(cell.x, cell.y, incoming, outgoing, out var pass))
+                {
+                    motion = new CurvedRoadMotion(pass, side, cellSize);
+                    return true;
+                }
+            }
 
             RoadPoint comeFrom = span.Center - RoadCurveGeometry.Step(incoming);
             RoadPoint goTo = span.Center + RoadCurveGeometry.Step(outgoing);
@@ -52,7 +69,8 @@ namespace XCity
 
         private Vector3 Point(float t, float lift)
         {
-            RoadPoint point = _span.Sample(_reverse ? 1f - t : t, _offset, _joinStart, _joinEnd, _startOffset, _endOffset);
+            RoadPoint point = _pass.First != null ? _pass.Sample(t, _offset) :
+                _span.Sample(_reverse ? 1f - t : t, _offset, _joinStart, _joinEnd, _startOffset, _endOffset);
             float x = point.X * _cellSize, z = point.Z * _cellSize;
             return new Vector3(x, WorldTerrain.SurfaceY(x, z, _cellSize) + lift, z);
         }
