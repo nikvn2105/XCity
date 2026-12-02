@@ -11,6 +11,25 @@ namespace XCity
         private static bool LightingEvidencePreview =>
             Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityLightingEvidence") >= 0;
 
+        private IEnumerator RunLightingEvidence()
+        {
+            IEnumerator steps = CaptureLightingEvidence();
+            while (true)
+            {
+                try
+                {
+                    if (!steps.MoveNext()) yield break;
+                }
+                catch (Exception error)
+                {
+                    Debug.LogException(error);
+                    Application.Quit(1);
+                    yield break;
+                }
+                yield return steps.Current;
+            }
+        }
+
         private IEnumerator CaptureLightingEvidence()
         {
             Application.runInBackground = true;
@@ -50,6 +69,7 @@ namespace XCity
                 }
             }
 
+            Debug.Log("XCITY_LIGHTING photos=complete");
             // Use the same handlers as the buttons, with the live UI visible.
             _dayNight.SetMode(LightingMode.Night);
             CycleLightingMode();
@@ -86,10 +106,15 @@ namespace XCity
             _buildViewButton.onClick.Invoke();
             Debug.Log("XCITY_LIGHTING_CHECKS modes=pass presets=pass build=pass");
 
+            var configured = (_sunLight.shadows, QualitySettings.shadowResolution,
+                QualitySettings.shadowDistance, QualitySettings.shadowCascades);
             const int frames = 90;
             var timing = new FrameTiming[1];
-            using (var live = new StreamWriter(Path.Combine(folder, "live.csv")))
+            foreach (string setting in new[] { "configured", "legacy" })
             {
+                ShadowSetting(setting);
+                string name = setting == "configured" ? "live.csv" : "live-legacy.csv";
+                using var live = new StreamWriter(Path.Combine(folder, name));
                 live.WriteLine("frame,elapsed_ms,gpu_ms");
                 for (int frame = -20; frame < frames; frame++)
                 {
@@ -103,10 +128,10 @@ namespace XCity
                 }
             }
 
-            // Fixed-size render plus a one-pixel readback, matching the existing weather benchmark.
-            // Repeat in opposite order so the shadow probe and configured High share the same runner.
-            var configured = (_sunLight.shadows, QualitySettings.shadowResolution,
-                QualitySettings.shadowDistance, QualitySettings.shadowCascades);
+            Debug.Log("XCITY_LIGHTING live-timing=complete");
+
+            // As in the weather benchmark, a one-pixel readback waits for the fixed-size render.
+            // Both shadow budgets run twice in opposite order on this runner.
             File.WriteAllText(Path.Combine(folder, "config.txt"), FormattableString.Invariant(
                 $"Unity={Application.unityVersion}\nDevice={SystemInfo.graphicsDeviceName}\nAPI={SystemInfo.graphicsDeviceType}\nCPU={SystemInfo.processorType}\nViewport={Screen.width}x{Screen.height}\nFPS cap={Application.targetFrameRate}\nMap={_city.Map.Style}/{_city.Map.Seed}\nPreset={_graphicsLevel}\nMSAA={QualitySettings.antiAliasing}\nConfigured shadows={configured}\n"));
             var target = new RenderTexture(Screen.width, Screen.height, 24)
@@ -116,12 +141,9 @@ namespace XCity
             using (var raw = new StreamWriter(Path.Combine(folder, "shadow-probe.csv")))
             {
                 raw.WriteLine("setting,frame,render_wait_ms");
-                foreach (string setting in new[] { "configured", "compact", "off", "off", "compact", "configured" })
+                foreach (string setting in new[] { "configured", "legacy", "legacy", "configured" })
                 {
-                    _sunLight.shadows = setting == "off" ? LightShadows.None : configured.Item1;
-                    QualitySettings.shadowResolution = setting == "compact" ? ShadowResolution.Medium : configured.Item2;
-                    QualitySettings.shadowDistance = setting == "compact" ? 128f : configured.Item3;
-                    QualitySettings.shadowCascades = setting == "compact" ? 1 : configured.Item4;
+                    ShadowSetting(setting);
                     for (int i = -8; i < 48; i++)
                     {
                         Move(Mathf.Max(0, i) / 47f);
@@ -144,6 +166,15 @@ namespace XCity
             Destroy(target);
             Debug.Log("XCITY_LIGHTING_EVIDENCE pass");
             Application.Quit();
+
+            void ShadowSetting(string setting)
+            {
+                bool legacy = setting == "legacy";
+                _sunLight.shadows = configured.Item1;
+                QualitySettings.shadowResolution = legacy ? ShadowResolution.High : configured.Item2;
+                QualitySettings.shadowDistance = legacy ? 220f : configured.Item3;
+                QualitySettings.shadowCascades = legacy ? 2 : configured.Item4;
+            }
 
             void Move(float t)
             {

@@ -142,7 +142,7 @@ namespace XCity
             }
             if (LightingEvidencePreview)
             {
-                yield return CaptureLightingEvidence();
+                yield return RunLightingEvidence();
                 yield break;
             }
             if (DemoCityPreview)
