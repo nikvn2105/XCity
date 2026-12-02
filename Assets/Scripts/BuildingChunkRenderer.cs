@@ -702,7 +702,7 @@ namespace XCity
         }
 
         internal static void BuildRoadsideBuilding(MeshBuilder mesh, CityCell cell, BuildingLot lot,
-            float cellSize, int originX, int originZ, bool full, int zonedStyle = -1)
+            float cellSize, int originX, int originZ, bool full, int zonedStyle = -1, bool rotate = true)
         {
             RoadsideStation pose = cell.Roadside;
             float top = lot.SurfaceTop();
@@ -740,7 +740,7 @@ namespace XCity
                 if (pose.width > 1 || pose.depth > 1)
                     mesh.StretchHorizontal(modelStart, center, pose.width, pose.depth);
             }
-            mesh.RotateHorizontal(start, center, front);
+            if (rotate) mesh.RotateHorizontal(start, center, front);
             mesh.SetFrame(Vector3.zero, 0);
 
             Vector3 StreetEnd(float lateral)
@@ -789,14 +789,15 @@ namespace XCity
             if (cell.Level <= 0 || cell.IsBuildingPart) return false;
 
             bool hasLot = cell.HasBuildingLot;
-            BuildingLot lot = hasLot ? _city.GetBuildingLot(x, z) : default;
-            int quarterTurns = cell.Type == CellType.School
+            RoadsideStation pose = cell.Roadside;
+            BuildingLot lot = hasLot || pose.Exists ? _city.GetBuildingLot(x, z) : default;
+            int quarterTurns = pose.Exists ? 0 : cell.Type == CellType.School
                 ? _city.SchoolFacing(x, z, cell)
                 : hasLot && CitySimulation.IsMarinePort(cell.Model)
                     ? lot.QuarterTurns
                     : PickQuarterTurns(_city, x, z);
 
-            Vector3 centerWorld = hasLot
+            Vector3 centerWorld = pose.Exists ? new Vector3(pose.x * _cellSize, lot.SurfaceTop(), pose.z * _cellSize) : hasLot
                 ? LotCenter(lot, 0, 0)
                 : new Vector3((x + 0.5f) * _cellSize, CityChunkRenderer.LotMeshOriginY(x, z), (z + 0.5f) * _cellSize);
 
@@ -809,8 +810,8 @@ namespace XCity
                 localTilesZ = Math.Max(1, rotated ? lot.Width : lot.Depth);
             }
 
-            float lotWidth = localTilesX * _cellSize;
-            float lotDepth = localTilesZ * _cellSize;
+            float lotWidth = (pose.Exists ? pose.Span : localTilesX) * _cellSize;
+            float lotDepth = (pose.Exists ? pose.Length : localTilesZ) * _cellSize;
             int minCellX = hasLot ? lot.MinX : x;
             int maxCellX = hasLot ? lot.MaxX : x;
             int minCellZ = hasLot ? lot.MinZ : z;
@@ -819,7 +820,12 @@ namespace XCity
             _measureBuilder.Clear();
             _measureBuilder.SetFrame(Vector3.zero, 0);
 
-            if (CitySimulation.IsFarm(cell.Model) || CitySimulation.IsFarmFreightBuilding(cell.Model))
+            if (pose.Exists)
+            {
+                BuildRoadsideBuilding(_measureBuilder, cell, lot, _cellSize, 0, 0, true,
+                    PickZonedStyle(_city, x, z, cell), rotate: false);
+            }
+            else if (CitySimulation.IsFarm(cell.Model) || CitySimulation.IsFarmFreightBuilding(cell.Model))
             {
                 BuildingMeshFactory.BuildFarmBuilding(_measureBuilder, cell.Model, centerWorld, quarterTurns, true);
             }

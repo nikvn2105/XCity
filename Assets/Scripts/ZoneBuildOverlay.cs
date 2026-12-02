@@ -19,7 +19,6 @@ namespace XCity
         private readonly Mesh[] _meshes = new Mesh[Count * Count];
         private readonly GameObject[] _chunks = new GameObject[Count * Count];
         private readonly bool[] _queued = new bool[Count * Count];
-        private readonly Queue<int> _dirty = new Queue<int>(Count * Count);
         private CellType _type;
         private Color32 _color;
         private int _depth;
@@ -83,20 +82,21 @@ namespace XCity
 
         private void MarkChunk(int cx, int cz)
         {
-            int index = cx * Count + cz;
-            if (_queued[index]) return;
-            _queued[index] = true;
-            _dirty.Enqueue(index);
+            _queued[cx * Count + cz] = true;
         }
 
-        internal void Update()
+        internal void Update(WorldView view)
         {
             if (!_root.activeSelf) return;
-            for (int i = 0; i < WorkPerFrame && _dirty.Count != 0; i++)
+            int budget = WorkPerFrame;
+            for (int cx = view.MinX / Size; cx <= view.MaxX / Size; cx++)
+            for (int cz = view.MinZ / Size; cz <= view.MaxZ / Size; cz++)
             {
-                int index = _dirty.Dequeue();
+                int index = cx * Count + cz;
+                if (!_queued[index]) continue;
                 _queued[index] = false;
                 Rebuild(index);
+                if (--budget == 0) return;
             }
         }
 

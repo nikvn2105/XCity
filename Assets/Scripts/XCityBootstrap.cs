@@ -921,6 +921,18 @@ namespace XCity
             if (_isDragging && _activeTool != BuildTool.Pan &&
                 !IsPointerOverUI(position) && TryGetCell(position, out var cell))
             {
+                if (_activeTool == BuildTool.Bulldoze && !IsPanMovement(position) &&
+                    TryInspectCell(position, out var building) && _city.GetCell(building.x, building.y).Roadside.Exists)
+                {
+                    if (_city.TrySetCell(building.x, building.y, CellType.Empty))
+                    {
+                        _cityDirty = true;
+                        _audio?.PlayBulldoze();
+                    }
+                    CancelGesture();
+                    RefreshHUD();
+                    return;
+                }
                 if (_activeTool == BuildTool.Bulldoze && _city.PresetRampAt(cell.x, cell.y) != null)
                 {
                     if (_city.TryRemovePresetRamp(cell.x, cell.y))
@@ -1109,16 +1121,20 @@ namespace XCity
                         baseY = Mathf.Max(baseY, CitySimulation.SchoolWingLot(building).SurfaceTop() + CityChunkRenderer.BuildingBase);
                     var center = new Vector3((x + 0.5f) * CellSize, baseY + height * 0.5f, (z + 0.5f) * CellSize);
                     float span = building.HasBuildingLot || building.HasSchoolWing ? CellSize : width;
+                    Ray pickRay = ray;
+                    float depth = span;
                     if (building.Roadside.Exists)
                     {
-                        if (x != anchor / GridSize || z != anchor % GridSize) continue;
                         var pose = building.Roadside;
                         center = new Vector3(pose.x * CellSize, baseY + height * .5f, pose.z * CellSize);
-                        RoadPoint front = pose.Facing;
-                        span = Mathf.Max(pose.Span, pose.Length) * CellSize * (Mathf.Abs(front.X) + Mathf.Abs(front.Z));
+                        var inverse = Quaternion.Euler(0f, -pose.angle * Mathf.Rad2Deg, 0f);
+                        pickRay = new Ray(inverse * (ray.origin - center), inverse * ray.direction);
+                        center = Vector3.zero;
+                        span = pose.Span * CellSize;
+                        depth = pose.Length * CellSize;
                     }
-                    var bounds = new Bounds(center, new Vector3(span, height, span));
-                    if (!bounds.IntersectRay(ray, out float distance) || distance >= closest) continue;
+                    var bounds = new Bounds(center, new Vector3(span, height, depth));
+                    if (!bounds.IntersectRay(pickRay, out float distance) || distance >= closest) continue;
                     closest = distance;
                     point = new Vector2Int(anchor / GridSize, anchor % GridSize);
                 }

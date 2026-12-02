@@ -59,6 +59,33 @@ namespace XCity.Tests
             Assert.Equal(first, alternate);
         }
 
+        [Fact]
+        public void DisjointFrontageBuildingsCanShareASpatialCellAndUndoSeparately()
+        {
+            var (x, z) = EconomyTests.FindLand(20, 15);
+            var city = new CitySimulation();
+            var road = RoadSegment.FromBend(new RoadPoint(x + 2.15f, z + 5.23f),
+                new RoadPoint(x + 16.8f, z + 5.23f), RoadType.Street, 0f);
+            Assert.True(city.TryBuildSliderRoad(road));
+            const CellType type = CellType.PowerPlant;
+            const BuildingModel model = BuildingModel.DieselPlant;
+            var firstPointer = new RoadPoint(x + 5.10f, z + 6.25f);
+            var secondPointer = new RoadPoint(x + 6.05f, z + 6.25f);
+            Assert.Equal(LotIssue.None, city.QuoteFrontageBuilding(firstPointer, type, model, default, out var a, out _, out _));
+            Assert.True(city.TryPlaceFrontageBuilding(firstPointer, type, model, default, 0));
+            Assert.Equal(LotIssue.None, city.QuoteFrontageBuilding(secondPointer, type, model, default, out var b, out _, out _));
+            Assert.False(a.Overlaps(b));
+            Assert.True(a.OverlapsCell(x + 5, z + 6));
+            Assert.True(b.OverlapsCell(x + 5, z + 6));
+            Assert.True(city.TryPlaceFrontageBuilding(secondPointer, type, model, default, 0));
+            Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out city));
+            int first = a.anchorPlusOne - 1, second = b.anchorPlusOne - 1;
+            Assert.True(city.TrySetCell(first / CitySimulation.GridSize, first % CitySimulation.GridSize, CellType.Empty));
+            Assert.Equal(b, city.GetCell(second / CitySimulation.GridSize, second % CitySimulation.GridSize).Roadside);
+            Assert.True(city.TryUndoBuild());
+            Assert.Equal(a, city.GetCell(first / CitySimulation.GridSize, first % CitySimulation.GridSize).Roadside);
+        }
+
         [Theory]
         [InlineData(CellType.Residential)]
         [InlineData(CellType.Commercial)]

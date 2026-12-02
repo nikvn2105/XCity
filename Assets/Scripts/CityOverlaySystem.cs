@@ -77,7 +77,7 @@ namespace XCity
         }
 
         internal void HideZoneBuild() => _zoneBuild?.SetVisible(false);
-        internal void UpdateZoneBuild() => _zoneBuild?.Update();
+        internal void UpdateZoneBuild() => _zoneBuild?.Update(_view);
 
         private void OnCellChanged(int x, int z) => _dirty = true;
 
