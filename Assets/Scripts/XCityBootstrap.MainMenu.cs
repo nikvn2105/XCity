@@ -68,6 +68,11 @@ namespace XCity
             // The screenshot city funds every fixture and several simulation ticks.
             if (_previewOutput != null)
             {
+                if (HasTerrainArg("-xcityDiamondRoadEvidence"))
+                {
+                    WorldTerrain.Use(new MapSpec(MapStyle.CoastalBay, 611068, wideBeaches: true));
+                    return new CitySimulation { Sandbox = true };
+                }
                 if (DemoCityPreview)
                 {
                     if (TryReadSampleCity(out var sample)) return sample;
