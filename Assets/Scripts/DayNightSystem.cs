@@ -12,7 +12,7 @@ namespace XCity
 
     internal sealed class DayNightSystem
     {
-        // One full day and night takes 20 minutes at 1x speed.
+        // One full day and night takes 24 minutes at 1x speed (1 real minute = 1 game hour).
         public const float CycleDurationSeconds = GameClock.CycleSeconds;
         public const float StartTimeOfDay = GameClock.StartTime; // 10:19 AM
 

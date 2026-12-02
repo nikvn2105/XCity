@@ -31,6 +31,17 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void GameClockUsesTwentyFourMinuteDaysAlignedToStartTime()
+        {
+            Assert.Equal(1440f, GameClock.CycleSeconds);
+            Assert.Equal(960, GameClock.TicksPerDay);
+            Assert.Equal(GameClock.StartTime, (float)GameClock.TimeAt(0, 0f), 6);
+            Assert.Equal(1, GameClock.DayAt(0));
+            Assert.Equal(1, GameClock.DayAt(GameClock.FirstMidnightTick - 1));
+            Assert.Equal(2, GameClock.DayAt(GameClock.FirstMidnightTick));
+        }
+
+        [Fact]
         public void SamplesFollowTheGameClockAndAverageAllTicksThatWereRecorded()
         {
             const int midnight = GameClock.FirstMidnightTick;

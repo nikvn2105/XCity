@@ -5,11 +5,11 @@ namespace XCity
     internal static class GameClock
     {
         internal const float TickSeconds = 1.5f;
-        internal const float CycleSeconds = 1200f; // 20 real minutes per game day at 1x
+        internal const float CycleSeconds = 1440f; // 24 real minutes per game day at 1x (1 real minute = 1 game hour)
         private const decimal StartFraction = 0.43m;
-        internal const float StartTime = (float)StartFraction;
         internal const int TicksPerDay = (int)(CycleSeconds / TickSeconds);
         private const int StartTicks = (int)(StartFraction * TicksPerDay);
+        internal const float StartTime = (float)StartTicks / TicksPerDay;
         internal const int FirstMidnightTick = TicksPerDay - StartTicks;
 
         internal static long DayAt(long tick) => tick / TicksPerDay + (tick % TicksPerDay + StartTicks) / TicksPerDay + 1;

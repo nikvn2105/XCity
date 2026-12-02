@@ -140,7 +140,7 @@ namespace XCity.Tests
             // 6d recalculates workers from ages, lowers happiness for missing schools/healthcare, and
             // applies qualification shortages to business tax. The route hash and random states stay the same.
             // The budget rebalance raises administration for this fixture by 346,780 per tick.
-            // Five ticks are still before the first midnight after the clock change to 800 ticks/day.
+            // Five ticks are still before the first midnight after the clock change to 960 ticks/day.
             // Demand scores change with the growth model; cash, routes and RNG stay at the budget reference.
             var expected = new (ulong Fingerprint, int Money, long RandomState)[]
             {
