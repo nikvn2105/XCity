@@ -25,7 +25,8 @@ namespace XCity
         {
             motion = default;
             var geometry = city.RoadCurves;
-            if (city.SegmentAt(cell.x, cell.y) == 0 || !geometry.TryGet(cell.x, cell.y, out var span) || geometry.IsJunction(cell.x, cell.y)) return false;
+            if (city.SegmentAt(cell.x, cell.y) == 0 || !geometry.TryGet(cell.x, cell.y, out var span) ||
+                geometry.IsJunction(cell.x, cell.y) && !geometry.TryGetStreetSurface(cell.x, cell.y, out _)) return false;
 
             RoadPoint comeFrom = span.Center - RoadCurveGeometry.Step(incoming);
             RoadPoint goTo = span.Center + RoadCurveGeometry.Step(outgoing);
@@ -33,8 +34,8 @@ namespace XCity
             bool reverse = Matches(comeFrom, span.Next, span.HasNext) && Matches(goTo, span.Previous, span.HasPrevious);
             if (!forward && !reverse) return false;
 
-            motion = new CurvedRoadMotion(span, !forward, geometry.Join(span.Previous, span.HasPrevious),
-                geometry.Join(span.Next, span.HasNext), side, enterSide, exitSide, cellSize);
+            motion = new CurvedRoadMotion(span, !forward, geometry.JoinsGrid(span, span.Previous, span.HasPrevious),
+                geometry.JoinsGrid(span, span.Next, span.HasNext), side, enterSide, exitSide, cellSize);
             return true;
 
             static bool Matches(RoadPoint expected, RoadPoint other, bool exists) =>
@@ -62,7 +63,7 @@ namespace XCity
         {
             var geometry = city.RoadCurves;
             RoadPoint step = RoadCurveGeometry.Step(direction) * (entering ? -1f : 1f);
-            if (geometry.IsJunction(cell.x, cell.y))
+            if (geometry.IsJunction(cell.x, cell.y) && !geometry.TryGetStreetSurface(cell.x, cell.y, out _))
             {
                 RoadPoint shift = geometry.JunctionApproachShift(cell.x, cell.y, (int)step.X, (int)step.Z);
                 if (shift.X != 0f)
@@ -73,7 +74,7 @@ namespace XCity
             }
             if (city.SegmentAt(cell.x, cell.y) == 0) return;
             int x = cell.x + (int)step.X, z = cell.y + (int)step.Z;
-            if (!geometry.TryGet(x, z, out var span) || geometry.IsJunction(x, z)) return;
+            if (!geometry.TryGet(x, z, out var span) || geometry.IsJunction(x, z) && !geometry.TryGetStreetSurface(x, z, out _)) return;
             var center = new RoadPoint(cell.x + 0.5f, cell.y + 0.5f);
             bool atStart = span.HasPrevious && (span.Previous - center).LengthSquared == 0f;
             if (!atStart && (!span.HasNext || (span.Next - center).LengthSquared != 0f)) return;

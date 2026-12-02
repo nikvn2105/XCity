@@ -47,6 +47,62 @@ namespace XCity.Tests
         }
 
         [Theory]
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        public void FreeStreetIntersectionKeepsItsAuthoredAsphaltAndCurb(bool reverseBranch, bool crossing)
+        {
+            var city = new CitySimulation();
+            var (x, z) = EconomyTests.FindLand(30, 20);
+            var a = new RoadPoint(x + 2.2f, z + 4.7f);
+            var b = new RoadPoint(x + 24.8f, z + 12.1f);
+            var axis = (b - a).Unit;
+            var meet = a + (b - a) * .61f;
+            var far = new RoadPoint(x + 23.2f, z + 17.3f);
+            var end = crossing ? meet - (far - meet) * .65f : meet;
+            Assert.True(city.TryBuildSliderRoad(RoadSegment.FromBend(a, b, RoadType.Street, 0f)));
+            Assert.True(city.TryBuildSliderRoad(RoadSegment.FromBend(reverseBranch ? end : far,
+                reverseBranch ? far : end, RoadType.Street, crossing ? 0f : reverseBranch ? -1f : 1f)));
+            Verify(city);
+            Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out var restored));
+            Verify(restored);
+            Assert.True(city.TryUndoBuild());
+            Assert.False(city.RoadCurves.TryGetStreetSurface((int)meet.X, (int)meet.Z, out _));
+
+            void Verify(CitySimulation sim)
+            {
+                var geometry = sim.RoadCurves;
+                Assert.True(geometry.TryGetStreetSurface((int)meet.X, (int)meet.Z, out _));
+                for (int i = -10; i <= 10; i++)
+                {
+                    RoadPoint p = meet + axis * (i * .113f + .007f);
+                    AssertSurface(p + axis.Right * .31f, StreetLayer.Asphalt);
+                    AssertSurface(p - axis.Right * .31f, StreetLayer.Asphalt);
+                    if (!crossing)
+                    {
+                        AssertSurface(p + axis.Right * .39f, StreetLayer.Curb);
+                        AssertSurface(p + axis.Right * .49f, null);
+                    }
+                }
+
+                void AssertSurface(RoadPoint point, StreetLayer? expected)
+                {
+                    var hits = new System.Collections.Generic.List<StreetLayer>();
+                    for (int tx = (int)point.X - 2; tx <= (int)point.X + 2; tx++)
+                    for (int tz = (int)point.Z - 2; tz <= (int)point.Z + 2; tz++)
+                    {
+                        if (!geometry.TryGetStreetSurface(tx, tz, out var faces)) continue;
+                        foreach (var face in faces)
+                            if ((face.Layer == StreetLayer.Asphalt || face.Layer == StreetLayer.Curb) &&
+                                RoadRibbonClip.Contains(face.Points, point)) hits.Add(face.Layer);
+                    }
+                    if (expected.HasValue) Assert.Equal(expected.Value, Assert.Single(hits));
+                    else Assert.Empty(hits);
+                }
+            }
+        }
+
+        [Theory]
         [InlineData(0.335f, 0.335f)]
         [InlineData(0.445f, 0.5f)]
         [InlineData(-0.445f, -0.5f)]

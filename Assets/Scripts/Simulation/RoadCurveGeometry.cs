@@ -437,7 +437,7 @@ namespace XCity
         }
     }
 
-    internal sealed class RoadCurveGeometry
+    internal sealed partial class RoadCurveGeometry
     {
         private readonly CitySimulation _city;
         private readonly Dictionary<int, RoadCurveCell> _cells = new Dictionary<int, RoadCurveCell>();
@@ -471,6 +471,11 @@ namespace XCity
             {
                 int index = CitySimulation.CellIndex(x, z);
                 if (_cells.TryGetValue(index, out var span) && span.Arc == _arcs[id]) _cells.Remove(index);
+                if (_overlappingStreets.TryGetValue(index, out var extra))
+                {
+                    extra.RemoveAll(entry => entry.Id == id);
+                    if (extra.Count == 0) _overlappingStreets.Remove(index);
+                }
                 if (_memberships[index] == 1) _memberships.Remove(index);
                 else _memberships[index]--;
             }
@@ -512,10 +517,18 @@ namespace XCity
             {
                 var (x, z) = path[i];
                 int index = CitySimulation.CellIndex(x, z);
-                if (_city.SegmentAt(x, z) != id || _cells.ContainsKey(index)) continue;
+                bool owner = _city.SegmentAt(x, z) == id && !_cells.ContainsKey(index);
+                if (!owner && segment.type != RoadType.Street) continue;
                 bool before = i > 0, after = i + 1 < path.Count;
-                _cells[index] = new RoadCurveCell(arc, Center(path[i]), before ? Center(path[i - 1]) : default,
+                var span = new RoadCurveCell(arc, Center(path[i]), before ? Center(path[i - 1]) : default,
                     after ? Center(path[i + 1]) : default, before, after, cuts[i], cuts[i + 1]);
+                if (owner) _cells[index] = span;
+                else
+                {
+                    if (!_overlappingStreets.TryGetValue(index, out var extra))
+                        _overlappingStreets[index] = extra = new List<(int, RoadCurveCell)>();
+                    extra.Add((id, span));
+                }
             }
 
             static RoadPoint Center((int X, int Z) p) => new RoadPoint(p.X + 0.5f, p.Z + 0.5f);
@@ -569,6 +582,8 @@ namespace XCity
                 for (int z = corner.Z - corner.Radius; z <= corner.Z + corner.Radius; z++)
                     _streetCorners.Add(CitySimulation.CellIndex(x, z), corner);
             }
+
+            RebuildStreetSurfaces();
 
             void AddEndpoint(RoadPoint point, int id, RoadPoint direction, bool startsHere)
             {
@@ -836,6 +851,12 @@ namespace XCity
         internal bool FrontageSurfaceOverlaps(RoadsideStation parcel, int x, int z)
         {
             Span<RoadPoint> polygon = stackalloc RoadPoint[4];
+            if (TryGetStreetSurface(x, z, out var faces))
+            {
+                foreach (var face in faces)
+                    if (face.Layer <= StreetLayer.Curb && parcel.OverlapsPolygon(face.Points)) return true;
+                return false;
+            }
             if (IsJunction(x, z)) return parcel.OverlapsCell(x, z);
             if (TryGetWideAvenue(x, z, out var wide))
             {
@@ -847,7 +868,7 @@ namespace XCity
                 return false;
             }
             if (!TryGet(x, z, out var span)) return parcel.OverlapsCell(x, z);
-            bool joinStart = Join(span.Previous, span.HasPrevious), joinEnd = Join(span.Next, span.HasNext);
+            bool joinStart = JoinsGrid(span, span.Previous, span.HasPrevious), joinEnd = JoinsGrid(span, span.Next, span.HasNext);
             float side = RoadCatalog.IsPaired(_city.GetCell(x, z).RoadType) ? .49f : .445f;
             int steps = span.RibbonSteps(joinStart || joinEnd);
             polygon[0] = span.Sample(0f, -side, joinStart, joinEnd, -.5f, -.5f);

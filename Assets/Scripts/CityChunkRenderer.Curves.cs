@@ -36,6 +36,21 @@ namespace XCity
             if (!wide && !curved && !junction) return false;
 
             Color32 asphalt = GetRoadColor(x, z);
+            if (_curves.TryGetStreetSurface(x, z, out var faces))
+            {
+                AddNaturalGround(mesh, surface, x, z, cell, detailed: true);
+                Color32 paving = _infoView ? GetInfoGroundColor(cell, x, z) : Paving;
+                bool solid = (_city.Roads.GetEdit(x, z) & RoadEditRules.MarkingMask) == RoadEditRules.Solid;
+                foreach (var face in faces)
+                {
+                    bool curb = face.Layer == StreetLayer.Curb, paint = face.Layer > StreetLayer.Curb;
+                    if (paint && (_infoView || solid != (face.Layer == StreetLayer.DoubleLine))) continue;
+                    EmitRibbonPolygon(mesh, face.Points, x, z, center,
+                        paint ? PaintY : curb ? CurbY : RoadY, paint ? LanePaint : curb ? paving : asphalt);
+                }
+                if (!_infoView) AddRoadSigns(mesh, center, x, z, _cellSize * .5f, RoadHalfWidth(cell.RoadType));
+                return true;
+            }
             if (junction)
             {
                 if (AddRoundedStreet(mesh, surface, x, z, center, cell, junction: true))
@@ -415,8 +430,8 @@ namespace XCity
         {
             float half = RoadHalfWidthRatio(type);
             float outside = RoadCatalog.IsPaired(type) ? 0.49f : 0.445f;
-            bool joinStart = RibbonJoins(span.Previous, span.HasPrevious);
-            bool joinEnd = RibbonJoins(span.Next, span.HasNext);
+            bool joinStart = _curves.JoinsGrid(span, span.Previous, span.HasPrevious);
+            bool joinEnd = _curves.JoinsGrid(span, span.Next, span.HasNext);
             float length = span.End - span.Start;
             // Make room for the end cap within the length originally placed by the player.
             float inset = RoadCatalog.HasRoundedEnds(type) ? Math.Min(.26f, length * .38f) : 0f;
@@ -494,10 +509,6 @@ namespace XCity
 
             RoadPoint Sample(float t, float side) => span.Sample(t, side, joinStart, joinEnd);
 
-            bool RibbonJoins(RoadPoint neighbor, bool exists) => _curves.Join(neighbor, exists) &&
-                (!_curves.TryGetStreetCorner((int)neighbor.X, (int)neighbor.Z, out var corner) ||
-                    !corner.Contains(span.Arc));
-
             void Cap(float t, float sign)
             {
                 RoadPoint origin = span.Arc.Sample(span.Start + t * length, out RoadPoint tangent);
@@ -570,7 +581,7 @@ namespace XCity
                 AddGroundRibbon(mesh, points, x, z, center, lift, color);
             }
 
-            bool CutsRibbon(int ix, int iz) => _curves.IsJunction(ix, iz) ||
+            bool CutsRibbon(int ix, int iz) => _curves.IsJunction(ix, iz) && !_curves.TryGetStreetSurface(ix, iz, out _) ||
                 span != null && _curves.TryGetStreetCorner(ix, iz, out var corner) && corner.Contains(span.Arc);
         }
 
