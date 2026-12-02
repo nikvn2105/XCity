@@ -36,20 +36,19 @@ namespace XCity
                 Application.Quit(1);
                 yield break;
             }
-            foreach (float pitch in new[] { 76f, 28f })
-            {
-                _camTarget = new Vector3((diamond.Saved.x + .5f) * CellSize, diamond.Height,
-                    (diamond.Saved.z + .5f) * CellSize);
-                _camPitch = pitch;
-                _camYaw = 32f;
-                _camDistance = pitch > 70f ? 120f : 80f;
-                UpdateCameraTransform();
-                RefreshSceneDetail(int.MaxValue);
-                _cityRenderer.RebuildDirtyChunks(int.MaxValue);
-                yield return null;
-                yield return new WaitForEndOfFrame();
-                WriteUiKitPreviewFrame($"diamond-{pitch:0}.png");
-            }
+            // The software renderer can stall when this scene is recaptured after a camera change.
+            bool oblique = HasTerrainArg("-oblique");
+            _camTarget = new Vector3((diamond.Saved.x + .5f) * CellSize, diamond.Height,
+                (diamond.Saved.z + .5f) * CellSize);
+            _camPitch = oblique ? 28f : 76f;
+            _camYaw = 32f;
+            _camDistance = oblique ? 80f : 120f;
+            UpdateCameraTransform();
+            RefreshSceneDetail(int.MaxValue);
+            _cityRenderer.RebuildDirtyChunks(int.MaxValue);
+            yield return null;
+            yield return new WaitForEndOfFrame();
+            WriteUiKitPreviewFrame($"diamond-{_camPitch:0}.png");
             Debug.Log($"XCITY_DIAMOND_DONE elevated={elevated} seed=611068 entries=4");
             Application.Quit();
         }
