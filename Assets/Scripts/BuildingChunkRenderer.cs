@@ -341,7 +341,7 @@ namespace XCity
                     if (cell.Level > 0)
                     {
                         _waitingRendered[x, z] = false;
-                        if (CitySimulation.IsFarm(cell.Model) || cell.Model == BuildingModel.FarmWarehouse)
+                        if (CitySimulation.IsFarm(cell.Model) || CitySimulation.IsFarmFreightBuilding(cell.Model))
                         {
                             AppendFarmBuilding(meshBuilder, x, z, startX, startZ, cell, full);
                             continue;
@@ -555,7 +555,7 @@ namespace XCity
                         AppendFarmField(_farBuilder, x, z, cell, originX, originZ, false);
                         continue;
                     }
-                    if (CitySimulation.IsFarm(cell.Model) || cell.Model == BuildingModel.FarmWarehouse)
+                    if (CitySimulation.IsFarm(cell.Model) || CitySimulation.IsFarmFreightBuilding(cell.Model))
                     {
                         AppendFarmBuilding(_farBuilder, x, z, originX, originZ, cell, false);
                         continue;

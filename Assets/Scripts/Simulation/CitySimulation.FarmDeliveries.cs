@@ -6,21 +6,24 @@ namespace XCity
     [Serializable]
     internal struct SavedFarmStock
     {
-        public int warehouse, stock;
+        public int warehouse, stock, rice;
     }
 
     internal readonly struct FarmWarehouseReport
     {
-        internal readonly int Stock, Received, Delivered;
-        internal readonly bool HasMarketRoute, MarketDemandMet;
+        internal readonly int Stock, Received, Delivered, Rice, SentToMill;
+        internal readonly bool HasMarketRoute, MarketDemandMet, HasMillRoute;
 
-        internal FarmWarehouseReport(int stock, int received, int delivered, bool hasMarketRoute, bool marketDemandMet)
+        internal FarmWarehouseReport(int stock, int received, int delivered, bool hasMarketRoute, bool marketDemandMet, int rice = 0, int sentToMill = 0, bool hasMillRoute = false)
         {
             Stock = stock;
             Received = received;
             Delivered = delivered;
             HasMarketRoute = hasMarketRoute;
             MarketDemandMet = marketDemandMet;
+            Rice = rice;
+            SentToMill = sentToMill;
+            HasMillRoute = hasMillRoute;
         }
     }
 
@@ -56,18 +59,26 @@ namespace XCity
         private const int FarmDeliverySchemaVersion = 38;
         internal const int FarmStockCapacity = 192;
         internal const int FarmMarketDemand = 32;
+        internal const int RiceMillSchemaVersion = LogisticsStagesSchemaVersion + 1;
+        internal const int RiceMillCapacity = 48;
+        internal const int RiceMillRate = 24;
+        internal const int MilledRiceIncome = 2;
+
+        internal static bool IsFarmFreightBuilding(BuildingModel model) =>
+            model is BuildingModel.FarmWarehouse or BuildingModel.RiceMill;
 
         private sealed class FarmWarehouse
         {
             internal readonly List<MarketRoute> Routes = new List<MarketRoute>();
-            internal int Stock, Received, Delivered;
+            internal List<MarketRoute> MillRoutes;
+            internal int Stock, Rice, Received, Delivered, SentToMill;
             internal bool MarketDemandMet;
         }
 
         private sealed class ProduceMarket
         {
             internal readonly int[] Roads = new int[8];
-            internal int RoadCount, Received;
+            internal int RoadCount, Received, RiceReceived;
             internal bool HasWarehouseRoute;
         }
 
@@ -79,6 +90,33 @@ namespace XCity
         }
 
         private SortedDictionary<int, ProduceMarket> _produceMarkets;
+        private SortedDictionary<int, FarmWarehouse> _riceMills;
+        private int _farmDeliveredUnits, _milledRiceDelivered;
+
+        private void TrackRiceMill(int index, CityCell previous, CityCell current)
+        {
+            if (previous.Model == current.Model ||
+                previous.Model != BuildingModel.RiceMill && current.Model != BuildingModel.RiceMill) return;
+            _riceMills ??= new SortedDictionary<int, FarmWarehouse>();
+            if (previous.Model == BuildingModel.RiceMill)
+            {
+                RememberRemovedFarmStock(index, _riceMills[index]);
+                _riceMills.Remove(index);
+            }
+            else _riceMills.Add(index, new FarmWarehouse());
+            _marketRoutesDirty = true;
+            _farmDeliveryEndpointVersion++;
+        }
+
+        private FarmWarehouse FarmFreightStock(int index) =>
+            _farmWarehouses?.GetValueOrDefault(index) ?? _riceMills?.GetValueOrDefault(index);
+
+        private void RememberRemovedFarmStock(int index, FarmWarehouse storage)
+        {
+            if (storage.Stock > 0)
+                (_removedFarmStock ??= new List<SavedFarmStock>()).Add(
+                    new SavedFarmStock { warehouse = index, stock = storage.Stock, rice = storage.Rice });
+        }
         private List<SavedFarmStock> _removedFarmStock;
         private List<FarmShipment> _farmShipments;
         private List<MarketRoute> _usedMarketRoutes;
@@ -104,8 +142,8 @@ namespace XCity
         }
 
         internal bool FarmShipmentEndpointsExist(int warehouse, int market) =>
-            _farmWarehouses != null && _farmWarehouses.ContainsKey(warehouse) &&
-            _produceMarkets != null && _produceMarkets.ContainsKey(market);
+            FarmFreightStock(warehouse) != null &&
+            (_produceMarkets?.ContainsKey(market) == true || _riceMills?.ContainsKey(market) == true);
 
         private bool TryFindFarmPath(int start, int end, List<int> path)
         {
@@ -119,53 +157,73 @@ namespace XCity
 
         private void RefreshMarketRoutes()
         {
-            if (_farmWarehouses == null || _farmWarehouses.Count == 0 ||
+            if (_farmWarehouses == null && _riceMills == null ||
                 !_marketRoutesDirty && _marketRoadVersion == Roads.Version) return;
             _marketRoadVersion = Roads.Version;
             _marketRoutesDirty = false;
-            foreach (var warehouse in _farmWarehouses.Values)
-            {
-                warehouse.Routes.Clear();
-                warehouse.MarketDemandMet = false;
-            }
-            if (_produceMarkets == null || _produceMarkets.Count == 0) return;
-
-            foreach (var pair in _produceMarkets)
-            {
-                pair.Value.RoadCount = CollectFarmRoads(pair.Key, pair.Value.Roads, frontageOnly: true);
-                pair.Value.HasWarehouseRoute = false;
-            }
-            _farmRouteScratch ??= new List<int>();
-            Span<int> starts = stackalloc int[8];
-            foreach (var pair in _farmWarehouses)
-            {
-                int count = CollectFarmRoads(pair.Key, starts, frontageOnly: true);
-                if (count == 0) continue;
-                var routes = pair.Value.Routes;
-                foreach (var market in _produceMarkets)
+            if (_produceMarkets != null)
+                foreach (var pair in _produceMarkets)
                 {
-                    int bestStart = -1, bestDestination = -1, distance = int.MaxValue;
-                    for (int s = 0; s < count; s++)
-                    for (int d = 0; d < market.Value.RoadCount; d++)
-                    {
-                        int start = starts[s], end = market.Value.Roads[d];
-                        if (!TryFindFarmPath(start, end, _farmRouteScratch)) continue;
-                        int length = _farmRouteScratch.Count;
-                        if (length > distance || length == distance &&
-                            (start > bestStart || start == bestStart && end >= bestDestination)) continue;
-                        bestStart = start;
-                        bestDestination = end;
-                        distance = length;
-                    }
-                    if (bestStart >= 0)
-                    {
-                        market.Value.HasWarehouseRoute = true;
-                        routes.Add(new MarketRoute { Market = market.Key, Source = bestStart,
-                            Destination = bestDestination, Distance = distance });
-                    }
+                    pair.Value.RoadCount = CollectFarmRoads(pair.Key, pair.Value.Roads, frontageOnly: true);
+                    pair.Value.HasWarehouseRoute = false;
                 }
-                routes.Sort(CompareMarketRoutes);
+
+            _farmRouteScratch ??= new List<int>();
+            Span<int> starts = stackalloc int[8], millRoads = stackalloc int[8];
+            if (_farmWarehouses != null)
+                foreach (var pair in _farmWarehouses)
+                {
+                    int count = CollectFarmRoads(pair.Key, starts, frontageOnly: true);
+                    SetFarmMarketRoutes(pair.Value, starts[..count]);
+                    pair.Value.MillRoutes?.Clear();
+                    if (_riceMills == null) continue;
+                    foreach (int mill in _riceMills.Keys)
+                    {
+                        int roadCount = CollectFarmRoads(mill, millRoads, frontageOnly: true);
+                        var route = FindFarmDeliveryRoute(mill, starts[..count], millRoads[..roadCount]);
+                        if (route != null) (pair.Value.MillRoutes ??= new List<MarketRoute>()).Add(route);
+                    }
+                    pair.Value.MillRoutes?.Sort(CompareMarketRoutes);
+                }
+            if (_riceMills != null)
+                foreach (var pair in _riceMills)
+                {
+                    int count = CollectFarmRoads(pair.Key, starts, frontageOnly: true);
+                    SetFarmMarketRoutes(pair.Value, starts[..count]);
+                }
+        }
+
+        private void SetFarmMarketRoutes(FarmWarehouse source, ReadOnlySpan<int> starts)
+        {
+            source.Routes.Clear();
+            source.MarketDemandMet = false;
+            if (_produceMarkets == null) return;
+            foreach (var market in _produceMarkets)
+            {
+                var route = FindFarmDeliveryRoute(market.Key, starts, market.Value.Roads.AsSpan(0, market.Value.RoadCount));
+                if (route == null) continue;
+                market.Value.HasWarehouseRoute = true;
+                source.Routes.Add(route);
             }
+            source.Routes.Sort(CompareMarketRoutes);
+        }
+
+        private MarketRoute FindFarmDeliveryRoute(int target, ReadOnlySpan<int> starts, ReadOnlySpan<int> destinations)
+        {
+            int bestStart = -1, bestDestination = -1, distance = int.MaxValue;
+            foreach (int start in starts)
+            foreach (int end in destinations)
+            {
+                if (!TryFindFarmPath(start, end, _farmRouteScratch)) continue;
+                int length = _farmRouteScratch.Count;
+                if (length > distance || length == distance &&
+                    (start > bestStart || start == bestStart && end >= bestDestination)) continue;
+                bestStart = start;
+                bestDestination = end;
+                distance = length;
+            }
+            return bestStart < 0 ? null :
+                new MarketRoute { Market = target, Source = bestStart, Destination = bestDestination, Distance = distance };
         }
 
         private static int CompareMarketRoutes(MarketRoute a, MarketRoute b) =>
@@ -174,19 +232,19 @@ namespace XCity
         private int ShipFarmProduce()
         {
             _farmShipments?.Clear();
+            _farmDeliveredUnits = _milledRiceDelivered = 0;
             _farmDispatchRoadVersion = Roads.Version;
             _farmDispatchEndpointVersion = _farmDeliveryEndpointVersion;
             if (_produceMarkets != null)
-                foreach (var market in _produceMarkets.Values) market.Received = 0;
-            if (_farmWarehouses == null) return 0;
-            if (_farmWarehouses.Count == 0)
+                foreach (var market in _produceMarkets.Values) market.Received = market.RiceReceived = 0;
+            if (_farmWarehouses?.Count is null or 0 && _farms != null)
+                foreach (var farm in _farms.Values)
+                {
+                    farm.Accepted = 0;
+                    farm.IntakeIssue = FarmDeliveryIssue.None;
+                }
+            if (_farmWarehouses?.Count is null or 0 && _riceMills?.Count is null or 0)
             {
-                if (_farms != null)
-                    foreach (var farm in _farms.Values)
-                    {
-                        farm.Accepted = 0;
-                        farm.IntakeIssue = FarmDeliveryIssue.None;
-                    }
                 _usedMarketRoutes?.Clear();
                 return 0;
             }
@@ -195,17 +253,28 @@ namespace XCity
             RefreshFarmRoutes();
             RefreshMarketRoutes();
             FarmShipmentRoadVersion = Roads.Version;
-            foreach (var warehouse in _farmWarehouses.Values)
-                warehouse.Received = warehouse.Delivered = 0;
+            if (_farmWarehouses != null)
+                foreach (var warehouse in _farmWarehouses.Values)
+                    warehouse.Received = warehouse.Delivered = warehouse.SentToMill = 0;
+            if (_riceMills != null)
+                foreach (var mill in _riceMills.Values) mill.Received = mill.Delivered = 0;
             // Intake is limited by stock at the start of this tick. Deliveries later in
             // the tick free space for the next harvest, and may include today's intake.
-            if (_farms != null)
+            if (_farmWarehouses?.Count > 0 && _farms != null)
                 foreach (var pair in _farms)
                     ReceiveHarvest(pair.Key, pair.Value);
 
-            int delivered = 0;
-            foreach (var pair in _farmWarehouses)
-                delivered += DispatchHarvest(pair.Key, pair.Value);
+            // Ship existing milled stock first. Newly milled rice becomes available next turn.
+            if (_riceMills != null)
+                foreach (var pair in _riceMills)
+                    if (_powered[pair.Key]) _milledRiceDelivered += DispatchHarvest(pair.Key, pair.Value, milled: true);
+            _farmDeliveredUnits = _milledRiceDelivered;
+            if (_farmWarehouses != null)
+                foreach (var pair in _farmWarehouses)
+                {
+                    SendRiceToMills(pair.Key, pair.Value);
+                    _farmDeliveredUnits += DispatchHarvest(pair.Key, pair.Value);
+                }
 
             if (_usedMarketRoutes != null)
                 for (int i = _usedMarketRoutes.Count - 1; i >= 0; i--)
@@ -215,7 +284,8 @@ namespace XCity
                     route.Path = null;
                     _usedMarketRoutes.RemoveAt(i);
                 }
-            return delivered * FarmUnitIncome;
+            return (_farmDeliveredUnits - _milledRiceDelivered) * FarmUnitIncome +
+                _milledRiceDelivered * MilledRiceIncome;
         }
 
         private void ReceiveHarvest(int owner, Farm farm)
@@ -232,6 +302,7 @@ namespace XCity
                 int intake = FarmWarehouseCapacity - warehouse.Received;
                 int amount = Math.Min(report.Produced - farm.Accepted, Math.Min(room, intake));
                 warehouse.Stock += amount;
+                if (_cells[owner / GridSize, owner % GridSize].Model == BuildingModel.RiceFarm) warehouse.Rice += amount;
                 warehouse.Received += amount;
                 farm.Accepted += amount;
                 if (farm.Accepted == report.Produced) return;
@@ -240,7 +311,35 @@ namespace XCity
             farm.IntakeIssue = intakeLimited ? FarmDeliveryIssue.IntakeLimit : FarmDeliveryIssue.WarehouseFull;
         }
 
-        private int DispatchHarvest(int index, FarmWarehouse warehouse)
+        private void SendRiceToMills(int index, FarmWarehouse warehouse)
+        {
+            if (warehouse.MillRoutes == null) return;
+            foreach (var route in warehouse.MillRoutes)
+            {
+                if (warehouse.Rice == 0) break;
+                var mill = _riceMills[route.Market];
+                if (!MillCanSupplyMarket(route.Market, mill)) continue;
+                int amount = Math.Min(warehouse.Rice, Math.Min(RiceMillRate - mill.Received, RiceMillCapacity - mill.Stock));
+                if (amount == 0 || !RecordFarmShipment(index, route, amount)) continue;
+                warehouse.Rice -= amount;
+                warehouse.Stock -= amount;
+                warehouse.SentToMill += amount;
+                mill.Stock += amount;
+                mill.Received += amount;
+            }
+        }
+
+        private bool MillCanSupplyMarket(int index, FarmWarehouse mill) => _powered[index] && mill.Routes.Count > 0;
+
+        private bool HasMillRoute(FarmWarehouse warehouse)
+        {
+            if (warehouse.MillRoutes != null)
+                foreach (var route in warehouse.MillRoutes)
+                    if (MillCanSupplyMarket(route.Market, _riceMills[route.Market])) return true;
+            return false;
+        }
+
+        private int DispatchHarvest(int index, FarmWarehouse warehouse, bool milled = false)
         {
             foreach (MarketRoute route in warehouse.Routes)
             {
@@ -249,31 +348,56 @@ namespace XCity
                 int amount = Math.Min(warehouse.Stock, FarmMarketDemand - market.Received);
                 if (amount == 0) continue;
 
-                if (route.Path == null)
-                {
-                    _farmRouteScratch ??= new List<int>();
-                    if (!TryFindFarmPath(route.Source, route.Destination, _farmRouteScratch)) continue;
-                    route.Path = new List<int>(_farmRouteScratch);
-                    (_usedMarketRoutes ??= new List<MarketRoute>()).Add(route);
-                }
+                if (!RecordFarmShipment(index, route, amount)) continue;
+                warehouse.Rice -= Math.Max(0, amount - (warehouse.Stock - warehouse.Rice));
                 warehouse.Stock -= amount;
                 warehouse.Delivered += amount;
                 market.Received += amount;
-                route.LastDelivery = TickCount;
-                (_farmShipments ??= new List<FarmShipment>()).Add(
-                    new FarmShipment(index, route.Market, route.Source, amount, route.Path));
+                if (milled) market.RiceReceived += amount;
             }
             warehouse.MarketDemandMet = warehouse.Stock > 0 && warehouse.Routes.Count > 0;
             return warehouse.Delivered;
         }
 
+        private bool RecordFarmShipment(int index, MarketRoute route, int amount)
+        {
+            if (route.Path == null)
+            {
+                if (!TryFindFarmPath(route.Source, route.Destination, _farmRouteScratch)) return false;
+                route.Path = new List<int>(_farmRouteScratch);
+                (_usedMarketRoutes ??= new List<MarketRoute>()).Add(route);
+            }
+            route.LastDelivery = TickCount;
+            (_farmShipments ??= new List<FarmShipment>()).Add(
+                new FarmShipment(index, route.Market, route.Source, amount, route.Path));
+            return true;
+        }
+
+        internal (int RawStock, int MilledStock, int Received, int Demand, bool HasDispatch) FarmSupplyTotals()
+        {
+            int raw = 0, milled = 0, received = 0;
+            if (_farmWarehouses != null)
+                foreach (var stock in _farmWarehouses.Values) raw += stock.Stock;
+            if (_riceMills != null)
+                foreach (var stock in _riceMills.Values) milled += stock.Stock;
+            if (_produceMarkets != null)
+                foreach (var market in _produceMarkets.Values) received += market.Received;
+            bool current = _farmDispatchRoadVersion == Roads.Version &&
+                _farmDispatchEndpointVersion == _farmDeliveryEndpointVersion;
+            return (raw, milled, received, (_produceMarkets?.Count ?? 0) * FarmMarketDemand, current);
+        }
+
+        internal int ProduceMarketRiceReceived(int index) =>
+            _produceMarkets?.GetValueOrDefault(index)?.RiceReceived ?? 0;
+
         internal FarmWarehouseReport GetFarmWarehouseReport(int index)
         {
-            if (_farmWarehouses == null || !_farmWarehouses.TryGetValue(index, out var warehouse)) return default;
+            var warehouse = FarmFreightStock(index);
+            if (warehouse == null) return default;
             RefreshPower();
             RefreshMarketRoutes();
             return new FarmWarehouseReport(warehouse.Stock, warehouse.Received, warehouse.Delivered,
-                warehouse.Routes.Count > 0, warehouse.MarketDemandMet);
+                warehouse.Routes.Count > 0, warehouse.MarketDemandMet, warehouse.Rice, warehouse.SentToMill, HasMillRoute(warehouse));
         }
 
         internal int ProduceMarketReceived(int index) =>
@@ -291,31 +415,49 @@ namespace XCity
             _removedFarmStock = null;
             if (removed == null) return;
             foreach (var entry in removed)
-                _farmWarehouses[entry.warehouse].Stock = entry.stock;
+            {
+                var storage = FarmFreightStock(entry.warehouse);
+                storage.Stock = entry.stock;
+                storage.Rice = entry.rice;
+            }
         }
 
         private void SaveFarmStock(CitySnapshot snapshot)
         {
-            if (_farmWarehouses == null) return;
             List<SavedFarmStock> stock = null;
-            foreach (var pair in _farmWarehouses)
-                if (pair.Value.Stock > 0)
-                    (stock ??= new List<SavedFarmStock>()).Add(new SavedFarmStock { warehouse = pair.Key, stock = pair.Value.Stock });
-            snapshot.farmStock = stock?.ToArray();
+            Add(_farmWarehouses);
+            Add(_riceMills);
+            if (stock == null) return;
+            stock.Sort((a, b) => a.warehouse.CompareTo(b.warehouse));
+            snapshot.farmStock = stock.ToArray();
+
+            void Add(SortedDictionary<int, FarmWarehouse> sources)
+            {
+                if (sources == null) return;
+                foreach (var pair in sources)
+                    if (pair.Value.Stock > 0)
+                        (stock ??= new List<SavedFarmStock>()).Add(
+                            new SavedFarmStock { warehouse = pair.Key, stock = pair.Value.Stock, rice = pair.Value.Rice });
+            }
         }
 
         private bool RestoreFarmStock(CitySnapshot snapshot)
         {
             if (snapshot.farmStock == null || snapshot.farmStock.Length == 0) return true;
-            if (snapshot.schemaVersion < FarmDeliverySchemaVersion || _farmWarehouses == null ||
-                snapshot.farmStock.Length > _farmWarehouses.Count) return false;
+            if (snapshot.schemaVersion < FarmDeliverySchemaVersion ||
+                snapshot.farmStock.Length > (_farmWarehouses?.Count ?? 0) + (_riceMills?.Count ?? 0)) return false;
             int previous = -1;
             foreach (var entry in snapshot.farmStock)
             {
-                if (entry.warehouse <= previous || entry.stock <= 0 || entry.stock > FarmStockCapacity ||
-                    !_farmWarehouses.TryGetValue(entry.warehouse, out var warehouse)) return false;
+                var storage = FarmFreightStock(entry.warehouse);
+                bool mill = _riceMills?.ContainsKey(entry.warehouse) == true;
+                bool old = snapshot.schemaVersion < RiceMillSchemaVersion;
+                if (entry.warehouse <= previous || storage == null || entry.stock <= 0 ||
+                    entry.stock > (mill ? RiceMillCapacity : FarmStockCapacity) || entry.rice < 0 ||
+                    entry.rice > entry.stock || (mill || old) && entry.rice != 0) return false;
                 previous = entry.warehouse;
-                warehouse.Stock = entry.stock;
+                storage.Stock = entry.stock;
+                storage.Rice = entry.rice;
             }
             return true;
         }

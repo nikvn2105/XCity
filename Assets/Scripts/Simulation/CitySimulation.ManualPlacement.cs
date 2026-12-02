@@ -33,7 +33,7 @@ namespace XCity
                         : model == BuildingModel.LargeWaterPump
                             ? QuoteLargeWaterPump(x, z, size, out candidate, cost, turn) is LotIssue.None or LotIssue.Funds
                             : CheckLotGround(candidate, true) == LotIssue.None &&
-                                FirstLotRoad(candidate, BuildingFronts[turn], vehicleRoad: model == BuildingModel.FarmWarehouse) >= 0;
+                                FirstLotRoad(candidate, BuildingFronts[turn], vehicleRoad: IsFarmFreightBuilding(model)) >= 0;
                     if (!valid) continue;
                     facings |= 1 << turn;
                     if (turn == desiredTurns) lot = candidate;

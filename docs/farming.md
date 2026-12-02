@@ -22,7 +22,7 @@ Các con số trên là đơn vị thu hoạch mỗi ô mỗi lượt. Trại t�
 
 Tuyến dùng đường xe chạy ngắn nhất theo số ô và tôn trọng hướng một chiều, cấm rẽ và phố đi bộ. Khi tháo đường, hàng chưa giao vẫn nằm trong kho. Lượt tiếp theo tìm tuyến mới nếu có đường nối. Phá chợ xóa nhu cầu của chợ ở lượt sau. Phá kho làm mất tồn kho của kho đó. Hoàn tác việc phá kho khôi phục lượng tồn chưa giao lúc phá. Tiền đã ghi nhận cho các lượt trước được giữ.
 
-Tồn kho được lưu thưa theo ô chính trong schema 38. Save cũ tải với kho trống. Mỗi lượt ghi tồn kho và thu nhập khi giao hoàn tất. Xe trên màn hình là chuyến đại diện chạy theo tuyến từ lượt đã công bố. Số xe hiện tối đa theo mức đồ họa là 2, 3, 5 hoặc 8. Camera, tốc độ khung hình và việc xe có được vẽ không tham gia tính tồn kho hay doanh thu.
+Tồn kho được lưu thưa theo ô chính trong schema 38. Save trước schema 38 tải với kho trống. Mỗi lượt ghi tồn kho và thu nhập khi giao hoàn tất. Xe trên màn hình là chuyến đại diện chạy theo tuyến từ lượt đã công bố. Số xe hiện tối đa theo mức đồ họa là 2, 3, 5 hoặc 8. Camera, tốc độ khung hình và việc xe có được vẽ không tham gia tính tồn kho hay doanh thu.
 
 ## Đọc bảng thông tin
 
@@ -43,3 +43,12 @@ Dùng công cụ di chuyển để chạm vào kho nông sản, chợ khu phố 
 Viền vàng đánh dấu kho, viền xanh đánh dấu chợ và mũi tên chỉ chiều xe giao hàng. Kéo hoặc chụm hai ngón trên phần bản đồ bên ngoài bảng để di chuyển hay thu phóng. Bấm **Về bảng công trình** hoặc nút đóng để quay lại.
 
 Có thể giữ bảng mở khi đổi công cụ để sửa đường. Bảng báo **Đang cập nhật tuyến** và ẩn đường cũ khi mạng đường hoặc điểm giao thay đổi. Sau lượt điều phối mới, bảng hiện các chuyến đã giao hoặc tình trạng đã xác định, như **Kho hết hàng**, **Chợ đã đủ hàng** hay **Chưa có đường tới chợ**. Khi chỉ biết chợ chưa nhận được hàng, bảng báo **Chưa có nông sản giao trong lượt**. Sau khi tải thành phố, bảng chờ lượt điều phối đầu tiên để hiện kết quả.
+
+## Xưởng xay lúa
+
+Mở **Khu xây dựng → Nông nghiệp → Xưởng xay lúa**. Xưởng chiếm 2×2 ô, cần mặt tiền có đường xe tải và điện. Giá xây $1.200 và phí duy trì $18 mỗi lượt. Mỗi xưởng có thể xay tối đa 24 đơn vị lúa thành 24 đơn vị gạo mỗi lượt và giữ tối đa 48 đơn vị gạo.
+
+- Kho ưu tiên gửi lúa tới xưởng gần nhất còn công suất và sức chứa, có điện và có đường tới ít nhất một chợ. Khi bằng quãng đường, chọn theo chỉ số ô. Phần còn lại có thể bán trực tiếp như trước, gồm cả rau, lúa và tồn kho chưa phân loại từ save cũ.
+- Xưởng giao gạo có sẵn từ đầu lượt tới chợ gần nhất còn nhu cầu. Gạo mới xay được giao từ lượt sau. Gạo và hàng từ kho dùng chung hạn mức 32 đơn vị mỗi chợ mỗi lượt. Mỗi đơn vị gạo chợ nhận đem về $2, hàng bán trực tiếp đem về $1.
+- Nếu mất đường tới chợ hoặc mất điện, xưởng giữ số gạo đã xay. Phá xưởng làm mất số đó, còn hoàn tác phục hồi phần tồn tại thời điểm phá. Save mới lưu thưa gạo trong xưởng và phần lúa còn trong từng kho. Save cũ giữ nguyên tổng tồn của kho, với tồn cũ được bán trực tiếp.
+- Bảng xưởng hiện gạo đang tồn, lượng xay và lượng giao. Bảng chợ ghi riêng số gạo trong tổng hàng nhận. Trong **Xem tuyến giao hàng**, chọn kho để xem đoạn từ kho tới xưởng và chọn xưởng hoặc chợ để xem đoạn từ xưởng tới chợ.

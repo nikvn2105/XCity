@@ -1798,7 +1798,9 @@ namespace XCity
         {
             if (_previewOutput != null || !_simulationTimer.Advance(Time.deltaTime, _simSpeed, trafficReady)) return;
             int previousNet = _city.LastNetIncome;
+            long previousTick = _city.TickCount;
             _city.Tick();
+            if (_city.TickCount != previousTick) _emergencies?.PresentScheduledFire();
             if (previousNet < 0 && _city.LastNetIncome > 0) _audio?.PlayMoney();
             _cityDirty = true;
             RefreshHUD();
@@ -1891,7 +1893,7 @@ namespace XCity
             _cityRenderer.UpdateFades(fadeDt, fadeDuration);
             _buildingRenderer.UpdateFades(fadeDt, fadeDuration);
 
-            _emergencies?.Update(simDt, allowFireStart: visible);
+            _emergencies?.Update(simDt);
             _helicopters.Update(simDt);
             if (!visible)
             {
@@ -2081,8 +2083,10 @@ namespace XCity
             }
             else if (cell.Model == BuildingModel.FarmWarehouse)
                 label += " · " + UiText.FarmWarehouseUsage(_city.GetFarmWarehouseReport(anchor));
+            else if (cell.Model == BuildingModel.RiceMill)
+                label += " · " + UiText.RiceMillUsage(_city.GetFarmWarehouseReport(anchor), _city.HasPowerSupply(point.x, point.y));
             else if (CitySimulation.IsProduceMarket(cell))
-                label += " · " + UiText.ProduceMarketUsage(_city.ProduceMarketReceived(anchor));
+                label += " · " + UiText.ProduceMarketUsage(_city.ProduceMarketReceived(anchor), _city.ProduceMarketRiceReceived(anchor));
             if (cell.Model == BuildingModel.CargoPort)
                 label += " · " + UiText.PortCargo(_city.GetHarborTrade(anchor)) + " · " +
                     (_city.PortAcceptsSuperShip(anchor) ? UiText.SuperBerth : UiText.StandardBerth) +
@@ -2138,8 +2142,12 @@ namespace XCity
                 label += " · " + UiText.SchoolDimensions(new BuildingFootprint(cell.LotWidth, cell.LotDepth));
             if (type == CellType.School)
             {
-                label += " · " + UiText.SchoolAttendance(_city.GetSchoolStudents(point.x, point.y), CitySimulation.SchoolSeats(cell)) +
+                int enrolled = _city.GetSchoolStudents(point.x, point.y);
+                int seats = CitySimulation.SchoolSeats(cell);
+                label += " · " + UiText.SchoolAttendance(enrolled, seats) +
                     " · " + UiText.SchoolUpkeep(_city.BuildingServiceUpkeep(cell));
+                label += " · " + (_city.HasPowerSupply(point.x, point.y)
+                    ? UiText.SchoolSeatsAvailable(Mathf.Max(0, seats - enrolled)) : UiText.SchoolSeatsNoPower);
                 int unplaced = _city.GetSchoolUnplacedStudents(point.x, point.y);
                 if (unplaced > 0) label += " · " + UiText.SchoolUnplaced(unplaced);
                 if (cell.HasSchoolWing) label += " · " + UiText.SchoolWingBuilt;

@@ -9,12 +9,13 @@ namespace XCity
         private Button _logisticsTab, _logisticsPin, _logisticsFocus;
         private Text _logisticsFocusLabel;
         private RectTransform _logisticsPage;
-        private Text _logisticsPeriod;
+        private Text _logisticsPeriod, _logisticsFarmSupply;
         private readonly Text[] _logisticsValues = new Text[UiText.LogisticsMetrics.Length];
         private readonly Text[] _logisticsChanges = new Text[UiText.LogisticsMetrics.Length];
         private LogisticsReport _logisticsBaseline;
         private CitySimulation _logisticsShownCity;
         private long _logisticsShownTick = -1;
+        private int _logisticsShownRoadVersion, _logisticsShownEndpointVersion;
 
         private void OpenLogisticsReport()
         {
@@ -74,6 +75,7 @@ namespace XCity
             scroll.content = CreateInspectorContent(viewport, "LogisticsRows");
             var content = scroll.content;
             _logisticsFocus = AddInspectorButton(content, "LogisticsFocus", FocusLogisticsIssue, out _logisticsFocusLabel);
+            _logisticsFarmSupply = AddInspectorText(content);
             AddLogisticsRow(content, "", UiText.LogisticsCurrent, UiText.LogisticsChange);
             for (int i = 0; i < _logisticsValues.Length; i++)
                 (_logisticsValues[i], _logisticsChanges[i]) = AddLogisticsRow(content, UiText.LogisticsMetrics[i], "", "");
@@ -112,15 +114,22 @@ namespace XCity
 
         private void RefreshLogisticsTab()
         {
-            if (_logisticsShownCity == _city && _logisticsShownTick == _city.TickCount) return;
+            if (_logisticsShownCity == _city && _logisticsShownTick == _city.TickCount &&
+                _logisticsShownRoadVersion == _city.Roads.Version &&
+                _logisticsShownEndpointVersion == _city.FarmDeliveryEndpointVersion) return;
             if (_logisticsShownCity != _city) _logisticsBaseline = default;
             _logisticsShownCity = _city;
             _logisticsShownTick = _city.TickCount;
+            _logisticsShownRoadVersion = _city.Roads.Version;
+            _logisticsShownEndpointVersion = _city.FarmDeliveryEndpointVersion;
 
             _logisticsFocus.interactable = _city.TryFindLogisticsIssue(out int hub, out var issue);
             _logisticsFocusLabel.text = _logisticsFocus.interactable
                 ? UiText.LogisticsFocusIssue(issue, hub / GridSize, hub % GridSize) : UiText.LogisticsNoIssue;
             LogisticsReport report = _city.RecentLogistics;
+            var farmSupply = _city.FarmSupplyTotals();
+            _logisticsFarmSupply.text = UiText.LogisticsFarmSupply(farmSupply.RawStock, farmSupply.MilledStock,
+                farmSupply.Received, farmSupply.Demand, farmSupply.HasDispatch);
             _logisticsPin.interactable = report.Ticks > 0;
             _logisticsPeriod.text = report.Ticks == 0 ? UiText.LogisticsWaiting : UiText.LogisticsTime(report.Ticks, _logisticsBaseline.Ticks);
             Span<long> current = stackalloc long[_logisticsValues.Length], baseline = stackalloc long[_logisticsValues.Length];
@@ -128,7 +137,7 @@ namespace XCity
             CopyLogisticsTotals(_logisticsBaseline.Totals, baseline);
             for (int i = 0; i < _logisticsValues.Length; i++)
             {
-                bool currency = i >= 6;
+                bool currency = i >= _logisticsValues.Length - 3;
                 string prefix = currency ? "$" : "";
                 decimal average = report.Ticks == 0 ? 0 : (decimal)current[i] / report.Ticks;
                 _logisticsValues[i].text = report.Ticks == 0 ? "—" : prefix + average.ToString("N2");
@@ -143,15 +152,20 @@ namespace XCity
 
         private static void CopyLogisticsTotals(LogisticsTotals totals, Span<long> values)
         {
-            values[0] = totals.roadDeliveries;
-            values[1] = totals.railDeliveries;
-            values[2] = totals.farmUnits;
-            values[3] = totals.truckLegs;
-            values[4] = totals.roadTileTrips;
-            values[5] = totals.exports;
-            values[6] = totals.exportIncome;
-            values[7] = totals.freightRailCost;
-            values[8] = totals.cargoPortCost;
+            values[0] = totals.roadAllocated;
+            values[1] = totals.railAllocated;
+            values[2] = totals.railWaiting;
+            values[3] = totals.railMoving;
+            values[4] = totals.railReceived;
+            values[5] = totals.portRoadHandoffs;
+            values[6] = totals.farmUnits;
+            values[7] = totals.milledRiceUnits;
+            values[8] = totals.truckLegs;
+            values[9] = totals.roadTileTrips;
+            values[10] = totals.exports;
+            values[11] = totals.exportIncome;
+            values[12] = totals.freightRailCost;
+            values[13] = totals.cargoPortCost;
         }
     }
 }

@@ -689,7 +689,25 @@ namespace XCity
                     string dName = _city.GetDistrict(districtId).name ?? UiText.DistrictUnassigned;
                     body.Append(FactLine(UiText.DistrictFact(dName.Replace('<', '‹').Replace('>', '›')))).Append('\n');
                 }
-                string plainSummary = body.ToString().TrimEnd('\n');
+                if (water && inspecting && cell.HasValue)
+                {
+                    var local = _city.UtilityNetworkAt(cell.Value.x, cell.Value.y);
+                    body.Append('
+').Append(UiText.UtilityLocalNetwork).Append('
+');
+                    if (local.Connected)
+                    {
+                        body.Append(UiText.UtilityNetworkSummary(local.Power - local.PowerSpare, local.Power,
+                            local.Water - local.WaterSpare, local.Water, local.Sewage - local.SewageSpare, local.Sewage)).Append('
+');
+                        if (local.PollutedSource) body.Append(UiText.UtilityDiagnosis(UtilityIssue.PollutedWater)).Append('
+');
+                    }
+                    else body.Append(UiText.UtilityLocalDisconnected).Append('
+');
+                }
+                string plainSummary = body.ToString().TrimEnd('
+');
                 _infoBody.text = plainSummary.Length > 0 ? plainSummary : title;
 
                 // Rebuild modular visual widgets only when state signature changes.
@@ -717,6 +735,25 @@ namespace XCity
 
             if (inspecting)
             {
+                if (overlayMode == CityOverlayMode.Water)
+                {
+                    var local = _city.UtilityNetworkAt(ax, az);
+                    CreateUiSectionHeader(_infoDynamicSection, UiText.UtilityLocalNetwork);
+                    if (local.Connected)
+                    {
+                        int pUsed = local.Power - local.PowerSpare;
+                        int wUsed = local.Water - local.WaterSpare;
+                        int sUsed = local.Sewage - local.SewageSpare;
+                        CreateUiMetricBar(_infoDynamicSection, UiText.InspectorChipPower, $"{pUsed:N0}/{local.Power:N0} ô",
+                            local.Power > 0 ? (float)pUsed / local.Power : 0f, UiTheme.Utilities);
+                        CreateUiMetricBar(_infoDynamicSection, UiText.InspectorChipWater, $"{wUsed:N0}/{local.Water:N0} ô",
+                            local.Water > 0 ? (float)wUsed / local.Water : 0f, UiTheme.Sky);
+                        CreateUiMetricBar(_infoDynamicSection, UiText.InspectorChipSewage, $"{sUsed:N0}/{local.Sewage:N0} ô",
+                            local.Sewage > 0 ? (float)sUsed / local.Sewage : 0f, UiTheme.MapTeal);
+                        if (local.PollutedSource) AddRichFactLine(_infoDynamicSection, UiText.UtilityDiagnosis(UtilityIssue.PollutedWater));
+                    }
+                    else AddRichFactLine(_infoDynamicSection, UiText.UtilityLocalDisconnected);
+                }
                 if (inspected.Type == CellType.Residential)
                     BuildResidentialModularView(ax, az, inspected, diagnosis, growth);
                 else if (inspected.Type is CellType.Commercial or CellType.Industrial)

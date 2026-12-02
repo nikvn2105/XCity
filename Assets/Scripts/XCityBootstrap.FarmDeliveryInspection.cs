@@ -116,7 +116,8 @@ namespace XCity
             _farmDeliveryStatus.gameObject.SetActive(_farmDeliveryStatus.text.Length > 0);
             _farmDeliveryDirection.gameObject.SetActive(selected.HasValue);
             if (selected.HasValue)
-                _farmDeliveryDirection.text = selected.Value.Directions.Count == 0 ? UiText.FarmDeliverySameRoad : UiText.FarmDeliveryDirection;
+                _farmDeliveryDirection.text = selected.Value.Directions.Count == 0 ? UiText.FarmDeliverySameRoad :
+                    UiText.FarmDeliveryDirection(FarmDeliveryStopName(selected.Value.Warehouse), FarmDeliveryStopName(selected.Value.Market));
 
             while (_farmDeliveryButtons.Count < rows.Count)
             {

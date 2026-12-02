@@ -144,7 +144,7 @@ namespace XCity
                     builder.AddFlatQuad(-halfWidth, quay, halfWidth, quay + 4f,
                         BridgeProfile.WaterSurface - .05f, new Color32(55, 120, 143, 255));
                 }
-                else if (CitySimulation.IsFarm(cell.Model) || cell.Model == BuildingModel.FarmWarehouse)
+                else if (CitySimulation.IsFarm(cell.Model) || CitySimulation.IsFarmFreightBuilding(cell.Model))
                     BuildingMeshFactory.BuildFarmBuilding(builder, cell.Model, Vector3.zero, 0, detail: true);
                 else
                 {

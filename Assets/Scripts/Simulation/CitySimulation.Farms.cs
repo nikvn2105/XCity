@@ -97,9 +97,7 @@ namespace XCity
                 _farmWarehouses ??= new SortedDictionary<int, FarmWarehouse>();
                 if (previous.Model == BuildingModel.FarmWarehouse)
                 {
-                    int stock = _farmWarehouses[index].Stock;
-                    if (stock > 0)
-                        (_removedFarmStock ??= new List<SavedFarmStock>()).Add(new SavedFarmStock { warehouse = index, stock = stock });
+                    RememberRemovedFarmStock(index, _farmWarehouses[index]);
                     _farmWarehouses.Remove(index);
                 }
                 if (current.Model == BuildingModel.FarmWarehouse) _farmWarehouses.Add(index, new FarmWarehouse());
@@ -107,6 +105,7 @@ namespace XCity
                 _farmDeliveryEndpointVersion++;
                 _farmRoutesDirty = true;
             }
+            TrackRiceMill(index, previous, current);
             TrackProduceMarket(index, previous, current);
             if (previous.Type == CellType.FarmField && _farms != null && _farms.TryGetValue(previous.LotAnchor, out Farm former))
             {

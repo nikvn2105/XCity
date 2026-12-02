@@ -212,6 +212,43 @@ namespace XCity
             return new UtilityReport(kind, issue, UtilityCatalog.Output(cell), used, capacity, UtilityCatalog.Upkeep(cell, baseUpkeep));
         }
 
+        internal (bool Connected, int Power, int PowerSpare, int Water, int WaterSpare,
+            int Sewage, int SewageSpare, bool PollutedSource) UtilityNetworkAt(int x, int z)
+        {
+            if (!IsInBounds(x, z)) return default;
+            RefreshPower();
+            int anchor = BuildingAnchorIndex(x, z);
+            int network = _roadComponent[anchor];
+            if (network == 0) network = _cellComponent[anchor];
+            if (network == 0) network = AdjacentComponent(anchor);
+            if (network == 0) return default;
+
+            int power = 0, water = 0, sewage = 0;
+            bool polluted = false;
+            foreach (int index in _utilitySources)
+            {
+                int sx = index / GridSize, sz = index % GridSize;
+                CityCell source = _cells[sx, sz];
+                var kind = UtilityCatalog.Kind(source);
+                if (kind == UtilityKind.Power)
+                {
+                    if (AdjacentComponent(index) == network) power += UtilityCatalog.Capacity(source);
+                    continue;
+                }
+                if (!_powered[index] || _cellComponent[index] != network) continue;
+                if (kind == UtilityKind.Sewage) sewage += UtilityCatalog.Capacity(source);
+                else if (kind == UtilityKind.Water)
+                {
+                    if (source.Model == BuildingModel.LargeWaterPump &&
+                        !TryUtilityIntake(GetBuildingLot(sx, sz), out _)) continue;
+                    if (PumpDrawsPollutedWater(index)) polluted = true;
+                    else water += UtilityCatalog.Capacity(source);
+                }
+            }
+            return (true, power, _powerCapacity[network], water, _waterCapacity[network],
+                sewage, _sewageCapacity[network], polluted);
+        }
+
         internal (int Used, int Capacity) PowerNetworkTotals()
         {
             RefreshPower();
