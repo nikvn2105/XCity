@@ -178,8 +178,10 @@ namespace XCity
                         {
                             Color32 tint = _blockedCurvePreview.Contains(tile) ? UiTheme.Error : UiTheme.Valid;
                             tint.a = 158;
-                            mesh.AddQuad(start - side, start + side, finish + side, finish - side, Vector3.up, tint);
+                            mesh.AddQuad(AtGround(start - side), AtGround(start + side),
+                                AtGround(finish + side), AtGround(finish - side), Vector3.up, tint);
                         }
+                        middle = AtGround(middle);
                     }
                     AddConstructionArrow(middle + Vector3.up * .03f, forward, new Color32(255, 255, 255, 186));
                 }
@@ -189,7 +191,7 @@ namespace XCity
 
             Vector3 ConstructionPoint(Vector2Int point)
             {
-                float height = PreviewRise(point) + .32f;
+                float height = PreviewRise(point) + ConstructionGhostLift;
                 if (_pendingBuild == PendingBuild.Bridge)
                 {
                     int index = _stroke.IndexOf(point);
@@ -197,6 +199,14 @@ namespace XCity
                 }
                 return new Vector3((point.x + .5f) * CellSize, height, (point.y + .5f) * CellSize);
             }
+        }
+
+        private const float ConstructionGhostLift = 0.32f;
+
+        private static Vector3 AtGround(Vector3 point)
+        {
+            point.y = WorldTerrain.SurfaceY(point.x, point.z, CellSize) + ConstructionGhostLift;
+            return point;
         }
 
         private void ShowCurvedConstruction(bool valid)
@@ -220,10 +230,17 @@ namespace XCity
                 {
                     if (!CitySimulation.IsInBounds(x, z)) continue;
                     var tint = CurvePreviewColor(x, z, valid);
-                    _constructionGhost.AddQuad(PreviewCurvePoint(new RoadPoint(x, z), 0f),
-                        PreviewCurvePoint(new RoadPoint(x, z + 1), 0f),
-                        PreviewCurvePoint(new RoadPoint(x + 1, z + 1), 0f),
-                        PreviewCurvePoint(new RoadPoint(x + 1, z), 0f), Vector3.up, tint);
+                    int divisions = WorldTerrain.IsSlope(x, z) ? TerrainPatch.GroundSubdivisions : 1;
+                    float step = 1f / divisions;
+                    for (int u = 0; u < divisions; u++)
+                    for (int v = 0; v < divisions; v++)
+                    {
+                        float a = x + u * step, b = z + v * step;
+                        _constructionGhost.AddQuad(PreviewCurvePoint(new RoadPoint(a, b), 0f),
+                            PreviewCurvePoint(new RoadPoint(a, b + step), 0f),
+                            PreviewCurvePoint(new RoadPoint(a + step, b + step), 0f),
+                            PreviewCurvePoint(new RoadPoint(a + step, b), 0f), Vector3.up, tint);
+                    }
                 }
                 return;
             }
@@ -234,7 +251,8 @@ namespace XCity
             }
 
             float halfWidth = (road && segment.type == RoadType.Highway ? HighwayGeometry.HalfWidth :
-                road && segment.wideAvenue ? HighwayGeometry.AvenueHalfWidth : .35f) * CellSize;
+                road && segment.wideAvenue ? HighwayGeometry.AvenueHalfWidth :
+                road ? CityChunkRenderer.RoadHalfWidthRatio(segment.type) : .35f) * CellSize;
             int steps = Mathf.Clamp(Mathf.CeilToInt(arc.Length * (road ? 8f : 4f)), 1, PreviewPoolCapacity);
             for (int i = 0; i < steps; i++)
             {
@@ -246,7 +264,8 @@ namespace XCity
                 int x = Mathf.FloorToInt(middle.x / CellSize), z = Mathf.FloorToInt(middle.z / CellSize);
                 bool outsideTightBend = _curveIssue == UiText.CurveTooSharp && segment.SliderRadiusFitsAt((paramA + paramB) * .5f);
                 Color32 tint = CurvePreviewColor(x, z, valid || outsideTightBend);
-                _constructionGhost.AddQuad(a - leftA, a + leftA, b + leftB, b - leftB, Vector3.up, tint);
+                bool elevated = _elevatedCurvePreview != null && _elevatedCurvePreview.FitsRamps;
+                _constructionGhost.AddQuad(Edge(a - leftA), Edge(a + leftA), Edge(b + leftB), Edge(b - leftB), Vector3.up, tint);
                 if ((i & 3) < 2 && road && segment.type is not (RoadType.Pedestrian or RoadType.OneWay))
                     AddPreviewStripe(a, b, leftA.normalized, leftB.normalized);
                 if ((i & (road ? 15 : 3)) != 1 || road && segment.type == RoadType.Pedestrian) continue;
@@ -258,6 +277,8 @@ namespace XCity
                     AddConstructionArrow(arrow + leftA * .54f, forwardA, paint);
                     AddConstructionArrow(arrow - leftA * .54f, -forwardA, paint);
                 }
+
+                Vector3 Edge(Vector3 point) => elevated ? point : AtGround(point);
             }
 
             Vector3 Point(float t, out Vector3 forward, out float parameter)
@@ -282,7 +303,7 @@ namespace XCity
             float x = p.X * CellSize, z = p.Z * CellSize;
             float y = _elevatedCurvePreview != null && _elevatedCurvePreview.FitsRamps
                 ? _elevatedCurvePreview.Height(t) : WorldTerrain.SurfaceY(x, z, CellSize);
-            return new Vector3(x, y + .32f, z);
+            return new Vector3(x, y + ConstructionGhostLift, z);
         }
 
         private void AddPreviewStripe(Vector3 a, Vector3 b, Vector3 sideA, Vector3 sideB)

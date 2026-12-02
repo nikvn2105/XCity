@@ -22,6 +22,8 @@ Shader "XCity/VertexColor"
         float _XCityQuality;
         float _XCityWetness;
         fixed4 _XCitySkyHorizon;
+        sampler2D _XCityTerrainField;
+        float4 _XCityTerrainParams;
 
         struct Input
         {
@@ -33,6 +35,7 @@ Shader "XCity/VertexColor"
             float surfaceType;
             #else
             float wetSurface;
+            float naturalGround;
             #endif
         };
 
@@ -74,6 +77,7 @@ Shader "XCity/VertexColor"
             data.surfaceType = v.texcoord1.x;
             #else
             data.wetSurface = v.texcoord1.y;
+            data.naturalGround = step(4.5, v.texcoord1.x);
             #endif
             float a = v.color.a;
             if (a > 0.05 && a < 0.995)
@@ -88,6 +92,45 @@ Shader "XCity/VertexColor"
         }
 
         #if !defined(XCITY_ARCHITECTURE)
+        fixed3 NaturalGround(Input surface)
+        {
+            float3 pos = surface.worldPos;
+            float2 coord = pos.xz + _XCityTerrainParams.yz;
+            float2 diagonal = float2(coord.x * 0.8 - coord.y * 0.6, coord.x * 0.6 + coord.y * 0.8);
+            float broad = ValueNoise2D(diagonal * 0.035);
+            float local = ValueNoise2D(diagonal * 0.14 + 17.2);
+            float2 coast = tex2D(_XCityTerrainField, pos.xz * _XCityTerrainParams.x).rg;
+            float wet = coast.x;
+            float slope = 1.0 - saturate(normalize(surface.worldNormal).y);
+            float altitude = saturate(pos.y / 6.0);
+            float moisture = saturate(broad * 0.68 + wet * 0.38 - altitude * 0.13);
+
+            fixed3 grass = lerp(fixed3(0.32, 0.45, 0.23), fixed3(0.50, 0.58, 0.30),
+                smoothstep(0.27, 0.78, broad * 0.70 + local * 0.30));
+            fixed3 earth = lerp(fixed3(0.51, 0.40, 0.27), fixed3(0.33, 0.29, 0.21), wet * 0.79);
+            fixed3 sand = lerp(fixed3(0.72, 0.63, 0.43), fixed3(0.55, 0.48, 0.35), smoothstep(0.83, 1.0, wet));
+            fixed3 gravel = fixed3(0.50, 0.49, 0.42);
+            fixed3 rock = lerp(fixed3(0.36, 0.38, 0.37), fixed3(0.54, 0.53, 0.48), local);
+
+            float exposed = smoothstep(0.47, 0.76, (1.0 - moisture) * 0.53 + local * 0.32 + slope);
+            float beach = smoothstep(0.66, 0.91, wet + (broad - 0.5) * 0.13)
+                * (1.0 - smoothstep(0.075, 0.25, slope)) * lerp(0.42, 1.0, smoothstep(0.61, 0.91, coast.y));
+            float stones = saturate(smoothstep(0.025, 0.17, slope) * (0.44 + local * 0.17)
+                + smoothstep(0.73, 0.97, wet) * (1.0 - coast.y) * local * 0.65);
+            float cliff = smoothstep(0.065, 0.22, slope + (local - 0.5) * 0.035);
+            fixed3 color = lerp(lerp(grass, earth, exposed), sand, beach);
+            color = lerp(lerp(color, gravel, stones), rock, cliff);
+
+            if (_XCityQuality >= 0.5)
+            {
+                float2 grain = diagonal * 2.1;
+                float footprint = max(fwidth(grain.x), fwidth(grain.y));
+                float strength = (1.0 - smoothstep(0.25, 0.85, footprint)) * lerp(0.09, 0.25, saturate(stones + cliff));
+                color *= 1.0 + (ValueNoise2D(grain) - 0.5) * strength;
+            }
+            return color;
+        }
+
         fixed3 TerrainFinish(Input surface, fixed3 albedo)
         {
             // Quality 0 (Low): all new terrain effects strictly OFF.
@@ -263,7 +306,7 @@ Shader "XCity/VertexColor"
             // Info views: pale grey buildings so the overlay colours read clearly.
             albedo = lerp(albedo, fixed3(0.80, 0.82, 0.85), _XCityInfoView * 0.85);
             #else
-            albedo = TerrainFinish(IN, albedo);
+            albedo = IN.naturalGround > 0.5 ? NaturalGround(IN) : TerrainFinish(IN, albedo);
             #endif
 
             fixed3 emission = fixed3(0, 0, 0);

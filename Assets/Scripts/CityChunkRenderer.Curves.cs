@@ -48,7 +48,7 @@ namespace XCity
                 return true;
             }
 
-            AddSlopedGround(mesh, surface, _infoView ? GetInfoGroundColor(cell, x, z) : GetNaturalGroundColor(x, z));
+            AddNaturalGround(mesh, surface, x, z, cell, detailed: true);
             if (wide) AddWideAvenueCurve(mesh, slice, x, z, center, asphalt);
             else AddRoadRibbon(mesh, span, x, z, center, cell.RoadType, asphalt, scenery);
             if (!_infoView) AddRoadSigns(mesh, center, x, z, _cellSize * 0.5f, RoadHalfWidth(cell.RoadType));

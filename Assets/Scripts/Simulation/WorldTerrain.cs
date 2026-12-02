@@ -261,6 +261,29 @@ namespace XCity
             return GetSurface(x, z).Sample(u - x, v - z);
         }
 
+        internal static (float X, float Z) GroundGradient(int x, int z, float u, float v)
+        {
+            var sw = Gradient(x, z);
+            var se = Gradient(x + 1, z);
+            var nw = Gradient(x, z + 1);
+            var ne = Gradient(x + 1, z + 1);
+            return (Lerp(Lerp(sw.X, se.X, u), Lerp(nw.X, ne.X, u), v),
+                Lerp(Lerp(sw.Z, se.Z, u), Lerp(nw.Z, ne.Z, u), v));
+
+        }
+
+        internal static (float X, float Z) Gradient(int cx, int cz) =>
+            ((CornerY(cx + 1, cz) - CornerY(cx - 1, cz)) * 0.5f,
+                (CornerY(cx, cz + 1) - CornerY(cx, cz - 1)) * 0.5f);
+
+        internal static (float X, float Z, float Chance) ScenerySite(int x, int z, int layer)
+        {
+            // Use the map seed independently of the simulation random stream.
+            int sx = unchecked(x + Current.Seed * 17 + layer * 137);
+            int sz = unchecked(z + Current.Seed * 31 - layer * 47);
+            return (0.16f + Hash(sx, sz) * 0.68f, 0.16f + Hash(sz, sx + 53) * 0.68f, Hash(sx - 71, sz + 59));
+        }
+
         public static float SlopeRise(int x, int z) => GetSurface(x, z).Rise;
 
         public static bool IsSlope(int x, int z) => GetSurface(x, z).IsSlope;
@@ -311,10 +334,13 @@ namespace XCity
             return 1f - dx * dx - dz * dz;
         }
 
-        internal static float Noise(int x, int z, int span)
+        internal static float Noise(int x, int z, int span) => Noise(x, z, span, x / span, z / span);
+
+        internal static float Noise(float x, float z, int span) =>
+            Noise(x, z, span, (int)Math.Floor(x / span), (int)Math.Floor(z / span));
+
+        private static float Noise(float x, float z, int span, int sx, int sz)
         {
-            int sx = x / span;
-            int sz = z / span;
             float tx = (x - sx * span) / (float)span;
             float tz = (z - sz * span) / (float)span;
             tx = tx * tx * (3f - 2f * tx);

@@ -10,7 +10,8 @@ namespace XCity
         Masonry,
         Roof,
         Glazing,
-        Panel
+        Panel,
+        Terrain
     }
 
     internal sealed class MeshBuilder
@@ -79,7 +80,8 @@ namespace XCity
                 startNormal: startNormal, endNormal: endNormal);
 
         public void AddQuadColors(Vector3 v0, Vector3 v1, Vector3 v2, Vector3 v3, Color32 c0, Color32 c1, Color32 c2, Color32 c3, Vector3 outward,
-            BuildingSurface surface = BuildingSurface.Plain, Vector3? startNormal = null, Vector3? endNormal = null)
+            BuildingSurface surface = BuildingSurface.Plain, Vector3? startNormal = null, Vector3? endNormal = null,
+            (Vector3 A, Vector3 B, Vector3 C, Vector3 D)? normals = null)
         {
             Vector3 p0 = TransformPoint(v0);
             Vector3 p1 = TransformPoint(v1);
@@ -108,10 +110,10 @@ namespace XCity
             _vertices.Add(p3);
             Vector3 firstNormal = startNormal.HasValue ? Rotate(startNormal.Value).normalized : normal;
             Vector3 lastNormal = endNormal.HasValue ? Rotate(endNormal.Value).normalized : normal;
-            _normals.Add(firstNormal);
-            _normals.Add(reverse ? firstNormal : lastNormal);
-            _normals.Add(lastNormal);
-            _normals.Add(reverse ? lastNormal : firstNormal);
+            _normals.Add(normals.HasValue ? Rotate(normals.Value.A) : firstNormal);
+            _normals.Add(normals.HasValue ? Rotate(reverse ? normals.Value.D : normals.Value.B) : reverse ? firstNormal : lastNormal);
+            _normals.Add(normals.HasValue ? Rotate(normals.Value.C) : lastNormal);
+            _normals.Add(normals.HasValue ? Rotate(reverse ? normals.Value.B : normals.Value.D) : reverse ? lastNormal : firstNormal);
             _colors.Add(c0);
             _colors.Add(c1);
             _colors.Add(c2);

@@ -88,6 +88,71 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void GroundGradientAgreesAcrossChunkEdgesAndWaterLips()
+        {
+            WorldTerrain.Use(new MapSpec(MapStyle.RiverDelta, 42));
+            const int chunkSize = 8;
+            int compared = 0, banks = 0;
+            try
+            {
+                for (int x = chunkSize; x < Size; x += chunkSize)
+                for (int z = 0; z < Size; z++)
+                {
+                    if (!WorldTerrain.IsLand(x - 1, z)) continue;
+                    var left = WorldTerrain.GetSurface(x - 1, z);
+                    var right = FreshWaterProfile.LandLipAt(x, z);
+                    for (int i = 0; i <= 4; i++)
+                    {
+                        float t = i / 4f;
+                        Assert.Equal(left.Sample(1f, t), right.Sample(0f, t), 5);
+                        var a = WorldTerrain.GroundGradient(x - 1, z, 1f, t);
+                        var b = WorldTerrain.GroundGradient(x, z, 0f, t);
+                        Assert.Equal(a.X, b.X, 5);
+                        Assert.Equal(a.Z, b.Z, 5);
+                    }
+                    compared++;
+                    if (!WorldTerrain.IsLand(x, z)) banks++;
+                }
+                Assert.True(compared > 100);
+                Assert.True(banks > 0);
+            }
+            finally
+            {
+                WorldTerrain.Use(MapSpec.Classic);
+            }
+        }
+
+        [Fact]
+        public void ScenerySitesFollowMapSeedAcrossSaveAndReload()
+        {
+            var map = new MapSpec(MapStyle.HighlandValley, 294);
+            WorldTerrain.Use(map);
+            try
+            {
+                var city = new CitySimulation();
+                var (x, z) = WorldTerrain.Start;
+                var before = Sites();
+                var snapshot = city.CreateSnapshot();
+                WorldTerrain.Use(new MapSpec(map.Style, map.Seed + 1));
+                Assert.False(before.SequenceEqual(Sites()));
+                Assert.True(CitySimulation.TryRestore(snapshot, out _));
+                Assert.Equal(before, Sites());
+                Assert.All(before, site =>
+                {
+                    Assert.InRange(site.X, 0.16f, 0.84f);
+                    Assert.InRange(site.Z, 0.16f, 0.84f);
+                });
+
+                (float X, float Z, float Chance)[] Sites() =>
+                    Enumerable.Range(0, 12).Select(i => WorldTerrain.ScenerySite(x + i / 4, z, i % 4)).ToArray();
+            }
+            finally
+            {
+                WorldTerrain.Use(MapSpec.Classic);
+            }
+        }
+
+        [Fact]
         public void ClassicMap_MatchesTheOriginalFormulaEverywhere()
         {
             float[] grid = MapGenerator.Generate(MapSpec.Classic, out _, out var water, out _, out var tiers);

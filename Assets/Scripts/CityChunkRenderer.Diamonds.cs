@@ -20,7 +20,7 @@ namespace XCity
             mesh.SetFrame(center, 0);
             mesh.WetSurface = false;
             var cell = _city.GetCell(x, z);
-            AddSlopedGround(mesh, surface, _infoView ? GetInfoGroundColor(cell, x, z) : GetNaturalGroundColor(x, z));
+            AddNaturalGround(mesh, surface, x, z, cell, detailed: true);
             mesh.WetSurface = true;
             Color32 asphalt = GetRoadColor(x, z);
             mesh.AddQuad(Point(-.5f, -DiamondBankLane), Point(0f, -DiamondBankLane),

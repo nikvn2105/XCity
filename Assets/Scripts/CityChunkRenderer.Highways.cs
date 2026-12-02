@@ -28,8 +28,7 @@ namespace XCity
         {
             CityCell cell = _city.GetCell(x, z);
             mesh.SetFrame(center, 0);
-            AddSlopedGround(mesh, WorldTerrain.GetSurface(x, z),
-                _infoView ? GetInfoGroundColor(cell, x, z) : GetNaturalGroundColor(x, z));
+            AddNaturalGround(mesh, WorldTerrain.GetSurface(x, z), x, z, cell, detailed: true);
             var owners = _city.HighwayOwners(x, z);
             if (owners == null) return;
             foreach (int owner in owners)
