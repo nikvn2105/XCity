@@ -169,6 +169,49 @@ namespace XCity
             yield return ManagementFrame("inspector-pinned", _infoPanel, _infoPinButton, _infoMoreButton, _infoPrimaryButton,
                 _infoDiagnosisButton);
 
+            var infrastructure = _infoDynamicSection.Find(nameof(InspectorGroup.Infrastructure));
+            var infrastructureBody = infrastructure.Find("AccordionBody").gameObject;
+            if (infrastructureBody.activeSelf)
+                throw new InvalidOperationException("Inspector details must start collapsed.");
+            PreviewDeliveryClick(infrastructure.GetComponentInChildren<Button>());
+            Canvas.ForceUpdateCanvases();
+            if (!infrastructureBody.activeSelf)
+                throw new InvalidOperationException("The infrastructure details did not expand.");
+
+            float overflow = _infoScroll.content.rect.height - _infoViewport.rect.height;
+            if (overflow > 1f)
+            {
+                Vector2 startInPanel = RectTransformUtility.WorldToScreenPoint(null,
+                    _infoViewport.TransformPoint(_infoViewport.rect.center));
+                var swipe = new UnityEngine.EventSystems.PointerEventData(UnityEngine.EventSystems.EventSystem.current)
+                {
+                    position = startInPanel,
+                    button = UnityEngine.EventSystems.PointerEventData.InputButton.Left
+                };
+                _infoScroll.OnBeginDrag(swipe);
+                swipe.position += Vector2.up * Mathf.Min(overflow * 2f, Screen.height * .25f);
+                _infoScroll.OnDrag(swipe);
+                _infoScroll.OnEndDrag(swipe);
+                _infoScroll.StopMovement();
+                Canvas.ForceUpdateCanvases();
+                if (_infoScroll.content.anchoredPosition.y <= 0f)
+                    throw new InvalidOperationException("Dragging inside the right panel did not scroll the details.");
+            }
+
+            float scrollOffset = _infoScroll.content.anchoredPosition.y;
+            _infoModularSignature = null;
+            RefreshInfoViewHUD();
+            yield return null;
+            Canvas.ForceUpdateCanvases();
+            infrastructure = _infoDynamicSection.Find(nameof(InspectorGroup.Infrastructure));
+            if (!infrastructure.Find("AccordionBody").gameObject.activeInHierarchy ||
+                Mathf.Abs(_infoScroll.content.anchoredPosition.y - scrollOffset) > .5f)
+                throw new InvalidOperationException("A refreshed inspector reset the open section or scroll position.");
+            yield return ManagementFrame("inspector-scrolled", _infoPanel, _infoPinButton, _infoMoreButton, _infoPrimaryButton);
+
+            PreviewDeliveryClick(infrastructure.GetComponentInChildren<Button>());
+            Canvas.ForceUpdateCanvases();
+
             var start = new Vector2(Screen.width * .31f, Screen.height * .53f);
             var end = start + Vector2.right * (Screen.width * .06f);
             Vector3 center = _camTarget;
@@ -205,6 +248,8 @@ namespace XCity
             if (_inspectedCell != plant || _infoPrimaryAction != InspectorAction.Output)
                 throw new InvalidOperationException("The generator did not offer its output control.");
             PreviewDeliveryClick(_infoPrimaryButton);
+            if (!_infoUpgradeSection.gameObject.activeInHierarchy || !_infoUtilitySlider.gameObject.activeInHierarchy)
+                throw new InvalidOperationException("Adjusting output did not expand the utility controls.");
             PreviewDeliveryClick(_infoPinButton);
             if (_overlays.Mode != CityOverlayMode.None || _inspectedCell != home ||
                 _camTarget != center || _camDistance != distance || _infoDiagnosisText.text != UiText.UtilityNetworkShortage(UtilityKind.Water, false))
@@ -241,7 +286,7 @@ namespace XCity
             if (!ViewingMap || _inspectedCell != road)
                 throw new InvalidOperationException("Closing the editor did not return to the selected road.");
             CloseInfoView();
-            Debug.Log($"XCITY_INSPECTOR_ACTIONS {Screen.width}x{Screen.height} pin=pass navigation=pass utility=pass demolition=pass road=pass");
+            Debug.Log($"XCITY_INSPECTOR_ACTIONS {Screen.width}x{Screen.height} pin=pass navigation=pass utility=pass demolition=pass road=pass scroll=pass");
         }
 
         private void FrameManagementPreview()

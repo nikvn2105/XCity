@@ -455,12 +455,12 @@ namespace XCity
             var vLayout = container.gameObject.AddComponent<VerticalLayoutGroup>();
             vLayout.childControlWidth = vLayout.childControlHeight = vLayout.childForceExpandWidth = true;
             vLayout.childForceExpandHeight = false;
-            vLayout.spacing = 4f;
+            vLayout.spacing = UiTheme.SpaceSmall;
 
             var header = BuildButton(container, "AccordionHeader", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
             UiTheme.Round(header.image, 8f, outline: false);
             var headerSize = header.gameObject.AddComponent<LayoutElement>();
-            headerSize.minHeight = headerSize.preferredHeight = 36f;
+            headerSize.minHeight = headerSize.preferredHeight = UiTheme.MinTouch;
             Color bg = new Color(accent.r, accent.g, accent.b, 0.14f);
             StyleUiButton(header, bg);
 
@@ -478,8 +478,8 @@ namespace XCity
 
             body = BuildRect(container, "AccordionBody", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
             var bodyLayout = body.gameObject.AddComponent<VerticalLayoutGroup>();
-            bodyLayout.padding = new RectOffset(6, 4, 2, 4);
-            bodyLayout.spacing = 4f;
+            bodyLayout.padding = new RectOffset(UiTheme.SpaceMedium, UiTheme.SpaceMedium, UiTheme.SpaceSmall, UiTheme.SpaceMedium);
+            bodyLayout.spacing = UiTheme.SpaceMedium;
             bodyLayout.childControlWidth = bodyLayout.childControlHeight = bodyLayout.childForceExpandWidth = true;
             bodyLayout.childForceExpandHeight = false;
             body.gameObject.SetActive(expanded);

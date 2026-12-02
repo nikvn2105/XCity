@@ -13,6 +13,7 @@ namespace XCity
         private const float InfoPanelWidth = 296f;
         private const float InfoPanelTabletWidth = 328f;
         private const float InfoActionMargin = 12f;
+        private const float InfoFooterTop = InfoActionMargin + UiTheme.MinTouch + UiTheme.SpaceMedium;
         private const float InfoDemolitionSeconds = 3f;
         private const float InfoFocusDistance = 40f;
         private const float InfoFocusSeconds = 0.38f;
@@ -24,7 +25,8 @@ namespace XCity
         private RectTransform _infoModularContent;
         private RectTransform _infoDynamicSection;
         private RectTransform _infoUpgradeSection;
-        private RectTransform _infoUpgradeHeader;
+        private RectTransform _infoUpgradeGroup;
+        private Button _infoUpgradeToggle;
         private Text _infoTitle;
         private Text _infoSubtitle, _infoPolicies;
         private Button _infoDistrictButton;
@@ -57,8 +59,10 @@ namespace XCity
         private float _infoDemolitionUntil;
         private float _activeInfoPanelWidth = InfoPanelWidth;
         private string _infoModularSignature;
-        private bool _infoDemographicsExpanded;
-        private bool _infoDetailsExpanded;
+        [System.Flags]
+        private enum InspectorGroup { Infrastructure = 1, Services = 2, Growth = 4, People = 8, Details = 16, Overlays = 32 }
+
+        private InspectorGroup _infoExpandedGroups;
 
         private void UpdateAtmosphereRanges()
         {
@@ -174,6 +178,7 @@ namespace XCity
             scroll.viewport = viewport;
             scroll.horizontal = false;
             scroll.movementType = ScrollRect.MovementType.Clamped;
+            SetupInspectorScrollIndicator(viewport, scroll);
 
             // Keep _infoBody as a plain-text mirror (compat with ManagementPreview checks) while modular content drives visuals.
             _infoBody = BuildLabel(viewport, "", UiTheme.TinySize + 1, new Vector2(0, 1), Vector2.one,
@@ -185,11 +190,12 @@ namespace XCity
             _infoBody.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
             _infoBody.gameObject.SetActive(false);
 
-            _infoModularContent = CreateInspectorContent(viewport, "ModularInfoContent");
+            _infoModularContent = CreateInspectorContent("ModularInfoContent");
             SetupInspectorDiagnosis();
             _infoDynamicSection = CreateInspectorContent(_infoModularContent, "DynamicSection");
-            _infoUpgradeSection = CreateInspectorContent(_infoModularContent, "UpgradeSection");
-            _infoUpgradeHeader = CreateUiSectionHeader(_infoUpgradeSection, UiText.InspectorUpgrades);
+            _infoUpgradeGroup = CreateUiAccordion(_infoModularContent, UiText.InspectorUpgrades, false, UiTheme.Active,
+                out _infoUpgradeSection, null);
+            _infoUpgradeToggle = _infoUpgradeGroup.GetComponentInChildren<Button>();
             scroll.content = _infoModularContent;
 
             SetupInfoActions();
@@ -214,7 +220,44 @@ namespace XCity
             }
         }
 
-        private RectTransform CreateInspectorContent(string name) => CreateInspectorContent(_infoViewport, name);
+        private RectTransform CreateInspectorContent(string name)
+        {
+            var root = CreateInspectorContent(_infoViewport, name);
+            var layout = root.GetComponent<VerticalLayoutGroup>();
+            layout.spacing = UiTheme.SpaceLarge;
+            layout.padding = new RectOffset(0, UiTheme.SpaceLarge, UiTheme.SpaceSmall, UiTheme.SpaceMedium);
+            return root;
+        }
+
+        private static void SetupInspectorScrollIndicator(RectTransform viewport, ScrollRect scroll)
+        {
+            var track = BuildDecoration(viewport, "ScrollIndicator", Vector2.right, Vector2.one,
+                new Vector2(-5f, UiTheme.SpaceSmall), new Vector2(-1f, -UiTheme.SpaceSmall), UiTheme.Divider);
+            track.raycastTarget = false;
+            var handle = BuildDecoration(track.transform, "Handle", Vector2.zero, Vector2.one,
+                Vector2.zero, Vector2.zero, UiTheme.TextMuted);
+            handle.raycastTarget = false;
+            UiTheme.Round(handle, 2f, outline: false);
+            var indicator = track.gameObject.AddComponent<Scrollbar>();
+            indicator.handleRect = handle.rectTransform;
+            indicator.direction = Scrollbar.Direction.BottomToTop;
+            indicator.interactable = false;
+            indicator.transition = Selectable.Transition.None;
+            scroll.verticalScrollbar = indicator;
+            scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
+        }
+
+        private RectTransform CreateInspectorGroup(Transform parent, InspectorGroup group, string title, Color accent)
+        {
+            bool expanded = (_infoExpandedGroups & group) != 0;
+            var container = CreateUiAccordion(parent, title, expanded, accent, out RectTransform body, open =>
+            {
+                if (open) _infoExpandedGroups |= group;
+                else _infoExpandedGroups &= ~group;
+            });
+            container.name = group.ToString();
+            return body;
+        }
 
         private static RectTransform CreateInspectorContent(Transform parent, string name)
         {
@@ -223,7 +266,7 @@ namespace XCity
             var layout = content.gameObject.AddComponent<VerticalLayoutGroup>();
             layout.childControlWidth = layout.childControlHeight = layout.childForceExpandWidth = true;
             layout.childForceExpandHeight = false;
-            layout.spacing = 6f;
+            layout.spacing = UiTheme.SpaceMedium;
             content.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
             return content;
         }
@@ -234,6 +277,7 @@ namespace XCity
                 Vector2.zero, Vector2.zero, TextAnchor.UpperLeft);
             text.resizeTextForBestFit = false;
             text.color = UiTheme.TextSoft;
+            text.lineSpacing = 1.22f;
             return text;
         }
 
@@ -407,12 +451,10 @@ namespace XCity
                 _infoOverpassLayerLabel.text = _inspectedOverpassUpper ? UiText.OverpassSelectLower : UiText.OverpassSelectUpper;
 
             bool anyUpgrade = showRailBuy || showSchoolWing || utility || showModule || farm || stacked;
-            _infoUpgradeSection.gameObject.SetActive(anyUpgrade);
-            _infoUpgradeHeader.gameObject.SetActive(anyUpgrade);
+            _infoUpgradeGroup.gameObject.SetActive(anyUpgrade);
 
             // Fixed, predictable footer height: upgrades stay inside the scroll area.
-            float footer = InfoActionMargin + UiTheme.MinTouch + 8f;
-            _infoViewport.offsetMin = new Vector2(14f, show ? footer : 12f);
+            _infoViewport.offsetMin = new Vector2(14f, _infoActions.activeSelf ? InfoFooterTop : 12f);
         }
 
         private void FocusInspectedCell()
@@ -640,10 +682,12 @@ namespace XCity
                     ? GetInspectionHint(hideGrowthStatus: diagnosis.Growth != BuildingGrowth.None).Split(" · ")
                     : new[] { OverlayPanelTitle(_overlays != null ? _overlays.Mode : CityOverlayMode.None) };
                 string title = parts[0];
-                if (_infoTitle.text != title || _infoCell != cell)
+                if (_infoCell != cell || !cell.HasValue && _infoTitle.text != title)
                 {
                     _infoModularContent.anchoredPosition = Vector2.zero;
                     _infoScroll.StopMovement();
+                    _infoExpandedGroups = 0;
+                    if (_infoUpgradeSection.gameObject.activeSelf) _infoUpgradeToggle.onClick.Invoke();
                 }
                 _infoCell = cell;
                 _infoTitle.text = title;
@@ -713,7 +757,7 @@ namespace XCity
 
                 // Rebuild modular visual widgets only when state signature changes.
                 CityOverlayMode overlayMode = _overlays != null ? _overlays.Mode : CityOverlayMode.None;
-                string signature = $"{inspecting}|{cell}|{overlayMode}|{_infoBody.text}|{_infoDemographicsExpanded}|{_infoDetailsExpanded}|{_city.TickCount}";
+                string signature = $"{inspecting}|{cell}|{overlayMode}|{_infoBody.text}|{_city.TickCount}";
                 if (_infoModularSignature != signature)
                 {
                     _infoModularSignature = signature;
@@ -731,8 +775,13 @@ namespace XCity
         private void RebuildModularInfoContent(bool inspecting, int ax, int az, int anchor, CityCell inspected,
             BuildingInspection diagnosis, ResidentialGrowthStatus growth, string[] parts, CityOverlayMode overlayMode)
         {
+            float scrollOffset = _infoModularContent.anchoredPosition.y;
             for (int i = _infoDynamicSection.childCount - 1; i >= 0; i--)
-                Destroy(_infoDynamicSection.GetChild(i).gameObject);
+            {
+                GameObject child = _infoDynamicSection.GetChild(i).gameObject;
+                child.SetActive(false);
+                Destroy(child);
+            }
 
             if (inspecting)
             {
@@ -758,12 +807,6 @@ namespace XCity
                     }
                     else AddRichFactLine(_infoDynamicSection, UiText.UtilityLocalDisconnected);
                 }
-                var demand = _city.GetCellUtilityDemand(ax, az);
-                if (demand.PowerKw > 0 || demand.WaterM3h > 0 || demand.SewageM3h > 0)
-                {
-                    AddRichFactLine(_infoDynamicSection, UiText.BuildingUtilityDemand(demand.PowerKw, demand.WaterM3h, demand.SewageM3h));
-                    AddRichFactLine(_infoDynamicSection, UiText.UtilityHourLoadBadge(_city.CurrentUtilityHour));
-                }
                 if (inspected.Type == CellType.Residential)
                     BuildResidentialModularView(ax, az, inspected, diagnosis, growth);
                 else if (inspected.Type is CellType.Commercial or CellType.Industrial)
@@ -779,12 +822,23 @@ namespace XCity
                     BuildLogisticsOrFarmModularView(ax, az, anchor, inspected, parts);
                 else
                     BuildGenericModularView(ax, az, inspected, parts);
+
+                if (inspected.Type is not (CellType.Residential or CellType.Commercial or CellType.Industrial))
+                    BuildInspectorInfrastructure(ax, az, includeCoverage: false);
             }
             else
             {
                 BuildOverlayInfoView(overlayMode);
             }
             LayoutRebuilder.ForceRebuildLayoutImmediate(_infoModularContent);
+            RestoreInspectorScrollOffset(scrollOffset);
+        }
+
+        private void RestoreInspectorScrollOffset(float offset)
+        {
+            var content = _infoScroll.content;
+            float overflow = Mathf.Max(0f, content.rect.height - _infoViewport.rect.height);
+            content.anchoredPosition = new Vector2(content.anchoredPosition.x, Mathf.Clamp(offset, 0f, overflow));
         }
 
         private void BuildResidentialModularView(int ax, int az, CityCell cell, BuildingInspection diagnosis,
@@ -805,27 +859,24 @@ namespace XCity
                 CreateUiMetricBar(_infoDynamicSection, UiText.InspectorLandValue, $"{landVal}/100", landVal / 100f, UiTheme.Sky);
             }
 
-            // Tier 1: 4-chip Infrastructure grid (1-tap opens matching overlay).
-            BuildInfrastructureChips(ax, az);
+            BuildInspectorInfrastructure(ax, az, includeCoverage: true);
 
-            // Tier 1: 4-chip Civic Service coverage grid.
             if (cell.Level > 0)
             {
-                CreateUiSectionHeader(_infoDynamicSection, UiText.InspectorServices);
+                var services = CreateInspectorGroup(_infoDynamicSection, InspectorGroup.Services, UiText.InspectorServices, UiTheme.Services);
                 ServiceCoverage cov = _city.GetCoverage(ax, az);
-                var row1 = CreateUiChipRow(_infoDynamicSection, "ServiceChips1");
+                var row1 = CreateUiChipRow(services, "ServiceChips1", UiTheme.MinTouch);
                 CreateUiStatusChip(row1, UiIcon.School, UiText.InspectorChipEducation, UiTheme.Education,
                     (cov & ServiceCoverage.Education) != 0, () => OpenOverlayFromInspector(CityOverlayMode.Education));
                 CreateUiStatusChip(row1, UiIcon.Hospital, UiText.InspectorChipHealth, UiTheme.MapTeal,
                     (cov & ServiceCoverage.Health) != 0, () => OpenOverlayFromInspector(CityOverlayMode.Services));
-                var row2 = CreateUiChipRow(_infoDynamicSection, "ServiceChips2");
+                var row2 = CreateUiChipRow(services, "ServiceChips2", UiTheme.MinTouch);
                 CreateUiStatusChip(row2, UiIcon.Police, UiText.InspectorChipPolice, UiTheme.Commercial,
                     (cov & ServiceCoverage.Police) != 0, () => OpenOverlayFromInspector(CityOverlayMode.Services));
                 CreateUiStatusChip(row2, UiIcon.Fire, UiText.InspectorChipFire, UiTheme.Services,
                     (cov & ServiceCoverage.Fire) != 0, () => OpenOverlayFromInspector(CityOverlayMode.Services));
             }
 
-            // Tier 2: Auto-expanded Blockers / Growth accordion when issues exist.
             var issues = CollectBuildingIssues(ax, az, cell, diagnosis, true, growth);
             if (issues.Count > 0)
             {
@@ -833,16 +884,14 @@ namespace XCity
                     (growth != ResidentialGrowthStatus.None && growth != ResidentialGrowthStatus.Ready && growth != ResidentialGrowthStatus.Building) ||
                     _city.HousingIssueAt(ax, az) != HousingIssue.None ||
                     _city.GetTrafficLoad(ax, az) > CitySimulation.JammedRoadLoad;
-                CreateUiAccordion(_infoDynamicSection, UiText.InspectorBlockers, hasProblem,
-                    hasProblem ? UiTheme.Danger : UiTheme.Positive, out RectTransform blockBody, null);
+                var blockBody = CreateInspectorGroup(_infoDynamicSection, InspectorGroup.Growth, UiText.InspectorBlockers,
+                    hasProblem ? UiTheme.Danger : UiTheme.Positive);
                 foreach (string line in issues) AddRichFactLine(blockBody, line);
             }
 
-            // Tier 2: Collapsible Demographics & Transit accordion.
             if (cell.Level > 0)
             {
-                CreateUiAccordion(_infoDynamicSection, UiText.InspectorDemographics, _infoDemographicsExpanded,
-                    UiTheme.MapTeal, out RectTransform demoBody, open => _infoDemographicsExpanded = open);
+                var demoBody = CreateInspectorGroup(_infoDynamicSection, InspectorGroup.People, UiText.InspectorDemographics, UiTheme.MapTeal);
                 AgeGroups ages = _city.HomeAges(ax, az);
                 int totalAges = ages.Children + ages.Workers + ages.Seniors;
                 if (totalAges > 0)
@@ -895,7 +944,7 @@ namespace XCity
                 cargoIssue ? UiText.InspectorCargoIssue : UiText.InspectorCargoOk,
                 cargoIssue ? UiTheme.Danger : UiTheme.Positive, true, OpenLogisticsReport);
 
-            BuildInfrastructureChips(ax, az);
+            BuildInspectorInfrastructure(ax, az, includeCoverage: true);
 
             RailDispatchReport dispatch = _city.ReadRailDispatch(anchor);
             if (dispatch.Offered != 0 || dispatch.Waiting != 0 || dispatch.Moving != 0 || dispatch.Delivered != 0)
@@ -904,15 +953,13 @@ namespace XCity
             var issues = CollectBuildingIssues(ax, az, cell, diagnosis, false, ResidentialGrowthStatus.None);
             if (issues.Count > 0)
             {
-                CreateUiAccordion(_infoDynamicSection, UiText.InspectorBlockers, true,
-                    UiTheme.Warning, out RectTransform blockBody, null);
+                var blockBody = CreateInspectorGroup(_infoDynamicSection, InspectorGroup.Growth, UiText.InspectorBlockers, UiTheme.Warning);
                 foreach (string line in issues) AddRichFactLine(blockBody, line);
             }
 
             if (diagnosis.Stops != NearbyTransit.None)
             {
-                CreateUiAccordion(_infoDynamicSection, UiText.InspectorDemographics, _infoDemographicsExpanded,
-                    UiTheme.MapTeal, out RectTransform transitBody, open => _infoDemographicsExpanded = open);
+                var transitBody = CreateInspectorGroup(_infoDynamicSection, InspectorGroup.People, UiText.InspectorDemographics, UiTheme.MapTeal);
                 BuildTransitChips(transitBody, diagnosis, false);
             }
         }
@@ -925,27 +972,26 @@ namespace XCity
             CreateUiMetricBar(_infoDynamicSection, UiText.InspectorCapacity,
                 UiText.FormatUtilityPair(report.Kind, report.Used, report.Capacity), load, loadColor);
 
-            string issue = UiText.UtilityDiagnosis(report.Issue);
-            if (issue.Length > 0) AddRichFactLine(_infoDynamicSection, issue);
+            var details = CreateInspectorGroup(_infoDynamicSection, InspectorGroup.Details, UiText.InspectorDetails, UiTheme.RoadGray);
             if (report.Issue is UtilityIssue.None or UtilityIssue.Capacity)
-                AddRichFactLine(_infoDynamicSection, UiText.UtilityReserve(report.Kind, report.Capacity, report.Used));
-            AddRichFactLine(_infoDynamicSection, UiText.Upkeep(report.Upkeep));
+                AddRichFactLine(details, UiText.UtilityReserve(report.Kind, report.Capacity, report.Used));
+            AddRichFactLine(details, UiText.Upkeep(report.Upkeep));
 
             if (report.Kind == UtilityKind.Garbage)
             {
                 int activeTrucks = _vehicles.ActiveGarbageTrucks(anchor);
                 int fleet = _city.GarbageFleetSize(anchor);
                 var route = _city.GarbageRouteReport(anchor);
-                CreateUiMetricBar(_infoDynamicSection, UiText.InspectorFleet,
+                CreateUiMetricBar(details, UiText.InspectorFleet,
                     $"{activeTrucks}/{fleet}", fleet > 0 ? (float)activeTrucks / fleet : 0f, UiTheme.MapTeal);
-                AddRichFactLine(_infoDynamicSection, UiText.GarbagePendingAmount(route.Pending));
-                if (route.Blocked) AddRichFactLine(_infoDynamicSection, UiText.GarbageRouteBlocked);
+                AddRichFactLine(details, UiText.GarbagePendingAmount(route.Pending));
+                if (route.Blocked) AddRichFactLine(details, UiText.GarbageRouteBlocked);
             }
 
             if (cell.HasUtilityModule)
-                AddRichFactLine(_infoDynamicSection, UiText.UtilityModuleInstalled);
+                AddRichFactLine(details, UiText.UtilityModuleInstalled);
             else if (UtilityCatalog.ModuleCost(cell.Model) > 0)
-                AddRichFactLine(_infoDynamicSection, UiText.UtilityModuleBenefit(UtilityCatalog.ModuleCapacity, UtilityCatalog.ModuleUpkeep));
+                AddRichFactLine(details, UiText.UtilityModuleBenefit(UtilityCatalog.ModuleCapacity, UtilityCatalog.ModuleUpkeep));
         }
 
         private void BuildSchoolModularView(int ax, int az, CityCell cell)
@@ -956,14 +1002,15 @@ namespace XCity
             Color barColor = ratio >= 0.95f ? UiTheme.Warning : UiTheme.Education;
             CreateUiMetricBar(_infoDynamicSection, UiText.InspectorStudents, $"{students:N0}/{seats:N0}", ratio, barColor);
 
+            var details = CreateInspectorGroup(_infoDynamicSection, InspectorGroup.Details, UiText.InspectorDetails, UiTheme.Education);
             int unplaced = _city.GetSchoolUnplacedStudents(ax, az);
-            if (unplaced > 0) AddRichFactLine(_infoDynamicSection, UiText.SchoolUnplaced(unplaced));
+            if (unplaced > 0) AddRichFactLine(details, UiText.SchoolUnplaced(unplaced));
 
             var service = ServiceCatalog.Get(cell.Model);
             int radius = _city.FundedRadius(cell.Model, service.Radius);
-            AddRichFactLine(_infoDynamicSection, UiText.Radius(radius));
-            AddRichFactLine(_infoDynamicSection, UiText.SchoolUpkeep(_city.BuildingServiceUpkeep(cell)));
-            if (cell.HasSchoolWing) AddRichFactLine(_infoDynamicSection, UiText.SchoolWingBuilt);
+            AddRichFactLine(details, UiText.Radius(radius));
+            AddRichFactLine(details, UiText.SchoolUpkeep(_city.BuildingServiceUpkeep(cell)));
+            if (cell.HasSchoolWing) AddRichFactLine(details, UiText.SchoolWingBuilt);
         }
 
         private void BuildLogisticsOrFarmModularView(int ax, int az, int anchor, CityCell cell, string[] parts)
@@ -1016,12 +1063,7 @@ namespace XCity
                 if (wh.ExportedGate > 0) AddRichFactLine(_infoDynamicSection, UiText.ExportByGate(wh.ExportedGate));
             }
 
-            if (parts.Length > 1)
-            {
-                CreateUiAccordion(_infoDynamicSection, UiText.InspectorDetails, _infoDetailsExpanded || parts.Length <= 4,
-                    UiTheme.RoadGray, out RectTransform detailBody, open => _infoDetailsExpanded = open);
-                for (int i = 1; i < parts.Length; i++) AddRichFactLine(detailBody, parts[i]);
-            }
+            AddInspectorDetails(parts);
         }
 
         private void BuildGenericModularView(int ax, int az, CityCell cell, string[] parts)
@@ -1041,25 +1083,44 @@ namespace XCity
                     () => OpenOverlayFromInspector(CityOverlayMode.Traffic));
             }
 
-            for (int i = 1; i < parts.Length; i++)
-                AddRichFactLine(_infoDynamicSection, parts[i]);
+            AddInspectorDetails(parts);
         }
 
-        private void BuildInfrastructureChips(int ax, int az)
+        private void AddInspectorDetails(string[] parts)
         {
-            CreateUiSectionHeader(_infoDynamicSection, UiText.InspectorInfrastructure);
+            if (parts.Length <= 1) return;
+            var details = CreateInspectorGroup(_infoDynamicSection, InspectorGroup.Details, UiText.InspectorDetails, UiTheme.RoadGray);
+            for (int i = 1; i < parts.Length; i++) AddRichFactLine(details, parts[i]);
+        }
+
+        private void BuildInspectorInfrastructure(int ax, int az, bool includeCoverage)
+        {
+            var demand = _city.GetCellUtilityDemand(ax, az);
+            if (!includeCoverage && demand == default) return;
+            var infrastructure = CreateInspectorGroup(_infoDynamicSection, InspectorGroup.Infrastructure, UiText.InspectorInfrastructure, UiTheme.Utilities);
+            if (demand != default)
+            {
+                if (demand.PowerKw > 0)
+                    AddRichFactLine(infrastructure, UiText.InspectorDemand(UiText.InspectorChipPower, UiText.FormatPower(demand.PowerKw)));
+                if (demand.WaterM3h > 0)
+                    AddRichFactLine(infrastructure, UiText.InspectorDemand(UiText.InspectorChipWater, UiText.FormatWater(demand.WaterM3h)));
+                if (demand.SewageM3h > 0)
+                    AddRichFactLine(infrastructure, UiText.InspectorDemand(UiText.InspectorChipSewage, UiText.FormatWater(demand.SewageM3h)));
+                AddRichFactLine(infrastructure, UiText.UtilityHourLoadBadge(_city.CurrentUtilityHour));
+            }
+            if (!includeCoverage) return;
             bool hasPower = _city.HasPowerSupply(ax, az);
             bool hasWater = _city.HasWater(ax, az) && !_city.HasDirtyWater(ax, az);
             bool hasSewage = _city.HasSewage(ax, az);
             bool hasGarbage = !_city.ProducesGarbage(ax, az) || _city.HasGarbageService(ax, az);
 
-            var row1 = CreateUiChipRow(_infoDynamicSection, "InfraRow1");
+            var row1 = CreateUiChipRow(infrastructure, "InfraRow1", UiTheme.MinTouch);
             CreateUiStatusChip(row1, UiIcon.Bolt, UiText.InspectorChipPower,
                 hasPower ? UiTheme.Positive : UiTheme.Danger, true, () => OpenOverlayFromInspector(CityOverlayMode.Power));
             CreateUiStatusChip(row1, UiIcon.Water, UiText.InspectorChipWater,
                 hasWater ? UiTheme.Positive : UiTheme.Danger, true, () => OpenOverlayFromInspector(CityOverlayMode.Water));
 
-            var row2 = CreateUiChipRow(_infoDynamicSection, "InfraRow2");
+            var row2 = CreateUiChipRow(infrastructure, "InfraRow2", UiTheme.MinTouch);
             CreateUiStatusChip(row2, UiIcon.Water, UiText.InspectorChipSewage,
                 hasSewage ? UiTheme.Positive : UiTheme.Danger, true, () => OpenOverlayFromInspector(CityOverlayMode.Water));
             CreateUiStatusChip(row2, UiIcon.Recycling, UiText.InspectorChipGarbage,
@@ -1232,18 +1293,17 @@ namespace XCity
                 CreateUiSwatchRow(_infoDynamicSection, UiTheme.Danger, "Thiếu / Quá tải");
             }
 
-            // Quick Overlay Switcher right inside the panel (CS2 Info View convenience).
-            CreateUiSectionHeader(_infoDynamicSection, UiText.InspectorQuickOverlays);
-            var q1 = CreateUiChipRow(_infoDynamicSection, "QuickOverlay1", 32f);
+            var quickOverlays = CreateInspectorGroup(_infoDynamicSection, InspectorGroup.Overlays, UiText.InspectorQuickOverlays, UiTheme.MapTeal);
+            var q1 = CreateUiChipRow(quickOverlays, "QuickOverlay1", UiTheme.MinTouch);
             AddQuickOverlay(q1, UiIcon.Bolt, UiText.InspectorOverlayPower, CityOverlayMode.Power, UiTheme.Utilities, mode);
             AddQuickOverlay(q1, UiIcon.Water, UiText.InspectorOverlayWater, CityOverlayMode.Water, UiTheme.Sky, mode);
-            var q2 = CreateUiChipRow(_infoDynamicSection, "QuickOverlay2", 32f);
+            var q2 = CreateUiChipRow(quickOverlays, "QuickOverlay2", UiTheme.MinTouch);
             AddQuickOverlay(q2, UiIcon.Road, UiText.InspectorOverlayTraffic, CityOverlayMode.Traffic, UiTheme.MapTeal, mode);
             AddQuickOverlay(q2, UiIcon.Recycling, UiText.InspectorOverlayGarbage, CityOverlayMode.Garbage, UiTheme.Industrial, mode);
-            var q3 = CreateUiChipRow(_infoDynamicSection, "QuickOverlay3", 32f);
+            var q3 = CreateUiChipRow(quickOverlays, "QuickOverlay3", UiTheme.MinTouch);
             AddQuickOverlay(q3, UiIcon.School, UiText.InspectorOverlayEducation, CityOverlayMode.Education, UiTheme.Education, mode);
             AddQuickOverlay(q3, UiIcon.Home, UiText.InspectorOverlayGrowth, CityOverlayMode.ResidentialGrowth, UiTheme.Residential, mode);
-            var q4 = CreateUiChipRow(_infoDynamicSection, "QuickOverlay4", 32f);
+            var q4 = CreateUiChipRow(quickOverlays, "QuickOverlay4", UiTheme.MinTouch);
             AddQuickOverlay(q4, UiIcon.People, UiText.AgeOverlay, CityOverlayMode.Age, UiTheme.Sky, mode);
             AddQuickOverlay(q4, UiIcon.Smile, UiText.InspectorOverlayHappiness, CityOverlayMode.Happiness, UiTheme.Positive, mode);
         }

@@ -69,9 +69,13 @@ jobs:
             folder="$PWD/preview/management-$name"
             mkdir -p "$folder"
             LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 ${width}x${height}x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width "$width" -screen-height "$height" -force-glcore -logFile "$folder/player.log" -xcityPreview "$folder" -xcityManagementPreview || { tail -n 100 "$folder/player.log"; exit 1; }
-            for shot in home-day home-sunset home-night slots rename delete hud new-city building inspector-pinned inspector-network inspector-actions bus metro rail ferry; do
+            for shot in home-day home-sunset home-night slots rename delete hud new-city building inspector-pinned inspector-scrolled inspector-network inspector-actions bus metro rail ferry; do
               test -s "$folder/management-$shot.png"
             done
+
+            grep -q "XCITY_MANAGEMENT ${width}x${height} slots=pass dialogs=pass inspection=pass routes=4 crashlog=pass" "$folder/player.log"
+            grep -q "XCITY_INSPECTOR_ACTIONS ${width}x${height} pin=pass navigation=pass utility=pass demolition=pass road=pass scroll=pass" "$folder/player.log"
+          done
 
       - name: Capture preview screenshots
         if: ${{ !inputs.management_only }}
@@ -102,9 +106,6 @@ jobs:
             test -s "preview/opening-${shot}.png" || { tail -n 100 preview/opening-player.log; exit 1; }
           done
           grep -q 'XCITY_OPENING_PREVIEW playback=complete skip=complete' preview/opening-player.log
-            grep -q "XCITY_MANAGEMENT ${width}x${height} slots=pass dialogs=pass inspection=pass routes=4 crashlog=pass" "$folder/player.log"
-            grep -q "XCITY_INSPECTOR_ACTIONS ${width}x${height} pin=pass navigation=pass utility=pass demolition=pass road=pass" "$folder/player.log"
-          done
           for format in "phone 1560 720" "tablet 1024 768"; do
             read -r name width height <<< "$format"
             folder="$PWD/preview/settings-$name"

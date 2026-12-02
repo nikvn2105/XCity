@@ -26,7 +26,7 @@ namespace XCity
 
         private InspectorTarget? _infoPin;
         private (InspectorTarget Target, CityOverlayMode Overlay, Vector3 Center, float Distance, float Pitch, float Yaw,
-            float Height, int TrafficHeading)? _infoReturn;
+            float Height, int TrafficHeading, InspectorGroup Groups, bool Upgrades, float ScrollOffset)? _infoReturn;
         private (Vector2Int Point, bool Upper, bool Traffic)? _infoFooterTarget;
         private (InspectorTarget Target, CityOverlayMode Overlay)? _infoRoadEditReturn;
         private RectTransform _infoDiagnosis, _infoMoreActions;
@@ -285,6 +285,11 @@ namespace XCity
 
         private void ToggleInspectorPinOrBack()
         {
+            if (_farmDeliveryInspection.IsOpen)
+            {
+                CloseInfoView();
+                return;
+            }
             if (_infoReturn.HasValue)
             {
                 ReturnToInspectorTarget();
@@ -324,7 +329,8 @@ namespace XCity
         private void RememberInspectorTarget(Vector2Int point)
         {
             _infoReturn ??= (ReadInspectorTarget(point), _overlays.Mode, _camTarget, _camDistance, _camPitch, _camYaw,
-                _cameraHeightOffset, _trafficHeading);
+                _cameraHeightOffset, _trafficHeading, _infoExpandedGroups, _infoUpgradeSection.gameObject.activeSelf,
+                _infoScroll.content.anchoredPosition.y);
         }
 
         private void ReturnToInspectorTarget()
@@ -336,10 +342,18 @@ namespace XCity
             ClearTrafficRoad();
             _inspectedCell = null;
             ApplyMapOverlay(previous.Overlay);
-            if (InspectorTargetExists(previous.Target))
+            bool restoreTarget = InspectorTargetExists(previous.Target);
+            if (restoreTarget)
             {
                 ShowInspectorTarget(previous.Target);
                 if (_trafficRoad >= 0) _trafficHeading = previous.TrafficHeading;
+                else
+                {
+                    _infoCell = previous.Target.Point;
+                    _infoExpandedGroups = previous.Groups;
+                    _infoModularSignature = null;
+                    if (_infoUpgradeSection.gameObject.activeSelf != previous.Upgrades) _infoUpgradeToggle.onClick.Invoke();
+                }
                 if (_infoFocus != null)
                 {
                     StopCoroutine(_infoFocus);
@@ -357,6 +371,11 @@ namespace XCity
             else if (!_infoPin.HasValue)
                 ShowToast(UiText.InspectorPinRemoved, UiTheme.Warning, UiIcon.Info);
             RefreshHUD();
+            if (restoreTarget)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(_infoScroll.content);
+                RestoreInspectorScrollOffset(previous.ScrollOffset);
+            }
         }
 
         private void RunInspectorAction(InspectorAction action)
@@ -371,6 +390,7 @@ namespace XCity
                 case InspectorAction.Traffic: OpenOverlayFromInspector(CityOverlayMode.Traffic); break;
                 case InspectorAction.Delivery: OpenFarmDeliveryInspector(); break;
                 case InspectorAction.Output:
+                    if (!_infoUpgradeSection.gameObject.activeSelf) _infoUpgradeToggle.onClick.Invoke();
                     LayoutRebuilder.ForceRebuildLayoutImmediate(_infoModularContent);
                     _infoScroll.StopMovement();
                     var controls = (RectTransform)_infoUtilityControls.transform;

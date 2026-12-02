@@ -1451,7 +1451,8 @@ namespace XCity
             $"Chợ thiếu nông sản · đã nhận {units}/{CitySimulation.FarmMarketDemand} đơn vị";
         internal static string InspectorRoadJam(int load) => $"Đoạn đường ùn tắc · tải {load}%";
         internal static string InspectorNearbyJam(int load) => $"Đường sát công trình ùn tắc · tải {load}%";
-        internal const string InspectorInfrastructure = "Hạ tầng · chạm để bật lớp phủ";
+        internal const string InspectorInfrastructure = "Hạ tầng và nhu cầu sử dụng";
+        internal static string InspectorDemand(string utility, string amount) => $"Nhu cầu {utility.ToLowerInvariant()} · {amount}";
         internal const string InspectorServices = "Dịch vụ trong vùng phủ";
         internal const string InspectorUpgrades = "Nâng cấp & Vận hành";
         internal const string InspectorBlockers = "Điểm nghẽn & Phát triển";
@@ -1479,6 +1480,8 @@ namespace XCity
         internal const string InspectorCargoIssue = "Cần kiểm tra Logistics";
         internal const string InspectorDistrictTap = "Quận · Chạm mở chính sách";
         internal const string InspectorAges = "Cơ cấu độ tuổi (Trẻ / LĐ / Cao tuổi)";
+        internal const string InspectorTrafficTrips = "Luồng đi và đến";
+        internal const string InspectorTrafficComparison = "So sánh lưu lượng";
         internal const string InspectorTrafficMix = "Tỷ trọng lưu lượng (Xe con / Tải / Buýt)";
         internal const string InspectorSignalInstall = "Lắp đèn giao thông";
         internal const string InspectorSignalRemove = "Tháo đèn giao thông";
