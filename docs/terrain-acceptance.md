@@ -2,6 +2,8 @@
 
 Mốc chụp Unity là `main` tại `a930ba7ef6c947da546324c69e7a4959ac7f42f3`. Workflow **XCity Terrain Evidence** dùng cùng mã chụp trên cả hai commit với Unity 2022.3.47f1, Cực cao, trời nắng, ánh sáng ban ngày và ảnh 1280×720. Bản đồ Continent dùng seed 9. Artifact `XCity-terrain-evidence` chứa ảnh gần và toàn cảnh của sáu cảnh, video chuyển zoom, log, SHA và bảng `camera.csv` ghi vị trí đích, khoảng cách, góc chúc và hướng xoay của từng ảnh. CI đối chiếu hai bảng camera và mở `before/save/slot-3.json` bằng trình đọc bản lưu của game để xác minh đường, công trình và đất đã san sau hai lượt tải.
 
+Ảnh `road-elbow.png` ở hai bản dùng cùng một góc máy để so sánh góc cua của hai đoạn đường vẽ lệch tâm ô lưới và các đầu đường cụt.
+
 ## Chỗ tinh chỉnh
 
 - `Assets/Resources/XCityVertexColor.shader`, hàm `NaturalGround`, chứa bảng màu, ngưỡng chuyển vật liệu và độ hạt. Hai kênh khoảng cách đến nước và biển được tạo trong `CityChunkRenderer.Terrain.cs`. Phạm vi ảnh hưởng nằm ở `WetlandRange`.

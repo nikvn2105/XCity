@@ -178,6 +178,14 @@ namespace XCity
                 CheckReview(_city.TryUndoBuild() && Mathf.Approximately(WorldTerrain.SurfaceY(x - 8, z - 3), original),
                     "terrain evidence undo did not restore height");
 
+                var elbow = new RoadPoint(x - 4.64f, z + 1.62f);
+                CheckReview(_city.TryBuildSliderRoad(RoadSegment.FromBend(
+                    new RoadPoint(x - 10.5f, elbow.Z), elbow, RoadType.Street, 0f)) &&
+                    _city.TryBuildSliderRoad(RoadSegment.FromBend(
+                        elbow, new RoadPoint(elbow.X, z + 6.5f), RoadType.Street, 0f)),
+                    "could not build the road elbow and its dead ends");
+                Shot("road-elbow", CenterAt(x - 7, z + 3), 44f, 56f, 195f);
+
                 if (HasTerrainArg("-xcityTerrainVideo"))
                 {
                     string frames = Path.Combine(_previewOutput, "zoom");
@@ -194,7 +202,7 @@ namespace XCity
                 }
 
                 File.WriteAllLines(Path.Combine(_previewOutput, "camera.csv"), positions);
-                Debug.Log($"XCITY_TERRAIN_EVIDENCE {Screen.width}x{Screen.height} scenes=6 apply=match undo=pass");
+                Debug.Log($"XCITY_TERRAIN_EVIDENCE {Screen.width}x{Screen.height} scenes=7 apply=match undo=pass");
                 Application.Quit();
 
                 void Pair(string name, Vector3 target, float yaw, float near, float wide)
