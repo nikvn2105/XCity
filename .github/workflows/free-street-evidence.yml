@@ -1,0 +1,87 @@
+name: XCity Free Street Evidence
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: free-street-evidence-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preview-screenshots:
+    name: Build & Capture Linux Preview Screenshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Enable capture-only scripts
+        run: printf '%s\n' '-define:XCITY_CAPTURE_PREVIEW' > Assets/csc.rsp
+
+      - name: Cache Unity Library
+        uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-2022.3.47f1-Linux64-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: |
+            Library-2022.3.47f1-Linux64-
+
+      - name: Build Unity Linux64 player
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: StandaloneLinux64
+          allowDirtyBuild: true
+          unityVersion: 2022.3.47f1
+          buildName: XCity
+          buildsPath: build
+          versioning: None
+
+      - name: Install Xvfb and Mesa GL
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libgl1-mesa-dri libglu1-mesa ffmpeg
+
+      - name: Capture road frontage previews
+        shell: bash
+        run: |
+          exe="$(find build/StandaloneLinux64 -maxdepth 2 -type f -name XCity | head -n1)"
+          test -n "$exe"
+          chmod +x "$exe" || sudo chmod +x "$exe"
+          for scene in FreeStreet BuildReview; do
+            folder="$PWD/preview/frontage-$scene"
+            mkdir -p "$folder"
+            LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s '-screen 0 1560x720x24' "$exe" \
+              -force-gfx-direct -force-glcore -screen-fullscreen 0 -screen-width 1560 -screen-height 720 \
+              -logFile "$folder/player.log" -xcityPreview "$folder" "-xcity${scene}Preview" || {
+                tail -n 100 "$folder/player.log"
+                exit 1
+              }
+          done
+          folder=preview/frontage-FreeStreet
+          grep -q XCITY_JUNCTION_MOTION "$folder/player.log"
+          grep -q XCITY_DENSE_JUNCTIONS "$folder/player.log"
+          ffmpeg -loglevel error -framerate 10 -i "$folder/junction-motion-%03d.png" -pix_fmt yuv420p "$folder/junction-motion.mp4"
+          rm "$folder"/junction-motion-*.png
+          grep -q 'XCITY_FRONTAGE_BUILD brush=pass drag=pass keepPose=pass material=pass' preview/frontage-FreeStreet/player.log
+          grep -q 'XCITY_BUILD_REVIEW .* rotation=ok' preview/frontage-BuildReview/player.log
+          test -s preview/frontage-FreeStreet/frontage-zoning-available.png
+          test -s preview/frontage-FreeStreet/frontage-zoning-paint.png
+          test -s preview/frontage-FreeStreet/frontage-building-invalid.png
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: XCity-free-street-evidence
+          path: preview/
+          retention-days: 7
