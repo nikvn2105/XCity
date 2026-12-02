@@ -58,13 +58,10 @@ namespace XCity
             return true;
         }
 
-        private static bool CanRoundStreet(RoadType type) =>
-            type is RoadType.Street or RoadType.Boulevard or RoadType.OneWay;
-
         private bool AddRoundedStreet(MeshBuilder mesh, TerrainPatch surface, int x, int z,
             Vector3 center, CityCell cell, bool junction = false)
         {
-            if (!CanRoundStreet(cell.RoadType)) return false;
+            if (!RoadCatalog.HasRoundedEnds(cell.RoadType)) return false;
             var links = _city.Roads.SurfaceConnections(x, z);
             int first = -1, second = -1;
             for (int d = 0; d < 4; d++)
@@ -177,7 +174,7 @@ namespace XCity
             bool StreetArm(int direction)
             {
                 RoadPoint step = RoadCurveGeometry.Step(direction);
-                return CanRoundStreet(_city.GetCell(x + (int)step.X, z + (int)step.Z).RoadType);
+                return RoadCatalog.HasRoundedEnds(_city.GetCell(x + (int)step.X, z + (int)step.Z).RoadType);
             }
 
             void Strip(RoadPoint seam, RoadPoint edge, RoadPoint across,
@@ -327,7 +324,7 @@ namespace XCity
             bool joinEnd = _curves.Join(span.Next, span.HasNext);
             float length = span.End - span.Start;
             // Make room for the end cap within the length originally placed by the player.
-            float inset = CanRoundStreet(type) ? Math.Min(.26f, length * .38f) : 0f;
+            float inset = RoadCatalog.HasRoundedEnds(type) ? Math.Min(.26f, length * .38f) : 0f;
             float start = !span.HasPrevious && length > 0f ? inset / length : 0f;
             float end = !span.HasNext && length > 0f ? 1f - inset / length : 1f;
             int marking = _city.Roads.GetEdit(x, z) & RoadEditRules.MarkingMask;

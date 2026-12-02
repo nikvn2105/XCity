@@ -14,6 +14,24 @@ namespace XCity.Tests
         public DeepZoningTests() => WorldTerrain.Use(MapSpec.Classic);
         public void Dispose() => WorldTerrain.Use(MapSpec.Classic);
 
+        [Fact]
+        public void AFrontagePlotDevelopsWithoutChangingItsBakedPosition()
+        {
+            var (x, z) = FindWaterfront();
+            var city = new CitySimulation();
+            Assert.True(city.TryApplyBuild(Enumerable.Range(0, 7).Select(i => (x, z + i)), CellType.Road));
+            Assert.True(city.TrySetCell(x + 1, z + 1, CellType.PowerPlant));
+            Assert.True(city.TrySetCell(x + 1, z, CellType.CivicService, BuildingModel.WaterPump));
+            Assert.True(city.TryPaintFrontageZone(x - 1, z + 3, x - 1, z + 3, CellType.Residential, 1,
+                Density.Low, _plan, new Dictionary<int, ResidentialBrushIssue>()));
+            ZonedPlot plot = Assert.Single(_plan);
+            for (int i = 0; i < 150 && city.GetCell(plot.X, plot.Z).Level == 0; i++) city.Tick();
+            Assert.Equal(ZoneStatus.Developed, city.GetZoneStatus(plot.X, plot.Z));
+            Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out var restored));
+            Assert.Equal(ZoneStatus.Developed, restored.GetZoneStatus(plot.X, plot.Z));
+            Assert.Equal(plot.Frontage, restored.GetCell(plot.X, plot.Z).Roadside);
+        }
+
         [Theory]
         [InlineData(1)]
         [InlineData(2)]

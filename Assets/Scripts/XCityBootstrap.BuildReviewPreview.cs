@@ -12,6 +12,7 @@ namespace XCity
         {
             Application.runInBackground = true;
             _simSpeed = 0f;
+            _city.Sandbox = true;
             yield return null;
             try
             {

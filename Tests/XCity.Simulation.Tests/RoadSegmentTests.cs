@@ -46,8 +46,14 @@ namespace XCity.Tests
         {
             var (x, z) = EconomyTests.FindLand(16, 16);
             var city = new CitySimulation { Sandbox = true };
-            Assert.True(city.TryBuildRoad(Enumerable.Range(0, 11).Select(i => (x + i, z + 1)), RoadType.Street));
+            Assert.True(city.TryBuildRoad(Enumerable.Range(1, 10).Select(i => (x + i, z + 1)), RoadType.Street));
             Assert.True(city.TryBuildRoad(Enumerable.Range(2, 10).Select(i => (x + 1, z + i)), RoadType.Street));
+            var diagonal = new RoadPoint(1f, 1f).Unit;
+            var curvePoint = new RoadPoint(x + 2f, z + 2f) - diagonal * .5f;
+            Assert.True(city.RoadCurves.TryProjectFrontage(curvePoint - diagonal, 2f, default,
+                out var closest, out var curveFacing, out _));
+            Assert.InRange((closest - curvePoint).Length, 0f, .001f);
+            Assert.InRange(RoadPoint.Dot(curveFacing, diagonal), .999f, 1.001f);
             var point = new RoadPoint(x + 3.1f, z + 2.9f);
             Assert.Equal(LotIssue.None, city.QuoteFrontageBuilding(point, CellType.PowerPlant,
                 BuildingModel.DieselPlant, default, out var first, out var second, out _));

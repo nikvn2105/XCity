@@ -515,6 +515,22 @@ namespace XCity
                     streetOnly && cell.RoadType != RoadType.Street || cell.IsBridge ||
                     cell.OverpassAxis != RoadConnections.None || cell.AvenueOverpassStep != 0) continue;
                 int owner = _city.SegmentAt(x, z);
+                if (frontage && (owner == 0 || IsJunction(x, z)) &&
+                    TryFrontageBend(x, z, cell.RoadType, out var bend, out var intersection))
+                {
+                    RoadPoint radial = bend.Center - point;
+                    float a = RoadPoint.Dot(radial, bend.First), b = RoadPoint.Dot(radial, bend.Second);
+                    double angle = a <= 0f && b <= 0f ? (a > b ? Math.PI * .5 : 0d) :
+                        Math.Clamp(Math.Atan2(a, b), 0d, Math.PI * .5);
+                    float sin = (float)Math.Sin(angle), cos = (float)Math.Cos(angle);
+                    Consider(bend.Point(sin, cos, bend.Radius, bend.Radius), bend.Second * sin - bend.First * cos);
+                    Consider(Arm(bend.First, bend.FirstLength), bend.First);
+                    Consider(Arm(bend.Second, bend.SecondLength), bend.Second);
+                    continue;
+
+                    RoadPoint Arm(RoadPoint axis, float length) => intersection + axis *
+                        Math.Clamp(RoadPoint.Dot(point - intersection, axis), bend.Radius, length);
+                }
                 if (owner != 0)
                 {
                     if (frontage && TryGet(x, z, out var span) && !TryGetWideAvenue(x, z, out _))
@@ -581,6 +597,26 @@ namespace XCity
         internal static bool HasFrontage(CityCell cell) => cell.Type == CellType.Road &&
             cell.RoadType != RoadType.Highway && !cell.IsBridge && cell.OverpassAxis == RoadConnections.None &&
             cell.AvenueOverpassStep == 0;
+
+        private bool TryFrontageBend(int x, int z, RoadType type, out RoadBend bend, out RoadPoint intersection)
+        {
+            bend = default;
+            intersection = new RoadPoint(x + .5f, z + .5f);
+            if (!RoadCatalog.HasRoundedEnds(type) || _city.HasCrosswalk(x, z) ||
+                _city.BusBaySide(x, z) != RoadConnections.None || _city.DiamondAt(x, z) != null || _city.PresetRampAt(x, z) != null)
+                return false;
+            int links = (int)_city.Roads.SurfaceConnections(x, z);
+            int horizontal = links & 3, vertical = (links >> 2) & 3;
+            if (horizontal is not (1 or 2) || vertical is not (1 or 2)) return false;
+            RoadPoint a = Step(horizontal - 1), b = Step(vertical + 1);
+            if (!RoadCatalog.HasRoundedEnds(_city.GetCell(x + (int)a.X, z + (int)a.Z).RoadType) ||
+                !RoadCatalog.HasRoundedEnds(_city.GetCell(x + (int)b.X, z + (int)b.Z).RoadType)) return false;
+            RoadPoint center = intersection;
+            intersection += JunctionApproachShift(x, z, (int)a.X, (int)a.Z) +
+                JunctionApproachShift(x, z, (int)b.X, (int)b.Z);
+            bend = new RoadBend(center, intersection, a, b);
+            return true;
+        }
 
         internal bool FrontageSurfaceOverlaps(RoadsideStation parcel, int x, int z)
         {
