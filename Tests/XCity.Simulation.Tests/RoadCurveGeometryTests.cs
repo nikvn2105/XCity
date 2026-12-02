@@ -131,6 +131,7 @@ namespace XCity.Tests
             Assert.True(city.Roads.TryFindPath(cx, cz, (int)ends[to].X, (int)ends[to].Z, route));
             int checkedCells = 0;
             RoadPoint? previous = null;
+            var lane = new RoutedStreetLane();
             for (int i = 0; i < route.Count; i++)
             {
                 if (i > 0 && city.RoadCurves.IsJunction(cx, cz))
@@ -147,6 +148,12 @@ namespace XCity.Tests
                     checkedCells++;
                 }
                 else previous = null;
+                if (from < 2 && to < 2 && i > 0 && city.RoadCurves.HasStreetSurface(cx, cz))
+                {
+                    Assert.True(city.RoadCurves.TryThroughLane(cx, cz, route[i - 1], route[i], route, i, ref lane, out var through));
+                    var delta = through.Sample(1f, .39f) - through.Sample(0f, .39f);
+                    Assert.True(RoadPoint.Dot(delta, ends[to] - ends[from]) > 0f);
+                }
                 var dir = RoadCurveGeometry.Step(route[i]);
                 cx += (int)dir.X;
                 cz += (int)dir.Z;

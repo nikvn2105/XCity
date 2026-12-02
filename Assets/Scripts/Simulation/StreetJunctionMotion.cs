@@ -69,6 +69,15 @@ namespace XCity
             arc.Sample(at, out var tangent) + tangent.Right * offset;
     }
 
+    // Retain only the current cell for each visible actor. Several render and movement queries
+    // can sample it in one frame; an edit, a new route, or a step invalidates it.
+    internal struct RoutedStreetLane
+    {
+        internal IReadOnlyList<int> Route;
+        internal int Version, Cell, Index, Enter, Leave;
+        internal StreetPass Pass;
+    }
+
     internal sealed partial class RoadCurveGeometry
     {
         private readonly Dictionary<(int Cell, int In, int Out), StreetPass> _streetPasses =
@@ -89,6 +98,59 @@ namespace XCity
                 _streetPasses[key] = pass;
             }
             return pass.First != null;
+        }
+
+        internal bool TryThroughLane(int x, int z, int incoming, int outgoing, IReadOnlyList<int> route, int index,
+            ref RoutedStreetLane cached, out StreetPass pass)
+        {
+            pass = default;
+            if (outgoing == (incoming ^ 1) || route == null || index < 1 || index >= route.Count || route[index - 1] != incoming || route[index] != outgoing)
+                return false;
+            int cell = CitySimulation.CellIndex(x, z);
+            if (cached.Route == route && cached.Version == _city.Roads.TopologyVersion && cached.Cell == cell &&
+                cached.Index == index && cached.Enter == incoming && cached.Leave == outgoing)
+            {
+                pass = cached.Pass;
+                return pass.First != null;
+            }
+            cached = new RoutedStreetLane { Route = route, Version = _city.Roads.TopologyVersion, Cell = cell,
+                Index = index, Enter = incoming, Leave = outgoing };
+            if (!HasStreetSurface(x, z)) return false;
+
+            // A shortest cell route can briefly visit the branch and return to the same street.
+            // Use the lane between the actual entry and exit of this junction for a through trip.
+            int first = index, last = index, ax = x, az = z, bx = x, bz = z;
+            const int maxJunctionCells = 24;
+            while (first > 0 && AdjacentJunction(ref ax, ref az, route[first - 1] ^ 1))
+            {
+                first--;
+                if (index - first >= maxJunctionCells || first > 0 && route[first] == (route[first - 1] ^ 1)) return false;
+            }
+            while (last < route.Count - 1 && AdjacentJunction(ref bx, ref bz, route[last]))
+            {
+                last++;
+                if (last - first >= maxJunctionCells || route[last] == (route[last - 1] ^ 1)) return false;
+            }
+            if (first == 0 || last == first) return false;
+            var entry = Port(ax, az, route[first - 1] ^ 1);
+            var exit = Port(bx, bz, route[last]);
+            if (entry.Arc == null || entry.Arc != exit.Arc || entry.Sign == exit.Sign ||
+                Math.Sign(exit.Distance - entry.Distance) != exit.Sign) return false;
+            float length = (exit.Distance - entry.Distance) / (last - first + 1);
+            int offset = index - first;
+            pass = cached.Pass = StreetPass.Connect((entry.Arc, entry.Distance + length * offset, entry.Sign),
+                (exit.Arc, entry.Distance + length * (offset + 1), exit.Sign), default);
+            return true;
+
+            bool AdjacentJunction(ref int cx, ref int cz, int direction)
+            {
+                var step = Step(direction);
+                int nx = cx + (int)step.X, nz = cz + (int)step.Z;
+                if (!CitySimulation.IsInBounds(nx, nz) || !_streetSources.ContainsKey(CitySimulation.CellIndex(nx, nz))) return false;
+                cx = nx;
+                cz = nz;
+                return true;
+            }
         }
 
         private (RoadArc Arc, float Distance, int Sign) Port(int x, int z, int direction)

@@ -30,9 +30,9 @@ namespace XCity
                 var a = driving[Math.Min(frame / framesPerCell, driving.Count - 1)];
                 var b = walking[Math.Min(frame / framesPerCell, walking.Count - 1)];
                 float t = (frame % framesPerCell) / (framesPerCell - 1f);
-                Vector3 nextCar = _vehicles.ShowJunctionCar(a.Cell, a.Enter, a.Leave,
+                Vector3 nextCar = _vehicles.ShowJunctionCar(a.Cell, a.Path, a.Index,
                     frame >= driving.Count * framesPerCell ? 1f : t);
-                Vector3 nextWalker = _citizens.ShowJunctionWalker(b.Cell, b.Enter, b.Leave,
+                Vector3 nextWalker = _citizens.ShowJunctionWalker(b.Cell, b.Path, b.Index,
                     frame >= walking.Count * framesPerCell ? 1f : t, frame);
                 if (frame > 0 && frame % framesPerCell == 0)
                 {
@@ -47,18 +47,18 @@ namespace XCity
             CheckReview(carSeam < .015f && walkerSeam < .015f, $"junction seam {clip} car={carSeam} walker={walkerSeam}");
             Debug.Log($"XCITY_JUNCTION_MOTION route={clip} frames={frames} carSeamCells={carSeam:F4} walkerSeamCells={walkerSeam:F4}");
 
-            List<(Vector2Int Cell, int Enter, int Leave)> Route(RoadPoint from, RoadPoint to, bool pedestrian)
+            List<(Vector2Int Cell, List<int> Path, int Index)> Route(RoadPoint from, RoadPoint to, bool pedestrian)
             {
                 var dirs = new List<int>();
                 int x = (int)from.X, z = (int)from.Z;
                 bool found = pedestrian ? _city.Roads.TryFindWalkPath(x, z, (int)to.X, (int)to.Z, dirs, 2000) :
                     _city.Roads.TryFindPath(x, z, (int)to.X, (int)to.Z, dirs);
                 CheckReview(found, "junction motion route unavailable");
-                var steps = new List<(Vector2Int, int, int)>();
+                var steps = new List<(Vector2Int, List<int>, int)>();
                 for (int i = 0; i < dirs.Count; i++)
                 {
                     if (i > 0 && (new RoadPoint(x + .5f, z + .5f) - junction).Length < 3.25f)
-                        steps.Add((new Vector2Int(x, z), dirs[i - 1], dirs[i]));
+                        steps.Add((new Vector2Int(x, z), dirs, i));
                     var step = RoadCurveGeometry.Step(dirs[i]);
                     x += (int)step.X;
                     z += (int)step.Z;
@@ -105,7 +105,7 @@ namespace XCity
     {
         private Vehicle _junctionCar;
 
-        internal Vector3 ShowJunctionCar(Vector2Int cell, int enter, int leave, float t)
+        internal Vector3 ShowJunctionCar(Vector2Int cell, List<int> route, int index, float t)
         {
             if (_junctionCar == null)
             {
@@ -114,8 +114,10 @@ namespace XCity
                 _topologyDirty = true;
             }
             _junctionCar.Cell = cell;
-            _junctionCar.InDir = enter;
-            _junctionCar.OutDir = leave;
+            _junctionCar.Route = route;
+            _junctionCar.RouteStep = index;
+            _junctionCar.InDir = route[index - 1];
+            _junctionCar.OutDir = route[index];
             _junctionCar.T = t;
             RenderVehicles();
             SampleVehicle(_junctionCar, out var pos, out _);
@@ -127,7 +129,7 @@ namespace XCity
     {
         private Citizen _junctionWalker;
 
-        internal Vector3 ShowJunctionWalker(Vector2Int cell, int enter, int leave, float t, int frame)
+        internal Vector3 ShowJunctionWalker(Vector2Int cell, List<int> route, int index, float t, int frame)
         {
             if (_junctionWalker == null)
             {
@@ -136,8 +138,10 @@ namespace XCity
                 _topologyDirty = true;
             }
             _junctionWalker.Cell = cell;
-            _junctionWalker.InDir = enter;
-            _junctionWalker.OutDir = leave;
+            _junctionWalker.Route = route;
+            _junctionWalker.RouteStep = index;
+            _junctionWalker.InDir = route[index - 1];
+            _junctionWalker.OutDir = route[index];
             _junctionWalker.T = t;
             _junctionWalker.Phase = frame * .4f;
             RenderCitizens();

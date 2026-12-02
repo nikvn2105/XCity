@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace XCity
@@ -30,20 +31,21 @@ namespace XCity
         internal float Length => (_pass.First != null ? _pass.Length : _span.End - _span.Start) * _cellSize;
 
         internal static bool TryCreate(CitySimulation city, Vector2Int cell, int incoming, int outgoing,
-            float side, float enterSide, float exitSide, float cellSize, out CurvedRoadMotion motion)
+            float side, float enterSide, float exitSide, float cellSize, IReadOnlyList<int> route,
+            int routeIndex, ref RoutedStreetLane cached, out CurvedRoadMotion motion)
         {
             motion = default;
             var geometry = city.RoadCurves;
             if (city.SegmentAt(cell.x, cell.y) == 0 || !geometry.TryGet(cell.x, cell.y, out var span)) return false;
-            if (geometry.IsJunction(cell.x, cell.y))
+            bool streetSurface = geometry.HasStreetSurface(cell.x, cell.y);
+            if (streetSurface &&
+                (geometry.TryThroughLane(cell.x, cell.y, incoming, outgoing, route, routeIndex, ref cached, out var pass) ||
+                 geometry.TryStreetPass(cell.x, cell.y, incoming, outgoing, out pass)))
             {
-                if (!geometry.HasStreetSurface(cell.x, cell.y)) return false;
-                if (geometry.TryStreetPass(cell.x, cell.y, incoming, outgoing, out var pass))
-                {
-                    motion = new CurvedRoadMotion(pass, side, cellSize);
-                    return true;
-                }
+                motion = new CurvedRoadMotion(pass, side, cellSize);
+                return true;
             }
+            if (!streetSurface && geometry.IsJunction(cell.x, cell.y)) return false;
 
             RoadPoint comeFrom = span.Center - RoadCurveGeometry.Step(incoming);
             RoadPoint goTo = span.Center + RoadCurveGeometry.Step(outgoing);
