@@ -21,6 +21,8 @@ namespace XCity
         RaiseTerrain,
         LowerTerrain,
         LevelTerrain,
+        SlopeTerrain,
+        SoftenTerrain,
         BusRoute,
         TrafficLight,
         RoadEdit,
@@ -2409,6 +2411,8 @@ namespace XCity
                     BuildTool.FerryRoute => UiText.FerryHint,
                     BuildTool.RaiseTerrain or BuildTool.LowerTerrain => UiText.TerraformHint,
                     BuildTool.LevelTerrain => UiText.LevelTerrainHint,
+                    BuildTool.SlopeTerrain => UiText.SlopeTerrainHint,
+                    BuildTool.SoftenTerrain => UiText.SoftenTerrainHint,
                     // A gas plant gets its name and price appended below, like other catalog buildings.
                     BuildTool.PowerPlant => _activeBuildingModel == BuildingModel.Default
                         ? $"Chạm đặt nhà máy · {CitySimulation.PowerPlantCost:N0}" : "Chạm đặt nhà máy",

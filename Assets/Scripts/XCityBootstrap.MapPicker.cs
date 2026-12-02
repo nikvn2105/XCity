@@ -3,19 +3,24 @@ using UnityEngine.UI;
 
 namespace XCity
 {
-    // Map choice inside the "new city" dialog: style buttons, seed with a random button, and a small
-    // preview of the generated coastline with the start area marked.
+    // Map choice inside the "new city" dialog: 6 map archetypes in 2 rows, seed with random button,
+    // hillshaded terrain preview with start area marker, and quick buildable-land summary stats.
     public partial class XCityBootstrap
     {
         private const int PreviewSize = 128;
-        private static readonly MapStyle[] PickerStyles = { MapStyle.Continent, MapStyle.Islands, MapStyle.Classic };
+        private static readonly MapStyle[] PickerStyles =
+        {
+            MapStyle.RiverDelta, MapStyle.CoastalBay, MapStyle.HighlandValley,
+            MapStyle.Continent, MapStyle.Islands, MapStyle.Classic
+        };
 
-        private MapStyle _newMapStyle = MapStyle.Continent;
+        private MapStyle _newMapStyle = MapStyle.RiverDelta;
         private int _newMapSeed;
         private RawImage _mapPreview;
         private Texture2D _mapPreviewTexture;
         private Text _mapSeedText;
-        private readonly Button[] _mapStyleButtons = new Button[3];
+        private Text _mapStatsText;
+        private readonly Button[] _mapStyleButtons = new Button[6];
 
         private MapSpec NewMapSpec => new MapSpec(_newMapStyle, _newMapSeed);
 
@@ -25,27 +30,39 @@ namespace XCity
             GameObject row = AddMenuGroup(dialog, "MapPicker", horizontal: true);
             row.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;
             var rowSize = row.AddComponent<LayoutElement>();
-            rowSize.minHeight = rowSize.preferredHeight = 150f;
+            rowSize.minHeight = rowSize.preferredHeight = 204f;
             rowSize.flexibleHeight = 0f;
 
+            var previewCol = new GameObject("PreviewColumn", typeof(RectTransform));
+            previewCol.transform.SetParent(row.transform, false);
+            var previewColSize = previewCol.AddComponent<LayoutElement>();
+            previewColSize.minWidth = previewColSize.preferredWidth = 156f;
+            AddMenuColumn(previewCol.transform, 0, 4);
+
             var frame = new GameObject("Preview", typeof(RectTransform));
-            frame.transform.SetParent(row.transform, false);
+            frame.transform.SetParent(previewCol.transform, false);
             var frameSize = frame.AddComponent<LayoutElement>();
-            frameSize.minWidth = frameSize.preferredWidth = 150f;
+            frameSize.minWidth = frameSize.preferredWidth = 156f;
+            frameSize.minHeight = frameSize.preferredHeight = 156f;
             _mapPreview = frame.AddComponent<RawImage>();
             _mapPreview.raycastTarget = false;
+
+            _mapStatsText = AddMenuLabel(previewCol.transform, "", UiTheme.TinySize - 1, 36f, UiTheme.TextSoft);
+            _mapStatsText.alignment = TextAnchor.MiddleCenter;
 
             var controls = new GameObject("Controls", typeof(RectTransform));
             controls.transform.SetParent(row.transform, false);
             controls.AddComponent<LayoutElement>().flexibleWidth = 1f;
-            AddMenuColumn(controls.transform, 0, 8);
-            AddMenuLabel(controls.transform, UiText.MapLabel, UiTheme.SmallSize, 22f, UiTheme.TextMuted);
+            AddMenuColumn(controls.transform, 0, 6);
+            AddMenuLabel(controls.transform, UiText.MapLabel, UiTheme.SmallSize, 20f, UiTheme.TextMuted);
 
-            GameObject styles = AddMenuActionRow(controls.transform, "Styles");
+            GameObject stylesRow1 = AddMenuActionRow(controls.transform, "Styles1");
+            GameObject stylesRow2 = AddMenuActionRow(controls.transform, "Styles2");
             for (int i = 0; i < PickerStyles.Length; i++)
             {
                 MapStyle style = PickerStyles[i];
-                _mapStyleButtons[i] = AddMenuButton(styles.transform, UiText.MapStyleName((int)style), UiIcon.Map, () =>
+                Transform targetRow = i < 3 ? stylesRow1.transform : stylesRow2.transform;
+                _mapStyleButtons[i] = AddMenuButton(targetRow, UiText.MapStyleName((int)style), UiIcon.Map, () =>
                 {
                     _newMapStyle = style;
                     RefreshMapPicker();
@@ -69,17 +86,23 @@ namespace XCity
                 StyleUiButton(_mapStyleButtons[i], PickerStyles[i] == _newMapStyle ? UiTheme.Selected : UiTheme.Button);
             _mapSeedText.text = _newMapStyle == MapStyle.Classic ? UiText.ClassicMapNote : UiText.MapSeed(_newMapSeed);
 
-            float[] height = MapGenerator.Generate(NewMapSpec, out var start, out var water, out _);
+            float[] height = MapGenerator.Generate(NewMapSpec, out var start, out var water, out _, out byte[] tiers);
             if (_mapPreviewTexture == null)
                 _mapPreviewTexture = new Texture2D(PreviewSize, PreviewSize, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear };
             int scale = CitySimulation.GridSize / PreviewSize;
             var pixels = new Color32[PreviewSize * PreviewSize];
-            var sea = new Color32(24, 64, 90, 255);
-            var fresh = new Color32(69, 155, 192, 255);
-            var low = new Color32(79, 138, 75, 255);
-            var high = new Color32(143, 179, 106, 255);
+            var seaDeep = new Color32(20, 56, 82, 255);
+            var seaShallow = new Color32(36, 94, 122, 255);
+            var fresh = new Color32(69, 168, 208, 255);
+            var sand = new Color32(194, 178, 134, 255);
+            var low = new Color32(76, 136, 74, 255);
+            var mid = new Color32(124, 164, 92, 255);
+            var high = new Color32(158, 168, 128, 255);
             var mark = new Color32(245, 196, 81, 255);
             int half = MapGenerator.StartArea / 2;
+
+            int landSamples = 0, flatSamples = 0;
+            bool anyFresh = false;
             for (int px = 0; px < PreviewSize; px++)
             for (int pz = 0; pz < PreviewSize; pz++)
             {
@@ -92,9 +115,51 @@ namespace XCity
                 for (int dx = 0; dx < scale && !hasFreshWater; dx++)
                 for (int dz = 0; dz < scale && !hasFreshWater; dz++)
                     hasFreshWater = water[index + dx * CitySimulation.GridSize + dz] is WaterKind.River or WaterKind.Lake;
-                pixels[pz * PreviewSize + px] = startEdge ? mark : hasFreshWater ? fresh : h < 0f ? sea
-                    : Color32.Lerp(low, high, Mathf.Clamp01(h * 1.4f));
+                if (hasFreshWater) anyFresh = true;
+
+                if (startEdge)
+                {
+                    pixels[pz * PreviewSize + px] = mark;
+                    continue;
+                }
+                if (hasFreshWater)
+                {
+                    pixels[pz * PreviewSize + px] = fresh;
+                    continue;
+                }
+                if (h < 0f)
+                {
+                    float shallow = Mathf.Clamp01(1f + h * 3.5f);
+                    pixels[pz * PreviewSize + px] = Color32.Lerp(seaDeep, seaShallow, shallow);
+                    continue;
+                }
+
+                landSamples++;
+                byte tier = tiers[index];
+                if (tier == 0) flatSamples++;
+
+                // Subtle hillshade from NW sunlight using neighboring elevation samples.
+                int xPrev = Mathf.Max(0, x - scale);
+                int zPrev = Mathf.Max(0, z - scale);
+                float slope = (h - height[xPrev * CitySimulation.GridSize + z]) +
+                    (h - height[x * CitySimulation.GridSize + zPrev]);
+                float shade = Mathf.Clamp(1f + slope * 1.8f, 0.78f, 1.20f);
+
+                Color32 baseCol = h < 0.045f ? sand
+                    : tier >= 2 ? Color32.Lerp(mid, high, (tier - 1) * 0.5f)
+                    : Color32.Lerp(low, mid, Mathf.Clamp01(h * 1.6f));
+                pixels[pz * PreviewSize + px] = new Color32(
+                    (byte)Mathf.Clamp(baseCol.r * shade, 0f, 255f),
+                    (byte)Mathf.Clamp(baseCol.g * shade, 0f, 255f),
+                    (byte)Mathf.Clamp(baseCol.b * shade, 0f, 255f), 255);
             }
+
+            int total = PreviewSize * PreviewSize;
+            int landPct = landSamples * 100 / total;
+            int flatPct = landSamples > 0 ? flatSamples * 100 / landSamples : 0;
+            if (_mapStatsText != null)
+                _mapStatsText.text = UiText.MapPreviewStats(landPct, flatPct, anyFresh);
+
             _mapPreviewTexture.SetPixels32(pixels);
             _mapPreviewTexture.Apply(false);
             _mapPreview.texture = _mapPreviewTexture;

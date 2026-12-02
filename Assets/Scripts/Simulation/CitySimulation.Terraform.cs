@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace XCity
 {
-    public enum TerrainTool : byte { Raise, Lower, Level }
+    public enum TerrainTool : byte { Raise, Lower, Level, Slope, Soften }
 
     internal enum TerrainIssue : byte { None, Unchanged, Water, Transport, Building, Funds, Unavailable }
 
@@ -163,6 +163,120 @@ namespace XCity
 
                 plan.Cells.Add(index, issue);
             } while ((!pastBudget || reportRemaining) && stroke.MoveNext());
+            if (plan.Tiers.Count == 0 && plan.Issue == TerrainIssue.None) plan.Issue = TerrainIssue.Unchanged;
+        }
+
+        internal void QuoteTerraformSoften(IEnumerable<(int X, int Z)> points, TerraformPlan plan, bool reportRemaining = true)
+        {
+            plan.Clear(TerrainVersion);
+            if (IsBankrupt)
+            {
+                plan.Issue = TerrainIssue.Funds;
+                return;
+            }
+            bool pastBudget = false;
+            foreach (var (x, z) in points)
+            {
+                if (!IsInBounds(x, z)) continue;
+                int index = CellIndex(x, z);
+                if (plan.Cells.ContainsKey(index)) continue;
+
+                byte old = WorldTerrain.Tier(x, z);
+                int sum = 0, count = 0;
+                for (int dx = -1; dx <= 1; dx++)
+                for (int dz = -1; dz <= 1; dz++)
+                {
+                    int nx = x + dx, nz = z + dz;
+                    if (!IsInBounds(nx, nz) || !WorldTerrain.IsLand(nx, nz)) continue;
+                    sum += WorldTerrain.Tier(nx, nz);
+                    count++;
+                }
+                byte target = count > 0 ? (byte)Math.Clamp((sum + count / 2) / count, 0, 3) : old;
+                int cost = Math.Abs(target - old) * TerraformCostPerLevel;
+                TerrainIssue issue = !WorldTerrain.IsLand(x, z) ? TerrainIssue.Water :
+                    cost == 0 ? TerrainIssue.Unchanged : QuoteTerrainTile(x, z, target, plan.Tiers);
+                if (issue == TerrainIssue.None && (pastBudget || cost > Money - plan.Cost))
+                {
+                    pastBudget = true;
+                    issue = TerrainIssue.Funds;
+                }
+                if (issue == TerrainIssue.None)
+                {
+                    plan.Cost += cost;
+                    plan.Tiers.Add(index, target);
+                }
+                else if (issue != TerrainIssue.Unchanged && (plan.Issue == TerrainIssue.None || issue == TerrainIssue.Funds))
+                    plan.Issue = issue;
+
+                plan.Cells.Add(index, issue);
+                if (pastBudget && !reportRemaining) break;
+            }
+            if (plan.Tiers.Count == 0 && plan.Issue == TerrainIssue.None) plan.Issue = TerrainIssue.Unchanged;
+        }
+
+        internal void QuoteTerraformSlope((int X, int Z) start, (int X, int Z) end, int halfWidth,
+            TerraformPlan plan, List<(int X, int Z)> outSelection = null, bool reportRemaining = true)
+        {
+            plan.Clear(TerrainVersion);
+            outSelection?.Clear();
+            if (IsBankrupt)
+            {
+                plan.Issue = TerrainIssue.Funds;
+                return;
+            }
+            if (!IsInBounds(start.X, start.Z) || !IsInBounds(end.X, end.Z) ||
+                !WorldTerrain.IsLand(start.X, start.Z) || !WorldTerrain.IsLand(end.X, end.Z))
+            {
+                plan.Issue = TerrainIssue.Water;
+                return;
+            }
+
+            byte startTier = WorldTerrain.Tier(start.X, start.Z);
+            byte endTier = WorldTerrain.Tier(end.X, end.Z);
+            int dx = end.X - start.X, dz = end.Z - start.Z;
+            int steps = Math.Max(1, Math.Max(Math.Abs(dx), Math.Abs(dz)));
+            float len = MathF.Sqrt(dx * dx + dz * dz);
+            float perpX = len > 0.001f ? -dz / len : 0f;
+            float perpZ = len > 0.001f ? dx / len : 1f;
+            int width = Math.Clamp(halfWidth, 0, 4);
+            bool pastBudget = false;
+
+            for (int step = 0; step <= steps; step++)
+            {
+                float t = step / (float)steps;
+                float cx = start.X + dx * t;
+                float cz = start.Z + dz * t;
+                byte target = (byte)Math.Clamp((int)MathF.Round(startTier + (endTier - startTier) * t), 0, 3);
+                for (int w = -width; w <= width; w++)
+                {
+                    int x = (int)MathF.Round(cx + perpX * w);
+                    int z = (int)MathF.Round(cz + perpZ * w);
+                    if (!IsInBounds(x, z)) continue;
+                    int index = CellIndex(x, z);
+                    if (plan.Cells.ContainsKey(index)) continue;
+                    outSelection?.Add((x, z));
+
+                    byte old = WorldTerrain.Tier(x, z);
+                    int cost = Math.Abs(target - old) * TerraformCostPerLevel;
+                    TerrainIssue issue = !WorldTerrain.IsLand(x, z) ? TerrainIssue.Water :
+                        cost == 0 ? TerrainIssue.Unchanged : QuoteTerrainTile(x, z, target, plan.Tiers);
+                    if (issue == TerrainIssue.None && (pastBudget || cost > Money - plan.Cost))
+                    {
+                        pastBudget = true;
+                        issue = TerrainIssue.Funds;
+                    }
+                    if (issue == TerrainIssue.None)
+                    {
+                        plan.Cost += cost;
+                        plan.Tiers.Add(index, target);
+                    }
+                    else if (issue != TerrainIssue.Unchanged && (plan.Issue == TerrainIssue.None || issue == TerrainIssue.Funds))
+                        plan.Issue = issue;
+
+                    plan.Cells.Add(index, issue);
+                    if (pastBudget && !reportRemaining) return;
+                }
+            }
             if (plan.Tiers.Count == 0 && plan.Issue == TerrainIssue.None) plan.Issue = TerrainIssue.Unchanged;
         }
 

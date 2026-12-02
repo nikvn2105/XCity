@@ -176,6 +176,8 @@ namespace XCity
                 case BuildTool.RaiseTerrain: return UiIcon.ExpandLess;
                 case BuildTool.LowerTerrain: return UiIcon.ExpandMore;
                 case BuildTool.LevelTerrain: return UiIcon.Layers;
+                case BuildTool.SlopeTerrain: return UiIcon.Road;
+                case BuildTool.SoftenTerrain: return UiIcon.Park;
             }
             if (option.Model == BuildingModel.Default)
             {
@@ -342,7 +344,9 @@ namespace XCity
                     Category(UiText.Terraform, UiIcon.Layers, UiTheme.Residential,
                         new BuildOption(UiText.RaiseTerrain, BuildTool.RaiseTerrain),
                         new BuildOption(UiText.LowerTerrain, BuildTool.LowerTerrain),
-                        new BuildOption(UiText.LevelTerrain, BuildTool.LevelTerrain))),
+                        new BuildOption(UiText.LevelTerrain, BuildTool.LevelTerrain),
+                        new BuildOption(UiText.SlopeTerrain, BuildTool.SlopeTerrain),
+                        new BuildOption(UiText.SoftenTerrain, BuildTool.SoftenTerrain))),
             };
             var categories = new List<BuildCategory> { _overlayCategory };
             foreach (BuildGroup group in _buildGroups)

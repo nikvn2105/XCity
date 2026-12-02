@@ -8,14 +8,24 @@ namespace XCity
     public partial class XCityBootstrap
     {
         private static bool IsTerraformAction(BuildTool tool) =>
-            tool is BuildTool.RaiseTerrain or BuildTool.LowerTerrain or BuildTool.LevelTerrain;
+            tool is BuildTool.RaiseTerrain or BuildTool.LowerTerrain or BuildTool.LevelTerrain or
+                BuildTool.SlopeTerrain or BuildTool.SoftenTerrain;
 
         private TerrainTool SelectedTerrainTool => _activeTool switch
         {
             BuildTool.RaiseTerrain => TerrainTool.Raise,
             BuildTool.LowerTerrain => TerrainTool.Lower,
+            BuildTool.SlopeTerrain => TerrainTool.Slope,
+            BuildTool.SoftenTerrain => TerrainTool.Soften,
             _ => TerrainTool.Level
         };
+
+        private static readonly int[] TerrainBrushRadii = { 1, 3, 5 };
+        private bool _terrainBrushCircle = true;
+        private int _terrainBrushSizeIndex = 1;
+        private int TerrainBrushRadius => TerrainBrushRadii[_terrainBrushSizeIndex];
+        private Vector2Int _terrainSlopeStart, _terrainSlopeEnd;
+        private Text _terrainShapeLabel, _terrainSizeLabel;
 
         private const int MaxTerraformSide = 16;
         private bool _terrainPending;
@@ -36,23 +46,49 @@ namespace XCity
 
         private void AddTerraformRectangle(Vector2Int origin, Vector2Int corner)
         {
-            corner.x = Mathf.Clamp(corner.x, origin.x - MaxTerraformSide + 1, origin.x + MaxTerraformSide - 1);
-            corner.y = Mathf.Clamp(corner.y, origin.y - MaxTerraformSide + 1, origin.y + MaxTerraformSide - 1);
-            if (_stroke.Count == 0) _stroke.Add(origin);
+            if (_stroke.Count == 0)
+            {
+                _stroke.Add(origin);
+                _terrainSelection.Clear();
+                byte tier = WorldTerrain.Tier(origin.x, origin.y);
+                _terrainTarget = CitySimulation.TerraformTarget(SelectedTerrainTool, tier, tier);
+            }
             else if (_lastStrokeSample == corner) return;
 
             _lastStrokeSample = corner;
-            _terrainSelection.Clear();
-            int stepX = corner.x >= origin.x ? 1 : -1, stepZ = corner.y >= origin.y ? 1 : -1;
-            for (int x = origin.x; x != corner.x + stepX; x += stepX)
-            for (int z = origin.y; z != corner.y + stepZ; z += stepZ)
-                if (CitySimulation.IsInBounds(x, z)) _terrainSelection.Add((x, z));
+            if (_activeTool == BuildTool.SlopeTerrain)
+            {
+                _terrainSlopeStart = origin;
+                _terrainSlopeEnd = corner;
+                RequoteTerrainSelection();
+            }
+            else if (_terrainBrushCircle || _activeTool == BuildTool.SoftenTerrain)
+            {
+                int r = TerrainBrushRadius;
+                int rSq = r * r;
+                for (int dx = -r; dx <= r; dx++)
+                for (int dz = -r; dz <= r; dz++)
+                {
+                    if (dx * dx + dz * dz > rSq) continue;
+                    int x = corner.x + dx, z = corner.y + dz;
+                    if (CitySimulation.IsInBounds(x, z) && _terrainSelection.Count < MaxTerraformSide * MaxTerraformSide)
+                        _terrainSelection.Add((x, z));
+                }
+                RequoteTerrainSelection();
+            }
+            else
+            {
+                corner.x = Mathf.Clamp(corner.x, origin.x - MaxTerraformSide + 1, origin.x + MaxTerraformSide - 1);
+                corner.y = Mathf.Clamp(corner.y, origin.y - MaxTerraformSide + 1, origin.y + MaxTerraformSide - 1);
+                _terrainSelection.Clear();
+                int stepX = corner.x >= origin.x ? 1 : -1, stepZ = corner.y >= origin.y ? 1 : -1;
+                for (int x = origin.x; x != corner.x + stepX; x += stepX)
+                for (int z = origin.y; z != corner.y + stepZ; z += stepZ)
+                    if (CitySimulation.IsInBounds(x, z)) _terrainSelection.Add((x, z));
+                RequoteTerrainSelection();
+            }
 
-            byte tier = WorldTerrain.Tier(origin.x, origin.y);
-            _terrainTarget = CitySimulation.TerraformTarget(SelectedTerrainTool, tier, tier);
-            RequoteTerrainSelection();
             ShowTerrainGhost();
-            // During the drag there is no action area yet.
             _strokeCost = _terrainPlan.Cost;
             _strokeOverBudget = _terrainPlan.Issue == TerrainIssue.Funds;
             UpdateStrokeCost();
@@ -72,7 +108,13 @@ namespace XCity
 
         private void RequoteTerrainSelection()
         {
-            _city.QuoteTerraform(_terrainSelection, TerrainTool.Level, _terrainTarget, _terrainScratch);
+            if (_activeTool == BuildTool.SlopeTerrain)
+                _city.QuoteTerraformSlope((_terrainSlopeStart.x, _terrainSlopeStart.y),
+                    (_terrainSlopeEnd.x, _terrainSlopeEnd.y), Mathf.Min(TerrainBrushRadius, 3), _terrainScratch, _terrainSelection);
+            else if (_activeTool == BuildTool.SoftenTerrain)
+                _city.QuoteTerraformSoften(_terrainSelection, _terrainScratch);
+            else
+                _city.QuoteTerraform(_terrainSelection, TerrainTool.Level, _terrainTarget, _terrainScratch);
             if (!_terrainPlan.Matches(_terrainScratch)) _terrainQuoteRevision++;
             (_terrainPlan, _terrainScratch) = (_terrainScratch, _terrainPlan);
         }
@@ -115,7 +157,7 @@ namespace XCity
         private void SetupTerrainPanel()
         {
             var panel = CreatePanel(_safeAreaRoot, "TerrainPanel", Vector2.zero, Vector2.zero,
-                new Vector2(16f, BuildBarTop + 111f), new Vector2(288f, BuildBarTop + 111f + UiTheme.MinTouch + 16f),
+                new Vector2(16f, BuildBarTop + 111f), new Vector2(448f, BuildBarTop + 111f + UiTheme.MinTouch + 16f),
                 UiTheme.PanelSolid).GetComponent<Image>();
             UiTheme.Float(panel);
             _terrainPanel = panel.rectTransform;
@@ -124,12 +166,40 @@ namespace XCity
             row.spacing = 6f;
             row.childControlWidth = row.childControlHeight = true;
             row.childForceExpandWidth = false;
+
+            var shapeBtn = DistrictButton(_terrainPanel, "", () =>
+            {
+                _terrainBrushCircle = !_terrainBrushCircle;
+                RefreshTerrainBrushButtons();
+            });
+            _terrainShapeLabel = shapeBtn.GetComponentInChildren<Text>();
+            shapeBtn.gameObject.GetComponent<LayoutElement>().minWidth = 84f;
+
+            var sizeBtn = DistrictButton(_terrainPanel, "", () =>
+            {
+                _terrainBrushSizeIndex = (_terrainBrushSizeIndex + 1) % TerrainBrushRadii.Length;
+                RefreshTerrainBrushButtons();
+                if (_terrainPending && _activeTool == BuildTool.SlopeTerrain) RefreshTerrainSelection();
+            });
+            _terrainSizeLabel = sizeBtn.GetComponentInChildren<Text>();
+            sizeBtn.gameObject.GetComponent<LayoutElement>().minWidth = 56f;
+
             DistrictButton(_terrainPanel, "▼", () => StepTerrainTarget(-1));
             _terrainLabel = BuildLabel(_terrainPanel, "", UiTheme.SmallSize, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
             var labelLayout = _terrainLabel.gameObject.AddComponent<LayoutElement>();
-            labelLayout.minWidth = 96f;
+            labelLayout.minWidth = 86f;
             labelLayout.flexibleWidth = 2f;
             DistrictButton(_terrainPanel, "▲", () => StepTerrainTarget(1));
+            RefreshTerrainBrushButtons();
+        }
+
+        private void RefreshTerrainBrushButtons()
+        {
+            if (_terrainShapeLabel != null)
+                _terrainShapeLabel.text = _terrainBrushCircle ? UiText.TerrainBrushCircle : UiText.TerrainBrushRect;
+            if (_terrainSizeLabel != null)
+                _terrainSizeLabel.text = _terrainBrushSizeIndex == 0 ? UiText.TerrainSizeSmall :
+                    _terrainBrushSizeIndex == 1 ? UiText.TerrainSizeMedium : UiText.TerrainSizeLarge;
         }
 
         private void EnsureTerrainGhost()

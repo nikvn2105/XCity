@@ -1004,10 +1004,18 @@ namespace XCity
             bool seaN = SeaAt(x, z + 1), seaS = SeaAt(x, z - 1);
             Color32 bankColor = lowBeach ? BeachWetSand : BankEarth;
 
+            bool naturalBeach = cellType == CellType.Empty && lowBeach;
             if (waterE) CoastEdge(edge, -edge, edge, edge, Vector3.right, x + 1, z);
             if (waterW) CoastEdge(-edge, edge, -edge, -edge, Vector3.left, x - 1, z);
             if (waterN) CoastEdge(edge, edge, -edge, edge, Vector3.forward, x, z + 1);
             if (waterS) CoastEdge(-edge, -edge, edge, -edge, Vector3.back, x, z - 1);
+            if (naturalBeach)
+            {
+                if (seaE && seaN) CoastCorner(edge, edge, Vector3.right, Vector3.forward, x + 1, z + 1);
+                if (seaW && seaN) CoastCorner(-edge, edge, Vector3.left, Vector3.forward, x - 1, z + 1);
+                if (seaE && seaS) CoastCorner(edge, -edge, Vector3.right, Vector3.back, x + 1, z - 1);
+                if (seaW && seaS) CoastCorner(-edge, -edge, Vector3.left, Vector3.back, x - 1, z - 1);
+            }
 
             if (!_infoView && landH < 0.22f && !WorldTerrain.IsSlope(x, z))
             {
@@ -1037,9 +1045,10 @@ namespace XCity
                 if (!SeaAt(nx, nz)) return;
                 float waterline = -1.14f + WorldTerrain.SurfaceY(nx, nz) - WorldTerrain.SurfaceY(x, z);
                 if (landH > 0.35f) return;
-                Vector3 bankOut = normal * 0.38f;
+                float skirtReach = naturalBeach ? 0.62f : 0.38f;
+                Vector3 bankOut = normal * skirtReach;
                 Vector3 foamInner = normal * 0.16f;
-                Vector3 foamOuter = normal * 0.40f;
+                Vector3 foamOuter = normal * (skirtReach + 0.04f);
                 Vector3 slopeNormal = (normal + Vector3.up * 0.65f).normalized;
 
                 TerrainPatch surface = WorldTerrain.GetSurface(x, z);
@@ -1054,6 +1063,21 @@ namespace XCity
                 var f1 = new Vector3(x1, foamY, z1) + foamInner;
                 _surface.AddQuad(f0, f1, new Vector3(x1, foamY, z1) + foamOuter, new Vector3(x0, foamY, z0) + foamOuter,
                     Vector3.up, FoamWhite);
+            }
+
+            void CoastCorner(float cx, float cz, Vector3 nA, Vector3 nB, int nx, int nz)
+            {
+                if (WorldTerrain.IsLand(nx, nz)) return;
+                float waterline = -1.14f + WorldTerrain.SurfaceY(nx, nz) - WorldTerrain.SurfaceY(x, z);
+                TerrainPatch surface = WorldTerrain.GetSurface(x, z);
+                float level = WorldTerrain.SurfaceY(x, z);
+                float topY = bankTop + surface.Sample(cx / _cellSize + 0.5f, cz / _cellSize + 0.5f) - level;
+                var top = new Vector3(cx, topY, cz);
+                var botA = new Vector3(cx, waterline, cz) + nA * 0.62f;
+                var botB = new Vector3(cx, waterline, cz) + nB * 0.62f;
+                Vector3 diagN = ((nA + nB).normalized + Vector3.up * 0.72f).normalized;
+                _surface.AddTriangle(top, botA, botB, diagN, bankColor);
+                _surface.AddTriangle(top, botB, botA, diagN, bankColor);
             }
         }
 
@@ -2082,6 +2106,28 @@ namespace XCity
                         if (x > 0) d = Mathf.Min(d, dist[next - 1] + diag);
                     }
                     dist[idx] = d;
+                }
+            }
+
+            // Two light smoothing passes turn blocky grid chamfer contours into organic curved shore gradients.
+            var smooth = new float[size * size];
+            for (int pass = 0; pass < 2; pass++)
+            {
+                float[] src = pass == 0 ? dist : smooth;
+                float[] dst = pass == 0 ? smooth : dist;
+                for (int z = 0; z < size; z++)
+                {
+                    int row = z * size;
+                    int zPrev = z > 0 ? (z - 1) * size : row;
+                    int zNext = z < size - 1 ? (z + 1) * size : row;
+                    for (int x = 0; x < size; x++)
+                    {
+                        int xPrev = x > 0 ? x - 1 : x;
+                        int xNext = x < size - 1 ? x + 1 : x;
+                        int i = row + x;
+                        if (src[i] <= 0f) { dst[i] = 0f; continue; }
+                        dst[i] = (src[i] * 4f + src[row + xPrev] + src[row + xNext] + src[zPrev + x] + src[zNext + x]) * 0.125f;
+                    }
                 }
             }
 
