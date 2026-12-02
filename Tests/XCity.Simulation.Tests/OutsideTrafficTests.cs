@@ -120,8 +120,9 @@ namespace XCity.Tests
             Assert.True(city.TryFindOutsideRoute(city.BuildingAccessRoad(factory.X, factory.Z), export: true, route));
             Assert.True(route.Highway[0].Ramp.Entrance);
             Assert.Equal(route.Highway[0].Ramp.Bank, FollowStreet(route.Road, route.Streets));
-            Assert.Equal(0, city.CargoExports);
-            Assert.Equal(0, city.LastBudget.CargoExportIncome);
+            Assert.Equal(1, city.IndustrialGateExports);
+            Assert.Equal(1, city.CargoExports);
+            Assert.Equal(CitySimulation.GateExportIncome, city.LastBudget.CargoExportIncome);
         }
 
         [Fact]

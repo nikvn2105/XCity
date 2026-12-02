@@ -11,10 +11,11 @@ namespace XCity
 
     internal readonly struct FarmWarehouseReport
     {
-        internal readonly int Stock, Received, Delivered, Rice, SentToMill;
+        internal readonly int Stock, Received, Delivered, Rice, SentToMill, ExportedPort, ExportedGate;
         internal readonly bool HasMarketRoute, MarketDemandMet, HasMillRoute;
 
-        internal FarmWarehouseReport(int stock, int received, int delivered, bool hasMarketRoute, bool marketDemandMet, int rice = 0, int sentToMill = 0, bool hasMillRoute = false)
+        internal FarmWarehouseReport(int stock, int received, int delivered, bool hasMarketRoute, bool marketDemandMet,
+            int rice = 0, int sentToMill = 0, bool hasMillRoute = false, int exportedPort = 0, int exportedGate = 0)
         {
             Stock = stock;
             Received = received;
@@ -24,6 +25,8 @@ namespace XCity
             Rice = rice;
             SentToMill = sentToMill;
             HasMillRoute = hasMillRoute;
+            ExportedPort = exportedPort;
+            ExportedGate = exportedGate;
         }
     }
 
@@ -66,6 +69,12 @@ namespace XCity
         internal const int RiceMillCapacity = 48;
         internal const int RiceMillRate = 24;
         internal const int MilledRiceIncome = 2;
+        internal const int FarmPortExportRate = 24;
+        internal const int FarmGateExportRate = 16;
+        internal const int FarmPortBonus = 1;
+        private int _farmPortExportUnits, _farmGateExportUnits;
+        public int FarmPortExports => _farmPortExportUnits;
+        public int FarmGateExports => _farmGateExportUnits;
 
         internal static bool IsFarmFreightBuilding(BuildingModel model) =>
             model is BuildingModel.FarmWarehouse or BuildingModel.RiceMill;
@@ -74,7 +83,7 @@ namespace XCity
         {
             internal readonly List<MarketRoute> Routes = new List<MarketRoute>();
             internal List<MarketRoute> MillRoutes;
-            internal int Stock, Rice, Received, Delivered, SentToMill;
+            internal int Stock, Rice, Received, Delivered, SentToMill, ExportedPort, ExportedGate;
             internal bool MarketDemandMet;
         }
 
@@ -257,7 +266,7 @@ namespace XCity
         private int ShipFarmProduce()
         {
             _farmShipments?.Clear();
-            _farmDeliveredUnits = _milledRiceDelivered = 0;
+            _farmDeliveredUnits = _milledRiceDelivered = _farmPortExportUnits = _farmGateExportUnits = 0;
             _farmDispatchRoadVersion = Roads.Version;
             _farmDispatchEndpointVersion = _farmDeliveryEndpointVersion;
             if (_produceMarkets != null)
@@ -280,9 +289,10 @@ namespace XCity
             FarmShipmentRoadVersion = Roads.Version;
             if (_farmWarehouses != null)
                 foreach (var warehouse in _farmWarehouses.Values)
-                    warehouse.Received = warehouse.Delivered = warehouse.SentToMill = 0;
+                    warehouse.Received = warehouse.Delivered = warehouse.SentToMill = warehouse.ExportedPort = warehouse.ExportedGate = 0;
             if (_riceMills != null)
-                foreach (var mill in _riceMills.Values) mill.Received = mill.Delivered = 0;
+                foreach (var mill in _riceMills.Values)
+                    mill.Received = mill.Delivered = mill.ExportedPort = mill.ExportedGate = 0;
             // Intake is limited by stock at the start of this tick. Deliveries later in
             // the tick free space for the next harvest, and may include today's intake.
             if (_farmWarehouses?.Count > 0 && _farms != null)
@@ -307,8 +317,72 @@ namespace XCity
                     route.Path = null;
                     _usedMarketRoutes.RemoveAt(i);
                 }
+            int farmExportIncome = 0;
+            if (_riceMills != null)
+                foreach (var pair in _riceMills)
+                    if (_powered[pair.Key]) farmExportIncome += ExportFarmSurplus(pair.Key, pair.Value, milled: true);
+            if (_farmWarehouses != null)
+                foreach (var pair in _farmWarehouses)
+                    farmExportIncome += ExportFarmSurplus(pair.Key, pair.Value, milled: false);
+
             return (_farmDeliveredUnits - _milledRiceDelivered) * FarmUnitIncome +
-                _milledRiceDelivered * MilledRiceIncome;
+                _milledRiceDelivered * MilledRiceIncome + farmExportIncome;
+        }
+
+        private int ExportFarmSurplus(int index, FarmWarehouse storage, bool milled)
+        {
+            if (storage.Stock <= 0) return 0;
+            int accessRoad = BuildingAccessRoad(index / GridSize, index % GridSize);
+            if (accessRoad < 0) return 0;
+
+            int income = 0;
+            int baseUnitIncome = milled ? MilledRiceIncome : FarmUnitIncome;
+
+            // Priority 1: Export surplus via an open CargoPort (earns port bonus).
+            if (_marinePorts.Count > 0 && HasReachableOpenPort(accessRoad))
+            {
+                int portUnits = Math.Min(storage.Stock, FarmPortExportRate);
+                if (portUnits > 0)
+                {
+                    storage.Rice -= Math.Max(0, portUnits - (storage.Stock - storage.Rice));
+                    storage.Stock -= portUnits;
+                    storage.ExportedPort += portUnits;
+                    _farmPortExportUnits += portUnits;
+                    income += portUnits * (baseUnitIncome + FarmPortBonus);
+                }
+            }
+
+            // Priority 2: Export remaining surplus via highway Map Gate.
+            if (storage.Stock > 0 && _mapGates.Count > 0 && (_diamonds.Count > 0 || _presetRamps.Count > 0) &&
+                TryFindOutsideRoute(accessRoad, export: true, _exportGateRouteScratch))
+            {
+                int gateUnits = Math.Min(storage.Stock, FarmGateExportRate);
+                if (gateUnits > 0)
+                {
+                    storage.Rice -= Math.Max(0, gateUnits - (storage.Stock - storage.Rice));
+                    storage.Stock -= gateUnits;
+                    storage.ExportedGate += gateUnits;
+                    _farmGateExportUnits += gateUnits;
+                    income += gateUnits * baseUnitIncome;
+                }
+            }
+
+            return income;
+        }
+
+        private bool HasReachableOpenPort(int startRoad)
+        {
+            foreach (int anchor in _marinePorts)
+            {
+                int px = anchor / GridSize, pz = anchor % GridSize;
+                CityCell cell = _cells[px, pz];
+                if (cell.Model != BuildingModel.CargoPort) continue;
+                if (!TryPortApproach(px, pz, cell.Model, cell.LotTurns, false, out _, out _)) continue;
+                int portRoad = BuildingAccessRoad(px, pz);
+                if (portRoad >= 0 && (portRoad == startRoad || TryFindFarmPath(startRoad, portRoad, _farmRouteScratch)))
+                    return true;
+            }
+            return false;
         }
 
         private void ReceiveHarvest(int owner, Farm farm)
@@ -419,7 +493,8 @@ namespace XCity
             RefreshPower();
             RefreshMarketRoutes();
             return new FarmWarehouseReport(warehouse.Stock, warehouse.Received, warehouse.Delivered,
-                warehouse.Routes.Count > 0, warehouse.MarketDemandMet, warehouse.Rice, warehouse.SentToMill, HasMillRoute(warehouse));
+                warehouse.Routes.Count > 0, warehouse.MarketDemandMet, warehouse.Rice, warehouse.SentToMill, HasMillRoute(warehouse),
+                warehouse.ExportedPort, warehouse.ExportedGate);
         }
 
         internal int ProduceMarketReceived(int index) =>

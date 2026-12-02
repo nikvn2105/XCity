@@ -6,6 +6,7 @@ namespace XCity
     public sealed partial class CitySimulation
     {
         public const int CargoExportIncome = 2;
+        public const int GateExportIncome = 1;
         internal const int CargoMaxRoadTiles = MaxCommuteCost / RoadStepCost;
         private const int CargoTaxWithShortage = 75;
         private const int TruckCarEquivalent = 2;
@@ -14,7 +15,27 @@ namespace XCity
 
         public bool NeedsCargoDelivery(int x, int z) => CargoShortageAt(x, z, CellType.Commercial);
         public bool CannotShipCargo(int x, int z) => CargoShortageAt(x, z, CellType.Industrial);
-        public int CargoExports => (_trafficResult?.CargoExports ?? 0) + _portExportsBySea;
+        private int _industrialGateExports;
+        private readonly OutsideRoute _exportGateRouteScratch = new OutsideRoute();
+        public int IndustrialPortExports => (_trafficResult?.CargoExports ?? 0) + _portExportsBySea;
+        public int IndustrialGateExports => _industrialGateExports;
+        public int CargoExports => IndustrialPortExports + IndustrialGateExports;
+        public int PortExports => IndustrialPortExports + FarmPortExports;
+        public int GateExports => IndustrialGateExports + FarmGateExports;
+
+        private void RefreshIndustrialGateExports()
+        {
+            _industrialGateExports = 0;
+            if (_mapGates.Count == 0 || (_diamonds.Count == 0 && _presetRamps.Count == 0)) return;
+            foreach (int lot in _occupied)
+            {
+                int x = lot / GridSize, z = lot % GridSize;
+                if (!CannotShipCargo(x, z)) continue;
+                int road = BuildingAccessRoad(x, z);
+                if (road >= 0 && TryFindOutsideRoute(road, export: true, _exportGateRouteScratch))
+                    _industrialGateExports++;
+            }
+        }
 
         private bool CargoShortageAt(int x, int z, CellType type) =>
             _trafficResult != null && IsInBounds(x, z) && _cells[x, z].Type == type && _cells[x, z].Level > 0 &&
