@@ -785,9 +785,10 @@ namespace XCity
         internal const string UiKitApply = "Áp dụng";
         internal const string BuildTurn = "Xoay 90°";
         internal const string BuildFront = "Đổi mặt tiền";
+        internal const string BuildSnapFront = "Xoay mặt";
         internal const string ReviewBridgeStart = "Kéo từ bờ này sang bờ kia để xem trước cầu";
         internal const string ReviewBridgeReady = "Kiểm tra nhịp cầu rồi bấm Xây";
-        internal const string BuildZoneLegend = "Xanh: hợp lệ · Vàng: ô dư · Đỏ: ô lỗi";
+        internal const string BuildZoneLegend = "Lô sáng sẽ được phân khu khi xác nhận";
         internal const string BuildQuoteChanged = "Bản xem trước đã đổi. Kiểm tra lại rồi xác nhận.";
         internal const string ReviewBuildHint = "Kiểm tra phương án rồi bấm Xây hoặc Áp dụng";
         internal const string ReviewTerrainHint = "Kiểm tra rồi bấm Áp dụng";

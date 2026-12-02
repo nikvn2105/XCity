@@ -92,44 +92,105 @@ namespace XCity
             _constructionGhostRenderer.enabled = mesh.VertexCount != 0;
         }
 
-        private bool UsingRoadsideStation => IsSinglePlacement && _activeBuildingModel == BuildingModel.FireStationSmall;
+        private bool UsingRoadsideStation => !_buildViewOnly && !UsingDeepZoning &&
+            CitySimulation.UsesRoadFrontage(StrokeType, _activeBuildingModel);
+
+        private bool UsingSpecialBuildingPlacement => !_buildViewOnly && !UsingDeepZoning && !UsingContainerYard &&
+            _activeBuildingModel != BuildingModel.Default &&
+            (IsSinglePlacement || IsZoneBuildTool(_activeTool));
+
+        private bool PreviewSpecialBuilding(Vector2 screen, bool stage = false)
+        {
+            if (!TryGetCell(screen, out var cell))
+            {
+                if (_constructionGhostRenderer != null) _constructionGhostRenderer.enabled = false;
+                return false;
+            }
+            _pendingBuildCell = cell;
+            if (stage) StageBuild(PendingBuild.Building);
+            else
+            {
+                LotIssue issue = _city.QuoteManualPlacement(cell.x, cell.y, StrokeType, _activeBuildingModel, _placementTurns,
+                    out var lot, out _, out _);
+                ShowPlacementGhost(lot, issue == LotIssue.None);
+            }
+            return true;
+        }
 
         private bool PreviewRoadsideStation(Vector2 screen, bool stage = false)
         {
             if (TryGetGroundPoint(screen, out var pointer, out _))
             {
-                LotIssue issue = _city.QuoteRoadsideStation(pointer, out var pose, out var lot, out _);
-                if (pose.Exists)
+                _roadsidePointer = pointer;
+                if (stage) StageBuild(PendingBuild.RoadsideStation);
+                else
                 {
-                    if (stage)
-                    {
-                        _roadsidePointer = pointer;
-                        StageBuild(PendingBuild.RoadsideStation);
-                    }
-                    else ShowRoadsideStationGhost(pose, lot, issue == LotIssue.None);
-                    return true;
+                    LotIssue issue = _city.QuoteFrontageBuilding(pointer, StrokeType, _activeBuildingModel, _frontagePreference,
+                        out var pose, out _, out _);
+                    TrackBuildingSnap(pose, issue is LotIssue.None or LotIssue.Funds);
+                    ShowRoadsideStationGhost(pose, issue == LotIssue.None);
                 }
+                return true;
             }
             if (_constructionGhostRenderer != null) _constructionGhostRenderer.enabled = false;
             return false;
         }
 
-        private void ShowRoadsideStationGhost(RoadsideStation pose, BuildingLot lot, bool valid)
+        private void TrackBuildingSnap(RoadsideStation pose, bool snapped)
+        {
+            if (!snapped) { _trackedFrontage = default; return; }
+            var before = _trackedFrontage;
+            _trackedFrontage = pose;
+            if (before.Exists)
+            {
+                RoadPoint delta = pose.Center + pose.Facing * pose.Setback -
+                    (before.Center + before.Facing * before.Setback);
+                if (RoadPoint.Dot(before.Facing, pose.Facing) > .78f &&
+                    Mathf.Abs(RoadPoint.Dot(delta, pose.Facing)) < .8f) return;
+            }
+            PlayRoadSnapHaptic();
+        }
+
+        private void ShowRoadsideStationGhost(RoadsideStation pose, bool valid)
         {
             EnsureConstructionGhost();
             var mesh = _constructionGhost;
             mesh.Clear();
-            if (pose.Exists)
+            if (!pose.Exists)
+            {
+                var size = ActiveFootprint;
+                pose = new RoadsideStation { x = _roadsidePointer.X, z = _roadsidePointer.Z,
+                    width = (byte)size.Width, depth = (byte)size.Depth };
+            }
+            var lot = pose.Lot();
+            if (CitySimulation.IsInBounds(lot.MinX, lot.MinZ) && CitySimulation.IsInBounds(lot.MaxX, lot.MaxZ))
             {
                 var cell = new CityCell
                 {
-                    Type = CellType.CivicService, Model = BuildingModel.FireStationSmall, Level = 1,
-                    Height = BuildingCatalog.Get(BuildingModel.FireStationSmall).Height, Roadside = pose
+                    Type = StrokeType, Model = _activeBuildingModel, Level = 1, Style = _activeBuildingStyle,
+                    Height = Mathf.Max(1.5f, BuildingCatalog.Get(_activeBuildingModel).Height), Roadside = pose
                 };
-                BuildingChunkRenderer.BuildRoadsideStation(mesh, cell, lot, CellSize, 0, 0, full: true);
+                int anchor = pose.anchorPlusOne - 1;
+                int style = BuildingChunkRenderer.PickZonedStyle(_city, anchor >= 0 ? anchor / GridSize : lot.MinX,
+                    anchor >= 0 ? anchor % GridSize : lot.MaxZ, cell);
+                BuildingChunkRenderer.BuildRoadsideBuilding(mesh, cell, lot, CellSize, 0, 0, full: true, style);
                 Color32 tint = valid ? UiTheme.Valid : UiTheme.Error;
                 tint.a = 144;
                 mesh.SetVertexColor(0, mesh.VertexCount, tint);
+                if (pose.Exists)
+                {
+                    RoadPoint edge = pose.Center + pose.Facing * (pose.Setback - pose.roadEdge);
+                    RoadPoint across = pose.Facing.Right * Mathf.Min(.8f, pose.Span * .45f);
+                    mesh.AddQuad(Surface(edge - across, -.035f), Surface(edge + across, -.035f),
+                        Surface(edge + across, .035f), Surface(edge - across, .035f), Vector3.up, tint);
+
+                    Vector3 Surface(RoadPoint point, float shift)
+                    {
+                        point += pose.Facing * shift;
+                        float x = point.X * CellSize, z = point.Z * CellSize;
+                        return new Vector3(x, WorldTerrain.SurfaceY(x, z, CellSize) + .19f, z);
+                    }
+                }
             }
             mesh.ApplyTo(_constructionGhostMesh);
             _constructionGhostRenderer.enabled = mesh.VertexCount != 0;

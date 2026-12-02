@@ -11,6 +11,10 @@ on:
         description: "Capture only camera control previews"
         type: boolean
         default: false
+      frontage_only:
+        description: "Capture zoning and building placement along roads"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -63,7 +67,7 @@ jobs:
           sudo apt-get install -y xvfb libgl1-mesa-dri libglu1-mesa
 
       - name: Capture management previews
-        if: ${{ !inputs.camera_only || inputs.management_only }}
+        if: ${{ !inputs.frontage_only && (!inputs.camera_only || inputs.management_only) }}
         shell: bash
         run: |
           exe="$(find build/StandaloneLinux64 -maxdepth 2 -type f -name XCity | head -n1)"
@@ -83,7 +87,7 @@ jobs:
           done
 
       - name: Capture camera control previews
-        if: ${{ !inputs.management_only || inputs.camera_only }}
+        if: ${{ !inputs.frontage_only && (!inputs.management_only || inputs.camera_only) }}
         shell: bash
         run: |
           exe="$(find build/StandaloneLinux64 -maxdepth 2 -type f -name XCity | head -n1)"
@@ -98,8 +102,30 @@ jobs:
             grep -q "XCITY_CAMERA_CONTROLS ${width}x${height} fixed=True reachable=True follow=outside-driver-free" "$folder/player.log"
           done
 
+      - name: Capture road frontage previews
+        if: ${{ inputs.frontage_only }}
+        shell: bash
+        run: |
+          exe="$(find build/StandaloneLinux64 -maxdepth 2 -type f -name XCity | head -n1)"
+          test -n "$exe"
+          chmod +x "$exe" || sudo chmod +x "$exe"
+          for scene in FreeStreet BuildReview; do
+            folder="$PWD/preview/frontage-$scene"
+            mkdir -p "$folder"
+            LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s '-screen 0 1560x720x24' "$exe" \
+              -force-gfx-direct -force-glcore -screen-fullscreen 0 -screen-width 1560 -screen-height 720 \
+              -logFile "$folder/player.log" -xcityPreview "$folder" "-xcity${scene}Preview" || {
+                tail -n 100 "$folder/player.log"
+                exit 1
+              }
+          done
+          grep -q 'XCITY_FRONTAGE_BUILD brush=pass drag=pass keepPose=pass' preview/frontage-FreeStreet/player.log
+          grep -q 'XCITY_BUILD_REVIEW .* rotation=ok' preview/frontage-BuildReview/player.log
+          test -s preview/frontage-FreeStreet/frontage-zoning-available.png
+          test -s preview/frontage-FreeStreet/frontage-zoning-paint.png
+
       - name: Capture preview screenshots
-        if: ${{ !inputs.management_only && !inputs.camera_only }}
+        if: ${{ !inputs.frontage_only && !inputs.management_only && !inputs.camera_only }}
         shell: bash
         run: |
           exe="$(find build/StandaloneLinux64 -maxdepth 2 -type f -name XCity | head -n1)"
@@ -240,7 +266,7 @@ jobs:
 
       - name: Upload container unloading screenshots
         uses: actions/upload-artifact@v4
-        if: ${{ always() && !inputs.management_only && !inputs.camera_only }}
+        if: ${{ always() && !inputs.frontage_only && !inputs.management_only && !inputs.camera_only }}
         with:
           name: XCity-truck-unloading-screenshots
           path: preview/truck-unloading/

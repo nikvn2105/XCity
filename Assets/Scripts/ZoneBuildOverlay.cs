@@ -9,10 +9,10 @@ namespace XCity
     {
         private const int Size = ChunkRenderScheduler.Size;
         private const int Count = ChunkRenderScheduler.Count;
-        private const int WorkPerFrame = 8;
+        private const int WorkPerFrame = 2;
         private readonly CitySimulation _city;
         private readonly float _cellSize;
-        private readonly Func<int, int, bool> _open, _frontage;
+        private readonly List<ZonedPlot> _plots = new List<ZonedPlot>();
         private readonly Material _material;
         private readonly GameObject _root;
         private readonly MeshBuilder _builder = new MeshBuilder();
@@ -23,13 +23,12 @@ namespace XCity
         private CellType _type;
         private Color32 _color;
         private int _depth;
+        private Density? _density;
 
         internal ZoneBuildOverlay(CitySimulation city, float cellSize, Material material, Transform parent)
         {
             _city = city;
             _cellSize = cellSize;
-            _open = city.IsOpenZoneTile;
-            _frontage = city.HasZoneRoadAccess;
             _material = new Material(material);
             _material.SetFloat("_UseVertexAlpha", 1);
             _material.SetFloat("_OverlayZTest", (float)CompareFunction.LessEqual);
@@ -38,14 +37,16 @@ namespace XCity
             _root.SetActive(false);
             _city.CellChanged += MarkTile;
             _city.TerrainChanged += MarkTile;
+            _city.RoadSegmentChanged += MarkSegment;
         }
 
-        internal void Configure(CellType type, int depth, Color color)
+        internal void Configure(CellType type, int depth, Color color, Density? density = null)
         {
-            if (type != _type || depth != _depth)
+            if (type != _type || depth != _depth || density != _density)
             {
                 _type = type;
                 _depth = depth;
+                _density = density;
                 _color = color;
                 // Include cached chunks (which may need to clear) and the streets which seed new tiles.
                 for (int index = 0; index < _meshes.Length; index++)
@@ -69,10 +70,15 @@ namespace XCity
             if (_depth == 0) return;
             int max = CitySimulation.GridSize - 1;
             // A road edit can change the frontage behind an adjacent sidewalk.
-            int reach = _city.Roads.HasSidewalks ? _depth + 1 : _depth;
+            int reach = _depth + 2;
             for (int cx = Math.Max(0, x - reach) / Size; cx <= Math.Min(max, x + reach) / Size; cx++)
             for (int cz = Math.Max(0, z - reach) / Size; cz <= Math.Min(max, z + reach) / Size; cz++)
                 MarkChunk(cx, cz);
+        }
+
+        private void MarkSegment(int id, RoadSegment segment, bool added)
+        {
+            foreach (var (x, z) in CitySimulation.SegmentFootprint(segment)) MarkTile(x, z);
         }
 
         private void MarkChunk(int cx, int cz)
@@ -100,31 +106,18 @@ namespace XCity
             int startX = index / Count * Size, startZ = index % Count * Size;
             int endX = Math.Min(startX + Size, CitySimulation.GridSize);
             int endZ = Math.Min(startZ + Size, CitySimulation.GridSize);
-            for (int x = startX; x < endX; x++)
-            for (int z = startZ; z < endZ; z++)
+            int margin = _depth;
+            _city.PlanFrontageZone(Math.Max(0, startX - margin), Math.Max(0, startZ - margin),
+                Math.Min(CitySimulation.GridSize - 1, endX + margin - 1),
+                Math.Min(CitySimulation.GridSize - 1, endZ + margin - 1), _type, _depth, _density, _plots,
+                checkBudget: false);
+            Color32 tint = _color;
+            tint.a = 96;
+            foreach (var plot in _plots)
             {
-                int distance = _type == CellType.Residential ? _city.ResidentialBuildDistance(x, z) :
-                    ZoneBuildCoverage.Distance(x, z, _depth, _open, _frontage);
-                if (distance == 0) continue;
-                var road = distance == 1 ? _city.Roads.GetFrontageAccess(x, z) : RoadConnections.None;
-                float left = (x - startX + .04f) * _cellSize, right = left + .92f * _cellSize;
-                float bottom = (z - startZ + .04f) * _cellSize, top = bottom + .92f * _cellSize;
-                TerrainPatch surface = WorldTerrain.GetSurface(x, z);
-                const float lift = .14f;
-                _builder.AddQuadColors(new Vector3(left, surface.Sample(.04f, .04f) + lift, bottom),
-                    new Vector3(left, surface.Sample(.04f, .96f) + lift, top),
-                    new Vector3(right, surface.Sample(.96f, .96f) + lift, top),
-                    new Vector3(right, surface.Sample(.96f, .04f) + lift, bottom),
-                    Tint(RoadConnections.West | RoadConnections.South), Tint(RoadConnections.West | RoadConnections.North),
-                    Tint(RoadConnections.East | RoadConnections.North), Tint(RoadConnections.East | RoadConnections.South),
-                    Vector3.up);
-
-                Color32 Tint(RoadConnections corner)
-                {
-                    var tint = _color;
-                    tint.a = (byte)(distance == 1 ? (road & corner) != 0 ? 127 : 67 : Math.Max(24, 92 - 20 * distance));
-                    return tint;
-                }
+                RoadsideStation pose = plot.Frontage;
+                if (pose.x >= startX && pose.x < endX && pose.z >= startZ && pose.z < endZ)
+                    AddFootprint(_builder, pose, _cellSize, startX, startZ, .16f, tint);
             }
 
             GameObject chunk = _chunks[index];
@@ -150,10 +143,30 @@ namespace XCity
             if (!chunk.activeSelf) chunk.SetActive(true);
         }
 
+        internal static void AddFootprint(MeshBuilder mesh, RoadsideStation pose, float cellSize, int originX,
+            int originZ, float lift, Color32 color)
+        {
+            RoadPoint across = pose.Facing.Right * (pose.Span * .48f);
+            RoadPoint along = pose.Facing * (pose.Length * .48f);
+            int divisions = Math.Max(1, Math.Max((int)pose.width, pose.depth));
+            for (int x = 0; x < divisions; x++)
+            for (int z = 0; z < divisions; z++)
+                mesh.AddQuad(Point(x, z), Point(x, z + 1), Point(x + 1, z + 1), Point(x + 1, z), Vector3.up, color);
+
+            Vector3 Point(int x, int z)
+            {
+                RoadPoint point = pose.Center + across * (2f * x / divisions - 1f) + along * (2f * z / divisions - 1f);
+                return new Vector3((point.X - originX) * cellSize,
+                    WorldTerrain.SurfaceY(point.X * cellSize, point.Z * cellSize, cellSize) + lift,
+                    (point.Z - originZ) * cellSize);
+            }
+        }
+
         public void Dispose()
         {
             _city.CellChanged -= MarkTile;
             _city.TerrainChanged -= MarkTile;
+            _city.RoadSegmentChanged -= MarkSegment;
             foreach (Mesh mesh in _meshes)
                 if (mesh != null) UnityEngine.Object.Destroy(mesh);
             UnityEngine.Object.Destroy(_material);

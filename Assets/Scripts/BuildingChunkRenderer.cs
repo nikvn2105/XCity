@@ -369,9 +369,11 @@ namespace XCity
                     }
 
                     CityCell cell = _city.GetCell(x, z);
-                    if (cell.Roadside.Exists)
+                    if (cell.Roadside.Exists && cell.Type != CellType.School)
                     {
-                        BuildRoadsideStation(meshBuilder, cell, _city.GetBuildingLot(x, z), _cellSize, startX, startZ, full);
+                        _waitingRendered[x, z] = false;
+                        BuildRoadsideBuilding(meshBuilder, cell, _city.GetBuildingLot(x, z), _cellSize, startX, startZ,
+                            full, PickZonedStyle(_city, x, z, cell));
                         continue;
                     }
                     if (AppendCustomParkTile(meshBuilder, cell, x, z, startX, startZ, full))
@@ -602,9 +604,10 @@ namespace XCity
                 for (int z = startZ; z < endZ; z++)
                 {
                     CityCell cell = _city.GetCell(x, z);
-                    if (cell.Roadside.Exists)
+                    if (cell.Roadside.Exists && cell.Type != CellType.School)
                     {
-                        BuildRoadsideStation(_farBuilder, cell, _city.GetBuildingLot(x, z), _cellSize, originX, originZ, full: false);
+                        BuildRoadsideBuilding(_farBuilder, cell, _city.GetBuildingLot(x, z), _cellSize, originX, originZ,
+                            full: false, PickZonedStyle(_city, x, z, cell));
                         continue;
                     }
                     if (AppendCustomParkTile(_farBuilder, cell, x, z, originX, originZ, false)) continue;
@@ -698,8 +701,8 @@ namespace XCity
             }
         }
 
-        internal static void BuildRoadsideStation(MeshBuilder mesh, CityCell cell, BuildingLot lot,
-            float cellSize, int originX, int originZ, bool full)
+        internal static void BuildRoadsideBuilding(MeshBuilder mesh, CityCell cell, BuildingLot lot,
+            float cellSize, int originX, int originZ, bool full, int zonedStyle = -1)
         {
             RoadsideStation pose = cell.Roadside;
             float top = lot.SurfaceTop();
@@ -711,18 +714,32 @@ namespace XCity
             int start = mesh.VertexCount;
             mesh.SetFrame(center, 0);
             float floorHeight = top - bottom + CityChunkRenderer.BuildingBase;
-            float span = RoadsideStation.HalfWidth * 2f * cellSize;
+            float span = pose.Span * cellSize, depth = pose.Length * cellSize;
             var concrete = new Color32(164, 161, 151, 255);
             mesh.AddBox(new Vector3(0f, CityChunkRenderer.BuildingBase - floorHeight * .5f, 0f),
-                new Vector3(span, floorHeight, span), concrete, concrete);
+                new Vector3(span, floorHeight, depth), concrete, concrete);
             RoadPoint front = pose.Facing;
-            float pavingStart = span * .5f - .02f;
-            float pavingEnd = (pose.Setback - .42f) * cellSize;
-            mesh.AddQuad(new Vector3(-.65f, CityChunkRenderer.BuildingBase, pavingStart),
-                StreetEnd(-.65f), StreetEnd(.65f), new Vector3(.65f, CityChunkRenderer.BuildingBase, pavingStart),
-                Vector3.up, concrete);
-            if (full) BuildingMeshFactory.Build(mesh, lot.MinX, lot.MaxZ, cell, 0, center);
-            else BuildingMeshFactory.BuildOverview(mesh, cell, 0, center);
+            float pavingStart = depth * .5f - .02f;
+            float pavingEnd = (pose.Setback - (pose.HasFrontage ? pose.roadEdge : .42f)) * cellSize;
+            if (pose.Exists)
+                mesh.AddQuad(new Vector3(-.65f, CityChunkRenderer.BuildingBase, pavingStart),
+                    StreetEnd(-.65f), StreetEnd(.65f), new Vector3(.65f, CityChunkRenderer.BuildingBase, pavingStart),
+                    Vector3.up, concrete);
+            if (cell.IsPlannedZone && cell.Level == 0)
+                BuildingMeshFactory.BuildPlannedPlot(mesh, cell, 0, center, span, depth, full);
+            else if (cell.Type == CellType.School)
+                BuildingMeshFactory.BuildSchoolCampus(mesh, cell, center, 0, span, depth, full);
+            else if (CitySimulation.IsZoneLot(cell))
+                BuildingMeshFactory.BuildZoneLot(mesh, cell, BuildingMeshFactory.PickZoneLotStyle(lot.MinX, lot.MaxZ, cell),
+                    center, cellSize * RoadsideStation.HalfWidth * 2f, full);
+            else
+            {
+                int modelStart = mesh.VertexCount;
+                if (full) BuildingMeshFactory.Build(mesh, lot.MinX, lot.MaxZ, cell, 0, center, zonedStyle: zonedStyle);
+                else BuildingMeshFactory.BuildOverview(mesh, cell, 0, center, zonedStyle);
+                if (pose.width > 1 || pose.depth > 1)
+                    mesh.StretchHorizontal(modelStart, center, pose.width, pose.depth);
+            }
             mesh.RotateHorizontal(start, center, front);
             mesh.SetFrame(Vector3.zero, 0);
 
@@ -899,9 +916,14 @@ namespace XCity
             }
 
             bool rotated = (facing & 1) != 0;
-            AddLotFoundation(mesh, campus, center);
-            BuildingMeshFactory.BuildSchoolCampus(mesh, cell, center, facing,
-                (rotated ? campus.Depth : campus.Width) * _cellSize, (rotated ? campus.Width : campus.Depth) * _cellSize, detail);
+            if (cell.Roadside.HasFrontage)
+                BuildRoadsideBuilding(mesh, cell, campus, _cellSize, originX, originZ, detail);
+            else
+            {
+                AddLotFoundation(mesh, campus, center);
+                BuildingMeshFactory.BuildSchoolCampus(mesh, cell, center, facing,
+                    (rotated ? campus.Depth : campus.Width) * _cellSize, (rotated ? campus.Width : campus.Depth) * _cellSize, detail);
+            }
             if (!cell.HasSchoolWing) return;
             AddLotFoundation(mesh, wing, wingCenter);
             BuildingMeshFactory.BuildSchoolWing(mesh, cell, wingCenter, facing,

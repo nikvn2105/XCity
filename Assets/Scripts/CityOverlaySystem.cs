@@ -70,10 +70,10 @@ namespace XCity
             _city.CellChanged += OnCellChanged;
         }
 
-        internal void ShowZoneBuild(CellType type, int depth, Color tint)
+        internal void ShowZoneBuild(CellType type, int depth, Color tint, Density? density = null)
         {
             _zoneBuild ??= new ZoneBuildOverlay(_city, _cellSize, _material, _go.transform.parent);
-            _zoneBuild.Configure(type, depth, tint);
+            _zoneBuild.Configure(type, depth, tint, density);
         }
 
         internal void HideZoneBuild() => _zoneBuild?.SetVisible(false);

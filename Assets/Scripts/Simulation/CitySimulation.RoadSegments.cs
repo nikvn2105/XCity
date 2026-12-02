@@ -200,6 +200,7 @@ namespace XCity
 
         internal bool TryBuildSliderRoad(RoadSegment segment)
         {
+            if (SliderCoversFrontage(segment)) return false;
             if (segment.type == RoadType.Highway || segment.wideAvenue) return TryBuildSegment(segment, out _);
             if (!segment.SliderRadiusFits()) return false;
 
@@ -221,6 +222,40 @@ namespace XCity
                 cost += tileCost;
             }
             return cost <= Money && TryBuildSegment(segment, out _);
+        }
+
+        internal bool SliderCoversFrontage(RoadSegment segment)
+        {
+            if (_frontageAnchors.Count == 0) return false;
+            float left = Math.Min(segment.ax, Math.Min(segment.bx, segment.cx)) - 2f;
+            float right = Math.Max(segment.ax, Math.Max(segment.bx, segment.cx)) + 2f;
+            float bottom = Math.Min(segment.az, Math.Min(segment.bz, segment.cz)) - 2f;
+            float top = Math.Max(segment.az, Math.Max(segment.bz, segment.cz)) + 2f;
+            RoadArc arc = null;
+            float half = segment.wideAvenue ? HighwayGeometry.AvenueHalfWidth :
+                segment.type == RoadType.Highway ? HighwayGeometry.HalfWidth : .445f;
+            Span<RoadPoint> polygon = stackalloc RoadPoint[4];
+            foreach (int index in _frontageAnchors)
+            {
+                var pose = _cells[index / GridSize, index % GridSize].Roadside;
+                var lot = pose.Lot();
+                if (lot.MinX > right || lot.MaxX + 1 < left || lot.MinZ > top || lot.MaxZ + 1 < bottom) continue;
+                arc ??= new RoadArc(segment);
+                int steps = Math.Max(1, (int)Math.Ceiling(arc.Length * 4f));
+                RoadPoint a = arc.Sample(0f, out var direction);
+                polygon[0] = a - direction.Right * half;
+                polygon[3] = a + direction.Right * half;
+                for (int i = 1; i <= steps; i++)
+                {
+                    RoadPoint b = arc.Sample(arc.Length * i / steps, out direction);
+                    polygon[1] = b - direction.Right * half;
+                    polygon[2] = b + direction.Right * half;
+                    if (pose.OverlapsPolygon(polygon)) return true;
+                    polygon[0] = polygon[1];
+                    polygon[3] = polygon[2];
+                }
+            }
+            return false;
         }
 
         private bool TryBuildWideAvenueCurve(RoadSegment segment, out int id)

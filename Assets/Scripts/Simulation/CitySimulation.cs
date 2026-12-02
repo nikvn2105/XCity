@@ -287,7 +287,7 @@ namespace XCity
         [NonSerialized] internal RoadsideStation Roadside;
         internal int LotAnchor;
         internal bool IsBuildingPart => Type is CellType.BuildingPart or CellType.FarmField;
-        internal bool HasBuildingLot => LotWidth > 1 || LotDepth > 1;
+        internal bool HasBuildingLot => LotWidth > 1 || LotDepth > 1 || Roadside.HasFrontage;
         internal bool IsBridge => BridgeAxis != RoadConnections.None;
     }
 
@@ -338,7 +338,8 @@ namespace XCity
         internal const int RoadsideStationSchemaVersion = SmartDiamondSchemaVersion + 1;
         internal const int CoastalProfilesSchemaVersion = RoadsideStationSchemaVersion + 1;
         internal const int WideBeachesSchemaVersion = CoastalProfilesSchemaVersion + 1;
-        internal const int CurrentSchemaVersion = WideBeachesSchemaVersion;
+        internal const int RoadFrontageSchemaVersion = WideBeachesSchemaVersion + 1;
+        internal const int CurrentSchemaVersion = RoadFrontageSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -467,6 +468,11 @@ namespace XCity
             int index = CellIndex(x, z);
             TrackSegmentCell(index, type);
             CityCell current = _cells[x, z];
+            if (previous.Roadside.HasFrontage != current.Roadside.HasFrontage)
+            {
+                if (current.Roadside.HasFrontage) _frontageAnchors.Add(index);
+                else _frontageAnchors.Remove(index);
+            }
             ForgetRemovedFoundation(index, previous);
             if (type == CellType.RailYard || previous.Type == CellType.RailYard)
             {
@@ -854,7 +860,7 @@ namespace XCity
                 bridgeGroup = BuildingAnchorIndex(x, z);
                 CityCell anchor = _cells[bridgeGroup / GridSize, bridgeGroup % GridSize];
                 if (anchor.Model == BuildingModel.CargoPort && HasPortYards(bridgeGroup)) return false;
-                int tiles = lot.Width * lot.Depth;
+                int tiles = anchor.Roadside.HasFrontage ? anchor.LotWidth * anchor.LotDepth : lot.Width * lot.Depth;
                 if (anchor.HasSchoolWing)
                 {
                     BuildingLot wing = SchoolWingLot(anchor);
@@ -933,7 +939,8 @@ namespace XCity
                 if (IsFarm(anchor.Model)) return RemoveFarmTiles(bridgeGroup, CellIndex(x, z), cost, changed);
                 RecordDisplacement(anchorX, anchorZ, anchor);
                 Money -= cost;
-                CityCell replacement = IsZoneLot(anchor) ? new CityCell { Type = anchor.Type, Style = anchor.Style } : default;
+                CityCell replacement = IsZoneLot(anchor) && !anchor.Roadside.HasFrontage ?
+                    new CityCell { Type = anchor.Type, Style = anchor.Style } : default;
                 if (BuildingStyleCatalog.IndustrialLotModelIndex(anchor, anchor.Style) >= 0) replacement.Style = 0;
                 BuildingLot campus = GetBuildingLot(x, z);
                 if (!anchor.HasSchoolWing)
@@ -1343,6 +1350,7 @@ namespace XCity
                     TickCount = snapshot.tick
                 };
                 if (!restored.RestoreTerrainEdits(snapshot)) return false;
+                if (!ReadRoadsideStations(snapshot, out var roadside)) return false;
                 int previous = -1;
                 List<int> schoolWings = null;
                 for (int i = 0; i < snapshot.cells.Length; i++)
@@ -1362,15 +1370,20 @@ namespace XCity
                     }
                     if (snapshot.schemaVersion < BuildingLotSchemaVersion)
                         cell.LotWidth = cell.LotDepth = cell.LotTurns = 0;
-                    if (!IsValidSavedCell(cell, snapshot.schemaVersion)) return false;
                     int index = legacy ? CellIndex(i / LegacySize + LegacyOffset, i % LegacySize + LegacyOffset) :
                         snapshot.cellIndices[i];
                     if (index <= previous || index >= GridSize * GridSize || (!legacy && cell.Type == CellType.Empty))
                         return false;
                     previous = index;
-                    if (cell.Type == CellType.Empty) continue;
                     int x = index / GridSize;
                     int z = index % GridSize;
+                    if (roadside != null && roadside.TryGetValue(index, out var pose))
+                    {
+                        cell.Roadside = pose;
+                        if (!ValidSavedRoadside(cell, x, z)) return false;
+                    }
+                    if (!IsValidSavedCell(cell, snapshot.schemaVersion)) return false;
+                    if (cell.Type == CellType.Empty) continue;
                     if (restored._cells[x, z].Type != CellType.Empty) return false;
                     if (cell.HasSchoolWing) (schoolWings ??= new List<int>()).Add(index);
                     if (cell.HasBuildingLot)
@@ -1414,7 +1427,7 @@ namespace XCity
                 restored.RestoreBudget(snapshot);
                 if (!restored.RestoreUtilityOutputs(snapshot)) return false;
                 restored.RestoreRoadSegments(snapshot);
-                if (!restored.RestoreRoadsideStations(snapshot)) return false;
+                if (!restored.RestoreFrontageClaims()) return false;
                 if (!restored.RestoreHighways(snapshot) || !restored.RestoreElevatedHighways(snapshot) || !restored.RestoreDiamonds(snapshot) || !restored.RestoreMoveIns(snapshot) || !restored.RestorePresetRamps(snapshot)) return false;
                 if (!restored.RestoreBusRoutes(snapshot)) return false;
                 if (!restored.RestoreMetroRoutes(snapshot)) return false;
@@ -1452,7 +1465,11 @@ namespace XCity
                 cell.Level != 0 || cell.RoadType != RoadType.Street ||
                 (cell.OverpassAxis != BridgeAlongX && cell.OverpassAxis != BridgeAlongZ) ||
                 (cell.IsBridge && cell.BridgeAxis != cell.OverpassAxis))) return false;
-            if (HasManualFacing(cell))
+            if (cell.Roadside.HasFrontage)
+            {
+                if (version < RoadFrontageSchemaVersion || cell.Type == CellType.Empty) return false;
+            }
+            else if (HasManualFacing(cell))
             {
                 if (version < PlacementFacingSchemaVersion || cell.LotTurns >= BuildingFronts.Length ||
                     !CanStoreManualFacing(cell.Type, cell.Model) || BuildingCatalog.Footprint(cell.Model).IsMultiTile) return false;
@@ -1536,7 +1553,7 @@ namespace XCity
                     if (version < UtilitySchemaVersion || cell.Type != option.Type || cell.Level != 1 ||
                         cell.Height != option.Height || (size.IsMultiTile
                             ? cell.LotWidth != size.Width || cell.LotDepth != size.Depth
-                            : cell.HasBuildingLot)) return false;
+                            : cell.HasBuildingLot && !cell.Roadside.HasFrontage)) return false;
                 }
                 int civicTier = ServiceCatalog.CivicTier(cell.Model);
                 if (civicTier == 3)

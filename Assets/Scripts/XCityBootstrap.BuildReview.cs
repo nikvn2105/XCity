@@ -13,7 +13,8 @@ namespace XCity
         private int _placementTurns = -1, _placementFacings, _quotedTurns;
         private int _presentedBuildCost;
         private RoadPoint _roadsidePointer;
-        private RoadsideStation _quotedStation;
+        private RoadsideStation _quotedStation, _alternateFrontage, _trackedFrontage;
+        private RoadPoint _frontagePreference;
         private GameObject _buildReview;
         private Button _confirmBuild, _adjustBuild, _diamondPrevButton, _diamondNextButton;
         private Text _buildReviewText, _confirmBuildText, _adjustBuildText;
@@ -73,13 +74,22 @@ namespace XCity
             HideTerrainGhost();
             _pendingRoadEnd = null;
             _placementTurns = -1;
+            _frontagePreference = default;
+            _trackedFrontage = default;
             if (_buildReview != null) _buildReview.SetActive(false);
             if (_constructionGhostRenderer != null) _constructionGhostRenderer.enabled = false;
         }
 
         private void AdjustBuildReview()
         {
-            if (_buildViewOnly || _pendingBuild != PendingBuild.Building || _placementFacings == 0) return;
+            if (_buildViewOnly) return;
+            if (_pendingBuild == PendingBuild.RoadsideStation && _alternateFrontage.Exists)
+            {
+                _frontagePreference = _alternateFrontage.Facing;
+                RefreshBuildReview();
+                return;
+            }
+            if (_pendingBuild != PendingBuild.Building || _placementFacings == 0) return;
             int next = _quotedTurns;
             do next = (next + 1) & 3; while ((_placementFacings & (1 << next)) == 0);
             _placementTurns = next;
@@ -132,10 +142,12 @@ namespace XCity
                     ShowPlacementGhost(lot, valid);
                     break;
                 case PendingBuild.RoadsideStation:
-                    var stationIssue = _city.QuoteRoadsideStation(_roadsidePointer, out _quotedStation, out var stationLot, out cost);
+                    var stationIssue = _city.QuoteFrontageBuilding(_roadsidePointer, StrokeType, _activeBuildingModel, _frontagePreference,
+                        out _quotedStation, out _alternateFrontage, out cost);
                     valid = stationIssue == LotIssue.None;
+                    rotate = _alternateFrontage.Exists;
                     message = valid ? null : UiText.BuildingLotIssue(stationIssue);
-                    ShowRoadsideStationGhost(_quotedStation, stationLot, valid);
+                    ShowRoadsideStationGhost(_quotedStation, valid);
                     break;
                 case PendingBuild.Yard:
                     PreviewContainerYard(_pendingBuildCell);
@@ -188,7 +200,8 @@ namespace XCity
             bool nudgeDiamond = _pendingBuild == PendingBuild.Diamond && _diamondAnchor.HasValue;
             if (_diamondPrevButton != null) _diamondPrevButton.gameObject.SetActive(nudgeDiamond);
             if (_diamondNextButton != null) _diamondNextButton.gameObject.SetActive(nudgeDiamond);
-            _adjustBuildText.text = _placementFacings == 15 ? UiText.BuildTurn : UiText.BuildFront;
+            _adjustBuildText.text = _pendingBuild == PendingBuild.RoadsideStation ? UiText.BuildSnapFront :
+                _placementFacings == 15 ? UiText.BuildTurn : UiText.BuildFront;
             _presentedBuildCost = cost;
             string price = UiText.Price(cost, false);
             _buildReviewText.text = message == null ? price : cost == 0 ? message : $"{message} · {price}";
@@ -202,7 +215,7 @@ namespace XCity
         {
             if (_stroke.Count == 0) return LotIssue.Unavailable;
             if (UsingDeepZoning)
-                return _zoneBrushPlan.Count == 0 ? LotIssue.Road : _strokeOverBudget ? LotIssue.Funds : LotIssue.None;
+                return _lotIssue;
             if (IsRailBuildTool)
                 return !_city.TryQuoteRail(_railStroke, out _) ? LotIssue.Disconnected :
                     _strokeOverBudget ? LotIssue.Funds : LotIssue.None;
@@ -216,10 +229,12 @@ namespace XCity
         {
             int price = _presentedBuildCost, facing = _quotedTurns, terrainRevision = _terrainQuoteRevision;
             var station = _quotedStation;
+            ZonedPlot[] zoning = _pendingBuild == PendingBuild.Stroke && UsingDeepZoning ? _zoneBrushPlan.ToArray() : null;
             if (_buildViewOnly || !RefreshBuildReview()) return;
             var kind = _pendingBuild;
             if (price != _presentedBuildCost || kind == PendingBuild.Building && facing != _quotedTurns ||
                 kind == PendingBuild.RoadsideStation && !station.Equals(_quotedStation) ||
+                zoning != null && !SameZoneQuote(zoning) ||
                 kind == PendingBuild.Terrain && terrainRevision != _terrainQuoteRevision)
             {
                 ShowToast(UiText.BuildQuoteChanged, UiTheme.Warning, UiIcon.Info);
@@ -235,7 +250,8 @@ namespace XCity
                 PendingBuild.Bridge => ApplyReviewedBridge(),
                 PendingBuild.Building => _city.TryPlaceManualBuilding(cell.x, cell.y, StrokeType, _activeBuildingModel,
                     _quotedTurns, _activeTool == BuildTool.RailFreightStation, _activeBuildingStyle),
-                PendingBuild.RoadsideStation => _city.TryPlaceRoadsideStation(_roadsidePointer),
+                PendingBuild.RoadsideStation => _city.TryPlaceFrontageBuilding(_roadsidePointer, StrokeType, _activeBuildingModel,
+                    _frontagePreference, _activeBuildingStyle),
                 PendingBuild.Ramp => _rampAnchor is Vector2Int ramp &&
                     _city.TryBuildPresetRamp(ramp.x, ramp.y, _rampOnDeck, _activeTool == BuildTool.EntranceRamp),
                 PendingBuild.Diamond => _diamondAnchor is Vector2Int diamond && _city.TryBuildDiamond(diamond.x, diamond.y),
@@ -266,6 +282,15 @@ namespace XCity
             if (nextAnchor.HasValue) SetRoadAnchor(nextAnchor.Value, nextStreet);
             else ClearRoadAnchor();
             RefreshHUD();
+
+            bool SameZoneQuote(ZonedPlot[] before)
+            {
+                if (before.Length != _zoneBrushPlan.Count) return false;
+                for (int i = 0; i < before.Length; i++)
+                    if (!before[i].Frontage.Equals(_zoneBrushPlan[i].Frontage) || before[i].Density != _zoneBrushPlan[i].Density)
+                        return false;
+                return true;
+            }
         }
 
         private bool ApplyReviewedCurve(out Vector2Int? next)

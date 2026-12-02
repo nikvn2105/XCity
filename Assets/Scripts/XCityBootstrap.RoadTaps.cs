@@ -305,6 +305,11 @@ namespace XCity
 
         private bool RefreshSliderRoadQuote(RoadSegment segment)
         {
+            if (!BuildingElevatedHighway && _city.SliderCoversFrontage(segment))
+            {
+                _curveIssue = UiText.CurveRoadIssue(LotIssue.Occupied);
+                return false;
+            }
             _straightPairedRoad = _roadBendAmount == 0f &&
                 (_activeRoadType is RoadType.Avenue or RoadType.Pedestrian) &&
                 (segment.ax == segment.bx || segment.az == segment.bz) &&
