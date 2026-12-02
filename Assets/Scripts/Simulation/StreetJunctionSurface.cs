@@ -40,8 +40,11 @@ namespace XCity
             }
 
             ReadOnlySpan<RoadPoint> remaining = Points;
-            foreach (var (origin, inward) in Edges(other.Points))
+            for (int i = 0; i < other.Points.Length; i++)
             {
+                var origin = other.Points[i];
+                var inward = (other.Points[(i + 1) % other.Points.Length] - origin).Right;
+                if (inward.LengthSquared == 0f) continue;
                 var outside = new RoadPoint[remaining.Length + 1];
                 int n = RoadRibbonClip.HalfPlane(remaining, outside, origin, inward * -1f);
                 if (n >= 3)
@@ -58,8 +61,11 @@ namespace XCity
 
         private static bool Separated(RoadPoint[] a, RoadPoint[] b)
         {
-            foreach (var (origin, inward) in Edges(a))
+            for (int i = 0; i < a.Length; i++)
             {
+                var origin = a[i];
+                var inward = (a[(i + 1) % a.Length] - origin).Right;
+                if (inward.LengthSquared == 0f) continue;
                 bool outside = true;
                 foreach (var p in b)
                     if (RoadPoint.Dot(p - origin, inward) > 0f) { outside = false; break; }
@@ -68,16 +74,6 @@ namespace XCity
             return false;
         }
 
-        private static IEnumerable<(RoadPoint Origin, RoadPoint Inward)> Edges(RoadPoint[] polygon)
-        {
-            // The ribbon and cap polygons are clockwise in XZ.
-            for (int i = 0; i < polygon.Length; i++)
-            {
-                var p = polygon[i];
-                var edge = polygon[(i + 1) % polygon.Length] - p;
-                if (edge.LengthSquared > 0f) yield return (p, edge.Right);
-            }
-        }
     }
 
     internal sealed partial class RoadCurveGeometry
@@ -87,19 +83,56 @@ namespace XCity
         private readonly Dictionary<int, List<StreetFace>> _streetSurfaces = new Dictionary<int, List<StreetFace>>();
         private readonly HashSet<int> _splineJunctions = new HashSet<int>();
 
+        // A topology edit invalidates the polygons. Only clip slices actually requested by a renderer or parcel.
+        private readonly Dictionary<int, List<StreetFace>> _streetSources = new Dictionary<int, List<StreetFace>>();
+
+        internal bool HasStreetSurface(int x, int z)
+        {
+            if (_overlappingStreets.Count == 0 || !CitySimulation.IsInBounds(x, z)) return false;
+            if (_cornerTopology != _city.Roads.TopologyVersion) RebuildStreetCorners();
+            return _streetSources.ContainsKey(CitySimulation.CellIndex(x, z));
+        }
+
         internal bool TryGetStreetSurface(int x, int z, out List<StreetFace> faces)
         {
             faces = null;
-            if (_overlappingStreets.Count == 0 || !CitySimulation.IsInBounds(x, z)) return false;
-            if (_cornerTopology != _city.Roads.TopologyVersion) RebuildStreetCorners();
-            return _streetSurfaces.TryGetValue(CitySimulation.CellIndex(x, z), out faces);
+            if (!HasStreetSurface(x, z)) return false;
+            int key = CitySimulation.CellIndex(x, z);
+            if (_streetSurfaces.TryGetValue(key, out faces)) return true;
+            faces = new List<StreetFace>(Source(key));
+            var next = new List<StreetFace>();
+            foreach (int near in Neighborhood(x, z, 3))
+            {
+                if (near == key && !_overlappingStreets.ContainsKey(key) || !_streetSources.ContainsKey(near)) continue;
+                foreach (var mask in Source(near))
+                {
+                    if (mask.Layer > StreetLayer.Curb) continue;
+                    next.Clear();
+                    foreach (var piece in faces) piece.Subtract(mask, next);
+                    (faces, next) = (next, faces);
+                }
+            }
+            _streetSurfaces.Add(key, faces);
+            return true;
+        }
+
+        private List<StreetFace> Source(int key)
+        {
+            var faces = _streetSources[key];
+            if (faces != null) return faces;
+            int x = key / CitySimulation.GridSize, z = key % CitySimulation.GridSize;
+            faces = new List<StreetFace>();
+            AddSpan(faces, _city.SegmentAt(x, z), _cells[key]);
+            if (_overlappingStreets.TryGetValue(key, out var extras))
+                foreach (var extra in extras) AddSpan(faces, extra.Id, extra.Span);
+            return _streetSources[key] = faces;
         }
 
         internal bool JoinsGrid(RoadCurveCell span, RoadPoint neighbor, bool exists)
         {
             if (!Join(neighbor, exists)) return false;
             int x = (int)neighbor.X, z = (int)neighbor.Z;
-            return !TryGetStreetSurface(x, z, out _) &&
+            return !HasStreetSurface(x, z) &&
                 (!TryGetStreetCorner(x, z, out var corner) || !corner.Contains(span.Arc));
         }
 
@@ -107,48 +140,36 @@ namespace XCity
         {
             _streetSurfaces.Clear();
             _splineJunctions.Clear();
-            var raw = new Dictionary<int, List<StreetFace>>();
-            foreach (int key in _overlappingStreets.Keys)
+            _streetSources.Clear();
+            // Rasterized diagonals can touch for several cells beyond their first shared cell.
+            // Follow that cluster until the streets separate or meet a grid road.
+            var pending = new Queue<int>();
+            foreach (int key in _overlappingStreets.Keys) Enqueue(key);
+            while (pending.Count > 0)
             {
+                int key = pending.Dequeue();
+                foreach (int near in Neighborhood(key / CitySimulation.GridSize, key % CitySimulation.GridSize, 1))
+                    Enqueue(near);
+            }
+
+            void Enqueue(int key)
+            {
+                if (_splineJunctions.Contains(key)) return;
                 int x = key / CitySimulation.GridSize, z = key % CitySimulation.GridSize;
-                if (!SplineNeighborhood(x, z)) continue;
-                foreach (int near in Neighborhood(x, z, 1))
+                if (IsJunction(x, z) && SplineNeighborhood(x, z))
                 {
-                    int nx = near / CitySimulation.GridSize, nz = near % CitySimulation.GridSize;
-                    if (SplineNeighborhood(nx, nz) && IsJunction(nx, nz)) _splineJunctions.Add(near);
+                    _splineJunctions.Add(key);
+                    pending.Enqueue(key);
                 }
             }
 
             foreach (int key in _splineJunctions)
             foreach (int near in Neighborhood(key / CitySimulation.GridSize, key % CitySimulation.GridSize, 2))
             {
-                if (raw.ContainsKey(near) || _streetCorners.ContainsKey(near)) continue;
+                if (_streetSources.ContainsKey(near) || _streetCorners.ContainsKey(near)) continue;
                 int x = near / CitySimulation.GridSize, z = near % CitySimulation.GridSize;
-                if (!Street(x, z) || !TryGet(x, z, out var span) || IsJunction(x, z) && !_splineJunctions.Contains(near)) continue;
-                var faces = new List<StreetFace>();
-                raw.Add(near, faces);
-                AddSpan(faces, _city.SegmentAt(x, z), span);
-                if (_overlappingStreets.TryGetValue(near, out var extras))
-                    foreach (var extra in extras) AddSpan(faces, extra.Id, extra.Span);
-            }
-
-            // Only compare local slices. Untouched streets continue using the ordinary ribbon mesh.
-            foreach (var entry in raw)
-            {
-                var pieces = new List<StreetFace>(entry.Value);
-                var next = new List<StreetFace>();
-                foreach (int key in Neighborhood(entry.Key / CitySimulation.GridSize, entry.Key % CitySimulation.GridSize, 3))
-                {
-                    if (!raw.TryGetValue(key, out var neighbors)) continue;
-                    foreach (var mask in neighbors)
-                    {
-                        if (mask.Layer > StreetLayer.Curb) continue;
-                        next.Clear();
-                        foreach (var piece in pieces) piece.Subtract(mask, next);
-                        (pieces, next) = (next, pieces);
-                    }
-                }
-                _streetSurfaces.Add(entry.Key, pieces);
+                if (!Street(x, z) || !_cells.ContainsKey(near) || IsJunction(x, z) && !_splineJunctions.Contains(near)) continue;
+                _streetSources.Add(near, null);
             }
 
             bool Street(int x, int z)

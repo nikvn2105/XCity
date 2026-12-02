@@ -73,6 +73,10 @@ namespace XCity.Tests
             {
                 var geometry = sim.RoadCurves;
                 Assert.True(geometry.TryGetStreetSurface((int)meet.X, (int)meet.Z, out _));
+                // Also cover the raster contacts farther down the street, visible in the Unity capture.
+                for (int tx = x; tx < x + 30; tx++)
+                for (int tz = z; tz < z + 20; tz++)
+                    if (geometry.IsJunction(tx, tz)) Assert.True(geometry.TryGetStreetSurface(tx, tz, out _));
                 for (int i = -10; i <= 10; i++)
                 {
                     RoadPoint p = meet + axis * (i * .113f + .007f);

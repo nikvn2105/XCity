@@ -581,7 +581,7 @@ namespace XCity
                 AddGroundRibbon(mesh, points, x, z, center, lift, color);
             }
 
-            bool CutsRibbon(int ix, int iz) => _curves.IsJunction(ix, iz) && !_curves.TryGetStreetSurface(ix, iz, out _) ||
+            bool CutsRibbon(int ix, int iz) => _curves.IsJunction(ix, iz) && !_curves.HasStreetSurface(ix, iz) ||
                 span != null && _curves.TryGetStreetCorner(ix, iz, out var corner) && corner.Contains(span.Arc);
         }
 

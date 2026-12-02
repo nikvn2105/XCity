@@ -26,7 +26,7 @@ namespace XCity
             motion = default;
             var geometry = city.RoadCurves;
             if (city.SegmentAt(cell.x, cell.y) == 0 || !geometry.TryGet(cell.x, cell.y, out var span) ||
-                geometry.IsJunction(cell.x, cell.y) && !geometry.TryGetStreetSurface(cell.x, cell.y, out _)) return false;
+                geometry.IsJunction(cell.x, cell.y) && !geometry.HasStreetSurface(cell.x, cell.y)) return false;
 
             RoadPoint comeFrom = span.Center - RoadCurveGeometry.Step(incoming);
             RoadPoint goTo = span.Center + RoadCurveGeometry.Step(outgoing);
@@ -63,7 +63,7 @@ namespace XCity
         {
             var geometry = city.RoadCurves;
             RoadPoint step = RoadCurveGeometry.Step(direction) * (entering ? -1f : 1f);
-            if (geometry.IsJunction(cell.x, cell.y) && !geometry.TryGetStreetSurface(cell.x, cell.y, out _))
+            if (geometry.IsJunction(cell.x, cell.y) && !geometry.HasStreetSurface(cell.x, cell.y))
             {
                 RoadPoint shift = geometry.JunctionApproachShift(cell.x, cell.y, (int)step.X, (int)step.Z);
                 if (shift.X != 0f)
@@ -74,7 +74,7 @@ namespace XCity
             }
             if (city.SegmentAt(cell.x, cell.y) == 0) return;
             int x = cell.x + (int)step.X, z = cell.y + (int)step.Z;
-            if (!geometry.TryGet(x, z, out var span) || geometry.IsJunction(x, z) && !geometry.TryGetStreetSurface(x, z, out _)) return;
+            if (!geometry.TryGet(x, z, out var span) || geometry.IsJunction(x, z) && !geometry.HasStreetSurface(x, z)) return;
             var center = new RoadPoint(cell.x + 0.5f, cell.y + 0.5f);
             bool atStart = span.HasPrevious && (span.Previous - center).LengthSquared == 0f;
             if (!atStart && (!span.HasNext || (span.Next - center).LengthSquared != 0f)) return;
