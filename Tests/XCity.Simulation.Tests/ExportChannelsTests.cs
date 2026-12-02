@@ -14,14 +14,8 @@ namespace XCity.Tests
         public void FarmWarehouseExportsSurplusViaMapGateWhenConnectedToHighway()
         {
             var city = StarterCity();
-            var street = BuildInterchange(city, out var site, out var sideOffset);
+            var street = BuildInterchange(city, out var powerTile, out var warehouseTile, out var farmTile, out var fieldTile);
             Assert.True(city.TryBuildRoad(street, RoadType.Street));
-
-            // Place a power plant, farm warehouse, and vegetable farm along the interchange street.
-            var powerTile = (X: street[0].X + sideOffset.Dx, Z: street[0].Z + sideOffset.Dz);
-            var warehouseTile = site;
-            var farmTile = (X: street[^3].X + sideOffset.Dx, Z: street[^3].Z + sideOffset.Dz);
-            var fieldTile = (X: farmTile.X + sideOffset.Dx, Z: farmTile.Z + sideOffset.Dz);
 
             Assert.True(city.TrySetCell(powerTile.X, powerTile.Z, CellType.PowerPlant, BuildingModel.DieselPlant));
             Assert.True(city.TrySetCell(warehouseTile.X, warehouseTile.Z, CellType.CivicService, BuildingModel.FarmWarehouse));
@@ -52,7 +46,8 @@ namespace XCity.Tests
             return city;
         }
 
-        private static (int X, int Z)[] BuildInterchange(CitySimulation city, out (int X, int Z) site, out (int Dx, int Dz) sideOffset)
+        private static (int X, int Z)[] BuildInterchange(CitySimulation city,
+            out (int X, int Z) powerTile, out (int X, int Z) warehouseTile, out (int X, int Z) farmTile, out (int X, int Z) fieldTile)
         {
             foreach (var road in city.Highways.Values)
             foreach (int cell in road.Tiles.Keys)
@@ -61,16 +56,22 @@ namespace XCity.Tests
                     continue;
                 for (int side = -1; side <= 1; side += 2)
                 {
-                    var street = Enumerable.Range(6, 7).Select(offset => plan.CrossSection(side * offset)).ToArray();
+                    var street = Enumerable.Range(6, 12).Select(offset => plan.CrossSection(side * offset)).ToArray();
                     if (!street.All(p => WorldTerrain.IsLand(p.X, p.Z) && !WorldTerrain.IsSlope(p.X, p.Z))) continue;
-                    var cand = (X: street[^2].X + plan.Dx, Z: street[^2].Z + plan.Dz);
-                    var farm = (X: street[^3].X + plan.Dx, Z: street[^3].Z + plan.Dz);
-                    var field = (X: farm.X + plan.Dx, Z: farm.Z + plan.Dz);
-                    var power = (X: street[0].X + plan.Dx, Z: street[0].Z + plan.Dz);
-                    if (!AllFlatLand(cand, farm, field, power)) continue;
+                    var pwr = (X: street[0].X + plan.Dx, Z: street[0].Z + plan.Dz);
+                    var wh = (X: street[3].X + plan.Dx, Z: street[3].Z + plan.Dz);
+                    var fm = (X: street[8].X + plan.Dx, Z: street[8].Z + plan.Dz);
+                    var fld = (X: fm.X + plan.Dx, Z: fm.Z + plan.Dz);
+                    if (!AllFlatLand(pwr, wh, fm, fld)) continue;
+                    // Ensure 2-tile footprints around warehouse/farm are also flat land.
+                    var whNext = (X: street[4].X + plan.Dx, Z: street[4].Z + plan.Dz);
+                    var fmNext = (X: street[9].X + plan.Dx, Z: street[9].Z + plan.Dz);
+                    if (!AllFlatLand(whNext, fmNext)) continue;
                     Assert.True(city.TryBuildDiamond(cell / CitySimulation.GridSize, cell % CitySimulation.GridSize));
-                    site = cand;
-                    sideOffset = (plan.Dx, plan.Dz);
+                    powerTile = pwr;
+                    warehouseTile = wh;
+                    farmTile = fm;
+                    fieldTile = fld;
                     return street;
                 }
             }
@@ -80,9 +81,7 @@ namespace XCity.Tests
         private static bool AllFlatLand(params (int X, int Z)[] tiles)
         {
             foreach (var (x, z) in tiles)
-            {
                 if (!WorldTerrain.IsLand(x, z) || WorldTerrain.IsSlope(x, z)) return false;
-            }
             return true;
         }
     }
