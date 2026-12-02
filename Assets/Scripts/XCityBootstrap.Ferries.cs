@@ -78,7 +78,7 @@ namespace XCity
         private void RefreshFerryPanel()
         {
             if (_ferryPanel == null) return;
-            bool visible = IsFerryRouteTool && !BudgetOpen;
+            bool visible = IsFerryRouteTool && ToolControlsVisible && !BudgetOpen;
             if (_ferryPanel.activeSelf != visible) _ferryPanel.SetActive(visible);
             if (!visible) { ShowFerryPath(null); return; }
             var routes = _city.FerryRoutes;

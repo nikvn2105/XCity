@@ -1050,12 +1050,14 @@ namespace XCity
 
         private void CancelGesture(bool preserveFreeRamp = false)
         {
-            if (_buildViewOnly || preserveFreeRamp && _pendingBuild != PendingBuild.None)
-            {
-                _isDragging = false;
-                _activeFingerId = -1;
-                return;
-            }
+            _isDragging = false;
+            _activeFingerId = -1;
+            if (_buildViewOnly || preserveFreeRamp && _pendingBuild != PendingBuild.None) return;
+            ClearPlacementGesture(preserveFreeRamp);
+        }
+
+        private void ClearPlacementGesture(bool preserveFreeRamp = false)
+        {
             ClearBuildReview();
             ClearPresetRampPreview();
             if (!preserveFreeRamp) ClearFreeRampPreview();
@@ -1064,8 +1066,6 @@ namespace XCity
             CancelRoadEditSweep();
             _lastParkTile = null;
             _lastSidewalkTile = null;
-            _isDragging = false;
-            _activeFingerId = -1;
             _bridgeStart = null;
             _curvePreviewEnd = null;
             _curvePreviewPath = null;
@@ -2373,8 +2373,8 @@ namespace XCity
             RefreshBuildBar();
             RefreshInfoViewHUD();
             if (_schoolWingOwner.HasValue) RefreshSchoolWingPreview();
-            if (IsCustomParkTool(_activeTool)) RefreshCustomParkPreview();
-            if (UsingSidewalkTool) RefreshSidewalkPreview();
+            if (ToolControlsVisible && IsCustomParkTool(_activeTool)) RefreshCustomParkPreview();
+            if (ToolControlsVisible && UsingSidewalkTool) RefreshSidewalkPreview();
             RefreshCurvatureControls();
 
             if (_undoButton != null) _undoButton.interactable = _city.CanUndoBuild;

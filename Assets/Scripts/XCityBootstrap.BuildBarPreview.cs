@@ -54,6 +54,7 @@ namespace XCity
                 Debug.Log("XCITY_BUILD_CARDS artwork=pass fallback=pass locked=pass rotation=pass");
                 CloseBuildPicker();
                 VerifySuspendedRampPreview();
+                VerifyOverlayCloseAndRampToolSwitch();
                 Debug.Log($"XCITY_BUILD_BAR {Screen.width}x{Screen.height} inventory={options} scroll=restored preview=retained");
                 Application.Quit();
             }
@@ -241,6 +242,30 @@ namespace XCity
             if (_buildViewOnly || _activeTool != BuildTool.UnifiedRamp || first != _freeRampStart || last != _freeRampEnd ||
                 !_freeRampConfirm.interactable || _city.HighwayRamps.Count != ramps || _city.Money != money)
                 throw new InvalidOperationException("Returning to construction changed the ramp preview or placed it.");
+        }
+
+        private void VerifyOverlayCloseAndRampToolSwitch()
+        {
+            OpenBuildPicker(_buildGroups[1].Categories[0]);
+            CheckReview(!_freeRampStart.HasValue && !_freeRampEnd.HasValue && !_freeRampVisual.activeSelf &&
+                !_freeRampPanel.activeSelf && _pendingBuild == PendingBuild.None,
+                "Opening a different build category retained the ramp draft.");
+            CloseBuildPicker();
+            SelectTool(BuildTool.BusRoute);
+            CheckReview(_busPanel.activeSelf, "Selecting the bus tool did not show its panel.");
+            SelectTool(BuildTool.Pan);
+            CheckReview(!_busPanel.activeSelf, "Switching away from the bus tool retained its panel.");
+
+            var close = _infoPanel.Find("CloseInfo").GetComponent<UnityEngine.UI.Button>();
+            foreach (CityOverlayMode mode in new[] { CityOverlayMode.Power, CityOverlayMode.Water, CityOverlayMode.Garbage })
+            {
+                SetBuildBarOverlay(mode);
+                CheckReview(_infoPanel.gameObject.activeSelf, $"The {mode} overlay did not show its panel.");
+                close.onClick.Invoke();
+                CheckReview(_overlays.Mode == CityOverlayMode.None && !_infoPanel.gameObject.activeSelf &&
+                    !_hudOverlayMark.enabled && Shader.GetGlobalFloat("_XCityInfoView") == 0f,
+                    $"Closing the {mode} overlay retained its mode or panel.");
+            }
         }
     }
 }

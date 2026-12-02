@@ -107,7 +107,7 @@ namespace XCity
         private void RefreshMetroPanel()
         {
             if (_metroPanel == null) return;
-            bool editing = _activeTool == BuildTool.MetroRoute;
+            bool editing = _activeTool == BuildTool.MetroRoute && ToolControlsVisible;
             bool all = _overlays.Mode == CityOverlayMode.PublicTransit && !_railOverview && !IsTransitRouteEditor;
             bool visible = (editing || all) && !BudgetOpen;
             if (_metroPanel.activeSelf != visible) _metroPanel.SetActive(visible);

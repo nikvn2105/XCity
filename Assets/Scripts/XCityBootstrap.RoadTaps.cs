@@ -628,7 +628,7 @@ namespace XCity
         private void RefreshCurvatureControls()
         {
             if (_roadCurvaturePanel == null) return;
-            bool placing = !_buildViewOnly && _openBuildCategory == null;
+            bool placing = !_buildViewOnly && ToolControlsVisible;
             bool reviewing = _pendingBuild is PendingBuild.Stroke or PendingBuild.Curve;
             bool showRoad = placing && _activeTool == BuildTool.Road && _pendingBuild == PendingBuild.Curve;
             bool showRail = placing && _activeTool == BuildTool.Rail;
