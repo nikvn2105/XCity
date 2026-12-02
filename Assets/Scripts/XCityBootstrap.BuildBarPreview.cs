@@ -92,10 +92,19 @@ namespace XCity
             _overlayCategory.Cards[overlay].Button.onClick.Invoke();
             if (_openBuildCategory != null || _overlays.Mode != CityOverlayMode.Traffic)
                 throw new InvalidOperationException("Selecting the traffic overlay did not apply it.");
-            SetBuildBarOverlay(CityOverlayMode.None);
+            _buildViewButton.onClick.Invoke();
+            if (_overlays.Mode != CityOverlayMode.Traffic)
+                throw new InvalidOperationException("View / Move cleared the traffic overlay.");
+
+            _hudOverlayButton.onClick.Invoke();
+            if (_openBuildCategory != _overlayCategory || _overlays.Mode != CityOverlayMode.None)
+                throw new InvalidOperationException("Opening the overlay picker retained the previous overlay.");
+            _overlayCategory.Cards[overlay].Button.onClick.Invoke();
 
             var traffic = _buildGroups[0];
             traffic.Button.onClick.Invoke();
+            if (_overlays.Mode != CityOverlayMode.None || _hudOverlayMark.enabled)
+                throw new InvalidOperationException("Opening a build group retained the traffic overlay.");
             var road = traffic.Current;
             const float offset = 240f;
             road.Content.anchoredPosition = new Vector2(-offset, 0f);
@@ -105,8 +114,12 @@ namespace XCity
             traffic.Button.onClick.Invoke();
             if (_openBuildCategory != road || Mathf.Abs(road.Content.anchoredPosition.x + offset) > .5f)
                 throw new InvalidOperationException($"The picker reopened at {road.Content.anchoredPosition.x}, expected {-offset}.");
+            SetBuildBarOverlay(CityOverlayMode.Power);
             var rail = traffic.Categories[2];
             rail.Tab.onClick.Invoke();
+            if (_overlays.Mode != CityOverlayMode.None || Shader.GetGlobalFloat("_XCityInfoView") != 0f ||
+                _hudOverlayMark.enabled)
+                throw new InvalidOperationException("Switching build tabs retained the power overlay.");
             if (_openBuildCategory != rail || rail.Options[0].Tool != BuildTool.Rail ||
                 rail.Options[1].Model != BuildingModel.RailStation ||
                 rail.Options[2].Tool != BuildTool.RailFreightStation || rail.Options[3].Tool != BuildTool.RailYard)
@@ -144,7 +157,10 @@ namespace XCity
             _buildBarContent.anchoredPosition = position;
 
             int money = _city.Money;
+            SetBuildBarOverlay(CityOverlayMode.Water);
             _buildDemolishButton.onClick.Invoke();
+            if (_overlays.Mode != CityOverlayMode.None)
+                throw new InvalidOperationException("Selecting demolition retained the water overlay.");
             if (_activeTool != BuildTool.Bulldoze || _activeBuildingModel != BuildingModel.Default ||
                 _openBuildCategory != null || _buildDemolishButton.image.color != UiTheme.Danger || _city.Money != money)
                 throw new InvalidOperationException("The pinned demolition button did not select the tool directly.");
@@ -198,6 +214,7 @@ namespace XCity
             int money = _city.Money;
             Vector3 camera = _camTarget;
             _buildViewButton.onClick.Invoke();
+            SetBuildBarOverlay(CityOverlayMode.Power);
             Vector2 start = new Vector2(Screen.width * .48f, Screen.height * .64f);
             Vector2 end = start + Vector2.right * (Screen.width * .06f);
             BeginGesture(start);
@@ -207,6 +224,8 @@ namespace XCity
                 throw new InvalidOperationException("The pinned button did not enable camera movement.");
             _buildViewButton.onClick.Invoke();
             EndGesture(end); // The release of the camera button is not a map gesture.
+            if (_overlays.Mode != CityOverlayMode.Power)
+                throw new InvalidOperationException("Returning through View / Move cleared the power overlay.");
             if (_buildViewOnly || _activeTool != BuildTool.UnifiedRamp || first != _freeRampStart || last != _freeRampEnd ||
                 !_freeRampConfirm.interactable || _city.HighwayRamps.Count != ramps || _city.Money != money)
                 throw new InvalidOperationException("Returning to construction changed the ramp preview or placed it.");
