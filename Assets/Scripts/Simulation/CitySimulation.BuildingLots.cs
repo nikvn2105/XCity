@@ -226,9 +226,11 @@ namespace XCity
                 int index = cell.Roadside.roadPlusOne - 1;
                 int roadX = index / GridSize, roadZ = index % GridSize;
                 CityCell roadCell = _cells[roadX, roadZ];
-                return RoadCurveGeometry.HasFrontage(roadCell) &&
+                if (RoadCurveGeometry.HasFrontage(roadCell) &&
                     (cell.Roadside.HasFrontage || roadCell.RoadType == RoadType.Street && SegmentAt(roadX, roadZ) != 0) &&
-                    (network == 0 || _roadComponent[index] == network) ? index : -1;
+                    (network == 0 || _roadComponent[index] == network)) return index;
+                return TryDrivewayRoad(cell.Roadside, out int replacement) &&
+                    (network == 0 || _roadComponent[replacement] == network) ? replacement : -1;
             }
             if (!cell.HasBuildingLot) return FirstAccessRoad(x, z, Roads.GetFrontageAccess(x, z));
             BuildingLot lot = GetBuildingLot(x, z);
@@ -242,6 +244,50 @@ namespace XCity
             if (road >= 0) return road;
             if (!cell.IsPlannedZone) return FirstLotRoad(lot, network: network);
             return Roads.HasSidewalks ? FirstLotRoad(lot, network: network, sidewalkOnly: true) : -1;
+        }
+
+        internal bool TryDrivewayRoad(RoadsideStation pose, out int index)
+        {
+            index = -1;
+            return pose.HasFrontage && RoadCurves.TryProjectFrontage(DrivewayTarget(pose), .15f, default,
+                out _, out _, out index);
+        }
+
+        internal static RoadPoint DrivewayTarget(RoadsideStation pose) =>
+            pose.Center + pose.Facing * (pose.Length * .5f + .12f);
+
+        internal bool TrySnapBuildingEntrance(RoadPoint point, RoadPoint start, float range, out RoadPoint entrance)
+        {
+            entrance = default;
+            float best = range * range;
+            const int reach = 6;
+            for (int x = Math.Max(0, (int)point.X - reach); x <= Math.Min(GridSize - 1, (int)point.X + reach); x++)
+            for (int z = Math.Max(0, (int)point.Z - reach); z <= Math.Min(GridSize - 1, (int)point.Z + reach); z++)
+            {
+                CityCell cell = _cells[x, z];
+                if (!cell.Roadside.HasFrontage && (cell.Height <= 0f || !UsesPower(cell.Type) || IsMarinePort(cell.Model))) continue;
+                RoadPoint target, front;
+                if (cell.Roadside.HasFrontage)
+                {
+                    target = DrivewayTarget(cell.Roadside);
+                    front = cell.Roadside.Facing;
+                    if (BuildingAccessRoad(x, z) >= 0) continue;
+                }
+                else
+                {
+                    BuildingLot lot = GetBuildingLot(x, z);
+                    var (dx, dz) = RoadGraph.Offset(BuildingFronts[lot.QuarterTurns]);
+                    front = new RoadPoint(dx, dz);
+                    target = new RoadPoint(lot.MinX + lot.Width * .5f, lot.MinZ + lot.Depth * .5f) +
+                        front * ((dx == 0 ? lot.Depth : lot.Width) * .5f + .02f);
+                }
+                float distance = (point - target).LengthSquared;
+                if (distance >= best || RoadPoint.Dot((start - target).Unit, front) < .94f ||
+                    !WorldTerrain.IsLand((int)target.X, (int)target.Z)) continue;
+                best = distance;
+                entrance = target;
+            }
+            return best < range * range;
         }
 
         internal bool TryBuildLot(int x, int z, CellType type, BuildingModel model, BuildingFootprint size, byte style = 0,

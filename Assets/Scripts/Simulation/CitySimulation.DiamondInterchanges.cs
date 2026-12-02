@@ -24,22 +24,24 @@ namespace XCity
         internal readonly float HighwayDistance;
         internal readonly float GroundHeight, DeckHeight;
         private readonly RoadArc _ramp, _taper;
+        private readonly DiamondInterchange _diamond;
         internal float Length => (_ramp.Length + _taper.Length) * ElevatedHighway.TileSize;
         internal float RampLength => _ramp.Length * ElevatedHighway.TileSize;
         internal float TaperLength => _taper.Length * ElevatedHighway.TileSize;
 
         internal DiamondRamp(bool entrance, bool forward, int bank, float highwayDistance,
-            RoadArc ramp, RoadArc taper, float groundHeight, float deckHeight, bool elevated)
+            RoadArc ramp, RoadArc taper, DiamondInterchange diamond)
         {
             Entrance = entrance;
             Forward = forward;
-            Elevated = elevated;
+            Elevated = diamond.Elevated;
             Bank = bank;
             HighwayDistance = highwayDistance;
             _ramp = ramp;
             _taper = taper;
-            GroundHeight = groundHeight;
-            DeckHeight = deckHeight;
+            GroundHeight = diamond.Height;
+            DeckHeight = diamond.DeckHeight;
+            _diamond = diamond;
         }
 
         internal RoadPoint Sample(float distance, out RoadPoint direction, out float height, out float grade)
@@ -55,8 +57,10 @@ namespace XCity
 
             if (!Elevated)
             {
-                height = GroundHeight;
-                grade = 0f;
+                const float h = .0125f;
+                height = GroundHeight + _diamond.ApronLift(point);
+                grade = (_diamond.ApronLift(point + direction * h) - _diamond.ApronLift(point - direction * h)) /
+                    (2f * h * ElevatedHighway.TileSize);
                 return point;
             }
 
@@ -105,6 +109,8 @@ namespace XCity
         internal readonly HashSet<int> Tiles = new HashSet<int>();
         internal readonly HashSet<int> BlockedTiles = new HashSet<int>();
         internal const int RampSteps = 72;
+        internal const float ApronRim = .47f;
+        internal const float ApronOpeningRise = .38f;
 
         internal DiamondInterchange(SavedDiamondInterchange save, int highway, int dx, int dz,
             float height, float deckHeight, bool elevated, DiamondRamp[] ramps)
@@ -150,6 +156,32 @@ namespace XCity
             profile = new BridgeProfile(BridgeAxis, across + CitySimulation.OverpassLength / 2 - 1,
                 CitySimulation.OverpassLength - 1, Height, Height, overpass: true);
             return true;
+        }
+
+        internal float ApronLift(RoadPoint point)
+        {
+            bool alongZ = Dx != 0;
+            float along = alongZ ? point.Z : point.X;
+            int tile = (int)Math.Floor(along);
+            int x = alongZ ? Saved.x : tile, z = alongZ ? tile : Saved.z;
+            if (!TryBridgeProfile(x, z, out var profile) || profile.Index != 0 && profile.Index != profile.Count - 1)
+                return 0f;
+            float lateral = Math.Abs((alongZ ? point.X - Saved.x : point.Z - Saved.z) - .5f);
+            float offset = (along - tile) * BridgeProfile.OverpassSlices;
+            int slice = (int)offset;
+            float from = profile.HeightAt(slice / (float)BridgeProfile.OverpassSlices);
+            float to = profile.HeightAt((slice + 1) / (float)BridgeProfile.OverpassSlices);
+            float rise = from + (to - from) * (offset - slice) - Height;
+            float inside = Math.Max(profile.Start, profile.End) - Height;
+            return rise * Falloff(lateral, ApronRim, ApronRim + .65f) * Falloff(rise, ApronOpeningRise, inside);
+
+            static float Falloff(float value, float from, float to)
+            {
+                if (value <= from) return 1f;
+                if (value >= to) return 0f;
+                float t = (value - from) / (to - from);
+                return 1f - t * t * (3f - 2f * t);
+            }
         }
     }
 
@@ -360,7 +392,7 @@ namespace XCity
                     float highwayDist = elevated
                         ? (forward ? merge * ElevatedHighway.TileSize : deck.Length - merge * ElevatedHighway.TileSize)
                         : (forward ? merge : geometry.Arc.Length - merge) * ElevatedHighway.TileSize;
-                    var path = new DiamondRamp(entrance, forward, bank, highwayDist, ramp, taper, level, deckHeight, elevated);
+                    var path = new DiamondRamp(entrance, forward, bank, highwayDist, ramp, taper, diamond);
                     ramps[side * 2 + branch] = path;
                     for (int step = 0; step < DiamondInterchange.RampSteps; step++)
                     {

@@ -372,7 +372,7 @@ namespace XCity
                     if (cell.Roadside.Exists && cell.Type != CellType.School)
                     {
                         _waitingRendered[x, z] = false;
-                        BuildRoadsideBuilding(meshBuilder, cell, _city.GetBuildingLot(x, z), _cellSize, startX, startZ,
+                        BuildRoadsideBuilding(meshBuilder, cell, _city.GetBuildingLot(x, z), _city.RoadCurves, _cellSize, startX, startZ,
                             full, PickZonedStyle(_city, x, z, cell));
                         continue;
                     }
@@ -606,7 +606,7 @@ namespace XCity
                     CityCell cell = _city.GetCell(x, z);
                     if (cell.Roadside.Exists && cell.Type != CellType.School)
                     {
-                        BuildRoadsideBuilding(_farBuilder, cell, _city.GetBuildingLot(x, z), _cellSize, originX, originZ,
+                        BuildRoadsideBuilding(_farBuilder, cell, _city.GetBuildingLot(x, z), _city.RoadCurves, _cellSize, originX, originZ,
                             full: false, PickZonedStyle(_city, x, z, cell));
                         continue;
                     }
@@ -701,7 +701,7 @@ namespace XCity
             }
         }
 
-        internal static void BuildRoadsideBuilding(MeshBuilder mesh, CityCell cell, BuildingLot lot,
+        internal static void BuildRoadsideBuilding(MeshBuilder mesh, CityCell cell, BuildingLot lot, RoadCurveGeometry curves,
             float cellSize, int originX, int originZ, bool full, int zonedStyle = -1, bool rotate = true)
         {
             RoadsideStation pose = cell.Roadside;
@@ -720,7 +720,6 @@ namespace XCity
                 new Vector3(span, floorHeight, depth), concrete, concrete);
             RoadPoint front = pose.Facing;
             float pavingStart = depth * .5f - .02f;
-            float pavingEnd = (pose.Setback - (pose.HasFrontage ? pose.roadEdge : .42f)) * cellSize;
             if (pose.Exists)
                 mesh.AddQuad(new Vector3(-.65f, CityChunkRenderer.BuildingBase, pavingStart),
                     StreetEnd(-.65f), StreetEnd(.65f), new Vector3(.65f, CityChunkRenderer.BuildingBase, pavingStart),
@@ -745,8 +744,10 @@ namespace XCity
 
             Vector3 StreetEnd(float lateral)
             {
-                RoadPoint at = pose.Center * cellSize + front * pavingEnd + front.Right * lateral;
-                return new Vector3(lateral, WorldTerrain.SurfaceY(at.X, at.Z, cellSize) - top + .045f, pavingEnd);
+                RoadPoint at = curves.FrontagePavingEdge(pose, lateral / cellSize) * cellSize;
+                RoadPoint offset = at - pose.Center * cellSize;
+                return new Vector3(RoadPoint.Dot(offset, front.Right), WorldTerrain.SurfaceY(at.X, at.Z, cellSize) - top + .045f,
+                    RoadPoint.Dot(offset, front));
             }
         }
 
@@ -822,7 +823,7 @@ namespace XCity
 
             if (pose.Exists)
             {
-                BuildRoadsideBuilding(_measureBuilder, cell, lot, _cellSize, 0, 0, true,
+                BuildRoadsideBuilding(_measureBuilder, cell, lot, _city.RoadCurves, _cellSize, 0, 0, true,
                     PickZonedStyle(_city, x, z, cell), rotate: false);
             }
             else if (CitySimulation.IsFarm(cell.Model) || CitySimulation.IsFarmFreightBuilding(cell.Model))
@@ -923,7 +924,7 @@ namespace XCity
 
             bool rotated = (facing & 1) != 0;
             if (cell.Roadside.HasFrontage)
-                BuildRoadsideBuilding(mesh, cell, campus, _cellSize, originX, originZ, detail);
+                BuildRoadsideBuilding(mesh, cell, campus, _city.RoadCurves, _cellSize, originX, originZ, detail);
             else
             {
                 AddLotFoundation(mesh, campus, center);

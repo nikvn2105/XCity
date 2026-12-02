@@ -45,18 +45,26 @@ namespace XCity
                 var origin = other.Points[i];
                 var inward = (other.Points[(i + 1) % other.Points.Length] - origin).Right;
                 if (inward.LengthSquared == 0f) continue;
-                var outside = new RoadPoint[remaining.Length + 1];
+                var outside = new RoadPoint[remaining.Length * 2];
                 int n = RoadRibbonClip.HalfPlane(remaining, outside, origin, inward * -1f);
-                if (n >= 3)
+                if (HasArea(outside.AsSpan(0, n)))
                 {
                     Array.Resize(ref outside, n);
                     result.Add(new StreetFace(Road, Layer, outside));
                 }
-                var inside = new RoadPoint[remaining.Length + 1];
+                var inside = new RoadPoint[remaining.Length * 2];
                 n = RoadRibbonClip.HalfPlane(remaining, inside, origin, inward);
-                if (n < 3) break;
+                if (!HasArea(inside.AsSpan(0, n))) break;
                 remaining = inside.AsSpan(0, n);
             }
+        }
+
+        private static bool HasArea(ReadOnlySpan<RoadPoint> points)
+        {
+            float area = 0f;
+            for (int i = 2; i < points.Length; i++)
+                area += RoadPoint.Dot((points[i - 1] - points[0]).Right, points[i] - points[0]);
+            return Math.Abs(area) > 1e-7f;
         }
 
         private static bool Separated(RoadPoint[] a, RoadPoint[] b)
@@ -126,8 +134,66 @@ namespace XCity
             faces = new List<StreetFace>();
             AddSpan(faces, _city.SegmentAt(x, z), _cells[key]);
             if (_overlappingStreets.TryGetValue(key, out var extras))
+            {
                 foreach (var extra in extras) AddSpan(faces, extra.Id, extra.Span);
+                if (_splineJunctions.Contains(key))
+                    foreach (var extra in extras)
+                    {
+                        AddStreetMouth(faces, extra.Span, _cells[key].Arc);
+                        AddStreetMouth(faces, _cells[key], extra.Span.Arc);
+                    }
+            }
             return _streetSources[key] = faces;
+        }
+
+        private static void AddStreetMouth(List<StreetFace> faces, RoadCurveCell branch, RoadArc through)
+        {
+            if (!branch.HasPrevious) Connect(branch.Start, 1f);
+            if (!branch.HasNext) Connect(branch.End, -1f);
+
+            void Connect(float end, float sign)
+            {
+                RoadPoint junction = branch.Arc.Sample(end, out var tangent);
+                RoadPoint sideArm = tangent * sign;
+                float along = through.ClosestDistance(junction);
+                RoadPoint center = through.Sample(along, out var throughArm);
+                if ((center - junction).LengthSquared > .0004f || along < .35f || through.Length - along < .35f)
+                    return;
+                RoundArm(throughArm, through.Length - along);
+                RoundArm(throughArm * -1f, along);
+
+                void RoundArm(RoadPoint arm, float available)
+                {
+                    float cross = RoadPoint.Dot(arm, sideArm.Right);
+                    if (Math.Abs(cross) < .30f || RoadPoint.Dot(arm, sideArm) > .76f) return;
+                    float side = Math.Sign(cross);
+                    RoadPoint mainNormal = arm.Right * -side, branchNormal = sideArm.Right * side;
+                    Fill(RoadCatalog.StreetHalfWidth, StreetLayer.Asphalt, -2);
+                    Fill(RoadCatalog.StreetShoulder, StreetLayer.Curb, -1);
+
+                    void Fill(float width, StreetLayer layer, int id)
+                    {
+                        RoadPoint firstEdge = center + mainNormal * width;
+                        RoadPoint secondEdge = junction + branchNormal * width;
+                        float firstLength = RoadPoint.Dot(secondEdge - firstEdge, sideArm.Right) / cross;
+                        float secondLength = RoadPoint.Dot(firstEdge - secondEdge, arm.Right) / -cross;
+                        float reach = Math.Min(.28f, Math.Min(available - firstLength, branch.Arc.Length - secondLength));
+                        if (firstLength < 0f || secondLength < 0f || reach < .05f) return;
+                        RoadPoint corner = firstEdge + arm * firstLength;
+                        RoadPoint a = corner + arm * reach;
+                        RoadPoint b = corner + sideArm * reach;
+                        if (RoadPoint.Dot((a - corner).Right, b - corner) < 0f) (a, b) = (b, a);
+                        RoadPoint previous = a;
+                        for (int i = 1; i <= 6; i++)
+                        {
+                            float t = i / 6f, u = 1f - t;
+                            RoadPoint next = a * (u * u) + corner * (2f * t * u) + b * (t * t);
+                            faces.Add(new StreetFace(id, layer, new[] { corner, previous, next }));
+                            previous = next;
+                        }
+                    }
+                }
+            }
         }
 
         internal bool JoinsGrid(RoadCurveCell span, RoadPoint neighbor, bool exists)
@@ -212,7 +278,7 @@ namespace XCity
             float length = span.End - span.Start;
             if (length <= 0f) return;
             bool connectedEnd = _overlappingStreets.ContainsKey(CitySimulation.CellIndex((int)span.Center.X, (int)span.Center.Z));
-            float inset = connectedEnd ? 0f : Math.Min(.26f, length * .38f);
+            float inset = connectedEnd ? 0f : RoadBend.CapInset(length);
             float start = span.HasPrevious ? 0f : inset / length, end = span.HasNext ? 1f : 1f - inset / length;
             int steps = span.RibbonSteps(joinStart || joinEnd);
             for (int i = 0; i < steps; i++)

@@ -7,8 +7,8 @@ namespace XCity
     {
         private static readonly float DiamondBankLane = RoadHalfWidthRatio(RoadType.Street);
         private const float DiamondBankCap = .26f;
-        private const float DiamondJoinRise = .38f;
-        private const float DiamondDeckRim = .47f;
+        private const float DiamondJoinRise = DiamondInterchange.ApronOpeningRise;
+        private const float DiamondDeckRim = DiamondInterchange.ApronRim;
         private const float DiamondTileJoinTolerance = .002f;
 
         private bool AddTerminalDiamondBank(MeshBuilder mesh, Vector3 center, TerrainPatch surface,
@@ -130,7 +130,7 @@ namespace XCity
             Color32 asphalt = GetRoadColor(x, z);
             foreach (var (ramp, step) in slices)
             {
-                Draw(ramp, step, 0, RoadY - .006f, asphalt);
+                Draw(ramp, step, 0, approach ? RoadY : RoadY - .006f, asphalt);
                 if (_infoView) continue;
                 for (int side = -1; side <= 1; side += 2)
                     Draw(ramp, step, side, PaintY + .003f, Paint);
@@ -156,7 +156,7 @@ namespace XCity
                 }
                 if (!approach)
                 {
-                    Emit(clip.Slice(0, count), rise, color, marking);
+                    Emit(clip.Slice(0, count), rise, color);
                     return;
                 }
 
@@ -178,13 +178,13 @@ namespace XCity
                     var piece = segment.Slice(0, n);
                     if (!onBridge)
                     {
-                        Emit(piece, rise, color, marking);
+                        Emit(piece, rise, color);
                         continue;
                     }
                     int left = RoadRibbonClip.HalfPlane(piece, outside, alongZ, crossCenter - DiamondDeckRim, false);
-                    Emit(outside.Slice(0, left), rise, color, marking);
+                    Emit(outside.Slice(0, left), rise, color);
                     int right = RoadRibbonClip.HalfPlane(piece, outside, alongZ, crossCenter + DiamondDeckRim, true);
-                    Emit(outside.Slice(0, right), rise, color, marking);
+                    Emit(outside.Slice(0, right), rise, color);
                 }
             }
 
@@ -202,59 +202,38 @@ namespace XCity
                 return n < 3 ? 0 : RoadRibbonClip.HalfPlane(buffer.Slice(0, n), result, false, z + 1 + pz, false);
             }
 
-            void Emit(ReadOnlySpan<RoadPoint> polygon, float rise, Color32 color, int marking)
+            void Emit(ReadOnlySpan<RoadPoint> polygon, float rise, Color32 color)
             {
                 if (polygon.Length < 3) return;
                 var a = polygon[0];
-                Vector3 origin = Vertex(a, rise, marking);
-                Vector3 normal = Normal(a, marking);
+                Vector3 origin = Vertex(a, rise);
+                Vector3 normal = Normal(a);
                 for (int i = 2; i < polygon.Length; i++)
                 {
                     var b = polygon[i - 1];
                     var c = polygon[i];
                     if (Math.Abs(RoadPoint.Dot(c - a, (b - a).Right)) < 1e-7f) continue;
-                    mesh.AddTriangleColors(origin, Vertex(b, rise, marking), Vertex(c, rise, marking),
-                        color, color, color, Vector3.up, normals: (normal, Normal(b, marking), Normal(c, marking)));
+                    mesh.AddTriangleColors(origin, Vertex(b, rise), Vertex(c, rise),
+                        color, color, color, Vector3.up, normals: (normal, Normal(b), Normal(c)));
                 }
             }
 
-            Vector3 Vertex(RoadPoint p, float rise, int marking) =>
-                new Vector3((p.X - x - .5f) * _cellSize, diamond.Height - center.y + rise + ApronLift(p, marking),
+            Vector3 Vertex(RoadPoint p, float rise) =>
+                new Vector3((p.X - x - .5f) * _cellSize, diamond.Height - center.y + rise + diamond.ApronLift(p),
                     (p.Z - z - .5f) * _cellSize);
 
-            Vector3 Normal(RoadPoint p, int marking)
+            Vector3 Normal(RoadPoint p)
             {
                 if (!approach) return Vector3.up;
                 const float sample = .0125f;
                 var dx = new RoadPoint(sample, 0f);
                 var dz = new RoadPoint(0f, sample);
                 float scale = 1f / (2f * sample * _cellSize);
-                return new Vector3((ApronLift(p - dx, marking) - ApronLift(p + dx, marking)) * scale, 1f,
-                    (ApronLift(p - dz, marking) - ApronLift(p + dz, marking)) * scale).normalized;
+                return new Vector3((diamond.ApronLift(p - dx) - diamond.ApronLift(p + dx)) * scale, 1f,
+                    (diamond.ApronLift(p - dz) - diamond.ApronLift(p + dz)) * scale).normalized;
             }
 
-            float ApronLift(RoadPoint p, int marking)
-            {
-                float along = alongZ ? p.Z : p.X;
-                float lateral = Mathf.Abs((alongZ ? p.X : p.Z) - crossCenter);
-                float deckEnd = (CitySimulation.OverpassLength - 1f) * .5f;
-                float axisCenter = (alongZ ? diamond.Saved.z : diamond.Saved.x) + .5f;
-                float bankDistance = Mathf.Abs(Mathf.Abs(along - axisCenter) - deckEnd);
-                // Keep the asphalt flush just outside the street width on both sides of the tile joint.
-                float bankBias = marking == 0 ? .006f * (1f - Mathf.InverseLerp(0f, .08f, bankDistance)) *
-                    Mathf.InverseLerp(DiamondBankLane, DiamondDeckRim, lateral) : 0f;
-                if (!approach) return bankBias;
-                float t = Mathf.Clamp01(along - alongStart) * BridgeProfile.OverpassSlices;
-                int slice = Mathf.Min((int)t, BridgeProfile.OverpassSlices - 1);
-                float grade = Mathf.Lerp(profile.HeightAt(slice / (float)BridgeProfile.OverpassSlices),
-                    profile.HeightAt((slice + 1f) / BridgeProfile.OverpassSlices), t - slice) - diamond.Height;
-                float seam = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(DiamondDeckRim, DiamondDeckRim + .65f, lateral));
-                float innerHeight = Mathf.Max(profile.Start, profile.End) - diamond.Height;
-                float rise = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(DiamondJoinRise, innerHeight, grade));
-                // At both tile boundaries the ramp must return to its original height.
-                float surfaceBias = marking == 0 ? .006f * Mathf.InverseLerp(0f, .018f, grade) : 0f;
-                return grade * seam * rise + Mathf.Max(bankBias, surfaceBias * seam * rise);
-            }
+
         }
 
         private void AddElevatedDiamondRamps(MeshBuilder mesh, DiamondInterchange diamond,

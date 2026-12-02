@@ -1645,7 +1645,9 @@ namespace XCity
             Vector2Int start = _bridgeStart.Value;
             Vector2Int delta = pointer - start;
             bool alongX = Mathf.Abs(delta.x) >= Mathf.Abs(delta.y);
-            var end = alongX ? new Vector2Int(pointer.x, start.y) : new Vector2Int(start.x, pointer.y);
+            var end = !BuildingOverpass ? pointer : alongX ? new Vector2Int(pointer.x, start.y) : new Vector2Int(start.x, pointer.y);
+            bool diagonal = !BuildingOverpass && end.x != start.x && end.y != start.y;
+            RoadSegment diagonalSpan = default;
             BridgeQuote quote = default;
             OverpassQuote overpass = default;
             int cost;
@@ -1657,6 +1659,8 @@ namespace XCity
                 if (validMedian != RoadConnections.None) median = validMedian;
             }
             else if (BuildingOverpass) overpass = _city.QuoteOverpass(start.x, start.y, end.x, end.y, out cost);
+            else if (diagonal) quote = _city.QuoteDiagonalBridge(start.x, start.y, end.x, end.y, _activeRoadType, out cost,
+                out diagonalSpan, out _);
             else quote = _city.QuoteBridge(start.x, start.y, end.x, end.y, out cost, _activeRoadType);
             bool ready = BuildingOverpass ? overpass == OverpassQuote.Ready : quote == BridgeQuote.Ready;
             bool overBudget = BuildingOverpass ? overpass == OverpassQuote.Funds : quote == BridgeQuote.InsufficientFunds;
@@ -1670,6 +1674,15 @@ namespace XCity
             _strokeOverBudget = overBudget;
             HideStreetPreview();
             _stroke.Clear();
+            if (diagonal)
+            {
+                _stroke.Add(start);
+                ShowDiagonalBridgeGhost(diagonalSpan, ready);
+                if (hintChanged) RefreshHUD();
+                else if (HasBridgePrice) UpdateStrokeCost();
+                return;
+            }
+            if (_constructionGhostRenderer != null) _constructionGhostRenderer.enabled = false;
             int span = alongX ? delta.x : delta.y;
             int direction = System.Math.Sign(span);
             int previews = Mathf.Min(Mathf.Abs(span) + 1, CitySimulation.MaxBridgeWaterTiles + 2);
@@ -2242,6 +2255,8 @@ namespace XCity
                 BridgeQuote.InsufficientFunds => "Thiếu ngân sách",
                 BridgeQuote.TooLong => $"Cầu tối đa {CitySimulation.MaxBridgeWaterTiles} ô nước",
                 BridgeQuote.SpanObstructed => "Cần một nhịp nước trống giữa hai đầu cầu",
+                BridgeQuote.Slope => "Dốc cầu quá lớn · Kéo dài đường dẫn",
+                BridgeQuote.Clearance => "Gầm cầu quá thấp cho luồng tàu",
                 _ => "Kéo tiếp đến đất ở bờ đối diện"
             };
         }

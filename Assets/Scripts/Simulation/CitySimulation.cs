@@ -339,7 +339,8 @@ namespace XCity
         internal const int CoastalProfilesSchemaVersion = RoadsideStationSchemaVersion + 1;
         internal const int WideBeachesSchemaVersion = CoastalProfilesSchemaVersion + 1;
         internal const int RoadFrontageSchemaVersion = WideBeachesSchemaVersion + 1;
-        internal const int CurrentSchemaVersion = RoadFrontageSchemaVersion;
+        internal const int DiagonalBridgeSchemaVersion = RoadFrontageSchemaVersion + 1;
+        internal const int CurrentSchemaVersion = DiagonalBridgeSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -654,9 +655,9 @@ namespace XCity
             RoadCatalog.IsPaired(roadType) ? TryBuildWideRoad(points, roadType) : TryBuildSingleWidthRoad(points, roadType);
 
         private bool TryBuildSingleWidthRoad(IEnumerable<(int X, int Z)> points, RoadType roadType,
-            RoadConnections pedestrianAxis = RoadConnections.None, int pedestrianAnchor = 0)
+            RoadConnections pedestrianAxis = RoadConnections.None, int pedestrianAnchor = 0, int? segmentCost = null)
         {
-            if (IsBankrupt || roadType > RoadType.Pedestrian) return false;
+            if (IsBankrupt || roadType > RoadType.Pedestrian || segmentCost > Money) return false;
             using var path = points.GetEnumerator();
             if (!path.MoveNext()) return false;
 
@@ -672,7 +673,8 @@ namespace XCity
                 point = next;
             }
             TrySetRoadPoint();
-            if (changed.Count == 0) return false;
+            if (changed.Count == 0 && !(segmentCost > 0)) return false;
+            if (segmentCost.HasValue) Money -= segmentCost.Value;
             PushUndo(changed, moneyBefore - Money);
             return true;
 
@@ -684,7 +686,8 @@ namespace XCity
                     BridgeAlongZ => point.X == pedestrianAnchor ? RoadConnections.East : RoadConnections.West,
                     _ => RoadConnections.None
                 };
-                TrySetCell(point.X, point.Z, CellType.Road, BuildingModel.Default, changed, roadType, exit, twin);
+                TrySetCell(point.X, point.Z, CellType.Road, BuildingModel.Default, changed, roadType, exit, twin,
+                    waiveRoadCost: segmentCost.HasValue);
             }
         }
 
@@ -869,6 +872,13 @@ namespace XCity
                 cost = AffordableDemolition(tiles, budget);
                 return true;
             }
+            if (TryDiagonalBridgeSegment(x, z, out int diagonal, out _))
+            {
+                if (type != CellType.Empty) return false;
+                bridgeGroup = CellIndex(x, z);
+                cost = AffordableDemolition(BridgeWaterCellCount(diagonal), budget);
+                return true;
+            }
             if (cell.IsBridge)
             {
                 if (type != CellType.Empty) return false;
@@ -922,7 +932,7 @@ namespace XCity
         private bool TrySetCell(int x, int z, CellType type, BuildingModel model,
             List<(int X, int Z, CityCell Cell)> changed, RoadType roadType = RoadType.Street,
             RoadConnections exit = RoadConnections.None, RoadConnections pedestrianTwin = RoadConnections.None, byte style = 0,
-            byte placementFacing = 0)
+            byte placementFacing = 0, bool waiveRoadCost = false)
         {
             if (!TryQuoteCell(x, z, type, model, out int cost, out int bridgeGroup, roadType: roadType, exit: exit)) return false;
             if (bridgeGroup >= DiamondDemolitionOffset) return RemoveDiamond(_diamonds[bridgeGroup - DiamondDemolitionOffset], cost, changed);
@@ -932,7 +942,7 @@ namespace XCity
             if (bridgeGroup >= StationDemolitionOffset) return RemoveRailStation(bridgeGroup - StationDemolitionOffset, cost, changed);
             if (bridgeGroup >= 0)
             {
-                if (_cells[x, z].IsBridge) return RemoveBridge(x, z, changed);
+                if (_cells[x, z].IsBridge || TryDiagonalBridgeSegment(x, z, out _, out _)) return RemoveBridge(x, z, changed);
                 if (_customParks.TryGetValue(bridgeGroup, out var park)) return RemoveCustomPark(park, cost, changed);
                 int anchorX = bridgeGroup / GridSize, anchorZ = bridgeGroup % GridSize;
                 CityCell anchor = _cells[anchorX, anchorZ];
@@ -955,6 +965,7 @@ namespace XCity
                 NotifySchoolWing(bridgeGroup, wing);
                 return true;
             }
+            if (waiveRoadCost && type == CellType.Road) cost = 0;
             if (cost > 0 && Money < cost) return false;
             if (model == BuildingModel.RailStation) return PlaceRailStation(x, z, cost, changed);
 
@@ -1542,7 +1553,11 @@ namespace XCity
             if (cell.IsBridge)
                 return version >= 7 && cell.Type == CellType.Road && cell.Model == BuildingModel.Default &&
                     cell.Height == 0f && cell.Level == 0 &&
-                    (cell.BridgeAxis == BridgeAlongX || cell.BridgeAxis == BridgeAlongZ);
+                    (cell.BridgeAxis == BridgeAlongX || cell.BridgeAxis == BridgeAlongZ ||
+                        version >= DiagonalBridgeSchemaVersion && cell.OverpassAxis == RoadConnections.None &&
+                        (cell.BridgeAxis & BridgeAlongX) is RoadConnections.West or RoadConnections.East &&
+                        (cell.BridgeAxis & BridgeAlongZ) is RoadConnections.South or RoadConnections.North &&
+                        (cell.BridgeAxis & ~RoadConnections.All) == 0);
 
             if (cell.Model != BuildingModel.Default)
             {
