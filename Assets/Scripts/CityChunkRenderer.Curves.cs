@@ -573,8 +573,8 @@ namespace XCity
                 {
                     RoadPoint ab = points[i - 1] - points[0], ac = points[i] - points[0];
                     if (Math.Abs(ab.X * ac.Z - ab.Z * ac.X) < 1e-7f) continue;
-                    mesh.AddTriangle(a, LocalRibbonPoint(points[i - 1], x, z, center, lift),
-                        LocalRibbonPoint(points[i], x, z, center, lift), Vector3.up, color);
+                    AddTriangle(a, LocalRibbonPoint(points[i - 1], x, z, center, lift),
+                        LocalRibbonPoint(points[i], x, z, center, lift), points[0], points[i - 1], points[i]);
                 }
                 return;
             }
@@ -591,7 +591,18 @@ namespace XCity
             }
 
             void Emit(RoadPoint a, RoadPoint b, RoadPoint c, float ay, float by, float cy) =>
-                mesh.AddTriangle(Position(a, ay), Position(b, by), Position(c, cy), Vector3.up, color);
+                AddTriangle(Position(a, ay), Position(b, by), Position(c, cy), a, b, c);
+
+            // Keep the height of each ground face, with continuous lighting across its edges.
+            void AddTriangle(Vector3 a, Vector3 b, Vector3 c, RoadPoint pa, RoadPoint pb, RoadPoint pc) =>
+                mesh.AddTriangleColors(a, b, c, color, color, color, Vector3.up,
+                    normals: (Normal(pa), Normal(pb), Normal(pc)));
+
+            Vector3 Normal(RoadPoint p)
+            {
+                int ix = Mathf.FloorToInt(p.X), iz = Mathf.FloorToInt(p.Z);
+                return NaturalGroundNormal(ix, iz, p.X - ix, p.Z - iz);
+            }
 
             Vector3 Position(RoadPoint p, float height) => new Vector3((p.X - x - .5f) * _cellSize,
                 height - center.y + lift, (p.Z - z - .5f) * _cellSize);
