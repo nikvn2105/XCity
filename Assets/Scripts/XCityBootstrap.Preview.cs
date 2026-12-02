@@ -57,6 +57,20 @@ namespace XCity
                 }
                 yield break;
             }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityTruckUnloadingPreview") >= 0)
+            {
+                try
+                {
+                    CaptureTruckUnloadingPreview();
+                    Application.Quit();
+                }
+                catch (Exception error)
+                {
+                    Debug.LogException(error);
+                    Application.Quit(1);
+                }
+                yield break;
+            }
             if (OpeningPreview)
             {
                 yield return CaptureOpeningPreview();
@@ -845,7 +859,7 @@ namespace XCity
             throw new InvalidOperationException("Cannot place the preview highway on this map.");
         }
 
-        private (int Origin, int Destination) BuildRailForkliftPreview(bool freight = true, bool parallel = false)
+        private (int Origin, int Destination) BuildRailForkliftPreview(bool freight = true, bool parallel = false, bool incomingTruck = false)
         {
             const int width = 18, depth = 8;
             for (int x = 165; x < GridSize - width; x++)
@@ -877,6 +891,10 @@ namespace XCity
                         !_city.TryBuildRailYard(sx + 9, sz - 2, destination)) ||
                     !_city.TryBuildRail(rail) || !_city.TryCreateRailRoute(new[] { origin, destination }, freight))
                     throw new InvalidOperationException("Could not build the rail forklift preview site.");
+                // Add the separate yard road after the stations have picked their orientation.
+                if (incomingTruck && (!_city.TryBuildRoad(new[] { (x + 1, sz + 2), (x + 1, sz + 1),
+                        (x + 1, sz), (x + 1, sz - 1), (x + 1, sz - 2) }, RoadType.Street) || _city.RailYardRoad(origin) < 0))
+                    throw new InvalidOperationException("Could not connect the preview rail yard to its truck road.");
 
                 var routes = _city.RailRoutes;
                 int route = routes[routes.Count - 1].Id;
@@ -891,7 +909,7 @@ namespace XCity
                 }
 
                 var arrivals = new List<RailShipment>();
-                for (int i = 0; i < 3; i++)
+                for (int i = 0; i < (incomingTruck ? 1 : 3); i++)
                 {
                     int factory = CitySimulation.CellIndex(x + i, sz + 2);
                     int shop = CitySimulation.CellIndex(x + width - 1 - i, sz + 2);
@@ -902,6 +920,7 @@ namespace XCity
                     });
                 }
                 _city.QueueRailShipments(arrivals);
+                if (incomingTruck) return (origin, destination);
                 foreach (var item in arrivals) _city.RailTruckArrived(item);
                 if (_city.RailYardInventory(origin).Stock != arrivals.Count)
                     throw new InvalidOperationException("The preview yard did not receive its truck containers.");
@@ -928,7 +947,7 @@ namespace XCity
             throw new InvalidOperationException("The two trains did not pass on the preview's separate tracks.");
         }
 
-        private Vector3 StageRailForkliftPreview(int station, bool loading)
+        private Vector3 StageRailForkliftPreview(int station, bool loading, bool worldCoordinates = false)
         {
             for (int i = 0; i < 1800; i++)
             {
@@ -942,6 +961,7 @@ namespace XCity
                 int anchorZ = (cell.RailYardAnchor - 1) % GridSize;
                 if (crate.z > (anchorZ + 2) * CellSize - 1.6f) continue;
                 Debug.Log($"XCITY_RAIL_FORKLIFT loading={loading} station={station}");
+                if (worldCoordinates) return crate;
                 float offset = CitySimulation.LegacyOffset * CellSize;
                 return crate - new Vector3(offset, 0f, offset);
             }

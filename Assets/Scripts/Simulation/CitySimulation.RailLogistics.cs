@@ -158,7 +158,7 @@ namespace XCity
             }
         }
 
-        private int RailYardRoad(int station)
+        internal int RailYardRoad(int station)
         {
             if (!_railYards.TryGetValue(station, out var yards)) return -1;
             foreach (int anchor in yards)
@@ -176,16 +176,17 @@ namespace XCity
         internal int RailStationGateCell(int station, int road)
         {
             int x = road / GridSize, z = road % GridSize;
+            int stationGate = road;
             for (int d = 0; d < 4; d++)
             {
                 var (dx, dz) = RoadGraph.Offset((RoadConnections)(1 << d));
                 if (!IsInBounds(x + dx, z + dz)) continue;
                 int index = CellIndex(x + dx, z + dz);
                 CityCell tile = _cells[x + dx, z + dz];
-                if ((tile.Type == CellType.RailYard && tile.RailStationOwner == station + 1) ||
-                    ResolveRailStation(index) == station) return index;
+                if (tile.Type == CellType.RailYard && tile.RailStationOwner == station + 1) return index;
+                if (stationGate == road && ResolveRailStation(index) == station) stationGate = index;
             }
-            return road;
+            return stationGate;
         }
 
         internal (int Stock, int Capacity) RailYardInventory(int station) =>
