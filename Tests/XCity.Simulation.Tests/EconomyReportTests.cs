@@ -647,7 +647,7 @@ namespace XCity.Tests
             private void BuildConsumer(BuildingModel model, Cost cost, bool shore = false)
             {
                 var power = City.PowerNetworkTotals();
-                if (_plants == 0 || power.Used * 120 / 100 + 120 >= power.Capacity)
+                if (_consumers == _plants * 60 || power.Capacity - power.Used < 60)
                 {
                     BuildLot(_lots.Dequeue(), CellType.PowerPlant, BuildingModel.Default, Cost.Power);
                     _plants++;
