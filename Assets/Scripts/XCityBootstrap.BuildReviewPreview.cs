@@ -98,7 +98,11 @@ namespace XCity
                 yield break;
             }
 
-            _camDistance = 105f;
+            Vector3 streetCamera = _camTarget;
+            RoadsideStation pose = _quotedStation;
+            _camTarget = new Vector3(pose.x * CellSize, pose.Lot().SurfaceTop(), pose.z * CellSize);
+            _camDistance = 32f;
+            _camPitch = 47f;
             UpdateCameraTransform();
             RefreshSceneDetail(int.MaxValue);
             _cityRenderer.RebuildDirtyChunks(int.MaxValue);
@@ -106,7 +110,6 @@ namespace XCity
             for (int i = 0; i < 8; i++) yield return null;
             yield return new WaitForEndOfFrame();
             WriteUiKitPreviewFrame("free-street-station-preview.png");
-            RoadsideStation pose = _quotedStation;
             _confirmBuild.onClick.Invoke();
             int anchor = pose.anchorPlusOne - 1;
             CheckReview(_city.GetCell(anchor / GridSize, anchor % GridSize).Roadside.Equals(pose), "confirmed station moved");
@@ -119,6 +122,8 @@ namespace XCity
 
             _activeBuildingModel = BuildingModel.Default;
             SelectTool(BuildTool.Residential);
+            _camTarget = streetCamera;
+            _camPitch = 62f;
             _camDistance = 91f;
             UpdateCameraTransform();
             for (int i = 0; i < 32; i++) _overlays.UpdateZoneBuild();

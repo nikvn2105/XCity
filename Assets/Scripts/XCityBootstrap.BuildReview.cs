@@ -55,6 +55,7 @@ namespace XCity
             }
             _buildReview.SetActive(true);
             _buildReview.transform.SetAsLastSibling();
+            if (UsingDeepZoning && _buildingStylePicker != null) _buildingStylePicker.SetActive(false);
             RefreshBuildReview();
             RefreshHUD();
         }
@@ -70,6 +71,7 @@ namespace XCity
 
         private void ClearBuildReview()
         {
+            bool zoning = _pendingBuild == PendingBuild.Stroke && UsingDeepZoning;
             _pendingBuild = PendingBuild.None;
             HideTerrainGhost();
             _pendingRoadEnd = null;
@@ -78,6 +80,7 @@ namespace XCity
             _trackedFrontage = default;
             if (_buildReview != null) _buildReview.SetActive(false);
             if (_constructionGhostRenderer != null) _constructionGhostRenderer.enabled = false;
+            if (zoning && _buildingStylePicker != null) RefreshBuildingStylePicker();
         }
 
         private void AdjustBuildReview()

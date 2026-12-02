@@ -65,8 +65,7 @@ namespace XCity
                     zonedStyle: style);
                 if (lot.Width > 1 || lot.Depth > 1) mesh.StretchHorizontal(0, center, lot.Width, lot.Depth);
             }
-            if (station) mesh.TintVertexColors(tint);
-            else mesh.SetVertexColor(0, mesh.VertexCount, tint);
+            mesh.TintVertexColors(tint);
             mesh.SetFrame(Vector3.zero, 0);
             const float edge = .24f;
             mesh.AddFlatQuad(left, bottom, right, bottom + edge, y, tint);
@@ -177,7 +176,7 @@ namespace XCity
                 BuildingChunkRenderer.BuildRoadsideBuilding(mesh, cell, lot, CellSize, 0, 0, full: true, style);
                 Color32 tint = valid ? UiTheme.Valid : UiTheme.Error;
                 tint.a = 144;
-                mesh.SetVertexColor(0, mesh.VertexCount, tint);
+                mesh.TintVertexColors(tint);
                 if (pose.Exists)
                 {
                     RoadPoint edge = pose.Center + pose.Facing * (pose.Setback - pose.roadEdge);
