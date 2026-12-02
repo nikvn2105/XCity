@@ -132,6 +132,7 @@ namespace XCity
                 case CityOverlayMode.Power: return UiIcon.Bolt;
                 case CityOverlayMode.Services: return UiIcon.Shield;
                 case CityOverlayMode.Education: return UiIcon.School;
+                case CityOverlayMode.Age: return UiIcon.People;
                 case CityOverlayMode.Environment: return UiIcon.Park;
                 case CityOverlayMode.Happiness: return UiIcon.Smile;
                 case CityOverlayMode.FarmSoil: return UiIcon.Park;
@@ -223,6 +224,7 @@ namespace XCity
                     new BuildOption(UiText.PublicTransit, BuildTool.Pan, overlay: CityOverlayMode.PublicTransit),
                     new BuildOption(UiText.Services, BuildTool.Pan, overlay: CityOverlayMode.Services),
                     new BuildOption(UiText.Education, BuildTool.Pan, overlay: CityOverlayMode.Education),
+                    new BuildOption(UiText.AgeOverlay, BuildTool.Pan, overlay: CityOverlayMode.Age),
                     new BuildOption(UiText.Happiness, BuildTool.Pan, overlay: CityOverlayMode.Happiness),
                     new BuildOption(UiText.LandValue, BuildTool.Pan, overlay: CityOverlayMode.LandValue),
                     new BuildOption(UiText.Environment, BuildTool.Pan, overlay: CityOverlayMode.Environment),

@@ -1406,6 +1406,21 @@ namespace XCity
         internal const string InspectorOverlayGrowth = "Nhà ở";
         internal const string InspectorOverlaySoil = "Đất NN";
         internal const string InspectorOverlayHappiness = "Hạnh phúc";
+        internal const string AgeOverlay = "Độ tuổi";
+        internal const string StatsAgeTitle = "Cơ cấu độ tuổi";
+        internal const string StatsAgeOverlay = "Bản đồ tuổi";
+        internal const string AgeLegendChildren = "Nhiều trẻ em (nhà liền kề, biệt thự)";
+        internal const string AgeLegendWorkers = "Chủ yếu lao động (chung cư)";
+        internal const string AgeLegendSeniors = "Tỷ lệ cao tuổi cao (có phủ Y tế)";
+        internal static string AgeCityBreakdown(int children, int workers, int seniors)
+        {
+            int total = children + workers + seniors;
+            if (total <= 0) return "Chưa có cư dân";
+            int cPct = children * 100 / total;
+            int sPct = seniors * 100 / total;
+            int wPct = 100 - cPct - sPct;
+            return $"Trẻ {children:N0} ({cPct}%) · LĐ {workers:N0} ({wPct}%) · Cao tuổi {seniors:N0} ({sPct}%)";
+        }
         internal const string InspectorStatusSurplus = "Dư";
         internal const string InspectorStatusBalanced = "Ổn định";
         internal const string InspectorStatusDeficit = "Quá tải";

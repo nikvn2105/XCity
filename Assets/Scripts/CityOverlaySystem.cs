@@ -11,6 +11,7 @@ namespace XCity
         Power,
         Services,
         Education,
+        Age,
         Environment,
         Happiness,
         LandValue,
@@ -102,7 +103,8 @@ namespace XCity
                 CityOverlayMode.None => CityOverlayMode.Power,
                 CityOverlayMode.Power => CityOverlayMode.Services,
                 CityOverlayMode.Services => CityOverlayMode.Education,
-                CityOverlayMode.Education => CityOverlayMode.Environment,
+                CityOverlayMode.Education => CityOverlayMode.Age,
+                CityOverlayMode.Age => CityOverlayMode.Environment,
                 CityOverlayMode.Environment => CityOverlayMode.Happiness,
                 CityOverlayMode.Happiness => CityOverlayMode.LandValue,
                 CityOverlayMode.LandValue => CityOverlayMode.Garbage,
@@ -122,6 +124,7 @@ namespace XCity
             CityOverlayMode.Power => "Điện",
             CityOverlayMode.Services => "Dịch vụ",
             CityOverlayMode.Education => "Giáo dục",
+            CityOverlayMode.Age => UiText.AgeOverlay,
             CityOverlayMode.Environment => "Môi trường",
             CityOverlayMode.Happiness => UiText.Happiness,
             CityOverlayMode.LandValue => UiText.LandValue,
@@ -352,6 +355,26 @@ namespace XCity
                         2 => UiTheme.EducationUniversity,
                         _ => UiTheme.EducationNone
                     };
+                    return true;
+
+                case CityOverlayMode.Age:
+                    if (cell.Type == CellType.School)
+                    {
+                        color = new Color32(79, 195, 247, 0);
+                        return true;
+                    }
+                    if (cell.Model is BuildingModel.Clinic or BuildingModel.Hospital or BuildingModel.ProvincialHospital)
+                    {
+                        color = new Color32(245, 196, 82, 0);
+                        return true;
+                    }
+                    if (cell.Type != CellType.Residential || cell.Level <= 0) return false;
+                    AgeGroups ages = _city.HomeAges(x, z);
+                    int ageTotal = ages.Children + ages.Workers + ages.Seniors;
+                    if (ageTotal <= 0) return false;
+                    if (ages.Children * 100 >= ageTotal * 26) color = UiTheme.Sky;
+                    else if (ages.Seniors * 100 >= ageTotal * 19) color = UiTheme.Gold;
+                    else color = UiTheme.Positive;
                     return true;
 
                 case CityOverlayMode.Garbage:
