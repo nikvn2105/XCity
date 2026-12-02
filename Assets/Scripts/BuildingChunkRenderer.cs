@@ -759,20 +759,20 @@ namespace XCity
 
             if (CitySimulation.IsFarm(cell.Model) || CitySimulation.IsFarmFreightBuilding(cell.Model))
             {
-                BuildingMeshFactory.BuildFarmBuilding(_measureBuilder, cell.Model, centerWorld, quarterTurns, detail: true);
+                BuildingMeshFactory.BuildFarmBuilding(_measureBuilder, cell.Model, centerWorld, quarterTurns, true);
             }
             else if (CitySimulation.IsMarinePort(cell.Model))
             {
-                BuildingMeshFactory.BuildMarinePort(_measureBuilder, cell.Model, centerWorld, quarterTurns, _cellSize, detail: true);
+                BuildingMeshFactory.BuildMarinePort(_measureBuilder, cell.Model, centerWorld, quarterTurns, _cellSize, true);
             }
             else if (cell.Type == CellType.School)
             {
-                BuildingMeshFactory.BuildSchoolCampus(_measureBuilder, cell, centerWorld, quarterTurns, lotWidth, lotDepth, detail: true);
+                BuildingMeshFactory.BuildSchoolCampus(_measureBuilder, cell, centerWorld, quarterTurns, lotWidth, lotDepth, true);
             }
             else if (CitySimulation.IsZoneLot(cell))
             {
                 BuildingMeshFactory.BuildZoneLot(_measureBuilder, cell, BuildingMeshFactory.PickZoneLotStyle(x, z, cell),
-                    centerWorld, _cellSize, detail: true);
+                    centerWorld, _cellSize, true);
             }
             else
             {
