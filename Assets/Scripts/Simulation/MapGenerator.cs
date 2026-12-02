@@ -87,9 +87,9 @@ namespace XCity
             }
             else if (style == MapStyle.Islands)
             {
-                int count = 5 + rng.Next(3);
+                int count = 6 + rng.Next(4);
                 for (int i = 0; i < count; i++)
-                    centres.Add((Next(0.16f, 0.84f), Next(0.16f, 0.84f), Next(0.09f, 0.16f), Next(0.09f, 0.16f)));
+                    centres.Add((Next(0.14f, 0.86f), Next(0.14f, 0.86f), Next(0.07f, 0.14f), Next(0.07f, 0.14f)));
             }
             else if (style == MapStyle.RiverDelta)
             {
