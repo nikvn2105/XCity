@@ -12,11 +12,19 @@ concurrency:
 
 jobs:
   capture:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: before
+            revision: 3b41008d0e80eb297d2c74f3b2080f8d35e01a05
+            check: ''
+          - label: after
+            revision: 8374c663c46e443694c3e9c8c9c32092e7d2234b
+            check: '-xcityRequireRightAngleCorner'
     env:
-      BASELINE_COMMIT: e24ef3e98a0b4fb26ff6d33f8efb2a5c89068a54
       UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
       UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
       UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
@@ -24,11 +32,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ matrix.revision }}
           lfs: true
 
-      - name: Enable capture-only scripts
-        run: printf '%s\n' '-define:XCITY_CAPTURE_PREVIEW' > Assets/csc.rsp
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: capture-fixture
+      - name: Apply the same capture fixture
+        run: |
+          cp capture-fixture/Assets/Scripts/XCityBootstrap.TerrainEvidence.cs Assets/Scripts/
+          printf '%s\n' '-define:XCITY_CAPTURE_PREVIEW' > Assets/csc.rsp
 
       - name: Install the software renderer and video encoder
         run: |
@@ -52,20 +66,6 @@ jobs:
           buildsPath: terrain-player-after
           versioning: None
 
-      - name: Verify the road anchor clears when switching tabs
-        run: |
-          mkdir -p terrain-evidence/after
-          exe=terrain-player-after/StandaloneLinux64/XCity
-          chmod +x "$exe" || sudo chmod +x "$exe"
-          LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s '-screen 0 1560x720x24' "$exe" \
-            -force-gfx-direct -force-glcore -screen-fullscreen 0 -screen-width 1560 -screen-height 720 \
-            -logFile "$PWD/terrain-evidence/after/player.log" \
-            -xcityPreview "$PWD/terrain-evidence/after" -xcityBuildBarPreview || {
-              tail -n 100 terrain-evidence/after/player.log
-              exit 1
-            }
-          grep -q 'XCITY_BUILD_BAR .* scroll=restored preview=retained' terrain-evidence/after/player.log
-
       - name: Capture the corrected triangle at the matching angles
         run: |
           mkdir -p terrain-evidence/triangle
@@ -73,18 +73,19 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s '-screen 0 1280x720x24' "$exe" \
             -force-gfx-direct -force-glcore -screen-fullscreen 0 -screen-width 1280 -screen-height 720 \
             -logFile "$PWD/terrain-evidence/triangle/player.log" \
-            -xcityPreview "$PWD/terrain-evidence/triangle" -xcityTerrainEvidence -xcityTriangleRoad || {
+            -xcityPreview "$PWD/terrain-evidence/triangle" -xcityTerrainEvidence -xcityTriangleRoad ${{ matrix.check }} || {
               tail -n 100 terrain-evidence/triangle/player.log
               exit 1
             }
           grep -q 'XCITY_TRIANGLE junction=True diagonalApproachJunction=False' terrain-evidence/triangle/player.log
           test -s terrain-evidence/triangle/triangle.png
-          test -s terrain-evidence/triangle/triangle-close-up.png
+          test -s terrain-evidence/triangle/right-angle-oblique.png
+          test -s terrain-evidence/triangle/right-angle-plan.png
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: XCity-corrected-triangle-and-build-tabs
+          name: XCity-right-angle-${{ matrix.label }}
           path: |
             terrain-evidence/
             !terrain-evidence/after/zoom/

@@ -33,8 +33,11 @@ namespace XCity
                     city.TryBuildSliderRoad(Side(c, a)), "could not close the triangle road");
                 CheckReview(city.RoadCurves.TryGetStreetCorner(x + 4, z + 7, out _) &&
                     city.RoadCurves.TryGetStreetCorner(x - 10, z - 7, out _), "triangle must use geometric joins at both acute corners");
+                bool squareCorner = city.RoadCurves.TryGetStreetCorner(x + 4, z - 7, out var square);
+                CheckReview(squareCorner == HasTerrainArg("-xcityRequireRightAngleCorner") &&
+                    (!squareCorner || (square.Point - b).LengthSquared < 1e-6f), "right-angle road uses the wrong joint");
                 Debug.Log($"XCITY_TRIANGLE junction={city.RoadCurves.IsJunction(x + 4, z + 7)} " +
-                    $"diagonalApproachJunction={city.RoadCurves.IsJunction(x + 3, z + 7)}");
+                    $"diagonalApproachJunction={city.RoadCurves.IsJunction(x + 3, z + 7)} rightAngle={squareCorner}");
                 return city;
 
                 static RoadSegment Side(RoadPoint start, RoadPoint end) =>
@@ -142,8 +145,15 @@ namespace XCity
                     using var triangleCapture = new StarterPreviewCapture(_cam);
                     Frame(CenterAt(siteX - 2, siteZ), 83f, 61f, 193f);
                     triangleCapture.Write(Path.Combine(_previewOutput, "triangle.png"));
-                    Frame(CenterAt(siteX + 1, siteZ + 4), 41f, 51f, 193f);
-                    triangleCapture.Write(Path.Combine(_previewOutput, "triangle-close-up.png"));
+                    Vector3 rightAngle = new Vector3((siteX + 4.4f) * CellSize, 0f, (siteZ - 6.6f) * CellSize);
+                    rightAngle.y = WorldTerrain.SurfaceY(rightAngle.x, rightAngle.z, CellSize);
+                    Frame(rightAngle, 38f, 56f, 193f);
+                    triangleCapture.Write(Path.Combine(_previewOutput, "right-angle-oblique.png"));
+                    Frame(rightAngle + new Vector3(-6f, 0f, 6f), 70f, 90f, 0f);
+                    _cam.orthographic = true;
+                    _cam.orthographicSize = 12f;
+                    _cam.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+                    triangleCapture.Write(Path.Combine(_previewOutput, "right-angle-plan.png"));
                     Application.Quit();
                     yield break;
                 }
