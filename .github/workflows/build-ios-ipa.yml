@@ -1,6 +1,5 @@
-name: Build XCity iOS (.ipa)
+name: Package the XCity terrain builds for iPhone
 
-# Manual only: demo tags build the IPA and APK through demo-release.yml.
 on:
   workflow_dispatch:
 
@@ -8,150 +7,55 @@ permissions:
   contents: read
 
 jobs:
-  build-unity-ios:
-    name: Build Unity Xcode Project
+  package:
     runs-on: ubuntu-latest
-    outputs:
-      demo-version: ${{ steps.demo.outputs.version }}
-      xcode-artifact-id: ${{ steps.upload-xcode.outputs.artifact-id }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - artifact: '15579063653'
+            version: terrain-before-6326532
+          - artifact: '15580567335'
+            version: terrain-after-14ebf60
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          lfs: true
-
-      - name: Determine demo version
-        id: demo
-        shell: bash
-        run: |
-          version="$(bash .github/scripts/demo-version.sh)"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
-      - name: Cache Unity Library
-        uses: actions/cache@v4
-        with:
-          path: Library
-          key: Library-2022.3.47f1-iOS-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
-          restore-keys: |
-            Library-2022.3.47f1-iOS-
-
-      - name: Build Unity project for iOS
-        uses: game-ci/unity-builder@v4
+      - name: Package the existing Xcode project with the configured Codemagic workflow
         env:
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
-          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
-          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-        with:
-          targetPlatform: iOS
-          unityVersion: 2022.3.47f1
-          buildName: XCity
-          buildsPath: build
-          versioning: None
-
-      - name: Archive Xcode project with file modes and symlinks
-        shell: bash
+          CM_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
+          CM_APP: ${{ secrets.CODEMAGIC_APP_ID }}
+          ARTIFACT_ID: ${{ matrix.artifact }}
+          VERSION: ${{ matrix.version }}
         run: |
-          test -f build/iOS/XCity/Unity-iPhone.xcodeproj/project.pbxproj
-          tar -cf XCity-XcodeProject.tar -C build/iOS XCity
-
-      - name: Upload Xcode project artifact
-        id: upload-xcode
-        uses: actions/upload-artifact@v4
-        with:
-          name: XCity-XcodeProject
-          path: XCity-XcodeProject.tar
-          if-no-files-found: error
-          retention-days: 3
-
-  package-unsigned-ipa:
-    name: Compile & Package Unsigned IPA
-    needs: build-unity-ios
-    runs-on: macos-15
-    permissions:
-      contents: read
-      actions: write
-    steps:
-      - name: Download Xcode project
-        uses: actions/download-artifact@v4
-        with:
-          name: XCity-XcodeProject
-          path: ios-build
-
-      - name: Extract Xcode project
-        shell: bash
-        run: tar -xf ios-build/XCity-XcodeProject.tar -C ios-build
-
-      # ProMotion iPhones cap apps at 60 Hz unless Info.plist opts in; the in-game 120 FPS option needs this.
-      - name: Allow 120 Hz on ProMotion iPhones
-        shell: bash
-        run: |
-          plist=ios-build/XCity/Info.plist
-          /usr/libexec/PlistBuddy -c "Add :CADisableMinimumFrameDurationOnPhone bool true" "$plist" ||
-            /usr/libexec/PlistBuddy -c "Set :CADisableMinimumFrameDurationOnPhone true" "$plist"
-
-      - name: Build unsigned .app with Xcode 16.4
-        shell: bash
-        env:
-          DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
-        run: |
-          xcodebuild -version
-          cd ios-build/XCity
-          xcodebuild \
-            -project Unity-iPhone.xcodeproj \
-            -scheme Unity-iPhone \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            ARCHS=arm64 \
-            -derivedDataPath "$GITHUB_WORKSPACE/DerivedData" \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            DEVELOPMENT_TEAM="" \
-            build
-
-      - name: Verify and package unsigned IPA
-        shell: bash
-        env:
-          DEMO_VERSION: ${{ needs.build-unity-ios.outputs.demo-version }}
-        run: |
-          shopt -s nullglob
-          apps=("$GITHUB_WORKSPACE"/DerivedData/Build/Products/Release-iphoneos/*.app)
-          if [[ ${#apps[@]} -ne 1 ]]; then
-            echo "::error::Expected exactly one Release-iphoneos app"
+          set -euo pipefail
+          CM_TOKEN=$(printf %s "$CM_TOKEN" | tr -d '[:space:]')
+          CM_APP=$(printf %s "$CM_APP" | tr -d '[:space:]')
+          if [ -z "$CM_TOKEN" ] || [ -z "$CM_APP" ]; then
+            echo "::error::The Codemagic API token or app ID has not been configured for XCity"
             exit 1
           fi
-          app="${apps[0]}"
-          plist="$app/Info.plist"
-          executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" = com.nikstudiovn.xcity
-          test "$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$plist")" = 14.0
-          test -x "$app/$executable"
-          test -x "$app/Frameworks/UnityFramework.framework/UnityFramework"
-          lipo "$app/$executable" -verify_arch arm64
-          lipo "$app/Frameworks/UnityFramework.framework/UnityFramework" -verify_arch arm64
-
-          mkdir -p ipa-out/Payload
-          ditto "$app" "ipa-out/Payload/$(basename "$app")"
-          ipa="XCity-$DEMO_VERSION-unsigned.ipa"
-          ditto -c -k --keepParent ipa-out/Payload "$ipa"
-          unzip -tq "$ipa"
-          if unzip -Z1 "$ipa" | grep -E '(^|/)XCityOpeningFrames\.zip$'; then
-            echo "::error::The Linux opening archive must stay out of mobile packages."
-            exit 1
-          fi
-
-      - name: Upload Unsigned IPA Artifact
-        uses: actions/upload-artifact@v4
+          body=$(jq -n --arg app "$CM_APP" --arg id "$ARTIFACT_ID" --arg version "$VERSION" \
+            '{appId: $app, workflowId: "ios-unsigned-ipa", branch: "main",
+              environment: {variables: {XCODE_ARTIFACT_ID: $id, DEMO_VERSION: $version}}}')
+          build=$(curl -fsS https://api.codemagic.io/builds -H "x-auth-token: $CM_TOKEN" \
+            -H 'Content-Type: application/json' -d "$body" | jq -er .buildId)
+          for attempt in $(seq 1 60); do
+            json=$(curl -fsS -H "x-auth-token: $CM_TOKEN" "https://api.codemagic.io/builds/$build")
+            status=$(jq -r .build.status <<<"$json")
+            echo "Codemagic build $build status $status"
+            case "$status" in
+              finished) break ;;
+              failed|canceled|timeout|skipped) exit 1 ;;
+            esac
+            sleep 30
+          done
+          test "$status" = finished
+          name="XCity-$VERSION-unsigned.ipa"
+          url=$(jq -er --arg name "$name" '.build.artefacts[] | select(.name == $name) | .url' <<<"$json")
+          curl -fsSL -H "x-auth-token: $CM_TOKEN" -o "$name" "$url"
+          unzip -tq "$name"
+      - uses: actions/upload-artifact@v4
         with:
-          name: XCity-unsigned-ipa
-          path: XCity-${{ needs.build-unity-ios.outputs.demo-version }}-unsigned.ipa
+          name: XCity-${{ matrix.version }}-unsigned
+          path: XCity-${{ matrix.version }}-unsigned.ipa
           if-no-files-found: error
           retention-days: 14
-
-      # The ~200 MB Xcode project is only a hand-off between the two jobs; free the artifact storage once the IPA is up.
-      - name: Delete intermediate Xcode project artifact
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/${{ needs.build-unity-ios.outputs.xcode-artifact-id }}"
