@@ -66,7 +66,7 @@ namespace XCity
             Radius = 1 + (int)Math.Ceiling(RoadCatalog.StreetShoulder * setbackPerRadius);
 
             // A near-square turn can use a concentric bend and still cover the original joint.
-            BendRadius = Math.Abs(cosine) <= .01f ? .65f : 0f;
+            BendRadius = Math.Abs(cosine) <= .01f ? RoadCatalog.StreetShoulder + .075f : 0f;
             BendSetback = BendRadius * setbackPerRadius;
             BendCenter = point + first.Direction * BendSetback - FirstOutside * BendRadius;
             BendSweep = MathF.Acos(-cosine);
