@@ -11,6 +11,7 @@ namespace XCity
         private const int AvenueCapacity = 20, OneWayCapacity = 15;
         internal const int HighwayUnlock = 4000, HighwayTravelCost = 6;
         internal const float StreetHalfWidth = 0.335f;
+        internal const float StreetShoulder = StreetHalfWidth + .11f;
         internal const int AvenueResidentialNoise = 5, BoulevardLandBonus = 8;
         internal const int PedestrianHappinessBonus = 5, PedestrianLandBonus = 8;
 

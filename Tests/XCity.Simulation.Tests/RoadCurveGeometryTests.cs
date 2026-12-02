@@ -162,20 +162,35 @@ namespace XCity.Tests
             var a = new RoadPoint(x + 2.4f, z + 2.4f);
             var b = new RoadPoint(x + 18.4f, z + 2.4f);
             var c = new RoadPoint(x + 18.4f, z + 18.4f);
-            var sides = new[] { Side(a, b), Side(b, c), Side(c, a) };
-            foreach (var side in sides)
-                Assert.True(city.TryBuildSliderRoad(side));
+            Assert.True(city.TryBuildSliderRoad(Side(a, b)));
+            Assert.True(city.TryBuildSliderRoad(Side(b, c)));
+            Assert.True(city.RoadCurves.TryProjectRoadCenter(a + new RoadPoint(.16f, .09f), .32f,
+                RoadType.Street, false, out var snappedEnd, out _));
+            Assert.Equal(a, snappedEnd);
+            Assert.True(city.TryBuildSliderRoad(Side(c, snappedEnd)));
 
             Assert.True(city.RoadCurves.IsJunction(x + 18, z + 18));
             Assert.True(city.RoadCurves.TryGet(x + 17, z + 18, out var approach));
             Assert.True(city.RoadCurves.Join(approach.Previous, approach.HasPrevious));
             Assert.False(city.RoadCurves.IsJunction(x + 17, z + 18));
+            Assert.True(city.RoadCurves.TryGetStreetCorner(x + 18, z + 18, out var corner));
+            Assert.Equal(c, corner.Point);
+            Assert.Same(corner, CornerAt(x + 17, z + 18));
+            Assert.True(RoadPoint.Dot(corner.First.Direction, corner.Split) > 0f);
+            Assert.True(RoadPoint.Dot(corner.Second.Direction, corner.Split) < 0f);
+            Assert.True(RoadPoint.Dot(corner.FirstOutside, corner.Second.Direction) < 0f);
+            Assert.True(RoadPoint.Dot(corner.SecondOutside, corner.First.Direction) < 0f);
+            Assert.False(city.RoadCurves.TryGetStreetCorner(x + 18, z + 2, out _)); // The existing 90° elbow stays in use.
 
             Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out var restored));
             Assert.True(restored.RoadCurves.IsJunction(x + 18, z + 18));
             Assert.False(restored.RoadCurves.IsJunction(x + 17, z + 18));
+            Assert.True(restored.RoadCurves.TryGetStreetCorner(x + 18, z + 18, out _));
+            Assert.True(restored.TrySetCell(x + 19, z + 18, CellType.Road));
+            Assert.False(restored.RoadCurves.TryGetStreetCorner(x + 18, z + 18, out _)); // A real branch keeps the junction.
 
             static RoadSegment Side(RoadPoint start, RoadPoint end) => RoadSegment.FromBend(start, end, RoadType.Street, 0f);
+            StreetCorner CornerAt(int tx, int tz) => city.RoadCurves.TryGetStreetCorner(tx, tz, out var found) ? found : null;
         }
 
         [Fact]
