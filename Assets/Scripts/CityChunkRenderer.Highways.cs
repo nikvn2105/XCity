@@ -44,6 +44,8 @@ namespace XCity
             mesh.SetFrame(center, 0);
             DrawHighwayRibbon(mesh, x, z, center, near, lamps, deck.Geometry, deck);
             int key = CitySimulation.CellIndex(x, z);
+            var underDiamond = _city.DiamondAt(x, z);
+            if (underDiamond != null && underDiamond.Elevated && underDiamond.IsUnderpassTile(x, z)) return;
             if (!deck.Piers.TryGetValue(key, out float parameter)) return;
 
             var p = deck.Geometry.Offset(parameter, 0f, out var tangent);
@@ -71,8 +73,14 @@ namespace XCity
             int tile = CitySimulation.CellIndex(x, z);
             var span = geometry.Tiles[tile];
             var branch = _city.PresetRampAt(x, z);
-            var diamond = deck == null ? _city.DiamondAt(x, z) : null;
-            if (diamond != null && !ReferenceEquals(geometry, _city.Highways[diamond.Highway])) diamond = null;
+            var diamond = _city.DiamondAt(x, z);
+            if (diamond != null)
+            {
+                bool matches = deck == null
+                    ? !diamond.Elevated && ReferenceEquals(geometry, _city.Highways[diamond.Highway])
+                    : diamond.Elevated && diamond.Highway == _city.ElevatedHighwayAt(x, z);
+                if (!matches) diamond = null;
+            }
             int branchSide = branch != null && branch.Saved.elevated == (deck != null) &&
                 (deck != null ? branch.Parent == _city.ElevatedHighwayAt(x, z) : ReferenceEquals(geometry, _city.Highways[branch.Parent]))
                 ? branch.Saved.forward ? 1 : -1 : 0;
@@ -86,7 +94,9 @@ namespace XCity
                     for (int side = -1; side <= 1; side += 2)
                     {
                         SideWall(geometry, i, side * 1.5f, -ElevatedHighway.DeckThickness, RoadY, HighwayMedian);
-                        if (side == branchSide && branch.CoversBarrier(tile, geometry.Offset(middle, side * 1.48f, out _)))
+                        RoadPoint railPoint = geometry.Offset(middle, side * 1.48f, out _);
+                        if ((side == branchSide && branch.CoversBarrier(tile, railPoint)) ||
+                            (diamond != null && DiamondCoversPoint(diamond, railPoint)))
                             continue;
                         SideWall(geometry, i, side * 1.48f, RoadY, RoadY + .22f, HighwayRail);
                         Strip(geometry, i, side * 1.455f, side * 1.49f, RoadY + .22f, HighwayRail);

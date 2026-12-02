@@ -13,7 +13,7 @@ namespace XCity
         private int _placementTurns = -1, _placementFacings, _quotedTurns;
         private int _presentedBuildCost;
         private GameObject _buildReview;
-        private Button _confirmBuild, _adjustBuild;
+        private Button _confirmBuild, _adjustBuild, _diamondPrevButton, _diamondNextButton;
         private Text _buildReviewText, _confirmBuildText, _adjustBuildText;
         private readonly MeshBuilder _constructionGhost = new MeshBuilder();
         private Mesh _constructionGhostMesh;
@@ -50,9 +50,16 @@ namespace XCity
                 var actions = CreateUiActionArea(_safeAreaRoot, UiText.UnifiedRampBuild, ConfirmBuildReview,
                     CancelBuildReview, UiText.BuildTurn, UiIcon.RotateRight, AdjustBuildReview);
                 (_buildReview, _confirmBuild) = actions;
-                _adjustBuild = _buildReview.transform.Find("Actions/IconAction").GetComponent<Button>();
+                var actionsRow = _buildReview.transform.Find("Actions");
+                _adjustBuild = actionsRow.Find("IconAction").GetComponent<Button>();
                 _adjustBuildText = _adjustBuild.GetComponentsInChildren<Text>()[1];
                 _confirmBuildText = _confirmBuild.GetComponentInChildren<Text>();
+                _diamondPrevButton = CreateUiSecondaryButton(actionsRow, "←", () => NudgeDiamond(-1));
+                _diamondNextButton = CreateUiSecondaryButton(actionsRow, "→", () => NudgeDiamond(1));
+                _diamondPrevButton.transform.SetSiblingIndex(1);
+                _diamondNextButton.transform.SetSiblingIndex(2);
+                _diamondPrevButton.gameObject.SetActive(false);
+                _diamondNextButton.gameObject.SetActive(false);
                 var rect = (RectTransform)_buildReview.transform;
                 rect.offsetMax += Vector2.up * 35f;
                 _buildReviewText = BuildLabel(rect, "", UiTheme.SmallSize, Vector2.up, Vector2.one,
@@ -159,7 +166,11 @@ namespace XCity
                 case PendingBuild.Diamond:
                     valid = _diamondAnchor.HasValue && _diamondQuote == DiamondQuote.Ready;
                     cost = CitySimulation.DiamondCost;
-                    message = valid ? null : UiText.DiamondError(_diamondQuote);
+                    message = valid
+                        ? (_diamondPlan != null && _diamondPlan.Elevated
+                            ? "Cao tốc trên cao · Đường chui gầm"
+                            : "Cao tốc mặt đất · Cầu vượt")
+                        : UiText.DiamondError(_diamondQuote);
                     break;
                 case PendingBuild.RoadUpgrade:
                     RoadUpgradeIssue upgrade = _city.QuoteRoadUpgrade(_roadEditSelection.Targets, _roadUpgradeType, out cost);
@@ -181,6 +192,9 @@ namespace XCity
             _confirmBuild.interactable = valid && !_buildViewOnly && !_city.IsBankrupt;
             _confirmBuildText.text = _pendingBuild is PendingBuild.Signal or PendingBuild.Terrain or PendingBuild.RoadUpgrade ? UiText.UiKitApply : UiText.UnifiedRampBuild;
             _adjustBuild.gameObject.SetActive(rotate);
+            bool nudgeDiamond = _pendingBuild == PendingBuild.Diamond && _diamondAnchor.HasValue;
+            if (_diamondPrevButton != null) _diamondPrevButton.gameObject.SetActive(nudgeDiamond);
+            if (_diamondNextButton != null) _diamondNextButton.gameObject.SetActive(nudgeDiamond);
             _adjustBuildText.text = _placementFacings == 15 ? UiText.BuildTurn : UiText.BuildFront;
             _presentedBuildCost = cost;
             string price = UiText.Price(cost, false);

@@ -682,11 +682,11 @@ namespace XCity
         };
 
         public const string DiamondName = "Nút giao hình thoi";
-        public const string DiamondHint = "Chạm tim đoạn cao tốc mặt đất để xem và đặt nút giao hình thoi";
+        public const string DiamondHint = "Chạm gần cao tốc mặt đất hoặc trên cao để xem và đặt nút giao hình thoi";
         internal static string DiamondError(DiamondQuote quote) => quote switch
         {
             DiamondQuote.Ready => $"Đặt nút giao hình thoi · ${CitySimulation.DiamondCost:N0}",
-            DiamondQuote.Highway => "Chọn cao tốc mặt đất",
+            DiamondQuote.Highway => "Chọn gần cao tốc mặt đất hoặc trên cao",
             DiamondQuote.Alignment => "Cần đoạn cao tốc đủ dài, gần thẳng và còn trống hai bên",
             DiamondQuote.Water => "Phạm vi nút giao chạm mặt nước",
             DiamondQuote.Slope => "Phạm vi nút giao cần mặt đất bằng",

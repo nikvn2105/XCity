@@ -192,7 +192,7 @@ namespace XCity
 
         internal bool RemoveElevatedHighway(int id)
         {
-            if (IsBankrupt || IsGateSegment(id, elevated: true) || HighwayHasPresetRamp(id, elevated: true) || !_elevatedHighways.TryGetValue(id, out var deck)) return false;
+            if (IsBankrupt || IsGateSegment(id, elevated: true) || HighwayHasPresetRamp(id, elevated: true) || HighwayHasDiamond(id, elevated: true) || !_elevatedHighways.TryGetValue(id, out var deck)) return false;
             int cost = AffordableDemolition(deck.Geometry.Tiles.Count);
             SetElevatedHighway(id, deck, false);
             Money -= cost;
