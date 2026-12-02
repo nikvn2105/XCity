@@ -31,7 +31,7 @@ namespace XCity
             public int Z;
             public float Progress;
             public CityCell TargetCell;
-            public int QuarterTurns;
+            public ConstructionEnvelope Envelope;
             public float Phase;
         }
 
@@ -99,8 +99,9 @@ namespace XCity
             _knownLevels[x, z] = cell.Level;
 
             bool plannedCompletion = cell.IsPlannedZone && prevLevel == 0;
-            bool built = (IsZone(cell.Type) && !plannedCompletion && cell.Level > 0 && (cell.Type != prevType || cell.Level > prevLevel)) ||
-                         (cell.Type == CellType.PowerPlant && prevType != CellType.PowerPlant);
+            bool built = !cell.IsBuildingPart &&
+                         ((IsZone(cell.Type) && !plannedCompletion && cell.Level > 0 && (cell.Type != prevType || cell.Level > prevLevel)) ||
+                          (cell.Type == CellType.PowerPlant && prevType != CellType.PowerPlant));
 
             if (built)
             {
@@ -135,12 +136,29 @@ namespace XCity
 
             existing.Progress = initialProgress;
             existing.TargetCell = cell;
-            existing.QuarterTurns = BuildingChunkRenderer.PickQuarterTurns(_city, x, z);
+            existing.Envelope = MeasureSiteEnvelope(x, z, cell);
             existing.Phase = (BuildingMeshFactory.Hash(x, z, 31) & 255u) / 255f * 6.283f;
 
             _activeMap[x, z] = true;
             _meshDirty = true;
             _buildingRenderer.RefreshCell(x, z);
+        }
+
+        private ConstructionEnvelope MeasureSiteEnvelope(int x, int z, CityCell cell)
+        {
+            if (_buildingRenderer.TryMeasureBuilding(x, z, cell, out ConstructionEnvelope measured))
+                return measured;
+
+            Vector3 origin = new Vector3(
+                (x + 0.5f) * _cellSize,
+                CityChunkRenderer.LotTopY(x, z),
+                (z + 0.5f) * _cellSize);
+            int turns = BuildingChunkRenderer.PickQuarterTurns(_city, x, z);
+            float height = Mathf.Max(0.4f, cell.Height);
+            return new ConstructionEnvelope(
+                origin, _cellSize, _cellSize,
+                _cellSize * 0.65f, _cellSize * 0.65f, 0f, 0f,
+                height, turns, x, x, z, z);
         }
 
         private void RemoveSiteAt(int x, int z)
@@ -188,7 +206,7 @@ namespace XCity
                         if (x < 0 || z < 0 || x >= CitySimulation.GridSize || z >= CitySimulation.GridSize) continue;
                         if (_activeMap[x, z]) continue;
                         CityCell c = _city.GetCell(x, z);
-                        if ((IsZone(c.Type) && c.Level > 0) || c.Type == CellType.PowerPlant)
+                        if (!c.IsBuildingPart && ((IsZone(c.Type) && c.Level > 0) || c.Type == CellType.PowerPlant))
                         {
                             fx = x;
                             fz = z;
@@ -251,114 +269,184 @@ namespace XCity
 
             _builder.Clear();
             for (int i = 0; i < _sites.Count; i++)
-                if (view.Contains(_sites[i].X, _sites[i].Z))
+                if (IsSiteVisible(_sites[i].Envelope, view))
                     BuildSiteMesh(_sites[i]);
 
             _builder.ApplyTo(_mesh);
             _meshDirty = true;
         }
 
+        private static bool IsSiteVisible(in ConstructionEnvelope env, WorldView view) =>
+            view.Contains(env.MinCellX, env.MinCellZ) ||
+            view.Contains(env.MaxCellX, env.MaxCellZ) ||
+            view.Contains(env.MinCellX, env.MaxCellZ) ||
+            view.Contains(env.MaxCellX, env.MinCellZ);
+
         private void BuildSiteMesh(Site s)
         {
-            Vector3 origin = new Vector3(
-                (s.X + 0.5f) * _cellSize,
-                CityChunkRenderer.LotTopY(s.X, s.Z),
-                (s.Z + 0.5f) * _cellSize);
-            _builder.SetFrame(origin, s.QuarterTurns);
+            ConstructionEnvelope env = s.Envelope;
+            _builder.SetFrame(env.Origin, env.QuarterTurns);
 
             const float baseY = 0.04f;
-            _builder.AddBox(new Vector3(0f, 0.02f, 0f), new Vector3(3.5f, 0.04f, 3.5f), DirtSlab, DirtSlab);
+            float lotW = Mathf.Max(3.2f, env.LotWidth);
+            float lotD = Mathf.Max(3.2f, env.LotDepth);
+            float padW = lotW - 0.30f;
+            float padD = lotD - 0.30f;
+            _builder.AddBox(new Vector3(0f, 0.02f, 0f), new Vector3(padW, 0.04f, padD), DirtSlab, DirtSlab);
 
-            float targetH = Mathf.Max(2.2f, s.TargetCell.Height);
+            float targetH = Mathf.Max(0.35f, env.Height);
             float t = Mathf.Clamp01(s.Progress);
-            float curH = Mathf.Max(0.45f, targetH * Mathf.SmoothStep(0.12f, 0.96f, t));
+            float minCurH = Mathf.Min(0.35f, targetH * 0.25f);
+            float curH = Mathf.Max(minCurH, targetH * Mathf.SmoothStep(0.08f, 1.0f, t));
+
+            float bodyW = Mathf.Clamp(env.BodyWidth, 1.2f, padW - 0.35f);
+            float bodyD = Mathf.Clamp(env.BodyDepth, 1.2f, padD - 0.35f);
+            float cx0 = Mathf.Clamp(env.BodyOffsetX, -(padW - bodyW) * 0.45f, (padW - bodyW) * 0.45f);
+            float cz0 = Mathf.Clamp(env.BodyOffsetZ, -(padD - bodyD) * 0.45f, (padD - bodyD) * 0.45f);
+
+            float coreW = bodyW * 0.64f;
+            float coreD = bodyD * 0.64f;
+            float colHalfW = bodyW * 0.44f;
+            float colHalfD = bodyD * 0.44f;
+            float minBodySpan = Mathf.Min(bodyW, bodyD);
+            float colThick = Mathf.Clamp(minBodySpan * 0.068f, 0.14f, 0.34f);
 
             // Concrete core and corner columns with rebar tips
-            _builder.AddBox(new Vector3(0f, baseY + curH * 0.5f, 0f), new Vector3(1.5f, curH, 1.5f), ConcreteCore, ConcreteSlab);
+            _builder.AddBox(new Vector3(cx0, baseY + curH * 0.5f, cz0), new Vector3(coreW, curH, coreD), ConcreteCore, ConcreteSlab);
 
-            float colH = curH + 0.35f;
+            float colExtra = Mathf.Clamp(targetH * 0.08f, 0.12f, 0.38f);
+            float colH = Mathf.Min(targetH, curH + colExtra);
             float colY = baseY + colH * 0.5f;
-            for (int cx = -1; cx <= 1; cx += 2)
+            float rebarH = Mathf.Clamp(targetH * 0.06f, 0.10f, 0.28f);
+            for (int sx = -1; sx <= 1; sx += 2)
             {
-                for (int cz = -1; cz <= 1; cz += 2)
+                for (int sz = -1; sz <= 1; sz += 2)
                 {
-                    float px = cx * 1.05f;
-                    float pz = cz * 1.05f;
-                    _builder.AddBox(new Vector3(px, colY, pz), new Vector3(0.16f, colH, 0.16f), ConcreteCore, ConcreteSlab);
-                    _builder.AddBox(new Vector3(px, baseY + colH + 0.12f, pz), new Vector3(0.05f, 0.24f, 0.05f), RebarSteel, RebarSteel);
+                    float px = cx0 + sx * colHalfW;
+                    float pz = cz0 + sz * colHalfD;
+                    _builder.AddBox(new Vector3(px, colY, pz), new Vector3(colThick, colH, colThick), ConcreteCore, ConcreteSlab);
+                    if (t < 0.94f && colH + rebarH <= targetH + 0.25f)
+                        _builder.AddBox(new Vector3(px, baseY + colH + rebarH * 0.5f, pz), new Vector3(0.05f, rebarH, 0.05f), RebarSteel, RebarSteel);
                 }
             }
 
-            // Horizontal floor slabs every 0.85 units
-            for (float sy = 0.85f; sy <= curH; sy += 0.85f)
-                _builder.AddBox(new Vector3(0f, baseY + sy, 0f), new Vector3(2.3f, 0.08f, 2.3f), ConcreteSlab, ConcreteSlab);
+            // Horizontal floor slabs scaled cleanly for both low-rise and skyscrapers
+            float floorStep = Mathf.Max(0.85f, targetH / 12f);
+            float slabW = bodyW * 0.94f;
+            float slabD = bodyD * 0.94f;
+            for (float sy = floorStep; sy <= curH; sy += floorStep)
+                _builder.AddBox(new Vector3(cx0, baseY + sy, cz0), new Vector3(slabW, 0.08f, slabD), ConcreteSlab, ConcreteSlab);
 
-            // Perimeter scaffolding & safety netting
-            float scaffH = t < 0.88f ? curH + 0.25f : Mathf.Max(0.25f, curH * (1f - (t - 0.88f) * 5f));
-            for (int sx = -1; sx <= 1; sx++)
+            // Perimeter scaffolding & safety netting aligned to building footprint and height
+            float scaffMargin = 0.22f;
+            float scaffHalfW = Mathf.Min(padW * 0.48f, bodyW * 0.5f + scaffMargin);
+            float scaffHalfD = Mathf.Min(padD * 0.48f, bodyD * 0.5f + scaffMargin);
+            float scaffH = t < 0.88f
+                ? Mathf.Min(targetH, curH + Mathf.Clamp(targetH * 0.05f, 0.08f, 0.25f))
+                : Mathf.Max(0.20f, curH * (1f - (t - 0.88f) * 5f));
+
+            int postsX = Mathf.Clamp(Mathf.RoundToInt((scaffHalfW * 2f) / 1.4f), 2, 6);
+            int postsZ = Mathf.Clamp(Mathf.RoundToInt((scaffHalfD * 2f) / 1.4f), 2, 6);
+            for (int ix = 0; ix <= postsX; ix++)
             {
-                for (int sz = -1; sz <= 1; sz++)
-                {
-                    if (sx == 0 && sz == 0) continue;
-                    _builder.AddBox(new Vector3(sx * 1.30f, baseY + scaffH * 0.5f, sz * 1.30f),
-                        new Vector3(0.06f, scaffH, 0.06f), ScaffoldMetal, ScaffoldMetal);
-                }
+                float fx = Mathf.Lerp(-scaffHalfW, scaffHalfW, ix / (float)postsX);
+                _builder.AddBox(new Vector3(cx0 + fx, baseY + scaffH * 0.5f, cz0 + scaffHalfD),
+                    new Vector3(0.06f, scaffH, 0.06f), ScaffoldMetal, ScaffoldMetal);
+                _builder.AddBox(new Vector3(cx0 + fx, baseY + scaffH * 0.5f, cz0 - scaffHalfD),
+                    new Vector3(0.06f, scaffH, 0.06f), ScaffoldMetal, ScaffoldMetal);
             }
-            for (float ly = 0.85f; ly <= scaffH; ly += 0.85f)
+            for (int iz = 1; iz < postsZ; iz++)
             {
-                _builder.AddBox(new Vector3(0f, baseY + ly, 1.30f), new Vector3(2.64f, 0.05f, 0.05f), ScaffoldMetal, ScaffoldMetal);
-                _builder.AddBox(new Vector3(0f, baseY + ly, -1.30f), new Vector3(2.64f, 0.05f, 0.05f), ScaffoldMetal, ScaffoldMetal);
-                _builder.AddBox(new Vector3(1.30f, baseY + ly, 0f), new Vector3(0.05f, 0.05f, 2.64f), ScaffoldMetal, ScaffoldMetal);
-                _builder.AddBox(new Vector3(-1.30f, baseY + ly, 0f), new Vector3(0.05f, 0.05f, 2.64f), ScaffoldMetal, ScaffoldMetal);
+                float fz = Mathf.Lerp(-scaffHalfD, scaffHalfD, iz / (float)postsZ);
+                _builder.AddBox(new Vector3(cx0 + scaffHalfW, baseY + scaffH * 0.5f, cz0 + fz),
+                    new Vector3(0.06f, scaffH, 0.06f), ScaffoldMetal, ScaffoldMetal);
+                _builder.AddBox(new Vector3(cx0 - scaffHalfW, baseY + scaffH * 0.5f, cz0 + fz),
+                    new Vector3(0.06f, scaffH, 0.06f), ScaffoldMetal, ScaffoldMetal);
+            }
+
+            float railSpanW = scaffHalfW * 2f + 0.04f;
+            float railSpanD = scaffHalfD * 2f + 0.04f;
+            for (float ly = floorStep; ly <= scaffH; ly += floorStep)
+            {
+                _builder.AddBox(new Vector3(cx0, baseY + ly, cz0 + scaffHalfD), new Vector3(railSpanW, 0.05f, 0.05f), ScaffoldMetal, ScaffoldMetal);
+                _builder.AddBox(new Vector3(cx0, baseY + ly, cz0 - scaffHalfD), new Vector3(railSpanW, 0.05f, 0.05f), ScaffoldMetal, ScaffoldMetal);
+                _builder.AddBox(new Vector3(cx0 + scaffHalfW, baseY + ly, cz0), new Vector3(0.05f, 0.05f, railSpanD), ScaffoldMetal, ScaffoldMetal);
+                _builder.AddBox(new Vector3(cx0 - scaffHalfW, baseY + ly, cz0), new Vector3(0.05f, 0.05f, railSpanD), ScaffoldMetal, ScaffoldMetal);
             }
 
             if (scaffH > 0.6f)
             {
                 float netH = scaffH * 0.65f;
-                _builder.AddBox(new Vector3(0f, baseY + netH * 0.5f + 0.15f, 1.31f),
-                    new Vector3(2.45f, netH, 0.03f), SafetyNet, SafetyNet);
-                _builder.AddBox(new Vector3(1.31f, baseY + netH * 0.5f + 0.15f, 0f),
-                    new Vector3(0.03f, netH, 2.45f), SafetyNet, SafetyNet);
+                float netY = baseY + netH * 0.5f + 0.15f;
+                _builder.AddBox(new Vector3(cx0, netY, cz0 + scaffHalfD + 0.01f),
+                    new Vector3(scaffHalfW * 1.92f, netH, 0.03f), SafetyNet, SafetyNet);
+                _builder.AddBox(new Vector3(cx0 + scaffHalfW + 0.01f, netY, cz0),
+                    new Vector3(0.03f, netH, scaffHalfD * 1.92f), SafetyNet, SafetyNet);
             }
 
-            // Front-corner construction props (bricks, timber, mixer, barrier)
-            _builder.AddBox(new Vector3(1.15f, baseY + 0.15f, 1.48f), new Vector3(0.55f, 0.30f, 0.38f), BrickRed, BrickRed);
-            _builder.AddBox(new Vector3(0.45f, baseY + 0.10f, 1.50f), new Vector3(0.65f, 0.20f, 0.32f), TimberTan, TimberTan);
-            _builder.AddBox(new Vector3(-0.95f, baseY + 0.24f, 1.45f), new Vector3(0.42f, 0.48f, 0.42f), CraneYellow, RebarSteel);
-            _builder.AddBox(new Vector3(-0.25f, baseY + 0.16f, 1.62f), new Vector3(0.80f, 0.32f, 0.10f), BarrierOrange, CraneCab);
+            // Front-edge construction props positioned along the lot perimeter
+            float frontZ = Mathf.Min(padD * 0.45f, Mathf.Max(cz0 + scaffHalfD + 0.18f, padD * 0.41f));
+            float propSpan = Mathf.Min(padW * 0.34f, 1.8f);
+            _builder.AddBox(new Vector3(propSpan, baseY + 0.15f, frontZ), new Vector3(0.55f, 0.30f, 0.38f), BrickRed, BrickRed);
+            _builder.AddBox(new Vector3(propSpan * 0.38f, baseY + 0.10f, frontZ + 0.02f), new Vector3(0.65f, 0.20f, 0.32f), TimberTan, TimberTan);
+            _builder.AddBox(new Vector3(-propSpan * 0.82f, baseY + 0.24f, frontZ - 0.03f), new Vector3(0.42f, 0.48f, 0.42f), CraneYellow, RebarSteel);
+            _builder.AddBox(new Vector3(-propSpan * 0.20f, baseY + 0.16f, Mathf.Min(padD * 0.47f, frontZ + 0.12f)),
+                new Vector3(0.80f, 0.32f, 0.10f), BarrierOrange, CraneCab);
 
-            // Animated Tower Crane at back-left corner
-            float mastH = targetH + 1.15f;
-            Vector3 mastBase = new Vector3(-1.35f, baseY, -1.35f);
-            _builder.AddBox(new Vector3(mastBase.x, baseY + mastH * 0.5f, mastBase.z),
-                new Vector3(0.22f, mastH, 0.22f), CraneYellow, CraneYellow);
-            _builder.AddBox(new Vector3(mastBase.x + 0.16f, baseY + mastH - 0.12f, mastBase.z),
-                new Vector3(0.28f, 0.32f, 0.28f), CraneCab, CraneYellow);
+            // Animated Tower Crane scaled proportionally to target height and building footprint
+            if (targetH >= 1.5f)
+            {
+                float mastClearance = Mathf.Clamp(targetH * 0.24f, 0.65f, 2.4f);
+                float mastH = targetH + mastClearance;
+                float mastThick = Mathf.Clamp(0.20f + targetH * 0.012f, 0.20f, 0.44f);
+                float mastX = Mathf.Max(-padW * 0.45f, cx0 - scaffHalfW - mastThick * 0.6f);
+                float mastZ = Mathf.Max(-padD * 0.45f, cz0 - scaffHalfD - mastThick * 0.6f);
+                Vector3 mastBase = new Vector3(mastX, baseY, mastZ);
 
-            float jibYaw = s.Phase * Mathf.Rad2Deg + Mathf.Sin(_animTime * 1.35f + s.Phase) * 50f;
-            Vector3 jibPivot = new Vector3(mastBase.x, baseY + mastH + 0.10f, mastBase.z);
-            Quaternion jibRot = Quaternion.Euler(0f, jibYaw, 0f);
+                _builder.AddBox(new Vector3(mastBase.x, baseY + mastH * 0.5f, mastBase.z),
+                    new Vector3(mastThick, mastH, mastThick), CraneYellow, CraneYellow);
+                float cabSize = Mathf.Clamp(mastThick * 1.28f, 0.28f, 0.52f);
+                _builder.AddBox(new Vector3(mastBase.x + mastThick * 0.72f, baseY + mastH - cabSize * 0.4f, mastBase.z),
+                    new Vector3(cabSize, cabSize * 1.1f, cabSize), CraneCab, CraneYellow);
 
-            // Main jib boom (+Z in jib space) and counterweight arm (-Z)
-            AddRotatedBox(jibPivot, jibRot, new Vector3(0f, 0f, 1.05f), new Vector3(0.16f, 0.16f, 2.40f), CraneYellow, CraneYellow);
-            AddRotatedBox(jibPivot, jibRot, new Vector3(0f, 0.22f, 0f), new Vector3(0.14f, 0.34f, 0.14f), CraneYellow, CraneYellow);
-            AddRotatedBox(jibPivot, jibRot, new Vector3(0f, 0f, -0.45f), new Vector3(0.16f, 0.14f, 0.75f), CraneYellow, CraneYellow);
-            AddRotatedBox(jibPivot, jibRot, new Vector3(0f, -0.06f, -0.72f), new Vector3(0.32f, 0.26f, 0.34f), ConcreteCore, RebarSteel);
+                float diag = Mathf.Sqrt(bodyW * bodyW + bodyD * bodyD);
+                float jibLen = Mathf.Max(2.2f, diag * 0.92f);
+                float jibThick = Mathf.Clamp(mastThick * 0.72f, 0.15f, 0.30f);
+                float counterLen = Mathf.Clamp(jibLen * 0.30f, 0.70f, 1.80f);
 
-            // Sliding trolley & oscillating hook/load
-            float trolleyDist = 0.70f + (0.5f + 0.5f * Mathf.Sin(_animTime * 0.9f + s.Phase)) * 1.30f;
-            float cableLen = 0.45f + (0.5f + 0.5f * Mathf.Cos(_animTime * 1.6f + s.Phase)) * 0.65f;
-            AddRotatedBox(jibPivot, jibRot, new Vector3(0f, -0.10f, trolleyDist), new Vector3(0.22f, 0.10f, 0.24f), RebarSteel, RebarSteel);
-            AddRotatedBox(jibPivot, jibRot, new Vector3(0f, -0.15f - cableLen * 0.5f, trolleyDist), new Vector3(0.03f, cableLen, 0.03f), RebarSteel, RebarSteel);
+                float jibYaw = s.Phase * Mathf.Rad2Deg + Mathf.Sin(_animTime * 1.35f + s.Phase) * 50f;
+                Vector3 jibPivot = new Vector3(mastBase.x, baseY + mastH + jibThick * 0.6f, mastBase.z);
+                Quaternion jibRot = Quaternion.Euler(0f, jibYaw, 0f);
 
-            Vector3 hookPivot = jibPivot + jibRot * new Vector3(0f, -0.15f - cableLen, trolleyDist);
-            float loadSwing = Mathf.Sin(_animTime * 2.4f + s.Phase) * 8f;
-            Quaternion loadRot = jibRot * Quaternion.Euler(0f, 0f, loadSwing);
-            AddRotatedBox(hookPivot, loadRot, new Vector3(0f, -0.10f, 0f), new Vector3(0.55f, 0.12f, 0.16f), TimberTan, RebarSteel);
+                // Main jib boom (+Z in jib space) and counterweight arm (-Z)
+                AddRotatedBox(jibPivot, jibRot, new Vector3(0f, 0f, jibLen * 0.44f), new Vector3(jibThick, jibThick, jibLen), CraneYellow, CraneYellow);
+                AddRotatedBox(jibPivot, jibRot, new Vector3(0f, jibThick * 1.35f, 0f), new Vector3(jibThick * 0.9f, jibThick * 2.1f, jibThick * 0.9f), CraneYellow, CraneYellow);
+                AddRotatedBox(jibPivot, jibRot, new Vector3(0f, 0f, -counterLen * 0.55f), new Vector3(jibThick, jibThick * 0.9f, counterLen), CraneYellow, CraneYellow);
+                AddRotatedBox(jibPivot, jibRot, new Vector3(0f, -jibThick * 0.35f, -counterLen * 0.90f),
+                    new Vector3(jibThick * 1.9f, jibThick * 1.6f, jibThick * 2.0f), ConcreteCore, RebarSteel);
+
+                // Sliding trolley & oscillating hook/load scaled to crane reach and height
+                float trolleyMin = jibLen * 0.28f;
+                float trolleyMax = jibLen * 0.84f;
+                float trolleyDist = Mathf.Lerp(trolleyMin, trolleyMax, 0.5f + 0.5f * Mathf.Sin(_animTime * 0.9f + s.Phase));
+                float maxCable = Mathf.Clamp(targetH * 0.35f, 0.45f, 3.2f);
+                float minCable = Mathf.Min(0.45f, maxCable * 0.45f);
+                float cableLen = Mathf.Lerp(minCable, maxCable, 0.5f + 0.5f * Mathf.Cos(_animTime * 1.6f + s.Phase));
+
+                AddRotatedBox(jibPivot, jibRot, new Vector3(0f, -jibThick * 0.62f, trolleyDist), new Vector3(0.22f, 0.10f, 0.24f), RebarSteel, RebarSteel);
+                AddRotatedBox(jibPivot, jibRot, new Vector3(0f, -jibThick * 0.90f - cableLen * 0.5f, trolleyDist), new Vector3(0.03f, cableLen, 0.03f), RebarSteel, RebarSteel);
+
+                Vector3 hookPivot = jibPivot + jibRot * new Vector3(0f, -jibThick * 0.90f - cableLen, trolleyDist);
+                float loadSwing = Mathf.Sin(_animTime * 2.4f + s.Phase) * 8f;
+                Quaternion loadRot = jibRot * Quaternion.Euler(0f, 0f, loadSwing);
+                AddRotatedBox(hookPivot, loadRot, new Vector3(0f, -0.10f, 0f), new Vector3(0.55f, 0.12f, 0.16f), TimberTan, RebarSteel);
+            }
 
             // Two animated on-site construction workers
-            AddAnimatedWorker(new Vector3(0.55f, baseY, 0.95f), 25f, 0);
-            AddAnimatedWorker(new Vector3(-0.45f, baseY + Mathf.Min(curH, 0.85f), 0.70f), -40f, 1);
+            float workerGroundZ = Mathf.Min(padD * 0.36f, cz0 + scaffHalfD * 0.72f);
+            AddAnimatedWorker(new Vector3(cx0 + Mathf.Min(0.55f, bodyW * 0.25f), baseY, workerGroundZ), 25f, 0);
+            float elevatedY = curH >= floorStep ? baseY + floorStep : baseY;
+            AddAnimatedWorker(new Vector3(cx0 - Mathf.Min(0.45f, bodyW * 0.22f), elevatedY, cz0 + Mathf.Min(0.70f, bodyD * 0.28f)), -40f, 1);
         }
 
         private void AddAnimatedWorker(Vector3 pos, float facingYaw, int workerIndex)
