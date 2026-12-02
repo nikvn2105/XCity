@@ -238,6 +238,61 @@ namespace XCity
 
     internal static class RoadRibbonClip
     {
+        internal static void DrapeOverTile(ReadOnlySpan<RoadPoint> polygon, TerrainPatch patch, int x, int z,
+            int divisions, Action<RoadPoint, RoadPoint, RoadPoint, float, float, float> emit)
+        {
+            int capacity = polygon.Length + 5;
+            Span<RoadPoint> west = stackalloc RoadPoint[capacity];
+            Span<RoadPoint> column = stackalloc RoadPoint[capacity];
+            Span<RoadPoint> south = stackalloc RoadPoint[capacity];
+            Span<RoadPoint> square = stackalloc RoadPoint[capacity];
+            Span<RoadPoint> face = stackalloc RoadPoint[capacity];
+            float step = 1f / divisions;
+            for (int u = 0; u < divisions; u++)
+            {
+                float left = x + u * step, right = left + step;
+                int n = HalfPlane(polygon, west, true, left, true);
+                if (n < 3) continue;
+                n = HalfPlane(west.Slice(0, n), column, true, right, false);
+                if (n < 3) continue;
+                for (int v = 0; v < divisions; v++)
+                {
+                    float bottom = z + v * step, top = bottom + step;
+                    int m = HalfPlane(column.Slice(0, n), south, false, bottom, true);
+                    if (m < 3) continue;
+                    m = HalfPlane(south.Slice(0, m), square, false, top, false);
+                    if (m < 3) continue;
+
+                    // Match the ground mesh's SW–NE diagonal and interpolate on each face.
+                    var origin = new RoadPoint(left, bottom);
+                    float sw = patch.Sample(left - x, bottom - z);
+                    float ne = patch.Sample(right - x, top - z);
+                    float se = patch.Sample(right - x, bottom - z);
+                    float nw = patch.Sample(left - x, top - z);
+                    EmitFace(face.Slice(0, HalfPlane(square.Slice(0, m), face, origin, new RoadPoint(1f, -1f))),
+                        origin, sw, se - sw, ne - se);
+                    EmitFace(face.Slice(0, HalfPlane(square.Slice(0, m), face, origin, new RoadPoint(-1f, 1f))),
+                        origin, sw, ne - nw, nw - sw);
+                }
+            }
+
+            void EmitFace(ReadOnlySpan<RoadPoint> points, RoadPoint origin, float sw, float dx, float dz)
+            {
+                if (points.Length < 3) return;
+                RoadPoint a = points[0];
+                float ay = Height(a);
+                for (int i = 2; i < points.Length; i++)
+                {
+                    RoadPoint b = points[i - 1], c = points[i];
+                    RoadPoint ab = b - a, ac = c - a;
+                    if (Math.Abs(ab.X * ac.Z - ab.Z * ac.X) < 1e-7f) continue;
+                    emit(a, b, c, ay, Height(b), Height(c));
+                }
+
+                float Height(RoadPoint p) => sw + (dx * (p.X - origin.X) + dz * (p.Z - origin.Z)) / step;
+            }
+        }
+
         internal static bool Contains(ReadOnlySpan<RoadPoint> polygon, RoadPoint point)
         {
             bool left = false, right = false;
@@ -430,8 +485,8 @@ namespace XCity
                 if (_city.GetCell(nx, nz).RoadType != _city.GetCell(x, z).RoadType ||
                     !FollowsSpan(span, neighbor)) return true;
                 if (_city.SegmentAt(nx, nz) != owner &&
-                    // The shared cell already renders the junction for a straight approach.
-                    !(span.Arc.IsStraightStreet &&
+                    // The shared cell already renders the junction for a rounded road approach.
+                    !(RoadCatalog.HasRoundedEnds(_city.GetCell(x, z).RoadType) &&
                       _memberships.TryGetValue(CitySimulation.CellIndex(nx, nz), out int shared) &&
                       shared > 1)) return true;
             }

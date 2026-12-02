@@ -155,6 +155,62 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void ClosingTriangleDoesNotTurnItsDiagonalApproachIntoExtraJunctions()
+        {
+            var city = new CitySimulation();
+            var (x, z) = EconomyTests.FindLand(24, 24);
+            var a = new RoadPoint(x + 2.4f, z + 2.4f);
+            var b = new RoadPoint(x + 18.4f, z + 2.4f);
+            var c = new RoadPoint(x + 18.4f, z + 18.4f);
+            var sides = new[] { Side(a, b), Side(b, c), Side(c, a) };
+            foreach (var side in sides)
+                Assert.True(city.TryBuildSliderRoad(side));
+
+            Assert.True(city.RoadCurves.IsJunction(x + 18, z + 18));
+            Assert.True(city.RoadCurves.TryGet(x + 17, z + 18, out var approach));
+            Assert.True(city.RoadCurves.Join(approach.Previous, approach.HasPrevious));
+            Assert.False(city.RoadCurves.IsJunction(x + 17, z + 18));
+
+            Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out var restored));
+            Assert.True(restored.RoadCurves.IsJunction(x + 18, z + 18));
+            Assert.False(restored.RoadCurves.IsJunction(x + 17, z + 18));
+
+            static RoadSegment Side(RoadPoint start, RoadPoint end) => RoadSegment.FromBend(start, end, RoadType.Street, 0f);
+        }
+
+        [Fact]
+        public void DiagonalRoadStaysAboveEachGroundTriangleOnRoundedTerrain()
+        {
+            var patch = new TerrainPatch(new TerrainPatch(0f, 1f, 0f, 1f),
+                (2f, 0f), (-1f, 0f), (2f, 0f), (-1f, 0f));
+            var road = new[] { new RoadPoint(.1f, .2f), new RoadPoint(.7f, .35f),
+                new RoadPoint(.6f, .85f), new RoadPoint(0f, .7f) };
+            foreach (int divisions in new[] { 2, TerrainPatch.GroundSubdivisions })
+            {
+                float area = 0f;
+                RoadRibbonClip.DrapeOverTile(road, patch, 0, 0, divisions, (a, b, c, ay, by, cy) =>
+                {
+                    RoadPoint ab = b - a, ac = c - a;
+                    area += Math.Abs(ab.X * ac.Z - ab.Z * ac.X) * .5f;
+                    RoadPoint midpoint = (a + b + c) / 3f;
+                    Assert.Equal(GroundHeight(midpoint, divisions), (ay + by + cy) / 3f, 5);
+                });
+                Assert.Equal(.315f, area, 5);
+            }
+
+            float GroundHeight(RoadPoint point, int divisions)
+            {
+                int x = (int)(point.X * divisions), z = (int)(point.Z * divisions);
+                float sw = patch.Sample(x / (float)divisions, z / (float)divisions);
+                float ne = patch.Sample((x + 1f) / divisions, (z + 1f) / divisions);
+                float u = point.X * divisions - x, v = point.Z * divisions - z;
+                if (u > v)
+                    return sw * (1f - u) + ne * v + patch.Sample((x + 1f) / divisions, z / (float)divisions) * (u - v);
+                return sw * (1f - v) + ne * u + patch.Sample(x / (float)divisions, (z + 1f) / divisions) * (v - u);
+            }
+        }
+
+        [Fact]
         public void ClipEndsExactlyOnGridEdge()
         {
             var quad = new[] { new RoadPoint(1.5f, 1.25f), new RoadPoint(2.5f, 1.75f),

@@ -188,7 +188,6 @@ namespace XCity
         {
             const int steps = 12;
             float shoulder = half + .11f, asphaltDepth = shaftDepth * (half / shoulder);
-            Vector3 hub = LocalRibbonPoint(origin, x, z, center, RoadY);
             RoadPoint outer = origin + outward.Right * shoulder, inner = origin + outward.Right * half;
             Span<RoadPoint> polygon = stackalloc RoadPoint[4];
             for (int i = 1; i <= steps; i++)
@@ -206,8 +205,8 @@ namespace XCity
                 }
                 else
                 {
-                    mesh.AddTriangle(hub, LocalRibbonPoint(inner, x, z, center, RoadY),
-                        LocalRibbonPoint(nextInner, x, z, center, RoadY), Vector3.up, asphalt);
+                    polygon[0] = origin; polygon[1] = inner; polygon[2] = nextInner;
+                    AddGroundRibbon(mesh, polygon.Slice(0, 3), x, z, center, RoadY, asphalt);
                     AddRoundBand(mesh, x, z, center, CurbY, paving, outer, nextOuter, nextInner, inner);
                 }
                 outer = nextOuter;
@@ -218,10 +217,9 @@ namespace XCity
         private void AddRoundBand(MeshBuilder mesh, int x, int z, Vector3 center, float lift, Color32 color,
             RoadPoint a, RoadPoint b, RoadPoint c, RoadPoint d)
         {
-            Vector3 p = LocalRibbonPoint(a, x, z, center, lift), q = LocalRibbonPoint(b, x, z, center, lift);
-            Vector3 r = LocalRibbonPoint(c, x, z, center, lift);
-            if ((c - d).LengthSquared == 0f) mesh.AddTriangle(p, q, r, Vector3.up, color);
-            else mesh.AddQuad(p, q, r, LocalRibbonPoint(d, x, z, center, lift), Vector3.up, color);
+            Span<RoadPoint> polygon = stackalloc RoadPoint[] { a, b, c, d };
+            AddGroundRibbon(mesh, (c - d).LengthSquared == 0f ? polygon.Slice(0, 3) : polygon,
+                x, z, center, lift, color);
         }
 
         private void AddWideAvenueCurve(MeshBuilder mesh, HighwayGeometry.Slice slice, int x, int z,
@@ -247,11 +245,7 @@ namespace XCity
             {
                 slice.Geometry.Quad(step, a, b, strip);
                 int count = HighwayGeometry.ClipToTile(strip, x, z, tile);
-                if (count < 3) return;
-                Vector3 first = LocalRibbonPoint(tile[0], x, z, center, height);
-                for (int i = 2; i < count; i++)
-                    mesh.AddTriangle(first, LocalRibbonPoint(tile[i - 1], x, z, center, height),
-                        LocalRibbonPoint(tile[i], x, z, center, height), Vector3.up, tint);
+                if (count >= 3) AddGroundRibbon(mesh, tile.Slice(0, count), x, z, center, height, tint);
             }
         }
 
@@ -467,6 +461,28 @@ namespace XCity
                     return;
                 }
 
+                AddGroundRibbon(mesh, points, x, z, center, lift, color);
+            }
+        }
+
+        private void AddGroundRibbon(MeshBuilder mesh, ReadOnlySpan<RoadPoint> points, int x, int z,
+            Vector3 center, float lift, Color32 color)
+        {
+            float minX = points[0].X, maxX = minX, minZ = points[0].Z, maxZ = minZ;
+            foreach (RoadPoint point in points)
+            {
+                minX = Math.Min(minX, point.X); maxX = Math.Max(maxX, point.X);
+                minZ = Math.Min(minZ, point.Z); maxZ = Math.Max(maxZ, point.Z);
+            }
+            int left = Mathf.FloorToInt(minX), right = Mathf.CeilToInt(maxX) - 1;
+            int bottom = Mathf.FloorToInt(minZ), top = Mathf.CeilToInt(maxZ) - 1;
+            bool sloped = false;
+            for (int ix = left; !sloped && ix <= right; ix++)
+            for (int iz = bottom; !sloped && iz <= top; iz++)
+                sloped = WorldTerrain.IsSlope(ix, iz);
+
+            if (!sloped)
+            {
                 Vector3 a = LocalRibbonPoint(points[0], x, z, center, lift);
                 for (int i = 2; i < points.Length; i++)
                 {
@@ -475,7 +491,25 @@ namespace XCity
                     mesh.AddTriangle(a, LocalRibbonPoint(points[i - 1], x, z, center, lift),
                         LocalRibbonPoint(points[i], x, z, center, lift), Vector3.up, color);
                 }
+                return;
             }
+
+            for (int ix = left; ix <= right; ix++)
+            for (int iz = bottom; iz <= top; iz++)
+            {
+                TerrainPatch patch = WorldTerrain.GetSurface(ix, iz);
+                bool detailed = CitySimulation.IsInBounds(ix, iz) &&
+                    (_city.GetCell(ix, iz).Type != CellType.Empty ||
+                        _details[ix / ChunkSize, iz / ChunkSize] == ChunkDetail.Full);
+                int divisions = GroundDivisions(patch, detailed);
+                RoadRibbonClip.DrapeOverTile(points, patch, ix, iz, divisions, Emit);
+            }
+
+            void Emit(RoadPoint a, RoadPoint b, RoadPoint c, float ay, float by, float cy) =>
+                mesh.AddTriangle(Position(a, ay), Position(b, by), Position(c, cy), Vector3.up, color);
+
+            Vector3 Position(RoadPoint p, float height) => new Vector3((p.X - x - .5f) * _cellSize,
+                height - center.y + lift, (p.Z - z - .5f) * _cellSize);
         }
     }
 }
