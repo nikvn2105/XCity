@@ -14,10 +14,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - artifact: '15579063653'
-            version: terrain-before-6326532
-          - artifact: '15580567335'
-            version: terrain-after-14ebf60
+          - artifact: '15580669671'
+            version: terrain-after-05b1a2a
     steps:
       - name: Package the existing Xcode project with the configured Codemagic workflow
         env:
