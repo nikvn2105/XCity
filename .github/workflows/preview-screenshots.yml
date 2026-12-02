@@ -203,10 +203,21 @@ jobs:
           tail -n 80 preview/player.log || true
           compgen -G "preview/*.png" > /dev/null
 
+      - name: Upload container unloading screenshots
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: XCity-truck-unloading-screenshots
+          path: preview/truck-unloading/
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Upload preview screenshots artifact
         uses: actions/upload-artifact@v4
         if: always()
         with:
           name: XCity-preview-screenshots
-          path: preview/
+          path: |
+            preview/
+            !preview/truck-unloading/**
           retention-days: 7

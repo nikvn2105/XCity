@@ -121,12 +121,14 @@ namespace XCity
                 int start = loadingAtPort ? _city.CargoPortRoad(item.factory) : collecting ? item.firstRoad : gate;
                 int goal = collecting ? gate : item.lastRoad;
                 if (_trips.Exists(t => t.Road == start && t.Progress < .8f)) continue;
-                if (!Path(start, goal, _route))
+                if (!(collecting ? ArrivalPath(item.origin, start, out goal, _route) : Path(start, goal, _route)))
                 {
                     if (!collecting || !item.portOrigin || loadingAtPort) continue;
                     start = _city.CargoPortRoad(item.factory);
-                    if (_trips.Exists(t => t.Road == start && t.Progress < .8f) || !Path(start, goal, _route)) continue;
+                    if (_trips.Exists(t => t.Road == start && t.Progress < .8f) ||
+                        !ArrivalPath(item.origin, start, out goal, _route)) continue;
                 }
+                if (collecting) gate = goal;
                 if (loadingAtPort && !_city.StartPortRailPickup(item)) continue;
                 if (collecting && item.portOrigin) item.firstRoad = start;
                 if (!collecting && !_city.StartRailPickup(item)) continue;
@@ -177,8 +179,12 @@ namespace XCity
             var job = trip.Unloading;
             int station = trip.Shipment.origin;
             if (trip.Shipment.phase != RailShipmentPhase.TruckToOrigin ||
-                !_city.RailYardOwnsSlot(station, trip.DropSlot) || _city.RailStationRoad(station) != trip.Goal)
-                return true;
+                !_city.RailYardOwnsSlot(station, trip.DropSlot)) return true;
+            if (trip.RoadVersion != _city.Roads.Version)
+            {
+                if (_city.RailYardRoad(station) != trip.Goal && _city.RailStationRoad(station) != trip.Goal) return true;
+                trip.RoadVersion = _city.Roads.Version;
+            }
             _unloader.Update(job, dt, visible: true);
             if (job.Transfer.Holder == RailContainerHolder.Forklift)
                 trip.Filter.sharedMesh = _emptyMesh ??= VehicleSystem.CreateFreightMesh(VehicleMeshFactory.EmptyContainerTruck);
@@ -218,13 +224,21 @@ namespace XCity
         {
             if (!trip.Empty && trip.Shipment.phase == RailShipmentPhase.TruckToOrigin)
             {
-                trip.Goal = _city.RailStationRoad(trip.Shipment.origin);
-                if (trip.Goal >= 0) trip.GateCell = _city.RailStationGateCell(trip.Shipment.origin, trip.Goal);
+                if (!ArrivalPath(trip.Shipment.origin, trip.Road, out trip.Goal, trip.Directions)) return false;
+                trip.GateCell = _city.RailStationGateCell(trip.Shipment.origin, trip.Goal);
             }
-            if (!Path(trip.Road, trip.Goal, trip.Directions)) return false;
+            else if (!Path(trip.Road, trip.Goal, trip.Directions)) return false;
             trip.Step = 0;
             trip.RoadVersion = _city.Roads.Version;
             return true;
+        }
+
+        private bool ArrivalPath(int station, int start, out int goal, List<int> route)
+        {
+            goal = _city.RailYardRoad(station);
+            if (Path(start, goal, route)) return true;
+            goal = _city.RailStationRoad(station);
+            return Path(start, goal, route);
         }
 
         private bool Path(int start, int goal, List<int> route)
@@ -251,6 +265,9 @@ namespace XCity
         private void PlaceGate(Trip trip, bool leaving)
         {
             Vector3 road = Center(trip.Road), yard = Center(trip.GateCell);
+            CellType type = _city.GetCell(trip.GateCell / CitySimulation.GridSize, trip.GateCell % CitySimulation.GridSize).Type;
+            // Stay outside the station canopy when its entrance is the only road connection.
+            if (type != CellType.RailYard) yard = Vector3.Lerp(road, yard, .24f);
             Vector3 direction = leaving ? road - yard : yard - road;
             if (direction.sqrMagnitude <= .01f) return;
             Vector3 position = leaving ? Vector3.Lerp(yard, road, trip.GateProgress) :
@@ -272,7 +289,7 @@ namespace XCity
                 {
                     if (trip.Shipment.origin != station) continue;
                     if (holder == RailContainerHolder.Yard && trip.Empty && trip.Filter.sharedMesh == _emptyMesh)
-                        return trip.Truck.position;
+                        return (trip.Truck.position + TruckYardUnloader.YardPosition(trip.DropSlot, _cellSize, port: false)) * .5f;
                     var job = trip.Unloading;
                     if (job == null || job.Transfer.Holder != holder) continue;
                     if (holder == RailContainerHolder.Truck && trip.Filter.sharedMesh == _mesh)

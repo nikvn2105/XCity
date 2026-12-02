@@ -16,11 +16,11 @@ namespace XCity
             using var capture = new StarterPreviewCapture(_cam);
 
             var station = BuildRailForkliftPreview(incomingTruck: true).Origin;
-            Frame("rail-truck-loaded", _trains.PreviewTruckUnloadingPhase(station, RailContainerHolder.Truck), 28f, 35f);
-            Frame("rail-truck-forklift", _trains.PreviewTruckUnloadingPhase(station, RailContainerHolder.Forklift), 23f, 35f);
+            Frame("rail-truck-loaded", _trains.PreviewTruckUnloadingPhase(station, RailContainerHolder.Truck), 21f, 215f);
+            Frame("rail-truck-forklift", _trains.PreviewTruckUnloadingPhase(station, RailContainerHolder.Forklift), 21f, 215f);
             if (_city.RailYardInventory(station).Stock != 0)
                 throw new InvalidOperationException("The rail container entered inventory before placement.");
-            Frame("rail-truck-empty", _trains.PreviewTruckUnloadingPhase(station, RailContainerHolder.Yard), 23f, 35f);
+            Frame("rail-truck-empty", _trains.PreviewTruckUnloadingPhase(station, RailContainerHolder.Yard), 21f, 215f);
             if (_city.RailYardInventory(station).Stock != 1)
                 throw new InvalidOperationException("The rail container was not delivered exactly once.");
 
@@ -43,6 +43,7 @@ namespace XCity
                 _camYaw = yaw;
                 UpdateCameraTransform();
                 RefreshSceneDetail(int.MaxValue);
+                _cityRenderer.RebuildDirtyChunks(int.MaxValue);
                 capture.Write(Path.Combine(_previewOutput, name + ".png"));
             }
         }

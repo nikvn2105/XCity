@@ -885,6 +885,8 @@ namespace XCity
                 for (int i = 0; i < road.Length; i++) road[i] = (x + i, sz + 2);
                 for (int i = 0; i < rail.Length; i++) rail[i] = (sx + i + 1, sz + 1);
                 if (!_city.TryBuildRoad(road, RoadType.Street) ||
+                    incomingTruck && !_city.TryBuildRoad(new[] { (x + 1, sz + 2), (x + 1, sz + 1),
+                        (x + 1, sz), (x + 1, sz - 1), (x + 1, sz - 2) }, RoadType.Street) ||
                     !_city.TryBuildThroughRailStation(sx, sz, freight) ||
                     !_city.TryBuildThroughRailStation(sx + 10, sz, freight) ||
                     freight && (!_city.TryBuildRailYard(sx - 1, sz - 2, origin) ||
