@@ -73,6 +73,8 @@ namespace XCity
             public bool CarriesCargo, FarmDelivery;
             public HighwayDrive Highway;
             public int FarmWarehouse, FarmMarket, FarmRoadVersion;
+            public RiceTruckTrip RiceTrip;
+            public string RiceTripLabel;
             public int BusRouteId;
             public int GarbageFacility = -1, GarbagePickupStep, GarbageSecondPickupStep;
             public float GarbageDwell;
@@ -214,7 +216,7 @@ namespace XCity
             if (TryReadVehiclePose(id, out var vehicle, out worldPos, out _))
             {
                 displayName = vehicle.Emergency != null ? EmergencyFollowLabel(vehicle) :
-                    OutsideTripLabel(vehicle.Highway?.Outside ?? OutsideTrip.None) ?? vehicle.Template.DisplayName;
+                    vehicle.RiceTripLabel ?? OutsideTripLabel(vehicle.Highway?.Outside ?? OutsideTrip.None) ?? vehicle.Template.DisplayName;
                 return true;
             }
             displayName = null;
@@ -421,7 +423,7 @@ namespace XCity
             for (int i = _vehicles.Count - 1; i >= 0; i--)
             {
                 Vehicle v = _vehicles[i];
-                if (v.Emergency != null || v.Highway != null) continue;
+                if (v.Emergency != null || v.Highway != null || v.RiceTrip != null) continue;
                 if (v.GarbageDwell > 0f)
                 {
                     v.GarbageDwell -= dt;
@@ -453,7 +455,7 @@ namespace XCity
                 {
                     if (j == i) continue;
                     Vehicle other = _vehicles[j];
-                    if (other.Emergency != null || other.Highway != null) continue;
+                    if (other.Emergency != null || other.Highway != null || other.RiceTrip != null) continue;
                     bool sameCell = other.Cell == v.Cell, exitCell = other.Cell == nextCell;
                     if (!sameCell && !exitCell) continue;
                     if ((sameCell ? OnAvenueDeck(v) : ApproachesAvenueDeck(v, nextCell)) != OnAvenueDeck(other))
@@ -1306,7 +1308,7 @@ namespace XCity
             for (int i = _vehicles.Count - 1; i >= 0; i--)
             {
                 Vehicle v = _vehicles[i];
-                if (v.Emergency != null || v.Highway != null || v.BusRouteId != 0) continue;
+                if (v.Emergency != null || v.Highway != null || v.BusRouteId != 0 || v.RiceTrip != null) continue;
                 if (v.GarbageFacility >= 0)
                 {
                     RemoveVehicleAt(i);
@@ -1619,6 +1621,11 @@ namespace XCity
 
         private void SampleVehicle(Vehicle vehicle, out Vector3 pos, out Vector3 tangent)
         {
+            if (vehicle.RiceTrip != null)
+            {
+                SampleRiceTruck(vehicle, out pos, out tangent);
+                return;
+            }
             if (vehicle.Highway != null)
             {
                 SampleHighwayDriver(vehicle, out pos, out tangent);

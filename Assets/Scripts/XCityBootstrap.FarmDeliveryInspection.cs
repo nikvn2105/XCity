@@ -132,7 +132,7 @@ namespace XCity
                 button.gameObject.SetActive(i < rows.Count);
                 if (i >= rows.Count) continue;
                 int endpoint = view.OtherEndpoint(rows[i]);
-                label.text = UiText.FarmDeliveryRow(FarmDeliveryStopName(endpoint), rows[i].Units);
+                label.text = UiText.FarmDeliveryRow(FarmDeliveryStopName(endpoint), rows[i].Units, rows[i].InTransit);
                 button.image.color = selected.HasValue && endpoint == view.OtherEndpoint(selected.Value) ? UiTheme.Active : UiTheme.Button;
             }
             DrawFarmDeliveryRoute();

@@ -2084,9 +2084,14 @@ namespace XCity
             else if (cell.Model == BuildingModel.FarmWarehouse)
                 label += " · " + UiText.FarmWarehouseUsage(_city.GetFarmWarehouseReport(anchor));
             else if (cell.Model == BuildingModel.RiceMill)
-                label += " · " + UiText.RiceMillUsage(_city.GetFarmWarehouseReport(anchor), _city.HasPowerSupply(point.x, point.y));
+                label += " · " + UiText.RiceMillUsage(_city.GetFarmWarehouseReport(anchor), _city.HasPowerSupply(point.x, point.y)) +
+                    " · " + UiText.RiceTruckStatus(_city.RiceTrucks?.GetValueOrDefault(anchor));
             else if (CitySimulation.IsProduceMarket(cell))
+            {
                 label += " · " + UiText.ProduceMarketUsage(_city.ProduceMarketReceived(anchor), _city.ProduceMarketRiceReceived(anchor));
+                int reserved = _city.RiceTruckMarketReserved(anchor);
+                if (reserved > 0) label += " · " + UiText.RiceTruckReserved(reserved);
+            }
             if (cell.Model == BuildingModel.CargoPort)
                 label += " · " + UiText.PortCargo(_city.GetHarborTrade(anchor)) + " · " +
                     (_city.PortAcceptsSuperShip(anchor) ? UiText.SuperBerth : UiText.StandardBerth) +

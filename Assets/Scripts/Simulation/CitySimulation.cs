@@ -334,7 +334,7 @@ namespace XCity
         internal const int CivicServiceTierSchemaVersion = 46;
         internal const int WideAvenueCurveSchemaVersion = PlacementFacingSchemaVersion + 1;
         internal const int BudgetLedgerSchemaVersion = WideAvenueCurveSchemaVersion + 1;
-        internal const int CurrentSchemaVersion = RiceMillSchemaVersion;
+        internal const int CurrentSchemaVersion = RiceTruckSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -1269,6 +1269,7 @@ namespace XCity
             WriteBudgetLedger(snapshot);
             WriteGrowthDemand(snapshot);
             WriteLogisticsReport(snapshot);
+            SaveRiceTrucks(snapshot);
             WriteHousing(snapshot);
             WriteHomeEducation(snapshot);
             WriteCustomParks(snapshot);
@@ -1363,7 +1364,7 @@ namespace XCity
 
                 if (!restored.ValidateSavedOverpasses() || !restored.ValidateSavedAvenueOverpasses()) return false;
                 if (!restored.RestoreSchoolWings(schoolWings) || !restored.RestoreCustomParks(snapshot) ||
-                    !restored.RestoreFarmFields(snapshot) || !restored.RestoreFarmStock(snapshot)) return false;
+                    !restored.RestoreFarmFields(snapshot) || !restored.RestoreFarmStock(snapshot) || !restored.RestoreRiceTrucks(snapshot)) return false;
                 var strandedWaterfront = new List<int>();
                 foreach (int index in restored._occupied)
                 {

@@ -28,6 +28,7 @@ namespace XCity
         public SavedBuildingStyle[] buildingStyles;
         public SavedFarmField[] farmFields;
         public SavedFarmStock[] farmStock;
+        public SavedRiceTruck[] riceTrucks;
         public int[] terrainIndices;
         public byte[] terrainTiers;
         public RoadSegment[] roadSegments, highways;

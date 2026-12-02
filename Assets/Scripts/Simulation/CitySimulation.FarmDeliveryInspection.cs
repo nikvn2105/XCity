@@ -4,7 +4,7 @@ namespace XCity
 {
     internal enum FarmDeliveryStatus
     {
-        NoResult, Updating, Delivered, WarehouseEmpty, MarketFull, NoRoute, NoDeliveries
+        NoResult, Updating, Delivered, WarehouseEmpty, MarketFull, NoRoute, NoDeliveries, InTransit
     }
 
     internal sealed class FarmDeliveryInspection
@@ -115,10 +115,23 @@ namespace XCity
                     if ((warehouse ? shipment.Warehouse : shipment.Market) == anchor)
                         rows.Add(shipment);
 
+            bool inTransit = false;
+            if (_riceTrucks != null)
+                foreach (var trip in _riceTrucks.Values)
+                {
+                    var state = trip.State;
+                    if (!trip.GoingToMarket || state.market < 0 || (warehouse ? state.origin : state.market) != anchor) continue;
+                    inTransit = true;
+                    if (!trip.Waiting && trip.PathVersion == Roads.Version)
+                        rows.Add(new FarmShipment(state.origin, state.market, trip.PathStart, state.units, trip.Path,
+                            simulated: true, inTransit: true));
+                }
+
             if (warehouse)
             {
                 var source = FarmFreightStock(anchor);
                 units = source.Delivered + source.SentToMill;
+                if (inTransit) return FarmDeliveryStatus.InTransit;
                 if (source.SentToMill > 0) return FarmDeliveryStatus.Delivered;
                 if (source.Stock == 0) return FarmDeliveryStatus.WarehouseEmpty;
                 if (source.Routes.Count == 0 && (source.Stock > source.Rice || !HasMillRoute(source)))
@@ -130,6 +143,7 @@ namespace XCity
                 if (_produceMarkets == null || !_produceMarkets.TryGetValue(anchor, out var market))
                     return FarmDeliveryStatus.NoResult;
                 units = market.Received;
+                if (inTransit) return FarmDeliveryStatus.InTransit;
                 if (units == FarmMarketDemand) return FarmDeliveryStatus.MarketFull;
                 if (units == 0 && (_farmWarehouses?.Count > 0 || _riceMills?.Count > 0) && !market.HasWarehouseRoute)
                     return FarmDeliveryStatus.NoRoute;
