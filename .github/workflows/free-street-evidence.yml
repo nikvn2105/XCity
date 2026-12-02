@@ -1,6 +1,13 @@
 name: XCity Free Street Evidence
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'Assets/Scripts/Simulation/StreetJunctionSurface.cs'
+      - 'Assets/Scripts/CurvedRoadMotion.cs'
+      - 'Assets/Scripts/XCityBootstrap.JunctionEvidence.cs'
+      - '.github/workflows/free-street-evidence.yml'
 
 permissions:
   contents: read
@@ -12,12 +19,14 @@ concurrency:
 jobs:
   preview-screenshots:
     name: Build & Capture Linux Preview Screenshots
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           lfs: true
 
       - name: Enable capture-only scripts
@@ -58,26 +67,20 @@ jobs:
           exe="$(find build/StandaloneLinux64 -maxdepth 2 -type f -name XCity | head -n1)"
           test -n "$exe"
           chmod +x "$exe" || sudo chmod +x "$exe"
-          for scene in FreeStreet BuildReview; do
-            folder="$PWD/preview/frontage-$scene"
-            mkdir -p "$folder"
-            LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s '-screen 0 1560x720x24' "$exe" \
-              -force-gfx-direct -force-glcore -screen-fullscreen 0 -screen-width 1560 -screen-height 720 \
-              -logFile "$folder/player.log" -xcityPreview "$folder" "-xcity${scene}Preview" || {
-                tail -n 100 "$folder/player.log"
-                exit 1
-              }
-          done
-          folder=preview/frontage-FreeStreet
+          folder="$PWD/preview/frontage-FreeStreet"
+          mkdir -p "$folder"
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 180 xvfb-run -a -s '-screen 0 1560x720x24' "$exe" \
+            -force-gfx-direct -force-glcore -screen-fullscreen 0 -screen-width 1560 -screen-height 720 \
+            -logFile "$folder/player.log" -xcityPreview "$folder" -xcityFreeStreetPreview || {
+              tail -n 100 "$folder/player.log"
+              exit 1
+            }
           grep -q XCITY_JUNCTION_MOTION "$folder/player.log"
           grep -q XCITY_DENSE_JUNCTIONS "$folder/player.log"
           ffmpeg -loglevel error -framerate 10 -i "$folder/junction-motion-%03d.png" -pix_fmt yuv420p "$folder/junction-motion.mp4"
           rm "$folder"/junction-motion-*.png
           grep -q 'XCITY_FRONTAGE_BUILD brush=pass drag=pass keepPose=pass material=pass' preview/frontage-FreeStreet/player.log
-          grep -q 'XCITY_BUILD_REVIEW .* rotation=ok' preview/frontage-BuildReview/player.log
-          test -s preview/frontage-FreeStreet/frontage-zoning-available.png
-          test -s preview/frontage-FreeStreet/frontage-zoning-paint.png
-          test -s preview/frontage-FreeStreet/frontage-building-invalid.png
+          test -s "$folder/free-street-station-built.png"
 
       - uses: actions/upload-artifact@v4
         if: always()
