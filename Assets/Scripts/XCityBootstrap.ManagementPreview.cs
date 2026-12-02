@@ -116,20 +116,32 @@ namespace XCity
             foreach (var mode in new[] { CityOverlayMode.Power, CityOverlayMode.Water, CityOverlayMode.Garbage })
             {
                 SetBuildBarOverlay(mode);
-                CheckClose(mode);
+                yield return CheckClose(mode);
             }
             _powerWarning.onClick.Invoke();
-            CheckClose(CityOverlayMode.Power);
+            yield return CheckClose(CityOverlayMode.Power);
             _waterWarning.onClick.Invoke();
-            CheckClose(CityOverlayMode.Water);
+            yield return CheckClose(CityOverlayMode.Water);
 
-            void CheckClose(CityOverlayMode expected)
+            IEnumerator CheckClose(CityOverlayMode expected)
             {
                 if (_overlays.Mode != expected || !_infoPanel.gameObject.activeInHierarchy)
                     throw new InvalidOperationException($"Missing {expected} legend.");
+                yield return WaitForLegendSlide();
                 closeInfo.onClick.Invoke();
-                if (_overlays.Mode != CityOverlayMode.None || _infoPanel.gameObject.activeInHierarchy)
+                if (_overlays.Mode != CityOverlayMode.None || _hudOverlayMark.enabled ||
+                    Shader.GetGlobalFloat("_XCityInfoView") != 0f)
+                    throw new InvalidOperationException($"Closing {expected} left the map overlay active.");
+                yield return WaitForLegendSlide();
+                if (_infoPanel.gameObject.activeInHierarchy)
                     throw new InvalidOperationException($"Closing {expected} left the legend active.");
+            }
+
+            IEnumerator WaitForLegendSlide()
+            {
+                float deadline = Time.realtimeSinceStartup + 3f;
+                while (_infoSlide != null && Time.realtimeSinceStartup < deadline) yield return null;
+                if (_infoSlide != null) throw new InvalidOperationException("The info panel slide did not finish.");
             }
             yield return CaptureInspectorActions();
 

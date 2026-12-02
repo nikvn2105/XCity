@@ -46,17 +46,10 @@ namespace XCity
 
         private void CloseDistrictTool()
         {
-            bool wasOpen = _districtPanel != null && _districtPanel.gameObject.activeSelf;
             if (_districtPanel != null) _districtPanel.gameObject.SetActive(false);
-            CloseDistrictDialog();
             // Closing the paint panel hides the district colours too; Bản đồ > Quận shows them again.
-            if (wasOpen && _overlays.Mode == CityOverlayMode.District)
-            {
-                _overlays.SetMode(CityOverlayMode.None);
-                _cityRenderer?.SetMapOverlay(CityOverlayMode.None);
-                Shader.SetGlobalFloat("_XCityInfoView", 0f);
-                RefreshHUD();
-            }
+            if (_activeTool == BuildTool.District && _overlays.Mode == CityOverlayMode.District)
+                ApplyMapOverlay(CityOverlayMode.None);
         }
 
         private void SetupDistrictPanel()
@@ -183,7 +176,10 @@ namespace XCity
 
         private void RefreshDistrictPanel()
         {
-            if (_districtPanel == null || !_districtPanel.gameObject.activeSelf ||
+            if (_districtPanel == null) return;
+            bool visible = _activeTool == BuildTool.District && ToolControlsVisible;
+            if (_districtPanel.gameObject.activeSelf != visible) _districtPanel.gameObject.SetActive(visible);
+            if (!visible ||
                 (_districtPanelRevision == _city.DistrictVersion && _districtPolicyRevision == _city.PolicyVersion)) return;
             _districtPolicyRevision = _city.PolicyVersion;
             _districtPanelRevision = _city.DistrictVersion;

@@ -105,10 +105,11 @@ namespace XCity
         private void RefreshBusPanel()
         {
             if (_busPanel == null) return;
-            bool open = _activeTool == BuildTool.BusRoute && !BudgetOpen;
+            bool open = _activeTool == BuildTool.BusRoute && ToolControlsVisible && !BudgetOpen;
             if (_busPanel.activeSelf != open) _busPanel.SetActive(open);
             if (!open)
             {
+                ShowBusPath(null, false);
                 if (_busArrowRenderer != null) _busArrowRenderer.enabled = false;
                 return;
             }

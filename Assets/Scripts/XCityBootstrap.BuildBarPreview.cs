@@ -54,6 +54,7 @@ namespace XCity
                 Debug.Log("XCITY_BUILD_CARDS artwork=pass fallback=pass locked=pass rotation=pass");
                 CloseBuildPicker();
                 VerifySuspendedRampPreview();
+                VerifyRampToolSwitch();
                 Debug.Log($"XCITY_BUILD_BAR {Screen.width}x{Screen.height} inventory={options} scroll=restored preview=retained");
                 Application.Quit();
             }
@@ -241,6 +242,19 @@ namespace XCity
             if (_buildViewOnly || _activeTool != BuildTool.UnifiedRamp || first != _freeRampStart || last != _freeRampEnd ||
                 !_freeRampConfirm.interactable || _city.HighwayRamps.Count != ramps || _city.Money != money)
                 throw new InvalidOperationException("Returning to construction changed the ramp preview or placed it.");
+        }
+
+        private void VerifyRampToolSwitch()
+        {
+            OpenBuildPicker(_buildGroups[1].Categories[0]);
+            CheckReview(!_freeRampStart.HasValue && !_freeRampEnd.HasValue && !_freeRampVisual.activeSelf &&
+                !_freeRampPanel.activeSelf && _pendingBuild == PendingBuild.None,
+                "Opening a different build category retained the ramp draft.");
+            CloseBuildPicker();
+            SelectTool(BuildTool.BusRoute);
+            CheckReview(_busPanel.activeSelf, "Selecting the bus tool did not show its panel.");
+            SelectTool(BuildTool.Pan);
+            CheckReview(!_busPanel.activeSelf, "Switching away from the bus tool retained its panel.");
         }
     }
 }

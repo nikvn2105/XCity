@@ -283,7 +283,7 @@ namespace XCity
         private void RefreshRailPanel()
         {
             if (_railPanel == null) return;
-            bool editing = IsRailRouteTool;
+            bool editing = IsRailRouteTool && ToolControlsVisible;
             bool overview = _overlays.Mode == CityOverlayMode.PublicTransit && _railOverview && !IsTransitRouteEditor;
             bool visible = (editing || overview) && !BudgetOpen;
             if (_railPanel.activeSelf != visible) _railPanel.SetActive(visible);
