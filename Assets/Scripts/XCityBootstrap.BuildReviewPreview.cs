@@ -127,6 +127,11 @@ namespace XCity
                 Vector2 start = ReviewScreen(site);
                 BeginGesture(start);
                 EndGesture(start);
+                BeginGesture(start);
+                EndGesture(start);
+                CheckReview(!_streetAnchor.HasValue, "tapping the anchor did not end the road chain");
+                BeginGesture(start);
+                EndGesture(start);
                 var anchor = _streetAnchor;
                 BeginGesture(ReviewScreen(site + Vector2Int.up));
                 ContinueGesture(ReviewScreen(site + 5 * Vector2Int.right));

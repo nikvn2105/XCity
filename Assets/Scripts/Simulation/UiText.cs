@@ -706,7 +706,7 @@ namespace XCity
         public const string SampleCity = "Thành phố mẫu";
         public const string SandboxOff = "Thử nghiệm: Tắt";
         public const string SandboxOn = "Thử nghiệm: Bật";
-        public const string RoadTapEnd = "Vuốt hoặc chạm điểm cuối · Có thể chỉnh Độ cong trước khi xây";
+        public const string RoadTapEnd = "Vuốt hoặc chạm điểm cuối · Chạm lại điểm đầu để dừng";
         public const string CurveTapStart = "Đường cong: chạm điểm đầu";
         public const string CurveTapBend = "Chạm điểm uốn · Chạm lại điểm đầu để dừng";
         public const string CurveTapEnd = "Chạm điểm cuối để xem trước đường cong";

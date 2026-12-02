@@ -219,10 +219,15 @@ namespace XCity
 
         private void FinishRoadPlacement(Vector2 screen)
         {
-            if (_streetAnchor.HasValue || IsPanMovement(screen)) UpdateRoadPlacement(screen);
+            RoadPoint? anchor = _streetAnchor;
+            bool swipe = IsPanMovement(screen);
+            if (anchor.HasValue || swipe) UpdateRoadPlacement(screen);
             else StartRoadPlacement(screen);
             if (!_streetEnd.HasValue)
             {
+                if (!swipe && anchor is RoadPoint start && TryGetGroundPoint(screen, out var point, out _) &&
+                    (point - start).LengthSquared < RoadSnapRange * RoadSnapRange)
+                    ClearRoadAnchor();
                 CancelGesture();
                 RefreshHUD();
                 return;
@@ -585,7 +590,7 @@ namespace XCity
             var row = BuildRect(_roadCurvaturePanel, "Curvature", Vector2.zero, Vector2.one,
                 new Vector2(UiTheme.SpaceMedium, 4f), new Vector2(-UiTheme.SpaceMedium, -4f));
             _roadBendSlider = CreateUiLabeledSlider(row, UiText.UnifiedRampCurve, -RoadSegment.MaxSliderBend,
-                RoadSegment.MaxSliderBend, 0f, SetRoadCurvature, wholeNumbers: true);
+                RoadSegment.MaxSliderBend, 0f, SetRoadCurvature, wholeNumbers: true, markZero: true);
 
             _railCurvePanel = CreatePanel(_safeAreaRoot, "RailCurveMode", new Vector2(.15f, 0f), new Vector2(.15f, 0f),
                 Vector2.zero, Vector2.right * RailModeWidth, UiTheme.PanelSolid).GetComponent<RectTransform>();

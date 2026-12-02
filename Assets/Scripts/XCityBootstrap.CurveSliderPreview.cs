@@ -52,7 +52,8 @@ namespace XCity
                     _roadBendSlider.gameObject.activeInHierarchy && _city.Money == money &&
                     _city.GetCell(start.x, start.y).Type == CellType.Empty, "two taps did not stage the curve");
                 RoadSegment straight = RoadCurve(start, end);
-                CheckReview(_roadBendSlider.value == 0f && straight.At(.5f).Z == straight.az,
+                CheckReview(_roadBendSlider.value == 0f && _roadBendSlider.normalizedValue == .5f &&
+                    _roadBendSlider.transform.Find("Zero") != null && Mathf.Abs(straight.At(.5f).Z - straight.az) < .001f,
                     "new road did not start straight");
                 _roadBendSlider.value = 5f;
                 CheckReview(RoadCurve(start, end).At(.5f).Z < straight.az && _confirmBuild.interactable,
