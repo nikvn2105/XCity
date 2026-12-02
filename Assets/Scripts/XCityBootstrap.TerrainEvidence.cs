@@ -24,6 +24,21 @@ namespace XCity
             CheckReview(city.TryTerraform(Rectangle(x + 2, z - 4, 10, 9), TerrainTool.Level, 1),
                 "could not form the terrain evidence hillside");
 
+            if (HasTerrainArg("-xcityTriangleRoad"))
+            {
+                var a = new RoadPoint(x - 9.6f, z - 6.6f);
+                var b = new RoadPoint(x + 4.4f, z - 6.6f);
+                var c = new RoadPoint(x + 4.4f, z + 7.4f);
+                CheckReview(city.TryBuildSliderRoad(Side(a, b)) && city.TryBuildSliderRoad(Side(b, c)) &&
+                    city.TryBuildSliderRoad(Side(c, a)), "could not close the triangle road");
+                Debug.Log($"XCITY_TRIANGLE junction={city.RoadCurves.IsJunction(x + 4, z + 7)} " +
+                    $"diagonalApproachJunction={city.RoadCurves.IsJunction(x + 3, z + 7)}");
+                return city;
+
+                static RoadSegment Side(RoadPoint start, RoadPoint end) =>
+                    RoadSegment.FromBend(start, end, RoadType.Street, 0f);
+            }
+
             var road = TerrainEvidenceRoad();
             CheckReview(city.TryBuildSegment(road, out _), "could not place the evidence road on the slope");
             CheckReview(WorldTerrain.IsSlope(x + 2, z), "the evidence road must cross a slope");
@@ -118,6 +133,18 @@ namespace XCity
                 SyncWeatherAndClock();
                 Shader.SetGlobalFloat("_XCityTime", 12.5f);
                 Time.timeScale = 0f; // freeze sway on both revisions
+
+                if (HasTerrainArg("-xcityTriangleRoad"))
+                {
+                    int siteX = _terrainEvidenceSite.x, siteZ = _terrainEvidenceSite.y;
+                    using var triangleCapture = new StarterPreviewCapture(_cam);
+                    Frame(CenterAt(siteX - 2, siteZ), 83f, 61f, 193f);
+                    triangleCapture.Write(Path.Combine(_previewOutput, "triangle.png"));
+                    Frame(CenterAt(siteX + 1, siteZ + 4), 41f, 51f, 193f);
+                    triangleCapture.Write(Path.Combine(_previewOutput, "triangle-close-up.png"));
+                    Application.Quit();
+                    yield break;
+                }
 
                 if (HasTerrainArg("-xcityCoastProfiles"))
                 {
