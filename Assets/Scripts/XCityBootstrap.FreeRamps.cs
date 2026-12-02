@@ -176,7 +176,7 @@ namespace XCity
             {
                 _freeRampBend = (int)value;
                 RefreshFreeRampPreview();
-            }, wholeNumbers: true);
+            }, wholeNumbers: true, markZero: true);
             AddAction(0, UiText.Cancel, Cancel);
             AddAction(1, UiText.UnifiedRampChangeStart, Cancel);
             AddAction(2, UiText.UnifiedRampAuto, () =>

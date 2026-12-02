@@ -393,6 +393,95 @@ namespace XCity
             return best < float.PositiveInfinity;
         }
 
+        internal bool TryProjectStreet(RoadPoint point, float radius, out RoadPoint onRoad,
+            out RoadPoint forward, out int roadCell) =>
+            TryProjectCenter(point, radius, out onRoad, out forward, out roadCell, streetOnly: true);
+
+        internal bool TryProjectRoadCenter(RoadPoint point, float radius, RoadType buildingType, bool elevated,
+            out RoadPoint onRoad, out RoadPoint forward) =>
+            TryProjectCenter(point, radius, out onRoad, out forward, out _, buildingType == RoadType.Highway, elevated);
+
+        private bool TryProjectCenter(RoadPoint point, float radius, out RoadPoint onRoad,
+            out RoadPoint forward, out int roadCell, bool highway = false, bool elevated = false, bool streetOnly = false)
+        {
+            RoadPoint nearest = default, heading = default;
+            int selected = -1;
+            float best = radius * radius;
+            int reach = (int)Math.Ceiling(radius) + 1;
+            int cx = (int)Math.Floor(point.X), cz = (int)Math.Floor(point.Z);
+            Span<int> examined = stackalloc int[(2 * reach + 1) * (2 * reach + 1)];
+            int count = 0;
+            for (int x = Math.Max(0, cx - reach); x <= Math.Min(CitySimulation.GridSize - 1, cx + reach); x++)
+            for (int z = Math.Max(0, cz - reach); z <= Math.Min(CitySimulation.GridSize - 1, cz + reach); z++)
+            {
+                if (highway)
+                {
+                    int id = elevated ? _city.ElevatedHighwayAt(x, z) : _city.GroundHighwayAt(x, z);
+                    if (id == 0 || examined.Slice(0, count).IndexOf(id) >= 0) continue;
+                    examined[count++] = id;
+                    HighwayGeometry geometry = elevated ? _city.ElevatedHighways[id].Geometry : _city.Highways[id];
+                    // Highways can join at endpoints. A midspan tap must go through the ramp tool.
+                    Consider(geometry.Arc.Sample(0f, out var first), first);
+                    Consider(geometry.Arc.Sample(geometry.Arc.Length, out var last), last);
+                    continue;
+                }
+
+                CityCell cell = _city.GetCell(x, z);
+                if (cell.Type != CellType.Road || cell.RoadType == RoadType.Highway ||
+                    streetOnly && cell.RoadType != RoadType.Street || cell.IsBridge ||
+                    cell.OverpassAxis != RoadConnections.None || cell.AvenueOverpassStep != 0) continue;
+                int owner = _city.SegmentAt(x, z);
+                if (owner != 0)
+                {
+                    if (examined.Slice(0, count).IndexOf(owner) >= 0 || !_arcs.TryGetValue(owner, out RoadArc arc))
+                        continue;
+                    examined[count++] = owner;
+                    if (streetOnly && _city.RoadSegments[owner].type != RoadType.Street) continue;
+                    Consider(arc.Sample(arc.ClosestDistance(point), out var tangent), tangent);
+                    continue;
+                }
+                if (streetOnly) continue;
+
+                // Legacy roads have no spline. Use the half-segments from the tile center
+                // to its shared edges, or the median for two-tile roads.
+                var center = new RoadPoint(x + .5f, z + .5f);
+                RoadConnections twin = _city.AvenueTwin(x, z);
+                if (twin != RoadConnections.None)
+                {
+                    var (dx, dz) = RoadGraph.Offset(twin);
+                    center += new RoadPoint(dx, dz) * .5f;
+                }
+                RoadConnections links = _city.Roads.SurfaceConnections(x, z) & ~twin;
+                for (int dir = 0; dir < 4; dir++)
+                {
+                    if (((int)links & (1 << dir)) == 0) continue;
+                    RoadPoint direction = Step(dir);
+                    float d = Math.Clamp(RoadPoint.Dot(point - center, direction), 0f, .5f);
+                    Consider(center + direction * d, direction);
+                }
+                if (links == RoadConnections.None) Consider(center, default);
+            }
+
+            onRoad = nearest;
+            forward = heading;
+            roadCell = selected;
+            return selected >= 0;
+
+            void Consider(RoadPoint projected, RoadPoint tangent)
+            {
+                float distance = (projected - point).LengthSquared;
+                int x = (int)Math.Floor(projected.X), z = (int)Math.Floor(projected.Z);
+                if (distance >= best || !CitySimulation.IsInBounds(x, z)) return;
+                CityCell cell = _city.GetCell(x, z);
+                if (!highway && (cell.Type != CellType.Road || cell.RoadType == RoadType.Highway ||
+                    streetOnly && cell.RoadType != RoadType.Street)) return;
+                best = distance;
+                nearest = projected;
+                heading = tangent;
+                selected = CitySimulation.CellIndex(x, z);
+            }
+        }
+
         internal static RoadPoint Step(int dir) => dir switch
         {
             0 => new RoadPoint(-1f, 0f), 1 => new RoadPoint(1f, 0f),

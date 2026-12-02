@@ -369,6 +369,11 @@ namespace XCity
                     }
 
                     CityCell cell = _city.GetCell(x, z);
+                    if (cell.Roadside.Exists)
+                    {
+                        BuildRoadsideStation(meshBuilder, cell, _city.GetBuildingLot(x, z), _cellSize, startX, startZ, full);
+                        continue;
+                    }
                     if (AppendCustomParkTile(meshBuilder, cell, x, z, startX, startZ, full))
                     {
                         _waitingRendered[x, z] = false;
@@ -597,6 +602,11 @@ namespace XCity
                 for (int z = startZ; z < endZ; z++)
                 {
                     CityCell cell = _city.GetCell(x, z);
+                    if (cell.Roadside.Exists)
+                    {
+                        BuildRoadsideStation(_farBuilder, cell, _city.GetBuildingLot(x, z), _cellSize, originX, originZ, full: false);
+                        continue;
+                    }
                     if (AppendCustomParkTile(_farBuilder, cell, x, z, originX, originZ, false)) continue;
                     if (cell.Type == CellType.FarmField)
                     {
@@ -685,6 +695,41 @@ namespace XCity
                     _farBuilder.AddSimpleBox(center, new Vector3(width, height, depth), walls, roof);
                     FaceCurve(_farBuilder, firstVertex, x, z, cell, 0, center);
                 }
+            }
+        }
+
+        internal static void BuildRoadsideStation(MeshBuilder mesh, CityCell cell, BuildingLot lot,
+            float cellSize, int originX, int originZ, bool full)
+        {
+            RoadsideStation pose = cell.Roadside;
+            float top = lot.SurfaceTop();
+            float bottom = top;
+            for (int x = lot.MinX; x <= lot.MaxX; x++)
+            for (int z = lot.MinZ; z <= lot.MaxZ; z++)
+                bottom = Mathf.Min(bottom, WorldTerrain.GetSurface(x, z).MinY);
+            var center = new Vector3((pose.x - originX) * cellSize, top, (pose.z - originZ) * cellSize);
+            int start = mesh.VertexCount;
+            mesh.SetFrame(center, 0);
+            float floorHeight = top - bottom + CityChunkRenderer.BuildingBase;
+            float span = RoadsideStation.HalfWidth * 2f * cellSize;
+            var concrete = new Color32(164, 161, 151, 255);
+            mesh.AddBox(new Vector3(0f, CityChunkRenderer.BuildingBase - floorHeight * .5f, 0f),
+                new Vector3(span, floorHeight, span), concrete, concrete);
+            RoadPoint front = pose.Facing;
+            float pavingStart = span * .5f - .02f;
+            float pavingEnd = (pose.Setback - .42f) * cellSize;
+            mesh.AddQuad(new Vector3(-.65f, CityChunkRenderer.BuildingBase, pavingStart),
+                StreetEnd(-.65f), StreetEnd(.65f), new Vector3(.65f, CityChunkRenderer.BuildingBase, pavingStart),
+                Vector3.up, concrete);
+            if (full) BuildingMeshFactory.Build(mesh, lot.MinX, lot.MaxZ, cell, 0, center);
+            else BuildingMeshFactory.BuildOverview(mesh, cell, 0, center);
+            mesh.RotateHorizontal(start, center, front);
+            mesh.SetFrame(Vector3.zero, 0);
+
+            Vector3 StreetEnd(float lateral)
+            {
+                RoadPoint at = pose.Center * cellSize + front * pavingEnd + front.Right * lateral;
+                return new Vector3(lateral, WorldTerrain.SurfaceY(at.X, at.Z, cellSize) - top + .045f, pavingEnd);
             }
         }
 

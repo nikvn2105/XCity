@@ -23,27 +23,27 @@ namespace XCity
                 _camDistance = 86f;
                 _camPitch = 67f;
                 UpdateCameraTransform();
-                CheckReview(_activeTool == BuildTool.Pan && !_roadModePanel.gameObject.activeInHierarchy,
+                CheckReview(_activeTool == BuildTool.Pan && !_roadCurvaturePanel.gameObject.activeInHierarchy,
                     "road modes visible before selecting a road");
                 SelectTool(BuildTool.Rail);
-                CheckReview(!_roadModePanel.gameObject.activeInHierarchy && _railCurveToggle.gameObject.activeInHierarchy,
+                CheckReview(!_roadCurvaturePanel.gameObject.activeInHierarchy && _railCurveToggle.gameObject.activeInHierarchy,
                     "rail tool showed the road controls");
                 _railCurveToggle.onClick.Invoke();
-                CheckReview(_curveRails && !_curveRoads, "rail curve mode changed the road mode");
+                CheckReview(_curveRails && !_roadCurvaturePanel.gameObject.activeInHierarchy, "rail curve mode changed the road mode");
                 _railCurveToggle.onClick.Invoke();
                 SelectTool(BuildTool.Residential);
-                CheckReview(!_roadModePanel.gameObject.activeInHierarchy && !_railCurvePanel.gameObject.activeInHierarchy,
+                CheckReview(!_roadCurvaturePanel.gameObject.activeInHierarchy && !_railCurvePanel.gameObject.activeInHierarchy,
                     "road or rail controls visible for buildings");
 
                 _activeRoadType = RoadType.Avenue;
                 SelectTool(BuildTool.Road);
                 OpenBuildPicker(_buildGroups[1].Categories[0]);
-                CheckReview(!_roadModePanel.gameObject.activeInHierarchy, "road modes visible while browsing another tool");
+                CheckReview(!_roadCurvaturePanel.gameObject.activeInHierarchy, "road modes visible while browsing another tool");
                 CloseBuildPicker();
                 Canvas.ForceUpdateCanvases();
                 FitBuildBar();
-                CheckReview(_curveMode.interactable && _straightMode.gameObject.activeInHierarchy, "road modes missing");
-                _curveMode.onClick.Invoke();
+                CheckReview(!_roadCurvaturePanel.gameObject.activeInHierarchy && _safeAreaRoot.Find("RoadMode") == null,
+                    "road mode buttons or slider visible before staging a segment");
                 start = site + new Vector2Int(2, 3);
                 end = site + new Vector2Int(18, 3);
                 Tap(start);
@@ -52,7 +52,9 @@ namespace XCity
                     _roadBendSlider.gameObject.activeInHierarchy && _city.Money == money &&
                     _city.GetCell(start.x, start.y).Type == CellType.Empty, "two taps did not stage the curve");
                 RoadSegment straight = RoadCurve(start, end);
-                CheckReview(straight.At(.5f).Z == straight.az, "center of slider was not straight");
+                CheckReview(_roadBendSlider.value == 0f && _roadBendSlider.normalizedValue == .5f &&
+                    _roadBendSlider.transform.Find("Zero") != null && Mathf.Abs(straight.At(.5f).Z - straight.az) < .001f,
+                    "new road did not start straight");
                 _roadBendSlider.value = 5f;
                 CheckReview(RoadCurve(start, end).At(.5f).Z < straight.az && _confirmBuild.interactable,
                     "positive slider did not curve to the right");
@@ -62,10 +64,10 @@ namespace XCity
                     (straight.ax, straight.az, straight.bx, straight.bz) && _confirmBuild.interactable &&
                     _roadAnchor == start && _curvePreviewEnd == end && _city.Money == money, "slider moved an endpoint");
                 ToggleBuildView();
-                CheckReview(!_roadModePanel.gameObject.activeInHierarchy && _pendingBuild == PendingBuild.Curve,
+                CheckReview(!_roadCurvaturePanel.gameObject.activeInHierarchy && _pendingBuild == PendingBuild.Curve,
                     "view mode showed road controls or lost the draft");
                 ToggleBuildView();
-                CheckReview(_roadModePanel.gameObject.activeInHierarchy && _roadBendSlider.value == -10f &&
+                CheckReview(_roadCurvaturePanel.gameObject.activeInHierarchy && _roadBendSlider.value == -10f &&
                     _pendingBuild == PendingBuild.Curve, "resuming construction did not restore road controls");
             }
             catch (Exception error)
@@ -91,6 +93,7 @@ namespace XCity
                 money = _city.Money;
                 Tap(start);
                 Tap(end);
+                CheckReview(_roadBendSlider.value == 0f, "previous bend carried into the next road");
                 _roadBendSlider.value = -10f;
                 CheckReview(!_confirmBuild.interactable && _blockedRoadTiles.Count == 1 &&
                     _blockedRoadTiles.Contains(CitySimulation.CellIndex(blocker.x, blocker.y)), "obstruction did not isolate its tile");

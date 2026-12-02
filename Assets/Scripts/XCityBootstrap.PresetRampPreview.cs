@@ -135,12 +135,18 @@ namespace XCity
                 if (_freeRampAutomatic == null || _freeRampAutomatic.Saved.entrance ||
                     _city.Money != opening || _city.HighwayRamps.Count != ramps)
                     throw new InvalidOperationException("Preview changed the city before confirmation.");
+                if (_freeRampCurve.value != 0f || _freeRampCurve.normalizedValue != .5f ||
+                    _freeRampCurve.transform.Find("Zero") == null)
+                    throw new InvalidOperationException("The ramp curvature slider did not start at its marked midpoint.");
                 var original = _freeRampAutomatic.Saved;
                 _freeRampCurve.value = 1f;
                 QuoteFreeRamp(out var curved, out _);
                 if (curved != null && (curved.Saved.attachment != original.attachment || curved.Saved.road != original.road ||
                     curved.Heading != _freeRampAutomatic.Heading))
                     throw new InvalidOperationException("Adjusting curvature moved a ramp endpoint.");
+                _freeRampCurve.value = -1f;
+                if (_freeRampBend != -1)
+                    throw new InvalidOperationException("The ramp curvature slider did not accept a negative bend.");
                 ResetFreeRampCurve();
                 RefreshFreeRampPreview();
                 if (renderToCamera)

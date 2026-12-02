@@ -701,13 +701,12 @@ namespace XCity
         public const string ConfirmStarterHighwayDemolition = "Phá đoạn này sẽ ngắt tuyến qua bản đồ. Chạm lại cùng đoạn để xác nhận.";
         public const string StarterBulldozeTap = "Chạm từng đoạn cao tốc khởi đầu để xem cảnh báo trước khi phá.";
 
-        public const string HighwayBuildBlocked = "Cao tốc cần dải đất phẳng rộng 3 ô. Bật chế độ cong để đổi hướng.";
         public const string HighwayCurveBlocked = "Đường cong cần đủ chỗ cho dải 3 ô và bán kính ít nhất 8 ô.";
         public const string RoadTapStart = "Chạm điểm đầu rồi điểm cuối, hoặc kéo để vẽ đường";
         public const string SampleCity = "Thành phố mẫu";
         public const string SandboxOff = "Thử nghiệm: Tắt";
         public const string SandboxOn = "Thử nghiệm: Bật";
-        public const string RoadTapEnd = "Chạm điểm cuối để xem trước · Chạm lại điểm đầu để dừng";
+        public const string RoadTapEnd = "Vuốt hoặc chạm điểm cuối · Chạm lại điểm đầu để dừng";
         public const string CurveTapStart = "Đường cong: chạm điểm đầu";
         public const string CurveTapBend = "Chạm điểm uốn · Chạm lại điểm đầu để dừng";
         public const string CurveTapEnd = "Chạm điểm cuối để xem trước đường cong";
@@ -721,10 +720,8 @@ namespace XCity
             LotIssue.Locked => "Cao tốc chưa mở khóa",
             _ => BuildingLotIssue(issue)
         };
-        public const string CurveFailed = "Không xây được đường cong: vướng ô cấm, quá dài hoặc thiếu tiền";
-        public const string CurveModeOn = "Cong";
+        public const string CurveFailed = "Không xây được đoạn đường: vướng ô cấm, quá dài hoặc thiếu tiền";
         public const string WideAvenueBlocked = "Đại lộ cần hai ô đất bằng cạnh nhau, không vướng công trình hoặc mép bản đồ.";
-        public const string CurveModeOff = "Thẳng";
         public const string RailCurveOn = "Vẽ ray cong";
         public const string RailCurveOff = "Vẽ ray thẳng";
 
@@ -787,8 +784,6 @@ namespace XCity
         internal const string UiKitApply = "Áp dụng";
         internal const string BuildTurn = "Xoay 90°";
         internal const string BuildFront = "Đổi mặt tiền";
-        internal const string QuickBuildOn = "Xây nhanh · Bật";
-        internal const string QuickBuildOff = "Xây nhanh · Tắt";
         internal const string ReviewBridgeStart = "Kéo từ bờ này sang bờ kia để xem trước cầu";
         internal const string ReviewBridgeReady = "Kiểm tra nhịp cầu rồi bấm Xây";
         internal const string BuildZoneLegend = "Xanh: hợp lệ · Vàng: ô dư · Đỏ: ô lỗi";

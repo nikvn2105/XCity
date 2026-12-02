@@ -284,6 +284,7 @@ namespace XCity
         public byte PlannedZoneDensity, ZoneConstruction;
         internal bool IsPlannedZone => PlannedZoneDensity != 0;
         [NonSerialized] public byte Style;
+        [NonSerialized] internal RoadsideStation Roadside;
         internal int LotAnchor;
         internal bool IsBuildingPart => Type is CellType.BuildingPart or CellType.FarmField;
         internal bool HasBuildingLot => LotWidth > 1 || LotDepth > 1;
@@ -334,7 +335,8 @@ namespace XCity
         internal const int CivicServiceTierSchemaVersion = 46;
         internal const int WideAvenueCurveSchemaVersion = PlacementFacingSchemaVersion + 1;
         internal const int BudgetLedgerSchemaVersion = WideAvenueCurveSchemaVersion + 1;
-        internal const int CurrentSchemaVersion = SmartDiamondSchemaVersion;
+        internal const int RoadsideStationSchemaVersion = SmartDiamondSchemaVersion + 1;
+        internal const int CurrentSchemaVersion = RoadsideStationSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -1226,10 +1228,16 @@ namespace XCity
             int offset = 0;
             List<SavedBuildingStyle> styles = null;
             List<SavedUtilityOutput> output = null;
+            List<SavedRoadsideStation> roadside = null;
             foreach (int index in _occupied)
             {
                 snapshot.cellIndices[offset] = index;
                 CityCell cell = _cells[index / GridSize, index % GridSize];
+                if (cell.Roadside.Exists)
+                {
+                    (roadside ??= new List<SavedRoadsideStation>()).Add(new SavedRoadsideStation { index = index, pose = cell.Roadside });
+                    cell.Roadside = default;
+                }
                 if (cell.UtilityOutput != 0 || cell.HasUtilityModule)
                 {
                     (output ??= new List<SavedUtilityOutput>()).Add(new SavedUtilityOutput
@@ -1248,6 +1256,7 @@ namespace XCity
             }
             snapshot.buildingStyles = styles?.ToArray();
             snapshot.utilityOutputs = output?.ToArray();
+            snapshot.roadsideStations = roadside?.ToArray();
             WriteTerrainEdits(snapshot);
             WriteRoadSegments(snapshot);
             WriteHighways(snapshot);
@@ -1326,6 +1335,7 @@ namespace XCity
                     cell.ResidentCountPlusOne = 0;
                     cell.HousingStress = cell.HousingServicesSeen = 0;
                     cell.Style = 0;
+                    cell.Roadside = default;
                     RestoreLegacyRailCell(ref cell, snapshot.schemaVersion);
                     if (snapshot.schemaVersion < 16)
                     {
@@ -1386,6 +1396,7 @@ namespace XCity
                 restored.RestoreBudget(snapshot);
                 if (!restored.RestoreUtilityOutputs(snapshot)) return false;
                 restored.RestoreRoadSegments(snapshot);
+                if (!restored.RestoreRoadsideStations(snapshot)) return false;
                 if (!restored.RestoreHighways(snapshot) || !restored.RestoreElevatedHighways(snapshot) || !restored.RestoreDiamonds(snapshot) || !restored.RestoreMoveIns(snapshot) || !restored.RestorePresetRamps(snapshot)) return false;
                 if (!restored.RestoreBusRoutes(snapshot)) return false;
                 if (!restored.RestoreMetroRoutes(snapshot)) return false;

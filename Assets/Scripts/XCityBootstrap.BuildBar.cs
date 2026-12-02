@@ -691,7 +691,7 @@ namespace XCity
             _audio?.PlayPanel(true);
             UpdateBuildCategory(category);
             RefreshBuildDockState();
-            RefreshCurveToggle();
+            RefreshCurvatureControls();
             HintOnBuildCategory(category);
         }
 
@@ -722,7 +722,7 @@ namespace XCity
             if (category.Group?.Tabs != null) category.Group.Tabs.gameObject.SetActive(false);
             RefreshBuildingStylePicker();
             RefreshBuildDockState();
-            RefreshCurveToggle();
+            RefreshCurvatureControls();
         }
 
         private void ToggleBuildView()
