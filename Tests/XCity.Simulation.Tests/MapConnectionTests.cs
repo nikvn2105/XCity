@@ -119,5 +119,29 @@ namespace XCity.Tests
             Assert.Empty(restored.ElevatedHighways);
             Assert.Empty(restored.MapGates);
         }
+
+        [Fact]
+        public void StarterHighwayIncludesFreeDiamondInterchangeReadyToConnect()
+        {
+            WorldTerrain.Use(new MapSpec(MapStyle.Continent, 9));
+            var city = new CitySimulation();
+            int cash = city.Money;
+            Assert.True(city.TryGenerateStarterHighway());
+            Assert.Equal(cash, city.Money);
+            var diamond = Assert.Single(city.DiamondInterchanges).Value;
+            city.Tick();
+            Assert.Equal(0, city.LastBudget.Roads);
+
+            // Player can immediately connect a street to either bank of the starter diamond for outside access.
+            int bank = diamond.Ramps[0].Bank;
+            var route = new OutsideRoute();
+            Assert.True(city.TryFindOutsideRoute(bank, export: false, route));
+            Assert.True(city.TryFindOutsideRoute(bank, export: true, route));
+
+            var save = city.CreateSnapshot();
+            UnityJsonSaveTests.LikeJsonUtility(save);
+            Assert.True(CitySimulation.TryRestore(save, out var restored));
+            Assert.Single(restored.DiamondInterchanges);
+        }
     }
 }

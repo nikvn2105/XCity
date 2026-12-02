@@ -157,7 +157,59 @@ namespace XCity
                 AttachHighway(shapes[i]);
             }
 
+            TryInstallStarterDiamond();
             return true;
+        }
+
+        private bool TryInstallStarterDiamond()
+        {
+            var (startX, startZ) = WorldTerrain.Start;
+            int bestKey = -1;
+            long bestDistSq = long.MaxValue;
+            DiamondInterchange bestPlan = null;
+
+            foreach (var shape in _highways.Values)
+            foreach (int key in shape.Tiles.Keys)
+            {
+                int x = key / GridSize, z = key % GridSize;
+                long dx = x - startX, dz = z - startZ;
+                long distSq = dx * dx + dz * dz;
+                if (distSq > bestDistSq || (distSq == bestDistSq && bestKey >= 0 && key >= bestKey)) continue;
+                if (QuoteDiamond(x, z, out var plan) != DiamondQuote.Ready) continue;
+                bestDistSq = distSq;
+                bestKey = key;
+                bestPlan = plan;
+            }
+
+            if (bestPlan == null) return false;
+
+            var save = bestPlan.Saved;
+            for (int side = 0; side < 2; side++)
+            {
+                int bank = bestPlan.Ramps[side * 2].Bank;
+                int bx = bank / GridSize, bz = bank % GridSize;
+                if (_cells[bx, bz].Type != CellType.Empty) continue;
+                save.banks |= (byte)(1 << side);
+                _cells[bx, bz] = new CityCell { Type = CellType.Road };
+                TrackCell(bx, bz, CellType.Road);
+            }
+            bestPlan.Saved = save;
+            SetDiamond(bestPlan, true);
+            return true;
+        }
+
+        private bool IsStarterDiamondBank(int x, int z)
+        {
+            if (_diamonds.Count == 0) return false;
+            int cell = CellIndex(x, z);
+            foreach (var diamond in _diamonds.Values)
+            {
+                if (!IsStarterHighwayAt(diamond.Saved.x, diamond.Saved.z, 0)) continue;
+                for (int side = 0; side < 2; side++)
+                    if ((diamond.Saved.banks & (1 << side)) != 0 && diamond.Ramps[side * 2].Bank == cell)
+                        return true;
+            }
+            return false;
         }
     }
 }
