@@ -185,21 +185,21 @@ namespace XCity
             {
                 if (cell.Level == 0) return 3;
                 int residents = Math.Max(6, BuildingCatalog.Residents(cell));
-                int baseM3 = Math.Max(2, (residents + 8) / 9);
+                int baseM3 = Math.Max(1, (residents + 15) / 16);
                 return Math.Max(1, (baseM3 * hourly + 50) / 100);
             }
             if (cell.Type == CellType.Commercial)
             {
                 if (cell.Level == 0) return 3;
                 int jobs = Math.Max(4, ServiceCatalog.Jobs(cell));
-                int baseM3 = Math.Max(2, (jobs + 5) / 6);
+                int baseM3 = Math.Max(1, (jobs + 9) / 10);
                 return Math.Max(1, (baseM3 * hourly + 50) / 100);
             }
             if (cell.Type == CellType.Industrial)
             {
                 if (cell.Level == 0) return 3;
                 int jobs = Math.Max(6, ServiceCatalog.Jobs(cell));
-                int baseM3 = Math.Max(3, (jobs + 2) / 3);
+                int baseM3 = Math.Max(2, (jobs + 4) / 5);
                 return Math.Max(1, (baseM3 * hourly + 50) / 100);
             }
             if (CitySimulation.IsFarm(cell.Model)) return 10;
