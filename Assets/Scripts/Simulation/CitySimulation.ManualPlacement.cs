@@ -3,6 +3,37 @@ using System.Collections.Generic;
 
 namespace XCity
 {
+    [Serializable]
+    internal struct RoadsideStation
+    {
+        public float x, z, angle;
+        public int roadPlusOne;
+        public byte setbackSteps;
+
+        internal const float HalfWidth = 3.7f / 8f;
+        internal const int MaxSetbackSteps = 14;
+        internal float Setback => .98f + .1f * setbackSteps;
+        internal bool Exists => roadPlusOne != 0;
+        internal RoadPoint Center => new RoadPoint(x, z);
+        internal RoadPoint Facing => new RoadPoint((float)Math.Sin(angle), (float)Math.Cos(angle));
+
+        internal BuildingLot Lot()
+        {
+            RoadPoint front = Facing;
+            float radius = HalfWidth * (Math.Abs(front.X) + Math.Abs(front.Z));
+            int minX = (int)Math.Floor(x - radius), maxX = (int)Math.Floor(x + radius);
+            int minZ = (int)Math.Floor(z - radius), maxZ = (int)Math.Floor(z + radius);
+            return new BuildingLot(minX, maxZ, new BuildingFootprint(maxX - minX + 1, maxZ - minZ + 1), 0);
+        }
+    }
+
+    [Serializable]
+    internal struct SavedRoadsideStation
+    {
+        public int index;
+        public RoadsideStation pose;
+    }
+
     public sealed partial class CitySimulation
     {
         internal const int PlacementFacingSchemaVersion = PopulationSchemaVersion + 1;
@@ -111,6 +142,98 @@ namespace XCity
                     ? (byte)(lot.QuarterTurns + 1) : (byte)0);
             if (!built) return false;
             PushUndo(changed, before - Money);
+            return true;
+        }
+
+        internal LotIssue QuoteRoadsideStation(RoadPoint pointer, out RoadsideStation pose, out BuildingLot lot, out int cost)
+        {
+            pose = default;
+            lot = default;
+            const BuildingModel model = BuildingModel.FireStationSmall;
+            cost = BuildingCatalog.Get(model).Cost;
+            if (BuildingCatalog.UnlockPopulation(model) > PeakPopulation) return LotIssue.Locked;
+            if (!RoadCurves.TryProjectStreet(pointer, 2.4f, out var road, out var tangent, out int roadCell))
+                return LotIssue.Road;
+
+            RoadPoint front = tangent.Right;
+            if (RoadPoint.Dot(front, road - pointer) < 0f) front = front * -1f;
+            var issue = LotIssue.Occupied;
+            // Reserve the cells touched by the rotated lot for the existing grid-based tools.
+            // Move the station back enough to clear those cells while keeping its frontage.
+            for (byte step = 0; step <= RoadsideStation.MaxSetbackSteps; step++)
+            {
+                var candidate = new RoadsideStation { angle = (float)Math.Atan2(front.X, front.Z),
+                    roadPlusOne = roadCell + 1, setbackSteps = step };
+                RoadPoint center = road - front * candidate.Setback;
+                candidate.x = center.X;
+                candidate.z = center.Z;
+                var bounds = candidate.Lot();
+                if (!pose.Exists) { pose = candidate; lot = bounds; }
+                issue = CheckLotGround(bounds, true);
+                if (issue != LotIssue.None)
+                {
+                    if (issue != LotIssue.Occupied || !OnlyStreetsOverlap(bounds)) break;
+                    continue;
+                }
+                pose = candidate;
+                lot = bounds;
+                return IsBankrupt || cost > Money ? LotIssue.Funds : LotIssue.None;
+            }
+            return issue;
+
+            bool OnlyStreetsOverlap(BuildingLot bounds)
+            {
+                bool containsStreet = false;
+                for (int x = bounds.MinX; x <= bounds.MaxX; x++)
+                for (int z = bounds.MinZ; z <= bounds.MaxZ; z++)
+                {
+                    CityCell cell = _cells[x, z];
+                    if (cell.Type == CellType.Empty) continue;
+                    if (cell.Type != CellType.Road || cell.RoadType != RoadType.Street || SegmentAt(x, z) == 0)
+                        return false;
+                    containsStreet = true;
+                }
+                return containsStreet;
+            }
+        }
+
+        internal bool TryPlaceRoadsideStation(RoadPoint pointer)
+        {
+            if (QuoteRoadsideStation(pointer, out var pose, out var lot, out int cost) != LotIssue.None) return false;
+            const BuildingModel model = BuildingModel.FireStationSmall;
+            var cell = MakeBuildingCell(CellType.CivicService, model, BuildingCatalog.Get(model).Height);
+            cell.LotWidth = (byte)lot.Width;
+            cell.LotDepth = (byte)lot.Depth;
+            cell.Roadside = pose;
+            var changed = new List<(int X, int Z, CityCell Cell)>();
+            Money -= cost;
+            SetBuildingLot(lot.MinX, lot.MaxZ, cell, lot, changed);
+            PushUndo(changed, cost);
+            return true;
+        }
+
+        private bool RestoreRoadsideStations(CitySnapshot snapshot)
+        {
+            if (snapshot.schemaVersion < RoadsideStationSchemaVersion || snapshot.roadsideStations == null) return true;
+            int previous = -1;
+            foreach (var entry in snapshot.roadsideStations)
+            {
+                var pose = entry.pose;
+                if (entry.index <= previous || entry.index >= GridSize * GridSize ||
+                    pose.roadPlusOne < 1 || pose.roadPlusOne > GridSize * GridSize ||
+                    pose.setbackSteps > RoadsideStation.MaxSetbackSteps ||
+                    !(pose.x >= 0f && pose.x < GridSize && pose.z >= 0f && pose.z < GridSize &&
+                        Math.Abs(pose.angle) <= (float)Math.PI)) return false;
+                previous = entry.index;
+                int x = entry.index / GridSize, z = entry.index % GridSize;
+                ref CityCell cell = ref _cells[x, z];
+                if (cell.Type == CellType.Empty) continue; // A lot that no longer fits terrain was already dropped.
+                var lot = pose.Lot();
+                if (cell.Model != BuildingModel.FireStationSmall || cell.LotTurns != 0 ||
+                    lot.MinX != x || lot.MaxZ != z || lot.Width != cell.LotWidth || lot.Depth != cell.LotDepth)
+                    return false;
+                cell.Roadside = pose;
+            }
             return true;
         }
     }

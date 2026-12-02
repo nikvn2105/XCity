@@ -8,6 +8,83 @@ namespace XCity
 {
     public partial class XCityBootstrap
     {
+        private IEnumerator CaptureFreeStreetPreview()
+        {
+            Application.runInBackground = true;
+            _simSpeed = 0f;
+            yield return null;
+            try
+            {
+                Vector2Int site = PrepareReviewSite(width: 30, depth: 20);
+                _camTarget = new Vector3((site.x + 12f) * CellSize, WorldTerrain.SurfaceY(site.x, site.y),
+                    (site.y + 9f) * CellSize);
+                _camDistance = 135f;
+                _camPitch = 62f;
+                UpdateCameraTransform();
+                Canvas.ForceUpdateCanvases();
+                FitBuildBar();
+                _quickBuild = false;
+                _activeRoadType = RoadType.Street;
+                SelectTool(BuildTool.Road);
+                var start = new RoadPoint(site.x + 2.2f, site.y + 4.7f);
+                var end = new RoadPoint(site.x + 24.8f, site.y + 12.1f);
+                Tap(start);
+                Tap(end);
+                CheckReview(_pendingBuild == PendingBuild.Curve && _confirmBuild.interactable &&
+                    _streetEnd.HasValue && (_streetEnd.Value - end).LengthSquared < .001f, "free endpoint snapped to the grid");
+                var street = RoadCurve(_roadAnchor.Value, _curvePreviewEnd.Value);
+                _confirmBuild.onClick.Invoke();
+                ClearRoadAnchor();
+                SetCurveMode(true);
+                var arc = new RoadArc(street);
+                RoadPoint junction = arc.Sample(arc.Length * .61f, out var tangent);
+                Tap(new RoadPoint(site.x + 23.2f, site.y + 17.3f));
+                Tap(junction - tangent.Right * .3f);
+                SetRoadCurvature(1.2f);
+                CheckReview(_confirmBuild.interactable && _streetEnd.HasValue &&
+                    (_streetEnd.Value - junction).LengthSquared < .001f, "free branch did not snap to the street");
+                _confirmBuild.onClick.Invoke();
+                CheckReview(_city.RoadCurves.IsJunction((int)junction.X, (int)junction.Z), "free street junction did not connect");
+
+                SelectTool(BuildTool.CivicService);
+                _activeBuildingModel = BuildingModel.FireStationSmall;
+                RoadPoint frontage = arc.Sample(arc.Length * .30f, out tangent);
+                Tap(frontage + tangent.Right * 1.4f);
+                CheckReview(_pendingBuild == PendingBuild.RoadsideStation && _confirmBuild.interactable &&
+                    _constructionGhostRenderer.enabled, "roadside station was not staged");
+
+                void Tap(RoadPoint point)
+                {
+                    float x = point.X * CellSize, z = point.Z * CellSize;
+                    var screen = _cam.WorldToScreenPoint(new Vector3(x, WorldTerrain.SurfaceY(x, z, CellSize), z));
+                    CheckReview(!IsPointerOverUI(screen), "free street test point is behind the HUD");
+                    BeginGesture(screen);
+                    EndGesture(screen);
+                }
+            }
+            catch (Exception error)
+            {
+                Debug.LogException(error);
+                Application.Quit(1);
+                yield break;
+            }
+
+            yield return new WaitForEndOfFrame();
+            WriteUiKitPreviewFrame("free-street-station-preview.png");
+            RoadsideStation pose = _quotedStation;
+            _confirmBuild.onClick.Invoke();
+            var lot = pose.Lot();
+            CheckReview(_city.GetCell(lot.MinX, lot.MaxZ).Roadside.Equals(pose), "confirmed station moved");
+            RefreshSceneDetail(int.MaxValue);
+            _cityRenderer.RebuildDirtyChunks(int.MaxValue);
+            _buildingRenderer.RebuildDirtyChunks(int.MaxValue);
+            yield return null;
+            yield return new WaitForEndOfFrame();
+            WriteUiKitPreviewFrame("free-street-station-built.png");
+            Debug.Log("XCITY_FREE_STREET offGrid=pass junction=pass roadside=pass");
+            Application.Quit();
+        }
+
         private IEnumerator CaptureBuildReviewPreview()
         {
             Application.runInBackground = true;
@@ -22,7 +99,7 @@ namespace XCity
                 FitBuildBar();
                 SelectTool(BuildTool.Road);
                 DragRoad(site, site + 5 * Vector2Int.right);
-                CheckReview(_pendingBuild == PendingBuild.Stroke && _confirmBuild.interactable &&
+                CheckReview(_pendingBuild == PendingBuild.Curve && _confirmBuild.interactable &&
                     _city.Money == money && _city.GetCell(site.x, site.y).Type == CellType.Empty, "road not staged");
             }
             catch (Exception error)
@@ -48,6 +125,7 @@ namespace XCity
                 CheckReview(_pendingBuild == PendingBuild.None && _city.GetCell(site.x + 5, site.y).Type == CellType.Road,
                     "quick build did not accept a straight stroke");
                 CheckReview(_city.TryUndoBuild() && _city.Money == money, "quick road did not undo");
+                SetCurveMode(true);
                 Vector2 start = ReviewScreen(site);
                 Vector2 corner = ReviewScreen(site + 5 * Vector2Int.right);
                 Vector2 end = ReviewScreen(site + 5 * Vector2Int.right + 2 * Vector2Int.up);
@@ -55,8 +133,9 @@ namespace XCity
                 ContinueGesture(corner);
                 ContinueGesture(end);
                 EndGesture(end);
-                CheckReview(_pendingBuild == PendingBuild.Stroke && _city.Money == money, "quick build accepted a turn");
+                CheckReview(_pendingBuild == PendingBuild.Curve && _city.Money == money, "quick build accepted a curved draft");
                 CancelBuildReview();
+                SetCurveMode(false);
                 _quickBuild = false;
 
                 SelectTool(BuildTool.PowerPlant);

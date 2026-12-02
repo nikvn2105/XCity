@@ -682,6 +682,7 @@ namespace XCity
             CloseBuildPicker();
             _isDragging = true;
             _gestureStart = position;
+            _freeStreetDrag = false;
             _panMoved = false;
             _lastPointerPos = position;
             if (_buildViewOnly) return;
@@ -706,6 +707,8 @@ namespace XCity
             else if (UsingFreeRamp) return;
             else if (UsingPresetRamp) PreviewPresetRamp(position);
             else if (_activeTool == BuildTool.Diamond) PreviewDiamond(position);
+            else if (UsingRoadsideStation) PreviewRoadsideStation(position);
+            else if (UsingFreeStreet) UpdateFreeStreet(position);
             else if (UsingCurveTool) UpdateCurvePreview(position);
             else if ((_activeTool == BuildTool.Bridge || BuildingOverpass) && TryGetCell(position, out var bank))
             {
@@ -750,6 +753,8 @@ namespace XCity
             else if (_roadEditSweeping) ContinueRoadEditSweep(position);
             else if (UsingPresetRamp) PreviewPresetRamp(position);
             else if (_activeTool == BuildTool.Diamond) PreviewDiamond(position);
+            else if (UsingRoadsideStation) PreviewRoadsideStation(position);
+            else if (UsingFreeStreet) UpdateFreeStreet(position);
             else if (UsingCurveTool) UpdateCurvePreview(position);
             else if (UsingFreeRamp || IsFerryRouteTool || IsRailRouteTool || _activeTool is BuildTool.Pan or BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.TrafficLight or BuildTool.RoadEdit)
             {
@@ -794,6 +799,14 @@ namespace XCity
                 CancelGesture();
                 return;
             }
+            if (UsingFreeStreet)
+            {
+                if (IsPointerOverUI(position)) CancelGesture();
+                else FinishFreeStreet(position);
+                return;
+            }
+            if (UsingRoadsideStation && !IsPointerOverUI(position) && PreviewRoadsideStation(position, stage: true))
+                return;
             if (UsingFreeRamp)
             {
                 FinishFreeRampTap(position);
@@ -1027,6 +1040,7 @@ namespace XCity
             _bridgeStart = null;
             _curvePreviewEnd = null;
             _curvePreviewPath = null;
+            _streetEnd = null;
             if (_stroke.Count == 0 && _lotPreviewMarkers == 0 && _avenuePreviewCount == 0) return;
             HideStreetPreview();
             _stroke.Clear();
@@ -1083,6 +1097,14 @@ namespace XCity
                         baseY = Mathf.Max(baseY, CitySimulation.SchoolWingLot(building).SurfaceTop() + CityChunkRenderer.BuildingBase);
                     var center = new Vector3((x + 0.5f) * CellSize, baseY + height * 0.5f, (z + 0.5f) * CellSize);
                     float span = building.HasBuildingLot || building.HasSchoolWing ? CellSize : width;
+                    if (building.Roadside.Exists)
+                    {
+                        if (x != anchor / GridSize || z != anchor % GridSize) continue;
+                        var pose = building.Roadside;
+                        center = new Vector3(pose.x * CellSize, baseY + height * .5f, pose.z * CellSize);
+                        RoadPoint front = pose.Facing;
+                        span = RoadsideStation.HalfWidth * 2f * CellSize * (Mathf.Abs(front.X) + Mathf.Abs(front.Z));
+                    }
                     var bounds = new Bounds(center, new Vector3(span, height, span));
                     if (!bounds.IntersectRay(ray, out float distance) || distance >= closest) continue;
                     closest = distance;
@@ -1216,7 +1238,7 @@ namespace XCity
                             }
                         }
                     }
-                    int subdivisions = !surface.IsSlope ? 1 : road ? 4 : 2;
+                    int subdivisions = !surface.IsSlope ? 1 : road ? 4 : TerrainPatch.GroundSubdivisions;
                     for (int ix = 0; ix < subdivisions; ix++)
                     for (int iz = 0; iz < subdivisions; iz++)
                     {
@@ -1226,7 +1248,8 @@ namespace XCity
                         TestTriangle(x, z, a, c, d);
                     }
 
-                    float Cut(int index) => subdivisions == 4 ? CityChunkRenderer.RoadBoundary(index, tile.RoadType) : index / (float)subdivisions;
+                    float Cut(int index) => road && surface.IsSlope ? CityChunkRenderer.RoadBoundary(index, tile.RoadType)
+                        : index / (float)subdivisions;
                     Vector3 Point(float u, float v) => new Vector3((x + u) * CellSize,
                         surface.Sample(u, v) + (road ? CityChunkRenderer.RoadY : 0.007f), (z + v) * CellSize);
                 }
@@ -1734,9 +1757,12 @@ namespace XCity
             preview.gameObject.SetActive(true);
         }
 
-        private static Quaternion TerrainRotation(TerrainPatch surface) => surface.IsSlope
-            ? Quaternion.FromToRotation(Vector3.up, new Vector3(-surface.DeltaX(0.5f), CellSize, -surface.DeltaZ(0.5f)))
-            : Quaternion.identity;
+        private static Quaternion TerrainRotation(TerrainPatch surface)
+        {
+            if (!surface.IsSlope) return Quaternion.identity;
+            var slope = surface.SlopeAt(0.5f, 0.5f);
+            return Quaternion.FromToRotation(Vector3.up, new Vector3(-slope.X, CellSize, -slope.Z));
+        }
 
         private bool ApplyBuildStroke()
         {

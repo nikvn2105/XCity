@@ -220,6 +220,15 @@ namespace XCity
         internal int BuildingAccessRoad(int x, int z, int network = 0)
         {
             CityCell cell = _cells[x, z];
+            if (cell.Roadside.Exists)
+            {
+                int index = cell.Roadside.roadPlusOne - 1;
+                int roadX = index / GridSize, roadZ = index % GridSize;
+                CityCell roadCell = _cells[roadX, roadZ];
+                return roadCell.Type == CellType.Road && roadCell.RoadType == RoadType.Street &&
+                    SegmentAt(roadX, roadZ) != 0 &&
+                    (network == 0 || _roadComponent[index] == network) ? index : -1;
+            }
             if (!cell.HasBuildingLot) return FirstAccessRoad(x, z, Roads.GetFrontageAccess(x, z));
             BuildingLot lot = GetBuildingLot(x, z);
             if (IsMarinePort(cell.Model))

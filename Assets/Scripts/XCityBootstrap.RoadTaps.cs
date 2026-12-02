@@ -10,6 +10,8 @@ namespace XCity
     public partial class XCityBootstrap
     {
         private Vector2Int? _roadAnchor;
+        private RoadPoint? _streetAnchor, _streetEnd;
+        private bool _freeStreetDrag;
         private MeshRenderer _roadAnchorMarker;
         private readonly MeshRenderer[] _roadGuides = new MeshRenderer[2];
         private readonly Mesh[] _roadGuideMeshes = new Mesh[2];
@@ -42,6 +44,7 @@ namespace XCity
 
         private bool UsingCurveTool => _activeTool == BuildTool.Road && _curveRoads ||
             _activeTool == BuildTool.Rail && _curveRails;
+        private bool UsingFreeStreet => _activeTool == BuildTool.Road && _activeRoadType == RoadType.Street;
         private bool UsingWideAvenueTool => _activeTool == BuildTool.Road && !_curveRoads && RoadCatalog.IsPaired(_activeRoadType);
 
         private void RefreshAvenuePreview()
@@ -81,7 +84,11 @@ namespace XCity
         private RoadSegment RoadCurve(Vector2Int start, Vector2Int end)
         {
             if (_activeTool == BuildTool.Road)
+            {
+                if (UsingFreeStreet && _streetAnchor is RoadPoint first && _streetEnd is RoadPoint last)
+                    return RoadSegment.FromBend(first, last, RoadType.Street, _curveRoads ? _roadBendAmount : 0f);
                 return RoadSegment.FromBend(start.x, start.y, end.x, end.y, _activeRoadType, _roadBendAmount);
+            }
 
             // Before the bend is chosen, a midpoint control point makes the guide straight.
             float cx = _roadBend.HasValue ? _roadBend.Value.x : (start.x + end.x) * 0.5f;
@@ -113,6 +120,85 @@ namespace XCity
             if (SetCurvePreviewEnd(end, onMap: false)) RefreshHUD();
         }
 
+        private bool TryGetGroundPoint(Vector2 screen, out RoadPoint point, out Vector2Int cell)
+        {
+            point = default;
+            cell = default;
+            Ray ray = _cam.ScreenPointToRay(screen);
+            var water = new Plane(Vector3.up, new Vector3(0f, BridgeProfile.WaterSurface, 0f));
+            if (!water.Raycast(ray, out float distance) ||
+                !TryPickTerrain(ray, distance, out cell, out float nearest)) return false;
+            Vector3 hit = ray.GetPoint(nearest);
+            point = new RoadPoint(hit.x / CellSize, hit.z / CellSize);
+            return true;
+        }
+
+        private RoadPoint SnapStreetPoint(RoadPoint point) =>
+            _city.RoadCurves.TryProjectStreet(point, .6f, out var snap, out _, out _) ? snap : point;
+
+        private static Vector2Int StreetCell(RoadPoint point) =>
+            new Vector2Int(Mathf.FloorToInt(point.X), Mathf.FloorToInt(point.Z));
+
+        private bool StartFreeStreet(Vector2 screen)
+        {
+            if (!TryGetGroundPoint(screen, out var point, out var cell) || !WorldTerrain.IsLand(cell.x, cell.y))
+                return false;
+            point = SnapStreetPoint(point);
+            SetRoadAnchor(StreetCell(point), point);
+            return true;
+        }
+
+        private void UpdateFreeStreet(Vector2 screen)
+        {
+            if (!_freeStreetDrag && IsPanMovement(screen))
+            {
+                _freeStreetDrag = true;
+                if (!StartFreeStreet(_gestureStart))
+                {
+                    ClearRoadAnchor();
+                    return;
+                }
+            }
+            if (!_streetAnchor.HasValue) return;
+            if (!TryGetGroundPoint(screen, out var point, out _))
+            {
+                HideCurvePreview();
+                return;
+            }
+            point = SnapStreetPoint(point);
+            if ((point - _streetAnchor.Value).LengthSquared < .04f)
+            {
+                HideCurvePreview();
+                return;
+            }
+            if (_streetEnd is RoadPoint previous && (point - previous).LengthSquared < .0001f) return;
+            SetStreetEnd(point);
+            ShowConstructionDirections(_curveIssue == null);
+            RefreshHUD();
+        }
+
+        private void SetStreetEnd(RoadPoint point)
+        {
+            _streetEnd = point;
+            _curvePreviewEnd = StreetCell(point);
+            _curvePreviewPath = CitySimulation.RasterizeSegment(RoadCurve(_roadAnchor.Value, _curvePreviewEnd.Value));
+            RefreshCurvePreview();
+        }
+
+        private void FinishFreeStreet(Vector2 screen)
+        {
+            if (_streetAnchor.HasValue || IsPanMovement(screen)) UpdateFreeStreet(screen);
+            else StartFreeStreet(screen);
+            if (!_streetEnd.HasValue)
+            {
+                CancelGesture();
+                RefreshHUD();
+                return;
+            }
+            StageBuild(PendingBuild.Curve);
+            if (_quickBuild && !_curveRoads) ConfirmBuildReview();
+        }
+
         private bool SetCurvePreviewEnd(Vector2Int end, bool onMap)
         {
             if (_curvePreviewEnd == end && (_curvePreviewPath != null) == onMap) return false;
@@ -130,6 +216,8 @@ namespace XCity
             _strokeCells.Clear();
             _curvePreviewEnd = null;
             _curvePreviewPath = null;
+            _streetEnd = null;
+            if (UsingFreeStreet && _constructionGhostRenderer != null) _constructionGhostRenderer.enabled = false;
             RefreshHUD();
         }
 
@@ -146,7 +234,7 @@ namespace XCity
             _blockedRoadTiles.Clear();
             if (BuildingElevatedHighway) _deckQuote = HighwayDeckQuote.Geometry;
 
-            if (_curvePreviewPath == null || _curvePreviewPath.Count == 0)
+            if (_curvePreviewPath == null || _curvePreviewPath.Count < (UsingFreeStreet ? 2 : 1))
             {
                 Vector2Int end = _curvePreviewEnd.Value;
                 _stroke.Add(end);
@@ -348,7 +436,7 @@ namespace XCity
             StageStroke(cell);
         }
 
-        private void SetRoadAnchor(Vector2Int cell)
+        private void SetRoadAnchor(Vector2Int cell, RoadPoint? streetPoint = null)
         {
             if (_roadAnchorMarker == null)
             {
@@ -359,10 +447,17 @@ namespace XCity
                 _roadAnchorMarker.transform.localScale = new Vector3(CellSize * 0.6f, 0.5f, CellSize * 0.6f);
             }
             _roadAnchor = cell;
+            _streetAnchor = streetPoint;
             _roadBendAmount = 0f;
             _roadAnchorMarker.transform.position = new Vector3((cell.x + 0.5f) * CellSize, PreviewRise(cell) + 0.3f, (cell.y + 0.5f) * CellSize);
             _roadAnchorMarker.transform.rotation = TerrainRotation(WorldTerrain.GetSurface(cell.x, cell.y));
             _roadAnchorMarker.gameObject.SetActive(true);
+            if (streetPoint is RoadPoint point)
+            {
+                _roadAnchorMarker.transform.position = new Vector3(point.X * CellSize,
+                    WorldTerrain.SurfaceY(point.X * CellSize, point.Z * CellSize, CellSize) + .3f, point.Z * CellSize);
+                return;
+            }
             // Alignment guides along the anchor's row and column, so the next tap lands straight.
             for (int axis = 0; axis < 2; axis++)
                 UpdateRoadGuide(cell, axis == 0);
@@ -500,7 +595,7 @@ namespace XCity
                 return;
             }
 
-            bool slider = _pendingBuild == PendingBuild.Curve;
+            bool slider = _pendingBuild == PendingBuild.Curve && (!UsingFreeStreet || _curveRoads);
             bool curved = _curveRoads;
             if (_roadBendRow.gameObject.activeSelf != slider) _roadBendRow.gameObject.SetActive(slider);
             Vector2 anchor = new Vector2(slider ? 1f : .15f, 0f);
@@ -519,6 +614,7 @@ namespace XCity
         private void ClearRoadAnchor()
         {
             _roadAnchor = null;
+            _streetAnchor = null;
             _roadBendAmount = 0f;
             ClearRoadBend();
             if (_roadAnchorMarker != null) _roadAnchorMarker.gameObject.SetActive(false);

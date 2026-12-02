@@ -270,9 +270,11 @@ namespace XCity
                     after = new TerrainPatch(water, water, water, water);
                 }
 
-                for (int u = 0; u < 2; u++)
-                for (int v = 0; v < 2; v++)
-                    Quad(u * .5f, v * .5f, (u + 1) * .5f, (v + 1) * .5f, .045f, tint);
+                int subdivisions = after.IsSlope ? TerrainPatch.GroundSubdivisions : 1;
+                float step = 1f / subdivisions;
+                for (int u = 0; u < subdivisions; u++)
+                for (int v = 0; v < subdivisions; v++)
+                    Quad(u * step, v * step, (u + 1) * step, (v + 1) * step, .045f, tint);
 
                 var line = tint;
                 line.a = 193;

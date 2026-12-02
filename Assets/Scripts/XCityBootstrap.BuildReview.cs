@@ -5,13 +5,15 @@ namespace XCity
 {
     public partial class XCityBootstrap
     {
-        private enum PendingBuild { None, Stroke, Curve, Bridge, Building, Yard, Signal, Ramp, Diamond, Terrain, RoadUpgrade }
+        private enum PendingBuild { None, Stroke, Curve, Bridge, Building, Yard, Signal, Ramp, Diamond, Terrain, RoadUpgrade, RoadsideStation }
 
         private PendingBuild _pendingBuild;
         private Vector2Int _pendingBuildCell;
         private Vector2Int? _pendingRoadEnd;
         private int _placementTurns = -1, _placementFacings, _quotedTurns;
         private int _presentedBuildCost;
+        private RoadPoint _roadsidePointer;
+        private RoadsideStation _quotedStation;
         private GameObject _buildReview;
         private Button _confirmBuild, _adjustBuild, _diamondPrevButton, _diamondNextButton;
         private Text _buildReviewText, _confirmBuildText, _adjustBuildText;
@@ -144,6 +146,12 @@ namespace XCity
                     message = valid ? null : UiText.BuildingLotIssue(lotIssue);
                     ShowPlacementGhost(lot, valid);
                     break;
+                case PendingBuild.RoadsideStation:
+                    var stationIssue = _city.QuoteRoadsideStation(_roadsidePointer, out _quotedStation, out var stationLot, out cost);
+                    valid = stationIssue == LotIssue.None;
+                    message = valid ? null : UiText.BuildingLotIssue(stationIssue);
+                    ShowRoadsideStationGhost(_quotedStation, stationLot, valid);
+                    break;
                 case PendingBuild.Yard:
                     PreviewContainerYard(_pendingBuildCell);
                     cost = _strokeCost;
@@ -245,9 +253,11 @@ namespace XCity
         private void ConfirmBuildReview()
         {
             int price = _presentedBuildCost, facing = _quotedTurns, terrainRevision = _terrainQuoteRevision;
+            var station = _quotedStation;
             if (_buildViewOnly || !RefreshBuildReview()) return;
             var kind = _pendingBuild;
             if (price != _presentedBuildCost || kind == PendingBuild.Building && facing != _quotedTurns ||
+                kind == PendingBuild.RoadsideStation && !station.Equals(_quotedStation) ||
                 kind == PendingBuild.Terrain && terrainRevision != _terrainQuoteRevision)
             {
                 ShowToast(UiText.BuildQuoteChanged, UiTheme.Warning, UiIcon.Info);
@@ -263,6 +273,7 @@ namespace XCity
                 PendingBuild.Bridge => ApplyReviewedBridge(),
                 PendingBuild.Building => _city.TryPlaceManualBuilding(cell.x, cell.y, StrokeType, _activeBuildingModel,
                     _quotedTurns, _activeTool == BuildTool.RailFreightStation, _activeBuildingStyle),
+                PendingBuild.RoadsideStation => _city.TryPlaceRoadsideStation(_roadsidePointer),
                 PendingBuild.Ramp => _rampAnchor is Vector2Int ramp &&
                     _city.TryBuildPresetRamp(ramp.x, ramp.y, _rampOnDeck, _activeTool == BuildTool.EntranceRamp),
                 PendingBuild.Diamond => _diamondAnchor is Vector2Int diamond && _city.TryBuildDiamond(diamond.x, diamond.y),
@@ -285,11 +296,12 @@ namespace XCity
                 return;
             }
             if (!success) return;
+            RoadPoint? nextStreet = kind == PendingBuild.Curve && UsingFreeStreet ? _streetEnd : null;
             _cityDirty = true;
             if (kind is PendingBuild.Bridge or PendingBuild.Ramp or PendingBuild.Diamond) _audio?.PlayBridge();
-            else if (kind is PendingBuild.Building or PendingBuild.RoadUpgrade) _audio?.PlayBuild();
+            else if (kind is PendingBuild.Building or PendingBuild.RoadUpgrade or PendingBuild.RoadsideStation) _audio?.PlayBuild();
             CancelGesture();
-            if (nextAnchor.HasValue) SetRoadAnchor(nextAnchor.Value);
+            if (nextAnchor.HasValue) SetRoadAnchor(nextAnchor.Value, nextStreet);
             else ClearRoadAnchor();
             RefreshHUD();
         }
