@@ -69,31 +69,48 @@ namespace XCity
         private void AddStreetCorner(MeshBuilder mesh, StreetCorner corner, Vector3 center, Color32 asphalt)
         {
             const float half = RoadCatalog.StreetHalfWidth, shoulder = RoadCatalog.StreetShoulder;
+            const float period = 1.10f, dash = .55f, paintHalf = .01f;
             int x = corner.X, z = corner.Z, radius = corner.Radius;
             float left = x - radius, right = x + radius + 1f, bottom = z - radius, top = z + radius + 1f;
             RoadPoint point = corner.Point;
             Color32 paving = _infoView ? GetInfoGroundColor(_city.GetCell(x, z), x, z) : Paving;
+            bool roundedInside = corner.BendRadius > 0f;
             Span<RoadPoint> polygon = stackalloc RoadPoint[4];
             Span<RoadPoint> side = stackalloc RoadPoint[5];
             Span<RoadPoint> clipped = stackalloc RoadPoint[9];
             Arm(corner.First, corner.Split, polygon, side, clipped);
             Arm(corner.Second, corner.Split * -1f, polygon, side, clipped);
 
-            // The bisector separates the inside edges. Fill only the open sector on the outside.
+            // At square joins the paving keeps the same width along each of the two arcs.
+            // At acute joins the existing bisector still separates the inside edges.
             RoadPoint previous = corner.FirstOutside;
             const int steps = 16;
             for (int i = 1; i <= steps; i++)
             {
-                float t = i / (float)steps;
-                RoadPoint next = (corner.FirstOutside * (1f - t) + corner.SecondOutside * t).Unit;
-                polygon[0] = point;
-                polygon[1] = point + previous * half;
-                polygon[2] = point + next * half;
-                AddGroundRibbon(mesh, polygon.Slice(0, 3), x, z, center, RoadY, asphalt);
-                polygon[0] = point + previous * shoulder;
-                polygon[3] = point + next * shoulder;
-                AddGroundRibbon(mesh, polygon, x, z, center, CurbY, paving);
+                float from = (i - 1) / (float)steps, to = i / (float)steps;
+                RoadPoint next = corner.BendOutsideAt(to);
+                AddBendBand(polygon, previous, next, half, roundedInside ? -half : 0f, RoadY, asphalt);
+                AddBendBand(polygon, previous, next, shoulder, half, CurbY, paving);
+                if (roundedInside)
+                {
+                    AddBendBand(polygon, previous, next, -half, -shoulder, CurbY, paving);
+                    from = Math.Max(from, 1f / 6f);
+                    to = Math.Min(to, 5f / 6f);
+                    if (!_infoView && from < to)
+                        AddBendBand(polygon, corner.BendOutsideAt(from), corner.BendOutsideAt(to),
+                            paintHalf, -paintHalf, PaintY, LanePaint);
+                }
                 previous = next;
+            }
+
+            void AddBendBand(Span<RoadPoint> band, RoadPoint from, RoadPoint to, float outside, float inside,
+                float lift, Color32 color)
+            {
+                band[0] = corner.BendPoint(inside, from);
+                band[1] = corner.BendPoint(outside, from);
+                band[2] = corner.BendPoint(outside, to);
+                band[3] = corner.BendPoint(inside, to);
+                AddGroundRibbon(mesh, !roundedInside && inside == 0f ? band.Slice(0, 3) : band, x, z, center, lift, color);
             }
 
             void Arm((RoadArc Arc, RoadPoint Direction, bool StartsHere) arm, RoadPoint inward,
@@ -106,28 +123,35 @@ namespace XCity
                 Strip(0f, reach, half, shoulder, CurbY, paving, band, selected, tile, inward, arm.Direction, across);
                 if (_infoView) return;
 
-                const float period = 1.10f, dash = .55f;
-                float start = arm.StartsHere ? 0f : arm.Arc.Length - reach;
-                float finish = arm.StartsHere ? reach : arm.Arc.Length;
+                float paintStart = Math.Max(.2f, corner.BendStart(0f));
+                float start = arm.StartsHere ? paintStart : arm.Arc.Length - reach;
+                float finish = arm.StartsHere ? reach : arm.Arc.Length - paintStart;
                 for (float d = MathF.Floor(start / period) * period; d < finish; d += period)
                 {
                     float from = Math.Max(start, d), to = Math.Min(finish, d + dash);
                     if (to <= from) continue;
+                    // A dash clipped at the bend can leave an isolated speck just before the curved marking.
+                    bool touchesBend = arm.StartsHere ? from == start : to == finish;
+                    if (roundedInside && touchesBend && to - from < .1f) continue;
                     float a = arm.StartsHere ? from : arm.Arc.Length - to;
                     float b = arm.StartsHere ? to : arm.Arc.Length - from;
-                    if (b > .2f) Strip(Math.Max(.2f, a), b, -.01f, .01f, PaintY, LanePaint,
-                        band, selected, tile, inward, arm.Direction, across);
+                    Strip(a, b, -paintHalf, paintHalf, PaintY, LanePaint, band, selected, tile,
+                        inward, arm.Direction, across);
                 }
             }
 
             void Strip(float from, float to, float a, float b, float lift, Color32 color, Span<RoadPoint> band,
                 Span<RoadPoint> selected, Span<RoadPoint> tile, RoadPoint inward, RoadPoint along, RoadPoint across)
             {
-                RoadPoint start = point + along * from, end = point + along * to;
-                band[0] = start + across * a;
+                float outsideSign = MathF.Sign(RoadPoint.Dot(inward, across));
+                float startA = Math.Max(from, corner.BendStart(a * outsideSign));
+                float startB = Math.Max(from, corner.BendStart(b * outsideSign));
+                if (to <= Math.Max(startA, startB)) return;
+                RoadPoint end = point + along * to;
+                band[0] = point + along * startA + across * a;
                 band[1] = end + across * a;
                 band[2] = end + across * b;
-                band[3] = start + across * b;
+                band[3] = point + along * startB + across * b;
                 int n = RoadRibbonClip.HalfPlane(band, selected, point, inward);
                 if (n < 3) return;
                 n = RoadRibbonClip.Rectangle(selected.Slice(0, n), tile, left, bottom, right, top);
@@ -573,8 +597,8 @@ namespace XCity
                 {
                     RoadPoint ab = points[i - 1] - points[0], ac = points[i] - points[0];
                     if (Math.Abs(ab.X * ac.Z - ab.Z * ac.X) < 1e-7f) continue;
-                    mesh.AddTriangle(a, LocalRibbonPoint(points[i - 1], x, z, center, lift),
-                        LocalRibbonPoint(points[i], x, z, center, lift), Vector3.up, color);
+                    AddTriangle(a, LocalRibbonPoint(points[i - 1], x, z, center, lift),
+                        LocalRibbonPoint(points[i], x, z, center, lift), points[0], points[i - 1], points[i]);
                 }
                 return;
             }
@@ -591,7 +615,18 @@ namespace XCity
             }
 
             void Emit(RoadPoint a, RoadPoint b, RoadPoint c, float ay, float by, float cy) =>
-                mesh.AddTriangle(Position(a, ay), Position(b, by), Position(c, cy), Vector3.up, color);
+                AddTriangle(Position(a, ay), Position(b, by), Position(c, cy), a, b, c);
+
+            // Keep the height of each ground face, with continuous lighting across its edges.
+            void AddTriangle(Vector3 a, Vector3 b, Vector3 c, RoadPoint pa, RoadPoint pb, RoadPoint pc) =>
+                mesh.AddTriangleColors(a, b, c, color, color, color, Vector3.up,
+                    normals: (Normal(pa), Normal(pb), Normal(pc)));
+
+            Vector3 Normal(RoadPoint p)
+            {
+                int ix = Mathf.FloorToInt(p.X), iz = Mathf.FloorToInt(p.Z);
+                return NaturalGroundNormal(ix, iz, p.X - ix, p.Z - iz);
+            }
 
             Vector3 Position(RoadPoint p, float height) => new Vector3((p.X - x - .5f) * _cellSize,
                 height - center.y + lift, (p.Z - z - .5f) * _cellSize);
