@@ -12,6 +12,8 @@ namespace XCity
         private string _previewOutput;
         private static bool DemoCityPreview => Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityDemoCityPreview") >= 0;
         private static bool OpeningPreview => Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityOpeningPreview") >= 0;
+        private static bool TerrainLandscapePreview =>
+            Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityTerrainLandscapePreview") >= 0;
         private static bool StarterHighwayPreview => Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityStarterPreview") >= 0;
 
         private static string GetPreviewOutputArg()
@@ -152,6 +154,11 @@ namespace XCity
                 _simSpeed = 0f;
                 yield return null;
                 CaptureStarterHighwayPreview();
+                yield break;
+            }
+            if (TerrainLandscapePreview)
+            {
+                yield return CaptureTerrainLandscape();
                 yield break;
             }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityTerrainPreview") >= 0)

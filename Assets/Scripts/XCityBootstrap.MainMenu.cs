@@ -68,6 +68,11 @@ namespace XCity
             // The screenshot city funds every fixture and several simulation ticks.
             if (_previewOutput != null)
             {
+                if (TerrainLandscapePreview)
+                {
+                    WorldTerrain.Use(new MapSpec(MapStyle.Continent, 1));
+                    return new CitySimulation { Sandbox = true };
+                }
                 if (DemoCityPreview)
                 {
                     if (TryReadSampleCity(out var sample)) return sample;

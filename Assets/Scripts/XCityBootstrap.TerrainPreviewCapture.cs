@@ -7,6 +7,41 @@ namespace XCity
 {
     public partial class XCityBootstrap
     {
+        private IEnumerator CaptureTerrainLandscape()
+        {
+            Application.runInBackground = true;
+            _simSpeed = 0f;
+            _weatherPreview = WeatherKind.Sunny;
+            _dayNight.SetMode(LightingMode.Day);
+            SyncWeatherAndClock();
+            _safeAreaRoot.GetComponentInParent<Canvas>().enabled = false;
+            _graphicsLevel = 1;
+            ApplyDisplaySettings();
+
+            const int x = 394, z = 247;
+            _camTarget = new Vector3(x * CellSize, WorldTerrain.CornerY(x, z), z * CellSize);
+            var views = new (string Name, float Pitch, float Yaw, float Distance)[]
+            {
+                ("slope-low.png", 19f, 52f, 46f),
+                ("slope-overview.png", 54f, 52f, 55f)
+            };
+            foreach (var view in views)
+            {
+                _camPitch = view.Pitch;
+                _camYaw = view.Yaw;
+                _camDistance = view.Distance;
+                UpdateCameraTransform();
+                RefreshSceneDetail(int.MaxValue);
+                _cityRenderer.RebuildDirtyChunks(int.MaxValue);
+                _buildingRenderer.RebuildDirtyChunks(int.MaxValue);
+                for (int i = 0; i < 30; i++) yield return null;
+                yield return new WaitForEndOfFrame();
+                WriteUiKitPreviewFrame(view.Name);
+            }
+            Debug.Log("XCITY_TERRAIN_LANDSCAPE Continent seed=1 views=2");
+            Application.Quit();
+        }
+
         private IEnumerator CaptureTerrainPreview()
         {
             Application.runInBackground = true;
