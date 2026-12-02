@@ -77,7 +77,7 @@ namespace XCity.Tests
                     if (breakEven == 0 && city.LastNetIncome > 0) breakEven = tick;
                 }
                 _output.WriteLine($"Starter {style}/{mapSeed}: opening {opening}; low {low}; peak {peak}; break-even tick {breakEven}; net {city.LastNetIncome}; cash {city.Money}.");
-                Assert.Equal((80, 360), (city.WaterNetworkTotals().CleanCapacity, city.WaterNetworkTotals().SewageCapacity));
+                Assert.Equal((240, 1080), (city.WaterNetworkTotals().CleanCapacity, city.WaterNetworkTotals().SewageCapacity));
                 Assert.True(city.HasWater(x + 1, z + 6) && !city.HasDirtyWater(x + 1, z + 6));
                 Assert.True(city.HasSewage(x + 1, z + 6));
                 Assert.InRange(breakEven, 1, 120);

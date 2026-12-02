@@ -215,7 +215,7 @@ namespace XCity.Tests
         [Fact]
         public void PriorityTierProtectsWaterPumpsDuringPowerShortage()
         {
-            var (x, z) = EconomyTests.FindShore(24, 0);
+            var (x, z) = EconomyTests.FindShore(24, 22);
             var city = new CitySimulation();
             Assert.True(city.TryApplyBuild(Enumerable.Range(z, 24).Select(dz => (x, dz)), CellType.Road));
             Assert.True(city.TrySetCell(x - 1, z, CellType.PowerPlant, BuildingModel.DieselPlant));

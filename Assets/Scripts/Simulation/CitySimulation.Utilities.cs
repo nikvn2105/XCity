@@ -131,23 +131,23 @@ namespace XCity
             {
                 if (cell.Level == 0) return 20;
                 int residents = Math.Max(6, BuildingCatalog.Residents(cell));
-                int baseKw = residents;
+                int baseKw = (residents * 65 + 50) / 100;
                 if (CitySimulation.ZoneLotDensity(cell) == Density.High) baseKw = baseKw * 85 / 100;
-                return Math.Max(8, (baseKw * hourly + 50) / 100);
+                return Math.Max(6, (baseKw * hourly + 50) / 100);
             }
             if (cell.Type == CellType.Commercial)
             {
                 if (cell.Level == 0) return 20;
                 int jobs = Math.Max(4, ServiceCatalog.Jobs(cell));
-                int baseKw = jobs * 2 + lotTiles * 6;
-                return Math.Max(10, (baseKw * hourly + 50) / 100);
+                int baseKw = jobs + lotTiles * 5;
+                return Math.Max(8, (baseKw * hourly + 50) / 100);
             }
             if (cell.Type == CellType.Industrial)
             {
                 if (cell.Level == 0) return 20;
                 int jobs = Math.Max(6, ServiceCatalog.Jobs(cell));
-                int baseKw = (jobs * 7 + 1) / 2 + lotTiles * 12;
-                return Math.Max(14, (baseKw * hourly + 50) / 100);
+                int baseKw = jobs * 2 + lotTiles * 8;
+                return Math.Max(12, (baseKw * hourly + 50) / 100);
             }
             if (CitySimulation.IsFarm(cell.Model)) return 20;
             if (cell.Model == BuildingModel.RiceMill) return 55;
