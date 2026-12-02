@@ -79,8 +79,12 @@ namespace XCity
         }
 
 #if XCITY_CAPTURE_PREVIEW
-        internal Vector3 PreviewTruckUnloadingPhase(int station, RailContainerHolder holder) =>
-            _cargoTrucks.PreviewUnloadingPhase(station, holder);
+        internal Vector3 PreviewTruckUnloadingPhase(int station, RailContainerHolder holder)
+        {
+            Vector3 focus = _cargoTrucks.PreviewUnloadingPhase(station, holder);
+            _forklifts.Flush();
+            return focus;
+        }
 #endif
 
         internal bool TryPreviewForklift(int station, bool loading, out Vector3 position) =>

@@ -25,6 +25,7 @@ namespace XCity
                 throw new InvalidOperationException("The rail container was not delivered exactly once.");
 
             var port = BuildPortFreightPreviewOrder().Origin;
+            _city.SeedPortTruckPreviewStock(port);
             var stock = _city.PortYardInventory(port);
             Frame("port-truck-loaded", _vehicles.PreviewPortTruckUnloadingPhase(port, RailContainerHolder.Truck), 23f, 40f);
             Frame("port-truck-forklift", _vehicles.PreviewPortTruckUnloadingPhase(port, RailContainerHolder.Forklift), 23f, 40f);

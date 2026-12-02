@@ -285,6 +285,14 @@ namespace XCity
                 NotifyPortYards(port);
         }
 
+#if XCITY_CAPTURE_PREVIEW
+        internal void SeedPortTruckPreviewStock(int port)
+        {
+            if (!HasPortYards(port)) throw new InvalidOperationException("Preview port has no yard.");
+            SetPortStock(new PortYardStock { port = port, exports = 1 });
+        }
+#endif
+
         internal bool TryPortTruckDrop(int port, int road, out RailYardSlot slot)
         {
             slot = default;
