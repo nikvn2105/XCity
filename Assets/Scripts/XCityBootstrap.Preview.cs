@@ -1061,7 +1061,7 @@ namespace XCity
             try
             {
                 SetFollowTarget(FollowKind.Vehicle, nearestIndex);
-                _driverViewButton.onClick.Invoke();
+                _followButton.onClick.Invoke();
                 if (!_driverView || !_vehicles.TryGetDriverPose(id, out _, out var eye, out var heading, out var installedKind) ||
                     _driverCabin == null || !_driverCabin.gameObject.activeSelf || installedKind != kind ||
                     _driverCabinMaterial == null || !_driverCabinMaterial.shader.isSupported ||
@@ -1079,10 +1079,10 @@ namespace XCity
                 _vehicles.Update(0f);
                 _cam.Render();
 
-                _driverViewButton.onClick.Invoke();
-                if (_driverView || _driverCabin.gameObject.activeSelf || _followIndex != id ||
+                _followButton.onClick.Invoke();
+                if (_driverView || _driverCabin.gameObject.activeSelf || _followKind != FollowKind.None || _followIndex != -1 ||
                     (_cam.transform.position - eye).sqrMagnitude < 1f)
-                    throw new InvalidOperationException("Driver view exit did not hide the cabin and restore orbit follow.");
+                    throw new InvalidOperationException("Driver view exit did not hide the cabin and restore the free camera.");
                 _vehicles.Update(0f);
                 Debug.Log($"XCITY_DRIVER_CABIN kind={kind} yaw={yaw} vertices={_driverCabinFilter.sharedMesh.vertexCount}");
                 if (kind == DriverCabinKind.CityBus && yaw == 0f)

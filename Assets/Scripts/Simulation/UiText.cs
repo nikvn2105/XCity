@@ -92,15 +92,16 @@ namespace XCity
             "Trung tâm logistics", "Nhà máy mái dốc", "Xưởng bồn hóa chất", "Xưởng silo",
             "Xưởng đúc", "Xưởng công nghệ sạch", "Xưởng gỗ", "Kho lạnh", "Bãi container", "Nhà máy in"
         };
-        internal const string DriverView = "Góc nhìn tài xế";
-        internal const string DriverViewExit = "Về góc ngoài";
         internal const string CameraSlowMotion = "SloMo";
         internal const string CameraSlowMotionOn = "SloMo · Bật";
         internal const string CameraLookSensitivity = "Xoay camera";
         internal const string CameraPanSensitivity = "Kéo bản đồ";
         internal const string CameraHeightSensitivity = "Độ cao camera";
         internal static string CameraSensitivityValue(string caption, int value) => $"{caption} · {value}%";
-        internal static string DriverViewStatus(string vehicle) => $"Góc nhìn tài xế · {vehicle} · Kéo để thoát";
+        internal static string FollowViewStatus(string vehicle, bool roadVehicle) => roadVehicle
+            ? $"Theo dõi {vehicle} · Bấm mắt để vào cabin"
+            : $"Theo dõi {vehicle} · Kéo để thoát";
+        internal static string DriverViewStatus(string vehicle) => $"Góc nhìn tài xế · {vehicle} · Bấm × để thoát";
         public const string AudioSettings = "Âm lượng";
         public const string AudioMaster = "Tổng";
         public const string AudioEffects = "Hiệu ứng";

@@ -8,10 +8,10 @@ namespace XCity.Tests
         [InlineData(125)]
         [InlineData(175)]
         [InlineData(225)]
-        public void NormalCameraHoldsTurnTwiceAsFast(int sensitivity)
+        public void NormalCameraTurnsAtDoubleThePreviousSpeed(int sensitivity)
         {
-            Assert.Equal(2f * sensitivity / 100f, CameraLookSpeed.HoldScale(sensitivity, false, false));
-            Assert.Equal(2f * sensitivity / CameraLookSpeed.DefaultSensitivity,
+            Assert.Equal(4f * sensitivity / 100f, CameraLookSpeed.HoldScale(sensitivity, false, false));
+            Assert.Equal(4f * sensitivity / CameraLookSpeed.DefaultSensitivity,
                 CameraLookSpeed.StepScale(sensitivity, false, false));
         }
 
@@ -29,10 +29,10 @@ namespace XCity.Tests
         [Theory]
         [InlineData(125)]
         [InlineData(225)]
-        public void DriverViewKeepsItsSensitivityAndEdgeTap(int sensitivity)
+        public void DriverViewTurnsAtDoubleThePreviousSpeed(int sensitivity)
         {
-            Assert.Equal(sensitivity / 100f, CameraLookSpeed.HoldScale(sensitivity, false, true));
-            Assert.Equal(1f, CameraLookSpeed.StepScale(sensitivity, false, true));
+            Assert.Equal(2f * sensitivity / 100f, CameraLookSpeed.HoldScale(sensitivity, false, true));
+            Assert.Equal(2f, CameraLookSpeed.StepScale(sensitivity, false, true));
         }
     }
 }

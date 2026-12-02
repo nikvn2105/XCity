@@ -34,8 +34,6 @@ namespace XCity
         private int _followIndex = -1;
         private int _followCursor;
         private string _followLabel;
-        private Button _driverViewButton;
-        private Text _driverViewButtonLabel;
         private bool _driverView;
         private bool FollowingRoadVehicle => _followKind is FollowKind.Vehicle or FollowKind.Freight;
         private float _driverLookYaw;
@@ -72,7 +70,7 @@ namespace XCity
             _lightButton.onClick.AddListener(CycleLightingMode);
 
             _followButton = CreateIconButton(buttons, UiIcon.Eye, "Btn_Follow", UiTheme.BodySize);
-            _followButton.onClick.AddListener(CycleFollowTarget);
+            _followButton.onClick.AddListener(CycleFollowView);
 
             _audioButton = CreateIconButton(buttons, UiIcon.VolumeOn, "Btn_Audio", UiTheme.BodySize);
             _audioButton.image.color = Color.clear;
@@ -86,39 +84,22 @@ namespace XCity
             RefreshRciBars();
         }
 
-        private void SetupDriverViewButton()
+        private bool TryEnterDriverView()
         {
-            _driverViewButton = CreateCompactButton(_safeAreaRoot, UiTheme.Font, UiText.DriverView, "Btn_DriverView");
-            var rect = (RectTransform)_driverViewButton.transform;
-            rect.anchorMin = rect.anchorMax = new Vector2(1f, 0f);
-            float bottom = BuildBarTop + 16f + CameraJoystickSize + 12f;
-            rect.offsetMin = new Vector2(-16f - 136f, bottom);
-            rect.offsetMax = new Vector2(-16f, bottom + UiTheme.MinTouch);
-            _driverViewButtonLabel = _driverViewButton.GetComponentInChildren<Text>();
-            _driverViewButton.onClick.AddListener(ToggleDriverView);
-            _driverViewButton.gameObject.SetActive(false);
-        }
-
-        private void ToggleDriverView()
-        {
-            if (_driverView) ExitDriverView();
-            else
-            {
-                if (!FollowingRoadVehicle ||
-                    !TryGetFollowedDriverPose(out var roadPosition, out var eye, out var heading,
-                        out var driverCabin)) return;
-                CancelGesture();
-                StopCameraInertia();
-                _driverView = true;
-                SetCameraPitchControlsVisible(false);
-                _driverLookYaw = 0f;
-                _driverHeading = heading;
-                _vehicles.SetDriverViewVehicle(_followIndex);
-                ShowDriverCabin(driverCabin);
-                ApplyDriverCamera(roadPosition, eye);
-            }
+            if (!TryGetFollowedDriverPose(out var roadPosition, out var eye, out var heading, out var driverCabin))
+                return false;
+            CancelGesture();
+            StopCameraInertia();
+            _driverView = true;
+            SetCameraPitchControlsVisible(false);
+            _driverLookYaw = 0f;
+            _driverHeading = heading;
+            _vehicles.SetDriverViewVehicle(_followIndex);
+            ShowDriverCabin(driverCabin);
+            ApplyDriverCamera(roadPosition, eye);
             RefreshUXButtons();
             RefreshHUD();
+            return true;
         }
 
         private bool TryGetFollowedDriverPose(out Vector3 roadPosition, out Vector3 eye, out Quaternion heading,
@@ -210,16 +191,10 @@ namespace XCity
 
             if (_followButton != null)
             {
-                _followButton.image.color = _followKind != FollowKind.None
-                    ? UiTheme.HudAccent
-                    : Color.clear;
-            }
-
-            if (_driverViewButton != null)
-            {
-                _driverViewButton.gameObject.SetActive(FollowingRoadVehicle);
-                _driverViewButtonLabel.text = _driverView ? UiText.DriverViewExit : UiText.DriverView;
-                _driverViewButton.image.color = _driverView ? UiTheme.Active : UiTheme.Button;
+                bool canEnterDriverView = FollowingRoadVehicle && !_driverView;
+                _followButton.GetComponentInChildren<Text>().text = _followKind == FollowKind.None || canEnterDriverView
+                    ? UiIcon.Eye : UiIcon.Close;
+                _followButton.image.color = _followKind == FollowKind.None ? Color.clear : UiTheme.HudAccent;
             }
 
             if (_cameraHeightStick != null)
@@ -282,35 +257,30 @@ namespace XCity
             return true;
         }
 
-        private void CycleFollowTarget()
+        private void CycleFollowView()
         {
-            int helis = _helicopters != null ? _helicopters.ActiveCount : 0;
-            int ships = _watercraft != null ? _watercraft.ActiveCount : 0;
-            int vehs = _vehicles != null ? _vehicles.ActiveCount : 0;
-            int freight = _vehicles != null ? _vehicles.FreightTruckCount : 0;
-            int total = helis + ships + vehs + freight;
-            if (total == 0)
+            if (_followKind == FollowKind.None) BeginNextFollow();
+            else if (_driverView || !FollowingRoadVehicle || !TryEnterDriverView()) ClearFollow();
+        }
+
+        private void BeginNextFollow()
+        {
+            int vehicles = _vehicles?.ActiveCount ?? 0;
+            int freight = _vehicles?.FreightTruckCount ?? 0;
+            if (vehicles + freight > 0)
             {
-                ClearFollow();
+                int nextRoad = _followCursor++ % (vehicles + freight);
+                if (nextRoad < vehicles) SetFollowTarget(FollowKind.Vehicle, nextRoad);
+                else SetFollowTarget(FollowKind.Freight, _vehicles.FreightTruckIdAt(nextRoad - vehicles));
                 return;
             }
 
-            if (_followKind != FollowKind.None && (_followCursor % Mathf.Min(6, total) == Mathf.Min(6, total) - 1))
-            {
-                ClearFollow();
-                _followCursor++;
-                return;
-            }
-
-            int pick = (_followCursor++) % total;
-            if (pick < helis)
-                SetFollowTarget(FollowKind.Helicopter, pick);
-            else if (pick < helis + ships)
-                SetFollowTarget(FollowKind.Vessel, pick - helis);
-            else if (pick < helis + ships + vehs)
-                SetFollowTarget(FollowKind.Vehicle, pick - helis - ships);
-            else
-                SetFollowTarget(FollowKind.Freight, _vehicles.FreightTruckIdAt(pick - helis - ships - vehs));
+            int helicopters = _helicopters?.ActiveCount ?? 0;
+            int vessels = _watercraft?.ActiveCount ?? 0;
+            if (helicopters + vessels == 0) return;
+            int nextOther = _followCursor++ % (helicopters + vessels);
+            if (nextOther < helicopters) SetFollowTarget(FollowKind.Helicopter, nextOther);
+            else SetFollowTarget(FollowKind.Vessel, nextOther - helicopters);
         }
 
         private void SetFollowTarget(FollowKind kind, int index)
@@ -429,7 +399,7 @@ namespace XCity
         {
             if (_driverView) return UiText.DriverViewStatus(_followLabel);
             if (_followKind != FollowKind.None && !string.IsNullOrEmpty(_followLabel))
-                return $"Theo dõi: {_followLabel} · Kéo để thoát";
+                return UiText.FollowViewStatus(_followLabel, FollowingRoadVehicle);
             if (_emergencies != null && !string.IsNullOrEmpty(_emergencies.StatusBanner))
                 return _emergencies.StatusBanner;
             return null;
