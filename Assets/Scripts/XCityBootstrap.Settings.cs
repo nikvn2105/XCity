@@ -37,8 +37,6 @@ namespace XCity
         private int _cameraSensitivity = DefaultCameraSensitivity;
         private int _cameraPanSensitivity = DefaultCameraPan;
         private int _cameraHeightSensitivity = DefaultCameraHeight;
-        private const string QuickBuildKey = "xcity.quickBuild";
-        private bool _quickBuild;
         private bool _cameraSettingsDirty, _audioSettingsDirty;
         private float CameraPanScale => _cameraPanSensitivity / 100f;
         private GameObject _settingsPanel;
@@ -65,7 +63,6 @@ namespace XCity
             if (_previewOutput == null)
             {
                 _graphicsLevel = Mathf.Clamp(PlayerPrefs.GetInt(GraphicsKey, DefaultGraphics), 0, GraphicsLabels.Length - 1);
-                _quickBuild = PlayerPrefs.GetInt(QuickBuildKey, 0) != 0;
                 _nightParkingSetting = PlayerPrefs.GetInt(NightParkingKey, 1) != 0;
                 int saved = PlayerPrefs.GetInt(FrameRateKey, DefaultFrameRate);
                 _frameRate = Array.IndexOf(FrameRates, saved) >= 0 ? saved : DefaultFrameRate;
@@ -219,19 +216,6 @@ namespace XCity
             BuildAudioSettings(_settingsPages[2]);
 
             var gameplay = _settingsPages[3];
-            var quickRow = AddSettingsRow(gameplay, "QuickBuild");
-            Text quickLabel = null;
-            Button quick = null;
-            quick = CreateUiSecondaryButton(quickRow, _quickBuild ? UiText.QuickBuildOn : UiText.QuickBuildOff, () =>
-            {
-                _quickBuild = !_quickBuild;
-                quickLabel.text = _quickBuild ? UiText.QuickBuildOn : UiText.QuickBuildOff;
-                StyleUiButton(quick, _quickBuild ? UiTheme.Selected : UiTheme.Button);
-                PlayerPrefs.SetInt(QuickBuildKey, _quickBuild ? 1 : 0);
-                PlayerPrefs.Save();
-            });
-            quickLabel = quick.GetComponentInChildren<Text>();
-            StyleUiButton(quick, _quickBuild ? UiTheme.Selected : UiTheme.Button);
             BuildCrashLogRow(AddSettingsRow(gameplay, "CrashLogActions"));
 
             var actions = AddSettingsRow(_settingsPanel.transform, "Actions");

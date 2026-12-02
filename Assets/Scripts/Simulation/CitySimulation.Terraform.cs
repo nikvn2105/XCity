@@ -320,9 +320,10 @@ namespace XCity
             _bridgeProfiles.Clear();
             var dirty = new HashSet<int>();
             var spans = new HashSet<int>();
+            // The rounded surface also reads the corner one step across each edge.
             foreach (var (x, z, _) in edits)
-            for (int nx = Math.Max(0, x - 1); nx <= Math.Min(GridSize - 1, x + 2); nx++)
-            for (int nz = Math.Max(0, z - 1); nz <= Math.Min(GridSize - 1, z + 2); nz++)
+            for (int nx = Math.Max(0, x - 2); nx <= Math.Min(GridSize - 1, x + 3); nx++)
+            for (int nz = Math.Max(0, z - 2); nz <= Math.Min(GridSize - 1, z + 3); nz++)
             {
                 if (!dirty.Add(CellIndex(nx, nz)) || !WorldTerrain.IsLand(nx, nz) || _cells[nx, nz].Type != CellType.Road)
                     continue;

@@ -108,10 +108,9 @@ namespace XCity
                             throw new InvalidOperationException("A volume slider did not load its saved value.");
                     break;
                 case 3:
-                    if (page.Find("QuickBuild").GetComponentInChildren<Text>().text !=
-                        (_quickBuild ? UiText.QuickBuildOn : UiText.QuickBuildOff) ||
+                    if (page.Find("QuickBuild") != null ||
                         !_crashLogCopy.gameObject.activeInHierarchy || !_crashLogClear.gameObject.activeInHierarchy)
-                        throw new InvalidOperationException("Quick build or the crash log is missing.");
+                        throw new InvalidOperationException("The gameplay tab should only contain the crash log controls.");
                     break;
             }
         }

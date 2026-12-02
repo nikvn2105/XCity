@@ -58,14 +58,34 @@ namespace XCity
 
     internal readonly struct TerrainPatch
     {
+        internal const int GroundSubdivisions = 4;
         private readonly float _sw, _se, _nw, _ne;
+        private readonly float _swX, _seX, _nwX, _neX;
+        private readonly float _swZ, _seZ, _nwZ, _neZ;
+        private readonly bool _rounded;
 
         public TerrainPatch(float sw, float se, float nw, float ne)
+            : this()
         {
             _sw = sw;
             _se = se;
             _nw = nw;
             _ne = ne;
+        }
+
+        internal TerrainPatch(TerrainPatch corners, (float X, float Z) sw, (float X, float Z) se,
+            (float X, float Z) nw, (float X, float Z) ne)
+            : this(corners._sw, corners._se, corners._nw, corners._ne)
+        {
+            _swX = sw.X - (_se - _sw);
+            _seX = se.X - (_se - _sw);
+            _nwX = nw.X - (_ne - _nw);
+            _neX = ne.X - (_ne - _nw);
+            _swZ = sw.Z - (_nw - _sw);
+            _nwZ = nw.Z - (_nw - _sw);
+            _seZ = se.Z - (_ne - _se);
+            _neZ = ne.Z - (_ne - _se);
+            _rounded = true;
         }
 
         internal float MaxY => Math.Max(Math.Max(_sw, _se), Math.Max(_nw, _ne));
@@ -74,9 +94,34 @@ namespace XCity
 
         public bool IsSlope => _sw != _se || _sw != _nw || _sw != _ne;
 
-        public float Sample(float u, float v) => Lerp(Lerp(_sw, _se, u), Lerp(_nw, _ne, u), v);
+        public float Sample(float u, float v)
+        {
+            float height = Lerp(Lerp(_sw, _se, u), Lerp(_nw, _ne, u), v);
+            if (!_rounded || u <= 0f || u >= 1f || v <= 0f || v >= 1f) return height;
+
+            // Fade the Hermite corrections toward the perpendicular edges. The perimeter
+            // stays linear so ground, paving and banks can meet with different tessellation.
+            float alongX = Correction(u, Lerp(_swX, _nwX, v), Lerp(_seX, _neX, v));
+            float alongZ = Correction(v, Lerp(_swZ, _seZ, u), Lerp(_nwZ, _neZ, u));
+            float uFade = 4f * u * (1f - u), vFade = 4f * v * (1f - v);
+            return Math.Clamp(height + alongX * vFade * vFade + alongZ * uFade * uFade, MinY, MaxY);
+        }
+
+        internal (float X, float Z) SlopeAt(float u, float v)
+        {
+            if (!_rounded) return (DeltaX(v), DeltaZ(u));
+            const float step = 1f / 128f;
+            float west = Math.Max(0f, u - step), east = Math.Min(1f, u + step);
+            float south = Math.Max(0f, v - step), north = Math.Min(1f, v + step);
+            return ((Sample(east, v) - Sample(west, v)) / (east - west),
+                (Sample(u, north) - Sample(u, south)) / (north - south));
+        }
+
         public float DeltaX(float v) => Lerp(_se - _sw, _ne - _nw, v);
         public float DeltaZ(float u) => Lerp(_nw - _sw, _ne - _se, u);
+
+        private static float Correction(float t, float start, float end) =>
+            t * (1f - t) * ((1f - t) * start - t * end);
 
         private static float Lerp(float a, float b, float t) => a + (b - a) * t;
     }
@@ -153,12 +198,8 @@ namespace XCity
                 _corners[cx * (Size + 1) + cz] = MapGenerator.SurfaceCorner(_tiers, _water, cx, cz);
         }
 
-        internal static TerrainPatch SurfaceAfterEdit(int x, int z, int changedIndex, byte tier, IReadOnlyDictionary<int, byte> planned)
-        {
-            return new TerrainPatch(Corner(x, z), Corner(x + 1, z), Corner(x, z + 1), Corner(x + 1, z + 1));
-
-            float Corner(int cx, int cz) => MapGenerator.SurfaceCorner(_tiers, _water, cx, cz, changedIndex, tier, planned);
-        }
+        internal static TerrainPatch SurfaceAfterEdit(int x, int z, int changedIndex, byte tier, IReadOnlyDictionary<int, byte> planned) =>
+            LandSurface(x, z, preview: true, changedIndex, tier, planned);
 
         public static bool IsLand(int x, int z) =>
             x >= 0 && z >= 0 && x < Size && z < Size && _height[x * Size + z] >= 0f;
@@ -181,8 +222,34 @@ namespace XCity
                 float level = Tier(x, z) * TerraceStep;
                 return new TerrainPatch(level, level, level, level);
             }
-            int index = x * (Size + 1) + z;
-            return new TerrainPatch(_corners[index], _corners[index + Size + 1], _corners[index + 1], _corners[index + Size + 2]);
+            return LandSurface(x, z);
+        }
+
+        private static TerrainPatch LandSurface(int x, int z, bool preview = false, int changedIndex = -1,
+            byte tier = 0, IReadOnlyDictionary<int, byte> planned = null)
+        {
+            float sw = Corner(x, z), se = Corner(x + 1, z), nw = Corner(x, z + 1), ne = Corner(x + 1, z + 1);
+            var patch = new TerrainPatch(sw, se, nw, ne);
+            if (!patch.IsSlope) return patch;
+
+            return new TerrainPatch(patch,
+                (Tangent(sw - Corner(x - 1, z), se - sw), Tangent(sw - Corner(x, z - 1), nw - sw)),
+                (Tangent(se - sw, Corner(x + 2, z) - se), Tangent(se - Corner(x + 1, z - 1), ne - se)),
+                (Tangent(nw - Corner(x - 1, z + 1), ne - nw), Tangent(nw - sw, Corner(x, z + 2) - nw)),
+                (Tangent(ne - nw, Corner(x + 2, z + 1) - ne), Tangent(ne - se, Corner(x + 1, z + 2) - ne)));
+
+            float Corner(int cx, int cz)
+            {
+                cx = Math.Clamp(cx, 0, Size);
+                cz = Math.Clamp(cz, 0, Size);
+                return preview ? MapGenerator.SurfaceCorner(_tiers, _water, cx, cz, changedIndex, tier, planned)
+                    : _corners[cx * (Size + 1) + cz];
+            }
+
+            // A flat run or reversal has zero tangent. Otherwise limit the shared tangent
+            // to the smaller rise so the rounded profile does not overshoot either corner.
+            static float Tangent(float before, float after) => before > 0f && after > 0f ? Math.Min(before, after) :
+                before < 0f && after < 0f ? Math.Max(before, after) : 0f;
         }
 
         public static float SurfaceY(int x, int z) => GetSurface(x, z).Sample(0.5f, 0.5f);

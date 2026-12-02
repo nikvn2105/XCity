@@ -92,6 +92,49 @@ namespace XCity
             _constructionGhostRenderer.enabled = mesh.VertexCount != 0;
         }
 
+        private bool UsingRoadsideStation => IsSinglePlacement && _activeBuildingModel == BuildingModel.FireStationSmall;
+
+        private bool PreviewRoadsideStation(Vector2 screen, bool stage = false)
+        {
+            if (TryGetGroundPoint(screen, out var pointer, out _))
+            {
+                LotIssue issue = _city.QuoteRoadsideStation(pointer, out var pose, out var lot, out _);
+                if (pose.Exists)
+                {
+                    if (stage)
+                    {
+                        _roadsidePointer = pointer;
+                        StageBuild(PendingBuild.RoadsideStation);
+                    }
+                    else ShowRoadsideStationGhost(pose, lot, issue == LotIssue.None);
+                    return true;
+                }
+            }
+            if (_constructionGhostRenderer != null) _constructionGhostRenderer.enabled = false;
+            return false;
+        }
+
+        private void ShowRoadsideStationGhost(RoadsideStation pose, BuildingLot lot, bool valid)
+        {
+            EnsureConstructionGhost();
+            var mesh = _constructionGhost;
+            mesh.Clear();
+            if (pose.Exists)
+            {
+                var cell = new CityCell
+                {
+                    Type = CellType.CivicService, Model = BuildingModel.FireStationSmall, Level = 1,
+                    Height = BuildingCatalog.Get(BuildingModel.FireStationSmall).Height, Roadside = pose
+                };
+                BuildingChunkRenderer.BuildRoadsideStation(mesh, cell, lot, CellSize, 0, 0, full: true);
+                Color32 tint = valid ? UiTheme.Valid : UiTheme.Error;
+                tint.a = 144;
+                mesh.SetVertexColor(0, mesh.VertexCount, tint);
+            }
+            mesh.ApplyTo(_constructionGhostMesh);
+            _constructionGhostRenderer.enabled = mesh.VertexCount != 0;
+        }
+
         private void ShowConstructionDirections(bool valid)
         {
             if (_activeTool != BuildTool.Road && !IsRailBuildTool && _pendingBuild != PendingBuild.Bridge) return;
@@ -99,12 +142,12 @@ namespace XCity
             var mesh = _constructionGhost;
             mesh.Clear();
             mesh.SetFrame(Vector3.zero, 0);
-            if (_pendingBuild == PendingBuild.Curve && _roadAnchor.HasValue && _curvePreviewEnd.HasValue)
+            if ((_pendingBuild == PendingBuild.Curve || _activeTool == BuildTool.Road) && _roadAnchor.HasValue && _curvePreviewEnd.HasValue)
                 ShowCurvedConstruction(valid);
             else
             {
-                bool drawRibbon = _pendingBuild == PendingBuild.Stroke && !UsingWideAvenueTool && _stroke.Count > 1;
-                var path = _roadTrace.Count > 1 && _activeTool == BuildTool.Road ? _roadTrace : _stroke;
+                bool drawRibbon = _pendingBuild == PendingBuild.Stroke && _stroke.Count > 1;
+                var path = _stroke;
                 if (drawRibbon)
                 {
                     _blockedCurvePreview.Clear();
@@ -170,6 +213,19 @@ namespace XCity
                     _roadMarkers[i].gameObject.SetActive(blocked);
                 }
                 for (int i = 0; i < _avenuePreviewCount; i++) _roadMarkers[i].gameObject.SetActive(false);
+            }
+            if (road && _straightPairedRoad)
+            {
+                foreach (var (x, z) in _straightRoadTiles)
+                {
+                    if (!CitySimulation.IsInBounds(x, z)) continue;
+                    var tint = CurvePreviewColor(x, z, valid);
+                    _constructionGhost.AddQuad(PreviewCurvePoint(new RoadPoint(x, z), 0f),
+                        PreviewCurvePoint(new RoadPoint(x, z + 1), 0f),
+                        PreviewCurvePoint(new RoadPoint(x + 1, z + 1), 0f),
+                        PreviewCurvePoint(new RoadPoint(x + 1, z), 0f), Vector3.up, tint);
+                }
+                return;
             }
             if (road && _wideCurvePreview != null)
             {
