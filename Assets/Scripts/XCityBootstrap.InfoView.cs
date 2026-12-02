@@ -582,6 +582,18 @@ namespace XCity
                     // The info body also contains rich text for status colors.
                     body.Append(FactLine(UiText.DistrictFact(name.Replace('<', '‹').Replace('>', '›')))).Append('\n');
                 }
+                if (water && inspecting && cell.HasValue)
+                {
+                    var local = _city.UtilityNetworkAt(cell.Value.x, cell.Value.y);
+                    body.Append('\n').Append(UiText.UtilityLocalNetwork).Append('\n');
+                    if (local.Connected)
+                    {
+                        body.Append(UiText.UtilityNetworkSummary(local.Power - local.PowerSpare, local.Power,
+                            local.Water - local.WaterSpare, local.Water, local.Sewage - local.SewageSpare, local.Sewage)).Append('\n');
+                        if (local.PollutedSource) body.Append(UiText.UtilityDiagnosis(UtilityIssue.PollutedWater)).Append('\n');
+                    }
+                    else body.Append(UiText.UtilityLocalDisconnected).Append('\n');
+                }
                 if (!inspecting || showLegend)
                 {
                     if (body.Length > 0) body.Append('\n');
@@ -608,6 +620,7 @@ namespace XCity
                     {
                         var power = _city.PowerNetworkTotals();
                         var waterUsage = _city.WaterNetworkTotals();
+                        body.Append(UiText.UtilityWholeCity).Append('\n');
                         body.Append(UiText.UtilityNetworkSummary(power.Used, power.Capacity, waterUsage.CleanUsed,
                             waterUsage.CleanCapacity, waterUsage.SewageUsed, waterUsage.SewageCapacity));
                     }

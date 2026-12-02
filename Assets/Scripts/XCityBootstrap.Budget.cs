@@ -11,7 +11,9 @@ namespace XCity
         private const int FundingStep = 10;
 
         private GameObject _budgetPanel;
-        private Text _budgetSummary, _budgetBalance, _budgetAverage, _budgetCapital, _budgetWarning, _budgetLargestCost;
+        private Text _budgetSummary, _budgetBalance, _budgetAverage, _budgetCapital, _budgetWarning;
+        private Text _budgetCostsTitle;
+        private readonly Text[] _budgetLargestCosts = new Text[3];
         private Text _busFareIncome, _metroFareIncome, _railFareIncome, _ferryFareIncome;
         private Text _cargoExportIncome, _farmIncome, _taxIncentiveLoss;
         private RectTransform _budgetAccounts;
@@ -99,6 +101,7 @@ namespace XCity
             Transform spending = CreateBudgetColumn(columns, UiText.Spending);
 
 
+            AddBudgetLedger(income);
             for (int i = 0; i < 3; i++)
             {
                 var zone = (TaxZone)i;
@@ -120,7 +123,6 @@ namespace XCity
                 RefreshHUD();
             });
             _loanButton.interactable = _city.CanTakeLoan;
-            AddBudgetLedger(income);
 
             for (int i = 0; i < _spendingTexts.Length; i++)
             {
@@ -151,7 +153,9 @@ namespace XCity
             _budgetAverage = AddLedgerLine(column, "", UiTheme.TextSoft, 20f);
             _budgetCapital = AddLedgerLine(column, "", UiTheme.TextSoft, 20f);
             _budgetWarning = AddLedgerLine(column, "", UiTheme.Gold, 22f);
-            _budgetLargestCost = AddLedgerLine(column, "", UiTheme.TextMuted, 20f);
+            _budgetCostsTitle = AddLedgerLine(column, UiText.BudgetLargestCosts, UiTheme.TextMuted, 22f);
+            for (int i = 0; i < _budgetLargestCosts.Length; i++)
+                _budgetLargestCosts[i] = AddLedgerLine(column, "", UiTheme.TextSoft, 20f);
         }
 
         private Text AddLedgerLine(Transform parent, string text, Color color, float height)
@@ -333,12 +337,8 @@ namespace XCity
             Span<int> lines = stackalloc int[] { budget.Roads, budget.Power, budget.Education, budget.Health, budget.Police, budget.Fire,
                 budget.Garbage, budget.Other, budget.Admin, budget.Loan, budget.BusOperations, budget.MetroOperations,
                 budget.RailOperations, budget.FerryOperations, budget.Policies, budget.WaterAndSewage };
-            int largest = 0;
             for (int i = 0; i < lines.Length; i++)
-            {
                 _spendingTexts[i].text = $"${lines[i]:N0}";
-                if (lines[i] > lines[largest]) largest = i;
-            }
             _budgetBalance.text = _city.Sandbox ? UiText.BudgetSandbox : UiText.BudgetBalance(_city.Money, _city.LoanBalance);
             _budgetAverage.text = _city.BudgetSampleCount == 0 ? UiText.BudgetWaitingForTicks :
                 UiText.BudgetOperatingAverage(_city.AverageOperatingNet, _city.BudgetSampleCount);
@@ -348,11 +348,18 @@ namespace XCity
             _budgetWarning.color = inDebt ? new Color(1f, .48f, .48f) : UiTheme.Gold;
             _budgetWarning.text = inDebt ? UiText.BudgetDebtCountdown(CitySimulation.BankruptcyTicks - _city.TicksInDebt) :
                 runway.HasValue ? UiText.BudgetRunway(runway.Value) : "";
-            _budgetLargestCost.text = _budgetWarning.text.Length > 0 && lines[largest] > 0 ?
-                UiText.BudgetLargestCost(UiText.SpendingLines[largest], lines[largest]) : "";
-
             _budgetWarning.gameObject.SetActive(_budgetWarning.text.Length > 0);
-            _budgetLargestCost.gameObject.SetActive(_budgetLargestCost.text.Length > 0);
+            _budgetCostsTitle.gameObject.SetActive(_city.BudgetSampleCount > 0 && budget.Spending > 0);
+            for (int rank = 0; rank < _budgetLargestCosts.Length; rank++)
+            {
+                int largest = 0;
+                for (int i = 1; i < lines.Length; i++)
+                    if (lines[i] > lines[largest]) largest = i;
+                var label = _budgetLargestCosts[rank];
+                label.gameObject.SetActive(lines[largest] > 0);
+                if (lines[largest] > 0) label.text = UiText.BudgetLargestCost(UiText.SpendingLines[largest], lines[largest]);
+                lines[largest] = 0;
+            }
             _budgetCapital.gameObject.SetActive(!_city.Sandbox);
 
             int net = budget.Net;

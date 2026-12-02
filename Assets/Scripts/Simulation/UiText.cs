@@ -535,10 +535,11 @@ namespace XCity
             $"Vận hành {net:+#,##0.0;-#,##0.0;0.0}{PerTick}  ·  TB {ticks:N0} lượt";
         internal static string BudgetCapitalAndBorrowing(long capital, long borrowed) =>
             $"Xây dựng ròng ${capital:N0}  ·  Vay hôm nay ${borrowed:N0}";
-        internal static string BudgetRunway(long ticks) => $"Dự kiến âm quỹ sau {ticks:N0} lượt ở mức thu chi này";
+        internal static string BudgetRunway(long ticks) => $"Dự kiến âm quỹ sau {ticks:N0} lượt theo mức thu chi trung bình";
         internal static string BudgetDebtCountdown(int ticks) =>
             $"Âm ngân quỹ · Còn {System.Math.Max(0, ticks):N0} lượt nếu chưa bù đủ";
-        internal static string BudgetLargestCost(string name, int amount) => $"Chi lớn nhất · {name} ${amount:N0}{PerTick}";
+        internal const string BudgetLargestCosts = "Các khoản chi lớn nhất";
+        internal static string BudgetLargestCost(string name, int amount) => $"{name} ${amount:N0}{PerTick}";
         internal static string UtilityOperatingCost(int output, int upkeep, int delta) =>
             $"{UtilityOutput} {output}% · ${upkeep:N0}{PerTick}" +
             (delta == 0 ? "" : $" ({delta:+#,##0;-#,##0;0} so với 100%)");
@@ -940,6 +941,10 @@ namespace XCity
             return hasSupplier ? $"Mạng tại đây đã hết công suất {resource}" :
                 $"Mạng tại đây chưa nối với nguồn {resource} đang hoạt động";
         }
+
+        internal const string UtilityLocalNetwork = "Mạng tiện ích tại ô đã chọn";
+        internal const string UtilityLocalDisconnected = "Ô này chưa nối mạng tiện ích";
+        internal const string UtilityWholeCity = "Tổng công suất toàn thành phố";
 
         internal static string UtilityNetworkSummary(int powerUsed, int powerCapacity, int cleanUsed, int cleanCapacity,
             int sewageUsed, int sewageCapacity) =>
