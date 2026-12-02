@@ -21,10 +21,12 @@ namespace XCity
         private const float FormerCameraJoystickSize = UiTheme.MinTouch * 2f + 12f;
         internal const float CameraJoystickSize = FormerCameraJoystickSize * CameraJoystickScale;
         private const float CameraControlEdge = 16f;
-        private const float CameraHeightStickWidth = UiTheme.MinTouch + 4f;
+        private const float CameraVerticalStickWidth = UiTheme.MinTouch + 4f;
         private const float CameraStickGap = 8f;
+        private const float CameraLookRight = -CameraControlEdge - CameraVerticalStickWidth - CameraStickGap;
+        private const float CameraControlBottom = BuildBarTop + 16f;
         private const float BuildPanelRightInset = CameraControlEdge + CameraJoystickSize +
-            CameraStickGap + CameraHeightStickWidth + 8f;
+            2f * (CameraStickGap + CameraVerticalStickWidth) + UiTheme.SpaceMedium;
 
         private Vector2 _twoFingerPrevMid;
         private float _twoFingerPrevSpan;
@@ -53,8 +55,8 @@ namespace XCity
         private void SetupRotateButtons()
         {
             var pad = CreatePanel(_safeAreaRoot, "Rotate", new Vector2(1f, 0f), new Vector2(1f, 0f),
-                new Vector2(-CameraControlEdge - CameraJoystickSize, BuildBarTop + 16f),
-                new Vector2(-CameraControlEdge, BuildBarTop + 16f + CameraJoystickSize), UiTheme.Panel);
+                new Vector2(CameraLookRight - CameraJoystickSize, CameraControlBottom),
+                new Vector2(CameraLookRight, CameraControlBottom + CameraJoystickSize), UiTheme.Panel);
             UiTheme.FloatCircle(pad.GetComponent<Image>());
 
             CreateJoystickGlyph(pad.transform, UiIcon.RotateLeft, 22, new Vector2(0f, 0.5f), new Vector2(19f, 0f), CameraJoystickScale);
@@ -92,7 +94,7 @@ namespace XCity
             var slowRect = (RectTransform)slowButton.transform;
             slowRect.anchorMin = slowRect.anchorMax = new Vector2(1f, 0f);
             const float slowWidth = 108f;
-            float slowRight = -CameraControlEdge - (CameraJoystickSize - slowWidth) * .5f;
+            float slowRight = CameraLookRight - (CameraJoystickSize - slowWidth) * .5f;
             float slowBottom = ((RectTransform)pad.transform).offsetMax.y + CameraStickGap;
             slowRect.offsetMin = new Vector2(slowRight - slowWidth, slowBottom);
             slowRect.offsetMax = new Vector2(slowRight, slowBottom + UiTheme.MinTouch);
@@ -106,9 +108,9 @@ namespace XCity
         }
 
         private static Text CreateJoystickGlyph(Transform parent, string icon, int size, Vector2 anchor, Vector2 offset,
-            float scale = 1f)
+            float scale = 1f, Font font = null)
         {
-            Text glyph = CreateLabel(parent, UiTheme.IconFont, size, UiTheme.TextMuted, TextAnchor.MiddleCenter);
+            Text glyph = CreateLabel(parent, font ?? UiTheme.IconFont, size, UiTheme.TextMuted, TextAnchor.MiddleCenter);
             glyph.text = icon;
             RectTransform rect = glyph.rectTransform;
             rect.anchorMin = rect.anchorMax = anchor;
@@ -440,7 +442,7 @@ namespace XCity
         private void UpdateCameraInertia()
         {
             if (Input.touchCount > 0 || _isDragging || (_cameraJoystick != null && _cameraJoystick.IsHeld) ||
-                (_cameraHeightStick != null && _cameraHeightStick.IsHeld)) return;
+                CameraVerticalStickHeld) return;
             float dt = Time.unscaledDeltaTime;
             if (_panVelocity.sqrMagnitude < 25f && Mathf.Abs(_yawVelocity) < 2f &&
                 Mathf.Abs(_pitchVelocity) < 0.5f && Mathf.Abs(_zoomVelocity) < 0.02f)

@@ -197,8 +197,8 @@ namespace XCity
                 _followButton.image.color = _followKind == FollowKind.None ? Color.clear : UiTheme.HudAccent;
             }
 
-            if (_cameraHeightStick != null)
-                _cameraHeightStick.gameObject.SetActive(_followKind == FollowKind.None);
+            if (_cameraHeightStick != null) _cameraHeightStick.gameObject.SetActive(!_driverView);
+            if (_cameraZoomStick != null) _cameraZoomStick.gameObject.SetActive(!_driverView);
 
             if (_audioButton != null && _audio != null)
             {
