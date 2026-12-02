@@ -23,8 +23,9 @@ namespace XCity
         private (int Heading, long Tick, double Load, double TruckShare)? _trafficPinned;
         private RectTransform _trafficContent;
         private ScrollRect _infoScroll;
-        private Text _trafficDirectionText, _trafficFilterText, _trafficTotals, _trafficRouteLabel;
-        private Button _trafficDirectionButton;
+        private RectTransform _trafficVisualHeader;
+        private Text _trafficDirectionText, _trafficFilterText, _trafficTotals, _trafficRouteLabel, _trafficSignalText;
+        private Button _trafficDirectionButton, _trafficSignalButton;
         private readonly Button[] _trafficPairButtons = new Button[3];
         private readonly Text[] _trafficPairTexts = new Text[3];
 
@@ -88,8 +89,17 @@ namespace XCity
                 if (_trafficContent != null && _trafficContent.gameObject.activeSelf)
                 {
                     _trafficContent.gameObject.SetActive(false);
-                    _infoBody.gameObject.SetActive(true);
-                    _infoScroll.content = _infoBody.rectTransform;
+                    if (_infoModularContent != null)
+                    {
+                        _infoModularContent.gameObject.SetActive(true);
+                        _infoScroll.content = _infoModularContent;
+                    }
+                    else
+                    {
+                        _infoBody.gameObject.SetActive(true);
+                        _infoScroll.content = _infoBody.rectTransform;
+                    }
+                    _infoModularSignature = null;
                 }
                 return false;
             }
@@ -99,6 +109,7 @@ namespace XCity
             {
                 _trafficContent.gameObject.SetActive(true);
                 _infoBody.gameObject.SetActive(false);
+                if (_infoModularContent != null) _infoModularContent.gameObject.SetActive(false);
                 _infoScroll.content = _trafficContent;
             }
 
@@ -130,17 +141,25 @@ namespace XCity
         private void SetupTrafficInspector()
         {
             _trafficContent = CreateInspectorContent("TrafficInspector");
+            _trafficVisualHeader = CreateInspectorContent(_trafficContent, "TrafficVisualHeader");
 
-            _trafficDirectionButton = AddInspectorButton(_trafficContent, "TrafficDirection", ChangeTrafficDirection, out _trafficDirectionText);
-            _trafficTotals = AddInspectorText(_trafficContent);
-            _trafficPinButton = AddInspectorButton(_trafficContent, "PinTraffic", ToggleTrafficPin, out _trafficPinText);
-            _trafficComparison = AddInspectorText(_trafficContent);
-            AddInspectorButton(_trafficContent, "TrafficFilter", () =>
+            var controlsRow = CreateUiChipRow(_trafficContent, "TrafficControlsRow", UiTheme.MinTouch);
+            _trafficDirectionButton = AddInspectorButton(controlsRow, "TrafficDirection", ChangeTrafficDirection, out _trafficDirectionText);
+            AddInspectorButton(controlsRow, "TrafficFilter", () =>
             {
                 _trafficTrucks = !_trafficTrucks;
                 ClearTrafficRoute();
                 RefreshTrafficRows();
             }, out _trafficFilterText);
+            _trafficSignalButton = AddInspectorButton(_trafficContent, "TrafficSignalQuick", () =>
+            {
+                if (_trafficRoad < 0) return;
+                ToggleTrafficLight(new Vector2Int(_trafficRoad / GridSize, _trafficRoad % GridSize));
+                RefreshTrafficRows();
+            }, out _trafficSignalText);
+            _trafficTotals = AddInspectorText(_trafficContent);
+            _trafficPinButton = AddInspectorButton(_trafficContent, "PinTraffic", ToggleTrafficPin, out _trafficPinText);
+            _trafficComparison = AddInspectorText(_trafficContent);
             for (int i = 0; i < _trafficPairButtons.Length; i++)
             {
                 int row = i;
@@ -198,6 +217,7 @@ namespace XCity
                     UiText.TrafficDirectionLoad(flow, _shownTraffic.UnitsPerCar, _trafficTrucks);
             }
 
+            RefreshTrafficVisualHeader();
             RefreshTrafficComparison();
             TrafficFlowPair selected = null;
             for (int i = 0; i < _trafficPairButtons.Length; i++)
@@ -231,6 +251,46 @@ namespace XCity
                     (double)flow.TotalLoad / _shownTraffic.UnitsPerCar, flow.TruckLoadShare);
             }
             RefreshTrafficComparison();
+        }
+
+        private void RefreshTrafficVisualHeader()
+        {
+            if (_trafficVisualHeader == null || _trafficRoad < 0) return;
+            for (int i = _trafficVisualHeader.childCount - 1; i >= 0; i--)
+                Destroy(_trafficVisualHeader.GetChild(i).gameObject);
+
+            int rx = _trafficRoad / GridSize, rz = _trafficRoad % GridSize;
+            int load = _city.GetTrafficLoad(rx, rz);
+            Color loadColor = load > CitySimulation.JammedRoadLoad ? UiTheme.Danger :
+                load >= CitySimulation.BusyRoadLoad ? UiTheme.Warning : UiTheme.Positive;
+            CreateUiMetricBar(_trafficVisualHeader, UiText.Traffic, $"{load}%", load / 100f, loadColor);
+
+            if (_shownTraffic != null && _trafficHeading >= 0)
+            {
+                TrafficDirectionFlow flow = _shownTraffic.Flow(_trafficHeading);
+                if (flow.TotalLoad > 0)
+                {
+                    CreateUiSegmentedBar(_trafficVisualHeader, UiText.InspectorTrafficMix,
+                        $"{flow.TruckLoadShare:0.#}% tải",
+                        new (float, Color)[]
+                        {
+                            (flow.CarLoad, UiTheme.Sky),
+                            (flow.TruckLoad, UiTheme.Industrial),
+                            (flow.BusLoad, UiTheme.Positive)
+                        });
+                }
+            }
+
+            SignalQuote sigQuote = _city.QuoteTrafficLight(rx, rz);
+            bool canSignal = sigQuote != SignalQuote.NotJunction;
+            _trafficSignalButton.gameObject.SetActive(canSignal);
+            if (canSignal)
+            {
+                bool installed = sigQuote == SignalQuote.Remove;
+                _trafficSignalText.text = installed ? UiText.InspectorSignalRemove : UiText.InspectorSignalInstall;
+                _trafficSignalButton.interactable = installed || sigQuote == SignalQuote.Install;
+                StyleUiButton(_trafficSignalButton, installed ? UiTheme.Active : UiTheme.Button);
+            }
         }
 
         private void RefreshTrafficComparison()

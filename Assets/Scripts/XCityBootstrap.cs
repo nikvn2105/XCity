@@ -526,6 +526,7 @@ namespace XCity
             _safeAreaRoot.offsetMax = Vector2.zero;
             FitBuildPicker();
             FitBudgetPanel();
+            FitInfoPanel();
             if (MainMenuOpen) FitMenuWindow(_menuActions.activeSelf);
         }
 
