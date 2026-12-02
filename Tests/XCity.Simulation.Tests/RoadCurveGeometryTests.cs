@@ -180,12 +180,17 @@ namespace XCity.Tests
             Assert.True(RoadPoint.Dot(corner.Second.Direction, corner.Split) < 0f);
             Assert.True(RoadPoint.Dot(corner.FirstOutside, corner.Second.Direction) < 0f);
             Assert.True(RoadPoint.Dot(corner.SecondOutside, corner.First.Direction) < 0f);
-            Assert.False(city.RoadCurves.TryGetStreetCorner(x + 18, z + 2, out _)); // The existing 90° elbow stays in use.
+            Assert.True(city.RoadCurves.TryGetStreetCorner(x + 18, z + 2, out var squareCorner));
+            Assert.Equal(b, squareCorner.Point);
+            Assert.Equal(0f, RoadPoint.Dot(squareCorner.First.Direction, squareCorner.Second.Direction), 5);
+            Assert.Same(squareCorner, CornerAt(x + 17, z + 2));
+            Assert.Same(squareCorner, CornerAt(x + 18, z + 3));
 
             Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out var restored));
             Assert.True(restored.RoadCurves.IsJunction(x + 18, z + 18));
             Assert.False(restored.RoadCurves.IsJunction(x + 17, z + 18));
             Assert.True(restored.RoadCurves.TryGetStreetCorner(x + 18, z + 18, out _));
+            Assert.True(restored.RoadCurves.TryGetStreetCorner(x + 18, z + 2, out _));
             Assert.True(restored.TrySetCell(x + 19, z + 18, CellType.Road));
             Assert.False(restored.RoadCurves.TryGetStreetCorner(x + 18, z + 18, out _)); // A real branch keeps the junction.
 
