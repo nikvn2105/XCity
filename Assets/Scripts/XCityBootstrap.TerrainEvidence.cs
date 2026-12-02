@@ -22,8 +22,6 @@ namespace XCity
             int x = _terrainEvidenceSite.x, z = _terrainEvidenceSite.y;
             if (HasTerrainArg("-xcityFlatTriangle"))
             {
-                CheckReview(city.TryTerraform(Rectangle(x - 12, z - 8, 26, 17), TerrainTool.Level, 0),
-                    "could not flatten the triangle site");
                 CheckReview(!WorldTerrain.IsSlope(x + 4, z - 7), "the right angle must be on flat land");
             }
             else

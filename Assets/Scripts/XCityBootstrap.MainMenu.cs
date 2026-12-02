@@ -77,7 +77,8 @@ namespace XCity
                 bool coastProfiles = TerrainEvidencePreview && HasTerrainArg("-xcityCoastProfiles");
                 _newMapStyle = MapStyle.Continent;
                 _newMapSeed = 9;
-                WorldTerrain.Use(coastProfiles ? NewMapSpec : new MapSpec(MapStyle.Continent, 9));
+                WorldTerrain.Use(HasTerrainArg("-xcityFlatTriangle") ? MapSpec.Classic :
+                    coastProfiles ? NewMapSpec : new MapSpec(MapStyle.Continent, 9));
                 var preview = new CitySimulation();
                 if (!preview.TryGenerateStarterHighway()) throw new InvalidOperationException("Starter highway preview could not generate its route.");
                 if (coastProfiles) return preview;
