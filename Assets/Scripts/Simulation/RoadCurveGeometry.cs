@@ -526,7 +526,7 @@ namespace XCity
                 var a = pair.Value[0];
                 var b = pair.Value[1];
                 float cosine = RoadPoint.Dot(a.Direction, b.Direction);
-                if (cosine <= .01f || cosine >= .95f) continue;
+                if (cosine < -.01f || cosine >= .95f) continue;
                 var corner = new StreetCorner(pair.Key, (_arcs[a.Id], a.Direction, a.StartsHere),
                     (_arcs[b.Id], b.Direction, b.StartsHere));
                 if (corner.First.Arc.Length <= corner.Reach || corner.Second.Arc.Length <= corner.Reach ||
