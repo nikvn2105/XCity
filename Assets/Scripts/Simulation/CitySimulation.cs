@@ -311,7 +311,7 @@ namespace XCity
             BuildingModel.GasPlant => GasPlantCapacity,
             BuildingModel.CoalPlant => 6000,
             BuildingModel.FusionPlant => 24000,
-            BuildingModel.WindPlant => 2000,
+            BuildingModel.WindPlant => 2400,
             _ => PowerPlantCapacity
         };
 
@@ -338,7 +338,7 @@ namespace XCity
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
-        public const int UtilityCapacity = 80; // raised from 40 in phase 2e: water was the upgrade bottleneck
+        public const int UtilityCapacity = 240; // raised from 40 in phase 2e: water was the upgrade bottleneck
         // Fixed grid-sized buffers so a power refresh after every build allocates nothing.
         private readonly bool[] _powered = new bool[GridSize * GridSize];
         private readonly bool[] _watered = new bool[GridSize * GridSize];

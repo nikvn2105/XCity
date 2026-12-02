@@ -33,13 +33,13 @@ namespace XCity
         internal static int BaseCapacity(CityCell cell) => Kind(cell) switch
         {
             UtilityKind.Power => CitySimulation.PowerCapacity(cell.Model),
-            UtilityKind.Water => cell.Model == BuildingModel.LargeWaterPump ? 360 : CitySimulation.UtilityCapacity,
-            UtilityKind.Sewage => cell.Model == BuildingModel.WastewaterWorks ? 360 : CitySimulation.UtilityCapacity,
+            UtilityKind.Water => cell.Model == BuildingModel.LargeWaterPump ? 1080 : CitySimulation.UtilityCapacity,
+            UtilityKind.Sewage => cell.Model == BuildingModel.WastewaterWorks ? 1080 : CitySimulation.UtilityCapacity,
             UtilityKind.Garbage => GarbageCatalog.Get(cell.Model).Capacity,
             _ => 0
         };
 
-        internal const int ModuleCapacity = 120;
+        internal const int ModuleCapacity = 360;
         internal const int ModuleUpkeep = 25;
 
         internal static int ModuleCost(BuildingModel model) => model switch
@@ -57,7 +57,7 @@ namespace XCity
         {
             float elev = WorldTerrain.SurfaceY(x, z);
             float frac = Math.Max(0f, Math.Min(1f, elev / Math.Max(0.1f, WorldTerrain.MaxSurfaceY)));
-            return 80 + (int)Math.Round(frac * 45f);
+            return 100 + (int)Math.Round(frac * 30f);
         }
 
         internal static int CapacityAt(CityCell cell, int x, int z)
@@ -183,23 +183,23 @@ namespace XCity
 
             if (cell.Type == CellType.Residential)
             {
-                if (cell.Level == 0) return 1;
+                if (cell.Level == 0) return 3;
                 int residents = Math.Max(6, BuildingCatalog.Residents(cell));
-                int baseM3 = Math.Max(1, (residents + 11) / 12);
+                int baseM3 = Math.Max(2, (residents + 8) / 9);
                 return Math.Max(1, (baseM3 * hourly + 50) / 100);
             }
             if (cell.Type == CellType.Commercial)
             {
-                if (cell.Level == 0) return 1;
+                if (cell.Level == 0) return 3;
                 int jobs = Math.Max(4, ServiceCatalog.Jobs(cell));
-                int baseM3 = Math.Max(1, (jobs + 7) / 8);
+                int baseM3 = Math.Max(2, (jobs + 5) / 6);
                 return Math.Max(1, (baseM3 * hourly + 50) / 100);
             }
             if (cell.Type == CellType.Industrial)
             {
-                if (cell.Level == 0) return 1;
+                if (cell.Level == 0) return 3;
                 int jobs = Math.Max(6, ServiceCatalog.Jobs(cell));
-                int baseM3 = Math.Max(2, (jobs + 3) / 4);
+                int baseM3 = Math.Max(3, (jobs + 2) / 3);
                 return Math.Max(1, (baseM3 * hourly + 50) / 100);
             }
             if (CitySimulation.IsFarm(cell.Model)) return 10;

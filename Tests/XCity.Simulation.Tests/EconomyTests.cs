@@ -276,7 +276,7 @@ namespace XCity.Tests
             // Water pumps do not consume potable water themselves, so full capacity serves consumer plots.
             int served = Enumerable.Range(1, 49).Count(dz => city.GetCell(x + 1, z + dz).Type == CellType.Residential && city.HasWater(x + 1, z + dz)) +
                 Enumerable.Range(0, 50).Count(dz => city.GetCell(x - 1, z + dz).Type == CellType.Residential && city.HasWater(x - 1, z + dz));
-            Assert.Equal(CitySimulation.UtilityCapacity, served);
+            Assert.Equal(80, served);
             Assert.Equal(CitySimulation.UtilityCapacity, city.WaterNetworkTotals().CleanUsed);
         }
 
