@@ -26,6 +26,8 @@ namespace XCity
         private readonly Text[] _housingReasonLabels = new Text[(int)HousingIssue.Count];
         private readonly Button[] _housingReasonButtons = new Button[(int)HousingIssue.Count];
         private int _housingStatsDistrict;
+        private Text _statAgeSummary;
+        private RectTransform _statAgeChildrenBar, _statAgeWorkersBar, _statAgeSeniorsBar;
 
         private void BuildStatisticsPage()
         {
@@ -80,8 +82,40 @@ namespace XCity
             });
             Place((RectTransform)housing.transform, Vector2.one, Vector2.one, new Vector2(-156f, -269f), new Vector2(0, -231f));
 
+            var ageCard = CreatePanel(page, "AgeBreakdown", new Vector2(0, 1), Vector2.one,
+                new Vector2(0, -322f), new Vector2(0, -274f), UiTheme.Inset);
+            UiTheme.Round(ageCard.GetComponent<Image>(), outline: false);
+            var ageTitle = BuildLabel(ageCard.transform, UiText.StatsAgeTitle, UiTheme.TinySize, new Vector2(0, 1), new Vector2(0, 1),
+                new Vector2(10f, -22f), new Vector2(120f, -2f), TextAnchor.MiddleLeft);
+            ageTitle.fontStyle = FontStyle.Bold;
+            ageTitle.color = UiTheme.Text;
+            _statAgeSummary = BuildLabel(ageCard.transform, "", UiTheme.TinySize, new Vector2(0, 1), Vector2.one,
+                new Vector2(124f, -22f), new Vector2(-128f, -2f), TextAnchor.MiddleRight);
+            _statAgeSummary.color = UiTheme.TextSoft;
+            var ageTrack = BuildDecoration(ageCard.transform, "AgeTrack", new Vector2(0, 0), new Vector2(1, 0),
+                new Vector2(10f, 9f), new Vector2(-128f, 19f), UiTheme.HudInset);
+            UiTheme.Round(ageTrack, 4f, outline: false);
+            ageTrack.raycastTarget = false;
+            _statAgeChildrenBar = BuildDecoration(ageTrack.transform, "Children", Vector2.zero, Vector2.zero,
+                Vector2.zero, Vector2.zero, UiTheme.Sky).rectTransform;
+            _statAgeChildrenBar.GetComponent<Image>().raycastTarget = false;
+            _statAgeWorkersBar = BuildDecoration(ageTrack.transform, "Workers", Vector2.zero, Vector2.zero,
+                Vector2.zero, Vector2.zero, UiTheme.Positive).rectTransform;
+            _statAgeWorkersBar.GetComponent<Image>().raycastTarget = false;
+            _statAgeSeniorsBar = BuildDecoration(ageTrack.transform, "Seniors", Vector2.zero, Vector2.zero,
+                Vector2.zero, Vector2.zero, UiTheme.Gold).rectTransform;
+            _statAgeSeniorsBar.GetComponent<Image>().raycastTarget = false;
+            var ageOverlayBtn = DistrictButton(ageCard.transform, UiText.StatsAgeOverlay, () =>
+            {
+                ToggleBudget();
+                SelectTool(BuildTool.Pan);
+                SetBuildBarOverlay(CityOverlayMode.Age);
+            });
+            Place((RectTransform)ageOverlayBtn.transform, new Vector2(1, 0.5f), new Vector2(1, 0.5f),
+                new Vector2(-120f, -19f), new Vector2(-6f, 19f));
+
             var columns = BuildRect(page, "DistrictStatColumns", new Vector2(0, 1), Vector2.one,
-                new Vector2(0, -313f), new Vector2(0, -269f));
+                new Vector2(0, -370f), new Vector2(0, -326f));
             for (int i = 0; i < _statHeaders.Length; i++)
             {
                 int column = i;
@@ -91,7 +125,7 @@ namespace XCity
             }
 
             var viewport = BuildRect(page, "DistrictStatViewport", Vector2.zero, Vector2.one,
-                Vector2.zero, new Vector2(0, -317f));
+                Vector2.zero, new Vector2(0, -374f));
             viewport.gameObject.AddComponent<Image>().color = UiTheme.Inset;
             viewport.gameObject.AddComponent<RectMask2D>();
             var scroll = viewport.gameObject.AddComponent<ScrollRect>();
@@ -164,7 +198,33 @@ namespace XCity
                     (weekAgo.day == 0 ? "" : TrendMarkup(trend));
             }
             RefreshStatisticsChart();
+            RefreshAgeBreakdown();
             RefreshDistrictStatistics();
+        }
+
+        private void RefreshAgeBreakdown()
+        {
+            if (_statAgeSummary == null) return;
+            int children = _city.Children;
+            int workers = _city.Workers;
+            int seniors = _city.Seniors;
+            int total = children + workers + seniors;
+            _statAgeSummary.text = UiText.AgeCityBreakdown(children, workers, seniors);
+            if (total <= 0)
+            {
+                _statAgeChildrenBar.anchorMin = _statAgeChildrenBar.anchorMax = Vector2.zero;
+                _statAgeWorkersBar.anchorMin = _statAgeWorkersBar.anchorMax = Vector2.zero;
+                _statAgeSeniorsBar.anchorMin = _statAgeSeniorsBar.anchorMax = Vector2.zero;
+                return;
+            }
+            float cEnd = (float)children / total;
+            float wEnd = Mathf.Clamp01(cEnd + (float)workers / total);
+            _statAgeChildrenBar.anchorMin = Vector2.zero;
+            _statAgeChildrenBar.anchorMax = new Vector2(cEnd, 1f);
+            _statAgeWorkersBar.anchorMin = new Vector2(cEnd, 0f);
+            _statAgeWorkersBar.anchorMax = new Vector2(wEnd, 1f);
+            _statAgeSeniorsBar.anchorMin = new Vector2(wEnd, 0f);
+            _statAgeSeniorsBar.anchorMax = Vector2.one;
         }
 
         private static int CardValue(CityDaySample sample, int index) => index switch

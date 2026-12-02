@@ -571,7 +571,7 @@ namespace XCity
                 CancelFarmPlacement();
             }
             _inspectedCell = null;
-            if (_cityRenderer.InfoViewEnabled || _overlays.Mode is CityOverlayMode.Traffic or CityOverlayMode.Education or
+            if (_cityRenderer.InfoViewEnabled || _overlays.Mode is CityOverlayMode.Traffic or CityOverlayMode.Education or CityOverlayMode.Age or
                 CityOverlayMode.FarmSoil or CityOverlayMode.ResidentialGrowth)
                 SetBuildBarOverlay(CityOverlayMode.None);
             else RefreshHUD();
@@ -596,12 +596,13 @@ namespace XCity
                 IsInfoCellInBounds(_inspectedCell.Value);
             RefreshInfoPolicies(inspecting ? _inspectedCell : null);
             bool education = _overlays != null && _overlays.Mode == CityOverlayMode.Education;
+            bool ageOverlay = _overlays != null && _overlays.Mode == CityOverlayMode.Age;
             bool soils = _overlays != null && _overlays.Mode == CityOverlayMode.FarmSoil;
             bool water = _overlays != null && _overlays.Mode == CityOverlayMode.Water;
             bool powerOverlay = _overlays != null && _overlays.Mode == CityOverlayMode.Power;
             bool garbageOverlay = _overlays != null && _overlays.Mode == CityOverlayMode.Garbage;
             bool residentialGrowthMap = _overlays != null && _overlays.Mode == CityOverlayMode.ResidentialGrowth;
-            bool showLegend = traffic || education || soils || water || powerOverlay || garbageOverlay ||
+            bool showLegend = traffic || education || ageOverlay || soils || water || powerOverlay || garbageOverlay ||
                 residentialGrowthMap || (_cityRenderer != null && _cityRenderer.InfoViewEnabled);
 
             // Prevent right-edge overlap when a route editor or rail purchase modal occupies the right dock.
@@ -1141,6 +1142,22 @@ namespace XCity
                     $"{water.SewageUsed:N0}/{water.SewageCapacity:N0} ô", sRatio,
                     sRatio >= 0.95f ? UiTheme.Danger : sRatio >= 0.8f ? UiTheme.Warning : UiTheme.MapTeal);
             }
+            else if (mode == CityOverlayMode.Age)
+            {
+                CreateUiSectionHeader(_infoDynamicSection, UiText.InspectorNetworkOverview);
+                int children = _city.Children;
+                int workers = _city.Workers;
+                int seniors = _city.Seniors;
+                int total = children + workers + seniors;
+                CreateUiSegmentedBar(_infoDynamicSection, UiText.StatsAgeTitle, $"{total:N0}",
+                    new (float, Color)[]
+                    {
+                        (children, UiTheme.Sky),
+                        (workers, UiTheme.Positive),
+                        (seniors, UiTheme.Gold)
+                    });
+                AddRichFactLine(_infoDynamicSection, UiText.AgeCityBreakdown(children, workers, seniors));
+            }
             else if (mode == CityOverlayMode.Happiness || (_cityRenderer != null && _cityRenderer.InfoViewEnabled && mode == CityOverlayMode.None))
             {
                 CreateUiSectionHeader(_infoDynamicSection, UiText.InspectorNetworkOverview);
@@ -1151,7 +1168,13 @@ namespace XCity
 
             // Visual color swatches legend.
             CreateUiSectionHeader(_infoDynamicSection, UiText.InspectorLegend);
-            if (mode == CityOverlayMode.Education)
+            if (mode == CityOverlayMode.Age)
+            {
+                CreateUiSwatchRow(_infoDynamicSection, UiTheme.Sky, UiText.AgeLegendChildren);
+                CreateUiSwatchRow(_infoDynamicSection, UiTheme.Positive, UiText.AgeLegendWorkers);
+                CreateUiSwatchRow(_infoDynamicSection, UiTheme.Gold, UiText.AgeLegendSeniors);
+            }
+            else if (mode == CityOverlayMode.Education)
             {
                 for (int i = 0; i < UiText.HomeEducationLevels.Length; i++)
                 {
@@ -1195,6 +1218,9 @@ namespace XCity
             var q3 = CreateUiChipRow(_infoDynamicSection, "QuickOverlay3", 32f);
             AddQuickOverlay(q3, UiIcon.School, UiText.InspectorOverlayEducation, CityOverlayMode.Education, UiTheme.Education, mode);
             AddQuickOverlay(q3, UiIcon.Home, UiText.InspectorOverlayGrowth, CityOverlayMode.ResidentialGrowth, UiTheme.Residential, mode);
+            var q4 = CreateUiChipRow(_infoDynamicSection, "QuickOverlay4", 32f);
+            AddQuickOverlay(q4, UiIcon.People, UiText.AgeOverlay, CityOverlayMode.Age, UiTheme.Sky, mode);
+            AddQuickOverlay(q4, UiIcon.Smile, UiText.InspectorOverlayHappiness, CityOverlayMode.Happiness, UiTheme.Positive, mode);
         }
 
         private void AddQuickOverlay(Transform row, string icon, string label, CityOverlayMode target, Color accent, CityOverlayMode current)
@@ -1219,6 +1245,7 @@ namespace XCity
         {
             CityOverlayMode.Traffic => UiText.Traffic,
             CityOverlayMode.Education => UiText.Education,
+            CityOverlayMode.Age => UiText.AgeOverlay,
             CityOverlayMode.FarmSoil => UiText.FarmSoils,
             CityOverlayMode.Water => UiText.WaterSupply,
             CityOverlayMode.Power => UiText.Power,
@@ -1231,6 +1258,7 @@ namespace XCity
         {
             CityOverlayMode.Traffic => (UiIcon.Road, UiTheme.MapTeal, ""),
             CityOverlayMode.Education => (UiIcon.School, UiTheme.Education, ""),
+            CityOverlayMode.Age => (UiIcon.People, UiTheme.Sky, ""),
             CityOverlayMode.Power => (UiIcon.Bolt, UiTheme.Utilities, ""),
             CityOverlayMode.Water => (UiIcon.Water, UiTheme.Sky, ""),
             CityOverlayMode.Garbage => (UiIcon.Recycling, UiTheme.Industrial, ""),
