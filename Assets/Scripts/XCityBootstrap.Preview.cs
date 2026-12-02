@@ -101,6 +101,11 @@ namespace XCity
                 yield return CaptureBuildBarPreview();
                 yield break;
             }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityFreeStreetPreview") >= 0)
+            {
+                yield return CaptureFreeStreetPreview();
+                yield break;
+            }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityBuildReviewPreview") >= 0)
             {
                 yield return CaptureBuildReviewPreview();

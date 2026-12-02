@@ -26,6 +26,7 @@ namespace XCity
         public CityCell[] cells;
         public int[] cellIndices;
         public SavedBuildingStyle[] buildingStyles;
+        public SavedRoadsideStation[] roadsideStations;
         public SavedFarmField[] farmFields;
         public SavedFarmStock[] farmStock;
         public SavedRiceTruck[] riceTrucks;

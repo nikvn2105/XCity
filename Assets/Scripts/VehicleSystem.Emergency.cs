@@ -101,6 +101,18 @@ namespace XCity
 
             int site = unit.Home.Site;
             BuildingLot lot = _city.GetBuildingLot(site / CitySimulation.GridSize, site % CitySimulation.GridSize);
+            RoadsideStation roadside = _city.GetCell(site / CitySimulation.GridSize, site % CitySimulation.GridSize).Roadside;
+            if (roadside.Exists)
+            {
+                RoadPoint front = roadside.Facing;
+                var gate = new Vector3(roadside.x * _cellSize + front.X * 1.25f,
+                    lot.SurfaceTop() + .1f, roadside.z * _cellSize + front.Z * 1.25f);
+                Vector3 heading = pos - gate;
+                pos = Vector3.Lerp(gate, pos, unit.BayProgress);
+                if (heading.sqrMagnitude > .001f)
+                    tangent = unit.State == EmergencyTripState.Outbound ? heading : -heading;
+                return;
+            }
             Vector3 center = new Vector3((lot.MinX + lot.MaxX + 1) * _cellSize * .5f,
                 lot.SurfaceTop() + .08f, (lot.MinZ + lot.MaxZ + 1) * _cellSize * .5f);
             var driveway = new Vector3(

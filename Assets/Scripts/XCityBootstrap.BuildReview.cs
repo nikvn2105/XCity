@@ -5,13 +5,15 @@ namespace XCity
 {
     public partial class XCityBootstrap
     {
-        private enum PendingBuild { None, Stroke, Curve, Bridge, Building, Yard, Signal, Ramp, Diamond, Terrain, RoadUpgrade }
+        private enum PendingBuild { None, Stroke, Curve, Bridge, Building, Yard, Signal, Ramp, Diamond, Terrain, RoadUpgrade, RoadsideStation }
 
         private PendingBuild _pendingBuild;
         private Vector2Int _pendingBuildCell;
         private Vector2Int? _pendingRoadEnd;
         private int _placementTurns = -1, _placementFacings, _quotedTurns;
         private int _presentedBuildCost;
+        private RoadPoint _roadsidePointer;
+        private RoadsideStation _quotedStation;
         private GameObject _buildReview;
         private Button _confirmBuild, _adjustBuild, _diamondPrevButton, _diamondNextButton;
         private Text _buildReviewText, _confirmBuildText, _adjustBuildText;
@@ -23,21 +25,6 @@ namespace XCity
         {
             _pendingRoadEnd = continueFrom;
             StageBuild(PendingBuild.Stroke);
-            if (_quickBuild && _activeTool == BuildTool.Road && !UsingCurveTool && IsStraightPreview())
-                ConfirmBuildReview();
-        }
-
-        private bool IsStraightPreview()
-        {
-            if (_stroke.Count < 2) return false;
-            Vector2Int start = _stroke[0];
-            bool alongX = true, alongZ = true;
-            foreach (Vector2Int cell in _stroke)
-            {
-                alongX &= cell.y == start.y;
-                alongZ &= cell.x == start.x;
-            }
-            return alongX || alongZ;
         }
 
         private void StageBuild(PendingBuild kind)
@@ -144,6 +131,12 @@ namespace XCity
                     message = valid ? null : UiText.BuildingLotIssue(lotIssue);
                     ShowPlacementGhost(lot, valid);
                     break;
+                case PendingBuild.RoadsideStation:
+                    var stationIssue = _city.QuoteRoadsideStation(_roadsidePointer, out _quotedStation, out var stationLot, out cost);
+                    valid = stationIssue == LotIssue.None;
+                    message = valid ? null : UiText.BuildingLotIssue(stationIssue);
+                    ShowRoadsideStationGhost(_quotedStation, stationLot, valid);
+                    break;
                 case PendingBuild.Yard:
                     PreviewContainerYard(_pendingBuildCell);
                     cost = _strokeCost;
@@ -210,44 +203,23 @@ namespace XCity
             if (_stroke.Count == 0) return LotIssue.Unavailable;
             if (UsingDeepZoning)
                 return _zoneBrushPlan.Count == 0 ? LotIssue.Road : _strokeOverBudget ? LotIssue.Funds : LotIssue.None;
-            if (_strokeOverBudget && _activeTool == BuildTool.Road) return LotIssue.Funds;
             if (IsRailBuildTool)
                 return !_city.TryQuoteRail(_railStroke, out _) ? LotIssue.Disconnected :
                     _strokeOverBudget ? LotIssue.Funds : LotIssue.None;
             if (IsZoneBuildTool(_activeTool) && ActiveFootprint.IsMultiTile) return _lotIssue;
-            if (UsingWideAvenueTool)
-                return _strokeOverBudget ? LotIssue.Funds :
-                    _avenueBlocked ? LotIssue.Occupied : LotIssue.None;
-
-            if (_activeTool == BuildTool.Road)
-            {
-                for (int i = 0; i < _stroke.Count; i++)
-                {
-                    Vector2Int tile = _stroke[i];
-                    var existing = _city.GetCell(tile.x, tile.y);
-                    if (existing.Type is not (CellType.Empty or CellType.Road)) return LotIssue.Occupied;
-                    if (!CitySimulation.IsBuildable(tile.x, tile.y, CellType.Road)) return LotIssue.Slope;
-                    if (_roadMarkers[i].sharedMaterial == _invalidPreviewMat &&
-                        (existing.Type != CellType.Road || existing.RoadType != _activeRoadType ||
-                            existing.IsBridge || existing.OverpassAxis != RoadConnections.None))
-                        return LotIssue.Occupied;
-                }
-            }
             for (int i = 0; i < _stroke.Count; i++)
                 if (_roadMarkers[i].sharedMaterial == _roadPreviewMat) return LotIssue.None;
             return _strokeOverBudget ? LotIssue.Funds : LotIssue.Occupied;
         }
 
-        private bool CanPreviewRoadTile(int x, int z) =>
-            _city.GetCell(x, z).Type is CellType.Empty or CellType.Road &&
-            CitySimulation.IsBuildable(x, z, CellType.Road);
-
         private void ConfirmBuildReview()
         {
             int price = _presentedBuildCost, facing = _quotedTurns, terrainRevision = _terrainQuoteRevision;
+            var station = _quotedStation;
             if (_buildViewOnly || !RefreshBuildReview()) return;
             var kind = _pendingBuild;
             if (price != _presentedBuildCost || kind == PendingBuild.Building && facing != _quotedTurns ||
+                kind == PendingBuild.RoadsideStation && !station.Equals(_quotedStation) ||
                 kind == PendingBuild.Terrain && terrainRevision != _terrainQuoteRevision)
             {
                 ShowToast(UiText.BuildQuoteChanged, UiTheme.Warning, UiIcon.Info);
@@ -263,6 +235,7 @@ namespace XCity
                 PendingBuild.Bridge => ApplyReviewedBridge(),
                 PendingBuild.Building => _city.TryPlaceManualBuilding(cell.x, cell.y, StrokeType, _activeBuildingModel,
                     _quotedTurns, _activeTool == BuildTool.RailFreightStation, _activeBuildingStyle),
+                PendingBuild.RoadsideStation => _city.TryPlaceRoadsideStation(_roadsidePointer),
                 PendingBuild.Ramp => _rampAnchor is Vector2Int ramp &&
                     _city.TryBuildPresetRamp(ramp.x, ramp.y, _rampOnDeck, _activeTool == BuildTool.EntranceRamp),
                 PendingBuild.Diamond => _diamondAnchor is Vector2Int diamond && _city.TryBuildDiamond(diamond.x, diamond.y),
@@ -285,11 +258,12 @@ namespace XCity
                 return;
             }
             if (!success) return;
+            RoadPoint? nextStreet = kind == PendingBuild.Curve && _activeTool == BuildTool.Road ? _streetEnd : null;
             _cityDirty = true;
             if (kind is PendingBuild.Bridge or PendingBuild.Ramp or PendingBuild.Diamond) _audio?.PlayBridge();
-            else if (kind is PendingBuild.Building or PendingBuild.RoadUpgrade) _audio?.PlayBuild();
+            else if (kind is PendingBuild.Building or PendingBuild.RoadUpgrade or PendingBuild.RoadsideStation) _audio?.PlayBuild();
             CancelGesture();
-            if (nextAnchor.HasValue) SetRoadAnchor(nextAnchor.Value);
+            if (nextAnchor.HasValue) SetRoadAnchor(nextAnchor.Value, nextStreet);
             else ClearRoadAnchor();
             RefreshHUD();
         }
@@ -299,6 +273,7 @@ namespace XCity
             Vector2Int end = _curvePreviewEnd.Value;
             var segment = RoadCurve(_roadAnchor.Value, end);
             bool built = _activeTool == BuildTool.Rail ? _city.TryBuildRailCurve(segment) :
+                _straightPairedRoad ? BuildRoadWithSlopeHint(() => _city.TryBuildRoad(_curvePreviewPath, _activeRoadType)) :
                 BuildingElevatedHighway ? _city.TryBuildElevatedHighway(segment, _highwayLevel, out _) :
                 BuildRoadWithSlopeHint(() => _city.TryBuildSliderRoad(segment));
             next = built ? end : null;
