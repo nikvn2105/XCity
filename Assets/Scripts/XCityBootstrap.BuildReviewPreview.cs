@@ -8,6 +8,66 @@ namespace XCity
 {
     public partial class XCityBootstrap
     {
+        private IEnumerator RoadDragBenchmark()
+        {
+            Application.runInBackground = true;
+            _simSpeed = 0f;
+            _city.Sandbox = true;
+            _graphicsLevel = 3;
+            ApplyDisplaySettings();
+            _weatherPreview = WeatherKind.Sunny;
+            _dayNight.SetMode(LightingMode.Day);
+            SelectTool(BuildTool.Pan);
+            var city = WorldTerrain.Start;
+            Debug.Log($"ROAD_BENCH {SystemInfo.graphicsDeviceName} CPU={SystemInfo.processorType} size={Screen.width}x{Screen.height} preset={_graphicsLevel} fps={Application.targetFrameRate} map={_city.Map.Style}/{_city.Map.Seed}");
+            using var file = new StreamWriter(Path.Combine(_previewOutput, "timing.csv"));
+            file.WriteLine("scenario,frame,elapsed_ms,gpu_ms");
+            foreach (bool drawing in new[] { false, true })
+            {
+                Vector2 first = default, last = default;
+                if (drawing)
+                {
+                    var site = PrepareReviewSite(18, 10);
+                    _camTarget = new Vector3((site.x+8)*CellSize, WorldTerrain.SurfaceY(site.x,site.y), (site.y+5)*CellSize);
+                    _camDistance = 96f;
+                    UpdateCameraTransform();
+                    _activeRoadType = RoadType.Street;
+                    SelectTool(BuildTool.Road);
+                    first = ReviewScreen(site + new Vector2Int(2,3));
+                    last = ReviewScreen(site + new Vector2Int(14,7));
+                    BeginGesture(first);
+                    EndGesture(first);
+                    BeginGesture(Vector2.Lerp(first,last,.25f));
+                }
+                var timings = new FrameTiming[1];
+                for (int i=-12;i<60;i++)
+                {
+                    float t = Mathf.Max(0,i)/59f;
+                    if (drawing) ContinueGesture(Vector2.Lerp(first,last,.30f+.70f*t));
+                    else
+                    {
+                        _camPitch=55f; _camYaw=320f;
+                        _camDistance=130f-35f*t;
+                        _camTarget=new Vector3((city.X+2+15*t)*CellSize, WorldTerrain.SurfaceY(city.X,city.Z),(city.Z+2+6*t)*CellSize);
+                        UpdateCameraTransform();
+                    }
+                    FrameTimingManager.CaptureFrameTimings();
+                    yield return null;
+                    if (i<0) continue;
+                    double gpu=FrameTimingManager.GetLatestTimings(1,timings)>0?timings[0].gpuFrameTime:0d;
+                    file.WriteLine(FormattableString.Invariant($"{(drawing?"drag":"pan")},{i},{Time.unscaledDeltaTime*1000:F3},{gpu:F3}"));
+                }
+                if (drawing)
+                {
+                    CheckReview(_constructionGhostRenderer.enabled, "missing live road preview during benchmark");
+                    EndGesture(last);
+                }
+            }
+            file.Flush();
+            Debug.Log("ROAD_BENCH_PASS");
+            Application.Quit(0);
+        }
+
         private IEnumerator CaptureFreeStreetPreview()
         {
             Application.runInBackground = true;

@@ -31,7 +31,7 @@ namespace XCity
         partial void ApplyPostProcessing(int level)
         {
             // Screenshot capture renders to its own LDR target and keeps its baseline appearance.
-            if (_previewOutput != null) return;
+            if (_previewOutput != null && !HasTerrainArg("-xcityRoadBenchmark")) return;
 
             if (level == 0)
             {
