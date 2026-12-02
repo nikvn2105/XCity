@@ -1216,7 +1216,7 @@ namespace XCity
                             }
                         }
                     }
-                    int subdivisions = !surface.IsSlope ? 1 : road ? 4 : 2;
+                    int subdivisions = !surface.IsSlope ? 1 : road ? 4 : TerrainPatch.GroundSubdivisions;
                     for (int ix = 0; ix < subdivisions; ix++)
                     for (int iz = 0; iz < subdivisions; iz++)
                     {
@@ -1226,7 +1226,8 @@ namespace XCity
                         TestTriangle(x, z, a, c, d);
                     }
 
-                    float Cut(int index) => subdivisions == 4 ? CityChunkRenderer.RoadBoundary(index, tile.RoadType) : index / (float)subdivisions;
+                    float Cut(int index) => road && surface.IsSlope ? CityChunkRenderer.RoadBoundary(index, tile.RoadType)
+                        : index / (float)subdivisions;
                     Vector3 Point(float u, float v) => new Vector3((x + u) * CellSize,
                         surface.Sample(u, v) + (road ? CityChunkRenderer.RoadY : 0.007f), (z + v) * CellSize);
                 }
@@ -1734,9 +1735,12 @@ namespace XCity
             preview.gameObject.SetActive(true);
         }
 
-        private static Quaternion TerrainRotation(TerrainPatch surface) => surface.IsSlope
-            ? Quaternion.FromToRotation(Vector3.up, new Vector3(-surface.DeltaX(0.5f), CellSize, -surface.DeltaZ(0.5f)))
-            : Quaternion.identity;
+        private static Quaternion TerrainRotation(TerrainPatch surface)
+        {
+            if (!surface.IsSlope) return Quaternion.identity;
+            var slope = surface.SlopeAt(0.5f, 0.5f);
+            return Quaternion.FromToRotation(Vector3.up, new Vector3(-slope.X, CellSize, -slope.Z));
+        }
 
         private bool ApplyBuildStroke()
         {
