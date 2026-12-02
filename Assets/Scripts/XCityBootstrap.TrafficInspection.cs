@@ -23,7 +23,7 @@ namespace XCity
         private (int Heading, long Tick, double Load, double TruckShare)? _trafficPinned;
         private RectTransform _trafficContent;
         private ScrollRect _infoScroll;
-        private RectTransform _trafficVisualHeader;
+        private RectTransform _trafficVisualHeader, _trafficTripsGroup;
         private Text _trafficDirectionText, _trafficFilterText, _trafficTotals, _trafficRouteLabel, _trafficSignalText;
         private Button _trafficDirectionButton, _trafficSignalButton;
         private readonly Button[] _trafficPairButtons = new Button[3];
@@ -37,6 +37,13 @@ namespace XCity
                 ClearTrafficRoad();
                 return false;
             }
+            SelectTrafficRoad(cell, _pickedOverpassUpper);
+            ClearFollow();
+            return true;
+        }
+
+        private void SelectTrafficRoad(Vector2Int cell, bool upper)
+        {
             int road = CitySimulation.CellIndex(cell.x, cell.y);
             if (_trafficRoad != road)
             {
@@ -47,8 +54,7 @@ namespace XCity
                 _city.InspectTrafficRoad(road);
             }
             _inspectedCell = null;
-            ClearFollow();
-            return true;
+            _inspectedOverpassUpper = upper;
         }
 
         private void ClearTrafficRoad()
@@ -135,6 +141,8 @@ namespace XCity
             _trafficRoadVersion = _city.Roads.Version;
             _trafficDistrictVersion = _city.DistrictVersion;
             RefreshTrafficRows();
+            int x = _trafficRoad / GridSize, z = _trafficRoad % GridSize;
+            RefreshInspectorDiagnosis(true, x, z, _trafficRoad, _city.GetCell(x, z), default);
             return true;
         }
 
@@ -158,17 +166,21 @@ namespace XCity
                 RefreshTrafficRows();
             }, out _trafficSignalText);
             _trafficTotals = AddInspectorText(_trafficContent);
-            _trafficPinButton = AddInspectorButton(_trafficContent, "PinTraffic", ToggleTrafficPin, out _trafficPinText);
-            _trafficComparison = AddInspectorText(_trafficContent);
+            _trafficTripsGroup = CreateUiAccordion(_trafficContent, UiText.InspectorTrafficTrips, false, UiTheme.MapTeal,
+                out RectTransform tripDetails, null);
             for (int i = 0; i < _trafficPairButtons.Length; i++)
             {
                 int row = i;
-                var button = AddInspectorButton(_trafficContent, "TrafficPair", () => SelectTrafficPair(row), out _trafficPairTexts[i]);
+                var button = AddInspectorButton(tripDetails, "TrafficPair", () => SelectTrafficPair(row), out _trafficPairTexts[i]);
                 // District names and coordinates may need more than two lines on a phone.
                 button.GetComponent<LayoutElement>().minHeight = UiTheme.MinTouch * 1.5f;
                 _trafficPairButtons[i] = button;
             }
-            _trafficRouteLabel = AddInspectorText(_trafficContent);
+            _trafficRouteLabel = AddInspectorText(tripDetails);
+            CreateUiAccordion(_trafficContent, UiText.InspectorTrafficComparison, false, UiTheme.RoadGray,
+                out RectTransform comparison, null);
+            _trafficPinButton = AddInspectorButton(comparison, "PinTraffic", ToggleTrafficPin, out _trafficPinText);
+            _trafficComparison = AddInspectorText(comparison);
             _trafficContent.gameObject.SetActive(false);
         }
 
@@ -217,6 +229,7 @@ namespace XCity
                     UiText.TrafficDirectionLoad(flow, _shownTraffic.UnitsPerCar, _trafficTrucks);
             }
 
+            _trafficTripsGroup.gameObject.SetActive(_trafficRows.Length > 0);
             RefreshTrafficVisualHeader();
             RefreshTrafficComparison();
             TrafficFlowPair selected = null;
@@ -257,13 +270,20 @@ namespace XCity
         {
             if (_trafficVisualHeader == null || _trafficRoad < 0) return;
             for (int i = _trafficVisualHeader.childCount - 1; i >= 0; i--)
-                Destroy(_trafficVisualHeader.GetChild(i).gameObject);
+            {
+                GameObject child = _trafficVisualHeader.GetChild(i).gameObject;
+                child.SetActive(false);
+                Destroy(child);
+            }
 
             int rx = _trafficRoad / GridSize, rz = _trafficRoad % GridSize;
-            int load = _city.GetTrafficLoad(rx, rz);
-            Color loadColor = load > CitySimulation.JammedRoadLoad ? UiTheme.Danger :
-                load >= CitySimulation.BusyRoadLoad ? UiTheme.Warning : UiTheme.Positive;
-            CreateUiMetricBar(_trafficVisualHeader, UiText.Traffic, $"{load}%", load / 100f, loadColor);
+            if (!_city.TrafficResultsPending)
+            {
+                int load = _city.GetTrafficLoad(rx, rz);
+                Color loadColor = load > CitySimulation.JammedRoadLoad ? UiTheme.Danger :
+                    load >= CitySimulation.BusyRoadLoad ? UiTheme.Warning : UiTheme.Positive;
+                CreateUiMetricBar(_trafficVisualHeader, UiText.Traffic, $"{load}%", load / 100f, loadColor);
+            }
 
             if (_shownTraffic != null && _trafficHeading >= 0)
             {

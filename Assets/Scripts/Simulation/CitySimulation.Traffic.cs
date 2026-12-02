@@ -29,6 +29,7 @@ namespace XCity
 
         internal bool DeferTraffic { get; set; }
         internal int TrafficVersion { get; private set; }
+        internal bool TrafficResultsPending => _trafficResult == null || _trafficDirty;
         internal bool HasTrafficJam => _trafficResult?.HasJam == true;
 
         internal int GetPrivateTrafficLoad(int x, int z)

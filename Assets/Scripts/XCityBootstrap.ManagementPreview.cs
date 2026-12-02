@@ -112,6 +112,7 @@ namespace XCity
                 throw new InvalidOperationException("Building inspection did not show the selected lot.");
             yield return ManagementFrame("building", _infoPanel, _infoActions.GetComponentsInChildren<Button>());
             CloseInfoView();
+            yield return CaptureInspectorActions();
 
             SelectTool(BuildTool.BusRoute);
             yield return ManagementFrame("bus", (RectTransform)_busPanel.transform, _confirmBus, _deleteBus);
@@ -134,6 +135,158 @@ namespace XCity
 
             Debug.Log($"XCITY_MANAGEMENT {Screen.width}x{Screen.height} slots=pass dialogs=pass inspection=pass routes=4 crashlog=pass");
             Application.Quit();
+        }
+
+        private IEnumerator CaptureInspectorActions()
+        {
+            Vector2Int home = default;
+            for (int x = CitySimulation.LegacyOffset + 18; x < GridSize - 3 && home == default; x++)
+            for (int z = CitySimulation.LegacyOffset + 16; z < GridSize - 3 && home == default; z++)
+            {
+                bool clear = true;
+                float height = WorldTerrain.SurfaceY(x, z);
+                for (int dx = -2; dx <= 2 && clear; dx++)
+                for (int dz = -2; dz <= 2 && clear; dz++)
+                    clear = _city.GetCell(x + dx, z + dz).Type == CellType.Empty &&
+                        WorldTerrain.IsLand(x + dx, z + dz) && !WorldTerrain.IsSlope(x + dx, z + dz) &&
+                        WorldTerrain.SurfaceY(x + dx, z + dz) == height;
+                if (clear) home = new Vector2Int(x, z);
+            }
+            Vector2Int road = home + Vector2Int.right, plant = road + Vector2Int.right;
+            if (home == default || !_city.TrySetCell(home.x, home.y, CellType.Residential) ||
+                !_city.TrySetCell(road.x, road.y, CellType.Road))
+                throw new InvalidOperationException("Could not prepare the inspector preview neighborhood.");
+
+            FocusCamera(new Vector3((home.x + .5f) * CellSize, 0f, (home.y + .5f) * CellSize));
+            RefreshSceneDetail(int.MaxValue);
+            _inspectedCell = home;
+            RefreshHUD();
+            if (_infoDiagnosisText.text != UiText.UtilityNetworkShortage(UtilityKind.Power, false) || !_infoDiagnosisButton.gameObject.activeSelf)
+                throw new InvalidOperationException("The disconnected home did not identify the missing power supply.");
+
+            PreviewDeliveryClick(_infoPinButton);
+            yield return new WaitForSecondsRealtime(.3f);
+            yield return ManagementFrame("inspector-pinned", _infoPanel, _infoPinButton, _infoMoreButton, _infoPrimaryButton,
+                _infoDiagnosisButton);
+
+            var infrastructure = _infoDynamicSection.Find(nameof(InspectorGroup.Infrastructure));
+            var infrastructureBody = infrastructure.Find("AccordionBody").gameObject;
+            if (infrastructureBody.activeSelf)
+                throw new InvalidOperationException("Inspector details must start collapsed.");
+            PreviewDeliveryClick(infrastructure.GetComponentInChildren<Button>());
+            Canvas.ForceUpdateCanvases();
+            if (!infrastructureBody.activeSelf)
+                throw new InvalidOperationException("The infrastructure details did not expand.");
+
+            float overflow = _infoScroll.content.rect.height - _infoViewport.rect.height;
+            if (overflow > 1f)
+            {
+                Vector2 startInPanel = RectTransformUtility.WorldToScreenPoint(null,
+                    _infoViewport.TransformPoint(_infoViewport.rect.center));
+                var swipe = new UnityEngine.EventSystems.PointerEventData(UnityEngine.EventSystems.EventSystem.current)
+                {
+                    position = startInPanel,
+                    button = UnityEngine.EventSystems.PointerEventData.InputButton.Left
+                };
+                _infoScroll.OnBeginDrag(swipe);
+                swipe.position += Vector2.up * Mathf.Min(overflow * 2f, Screen.height * .25f);
+                _infoScroll.OnDrag(swipe);
+                _infoScroll.OnEndDrag(swipe);
+                _infoScroll.StopMovement();
+                Canvas.ForceUpdateCanvases();
+                if (_infoScroll.content.anchoredPosition.y <= 0f)
+                    throw new InvalidOperationException("Dragging inside the right panel did not scroll the details.");
+            }
+
+            float scrollOffset = _infoScroll.content.anchoredPosition.y;
+            _infoModularSignature = null;
+            RefreshInfoViewHUD();
+            yield return null;
+            Canvas.ForceUpdateCanvases();
+            infrastructure = _infoDynamicSection.Find(nameof(InspectorGroup.Infrastructure));
+            if (!infrastructure.Find("AccordionBody").gameObject.activeInHierarchy ||
+                Mathf.Abs(_infoScroll.content.anchoredPosition.y - scrollOffset) > .5f)
+                throw new InvalidOperationException("A refreshed inspector reset the open section or scroll position.");
+            yield return ManagementFrame("inspector-scrolled", _infoPanel, _infoPinButton, _infoMoreButton, _infoPrimaryButton);
+
+            PreviewDeliveryClick(infrastructure.GetComponentInChildren<Button>());
+            Canvas.ForceUpdateCanvases();
+
+            var start = new Vector2(Screen.width * .31f, Screen.height * .53f);
+            var end = start + Vector2.right * (Screen.width * .06f);
+            Vector3 center = _camTarget;
+            float distance = _camDistance;
+            BeginGesture(start);
+            EndGesture(start);
+            BeginGesture(start);
+            ContinueGesture(end);
+            EndGesture(end);
+            var first = new Touch { position = start };
+            var second = new Touch { position = end };
+            BeginTwoFingerGesture(first, second);
+            first.position -= Vector2.right * 16f;
+            second.position += Vector2.right * 16f;
+            ContinueTwoFingerGesture(first, second);
+            if (_infoPin?.Point != home || _inspectedCell != home || _inspectionOutline?.enabled != true ||
+                Vector3.Distance(center, _camTarget) < .1f || Mathf.Abs(distance - _camDistance) < .1f)
+                throw new InvalidOperationException("Pinning did not preserve the home during tap, pan and zoom.");
+
+            center = _camTarget;
+            distance = _camDistance;
+            PreviewDeliveryClick(_infoDiagnosisButton);
+            if (_overlays.Mode != CityOverlayMode.Power || _inspectedCell != home ||
+                _infoPinCaption.text != UiText.InspectorBack)
+                throw new InvalidOperationException("The network view lost the home or the return action.");
+            yield return ManagementFrame("inspector-network", _infoPanel, _infoPinButton, _infoPrimaryButton);
+
+            if (!_city.TrySetCell(plant.x, plant.y, CellType.PowerPlant))
+                throw new InvalidOperationException("Could not connect the inspector preview generator.");
+            FocusCamera(new Vector3((plant.x + .5f) * CellSize, 0f, (plant.y + .5f) * CellSize));
+            Vector2 tap = _cam.WorldToScreenPoint(_camTarget);
+            BeginGesture(tap);
+            EndGesture(tap);
+            if (_inspectedCell != plant || _infoPrimaryAction != InspectorAction.Output)
+                throw new InvalidOperationException("The generator did not offer its output control.");
+            PreviewDeliveryClick(_infoPrimaryButton);
+            if (!_infoUpgradeSection.gameObject.activeInHierarchy || !_infoUtilitySlider.gameObject.activeInHierarchy)
+                throw new InvalidOperationException("Adjusting output did not expand the utility controls.");
+            PreviewDeliveryClick(_infoPinButton);
+            if (_overlays.Mode != CityOverlayMode.None || _inspectedCell != home ||
+                _camTarget != center || _camDistance != distance || _infoDiagnosisText.text != UiText.UtilityNetworkShortage(UtilityKind.Water, false))
+                throw new InvalidOperationException("Returning did not restore the home and refresh the cause after connecting power.");
+
+            long money = _city.Money;
+            PreviewDeliveryClick(_infoMoreButton);
+            PreviewDeliveryClick(_infoDemolish);
+            if (_city.Money != money || _city.GetCell(home.x, home.y).Type != CellType.Residential || !_infoDemolition.HasValue)
+                throw new InvalidOperationException("The first demolition press must only stage the quote.");
+            yield return ManagementFrame("inspector-actions", _infoPanel, _infoDemolish);
+            PreviewDeliveryClick(_infoMoreButton);
+            if (_infoDemolition.HasValue || _infoMoreActions.gameObject.activeSelf)
+                throw new InvalidOperationException("Closing more actions did not cancel the demolition quote.");
+
+            if (!_city.TrySetCell(home.x, home.y, CellType.Empty))
+                throw new InvalidOperationException("Could not remove the pinned preview home.");
+            RefreshHUD();
+            if (_infoPin.HasValue || _inspectedCell.HasValue)
+                throw new InvalidOperationException("The removed home stayed pinned.");
+            _inspectedCell = road;
+            RefreshHUD();
+            OpenOverlayFromInspector(CityOverlayMode.Traffic);
+            if (_trafficRoad != CitySimulation.CellIndex(road.x, road.y))
+                throw new InvalidOperationException("Opening traffic from a road did not select its flow.");
+            PreviewDeliveryClick(_infoPinButton);
+            if (_trafficRoad >= 0 || _inspectedCell != road || _overlays.Mode != CityOverlayMode.None)
+                throw new InvalidOperationException("Returning from traffic did not restore the road inspector.");
+            PreviewDeliveryClick(_infoPrimaryButton);
+            if (_activeTool != BuildTool.RoadEdit || _roadEditSelection.Targets.Count != 1 ||
+                !_roadEditPanel.gameObject.activeInHierarchy)
+                throw new InvalidOperationException("The road action did not open the existing editor for the selected segment.");
+            CloseRoadEditPanel();
+            if (!ViewingMap || _inspectedCell != road)
+                throw new InvalidOperationException("Closing the editor did not return to the selected road.");
+            CloseInfoView();
+            Debug.Log($"XCITY_INSPECTOR_ACTIONS {Screen.width}x{Screen.height} pin=pass navigation=pass utility=pass demolition=pass road=pass scroll=pass");
         }
 
         private void FrameManagementPreview()

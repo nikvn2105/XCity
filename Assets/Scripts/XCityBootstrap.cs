@@ -1006,6 +1006,7 @@ namespace XCity
         {
             if (!_isDragging || _panMoved || _farmDeliveryInspection.IsOpen ||
                 IsPanMovement(position) || IsPointerOverUI(position)) return;
+            if (_infoPin.HasValue && !_infoReturn.HasValue) return;
             if (!TrySelectTrafficRoad(position) && !TryBeginFollowFromPointer(position))
             {
                 ClearFollow();
@@ -2088,7 +2089,7 @@ namespace XCity
             }
             if (type == CellType.Residential || type == CellType.Commercial)
                 label += " · " + UiText.LandValueFact(_city.GetLandValue(point.x, point.y));
-            if (type == CellType.Road)
+            if (type == CellType.Road && !_city.TrafficResultsPending)
                 label += $" · {UiText.TrafficLoad(_city.GetTrafficLoad(point.x, point.y))}";
             if (UtilityCatalog.Kind(cell) != UtilityKind.None)
             {

@@ -555,6 +555,8 @@ namespace XCity.Tests
 
             var view = new FarmDeliveryInspection();
             Assert.True(view.Open(city, Market(23)));
+            Assert.Equal(view.Status, city.ReadFarmDelivery(Market(23), false, null, out int marketUnits));
+            Assert.Equal(view.Units, marketUnits);
             Assert.False(view.Warehouse);
             Assert.Equal(CitySimulation.FarmMarketDemand, view.Units);
             Assert.Equal(FarmDeliveryStatus.MarketFull, view.Status);
@@ -581,10 +583,14 @@ namespace XCity.Tests
             city.GetFarmWarehouseReport(Warehouse);
             Assert.True(view.Refresh(city));
             Assert.Equal(FarmDeliveryStatus.Updating, view.Status);
+            Assert.Equal(view.Status, city.ReadFarmDelivery(Warehouse, true, null, out int updatingUnits));
+            Assert.Equal(view.Units, updatingUnits);
             Assert.Null(view.Selected);
             city.Tick();
             Assert.True(view.Refresh(city));
             Assert.Equal(FarmDeliveryStatus.NoRoute, view.Status);
+            Assert.Equal(view.Status, city.ReadFarmDelivery(Warehouse, true, null, out int disconnectedUnits));
+            Assert.Equal(view.Units, disconnectedUnits);
             Assert.Empty(view.Rows);
 
             Assert.True(city.TryBuildRoad(new[] { (_x + 20, _z - 1), (_x + 20, _z - 2),
