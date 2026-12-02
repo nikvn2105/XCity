@@ -110,64 +110,64 @@ namespace XCity
             if (kind == UtilityKind.Water)
             {
                 int baseKw = cell.Model == BuildingModel.LargeWaterPump
-                    ? (cell.HasUtilityModule ? 240 : 180)
-                    : 50;
+                    ? (cell.HasUtilityModule ? 135 : 100)
+                    : 30;
                 return Math.Max(10, baseKw * Output(cell) / DefaultOutput);
             }
             if (kind == UtilityKind.Sewage)
             {
                 int baseKw = cell.Model == BuildingModel.WastewaterWorks
-                    ? (cell.HasUtilityModule ? 265 : 200)
-                    : 45;
+                    ? (cell.HasUtilityModule ? 145 : 110)
+                    : 25;
                 return Math.Max(10, baseKw * Output(cell) / DefaultOutput);
             }
             if (kind == UtilityKind.Garbage)
-                return GarbageCatalog.NeedsPower(cell.Model) ? Math.Max(20, 90 * Output(cell) / DefaultOutput) : 0;
+                return GarbageCatalog.NeedsPower(cell.Model) ? Math.Max(15, 50 * Output(cell) / DefaultOutput) : 0;
 
             int lotTiles = cell.HasBuildingLot ? Math.Max(1, cell.LotWidth * cell.LotDepth) : 1;
             int hourly = HourlyPowerPercent(cell.Type, hour);
 
             if (cell.Type == CellType.Residential)
             {
-                if (cell.Level == 0) return 10;
+                if (cell.Level == 0) return 20;
                 int residents = Math.Max(6, BuildingCatalog.Residents(cell));
-                int baseKw = residents * 2;
+                int baseKw = residents;
                 if (CitySimulation.ZoneLotDensity(cell) == Density.High) baseKw = baseKw * 85 / 100;
-                return Math.Max(10, (baseKw * hourly + 50) / 100);
+                return Math.Max(8, (baseKw * hourly + 50) / 100);
             }
             if (cell.Type == CellType.Commercial)
             {
-                if (cell.Level == 0) return 10;
+                if (cell.Level == 0) return 20;
                 int jobs = Math.Max(4, ServiceCatalog.Jobs(cell));
-                int baseKw = jobs * 4 + lotTiles * 10;
-                return Math.Max(12, (baseKw * hourly + 50) / 100);
+                int baseKw = jobs * 2 + lotTiles * 6;
+                return Math.Max(10, (baseKw * hourly + 50) / 100);
             }
             if (cell.Type == CellType.Industrial)
             {
-                if (cell.Level == 0) return 10;
+                if (cell.Level == 0) return 20;
                 int jobs = Math.Max(6, ServiceCatalog.Jobs(cell));
-                int baseKw = jobs * 7 + lotTiles * 20;
-                return Math.Max(15, (baseKw * hourly + 50) / 100);
+                int baseKw = (jobs * 7 + 1) / 2 + lotTiles * 12;
+                return Math.Max(14, (baseKw * hourly + 50) / 100);
             }
-            if (CitySimulation.IsFarm(cell.Model)) return 25;
-            if (cell.Model == BuildingModel.RiceMill) return 80;
-            if (cell.Model == BuildingModel.FarmWarehouse) return 30;
-            if (ParkCatalog.IsPark(cell.Model) || cell.Model == BuildingModel.ParkingLot) return 10 * lotTiles;
+            if (CitySimulation.IsFarm(cell.Model)) return 20;
+            if (cell.Model == BuildingModel.RiceMill) return 55;
+            if (cell.Model == BuildingModel.FarmWarehouse) return 20;
+            if (ParkCatalog.IsPark(cell.Model) || cell.Model == BuildingModel.ParkingLot) return 6 * lotTiles;
             if (cell.Type == CellType.School)
             {
-                int baseKw = cell.Model == BuildingModel.University ? 240 :
-                    cell.Model == BuildingModel.HighSchool ? 110 : 60;
-                return Math.Max(20, (baseKw * hourly + 50) / 100);
+                int baseKw = cell.Model == BuildingModel.University ? 120 :
+                    cell.Model == BuildingModel.HighSchool ? 65 : 35;
+                return Math.Max(15, (baseKw * hourly + 50) / 100);
             }
             if (cell.Type == CellType.CivicService)
             {
                 int baseKw = cell.Model switch
                 {
-                    BuildingModel.Hospital or BuildingModel.Harbor or BuildingModel.RailStation or BuildingModel.MetroStation => 220,
-                    BuildingModel.FireStation or BuildingModel.PoliceStation or BuildingModel.ShoppingMall => 140,
-                    _ => 55 * Math.Min(lotTiles, 4)
+                    BuildingModel.Hospital or BuildingModel.Harbor or BuildingModel.RailStation or BuildingModel.MetroStation => 110,
+                    BuildingModel.FireStation or BuildingModel.PoliceStation or BuildingModel.ShoppingMall => 75,
+                    _ => 30 * Math.Min(lotTiles, 4)
                 };
-                return Math.Max(15, (baseKw * hourly + 50) / 100);
+                return Math.Max(12, (baseKw * hourly + 50) / 100);
             }
             return 10;
         }
