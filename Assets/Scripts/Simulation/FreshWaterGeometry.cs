@@ -5,17 +5,19 @@ namespace XCity
     // Visual shoreline only. Each edge shares the same land/water samples with its neighboring tile.
     internal readonly struct FreshWaterOutline
     {
-        internal const float BankWidth = 0.22f; // proportion of a cell
+        private readonly int _x, _z;
         private readonly byte _dry;
         private readonly bool _subdivide;
         private readonly byte _splitEdges;
-        internal const int MaxPolygonPoints = 5;
+        internal const int MaxPolygonPoints = 6;
 
-        internal FreshWaterOutline(byte dry, bool subdivide = false, byte splitEdges = 0)
+        internal FreshWaterOutline(byte dry, bool subdivide = false, byte splitEdges = 0, int x = 0, int z = 0)
         {
             _splitEdges = splitEdges;
             _dry = dry;
             _subdivide = subdivide || dry != 0;
+            _x = x;
+            _z = z;
         }
 
         internal int PatchCount => _subdivide ? 8 : _splitEdges != 0 ? 2 : 1;
@@ -65,7 +67,7 @@ namespace XCity
             if (east) dry |= 32;
             if (east || south || WorldTerrain.IsLand(x + 1, z - 1)) dry |= 64;
             if (south) dry |= 128;
-            return new FreshWaterOutline(dry, subdivide);
+            return new FreshWaterOutline(dry, subdivide, x: x, z: z);
         }
 
         internal void Patch(int patch, Span<Point> wet, Span<Point> bank, out int wetCount, out int bankCount)
@@ -119,7 +121,10 @@ namespace XCity
                 {
                     Point upper = Rim[dry ? current : previous];
                     Point lower = Rim[dry ? previous : current];
-                    float t = BankWidth * 2f; // from the dry sample toward the wet sample
+                    // A shared segment has the same endpoints in both tiles.
+                    float wave = WorldTerrain.Noise(_x + (upper.U + lower.U) * 0.5f,
+                        _z + (upper.V + lower.V) * 0.5f, 3);
+                    float t = 0.28f + wave * 0.38f;
                     var edge = new Point(upper.U + (lower.U - upper.U) * t, upper.V + (lower.V - upper.V) * t, true);
                     wet[wetCount++] = edge;
                     bank[bankCount++] = edge;
@@ -142,15 +147,19 @@ namespace XCity
 
             int cut = CutIndex(wet);
             Point a = wet[cut], b = wet[cut + 1];
-            if (a.U == b.U || a.V == b.V) return;
+            // Changing bank width along a straight reach must not turn every triangle into a bend.
+            if (Math.Abs(a.U - b.U) < 0.10f || Math.Abs(a.V - b.V) < 0.10f) return;
 
-            // Sample a quadratic with its control point toward the isolated sample.
-            // The rounded cut stays inside its original triangle and shares both endpoints.
+            // Sample the same quadratic on both sides of the cut, in opposite winding order.
             Point tip = wetCount == 3 ? wet[0] : bank[0];
-            var middle = new Point((a.U + b.U) * 0.35f + tip.U * 0.30f,
-                (a.V + b.V) * 0.35f + tip.V * 0.30f, true);
-            Insert(wet, ref wetCount, cut + 1, middle);
-            Insert(bank, ref bankCount, CutIndex(bank) + 1, middle);
+            float controlU = (a.U + b.U) * 0.20f + tip.U * 0.60f;
+            float controlV = (a.V + b.V) * 0.20f + tip.V * 0.60f;
+            var first = new Point((4f * a.U + 4f * controlU + b.U) / 9f,
+                (4f * a.V + 4f * controlV + b.V) / 9f, true);
+            var second = new Point((a.U + 4f * controlU + 4f * b.U) / 9f,
+                (a.V + 4f * controlV + 4f * b.V) / 9f, true);
+            Insert(wet, ref wetCount, cut + 1, first, second);
+            Insert(bank, ref bankCount, CutIndex(bank) + 1, second, first);
 
             static int SampleIndex(Span<Point> points, int count)
             {
@@ -162,11 +171,12 @@ namespace XCity
 
             static int CutIndex(Span<Point> points) => points[1].Waterline ? 1 : 2;
 
-            static void Insert(Span<Point> points, ref int count, int index, Point point)
+            static void Insert(Span<Point> points, ref int count, int index, Point first, Point second)
             {
-                for (int i = count; i > index; i--) points[i] = points[i - 1];
-                points[index] = point;
-                count++;
+                for (int i = count - 1; i >= index; i--) points[i + 2] = points[i];
+                points[index] = first;
+                points[index + 1] = second;
+                count += 2;
             }
         }
 
@@ -260,6 +270,9 @@ namespace XCity
 
         private const float BaseY = BridgeProfile.WaterSurface + Lift;
 
+        internal static FreshWaterPatch ShoreWaterAt(int x, int z) =>
+            WorldTerrain.IsFreshWater(x, z) ? At(x, z) : new FreshWaterPatch(BridgeProfile.WaterSurface);
+
         internal static FreshWaterPatch At(int x, int z)
         {
             if (WorldTerrain.WaterKind(x, z) == WaterKind.Lake)
@@ -278,7 +291,7 @@ namespace XCity
             {
                 WaterKind.River => (center + (StreamLevel(nx, nz) + BaseY)) * 0.5f,
                 WaterKind.Lake => WorldTerrain.SurfaceY(nx, nz) + BaseY,
-                WaterKind.Sea => BaseY,
+                WaterKind.Sea => BridgeProfile.WaterSurface,
                 _ => (a + b) * 0.5f
             };
         }
@@ -323,7 +336,8 @@ namespace XCity
                     case WaterKind.River: total += StreamLevel(tx, tz); count++; break;
                 }
             }
-            return sea || count == 0 ? BaseY : total / count + BaseY;
+            if (sea) return BridgeProfile.WaterSurface;
+            return count == 0 ? BaseY : total / count + BaseY;
         }
     }
 }

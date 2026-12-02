@@ -35,40 +35,16 @@ namespace XCity
             renderer.SetPropertyBlock(_freshWaterProperties);
         }
 
-        // Put each bank in a neighboring land tile's existing ground batch, including
-        // when the water tile lies in a chunk that would otherwise have no ground mesh.
-        private void AddFreshWaterBanks(MeshBuilder ground, int x, int z, Vector3 landCenter)
-        {
-            if (WorldTerrain.Current.Style == MapStyle.Classic) return;
-            for (int dx = -1; dx <= 1; dx++)
-            for (int dz = -1; dz <= 1; dz++)
-            {
-                int wx = x + dx, wz = z + dz;
-                if (!WorldTerrain.IsFreshWater(wx, wz) || !TryGetBankOwner(wx, wz, out int lx, out int lz) ||
-                    lx != x || lz != z) continue;
-                ground.SetFrame(new Vector3(landCenter.x + dx * _cellSize, 0f, landCenter.z + dz * _cellSize), 0);
-                AddFreshWaterBank(ground, wx, wz);
-            }
-            ground.SetFrame(landCenter, 0);
-        }
-
-        private static bool TryGetBankOwner(int x, int z, out int ownerX, out int ownerZ)
-        {
-            for (ownerX = x - 1; ownerX <= x + 1; ownerX++)
-            for (ownerZ = z - 1; ownerZ <= z + 1; ownerZ++)
-                if (WorldTerrain.IsLand(ownerX, ownerZ)) return true;
-            ownerZ = 0;
-            return false;
-        }
-
-        private void AddFreshWaterBank(MeshBuilder ground, int x, int z)
+        // Each water tile owns its shoulder. Both LOD paths emit the same shoreline mesh.
+        private void AddWaterBank(MeshBuilder ground, int x, int z, Vector3 center)
         {
             FreshWaterOutline outline = FreshWaterOutline.At(x, z);
             if (outline.PatchCount == 1) return;
 
-            Color32 lip = Color32.Lerp(BankEarth, GrassDark, 0.65f);
-            var wetEarth = new Color32(76, 93, 65, 255);
-            Span<BankVertex> vertices = stackalloc BankVertex[8 * 3 * 3];
+            ground.WetSurface = false;
+            ground.SetFrame(new Vector3(center.x, 0f, center.z), 0);
+            const int maxBankVertices = 8 * (FreshWaterOutline.MaxPolygonPoints - 2) * 3;
+            Span<BankVertex> vertices = stackalloc BankVertex[maxBankVertices];
             int count = BuildBank(x, z, outline, vertices);
             vertices = vertices.Slice(0, count);
             for (int i = 0; i < count; i++)
@@ -81,11 +57,11 @@ namespace XCity
 
             // Bank shoulders can straddle water tiles (and chunk boundaries).
             // Include those faces when computing normals at shared vertices.
-            Span<BankVertex> neighbor = stackalloc BankVertex[8 * 3 * 3];
+            Span<BankVertex> neighbor = stackalloc BankVertex[maxBankVertices];
             for (int dx = -1; dx <= 1; dx++)
             for (int dz = -1; dz <= 1; dz++)
             {
-                if (dx == 0 && dz == 0 || !WorldTerrain.IsFreshWater(x + dx, z + dz)) continue;
+                if (dx == 0 && dz == 0 || WorldTerrain.IsLand(x + dx, z + dz)) continue;
                 var other = FreshWaterOutline.At(x + dx, z + dz);
                 if (other.PatchCount == 1) continue;
                 int otherCount = BuildBank(x + dx, z + dz, other, neighbor);
@@ -105,11 +81,17 @@ namespace XCity
                 var a = vertices[i];
                 var b = vertices[i + 1];
                 var c = vertices[i + 2];
-                ground.AddTriangleColors(a.Position, b.Position, c.Position, Color(a), Color(b), Color(c),
-                    Vector3.up, normals: (a.Normal.normalized, b.Normal.normalized, c.Normal.normalized));
+                Color32 color = _infoView ? NeutralLand : GrassLight;
+                ground.AddTriangleColors(a.Position, b.Position, c.Position, color, color, color,
+                    Vector3.up, _infoView ? BuildingSurface.Plain : BuildingSurface.Terrain,
+                    normals: (Normal(a), Normal(b), Normal(c)));
             }
 
-            Color32 Color(BankVertex vertex) => vertex.Point.Waterline ? wetEarth : lip;
+            ground.SetFrame(center, 0);
+
+            Vector3 Normal(BankVertex vertex) => vertex.Point.Waterline
+                ? vertex.Normal.normalized
+                : NaturalGroundNormal(x, z, vertex.Point.U, vertex.Point.V);
         }
 
         private struct BankVertex
@@ -120,7 +102,7 @@ namespace XCity
 
         private int BuildBank(int x, int z, FreshWaterOutline outline, Span<BankVertex> vertices)
         {
-            FreshWaterPatch water = FreshWaterProfile.At(x, z);
+            FreshWaterPatch water = FreshWaterProfile.ShoreWaterAt(x, z);
             TerrainPatch land = FreshWaterProfile.LandLipAt(x, z);
             Span<FreshWaterOutline.Point> wet = stackalloc FreshWaterOutline.Point[FreshWaterOutline.MaxPolygonPoints];
             Span<FreshWaterOutline.Point> bank = stackalloc FreshWaterOutline.Point[FreshWaterOutline.MaxPolygonPoints];

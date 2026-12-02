@@ -73,10 +73,15 @@ namespace XCity
                     if (TryReadSampleCity(out var sample)) return sample;
                     throw new InvalidOperationException("The bundled sample city could not be restored.");
                 }
-                if (!StarterHighwayPreview) return XCityPreviewCity.Create(startingMoney: 900000);
-                WorldTerrain.Use(new MapSpec(MapStyle.Continent, 9));
+                if (!StarterHighwayPreview && !TerrainEvidencePreview) return XCityPreviewCity.Create(startingMoney: 900000);
+                bool coastProfiles = TerrainEvidencePreview && HasTerrainArg("-xcityCoastProfiles");
+                _newMapStyle = MapStyle.Continent;
+                _newMapSeed = 9;
+                WorldTerrain.Use(coastProfiles ? NewMapSpec : new MapSpec(MapStyle.Continent, 9));
                 var preview = new CitySimulation();
                 if (!preview.TryGenerateStarterHighway()) throw new InvalidOperationException("Starter highway preview could not generate its route.");
+                if (coastProfiles) return preview;
+                if (TerrainEvidencePreview) return PrepareTerrainEvidenceCity(preview);
                 return PrepareOutsidePreview(preview);
             }
 #endif

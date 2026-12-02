@@ -27,6 +27,7 @@ Shader "XCity/Water"
             fixed4 _XCitySkyZenith;
             float4 _XCitySunDir;
             sampler2D _XCityShoreTex;
+            float _XCityCoastalProfiles;
             float _XCityQuality;
             float _XCityFreshWater;
             float _XCityTime;
@@ -117,7 +118,8 @@ Shader "XCity/Water"
 
                 float isFresh = step(0.5, _XCityFreshWater);
                 float2 shoreUv = i.worldPos.xz * (1.0 / 2048.0);
-                float shore = isFresh > 0.5 ? i.freshData.x : tex2D(_XCityShoreTex, shoreUv).r;
+                float2 seaCoast = isFresh > 0.5 ? float2(0.0, 0.0) : tex2D(_XCityShoreTex, shoreUv).rg;
+                float shore = isFresh > 0.5 ? i.freshData.x : seaCoast.x;
                 float rapids = i.freshData.y * isFresh;
 
                 // Flow vector from vertex color BA (*2-1); zero on lakes and sea.
@@ -134,7 +136,7 @@ Shader "XCity/Water"
 
                 // Depth color: clear turquoise near shore -> rich deep channel -> cool grey-blue far ocean.
                 fixed3 shallowCol = _XCityWaterShallow.rgb;
-                float shallowMask = smoothstep(0.06, 0.92, shore);
+                float shallowMask = smoothstep(0.06, 0.92, lerp(shore, seaCoast.y, _XCityCoastalProfiles * (1.0 - isFresh)));
                 fixed3 seaDeep = lerp(deepCol, fixed3(0.18, 0.27, 0.35), (1.0 - isFresh) * (1.0 - shore) * 0.42);
                 fixed3 albedo = lerp(seaDeep, shallowCol, shallowMask);
 

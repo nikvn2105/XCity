@@ -39,17 +39,22 @@ namespace XCity
     {
         public readonly MapStyle Style;
         public readonly int Seed;
+        public readonly bool CoastalProfiles;
+        public readonly bool WideBeaches;
 
-        public MapSpec(MapStyle style, int seed)
+        public MapSpec(MapStyle style, int seed, bool coastalProfiles = false, bool wideBeaches = false)
         {
             Style = style;
             Seed = style == MapStyle.Classic ? 0 : seed;
+            CoastalProfiles = style != MapStyle.Classic && (coastalProfiles || wideBeaches);
+            WideBeaches = CoastalProfiles && wideBeaches;
         }
 
         public static MapSpec Classic => new MapSpec(MapStyle.Classic, 0);
-        public bool Equals(MapSpec other) => Style == other.Style && Seed == other.Seed;
+        public bool Equals(MapSpec other) => Style == other.Style && Seed == other.Seed &&
+            CoastalProfiles == other.CoastalProfiles && WideBeaches == other.WideBeaches;
         public override bool Equals(object obj) => obj is MapSpec other && Equals(other);
-        public override int GetHashCode() => ((int)Style * 397) ^ Seed;
+        public override int GetHashCode() => HashCode.Combine(Style, Seed, CoastalProfiles, WideBeaches);
         public static bool operator ==(MapSpec a, MapSpec b) => a.Equals(b);
         public static bool operator !=(MapSpec a, MapSpec b) => !a.Equals(b);
     }
@@ -133,6 +138,7 @@ namespace XCity
         private static WaterKind[] _water;
         private static int[] _downstream;
         private static byte[] _tiers;
+        private static byte[] _sand;
         private static float[] _corners = new float[(Size + 1) * (Size + 1)];
         private static float[] _height = MapGenerator.Generate(MapSpec.Classic, out _start, out _water, out _downstream, out _tiers);
         private static (int X, int Z) _start;
@@ -159,9 +165,9 @@ namespace XCity
                 }
                 else
                 {
-                    _height = MapGenerator.Generate(spec, out _start, out _water, out _downstream, out _tiers);
+                    _height = MapGenerator.Generate(spec, out _start, out _water, out _downstream, out _tiers, out _sand);
                     _corners = spec.Style == MapStyle.Classic ? new float[(Size + 1) * (Size + 1)] :
-                        MapGenerator.BuildSurfaceCorners(_tiers, _water);
+                        MapGenerator.BuildSurfaceCorners(_tiers, _water, spec.CoastalProfiles ? _height : null);
                     Current = spec;
                 }
                 OriginalTiers.Clear();
@@ -195,7 +201,8 @@ namespace XCity
         {
             for (int cx = x; cx <= Math.Min(Size, x + 2); cx++)
             for (int cz = z; cz <= Math.Min(Size, z + 2); cz++)
-                _corners[cx * (Size + 1) + cz] = MapGenerator.SurfaceCorner(_tiers, _water, cx, cz);
+                _corners[cx * (Size + 1) + cz] = MapGenerator.SurfaceCorner(_tiers, _water, cx, cz,
+                    coastalHeight: Current.CoastalProfiles ? _height : null);
         }
 
         internal static TerrainPatch SurfaceAfterEdit(int x, int z, int changedIndex, byte tier, IReadOnlyDictionary<int, byte> planned) =>
@@ -242,7 +249,8 @@ namespace XCity
             {
                 cx = Math.Clamp(cx, 0, Size);
                 cz = Math.Clamp(cz, 0, Size);
-                return preview ? MapGenerator.SurfaceCorner(_tiers, _water, cx, cz, changedIndex, tier, planned)
+                return preview ? MapGenerator.SurfaceCorner(_tiers, _water, cx, cz, changedIndex, tier, planned,
+                        Current.CoastalProfiles ? _height : null)
                     : _corners[cx * (Size + 1) + cz];
             }
 
@@ -261,6 +269,29 @@ namespace XCity
             return GetSurface(x, z).Sample(u - x, v - z);
         }
 
+        internal static (float X, float Z) GroundGradient(int x, int z, float u, float v)
+        {
+            var sw = Gradient(x, z);
+            var se = Gradient(x + 1, z);
+            var nw = Gradient(x, z + 1);
+            var ne = Gradient(x + 1, z + 1);
+            return (Lerp(Lerp(sw.X, se.X, u), Lerp(nw.X, ne.X, u), v),
+                Lerp(Lerp(sw.Z, se.Z, u), Lerp(nw.Z, ne.Z, u), v));
+
+        }
+
+        internal static (float X, float Z) Gradient(int cx, int cz) =>
+            ((CornerY(cx + 1, cz) - CornerY(cx - 1, cz)) * 0.5f,
+                (CornerY(cx, cz + 1) - CornerY(cx, cz - 1)) * 0.5f);
+
+        internal static (float X, float Z, float Chance) ScenerySite(int x, int z, int layer)
+        {
+            // Use the map seed independently of the simulation random stream.
+            int sx = unchecked(x + Current.Seed * 17 + layer * 137);
+            int sz = unchecked(z + Current.Seed * 31 - layer * 47);
+            return (0.16f + Hash(sx, sz) * 0.68f, 0.16f + Hash(sz, sx + 53) * 0.68f, Hash(sx - 71, sz + 59));
+        }
+
         public static float SlopeRise(int x, int z) => GetSurface(x, z).Rise;
 
         public static bool IsSlope(int x, int z) => GetSurface(x, z).IsSlope;
@@ -268,11 +299,20 @@ namespace XCity
         public static float LandHeight(int x, int z) =>
             x >= 0 && z >= 0 && x < Size && z < Size ? _height[x * Size + z] : -1f;
 
+        internal static byte SandCoverage(int x, int z) =>
+            _sand != null && (uint)x < Size && (uint)z < Size ? _sand[x * Size + z] : (byte)0;
+
         public static WaterKind WaterKind(int x, int z) =>
             x >= 0 && z >= 0 && x < Size && z < Size ? _water[x * Size + z] : XCity.WaterKind.Sea;
 
         public static bool IsFreshWater(int x, int z) =>
             WaterKind(x, z) is XCity.WaterKind.River or XCity.WaterKind.Lake;
+
+        internal static float SeaDepth(int x, int z) =>
+            (uint)x < Size && (uint)z < Size ? Math.Max(0f, -_height[x * Size + z]) : 8f;
+
+        internal static bool HasPortDepth(int x, int z) =>
+            !Current.CoastalProfiles || SeaDepth(x, z) >= MapGenerator.MinimumPortDepth;
 
         // The next river cell, packed as x * GridSize + z; -1 at the mouth or off the river.
         public static int Downstream(int x, int z) =>
@@ -311,10 +351,13 @@ namespace XCity
             return 1f - dx * dx - dz * dz;
         }
 
-        internal static float Noise(int x, int z, int span)
+        internal static float Noise(int x, int z, int span) => Noise(x, z, span, x / span, z / span);
+
+        internal static float Noise(float x, float z, int span) =>
+            Noise(x, z, span, (int)Math.Floor(x / span), (int)Math.Floor(z / span));
+
+        private static float Noise(float x, float z, int span, int sx, int sz)
         {
-            int sx = x / span;
-            int sz = z / span;
             float tx = (x - sx * span) / (float)span;
             float tz = (z - sz * span) / (float)span;
             tx = tx * tx * (3f - 2f * tx);

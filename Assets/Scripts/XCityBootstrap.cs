@@ -1171,11 +1171,11 @@ namespace XCity
                 TestPlane(y + BridgeProfile.WaterSurface, tier, false);
             }
 
-            if (topTier > 0)
+            // Even Classic has sloped banks between its flat land and the sea plane.
             {
                 Vector3 low = ray.GetPoint(waterDistance);
                 Vector3 high = ray.GetPoint(Mathf.Max(0f, waterDistance +
-                    (WorldTerrain.MaxSurfaceY + CityChunkRenderer.RoadY - BridgeProfile.WaterSurface) / vertical));
+                    (topTier * WorldTerrain.TerraceStep + CityChunkRenderer.RoadY - BridgeProfile.WaterSurface) / vertical));
                 int minX = Mathf.Clamp(Mathf.FloorToInt(Mathf.Min(low.x, high.x) / CellSize), 0, GridSize - 1);
                 int maxX = Mathf.Clamp(Mathf.FloorToInt(Mathf.Max(low.x, high.x) / CellSize), 0, GridSize - 1);
                 int minZ = Mathf.Clamp(Mathf.FloorToInt(Mathf.Min(low.z, high.z) / CellSize), 0, GridSize - 1);
@@ -1187,15 +1187,16 @@ namespace XCity
                 {
                     if (!WorldTerrain.IsLand(x, z))
                     {
-                        if (WorldTerrain.IsFreshWater(x, z))
+                        bool fresh = WorldTerrain.IsFreshWater(x, z);
+                        FreshWaterPatch water = FreshWaterProfile.ShoreWaterAt(x, z);
+                        var outline = fresh ? FreshWaterOutline.SurfaceAt(x, z, water) : FreshWaterOutline.At(x, z);
+                        if (fresh || outline.PatchCount > 1)
                         {
-                            FreshWaterPatch water = FreshWaterProfile.At(x, z);
-                            var outline = FreshWaterOutline.At(x, z, water.IsSlope);
                             TerrainPatch lip = FreshWaterProfile.LandLipAt(x, z);
                             for (int i = 0; i < outline.PatchCount; i++)
                             {
                                 outline.Patch(i, wet, bank, out int wetCount, out int bankCount);
-                                TestWater(wet.Slice(0, wetCount), dry: false);
+                                if (fresh) TestWater(wet.Slice(0, wetCount), dry: false);
                                 TestWater(bank.Slice(0, bankCount), dry: true);
                             }
 

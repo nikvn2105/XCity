@@ -12,6 +12,134 @@ namespace XCity.Tests
         public void Dispose() => WorldTerrain.Use(MapSpec.Classic);
 
         [Theory]
+        [InlineData(MapStyle.Continent, 9)]
+        [InlineData(MapStyle.Islands, 17)]
+        [InlineData(MapStyle.RiverDelta, 42)]
+        [InlineData(MapStyle.CoastalBay, -715)]
+        [InlineData(MapStyle.HighlandValley, 294)]
+        public void SeededBeachesHaveAtLeastTenSolidTilesInlandAndRoomAlongTheCoast(MapStyle style, int seed)
+        {
+            var map = new MapSpec(style, seed, wideBeaches: true);
+            WorldTerrain.Use(map);
+            var city = new CitySimulation { Sandbox = true };
+            var port = PlacePort(city, BuildingModel.CargoPort, mustFitSuper: true,
+                acceptRoad: (x, z, _, _) => WorldTerrain.SurfaceY(x, z) >= WorldTerrain.TerraceStep);
+            Assert.Equal(0, WorldTerrain.SandCoverage(port.X, port.Z));
+
+            const int size = CitySimulation.GridSize;
+            var rows = new HashSet<(int X, int Z, int Facing)>();
+            int deepRows = 0;
+            for (int x = 1; x < size - 1; x++)
+            for (int z = 1; z < size - 1; z++)
+            {
+                if (!WorldTerrain.IsLand(x, z) || WorldTerrain.SandCoverage(x, z) != 255) continue;
+                for (int facing = 0; facing < 4; facing++)
+                {
+                    var (dx, dz) = CitySimulation.PortFacing(facing);
+                    if (WorldTerrain.WaterKind(x + dx, z + dz) != WaterKind.Sea) continue;
+                    if (!Enumerable.Range(0, 10).All(i => WorldTerrain.IsLand(x - dx * i, z - dz * i) &&
+                        WorldTerrain.SandCoverage(x - dx * i, z - dz * i) == 255)) continue;
+                    rows.Add((x, z, facing));
+                    if (WorldTerrain.SandCoverage(x - dx * 10, z - dz * 10) == 255) deepRows++;
+                }
+            }
+            Assert.True(rows.Count >= 20);
+            Assert.True(rows.Any(row => ConnectedShoreRows(row) >= 20), "needs at least 20 connected wide rows");
+            Assert.True(deepRows > 0, "some rows should extend beyond the minimum inland width");
+
+            var save = city.CreateSnapshot();
+            Assert.True(save.wideBeaches);
+            var sample = rows.First();
+            WorldTerrain.Use(new MapSpec(style, seed, coastalProfiles: true));
+            Assert.Equal(0, WorldTerrain.SandCoverage(sample.X, sample.Z));
+            Assert.True(CitySimulation.TryRestore(save, out var restored));
+            Assert.Equal(map, restored.Map);
+            Assert.Equal(255, WorldTerrain.SandCoverage(sample.X, sample.Z));
+            Assert.True(restored.PortAcceptsSuperShip(CitySimulation.CellIndex(port.X, port.Z)));
+
+            int ConnectedShoreRows((int X, int Z, int Facing) start)
+            {
+                var (dx, dz) = CitySimulation.PortFacing(start.Facing);
+                var frontier = new HashSet<(int X, int Z)> { (start.X, start.Z) };
+                int length = 1;
+                for (; frontier.Count != 0 && length < 20; length++)
+                {
+                    var next = new HashSet<(int X, int Z)>();
+                    foreach (var (x, z) in frontier)
+                    for (int offset = -2; offset <= 2; offset++)
+                    {
+                        var row = (X: x + dz + dx * offset, Z: z - dx + dz * offset);
+                        if (rows.Contains((row.X, row.Z, start.Facing))) next.Add(row);
+                    }
+                    if (next.Count == 0) break;
+                    frontier = next;
+                }
+                return length;
+            }
+        }
+
+        [Theory]
+        [InlineData(MapStyle.Continent, 9)]
+        [InlineData(MapStyle.Islands, 17)]
+        [InlineData(MapStyle.RiverDelta, 42)]
+        [InlineData(MapStyle.CoastalBay, -715)]
+        [InlineData(MapStyle.HighlandValley, 294)]
+        public void GeneratedCoastHasGentleBeachesAndAnElevatedCargoPort(MapStyle style, int seed)
+        {
+            var map = new MapSpec(style, seed, coastalProfiles: true);
+            WorldTerrain.Use(map);
+            var city = new CitySimulation { Sandbox = true };
+            var port = PlacePort(city, BuildingModel.CargoPort, mustFitSuper: true,
+                acceptRoad: (x, z, dx, dz) => WorldTerrain.SurfaceY(x, z) >= WorldTerrain.TerraceStep &&
+                    WorldTerrain.SurfaceY(x + dx * 3 - dz, z + dz * 3 + dx) >= WorldTerrain.TerraceStep);
+            Assert.True(WorldTerrain.SurfaceY(port.X, port.Z) >= WorldTerrain.TerraceStep);
+            Assert.True(city.PortAcceptsSuperShip(CitySimulation.CellIndex(port.X, port.Z)));
+
+            const int size = CitySimulation.GridSize;
+            int beach = 0;
+            for (int x = 1; x < size - 1; x++)
+            for (int z = 1; z < size - 1; z++)
+            {
+                if (!WorldTerrain.IsLand(x, z) || WorldTerrain.WaterKind(x + 1, z) != WaterKind.Sea ||
+                    WorldTerrain.HasPortDepth(x + 1, z)) continue;
+                var surface = WorldTerrain.GetSurface(x, z);
+                if (surface.Sample(1f, .5f) >= -.3f) continue;
+                Assert.False(city.TryPortApproach(x, z, BuildingModel.CargoPort, 1, false, out _, out _));
+                Assert.InRange(surface.Sample(1f, .5f), BridgeProfile.WaterSurface, -.3f);
+                beach++;
+            }
+            Assert.True(beach > 20);
+
+            var save = city.CreateSnapshot();
+            Assert.True(save.coastalProfiles);
+            WorldTerrain.Use(new MapSpec(style, seed));
+            Assert.False(WorldTerrain.Current.CoastalProfiles);
+            Assert.True(CitySimulation.TryRestore(save, out var loaded));
+            Assert.Equal(map, loaded.Map);
+            Assert.Equal(BuildingModel.CargoPort, loaded.GetCell(port.X, port.Z).Model);
+            Assert.True(loaded.PortAcceptsSuperShip(CitySimulation.CellIndex(port.X, port.Z)));
+        }
+
+        [Fact]
+        public void LegacySeededSaveKeepsItsShorelineAndPortRules()
+        {
+            var original = new MapSpec(MapStyle.RiverDelta, 42);
+            WorldTerrain.Use(original);
+            var city = new CitySimulation { Sandbox = true };
+            var port = PlacePort(city, BuildingModel.CargoPort);
+            float elevation = WorldTerrain.SurfaceY(port.X, port.Z);
+            var snapshot = city.CreateSnapshot();
+            snapshot.schemaVersion = CitySimulation.RoadsideStationSchemaVersion;
+
+            WorldTerrain.Use(new MapSpec(original.Style, original.Seed, coastalProfiles: true));
+            Assert.True(CitySimulation.TryRestore(snapshot, out var loaded));
+            Assert.Equal(original, loaded.Map);
+            Assert.Equal(elevation, WorldTerrain.SurfaceY(port.X, port.Z));
+            Assert.Equal(BuildingModel.CargoPort, loaded.GetCell(port.X, port.Z).Model);
+            Assert.True(loaded.TryPortApproach(port.X, port.Z, BuildingModel.CargoPort, port.Turns, false, out _, out _));
+        }
+
+        [Theory]
         [InlineData(40)]
         [InlineData(CitySimulation.CurrentSchemaVersion)]
         public void CargoPortFacesSeaAndRoundTripsItsFootprintAndManifest(int schema)

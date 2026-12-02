@@ -1,0 +1,162 @@
+name: XCity Terrain Evidence
+
+on:
+  pull_request:
+    paths:
+      - 'Assets/Resources/XCityVertexColor.shader'
+      - 'Assets/Scripts/CityChunkRenderer*'
+      - 'Assets/Scripts/Simulation/WorldTerrain.cs'
+      - 'Assets/Scripts/Simulation/FreshWaterGeometry.cs'
+      - 'Assets/Scripts/Simulation/MapGenerator*'
+      - 'Assets/Scripts/XCityBootstrap.TerrainEvidence.cs'
+      - '.github/workflows/terrain-evidence.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terrain-evidence-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  capture:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      BASELINE_COMMIT: a930ba7ef6c947da546324c69e7a4959ac7f42f3
+      UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+      UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+      UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+      UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          lfs: true
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASELINE_COMMIT }}
+          path: terrain-before
+          lfs: true
+
+      - name: Use the same capture code on both revisions
+        run: |
+          for file in XCityBootstrap.MainMenu.cs XCityBootstrap.Preview.cs XCityBootstrap.TerrainEvidence.cs XCityBootstrap.TerrainEvidence.cs.meta; do
+            cp "Assets/Scripts/$file" "terrain-before/Assets/Scripts/$file"
+          done
+          printf '%s\n' '-define:XCITY_CAPTURE_PREVIEW' > Assets/csc.rsp
+          printf '%s\n' '-define:XCITY_CAPTURE_PREVIEW,XCITY_LEGACY_COAST_EVIDENCE' > terrain-before/Assets/csc.rsp
+
+      - name: Install the software renderer and video encoder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libgl1-mesa-dri libglu1-mesa ffmpeg
+
+      - uses: actions/cache@v4
+        with:
+          path: terrain-before/Library
+          key: Library-2022.3.47f1-Linux64-terrain-before-${{ hashFiles('terrain-before/Assets/**', 'terrain-before/Packages/**', 'terrain-before/ProjectSettings/**') }}
+          restore-keys: |
+            Library-2022.3.47f1-Linux64-
+
+      - name: Build baseline Unity player
+        uses: game-ci/unity-builder@v4
+        with:
+          projectPath: terrain-before
+          targetPlatform: StandaloneLinux64
+          allowDirtyBuild: true
+          unityVersion: 2022.3.47f1
+          buildName: XCity
+          buildsPath: terrain-player-before
+          versioning: None
+
+      - name: Capture baseline
+        run: |
+          mkdir -p terrain-evidence/before
+          exe="$(find . -path '*/terrain-player-before/StandaloneLinux64/XCity' -type f -print -quit)"
+          test -n "$exe"
+          chmod +x "$exe" || sudo chmod +x "$exe"
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 240 xvfb-run -a -s '-screen 0 1280x720x24' "$exe" \
+            -force-gfx-direct -force-glcore -screen-fullscreen 0 -screen-width 1280 -screen-height 720 \
+            -logFile "$PWD/terrain-evidence/before/player.log" \
+            -xcityPreview "$PWD/terrain-evidence/before" -xcityTerrainEvidence || {
+              rg 'XCITY_TERRAIN|Exception|error' terrain-evidence/before/player.log | tail -60
+              exit 1
+            }
+          grep -q 'XCITY_TERRAIN_EVIDENCE.*scenes=6 apply=match undo=pass' terrain-evidence/before/player.log
+          printf '%s\n' "$BASELINE_COMMIT" > terrain-evidence/before/commit.txt
+
+      - uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-2022.3.47f1-Linux64-terrain-after-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: |
+            Library-2022.3.47f1-Linux64-
+
+      - name: Build updated Unity player
+        uses: game-ci/unity-builder@v4
+        with:
+          targetPlatform: StandaloneLinux64
+          allowDirtyBuild: true
+          unityVersion: 2022.3.47f1
+          buildName: XCity
+          buildsPath: terrain-player-after
+          versioning: None
+
+      - name: Capture updated terrain and load the baseline save
+        run: |
+          mkdir -p terrain-evidence/after
+          exe=terrain-player-after/StandaloneLinux64/XCity
+          chmod +x "$exe" || sudo chmod +x "$exe"
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 360 xvfb-run -a -s '-screen 0 1280x720x24' "$exe" \
+            -force-gfx-direct -force-glcore -screen-fullscreen 0 -screen-width 1280 -screen-height 720 \
+            -logFile "$PWD/terrain-evidence/after/player.log" \
+            -xcityPreview "$PWD/terrain-evidence/after" -xcityTerrainEvidence -xcityTerrainVideo \
+            -xcityTerrainSave "$PWD/terrain-evidence/before" || {
+              rg 'XCITY_TERRAIN|Exception|error' terrain-evidence/after/player.log | tail -60
+              exit 1
+            }
+          grep -q 'XCITY_TERRAIN_SAVE old=pass resave=pass roads=pass buildings=pass tiers=pass' terrain-evidence/after/player.log
+          grep -q 'XCITY_TERRAIN_EVIDENCE.*scenes=6 apply=match undo=pass' terrain-evidence/after/player.log
+          cmp terrain-evidence/before/camera.csv terrain-evidence/after/camera.csv
+          for scene in meadow slope river coast construction terraform; do
+            for zoom in near wide; do
+              test -s "terrain-evidence/before/$scene-$zoom.png"
+              test -s "terrain-evidence/after/$scene-$zoom.png"
+            done
+          done
+          ffmpeg -hide_banner -loglevel error -framerate 12 -i terrain-evidence/after/zoom/frame-%03d.png \
+            -c:v libx264 -pix_fmt yuv420p -movflags +faststart terrain-evidence/after/chunk-zoom.mp4
+          git rev-parse HEAD > terrain-evidence/after/commit.txt
+
+      - name: Capture generated beaches and a usable deep-water cargo port
+        run: |
+          mkdir -p terrain-evidence/coast-profiles
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s '-screen 0 1280x720x24' \
+            terrain-player-after/StandaloneLinux64/XCity -force-gfx-direct -force-glcore \
+            -screen-fullscreen 0 -screen-width 1280 -screen-height 720 \
+            -logFile "$PWD/terrain-evidence/coast-profiles/player.log" \
+            -xcityPreview "$PWD/terrain-evidence/coast-profiles" -xcityTerrainEvidence -xcityCoastProfiles || {
+              rg 'XCITY_COAST|Exception|error' terrain-evidence/coast-profiles/player.log | tail -60
+              exit 1
+            }
+          grep -q 'XCITY_COAST_PROFILES beach=pass cargoPort=pass superShip=pass' terrain-evidence/coast-profiles/player.log
+          grep -Eq 'XCITY_BEACH_WIDTH tiles=(1[0-9]|[2-9][0-9])' terrain-evidence/coast-profiles/player.log
+          for scene in sand-beach deep-cargo-port; do
+            for zoom in near wide; do
+              test -s "terrain-evidence/coast-profiles/$scene-$zoom.png"
+            done
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: XCity-terrain-evidence
+          path: |
+            terrain-evidence/
+            !terrain-evidence/after/zoom/
+          if-no-files-found: ignore
+          retention-days: 14
