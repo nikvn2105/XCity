@@ -98,8 +98,8 @@ namespace XCity
             _infoClip.gameObject.AddComponent<RectMask2D>();
             var panel = CreatePanel(_infoClip, "InfoPanel", new Vector2(1, 0), Vector2.one,
                 new Vector2(-InfoPanelWidth, 0), Vector2.zero,
-                UiTheme.Panel);
-            UiTheme.Glass(panel.GetComponent<Image>());
+                UiTheme.PanelSolid);
+            UiTheme.Round(panel.GetComponent<Image>());
             _infoPanel = (RectTransform)panel.transform;
             _infoPanel.anchoredPosition += new Vector2(InfoPanelWidth, 0);
 

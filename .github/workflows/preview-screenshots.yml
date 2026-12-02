@@ -2,6 +2,11 @@ name: XCity Preview Screenshots
 
 on:
   workflow_dispatch:
+    inputs:
+      management_only:
+        description: "Capture only management and inspector previews"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -53,7 +58,23 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y xvfb libgl1-mesa-dri libglu1-mesa
 
+      - name: Capture management previews
+        shell: bash
+        run: |
+          exe="$(find build/StandaloneLinux64 -maxdepth 2 -type f -name XCity | head -n1)"
+          test -n "$exe"
+          chmod +x "$exe" || sudo chmod +x "$exe"
+          for format in "phone 1560 720" "tablet 1024 768"; do
+            read -r name width height <<< "$format"
+            folder="$PWD/preview/management-$name"
+            mkdir -p "$folder"
+            LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 ${width}x${height}x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width "$width" -screen-height "$height" -force-glcore -logFile "$folder/player.log" -xcityPreview "$folder" -xcityManagementPreview || { tail -n 100 "$folder/player.log"; exit 1; }
+            for shot in home-day home-sunset home-night slots rename delete hud new-city building inspector-pinned inspector-network inspector-actions bus metro rail ferry; do
+              test -s "$folder/management-$shot.png"
+            done
+
       - name: Capture preview screenshots
+        if: ${{ !inputs.management_only }}
         shell: bash
         run: |
           exe="$(find build/StandaloneLinux64 -maxdepth 2 -type f -name XCity | head -n1)"
@@ -81,14 +102,6 @@ jobs:
             test -s "preview/opening-${shot}.png" || { tail -n 100 preview/opening-player.log; exit 1; }
           done
           grep -q 'XCITY_OPENING_PREVIEW playback=complete skip=complete' preview/opening-player.log
-          for format in "phone 1560 720" "tablet 1024 768"; do
-            read -r name width height <<< "$format"
-            folder="$PWD/preview/management-$name"
-            mkdir -p "$folder"
-            LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 ${width}x${height}x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width "$width" -screen-height "$height" -force-glcore -logFile "$folder/player.log" -xcityPreview "$folder" -xcityManagementPreview || { tail -n 100 "$folder/player.log"; exit 1; }
-            for shot in home-day home-sunset home-night slots rename delete hud new-city building inspector-pinned inspector-network inspector-actions bus metro rail ferry; do
-              test -s "$folder/management-$shot.png"
-            done
             grep -q "XCITY_MANAGEMENT ${width}x${height} slots=pass dialogs=pass inspection=pass routes=4 crashlog=pass" "$folder/player.log"
             grep -q "XCITY_INSPECTOR_ACTIONS ${width}x${height} pin=pass navigation=pass utility=pass demolition=pass road=pass" "$folder/player.log"
           done
@@ -213,7 +226,7 @@ jobs:
 
       - name: Upload container unloading screenshots
         uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ always() && !inputs.management_only }}
         with:
           name: XCity-truck-unloading-screenshots
           path: preview/truck-unloading/

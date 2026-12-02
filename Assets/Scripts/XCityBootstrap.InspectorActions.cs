@@ -31,7 +31,7 @@ namespace XCity
         private (InspectorTarget Target, CityOverlayMode Overlay)? _infoRoadEditReturn;
         private RectTransform _infoDiagnosis, _infoMoreActions;
         private Text _infoDiagnosisText, _infoDiagnosisCaption, _infoPinCaption, _infoPrimaryCaption;
-        private Button _infoDiagnosisButton, _infoPinButton, _infoPrimaryButton, _infoMoreButton;
+        private Button _infoDiagnosisButton, _infoPinButton, _infoPrimaryButton, _infoMoreButton, _infoMoreFocus;
         private InspectorAction _infoDiagnosisAction, _infoPrimaryAction;
 
         private void SetupInspectorDiagnosis()
@@ -62,8 +62,8 @@ namespace XCity
             layout.spacing = UiTheme.SpaceSmall;
             layout.childControlWidth = layout.childControlHeight = true;
             layout.childForceExpandWidth = layout.childForceExpandHeight = true;
-            var focus = AddInfoAction(_infoMoreActions, "FocusCell", UiIcon.Eye, UiText.FocusInspectedCell, UiTheme.Button, out _, out _);
-            focus.onClick.AddListener(() =>
+            _infoMoreFocus = AddInfoAction(_infoMoreActions, "FocusCell", UiIcon.Eye, UiText.FocusInspectedCell, UiTheme.HudInset, out _, out _);
+            _infoMoreFocus.onClick.AddListener(() =>
             {
                 CloseInspectorMore();
                 FocusInspectedCell();
@@ -218,16 +218,27 @@ namespace XCity
             _infoActions.SetActive(show || back);
             _infoPinButton.gameObject.SetActive(show || back);
             _infoPinCaption.text = back ? UiText.InspectorBack : _infoPin.HasValue ? UiText.InspectorUnpin : UiText.InspectorPin;
-            _infoMoreButton.gameObject.SetActive(show);
             _infoPrimaryButton.gameObject.SetActive(show);
             _infoDemolish.gameObject.SetActive(demolish);
-            if (!show) return;
+            if (!show)
+            {
+                _infoMoreButton.gameObject.SetActive(false);
+                return;
+            }
 
             bool canEditRoad = cell.Type == CellType.Road && (!_inspectedOverpassUpper || cell.IsBridge);
             _infoPrimaryAction = delivery ? InspectorAction.Delivery : utility ? InspectorAction.Output :
                 canEditRoad ? InspectorAction.EditRoad : InspectorAction.Focus;
             _infoPrimaryCaption.text = InspectorActionCaption(_infoPrimaryAction);
             _infoPrimaryButton.interactable = _infoPrimaryAction != InspectorAction.EditRoad || CanSwitchInspectorTool;
+            bool moreFocus = _infoPrimaryAction != InspectorAction.Focus;
+            _infoMoreFocus.gameObject.SetActive(moreFocus);
+            _infoMoreButton.gameObject.SetActive(moreFocus || demolish);
+            if (_infoMoreActions.gameObject.activeSelf && !moreFocus && !demolish) CloseInspectorMore();
+            float top = _infoMoreActions.offsetMin.y + UiTheme.MinTouch +
+                (moreFocus && demolish ? UiTheme.MinTouch + UiTheme.SpaceSmall : 0f);
+            if (_infoMoreActions.offsetMax.y != top)
+                _infoMoreActions.offsetMax = new Vector2(-InfoActionMargin, top);
         }
 
         private void ToggleInspectorMore()
