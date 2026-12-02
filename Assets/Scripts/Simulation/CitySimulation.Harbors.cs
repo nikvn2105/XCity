@@ -82,7 +82,7 @@ namespace XCity
         {
             for (int x = water.MinX; x <= water.MaxX; x++)
             for (int z = water.MinZ; z <= water.MaxZ; z++)
-                if (!IsSeaNavigationCell(x, z) || _cells[x, z].IsBridge) return false;
+                if (!IsSeaNavigationCell(x, z) || !WorldTerrain.HasPortDepth(x, z) || _cells[x, z].IsBridge) return false;
             return true;
         }
 
@@ -114,7 +114,8 @@ namespace XCity
                 for (int step = 1; step <= 3; step++)
                 {
                     int wx = x + dx * (2 + step) + dz, wz = z + dz * (2 + step) - dx;
-                    if (!IsSeaNavigationCell(wx, wz) || IsOtherPortBerth(wx, wz, CellIndex(x, z))) return false;
+                    if (!IsSeaNavigationCell(wx, wz) || !WorldTerrain.HasPortDepth(wx, wz) ||
+                        IsOtherPortBerth(wx, wz, CellIndex(x, z))) return false;
                 }
                 return true;
             }
@@ -130,7 +131,8 @@ namespace XCity
                     {
                     int wx = x + dx * depth + dz * (edge + side * step);
                     int wz = z + dz * depth - dx * (edge + side * step);
-                    if (!IsSeaNavigationCell(wx, wz) || _cells[wx, wz].IsBridge || IsOtherPortBerth(wx, wz, CellIndex(x, z)))
+                    if (!IsSeaNavigationCell(wx, wz) || !WorldTerrain.HasPortDepth(wx, wz) ||
+                        _cells[wx, wz].IsBridge || IsOtherPortBerth(wx, wz, CellIndex(x, z)))
                     { clear = false; break; }
                 }
                 if (!clear) continue;

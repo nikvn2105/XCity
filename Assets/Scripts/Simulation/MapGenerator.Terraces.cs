@@ -5,6 +5,88 @@ namespace XCity
 {
     internal static partial class MapGenerator
     {
+        internal const float MinimumPortDepth = 5f;
+        internal const float DeepSeaDepth = 8f;
+        private const float BeachDepth = 0.75f;
+
+        private static bool ShapeCoasts(float[] height, WaterKind[] water, byte[] tiers,
+            (int X, int Z) start, int seed)
+        {
+            int salt = (int)(unchecked((uint)seed * 2654435761u) % 65521u);
+            var candidates = new List<(int X, int Z, int Facing, float Score)>();
+            const int margin = 14;
+            for (int x = margin; x < Size - margin; x++)
+            for (int z = margin; z < Size - margin; z++)
+            {
+                if (water[x * Size + z] != WaterKind.Land ||
+                    (Math.Abs(x - start.X) < StartArea / 2 + margin &&
+                    Math.Abs(z - start.Z) < StartArea / 2 + margin)) continue;
+                for (int side = 0; side < 4; side++)
+                {
+                    int dx = WaterDx[side], dz = WaterDz[side];
+                    if (water[(x + dx) * Size + z + dz] != WaterKind.Sea) continue;
+                    if (!Matches(x, z, dx, dz, -2, 5, -7, 0, WaterKind.Land) ||
+                        !Matches(x, z, dx, dz, -3, 11, 1, 4, WaterKind.Sea)) continue;
+                    candidates.Add((x, z, side, WorldTerrain.Hash(x + salt, z + side * 211)));
+                }
+            }
+            if (candidates.Count == 0) return false;
+
+            // Give beaches a narrow underwater shelf, with deep ocean beyond it.
+            for (int i = 0; i < height.Length; i++)
+                if (water[i] == WaterKind.Sea) height[i] = -DeepSeaDepth;
+
+            for (int x = 1; x < Size - 1; x++)
+            for (int z = 1; z < Size - 1; z++)
+            {
+                int index = x * Size + z;
+                if (water[index] != WaterKind.Land) continue;
+                if (water[index + Size] != WaterKind.Sea && water[index - Size] != WaterKind.Sea &&
+                    water[index + 1] != WaterKind.Sea && water[index - 1] != WaterKind.Sea) continue;
+                for (int dx = -3; dx <= 3; dx++)
+                for (int dz = -3 + Math.Abs(dx); dz <= 3 - Math.Abs(dx); dz++)
+                {
+                    int wx = x + dx, wz = z + dz;
+                    if ((uint)wx >= Size || (uint)wz >= Size) continue;
+                    int sea = wx * Size + wz;
+                    if (water[sea] != WaterKind.Sea) continue;
+                    int distance = Math.Abs(dx) + Math.Abs(dz);
+                    float depth = distance == 1 ? BeachDepth : distance == 2 ? 2.25f : 4.5f;
+                    height[sea] = Math.Max(height[sea], -depth);
+                }
+            }
+
+            // Space the elevated frontages apart so each has its own back road and ship approach.
+            candidates.Sort((a, b) => b.Score.CompareTo(a.Score));
+            var ports = new List<(int X, int Z)>(3);
+            foreach (var (x, z, facing, _) in candidates)
+            {
+                if (ports.Exists(port => Math.Abs(x - port.X) + Math.Abs(z - port.Z) < 55)) continue;
+                int seaX = WaterDx[facing], seaZ = WaterDz[facing];
+                byte harborTier = WorldTerrain.Hash(x, z + salt) > .65f ? (byte)2 : (byte)1;
+                for (int across = -2; across <= 5; across++)
+                for (int depth = -7; depth <= 0; depth++)
+                    tiers[Offset(x, z, seaX, seaZ, across, depth)] = harborTier;
+                for (int across = -3; across <= 11; across++)
+                for (int depth = 1; depth <= 4; depth++)
+                    height[Offset(x, z, seaX, seaZ, across, depth)] = -DeepSeaDepth;
+                ports.Add((x, z));
+                if (ports.Count == 3) break;
+            }
+            return true;
+
+            bool Matches(int x, int z, int dx, int dz, int from, int to, int near, int far, WaterKind kind)
+            {
+                for (int across = from; across <= to; across++)
+                for (int depth = near; depth <= far; depth++)
+                    if (water[Offset(x, z, dx, dz, across, depth)] != kind) return false;
+                return true;
+            }
+
+            static int Offset(int x, int z, int dx, int dz, int across, int depth) =>
+                (x + dx * depth + dz * across) * Size + z + dz * depth - dx * across;
+        }
+
         private static void BuildTerraces(float[] height, WaterKind[] water, int[] downstream,
             int[] coast, (int X, int Z) start, byte[] tiers)
         {
@@ -43,7 +125,7 @@ namespace XCity
             GradeFreshWater(water, downstream, tiers);
         }
 
-        internal static float[] BuildSurfaceCorners(byte[] tiers, WaterKind[] water)
+        internal static float[] BuildSurfaceCorners(byte[] tiers, WaterKind[] water, float[] coastalHeight = null)
         {
             const int stride = Size + 1;
             var corners = new float[stride * stride];
@@ -51,12 +133,13 @@ namespace XCity
             // Bias the three-cell band by half a cell so its two outer limits land on grid corners.
             for (int x = 0; x <= Size; x++)
             for (int z = 0; z <= Size; z++)
-                corners[x * stride + z] = SurfaceCorner(tiers, water, x, z);
+                corners[x * stride + z] = SurfaceCorner(tiers, water, x, z, coastalHeight: coastalHeight);
             return corners;
         }
 
         internal static float SurfaceCorner(byte[] tiers, WaterKind[] water, int x, int z,
-            int changedIndex = -1, byte proposedTier = 0, IReadOnlyDictionary<int, byte> planned = null)
+            int changedIndex = -1, byte proposedTier = 0, IReadOnlyDictionary<int, byte> planned = null,
+            float[] coastalHeight = null)
         {
             int weightedTiers = 0, totalWeight = 0;
             for (int dx = -2; dx <= 0; dx++)
@@ -79,6 +162,7 @@ namespace XCity
             }
             if (totalWeight == 0) return 0f;
             float elevation = WorldTerrain.TerraceStep * weightedTiers / totalWeight;
+            bool beach = false, fresh = false;
             // Keep the land lip above any adjoining water surface without grading the water itself.
             for (int dx = -1; dx <= 0; dx++)
             for (int dz = -1; dz <= 0; dz++)
@@ -87,8 +171,15 @@ namespace XCity
                 if ((uint)nx >= Size || (uint)nz >= Size) continue;
                 int cell = nx * Size + nz;
                 if (water[cell] == WaterKind.River || water[cell] == WaterKind.Lake)
+                {
+                    fresh = true;
                     elevation = Math.Max(elevation, tiers[cell] * WorldTerrain.TerraceStep + BridgeProfile.WaterSurface + 0.05f);
+                }
+                if (coastalHeight != null && water[cell] == WaterKind.Sea && coastalHeight[cell] >= -BeachDepth)
+                    beach = true;
             }
+            if (beach && !fresh)
+                elevation -= .56f * Math.Clamp(1f - elevation, 0f, 1f);
             return elevation;
         }
 

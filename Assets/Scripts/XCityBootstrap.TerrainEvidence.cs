@@ -119,6 +119,13 @@ namespace XCity
                 Shader.SetGlobalFloat("_XCityTime", 12.5f);
                 Time.timeScale = 0f; // freeze sway on both revisions
 
+                if (HasTerrainArg("-xcityCoastProfiles"))
+                {
+                    CaptureCoastProfiles();
+                    Application.Quit();
+                    yield break;
+                }
+
                 int x = _terrainEvidenceSite.x, z = _terrainEvidenceSite.y;
                 var meadow = FindMeadow();
                 var construction = CenterAt(x + 4, z);
@@ -248,6 +255,62 @@ namespace XCity
 
         private static Vector3 CenterAt(int x, int z) =>
             new Vector3((x + .5f) * CellSize, WorldTerrain.SurfaceY(x, z) + .4f, (z + .5f) * CellSize);
+
+        private void CaptureCoastProfiles()
+        {
+            _city.Sandbox = true;
+            using var capture = new StarterPreviewCapture(_cam);
+            bool beach = false, cargoPort = false;
+            var footprint = BuildingCatalog.Footprint(BuildingModel.CargoPort);
+            for (int x = 8; x < GridSize - 8 && !(beach && cargoPort); x++)
+            for (int z = 8; z < GridSize - 8 && !(beach && cargoPort); z++)
+            {
+                if (!WorldTerrain.IsLand(x, z)) continue;
+                for (int turns = 0; turns < 4; turns++)
+                {
+                    var (dx, dz) = CitySimulation.PortFacing(turns);
+                    if (WorldTerrain.WaterKind(x + dx, z + dz) != WaterKind.Sea) continue;
+                    float depth = -WorldTerrain.LandHeight(x + dx, z + dz);
+                    float lip = WorldTerrain.GetSurface(x, z).Sample(.5f + .5f * dx, .5f + .5f * dz);
+                    if (!beach && depth < 1f && lip < -.3f &&
+                        WorldTerrain.IsLand(x + dz * 3, z - dx * 3))
+                    {
+                        Shot("sand-beach", x + dx * .5f, z + dz * .5f, .25f, dx, dz);
+                        beach = true;
+                    }
+                    if (cargoPort || lip < 1.8f ||
+                        !_city.TryPortApproach(x, z, BuildingModel.CargoPort, turns, true, out _, out _))
+                        continue;
+                    int rx = x - dx * footprint.Depth + dz, rz = z - dz * footprint.Depth - dx;
+                    if (_city.GetCell(rx, rz).Type != CellType.Empty || !_city.TrySetCell(rx, rz, CellType.Road))
+                        continue;
+                    LotIssue issue = _city.QuoteBuildingLot(x, z, CellType.CivicService, BuildingModel.CargoPort,
+                        footprint, out BuildingLot lot, out _);
+                    if (issue != LotIssue.None || lot.QuarterTurns != turns ||
+                        !_city.TrySetCell(x, z, CellType.CivicService, BuildingModel.CargoPort))
+                    {
+                        _city.TryUndoBuild();
+                        continue;
+                    }
+                    CheckReview(_city.PortAcceptsSuperShip(CitySimulation.CellIndex(x, z)),
+                        "the generated cargo port needs a super ship approach");
+                    Shot("deep-cargo-port", x + dz * 1.5f, z - dx * 1.5f, lip, dx, dz);
+                    cargoPort = true;
+                }
+            }
+            CheckReview(beach && cargoPort, "generated coast needs a sandy beach and a buildable deep-water quay");
+            Debug.Log("XCITY_COAST_PROFILES beach=pass cargoPort=pass superShip=pass");
+
+            void Shot(string name, float x, float z, float y, int dx, int dz)
+            {
+                float yaw = Mathf.Atan2(dx, dz) * Mathf.Rad2Deg + 45f;
+                var target = new Vector3((x + .5f) * CellSize, y, (z + .5f) * CellSize);
+                Frame(target, 26f, 32f, yaw);
+                capture.Write(Path.Combine(_previewOutput, name + "-near.png"));
+                Frame(target, 115f, 69f, yaw);
+                capture.Write(Path.Combine(_previewOutput, name + "-wide.png"));
+            }
+        }
 
         private Vector3 FindHill()
         {

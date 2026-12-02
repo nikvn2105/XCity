@@ -39,17 +39,19 @@ namespace XCity
     {
         public readonly MapStyle Style;
         public readonly int Seed;
+        public readonly bool CoastalProfiles;
 
-        public MapSpec(MapStyle style, int seed)
+        public MapSpec(MapStyle style, int seed, bool coastalProfiles = false)
         {
             Style = style;
             Seed = style == MapStyle.Classic ? 0 : seed;
+            CoastalProfiles = style != MapStyle.Classic && coastalProfiles;
         }
 
         public static MapSpec Classic => new MapSpec(MapStyle.Classic, 0);
-        public bool Equals(MapSpec other) => Style == other.Style && Seed == other.Seed;
+        public bool Equals(MapSpec other) => Style == other.Style && Seed == other.Seed && CoastalProfiles == other.CoastalProfiles;
         public override bool Equals(object obj) => obj is MapSpec other && Equals(other);
-        public override int GetHashCode() => ((int)Style * 397) ^ Seed;
+        public override int GetHashCode() => ((int)Style * 397) ^ Seed ^ (CoastalProfiles ? int.MinValue : 0);
         public static bool operator ==(MapSpec a, MapSpec b) => a.Equals(b);
         public static bool operator !=(MapSpec a, MapSpec b) => !a.Equals(b);
     }
@@ -161,7 +163,7 @@ namespace XCity
                 {
                     _height = MapGenerator.Generate(spec, out _start, out _water, out _downstream, out _tiers);
                     _corners = spec.Style == MapStyle.Classic ? new float[(Size + 1) * (Size + 1)] :
-                        MapGenerator.BuildSurfaceCorners(_tiers, _water);
+                        MapGenerator.BuildSurfaceCorners(_tiers, _water, spec.CoastalProfiles ? _height : null);
                     Current = spec;
                 }
                 OriginalTiers.Clear();
@@ -195,7 +197,8 @@ namespace XCity
         {
             for (int cx = x; cx <= Math.Min(Size, x + 2); cx++)
             for (int cz = z; cz <= Math.Min(Size, z + 2); cz++)
-                _corners[cx * (Size + 1) + cz] = MapGenerator.SurfaceCorner(_tiers, _water, cx, cz);
+                _corners[cx * (Size + 1) + cz] = MapGenerator.SurfaceCorner(_tiers, _water, cx, cz,
+                    coastalHeight: Current.CoastalProfiles ? _height : null);
         }
 
         internal static TerrainPatch SurfaceAfterEdit(int x, int z, int changedIndex, byte tier, IReadOnlyDictionary<int, byte> planned) =>
@@ -242,7 +245,8 @@ namespace XCity
             {
                 cx = Math.Clamp(cx, 0, Size);
                 cz = Math.Clamp(cz, 0, Size);
-                return preview ? MapGenerator.SurfaceCorner(_tiers, _water, cx, cz, changedIndex, tier, planned)
+                return preview ? MapGenerator.SurfaceCorner(_tiers, _water, cx, cz, changedIndex, tier, planned,
+                        Current.CoastalProfiles ? _height : null)
                     : _corners[cx * (Size + 1) + cz];
             }
 
@@ -296,6 +300,12 @@ namespace XCity
 
         public static bool IsFreshWater(int x, int z) =>
             WaterKind(x, z) is XCity.WaterKind.River or XCity.WaterKind.Lake;
+
+        internal static float SeaDepth(int x, int z) =>
+            (uint)x < Size && (uint)z < Size ? Math.Max(0f, -_height[x * Size + z]) : 8f;
+
+        internal static bool HasPortDepth(int x, int z) =>
+            !Current.CoastalProfiles || SeaDepth(x, z) >= MapGenerator.MinimumPortDepth;
 
         // The next river cell, packed as x * GridSize + z; -1 at the mouth or off the river.
         public static int Downstream(int x, int z) =>

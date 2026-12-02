@@ -23,6 +23,7 @@ namespace XCity
         public byte housingUtilities;
         public int mapStyle;
         public int mapSeed;
+        public bool coastalProfiles;
         public CityCell[] cells;
         public int[] cellIndices;
         public SavedBuildingStyle[] buildingStyles;

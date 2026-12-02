@@ -7,6 +7,7 @@ on:
       - 'Assets/Scripts/CityChunkRenderer*'
       - 'Assets/Scripts/Simulation/WorldTerrain.cs'
       - 'Assets/Scripts/Simulation/FreshWaterGeometry.cs'
+      - 'Assets/Scripts/Simulation/MapGenerator*'
       - 'Assets/Scripts/XCityBootstrap.TerrainEvidence.cs'
       - '.github/workflows/terrain-evidence.yml'
   workflow_dispatch:
@@ -131,6 +132,24 @@ jobs:
           ffmpeg -hide_banner -loglevel error -framerate 12 -i terrain-evidence/after/zoom/frame-%03d.png \
             -c:v libx264 -pix_fmt yuv420p -movflags +faststart terrain-evidence/after/chunk-zoom.mp4
           git rev-parse HEAD > terrain-evidence/after/commit.txt
+
+      - name: Capture generated beaches and a usable deep-water cargo port
+        run: |
+          mkdir -p terrain-evidence/coast-profiles
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s '-screen 0 1280x720x24' \
+            terrain-player-after/StandaloneLinux64/XCity -force-gfx-direct -force-glcore \
+            -screen-fullscreen 0 -screen-width 1280 -screen-height 720 \
+            -logFile "$PWD/terrain-evidence/coast-profiles/player.log" \
+            -xcityPreview "$PWD/terrain-evidence/coast-profiles" -xcityTerrainEvidence -xcityCoastProfiles || {
+              rg 'XCITY_COAST|Exception|error' terrain-evidence/coast-profiles/player.log | tail -60
+              exit 1
+            }
+          grep -q 'XCITY_COAST_PROFILES beach=pass cargoPort=pass superShip=pass' terrain-evidence/coast-profiles/player.log
+          for scene in sand-beach deep-cargo-port; do
+            for zoom in near wide; do
+              test -s "terrain-evidence/coast-profiles/$scene-$zoom.png"
+            done
+          done
 
       - uses: actions/upload-artifact@v4
         if: always()

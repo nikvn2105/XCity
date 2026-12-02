@@ -9,6 +9,12 @@ Mốc đối chiếu là `main` tại `6326532ae9d985403a21ffb592dda00a6d89e2a7`
 - `ChunkRenderScheduler.cs` chứa khoảng cách và độ cao đổi LOD. `TerrainPatch.GroundSubdivisions` và `CoarseGroundDivisions` điều khiển mật độ mesh của sườn dốc. Các mép dùng cùng cao độ và trường pháp tuyến.
 - `FreshWaterGeometry.cs` chứa quy tắc tạo đường bờ và lấy cao độ nước mà mesh và phép chọn mặt đất cùng dùng.
 
+## Bờ cát và bờ cảng trên bản đồ ngẫu nhiên
+
+Các thành phố mới trên năm kiểu bản đồ có seed tự sinh bãi cát thấp và các đoạn bờ cao cách nhau. Bãi cát chuyển dần ra thềm nông. Bờ cao có nền đất cho cảng, đường ở phía sau và luồng tàu sâu ngay trước bờ. `ShapeCoasts` trong `MapGenerator.Terraces.cs` điều khiển độ sâu và cách chọn mặt bằng. Cảng vẫn cần đường kết nối và luồng tàu thông thoáng.
+
+Hai kiểu bờ xuất hiện trong ảnh tại thư mục `coast-profiles/` của artifact Unity. Mở **Thành phố mới**, chọn một kiểu bản đồ có seed và bấm **Ngẫu nhiên** để thử bố trí khác. Bản đồ Cổ điển và bản lưu đời trước dùng quy tắc sinh map gốc.
+
 ## Chạy trên iPhone 14 Pro Max
 
 Cấu hình đích do người dùng cung cấp là iOS 27.2 và đồ họa **Cực cao**. Chọn cùng một giới hạn FPS cho cả hai bản và ghi lại giá trị, chẳng hạn **60 FPS**. Workflow **Build XCity iOS (.ipa)** tạo gói chưa ký. Để chạy trên thiết bị, dùng quy trình ký iOS của dự án cho cả hai bản. Nếu đo qua Xcode, dùng gói Xcode từ cùng workflow, chọn team đã có quyền ký và cùng cấu hình build cho hai lượt.

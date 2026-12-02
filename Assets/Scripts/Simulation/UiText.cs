@@ -189,8 +189,8 @@ namespace XCity
             LotIssue.Disconnected => "Ruộng phải liền cạnh với trại hoặc ruộng hiện có",
             LotIssue.FarmLimit => $"Mỗi trại quản lý tối đa {CitySimulation.MaxFarmFields} ô ruộng",
             LotIssue.NoFarmFields => "Chọn thêm ô đất trống",
-            LotIssue.HarborBerth => "Thiếu vùng nước cập bến",
-            LotIssue.HarborChannel => "Luồng tàu ra vào bị chặn",
+            LotIssue.HarborBerth => "Cần vùng nước đủ rộng và sâu để cập bến",
+            LotIssue.HarborChannel => "Luồng tàu bị chặn hoặc quá nông",
             LotIssue.UtilityIntake => "Cần nguồn nước sát mặt sau của máy bơm",
             LotIssue.Frontage => "Chừa lối vào ở mặt tiền của trường",
             _ => ""

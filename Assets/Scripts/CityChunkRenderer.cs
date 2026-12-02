@@ -103,6 +103,7 @@ namespace XCity
             _shoreTexture = CreateShoreTexture();
             _terrainField = CreateTerrainField();
             Shader.SetGlobalTexture("_XCityShoreTex", _shoreTexture);
+            Shader.SetGlobalFloat("_XCityCoastalProfiles", WorldTerrain.Current.CoastalProfiles ? 1f : 0f);
             _curves = _city.RoadCurves;
             _city.RoadSegmentChanged += OnRoadSegmentChanged;
             _city.CellChanged += MarkDirty;
@@ -1864,16 +1865,22 @@ namespace XCity
                 }
             }
 
-            var pixels = new byte[size * size];
+            bool coastalProfiles = WorldTerrain.Current.CoastalProfiles;
+            int channels = coastalProfiles ? 2 : 1;
+            var pixels = new byte[size * size * channels];
             for (int z = 0; z < size; z++)
             for (int x = 0; x < size; x++)
             {
                 if (WorldTerrain.IsFreshWater(x, z)) continue; // No surf foam on inland water.
                 int i = z * size + x;
-                pixels[i] = (byte)Mathf.RoundToInt(Mathf.Clamp01(1f - dist[i] / maxDist) * 255f);
+                pixels[i * channels] = (byte)Mathf.RoundToInt(Mathf.Clamp01(1f - dist[i] / maxDist) * 255f);
+                if (coastalProfiles)
+                    pixels[i * channels + 1] = (byte)Mathf.RoundToInt(Mathf.Clamp01(1f -
+                        WorldTerrain.SeaDepth(x, z) / MapGenerator.MinimumPortDepth) * 255f);
             }
 
-            var tex = new Texture2D(size, size, TextureFormat.R8, mipChain: false, linear: true)
+            var tex = new Texture2D(size, size, coastalProfiles ? TextureFormat.RG16 : TextureFormat.R8,
+                mipChain: false, linear: true)
             {
                 name = "ShoreDistance",
                 wrapMode = TextureWrapMode.Clamp,

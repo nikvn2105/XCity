@@ -55,11 +55,15 @@ namespace XCity
                 var found = FindStart(height, water, requireFreshWater: true);
                 if (found == null) continue;
                 start = found.Value;
+                Array.Clear(tiers, 0, tiers.Length);
                 BuildTerraces(height, water, downstream, coast, start, tiers);
+                if (spec.CoastalProfiles && !ShapeCoasts(height, water, tiers, start, seed)) continue;
                 return height;
             }
             // Every attempt failed (should not happen): fall back to the classic map rather than an unplayable one.
-            return Generate(MapSpec.Classic, out start, out water, out downstream, out tiers);
+            height = Generate(MapSpec.Classic, out start, out water, out downstream, out tiers);
+            if (spec.CoastalProfiles) ShapeCoasts(height, water, tiers, start, spec.Seed);
+            return height;
         }
 
         private static void Fill(float[] height, MapStyle style, int seed)

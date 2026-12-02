@@ -243,7 +243,7 @@ namespace XCity
                 waterZ = z + (turn == 0 ? 1 : turn == 2 ? -1 : 0);
                 if (!IsInBounds(waterX, waterZ)) continue;
                 WaterKind kind = WorldTerrain.WaterKind(waterX, waterZ);
-                if (kind == WaterKind.Sea || (!seaOnly && kind != WaterKind.Land))
+                if (seaOnly ? kind == WaterKind.Sea && WorldTerrain.HasPortDepth(waterX, waterZ) : kind != WaterKind.Land)
                     return true;
             }
             waterX = x;

@@ -24,6 +24,7 @@ Shader "XCity/VertexColor"
         fixed4 _XCitySkyHorizon;
         sampler2D _XCityTerrainField;
         float4 _XCityTerrainParams;
+        float _XCityCoastalProfiles;
 
         struct Input
         {
@@ -116,6 +117,7 @@ Shader "XCity/VertexColor"
             float exposed = smoothstep(0.49, 0.79, (1.0 - moisture) * 0.53 + local * 0.28 + slope);
             float beach = smoothstep(0.66, 0.91, wet + (broad - 0.5) * 0.13)
                 * (1.0 - smoothstep(0.075, 0.25, slope)) * lerp(0.42, 1.0, smoothstep(0.61, 0.91, coast.y));
+            beach *= 1.0 - _XCityCoastalProfiles * smoothstep(0.65, 1.6, pos.y) * smoothstep(0.60, 0.85, coast.y);
             float stones = saturate(smoothstep(0.025, 0.17, slope) * (0.44 + local * 0.17)
                 + smoothstep(0.73, 0.97, wet) * (1.0 - coast.y) * local * 0.65);
             float cliff = smoothstep(0.065, 0.22, slope + (local - 0.5) * 0.035);
