@@ -77,7 +77,8 @@ namespace XCity.Tests
                     if (breakEven == 0 && city.LastNetIncome > 0) breakEven = tick;
                 }
                 _output.WriteLine($"Starter {style}/{mapSeed}: opening {opening}; low {low}; peak {peak}; break-even tick {breakEven}; net {city.LastNetIncome}; cash {city.Money}.");
-                Assert.Equal((80, 360), (city.WaterNetworkTotals().CleanCapacity, city.WaterNetworkTotals().SewageCapacity));
+                Assert.Equal((CitySimulation.UtilityCapacity, 1080L),
+                    (city.WaterNetworkTotals().CleanCapacity, city.WaterNetworkTotals().SewageCapacity));
                 Assert.True(city.HasWater(x + 1, z + 6) && !city.HasDirtyWater(x + 1, z + 6));
                 Assert.True(city.HasSewage(x + 1, z + 6));
                 Assert.InRange(breakEven, 1, 120);
@@ -256,7 +257,13 @@ namespace XCity.Tests
                 if (Environment.GetEnvironmentVariable("XCITY_REPORT_RAIL") == "1")
                     ReportCargo(city, signals ? "Metropolis signals" : "Metropolis");
                 // Seed 1, same 4,000-turn builder as the pre-6d reference (16,332 residents, happiness 68).
-                Assert.True(city.Population * 100 >= 16332 * 90, $"Metropolis population {city.Population} fell more than 10%.");
+                Assert.Null(bankruptcy);
+                var power = city.PowerNetworkTotals();
+                var water = city.WaterNetworkTotals();
+                Assert.True(city.Population * 100 >= 16332 * 90,
+                    $"Metropolis population {city.Population} fell more than 10%. Power {power}, water {water}, " +
+                    $"power upkeep {city.LastBudget.Power}, roads {city.LastBudget.Roads}, admin {city.LastBudget.Admin}, " +
+                    $"tax {city.LastBudget.TaxIncome}, lots left {plan.LotsLeft}.");
                 Assert.True(city.AverageHappiness >= 60, $"Metropolis happiness fell to {city.AverageHappiness}.");
                 Assert.InRange(city.LastNetIncome, 1, 3000);
                 int[] loads = busiestJunctions.Select(i => city.GetTrafficLoad(i / CitySimulation.GridSize,
@@ -646,7 +653,8 @@ namespace XCity.Tests
 
             private void BuildConsumer(BuildingModel model, Cost cost, bool shore = false)
             {
-                if (_consumers == _plants * CitySimulation.PowerPlantCapacity)
+                var power = City.PowerNetworkTotals();
+                if (_consumers == _plants * 60 || power.Capacity - power.Used < 60)
                 {
                     BuildLot(_lots.Dequeue(), CellType.PowerPlant, BuildingModel.Default, Cost.Power);
                     _plants++;

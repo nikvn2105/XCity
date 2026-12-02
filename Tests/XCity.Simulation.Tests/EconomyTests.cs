@@ -27,7 +27,7 @@ namespace XCity.Tests
 
         // Land in columns x-1..x+1 for `depth` rows, with water just east of column x+1 on the given rows,
         // so pumps and treatment plants placed at (x+1, z+row) sit on the shore.
-        private static (int X, int Z) FindShore(int depth, params int[] waterRows)
+        internal static (int X, int Z) FindShore(int depth, params int[] waterRows)
         {
             for (int x = 1; x < CitySimulation.GridSize - 2; x++)
             for (int z = 0; z < CitySimulation.GridSize - depth; z++)
@@ -266,6 +266,7 @@ namespace XCity.Tests
             var city = new CitySimulation();
             Assert.True(city.TryApplyBuild(Enumerable.Range(z, 50).Select(dz => (x, dz)), CellType.Road));
             Assert.True(city.TrySetCell(x + 1, z, CellType.CivicService, BuildingModel.WaterPump));
+            Assert.True(city.TrySetUtilityOutput(x + 1, z, 50));
             Assert.True(city.TrySetCell(x - 1, z, CellType.PowerPlant));
             Assert.True(city.TrySetCell(x + 1, z + 49, CellType.PowerPlant));
             for (int dz = 1; dz < 49; dz++) Assert.True(city.TrySetCell(x + 1, z + dz, CellType.Residential));
@@ -273,10 +274,13 @@ namespace XCity.Tests
             for (int dz = 1; dz < 50; dz++)
                 Assert.True(city.TrySetCell(x - 1, z + dz, dz % 10 == 0 ? CellType.PowerPlant : CellType.Residential));
 
-            // Every building on the network draws water, the pump included.
-            int served = Enumerable.Range(0, 50).Count(dz => city.HasWater(x + 1, z + dz)) +
-                Enumerable.Range(0, 50).Count(dz => city.HasWater(x - 1, z + dz));
-            Assert.Equal(CitySimulation.UtilityCapacity, served);
+            // Water pumps do not consume potable water themselves, so full capacity serves consumer plots.
+            int served = Enumerable.Range(1, 49).Count(dz => city.GetCell(x + 1, z + dz).Type == CellType.Residential && city.HasWater(x + 1, z + dz)) +
+                Enumerable.Range(0, 50).Count(dz => city.GetCell(x - 1, z + dz).Type == CellType.Residential && city.HasWater(x - 1, z + dz));
+            int capacity = city.GetUtilityReport(x + 1, z).Capacity;
+            int perPlot = city.GetCellUtilityDemand(x + 1, z + 1).WaterM3h;
+            Assert.Equal(capacity / perPlot, served);
+            Assert.Equal(served * perPlot, city.WaterNetworkTotals().CleanUsed);
         }
 
         [Fact]

@@ -109,12 +109,16 @@ namespace XCity
             TrackProduceMarket(index, previous, current);
             if (previous.Type == CellType.FarmField && _farms != null && _farms.TryGetValue(previous.LotAnchor, out Farm former))
             {
-                former.Fields.Remove(index);
+                if (former.Fields.Remove(index)) _powerDirty = true;
             }
             if (current.Type == CellType.FarmField && _farms != null && _farms.TryGetValue(current.LotAnchor, out Farm farm))
             {
                 int at = farm.Fields.BinarySearch(index);
-                if (at < 0) farm.Fields.Insert(~at, index);
+                if (at < 0)
+                {
+                    farm.Fields.Insert(~at, index);
+                    _powerDirty = true;
+                }
             }
         }
 

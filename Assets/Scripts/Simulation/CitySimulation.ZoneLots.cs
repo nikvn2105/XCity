@@ -189,9 +189,9 @@ namespace XCity
                 version >= ResidentialBrushSchemaVersion && cell.Type == CellType.Residential && cell.IsPlannedZone &&
                 cell.LotWidth == 1 && cell.LotDepth == 2 && SupportsResidentialFootprint(1, 2, ZoneLotDensity(cell)));
 
-        private int LotUtilityNetwork(int x, int z, int preferred, int[] capacity)
+        private int LotUtilityNetwork(int x, int z, int preferred, long[] capacity, int required)
         {
-            if (preferred != 0 && capacity[preferred] > 0) return preferred;
+            if (preferred != 0 && capacity[preferred] >= required) return preferred;
             BuildingLot lot = GetBuildingLot(x, z);
             for (int tx = lot.MinX; tx <= lot.MaxX; tx++)
             for (int tz = lot.MinZ; tz <= lot.MaxZ; tz++)
@@ -203,7 +203,7 @@ namespace XCity
                     int road = Roads.FrontageRoad(tx, tz, side);
                     if (road < 0) continue;
                     int network = _roadComponent[road];
-                    if (network != 0 && capacity[network] > 0) return network;
+                    if (network != 0 && capacity[network] >= required) return network;
                 }
             }
             return preferred;

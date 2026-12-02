@@ -338,7 +338,7 @@ namespace XCity
         {
             double days = GameDays;
             long day = (long)days;
-            int minutes = Mathf.FloorToInt(DayNightSystem.DaylightClock((float)(days - day)) * 1440f);
+            int minutes = (int)GameClock.ClockMinutes(GameClock.CycleAt(_city.TickCount, _simulationTimer.Remainder));
             int slot = minutes / 10;
             if (day == _shownClockDay && slot == _shownClockSlot) return;
             _shownClockDay = day;

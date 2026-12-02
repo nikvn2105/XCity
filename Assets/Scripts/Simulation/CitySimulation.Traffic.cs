@@ -99,6 +99,8 @@ namespace XCity
 
         private bool AdvanceTraffic(int budget, bool background)
         {
+            // A new load hour may change service before the regular traffic refresh is due.
+            RefreshPower();
             bool needsInspection = _inspectedTrafficRoad >= 0 && _publishedTrafficInspection?.Road != _inspectedTrafficRoad;
             if (_trafficInspectionRefresh && (_trafficDirty || TickCount >= _nextTrafficTick ||
                 _inspectionWorkRoad != _inspectedTrafficRoad))
@@ -124,7 +126,6 @@ namespace XCity
                 _trafficInspectionRefresh = false;
             }
             if (!_trafficDirty && TickCount < _nextTrafficTick && !needsInspection && _trafficCalculation?.Active != true) return true;
-            RefreshPower();
             _trafficCalculation ??= new TrafficCalculation(this);
             _trafficBuffer ??= new TrafficResult();
             if (!_trafficCalculation.Active)

@@ -602,9 +602,9 @@ namespace XCity
                 return UiText.Price(option.Model == BuildingModel.Default ? CitySimulation.PowerPlantCost : BuildingCatalog.Get(option.Model).Cost, false) +
                     "\n" + UiText.Upkeep(CitySimulation.PowerUpkeep(option.Model)) + "\n" + UiText.PowerSupply(CitySimulation.PowerCapacity(option.Model)) +
                     " · " + UiText.SchoolDimensions(BuildingCatalog.Footprint(option.Model)) +
-                    (option.Model == BuildingModel.WindPlant ? "\n" + UiText.CleanPower : "");
+                    (option.Model == BuildingModel.WindPlant ? "\n" + UiText.CleanPower + "\n" + UiText.WindCapacityNote : "");
 
-            if (option.Model is BuildingModel.WaterPump or BuildingModel.LargeWaterPump or BuildingModel.WastewaterWorks)
+            if (option.Model is BuildingModel.WaterPump or BuildingModel.LargeWaterPump or BuildingModel.SewagePlant or BuildingModel.WastewaterWorks)
             {
                 var source = new CityCell { Type = CellType.CivicService, Model = option.Model };
                 return UiText.Price(BuildingCatalog.Get(option.Model).Cost, false) + "\n" +

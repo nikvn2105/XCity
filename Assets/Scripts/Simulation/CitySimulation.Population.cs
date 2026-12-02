@@ -294,7 +294,7 @@ namespace XCity
             CountHousing();
             _readyHousingForDemand = _readyHousingVacancies;
             if (!changed) return;
-            _peopleDirty = _coverageDirty = true;
+            _peopleDirty = _coverageDirty = _powerDirty = true;
             InvalidateTraffic();
         }
 

@@ -14,7 +14,7 @@ namespace XCity
         private readonly HashSet<int> _pollutedWater = new HashSet<int>();
         private readonly Queue<int> _pollutionQueue = new Queue<int>();
         private readonly bool[] _dirtyWater = new bool[GridSize * GridSize];
-        private int[] _dirtyWaterCapacity = new int[1];
+        private long[] _dirtyWaterCapacity = new long[1];
 
         public bool IsPollutedWater(int x, int z)
         {
@@ -26,7 +26,7 @@ namespace XCity
         public bool HasDirtyWater(int x, int z)
         {
             RefreshPower();
-            return IsInBounds(x, z) && _watered[CellIndex(x, z)] && _dirtyWater[BuildingAnchorIndex(x, z)];
+            return IsInBounds(x, z) && _dirtyWater[BuildingAnchorIndex(x, z)];
         }
 
         public bool PumpOnPollutedWater(int x, int z)
