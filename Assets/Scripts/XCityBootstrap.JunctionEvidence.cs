@@ -11,9 +11,9 @@ namespace XCity
         // Step real routed actors at fixed positions so screenshots do not depend on the runner's frame rate.
         private IEnumerator CaptureJunctionMotion(RoadPoint junction, RoadPoint branch, RoadPoint left, RoadPoint right, bool reverse)
         {
+            string clip = reverse ? "from-main" : "from-branch";
             var driving = reverse ? Route(right, branch, false) : Route(branch, left, false);
             var walking = reverse ? Route(right, left, true) : Route(left, right, true);
-            string clip = reverse ? "from-main" : "from-branch";
             _camTarget = new Vector3(junction.X * CellSize, WorldTerrain.SurfaceY((int)junction.X, (int)junction.Z),
                 junction.Z * CellSize);
             _camPitch = 70f;
@@ -55,16 +55,23 @@ namespace XCity
                     _city.Roads.TryFindPath(x, z, (int)to.X, (int)to.Z, dirs);
                 CheckReview(found, "junction motion route unavailable");
                 var steps = new List<(Vector2Int, List<int>, int)>();
+                float nearest = float.PositiveInfinity;
+                int middle = 0;
                 for (int i = 0; i < dirs.Count; i++)
                 {
-                    if (i > 0 && (new RoadPoint(x + .5f, z + .5f) - junction).Length < 3.25f)
+                    if (i > 0)
+                    {
+                        float distance = (new RoadPoint(x + .5f, z + .5f) - junction).LengthSquared;
+                        if (distance < nearest) { nearest = distance; middle = steps.Count; }
                         steps.Add((new Vector2Int(x, z), dirs, i));
+                    }
                     var step = RoadCurveGeometry.Step(dirs[i]);
                     x += (int)step.X;
                     z += (int)step.Z;
                 }
-                CheckReview(steps.Count >= 4, "junction route missed the camera");
-                return steps;
+                CheckReview(nearest < 3.25f * 3.25f, $"route {clip} pedestrian={pedestrian} missed the junction");
+                int first = Math.Max(0, middle - 4);
+                return steps.GetRange(first, Math.Min(steps.Count, middle + 5) - first);
             }
         }
 
