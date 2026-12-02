@@ -1458,14 +1458,37 @@ namespace XCity
                         new Vector3(0.09f, eave, 0.09f), steel, steel);
             }
 
+            const float floorY = 0.091f;
+            int shopperStall = detail.Range(-1, 2);
             for (int stall = -1; stall <= 1; stall++)
             {
                 float x = stall * 0.96f;
                 Color32 awning = AwningPalette[palette.Range(0, AwningPalette.Length)];
+                // Stall canopy and front support posts.
                 b.AddBox(new Vector3(x, 1.04f, 0.77f), new Vector3(0.87f, 0.08f, 0.73f), awning, awning);
-                b.AddBox(new Vector3(x, 0.33f, 0.26f), new Vector3(0.72f, 0.56f, 0.82f), stone, ConcreteLight);
-                b.AddBox(new Vector3(x, 0.65f, 0.23f), new Vector3(0.60f, 0.10f, 0.44f), awning, canvas);
-                b.AddBox(new Vector3(x - 0.35f, 0.54f, 1.07f), new Vector3(0.05f, 1.0f, 0.05f), steel, steel);
+                b.AddBox(new Vector3(x - 0.36f, 0.56f, 1.07f), new Vector3(0.045f, 0.96f, 0.045f), steel, steel);
+                b.AddBox(new Vector3(x + 0.36f, 0.56f, 1.07f), new Vector3(0.045f, 0.96f, 0.045f), steel, steel);
+
+                // Waist-height market counter so vendors standing behind are clearly visible.
+                b.AddBox(new Vector3(x, 0.245f, 0.32f), new Vector3(0.74f, 0.31f, 0.56f), stone, ConcreteLight);
+                b.AddBox(new Vector3(x, 0.415f, 0.32f), new Vector3(0.76f, 0.03f, 0.58f), awning, canvas);
+
+                // Stocked produce crates on the counter (greens, fruits, grain/goods).
+                AddMarketProduceCrates(b, x, 0.43f, 0.34f, stall, ref palette);
+
+                // Actual vendor standing behind the counter facing customers (+Z).
+                float shiftX = (detail.Next() - 0.5f) * 0.18f;
+                bool conicalHat = stall != 0 || detail.Next() < 0.6f;
+                AddMarketPerson(b, new Vector3(x + shiftX, floorY, -0.16f), facingFront: true,
+                    isVendor: true, conicalHat: conicalHat, ref palette);
+
+                // Add a browsing shopper in front of selected stalls facing the vendor (-Z).
+                if (stall == shopperStall || detail.Next() < 0.38f)
+                {
+                    float buyerShiftX = (detail.Next() - 0.5f) * 0.22f;
+                    AddMarketPerson(b, new Vector3(x + buyerShiftX, floorY, 0.80f), facingFront: false,
+                        isVendor: false, conicalHat: detail.Next() < 0.25f, ref palette);
+                }
             }
             AddPlanter(b, new Vector3(1.36f, 0.06f, 1.39f), 0.46f);
 
@@ -1477,6 +1500,93 @@ namespace XCity
                 AddSolarPanel(b, new Vector3(0.45f, eave + h * 0.14f, 0.05f), 0.80f, 0.48f, 0.16f, pitchedMount: true);
             if (detail.Next() < 0.5f)
                 AddSolarPanel(b, new Vector3(-0.55f, eave + h * 0.14f, 0.05f), 0.80f, 0.48f, 0.16f, pitchedMount: true);
+        }
+
+        private static void AddMarketProduceCrates(MeshBuilder b, float cx, float topY, float cz, int stall, ref CellRng rng)
+        {
+            var wood = new Color32(148, 108, 68, 255);
+            Color32 produceA = stall == -1 ? new Color32(72, 168, 68, 255)
+                : stall == 0 ? new Color32(226, 98, 54, 255)
+                : new Color32(236, 206, 128, 255);
+            Color32 produceB = stall == -1 ? new Color32(126, 194, 74, 255)
+                : stall == 0 ? new Color32(238, 174, 52, 255)
+                : new Color32(214, 72, 62, 255);
+            Color32 produceC = rng.Next() < 0.5f ? new Color32(234, 224, 198, 255) : new Color32(84, 162, 92, 255);
+
+            // Three compact crates/baskets sitting along the counter.
+            for (int i = -1; i <= 1; i++)
+            {
+                float x = cx + i * 0.23f;
+                b.AddBox(new Vector3(x, topY + 0.032f, cz), new Vector3(0.20f, 0.064f, 0.34f), wood, wood);
+                Color32 goods = i == -1 ? produceA : i == 0 ? produceB : produceC;
+                b.AddBox(new Vector3(x, topY + 0.072f, cz), new Vector3(0.17f, 0.042f, 0.29f), goods, goods);
+            }
+        }
+
+        private static void AddMarketPerson(MeshBuilder b, Vector3 feet, bool facingFront, bool isVendor,
+            bool conicalHat, ref CellRng rng)
+        {
+            const float s = 1.08f;
+            float dir = facingFront ? 1f : -1f;
+            var skin = rng.Next() < 0.5f ? new Color32(226, 182, 142, 255) : new Color32(238, 200, 166, 255);
+            var hair = new Color32(42, 36, 34, 255);
+            var pants = new Color32(52, 60, 74, 255);
+            Color32 shirt = rng.Range(0, 5) switch
+            {
+                0 => new Color32(44, 148, 142, 255),
+                1 => new Color32(212, 86, 68, 255),
+                2 => new Color32(62, 118, 188, 255),
+                3 => new Color32(224, 168, 56, 255),
+                _ => new Color32(232, 228, 218, 255)
+            };
+            var apron = new Color32(244, 240, 230, 255);
+
+            float legH = 0.23f * s;
+            float torsoH = 0.22f * s;
+            float hipY = feet.y + legH;
+            float neckY = hipY + torsoH;
+
+            // Two legs
+            b.AddBox(new Vector3(feet.x - 0.048f * s, feet.y + legH * 0.5f, feet.z),
+                new Vector3(0.07f * s, legH, 0.075f * s), pants, pants);
+            b.AddBox(new Vector3(feet.x + 0.048f * s, feet.y + legH * 0.5f, feet.z),
+                new Vector3(0.07f * s, legH, 0.075f * s), pants, pants);
+
+            // Torso + vendor apron
+            b.AddBox(new Vector3(feet.x, hipY + torsoH * 0.5f, feet.z),
+                new Vector3(0.19f * s, torsoH, 0.11f * s), shirt, shirt);
+            if (isVendor)
+            {
+                b.AddBox(new Vector3(feet.x, hipY + torsoH * 0.36f, feet.z + dir * 0.062f * s),
+                    new Vector3(0.145f * s, torsoH * 0.72f, 0.022f * s), apron, apron);
+            }
+
+            // Arms (vendors reach slightly forward toward the counter)
+            float armReachZ = isVendor ? dir * 0.065f * s : 0f;
+            float armY = hipY + torsoH * 0.56f;
+            b.AddBox(new Vector3(feet.x - 0.125f * s, armY, feet.z + armReachZ),
+                new Vector3(0.058f * s, 0.17f * s, isVendor ? 0.12f * s : 0.065f * s), shirt, skin);
+            b.AddBox(new Vector3(feet.x + 0.125f * s, armY, feet.z + armReachZ),
+                new Vector3(0.058f * s, 0.17f * s, isVendor ? 0.12f * s : 0.065f * s), shirt, skin);
+
+            // Head & hair
+            b.AddBox(new Vector3(feet.x, neckY + 0.062f * s, feet.z),
+                new Vector3(0.13f * s, 0.124f * s, 0.13f * s), skin, hair);
+            b.AddBox(new Vector3(feet.x, neckY + 0.112f * s, feet.z - dir * 0.01f * s),
+                new Vector3(0.135f * s, 0.036f * s, 0.138f * s), hair, hair);
+
+            // Iconic Vietnamese conical hat (nón lá)
+            if (conicalHat)
+            {
+                var straw = new Color32(228, 206, 146, 255);
+                var strawTop = new Color32(214, 188, 126, 255);
+                b.AddBox(new Vector3(feet.x, neckY + 0.138f * s, feet.z),
+                    new Vector3(0.27f * s, 0.028f * s, 0.27f * s), straw, straw);
+                b.AddBox(new Vector3(feet.x, neckY + 0.168f * s, feet.z),
+                    new Vector3(0.16f * s, 0.036f * s, 0.16f * s), strawTop, strawTop);
+                b.AddBox(new Vector3(feet.x, neckY + 0.195f * s, feet.z),
+                    new Vector3(0.07f * s, 0.026f * s, 0.07f * s), strawTop, strawTop);
+            }
         }
 
         private static void BuildHighStreet(MeshBuilder b, float h, int variant, ref CellRng palette, ref CellRng detail)
