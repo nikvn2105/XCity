@@ -484,6 +484,60 @@ namespace XCity
                 new Vector3(cosine * v.x + sine * v.z, v.y, cosine * v.z - sine * v.x);
         }
 
+        internal bool TryComputeLocalBounds(int startVertex, Vector3 origin, int quarterTurns, float minBodyY,
+            out Vector3 bodyMin, out Vector3 bodyMax, out float maxY)
+        {
+            bodyMin = Vector3.zero;
+            bodyMax = Vector3.zero;
+            maxY = 0f;
+            if (startVertex >= _vertices.Count) return false;
+
+            int inverseTurns = ((4 - (quarterTurns & 3)) & 3);
+            bool hasBody = false;
+            Vector3 allMin = new Vector3(float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity);
+            Vector3 allMax = new Vector3(float.NegativeInfinity, float.NegativeInfinity, float.NegativeInfinity);
+            Vector3 bMin = new Vector3(float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity);
+            Vector3 bMax = new Vector3(float.NegativeInfinity, float.NegativeInfinity, float.NegativeInfinity);
+
+            for (int i = startVertex; i < _vertices.Count; i++)
+            {
+                Vector3 local = RotateTurns(_vertices[i] - origin, inverseTurns);
+                if (local.x < allMin.x) allMin.x = local.x;
+                if (local.y < allMin.y) allMin.y = local.y;
+                if (local.z < allMin.z) allMin.z = local.z;
+                if (local.x > allMax.x) allMax.x = local.x;
+                if (local.y > allMax.y) allMax.y = local.y;
+                if (local.z > allMax.z) allMax.z = local.z;
+
+                if (local.y >= minBodyY)
+                {
+                    hasBody = true;
+                    if (local.x < bMin.x) bMin.x = local.x;
+                    if (local.y < bMin.y) bMin.y = local.y;
+                    if (local.z < bMin.z) bMin.z = local.z;
+                    if (local.x > bMax.x) bMax.x = local.x;
+                    if (local.y > bMax.y) bMax.y = local.y;
+                    if (local.z > bMax.z) bMax.z = local.z;
+                }
+            }
+
+            maxY = allMax.y;
+            bodyMin = hasBody ? bMin : allMin;
+            bodyMax = hasBody ? bMax : allMax;
+            return true;
+        }
+
+        private static Vector3 RotateTurns(Vector3 v, int quarterTurns)
+        {
+            switch (quarterTurns & 3)
+            {
+                case 1: return new Vector3(v.z, v.y, -v.x);
+                case 2: return new Vector3(-v.x, v.y, -v.z);
+                case 3: return new Vector3(-v.z, v.y, v.x);
+                default: return v;
+            }
+        }
+
         private Vector3 Rotate(Vector3 v)
         {
             switch (_quarterTurns)

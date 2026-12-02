@@ -5,6 +5,53 @@ using UnityEngine.Rendering;
 
 namespace XCity
 {
+    internal readonly struct ConstructionEnvelope
+    {
+        public readonly Vector3 Origin;
+        public readonly float LotWidth;
+        public readonly float LotDepth;
+        public readonly float BodyWidth;
+        public readonly float BodyDepth;
+        public readonly float BodyOffsetX;
+        public readonly float BodyOffsetZ;
+        public readonly float Height;
+        public readonly int QuarterTurns;
+        public readonly int MinCellX;
+        public readonly int MaxCellX;
+        public readonly int MinCellZ;
+        public readonly int MaxCellZ;
+
+        public ConstructionEnvelope(
+            Vector3 origin,
+            float lotWidth,
+            float lotDepth,
+            float bodyWidth,
+            float bodyDepth,
+            float bodyOffsetX,
+            float bodyOffsetZ,
+            float height,
+            int quarterTurns,
+            int minCellX,
+            int maxCellX,
+            int minCellZ,
+            int maxCellZ)
+        {
+            Origin = origin;
+            LotWidth = lotWidth;
+            LotDepth = lotDepth;
+            BodyWidth = bodyWidth;
+            BodyDepth = bodyDepth;
+            BodyOffsetX = bodyOffsetX;
+            BodyOffsetZ = bodyOffsetZ;
+            Height = height;
+            QuarterTurns = quarterTurns;
+            MinCellX = minCellX;
+            MaxCellX = maxCellX;
+            MinCellZ = minCellZ;
+            MaxCellZ = maxCellZ;
+        }
+    }
+
     internal sealed partial class BuildingChunkRenderer : IDisposable
     {
         private const int ChunkSize = ChunkRenderScheduler.Size;
@@ -26,6 +73,7 @@ namespace XCity
         private readonly MeshBuilder _builder = new MeshBuilder(buildingSurfaces: true);
         private readonly MeshBuilder _overviewBuilder = new MeshBuilder();
         private readonly MeshBuilder _farBuilder = new MeshBuilder();
+        private readonly MeshBuilder _measureBuilder = new MeshBuilder();
         private readonly CitySimulation _city;
         private readonly Material _material;
         private readonly Material _overviewMaterial;
@@ -655,9 +703,115 @@ namespace XCity
             BuildingLot lot = _city.GetBuildingLot(x, z);
             var center = LotCenter(lot, originX, originZ);
             if (cell.HasBuildingLot) AddLotFoundation(mesh, lot, center);
+            float span = (cell.HasBuildingLot ? cell.LotWidth : 1) * _cellSize;
+            float depth = (cell.HasBuildingLot ? cell.LotDepth : 1) * _cellSize;
+            ConstructionEnvelope envelope = default;
+            bool hasEnvelope = cell.ZoneConstruction > 0 && TryMeasurePlannedZoneTarget(x, z, cell, out envelope);
             BuildingMeshFactory.BuildPlannedPlot(mesh, cell, PickQuarterTurns(_city, x, z), center,
-                (cell.HasBuildingLot ? cell.LotWidth : 1) * _cellSize,
-                (cell.HasBuildingLot ? cell.LotDepth : 1) * _cellSize, detail);
+                span, depth, detail, hasEnvelope, envelope);
+        }
+
+        internal bool TryMeasurePlannedZoneTarget(int x, int z, CityCell cell, out ConstructionEnvelope envelope)
+        {
+            CityCell target = CitySimulation.PlannedZoneTarget(cell);
+            CityCell completed = cell;
+            completed.Level = target.Level;
+            completed.Height = target.Height;
+            completed.ZoneConstruction = 0;
+            return TryMeasureBuilding(x, z, completed, out envelope);
+        }
+
+        internal bool TryMeasureBuilding(int x, int z, CityCell cell, out ConstructionEnvelope envelope)
+        {
+            envelope = default;
+            if (cell.Level <= 0 || cell.IsBuildingPart) return false;
+
+            bool hasLot = cell.HasBuildingLot;
+            BuildingLot lot = hasLot ? _city.GetBuildingLot(x, z) : default;
+            int quarterTurns = cell.Type == CellType.School
+                ? _city.SchoolFacing(x, z, cell)
+                : hasLot && CitySimulation.IsMarinePort(cell.Model)
+                    ? lot.QuarterTurns
+                    : PickQuarterTurns(_city, x, z);
+
+            Vector3 centerWorld = hasLot
+                ? LotCenter(lot, 0, 0)
+                : new Vector3((x + 0.5f) * _cellSize, CityChunkRenderer.LotMeshOriginY(x, z), (z + 0.5f) * _cellSize);
+
+            int localTilesX = hasLot ? Math.Max(1, (int)cell.LotWidth) : 1;
+            int localTilesZ = hasLot ? Math.Max(1, (int)cell.LotDepth) : 1;
+            if (cell.Type == CellType.School && hasLot)
+            {
+                bool rotated = (quarterTurns & 1) != 0;
+                localTilesX = Math.Max(1, rotated ? lot.Depth : lot.Width);
+                localTilesZ = Math.Max(1, rotated ? lot.Width : lot.Depth);
+            }
+
+            float lotWidth = localTilesX * _cellSize;
+            float lotDepth = localTilesZ * _cellSize;
+            int minCellX = hasLot ? lot.MinX : x;
+            int maxCellX = hasLot ? lot.MaxX : x;
+            int minCellZ = hasLot ? lot.MinZ : z;
+            int maxCellZ = hasLot ? lot.MaxZ : z;
+
+            _measureBuilder.Clear();
+            _measureBuilder.SetFrame(Vector3.zero, 0);
+
+            if (CitySimulation.IsFarm(cell.Model) || CitySimulation.IsFarmFreightBuilding(cell.Model))
+            {
+                BuildingMeshFactory.BuildFarmBuilding(_measureBuilder, cell.Model, centerWorld, quarterTurns, detail: true);
+            }
+            else if (CitySimulation.IsMarinePort(cell.Model))
+            {
+                BuildingMeshFactory.BuildMarinePort(_measureBuilder, cell.Model, centerWorld, quarterTurns, _cellSize, detail: true);
+            }
+            else if (cell.Type == CellType.School)
+            {
+                BuildingMeshFactory.BuildSchoolCampus(_measureBuilder, cell, centerWorld, quarterTurns, lotWidth, lotDepth, detail: true);
+            }
+            else if (CitySimulation.IsZoneLot(cell))
+            {
+                BuildingMeshFactory.BuildZoneLot(_measureBuilder, cell, BuildingMeshFactory.PickZoneLotStyle(x, z, cell),
+                    centerWorld, _cellSize, detail: true);
+            }
+            else
+            {
+                int firstVertex = _measureBuilder.VertexCount;
+                int style = PickZonedStyle(_city, x, z, cell);
+                BuildingMeshFactory.Build(_measureBuilder, x, z, cell, quarterTurns, centerWorld, parkedCars: 0, style, animatedWind: true);
+                if (hasLot)
+                    _measureBuilder.StretchHorizontal(firstVertex, centerWorld, lot.Width, lot.Depth);
+                else
+                    FaceCurve(_measureBuilder, firstVertex, x, z, cell, quarterTurns, centerWorld);
+            }
+
+            Vector3 baseOrigin = centerWorld + Vector3.up * CityChunkRenderer.BuildingBase;
+            if (!_measureBuilder.TryComputeLocalBounds(0, baseOrigin, quarterTurns, minBodyY: 0.14f,
+                out Vector3 bodyMin, out Vector3 bodyMax, out float maxY))
+            {
+                float fallbackH = Mathf.Max(0.4f, cell.Height);
+                envelope = new ConstructionEnvelope(
+                    baseOrigin, lotWidth, lotDepth,
+                    lotWidth * 0.68f, lotDepth * 0.68f, 0f, 0f,
+                    fallbackH, quarterTurns, minCellX, maxCellX, minCellZ, maxCellZ);
+                return true;
+            }
+
+            float maxAllowedW = lotWidth * 0.92f;
+            float maxAllowedD = lotDepth * 0.92f;
+            float measuredW = Mathf.Clamp(bodyMax.x - bodyMin.x, Mathf.Min(1.2f, maxAllowedW), maxAllowedW);
+            float measuredD = Mathf.Clamp(bodyMax.z - bodyMin.z, Mathf.Min(1.2f, maxAllowedD), maxAllowedD);
+            float maxOffsetX = Mathf.Max(0f, (lotWidth * 0.94f - measuredW) * 0.5f);
+            float maxOffsetZ = Mathf.Max(0f, (lotDepth * 0.94f - measuredD) * 0.5f);
+            float offsetX = Mathf.Clamp((bodyMin.x + bodyMax.x) * 0.5f, -maxOffsetX, maxOffsetX);
+            float offsetZ = Mathf.Clamp((bodyMin.z + bodyMax.z) * 0.5f, -maxOffsetZ, maxOffsetZ);
+            float height = Mathf.Max(0.35f, maxY);
+
+            envelope = new ConstructionEnvelope(
+                baseOrigin, lotWidth, lotDepth,
+                measuredW, measuredD, offsetX, offsetZ,
+                height, quarterTurns, minCellX, maxCellX, minCellZ, maxCellZ);
+            return true;
         }
 
         private void AppendFarmField(MeshBuilder mesh, int x, int z, CityCell field, int originX, int originZ, bool detail)
