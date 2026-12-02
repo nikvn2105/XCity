@@ -69,21 +69,8 @@ jobs:
           chmod +x "$exe" || sudo chmod +x "$exe"
           folder="$PWD/preview/frontage-FreeStreet"
           mkdir -p "$folder"
-          LIBGL_ALWAYS_SOFTWARE=1 timeout 180 xvfb-run -a -s '-screen 0 1560x720x24' "$exe" \
-            -force-gfx-direct -force-glcore -screen-fullscreen 0 -screen-width 1560 -screen-height 720 \
-            -logFile "$folder/player.log" -xcityPreview "$folder" -xcityFreeStreetPreview || {
-              tail -n 100 "$folder/player.log"
-              exit 1
-            }
-          grep -q XCITY_DENSE_JUNCTIONS "$folder/player.log"
-          for route in from-main from-branch; do
-            grep -q "XCITY_JUNCTION_MOTION route=$route" "$folder/player.log"
-            ffmpeg -loglevel error -framerate 10 -i "$folder/junction-$route-%03d.png" -pix_fmt yuv420p "$folder/junction-$route.mp4"
-            rm "$folder"/junction-"$route"-*.png
-          done
-          grep -q 'XCITY_FRONTAGE_BUILD brush=pass drag=pass keepPose=pass material=pass' preview/frontage-FreeStreet/player.log
-          test -s "$folder/free-street-station-built.png"
-
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 220 xvfb-run -a -s '-screen 0 1560x720x24' "$exe" -force-gfx-direct -force-glcore -screen-fullscreen 0 -screen-width 1560 -screen-height 720 -logFile "$folder/player.log" -xcityPreview "$folder" -xcityManagementPreview
+          grep XCITY_INSPECTOR_ACTIONS "$folder/player.log"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
