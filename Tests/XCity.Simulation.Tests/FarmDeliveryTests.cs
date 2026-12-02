@@ -41,7 +41,7 @@ namespace XCity.Tests
         }
 
         [Fact]
-        public void RiceMillStoresOutputUntilNextTurnAndOnlyMarketDeliveryEarnsRevenue()
+        public void RiceTruckSaveResumesTheReservedDeliveryAndOnlyArrivalEarnsRevenue()
         {
             var city = WithMarkets(Create(), (26, BuildingModel.NightMarket));
             int mill = Market(22);
@@ -60,10 +60,18 @@ namespace XCity.Tests
             Assert.True(view.Open(city, Warehouse));
             Assert.Equal(mill, Assert.Single(view.Rows).Market);
 
+            city.Tick();
+            var loaded = city.RiceTrucks[mill];
+            Assert.Equal(RiceTruckPhase.Loading, loaded.State.phase);
+            Assert.Equal(24, city.RiceTruckMarketReserved(Market(26)));
+            Assert.Equal(0, city.LastBudget.FarmIncome);
+            Assert.Equal(0, city.ProduceMarketRiceReceived(Market(26)));
+            Assert.True(view.Open(city, Market(26)));
+            Assert.True(Assert.Single(view.Rows).InTransit);
             var save = city.CreateSnapshot();
             UnityJsonSaveTests.LikeJsonUtility(save);
             Assert.True(CitySimulation.TryRestore(save, out var restored, deferTraffic: true));
-            restored.Tick();
+            AdvanceUntil(restored, () => restored.LastBudget.FarmIncome != 0);
             Assert.Equal(48, restored.LastBudget.FarmIncome);
             Assert.Equal(24, restored.ProduceMarketRiceReceived(Market(26)));
             Assert.Equal(0, restored.GetFarmWarehouseReport(mill).Stock);
@@ -72,8 +80,10 @@ namespace XCity.Tests
             Assert.True(view.Open(restored, Market(26)));
             CheckInspectedRoads(restored, Assert.Single(view.Rows));
             Assert.Equal(mill, view.Selected.Value.Warehouse);
-            restored.Tick();
+            Assert.Equal(RiceTruckPhase.LeavingMarket, restored.RiceTrucks[mill].State.phase);
+            AdvanceUntil(restored, () => !restored.RiceTrucks.ContainsKey(mill));
             Assert.Equal(0, restored.LastBudget.FarmIncome);
+            Assert.Equal(24, restored.RecentLogistics.Totals.milledRiceUnits);
         }
 
         [Fact]
@@ -93,7 +103,7 @@ namespace XCity.Tests
             Assert.True(city.TryUndoBuild());
             Assert.Equal(24, city.GetFarmWarehouseReport(mill).Stock);
             Assert.True(city.TryUndoBuild());
-            city.Tick();
+            AdvanceUntil(city, () => city.LastBudget.FarmIncome != 0);
             Assert.Equal(48, city.LastBudget.FarmIncome);
             Assert.Equal(0, city.GetFarmWarehouseReport(mill).Stock);
         }
@@ -112,11 +122,171 @@ namespace XCity.Tests
             };
             Assert.True(CitySimulation.TryRestore(save, out city, deferTraffic: true));
             city.Tick();
-            Assert.Equal(32, city.ProduceMarketReceived(Market(26)));
-            Assert.Equal(24, city.ProduceMarketRiceReceived(Market(26)));
-            Assert.Equal(56, city.LastBudget.FarmIncome);
+            Assert.Equal(8, city.ProduceMarketReceived(Market(26)));
+            Assert.Equal(24, city.RiceTruckMarketReserved(Market(26)));
+            Assert.Equal(8, city.LastBudget.FarmIncome);
             Assert.Equal(42, city.GetFarmWarehouseReport(Warehouse).Stock);
+            AdvanceUntil(city, () => city.ProduceMarketRiceReceived(Market(26)) != 0);
+            Assert.InRange(city.ProduceMarketReceived(Market(26)), 24, 32);
+            Assert.Equal(24, city.ProduceMarketRiceReceived(Market(26)));
             Assert.Equal(0, city.GetFarmWarehouseReport(mill).Received);
+        }
+
+        [Fact]
+        public void MultipleMillsReserveOnlyRealMarketDemandAndWaitForAFreeTruck()
+        {
+            var city = WithMarkets(Create(), (27, BuildingModel.Market));
+            int[] mills = { Market(11), Market(14), Market(22) };
+            foreach (int offset in new[] { 11, 14, 22 })
+                Assert.True(city.TrySetCell(_x + offset, _z, CellType.CivicService, BuildingModel.RiceMill));
+            var save = city.CreateSnapshot();
+            save.farmStock = mills.Select(mill => new SavedFarmStock { warehouse = mill, stock = 48 }).ToArray();
+            Assert.True(CitySimulation.TryRestore(save, out city, deferTraffic: true));
+            city.Tick();
+
+            Assert.Equal(2, city.RiceTrucks.Count);
+            Assert.Equal(24, city.RiceTrucks[mills[0]].State.units);
+            Assert.Equal(8, city.RiceTrucks[mills[1]].State.units);
+            Assert.Equal(48, city.GetFarmWarehouseReport(mills[2]).Stock);
+            Assert.Equal(32, city.RiceTruckMarketReserved(Market(27)));
+            Assert.Equal(0, city.LastBudget.FarmIncome);
+            var trip = city.RiceTrucks[mills[0]];
+            AdvanceUntil(city, () => !trip.GoingToMarket);
+            Assert.Same(trip, city.RiceTrucks[mills[0]]);
+            Assert.True(city.GetFarmWarehouseReport(mills[0]).Stock > 0);
+        }
+
+        [Fact]
+        public void LoadedTruckWaitsForARepairedRoadThenReturnsAfterDelivery()
+        {
+            var city = WithMarkets(Create(), (26, BuildingModel.Market));
+            int mill = Market(22);
+            Assert.True(city.TrySetCell(_x + 22, _z, CellType.CivicService, BuildingModel.RiceMill));
+            var save = city.CreateSnapshot();
+            save.farmStock = new[] { new SavedFarmStock { warehouse = mill, stock = 24 } };
+            Assert.True(CitySimulation.TryRestore(save, out city, deferTraffic: true));
+            city.Tick();
+            var trip = city.RiceTrucks[mill];
+            city.Tick();
+            Assert.True(city.TrySetCell(_x + 24, _z - 1, CellType.Empty));
+            city.Tick();
+            Assert.True(trip.Waiting);
+            Assert.Equal(24, trip.State.units);
+            Assert.Equal(0, city.LastBudget.FarmIncome);
+            int stoppedAt = trip.State.road;
+            city.Tick();
+            Assert.Equal(stoppedAt, trip.State.road);
+
+            Assert.True(city.TryUndoBuild());
+            AdvanceUntil(city, () => city.LastBudget.FarmIncome != 0);
+            Assert.Equal(48, city.LastBudget.FarmIncome);
+            Assert.Same(trip, city.RiceTrucks[mill]);
+            AdvanceUntil(city, () => !city.RiceTrucks.ContainsKey(mill));
+            Assert.Equal(0, city.LastBudget.FarmIncome);
+        }
+
+        [Fact]
+        public void DemolishedMarketReleasesReservationAndReroutesTheSameLoad()
+        {
+            var city = WithMarkets(Create(), (26, BuildingModel.Market), (29, BuildingModel.NightMarket));
+            int mill = Market(22);
+            Assert.True(city.TrySetCell(_x + 22, _z, CellType.CivicService, BuildingModel.RiceMill));
+            var save = city.CreateSnapshot();
+            save.farmStock = new[] { new SavedFarmStock { warehouse = mill, stock = 24 } };
+            Assert.True(CitySimulation.TryRestore(save, out city, deferTraffic: true));
+            city.Tick();
+            var trip = city.RiceTrucks[mill];
+            Assert.Equal(Market(26), trip.State.market);
+            Assert.True(city.TrySetCell(_x + 26, _z, CellType.Empty));
+            city.Tick();
+            Assert.Same(trip, city.RiceTrucks[mill]);
+            Assert.Equal(Market(29), trip.State.market);
+            Assert.Equal(0, city.RiceTruckMarketReserved(Market(26)));
+            Assert.Equal(24, city.RiceTruckMarketReserved(Market(29)));
+            AdvanceUntil(city, () => city.LastBudget.FarmIncome != 0);
+            Assert.Equal(48, city.LastBudget.FarmIncome);
+            Assert.Equal(24, city.ProduceMarketRiceReceived(Market(29)));
+        }
+
+        [Fact]
+        public void NoReplacementMarketSendsTheLoadedTruckHomeWithoutRevenue()
+        {
+            var city = WithMarkets(Create(), (26, BuildingModel.Market));
+            int mill = Market(22);
+            Assert.True(city.TrySetCell(_x + 22, _z, CellType.CivicService, BuildingModel.RiceMill));
+            var save = city.CreateSnapshot();
+            save.farmStock = new[] { new SavedFarmStock { warehouse = mill, stock = 24 } };
+            Assert.True(CitySimulation.TryRestore(save, out city, deferTraffic: true));
+            city.Tick();
+            Assert.True(city.TrySetCell(_x + 26, _z, CellType.Empty));
+            AdvanceUntil(city, () => !city.RiceTrucks.ContainsKey(mill));
+            Assert.Equal(24, city.GetFarmWarehouseReport(mill).Stock);
+            Assert.Equal(0, city.RecentLogistics.Totals.milledRiceUnits);
+        }
+
+        [Fact]
+        public void OneWayTruckUsesADifferentRoadHomeAndWaitsIfThatRoadIsCut()
+        {
+            var city = WithMarkets(Create(), (26, BuildingModel.Market));
+            int mill = Market(22);
+            Assert.True(city.TrySetCell(_x + 22, _z, CellType.CivicService, BuildingModel.RiceMill));
+            int z = _z - 1;
+            Assert.True(city.TryBuildRoad(new[] { (_x + 23, z), (_x + 24, z), (_x + 25, z) }, RoadType.OneWay));
+            var save = city.CreateSnapshot();
+            save.farmStock = new[] { new SavedFarmStock { warehouse = mill, stock = 24 } };
+            Assert.True(CitySimulation.TryRestore(save, out city, deferTraffic: true));
+            city.Tick();
+            Assert.True(city.RiceTrucks == null || city.RiceTrucks.Count == 0);
+            Assert.Equal(24, city.GetFarmWarehouseReport(mill).Stock);
+
+            Assert.True(city.TryBuildRoad(new[] { (_x + 25, z), (_x + 25, z - 1), (_x + 24, z - 1),
+                (_x + 23, z - 1), (_x + 22, z - 1), (_x + 22, z) }, RoadType.Street));
+            city.Tick();
+            var trip = city.RiceTrucks[mill];
+            Assert.DoesNotContain(2, trip.Path);
+            AdvanceUntil(city, () => city.LastBudget.FarmIncome > 0);
+            Assert.Equal(48, city.LastBudget.FarmIncome);
+
+            Assert.True(city.TrySetCell(_x + 24, z - 1, CellType.Empty));
+            AdvanceUntil(city, () => trip.Waiting);
+            Assert.Equal(RiceTruckPhase.Returning, trip.State.phase);
+            Assert.Equal(0, trip.State.units);
+            Assert.Same(trip, city.RiceTrucks[mill]);
+            Assert.True(city.TryUndoBuild());
+            var returnRoads = new HashSet<int>();
+            AdvanceUntil(city, () =>
+            {
+                returnRoads.Add(trip.State.road);
+                return !city.RiceTrucks.ContainsKey(mill);
+            });
+            Assert.Contains(Index(_x + 24, z - 1), returnRoads);
+            Assert.Equal(24, city.RecentLogistics.Totals.milledRiceUnits);
+        }
+
+        [Fact]
+        public void RemovingTheOriginReleasesItsReservationAndUndoRecoversUnsoldRice()
+        {
+            var city = WithMarkets(Create(), (26, BuildingModel.Market));
+            int mill = Market(22);
+            Assert.True(city.TrySetCell(_x + 22, _z, CellType.CivicService, BuildingModel.RiceMill));
+            var save = city.CreateSnapshot();
+            save.farmStock = new[] { new SavedFarmStock { warehouse = mill, stock = 24 } };
+            Assert.True(CitySimulation.TryRestore(save, out city, deferTraffic: true));
+            city.Tick();
+            Assert.Equal(24, city.RiceTruckMarketReserved(Market(26)));
+            Assert.True(city.TrySetCell(_x + 22, _z, CellType.Empty));
+            Assert.Empty(city.RiceTrucks);
+            Assert.Equal(0, city.RiceTruckMarketReserved(Market(26)));
+            Assert.True(city.TryUndoBuild());
+            Assert.Equal(24, city.GetFarmWarehouseReport(mill).Stock);
+            Assert.Empty(city.RiceTrucks);
+            Assert.Equal(0, city.LastBudget.FarmIncome);
+        }
+
+        private static void AdvanceUntil(CitySimulation city, Func<bool> done)
+        {
+            for (int i = 0; i < 60 && !done(); i++) city.Tick();
+            Assert.True(done());
         }
 
         [Fact]

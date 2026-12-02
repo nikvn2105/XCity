@@ -467,7 +467,7 @@ namespace XCity
 
         internal bool TryFindPath(int startX, int startZ, int goalX, int goalZ, List<int> route,
             RoadConnections departures, RoadConnections arrivals, int maxCells = 20000, bool pedestrian = false,
-            Func<int, bool> canDrive = null)
+            Func<int, bool> canDrive = null, int startArrival = -1)
         {
             route.Clear();
             if ((pedestrian ? GetWalkConnections(startX, startZ) : _connections[startX, startZ]) == RoadConnections.None ||
@@ -477,7 +477,7 @@ namespace XCity
                 return FindSidewalkWalkPath(startX * _size + startZ, goalX * _size + goalZ, route,
                     departures, arrivals, maxCells);
             if (!pedestrian && UsesDirectedRoads)
-                return FindDirectedPath(startX * _size + startZ, goalX * _size + goalZ, route, departures, arrivals, maxCells, canDrive);
+                return FindDirectedPath(startX * _size + startZ, goalX * _size + goalZ, route, departures, arrivals, maxCells, canDrive, startArrival);
             if (_visited == null)
             {
                 _visited = new int[_size * _size];
@@ -572,7 +572,7 @@ namespace XCity
         private int _directionSearch;
 
         private bool FindDirectedPath(int start, int goal, List<int> route,
-            RoadConnections departures, RoadConnections arrivals, int maxCells, Func<int, bool> canDrive)
+            RoadConnections departures, RoadConnections arrivals, int maxCells, Func<int, bool> canDrive, int startArrival)
         {
             if (start == goal) return true;
             _directionSeen ??= new int[_size * _size * RoadEditRules.NoHeading];
@@ -591,9 +591,9 @@ namespace XCity
                 int state = _frontier.Dequeue();
                 int cell = state < 0 ? ~state : state / RoadEditRules.NoHeading;
                 int x = cell / _size, z = cell % _size;
-                int arrival = state < 0 ? -1 : state % RoadEditRules.NoHeading;
+                int arrival = state < 0 ? startArrival : state % RoadEditRules.NoHeading;
                 int heading = ArrivalHeading(x, z, arrival);
-                var exits = state < 0 ? GetVehicleTurns(x, z, -1) & departures : GetVehicleTurns(x, z, arrival);
+                var exits = state < 0 ? GetVehicleTurns(x, z, arrival) & departures : GetVehicleTurns(x, z, arrival);
                 for (int d = 0; d < 4; d++)
                 {
                     int bit = 1 << d;

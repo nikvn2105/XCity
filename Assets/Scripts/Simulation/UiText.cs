@@ -1106,6 +1106,21 @@ namespace XCity
             (report.Stock == CitySimulation.FarmStockCapacity ? " · " + FarmWarehouseFull : "") +
             (report.HasMarketRoute ? report.MarketDemandMet ? " · " + FarmMarketsSatisfied : "" :
                 report.HasMillRoute ? " · Có tuyến qua xưởng xay" : " · " + FarmNoMarketRoute);
+        internal static string RiceTruckReserved(int units) => $"Đã giữ {units:N0} đơn vị cho xe đang giao";
+        internal static string RiceTruckStatus(RiceTruckTrip trip)
+        {
+            if (trip == null) return "Xe tải rảnh tại xưởng";
+            var state = trip.State;
+            return trip.Waiting ? trip.GoingToMarket ? "Đang chờ đường đi" : "Đang chờ đường về" : state.phase switch
+            {
+                RiceTruckPhase.Loading => $"Đang bốc {state.units} đơn vị gạo",
+                RiceTruckPhase.Docking or RiceTruckPhase.Unloading => $"Đang dỡ {state.units} đơn vị gạo",
+                RiceTruckPhase.Parking => "Đang vào bãi xưởng",
+                RiceTruckPhase.LeavingMarket or RiceTruckPhase.Returning => state.returningCargo
+                    ? $"Đang chở {state.units} đơn vị gạo về xưởng" : "Xe rỗng đang về xưởng",
+                _ => $"Đang giao {state.units} đơn vị gạo"
+            };
+        }
         internal static string RiceMillUsage(FarmWarehouseReport report, bool powered) =>
             $"Tồn gạo {report.Stock}/{CitySimulation.RiceMillCapacity} đơn vị · " +
             $"Xay lượt trước {report.Received}/{CitySimulation.RiceMillRate} · Giao chợ lượt trước {report.Delivered}" +
@@ -1126,7 +1141,8 @@ namespace XCity
         internal const string FarmDeliverySameRoad = "Hai điểm giao chung ô đường mặt tiền";
         internal static string FarmDeliveryStop(BuildingModel model, int x, int z) =>
             $"{(model == BuildingModel.FarmWarehouse ? FarmWarehouse : model == BuildingModel.RiceMill ? RiceMill : model == BuildingModel.NightMarket ? NightMarket : "Chợ khu phố")} ({x}, {z})";
-        internal static string FarmDeliveryRow(string name, int units) => $"{name}\n{units} đơn vị";
+        internal static string FarmDeliveryRow(string name, int units, bool inTransit = false) =>
+            inTransit ? $"{name}\nĐã giữ {units} đơn vị" : $"{name}\nĐã giao {units} đơn vị";
         internal static string FarmDeliveryDemand => $"Nhu cầu {CitySimulation.FarmMarketDemand} đơn vị mỗi lượt";
         internal static string FarmDeliveryTotal(bool warehouse, int units) => warehouse
             ? $"Đã giao lượt gần nhất {units} đơn vị"
@@ -1138,6 +1154,7 @@ namespace XCity
             FarmDeliveryStatus.WarehouseEmpty => FarmDeliveryWarehouseEmpty,
             FarmDeliveryStatus.MarketFull => warehouse ? FarmMarketsSatisfied : FarmDeliveryMarketFull,
             FarmDeliveryStatus.NoRoute => FarmNoMarketRoute,
+            FarmDeliveryStatus.InTransit => "Có chuyến xe đang giao",
             FarmDeliveryStatus.NoDeliveries => FarmDeliveryNoDeliveries,
             _ => ""
         };
