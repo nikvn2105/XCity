@@ -1193,6 +1193,7 @@ namespace XCity
             RecordLogisticsTick(budget);
             TicksInDebt = Money < 0 ? TicksInDebt + 1 : 0;
             TickCount++;
+            ScheduleFire();
             CompleteStatisticsTick(captureStatistics, day, budget);
             _garbageTickSnapshot = false;
         }

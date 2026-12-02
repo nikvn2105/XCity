@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Xunit;
 using Xunit.Abstractions;
+using static XCity.Tests.NetworkTests;
 
 namespace XCity.Tests
 {
@@ -10,6 +11,33 @@ namespace XCity.Tests
     public sealed class EconomyReportTests
     {
         public enum Scenario { Balanced, HousingHeavy, IndustryHeavy, EarlyServices, Growth, Metropolis }
+
+        [Fact]
+        public void FireAttemptUsesTheSameSiteAcrossSaveReload()
+        {
+            var (x, z) = FindLand(196, 6, 18);
+            var cells = new Dictionary<(int, int), CityCell>();
+            for (int offset = 0; offset < 16; offset++)
+            {
+                cells[(x + 1, z + offset)] = Road;
+                cells[(x, z + offset)] = Factory();
+            }
+            cells[(x + 2, z + 4)] = Plant;
+            var snapshot = City(cells).CreateSnapshot();
+            snapshot.tick = 198;
+            Assert.True(CitySimulation.TryRestore(snapshot, out var city));
+            city.Tick();
+            Assert.Equal(-1, city.ScheduledFireSite);
+
+            Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out var restored));
+            city.Tick();
+            restored.Tick();
+            Assert.True(city.ScheduledFireSite >= 0);
+            Assert.Equal(city.ScheduledFireSite, restored.ScheduledFireSite);
+            Assert.Equal(city.ScheduledFireCovered, restored.ScheduledFireCovered);
+            city.Tick();
+            Assert.Equal(-1, city.ScheduledFireSite);
+        }
 
         [Theory]
         [InlineData(MapStyle.Classic, 0, 1u)]

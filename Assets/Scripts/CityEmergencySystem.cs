@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -7,9 +6,6 @@ namespace XCity
 {
     internal sealed class CityEmergencySystem : IDisposable
     {
-        // One attempt every 6 minutes of game time (under 2 per 10-minute day); was every 42 s, far too often.
-        private const float InitialCooldown = 300f;
-        private const float RepeatInterval = 360f;
         // Share of attempts a fire station's coverage prevents on the building that would have caught fire.
         private const double PreventedByCoverage = 0.9;
         private const float BaseFireDuration = 24f;
@@ -21,20 +17,16 @@ namespace XCity
 
         private readonly CitySimulation _city;
         private readonly float _cellSize;
-        private readonly System.Random _rng = new System.Random(9001);
         private readonly System.Random _incidentRandom = new System.Random(9011);
         private float _medicalCooldown, _policeCooldown;
         private EmergencyDispatch.Incident _fireIncident;
         internal EmergencyDispatch Dispatch { get; }
-        private readonly List<Vector2Int> _burnables = new List<Vector2Int>(128);
         private readonly MeshBuilder _builder = new MeshBuilder();
 
         private readonly GameObject _go;
         private readonly Mesh _mesh;
 
-        private WorldView _view;
         private bool _previewMode;
-        private float _cooldown = InitialCooldown;
         private float _remaining;
         private float _time;
         private float _responderPulse;
@@ -84,8 +76,6 @@ namespace XCity
         }
 
         public void SetPreviewMode(bool preview) => _previewMode = preview;
-
-        public void SetView(WorldView view) => _view = view;
 
         public void SetVisible(bool visible)
         {
@@ -147,7 +137,7 @@ namespace XCity
             _airResponderPulse = 0.6f;
         }
 
-        public void Update(float dt, bool allowFireStart)
+        public void Update(float dt)
         {
             if (_previewMode) return;
             if (dt <= 0f)
@@ -161,15 +151,6 @@ namespace XCity
 
             UpdateIncidentClock(ref _medicalCooldown, dt, EmergencyKind.Medical);
             UpdateIncidentClock(ref _policeCooldown, dt, EmergencyKind.Police);
-            if (!HasActiveFire && allowFireStart)
-            {
-                _cooldown -= dt;
-                if (_cooldown <= 0f)
-                {
-                    _cooldown = RepeatInterval;
-                    TryStartFire();
-                }
-            }
             Dispatch.Update(dt);
             if (!HasActiveFire) return;
             SampleGroundResponders();
@@ -193,37 +174,13 @@ namespace XCity
             RebuildFireMesh();
         }
 
-        private void TryStartFire()
+        internal void PresentScheduledFire()
         {
-            _burnables.Clear();
-            bool fireStationNearby = false;
-
-            for (int x = _view.MinX; x <= _view.MaxX; x++)
-            {
-                for (int z = _view.MinZ; z <= _view.MaxZ; z++)
-                {
-                    CityCell cell = _city.GetCell(x, z);
-                    if (cell.Height <= 0f || cell.Type == CellType.Empty || cell.Type == CellType.Road) continue;
-                    if (ServiceCatalog.Get(cell.Model).Coverage == ServiceCoverage.Fire)
-                    {
-                        fireStationNearby = true;
-                        continue;
-                    }
-                    if (!_city.Roads.HasRoadAccess(x, z) &&
-                        (!_city.Roads.HasSidewalks || _city.BuildingAccessRoad(x, z) < 0)) continue;
-
-                    _burnables.Add(new Vector2Int(x, z));
-                    if (cell.Type == CellType.Industrial || cell.Type == CellType.PowerPlant)
-                        _burnables.Add(new Vector2Int(x, z));
-                }
-            }
-
-            if (_burnables.Count < 14) return;
-
-            Vector2Int chosen = _burnables[_rng.Next(_burnables.Count)];
-            if ((_city.GetCoverage(chosen.x, chosen.y) & ServiceCoverage.Fire) != 0 && _rng.NextDouble() < PreventedByCoverage)
-                return;
-            StartFire(chosen, fireStationNearby);
+            int site = _city.ScheduledFireSite;
+            if (_previewMode || site < 0) return;
+            if (HasActiveFire) Extinguish();
+            StartFire(new Vector2Int(site / CitySimulation.GridSize, site % CitySimulation.GridSize),
+                _city.ScheduledFireCovered);
         }
 
         private void StartFire(Vector2Int site, bool fireStationNearby)

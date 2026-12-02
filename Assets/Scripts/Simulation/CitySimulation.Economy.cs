@@ -274,6 +274,39 @@ namespace XCity
             RefreshGrowthDemand(jobs, business, sample);
         }
 
+        private const int FirstFireAttempt = (int)(300f / GameClock.TickSeconds);
+        private const int FireAttemptInterval = (int)(360f / GameClock.TickSeconds);
+
+        internal int ScheduledFireSite { get; private set; } = -1;
+        internal bool ScheduledFireCovered { get; private set; }
+
+        private void ScheduleFire()
+        {
+            ScheduledFireSite = -1;
+            ScheduledFireCovered = false;
+            if (TickCount < FirstFireAttempt || (TickCount - FirstFireAttempt) % FireAttemptInterval != 0) return;
+
+            var random = new Random(unchecked(Map.Seed * 397 ^ TickCount.GetHashCode() ^ 9001));
+            int candidate = -1, weightSum = 0;
+            foreach (int index in _occupied)
+            {
+                int x = index / GridSize, z = index % GridSize;
+                CityCell cell = _cells[x, z];
+                if (cell.Height <= 0f || cell.Type == CellType.Road ||
+                    ServiceCatalog.Get(cell.Model).Coverage == ServiceCoverage.Fire ||
+                    BuildingAccessRoad(x, z) < 0) continue;
+
+                int weight = cell.Type is CellType.Industrial or CellType.PowerPlant ? 2 : 1;
+                weightSum += weight;
+                if (random.Next(weightSum) < weight) candidate = index;
+            }
+            if (weightSum < 14) return;
+            bool covered = (_coverage[candidate] & ServiceCoverage.Fire) != 0;
+            if (covered && random.NextDouble() < 0.9) return;
+            ScheduledFireSite = candidate;
+            ScheduledFireCovered = covered;
+        }
+
         private void RefreshCoverage()
         {
             RefreshPower();

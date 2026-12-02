@@ -382,7 +382,6 @@ namespace XCity
 
         private void UpdateUXInView(WorldView view)
         {
-            _emergencies?.SetView(view);
             _overlays?.SetView(view);
             _dirtyWater?.SetView(view);
         }
