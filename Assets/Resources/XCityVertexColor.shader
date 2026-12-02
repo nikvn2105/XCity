@@ -5,17 +5,26 @@ Shader "XCity/VertexColor"
         _Color ("Color", Color) = (1,1,1,1)
         _XCityFade ("LOD Fade", Range(0, 1)) = 1
         _XCityFadeInvert ("LOD Fade Invert", Float) = 0
+        [HideInInspector] _XCitySrcBlend ("Source blend", Float) = 1
+        [HideInInspector] _XCityDstBlend ("Destination blend", Float) = 0
+        [HideInInspector] _XCityZWrite ("Depth write", Float) = 1
+        [HideInInspector] _XCityOpacity ("Opacity", Range(0, 1)) = 1
+        [HideInInspector] _XCityInvalidPlacement ("Invalid placement", Float) = 0
     }
     SubShader
     {
         Tags { "RenderType"="Opaque" }
+        Blend [_XCitySrcBlend] [_XCityDstBlend]
+        ZWrite [_XCityZWrite]
         CGPROGRAM
-        #pragma surface surf Lambert vertex:vert addshadow
+        #pragma surface surf Lambert vertex:vert addshadow keepalpha
         #pragma target 3.0
         #pragma multi_compile_local _ XCITY_ARCHITECTURE
         fixed4 _Color;
         float _XCityFade;
         float _XCityFadeInvert;
+        float _XCityOpacity;
+        float _XCityInvalidPlacement;
         float _XCityTime;
         float _XCityNight;
         float _XCityInfoView;
@@ -370,9 +379,9 @@ Shader "XCity/VertexColor"
             }
             #endif
 
-            output.Albedo = albedo;
-            output.Emission = emission;
-            output.Alpha = 1;
+            output.Albedo = lerp(albedo, fixed3(1, 0.075, 0.065), _XCityInvalidPlacement * 0.82);
+            output.Emission = emission * (1.0 - _XCityInvalidPlacement);
+            output.Alpha = _XCityOpacity;
         }
         ENDCG
     }

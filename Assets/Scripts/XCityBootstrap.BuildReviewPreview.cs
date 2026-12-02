@@ -75,6 +75,9 @@ namespace XCity
                 EndGesture(movedBuilding);
                 CheckReview(_pendingBuild == PendingBuild.RoadsideStation && _confirmBuild.interactable &&
                     _constructionGhostRenderer.enabled, "roadside station was not staged");
+                var material = _constructionGhostRenderer.sharedMaterial;
+                CheckReview(material.shader == _buildingMaterial.shader && material.GetFloat("_XCityOpacity") == .84f &&
+                    material.GetFloat("_XCityInvalidPlacement") == 0f, "valid preview does not use the finished building shader");
 
                 Vector2 ScreenPoint(RoadPoint point)
                 {
@@ -120,12 +123,30 @@ namespace XCity
             yield return new WaitForEndOfFrame();
             WriteUiKitPreviewFrame("free-street-station-built.png");
 
+            _roadsidePointer = pose.Center - pose.Facing * 4.25f;
+            _camTarget = new Vector3(_roadsidePointer.X * CellSize,
+                WorldTerrain.SurfaceY(_roadsidePointer.X * CellSize, _roadsidePointer.Z * CellSize, CellSize),
+                _roadsidePointer.Z * CellSize);
+            UpdateCameraTransform();
+            StageBuild(PendingBuild.RoadsideStation);
+            CheckReview(!_confirmBuild.interactable && _constructionGhostRenderer.enabled &&
+                _constructionGhostRenderer.sharedMaterial.GetFloat("_XCityInvalidPlacement") == 1f,
+                "invalid placement did not tint the model red");
+            RefreshSceneDetail(int.MaxValue);
+            _cityRenderer.RebuildDirtyChunks(int.MaxValue);
+            yield return new WaitForEndOfFrame();
+            WriteUiKitPreviewFrame("frontage-building-invalid.png");
+            CancelBuildReview();
+
             _activeBuildingModel = BuildingModel.Default;
             SelectTool(BuildTool.Residential);
             _camTarget = streetCamera;
             _camPitch = 62f;
             _camDistance = 91f;
             UpdateCameraTransform();
+            RefreshSceneDetail(int.MaxValue);
+            _cityRenderer.RebuildDirtyChunks(int.MaxValue);
+            _buildingRenderer.RebuildDirtyChunks(int.MaxValue);
             for (int i = 0; i < 32; i++) _overlays.UpdateZoneBuild();
             yield return null;
             yield return new WaitForEndOfFrame();
@@ -144,7 +165,7 @@ namespace XCity
             CheckReview(_city.GetCell(placed.X, placed.Z).IsPlannedZone &&
                 _city.GetCell(placed.X, placed.Z).Roadside.Equals(placed.Frontage),
                 "zoning changed the parcel shown in the brush preview");
-            Debug.Log("XCITY_FRONTAGE_BUILD brush=pass drag=pass keepPose=pass");
+            Debug.Log("XCITY_FRONTAGE_BUILD brush=pass drag=pass keepPose=pass material=pass");
             Debug.Log("XCITY_FREE_STREET offGrid=pass junction=pass roadside=pass liveSnap=pass");
             Application.Quit();
         }

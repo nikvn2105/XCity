@@ -119,10 +119,11 @@ jobs:
                 exit 1
               }
           done
-          grep -q 'XCITY_FRONTAGE_BUILD brush=pass drag=pass keepPose=pass' preview/frontage-FreeStreet/player.log
+          grep -q 'XCITY_FRONTAGE_BUILD brush=pass drag=pass keepPose=pass material=pass' preview/frontage-FreeStreet/player.log
           grep -q 'XCITY_BUILD_REVIEW .* rotation=ok' preview/frontage-BuildReview/player.log
           test -s preview/frontage-FreeStreet/frontage-zoning-available.png
           test -s preview/frontage-FreeStreet/frontage-zoning-paint.png
+          test -s preview/frontage-FreeStreet/frontage-building-invalid.png
 
       - name: Capture preview screenshots
         if: ${{ !inputs.frontage_only && !inputs.management_only && !inputs.camera_only }}
