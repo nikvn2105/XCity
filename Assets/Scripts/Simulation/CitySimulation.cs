@@ -301,17 +301,17 @@ namespace XCity
         private readonly SortedSet<int> _occupied = new SortedSet<int>();
         public const int PowerPlantCost = 1000;
         // Phase 2e power rebalance: the basic plant served 24 cells, so a 10,000-person city needed ~96 plants.
-        public const int PowerPlantCapacity = 1200;
+        public const int PowerPlantCapacity = 1800;
         public const int GasPlantCost = 6000;
-        public const int GasPlantCapacity = 5200;
+        public const int GasPlantCapacity = 7500;
         internal const int GasPlantUpkeep = 300;
 
         public static int PowerCapacity(BuildingModel model) => model switch
         {
             BuildingModel.GasPlant => GasPlantCapacity,
-            BuildingModel.CoalPlant => 6000,
-            BuildingModel.FusionPlant => 24000,
-            BuildingModel.WindPlant => 2400,
+            BuildingModel.CoalPlant => 9000,
+            BuildingModel.FusionPlant => 36000,
+            BuildingModel.WindPlant => 3600,
             _ => PowerPlantCapacity
         };
 

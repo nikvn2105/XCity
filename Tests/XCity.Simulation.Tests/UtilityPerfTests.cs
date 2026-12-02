@@ -71,8 +71,8 @@ namespace XCity.Tests
             // The budget rebalance changes cash after the first tick; growth adds freight and staffing to demand.
             Assert.Equal(new[]
             {
-                0x04FE5421CFF49B05UL, 0x8199083BAE4B72E5UL, 0xD7827CC9A1373ADEUL,
-                0x8199083BAE4B72E5UL, 0x04FE5421CFF49B05UL, 0xF40E4D91442CC0D3UL
+                0x4314330BA5F91A17UL, 0x13B2769BBC415E0BUL, 0xD08AF6B063628D9CUL,
+                0x13B2769BBC415E0BUL, 0x4314330BA5F91A17UL, 0x562430F7625D46B1UL
             }, states);
         }
 
@@ -144,11 +144,11 @@ namespace XCity.Tests
             // Demand scores change with the growth model; cash, routes and RNG stay at the budget reference.
             var expected = new (ulong Fingerprint, int Money, long RandomState)[]
             {
-                (0x3674E04EB460E797UL, 152115, 2647435461),
-                (0x0C369CC6A30F8B1BUL, -695670, 307599695),
-                (0x0C369CC6A30F8B1BUL, -1543455, 2398689233),
-                (0x0C369CC6A30F8B1BUL, -2391240, 745495504),
-                (0x0C369CC6A30F8B1BUL, -3239025, 632435482)
+                (0xCE3765CED0DA90F1UL, 152115, 2647435461),
+                (0x91505BEC82A1BF2DUL, -695670, 307599695),
+                (0x91505BEC82A1BF2DUL, -1543455, 2398689233),
+                (0x91505BEC82A1BF2DUL, -2391240, 745495504),
+                (0x91505BEC82A1BF2DUL, -3239025, 632435482)
             };
             var actual = new List<(ulong Fingerprint, int Money, long RandomState)>();
             foreach (var state in expected)

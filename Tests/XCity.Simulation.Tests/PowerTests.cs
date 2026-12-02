@@ -59,7 +59,7 @@ namespace XCity.Tests
             snapshot.schemaVersion = 45;
             Assert.True(CitySimulation.TryRestore(snapshot, out var restored));
             Assert.Equal(BuildingModel.GasPlant, restored.GetCell(x + 1, z).Model);
-            Assert.Equal((5200, 300), (restored.GetUtilityReport(x + 1, z).Capacity, restored.GetUtilityReport(x + 1, z).Upkeep));
+            Assert.Equal((7500, 300), (restored.GetUtilityReport(x + 1, z).Capacity, restored.GetUtilityReport(x + 1, z).Upkeep));
             snapshot.schemaVersion = 14;
             Assert.False(CitySimulation.TryRestore(snapshot, out _));
         }
@@ -78,15 +78,15 @@ namespace XCity.Tests
                 Assert.True(city.TrySetCell(x, z + i, CellType.Residential));
                 Assert.True(city.TrySetCell(x + 2, z + i, CellType.Residential));
             }
-            foreach (var expected in new[] { (50, 600, 33), (100, 1200, 50), (150, 1800, 84), (200, 2400, 150) })
+            foreach (var expected in new[] { (50, 900, 33), (100, 1800, 50), (150, 2700, 84), (200, 3600, 150) })
             {
                 Assert.True(city.TrySetUtilityOutput(x + 2, z, expected.Item1));
                 UtilityReport report = city.GetUtilityReport(x + 2, z);
                 Assert.Equal(expected, (report.Output, report.Capacity, report.Upkeep));
-                Assert.Equal(System.Math.Min(800, report.Capacity), report.Used);
+                Assert.Equal(System.Math.Min(1200, report.Capacity), report.Used);
                 Assert.Equal((report.Used, report.Capacity), city.PowerNetworkTotals());
                 Assert.True(city.HasSupplierOnNetwork(x, z + 20, UtilityKind.Power));
-                Assert.Equal(report.Capacity <= 800 ? UtilityIssue.Capacity : UtilityIssue.None, report.Issue);
+                Assert.Equal(report.Capacity <= 1200 ? UtilityIssue.Capacity : UtilityIssue.None, report.Issue);
             }
             city.Tick();
             Assert.Equal(150, city.LastBudget.Power);
@@ -122,8 +122,8 @@ namespace XCity.Tests
         }
 
         [Theory]
-        [InlineData(BuildingModel.CoalPlant, 2000, 2, 6000, 6000)]
-        [InlineData(BuildingModel.FusionPlant, 12000, 3, 24000, 20000)]
+        [InlineData(BuildingModel.CoalPlant, 2000, 2, 9000, 6000)]
+        [InlineData(BuildingModel.FusionPlant, 12000, 3, 36000, 20000)]
         public void LargerGeneratorsUseTheirMilestonesAndFootprints(BuildingModel model, int peak, int width, int capacity, int cost)
         {
             var (x, z) = EconomyTests.FindLand(5, 6);
