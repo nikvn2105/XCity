@@ -5,6 +5,8 @@ namespace XCity
     internal static class ForkliftMeshFactory
     {
         internal const float Reach = .80f;
+        private const float TineY = .01f, TineThickness = .045f;
+        internal const float CargoCenterHeight = TineY + TineThickness * .5f + IntermodalContainerMesh.HalfHeight;
 
         internal static void Build(MeshBuilder builder, out Mesh body, out Mesh forks)
         {
@@ -29,7 +31,7 @@ namespace XCity
             builder.SetFrame(Vector3.zero, 0);
             builder.AddBox(new Vector3(0f, .04f, .40f), new Vector3(.48f, .12f, .08f), steel, steel);
             for (int side = -1; side <= 1; side += 2)
-                builder.AddBox(new Vector3(.17f * side, .01f, .64f), new Vector3(.075f, .045f, .54f), steel, steel);
+                builder.AddBox(new Vector3(.115f * side, TineY, .64f), new Vector3(.075f, TineThickness, .54f), steel, steel);
             forks = new Mesh { name = "Forklift carriage" };
             builder.ApplyTo(forks);
         }

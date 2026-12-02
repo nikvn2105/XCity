@@ -169,7 +169,7 @@ namespace XCity
             int station = trip.Shipment.origin;
             if (_unloader.Busy(station) || _trainForkliftBusy(station)) return true;
             if (!_city.TryRailYardSlot(station, _city.RailYardInventory(station).Stock, out trip.DropSlot)) return false;
-            Vector3 drop = TruckYardUnloader.YardPosition(trip.DropSlot, _cellSize, port: false);
+            Vector3 drop = IntermodalContainerMesh.YardPosition(trip.DropSlot, _cellSize, port: false);
             trip.Unloading = _unloader.Start(station, trip.Truck, drop);
             return true;
         }
@@ -289,14 +289,17 @@ namespace XCity
                 {
                     if (trip.Shipment.origin != station) continue;
                     if (holder == RailContainerHolder.Yard && trip.Empty && trip.Filter.sharedMesh == _emptyMesh)
-                        return (trip.Truck.position + TruckYardUnloader.YardPosition(trip.DropSlot, _cellSize, port: false)) * .5f;
+                        return (trip.Truck.position + IntermodalContainerMesh.YardPosition(trip.DropSlot, _cellSize, port: false)) * .5f;
                     var job = trip.Unloading;
                     if (job == null || job.Transfer.Holder != holder) continue;
                     if (holder == RailContainerHolder.Truck && trip.Filter.sharedMesh == _mesh)
                         return (trip.Truck.position + job.Drop) * .5f;
                     if (holder == RailContainerHolder.Forklift && job.Transfer.Stage == RailForkliftStage.Carry &&
                         job.Transfer.Progress > .35f && trip.Filter.sharedMesh == _emptyMesh)
+                    {
+                        IntermodalContainerMesh.VerifySize(job.Cargo, "rail truck forklift");
                         return (trip.Truck.position + job.Cargo.position) * .5f;
+                    }
                 }
             }
             throw new InvalidOperationException("The station truck did not reach " + holder);

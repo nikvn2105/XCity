@@ -276,7 +276,7 @@ namespace XCity
 
             Vector3 quay = new Vector3(vessel.Offshore.z, 0f, -vessel.Offshore.x);
             Vector3 pad = vessel.Crane - vessel.Offshore * 2.30f;
-            float groundY = Mathf.Max(WaterY + .45f, vessel.Crane.y - 3.35f);
+            float groundY = Mathf.Max(WaterY + .17f, vessel.Crane.y - 3.63f) + IntermodalContainerMesh.HalfHeight;
             pad.y = groundY;
             Vector3 yard = pad - quay * 4.4f - vessel.Offshore * 2.2f;
             Vector3 standby = pad - quay * 2.0f - vessel.Offshore * 3.4f;

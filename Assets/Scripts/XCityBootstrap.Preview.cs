@@ -947,7 +947,7 @@ namespace XCity
             throw new InvalidOperationException("The two trains did not pass on the preview's separate tracks.");
         }
 
-        private Vector3 StageRailForkliftPreview(int station, bool loading)
+        private Vector3 StageRailForkliftPreview(int station, bool loading, bool worldCoordinates = false)
         {
             for (int i = 0; i < 1800; i++)
             {
@@ -961,6 +961,7 @@ namespace XCity
                 int anchorZ = (cell.RailYardAnchor - 1) % GridSize;
                 if (crate.z > (anchorZ + 2) * CellSize - 1.6f) continue;
                 Debug.Log($"XCITY_RAIL_FORKLIFT loading={loading} station={station}");
+                if (worldCoordinates) return crate;
                 float offset = CitySimulation.LegacyOffset * CellSize;
                 return crate - new Vector3(offset, 0f, offset);
             }

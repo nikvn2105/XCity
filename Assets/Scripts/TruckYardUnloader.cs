@@ -30,15 +30,6 @@ namespace XCity
             _root.SetParent(parent, false);
         }
 
-        internal static Vector3 YardPosition(RailYardSlot slot, float cellSize, bool port)
-        {
-            int x = slot.Cell / CitySimulation.GridSize, z = slot.Cell % CitySimulation.GridSize;
-            float side = port && (slot.Layer & 1) != 0 ? .88f : -.88f;
-            int level = port ? slot.Layer / 2 : slot.Layer;
-            return new Vector3((x + .5f) * cellSize + side, WorldTerrain.SurfaceY(x, z) + .32f + .56f * level,
-                (z + .5f) * cellSize);
-        }
-
         internal bool Busy(int yard) => _active.ContainsKey(yard);
 
         internal Job Start(int yard, Transform truck, Vector3 drop)
@@ -102,11 +93,15 @@ namespace XCity
 
             stand.y = WorldTerrain.SurfaceY(stand.x, stand.z, _cellSize) + .055f;
             job.Body.SetPositionAndRotation(stand, Quaternion.LookRotation(face));
-            job.Forks.localPosition = Vector3.up * Mathf.Max(.05f, load.y - stand.y - .40f);
-            Vector3 cargoHeading = job.Transfer.Stage == RailForkliftStage.Lift ||
-                job.Transfer.Stage == RailForkliftStage.Carry && t < .28f
-                ? job.TrailerHeading : Vector3.Cross(face, Vector3.up);
-            job.Cargo.SetPositionAndRotation(load, Quaternion.LookRotation(cargoHeading));
+            job.Forks.localPosition = Vector3.up * Mathf.Max(.01f, load.y - stand.y - ForkliftMeshFactory.CargoCenterHeight);
+            float turnToYard = job.Transfer.Stage switch
+            {
+                RailForkliftStage.Carry => Mathf.InverseLerp(.28f, .85f, t),
+                RailForkliftStage.Lower or RailForkliftStage.Place => 1f,
+                _ => 0f
+            };
+            Quaternion rotation = Quaternion.Slerp(Quaternion.LookRotation(job.TrailerHeading), Quaternion.identity, turnToYard);
+            job.Cargo.SetPositionAndRotation(load, rotation);
             SetVisible(job, visible);
         }
 

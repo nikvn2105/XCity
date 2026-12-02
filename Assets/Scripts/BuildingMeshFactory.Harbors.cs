@@ -80,18 +80,19 @@ namespace XCity
             }
 
             // Structured container stack blocks with open central reach-stacker drive aisle
-            int rows = detail ? 3 : 2;
-            int columns = 4;
+            int rows = detail ? 4 : 3;
+            int columns = 8;
             for (int row = 0; row < rows; row++)
             for (int column = 0; column < columns; column++)
             {
-                float x = yardCenter + (column - (columns - 1) * 0.5f) * 2.65f;
-                float z = -depth * 0.36f + row * 2.55f;
+                float x = yardCenter + (column - (columns - 1) * 0.5f) * 1.18f;
+                float z = -depth * 0.36f + row * 1.68f;
                 int stack = 1 + (column * 3 + row * 5) % 3;
                 for (int level = 0; level < stack; level++)
-                    IndustrialMeshFactory.AddIsoContainer(mesh, new Vector3(x, 0.44f + level * 0.57f, z),
-                        2.18f, 0, PortContainerColors[(row + column + level) % PortContainerColors.Length]);
-                if (detail) Box(mesh, x, 0.17f, z + 0.72f, 2.34f, 0.02f, 0.08f, QuaySafety);
+                    IntermodalContainerMesh.Add(mesh, new Vector3(x, .16f + IntermodalContainerMesh.HalfHeight +
+                        level * IntermodalContainerMesh.Height, z), PortContainerColors[(row + column + level) % PortContainerColors.Length],
+                        crosswise: true, detailed: false);
+                if (detail) Box(mesh, x, 0.17f, z + 0.34f, 1.02f, 0.02f, 0.08f, QuaySafety);
             }
 
             // Dedicated crane transfer pad (handover zone between reach stacker and quay cranes)

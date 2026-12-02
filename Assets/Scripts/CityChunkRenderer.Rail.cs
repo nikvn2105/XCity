@@ -167,8 +167,9 @@ namespace XCity
             if (!atPort || previewAnchor >= 0) return; // The forklift renderer swaps the yard model at the same instant as the carried load.
             int count = _city.PortYardTileContainers(x, z, tile);
             for (int i = 0; i < count; i++)
-                IndustrialMeshFactory.AddIsoContainer(mesh, new Vector3((i & 1) == 0 ? -.88f : .88f, .32f + .56f * (i / 2), 0f), 1.36f, 1,
-                    (x + z + i & 1) == 0 ? new Color32(175, 76, 60, 255) : new Color32(56, 114, 151, 255));
+                IntermodalContainerMesh.Add(mesh, IntermodalContainerMesh.YardOffset(i, port: true),
+                    (x + z + i & 1) == 0 ? new Color32(175, 76, 60, 255) : new Color32(56, 114, 151, 255),
+                    detailed: false);
         }
 
         internal void AddBuildCardTracks(MeshBuilder mesh)
