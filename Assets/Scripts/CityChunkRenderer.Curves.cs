@@ -32,6 +32,9 @@ namespace XCity
             Color32 asphalt = GetRoadColor(x, z);
             if (junction)
             {
+                if (AddRoundedStreet(mesh, surface, x, z, center, cell, junction: true))
+                    return true;
+
                 // A single full-square patch on flat land. On slopes the same patch is
                 // subdivided so each point on the perimeter agrees with the adjoining road.
                 int divisions = surface.IsSlope ? 2 : 1;
@@ -53,6 +56,175 @@ namespace XCity
             else AddRoadRibbon(mesh, span, x, z, center, cell.RoadType, asphalt, scenery);
             if (!_infoView) AddRoadSigns(mesh, center, x, z, _cellSize * 0.5f, RoadHalfWidth(cell.RoadType));
             return true;
+        }
+
+        private static bool CanRoundStreet(RoadType type) =>
+            type is RoadType.Street or RoadType.Boulevard or RoadType.OneWay;
+
+        private bool AddRoundedStreet(MeshBuilder mesh, TerrainPatch surface, int x, int z,
+            Vector3 center, CityCell cell, bool junction = false)
+        {
+            if (!CanRoundStreet(cell.RoadType)) return false;
+            var links = _city.Roads.SurfaceConnections(x, z);
+            int first = -1, second = -1;
+            for (int d = 0; d < 4; d++)
+            {
+                if (((int)links & (1 << d)) == 0) continue;
+                if (first < 0) first = d;
+                else if (second < 0) second = d;
+                else return false;
+            }
+            if ((second >= 0 && second == (first ^ 1)) || (junction && second < 0)) return false;
+            if (_city.HasCrosswalk(x, z) || _city.BusBaySide(x, z) != RoadConnections.None ||
+                _city.DiamondAt(x, z) != null || RampLanding(x, z) != null ||
+                _city.TryGetOverpassProfile(x, z, out _)) return false;
+            if ((first >= 0 && !StreetArm(first)) || (second >= 0 && !StreetArm(second))) return false;
+
+            mesh.SetFrame(center, 0);
+            AddNaturalGround(mesh, surface, x, z, cell, detailed: true);
+            const float half = RoadCatalog.StreetHalfWidth;
+            const float shoulder = 0.445f;
+            var tile = new RoadPoint(x + .5f, z + .5f);
+            Color32 asphalt = GetRoadColor(x, z);
+            Color32 paving = _infoView ? GetInfoGroundColor(cell, x, z) : Paving;
+            int marking = _city.Roads.GetEdit(x, z) & RoadEditRules.MarkingMask;
+
+            if (second >= 0)
+            {
+                RoadPoint a = RoadCurveGeometry.Step(first), b = RoadCurveGeometry.Step(second);
+                RoadPoint intersection = tile;
+                if (junction)
+                    intersection += _curves.JunctionApproachShift(x, z, (int)a.X, (int)a.Z) +
+                        _curves.JunctionApproachShift(x, z, (int)b.X, (int)b.Z);
+                var bend = new RoadBend(tile, intersection, a, b);
+                float r = bend.Radius;
+                float insideRoad = Math.Max(0f, r - half);
+                float pavingA = r + .5f + RoadPoint.Dot(intersection - tile, b);
+                float pavingB = r + .5f + RoadPoint.Dot(intersection - tile, a);
+                const int steps = 10;
+                for (int i = 0; i < steps; i++)
+                {
+                    float from = i * (Mathf.PI * .5f / steps), to = (i + 1) * (Mathf.PI * .5f / steps);
+                    float sinA = Mathf.Sin(from), cosA = Mathf.Cos(from), sinB = Mathf.Sin(to), cosB = Mathf.Cos(to);
+                    Band(r + half, r + half, insideRoad, insideRoad, RoadY, asphalt);
+                    // The outside paving reaches the edge of both adjoining sidewalks.
+                    Band(pavingA, pavingB, r + half, r + half, CurbY, paving);
+                    if (insideRoad > 0f) Band(insideRoad, insideRoad, 0f, 0f, CurbY, paving);
+                    if (!_infoView)
+                    {
+                        if (marking == RoadEditRules.Solid)
+                        {
+                            Band(r + .031f, r + .031f, r + .013f, r + .013f, PaintY, LanePaint);
+                            Band(r - .013f, r - .013f, r - .031f, r - .031f, PaintY, LanePaint);
+                        }
+                        else if ((marking != 0 || cell.RoadType != RoadType.OneWay) && i is >= 3 and <= 6)
+                            Band(r + .01f, r + .01f, r - .01f, r - .01f, PaintY, LanePaint);
+                    }
+
+                    void Band(float outerA, float outerB, float innerA, float innerB, float lift, Color32 color) =>
+                        AddRoundBand(mesh, x, z, center, lift, color,
+                            bend.Point(sinA, cosA, outerA, outerB), bend.Point(sinB, cosB, outerA, outerB),
+                            bend.Point(sinB, cosB, innerA, innerB), bend.Point(sinA, cosA, innerA, innerB));
+                }
+
+                Arm(a, b, bend.FirstLength, r);
+                Arm(b, a, bend.SecondLength, r);
+
+                void Arm(RoadPoint direction, RoadPoint inside, float length, float start)
+                {
+                    if (length - start < 0.0001f) return;
+                    RoadPoint seam = intersection + direction * length, edge = intersection + direction * start;
+                    float outside = .5f + RoadPoint.Dot(intersection - tile, inside);
+                    float insideWidth = .5f - RoadPoint.Dot(intersection - tile, inside);
+                    Strip(seam, edge, inside, -half, -half, half, half, RoadY, asphalt);
+                    Strip(seam, edge, inside, -outside, -outside, -half, -half, CurbY, paving);
+                    Strip(seam, edge, inside, half, half, insideWidth, r, CurbY, paving);
+                    if (!_infoView && marking == RoadEditRules.Solid)
+                    {
+                        Strip(seam, edge, inside, -.031f, -.031f, -.013f, -.013f, PaintY, LanePaint);
+                        Strip(seam, edge, inside, .013f, .013f, .031f, .031f, PaintY, LanePaint);
+                    }
+                }
+            }
+            else
+            {
+                RoadPoint open = RoadCurveGeometry.Step(first >= 0 ? first : 0);
+                AddRoundCap(mesh, x, z, center, tile, open * -1f, half, shaftDepth: shoulder, asphalt, paving);
+                if (first < 0)
+                    AddRoundCap(mesh, x, z, center, tile, open, half, shaftDepth: shoulder, asphalt, paving);
+                else
+                {
+                    RoadPoint seam = tile + open * .5f, across = open.Right;
+                    Strip(seam, tile, across, -half, -half, half, half, RoadY, asphalt);
+                    Strip(seam, tile, across, -.5f, -shoulder, -half, -half, CurbY, paving);
+                    Strip(seam, tile, across, half, half, .5f, shoulder, CurbY, paving);
+                    if (!_infoView)
+                    {
+                        if (marking == RoadEditRules.Solid)
+                        {
+                            Strip(seam, tile, across, -.031f, -.031f, -.013f, -.013f, PaintY, LanePaint);
+                            Strip(seam, tile, across, .013f, .013f, .031f, .031f, PaintY, LanePaint);
+                        }
+                        else if (marking != 0 || cell.RoadType != RoadType.OneWay)
+                            Strip(tile + open * .42f, tile + open * .24f, across,
+                                -.01f, -.01f, .01f, .01f, PaintY, LanePaint);
+                    }
+                }
+            }
+            if (!_infoView) AddRoadSigns(mesh, center, x, z, _cellSize * .5f, RoadHalfWidth(cell.RoadType));
+            return true;
+
+            bool StreetArm(int direction)
+            {
+                RoadPoint step = RoadCurveGeometry.Step(direction);
+                return CanRoundStreet(_city.GetCell(x + (int)step.X, z + (int)step.Z).RoadType);
+            }
+
+            void Strip(RoadPoint seam, RoadPoint edge, RoadPoint across,
+                float leftSeam, float leftEdge, float rightSeam, float rightEdge, float lift, Color32 color) =>
+                AddRoundBand(mesh, x, z, center, lift, color, seam + across * leftSeam, edge + across * leftEdge,
+                    edge + across * rightEdge, seam + across * rightSeam);
+        }
+
+        private void AddRoundCap(MeshBuilder mesh, int x, int z, Vector3 center, RoadPoint origin, RoadPoint outward,
+            float half, float shaftDepth, Color32 asphalt, Color32 paving, bool clipJunctions = false)
+        {
+            const int steps = 12;
+            float shoulder = half + .11f, asphaltDepth = shaftDepth * (half / shoulder);
+            Vector3 hub = LocalRibbonPoint(origin, x, z, center, RoadY);
+            RoadPoint outer = origin + outward.Right * shoulder, inner = origin + outward.Right * half;
+            Span<RoadPoint> polygon = stackalloc RoadPoint[4];
+            for (int i = 1; i <= steps; i++)
+            {
+                float angle = i * (Mathf.PI / steps);
+                float sin = Mathf.Sin(angle), cos = Mathf.Cos(angle);
+                RoadPoint nextOuter = RoadBend.CapPoint(origin, outward, sin, cos, shoulder, shaftDepth);
+                RoadPoint nextInner = RoadBend.CapPoint(origin, outward, sin, cos, half, asphaltDepth);
+                if (clipJunctions)
+                {
+                    polygon[0] = origin; polygon[1] = inner; polygon[2] = nextInner;
+                    EmitRibbonPolygon(mesh, polygon.Slice(0, 3), x, z, center, RoadY, asphalt);
+                    polygon[0] = outer; polygon[1] = nextOuter; polygon[3] = inner;
+                    EmitRibbonPolygon(mesh, polygon, x, z, center, CurbY, paving);
+                }
+                else
+                {
+                    mesh.AddTriangle(hub, LocalRibbonPoint(inner, x, z, center, RoadY),
+                        LocalRibbonPoint(nextInner, x, z, center, RoadY), Vector3.up, asphalt);
+                    AddRoundBand(mesh, x, z, center, CurbY, paving, outer, nextOuter, nextInner, inner);
+                }
+                outer = nextOuter;
+                inner = nextInner;
+            }
+        }
+
+        private void AddRoundBand(MeshBuilder mesh, int x, int z, Vector3 center, float lift, Color32 color,
+            RoadPoint a, RoadPoint b, RoadPoint c, RoadPoint d)
+        {
+            Vector3 p = LocalRibbonPoint(a, x, z, center, lift), q = LocalRibbonPoint(b, x, z, center, lift);
+            Vector3 r = LocalRibbonPoint(c, x, z, center, lift);
+            if ((c - d).LengthSquared == 0f) mesh.AddTriangle(p, q, r, Vector3.up, color);
+            else mesh.AddQuad(p, q, r, LocalRibbonPoint(d, x, z, center, lift), Vector3.up, color);
         }
 
         private void AddWideAvenueCurve(MeshBuilder mesh, HighwayGeometry.Slice slice, int x, int z,
@@ -96,6 +268,9 @@ namespace XCity
             {
                 if (((int)links & (1 << d)) == 0) continue;
                 float edge = (d & 1) == 0 ? 0f : 1f;
+                RoadPoint step = RoadCurveGeometry.Step(d);
+                RoadPoint shift = _curves.JunctionApproachShift(x, z, (int)step.X, (int)step.Z);
+                float stripeCenter = 0.5f + (d < 2 ? shift.Z : shift.X);
                 if (marking == RoadEditRules.Dashed) Stripe(0f, 0.007f, 0.64f, 0.89f);
                 else
                 {
@@ -107,7 +282,7 @@ namespace XCity
                 {
                     float a = Mathf.Lerp(0.5f, edge, from), b = Mathf.Lerp(0.5f, edge, to);
                     float lo = Mathf.Min(a, b), hi = Mathf.Max(a, b);
-                    float left = 0.5f + side - width, right = 0.5f + side + width;
+                    float left = stripeCenter + side - width, right = stripeCenter + side + width;
                     if (d < 2) AddTerrainQuad(mesh, surface, center.y, lo, left, hi, right, PaintY, LanePaint, false);
                     else AddTerrainQuad(mesh, surface, center.y, left, lo, right, hi, PaintY, LanePaint, false);
                 }
@@ -129,6 +304,8 @@ namespace XCity
                 // Use the width of each incoming road so the sidewalk meets its edge at the seam.
                 float innerX = alongZ ? RoadHalfWidthRatio(_city.GetCell(x, z + dz).RoadType) : lane;
                 float innerZ = alongX ? RoadHalfWidthRatio(_city.GetCell(x + dx, z).RoadType) : lane;
+                if (alongZ) innerX += dx * _curves.JunctionApproachShift(x, z, 0, dz).X;
+                if (alongX) innerZ += dz * _curves.JunctionApproachShift(x, z, dx, 0).Z;
                 Pave(innerX, innerZ, 0.5f, 0.5f);
                 if (!alongX) Pave(innerX, 0f, 0.5f, innerZ);
                 if (!alongZ) Pave(0f, innerZ, innerX, 0.5f);
@@ -149,6 +326,10 @@ namespace XCity
             bool joinStart = _curves.Join(span.Previous, span.HasPrevious);
             bool joinEnd = _curves.Join(span.Next, span.HasNext);
             float length = span.End - span.Start;
+            // Make room for the end cap within the length originally placed by the player.
+            float inset = CanRoundStreet(type) ? Math.Min(.26f, length * .38f) : 0f;
+            float start = !span.HasPrevious && length > 0f ? inset / length : 0f;
+            float end = !span.HasNext && length > 0f ? 1f - inset / length : 1f;
             int marking = _city.Roads.GetEdit(x, z) & RoadEditRules.MarkingMask;
             int steps = span.RibbonSteps(joinStart || joinEnd);
             Span<RoadPoint> polygon = stackalloc RoadPoint[4];
@@ -157,7 +338,8 @@ namespace XCity
 
             for (int i = 0; i < steps; i++)
             {
-                float a = i / (float)steps, b = (i + 1) / (float)steps;
+                float a = Mathf.Lerp(start, end, i / (float)steps);
+                float b = Mathf.Lerp(start, end, (i + 1) / (float)steps);
                 PaintStrip(polygon, a, b, -half, half, RoadY, asphalt);
                 PaintStrip(polygon, a, b, -outside, -half, CurbY, paving, leftMouth: -0.5f);
                 PaintStrip(polygon, a, b, half, outside, CurbY, paving, rightMouth: 0.5f);
@@ -188,12 +370,16 @@ namespace XCity
                 else if (dash && marking == 0) PaintStrip(polygon, a, b, -0.010f, 0.010f, PaintY, LanePaint);
             }
 
+            if (start > 0f) Cap(start, -1f);
+            if (end < 1f) Cap(end, 1f);
+
             if (!_infoView && type == RoadType.OneWay && length >= 0.32f)
             {
                 bool forward = !span.HasNext || (int)_city.GetCell(x, z).OneWayExit ==
                     Direction(span.Next - span.Center);
-                float tail = forward ? 0.32f : 0.68f, head = forward ? 0.68f : 0.32f;
-                float neck = 0.5f;
+                float tail = Mathf.Lerp(start, end, forward ? 0.32f : 0.68f);
+                float head = Mathf.Lerp(start, end, forward ? 0.68f : 0.32f);
+                float neck = Mathf.Lerp(start, end, 0.5f);
                 PaintStrip(polygon, Math.Min(tail, neck), Math.Max(tail, neck), -0.014f, 0.014f, PaintY, Paint);
                 polygon[0] = Sample(neck, -0.063f);
                 polygon[1] = Sample(neck, 0.063f);
@@ -215,6 +401,12 @@ namespace XCity
             }
 
             RoadPoint Sample(float t, float side) => span.Sample(t, side, joinStart, joinEnd);
+
+            void Cap(float t, float sign)
+            {
+                RoadPoint origin = span.Arc.Sample(span.Start + t * length, out RoadPoint tangent);
+                AddRoundCap(mesh, x, z, center, origin, tangent * sign, half, inset, asphalt, paving, clipJunctions: true);
+            }
 
             void PaintStrip(Span<RoadPoint> quad, float from, float to, float left, float right, float lift, Color32 color,
                 float? leftMouth = null, float? rightMouth = null)

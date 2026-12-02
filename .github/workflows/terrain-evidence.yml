@@ -86,7 +86,7 @@ jobs:
               rg 'XCITY_TERRAIN|Exception|error' terrain-evidence/before/player.log | tail -60
               exit 1
             }
-          grep -q 'XCITY_TERRAIN_EVIDENCE.*scenes=6 apply=match undo=pass' terrain-evidence/before/player.log
+          grep -q 'XCITY_TERRAIN_EVIDENCE.*scenes=7 apply=match undo=pass' terrain-evidence/before/player.log
           printf '%s\n' "$BASELINE_COMMIT" > terrain-evidence/before/commit.txt
 
       - uses: actions/cache@v4
@@ -120,8 +120,10 @@ jobs:
               exit 1
             }
           grep -q 'XCITY_TERRAIN_SAVE old=pass resave=pass roads=pass buildings=pass tiers=pass' terrain-evidence/after/player.log
-          grep -q 'XCITY_TERRAIN_EVIDENCE.*scenes=6 apply=match undo=pass' terrain-evidence/after/player.log
+          grep -q 'XCITY_TERRAIN_EVIDENCE.*scenes=7 apply=match undo=pass' terrain-evidence/after/player.log
           cmp terrain-evidence/before/camera.csv terrain-evidence/after/camera.csv
+          test -s terrain-evidence/before/road-elbow.png
+          test -s terrain-evidence/after/road-elbow.png
           for scene in meadow slope river coast construction terraform; do
             for zoom in near wide; do
               test -s "terrain-evidence/before/$scene-$zoom.png"

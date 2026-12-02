@@ -56,15 +56,22 @@ namespace XCity
             return new Vector3(x, WorldTerrain.SurfaceY(x, z, _cellSize) + lift, z);
         }
 
-        // A U-turn or spawn heading can use the old in-cell arc. Join that arc to the same lane
-        // at the neighboring spline exit, even for raster cells created only to connect a diagonal.
+        // Join an in-cell arc to the same lane at the neighboring spline exit.
         internal static void MatchNeighbor(CitySimulation city, Vector2Int cell, int direction, bool entering,
             float laneOffset, float cellSize, ref Vector3 endpoint)
         {
-            if (city.SegmentAt(cell.x, cell.y) == 0) return;
             var geometry = city.RoadCurves;
-            if (geometry.IsJunction(cell.x, cell.y)) return;
             RoadPoint step = RoadCurveGeometry.Step(direction) * (entering ? -1f : 1f);
+            if (geometry.IsJunction(cell.x, cell.y))
+            {
+                RoadPoint shift = geometry.JunctionApproachShift(cell.x, cell.y, (int)step.X, (int)step.Z);
+                if (shift.X != 0f)
+                    endpoint.x = Mathf.Clamp(endpoint.x + shift.X * cellSize, cell.x * cellSize, (cell.x + 1) * cellSize);
+                if (shift.Z != 0f)
+                    endpoint.z = Mathf.Clamp(endpoint.z + shift.Z * cellSize, cell.y * cellSize, (cell.y + 1) * cellSize);
+                return;
+            }
+            if (city.SegmentAt(cell.x, cell.y) == 0) return;
             int x = cell.x + (int)step.X, z = cell.y + (int)step.Z;
             if (!geometry.TryGet(x, z, out var span) || geometry.IsJunction(x, z)) return;
             var center = new RoadPoint(cell.x + 0.5f, cell.y + 0.5f);

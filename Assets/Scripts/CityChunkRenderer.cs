@@ -408,6 +408,15 @@ namespace XCity
                             AddAvenueOverpassDeck(_surface, center, x, z, cell.AvenueOverpassMedian, full);
                             continue;
                         }
+                        if (AddRoundedStreet(_surface, surface, x, z, center, cell))
+                        {
+                            AddRoadDetails(_surface, center, x, z, cell);
+                            if (emitScenery && cell.RoadType == RoadType.Boulevard)
+                                AddBoulevardTrees(center, x, z);
+                            else if (emitScenery)
+                                AddStreetScenery(center, x, z, (_cellSize * .5f + RoadHalfWidth(cell.RoadType)) * .5f);
+                            continue;
+                        }
                         if (cell.RoadType == RoadType.Pedestrian || full || surface.IsSlope || ConnectsToSlope(x, z) ||
                             RampLanding(x, z) != null ||
                             (_city.DiamondAt(x, z)?.TryBankOutward(x, z, out _) ?? false) ||
@@ -576,6 +585,12 @@ namespace XCity
                         if (cell.RoadType == RoadType.Avenue && AddWideAvenueTile(target, tileCenter, x, z, false))
                         {
                             AddAvenueOverpassDeck(target, tileCenter, x, z, cell.AvenueOverpassMedian, false);
+                            target.SetFrame(Vector3.zero, 0);
+                            continue;
+                        }
+                        if (AddRoundedStreet(target, surface, x, z, tileCenter, cell))
+                        {
+                            AddRoadDetails(target, tileCenter, x, z, cell);
                             target.SetFrame(Vector3.zero, 0);
                             continue;
                         }
@@ -1010,7 +1025,7 @@ namespace XCity
         }
 
         private float RoadHalfWidth(RoadType type) => _cellSize * RoadHalfWidthRatio(type);
-        internal static float RoadHalfWidthRatio(RoadType type) => type == RoadType.Avenue ? 0.455f : type == RoadType.Pedestrian ? 0.25f : 0.335f;
+        internal static float RoadHalfWidthRatio(RoadType type) => type == RoadType.Avenue ? 0.455f : type == RoadType.Pedestrian ? 0.25f : RoadCatalog.StreetHalfWidth;
 
         private bool AddWideAvenueTile(MeshBuilder mesh, Vector3 center, int x, int z, bool emitScenery)
         {
