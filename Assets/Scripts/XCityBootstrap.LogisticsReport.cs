@@ -116,7 +116,7 @@ namespace XCity
             CopyLogisticsTotals(_logisticsBaseline.Totals, baseline);
             for (int i = 0; i < _logisticsValues.Length; i++)
             {
-                bool currency = i >= 6;
+                bool currency = i >= _logisticsValues.Length - 3;
                 string prefix = currency ? "$" : "";
                 decimal average = report.Ticks == 0 ? 0 : (decimal)current[i] / report.Ticks;
                 _logisticsValues[i].text = report.Ticks == 0 ? "—" : prefix + average.ToString("N2");
@@ -131,15 +131,19 @@ namespace XCity
 
         private static void CopyLogisticsTotals(LogisticsTotals totals, Span<long> values)
         {
-            values[0] = totals.roadDeliveries;
-            values[1] = totals.railDeliveries;
-            values[2] = totals.farmUnits;
-            values[3] = totals.truckLegs;
-            values[4] = totals.roadTileTrips;
-            values[5] = totals.exports;
-            values[6] = totals.exportIncome;
-            values[7] = totals.freightRailCost;
-            values[8] = totals.cargoPortCost;
+            values[0] = totals.roadAllocated;
+            values[1] = totals.railAllocated;
+            values[2] = totals.railWaiting;
+            values[3] = totals.railMoving;
+            values[4] = totals.railReceived;
+            values[5] = totals.portRoadHandoffs;
+            values[6] = totals.farmUnits;
+            values[7] = totals.truckLegs;
+            values[8] = totals.roadTileTrips;
+            values[9] = totals.exports;
+            values[10] = totals.exportIncome;
+            values[11] = totals.freightRailCost;
+            values[12] = totals.cargoPortCost;
         }
     }
 }

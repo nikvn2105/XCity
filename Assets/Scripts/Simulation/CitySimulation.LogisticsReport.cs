@@ -6,13 +6,21 @@ namespace XCity
     [Serializable]
     internal struct LogisticsTotals
     {
-        public long roadDeliveries, railDeliveries, farmUnits, truckLegs, roadTileTrips;
+        public long roadAllocated, railAllocated, railReceived, portRoadHandoffs;
+        public long railWaiting, railMoving, farmUnits, truckLegs, roadTileTrips;
         public long exports, exportIncome, freightRailCost, cargoPortCost;
+
+        internal long roadDeliveries => roadAllocated + portRoadHandoffs;
+        internal long railDeliveries => railAllocated + railReceived;
 
         internal void Add(LogisticsTotals sample, int sign)
         {
-            roadDeliveries += sample.roadDeliveries * sign;
-            railDeliveries += sample.railDeliveries * sign;
+            roadAllocated += sample.roadAllocated * sign;
+            railAllocated += sample.railAllocated * sign;
+            railReceived += sample.railReceived * sign;
+            portRoadHandoffs += sample.portRoadHandoffs * sign;
+            railWaiting += sample.railWaiting * sign;
+            railMoving += sample.railMoving * sign;
             farmUnits += sample.farmUnits * sign;
             truckLegs += sample.truckLegs * sign;
             roadTileTrips += sample.roadTileTrips * sign;
@@ -22,7 +30,8 @@ namespace XCity
             cargoPortCost += sample.cargoPortCost * sign;
         }
 
-        internal bool IsValidSample => Valid(roadDeliveries) && Valid(railDeliveries) && Valid(farmUnits) &&
+        internal bool IsValidSample => Valid(roadAllocated) && Valid(railAllocated) &&
+            Valid(railReceived) && Valid(portRoadHandoffs) && Valid(railWaiting) && Valid(railMoving) && Valid(farmUnits) &&
             Valid(truckLegs) && roadTileTrips >= 0 && roadTileTrips <= (long)int.MaxValue * CitySimulation.GridSize &&
             Valid(exports) && Valid(exportIncome) && Valid(freightRailCost) && Valid(cargoPortCost);
 
@@ -51,6 +60,7 @@ namespace XCity
     public sealed partial class CitySimulation
     {
         internal const int LogisticsReportSchemaVersion = GrowthDemandSchemaVersion + 1;
+        internal const int LogisticsStagesSchemaVersion = LogisticsReportSchemaVersion + 1;
         internal const int LogisticsWindow = 80;
         private readonly LogisticsTotals[] _logisticsSamples = new LogisticsTotals[LogisticsWindow];
         private int _logisticsStart, _logisticsCount;
@@ -143,10 +153,17 @@ namespace XCity
         private void RecordLogisticsTick(BudgetReport budget)
         {
             var traffic = _trafficResult;
+            int waiting = 0;
+            foreach (var shipment in _railShipments)
+                if (shipment.phase is RailShipmentPhase.Waiting or RailShipmentPhase.AtDestination) waiting++;
             AddLogisticsSample(new LogisticsTotals
             {
-                roadDeliveries = (traffic?.DirectRoadDeliveries ?? 0) + _portRoadDeliveries,
-                railDeliveries = (traffic?.DirectRailDeliveries ?? 0) + _railDeliveriesAwaitingTick,
+                roadAllocated = traffic?.DirectRoadDeliveries ?? 0,
+                railAllocated = traffic?.DirectRailDeliveries ?? 0,
+                railReceived = _railDeliveriesAwaitingTick,
+                portRoadHandoffs = _portRoadDeliveries,
+                railWaiting = waiting,
+                railMoving = _railShipments.Count - waiting,
                 farmUnits = budget.FarmIncome / FarmUnitIncome,
                 truckLegs = traffic?.FreightTruckLegs ?? 0,
                 roadTileTrips = traffic?.FreightRoadTileTrips ?? 0,
@@ -187,6 +204,8 @@ namespace XCity
             if (snapshot.schemaVersion < LogisticsReportSchemaVersion) return true;
             if (snapshot.logisticsPendingRail < 0 || snapshot.logisticsSamples?.Length > LogisticsWindow) return false;
             _railDeliveriesAwaitingTick = snapshot.logisticsPendingRail;
+            // Older samples combine distinct stages, so their historical split cannot be recovered.
+            if (snapshot.schemaVersion < LogisticsStagesSchemaVersion) return true;
             if (snapshot.logisticsSamples != null)
                 foreach (LogisticsTotals sample in snapshot.logisticsSamples)
                 {
