@@ -68,7 +68,7 @@ namespace XCity.Tests
                     var field = (X: farm.X + plan.Dx, Z: farm.Z + plan.Dz);
                     var power = (X: street[0].X + plan.Dx, Z: street[0].Z + plan.Dz);
                     if (!AllFlatLand(cand, farm, field, power)) continue;
-                    Assert.True(city.TryBuildDiamond(plan));
+                    Assert.True(city.TryBuildDiamond(cell / CitySimulation.GridSize, cell % CitySimulation.GridSize));
                     site = cand;
                     sideOffset = (plan.Dx, plan.Dz);
                     return street;
