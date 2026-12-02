@@ -220,7 +220,7 @@ namespace XCity
 
             if (roadTouch) MarkRoadNeighborhood(x, z);
             else if (before != after || after == CellType.Rail) MarkChunk(x, z, includeScenery: true);
-            else if (_infoView)
+            else if (after == CellType.PortYard || _infoView)
             {
                 MarkChunk(x, z, includeScenery: false);
             }

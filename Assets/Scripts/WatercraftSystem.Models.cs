@@ -107,7 +107,7 @@ namespace XCity
 
                 // Distinct container bays with hatch coamings
                 int rows = 5;
-                int cols = 4;
+                int cols = 7;
                 for (int row = 0; row < rows; row++)
                 {
                     float z = length * (-0.38f + 0.66f * (row + 0.5f) / rows);
@@ -120,14 +120,7 @@ namespace XCity
                         continue;
                     }
                     BoxUniform(0, deck + 0.05f, z, width * 0.84f, 0.10f, 2.38f, DeckDark);
-                    for (int col = 0; col < cols; col++)
-                    {
-                        float x = width * 0.78f * ((col + 0.5f) / cols - 0.5f);
-                        int stack = 1 + (col + row + variant) % (variant == 0 ? 2 : 3);
-                        for (int level = 0; level < stack; level++)
-                            IndustrialMeshFactory.AddIsoContainer(mesh, new Vector3(x, deck + 0.36f + level * 0.56f, z),
-                                2.22f, 1, BuildingMeshFactory.PortContainerColors[(row * 3 + col + level + variant) % 4]);
-                    }
+                    AddDeckContainers(z, deck + .10f, width * .78f, cols, row, 1, variant == 0 ? 2 : 3);
                 }
                 strobePos = new Vector3(0f, deck + bridgeH + 1.02f, bridgeZ + bridgeL * 0.14f);
             }
@@ -168,21 +161,14 @@ namespace XCity
                 }
 
                 int rows = 7;
-                int cols = 5;
+                int cols = 9;
                 for (int row = 0; row < rows; row++)
                 {
                     float z = length * (-0.39f + 0.70f * (row + 0.5f) / rows);
                     if (Mathf.Abs(z - bridgeZ) < bridgeL * 0.95f) continue;
                     if (variant == 0 && Mathf.Abs(z - funnelZ) < length * 0.075f) continue;
                     BoxUniform(0, deck + 0.06f, z, width * 0.86f, 0.12f, 2.36f, DeckDark);
-                    for (int col = 0; col < cols; col++)
-                    {
-                        float x = width * 0.80f * ((col + 0.5f) / cols - 0.5f);
-                        int stack = 2 + (col + row + variant) % 2;
-                        for (int level = 0; level < stack; level++)
-                            IndustrialMeshFactory.AddIsoContainer(mesh, new Vector3(x, deck + 0.38f + level * 0.56f, z),
-                                2.24f, 1, BuildingMeshFactory.PortContainerColors[(row * 3 + col + level + variant) % 4]);
-                    }
+                    AddDeckContainers(z, deck + .12f, width * .80f, cols, row, 2, 2);
                 }
                 strobePos = new Vector3(0f, deck + bridgeH + 1.22f, bridgeZ);
             }
@@ -340,8 +326,7 @@ namespace XCity
             if (cargo)
             {
                 int lift = mesh.VertexCount;
-                IndustrialMeshFactory.AddIsoContainer(mesh, Vector3.zero, 2.18f, 1,
-                    BuildingMeshFactory.PortContainerColors[variant]);
+                IntermodalContainerMesh.Add(mesh, Vector3.zero, BuildingMeshFactory.PortContainerColors[variant]);
                 Mark(lift, PartCargoLift);
             }
 
@@ -350,8 +335,39 @@ namespace XCity
                 ? new Color32(65, 157, 255, 0) : kind == VesselKind.Tugboat ? new Color32(255, 181, 43, 0) : NavGlowWhite);
             template.Length = length;
             return template;
+
+            void AddDeckContainers(float z, float baseY, float bayWidth, int columns, int row, int minStack, int variants)
+            {
+                for (int block = -1; block <= 1; block += 2)
+                for (int col = 0; col < columns; col++)
+                {
+                    float x = bayWidth * ((col + .5f) / columns - .5f);
+                    int stack = minStack + (col + row + variant) % variants;
+                    for (int level = 0; level < stack; level++)
+                    {
+                        float y = baseY + IntermodalContainerMesh.HalfHeight + level * IntermodalContainerMesh.Height;
+                        var color = BuildingMeshFactory.PortContainerColors[(row * 3 + col + level + variant + block + 1) % 4];
+                        IntermodalContainerMesh.Add(mesh, new Vector3(x, y, z + block * .46f), color, detailed: false);
+                    }
+                }
+            }
         }
 
         private static VesselTemplate Template(VesselKind kind, int variant) => _templates[(int)kind * 2 + (variant & 1)];
+
+#if XCITY_CAPTURE_PREVIEW
+        internal static void VerifyCargoLiftSizes()
+        {
+            EnsureTemplates();
+            foreach (var template in _templates)
+            {
+                if (template.Kind is not (VesselKind.CargoShip or VesselKind.SuperContainer)) continue;
+                var bounds = new Bounds(Vector3.zero, Vector3.zero);
+                for (int i = 0; i < template.Vertices.Length; i++)
+                    if (template.PartIds[i] == PartCargoLift) bounds.Encapsulate(template.Vertices[i]);
+                IntermodalContainerMesh.VerifySize(bounds.size, "ship crane");
+            }
+        }
+#endif
     }
 }

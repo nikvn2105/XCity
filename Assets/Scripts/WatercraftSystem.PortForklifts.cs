@@ -85,7 +85,8 @@ namespace XCity
             var footprint = BuildingCatalog.Footprint(cell.Model);
             float halfWidth = footprint.Width * _cellSize * .5f;
             float halfDepth = footprint.Depth * _cellSize * .5f;
-            Vector3 center = new Vector3((lot.MinX + lot.Width * .5f) * _cellSize, lot.SurfaceTop() + .46f,
+            Vector3 center = new Vector3((lot.MinX + lot.Width * .5f) * _cellSize,
+                lot.SurfaceTop() + .18f + IntermodalContainerMesh.HalfHeight,
                 (lot.MinZ + lot.Depth * .5f) * _cellSize);
 
             Vector3 yardCenter = GroundPoint(yard + CitySimulation.GridSize + 1);
@@ -130,7 +131,8 @@ namespace XCity
         private Vector3 GroundPoint(int cell)
         {
             int x = cell / CitySimulation.GridSize, z = cell % CitySimulation.GridSize;
-            return new Vector3((x + .5f) * _cellSize, WorldTerrain.SurfaceY(x, z) + .32f, (z + .5f) * _cellSize);
+            return new Vector3((x + .5f) * _cellSize,
+                WorldTerrain.SurfaceY(x, z) + IntermodalContainerMesh.YardCenterHeight(0), (z + .5f) * _cellSize);
         }
 
         private static PortPoint Point(Vector3 p) => new PortPoint(p.x, p.y, p.z);
@@ -166,9 +168,10 @@ namespace XCity
             Vector3 facing = Vector(direction).normalized;
             if (facing.sqrMagnitude < .01f) facing = Vector3.forward;
             Vector3 center = Vector(position) - facing * ForkliftMeshFactory.Reach;
-            center.y -= .29f;
+            center.y -= IntermodalContainerMesh.HalfHeight + .01f;
             worker.Body.SetPositionAndRotation(center, Quaternion.LookRotation(facing));
-            worker.Forks.localPosition = Vector3.up * Mathf.Max(.04f, loadHeight - center.y - .29f);
+            worker.Forks.localPosition = Vector3.up * Mathf.Max(.01f,
+                loadHeight - center.y - ForkliftMeshFactory.CargoCenterHeight);
         }
 
         private bool ForkliftStillConnected(Vessel vessel) => vessel.ForkliftPath == null ||
