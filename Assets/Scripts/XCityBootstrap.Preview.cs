@@ -740,6 +740,8 @@ namespace XCity
                 _camera = camera;
                 _previous = camera.targetTexture;
                 _active = RenderTexture.active;
+                if (LightingEvidencePreview)
+                    _target.antiAliasing = Mathf.Max(1, QualitySettings.antiAliasing);
                 camera.targetTexture = _target;
             }
 
