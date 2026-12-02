@@ -18,12 +18,36 @@ namespace XCity
         public static RoadPoint operator /(RoadPoint a, float b) => a * (1f / b);
     }
 
+    internal readonly struct RoadBend
+    {
+        internal readonly RoadPoint First, Second, Center;
+        internal readonly float FirstLength, SecondLength, Radius;
+
+        internal RoadBend(RoadPoint tile, RoadPoint intersection, RoadPoint first, RoadPoint second)
+        {
+            First = first;
+            Second = second;
+            FirstLength = .5f - RoadPoint.Dot(intersection - tile, first);
+            SecondLength = .5f - RoadPoint.Dot(intersection - tile, second);
+            Radius = Math.Min(FirstLength, SecondLength);
+            Center = intersection + (first + second) * Radius;
+        }
+
+        internal RoadPoint Point(float sin, float cos, float firstRadius, float secondRadius) =>
+            Center - First * (sin * secondRadius) - Second * (cos * firstRadius);
+
+        internal static RoadPoint CapPoint(RoadPoint center, RoadPoint outward, float sin, float cos,
+            float halfWidth, float depth) => center + outward.Right * (cos * halfWidth) + outward * (sin * depth);
+    }
+
     // Distances are in cell units. The table is shared by meshes, walkers and all traffic lanes.
     internal sealed class RoadArc
     {
         private readonly RoadSegment _segment;
         private readonly float[] _distances;
+        private readonly RoadPoint _streetAxis;
         internal float Length => _distances[_distances.Length - 1];
+        internal bool IsStraightStreet => _streetAxis.LengthSquared != 0f;
 
         internal RoadArc(RoadSegment segment)
         {
@@ -31,6 +55,14 @@ namespace XCity
             var a = new RoadPoint(segment.ax, segment.az);
             var b = new RoadPoint(segment.bx, segment.bz);
             var c = new RoadPoint(segment.cx, segment.cz);
+            if (segment.type == RoadType.Street && !segment.starterCubic)
+            {
+                const float tolerance = 0.001f;
+                if (Math.Abs(a.Z - b.Z) < tolerance && Math.Abs(a.Z - c.Z) < tolerance)
+                    _streetAxis = new RoadPoint(1f, 0f);
+                else if (Math.Abs(a.X - b.X) < tolerance && Math.Abs(a.X - c.X) < tolerance)
+                    _streetAxis = new RoadPoint(0f, 1f);
+            }
             int steps = Math.Max(16, (int)Math.Ceiling(8f * ((a - c).Length + (c - b).Length)));
             _distances = new float[steps + 1];
             var previous = a;
@@ -96,6 +128,16 @@ namespace XCity
         // Both adjoining cells use the same mouth, on their shared edge.
         internal static RoadPoint Edge(RoadPoint a, RoadPoint b) => (a + b) * 0.5f;
 
+        internal RoadPoint JunctionShift(RoadPoint a, RoadPoint b)
+        {
+            if (Math.Abs(RoadPoint.Dot(b - a, _streetAxis)) != 1f) return default;
+            RoadPoint across = _streetAxis.Right;
+            float offset = RoadPoint.Dot(new RoadPoint(_segment.ax, _segment.az) - Edge(a, b), across);
+            // Keep the entire asphalt width inside the junction edge.
+            const float limit = 0.5f - RoadCatalog.StreetHalfWidth;
+            return across * Math.Clamp(offset, -limit, limit);
+        }
+
         internal RoadPoint Facing(RoadPoint lot, out float distanceSquared)
         {
             RoadPoint point = Sample(ClosestDistance(lot), out RoadPoint tangent);
@@ -157,8 +199,17 @@ namespace XCity
                 return onArc + direction.Right * side;
             }
 
-            static RoadPoint Mouth(RoadPoint a, RoadPoint b, float mouthSide) =>
-                RoadArc.Edge(a, b) + (b - a).Right * mouthSide;
+            RoadPoint Mouth(RoadPoint a, RoadPoint b, float mouthSide)
+            {
+                RoadPoint across = (b - a).Right;
+                // The outer sidewalk still fills the junction edge.
+                if (Math.Abs(mouthSide) < 0.5f)
+                {
+                    float shift = RoadPoint.Dot(Arc.JunctionShift(a, b), across);
+                    if (shift != 0f) mouthSide = Math.Clamp(mouthSide + shift, -0.5f, 0.5f);
+                }
+                return RoadArc.Edge(a, b) + across * mouthSide;
+            }
 
             RoadPoint Correction(float at, RoadPoint a, RoadPoint b, float mouthSide, float fromEdge, float sign)
             {
@@ -365,16 +416,31 @@ namespace XCity
                 RoadPoint step = Step(dir);
                 RoadPoint neighbor = span.Center + step;
                 int nx = x + (int)step.X, nz = z + (int)step.Z;
-                if (_city.SegmentAt(nx, nz) != owner ||
-                    _city.GetCell(nx, nz).RoadType != _city.GetCell(x, z).RoadType ||
-                    !(span.HasPrevious && (span.Previous - neighbor).LengthSquared == 0f ||
-                      span.HasNext && (span.Next - neighbor).LengthSquared == 0f)) return true;
+                if (_city.GetCell(nx, nz).RoadType != _city.GetCell(x, z).RoadType ||
+                    !FollowsSpan(span, neighbor)) return true;
+                if (_city.SegmentAt(nx, nz) != owner &&
+                    // The shared cell already renders the junction for a straight approach.
+                    !(span.Arc.IsStraightStreet &&
+                      _memberships.TryGetValue(CitySimulation.CellIndex(nx, nz), out int shared) &&
+                      shared > 1)) return true;
             }
             return degree >= 3;
         }
 
         internal bool Join(RoadPoint neighbor, bool hasNeighbor) =>
             hasNeighbor && IsJunction((int)neighbor.X, (int)neighbor.Z);
+
+        internal RoadPoint JunctionApproachShift(int x, int z, int dx, int dz)
+        {
+            var center = new RoadPoint(x + 0.5f, z + 0.5f);
+            return TryGet(x + dx, z + dz, out var span) && span.Arc.IsStraightStreet && FollowsSpan(span, center) &&
+                !IsJunction(x + dx, z + dz)
+                ? span.Arc.JunctionShift(span.Center, center) : default;
+        }
+
+        private static bool FollowsSpan(RoadCurveCell span, RoadPoint neighbor) =>
+            span.HasPrevious && (span.Previous - neighbor).LengthSquared == 0f ||
+            span.HasNext && (span.Next - neighbor).LengthSquared == 0f;
 
         internal bool TryFacing(int x, int z, out RoadPoint facing)
         {

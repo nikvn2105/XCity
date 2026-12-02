@@ -78,6 +78,83 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void OffGridStreetElbowKeepsBothApproachesStraight()
+        {
+            var city = new CitySimulation();
+            var (x, z) = EconomyTests.FindLand(14, 14);
+            float elbowX = x + 8.36f, elbowZ = z + 5.62f;
+            var elbow = new RoadPoint(elbowX, elbowZ);
+            Assert.True(city.TryBuildSliderRoad(RoadSegment.FromBend(
+                new RoadPoint(x + 2.5f, elbowZ), elbow, RoadType.Street, 0f)));
+            Assert.True(city.TryBuildSliderRoad(RoadSegment.FromBend(
+                elbow, new RoadPoint(elbowX, z + 11.5f), RoadType.Street, 0f)));
+
+            VerifyApproaches(city.RoadCurves);
+            Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out var restored));
+            VerifyApproaches(restored.RoadCurves);
+
+            void VerifyApproaches(RoadCurveGeometry geometry)
+            {
+                Assert.True(geometry.IsJunction(x + 8, z + 5));
+                Assert.True(geometry.TryGet(x + 7, z + 5, out var west));
+                Assert.True(geometry.TryGet(x + 8, z + 6, out var north));
+                Assert.False(geometry.IsJunction(x + 7, z + 5));
+                Assert.False(geometry.IsJunction(x + 8, z + 6));
+                var tile = new RoadPoint(x + 8.5f, z + 5.5f);
+                var intersection = tile + geometry.JunctionApproachShift(x + 8, z + 5, -1, 0) +
+                    geometry.JunctionApproachShift(x + 8, z + 5, 0, 1);
+                Assert.InRange((intersection - elbow).Length, 0f, .001f);
+
+                for (int i = 0; i <= 12; i++)
+                {
+                    float t = i / 12f;
+                    foreach (float side in new[] { -RoadCatalog.StreetHalfWidth, 0f, RoadCatalog.StreetHalfWidth })
+                    {
+                        Assert.InRange(west.Sample(t, side, false, true).Z - (elbowZ - side), -0.001f, 0.001f);
+                        Assert.InRange(north.Sample(t, side, true, false).X - (elbowX + side), -0.001f, 0.001f);
+                    }
+                }
+            }
+        }
+
+        [Theory]
+        [InlineData(.5f, .5f)]
+        [InlineData(.36f, .62f)]
+        [InlineData(.335f, .335f)]
+        public void RoundedBendFitsItsTileAndRetainsFullWidthAtBothMouths(float x, float z)
+        {
+            var bend = new RoadBend(new RoadPoint(.5f, .5f), new RoadPoint(x, z),
+                new RoadPoint(-1f, 0f), new RoadPoint(0f, 1f));
+            const float half = RoadCatalog.StreetHalfWidth;
+            float outside = bend.Radius + half, inside = bend.Radius - half;
+            Assert.Equal(2f * half, (bend.Point(0f, 1f, outside, outside) -
+                bend.Point(0f, 1f, inside, inside)).Length, 5);
+            Assert.Equal(2f * half, (bend.Point(1f, 0f, outside, outside) -
+                bend.Point(1f, 0f, inside, inside)).Length, 5);
+            for (int i = 0; i <= 20; i++)
+            {
+                float angle = i / 20f * (MathF.PI * .5f);
+                RoadPoint edge = bend.Point(MathF.Sin(angle), MathF.Cos(angle), outside, outside);
+                Assert.InRange(edge.X, -.0001f, 1.0001f);
+                Assert.InRange(edge.Z, -.0001f, 1.0001f);
+            }
+        }
+
+        [Fact]
+        public void RoundedCapRetainsWidthAtTheShaftAndStaysWithinTheSetback()
+        {
+            var center = new RoadPoint(.5f, .5f);
+            var outward = new RoadPoint(1f, 0f);
+            const float half = RoadCatalog.StreetHalfWidth;
+            const float depth = .26f;
+            Assert.Equal(.5f - half, RoadBend.CapPoint(center, outward, 0f, 1f, half, depth).Z, 5);
+            Assert.Equal(.5f + half, RoadBend.CapPoint(center, outward, 0f, -1f, half, depth).Z, 5);
+            RoadPoint nose = RoadBend.CapPoint(center, outward, 1f, 0f, half, depth);
+            Assert.Equal(.5f + depth, nose.X, 5);
+            Assert.Equal(.5f, nose.Z, 5);
+        }
+
+        [Fact]
         public void ClipEndsExactlyOnGridEdge()
         {
             var quad = new[] { new RoadPoint(1.5f, 1.25f), new RoadPoint(2.5f, 1.75f),
