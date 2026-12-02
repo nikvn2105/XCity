@@ -1,6 +1,6 @@
 # Nghiệm thu nền địa hình
 
-Mốc đối chiếu là `main` tại `6326532ae9d985403a21ffb592dda00a6d89e2a7`. Workflow **XCity Terrain Evidence** dùng cùng mã chụp trên cả hai commit với Unity 2022.3.47f1, Cực cao, trời nắng, ánh sáng ban ngày và ảnh 1280×720. Bản đồ Continent dùng seed 9. Artifact `XCity-terrain-evidence` chứa ảnh gần và toàn cảnh của sáu cảnh, video chuyển zoom, log, SHA và bảng `camera.csv` ghi vị trí đích, khoảng cách, góc chúc và hướng xoay của từng ảnh. CI đối chiếu hai bảng camera và dùng lại `before/city.json` để xác minh lưu và tải lại đường, công trình và đất đã san.
+Mốc đối chiếu là `main` tại `6326532ae9d985403a21ffb592dda00a6d89e2a7`. Workflow **XCity Terrain Evidence** dùng cùng mã chụp trên cả hai commit với Unity 2022.3.47f1, Cực cao, trời nắng, ánh sáng ban ngày và ảnh 1280×720. Bản đồ Continent dùng seed 9. Artifact `XCity-terrain-evidence` chứa ảnh gần và toàn cảnh của sáu cảnh, video chuyển zoom, log, SHA và bảng `camera.csv` ghi vị trí đích, khoảng cách, góc chúc và hướng xoay của từng ảnh. CI đối chiếu hai bảng camera và mở `before/save/slot-3.json` bằng trình đọc bản lưu của game để xác minh đường, công trình và đất đã san sau hai lượt tải.
 
 ## Chỗ tinh chỉnh
 

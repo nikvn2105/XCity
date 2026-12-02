@@ -34,17 +34,27 @@ namespace XCity
             int save = Array.IndexOf(args, "-xcityTerrainSave");
             if (save < 0) return city;
             CheckReview(save + 1 < args.Length, "missing terrain save path");
-            var before = JsonUtility.FromJson<CitySnapshot>(File.ReadAllText(args[save + 1]));
-            var loaded = RestoreAndCheckTerrainCity(before);
-            var savedAgain = JsonUtility.FromJson<CitySnapshot>(JsonUtility.ToJson(loaded.CreateSnapshot()));
-            loaded = RestoreAndCheckTerrainCity(savedAgain);
+            string baseline = args[save + 1];
+            var before = JsonUtility.FromJson<CitySnapshot>(File.ReadAllText(Path.Combine(baseline, "city.json")));
+            var loaded = ReadTerrainSlot(Path.Combine(baseline, "save"), before);
+            string resave = Path.Combine(_previewOutput, "roundtrip-save");
+            WriteTerrainSlot(resave, loaded);
+            loaded = ReadTerrainSlot(resave, before);
             Debug.Log("XCITY_TERRAIN_SAVE old=pass resave=pass roads=pass buildings=pass tiers=pass");
             return loaded;
         }
 
-        private static CitySimulation RestoreAndCheckTerrainCity(CitySnapshot snapshot)
+        private static CitySave TerrainSlot(string folder) =>
+            new CitySave(folder, JsonUtility.ToJson, JsonUtility.FromJson, tick => (int)GameClock.DayAt(tick),
+                message => Debug.LogWarning(message));
+
+        private static void WriteTerrainSlot(string folder, CitySimulation city) =>
+            CheckReview(TerrainSlot(folder).Write(3, "Terrain evidence", city), "could not write terrain evidence save slot");
+
+        private static CitySimulation ReadTerrainSlot(string folder, CitySnapshot snapshot)
         {
-            CheckReview(CitySimulation.TryRestore(snapshot, out var city) && city.DroppedCellsOnLoad == 0,
+            CheckReview(TerrainSlot(folder).TryLoad(3, out var city, out var summary) && summary != null &&
+                city.DroppedCellsOnLoad == 0,
                 "could not load the terrain evidence save");
             var actual = city.CreateSnapshot();
             CheckReview(snapshot.cellIndices.OrderBy(i => i).SequenceEqual(actual.cellIndices.OrderBy(i => i)) &&
@@ -138,6 +148,7 @@ namespace XCity
                 CheckReview(river != default && coast != default, "terrain seed needs both river and coastal crossings");
 
                 File.WriteAllText(Path.Combine(_previewOutput, "city.json"), JsonUtility.ToJson(_city.CreateSnapshot()));
+                WriteTerrainSlot(Path.Combine(_previewOutput, "save"), _city);
                 using var capture = new StarterPreviewCapture(_cam);
                 var positions = new List<string> { "shot,x,y,z,distance,pitch,yaw" };
                 Pair("meadow", meadow, 34f);
@@ -172,6 +183,7 @@ namespace XCity
                         Frame(meadow + new Vector3(t * 88f - 24f, 0f, -t * 23f), 14f + zoom * 278f,
                             32f + zoom * 44f, 34f + t * 42f, bulk: false);
                         _cityRenderer.UpdateFades(1f / 12f, 0.25f);
+                        _buildingRenderer.UpdateFades(1f / 12f, 0.25f);
                         capture.Write(Path.Combine(frames, $"frame-{i:000}.png"));
                     }
                 }

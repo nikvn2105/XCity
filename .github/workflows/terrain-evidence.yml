@@ -101,7 +101,7 @@ jobs:
             -force-gfx-direct -force-glcore -screen-fullscreen 0 -screen-width 1280 -screen-height 720 \
             -logFile "$PWD/terrain-evidence/after/player.log" \
             -xcityPreview "$PWD/terrain-evidence/after" -xcityTerrainEvidence -xcityTerrainVideo \
-            -xcityTerrainSave "$PWD/terrain-evidence/before/city.json" || {
+            -xcityTerrainSave "$PWD/terrain-evidence/before" || {
               rg 'XCITY_TERRAIN|Exception|error' terrain-evidence/after/player.log | tail -60
               exit 1
             }
