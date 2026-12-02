@@ -43,7 +43,8 @@ namespace XCity
 
             ground.WetSurface = false;
             ground.SetFrame(new Vector3(center.x, 0f, center.z), 0);
-            Span<BankVertex> vertices = stackalloc BankVertex[8 * 3 * 3];
+            const int maxBankVertices = 8 * (FreshWaterOutline.MaxPolygonPoints - 2) * 3;
+            Span<BankVertex> vertices = stackalloc BankVertex[maxBankVertices];
             int count = BuildBank(x, z, outline, vertices);
             vertices = vertices.Slice(0, count);
             for (int i = 0; i < count; i++)
@@ -56,7 +57,7 @@ namespace XCity
 
             // Bank shoulders can straddle water tiles (and chunk boundaries).
             // Include those faces when computing normals at shared vertices.
-            Span<BankVertex> neighbor = stackalloc BankVertex[8 * 3 * 3];
+            Span<BankVertex> neighbor = stackalloc BankVertex[maxBankVertices];
             for (int dx = -1; dx <= 1; dx++)
             for (int dz = -1; dz <= 1; dz++)
             {

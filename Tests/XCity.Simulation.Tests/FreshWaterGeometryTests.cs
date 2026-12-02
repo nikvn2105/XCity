@@ -55,6 +55,26 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void VaryingTheBankWidthKeepsStraightReachesSmooth()
+        {
+            Span<FreshWaterOutline.Point> wet = stackalloc FreshWaterOutline.Point[FreshWaterOutline.MaxPolygonPoints];
+            Span<FreshWaterOutline.Point> bank = stackalloc FreshWaterOutline.Point[FreshWaterOutline.MaxPolygonPoints];
+            for (int z = 0; z < 64; z++)
+            {
+                const byte westShore = 0b00000111;
+                var outline = new FreshWaterOutline(westShore, x: 216, z: z);
+                for (int i = 0; i < outline.PatchCount; i++)
+                {
+                    outline.Patch(i, wet, bank, out int count, out _);
+                    int cutPoints = 0;
+                    foreach (var point in wet.Slice(0, count))
+                        if (point.Waterline) cutPoints++;
+                    Assert.True(cutPoints <= 2);
+                }
+            }
+        }
+
+        [Fact]
         public void TheDownstreamFilterSpreadsAStepAcrossThreeCells()
         {
             float[] nominal = { 4f, 4f, 4f, 0f, 0f, 0f };

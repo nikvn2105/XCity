@@ -9,7 +9,7 @@ namespace XCity
         private readonly byte _dry;
         private readonly bool _subdivide;
         private readonly byte _splitEdges;
-        internal const int MaxPolygonPoints = 5;
+        internal const int MaxPolygonPoints = 6;
 
         internal FreshWaterOutline(byte dry, bool subdivide = false, byte splitEdges = 0, int x = 0, int z = 0)
         {
@@ -147,15 +147,19 @@ namespace XCity
 
             int cut = CutIndex(wet);
             Point a = wet[cut], b = wet[cut + 1];
-            if (a.U == b.U || a.V == b.V) return;
+            // Changing bank width along a straight reach must not turn every triangle into a bend.
+            if (Math.Abs(a.U - b.U) < 0.10f || Math.Abs(a.V - b.V) < 0.10f) return;
 
-            // Sample a quadratic with its control point toward the isolated sample.
-            // The rounded cut stays inside its original triangle and shares both endpoints.
+            // Sample the same quadratic on both sides of the cut, in opposite winding order.
             Point tip = wetCount == 3 ? wet[0] : bank[0];
-            var middle = new Point((a.U + b.U) * 0.35f + tip.U * 0.30f,
-                (a.V + b.V) * 0.35f + tip.V * 0.30f, true);
-            Insert(wet, ref wetCount, cut + 1, middle);
-            Insert(bank, ref bankCount, CutIndex(bank) + 1, middle);
+            float controlU = (a.U + b.U) * 0.20f + tip.U * 0.60f;
+            float controlV = (a.V + b.V) * 0.20f + tip.V * 0.60f;
+            var first = new Point((4f * a.U + 4f * controlU + b.U) / 9f,
+                (4f * a.V + 4f * controlV + b.V) / 9f, true);
+            var second = new Point((a.U + 4f * controlU + 4f * b.U) / 9f,
+                (a.V + 4f * controlV + 4f * b.V) / 9f, true);
+            Insert(wet, ref wetCount, cut + 1, first, second);
+            Insert(bank, ref bankCount, CutIndex(bank) + 1, second, first);
 
             static int SampleIndex(Span<Point> points, int count)
             {
@@ -167,11 +171,12 @@ namespace XCity
 
             static int CutIndex(Span<Point> points) => points[1].Waterline ? 1 : 2;
 
-            static void Insert(Span<Point> points, ref int count, int index, Point point)
+            static void Insert(Span<Point> points, ref int count, int index, Point first, Point second)
             {
-                for (int i = count; i > index; i--) points[i] = points[i - 1];
-                points[index] = point;
-                count++;
+                for (int i = count - 1; i >= index; i--) points[i + 2] = points[i];
+                points[index] = first;
+                points[index + 1] = second;
+                count += 2;
             }
         }
 

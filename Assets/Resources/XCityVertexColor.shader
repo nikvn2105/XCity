@@ -97,22 +97,23 @@ Shader "XCity/VertexColor"
             float3 pos = surface.worldPos;
             float2 coord = pos.xz + _XCityTerrainParams.yz;
             float2 diagonal = float2(coord.x * 0.8 - coord.y * 0.6, coord.x * 0.6 + coord.y * 0.8);
-            float broad = ValueNoise2D(diagonal * 0.035);
-            float local = ValueNoise2D(diagonal * 0.14 + 17.2);
+            float warp = ValueNoise2D(diagonal * 0.022 + 41.7) - 0.5;
+            float broad = ValueNoise2D(diagonal * 0.029 + float2(warp, -warp) * 1.7);
+            float local = ValueNoise2D(diagonal * 0.095 + float2(-warp, warp) * 2.6 + 17.2);
             float2 coast = tex2D(_XCityTerrainField, pos.xz * _XCityTerrainParams.x).rg;
             float wet = coast.x;
             float slope = 1.0 - saturate(normalize(surface.worldNormal).y);
             float altitude = saturate(pos.y / 6.0);
             float moisture = saturate(broad * 0.68 + wet * 0.38 - altitude * 0.13);
 
-            fixed3 grass = lerp(fixed3(0.32, 0.45, 0.23), fixed3(0.50, 0.58, 0.30),
+            fixed3 grass = lerp(fixed3(0.32, 0.44, 0.24), fixed3(0.46, 0.54, 0.30),
                 smoothstep(0.27, 0.78, broad * 0.70 + local * 0.30));
-            fixed3 earth = lerp(fixed3(0.51, 0.40, 0.27), fixed3(0.33, 0.29, 0.21), wet * 0.79);
+            fixed3 earth = lerp(fixed3(0.46, 0.40, 0.28), fixed3(0.34, 0.31, 0.23), wet * 0.79);
             fixed3 sand = lerp(fixed3(0.72, 0.63, 0.43), fixed3(0.55, 0.48, 0.35), smoothstep(0.83, 1.0, wet));
             fixed3 gravel = fixed3(0.50, 0.49, 0.42);
             fixed3 rock = lerp(fixed3(0.36, 0.38, 0.37), fixed3(0.54, 0.53, 0.48), local);
 
-            float exposed = smoothstep(0.47, 0.76, (1.0 - moisture) * 0.53 + local * 0.32 + slope);
+            float exposed = smoothstep(0.49, 0.79, (1.0 - moisture) * 0.53 + local * 0.28 + slope);
             float beach = smoothstep(0.66, 0.91, wet + (broad - 0.5) * 0.13)
                 * (1.0 - smoothstep(0.075, 0.25, slope)) * lerp(0.42, 1.0, smoothstep(0.61, 0.91, coast.y));
             float stones = saturate(smoothstep(0.025, 0.17, slope) * (0.44 + local * 0.17)
