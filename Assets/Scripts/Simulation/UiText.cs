@@ -112,6 +112,8 @@ namespace XCity
         internal const string SchoolWingPick = "Chạm ô bên hông hoặc phía sau trường";
         internal const string SchoolWingBuilt = "Đã có dãy lớp mở rộng";
         internal static string SchoolAttendance(int students, int seats) => $"Học sinh {students:N0}/{seats:N0} chỗ";
+        internal static string SchoolSeatsAvailable(int seats) => $"Còn {seats:N0} chỗ";
+        internal const string SchoolSeatsNoPower = "Trường thiếu điện, chưa nhận học sinh";
         internal static string SchoolUnplaced(int students) => $"Chưa phân chỗ cho {students:N0} học sinh trong vùng phục vụ";
         internal static string SchoolDimensions(BuildingFootprint size) => $"Lô {size.Width}×{size.Depth} ô";
         internal const string FreightToMarket = "Chở hàng tới chợ";
