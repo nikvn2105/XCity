@@ -26,7 +26,7 @@ namespace XCity
     {
         internal const int MissingSchoolPenalty = 6;
         internal const int MissingHealthcarePenalty = 6;
-        // Midnight promotion rates calibrated for 800-tick days in Metropolis.
+        // Midnight promotion rates calibrated for 960-tick days in Metropolis.
         internal const float SecondaryEducationChance = 1.00f;
         internal const float UniversityEducationChance = 0.75f;
         private const int EducationSchemaVersion = 28;
