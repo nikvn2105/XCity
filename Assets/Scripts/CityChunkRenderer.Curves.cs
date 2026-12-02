@@ -133,6 +133,9 @@ namespace XCity
                 {
                     float from = Math.Max(start, d), to = Math.Min(finish, d + dash);
                     if (to <= from) continue;
+                    // A dash clipped at the bend can leave an isolated speck just before the curved marking.
+                    bool touchesBend = arm.StartsHere ? from == start : to == finish;
+                    if (setback > 0f && touchesBend && to - from < .1f) continue;
                     float a = arm.StartsHere ? from : arm.Arc.Length - to;
                     float b = arm.StartsHere ? to : arm.Arc.Length - from;
                     Strip(a, b, -paintHalf, paintHalf, PaintY, LanePaint, band, selected, tile,
