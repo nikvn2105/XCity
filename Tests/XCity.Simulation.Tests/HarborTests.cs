@@ -211,6 +211,16 @@ namespace XCity.Tests
             snapshot.portYardStock = new[] { new PortYardStock { port = port, imports = 32, exports = 1 } };
             Assert.True(CitySimulation.TryRestore(snapshot, out var loaded));
             Assert.Equal((32, 1, 64), loaded.PortYardInventory(port));
+            Assert.True(loaded.TryPortTruckDrop(port, CitySimulation.CellIndex(gx, gz), out var slot));
+            int sx = slot.Cell / CitySimulation.GridSize, sz = slot.Cell % CitySimulation.GridSize;
+            CityCell drop = loaded.GetCell(sx, sz);
+            int visibleContainers = loaded.PortYardTileContainers(sx, sz, drop);
+            Assert.Equal(slot.Layer + 1, visibleContainers);
+            loaded.ShowPortTruckUnloading(port, true);
+            Assert.Equal(visibleContainers - 1, loaded.PortYardTileContainers(sx, sz, drop));
+            Assert.Equal((32, 1, 64), loaded.PortYardInventory(port));
+            loaded.ShowPortTruckUnloading(port, false);
+            Assert.Equal(visibleContainers, loaded.PortYardTileContainers(sx, sz, drop));
             Assert.Equal(CitySimulation.CellIndex(gx, gz), loaded.CargoPortRoad(port));
             Assert.False(loaded.TrySetCell(second.X, second.Z, CellType.Empty));
             snapshot.portYardStock[0].imports = 64;

@@ -19,6 +19,7 @@ namespace XCity
             internal readonly List<Vector3> Approach = new List<Vector3>(), Carry = new List<Vector3>();
             internal RailForkliftJob Job;
             internal Vector3 Pickup, Drop, PickupFacing, DropFacing;
+            internal Quaternion PickupRotation, DropRotation;
             internal float ApproachDistance, CarryDistance;
             internal int Route, Park;
             internal byte Consist;
@@ -51,6 +52,17 @@ namespace XCity
             foreach (int station in city.RailYardStations) Mark(station);
         }
 
+        internal bool Busy(int station) => _workers.TryGetValue(station, out var worker) && worker.Transfer.Active;
+
+#if XCITY_CAPTURE_PREVIEW
+        internal void VerifyPreviewStockSize(int station)
+        {
+            if (!_workers.TryGetValue(station, out var worker) || _city.RailYardInventory(station).Stock != 1)
+                throw new InvalidOperationException("The rail yard preview requires one visible container.");
+            IntermodalContainerMesh.VerifySize(worker.Stock.transform, "rail yard stock");
+        }
+#endif
+
         private void Mark(int station) => _dirty.Add(station);
 
         private void LayoutChanged(int station)
@@ -64,6 +76,9 @@ namespace XCity
             if (_workers.TryGetValue(station, out var worker) && worker.Job.Loading == loading &&
                 worker.Transfer.Stage == RailForkliftStage.Carry)
             {
+#if XCITY_CAPTURE_PREVIEW
+                IntermodalContainerMesh.VerifySize(worker.Container, "rail forklift");
+#endif
                 position = worker.Container.position;
                 return true;
             }
@@ -142,10 +157,10 @@ namespace XCity
         private bool Start(Worker worker, RailForkliftJob job, int route, Transform crate)
         {
             Vector3 wagon = crate.position;
-            Vector3 yard = SlotPosition(job.Slot);
+            Vector3 yard = IntermodalContainerMesh.YardPosition(job.Slot, _size, port: false);
             // Both yard slots leave an aisle on the approach side of the container stack.
             Vector3 yardFacing = Vector3.forward;
-            Vector3 trackSide = crate.right;
+            Vector3 trackSide = crate.parent.right;
             trackSide.y = 0f;
             Vector3 trainFacing = trackSide.normalized * Mathf.Sign(Vector3.Dot(trackSide, wagon - yard));
             Vector3 yardBody = OnGround(yard - yardFacing * ForkliftMeshFactory.Reach);
@@ -173,6 +188,8 @@ namespace XCity
             worker.Drop = drop;
             worker.PickupFacing = job.Loading ? yardFacing : trainFacing;
             worker.DropFacing = job.Loading ? trainFacing : yardFacing;
+            worker.PickupRotation = job.Loading ? Quaternion.identity : crate.rotation;
+            worker.DropRotation = job.Loading ? crate.rotation : Quaternion.identity;
             worker.Transfer.Start(job.Loading, worker.ApproachDistance, worker.CarryDistance);
             worker.Container.GetComponent<MeshFilter>().sharedMesh = LoadMesh((job.Slot.Cell / CitySimulation.GridSize +
                 job.Slot.Cell % CitySimulation.GridSize + job.Slot.Layer) & 1);
@@ -213,7 +230,7 @@ namespace XCity
             var stage = transfer.Stage;
             Vector3 position, facing;
             Vector3 container;
-            float size = worker.Job.Loading ? 1f : .29f / 1.36f;
+            Quaternion loadRotation = worker.PickupRotation;
             if (stage == RailForkliftStage.Approach)
             {
                 PathPosition(worker.Approach, worker.ApproachDistance * t, out position, out facing);
@@ -234,20 +251,22 @@ namespace XCity
                 float groundOffset = Mathf.Lerp(worker.Pickup.y - worker.Carry[0].y,
                     worker.Drop.y - worker.Carry[worker.Carry.Count - 1].y, t);
                 container = position + facing * ForkliftMeshFactory.Reach + Vector3.up * (groundOffset + CarryClearance);
-                size = Mathf.Lerp(size, worker.Job.Loading ? .29f / 1.36f : 1f, t);
+                Quaternion travelRotation = Quaternion.LookRotation(facing);
+                loadRotation = t < .5f ? Quaternion.Slerp(worker.PickupRotation, travelRotation, t * 2f) :
+                    Quaternion.Slerp(travelRotation, worker.DropRotation, (t - .5f) * 2f);
             }
             else
             {
                 position = worker.Carry[worker.Carry.Count - 1];
                 facing = worker.DropFacing;
                 container = worker.Drop + Vector3.up * (CarryClearance * (1f - Mathf.Clamp01(t)));
-                size = worker.Job.Loading ? .29f / 1.36f : 1f;
+                loadRotation = worker.DropRotation;
             }
             worker.Body.SetPositionAndRotation(position, Quaternion.LookRotation(facing));
-            worker.Forks.localPosition = Vector3.up * Mathf.Max(.06f, container.y - position.y - .29f);
+            worker.Forks.localPosition = Vector3.up * Mathf.Max(.01f,
+                container.y - position.y - ForkliftMeshFactory.CargoCenterHeight);
             worker.Container.gameObject.SetActive(transfer.Holder == RailContainerHolder.Forklift);
-            worker.Container.SetPositionAndRotation(container, worker.Body.rotation);
-            worker.Container.localScale = new Vector3(1f, 1f, size);
+            worker.Container.SetPositionAndRotation(container, loadRotation);
         }
 
         private static void PathPosition(List<Vector3> points, float distance, out Vector3 point, out Vector3 heading)
@@ -292,19 +311,11 @@ namespace XCity
 
             void AddSlot(RailYardSlot slot)
             {
-                Vector3 center = SlotPosition(slot);
+                Vector3 center = IntermodalContainerMesh.YardPosition(slot, _size, port: false);
                 int color = (slot.Cell / CitySimulation.GridSize + slot.Cell % CitySimulation.GridSize + slot.Layer) & 1;
                 _builder.SetFrame(center, 0);
-                IndustrialMeshFactory.AddIsoContainer(_builder, Vector3.zero, 1.36f, 1, ContainerColor(color));
+                IntermodalContainerMesh.Add(_builder, Vector3.zero, ContainerColor(color));
             }
-        }
-
-        private Vector3 SlotPosition(RailYardSlot slot)
-        {
-            Vector3 center = CellCenter(slot.Cell);
-            center.x -= .88f;
-            center.y += .32f + .56f * slot.Layer;
-            return center;
         }
 
         private Vector3 CellCenter(int cell)
@@ -380,7 +391,7 @@ namespace XCity
             if (_loads[color] != null) return _loads[color];
             _builder.Clear();
             _builder.SetFrame(Vector3.zero, 0);
-            IndustrialMeshFactory.AddIsoContainer(_builder, Vector3.zero, 1.36f, 1, ContainerColor(color));
+            IntermodalContainerMesh.Add(_builder, Vector3.zero, ContainerColor(color));
             var mesh = new Mesh { name = "Forklift cargo" };
             _builder.ApplyTo(mesh);
             return _loads[color] = mesh;

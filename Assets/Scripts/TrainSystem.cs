@@ -74,9 +74,38 @@ namespace XCity
             _size = size;
             _material = material;
             _parent = parent;
-            _cargoTrucks = new RailCargoTrucks(city, size, material, parent);
             _forklifts = new RailYardForklifts(city, size, material, parent);
+            _cargoTrucks = new RailCargoTrucks(city, size, material, parent, _forklifts.Busy);
         }
+
+#if XCITY_CAPTURE_PREVIEW
+        internal Vector3 PreviewTruckUnloadingPhase(int station, RailContainerHolder holder)
+        {
+            Vector3 focus = _cargoTrucks.PreviewUnloadingPhase(station, holder);
+            _forklifts.Flush();
+            if (holder == RailContainerHolder.Yard) _forklifts.VerifyPreviewStockSize(station);
+            return focus;
+        }
+
+        internal Vector3 PreviewLoadedWagon(int station)
+        {
+            for (int frame = 0; frame < 1800; frame++)
+            {
+                Update(.05f);
+                foreach (var train in _trains)
+                {
+                    if (train.Route.Stations[0] != station || train.VisibleLoad == 0 || train.Containers == null) continue;
+                    Transform cargo = train.Containers[0];
+                    int cell = CitySimulation.CellIndex(Mathf.FloorToInt(cargo.position.x / _size),
+                        Mathf.FloorToInt(cargo.position.z / _size));
+                    if (_city.ResolveRailStation(cell) >= 0) continue;
+                    IntermodalContainerMesh.VerifySize(cargo, "loaded rail wagon");
+                    return cargo.position;
+                }
+            }
+            throw new InvalidOperationException("The preview container did not leave the station on a wagon.");
+        }
+#endif
 
         internal bool TryPreviewForklift(int station, bool loading, out Vector3 position) =>
             _forklifts.TryCarrying(station, loading, out position);
@@ -106,6 +135,7 @@ namespace XCity
                     if (train.Dwell > 0f) continue;
                     if (train.Containers != null)
                     {
+                        if (_cargoTrucks.IsUnloadingAt(train.Route.Stations[train.CurrentStop])) continue;
                         bool done = _forklifts.Service(train.Route, train.Slot, train.CurrentStop, train.Direction,
                             train.Containers, dt, out bool carried, out bool placed);
                         if (placed || carried != train.WagonContainerCarried) RefreshLoad(train, carried);
@@ -269,7 +299,8 @@ namespace XCity
         {
             var crate = new GameObject("Container");
             crate.transform.SetParent(wagon, false);
-            crate.transform.localPosition = new Vector3(0f, .55f, (slot - 1) * .33f);
+            crate.transform.localPosition = RailStockMeshes.ContainerPosition(slot);
+            crate.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
             crate.AddComponent<MeshFilter>().sharedMesh = _containerModels[variant] ??= BuildTrainContainer(variant);
             crate.AddComponent<MeshRenderer>().sharedMaterial = _material;
             return crate.transform;
@@ -284,7 +315,7 @@ namespace XCity
             };
             var mesh = new Mesh { name = "Rail ISO container" };
             var builder = new MeshBuilder();
-            RailStockMeshes.AddContainer(builder, Vector3.zero, .29f, colors[variant], detail: true);
+            IntermodalContainerMesh.Add(builder, Vector3.zero, colors[variant]);
             builder.ApplyTo(mesh);
             return mesh;
         }
