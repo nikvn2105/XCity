@@ -8,11 +8,18 @@ namespace XCity
     public partial class XCityBootstrap
     {
         private Material _constructionGhostMaterial;
+        private Material _buildingGhostMaterial, _buildingGhostDepth;
+        private Material[] _constructionGhostMaterials, _buildingGhostMaterials;
         private readonly HashSet<Vector2Int> _blockedCurvePreview = new HashSet<Vector2Int>();
 
         private void EnsureConstructionGhost()
         {
-            if (_constructionGhostRenderer != null) return;
+            if (_constructionGhostRenderer != null)
+            {
+                if (_constructionGhostRenderer.sharedMaterial != _constructionGhostMaterial)
+                    _constructionGhostRenderer.sharedMaterials = _constructionGhostMaterials;
+                return;
+            }
             var root = new GameObject("ConstructionGhost");
             root.transform.SetParent(transform, false);
             _constructionGhostMesh = new Mesh { name = "Construction preview" };
@@ -22,14 +29,45 @@ namespace XCity
             _constructionGhostMaterial = new Material(Resources.Load<Shader>("XCityOverlay"));
             _constructionGhostMaterial.SetFloat("_UseVertexAlpha", 1f);
             _constructionGhostMaterial.SetFloat("_OverlayZTest", (float)CompareFunction.LessEqual);
-            _constructionGhostRenderer.sharedMaterial = _constructionGhostMaterial;
+            _constructionGhostMaterials = new[] { _constructionGhostMaterial };
+            _constructionGhostRenderer.sharedMaterials = _constructionGhostMaterials;
             _constructionGhostRenderer.shadowCastingMode = ShadowCastingMode.Off;
             _constructionGhostRenderer.receiveShadows = false;
+        }
+
+        private void UseBuildingGhostMaterial(bool valid)
+        {
+            if (_buildingGhostMaterial == null)
+            {
+                _buildingGhostMaterial = new Material(_buildingMaterial)
+                {
+                    name = "Building placement preview",
+                    renderQueue = (int)RenderQueue.Transparent
+                };
+                _buildingGhostMaterial.SetOverrideTag("RenderType", "Transparent");
+                _buildingGhostMaterial.SetFloat("_XCitySrcBlend", (float)BlendMode.SrcAlpha);
+                _buildingGhostMaterial.SetFloat("_XCityDstBlend", (float)BlendMode.OneMinusSrcAlpha);
+                _buildingGhostMaterial.SetFloat("_XCityZWrite", 0f);
+                _buildingGhostMaterial.SetFloat("_XCityOpacity", .84f);
+                _buildingGhostDepth = new Material(_constructionGhostMaterial)
+                {
+                    name = "Building placement depth",
+                    renderQueue = (int)RenderQueue.Transparent - 1
+                };
+                _buildingGhostDepth.SetFloat("_OverlayDepthWrite", 1f);
+                _buildingGhostDepth.SetFloat("_OverlayColorMask", 0f);
+                _buildingGhostDepth.SetFloat("_OverlayCull", (float)CullMode.Back);
+                _buildingGhostMaterials = new[] { _buildingGhostDepth, _buildingGhostMaterial };
+            }
+            _buildingGhostMaterial.SetFloat("_XCityInvalidPlacement", valid ? 0f : 1f);
+            // Write the nearest surfaces first so details behind the roof cannot blend over it.
+            _constructionGhostRenderer.sharedMaterials = _buildingGhostMaterials;
         }
 
         private void ShowPlacementGhost(BuildingLot lot, bool valid)
         {
             EnsureConstructionGhost();
+            UseBuildingGhostMaterial(valid);
             var mesh = _constructionGhost;
             mesh.Clear();
             mesh.SetFrame(Vector3.zero, 0);
@@ -40,11 +78,10 @@ namespace XCity
             float left = lot.MinX * CellSize, right = (lot.MaxX + 1) * CellSize;
             float bottom = lot.MinZ * CellSize, top = (lot.MaxZ + 1) * CellSize;
             var center = new Vector3((left + right) * .5f, y, (top + bottom) * .5f);
-            Color32 tint = valid ? UiTheme.Valid : UiTheme.Error;
+            Color32 tint = valid ? new Color32(245, 242, 220, 255) : (Color32)UiTheme.Error;
             tint.a = 144;
             bool side = (lot.QuarterTurns & 1) != 0;
-            var cell = new CityCell { Type = StrokeType, Model = _activeBuildingModel, Level = 1, Style = _activeBuildingStyle,
-                Height = Mathf.Max(1.5f, BuildingCatalog.Get(_activeBuildingModel).Height) };
+            var cell = CompletedBuildingPreview();
             bool station = cell.Model == BuildingModel.RailStation;
             if (station)
                 _cityRenderer.AddThroughStationGhost(mesh, _pendingBuildCell.x, _pendingBuildCell.y, lot.QuarterTurns, y,
@@ -65,8 +102,6 @@ namespace XCity
                     zonedStyle: style);
                 if (lot.Width > 1 || lot.Depth > 1) mesh.StretchHorizontal(0, center, lot.Width, lot.Depth);
             }
-            if (station) mesh.TintVertexColors(tint);
-            else mesh.SetVertexColor(0, mesh.VertexCount, tint);
             mesh.SetFrame(Vector3.zero, 0);
             const float edge = .24f;
             mesh.AddFlatQuad(left, bottom, right, bottom + edge, y, tint);
@@ -82,57 +117,120 @@ namespace XCity
         private void ShowContainerYardGhost(Vector2Int anchor, bool valid, int owner)
         {
             EnsureConstructionGhost();
+            UseBuildingGhostMaterial(valid);
             var mesh = _constructionGhost;
             mesh.Clear();
             _cityRenderer.AddContainerYardGhost(mesh, anchor.x, anchor.y, UsingPortYard, owner);
-            Color32 tint = valid ? UiTheme.Valid : UiTheme.Error;
-            tint.a = 144;
-            mesh.TintVertexColors(tint);
             mesh.ApplyTo(_constructionGhostMesh);
             _constructionGhostRenderer.enabled = mesh.VertexCount != 0;
         }
 
-        private bool UsingRoadsideStation => IsSinglePlacement && _activeBuildingModel == BuildingModel.FireStationSmall;
+        private bool UsingRoadsideStation => !_buildViewOnly && !UsingDeepZoning &&
+            CitySimulation.UsesRoadFrontage(StrokeType, _activeBuildingModel);
+
+        private bool UsingSpecialBuildingPlacement => !_buildViewOnly && !UsingDeepZoning && !UsingContainerYard &&
+            !_farmOwner.HasValue && !IsCustomParkTool(_activeTool) && _activeBuildingModel != BuildingModel.Default &&
+            (_activeTool is BuildTool.PowerPlant or BuildTool.School or BuildTool.CivicService or BuildTool.RailFreightStation ||
+                IsZoneBuildTool(_activeTool));
+
+        private bool PreviewSpecialBuilding(Vector2 screen, bool stage = false)
+        {
+            if (!TryGetCell(screen, out var cell))
+            {
+                if (_constructionGhostRenderer != null) _constructionGhostRenderer.enabled = false;
+                return false;
+            }
+            _pendingBuildCell = cell;
+            if (stage) StageBuild(PendingBuild.Building);
+            else
+            {
+                LotIssue issue = _city.QuoteManualPlacement(cell.x, cell.y, StrokeType, _activeBuildingModel, _placementTurns,
+                    out var lot, out _, out _);
+                ShowPlacementGhost(lot, issue == LotIssue.None);
+            }
+            return true;
+        }
 
         private bool PreviewRoadsideStation(Vector2 screen, bool stage = false)
         {
             if (TryGetGroundPoint(screen, out var pointer, out _))
             {
-                LotIssue issue = _city.QuoteRoadsideStation(pointer, out var pose, out var lot, out _);
-                if (pose.Exists)
+                _roadsidePointer = pointer;
+                if (stage) StageBuild(PendingBuild.RoadsideStation);
+                else
                 {
-                    if (stage)
-                    {
-                        _roadsidePointer = pointer;
-                        StageBuild(PendingBuild.RoadsideStation);
-                    }
-                    else ShowRoadsideStationGhost(pose, lot, issue == LotIssue.None);
-                    return true;
+                    LotIssue issue = _city.QuoteFrontageBuilding(pointer, StrokeType, _activeBuildingModel, _frontagePreference,
+                        out var pose, out _, out _);
+                    TrackBuildingSnap(pose, issue is LotIssue.None or LotIssue.Funds);
+                    ShowRoadsideStationGhost(pose, issue == LotIssue.None);
                 }
+                return true;
             }
             if (_constructionGhostRenderer != null) _constructionGhostRenderer.enabled = false;
             return false;
         }
 
-        private void ShowRoadsideStationGhost(RoadsideStation pose, BuildingLot lot, bool valid)
+        private void TrackBuildingSnap(RoadsideStation pose, bool snapped)
+        {
+            if (!snapped) { _trackedFrontage = default; return; }
+            var before = _trackedFrontage;
+            _trackedFrontage = pose;
+            if (before.Exists)
+            {
+                RoadPoint delta = pose.Center + pose.Facing * pose.Setback -
+                    (before.Center + before.Facing * before.Setback);
+                if (RoadPoint.Dot(before.Facing, pose.Facing) > .78f &&
+                    Mathf.Abs(RoadPoint.Dot(delta, pose.Facing)) < .8f) return;
+            }
+            PlayRoadSnapHaptic();
+        }
+
+        private void ShowRoadsideStationGhost(RoadsideStation pose, bool valid)
         {
             EnsureConstructionGhost();
+            UseBuildingGhostMaterial(valid);
             var mesh = _constructionGhost;
             mesh.Clear();
-            if (pose.Exists)
+            if (!pose.Exists)
             {
-                var cell = new CityCell
+                var size = ActiveFootprint;
+                pose = new RoadsideStation { x = _roadsidePointer.X, z = _roadsidePointer.Z,
+                    width = (byte)size.Width, depth = (byte)size.Depth };
+            }
+            var lot = pose.Lot();
+            if (CitySimulation.IsInBounds(lot.MinX, lot.MinZ) && CitySimulation.IsInBounds(lot.MaxX, lot.MaxZ))
+            {
+                var cell = CompletedBuildingPreview();
+                cell.Roadside = pose;
+                int anchor = pose.anchorPlusOne - 1;
+                int style = BuildingChunkRenderer.PickZonedStyle(_city, anchor >= 0 ? anchor / GridSize : lot.MinX,
+                    anchor >= 0 ? anchor % GridSize : lot.MaxZ, cell);
+                BuildingChunkRenderer.BuildRoadsideBuilding(mesh, cell, lot, CellSize, 0, 0, full: true, style);
+                Color32 tint = valid ? new Color32(245, 242, 220, 255) : (Color32)UiTheme.Error;
+                if (pose.Exists)
                 {
-                    Type = CellType.CivicService, Model = BuildingModel.FireStationSmall, Level = 1,
-                    Height = BuildingCatalog.Get(BuildingModel.FireStationSmall).Height, Roadside = pose
-                };
-                BuildingChunkRenderer.BuildRoadsideStation(mesh, cell, lot, CellSize, 0, 0, full: true);
-                Color32 tint = valid ? UiTheme.Valid : UiTheme.Error;
-                tint.a = 144;
-                mesh.SetVertexColor(0, mesh.VertexCount, tint);
+                    RoadPoint edge = pose.Center + pose.Facing * (pose.Setback - pose.roadEdge);
+                    RoadPoint across = pose.Facing.Right * Mathf.Min(.8f, pose.Span * .45f);
+                    mesh.AddQuad(Surface(edge - across, -.035f), Surface(edge + across, -.035f),
+                        Surface(edge + across, .035f), Surface(edge - across, .035f), Vector3.up, tint);
+
+                    Vector3 Surface(RoadPoint point, float shift)
+                    {
+                        point += pose.Facing * shift;
+                        float x = point.X * CellSize, z = point.Z * CellSize;
+                        return new Vector3(x, WorldTerrain.SurfaceY(x, z, CellSize) + .19f, z);
+                    }
+                }
             }
             mesh.ApplyTo(_constructionGhostMesh);
             _constructionGhostRenderer.enabled = mesh.VertexCount != 0;
+        }
+
+        private CityCell CompletedBuildingPreview()
+        {
+            float height = BuildingCatalog.Get(_activeBuildingModel).Height;
+            return new CityCell { Type = StrokeType, Model = _activeBuildingModel, Level = 1,
+                Style = _activeBuildingStyle, Height = height > 0f ? height : 1.5f };
         }
 
         private void ShowConstructionDirections(bool valid)

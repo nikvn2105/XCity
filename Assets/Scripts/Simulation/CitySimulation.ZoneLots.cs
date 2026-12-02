@@ -14,7 +14,7 @@ namespace XCity
         private int _zoneLotCandidates, _activeZoneRegions;
 
         internal static bool IsZoneLot(CityCell cell) =>
-            cell.HasBuildingLot && cell.Model == BuildingModel.Default && IsZoneBuildingType(cell.Type);
+            (cell.LotWidth > 1 || cell.LotDepth > 1) && cell.Model == BuildingModel.Default && IsZoneBuildingType(cell.Type);
 
         internal static int WithZoneLotBonus(int amount) => amount + amount * ZoneLotBonusPercent / 100;
 

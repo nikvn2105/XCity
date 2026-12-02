@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Xunit;
 
@@ -8,6 +9,118 @@ namespace XCity.Tests
     {
         private static RoadSegment Curve(int x, int z) =>
             new RoadSegment(x + 0.5f, z + 0.5f, x + 10.5f, z + 0.5f, x + 10.5f, z + 10.5f, RoadType.Street);
+
+        [Fact]
+        public void ManualBuildingUsesTheCurveTangentAndKeepsItsAddressAfterReload()
+        {
+            var (x, z) = EconomyTests.FindLand(24, 22);
+            var city = new CitySimulation();
+            var street = RoadSegment.FromBend(new RoadPoint(x + 3.2f, z + 6.3f),
+                new RoadPoint(x + 18.7f, z + 13.1f), RoadType.Street, 2.1f);
+            var point = new RoadPoint(x + 12.1f, z + 9.2f);
+            Assert.Equal(LotIssue.Road, city.QuoteFrontageBuilding(point, CellType.PowerPlant,
+                BuildingModel.DieselPlant, default, out _, out _, out _));
+            Assert.True(city.TryBuildSliderRoad(street));
+            var arc = new RoadArc(street);
+            RoadPoint road = arc.Sample(arc.Length * .6f, out var tangent);
+            point = road - tangent.Right * 1.25f;
+            Assert.Equal(LotIssue.None, city.QuoteFrontageBuilding(point, CellType.PowerPlant,
+                BuildingModel.DieselPlant, default, out var pose, out _, out int cost));
+            Assert.InRange(RoadPoint.Dot(tangent.Right, pose.Facing), .998f, 1.001f);
+            Assert.InRange((road - (pose.Center + pose.Facing * pose.Setback)).Length, 0f, .025f);
+            int index = pose.anchorPlusOne - 1, ax = index / CitySimulation.GridSize, az = index % CitySimulation.GridSize;
+            int money = city.Money;
+            Assert.True(city.TryPlaceFrontageBuilding(point, CellType.PowerPlant, BuildingModel.DieselPlant, default, 0));
+            Assert.Equal(money - cost, city.Money);
+            Assert.Equal(pose, city.GetCell(ax, az).Roadside);
+            Assert.Equal(pose.roadPlusOne - 1, city.BuildingAccessRoad(ax, az));
+            Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out var restored));
+            Assert.Equal(pose, restored.GetCell(ax, az).Roadside);
+            Assert.Equal(pose.roadPlusOne - 1, restored.BuildingAccessRoad(ax, az));
+            Assert.True(city.TryUndoBuild());
+            Assert.Equal(money, city.Money);
+        }
+
+        [Fact]
+        public void TwoValidRoadFacesCanBeSelectedIndependently()
+        {
+            var (x, z) = EconomyTests.FindLand(16, 16);
+            var city = new CitySimulation { Sandbox = true };
+            Assert.True(city.TryBuildRoad(Enumerable.Range(1, 10).Select(i => (x + i, z + 1)), RoadType.Street));
+            Assert.True(city.TryBuildRoad(Enumerable.Range(2, 10).Select(i => (x + 1, z + i)), RoadType.Street));
+            var diagonal = new RoadPoint(1f, 1f).Unit;
+            var curvePoint = new RoadPoint(x + 2f, z + 2f) - diagonal * .5f;
+            Assert.True(city.RoadCurves.TryProjectFrontage(curvePoint - diagonal, 2f, default,
+                out var closest, out var curveFacing, out _));
+            Assert.InRange((closest - curvePoint).Length, 0f, .001f);
+            Assert.InRange(RoadPoint.Dot(curveFacing, diagonal), .999f, 1.001f);
+            var point = new RoadPoint(x + 3.1f, z + 2.9f);
+            Assert.Equal(LotIssue.None, city.QuoteFrontageBuilding(point, CellType.PowerPlant,
+                BuildingModel.DieselPlant, default, out var first, out var second, out _));
+            Assert.True(second.Exists);
+            Assert.InRange(Math.Abs(RoadPoint.Dot(first.Facing, second.Facing)), 0f, .01f);
+            Assert.Equal(LotIssue.None, city.QuoteFrontageBuilding(point, CellType.PowerPlant,
+                BuildingModel.DieselPlant, second.Facing, out var selected, out var alternate, out _));
+            Assert.Equal(second, selected);
+            Assert.Equal(first, alternate);
+        }
+
+        [Fact]
+        public void DisjointFrontageBuildingsCanShareASpatialCellAndUndoSeparately()
+        {
+            var (x, z) = EconomyTests.FindLand(20, 15);
+            var city = new CitySimulation();
+            var road = RoadSegment.FromBend(new RoadPoint(x + 2.15f, z + 5.23f),
+                new RoadPoint(x + 16.8f, z + 5.23f), RoadType.Street, 0f);
+            Assert.True(city.TryBuildSliderRoad(road));
+            const CellType type = CellType.PowerPlant;
+            const BuildingModel model = BuildingModel.DieselPlant;
+            var firstPointer = new RoadPoint(x + 5.10f, z + 6.25f);
+            var secondPointer = new RoadPoint(x + 6.05f, z + 6.25f);
+            Assert.Equal(LotIssue.None, city.QuoteFrontageBuilding(firstPointer, type, model, default, out var a, out _, out _));
+            Assert.True(city.TryPlaceFrontageBuilding(firstPointer, type, model, default, 0));
+            Assert.Equal(LotIssue.None, city.QuoteFrontageBuilding(secondPointer, type, model, default, out var b, out _, out _));
+            Assert.False(a.Overlaps(b));
+            Assert.True(a.OverlapsCell(x + 5, z + 6));
+            Assert.True(b.OverlapsCell(x + 5, z + 6));
+            Assert.True(city.TryPlaceFrontageBuilding(secondPointer, type, model, default, 0));
+            Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out city));
+            int first = a.anchorPlusOne - 1, second = b.anchorPlusOne - 1;
+            Assert.True(city.TrySetCell(first / CitySimulation.GridSize, first % CitySimulation.GridSize, CellType.Empty));
+            Assert.Equal(b, city.GetCell(second / CitySimulation.GridSize, second % CitySimulation.GridSize).Roadside);
+            Assert.True(city.TryUndoBuild());
+            Assert.Equal(a, city.GetCell(first / CitySimulation.GridSize, first % CitySimulation.GridSize).Roadside);
+        }
+
+        [Theory]
+        [InlineData(CellType.Residential)]
+        [InlineData(CellType.Commercial)]
+        [InlineData(CellType.Industrial)]
+        public void FrontageBrushCommitsTheSameRotatedPlotsThatItPreviews(CellType type)
+        {
+            var (x, z) = EconomyTests.FindLand(24, 24);
+            var city = new CitySimulation { Sandbox = true };
+            var street = RoadSegment.FromBend(new RoadPoint(x + 2.2f, z + 4.7f),
+                new RoadPoint(x + 18.8f, z + 9.1f), RoadType.Street, 1.8f);
+            Assert.True(city.TryBuildSliderRoad(street));
+            var plan = new List<ZonedPlot>();
+            var issues = new Dictionary<int, ResidentialBrushIssue>();
+            int cost = city.PlanFrontageZone(x + 3, z + 4, x + 17, z + 14, type, 3, null, plan, issues);
+            Assert.True(cost > 0);
+            Assert.Contains(plan, p => Math.Abs(p.Frontage.Facing.X) > .05f && Math.Abs(p.Frontage.Facing.Z) > .05f);
+            Assert.Equal(plan.Count, plan.Select(p => p.Frontage.anchorPlusOne).Distinct().Count());
+            var preview = plan.Select(p => p.Frontage).ToArray();
+            Assert.True(city.TryPaintFrontageZone(x + 3, z + 4, x + 17, z + 14, type, 3, null, plan, issues));
+            Assert.Equal(preview, plan.Select(p => p.Frontage));
+            Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out var restored));
+            foreach (var plot in plan)
+            {
+                Assert.True(restored.GetCell(plot.X, plot.Z).IsPlannedZone);
+                Assert.Equal(type, restored.GetCell(plot.X, plot.Z).Type);
+                Assert.Equal(plot.Frontage, restored.GetCell(plot.X, plot.Z).Roadside);
+                Assert.Equal(plot.Frontage.roadPlusOne - 1, restored.BuildingAccessRoad(plot.X, plot.Z));
+            }
+        }
 
         [Fact]
         public void Rasterize_IsFourConnectedFromStartToEnd()

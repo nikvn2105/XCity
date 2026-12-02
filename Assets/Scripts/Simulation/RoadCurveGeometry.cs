@@ -45,6 +45,7 @@ namespace XCity
     {
         private readonly RoadSegment _segment;
         private readonly float[] _distances;
+        private readonly RoadPoint[] _samples;
         private readonly RoadPoint _streetAxis;
         internal float Length => _distances[_distances.Length - 1];
         internal bool IsStraightStreet => _streetAxis.LengthSquared != 0f;
@@ -65,11 +66,14 @@ namespace XCity
             }
             int steps = Math.Max(16, (int)Math.Ceiling(8f * ((a - c).Length + (c - b).Length)));
             _distances = new float[steps + 1];
+            _samples = new RoadPoint[steps + 1];
+            _samples[0] = a;
             var previous = a;
             for (int i = 1; i <= steps; i++)
             {
                 RoadPoint point = At(i / (float)steps);
                 _distances[i] = _distances[i - 1] + (point - previous).Length;
+                _samples[i] = point;
                 previous = point;
             }
         }
@@ -104,23 +108,30 @@ namespace XCity
             return At(t);
         }
 
-        internal float ClosestDistance(RoadPoint point)
+        internal float ClosestDistance(RoadPoint point) => ClosestDistance(point, 0f, Length);
+
+        internal float ClosestDistance(RoadPoint point, float from, float to)
         {
-            float best = float.PositiveInfinity, distance = 0f;
-            RoadPoint a = At(0f);
-            for (int i = 1; i < _distances.Length; i++)
+            int first = Array.BinarySearch(_distances, from), last = Array.BinarySearch(_distances, to);
+            first = first < 0 ? ~first - 1 : first;
+            last = last < 0 ? ~last : last;
+            float best = float.PositiveInfinity, distance = from;
+            for (int i = first + 1; i <= last; i++)
             {
-                RoadPoint b = At(i / (float)(_distances.Length - 1));
+                RoadPoint a = _samples[i - 1], b = _samples[i];
                 RoadPoint ab = b - a;
+                float length = _distances[i] - _distances[i - 1];
+                if (length <= 1e-7f) continue;
                 float t = ab.LengthSquared > 0f
-                    ? Math.Max(0f, Math.Min(1f, RoadPoint.Dot(point - a, ab) / ab.LengthSquared)) : 0f;
+                    ? Math.Clamp(RoadPoint.Dot(point - a, ab) / ab.LengthSquared,
+                        Math.Max(0f, (from - _distances[i - 1]) / length),
+                        Math.Min(1f, (to - _distances[i - 1]) / length)) : 0f;
                 float error = (a + ab * t - point).LengthSquared;
                 if (error < best)
                 {
                     best = error;
-                    distance = _distances[i - 1] + t * (_distances[i] - _distances[i - 1]);
+                    distance = _distances[i - 1] + t * length;
                 }
-                a = b;
             }
             return distance;
         }
@@ -463,12 +474,18 @@ namespace XCity
             out RoadPoint forward, out int roadCell) =>
             TryProjectCenter(point, radius, out onRoad, out forward, out roadCell, streetOnly: true);
 
+        internal bool TryProjectFrontage(RoadPoint point, float radius, RoadPoint excludeFacing,
+            out RoadPoint onRoad, out RoadPoint facing, out int roadCell) =>
+            TryProjectCenter(point, radius, out onRoad, out facing, out roadCell,
+                frontage: true, excludeFacing: excludeFacing);
+
         internal bool TryProjectRoadCenter(RoadPoint point, float radius, RoadType buildingType, bool elevated,
             out RoadPoint onRoad, out RoadPoint forward) =>
             TryProjectCenter(point, radius, out onRoad, out forward, out _, buildingType == RoadType.Highway, elevated);
 
         private bool TryProjectCenter(RoadPoint point, float radius, out RoadPoint onRoad,
-            out RoadPoint forward, out int roadCell, bool highway = false, bool elevated = false, bool streetOnly = false)
+            out RoadPoint forward, out int roadCell, bool highway = false, bool elevated = false, bool streetOnly = false,
+            bool frontage = false, RoadPoint excludeFacing = default)
         {
             RoadPoint nearest = default, heading = default;
             int selected = -1;
@@ -494,11 +511,34 @@ namespace XCity
 
                 CityCell cell = _city.GetCell(x, z);
                 if (cell.Type != CellType.Road || cell.RoadType == RoadType.Highway ||
+                    frontage && !HasFrontage(cell) ||
                     streetOnly && cell.RoadType != RoadType.Street || cell.IsBridge ||
                     cell.OverpassAxis != RoadConnections.None || cell.AvenueOverpassStep != 0) continue;
                 int owner = _city.SegmentAt(x, z);
+                if (frontage && (owner == 0 || IsJunction(x, z)) &&
+                    TryFrontageBend(x, z, cell.RoadType, out var bend, out var intersection))
+                {
+                    RoadPoint radial = bend.Center - point;
+                    float a = RoadPoint.Dot(radial, bend.First), b = RoadPoint.Dot(radial, bend.Second);
+                    double angle = a <= 0f && b <= 0f ? (a > b ? Math.PI * .5 : 0d) :
+                        Math.Clamp(Math.Atan2(a, b), 0d, Math.PI * .5);
+                    float sin = (float)Math.Sin(angle), cos = (float)Math.Cos(angle);
+                    Consider(bend.Point(sin, cos, bend.Radius, bend.Radius), bend.Second * sin - bend.First * cos);
+                    Consider(Arm(bend.First, bend.FirstLength), bend.First);
+                    Consider(Arm(bend.Second, bend.SecondLength), bend.Second);
+                    continue;
+
+                    RoadPoint Arm(RoadPoint axis, float length) => intersection + axis *
+                        Math.Clamp(RoadPoint.Dot(point - intersection, axis), bend.Radius, length);
+                }
                 if (owner != 0)
                 {
+                    if (frontage && TryGet(x, z, out var span) && !TryGetWideAvenue(x, z, out _))
+                    {
+                        Consider(span.Arc.Sample(span.Arc.ClosestDistance(point, span.Start, span.End), out var headingAtRoad),
+                            headingAtRoad);
+                        continue;
+                    }
                     if (examined.Slice(0, count).IndexOf(owner) >= 0 || !_arcs.TryGetValue(owner, out RoadArc arc))
                         continue;
                     examined[count++] = owner;
@@ -540,12 +580,73 @@ namespace XCity
                 if (distance >= best || !CitySimulation.IsInBounds(x, z)) return;
                 CityCell cell = _city.GetCell(x, z);
                 if (!highway && (cell.Type != CellType.Road || cell.RoadType == RoadType.Highway ||
-                    streetOnly && cell.RoadType != RoadType.Street)) return;
+                    streetOnly && cell.RoadType != RoadType.Street || frontage && !HasFrontage(cell))) return;
+                if (frontage)
+                {
+                    tangent = tangent.LengthSquared > 0f ? tangent.Right : (projected - point).Unit;
+                    if (RoadPoint.Dot(tangent, projected - point) < 0f) tangent *= -1f;
+                    if (RoadPoint.Dot(tangent, excludeFacing) > .75f) return;
+                }
                 best = distance;
                 nearest = projected;
                 heading = tangent;
                 selected = CitySimulation.CellIndex(x, z);
             }
+        }
+
+        internal static bool HasFrontage(CityCell cell) => cell.Type == CellType.Road &&
+            cell.RoadType != RoadType.Highway && !cell.IsBridge && cell.OverpassAxis == RoadConnections.None &&
+            cell.AvenueOverpassStep == 0;
+
+        private bool TryFrontageBend(int x, int z, RoadType type, out RoadBend bend, out RoadPoint intersection)
+        {
+            bend = default;
+            intersection = new RoadPoint(x + .5f, z + .5f);
+            if (!RoadCatalog.HasRoundedEnds(type) || _city.HasCrosswalk(x, z) ||
+                _city.BusBaySide(x, z) != RoadConnections.None || _city.DiamondAt(x, z) != null || _city.PresetRampAt(x, z) != null)
+                return false;
+            int links = (int)_city.Roads.SurfaceConnections(x, z);
+            int horizontal = links & 3, vertical = (links >> 2) & 3;
+            if (horizontal is not (1 or 2) || vertical is not (1 or 2)) return false;
+            RoadPoint a = Step(horizontal - 1), b = Step(vertical + 1);
+            if (!RoadCatalog.HasRoundedEnds(_city.GetCell(x + (int)a.X, z + (int)a.Z).RoadType) ||
+                !RoadCatalog.HasRoundedEnds(_city.GetCell(x + (int)b.X, z + (int)b.Z).RoadType)) return false;
+            RoadPoint center = intersection;
+            intersection += JunctionApproachShift(x, z, (int)a.X, (int)a.Z) +
+                JunctionApproachShift(x, z, (int)b.X, (int)b.Z);
+            bend = new RoadBend(center, intersection, a, b);
+            return true;
+        }
+
+        internal bool FrontageSurfaceOverlaps(RoadsideStation parcel, int x, int z)
+        {
+            Span<RoadPoint> polygon = stackalloc RoadPoint[4];
+            if (IsJunction(x, z)) return parcel.OverlapsCell(x, z);
+            if (TryGetWideAvenue(x, z, out var wide))
+            {
+                for (int i = wide.First; i <= wide.Last; i++)
+                {
+                    wide.Geometry.Quad(i, -HighwayGeometry.AvenueHalfWidth, HighwayGeometry.AvenueHalfWidth, polygon);
+                    if (parcel.OverlapsPolygon(polygon)) return true;
+                }
+                return false;
+            }
+            if (!TryGet(x, z, out var span)) return parcel.OverlapsCell(x, z);
+            bool joinStart = Join(span.Previous, span.HasPrevious), joinEnd = Join(span.Next, span.HasNext);
+            float side = RoadCatalog.IsPaired(_city.GetCell(x, z).RoadType) ? .49f : .445f;
+            int steps = span.RibbonSteps(joinStart || joinEnd);
+            polygon[0] = span.Sample(0f, -side, joinStart, joinEnd, -.5f, -.5f);
+            polygon[3] = span.Sample(0f, side, joinStart, joinEnd, .5f, .5f);
+            for (int i = 1; i <= steps; i++)
+            {
+                float t = i / (float)steps;
+                polygon[1] = span.Sample(t, -side, joinStart, joinEnd, -.5f, -.5f);
+                polygon[2] = span.Sample(t, side, joinStart, joinEnd, .5f, .5f);
+                if (parcel.OverlapsPolygon(polygon)) return true;
+                polygon[0] = polygon[1];
+                polygon[3] = polygon[2];
+            }
+            return false;
         }
 
         internal static RoadPoint Step(int dir) => dir switch

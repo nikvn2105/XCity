@@ -649,6 +649,7 @@ namespace XCity
 
             if (first.phase == TouchPhase.Began)
             {
+                _activeFingerId = first.fingerId;
                 BeginGesture(first.position);
                 _activeFingerId = _isDragging ? first.fingerId : -1;
             }
@@ -673,9 +674,15 @@ namespace XCity
             if (!_buildViewOnly && _pendingBuild != PendingBuild.None)
             {
                 int facing = _pendingBuild == PendingBuild.Building ? _placementTurns : -1;
+                RoadPoint approach = _pendingBuild == PendingBuild.RoadsideStation ? _frontagePreference : default;
+                RoadsideStation snap = _pendingBuild == PendingBuild.RoadsideStation ? _trackedFrontage : default;
+                int finger = _activeFingerId;
                 if (_pendingBuild == PendingBuild.Bridge && _bridgeStart == _bridgeEnd) bridgeAnchor = _bridgeStart;
                 CancelGesture();
                 _placementTurns = facing;
+                _frontagePreference = approach;
+                _trackedFrontage = snap;
+                _activeFingerId = finger;
             }
             if (!_buildViewOnly && _terrainPending) EndTerrainSelection(); // a new drag starts a new selection
             StopCameraInertia(); // a new touch catches the gliding camera
@@ -707,6 +714,7 @@ namespace XCity
             else if (UsingPresetRamp) PreviewPresetRamp(position);
             else if (_activeTool == BuildTool.Diamond) PreviewDiamond(position);
             else if (UsingRoadsideStation) PreviewRoadsideStation(position);
+            else if (UsingSpecialBuildingPlacement) PreviewSpecialBuilding(position);
             else if (_activeTool == BuildTool.Road) UpdateRoadPlacement(position);
             else if (UsingRailCurve) UpdateRailCurvePreview(position);
             else if ((_activeTool == BuildTool.Bridge || BuildingOverpass) && TryGetCell(position, out var bank))
@@ -753,6 +761,7 @@ namespace XCity
             else if (UsingPresetRamp) PreviewPresetRamp(position);
             else if (_activeTool == BuildTool.Diamond) PreviewDiamond(position);
             else if (UsingRoadsideStation) PreviewRoadsideStation(position);
+            else if (UsingSpecialBuildingPlacement) PreviewSpecialBuilding(position);
             else if (_activeTool == BuildTool.Road) UpdateRoadPlacement(position, tracking: true);
             else if (UsingRailCurve) UpdateRailCurvePreview(position);
             else if (UsingFreeRamp || IsFerryRouteTool || IsRailRouteTool || _activeTool is BuildTool.Pan or BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.TrafficLight or BuildTool.RoadEdit)
@@ -804,8 +813,16 @@ namespace XCity
                 else FinishRoadPlacement(position);
                 return;
             }
-            if (UsingRoadsideStation && !IsPointerOverUI(position) && PreviewRoadsideStation(position, stage: true))
+            if (UsingRoadsideStation)
+            {
+                if (IsPointerOverUI(position) || !PreviewRoadsideStation(position, stage: true)) CancelGesture();
                 return;
+            }
+            if (UsingSpecialBuildingPlacement)
+            {
+                if (IsPointerOverUI(position) || !PreviewSpecialBuilding(position, stage: true)) CancelGesture();
+                return;
+            }
             if (UsingFreeRamp)
             {
                 FinishFreeRampTap(position);
@@ -908,6 +925,18 @@ namespace XCity
             if (_isDragging && _activeTool != BuildTool.Pan &&
                 !IsPointerOverUI(position) && TryGetCell(position, out var cell))
             {
+                if (_activeTool == BuildTool.Bulldoze && !IsPanMovement(position) &&
+                    TryInspectCell(position, out var building) && _city.GetCell(building.x, building.y).Roadside.Exists)
+                {
+                    if (_city.TrySetCell(building.x, building.y, CellType.Empty))
+                    {
+                        _cityDirty = true;
+                        _audio?.PlayBulldoze();
+                    }
+                    CancelGesture();
+                    RefreshHUD();
+                    return;
+                }
                 if (_activeTool == BuildTool.Bulldoze && _city.PresetRampAt(cell.x, cell.y) != null)
                 {
                     if (_city.TryRemovePresetRamp(cell.x, cell.y))
@@ -1096,16 +1125,20 @@ namespace XCity
                         baseY = Mathf.Max(baseY, CitySimulation.SchoolWingLot(building).SurfaceTop() + CityChunkRenderer.BuildingBase);
                     var center = new Vector3((x + 0.5f) * CellSize, baseY + height * 0.5f, (z + 0.5f) * CellSize);
                     float span = building.HasBuildingLot || building.HasSchoolWing ? CellSize : width;
+                    Ray pickRay = ray;
+                    float depth = span;
                     if (building.Roadside.Exists)
                     {
-                        if (x != anchor / GridSize || z != anchor % GridSize) continue;
                         var pose = building.Roadside;
                         center = new Vector3(pose.x * CellSize, baseY + height * .5f, pose.z * CellSize);
-                        RoadPoint front = pose.Facing;
-                        span = RoadsideStation.HalfWidth * 2f * CellSize * (Mathf.Abs(front.X) + Mathf.Abs(front.Z));
+                        var inverse = Quaternion.Euler(0f, -pose.angle * Mathf.Rad2Deg, 0f);
+                        pickRay = new Ray(inverse * (ray.origin - center), inverse * ray.direction);
+                        center = Vector3.zero;
+                        span = pose.Span * CellSize;
+                        depth = pose.Length * CellSize;
                     }
-                    var bounds = new Bounds(center, new Vector3(span, height, span));
-                    if (!bounds.IntersectRay(ray, out float distance) || distance >= closest) continue;
+                    var bounds = new Bounds(center, new Vector3(span, height, depth));
+                    if (!bounds.IntersectRay(pickRay, out float distance) || distance >= closest) continue;
                     closest = distance;
                     point = new Vector2Int(anchor / GridSize, anchor % GridSize);
                 }
@@ -1918,8 +1951,9 @@ namespace XCity
             if (_freeRampMesh != null) Destroy(_freeRampMesh);
             if (_freeRampMaterial != null) Destroy(_freeRampMaterial);
             if (_constructionGhostMaterial != null) Destroy(_constructionGhostMaterial);
+            if (_buildingGhostMaterial != null) Destroy(_buildingGhostMaterial);
+            if (_buildingGhostDepth != null) Destroy(_buildingGhostDepth);
             if (_constructionGhostMesh != null) Destroy(_constructionGhostMesh);
-            if (_unusedZonePreviewMat != null) Destroy(_unusedZonePreviewMat);
             if (_busArrowMesh != null) Destroy(_busArrowMesh);
             if (_farmDeliveryArrowMesh != null) Destroy(_farmDeliveryArrowMesh);
             if (_roadEditHighlight != null) Destroy(_roadEditHighlight);

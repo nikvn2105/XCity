@@ -12,6 +12,7 @@ namespace XCity
         {
             Application.runInBackground = true;
             _simSpeed = 0f;
+            _city.Sandbox = true;
             yield return null;
             try
             {
@@ -63,9 +64,22 @@ namespace XCity
                 SelectTool(BuildTool.CivicService);
                 _activeBuildingModel = BuildingModel.FireStationSmall;
                 RoadPoint frontage = arc.Sample(arc.Length * .30f, out tangent);
-                Tap(frontage + tangent.Right * 1.4f);
+                var startBuilding = ScreenPoint(frontage + tangent.Right * 1.4f);
+                BeginGesture(startBuilding);
+                Vector3 initial = _constructionGhostMesh.bounds.center;
+                frontage = arc.Sample(arc.Length * .36f, out tangent);
+                var movedBuilding = ScreenPoint(frontage + tangent.Right * 1.4f);
+                ContinueGesture(movedBuilding);
+                CheckReview(_trackedFrontage.Exists && (_constructionGhostMesh.bounds.center - initial).sqrMagnitude > 1f,
+                    "the 3D building ghost did not follow the one-finger drag");
+                EndGesture(movedBuilding);
                 CheckReview(_pendingBuild == PendingBuild.RoadsideStation && _confirmBuild.interactable &&
                     _constructionGhostRenderer.enabled, "roadside station was not staged");
+                var materials = _constructionGhostRenderer.sharedMaterials;
+                var material = materials[1];
+                CheckReview(materials[0].GetFloat("_OverlayColorMask") == 0f && material.shader == _buildingMaterial.shader &&
+                    material.GetFloat("_XCityOpacity") == .84f &&
+                    material.GetFloat("_XCityInvalidPlacement") == 0f, "valid preview does not use the finished building shader");
 
                 Vector2 ScreenPoint(RoadPoint point)
                 {
@@ -89,7 +103,11 @@ namespace XCity
                 yield break;
             }
 
-            _camDistance = 105f;
+            Vector3 streetCamera = _camTarget;
+            RoadsideStation pose = _quotedStation;
+            _camTarget = new Vector3(pose.x * CellSize, pose.Lot().SurfaceTop(), pose.z * CellSize);
+            _camDistance = 32f;
+            _camPitch = 47f;
             UpdateCameraTransform();
             RefreshSceneDetail(int.MaxValue);
             _cityRenderer.RebuildDirtyChunks(int.MaxValue);
@@ -97,16 +115,59 @@ namespace XCity
             for (int i = 0; i < 8; i++) yield return null;
             yield return new WaitForEndOfFrame();
             WriteUiKitPreviewFrame("free-street-station-preview.png");
-            RoadsideStation pose = _quotedStation;
             _confirmBuild.onClick.Invoke();
-            var lot = pose.Lot();
-            CheckReview(_city.GetCell(lot.MinX, lot.MaxZ).Roadside.Equals(pose), "confirmed station moved");
+            int anchor = pose.anchorPlusOne - 1;
+            CheckReview(_city.GetCell(anchor / GridSize, anchor % GridSize).Roadside.Equals(pose), "confirmed station moved");
             RefreshSceneDetail(int.MaxValue);
             _cityRenderer.RebuildDirtyChunks(int.MaxValue);
             _buildingRenderer.RebuildDirtyChunks(int.MaxValue);
             yield return null;
             yield return new WaitForEndOfFrame();
             WriteUiKitPreviewFrame("free-street-station-built.png");
+
+            _roadsidePointer = pose.Center - pose.Facing * 4.25f;
+            _camTarget = new Vector3(_roadsidePointer.X * CellSize,
+                WorldTerrain.SurfaceY(_roadsidePointer.X * CellSize, _roadsidePointer.Z * CellSize, CellSize),
+                _roadsidePointer.Z * CellSize);
+            UpdateCameraTransform();
+            StageBuild(PendingBuild.RoadsideStation);
+            CheckReview(!_confirmBuild.interactable && _constructionGhostRenderer.enabled &&
+                _constructionGhostRenderer.sharedMaterials[1].GetFloat("_XCityInvalidPlacement") == 1f,
+                "invalid placement did not tint the model red");
+            RefreshSceneDetail(int.MaxValue);
+            _cityRenderer.RebuildDirtyChunks(int.MaxValue);
+            yield return new WaitForEndOfFrame();
+            WriteUiKitPreviewFrame("frontage-building-invalid.png");
+            CancelBuildReview();
+
+            _activeBuildingModel = BuildingModel.Default;
+            SelectTool(BuildTool.Residential);
+            _camTarget = streetCamera;
+            _camPitch = 62f;
+            _camDistance = 91f;
+            UpdateCameraTransform();
+            RefreshSceneDetail(int.MaxValue);
+            _cityRenderer.RebuildDirtyChunks(int.MaxValue);
+            _buildingRenderer.RebuildDirtyChunks(int.MaxValue);
+            for (int i = 0; i < 32; i++) _overlays.UpdateZoneBuild();
+            yield return null;
+            yield return new WaitForEndOfFrame();
+            WriteUiKitPreviewFrame("frontage-zoning-available.png");
+            RoadPoint firstPlot = pose.Center - pose.Facing.Right * 3f - pose.Facing * 2f;
+            RoadPoint lastPlot = pose.Center + pose.Facing.Right * 4f;
+            SampleDeepZone(new Vector2Int((int)firstPlot.X, (int)firstPlot.Z));
+            SampleDeepZone(new Vector2Int((int)lastPlot.X, (int)lastPlot.Z));
+            StageBuild(PendingBuild.Stroke);
+            CheckReview(_confirmBuild.interactable && _zoneBrushPlan.Count > 0 && _constructionGhostRenderer.enabled,
+                "zone brush did not stage road-aligned parcels");
+            yield return new WaitForEndOfFrame();
+            WriteUiKitPreviewFrame("frontage-zoning-paint.png");
+            var placed = _zoneBrushPlan[0];
+            _confirmBuild.onClick.Invoke();
+            CheckReview(_city.GetCell(placed.X, placed.Z).IsPlannedZone &&
+                _city.GetCell(placed.X, placed.Z).Roadside.Equals(placed.Frontage),
+                "zoning changed the parcel shown in the brush preview");
+            Debug.Log("XCITY_FRONTAGE_BUILD brush=pass drag=pass keepPose=pass material=pass");
             Debug.Log("XCITY_FREE_STREET offGrid=pass junction=pass roadside=pass liveSnap=pass");
             Application.Quit();
         }
@@ -174,16 +235,22 @@ namespace XCity
                 CheckReview(_city.TryUndoBuild() && _city.Money == money, "road did not undo in one step");
 
                 ClearRoadAnchor();
+                for (int i = 0; i <= 6; i++)
+                    CheckReview(_city.TrySetCell(site.x + i, site.y, CellType.Road), "could not place the south street");
+                for (int i = 1; i <= 4; i++)
+                    CheckReview(_city.TrySetCell(site.x + 4, site.y + i, CellType.Road), "could not place the east street");
+                money = _city.Money;
                 SelectTool(BuildTool.PowerPlant);
                 _activeBuildingModel = BuildingModel.DieselPlant;
-                Vector2 spot = ReviewScreen(site + 2 * Vector2Int.right);
+                Vector2 spot = ReviewScreen(site + new Vector2Int(2, 1));
                 BeginGesture(spot);
                 EndGesture(spot);
-                CheckReview(_pendingBuild == PendingBuild.Building && _confirmBuild.interactable &&
+                CheckReview(_pendingBuild == PendingBuild.RoadsideStation && _confirmBuild.interactable &&
                     _constructionGhostRenderer.enabled && _city.Money == money, "building not staged");
-                int previous = _quotedTurns;
+                var alternate = _alternateFrontage;
+                CheckReview(alternate.Exists && _adjustBuild.gameObject.activeSelf, "second street frontage not offered");
                 _adjustBuild.onClick.Invoke();
-                CheckReview(_quotedTurns == ((previous + 1) & 3) && _city.Money == money, "rotation did not update the quote");
+                CheckReview(_quotedStation.Equals(alternate) && _city.Money == money, "rotation did not select the alternate road");
                 _camTarget = new Vector3((site.x + 2.5f) * CellSize, WorldTerrain.SurfaceY(site.x, site.y),
                     (site.y + .5f) * CellSize);
                 _camPitch = 52f;
@@ -202,10 +269,11 @@ namespace XCity
             try
             {
                 WriteUiKitPreviewFrame("confirm-building.png");
-                int turns = _quotedTurns;
+                var pose = _quotedStation;
                 _confirmBuild.onClick.Invoke();
-                var cell = _city.GetCell(site.x + 2, site.y);
-                CheckReview(cell.Model == BuildingModel.DieselPlant && cell.LotTurns == turns && _city.Money < money,
+                int anchor = pose.anchorPlusOne - 1;
+                var cell = _city.GetCell(anchor / GridSize, anchor % GridSize);
+                CheckReview(cell.Model == BuildingModel.DieselPlant && cell.Roadside.Equals(pose) && _city.Money < money,
                     "confirmed building did not match its preview");
                 CheckReview(_city.TryUndoBuild() && _city.Money == money, "building did not undo in one step");
                 Debug.Log($"XCITY_BUILD_REVIEW {Screen.width}x{Screen.height} cancel=ok confirm=ok undo=ok swipe=preview rotation=ok");

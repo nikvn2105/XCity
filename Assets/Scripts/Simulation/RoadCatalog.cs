@@ -15,6 +15,7 @@ namespace XCity
         internal const int PedestrianHappinessBonus = 5, PedestrianLandBonus = 8;
 
         internal static bool IsPaired(RoadType type) => type is RoadType.Avenue or RoadType.Pedestrian or RoadType.Highway;
+        internal static bool HasRoundedEnds(RoadType type) => type is RoadType.Street or RoadType.Boulevard or RoadType.OneWay;
 
         public static int Cost(RoadType type) => type switch
         {

@@ -73,6 +73,7 @@ namespace XCity
         {
             int anchor = BuildingAnchorIndex(x, z);
             CityCell cell = _cells[anchor / GridSize, anchor % GridSize];
+            if (cell.Roadside.Exists) return cell.Roadside.Lot();
             var size = cell.HasBuildingLot ? new BuildingFootprint(cell.LotWidth, cell.LotDepth) : new BuildingFootprint(1, 1);
             return new BuildingLot(anchor / GridSize, anchor % GridSize, size, cell.LotTurns);
         }
@@ -225,8 +226,8 @@ namespace XCity
                 int index = cell.Roadside.roadPlusOne - 1;
                 int roadX = index / GridSize, roadZ = index % GridSize;
                 CityCell roadCell = _cells[roadX, roadZ];
-                return roadCell.Type == CellType.Road && roadCell.RoadType == RoadType.Street &&
-                    SegmentAt(roadX, roadZ) != 0 &&
+                return RoadCurveGeometry.HasFrontage(roadCell) &&
+                    (cell.Roadside.HasFrontage || roadCell.RoadType == RoadType.Street && SegmentAt(roadX, roadZ) != 0) &&
                     (network == 0 || _roadComponent[index] == network) ? index : -1;
             }
             if (!cell.HasBuildingLot) return FirstAccessRoad(x, z, Roads.GetFrontageAccess(x, z));
@@ -277,6 +278,7 @@ namespace XCity
             List<(int X, int Z, CityCell Cell)> changed, bool notify = false)
         {
             int anchorIndex = CellIndex(anchorX, anchorZ);
+            var oldPose = _cells[anchorX, anchorZ].Roadside;
             bool clearing = anchor.Type == CellType.Empty ||
                 (IsZoneBuildingType(anchor.Type) && !anchor.HasBuildingLot && anchor.Level == 0);
             var part = new CityCell { Type = CellType.BuildingPart, LotAnchor = anchorIndex };
@@ -284,7 +286,19 @@ namespace XCity
             for (int z = lot.MinZ; z <= lot.MaxZ; z++)
             {
                 CityCell previous = _cells[x, z];
+                if (x != anchorX || z != anchorZ)
+                {
+                    if (oldPose.HasFrontage && clearing &&
+                        (!previous.IsBuildingPart || previous.LotAnchor != anchorIndex)) continue;
+                    if (anchor.Roadside.HasFrontage &&
+                        (!anchor.Roadside.OverlapsCell(x, z) || previous.Type != CellType.Empty)) continue;
+                }
                 CityCell next = clearing || (x == anchorX && z == anchorZ) ? anchor : part;
+                if (oldPose.HasFrontage && clearing)
+                {
+                    int other = OtherFrontageClaim(x, z, anchorIndex);
+                    if (other >= 0) next = new CityCell { Type = CellType.BuildingPart, LotAnchor = other };
+                }
                 changed?.Add((x, z, previous));
                 _cells[x, z] = next;
                 TrackCell(x, z, next.Type, previous);
@@ -298,17 +312,37 @@ namespace XCity
 
         private bool RestoreBuildingLot(int x, int z, CityCell cell)
         {
-            var lot = new BuildingLot(x, z, new BuildingFootprint(cell.LotWidth, cell.LotDepth), cell.LotTurns);
-            LotIssue issue = CheckLotGround(lot, true);
+            var lot = cell.Roadside.Exists ? cell.Roadside.Lot() :
+                new BuildingLot(x, z, new BuildingFootprint(cell.LotWidth, cell.LotDepth), cell.LotTurns);
+            LotIssue issue = CheckLotGround(lot, !cell.Roadside.HasFrontage);
             if (issue is LotIssue.Occupied or LotIssue.OutsideMap) return false;
             if (issue != LotIssue.None)
             {
                 DroppedCellsOnLoad += lot.Width * lot.Depth;
                 return true;
             }
-            SetBuildingLot(x, z, cell, lot, null);
+            if (cell.Roadside.HasFrontage)
+            {
+                // Load each actual anchor first, then assign the spatial claims together.
+                _cells[x, z] = cell;
+                TrackCell(x, z, cell.Type);
+            }
+            else SetBuildingLot(x, z, cell, lot, null);
             if (cell.Type == CellType.Residential) Population += BuildingCatalog.Residents(cell);
             return true;
+        }
+
+        private int OtherFrontageClaim(int x, int z, int excluded)
+        {
+            const int reach = MaxZoneBrushDepth + 2;
+            for (int tx = Math.Max(0, x - reach); tx <= Math.Min(GridSize - 1, x + reach); tx++)
+            for (int tz = Math.Max(0, z - reach); tz <= Math.Min(GridSize - 1, z + reach); tz++)
+            {
+                var pose = _cells[tx, tz].Roadside;
+                if (pose.HasFrontage && pose.anchorPlusOne - 1 != excluded && pose.OverlapsCell(x, z))
+                    return pose.anchorPlusOne - 1;
+            }
+            return -1;
         }
     }
 }

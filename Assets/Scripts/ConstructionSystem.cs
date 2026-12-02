@@ -285,6 +285,7 @@ namespace XCity
         private void BuildSiteMesh(Site s)
         {
             ConstructionEnvelope env = s.Envelope;
+            int firstVertex = _builder.VertexCount;
             _builder.SetFrame(env.Origin, env.QuarterTurns);
 
             const float baseY = 0.04f;
@@ -447,6 +448,8 @@ namespace XCity
             AddAnimatedWorker(new Vector3(cx0 + Mathf.Min(0.55f, bodyW * 0.25f), baseY, workerGroundZ), 25f, 0);
             float elevatedY = curH >= floorStep ? baseY + floorStep : baseY;
             AddAnimatedWorker(new Vector3(cx0 - Mathf.Min(0.45f, bodyW * 0.22f), elevatedY, cz0 + Mathf.Min(0.70f, bodyD * 0.28f)), -40f, 1);
+            if (s.TargetCell.Roadside.Exists)
+                _builder.RotateHorizontal(firstVertex, env.Origin, s.TargetCell.Roadside.Facing);
         }
 
         private void AddAnimatedWorker(Vector3 pos, float facingYaw, int workerIndex)
