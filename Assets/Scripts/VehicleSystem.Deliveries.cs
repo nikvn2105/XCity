@@ -18,6 +18,7 @@ namespace XCity
             internal float UnloadTime;
             internal bool AtTerminal;
             internal TruckYardUnloader.Job Unloading;
+            internal RailYardSlot PortDropSlot;
         }
 
         private const float FreightDwell = 5f;
@@ -171,7 +172,8 @@ namespace XCity
         {
             int port = truck.Order.Destination;
             int road = CitySimulation.CellIndex(truck.Vehicle.Cell.x, truck.Vehicle.Cell.y);
-            if (!_city.FreightEndpointExists(truck.Order, origin: false))
+            if (_city.FreightAccessRoad(truck.Order, origin: false) != road ||
+                truck.Unloading != null && !PortStillOwnsDrop(truck))
             {
                 if (truck.Unloading != null) FinishPortTruckUnloading(truck, applied: false);
                 return true;
@@ -182,8 +184,8 @@ namespace XCity
             if (truck.Unloading == null)
             {
                 if (_roadYardUnloader.Busy(port)) return false;
-                if (!_city.TryPortTruckDrop(port, road, out var slot)) return true;
-                Vector3 drop = TruckYardUnloader.YardPosition(slot, _cellSize, port: true);
+                if (!_city.TryPortTruckDrop(port, road, out truck.PortDropSlot)) return true;
+                Vector3 drop = TruckYardUnloader.YardPosition(truck.PortDropSlot, _cellSize, port: true);
                 truck.Unloading = _roadYardUnloader.Start(port, truck.Body, drop);
                 _city.ShowPortTruckUnloading(port, true);
             }
@@ -194,6 +196,13 @@ namespace XCity
             if (job.Transfer.Stage != RailForkliftStage.Place) return false;
             FinishPortTruckUnloading(truck, applied: true);
             return true;
+        }
+
+        private bool PortStillOwnsDrop(FreightTruck truck)
+        {
+            var cell = ToFreightCell(truck.PortDropSlot.Cell);
+            CityCell tile = _city.GetCell(cell.x, cell.y);
+            return tile.Type == CellType.PortYard && tile.PortOwner == truck.Order.Destination + 1;
         }
 
         private void FinishPortTruckUnloading(FreightTruck truck, bool applied)
@@ -449,6 +458,7 @@ namespace XCity
                 bool visible = vehicle.Id != _driverViewVehicleId &&
                     (_streetEffectsVisible && _view.Contains(vehicle.Cell.x, vehicle.Cell.y) || IsFollowed(vehicle));
                 if (truck.Body.gameObject.activeSelf != visible) truck.Body.gameObject.SetActive(visible);
+                if (truck.Unloading != null) TruckYardUnloader.SetVisible(truck.Unloading, visible);
             }
         }
 

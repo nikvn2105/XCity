@@ -107,8 +107,14 @@ namespace XCity
                 job.Transfer.Stage == RailForkliftStage.Carry && t < .28f
                 ? job.TrailerHeading : Vector3.Cross(face, Vector3.up);
             job.Cargo.SetPositionAndRotation(load, Quaternion.LookRotation(cargoHeading));
-            job.Body.gameObject.SetActive(visible);
-            job.Cargo.gameObject.SetActive(visible && job.Transfer.Holder == RailContainerHolder.Forklift);
+            SetVisible(job, visible);
+        }
+
+        internal static void SetVisible(Job job, bool visible)
+        {
+            if (job.Body.gameObject.activeSelf != visible) job.Body.gameObject.SetActive(visible);
+            bool carry = visible && job.Transfer.Holder == RailContainerHolder.Forklift;
+            if (job.Cargo.gameObject.activeSelf != carry) job.Cargo.gameObject.SetActive(carry);
         }
 
         private static Vector3 HorizontalDirection(Vector3 from, Vector3 to, Vector3 fallback)
