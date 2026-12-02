@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
-      BASELINE_COMMIT: 6326532ae9d985403a21ffb592dda00a6d89e2a7
+      BASELINE_COMMIT: a930ba7ef6c947da546324c69e7a4959ac7f42f3
       UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
       UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
       UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
@@ -47,9 +47,8 @@ jobs:
           for file in XCityBootstrap.MainMenu.cs XCityBootstrap.Preview.cs XCityBootstrap.TerrainEvidence.cs XCityBootstrap.TerrainEvidence.cs.meta; do
             cp "Assets/Scripts/$file" "terrain-before/Assets/Scripts/$file"
           done
-          for project in . terrain-before; do
-            printf '%s\n' '-define:XCITY_CAPTURE_PREVIEW' > "$project/Assets/csc.rsp"
-          done
+          printf '%s\n' '-define:XCITY_CAPTURE_PREVIEW' > Assets/csc.rsp
+          printf '%s\n' '-define:XCITY_CAPTURE_PREVIEW,XCITY_LEGACY_COAST_EVIDENCE' > terrain-before/Assets/csc.rsp
 
       - name: Install the software renderer and video encoder
         run: |
@@ -145,6 +144,7 @@ jobs:
               exit 1
             }
           grep -q 'XCITY_COAST_PROFILES beach=pass cargoPort=pass superShip=pass' terrain-evidence/coast-profiles/player.log
+          grep -Eq 'XCITY_BEACH_WIDTH tiles=(1[0-9]|[2-9][0-9])' terrain-evidence/coast-profiles/player.log
           for scene in sand-beach deep-cargo-port; do
             for zoom in near wide; do
               test -s "terrain-evidence/coast-profiles/$scene-$zoom.png"

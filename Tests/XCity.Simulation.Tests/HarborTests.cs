@@ -17,6 +17,73 @@ namespace XCity.Tests
         [InlineData(MapStyle.RiverDelta, 42)]
         [InlineData(MapStyle.CoastalBay, -715)]
         [InlineData(MapStyle.HighlandValley, 294)]
+        public void SeededBeachesHaveAtLeastTenSolidTilesInlandAndRoomAlongTheCoast(MapStyle style, int seed)
+        {
+            var map = new MapSpec(style, seed, wideBeaches: true);
+            WorldTerrain.Use(map);
+            var city = new CitySimulation { Sandbox = true };
+            var port = PlacePort(city, BuildingModel.CargoPort, mustFitSuper: true,
+                acceptRoad: (x, z, _, _) => WorldTerrain.SurfaceY(x, z) >= WorldTerrain.TerraceStep);
+            Assert.Equal(0, WorldTerrain.SandCoverage(port.X, port.Z));
+
+            const int size = CitySimulation.GridSize;
+            var rows = new HashSet<(int X, int Z, int Facing)>();
+            int deepRows = 0;
+            for (int x = 1; x < size - 1; x++)
+            for (int z = 1; z < size - 1; z++)
+            {
+                if (!WorldTerrain.IsLand(x, z) || WorldTerrain.SandCoverage(x, z) != 255) continue;
+                for (int facing = 0; facing < 4; facing++)
+                {
+                    var (dx, dz) = CitySimulation.PortFacing(facing);
+                    if (WorldTerrain.WaterKind(x + dx, z + dz) != WaterKind.Sea) continue;
+                    if (!Enumerable.Range(0, 10).All(i => WorldTerrain.IsLand(x - dx * i, z - dz * i) &&
+                        WorldTerrain.SandCoverage(x - dx * i, z - dz * i) == 255)) continue;
+                    rows.Add((x, z, facing));
+                    if (WorldTerrain.SandCoverage(x - dx * 10, z - dz * 10) == 255) deepRows++;
+                }
+            }
+            Assert.True(rows.Count >= 20);
+            Assert.True(rows.Any(row => ConnectedShoreRows(row) >= 20), "needs at least 20 connected wide rows");
+            Assert.True(deepRows > 0, "some rows should extend beyond the minimum inland width");
+
+            var save = city.CreateSnapshot();
+            Assert.True(save.wideBeaches);
+            var sample = rows.First();
+            WorldTerrain.Use(new MapSpec(style, seed, coastalProfiles: true));
+            Assert.Equal(0, WorldTerrain.SandCoverage(sample.X, sample.Z));
+            Assert.True(CitySimulation.TryRestore(save, out var restored));
+            Assert.Equal(map, restored.Map);
+            Assert.Equal(255, WorldTerrain.SandCoverage(sample.X, sample.Z));
+            Assert.True(restored.PortAcceptsSuperShip(CitySimulation.CellIndex(port.X, port.Z)));
+
+            int ConnectedShoreRows((int X, int Z, int Facing) start)
+            {
+                var (dx, dz) = CitySimulation.PortFacing(start.Facing);
+                var frontier = new HashSet<(int X, int Z)> { (start.X, start.Z) };
+                int length = 1;
+                for (; frontier.Count != 0 && length < 20; length++)
+                {
+                    var next = new HashSet<(int X, int Z)>();
+                    foreach (var (x, z) in frontier)
+                    for (int offset = -2; offset <= 2; offset++)
+                    {
+                        var row = (X: x + dz + dx * offset, Z: z - dx + dz * offset);
+                        if (rows.Contains((row.X, row.Z, start.Facing))) next.Add(row);
+                    }
+                    if (next.Count == 0) break;
+                    frontier = next;
+                }
+                return length;
+            }
+        }
+
+        [Theory]
+        [InlineData(MapStyle.Continent, 9)]
+        [InlineData(MapStyle.Islands, 17)]
+        [InlineData(MapStyle.RiverDelta, 42)]
+        [InlineData(MapStyle.CoastalBay, -715)]
+        [InlineData(MapStyle.HighlandValley, 294)]
         public void GeneratedCoastHasGentleBeachesAndAnElevatedCargoPort(MapStyle style, int seed)
         {
             var map = new MapSpec(style, seed, coastalProfiles: true);

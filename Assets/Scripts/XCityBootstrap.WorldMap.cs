@@ -100,8 +100,10 @@ namespace XCity
                     {
                         int x = px * GridSize / MapResolution;
                         float level = WorldTerrain.LandHeight(x, z);
-                        _worldMapTerrain[py * MapResolution + px] = level < 0f ? water : level < 0.075f
-                            ? sand : Color32.Lerp(grass, trees, WorldTerrain.Vegetation(x, z));
+                        float beach = WorldTerrain.Current.WideBeaches ? WorldTerrain.SandCoverage(x, z) / 255f :
+                            level < 0.075f ? 1f : 0f;
+                        var ground = Color32.Lerp(grass, trees, WorldTerrain.Vegetation(x, z));
+                        _worldMapTerrain[py * MapResolution + px] = level < 0f ? water : Color32.Lerp(ground, sand, beach);
                     }
                 }
                 if (WorldTerrain.Current.Style != MapStyle.Classic)

@@ -59,7 +59,8 @@ namespace XCity
             for (int i = 0; i < pixels.Length; i++)
             {
                 _wetland[i] = Encode(distanceToWater[i]);
-                pixels[i] = new Color32(_wetland[i], Encode(distanceToSea[i]), 0, 255);
+                byte sand = WorldTerrain.SandCoverage(i % size, i / size);
+                pixels[i] = new Color32(_wetland[i], Encode(distanceToSea[i]), sand, 255);
             }
             var texture = new Texture2D(size, size, TextureFormat.RGBA32, mipChain: false, linear: true)
             {
@@ -72,7 +73,7 @@ namespace XCity
             int seed = WorldTerrain.Current.Seed;
             Shader.SetGlobalTexture("_XCityTerrainField", texture);
             Shader.SetGlobalVector("_XCityTerrainParams",
-                new Vector4(1f / (size * _cellSize), seed & 255, (seed >> 8) & 255, 0f));
+                new Vector4(1f / (size * _cellSize), seed & 255, (seed >> 8) & 255, WorldTerrain.Current.WideBeaches ? 1f : 0f));
             return texture;
 
             static byte Encode(float distance) =>
@@ -93,7 +94,8 @@ namespace XCity
 
         private void AddNaturalScenery(int x, int z, TerrainPatch surface, bool full)
         {
-            if (_city.TryGetBridgeProfile(x, z, out _) || _city.ThroughStationTrack(x, z) != RoadConnections.None)
+            if (WorldTerrain.SandCoverage(x, z) >= 192 || _city.TryGetBridgeProfile(x, z, out _) ||
+                _city.ThroughStationTrack(x, z) != RoadConnections.None)
                 return;
 
             // Keep frontages clear, including roads and buildings reached diagonally by a crown.

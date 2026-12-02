@@ -101,7 +101,7 @@ Shader "XCity/VertexColor"
             float warp = ValueNoise2D(diagonal * 0.022 + 41.7) - 0.5;
             float broad = ValueNoise2D(diagonal * 0.029 + float2(warp, -warp) * 1.7);
             float local = ValueNoise2D(diagonal * 0.095 + float2(-warp, warp) * 2.6 + 17.2);
-            float2 coast = tex2D(_XCityTerrainField, pos.xz * _XCityTerrainParams.x).rg;
+            float3 coast = tex2D(_XCityTerrainField, pos.xz * _XCityTerrainParams.x).rgb;
             float wet = coast.x;
             float slope = 1.0 - saturate(normalize(surface.worldNormal).y);
             float altitude = saturate(pos.y / 6.0);
@@ -118,11 +118,14 @@ Shader "XCity/VertexColor"
             float beach = smoothstep(0.66, 0.91, wet + (broad - 0.5) * 0.13)
                 * (1.0 - smoothstep(0.075, 0.25, slope)) * lerp(0.42, 1.0, smoothstep(0.61, 0.91, coast.y));
             beach *= 1.0 - _XCityCoastalProfiles * smoothstep(0.65, 1.6, pos.y) * smoothstep(0.60, 0.85, coast.y);
+            beach *= 1.0 - _XCityTerrainParams.w * smoothstep(0.54, 0.76, coast.y);
             float stones = saturate(smoothstep(0.025, 0.17, slope) * (0.44 + local * 0.17)
                 + smoothstep(0.73, 0.97, wet) * (1.0 - coast.y) * local * 0.65);
             float cliff = smoothstep(0.065, 0.22, slope + (local - 0.5) * 0.035);
             fixed3 color = lerp(lerp(grass, earth, exposed), sand, beach);
             color = lerp(lerp(color, gravel, stones), rock, cliff);
+            float duneSand = coast.z * (1.0 - smoothstep(0.08, 0.28, slope));
+            color = lerp(color, sand * lerp(0.9, 1.06, 0.6 * broad + 0.4 * local), duneSand);
 
             if (_XCityQuality >= 0.5)
             {

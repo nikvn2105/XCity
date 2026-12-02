@@ -24,6 +24,7 @@ namespace XCity
         public int mapStyle;
         public int mapSeed;
         public bool coastalProfiles;
+        public bool wideBeaches;
         public CityCell[] cells;
         public int[] cellIndices;
         public SavedBuildingStyle[] buildingStyles;

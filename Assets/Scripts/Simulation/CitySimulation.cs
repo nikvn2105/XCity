@@ -337,7 +337,8 @@ namespace XCity
         internal const int BudgetLedgerSchemaVersion = WideAvenueCurveSchemaVersion + 1;
         internal const int RoadsideStationSchemaVersion = SmartDiamondSchemaVersion + 1;
         internal const int CoastalProfilesSchemaVersion = RoadsideStationSchemaVersion + 1;
-        internal const int CurrentSchemaVersion = CoastalProfilesSchemaVersion;
+        internal const int WideBeachesSchemaVersion = CoastalProfilesSchemaVersion + 1;
+        internal const int CurrentSchemaVersion = WideBeachesSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -1236,6 +1237,7 @@ namespace XCity
                 mapStyle = (int)Map.Style,
                 mapSeed = Map.Seed,
                 coastalProfiles = Map.CoastalProfiles,
+                wideBeaches = Map.WideBeaches,
                 cells = new CityCell[_occupied.Count],
                 cellIndices = new int[_occupied.Count]
             };
@@ -1316,7 +1318,8 @@ namespace XCity
             if (snapshot.schemaVersion >= 14 &&
                 (snapshot.mapStyle < (int)MapStyle.Classic || snapshot.mapStyle > (int)MapStyle.HighlandValley)) return false;
             var map = snapshot.schemaVersion >= 14 ? new MapSpec((MapStyle)snapshot.mapStyle, snapshot.mapSeed,
-                snapshot.schemaVersion >= CoastalProfilesSchemaVersion && snapshot.coastalProfiles) : MapSpec.Classic;
+                snapshot.schemaVersion >= CoastalProfilesSchemaVersion && snapshot.coastalProfiles,
+                snapshot.schemaVersion >= WideBeachesSchemaVersion && snapshot.wideBeaches) : MapSpec.Classic;
 
             bool legacy = snapshot.schemaVersion < 6;
             if (legacy ? snapshot.cells.Length != LegacySize * LegacySize :

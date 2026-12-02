@@ -22,7 +22,7 @@ namespace XCity
         private Text _mapStatsText;
         private readonly Button[] _mapStyleButtons = new Button[6];
 
-        private MapSpec NewMapSpec => new MapSpec(_newMapStyle, _newMapSeed, coastalProfiles: true);
+        private MapSpec NewMapSpec => new MapSpec(_newMapStyle, _newMapSeed, wideBeaches: true);
 
         private void AddMapPicker(Transform dialog)
         {
@@ -87,7 +87,7 @@ namespace XCity
             _mapSeedText.text = _newMapStyle == MapStyle.Classic ? UiText.ClassicMapNote : UiText.MapSeed(_newMapSeed);
 
             MapSpec map = NewMapSpec;
-            float[] height = MapGenerator.Generate(map, out var start, out var water, out _, out byte[] tiers);
+            float[] height = MapGenerator.Generate(map, out var start, out var water, out _, out byte[] tiers, out byte[] coverage);
             if (_mapPreviewTexture == null)
                 _mapPreviewTexture = new Texture2D(PreviewSize, PreviewSize, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear };
             int scale = CitySimulation.GridSize / PreviewSize;
@@ -146,9 +146,10 @@ namespace XCity
                     (h - height[x * CitySimulation.GridSize + zPrev]);
                 float shade = Mathf.Clamp(1f + slope * 1.8f, 0.78f, 1.20f);
 
-                Color32 baseCol = h < 0.045f && (!map.CoastalProfiles || tier == 0) ? sand
-                    : tier >= 2 ? Color32.Lerp(mid, high, (tier - 1) * 0.5f)
+                Color32 baseCol = tier >= 2 ? Color32.Lerp(mid, high, (tier - 1) * 0.5f)
                     : Color32.Lerp(low, mid, Mathf.Clamp01(h * 1.6f));
+                float beach = coverage != null ? coverage[index] / 255f : h < 0.045f && tier == 0 ? 1f : 0f;
+                baseCol = Color32.Lerp(baseCol, sand, beach);
                 pixels[pz * PreviewSize + px] = new Color32(
                     (byte)Mathf.Clamp(baseCol.r * shade, 0f, 255f),
                     (byte)Mathf.Clamp(baseCol.g * shade, 0f, 255f),

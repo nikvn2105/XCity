@@ -20,8 +20,13 @@ namespace XCity
 
         public static float[] Generate(MapSpec spec, out (int X, int Z) start,
             out WaterKind[] water, out int[] downstream, out byte[] tiers)
+            => Generate(spec, out start, out water, out downstream, out tiers, out _);
+
+        public static float[] Generate(MapSpec spec, out (int X, int Z) start,
+            out WaterKind[] water, out int[] downstream, out byte[] tiers, out byte[] sand)
         {
             tiers = new byte[Size * Size];
+            sand = null;
             var height = new float[Size * Size];
             if (spec.Style == MapStyle.Classic)
             {
@@ -57,12 +62,13 @@ namespace XCity
                 start = found.Value;
                 Array.Clear(tiers, 0, tiers.Length);
                 BuildTerraces(height, water, downstream, coast, start, tiers);
-                if (spec.CoastalProfiles && !ShapeCoasts(height, water, tiers, start, seed)) continue;
+                if (spec.CoastalProfiles && !ShapeCoasts(height, water, tiers, start, seed, spec.WideBeaches, out sand))
+                    continue;
                 return height;
             }
             // Every attempt failed (should not happen): fall back to the classic map rather than an unplayable one.
             height = Generate(MapSpec.Classic, out start, out water, out downstream, out tiers);
-            if (spec.CoastalProfiles) ShapeCoasts(height, water, tiers, start, spec.Seed);
+            if (spec.CoastalProfiles) ShapeCoasts(height, water, tiers, start, spec.Seed, spec.WideBeaches, out sand);
             return height;
         }
 

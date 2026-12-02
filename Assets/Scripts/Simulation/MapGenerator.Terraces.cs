@@ -7,11 +7,14 @@ namespace XCity
     {
         internal const float MinimumPortDepth = 5f;
         internal const float DeepSeaDepth = 8f;
+        internal const int MinimumBeachWidth = 10;
+        internal const int MinimumBeachLength = 20;
         private const float BeachDepth = 0.75f;
 
         private static bool ShapeCoasts(float[] height, WaterKind[] water, byte[] tiers,
-            (int X, int Z) start, int seed)
+            (int X, int Z) start, int seed, bool wideBeaches, out byte[] sand)
         {
+            sand = null;
             int salt = (int)(unchecked((uint)seed * 2654435761u) % 65521u);
             var candidates = new List<(int X, int Z, int Facing, float Score)>();
             const int margin = 14;
@@ -73,7 +76,8 @@ namespace XCity
                 ports.Add((x, z));
                 if (ports.Count == 3) break;
             }
-            return true;
+            if (wideBeaches) sand = BuildWideBeaches(height, water, tiers, start, ports, salt);
+            return !wideBeaches || sand != null;
 
             bool Matches(int x, int z, int dx, int dz, int from, int to, int near, int far, WaterKind kind)
             {
@@ -85,6 +89,117 @@ namespace XCity
 
             static int Offset(int x, int z, int dx, int dz, int across, int depth) =>
                 (x + dx * depth + dz * across) * Size + z + dz * depth - dx * across;
+        }
+
+        private static byte[] BuildWideBeaches(float[] height, WaterKind[] water, byte[] tiers,
+            (int X, int Z) start, List<(int X, int Z)> ports, int salt)
+        {
+            const int feather = 3;
+            const int maxBeaches = 4;
+            const int coreWidth = MinimumBeachWidth + feather;
+            var candidates = new List<(int X, int Z, int Facing, float Score)>();
+            for (int x = 1; x < Size - 1; x++)
+            for (int z = 1; z < Size - 1; z++)
+            {
+                if (water[x * Size + z] != WaterKind.Land) continue;
+                for (int facing = 0; facing < 4; facing++)
+                {
+                    int dx = WaterDx[facing], dz = WaterDz[facing];
+                    if (BeachWidth(x, z, dx, dz, coreWidth) == coreWidth)
+                        candidates.Add((x, z, facing, WorldTerrain.Hash(x + salt, z + facing * 173)));
+                }
+            }
+            candidates.Sort((a, b) =>
+            {
+                int score = b.Score.CompareTo(a.Score);
+                if (score != 0) return score;
+                return ((a.X * Size + a.Z) * 4 + a.Facing).CompareTo((b.X * Size + b.Z) * 4 + b.Facing);
+            });
+
+            var sand = new byte[height.Length];
+            var beaches = new List<(int X, int Z)>(maxBeaches);
+            var left = new List<(int X, int Z)>(36);
+            var right = new List<(int X, int Z)>(36);
+            foreach (var (x, z, facing, _) in candidates)
+            {
+                if (beaches.Exists(beach => Math.Abs(x - beach.X) + Math.Abs(z - beach.Z) < 72)) continue;
+                int dx = WaterDx[facing], dz = WaterDz[facing];
+                int reach = 16 + (int)(WorldTerrain.Hash(x + salt + 11, z) * 19f);
+                Trace(left, -1);
+                Trace(right, 1);
+                if (left.Count + right.Count + 1 < MinimumBeachLength + 2 * feather) continue;
+
+                int wantedWidth = 16 + (int)(WorldTerrain.Hash(x, z + salt + 7) * 8f);
+                Paint(x, z, Math.Min(left.Count, right.Count));
+                for (int i = 0; i < left.Count; i++)
+                    Paint(left[i].X, left[i].Z, left.Count - i - 1);
+                for (int i = 0; i < right.Count; i++)
+                    Paint(right[i].X, right[i].Z, right.Count - i - 1);
+                beaches.Add((x, z));
+                if (beaches.Count == maxBeaches) break;
+
+                // Each line across the beach starts at the real sea edge, including where the coast bends.
+                void Trace(List<(int X, int Z)> rows, int side)
+                {
+                    rows.Clear();
+                    int rx = x, rz = z;
+                    for (int row = 0; row < reach; row++)
+                    {
+                        rx += dz * side;
+                        rz -= dx * side;
+                        bool found = false;
+                        for (int shift = 0; shift <= 4; shift++)
+                        {
+                            int offset = (shift + 1) / 2 * (shift % 2 == 0 ? 1 : -1);
+                            int sx = rx + dx * offset, sz = rz + dz * offset;
+                            if (BeachWidth(sx, sz, dx, dz, coreWidth) != coreWidth) continue;
+                            rows.Add((sx, sz));
+                            rx = sx;
+                            rz = sz;
+                            found = true;
+                            break;
+                        }
+                        if (!found) break;
+                    }
+                }
+
+                void Paint(int sx, int sz, int fromEnd)
+                {
+                    int width = BeachWidth(sx, sz, dx, dz, wantedWidth);
+                    for (int inland = -1; inland < width; inland++)
+                    {
+                        int cell = (sx - dx * inland) * Size + sz - dz * inland;
+                        int strength = (1 + Math.Min(fromEnd, width - inland - 1)) * 255 / (feather + 1);
+                        byte coverage = (byte)Math.Min(255, strength);
+                        sand[cell] = Math.Max(sand[cell], coverage);
+                        if (inland >= 0 && coverage == 255) tiers[cell] = 0;
+                    }
+                }
+            }
+            return beaches.Count == 0 ? null : sand;
+
+            int BeachWidth(int x, int z, int dx, int dz, int limit)
+            {
+                int wx = x + dx, wz = z + dz;
+                if ((uint)wx >= Size || (uint)wz >= Size ||
+                    water[wx * Size + wz] != WaterKind.Sea || height[wx * Size + wz] != -BeachDepth) return 0;
+                int width = 0;
+                for (; width < limit; width++, x -= dx, z -= dz)
+                {
+                    if ((uint)x >= Size || (uint)z >= Size || water[x * Size + z] != WaterKind.Land) break;
+                    if (Math.Abs(x - start.X) <= StartArea / 2 + 2 && Math.Abs(z - start.Z) <= StartArea / 2 + 2)
+                        break;
+                    if (NearPort(x, z)) break;
+                }
+                return width;
+            }
+
+            bool NearPort(int x, int z)
+            {
+                foreach (var port in ports)
+                    if (Math.Abs(x - port.X) + Math.Abs(z - port.Z) < 22) return true;
+                return false;
+            }
         }
 
         private static void BuildTerraces(float[] height, WaterKind[] water, int[] downstream,

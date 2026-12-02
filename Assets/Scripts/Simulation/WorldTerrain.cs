@@ -40,18 +40,21 @@ namespace XCity
         public readonly MapStyle Style;
         public readonly int Seed;
         public readonly bool CoastalProfiles;
+        public readonly bool WideBeaches;
 
-        public MapSpec(MapStyle style, int seed, bool coastalProfiles = false)
+        public MapSpec(MapStyle style, int seed, bool coastalProfiles = false, bool wideBeaches = false)
         {
             Style = style;
             Seed = style == MapStyle.Classic ? 0 : seed;
-            CoastalProfiles = style != MapStyle.Classic && coastalProfiles;
+            CoastalProfiles = style != MapStyle.Classic && (coastalProfiles || wideBeaches);
+            WideBeaches = CoastalProfiles && wideBeaches;
         }
 
         public static MapSpec Classic => new MapSpec(MapStyle.Classic, 0);
-        public bool Equals(MapSpec other) => Style == other.Style && Seed == other.Seed && CoastalProfiles == other.CoastalProfiles;
+        public bool Equals(MapSpec other) => Style == other.Style && Seed == other.Seed &&
+            CoastalProfiles == other.CoastalProfiles && WideBeaches == other.WideBeaches;
         public override bool Equals(object obj) => obj is MapSpec other && Equals(other);
-        public override int GetHashCode() => ((int)Style * 397) ^ Seed ^ (CoastalProfiles ? int.MinValue : 0);
+        public override int GetHashCode() => HashCode.Combine(Style, Seed, CoastalProfiles, WideBeaches);
         public static bool operator ==(MapSpec a, MapSpec b) => a.Equals(b);
         public static bool operator !=(MapSpec a, MapSpec b) => !a.Equals(b);
     }
@@ -135,6 +138,7 @@ namespace XCity
         private static WaterKind[] _water;
         private static int[] _downstream;
         private static byte[] _tiers;
+        private static byte[] _sand;
         private static float[] _corners = new float[(Size + 1) * (Size + 1)];
         private static float[] _height = MapGenerator.Generate(MapSpec.Classic, out _start, out _water, out _downstream, out _tiers);
         private static (int X, int Z) _start;
@@ -161,7 +165,7 @@ namespace XCity
                 }
                 else
                 {
-                    _height = MapGenerator.Generate(spec, out _start, out _water, out _downstream, out _tiers);
+                    _height = MapGenerator.Generate(spec, out _start, out _water, out _downstream, out _tiers, out _sand);
                     _corners = spec.Style == MapStyle.Classic ? new float[(Size + 1) * (Size + 1)] :
                         MapGenerator.BuildSurfaceCorners(_tiers, _water, spec.CoastalProfiles ? _height : null);
                     Current = spec;
@@ -294,6 +298,9 @@ namespace XCity
 
         public static float LandHeight(int x, int z) =>
             x >= 0 && z >= 0 && x < Size && z < Size ? _height[x * Size + z] : -1f;
+
+        internal static byte SandCoverage(int x, int z) =>
+            _sand != null && (uint)x < Size && (uint)z < Size ? _sand[x * Size + z] : (byte)0;
 
         public static WaterKind WaterKind(int x, int z) =>
             x >= 0 && z >= 0 && x < Size && z < Size ? _water[x * Size + z] : XCity.WaterKind.Sea;

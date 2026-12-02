@@ -261,6 +261,7 @@ namespace XCity
             _city.Sandbox = true;
             using var capture = new StarterPreviewCapture(_cam);
             bool beach = false, cargoPort = false;
+            int beachWidth = 0;
             var footprint = BuildingCatalog.Footprint(BuildingModel.CargoPort);
             for (int x = 8; x < GridSize - 8 && !(beach && cargoPort); x++)
             for (int z = 8; z < GridSize - 8 && !(beach && cargoPort); z++)
@@ -273,9 +274,12 @@ namespace XCity
                     float depth = -WorldTerrain.LandHeight(x + dx, z + dz);
                     float lip = WorldTerrain.GetSurface(x, z).Sample(.5f + .5f * dx, .5f + .5f * dz);
                     if (!beach && depth < 1f && lip < -.3f &&
-                        WorldTerrain.IsLand(x + dz * 3, z - dx * 3))
+                        MeasureBeachWidth(x, z, dx, dz) >= 10 &&
+                        MeasureBeachWidth(x + dz * 4, z - dx * 4, dx, dz) >= 10 &&
+                        MeasureBeachWidth(x - dz * 4, z + dx * 4, dx, dz) >= 10)
                     {
-                        Shot("sand-beach", x + dx * .5f, z + dz * .5f, .25f, dx, dz);
+                        beachWidth = MeasureBeachWidth(x, z, dx, dz);
+                        Shot("sand-beach", x - dx * 3, z - dz * 3, .25f, dx, dz, 47f, 162f);
                         beach = true;
                     }
                     if (cargoPort || lip < 1.8f ||
@@ -300,16 +304,31 @@ namespace XCity
             }
             CheckReview(beach && cargoPort, "generated coast needs a sandy beach and a buildable deep-water quay");
             Debug.Log("XCITY_COAST_PROFILES beach=pass cargoPort=pass superShip=pass");
+            Debug.Log($"XCITY_BEACH_WIDTH tiles={beachWidth}");
 
-            void Shot(string name, float x, float z, float y, int dx, int dz)
+            void Shot(string name, float x, float z, float y, int dx, int dz, float near = 26f, float wide = 115f)
             {
                 float yaw = Mathf.Atan2(dx, dz) * Mathf.Rad2Deg + 45f;
                 var target = new Vector3((x + .5f) * CellSize, y, (z + .5f) * CellSize);
-                Frame(target, 26f, 32f, yaw);
+                Frame(target, near, 32f, yaw);
                 capture.Write(Path.Combine(_previewOutput, name + "-near.png"));
-                Frame(target, 115f, 69f, yaw);
+                Frame(target, wide, 69f, yaw);
                 capture.Write(Path.Combine(_previewOutput, name + "-wide.png"));
             }
+        }
+
+        private static int MeasureBeachWidth(int x, int z, int dx, int dz)
+        {
+            int width = 0;
+#if !XCITY_LEGACY_COAST_EVIDENCE
+            while (WorldTerrain.IsLand(x, z) && WorldTerrain.SandCoverage(x, z) == 255)
+            {
+                width++;
+                x -= dx;
+                z -= dz;
+            }
+#endif
+            return width;
         }
 
         private Vector3 FindHill()
