@@ -1952,6 +1952,7 @@ namespace XCity
             if (_freeRampMaterial != null) Destroy(_freeRampMaterial);
             if (_constructionGhostMaterial != null) Destroy(_constructionGhostMaterial);
             if (_buildingGhostMaterial != null) Destroy(_buildingGhostMaterial);
+            if (_buildingGhostDepth != null) Destroy(_buildingGhostDepth);
             if (_constructionGhostMesh != null) Destroy(_constructionGhostMesh);
             if (_busArrowMesh != null) Destroy(_busArrowMesh);
             if (_farmDeliveryArrowMesh != null) Destroy(_farmDeliveryArrowMesh);

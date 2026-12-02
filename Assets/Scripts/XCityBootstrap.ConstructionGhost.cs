@@ -8,14 +8,16 @@ namespace XCity
     public partial class XCityBootstrap
     {
         private Material _constructionGhostMaterial;
-        private Material _buildingGhostMaterial;
+        private Material _buildingGhostMaterial, _buildingGhostDepth;
+        private Material[] _constructionGhostMaterials, _buildingGhostMaterials;
         private readonly HashSet<Vector2Int> _blockedCurvePreview = new HashSet<Vector2Int>();
 
         private void EnsureConstructionGhost()
         {
             if (_constructionGhostRenderer != null)
             {
-                _constructionGhostRenderer.sharedMaterial = _constructionGhostMaterial;
+                if (_constructionGhostRenderer.sharedMaterial != _constructionGhostMaterial)
+                    _constructionGhostRenderer.sharedMaterials = _constructionGhostMaterials;
                 return;
             }
             var root = new GameObject("ConstructionGhost");
@@ -27,7 +29,8 @@ namespace XCity
             _constructionGhostMaterial = new Material(Resources.Load<Shader>("XCityOverlay"));
             _constructionGhostMaterial.SetFloat("_UseVertexAlpha", 1f);
             _constructionGhostMaterial.SetFloat("_OverlayZTest", (float)CompareFunction.LessEqual);
-            _constructionGhostRenderer.sharedMaterial = _constructionGhostMaterial;
+            _constructionGhostMaterials = new[] { _constructionGhostMaterial };
+            _constructionGhostRenderer.sharedMaterials = _constructionGhostMaterials;
             _constructionGhostRenderer.shadowCastingMode = ShadowCastingMode.Off;
             _constructionGhostRenderer.receiveShadows = false;
         }
@@ -46,9 +49,19 @@ namespace XCity
                 _buildingGhostMaterial.SetFloat("_XCityDstBlend", (float)BlendMode.OneMinusSrcAlpha);
                 _buildingGhostMaterial.SetFloat("_XCityZWrite", 0f);
                 _buildingGhostMaterial.SetFloat("_XCityOpacity", .84f);
+                _buildingGhostDepth = new Material(_constructionGhostMaterial)
+                {
+                    name = "Building placement depth",
+                    renderQueue = (int)RenderQueue.Transparent - 1
+                };
+                _buildingGhostDepth.SetFloat("_OverlayDepthWrite", 1f);
+                _buildingGhostDepth.SetFloat("_OverlayColorMask", 0f);
+                _buildingGhostDepth.SetFloat("_OverlayCull", (float)CullMode.Back);
+                _buildingGhostMaterials = new[] { _buildingGhostDepth, _buildingGhostMaterial };
             }
             _buildingGhostMaterial.SetFloat("_XCityInvalidPlacement", valid ? 0f : 1f);
-            _constructionGhostRenderer.sharedMaterial = _buildingGhostMaterial;
+            // Write the nearest surfaces first so details behind the roof cannot blend over it.
+            _constructionGhostRenderer.sharedMaterials = _buildingGhostMaterials;
         }
 
         private void ShowPlacementGhost(BuildingLot lot, bool valid)

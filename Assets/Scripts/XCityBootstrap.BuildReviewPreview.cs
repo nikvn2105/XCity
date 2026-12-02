@@ -75,8 +75,10 @@ namespace XCity
                 EndGesture(movedBuilding);
                 CheckReview(_pendingBuild == PendingBuild.RoadsideStation && _confirmBuild.interactable &&
                     _constructionGhostRenderer.enabled, "roadside station was not staged");
-                var material = _constructionGhostRenderer.sharedMaterial;
-                CheckReview(material.shader == _buildingMaterial.shader && material.GetFloat("_XCityOpacity") == .84f &&
+                var materials = _constructionGhostRenderer.sharedMaterials;
+                var material = materials[1];
+                CheckReview(materials[0].GetFloat("_OverlayColorMask") == 0f && material.shader == _buildingMaterial.shader &&
+                    material.GetFloat("_XCityOpacity") == .84f &&
                     material.GetFloat("_XCityInvalidPlacement") == 0f, "valid preview does not use the finished building shader");
 
                 Vector2 ScreenPoint(RoadPoint point)
@@ -130,7 +132,7 @@ namespace XCity
             UpdateCameraTransform();
             StageBuild(PendingBuild.RoadsideStation);
             CheckReview(!_confirmBuild.interactable && _constructionGhostRenderer.enabled &&
-                _constructionGhostRenderer.sharedMaterial.GetFloat("_XCityInvalidPlacement") == 1f,
+                _constructionGhostRenderer.sharedMaterials[1].GetFloat("_XCityInvalidPlacement") == 1f,
                 "invalid placement did not tint the model red");
             RefreshSceneDetail(int.MaxValue);
             _cityRenderer.RebuildDirtyChunks(int.MaxValue);
