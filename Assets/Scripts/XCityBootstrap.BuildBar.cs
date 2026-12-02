@@ -89,6 +89,7 @@ namespace XCity
         private Text _buildViewLabel;
         private bool _buildViewOnly;
         private bool ViewingMap => _buildViewOnly || _activeTool == BuildTool.Pan;
+        private bool ToolControlsVisible => _openBuildCategory == null;
         private ScrollRect _buildPicker;
         private RectTransform _buildBarRect, _buildBarContent;
         private int _buildUnlockTier = -1;
@@ -660,17 +661,10 @@ namespace XCity
         private void OpenBuildPicker(BuildCategory category)
         {
             if (_openBuildCategory == category) return;
-            if (_activeTool == BuildTool.Road && _roadAnchor.HasValue)
-            {
-                if (_buildViewOnly) ClearBuildReview();
-                else CancelGesture();
-                ClearRoadAnchor();
-                RefreshHUD();
-            }
             CloseBuildPicker();
-            bool hadOverlay = _overlays.Mode != CityOverlayMode.None;
-            if (hadOverlay) ApplyMapOverlay(CityOverlayMode.None);
             _openBuildCategory = category;
+            ClearToolPlacement();
+            if (_overlays.Mode != CityOverlayMode.None) ApplyMapOverlay(CityOverlayMode.None);
             BuildGroup group = category.Group;
             if (group != null)
             {
@@ -688,6 +682,7 @@ namespace XCity
             _buildPicker.viewport.offsetMin = new Vector2(UiTheme.SpaceSmall, hasTabs ? BuildPickerTabSpace : UiTheme.SpaceSmall);
             _buildPicker.viewport.offsetMax = new Vector2(-UiTheme.SpaceSmall, hasTabs ? -UiTheme.SpaceSmall : -BuildPickerTabSpace);
             RefreshBuildingStylePicker();
+            ConfigureZoneBuildOverlay();
             FitBuildPicker();
             category.Content.gameObject.SetActive(true);
             _buildPicker.transform.SetAsLastSibling();
@@ -700,8 +695,7 @@ namespace XCity
             _audio?.PlayPanel(true);
             UpdateBuildCategory(category);
             RefreshBuildDockState();
-            if (hadOverlay) RefreshInfoViewHUD();
-            RefreshCurvatureControls();
+            RefreshHUD();
             HintOnBuildCategory(category);
         }
 
@@ -731,8 +725,9 @@ namespace XCity
             category.Content.gameObject.SetActive(false);
             if (category.Group?.Tabs != null) category.Group.Tabs.gameObject.SetActive(false);
             RefreshBuildingStylePicker();
+            ConfigureZoneBuildOverlay();
             RefreshBuildDockState();
-            RefreshCurvatureControls();
+            RefreshHUD();
         }
 
         private void ToggleBuildView()
@@ -805,6 +800,7 @@ namespace XCity
         private void SetBuildBarOverlay(CityOverlayMode mode)
         {
             CancelGesture();
+            if (!_buildViewOnly && mode != CityOverlayMode.None && mode != _overlays.Mode) ClearRoadAnchor();
             if (_activeTool == BuildTool.District && mode != CityOverlayMode.District) SelectTool(BuildTool.Pan);
             if (IsRailRouteTool && mode == CityOverlayMode.PublicTransit)
             {
@@ -829,21 +825,8 @@ namespace XCity
         private void SelectTool(BuildTool tool)
         {
             _buildViewOnly = false;
-            CancelContainerYardChoice();
-            CloseRailPurchase();
-            if (tool != _activeTool) ClearCustomParkSelection();
-            ClearSidewalkSelection();
-            CancelSchoolWingPlacement();
-            CancelFarmPlacement();
-            EndTerrainSelection();
-            CancelGesture();
+            ClearToolPlacement();
             CloseDistrictTool();
-            CloseRoadEdit();
-            ClearRoadAnchor();
-            if (tool != BuildTool.BusRoute) ClearBusDraft();
-            if (tool != BuildTool.MetroRoute) ClearMetroDraft();
-            if (tool != _activeTool) ClearRailDraft();
-            if (tool != _activeTool) ClearFerryDraft();
             if (tool != BuildTool.Pan) ClearFollow();
             if (tool == BuildTool.Pan) _activeBuildingModel = BuildingModel.Default;
             else if (BuildingCatalog.UnlockPopulation(_activeBuildingModel) > _city.PeakPopulation)
@@ -866,6 +849,32 @@ namespace XCity
             if (tool == BuildTool.District) OpenDistrictTool();
             RefreshBuildDockState();
             RefreshHUD();
+        }
+
+        private void ClearToolPlacement()
+        {
+            _isDragging = false;
+            _activeFingerId = -1;
+            _waitForTouchRelease = false;
+            _pinchFirstId = _pinchSecondId = -1;
+            CancelContainerYardChoice();
+            CloseRailPurchase();
+            CloseDistrictDialog();
+            CloseRoadEdit();
+            if (_farmDeliveryInspection.IsOpen) CloseFarmDeliveryInspector();
+            _infoReturn = null;
+            if (_infoMoreActions != null) CloseInspectorMore();
+            ClearCustomParkSelection();
+            ClearSidewalkSelection();
+            CancelSchoolWingPlacement();
+            CancelFarmPlacement();
+            EndTerrainSelection();
+            ClearPlacementGesture();
+            ClearRoadAnchor();
+            ClearBusDraft();
+            ClearMetroDraft();
+            ClearRailDraft();
+            ClearFerryDraft();
         }
 
         private void RefreshBuildBar()
