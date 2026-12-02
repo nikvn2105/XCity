@@ -885,14 +885,16 @@ namespace XCity
                 for (int i = 0; i < road.Length; i++) road[i] = (x + i, sz + 2);
                 for (int i = 0; i < rail.Length; i++) rail[i] = (sx + i + 1, sz + 1);
                 if (!_city.TryBuildRoad(road, RoadType.Street) ||
-                    incomingTruck && !_city.TryBuildRoad(new[] { (x + 1, sz + 2), (x + 1, sz + 1),
-                        (x + 1, sz), (x + 1, sz - 1), (x + 1, sz - 2) }, RoadType.Street) ||
                     !_city.TryBuildThroughRailStation(sx, sz, freight) ||
                     !_city.TryBuildThroughRailStation(sx + 10, sz, freight) ||
                     freight && (!_city.TryBuildRailYard(sx - 1, sz - 2, origin) ||
                         !_city.TryBuildRailYard(sx + 9, sz - 2, destination)) ||
                     !_city.TryBuildRail(rail) || !_city.TryCreateRailRoute(new[] { origin, destination }, freight))
                     throw new InvalidOperationException("Could not build the rail forklift preview site.");
+                // Add the separate yard road after the stations have picked their orientation.
+                if (incomingTruck && (!_city.TryBuildRoad(new[] { (x + 1, sz + 2), (x + 1, sz + 1),
+                        (x + 1, sz), (x + 1, sz - 1), (x + 1, sz - 2) }, RoadType.Street) || _city.RailYardRoad(origin) < 0))
+                    throw new InvalidOperationException("Could not connect the preview rail yard to its truck road.");
 
                 var routes = _city.RailRoutes;
                 int route = routes[routes.Count - 1].Id;
