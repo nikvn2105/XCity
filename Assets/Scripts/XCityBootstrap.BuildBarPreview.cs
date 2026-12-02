@@ -111,12 +111,18 @@ namespace XCity
             road.Cards[2].Button.onClick.Invoke();
             if (_openBuildCategory != null || _activeRoadType != RoadType.OneWay)
                 throw new InvalidOperationException("Choosing a road did not collapse the picker.");
+            var anchor = new Vector2Int(center, center);
+            var point = new RoadPoint(center + .5f, center + .5f);
+            SetRoadAnchor(anchor, point);
             traffic.Button.onClick.Invoke();
+            CheckRoadAnchorCleared();
             if (_openBuildCategory != road || Mathf.Abs(road.Content.anchoredPosition.x + offset) > .5f)
                 throw new InvalidOperationException($"The picker reopened at {road.Content.anchoredPosition.x}, expected {-offset}.");
             SetBuildBarOverlay(CityOverlayMode.Power);
             var rail = traffic.Categories[2];
+            SetRoadAnchor(anchor, point);
             rail.Tab.onClick.Invoke();
+            CheckRoadAnchorCleared();
             if (_overlays.Mode != CityOverlayMode.None || Shader.GetGlobalFloat("_XCityInfoView") != 0f ||
                 _hudOverlayMark.enabled)
                 throw new InvalidOperationException("Switching build tabs retained the power overlay.");
@@ -142,6 +148,12 @@ namespace XCity
             if (rail.Cards[2].Ring.color != rail.Swatch || rail.Cards[2].Button.image.color == UiTheme.Button)
                 throw new InvalidOperationException("The selected rail tool did not show its border and background.");
             return options;
+
+            void CheckRoadAnchorCleared()
+            {
+                if (_roadAnchor.HasValue || _streetAnchor.HasValue || _roadAnchorMarker.gameObject.activeSelf)
+                    throw new InvalidOperationException("Opening a build tab retained the road start marker.");
+            }
         }
 
         private void VerifyPinnedDemolition()
