@@ -43,8 +43,11 @@ namespace XCity
     internal sealed class StreetCorner
     {
         internal readonly RoadPoint Point, Split, FirstOutside, SecondOutside;
+        internal readonly RoadPoint BendCenter;
+        internal readonly float BendRadius, BendSetback, BendSweep;
         internal readonly int X, Z, Radius;
         internal readonly (RoadArc Arc, RoadPoint Direction, bool StartsHere) First, Second;
+        private readonly RoadPoint _bendTangent;
 
         internal StreetCorner(RoadPoint point, (RoadArc Arc, RoadPoint Direction, bool StartsHere) first,
             (RoadArc Arc, RoadPoint Direction, bool StartsHere) second)
@@ -59,7 +62,24 @@ namespace XCity
             FirstOutside = first.Direction.Right * side;
             SecondOutside = second.Direction.Right * -side;
             float cosine = RoadPoint.Dot(first.Direction, second.Direction);
-            Radius = 1 + (int)Math.Ceiling(RoadCatalog.StreetShoulder * Math.Sqrt((1f + cosine) / (1f - cosine)));
+            float setbackPerRadius = MathF.Sqrt((1f + cosine) / (1f - cosine));
+            Radius = 1 + (int)Math.Ceiling(RoadCatalog.StreetShoulder * setbackPerRadius);
+
+            // A near-square turn can use a concentric bend and still cover the original joint.
+            BendRadius = Math.Abs(cosine) <= .01f ? .65f : 0f;
+            BendSetback = BendRadius * setbackPerRadius;
+            BendCenter = point + first.Direction * BendSetback - FirstOutside * BendRadius;
+            BendSweep = MathF.Acos(-cosine);
+            _bendTangent = FirstOutside.Right *
+                MathF.Sign(RoadPoint.Dot(FirstOutside.Right, SecondOutside));
+        }
+
+        internal RoadPoint BendOutsideAt(float fraction)
+        {
+            if (fraction == 0f) return FirstOutside;
+            if (fraction == 1f) return SecondOutside;
+            float angle = fraction * BendSweep;
+            return FirstOutside * MathF.Cos(angle) + _bendTangent * MathF.Sin(angle);
         }
 
         internal bool Contains(RoadArc arc) => arc == First.Arc || arc == Second.Arc;

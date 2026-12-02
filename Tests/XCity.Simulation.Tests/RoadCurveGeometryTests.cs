@@ -180,11 +180,18 @@ namespace XCity.Tests
             Assert.True(RoadPoint.Dot(corner.Second.Direction, corner.Split) < 0f);
             Assert.True(RoadPoint.Dot(corner.FirstOutside, corner.Second.Direction) < 0f);
             Assert.True(RoadPoint.Dot(corner.SecondOutside, corner.First.Direction) < 0f);
+            Assert.Equal(0f, corner.BendRadius);
             Assert.True(city.RoadCurves.TryGetStreetCorner(x + 18, z + 2, out var squareCorner));
             Assert.Equal(b, squareCorner.Point);
             Assert.Equal(0f, RoadPoint.Dot(squareCorner.First.Direction, squareCorner.Second.Direction), 5);
             Assert.Same(squareCorner, CornerAt(x + 17, z + 2));
             Assert.Same(squareCorner, CornerAt(x + 18, z + 3));
+            Assert.True(squareCorner.BendRadius > RoadCatalog.StreetShoulder);
+            CheckTangent(squareCorner.First.Direction, squareCorner.FirstOutside, 0f);
+            CheckTangent(squareCorner.Second.Direction, squareCorner.SecondOutside, 1f);
+            RoadPoint radial = squareCorner.BendOutsideAt(.5f);
+            Assert.Equal(1f, radial.Length, 5);
+            Assert.Equal(0f, RoadPoint.Dot(radial, squareCorner.Split), 5);
 
             Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out var restored));
             Assert.True(restored.RoadCurves.IsJunction(x + 18, z + 18));
@@ -196,6 +203,18 @@ namespace XCity.Tests
 
             static RoadSegment Side(RoadPoint start, RoadPoint end) => RoadSegment.FromBend(start, end, RoadType.Street, 0f);
             StreetCorner CornerAt(int tx, int tz) => city.RoadCurves.TryGetStreetCorner(tx, tz, out var found) ? found : null;
+
+            void CheckTangent(RoadPoint arm, RoadPoint outside, float fraction)
+            {
+                foreach (float offset in new[] { -RoadCatalog.StreetShoulder, -RoadCatalog.StreetHalfWidth,
+                    0f, RoadCatalog.StreetHalfWidth, RoadCatalog.StreetShoulder })
+                {
+                    RoadPoint bend = squareCorner.BendCenter + squareCorner.BendOutsideAt(fraction) *
+                        (squareCorner.BendRadius + offset);
+                    RoadPoint straight = squareCorner.Point + arm * squareCorner.BendSetback + outside * offset;
+                    Assert.True((bend - straight).Length < 0.0001f);
+                }
+            }
         }
 
         [Fact]
