@@ -414,7 +414,7 @@ namespace XCity
                             if (emitScenery && cell.RoadType == RoadType.Boulevard)
                                 AddBoulevardTrees(center, x, z);
                             else if (emitScenery)
-                                AddStreetScenery(center, x, z, (half + RoadHalfWidth(cell.RoadType)) * .5f);
+                                AddStreetScenery(center, x, z, (_cellSize * .5f + RoadHalfWidth(cell.RoadType)) * .5f);
                             continue;
                         }
                         if (cell.RoadType == RoadType.Pedestrian || full || surface.IsSlope || ConnectsToSlope(x, z) ||

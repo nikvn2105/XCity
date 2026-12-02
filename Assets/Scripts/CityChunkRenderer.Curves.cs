@@ -187,21 +187,32 @@ namespace XCity
         }
 
         private void AddRoundCap(MeshBuilder mesh, int x, int z, Vector3 center, RoadPoint origin, RoadPoint outward,
-            float half, float shaftDepth, Color32 asphalt, Color32 paving)
+            float half, float shaftDepth, Color32 asphalt, Color32 paving, bool clipJunctions = false)
         {
             const int steps = 12;
             float shoulder = half + .11f, asphaltDepth = shaftDepth * (half / shoulder);
             Vector3 hub = LocalRibbonPoint(origin, x, z, center, RoadY);
             RoadPoint outer = origin + outward.Right * shoulder, inner = origin + outward.Right * half;
+            Span<RoadPoint> polygon = stackalloc RoadPoint[4];
             for (int i = 1; i <= steps; i++)
             {
                 float angle = i * (Mathf.PI / steps);
                 float sin = Mathf.Sin(angle), cos = Mathf.Cos(angle);
                 RoadPoint nextOuter = RoadBend.CapPoint(origin, outward, sin, cos, shoulder, shaftDepth);
                 RoadPoint nextInner = RoadBend.CapPoint(origin, outward, sin, cos, half, asphaltDepth);
-                mesh.AddTriangle(hub, LocalRibbonPoint(inner, x, z, center, RoadY),
-                    LocalRibbonPoint(nextInner, x, z, center, RoadY), Vector3.up, asphalt);
-                AddRoundBand(mesh, x, z, center, CurbY, paving, outer, nextOuter, nextInner, inner);
+                if (clipJunctions)
+                {
+                    polygon[0] = origin; polygon[1] = inner; polygon[2] = nextInner;
+                    EmitRibbonPolygon(mesh, polygon.Slice(0, 3), x, z, center, RoadY, asphalt);
+                    polygon[0] = outer; polygon[1] = nextOuter; polygon[3] = inner;
+                    EmitRibbonPolygon(mesh, polygon, x, z, center, CurbY, paving);
+                }
+                else
+                {
+                    mesh.AddTriangle(hub, LocalRibbonPoint(inner, x, z, center, RoadY),
+                        LocalRibbonPoint(nextInner, x, z, center, RoadY), Vector3.up, asphalt);
+                    AddRoundBand(mesh, x, z, center, CurbY, paving, outer, nextOuter, nextInner, inner);
+                }
                 outer = nextOuter;
                 inner = nextInner;
             }
@@ -394,7 +405,7 @@ namespace XCity
             void Cap(float t, float sign)
             {
                 RoadPoint origin = span.Arc.Sample(span.Start + t * length, out RoadPoint tangent);
-                AddRoundCap(mesh, x, z, center, origin, tangent * sign, half, inset, asphalt, paving);
+                AddRoundCap(mesh, x, z, center, origin, tangent * sign, half, inset, asphalt, paving, clipJunctions: true);
             }
 
             void PaintStrip(Span<RoadPoint> quad, float from, float to, float left, float right, float lift, Color32 color,
