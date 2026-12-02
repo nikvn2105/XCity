@@ -331,7 +331,7 @@ namespace XCity
         internal const int CivicServiceTierSchemaVersion = 46;
         internal const int WideAvenueCurveSchemaVersion = PlacementFacingSchemaVersion + 1;
         internal const int BudgetLedgerSchemaVersion = WideAvenueCurveSchemaVersion + 1;
-        internal const int CurrentSchemaVersion = LogisticsReportSchemaVersion;
+        internal const int CurrentSchemaVersion = LogisticsStagesSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);

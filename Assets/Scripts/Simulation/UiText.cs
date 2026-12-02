@@ -456,15 +456,19 @@ namespace XCity
         internal const string LogisticsCurrent = "TB mỗi lượt";
         internal const string LogisticsChange = "So với mốc";
         internal const string LogisticsMetricsNote =
-            "Chuyến xe và lượt xe qua ô đường lấy từ điều phối hàng hóa và tính cả chặng xe tải nối ga. " +
-            "Nông sản dùng đơn vị riêng. Doanh thu xuất khẩu ghi khi hàng rời cảng.";
+            "Lô phân bổ là kết quả điều phối. Lô chờ và đang chạy là số lô còn trong hệ thống tàu hàng tại cuối lượt. " +
+            "Nông sản tính theo đơn vị. Chuyến xe và lượt qua ô đường lấy từ điều phối giao thông.";
         internal static string LogisticsTime(int ticks, int baselineTicks) => baselineTicks > 0
             ? $"Trung bình {ticks:N0} lượt gần nhất · Mốc ghim {baselineTicks:N0} lượt"
             : $"Trung bình {ticks:N0} lượt gần nhất";
         internal static readonly string[] LogisticsMetrics =
         {
-            "Lô giao đến cửa hàng bằng đường bộ",
-            "Lô giao đến cửa hàng qua tàu hàng",
+            "Lô phân bổ đi đường bộ",
+            "Lô phân bổ đi tàu trực tiếp",
+            "Lô tàu hàng đang chờ",
+            "Lô tàu hàng đang vận chuyển",
+            "Lô từ ga đã tới cửa hàng",
+            "Lô chuyển từ bãi cảng lên xe",
             "Đơn vị nông sản giao tới chợ",
             "Chuyến xe tải theo điều phối",
             "Lượt xe tải qua các ô đường",
