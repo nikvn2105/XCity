@@ -192,6 +192,12 @@ namespace XCity.Tests
             RoadPoint radial = squareCorner.BendOutsideAt(.5f);
             Assert.Equal(1f, radial.Length, 5);
             Assert.Equal(0f, RoadPoint.Dot(radial, squareCorner.Split), 5);
+            Assert.Equal(RoadCatalog.StreetShoulder,
+                (squareCorner.BendPoint(RoadCatalog.StreetShoulder, radial) - b).Length, 4);
+            RoadPoint innerPaving = squareCorner.BendPoint(-RoadCatalog.StreetShoulder, radial);
+            RoadPoint innerAsphalt = squareCorner.BendPoint(-RoadCatalog.StreetHalfWidth, radial);
+            Assert.Equal(RoadCatalog.StreetShoulder - RoadCatalog.StreetHalfWidth,
+                (innerAsphalt - innerPaving).Length, 4);
 
             Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out var restored));
             Assert.True(restored.RoadCurves.IsJunction(x + 18, z + 18));
@@ -209,9 +215,8 @@ namespace XCity.Tests
                 foreach (float offset in new[] { -RoadCatalog.StreetShoulder, -RoadCatalog.StreetHalfWidth,
                     0f, RoadCatalog.StreetHalfWidth, RoadCatalog.StreetShoulder })
                 {
-                    RoadPoint bend = squareCorner.BendCenter + squareCorner.BendOutsideAt(fraction) *
-                        (squareCorner.BendRadius + offset);
-                    RoadPoint straight = squareCorner.Point + arm * squareCorner.BendSetback + outside * offset;
+                    RoadPoint bend = squareCorner.BendPoint(offset, squareCorner.BendOutsideAt(fraction));
+                    RoadPoint straight = squareCorner.Point + arm * squareCorner.BendStart(offset) + outside * offset;
                     Assert.True((bend - straight).Length < 0.0001f);
                 }
             }

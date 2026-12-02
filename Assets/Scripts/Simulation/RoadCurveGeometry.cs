@@ -43,11 +43,11 @@ namespace XCity
     internal sealed class StreetCorner
     {
         internal readonly RoadPoint Point, Split, FirstOutside, SecondOutside;
-        internal readonly RoadPoint BendCenter;
-        internal readonly float BendRadius, BendSetback, BendSweep;
+        internal readonly float BendRadius;
         internal readonly int X, Z, Radius;
         internal readonly (RoadArc Arc, RoadPoint Direction, bool StartsHere) First, Second;
-        private readonly RoadPoint _bendTangent;
+        private readonly RoadPoint _bendCenterOffset, _bendTangent;
+        private readonly float _bendSetback, _bendSweep;
 
         internal StreetCorner(RoadPoint point, (RoadArc Arc, RoadPoint Direction, bool StartsHere) first,
             (RoadArc Arc, RoadPoint Direction, bool StartsHere) second)
@@ -65,11 +65,11 @@ namespace XCity
             float setbackPerRadius = MathF.Sqrt((1f + cosine) / (1f - cosine));
             Radius = 1 + (int)Math.Ceiling(RoadCatalog.StreetShoulder * setbackPerRadius);
 
-            // A near-square turn can use a concentric bend and still cover the original joint.
+            // Keep the original outside arc and round the inside of a near-square turn separately.
             BendRadius = Math.Abs(cosine) <= .01f ? RoadCatalog.StreetShoulder + .075f : 0f;
-            BendSetback = BendRadius * setbackPerRadius;
-            BendCenter = point + first.Direction * BendSetback - FirstOutside * BendRadius;
-            BendSweep = MathF.Acos(-cosine);
+            _bendSetback = BendRadius * setbackPerRadius;
+            _bendCenterOffset = first.Direction * _bendSetback - FirstOutside * BendRadius;
+            _bendSweep = MathF.Acos(-cosine);
             _bendTangent = FirstOutside.Right *
                 MathF.Sign(RoadPoint.Dot(FirstOutside.Right, SecondOutside));
         }
@@ -78,8 +78,22 @@ namespace XCity
         {
             if (fraction == 0f) return FirstOutside;
             if (fraction == 1f) return SecondOutside;
-            float angle = fraction * BendSweep;
+            float angle = fraction * _bendSweep;
             return FirstOutside * MathF.Cos(angle) + _bendTangent * MathF.Sin(angle);
+        }
+
+        internal RoadPoint BendPoint(float offset, RoadPoint outside)
+        {
+            float blend = BendBlend(offset);
+            return Point + _bendCenterOffset * blend + outside * (offset + BendRadius * blend);
+        }
+
+        internal float BendStart(float offset) => _bendSetback * BendBlend(offset);
+
+        private static float BendBlend(float offset)
+        {
+            const float half = RoadCatalog.StreetHalfWidth;
+            return Math.Clamp((half - offset) / (2f * half), 0f, 1f);
         }
 
         internal bool Contains(RoadArc arc) => arc == First.Arc || arc == Second.Arc;

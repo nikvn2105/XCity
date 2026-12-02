@@ -74,32 +74,31 @@ namespace XCity
             float left = x - radius, right = x + radius + 1f, bottom = z - radius, top = z + radius + 1f;
             RoadPoint point = corner.Point;
             Color32 paving = _infoView ? GetInfoGroundColor(_city.GetCell(x, z), x, z) : Paving;
+            bool roundedInside = corner.BendRadius > 0f;
             Span<RoadPoint> polygon = stackalloc RoadPoint[4];
             Span<RoadPoint> side = stackalloc RoadPoint[5];
             Span<RoadPoint> clipped = stackalloc RoadPoint[9];
             Arm(corner.First, corner.Split, polygon, side, clipped);
             Arm(corner.Second, corner.Split * -1f, polygon, side, clipped);
 
-            // Square joins use a tangent arc with fixed offsets for both edges of each band.
+            // At square joins the paving keeps the same width along each of the two arcs.
             // At acute joins the existing bisector still separates the inside edges.
-            float bendRadius = corner.BendRadius;
-            float paintFraction = bendRadius > 0f ? dash / (2f * bendRadius * corner.BendSweep) : 0f;
             RoadPoint previous = corner.FirstOutside;
             const int steps = 16;
             for (int i = 1; i <= steps; i++)
             {
                 float from = (i - 1) / (float)steps, to = i / (float)steps;
                 RoadPoint next = corner.BendOutsideAt(to);
-                AddBendBand(polygon, previous, next, bendRadius + half, Math.Max(0f, bendRadius - half), RoadY, asphalt);
-                AddBendBand(polygon, previous, next, bendRadius + shoulder, bendRadius + half, CurbY, paving);
-                if (bendRadius > 0f)
+                AddBendBand(polygon, previous, next, half, roundedInside ? -half : 0f, RoadY, asphalt);
+                AddBendBand(polygon, previous, next, shoulder, half, CurbY, paving);
+                if (roundedInside)
                 {
-                    AddBendBand(polygon, previous, next, bendRadius - half, bendRadius - shoulder, CurbY, paving);
-                    from = Math.Max(from, .5f - paintFraction);
-                    to = Math.Min(to, .5f + paintFraction);
+                    AddBendBand(polygon, previous, next, -half, -shoulder, CurbY, paving);
+                    from = Math.Max(from, 1f / 6f);
+                    to = Math.Min(to, 5f / 6f);
                     if (!_infoView && from < to)
                         AddBendBand(polygon, corner.BendOutsideAt(from), corner.BendOutsideAt(to),
-                            bendRadius + paintHalf, bendRadius - paintHalf, PaintY, LanePaint);
+                            paintHalf, -paintHalf, PaintY, LanePaint);
                 }
                 previous = next;
             }
@@ -107,26 +106,24 @@ namespace XCity
             void AddBendBand(Span<RoadPoint> band, RoadPoint from, RoadPoint to, float outside, float inside,
                 float lift, Color32 color)
             {
-                RoadPoint arcCenter = corner.BendCenter;
-                band[0] = arcCenter + from * inside;
-                band[1] = arcCenter + from * outside;
-                band[2] = arcCenter + to * outside;
-                band[3] = arcCenter + to * inside;
-                AddGroundRibbon(mesh, inside > 0f ? band : band.Slice(0, 3), x, z, center, lift, color);
+                band[0] = corner.BendPoint(inside, from);
+                band[1] = corner.BendPoint(outside, from);
+                band[2] = corner.BendPoint(outside, to);
+                band[3] = corner.BendPoint(inside, to);
+                AddGroundRibbon(mesh, !roundedInside && inside == 0f ? band.Slice(0, 3) : band, x, z, center, lift, color);
             }
 
             void Arm((RoadArc Arc, RoadPoint Direction, bool StartsHere) arm, RoadPoint inward,
                 Span<RoadPoint> band, Span<RoadPoint> selected, Span<RoadPoint> tile)
             {
                 RoadPoint across = arm.Direction.Right;
-                float setback = corner.BendSetback;
                 float reach = corner.Reach;
-                Strip(setback, reach, -half, half, RoadY, asphalt, band, selected, tile, inward, arm.Direction, across);
-                Strip(setback, reach, -shoulder, -half, CurbY, paving, band, selected, tile, inward, arm.Direction, across);
-                Strip(setback, reach, half, shoulder, CurbY, paving, band, selected, tile, inward, arm.Direction, across);
+                Strip(0f, reach, -half, half, RoadY, asphalt, band, selected, tile, inward, arm.Direction, across);
+                Strip(0f, reach, -shoulder, -half, CurbY, paving, band, selected, tile, inward, arm.Direction, across);
+                Strip(0f, reach, half, shoulder, CurbY, paving, band, selected, tile, inward, arm.Direction, across);
                 if (_infoView) return;
 
-                float paintStart = Math.Max(.2f, setback);
+                float paintStart = Math.Max(.2f, corner.BendStart(0f));
                 float start = arm.StartsHere ? paintStart : arm.Arc.Length - reach;
                 float finish = arm.StartsHere ? reach : arm.Arc.Length - paintStart;
                 for (float d = MathF.Floor(start / period) * period; d < finish; d += period)
@@ -135,7 +132,7 @@ namespace XCity
                     if (to <= from) continue;
                     // A dash clipped at the bend can leave an isolated speck just before the curved marking.
                     bool touchesBend = arm.StartsHere ? from == start : to == finish;
-                    if (setback > 0f && touchesBend && to - from < .1f) continue;
+                    if (roundedInside && touchesBend && to - from < .1f) continue;
                     float a = arm.StartsHere ? from : arm.Arc.Length - to;
                     float b = arm.StartsHere ? to : arm.Arc.Length - from;
                     Strip(a, b, -paintHalf, paintHalf, PaintY, LanePaint, band, selected, tile,
@@ -146,11 +143,15 @@ namespace XCity
             void Strip(float from, float to, float a, float b, float lift, Color32 color, Span<RoadPoint> band,
                 Span<RoadPoint> selected, Span<RoadPoint> tile, RoadPoint inward, RoadPoint along, RoadPoint across)
             {
-                RoadPoint start = point + along * from, end = point + along * to;
-                band[0] = start + across * a;
+                float outsideSign = MathF.Sign(RoadPoint.Dot(inward, across));
+                float startA = Math.Max(from, corner.BendStart(a * outsideSign));
+                float startB = Math.Max(from, corner.BendStart(b * outsideSign));
+                if (to <= Math.Max(startA, startB)) return;
+                RoadPoint end = point + along * to;
+                band[0] = point + along * startA + across * a;
                 band[1] = end + across * a;
                 band[2] = end + across * b;
-                band[3] = start + across * b;
+                band[3] = point + along * startB + across * b;
                 int n = RoadRibbonClip.HalfPlane(band, selected, point, inward);
                 if (n < 3) return;
                 n = RoadRibbonClip.Rectangle(selected.Slice(0, n), tile, left, bottom, right, top);
