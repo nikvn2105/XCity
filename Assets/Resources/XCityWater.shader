@@ -142,7 +142,9 @@ Shader "XCity/Water"
                 if (_XCityQuality < 1.5)
                 {
                     float dayMed = 1.0 - night * 0.62;
-                    float edgeFoam = smoothstep(0.86, 0.985, shore) * lerp(0.50, 0.20, isFresh);
+                    float shoreWave = sin(shore * 22.0 - t * 2.1 + WaterNoise(i.worldPos.xz * 0.14) * 3.5);
+                    float surfRibbon = smoothstep(0.76, 0.96, shore) * smoothstep(0.35, 0.92, shoreWave) * (1.0 - isFresh) * 0.32;
+                    float edgeFoam = smoothstep(0.84, 0.985, shore) * lerp(0.52, 0.22, isFresh) + surfRibbon;
                     float riverCue = 0.5 + 0.5 * sin(dot(i.worldPos.xz, flowAcross) * 2.1 + sin(dot(i.worldPos.xz, flowDir) * 0.45 - flowT) * 1.4);
                     float medFoam = saturate(edgeFoam + rapids * 0.28 + smoothstep(0.62, 0.95, riverCue) * flowing * lerp(0.08, 0.24, rapids)) * dayMed;
 

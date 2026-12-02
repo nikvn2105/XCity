@@ -379,6 +379,15 @@ namespace XCity
         public const string RaiseTerrain = "Nâng";
         public const string LowerTerrain = "Hạ";
         public const string LevelTerrain = "San phẳng";
+        public const string SlopeTerrain = "Tạo dốc";
+        public const string SoftenTerrain = "Làm mượt";
+        internal const string TerrainBrushCircle = "Cọ tròn";
+        internal const string TerrainBrushRect = "Khung vuông";
+        internal const string TerrainSizeSmall = "Nhỏ";
+        internal const string TerrainSizeMedium = "Vừa";
+        internal const string TerrainSizeLarge = "Lớn";
+        internal const string SlopeTerrainHint = "Chạm điểm đầu rồi chạm điểm cuối để tạo dốc đều";
+        internal const string SoftenTerrainHint = "Kéo cọ qua vách dốc để làm mượt sườn đồi";
         public const string TerraformHint = "Kéo chọn vùng, chỉnh ▲▼ rồi bấm Áp dụng";
         public const string TerrainApply = "Áp dụng";
         internal static string TerrainTierLabel(int tier) => $"Tầng {tier}";
@@ -556,7 +565,17 @@ namespace XCity
         public const string MapLabel = "Bản đồ";
         public const string RandomMap = "Ngẫu nhiên";
         public const string ClassicMapNote = "Bản đồ gốc, cố định";
-        public static string MapStyleName(int style) => style switch { 1 => "Lục địa", 2 => "Nhiều đảo", _ => "Quần đảo" };
+        public static string MapStyleName(int style) => style switch
+        {
+            1 => "Lục địa",
+            2 => "Nhiều đảo",
+            3 => "Châu thổ sông",
+            4 => "Vịnh cảng",
+            5 => "Thung lũng núi",
+            _ => "Quần đảo"
+        };
+        internal static string MapPreviewStats(int landPct, int flatPct, bool hasFresh) =>
+            $"Đất {landPct}% · Phẳng {flatPct}% · {(hasFresh ? "Có sông/hồ" : "Ven biển")}";
         public static string MapSeed(int seed) => $"Mã bản đồ {seed}";
 
         // Tutorial quest card.

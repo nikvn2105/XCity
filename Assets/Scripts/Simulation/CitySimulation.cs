@@ -1291,7 +1291,7 @@ namespace XCity
 
             // The terrain decides which saved cells still fit, so switch to the city's map first.
             if (snapshot.schemaVersion >= 14 &&
-                (snapshot.mapStyle < (int)MapStyle.Classic || snapshot.mapStyle > (int)MapStyle.Islands)) return false;
+                (snapshot.mapStyle < (int)MapStyle.Classic || snapshot.mapStyle > (int)MapStyle.HighlandValley)) return false;
             var map = snapshot.schemaVersion >= 14 ? new MapSpec((MapStyle)snapshot.mapStyle, snapshot.mapSeed) : MapSpec.Classic;
 
             bool legacy = snapshot.schemaVersion < 6;

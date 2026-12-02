@@ -29,7 +29,10 @@ namespace XCity
     {
         Classic,   // the original archipelago; every save before schema 14 uses it
         Continent,
-        Islands
+        Islands,
+        RiverDelta,
+        CoastalBay,
+        HighlandValley
     }
 
     public readonly struct MapSpec : IEquatable<MapSpec>
