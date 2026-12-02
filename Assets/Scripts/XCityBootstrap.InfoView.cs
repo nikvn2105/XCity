@@ -692,22 +692,16 @@ namespace XCity
                 if (water && inspecting && cell.HasValue)
                 {
                     var local = _city.UtilityNetworkAt(cell.Value.x, cell.Value.y);
-                    body.Append('
-').Append(UiText.UtilityLocalNetwork).Append('
-');
+                    body.Append('\n').Append(UiText.UtilityLocalNetwork).Append('\n');
                     if (local.Connected)
                     {
                         body.Append(UiText.UtilityNetworkSummary(local.Power - local.PowerSpare, local.Power,
-                            local.Water - local.WaterSpare, local.Water, local.Sewage - local.SewageSpare, local.Sewage)).Append('
-');
-                        if (local.PollutedSource) body.Append(UiText.UtilityDiagnosis(UtilityIssue.PollutedWater)).Append('
-');
+                            local.Water - local.WaterSpare, local.Water, local.Sewage - local.SewageSpare, local.Sewage)).Append('\n');
+                        if (local.PollutedSource) body.Append(UiText.UtilityDiagnosis(UtilityIssue.PollutedWater)).Append('\n');
                     }
-                    else body.Append(UiText.UtilityLocalDisconnected).Append('
-');
+                    else body.Append(UiText.UtilityLocalDisconnected).Append('\n');
                 }
-                string plainSummary = body.ToString().TrimEnd('
-');
+                string plainSummary = body.ToString().TrimEnd('\n');
                 _infoBody.text = plainSummary.Length > 0 ? plainSummary : title;
 
                 // Rebuild modular visual widgets only when state signature changes.
