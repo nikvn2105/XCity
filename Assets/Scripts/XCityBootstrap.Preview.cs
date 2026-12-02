@@ -140,6 +140,11 @@ namespace XCity
                 }
                 yield break;
             }
+            if (LightingEvidencePreview)
+            {
+                yield return CaptureLightingEvidence();
+                yield break;
+            }
             if (DemoCityPreview)
             {
                 _simSpeed = 0f;

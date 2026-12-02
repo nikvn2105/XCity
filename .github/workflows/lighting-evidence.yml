@@ -1,0 +1,69 @@
+name: XCity Lighting Evidence
+
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.revision }}
+          lfs: true
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: fixture
+      - name: Add capture-only checks
+        run: |
+          cp fixture/Assets/Scripts/XCityBootstrap.LightingEvidence.cs* Assets/Scripts/
+          cp fixture/Assets/Scripts/XCityBootstrap.Preview.cs Assets/Scripts/
+          printf '%s\n' '-define:XCITY_CAPTURE_PREVIEW' > Assets/csc.rsp
+          sed -i 's/enableFrameTimingStats: 0/enableFrameTimingStats: 1/' ProjectSettings/ProjectSettings.asset
+      - uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-2022.3.47f1-Linux64-lighting-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: |
+            Library-2022.3.47f1-Linux64-
+      - uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: StandaloneLinux64
+          allowDirtyBuild: true
+          unityVersion: 2022.3.47f1
+          buildName: XCity
+          buildsPath: build
+          versioning: None
+      - name: Run matched Unity scenes and timing probes
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglu1-mesa
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/revision.txt
+          LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=4 timeout 500 xvfb-run -a -s '-screen 0 1280x720x24' \
+            build/StandaloneLinux64/XCity -force-glcore -force-gfx-direct -screen-fullscreen 0 \
+            -screen-width 1280 -screen-height 720 -logFile "$PWD/evidence/player.log" \
+            -xcityPreview "$PWD/evidence" -xcityDemoCityPreview -xcityLightingEvidence || {
+              tail -n 100 evidence/player.log
+              exit 1
+            }
+          grep -q 'XCITY_LIGHTING_EVIDENCE pass' evidence/player.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: XCity-lighting-evidence
+          path: evidence/

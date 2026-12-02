@@ -1,0 +1,147 @@
+#if XCITY_CAPTURE_PREVIEW
+using System;
+using System.Collections;
+using System.IO;
+using UnityEngine;
+
+namespace XCity
+{
+    public partial class XCityBootstrap
+    {
+        private static bool LightingEvidencePreview =>
+            Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityLightingEvidence") >= 0;
+
+        private IEnumerator CaptureLightingEvidence()
+        {
+            Application.runInBackground = true;
+            _simSpeed = 0f;
+            Time.timeScale = 0f;
+            _graphicsLevel = DefaultGraphics;
+            ApplyDisplaySettings();
+            yield return null;
+
+            var start = WorldTerrain.Start;
+            Vector3 city = CenterAt(start.X + 2, start.Z + 2);
+            Vector3 near = city + new Vector3(-10f, 0f, -10f);
+            string folder = _previewOutput;
+            using (var capture = new StarterPreviewCapture(_cam))
+            {
+                Shot("terrain-day", FindHill(), 42f, 32f, 218f, LightingMode.Day);
+                Shot("city-day", city, 235f, 66f, 315f, LightingMode.Day);
+                Shot("street-night", near, 26f, 28f, 315f, LightingMode.Night);
+                Shot("street-rain", near, 26f, 28f, 315f, LightingMode.Day, WeatherKind.Rain);
+                Shot("city-cloudy", city, 92f, 42f, 315f, LightingMode.Day, WeatherKind.Cloudy);
+                Shot("city-sunset", city, 92f, 42f, 315f, LightingMode.Sunset);
+                Shot("city-dawn", city, 92f, 42f, 315f, LightingMode.AutoCycle);
+                Shot("city-day-close", city, 92f, 42f, 315f, LightingMode.Day);
+
+                void Shot(string name, Vector3 focus, float distance, float pitch, float yaw,
+                    LightingMode time, WeatherKind weather = WeatherKind.Sunny)
+                {
+                    _dayNight.SetMode(time);
+                    _weatherPreview = weather;
+                    Frame(focus, distance, pitch, yaw);
+                    SyncWeatherAndClock();
+                    if (time == LightingMode.AutoCycle) _dayNight.SyncClock(.1703, _weather.Visual);
+                    Shader.SetGlobalFloat("_XCityTime", 12.5f);
+                    if (weather == WeatherKind.Rain) _weather.SimulateRainPreview(.9f, restart: true);
+                    capture.Write(Path.Combine(folder, name + ".png"));
+                }
+            }
+
+            // Use the same handlers as the buttons, with the live UI visible.
+            _dayNight.SetMode(LightingMode.Night);
+            CycleLightingMode();
+            CheckReview(_dayNight.Mode == LightingMode.AutoCycle, "night did not return to the automatic clock");
+            _dayNight.SetMode(LightingMode.Day);
+            SetGraphicsLevel(0);
+            CheckReview(_sunLight.shadows == LightShadows.None, "Low still casts shadows");
+            SetGraphicsLevel(1);
+            CheckReview(_sunLight.shadows != LightShadows.None, "Medium lacks shadows");
+            SetGraphicsLevel(3);
+            CheckReview(QualitySettings.shadowCascades > 0, "Ultra lacks cascades");
+            SetGraphicsLevel(DefaultGraphics);
+            CheckReview(_graphicsLevel == 2 && QualitySettings.antiAliasing == 4, "High was not restored");
+            _buildGroups[0].Button.onClick.Invoke();
+            CheckReview(_openBuildCategory != null, "could not open the road-building menu");
+            Frame(near, 43f, 42f, 315f);
+            yield return new WaitForEndOfFrame();
+            var hud = ScreenCapture.CaptureScreenshotAsTexture();
+            File.WriteAllBytes(Path.Combine(folder, "build-ui.png"), hud.EncodeToPNG());
+            Destroy(hud);
+            _buildViewButton.onClick.Invoke();
+            Debug.Log("XCITY_LIGHTING_CHECKS modes=pass presets=pass build=pass");
+
+            const int frames = 90;
+            var timing = new FrameTiming[1];
+            using (var live = new StreamWriter(Path.Combine(folder, "live.csv")))
+            {
+                live.WriteLine("frame,elapsed_ms,gpu_ms");
+                for (int frame = -20; frame < frames; frame++)
+                {
+                    Move(Mathf.Max(0, frame) / (float)(frames - 1));
+                    FrameTimingManager.CaptureFrameTimings();
+                    yield return null;
+                    if (frame < 0) continue;
+                    uint seen = FrameTimingManager.GetLatestTimings(1, timing);
+                    double gpu = seen > 0 ? timing[0].gpuFrameTime : 0d;
+                    live.WriteLine(FormattableString.Invariant($"{frame},{Time.unscaledDeltaTime * 1000f:F3},{gpu:F3}"));
+                }
+            }
+
+            // Fixed-size render plus a one-pixel readback, matching the existing weather benchmark.
+            // Repeat in opposite order so the shadow probe and configured High share the same runner.
+            var configured = (_sunLight.shadows, QualitySettings.shadowResolution,
+                QualitySettings.shadowDistance, QualitySettings.shadowCascades);
+            File.WriteAllText(Path.Combine(folder, "config.txt"), FormattableString.Invariant(
+                $"Unity={Application.unityVersion}\nDevice={SystemInfo.graphicsDeviceName}\nAPI={SystemInfo.graphicsDeviceType}\nCPU={SystemInfo.processorType}\nViewport={Screen.width}x{Screen.height}\nFPS cap={Application.targetFrameRate}\nMap={_city.Map.Style}/{_city.Map.Seed}\nPreset={_graphicsLevel}\nMSAA={QualitySettings.antiAliasing}\nConfigured shadows={configured}\n"));
+            var target = new RenderTexture(Screen.width, Screen.height, 24)
+                { antiAliasing = Mathf.Max(1, QualitySettings.antiAliasing) };
+            var pixel = new Texture2D(1, 1, TextureFormat.RGB24, false);
+            _cam.targetTexture = target;
+            using (var raw = new StreamWriter(Path.Combine(folder, "shadow-probe.csv")))
+            {
+                raw.WriteLine("setting,frame,render_wait_ms");
+                foreach (string setting in new[] { "configured", "compact", "off", "off", "compact", "configured" })
+                {
+                    _sunLight.shadows = setting == "off" ? LightShadows.None : configured.Item1;
+                    QualitySettings.shadowResolution = setting == "compact" ? ShadowResolution.Medium : configured.Item2;
+                    QualitySettings.shadowDistance = setting == "compact" ? 128f : configured.Item3;
+                    QualitySettings.shadowCascades = setting == "compact" ? 1 : configured.Item4;
+                    for (int i = -8; i < 48; i++)
+                    {
+                        Move(Mathf.Max(0, i) / 47f);
+                        RefreshSceneDetail(2);
+                        _cityRenderer.RebuildDirtyChunks(1);
+                        _buildingRenderer.RebuildDirtyChunks(1);
+                        double startTime = Time.realtimeSinceStartupAsDouble;
+                        _cam.Render();
+                        var active = RenderTexture.active;
+                        RenderTexture.active = target;
+                        pixel.ReadPixels(new Rect(0, 0, 1, 1), 0, 0, false);
+                        RenderTexture.active = active;
+                        if (i >= 0) raw.WriteLine(FormattableString.Invariant(
+                            $"{setting},{i},{(Time.realtimeSinceStartupAsDouble - startTime) * 1000d:F3}"));
+                    }
+                }
+            }
+            _cam.targetTexture = null;
+            Destroy(pixel);
+            Destroy(target);
+            Debug.Log("XCITY_LIGHTING_EVIDENCE pass");
+            Application.Quit();
+
+            void Move(float t)
+            {
+                float zoom = Mathf.Sin(Mathf.PI * t);
+                _camTarget = city + new Vector3(Mathf.Lerp(-30f, 22f, t), 0f, zoom * 18f);
+                _camTarget.y = FocusSurfaceY(_camTarget.x, _camTarget.z);
+                _camPitch = Mathf.Lerp(48f, 31f, zoom);
+                _camYaw = Mathf.Lerp(290f, 355f, t);
+                _camDistance = Mathf.Lerp(100f, 28f, zoom);
+                UpdateCameraTransform();
+            }
+        }
+    }
+}
+#endif
