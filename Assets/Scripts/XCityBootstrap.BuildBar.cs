@@ -660,6 +660,13 @@ namespace XCity
         private void OpenBuildPicker(BuildCategory category)
         {
             if (_openBuildCategory == category) return;
+            if (_activeTool == BuildTool.Road && _roadAnchor.HasValue)
+            {
+                if (_buildViewOnly) ClearBuildReview();
+                else CancelGesture();
+                ClearRoadAnchor();
+                RefreshHUD();
+            }
             CloseBuildPicker();
             bool hadOverlay = _overlays.Mode != CityOverlayMode.None;
             if (hadOverlay) ApplyMapOverlay(CityOverlayMode.None);

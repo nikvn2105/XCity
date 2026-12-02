@@ -40,6 +40,32 @@ namespace XCity
             float halfWidth, float depth) => center + outward.Right * (cos * halfWidth) + outward * (sin * depth);
     }
 
+    internal sealed class StreetCorner
+    {
+        internal readonly RoadPoint Point, Split, FirstOutside, SecondOutside;
+        internal readonly int X, Z, Radius;
+        internal readonly (RoadArc Arc, RoadPoint Direction, bool StartsHere) First, Second;
+
+        internal StreetCorner(RoadPoint point, (RoadArc Arc, RoadPoint Direction, bool StartsHere) first,
+            (RoadArc Arc, RoadPoint Direction, bool StartsHere) second)
+        {
+            Point = point;
+            First = first;
+            Second = second;
+            X = (int)point.X;
+            Z = (int)point.Z;
+            Split = (first.Direction - second.Direction).Unit;
+            float side = RoadPoint.Dot(first.Direction.Right, second.Direction) < 0f ? 1f : -1f;
+            FirstOutside = first.Direction.Right * side;
+            SecondOutside = second.Direction.Right * -side;
+            float cosine = RoadPoint.Dot(first.Direction, second.Direction);
+            Radius = 1 + (int)Math.Ceiling(RoadCatalog.StreetShoulder * Math.Sqrt((1f + cosine) / (1f - cosine)));
+        }
+
+        internal bool Contains(RoadArc arc) => arc == First.Arc || arc == Second.Arc;
+        internal float Reach => (Radius + 1f) * 1.42f;
+    }
+
     // Distances are in cell units. The table is shared by meshes, walkers and all traffic lanes.
     internal sealed class RoadArc
     {
@@ -238,6 +264,73 @@ namespace XCity
 
     internal static class RoadRibbonClip
     {
+        internal static int Rectangle(ReadOnlySpan<RoadPoint> polygon, Span<RoadPoint> result,
+            float left, float bottom, float right, float top)
+        {
+            Span<RoadPoint> buffer = stackalloc RoadPoint[polygon.Length + 4];
+            int n = HalfPlane(polygon, buffer, true, left, true);
+            if (n < 3) return 0;
+            n = HalfPlane(buffer.Slice(0, n), result, true, right, false);
+            if (n < 3) return 0;
+            n = HalfPlane(result.Slice(0, n), buffer, false, bottom, true);
+            return n < 3 ? 0 : HalfPlane(buffer.Slice(0, n), result, false, top, false);
+        }
+
+        internal static void DrapeOverTile(ReadOnlySpan<RoadPoint> polygon, TerrainPatch patch, int x, int z,
+            int divisions, Action<RoadPoint, RoadPoint, RoadPoint, float, float, float> emit)
+        {
+            int capacity = polygon.Length + 5;
+            Span<RoadPoint> west = stackalloc RoadPoint[capacity];
+            Span<RoadPoint> column = stackalloc RoadPoint[capacity];
+            Span<RoadPoint> south = stackalloc RoadPoint[capacity];
+            Span<RoadPoint> square = stackalloc RoadPoint[capacity];
+            Span<RoadPoint> face = stackalloc RoadPoint[capacity];
+            float step = 1f / divisions;
+            for (int u = 0; u < divisions; u++)
+            {
+                float left = x + u * step, right = left + step;
+                int n = HalfPlane(polygon, west, true, left, true);
+                if (n < 3) continue;
+                n = HalfPlane(west.Slice(0, n), column, true, right, false);
+                if (n < 3) continue;
+                for (int v = 0; v < divisions; v++)
+                {
+                    float bottom = z + v * step, top = bottom + step;
+                    int m = HalfPlane(column.Slice(0, n), south, false, bottom, true);
+                    if (m < 3) continue;
+                    m = HalfPlane(south.Slice(0, m), square, false, top, false);
+                    if (m < 3) continue;
+
+                    // Match the ground mesh's SW–NE diagonal and interpolate on each face.
+                    var origin = new RoadPoint(left, bottom);
+                    float sw = patch.Sample(left - x, bottom - z);
+                    float ne = patch.Sample(right - x, top - z);
+                    float se = patch.Sample(right - x, bottom - z);
+                    float nw = patch.Sample(left - x, top - z);
+                    EmitFace(face.Slice(0, HalfPlane(square.Slice(0, m), face, origin, new RoadPoint(1f, -1f))),
+                        origin, sw, se - sw, ne - se);
+                    EmitFace(face.Slice(0, HalfPlane(square.Slice(0, m), face, origin, new RoadPoint(-1f, 1f))),
+                        origin, sw, ne - nw, nw - sw);
+                }
+            }
+
+            void EmitFace(ReadOnlySpan<RoadPoint> points, RoadPoint origin, float sw, float dx, float dz)
+            {
+                if (points.Length < 3) return;
+                RoadPoint a = points[0];
+                float ay = Height(a);
+                for (int i = 2; i < points.Length; i++)
+                {
+                    RoadPoint b = points[i - 1], c = points[i];
+                    RoadPoint ab = b - a, ac = c - a;
+                    if (Math.Abs(ab.X * ac.Z - ab.Z * ac.X) < 1e-7f) continue;
+                    emit(a, b, c, ay, Height(b), Height(c));
+                }
+
+                float Height(RoadPoint p) => sw + (dx * (p.X - origin.X) + dz * (p.Z - origin.Z)) / step;
+            }
+        }
+
         internal static bool Contains(ReadOnlySpan<RoadPoint> polygon, RoadPoint point)
         {
             bool left = false, right = false;
@@ -317,6 +410,8 @@ namespace XCity
         private readonly Dictionary<int, RoadArc> _arcs = new Dictionary<int, RoadArc>();
         private readonly Dictionary<int, int> _memberships = new Dictionary<int, int>();
         private readonly Dictionary<int, List<(int X, int Z)>> _paths = new Dictionary<int, List<(int X, int Z)>>();
+        private readonly Dictionary<int, StreetCorner> _streetCorners = new Dictionary<int, StreetCorner>();
+        private int _cornerTopology = -1;
 
         internal RoadCurveGeometry(CitySimulation city)
         {
@@ -336,6 +431,7 @@ namespace XCity
 
         private void Changed(int id, RoadSegment segment, bool added)
         {
+            _cornerTopology = -1;
             if (added) { Add(id, segment); return; }
             foreach (var (x, z) in _paths[id])
             {
@@ -398,6 +494,81 @@ namespace XCity
                 _cells.TryGetValue(CitySimulation.CellIndex(x, z), out cell);
         }
 
+        internal bool TryGetStreetCorner(int x, int z, out StreetCorner corner)
+        {
+            corner = null;
+            if (!CitySimulation.IsInBounds(x, z) || _arcs.Count < 2) return false;
+            if (_cornerTopology != _city.Roads.TopologyVersion) RebuildStreetCorners();
+            return _streetCorners.TryGetValue(CitySimulation.CellIndex(x, z), out corner);
+        }
+
+        private void RebuildStreetCorners()
+        {
+            _cornerTopology = _city.Roads.TopologyVersion;
+            _streetCorners.Clear();
+            var endpoints = new Dictionary<RoadPoint, List<(int Id, RoadPoint Direction, bool StartsHere)>>();
+            foreach (var pair in _city.RoadSegments)
+            {
+                RoadSegment segment = pair.Value;
+                if (segment.type != RoadType.Street || segment.starterCubic) continue;
+                var first = new RoadPoint(segment.ax, segment.az);
+                var last = new RoadPoint(segment.bx, segment.bz);
+                var control = new RoadPoint(segment.cx, segment.cz);
+                if ((control - RoadArc.Edge(first, last)).LengthSquared > 1e-6f) continue;
+                RoadPoint direction = (last - first).Unit;
+                AddEndpoint(first, pair.Key, direction, true);
+                AddEndpoint(last, pair.Key, direction * -1f, false);
+            }
+
+            foreach (var pair in endpoints)
+            {
+                if (pair.Value.Count != 2) continue;
+                var a = pair.Value[0];
+                var b = pair.Value[1];
+                float cosine = RoadPoint.Dot(a.Direction, b.Direction);
+                if (cosine <= .01f || cosine >= .95f) continue;
+                var corner = new StreetCorner(pair.Key, (_arcs[a.Id], a.Direction, a.StartsHere),
+                    (_arcs[b.Id], b.Direction, b.StartsHere));
+                if (corner.First.Arc.Length <= corner.Reach || corner.Second.Arc.Length <= corner.Reach ||
+                    !CanRender(corner, a.Id, b.Id)) continue;
+                for (int x = corner.X - corner.Radius; x <= corner.X + corner.Radius; x++)
+                for (int z = corner.Z - corner.Radius; z <= corner.Z + corner.Radius; z++)
+                    _streetCorners.Add(CitySimulation.CellIndex(x, z), corner);
+            }
+
+            void AddEndpoint(RoadPoint point, int id, RoadPoint direction, bool startsHere)
+            {
+                if (!endpoints.TryGetValue(point, out var ends))
+                    endpoints.Add(point, ends = new List<(int, RoadPoint, bool)>());
+                ends.Add((id, direction, startsHere));
+            }
+
+            bool CanRender(StreetCorner corner, int first, int second)
+            {
+                for (int x = corner.X - corner.Radius; x <= corner.X + corner.Radius; x++)
+                for (int z = corner.Z - corner.Radius; z <= corner.Z + corner.Radius; z++)
+                {
+                    if (!CitySimulation.IsInBounds(x, z) || !WorldTerrain.IsLand(x, z) ||
+                        _streetCorners.ContainsKey(CitySimulation.CellIndex(x, z))) return false;
+                    if (_city.GetCell(x, z).Type != CellType.Road) continue;
+                    int owner = _city.SegmentAt(x, z);
+                    if (owner != first && owner != second ||
+                        _city.GetCell(x, z).RoadType != RoadType.Street || _city.BusBaySide(x, z) != RoadConnections.None ||
+                        _memberships.TryGetValue(CitySimulation.CellIndex(x, z), out int count) && count > 2)
+                        return false;
+                    var links = _city.Roads.SurfaceConnections(x, z);
+                    for (int direction = 0; direction < 4; direction++)
+                    {
+                        if (((int)links & (1 << direction)) == 0) continue;
+                        RoadPoint step = Step(direction);
+                        int neighbor = _city.SegmentAt(x + (int)step.X, z + (int)step.Z);
+                        if (neighbor != first && neighbor != second) return false;
+                    }
+                }
+                return true;
+            }
+        }
+
         internal bool IsJunction(int x, int z)
         {
             if ((uint)x >= CitySimulation.GridSize || (uint)z >= CitySimulation.GridSize || _city.GetCell(x, z).Type != CellType.Road) return false;
@@ -430,8 +601,8 @@ namespace XCity
                 if (_city.GetCell(nx, nz).RoadType != _city.GetCell(x, z).RoadType ||
                     !FollowsSpan(span, neighbor)) return true;
                 if (_city.SegmentAt(nx, nz) != owner &&
-                    // The shared cell already renders the junction for a straight approach.
-                    !(span.Arc.IsStraightStreet &&
+                    // The shared cell already renders the junction for a rounded road approach.
+                    !(RoadCatalog.HasRoundedEnds(_city.GetCell(x, z).RoadType) &&
                       _memberships.TryGetValue(CitySimulation.CellIndex(nx, nz), out int shared) &&
                       shared > 1)) return true;
             }
@@ -481,15 +652,18 @@ namespace XCity
 
         internal bool TryProjectRoadCenter(RoadPoint point, float radius, RoadType buildingType, bool elevated,
             out RoadPoint onRoad, out RoadPoint forward) =>
-            TryProjectCenter(point, radius, out onRoad, out forward, out _, buildingType == RoadType.Highway, elevated);
+            TryProjectCenter(point, radius, out onRoad, out forward, out _, buildingType == RoadType.Highway, elevated,
+                preferStreetEndpoint: buildingType == RoadType.Street);
 
         private bool TryProjectCenter(RoadPoint point, float radius, out RoadPoint onRoad,
             out RoadPoint forward, out int roadCell, bool highway = false, bool elevated = false, bool streetOnly = false,
-            bool frontage = false, RoadPoint excludeFacing = default)
+            bool frontage = false, RoadPoint excludeFacing = default, bool preferStreetEndpoint = false)
         {
             RoadPoint nearest = default, heading = default;
             int selected = -1;
             float best = radius * radius;
+            bool snappedToEndpoint = false;
+            float endpointRange = Math.Min(radius, .24f);
             int reach = (int)Math.Ceiling(radius) + 1;
             int cx = (int)Math.Floor(point.X), cz = (int)Math.Floor(point.Z);
             Span<int> examined = stackalloc int[(2 * reach + 1) * (2 * reach + 1)];
@@ -543,6 +717,11 @@ namespace XCity
                         continue;
                     examined[count++] = owner;
                     if (streetOnly && _city.RoadSegments[owner].type != RoadType.Street) continue;
+                    if (preferStreetEndpoint && _city.RoadSegments[owner].type == RoadType.Street)
+                    {
+                        Consider(arc.Sample(0f, out var startHeading), startHeading, endpoint: true);
+                        Consider(arc.Sample(arc.Length, out var endHeading), endHeading, endpoint: true);
+                    }
                     Consider(arc.Sample(arc.ClosestDistance(point), out var tangent), tangent);
                     continue;
                 }
@@ -573,11 +752,12 @@ namespace XCity
             roadCell = selected;
             return selected >= 0;
 
-            void Consider(RoadPoint projected, RoadPoint tangent)
+            void Consider(RoadPoint projected, RoadPoint tangent, bool endpoint = false)
             {
                 float distance = (projected - point).LengthSquared;
                 int x = (int)Math.Floor(projected.X), z = (int)Math.Floor(projected.Z);
-                if (distance >= best || !CitySimulation.IsInBounds(x, z)) return;
+                if (!endpoint && snappedToEndpoint || endpoint && distance >= endpointRange * endpointRange ||
+                    endpoint == snappedToEndpoint && distance >= best || !CitySimulation.IsInBounds(x, z)) return;
                 CityCell cell = _city.GetCell(x, z);
                 if (!highway && (cell.Type != CellType.Road || cell.RoadType == RoadType.Highway ||
                     streetOnly && cell.RoadType != RoadType.Street || frontage && !HasFrontage(cell))) return;
@@ -587,6 +767,7 @@ namespace XCity
                     if (RoadPoint.Dot(tangent, projected - point) < 0f) tangent *= -1f;
                     if (RoadPoint.Dot(tangent, excludeFacing) > .75f) return;
                 }
+                snappedToEndpoint = endpoint;
                 best = distance;
                 nearest = projected;
                 heading = tangent;

@@ -11,6 +11,9 @@ namespace XCity
         private readonly Texture2D _terrainField;
         private byte[] _wetland;
 
+        private static int GroundDivisions(TerrainPatch patch, bool detailed) =>
+            !patch.IsSlope ? 1 : detailed ? TerrainPatch.GroundSubdivisions : CoarseGroundDivisions;
+
         private void AddNaturalGround(MeshBuilder mesh, TerrainPatch patch, int x, int z, CityCell cell, bool detailed)
         {
             var color = _infoView ? GetInfoGroundColor(cell, x, z) : GrassLight;
@@ -18,7 +21,7 @@ namespace XCity
             bool wet = mesh.WetSurface;
             mesh.WetSurface = false;
 
-            int divisions = !patch.IsSlope ? 1 : detailed ? TerrainPatch.GroundSubdivisions : CoarseGroundDivisions;
+            int divisions = GroundDivisions(patch, detailed);
             int stride = divisions + 1;
             float center = patch.Sample(0.5f, 0.5f);
             Span<Vector3> vertices = stackalloc Vector3[stride * stride];
