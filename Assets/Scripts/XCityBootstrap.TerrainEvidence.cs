@@ -31,6 +31,8 @@ namespace XCity
                 var c = new RoadPoint(x + 4.4f, z + 7.4f);
                 CheckReview(city.TryBuildSliderRoad(Side(a, b)) && city.TryBuildSliderRoad(Side(b, c)) &&
                     city.TryBuildSliderRoad(Side(c, a)), "could not close the triangle road");
+                CheckReview(city.RoadCurves.TryGetStreetCorner(x + 4, z + 7, out _) &&
+                    city.RoadCurves.TryGetStreetCorner(x - 10, z - 7, out _), "triangle must use geometric joins at both acute corners");
                 Debug.Log($"XCITY_TRIANGLE junction={city.RoadCurves.IsJunction(x + 4, z + 7)} " +
                     $"diagonalApproachJunction={city.RoadCurves.IsJunction(x + 3, z + 7)}");
                 return city;

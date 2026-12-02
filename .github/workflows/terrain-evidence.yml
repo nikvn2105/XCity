@@ -66,10 +66,25 @@ jobs:
             }
           grep -q 'XCITY_BUILD_BAR .* scroll=restored preview=retained' terrain-evidence/after/player.log
 
+      - name: Capture the corrected triangle at the matching angles
+        run: |
+          mkdir -p terrain-evidence/triangle
+          exe=terrain-player-after/StandaloneLinux64/XCity
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s '-screen 0 1280x720x24' "$exe" \
+            -force-gfx-direct -force-glcore -screen-fullscreen 0 -screen-width 1280 -screen-height 720 \
+            -logFile "$PWD/terrain-evidence/triangle/player.log" \
+            -xcityPreview "$PWD/terrain-evidence/triangle" -xcityTerrainEvidence -xcityTriangleRoad || {
+              tail -n 100 terrain-evidence/triangle/player.log
+              exit 1
+            }
+          grep -q 'XCITY_TRIANGLE junction=True diagonalApproachJunction=False' terrain-evidence/triangle/player.log
+          test -s terrain-evidence/triangle/triangle.png
+          test -s terrain-evidence/triangle/triangle-close-up.png
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: XCity-road-tab-preview
+          name: XCity-corrected-triangle-and-build-tabs
           path: |
             terrain-evidence/
             !terrain-evidence/after/zoom/
