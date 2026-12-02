@@ -99,7 +99,7 @@ namespace XCity
             warehouse = false;
             if ((uint)index >= GridSize * GridSize) return false;
             CityCell cell = GetCell(index / GridSize, index % GridSize);
-            warehouse = cell.Type == CellType.CivicService && cell.Model == BuildingModel.FarmWarehouse;
+            warehouse = cell.Type == CellType.CivicService && IsFarmFreightBuilding(cell.Model);
             return warehouse || cell.Type == CellType.Commercial && cell.Model is BuildingModel.Market or BuildingModel.NightMarket;
         }
 
@@ -117,10 +117,12 @@ namespace XCity
 
             if (warehouse)
             {
-                var source = _farmWarehouses[anchor];
-                units = source.Delivered;
+                var source = FarmFreightStock(anchor);
+                units = source.Delivered + source.SentToMill;
+                if (source.SentToMill > 0) return FarmDeliveryStatus.Delivered;
                 if (source.Stock == 0) return FarmDeliveryStatus.WarehouseEmpty;
-                if (source.Routes.Count == 0) return FarmDeliveryStatus.NoRoute;
+                if (source.Routes.Count == 0 && (source.Stock > source.Rice || !HasMillRoute(source)))
+                    return FarmDeliveryStatus.NoRoute;
                 if (source.MarketDemandMet) return FarmDeliveryStatus.MarketFull;
             }
             else
@@ -129,7 +131,7 @@ namespace XCity
                     return FarmDeliveryStatus.NoResult;
                 units = market.Received;
                 if (units == FarmMarketDemand) return FarmDeliveryStatus.MarketFull;
-                if (units == 0 && _farmWarehouses?.Count > 0 && !market.HasWarehouseRoute)
+                if (units == 0 && (_farmWarehouses?.Count > 0 || _riceMills?.Count > 0) && !market.HasWarehouseRoute)
                     return FarmDeliveryStatus.NoRoute;
             }
 

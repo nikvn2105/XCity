@@ -18,7 +18,8 @@ namespace XCity
             if (_trafficResult == null) return;
             _marketsWithProduce.Clear();
             if (_farmShipments != null)
-                foreach (var shipment in _farmShipments) _marketsWithProduce.Add(shipment.Market);
+                foreach (var shipment in _farmShipments)
+                    if (_produceMarkets?.ContainsKey(shipment.Market) == true) _marketsWithProduce.Add(shipment.Market);
 
             if (_mapGates.Count != 0)
             {

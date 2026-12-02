@@ -21,9 +21,15 @@ namespace XCity
             int facing, bool detail)
         {
             mesh.SetFrame(center + Vector3.up * CityChunkRenderer.BuildingBase, facing);
-            if (model == BuildingModel.FarmWarehouse)
+            if (CitySimulation.IsFarmFreightBuilding(model))
             {
                 BuildFarmWarehouse(mesh, detail);
+                if (model == BuildingModel.RiceMill)
+                {
+                    Box(mesh, -2.36f, 2.96f, -1.40f, 1.10f, 1.20f, 1.04f, FarmMetal);
+                    Box(mesh, -.85f, 2.56f, -1.40f, 2.25f, .30f, .58f, FarmSafety);
+                    Box(mesh, -2.36f, 3.61f, -1.40f, 1.26f, .10f, 1.18f, FarmSafety);
+                }
             }
             else
             {
