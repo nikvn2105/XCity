@@ -14,6 +14,7 @@ namespace XCity
             _simSpeed = 0f;
             _city.Sandbox = true;
             yield return null;
+            RoadPoint junction, branch, start, end;
             try
             {
                 Vector2Int site = PrepareReviewSite(width: 30, depth: 20);
@@ -26,8 +27,8 @@ namespace XCity
                 FitBuildBar();
                 _activeRoadType = RoadType.Street;
                 SelectTool(BuildTool.Road);
-                var start = new RoadPoint(site.x + 2.2f, site.y + 4.7f);
-                var end = new RoadPoint(site.x + 24.8f, site.y + 12.1f);
+                start = new RoadPoint(site.x + 2.2f, site.y + 4.7f);
+                end = new RoadPoint(site.x + 24.8f, site.y + 12.1f);
                 Tap(start);
                 BeginGesture(ScreenPoint(new RoadPoint(start.X + 3f, start.Z + 2f)));
                 var aligned = new RoadPoint(start.X + 5f, start.Z + .18f);
@@ -48,8 +49,9 @@ namespace XCity
                 _confirmBuild.onClick.Invoke();
                 ClearRoadAnchor();
                 var arc = new RoadArc(street);
-                RoadPoint junction = arc.Sample(arc.Length * .61f, out var tangent);
-                Tap(new RoadPoint(site.x + 23.2f, site.y + 17.3f));
+                junction = arc.Sample(arc.Length * .61f, out var tangent);
+                branch = new RoadPoint(site.x + 23.2f, site.y + 17.3f);
+                Tap(branch);
                 var nearJunction = ScreenPoint(junction - tangent.Right * .24f);
                 BeginGesture(ScreenPoint(junction - tangent.Right * .8f));
                 ContinueGesture(nearJunction);
@@ -167,6 +169,18 @@ namespace XCity
             CheckReview(_city.GetCell(placed.X, placed.Z).IsPlannedZone &&
                 _city.GetCell(placed.X, placed.Z).Roadside.Equals(placed.Frontage),
                 "zoning changed the parcel shown in the brush preview");
+            SelectTool(BuildTool.Pan);
+            foreach (bool reverse in new[] { false, true })
+            {
+                var motion = CaptureJunctionMotion(junction, branch, start, end, reverse);
+                while (true)
+                {
+                    try { if (!motion.MoveNext()) break; }
+                    catch (Exception error) { Debug.LogException(error); Application.Quit(1); yield break; }
+                    yield return motion.Current;
+                }
+            }
+            MeasureDenseJunctions();
             Debug.Log("XCITY_FRONTAGE_BUILD brush=pass drag=pass keepPose=pass material=pass");
             Debug.Log("XCITY_FREE_STREET offGrid=pass junction=pass roadside=pass liveSnap=pass");
             Application.Quit();

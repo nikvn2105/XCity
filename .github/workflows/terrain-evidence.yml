@@ -44,7 +44,7 @@ jobs:
 
       - name: Use the same capture code on both revisions
         run: |
-          for file in XCityBootstrap.MainMenu.cs XCityBootstrap.Preview.cs XCityBootstrap.TerrainEvidence.cs XCityBootstrap.TerrainEvidence.cs.meta; do
+          for file in XCityBootstrap.MainMenu.cs XCityBootstrap.Preview.cs XCityBootstrap.TerrainEvidence.cs XCityBootstrap.TerrainEvidence.cs.meta XCityBootstrap.LightingEvidence.cs XCityBootstrap.LightingEvidence.cs.meta; do
             cp "Assets/Scripts/$file" "terrain-before/Assets/Scripts/$file"
           done
           printf '%s\n' '-define:XCITY_CAPTURE_PREVIEW' > Assets/csc.rsp

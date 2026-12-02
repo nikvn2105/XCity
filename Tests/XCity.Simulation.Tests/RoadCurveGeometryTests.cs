@@ -47,6 +47,124 @@ namespace XCity.Tests
         }
 
         [Theory]
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        public void FreeStreetIntersectionKeepsItsAuthoredAsphaltAndCurb(bool reverseBranch, bool crossing)
+        {
+            var city = new CitySimulation();
+            var (x, z) = EconomyTests.FindLand(30, 20);
+            var a = new RoadPoint(x + 2.2f, z + 4.7f);
+            var b = new RoadPoint(x + 24.8f, z + 12.1f);
+            var axis = (b - a).Unit;
+            var meet = a + (b - a) * .61f;
+            var far = new RoadPoint(x + 23.2f, z + 17.3f);
+            var end = crossing ? meet - (far - meet) * .65f : meet;
+            Assert.True(city.TryBuildSliderRoad(RoadSegment.FromBend(a, b, RoadType.Street, 0f)));
+            Assert.True(city.TryBuildSliderRoad(RoadSegment.FromBend(reverseBranch ? end : far,
+                reverseBranch ? far : end, RoadType.Street, crossing ? 0f : reverseBranch ? -1f : 1f)));
+            Verify(city);
+            Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out var restored));
+            Verify(restored);
+            Assert.True(city.TryUndoBuild());
+            Assert.False(city.RoadCurves.TryGetStreetSurface((int)meet.X, (int)meet.Z, out _));
+
+            void Verify(CitySimulation sim)
+            {
+                var geometry = sim.RoadCurves;
+                Assert.True(geometry.TryGetStreetSurface((int)meet.X, (int)meet.Z, out _));
+                // Also cover the raster contacts farther down the street, visible in the Unity capture.
+                for (int tx = x; tx < x + 30; tx++)
+                for (int tz = z; tz < z + 20; tz++)
+                    if (geometry.IsJunction(tx, tz)) Assert.True(geometry.TryGetStreetSurface(tx, tz, out _));
+                for (int i = -10; i <= 10; i++)
+                {
+                    RoadPoint p = meet + axis * (i * .113f + .007f);
+                    AssertSurface(p + axis.Right * .31f, StreetLayer.Asphalt);
+                    AssertSurface(p - axis.Right * .31f, StreetLayer.Asphalt);
+                    if (!crossing)
+                    {
+                        AssertSurface(p + axis.Right * .39f, StreetLayer.Curb);
+                        AssertSurface(p + axis.Right * .49f, null);
+                    }
+                }
+
+                void AssertSurface(RoadPoint point, StreetLayer? expected)
+                {
+                    var hits = new System.Collections.Generic.List<StreetLayer>();
+                    for (int tx = (int)point.X - 2; tx <= (int)point.X + 2; tx++)
+                    for (int tz = (int)point.Z - 2; tz <= (int)point.Z + 2; tz++)
+                    {
+                        if (!geometry.TryGetStreetSurface(tx, tz, out var faces)) continue;
+                        foreach (var face in faces)
+                            if ((face.Layer == StreetLayer.Asphalt || face.Layer == StreetLayer.Curb) &&
+                                RoadRibbonClip.Contains(face.Points, point)) hits.Add(face.Layer);
+                    }
+                    if (expected.HasValue) Assert.Equal(expected.Value, Assert.Single(hits));
+                    else Assert.Empty(hits);
+                }
+            }
+        }
+
+        [Theory]
+        [InlineData(0, 1)]
+        [InlineData(1, 0)]
+        [InlineData(2, 0)]
+        [InlineData(0, 2)]
+        [InlineData(1, 2)]
+        [InlineData(2, 1)]
+        public void RoutedJunctionLanesStayOnTheRoadAcrossRasterShortcuts(int from, int to)
+        {
+            var city = new CitySimulation();
+            var (x, z) = EconomyTests.FindLand(30, 20);
+            var ends = new[] { new RoadPoint(x + 2.2f, z + 4.7f), new RoadPoint(x + 24.8f, z + 12.1f),
+                new RoadPoint(x + 23.2f, z + 17.3f) };
+            var road = RoadSegment.FromBend(ends[0], ends[1], RoadType.Street, 0f);
+            var main = new RoadArc(road);
+            var meet = main.Sample(main.Length * .61f, out _);
+            var turn = RoadSegment.FromBend(ends[2], meet, RoadType.Street, 1f);
+            var branch = new RoadArc(turn);
+            Assert.True(city.TryBuildSliderRoad(road));
+            Assert.True(city.TryBuildSliderRoad(turn));
+            var route = new System.Collections.Generic.List<int>();
+            int cx = (int)ends[from].X, cz = (int)ends[from].Z;
+            Assert.True(city.Roads.TryFindPath(cx, cz, (int)ends[to].X, (int)ends[to].Z, route));
+            int checkedCells = 0;
+            RoadPoint? previous = null;
+            var lane = new RoutedStreetLane();
+            for (int i = 0; i < route.Count; i++)
+            {
+                if (i > 0 && city.RoadCurves.IsJunction(cx, cz))
+                {
+                    Assert.True(city.RoadCurves.TryStreetPass(cx, cz, route[i - 1], route[i], out var pass));
+                    if (previous.HasValue) Assert.InRange((previous.Value - pass.Sample(0f, .17f)).Length, 0f, .001f);
+                    for (int sample = 0; sample <= 32; sample++)
+                    {
+                        float t = sample / 32f;
+                        Assert.InRange(Distance(pass.Sample(t, .17f)), 0f, RoadCatalog.StreetHalfWidth);
+                        Assert.InRange(Distance(pass.Sample(t, .39f)), 0f, RoadCatalog.StreetShoulder);
+                    }
+                    previous = pass.Sample(1f, .17f);
+                    checkedCells++;
+                }
+                else previous = null;
+                if (from < 2 && to < 2 && i > 0 && city.RoadCurves.HasStreetSurface(cx, cz))
+                {
+                    Assert.True(city.RoadCurves.TryThroughLane(cx, cz, route[i - 1], route[i], route, i, ref lane, out var through));
+                    var delta = through.Sample(1f, .39f) - through.Sample(0f, .39f);
+                    Assert.True(RoadPoint.Dot(delta, ends[to] - ends[from]) > 0f);
+                }
+                var dir = RoadCurveGeometry.Step(route[i]);
+                cx += (int)dir.X;
+                cz += (int)dir.Z;
+            }
+            Assert.True(checkedCells > 0);
+
+            float Distance(RoadPoint p) => System.Math.Min((main.Sample(main.ClosestDistance(p), out _) - p).Length,
+                (branch.Sample(branch.ClosestDistance(p), out _) - p).Length);
+        }
+
+        [Theory]
         [InlineData(0.335f, 0.335f)]
         [InlineData(0.445f, 0.5f)]
         [InlineData(-0.445f, -0.5f)]

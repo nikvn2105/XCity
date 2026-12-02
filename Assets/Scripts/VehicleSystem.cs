@@ -70,6 +70,7 @@ namespace XCity
             public VehicleTemplate Template;
             public List<int> Route; // directions to the destination; null while wandering
             public int RouteStep;
+            public RoutedStreetLane JunctionLane;
             public bool CarriesCargo, FarmDelivery;
             public HighwayDrive Highway;
             public int FarmWarehouse, FarmMarket, FarmRoadVersion;
@@ -1599,7 +1600,8 @@ namespace XCity
             return _city.SegmentAt(cell.x, cell.y) != 0 &&
                 CurvedRoadMotion.TryCreate(_city, cell, vehicle.InDir, vehicle.OutDir,
                     IsAvenue(cell) ? AvenueLane(vehicle) : IsPedestrian(cell) ? 0.125f : 0.17f, LaneOffset(vehicle, cell - Dir2D[vehicle.InDir]),
-                    LaneOffset(vehicle, cell + Dir2D[vehicle.OutDir]), _cellSize, out motion);
+                    LaneOffset(vehicle, cell + Dir2D[vehicle.OutDir]), _cellSize,
+                    vehicle.Route, vehicle.RouteStep, ref vehicle.JunctionLane, out motion);
         }
 
         private float VehiclePathLength(Vehicle vehicle)

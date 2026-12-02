@@ -58,6 +58,7 @@ namespace XCity
             public CitizenTemplate Template;
             public List<int> Route; // directions to the destination; null while strolling
             public int RouteStep;
+            public RoutedStreetLane JunctionLane;
             public int WalkStepsLeft;
         }
 
@@ -456,7 +457,8 @@ namespace XCity
             return _city.SegmentAt(cell.x, cell.y) != 0 &&
                 !IsSidewalkAt(cell - Dir2D[citizen.InDir]) && !IsSidewalkAt(cell + Dir2D[citizen.OutDir]) &&
                 CurvedRoadMotion.TryCreate(_city, cell, citizen.InDir, citizen.OutDir,
-                    CurvedSidewalk(cell, citizen.SideSign), legacySide, legacySide, _cellSize, out motion);
+                    CurvedSidewalk(cell, citizen.SideSign), legacySide, legacySide, _cellSize,
+                    citizen.Route, citizen.RouteStep, ref citizen.JunctionLane, out motion);
         }
 
         private float CitizenPathLength(Citizen citizen)
