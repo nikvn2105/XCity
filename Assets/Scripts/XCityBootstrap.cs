@@ -300,13 +300,15 @@ namespace XCity
             float orbitPitch = Mathf.Max(_camPitch, OrbitFloorPitch);
             Quaternion rot = Quaternion.Euler(orbitPitch, _camYaw, 0f);
             Vector3 pos = _camTarget + rot * new Vector3(0f, 0f, -_camDistance);
+            bool following = _followKind != FollowKind.None;
             float floorY = CameraFloorMinY(pos);
-            pos.y = Mathf.Max(pos.y, RequiredCameraMinY(pos, floorY));
-            // Translate the eye and its look point by the same amount to preserve the viewing angle.
-            _appliedCameraHeight = Mathf.Max(_cameraHeightOffset, floorY - pos.y);
+            float sightlineY = RequiredCameraMinY(pos, floorY);
+            pos.y = Mathf.Max(pos.y, sightlineY);
+            _appliedCameraHeight = Mathf.Max(_cameraHeightOffset, (following ? sightlineY : floorY) - pos.y);
             pos.y += _appliedCameraHeight;
             _cam.transform.position = pos;
-            _cam.transform.LookAt(_camTarget + Vector3.up * _appliedCameraHeight);
+            // The elevated camera keeps aiming at the followed vehicle.
+            _cam.transform.LookAt(following ? _camTarget : _camTarget + Vector3.up * _appliedCameraHeight);
             if (_camPitch < orbitPitch) _cam.transform.Rotate(_camPitch - orbitPitch, 0f, 0f, Space.Self); // head tilts up
             UpdateAtmosphereRanges();
         }
@@ -420,7 +422,7 @@ namespace XCity
             SetupWorldMap();
             SetupUXToolbar(_topButtons);
             SetupRotateButtons();
-            SetupCameraHeightStick();
+            SetupCameraVerticalSticks();
             SetupCurvatureControls();
             SetupInfoView();
             SetupTutorial();
@@ -563,6 +565,7 @@ namespace XCity
         {
             int joystickTouchId = _cameraJoystick?.ActivePointerId ?? int.MinValue;
             int heightTouchId = _cameraHeightStick?.ActivePointerId ?? int.MinValue;
+            int zoomTouchId = _cameraZoomStick?.ActivePointerId ?? int.MinValue;
             int activeCount = 0;
             Touch first = default, second = default;
             Touch singleEndedOrCanceled = default;
@@ -571,7 +574,8 @@ namespace XCity
             for (int i = 0; i < Input.touchCount; i++)
             {
                 Touch touch = Input.GetTouch(i);
-                if (touch.fingerId == joystickTouchId || touch.fingerId == heightTouchId) continue;
+                if (touch.fingerId == joystickTouchId || touch.fingerId == heightTouchId ||
+                    touch.fingerId == zoomTouchId) continue;
                 if (touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled)
                 {
                     if (touch.fingerId == _activeFingerId)

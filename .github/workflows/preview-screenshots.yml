@@ -95,7 +95,7 @@ jobs:
             mkdir -p "$folder"
             LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 ${width}x${height}x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width "$width" -screen-height "$height" -force-glcore -logFile "$folder/player.log" -xcityPreview "$folder" -xcityCameraControlsPreview || { grep -E 'Exception|XCITY_CAMERA_CONTROLS' "$folder/player.log"; exit 1; }
             test -s "$folder/camera-controls.png"
-            grep -q "XCITY_CAMERA_CONTROLS ${width}x${height} fixed=True reachable=True follow=outside-driver-free" "$folder/player.log"
+            grep -q "XCITY_CAMERA_CONTROLS ${width}x${height} fixed=True reachable=True follow=outside-driver-free height=outside zoom=outside" "$folder/player.log"
           done
 
       - name: Capture preview screenshots

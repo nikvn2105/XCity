@@ -483,7 +483,7 @@ namespace XCity
             {
                 yield return null;
                 if (!ViewingMap || (requireInspection && _inspectedCell != cell) || _isDragging ||
-                    _cameraHeightStick.IsHeld ||
+                    CameraVerticalStickHeld ||
                     _camTarget != expectedTarget || !Mathf.Approximately(_camDistance, expectedDistance))
                     break;
 
