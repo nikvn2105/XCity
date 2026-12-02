@@ -51,6 +51,8 @@ namespace XCity
             foreach (int station in city.RailYardStations) Mark(station);
         }
 
+        internal bool Busy(int station) => _workers.TryGetValue(station, out var worker) && worker.Transfer.Active;
+
         private void Mark(int station) => _dirty.Add(station);
 
         private void LayoutChanged(int station)

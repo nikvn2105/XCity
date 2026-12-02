@@ -17,6 +17,7 @@ namespace XCity
             internal int RoadVersion, PreviousRoad;
             internal float UnloadTime;
             internal bool AtTerminal;
+            internal TruckYardUnloader.Job Unloading;
         }
 
         private const float FreightDwell = 5f;
@@ -29,7 +30,8 @@ namespace XCity
         private readonly List<int> _freightReturnCheck = new List<int>();
         private Func<FreightOrder, bool> _canDispatchFreight;
         private Predicate<FreightOrder> _isInvalidFreight;
-        private Mesh _freightBoxMesh, _freightContainerMesh;
+        private Mesh _freightBoxMesh, _freightContainerMesh, _freightEmptyMesh;
+        private TruckYardUnloader _roadYardUnloader;
         private int _freightRoadVersion = -1, _freightDispatchRoad, _freightSearches;
         private long _freightTick = -1;
         private float _freightDispatchTimer;
@@ -111,6 +113,7 @@ namespace XCity
             truck.RoadVersion = _freightRoadVersion;
             truck.PreviousRoad = -1;
             truck.UnloadTime = 0f;
+            truck.Unloading = null;
             var vehicle = truck.Vehicle;
             vehicle.Id = ++_nextVehicleId;
             vehicle.Template = VehicleMeshFactory.FreightTruck(order.IsContainer);
@@ -143,14 +146,64 @@ namespace XCity
         {
             Mesh existing = container ? _freightContainerMesh : _freightBoxMesh;
             if (existing != null) return existing;
-            var mesh = new Mesh { name = template.DisplayName };
-            mesh.vertices = template.Vertices;
-            mesh.normals = template.Normals;
-            mesh.colors32 = template.Colors;
-            mesh.triangles = template.Triangles;
+            Mesh mesh = CreateFreightMesh(template);
             if (container) _freightContainerMesh = mesh;
             else _freightBoxMesh = mesh;
             return mesh;
+        }
+
+        internal static Mesh CreateFreightMesh(VehicleTemplate template)
+        {
+            var mesh = new Mesh { name = template.DisplayName, vertices = template.Vertices, normals = template.Normals,
+                colors32 = template.Colors, triangles = template.Triangles };
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private void EmptyFreightTrailer(FreightTruck truck)
+        {
+            if (!truck.Order.IsContainer) return;
+            truck.Vehicle.Template = VehicleMeshFactory.EmptyContainerTruck;
+            truck.Filter.sharedMesh = _freightEmptyMesh ??= CreateFreightMesh(truck.Vehicle.Template);
+        }
+
+        private bool AdvancePortTruckUnloading(FreightTruck truck, float dt)
+        {
+            int port = truck.Order.Destination;
+            int road = CitySimulation.CellIndex(truck.Vehicle.Cell.x, truck.Vehicle.Cell.y);
+            if (!_city.FreightEndpointExists(truck.Order, origin: false))
+            {
+                if (truck.Unloading != null) FinishPortTruckUnloading(truck, applied: false);
+                return true;
+            }
+
+            _roadYardUnloader ??= new TruckYardUnloader(_cellSize,
+                _go.GetComponent<MeshRenderer>().sharedMaterial, _go.transform);
+            if (truck.Unloading == null)
+            {
+                if (_roadYardUnloader.Busy(port)) return false;
+                if (!_city.TryPortTruckDrop(port, road, out var slot)) return true;
+                Vector3 drop = TruckYardUnloader.YardPosition(slot, _cellSize, port: true);
+                truck.Unloading = _roadYardUnloader.Start(port, truck.Body, drop);
+                _city.ShowPortTruckUnloading(port, true);
+            }
+
+            var job = truck.Unloading;
+            _roadYardUnloader.Update(job, dt, truck.Body.gameObject.activeInHierarchy);
+            if (job.Transfer.Holder == RailContainerHolder.Forklift) EmptyFreightTrailer(truck);
+            if (job.Transfer.Stage != RailForkliftStage.Place) return false;
+            FinishPortTruckUnloading(truck, applied: true);
+            return true;
+        }
+
+        private void FinishPortTruckUnloading(FreightTruck truck, bool applied)
+        {
+            _roadYardUnloader.Finish(truck.Unloading, applied);
+            truck.Unloading = null;
+            _city.ShowPortTruckUnloading(truck.Order.Destination, false);
+            if (applied) return;
+            truck.Vehicle.Template = VehicleMeshFactory.FreightTruck(true);
+            truck.Filter.sharedMesh = FreightMesh(truck.Vehicle.Template, true);
         }
 
         private void AdvanceFreightTruck(FreightTruck truck, float dt, bool preview = false)
@@ -159,8 +212,17 @@ namespace XCity
             if (dt <= 0f || truck.Itinerary.Leg == FreightLeg.Complete) return;
             if (truck.Itinerary.Leg == FreightLeg.Unloading)
             {
-                truck.UnloadTime -= dt;
-                if (truck.UnloadTime > 0f) return;
+                if (truck.Order.PortExport)
+                {
+                    if (!AdvancePortTruckUnloading(truck, dt)) return;
+                }
+                else
+                {
+                    truck.UnloadTime -= dt;
+                    if (truck.UnloadTime > 0f) return;
+                }
+                // If the destination was removed mid-unload, the truck takes its container back.
+                if (!truck.Order.PortExport) EmptyFreightTrailer(truck);
                 truck.Itinerary.ReturnHome();
                 if (!ReplanFreightTruck(truck)) return;
             }
@@ -291,6 +353,36 @@ namespace XCity
             truck.Body.SetPositionAndRotation(truck.Position, Quaternion.LookRotation(truck.Tangent));
         }
 
+#if XCITY_CAPTURE_PREVIEW
+        internal Vector3 PreviewPortTruckUnloadingPhase(int port, RailContainerHolder holder)
+        {
+            if (holder == RailContainerHolder.Truck)
+            {
+                _freightDispatchRoad = _city.FreightAccessRoad(new FreightOrder(FreightSource.Industry, -1, port,
+                    portExport: true), origin: false);
+                if (_freightDispatchRoad < 0) throw new InvalidOperationException("The preview port has no yard road.");
+                _freightDispatchRoute.Clear();
+                SpawnFreightTruck(new FreightOrder(FreightSource.Industry, -1, port, portExport: true));
+            }
+            FreightTruck truck = _freightTrucks[_freightTrucks.Count - 1];
+            truck.Body.gameObject.SetActive(true);
+            for (int frame = 0; frame < 800; frame++)
+            {
+                AdvanceFreightTruck(truck, .05f, preview: true);
+                var job = truck.Unloading;
+                if (holder == RailContainerHolder.Yard && job == null && truck.Filter.sharedMesh == _freightEmptyMesh)
+                    return truck.Body.position;
+                if (job == null || job.Transfer.Holder != holder) continue;
+                if (holder == RailContainerHolder.Truck && truck.Filter.sharedMesh == _freightContainerMesh)
+                    return (truck.Body.position + job.Drop) * .5f;
+                if (holder == RailContainerHolder.Forklift && job.Transfer.Stage == RailForkliftStage.Carry &&
+                    job.Transfer.Progress > .35f && truck.Filter.sharedMesh == _freightEmptyMesh)
+                    return (truck.Body.position + job.Cargo.position) * .5f;
+            }
+            throw new InvalidOperationException("The port truck did not reach " + holder);
+        }
+#endif
+
         internal Vector3 PreviewFreightMission(FreightOrder order, bool unloading)
         {
             int start = _city.FreightAccessRoad(order, origin: true);
@@ -336,11 +428,17 @@ namespace XCity
 
         internal void DisposeFreightVisuals()
         {
-            foreach (var truck in _freightTrucks) _city.FreightMissions.Complete(truck.Order);
+            foreach (var truck in _freightTrucks)
+            {
+                if (truck.Unloading != null) FinishPortTruckUnloading(truck, applied: false);
+                _city.FreightMissions.Complete(truck.Order);
+            }
+            _roadYardUnloader?.Dispose();
             _freightTrucks.Clear();
             _freightPool.Clear();
             if (_freightBoxMesh != null) UnityEngine.Object.Destroy(_freightBoxMesh);
             if (_freightContainerMesh != null) UnityEngine.Object.Destroy(_freightContainerMesh);
+            if (_freightEmptyMesh != null) UnityEngine.Object.Destroy(_freightEmptyMesh);
         }
 
         internal void RefreshFreightVisibility()

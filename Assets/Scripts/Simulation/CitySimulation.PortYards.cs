@@ -277,11 +277,57 @@ namespace XCity
             return handoff;
         }
 
+        private readonly HashSet<int> _portTruckContainerHidden = new HashSet<int>();
+
+        internal void ShowPortTruckUnloading(int port, bool unloading)
+        {
+            if (unloading ? _portTruckContainerHidden.Add(port) : _portTruckContainerHidden.Remove(port))
+                NotifyPortYards(port);
+        }
+
+        internal bool TryPortTruckDrop(int port, int road, out RailYardSlot slot)
+        {
+            slot = default;
+            if (!_portYards.TryGetValue(port, out var yards)) return false;
+            PortYardStock stock = _portStocks.GetValueOrDefault(port);
+            if (stock.exports > 0)
+            {
+                int ordinal = stock.Total - 1;
+                foreach (int yard in yards)
+                {
+                    if (ordinal < PortYardCapacity)
+                    {
+                        int tile = ordinal / 4;
+                        if (tile >= 4) tile++;
+                        slot = new RailYardSlot(yard + tile / PortYardSize * GridSize + tile % PortYardSize, ordinal % 4);
+                        return true;
+                    }
+                    ordinal -= PortYardCapacity;
+                }
+            }
+
+            // An already-accounted shipment can have sailed before its display truck arrives.
+            // In that case animate the handoff at the yard entrance without adding inventory.
+            int rx = road / GridSize, rz = road % GridSize, best = int.MaxValue;
+            foreach (int yard in yards)
+            for (int dx = 0; dx < PortYardSize; dx++)
+            for (int dz = 0; dz < PortYardSize; dz++)
+            {
+                int x = yard / GridSize + dx, z = yard % GridSize + dz;
+                int distance = Math.Abs(rx - x) + Math.Abs(rz - z);
+                if (distance >= best) continue;
+                best = distance;
+                slot = new RailYardSlot(CellIndex(x, z), 0);
+            }
+            return best != int.MaxValue;
+        }
+
         internal int PortYardTileContainers(int x, int z, CityCell tile)
         {
             int port = tile.PortOwner - 1;
             if (!_portYards.TryGetValue(port, out var yards)) return 0;
-            int remaining = _portStocks.GetValueOrDefault(port).Total;
+            PortYardStock stock = _portStocks.GetValueOrDefault(port);
+            int remaining = stock.Total - (stock.exports > 0 && _portTruckContainerHidden.Contains(port) ? 1 : 0);
             int anchor = tile.PortYardAnchor - 1;
             foreach (int yard in yards)
             {

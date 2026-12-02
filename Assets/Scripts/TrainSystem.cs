@@ -74,9 +74,14 @@ namespace XCity
             _size = size;
             _material = material;
             _parent = parent;
-            _cargoTrucks = new RailCargoTrucks(city, size, material, parent);
             _forklifts = new RailYardForklifts(city, size, material, parent);
+            _cargoTrucks = new RailCargoTrucks(city, size, material, parent, _forklifts.Busy);
         }
+
+#if XCITY_CAPTURE_PREVIEW
+        internal Vector3 PreviewTruckUnloadingPhase(int station, RailContainerHolder holder) =>
+            _cargoTrucks.PreviewUnloadingPhase(station, holder);
+#endif
 
         internal bool TryPreviewForklift(int station, bool loading, out Vector3 position) =>
             _forklifts.TryCarrying(station, loading, out position);
@@ -106,6 +111,7 @@ namespace XCity
                     if (train.Dwell > 0f) continue;
                     if (train.Containers != null)
                     {
+                        if (_cargoTrucks.IsUnloadingAt(train.Route.Stations[train.CurrentStop])) continue;
                         bool done = _forklifts.Service(train.Route, train.Slot, train.CurrentStop, train.Direction,
                             train.Containers, dt, out bool carried, out bool placed);
                         if (placed || carried != train.WagonContainerCarried) RefreshLoad(train, carried);

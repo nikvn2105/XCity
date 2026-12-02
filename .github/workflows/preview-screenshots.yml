@@ -59,6 +59,14 @@ jobs:
           exe="$(find build/StandaloneLinux64 -maxdepth 2 -type f -name XCity | head -n1)"
           test -n "$exe"
           chmod +x "$exe" || sudo chmod +x "$exe"
+          mkdir -p preview/truck-unloading
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 1280x720x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width 1280 -screen-height 720 -force-glcore -logFile "$PWD/preview/truck-unloading/player.log" -xcityPreview "$PWD/preview/truck-unloading" -xcityTruckUnloadingPreview || { tail -n 100 preview/truck-unloading/player.log; exit 1; }
+          grep -q 'XCITY_TRUCK_UNLOAD rail=pass port=pass loaded=pass forklift=pass empty=pass stock=pass' preview/truck-unloading/player.log
+          for yard in rail port; do
+            for phase in loaded forklift empty; do
+              test -s "preview/truck-unloading/$yard-truck-$phase.png"
+            done
+          done
           mkdir -p preview/build-card-art
           LIBGL_ALWAYS_SOFTWARE=1 timeout 180 xvfb-run -a -s "-screen 0 1280x720x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width 1280 -screen-height 720 -force-glcore -logFile "$PWD/preview/build-card-art/player.log" -xcityPreview "$PWD/preview/build-card-art" -xcityBuildCardArt || { tail -n 100 preview/build-card-art/player.log; exit 1; }
           python3 .github/scripts/verify-build-card-art.py preview/build-card-art

@@ -10,9 +10,14 @@ namespace XCity
         {
             internal RailShipment Shipment;
             internal Transform Truck;
+            internal MeshFilter Filter;
+            internal TruckYardUnloader.Job Unloading;
+            internal RailYardSlot DropSlot;
+            internal int StartRoad;
+            internal bool Empty;
             internal readonly List<int> Directions = new List<int>();
             internal int Road, Step, RoadVersion, Goal, GateCell;
-            internal float Progress, GateProgress;
+            internal float Progress, GateProgress, EmptyWait;
             internal bool LeavingYard;
         }
 
@@ -23,16 +28,24 @@ namespace XCity
         private readonly Transform _parent;
         private readonly List<Trip> _trips = new List<Trip>();
         private readonly List<int> _route = new List<int>();
-        private Mesh _mesh;
+        private readonly Stack<Trip> _pool = new Stack<Trip>(MaxTrucks);
+        private readonly TruckYardUnloader _unloader;
+        private readonly Func<int, bool> _trainForkliftBusy;
+        private Mesh _mesh, _emptyMesh;
         private float _dispatchTimer;
 
-        internal RailCargoTrucks(CitySimulation city, float cellSize, Material material, Transform parent)
+        internal RailCargoTrucks(CitySimulation city, float cellSize, Material material, Transform parent,
+            Func<int, bool> trainForkliftBusy)
         {
             _city = city;
             _cellSize = cellSize;
             _material = material;
             _parent = parent;
+            _trainForkliftBusy = trainForkliftBusy;
+            _unloader = new TruckYardUnloader(cellSize, material, parent);
         }
+
+        internal bool IsUnloadingAt(int station) => _unloader.Busy(station);
 
         internal void Update(float dt)
         {
@@ -40,6 +53,17 @@ namespace XCity
             for (int i = _trips.Count - 1; i >= 0; i--)
             {
                 Trip trip = _trips[i];
+                if (trip.Unloading != null)
+                {
+                    if (FinishUnloading(trip, dt)) Remove(i);
+                    continue;
+                }
+                if (trip.EmptyWait > 0f)
+                {
+                    trip.EmptyWait -= dt;
+                    if (trip.EmptyWait <= 0f) Remove(i);
+                    continue;
+                }
                 if (trip.RoadVersion != _city.Roads.Version && !Replan(trip))
                 {
                     Remove(i);
@@ -66,17 +90,18 @@ namespace XCity
                 }
                 if (trip.Step == trip.Directions.Count)
                 {
-                    if (trip.Shipment.phase == RailShipmentPhase.TruckToOrigin && trip.GateCell != trip.Goal)
+                    if (!trip.Empty && trip.Shipment.phase == RailShipmentPhase.TruckToOrigin)
                     {
-                        trip.GateProgress += dt * 4f / _cellSize;
-                        if (trip.GateProgress < 1f)
+                        if (trip.GateCell != trip.Goal && trip.GateProgress < 1f)
                         {
+                            trip.GateProgress = Mathf.Min(1f, trip.GateProgress + dt * 4f / _cellSize);
                             PlaceGate(trip, leaving: false);
-                            continue;
+                            if (trip.GateProgress < 1f) continue;
                         }
+                        if (TryStartUnloading(trip)) continue;
                     }
+                    if (!trip.Empty) _city.RailTruckArrived(trip.Shipment);
                     Remove(i);
-                    _city.RailTruckArrived(trip.Shipment);
                 }
                 else Place(trip);
             }
@@ -106,32 +131,92 @@ namespace XCity
                 if (collecting && item.portOrigin) item.firstRoad = start;
                 if (!collecting && !_city.StartRailPickup(item)) continue;
                 int gateCell = _city.RailStationGateCell(collecting ? item.origin : item.destination, gate);
-                if (_route.Count == 0 && gateCell == gate)
-                {
-                    _city.RailTruckArrived(item);
-                    return;
-                }
-                string name = !collecting ? "Rail cargo delivery" : item.portOrigin ? "Port cargo to freight station" : "Rail cargo inbound";
-                var truck = new GameObject(name);
-                truck.transform.SetParent(_parent, false);
-                truck.AddComponent<MeshFilter>().sharedMesh = _mesh ??= BuildMesh();
-                truck.AddComponent<MeshRenderer>().sharedMaterial = _material;
-                var trip = new Trip
-                {
-                    Shipment = item, Truck = truck.transform, Road = start,
-                    Goal = goal, RoadVersion = _city.Roads.Version, GateCell = gateCell, LeavingYard = !collecting && gateCell != gate
-                };
+                Trip trip = _pool.Count == 0 ? CreateTrip() : _pool.Pop();
+                trip.Shipment = item;
+                trip.Road = trip.StartRoad = start;
+                trip.Goal = goal;
+                trip.RoadVersion = _city.Roads.Version;
+                trip.GateCell = gateCell;
+                trip.LeavingYard = !collecting && gateCell != gate;
+                trip.Progress = trip.GateProgress = trip.EmptyWait = 0f;
+                trip.Step = 0;
+                trip.Empty = false;
+                trip.Filter.sharedMesh = _mesh ??= VehicleSystem.CreateFreightMesh(VehicleMeshFactory.FreightTruck(true));
+                trip.Directions.Clear();
                 trip.Directions.AddRange(_route);
                 _trips.Add(trip);
-                if (trip.LeavingYard || trip.Directions.Count == 0) PlaceGate(trip, trip.LeavingYard);
-                else Place(trip);
+                trip.Truck.gameObject.SetActive(true);
+                if (trip.LeavingYard) PlaceGate(trip, leaving: true);
+                else if (trip.Directions.Count > 0) Place(trip);
+                else PlaceAtRoad(trip);
                 return;
             }
         }
 
+        private Trip CreateTrip()
+        {
+            var truck = new GameObject("Rail container truck");
+            truck.transform.SetParent(_parent, false);
+            var filter = truck.AddComponent<MeshFilter>();
+            truck.AddComponent<MeshRenderer>().sharedMaterial = _material;
+            return new Trip { Truck = truck.transform, Filter = filter };
+        }
+
+        private bool TryStartUnloading(Trip trip)
+        {
+            int station = trip.Shipment.origin;
+            if (_unloader.Busy(station) || _trainForkliftBusy(station)) return true;
+            if (!_city.TryRailYardSlot(station, _city.RailYardInventory(station).Stock, out trip.DropSlot)) return false;
+            Vector3 drop = TruckYardUnloader.YardPosition(trip.DropSlot, _cellSize, port: false);
+            trip.Unloading = _unloader.Start(station, trip.Truck, drop);
+            return true;
+        }
+
+        private bool FinishUnloading(Trip trip, float dt)
+        {
+            var job = trip.Unloading;
+            int station = trip.Shipment.origin;
+            if (trip.Shipment.phase != RailShipmentPhase.TruckToOrigin ||
+                !_city.RailYardOwnsSlot(station, trip.DropSlot) || _city.RailStationRoad(station) != trip.Goal)
+                return true;
+            _unloader.Update(job, dt, visible: true);
+            if (job.Transfer.Holder == RailContainerHolder.Forklift)
+                trip.Filter.sharedMesh = _emptyMesh ??= VehicleSystem.CreateFreightMesh(VehicleMeshFactory.EmptyContainerTruck);
+            if (job.Transfer.Stage != RailForkliftStage.Place) return false;
+            _city.RailTruckArrived(trip.Shipment);
+            bool stored = trip.Shipment.phase == RailShipmentPhase.Waiting;
+            _unloader.Finish(job, stored);
+            trip.Unloading = null;
+            if (!stored) return true;
+
+            trip.Empty = true;
+            trip.Goal = trip.StartRoad;
+            trip.LeavingYard = trip.GateCell != trip.Road;
+            trip.Progress = trip.GateProgress = 0f;
+            if (!Replan(trip) || trip.Directions.Count == 0) trip.EmptyWait = 1f;
+            return false;
+        }
+
+        private void PlaceAtRoad(Trip trip)
+        {
+            int exits = (int)_city.Roads.GetVehicleExits(trip.Road / CitySimulation.GridSize, trip.Road % CitySimulation.GridSize);
+            int direction = 3;
+            for (int i = 0; i < 4; i++)
+                if ((exits & (1 << i)) != 0) { direction = i; break; }
+            Vector3 heading = RailAlignment.Direction(direction);
+            Vector3 center = CellCenter(trip.Road) + Vector3.Cross(Vector3.up, heading) * (.18f * _cellSize);
+            trip.Truck.SetPositionAndRotation(center, Quaternion.LookRotation(heading));
+        }
+
+        private Vector3 CellCenter(int tile)
+        {
+            int x = tile / CitySimulation.GridSize, z = tile % CitySimulation.GridSize;
+            return new Vector3((x + .5f) * _cellSize, WorldTerrain.SurfaceY(x, z) + .055f, (z + .5f) * _cellSize);
+        }
+
         private bool Replan(Trip trip)
         {
-            if (trip.Shipment.phase == RailShipmentPhase.TruckToOrigin)
+            if (!trip.Empty && trip.Shipment.phase == RailShipmentPhase.TruckToOrigin)
             {
                 trip.Goal = _city.RailStationRoad(trip.Shipment.origin);
                 if (trip.Goal >= 0) trip.GateCell = _city.RailStationGateCell(trip.Shipment.origin, trip.Goal);
@@ -177,25 +262,50 @@ namespace XCity
                 (tile % CitySimulation.GridSize + .5f) * _cellSize);
         }
 
-        private static Mesh BuildMesh()
+#if XCITY_CAPTURE_PREVIEW
+        internal Vector3 PreviewUnloadingPhase(int station, RailContainerHolder holder)
         {
-            var model = VehicleMeshFactory.FarmTruck;
-            var mesh = new Mesh { name = "Rail container truck", vertices = model.Vertices, normals = model.Normals,
-                colors32 = model.Colors, triangles = model.Triangles };
-            mesh.RecalculateBounds();
-            return mesh;
+            for (int frame = 0; frame < 800; frame++)
+            {
+                Update(.05f);
+                foreach (var trip in _trips)
+                {
+                    if (trip.Shipment.origin != station) continue;
+                    if (holder == RailContainerHolder.Yard && trip.Empty && trip.Filter.sharedMesh == _emptyMesh)
+                        return trip.Truck.position;
+                    var job = trip.Unloading;
+                    if (job == null || job.Transfer.Holder != holder) continue;
+                    if (holder == RailContainerHolder.Truck && trip.Filter.sharedMesh == _mesh)
+                        return (trip.Truck.position + job.Drop) * .5f;
+                    if (holder == RailContainerHolder.Forklift && job.Transfer.Stage == RailForkliftStage.Carry &&
+                        job.Transfer.Progress > .35f && trip.Filter.sharedMesh == _emptyMesh)
+                        return (trip.Truck.position + job.Cargo.position) * .5f;
+                }
+            }
+            throw new InvalidOperationException("The station truck did not reach " + holder);
         }
+#endif
 
         private void Remove(int index)
         {
-            UnityEngine.Object.Destroy(_trips[index].Truck.gameObject);
+            Trip trip = _trips[index];
+            if (trip.Unloading != null)
+            {
+                _unloader.Finish(trip.Unloading, applied: false);
+                trip.Unloading = null;
+            }
+            trip.Truck.gameObject.SetActive(false);
             _trips.RemoveAt(index);
+            _pool.Push(trip);
         }
 
         public void Dispose()
         {
             for (int i = _trips.Count - 1; i >= 0; i--) Remove(i);
+            foreach (var trip in _pool) UnityEngine.Object.Destroy(trip.Truck.gameObject);
+            _unloader.Dispose();
             if (_mesh != null) UnityEngine.Object.Destroy(_mesh);
+            if (_emptyMesh != null) UnityEngine.Object.Destroy(_emptyMesh);
         }
     }
 }

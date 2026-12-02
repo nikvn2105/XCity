@@ -3,16 +3,14 @@ using System;
 namespace XCity
 {
     internal enum RailForkliftStage : byte { Idle, Approach, Lift, Carry, Lower, Place, Complete, Cancelled }
-    internal enum RailContainerHolder : byte { None, Train, Forklift, Yard }
+    internal enum RailContainerHolder : byte { None, Train, Forklift, Yard, Truck }
 
     // The source keeps the shipment in the ledger until placement. Only its model
     // changes holder while the load is on the forks, so cancellation needs no rollback.
     internal sealed class RailForkliftTransfer
     {
         private float _elapsed, _duration, _approach, _carry;
-        private bool _loading;
-        private RailContainerHolder Source => _loading ? RailContainerHolder.Yard : RailContainerHolder.Train;
-        private RailContainerHolder Destination => _loading ? RailContainerHolder.Train : RailContainerHolder.Yard;
+        private RailContainerHolder _source, _destination;
 
         internal RailForkliftStage Stage { get; private set; }
         internal RailContainerHolder Holder { get; private set; }
@@ -21,11 +19,19 @@ namespace XCity
             RailForkliftStage.Carry or RailForkliftStage.Lower or RailForkliftStage.Place;
 
         internal void Start(bool loading, float approachDistance, float carryDistance)
+            => Start(loading ? RailContainerHolder.Yard : RailContainerHolder.Train,
+                loading ? RailContainerHolder.Train : RailContainerHolder.Yard, approachDistance, carryDistance);
+
+        internal void StartTruckUnload(float approachDistance, float carryDistance) =>
+            Start(RailContainerHolder.Truck, RailContainerHolder.Yard, approachDistance, carryDistance);
+
+        private void Start(RailContainerHolder source, RailContainerHolder destination, float approachDistance, float carryDistance)
         {
-            _loading = loading;
+            _source = source;
+            _destination = destination;
             _approach = Math.Max(.2f, approachDistance / 4f);
             _carry = Math.Max(.2f, carryDistance / 4f);
-            Holder = Source;
+            Holder = _source;
             Enter(RailForkliftStage.Approach, _approach);
         }
 
@@ -57,14 +63,14 @@ namespace XCity
         {
             if (Stage != RailForkliftStage.Place) return;
             if (!applied) { Cancel(); return; }
-            Holder = Destination;
+            Holder = _destination;
             Stage = RailForkliftStage.Complete;
         }
 
         internal void Cancel()
         {
             if (!Active) return;
-            Holder = Source;
+            Holder = _source;
             Stage = RailForkliftStage.Cancelled;
         }
 

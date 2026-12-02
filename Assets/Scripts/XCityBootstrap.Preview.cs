@@ -57,6 +57,20 @@ namespace XCity
                 }
                 yield break;
             }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityTruckUnloadingPreview") >= 0)
+            {
+                try
+                {
+                    CaptureTruckUnloadingPreview();
+                    Application.Quit();
+                }
+                catch (Exception error)
+                {
+                    Debug.LogException(error);
+                    Application.Quit(1);
+                }
+                yield break;
+            }
             if (OpeningPreview)
             {
                 yield return CaptureOpeningPreview();
@@ -845,7 +859,7 @@ namespace XCity
             throw new InvalidOperationException("Cannot place the preview highway on this map.");
         }
 
-        private (int Origin, int Destination) BuildRailForkliftPreview(bool freight = true, bool parallel = false)
+        private (int Origin, int Destination) BuildRailForkliftPreview(bool freight = true, bool parallel = false, bool incomingTruck = false)
         {
             const int width = 18, depth = 8;
             for (int x = 165; x < GridSize - width; x++)
@@ -891,7 +905,7 @@ namespace XCity
                 }
 
                 var arrivals = new List<RailShipment>();
-                for (int i = 0; i < 3; i++)
+                for (int i = 0; i < (incomingTruck ? 1 : 3); i++)
                 {
                     int factory = CitySimulation.CellIndex(x + i, sz + 2);
                     int shop = CitySimulation.CellIndex(x + width - 1 - i, sz + 2);
@@ -902,6 +916,7 @@ namespace XCity
                     });
                 }
                 _city.QueueRailShipments(arrivals);
+                if (incomingTruck) return (origin, destination);
                 foreach (var item in arrivals) _city.RailTruckArrived(item);
                 if (_city.RailYardInventory(origin).Stock != arrivals.Count)
                     throw new InvalidOperationException("The preview yard did not receive its truck containers.");
