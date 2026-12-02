@@ -53,6 +53,16 @@ namespace XCity.Tests
             Assert.True(restored.TryFindHighwayRoute(a, b, route));
 
             var interior = route[route.Count / 2];
+            if (interior.Deck == null)
+            {
+                var diamond = restored.DiamondInterchanges.Values.FirstOrDefault(node => node.Highway == interior.Id);
+                if (diamond != null)
+                {
+                    Assert.True(restored.TrySetCell(diamond.Saved.x, diamond.Saved.z, CellType.Empty));
+                    Assert.Null(restored.DiamondAt(diamond.Saved.x, diamond.Saved.z));
+                    Assert.True(restored.TryFindHighwayRoute(a, b, route));
+                }
+            }
             Assert.True(interior.Deck != null ? restored.RemoveElevatedHighway(interior.Id) :
                 restored.TrySetCell(interior.Geometry.Tiles.Keys.First() / CitySimulation.GridSize,
                     interior.Geometry.Tiles.Keys.First() % CitySimulation.GridSize, CellType.Empty));
@@ -118,6 +128,35 @@ namespace XCity.Tests
             Assert.Empty(restored.Highways);
             Assert.Empty(restored.ElevatedHighways);
             Assert.Empty(restored.MapGates);
+        }
+
+        [Fact]
+        public void StarterHighwayIncludesFreeDiamondInterchangeReadyToConnect()
+        {
+            WorldTerrain.Use(new MapSpec(MapStyle.Continent, 9));
+            var city = new CitySimulation();
+            int cash = city.Money;
+            Assert.True(city.TryGenerateStarterHighway());
+            Assert.Equal(cash, city.Money);
+            var diamond = Assert.Single(city.DiamondInterchanges).Value;
+            city.Tick();
+            Assert.Equal(0, city.LastBudget.Roads);
+
+            // Player can immediately connect a street to either bank of the starter diamond for outside access.
+            var route = new OutsideRoute();
+            for (int side = 0; side < 2; side++)
+            {
+                int bank = diamond.Ramps[side * 2].Bank;
+                Assert.True(city.TryFindOutsideRoute(bank, export: false, route));
+                Assert.True(city.TryFindOutsideRoute(bank, export: true, route));
+            }
+
+            var save = city.CreateSnapshot();
+            UnityJsonSaveTests.LikeJsonUtility(save);
+            Assert.True(CitySimulation.TryRestore(save, out var restored));
+            Assert.Single(restored.DiamondInterchanges);
+            restored.Tick();
+            Assert.Equal(0, restored.LastBudget.Roads);
         }
     }
 }

@@ -1014,7 +1014,7 @@ namespace XCity
                 if (policiesOn && (PolicyAt(x, z) & CityPolicy.Recycling) != 0) recyclingUnits += GarbageUnits(cell);
                 if (cell.Type == CellType.Road)
                 {
-                    int upkeep = cell.RoadType == RoadType.Highway && IsStarterHighwayAt(x, z, 0)
+                    int upkeep = (cell.RoadType == RoadType.Highway && IsStarterHighwayAt(x, z, 0)) || IsStarterDiamondBank(x, z)
                         ? 0 : RoadCatalog.Upkeep(cell.RoadType);
                     budget.Roads += upkeep;
                     if (captureStatistics)
