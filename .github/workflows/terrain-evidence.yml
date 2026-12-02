@@ -27,57 +27,13 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           lfs: true
 
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.BASELINE_COMMIT }}
-          path: terrain-before
-          lfs: true
-
-      - name: Use the same capture code on both revisions
-        run: |
-          cp Assets/Scripts/XCityBootstrap.TerrainEvidence.cs terrain-before/Assets/Scripts/
-          printf '%s\n' '-define:XCITY_CAPTURE_PREVIEW' > Assets/csc.rsp
-          printf '%s\n' '-define:XCITY_CAPTURE_PREVIEW' > terrain-before/Assets/csc.rsp
+      - name: Enable capture-only scripts
+        run: printf '%s\n' '-define:XCITY_CAPTURE_PREVIEW' > Assets/csc.rsp
 
       - name: Install the software renderer and video encoder
         run: |
           sudo apt-get update
           sudo apt-get install -y xvfb libgl1-mesa-dri libglu1-mesa ffmpeg
-
-      - uses: actions/cache@v4
-        with:
-          path: terrain-before/Library
-          key: Library-2022.3.47f1-Linux64-terrain-before-${{ hashFiles('terrain-before/Assets/**', 'terrain-before/Packages/**', 'terrain-before/ProjectSettings/**') }}
-          restore-keys: |
-            Library-2022.3.47f1-Linux64-
-
-      - name: Build baseline Unity player
-        uses: game-ci/unity-builder@v4
-        with:
-          projectPath: terrain-before
-          targetPlatform: StandaloneLinux64
-          allowDirtyBuild: true
-          unityVersion: 2022.3.47f1
-          buildName: XCity
-          buildsPath: terrain-player-before
-          versioning: None
-
-      - name: Capture baseline
-        run: |
-          mkdir -p terrain-evidence/before
-          exe="$(find . -path '*/terrain-player-before/StandaloneLinux64/XCity' -type f -print -quit)"
-          test -n "$exe"
-          chmod +x "$exe" || sudo chmod +x "$exe"
-          LIBGL_ALWAYS_SOFTWARE=1 timeout 240 xvfb-run -a -s '-screen 0 1280x720x24' "$exe" \
-            -force-gfx-direct -force-glcore -screen-fullscreen 0 -screen-width 1280 -screen-height 720 \
-            -logFile "$PWD/terrain-evidence/before/player.log" \
-            -xcityPreview "$PWD/terrain-evidence/before" -xcityTerrainEvidence -xcityTriangleRoad || {
-              rg 'XCITY_TERRAIN|Exception|error' terrain-evidence/before/player.log | tail -60
-              exit 1
-            }
-          test -s terrain-evidence/before/triangle.png
-          test -s terrain-evidence/before/triangle-close-up.png
-          printf '%s\n' "$BASELINE_COMMIT" > terrain-evidence/before/commit.txt
 
       - uses: actions/cache@v4
         with:
@@ -96,27 +52,24 @@ jobs:
           buildsPath: terrain-player-after
           versioning: None
 
-      - name: Capture updated terrain and load the baseline save
+      - name: Verify the road anchor clears when switching tabs
         run: |
           mkdir -p terrain-evidence/after
           exe=terrain-player-after/StandaloneLinux64/XCity
           chmod +x "$exe" || sudo chmod +x "$exe"
-          LIBGL_ALWAYS_SOFTWARE=1 timeout 360 xvfb-run -a -s '-screen 0 1280x720x24' "$exe" \
-            -force-gfx-direct -force-glcore -screen-fullscreen 0 -screen-width 1280 -screen-height 720 \
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s '-screen 0 1560x720x24' "$exe" \
+            -force-gfx-direct -force-glcore -screen-fullscreen 0 -screen-width 1560 -screen-height 720 \
             -logFile "$PWD/terrain-evidence/after/player.log" \
-            -xcityPreview "$PWD/terrain-evidence/after" -xcityTerrainEvidence -xcityTriangleRoad || {
-              rg 'XCITY_TERRAIN|Exception|error' terrain-evidence/after/player.log | tail -60
+            -xcityPreview "$PWD/terrain-evidence/after" -xcityBuildBarPreview || {
+              tail -n 100 terrain-evidence/after/player.log
               exit 1
             }
-          test -s terrain-evidence/after/triangle.png
-          test -s terrain-evidence/after/triangle-close-up.png
-          grep 'XCITY_TRIANGLE' terrain-evidence/{before,after}/player.log
-          git rev-parse HEAD > terrain-evidence/after/commit.txt
+          grep -q 'XCITY_BUILD_BAR .* scroll=restored preview=retained' terrain-evidence/after/player.log
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: XCity-triangle-road-before-after
+          name: XCity-road-tab-preview
           path: |
             terrain-evidence/
             !terrain-evidence/after/zoom/
