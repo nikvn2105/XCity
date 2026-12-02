@@ -131,7 +131,7 @@ namespace XCity
         }
 
         private static Slider CreateUiLabeledSlider(RectTransform row, string title, float minimum, float maximum,
-            float value, UnityAction<float> changed, bool wholeNumbers = false)
+            float value, UnityAction<float> changed, bool wholeNumbers = false, bool markZero = false)
         {
             const float labelWidth = .22f;
             BuildLabel(row, title, UiTheme.SmallSize, Vector2.zero, new Vector2(labelWidth, 1f),
@@ -143,9 +143,27 @@ namespace XCity
             slider.minValue = minimum;
             slider.maxValue = maximum;
             slider.wholeNumbers = wholeNumbers;
+            if (markZero)
+            {
+                slider.fillRect.gameObject.SetActive(false);
+                slider.fillRect = null;
+                Mark("−", 0f, 10f);
+                Mark("0", .5f, 0f).gameObject.name = "Zero";
+                Mark("+", 1f, -10f);
+            }
             slider.SetValueWithoutNotify(value);
             if (changed != null) slider.onValueChanged.AddListener(changed);
             return slider;
+
+            Text Mark(string text, float anchor, float inset)
+            {
+                var at = new Vector2(anchor, .5f);
+                var label = BuildLabel(track, text, UiTheme.TinySize, at, at,
+                    new Vector2(inset - 10f, -22f), new Vector2(inset + 10f, -10f));
+                label.raycastTarget = false;
+                label.color = UiTheme.TextSoft;
+                return label;
+            }
         }
 
         private static GameObject CreateUiConfirmation(RectTransform safeArea, string title, string message,

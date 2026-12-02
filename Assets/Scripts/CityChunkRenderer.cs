@@ -925,7 +925,10 @@ namespace XCity
                 v = Mathf.Clamp01(v);
                 position.y += surface.Sample(u, v);
                 if (surface.IsSlope)
-                    tangent.y += (tangent.x * surface.DeltaX(v) + tangent.z * surface.DeltaZ(u)) / cellSize;
+                {
+                    var slope = surface.SlopeAt(u, v);
+                    tangent.y += (tangent.x * slope.X + tangent.z * slope.Z) / cellSize;
+                }
                 return;
             }
             bool xAxis = bridge.Axis == CitySimulation.BridgeAlongX;
@@ -1130,10 +1133,12 @@ namespace XCity
         private void AddSlopedGround(MeshBuilder mesh, TerrainPatch surface, Color32 grass)
         {
             float level = surface.Sample(0.5f, 0.5f);
-            for (int ix = 0; ix < 2; ix++)
-            for (int iz = 0; iz < 2; iz++)
-                AddTerrainQuad(mesh, surface, level, ix * 0.5f, iz * 0.5f,
-                    (ix + 1) * 0.5f, (iz + 1) * 0.5f, 0.007f, grass, true);
+            const int subdivisions = TerrainPatch.GroundSubdivisions;
+            const float step = 1f / subdivisions;
+            for (int ix = 0; ix < subdivisions; ix++)
+            for (int iz = 0; iz < subdivisions; iz++)
+                AddTerrainQuad(mesh, surface, level, ix * step, iz * step,
+                    (ix + 1) * step, (iz + 1) * step, 0.007f, grass, true);
         }
 
         private bool ConnectsToSlope(int x, int z)
@@ -1886,6 +1891,9 @@ namespace XCity
             if (type == CellType.FarmField) return; // Crop mesh follows the natural ground.
             if (type != CellType.Empty)
             {
+                int anchor = _city.BuildingAnchorIndex(x, z);
+                if (_city.GetCell(anchor / CitySimulation.GridSize, anchor % CitySimulation.GridSize).Roadside.Exists)
+                    return;
                 // The building chunk supplies the turf or paving for a custom park.
                 if (HasCustomParkSurface(cell, x, z)) return;
                 Color32 plot = _infoView ? GetInfoLotColor(cell, x, z) : GetStandardPlotColor(type);

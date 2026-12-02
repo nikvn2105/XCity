@@ -8,6 +8,109 @@ namespace XCity
 {
     public partial class XCityBootstrap
     {
+        private IEnumerator CaptureFreeStreetPreview()
+        {
+            Application.runInBackground = true;
+            _simSpeed = 0f;
+            yield return null;
+            try
+            {
+                Vector2Int site = PrepareReviewSite(width: 30, depth: 20);
+                _camTarget = new Vector3((site.x + 12f) * CellSize, WorldTerrain.SurfaceY(site.x, site.y),
+                    (site.y + 9f) * CellSize);
+                _camDistance = 135f;
+                _camPitch = 62f;
+                UpdateCameraTransform();
+                Canvas.ForceUpdateCanvases();
+                FitBuildBar();
+                _activeRoadType = RoadType.Street;
+                SelectTool(BuildTool.Road);
+                var start = new RoadPoint(site.x + 2.2f, site.y + 4.7f);
+                var end = new RoadPoint(site.x + 24.8f, site.y + 12.1f);
+                Tap(start);
+                BeginGesture(ScreenPoint(new RoadPoint(start.X + 3f, start.Z + 2f)));
+                var aligned = new RoadPoint(start.X + 5f, start.Z + .18f);
+                ContinueGesture(ScreenPoint(aligned));
+                CheckReview(_roadSnap == RoadSnap.EastWest && _streetEnd.HasValue &&
+                    Mathf.Abs(_streetEnd.Value.Z - start.Z) < .015f, "nearby straight alignment did not catch");
+                var detached = new RoadPoint(aligned.X, start.Z + .72f);
+                ContinueGesture(ScreenPoint(detached));
+                CheckReview(_roadSnap == RoadSnap.None && _streetEnd.HasValue &&
+                    (_streetEnd.Value - detached).LengthSquared < .001f && _constructionGhostRenderer.enabled,
+                    "distant swipe caught or lost the preview");
+                ContinueGesture(ScreenPoint(end));
+                EndGesture(ScreenPoint(end));
+                CheckReview(_pendingBuild == PendingBuild.Curve && _confirmBuild.interactable &&
+                    _streetAnchor.HasValue && (_streetAnchor.Value - start).LengthSquared < .001f &&
+                    _streetEnd.HasValue && (_streetEnd.Value - end).LengthSquared < .001f, "the anchored swipe shifted an endpoint");
+                var street = RoadCurve(_roadAnchor.Value, _curvePreviewEnd.Value);
+                _confirmBuild.onClick.Invoke();
+                ClearRoadAnchor();
+                var arc = new RoadArc(street);
+                RoadPoint junction = arc.Sample(arc.Length * .61f, out var tangent);
+                Tap(new RoadPoint(site.x + 23.2f, site.y + 17.3f));
+                var nearJunction = ScreenPoint(junction - tangent.Right * .24f);
+                BeginGesture(ScreenPoint(junction - tangent.Right * .8f));
+                ContinueGesture(nearJunction);
+                CheckReview(_roadSnap == RoadSnap.Centerline, "swipe did not snap to an existing road center");
+                EndGesture(nearJunction);
+                _roadBendSlider.value = 1f;
+                CheckReview(_confirmBuild.interactable && _streetEnd.HasValue &&
+                    (_streetEnd.Value - junction).LengthSquared < .001f, "free branch did not snap to the street");
+                _confirmBuild.onClick.Invoke();
+                CheckReview(_city.RoadCurves.IsJunction((int)junction.X, (int)junction.Z), "free street junction did not connect");
+
+                SelectTool(BuildTool.CivicService);
+                _activeBuildingModel = BuildingModel.FireStationSmall;
+                RoadPoint frontage = arc.Sample(arc.Length * .30f, out tangent);
+                Tap(frontage + tangent.Right * 1.4f);
+                CheckReview(_pendingBuild == PendingBuild.RoadsideStation && _confirmBuild.interactable &&
+                    _constructionGhostRenderer.enabled, "roadside station was not staged");
+
+                Vector2 ScreenPoint(RoadPoint point)
+                {
+                    float x = point.X * CellSize, z = point.Z * CellSize;
+                    var screen = _cam.WorldToScreenPoint(new Vector3(x, WorldTerrain.SurfaceY(x, z, CellSize), z));
+                    CheckReview(!IsPointerOverUI(screen), "free street test point is behind the HUD");
+                    return screen;
+                }
+
+                void Tap(RoadPoint point)
+                {
+                    Vector2 screen = ScreenPoint(point);
+                    BeginGesture(screen);
+                    EndGesture(screen);
+                }
+            }
+            catch (Exception error)
+            {
+                Debug.LogException(error);
+                Application.Quit(1);
+                yield break;
+            }
+
+            _camDistance = 105f;
+            UpdateCameraTransform();
+            RefreshSceneDetail(int.MaxValue);
+            _cityRenderer.RebuildDirtyChunks(int.MaxValue);
+            _buildingRenderer.RebuildDirtyChunks(int.MaxValue);
+            for (int i = 0; i < 8; i++) yield return null;
+            yield return new WaitForEndOfFrame();
+            WriteUiKitPreviewFrame("free-street-station-preview.png");
+            RoadsideStation pose = _quotedStation;
+            _confirmBuild.onClick.Invoke();
+            var lot = pose.Lot();
+            CheckReview(_city.GetCell(lot.MinX, lot.MaxZ).Roadside.Equals(pose), "confirmed station moved");
+            RefreshSceneDetail(int.MaxValue);
+            _cityRenderer.RebuildDirtyChunks(int.MaxValue);
+            _buildingRenderer.RebuildDirtyChunks(int.MaxValue);
+            yield return null;
+            yield return new WaitForEndOfFrame();
+            WriteUiKitPreviewFrame("free-street-station-built.png");
+            Debug.Log("XCITY_FREE_STREET offGrid=pass junction=pass roadside=pass liveSnap=pass");
+            Application.Quit();
+        }
+
         private IEnumerator CaptureBuildReviewPreview()
         {
             Application.runInBackground = true;
@@ -21,8 +124,35 @@ namespace XCity
                 Canvas.ForceUpdateCanvases();
                 FitBuildBar();
                 SelectTool(BuildTool.Road);
-                DragRoad(site, site + 5 * Vector2Int.right);
-                CheckReview(_pendingBuild == PendingBuild.Stroke && _confirmBuild.interactable &&
+                Vector2 start = ReviewScreen(site);
+                BeginGesture(start);
+                EndGesture(start);
+                BeginGesture(start);
+                EndGesture(start);
+                CheckReview(!_streetAnchor.HasValue, "tapping the anchor did not end the road chain");
+                BeginGesture(start);
+                EndGesture(start);
+                var anchor = _streetAnchor;
+                BeginGesture(ReviewScreen(site + Vector2Int.up));
+                ContinueGesture(ReviewScreen(site + 5 * Vector2Int.right));
+                CheckReview(anchor.HasValue && _streetAnchor.Equals(anchor) &&
+                    _pendingBuild == PendingBuild.None && _constructionGhostRenderer.enabled && _city.Money == money,
+                    "swipe moved the anchor or built the preview");
+            }
+            catch (Exception error)
+            {
+                Debug.LogException(error);
+                Application.Quit(1);
+                yield break;
+            }
+
+            yield return new WaitForEndOfFrame();
+            try
+            {
+                WriteUiKitPreviewFrame("swipe-road.png");
+                EndGesture(ReviewScreen(site + 5 * Vector2Int.right));
+                CheckReview(_pendingBuild == PendingBuild.Curve && _confirmBuild.interactable &&
+                    _roadBendSlider.gameObject.activeInHierarchy && _roadBendSlider.value == 0f &&
                     _city.Money == money && _city.GetCell(site.x, site.y).Type == CellType.Empty, "road not staged");
             }
             catch (Exception error)
@@ -43,22 +173,7 @@ namespace XCity
                 CheckReview(_city.GetCell(site.x + 5, site.y).Type == CellType.Road && _city.Money < money, "confirm did not build road");
                 CheckReview(_city.TryUndoBuild() && _city.Money == money, "road did not undo in one step");
 
-                _quickBuild = true;
-                DragRoad(site, site + 5 * Vector2Int.right);
-                CheckReview(_pendingBuild == PendingBuild.None && _city.GetCell(site.x + 5, site.y).Type == CellType.Road,
-                    "quick build did not accept a straight stroke");
-                CheckReview(_city.TryUndoBuild() && _city.Money == money, "quick road did not undo");
-                Vector2 start = ReviewScreen(site);
-                Vector2 corner = ReviewScreen(site + 5 * Vector2Int.right);
-                Vector2 end = ReviewScreen(site + 5 * Vector2Int.right + 2 * Vector2Int.up);
-                BeginGesture(start);
-                ContinueGesture(corner);
-                ContinueGesture(end);
-                EndGesture(end);
-                CheckReview(_pendingBuild == PendingBuild.Stroke && _city.Money == money, "quick build accepted a turn");
-                CancelBuildReview();
-                _quickBuild = false;
-
+                ClearRoadAnchor();
                 SelectTool(BuildTool.PowerPlant);
                 _activeBuildingModel = BuildingModel.DieselPlant;
                 Vector2 spot = ReviewScreen(site + 2 * Vector2Int.right);
@@ -93,7 +208,7 @@ namespace XCity
                 CheckReview(cell.Model == BuildingModel.DieselPlant && cell.LotTurns == turns && _city.Money < money,
                     "confirmed building did not match its preview");
                 CheckReview(_city.TryUndoBuild() && _city.Money == money, "building did not undo in one step");
-                Debug.Log($"XCITY_BUILD_REVIEW {Screen.width}x{Screen.height} cancel=ok confirm=ok undo=ok quick=straight rotation=ok");
+                Debug.Log($"XCITY_BUILD_REVIEW {Screen.width}x{Screen.height} cancel=ok confirm=ok undo=ok swipe=preview rotation=ok");
             }
             catch (Exception error)
             {

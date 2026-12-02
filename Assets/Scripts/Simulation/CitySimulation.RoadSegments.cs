@@ -26,14 +26,15 @@ namespace XCity
         internal const float MaxSliderBend = 16f;
 
         internal static RoadSegment FromBend(int x, int z, int endX, int endZ, RoadType type, float bend)
+            => FromBend(new RoadPoint(x + .5f, z + .5f), new RoadPoint(endX + .5f, endZ + .5f), type, bend);
+
+        internal static RoadSegment FromBend(RoadPoint start, RoadPoint end, RoadType type, float bend)
         {
-            float dx = endX - x, dz = endZ - z;
-            float length = (float)Math.Sqrt(dx * dx + dz * dz);
-            float offset = length > 0f ? bend / length : 0f;
+            RoadPoint chord = end - start;
+            RoadPoint control = (start + end) * .5f + chord.Right.Unit * (chord.LengthSquared > 0f ? bend : 0f);
             // Positive is to the right when looking from the start towards the end.
-            return new RoadSegment(x + .5f, z + .5f,
-                (x + endX + 1f) * .5f + dz * offset, (z + endZ + 1f) * .5f - dx * offset,
-                endX + .5f, endZ + .5f, type) { wideAvenue = type == RoadType.Avenue };
+            return new RoadSegment(start.X, start.Z, control.X, control.Z, end.X, end.Z, type)
+                { wideAvenue = type == RoadType.Avenue };
         }
 
         internal float SliderMinimumRadius => type == RoadType.Highway ? HighwayGeometry.MinimumRadius :
@@ -148,7 +149,8 @@ namespace XCity
                 !CanBuildUnderHighway(x, z, CellType.Road) ||
                 (cell.RoadType == RoadType.Pedestrian && type != RoadType.Pedestrian) ||
                 (type == RoadType.Pedestrian && (cell.RoadType == RoadType.Avenue ||
-                    SegmentAt(x, z) != 0 || AvenueTwin(x, z) != RoadConnections.None)))
+                    (cell.RoadType != RoadType.Pedestrian && SegmentAt(x, z) != 0) ||
+                    AvenueTwin(x, z) != RoadConnections.None)))
                 return LotIssue.Occupied;
             if (cell.Type == CellType.Road && cell.RoadType == type &&
                 (type != RoadType.OneWay || cell.OneWayExit == exit)) return LotIssue.None;
@@ -179,7 +181,8 @@ namespace XCity
                     return false;
                 if (!pedestrian) continue;
                 if (cell.IsBridge || cell.Type is not (CellType.Empty or CellType.Road) ||
-                    cell.RoadType == RoadType.Avenue || SegmentAt(x, z) != 0) return false;
+                    cell.RoadType == RoadType.Avenue ||
+                    (cell.RoadType != RoadType.Pedestrian && SegmentAt(x, z) != 0)) return false;
                 if (cell.Type == CellType.Road && cell.RoadType == RoadType.Pedestrian) continue;
                 if (!TryQuoteCell(x, z, CellType.Road, BuildingModel.Default, out int tileCost, out _,
                     roadType: segment.type)) return false;
