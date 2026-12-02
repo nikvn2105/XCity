@@ -96,8 +96,9 @@ namespace XCity
             CitySimulation.UsesRoadFrontage(StrokeType, _activeBuildingModel);
 
         private bool UsingSpecialBuildingPlacement => !_buildViewOnly && !UsingDeepZoning && !UsingContainerYard &&
-            _activeBuildingModel != BuildingModel.Default &&
-            (IsSinglePlacement || IsZoneBuildTool(_activeTool));
+            !_farmOwner.HasValue && !IsCustomParkTool(_activeTool) && _activeBuildingModel != BuildingModel.Default &&
+            (_activeTool is BuildTool.PowerPlant or BuildTool.School or BuildTool.CivicService or BuildTool.RailFreightStation ||
+                IsZoneBuildTool(_activeTool));
 
         private bool PreviewSpecialBuilding(Vector2 screen, bool stage = false)
         {
