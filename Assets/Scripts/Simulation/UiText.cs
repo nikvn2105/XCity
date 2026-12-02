@@ -472,9 +472,10 @@ namespace XCity
             "Lô từ ga đã tới cửa hàng",
             "Lô chuyển từ bãi cảng lên xe",
             "Đơn vị nông sản giao tới chợ",
+            "Trong đó gạo qua xưởng xay",
             "Chuyến xe tải theo điều phối",
             "Lượt xe tải qua các ô đường",
-            "Lô hàng xuất khẩu",
+            "Lô tính thu xuất khẩu",
             "Doanh thu xuất khẩu",
             "Chi vận hành tàu hàng",
             "Chi duy trì cảng hàng hóa"
@@ -1100,24 +1101,31 @@ namespace XCity
         internal static string FarmWarehouseUsage(FarmWarehouseReport report) =>
             $"Tồn kho {report.Stock}/{CitySimulation.FarmStockCapacity} đơn vị · " +
             $"Nhập lượt trước {report.Received}/{CitySimulation.FarmWarehouseCapacity} · Giao lượt trước {report.Delivered}" +
+            (report.Rice > 0 ? $" · Trong kho có {report.Rice:N0} đơn vị lúa" : "") +
+            (report.SentToMill > 0 ? $" · Giao xưởng xay {report.SentToMill:N0} đơn vị lúa" : "") +
             (report.Stock == CitySimulation.FarmStockCapacity ? " · " + FarmWarehouseFull : "") +
             (report.HasMarketRoute ? report.MarketDemandMet ? " · " + FarmMarketsSatisfied : "" :
-                " · " + FarmNoMarketRoute);
-        internal static string ProduceMarketUsage(int received) =>
+                report.HasMillRoute ? " · Có tuyến qua xưởng xay" : " · " + FarmNoMarketRoute);
+        internal static string RiceMillUsage(FarmWarehouseReport report, bool powered) =>
+            $"Tồn gạo {report.Stock}/{CitySimulation.RiceMillCapacity} đơn vị · " +
+            $"Xay lượt trước {report.Received}/{CitySimulation.RiceMillRate} · Giao chợ lượt trước {report.Delivered}" +
+            (!powered ? " · Thiếu điện, dừng xay" : "") + (!report.HasMarketRoute ? " · " + FarmNoMarketRoute : "");
+        internal static string ProduceMarketUsage(int received, int milled = 0) =>
             $"Nông sản nhận lượt trước {received}/{CitySimulation.FarmMarketDemand} đơn vị" +
+            (milled > 0 ? $" · Gồm {milled:N0} đơn vị gạo" : "") +
             (received < CitySimulation.FarmMarketDemand ? " · " + ProduceMarketShortage : "");
         internal const string ViewFarmDelivery = "Xem tuyến giao hàng";
         internal const string FarmDeliveryTitle = "Tuyến giao nông sản";
-        internal const string FarmDeliveryDirection = "Kho → Chợ";
+        internal static string FarmDeliveryDirection(string origin, string destination) => $"{origin} → {destination}";
         internal const string FarmDeliveryBack = "Về bảng công trình";
         internal const string FarmDeliveryUpdating = "Đang cập nhật tuyến";
         internal const string FarmDeliveryNoResult = "Chưa có kết quả giao hàng";
         internal const string FarmDeliveryNoDeliveries = "Chưa có nông sản giao trong lượt";
         internal const string FarmDeliveryWarehouseEmpty = "Kho hết hàng";
         internal const string FarmDeliveryMarketFull = "Chợ đã đủ hàng";
-        internal const string FarmDeliverySameRoad = "Kho và chợ chung ô đường mặt tiền";
+        internal const string FarmDeliverySameRoad = "Hai điểm giao chung ô đường mặt tiền";
         internal static string FarmDeliveryStop(BuildingModel model, int x, int z) =>
-            $"{(model == BuildingModel.FarmWarehouse ? "Kho nông sản" : model == BuildingModel.NightMarket ? NightMarket : "Chợ khu phố")} ({x}, {z})";
+            $"{(model == BuildingModel.FarmWarehouse ? FarmWarehouse : model == BuildingModel.RiceMill ? RiceMill : model == BuildingModel.NightMarket ? NightMarket : "Chợ khu phố")} ({x}, {z})";
         internal static string FarmDeliveryRow(string name, int units) => $"{name}\n{units} đơn vị";
         internal static string FarmDeliveryDemand => $"Nhu cầu {CitySimulation.FarmMarketDemand} đơn vị mỗi lượt";
         internal static string FarmDeliveryTotal(bool warehouse, int units) => warehouse
@@ -1143,6 +1151,7 @@ namespace XCity
         public const string RiceFarm = "Trang trại lúa";
         public const string VegetableFarm = "Trang trại rau";
         public const string FarmWarehouse = "Kho nông sản";
+        public const string RiceMill = "Xưởng xay lúa";
         public const string RailStation = "Ga tàu khách";
         internal const string FreightRailStation = "Ga tàu hàng";
         internal const string RailBuy = "Mua tàu";
@@ -1304,11 +1313,16 @@ namespace XCity
             _ => ""
         };
 
+        internal static string LogisticsFarmSupply(int raw, int milled, int received, int demand, bool hasResult) =>
+            $"Tồn nông sản {raw:N0} trong kho · Tồn gạo {milled:N0} tại xưởng" +
+            (hasResult ? $"\nChợ nhận {received:N0}/{demand:N0} đơn vị lượt gần nhất" : "\nNhu cầu chợ " + demand.ToString("N0") + " đơn vị/lượt");
+
         internal const string LogisticsNoIssue = "Chưa thấy điểm nghẽn trong số liệu hiện có";
         internal static string LogisticsFocusIssue(LogisticsIssue issue, int x, int z) => issue switch
         {
             LogisticsIssue.Full => $"Xem kho hoặc bãi đầy ({x}, {z})",
-            LogisticsIssue.NoMarketRoute => $"Xem kho chưa có đường tới chợ ({x}, {z})",
+            LogisticsIssue.NoMarketRoute => $"Xem điểm chưa có đường tới chợ ({x}, {z})",
+            LogisticsIssue.MillNoPower => $"Xem xưởng xay thiếu điện ({x}, {z})",
             LogisticsIssue.MarketShortage => $"Xem chợ thiếu nông sản ({x}, {z})",
             _ => LogisticsNoIssue
         };

@@ -49,7 +49,7 @@ namespace XCity
             if (station)
                 _cityRenderer.AddThroughStationGhost(mesh, _pendingBuildCell.x, _pendingBuildCell.y, lot.QuarterTurns, y,
                     _activeTool == BuildTool.RailFreightStation);
-            else if (CitySimulation.IsFarm(cell.Model) || cell.Model == BuildingModel.FarmWarehouse)
+            else if (CitySimulation.IsFarm(cell.Model) || CitySimulation.IsFarmFreightBuilding(cell.Model))
                 BuildingMeshFactory.BuildFarmBuilding(mesh, cell.Model, center, lot.QuarterTurns, true);
             else if (CitySimulation.IsMarinePort(cell.Model))
                 BuildingMeshFactory.BuildMarinePort(mesh, cell.Model, center, lot.QuarterTurns, CellSize, true);

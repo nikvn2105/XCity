@@ -129,7 +129,7 @@ namespace XCity.Tests
             var buildings = Enum.GetValues<BuildingModel>().Where(model =>
                 BuildingCatalog.Get(model).Type is CellType.PowerPlant or CellType.CivicService or CellType.School &&
                 model is not (BuildingModel.RailStation or BuildingModel.MetroStation or BuildingModel.BusStop or
-                    BuildingModel.RiceFarm or BuildingModel.VegetableFarm or BuildingModel.FarmWarehouse) &&
+                    BuildingModel.RiceFarm or BuildingModel.VegetableFarm or BuildingModel.FarmWarehouse or BuildingModel.RiceMill) &&
                 !ShoreModels.Contains(model))
                 .OrderByDescending(model => BuildingCatalog.Footprint(model).Width * BuildingCatalog.Footprint(model).Depth);
 

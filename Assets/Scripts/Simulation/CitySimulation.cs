@@ -80,7 +80,8 @@ namespace XCity
         CoalPlant,
         FusionPlant,
         LargeWaterPump,
-        WastewaterWorks
+        WastewaterWorks,
+        RiceMill
     }
 
     public enum Density
@@ -94,7 +95,7 @@ namespace XCity
     {
         public static BuildingFootprint Footprint(BuildingModel model) => model switch
         {
-            BuildingModel.BusDepot or BuildingModel.ParkingLot or BuildingModel.PrimarySchool or BuildingModel.FarmWarehouse or
+            BuildingModel.BusDepot or BuildingModel.ParkingLot or BuildingModel.PrimarySchool or BuildingModel.FarmWarehouse or BuildingModel.RiceMill or
                 BuildingModel.PoliceStation or BuildingModel.Hospital or BuildingModel.FireStation or
                 BuildingModel.CoalPlant or BuildingModel.LargeWaterPump or BuildingModel.WastewaterWorks => new BuildingFootprint(2, 2),
             BuildingModel.HighSchool or BuildingModel.FusionPlant or BuildingModel.ProvincialPolice or
@@ -168,6 +169,7 @@ namespace XCity
                 BuildingModel.RiceFarm => (CellType.CivicService, UiText.RiceFarm, 450, 1.65f, 0),
                 BuildingModel.VegetableFarm => (CellType.CivicService, UiText.VegetableFarm, 450, 1.65f, 0),
                 BuildingModel.FarmWarehouse => (CellType.CivicService, UiText.FarmWarehouse, 900, 2.8f, 0),
+                BuildingModel.RiceMill => (CellType.CivicService, UiText.RiceMill, 1200, 3.2f, 0),
                 BuildingModel.RailStation => (CellType.CivicService, UiText.RailStation, CitySimulation.RailStationCost, 1.55f, 0),
                 BuildingModel.WindPlant => (CellType.PowerPlant, UiText.WindPlant, 4500, CitySimulation.PowerPlantHeight, 0),
                 BuildingModel.DieselPlant => (CellType.PowerPlant, UiText.DieselPlant, 700, CitySimulation.PowerPlantHeight, 0),
@@ -186,6 +188,7 @@ namespace XCity
         {
             BuildingModel.RiceFarm or BuildingModel.VegetableFarm => 6,
             BuildingModel.FarmWarehouse => 12,
+            BuildingModel.RiceMill => 18,
             BuildingModel.BusDepot => CitySimulation.BusDepotUpkeep,
             BuildingModel.ParkingLot => CitySimulation.ParkingLotUpkeep,
             BuildingModel.PoliceStation => 90,
@@ -331,7 +334,7 @@ namespace XCity
         internal const int CivicServiceTierSchemaVersion = 46;
         internal const int WideAvenueCurveSchemaVersion = PlacementFacingSchemaVersion + 1;
         internal const int BudgetLedgerSchemaVersion = WideAvenueCurveSchemaVersion + 1;
-        internal const int CurrentSchemaVersion = LogisticsStagesSchemaVersion;
+        internal const int CurrentSchemaVersion = RiceMillSchemaVersion;
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
@@ -1511,12 +1514,13 @@ namespace XCity
                     if (cell.LotWidth != footprint.Width || cell.LotDepth != footprint.Depth) return false;
                 }
                 if (IsFarm(cell.Model) && cell.HasBuildingLot) return false;
-                if ((IsTransportLot(cell.Model) || cell.Model == BuildingModel.FarmWarehouse) && (cell.LotWidth != BuildingCatalog.Footprint(cell.Model).Width ||
+                if ((IsTransportLot(cell.Model) || IsFarmFreightBuilding(cell.Model)) && (cell.LotWidth != BuildingCatalog.Footprint(cell.Model).Width ||
                     cell.LotDepth != BuildingCatalog.Footprint(cell.Model).Depth)) return false;
                 if (IsMarinePort(cell.Model) && (!cell.HasBuildingLot ||
                     cell.LotWidth != BuildingCatalog.Footprint(cell.Model).Width ||
                     cell.LotDepth != BuildingCatalog.Footprint(cell.Model).Depth)) return false;
-                int modelVersion = civicTier == 3 ? CivicServiceTierSchemaVersion :
+                int modelVersion = cell.Model == BuildingModel.RiceMill ? RiceMillSchemaVersion :
+                    civicTier == 3 ? CivicServiceTierSchemaVersion :
                     IsMarinePort(cell.Model) ? HarborSchemaVersion : IsFarm(cell.Model) || cell.Model == BuildingModel.FarmWarehouse ? FarmSchemaVersion :
                     IsTransportLot(cell.Model) ? TransportLotsSchemaVersion :
                     cell.Model == BuildingModel.RailStation ? RailSchemaVersion :

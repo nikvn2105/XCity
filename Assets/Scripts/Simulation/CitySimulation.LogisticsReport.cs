@@ -7,7 +7,7 @@ namespace XCity
     internal struct LogisticsTotals
     {
         public long roadAllocated, railAllocated, railReceived, portRoadHandoffs;
-        public long railWaiting, railMoving, farmUnits, truckLegs, roadTileTrips;
+        public long railWaiting, railMoving, farmUnits, milledRiceUnits, truckLegs, roadTileTrips;
         public long exports, exportIncome, freightRailCost, cargoPortCost;
 
         internal long roadDeliveries => roadAllocated + portRoadHandoffs;
@@ -22,6 +22,7 @@ namespace XCity
             railWaiting += sample.railWaiting * sign;
             railMoving += sample.railMoving * sign;
             farmUnits += sample.farmUnits * sign;
+            milledRiceUnits += sample.milledRiceUnits * sign;
             truckLegs += sample.truckLegs * sign;
             roadTileTrips += sample.roadTileTrips * sign;
             exports += sample.exports * sign;
@@ -32,6 +33,7 @@ namespace XCity
 
         internal bool IsValidSample => Valid(roadAllocated) && Valid(railAllocated) &&
             Valid(railReceived) && Valid(portRoadHandoffs) && Valid(railWaiting) && Valid(railMoving) && Valid(farmUnits) &&
+            Valid(milledRiceUnits) && milledRiceUnits <= farmUnits &&
             Valid(truckLegs) && roadTileTrips >= 0 && roadTileTrips <= (long)int.MaxValue * CitySimulation.GridSize &&
             Valid(exports) && Valid(exportIncome) && Valid(freightRailCost) && Valid(cargoPortCost);
 
@@ -50,7 +52,7 @@ namespace XCity
         }
     }
 
-    internal enum LogisticsIssue { None, Full, NoMarketRoute, MarketShortage }
+    internal enum LogisticsIssue { None, Full, NoMarketRoute, MarketShortage, MillNoPower }
 
     internal struct RailDispatchReport
     {
@@ -110,9 +112,19 @@ namespace XCity
             if (_farmWarehouses != null)
                 foreach (var (warehouse, stock) in _farmWarehouses)
                 {
-                    if (currentFarm && stock.Stock > 0 && stock.Routes.Count == 0)
+                    if (currentFarm && stock.Stock > 0 && stock.Routes.Count == 0 &&
+                        (stock.Stock > stock.Rice || !HasMillRoute(stock)))
                         Consider(warehouse, LogisticsIssue.NoMarketRoute);
                     else if (stock.Stock >= FarmStockCapacity) Consider(warehouse, LogisticsIssue.Full);
+                }
+            if (_riceMills != null)
+                foreach (var (mill, stock) in _riceMills)
+                {
+                    if (currentFarm && stock.Stock > 0 && stock.Routes.Count == 0)
+                        Consider(mill, LogisticsIssue.NoMarketRoute);
+                    else if (stock.Stock > 0 && !HasPowerSupply(mill / GridSize, mill % GridSize))
+                        Consider(mill, LogisticsIssue.MillNoPower);
+                    else if (stock.Stock >= RiceMillCapacity) Consider(mill, LogisticsIssue.Full);
                 }
             foreach (int port in _portYards.Keys)
             {
@@ -143,7 +155,7 @@ namespace XCity
 
             static int Rank(LogisticsIssue value) => value switch
             {
-                LogisticsIssue.NoMarketRoute => 3,
+                LogisticsIssue.NoMarketRoute or LogisticsIssue.MillNoPower => 3,
                 LogisticsIssue.Full => 2,
                 LogisticsIssue.MarketShortage => 1,
                 _ => 0
@@ -164,7 +176,8 @@ namespace XCity
                 portRoadHandoffs = _portRoadDeliveries,
                 railWaiting = waiting,
                 railMoving = _railShipments.Count - waiting,
-                farmUnits = budget.FarmIncome / FarmUnitIncome,
+                farmUnits = _farmDeliveredUnits,
+                milledRiceUnits = _milledRiceDelivered,
                 truckLegs = traffic?.FreightTruckLegs ?? 0,
                 roadTileTrips = traffic?.FreightRoadTileTrips ?? 0,
                 exports = CargoExports,

@@ -81,7 +81,7 @@ namespace XCity.Tests
 
         private void BuildFarms()
         {
-            var (x, z) = FlatSite(15, 7);
+            var (x, z) = FlatSite(15, 8);
             Check(_city.TryBuildRoad(Line(x, z + 5, 15), RoadType.Street), "farm access");
             var fields = new List<int>();
             foreach (var (model, at) in new[] { (BuildingModel.RiceFarm, x + 2), (BuildingModel.VegetableFarm, x + 7) })
@@ -92,6 +92,7 @@ namespace XCity.Tests
             Check(_city.TrySetCell(x + 11, z + 4, CellType.CivicService, BuildingModel.FarmWarehouse), "farm warehouse");
             Check(_city.TrySetCell(x + 14, z + 6, CellType.Commercial, BuildingModel.Market), "farm market");
             SeedOneTile((x + 14, z + 6), CellType.Commercial, BuildingModel.Market, Density.Low, 0);
+            Check(_city.TrySetCell(x + 12, z + 6, CellType.CivicService, BuildingModel.RiceMill), "rice mill");
             ConnectRoad(x, z + 5);
         }
 

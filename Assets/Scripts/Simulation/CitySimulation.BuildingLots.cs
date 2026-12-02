@@ -84,7 +84,7 @@ namespace XCity
             bool zoned = model == BuildingModel.Default && IsZoneBuildingType(type);
             bool utilityLot = UtilityCatalog.IsNewModel(model);
             bool civicFacility = ServiceCatalog.CivicTier(model) >= 2;
-            bool faceFrontage = zoned || type == CellType.School || model == BuildingModel.FarmWarehouse ||
+            bool faceFrontage = zoned || type == CellType.School || IsFarmFreightBuilding(model) ||
                 utilityLot || civicFacility;
             cost = zoned ? ZoneCost * size.Width * size.Depth : option.Cost;
             int adjacentFacing = FindAdjacentBuildingFacing(x, z);
@@ -102,7 +102,7 @@ namespace XCity
                 if (size.Width != footprint.Width || size.Depth != footprint.Depth) return LotIssue.Unavailable;
                 return QuoteMarinePort(x, z, model, size, out lot, cost, facing);
             }
-            bool vehicleRoad = model == BuildingModel.FarmWarehouse;
+            bool vehicleRoad = IsFarmFreightBuilding(model);
             if (IsFarm(model)) return LotIssue.Unavailable;
             if (model == BuildingModel.LargeWaterPump) return QuoteLargeWaterPump(x, z, size, out lot, cost, facing);
             if (vehicleRoad || utilityLot || civicFacility)
