@@ -9,7 +9,6 @@ namespace XCity
         private readonly FarmDeliveryInspection _farmDeliveryInspection = new FarmDeliveryInspection();
         private readonly List<(Button Button, Text Label)> _farmDeliveryButtons = new List<(Button, Text)>();
         private readonly List<int> _farmDeliveryRoads = new List<int>();
-        private Button _infoFarmDelivery;
         private RectTransform _farmDeliveryContent;
         private Text _farmDeliveryTotal, _farmDeliveryStatus, _farmDeliveryDirection;
         private LineRenderer _farmDeliveryLine, _farmWarehouseOutline, _farmMarketOutline;
@@ -18,14 +17,6 @@ namespace XCity
         private MeshBuilder _farmDeliveryArrowBuilder;
         private IReadOnlyList<int> _shownFarmDeliveryPath;
         private int _shownFarmWarehouse = -1, _shownFarmMarket = -1, _shownFarmDeliveryTerrain = -1;
-
-        private void SetupFarmDeliveryAction()
-        {
-            _infoFarmDelivery = AddInspectorButton(_infoUpgradeSection, "InspectFarmDelivery", OpenFarmDeliveryInspector, out var label);
-            label.text = UiText.ViewFarmDelivery;
-            label.alignment = TextAnchor.MiddleCenter;
-            _infoFarmDelivery.gameObject.SetActive(false);
-        }
 
         private void OpenFarmDeliveryInspector()
         {
@@ -47,7 +38,7 @@ namespace XCity
             _infoBody.gameObject.SetActive(false);
             if (_infoModularContent != null) _infoModularContent.gameObject.SetActive(false);
             _infoActions.SetActive(false);
-            _infoFarmDelivery.gameObject.SetActive(false);
+            CloseInspectorMore();
             RefreshInfoPolicies(null);
             _infoViewport.offsetMin = new Vector2(14f, 12f);
             _farmDeliveryContent.gameObject.SetActive(true);

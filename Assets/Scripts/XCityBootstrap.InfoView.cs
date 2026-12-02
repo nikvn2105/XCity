@@ -186,6 +186,7 @@ namespace XCity
             _infoBody.gameObject.SetActive(false);
 
             _infoModularContent = CreateInspectorContent(viewport, "ModularInfoContent");
+            SetupInspectorDiagnosis();
             _infoDynamicSection = CreateInspectorContent(_infoModularContent, "DynamicSection");
             _infoUpgradeSection = CreateInspectorContent(_infoModularContent, "UpgradeSection");
             _infoUpgradeHeader = CreateUiSectionHeader(_infoUpgradeSection, UiText.InspectorUpgrades);
@@ -193,7 +194,6 @@ namespace XCity
 
             SetupInfoActions();
             SetupUtilityOutputControls();
-            SetupFarmDeliveryAction();
 
             _infoPanel.gameObject.SetActive(false);
             RefreshInfoViewHUD();
@@ -249,7 +249,7 @@ namespace XCity
 
         private void SetupInfoActions()
         {
-            // Clean fixed 2-button footer: Focus + Demolish. Upgrades live inside _infoUpgradeSection.
+            // Actions remain visible while the inspection details scroll.
             var row = BuildRect(_infoPanel, "InfoActions", Vector2.zero, new Vector2(1, 0),
                 new Vector2(InfoActionMargin, InfoActionMargin),
                 new Vector2(-InfoActionMargin, InfoActionMargin + UiTheme.MinTouch));
@@ -260,18 +260,7 @@ namespace XCity
             layout.childForceExpandHeight = true;
             layout.spacing = 8f;
 
-            var focus = AddInfoAction(row, "FocusCell", UiIcon.Eye, UiText.FocusInspectedCell, UiTheme.Button,
-                out _, out _);
-            var focusSize = focus.gameObject.GetComponent<LayoutElement>();
-            focusSize.preferredWidth = 104f;
-            focusSize.flexibleWidth = 0f;
-            focus.onClick.AddListener(FocusInspectedCell);
-
-            _infoDemolish = AddInfoAction(row, "DemolishCell", UiIcon.Delete, UiText.Bulldoze, InfoDemolitionTint,
-                out _infoDemolishLabel, out _infoDemolishIcon);
-            _infoDemolish.gameObject.GetComponent<LayoutElement>().flexibleWidth = 1f;
-            _infoDemolishIcon.color = UiTheme.AlertText;
-            _infoDemolish.onClick.AddListener(DemolishInspectedCell);
+            SetupInspectorFooter(row);
 
             // Contextual upgrade & action cards sit inside _infoUpgradeSection (scrollable, never squeezing footer).
             _infoSchoolWing = AddInfoAction(_infoUpgradeSection, "SchoolWing", UiIcon.ExpandMore, UiText.SchoolWingButton,
@@ -353,9 +342,11 @@ namespace XCity
 
         private bool TryGetInfoActionCell(out Vector2Int point)
         {
-            point = _inspectedCell.GetValueOrDefault();
-            return ViewingMap && _inspectedCell.HasValue && IsInfoCellInBounds(point) &&
-                _city.GetCell(point.x, point.y).Type != CellType.Empty;
+            point = _trafficRoad >= 0
+                ? new Vector2Int(_trafficRoad / GridSize, _trafficRoad % GridSize)
+                : _inspectedCell.GetValueOrDefault();
+            return ViewingMap && (_trafficRoad >= 0 || _inspectedCell.HasValue) &&
+                IsInfoCellInBounds(point) && _city.GetCell(point.x, point.y).Type != CellType.Empty;
         }
 
         private void RefreshInfoActions()
@@ -366,14 +357,12 @@ namespace XCity
                 Time.unscaledTime >= _infoDemolitionUntil))
                 ResetInfoDemolition();
 
-            _infoActions.SetActive(show);
             int station = show ? _city.ResolveRailStation(CitySimulation.CellIndex(point.x, point.y)) : -1;
             bool showRailBuy = station >= 0;
             _infoBuyRailTrain.gameObject.SetActive(showRailBuy);
             if (_railOrderStation >= 0 && _railOrderStation != station) CloseRailPurchase();
             else RefreshRailPurchase();
 
-            _infoDemolish.gameObject.SetActive(demolish);
             CityCell cell = show ? _city.GetCell(point.x, point.y) : default;
             bool showSchoolWing = show && cell.Type == CellType.School && !cell.HasSchoolWing;
             _infoSchoolWing.gameObject.SetActive(showSchoolWing);
@@ -409,7 +398,7 @@ namespace XCity
                 _city.FarmFieldsAt(farmAnchor).Count < CitySimulation.MaxFarmFields;
 
             bool deliveries = show && _city.TryGetFarmDeliveryEndpoint(farmAnchor, out _);
-            _infoFarmDelivery.gameObject.SetActive(deliveries);
+            RefreshInspectorFooter(show, point, inspected, utility, deliveries, demolish);
 
             bool stacked = show && (_city.TryGetAvenueOverpassProfile(point.x, point.y, out _) ||
                 cell.OverpassAxis != RoadConnections.None && !cell.IsBridge);
@@ -417,7 +406,7 @@ namespace XCity
             if (stacked)
                 _infoOverpassLayerLabel.text = _inspectedOverpassUpper ? UiText.OverpassSelectLower : UiText.OverpassSelectUpper;
 
-            bool anyUpgrade = showRailBuy || showSchoolWing || utility || showModule || farm || deliveries || stacked;
+            bool anyUpgrade = showRailBuy || showSchoolWing || utility || showModule || farm || stacked;
             _infoUpgradeSection.gameObject.SetActive(anyUpgrade);
             _infoUpgradeHeader.gameObject.SetActive(anyUpgrade);
 
@@ -430,7 +419,7 @@ namespace XCity
         {
             if (!TryGetInfoActionCell(out Vector2Int point)) return;
             ResetInfoDemolition();
-            BeginCameraFlight(point, requireInspection: true);
+            BeginCameraFlight(point, requireInspection: _trafficRoad < 0);
         }
 
         private void BeginCameraFlight(Vector2Int point, bool requireInspection)
@@ -479,6 +468,7 @@ namespace XCity
                     !_city.TryGetAvenueOverpassProfile(point.x, point.y, out _))) return;
             ResetInfoDemolition();
             _inspectedOverpassUpper = !_inspectedOverpassUpper;
+            if (_infoPin.HasValue && !_infoReturn.HasValue) _infoPin = ReadInspectorTarget(point);
             RefreshHUD();
         }
 
@@ -529,6 +519,11 @@ namespace XCity
             if (!removed) return;
             _cityDirty = true;
             _audio?.PlayBulldoze();
+            if (_infoPin?.Point == point)
+            {
+                _infoPin = null;
+                ShowToast(UiText.InspectorPinRemoved, UiTheme.Warning, UiIcon.Info);
+            }
             CloseInfoView();
         }
 
@@ -565,6 +560,13 @@ namespace XCity
                 RefreshInfoViewHUD();
                 return;
             }
+            if (_infoReturn.HasValue)
+            {
+                ReturnToInspectorTarget();
+                return;
+            }
+            _infoPin = null;
+            CloseInspectorMore();
             if (!_buildViewOnly)
             {
                 CancelSchoolWingPlacement();
@@ -588,12 +590,14 @@ namespace XCity
         private void RefreshInfoViewHUD()
         {
             if (_infoPanel == null) return;
+            RestorePinnedInspectorTarget();
             if (_farmDeliveryInspection.IsOpen && RefreshFarmDeliveryInspector()) return;
-            RefreshInfoActions();
-            bool traffic = _overlays != null && _overlays.Mode == CityOverlayMode.Traffic;
+            bool traffic = ViewingMap && _overlays != null && _overlays.Mode == CityOverlayMode.Traffic;
             bool trafficInspector = RefreshTrafficInspector(traffic);
+            RefreshInfoActions();
             bool inspecting = !trafficInspector && ViewingMap && _inspectedCell.HasValue &&
-                IsInfoCellInBounds(_inspectedCell.Value);
+                IsInfoCellInBounds(_inspectedCell.Value) &&
+                _city.GetCell(_inspectedCell.Value.x, _inspectedCell.Value.y).Type != CellType.Empty;
             RefreshInfoPolicies(inspecting ? _inspectedCell : null);
             bool education = _overlays != null && _overlays.Mode == CityOverlayMode.Education;
             bool ageOverlay = _overlays != null && _overlays.Mode == CityOverlayMode.Age;
@@ -607,12 +611,13 @@ namespace XCity
 
             // Prevent right-edge overlap when a route editor or rail purchase modal occupies the right dock.
             bool suppressedByRouteDock = !inspecting && !trafficInspector && IsRightRoutePanelOpen;
-            bool show = (inspecting || showLegend) && !suppressedByRouteDock;
+            bool show = (inspecting || showLegend || _infoReturn.HasValue && ViewingMap) && !suppressedByRouteDock;
 
             if (trafficInspector)
             {
                 _infoTitle.text = UiText.Traffic;
-                _infoSubtitle.text = UiText.TrafficSelectedRoad(_trafficRoad / GridSize, _trafficRoad % GridSize);
+                int x = _trafficRoad / GridSize, z = _trafficRoad % GridSize;
+                _infoSubtitle.text = UiText.TrafficSelectedRoad(x, z);
                 _infoLevelPipRow.SetActive(false);
                 _infoGlyph.text = UiIcon.Road;
                 _infoGlyph.color = UiTheme.MapTeal;
@@ -668,6 +673,7 @@ namespace XCity
 
                 // Build plain-text mirror for _infoBody (preserves ManagementPreview & text diagnostics).
                 var body = new System.Text.StringBuilder();
+                RefreshInspectorDiagnosis(inspecting, ax, az, anchor, inspected, diagnosis);
                 bool residential = inspected.Type == CellType.Residential;
                 ResidentialGrowthStatus growth = residential && inspected.Level == 0
                     ? _city.GetResidentialGrowthStatus(ax, az)
@@ -690,7 +696,7 @@ namespace XCity
                     string dName = _city.GetDistrict(districtId).name ?? UiText.DistrictUnassigned;
                     body.Append(FactLine(UiText.DistrictFact(dName.Replace('<', '‹').Replace('>', '›')))).Append('\n');
                 }
-                if (water && inspecting && cell.HasValue)
+                if ((water || powerOverlay) && inspecting && cell.HasValue)
                 {
                     var local = _city.UtilityNetworkAt(cell.Value.x, cell.Value.y);
                     body.Append('\n').Append(UiText.UtilityLocalNetwork).Append('\n');
@@ -1022,10 +1028,13 @@ namespace XCity
         {
             if (cell.Type == CellType.Road)
             {
-                int load = _city.GetTrafficLoad(ax, az);
-                Color loadColor = load > CitySimulation.JammedRoadLoad ? UiTheme.Danger :
-                    load >= CitySimulation.BusyRoadLoad ? UiTheme.Warning : UiTheme.Positive;
-                CreateUiMetricBar(_infoDynamicSection, UiText.Traffic, $"{load}%", load / 100f, loadColor);
+                if (!_city.TrafficResultsPending)
+                {
+                    int load = _city.GetTrafficLoad(ax, az);
+                    Color loadColor = load > CitySimulation.JammedRoadLoad ? UiTheme.Danger :
+                        load >= CitySimulation.BusyRoadLoad ? UiTheme.Warning : UiTheme.Positive;
+                    CreateUiMetricBar(_infoDynamicSection, UiText.Traffic, $"{load}%", load / 100f, loadColor);
+                }
 
                 var trafficChipRow = CreateUiChipRow(_infoDynamicSection, "RoadTrafficOverlayChip", 36f);
                 CreateUiStatusChip(trafficChipRow, UiIcon.Road, UiText.Traffic, UiTheme.MapTeal, true,
@@ -1242,12 +1251,6 @@ namespace XCity
         private void AddQuickOverlay(Transform row, string icon, string label, CityOverlayMode target, Color accent, CityOverlayMode current)
         {
             CreateUiStatusChip(row, icon, label, accent, current == target, () => SetBuildBarOverlay(target));
-        }
-
-        private void OpenOverlayFromInspector(CityOverlayMode mode)
-        {
-            _inspectedCell = null;
-            SetBuildBarOverlay(mode);
         }
 
         private static void AddRichFactLine(Transform parent, string fact)

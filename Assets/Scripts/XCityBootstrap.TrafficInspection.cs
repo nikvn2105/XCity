@@ -37,6 +37,13 @@ namespace XCity
                 ClearTrafficRoad();
                 return false;
             }
+            SelectTrafficRoad(cell, _pickedOverpassUpper);
+            ClearFollow();
+            return true;
+        }
+
+        private void SelectTrafficRoad(Vector2Int cell, bool upper)
+        {
             int road = CitySimulation.CellIndex(cell.x, cell.y);
             if (_trafficRoad != road)
             {
@@ -47,8 +54,7 @@ namespace XCity
                 _city.InspectTrafficRoad(road);
             }
             _inspectedCell = null;
-            ClearFollow();
-            return true;
+            _inspectedOverpassUpper = upper;
         }
 
         private void ClearTrafficRoad()
@@ -135,6 +141,8 @@ namespace XCity
             _trafficRoadVersion = _city.Roads.Version;
             _trafficDistrictVersion = _city.DistrictVersion;
             RefreshTrafficRows();
+            int x = _trafficRoad / GridSize, z = _trafficRoad % GridSize;
+            RefreshInspectorDiagnosis(true, x, z, _trafficRoad, _city.GetCell(x, z), default);
             return true;
         }
 
@@ -260,10 +268,13 @@ namespace XCity
                 Destroy(_trafficVisualHeader.GetChild(i).gameObject);
 
             int rx = _trafficRoad / GridSize, rz = _trafficRoad % GridSize;
-            int load = _city.GetTrafficLoad(rx, rz);
-            Color loadColor = load > CitySimulation.JammedRoadLoad ? UiTheme.Danger :
-                load >= CitySimulation.BusyRoadLoad ? UiTheme.Warning : UiTheme.Positive;
-            CreateUiMetricBar(_trafficVisualHeader, UiText.Traffic, $"{load}%", load / 100f, loadColor);
+            if (!_city.TrafficResultsPending)
+            {
+                int load = _city.GetTrafficLoad(rx, rz);
+                Color loadColor = load > CitySimulation.JammedRoadLoad ? UiTheme.Danger :
+                    load >= CitySimulation.BusyRoadLoad ? UiTheme.Warning : UiTheme.Positive;
+                CreateUiMetricBar(_trafficVisualHeader, UiText.Traffic, $"{load}%", load / 100f, loadColor);
+            }
 
             if (_shownTraffic != null && _trafficHeading >= 0)
             {

@@ -100,6 +100,7 @@ namespace XCity
 
         private void CloseRoadEdit()
         {
+            _infoRoadEditReturn = null;
             _roadEditSweeping = false;
             _roadEditStroke.Clear();
             _roadEditSelection.Clear();
@@ -164,7 +165,7 @@ namespace XCity
             var header = Row(_roadEditPanel, "Header");
             PlaceHeader(header, -10f);
             AddLabel(header, UiText.RoadEdit, UiTheme.BodySize);
-            Control(header, UiText.Close, CloseRoadEdit);
+            Control(header, UiText.Close, CloseRoadEditPanel);
             var selection = Row(_roadEditPanel, "Selection");
             PlaceHeader(selection, -10f - UiTheme.MinTouch - 4f);
             _roadEditCount = AddLabel(selection, "", UiTheme.SmallSize);
