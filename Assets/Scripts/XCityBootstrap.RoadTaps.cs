@@ -9,10 +9,14 @@ namespace XCity
     {
         private Vector2Int? _roadAnchor;
         private RoadPoint? _streetAnchor, _streetEnd;
-        private enum RoadSnap { None, Centerline, AlongRoad, EastWest, NorthSouth }
+        private enum RoadSnap { None, Centerline, Entrance, AlongRoad, EastWest, NorthSouth }
         private const float RoadSnapRange = .32f;
         private const float RoadSnapReleaseRange = .42f;
         private RoadSnap _roadSnap;
+        private bool _roadSnapEnabled = true;
+        private Button _roadSnapToggle;
+        private Text _roadSnapCaption, _roadMeasurements;
+        private string _roadMeasurementText;
         private RoadPoint _roadAnchorDirection;
         private float _nextRoadSnapHaptic;
         private MeshRenderer _roadAnchorMarker;
@@ -100,6 +104,15 @@ namespace XCity
 
         private RoadPoint RoadPlacementPoint(RoadPoint point, Vector2 screen, bool align, out RoadSnap snap)
         {
+            snap = RoadSnap.None;
+            if (!_roadSnapEnabled) return point;
+            if (align && _activeRoadType == RoadType.Street && _streetAnchor is RoadPoint start &&
+                _city.TrySnapBuildingEntrance(point, start, _roadSnap == RoadSnap.Entrance ? RoadSnapReleaseRange : RoadSnapRange,
+                    out var entrance) && WithinSnapScreenRange(entrance, screen, _roadSnap == RoadSnap.Entrance))
+            {
+                snap = RoadSnap.Entrance;
+                return entrance;
+            }
             float range = _roadSnap == RoadSnap.Centerline ? RoadSnapReleaseRange : RoadSnapRange;
             if (_city.RoadCurves.TryProjectRoadCenter(point, range, _activeRoadType, BuildingElevatedHighway,
                     out var road, out _) && WithinSnapScreenRange(road, screen, _roadSnap == RoadSnap.Centerline))
@@ -305,6 +318,12 @@ namespace XCity
 
         private bool RefreshSliderRoadQuote(RoadSegment segment)
         {
+            var arc = new RoadArc(segment);
+            float y1 = WorldTerrain.SurfaceY(segment.ax * CellSize, segment.az * CellSize, CellSize);
+            float y2 = WorldTerrain.SurfaceY(segment.bx * CellSize, segment.bz * CellSize, CellSize);
+            float grade = (y2 - y1) * 100f / Mathf.Max(.01f, arc.Length * CellSize);
+            float angle = Mathf.Repeat(Mathf.Atan2(segment.bz - segment.az, segment.bx - segment.ax) * Mathf.Rad2Deg, 360f);
+            _roadMeasurementText = $"{arc.Length:0.0} ô · {angle:0}° · Dốc {grade:0.0}%";
             if (!BuildingElevatedHighway && _city.SliderCoversFrontage(segment))
             {
                 _curveIssue = UiText.CurveRoadIssue(LotIssue.Occupied);
@@ -373,6 +392,8 @@ namespace XCity
                 }
             }
 
+            if (issueFound == LotIssue.None) _strokeCost = _city.QuoteRoadLength(segment, arc);
+            changed |= _strokeCost > 0;
             _strokeOverBudget = _strokeCost > _city.Money || _city.IsBankrupt;
             if (issueFound == LotIssue.None)
                 issueFound = _strokeOverBudget ? LotIssue.Funds : !changed ? LotIssue.Unavailable : LotIssue.None;
@@ -391,14 +412,13 @@ namespace XCity
             void CheckTile(int x, int z, RoadConnections exit)
             {
                 if (_wideCurvePreview == null) _stroke.Add(new Vector2Int(x, z));
-                LotIssue issue = _city.QuoteSliderRoadTile(x, z, _activeRoadType, exit, out int cost);
+                LotIssue issue = _city.QuoteSliderRoadTile(x, z, _activeRoadType, exit, out _);
                 if (issue != LotIssue.None)
                 {
                     if (issueFound == LotIssue.None) issueFound = issue;
                     _blockedRoadTiles.Add(CitySimulation.CellIndex(x, z));
                     return;
                 }
-                _strokeCost += cost;
                 CityCell cell = _city.GetCell(x, z);
                 changed |= cell.Type != CellType.Road || cell.RoadType != _activeRoadType || cell.OneWayExit != exit;
             }
@@ -589,6 +609,24 @@ namespace XCity
 
         private void SetupCurvatureControls()
         {
+            _roadSnapToggle = BuildButton(_safeAreaRoot, "RoadSnapToggle", Vector2.zero, Vector2.zero,
+                new Vector2(12f, BuildBarTop + 16f), new Vector2(152f, BuildBarTop + 16f + UiTheme.MinTouch));
+            _roadSnapCaption = BuildLabel(_roadSnapToggle.transform, "Hút điểm bật", UiTheme.SmallSize, Vector2.zero, Vector2.one,
+                Vector2.zero, Vector2.zero);
+            _roadSnapToggle.onClick.AddListener(() =>
+            {
+                _roadSnapEnabled = !_roadSnapEnabled;
+                _roadSnap = RoadSnap.None;
+                RefreshCurvatureControls();
+            });
+            var measurements = CreatePanel(_safeAreaRoot, "RoadMeasurements", Vector2.zero, Vector2.zero,
+                new Vector2(12f, BuildBarTop + 24f + UiTheme.MinTouch), new Vector2(270f, BuildBarTop + 62f + UiTheme.MinTouch),
+                UiTheme.PanelSolid);
+            UiTheme.Round(measurements.GetComponent<Image>(), UiTheme.PanelRadius);
+            measurements.GetComponent<Image>().raycastTarget = false;
+            _roadMeasurements = BuildLabel(measurements.transform, "", UiTheme.SmallSize, Vector2.zero, Vector2.one,
+                Vector2.zero, Vector2.zero);
+
             _roadCurvaturePanel = CreatePanel(_safeAreaRoot, "RoadCurvature", new Vector2(.15f, 0f), new Vector2(1f, 0f),
                 Vector2.zero, Vector2.zero, UiTheme.PanelSolid).GetComponent<RectTransform>();
             UiTheme.Round(_roadCurvaturePanel.GetComponent<Image>(), UiTheme.PanelRadius);
@@ -629,8 +667,13 @@ namespace XCity
         {
             if (_roadCurvaturePanel == null) return;
             bool placing = !_buildViewOnly && ToolControlsVisible;
+            bool roadActive = placing && _activeTool == BuildTool.Road;
+            _roadSnapToggle.gameObject.SetActive(roadActive && _pendingBuild == PendingBuild.None);
+            _roadSnapCaption.text = _roadSnapEnabled ? "Hút điểm bật" : "Hút điểm tắt";
+            _roadMeasurements.transform.parent.gameObject.SetActive(roadActive && _streetEnd.HasValue);
+            _roadMeasurements.text = _roadMeasurementText;
             bool reviewing = _pendingBuild is PendingBuild.Stroke or PendingBuild.Curve;
-            bool showRoad = placing && _activeTool == BuildTool.Road && _pendingBuild == PendingBuild.Curve;
+            bool showRoad = roadActive && _pendingBuild == PendingBuild.Curve;
             bool showRail = placing && _activeTool == BuildTool.Rail;
             if (_roadCurvaturePanel.gameObject.activeSelf != showRoad) _roadCurvaturePanel.gameObject.SetActive(showRoad);
             if (_railCurvePanel.gameObject.activeSelf != showRail) _railCurvePanel.gameObject.SetActive(showRail);

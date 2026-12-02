@@ -377,6 +377,7 @@ namespace XCity
                     _surface.SetFrame(center, 0);
                     if (!WorldTerrain.IsLand(x, z))
                         AddWaterBank(_surface, x, z, center);
+                    if (AddDiagonalBridgeTile(_surface, x, z, center, cell)) continue;
                     if (_city.TryGetBridgeProfile(x, z, out BridgeProfile bridge) || _city.TryGetOverpassProfile(x, z, out bridge))
                     {
                         if (bridge.IsOverpass && cell.IsBridge)
@@ -515,6 +516,7 @@ namespace XCity
                     target.SetFrame(groundCenter, 0);
                     if (!WorldTerrain.IsLand(x, z))
                         AddWaterBank(target, x, z, groundCenter);
+                    if (AddDiagonalBridgeTile(target, x, z, groundCenter, cell)) continue;
                     if (cell.Type == CellType.Road && (_city.SegmentAt(x, z) != 0 || _curves.IsJunction(x, z)))
                     {
                         target.WetSurface = true;
@@ -548,7 +550,7 @@ namespace XCity
                         bool diamondApproach = bridge.IsOverpass && (bridge.Index == 0 || bridge.Index == bridge.Count - 1) &&
                             _city.DiamondAt(x, z) != null;
                         float spanLane = diamondApproach ? DiamondDeckRim * _cellSize : RoadHalfWidth(cell.RoadType);
-                        int slices = bridge.IsOverpass ? BridgeProfile.OverpassSlices : 2;
+                        int slices = bridge.Start != bridge.Middle || bridge.Middle != bridge.End ? BridgeProfile.OverpassSlices : 1;
                         for (int i = 0; i < slices; i++)
                             Strip(i / (float)slices, (i + 1f) / slices);
                         AddRoadDetails(target, new Vector3(x0 + half, 0f, z0 + half), x, z, cell, bridge);
@@ -562,9 +564,7 @@ namespace XCity
                             var b = new Vector3(-spanLane, upper, z1);
                             var c = new Vector3(spanLane, upper, z1);
                             var d = new Vector3(spanLane, lower, z0);
-                            if (bridge.IsOverpass)
-                                target.AddSmoothStrip(a, b, c, d, BridgeNormal(bridge, from), BridgeNormal(bridge, to), roadColor);
-                            else target.AddQuad(a, b, c, d, Vector3.up, roadColor);
+                            target.AddSmoothStrip(a, b, c, d, BridgeNormal(bridge, from), BridgeNormal(bridge, to), roadColor);
                         }
                         if (cell.IsBridge) continue;
                         target.WetSurface = false;
@@ -692,7 +692,7 @@ namespace XCity
             var diamond = bridge.IsOverpass && (bridge.Index == 0 || bridge.Index == bridge.Count - 1)
                 ? _city.DiamondAt(x, z) : null;
 
-            int slices = bridge.IsOverpass && bridge.Start != bridge.End ? BridgeProfile.OverpassSlices : 2;
+            int slices = bridge.Start != bridge.Middle || bridge.Middle != bridge.End ? BridgeProfile.OverpassSlices : 1;
             for (int i = 0; i < slices; i++)
                 DeckSlice(i * _cellSize / slices - half, (i + 1) * _cellSize / slices - half);
 
@@ -796,10 +796,8 @@ namespace XCity
                 var b = new Vector3(left, Grade(to) + y, to);
                 var c = new Vector3(right, Grade(to) + y, to);
                 var d = new Vector3(right, Grade(from) + y, from);
-                if (bridge.IsOverpass)
-                    _surface.AddSmoothStrip(a, b, c, d, BridgeNormal(bridge, (from + half) / _cellSize),
-                        BridgeNormal(bridge, (to + half) / _cellSize), color);
-                else _surface.AddQuad(a, b, c, d, Vector3.up, color);
+                _surface.AddSmoothStrip(a, b, c, d, BridgeNormal(bridge, (from + half) / _cellSize),
+                    BridgeNormal(bridge, (to + half) / _cellSize), color);
             }
 
             void Side(float xPos, float from, float to, float bottom, float top, Vector3 normal, Color32 color)
@@ -875,6 +873,16 @@ namespace XCity
         internal static void ApplyRoadGrade(CitySimulation city, Vector2Int cell, float cellSize,
             ref Vector3 position, ref Vector3 tangent, int heading = -1, bool avenueOverpass = false)
         {
+            if (city.TryDiagonalBridgeSegment(cell.x, cell.y, out _, out var segment) &&
+                city.RoadCurves.TryGet(cell.x, cell.y, out var span))
+            {
+                var point = new RoadPoint(position.x / cellSize, position.z / cellSize);
+                var ahead = new RoadPoint(tangent.x, tangent.z) * .01f;
+                position.y += CitySimulation.DiagonalBridgeHeight(segment, span, point);
+                tangent.y += (CitySimulation.DiagonalBridgeHeight(segment, span, point + ahead) -
+                    CitySimulation.DiagonalBridgeHeight(segment, span, point - ahead)) / (.02f * cellSize);
+                return;
+            }
             bool bridgeRoad = city.TryGetBridgeProfile(cell.x, cell.y, out BridgeProfile bridge);
             if (avenueOverpass && !bridgeRoad)
                 bridgeRoad = city.TryGetAvenueOverpassProfile(cell.x, cell.y, out bridge);

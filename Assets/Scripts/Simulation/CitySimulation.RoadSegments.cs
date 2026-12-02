@@ -15,12 +15,14 @@ namespace XCity
         public RoadType type;
         public bool starterCubic;
         public bool wideAvenue;
+        public bool diagonalBridge;
+        public float bridgeChannel;
         public float c2x, c2z;
 
         public RoadSegment(float ax, float az, float cx, float cz, float bx, float bz, RoadType type)
         {
             this.ax = ax; this.az = az; this.cx = cx; this.cz = cz; this.bx = bx; this.bz = bz; this.type = type;
-            starterCubic = wideAvenue = false; c2x = c2z = 0f;
+            starterCubic = wideAvenue = diagonalBridge = false; c2x = c2z = bridgeChannel = 0f;
         }
 
         internal const float MaxSliderBend = 16f;
@@ -201,27 +203,58 @@ namespace XCity
         internal bool TryBuildSliderRoad(RoadSegment segment)
         {
             if (SliderCoversFrontage(segment)) return false;
-            if (segment.type == RoadType.Highway || segment.wideAvenue) return TryBuildSegment(segment, out _);
-            if (!segment.SliderRadiusFits()) return false;
+            if (segment.type == RoadType.Highway) return TryBuildSegment(segment, out _);
+            if (!segment.SliderRadiusFits() || IsBankrupt) return false;
 
-            var cells = RasterizeSegment(segment);
+            var cells = SegmentFootprint(segment);
             if (cells.Count < 2) return false;
-            int cost = 0;
             var quoted = new HashSet<(int X, int Z)>();
             var exit = RoadConnections.None;
             for (int i = 0; i < cells.Count; i++)
             {
                 var (x, z) = cells[i];
-                if (i + 1 < cells.Count)
+                if (!segment.wideAvenue && i + 1 < cells.Count)
                 {
                     var (nextX, nextZ) = cells[i + 1];
                     exit = RoadCatalog.ExitForStep(segment.type, nextX - x, nextZ - z, exit);
                 }
                 if (!quoted.Add((x, z))) continue;
-                if (QuoteSliderRoadTile(x, z, segment.type, exit, out int tileCost) != LotIssue.None) return false;
-                cost += tileCost;
+                if (QuoteSliderRoadTile(x, z, segment.type, exit, out _) != LotIssue.None) return false;
             }
-            return cost <= Money && TryBuildSegment(segment, out _);
+            int cost = QuoteRoadLength(segment);
+            if (!TryBuildSingleWidthRoad(cells, segment.type, segmentCost: cost)) return false;
+            int id = AttachSegment(segment, cells);
+            _undoSteps[_undoSteps.Count - 1].RoadSegmentAdded = id;
+            ClearEditsOnNewRibbon(_segmentCells[id]);
+            return true;
+        }
+
+        internal int QuoteRoadLength(RoadSegment segment, RoadArc arc = null)
+        {
+            arc ??= new RoadArc(segment);
+            int rate = RoadCatalog.Cost(segment.type) * (segment.wideAvenue ? 2 : 1);
+            int samples = Math.Max(1, (int)Math.Ceiling(arc.Length * 16f));
+            float step = arc.Length / samples;
+            double total = 0;
+            for (int i = 0; i < samples; i++)
+            {
+                var point = arc.Sample((i + .5f) * step, out var tangent);
+                const float centerTolerance = .025f;
+                if (IsInBounds((int)point.X, (int)point.Z) && _cells[(int)point.X, (int)point.Z].Type == CellType.Road &&
+                    RoadCurves.TryProjectRoadCenter(point, centerTolerance, segment.type, elevated: false,
+                        out var onRoad, out var roadHeading) &&
+                    Math.Abs(RoadPoint.Dot(roadHeading, tangent)) >= .999f &&
+                    Math.Abs(RoadPoint.Dot(onRoad - point, tangent)) < .005f)
+                {
+                    int x = (int)Math.Floor(onRoad.X), z = (int)Math.Floor(onRoad.Z);
+                    var cell = _cells[x, z];
+                    int previousRate = RoadCatalog.Cost(cell.RoadType) *
+                        (AvenueTwin(x, z) != RoadConnections.None || RoadCurves.TryGetWideAvenue(x, z, out _) ? 2 : 1);
+                    total += Math.Max(0, rate - previousRate) * step;
+                }
+                else total += rate * step;
+            }
+            return (int)Math.Round(total, MidpointRounding.AwayFromZero);
         }
 
         internal bool SliderCoversFrontage(RoadSegment segment)
@@ -357,6 +390,7 @@ namespace XCity
             foreach (RoadSegment segment in snapshot.roadSegments)
             {
                 if (segment.starterCubic || segment.type > RoadType.Pedestrian ||
+                    segment.diagonalBridge && snapshot.schemaVersion < DiagonalBridgeSchemaVersion ||
                     segment.wideAvenue && snapshot.schemaVersion < WideAvenueCurveSchemaVersion ||
                     (snapshot.schemaVersion < 25 && segment.type == RoadType.Pedestrian)) continue;
                 List<(int X, int Z)> cells = SegmentFootprint(segment);

@@ -64,6 +64,37 @@ namespace XCity
             _constructionGhostRenderer.sharedMaterials = _buildingGhostMaterials;
         }
 
+        private void ShowDiagonalBridgeGhost(RoadSegment span, bool valid)
+        {
+            EnsureConstructionGhost();
+            var arc = new RoadArc(span);
+            var (bankA, bankB) = BridgeProfile.DiagonalBanks(span);
+            Color32 tint = (Color32)(valid ? UiTheme.Positive : UiTheme.Error);
+            tint.a = 144;
+            _constructionGhost.Clear();
+            _constructionGhost.SetFrame(Vector3.zero, 0);
+            int slices = Mathf.Max(1, Mathf.CeilToInt(arc.Length * 5f));
+            float step = arc.Length / slices;
+            var a = arc.Sample(0f, out var heading);
+            float y = bankA;
+            const float rim = .47f;
+            for (int i = 1; i <= slices; i++)
+            {
+                var b = arc.Sample(i * step, out var next);
+                float h = BridgeProfile.TerrainDeck(i * step, arc.Length, bankA, bankB);
+                _constructionGhost.AddQuad(Vertex(a - heading.Right * rim, y), Vertex(b - next.Right * rim, h),
+                    Vertex(b + next.Right * rim, h), Vertex(a + heading.Right * rim, y), Vector3.up, tint);
+                a = b;
+                heading = next;
+                y = h;
+            }
+            _constructionGhost.ApplyTo(_constructionGhostMesh);
+            _constructionGhostRenderer.enabled = true;
+
+            static Vector3 Vertex(RoadPoint point, float height) =>
+                new Vector3(point.X * CellSize, height + CityChunkRenderer.RoadY + .025f, point.Z * CellSize);
+        }
+
         private void ShowPlacementGhost(BuildingLot lot, bool valid)
         {
             EnsureConstructionGhost();
@@ -205,7 +236,7 @@ namespace XCity
                 int anchor = pose.anchorPlusOne - 1;
                 int style = BuildingChunkRenderer.PickZonedStyle(_city, anchor >= 0 ? anchor / GridSize : lot.MinX,
                     anchor >= 0 ? anchor % GridSize : lot.MaxZ, cell);
-                BuildingChunkRenderer.BuildRoadsideBuilding(mesh, cell, lot, CellSize, 0, 0, full: true, style);
+                BuildingChunkRenderer.BuildRoadsideBuilding(mesh, cell, lot, _city.RoadCurves, CellSize, 0, 0, full: true, style);
                 Color32 tint = valid ? new Color32(245, 242, 220, 255) : (Color32)UiTheme.Error;
                 if (pose.Exists)
                 {

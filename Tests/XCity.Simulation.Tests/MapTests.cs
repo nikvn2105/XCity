@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Xunit;
 
@@ -390,6 +391,46 @@ namespace XCity.Tests
                 Assert.True(city.TryBuildBridge(crossing.x, crossing.z, crossing.x + crossing.distance, crossing.z));
                 for (int i = 1; i < crossing.distance; i++)
                     Assert.True(city.GetCell(crossing.x + i, crossing.z).IsBridge);
+            }
+            finally
+            {
+                WorldTerrain.Use(MapSpec.Classic);
+            }
+        }
+
+        [Fact]
+        public void DiagonalBridgeKeepsItsRouteAndGradeAcrossSaveAndDemolitionUndo()
+        {
+            try
+            {
+                WorldTerrain.Use(new MapSpec(MapStyle.Continent, 1));
+                var city = new CitySimulation();
+                var bridge = (from x in Enumerable.Range(1, Size - 15)
+                              from z in Enumerable.Range(1, Size - 15)
+                              where WorldTerrain.WaterKind(x + 1, z) == WaterKind.River
+                              from dx in Enumerable.Range(3, 7)
+                              where city.QuoteBridge(x, z, x + dx, z + 2, out _) == BridgeQuote.Ready
+                              select (x, z, endX: x + dx, endZ: z + 2)).First();
+                Assert.Equal(BridgeQuote.Ready, city.QuoteBridge(bridge.x, bridge.z, bridge.endX, bridge.endZ, out int price));
+                int before = city.Money;
+                Assert.True(city.TryBuildBridge(bridge.x, bridge.z, bridge.endX, bridge.endZ));
+                Assert.Equal(price, before - city.Money);
+                Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out var loaded));
+                var span = Assert.Single(loaded.RoadSegments.Values);
+                Assert.True(span.diagonalBridge);
+                Assert.True(loaded.Roads.TryFindPath(bridge.x, bridge.z, bridge.endX, bridge.endZ, new List<int>()));
+                var tiles = CitySimulation.RasterizeSegment(span);
+                var water = tiles.First(tile => !WorldTerrain.IsLand(tile.X, tile.Z));
+                Assert.True(loaded.TryGetBridgeProfile(water.X, water.Z, out var profile));
+                Assert.True(float.IsFinite(profile.Middle));
+                Assert.True(loaded.TrySetCell(bridge.x, bridge.z, CellType.Empty));
+                Assert.Empty(loaded.RoadSegments);
+                Assert.False(loaded.GetCell(water.X, water.Z).IsBridge);
+                Assert.True(loaded.TryUndoBuild());
+                Assert.True(loaded.TryGetBridgeProfile(water.X, water.Z, out var restored));
+                Assert.Equal(profile.Middle, restored.Middle, 5);
+                Assert.True(city.TryUndoBuild());
+                Assert.Equal(before, city.Money);
             }
             finally
             {

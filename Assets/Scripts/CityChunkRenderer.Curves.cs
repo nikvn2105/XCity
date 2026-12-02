@@ -26,6 +26,98 @@ namespace XCity
             }
         }
 
+        private bool AddDiagonalBridgeTile(MeshBuilder mesh, int x, int z, Vector3 center, CityCell cell)
+        {
+            if (!_city.TryDiagonalBridgeSegment(x, z, out _, out var bridge) || !_curves.TryGet(x, z, out var span))
+                return false;
+
+            if (WorldTerrain.IsLand(x, z))
+                AddNaturalGround(mesh, WorldTerrain.GetSurface(x, z), x, z, cell, detailed: true);
+            mesh.SetFrame(center, 0);
+            mesh.WetSurface = true;
+            float lane = RoadHalfWidthRatio(cell.RoadType);
+            const float rim = .47f;
+            var (bankA, bankB) = BridgeProfile.DiagonalBanks(bridge);
+            float Height(float distance) => BridgeProfile.TerrainDeck(distance, span.Arc.Length, bankA, bankB);
+            var concrete = new Color32(147, 153, 150, 255);
+            var rail = new Color32(77, 94, 97, 255);
+            Color32 asphalt = GetRoadColor(x, z);
+            const int slices = 5;
+            for (int i = 0; i < slices; i++)
+            {
+                float a = span.Start + (span.End - span.Start) * i / slices;
+                float b = span.Start + (span.End - span.Start) * (i + 1) / slices;
+                var first = span.Arc.Sample(a, out var u);
+                var last = span.Arc.Sample(b, out var v);
+                float h1 = Height(a), h2 = Height(b);
+                Strip(-lane, lane, RoadY, asphalt);
+                Strip(-rim, -lane, CurbY, Paving);
+                Strip(lane, rim, CurbY, Paving);
+                Strip(-rim, rim, RoadY - BridgeProfile.DeckThickness, concrete, facing: Vector3.down);
+                if (!_infoView && ((int)((a + b) * 2f) & 1) == 0)
+                    Strip(-.010f, .010f, PaintY, LanePaint);
+                Side(-rim, -1f);
+                Side(rim, 1f);
+
+                void Strip(float left, float right, float lift, Color32 color, Vector3? facing = null) =>
+                    mesh.AddQuad(Vertex(first + u.Right * left, h1 + lift), Vertex(last + v.Right * left, h2 + lift),
+                        Vertex(last + v.Right * right, h2 + lift), Vertex(first + u.Right * right, h1 + lift), facing ?? Vector3.up, color);
+
+                void Side(float offset, float sign)
+                {
+                    RoadPoint p = first + u.Right * offset, q = last + v.Right * offset;
+                    var normal = new Vector3(u.Right.X * sign, 0f, u.Right.Z * sign);
+                    float bottom = RoadY - BridgeProfile.DeckThickness;
+                    mesh.AddQuad(Vertex(p, h1 + bottom), Vertex(q, h2 + bottom),
+                        Vertex(q, h2 + CurbY), Vertex(p, h1 + CurbY), normal, concrete);
+                    mesh.AddQuad(Vertex(p, h1 + CurbY), Vertex(q, h2 + CurbY),
+                        Vertex(q, h2 + .27f), Vertex(p, h1 + .27f), normal, rail);
+                }
+            }
+            if (cell.IsBridge && (x + z) % 2 == 0 &&
+                !BridgeProfile.ForDiagonal(cell.BridgeAxis, bridge, span).HasNavigationOpening)
+            {
+                float at = (span.Start + span.End) * .5f;
+                RoadPoint p = span.Arc.Sample(at, out _);
+                float bottom = WorldTerrain.SurfaceY(p.X * _cellSize, p.Z * _cellSize, _cellSize);
+                float bearing = Height(at) + RoadY - BridgeProfile.DeckThickness;
+                if (bearing > bottom)
+                    mesh.AddBox(Vertex(p, (bottom + bearing) * .5f), new Vector3(.72f, bearing - bottom, .72f), concrete, concrete);
+            }
+            if (!span.HasPrevious) AddLanding(span.Start);
+            if (!span.HasNext) AddLanding(span.End);
+            mesh.SetFrame(center, 0);
+            return true;
+
+            void AddLanding(float at)
+            {
+                RoadConnections links = _city.Roads.SurfaceConnections(x, z);
+                var basePoint = span.Arc.Sample(at, out _);
+                float baseHeight = Height(at);
+                for (int direction = 0; direction < 4; direction++)
+                {
+                    if (((int)links & (1 << direction)) == 0) continue;
+                    RoadPoint step = RoadCurveGeometry.Step(direction);
+                    int nx = x + (int)step.X, nz = z + (int)step.Z;
+                    if (_city.TryDiagonalBridgeSegment(nx, nz, out _, out _)) continue;
+                    RoadPoint mouth = basePoint + step * .5f, right = step.Right;
+                    GroundStrip(-lane, lane, RoadY, asphalt);
+                    GroundStrip(-rim, -lane, CurbY, Paving);
+                    GroundStrip(lane, rim, CurbY, Paving);
+
+                    void GroundStrip(float left, float rightSide, float lift, Color32 color) =>
+                        mesh.AddQuad(Vertex(basePoint + right * left, baseHeight + lift), Edge(mouth + right * left, lift),
+                            Edge(mouth + right * rightSide, lift), Vertex(basePoint + right * rightSide, baseHeight + lift), Vector3.up, color);
+
+                    Vector3 Edge(RoadPoint p, float lift) =>
+                        Vertex(p, WorldTerrain.SurfaceY(p.X * _cellSize, p.Z * _cellSize, _cellSize) + lift);
+                }
+            }
+
+            Vector3 Vertex(RoadPoint p, float height) =>
+                new Vector3((p.X - x - .5f) * _cellSize, height - center.y, (p.Z - z - .5f) * _cellSize);
+        }
+
         private bool AddCurvedRoadTile(MeshBuilder mesh, int x, int z, TerrainPatch surface,
             Vector3 center, CityCell cell, bool scenery)
         {
@@ -434,7 +526,7 @@ namespace XCity
             bool joinEnd = _curves.JoinsGrid(span, span.Next, span.HasNext);
             float length = span.End - span.Start;
             // Make room for the end cap within the length originally placed by the player.
-            float inset = RoadCatalog.HasRoundedEnds(type) ? Math.Min(.26f, length * .38f) : 0f;
+            float inset = RoadCatalog.HasRoundedEnds(type) ? RoadBend.CapInset(length) : 0f;
             float start = !span.HasPrevious && length > 0f ? inset / length : 0f;
             float end = !span.HasNext && length > 0f ? 1f - inset / length : 1f;
             int marking = _city.Roads.GetEdit(x, z) & RoadEditRules.MarkingMask;

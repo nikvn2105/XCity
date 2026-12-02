@@ -10,7 +10,9 @@ namespace XCity
         StraightSpanRequired,
         SpanObstructed,
         TooLong,
-        InsufficientFunds
+        InsufficientFunds,
+        Slope,
+        Clearance
     }
 
     internal readonly struct BridgeProfile
@@ -18,12 +20,13 @@ namespace XCity
         internal const float MaxRise = 3.0f;
         internal const float DeckThickness = 0.25f;
         internal const float WaterSurface = -1.05f;
-        private const float RisePerTile = 0.85f;
+        private const float WaterRampLength = 4f;
         private const float OverpassRampLength = 4f;
         internal const int OverpassSlices = 8;
 
         private readonly float _bankStart;
         private readonly float _bankEnd;
+        private readonly float _distance, _from, _to, _channel;
         internal bool IsOverpass { get; }
 
         public BridgeProfile(RoadConnections axis, int index, int count, float bankStart = 0f, float bankEnd = 0f, bool overpass = false)
@@ -34,15 +37,27 @@ namespace XCity
             _bankStart = bankStart;
             _bankEnd = bankEnd;
             IsOverpass = overpass;
+            _distance = _from = _to = _channel = 0f;
+        }
+
+        private BridgeProfile(RoadConnections axis, float length, float from, float to, float start, float end, float channel)
+            : this(axis, (int)from, (int)Math.Ceiling(length), start, end)
+        {
+            _distance = length;
+            _from = from;
+            _to = to;
+            _channel = channel;
         }
 
         public RoadConnections Axis { get; }
         public int Index { get; }
         public int Count { get; }
-        public bool HasNavigationOpening => !IsOverpass && Math.Abs(Index + 0.5f - Count * 0.5f) <= 1.5f;
-        public float Start => Grade(Index);
-        public float Middle => Grade(Index + 0.5f);
-        public float End => Grade(Index + 1f);
+        public bool HasNavigationOpening => !IsOverpass && (_distance > 0f
+            ? Math.Abs((_from + _to) * .5f - _channel * _distance) <= 1.5f
+            : Math.Abs(Index + 0.5f - Count * 0.5f) <= 1.5f);
+        public float Start => HeightAt(0f);
+        public float Middle => HeightAt(.5f);
+        public float End => HeightAt(1f);
 
         private float Grade(float offset) => IsOverpass
             ? _bankStart + OverpassGrade(offset)
@@ -65,18 +80,58 @@ namespace XCity
             return direction * CitySimulation.OverpassRise / OverpassRampLength * 6f * t * (1f - t);
         }
 
-        internal static float TerrainDeck(float offset, int count, float start, float end) =>
-            start + (end - start) * (offset / count) + Rise(offset, count);
+        internal static float TerrainDeck(float offset, float count, float start, float end)
+        {
+            TerrainRamp(offset, count, start, end, out float bank, out float delta, out float t, out _);
+            return bank + delta * t * t * (3f - 2f * t);
+        }
 
-        internal static float Rise(float offset, int count) =>
-            Math.Max(0f, Math.Min(MaxRise, Math.Min(offset, count - offset) * RisePerTile));
+        private static void TerrainRamp(float offset, float count, float start, float end,
+            out float bank, out float delta, out float t, out float signedRun)
+        {
+            bool nearStart = offset <= count * .5f;
+            float run = Math.Min(WaterRampLength, count * .5f);
+            bank = nearStart ? start : end;
+            delta = Math.Max(start, end) + MaxRise * (run / WaterRampLength) - bank;
+            t = Math.Clamp((nearStart ? offset : count - offset) / run, 0f, 1f);
+            signedRun = nearStart ? run : -run;
+        }
 
-        public float HeightAt(float progress) => IsOverpass ? Grade(Index + progress) :
-            progress <= 0.5f ? Start + (Middle - Start) * (progress * 2f) :
-            Middle + (End - Middle) * (progress * 2f - 1f);
+        internal static float PeakTerrainGrade(float span, float start, float end)
+        {
+            TerrainRamp(span * .25f, span, Math.Min(start, end), Math.Max(start, end), out _, out float delta, out _, out float run);
+            return 1.5f * delta / (run * ElevatedHighway.TileSize);
+        }
 
-        public float SlopeAt(float progress) => IsOverpass ? OverpassSlope(Index + progress) :
-            progress <= 0.5f ? (Middle - Start) * 2f : (End - Middle) * 2f;
+        internal static BridgeProfile ForDiagonal(RoadConnections axis, RoadSegment segment, RoadCurveCell cell)
+        {
+            var (start, end) = DiagonalBanks(segment);
+            return new BridgeProfile(axis, cell.Arc.Length, cell.Start, cell.End, start, end, segment.bridgeChannel);
+        }
+
+        internal static (float Start, float End) DiagonalBanks(RoadSegment segment) =>
+            (Height(segment.ax, segment.az), Height(segment.bx, segment.bz));
+
+        private static float Height(float x, float z) => WorldTerrain.GetSurface((int)x, (int)z).Sample(x % 1f, z % 1f);
+
+        public float HeightAt(float progress) => _distance > 0f
+            ? TerrainDeck(_from + (_to - _from) * progress, _distance, _bankStart, _bankEnd)
+            : Grade(Index + progress);
+
+        public float SlopeAt(float progress)
+        {
+            float offset = Index + progress;
+            if (IsOverpass) return OverpassSlope(offset);
+            float scale = 1f, length = Count;
+            if (_distance > 0f)
+            {
+                scale = _to - _from;
+                offset = _from + scale * progress;
+                length = _distance;
+            }
+            TerrainRamp(offset, length, _bankStart, _bankEnd, out _, out float delta, out float t, out float run);
+            return 6f * t * (1f - t) * delta / run * scale;
+        }
     }
 
     public sealed partial class CitySimulation
@@ -87,6 +142,7 @@ namespace XCity
         internal const RoadConnections BridgeAlongZ = RoadConnections.South | RoadConnections.North;
         private readonly Dictionary<int, BridgeProfile> _bridgeProfiles = new Dictionary<int, BridgeProfile>();
         private int _bridgeProfilesRoadVersion = -1;
+        private int _bridgeProfilesTerrainVersion = -1;
 
         internal bool TryGetBridgeProfile(int x, int z, out BridgeProfile profile)
         {
@@ -94,10 +150,17 @@ namespace XCity
             profile = default;
             if (axis == RoadConnections.None) return false;
             if (_cells[x, z].OverpassAxis != RoadConnections.None) return TryGetOverpassProfile(x, z, out profile);
+            if (TryDiagonalBridgeSegment(x, z, out _, out var segment) && RoadCurves.TryGet(x, z, out var span))
+            {
+                profile = BridgeProfile.ForDiagonal(Math.Abs(segment.bx - segment.ax) >= Math.Abs(segment.bz - segment.az)
+                    ? BridgeAlongX : BridgeAlongZ, segment, span);
+                return true;
+            }
 
-            if (_bridgeProfilesRoadVersion != Roads.TopologyVersion)
+            if (_bridgeProfilesRoadVersion != Roads.TopologyVersion || _bridgeProfilesTerrainVersion != TerrainVersion)
             {
                 _bridgeProfilesRoadVersion = Roads.TopologyVersion;
+                _bridgeProfilesTerrainVersion = TerrainVersion;
                 _bridgeProfiles.Clear();
             }
             int index = CellIndex(x, z);
@@ -132,6 +195,8 @@ namespace XCity
             float gridX = worldX / cellSize, gridZ = worldZ / cellSize;
             int x = (int)Math.Floor(gridX), z = (int)Math.Floor(gridZ);
             if (!IsInBounds(x, z)) return 0f;
+            if (TryDiagonalBridgeSegment(x, z, out _, out var diagonal) && RoadCurves.TryGet(x, z, out var span))
+                return DiagonalBridgeHeight(diagonal, span, new RoadPoint(gridX, gridZ));
             if (TryGetBridgeProfile(x, z, out BridgeProfile bridge))
                 return bridge.HeightAt(bridge.Axis == BridgeAlongX ? gridX - x : gridZ - z);
             return WorldTerrain.GetSurface(x, z).Sample(gridX - x, gridZ - z);
@@ -142,7 +207,7 @@ namespace XCity
             cost = 0;
             if (roadType >= RoadType.Pedestrian) return BridgeQuote.SpanObstructed;
             if (!IsBuildable(x, z) || !IsBuildable(endX, endZ)) return BridgeQuote.BanksRequired;
-            if (x != endX && z != endZ) return BridgeQuote.StraightSpanRequired;
+            if (x != endX && z != endZ) return QuoteDiagonalBridge(x, z, endX, endZ, roadType, out cost, out _, out _);
             int distance = Math.Abs(endX - x) + Math.Abs(endZ - z);
             if (distance < 2) return BridgeQuote.BanksRequired;
             if (distance > MaxBridgeWaterTiles + 1) return BridgeQuote.TooLong;
@@ -160,7 +225,7 @@ namespace XCity
                 int cx = x + i * dx, cz = z + i * dz;
                 CityCell cell = _cells[cx, cz];
                 bool bank = i == 0 || i == distance;
-                if (!bank && (WorldTerrain.IsLand(cx, cz) || IsHarborBerth(cx, cz) ||
+                if (TryDiagonalBridgeSegment(cx, cz, out _, out _) || !bank && (WorldTerrain.IsLand(cx, cz) || IsHarborBerth(cx, cz) ||
                     (cell.Type != CellType.Empty && cell.BridgeAxis != axis)))
                     return BridgeQuote.SpanObstructed;
 
@@ -174,6 +239,7 @@ namespace XCity
 
         internal bool TryBuildBridge(int x, int z, int endX, int endZ, RoadType roadType = RoadType.Street)
         {
+            if (x != endX && z != endZ) return TryBuildDiagonalBridge(x, z, endX, endZ, roadType);
             if (IsBankrupt || QuoteBridge(x, z, endX, endZ, out int cost, roadType) != BridgeQuote.Ready) return false;
 
             int dx = Math.Sign(endX - x);
@@ -205,6 +271,23 @@ namespace XCity
 
         private bool RemoveBridge(int x, int z, List<(int X, int Z, CityCell Cell)> changed)
         {
+            if (TryDiagonalBridgeSegment(x, z, out int id, out _))
+            {
+                var cells = _segmentCells[id];
+                int before = changed.Count;
+                foreach (int key in cells)
+                {
+                    int cx = key / GridSize, cz = key % GridSize;
+                    if (!_cells[cx, cz].IsBridge) continue;
+                    changed.Add((cx, cz, _cells[cx, cz]));
+                    _cells[cx, cz] = default;
+                    TrackCell(cx, cz, CellType.Empty);
+                    CellChanged?.Invoke(cx, cz);
+                }
+                Money -= AffordableDemolition(changed.Count - before);
+                _powerDirty = true;
+                return true;
+            }
             RoadConnections axis = _cells[x, z].BridgeAxis;
             int dx = axis == BridgeAlongX ? 1 : 0;
             int dz = axis == BridgeAlongZ ? 1 : 0;
@@ -229,6 +312,105 @@ namespace XCity
             for (int i = firstChange; i < changed.Count; i++)
                 CellChanged?.Invoke(changed[i].X, changed[i].Z);
             return true;
+        }
+
+        internal bool TryDiagonalBridgeSegment(int x, int z, out int id, out RoadSegment segment)
+        {
+            id = SegmentAt(x, z);
+            segment = default;
+            if (id == 0) return false;
+            return _segments.TryGetValue(id, out segment) && segment.diagonalBridge;
+        }
+
+        private int BridgeWaterCellCount(int id)
+        {
+            int count = 0;
+            foreach (int index in _segmentCells[id])
+                if (_cells[index / GridSize, index % GridSize].IsBridge) count++;
+            return count;
+        }
+
+        internal static float DiagonalBridgeHeight(RoadSegment segment, RoadCurveCell span, RoadPoint point)
+        {
+            var (start, end) = BridgeProfile.DiagonalBanks(segment);
+            var origin = new RoadPoint(segment.ax, segment.az);
+            var axis = (new RoadPoint(segment.bx, segment.bz) - origin).Unit;
+            return BridgeProfile.TerrainDeck(RoadPoint.Dot(point - origin, axis), span.Arc.Length, start, end);
+        }
+
+        internal BridgeQuote QuoteDiagonalBridge(int x, int z, int endX, int endZ, RoadType type, out int cost,
+            out RoadSegment segment, out List<(int X, int Z)> path)
+        {
+            cost = 0;
+            segment = RoadSegment.FromBend(x, z, endX, endZ, type, 0f);
+            segment.wideAvenue = false;
+            segment.diagonalBridge = true;
+            path = RasterizeSegment(segment);
+            if (!IsBuildable(x, z) || !IsBuildable(endX, endZ)) return BridgeQuote.BanksRequired;
+            float length = Distance(segment.ax, segment.az, segment.bx, segment.bz);
+            if (length > MaxBridgeWaterTiles + 1f || path.Count == 0) return BridgeQuote.TooLong;
+            if (type >= RoadType.Pedestrian || path.Count < 3) return BridgeQuote.SpanObstructed;
+            int firstWater = -1, lastWater = -1;
+            bool reachedFarBank = false, sea = false;
+            for (int i = 0; i < path.Count; i++)
+            {
+                var (cx, cz) = path[i];
+                bool land = WorldTerrain.IsLand(cx, cz);
+                var cell = _cells[cx, cz];
+                if (SegmentAt(cx, cz) != 0 || cell.IsBridge || cell.OverpassAxis != RoadConnections.None ||
+                    cell.AvenueOverpassStep != 0 || DiamondAt(cx, cz) != null || PresetRampAt(cx, cz) != null ||
+                    !CanUseBridgeBank(cell.Type) || cell.Type == CellType.Road && cell.RoadType != type ||
+                    !land && (reachedFarBank || IsHarborBerth(cx, cz) || cell.Type != CellType.Empty)) return BridgeQuote.SpanObstructed;
+                if (!land)
+                {
+                    if (firstWater < 0) firstWater = i;
+                    lastWater = i;
+                    sea |= WorldTerrain.WaterKind(cx, cz) == WaterKind.Sea;
+                }
+                else if (firstWater >= 0) reachedFarBank = true;
+            }
+            if (firstWater < 0) return BridgeQuote.BanksRequired;
+            var origin = new RoadPoint(segment.ax, segment.az);
+            var axis = (new RoadPoint(segment.bx, segment.bz) - origin).Unit;
+            var waterCenter = new RoadPoint((path[firstWater].X + path[lastWater].X) * .5f + .5f,
+                (path[firstWater].Z + path[lastWater].Z) * .5f + .5f);
+            float channel = RoadPoint.Dot(waterCenter - origin, axis);
+            segment.bridgeChannel = channel / length;
+            var (start, end) = BridgeProfile.DiagonalBanks(segment);
+            if (BridgeProfile.PeakTerrainGrade(length, start, end) > ElevatedHighway.MaximumGrade + .002f)
+                return BridgeQuote.Slope;
+            if (sea && BridgeProfile.TerrainDeck(channel, length, start, end) - BridgeProfile.DeckThickness -
+                    BridgeProfile.WaterSurface < FerryBridgeClearance) return BridgeQuote.Clearance;
+            cost = (int)Math.Round(length * (BridgeTileCost + RoadCatalog.UpgradeCost(RoadType.Street, type)), MidpointRounding.AwayFromZero);
+            return Money >= cost ? BridgeQuote.Ready : BridgeQuote.InsufficientFunds;
+        }
+
+        private bool TryBuildDiagonalBridge(int x, int z, int endX, int endZ, RoadType type)
+        {
+            if (IsBankrupt || QuoteDiagonalBridge(x, z, endX, endZ, type, out int cost, out var segment, out var path) != BridgeQuote.Ready)
+                return false;
+            var changed = new List<(int X, int Z, CityCell Cell)>(path.Count);
+            for (int i = 0; i < path.Count; i++)
+            {
+                var (cx, cz) = path[i];
+                RoadConnections before = i > 0 ? Heading(i, i - 1) : RoadConnections.None;
+                RoadConnections after = i + 1 < path.Count ? Heading(i, i + 1) : RoadGraph.Opposite(before);
+                CityCell old = _cells[cx, cz];
+                changed.Add((cx, cz, old));
+                _cells[cx, cz] = new CityCell { Type = CellType.Road, RoadType = type,
+                    OneWayExit = type == RoadType.OneWay ? after : RoadConnections.None,
+                    BridgeAxis = WorldTerrain.IsLand(cx, cz) ? RoadConnections.None : before | after };
+                TrackCell(cx, cz, CellType.Road, old);
+            }
+            Money -= cost;
+            PushUndo(changed, cost);
+            _undoSteps[_undoSteps.Count - 1].RoadSegmentAdded = AttachSegment(segment, path);
+            _powerDirty = true;
+            foreach (var entry in changed) CellChanged?.Invoke(entry.X, entry.Z);
+            return true;
+
+            RoadConnections Heading(int from, int to) =>
+                RoadCatalog.Direction(path[to].X - path[from].X, path[to].Z - path[from].Z);
         }
 
         internal bool CanPlaceWaterfront(int x, int z, BuildingModel model) =>

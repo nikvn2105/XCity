@@ -84,6 +84,48 @@ jobs:
           grep -q 'XCITY_FRONTAGE_BUILD brush=pass drag=pass keepPose=pass material=pass' preview/frontage-FreeStreet/player.log
           test -s "$folder/free-street-station-built.png"
 
+      - name: Check overlay dismissal and tool switching in the Unity player
+        if: success() || failure()
+        shell: bash
+        run: |
+          exe="$PWD/build/StandaloneLinux64/XCity"
+          for mode in Management BuildBar; do
+            folder="$PWD/preview/$mode"
+            mkdir -p "$folder"
+            LIBGL_ALWAYS_SOFTWARE=1 timeout 360 xvfb-run -a -s '-screen 0 1560x720x24' "$exe" \
+              -force-gfx-direct -force-glcore -screen-fullscreen 0 -screen-width 1560 -screen-height 720 \
+              -logFile "$folder/player.log" -xcityPreview "$folder" "-xcity${mode}Preview" || {
+                tail -n 80 "$folder/player.log"
+                exit 1
+              }
+          done
+          grep -q XCITY_INSPECTOR_ACTIONS preview/Management/player.log
+          grep -q XCITY_BUILD_BAR preview/BuildBar/player.log
+
+      - name: Capture both diamond layouts on Coastal Bay
+        if: success() || failure()
+        shell: bash
+        run: |
+          exe="$PWD/build/StandaloneLinux64/XCity"
+          for variant in ground elevated; do
+            for view in overhead oblique; do
+              folder="$PWD/preview/diamond-$variant-$view"
+              mkdir -p "$folder"
+              LIBGL_ALWAYS_SOFTWARE=1 timeout 160 xvfb-run -a -s '-screen 0 1280x720x24' "$exe" \
+                -force-gfx-direct -force-glcore -screen-fullscreen 0 -screen-width 1280 -screen-height 720 \
+                -logFile "$folder/player.log" -xcityPreview "$folder" -xcityDiamondRoadEvidence "-$variant" "-$view" || {
+                  tail -n 80 "$folder/player.log"
+                  exit 1
+                }
+              grep -q XCITY_DIAMOND_DONE "$folder/player.log"
+              if [ "$view" = oblique ]; then
+                test -s "$folder/diamond-28.png"
+              else
+                test -s "$folder/diamond-76.png"
+              fi
+            done
+          done
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:

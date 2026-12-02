@@ -112,6 +112,37 @@ namespace XCity
                 throw new InvalidOperationException("Building inspection did not show the selected lot.");
             yield return ManagementFrame("building", _infoPanel, _infoActions.GetComponentsInChildren<Button>());
             CloseInfoView();
+            var closeInfo = _infoPanel.Find("CloseInfo").GetComponent<Button>();
+            foreach (var mode in new[] { CityOverlayMode.Power, CityOverlayMode.Water, CityOverlayMode.Garbage })
+            {
+                SetBuildBarOverlay(mode);
+                yield return CheckClose(mode);
+            }
+            _powerWarning.onClick.Invoke();
+            yield return CheckClose(CityOverlayMode.Power);
+            _waterWarning.onClick.Invoke();
+            yield return CheckClose(CityOverlayMode.Water);
+
+            IEnumerator CheckClose(CityOverlayMode expected)
+            {
+                if (_overlays.Mode != expected || !_infoPanel.gameObject.activeInHierarchy)
+                    throw new InvalidOperationException($"Missing {expected} legend.");
+                yield return WaitForLegendSlide();
+                closeInfo.onClick.Invoke();
+                if (_overlays.Mode != CityOverlayMode.None || _hudOverlayMark.enabled ||
+                    Shader.GetGlobalFloat("_XCityInfoView") != 0f)
+                    throw new InvalidOperationException($"Closing {expected} left the map overlay active.");
+                yield return WaitForLegendSlide();
+                if (_infoPanel.gameObject.activeInHierarchy)
+                    throw new InvalidOperationException($"Closing {expected} left the legend active.");
+            }
+
+            IEnumerator WaitForLegendSlide()
+            {
+                float deadline = Time.realtimeSinceStartup + 3f;
+                while (_infoSlide != null && Time.realtimeSinceStartup < deadline) yield return null;
+                if (_infoSlide != null) throw new InvalidOperationException("The info panel slide did not finish.");
+            }
             yield return CaptureInspectorActions();
 
             SelectTool(BuildTool.BusRoute);
@@ -250,7 +281,7 @@ namespace XCity
             PreviewDeliveryClick(_infoPrimaryButton);
             if (!_infoUpgradeSection.gameObject.activeInHierarchy || !_infoUtilitySlider.gameObject.activeInHierarchy)
                 throw new InvalidOperationException("Adjusting output did not expand the utility controls.");
-            PreviewDeliveryClick(_infoPinButton);
+            PreviewDeliveryClick(_infoPanel.Find("CloseInfo").GetComponent<Button>());
             if (_overlays.Mode != CityOverlayMode.None || _inspectedCell != home ||
                 _camTarget != center || _camDistance != distance || _infoDiagnosisText.text != UiText.UtilityNetworkShortage(UtilityKind.Water, false))
                 throw new InvalidOperationException("Returning did not restore the home and refresh the cause after connecting power.");

@@ -38,6 +38,8 @@ namespace XCity
 
         internal static RoadPoint CapPoint(RoadPoint center, RoadPoint outward, float sin, float cos,
             float halfWidth, float depth) => center + outward.Right * (cos * halfWidth) + outward * (sin * depth);
+
+        internal static float CapInset(float length) => Math.Min(.26f, length * .38f);
     }
 
     internal sealed class StreetCorner
@@ -827,6 +829,56 @@ namespace XCity
         internal static bool HasFrontage(CityCell cell) => cell.Type == CellType.Road &&
             cell.RoadType != RoadType.Highway && !cell.IsBridge && cell.OverpassAxis == RoadConnections.None &&
             cell.AvenueOverpassStep == 0;
+
+        internal RoadPoint FrontagePavingEdge(RoadsideStation pose, float lateral)
+        {
+            RoadPoint facing = pose.Facing;
+            RoadPoint centerline = pose.Center + facing * pose.Setback;
+            RoadPoint target = centerline - facing * (pose.HasFrontage ? pose.roadEdge : .42f) + facing.Right * lateral;
+            int index = pose.roadPlusOne - 1;
+            int x = index / CitySimulation.GridSize, z = index % CitySimulation.GridSize;
+            if (CitySimulation.IsInBounds(x, z) && !HasFrontage(_city.GetCell(x, z)) &&
+                _city.TryDrivewayRoad(pose, out int replacement))
+            {
+                x = replacement / CitySimulation.GridSize;
+                z = replacement % CitySimulation.GridSize;
+                target = CitySimulation.DrivewayTarget(pose) + facing.Right * lateral;
+            }
+            if (!CitySimulation.IsInBounds(x, z) || !RoadCatalog.HasRoundedEnds(_city.GetCell(x, z).RoadType) ||
+                !TryGet(x, z, out var span) || span.HasPrevious && span.HasNext || IsJunction(x, z)) return target;
+
+            float inset = RoadBend.CapInset(span.End - span.Start);
+            if (inset <= 0f) return target;
+            if (!span.HasPrevious && TryCap(span.Start + inset, -1, out var cap)) return cap;
+            return !span.HasNext && TryCap(span.End - inset, 1, out cap) ? cap : target;
+
+            bool TryCap(float at, int sign, out RoadPoint near)
+            {
+                near = target;
+                RoadPoint origin = span.Arc.Sample(at, out var tangent);
+                RoadPoint outward = tangent * sign;
+                if (RoadPoint.Dot(target - origin, outward) < 0f) return false;
+                const float width = RoadCatalog.StreetShoulder;
+                RoadPoint previous = origin + outward.Right * width;
+                float best = float.PositiveInfinity;
+                for (int i = 1; i <= 12; i++)
+                {
+                    float angle = MathF.PI * i / 12f;
+                    RoadPoint next = RoadBend.CapPoint(origin, outward, MathF.Sin(angle), MathF.Cos(angle), width, inset);
+                    RoadPoint edge = next - previous;
+                    float t = Math.Clamp(RoadPoint.Dot(target - previous, edge) / edge.LengthSquared, 0f, 1f);
+                    RoadPoint candidate = previous + edge * t;
+                    float distance = (candidate - target).LengthSquared;
+                    if (distance < best && RoadPoint.Dot(candidate - origin, facing) <= .01f)
+                    {
+                        best = distance;
+                        near = candidate;
+                    }
+                    previous = next;
+                }
+                return best < float.PositiveInfinity;
+            }
+        }
 
         private bool TryFrontageBend(int x, int z, RoadType type, out RoadBend bend, out RoadPoint intersection)
         {

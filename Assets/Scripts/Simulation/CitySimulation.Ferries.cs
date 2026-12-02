@@ -89,6 +89,8 @@ namespace XCity
                 TryPortApproach(x, z, BuildingModel.FerryTerminal, lot.QuarterTurns, false, out _, out _);
         }
 
+        internal const float FerryBridgeClearance = 2.35f;
+
         private bool CanSailFerryAcross(int fromX, int fromZ, int x, int z, RoadConnections heading)
         {
             if (!IsSeaNavigationCell(x, z)) return false;
@@ -96,7 +98,7 @@ namespace XCity
 
             bool Open(int tileX, int tileZ) =>
                 !TryGetBridgeProfile(tileX, tileZ, out BridgeProfile bridge) ||
-                (bridge.Axis & heading) == 0 && bridge.Middle - BridgeProfile.DeckThickness - BridgeProfile.WaterSurface >= 2.35f;
+            (bridge.Axis & heading) == 0 && bridge.Middle - BridgeProfile.DeckThickness - BridgeProfile.WaterSurface >= FerryBridgeClearance;
         }
 
         private void RefreshFerryQuays()
