@@ -164,6 +164,11 @@ namespace XCity
                 yield return CaptureTerrainPreview();
                 yield break;
             }
+            if (TerrainEvidencePreview)
+            {
+                yield return CaptureTerrainEvidence();
+                yield break;
+            }
             VerifyBuildingVarietyMeshes();
 
             _weatherPreview = WeatherKind.Sunny;

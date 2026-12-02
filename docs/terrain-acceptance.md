@@ -1,0 +1,26 @@
+# Nghiệm thu nền địa hình
+
+Mốc đối chiếu là `main` tại `6326532ae9d985403a21ffb592dda00a6d89e2a7`. Workflow **XCity Terrain Evidence** dùng cùng mã chụp trên cả hai commit với Unity 2022.3.47f1, Cực cao, trời nắng, ánh sáng ban ngày và ảnh 1280×720. Bản đồ Continent dùng seed 9. Artifact `XCity-terrain-evidence` chứa ảnh gần và toàn cảnh của sáu cảnh, video chuyển zoom, log, SHA và bảng `camera.csv` ghi vị trí đích, khoảng cách, góc chúc và hướng xoay của từng ảnh. CI đối chiếu hai bảng camera và dùng lại `before/city.json` để xác minh lưu và tải lại đường, công trình và đất đã san.
+
+## Chỗ tinh chỉnh
+
+- `Assets/Resources/XCityVertexColor.shader`, hàm `NaturalGround`, chứa bảng màu, ngưỡng chuyển vật liệu và độ hạt. Hai kênh khoảng cách đến nước và biển được tạo trong `CityChunkRenderer.Terrain.cs`. Phạm vi ảnh hưởng nằm ở `WetlandRange`.
+- `CityChunkRenderer.Terrain.cs`, hàm `AddNaturalScenery`, chứa mật độ tán, bụi, hoa, cỏ và sỏi. `WorldTerrain.ScenerySite` lấy vị trí từ seed và tọa độ. `TreeMeshFactory` chứa các mẫu cây.
+- `ChunkRenderScheduler.cs` chứa khoảng cách và độ cao đổi LOD. `TerrainPatch.GroundSubdivisions` và `CoarseGroundDivisions` điều khiển mật độ mesh của sườn dốc. Các mép dùng cùng cao độ và trường pháp tuyến.
+- `FreshWaterGeometry.cs` chứa quy tắc tạo đường bờ và lấy cao độ nước mà mesh và phép chọn mặt đất cùng dùng.
+
+## Chạy trên iPhone 14 Pro Max
+
+Cấu hình đích do người dùng cung cấp là iOS 27.2 và đồ họa **Cực cao**. Chọn cùng một giới hạn FPS cho cả hai bản và ghi lại giá trị, chẳng hạn **60 FPS**. Workflow **Build XCity iOS (.ipa)** tạo gói chưa ký. Để chạy trên thiết bị, dùng quy trình ký iOS của dự án cho cả hai bản. Nếu đo qua Xcode, dùng gói Xcode từ cùng workflow, chọn team đã có quyền ký và cùng cấu hình build cho hai lượt.
+
+1. Dùng cùng bản lưu nghiệm thu cho cả hai bản. Trước mỗi lượt, đóng ứng dụng nền, giữ nguyên mức pin, trạng thái sạc và chế độ nguồn. Mở bản lưu và đợi cảnh tải xong.
+2. Chạy camera ngang vùng cây rồi thu nhỏ tới toàn cảnh và phóng trở lại. Dùng cùng điểm đầu, điểm cuối và tốc độ thao tác. Chạy ba lần trên mỗi bản. Ghi thời gian khung hình trung vị và P95 nếu dùng Instruments, hoặc FPS hiển thị trong game nếu chỉ có điện thoại.
+3. Đưa camera về vùng san đất vắt qua ranh chunk. Dùng cùng một hình chữ nhật và cùng một bậc cao độ. Ghi kết quả xem trước, sau áp dụng và sau hoàn tác. Đo bộ nhớ đỉnh mỗi lượt bằng Instruments hoặc Xcode Memory Gauge.
+4. Ghi kết quả vào bảng. Đính kèm một đoạn ghi màn hình hoặc trace Instruments cùng giới hạn FPS và tình huống gặp tụt khung hình.
+
+| Bản | Commit | Giới hạn FPS | Lượt | FPS hoặc thời gian khung hình | Bộ nhớ đỉnh |
+| --- | --- | --- | --- | --- | --- |
+| Trước | `6326532` | | Camera qua vùng cây | | |
+| Sau | | | Camera qua vùng cây | | |
+| Trước | `6326532` | | San đất qua ranh chunk | | |
+| Sau | | | San đất qua ranh chunk | | |

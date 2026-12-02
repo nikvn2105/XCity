@@ -27,6 +27,7 @@ namespace XCity
                 Canvas.ForceUpdateCanvases();
                 FitBuildBar();
                 SelectTool(BuildTool.RaiseTerrain);
+                _terrainBrushCircle = false;
 
                 byte startTier = WorldTerrain.Tier(first.x, first.y);
                 StageTerrainDrag(first, last);
