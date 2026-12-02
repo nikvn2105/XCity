@@ -59,7 +59,7 @@ namespace XCity.Tests
             snapshot.schemaVersion = 45;
             Assert.True(CitySimulation.TryRestore(snapshot, out var restored));
             Assert.Equal(BuildingModel.GasPlant, restored.GetCell(x + 1, z).Model);
-            Assert.Equal((250, 300), (restored.GetUtilityReport(x + 1, z).Capacity, restored.GetUtilityReport(x + 1, z).Upkeep));
+            Assert.Equal((2600, 300), (restored.GetUtilityReport(x + 1, z).Capacity, restored.GetUtilityReport(x + 1, z).Upkeep));
             snapshot.schemaVersion = 14;
             Assert.False(CitySimulation.TryRestore(snapshot, out _));
         }
@@ -78,15 +78,15 @@ namespace XCity.Tests
                 Assert.True(city.TrySetCell(x, z + i, CellType.Residential));
                 Assert.True(city.TrySetCell(x + 2, z + i, CellType.Residential));
             }
-            foreach (var expected in new[] { (50, 30, 33), (100, 60, 50), (150, 90, 84), (200, 120, 150) })
+            foreach (var expected in new[] { (50, 300, 33), (100, 600, 50), (150, 900, 84), (200, 1200, 150) })
             {
                 Assert.True(city.TrySetUtilityOutput(x + 2, z, expected.Item1));
                 UtilityReport report = city.GetUtilityReport(x + 2, z);
                 Assert.Equal(expected, (report.Output, report.Capacity, report.Upkeep));
-                Assert.Equal(System.Math.Min(40, report.Capacity), report.Used);
+                Assert.Equal(System.Math.Min(400, report.Capacity), report.Used);
                 Assert.Equal((report.Used, report.Capacity), city.PowerNetworkTotals());
                 Assert.True(city.HasSupplierOnNetwork(x, z + 20, UtilityKind.Power));
-                Assert.Equal(report.Capacity <= 40 ? UtilityIssue.Capacity : UtilityIssue.None, report.Issue);
+                Assert.Equal(report.Capacity <= 400 ? UtilityIssue.Capacity : UtilityIssue.None, report.Issue);
             }
             city.Tick();
             Assert.Equal(150, city.LastBudget.Power);
@@ -122,8 +122,8 @@ namespace XCity.Tests
         }
 
         [Theory]
-        [InlineData(BuildingModel.CoalPlant, 2000, 2, 260, 6000)]
-        [InlineData(BuildingModel.FusionPlant, 12000, 3, 900, 20000)]
+        [InlineData(BuildingModel.CoalPlant, 2000, 2, 3200, 6000)]
+        [InlineData(BuildingModel.FusionPlant, 12000, 3, 12000, 20000)]
         public void LargerGeneratorsUseTheirMilestonesAndFootprints(BuildingModel model, int peak, int width, int capacity, int cost)
         {
             var (x, z) = EconomyTests.FindLand(5, 6);
@@ -193,6 +193,43 @@ namespace XCity.Tests
             Assert.True(city.TrySetCell(x - 1, z + 1, CellType.Empty));
             Assert.Equal(UtilityIssue.Power, city.GetUtilityReport(x, z).Issue);
             Assert.Equal((0, 0), (city.WaterNetworkTotals().CleanCapacity, city.WaterNetworkTotals().SewageCapacity));
+        }
+
+        [Fact]
+        public void UtilityDemandScalesWithBuildingTypeSizeAndHourOfDay()
+        {
+            var house = new CityCell { Type = CellType.Residential, Level = 1 };
+            var tower = new CityCell { Type = CellType.Residential, Level = 3 };
+            var industry = new CityCell { Type = CellType.Industrial, Level = 1 };
+            var pump = new CityCell { Type = CellType.CivicService, Model = BuildingModel.WaterPump, Level = 1 };
+
+            Assert.True(UtilityCatalog.PowerDemandKw(tower, 19) > UtilityCatalog.PowerDemandKw(house, 19));
+            Assert.True(UtilityCatalog.PowerDemandKw(house, 19) > UtilityCatalog.PowerDemandKw(house, 2));
+            Assert.True(UtilityCatalog.WaterDemandM3h(house, 19) > UtilityCatalog.WaterDemandM3h(house, 2));
+            Assert.True(UtilityCatalog.PowerDemandKw(industry, 10) > UtilityCatalog.PowerDemandKw(house, 10));
+            Assert.True(UtilityCatalog.PowerDemandKw(pump, 10) > 0);
+            Assert.Equal(0, UtilityCatalog.WaterDemandM3h(pump, 10));
+            Assert.Equal(0, UtilityCatalog.SewageDemandM3h(pump, 0));
+        }
+
+        [Fact]
+        public void PriorityTierProtectsWaterPumpsDuringPowerShortage()
+        {
+            var (x, z) = EconomyTests.FindLand(4, 24);
+            var city = new CitySimulation();
+            Assert.True(city.TryApplyBuild(Enumerable.Range(z, 24).Select(dz => (x + 1, dz)), CellType.Road));
+            Assert.True(city.TrySetCell(x + 2, z, CellType.PowerPlant, BuildingModel.DieselPlant));
+            // Reduce DieselPlant output to 50% (300 kW) and place 35 industrial plots before the water pump.
+            Assert.True(city.TrySetUtilityOutput(x + 2, z, 50));
+            for (int i = 1; i <= 18; i++)
+            {
+                Assert.True(city.TrySetCell(x, z + i, CellType.Industrial));
+                Assert.True(city.TrySetCell(x + 2, z + i, CellType.Industrial));
+            }
+            // Place water pump at higher grid coordinates than all industrial plots.
+            Assert.True(city.TrySetCell(x + 2, z + 22, CellType.CivicService, BuildingModel.WaterPump));
+            Assert.True(city.HasPowerSupply(x + 2, z + 22));
+            Assert.Equal(CitySimulation.UtilityCapacity, city.WaterNetworkTotals().CleanCapacity);
         }
     }
 }
