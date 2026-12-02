@@ -380,7 +380,13 @@ namespace XCity
                 AdvanceFreightTruck(truck, .05f, preview: true);
                 var job = truck.Unloading;
                 if (holder == RailContainerHolder.Yard && job == null && truck.Filter.sharedMesh == _freightEmptyMesh)
-                    return truck.Body.position;
+                {
+                    var slot = truck.PortDropSlot;
+                    var cell = ToFreightCell(slot.Cell);
+                    if (_city.PortYardTileContainers(cell.x, cell.y, _city.GetCell(cell.x, cell.y)) <= slot.Layer)
+                        throw new InvalidOperationException("The delivered port container is missing from the yard mesh input.");
+                    return (truck.Body.position + TruckYardUnloader.YardPosition(slot, _cellSize, port: true)) * .5f;
+                }
                 if (job == null || job.Transfer.Holder != holder) continue;
                 if (holder == RailContainerHolder.Truck && truck.Filter.sharedMesh == _freightContainerMesh)
                     return (truck.Body.position + job.Drop) * .5f;
