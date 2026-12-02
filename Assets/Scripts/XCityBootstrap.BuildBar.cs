@@ -803,12 +803,17 @@ namespace XCity
             }
             if (mode is CityOverlayMode.Traffic or CityOverlayMode.FarmSoil or CityOverlayMode.ResidentialGrowth && _overlays.Mode != mode && _activeTool != BuildTool.Pan)
                 SelectTool(BuildTool.Pan);
+            ApplyMapOverlay(mode);
+            _audio?.PlayBuild();
+            RefreshHUD();
+        }
+
+        private void ApplyMapOverlay(CityOverlayMode mode)
+        {
             _overlays.SetMode(mode);
             _cityRenderer?.SetMapOverlay(mode);
             Shader.SetGlobalFloat("_XCityInfoView", mode is CityOverlayMode.None or CityOverlayMode.Traffic or
                 CityOverlayMode.District or CityOverlayMode.PublicTransit ? 0f : 1f);
-            _audio?.PlayBuild();
-            RefreshHUD();
         }
 
         private void SelectTool(BuildTool tool)

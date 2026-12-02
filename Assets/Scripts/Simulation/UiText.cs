@@ -1432,7 +1432,27 @@ namespace XCity
         public const string Locked = "Khóa";
         public const string InfoTitle = "Thông tin ô";
         public const string FocusInspectedCell = "Xem gần";
-        internal const string InspectorInfrastructure = "Hạ tầng · chạm để bật lớp phủ";
+        internal const string InspectorMainIssue = "Vấn đề cần chú ý";
+        internal const string InspectorMore = "Thêm thao tác";
+        internal const string InspectorPin = "Ghim";
+        internal const string InspectorUnpin = "Bỏ ghim";
+        internal const string InspectorBack = "Quay lại";
+        internal const string InspectorPinRemoved = "Đối tượng đang xem đã bị xóa";
+        internal const string InspectorViewPower = "Xem mạng điện";
+        internal const string InspectorViewWater = "Xem mạng nước";
+        internal const string InspectorViewTraffic = "Xem luồng giao thông";
+        internal const string InspectorViewGarbage = "Xem mạng thu gom rác";
+        internal const string InspectorBuildRoad = "Xây đường";
+        internal const string InspectorAdjustOutput = "Chỉnh công suất";
+        internal const string InspectorCargoShortage = "Cửa hàng thiếu hàng nhập";
+        internal const string InspectorCargoBlocked = "Cơ sở đang gặp trở ngại khi chuyển hàng";
+        internal const string InspectorMarketNoRoute = "Chưa có tuyến giao hàng từ kho tới chợ này";
+        internal static string InspectorMarketShortage(int units) =>
+            $"Chợ thiếu nông sản · đã nhận {units}/{CitySimulation.FarmMarketDemand} đơn vị";
+        internal static string InspectorRoadJam(int load) => $"Đoạn đường ùn tắc · tải {load}%";
+        internal static string InspectorNearbyJam(int load) => $"Đường sát công trình ùn tắc · tải {load}%";
+        internal const string InspectorInfrastructure = "Hạ tầng và nhu cầu sử dụng";
+        internal static string InspectorDemand(string utility, string amount) => $"Nhu cầu {utility.ToLowerInvariant()} · {amount}";
         internal const string InspectorServices = "Dịch vụ trong vùng phủ";
         internal const string InspectorUpgrades = "Nâng cấp & Vận hành";
         internal const string InspectorBlockers = "Điểm nghẽn & Phát triển";
@@ -1460,6 +1480,8 @@ namespace XCity
         internal const string InspectorCargoIssue = "Cần kiểm tra Logistics";
         internal const string InspectorDistrictTap = "Quận · Chạm mở chính sách";
         internal const string InspectorAges = "Cơ cấu độ tuổi (Trẻ / LĐ / Cao tuổi)";
+        internal const string InspectorTrafficTrips = "Luồng đi và đến";
+        internal const string InspectorTrafficComparison = "So sánh lưu lượng";
         internal const string InspectorTrafficMix = "Tỷ trọng lưu lượng (Xe con / Tải / Buýt)";
         internal const string InspectorSignalInstall = "Lắp đèn giao thông";
         internal const string InspectorSignalRemove = "Tháo đèn giao thông";

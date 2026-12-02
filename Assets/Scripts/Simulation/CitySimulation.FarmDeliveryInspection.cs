@@ -110,7 +110,7 @@ namespace XCity
             if (_farmDispatchRoadVersion != Roads.Version || _farmDispatchEndpointVersion != _farmDeliveryEndpointVersion)
                 return FarmDeliveryStatus.Updating;
 
-            if (_farmShipments != null)
+            if (rows != null && _farmShipments != null)
                 foreach (var shipment in _farmShipments)
                     if ((warehouse ? shipment.Warehouse : shipment.Market) == anchor)
                         rows.Add(shipment);
@@ -123,7 +123,7 @@ namespace XCity
                     if (!trip.GoingToMarket || state.market < 0 || (warehouse ? state.origin : state.market) != anchor) continue;
                     inTransit = true;
                     if (!trip.Waiting && trip.PathVersion == Roads.Version)
-                        rows.Add(new FarmShipment(state.origin, state.market, trip.PathStart, state.units, trip.Path,
+                        rows?.Add(new FarmShipment(state.origin, state.market, trip.PathStart, state.units, trip.Path,
                             simulated: true, inTransit: true));
                 }
 

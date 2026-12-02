@@ -88,8 +88,9 @@ namespace XCity
         {
             if (!_city.TryFindLogisticsIssue(out int anchor, out _)) return;
             if (BudgetOpen) ToggleBudget();
-            SetBuildBarOverlay(CityOverlayMode.None);
-            SelectTool(BuildTool.Pan);
+            if (TryGetInfoActionCell(out var point)) RememberInspectorTarget(point);
+            ApplyMapOverlay(CityOverlayMode.None);
+            if (!ViewingMap) SelectTool(BuildTool.Pan);
             ClearTrafficRoad();
             int x = anchor / GridSize, z = anchor % GridSize;
             _inspectedCell = new Vector2Int(x, z);

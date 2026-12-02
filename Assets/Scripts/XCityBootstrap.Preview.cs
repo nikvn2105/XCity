@@ -1235,7 +1235,7 @@ namespace XCity
                         _infoSlide = null;
                     }
                     _infoPanel.anchoredPosition = new Vector2(-InfoPanelWidth * _infoPanel.pivot.x, _infoPanel.anchoredPosition.y);
-                    PreviewDeliveryClick(_infoFarmDelivery);
+                    PreviewDeliveryClick(_infoPrimaryButton);
                     Canvas.ForceUpdateCanvases();
                     PreviewDeliveryClick(_farmDeliveryButtons[0].Button);
                     if (_farmDeliveryInspection.Selected?.Market != market || !_farmDeliveryLine.enabled)
@@ -1265,7 +1265,7 @@ namespace XCity
                 if (disconnected)
                 {
                     CloseInfoView();
-                    if (_farmDeliveryInspection.IsOpen || !_infoFarmDelivery.gameObject.activeSelf)
+                    if (_farmDeliveryInspection.IsOpen || _infoPrimaryAction != InspectorAction.Delivery || !_infoPrimaryButton.gameObject.activeSelf)
                         throw new InvalidOperationException("Closing the delivery inspector did not restore building information.");
                 }
             }
