@@ -120,7 +120,7 @@ namespace XCity
                 Time.timeScale = 0f; // freeze sway on both revisions
 
                 int x = _terrainEvidenceSite.x, z = _terrainEvidenceSite.y;
-                var meadow = CenterAt(x - 9, z + 4);
+                var meadow = FindMeadow();
                 var construction = CenterAt(x + 4, z);
                 var hill = FindHill();
                 Vector3 river = default, coast = default;
@@ -139,10 +139,8 @@ namespace XCity
                 {
                     var deck = _city.ElevatedHighways[gate.Segment];
                     bool first = (deck.Geometry.Offset(0f, 0f, out _) - gate.Position).LengthSquared < 1e-6f;
-                    var p = deck.Geometry.Offset(first ? .45f : .55f, 0f, out var tangent);
-                    if (!first) tangent *= -1f;
-                    coast = new Vector3(p.X * CellSize, deck.Datum, p.Z * CellSize);
-                    coastYaw = Mathf.Atan2(tangent.X, tangent.Z) * Mathf.Rad2Deg + 150f;
+                    var p = deck.Geometry.Offset(first ? .45f : .55f, 0f, out _);
+                    (coast, coastYaw) = FindCoast(p);
                     break;
                 }
                 CheckReview(river != default && coast != default, "terrain seed needs both river and coastal crossings");
@@ -151,11 +149,11 @@ namespace XCity
                 WriteTerrainSlot(Path.Combine(_previewOutput, "save"), _city);
                 using var capture = new StarterPreviewCapture(_cam);
                 var positions = new List<string> { "shot,x,y,z,distance,pitch,yaw" };
-                Pair("meadow", meadow, 34f);
-                Pair("slope", hill, 20f);
-                Pair("river", river, riverYaw);
-                Pair("coast", coast, coastYaw);
-                Pair("construction", construction, 155f);
+                Pair("meadow", meadow, 34f, near: 9f, wide: 138f);
+                Pair("slope", hill, 20f, near: 14f, wide: 215f);
+                Pair("river", river, riverYaw, near: 13f, wide: 180f);
+                Pair("coast", coast, coastYaw, near: 12f, wide: 175f);
+                Pair("construction", construction, 155f, near: 13f, wide: 92f);
 
                 VerifyTerrainGhost(construction, capture, positions);
 
@@ -169,7 +167,7 @@ namespace XCity
                 CheckReview(_city.ApplyTerraform(plan) && _city.TerrainVersion == before + 1 &&
                     Mathf.Approximately(WorldTerrain.SurfaceY(x - 8, z - 3), proposed) && proposed > original,
                     "terrain evidence preview did not match application");
-                Pair("terraform", terrain, 36f);
+                Pair("terraform", terrain, 36f, near: 14f, wide: 72f);
                 CheckReview(_city.TryUndoBuild() && Mathf.Approximately(WorldTerrain.SurfaceY(x - 8, z - 3), original),
                     "terrain evidence undo did not restore height");
 
@@ -192,10 +190,10 @@ namespace XCity
                 Debug.Log($"XCITY_TERRAIN_EVIDENCE {Screen.width}x{Screen.height} scenes=6 apply=match undo=pass");
                 Application.Quit();
 
-                void Pair(string name, Vector3 target, float yaw)
+                void Pair(string name, Vector3 target, float yaw, float near, float wide)
                 {
-                    Shot(name + "-near", target, 13f, 23f, yaw);
-                    Shot(name + "-wide", target, 255f, 72f, yaw);
+                    Shot(name + "-near", target, near, 23f, yaw);
+                    Shot(name + "-wide", target, wide, 72f, yaw);
                 }
 
                 void Shot(string name, Vector3 target, float distance, float pitch, float yaw)
@@ -259,6 +257,7 @@ namespace XCity
             for (int x = Math.Max(1, sx - 92); x < Math.Min(GridSize - 1, sx + 92); x++)
             for (int z = Math.Max(1, sz - 92); z < Math.Min(GridSize - 1, sz + 92); z++)
             {
+                if (Math.Abs(x - _terrainEvidenceSite.x) <= 18 && Math.Abs(z - _terrainEvidenceSite.y) <= 12) continue;
                 if (!WorldTerrain.IsLand(x, z) || WorldTerrain.Tier(x, z) < 1) continue;
                 float rise = WorldTerrain.SlopeRise(x, z);
                 if (rise <= steepest) continue;
@@ -267,6 +266,56 @@ namespace XCity
             }
             CheckReview(steepest > .5f, "terrain seed lacks a hillside");
             return center;
+        }
+
+        private Vector3 FindMeadow()
+        {
+            var (sx, sz) = WorldTerrain.Start;
+            float best = 0f;
+            Vector3 center = default;
+            int salt = WorldTerrain.Current.Seed & 1023;
+            for (int x = sx - 72; x < sx + 72; x++)
+            for (int z = sz - 72; z < sz + 72; z++)
+            {
+                if (Math.Abs(x - _terrainEvidenceSite.x) <= 21 && Math.Abs(z - _terrainEvidenceSite.y) <= 15) continue;
+                float flowers = WorldTerrain.Noise(x + salt, z, 7);
+                float forest = .62f * WorldTerrain.Noise(x + salt, z, 19) + .38f * WorldTerrain.Noise(x, z + salt, 6);
+                if (forest > .52f || flowers <= best || !Rectangle(x - 3, z - 3, 7, 7).All(p =>
+                    WorldTerrain.IsLand(p.X, p.Z) && WorldTerrain.SlopeRise(p.X, p.Z) < .12f &&
+                    _city.GetCell(p.X, p.Z).Type == CellType.Empty && _city.ElevatedHighwayAt(p.X, p.Z) == 0))
+                    continue;
+                best = flowers;
+                center = CenterAt(x, z);
+            }
+            CheckReview(best > .60f, "terrain seed lacks an open meadow");
+            return center;
+        }
+
+        private static (Vector3 Target, float Yaw) FindCoast(RoadPoint near)
+        {
+            float best = float.PositiveInfinity, yaw = 0f;
+            Vector3 center = default;
+            for (int x = (int)near.X - 52; x <= (int)near.X + 52; x++)
+            for (int z = (int)near.Z - 52; z <= (int)near.Z + 52; z++)
+            {
+                if (!CitySimulation.IsInBounds(x, z) || !WorldTerrain.IsLand(x, z)) continue;
+                Test(0, 1);
+                Test(1, 0);
+                Test(0, -1);
+                Test(-1, 0);
+
+                void Test(int dx, int dz)
+                {
+                    if (WorldTerrain.WaterKind(x + dx, z + dz) != WaterKind.Sea) return;
+                    var p = new RoadPoint(x + .5f + .5f * dx, z + .5f + .5f * dz);
+                    float distance = (p - near).LengthSquared;
+                    if (distance >= best) return;
+                    best = distance;
+                    yaw = Mathf.Atan2(dx, dz) * Mathf.Rad2Deg + 32f;
+                    center = new Vector3(p.X * CellSize, .16f, p.Z * CellSize);
+                }
+            }
+            return (center, yaw);
         }
 
         private void Frame(Vector3 center, float distance, float pitch, float yaw, bool bulk = true)

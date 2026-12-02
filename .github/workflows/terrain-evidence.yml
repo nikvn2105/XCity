@@ -55,6 +55,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y xvfb libgl1-mesa-dri libglu1-mesa ffmpeg
 
+      - uses: actions/cache@v4
+        with:
+          path: terrain-before/Library
+          key: Library-2022.3.47f1-Linux64-terrain-before-${{ hashFiles('terrain-before/Assets/**', 'terrain-before/Packages/**', 'terrain-before/ProjectSettings/**') }}
+          restore-keys: |
+            Library-2022.3.47f1-Linux64-
+
       - name: Build baseline Unity player
         uses: game-ci/unity-builder@v4
         with:
@@ -81,6 +88,13 @@ jobs:
             }
           grep -q 'XCITY_TERRAIN_EVIDENCE.*scenes=6 apply=match undo=pass' terrain-evidence/before/player.log
           printf '%s\n' "$BASELINE_COMMIT" > terrain-evidence/before/commit.txt
+
+      - uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-2022.3.47f1-Linux64-terrain-after-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: |
+            Library-2022.3.47f1-Linux64-
 
       - name: Build updated Unity player
         uses: game-ci/unity-builder@v4

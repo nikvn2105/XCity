@@ -13,10 +13,11 @@ Mốc đối chiếu là `main` tại `6326532ae9d985403a21ffb592dda00a6d89e2a7`
 
 Cấu hình đích do người dùng cung cấp là iOS 27.2 và đồ họa **Cực cao**. Chọn cùng một giới hạn FPS cho cả hai bản và ghi lại giá trị, chẳng hạn **60 FPS**. Workflow **Build XCity iOS (.ipa)** tạo gói chưa ký. Để chạy trên thiết bị, dùng quy trình ký iOS của dự án cho cả hai bản. Nếu đo qua Xcode, dùng gói Xcode từ cùng workflow, chọn team đã có quyền ký và cùng cấu hình build cho hai lượt.
 
-1. Dùng cùng bản lưu nghiệm thu cho cả hai bản. Trước mỗi lượt, đóng ứng dụng nền, giữ nguyên mức pin, trạng thái sạc và chế độ nguồn. Mở bản lưu và đợi cảnh tải xong.
-2. Chạy camera ngang vùng cây rồi thu nhỏ tới toàn cảnh và phóng trở lại. Dùng cùng điểm đầu, điểm cuối và tốc độ thao tác. Chạy ba lần trên mỗi bản. Ghi thời gian khung hình trung vị và P95 nếu dùng Instruments, hoặc FPS hiển thị trong game nếu chỉ có điện thoại.
-3. Đưa camera về vùng san đất vắt qua ranh chunk. Dùng cùng một hình chữ nhật và cùng một bậc cao độ. Ghi kết quả xem trước, sau áp dụng và sau hoàn tác. Đo bộ nhớ đỉnh mỗi lượt bằng Instruments hoặc Xcode Memory Gauge.
-4. Ghi kết quả vào bảng. Đính kèm một đoạn ghi màn hình hoặc trace Instruments cùng giới hạn FPS và tình huống gặp tụt khung hình.
+1. Dùng cùng bản lưu nghiệm thu cho cả hai bản. Khi cài qua Xcode, mở **Window → Devices and Simulators**, chọn iPhone và ứng dụng, rồi dùng **Download Container** để tạo bản sao. Trong bản sao, đặt `before/save/slot-3.json` từ artifact vào `AppData/Documents` của một ô lưu trống. Nếu dùng ô 1 hoặc 2, đổi tên file thành `slot-1.json` hoặc `slot-2.json`. Dùng **Replace Container** để nạp bản sao vào ứng dụng. Giữ một bản container gốc nếu máy đang có thành phố khác.
+2. Trước mỗi lượt, đóng ứng dụng nền và giữ cùng trạng thái sạc, chế độ nguồn và mức pin tương đương. Mở bản lưu và đợi cảnh tải xong. Bật chỉ số FPS trong cài đặt đồ họa hoặc mở Instruments trên Mac.
+3. Chạy camera ngang vùng cây rồi thu nhỏ tới toàn cảnh và phóng trở lại. Dùng cùng điểm đầu, điểm cuối và tốc độ thao tác. Chạy ba lần trên mỗi bản. Ghi thời gian khung hình trung vị và P95 nếu dùng Instruments, hoặc FPS hiển thị trong game nếu chỉ có điện thoại.
+4. Đưa camera về vùng san đất vắt qua ranh chunk. Dùng cùng một hình chữ nhật và cùng một bậc cao độ. Ghi kết quả xem trước, sau áp dụng và sau hoàn tác. Đo bộ nhớ đỉnh mỗi lượt bằng Instruments hoặc Xcode Memory Gauge.
+5. Ghi kết quả vào bảng. Đính kèm một đoạn ghi màn hình hoặc trace Instruments cùng giới hạn FPS và tình huống gặp tụt khung hình.
 
 | Bản | Commit | Giới hạn FPS | Lượt | FPS hoặc thời gian khung hình | Bộ nhớ đỉnh |
 | --- | --- | --- | --- | --- | --- |
