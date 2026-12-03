@@ -86,6 +86,7 @@ namespace XCity.Tests
         [InlineData("oneway")]
         [InlineData("crosswalk")]
         [InlineData("busstop")]
+        [InlineData("marking")]
         public void GridRulesNearTheEndKeepTheOldRoadAsGrid(string rule)
         {
             var (x, z) = EconomyTests.FindLand(30, 16);
@@ -123,6 +124,9 @@ namespace XCity.Tests
                 case "crosswalk":
                     Assert.True(city.TrySetRoadEdit(covered.X, covered.Z, RoadEditRules.Crosswalk));
                     break;
+                case "marking":
+                    Assert.True(city.TrySetRoadEdit(covered.X, covered.Z, RoadEditRules.Solid));
+                    break;
                 default:
                     Assert.True(BusTransitTests.PlaceStop(city, covered.X, covered.Z + 1) >= 0);
                     break;
@@ -134,6 +138,37 @@ namespace XCity.Tests
             for (int cx = sx; cx <= endX; cx++)
             for (int cz = sz - 1; cz <= sz + 1; cz++)
                 Assert.False(city.RoadCurves.TryEndTile(cx, cz, out _), $"{rule} cell {cx},{cz} lost its grid rules");
+        }
+
+        [Fact]
+        public void TurnBanAtAJunctionNextToTheEndStaysOnTheGrid()
+        {
+            var city = new CitySimulation();
+            var (x, z) = EconomyTests.FindLand(30, 16);
+            int sx = x + 4, sz = z + 6;
+            var knot = BuildLegacy(city, sx, sz, false);
+            // A side street makes a T junction two cells before the dead end; ban a left turn there.
+            int jx = sx + 2;
+            Assert.True(city.TryBuildRoad(Enumerable.Range(0, 5).Select(i => (jx, sz + i)), RoadType.Street));
+            Assert.True(city.Roads.IsJunction(jx, sz));
+            int ban = 0;
+            for (int heading = 0; heading < 4 && ban == 0; heading++)
+                if (city.TrySetRoadEdit(jx, sz, RoadEditRules.LeftBan(heading))) ban = RoadEditRules.LeftBan(heading);
+            Assert.NotEqual(0, ban);
+
+            foreach (float degrees in new[] { 0f, 30f, -60f })
+            {
+                var authored = Authored(knot, degrees, false);
+                Assert.True(city.RoadCurves.QuoteEndJoins(authored, out _, out _, out _, out _));
+                Assert.True(city.TryBuildSliderRoad(authored), $"Build failed at {degrees} degrees");
+                Assert.False(city.RoadCurves.TryEndTile(jx, sz, out _), "The junction became part of an end surface");
+                Assert.True(city.Roads.IsJunction(jx, sz));
+                Assert.Equal(ban, city.Roads.GetEdit(jx, sz) & RoadEditRules.TurnMask);
+                Assert.True(CitySimulation.TryRestore(city.CreateSnapshot(), out var restored));
+                Assert.Equal(ban, restored.Roads.GetEdit(jx, sz) & RoadEditRules.TurnMask);
+                Assert.True(city.TryUndoBuild());
+                Assert.Equal(ban, city.Roads.GetEdit(jx, sz) & RoadEditRules.TurnMask);
+            }
         }
 
         // Builds a straight old road running east that dead-ends; returns the authored knot just past it.

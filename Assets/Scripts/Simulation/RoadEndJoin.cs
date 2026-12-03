@@ -280,8 +280,49 @@ namespace XCity
                     RoadPoint.Dot(next.At(-next.Shoulder) - prev.At(-prev.Shoulder), forward) <= 0f) return false;
                 prev = next;
             }
-            return true;
+            return !CurbsCross();
         }
+
+        // Every short step can move forward while sections far apart on the same bend still fold
+        // back over each other. Compare the whole sampled curb lines, including a short stretch of
+        // each untouched arm, and reject any crossing that is not between neighbouring samples.
+        internal bool CurbsCross()
+        {
+            float from = -TrimA - Math.Max(0f, Math.Min(1.5f, A.Length - TrimA));
+            float to = TrimB + Math.Max(0f, Math.Min(1.5f, B.Length - TrimB));
+            // Four samples a tile keep the pair test cheap for long joins; folds span more than that.
+            int count = Math.Max(24, (int)Math.Ceiling((to - from) * 4f));
+            var left = new RoadPoint[count + 1];
+            var right = new RoadPoint[count + 1];
+            for (int i = 0; i <= count; i++)
+            {
+                var s = Sample(from + (to - from) * i / count);
+                left[i] = s.At(-s.Shoulder);
+                right[i] = s.At(s.Shoulder);
+            }
+            return PolylinesCross(left, left, true) || PolylinesCross(right, right, true) ||
+                PolylinesCross(left, right, false);
+        }
+
+        // Proper crossings only; segments that merely touch at a shared sample do not count.
+        internal static bool PolylinesCross(RoadPoint[] a, RoadPoint[] b, bool same)
+        {
+            for (int i = 0; i + 1 < a.Length; i++)
+            for (int j = same ? i + 2 : 0; j + 1 < b.Length; j++)
+                if (SegmentsCross(a[i], a[i + 1], b[j], b[j + 1])) return true;
+            return false;
+        }
+
+        private static bool SegmentsCross(RoadPoint p, RoadPoint q, RoadPoint r, RoadPoint s)
+        {
+            const float eps = 1e-7f;
+            float d1 = Cross(q - p, r - p), d2 = Cross(q - p, s - p);
+            if (!(d1 > eps && d2 < -eps || d1 < -eps && d2 > eps)) return false;
+            float d3 = Cross(s - r, p - r), d4 = Cross(s - r, q - r);
+            return d3 > eps && d4 < -eps || d3 < -eps && d4 > eps;
+        }
+
+        private static float Cross(RoadPoint u, RoadPoint v) => u.X * v.Z - u.Z * v.X;
     }
 
     // One vehicle pass across a road-end tile. Stations come from the tile edges, so neighbouring
@@ -478,8 +519,12 @@ namespace XCity
             }
         }
 
+        // The tile that made the last ClearJoin call fail, or -1. The preview marks it as blocked.
+        private int _blockedKey = -1;
+
         private bool ClearJoin(Dictionary<int,RoadEndJoin.Tile> tiles, int a, int b, HashSet<int> legacy = null)
         {
+            _blockedKey = -1;
             foreach (int key in tiles.Keys)
             {
                 int x = key / CitySimulation.GridSize, z = key % CitySimulation.GridSize;
@@ -488,9 +533,9 @@ namespace XCity
                 if (_endTiles.ContainsKey(key) || !WorldTerrain.IsLand(x,z) || cell.IsBridge ||
                     cell.OverpassAxis != RoadConnections.None || cell.AvenueOverpassStep != 0 ||
                     cell.Type != CellType.Empty && (cell.Type != CellType.Road || !Member(owner, key)))
-                    return false;
+                    return Blocked(key);
                 if (cell.Type != CellType.Road) continue;
-                if (legacy != null && !KeepsGridRules(x, z)) return false;
+                if (legacy != null && !KeepsGridRules(x, z)) return Blocked(key);
                 // A grid arm entering from outside the patch turns an end join into a junction.
                 var links = _city.Roads.SurfaceConnections(x,z);
                 for (int d = 0; d < 4; d++)
@@ -498,10 +543,17 @@ namespace XCity
                     if (((int)links & (1 << d)) == 0) continue;
                     var step = Step(d);
                     int nx = x + (int)step.X, nz = z + (int)step.Z;
-                    if (!Member(_city.SegmentAt(nx, nz), CitySimulation.CellIndex(nx, nz))) return false;
+                    if (!Member(_city.SegmentAt(nx, nz), CitySimulation.CellIndex(nx, nz)))
+                        return Blocked(CitySimulation.IsInBounds(nx, nz) ? CitySimulation.CellIndex(nx, nz) : key);
                 }
             }
             return true;
+
+            bool Blocked(int at)
+            {
+                _blockedKey = at;
+                return false;
+            }
 
             bool Member(int owner, int key) => owner == 0 ? legacy != null && legacy.Contains(key) : owner == a || owner == b;
         }
@@ -518,16 +570,35 @@ namespace XCity
             var pb = new RoadPoint(physical.bx, physical.bz);
             if (_endTopology != _city.Roads.TopologyVersion || _endRules != RulesStamp) RebuildEndTiles();
             var arc = new RoadArc(physical);
+            // The point the preview marks: the occupied tile when one blocks the surface, else the end.
+            int blocked = -1;
             issuePoint = pa;
-            if (!Check(pa, true, out first, out missing)) return false;
+            if (!Check(pa, true, out first, out missing))
+            {
+                if (blocked >= 0) issuePoint = TileCenter(blocked);
+                return false;
+            }
             issuePoint = pb;
-            if (!Check(pb, false, out last, out missing)) return false;
+            if (!Check(pb, false, out last, out missing))
+            {
+                if (blocked >= 0) issuePoint = TileCenter(blocked);
+                return false;
+            }
             if (first != null && last != null)
             {
+                // Two joins on one short road would both rebuild the same tile.
                 var a = first.MakeTiles();
-                foreach (int key in last.MakeTiles().Keys) if (a.ContainsKey(key)) return false;
+                foreach (int key in last.MakeTiles().Keys)
+                    if (a.ContainsKey(key))
+                    {
+                        issuePoint = TileCenter(key);
+                        return false;
+                    }
             }
             return true;
+
+            static RoadPoint TileCenter(int key) =>
+                new RoadPoint(key / CitySimulation.GridSize + .5f, key % CitySimulation.GridSize + .5f);
 
             bool Check(RoadPoint p, bool start, out RoadEndJoin join, out float shortage)
             {
@@ -549,7 +620,9 @@ namespace XCity
                     (other.Sample(other.ClosestDistance(start ? pb : pa),out _) - (start ? pb : pa)).LengthSquared < .001f) return true;
                 if (!RoadEndJoin.TryCreate(other, target.Start, _wideAvenues.ContainsKey(target.Id), arc, start,
                         segment.wideAvenue, out join, out shortage)) return false;
-                return ClearJoin(join.MakeTiles(),target.Id,-1);
+                if (ClearJoin(join.MakeTiles(),target.Id,-1)) return true;
+                blocked = _blockedKey;
+                return false;
             }
         }
 
