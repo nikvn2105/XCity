@@ -318,7 +318,7 @@ namespace XCity
             UpdateAtmosphereRanges();
         }
 
-        private static float CameraFloorMinY(Vector3 pos)
+        private float CameraFloorMinY(Vector3 pos)
         {
             float floor = SampleCameraFloorY(pos.x, pos.z);
             const float probe = 1.2f;
