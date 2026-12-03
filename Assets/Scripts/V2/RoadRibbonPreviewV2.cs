@@ -45,9 +45,12 @@ namespace XCity.V2
             for (int x = 0; x < 257; x++)
                 for (int z = 0; z < 257; z++)
                 {
-                    // North/south river bounded to the bridge fixture.
-                    float bed = 4;
-                    if (z * 4 > 400 && z * 4 < 580) bed = Mathf.Lerp(-5, 4, Mathf.InverseLerp(25, 46, Mathf.Abs(x * 4 - 200)));
+                    // Carry both banks through the camera frustum. Upstream the river
+                    // bends west of the ground-level junction fixtures.
+                    float along = z * map.VertexSpacing;
+                    float river = Mathf.SmoothStep(15, 200, Mathf.InverseLerp(250, 450, along))
+                        + 12 * Mathf.Sin((along - 490) / 45);
+                    float bed = Mathf.Lerp(-5, 4, Mathf.InverseLerp(25, 46, Mathf.Abs(x * map.VertexSpacing - river)));
                     map.SetHeight(x * 257 + z, bed);
                 }
             Shader.SetGlobalTexture("_XCityTerrainField", Texture2D.blackTexture);
@@ -88,7 +91,8 @@ namespace XCity.V2
             yield return Shot("02-four", 360, 175);
             yield return Shot("03-five", 580, 175);
             yield return Shot("04-taper", 785, 175);
-            _viewOffset = new Vector3(20, 34, -92);
+            _viewOffset = new Vector3(35, 70, -156);
+            _camera.orthographicSize = 46;
             yield return Shot("05-bridge", 200, 490);
             _viewOffset = new Vector3(0, 84, -49);
             _camera.orthographicSize = 83;
