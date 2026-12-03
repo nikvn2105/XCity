@@ -37,6 +37,46 @@ namespace XCity
 
         internal bool SameRoad(RoadSnapCandidate other) => Segment != 0 ? Segment == other.Segment :
             other.Segment == 0 && Cell == other.Cell;
+
+        internal bool TryPerpendicular(RoadPoint anchor, float reach, out RoadSnapCandidate snapped)
+        {
+            snapped = default;
+            if (Endpoint || Heading.LengthSquared == 0f) return false;
+            RoadPoint point, heading;
+            RoadArc arc = Arc;
+            if (arc == null)
+            {
+                float shift = RoadPoint.Dot(anchor - Point, Heading);
+                if (Math.Abs(shift) > reach) return false;
+                point = Point + Heading * shift;
+                if (Math.Floor(point.X) != Math.Floor(Point.X) || Math.Floor(point.Z) != Math.Floor(Point.Z)) return false;
+                heading = Heading;
+            }
+            else
+            {
+                float center = arc.ClosestDistance(Point);
+                float left = Math.Max(0f, center - reach), right = Math.Min(arc.Length, center + reach);
+                float leftSlope = Along(left), rightSlope = Along(right);
+                if (leftSlope * rightSlope > 0f) return false;
+
+                for (int i = 0; i < 16; i++)
+                {
+                    float middle = (left + right) * .5f;
+                    float slope = Along(middle);
+                    if (slope * leftSlope > 0f) { left = middle; leftSlope = slope; }
+                    else right = middle;
+                }
+                point = arc.Sample((left + right) * .5f, out heading);
+            }
+            snapped = new RoadSnapCandidate(point, heading, Arc, Segment, Cell, false);
+            return true;
+
+            float Along(float distance)
+            {
+                var pointOnArc = arc.Sample(distance, out var tangent);
+                return RoadPoint.Dot(pointOnArc - anchor, tangent);
+            }
+        }
     }
 
     internal readonly struct RoadBend

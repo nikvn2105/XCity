@@ -234,10 +234,20 @@ namespace XCity
             ContinueGesture(ScreenPoint(center + across * .03f));
             CheckTarget(nearId, "road should beat its nearby driveway");
             CheckReview(_roadJoinDegrees == 90, "perpendicular streets did not show a right angle");
+            ContinueGesture(ScreenPoint(center + along * .10f + across * .03f));
+            CheckReview(_roadRightAngleHeld && _roadJoinDegrees == 90 && _streetEnd.HasValue &&
+                (_streetEnd.Value - center).LengthSquared < .0001f, "the join did not hold 90 degrees when dragged nearby");
+            if (zoom == 1)
+            {
+                yield return new WaitForEndOfFrame();
+                WriteUiKitPreviewFrame("street-snap-90.png");
+            }
             RoadPoint shifted = center + along * .65f;
             ContinueGesture(ScreenPoint(shifted + across * .05f));
             CheckTarget(nearId, "sliding lost the selected street");
-            CheckReview(_streetEnd.HasValue && (_streetEnd.Value - shifted).LengthSquared < .001f, "snap did not slide along the street");
+            CheckReview(!_roadRightAngleHeld && _roadJoinDegrees < 90 &&
+                _streetEnd.HasValue && (_streetEnd.Value - shifted).LengthSquared < .001f,
+                "moving deliberately did not release the right angle and slide along the street");
             // At close zoom the two streets can be farther apart than the release radius.
             Vector2 snappedScreen = ScreenPoint(shifted);
             RoadPoint between = offset * .5f;
@@ -283,7 +293,7 @@ namespace XCity
             CheckReview(_city.Roads.TryFindPath(anchor.x, anchor.y, destination.x, destination.y, route),
                 "built branch has no driving route to the selected street");
             ClearRoadAnchor();
-            Debug.Log($"XCITY_STREET_SNAP zoom={zoom} driveway=pass slide=pass hold=pass switch=pass release=pass route=pass angle=pass");
+            Debug.Log($"XCITY_STREET_SNAP zoom={zoom} driveway=pass slide=pass hold=pass switch=pass release=pass route=pass angle=pass rightAngle=pass");
 
             Vector2 ScreenPoint(RoadPoint p)
             {

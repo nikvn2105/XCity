@@ -14,6 +14,7 @@ namespace XCity
         private const float RoadSnapReleaseRange = .42f;
         private RoadSnap _roadSnap;
         private RoadSnapCandidate _roadSnapTarget;
+        private bool _roadRightAngleHeld;
         private readonly List<RoadSnapCandidate> _streetSnapCandidates = new List<RoadSnapCandidate>(24);
         private Vector2? _roadSnapPointer;
         private Vector2 _roadDragDirection;
@@ -118,8 +119,14 @@ namespace XCity
             if (!_roadSnapEnabled) return point;
             if (align && _activeRoadType == RoadType.Street)
             {
-                if (TryChooseStreetSnap(point, screen, out var chosenRoad, out snap))
+                bool found = TryChooseStreetSnap(point, screen, out var chosenRoad, out snap);
+                bool held = _roadRightAngleHeld && _roadSnap == RoadSnap.Centerline && chosenRoad.SameRoad(_roadSnapTarget);
+                RoadSnapCandidate perpendicular = default;
+                _roadRightAngleHeld = found && snap == RoadSnap.Centerline &&
+                    TrySnapRoadAtRightAngle(chosenRoad, screen, held, out perpendicular);
+                if (found)
                 {
+                    if (_roadRightAngleHeld) chosenRoad = perpendicular;
                     _roadSnapTarget = chosenRoad;
                     return chosenRoad.Point;
                 }
@@ -214,6 +221,24 @@ namespace XCity
             }
         }
 
+        private bool TrySnapRoadAtRightAngle(RoadSnapCandidate road, Vector2 screen, bool held, out RoadSnapCandidate target)
+        {
+            target = default;
+            if (!road.TryPerpendicular(_streetAnchor.Value, held ? .45f : .30f, out var perpendicular) ||
+                (perpendicular.Point - _streetAnchor.Value).LengthSquared < .04f ||
+                !WithinSnapScreenRange(perpendicular.Point, screen, _roadSnap == RoadSnap.Centerline && road.SameRoad(_roadSnapTarget)) ||
+                !TryRoadSnapScreenPoint(road.Point, out var original) ||
+                !TryRoadSnapScreenPoint(perpendicular.Point, out var adjusted)) return false;
+
+            // Hold the right angle through small finger movements, then release it on a deliberate slide.
+            float pixels = (held ? 12f : 8f) * Screen.height / 720f;
+            if ((original - adjusted).sqrMagnitude > pixels * pixels) return false;
+            Vector2Int cell = RoadPlacementCell(perpendicular.Point);
+            if (!RoadCurveGeometry.HasFrontage(_city.GetCell(cell.x, cell.y))) return false;
+            target = perpendicular;
+            return true;
+        }
+
         private bool WithinSnapScreenRange(RoadPoint point, Vector2 screen, bool held)
         {
             float pixels = (held ? 20f : 15f) * Screen.height / 720f;
@@ -232,6 +257,7 @@ namespace XCity
         {
             _roadSnap = RoadSnap.None;
             _roadSnapTarget = default;
+            _roadRightAngleHeld = false;
             _roadSnapPointer = null;
             _roadDragDirection = default;
             if (_roadSnapHighlight != null) _roadSnapHighlight.gameObject.SetActive(false);
@@ -346,12 +372,12 @@ namespace XCity
             if (_roadJoinAngle == null)
             {
                 var pill = CreatePanel(_safeAreaRoot, "RoadJoinAngle", Vector2.one * .5f, Vector2.one * .5f,
-                    new Vector2(-25f, -11f), new Vector2(25f, 11f), UiTheme.PanelSolid).GetComponent<Image>();
+                    new Vector2(-18f, -8f), new Vector2(18f, 8f), UiTheme.PanelSolid).GetComponent<Image>();
                 pill.raycastTarget = false;
                 UiTheme.Round(pill, UiTheme.PanelRadius);
                 _roadJoinAngle = pill.rectTransform;
                 _roadJoinAngle.SetAsFirstSibling();
-                _roadJoinAngleText = BuildLabel(_roadJoinAngle, "", UiTheme.SmallSize, Vector2.zero, Vector2.one,
+                _roadJoinAngleText = BuildLabel(_roadJoinAngle, "", UiTheme.TinySize, Vector2.zero, Vector2.one,
                     Vector2.zero, Vector2.zero);
                 _roadJoinAngleText.color = UiTheme.Warning;
             }
@@ -391,14 +417,13 @@ namespace XCity
             bool visible = _roadSnapHighlight.gameObject.activeSelf && !_buildViewOnly;
             if (visible)
             {
-                Vector3 screen = _cam.WorldToScreenPoint(_roadJoinAnglePoint);
-                bool projected = RectTransformUtility.ScreenPointToLocalPointInRectangle(_safeAreaRoot, screen, null, out var local);
                 Vector3 vertex = _cam.WorldToScreenPoint(_roadJoinVertex);
-                Vector2 outward = ((Vector2)(screen - vertex)).normalized;
+                bool projected = RectTransformUtility.ScreenPointToLocalPointInRectangle(_safeAreaRoot, vertex, null, out var local);
+                Vector2 awayFromArc = ((Vector2)(vertex - _cam.WorldToScreenPoint(_roadJoinAnglePoint))).normalized;
                 Vector2 halfLabel = _roadJoinAngle.rect.size * .5f;
-                float clearance = Mathf.Abs(outward.x) * halfLabel.x + Mathf.Abs(outward.y) * halfLabel.y + 5f;
-                local += outward * clearance;
-                visible = screen.z > 0 && projected && _safeAreaRoot.rect.Contains(local);
+                float clearance = Mathf.Abs(awayFromArc.x) * halfLabel.x + Mathf.Abs(awayFromArc.y) * halfLabel.y + 3f;
+                local += awayFromArc * clearance;
+                visible = vertex.z > 0 && projected && _safeAreaRoot.rect.Contains(local);
                 if (visible) _roadJoinAngle.anchoredPosition = local - _safeAreaRoot.rect.center;
             }
             _roadJoinAngle.gameObject.SetActive(visible);

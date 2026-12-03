@@ -402,6 +402,24 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void RightAngleSnapUsesTheLocalTangentAndReleasesWhenMovedAway()
+        {
+            var arc = new RoadArc(new RoadSegment(0f, 0f, 4f, 0f, 7f, 4f, RoadType.Street));
+            float distance = arc.Length * .45f;
+            var expected = arc.Sample(distance, out var tangent);
+            var anchor = expected + tangent.Right * 3f;
+            var nearby = Candidate(distance + .12f);
+            Assert.True(nearby.TryPerpendicular(anchor, .30f, out var snapped));
+            Assert.InRange((snapped.Point - expected).Length, 0f, .001f);
+            Assert.InRange(Math.Abs(RoadPoint.Dot(snapped.Heading, anchor - snapped.Point)), 0f, .001f);
+            Assert.False(Candidate(distance + .65f).TryPerpendicular(anchor, .45f, out _));
+            Assert.False(Candidate(0f, endpoint: true).TryPerpendicular(anchor, .45f, out _));
+
+            RoadSnapCandidate Candidate(float at, bool endpoint = false) =>
+                new RoadSnapCandidate(arc.Sample(at, out var heading), heading, arc, 1, 0, endpoint);
+        }
+
+        [Fact]
         public void StreetSnapCandidatesKeepTheSameSegmentWhileSlidingPastAnotherStreet()
         {
             var city = new CitySimulation();
