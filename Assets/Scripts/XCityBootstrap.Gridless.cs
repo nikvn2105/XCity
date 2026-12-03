@@ -377,26 +377,18 @@ namespace XCity
                 line.SetPosition(1, new Vector3(origin.X + dir.X * 28, target.Y + lift + .2f, origin.Z + dir.Z * 28));
             }
             else if (_guideV2 != null) _guideV2.positionCount = 0;
-            DrawRoadGhostV2(kind, lift);
+            DrawRoadGhostV2(lift);
         }
 
         private RoadSnapKind _lastSnapKindV2;
 
-        private void DrawRoadGhostV2(RoadKind kind, float lift)
+        private void DrawRoadGhostV2(float lift)
         {
             ClearRoadGhostV2();
             if (_roadPlanV2?.IsValid != true) return;
             var city = _worldV2.City;
-            var ghost = new RoadNetworkV2(city.Roads.WorldSize);
-            var nodes = new Dictionary<(float, float, float), EntityId>();
-            EntityId Node(Vec3 v)
-            {
-                var key = (v.X, v.Y, v.Z);
-                if (!nodes.TryGetValue(key, out var id)) nodes.Add(key, id = ghost.AddNode(v));
-                return id;
-            }
-            foreach (var curve in _roadPlanV2.NewEdges)
-                ghost.AddEdge(Node(curve.P0), Node(curve.P3), curve, kind, _roadPlanV2.Elevation);
+            var ghost = RoadBuilderV2.MakePreview(_roadPlanV2);
+            if (ghost == null) return;
             _ghostRootV2 = new GameObject("V2 road quote").transform;
             _ghostRootV2.SetParent(transform, false);
             _ghostRootV2.localPosition = Vector3.up * .07f;

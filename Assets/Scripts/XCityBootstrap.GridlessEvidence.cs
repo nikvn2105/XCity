@@ -52,6 +52,33 @@ namespace XCity
             if (city.Terrain.SampleHeight(point.X, point.Z) <= previous || !_worldV2.UndoTerrain() ||
                 city.Terrain.SampleHeight(point.X, point.Z) != previous)
                 throw new InvalidOperationException("V2 continuous terrain undo changed the field.");
+            var placement = city.Buildings.TryPlaceManual(BuildingModel.SmallPark, new Vec2(885, 1355), .23f, 1, out var park);
+            if (!placement || !city.Buildings.TryGet(park.BuildingId, out var builtPark) ||
+                !_worldV2.FindBuilding(CityWorldV2.Flat(builtPark.Position), out var picked) || picked.Id != park.BuildingId)
+                throw new InvalidOperationException("V2 spatial building selection failed.");
+            _activeTool = BuildTool.Pan;
+            _gestureToolV2 = _activeTool;
+            InspectV2(CityWorldV2.Flat(builtPark.Position));
+            if (!_infoOpen) throw new InvalidOperationException("V2 inspector did not open for the selected entity.");
+            CloseInfoView();
+            var slots = new System.Collections.Generic.List<V2.EntityId>();
+            city.Zones.QuerySlots(new Bounds2D(820, 1290, 985, 1340), slots);
+            bool painted = false;
+            foreach (var id in slots)
+            {
+                if (!city.Zones.TryGetSlot(id, out var zone) || zone.Blocked) continue;
+                _activeTool = BuildTool.Residential;
+                _fillStripV2 = true;
+                PaintZoneV2(zone.Footprint.Center);
+                city.Zones.TryGetSlot(id, out zone);
+                painted = zone.Category == ZoneCategory.Residential;
+                if (painted) break;
+            }
+            if (!painted) throw new InvalidOperationException("V2 zone brush could not fill a road strip.");
+            var district = city.Districts.CreateDistrict("Kiểm định", 3, new[] { new Vec2(805, 1280),
+                new Vec2(984, 1298), new Vec2(984, 1370), new Vec2(877, 1350), new Vec2(810, 1360) });
+            if (!city.Districts.TryFindDistrictAt(new Vec2(900, 1328), out var selected) || selected != district)
+                throw new InvalidOperationException("V2 polygon selection failed.");
             Debug.Log("XCITY_GRIDLESS_SAVE_EVIDENCE pass");
             Application.Quit();
 

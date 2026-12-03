@@ -104,6 +104,36 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void RoadGhostUsesTheSameSplitAndJunctionAsCommit()
+        {
+            var roads = new RoadNetworkV2();
+            var a = new Vec3(90, 0, 150);
+            var b = new Vec3(230, 0, 150);
+            var sourceEdge = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            var request = new RoadBuildRequest
+            {
+                Curve = CubicBezier3D.Line(new Vec3(140, 0, 240), new Vec3(150, 0, 150)),
+                EndSplitEdge = sourceEdge,
+                Kind = RoadKind.Street
+            };
+            Assert.True(RoadBuilderV2.QuoteRoad(roads, null, request, out var plan));
+            var preview = RoadBuilderV2.MakePreview(plan);
+            Assert.NotNull(preview);
+            Assert.Equal(1, roads.EdgeCount);
+            Assert.Equal(3, preview.EdgeCount);
+            Assert.True(RoadBuilderV2.CommitRoad(roads, null, plan, out _));
+            Assert.Equal(roads.EdgeCount, preview.EdgeCount);
+            var hits = new System.Collections.Generic.List<EntityId>();
+            preview.QueryNodesInRadius(new Vec2(150, 150), .05f, hits);
+            var ghost = JunctionSolver.Solve(preview, Assert.Single(hits));
+            roads.QueryNodesInRadius(new Vec2(150, 150), .05f, hits);
+            var built = JunctionSolver.Solve(roads, Assert.Single(hits));
+            Assert.Equal(JunctionKind.Intersection, ghost.Kind);
+            Assert.Equal(Encode(Array.ConvertAll(built.OuterPolygon, p => new SavedPoint(p))),
+                Encode(Array.ConvertAll(ghost.OuterPolygon, p => new SavedPoint(p))));
+        }
+
+        [Fact]
         public void CorruptPrimaryRecoversValidatedBackup()
         {
             string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
