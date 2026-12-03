@@ -295,6 +295,7 @@ namespace XCity
 
         public void RebuildDirtyChunks(int budget)
         {
+            SyncEndTiles();
             if ((_infoView && _city.TickCount != _lastInfoTick) ||
                 ((_infoView || _trafficView) && _city.TrafficVersion != _lastTrafficVersion))
             {

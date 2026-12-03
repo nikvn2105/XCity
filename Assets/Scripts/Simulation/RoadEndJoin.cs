@@ -680,5 +680,38 @@ namespace XCity
             }
             return true;
         }
+
+        // Compares the current end tiles with what a renderer last drew and lists every tile that
+        // appeared, vanished or changed shape, then records the current state in <drawn>.
+        internal void ChangedEndTiles(Dictionary<int, int> drawn, List<int> changed)
+        {
+            changed.Clear();
+            if (_roadEnds.Count == 0 && drawn.Count == 0) return;
+            if (_roadEnds.Count != 0 &&
+                (_endTopology != _city.Roads.TopologyVersion || _endRules != RulesStamp)) RebuildEndTiles();
+            if (_roadEnds.Count == 0) _endTiles.Clear();
+            foreach (var pair in drawn)
+                if (!_endTiles.TryGetValue(pair.Key, out var tile) || Signature(tile) != pair.Value) changed.Add(pair.Key);
+            foreach (var pair in _endTiles)
+                if (!drawn.ContainsKey(pair.Key)) changed.Add(pair.Key);
+            if (changed.Count == 0) return;
+            drawn.Clear();
+            foreach (var pair in _endTiles) drawn.Add(pair.Key, Signature(pair.Value));
+
+            static int Signature(RoadEndJoin.Tile tile)
+            {
+                var hash = new HashCode();
+                var join = tile.Join;
+                hash.Add(join.TrimA); hash.Add(join.TrimB); hash.Add(join.WideA); hash.Add(join.WideB);
+                foreach (float t in new[] { 0f, .5f, 1f })
+                {
+                    var s = join.Section(t);
+                    hash.Add(s.Center.X); hash.Add(s.Center.Z); hash.Add(s.Shoulder);
+                }
+                foreach (float edge in tile.Edges) hash.Add(edge);
+                hash.Add(tile.Strips.Count);
+                return hash.ToHashCode();
+            }
+        }
     }
 }

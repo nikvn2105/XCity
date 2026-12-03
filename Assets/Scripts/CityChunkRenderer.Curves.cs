@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using UnityEngine;
 
@@ -6,6 +7,18 @@ namespace XCity
     internal sealed partial class CityChunkRenderer
     {
         private RoadCurveGeometry _curves;
+
+        private readonly Dictionary<int, int> _drawnEndTiles = new Dictionary<int, int>();
+        private readonly List<int> _changedEndTiles = new List<int>();
+
+        // A join reaches past the drawn segment: into old grid cells and across chunk borders.
+        private void SyncEndTiles()
+        {
+            if (_curves == null) return;
+            _curves.ChangedEndTiles(_drawnEndTiles, _changedEndTiles);
+            foreach (int key in _changedEndTiles)
+                MarkChunk(key / CitySimulation.GridSize, key % CitySimulation.GridSize, includeScenery: true);
+        }
 
         private void OnRoadSegmentChanged(int id, RoadSegment segment, bool added)
         {
@@ -126,9 +139,8 @@ namespace XCity
             if (_curves.TryEndTile(x,z,out var endTile))
             {
                 AddNaturalGround(mesh, surface, x,z,cell,detailed: true);
-                // A street span can spill over the boundary into an untouched tile.
-                if (curved && !wide && _city.RoadSegments.TryGetValue(_city.SegmentAt(x,z), out var owner) && owner.type == RoadType.Street)
-                    AddRoadRibbon(mesh,span,x,z,center,RoadType.Street,GetRoadColor(x,z),false);
+                // The tile already re-emits the untrimmed rest of both arms; drawing the street span
+                // again would lay the old strip over the taper wherever the street arm is trimmed.
                 AddEndJoinTile(mesh,endTile,x,z,center);
                 return true;
             }
