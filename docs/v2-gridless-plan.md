@@ -18,7 +18,7 @@
   - [x] Bước 5: `JunctionSolver` (Trim / Fillet / Ear-clipping Polygon / Crosswalks) (`v2/p2-step5-junction-solver`)
   - [ ] Bước 6: `RoadRibbonRenderer` liên tục (Cầu / Hầm / Đại lộ 1 dải / LOD Bayer dither) (`v2/p2-step6-road-ribbon-renderer`)
 - [ ] **Pha 3 — Phân lô bám đường & Công trình tự do**
-  - [ ] Bước 7: `ZoneStrips` dọc cạnh đường & giải chồng lấn OBB SAT (`v2/p3-step7-zone-strips`)
+  - [x] Bước 7: `ZoneStrips` dọc cạnh đường & giải chồng lấn OBB SAT (`v2/p3-step7-zone-strips`)
   - [ ] Bước 8: `BuildingEntity`, gắn lại `BuildingMeshFactory` & `ConstructionSystem` (`v2/p3-step8-building-entities`)
 - [ ] **Pha 4 — Làn xe liên tục & Agents**
   - [ ] Bước 9: `LaneGraph`, `JunctionConnector` (Cubic Bezier nối làn) & `SidewalkGraph` (`v2/p4-step9-lane-graph`)
