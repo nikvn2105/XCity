@@ -414,7 +414,7 @@ namespace XCity.Tests
             return City(cells);
         }
 
-        private static int PlaceStop(CitySimulation city, int x, int z)
+        internal static int PlaceStop(CitySimulation city, int x, int z)
         {
             Assert.True(city.TrySetCell(x, z, CellType.CivicService, BuildingModel.BusStop));
             return CitySimulation.CellIndex(x, z);

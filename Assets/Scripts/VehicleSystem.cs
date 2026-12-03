@@ -1602,11 +1602,19 @@ namespace XCity
             motion = default;
             if (IsReversingBus(vehicle)) return false;
             var cell = vehicle.Cell;
-            return _city.SegmentAt(cell.x, cell.y) != 0 &&
-                CurvedRoadMotion.TryCreate(_city, cell, vehicle.InDir, vehicle.OutDir,
+            RoadPoint? gridEnter = null, gridExit = null;
+            if (_city.SegmentAt(cell.x, cell.y) == 0)
+            {
+                // Old grid roads only curve where they share a road-end surface with an authored road.
+                if (!_city.RoadCurves.TryEndTile(cell.x, cell.y, out _)) return false;
+                ComputeCurve(vehicle, out var p0, out _, out var p2);
+                gridEnter = new RoadPoint(p0.x / _cellSize, p0.z / _cellSize);
+                gridExit = new RoadPoint(p2.x / _cellSize, p2.z / _cellSize);
+            }
+            return CurvedRoadMotion.TryCreate(_city, cell, vehicle.InDir, vehicle.OutDir,
                     IsAvenue(cell) ? AvenueLane(vehicle) : IsPedestrian(cell) ? 0.125f : 0.17f, LaneOffset(vehicle, cell - Dir2D[vehicle.InDir]),
                     LaneOffset(vehicle, cell + Dir2D[vehicle.OutDir]), _cellSize,
-                    vehicle.Route, vehicle.RouteStep, ref vehicle.JunctionLane, out motion);
+                    vehicle.Route, vehicle.RouteStep, ref vehicle.JunctionLane, out motion, gridEnter, gridExit);
         }
 
         // Where four lanes close to two, the two avenue lanes funnel into one; one car gives way.

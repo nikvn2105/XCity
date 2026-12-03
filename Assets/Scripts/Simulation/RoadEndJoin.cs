@@ -395,7 +395,8 @@ namespace XCity
             if (outgoing == (incoming ^ 1) || !TryEndTile(x, z, out var tile) ||
                 _city.GetCell(x, z).Type != CellType.Road) return false;
             int owner = _city.SegmentAt(x, z);
-            if (owner == 0 || !_arcs.TryGetValue(owner, out var arc) || arc != tile.Join.A && arc != tile.Join.B)
+            if (owner == 0 ? !_legacyEndCells.Contains(CitySimulation.CellIndex(x, z)) :
+                !_arcs.TryGetValue(owner, out var arc) || arc != tile.Join.A && arc != tile.Join.B)
                 return false;
             var back = Step(incoming);
             var ahead = Step(outgoing);
@@ -411,7 +412,8 @@ namespace XCity
             return true;
 
             bool SameJoin(int nx, int nz) => TryEndTile(nx, nz, out var other) && other.Join == tile.Join &&
-                _city.GetCell(nx, nz).Type == CellType.Road && _city.SegmentAt(nx, nz) != 0;
+                _city.GetCell(nx, nz).Type == CellType.Road &&
+                (_city.SegmentAt(nx, nz) != 0 || _legacyEndCells.Contains(CitySimulation.CellIndex(nx, nz)));
         }
 
         private static bool Joinable(RoadSegment segment) => !segment.diagonalBridge &&
@@ -442,16 +444,29 @@ namespace XCity
         {
             tile = null;
             if (_roadEnds.Count == 0 || !CitySimulation.IsInBounds(x,z)) return false;
-            if (_endTopology != _city.Roads.TopologyVersion) RebuildEndTiles();
+            if (_endTopology != _city.Roads.TopologyVersion || _endRules != RulesStamp) RebuildEndTiles();
             return _endTiles.TryGetValue(CitySimulation.CellIndex(x,z), out tile);
         }
 
         private void RebuildEndTiles()
         {
             _endTiles.Clear();
+            _legacyEndCells.Clear();
             _endTopology = _city.Roads.TopologyVersion;
+            _endRules = RulesStamp;
             foreach (var pair in _roadEnds)
             {
+                if (pair.Value.Count == 1)
+                {
+                    var e = pair.Value[0];
+                    if (TryLegacyJoin(pair.Key, _arcs[e.Id], e.Start, _wideAvenues.ContainsKey(e.Id), e.Id,
+                        out var legacy, out var cells))
+                    {
+                        foreach (var entry in legacy.MakeTiles()) _endTiles.Add(entry.Key, entry.Value);
+                        _legacyEndCells.UnionWith(cells);
+                    }
+                    continue;
+                }
                 if (pair.Value.Count != 2) continue;
                 var a = pair.Value[0];
                 var b = pair.Value[1];
@@ -463,7 +478,7 @@ namespace XCity
             }
         }
 
-        private bool ClearJoin(Dictionary<int,RoadEndJoin.Tile> tiles, int a, int b)
+        private bool ClearJoin(Dictionary<int,RoadEndJoin.Tile> tiles, int a, int b, HashSet<int> legacy = null)
         {
             foreach (int key in tiles.Keys)
             {
@@ -472,20 +487,23 @@ namespace XCity
                 int owner = _city.SegmentAt(x,z);
                 if (_endTiles.ContainsKey(key) || !WorldTerrain.IsLand(x,z) || cell.IsBridge ||
                     cell.OverpassAxis != RoadConnections.None || cell.AvenueOverpassStep != 0 ||
-                    cell.Type != CellType.Empty && (cell.Type != CellType.Road || owner == 0 || owner != a && owner != b))
+                    cell.Type != CellType.Empty && (cell.Type != CellType.Road || !Member(owner, key)))
                     return false;
                 if (cell.Type != CellType.Road) continue;
+                if (legacy != null && !KeepsGridRules(x, z)) return false;
                 // A grid arm entering from outside the patch turns an end join into a junction.
                 var links = _city.Roads.SurfaceConnections(x,z);
                 for (int d = 0; d < 4; d++)
                 {
                     if (((int)links & (1 << d)) == 0) continue;
                     var step = Step(d);
-                    int neighbor = _city.SegmentAt(x + (int)step.X, z + (int)step.Z);
-                    if (neighbor == 0 || neighbor != a && neighbor != b) return false;
+                    int nx = x + (int)step.X, nz = z + (int)step.Z;
+                    if (!Member(_city.SegmentAt(nx, nz), CitySimulation.CellIndex(nx, nz))) return false;
                 }
             }
             return true;
+
+            bool Member(int owner, int key) => owner == 0 ? legacy != null && legacy.Contains(key) : owner == a || owner == b;
         }
 
         internal bool QuoteEndJoins(RoadSegment segment, out RoadEndJoin first, out RoadEndJoin last,
@@ -494,12 +512,11 @@ namespace XCity
             first = last = null;
             missing = 0f;
             issuePoint = default;
-            if (!Joinable(segment) || _roadEnds.Count == 0) return true;
+            if (!Joinable(segment)) return true;
             var physical = HighwayGeometry.AvenueCenterline(segment);
             var pa = new RoadPoint(physical.ax, physical.az);
             var pb = new RoadPoint(physical.bx, physical.bz);
-            if (!_roadEnds.ContainsKey(pa) && !_roadEnds.ContainsKey(pb)) return true;
-            if (_endTopology != _city.Roads.TopologyVersion) RebuildEndTiles();
+            if (_endTopology != _city.Roads.TopologyVersion || _endRules != RulesStamp) RebuildEndTiles();
             var arc = new RoadArc(physical);
             issuePoint = pa;
             if (!Check(pa, true, out first, out missing)) return false;
@@ -516,7 +533,13 @@ namespace XCity
             {
                 join = null;
                 shortage = 0f;
-                if (!_roadEnds.TryGetValue(p, out var ends) || ends.Count != 1) return true;
+                if (!_roadEnds.TryGetValue(p, out var ends) || ends.Count == 0)
+                {
+                    // An old straight road never blocks the build: it either joins cleanly or stays grid.
+                    if (TryLegacyJoin(p, arc, start, segment.wideAvenue, -1, out var legacy, out _)) join = legacy;
+                    return true;
+                }
+                if (ends.Count != 1) return true;
                 var target = ends[0];
                 var other = _arcs[target.Id];
                 // Drawing back along an existing arm uses the regular overlap/upgrade quote.
@@ -528,6 +551,134 @@ namespace XCity
                         segment.wideAvenue, out join, out shortage)) return false;
                 return ClearJoin(join.MakeTiles(),target.Id,-1);
             }
+        }
+
+        // ---- Straight roads and two-half avenues from old saves ----
+        // They are grid cells with no segment. A dead end of one that an authored end meets head on
+        // gets a straight virtual arm, so both share the same tapered surface as two authored ends.
+        private readonly HashSet<int> _legacyEndCells = new HashSet<int>();
+        private int _endRules = int.MinValue;
+        private const int LegacyReach = 8;
+
+        private int RulesStamp => unchecked(_city.Roads.Version * 397 ^ _city.BusStopVersion);
+
+        private bool TryLegacyJoin(RoadPoint point, RoadArc authored, bool start, bool authoredWide, int authoredId,
+            out RoadEndJoin join, out HashSet<int> cells)
+        {
+            join = null;
+            RoadEndJoin.EndSample(authored, start, 0f, out var away);
+            if (!TryLegacyArm(point, away, out var arm, out bool wide, out cells) ||
+                !RoadEndJoin.TryCreate(arm, true, wide, authored, start, authoredWide, out join, out _)) return false;
+            if (ClearJoin(join.MakeTiles(), authoredId, -1, cells)) return true;
+            join = null;
+            return false;
+        }
+
+        internal bool TryLegacyArm(RoadPoint point, RoadPoint away, out RoadArc arm, out bool wide, out HashSet<int> cells)
+        {
+            arm = null;
+            wide = false;
+            cells = null;
+            int cx = (int)Math.Floor(point.X), cz = (int)Math.Floor(point.Z);
+            if (!CitySimulation.IsInBounds(cx, cz)) return false;
+            int found = -1;
+            for (int d = 0; d < 4; d++)
+            {
+                var step = Step(d);
+                // Straight on along the authored road is its own arm (or an overlap), not an old road.
+                if (RoadPoint.Dot(step, away) > .99999f) continue;
+                if (!LegacyColumn(cx + (int)step.X, cz + (int)step.Z, d, point, out bool w, out _)) continue;
+                if (found >= 0) return false; // old road on both sides: a junction, not an end
+                found = d;
+                wide = w;
+            }
+            if (found < 0) return false;
+            var dir = Step(found);
+            int axis = (1 << found) | (1 << (found ^ 1));
+            // The end cell itself must lead into the old road (and must not already branch sideways).
+            var endCell = _city.GetCell(cx, cz);
+            if (endCell.Type == CellType.Road &&
+                ((int)_city.Roads.SurfaceConnections(cx, cz) & (1 << found)) == 0) return false;
+            cells = new HashSet<int>();
+            if (endCell.Type == CellType.Road && _city.SegmentAt(cx, cz) == 0)
+            {
+                if (((int)_city.Roads.SurfaceConnections(cx, cz) & ~axis & ~TwinBits(cx, cz)) != 0) return false;
+                cells.Add(CitySimulation.CellIndex(cx, cz));
+            }
+            int columns = 0;
+            for (int i = 1; i <= LegacyReach; i++)
+            {
+                int x = cx + (int)dir.X * i, z = cz + (int)dir.Z * i;
+                if (!LegacyColumn(x, z, found, point, out bool w, out var twin) || w != wide) break;
+                int links = (int)_city.Roads.SurfaceConnections(x, z) & ~TwinBits(x, z);
+                if ((links & ~axis) != 0) break; // a side branch: stop short of that junction
+                if (twin.HasValue)
+                {
+                    var (tx, tz) = twin.Value;
+                    if (((int)_city.Roads.SurfaceConnections(tx, tz) & ~TwinBits(tx, tz) & ~axis) != 0) break;
+                    cells.Add(CitySimulation.CellIndex(tx, tz));
+                    if (i == 1) AddEndTwin(cells, tx - (int)dir.X, tz - (int)dir.Z);
+                }
+                cells.Add(CitySimulation.CellIndex(x, z));
+                columns = i;
+                if ((links & (1 << found)) == 0) break; // far dead end of the old road
+            }
+            if (columns == 0) return false;
+            arm = new RoadArc(RoadSegment.FromBend(point, point + dir * columns, RoadType.Street, 0f));
+            return true;
+
+            void AddEndTwin(HashSet<int> into, int x, int z)
+            {
+                if (CitySimulation.IsInBounds(x, z) && _city.GetCell(x, z).Type == CellType.Road &&
+                    _city.SegmentAt(x, z) == 0) into.Add(CitySimulation.CellIndex(x, z));
+            }
+        }
+
+        private int TwinBits(int x, int z) => (int)_city.AvenueTwin(x, z);
+
+        // One cross-section of an old road: a plain street cell, or one half of a two-cell avenue
+        // whose seam runs along the road. Its centreline must pass through the authored end.
+        private bool LegacyColumn(int x, int z, int dir, RoadPoint through, out bool wide, out (int X, int Z)? twin)
+        {
+            wide = false;
+            twin = null;
+            if (!CitySimulation.IsInBounds(x, z) || _city.SegmentAt(x, z) != 0) return false;
+            var cell = _city.GetCell(x, z);
+            if (cell.Type != CellType.Road || cell.IsBridge || cell.OverpassAxis != RoadConnections.None ||
+                cell.AvenueOverpassStep != 0 || _city.Roads.IsSidewalk(x, z)) return false;
+            var step = Step(dir);
+            var center = new RoadPoint(x + .5f, z + .5f);
+            var side = _city.AvenueTwin(x, z);
+            if (side != RoadConnections.None)
+            {
+                if (cell.RoadType != RoadType.Avenue) return false;
+                var (ox, oz) = RoadGraph.Offset(side);
+                if ((ox != 0) == (step.X != 0)) return false; // twin lies along the road: not a seam
+                int tx = x + ox, tz = z + oz;
+                if (!CitySimulation.IsInBounds(tx, tz) || _city.SegmentAt(tx, tz) != 0 ||
+                    _city.GetCell(tx, tz).Type != CellType.Road) return false;
+                wide = true;
+                twin = (tx, tz);
+                center = center + new RoadPoint(ox, oz) * .5f;
+            }
+            else if (cell.RoadType != RoadType.Street) return false;
+            return Math.Abs(RoadPoint.Dot(through - center, step.Right)) < .001f;
+        }
+
+        // Rules the grid road carries stay on the grid: such a patch keeps its old look and lanes.
+        private bool KeepsGridRules(int x, int z)
+        {
+            var cell = _city.GetCell(x, z);
+            if (cell.RoadType == RoadType.OneWay || cell.OneWayExit != RoadConnections.None ||
+                _city.Roads.GetEdit(x, z) != 0 || _city.HasCrosswalk(x, z) ||
+                _city.BusBaySide(x, z, true) != RoadConnections.None) return false;
+            for (int d = 0; d < 4; d++)
+            {
+                var step = Step(d);
+                int nx = x + (int)step.X, nz = z + (int)step.Z;
+                if (CitySimulation.IsInBounds(nx, nz) && _city.IsBusStop(CitySimulation.CellIndex(nx, nz))) return false;
+            }
+            return true;
         }
     }
 }

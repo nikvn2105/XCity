@@ -48,16 +48,18 @@ namespace XCity
 
         internal static bool TryCreate(CitySimulation city, Vector2Int cell, int incoming, int outgoing,
             float side, float enterSide, float exitSide, float cellSize, IReadOnlyList<int> route,
-            int routeIndex, ref RoutedStreetLane cached, out CurvedRoadMotion motion)
+            int routeIndex, ref RoutedStreetLane cached, out CurvedRoadMotion motion,
+            RoadPoint? gridEnter = null, RoadPoint? gridExit = null)
         {
-            if (!TryCreateOrdinary(city, cell, incoming, outgoing, side, enterSide, exitSide, cellSize, route,
-                routeIndex, ref cached, out motion, out bool found) && !found) return false;
+            TryCreateOrdinary(city, cell, incoming, outgoing, side, enterSide, exitSide, cellSize, route,
+                routeIndex, ref cached, out motion, out _);
             // A road-end tile carries the shared tapered surface; the car follows it and meets the
             // ordinary lane exactly where the tile hands over to a neighbour outside the join.
-            if (city.SegmentAt(cell.x, cell.y) != 0 &&
-                city.RoadCurves.TryEndPass(cell.x, cell.y, incoming, outgoing, side > RoadEndPass.StreetLane + .05f, out var end))
+            if (city.RoadCurves.TryEndPass(cell.x, cell.y, incoming, outgoing, side > RoadEndPass.StreetLane + .05f, out var end))
             {
                 if (motion.HasPath) end = end.WithEnds(motion.TilePoint(0f), motion.TilePoint(1f));
+                // An old grid road hands over to the plain grid lane where the patch ends.
+                else if (gridEnter.HasValue && gridExit.HasValue) end = end.WithEnds(gridEnter.Value, gridExit.Value);
                 motion = ForEndPass(end, cellSize);
                 return true;
             }
