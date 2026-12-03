@@ -376,7 +376,7 @@
   - [ ] Tải trọng lưu trực tiếp trên `RoadEdge.TrafficLoad` (dùng cho overlay kẹt xe và tốc độ xe thực tế).
 - [ ] **Phủ dịch vụ, Rác, Giá đất, Ô nhiễm & Quận:**
   - [ ] Phủ dịch vụ (`Education`, `Health`, `Police`, `Fire`, `Park`) và `Garbage` tính theo khoảng cách thực trên `RoadNetworkV2` / `SpatialHash2D` tới từng `BuildingEntity`.
-  - [ ] **Quận (`Districts`):** Chuyển từ `_districtGrid[262144]` sang **đa giác tự do (`DistrictPolygon`)** với kiểm tra `PointInPolygon` (cache `DistrictId` trên `BuildingEntity`, chỉ cập nhật khi sửa ranh giới quận).
+  - [x] **Quận (`Districts`):** Chuyển từ `_districtGrid[262144]` sang **đa giác tự do (`DistrictPolygon`)** với kiểm tra `PointInPolygon` (cache `DistrictId` trên `BuildingEntity`, chỉ cập nhật khi sửa ranh giới quận).
   - [ ] **Trường vô hướng (Scalar Fields):** Giá đất, ô nhiễm không khí, tiếng ồn, ô nhiễm sông lưu trên lưới trường thưa `128×128` hoặc `256×256` với nội suy song tuyến tại vị trí `BuildingEntity.Position`.
 - [ ] **Kinh tế, Ngân sách, Dân số & Học vấn:** Giữ nguyên công thức `Budget`, `Population`, `AgeEducation`, `Policies`, `Statistics` — chỉ đổi khóa duyệt từ `_occupied` (`CellIndex`) sang `EntityPool<BuildingEntity>` (sắp theo `EntityId` để bảo toàn tính tất định của PRNG `_randomState`).
 
