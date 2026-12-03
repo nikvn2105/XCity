@@ -19,10 +19,18 @@ namespace XCity.Tests
             internal readonly LaneGraph Graph = new LaneGraph();
             internal readonly BuildingManagerV2 Buildings;
             internal readonly VehicleSimulationV2 Vehicles;
-            internal readonly EntityId Street;
             internal City()
             {
-                Street = Road(Roads, Roads.AddNode(P(20, 90)), P(20, 90), P(460, 90));
+                var position = P(20, 90);
+                var node = Roads.AddNode(position);
+                foreach (int x in new[] { 95, 205, 300, 460 })
+                {
+                    var nextPosition = P(x, 90);
+                    var next = Roads.AddNode(nextPosition);
+                    Roads.AddEdge(node, next, CubicBezier3D.Line(position, nextPosition), RoadKind.Street);
+                    node = next;
+                    position = nextPosition;
+                }
                 Buildings = new BuildingManagerV2(Roads, Map, 2000000);
                 Graph.Build(Roads, Map);
                 Vehicles = new VehicleSimulationV2(Roads, Graph, new TrafficSignalSystemV2(Roads, Graph));
@@ -139,10 +147,17 @@ namespace XCity.Tests
             var logistics = new FarmLogisticsV2(city.Buildings, city.Graph, city.Vehicles);
             var shipment = logistics.Ship(farm.Id, warehouse.Id, mill.Id, market.Id, 32);
             Assert.NotNull(shipment);
+            var destinations = new[] { warehouse.Access, mill.Access, market.Access };
             int legs = 0;
             for (int i = 0; i < 3000 && !shipment.Delivered; i++)
             {
                 city.TickVehicles();
+                if (city.Vehicles.TryGetVehicle(shipment.Truck, out var truck) && !truck.Active)
+                {
+                    var lane = city.Graph.EdgeLanes[truck.CurrentLane.Index];
+                    Assert.Equal(destinations[legs].EdgeId, lane.EdgeId);
+                    Assert.InRange(Math.Abs(lane.Geometry.DistanceAtReference(destinations[legs].Distance) - truck.Distance), 0, .001f);
+                }
                 logistics.Step();
                 Assert.InRange(shipment.CompletedLegs - legs, 0, 1);
                 legs = shipment.CompletedLegs;
@@ -194,8 +209,8 @@ namespace XCity.Tests
         {
             var city = new City();
             city.Place(model, 45);
-            var station = city.Place(model, 150);
-            var incident = city.Place(BuildingModel.Factory, 218);
+            var station = city.Place(model, 148);
+            var incident = city.Place(BuildingModel.Factory, 229);
             var dispatch = new EmergencyDispatchV2(city.Buildings, city.Graph, city.Vehicles);
             var call = dispatch.Dispatch(service, incident.Id);
             Assert.NotNull(call);

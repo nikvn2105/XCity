@@ -21,8 +21,8 @@ namespace XCity
             if (_templates != null) return;
             _templates = new VesselTemplate[12];
             for (int kind = 0; kind < _templates.Length / 2; kind++)
-                for (int variant = 0; variant < 2; variant++)
-                    _templates[kind * 2 + variant] = BuildMarineVessel((VesselKind)kind, variant);
+            for (int variant = 0; variant < 2; variant++)
+                _templates[kind * 2 + variant] = BuildMarineVessel((VesselKind)kind, variant);
         }
 
         private static VesselTemplate BuildMarineVessel(VesselKind kind, int variant)
@@ -339,17 +339,17 @@ namespace XCity
             void AddDeckContainers(float z, float baseY, float bayWidth, int columns, int row, int minStack, int variants)
             {
                 for (int block = -1; block <= 1; block += 2)
-                    for (int col = 0; col < columns; col++)
+                for (int col = 0; col < columns; col++)
+                {
+                    float x = bayWidth * ((col + .5f) / columns - .5f);
+                    int stack = minStack + (col + row + variant) % variants;
+                    for (int level = 0; level < stack; level++)
                     {
-                        float x = bayWidth * ((col + .5f) / columns - .5f);
-                        int stack = minStack + (col + row + variant) % variants;
-                        for (int level = 0; level < stack; level++)
-                        {
-                            float y = baseY + IntermodalContainerMesh.HalfHeight + level * IntermodalContainerMesh.Height;
-                            var color = BuildingMeshFactory.PortContainerColors[(row * 3 + col + level + variant + block + 1) % 4];
-                            IntermodalContainerMesh.Add(mesh, new Vector3(x, y, z + block * .46f), color, detailed: false);
-                        }
+                        float y = baseY + IntermodalContainerMesh.HalfHeight + level * IntermodalContainerMesh.Height;
+                        var color = BuildingMeshFactory.PortContainerColors[(row * 3 + col + level + variant + block + 1) % 4];
+                        IntermodalContainerMesh.Add(mesh, new Vector3(x, y, z + block * .46f), color, detailed: false);
                     }
+                }
             }
         }
 
