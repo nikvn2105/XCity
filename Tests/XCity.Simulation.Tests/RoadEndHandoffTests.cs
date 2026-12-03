@@ -157,7 +157,7 @@ namespace XCity.Tests
             var knot = new RoadPoint(x + 12.5f, z + 8.4f);
             Assert.True(city.TryBuildSliderRoad(HighwayGeometry.AvenueCenterline(
                 RoadSegment.FromBend(knot - new RoadPoint(9, 0), knot, RoadType.Avenue, 0f), true)));
-            HashSet<int> previous = null;
+            RoadPoint[] previous = null;
             foreach (float degrees in new[] { 30f, -55f, 0f })
             {
                 float r = degrees * MathF.PI / 180f;
@@ -169,8 +169,15 @@ namespace XCity.Tests
                 var expected = new HashSet<int>(preview.MakeTiles().Keys);
                 var built = EndTiles(city, x, z);
                 Assert.True(expected.SetEquals(built), $"Built end tiles differ from the preview at {degrees} degrees");
-                if (previous != null) Assert.False(previous.SetEquals(built), "The surface did not change with the road");
-                previous = built;
+                // The taper tiles can coincide between angles; the stored surface itself must follow the new road.
+                var shape = Shape(preview);
+                foreach (int key in built)
+                {
+                    Assert.True(city.RoadCurves.TryEndTile(key / CitySimulation.GridSize, key % CitySimulation.GridSize, out var tile));
+                    Assert.True(Distance(Shape(tile.Join), shape) < 1e-3f, $"A stored end tile keeps another surface at {degrees} degrees");
+                }
+                if (previous != null) Assert.True(Distance(previous, shape) > .05f, "The surface did not change with the road");
+                previous = shape;
                 Assert.True(city.TryUndoBuild());
                 Assert.Empty(EndTiles(city, x, z));
             }
@@ -206,6 +213,18 @@ namespace XCity.Tests
                 if (!RoadEndJoin.TryCreate(a, true, wideA, b, true, false, out var join, out _)) continue;
                 Assert.False(join.CurbsCross(), $"Accepted a join whose curbs cross at {degrees} degrees");
             }
+        }
+
+        private static RoadPoint[] Shape(RoadEndJoin join) => new[]
+        {
+            join.Section(0f).Forward, join.Section(.5f).Center, join.Section(.5f).Forward, join.Section(1f).Forward,
+        };
+
+        private static float Distance(RoadPoint[] a, RoadPoint[] b)
+        {
+            float worst = 0f;
+            for (int i = 0; i < a.Length; i++) worst = MathF.Max(worst, (a[i] - b[i]).Length);
+            return worst;
         }
 
         private static HashSet<int> EndTiles(CitySimulation city, int x, int z)
