@@ -55,7 +55,15 @@ namespace XCity
                 routeIndex, ref cached, out motion, out _);
             // A road-end tile carries the shared tapered surface; the car follows it and meets the
             // ordinary lane exactly where the tile hands over to a neighbour outside the join.
-            if (city.RoadCurves.TryEndPass(cell.x, cell.y, incoming, outgoing, side > RoadEndPass.StreetLane + .05f, out var end))
+            int before = -1, after = -1;
+            if (route != null && routeIndex >= 1 && routeIndex < route.Count && route[routeIndex - 1] == incoming &&
+                route[routeIndex] == outgoing)
+            {
+                if (routeIndex >= 2) before = route[routeIndex - 2];
+                if (routeIndex + 1 < route.Count) after = route[routeIndex + 1];
+            }
+            if (city.RoadCurves.TryEndPass(cell.x, cell.y, incoming, outgoing, side > RoadEndPass.StreetLane + .05f,
+                before, after, out var end))
             {
                 if (motion.HasPath) end = end.WithEnds(motion.TilePoint(0f), motion.TilePoint(1f));
                 // An old grid road hands over to the plain grid lane where the patch ends.
