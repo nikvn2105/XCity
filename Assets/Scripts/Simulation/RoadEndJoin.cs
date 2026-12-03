@@ -11,6 +11,10 @@ namespace XCity
         internal readonly float TrimA, TrimB;
         private readonly RoadPoint _origin, _p1, _p2, _p3, _p4, _p5;
         internal readonly int Steps;
+        // Cumulative curve length at evenly spaced Bezier parameters. Stations inside the join are
+        // spread by length, so paint dashes and vehicles advance evenly through the bend.
+        private readonly float[] _arc;
+        internal float CurveLength => _arc[_arc.Length - 1];
 
         internal readonly struct CrossSection
         {
@@ -38,6 +42,30 @@ namespace XCity
             _p4 = _p5 - awayB * (speed / 5f);
             _p3 = _p4 * 2f - _p5 + Curvature(b, startB, trimB) * (speed * speed / 20f);
             Steps = Math.Max(16, (int)Math.Ceiling((trimA + trimB) * 12f));
+            _arc = new float[Steps * 4 + 1];
+            var last = Section(0f).Center;
+            for (int i = 1; i < _arc.Length; i++)
+            {
+                var next = Section(i / (float)(_arc.Length - 1)).Center;
+                _arc[i] = _arc[i - 1] + (next - last).Length;
+                last = next;
+            }
+        }
+
+        // Bezier parameter at a fraction of the curve length.
+        internal float ParameterAt(float fraction)
+        {
+            fraction = Math.Clamp(fraction, 0f, 1f);
+            float target = fraction * CurveLength;
+            int low = 0, high = _arc.Length - 1;
+            while (high - low > 1)
+            {
+                int mid = (low + high) >> 1;
+                if (_arc[mid] < target) low = mid; else high = mid;
+            }
+            float span = _arc[high] - _arc[low];
+            float local = span > 1e-7f ? (target - _arc[low]) / span : 0f;
+            return (low + local) / (_arc.Length - 1);
         }
 
         internal static RoadPoint EndSample(RoadArc arc, bool start, float fromEnd, out RoadPoint away)
@@ -110,15 +138,44 @@ namespace XCity
                 var center = EndSample(B, StartB, station, out var away);
                 return new CrossSection(center, away, WideB ? 1f : 0f);
             }
-            return Section((station + TrimA) / (TrimA + TrimB));
+            return Section(ParameterAt((station + TrimA) / (TrimA + TrimB)));
         }
 
+        // Station of the closest point on the joined centreline: the untouched part of each arm and
+        // the curve between them. Beyond the trims it equals the arm's own closest distance, which
+        // is how RoadCurveGeometry cuts cell spans, so tiles outside the join meet it exactly.
         internal float Project(RoadPoint point)
         {
-            float da = A.ClosestDistance(point), db = B.ClosestDistance(point);
-            return (A.Sample(da, out _) - point).LengthSquared < (B.Sample(db, out _) - point).LengthSquared
-                ? -(StartA ? da : A.Length - da) : StartB ? db : B.Length - db;
+            float best = float.MaxValue, station = 0f;
+            float da = A.ClosestDistance(point), sa = -(StartA ? da : A.Length - da);
+            if (sa <= -TrimA) Consider(sa, A.Sample(da, out _));
+            float db = B.ClosestDistance(point), sb = StartB ? db : B.Length - db;
+            if (sb >= TrimB) Consider(sb, B.Sample(db, out _));
+            float span = TrimA + TrimB;
+            int count = Steps * 2;
+            var prev = Sample(-TrimA).Center;
+            for (int i = 1; i <= count; i++)
+            {
+                float s0 = -TrimA + span * (i - 1) / count, s1 = -TrimA + span * i / count;
+                var next = Sample(s1).Center;
+                var d = next - prev;
+                float u = d.LengthSquared > 1e-12f ? Math.Clamp(RoadPoint.Dot(point - prev, d) / d.LengthSquared, 0f, 1f) : 0f;
+                Consider(s0 + (s1 - s0) * u, prev + d * u);
+                prev = next;
+            }
+            return station;
+
+            void Consider(float s, RoadPoint p)
+            {
+                float distance = (p - point).LengthSquared;
+                if (distance < best - 1e-9f) { best = distance; station = s; }
+            }
         }
+
+        // A lane drop exists only between a wide and a narrow arm. Its lanes meet at the narrow end.
+        internal bool DropsLane => WideA != WideB;
+        internal float NarrowStation => WideA ? TrimB : -TrimA;
+        internal bool TowardNarrow(bool forward) => WideA == forward;
 
         internal readonly struct Strip
         {
@@ -227,8 +284,136 @@ namespace XCity
         }
     }
 
+    // One vehicle pass across a road-end tile. Stations come from the tile edges, so neighbouring
+    // tiles of the same join share their endpoints exactly. An end that touches a tile outside the
+    // join takes the point where the ordinary motion meets that edge, so the car never jumps.
+    internal readonly struct RoadEndPass
+    {
+        internal const float StreetLane = .17f;
+        internal readonly RoadEndJoin Join;
+        internal readonly float From, To;
+        internal readonly bool Outer, NativeEnter, NativeExit;
+        private readonly RoadPoint _enterFix, _exitFix;
+
+        internal RoadEndPass(RoadEndJoin join, float from, float to, bool outer, bool nativeEnter, bool nativeExit)
+            : this(join, from, to, outer, nativeEnter, nativeExit, default, default) { }
+
+        private RoadEndPass(RoadEndJoin join, float from, float to, bool outer, bool nativeEnter, bool nativeExit,
+            RoadPoint enterFix, RoadPoint exitFix)
+        {
+            Join = join; From = from; To = to; Outer = outer;
+            NativeEnter = nativeEnter; NativeExit = nativeExit; _enterFix = enterFix; _exitFix = exitFix;
+        }
+
+        // Match the ordinary motion of the neighbouring tiles at the native ends.
+        internal RoadEndPass WithEnds(RoadPoint enter, RoadPoint exit) =>
+            new RoadEndPass(Join, From, To, Outer, NativeEnter, NativeExit,
+                NativeEnter ? enter - Raw(0f, out _) : default, NativeExit ? exit - Raw(1f, out _) : default);
+
+        internal bool Forward => To >= From;
+        internal bool Merging => Join.DropsLane && Join.TowardNarrow(Forward);
+        internal bool Widening => Join.DropsLane && !Join.TowardNarrow(Forward);
+        internal float Station(float t) => From + (To - From) * Math.Clamp(t, 0f, 1f);
+
+        // Distance still to travel to the narrow end; negative once the vehicle has passed it.
+        internal float Remaining(float t) => (Join.NarrowStation - Station(t)) * (Forward ? 1f : -1f);
+
+        // The outer lane has room beside the inner lane only while the cross section is still wide.
+        internal bool Committed(float t) => Join.Sample(Station(t)).Wide < RoadEndMergeRules.CommitWidth;
+
+        // Both avenue lanes close onto the single street lane as the surface narrows.
+        internal float Lateral(float t)
+        {
+            var section = Join.Sample(Station(t));
+            return StreetLane + (section.Lane(Outer) - StreetLane) * section.Wide;
+        }
+
+        internal float Length
+        {
+            get
+            {
+                float length = 0f;
+                var last = Sample(0f, out _);
+                for (int i = 1; i <= 8; i++)
+                {
+                    var next = Sample(i / 8f, out _);
+                    length += (next - last).Length;
+                    last = next;
+                }
+                return Math.Max(.05f, length);
+            }
+        }
+
+        internal RoadPoint Sample(float t, out RoadPoint forward)
+        {
+            t = Math.Clamp(t, 0f, 1f);
+            var point = Raw(t, out forward);
+            float s = t * t * (3f - 2f * t);
+            return point + _enterFix * (1f - s) + _exitFix * s;
+        }
+
+        private RoadPoint Raw(float t, out RoadPoint forward)
+        {
+            var section = Join.Sample(Station(t));
+            float sign = Forward ? 1f : -1f;
+            forward = section.Forward * sign;
+            return section.At(sign * Lateral(t));
+        }
+    }
+
+    // Priority at a lane drop. The order is total, so of any two vehicles exactly one gives way.
+    internal static class RoadEndMergeRules
+    {
+        internal const float CommitWidth = .5f;
+        internal const float TieTolerance = .02f;
+
+        // Distances are in tiles still to travel to the narrow end.
+        internal static bool Leads(float remaining, bool outer, bool committed, int id,
+            float otherRemaining, bool otherOuter, bool otherCommitted, int otherId)
+        {
+            // A vehicle already squeezing into the single lane cannot stop beside the other one.
+            if (committed != otherCommitted) return committed;
+            if (Math.Abs(remaining - otherRemaining) > TieTolerance) return remaining < otherRemaining;
+            if (outer != otherOuter) return !outer;
+            return id < otherId;
+        }
+
+        internal static bool Yields(float remaining, bool outer, bool committed, int id,
+            float otherRemaining, bool otherOuter, bool otherCommitted, int otherId, float clearance)
+        {
+            if (otherRemaining < -clearance || Math.Abs(remaining - otherRemaining) >= clearance) return false;
+            return !Leads(remaining, outer, committed, id, otherRemaining, otherOuter, otherCommitted, otherId);
+        }
+    }
+
     internal sealed partial class RoadCurveGeometry
     {
+        // Vehicles crossing a road-end tile follow the shared join surface instead of the trimmed arcs.
+        internal bool TryEndPass(int x, int z, int incoming, int outgoing, bool outer, out RoadEndPass pass)
+        {
+            pass = default;
+            if (outgoing == (incoming ^ 1) || !TryEndTile(x, z, out var tile) ||
+                _city.GetCell(x, z).Type != CellType.Road) return false;
+            int owner = _city.SegmentAt(x, z);
+            if (owner == 0 || !_arcs.TryGetValue(owner, out var arc) || arc != tile.Join.A && arc != tile.Join.B)
+                return false;
+            var back = Step(incoming);
+            var ahead = Step(outgoing);
+            bool nativeEnter = !SameJoin(x - (int)back.X, z - (int)back.Z);
+            bool nativeExit = !SameJoin(x + (int)ahead.X, z + (int)ahead.Z);
+            float from = tile.Edges[incoming ^ 1], to = tile.Edges[outgoing];
+            // Only moves along the centreline: a grid step across the road has no lane to follow.
+            float sign = to >= from ? 1f : -1f;
+            if (Math.Abs(to - from) < .05f ||
+                RoadPoint.Dot(back, tile.Join.Sample(from).Forward) * sign <= 0f ||
+                RoadPoint.Dot(ahead, tile.Join.Sample(to).Forward) * sign <= 0f) return false;
+            pass = new RoadEndPass(tile.Join, from, to, outer, nativeEnter, nativeExit);
+            return true;
+
+            bool SameJoin(int nx, int nz) => TryEndTile(nx, nz, out var other) && other.Join == tile.Join &&
+                _city.GetCell(nx, nz).Type == CellType.Road && _city.SegmentAt(nx, nz) != 0;
+        }
+
         private static bool Joinable(RoadSegment segment) => !segment.diagonalBridge &&
             (segment.type == RoadType.Street || segment.wideAvenue);
 

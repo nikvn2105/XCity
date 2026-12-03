@@ -475,6 +475,11 @@ namespace XCity
                     if (exitCell && v.BusPassRoad >= 0 && v.BusPassRoad == CitySimulation.CellIndex(nextCell.x, nextCell.y) &&
                         other.BusPath != null && other.InDir == v.OutDir && other.EntryOuter && other.ExitOuter &&
                         IsStableAvenueLane(other, median) && HasRoomToPassBus(v, other)) continue;
+                    if (followsCurve && motion.OnEndJoin && YieldsAtLaneDrop(v, motion, other))
+                    {
+                        LimitSpeed(0f, other);
+                        continue;
+                    }
                     if (straightAvenue && other.OutDir == v.OutDir && other.ExitOuter != v.ExitOuter &&
                         (sameCell || _city.Roads.GetAvenueMedian(other.Cell.x, other.Cell.y) == median) &&
                         IsStableAvenueLane(other, median)) continue;
@@ -1602,6 +1607,18 @@ namespace XCity
                     IsAvenue(cell) ? AvenueLane(vehicle) : IsPedestrian(cell) ? 0.125f : 0.17f, LaneOffset(vehicle, cell - Dir2D[vehicle.InDir]),
                     LaneOffset(vehicle, cell + Dir2D[vehicle.OutDir]), _cellSize,
                     vehicle.Route, vehicle.RouteStep, ref vehicle.JunctionLane, out motion);
+        }
+
+        // Where four lanes close to two, the two avenue lanes funnel into one; one car gives way.
+        private bool YieldsAtLaneDrop(Vehicle vehicle, CurvedRoadMotion motion, Vehicle other)
+        {
+            var pass = motion.EndPass;
+            if (!pass.Merging || !TryCurvedMotion(other, out var otherMotion) || !otherMotion.OnEndJoin) return false;
+            var otherPass = otherMotion.EndPass;
+            if (otherPass.Join != pass.Join || !otherPass.Merging || otherPass.Outer == pass.Outer) return false;
+            float clearance = Mathf.Clamp((vehicle.Template.Length + other.Template.Length) * 0.5f / _cellSize + 0.14f, 0.42f, 0.96f);
+            return RoadEndMergeRules.Yields(pass.Remaining(vehicle.T), pass.Outer, pass.Committed(vehicle.T), vehicle.Id,
+                otherPass.Remaining(other.T), otherPass.Outer, otherPass.Committed(other.T), other.Id, clearance);
         }
 
         private float VehiclePathLength(Vehicle vehicle)

@@ -8,18 +8,33 @@ namespace XCity
     {
         private readonly RoadCurveCell _span;
         private readonly StreetPass _pass;
+        private readonly RoadEndPass _end;
         private readonly bool _reverse, _joinStart, _joinEnd;
         private readonly float _offset, _startOffset, _endOffset, _cellSize;
 
         private CurvedRoadMotion(RoadCurveCell span, bool reverse, bool joinStart, bool joinEnd, float offset, float enterOffset, float exitOffset, float cellSize)
         {
             _pass = default;
+            _end = default;
             _span = span; _reverse = reverse; _joinStart = joinStart; _joinEnd = joinEnd;
             _offset = reverse ? -offset : offset;
             _startOffset = reverse ? -exitOffset : enterOffset;
             _endOffset = reverse ? -enterOffset : exitOffset;
             _cellSize = cellSize;
         }
+
+        private CurvedRoadMotion(RoadEndPass end, float cellSize) : this()
+        {
+            _end = end;
+            _cellSize = cellSize;
+        }
+
+        internal bool OnEndJoin => _end.Join != null;
+        internal RoadEndPass EndPass => _end;
+
+        // A vehicle crossing a tile of a shared road-end surface.
+        internal static CurvedRoadMotion ForEndPass(RoadEndPass pass, float cellSize) =>
+            new CurvedRoadMotion(pass, cellSize);
 
         private CurvedRoadMotion(StreetPass pass, float offset, float cellSize) : this()
         {
@@ -28,15 +43,38 @@ namespace XCity
             _cellSize = cellSize;
         }
 
-        internal float Length => (_pass.First != null ? _pass.Length : _span.End - _span.Start) * _cellSize;
+        internal float Length => (_end.Join != null ? _end.Length :
+            _pass.First != null ? _pass.Length : _span.End - _span.Start) * _cellSize;
 
         internal static bool TryCreate(CitySimulation city, Vector2Int cell, int incoming, int outgoing,
             float side, float enterSide, float exitSide, float cellSize, IReadOnlyList<int> route,
             int routeIndex, ref RoutedStreetLane cached, out CurvedRoadMotion motion)
         {
+            if (!TryCreateOrdinary(city, cell, incoming, outgoing, side, enterSide, exitSide, cellSize, route,
+                routeIndex, ref cached, out motion, out bool found) && !found) return false;
+            // A road-end tile carries the shared tapered surface; the car follows it and meets the
+            // ordinary lane exactly where the tile hands over to a neighbour outside the join.
+            if (city.SegmentAt(cell.x, cell.y) != 0 &&
+                city.RoadCurves.TryEndPass(cell.x, cell.y, incoming, outgoing, side > RoadEndPass.StreetLane + .05f, out var end))
+            {
+                if (motion.HasPath) end = end.WithEnds(motion.TilePoint(0f), motion.TilePoint(1f));
+                motion = ForEndPass(end, cellSize);
+                return true;
+            }
+            return motion.HasPath;
+        }
+
+        private bool HasPath => _end.Join != null || _pass.First != null || _cellSize > 0f;
+
+        private static bool TryCreateOrdinary(CitySimulation city, Vector2Int cell, int incoming, int outgoing,
+            float side, float enterSide, float exitSide, float cellSize, IReadOnlyList<int> route,
+            int routeIndex, ref RoutedStreetLane cached, out CurvedRoadMotion motion, out bool found)
+        {
             motion = default;
+            found = false;
             var geometry = city.RoadCurves;
             if (city.SegmentAt(cell.x, cell.y) == 0 || !geometry.TryGet(cell.x, cell.y, out var span)) return false;
+            found = true;
             bool streetSurface = geometry.HasStreetSurface(cell.x, cell.y);
             if (streetSurface &&
                 (geometry.TryThroughLane(cell.x, cell.y, incoming, outgoing, route, routeIndex, ref cached, out var pass) ||
@@ -69,10 +107,13 @@ namespace XCity
                 Point(Mathf.Max(0f, progress - 0.02f), lift);
         }
 
+        internal RoadPoint TilePoint(float t) => _end.Join != null ? _end.Sample(t, out _) :
+            _pass.First != null ? _pass.Sample(t, _offset) :
+            _span.Sample(_reverse ? 1f - t : t, _offset, _joinStart, _joinEnd, _startOffset, _endOffset);
+
         private Vector3 Point(float t, float lift)
         {
-            RoadPoint point = _pass.First != null ? _pass.Sample(t, _offset) :
-                _span.Sample(_reverse ? 1f - t : t, _offset, _joinStart, _joinEnd, _startOffset, _endOffset);
+            RoadPoint point = TilePoint(t);
             float x = point.X * _cellSize, z = point.Z * _cellSize;
             return new Vector3(x, WorldTerrain.SurfaceY(x, z, _cellSize) + lift, z);
         }
