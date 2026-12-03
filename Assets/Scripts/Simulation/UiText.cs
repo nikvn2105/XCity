@@ -16,13 +16,13 @@ namespace XCity
         internal const string ZoneBrushDepth = "Độ sâu";
         internal const string PlannedZoneNeedsWater = "Thiếu nước để xây";
         internal const string PlannedZoneBuilding = "Đang xây dựng";
-        internal static string ZoneBrushDepthOption(int depth) => $"{depth} ô";
+        internal static string ZoneBrushDepthOption(int depth) => FormatMapDistance(depth);
         internal static readonly string[] ZoneLotDensities = { "Thấp", "Trung bình", "Cao" };
-        internal static string ZoneLotSize(int size) => $"{size}×{size}";
+        internal static string ZoneLotSize(int size) => MapDimensions(size, size);
         internal static string ZoneLotTitle(CityCell cell)
         {
             if (cell.Type == CellType.Residential && cell.LotWidth == 1 && cell.LotDepth == 2)
-                return "Nhà 1×2";
+                return $"Nhà {MapDimensions(1, 2)}";
             string kind = cell.Type switch
             {
                 CellType.Residential when CitySimulation.ZoneLotDensity(cell) == Density.Low => "Khu nhà ở",
@@ -33,7 +33,7 @@ namespace XCity
             if (BuildingStyleCatalog.IndustrialLotModelIndex(cell, cell.Style) >= 0)
                 kind = ZoneLotStyle(cell.Type, CitySimulation.ZoneLotDensity(cell), cell.LotWidth,
                     BuildingStyleCatalog.ZoneLotChoice(cell.Type, cell.LotWidth, cell.Style) - 1);
-            return $"{kind} {cell.LotWidth}×{cell.LotDepth}";
+            return $"{kind} {MapDimensions(cell.LotWidth, cell.LotDepth)}";
         }
         private static readonly string[] VillageLotStyles = { "Biệt thự có hồ", "Dãy nhà sân chung", "Nhà vườn mái bằng" };
         private static readonly string[] ApartmentLotStyles = { "Cụm hai tháp", "Chung cư sân trong", "Chung cư sân mái" };
@@ -116,7 +116,7 @@ namespace XCity
         internal static string SchoolSeatsAvailable(int seats) => $"Còn {seats:N0} chỗ";
         internal const string SchoolSeatsNoPower = "Trường thiếu điện, chưa nhận học sinh";
         internal static string SchoolUnplaced(int students) => $"Chưa phân chỗ cho {students:N0} học sinh trong vùng phục vụ";
-        internal static string SchoolDimensions(BuildingFootprint size) => $"Lô {size.Width}×{size.Depth} ô";
+        internal static string SchoolDimensions(BuildingFootprint size) => $"Lô {MapDimensions(size.Width, size.Depth)}";
         internal const string FreightToMarket = "Chở hàng tới chợ";
         internal const string FreightToShop = "Chở hàng tới cửa hàng";
         internal const string FreightToPort = "Chở container về cảng";
@@ -160,7 +160,7 @@ namespace XCity
         internal const string FerrySecondTerminal = "Chạm bến phà thứ hai";
         internal const string FerryFares = "Vé phà";
         internal const string FerryOperations = "Vận hành phà";
-        internal static string FerryLength(int length) => $"Luồng tuyến dài {length} ô";
+        internal static string FerryLength(int length) => $"Luồng tuyến dài {FormatMapDistance(length)}";
         internal static string FerryLine(int number, FerryRoute route) => route.Path == null
             ? $"Tuyến {number} · {FerryUnavailable}" : $"Tuyến {number} · {FerryPassengers(route.Riders)}";
         internal static string FerryTerminalReport(int routes, int riders) => $"{routes} tuyến · {riders} khách/lượt";
@@ -188,7 +188,7 @@ namespace XCity
             LotIssue.Unavailable => "Chưa thể xây công trình",
             LotIssue.Adjacent => "Chọn ô trống sát một cạnh của trường",
             LotIssue.Disconnected => "Ruộng phải liền cạnh với trại hoặc ruộng hiện có",
-            LotIssue.FarmLimit => $"Mỗi trại quản lý tối đa {CitySimulation.MaxFarmFields} ô ruộng",
+            LotIssue.FarmLimit => $"Mỗi trại quản lý tối đa {MapArea(CitySimulation.MaxFarmFields)} ruộng",
             LotIssue.NoFarmFields => "Chọn thêm ô đất trống",
             LotIssue.HarborBerth => "Cần vùng nước đủ rộng và sâu để cập bến",
             LotIssue.HarborChannel => "Luồng tàu bị chặn hoặc quá nông",
@@ -203,13 +203,13 @@ namespace XCity
             LotIssue.Slope => "Địa hình quá dốc",
             LotIssue.Road => "Thiếu mặt đường để vào lô",
             LotIssue.Leftover => "Ô dư, không đủ diện tích cho một lô nhà",
-            LotIssue.Locked => $"Chưa mở khóa nhà {issue.Width}×{issue.Depth}",
-            LotIssue.Density => $"Mật độ đã chọn không có nhà {issue.Width}×{issue.Depth}",
+            LotIssue.Locked => $"Chưa mở khóa nhà {MapDimensions(issue.Width, issue.Depth)}",
+            LotIssue.Density => $"Mật độ đã chọn không có nhà {MapDimensions(issue.Width, issue.Depth)}",
             _ => BuildingLotIssue(issue.Reason)
         };
 
         internal static string ResidentialPlacementCount(int count, ResidentialBrushIssue issue) =>
-            $"{count} ô — {ResidentialPlacementIssue(issue)}";
+            $"{MapArea(count)} — {ResidentialPlacementIssue(issue)}";
 
         internal const string WeatherAutomatic = "Thời tiết: Tự động";
         internal const string WeatherAlwaysSunny = "Thời tiết: Luôn nắng";
@@ -363,9 +363,9 @@ namespace XCity
         public const string DistrictUnassigned = "Không thuộc quận nào";
         public const string DistrictWater = "Ô nước";
         public static string DistrictFact(string name) => $"Quận: {name}";
-        public static string DistrictLandCells(int count) => $"{count:N0} ô đất";
+        public static string DistrictLandCells(int count) => MapArea(count);
         public static string DistrictDeleteConfirm(string name) => $"Xóa {name} và bỏ quận khỏi tất cả các ô?";
-        public static string DistrictBrushSize(int size) => $"{size} ô";
+        public static string DistrictBrushSize(int size) => FormatMapDistance(size);
         internal static readonly string[] DistrictNames =
         {
             "Quận Bình Hòa", "Quận Tân Lương", "Quận Vĩnh Sơn", "Quận Minh Phát",
@@ -391,7 +391,7 @@ namespace XCity
         internal const string SoftenTerrainHint = "Kéo cọ qua vách dốc để làm mượt sườn đồi";
         public const string TerraformHint = "Kéo chọn vùng, chỉnh ▲▼ rồi bấm Áp dụng";
         public const string TerrainApply = "Áp dụng";
-        internal static string TerrainTierLabel(int tier) => $"Tầng {tier}";
+        internal static string TerrainTierLabel(int tier) => $"Cao độ {FormatDistance(tier * WorldTerrain.TerraceStep)}";
         internal static string TerrainHeightChange(float lower, float upper)
         {
             const string format = "+0;-0;0";
@@ -403,7 +403,7 @@ namespace XCity
         {
             string message = issue switch
             {
-                TerrainIssue.Unchanged => "Địa hình đã ở tầng này",
+                TerrainIssue.Unchanged => "Địa hình đã ở cao độ này",
                 TerrainIssue.Transport => "Vướng đường, ray hoặc bến",
                 TerrainIssue.Building => "Vướng công trình",
                 TerrainIssue.Water => "Vướng nước hoặc bờ",
@@ -411,13 +411,13 @@ namespace XCity
                 TerrainIssue.Unavailable => "Không thể chỉnh địa hình ở đây",
                 _ => null
             };
-            return hasChanges && message != null ? $"{message} · Chỉ áp dụng ô hợp lệ" : message;
+            return hasChanges && message != null ? $"{message} · Chỉ áp dụng phần đất hợp lệ" : message;
         }
 
         public const string LevelTerrainHint = "Kéo chọn vùng, chỉnh ▲▼ rồi bấm Áp dụng";
-        public static string TerraformPrice(int price) => $"Chi phí: ${price:N0}/ô/tầng";
+        public static string TerraformPrice(int price) => $"Chi phí: ${price:N0}/{MapArea(1)} mỗi {FormatDistance(WorldTerrain.TerraceStep)} cao độ";
 
-        public const string SlopeRoadOnly = "Ô dốc gắt chỉ đặt được đường";
+        public const string SlopeRoadOnly = "Đất dốc gắt chỉ đặt được đường";
         public const string StrokeCost = "Chi phí: $";
         public const string StrokeOverBudget = "Thiếu ngân sách · Chi phí: $";
 
@@ -584,7 +584,8 @@ namespace XCity
         public static string QuestDone(string title) => $"Hoàn thành: {title}";
         public const string TutorialDone = "Xong hướng dẫn cơ bản! Chúc bạn xây thành phố vui vẻ.";
         public const string FirstRoadHint = "Trong Giao thông → Đường bộ, chọn Thẳng/Cong. Vẽ cong bằng ba chạm.";
-        public const string FirstTerrainHint = "Nâng, hạ, san: $50/ô/tầng.\nKhông sửa ô có nhà hoặc sát nước.";
+        public static string FirstTerrainHint => TerraformPrice(CitySimulation.TerraformCostPerLevel) +
+            "\nKhông chỉnh đất dưới công trình hoặc sát nước.";
         public const string FirstTrafficHint = "Kẹt xe? Chạm cảnh báo Kẹt xe hoặc chọn Lớp phủ → Giao thông trên thanh trên cùng.\nNâng cấp lên Đại lộ hoặc làm đường song song.";
         public const string FirstDirtyPumpHint = "Nước bẩn. Hãy đặt trạm bơm ở thượng nguồn.";
         public static readonly string[] QuestTitles =
@@ -614,7 +615,7 @@ namespace XCity
             RoadType.Highway => "Cao tốc",
             _ => "Đường 2 làn"
         };
-        public static string RoadCapacity(int capacity) => $"Sức chứa: {capacity:N0} xe/ô";
+        public static string RoadCapacity(int capacity) => $"Sức chứa: {capacity:N0} xe/{FormatMapDistance(1)}";
         public static string ElevatedHighwayName(byte level) => $"Cao tốc trên cao · Mức {level}";
 
         internal static string ElevatedHighwayError(HighwayDeckQuote quote) => quote switch
@@ -702,7 +703,22 @@ namespace XCity
         public const string ConfirmStarterHighwayDemolition = "Phá đoạn này sẽ ngắt tuyến qua bản đồ. Chạm lại cùng đoạn để xác nhận.";
         public const string StarterBulldozeTap = "Chạm từng đoạn cao tốc khởi đầu để xem cảnh báo trước khi phá.";
 
-        public const string HighwayCurveBlocked = "Đường cong cần đủ chỗ cho dải 3 ô và bán kính ít nhất 8 ô.";
+        public static string HighwayCurveBlocked => $"Đường cong cần dải rộng {FormatMapDistance(3)} và bán kính ít nhất {FormatMapDistance(HighwayGeometry.MinimumRadius)}.";
+        internal static string FormatDistance(float meters)
+        {
+            double rounded = System.Math.Round(meters, 1, System.MidpointRounding.AwayFromZero);
+            return rounded >= 1000d ? $"{rounded / 1000d:0.###} km" : $"{rounded:0.#} m";
+        }
+
+        internal static string FormatMapDistance(float cells) => FormatDistance(cells * WorldTerrain.MetersPerCell);
+        private static string MapDimensions(int width, int depth) => $"{FormatMapDistance(width)} × {FormatMapDistance(depth)}";
+        private static long AreaSquareMeters(int cells) => (long)cells * WorldTerrain.MetersPerCell * WorldTerrain.MetersPerCell;
+        private static string MapArea(int cells) => $"{AreaSquareMeters(cells):N0} m²";
+        internal static string RoadMeasurements(float length, float heading, float grade) =>
+            $"{FormatMapDistance(length)} · {heading:0}° · Dốc {grade:0.0}%";
+        internal static string LinearPrice(int amount) => $"Chi phí: ${amount:N0}/{FormatMapDistance(1)}";
+        internal static string BridgeMaximumSpan(int waterCells) => $"Nhịp qua nước tối đa {FormatMapDistance(waterCells)}";
+
         public static string RoadJoinAngle(int degrees) => $"{degrees}°";
 
         public const string RoadTapStart = "Chạm điểm đầu rồi điểm cuối, hoặc kéo để vẽ đường";
@@ -724,7 +740,7 @@ namespace XCity
             _ => BuildingLotIssue(issue)
         };
         public const string CurveFailed = "Không xây được đoạn đường: vướng ô cấm, quá dài hoặc thiếu tiền";
-        public const string WideAvenueBlocked = "Đại lộ cần hai ô đất bằng cạnh nhau, không vướng công trình hoặc mép bản đồ.";
+        public static string WideAvenueBlocked => $"Đại lộ cần dải đất bằng rộng {FormatMapDistance(2)}, không vướng công trình hoặc mép bản đồ.";
         public const string RailCurveOn = "Vẽ ray cong";
         public const string RailCurveOff = "Vẽ ray thẳng";
 
@@ -796,7 +812,7 @@ namespace XCity
         internal const string ReviewTerrainHint = "Kiểm tra rồi bấm Áp dụng";
         internal const string UiKitConfirmTitle = "Xác nhận áp dụng";
         internal const string UiKitConfirmMessage = "Áp dụng các thay đổi đang xem trước?";
-        internal static string BuildingCardSize(int width, int depth) => $"Kích thước: {width}×{depth} ô";
+        internal static string BuildingCardSize(int width, int depth) => $"Kích thước: {MapDimensions(width, depth)}";
         internal const string BuildCardShore = "Cần vị trí ven bờ";
         internal const string BuildCardVariableSize = "Kích thước theo vùng tô";
         public const string DeleteCity = "Xóa";
@@ -1040,12 +1056,12 @@ namespace XCity
         public const string Traffic = "Giao thông";
         internal const string Overpass = "Cầu vượt";
         internal const string AvenueOverpass = "Cầu vượt đại lộ";
-        internal const string AvenueOverpassHint = "Kéo 10 ô dọc đại lộ 4 làn, đặt ngã tư ở giữa";
+        internal static string AvenueOverpassHint => $"Kéo {FormatMapDistance(CitySimulation.OverpassLength)} dọc đại lộ 4 làn, đặt ngã tư ở giữa";
         internal const string OverpassDeck = "Cầu vượt · Tầng trên";
         internal const string OverpassLower = "Đường phố · Tầng dưới";
         internal const string OverpassSelectUpper = "Chọn tầng trên";
         internal const string OverpassSelectLower = "Chọn tầng dưới";
-        internal const string OverpassHint = "Kéo thẳng 10 ô qua một đường vuông góc ở giữa";
+        internal static string OverpassHint => $"Kéo thẳng {FormatMapDistance(CitySimulation.OverpassLength)} qua một đường vuông góc ở giữa";
         internal const string OverpassTopEditing = "Mặt cầu tại ô giao dùng vạch mặc định. Chỉnh đường dưới từ phần đường nhìn thấy.";
         internal static string OverpassStatus(OverpassQuote quote) => quote switch
         {
@@ -1070,7 +1086,7 @@ namespace XCity
         internal const string SidewalkConfirm = "Xây vỉa hè";
         internal static string SidewalkPlacement(SidewalkIssue issue, bool widening, int tiles, int cost) => issue switch
         {
-            SidewalkIssue.None => $"{Sidewalk} · {tiles:N0} ô · ${cost:N0}",
+            SidewalkIssue.None => $"{Sidewalk} · {FormatMapDistance(tiles)} · ${cost:N0}",
             SidewalkIssue.Empty => widening ? SidewalkWidenHint : SidewalkDrawHint,
             SidewalkIssue.Occupied => "Vướng công trình. Chọn dải ô khác.",
             SidewalkIssue.Ground => "Vỉa hè cần đất khô và đủ bằng phẳng.",
@@ -1078,7 +1094,7 @@ namespace XCity
             SidewalkIssue.Funds => "Thiếu ngân sách.",
             SidewalkIssue.Road => SidewalkRoad,
             SidewalkIssue.AlreadyBuilt => "Dải này đã có vỉa hè.",
-            _ => $"Mỗi lần xây tối đa {CitySimulation.MaxSidewalkStroke} ô."
+            _ => $"Mỗi lần xây tối đa {FormatMapDistance(CitySimulation.MaxSidewalkStroke)}."
         };
 
         public const string RoadEdit = "Chỉnh đường";
@@ -1087,7 +1103,7 @@ namespace XCity
         internal const string RoadEditClear = "Bỏ chọn";
         internal const string RoadEditMarking = "Vạch kẻ";
         internal const string RoadEditSelectionChanged = "Đường đã thay đổi. Hãy quét chọn lại.";
-        internal static string RoadEditCount(int count) => $"Đã chọn {count} ô đường";
+        internal static string RoadEditCount(int count) => $"Vùng chọn {MapArea(count)}";
         internal static string RoadEditReason(RoadEditStatus status, bool marking = false) => status switch
         {
             RoadEditStatus.Mixed => marking ? "Các ô đang dùng vạch khác nhau" : "Các ô đang dùng thiết lập khác nhau",
@@ -1138,8 +1154,8 @@ namespace XCity
         internal const string FarmMissingPower = "Trại thiếu điện";
         internal const string FarmNoWarehouse = "Chưa nối đường tới kho nông sản";
         internal const string FarmIncome = "Thu nông sản";
-        internal static string FarmArea(int count) => $"Ruộng {count}/{CitySimulation.MaxFarmFields} ô";
-        internal static string FarmQuote(int count) => $"+{count} ô · ${count * CitySimulation.FarmFieldCost:N0}";
+        internal static string FarmArea(int count) => $"Ruộng {AreaSquareMeters(count):N0}/{MapArea(CitySimulation.MaxFarmFields)}";
+        internal static string FarmQuote(int count) => $"+{MapArea(count)} · ${count * CitySimulation.FarmFieldCost:N0}";
         internal static string FarmProduction(FarmReport report) =>
             $"Thu hoạch {report.Produced}/{report.Potential} đơn vị/lượt · Kho nhận lượt trước {report.Accepted} · {report.Jobs} việc làm";
         internal static string FarmIntakeStatus(FarmDeliveryIssue issue) => issue switch
@@ -1254,9 +1270,9 @@ namespace XCity
             _ => ""
         };
         internal const string RailYard = "Bãi container";
-        internal const string RailYardHint = "Bãi 2×2 cần chung cạnh với ga hàng hoặc bãi đã nối với ga.";
+        internal static string RailYardHint => $"Bãi {MapDimensions(2, 2)} cần chung cạnh với ga hàng hoặc bãi đã nối với ga.";
         internal const string PortYard = "Bãi container cảng";
-        internal const string PortYardHint = "Bãi 3×3 chứa 32 container. Đặt chung cạnh với cảng hàng hoặc bãi đã nối cảng.";
+        internal static string PortYardHint => $"Bãi {MapDimensions(3, 3)} chứa 32 container. Đặt chung cạnh với cảng hàng hoặc bãi đã nối cảng.";
         internal const string ChangeYardOwner = "Đổi nơi quản lý";
         internal static string ContainerYardOwner(bool port, int x, int z, int selected, int count) =>
             $"{(port ? "Cảng" : "Ga")} quản lý: ({x}, {z}) · {selected}/{count}";
@@ -1271,13 +1287,13 @@ namespace XCity
         public const string RailTrackHint = "Kéo để đặt ray trên đất trống, kể cả ở dốc";
         public const string DoubleRailHint = "Kéo để đặt hai ray song song · đảo chiều kéo để đổi bên";
         public const string RailTrackBlocked = "Kiểm tra đất trống, góc cua và ngân quỹ";
-        public const string RailStationHint = "Chọn ô giữa hàng trong của lô 3×2. Đường bộ ở cạnh dài, kéo ray vào hai đầu ngắn.";
+        public static string RailStationHint => $"Chọn giữa hàng trong của lô {MapDimensions(3, 2)}. Đường bộ ở cạnh dài, kéo ray vào hai đầu ngắn.";
         public const string RailRouteHint = "Chạm lần lượt ít nhất hai ga tàu hỏa";
         public const string RailInvalidRoute = "Kiểm tra ray nối liền, độ dài tuyến và phần ray đã có tàu";
         public const string RailInvalidStation = "Chọn ga khác có đường bộ và ray liền kề";
         public const string RailNoRoutes = "Chưa có tuyến tàu hỏa";
         public const string RailInterrupted = "Gián đoạn · kiểm tra ga và đường ray";
-        public static string RailLength(int tiles) => $"Dài {tiles:N0} ô ray";
+        public static string RailLength(int tiles) => $"Dài {FormatMapDistance(tiles)}";
         public static string RailCargoCount(int trips, int capacity) => $"Đã giao {trips:N0}/{capacity:N0} lô hàng mỗi lượt";
         public const string MetroRoutes = "Tuyến metro";
         public const string MetroBuildMenu = "Tàu điện ngầm";
@@ -1293,7 +1309,7 @@ namespace XCity
         public const string MetroFares = "Tiền vé metro";
         public const string MetroOperations = "Vận hành metro";
         public static string MetroStationCount(int count) => $"{count} ga";
-        public static string MetroTunnelQuote(int length, int cost) => $"Hầm {length} ô · ${cost:N0}";
+        public static string MetroTunnelQuote(int length, int cost) => $"Hầm {FormatMapDistance(length)} · ${cost:N0}";
         public static string MetroStationUsage(int riders) => $"Lên/xuống {riders:N0} khách/lượt";
         public static string MetroBusiest(int x, int z, int riders) => $"Ga đông nhất ({x}, {z}) · {riders:N0} lượt lên xuống";
         public const string BusTransit = "Xe buýt";
@@ -1321,17 +1337,17 @@ namespace XCity
         public const string TrafficJam = "Kẹt xe";
         public const string CustomNeighborhoodPark = "Công viên khu phố";
         public const string CustomPlaza = "Quảng trường tự vẽ";
-        public const string CustomParkHint = "Kéo tô từ 1 đến 16 ô liền cạnh, có mép giáp đường.";
+        public static string CustomParkHint => $"Kéo tô vùng liền nhau từ {MapArea(1)} đến {MapArea(CitySimulation.MaxCustomParkArea)}, có mép giáp đường.";
         public const string CustomParkClear = "Xóa vùng tô";
         public const string CustomParkConfirm = "Xác nhận xây";
         internal static string CustomParkName(BuildingModel model) =>
             model == BuildingModel.Plaza ? CustomPlaza : CustomNeighborhoodPark;
-        internal static string CustomParkArea(int area) => $"Diện tích {area:N0} ô";
-        internal static string CustomParkUnitStats(int cost, int upkeep) => $"Mỗi ô · Giá ${cost:N0} · Duy trì ${upkeep:N0}";
+        internal static string CustomParkArea(int area) => $"Diện tích {MapArea(area)}";
+        internal static string CustomParkUnitStats(int cost, int upkeep) => $"Mỗi {MapArea(1)} · Giá ${cost:N0} · Duy trì ${upkeep:N0}";
         internal static string CustomParkPlacement(CustomParkQuote quote)
         {
             if (quote.Issue == CustomParkIssue.Empty) return CustomParkHint;
-            if (quote.Issue == CustomParkIssue.Size) return "Tối đa 16 ô. Xóa vùng tô để chọn lại.";
+            if (quote.Issue == CustomParkIssue.Size) return $"Tối đa {MapArea(CitySimulation.MaxCustomParkArea)}. Xóa vùng tô để chọn lại.";
             string issue = quote.Issue switch
             {
                 CustomParkIssue.Water => "Chỉ đặt trên đất liền.",
@@ -1366,13 +1382,14 @@ namespace XCity
         internal static string SignalApproachCosts(int average, int split)
         {
             int preference = TrafficLightRules.SignalPreference(split);
-            return $"Chi phí chờ tại nút · Bắc–Nam: {TrafficLightRules.WaitForApproach(average, preference, 2) / 10d:0.#} ô · " +
-                $"Đông–Tây: {TrafficLightRules.WaitForApproach(average, preference, 0) / 10d:0.#} ô";
+            string northSouth = FormatMapDistance(TrafficLightRules.WaitForApproach(average, preference, 2) / 10f);
+            string eastWest = FormatMapDistance(TrafficLightRules.WaitForApproach(average, preference, 0) / 10f);
+            return $"Chi phí chờ quy đổi · Bắc–Nam: {northSouth} · Đông–Tây: {eastWest}";
         }
 
         internal const string RoadUpgradeTitle = "Đổi loại đường tại chỗ";
         internal static string RoadUpgradeSummary(RoadType type, int count) =>
-            $"{RoadName(type)} · {count:N0} ô chọn · Không cần thêm đất";
+            $"{RoadName(type)} · Vùng chọn {MapArea(count)} · Không cần thêm đất";
 
         internal static string RoadUpgradeMessage(RoadUpgradeIssue issue) => issue switch
         {
@@ -1523,14 +1540,14 @@ namespace XCity
         public const string OverlayLegend =
             Happiness + "\nĐỏ (10) · Vàng (55) · Xanh (100)\n\nPhủ dịch vụ\nLam: Giáo dục\nNgọc: Y tế\nChàm: Công an\nCam: Cứu hỏa\nXám: Khác";
 
-        public static string WorldMapTitle(int size) => $"Thế giới {size} × {size} ô · Chạm để đến";
+        public static string WorldMapTitle(int size) => $"Thế giới {MapDimensions(size, size)} · Chạm để đến";
         public static string UnlockAt(int population) => $"Mở ở {population.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("vi-VN"))} dân";
         public static string Unlocked(string names) => $"Đã mở khóa: {names}";
-        public static string Price(int amount, bool perCell) => perCell ? $"Chi phí: ${amount:N0}/ô" : $"Chi phí: ${amount:N0}";
-        public static string BridgePrice(int water, int bank) => $"Chi phí: ${water:N0}/ô nước\nĐầu cầu mới: ${bank:N0}/ô";
+        public static string Price(int amount, bool perCell) => perCell ? $"Chi phí: ${amount:N0}/{MapArea(1)}" : $"Chi phí: ${amount:N0}";
+        public static string BridgePrice(int water, int bank) => $"Chi phí qua nước: ${water:N0}/{FormatMapDistance(1)}\nĐầu cầu mới: ${bank:N0}/{FormatMapDistance(1)}";
         public static string Upkeep(int amount) => $"Duy trì: ${amount:N0}/lượt";
         public static string ParkHappiness(int points) => $"{Happiness}: +{points}";
-        public static string Radius(int cells) => $"Bán kính: {cells:N0} ô";
+        public static string Radius(int cells) => $"Bán kính: {FormatMapDistance(cells)}";
         public static string Seats(int seats) => $"Học sinh: {seats:N0} chỗ";
 
         public static string ShortModel(BuildingModel model, string name) => model switch

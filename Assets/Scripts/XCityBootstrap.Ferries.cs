@@ -103,7 +103,7 @@ namespace XCity
             _ferryDelete.interactable = selected != null;
             _ferryDeleteText.text = selected != null && selected == _ferryDeleteCandidate ? UiText.BusConfirmDelete : UiText.BusDeleteRoute;
             _ferryDetails.text = drafting
-                ? _ferryB < 0 ? UiText.FerrySecondTerminal : _ferryPreview == null ? UiText.FerryUnavailable : UiText.FerryLength(_ferryPreview.Length)
+                ? _ferryB < 0 ? UiText.FerrySecondTerminal : _ferryPreview == null ? UiText.FerryUnavailable : UiText.FerryLength(_ferryPreview.Length - 1)
                 : selected == null ? UiText.FerryNone + "\n" + UiText.FerryHint
                     : UiText.FerryLine(_ferrySelection + 1, selected) + "\n" + UiText.FerryHint;
             ShowFerryPath(drafting ? _ferryPreview : selected?.Path);

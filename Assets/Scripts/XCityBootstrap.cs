@@ -52,7 +52,7 @@ namespace XCity
     public partial class XCityBootstrap : MonoBehaviour
     {
         private const int GridSize = CitySimulation.GridSize;
-        private const float CellSize = 4f;
+        private const float CellSize = WorldTerrain.MetersPerCell;
         private const float TickInterval = GameClock.TickSeconds;
 #if !XCITY_CAPTURE_PREVIEW
         private static string _previewOutput => null;
@@ -2255,7 +2255,7 @@ namespace XCity
             {
                 BridgeQuote.Ready => UiText.ReviewBridgeReady,
                 BridgeQuote.InsufficientFunds => "Thiếu ngân sách",
-                BridgeQuote.TooLong => $"Cầu tối đa {CitySimulation.MaxBridgeWaterTiles} ô nước",
+                BridgeQuote.TooLong => UiText.BridgeMaximumSpan(CitySimulation.MaxBridgeWaterTiles),
                 BridgeQuote.SpanObstructed => "Cần một nhịp nước trống giữa hai đầu cầu",
                 BridgeQuote.Slope => "Dốc cầu quá lớn · Kéo dài đường dẫn",
                 BridgeQuote.Clearance => "Gầm cầu quá thấp cho luồng tàu",

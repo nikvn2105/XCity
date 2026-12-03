@@ -402,6 +402,17 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void MapMeasurementsUseMetersKilometersAndSquareMeters()
+        {
+            Assert.Equal("20 m", UiText.FormatMapDistance(5f));
+            Assert.Equal("996 m", UiText.FormatMapDistance(249f));
+            Assert.Equal("1 km", UiText.FormatMapDistance(250f));
+            Assert.Equal("64 m²", UiText.DistrictLandCells(4));
+            Assert.Contains("$50/16 m² mỗi 2 m cao độ", UiText.TerraformPrice(50));
+            Assert.Equal("40 m · 90° · Dốc " + 0f.ToString("0.0") + "%", UiText.RoadMeasurements(10f, 90f, 0f));
+        }
+
+        [Fact]
         public void RightAngleSnapUsesTheLocalTangentAndReleasesWhenMovedAway()
         {
             var arc = new RoadArc(new RoadSegment(0f, 0f, 4f, 0f, 7f, 4f, RoadType.Street));

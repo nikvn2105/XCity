@@ -573,11 +573,11 @@ namespace XCity
             }
             if (option.Tool == BuildTool.BusRoute) return UiText.BusRouteHint;
             if (option.Tool == BuildTool.MetroRoute)
-                return UiText.MetroRouteHint + "\n" + UiText.Price(CitySimulation.MetroTunnelCost, true);
-            if (option.Tool == BuildTool.Rail) return UiText.Price(CitySimulation.RailTileCost, true) + "\n" + UiText.RailTrackHint;
+                return UiText.MetroRouteHint + "\n" + UiText.LinearPrice(CitySimulation.MetroTunnelCost);
+            if (option.Tool == BuildTool.Rail) return UiText.LinearPrice(CitySimulation.RailTileCost) + "\n" + UiText.RailTrackHint;
             if (option.Tool == BuildTool.RailYard) return UiText.Price(CitySimulation.RailYardCost, false) + "\n" + UiText.RailYardHint;
             if (option.Tool == BuildTool.PortYard) return UiText.Price(CitySimulation.PortYardCost, false) + "\n" + UiText.PortYardHint;
-            if (option.Tool == BuildTool.DoubleRail) return UiText.Price(CitySimulation.RailTileCost, true) + "\n" + UiText.DoubleRailHint;
+            if (option.Tool == BuildTool.DoubleRail) return UiText.LinearPrice(CitySimulation.RailTileCost) + "\n" + UiText.DoubleRailHint;
             if (option.Tool is BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute) return UiText.RailRouteHint;
             if (option.Tool == BuildTool.TrafficLight) return UiText.Price(CitySimulation.TrafficLightCost, false);
             if (option.Model == BuildingModel.BusDepot)
@@ -597,7 +597,7 @@ namespace XCity
                 return UiText.BridgePrice(CitySimulation.BridgeTileCost + RoadCatalog.UpgradeCost(RoadType.Street, _activeRoadType),
                     RoadCatalog.Cost(_activeRoadType)) + "\n" + UiText.Upkeep(RoadCatalog.Upkeep(_activeRoadType));
             if (option.Tool == BuildTool.Road)
-                return UiText.Price(option.HighwayLevel == 0 ? RoadCatalog.Cost(option.RoadType) : CitySimulation.ElevatedTileCost, true) + "\n" +
+                return UiText.LinearPrice(option.HighwayLevel == 0 ? RoadCatalog.Cost(option.RoadType) : CitySimulation.ElevatedTileCost) + "\n" +
                     UiText.Upkeep(option.HighwayLevel == 0 ? RoadCatalog.Upkeep(option.RoadType) : CitySimulation.ElevatedUpkeep) + "\n" + UiText.RoadCapacity(RoadCatalog.Capacity(option.RoadType));
             if (option.Tool == BuildTool.PowerPlant)
                 return UiText.Price(option.Model == BuildingModel.Default ? CitySimulation.PowerPlantCost : BuildingCatalog.Get(option.Model).Cost, false) +

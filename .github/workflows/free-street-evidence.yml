@@ -86,6 +86,7 @@ jobs:
           done
           grep -q 'XCITY_FRONTAGE_BUILD brush=pass drag=pass keepPose=pass material=pass' preview/frontage-FreeStreet/player.log
           test -s "$folder/free-street-station-built.png"
+          test -s "$folder/terrain-metric.png"
           test -s "$folder/street-snap-90.png"
           test -s "$folder/street-snap-near.png"
           test -s "$folder/street-snap-far.png"

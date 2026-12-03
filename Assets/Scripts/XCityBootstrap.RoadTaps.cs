@@ -609,7 +609,7 @@ namespace XCity
             float y2 = WorldTerrain.SurfaceY(segment.bx * CellSize, segment.bz * CellSize, CellSize);
             float grade = (y2 - y1) * 100f / Mathf.Max(.01f, arc.Length * CellSize);
             float angle = Mathf.Repeat(Mathf.Atan2(segment.bz - segment.az, segment.bx - segment.ax) * Mathf.Rad2Deg, 360f);
-            _roadMeasurementText = $"{arc.Length:0.0} ô · {angle:0}° · Dốc {grade:0.0}%";
+            _roadMeasurementText = UiText.RoadMeasurements(arc.Length, angle, grade);
             if (!BuildingElevatedHighway && _city.SliderCoversFrontage(segment))
             {
                 _curveIssue = UiText.CurveRoadIssue(LotIssue.Occupied);

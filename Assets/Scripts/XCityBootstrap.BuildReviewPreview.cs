@@ -191,6 +191,31 @@ namespace XCity
                 }
             }
             MeasureDenseJunctions();
+            try
+            {
+                Vector2Int site = PrepareReviewSite();
+                Vector2Int first = site + Vector2Int.one;
+                Vector2Int last = site + new Vector2Int(5, 3);
+                _camTarget = new Vector3((site.x + 3.5f) * CellSize, WorldTerrain.SurfaceY(first.x, first.y),
+                    (site.y + 1.5f) * CellSize);
+                UpdateCameraTransform();
+                SelectTool(WorldTerrain.Tier(first.x, first.y) == 3 ? BuildTool.LowerTerrain : BuildTool.RaiseTerrain);
+                _terrainBrushCircle = false;
+                AddTerraformRectangle(first, last);
+                BeginTerrainSelection();
+                RefreshTerrainSelection();
+                CheckReview(_confirmBuild.interactable && _terrainLabel.text.EndsWith(" m", StringComparison.Ordinal) &&
+                    _terrainDeltaText.text.EndsWith(" m", StringComparison.Ordinal), "terrain heights did not use meters");
+            }
+            catch (Exception error)
+            {
+                Debug.LogException(error);
+                Application.Quit(1);
+                yield break;
+            }
+            yield return new WaitForEndOfFrame();
+            WriteUiKitPreviewFrame("terrain-metric.png");
+            CancelBuildReview();
             Debug.Log("XCITY_FRONTAGE_BUILD brush=pass drag=pass keepPose=pass material=pass");
             Debug.Log("XCITY_FREE_STREET offGrid=pass junction=pass roadside=pass liveSnap=pass");
             Application.Quit();
@@ -234,6 +259,8 @@ namespace XCity
             ContinueGesture(ScreenPoint(center + across * .03f));
             CheckTarget(nearId, "road should beat its nearby driveway");
             CheckReview(_roadJoinDegrees == 90, "perpendicular streets did not show a right angle");
+            CheckReview(_roadMeasurements.text.Contains(" m ·") &&
+                _roadMeasurements.text.Contains("Dốc"), "the road preview did not use metric length");
             ContinueGesture(ScreenPoint(center + along * .10f + across * .03f));
             CheckReview(_roadRightAngleHeld && _roadJoinDegrees == 90 && _streetEnd.HasValue &&
                 (_streetEnd.Value - center).LengthSquared < .0001f, "the join did not hold 90 degrees when dragged nearby");

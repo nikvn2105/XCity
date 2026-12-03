@@ -133,6 +133,7 @@ namespace XCity
 
     internal static class WorldTerrain
     {
+        internal const int MetersPerCell = 4;
         private const int Size = CitySimulation.GridSize;
         // Signed land height per cell (>= 0 is land), computed once per map.
         private static WaterKind[] _water;
