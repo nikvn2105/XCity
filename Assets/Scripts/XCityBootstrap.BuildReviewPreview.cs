@@ -192,6 +192,13 @@ namespace XCity
                 }
             }
             MeasureDenseJunctions();
+            var roadEnds = CaptureRoadEndEvidence();
+            while (true)
+            {
+                try { if (!roadEnds.MoveNext()) break; }
+                catch (Exception error) { Debug.LogException(error); Application.Quit(1); yield break; }
+                yield return roadEnds.Current;
+            }
             try
             {
                 Vector2Int site = PrepareReviewSite();
