@@ -81,6 +81,15 @@ namespace XCity.V2
 
     public static class Geometry2D
     {
+        internal static bool PolygonsOverlap(ReadOnlySpan<Vec2> a, ReadOnlySpan<Vec2> b)
+        {
+            for (int i=0;i<a.Length;i++)
+            for (int j=0;j<b.Length;j++)
+                if (Geometry2D.SegmentsIntersect(a[i],a[(i+1)%a.Length],b[j],b[(j+1)%b.Length],out _,out _,out _)) return true;
+            return Geometry2D.PointInPolygon(a[0],b) || Geometry2D.PointInPolygon(b[0],a);
+        }
+
+
         internal const float Tolerance = 1e-6f;
         private static float Radius(in Obb2D box, Vec2 axis) =>
             box.HalfWidth * MathF.Abs(Vec2.Dot(box.Axis, axis)) + box.HalfDepth * MathF.Abs(Vec2.Dot(box.Axis.PerpLeft, axis));

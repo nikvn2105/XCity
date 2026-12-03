@@ -33,6 +33,13 @@ namespace XCity.V2
                 throw new ArgumentException("Terrain does not contain every vertex in this patch.", nameof(terrain));
         }
 
+        internal bool Matches(ContinuousHeightmap terrain, bool applied)
+        {
+            foreach (var edit in _edits)
+                if (terrain.Height(edit.VertexIndex) != (applied ? edit.NewHeight : edit.OldHeight)) return false;
+            return true;
+        }
+
         public void Apply(ContinuousHeightmap terrain)
         {
             CheckSize(terrain);

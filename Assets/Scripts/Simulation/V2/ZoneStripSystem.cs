@@ -43,7 +43,7 @@ namespace XCity.V2
         // SAT includes touching edges. Keep the 4 m pitch and parcel size while giving slots a small gap.
         private const float SlotInset = .01f;
         private const float SplitTolerance = .05f;
-        private static readonly float MaxSlope = MathF.Tan(MaxZoningSlopeDeg * MathF.PI / 180f);
+        internal static readonly float MaxSlope = MathF.Tan(MaxZoningSlopeDeg * MathF.PI / 180f);
 
         private sealed class Strip
         {
@@ -342,6 +342,19 @@ namespace XCity.V2
             return false;
         }
 
+        internal bool IntersectsRoad(in Obb2D box, Vec2[] polygon)
+        {
+            SyncWithRoadNetwork();
+            _surfaceIndex.QueryBounds(box.GetBounds(), _hits);
+            foreach (var id in _hits)
+            {
+                var road = _surfaces[id.Index];
+                if (polygon == null ? Geometry2D.OverlapsPolygon(box, road) :
+                    Geometry2D.PolygonsOverlap(polygon, road)) return true;
+            }
+            return false;
+        }
+
         private bool IsUnsuitableTerrain(Vec2 p) =>
             Terrain != null && (!Terrain.IsLand(p.X, p.Z) || Terrain.SampleSlope(p.X, p.Z) > MaxSlope);
 
@@ -421,8 +434,16 @@ namespace XCity.V2
             EntityId buildingId, out ZoneParcel parcel)
         {
             parcel = default;
+            if (!buildingId.IsValid || !TryPlanParcel(edgeId, side, startCol, widthCols, depthRows, out var plan)) return false;
+            ClaimParcel(ref plan, buildingId);
+            return TryGetParcel(plan.Id, out parcel);
+        }
+
+        internal bool TryPlanParcel(EntityId edgeId, sbyte side, ushort startCol, byte widthCols, byte depthRows, out ZoneParcel parcel)
+        {
+            parcel = default;
             SyncWithRoadNetwork();
-            if (!buildingId.IsValid || (side != -1 && side != 1) ||
+            if ((side != -1 && side != 1) ||
                 !((widthCols == depthRows && widthCols >= 1 && widthCols <= MaxDepth) || (widthCols == 1 && depthRows == 2)) ||
                 !_strips.TryGetValue(edgeId, out var strip) || startCol + widthCols > strip.Columns) return false;
 
@@ -452,19 +473,27 @@ namespace XCity.V2
             foreach (var id in _hits)
                 if (Geometry2D.Overlaps(Inset(footprint), Inset(_parcels.GetRef(id).Footprint))) return false;
 
-            var saved = new ZoneParcel
+            parcel = new ZoneParcel
             {
-                Id = _parcels.Allocate(), EdgeId = edgeId, Side = side, StartCol = startCol,
+                EdgeId = edgeId, Side = side, StartCol = startCol,
                 WidthCols = widthCols, DepthRows = depthRows, Footprint = footprint, FrontageDistance = s,
                 YawRadians = MathF.Atan2(facing.X, facing.Z), Category = frontage.Category, Density = frontage.Density,
                 SlotIds = ids.Slice(0, count).ToArray()
             };
-            foreach (var id in saved.SlotIds) _slots.GetRef(id).OccupyingBuilding = buildingId;
-            _parcels.GetRef(saved.Id) = saved;
-            _parcelIndex.Insert(saved.Id, footprint.GetBounds());
-            Version++;
-            return TryGetParcel(saved.Id, out parcel);
+            return true;
         }
+
+        // A plan is consumed synchronously by the simulation thread.
+        internal void ClaimParcel(ref ZoneParcel plan, EntityId building)
+        {
+            if (!plan.Id.IsValid) plan.Id = _parcels.Allocate();
+            _parcels.RestoreAt(plan.Id, plan);
+            foreach (var id in plan.SlotIds) _slots.GetRef(id).OccupyingBuilding = building;
+            _parcelIndex.Insert(plan.Id, plan.Footprint.GetBounds());
+            Version++;
+        }
+
+        internal bool CanRestoreParcel(EntityId id) => !_parcels.IsIndexOccupied(id.Index);
 
         private static Obb2D Inset(in Obb2D box) =>
             new Obb2D(box.Center, box.HalfWidth - SlotInset, box.HalfDepth - SlotInset, box.Cos, box.Sin);

@@ -64,6 +64,8 @@ namespace XCity.V2
             return new EntityId(i, _generations[i]);
         }
 
+        internal bool IsIndexOccupied(int index) => (uint)index < (uint)_highWater && _alive[index];
+
         public bool IsAlive(EntityId id) => (uint)id.Index < (uint)_highWater && _alive[id.Index] && id.Generation == _generations[id.Index];
         public bool TryGet(EntityId id, out T value)
         {

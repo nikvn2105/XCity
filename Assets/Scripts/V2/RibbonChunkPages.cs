@@ -44,6 +44,17 @@ namespace XCity.V2
             return _builders[i];
         }
 
+        internal void AppendModel(MeshBuilder local, Vector3 origin)
+        {
+            if (local.VertexCount < 65000)
+            {
+                Reserve(local.VertexCount).AppendTranslated(local, origin);
+                return;
+            }
+            for (int i = 0; i < local.TriangleCount; i++)
+                Reserve(3).AppendTriangleTranslated(local, i, origin);
+        }
+
         private void Flush(int layer)
         {
             var builder = _builders[layer];

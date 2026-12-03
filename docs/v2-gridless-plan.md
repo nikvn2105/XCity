@@ -17,9 +17,9 @@
 - [x] **Pha 2 — Nút giao & Render Đường liên tục**
   - [x] Bước 5: `JunctionSolver` (Trim / Fillet / Ear-clipping Polygon / Crosswalks) (`v2/p2-step5-junction-solver`)
   - [x] Bước 6: `RoadRibbonRenderer` liên tục (Cầu / Hầm / Đại lộ 1 dải / LOD Bayer dither) (`v2/p2-step6-road-ribbon-renderer`)
-- [ ] **Pha 3 — Phân lô bám đường & Công trình tự do**
+- [x] **Pha 3 — Phân lô bám đường & Công trình tự do**
   - [x] Bước 7: `ZoneStrips` dọc cạnh đường & giải chồng lấn OBB SAT (`v2/p3-step7-zone-strips`)
-  - [ ] Bước 8: `BuildingEntity`, gắn lại `BuildingMeshFactory` & `ConstructionSystem` (`v2/p3-step8-building-entities`)
+  - [x] Bước 8: `BuildingEntity`, gắn lại `BuildingMeshFactory` & `ConstructionSystem` (`v2/p3-step8-building-entities`)
 - [ ] **Pha 4 — Làn xe liên tục & Agents**
   - [ ] Bước 9: `LaneGraph`, `JunctionConnector` (Cubic Bezier nối làn) & `SidewalkGraph` (`v2/p4-step9-lane-graph`)
   - [ ] Bước 10: Hợp nhất `VehicleSystem` (`(LaneId, Distance)`) & `TrafficLightRenderer` đa hướng (`v2/p4-step10-vehicles-and-signals`)
@@ -267,23 +267,23 @@
 - **Mục tiêu:** Chuyển toàn bộ công trình từ ô lưới `_cells[x, z]` + `BuildingPart` sang `BuildingEntity` có vị trí/góc xoay liên tục, bỏ hoàn toàn các hack `FitRoadFacing` và `StretchHorizontal`.
 
 #### Thiết kế kỹ thuật & File cần tạo/sửa
-- [ ] Tạo `Assets/Scripts/Simulation/V2/BuildingEntity.cs` (+ `.meta`):
-  - [ ] Struct `BuildingEntity`: `EntityId Id`, `CellType Type`, `BuildingModel Model`, `Vec3 Position`, `float YawRadians`, `float Width`, `float Depth`, `float Height`, `byte Level`, `byte Style`, `Density Density`, `RoadAccessPoint Access` (`EntityId EdgeId`, `float Distance`, `sbyte Side`), `Obb2D Footprint`, `EntityId OwnerParcel`, `byte UtilityOutput`, `bool HasUtilityModule`, `ushort ResidentCount`, `byte EducationLevel`, `byte HousingStress`.
-  - [ ] Hỗ trợ đặt tay tự do (`ManualPlacementV2`): dịch chuột/tay dọc theo đường → tự bám song song mép vỉa hè với khoảng lùi `setback` tùy chỉnh; hoặc đặt tự do góc bất kỳ (nông trại, tuabin gió, công viên, cảng bám bờ nước) kiểm tra va chạm bằng `Obb2D` trên `SpatialHash2D`.
-  - [ ] Hỗ trợ mở rộng cánh trường học (`SchoolWing`), ruộng nông trại (`FarmField` đa giác/lưới cục bộ gắn `OwnerBuildingId`), công viên tùy biến (`CustomPark` đa giác tự do thay cho tập ô liền cạnh).
-- [ ] Tạo `Assets/Scripts/V2/BuildingRendererV2.cs` (+ `.meta`):
-  - [ ] Tái sử dụng **100%** `BuildingMeshFactory.*`, `BuildingStyleCatalog.Meshes.cs`, `IndustrialMeshFactory.cs`: dựng mesh cục bộ quanh `(0, 0, 0)` rồi biến đổi trực tiếp bằng `RotateHorizontal(start, worldPos, yawRadians)` (không còn thu nhỏ nhà bằng `FitRoadFacing`!).
-  - [ ] Gắn `TerrainCutAndFill.ApplyParcelGrading` + váy móng bê tông bám dốc.
-  - [ ] Giữ nguyên phân chunk `32m × 32m`, `FarBlock` gộp xa và `CrossfadeTrack` dither LOD.
-  - [ ] Cập nhật `BuildingStyleCatalog.Pick()` thay kiểm tra chẵn lẻ lưới `((x ^ z) & 1)` bằng kiểm tra style các `BuildingEntity` lân cận qua `SpatialHash2D`.
-- [ ] Cập nhật `Assets/Scripts/ConstructionSystem.cs`:
-  - [ ] Neo theo `EntityId` thay vì `(int X, int Z)` và `_activeMap[512, 512]`.
-  - [ ] Đo `ConstructionEnvelope` trực tiếp từ mesh của `BuildingEntity` và xoay theo `YawRadians` liên tục.
+- [x] Tạo `Assets/Scripts/Simulation/V2/BuildingEntity.cs` (+ `.meta`):
+  - [x] Struct `BuildingEntity`: `EntityId Id`, `CellType Type`, `BuildingModel Model`, `Vec3 Position`, `float YawRadians`, `float Width`, `float Depth`, `float Height`, `byte Level`, `byte Style`, `Density Density`, `RoadAccessPoint Access` (`EntityId EdgeId`, `float Distance`, `sbyte Side`), `Obb2D Footprint`, `EntityId OwnerParcel`, `byte UtilityOutput`, `bool HasUtilityModule`, `ushort ResidentCount`, `byte EducationLevel`, `byte HousingStress`.
+  - [x] Hỗ trợ đặt tay tự do (`ManualPlacementV2`): dịch chuột/tay dọc theo đường → tự bám song song mép vỉa hè với khoảng lùi `setback` tùy chỉnh; hoặc đặt tự do góc bất kỳ (nông trại, tuabin gió, công viên, cảng bám bờ nước) kiểm tra va chạm bằng `Obb2D` trên `SpatialHash2D`.
+  - [x] Hỗ trợ mở rộng cánh trường học (`SchoolWing`), ruộng nông trại (`FarmField` đa giác/lưới cục bộ gắn `OwnerBuildingId`), công viên tùy biến (`CustomPark` đa giác tự do thay cho tập ô liền cạnh).
+- [x] Tạo `Assets/Scripts/V2/BuildingRendererV2.cs` (+ `.meta`):
+  - [x] Tái sử dụng **100%** `BuildingMeshFactory.*`, `BuildingStyleCatalog.Meshes.cs`, `IndustrialMeshFactory.cs`: dựng mesh cục bộ quanh `(0, 0, 0)` rồi biến đổi trực tiếp bằng `RotateHorizontal(start, worldPos, yawRadians)` (không còn thu nhỏ nhà bằng `FitRoadFacing`!).
+  - [x] Gắn `TerrainCutAndFill.ApplyParcelGrading` + váy móng bê tông bám dốc.
+  - [x] Giữ nguyên phân chunk `32m × 32m`, `FarBlock` gộp xa và `CrossfadeTrack` dither LOD.
+  - [x] Cập nhật `BuildingStyleCatalog.Pick()` thay kiểm tra chẵn lẻ lưới `((x ^ z) & 1)` bằng kiểm tra style các `BuildingEntity` lân cận qua `SpatialHash2D`.
+- [x] Cập nhật `Assets/Scripts/ConstructionSystem.cs`:
+  - [x] Neo theo `EntityId` thay vì `(int X, int Z)` và `_activeMap[512, 512]`.
+  - [x] Đo `ConstructionEnvelope` trực tiếp từ mesh của `BuildingEntity` và xoay theo `YawRadians` liên tục.
 
 #### Kiểm chứng & Tiêu chí hoàn thành
-- [ ] Tạo `Tests/XCity.Simulation.Tests/V2BuildingPlacementTests.cs`:
-  - [ ] Test đặt đủ 58 `BuildingModel` dọc đường cong, đường chéo `37°`, và trên sườn dốc: kiểm tra SAT không đè đường/công trình khác, có `RoadAccessPoint` hợp lệ, Undo hoàn trả đất & tiền 100%.
-- [ ] Chạy pass `verify-unity-meta.py`, `dotnet test`, `XCity.CompileCheck`.
+- [x] Tạo `Tests/XCity.Simulation.Tests/V2BuildingPlacementTests.cs`:
+  - [x] Test đặt đủ 58 `BuildingModel` dọc đường cong, đường chéo `37°`, và trên sườn dốc: kiểm tra SAT không đè đường/công trình khác, có `RoadAccessPoint` hợp lệ, Undo hoàn trả đất & tiền 100%.
+- [x] Chạy pass `verify-unity-meta.py`, `dotnet test`, `XCity.CompileCheck`.
 
 ---
 

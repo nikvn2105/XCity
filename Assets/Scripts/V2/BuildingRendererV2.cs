@@ -1,0 +1,187 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace XCity.V2
+{
+    internal sealed class BuildingRendererV2 : IDisposable
+    {
+        private const int ChunkSize = RoadRibbonRenderer.ChunkSize, BlockWidth = 4;
+        private readonly BuildingManagerV2 _manager;
+        private readonly Func<int, int, ChunkDetail> _detail;
+        private readonly Func<Vec3, ChunkDetail> _detailAtPosition;
+        private readonly ConstructionSystemV2 _construction;
+        private readonly RibbonChunkPages _pages;
+        private readonly Dictionary<EntityId, Vector2Int> _owners = new Dictionary<EntityId, Vector2Int>();
+        private readonly Dictionary<Vector2Int, List<EntityId>> _chunks = new Dictionary<Vector2Int, List<EntityId>>();
+        private readonly Dictionary<Vector2Int, ChunkDetail> _levels = new Dictionary<Vector2Int, ChunkDetail>();
+        private readonly HashSet<Vector2Int> _dirty = new HashSet<Vector2Int>();
+        private readonly HashSet<Vector2Int> _blocks = new HashSet<Vector2Int>();
+        private readonly MeshBuilder _local = new MeshBuilder(true);
+        private readonly List<int> _triangles = new List<int>();
+        private readonly int _count;
+
+        internal BuildingRendererV2(BuildingManagerV2 manager, Transform root, Material material, Func<int, int, ChunkDetail> detail)
+        {
+            _manager = manager;
+            _detail = detail;
+            _count = Mathf.CeilToInt(manager.Terrain.WorldSize / ChunkSize);
+            _detailAtPosition = p => { var tile = Tile(p); return _detail(tile.x, tile.y); };
+            _pages = new RibbonChunkPages(root, material, null, null, null);
+            _construction = new ConstructionSystemV2(manager, root, material);
+            _construction.Finished += Changed;
+            _manager.BuildingChanged += Changed;
+            var existing = new List<EntityId>();
+            manager.CopyIds(existing);
+            foreach (var id in existing) Changed(id);
+        }
+
+        private Vector2Int Tile(Vec3 p) => new Vector2Int(
+            Mathf.Clamp((int)(p.X / ChunkSize), 0, _count - 1), Mathf.Clamp((int)(p.Z / ChunkSize), 0, _count - 1));
+
+        private void Changed(EntityId id)
+        {
+            if (_owners.TryGetValue(id, out var old))
+            {
+                _dirty.Add(old);
+                _chunks[old].Remove(id);
+                if (_chunks[old].Count == 0) _chunks.Remove(old);
+                _owners.Remove(id);
+            }
+            if (!_manager.TryGet(id, out var entity)) return;
+            var tile = Tile(entity.Position);
+            if (!_chunks.TryGetValue(tile, out var ids)) _chunks.Add(tile, ids = new List<EntityId>());
+            ids.Add(id);
+            _owners.Add(id, tile);
+            _dirty.Add(tile);
+        }
+
+        internal void Refresh(float dt)
+        {
+            _construction.Tick(dt, _detailAtPosition);
+            foreach (var pair in _chunks)
+            {
+                var tile = pair.Key;
+                if (!_levels.TryGetValue(tile, out var previous) || _detail(tile.x, tile.y) != previous) _dirty.Add(tile);
+            }
+            foreach (var tile in _dirty)
+            {
+                var level = _detail(tile.x, tile.y);
+                if (level == ChunkDetail.Far || (_levels.TryGetValue(tile, out var old) && old == ChunkDetail.Far))
+                    _blocks.Add(new Vector2Int(tile.x / BlockWidth, tile.y / BlockWidth));
+                if (_chunks.ContainsKey(tile)) _levels[tile] = level;
+                else _levels.Remove(tile);
+                _pages.Begin(tile.y * _count + tile.x, true);
+                if (level >= ChunkDetail.Overview) Draw(tile, level);
+                _pages.End();
+            }
+            foreach (var block in _blocks)
+            {
+                _pages.Begin(~(block.y * _count + block.x), true);
+                for (int z = block.y * BlockWidth; z < (block.y + 1) * BlockWidth; z++)
+                    for (int x = block.x * BlockWidth; x < (block.x + 1) * BlockWidth; x++)
+                    {
+                        var tile = new Vector2Int(x, z);
+                        if (_levels.TryGetValue(tile, out var level) && level == ChunkDetail.Far) Draw(tile, level);
+                    }
+                _pages.End();
+            }
+            _dirty.Clear();
+            _blocks.Clear();
+            _pages.Tick(dt);
+        }
+
+        internal static RoadPoint Facing(BuildingEntity b) => new RoadPoint(Mathf.Sin(b.YawRadians), Mathf.Cos(b.YawRadians));
+
+        private void Draw(Vector2Int tile, ChunkDetail level)
+        {
+            if (!_chunks.TryGetValue(tile, out var ids)) return;
+            foreach (var id in ids)
+            {
+                if (_construction.Active(id) || !_manager.TryGet(id, out var b)) continue;
+                _local.Clear();
+                var origin = RoadRibbonRenderer.Vector(b.Position);
+                bool full = level == ChunkDetail.Full;
+                if (b.CustomPolygon != null)
+                {
+                    JunctionSolver.TriangulatePolygon(b.CustomPolygon, _triangles);
+                    var color = b.Type == CellType.FarmField ? new Color32(153, 148, 77, 255) : new Color32(99, 154, 83, 255);
+                    for (int i = 0; i < _triangles.Count; i += 3)
+                        _pages.Reserve(3).AddTriangle(Vertex(i), Vertex(i + 1), Vertex(i + 2), Vector3.up, color);
+                    Vector3 Vertex(int i) { var p = b.CustomPolygon[_triangles[i]]; return new Vector3(p.X, origin.y + .03f, p.Z); }
+                    continue;
+                }
+                BuildLocal(_local, b, full);
+                _local.RotateHorizontal(0, Vector3.zero, Facing(b));
+                _pages.AppendModel(_local, origin);
+                Foundation(b);
+            }
+        }
+
+        internal static void BuildLocal(MeshBuilder mesh, BuildingEntity b, bool full)
+        {
+            var cell = new CityCell
+            {
+                Type = b.Type,
+                Model = b.Model,
+                Level = b.Level,
+                Height = b.Height,
+                Style = (byte)(b.Style + 1),
+                PlannedZoneDensity = b.OwnerParcel.IsValid ? (byte)(1 + (int)b.Density) : (byte)0,
+                LotWidth = (byte)(b.Width / 4),
+                LotDepth = (byte)(b.Depth / 4),
+                UtilityOutput = b.UtilityOutput,
+                HasUtilityModule = b.HasUtilityModule
+            };
+            if (b.Model == BuildingModel.RailStation)
+            {
+                cell.RailStationLayout = 1;
+                cell.RailStationFacing = RoadConnections.North;
+                var platformOrigin = new Vector3(0, 0, -2);
+                if (full) BuildingMeshFactory.Build(mesh, 0, 0, cell, 0, platformOrigin);
+                else BuildingMeshFactory.BuildOverview(mesh, cell, 0, platformOrigin);
+                return;
+            }
+            int style = BuildingStyleCatalog.Applies(cell) ? b.Style : -1;
+            if (b.Type == CellType.School && b.ParentBuildingId.IsValid)
+                BuildingMeshFactory.BuildSchoolWing(mesh, cell, Vector3.zero, 0, b.Width, b.Depth, full);
+            else if (b.Type == CellType.School)
+                BuildingMeshFactory.BuildSchoolCampus(mesh, cell, Vector3.zero, 0, b.Width, b.Depth, full);
+            else if (CitySimulation.IsMarinePort(b.Model))
+                BuildingMeshFactory.BuildMarinePort(mesh, b.Model, Vector3.zero, 0, 4, full);
+            else if (CitySimulation.IsFarm(b.Model) || CitySimulation.IsFarmFreightBuilding(b.Model))
+                BuildingMeshFactory.BuildFarmBuilding(mesh, b.Model, Vector3.zero, 0, full);
+            else if (CitySimulation.IsZoneLot(cell))
+                BuildingMeshFactory.BuildZoneLot(mesh, cell, b.Style, Vector3.zero, 4, full);
+            else if (full)
+                BuildingMeshFactory.Build(mesh, 0, 0, cell, 0, Vector3.zero, zonedStyle: style);
+            else
+                BuildingMeshFactory.BuildOverview(mesh, cell, 0, Vector3.zero, style);
+        }
+
+        private void Foundation(BuildingEntity b)
+        {
+            Span<Vec2> corners = stackalloc Vec2[4];
+            b.Footprint.GetCorners(corners);
+            var concrete = new Color32(164, 161, 151, 255);
+            for (int i = 0; i < 4; i++)
+            {
+                var a = corners[i];
+                var c = corners[(i + 1) % 4];
+                var topA = new Vector3(a.X, b.Position.Y + .02f, a.Z);
+                var topC = new Vector3(c.X, b.Position.Y + .02f, c.Z);
+                var lowA = new Vector3(a.X, Mathf.Min(b.Position.Y, _manager.Terrain.SampleHeight(a.X, a.Z)) - .06f, a.Z);
+                var lowC = new Vector3(c.X, Mathf.Min(b.Position.Y, _manager.Terrain.SampleHeight(c.X, c.Z)) - .06f, c.Z);
+                _pages.Reserve(4).AddQuad(lowA, lowC, topC, topA, (topA + topC) * .5f - RoadRibbonRenderer.Vector(b.Position), concrete);
+            }
+        }
+
+        public void Dispose()
+        {
+            _manager.BuildingChanged -= Changed;
+            _construction.Finished -= Changed;
+            _construction.Dispose();
+            _pages.Dispose();
+        }
+    }
+}

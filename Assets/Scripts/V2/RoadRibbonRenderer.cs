@@ -14,6 +14,7 @@ namespace XCity.V2
             White = new Color32(226, 226, 212, 255), Median = new Color32(109, 132, 83, 255), Steel = new Color32(130, 141, 148, 255);
         private readonly RoadNetworkV2 _net;
         private readonly ContinuousHeightmap _map;
+        private readonly BuildingRendererV2 _buildings;
         private readonly TerrainChunkRendererV2 _terrain;
         private readonly Material _groundMaterial, _seaMaterial;
         private readonly RibbonChunkPages _mesh;
@@ -44,7 +45,7 @@ namespace XCity.V2
         }
 
         internal RoadRibbonRenderer(Transform root, RoadNetworkV2 network, ContinuousHeightmap terrain,
-            Material surface, Material glow, Material sea, Material fresh, Texture terrainField = null, Texture shoreField = null)
+            Material surface, Material glow, Material sea, Material fresh, Texture terrainField = null, Texture shoreField = null, BuildingManagerV2 buildings = null)
         {
             _net = network; _map = terrain;
             _count = Mathf.CeilToInt(network.WorldSize / ChunkSize); _blockCount = (_count + BlockSize - 1) / BlockSize;
@@ -66,6 +67,7 @@ namespace XCity.V2
             if (shoreField != null) _seaMaterial.SetTexture("_XCityShoreTex", shoreField);
             _mesh = new RibbonChunkPages(root, _groundMaterial, glow, _seaMaterial, fresh);
             _terrain = new TerrainChunkRendererV2(terrain, Invalidate);
+            if (buildings != null) _buildings = new BuildingRendererV2(buildings, root, surface, DetailAt);
             network.EdgeChanged += EdgeChanged; network.NodeChanged += NodeChanged;
             network.QueryEdgesInBounds(new Bounds2D(0, 0, network.WorldSize, network.WorldSize), _ids);
             foreach (var id in _ids) _edgeChanges.Add(id);
@@ -217,6 +219,7 @@ namespace XCity.V2
                 }
             }
             _mesh.Tick(Time.unscaledDeltaTime);
+            _buildings?.Refresh(Time.unscaledDeltaTime);
         }
 
         private void BuildTile(int key, ChunkDetail detail)
@@ -509,6 +512,7 @@ namespace XCity.V2
         public void Dispose()
         {
             _net.NodeChanged -= NodeChanged; _net.EdgeChanged -= EdgeChanged;
+            _buildings?.Dispose();
             _terrain.Dispose();
             _mesh.Dispose();
             UnityEngine.Object.Destroy(_groundMaterial);

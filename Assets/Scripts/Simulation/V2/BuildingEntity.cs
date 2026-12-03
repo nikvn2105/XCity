@@ -1,0 +1,377 @@
+using System;
+using System.Collections.Generic;
+
+namespace XCity.V2
+{
+    public struct RoadAccessPoint
+    {
+        public EntityId EdgeId;
+        public float Distance;
+        public sbyte Side;
+        public Vec3 RoadPoint, OutwardNormal;
+        public bool IsValid => EdgeId.IsValid;
+    }
+
+    public struct BuildingEntity
+    {
+        public EntityId Id, OwnerParcel, DistrictId, ParentBuildingId;
+        public CellType Type;
+        public BuildingModel Model;
+        public Vec3 Position;
+        public float YawRadians, Width, Depth, Height;
+        public byte Level, Style, UtilityOutput, EducationLevel, HousingStress;
+        public Density Density;
+        public RoadAccessPoint Access;
+        public Obb2D Footprint;
+        public bool HasUtilityModule, Powered, Watered, Sewered, DirtyWater;
+        public ushort ResidentCount;
+        public Vec2[] CustomPolygon;
+    }
+
+    public sealed class BuildingPlacementUndo
+    {
+        internal BuildingManagerV2 Owner;
+        internal BuildingEntity Entity;
+        internal TerrainPatchDiff Patch;
+        internal ZoneParcel Parcel;
+        internal int Cost;
+        public EntityId BuildingId => Entity.Id;
+        public bool Undo() => Owner.Undo(this);
+        public bool Redo() => Owner.Redo(this);
+    }
+
+    public sealed class BuildingManagerV2
+    {
+        private readonly RoadNetworkV2 _roads;
+        private readonly ZoneStripSystem _zones;
+        private readonly DistrictManagerV2 _districts;
+        private readonly EntityPool<BuildingEntity> _entities = new EntityPool<BuildingEntity>();
+        private readonly SpatialHash2D _index;
+        private readonly List<EntityId> _hits = new List<EntityId>();
+        private readonly Stack<BuildingPlacementUndo> _undo = new Stack<BuildingPlacementUndo>();
+        private readonly Stack<BuildingPlacementUndo> _redo = new Stack<BuildingPlacementUndo>();
+        public ContinuousHeightmap Terrain { get; }
+        public int Money { get; private set; }
+        public int Version { get; private set; }
+        public event Action<EntityId> BuildingChanged;
+
+        public BuildingManagerV2(RoadNetworkV2 roads, ContinuousHeightmap terrain, int budget,
+            ZoneStripSystem zones = null, DistrictManagerV2 districts = null)
+        {
+            _roads = roads ?? throw new ArgumentNullException(nameof(roads));
+            Terrain = terrain ?? throw new ArgumentNullException(nameof(terrain));
+            _zones = zones ?? new ZoneStripSystem(roads, terrain);
+            _districts = districts;
+            _index = new SpatialHash2D(roads.WorldSize);
+            Money = budget;
+        }
+
+        public void CopyIds(List<EntityId> ids) => _entities.CopyAliveIds(ids);
+        public bool TryGet(EntityId id, out BuildingEntity b)
+        {
+            if (!_entities.TryGet(id, out b)) return false;
+            if (b.CustomPolygon != null) b.CustomPolygon = (Vec2[])b.CustomPolygon.Clone();
+            if (_districts != null) _districts.TryFindDistrictAt(b.Footprint.Center, out b.DistrictId);
+            return true;
+        }
+
+        public static bool NeedsShore(BuildingModel m) => BuildingCatalog.NeedsShore(m) ||
+            CitySimulation.IsMarinePort(m) || m == BuildingModel.LargeWaterPump || m == BuildingModel.WastewaterWorks;
+        public static bool NeedsRoad(BuildingModel m) => !NeedsShore(m) && !ParkCatalog.IsPark(m) &&
+            m != BuildingModel.WindPlant && m != BuildingModel.RiceFarm && m != BuildingModel.VegetableFarm;
+
+        private static BuildingEntity Create(BuildingModel m)
+        {
+            var data = BuildingCatalog.Get(m);
+            // Through-stations use the six-tile passenger layout from ThroughStationPlacementLot.
+            var size = m == BuildingModel.RailStation ? new BuildingFootprint(3, 2) : BuildingCatalog.Footprint(m);
+            return new BuildingEntity
+            {
+                Model = m,
+                Type = m == BuildingModel.Default ? CellType.Residential : data.Type,
+                Width = size.Width * 4,
+                Depth = size.Depth * 4,
+                Height = m == BuildingModel.Default ? 2 : data.Height,
+                Density = BuildingCatalog.DensityOf(m),
+                Level = 1
+            };
+        }
+
+        private static int Cost(BuildingEntity b) => b.ParentBuildingId.IsValid && b.Type == CellType.School
+            ? CitySimulation.SchoolWing(b.Model).Cost : b.Type == CellType.FarmField ? CitySimulation.FarmFieldCost : b.Model == BuildingModel.Default ? CitySimulation.ZoneCost : BuildingCatalog.Get(b.Model).Cost;
+
+        public byte PickStyleContinuous(Vec2 p)
+        {
+            _index.QueryRadius(p, 24, _hits);
+            int mask = 0;
+            foreach (var id in _hits) mask |= 1 << _entities.GetRef(id).Style;
+            for (byte i = 0; i < 3; i++) if ((mask & (1 << i)) == 0) return i;
+            return 0;
+        }
+
+        private static RoadAccessPoint Access(RoadEdge edge, float s, sbyte side)
+        {
+            edge.Curve.SampleAtDistance(s, out var p, out var t);
+            Vec2 n = new Vec2(t.X, t.Z).Normalized.PerpRight * side;
+            float w = RoadProfile.Get(edge.Kind).HalfWidth;
+            return new RoadAccessPoint
+            {
+                EdgeId = edge.Id,
+                Side = side,
+                Distance = s,
+                RoadPoint = new Vec3(p.X + n.X * w, p.Y, p.Z + n.Z * w),
+                OutwardNormal = new Vec3(n.X, 0, n.Z)
+            };
+        }
+
+        public bool TryQuoteManualPlacement(BuildingModel model, Vec2 p, float yaw, float setback, out BuildingEntity b)
+        {
+            b = Create(model);
+            if (!Enum.IsDefined(typeof(BuildingModel), model) || !float.IsFinite(p.X) || !float.IsFinite(p.Z) ||
+                !float.IsFinite(yaw) || !(setback >= 0) || !float.IsFinite(setback)) return false;
+            if (NeedsRoad(model))
+            {
+                _roads.QueryEdgesInRadius(p, 24 + setback, _hits);
+                float best = float.PositiveInfinity;
+                foreach (var id in _hits)
+                {
+                    _roads.TryGetEdge(id, out var edge);
+                    if (edge.Elevation != RoadElevationMode.Ground || !RoadProfile.Get(edge.Kind).AllowsZoning) continue;
+                    float s = edge.Curve.ClosestPoint(p, out float t, out float d);
+                    if (d >= best || d > (24 + setback) * (24 + setback)) continue;
+                    var point = edge.Curve.Evaluate(t);
+                    var tangent = edge.Curve.Tangent(t);
+                    sbyte side = (sbyte)(Vec2.Dot(p - new Vec2(point.X, point.Z), new Vec2(tangent.X, tangent.Z).PerpRight) >= 0 ? 1 : -1);
+                    b.Access = Access(edge, s, side);
+                    best = d;
+                }
+                if (!b.Access.IsValid) return false;
+                var a = b.Access;
+                var normal = new Vec2(a.OutwardNormal.X, a.OutwardNormal.Z);
+                p = new Vec2(a.RoadPoint.X, a.RoadPoint.Z) + normal * (setback + b.Depth / 2);
+                yaw = MathF.Atan2(-normal.X, -normal.Z);
+            }
+            b.YawRadians = yaw;
+            b.Footprint = Obb2D.FromAngle(p, b.Width / 2, b.Depth / 2, -yaw);
+            return Prepare(ref b);
+        }
+
+        private bool Prepare(ref BuildingEntity b)
+        {
+            Vec2 p = b.Footprint.Center;
+            b.Position = new Vec3(p.X, Terrain.SampleHeight(p.X, p.Z), p.Z);
+            b.Style = PickStyleContinuous(p);
+            return Money >= Cost(b) && Fits(b);
+        }
+
+        private bool Fits(BuildingEntity b)
+        {
+            var box = b.Footprint;
+            Span<Vec2> corners = stackalloc Vec2[4];
+            box.GetCorners(corners);
+            ReadOnlySpan<Vec2> shape = b.CustomPolygon == null ? corners : b.CustomPolygon;
+            float limit = Math.Min(Terrain.WorldSize, _roads.WorldSize);
+            bool shore = false;
+            foreach (var v in shape)
+            {
+                if (!(v.X >= 0 && v.X <= limit && v.Z >= 0 && v.Z <= limit) ||
+                    !Terrain.IsLand(v.X, v.Z) || Terrain.SampleSlope(v.X, v.Z) > ZoneStripSystem.MaxSlope) return false;
+                var outside = v + (v - box.Center).Normalized * Terrain.VertexSpacing;
+                shore |= outside.X >= 0 && outside.X <= limit && outside.Z >= 0 && outside.Z <= limit && !Terrain.IsLand(outside.X, outside.Z);
+            }
+            var bounds = box.GetBounds();
+            // Hermite terrain can have a horizontal tangent at a sharp peak. Sample the spans too.
+            float spacing = Terrain.VertexSpacing * .5f;
+            for (int x = (int)MathF.Ceiling(bounds.MinX / spacing); x * spacing <= bounds.MaxX; x++)
+                for (int z = (int)MathF.Ceiling(bounds.MinZ / spacing); z * spacing <= bounds.MaxZ; z++)
+                {
+                    var vertex = new Vec2(x * spacing, z * spacing);
+                    if (!(b.CustomPolygon == null ? box.ContainsPoint(vertex) : Geometry2D.PointInPolygon(vertex, shape))) continue;
+                    if (!Terrain.IsLand(vertex.X, vertex.Z) || Terrain.SampleSlope(vertex.X, vertex.Z) > ZoneStripSystem.MaxSlope) return false;
+                }
+            if (NeedsShore(b.Model) && !shore) return false;
+            // Shared curb and parcel boundaries may touch.
+            var inside = new Obb2D(box.Center, Math.Max(0, box.HalfWidth - .01f), Math.Max(0, box.HalfDepth - .01f), box.Cos, box.Sin);
+            if (_zones.IntersectsRoad(inside, b.CustomPolygon)) return false;
+            _index.QueryBounds(box.GetBounds(), _hits);
+            foreach (var id in _hits)
+            {
+                var other = _entities.GetRef(id);
+                if (b.CustomPolygon != null && other.CustomPolygon != null)
+                { if (Geometry2D.PolygonsOverlap(b.CustomPolygon, other.CustomPolygon)) return false; }
+                else if (other.CustomPolygon != null)
+                { if (Geometry2D.OverlapsPolygon(inside, other.CustomPolygon)) return false; }
+                else if (b.CustomPolygon != null)
+                { if (Geometry2D.OverlapsPolygon(other.Footprint, b.CustomPolygon)) return false; }
+                else if (Geometry2D.Overlaps(inside, other.Footprint)) return false;
+            }
+            return true;
+        }
+
+        public bool TryPlaceManual(BuildingModel m, Vec2 p, float yaw, float setback, out BuildingPlacementUndo command)
+        {
+            command = null;
+            if (!TryQuoteManualPlacement(m, p, yaw, setback, out var b)) return false;
+            b.Id = _entities.Allocate();
+            command = Commit(b, default);
+            return true;
+        }
+
+        public bool TryPlaceOnParcel(EntityId edge, sbyte side, ushort col, byte width, byte depth, BuildingModel m, out BuildingPlacementUndo command)
+        {
+            command = null;
+            if (!Enum.IsDefined(typeof(BuildingModel), m)) return false;
+            var b = Create(m);
+            if (!_zones.TryPlanParcel(edge, side, col, width, depth, out var parcel)) return false;
+            _roads.TryGetEdge(edge, out var road);
+            b.Access = Access(road, parcel.FrontageDistance, side);
+            b.Footprint = parcel.Footprint;
+            b.Width = width * 4;
+            b.Depth = depth * 4;
+            b.YawRadians = parcel.YawRadians;
+            b.Density = (Density)parcel.Density;
+            if (m == BuildingModel.Default)
+                b.Type = parcel.Category == ZoneCategory.Industrial ? CellType.Industrial : parcel.Category == ZoneCategory.Commercial ? CellType.Commercial : CellType.Residential;
+            var category = b.Type == CellType.Residential ? ZoneCategory.Residential : b.Type == CellType.Commercial ?
+                ZoneCategory.Commercial : b.Type == CellType.Industrial ? ZoneCategory.Industrial : ZoneCategory.None;
+            if (category != parcel.Category || !Prepare(ref b)) return false;
+            b.Id = _entities.Allocate();
+            _zones.ClaimParcel(ref parcel, b.Id);
+            b.OwnerParcel = parcel.Id;
+            command = Commit(b, parcel);
+            return true;
+        }
+
+        public bool TryAttachSchoolWing(EntityId parent, Vec2 p, float yaw, out BuildingPlacementUndo command)
+        {
+            command = null;
+            if (!_entities.TryGet(parent, out var school) || school.Type != CellType.School || school.ParentBuildingId.IsValid) return false;
+            var b = Create(school.Model);
+            b.ParentBuildingId = parent;
+            b.Access = school.Access;
+            b.Width = 4;
+            b.Depth = 4 * CitySimulation.SchoolWing(school.Model).Length;
+            b.YawRadians = yaw;
+            if (!float.IsFinite(yaw) || !float.IsFinite(p.X) || !float.IsFinite(p.Z) || Vec2.Distance(p, school.Footprint.Center) > school.Width + 8) return false;
+            b.Footprint = Obb2D.FromAngle(p, b.Width / 2, b.Depth / 2, -yaw);
+            if (!Prepare(ref b)) return false;
+            b.Id = _entities.Allocate();
+            command = Commit(b, default);
+            return true;
+        }
+
+        public bool TryAttachFarmField(EntityId parent, Vec2[] ring, out BuildingPlacementUndo command)
+        {
+            command = null;
+            if (!_entities.TryGet(parent, out var farm) || farm.Type == CellType.FarmField ||
+                (farm.Model != BuildingModel.RiceFarm && farm.Model != BuildingModel.VegetableFarm)) return false;
+            return PlacePolygon(farm.Model, CellType.FarmField, parent, ring, out command);
+        }
+
+        public bool TryPlaceCustomPark(Vec2[] ring, out BuildingPlacementUndo command) =>
+            PlacePolygon(BuildingModel.SmallPark, CellType.CivicService, default, ring, out command);
+
+        private bool PlacePolygon(BuildingModel model, CellType type, EntityId parent, Vec2[] ring, out BuildingPlacementUndo command)
+        {
+            command = null;
+            if (ring == null || ring.Length < 3) return false;
+            var triangles = new List<int>();
+            foreach (var v in ring) if (!float.IsFinite(v.X) || !float.IsFinite(v.Z)) return false;
+            if (!JunctionSolver.TriangulatePolygon(ring, triangles)) return false;
+            var bounds = new Bounds2D(ring[0].X, ring[0].Z, ring[0].X, ring[0].Z);
+            foreach (var v in ring) bounds = bounds.Encapsulate(v);
+            var b = Create(model);
+            b.ParentBuildingId = parent;
+            b.Type = type;
+            b.Width = bounds.Width;
+            b.Depth = bounds.Depth;
+            b.CustomPolygon = (Vec2[])ring.Clone();
+            b.Footprint = Obb2D.FromAngle(bounds.Center, b.Width / 2, b.Depth / 2, 0);
+            if (!Prepare(ref b)) return false;
+            b.Id = _entities.Allocate();
+            command = Commit(b, default);
+            return true;
+        }
+
+        private BuildingPlacementUndo Commit(BuildingEntity b, ZoneParcel parcel)
+        {
+            var edits = new List<HeightEdit>();
+            TerrainCutAndFill.ApplyParcelGrading(Terrain, b.Footprint, b.Position.Y, 1, edits, b.CustomPolygon);
+            var cmd = new BuildingPlacementUndo { Owner = this, Entity = b, Patch = new TerrainPatchDiff(edits), Parcel = parcel, Cost = Cost(b) };
+            _entities.GetRef(b.Id) = b;
+            _index.Insert(b.Id, b.Footprint.GetBounds());
+            Money -= cmd.Cost;
+            _undo.Push(cmd);
+            _redo.Clear();
+            Notify(b.Id);
+            return cmd;
+        }
+
+        private void Notify(EntityId id)
+        {
+            Version++;
+            BuildingChanged?.Invoke(id);
+        }
+
+        internal bool Undo(BuildingPlacementUndo cmd)
+        {
+            if (_undo.Count == 0 || _undo.Peek() != cmd || !cmd.Patch.Matches(Terrain, true)) return false;
+            var b = cmd.Entity;
+            if (b.OwnerParcel.IsValid) _zones.ReleaseParcel(b.OwnerParcel);
+            _index.Remove(b.Id);
+            _entities.Release(b.Id);
+            cmd.Patch.Revert(Terrain);
+            Money += cmd.Cost;
+            _undo.Pop();
+            _redo.Push(cmd);
+            Notify(b.Id);
+            return true;
+        }
+
+        internal bool Redo(BuildingPlacementUndo cmd)
+        {
+            if (_redo.Count == 0 || _redo.Peek() != cmd || Money < cmd.Cost || !cmd.Patch.Matches(Terrain, false) || !Fits(cmd.Entity)) return false;
+            var b = cmd.Entity;
+            if (b.Access.IsValid)
+            {
+                if (!_roads.TryGetEdge(b.Access.EdgeId, out var road) || road.Elevation != RoadElevationMode.Ground ||
+                    !RoadProfile.Get(road.Kind).AllowsZoning || b.Access.Distance > road.Length) return false;
+                var current = Access(road, b.Access.Distance, b.Access.Side);
+                if (Vec3.DistanceSq(current.RoadPoint,b.Access.RoadPoint) > 1e-6f ||
+                    Vec3.Dot(current.OutwardNormal,b.Access.OutwardNormal) < .99999f) return false;
+            }
+            if (b.OwnerParcel.IsValid)
+            {
+                var p = cmd.Parcel;
+                if (!_zones.CanRestoreParcel(p.Id) || !_zones.TryPlanParcel(p.EdgeId, p.Side, p.StartCol, p.WidthCols, p.DepthRows, out var renewed)) return false;
+                if (renewed.Category != p.Category || renewed.Density != p.Density || !renewed.Footprint.Equals(p.Footprint))
+                    return false;
+                renewed.Id = p.Id;
+                _zones.ClaimParcel(ref renewed, b.Id);
+            }
+            cmd.Patch.Apply(Terrain);
+            _entities.RestoreAt(b.Id, b);
+            _index.Insert(b.Id, b.Footprint.GetBounds());
+            Money -= cmd.Cost;
+            _redo.Pop();
+            _undo.Push(cmd);
+            Notify(b.Id);
+            return true;
+        }
+
+        public bool RemoveBuilding(EntityId id)
+        {
+            if (!_entities.TryGet(id, out var b)) return false;
+            var ids = new List<EntityId>();
+            CopyIds(ids);
+            foreach (var child in ids) if (_entities.GetRef(child).ParentBuildingId == id) return false;
+            if (b.OwnerParcel.IsValid) _zones.ReleaseParcel(b.OwnerParcel);
+            _index.Remove(id);
+            _entities.Release(id);
+            _undo.Clear();
+            _redo.Clear();
+            Notify(id);
+            return true;
+        }
+    }
+}
