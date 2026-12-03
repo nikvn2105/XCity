@@ -38,13 +38,14 @@ namespace XCity
                 var detached = new RoadPoint(aligned.X, start.Z + .72f);
                 ContinueGesture(ScreenPoint(detached));
                 CheckReview(_roadSnap == RoadSnap.None && _streetEnd.HasValue &&
-                    (_streetEnd.Value - detached).LengthSquared < .001f && _constructionGhostRenderer.enabled,
+                    (_streetEnd.Value - RoadSegment.RoundPlacementEnd(start, detached)).LengthSquared < .001f && _constructionGhostRenderer.enabled,
                     "distant swipe caught or lost the preview");
                 ContinueGesture(ScreenPoint(end));
                 EndGesture(ScreenPoint(end));
                 CheckReview(_pendingBuild == PendingBuild.Curve && _confirmBuild.interactable &&
                     _streetAnchor.HasValue && (_streetAnchor.Value - start).LengthSquared < .001f &&
-                    _streetEnd.HasValue && (_streetEnd.Value - end).LengthSquared < .001f, "the anchored swipe shifted an endpoint");
+                    _streetEnd.HasValue && (_streetEnd.Value - RoadSegment.RoundPlacementEnd(start, end)).LengthSquared < .001f,
+                    "the anchored swipe did not place the endpoint at a whole-meter length");
                 var street = RoadCurve(_roadAnchor.Value, _curvePreviewEnd.Value);
                 _confirmBuild.onClick.Invoke();
                 ClearRoadAnchor();

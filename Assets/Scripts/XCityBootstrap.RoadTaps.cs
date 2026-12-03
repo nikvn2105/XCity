@@ -482,6 +482,8 @@ namespace XCity
             _roadSnapPointer = screen;
             RoadSnapCandidate previousTarget = _roadSnapTarget;
             point = RoadPlacementPoint(point, screen, align: true, out var snap);
+            if (snap is not (RoadSnap.Centerline or RoadSnap.Entrance))
+                point = RoadSegment.RoundPlacementEnd(_streetAnchor.Value, point);
             if ((point - _streetAnchor.Value).LengthSquared < .04f)
             {
                 HideCurvePreview();

@@ -409,7 +409,19 @@ namespace XCity.Tests
             Assert.Equal("1 km", UiText.FormatMapDistance(250f));
             Assert.Equal("64 m²", UiText.DistrictLandCells(4));
             Assert.Contains("$50/16 m² mỗi 2 m cao độ", UiText.TerraformPrice(50));
-            Assert.Equal("40 m · 90° · Dốc " + 0f.ToString("0.0") + "%", UiText.RoadMeasurements(10f, 90f, 0f));
+            Assert.Equal("40 m · 90° · Dốc " + 0f.ToString("0.0") + "%", UiText.RoadMeasurements(10.1f, 90f, 0f));
+        }
+
+        [Fact]
+        public void FreeRoadPlacementRoundsLengthWithoutTurningTheRoad()
+        {
+            var start = new RoadPoint(2f, 3f);
+            var aim = new RoadPoint(7f, 8f);
+            var end = RoadSegment.RoundPlacementEnd(start, aim);
+            var delta = end - start;
+            Assert.InRange(delta.Length * CitySimulation.MetersPerCell, 27.999f, 28.001f);
+            Assert.Equal(delta.X, delta.Z, 5);
+            Assert.Equal(start, RoadSegment.RoundPlacementEnd(start, start));
         }
 
         [Fact]

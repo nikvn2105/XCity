@@ -25,6 +25,15 @@ namespace XCity
             starterCubic = wideAvenue = diagonalBridge = false; c2x = c2z = bridgeChannel = 0f;
         }
 
+        internal static RoadPoint RoundPlacementEnd(RoadPoint start, RoadPoint end)
+        {
+            RoadPoint delta = end - start;
+            float length = delta.Length;
+            if (length == 0f) return start;
+            float meters = MathF.Round(length * CitySimulation.MetersPerCell, MidpointRounding.AwayFromZero);
+            return start + delta * (meters / (length * CitySimulation.MetersPerCell));
+        }
+
         internal const float MaxSliderBend = 16f;
 
         internal static RoadSegment FromBend(int x, int z, int endX, int endZ, RoadType type, float bend)

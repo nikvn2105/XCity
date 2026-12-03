@@ -710,12 +710,12 @@ namespace XCity
             return rounded >= 1000d ? $"{rounded / 1000d:0.###} km" : $"{rounded:0.#} m";
         }
 
-        internal static string FormatMapDistance(float cells) => FormatDistance(cells * WorldTerrain.MetersPerCell);
+        internal static string FormatMapDistance(float cells) => FormatDistance(cells * CitySimulation.MetersPerCell);
         private static string MapDimensions(int width, int depth) => $"{FormatMapDistance(width)} × {FormatMapDistance(depth)}";
-        private static long AreaSquareMeters(int cells) => (long)cells * WorldTerrain.MetersPerCell * WorldTerrain.MetersPerCell;
+        private static long AreaSquareMeters(int cells) => (long)cells * CitySimulation.MetersPerCell * CitySimulation.MetersPerCell;
         private static string MapArea(int cells) => $"{AreaSquareMeters(cells):N0} m²";
         internal static string RoadMeasurements(float length, float heading, float grade) =>
-            $"{FormatMapDistance(length)} · {heading:0}° · Dốc {grade:0.0}%";
+            $"{FormatDistance(System.MathF.Round(length * CitySimulation.MetersPerCell, System.MidpointRounding.AwayFromZero))} · {heading:0}° · Dốc {grade:0.0}%";
         internal static string LinearPrice(int amount) => $"Chi phí: ${amount:N0}/{FormatMapDistance(1)}";
         internal static string BridgeMaximumSpan(int waterCells) => $"Nhịp qua nước tối đa {FormatMapDistance(waterCells)}";
 

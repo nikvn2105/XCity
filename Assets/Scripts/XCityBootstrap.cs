@@ -52,7 +52,7 @@ namespace XCity
     public partial class XCityBootstrap : MonoBehaviour
     {
         private const int GridSize = CitySimulation.GridSize;
-        private const float CellSize = WorldTerrain.MetersPerCell;
+        private const float CellSize = CitySimulation.MetersPerCell;
         private const float TickInterval = GameClock.TickSeconds;
 #if !XCITY_CAPTURE_PREVIEW
         private static string _previewOutput => null;
