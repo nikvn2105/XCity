@@ -28,7 +28,7 @@ namespace XCity
             RoadType b = (RoadType)Enum.Parse(typeof(RoadType), Option("-joinB", "Street"), true);
             float angle = float.Parse(Option("-joinAngle", "30"), CultureInfo.InvariantCulture);
             string contact = Option("-joinContact", "end");
-            string[] contacts = { "end", "body", "cross", "parallel", "short", "blocked", "chunk" };
+            string[] contacts = { "end", "body", "cross", "parallel", "short", "blocked", "chunk", "overpass", "undo" };
             bool reverse = Array.IndexOf(args, "-joinReverse") >= 0;
             bool batch = Array.IndexOf(args, "-joinBatch") >= 0;
             float bendA = float.Parse(Option("-joinBendA", "0"), CultureInfo.InvariantCulture);
@@ -69,8 +69,15 @@ namespace XCity
                 var outer = join + direction * 8;
                 var target = contact == "cross" ? join - direction * 7 : join;
                 if (contact == "parallel") outer = join + new RoadPoint(4, 2);
+                if (contact == "overpass")
+                {
+                    left = join - new RoadPoint(13, 0);
+                    right = join + new RoadPoint(13, 0);
+                    target = join - direction * 7;
+                }
                 var seed = RoadSegment.FromBend(reverse ? outer : left, reverse ? target : right, reverse ? b : a, reverse ? bendB : bendA);
-                bool prepared = _city.TryBuildSliderRoad(seed);
+                bool prepared = contact == "overpass" ? seed.type == RoadType.Highway && _city.TryBuildElevatedHighway(seed, 1, out _) :
+                    _city.TryBuildSliderRoad(seed);
                 if (prepared) undo++;
                 if (prepared && contact == "parallel")
                 {
@@ -132,6 +139,26 @@ namespace XCity
                 }
                 result += $" authoredMatch={match} changed={changed} debit={money-_city.Money} forward={forward} backward={backward}";
                 bool Route(RoadPoint u, RoadPoint v) => _city.Roads.TryFindPath((int)u.X,(int)u.Z,(int)v.X,(int)v.Z,route);
+                if (contact == "undo" && ready && changed)
+                {
+                    ClearRoadAnchor();
+                    SelectTool(BuildTool.Bulldoze);
+                    var point = Vector2.Lerp(from, to, .35f);
+                    BeginGesture(point); EndGesture(point);
+                    bool staged = _pendingBuild != PendingBuild.None && _confirmBuild.interactable;
+                    if (staged)
+                    {
+                        _confirmBuild.onClick.Invoke();
+                        _cityRenderer.RebuildDirtyChunks(int.MaxValue);
+                        yield return new WaitForEndOfFrame();
+                        WriteUiKitPreviewFrame("removed.png");
+                        UndoBuild();
+                        _cityRenderer.RebuildDirtyChunks(int.MaxValue);
+                        yield return new WaitForEndOfFrame();
+                        WriteUiKitPreviewFrame("restored.png");
+                    }
+                    result += $" demolitionStaged={staged} restoredRoute={Route(left, outer)}";
+                }
                 File.WriteAllText(Path.Combine(_previewOutput,"result.txt"), result);
                 Debug.Log("XCITY_JOIN " + result);
                 if (batch) { Application.Quit(prepared && (ready || !changed) ? 0 : 1); yield break; }
