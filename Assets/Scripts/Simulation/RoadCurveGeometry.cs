@@ -18,6 +18,27 @@ namespace XCity
         public static RoadPoint operator /(RoadPoint a, float b) => a * (1f / b);
     }
 
+    internal readonly struct RoadSnapCandidate
+    {
+        internal readonly RoadPoint Point, Heading;
+        internal readonly RoadArc Arc;
+        internal readonly int Segment, Cell;
+        internal readonly bool Endpoint;
+
+        internal RoadSnapCandidate(RoadPoint point, RoadPoint heading, RoadArc arc, int segment, int cell, bool endpoint)
+        {
+            Point = point;
+            Heading = heading;
+            Arc = arc;
+            Segment = segment;
+            Cell = cell;
+            Endpoint = endpoint;
+        }
+
+        internal bool SameRoad(RoadSnapCandidate other) => Segment != 0 ? Segment == other.Segment :
+            other.Segment == 0 && Cell == other.Cell;
+    }
+
     internal readonly struct RoadBend
     {
         internal readonly RoadPoint First, Second, Center;
@@ -706,15 +727,22 @@ namespace XCity
             TryProjectCenter(point, radius, out onRoad, out forward, out _, buildingType == RoadType.Highway, elevated,
                 preferStreetEndpoint: buildingType == RoadType.Street);
 
+        internal void CollectStreetSnapCandidates(RoadPoint point, float radius, List<RoadSnapCandidate> candidates)
+        {
+            candidates.Clear();
+            TryProjectCenter(point, radius, out _, out _, out _, preferStreetEndpoint: true, snapCandidates: candidates);
+        }
+
         private bool TryProjectCenter(RoadPoint point, float radius, out RoadPoint onRoad,
             out RoadPoint forward, out int roadCell, bool highway = false, bool elevated = false, bool streetOnly = false,
-            bool frontage = false, RoadPoint excludeFacing = default, bool preferStreetEndpoint = false)
+            bool frontage = false, RoadPoint excludeFacing = default, bool preferStreetEndpoint = false,
+            List<RoadSnapCandidate> snapCandidates = null)
         {
             RoadPoint nearest = default, heading = default;
             int selected = -1;
             float best = radius * radius;
             bool snappedToEndpoint = false;
-            float endpointRange = Math.Min(radius, .24f);
+            float endpointRange = Math.Min(radius, snapCandidates != null ? .4f : .24f);
             int reach = (int)Math.Ceiling(radius) + 1;
             int cx = (int)Math.Floor(point.X), cz = (int)Math.Floor(point.Z);
             Span<int> examined = stackalloc int[(2 * reach + 1) * (2 * reach + 1)];
@@ -770,10 +798,10 @@ namespace XCity
                     if (streetOnly && _city.RoadSegments[owner].type != RoadType.Street) continue;
                     if (preferStreetEndpoint && _city.RoadSegments[owner].type == RoadType.Street)
                     {
-                        Consider(arc.Sample(0f, out var startHeading), startHeading, endpoint: true);
-                        Consider(arc.Sample(arc.Length, out var endHeading), endHeading, endpoint: true);
+                        Consider(arc.Sample(0f, out var startHeading), startHeading, endpoint: true, arc, owner);
+                        Consider(arc.Sample(arc.Length, out var endHeading), endHeading, endpoint: true, arc, owner);
                     }
-                    Consider(arc.Sample(arc.ClosestDistance(point), out var tangent), tangent);
+                    Consider(arc.Sample(arc.ClosestDistance(point), out var tangent), tangent, arc: arc, segment: owner);
                     continue;
                 }
                 if (streetOnly) continue;
@@ -793,9 +821,9 @@ namespace XCity
                     if (((int)links & (1 << dir)) == 0) continue;
                     RoadPoint direction = Step(dir);
                     float d = Math.Clamp(RoadPoint.Dot(point - center, direction), 0f, .5f);
-                    Consider(center + direction * d, direction);
+                    Consider(center + direction * d, direction, sourceCell: CitySimulation.CellIndex(x, z));
                 }
-                if (links == RoadConnections.None) Consider(center, default);
+                if (links == RoadConnections.None) Consider(center, default, sourceCell: CitySimulation.CellIndex(x, z));
             }
 
             onRoad = nearest;
@@ -803,15 +831,25 @@ namespace XCity
             roadCell = selected;
             return selected >= 0;
 
-            void Consider(RoadPoint projected, RoadPoint tangent, bool endpoint = false)
+            void Consider(RoadPoint projected, RoadPoint tangent, bool endpoint = false, RoadArc arc = null,
+                int segment = 0, int sourceCell = -1)
             {
                 float distance = (projected - point).LengthSquared;
                 int x = (int)Math.Floor(projected.X), z = (int)Math.Floor(projected.Z);
-                if (!endpoint && snappedToEndpoint || endpoint && distance >= endpointRange * endpointRange ||
-                    endpoint == snappedToEndpoint && distance >= best || !CitySimulation.IsInBounds(x, z)) return;
+                if (!CitySimulation.IsInBounds(x, z) ||
+                    endpoint && distance >= endpointRange * endpointRange) return;
+                if (snapCandidates == null && (!endpoint && snappedToEndpoint ||
+                    endpoint == snappedToEndpoint && distance >= best)) return;
                 CityCell cell = _city.GetCell(x, z);
                 if (!highway && (cell.Type != CellType.Road || cell.RoadType == RoadType.Highway ||
                     streetOnly && cell.RoadType != RoadType.Street || frontage && !HasFrontage(cell))) return;
+                if (snapCandidates != null)
+                {
+                    if (distance < radius * radius && HasFrontage(cell))
+                        snapCandidates.Add(new RoadSnapCandidate(projected, tangent, arc, segment,
+                            sourceCell >= 0 ? sourceCell : CitySimulation.CellIndex(x, z), endpoint));
+                    return;
+                }
                 if (frontage)
                 {
                     tangent = tangent.LengthSquared > 0f ? tangent.Right : (projected - point).Unit;

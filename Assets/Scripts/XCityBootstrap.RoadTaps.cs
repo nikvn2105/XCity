@@ -13,6 +13,12 @@ namespace XCity
         private const float RoadSnapRange = .32f;
         private const float RoadSnapReleaseRange = .42f;
         private RoadSnap _roadSnap;
+        private RoadSnapCandidate _roadSnapTarget;
+        private readonly List<RoadSnapCandidate> _streetSnapCandidates = new List<RoadSnapCandidate>(24);
+        private Vector2? _roadSnapPointer;
+        private Vector2 _roadDragDirection;
+        private MeshRenderer _roadSnapHighlight;
+        private Mesh _roadSnapHighlightMesh;
         private bool _roadSnapEnabled = true;
         private Button _roadSnapToggle;
         private Text _roadSnapCaption, _roadMeasurements;
@@ -106,19 +112,24 @@ namespace XCity
         {
             snap = RoadSnap.None;
             if (!_roadSnapEnabled) return point;
-            if (align && _activeRoadType == RoadType.Street && _streetAnchor is RoadPoint start &&
-                _city.TrySnapBuildingEntrance(point, start, _roadSnap == RoadSnap.Entrance ? RoadSnapReleaseRange : RoadSnapRange,
-                    out var entrance) && WithinSnapScreenRange(entrance, screen, _roadSnap == RoadSnap.Entrance))
+            if (align && _activeRoadType == RoadType.Street)
             {
-                snap = RoadSnap.Entrance;
-                return entrance;
+                if (TryChooseStreetSnap(point, screen, out var chosenRoad, out snap))
+                {
+                    _roadSnapTarget = chosenRoad;
+                    return chosenRoad.Point;
+                }
             }
-            float range = _roadSnap == RoadSnap.Centerline ? RoadSnapReleaseRange : RoadSnapRange;
-            if (_city.RoadCurves.TryProjectRoadCenter(point, range, _activeRoadType, BuildingElevatedHighway,
-                    out var road, out _) && WithinSnapScreenRange(road, screen, _roadSnap == RoadSnap.Centerline))
+            else
             {
-                snap = RoadSnap.Centerline;
-                return road;
+                bool held = _roadSnap == RoadSnap.Centerline;
+                if (_city.RoadCurves.TryProjectRoadCenter(point, held ? RoadSnapReleaseRange : RoadSnapRange,
+                        _activeRoadType, BuildingElevatedHighway, out var road, out _) &&
+                    WithinSnapScreenRange(road, screen, held))
+                {
+                    snap = RoadSnap.Centerline;
+                    return road;
+                }
             }
 
             RoadPoint best = point;
@@ -148,12 +159,148 @@ namespace XCity
             return best;
         }
 
+        private bool TryChooseStreetSnap(RoadPoint point, Vector2 screen, out RoadSnapCandidate target, out RoadSnap kind)
+        {
+            const float capturePixels = 15f, releasePixels = 20f, switchPixels = 4f;
+            float pixelScale = Screen.height / 720f;
+            float best = float.PositiveInfinity, retained = float.PositiveInfinity;
+            RoadSnapCandidate bestTarget = default, retainedTarget = default;
+            RoadSnap bestKind = RoadSnap.None, retainedKind = RoadSnap.None;
+            var start = _streetAnchor.Value;
+
+            // Bound the map search even when a zoomed-out view packs many roads under a finger.
+            _city.RoadCurves.CollectStreetSnapCandidates(point, .95f, _streetSnapCandidates);
+            foreach (var candidate in _streetSnapCandidates)
+                Consider(candidate, RoadSnap.Centerline);
+            if (_city.TrySnapBuildingEntrance(point, start, .75f, out var entrance))
+                Consider(new RoadSnapCandidate(entrance, default, null, 0, -1, false), RoadSnap.Entrance);
+
+            bool keep = retained < float.PositiveInfinity && best + switchPixels >= retained;
+            target = keep ? retainedTarget : bestTarget;
+            kind = keep ? retainedKind : bestKind;
+            return kind != RoadSnap.None;
+
+            void Consider(RoadSnapCandidate candidate, RoadSnap candidateKind)
+            {
+                if ((candidate.Point - start).LengthSquared < .04f ||
+                    !TryRoadSnapScreenPoint(candidate.Point, out var projected)) return;
+                bool held = _roadSnap == candidateKind && (candidateKind == RoadSnap.Centerline
+                    ? candidate.SameRoad(_roadSnapTarget)
+                    : (candidate.Point - _roadSnapTarget.Point).LengthSquared < .0001f);
+                float pixels = (projected - screen).magnitude / pixelScale;
+                if (pixels > (held ? releasePixels : capturePixels)) return;
+                float score = pixels;
+                if (candidate.Heading.LengthSquared > 0f && _roadDragDirection.sqrMagnitude > 0f &&
+                    TryRoadSnapScreenPoint(candidate.Point + candidate.Heading * .35f, out var along))
+                {
+                    float parallel = Mathf.Abs(Vector2.Dot((along - projected).normalized, _roadDragDirection));
+                    score += candidate.Endpoint ? -2f * parallel : 2f * parallel;
+                }
+
+                if (held && score < retained)
+                {
+                    retained = score;
+                    retainedTarget = candidate;
+                    retainedKind = candidateKind;
+                }
+                if (pixels > capturePixels || score >= best) return;
+                best = score;
+                bestTarget = candidate;
+                bestKind = candidateKind;
+            }
+        }
+
         private bool WithinSnapScreenRange(RoadPoint point, Vector2 screen, bool held)
+        {
+            float pixels = (held ? 20f : 15f) * Screen.height / 720f;
+            return TryRoadSnapScreenPoint(point, out var projected) && (projected - screen).sqrMagnitude <= pixels * pixels;
+        }
+
+        private bool TryRoadSnapScreenPoint(RoadPoint point, out Vector2 screen)
         {
             float x = point.X * CellSize, z = point.Z * CellSize;
             Vector3 projected = _cam.WorldToScreenPoint(new Vector3(x, WorldTerrain.SurfaceY(x, z, CellSize), z));
-            float pixels = (held ? 20f : 15f) * Screen.height / 720f;
-            return projected.z > 0f && ((Vector2)projected - screen).sqrMagnitude <= pixels * pixels;
+            screen = projected;
+            return projected.z > 0f;
+        }
+
+        private void ResetRoadSnap()
+        {
+            _roadSnap = RoadSnap.None;
+            _roadSnapTarget = default;
+            _roadSnapPointer = null;
+            _roadDragDirection = default;
+            if (_roadSnapHighlight != null) _roadSnapHighlight.gameObject.SetActive(false);
+        }
+
+        private void DrawRoadSnapHighlight()
+        {
+            bool show = _activeRoadType == RoadType.Street && _roadSnap is RoadSnap.Centerline or RoadSnap.Entrance;
+            if (!show)
+            {
+                if (_roadSnapHighlight != null) _roadSnapHighlight.gameObject.SetActive(false);
+                return;
+            }
+            if (_roadSnapHighlight == null)
+            {
+                var guide = new GameObject("RoadSnapHighlight");
+                guide.transform.SetParent(transform, false);
+                _roadSnapHighlightMesh = new Mesh { name = "RoadSnapHighlight" };
+                _roadSnapHighlightMesh.MarkDynamic();
+                guide.AddComponent<MeshFilter>().sharedMesh = _roadSnapHighlightMesh;
+                _roadSnapHighlight = guide.AddComponent<MeshRenderer>();
+                _roadSnapHighlight.sharedMaterial = _roadPreviewMat;
+                _roadSnapHighlight.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+
+            _roadGuideBuilder.Clear();
+            RoadPoint point = _roadSnapTarget.Point;
+            if (_roadSnapTarget.Arc is RoadArc arc)
+            {
+                float center = arc.ClosestDistance(point);
+                float from = Mathf.Max(0f, center - 1.35f), to = Mathf.Min(arc.Length, center + 1.35f);
+                RoadPoint previous = arc.Sample(from, out var heading);
+                for (int i = 1; i <= 12; i++)
+                {
+                    var next = arc.Sample(Mathf.Lerp(from, to, i / 12f), out var nextHeading);
+                    Strip(previous, heading, next, nextHeading);
+                    previous = next;
+                    heading = nextHeading;
+                }
+            }
+            else if (_roadSnap == RoadSnap.Centerline && _roadSnapTarget.Heading.LengthSquared > 0f)
+            {
+                var heading = _roadSnapTarget.Heading;
+                var cell = _roadSnapTarget.Cell;
+                var center = new RoadPoint(cell / GridSize + .5f, cell % GridSize + .5f);
+                var middle = point + heading * RoadPoint.Dot(center - point, heading);
+                Strip(middle - heading * .48f, heading, middle + heading * .48f, heading);
+            }
+            Vector3 marker = OnTerrain(point, .24f);
+            RoadPoint rim = point + new RoadPoint(.15f, 0f);
+            for (int i = 1; i <= 16; i++)
+            {
+                float angle = i * (Mathf.PI / 8f);
+                var next = point + new RoadPoint(Mathf.Cos(angle), Mathf.Sin(angle)) * .15f;
+                _roadGuideBuilder.AddTriangle(marker, OnTerrain(rim, .24f), OnTerrain(next, .24f), Vector3.up, Color.white);
+                rim = next;
+            }
+            _roadGuideBuilder.ApplyTo(_roadSnapHighlightMesh);
+            _roadSnapHighlight.gameObject.SetActive(true);
+
+            void Strip(RoadPoint start, RoadPoint startHeading, RoadPoint end, RoadPoint endHeading)
+            {
+                var a = startHeading.Right * .055f;
+                var b = endHeading.Right * .055f;
+                _roadGuideBuilder.AddQuad(OnTerrain(start - a, .18f), OnTerrain(end - b, .18f),
+                    OnTerrain(end + b, .18f), OnTerrain(start + a, .18f), Vector3.up, Color.white);
+            }
+
+            static Vector3 OnTerrain(RoadPoint p, float lift)
+            {
+                float x = p.X * CellSize, z = p.Z * CellSize;
+                return new Vector3(x, WorldTerrain.SurfaceY(x, z, CellSize) + lift, z);
+            }
         }
 
 #if UNITY_IOS && !UNITY_EDITOR
@@ -204,19 +351,28 @@ namespace XCity
                 HideCurvePreview();
                 return;
             }
+            if (_roadSnapPointer is Vector2 last && (screen - last).sqrMagnitude > 4f)
+                _roadDragDirection = (screen - last).normalized;
+            _roadSnapPointer = screen;
+            RoadSnapCandidate previousTarget = _roadSnapTarget;
             point = RoadPlacementPoint(point, screen, align: true, out var snap);
             if ((point - _streetAnchor.Value).LengthSquared < .04f)
             {
                 HideCurvePreview();
                 return;
             }
-            if (tracking && snap != RoadSnap.None && snap != _roadSnap && Time.unscaledTime >= _nextRoadSnapHaptic)
+            bool changedTarget = snap != _roadSnap || snap == RoadSnap.Centerline &&
+                !_roadSnapTarget.SameRoad(previousTarget);
+            if (tracking && snap != RoadSnap.None && changedTarget && Time.unscaledTime >= _nextRoadSnapHaptic)
             {
                 PlayRoadSnapHaptic();
                 _nextRoadSnapHaptic = Time.unscaledTime + .15f;
             }
             _roadSnap = snap;
-            if (_streetEnd is RoadPoint previous && (point - previous).LengthSquared < .0001f) return;
+            bool moved = !(_streetEnd is RoadPoint previous) || (point - previous).LengthSquared >= .0001f;
+            if (!changedTarget && !moved) return;
+            DrawRoadSnapHighlight();
+            if (!moved) return;
             SetRoadPlacementEnd(point);
             ShowConstructionDirections(_curveIssue == null);
             RefreshHUD();
@@ -234,7 +390,11 @@ namespace XCity
         {
             RoadPoint? anchor = _streetAnchor;
             bool swipe = IsPanMovement(screen);
-            if (anchor.HasValue || swipe) UpdateRoadPlacement(screen);
+            if (anchor.HasValue || swipe)
+            {
+                if (!_streetEnd.HasValue || !(_roadSnapPointer is Vector2 last) ||
+                    (screen - last).sqrMagnitude > 1f) UpdateRoadPlacement(screen);
+            }
             else StartRoadPlacement(screen);
             if (!_streetEnd.HasValue)
             {
@@ -259,7 +419,7 @@ namespace XCity
 
         private void HideCurvePreview()
         {
-            _roadSnap = RoadSnap.None;
+            ResetRoadSnap();
             if (!_curvePreviewEnd.HasValue) return;
             HideStreetPreview();
             _stroke.Clear();
@@ -534,7 +694,7 @@ namespace XCity
             if (streetPoint.HasValue)
                 _city.RoadCurves.TryProjectRoadCenter(streetPoint.Value, .04f, _activeRoadType, BuildingElevatedHighway,
                     out _, out _roadAnchorDirection);
-            _roadSnap = RoadSnap.None;
+            ResetRoadSnap();
             _roadBendAmount = 0f;
             _roadAnchorMarker.transform.position = new Vector3((cell.x + 0.5f) * CellSize, PreviewRise(cell) + 0.3f, (cell.y + 0.5f) * CellSize);
             _roadAnchorMarker.transform.rotation = TerrainRotation(WorldTerrain.GetSurface(cell.x, cell.y));
@@ -616,7 +776,7 @@ namespace XCity
             _roadSnapToggle.onClick.AddListener(() =>
             {
                 _roadSnapEnabled = !_roadSnapEnabled;
-                _roadSnap = RoadSnap.None;
+                HideCurvePreview();
                 RefreshCurvatureControls();
             });
             var measurements = CreatePanel(_safeAreaRoot, "RoadMeasurements", Vector2.zero, Vector2.zero,
@@ -668,6 +828,9 @@ namespace XCity
             if (_roadCurvaturePanel == null) return;
             bool placing = !_buildViewOnly && ToolControlsVisible;
             bool roadActive = placing && _activeTool == BuildTool.Road;
+            if (_roadSnapHighlight != null)
+                _roadSnapHighlight.gameObject.SetActive(roadActive && _streetEnd.HasValue &&
+                    _activeRoadType == RoadType.Street && _roadSnap is RoadSnap.Centerline or RoadSnap.Entrance);
             _roadSnapToggle.gameObject.SetActive(roadActive && _pendingBuild == PendingBuild.None);
             _roadSnapCaption.text = _roadSnapEnabled ? "Hút điểm bật" : "Hút điểm tắt";
             _roadMeasurements.transform.parent.gameObject.SetActive(roadActive && _streetEnd.HasValue);
@@ -694,7 +857,7 @@ namespace XCity
             _roadAnchor = null;
             _streetAnchor = null;
             _roadAnchorDirection = default;
-            _roadSnap = RoadSnap.None;
+            ResetRoadSnap();
             _roadBendAmount = 0f;
             ClearRoadBend();
             if (_roadAnchorMarker != null) _roadAnchorMarker.gameObject.SetActive(false);

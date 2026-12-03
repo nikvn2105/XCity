@@ -1070,7 +1070,7 @@ namespace XCity
             _curvePreviewEnd = null;
             _curvePreviewPath = null;
             _streetEnd = null;
-            _roadSnap = RoadSnap.None;
+            ResetRoadSnap();
             if (_stroke.Count == 0 && _lotPreviewMarkers == 0 && _avenuePreviewCount == 0) return;
             HideStreetPreview();
             _stroke.Clear();
@@ -1942,6 +1942,7 @@ namespace XCity
         private void OnDestroy()
         {
             _city?.CancelTrafficWork();
+            if (_roadSnapHighlightMesh != null) Destroy(_roadSnapHighlightMesh);
             foreach (Mesh guide in _roadGuideMeshes)
                 if (guide != null) Destroy(guide);
             _trafficLightRenderer?.Dispose();

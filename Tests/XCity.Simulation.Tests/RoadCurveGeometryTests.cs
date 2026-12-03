@@ -402,6 +402,35 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void StreetSnapCandidatesKeepTheSameSegmentWhileSlidingPastAnotherStreet()
+        {
+            var city = new CitySimulation();
+            var (x, z) = EconomyTests.FindLand(22, 18);
+            var center = new RoadPoint(x + 12.5f, z + 8.56f);
+            var along = new RoadPoint(1f, .19f).Unit;
+            var across = along.Right * -1f;
+            var offset = across * 1.65f;
+            var near = RoadSegment.FromBend(center - along * 8f, center + along * 8f, RoadType.Street, 0f);
+            var far = RoadSegment.FromBend(center + offset - along * 8f, center + offset + along * 8f, RoadType.Street, 0f);
+            Assert.True(city.TryBuildSliderRoad(near));
+            Assert.True(city.TrySetCell(x + 12, z + 7, CellType.CivicService, BuildingModel.FireStationSmall));
+            Assert.True(city.TryBuildSliderRoad(far));
+            Assert.True(city.TrySnapBuildingEntrance(center, center + across * 4.7f, .75f, out _));
+
+            var candidates = new System.Collections.Generic.List<RoadSnapCandidate>();
+            var geometry = city.RoadCurves;
+            geometry.CollectStreetSnapCandidates(center, .95f, candidates);
+            var first = Assert.Single(candidates);
+            geometry.CollectStreetSnapCandidates(center + along * .65f + offset * .5f, .95f, candidates);
+            var slid = Assert.Single(candidates, candidate => candidate.SameRoad(first));
+            Assert.Single(candidates, candidate => !candidate.SameRoad(first));
+            Assert.InRange((slid.Point - (center + along * .65f)).Length, 0f, .001f);
+            Assert.True(city.TryUndoBuild());
+            geometry.CollectStreetSnapCandidates(center + offset * .5f, .95f, candidates);
+            Assert.True(Assert.Single(candidates).SameRoad(first));
+        }
+
+        [Fact]
         public void ConsecutiveSlicesShareBothLanePointsAndRemovalInvalidatesWholeArc()
         {
             var city = new CitySimulation();

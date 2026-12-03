@@ -180,10 +180,105 @@ namespace XCity
                     yield return motion.Current;
                 }
             }
+            for (int i = 0; i < 3; i++)
+            {
+                var snapping = CaptureRoadSnapTargets(i);
+                while (true)
+                {
+                    try { if (!snapping.MoveNext()) break; }
+                    catch (Exception error) { Debug.LogException(error); Application.Quit(1); yield break; }
+                    yield return snapping.Current;
+                }
+            }
             MeasureDenseJunctions();
             Debug.Log("XCITY_FRONTAGE_BUILD brush=pass drag=pass keepPose=pass material=pass");
             Debug.Log("XCITY_FREE_STREET offGrid=pass junction=pass roadside=pass liveSnap=pass");
             Application.Quit();
+        }
+
+        private IEnumerator CaptureRoadSnapTargets(int zoom)
+        {
+            Vector2Int site = PrepareReviewSite(22, 18);
+            var center = new RoadPoint(site.x + 12.5f, site.y + 8.56f);
+            var along = new RoadPoint(1f, .19f).Unit;
+            var across = along.Right * -1f;
+            var offset = across * 1.65f;
+            var near = RoadSegment.FromBend(center - along * 8f, center + along * 8f, RoadType.Street, 0f);
+            var far = RoadSegment.FromBend(center + offset - along * 8f, center + offset + along * 8f, RoadType.Street, 0f);
+            CheckReview(_city.TryBuildSliderRoad(near), "first parallel street placement failed");
+            CheckReview(_city.TrySetCell(site.x + 12, site.y + 7, CellType.CivicService, BuildingModel.FireStationSmall), "road snap station placement failed");
+            CheckReview(_city.TryBuildSliderRoad(far), "second parallel street placement failed");
+            int nearId = _city.SegmentAt((int)center.X, (int)center.Z);
+            RoadPoint farPoint = center + offset;
+            int farId = _city.SegmentAt((int)farPoint.X, (int)farPoint.Z);
+            CheckReview(nearId != 0 && farId != 0 && nearId != farId, "road snap fixture needs two distinct segments");
+            _camTarget = new Vector3((center.X + .25f) * CellSize, WorldTerrain.SurfaceY(site.x, site.y),
+                (center.Z + 1.8f) * CellSize);
+            _camDistance = 54f + 26f * zoom;
+            _camPitch = 72f;
+            UpdateCameraTransform();
+            RefreshSceneDetail(int.MaxValue);
+            _cityRenderer.RebuildDirtyChunks(int.MaxValue);
+            _buildingRenderer.RebuildDirtyChunks(int.MaxValue);
+            _activeRoadType = RoadType.Street;
+            SelectTool(BuildTool.Road);
+            Canvas.ForceUpdateCanvases();
+            FitBuildBar();
+            var start = center + across * 4.7f;
+            CheckReview(_city.TrySnapBuildingEntrance(center, start, .75f, out _),
+                "road snap fixture needs a competing driveway");
+            var branchOrigin = ScreenPoint(start);
+            BeginGesture(branchOrigin);
+            EndGesture(branchOrigin);
+            BeginGesture(ScreenPoint(start - across * .35f));
+            ContinueGesture(ScreenPoint(center + across * .03f));
+            CheckTarget(nearId, "road should beat its nearby driveway");
+            RoadPoint shifted = center + along * .65f;
+            ContinueGesture(ScreenPoint(shifted + across * .05f));
+            CheckTarget(nearId, "sliding lost the selected street");
+            CheckReview(_streetEnd.HasValue && (_streetEnd.Value - shifted).LengthSquared < .001f, "snap did not slide along the street");
+            ContinueGesture(ScreenPoint(shifted + offset * .5f));
+            CheckTarget(nearId, "snap flickered between streets near the midpoint");
+            ContinueGesture(ScreenPoint(shifted + offset - across * .03f));
+            CheckTarget(farId, "drag did not deliberately switch to the other street");
+            if (zoom == 1)
+            {
+                yield return new WaitForEndOfFrame();
+                WriteUiKitPreviewFrame("street-snap-far.png");
+            }
+            ContinueGesture(ScreenPoint(shifted + across * .05f));
+            CheckTarget(nearId, "drag did not switch back to the first street");
+            var previewEnd = _streetEnd;
+            EndGesture(ScreenPoint(shifted + across * .05f));
+            CheckTarget(nearId, "release changed the selected street");
+            CheckReview(_pendingBuild == PendingBuild.Curve && _confirmBuild.interactable && _streetEnd.Equals(previewEnd),
+                "release changed or invalidated the shown join");
+            if (zoom == 1)
+            {
+                yield return new WaitForEndOfFrame();
+                WriteUiKitPreviewFrame("street-snap-near.png");
+            }
+            int segments = _city.RoadSegments.Count;
+            _confirmBuild.onClick.Invoke();
+            CheckReview(_city.RoadSegments.Count == segments + 1 && !_roadSnapHighlight.gameObject.activeSelf,
+                "confirm did not build the shown road and clear its highlight");
+            var anchor = RoadPlacementCell(start);
+            var destination = RoadPlacementCell(center - along * 5f);
+            var route = new System.Collections.Generic.List<int>();
+            CheckReview(_city.Roads.TryFindPath(anchor.x, anchor.y, destination.x, destination.y, route),
+                "built branch has no driving route to the selected street");
+            ClearRoadAnchor();
+            Debug.Log($"XCITY_STREET_SNAP zoom={zoom} driveway=pass slide=pass hold=pass switch=pass release=pass route=pass");
+
+            Vector2 ScreenPoint(RoadPoint p)
+            {
+                CheckReview(TryRoadSnapScreenPoint(p, out var screen) && !IsPointerOverUI(screen), "road snap point is behind the HUD");
+                return screen;
+            }
+
+            void CheckTarget(int id, string issue) => CheckReview(_roadSnap == RoadSnap.Centerline &&
+                _roadSnapTarget.Segment == id && _roadSnapHighlight != null && _roadSnapHighlight.gameObject.activeSelf,
+                $"{issue} at zoom {zoom} (snap={_roadSnap}, segment={_roadSnapTarget.Segment}, expected={id})");
         }
 
         private IEnumerator CaptureBuildReviewPreview()
