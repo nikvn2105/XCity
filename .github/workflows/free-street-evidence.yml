@@ -10,6 +10,7 @@ on:
       - 'Assets/Scripts/XCityBootstrap.BuildReviewPreview.cs'
       - 'Assets/Scripts/CurvedRoadMotion.cs'
       - 'Assets/Scripts/XCityBootstrap.JunctionEvidence.cs'
+      - 'Assets/Scripts/XCityBootstrap.RoadJoinValidation.cs'
       - '.github/workflows/free-street-evidence.yml'
 
 permissions:
@@ -63,6 +64,19 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y xvfb libgl1-mesa-dri libglu1-mesa ffmpeg
+
+      - name: Capture matched road joins
+        shell: bash
+        run: |
+          exe="$(find build/StandaloneLinux64 -maxdepth 2 -type f -name XCity | head -n1)"
+          chmod +x "$exe" || sudo chmod +x "$exe"
+          for spec in 'end 30 Street Street' 'body 30 Street Street' 'end 0 Street Avenue' 'end 0 Avenue Street' 'body -90 Street OneWay' 'cross 90 Street Street' 'end 180 Street Street' 'short 160 Street Street' 'blocked 30 Street Street' 'chunk 30 Street Street'; do
+            read -r contact angle a b <<< "$spec"
+            folder="$PWD/preview/joins/$contact-$angle-$a-$b"
+            mkdir -p "$folder"
+            LIBGL_ALWAYS_SOFTWARE=1 timeout 100 xvfb-run -a -s '-screen 0 1560x720x24' "$exe" -force-glcore -force-gfx-direct -screen-fullscreen 0 -screen-width 1560 -screen-height 720 -logFile "$folder/player.log" -xcityPreview "$folder" -xcityRoadJoinValidation -joinBatch -joinContact "$contact" -joinAngle "$angle" -joinA "$a" -joinB "$b" || { tail -60 "$folder/player.log"; exit 1; }
+            test -s "$folder/result.txt"
+          done
 
       - name: Capture road frontage previews
         shell: bash
