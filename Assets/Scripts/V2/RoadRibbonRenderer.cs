@@ -461,7 +461,7 @@ namespace XCity.V2
             {
                 var d = Vector(stop.OutwardTangent);
                 var a = Vector(stop.Left) + lift + Vector3.up * .03f; var b = Vector(stop.Right) + lift + Vector3.up * .03f;
-                _mesh.Reserve(4).AddQuad(a + d * 2.2f, b + d * 2.2f, b + d * 2.4f, a + d * 2.4f, Vector3.up, White);
+                _mesh.Reserve(4).AddQuad(a + d * VehicleSimulationV2.StopLineNear, b + d * VehicleSimulationV2.StopLineNear, b + d * VehicleSimulationV2.StopLineFar, a + d * VehicleSimulationV2.StopLineFar, Vector3.up, White);
             }
             foreach (var cross in g.Crosswalks)
             {

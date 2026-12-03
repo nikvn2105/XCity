@@ -60,6 +60,17 @@ namespace XCity.V2
             tangent = horizontal.Length > 1e-6f ? (d + new Vec3(dr.X, 0, dr.Z) * _offset).Normalized : _curve.Tangent(t);
             if (_start > _end) tangent = tangent * -1;
         }
+        // Convert a roadside anchor on the centre spline to directed offset-lane metres.
+        internal float DistanceAtReference(float distance)
+        {
+            if (distance < 0 || distance > _curve.Length) return -1;
+            float t = _curve.ParameterAtDistance(distance);
+            float f = (t - _start) / (_end - _start);
+            if (!(f >= 0 && f <= 1)) return -1;
+            float index = f * (_lengths.Length - 1);
+            int lower = Math.Min((int)index, _lengths.Length - 2);
+            return _lengths[lower] + (index - lower) * (_lengths[lower + 1] - _lengths[lower]);
+        }
         public void Sample(float s, out Vec3 pos, out Vec3 tangent)
         {
             int lo = 0, hi = _lengths.Length - 1;
@@ -307,6 +318,7 @@ namespace XCity.V2
         private RouteGraph _routes;
         private RoadNetworkV2 _network;
         private ContinuousHeightmap _terrain;
+        internal RoadNetworkV2 SourceNetwork => _network;
         public int BuiltNetworkVersion { get; private set; } = -1;
         public IReadOnlyList<EdgeLane> EdgeLanes => _lanes;
         public IReadOnlyList<ConnectorLane> Connectors => _connectors;
