@@ -9,7 +9,7 @@
 ## Bảng theo dõi tiến độ tổng thể
 
 - [ ] **Pha 0 — Nền tảng không lưới**
-  - [ ] Bước 1: Lõi định danh `EntityId` / `EntityPool<T>` & `SpatialHash2D` (`v2/p0-step1-entity-spatial`)
+  - [x] Bước 1: Lõi định danh `EntityId` / `EntityPool<T>` & `SpatialHash2D` (`v2/p0-step1-entity-spatial`)
   - [ ] Bước 2: Địa hình liên tục `ContinuousHeightmap` & `CutAndFill` (`v2/p0-step2-continuous-terrain`)
 - [ ] **Pha 1 — Đồ thị Đường 3D**
   - [ ] Bước 3: `RoadNetworkV2`, `RoadNode`, `RoadEdge` (Cubic Bezier 3D) & `RoadProfile` (`v2/p1-step3-road-network`)
@@ -59,25 +59,25 @@
 - **Mục tiêu:** Tách hoàn toàn định danh thực thể khỏi tọa độ ô lưới `CellIndex(x, z)` và xây bộ chỉ mục không gian truy vấn nhanh `O(1)` không cấp phát GC.
 
 #### Thiết kế kỹ thuật & File cần tạo
-- [ ] Tạo thư mục `Assets/Scripts/Simulation/V2/` (kèm `V2.meta`).
-- [ ] Tạo `Assets/Scripts/Simulation/V2/EntityId.cs` (+ `.meta`):
-  - [ ] Định nghĩa `readonly struct EntityId : IEquatable<EntityId>, IComparable<EntityId>` (đóng gói `int Index` + `ushort Generation` hoặc `int RawValue`, `Invalid = 0`) để chống lỗi dùng lại ID đã bị xóa (dangling reference) khi Undo/Redo.
-  - [ ] Định nghĩa `sealed class EntityPool<T>` (lưu `T[] _items`, `ushort[] _generations`, `bool[] _alive`, `int[] _freeStack`, `int Count`, `int Capacity`): `Allocate()`, `TryGet(EntityId, out T)`, `ref T GetRef(EntityId)`, `Release(EntityId)`, `RestoreAt(EntityId, in T)` (bắt buộc cho Undo/Load save giữ nguyên ID).
-- [ ] Tạo `Assets/Scripts/Simulation/V2/Geometry2D.cs` (+ `.meta`):
-  - [ ] Struct `Vec2` (`float X, Z`), `Vec3` (`float X, Y, Z`), `Bounds2D` (`MinX, MinZ, MaxX, MaxZ`, `Intersects`, `Expand`, `Contains`), `Obb2D` (`Center, HalfWidth, HalfDepth, Cos, Sin`).
-  - [ ] Tách và chuẩn hóa thuật toán **SAT OBB vs OBB**, **OBB vs Segment**, **OBB vs Polygon**, **Point-in-Polygon** (tái sử dụng toán học đã kiểm chứng từ `RoadsideStation` trong `CitySimulation.ManualPlacement.cs`).
-- [ ] Tạo `Assets/Scripts/Simulation/V2/SpatialHash2D.cs` (+ `.meta`):
-  - [ ] Lưới băm không gian cố định với `BucketSize = 16f` (m) phủ bản đồ `2048m × 2048m` (`128 × 128` bucket, 0 phụ thuộc `GridSize = 512`).
-  - [ ] Lưu danh sách liên kết phẳng (`int[] _bucketHead`, `Entry[] _entries` với `EntityId Id`, `Bounds2D Bounds`, `int Next`, `int FreeHead`) để `Insert`, `Remove`, `Update` đạt **0 GC allocation**.
-  - [ ] Các hàm truy vấn ghi vào `List<EntityId> results` (có chống trùng bằng `int[] _visitStamp` + `_stampCounter++`): `QueryBounds(Bounds2D, results)`, `QueryRadius(Vec2 center, float radius, results)`, `QueryObb(Obb2D, results)`.
-- [ ] Đăng ký các file mới vào `Tests/XCity.Simulation.Tests/XCity.Simulation.Tests.csproj`.
+- [x] Tạo thư mục `Assets/Scripts/Simulation/V2/` (kèm `V2.meta`).
+- [x] Tạo `Assets/Scripts/Simulation/V2/EntityId.cs` (+ `.meta`):
+  - [x] Định nghĩa `readonly struct EntityId : IEquatable<EntityId>, IComparable<EntityId>` (đóng gói `int Index` + `ushort Generation` hoặc `int RawValue`, `Invalid = 0`) để chống lỗi dùng lại ID đã bị xóa (dangling reference) khi Undo/Redo.
+  - [x] Định nghĩa `sealed class EntityPool<T>` (lưu `T[] _items`, `ushort[] _generations`, `bool[] _alive`, `int[] _freeStack`, `int Count`, `int Capacity`): `Allocate()`, `TryGet(EntityId, out T)`, `ref T GetRef(EntityId)`, `Release(EntityId)`, `RestoreAt(EntityId, in T)` (bắt buộc cho Undo/Load save giữ nguyên ID).
+- [x] Tạo `Assets/Scripts/Simulation/V2/Geometry2D.cs` (+ `.meta`):
+  - [x] Struct `Vec2` (`float X, Z`), `Vec3` (`float X, Y, Z`), `Bounds2D` (`MinX, MinZ, MaxX, MaxZ`, `Intersects`, `Expand`, `Contains`), `Obb2D` (`Center, HalfWidth, HalfDepth, Cos, Sin`).
+  - [x] Tách và chuẩn hóa thuật toán **SAT OBB vs OBB**, **OBB vs Segment**, **OBB vs Polygon**, **Point-in-Polygon** (tái sử dụng toán học đã kiểm chứng từ `RoadsideStation` trong `CitySimulation.ManualPlacement.cs`).
+- [x] Tạo `Assets/Scripts/Simulation/V2/SpatialHash2D.cs` (+ `.meta`):
+  - [x] Lưới băm không gian cố định với `BucketSize = 16f` (m) phủ bản đồ `2048m × 2048m` (`128 × 128` bucket, 0 phụ thuộc `GridSize = 512`).
+  - [x] Lưu danh sách liên kết phẳng (`int[] _bucketHead`, `Entry[] _entries` với `EntityId Id`, `Bounds2D Bounds`, `int Next`, `int FreeHead`) để `Insert`, `Remove`, `Update` đạt **0 GC allocation**.
+  - [x] Các hàm truy vấn ghi vào `List<EntityId> results` (có chống trùng bằng `int[] _visitStamp` + `_stampCounter++`): `QueryBounds(Bounds2D, results)`, `QueryRadius(Vec2 center, float radius, results)`, `QueryObb(Obb2D, results)`.
+- [x] Đăng ký các file mới vào `Tests/XCity.Simulation.Tests/XCity.Simulation.Tests.csproj`.
 
 #### Kiểm chứng & Tiêu chí hoàn thành
-- [ ] Tạo `Tests/XCity.Simulation.Tests/V2EntitySpatialTests.cs`:
-  - [ ] Test `EntityPool`: cấp phát, xóa, tái sử dụng slot tăng generation, `RestoreAt` giữ đúng `EntityId`.
-  - [ ] Test `SpatialHash2D`: thêm/xóa/di chuyển 50.000 thực thể, truy vấn bán kính & OBB khớp 100% kết quả brute-force, thời gian truy vấn `< 0.2 ms`, `GC.GetAllocatedBytesForCurrentThread() == 0` sau warmup.
-  - [ ] Test `Obb2D` SAT với các góc `0°..360°`, chạm biên, chồng lấn và tách rời.
-- [ ] Chạy pass `verify-unity-meta.py`, `dotnet test`, `XCity.CompileCheck`.
+- [x] Tạo `Tests/XCity.Simulation.Tests/V2EntitySpatialTests.cs`:
+  - [x] Test `EntityPool`: cấp phát, xóa, tái sử dụng slot tăng generation, `RestoreAt` giữ đúng `EntityId`.
+  - [x] Test `SpatialHash2D`: thêm/xóa/di chuyển 50.000 thực thể, truy vấn bán kính & OBB khớp 100% kết quả brute-force, thời gian truy vấn `< 0.2 ms`, `GC.GetAllocatedBytesForCurrentThread() == 0` sau warmup.
+  - [x] Test `Obb2D` SAT với các góc `0°..360°`, chạm biên, chồng lấn và tách rời.
+- [x] Chạy pass `verify-unity-meta.py`, `dotnet test`, `XCity.CompileCheck`.
 
 ---
 
