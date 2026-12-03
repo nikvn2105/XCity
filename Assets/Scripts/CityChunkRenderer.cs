@@ -395,6 +395,12 @@ namespace XCity
                     }
                     if (!WorldTerrain.IsLand(x, z)) continue;
                     TerrainPatch surface = WorldTerrain.GetSurface(x, z);
+                    if (cell.Type == CellType.Empty && _curves.TryEndTile(x,z,out var endTile))
+                    {
+                        AddNaturalGround(_surface,surface,x,z,cell,detailed: true);
+                        AddEndJoinTile(_surface,endTile,x,z,center);
+                        continue;
+                    }
                     if (cell.Type == CellType.Road)
                     {
                         _surface.WetSurface = true;
@@ -517,6 +523,13 @@ namespace XCity
                     if (!WorldTerrain.IsLand(x, z))
                         AddWaterBank(target, x, z, groundCenter);
                     if (AddDiagonalBridgeTile(target, x, z, groundCenter, cell)) continue;
+                    if (cell.Type == CellType.Empty && _curves.TryEndTile(x,z,out var endTile))
+                    {
+                        AddNaturalGround(target,surface,x,z,cell,detailed: false);
+                        AddEndJoinTile(target,endTile,x,z,groundCenter);
+                        target.SetFrame(Vector3.zero,0);
+                        continue;
+                    }
                     if (cell.Type == CellType.Road && (_city.SegmentAt(x, z) != 0 || _curves.IsJunction(x, z)))
                     {
                         target.WetSurface = true;

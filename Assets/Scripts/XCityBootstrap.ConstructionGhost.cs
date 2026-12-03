@@ -373,6 +373,11 @@ namespace XCity
                 }
                 return;
             }
+            if (road && (_previewStartJoin != null || _previewEndJoin != null))
+            {
+                DrawEndJoinPreview(segment, valid);
+                return;
+            }
             if (road && _wideCurvePreview != null)
             {
                 DrawWideCurvePreview(_wideCurvePreview, valid, segment.wideAvenue);
@@ -415,6 +420,49 @@ namespace XCity
                 RoadPoint sample = arc.Sample(t * arc.Length, out RoadPoint tangent, out parameter);
                 forward = new Vector3(tangent.X, 0f, tangent.Z);
                 return PreviewCurvePoint(sample, t);
+            }
+        }
+
+        private void DrawEndJoinPreview(RoadSegment segment, bool valid)
+        {
+            var arc = new RoadArc(HighwayGeometry.AvenueCenterline(segment));
+            float start = _previewStartJoin?.TrimB ?? 0f;
+            float end = arc.Length - (_previewEndJoin?.TrimB ?? 0f);
+            int steps = Mathf.Max(1, Mathf.CeilToInt((end - start) * 12f));
+            var previous = OnRoad(start);
+            for (int i = 1; i <= steps && end > start; i++)
+            {
+                var next = OnRoad(Mathf.Lerp(start, end, i / (float)steps));
+                Draw(previous, next, i);
+                previous = next;
+            }
+            DrawJoin(_previewStartJoin);
+            DrawJoin(_previewEndJoin);
+
+            RoadEndJoin.CrossSection OnRoad(float d) =>
+                new RoadEndJoin.CrossSection(arc.Sample(d, out var heading), heading, segment.wideAvenue ? 1f : 0f);
+
+            void DrawJoin(RoadEndJoin join)
+            {
+                if (join == null) return;
+                var from = join.Section(0f);
+                for (int i = 1; i <= join.Steps; i++)
+                {
+                    var to = join.Section(i / (float)join.Steps);
+                    Draw(from, to, i);
+                    from = to;
+                }
+            }
+
+            void Draw(RoadEndJoin.CrossSection a, RoadEndJoin.CrossSection b, int step)
+            {
+                var tint = CurvePreviewColor((int)a.Center.X, (int)a.Center.Z, valid);
+                _constructionGhost.AddQuad(PreviewCurvePoint(a.At(-a.Shoulder), 0f),
+                    PreviewCurvePoint(a.At(a.Shoulder), 0f), PreviewCurvePoint(b.At(b.Shoulder), 0f),
+                    PreviewCurvePoint(b.At(-b.Shoulder), 0f), Vector3.up, tint);
+                if ((step / 3 & 1) == 0)
+                    AddPreviewStripe(PreviewCurvePoint(a.Center, 0f), PreviewCurvePoint(b.Center, 0f),
+                        new Vector3(a.Forward.Z, 0f, -a.Forward.X), new Vector3(b.Forward.Z, 0f, -b.Forward.X));
             }
         }
 

@@ -508,6 +508,9 @@ namespace XCity
         private readonly Dictionary<int, int> _memberships = new Dictionary<int, int>();
         private readonly Dictionary<int, List<(int X, int Z)>> _paths = new Dictionary<int, List<(int X, int Z)>>();
         private readonly Dictionary<int, StreetCorner> _streetCorners = new Dictionary<int, StreetCorner>();
+        private readonly Dictionary<RoadPoint, List<(int Id, bool Start)>> _roadEnds = new Dictionary<RoadPoint, List<(int, bool)>>();
+        private readonly Dictionary<int, RoadEndJoin.Tile> _endTiles = new Dictionary<int, RoadEndJoin.Tile>();
+        private int _endTopology = -1;
         private int _cornerTopology = -1;
 
         internal RoadCurveGeometry(CitySimulation city)
@@ -528,7 +531,7 @@ namespace XCity
 
         private void Changed(int id, RoadSegment segment, bool added)
         {
-            _cornerTopology = -1;
+            _endTopology = _cornerTopology = -1;
             if (added) { Add(id, segment); return; }
             foreach (var (x, z) in _paths[id])
             {
@@ -542,6 +545,7 @@ namespace XCity
                 if (_memberships[index] == 1) _memberships.Remove(index);
                 else _memberships[index]--;
             }
+            IndexEnds(id, segment, _arcs[id], false);
             _wideAvenues.Remove(id);
             _paths.Remove(id);
             _arcs.Remove(id);
@@ -555,6 +559,7 @@ namespace XCity
             var arc = avenue != null ? avenue.Arc : new RoadArc(segment);
             var path = CitySimulation.RasterizeSegment(segment);
             _arcs[id] = arc;
+            IndexEnds(id, segment, arc, true);
             _paths[id] = path;
             if (avenue != null)
             {
@@ -765,7 +770,7 @@ namespace XCity
         internal bool TryProjectRoadCenter(RoadPoint point, float radius, RoadType buildingType, bool elevated,
             out RoadPoint onRoad, out RoadPoint forward) =>
             TryProjectCenter(point, radius, out onRoad, out forward, out _, buildingType == RoadType.Highway, elevated,
-                preferStreetEndpoint: buildingType == RoadType.Street);
+                preferStreetEndpoint: buildingType is RoadType.Street or RoadType.Avenue);
 
         internal void CollectStreetSnapCandidates(RoadPoint point, float radius, List<RoadSnapCandidate> candidates)
         {
@@ -836,7 +841,7 @@ namespace XCity
                         continue;
                     examined[count++] = owner;
                     if (streetOnly && _city.RoadSegments[owner].type != RoadType.Street) continue;
-                    if (preferStreetEndpoint && _city.RoadSegments[owner].type == RoadType.Street)
+                    if (preferStreetEndpoint && Joinable(_city.RoadSegments[owner]))
                     {
                         Consider(arc.Sample(0f, out var startHeading), startHeading, endpoint: true, arc, owner);
                         Consider(arc.Sample(arc.Length, out var endHeading), endHeading, endpoint: true, arc, owner);

@@ -1,0 +1,348 @@
+using System;
+using System.Collections.Generic;
+
+namespace XCity
+{
+    // Distances use the same coordinates as RoadArc. Both arms point away from their shared end.
+    internal sealed class RoadEndJoin
+    {
+        internal readonly RoadArc A, B;
+        internal readonly bool StartA, StartB, WideA, WideB;
+        internal readonly float TrimA, TrimB;
+        private readonly RoadPoint _origin, _p1, _p2, _p3, _p4, _p5;
+        internal readonly int Steps;
+
+        internal readonly struct CrossSection
+        {
+            internal readonly RoadPoint Center, Forward;
+            internal readonly float Wide;
+            internal CrossSection(RoadPoint center, RoadPoint forward, float wide)
+            { Center = center; Forward = forward; Wide = wide; }
+            internal RoadPoint At(float side) => Center + Forward.Right * side;
+            internal float Asphalt => RoadCatalog.StreetHalfWidth + (.86f - RoadCatalog.StreetHalfWidth) * Wide;
+            internal float Shoulder => RoadCatalog.StreetShoulder + (HighwayGeometry.AvenueHalfWidth - RoadCatalog.StreetShoulder) * Wide;
+            internal float Lane(bool outer) => .17f + ((outer ? .65f : .245f) - .17f) * Wide;
+        }
+
+        private RoadEndJoin(RoadArc a, bool startA, bool wideA, float trimA, RoadArc b, bool startB, bool wideB, float trimB)
+        {
+            A = a; StartA = startA; WideA = wideA; TrimA = trimA;
+            B = b; StartB = startB; WideB = wideB; TrimB = trimB;
+            _origin = EndSample(a, startA, trimA, out var awayA);
+            _p5 = EndSample(b, startB, trimB, out var awayB) - _origin;
+            // Endpoint derivatives of a quintic Bezier fix position, tangent and normal acceleration.
+            // Use local coordinates to retain precision when the join is far from the map origin.
+            float speed = Math.Max(_p5.Length, (trimA + trimB) * .72f);
+            _p1 = awayA * (-speed / 5f);
+            _p2 = _p1 * 2f + Curvature(a, startA, trimA) * (speed * speed / 20f);
+            _p4 = _p5 - awayB * (speed / 5f);
+            _p3 = _p4 * 2f - _p5 + Curvature(b, startB, trimB) * (speed * speed / 20f);
+            Steps = Math.Max(16, (int)Math.Ceiling((trimA + trimB) * 12f));
+        }
+
+        internal static RoadPoint EndSample(RoadArc arc, bool start, float fromEnd, out RoadPoint away)
+        {
+            var p = arc.Sample(start ? fromEnd : arc.Length - fromEnd, out away);
+            if (!start) away *= -1f;
+            return p;
+        }
+
+        private static RoadPoint Curvature(RoadArc arc, bool start, float distance)
+        {
+            float low = Math.Max(0f, distance - .02f), high = Math.Min(arc.Length, distance + .02f);
+            EndSample(arc, start, low, out var before);
+            EndSample(arc, start, high, out var after);
+            return (after - before) / Math.Max(.00001f, high - low);
+        }
+
+        internal CrossSection Section(float t)
+        {
+            float u = 1f - t, u2 = u * u, t2 = t * t;
+            RoadPoint p = _p1 * (5f*u2*u2*t) + _p2 * (10f*u2*u*t2) + _p3 * (10f*u2*t2*t) +
+                _p4 * (5f*u*t2*t2) + _p5 * (t2*t2*t);
+            RoadPoint d = _p1 * (u2*u2) + (_p2-_p1) * (4f*u2*u*t) + (_p3-_p2) * (6f*u2*t2) +
+                (_p4-_p3) * (4f*u*t2*t) + (_p5-_p4) * (t2*t2);
+            float blend = t2 * t * (10f + t * (-15f + 6f * t));
+            return new CrossSection(_origin + p, d.Unit, WideA == WideB ? (WideA ? 1f : 0f) : WideA ? 1f-blend : blend);
+        }
+
+        internal static bool TryCreate(RoadArc a, bool startA, bool wideA, RoadArc b, bool startB, bool wideB,
+            out RoadEndJoin join, out float missing)
+        {
+            join = null;
+            var end = EndSample(a, startA, 0f, out var awayA);
+            var other = EndSample(b, startB, 0f, out var awayB);
+            missing = 0f;
+            if ((end - other).LengthSquared > .000001f) return false;
+            float cosine = Math.Clamp(-RoadPoint.Dot(awayA, awayB), -1f, 1f);
+            float tanHalf = MathF.Sqrt((1f - cosine) / Math.Max(.00001f, 1f + cosine));
+            float radius = wideA || wideB ? 2.25f : 1.25f;
+            float bend = radius * tanHalf;
+            // A collinear lane drop lies wholly on the wide arm. Both arms contribute on a turn.
+            float trimA = Math.Max(bend, wideA && !wideB ? 3f : wideA == wideB ? .45f : 0f);
+            float trimB = Math.Max(bend, wideB && !wideA ? 3f : wideA == wideB ? .45f : 0f);
+            for (;;)
+            {
+                missing = Math.Max(trimA - a.Length, trimB - b.Length);
+                if (missing > .0001f) return false;
+                var candidate = new RoadEndJoin(a, startA, wideA, trimA, b, startB, wideB, trimB);
+                if (candidate.CurbsFit())
+                {
+                    join = candidate;
+                    missing = 0;
+                    return true;
+                }
+                trimA = Math.Max(.25f, trimA * 1.4f);
+                trimB = Math.Max(.25f, trimB * 1.4f);
+            }
+        }
+
+        // Signed chainage runs from arm A to arm B, in their original road coordinates.
+        internal CrossSection Sample(float station)
+        {
+            if (station < -TrimA)
+            {
+                var center = EndSample(A, StartA, -station, out var away);
+                return new CrossSection(center, away * -1f, WideA ? 1f : 0f);
+            }
+            if (station > TrimB)
+            {
+                var center = EndSample(B, StartB, station, out var away);
+                return new CrossSection(center, away, WideB ? 1f : 0f);
+            }
+            return Section((station + TrimA) / (TrimA + TrimB));
+        }
+
+        internal float Project(RoadPoint point)
+        {
+            float da = A.ClosestDistance(point), db = B.ClosestDistance(point);
+            return (A.Sample(da, out _) - point).LengthSquared < (B.Sample(db, out _) - point).LengthSquared
+                ? -(StartA ? da : A.Length - da) : StartB ? db : B.Length - db;
+        }
+
+        internal readonly struct Strip
+        {
+            internal readonly CrossSection From, To;
+            internal readonly bool Dash;
+            internal readonly bool MergeArrow;
+            internal Strip(CrossSection from, CrossSection to, bool dash, bool arrow)
+            { From = from; To = to; Dash = dash; MergeArrow = arrow; }
+        }
+
+        internal sealed class Tile
+        {
+            internal readonly RoadEndJoin Join;
+            internal readonly List<Strip> Strips = new List<Strip>();
+            internal readonly float[] Edges = new float[4];
+            internal Tile(RoadEndJoin join, int x, int z)
+            {
+                Join = join;
+                var center = new RoadPoint(x + .5f, z + .5f);
+                for (int i = 0; i < Edges.Length; i++)
+                    Edges[i] = join.Project(center + RoadCurveGeometry.Step(i) * .5f);
+            }
+        }
+
+        // Replace only tiles touched by the two trimmed ribbons or the new surface.
+        internal Dictionary<int, Tile> MakeTiles()
+        {
+            var tiles = new Dictionary<int, Tile>();
+            AddOld(A, StartA, TrimA, WideA);
+            AddOld(B, StartB, TrimB, WideB);
+            Sweep(-TrimA, TrimB, Steps, true);
+            // The cut may split a tile. Re-emit the remaining part of its original arm.
+            float reach = TrimA + TrimB + 4f;
+            float a = Math.Min(A.Length, reach), b = Math.Min(B.Length, reach);
+            Sweep(-a, -TrimA, Math.Max(1,(int)Math.Ceiling((a-TrimA)*12)), false);
+            Sweep(TrimB, b, Math.Max(1,(int)Math.Ceiling((b-TrimB)*12)), false);
+            return tiles;
+
+            void Sweep(float from, float to, int count, bool create)
+            {
+                if (to <= from) return;
+                var prev = Sample(from);
+                for (int i = 1; i <= count; i++)
+                {
+                    float station = from + (to - from) * i / count;
+                    var next = Sample(station);
+                    bool arrow = create && WideA != WideB && i == (WideA ? count / 3 : 2 * count / 3);
+                    Visit(new Strip(prev, next, ((int)MathF.Floor(station * 2f) & 1) == 0, arrow), create, true);
+                    prev = next;
+                }
+            }
+
+            void AddOld(RoadArc arc, bool start, float trim, bool wide)
+            {
+                float reach = Math.Min(arc.Length, Math.Max(trim, .85f));
+                int count = Math.Max(1, (int)Math.Ceiling(reach * 8));
+                CrossSection prev = default;
+                for (int i = 0; i <= count; i++)
+                {
+                    var p = EndSample(arc, start, reach * i / count, out var away);
+                    var next = new CrossSection(p, away, wide ? 1f : 0f);
+                    if (i > 0) Visit(new Strip(prev, next, false, false), true, false);
+                    prev = next;
+                }
+            }
+
+            void Visit(Strip strip, bool create, bool draw)
+            {
+                Span<RoadPoint> quad = stackalloc RoadPoint[4];
+                Span<RoadPoint> tile = stackalloc RoadPoint[8];
+                quad[0] = strip.From.At(-strip.From.Shoulder); quad[1] = strip.To.At(-strip.To.Shoulder);
+                quad[2] = strip.To.At(strip.To.Shoulder); quad[3] = strip.From.At(strip.From.Shoulder);
+                float left = quad[0].X, right = left, bottom = quad[0].Z, top = bottom;
+                foreach (var p in quad)
+                {
+                    left = Math.Min(left,p.X); right = Math.Max(right,p.X);
+                    bottom = Math.Min(bottom,p.Z); top = Math.Max(top,p.Z);
+                }
+                for (int x = (int)MathF.Floor(left); x < (int)MathF.Ceiling(right); x++)
+                for (int z = (int)MathF.Floor(bottom); z < (int)MathF.Ceiling(top); z++)
+                {
+                    if (!CitySimulation.IsInBounds(x,z) || HighwayGeometry.ClipToTile(quad,x,z,tile) < 3) continue;
+                    int key = CitySimulation.CellIndex(x,z);
+                    if (!tiles.TryGetValue(key,out var entry))
+                    {
+                        if (!create) continue;
+                        tiles.Add(key, entry = new Tile(this,x,z));
+                    }
+                    if (draw) entry.Strips.Add(strip);
+                }
+            }
+        }
+
+        private bool CurbsFit()
+        {
+            var prev = Section(0);
+            for (int i = 1; i <= Steps; i++)
+            {
+                var next = Section(i / (float)Steps);
+                var forward = prev.Forward + next.Forward;
+                if (RoadPoint.Dot(next.At(next.Shoulder) - prev.At(prev.Shoulder), forward) <= 0f ||
+                    RoadPoint.Dot(next.At(-next.Shoulder) - prev.At(-prev.Shoulder), forward) <= 0f) return false;
+                prev = next;
+            }
+            return true;
+        }
+    }
+
+    internal sealed partial class RoadCurveGeometry
+    {
+        private static bool Joinable(RoadSegment segment) => !segment.diagonalBridge &&
+            (segment.type == RoadType.Street || segment.wideAvenue);
+
+        private void IndexEnds(int id, RoadSegment segment, RoadArc arc, bool add)
+        {
+            if (!Joinable(segment)) return;
+            Index(true);
+            Index(false);
+            void Index(bool start)
+            {
+                var point = RoadEndJoin.EndSample(arc, start, 0f, out _);
+                if (add)
+                {
+                    if (!_roadEnds.TryGetValue(point, out var ends)) _roadEnds.Add(point, ends = new List<(int, bool)>(2));
+                    ends.Add((id, start));
+                }
+                else if (_roadEnds.TryGetValue(point, out var ends))
+                {
+                    ends.Remove((id, start));
+                    if (ends.Count == 0) _roadEnds.Remove(point);
+                }
+            }
+        }
+
+        internal bool TryEndTile(int x, int z, out RoadEndJoin.Tile tile)
+        {
+            tile = null;
+            if (_roadEnds.Count == 0 || !CitySimulation.IsInBounds(x,z)) return false;
+            if (_endTopology != _city.Roads.TopologyVersion) RebuildEndTiles();
+            return _endTiles.TryGetValue(CitySimulation.CellIndex(x,z), out tile);
+        }
+
+        private void RebuildEndTiles()
+        {
+            _endTiles.Clear();
+            _endTopology = _city.Roads.TopologyVersion;
+            foreach (var pair in _roadEnds)
+            {
+                if (pair.Value.Count != 2) continue;
+                var a = pair.Value[0];
+                var b = pair.Value[1];
+                if (a.Id == b.Id || !RoadEndJoin.TryCreate(_arcs[a.Id], a.Start, _wideAvenues.ContainsKey(a.Id),
+                    _arcs[b.Id], b.Start, _wideAvenues.ContainsKey(b.Id), out var join, out _)) continue;
+                var tiles = join.MakeTiles();
+                if (!ClearJoin(tiles, a.Id, b.Id)) continue;
+                foreach (var entry in tiles) _endTiles.Add(entry.Key, entry.Value);
+            }
+        }
+
+        private bool ClearJoin(Dictionary<int,RoadEndJoin.Tile> tiles, int a, int b)
+        {
+            foreach (int key in tiles.Keys)
+            {
+                int x = key / CitySimulation.GridSize, z = key % CitySimulation.GridSize;
+                var cell = _city.GetCell(x,z);
+                int owner = _city.SegmentAt(x,z);
+                if (_endTiles.ContainsKey(key) || !WorldTerrain.IsLand(x,z) || cell.IsBridge ||
+                    cell.OverpassAxis != RoadConnections.None || cell.AvenueOverpassStep != 0 ||
+                    cell.Type != CellType.Empty && (cell.Type != CellType.Road || owner == 0 || owner != a && owner != b))
+                    return false;
+                if (cell.Type != CellType.Road) continue;
+                // A grid arm entering from outside the patch turns an end join into a junction.
+                var links = _city.Roads.SurfaceConnections(x,z);
+                for (int d = 0; d < 4; d++)
+                {
+                    if (((int)links & (1 << d)) == 0) continue;
+                    var step = Step(d);
+                    int neighbor = _city.SegmentAt(x + (int)step.X, z + (int)step.Z);
+                    if (neighbor == 0 || neighbor != a && neighbor != b) return false;
+                }
+            }
+            return true;
+        }
+
+        internal bool QuoteEndJoins(RoadSegment segment, out RoadEndJoin first, out RoadEndJoin last,
+            out float missing, out RoadPoint issuePoint)
+        {
+            first = last = null;
+            missing = 0f;
+            issuePoint = default;
+            if (!Joinable(segment) || _roadEnds.Count == 0) return true;
+            var physical = HighwayGeometry.AvenueCenterline(segment);
+            var pa = new RoadPoint(physical.ax, physical.az);
+            var pb = new RoadPoint(physical.bx, physical.bz);
+            if (!_roadEnds.ContainsKey(pa) && !_roadEnds.ContainsKey(pb)) return true;
+            if (_endTopology != _city.Roads.TopologyVersion) RebuildEndTiles();
+            var arc = new RoadArc(physical);
+            issuePoint = pa;
+            if (!Check(pa, true, out first, out missing)) return false;
+            issuePoint = pb;
+            if (!Check(pb, false, out last, out missing)) return false;
+            if (first != null && last != null)
+            {
+                var a = first.MakeTiles();
+                foreach (int key in last.MakeTiles().Keys) if (a.ContainsKey(key)) return false;
+            }
+            return true;
+
+            bool Check(RoadPoint p, bool start, out RoadEndJoin join, out float shortage)
+            {
+                join = null;
+                shortage = 0f;
+                if (!_roadEnds.TryGetValue(p, out var ends) || ends.Count != 1) return true;
+                var target = ends[0];
+                var other = _arcs[target.Id];
+                // Drawing back along an existing arm uses the regular overlap/upgrade quote.
+                RoadEndJoin.EndSample(other,target.Start,0f,out var oldDir);
+                RoadEndJoin.EndSample(arc,start,0f,out var newDir);
+                if (RoadPoint.Dot(oldDir,newDir) > .99999f &&
+                    (other.Sample(other.ClosestDistance(start ? pb : pa),out _) - (start ? pb : pa)).LengthSquared < .001f) return true;
+                if (!RoadEndJoin.TryCreate(other, target.Start, _wideAvenues.ContainsKey(target.Id), arc, start,
+                        segment.wideAvenue, out join, out shortage)) return false;
+                return ClearJoin(join.MakeTiles(),target.Id,-1);
+            }
+        }
+    }
+}

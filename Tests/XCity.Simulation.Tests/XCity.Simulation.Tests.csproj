@@ -61,6 +61,7 @@
     <Compile Include="../../Assets/Scripts/Simulation/HighwayGeometry.cs" Link="Simulation/HighwayGeometry.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/CitySimulation.Highways.cs" Link="Simulation/CitySimulation.Highways.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/RoadCurveGeometry.cs" Link="Simulation/RoadCurveGeometry.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/RoadEndJoin.cs" Link="Simulation/RoadEndJoin.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/StreetJunctionSurface.cs" Link="Simulation/StreetJunctionSurface.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/StreetJunctionMotion.cs" Link="Simulation/StreetJunctionMotion.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/UiText.cs" Link="Simulation/UiText.cs" />

@@ -9,7 +9,7 @@ namespace XCity
 
         private void OnRoadSegmentChanged(int id, RoadSegment segment, bool added)
         {
-            if (segment.type == RoadType.Street)
+            if (segment.type == RoadType.Street || segment.wideAvenue)
             {
                 MarkRoadNeighborhood((int)segment.ax, (int)segment.az);
                 MarkRoadNeighborhood((int)segment.bx, (int)segment.bz);
@@ -123,6 +123,15 @@ namespace XCity
         {
             bool wide = _curves.TryGetWideAvenue(x, z, out var slice);
             bool curved = _curves.TryGet(x, z, out var span);
+            if (_curves.TryEndTile(x,z,out var endTile))
+            {
+                AddNaturalGround(mesh, surface, x,z,cell,detailed: true);
+                // A street span can spill over the boundary into an untouched tile.
+                if (curved && !wide && _city.RoadSegments.TryGetValue(_city.SegmentAt(x,z), out var owner) && owner.type == RoadType.Street)
+                    AddRoadRibbon(mesh,span,x,z,center,RoadType.Street,GetRoadColor(x,z),false);
+                AddEndJoinTile(mesh,endTile,x,z,center);
+                return true;
+            }
             bool hasCorner = _curves.TryGetStreetCorner(x, z, out var corner) && curved;
             bool junction = !hasCorner && _curves.IsJunction(x, z);
             if (!wide && !curved && !junction) return false;
@@ -167,10 +176,68 @@ namespace XCity
             AddNaturalGround(mesh, surface, x, z, cell, detailed: true);
             if (wide) AddWideAvenueCurve(mesh, slice, x, z, center, asphalt);
             else AddRoadRibbon(mesh, span, x, z, center, cell.RoadType, asphalt, scenery);
-            if (hasCorner && corner.X == x && corner.Z == z)
+            if (hasCorner && corner.X == x && corner.Z == z && !_curves.TryEndTile(corner.X, corner.Z, out _))
                 AddStreetCorner(mesh, corner, center, asphalt);
             if (!_infoView) AddRoadSigns(mesh, center, x, z, _cellSize * 0.5f, RoadHalfWidth(cell.RoadType));
             return true;
+        }
+
+        private void AddEndJoinTile(MeshBuilder mesh, RoadEndJoin.Tile tile, int x, int z, Vector3 center)
+        {
+            Span<RoadPoint> quad = stackalloc RoadPoint[4];
+            Span<RoadPoint> clipped = stackalloc RoadPoint[8];
+            Color32 paving = _infoView ? GetInfoGroundColor(_city.GetCell(x,z),x,z) : Paving;
+            Color32 asphalt = GetRoadColor(x,z);
+            bool solid = (_city.Roads.GetEdit(x,z) & RoadEditRules.MarkingMask) == RoadEditRules.Solid;
+            foreach (var strip in tile.Strips)
+            {
+                var a = strip.From;
+                var b = strip.To;
+                Band(a,b,-a.Asphalt,a.Asphalt,-b.Asphalt,b.Asphalt,RoadY,asphalt,quad,clipped);
+                Band(a,b,-a.Shoulder,-a.Asphalt,-b.Shoulder,-b.Asphalt,CurbY,paving,quad,clipped);
+                Band(a,b,a.Asphalt,a.Shoulder,b.Asphalt,b.Shoulder,CurbY,paving,quad,clipped);
+                if (_infoView) continue;
+                if (a.Wide > .01f || b.Wide > .01f)
+                    Band(a,b,-.035f*a.Wide,.035f*a.Wide,-.035f*b.Wide,.035f*b.Wide,CurbY,Curb,quad,clipped);
+                else if (solid || strip.Dash)
+                    Band(a,b,-.01f,.01f,-.01f,.01f,PaintY,LanePaint,quad,clipped);
+                if (strip.Dash && a.Wide > .2f && b.Wide > .2f)
+                {
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        float left = side * (a.Lane(true) + a.Lane(false)) * .5f;
+                        float right = side * (b.Lane(true) + b.Lane(false)) * .5f;
+                        Band(a,b,left-.01f,left+.01f,right-.01f,right+.01f,PaintY,Paint,quad,clipped);
+                    }
+                }
+                if (strip.MergeArrow)
+                {
+                    float sign = tile.Join.WideA ? 1f : -1f;
+                    var dir = (a.Forward * sign - a.Forward.Right * (.38f * sign)).Unit;
+                    var tip = a.At(sign * a.Lane(true));
+                    var neck = tip - dir * .12f;
+                    var tail = neck - dir * .21f;
+                    quad[0] = tail - dir.Right*.018f; quad[1] = neck - dir.Right*.018f;
+                    quad[2] = neck + dir.Right*.018f; quad[3] = tail + dir.Right*.018f;
+                    Face(quad,PaintY,Paint,clipped);
+                    quad[0] = neck - dir.Right*.06f; quad[1] = tip; quad[2] = neck + dir.Right*.06f;
+                    Face(quad.Slice(0,3),PaintY,Paint,clipped);
+                }
+            }
+
+            void Band(RoadEndJoin.CrossSection a,RoadEndJoin.CrossSection b,float leftA,float rightA,float leftB,
+                float rightB,float height,Color32 color,Span<RoadPoint> points,Span<RoadPoint> result)
+            {
+                points[0] = a.At(leftA); points[1] = b.At(leftB);
+                points[2] = b.At(rightB); points[3] = a.At(rightA);
+                Face(points,height,color,result);
+            }
+
+            void Face(ReadOnlySpan<RoadPoint> points,float height,Color32 color,Span<RoadPoint> result)
+            {
+                int n = HighwayGeometry.ClipToTile(points,x,z,result);
+                if (n >= 3) AddGroundRibbon(mesh,result.Slice(0,n),x,z,center,height,color);
+            }
         }
 
         private void AddStreetCorner(MeshBuilder mesh, StreetCorner corner, Vector3 center, Color32 asphalt)
@@ -673,8 +740,9 @@ namespace XCity
                 AddGroundRibbon(mesh, points, x, z, center, lift, color);
             }
 
-            bool CutsRibbon(int ix, int iz) => _curves.IsJunction(ix, iz) && !_curves.HasStreetSurface(ix, iz) ||
-                span != null && _curves.TryGetStreetCorner(ix, iz, out var corner) && corner.Contains(span.Arc);
+            bool CutsRibbon(int ix, int iz) => _curves.TryEndTile(ix, iz, out _) || _curves.IsJunction(ix, iz) && !_curves.HasStreetSurface(ix, iz) ||
+                span != null && _curves.TryGetStreetCorner(ix, iz, out var corner) && corner.Contains(span.Arc) &&
+                !_curves.TryEndTile(corner.X,corner.Z,out _);
         }
 
         private void AddGroundRibbon(MeshBuilder mesh, ReadOnlySpan<RoadPoint> points, int x, int z,

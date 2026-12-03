@@ -211,7 +211,7 @@ namespace XCity
 
         internal bool TryBuildSliderRoad(RoadSegment segment)
         {
-            if (SliderCoversFrontage(segment)) return false;
+            if (SliderCoversFrontage(segment) || !RoadCurves.QuoteEndJoins(segment, out _, out _, out _, out _)) return false;
             if (segment.type == RoadType.Highway) return TryBuildSegment(segment, out _);
             if (!segment.SliderRadiusFits() || IsBankrupt) return false;
 

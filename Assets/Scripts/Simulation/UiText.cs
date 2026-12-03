@@ -7,6 +7,10 @@ namespace XCity
         public const string BuildingStyleAuto = "Tự động";
         public const string ZoneNeedsRoad = "Chỉ xây được cạnh đường";
         public const string BuildingStylePicker = "Mô hình";
+        internal static string EndJoinIssue(float missing) => missing > 0f
+            ? $"Cần thêm {System.Math.Ceiling(missing * CitySimulation.MetersPerCell)} m để bo đường"
+            : "Đoạn nối vướng đường hoặc công trình";
+
         internal const string GrowableZone = "Khu tự phát triển";
         internal const string DeepZoning = "Tô khu theo chiều sâu";
         internal const string DeepZoneHint = "Kéo chọn vùng cạnh đường";

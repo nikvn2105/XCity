@@ -97,19 +97,27 @@ namespace XCity
                 !float.IsFinite(segment.cx) || !float.IsFinite(segment.cz) || !segment.SliderRadiusFits() ||
                 !CitySimulation.IsInBounds((int)Math.Floor(segment.ax), (int)Math.Floor(segment.az)) ||
                 !CitySimulation.IsInBounds((int)Math.Floor(segment.bx), (int)Math.Floor(segment.bz))) return false;
-            // Match the positive-side companion row of the straight avenue tool.
-            if (Math.Abs(segment.bx - segment.ax) >= Math.Abs(segment.bz - segment.az))
-            {
-                segment.az += .5f; segment.cz += .5f; segment.bz += .5f;
-            }
-            else
-            {
-                segment.ax += .5f; segment.cx += .5f; segment.bx += .5f;
-            }
+            segment = AvenueCenterline(segment);
             var shape = new HighwayGeometry(segment);
             if (shape.Steps > CitySimulation.MaxSegmentCells * 8 || !shape.BuildTiles(AvenueHalfWidth)) return false;
             geometry = shape;
             return true;
+        }
+
+        internal static RoadSegment AvenueCenterline(RoadSegment segment, bool toStored = false)
+        {
+            if (!segment.wideAvenue) return segment;
+            float shift = toStored ? -.5f : .5f;
+            // Match the positive-side companion row of the straight avenue tool.
+            if (Math.Abs(segment.bx - segment.ax) >= Math.Abs(segment.bz - segment.az))
+            {
+                segment.az += shift; segment.cz += shift; segment.bz += shift;
+            }
+            else
+            {
+                segment.ax += shift; segment.cx += shift; segment.bx += shift;
+            }
+            return segment;
         }
 
         private bool IsStarterCurve()

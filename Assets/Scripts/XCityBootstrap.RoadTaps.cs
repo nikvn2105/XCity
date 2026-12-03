@@ -50,6 +50,7 @@ namespace XCity
         private readonly HashSet<int> _blockedRoadTiles = new HashSet<int>();
         private readonly HashSet<(int X, int Z)> _straightRoadTiles = new HashSet<(int X, int Z)>();
         private bool _straightPairedRoad;
+        private RoadEndJoin _previewStartJoin, _previewEndJoin;
         private string _curveIssue;
         private Vector2Int? _curvePreviewEnd;
         private List<(int X, int Z)> _curvePreviewPath;
@@ -66,7 +67,7 @@ namespace XCity
             if (_activeTool == BuildTool.Road)
             {
                 if (_streetAnchor is RoadPoint first && _streetEnd is RoadPoint last)
-                    return RoadSegment.FromBend(first, last, _activeRoadType, _roadBendAmount);
+                    return HighwayGeometry.AvenueCenterline(RoadSegment.FromBend(first, last, _activeRoadType, _roadBendAmount), toStored: true);
                 return RoadSegment.FromBend(start.x, start.y, end.x, end.y, _activeRoadType, _roadBendAmount);
             }
 
@@ -570,6 +571,7 @@ namespace XCity
             _wideCurvePreview = null;
             _elevatedCurvePreview = null;
             _straightPairedRoad = false;
+            _previewStartJoin = _previewEndJoin = null;
             _blockedRoadTiles.Clear();
             if (BuildingElevatedHighway) _deckQuote = HighwayDeckQuote.Geometry;
 
@@ -617,8 +619,15 @@ namespace XCity
                 _curveIssue = UiText.CurveRoadIssue(LotIssue.Occupied);
                 return false;
             }
+            if (!_city.RoadCurves.QuoteEndJoins(segment, out _previewStartJoin, out _previewEndJoin,
+                out float missing, out var blockedEnd))
+            {
+                _blockedRoadTiles.Add(CitySimulation.CellIndex((int)blockedEnd.X,(int)blockedEnd.Z));
+                _curveIssue = UiText.EndJoinIssue(missing);
+                return false;
+            }
             _straightPairedRoad = _roadBendAmount == 0f &&
-                (_activeRoadType is RoadType.Avenue or RoadType.Pedestrian) &&
+                _activeRoadType == RoadType.Pedestrian &&
                 (segment.ax == segment.bx || segment.az == segment.bz) &&
                 Centered(segment.ax) && Centered(segment.az) && Centered(segment.bx) && Centered(segment.bz);
 
