@@ -4,6 +4,7 @@ using System.Collections;
 using System.Globalization;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -165,12 +166,15 @@ namespace XCity
                 {
                     ClearRoadAnchor();
                     SelectTool(BuildTool.Bulldoze);
+                    var builtSegments = _city.RoadSegments.OrderBy(pair => pair.Key).Select(pair => pair.Value).ToArray();
+                    var builtCity = JsonUtility.ToJson(_city.CreateSnapshot());
                     var point = Vector2.Lerp(from, to, .35f);
                     BeginGesture(point); EndGesture(point);
                     bool staged = _pendingBuild != PendingBuild.None && _confirmBuild.interactable;
-                    if (staged)
+                    if (staged) _confirmBuild.onClick.Invoke();
+                    bool removed = JsonUtility.ToJson(_city.CreateSnapshot()) != builtCity;
+                    if (removed)
                     {
-                        _confirmBuild.onClick.Invoke();
                         _cityRenderer.RebuildDirtyChunks(int.MaxValue);
                         yield return new WaitForEndOfFrame();
                         WriteUiKitPreviewFrame("removed.png");
@@ -179,7 +183,8 @@ namespace XCity
                         yield return new WaitForEndOfFrame();
                         WriteUiKitPreviewFrame("restored.png");
                     }
-                    result += $" demolitionStaged={staged} restoredRoute={Route(source, branch)}";
+                    bool restored = builtSegments.SequenceEqual(_city.RoadSegments.OrderBy(pair => pair.Key).Select(pair => pair.Value));
+                    result += $" removed={removed} restoredSegments={restored} restoredRoute={Route(source, branch)}";
                 }
                 File.WriteAllText(Path.Combine(_previewOutput,"result.txt"), result);
                 Debug.Log("XCITY_JOIN " + result);
