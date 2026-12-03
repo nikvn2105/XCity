@@ -63,7 +63,7 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb libgl1-mesa-dri libglu1-mesa ffmpeg
+          sudo apt-get install -y xvfb libgl1-mesa-dri libglu1-mesa ffmpeg python3-pil
 
       - name: Package interactive validation player
         run: tar -C build/StandaloneLinux64 -czf XCity-road-join-preview-linux.tar.gz .
@@ -89,7 +89,7 @@ jobs:
             test -s "$folder/result.txt"
           done
 
-          python3 - <<'PYIMAGE'
+          /usr/bin/python3 - <<'PYIMAGE'
           from PIL import Image, ImageDraw
           from pathlib import Path
           root = Path("preview/joins")
