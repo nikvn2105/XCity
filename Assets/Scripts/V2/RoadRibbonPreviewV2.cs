@@ -103,6 +103,7 @@ namespace XCity.V2
             yield return Shot("07-diamond-elevated", 816, 510);
             yield return Shot("08-tunnel", 560, 765);
             yield return TrafficShot(net, map);
+            yield return RailShot(map.WorldSize);
             _renderer.UndergroundOverlay = true;
             yield return Shot("09-tunnel-overlay", 560, 765);
             _renderer.UndergroundOverlay = false;
@@ -144,6 +145,15 @@ namespace XCity.V2
             graph.Build(network, map);
             var signals = new TrafficSignalSystemV2(network, graph);
             var vehicles = new VehicleSimulationV2(network, graph, signals);
+            var citizens = new CitizenSimulationV2(graph, signals);
+            using var pedestrians = new CitizenRendererV2(_world.transform, citizens, _surface);
+            byte archetype = 0;
+            foreach (var walk in graph.Sidewalks.Edges)
+            {
+                var p = graph.Sidewalks.Nodes[walk.From].Position;
+                if (walk.IsCrosswalk && Math.Abs(p.X - 580) < 60 && Math.Abs(p.Z - 175) < 60)
+                    citizens.Spawn(walk.From, walk.To, archetype++);
+            }
             using var lights = new TrafficLightRendererV2(network, graph, signals, _world.transform);
             using var fleet = new VehicleRendererV2(vehicles, _world.transform);
             var used = new HashSet<LaneId>();
@@ -153,12 +163,33 @@ namespace XCity.V2
                 vehicles.Spawn(VehicleRole.Car, new[] { turn.Incoming, turn.Id, turn.Outgoing },
                     graph.EdgeLanes[turn.Incoming.Index].Length - 14, (byte)used.Count);
             }
-            for (int step = 0; step < 45; step++) { signals.Step(.05f); vehicles.Step(.05f); }
-            lights.Update(); fleet.Update();
+            for (int step = 0; step < 45; step++) { signals.Step(.05f); citizens.Step(.05f); vehicles.Step(.05f); }
+            lights.Update(); fleet.Update(); pedestrians.UpdateMesh();
             float size = _camera.orthographicSize;
             _camera.orthographicSize = 32;
             yield return Shot("12-traffic-signals", 580, 175);
             _camera.orthographicSize = size;
+        }
+
+        private IEnumerator RailShot(float worldSize)
+        {
+            var rail = new RailNetworkV2(worldSize);
+            var start = new Vec3(450, 4.12f, 347);
+            var end = new Vec3(635, 4.12f, 374);
+            var from = rail.AddNode(start);
+            var to = rail.AddNode(end);
+            rail.AddEdge(from, to,
+                new CubicBezier3D(start, new Vec3(507, 4.12f, 304), new Vec3(576, 4.12f, 414), end));
+            if (!rail.DispatchTrain(from, to, 4, 12, true).IsValid)
+                throw new InvalidOperationException("Could not dispatch the V2 preview train.");
+            using var renderer = new RailAndLogisticsRendererV2(_world.transform, rail, _surface);
+            rail.StepTrains(4);
+            renderer.Refresh();
+            float size = _camera.orthographicSize;
+            _camera.orthographicSize = 37;
+            yield return Shot("13-curved-freight-rail", 530, 350);
+            _camera.orthographicSize = size;
+
         }
 
         private void Open(RoadNetworkV2 n, ContinuousHeightmap map, BuildingManagerV2 buildings = null)

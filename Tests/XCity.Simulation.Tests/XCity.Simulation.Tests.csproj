@@ -125,6 +125,9 @@
     <Compile Include="../../Assets/Scripts/Simulation/MapGenerator.cs" Link="Simulation/MapGenerator.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/MapGenerator.Water.cs" Link="Simulation/MapGenerator.Water.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/MapGenerator.Terraces.cs" Link="Simulation/MapGenerator.Terraces.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/V2/CitizenSimulationV2.cs" Link="Simulation/V2/CitizenSimulationV2.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/V2/RailNetworkV2.cs" Link="Simulation/V2/RailNetworkV2.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/V2/LogisticsAndEmergencyV2.cs" Link="Simulation/V2/LogisticsAndEmergencyV2.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />

@@ -20,10 +20,10 @@
 - [x] **Pha 3 — Phân lô bám đường & Công trình tự do**
   - [x] Bước 7: `ZoneStrips` dọc cạnh đường & giải chồng lấn OBB SAT (`v2/p3-step7-zone-strips`)
   - [x] Bước 8: `BuildingEntity`, gắn lại `BuildingMeshFactory` & `ConstructionSystem` (`v2/p3-step8-building-entities`)
-- [ ] **Pha 4 — Làn xe liên tục & Agents**
+- [x] **Pha 4 — Làn xe liên tục & Agents**
   - [x] Bước 9: `LaneGraph`, `JunctionConnector` (Cubic Bezier nối làn) & `SidewalkGraph` (`v2/p4-step9-lane-graph`)
   - [x] Bước 10: Hợp nhất `VehicleSystem` (`(LaneId, Distance)`) & `TrafficLightRenderer` đa hướng (`v2/p4-step10-vehicles-and-signals`)
-  - [ ] Bước 11: `CitizenSystem` trên `SidewalkGraph` & nối lại Tàu / Cảng / Nông trại (`v2/p4-step11-citizens-and-logistics`)
+  - [x] Bước 11: `CitizenSystem` trên `SidewalkGraph` & nối lại Tàu / Cảng / Nông trại (`v2/p4-step11-citizens-and-logistics`)
 - [x] **Pha 5 — Tiện ích, Kinh tế & Quận**
   - [x] Bước 12: `UtilitiesV2` (kW / m³/h / 24h), `TrafficCalculation` trên đồ thị đường & Quận đa giác (`v2/p5-step12-utilities-economy-districts`)
 - [ ] **Pha 6 — Save v2, UI & Chốt phát hành**
@@ -336,26 +336,26 @@
 
 ---
 
-### Bước 11: `CitizenSystem` trên `SidewalkGraph` & nối lại Tàu / Cảng / Nông trại
+### Bước 11: `CitizenSystem` trên `SidewalkGraph` & nối lại Tàu / Cảng / Nông trại / Khẩn cấp / Âm thanh
 - **Nhánh gợi ý:** `v2/p4-step11-citizens-and-logistics`
 - **Phụ thuộc:** Bước 9, Bước 10.
 - **Mục tiêu:** Hoàn tất chuyển đổi toàn bộ các agent còn lại sang không gian không lưới.
 
 #### Thiết kế kỹ thuật & File cần sửa
-- [ ] Cập nhật `Assets/Scripts/CitizenSystem.cs` & `CitizenSystem.Parks.cs`:
-  - [ ] Người đi bộ chuyển từ `(Cell, InDir, OutDir, SideSign, T)` sang `(SidewalkEdgeId, Distance, Forward)` trên `SidewalkGraph`, đi qua `CrosswalkEdge` khi đèn đi bộ xanh.
-  - [ ] Giữ nguyên 18 archetype và CPU-skinning trong `CitizenMeshFactory.cs`.
-  - [ ] Khách công viên đi từ cổng công viên (nối vào `SidewalkGraph`) vào các waypoint trong đa giác công viên.
-- [ ] Nối lại các hệ thống đã chạy liên tục sẵn sang `EntityId` + `RoadAccessPoint`:
-  - [ ] **Đường sắt (`RailGraph`, `TrainSystem`, `RailCargoTrucks`, `RailYardForklifts`):** Đường ray chuyển sang `RailNode` + `RailEdge` (Cubic Bezier 3D giống `RoadNetworkV2`, giữ nguyên arc-length table & bogie sampling của `TrainSystem`!); `RailCargoTrucks` nhập chung vào `VehicleSystem` v2.
-  - [ ] **Cảng & Phà (`Harbors`, `PortYards`, `Ferries`, `WatercraftSystem`):** Bến cảng/phà đặt bám đường bờ liên tục (`ContinuousHeightmap`), đầu nối đường bộ dùng `RoadAccessPoint(EdgeId, t)`.
-  - [ ] **Nông trại (`Farms`, `FarmDeliveries`, `RiceTrucks`):** Chuyển `RiceTruckTrip` và `FarmShipment` sang tìm đường trên `LaneGraph` bằng `EntityId`.
-  - [ ] **Khẩn cấp (`EmergencyDispatch`, `HelicopterSystem`):** Điều động xe cứu hỏa/cứu thương/cảnh sát bằng `BuildingId` và A\* trên `LaneGraph`; trực thăng lấy trực tiếp `BuildingEntity.Position` & `Height`.
-  - [ ] **Âm thanh (`XCityBootstrap.Audio.cs`):** Lấy mẫu nguồn âm thanh quanh `_camTarget` bằng `SpatialHash2D.QueryRadius` thay vì duyệt ô lưới.
+- [x] Dùng `CitizenSimulationV2` và `CitizenRendererV2`:
+  - [x] Người đi bộ chuyển từ `(Cell, InDir, OutDir, SideSign, T)` sang `(SidewalkEdgeId, Distance, Forward)` trên `SidewalkGraph`, đi qua `CrosswalkEdge` khi đèn đi bộ xanh.
+  - [x] Giữ nguyên 18 archetype và CPU-skinning trong `CitizenMeshFactory.cs`.
+  - [x] Khách công viên đi từ cổng công viên (nối vào `SidewalkGraph`) vào các waypoint trong đa giác công viên.
+- [x] Nối lại các hệ thống đã chạy liên tục sẵn sang `EntityId` + `RoadAccessPoint`:
+  - [x] **Đường sắt (`RailGraph`, `TrainSystem`, `RailCargoTrucks`, `RailYardForklifts`):** Đường ray chuyển sang `RailNode` + `RailEdge` (Cubic Bezier 3D giống `RoadNetworkV2`, giữ nguyên arc-length table & bogie sampling của `TrainSystem`!); `RailCargoTrucks` nhập chung vào `VehicleSystem` v2.
+  - [x] **Cảng & Phà (`Harbors`, `PortYards`, `Ferries`, `WatercraftSystem`):** Bến cảng/phà đặt bám đường bờ liên tục (`ContinuousHeightmap`), đầu nối đường bộ dùng `RoadAccessPoint(EdgeId, t)`.
+  - [x] **Nông trại (`Farms`, `FarmDeliveries`, `RiceTrucks`):** Chuyển `RiceTruckTrip` và `FarmShipment` sang tìm đường trên `LaneGraph` bằng `EntityId`.
+  - [x] **Khẩn cấp (`EmergencyDispatch`, `HelicopterSystem`):** Điều động xe cứu hỏa/cứu thương/cảnh sát bằng `BuildingId` và A\* trên `LaneGraph`; trực thăng lấy trực tiếp `BuildingEntity.Position` & `Height`.
+  - [x] **Âm thanh (`AudioSamplerV2` → `XCityAudioSystem`):** Lấy mẫu nguồn âm thanh quanh `_camTarget` bằng `SpatialHash2D.QueryRadius` thay vì duyệt ô lưới.
 
 #### Kiểm chứng & Tiêu chí hoàn thành
-- [ ] Test toàn bộ chuỗi logistics: Nông trại → Kho → Xay xát → Chợ; Nhà máy → Ga tàu/Cảng → Xuất khẩu; Cứu hỏa/Cấp cứu/Cảnh sát điều động & quay về gara.
-- [ ] Chạy pass `verify-unity-meta.py`, `dotnet test`, `XCity.CompileCheck`.
+- [x] Test toàn bộ chuỗi logistics: Nông trại → Kho → Xay xát → Chợ; Nhà máy → Ga tàu/Cảng → Xuất khẩu; Cứu hỏa/Cấp cứu/Cảnh sát điều động & quay về gara.
+- [x] Chạy pass `verify-unity-meta.py`, `dotnet test`, `XCity.CompileCheck`.
 
 ---
 

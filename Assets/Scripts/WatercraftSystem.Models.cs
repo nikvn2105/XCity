@@ -355,6 +355,18 @@ namespace XCity
 
         private static VesselTemplate Template(VesselKind kind, int variant) => _templates[(int)kind * 2 + (variant & 1)];
 
+        internal static Mesh BuildLogisticsMesh(bool ferry)
+        {
+            EnsureTemplates();
+            var model = Template(ferry ? VesselKind.Ferry : VesselKind.CargoShip, 0);
+            var mesh = new Mesh { name = ferry ? "V2 ferry" : "V2 cargo ship" };
+            mesh.vertices = model.Vertices;
+            mesh.normals = model.Normals;
+            mesh.colors32 = model.Colors;
+            mesh.triangles = model.Triangles;
+            return mesh;
+        }
+
 #if XCITY_CAPTURE_PREVIEW
         internal static void VerifyCargoLiftSizes()
         {

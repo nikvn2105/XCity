@@ -47,6 +47,7 @@ namespace XCity.V2
             internal LaneId[] Route;
             internal int Index, FirstHold = -1;
             internal readonly Entry Body = new Entry(), Shadow = new Entry();
+            internal float Destination = float.PositiveInfinity;
             internal float ChangeOffset, ChangeStart, ChangeLength;
             internal int StopIndex = -1;
             internal float StopDistance, Dwell, CurbOffset;
@@ -121,7 +122,7 @@ namespace XCity.V2
             VehicleRole.Freight => RoadLaneAgents.Freight,
             _ => RoadLaneAgents.Car
         };
-        public EntityId Spawn(VehicleRole role, IReadOnlyList<LaneId> route, float distance = 0, byte visualVariant = 0)
+        public EntityId Spawn(VehicleRole role, IReadOnlyList<LaneId> route, float distance = 0, byte visualVariant = 0, float destination = float.PositiveInfinity)
         {
             if (!_signals.IsCurrent || route == null || route.Count == 0 || !float.IsFinite(distance)) return default;
             for (int i = 0; i < route.Count; i++)
@@ -132,15 +133,33 @@ namespace XCity.V2
                 var allowed = lane.IsConnector ? _graph.Connectors[lane.Index].AllowedAgents : _graph.EdgeLanes[lane.Index].AllowedAgents;
                 if ((allowed & Mask(role)) == 0 || i > 0 && !Connected(route[i - 1], lane)) return default;
             }
-            float length = role switch { VehicleRole.Bus => 11, VehicleRole.Freight => 9, VehicleRole.Garbage => 8,
-                VehicleRole.Emergency => 6, _ => 4.5f };
+            float length = role switch
+            {
+                VehicleRole.Bus => 11,
+                VehicleRole.Freight => 9,
+                VehicleRole.Garbage => 8,
+                VehicleRole.Emergency => 6,
+                _ => 4.5f
+            };
             var first = route[0];
             if (first.IsConnector || distance < 0 || distance > Length(first) || !Room(first, distance, length)) return default;
-            var trip = new Trip { Route = new LaneId[route.Count] };
+            if (float.IsNaN(destination) || destination < 0 ||
+                destination < float.PositiveInfinity && (destination > Length(route[route.Count - 1]) ||
+                    route.Count == 1 && destination < distance)) return default;
+            var trip = new Trip { Route = new LaneId[route.Count], Destination = destination };
             for (int i = 0; i < route.Count; i++) trip.Route[i] = route[i];
             var id = _pool.Allocate(trip);
-            trip.Agent = new VehicleAgent { Id = id, Role = role, VisualVariant = visualVariant, Active = true, CurrentLane = first,
-                Length = length, Distance = distance, MaxSpeed = role == VehicleRole.Emergency ? 36 : role == VehicleRole.Bus ? 22 : 30 };
+            trip.Agent = new VehicleAgent
+            {
+                Id = id,
+                Role = role,
+                VisualVariant = visualVariant,
+                Active = true,
+                CurrentLane = first,
+                Length = length,
+                Distance = distance,
+                MaxSpeed = role == VehicleRole.Emergency ? 36 : role == VehicleRole.Bus ? 22 : 30
+            };
             trip.Body.Trip = trip.Shadow.Trip = trip;
             Insert(trip.Body, first, distance);
             _trips.Add(trip); FleetVersion++;
@@ -215,8 +234,12 @@ namespace XCity.V2
         private void Hold(Trip t, LaneId turn, float remaining)
         {
             if (_reserved[turn.Index].Owner == t) return;
-            _reserved[turn.Index] = new Reservation { Owner = t, Next = t.FirstHold,
-                Until = t.Agent.Travelled + remaining + Length(turn) + t.Agent.Length * .5f + Gap };
+            _reserved[turn.Index] = new Reservation
+            {
+                Owner = t,
+                Next = t.FirstHold,
+                Until = t.Agent.Travelled + remaining + Length(turn) + t.Agent.Length * .5f + Gap
+            };
             t.FirstHold = turn.Index;
             _signals.ChangeCrossingUsers(turn.Index, 1);
         }
@@ -239,7 +262,7 @@ namespace XCity.V2
         private bool CanEnter(Trip t, LaneId turn)
         {
             if (_reserved[turn.Index].Owner == t) return true;
-            if (_signals.GetConnectorAspect(turn) != SignalAspect.Green || _reserved[turn.Index].Owner != null) return false;
+            if (_signals.PedestriansOccupy(turn.Index) || _signals.GetConnectorAspect(turn) != SignalAspect.Green || _reserved[turn.Index].Owner != null) return false;
             var c = _graph.Connectors[turn.Index];
             bool yieldToEmergency = t.Agent.Role != VehicleRole.Emergency && _signals.GetPhaseCount(c.NodeId) == 0;
             foreach (int i in c.Conflicts)
@@ -301,9 +324,10 @@ namespace XCity.V2
             if (next.IsValid && Adjacent(a.CurrentLane, next) && !t.Shadow.Lane.IsValid)
             {
                 ChangeLane(t, next);
+                if (!a.Active) return;
                 next = t.Index + 1 < t.Route.Length ? t.Route[t.Index + 1] : default;
             }
-            float remaining = Length(a.CurrentLane) - a.Distance;
+            float remaining = Math.Max(0, (next.IsValid ? Length(a.CurrentLane) : Math.Min(Length(a.CurrentLane), t.Destination)) - a.Distance);
             float room = GapTo(t, t.Body.Ahead, -a.Distance);
             if (t.Shadow.Ahead != null)
             {
@@ -318,6 +342,13 @@ namespace XCity.V2
             float half = a.Length * .5f;
             bool blocked = next.IsConnector && !CanEnter(t, next);
             if (blocked || changePending) room = Math.Min(room, remaining - half - StopMargin);
+            if (changePending && t.Index + 2 == t.Route.Length && float.IsFinite(t.Destination))
+            {
+                var target = _graph.EdgeLanes[next.Index].Geometry;
+                var source = _graph.EdgeLanes[a.CurrentLane.Index].Geometry;
+                float merge = source.DistanceAtParameter(target.ParameterAt(t.Destination));
+                if (merge >= a.Distance) room = Math.Min(room, merge - a.Distance);
+            }
             if (t.StopIndex == t.Index && !t.Departing) room = Math.Min(room, t.StopDistance - a.Distance);
             if (!next.IsValid) room = Math.Min(room, remaining);
             var roadLane = a.CurrentLane.IsConnector ? _graph.Connectors[a.CurrentLane.Index].Incoming : a.CurrentLane;

@@ -52,7 +52,8 @@ jobs:
           test -s evidence/10-building-site.png
           test -s evidence/11-building-complete.png
           test -s evidence/12-traffic-signals.png
-          test "$(find evidence -name '*.png' | wc -l)" = 12
+          test -s evidence/13-curved-freight-rail.png
+          test "$(find evidence -name '*.png' | wc -l)" = 13
       - uses: actions/upload-artifact@v4
         if: always()
         with:
