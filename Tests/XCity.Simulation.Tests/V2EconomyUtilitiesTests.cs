@@ -1,0 +1,306 @@
+using System;
+using System.Threading.Tasks;
+using Xunit;
+using XCity.V2;
+
+namespace XCity.Tests
+{
+    [Collection("V2 allocation measurements")]
+    public sealed class V2EconomyUtilitiesTests
+    {
+        private sealed class City
+        {
+            internal readonly ContinuousHeightmap Terrain = new ContinuousHeightmap(257, 2);
+            internal readonly RoadNetworkV2 Roads = new RoadNetworkV2(512);
+            internal readonly ZoneStripSystem Zones;
+            internal readonly BuildingManagerV2 Buildings;
+            internal readonly DistrictManagerV2 Districts = new DistrictManagerV2();
+            internal readonly EntityId West, East;
+            internal City()
+            {
+                for (int x = 0; x < 257; x++)
+                    for (int z = 0; z < 257; z++) Terrain.SetHeight(x * 257 + z, (94 - z * 2) * .05f);
+                var middle = Roads.AddNode(new Vec3(220, .6f, 80));
+                West = Link(Roads.AddNode(new Vec3(20, .6f, 80)), middle);
+                East = Link(middle, Roads.AddNode(new Vec3(440, .6f, 80)));
+                Zones = new ZoneStripSystem(Roads, Terrain);
+                Buildings = new BuildingManagerV2(Roads, Terrain, 3_000_000, Zones, Districts);
+            }
+
+            internal EntityId Link(EntityId start, EntityId end, RoadKind kind = RoadKind.Street)
+            {
+                Roads.TryGetNode(start, out var a); Roads.TryGetNode(end, out var b);
+                return Roads.AddEdge(start, end, CubicBezier3D.Line(a.Position, b.Position), kind);
+            }
+
+            internal EntityId Place(BuildingModel model, float x, float z)
+            {
+                Assert.True(Buildings.TryPlaceManual(model, new Vec2(x, z), 0, 1, out var command), model.ToString());
+                return command.BuildingId;
+            }
+
+            internal void PlaceWaterWorks()
+            {
+                Place(BuildingModel.LargeWaterPump, 35, 89.9f);
+                Place(BuildingModel.WastewaterWorks, 55, 89.9f);
+            }
+        }
+
+        [Fact]
+        public void HourlyLoadsWindAndSeparateUtilityNetworks()
+        {
+            var c = new City();
+            var far = c.Link(c.Roads.AddNode(new Vec3(20, 2, 35)), c.Roads.AddNode(new Vec3(200, 2, 35)));
+            var pump = c.Place(BuildingModel.WaterPump, 35, 91.9f);
+            var generator = c.Place(BuildingModel.WindPlant, 55, 73);
+            var home = c.Place(BuildingModel.Apartment, 80, 71);
+            c.Buildings.GetSimulationRef(home).ResidentCount = 120;
+            var disconnected = c.Place(BuildingModel.RowHouse, 90, 33);
+            var fields = new ScalarFieldsV2();
+            var utilities = new UtilitiesV2(c.Buildings, fields);
+            utilities.RefreshUtilities(3);
+            long night = utilities.PowerDemandKw, nightWater = utilities.WaterDemandM3h, baseWind = utilities.PowerCapacityKw;
+            utilities.RefreshUtilities(19);
+            Assert.True(utilities.PowerDemandKw > night);
+            Assert.True(utilities.WaterDemandM3h > nightWater);
+            Assert.Equal(480, utilities.WaterCapacityM3h);
+            Assert.Equal(0, UtilityCatalog.WaterDemandM3h(UtilitiesV2.Cell(c.Buildings.GetSimulationRef(pump)), 19));
+            Assert.True(c.Buildings.GetSimulationRef(home).Powered);
+            Assert.False(c.Buildings.GetSimulationRef(disconnected).Powered);
+            Assert.False(c.Buildings.GetSimulationRef(disconnected).Watered);
+            c.Roads.TryGetEdge(c.West, out var road);
+            c.Roads.TryGetEdge(far, out var remote);
+            c.Link(road.StartNode, remote.StartNode, RoadKind.Highway);
+            utilities.RefreshUtilities(19);
+            Assert.NotEqual(c.Buildings.GetSimulationRef(home).NetworkId, c.Buildings.GetSimulationRef(disconnected).NetworkId);
+            c.Terrain.SetHeight(27 * 257 + 36, 20);
+            c.Terrain.SetHeight(28 * 257 + 37, 20);
+            utilities.RefreshUtilities(19);
+            Assert.True(utilities.PowerCapacityKw > baseWind);
+            for (int hour = 0; hour < 24; hour++)
+            {
+                Assert.Equal(UtilityCatalog.HourlyPowerPercent(CellType.Residential, hour), UtilitiesV2.HourlyPowerPercent(CellType.Residential, hour));
+                Assert.Equal(UtilityCatalog.HourlyWaterPercent(CellType.Residential, hour), UtilitiesV2.HourlyWaterPercent(CellType.Residential, hour));
+            }
+            _ = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 256; i++) utilities.RefreshUtilities(i % 24);
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 512; i++) utilities.RefreshUtilities(i % 24);
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - start);
+            Assert.True(generator.IsValid);
+        }
+
+        [Fact]
+        public void PowerShedsBusinessThenHomesThenServicesBeforeWaterWorks()
+        {
+            var c = new City();
+            var plant = c.Place(BuildingModel.DieselPlant, 30, 70);
+            var pump = c.Place(BuildingModel.WaterPump, 45, 91.9f);
+            var school = c.Place(BuildingModel.PrimarySchool, 64, 70);
+            var house = c.Place(BuildingModel.Apartment, 84, 70);
+            var factory = c.Place(BuildingModel.Factory, 100, 70);
+            c.Buildings.GetSimulationRef(house).ResidentCount = 120;
+            var utilities = new UtilitiesV2(c.Buildings, new ScalarFieldsV2());
+            var ids = new[] { pump, school, house, factory };
+            int total = 0;
+            for (int n = 0; n < ids.Length; n++)
+                total += UtilityCatalog.PowerDemandKw(UtilitiesV2.Cell(c.Buildings.GetSimulationRef(ids[n])), 12);
+            for (int served = ids.Length; served >= 1; served--)
+            {
+                int output = (total * 100 + 1799) / 1800;
+                c.Buildings.GetSimulationRef(plant).UtilityOutput = (byte)output;
+                utilities.RefreshUtilities(12);
+                for (int i = 0; i < ids.Length; i++) Assert.Equal(i < served, c.Buildings.GetSimulationRef(ids[i]).Powered);
+                total -= UtilityCatalog.PowerDemandKw(UtilitiesV2.Cell(c.Buildings.GetSimulationRef(ids[served - 1])), 12);
+            }
+        }
+
+        [Fact]
+        public async Task TrafficLoadsThroughStreetAndRejectsStaleSnapshot()
+        {
+            var c = new City();
+            c.Place(BuildingModel.Apartment, 110, 70);
+            c.Place(BuildingModel.Factory, 340, 70);
+            c.Place(BuildingModel.Market, 358, 70);
+            var traffic = new TrafficCalculationV2(c.Buildings);
+            int version = c.Roads.Version;
+            traffic.Compute();
+            c.Roads.TryGetEdge(c.East, out var edge);
+            Assert.True(edge.TrafficLoad > 0);
+            Assert.Equal(version, c.Roads.Version);
+            Assert.True(await traffic.ComputeAsync());
+            Task<bool> stale;
+            lock (c.Roads.TrafficSync)
+            {
+                stale = traffic.ComputeAsync();
+                c.Roads.RemoveEdge(c.East);
+            }
+            Assert.False(await stale);
+        }
+
+        [Fact]
+        public void LandValueInterpolatesAndDistrictCacheFollowsBoundary()
+        {
+            var c = new City();
+            var house = c.Place(BuildingModel.RowHouse, 82, 70);
+            c.Place(BuildingModel.SmallPark, 83, 60);
+            var district = c.Districts.CreateDistrict("Local", 0, Rectangle(64, 60, 98, 79));
+            var economy = new CityEconomyV2(c.Buildings, c.Districts);
+            economy.Tick();
+            Assert.Equal(district, c.Buildings.GetSimulationRef(house).DistrictId);
+            Assert.True(c.Districts.UpdateBoundary(district, Rectangle(101, 60, 150, 79)));
+            economy.Tick();
+            Assert.False(c.Buildings.GetSimulationRef(house).DistrictId.IsValid);
+            var field = economy.Fields;
+            float a = field.SampleLandValue(new Vec2(72, 56)), b = field.SampleLandValue(new Vec2(88, 56));
+            Assert.NotEqual(a, b);
+            Assert.Equal((a + b) / 2, field.SampleLandValue(new Vec2(80, 56)), 4);
+        }
+
+        [Fact]
+        public void WaterShortageShedsBusinessesBeforeHomesAndSchool()
+        {
+            var c = new City();
+            c.Place(BuildingModel.GasPlant, 28, 70);
+            var pump = c.Place(BuildingModel.WaterPump, 42, 91.9f);
+            var school = c.Place(BuildingModel.PrimarySchool, 64, 70);
+            var house = c.Place(BuildingModel.Apartment, 84, 70);
+            var business = c.Place(BuildingModel.Factory, 100, 70);
+            c.Buildings.GetSimulationRef(house).ResidentCount = 260;
+            var u = new UtilitiesV2(c.Buildings, new ScalarFieldsV2());
+            c.Buildings.GetSimulationRef(pump).UtilityOutput = 3;
+            u.RefreshUtilities(12);
+            Assert.Equal(14, u.WaterCapacityM3h);
+            Assert.True(c.Buildings.GetSimulationRef(pump).Watered);
+            Assert.True(c.Buildings.GetSimulationRef(school).Watered);
+            Assert.True(c.Buildings.GetSimulationRef(house).Watered);
+            Assert.False(c.Buildings.GetSimulationRef(business).Watered);
+            c.Buildings.GetSimulationRef(pump).UtilityOutput = 2;
+            u.RefreshUtilities(12);
+            Assert.True(c.Buildings.GetSimulationRef(school).Watered);
+            Assert.False(c.Buildings.GetSimulationRef(house).Watered);
+            Assert.False(c.Buildings.GetSimulationRef(business).Watered);
+        }
+
+        [Fact]
+        public void DirtyWaterFollowsPollutionIntoTheConnectedNetwork()
+        {
+            var c = new City();
+            c.Place(BuildingModel.GasPlant, 28, 70);
+            var pump = c.Place(BuildingModel.WaterPump, 60, 91.9f);
+            var house = c.Place(BuildingModel.RowHouse, 62, 72);
+            c.Place(BuildingModel.Factory, 54, 88);
+            c.Place(BuildingModel.Factory, 62, 88);
+            c.Place(BuildingModel.Factory, 70, 88);
+            var fields = new ScalarFieldsV2();
+            fields.RefreshPollution(c.Roads,c.Buildings);
+            var utilities = new UtilitiesV2(c.Buildings,fields);
+            utilities.RefreshUtilities(12);
+            Assert.True(c.Buildings.GetSimulationRef(pump).DirtyWater);
+            Assert.True(c.Buildings.GetSimulationRef(house).DirtyWater);
+            Assert.True(c.Buildings.GetSimulationRef(house).Watered);
+        }
+
+        [Fact]
+        public void ClusteredTrafficDoesNotConnectSeparateRoadsInTheSameCell()
+        {
+            var c = new City();
+            c.Place(BuildingModel.RowHouse, 110, 70);
+            var separate = c.Link(c.Roads.AddNode(new Vec3(20, 2, 61)), c.Roads.AddNode(new Vec3(220, 2, 61)));
+            c.Place(BuildingModel.Market, 110, 55);
+            c.Roads.Execute(network =>
+            {
+                for (int i = 0; i < 2001; i++) network.AddNode(new Vec3(300 + i%20, 2, 32 + i/20));
+            });
+            new TrafficCalculationV2(c.Buildings).Compute();
+            c.Roads.TryGetEdge(separate,out var edge);
+            Assert.Equal(0,edge.TrafficLoad);
+        }
+
+        [Fact]
+        public void StableTicksReuseBuffersAcrossHourlyAndTrafficRefreshes()
+        {
+            var c = new City();
+            c.PlaceWaterWorks();
+            c.Place(BuildingModel.GasPlant, 66, 70);
+            c.Place(BuildingModel.Clinic, 82, 70);
+            c.Place(BuildingModel.Apartment, 95, 70);
+            c.Place(BuildingModel.Factory, 282, 70);
+            var economy = new CityEconomyV2(c.Buildings);
+            _ = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 400; i++) economy.StepTick();
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 240; i++) economy.StepTick();
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+
+        [Fact]
+        public void DistrictTaxPolicyAndConstructionUndoReconcileCash()
+        {
+            var c = new City();
+            c.PlaceWaterWorks();
+            c.Place(BuildingModel.GasPlant, 66, 70);
+            c.Place(BuildingModel.Factory, 120, 70);
+            var district = c.Districts.CreateDistrict("Local", 0, Rectangle(104, 60, 140, 79));
+            var economy = new CityEconomyV2(c.Buildings);
+            economy.Tick();
+            int full = economy.Budget.IndustrialTax;
+            Assert.True(full > 0);
+            Assert.True(c.Districts.UpdateMetadata(district, "Local", 0, (uint)CityPolicy.TaxIncentive));
+            economy.Tick();
+            Assert.True(economy.Budget.IndustrialTax < full);
+            Assert.Equal(full - economy.Budget.IndustrialTax, economy.Budget.TaxIncentiveLoss);
+            Assert.True(c.Buildings.TryPlaceManual(BuildingModel.SmallPark, new Vec2(150, 60), 0, 0, out var park));
+            Assert.True(economy.CumulativeCapex > 0);
+            economy.Tick();
+            Assert.True(park.Undo());
+            Assert.Equal(0, economy.CumulativeCapex);
+            Assert.Equal(economy.Money, economy.StartingCash+economy.CumulativeOperatingResult-economy.CumulativeCapex);
+        }
+
+        private static Vec2[] Rectangle(float x, float z, float a, float b) =>
+            new[] { new Vec2(x, z), new Vec2(a, z), new Vec2(a, b), new Vec2(x, b) };
+
+        [Theory]
+        [InlineData("Starter", 2000, 4)]
+        [InlineData("Growth", 3000, 8)]
+        [InlineData("Metropolis", 4000, 14)]
+        public void LongRunningCitiesStaySolventAndAuditable(string scenario, int ticks, int homes)
+        {
+            var c = new City();
+            var economy = new CityEconomyV2(c.Buildings, seed: 42);
+            c.PlaceWaterWorks();
+            c.Place(BuildingModel.GasPlant, 66, 70);
+            c.Place(BuildingModel.PrimarySchool, 80, 70);
+            c.Place(BuildingModel.Clinic, 92, 70);
+            c.Place(BuildingModel.PolicePost, 100, 70);
+            c.Place(BuildingModel.FireStationSmall, 108, 70);
+            c.Place(BuildingModel.SmallPark, 123, 62);
+            for (int i = 0; i < homes; i++) c.Place(BuildingModel.RowHouse, 116 + i * 6, 72);
+            for (int i = 0; i < 10; i++) c.Place(BuildingModel.Market, 118 + i * 8, 87);
+            for (int i = 0; i < 10; i++) c.Place(BuildingModel.Factory, 250 + i * 8, 70);
+            c.Zones.FillEdgeSide(c.West, -1, ZoneCategory.Residential, ZoneDensity.Medium);
+            c.Zones.FillEdgeSide(c.East, 1, ZoneCategory.Commercial, ZoneDensity.Low);
+            int middle = 0;
+            long firstDemand = 0;
+            bool varies = false;
+            for (int t = 1; t <= ticks; t++)
+            {
+                economy.Tick();
+                Assert.True(economy.Money > 0, scenario);
+                Assert.Equal(economy.Money, economy.StartingCash + economy.CumulativeOperatingResult - economy.CumulativeCapex);
+                Assert.Equal(0, economy.Utilities.UnpoweredZones);
+                Assert.Equal(0, economy.Utilities.UnwateredZones);
+                if (t == 500) { middle = economy.Population; firstDemand = economy.Utilities.PowerDemandKw; }
+                if (t > 500 && economy.Utilities.PowerDemandKw != firstDemand) varies = true;
+            }
+            Assert.True(varies);
+            Assert.True(economy.Population > 0);
+            if (scenario == "Metropolis")
+            {
+                Assert.True(economy.Population > middle);
+                Assert.True(economy.Happiness >= 60, $"Happiness {economy.Happiness}");
+            }
+        }
+    }
+}

@@ -449,8 +449,6 @@ namespace XCity.V2
 
             ref var frontage = ref _slots.GetRef(strip.At(side, startCol, 0));
             if (frontage.Category == ZoneCategory.None) return false;
-            Span<EntityId> ids = stackalloc EntityId[MaxDepth * MaxDepth];
-            int count = 0;
             for (int col = startCol; col < startCol + widthCols; col++)
             for (int row = 0; row < depthRows; row++)
             {
@@ -458,7 +456,6 @@ namespace XCity.V2
                 ref var slot = ref _slots.GetRef(id);
                 if (slot.Blocked || slot.OccupyingBuilding.IsValid ||
                     slot.Category != frontage.Category || slot.Density != frontage.Density) return false;
-                ids[count++] = id;
             }
 
             float s = strip.CenterDistance(startCol) + (widthCols - 1) * HalfUnit;
@@ -477,8 +474,7 @@ namespace XCity.V2
             {
                 EdgeId = edgeId, Side = side, StartCol = startCol,
                 WidthCols = widthCols, DepthRows = depthRows, Footprint = footprint, FrontageDistance = s,
-                YawRadians = MathF.Atan2(facing.X, facing.Z), Category = frontage.Category, Density = frontage.Density,
-                SlotIds = ids.Slice(0, count).ToArray()
+                YawRadians = MathF.Atan2(facing.X, facing.Z), Category = frontage.Category, Density = frontage.Density
             };
             return true;
         }
@@ -486,6 +482,12 @@ namespace XCity.V2
         // A plan is consumed synchronously by the simulation thread.
         internal void ClaimParcel(ref ZoneParcel plan, EntityId building)
         {
+            var strip = _strips[plan.EdgeId];
+            var slots = new EntityId[plan.WidthCols * plan.DepthRows];
+            int index = 0;
+            for (int col = plan.StartCol; col < plan.StartCol + plan.WidthCols; col++)
+            for (int row = 0; row < plan.DepthRows; row++) slots[index++] = strip.At(plan.Side, col, row);
+            plan.SlotIds = slots;
             if (!plan.Id.IsValid) plan.Id = _parcels.Allocate();
             _parcels.RestoreAt(plan.Id, plan);
             foreach (var id in plan.SlotIds) _slots.GetRef(id).OccupyingBuilding = building;

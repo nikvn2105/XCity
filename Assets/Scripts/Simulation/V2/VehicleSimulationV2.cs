@@ -321,7 +321,10 @@ namespace XCity.V2
             if (t.StopIndex == t.Index && !t.Departing) room = Math.Min(room, t.StopDistance - a.Distance);
             if (!next.IsValid) room = Math.Min(room, remaining);
             var roadLane = a.CurrentLane.IsConnector ? _graph.Connectors[a.CurrentLane.Index].Incoming : a.CurrentLane;
-            float limit = _graph.EdgeLanes[roadLane.Index].SpeedLimit / 3.6f;
+            var lane = _graph.EdgeLanes[roadLane.Index];
+            float limit = lane.SpeedLimit / 3.6f;
+            if (_graph.SourceNetwork.TryGetEdge(lane.EdgeId, out var road))
+                limit /= 1 + Math.Clamp(road.TrafficLoad, 0, 4);
             if (a.Role == VehicleRole.Emergency) limit *= 1.25f;
             room = Math.Max(0, room);
             float desired = Math.Min(Math.Min(a.MaxSpeed, limit), MathF.Sqrt(2 * Brake * room));

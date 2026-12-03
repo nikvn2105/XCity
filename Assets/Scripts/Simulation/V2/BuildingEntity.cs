@@ -25,6 +25,9 @@ namespace XCity.V2
         public Obb2D Footprint;
         public bool HasUtilityModule, Powered, Watered, Sewered, DirtyWater;
         public ushort ResidentCount;
+        public int NetworkId;
+        internal int DistrictVersion;
+        public CoverageV2 Coverage;
         public Vec2[] CustomPolygon;
     }
 
@@ -70,9 +73,36 @@ namespace XCity.V2
         public bool TryGet(EntityId id, out BuildingEntity b)
         {
             if (!_entities.TryGet(id, out b)) return false;
+            if (_districts != null && b.DistrictVersion != _districts.Version)
+            {
+                ref var stored = ref _entities.GetRef(id);
+                RefreshDistrict(ref stored, _districts);
+                b = stored;
+            }
             if (b.CustomPolygon != null) b.CustomPolygon = (Vec2[])b.CustomPolygon.Clone();
-            if (_districts != null) _districts.TryFindDistrictAt(b.Footprint.Center, out b.DistrictId);
             return true;
+        }
+
+        internal static void RefreshDistrict(ref BuildingEntity building, DistrictManagerV2 districts)
+        {
+            building.DistrictId = default;
+            if (districts == null) return;
+            districts.TryFindDistrictAt(new Vec2(building.Position.X, building.Position.Z), out building.DistrictId);
+            building.DistrictVersion = districts.Version;
+        }
+
+        internal DistrictManagerV2 Districts => _districts;
+        internal ZoneStripSystem Zones => _zones;
+        internal RoadNetworkV2 Roads => _roads;
+        internal ref BuildingEntity GetSimulationRef(EntityId id) => ref _entities.GetRef(id);
+        internal void ApplyOperatingResult(int value) => Money = checked(Money + value);
+        internal long NetConstructionSpending { get; private set; }
+
+        internal void Upgrade(ref BuildingEntity building)
+        {
+            building.Level++;
+            building.Height += 1.4f;
+            Notify(building.Id);
         }
 
         public static bool NeedsShore(BuildingModel m) => BuildingCatalog.NeedsShore(m) ||
@@ -220,7 +250,7 @@ namespace XCity.V2
         public bool TryPlaceOnParcel(EntityId edge, sbyte side, ushort col, byte width, byte depth, BuildingModel m, out BuildingPlacementUndo command)
         {
             command = null;
-            if (!Enum.IsDefined(typeof(BuildingModel), m)) return false;
+            if (m != BuildingModel.Default && !Enum.IsDefined(typeof(BuildingModel), m)) return false;
             var b = Create(m);
             if (!_zones.TryPlanParcel(edge, side, col, width, depth, out var parcel)) return false;
             _roads.TryGetEdge(edge, out var road);
@@ -301,6 +331,7 @@ namespace XCity.V2
             _entities.GetRef(b.Id) = b;
             _index.Insert(b.Id, b.Footprint.GetBounds());
             Money -= cmd.Cost;
+            NetConstructionSpending += cmd.Cost;
             _undo.Push(cmd);
             _redo.Clear();
             Notify(b.Id);
@@ -322,6 +353,7 @@ namespace XCity.V2
             _entities.Release(b.Id);
             cmd.Patch.Revert(Terrain);
             Money += cmd.Cost;
+            NetConstructionSpending -= cmd.Cost;
             _undo.Pop();
             _redo.Push(cmd);
             Notify(b.Id);
@@ -353,6 +385,7 @@ namespace XCity.V2
             _entities.RestoreAt(b.Id, b);
             _index.Insert(b.Id, b.Footprint.GetBounds());
             Money -= cmd.Cost;
+            NetConstructionSpending += cmd.Cost;
             _redo.Pop();
             _undo.Push(cmd);
             Notify(b.Id);

@@ -1,0 +1,261 @@
+using System;
+using System.Collections.Generic;
+
+namespace XCity.V2
+{
+    public sealed class CityEconomyV2
+    {
+        private readonly BuildingManagerV2 _buildings;
+        private readonly RoadNetworkV2 _roads;
+        private readonly ZoneStripSystem _zones;
+        private readonly DistrictManagerV2 _districts;
+        private readonly List<EntityId> _ids = new List<EntityId>(), _edges = new List<EntityId>(), _slots = new List<EntityId>();
+        private readonly int[] _taxRates = { 10, 10, 10 };
+        private readonly long _constructionAtStart;
+        private int _buildingVersion = -1, _districtVersion = -1, _roadVersion = -1;
+        private uint _randomState;
+        private long _roadCapex;
+
+        public ScalarFieldsV2 Fields { get; } = new ScalarFieldsV2();
+        public UtilitiesV2 Utilities { get; }
+        public TrafficCalculationV2 Traffic { get; }
+        public ServiceCoverageV2 Services { get; } = new ServiceCoverageV2();
+        public long TickCount { get; private set; }
+        public int Hour => GameClock.ClockHourAt(TickCount);
+        public int Money => _buildings.Money;
+        public int StartingCash { get; }
+        public long CumulativeOperatingResult { get; private set; }
+        public long CumulativeCapex => _roadCapex + _buildings.NetConstructionSpending - _constructionAtStart;
+        public BudgetReport Budget { get; private set; }
+        public int ResidentialDemand { get; private set; }
+        public int CommercialDemand { get; private set; }
+        public int IndustrialDemand { get; private set; }
+        public int Population { get; private set; }
+        public int Children { get; private set; }
+        public int Workers { get; private set; }
+        public int Seniors { get; private set; }
+        public int EducatedResidents { get; private set; }
+        public int Happiness { get; private set; }
+
+        public CityEconomyV2(BuildingManagerV2 buildings, DistrictManagerV2 districts = null, uint seed = 1337)
+        {
+            _buildings = buildings ?? throw new ArgumentNullException(nameof(buildings));
+            _roads = buildings.Roads;
+            _zones = buildings.Zones;
+            _districts = districts ?? buildings.Districts;
+            _randomState = seed == 0 ? 1337u : seed;
+            StartingCash = Money;
+            _constructionAtStart = buildings.NetConstructionSpending;
+            Utilities = new UtilitiesV2(buildings, Fields);
+            Traffic = new TrafficCalculationV2(buildings);
+        }
+
+        public void SetTaxRate(TaxZone zone, int rate) => _taxRates[(int)zone] = Math.Clamp(rate, 0, CitySimulation.MaxTaxRate);
+
+        public bool TryBuildRoad(RoadBuildPlan plan)
+        {
+            if (plan == null || plan.EstimatedCost > Money ||
+                !RoadBuilderV2.CommitRoad(_roads, _buildings.Terrain, plan, out _)) return false;
+            _buildings.ApplyOperatingResult(-plan.EstimatedCost);
+            _roadCapex += plan.EstimatedCost;
+            return true;
+        }
+
+        public void Tick() => StepTick();
+
+        public void StepTick()
+        {
+            TickCount++;
+            _buildings.CopyIds(_ids);
+            _ids.Sort();
+            bool periodic = (TickCount - 1) % 40 == 0;
+            bool roadsChanged = _roadVersion != _roads.Version;
+            _roadVersion = _roads.Version;
+            bool buildingsChanged = _buildingVersion != _buildings.Version;
+            RefreshDistricts(buildingsChanged);
+            if (periodic || buildingsChanged || roadsChanged)
+            {
+                Traffic.Compute();
+                Fields.RefreshPollution(_roads, _buildings);
+            }
+            Utilities.RefreshUtilities(Hour);
+            if (periodic || buildingsChanged || roadsChanged)
+            {
+                Fields.RefreshPollution(_roads, _buildings);
+                Utilities.RefreshUtilities(Hour);
+                Fields.RefreshLand(_buildings);
+            }
+            Services.Refresh(_buildings, _districts);
+            SimulateEconomy(TickCount % CitySimulation.HousingInterval == 0);
+            if (periodic) Grow();
+        }
+
+        private void RefreshDistricts(bool buildingsChanged)
+        {
+            int districtsVersion = _districts?.Version ?? 0;
+            if (!buildingsChanged && districtsVersion == _districtVersion) return;
+            _buildingVersion = _buildings.Version;
+            _districtVersion = districtsVersion;
+            foreach (var id in _ids)
+            {
+                ref var b = ref _buildings.GetSimulationRef(id);
+                BuildingManagerV2.RefreshDistrict(ref b, _districts);
+            }
+        }
+
+        private void SimulateEconomy(bool migrate)
+        {
+            int publicJobs = 0, retail = 0, industry = 0, vacancies = 0, recycling = 0;
+            Population = Children = Workers = Seniors = EducatedResidents = 0;
+            long happiness = 0;
+            var budget = new BudgetReport();
+            _roads.CopyEdgeIds(_edges);
+            foreach (var id in _edges)
+            {
+                _roads.TryGetEdge(id, out var edge);
+                budget.Roads += (int)Math.Ceiling(RoadProfile.Get(edge.Kind).UpkeepPerMeter * edge.Length);
+            }
+            foreach (var id in _ids)
+            {
+                ref var b = ref _buildings.GetSimulationRef(id);
+                var cell = UtilitiesV2.Cell(b);
+                var kind = UtilityCatalog.Kind(cell);
+                int upkeep = UtilityCatalog.Upkeep(cell, kind == UtilityKind.Power ? CitySimulation.PowerUpkeep(b.Model) : BuildingCatalog.ServiceUpkeep(b.Model));
+                if (kind == UtilityKind.Power) budget.Power += upkeep;
+                else if (kind is UtilityKind.Water or UtilityKind.Sewage) budget.WaterAndSewage += upkeep;
+                else if (kind == UtilityKind.Garbage) budget.Garbage += upkeep;
+                else switch (ServiceCatalog.Get(b.Model).Coverage)
+                    {
+                        case ServiceCoverage.Education: budget.Education += upkeep; break;
+                        case ServiceCoverage.Health: budget.Health += upkeep; break;
+                        case ServiceCoverage.Police: budget.Police += upkeep; break;
+                        case ServiceCoverage.Fire: budget.Fire += upkeep; break;
+                        default: budget.Other += upkeep; break;
+                    }
+                bool ready = b.NetworkId != 0 && b.Powered && b.Watered && b.Sewered && !b.DirtyWater;
+                int jobs = ready ? ServiceCatalog.Jobs(cell) : 0;
+                if (!UtilitiesV2.IsZone(b.Type)) { publicJobs += jobs; continue; }
+                int landTax = 50 + (int)Fields.SampleLandValue(b.Footprint.Center);
+                int homeHappiness = HomeHappiness(b);
+                if (b.Type == CellType.Residential)
+                {
+                    int capacity = CitySimulation.HousingCapacity(cell);
+                    if (migrate)
+                    {
+                        if (ready && homeHappiness >= 40)
+                        {
+                            b.HousingStress = 0;
+                            int arrivals = Math.Max(1, capacity / 5);
+                            b.ResidentCount = (ushort)Math.Min(capacity, b.ResidentCount + arrivals);
+                            if ((b.Coverage & CoverageV2.Education) != 0 && b.EducationLevel < 2 && NextRandom() < .25f)
+                                b.EducationLevel++;
+                        }
+                        else if (b.HousingStress < byte.MaxValue)
+                        {
+                            b.HousingStress++;
+                            if (b.HousingStress >= 3 && b.ResidentCount > 0) b.ResidentCount--;
+                        }
+                    }
+                    if (ready) vacancies += capacity - b.ResidentCount;
+                    var ages = CitySimulation.DivideAges(b.Model, b.ResidentCount, (b.Coverage & CoverageV2.Health) != 0);
+                    Population += b.ResidentCount;
+                    Workers += ages.Workers;
+                    Children += ages.Children;
+                    Seniors += ages.Seniors;
+                    if (b.EducationLevel > 0) EducatedResidents += b.ResidentCount;
+                    happiness += (long)homeHappiness * b.ResidentCount;
+                }
+                else if (b.Type == CellType.Commercial) retail += jobs;
+                else industry += jobs;
+
+                var policy = (CityPolicy)(_districts?.PolicyFlagsAt(b.DistrictId) ?? 0);
+                if ((policy & CityPolicy.Recycling) != 0)
+                    recycling += b.Type == CellType.Residential ? (b.ResidentCount + 3) / 4 : (jobs + 2) / 3;
+                if (!ready) continue;
+                TaxZone zone = b.Type == CellType.Residential ? TaxZone.Residential :
+                    b.Type == CellType.Commercial ? TaxZone.Commercial : TaxZone.Industrial;
+                int taxable = zone == TaxZone.Residential ? b.ResidentCount * 5 / 4 * landTax / 100 :
+                    15 * b.Level * Math.Max(1, jobs) / 8;
+                if (zone == TaxZone.Commercial) taxable = taxable * landTax / 100;
+                if (zone != TaxZone.Residential && (b.Coverage & CoverageV2.Garbage) == 0) taxable = taxable * 80 / 100;
+                int rate = _taxRates[(int)zone], nominal = taxable * CitySimulation.EffectiveTaxRate(rate) / 20;
+                if (zone != TaxZone.Residential && (policy & CityPolicy.TaxIncentive) != 0)
+                    rate = Math.Max(0, rate - CitySimulation.TaxIncentivePoints);
+                int tax = taxable * CitySimulation.EffectiveTaxRate(rate) / 20;
+                budget.TaxIncentiveLoss += nominal - tax;
+                if (zone == TaxZone.Residential) budget.ResidentialTax += tax;
+                else if (zone == TaxZone.Commercial) budget.CommercialTax += tax;
+                else budget.IndustrialTax += tax;
+            }
+            budget.Policies = recycling * CitySimulation.RecyclingFeePer100Units / 100;
+            _buildings.ApplyOperatingResult(budget.OperatingNet);
+            CumulativeOperatingResult += budget.OperatingNet;
+            Budget = budget;
+            Happiness = Population == 0 ? 0 : (int)(happiness / Population);
+            int wantedJobs = Workers * 110 / 100 + 20, wantedRetail = wantedJobs * 35 / 100;
+            ResidentialDemand = ClampDemand(10 + (retail + industry + publicJobs - Workers) * 100 / Math.Max(40, Workers) - Math.Min(30, vacancies / Math.Max(4, Population / 40)) + TaxShift(0));
+            CommercialDemand = ClampDemand(Gap(wantedRetail, retail) + Math.Clamp(Gap(7 + Population * 22 / 100, wantedRetail) / 3, -12, 12) + TaxShift(1));
+            IndustrialDemand = ClampDemand(Gap(wantedJobs - wantedRetail, industry + publicJobs) + TaxShift(2));
+        }
+
+        private int TaxShift(int zone)
+        {
+            int delta = CitySimulation.DefaultTaxRate - _taxRates[zone];
+            return delta * (delta < 0 ? CitySimulation.DemandPerTaxPointAbove : CitySimulation.DemandPerTaxPoint);
+        }
+
+        private static int Gap(int wanted, int existing) => (int)((long)(wanted - existing) * 100 / Math.Max(20, wanted));
+        private static int ClampDemand(int value) => Math.Clamp(value, -100, 100);
+
+        private int HomeHappiness(BuildingEntity b)
+        {
+            int value = CitySimulation.BaseHappiness;
+            var ages = CitySimulation.DivideAges(b.Model, b.ResidentCount, (b.Coverage & CoverageV2.Health) != 0);
+            if (ages.Children > 0 && (b.Coverage & CoverageV2.Education) == 0) value -= CitySimulation.MissingSchoolPenalty;
+            if (ages.Seniors > 0 && (b.Coverage & CoverageV2.Health) == 0) value -= CitySimulation.MissingHealthcarePenalty;
+            int taxShift = CitySimulation.DefaultTaxRate - _taxRates[0];
+            value += taxShift < 0 ? taxShift * CitySimulation.HappinessPerTaxPointAbove : taxShift;
+            value += ServiceCatalog.Count((ServiceCoverage)((byte)b.Coverage & 15)) * CitySimulation.HappinessPerService;
+            if ((b.Coverage & CoverageV2.Park) != 0) value += 8;
+            if (!b.Powered || !b.Watered || !b.Sewered || b.DirtyWater) value -= CitySimulation.MissingUtilityPenalty;
+            var p = b.Footprint.Center;
+            value += ((int)Fields.SampleLandValue(p) - 40) / 5;
+            value -= (int)(Fields.SampleAirPollution(p) + Fields.SampleNoisePollution(p)) / 8;
+            return Math.Clamp(value, 0, 100);
+        }
+
+        private void Grow()
+        {
+            if (Money < CitySimulation.ZoneCost || Utilities.UnpoweredZones != 0 || Utilities.UnwateredZones != 0) return;
+            foreach (var id in _ids)
+            {
+                ref var b = ref _buildings.GetSimulationRef(id);
+                if (!b.OwnerParcel.IsValid || b.Type != CellType.Residential || b.Level >= 1 + (int)b.Density ||
+                    b.ResidentCount < CitySimulation.HousingCapacity(UtilitiesV2.Cell(b)) || !b.Powered || !b.Watered || !b.Sewered ||
+                    Fields.SampleLandValue(b.Footprint.Center) < BuildingCatalog.MinLandValue(b.Density)) continue;
+                if (NextRandom() < .12f) _buildings.Upgrade(ref b);
+            }
+            _zones.SyncWithRoadNetwork();
+            _zones.CopySlotIds(_slots);
+            _slots.Sort();
+            foreach (var id in _slots)
+            {
+                if (!_zones.TryGetSlot(id, out var slot) || slot.Blocked || slot.Row != 0 ||
+                    slot.Category == ZoneCategory.None || slot.OccupyingBuilding.IsValid) continue;
+                int demand = slot.Category == ZoneCategory.Residential ? ResidentialDemand :
+                    slot.Category == ZoneCategory.Commercial ? CommercialDemand : IndustrialDemand;
+                if (demand <= 0 || NextRandom() >= demand / 100f ||
+                    !Utilities.HasDevelopmentHeadroom(slot.EdgeId, slot.Category)) continue;
+                if (_buildings.TryPlaceOnParcel(slot.EdgeId, slot.Side, slot.Col, 1, 1, BuildingModel.Default, out _)) break;
+            }
+        }
+
+        private float NextRandom()
+        {
+            _randomState ^= _randomState << 13;
+            _randomState ^= _randomState >> 17;
+            _randomState ^= _randomState << 5;
+            return (_randomState >> 8) * (1f / 16777216f);
+        }
+    }
+}
