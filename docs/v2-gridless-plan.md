@@ -22,7 +22,7 @@
   - [x] Bước 8: `BuildingEntity`, gắn lại `BuildingMeshFactory` & `ConstructionSystem` (`v2/p3-step8-building-entities`)
 - [ ] **Pha 4 — Làn xe liên tục & Agents**
   - [x] Bước 9: `LaneGraph`, `JunctionConnector` (Cubic Bezier nối làn) & `SidewalkGraph` (`v2/p4-step9-lane-graph`)
-  - [ ] Bước 10: Hợp nhất `VehicleSystem` (`(LaneId, Distance)`) & `TrafficLightRenderer` đa hướng (`v2/p4-step10-vehicles-and-signals`)
+  - [x] Bước 10: Hợp nhất `VehicleSystem` (`(LaneId, Distance)`) & `TrafficLightRenderer` đa hướng (`v2/p4-step10-vehicles-and-signals`)
   - [ ] Bước 11: `CitizenSystem` trên `SidewalkGraph` & nối lại Tàu / Cảng / Nông trại (`v2/p4-step11-citizens-and-logistics`)
 - [ ] **Pha 5 — Tiện ích, Kinh tế & Quận**
   - [ ] Bước 12: `UtilitiesV2` (kW / m³/h / 24h), `TrafficCalculation` trên đồ thị đường & Quận đa giác (`v2/p5-step12-utilities-economy-districts`)
@@ -317,22 +317,22 @@
 - **Mục tiêu:** Viết lại lõi chuyển động xe cộ và đèn tín hiệu theo mô hình `(LaneId, Distance)` thống nhất cho cả xe nội đô, xe buýt, xe rác, xe hàng, xe cấp cứu/cứu hỏa và xe cao tốc.
 
 #### Thiết kế kỹ thuật & File cần tạo/sửa
-- [ ] Refactor `Assets/Scripts/VehicleSystem.cs` và các file partial (`BusSchedule`, `Deliveries`, `Emergency`, `FarmDeliveries`, `Garbage`, `Highways`, `ElevatedHighways`, `OutsideTraffic`, `Parking`):
-  - [ ] Thay trạng thái `(Vector2Int Cell, InDir, OutDir, T)` bằng `(LaneId CurrentLane, float Distance, float Speed, List<LaneId> Route)`.
-  - [ ] Thay vòng lặp va chạm O(N²) theo `Cell`/`nextCell` bằng **bảng occupancy theo `LaneId`** (mỗi làn giữ danh sách xe đã sắp theo `Distance`, chỉ kiểm tra xe phía trước cùng làn + đầu làn tiếp theo + `ConflictMask` trong nút giao) → nhanh hơn, mượt hơn và **không còn bug teleport/giật khi chuyển ô**.
-  - [ ] Gỡ bỏ hoàn toàn `CurvedRoadMotion.cs` và 8 nhánh đặc biệt trong `SampleRoadVehicle` (chỉ giữ 1 hàm `Lane.Sample(distance, out pos, out tangent, out grade)` duy nhất + giữ nguyên CPU-skinning 1 dynamic mesh và `VehicleMeshFactory`).
-  - [ ] **Đỗ xe lề đường (`VehicleSystem.Parking.cs`):** Tạo các slot đỗ xe dọc theo đoạn thẳng/cong của `EdgeLane` (cách nút giao tối thiểu `6m`) thay vì 2 slot cố định/ô.
-  - [ ] **Xe buýt (`BusSchedule`):** Bến xe buýt neo bằng `(EdgeId, Distance, Side)`, tự động tạo đường cong tấp lề/vịnh đón khách theo tiếp tuyến đường.
-- [ ] Cập nhật `Assets/Scripts/TrafficLightRenderer.cs` & `Assets/Scripts/Simulation/CitySimulation.TrafficLights.cs`:
-  - [ ] Bỏ giả định ngã tư vuông 2 trục `EastWest`/`NorthSouth`.
-  - [ ] Tại mỗi `RoadNode` có đèn, nhóm các nhánh vào không xung đột thành **N pha đèn (`Phase 0..N-1`)** (hỗ trợ ngã 3, ngã 4, ngã 5, pha rẽ trái riêng).
-  - [ ] Đặt cột đèn tự động tại góc vỉa hè bên phải của từng nhánh vào (`trim[i]`) quay mặt ngược chiều xe đến, và vẽ vạch dừng khớp `JunctionGeometry.StopLines`.
+- [x] Triển khai các vai trò xe trên lõi chung trong `Simulation/V2/VehicleSimulationV2.cs`. V1 tiếp tục phục vụ bootstrap hiện hành đến Bước 13–14.
+  - [x] Thay trạng thái `(Vector2Int Cell, InDir, OutDir, T)` bằng `(LaneId CurrentLane, float Distance, float Speed, List<LaneId> Route)`.
+  - [x] Thay vòng lặp va chạm O(N²) theo `Cell`/`nextCell` bằng **bảng occupancy theo `LaneId`** (mỗi làn giữ danh sách xe đã sắp theo `Distance`, chỉ kiểm tra xe phía trước cùng làn + đầu làn tiếp theo + `ConflictMask` trong nút giao) → nhanh hơn, mượt hơn và **không còn bug teleport/giật khi chuyển ô**.
+  - [x] V2 dùng một hàm `SampleVehiclePose` trên `LaneGraph.SampleLane` cho toàn bộ vai trò, CPU-skinning một dynamic mesh với `VehicleMeshFactory`. Việc gỡ `CurvedRoadMotion.cs` của v1 thuộc Bước 14.
+  - [x] **Đỗ xe lề đường (`VehicleSystem.Parking.cs`):** Tạo các slot đỗ xe dọc theo đoạn thẳng/cong của `EdgeLane` (cách nút giao tối thiểu `6m`) thay vì 2 slot cố định/ô.
+  - [x] **Xe buýt (`BusSchedule`):** Bến xe buýt neo bằng `(EdgeId, Distance, Side)`, tự động tạo đường cong tấp lề/vịnh đón khách theo tiếp tuyến đường.
+- [x] Triển khai `TrafficLightRendererV2` và `TrafficSignalSystemV2` cho mạng đường v2:
+  - [x] Bỏ giả định ngã tư vuông 2 trục `EastWest`/`NorthSouth`.
+  - [x] Tại mỗi `RoadNode` có đèn, nhóm các nhánh vào không xung đột thành **N pha đèn (`Phase 0..N-1`)** (hỗ trợ ngã 3, ngã 4, ngã 5, pha rẽ trái riêng).
+  - [x] Đặt cột đèn tự động tại góc vỉa hè bên phải của từng nhánh vào (`trim[i]`) quay mặt ngược chiều xe đến, và vẽ vạch dừng khớp `JunctionGeometry.StopLines`.
 
 #### Kiểm chứng & Tiêu chí hoàn thành
-- [ ] Tạo `Tests/XCity.Simulation.Tests/V2TrafficSignalTests.cs`:
-  - [ ] Test chia pha đèn cho ngã 3, ngã 4 chéo, ngã 5 không có 2 làn xung đột cùng xanh; giữ đúng pha vàng `0.5s` và toàn đỏ `1.0s`.
-  - [ ] Test xe bám đuôi giữ khoảng cách an toàn trên đường cong, dừng đúng vạch đèn đỏ, không va chạm xuyên nhau trong nút giao.
-- [ ] Chạy pass `verify-unity-meta.py`, `dotnet test`, `XCity.CompileCheck`.
+- [x] Tạo `Tests/XCity.Simulation.Tests/V2TrafficSignalTests.cs`:
+  - [x] Test chia pha đèn cho ngã 3, ngã 4 chéo, ngã 5 không có 2 làn xung đột cùng xanh; giữ đúng pha vàng `0.5s` và toàn đỏ `1.0s`.
+  - [x] Test xe bám đuôi giữ khoảng cách an toàn trên đường cong, dừng đúng vạch đèn đỏ, không va chạm xuyên nhau trong nút giao.
+- [x] Chạy pass `verify-unity-meta.py`, `dotnet test`, `XCity.CompileCheck`.
 
 ---
 

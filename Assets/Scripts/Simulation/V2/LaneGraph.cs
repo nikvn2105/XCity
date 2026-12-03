@@ -60,17 +60,33 @@ namespace XCity.V2
             tangent = horizontal.Length > 1e-6f ? (d + new Vec3(dr.X, 0, dr.Z) * _offset).Normalized : _curve.Tangent(t);
             if (_start > _end) tangent = tangent * -1;
         }
-        public void Sample(float s, out Vec3 pos, out Vec3 tangent)
+        // Convert a roadside anchor on the centre spline to directed offset-lane metres.
+        internal float DistanceAtReference(float distance)
         {
+            if (distance < 0 || distance > _curve.Length) return -1;
+            return DistanceAtParameter(_curve.ParameterAtDistance(distance));
+        }
+        internal float DistanceAtParameter(float t)
+        {
+            float f = (t - _start) / (_end - _start);
+            if (!(f >= 0 && f <= 1)) return -1;
+            float index = f * (_lengths.Length - 1);
+            int lower = Math.Min((int)index, _lengths.Length - 2);
+            return _lengths[lower] + (index - lower) * (_lengths[lower + 1] - _lengths[lower]);
+        }
+        public void Sample(float s, out Vec3 pos, out Vec3 tangent) => Evaluate(ParameterAt(s), out pos, out tangent);
+        internal float ParameterAt(float s)
+        {
+            if (s <= 0) return _start;
+            if (s >= Length) return _end;
             int lo = 0, hi = _lengths.Length - 1;
-            s = Math.Clamp(s, 0, Length);
             while (hi - lo > 1)
             {
                 int mid = (lo + hi) / 2;
                 if (_lengths[mid] <= s) lo = mid; else hi = mid;
             }
             float span = _lengths[hi] - _lengths[lo];
-            Evaluate(Parameter(lo + (span > 0 ? (s - _lengths[lo]) / span : 0)), out pos, out tangent);
+            return Parameter(lo + (span > 0 ? (s - _lengths[lo]) / span : 0));
         }
     }
 
@@ -307,6 +323,7 @@ namespace XCity.V2
         private RouteGraph _routes;
         private RoadNetworkV2 _network;
         private ContinuousHeightmap _terrain;
+        internal RoadNetworkV2 SourceNetwork => _network;
         public int BuiltNetworkVersion { get; private set; } = -1;
         public IReadOnlyList<EdgeLane> EdgeLanes => _lanes;
         public IReadOnlyList<ConnectorLane> Connectors => _connectors;

@@ -61,7 +61,7 @@ namespace XCity.V2
             for (int degree = 3; degree <= 5; degree++)
             {
                 var p = new Vec3(140 + (degree - 3) * 220, 4, 175);
-                var id = net.AddNode(p);
+                var id = net.AddNode(p, hasTrafficLight: degree == 5);
                 for (int j = 0; j < degree; j++)
                 {
                     float a = (j * 360f / degree + 12 + (j == 1 ? 14 : 0)) * Mathf.Deg2Rad;
@@ -102,6 +102,7 @@ namespace XCity.V2
             yield return Shot("06-diamond-ground", 545, 510);
             yield return Shot("07-diamond-elevated", 816, 510);
             yield return Shot("08-tunnel", 560, 765);
+            yield return TrafficShot(net, map);
             _renderer.UndergroundOverlay = true;
             yield return Shot("09-tunnel-overlay", 560, 765);
             _renderer.UndergroundOverlay = false;
@@ -135,6 +136,29 @@ namespace XCity.V2
                 if (!RoadBuilderV2.TryPlaceDiamondInterchange(net, map, edge, .5f, 70, RoadKind.Street, out _, out var failure))
                     throw new InvalidOperationException("Preview interchange: " + failure);
             }
+        }
+
+        private IEnumerator TrafficShot(RoadNetworkV2 network, ContinuousHeightmap map)
+        {
+            var graph = new LaneGraph();
+            graph.Build(network, map);
+            var signals = new TrafficSignalSystemV2(network, graph);
+            var vehicles = new VehicleSimulationV2(network, graph, signals);
+            using var lights = new TrafficLightRendererV2(network, graph, signals, _world.transform);
+            using var fleet = new VehicleRendererV2(vehicles, _world.transform);
+            var used = new HashSet<LaneId>();
+            foreach (var turn in graph.Connectors)
+            {
+                if (signals.GetPhaseCount(turn.NodeId) == 0 || !used.Add(turn.Incoming)) continue;
+                vehicles.Spawn(VehicleRole.Car, new[] { turn.Incoming, turn.Id, turn.Outgoing },
+                    graph.EdgeLanes[turn.Incoming.Index].Length - 14, (byte)used.Count);
+            }
+            for (int step = 0; step < 45; step++) { signals.Step(.05f); vehicles.Step(.05f); }
+            lights.Update(); fleet.Update();
+            float size = _camera.orthographicSize;
+            _camera.orthographicSize = 32;
+            yield return Shot("12-traffic-signals", 580, 175);
+            _camera.orthographicSize = size;
         }
 
         private void Open(RoadNetworkV2 n, ContinuousHeightmap map, BuildingManagerV2 buildings = null)
