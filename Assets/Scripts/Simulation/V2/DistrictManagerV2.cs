@@ -154,7 +154,7 @@ namespace XCity.V2
             float area = (float)(Math.Abs(twiceArea) * .5);
             if (!(area > 1e-6f) || float.IsInfinity(area)) return false;
             var center = new Vec2((float)(origin.X + momentX / (3 * twiceArea)), (float)(origin.Z + momentZ / (3 * twiceArea)));
-            if (!StrictlyInside(center, vertices)) center = InteriorPoint(vertices);
+            if (!StrictlyInside(center, vertices) && !TryInteriorPoint(vertices, bounds, out center)) return false;
             polygon.Vertices = vertices.ToArray();
             polygon.Bounds = bounds;
             polygon.Area = area;
@@ -175,42 +175,33 @@ namespace XCity.V2
         }
 
         // A horizontal line cuts a simple polygon into alternating inside/outside intervals.
-        private static Vec2 InteriorPoint(ReadOnlySpan<Vec2> vertices)
+        private static bool TryInteriorPoint(ReadOnlySpan<Vec2> ring, Bounds2D bounds, out Vec2 anchor)
         {
-            var crossings = new double[vertices.Length];
-            for (int i = 0; i < vertices.Length; i++) crossings[i] = vertices[i].Z;
-            Array.Sort(crossings);
-            // Choose a scanline between vertex rows to avoid grazing a horizontal boundary.
-            double gap = 0;
-            float z = vertices[0].Z;
-            for (int i = 1; i < crossings.Length; i++)
+            var crossings = new double[ring.Length];
+            float bottom = bounds.MinZ;
+            while (bottom < bounds.MaxZ)
             {
-                double dz = crossings[i] - crossings[i - 1];
-                if (dz <= gap) continue;
-                gap = dz;
-                z = (float)(crossings[i - 1] + dz * .5);
+                float top = bounds.MaxZ;
+                foreach (var p in ring)
+                    if (p.Z > bottom && p.Z < top) top = p.Z;
+                float z = (float)(((double)bottom + top) * .5);
+                bottom = top;
+                int count = 0;
+                for (int i = 0; i < ring.Length; i++)
+                {
+                    Vec2 a = ring[i], b = ring[(i + 1) % ring.Length];
+                    if ((a.Z > z) != (b.Z > z))
+                        crossings[count++] = a.X + ((double)z - a.Z) * ((double)b.X - a.X) / ((double)b.Z - a.Z);
+                }
+                Array.Sort(crossings, 0, count);
+                for (int i = 1; i < count; i += 2)
+                {
+                    anchor = new Vec2((float)((crossings[i - 1] + crossings[i]) * .5), z);
+                    if (StrictlyInside(anchor, ring)) return true;
+                }
             }
-            int count = 0;
-            var a = vertices[vertices.Length - 1];
-            foreach (var b in vertices)
-            {
-                if ((a.Z > z) != (b.Z > z))
-                    crossings[count++] = a.X + ((double)z - a.Z) * ((double)b.X - a.X) / ((double)b.Z - a.Z);
-                a = b;
-            }
-            Array.Sort(crossings, 0, count);
-            double width = -1;
-            Vec2 best = vertices[0];
-            for (int i = 0; i + 1 < count; i += 2)
-            {
-                double span = crossings[i + 1] - crossings[i];
-                if (span <= width) continue;
-                var candidate = new Vec2((float)(crossings[i] + span * .5), z);
-                if (!Geometry2D.PointInPolygon(candidate, vertices)) continue;
-                width = span;
-                best = candidate;
-            }
-            return best;
+            anchor = default;
+            return false;
         }
     }
 }

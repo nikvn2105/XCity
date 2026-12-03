@@ -14,6 +14,20 @@ namespace XCity.Tests
             new Vec2(8,2),new Vec2(2,2),new Vec2(2,10),new Vec2(0,10) };
 
         [Fact]
+        public void ThinArmsStillPlaceLabelInsideTheBase()
+        {
+            // At this magnitude the midpoint of either one-metre arm rounds to its edge.
+            const float x = 10000000;
+            var ring = new[] { new Vec2(x,0), new Vec2(x+8,0), new Vec2(x+8,20), new Vec2(x+7,20),
+                new Vec2(x+7,3), new Vec2(x+1,3), new Vec2(x+1,20), new Vec2(x,20) };
+            var manager = new DistrictManagerV2();
+            var id = manager.CreateDistrict("U", 0, ring);
+            Assert.True(manager.TryGetSnapshot(id, out var snapshot));
+            Assert.True(snapshot.LabelAnchor.Z > 0 && snapshot.LabelAnchor.Z < 3);
+            Assert.True(snapshot.LabelAnchor.X > x && snapshot.LabelAnchor.X < x + 8);
+        }
+
+        [Fact]
         public void EditsRestoreAndDeletionKeepIndexAndVersionInSync()
         {
             var manager = new DistrictManagerV2();
