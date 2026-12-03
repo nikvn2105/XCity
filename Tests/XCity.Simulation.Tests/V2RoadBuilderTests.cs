@@ -5,6 +5,10 @@ using Xunit;
 
 namespace XCity.Tests
 {
+    [CollectionDefinition("V2 allocation measurements", DisableParallelization = true)]
+    public sealed class V2AllocationMeasurements { }
+
+    [Collection("V2 allocation measurements")]
     public class V2RoadBuilderTests
     {
         private static Vec3 P(float x, float z, float y = 0) => new Vec3(x, y, z);

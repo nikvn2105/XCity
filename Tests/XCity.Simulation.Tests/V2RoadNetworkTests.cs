@@ -5,6 +5,7 @@ using Xunit;
 
 namespace XCity.Tests
 {
+    [Collection("V2 allocation measurements")]
     public class V2RoadNetworkTests
     {
         private static CubicBezier3D Hill => new CubicBezier3D(new Vec3(1, 2, 3), new Vec3(12, 14, 50),
