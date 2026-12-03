@@ -7,6 +7,25 @@ namespace XCity.Tests
 {
     public class V2TerrainTests
     {
+        [Fact]
+        public void RenderInvalidationObservesCommittedAndRestoredVertexHeights()
+        {
+            var map = new ContinuousHeightmap(33, 4);
+            int index = 8 * map.VertexResolution + 8; // Four chunks share this vertex at (32,32).
+            var heights = new List<float>();
+            map.VertexChanged += changed =>
+            {
+                Assert.Equal(index, changed);
+                heights.Add(map.SampleHeight(32, 32));
+            };
+            var patch = new TerrainPatchDiff(new List<HeightEdit> { new HeightEdit(index, 0, 3) });
+            patch.Apply(map);
+            patch.Apply(map);
+            patch.Revert(map);
+            patch.Apply(map);
+            Assert.Equal(new[] { 3f, 0f, 3f }, heights);
+        }
+
         [Theory]
         [InlineData(MapStyle.Classic, 0)]
         [InlineData(MapStyle.Continent, 9)]
