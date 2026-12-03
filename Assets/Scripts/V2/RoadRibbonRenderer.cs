@@ -45,7 +45,7 @@ namespace XCity.V2
         }
 
         internal RoadRibbonRenderer(Transform root, RoadNetworkV2 network, ContinuousHeightmap terrain,
-            Material surface, Material glow, Material sea, Material fresh, Texture terrainField = null, Texture shoreField = null, BuildingManagerV2 buildings = null)
+            Material surface, Material glow, Material sea, Material fresh, Texture terrainField = null, Texture shoreField = null, BuildingManagerV2 buildings = null, bool roadsOnly = false)
         {
             _net = network; _map = terrain;
             _count = Mathf.CeilToInt(network.WorldSize / ChunkSize); _blockCount = (_count + BlockSize - 1) / BlockSize;
@@ -66,7 +66,7 @@ namespace XCity.V2
             }
             if (shoreField != null) _seaMaterial.SetTexture("_XCityShoreTex", shoreField);
             _mesh = new RibbonChunkPages(root, _groundMaterial, glow, _seaMaterial, fresh);
-            _terrain = new TerrainChunkRendererV2(terrain, Invalidate);
+            if (!roadsOnly) _terrain = new TerrainChunkRendererV2(terrain, Invalidate);
             if (buildings != null) _buildings = new BuildingRendererV2(buildings, root, surface, DetailAt);
             network.EdgeChanged += EdgeChanged; network.NodeChanged += NodeChanged;
             network.QueryEdgesInBounds(new Bounds2D(0, 0, network.WorldSize, network.WorldSize), _ids);
@@ -224,7 +224,7 @@ namespace XCity.V2
 
         private void BuildTile(int key, ChunkDetail detail)
         {
-            if (!_overlay) _terrain.Build(key % _count, key / _count, detail, _mesh, _net);
+            if (!_overlay) _terrain?.Build(key % _count, key / _count, detail, _mesh, _net);
             if (_runs.TryGetValue(key, out var runs))
                 foreach (var run in runs)
                     if (_net.TryGetEdge(run.Edge, out var edge)) BuildEdgeRibbon(edge, run, detail);
@@ -513,7 +513,7 @@ namespace XCity.V2
         {
             _net.NodeChanged -= NodeChanged; _net.EdgeChanged -= EdgeChanged;
             _buildings?.Dispose();
-            _terrain.Dispose();
+            _terrain?.Dispose();
             _mesh.Dispose();
             UnityEngine.Object.Destroy(_groundMaterial);
             UnityEngine.Object.Destroy(_seaMaterial);

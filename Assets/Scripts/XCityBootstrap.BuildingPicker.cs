@@ -13,6 +13,7 @@ namespace XCity
         private readonly Button[] _zoneDepthButtons = new Button[CitySimulation.MaxZoneBrushDepth];
         private readonly Button[] _residentialDensityButtons = new Button[4];
         private Density? _residentialDensity;
+        private Button _zoneFillV2;
         private int _zoneDepth = CitySimulation.MaxZoneBrushDepth;
         private readonly List<(Button Button, Text Label)> _buildingStyleButtons = new List<(Button, Text)>(4);
         private byte _activeBuildingStyle;
@@ -49,6 +50,7 @@ namespace XCity
                 depthPicker ? UiText.ZoneBrushDepth : UiText.BuildingStylePicker;
             _buildingStyleRow.gameObject.SetActive(!UsingResidentialBrush && !depthPicker);
             _zoneDepthRow.gameObject.SetActive(depthPicker);
+            _zoneFillV2.gameObject.SetActive(_worldV2 != null);
             _residentialDensityRow.gameObject.SetActive(UsingResidentialBrush);
             if (UsingResidentialBrush)
             {
@@ -121,6 +123,13 @@ namespace XCity
             _zoneDepthRow = BuildRect(_buildingStylePicker.transform, "Depths", new Vector2(.15f, 0),
                 new Vector2(1, 0), new Vector2(0, 6), new Vector2(-6, rowHeight - 6));
             AddPickerLayout(_zoneDepthRow);
+            _zoneFillV2 = DistrictButton(_zoneDepthRow, "Cả dải", () =>
+            {
+                if (_worldV2 == null) return;
+                _fillStripV2 = !_fillStripV2;
+                _zoneFillV2.image.color = _fillStripV2 ? UiTheme.Active : UiTheme.Button;
+            });
+            _zoneFillV2.gameObject.SetActive(false);
             for (int i = 0; i < _zoneDepthButtons.Length; i++)
             {
                 int depth = i + 1;

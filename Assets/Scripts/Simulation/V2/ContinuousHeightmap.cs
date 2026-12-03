@@ -61,6 +61,7 @@ namespace XCity.V2
         public int VertexResolution { get; }
         public float VertexSpacing { get; }
         public float WorldSize => (VertexResolution - 1) * VertexSpacing;
+        internal bool UsesMapGenerator { get; private set; }
         public Vec2 StartPosition { get; private set; }
 
         public ContinuousHeightmap(int vertexResolution = 513, float vertexSpacing = 4f)
@@ -81,7 +82,7 @@ namespace XCity.V2
         {
             var cells = MapGenerator.Generate(spec, out var start, out var water, out _, out _, out var sand);
             const int size = CitySimulation.GridSize;
-            var map = new ContinuousHeightmap(size + 1);
+            var map = new ContinuousHeightmap(size + 1) { UsesMapGenerator = true };
             map.StartPosition = new Vec2(start.X + .5f, start.Z + .5f) * map.VertexSpacing;
             for (int x = 0; x <= size; x++)
                 for (int z = 0; z <= size; z++)

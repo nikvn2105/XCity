@@ -8,7 +8,7 @@ namespace XCity.Tests
     {
         private static CitySimulation SampleCity(bool qualifiedWorkforce = false)
         {
-            string path = System.IO.Path.Combine(AppContext.BaseDirectory, "../../../../../Assets/Resources/XCityDemoCity.json");
+            string path = System.IO.Path.Combine(AppContext.BaseDirectory, "../../../../../Assets/Resources/XCityDemoCityLegacy.json");
             var snapshot = System.Text.Json.JsonSerializer.Deserialize<CitySnapshot>(System.IO.File.ReadAllText(path),
                 new System.Text.Json.JsonSerializerOptions { IncludeFields = true });
             if (qualifiedWorkforce)

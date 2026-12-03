@@ -328,7 +328,7 @@ namespace XCity
         private void OpenRecentCity()
         {
             int slot = _activeSaveSlot != 0 ? _activeSaveSlot : _menuBackgroundSlot;
-            if (slot != 0 && _save.HasSave(slot)) LoadSavedCity(slot);
+            if (slot != 0 && HasCitySlot(slot)) LoadSavedCity(slot);
             else ShowSlots(true);
         }
 
@@ -377,7 +377,7 @@ namespace XCity
             StyleUiButton(_newCityButton, canContinue ? UiTheme.Panel : UiTheme.Selected);
             int recent = _activeSaveSlot != 0 ? _activeSaveSlot : _menuBackgroundSlot;
             bool hasRecent = recent != 0 && _save.HasSave(recent);
-            CitySaveSummary summary = hasRecent ? _save.ReadSummary(recent) : null;
+            CitySaveSummary summary = hasRecent ? CitySlotSummary(recent) : null;
             _recentCityName.text = hasRecent ? SavedSlotName(recent, summary) : UiText.MenuNoRecentCity;
             _recentCityFacts.text = summary != null ? UiText.MenuCityFacts(summary.population, summary.money, summary.day)
                 : hasRecent ? UiText.SummaryUnavailable : "";
@@ -416,14 +416,15 @@ namespace XCity
             for (int slot = 1; slot <= CitySave.SlotCount; slot++)
             {
                 SlotCard card = _slotCards[slot - 1];
-                CitySaveSummary summary = _save.ReadSummary(slot);
-                bool occupied = _save.HasSave(slot);
+                CitySaveSummary summary = CitySlotSummary(slot);
+                bool occupied = HasCitySlot(slot);
                 card.Name.text = SavedSlotName(slot, summary);
                 card.Summary.text = summary == null || summary.savedUtcTicks <= 0 ||
                     summary.savedUtcTicks > DateTime.MaxValue.Ticks
                     ? occupied ? UiText.SummaryUnavailable : UiText.EmptySlot
                     : UiText.CitySummary(summary.population, summary.money, summary.day,
                         new DateTime(summary.savedUtcTicks, DateTimeKind.Utc).ToLocalTime());
+                if (occupied && summary != null) card.Summary.text += summary.FormatVersion == 2 ? " · V2" : " · V1";
                 card.Delete.transform.parent.gameObject.SetActive(occupied && !_creatingCity);
                 card.Choose.interactable = _creatingCity || occupied;
                 StyleUiButton(card.Choose, _creatingCity && occupied ? UiTheme.Danger : UiTheme.Selected);
@@ -434,12 +435,12 @@ namespace XCity
         private int FindContinueSlot()
         {
             int lastSlot = PlayerPrefs.GetInt(LastSaveSlotKey, 0);
-            if (lastSlot >= 1 && lastSlot <= CitySave.SlotCount && _save.HasSave(lastSlot)) return lastSlot;
+            if (lastSlot >= 1 && lastSlot <= CitySave.SlotCount && HasCitySlot(lastSlot)) return lastSlot;
             int newestSlot = 0;
             long newestTime = -1;
             for (int slot = 1; slot <= CitySave.SlotCount; slot++)
             {
-                CitySaveSummary summary = _save.ReadSummary(slot);
+                CitySaveSummary summary = CitySlotSummary(slot);
                 if (summary != null && summary.savedUtcTicks > newestTime)
                 {
                     newestSlot = slot;
@@ -466,9 +467,9 @@ namespace XCity
                 return;
             }
 
-            bool occupied = _save.HasSave(slot);
+            bool occupied = HasCitySlot(slot);
             string title = occupied
-                ? UiText.ConfirmOverwriteCity(SavedSlotName(slot, _save.ReadSummary(slot))) : UiText.CityName;
+                ? UiText.ConfirmOverwriteCity(SavedSlotName(slot, CitySlotSummary(slot))) : UiText.CityName;
             Transform dialog = OpenMenuDialog(title, large: true);
             InputField name = _menuCityName = AddCityNameField(dialog, slot);
             AddMapPicker(dialog);
@@ -492,7 +493,7 @@ namespace XCity
         {
             Transform dialog = OpenMenuDialog(UiText.RenameCity);
             InputField field = _menuCityName = AddCityNameField(dialog, slot);
-            string previous = SavedSlotName(slot, _save.ReadSummary(slot));
+            string previous = SavedSlotName(slot, CitySlotSummary(slot));
             field.text = previous;
             AddDialogActions(dialog, UiText.SaveCityName, UiTheme.Selected, () =>
             {
@@ -503,7 +504,15 @@ namespace XCity
                 bool success;
                 try
                 {
-                    success = _save.TryRenameSlot(slot, name);
+                    var store = StoreV2(slot);
+                    if (!store.Exists) success = _save.TryRenameSlot(slot, name);
+                    else if (_worldV2 != null && _activeSaveSlot == slot) success = WriteV2(store, _worldV2.City, name);
+                    else
+                    {
+                        var result = store.Load(out var city);
+                        success = (result is V2.SnapshotLoadResult.Success or V2.SnapshotLoadResult.RecoveredBackup) &&
+                            WriteV2(store, city, name);
+                    }
                 }
                 finally
                 {
@@ -520,17 +529,17 @@ namespace XCity
             });
         }
 
-        // A ready-made 10,000-person sandbox city (Resources/XCityDemoCity.json) for quick testing.
+        // Open the bundled V2 sample in the last save slot.
         // It goes into the last save slot, asking first if that slot already holds a city.
         private void OpenSampleCity()
         {
             int slot = CitySave.SlotCount;
-            if (!_save.HasSave(slot))
+            if (!HasCitySlot(slot))
             {
                 LoadSampleCity(slot);
                 return;
             }
-            Transform dialog = OpenMenuDialog(UiText.ConfirmOverwriteCity(SavedSlotName(slot, _save.ReadSummary(slot))));
+            Transform dialog = OpenMenuDialog(UiText.ConfirmOverwriteCity(SavedSlotName(slot, CitySlotSummary(slot))));
             AddDialogActions(dialog, UiText.OverwriteCity, UiTheme.Danger, () => LoadSampleCity(slot));
         }
 
@@ -538,28 +547,33 @@ namespace XCity
         {
             if (_creatingNewCity) return;
             CloseMenuDialog();
-            if (!TryReadSampleCity(out var city) || !_save.Write(slot, UiText.SampleCity, city))
+            var asset = Resources.Load<TextAsset>("XCityDemoCity");
+            V2.CitySnapshotV2 snapshot = asset == null ? null : JsonUtility.FromJson<V2.CitySnapshotV2>(asset.text);
+            if (V2.CitySnapshotV2.Restore(snapshot, out var city) != V2.SnapshotLoadResult.Success ||
+                !TryEnterV2(city, slot, UiText.SampleCity, true))
             {
                 SetMenuNotice(UiText.LoadFailed);
                 return;
             }
-            EnterSavedCity(slot, UiText.SampleCity, city);
         }
 
         private static bool TryReadSampleCity(out CitySimulation city)
         {
-            var asset = Resources.Load<TextAsset>("XCityDemoCity");
+            var asset = Resources.Load<TextAsset>("XCityDemoCityLegacy");
             CitySnapshot snapshot = asset != null ? JsonUtility.FromJson<CitySnapshot>(asset.text) : null;
             return CitySimulation.TryRestore(snapshot, out city);
         }
 
         private void ConfirmDeleteSlot(int slot)
         {
-            Transform dialog = OpenMenuDialog(UiText.ConfirmDeleteCity(SavedSlotName(slot, _save.ReadSummary(slot))));
+            Transform dialog = OpenMenuDialog(UiText.ConfirmDeleteCity(SavedSlotName(slot, CitySlotSummary(slot))));
             AddDialogActions(dialog, UiText.DeleteCity, UiTheme.Danger, () =>
             {
                 CloseMenuDialog();
-                if (!_save.DeleteConfirmedSlot(slot))
+                try { StoreV2(slot).Delete(); }
+                catch (System.IO.IOException) { SetMenuNotice(UiText.DeleteFailed); return; }
+                catch (UnauthorizedAccessException) { SetMenuNotice(UiText.DeleteFailed); return; }
+                if (_save.HasSave(slot) && !_save.DeleteConfirmedSlot(slot))
                 {
                     SetMenuNotice(UiText.DeleteFailed);
                 }
@@ -584,15 +598,37 @@ namespace XCity
         private void LoadSavedCity(int slot)
         {
             if (_creatingNewCity) return;
+            if (StoreV2(slot).Exists)
+            {
+                var status = StoreV2(slot).Load(out var restored);
+                if (status is V2.SnapshotLoadResult.Success or V2.SnapshotLoadResult.RecoveredBackup)
+                {
+                    if (!TryEnterV2(restored, slot, SavedSlotName(slot, CitySlotSummary(slot)), false)) SetMenuNotice(UiText.LoadFailed);
+                    return;
+                }
+                SetMenuNotice(status == V2.SnapshotLoadResult.Incompatible ? "Phiên bản lưu này không tương thích với V2." : UiText.LoadFailed);
+                return;
+            }
+            if (HasCitySlot(slot))
+            {
+                var dialog = OpenMenuDialog("Bản lưu V1 dùng bản đồ dạng ô. Mở bằng chế độ V1?");
+                AddDialogActions(dialog, UiText.LoadCity, UiTheme.Selected, () => { CloseMenuDialog(); LoadLegacyCity(slot); });
+                return;
+            }
+            SetMenuNotice(UiText.LoadFailed);
+        }
+
+        private void LoadLegacyCity(int slot)
+        {
             // The city behind the menu is already this slot: start playing it without reloading.
-            if (_activeSaveSlot == 0 && slot == _menuBackgroundSlot)
+            if (_worldV2 == null && _activeSaveSlot == 0 && slot == _menuBackgroundSlot)
             {
                 _activeSaveSlot = slot;
                 _activeCityName = _menuBackgroundName;
                 PlayerPrefs.SetInt(LastSaveSlotKey, slot);
                 PlayerPrefs.Save();
             }
-            if (_activeSaveSlot == slot)
+            if (_worldV2 == null && _activeSaveSlot == slot)
             {
                 _nextAutosave = Time.unscaledTime + 15f;
                 HideMainMenu();
@@ -612,44 +648,9 @@ namespace XCity
             CloseMenuDialog();
             _creatingNewCity = true;
             string name = string.IsNullOrWhiteSpace(inputName) ? UiText.DefaultCityName(slot) : inputName.Trim();
-            // Preserve a valid previous primary as the backup when overwriting a slot.
-            if (_save.HasSave(slot)) _save.TryLoad(slot, out _, out _);
-            // The new city lives on the chosen map; the scene reload that follows builds that terrain.
-            WorldTerrain.Use(NewMapSpec);
-            var city = new CitySimulation { Sandbox = _newSandbox };
-            var start = WorldTerrain.Start;
-            var flat = new bool[GridSize * GridSize];
-            for (int x = 0; x < GridSize; x++) StarterHighwayPlanner.CaptureFlatLand(flat, x);
-            _city.ActivateTerrain();
-            SetMenuNotice(UiText.PlanningStarterHighway);
-            StartCoroutine(CompleteNewCity(slot, name, city, start, flat));
-        }
-
-        private IEnumerator CompleteNewCity(int slot, string name, CitySimulation city, (int X, int Z) start, bool[] flat)
-        {
-            Task<RoadSegment[]> planning = Task.Run(() => StarterHighwayPlanner.Select(flat, start, city.Map.Seed));
-            while (!planning.IsCompleted) yield return null;
+            var city = V2.RestoredCityV2.Create(NewMapSpec, _newSandbox ? CitySimulation.SandboxMoney : CitySimulation.StartingMoney);
             _creatingNewCity = false;
-            if (!planning.IsCompletedSuccessfully)
-            {
-                SetMenuNotice(UiText.StarterHighwayFailed);
-                yield break;
-            }
-
-            city.ActivateTerrain();
-            if (!city.TryInstallStarterHighway(planning.Result))
-            {
-                _city.ActivateTerrain();
-                SetMenuNotice(UiText.StarterHighwayFailed);
-                yield break;
-            }
-            if (!_save.Write(slot, name, city))
-            {
-                _city.ActivateTerrain();
-                SetMenuNotice(UiText.CreateFailed);
-                yield break;
-            }
-            EnterSavedCity(slot, name, city);
+            if (!TryEnterV2(city, slot, name, true)) SetMenuNotice(UiText.CreateFailed);
         }
 
         private void EnterSavedCity(int slot, string name, CitySimulation city)

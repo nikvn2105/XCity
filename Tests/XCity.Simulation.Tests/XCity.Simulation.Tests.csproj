@@ -8,6 +8,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Assets/Scripts/Simulation/V2/CityEconomyV2.cs" Link="Simulation/V2/CityEconomyV2.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/V2/CitySnapshotV2.cs" Link="Simulation/V2/CitySnapshotV2.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/V2/XCityPreviewCityV2.cs" Link="Simulation/V2/XCityPreviewCityV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/TrafficCalculationV2.cs" Link="Simulation/V2/TrafficCalculationV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/UtilitiesV2.cs" Link="Simulation/V2/UtilitiesV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/ScalarFieldsV2.cs" Link="Simulation/V2/ScalarFieldsV2.cs" />

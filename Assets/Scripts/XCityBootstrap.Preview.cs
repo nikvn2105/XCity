@@ -29,6 +29,11 @@ namespace XCity
         {
             Debug.Log("XCITY_PREVIEW_START");
             Directory.CreateDirectory(_previewOutput);
+            if (HasTerrainArg("-xcityGridlessSaveEvidence"))
+            {
+                yield return CaptureGridlessCity();
+                yield break;
+            }
             if (HasTerrainArg("-xcityDiamondRoadEvidence"))
             {
                 yield return CaptureDiamondRoadEvidence();

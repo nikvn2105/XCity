@@ -279,7 +279,12 @@ namespace XCity
 
         private void ChangeTax(TaxZone zone, int delta)
         {
-            _city.SetTaxRate(zone, _city.GetTaxRate(zone) + delta);
+            if (_worldV2 != null)
+            {
+                var economy = _worldV2.City.Economy;
+                economy.SetTaxRate(zone, economy.GetTaxRate(zone) + delta);
+            }
+            else _city.SetTaxRate(zone, _city.GetTaxRate(zone) + delta);
             _budgetShownTick = -1;
             _cityDirty = true;
             _audio?.PlayBuild();
@@ -313,15 +318,15 @@ namespace XCity
                 RefreshPolicyPage();
                 return;
             }
-            if (_budgetShownCity == _city && _budgetShownTick == _city.TickCount && _budgetShownCash == _city.Money) return;
+            if (_budgetShownCity == _city && _budgetShownTick == DisplayTick && _budgetShownCash == (_worldV2?.City.Economy.Money ?? _city.Money)) return;
             _budgetShownCity = _city;
-            _budgetShownTick = _city.TickCount;
-            _budgetShownCash = _city.Money;
-            BudgetReport budget = _city.LastBudget;
+            _budgetShownTick = DisplayTick;
+            _budgetShownCash = _worldV2?.City.Economy.Money ?? _city.Money;
+            BudgetReport budget = _worldV2?.City.Economy.Budget ?? _city.LastBudget;
             Span<int> taxes = stackalloc int[] { budget.ResidentialTax, budget.CommercialTax, budget.IndustrialTax };
             for (int i = 0; i < 3; i++)
             {
-                _taxRateTexts[i].text = $"{_city.GetTaxRate((TaxZone)i)}%";
+                _taxRateTexts[i].text = $"{(_worldV2?.City.Economy.GetTaxRate((TaxZone)i) ?? _city.GetTaxRate((TaxZone)i))}%";
                 _taxAmountTexts[i].text = $"${taxes[i]:N0}";
             }
             for (int i = 0; i < _fundingTexts.Length; i++)
@@ -339,7 +344,7 @@ namespace XCity
                 budget.RailOperations, budget.FerryOperations, budget.Policies, budget.WaterAndSewage };
             for (int i = 0; i < lines.Length; i++)
                 _spendingTexts[i].text = $"${lines[i]:N0}";
-            _budgetBalance.text = _city.Sandbox ? UiText.BudgetSandbox : UiText.BudgetBalance(_city.Money, _city.LoanBalance);
+            _budgetBalance.text = _city.Sandbox ? UiText.BudgetSandbox : UiText.BudgetBalance(_budgetShownCash, _worldV2 == null ? _city.LoanBalance : 0);
             _budgetAverage.text = _city.BudgetSampleCount == 0 ? UiText.BudgetWaitingForTicks :
                 UiText.BudgetOperatingAverage(_city.AverageOperatingNet, _city.BudgetSampleCount);
             _budgetCapital.text = _city.Sandbox ? "" : UiText.BudgetCapitalAndBorrowing(_city.BudgetCapitalSpendingToday, _city.BudgetBorrowedToday);

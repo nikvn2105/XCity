@@ -4,6 +4,8 @@ on:
     branches: [v2/gridless]
     paths:
       - 'Assets/Scripts/V2/**'
+      - 'Assets/Scripts/XCityBootstrap.Gridless*.cs'
+      - 'Assets/Resources/XCityDemoCity.json'
       - '.github/workflows/road-ribbon-evidence.yml'
   workflow_dispatch:
 permissions:
@@ -54,6 +56,17 @@ jobs:
           test -s evidence/12-traffic-signals.png
           test -s evidence/13-curved-freight-rail.png
           test "$(find evidence -name '*.png' | wc -l)" = 13
+      - name: Verify V2 save and shared HUD at phone and tablet sizes
+        run: |
+          mkdir -p evidence/save-v2
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 180 xvfb-run -a -s '-screen 0 1600x1000x24' \
+            build/StandaloneLinux64/XCity -force-glcore -force-gfx-direct -screen-fullscreen 0 \
+            -screen-width 1280 -screen-height 590 -logFile "$PWD/evidence/save-v2/player.log" \
+            -xcityPreview "$PWD/evidence/save-v2" -xcityGridlessSaveEvidence || { tail -80 evidence/save-v2/player.log; exit 1; }
+          grep -q 'XCITY_GRIDLESS_SAVE_EVIDENCE pass' evidence/save-v2/player.log
+          test -s evidence/save-v2/v2-phone.png
+          test -s evidence/save-v2/v2-tablet.png
+          test -s evidence/save-v2/v2-road-review.png
       - uses: actions/upload-artifact@v4
         if: always()
         with:

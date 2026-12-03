@@ -770,7 +770,7 @@ namespace XCity
 
         private void PickBuildOption(BuildCategory category, BuildOption option)
         {
-            if (option.UnlockPopulation > _city.PeakPopulation || _city.IsLandmarkBuilt(option.Model)) return;
+            if (option.UnlockPopulation > BuildUnlockPopulation || _city.IsLandmarkBuilt(option.Model)) return;
             CloseBuildPicker();
             if (option.WorldMap)
             {
@@ -824,12 +824,13 @@ namespace XCity
 
         private void SelectTool(BuildTool tool)
         {
+            if (_worldV2 != null) CancelWorldGestureV2();
             _buildViewOnly = false;
             ClearToolPlacement();
             CloseDistrictTool();
             if (tool != BuildTool.Pan) ClearFollow();
             if (tool == BuildTool.Pan) _activeBuildingModel = BuildingModel.Default;
-            else if (BuildingCatalog.UnlockPopulation(_activeBuildingModel) > _city.PeakPopulation)
+            else if (BuildingCatalog.UnlockPopulation(_activeBuildingModel) > BuildUnlockPopulation)
             {
                 _activeBuildingModel = BuildingModel.Default;
                 if (tool == BuildTool.School || tool == BuildTool.CivicService) tool = BuildTool.Road;
@@ -880,7 +881,7 @@ namespace XCity
         private void RefreshBuildBar()
         {
             if (_buildCategories == null) return;
-            int peak = _city.PeakPopulation;
+            int peak = BuildUnlockPopulation;
             int tier = 0;
             foreach (BuildCategory category in _buildCategories)
                 foreach (BuildOption option in category.Options)
@@ -945,7 +946,7 @@ namespace XCity
                 var card = category.Cards[i];
                 BuildOption option = category.Options[i];
                 bool alreadyBuilt = _city.IsLandmarkBuilt(option.Model);
-                bool unlocked = option.UnlockPopulation <= _city.PeakPopulation && !alreadyBuilt;
+                bool unlocked = option.UnlockPopulation <= BuildUnlockPopulation && !alreadyBuilt;
                 card.Button.interactable = unlocked && (card.DetailPanel == null || !card.DetailPanel.activeSelf);
                 bool chosen = category.IsMap ? !option.WorldMap && _overlays.Mode == option.Overlay :
                     !ViewingMap && _activeTool == option.Tool && _activeBuildingModel == option.Model &&

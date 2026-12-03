@@ -48,6 +48,16 @@ namespace XCity.V2
 
         public RailNetworkV2(float worldSize = 2048) => _index = new SpatialHash2D(worldSize, 16);
 
+        public void CopyNodeIds(List<EntityId> ids) => _nodes.CopyAliveIds(ids);
+        public bool TryGetNode(EntityId id, out RailNode node) => _nodes.TryGet(id, out node);
+
+        internal void RestoreNode(EntityId id, Vec3 position)
+        {
+            if (!id.IsValid || _nodes.IsIndexOccupied(id.Index) || !float.IsFinite(position.LengthSq))
+                throw new ArgumentException("Invalid saved rail node.");
+            _nodes.RestoreAt(id, new RailNode { Id = id, Position = position, Vertex = _routes.Add(position) });
+        }
+
         public EntityId AddNode(Vec3 position)
         {
             if (!float.IsFinite(position.LengthSq)) throw new ArgumentException("Invalid rail position.");
@@ -56,14 +66,17 @@ namespace XCity.V2
             return id;
         }
 
-        public EntityId AddEdge(EntityId from, EntityId to, CubicBezier3D curve)
+        public EntityId AddEdge(EntityId from, EntityId to, CubicBezier3D curve) => RestoreEdge(default, from, to, curve);
+
+        internal EntityId RestoreEdge(EntityId id, EntityId from, EntityId to, CubicBezier3D curve)
         {
             if (!_nodes.TryGet(from, out var a) || !_nodes.TryGet(to, out var b) || from == to ||
                 !(curve.Length > 0) || !float.IsFinite(curve.Length) ||
                 Vec3.DistanceSq(a.Position, curve.P0) > 1e-8f || Vec3.DistanceSq(b.Position, curve.P3) > 1e-8f)
                 throw new ArgumentException("Invalid rail endpoints or curve.");
-            var id = _edges.Allocate();
-            _edges.GetRef(id) = new RailEdge { Id = id, Start = from, End = to, Curve = curve };
+            if (!id.IsValid) id = _edges.Allocate();
+            else if (_edges.IsIndexOccupied(id.Index)) throw new ArgumentException("Duplicate rail edge.");
+            _edges.RestoreAt(id, new RailEdge { Id = id, Start = from, End = to, Curve = curve });
             _routes.Link(a.Vertex, b.Vertex, _edgeIds.Count, curve.Length, RoadLaneAgents.Freight);
             _routes.Link(b.Vertex, a.Vertex, _edgeIds.Count, curve.Length, RoadLaneAgents.Freight);
             _edgeIds.Add(id);

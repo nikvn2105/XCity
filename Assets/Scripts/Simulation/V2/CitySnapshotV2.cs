@@ -1,0 +1,776 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+
+namespace XCity.V2
+{
+    [Serializable]
+    public struct SavedId
+    {
+        public int Index;
+        public ushort Generation;
+        internal EntityId Value => Generation == 0 ? default : Index >= 0 && Index < 1048576
+            ? new EntityId(Index, Generation) : throw new ArgumentException("Invalid entity index.");
+        public SavedId(EntityId id) => (Index, Generation) = (id.Index, id.Generation);
+    }
+
+    [Serializable]
+    public struct SavedPoint
+    {
+        public float X, Y, Z;
+        internal Vec3 Value => new Vec3(X, Y, Z);
+        internal SavedPoint(Vec3 p) => (X, Y, Z) = (p.X, p.Y, p.Z);
+        internal SavedPoint(Vec2 p) => (X, Y, Z) = (p.X, 0, p.Z);
+    }
+
+    [Serializable]
+    public struct SavedMap
+    {
+        public MapStyle Style;
+        public int Seed;
+        public bool CoastalProfiles, WideBeaches;
+        internal SavedMap(MapSpec map) => (Style, Seed, CoastalProfiles, WideBeaches) =
+            (map.Style, map.Seed, map.CoastalProfiles, map.WideBeaches);
+        internal MapSpec Value => new MapSpec(Style, Seed, CoastalProfiles, WideBeaches);
+    }
+
+    [Serializable]
+    public struct SavedFootprint
+    {
+        public SavedPoint Center;
+        public float HalfWidth, HalfDepth, Cos, Sin;
+        internal SavedFootprint(Obb2D box) => (Center, HalfWidth, HalfDepth, Cos, Sin) =
+            (new SavedPoint(box.Center), box.HalfWidth, box.HalfDepth, box.Cos, box.Sin);
+        internal Obb2D Value => new Obb2D(new Vec2(Center.X, Center.Z), HalfWidth, HalfDepth, Cos, Sin);
+    }
+
+    [Serializable]
+    public struct SavedSpline
+    {
+        public SavedPoint P0, P1, P2, P3;
+        internal CubicBezier3D Value => new CubicBezier3D(P0.Value, P1.Value, P2.Value, P3.Value);
+        internal SavedSpline(CubicBezier3D curve) => (P0, P1, P2, P3) =
+            (new SavedPoint(curve.P0), new SavedPoint(curve.P1), new SavedPoint(curve.P2), new SavedPoint(curve.P3));
+    }
+
+    [Serializable]
+    public struct SavedRoadNode
+    {
+        public SavedId Id;
+        public SavedPoint Position;
+        public bool HasTrafficLight, IsMapGate;
+        internal SavedRoadNode(RoadNode v)
+        {
+            Id = new SavedId(v.Id);
+            Position = new SavedPoint(v.Position);
+            HasTrafficLight = v.HasTrafficLight;
+            IsMapGate = v.IsMapGate;
+        }
+        internal RoadNode Value => new RoadNode
+        {
+            Id = Id.Value,
+            Position = Position.Value,
+            HasTrafficLight = HasTrafficLight,
+            IsMapGate = IsMapGate,
+        };
+    }
+
+    [Serializable]
+    public struct SavedRoadEdge
+    {
+        public SavedId Id, StartNode, EndNode;
+        public SavedSpline Curve;
+        public float Length, TrafficLoad;
+        public RoadKind Kind;
+        public RoadElevationMode Elevation;
+        public byte LaneFlags;
+        public RoadEditFlags EditFlags;
+        internal SavedRoadEdge(RoadEdge v)
+        {
+            Id = new SavedId(v.Id);
+            StartNode = new SavedId(v.StartNode);
+            EndNode = new SavedId(v.EndNode);
+            Curve = new SavedSpline(v.Curve);
+            Length = v.Length;
+            TrafficLoad = v.TrafficLoad;
+            Kind = v.Kind;
+            Elevation = v.Elevation;
+            LaneFlags = v.LaneFlags;
+            EditFlags = v.EditFlags;
+        }
+        internal RoadEdge Value => new RoadEdge
+        {
+            Id = Id.Value,
+            StartNode = StartNode.Value,
+            EndNode = EndNode.Value,
+            Curve = Curve.Value,
+            Length = Length,
+            TrafficLoad = TrafficLoad,
+            Kind = Kind,
+            Elevation = Elevation,
+            LaneFlags = LaneFlags,
+            EditFlags = EditFlags,
+        };
+    }
+
+    [Serializable]
+    public struct SavedRoadAccess
+    {
+        public SavedId EdgeId;
+        public float Distance;
+        public sbyte Side;
+        public SavedPoint RoadPoint, OutwardNormal;
+        internal SavedRoadAccess(RoadAccessPoint v)
+        {
+            EdgeId = new SavedId(v.EdgeId);
+            Distance = v.Distance;
+            Side = v.Side;
+            RoadPoint = new SavedPoint(v.RoadPoint);
+            OutwardNormal = new SavedPoint(v.OutwardNormal);
+        }
+        internal RoadAccessPoint Value => new RoadAccessPoint
+        {
+            EdgeId = EdgeId.Value,
+            Distance = Distance,
+            Side = Side,
+            RoadPoint = RoadPoint.Value,
+            OutwardNormal = OutwardNormal.Value,
+        };
+    }
+
+    [Serializable]
+    public struct SavedBuildingEntity
+    {
+        public SavedId Id, OwnerParcel, DistrictId, ParentBuildingId;
+        public CellType Type;
+        public BuildingModel Model;
+        public SavedPoint Position;
+        public float YawRadians, Width, Depth, Height;
+        public byte Level, Style, UtilityOutput, EducationLevel, HousingStress;
+        public Density Density;
+        public SavedRoadAccess Access;
+        public SavedFootprint Footprint;
+        public bool HasUtilityModule;
+        public ushort ResidentCount;
+        public SavedPoint[] CustomPolygon;
+        internal SavedBuildingEntity(BuildingEntity v)
+        {
+            Id = new SavedId(v.Id);
+            OwnerParcel = new SavedId(v.OwnerParcel);
+            DistrictId = new SavedId(v.DistrictId);
+            ParentBuildingId = new SavedId(v.ParentBuildingId);
+            Type = v.Type;
+            Model = v.Model;
+            Position = new SavedPoint(v.Position);
+            YawRadians = v.YawRadians;
+            Width = v.Width;
+            Depth = v.Depth;
+            Height = v.Height;
+            Level = v.Level;
+            Style = v.Style;
+            UtilityOutput = v.UtilityOutput;
+            EducationLevel = v.EducationLevel;
+            HousingStress = v.HousingStress;
+            Density = v.Density;
+            Access = new SavedRoadAccess(v.Access);
+            Footprint = new SavedFootprint(v.Footprint);
+            HasUtilityModule = v.HasUtilityModule;
+            ResidentCount = v.ResidentCount;
+            CustomPolygon = CitySnapshotV2.SavePoints(v.CustomPolygon);
+        }
+        internal BuildingEntity Value => new BuildingEntity
+        {
+            Id = Id.Value,
+            OwnerParcel = OwnerParcel.Value,
+            DistrictId = DistrictId.Value,
+            ParentBuildingId = ParentBuildingId.Value,
+            Type = Type,
+            Model = Model,
+            Position = Position.Value,
+            YawRadians = YawRadians,
+            Width = Width,
+            Depth = Depth,
+            Height = Height,
+            Level = Level,
+            Style = Style,
+            UtilityOutput = UtilityOutput,
+            EducationLevel = EducationLevel,
+            HousingStress = HousingStress,
+            Density = Density,
+            Access = Access.Value,
+            Footprint = Footprint.Value,
+            HasUtilityModule = HasUtilityModule,
+            ResidentCount = ResidentCount,
+            CustomPolygon = CitySnapshotV2.ReadPoints(CustomPolygon),
+        };
+    }
+
+    [Serializable]
+    public struct SavedDistrictPolygon
+    {
+        public SavedId Id;
+        public string Name;
+        public byte ColorIndex;
+        public uint PolicyFlags;
+        public SavedPoint[] Vertices;
+        internal SavedDistrictPolygon(DistrictPolygon v)
+        {
+            Id = new SavedId(v.Id);
+            Name = v.Name;
+            ColorIndex = v.ColorIndex;
+            PolicyFlags = v.PolicyFlags;
+            Vertices = CitySnapshotV2.SavePoints(v.Vertices);
+        }
+        internal DistrictPolygon Value => new DistrictPolygon
+        {
+            Id = Id.Value,
+            Name = Name,
+            ColorIndex = ColorIndex,
+            PolicyFlags = PolicyFlags,
+            Vertices = CitySnapshotV2.ReadPoints(Vertices),
+        };
+    }
+
+    [Serializable]
+    public struct SavedZoneStripSlot
+    {
+        public SavedId Id, EdgeId, OccupyingBuilding;
+        public sbyte Side;
+        public ushort Col;
+        public byte Row;
+        public ZoneCategory Category;
+        public ZoneDensity Density;
+        internal SavedZoneStripSlot(ZoneSlot v)
+        {
+            Id = new SavedId(v.Id);
+            EdgeId = new SavedId(v.EdgeId);
+            OccupyingBuilding = new SavedId(v.OccupyingBuilding);
+            Side = v.Side;
+            Col = v.Col;
+            Row = v.Row;
+            Category = v.Category;
+            Density = v.Density;
+        }
+        internal ZoneSlot Value => new ZoneSlot
+        {
+            Id = Id.Value,
+            EdgeId = EdgeId.Value,
+            OccupyingBuilding = OccupyingBuilding.Value,
+            Side = Side,
+            Col = Col,
+            Row = Row,
+            Category = Category,
+            Density = Density,
+        };
+    }
+
+    [Serializable]
+    public struct SavedParcel
+    {
+        public SavedId Id, EdgeId;
+        public sbyte Side;
+        public ushort StartCol;
+        public byte WidthCols, DepthRows;
+        public SavedFootprint Footprint;
+        public float FrontageDistance, YawRadians;
+        public ZoneCategory Category;
+        public ZoneDensity Density;
+        public SavedId[] SlotIds;
+        internal SavedParcel(ZoneParcel v)
+        {
+            Id = new SavedId(v.Id);
+            EdgeId = new SavedId(v.EdgeId);
+            Side = v.Side;
+            StartCol = v.StartCol;
+            WidthCols = v.WidthCols;
+            DepthRows = v.DepthRows;
+            Footprint = new SavedFootprint(v.Footprint);
+            FrontageDistance = v.FrontageDistance;
+            YawRadians = v.YawRadians;
+            Category = v.Category;
+            Density = v.Density;
+            SlotIds = Array.ConvertAll(v.SlotIds, id => new SavedId(id));
+        }
+        internal ZoneParcel Value => new ZoneParcel
+        {
+            Id = Id.Value,
+            EdgeId = EdgeId.Value,
+            Side = Side,
+            StartCol = StartCol,
+            WidthCols = WidthCols,
+            DepthRows = DepthRows,
+            Footprint = Footprint.Value,
+            FrontageDistance = FrontageDistance,
+            YawRadians = YawRadians,
+            Category = Category,
+            Density = Density,
+            SlotIds = Array.ConvertAll(SlotIds ?? Array.Empty<SavedId>(), id => id.Value),
+        };
+    }
+
+    [Serializable]
+    public struct SavedRailNode
+    {
+        public SavedId Id;
+        public SavedPoint Position;
+        internal SavedRailNode(RailNode v)
+        {
+            Id = new SavedId(v.Id);
+            Position = new SavedPoint(v.Position);
+        }
+        internal RailNode Value => new RailNode
+        {
+            Id = Id.Value,
+            Position = Position.Value,
+        };
+    }
+
+    [Serializable]
+    public struct SavedRailEdge
+    {
+        public SavedId Id, Start, End;
+        public SavedSpline Curve;
+        internal SavedRailEdge(RailEdge v)
+        {
+            Id = new SavedId(v.Id);
+            Start = new SavedId(v.Start);
+            End = new SavedId(v.End);
+            Curve = new SavedSpline(v.Curve);
+        }
+        internal RailEdge Value => new RailEdge
+        {
+            Id = Id.Value,
+            Start = Start.Value,
+            End = End.Value,
+            Curve = Curve.Value,
+        };
+    }
+
+    [Serializable]
+    public struct SavedBusStop
+    {
+        public SavedId Id, EdgeId;
+        public float Distance;
+        public sbyte Side;
+    }
+
+    [Serializable]
+    public struct SavedTransitRoute
+    {
+        public SavedId Id;
+        public string Name;
+        public int Mode;
+        public SavedId[] Stops;
+    }
+
+    [Serializable]
+    public struct SavedPolicy
+    {
+        public int Rate;
+    }
+
+    [Serializable]
+    public struct HeightDeltaRecord
+    {
+        public int Index;
+        public float Height;
+    }
+
+    [Serializable]
+    public struct SavedBudget
+    {
+        public int ResidentialTax, CommercialTax, IndustrialTax, Roads, Power, Education, Health, Police, Fire, Garbage, Other, Admin, Loan, WaterAndSewage, BusFares, BusOperations, CargoExportIncome, FarmIncome, MetroFares, MetroOperations, RailFares, RailOperations, FerryFares, FerryOperations, FreightRailOperations, CargoPortUpkeep, Policies, TaxIncentiveLoss;
+        internal SavedBudget(BudgetReport v)
+        {
+            ResidentialTax = v.ResidentialTax;
+            CommercialTax = v.CommercialTax;
+            IndustrialTax = v.IndustrialTax;
+            Roads = v.Roads;
+            Power = v.Power;
+            Education = v.Education;
+            Health = v.Health;
+            Police = v.Police;
+            Fire = v.Fire;
+            Garbage = v.Garbage;
+            Other = v.Other;
+            Admin = v.Admin;
+            Loan = v.Loan;
+            WaterAndSewage = v.WaterAndSewage;
+            BusFares = v.BusFares;
+            BusOperations = v.BusOperations;
+            CargoExportIncome = v.CargoExportIncome;
+            FarmIncome = v.FarmIncome;
+            MetroFares = v.MetroFares;
+            MetroOperations = v.MetroOperations;
+            RailFares = v.RailFares;
+            RailOperations = v.RailOperations;
+            FerryFares = v.FerryFares;
+            FerryOperations = v.FerryOperations;
+            FreightRailOperations = v.FreightRailOperations;
+            CargoPortUpkeep = v.CargoPortUpkeep;
+            Policies = v.Policies;
+            TaxIncentiveLoss = v.TaxIncentiveLoss;
+        }
+        internal BudgetReport Value => new BudgetReport
+        {
+            ResidentialTax = ResidentialTax,
+            CommercialTax = CommercialTax,
+            IndustrialTax = IndustrialTax,
+            Roads = Roads,
+            Power = Power,
+            Education = Education,
+            Health = Health,
+            Police = Police,
+            Fire = Fire,
+            Garbage = Garbage,
+            Other = Other,
+            Admin = Admin,
+            Loan = Loan,
+            WaterAndSewage = WaterAndSewage,
+            BusFares = BusFares,
+            BusOperations = BusOperations,
+            CargoExportIncome = CargoExportIncome,
+            FarmIncome = FarmIncome,
+            MetroFares = MetroFares,
+            MetroOperations = MetroOperations,
+            RailFares = RailFares,
+            RailOperations = RailOperations,
+            FerryFares = FerryFares,
+            FerryOperations = FerryOperations,
+            FreightRailOperations = FreightRailOperations,
+            CargoPortUpkeep = CargoPortUpkeep,
+            Policies = Policies,
+            TaxIncentiveLoss = TaxIncentiveLoss,
+        };
+    }
+
+    [Serializable]
+    public struct SavedCityStatistics
+    {
+        public int Population, Children, Workers, Seniors, EducatedResidents, Happiness, ResidentialDemand, CommercialDemand, IndustrialDemand;
+        public SavedBudget Budget;
+    }
+
+    [Serializable]
+    public struct SavedGameClock
+    {
+        public float TickRemainder;
+        public int Speed;
+    }
+
+    public sealed class RestoredCityV2
+    {
+        public CityEconomyV2 Economy { get; }
+        public MapSpec Map { get; }
+        public RoadNetworkV2 Roads => Buildings.Roads;
+        public BuildingManagerV2 Buildings => Economy.Buildings;
+        public ZoneStripSystem Zones => Buildings.Zones;
+        public DistrictManagerV2 Districts => Economy.Districts;
+        public ContinuousHeightmap Terrain => Buildings.Terrain;
+        public RailNetworkV2 Rails { get; }
+        public LaneGraph Lanes { get; }
+        public SavedBusStop[] BusStops { get; }
+        public SavedTransitRoute[] TransitRoutes { get; }
+        public SavedGameClock Clock { get; set; }
+
+        internal RestoredCityV2(CityEconomyV2 economy, MapSpec map, RailNetworkV2 rails,
+            SavedBusStop[] stops, SavedTransitRoute[] routes, SavedGameClock clock)
+        {
+            Economy = economy;
+            Map = map;
+            Rails = rails;
+            BusStops = stops;
+            TransitRoutes = routes;
+            Clock = clock;
+            Lanes = new LaneGraph();
+            Lanes.Build(Roads, Terrain);
+        }
+
+        public static RestoredCityV2 Create(MapSpec map, int budget = 50000)
+        {
+            var terrain = ContinuousHeightmap.FromMapSpec(map);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var districts = new DistrictManagerV2(terrain.WorldSize);
+            var buildings = new BuildingManagerV2(roads, terrain, budget, districts: districts);
+            return new RestoredCityV2(new CityEconomyV2(buildings), map, new RailNetworkV2(terrain.WorldSize),
+                Array.Empty<SavedBusStop>(), Array.Empty<SavedTransitRoute>(), new SavedGameClock { Speed = 1 });
+        }
+    }
+
+    [Serializable]
+    public sealed class CitySnapshotV2
+    {
+        public int FormatVersion = 2;
+        public SavedMap Map;
+        public int HeightResolution, StartingCash, Money;
+        public float HeightSpacing;
+        public bool GeneratedTerrain;
+        public uint RandomState;
+        public long TickCount, OperatingResult, CapitalSpending;
+        public SavedGameClock GameClock;
+        public SavedCityStatistics Statistics;
+        public HeightDeltaRecord[] HeightDeltas = Array.Empty<HeightDeltaRecord>();
+        public SavedRoadNode[] RoadNodes = Array.Empty<SavedRoadNode>();
+        public SavedRoadEdge[] RoadEdges = Array.Empty<SavedRoadEdge>();
+        public SavedZoneStripSlot[] ZoneSlots = Array.Empty<SavedZoneStripSlot>();
+        public SavedParcel[] Parcels = Array.Empty<SavedParcel>();
+        public SavedBuildingEntity[] Buildings = Array.Empty<SavedBuildingEntity>();
+        public SavedDistrictPolygon[] Districts = Array.Empty<SavedDistrictPolygon>();
+        public SavedRailNode[] RailNodes = Array.Empty<SavedRailNode>();
+        public SavedRailEdge[] RailEdges = Array.Empty<SavedRailEdge>();
+        public SavedBusStop[] BusStops = Array.Empty<SavedBusStop>();
+        public SavedTransitRoute[] TransitRoutes = Array.Empty<SavedTransitRoute>();
+        public SavedPolicy[] Policies = Array.Empty<SavedPolicy>();
+
+        internal static SavedPoint[] SavePoints(Vec2[] points) => points == null
+            ? Array.Empty<SavedPoint>() : Array.ConvertAll(points, p => new SavedPoint(p));
+        internal static Vec2[] ReadPoints(SavedPoint[] points) => points == null || points.Length == 0
+            ? null : Array.ConvertAll(points, p => new Vec2(p.X, p.Z));
+
+        public static CitySnapshotV2 Capture(RestoredCityV2 city) =>
+            Capture(city.Economy, city.Map, city.Rails, city.Clock, city.BusStops, city.TransitRoutes);
+
+        public static CitySnapshotV2 Capture(CityEconomyV2 economy, MapSpec map, RailNetworkV2 rails = null,
+            SavedGameClock clock = default, SavedBusStop[] stops = null, SavedTransitRoute[] routes = null)
+        {
+            var buildings = economy.Buildings;
+            var roads = buildings.Roads;
+            var zones = buildings.Zones;
+            zones.SyncWithRoadNetwork();
+            var ids = new List<EntityId>();
+            var deltas = new List<HeightEdit>();
+            buildings.Terrain.ExtractHeightDeltas(deltas);
+            var snapshot = new CitySnapshotV2
+            {
+                Map = new SavedMap(map), HeightResolution = buildings.Terrain.VertexResolution,
+                HeightSpacing = buildings.Terrain.VertexSpacing, GeneratedTerrain = buildings.Terrain.UsesMapGenerator, TickCount = economy.TickCount, Money = economy.Money,
+                RandomState = economy.RandomState, GameClock = clock, StartingCash = economy.StartingCash,
+                OperatingResult = economy.CumulativeOperatingResult, CapitalSpending = economy.CumulativeCapex,
+                HeightDeltas = deltas.ConvertAll(e => new HeightDeltaRecord { Index = e.VertexIndex, Height = e.NewHeight }).ToArray(),
+                Policies = Array.ConvertAll(economy.CaptureTaxRates(), rate => new SavedPolicy { Rate = rate }),
+                BusStops = stops == null ? Array.Empty<SavedBusStop>() : (SavedBusStop[])stops.Clone(),
+                TransitRoutes = routes == null ? Array.Empty<SavedTransitRoute>() : Array.ConvertAll(routes, CopyRoute),
+                Statistics = new SavedCityStatistics
+                {
+                    Population = economy.Population, Children = economy.Children, Workers = economy.Workers, Seniors = economy.Seniors,
+                    EducatedResidents = economy.EducatedResidents, Happiness = economy.Happiness, ResidentialDemand = economy.ResidentialDemand,
+                    CommercialDemand = economy.CommercialDemand, IndustrialDemand = economy.IndustrialDemand, Budget = new SavedBudget(economy.Budget)
+                }
+            };
+            roads.CopyNodeIds(ids);
+            snapshot.RoadNodes = ids.ConvertAll(id => { roads.TryGetNode(id, out var n); return new SavedRoadNode(n); }).ToArray();
+            roads.CopyEdgeIds(ids);
+            snapshot.RoadEdges = ids.ConvertAll(id => { roads.TryGetEdge(id, out var e); return new SavedRoadEdge(e); }).ToArray();
+            zones.CopySlotIds(ids);
+            var savedSlots = new List<SavedZoneStripSlot>();
+            foreach (var id in ids)
+                if (zones.TryGetSlot(id, out var slot) && (slot.Category != ZoneCategory.None || slot.OccupyingBuilding.IsValid))
+                    savedSlots.Add(new SavedZoneStripSlot(slot));
+            snapshot.ZoneSlots = savedSlots.ToArray();
+            buildings.CopyIds(ids);
+            var parcels = new List<SavedParcel>();
+            snapshot.Buildings = ids.ConvertAll(id =>
+            {
+                buildings.TryGet(id, out var b);
+                if (b.OwnerParcel.IsValid && zones.TryGetParcel(b.OwnerParcel, out var parcel)) parcels.Add(new SavedParcel(parcel));
+                return new SavedBuildingEntity(b);
+            }).ToArray();
+            snapshot.Parcels = parcels.ToArray();
+            if (economy.Districts != null)
+            {
+                economy.Districts.CopyDistrictIds(ids);
+                snapshot.Districts = ids.ConvertAll(id =>
+                {
+                    economy.Districts.TryGetSnapshot(id, out var district);
+                    district.Name ??= "";
+                    return new SavedDistrictPolygon(district);
+                }).ToArray();
+            }
+            if (rails != null)
+            {
+                rails.CopyNodeIds(ids);
+                snapshot.RailNodes = ids.ConvertAll(id => { rails.TryGetNode(id, out var n); return new SavedRailNode(n); }).ToArray();
+                snapshot.RailEdges = new SavedRailEdge[rails.Edges.Count];
+                for (int i = 0; i < snapshot.RailEdges.Length; i++)
+                {
+                    rails.TryGetEdge(rails.Edges[i], out var edge);
+                    snapshot.RailEdges[i] = new SavedRailEdge(edge);
+                }
+            }
+            return snapshot;
+        }
+
+        private static SavedTransitRoute CopyRoute(SavedTransitRoute route)
+        {
+            route.Name ??= "";
+            route.Stops = route.Stops == null ? Array.Empty<SavedId>() : (SavedId[])route.Stops.Clone();
+            return route;
+        }
+
+        public static SnapshotLoadResult Restore(CitySnapshotV2 snapshot, out RestoredCityV2 city)
+        {
+            city = null;
+            if (snapshot == null) return SnapshotLoadResult.Invalid;
+            if (snapshot.FormatVersion != 2) return SnapshotLoadResult.Incompatible;
+            if (snapshot.HeightResolution < 2 || snapshot.HeightResolution > 1025 ||
+                !float.IsFinite(snapshot.HeightSpacing) || snapshot.HeightSpacing < .25f ||
+                snapshot.HeightSpacing * (snapshot.HeightResolution - 1) > 4096f ||
+                !Enum.IsDefined(typeof(MapStyle), snapshot.Map.Style)) return SnapshotLoadResult.Invalid;
+            try
+            {
+                MapSpec map = snapshot.Map.Value;
+                var terrain = snapshot.GeneratedTerrain && snapshot.HeightResolution == 513 && snapshot.HeightSpacing == 4
+                    ? ContinuousHeightmap.FromMapSpec(map)
+                    : new ContinuousHeightmap(snapshot.HeightResolution, snapshot.HeightSpacing);
+                foreach (var delta in snapshot.HeightDeltas ?? Array.Empty<HeightDeltaRecord>())
+                {
+                    if ((uint)delta.Index >= terrain.VertexResolution * terrain.VertexResolution || !float.IsFinite(delta.Height))
+                        return SnapshotLoadResult.Invalid;
+                    terrain.SetHeight(delta.Index, delta.Height);
+                }
+                var roads = new RoadNetworkV2(terrain.WorldSize);
+                foreach (var n in snapshot.RoadNodes ?? Array.Empty<SavedRoadNode>()) roads.RestoreNode(n.Value);
+                foreach (var e in snapshot.RoadEdges ?? Array.Empty<SavedRoadEdge>())
+                {
+                    var edge = e.Value;
+                    edge.Length = edge.Curve.Length;
+                    roads.RestoreEdge(edge);
+                }
+                var districts = new DistrictManagerV2(terrain.WorldSize);
+                var districtIndices = new HashSet<int>();
+                foreach (var saved in snapshot.Districts ?? Array.Empty<SavedDistrictPolygon>())
+                {
+                    var district = saved.Value;
+                    if (!districtIndices.Add(district.Id.Index)) return SnapshotLoadResult.Invalid;
+                    districts.RestoreAt(district);
+                }
+                var zones = new ZoneStripSystem(roads, terrain);
+                zones.SyncWithRoadNetwork();
+                zones.RestoreSlots(snapshot.ZoneSlots ?? Array.Empty<SavedZoneStripSlot>());
+                var buildings = new BuildingManagerV2(roads, terrain, snapshot.Money, zones, districts);
+                foreach (var b in snapshot.Buildings ?? Array.Empty<SavedBuildingEntity>()) buildings.RestoreBuilding(b.Value);
+                foreach (var saved in snapshot.Parcels ?? Array.Empty<SavedParcel>())
+                {
+                    var parcel = saved.Value;
+                    foreach (var slotId in parcel.SlotIds)
+                        if (!zones.TryGetSlot(slotId, out var slot) || !buildings.TryGet(slot.OccupyingBuilding, out var owner) ||
+                            owner.OwnerParcel != parcel.Id) return SnapshotLoadResult.Invalid;
+                    zones.RestoreParcel(parcel);
+                }
+                var rail = new RailNetworkV2(terrain.WorldSize);
+                foreach (var saved in snapshot.RailNodes ?? Array.Empty<SavedRailNode>())
+                    rail.RestoreNode(saved.Id.Value, saved.Position.Value);
+                foreach (var saved in snapshot.RailEdges ?? Array.Empty<SavedRailEdge>())
+                {
+                    if (!saved.Id.Value.IsValid) return SnapshotLoadResult.Invalid;
+                    rail.RestoreEdge(saved.Id.Value, saved.Start.Value, saved.End.Value, saved.Curve.Value);
+                }
+                var economy = new CityEconomyV2(buildings, districts, snapshot.RandomState);
+                economy.RestoreState(snapshot);
+                city = new RestoredCityV2(economy, map, rail, snapshot.BusStops ?? Array.Empty<SavedBusStop>(),
+                    Array.ConvertAll(snapshot.TransitRoutes ?? Array.Empty<SavedTransitRoute>(), CopyRoute), snapshot.GameClock);
+                return SnapshotLoadResult.Success;
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or OverflowException or KeyNotFoundException)
+            {
+                return SnapshotLoadResult.Invalid;
+            }
+        }
+    }
+
+    public enum SnapshotLoadResult { Missing, Success, RecoveredBackup, Incompatible, Invalid }
+
+    internal sealed class CitySnapshotStoreV2
+    {
+        [Serializable]
+        internal sealed class Document
+        {
+            public CitySaveSummary summary;
+            public CitySnapshotV2 city;
+        }
+
+        private readonly string _path;
+        private readonly Func<object, string> _encode;
+        private readonly Func<string, Type, object> _decode;
+        internal CitySnapshotStoreV2(string path, Func<object, string> encode, Func<string, Type, object> decode)
+        { _path = path; _encode = encode; _decode = decode; }
+
+        internal bool Exists => File.Exists(_path) || File.Exists(_path + ".bak");
+
+        internal CitySaveSummary ReadSummary()
+        {
+            return ReadHeader(_path) ?? ReadHeader(_path + ".bak");
+        }
+
+        private CitySaveSummary ReadHeader(string path)
+        {
+            try
+            {
+                if (!File.Exists(path)) return null;
+                return ((Document)_decode(File.ReadAllText(path), typeof(Document)))?.summary;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or FormatException or InvalidOperationException)
+            { return null; }
+        }
+
+        internal void Delete()
+        {
+            File.Delete(_path);
+            File.Delete(_path + ".bak");
+        }
+
+        internal SnapshotLoadResult Load(out RestoredCityV2 city)
+        {
+            var result = Read(_path, out city);
+            if (result is SnapshotLoadResult.Success or SnapshotLoadResult.Incompatible) return result;
+            var backup = Read(_path + ".bak", out city);
+            return backup == SnapshotLoadResult.Success ? SnapshotLoadResult.RecoveredBackup :
+                result == SnapshotLoadResult.Missing ? backup : result;
+        }
+
+        private SnapshotLoadResult Read(string path, out RestoredCityV2 city)
+        {
+            city = null;
+            try
+            {
+                if (!File.Exists(path)) return SnapshotLoadResult.Missing;
+                var document = (Document)_decode(File.ReadAllText(path), typeof(Document));
+                if (document?.summary?.FormatVersion != 2)
+                    return document?.summary != null ? SnapshotLoadResult.Incompatible : SnapshotLoadResult.Invalid;
+                return CitySnapshotV2.Restore(document.city, out city);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or FormatException or InvalidOperationException)
+            { return SnapshotLoadResult.Invalid; }
+        }
+
+        internal void Write(RestoredCityV2 city, string name)
+        {
+            var snapshot = CitySnapshotV2.Capture(city);
+            var document = new Document
+            {
+                city = snapshot,
+                summary = new CitySaveSummary { FormatVersion = 2, name = name ?? "", money = snapshot.Money,
+                    population = snapshot.Statistics.Population, day = 1 + (int)XCity.GameClock.TimeAt(snapshot.TickCount, 0), savedUtcTicks = DateTime.UtcNow.Ticks }
+            };
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_path)));
+            string temporary = _path + ".tmp";
+            try
+            {
+                using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    var bytes = Encoding.UTF8.GetBytes(_encode(document));
+                    stream.Write(bytes, 0, bytes.Length);
+                    stream.Flush(true);
+                }
+                if (!File.Exists(_path)) File.Move(temporary, _path);
+                else
+                {
+                    bool valid = Read(_path, out _) == SnapshotLoadResult.Success;
+                    File.Replace(temporary, _path, valid ? _path + ".bak" : null);
+                }
+            }
+            finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        }
+    }
+}

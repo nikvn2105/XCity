@@ -226,7 +226,7 @@ namespace XCity.Tests
                 {
                     CitySnapshot demo = city.CreateSnapshot();
                     demo.sandbox = true;
-                    string path = System.IO.Path.Combine(AppContext.BaseDirectory, "../../../../../Assets/Resources/XCityDemoCity.json");
+                    string path = System.IO.Path.Combine(AppContext.BaseDirectory, "../../../../../Assets/Resources/XCityDemoCityLegacy.json");
                     System.IO.File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(demo,
                         new System.Text.Json.JsonSerializerOptions { IncludeFields = true }));
                     _output.WriteLine($"Demo city written at turn {turn}: {city.Population} people -> {System.IO.Path.GetFullPath(path)}");

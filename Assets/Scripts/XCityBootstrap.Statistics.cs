@@ -178,6 +178,15 @@ namespace XCity
 
         private void RefreshStatisticsPage(bool force = false)
         {
+            if (_worldV2 != null)
+            {
+                var economy = _worldV2.City.Economy;
+                var sample = new CityDaySample { population = economy.Population, money = economy.Money,
+                    netPerTick = economy.Budget.Net, happiness = economy.Happiness };
+                for (int i = 0; i < _statCards.Length; i++) _statCards[i].text = UiText.StatsCardValue(CardValue(sample, i), i);
+                RefreshAgeBreakdown();
+                return;
+            }
             if (_housingStatsPanel.activeSelf) RefreshHousingStatistics();
             var history = _city.CityHistory;
             long day = history.Count == 0 ? 0 : history[history.Count - 1].day;
@@ -205,9 +214,9 @@ namespace XCity
         private void RefreshAgeBreakdown()
         {
             if (_statAgeSummary == null) return;
-            int children = _city.Children;
-            int workers = _city.Workers;
-            int seniors = _city.Seniors;
+            int children = _worldV2?.City.Economy.Children ?? _city.Children;
+            int workers = _worldV2?.City.Economy.Workers ?? _city.Workers;
+            int seniors = _worldV2?.City.Economy.Seniors ?? _city.Seniors;
             int total = children + workers + seniors;
             _statAgeSummary.text = UiText.AgeCityBreakdown(children, workers, seniors);
             if (total <= 0)
