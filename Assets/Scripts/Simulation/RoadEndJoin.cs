@@ -347,9 +347,13 @@ namespace XCity
         }
 
         // Match the ordinary motion of the neighbouring tiles at the native ends.
-        internal RoadEndPass WithEnds(RoadPoint enter, RoadPoint exit) =>
+        internal RoadEndPass WithEnds(RoadPoint enter, RoadPoint exit) => WithEnds(enter, exit, true, true);
+
+        // Only the ends flagged here are moved; the other keeps the fix it already has.
+        internal RoadEndPass WithEnds(RoadPoint enter, RoadPoint exit, bool fixEnter, bool fixExit) =>
             new RoadEndPass(Join, From, To, Outer, NativeEnter, NativeExit,
-                NativeEnter ? enter - Raw(0f, out _) : default, NativeExit ? exit - Raw(1f, out _) : default);
+                NativeEnter && fixEnter ? enter - Raw(0f, out _) : _enterFix,
+                NativeExit && fixExit ? exit - Raw(1f, out _) : _exitFix);
 
         internal bool Forward => To >= From;
         internal bool Merging => Join.DropsLane && Join.TowardNarrow(Forward);
