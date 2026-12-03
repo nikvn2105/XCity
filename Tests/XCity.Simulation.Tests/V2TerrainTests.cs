@@ -1,0 +1,163 @@
+using System;
+using System.Collections.Generic;
+using XCity.V2;
+using Xunit;
+
+namespace XCity.Tests
+{
+    public class V2TerrainTests
+    {
+        [Theory]
+        [InlineData(MapStyle.Classic, 0)]
+        [InlineData(MapStyle.Continent, 9)]
+        [InlineData(MapStyle.Islands, 17)]
+        [InlineData(MapStyle.RiverDelta, 42)]
+        [InlineData(MapStyle.CoastalBay, 611068)]
+        [InlineData(MapStyle.HighlandValley, 294)]
+        public void GeneratedFieldIsContinuousAndMatchesCellAverages(MapStyle style, int seed)
+        {
+            var spec = new MapSpec(style, seed, coastalProfiles: style == MapStyle.CoastalBay);
+            var map = ContinuousHeightmap.FromMapSpec(spec);
+            var cells = MapGenerator.Generate(spec, out var start, out var water, out var downstream, out _, out var sand);
+            if (style == MapStyle.HighlandValley && downstream.Length == 0)
+            {
+                // The legacy generator can exhaust its seed retries and return Classic.
+                Assert.Equal(WorldTerrain.ClassicHeight(132, 274), cells[132 * 512 + 274]);
+            }
+            else if (style != MapStyle.Classic) Assert.NotEmpty(downstream);
+            Assert.Equal(513, map.VertexResolution);
+            Assert.Equal(2048f, map.WorldSize);
+            Assert.Equal((start.X + .5f) * 4, map.StartPosition.X);
+            Assert.Equal((start.Z + .5f) * 4, map.StartPosition.Z);
+            Assert.True(map.IsLand(map.StartPosition.X, map.StartPosition.Z));
+            Assert.Equal(cells[0], map.SampleHeight(-10, -10));
+            Assert.Equal(cells[cells.Length - 1], map.SampleHeight(3000, 3000));
+            Assert.Equal(water[0], map.VertexWaterKind(0));
+            bool land = false, wet = false;
+            for (int x = 1; x < 512; x += 11)
+                for (int z = 1; z < 512; z += 13)
+                {
+                    int i = x * 512 + z;
+                    float h = map.SampleHeight(4 * x, 4 * z);
+                    Assert.Equal((cells[i - 513] + cells[i - 512] + cells[i - 1] + cells[i]) / 4, h);
+                    Assert.Equal((byte)(sand == null ? 0 : (sand[i - 513] + sand[i - 512] + sand[i - 1] + sand[i] + 2) / 4), map.VertexSandCoverage(x * 513 + z));
+                    Assert.InRange(Math.Abs(map.SampleHeight(4 * x + .05f, 4 * z) - map.SampleHeight(4 * x - .05f, 4 * z)), 0, .25f);
+                    var normal = map.SampleNormal(4 * x + .75f, 4 * z + .25f);
+                    Assert.True(normal.Y > 0);
+                    Assert.InRange(normal.Length, .99999f, 1.00001f);
+                    Assert.Equal(h >= 0, map.IsLand(4 * x, 4 * z));
+                    Assert.Equal(Math.Max(0, -h), map.WaterDepth(4 * x, 4 * z));
+                    land |= h >= 0;
+                    wet |= h < 0;
+                }
+            Assert.True(land && wet);
+        }
+
+        [Fact]
+        public void MapsOwnTheirEditsAndGradingLeavesWaterUntouched()
+        {
+            var a = ContinuousHeightmap.FromMapSpec(MapSpec.Classic);
+            var b = ContinuousHeightmap.FromMapSpec(new MapSpec(MapStyle.CoastalBay, 611068, true));
+            var start = a.StartPosition;
+            float before = b.SampleHeight(start.X, start.Z);
+            var edits = new List<HeightEdit>();
+            var parcel = Obb2D.FromAngle(start, 16, 12, .3f);
+            TerrainCutAndFill.ApplyParcelGrading(a, parcel, 30, 4, edits);
+            Assert.NotEmpty(edits);
+            Assert.Equal(before, b.SampleHeight(start.X, start.Z));
+
+            // Cross from the sea border into the dry start area in one stroke.
+            var path = new[] { new Vec3(0, 7, start.Z), new Vec3(start.X, 7, start.Z) };
+            var wet = new Dictionary<int, int>();
+            int row = (int)(start.Z / 4);
+            for (int x = 0; x <= start.X / 4; x++)
+                for (int z = row - 3; z <= row + 3; z++)
+                {
+                    int i = x * 513 + z;
+                    if (a.VertexWaterKind(i) != WaterKind.Land || a.Height(i) < 0)
+                        wet.Add(i, BitConverter.SingleToInt32Bits(a.Height(i)));
+                }
+            Assert.NotEmpty(wet);
+            TerrainCutAndFill.ApplyRoadGrading(a, path, 6, 8, edits);
+            Assert.NotEmpty(edits);
+            TerrainCutAndFill.ApplyParcelGrading(a, Obb2D.FromAngle(new Vec2(start.X / 2, start.Z), start.X / 2, 12, 0), 8, 4, edits);
+            foreach (var pair in wet) Assert.Equal(pair.Value, BitConverter.SingleToInt32Bits(a.Height(pair.Key)));
+        }
+
+        [Fact]
+        public void RoadUsesNearestSegmentGradeAndSmoothShoulders()
+        {
+            var map = new ContinuousHeightmap(48, 1);
+            var line = new[] { new Vec3(4, 2, 8), new Vec3(20, 6, 8), new Vec3(28, 8, 16), new Vec3(28, 11, 28) };
+            var edits = new List<HeightEdit>();
+            TerrainCutAndFill.ApplyRoadGrading(map, line, 3, 4, edits);
+            Assert.InRange(Math.Abs(map.SampleHeight(12.5f, 8.5f) - 4.125f), 0, .01f);
+            Assert.InRange(map.SampleSlope(12.5f, 8.5f), .249f, .251f);
+            Assert.Equal(7, map.SampleHeight(24, 12));
+            Assert.Equal(9, map.SampleHeight(28, 20));
+            Assert.Equal(2, map.SampleHeight(12, 13)); // halfway up the 4 m shoulder
+            Assert.Equal(0, map.SampleHeight(12, 15));
+            var seen = new HashSet<int>();
+            foreach (var e in edits) Assert.True(seen.Add(e.VertexIndex));
+            CheckPatch(map, edits);
+        }
+
+        [Fact]
+        public void RotatedFoundationAndEarthworkUseWorldMetres()
+        {
+            var map = new ContinuousHeightmap(33, 2);
+            var parcel = Obb2D.FromAngle(new Vec2(32, 32), 12, 7, 37 * MathF.PI / 180);
+            var edits = new List<HeightEdit>();
+            TerrainCutAndFill.ApplyParcelGrading(map, parcel, 5, 6, edits);
+            Assert.InRange(Math.Abs(map.SampleHeight(32.4f, 31.7f) - 5), 0, .01f);
+            for (int x = 0; x < 33; x++)
+                for (int z = 0; z < 33; z++)
+                    if (parcel.ContainsPoint(new Vec2(2 * x, 2 * z))) Assert.Equal(5, map.SampleHeight(2 * x, 2 * z));
+            Assert.Equal(0, map.SampleHeight(0, 0));
+            CheckPatch(map, edits);
+            var cutAndFill = new[] { new HeightEdit(0, 3, 1), new HeightEdit(1, 2, 5) };
+            Assert.Equal(20, TerrainCutAndFill.ComputeEarthworkVolumeM3(map, cutAndFill));
+            Assert.Equal(60, TerrainCutAndFill.QuoteGradingCost(map, cutAndFill, 3));
+        }
+
+        private static void CheckPatch(ContinuousHeightmap map, List<HeightEdit> edits)
+        {
+            var patch = new TerrainPatchDiff(edits);
+            var originals = edits.ToArray();
+            patch.Revert(map);
+            map.ExtractHeightDeltas(edits);
+            Assert.Empty(edits);
+            foreach (var e in originals) Assert.Equal(BitConverter.SingleToInt32Bits(e.OldHeight), BitConverter.SingleToInt32Bits(map.Height(e.VertexIndex)));
+            patch.Apply(map);
+            foreach (var e in originals) Assert.Equal(BitConverter.SingleToInt32Bits(e.NewHeight), BitConverter.SingleToInt32Bits(map.Height(e.VertexIndex)));
+            map.ExtractHeightDeltas(edits);
+            Assert.Equal(originals.Length, edits.Count);
+        }
+
+        [Fact]
+        public void WarmQueriesAndBothGradingToolsAllocateNothing()
+        {
+            var map = new ContinuousHeightmap(33, 1);
+            var edits = new List<HeightEdit>(33 * 33);
+            var parcel = Obb2D.FromAngle(new Vec2(16, 16), 8, 7, .6f);
+            var line = new[] { new Vec3(1, 2, 16), new Vec3(31, 5, 16) };
+            float sum = Cycle();
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 32; i++) sum += Cycle();
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+            Assert.Equal(0, bytes);
+            Assert.True(sum > 0);
+
+            float Cycle()
+            {
+                TerrainCutAndFill.ApplyRoadGrading(map, line, 3, 2, edits);
+                TerrainCutAndFill.ApplyParcelGrading(map, parcel, 8, 3, edits);
+                float total = 0;
+                for (int i = 0; i < 32; i++)
+                    total += map.SampleHeight(i + .2f, 16) + map.SampleSlope(i, 16) + map.SampleNormal(i, 16).Y +
+                        map.WaterDepth(i, 16) + (map.IsLand(i, 16) ? 1 : 0);
+                return total;
+            }
+        }
+    }
+}
