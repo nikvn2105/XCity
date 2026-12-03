@@ -21,7 +21,7 @@ namespace XCity
         private Mesh _roadSnapHighlightMesh;
         private RectTransform _roadJoinAngle;
         private Text _roadJoinAngleText;
-        private Vector3 _roadJoinAnglePoint;
+        private Vector3 _roadJoinAnglePoint, _roadJoinVertex;
         private int _roadJoinDegrees = -1;
         private bool _roadSnapEnabled = true;
         private Button _roadSnapToggle;
@@ -359,7 +359,8 @@ namespace XCity
             int degrees = Mathf.RoundToInt(Mathf.Abs(radians) * Mathf.Rad2Deg);
             if (_roadJoinDegrees != degrees) _roadJoinAngleText.text = UiText.RoadJoinAngle(degrees);
             _roadJoinDegrees = degrees;
-            _roadJoinAnglePoint = Vertex(Direction(radians * .5f) * (radius + .48f));
+            _roadJoinVertex = Vertex(default);
+            _roadJoinAnglePoint = Vertex(Direction(radians * .5f) * (radius + halfStroke));
 
             RoadPoint Direction(float angle) => targetRay * Mathf.Cos(angle) + across * Mathf.Sin(angle);
 
@@ -392,8 +393,12 @@ namespace XCity
             {
                 Vector3 screen = _cam.WorldToScreenPoint(_roadJoinAnglePoint);
                 bool projected = RectTransformUtility.ScreenPointToLocalPointInRectangle(_safeAreaRoot, screen, null, out var local);
-                visible = screen.z > 0 && projected &&
-                    _safeAreaRoot.rect.Contains(local);
+                Vector3 vertex = _cam.WorldToScreenPoint(_roadJoinVertex);
+                Vector2 outward = ((Vector2)(screen - vertex)).normalized;
+                Vector2 halfLabel = _roadJoinAngle.rect.size * .5f;
+                float clearance = Mathf.Abs(outward.x) * halfLabel.x + Mathf.Abs(outward.y) * halfLabel.y + 5f;
+                local += outward * clearance;
+                visible = screen.z > 0 && projected && _safeAreaRoot.rect.Contains(local);
                 if (visible) _roadJoinAngle.anchoredPosition = local - _safeAreaRoot.rect.center;
             }
             _roadJoinAngle.gameObject.SetActive(visible);
