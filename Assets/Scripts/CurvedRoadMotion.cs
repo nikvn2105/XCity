@@ -50,7 +50,8 @@ namespace XCity
         internal static bool TryCreate(CitySimulation city, Vector2Int cell, int incoming, int outgoing,
             float side, float enterSide, float exitSide, float cellSize, IReadOnlyList<int> route,
             int routeIndex, ref RoutedStreetLane cached, out CurvedRoadMotion motion,
-            RoadPoint? gridEnter = null, RoadPoint? gridExit = null)
+            RoadPoint? gridEnter = null, RoadPoint? gridExit = null,
+            RoadPoint? backEdge = null, RoadPoint? aheadEdge = null)
         {
             TryCreateOrdinary(city, cell, incoming, outgoing, side, enterSide, exitSide, cellSize, route,
                 routeIndex, ref cached, out motion, out _);
@@ -71,7 +72,7 @@ namespace XCity
                 else if (gridEnter.HasValue && gridExit.HasValue) end = end.WithEnds(gridEnter.Value, gridExit.Value);
                 // A tile on a grid junction has no ordinary lane; meet the neighbour's lane instead.
                 else end = city.RoadCurves.MatchNeighbourEnds(end, cell.x, cell.y, incoming, outgoing, side,
-                    enterSide, exitSide, route, routeIndex);
+                    enterSide, exitSide, route, routeIndex, backEdge, aheadEdge);
                 motion = ForEndPass(end, cellSize);
                 return true;
             }

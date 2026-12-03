@@ -1560,13 +1560,16 @@ namespace XCity
             return (int)_city.Roads.GetConnections(cell.x, cell.y) == (3 << (bus.InDir & 2));
         }
 
-        private float GridLaneOffset(Vehicle vehicle, Vector2Int neighbor, int direction, bool entering)
+        private float GridLaneOffset(Vehicle vehicle, Vector2Int neighbor, int direction, bool entering) =>
+            GridLaneOffset(vehicle, vehicle.Cell, neighbor, direction, entering);
+
+        private float GridLaneOffset(Vehicle vehicle, Vector2Int at, Vector2Int neighbor, int direction, bool entering)
         {
-            if (IsPedestrian(vehicle.Cell) || IsPedestrian(neighbor))
+            if (IsPedestrian(at) || IsPedestrian(neighbor))
             {
-                bool here = IsPedestrian(vehicle.Cell);
-                Vector2Int pedestrian = here ? vehicle.Cell : neighbor;
-                Vector2Int other = here ? neighbor : vehicle.Cell;
+                bool here = IsPedestrian(at);
+                Vector2Int pedestrian = here ? at : neighbor;
+                Vector2Int other = here ? neighbor : at;
                 RoadConnections seam = _city.Roads.GetAvenueMedian(pedestrian.x, pedestrian.y);
                 if (seam != RoadConnections.None)
                 {
@@ -1577,11 +1580,11 @@ namespace XCity
                 }
                 return _city.SegmentAt(pedestrian.x, pedestrian.y) != 0 ? 0.125f : 0.17f;
             }
-            if (_city.CanBoardInBusBay(vehicle.Cell.x, vehicle.Cell.y, direction) ||
+            if (_city.CanBoardInBusBay(at.x, at.y, direction) ||
                 _city.CanBoardInBusBay(neighbor.x, neighbor.y, direction))
                 return VehicleLaneRules.BusBayPassingOffset;
-            if (!IsAvenue(vehicle.Cell) || !IsAvenue(neighbor)) return 0.17f;
-            RoadConnections median = _city.Roads.GetAvenueMedian(vehicle.Cell.x, vehicle.Cell.y);
+            if (!IsAvenue(at) || !IsAvenue(neighbor)) return 0.17f;
+            RoadConnections median = _city.Roads.GetAvenueMedian(at.x, at.y);
             RoadConnections nextMedian = _city.Roads.GetAvenueMedian(neighbor.x, neighbor.y);
             if (median == RoadConnections.None || median != nextMedian)
                 return AvenueLane(vehicle);
@@ -1611,10 +1614,32 @@ namespace XCity
                 gridEnter = new RoadPoint(p0.x / _cellSize, p0.z / _cellSize);
                 gridExit = new RoadPoint(p2.x / _cellSize, p2.z / _cellSize);
             }
+            RoadPoint? backEdge = null, aheadEdge = null;
+            if (_city.SegmentAt(cell.x, cell.y) != 0)
+            {
+                // An authored road end next to an old grid road meets that road's own lane edge.
+                backEdge = LegacyLaneEdge(vehicle, cell - Dir2D[vehicle.InDir], vehicle.InDir, atExit: true);
+                aheadEdge = LegacyLaneEdge(vehicle, cell + Dir2D[vehicle.OutDir], vehicle.OutDir, atExit: false);
+            }
             return CurvedRoadMotion.TryCreate(_city, cell, vehicle.InDir, vehicle.OutDir,
                     IsAvenue(cell) ? AvenueLane(vehicle) : IsPedestrian(cell) ? 0.125f : 0.17f, LaneOffset(vehicle, cell - Dir2D[vehicle.InDir]),
                     LaneOffset(vehicle, cell + Dir2D[vehicle.OutDir]), _cellSize,
-                    vehicle.Route, vehicle.RouteStep, ref vehicle.JunctionLane, out motion, gridEnter, gridExit);
+                    vehicle.Route, vehicle.RouteStep, ref vehicle.JunctionLane, out motion, gridEnter, gridExit,
+                    backEdge, aheadEdge);
+        }
+
+        // Where an old grid road's plain lane meets the shared edge with the vehicle's cell, in cell units.
+        // Null when the neighbour is not a plain grid road (authored, off the map, or itself a road end).
+        private RoadPoint? LegacyLaneEdge(Vehicle vehicle, Vector2Int neighbour, int direction, bool atExit)
+        {
+            if ((uint)neighbour.x >= CitySimulation.GridSize || (uint)neighbour.y >= CitySimulation.GridSize ||
+                _city.SegmentAt(neighbour.x, neighbour.y) != 0 || _city.RoadCurves.TryEndTile(neighbour.x, neighbour.y, out _) ||
+                _city.Roads.GetConnections(neighbour.x, neighbour.y) == RoadConnections.None) return null;
+            float half = _cellSize * 0.5f;
+            float offset = GridLaneOffset(vehicle, neighbour, vehicle.Cell, direction, entering: !atExit) * _cellSize;
+            var center = new Vector3((neighbour.x + 0.5f) * _cellSize, 0.05f, (neighbour.y + 0.5f) * _cellSize);
+            var point = center + Dir3D[direction] * (atExit ? half : -half) + Right3D[direction] * offset;
+            return new RoadPoint(point.x / _cellSize, point.z / _cellSize);
         }
 
         // Where four lanes close to two, the two avenue lanes funnel into one; one car gives way.
