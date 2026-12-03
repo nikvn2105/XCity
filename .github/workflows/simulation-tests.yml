@@ -26,7 +26,22 @@ jobs:
           dotnet-version: 8.0.x
 
       - name: Test
-        run: dotnet test Tests/XCity.Simulation.Tests/XCity.Simulation.Tests.csproj --nologo
+        run: |
+          dotnet test Tests/XCity.Simulation.Tests/XCity.Simulation.Tests.csproj --nologo --logger trx --results-directory TestResults || {
+            python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          ns = {'t': 'http://microsoft.com/schemas/VisualStudio/TeamTest/2010'}
+          for f in glob.glob('TestResults/*.trx'):
+              for r in ET.parse(f).getroot().iterfind('.//t:UnitTestResult', ns):
+                  if r.get('outcome') != 'Failed':
+                      continue
+                  m = r.find('.//t:Message', ns)
+                  s = r.find('.//t:StackTrace', ns)
+                  msg = ((m.text if m is not None else '') + ' @ ' + ((s.text or '').strip().splitlines() or [''])[0]).replace('%', '%25').replace('\r', '').replace('\n', '%0A')
+                  print('::error title=' + r.get('testName').replace(',', ';').replace(':', ';')[:200] + '::' + msg[:900])
+          PY
+            exit 1
+          }
 
       - name: Compile runtime scripts against Unity reference assemblies
         run: dotnet build Tests/XCity.CompileCheck/XCity.CompileCheck.csproj --nologo
