@@ -65,6 +65,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y xvfb libgl1-mesa-dri libglu1-mesa ffmpeg
 
+      - name: Package interactive validation player
+        run: tar -C build/StandaloneLinux64 -czf XCity-road-join-preview-linux.tar.gz .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XCity-road-join-preview-linux
+          path: XCity-road-join-preview-linux.tar.gz
+          retention-days: 7
+
       - name: Capture matched road joins
         shell: bash
         run: |

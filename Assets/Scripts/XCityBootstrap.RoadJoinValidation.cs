@@ -112,17 +112,19 @@ namespace XCity
                     && !_straightPairedRoad ? RoadCurve(_roadAnchor.Value, _curvePreviewEnd.Value) : (RoadSegment?)null;
                 var priorIds = new HashSet<int>(_city.RoadSegments.Keys);
                 bool ready = _pendingBuild != PendingBuild.None && _confirmBuild.interactable;
-                string snap = kind == RoadSnap.Centerline ? (candidate.Endpoint ? "endpoint" : "body") : kind.ToString();
+                string snap = kind != RoadSnap.Centerline ? kind.ToString() :
+                    _activeRoadType != RoadType.Street ? "centerline (unknown end/body)" :
+                    candidate.Endpoint ? "endpoint" : "body";
                 string result = $"A={a} B={b} contact={contact} angle={angle} reverse={reverse} prepared={prepared} snap={snap} segment={candidate.Segment} ready={ready} quote={_strokeCost} issue={_curveIssue}";
                 status.text = $"{snap} · #{candidate.Segment} · ${_strokeCost} · {_curveIssue}";
                 yield return new WaitForEndOfFrame();
                 WriteUiKitPreviewFrame("preview.png");
                 if (!batch)
                 {
-                    while (!run && !confirm) yield return null;
+                    while (!run && !confirm && (!ready || _pendingBuild != PendingBuild.None)) yield return null;
                     if (run) continue;
                 }
-                if (ready) _confirmBuild.onClick.Invoke();
+                if (ready && _pendingBuild != PendingBuild.None && _confirmBuild.interactable) _confirmBuild.onClick.Invoke();
                 _cityRenderer.RebuildDirtyChunks(int.MaxValue);
                 yield return new WaitForEndOfFrame();
                 WriteUiKitPreviewFrame("built.png");
