@@ -66,11 +66,14 @@ namespace XCity.Tests
                 CubicBezier3D.Line(groundStart, groundEnd), RoadKind.Street);
             city.Zones.SyncWithRoadNetwork();
             Assert.True(city.Zones.FillEdgeSide(ground, 1, ZoneCategory.Residential, ZoneDensity.Medium) > 0);
+            Assert.True(city.Buildings.TryPlaceOnParcel(ground, 1, 5, 2, 2, BuildingModel.Apartment, out var lot));
             Assert.True(city.Buildings.TryPlaceManual(BuildingModel.SmallPark, new Vec2(170, 300), .31f, 1, out var park));
             city.Terrain.SetHeight(125, 4.125f);
             var decoded = RoundTrip(CitySnapshotV2.Capture(city));
             Assert.Contains(decoded.RoadNodes, n => n.Id.Value == a && n.HasTrafficLight && n.IsMapGate);
             Assert.Contains(decoded.HeightDeltas, h => h.Index == 125);
+            Assert.Single(decoded.Parcels);
+            Assert.Contains(decoded.ZoneSlots, slot => slot.OccupyingBuilding.Value == lot.BuildingId);
             Assert.NotEmpty(decoded.ZoneSlots);
             Assert.All(decoded.ZoneSlots, slot => Assert.Equal(ZoneCategory.Residential, slot.Category));
             Assert.Contains(decoded.Buildings, building => building.Id.Value == park.BuildingId && building.YawRadians == .31f);
@@ -87,6 +90,7 @@ namespace XCity.Tests
             Assert.Equal(2, asset.FormatVersion);
             Assert.True(asset.Statistics.Population >= 10000);
             Assert.Equal(Encode(generated), Encode(asset));
+            Assert.Single(asset.TransitRoutes);
             RoundTrip(asset);
             Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(asset, out var city));
             Assert.Equal(0, city.Economy.Utilities.UnpoweredZones);

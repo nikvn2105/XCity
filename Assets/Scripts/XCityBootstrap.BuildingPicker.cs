@@ -255,7 +255,7 @@ namespace XCity
 
         private void ConfigureZoneBuildOverlay()
         {
-            if (!UsingDeepZoning || !ToolControlsVisible)
+            if (_worldV2 != null || !UsingDeepZoning || !ToolControlsVisible)
             {
                 _overlays.HideZoneBuild();
                 return;

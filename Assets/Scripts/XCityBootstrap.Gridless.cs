@@ -14,6 +14,9 @@ namespace XCity
         private CityWorldV2 _worldV2;
         private readonly RoadSnapEngine _snapV2 = new RoadSnapEngine();
         private readonly List<Vec2> _districtPointsV2 = new List<Vec2>();
+        private readonly List<Vec2> _terrainPointsV2 = new List<Vec2>();
+        private LineRenderer _guideV2;
+        private V2.EntityId _inspectBuildingV2, _inspectRoadV2, _inspectZoneV2;
         private Vec3? _startV2, _endV2;
         private RoadSnapResult _startSnapV2;
         private Vec2? _anchorTangentV2;
@@ -41,8 +44,10 @@ namespace XCity
             if (saveFirst && !WriteV2(store, city, name)) return false;
             CancelGesture();
             _worldV2?.Dispose();
+            _inspectBuildingV2 = _inspectRoadV2 = _inspectZoneV2 = default;
             _worldV2 = new CityWorldV2(city, transform, _vertexColorMat, _waterMat);
             _legacyWorldRoot.gameObject.SetActive(false);
+            Shader.SetGlobalFloat("_XCityInfoView", 0);
             _storeV2 = store;
             _activeSaveSlot = slot;
             _activeCityName = name;
@@ -77,6 +82,7 @@ namespace XCity
             HandleInput();
             UpdateCameraInertia();
             RefreshTopBarV2();
+            if (_undoButton != null) _undoButton.interactable = _worldV2.CanUndoTerrain;
             UpdateToasts();
             UpdateFpsCounter();
             if (Time.unscaledTime >= _nextAutosave) SaveCity();
@@ -112,6 +118,7 @@ namespace XCity
 
         private bool GroundV2(Vector2 position, out Vec3 point) => _worldV2.PickGround(_cam.ScreenPointToRay(position), out point);
         private bool RoadToolV2 => _activeTool is BuildTool.Road or BuildTool.Bridge or BuildTool.Overpass or BuildTool.AvenueOverpass;
+        private float EffectiveLiftV2 => _liftV2 == 0 && _activeTool != BuildTool.Road ? 6 : _liftV2;
         private bool PanToolV2 => _buildViewOnly || _activeTool == BuildTool.Pan;
 
         private void BeginWorldGestureV2(Vector2 position)
@@ -144,6 +151,7 @@ namespace XCity
                 _snapV2.Reset();
             }
             else if (_activeTool == BuildTool.District) _districtPointsV2.Add(CityWorldV2.Flat(point));
+            else if (IsTerraformAction(_activeTool)) _terrainPointsV2.Add(CityWorldV2.Flat(point));
         }
 
         private Vec3 ResolveSnapV2(RoadSnapResult snap)
@@ -172,7 +180,13 @@ namespace XCity
                 PaintZoneV2(CityWorldV2.Flat(p));
             else if (_activeTool == BuildTool.District &&
                 (_districtPointsV2.Count == 0 || (_districtPointsV2[_districtPointsV2.Count - 1] - CityWorldV2.Flat(p)).Length >= 4))
+            {
                 _districtPointsV2.Add(CityWorldV2.Flat(p));
+                UpdateDistrictGuideV2();
+            }
+            else if (IsTerraformAction(_activeTool) &&
+                (_terrainPointsV2.Count == 0 || (_terrainPointsV2[_terrainPointsV2.Count - 1] - CityWorldV2.Flat(p)).Length > 4))
+                _terrainPointsV2.Add(CityWorldV2.Flat(p));
             _lastPointerPos = position;
         }
 
@@ -201,7 +215,10 @@ namespace XCity
                     ShowToast("Cần một ranh giới kín có ít nhất ba điểm.", UiTheme.Warning, UiIcon.Info);
             }
             else if (IsTerraformAction(_activeTool))
-                _worldV2.Terraform(point, TerrainBrushRadius * 4, _activeTool, _startV2?.Y ?? p.Y);
+            {
+                _terrainPointsV2.Add(point);
+                _worldV2.Terraform(_terrainPointsV2, TerrainBrushRadius * 4, _activeTool, _startV2?.Y ?? p.Y);
+            }
             else if (_activeTool == BuildTool.Bulldoze)
             {
                 if (_worldV2.FindBuilding(point, out var building)) city.Buildings.RemoveBuilding(building.Id);
@@ -225,12 +242,77 @@ namespace XCity
 
         private void InspectV2(Vec2 point)
         {
-            if (_worldV2.FindBuilding(point, out var b))
-                ShowToast($"{BuildingCatalog.Get(b.Model).Name} · #{b.Id} · {b.ResidentCount:N0} dân", UiTheme.Active, UiIcon.Info);
-            else if (_worldV2.FindRoad(point, out var edge))
-                ShowToast($"{edge.Kind} · #{edge.Id} · {edge.Length:N1} m", UiTheme.Active, UiIcon.Info);
-            else if (_worldV2.FindZone(point, out var zone))
-                ShowToast($"{zone.Category} · #{zone.Id}", UiTheme.Active, UiIcon.Info);
+            _inspectBuildingV2 = _worldV2.FindBuilding(point, out var b) ? b.Id : default;
+            _inspectRoadV2 = !_inspectBuildingV2.IsValid && _worldV2.FindRoad(point, out var road) ? road.Id : default;
+            _inspectZoneV2 = !_inspectBuildingV2.IsValid && !_inspectRoadV2.IsValid &&
+                _worldV2.FindZone(point, out var zone) ? zone.Id : default;
+            RefreshInspectorV2();
+        }
+
+        private void RefreshInspectorV2()
+        {
+            var city = _worldV2.City;
+            string title = null, subtitle = "", body = "";
+            if (city.Buildings.TryGet(_inspectBuildingV2, out var building))
+            {
+                title = BuildingCatalog.Get(building.Model).Name;
+                subtitle = $"#{building.Id}";
+                body = $"{building.ResidentCount:N0} dân\nĐiện {(building.Powered ? "✓" : "×")}   Nước {(building.Watered ? "✓" : "×")}";
+                if (city.Districts.TryGetSnapshot(building.DistrictId, out var district))
+                    body += "\n" + district.Name;
+            }
+            else if (city.Roads.TryGetEdge(_inspectRoadV2, out var edge))
+            {
+                title = edge.Kind.ToString();
+                subtitle = $"#{edge.Id} · {edge.Length:N1} m";
+                body = edge.Elevation.ToString();
+            }
+            else if (city.Zones.TryGetSlot(_inspectZoneV2, out var slot))
+            {
+                title = slot.Category.ToString();
+                subtitle = $"#{slot.Id}";
+                body = slot.Density.ToString();
+            }
+
+            bool open = title != null && ViewingMap;
+            if (open)
+            {
+                _infoTitle.text = title;
+                _infoSubtitle.text = subtitle;
+                _infoBody.text = body;
+                _infoBody.gameObject.SetActive(true);
+                _infoModularContent.gameObject.SetActive(false);
+                _infoActions.SetActive(false);
+                _infoLevelPipRow.SetActive(false);
+            }
+            if (_infoOpen == open) return;
+            _infoOpen = open;
+            if (_infoSlide != null) StopCoroutine(_infoSlide);
+            if (open) _infoPanel.gameObject.SetActive(true);
+            _infoSlide = StartCoroutine(SlideInfoView(open));
+        }
+
+        private LineRenderer GuideV2()
+        {
+            if (_guideV2 != null) return _guideV2;
+            var root = new GameObject("V2 placement guide");
+            root.transform.SetParent(transform, false);
+            _guideV2 = root.AddComponent<LineRenderer>();
+            _guideV2.sharedMaterial = _roadMat;
+            _guideV2.widthMultiplier = .28f;
+            return _guideV2;
+        }
+
+        private void UpdateDistrictGuideV2()
+        {
+            var line = GuideV2();
+            line.loop = _districtPointsV2.Count > 2;
+            line.positionCount = _districtPointsV2.Count;
+            for (int i = 0; i < _districtPointsV2.Count; i++)
+            {
+                var p = _districtPointsV2[i];
+                line.SetPosition(i, new Vector3(p.X, _worldV2.City.Terrain.SampleHeight(p.X, p.Z) + .25f, p.Z));
+            }
         }
 
         private void PaintZoneV2(Vec2 p)
@@ -270,7 +352,7 @@ namespace XCity
                 RoadType.Avenue => RoadKind.Avenue, RoadType.OneWay => RoadKind.OneWay, RoadType.Boulevard => RoadKind.Boulevard,
                 RoadType.Pedestrian => RoadKind.Pedestrian, RoadType.Highway => RoadKind.Highway, _ => RoadKind.Street
             };
-            float lift = _liftV2 == 0 && _activeTool != BuildTool.Road ? 6 : _liftV2;
+            float lift = EffectiveLiftV2;
             var request = new RoadBuildRequest
             {
                 Curve = new CubicBezier3D(start, start + displacement / 3 + right, target - displacement / 3 + right, target),
@@ -284,6 +366,17 @@ namespace XCity
             };
             RoadBuilderV2.QuoteRoad(city.Roads, city.Terrain, request, out _roadPlanV2);
             _lastSnapKindV2 = end.Kind;
+            if (end.HasGuideline && end.Direction.LengthSq > 0)
+            {
+                var line = GuideV2();
+                var dir = end.Direction.Normalized;
+                var origin = end.GuidelineOrigin;
+                line.loop = false;
+                line.positionCount = 2;
+                line.SetPosition(0, new Vector3(origin.X - dir.X * 28, target.Y + lift + .2f, origin.Z - dir.Z * 28));
+                line.SetPosition(1, new Vector3(origin.X + dir.X * 28, target.Y + lift + .2f, origin.Z + dir.Z * 28));
+            }
+            else if (_guideV2 != null) _guideV2.positionCount = 0;
             DrawRoadGhostV2(kind, lift);
         }
 
@@ -334,7 +427,7 @@ namespace XCity
             _reviewV2.transform.SetAsLastSibling();
             _confirmV2.interactable = _roadPlanV2?.IsValid == true;
             _quoteV2.text = _roadPlanV2 == null ? "Kéo để chọn chiều dài." :
-                _roadPlanV2.IsValid ? $"${_roadPlanV2.EstimatedCost:N0} · {_liftV2:+0;-0;0} m · {_lastSnapKindV2}" : _roadPlanV2.Failure.ToString();
+                _roadPlanV2.IsValid ? $"${_roadPlanV2.EstimatedCost:N0} · {EffectiveLiftV2:+0;-0;0} m · {_lastSnapKindV2}" : _roadPlanV2.Failure.ToString();
         }
 
         private void ConfirmRoadV2()
@@ -366,6 +459,8 @@ namespace XCity
             _anchorTangentV2 = null;
             _roadPlanV2 = null;
             _districtPointsV2.Clear();
+            _terrainPointsV2.Clear();
+            if (_guideV2 != null) _guideV2.positionCount = 0;
             _snapV2.Reset();
             if (_reviewV2 != null) _reviewV2.SetActive(false);
             ClearRoadGhostV2();

@@ -25,6 +25,7 @@ namespace XCity.V2
                 return roads.AddEdge(a, b, CubicBezier3D.Line(start.Position, end.Position), kind);
             }
 
+            EntityId routeRoad = default;
             var spine = roads.AddNode(At(110, 124));
             for (int row = 0; row < 8; row++)
             {
@@ -33,7 +34,8 @@ namespace XCity.V2
                 Connect(spine, left, RoadKind.Avenue);
                 spine = left;
                 var right = roads.AddNode(At(1100, z + 12));
-                Connect(left, right, row % 3 == 0 ? RoadKind.Avenue : RoadKind.Street);
+                var edge = Connect(left, right, row % 3 == 0 ? RoadKind.Avenue : RoadKind.Street);
+                if (row == 2) routeRoad = edge;
                 for (int col = 0; col < 37; col++)
                 {
                     float x = 155 + col * 24;
@@ -98,6 +100,12 @@ namespace XCity.V2
                 var end = roads.AddNode(At(425 + MathF.Cos(angle) * 95, 1235 + MathF.Sin(angle) * 95));
                 Connect(hub, end, i == 0 ? RoadKind.Avenue : RoadKind.Street);
             }
+            var skew = roads.AddNode(At(245, 1310), hasTrafficLight: true);
+            for (int i = 0; i < 4; i++)
+            {
+                float angle = .12f + i * MathF.PI / 2 + (i == 2 ? .13f : 0);
+                Connect(skew, roads.AddNode(At(245 + MathF.Cos(angle) * 58, 1310 + MathF.Sin(angle) * 58)));
+            }
             RoadCurve(At(670, 1190), At(740, 1140), At(800, 1290), At(930, 1230), RoadKind.Avenue, RoadElevationMode.Ground);
             RoadCurve(At(1140, 1160, 8), At(1210, 1120, 8), At(1320, 1224, 8), At(1410, 1165, 8),
                 RoadKind.Street, RoadElevationMode.Bridge);
@@ -121,8 +129,18 @@ namespace XCity.V2
             economy.Tick();
             if (economy.Population < 10000 || economy.Utilities.UnpoweredZones != 0)
                 throw new InvalidOperationException($"Demo population {economy.Population}, unpowered {economy.Utilities.UnpoweredZones}.");
-            return new RestoredCityV2(economy, MapSpec.Classic, rail, Array.Empty<SavedBusStop>(), Array.Empty<SavedTransitRoute>(),
-                new SavedGameClock { Speed = 1 });
+            var stopA = new SavedId(new EntityId(0, 1));
+            var stopB = new SavedId(new EntityId(1, 1));
+            var stops = new[]
+            {
+                new SavedBusStop { Id = stopA, EdgeId = new SavedId(routeRoad), Distance = 180, Side = 1 },
+                new SavedBusStop { Id = stopB, EdgeId = new SavedId(routeRoad), Distance = 780, Side = 1 }
+            };
+            var routes = new[]
+            {
+                new SavedTransitRoute { Id = new SavedId(new EntityId(0, 1)), Name = "Ven sông", Stops = new[] { stopA, stopB } }
+            };
+            return new RestoredCityV2(economy, MapSpec.Classic, rail, stops, routes, new SavedGameClock { Speed = 1 });
 
             bool Place(BuildingModel model, Vec2 point)
             {

@@ -26,6 +26,7 @@ namespace XCity.V2
         private float _remainder;
         private float _audioTimer;
         internal RestoredCityV2 City { get; }
+        internal bool CanUndoTerrain => _terrainUndo.Count != 0;
         internal float TickRemainder => _remainder;
 
         internal CityWorldV2(RestoredCityV2 city, Transform parent, Material surface, Material water)
@@ -212,18 +213,32 @@ namespace XCity.V2
             return false;
         }
 
-        internal void Terraform(Vec2 center, float radius, BuildTool tool, float target)
+        internal void Terraform(Vec2 center, float radius, BuildTool tool, float target) =>
+            Terraform(new[] { center }, radius, tool, target);
+
+        internal void Terraform(IReadOnlyList<Vec2> centers, float radius, BuildTool tool, float target)
         {
             var terrain = City.Terrain;
             var edits = new List<HeightEdit>();
             float spacing = terrain.VertexSpacing;
             int max = terrain.VertexResolution - 1;
-            for (int x = Mathf.Max(0, Mathf.CeilToInt((center.X - radius) / spacing)); x <= Mathf.Min(max, (center.X + radius) / spacing); x++)
-            for (int z = Mathf.Max(0, Mathf.CeilToInt((center.Z - radius) / spacing)); z <= Mathf.Min(max, (center.Z + radius) / spacing); z++)
+            var weights = new Dictionary<int, float>();
+            foreach (var center in centers)
             {
-                var p = new Vec2(x * spacing, z * spacing);
-                float strength = 1 - (p - center).Length / radius;
-                if (strength <= 0) continue;
+                for (int x = Mathf.Max(0, Mathf.CeilToInt((center.X - radius) / spacing)); x <= Mathf.Min(max, (center.X + radius) / spacing); x++)
+                for (int z = Mathf.Max(0, Mathf.CeilToInt((center.Z - radius) / spacing)); z <= Mathf.Min(max, (center.Z + radius) / spacing); z++)
+                {
+                    int index = x * terrain.VertexResolution + z;
+                    float strength = 1 - (new Vec2(x * spacing, z * spacing) - center).Length / radius;
+                    if (strength > 0 && (!weights.TryGetValue(index, out float previous) || strength > previous))
+                        weights[index] = strength;
+                }
+            }
+
+            foreach (var pair in weights)
+            {
+                var p = new Vec2(pair.Key / terrain.VertexResolution * spacing, pair.Key % terrain.VertexResolution * spacing);
+                float strength = pair.Value;
                 float old = terrain.SampleHeight(p.X, p.Z);
                 float height = tool switch
                 {
@@ -234,7 +249,7 @@ namespace XCity.V2
                         terrain.SampleHeight(p.X, p.Z + spacing)), strength),
                     _ => Mathf.Lerp(old, target, strength)
                 };
-                if (height != old) edits.Add(new HeightEdit(x * terrain.VertexResolution + z, old, height));
+                if (height != old) edits.Add(new HeightEdit(pair.Key, old, height));
             }
             if (edits.Count == 0) return;
             var patch = new TerrainPatchDiff(edits);

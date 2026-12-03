@@ -81,7 +81,7 @@ namespace XCity.V2
     {
         public SavedId Id, StartNode, EndNode;
         public SavedSpline Curve;
-        public float Length, TrafficLoad;
+        public float Length;
         public RoadKind Kind;
         public RoadElevationMode Elevation;
         public byte LaneFlags;
@@ -93,7 +93,6 @@ namespace XCity.V2
             EndNode = new SavedId(v.EndNode);
             Curve = new SavedSpline(v.Curve);
             Length = v.Length;
-            TrafficLoad = v.TrafficLoad;
             Kind = v.Kind;
             Elevation = v.Elevation;
             LaneFlags = v.LaneFlags;
@@ -106,7 +105,6 @@ namespace XCity.V2
             EndNode = EndNode.Value,
             Curve = Curve.Value,
             Length = Length,
-            TrafficLoad = TrafficLoad,
             Kind = Kind,
             Elevation = Elevation,
             LaneFlags = LaneFlags,

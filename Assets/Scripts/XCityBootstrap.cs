@@ -346,11 +346,12 @@ namespace XCity
             return minY;
         }
 
-        private static float SampleCameraFloorY(float worldX, float worldZ)
+        private float SampleCameraFloorY(float worldX, float worldZ)
         {
             float maxBound = GridSize * CellSize;
             if (worldX < 0f || worldZ < 0f || worldX >= maxBound || worldZ >= maxBound)
                 return BridgeProfile.WaterSurface;
+            if (_worldV2 != null) return Mathf.Max(0, _worldV2.City.Terrain.SampleHeight(worldX, worldZ));
             return Mathf.Max(BridgeProfile.WaterSurface, WorldTerrain.SurfaceY(worldX, worldZ, CellSize));
         }
 
@@ -1816,6 +1817,12 @@ namespace XCity
 
         private void UndoBuild()
         {
+            if (_worldV2 != null)
+            {
+                CancelWorldGestureV2();
+                if (_worldV2.UndoTerrain()) _audio?.PlayUndo();
+                return;
+            }
             CancelGesture();
             ClearRoadAnchor();
             if (_city.TryUndoBuild())
@@ -2415,7 +2422,7 @@ namespace XCity
             if (ToolControlsVisible && UsingSidewalkTool) RefreshSidewalkPreview();
             RefreshCurvatureControls();
 
-            if (_undoButton != null) _undoButton.interactable = _city.CanUndoBuild;
+            if (_undoButton != null) _undoButton.interactable = _worldV2?.CanUndoTerrain ?? _city.CanUndoBuild;
             if (_loanButton != null) _loanButton.interactable = _city.CanTakeLoan;
             RefreshTopBar();
             RefreshBudgetPanel();
