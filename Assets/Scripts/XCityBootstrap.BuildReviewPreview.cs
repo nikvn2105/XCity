@@ -202,7 +202,7 @@ namespace XCity
             var center = new RoadPoint(site.x + 12.5f, site.y + 8.56f);
             var along = new RoadPoint(1f, .19f).Unit;
             var across = along.Right * -1f;
-            var offset = across * 1.65f;
+            var offset = across * (zoom == 1 ? 2.25f : 1.65f);
             var near = RoadSegment.FromBend(center - along * 8f, center + along * 8f, RoadType.Street, 0f);
             var far = RoadSegment.FromBend(center + offset - along * 8f, center + offset + along * 8f, RoadType.Street, 0f);
             CheckReview(_city.TryBuildSliderRoad(near), "first parallel street placement failed");
@@ -213,7 +213,7 @@ namespace XCity
             int farId = _city.SegmentAt((int)farPoint.X, (int)farPoint.Z);
             CheckReview(nearId != 0 && farId != 0 && nearId != farId, "road snap fixture needs two distinct segments");
             _camTarget = new Vector3((center.X + .25f) * CellSize, WorldTerrain.SurfaceY(site.x, site.y),
-                (center.Z + 1.8f) * CellSize);
+                (center.Z + .6f) * CellSize);
             _camDistance = 54f + 26f * zoom;
             _camPitch = 72f;
             UpdateCameraTransform();
@@ -253,16 +253,16 @@ namespace XCity
             }
             ContinueGesture(ScreenPoint(shifted + across * .05f));
             CheckTarget(nearId, "drag did not switch back to the first street");
-            var previewEnd = _streetEnd;
-            EndGesture(ScreenPoint(shifted + across * .05f));
-            CheckTarget(nearId, "release changed the selected street");
-            CheckReview(_pendingBuild == PendingBuild.Curve && _confirmBuild.interactable && _streetEnd.Equals(previewEnd),
-                "release changed or invalidated the shown join");
             if (zoom == 1)
             {
                 yield return new WaitForEndOfFrame();
                 WriteUiKitPreviewFrame("street-snap-near.png");
             }
+            var previewEnd = _streetEnd;
+            EndGesture(ScreenPoint(shifted + across * .05f));
+            CheckTarget(nearId, "release changed the selected street");
+            CheckReview(_pendingBuild == PendingBuild.Curve && _confirmBuild.interactable && _streetEnd.Equals(previewEnd),
+                "release changed or invalidated the shown join");
             int segments = _city.RoadSegments.Count;
             _confirmBuild.onClick.Invoke();
             CheckReview(_city.RoadSegments.Count == segments + 1 && !_roadSnapHighlight.gameObject.activeSelf,
