@@ -7,6 +7,7 @@ using Xunit.Abstractions;
 
 namespace XCity.Tests
 {
+    [Collection("V2 allocation measurements")]
     public class V2EntitySpatialTests
     {
         private readonly ITestOutputHelper _output;

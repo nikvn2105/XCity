@@ -15,7 +15,7 @@ namespace XCity.V2
         }
 
         public static void ApplyRoadGrading(ContinuousHeightmap terrain, ReadOnlySpan<Vec3> centerline,
-            float halfWidth, float embankmentWidth, List<HeightEdit> outEdits)
+            float halfWidth, float embankmentWidth, List<HeightEdit> outEdits, bool apply = true)
         {
             if (!(halfWidth >= 0)) throw new ArgumentOutOfRangeException(nameof(halfWidth));
             if (!(embankmentWidth >= 0)) throw new ArgumentOutOfRangeException(nameof(embankmentWidth));
@@ -42,7 +42,7 @@ namespace XCity.V2
                         closest = d;
                         target = a.Y + (b.Y - a.Y) * t;
                     }
-                    Grade(terrain, x, z, target, MathF.Sqrt(closest) - halfWidth, embankmentWidth, outEdits);
+                    Grade(terrain, x, z, target, MathF.Sqrt(closest) - halfWidth, embankmentWidth, outEdits, apply);
                 }
         }
 
@@ -62,7 +62,7 @@ namespace XCity.V2
                 }
         }
 
-        private static void Grade(ContinuousHeightmap map, int x, int z, float target, float outside, float margin, List<HeightEdit> edits)
+        private static void Grade(ContinuousHeightmap map, int x, int z, float target, float outside, float margin, List<HeightEdit> edits, bool apply = true)
         {
             int i = x * map.VertexResolution + z;
             float old = map.Height(i);
@@ -75,7 +75,7 @@ namespace XCity.V2
             }
             if (old == target) return;
             edits.Add(new HeightEdit(i, old, target));
-            map.SetHeight(i, target);
+            if (apply) map.SetHeight(i, target);
         }
 
         public static float ComputeEarthworkVolumeM3(ContinuousHeightmap terrain, ReadOnlySpan<HeightEdit> edits)

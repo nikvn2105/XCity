@@ -11,9 +11,9 @@
 - [x] **Pha 0 — Nền tảng không lưới**
   - [x] Bước 1: Lõi định danh `EntityId` / `EntityPool<T>` & `SpatialHash2D` (`v2/p0-step1-entity-spatial`)
   - [x] Bước 2: Địa hình liên tục `ContinuousHeightmap` & `CutAndFill` (`v2/p0-step2-continuous-terrain`)
-- [ ] **Pha 1 — Đồ thị Đường 3D**
+- [x] **Pha 1 — Đồ thị Đường 3D**
   - [x] Bước 3: `RoadNetworkV2`, `RoadNode`, `RoadEdge` (Cubic Bezier 3D) & `RoadProfile` (`v2/p1-step3-road-network`)
-  - [ ] Bước 4: `SplitEdge` tự cắt giao điểm & `SnapEngine` (`v2/p1-step4-split-and-snap`)
+  - [x] Bước 4: `SplitEdge` tự cắt giao điểm & `SnapEngine` (`v2/p1-step4-split-and-snap`)
 - [ ] **Pha 2 — Nút giao & Render Đường liên tục**
   - [ ] Bước 5: `JunctionSolver` (Trim / Fillet / Ear-clipping Polygon / Crosswalks) (`v2/p2-step5-junction-solver`)
   - [ ] Bước 6: `RoadRibbonRenderer` liên tục (Cầu / Hầm / Đại lộ 1 dải / LOD Bayer dither) (`v2/p2-step6-road-ribbon-renderer`)
@@ -149,30 +149,30 @@
 - **Mục tiêu:** Cho phép người chơi kéo đường góc bất kỳ, cắt ngang thân đường khác, nối chữ T/chữ Y, nâng hạ độ cao tạo cầu/hầm tự động với cảm giác hút (snap) chính xác trên màn hình cảm ứng.
 
 #### Thiết kế kỹ thuật & File cần tạo
-- [ ] Tạo `Assets/Scripts/Simulation/V2/RoadIntersectionMath.cs` (+ `.meta`):
-  - [ ] Tìm tất cả giao điểm giữa 2 `CubicBezier3D` trên mặt phẳng XZ (đệ quy subdivision AABB + hội tụ Newton-Raphson, độ chính xác `< 1e-4m`).
-  - [ ] Kiểm tra tĩnh không 3D theo trục Y: nếu 2 đường cắt nhau trên XZ nhưng chênh độ cao `|y1 - y2| >= RoadClearance + DeckThickness` (`>= 2.5m`) → **đi vượt/chui gầm** (không cắt node!); ngược lại nếu cùng cao độ → **tạo giao lộ (SplitEdge)** hoặc báo lỗi góc quá nhọn (`< 25°`).
-- [ ] Tạo `Assets/Scripts/Simulation/V2/RoadBuilderV2.cs` (+ `.meta`):
-  - [ ] `QuoteRoad(RoadBuildRequest req, out RoadBuildPlan plan)`:
+- [x] Tạo `Assets/Scripts/Simulation/V2/RoadIntersectionMath.cs` (+ `.meta`):
+  - [x] Tìm tất cả giao điểm giữa 2 `CubicBezier3D` trên mặt phẳng XZ (đệ quy subdivision AABB + hội tụ Newton-Raphson, độ chính xác `< 1e-4m`).
+  - [x] Kiểm tra tĩnh không 3D theo trục Y: nếu 2 đường cắt nhau trên XZ nhưng chênh độ cao `|y1 - y2| >= RoadClearance + DeckThickness` (`>= 2.5m`) → **đi vượt/chui gầm** (không cắt node!); ngược lại nếu cùng cao độ → **tạo giao lộ (SplitEdge)** hoặc báo lỗi góc quá nhọn (`< 25°`).
+- [x] Tạo `Assets/Scripts/Simulation/V2/RoadBuilderV2.cs` (+ `.meta`):
+  - [x] `QuoteRoad(RoadBuildRequest req, out RoadBuildPlan plan)`:
     - Kiểm tra bán kính cong tối thiểu (`MinTurnRadius`), độ dốc tối đa (`MaxGrade`), biên bản đồ, va chạm công trình (`SpatialHash2D`), khoảng hở gầm cầu/trụ cầu, ngân sách.
     - Xác định tự động `ElevationMode`: đi qua mặt nước → `Bridge`, người chơi nâng độ cao `> +1.5m` → `Elevated`, hạ `< -2.0m` → `Tunnel`, còn lại → `Ground` (có `CutAndFill`).
     - Tính sẵn danh sách cạnh cần `SplitEdge` nếu cắt ngang đường cùng cao độ.
-  - [ ] `CommitRoad(RoadBuildPlan plan)` thực thi nguyên tử và trả về `UndoRecord` (gồm cả `TerrainPatchDiff` nếu có san đất).
-  - [ ] Hỗ trợ công cụ **Nâng cấp/Đổi loại đường tại chỗ (`TryUpgradeEdge`)** cho bất kỳ đoạn đường cong hay thẳng nào (khắc phục hoàn toàn hạn chế `SegmentAt == 0` của v1).
-  - [ ] Hỗ trợ **Đặt Nút giao hình thoi thông minh (`TryPlaceDiamondInterchange`)** trực tiếp bằng cách ghép các `RoadNode` + `RoadEdge` chuẩn (tự động là cầu vượt khi cao tốc mặt đất, đường chui gầm + 4 nhánh dốc khi cao tốc trên cao).
-- [ ] Tạo `Assets/Scripts/Simulation/V2/RoadSnapEngine.cs` (+ `.meta`):
-  - [ ] Truy vấn `SpatialHash2D` quanh điểm chạm, hỗ trợ hysteresis (bắt/nhả mượt cho cảm ứng):
+  - [x] `CommitRoad(RoadBuildPlan plan)` thực thi nguyên tử và trả về `UndoRecord` (gồm cả `TerrainPatchDiff` nếu có san đất).
+  - [x] Hỗ trợ công cụ **Nâng cấp/Đổi loại đường tại chỗ (`TryUpgradeEdge`)** cho bất kỳ đoạn đường cong hay thẳng nào (khắc phục hoàn toàn hạn chế `SegmentAt == 0` của v1).
+  - [x] Hỗ trợ **Đặt Nút giao hình thoi thông minh (`TryPlaceDiamondInterchange`)** trực tiếp bằng cách ghép các `RoadNode` + `RoadEdge` chuẩn (tự động là cầu vượt khi cao tốc mặt đất, đường chui gầm + 4 nhánh dốc khi cao tốc trên cao).
+- [x] Tạo `Assets/Scripts/Simulation/V2/RoadSnapEngine.cs` (+ `.meta`):
+  - [x] Truy vấn `SpatialHash2D` quanh điểm chạm, hỗ trợ hysteresis (bắt/nhả mượt cho cảm ứng):
     1. Snap vào `RoadNode` có sẵn (đầu mút/ngã tư).
     2. Snap vào thân `RoadEdge` gần nhất (tự đánh dấu `SplitEdge`).
     3. Snap góc `90°` vuông góc với tiếp tuyến nhánh gốc, snap thẳng hàng `0°`/`180°`, snap song song cách đều 1 khoảng lô đất (để dễ vẽ khu phố thẳng đẹp như CS2).
     4. Snap hướng dẫn (guideline) gióng thẳng hàng với các `RoadNode` lân cận.
 
 #### Kiểm chứng & Tiêu chí hoàn thành
-- [ ] Tạo `Tests/XCity.Simulation.Tests/V2RoadBuilderTests.cs`:
-  - [ ] Test vẽ 2 đường thẳng/cong cắt chéo nhau ở cùng cao độ → tự tạo đúng 1 `RoadNode` bậc 4 và 4 `RoadEdge` con; Undo khôi phục đúng 2 cạnh ban đầu.
-  - [ ] Test vẽ đường trên cao cắt ngang đường mặt đất (chênh ≥ 3.4m) → **không** cắt node, giữ nguyên 2 cạnh độc lập đi qua nhau.
-  - [ ] Test từ chối góc giao `< 25°`, từ chối dốc vượt `MaxGrade`, từ chối bán kính nhỏ hơn `MinTurnRadius`.
-- [ ] Chạy pass `verify-unity-meta.py`, `dotnet test`, `XCity.CompileCheck`.
+- [x] Tạo `Tests/XCity.Simulation.Tests/V2RoadBuilderTests.cs`:
+  - [x] Test vẽ 2 đường thẳng/cong cắt chéo nhau ở cùng cao độ → tự tạo đúng 1 `RoadNode` bậc 4 và 4 `RoadEdge` con; Undo khôi phục đúng 2 cạnh ban đầu.
+  - [x] Test vẽ đường trên cao cắt ngang đường mặt đất (chênh ≥ 3.4m) → **không** cắt node, giữ nguyên 2 cạnh độc lập đi qua nhau.
+  - [x] Test từ chối góc giao `< 25°`, từ chối dốc vượt `MaxGrade`, từ chối bán kính nhỏ hơn `MinTurnRadius`.
+- [x] Chạy pass `verify-unity-meta.py`, `dotnet test`, `XCity.CompileCheck`.
 
 ---
 

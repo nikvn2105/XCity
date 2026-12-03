@@ -43,12 +43,26 @@ namespace XCity.V2
             public RoadNode OldNode, NewNode;
             public RoadEdge OldEdge, NewEdge;
         }
-        private sealed class RoadNetworkDiff : List<Change> { }
+        private sealed class RoadNetworkDiff : List<Change>
+        {
+            internal TerrainPatchDiff Grading;
+            internal ContinuousHeightmap Terrain;
+        }
+        public float WorldSize { get; }
+        internal object ActiveCommand => _recording;
+        internal bool UndoCommand(object token) => _undo.Count > 0 && _undo.Peek() == token && Undo();
+        internal bool RedoCommand(object token) => _redo.Count > 0 && _redo.Peek() == token && Redo();
+        internal void AttachGrading(ContinuousHeightmap terrain, TerrainPatchDiff patch)
+        {
+            _recording.Grading = patch;
+            _recording.Terrain = terrain;
+        }
         private readonly Stack<RoadNetworkDiff> _undo = new Stack<RoadNetworkDiff>(), _redo = new Stack<RoadNetworkDiff>();
         private RoadNetworkDiff _recording;
 
         public RoadNetworkV2(float worldSize = 2048, float bucketSize = 16)
         {
+            WorldSize = worldSize;
             _nodeIndex = new SpatialHash2D(worldSize, bucketSize);
             _edgeChunkIndex = new SpatialHash2D(worldSize, bucketSize);
         }
@@ -110,6 +124,8 @@ namespace XCity.V2
         {
             for (int i = 0; i < diff.Count; i++)
                 Apply(diff[forward ? i : diff.Count - 1 - i], forward);
+            if (forward) diff.Grading?.Apply(diff.Terrain);
+            else diff.Grading?.Revert(diff.Terrain);
         }
         private void Record(Change change)
         {
