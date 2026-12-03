@@ -458,6 +458,30 @@ namespace XCity
             }
         }
 
+        // Both builders carry building surface data. Rotate the source around its local origin first.
+        internal void AppendTranslated(MeshBuilder source, Vector3 translation)
+        {
+            int offset = _vertices.Count;
+            foreach (var vertex in source._vertices) _vertices.Add(vertex + translation);
+            _normals.AddRange(source._normals);
+            _colors.AddRange(source._colors);
+            _surfaceTypes.AddRange(source._surfaceTypes);
+            foreach (int index in source._triangles) _triangles.Add(offset + index);
+        }
+
+        internal void AppendTriangleTranslated(MeshBuilder source, int triangle, Vector3 translation)
+        {
+            for (int corner = 0; corner < 3; corner++)
+            {
+                int index = source._triangles[triangle * 3 + corner];
+                _triangles.Add(_vertices.Count);
+                _vertices.Add(source._vertices[index] + translation);
+                _normals.Add(source._normals[index]);
+                _colors.Add(source._colors[index]);
+                _surfaceTypes.Add(source._surfaceTypes[index]);
+            }
+        }
+
         internal void RotateHorizontal(int start, Vector3 center, RoadPoint forward)
         {
             for (int i = start; i < _vertices.Count; i++)

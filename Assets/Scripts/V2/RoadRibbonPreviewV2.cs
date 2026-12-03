@@ -57,6 +57,7 @@ namespace XCity.V2
             Shader.SetGlobalTexture("_XCityShoreTex", Texture2D.blackTexture);
             Shader.SetGlobalVector("_XCityTerrainParams", new Vector4(1 / map.WorldSize, 0, 0, 0));
             var net = new RoadNetworkV2(map.WorldSize);
+            EntityId schoolStreet = default;
             for (int degree = 3; degree <= 5; degree++)
             {
                 var p = new Vec3(140 + (degree - 3) * 220, 4, 175);
@@ -65,7 +66,8 @@ namespace XCity.V2
                 {
                     float a = (j * 360f / degree + 12 + (j == 1 ? 14 : 0)) * Mathf.Deg2Rad;
                     var end = p + new Vec3(Mathf.Sin(a) * 64, 0, Mathf.Cos(a) * 64);
-                    net.AddEdge(id, net.AddNode(end), CubicBezier3D.Line(p, end), j == 1 ? RoadKind.Avenue : RoadKind.Street);
+                    var arm = net.AddEdge(id, net.AddNode(end), CubicBezier3D.Line(p, end), j == 1 ? RoadKind.Avenue : RoadKind.Street);
+                    if (degree == 4 && j == 0) schoolStreet = arm;
                 }
             }
             var bend = new Vec3(785, 4, 175); var mid = net.AddNode(bend);
@@ -86,7 +88,8 @@ namespace XCity.V2
             net.AddEdge(net.AddNode(approach), entranceId, CubicBezier3D.Line(approach, portal), RoadKind.Street);
             net.AddEdge(entranceId, exitId, new CubicBezier3D(portal, portal + new Vec3(25, -9, 0), exit + new Vec3(-25, -9, 0), exit), RoadKind.Street, RoadElevationMode.Tunnel);
             net.AddEdge(exitId, net.AddNode(departure), CubicBezier3D.Line(exit, departure), RoadKind.Street);
-            Open(net, map);
+            var buildings = new BuildingManagerV2(net,map,100000);
+            Open(net, map, buildings);
             yield return Shot("01-three", 140, 175);
             yield return Shot("02-four", 360, 175);
             yield return Shot("03-five", 580, 175);
@@ -101,6 +104,22 @@ namespace XCity.V2
             yield return Shot("08-tunnel", 560, 765);
             _renderer.UndergroundOverlay = true;
             yield return Shot("09-tunnel-overlay", 560, 765);
+            _renderer.UndergroundOverlay = false;
+            net.TryGetEdge(schoolStreet, out var frontage);
+            frontage.Curve.SampleAtDistance(frontage.Length * .65f, out var station, out var heading);
+            var pointer = new Vec2(station.X,station.Z) + new Vec2(heading.X,heading.Z).Normalized.PerpRight * 12;
+            if (!buildings.TryPlaceManual(BuildingModel.PrimarySchool, pointer, 0, 2, out var school) ||
+                !buildings.TryGet(school.BuildingId, out var entity))
+                throw new InvalidOperationException("Could not place the gridless construction fixture.");
+            _camera.orthographicSize = 22;
+            yield return Shot("10-building-site",entity.Position.X,entity.Position.Z);
+            float finish = Time.unscaledTime + 3.6f;
+            while (Time.unscaledTime < finish)
+            {
+                _renderer.Refresh(_camera);
+                yield return null;
+            }
+            yield return Shot("11-building-complete",entity.Position.X,entity.Position.Z);
             Debug.Log("Ribbon fixture peak vertices/page " + _renderer.PeakPageVertices);
             Close();
             StressPages();
@@ -118,10 +137,10 @@ namespace XCity.V2
             }
         }
 
-        private void Open(RoadNetworkV2 n, ContinuousHeightmap map)
+        private void Open(RoadNetworkV2 n, ContinuousHeightmap map, BuildingManagerV2 buildings = null)
         {
             _world = new GameObject("Gridless map");
-            _renderer = new RoadRibbonRenderer(_world.transform, n, map, _surface, _glow, _water, _fresh);
+            _renderer = new RoadRibbonRenderer(_world.transform, n, map, _surface, _glow, _water, _fresh, buildings: buildings);
         }
         private void Close()
         {

@@ -47,7 +47,7 @@ namespace XCity.V2
         }
 
         public static void ApplyParcelGrading(ContinuousHeightmap terrain, in Obb2D parcel, float targetY,
-            float blendMargin, List<HeightEdit> outEdits)
+            float blendMargin, List<HeightEdit> outEdits, Vec2[] boundary = null)
         {
             if (!(blendMargin >= 0)) throw new ArgumentOutOfRangeException(nameof(blendMargin));
             outEdits.Clear();
@@ -55,7 +55,9 @@ namespace XCity.V2
             for (int x = x0; x <= x1; x++)
                 for (int z = z0; z <= z1; z++)
                 {
-                    var v = new Vec2(x * terrain.VertexSpacing, z * terrain.VertexSpacing) - parcel.Center;
+                    var point = new Vec2(x * terrain.VertexSpacing, z * terrain.VertexSpacing);
+                    if (boundary != null && !Geometry2D.PointInPolygon(point, boundary)) continue;
+                    var v = point - parcel.Center;
                     float dx = Math.Max(0, MathF.Abs(Vec2.Dot(v, parcel.Axis)) - parcel.HalfWidth);
                     float dz = Math.Max(0, MathF.Abs(Vec2.Dot(v, parcel.Axis.PerpLeft)) - parcel.HalfDepth);
                     Grade(terrain, x, z, targetY, MathF.Sqrt(dx * dx + dz * dz), blendMargin, outEdits);
