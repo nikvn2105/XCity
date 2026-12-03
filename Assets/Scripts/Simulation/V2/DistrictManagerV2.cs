@@ -75,8 +75,9 @@ namespace XCity.V2
 
         public bool TryFindDistrictAt(Vec2 point, out EntityId districtId)
         {
-            _index.QueryBounds(new Bounds2D(point.X, point.Z, point.X, point.Z), _candidates);
             districtId = EntityId.Invalid;
+            if (!IsFinite(point)) return false;
+            _index.QueryBounds(new Bounds2D(point.X, point.Z, point.X, point.Z), _candidates);
             foreach (var id in _candidates)
                 if ((!districtId.IsValid || id.CompareTo(districtId) > 0) &&
                     Geometry2D.PointInPolygon(point, _districts.GetRef(id).Vertices))
@@ -121,6 +122,9 @@ namespace XCity.V2
         }
 
         private static bool Same(Vec2 a, Vec2 b) => a.X == b.X && a.Z == b.Z;
+        private static bool IsFinite(Vec2 point) => float.IsFinite(point.X) && float.IsFinite(point.Z);
+        private static bool OnSegment(Vec2 point, Vec2 a, Vec2 b) =>
+            Geometry2D.SegmentsIntersect(a, b, point, point, out _, out _, out _);
 
         private static bool SetBoundary(ref DistrictPolygon polygon, ReadOnlySpan<Vec2> vertices)
         {
@@ -135,9 +139,9 @@ namespace XCity.V2
                 var a = vertices[i];
                 var b = vertices[(i + 1) % n];
                 var prev = vertices[(i + n - 1) % n];
-                if (float.IsInfinity(a.X) || float.IsInfinity(a.Z) || float.IsNaN(a.X) || float.IsNaN(a.Z) || Same(a, b)) return false;
+                if (!IsFinite(a) || Same(a, b)) return false;
                 // Adjacent edges may share their endpoint but may not double back along one another.
-                if (Geometry2D.SegmentsIntersect(prev, a, a, b, out _, out float t, out _) && t < 1) return false;
+                if (OnSegment(b, prev, a) || OnSegment(prev, a, b)) return false;
                 for (int j = i + 2; j < n; j++)
                 {
                     if (i == 0 && j == n - 1) continue;
@@ -152,7 +156,7 @@ namespace XCity.V2
                 momentZ += (az + bz) * cross;
             }
             float area = (float)(Math.Abs(twiceArea) * .5);
-            if (!(area > 1e-6f) || float.IsInfinity(area)) return false;
+            if (!(area > Geometry2D.Tolerance) || float.IsInfinity(area)) return false;
             var center = new Vec2((float)(origin.X + momentX / (3 * twiceArea)), (float)(origin.Z + momentZ / (3 * twiceArea)));
             if (!StrictlyInside(center, vertices) && !TryInteriorPoint(vertices, bounds, out center)) return false;
             polygon.Vertices = vertices.ToArray();
@@ -168,7 +172,7 @@ namespace XCity.V2
             var prev = vertices[vertices.Length - 1];
             foreach (var vertex in vertices)
             {
-                if (Geometry2D.SegmentsIntersect(prev, vertex, point, point, out _, out _, out _)) return false;
+                if (OnSegment(point, prev, vertex)) return false;
                 prev = vertex;
             }
             return true;

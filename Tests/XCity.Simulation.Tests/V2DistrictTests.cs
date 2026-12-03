@@ -96,6 +96,44 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void SnapshotRestoresAnExactIdIntoAFreshManagerAndRebuildsGeometry()
+        {
+            var saved = new DistrictPolygon
+            {
+                Id = new EntityId(72, 3),
+                Name = "Cảng",
+                ColorIndex = 8,
+                PolicyFlags = 3,
+                Vertices = Box(25, 35)
+            };
+            var manager = new DistrictManagerV2();
+            manager.RestoreAt(saved);
+
+            var ids = new List<EntityId>();
+            manager.CopyDistrictIds(ids);
+            Assert.Equal(saved.Id, Assert.Single(ids));
+            Assert.True(manager.TryGetSnapshot(saved.Id, out var restored));
+            Assert.Equal(100f, restored.Area);
+            Assert.Equal(25f, restored.Bounds.MinX);
+            Assert.Equal(new Vec2(30, 40), restored.LabelAnchor);
+            Assert.Equal(saved.PolicyFlags, restored.PolicyFlags);
+            Assert.True(manager.TryFindDistrictAt(restored.LabelAnchor, out var found));
+            Assert.Equal(saved.Id, found);
+            Assert.Equal(1, manager.Version);
+        }
+
+        [Theory]
+        [InlineData(float.NaN, 5)]
+        [InlineData(5, float.PositiveInfinity)]
+        public void NonFinitePointIsOutsideAnyDistrict(float x, float z)
+        {
+            var manager = new DistrictManagerV2();
+            manager.CreateDistrict("Live", 1, Box(0, 0));
+            Assert.False(manager.TryFindDistrictAt(new Vec2(x, z), out var found));
+            Assert.Equal(EntityId.Invalid, found);
+        }
+
+        [Fact]
         public void InvalidEditsAreAtomicAndDoNotInvalidateMembershipCache()
         {
             var manager = new DistrictManagerV2();
