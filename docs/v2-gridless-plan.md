@@ -21,7 +21,7 @@
   - [x] Bước 7: `ZoneStrips` dọc cạnh đường & giải chồng lấn OBB SAT (`v2/p3-step7-zone-strips`)
   - [ ] Bước 8: `BuildingEntity`, gắn lại `BuildingMeshFactory` & `ConstructionSystem` (`v2/p3-step8-building-entities`)
 - [ ] **Pha 4 — Làn xe liên tục & Agents**
-  - [ ] Bước 9: `LaneGraph`, `JunctionConnector` (Cubic Bezier nối làn) & `SidewalkGraph` (`v2/p4-step9-lane-graph`)
+  - [x] Bước 9: `LaneGraph`, `JunctionConnector` (Cubic Bezier nối làn) & `SidewalkGraph` (`v2/p4-step9-lane-graph`)
   - [ ] Bước 10: Hợp nhất `VehicleSystem` (`(LaneId, Distance)`) & `TrafficLightRenderer` đa hướng (`v2/p4-step10-vehicles-and-signals`)
   - [ ] Bước 11: `CitizenSystem` trên `SidewalkGraph` & nối lại Tàu / Cảng / Nông trại (`v2/p4-step11-citizens-and-logistics`)
 - [ ] **Pha 5 — Tiện ích, Kinh tế & Quận**
@@ -291,23 +291,23 @@
 
 ### Bước 9: `LaneGraph`, `JunctionConnector` & `SidewalkGraph`
 - **Nhánh gợi ý:** `v2/p4-step9-lane-graph`
-- **Phụ thuộc:** Bước 5, Bước 8.
+- **Phụ thuộc:** Bước 5. Đồ thị làn và vỉa hè có thể dựng trước Bước 8.
 - **Mục tiêu:** Xây đồ thị làn xe và làn đi bộ liên tục 100% (tổng quát hóa mô hình `HighwayLeg` sẵn có cho toàn bộ đường phố, đại lộ, cao tốc và nút giao).
 
 #### Thiết kế kỹ thuật & File cần tạo
-- [ ] Tạo `Assets/Scripts/Simulation/V2/LaneGraph.cs` (+ `.meta`):
-  - [ ] `LaneId` (gồm `EdgeLane` trên thân `RoadEdge` và `ConnectorLane` bên trong `RoadNode`).
-  - [ ] **Làn trên thân đường (`EdgeLane`):** Offset sang trái/phải từ `RoadEdge.Curve` theo `RoadProfile.LaneSpec`, chạy từ `trimStart` đến `edge.Length - trimEnd`.
-  - [ ] **Làn nối qua nút giao (`JunctionConnector`):** Với mỗi cặp `(IncomingLane, OutgoingLane)` hợp lệ (tôn trọng cấm rẽ/cấm quay đầu trong `RoadEditFlags`), sinh đường cong **Cubic Bezier 3D** nối khớp vị trí + tiếp tuyến ở hai đầu (`G1` continuous). Lưu danh sách các `ConnectorLane` cắt nhau (`ConflictMask`) để kiểm soát nhường đường/chống đụng trong ngã tư!
-  - [ ] **Đồ thị đi bộ (`SidewalkGraph`):** Mỗi `RoadEdge` có vỉa hè sinh 2 cạnh đi bộ (trái/phải); mỗi nút giao nối liền 2 vỉa hè kề qua cung `FilletArc` và sinh cạnh sang đường (`CrosswalkEdge`) đi qua vạch ngựa vằn.
-  - [ ] **Tìm đường A\* trên `LaneGraph` / `RoadNode`:** Tốc độ nhanh hơn BFS lưới 512×512 gấp nhiều lần do số `RoadNode` ít hơn số ô đường gấp 10–20 lần; hỗ trợ chi phí theo chiều dài thực, tốc độ làn, độ tắc nghẽn và phân biệt đường 1 chiều/cấm rẽ.
-- [ ] Đăng ký vào `Tests/XCity.Simulation.Tests/XCity.Simulation.Tests.csproj`.
+- [x] Tạo `Assets/Scripts/Simulation/V2/LaneGraph.cs` (+ `.meta`):
+  - [x] `LaneId` (gồm `EdgeLane` trên thân `RoadEdge` và `ConnectorLane` bên trong `RoadNode`).
+  - [x] **Làn trên thân đường (`EdgeLane`):** Offset sang trái/phải từ `RoadEdge.Curve` theo `RoadProfile.LaneSpec`, chạy từ `trimStart` đến `edge.Length - trimEnd`.
+  - [x] **Làn nối qua nút giao (`JunctionConnector`):** Với mỗi cặp `(IncomingLane, OutgoingLane)` hợp lệ (tôn trọng cấm rẽ/cấm quay đầu trong `RoadEditFlags`), sinh đường cong **Cubic Bezier 3D** nối khớp vị trí + tiếp tuyến ở hai đầu (`G1` continuous). Lưu danh sách các `ConnectorLane` cắt nhau (`ConflictMask`) để kiểm soát nhường đường/chống đụng trong ngã tư!
+  - [x] **Đồ thị đi bộ (`SidewalkGraph`):** Mỗi `RoadEdge` có vỉa hè sinh 2 cạnh đi bộ (trái/phải); mỗi nút giao nối liền 2 vỉa hè kề qua cung `FilletArc` và sinh cạnh sang đường (`CrosswalkEdge`) đi qua vạch ngựa vằn.
+  - [x] **Tìm đường A\* trên `LaneGraph` / `RoadNode`:** Tốc độ nhanh hơn BFS lưới 512×512 gấp nhiều lần do số `RoadNode` ít hơn số ô đường gấp 10–20 lần; hỗ trợ chi phí theo chiều dài thực, tốc độ làn, độ tắc nghẽn và phân biệt đường 1 chiều/cấm rẽ.
+- [x] Đăng ký vào `Tests/XCity.Simulation.Tests/XCity.Simulation.Tests.csproj`.
 
 #### Kiểm chứng & Tiêu chí hoàn thành
-- [ ] Tạo `Tests/XCity.Simulation.Tests/V2LaneGraphTests.cs`:
-  - [ ] Test mọi cặp làn nối trong ngã 3/4/5 có sai số vị trí `< 1e-3m`, sai số độ cao `< 1e-3m`, `Dot(tangentIn, tangentOut) > 0.995`.
-  - [ ] Test tìm đường A\* tôn trọng 1 chiều, dải phân cách đại lộ, cấm rẽ trái và tuyến cao tốc ↔ nhánh dẫn ↔ đường phố liền mạch (không còn tách đôi `HighwayDrive` vs `StreetActive`).
-- [ ] Chạy pass `verify-unity-meta.py`, `dotnet test`, `XCity.CompileCheck`.
+- [x] Tạo `Tests/XCity.Simulation.Tests/V2LaneGraphTests.cs`:
+  - [x] Test mọi cặp làn nối trong ngã 3/4/5 có sai số vị trí `< 1e-3m`, sai số độ cao `< 1e-3m`, `Dot(tangentIn, tangentOut) > 0.995`.
+  - [x] Test tìm đường A\* tôn trọng 1 chiều, dải phân cách đại lộ, cấm rẽ trái và tuyến cao tốc ↔ nhánh dẫn ↔ đường phố liền mạch (không còn tách đôi `HighwayDrive` vs `StreetActive`).
+- [x] Chạy pass `verify-unity-meta.py`, `dotnet test`, `XCity.CompileCheck`.
 
 ---
 

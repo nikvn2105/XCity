@@ -32,6 +32,8 @@ namespace XCity.V2
         private readonly List<EntityId> _hits = new List<EntityId>();
         private int[] _stamps = Array.Empty<int>();
         private int _stamp;
+        public void CopyNodeIds(List<EntityId> results) => _nodes.CopyAliveIds(results);
+        public void CopyEdgeIds(List<EntityId> results) => _edges.CopyAliveIds(results);
         public int NodeCount => _nodes.Count;
         public int EdgeCount => _edges.Count;
         public int Version { get; private set; }
