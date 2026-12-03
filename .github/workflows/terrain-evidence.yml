@@ -47,6 +47,10 @@ jobs:
           for file in XCityBootstrap.MainMenu.cs XCityBootstrap.Preview.cs XCityBootstrap.TerrainEvidence.cs XCityBootstrap.TerrainEvidence.cs.meta XCityBootstrap.LightingEvidence.cs XCityBootstrap.LightingEvidence.cs.meta; do
             cp "Assets/Scripts/$file" "terrain-before/Assets/Scripts/$file"
           done
+          # The baseline predates the road join validation capture that Preview.cs now dispatches to.
+          printf '%s\n' '#if XCITY_CAPTURE_PREVIEW' 'namespace XCity' '{' '    public partial class XCityBootstrap' '    {' \
+            '        private System.Collections.IEnumerator RoadJoinValidation() { yield break; }' '    }' '}' '#endif' \
+            > terrain-before/Assets/Scripts/XCityBootstrap.LegacyCaptureStubs.cs
           printf '%s\n' '-define:XCITY_CAPTURE_PREVIEW' > Assets/csc.rsp
           printf '%s\n' '-define:XCITY_CAPTURE_PREVIEW,XCITY_LEGACY_COAST_EVIDENCE' > terrain-before/Assets/csc.rsp
 
