@@ -7,6 +7,9 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../Assets/Scripts/Simulation/V2/SpatialHash2D.cs" Link="Simulation/V2/SpatialHash2D.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/V2/Geometry2D.cs" Link="Simulation/V2/Geometry2D.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/V2/EntityId.cs" Link="Simulation/V2/EntityId.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/CitySimulation.FreightMissions.cs" Link="Simulation/CitySimulation.FreightMissions.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/FreightMissionQueue.cs" Link="Simulation/FreightMissionQueue.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/EmergencyDispatch.cs" Link="Display/EmergencyDispatch.cs" />
