@@ -70,13 +70,27 @@ jobs:
         run: |
           exe="$(find build/StandaloneLinux64 -maxdepth 2 -type f -name XCity | head -n1)"
           chmod +x "$exe" || sudo chmod +x "$exe"
-          for spec in 'end 30 Street Street' 'body 30 Street Street' 'end 0 Street Avenue' 'end 0 Avenue Street' 'body -90 Street OneWay' 'cross 90 Street Street' 'end 180 Street Street' 'short 160 Street Street' 'blocked 30 Street Street' 'chunk 30 Street Street'; do
-            read -r contact angle a b <<< "$spec"
+          for spec in 'end 30 Street Street' 'body 30 Street Street' 'end 0 Street Avenue' 'end 0 Avenue Street' 'end -47 Street Street 1 1' 'body 90 Boulevard Street' 'body 90 Pedestrian Street' 'parallel 0 Street Street 0 1' 'body -90 Street OneWay' 'cross 90 Street Street' 'end 180 Street Street' 'short 160 Street Street' 'blocked 30 Street Street' 'chunk 30 Street Street'; do
+            read -r contact angle a b bendA bendB <<< "$spec"
             folder="$PWD/preview/joins/$contact-$angle-$a-$b"
             mkdir -p "$folder"
-            LIBGL_ALWAYS_SOFTWARE=1 timeout 100 xvfb-run -a -s '-screen 0 1560x720x24' "$exe" -force-glcore -force-gfx-direct -screen-fullscreen 0 -screen-width 1560 -screen-height 720 -logFile "$folder/player.log" -xcityPreview "$folder" -xcityRoadJoinValidation -joinBatch -joinContact "$contact" -joinAngle "$angle" -joinA "$a" -joinB "$b" || { tail -60 "$folder/player.log"; exit 1; }
+            LIBGL_ALWAYS_SOFTWARE=1 timeout 100 xvfb-run -a -s '-screen 0 1560x720x24' "$exe" -force-glcore -force-gfx-direct -screen-fullscreen 0 -screen-width 1560 -screen-height 720 -logFile "$folder/player.log" -xcityPreview "$folder" -xcityRoadJoinValidation -joinBatch -joinContact "$contact" -joinAngle "$angle" -joinA "$a" -joinB "$b" -joinBendA "${bendA:-0}" -joinBendB "${bendB:-0}" || { tail -60 "$folder/player.log"; exit 1; }
             test -s "$folder/result.txt"
           done
+
+          python3 - <<'PYIMAGE'
+          from PIL import Image, ImageDraw
+          from pathlib import Path
+          root = Path("preview/joins")
+          sheet = Image.new("RGB", (1560, 784), "#202830")
+          draw = ImageDraw.Draw(sheet)
+          for col, contact in enumerate(("end", "body")):
+              for row, stage in enumerate(("preview", "built")):
+                  shot = Image.open(root / f"{contact}-30-Street-Street/{stage}.png")
+                  sheet.paste(shot.resize((780, 360)), (col*780, row*392+32))
+                  draw.text((col*780+12, row*392+9), f"30 deg | {contact} | {stage}", fill="white")
+          sheet.save(root / "compare-30.png")
+          PYIMAGE
 
       - name: Capture road frontage previews
         shell: bash

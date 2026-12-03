@@ -2,6 +2,7 @@
 using System;
 using System.Collections;
 using System.Globalization;
+using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
 using UnityEngine.UI;
@@ -36,7 +37,10 @@ namespace XCity
             var site = PrepareReviewSite(30, 20);
             var panel = BuildRect(_safeAreaRoot, "RoadJoinLab", new Vector2(.05f,.75f), new Vector2(.95f,.81f), Vector2.zero, Vector2.zero);
             panel.gameObject.AddComponent<HorizontalLayoutGroup>().childControlWidth = true;
-            bool run = true;
+            bool run = true, confirm = false;
+            var status = BuildLabel(_safeAreaRoot, "", UiTheme.SmallSize, new Vector2(.06f,.68f), new Vector2(.94f,.74f),
+                Vector2.zero, Vector2.zero);
+            status.raycastTarget = false;
             if (!batch)
             {
                 Choice(() => a.ToString(), () => a = (RoadType)(((int)a + 1) % 6));
@@ -44,14 +48,17 @@ namespace XCity
                 Choice(() => contact, () => contact = contacts[(Array.IndexOf(contacts, contact) + 1) % contacts.Length]);
                 Choice(() => $"{angle}° −", () => angle = Mathf.Max(-180, angle - 5));
                 Choice(() => $"{angle}° +", () => angle = Mathf.Min(180, angle + 5));
+                Choice(() => $"Cua A {bendA}", () => bendA = bendA == 0 ? 1 : 0);
+                Choice(() => $"Cua B {bendB}", () => bendB = bendB == 0 ? 1 : 0);
                 Choice(() => reverse ? "B trước" : "A trước", () => reverse = !reverse);
-                CreateUiPrimaryButton(panel, "Chạy", () => run = true);
+                CreateUiPrimaryButton(panel, "Xem", () => run = true);
+                CreateUiPrimaryButton(panel, "Xây", () => confirm = true);
             }
             int undo = 0;
             while (true)
             {
                 while (!run) yield return null;
-                run = false;
+                run = confirm = false;
                 ClearRoadAnchor();
                 while (undo > 0) { CheckReview(_city.TryUndoBuild(), "fixture undo"); undo--; }
                 var join = new RoadPoint(site.x + 14.5f, site.y + 10.5f);
@@ -61,10 +68,17 @@ namespace XCity
                 var right = contact == "body" || contact == "cross" ? join + new RoadPoint(8,0) : join;
                 var outer = join + direction * 8;
                 var target = contact == "cross" ? join - direction * 7 : join;
-                if (contact == "parallel") outer += new RoadPoint(0, 2);
+                if (contact == "parallel") outer = join + new RoadPoint(4, 2);
                 var seed = RoadSegment.FromBend(reverse ? outer : left, reverse ? target : right, reverse ? b : a, reverse ? bendB : bendA);
                 bool prepared = _city.TryBuildSliderRoad(seed);
                 if (prepared) undo++;
+                if (prepared && contact == "parallel")
+                {
+                    var near = reverse ? left : outer;
+                    var far = near + new RoadPoint(reverse ? -4 : 4, 0);
+                    prepared = _city.TryBuildSliderRoad(RoadSegment.FromBend(far, near, reverse ? a : b, 0));
+                    if (prepared) undo++;
+                }
                 if (contact == "blocked" && _city.TrySetCell((int)outer.X, (int)outer.Z, CellType.Residential)) undo++;
                 _camTarget = new Vector3(join.X * CellSize, WorldTerrain.SurfaceY((int)join.X,(int)join.Z), join.Z * CellSize);
                 _camYaw = 0; _camPitch = 70; _camDistance = 125;
@@ -87,23 +101,41 @@ namespace XCity
                 EndGesture(to);
                 if (_roadBendSlider != null && _roadBendSlider.gameObject.activeInHierarchy)
                     _roadBendSlider.value = reverse ? bendA : bendB;
+                RoadSegment? quoted = _pendingBuild == PendingBuild.Curve && _roadAnchor.HasValue && _curvePreviewEnd.HasValue
+                    && !_straightPairedRoad ? RoadCurve(_roadAnchor.Value, _curvePreviewEnd.Value) : (RoadSegment?)null;
+                var priorIds = new HashSet<int>(_city.RoadSegments.Keys);
                 bool ready = _pendingBuild != PendingBuild.None && _confirmBuild.interactable;
                 string snap = kind == RoadSnap.Centerline ? (candidate.Endpoint ? "endpoint" : "body") : kind.ToString();
-                string result = $"A={a} B={b} contact={contact} angle={angle} reverse={reverse} prepared={prepared} snap={snap} segment={candidate.Segment} ready={ready}";
+                string result = $"A={a} B={b} contact={contact} angle={angle} reverse={reverse} prepared={prepared} snap={snap} segment={candidate.Segment} ready={ready} quote={_strokeCost} issue={_curveIssue}";
+                status.text = $"{snap} · #{candidate.Segment} · ${_strokeCost} · {_curveIssue}";
                 yield return new WaitForEndOfFrame();
                 WriteUiKitPreviewFrame("preview.png");
+                if (!batch)
+                {
+                    while (!run && !confirm) yield return null;
+                    if (run) continue;
+                }
                 if (ready) _confirmBuild.onClick.Invoke();
                 _cityRenderer.RebuildDirtyChunks(int.MaxValue);
                 yield return new WaitForEndOfFrame();
                 WriteUiKitPreviewFrame("built.png");
                 bool changed = before != JsonUtility.ToJson(_city.CreateSnapshot());
                 if (changed && ready) undo++;
-                result += $" changed={changed} debit={money-_city.Money}";
+                var route = new List<int>();
+                bool forward = Route(left, outer), backward = Route(outer, left);
+                string match = "n/a";
+                if (ready && quoted.HasValue && _activeRoadType != RoadType.Highway)
+                {
+                    match = "no new segment";
+                    foreach (var pair in _city.RoadSegments)
+                        if (!priorIds.Contains(pair.Key)) match = pair.Value.Equals(quoted.Value) ? "exact" : "different";
+                }
+                result += $" authoredMatch={match} changed={changed} debit={money-_city.Money} forward={forward} backward={backward}";
+                bool Route(RoadPoint u, RoadPoint v) => _city.Roads.TryFindPath((int)u.X,(int)u.Z,(int)v.X,(int)v.Z,route);
                 File.WriteAllText(Path.Combine(_previewOutput,"result.txt"), result);
                 Debug.Log("XCITY_JOIN " + result);
                 if (batch) { Application.Quit(prepared && (ready || !changed) ? 0 : 1); yield break; }
-                panel.name = result;
-                if (_roadMeasurements != null) _roadMeasurements.text = result;
+                status.text = $"{snap} · thay đổi={changed} · chiều đi={forward} · chiều về={backward}";
             }
 
             Vector2 Pixel(RoadPoint point)
