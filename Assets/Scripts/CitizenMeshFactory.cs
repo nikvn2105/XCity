@@ -74,6 +74,12 @@ namespace XCity
             return residents[rng.Next(residents.Length)];
         }
 
+        internal static CitizenTemplate GetArchetype(int index)
+        {
+            EnsureBuilt();
+            return _all[index];
+        }
+
         private static void EnsureBuilt()
         {
             if (_all != null) return;

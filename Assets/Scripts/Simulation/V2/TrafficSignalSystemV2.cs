@@ -22,7 +22,7 @@ namespace XCity.V2
         }
         private readonly Dictionary<EntityId, Junction> _junctions = new Dictionary<EntityId, Junction>();
         private readonly Junction[] _owners;
-        private readonly int[] _phase, _crossingUsers;
+        private readonly int[] _phase, _crossingUsers, _pedestrianUsers;
         internal void ChangeCrossingUsers(int turn, int delta) => _crossingUsers[turn] += delta;
         private readonly List<int>[] _outgoing;
         private readonly Dictionary<(EntityId, EntityId), List<int>> _crossings = new Dictionary<(EntityId, EntityId), List<int>>();
@@ -38,6 +38,7 @@ namespace XCity.V2
             _owners = new Junction[graph.Connectors.Count];
             _phase = new int[_owners.Length];
             _crossingUsers = new int[_owners.Length];
+            _pedestrianUsers = new int[_owners.Length];
             _outgoing = new List<int>[graph.EdgeLanes.Count];
             var used = new bool[_phase.Length + 1];
             var byNode = new Dictionary<EntityId, List<int>>();
@@ -46,13 +47,13 @@ namespace XCity.V2
                 var connector = graph.Connectors[i];
                 (_outgoing[connector.Incoming.Index] ??= new List<int>()).Add(i);
                 network.TryGetNode(connector.NodeId, out var node);
+                if (!byNode.TryGetValue(node.Id, out var junctionTurns)) byNode.Add(node.Id, junctionTurns = new List<int>());
+                junctionTurns.Add(i);
                 if (!node.HasTrafficLight) continue;
                 if (!_junctions.TryGetValue(node.Id, out var junction))
                 {
                     _junctions.Add(node.Id, junction = new Junction());
-                    byNode.Add(node.Id, new List<int>());
                 }
-                byNode[node.Id].Add(i);
                 Array.Clear(used, 0, junction.Count);
                 foreach (int other in connector.Conflicts)
                     if (other < i) used[_phase[other]] = true;
@@ -64,22 +65,22 @@ namespace XCity.V2
             }
             var hits = new List<CurveIntersection>();
             foreach (var pair in byNode)
-            foreach (var walk in JunctionSolver.Solve(network, pair.Key).Crosswalks)
-            {
-                var blocking = new List<int>();
-                var line = CubicBezier3D.Line(walk.Left, walk.Right);
-                foreach (int i in pair.Value)
+                foreach (var walk in JunctionSolver.Solve(network, pair.Key).Crosswalks)
                 {
-                    var c = graph.Connectors[i];
-                    if (graph.EdgeLanes[c.Incoming.Index].EdgeId != walk.EdgeId && graph.EdgeLanes[c.Outgoing.Index].EdgeId != walk.EdgeId)
+                    var blocking = new List<int>();
+                    var line = CubicBezier3D.Line(walk.Left, walk.Right);
+                    foreach (int i in pair.Value)
                     {
-                        RoadIntersectionMath.FindIntersectionsXZ(c.Curve, line, hits);
-                        if (hits.Count == 0) continue;
+                        var c = graph.Connectors[i];
+                        if (graph.EdgeLanes[c.Incoming.Index].EdgeId != walk.EdgeId && graph.EdgeLanes[c.Outgoing.Index].EdgeId != walk.EdgeId)
+                        {
+                            RoadIntersectionMath.FindIntersectionsXZ(c.Curve, line, hits);
+                            if (hits.Count == 0) continue;
+                        }
+                        blocking.Add(i);
                     }
-                    blocking.Add(i);
+                    _crossings.Add((pair.Key, walk.EdgeId), blocking);
                 }
-                _crossings.Add((pair.Key, walk.EdgeId), blocking);
-            }
         }
         public int GetPhaseCount(EntityId nodeId) => _junctions.TryGetValue(nodeId, out var j) ? j.Count : 0;
         public void Step(float dt)
@@ -116,10 +117,27 @@ namespace XCity.V2
                 }
             return aspect;
         }
+        internal bool PedestriansOccupy(int connector) => _pedestrianUsers[connector] > 0;
+
+        internal void ChangePedestrians(EntityId node, EntityId road, int delta)
+        {
+            if (_crossings.TryGetValue((node, road), out var connectors))
+                foreach (int connector in connectors) _pedestrianUsers[connector] += delta;
+        }
+
+        internal bool CanStartCrossing(EntityId node, EntityId road)
+        {
+            if (_junctions.ContainsKey(node)) return IsPedestrianCrosswalkGreen(node, road);
+            if (_crossings.TryGetValue((node, road), out var turns))
+                foreach (int turn in turns)
+                    if (_crossingUsers[turn] > 0) return false;
+            return true;
+        }
+
         public bool IsPedestrianCrosswalkGreen(EntityId nodeId, EntityId roadEdgeId)
         {
             if (!IsCurrent || !_crossings.TryGetValue((nodeId, roadEdgeId), out var turns) ||
-                _junctions[nodeId].Aspect == SignalAspect.Red) return false;
+                !_junctions.TryGetValue(nodeId, out var signal) || signal.Aspect == SignalAspect.Red) return false;
             foreach (int i in turns)
                 if (_crossingUsers[i] > 0 || GetConnectorAspect(Graph.Connectors[i].Id) != SignalAspect.Red) return false;
             return true;

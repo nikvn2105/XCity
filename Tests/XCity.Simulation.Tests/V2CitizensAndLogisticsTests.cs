@@ -1,0 +1,230 @@
+using System;
+using XCity.V2;
+using Xunit;
+
+namespace XCity.Tests
+{
+    [Collection("V2 allocation measurements")]
+    public sealed class V2CitizensAndLogisticsTests
+    {
+        private static Vec3 P(float x, float z) => new Vec3(x, 0, z);
+        private static Vec2 Xz(Vec3 p) => new Vec2(p.X, p.Z);
+        private static EntityId Road(RoadNetworkV2 roads, EntityId at, Vec3 from, Vec3 to) =>
+            roads.AddEdge(at, roads.AddNode(to), CubicBezier3D.Line(from, to), RoadKind.Street);
+
+        private sealed class City
+        {
+            internal readonly ContinuousHeightmap Map = new ContinuousHeightmap(129, 4);
+            internal readonly RoadNetworkV2 Roads = new RoadNetworkV2(512);
+            internal readonly LaneGraph Graph = new LaneGraph();
+            internal readonly BuildingManagerV2 Buildings;
+            internal readonly VehicleSimulationV2 Vehicles;
+            internal readonly EntityId Street;
+            internal City()
+            {
+                Street = Road(Roads, Roads.AddNode(P(20, 90)), P(20, 90), P(460, 90));
+                Buildings = new BuildingManagerV2(Roads, Map, 2000000);
+                Graph.Build(Roads, Map);
+                Vehicles = new VehicleSimulationV2(Roads, Graph, new TrafficSignalSystemV2(Roads, Graph));
+            }
+
+            internal BuildingEntity Place(BuildingModel model, float x)
+            {
+                Assert.True(Buildings.TryPlaceManual(model, new Vec2(x, 105), 0, 1, out var command), model.ToString());
+                Assert.True(Buildings.TryGet(command.BuildingId, out var building));
+                return building;
+            }
+            internal void TickVehicles() => Vehicles.Step(.1f);
+        }
+
+        [Fact]
+        public void CrosswalkWaitsForGreenAndWalksWithoutAllocating()
+        {
+            var roads = new RoadNetworkV2(512);
+            var center = P(130, 130);
+            var node = roads.AddNode(center, hasTrafficLight: true);
+            Road(roads, node, center, P(40, 130)); Road(roads, node, center, P(220, 130));
+            Road(roads, node, center, P(130, 40)); Road(roads, node, center, P(130, 220));
+            var graph = new LaneGraph();
+            graph.Build(roads);
+            var signals = new TrafficSignalSystemV2(roads, graph, 2);
+            var citizens = new CitizenSimulationV2(graph, signals);
+            SidewalkEdge crossing = null;
+            foreach (var edge in graph.Sidewalks.Edges)
+                if (edge.IsCrosswalk && !signals.IsPedestrianCrosswalkGreen(node, edge.RoadEdgeId)) { crossing = edge; break; }
+            Assert.NotNull(crossing);
+            var walker = citizens.Spawn(crossing.From, crossing.To, 17);
+            Assert.True(walker.IsValid);
+            citizens.Step(1);
+            citizens.SampleCitizenPose(walker, out var waiting, out _, out float phase);
+            Assert.Equal(0, phase);
+            Assert.Equal(0, Vec3.DistanceSq(waiting, graph.Sidewalks.Nodes[crossing.From].Position));
+            for (int i = 0; i < 1000 && !signals.IsPedestrianCrosswalkGreen(node, crossing.RoadEdgeId); i++) signals.Step(.05f);
+            Assert.True(signals.IsPedestrianCrosswalkGreen(node, crossing.RoadEdgeId));
+            citizens.Step(.5f);
+            citizens.SampleCitizenPose(walker, out var moving, out _, out _);
+            Assert.InRange((moving - waiting).Length, .699f, .701f);
+            for (int i = 0; i < 200; i++) citizens.Step(.001f);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1000; i++) citizens.Step(.001f);
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+            citizens.Step(20);
+            citizens.SampleCitizenPose(walker, out var arrived, out _, out _);
+            Assert.Equal(0, Vec3.DistanceSq(arrived, graph.Sidewalks.Nodes[crossing.To].Position));
+        }
+
+        [Fact]
+        public void ConcaveParkVisitReturnsToGateSidewalk()
+        {
+            var city = new City();
+            var signals = new TrafficSignalSystemV2(city.Roads, city.Graph);
+            var citizens = new CitizenSimulationV2(city.Graph, signals);
+            var polygon = new[] { new Vec2(20, 95), new Vec2(44, 95), new Vec2(44, 105),
+                new Vec2(30, 105), new Vec2(30, 118), new Vec2(20, 118) };
+            Assert.True(city.Buildings.TryPlaceCustomPark(polygon, out var placement));
+            Assert.True(city.Buildings.TryGet(placement.BuildingId, out var park));
+            int entrance = -1;
+            for (int i = 0; i < city.Graph.Sidewalks.Nodes.Count; i++)
+                if (city.Graph.Sidewalks.Nodes[i].Position.X < 21 && city.Graph.Sidewalks.Nodes[i].Position.Z > 90) entrance = i;
+            Assert.True(entrance >= 0);
+            var gate = P(21, 95);
+            Assert.False(citizens.VisitPark(entrance, park, gate, new[] { P(38, 111) }, 0).IsValid);
+            var id = citizens.VisitPark(entrance, park, gate, new[] { P(24, 101), P(24, 114) }, 0);
+            Assert.True(id.IsValid);
+            citizens.Step(8);
+            citizens.SampleCitizenPose(id, out var inside, out _, out _);
+            Assert.True(Geometry2D.PointInPolygon(Xz(inside), polygon));
+            citizens.Step(100);
+            citizens.SampleCitizenPose(id, out var returned, out _, out _);
+            Assert.Equal(0, Vec3.DistanceSq(returned, city.Graph.Sidewalks.Nodes[entrance].Position));
+        }
+
+        [Fact]
+        public void RailConsistCrossesReversedCurveWithStableBogieAndCouplerSpacing()
+        {
+            var rail = new RailNetworkV2();
+            var a = P(25, 50); var b = P(110, 75); var c = P(205, 75);
+            var start = rail.AddNode(a); var mid = rail.AddNode(b); var end = rail.AddNode(c);
+            rail.AddEdge(mid, start, new CubicBezier3D(b, P(80, 75), P(60, 50), a));
+            rail.AddEdge(mid, end, CubicBezier3D.Line(b, c));
+            var id = rail.DispatchTrain(start, end, 4, 16, true);
+            Assert.True(id.IsValid);
+            for (int i = 0; i < 100; i++) rail.StepTrains(.001f);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 500; i++) rail.StepTrains(.001f);
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+            for (int i = 0; i < 110; i++)
+            {
+                rail.StepTrains(.1f);
+                Vec3 last = default;
+                for (int j = 0; j < 4; j++)
+                {
+                    Assert.True(rail.SampleCar(id, j, out var front, out var rear, out var coupler, out var trailing));
+                    Assert.InRange(Math.Abs((front - rear).Length - RailNetworkV2.BogieSpacing), 0, .0099f);
+                    if (j > 0) Assert.InRange((last - coupler).Length, 0, .0099f);
+                    last = trailing;
+                }
+            }
+            Assert.True(rail.HasArrived(id));
+        }
+
+        [Fact]
+        public void FarmShipmentDeliversThroughEachBuildingInOrder()
+        {
+            var city = new City();
+            var farm = city.Place(BuildingModel.RiceFarm, 55);
+            var warehouse = city.Place(BuildingModel.FarmWarehouse, 115);
+            var mill = city.Place(BuildingModel.RiceMill, 175);
+            var market = city.Place(BuildingModel.Market, 240);
+            var logistics = new FarmLogisticsV2(city.Buildings, city.Graph, city.Vehicles);
+            var shipment = logistics.Ship(farm.Id, warehouse.Id, mill.Id, market.Id, 32);
+            Assert.NotNull(shipment);
+            int legs = 0;
+            for (int i = 0; i < 3000 && !shipment.Delivered; i++)
+            {
+                city.TickVehicles();
+                logistics.Step();
+                Assert.InRange(shipment.CompletedLegs - legs, 0, 1);
+                legs = shipment.CompletedLegs;
+            }
+            Assert.Equal(3, legs);
+            Assert.Equal(32, shipment.Units);
+            Assert.Equal(0, city.Vehicles.Count);
+        }
+
+        [Fact]
+        public void FactoryExportsByRailAndByWater()
+        {
+            var city = new City();
+            var factory = city.Place(BuildingModel.Factory, 40);
+            var station = city.Place(BuildingModel.RailStation, 120);
+            var rail = new RailNetworkV2(512);
+            var start = rail.AddNode(P(120, 130)); var end = rail.AddNode(P(400, 130));
+            rail.AddEdge(start, end, CubicBezier3D.Line(P(120, 130), P(400, 130)));
+            var freight = new FreightLogisticsV2(city.Buildings, city.Graph, city.Vehicles, rail);
+            var train = freight.Ship(factory.Id, new RailStationAccess { BuildingId = station.Id, RailNodeId = start, Road = station.Access }, end, 20);
+            for (int x = 0; x < city.Map.VertexResolution; x++)
+                for (int z = 33; z < city.Map.VertexResolution; z++) city.Map.SetHeight(x * city.Map.VertexResolution + z, -4);
+            Assert.Null(HarborDockV2.Place(city.Map, station.Access, new Vec2(130, 118), new Vec2(130, 120), new Vec2(130, 240)));
+            var dock = HarborDockV2.Place(city.Map, station.Access, new Vec2(130, 118), new Vec2(130, 140), new Vec2(130, 240));
+            Assert.NotNull(dock);
+            var ship = freight.Ship(factory.Id, dock, 50);
+            var ferry = freight.SailFerry(dock, HarborDockV2.Place(city.Map, station.Access, new Vec2(180, 118),
+                new Vec2(180, 140), new Vec2(180, 240)));
+            Assert.NotNull(ferry);
+            Assert.NotNull(train);
+            Assert.NotNull(ship);
+            for (int i = 0; i < 2500 && (!train.Exported || !ship.Exported || !ferry.Exported); i++)
+            {
+                city.TickVehicles();
+                rail.StepTrains(.1f);
+                freight.Step(.1f);
+            }
+            Assert.True(train.Exported && train.Loaded && train.Train.IsValid);
+            Assert.True(ship.Exported && ship.Loaded && ferry.Exported);
+            Assert.Equal(0, Vec3.DistanceSq(dock.Offshore, ship.VesselPosition));
+            Assert.Empty(rail.Trains);
+        }
+
+        [Theory]
+        [InlineData(EmergencyServiceV2.Fire, BuildingModel.FireStation)]
+        [InlineData(EmergencyServiceV2.Medical, BuildingModel.Hospital)]
+        [InlineData(EmergencyServiceV2.Police, BuildingModel.PoliceStation)]
+        public void EmergencyReturnsToItsReachableNearestGarage(EmergencyServiceV2 service, BuildingModel model)
+        {
+            var city = new City();
+            city.Place(model, 45);
+            var station = city.Place(model, 150);
+            var incident = city.Place(BuildingModel.Factory, 218);
+            var dispatch = new EmergencyDispatchV2(city.Buildings, city.Graph, city.Vehicles);
+            var call = dispatch.Dispatch(service, incident.Id);
+            Assert.NotNull(call);
+            Assert.Equal(station.Id, call.Station);
+            Assert.True(dispatch.TryGetHelicopterTarget(incident.Id, out var target));
+            Assert.Equal(incident.Position.Y + incident.Height, target.Roof.Y);
+            for (int i = 0; i < 2500 && !call.Returned; i++) { city.TickVehicles(); dispatch.Step(.1f); }
+            Assert.True(call.Resolved && call.Returned);
+            Assert.Equal(0, city.Vehicles.Count);
+        }
+
+        [Fact]
+        public void AudioSamplesLocalSourcesWithoutAllocatingWithCustomParks()
+        {
+            var city = new City();
+            var factory = city.Place(BuildingModel.Factory, 60);
+            Assert.True(city.Buildings.TryPlaceCustomPark(new[] { new Vec2(170, 110), new Vec2(184, 110),
+                new Vec2(184, 124), new Vec2(170, 124) }, out _));
+            city.Map.SetHeight(56 * city.Map.VertexResolution + 30, -2);
+            using var audio = new AudioSamplerV2(city.Roads, city.Buildings);
+            Assert.True(audio.Sample(Xz(factory.Position), 18).Industrial > .9f);
+            var park = audio.Sample(new Vec2(177, 117), 18);
+            Assert.True(park.Greenery > .9f);
+            Assert.Equal(0, park.Industrial);
+            Assert.Equal(0, audio.Sample(new Vec2(224, 120), 18).RiverMeters);
+            for (int i = 0; i < 100; i++) audio.Sample(new Vec2(177, 117), 18);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1000; i++) audio.Sample(new Vec2(177, 117), 18);
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+    }
+}

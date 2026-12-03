@@ -66,6 +66,15 @@ namespace XCity.V2
             Money = budget;
         }
 
+        internal bool TryGetAudioSource(EntityId id, out Vec3 position, out CellType type, out bool park)
+        {
+            bool found = _entities.TryGet(id, out var building);
+            position = building.Position;
+            type = building.Type;
+            park = found && ParkCatalog.IsPark(building.Model);
+            return found;
+        }
+
         public void CopyIds(List<EntityId> ids) => _entities.CopyAliveIds(ids);
         public bool TryGet(EntityId id, out BuildingEntity b)
         {
@@ -124,6 +133,26 @@ namespace XCity.V2
             };
         }
 
+        internal RoadAccessPoint FindNearbyRoadAccess(Vec2 p, float radius)
+        {
+            RoadAccessPoint access = default;
+            _roads.QueryEdgesInRadius(p, radius, _hits);
+            float best = float.PositiveInfinity;
+            foreach (var id in _hits)
+            {
+                _roads.TryGetEdge(id, out var edge);
+                if (edge.Elevation != RoadElevationMode.Ground || !RoadProfile.Get(edge.Kind).AllowsZoning) continue;
+                float s = edge.Curve.ClosestPoint(p, out float t, out float d);
+                if (d >= best || d > (radius) * (radius)) continue;
+                var point = edge.Curve.Evaluate(t);
+                var tangent = edge.Curve.Tangent(t);
+                sbyte side = (sbyte)(Vec2.Dot(p - new Vec2(point.X, point.Z), new Vec2(tangent.X, tangent.Z).PerpRight) >= 0 ? 1 : -1);
+                access = Access(edge, s, side);
+                best = d;
+            }
+            return access;
+        }
+
         public bool TryQuoteManualPlacement(BuildingModel model, Vec2 p, float yaw, float setback, out BuildingEntity b)
         {
             b = Create(model);
@@ -131,20 +160,7 @@ namespace XCity.V2
                 !float.IsFinite(yaw) || !(setback >= 0) || !float.IsFinite(setback)) return false;
             if (NeedsRoad(model))
             {
-                _roads.QueryEdgesInRadius(p, 24 + setback, _hits);
-                float best = float.PositiveInfinity;
-                foreach (var id in _hits)
-                {
-                    _roads.TryGetEdge(id, out var edge);
-                    if (edge.Elevation != RoadElevationMode.Ground || !RoadProfile.Get(edge.Kind).AllowsZoning) continue;
-                    float s = edge.Curve.ClosestPoint(p, out float t, out float d);
-                    if (d >= best || d > (24 + setback) * (24 + setback)) continue;
-                    var point = edge.Curve.Evaluate(t);
-                    var tangent = edge.Curve.Tangent(t);
-                    sbyte side = (sbyte)(Vec2.Dot(p - new Vec2(point.X, point.Z), new Vec2(tangent.X, tangent.Z).PerpRight) >= 0 ? 1 : -1);
-                    b.Access = Access(edge, s, side);
-                    best = d;
-                }
+                b.Access = FindNearbyRoadAccess(p, 24 + setback);
                 if (!b.Access.IsValid) return false;
                 var a = b.Access;
                 var normal = new Vec2(a.OutwardNormal.X, a.OutwardNormal.Z);
@@ -337,8 +353,8 @@ namespace XCity.V2
                 if (!_roads.TryGetEdge(b.Access.EdgeId, out var road) || road.Elevation != RoadElevationMode.Ground ||
                     !RoadProfile.Get(road.Kind).AllowsZoning || b.Access.Distance > road.Length) return false;
                 var current = Access(road, b.Access.Distance, b.Access.Side);
-                if (Vec3.DistanceSq(current.RoadPoint,b.Access.RoadPoint) > 1e-6f ||
-                    Vec3.Dot(current.OutwardNormal,b.Access.OutwardNormal) < .99999f) return false;
+                if (Vec3.DistanceSq(current.RoadPoint, b.Access.RoadPoint) > 1e-6f ||
+                    Vec3.Dot(current.OutwardNormal, b.Access.OutwardNormal) < .99999f) return false;
             }
             if (b.OwnerParcel.IsValid)
             {

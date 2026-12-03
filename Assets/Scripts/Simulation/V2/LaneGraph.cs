@@ -242,6 +242,7 @@ namespace XCity.V2
         public int From { get; internal set; }
         public int To { get; internal set; }
         public bool IsCrosswalk { get; internal set; }
+        public EntityId JunctionNodeId { get; internal set; }
         public bool IsFillet { get; internal set; }
         public EntityId RoadEdgeId { get; internal set; }
         public IReadOnlyList<Vec3> Points { get; internal set; }
@@ -264,13 +265,22 @@ namespace XCity.V2
             _mouths.Add((node, edge, right), id);
             return id;
         }
-        private void Join(int from, int to, Vec3[] points, bool crossing, bool fillet, EntityId edge)
+        private void Join(int from, int to, Vec3[] points, bool crossing, bool fillet, EntityId edge, EntityId junction = default)
         {
             float length = 0;
             for (int i = 1; i < points.Length; i++) length += (points[i] - points[i - 1]).Length;
             int id = _edges.Count;
-            _edges.Add(new SidewalkEdge { From = from, To = to, Points = points, IsCrosswalk = crossing,
-                IsFillet = fillet, Length = length, RoadEdgeId = edge });
+            _edges.Add(new SidewalkEdge
+            {
+                From = from,
+                To = to,
+                Points = points,
+                IsCrosswalk = crossing,
+                IsFillet = fillet,
+                Length = length,
+                RoadEdgeId = edge,
+                JunctionNodeId = junction
+            });
             _routes.Link(from, to, id, length, RoadLaneAgents.Pedestrian);
             _routes.Link(to, from, id, length, RoadLaneAgents.Pedestrian);
         }
@@ -306,7 +316,7 @@ namespace XCity.V2
                 int left = _mouths[(junction.NodeId, walk.EdgeId, false)];
                 int right = _mouths[(junction.NodeId, walk.EdgeId, true)];
                 Join(left, right, new[] { _nodes[left].Position, walk.Left, walk.Right, _nodes[right].Position },
-                    true, false, walk.EdgeId);
+                    true, false, walk.EdgeId, junction.NodeId);
             }
         }
         // Result contains traversed sidewalk edge indices in walking order.
@@ -404,31 +414,31 @@ namespace XCity.V2
                         Vec2.Dot(incoming, outgoing) < 0) continue;
                     if (CrossesMedian(junction, a, b)) continue;
                     for (int i = 0; i < RoadProfile.Get(a.Kind).Lanes.Length; i++)
-                    for (int j = 0; j < RoadProfile.Get(b.Kind).Lanes.Length; j++)
-                    {
-                        var from = _lanes[_first[a.EdgeId] + i];
-                        var to = _lanes[_first[b.EdgeId] + j];
-                        if (from.ToNode != junction.NodeId || to.FromNode != junction.NodeId) continue;
-                        if (junction.Kind == JunctionKind.StraightThrough &&
-                            Math.Abs((from.Forward ? 1 : -1) * from.LateralOffset -
-                                (to.Forward ? 1 : -1) * to.LateralOffset) > .01f) continue;
-                        AddConnector(junction.NodeId, from, to, Math.Abs(cross));
-                    }
+                        for (int j = 0; j < RoadProfile.Get(b.Kind).Lanes.Length; j++)
+                        {
+                            var from = _lanes[_first[a.EdgeId] + i];
+                            var to = _lanes[_first[b.EdgeId] + j];
+                            if (from.ToNode != junction.NodeId || to.FromNode != junction.NodeId) continue;
+                            if (junction.Kind == JunctionKind.StraightThrough &&
+                                Math.Abs((from.Forward ? 1 : -1) * from.LateralOffset -
+                                    (to.Forward ? 1 : -1) * to.LateralOffset) > .01f) continue;
+                            AddConnector(junction.NodeId, from, to, Math.Abs(cross));
+                        }
                 }
             }
             for (int i = first; i < _connectors.Count; i++)
-            for (int j = i + 1; j < _connectors.Count; j++)
-            {
-                var a = _connectors[i];
-                var b = _connectors[j];
-                if (a.Incoming != b.Incoming && a.Outgoing != b.Outgoing)
+                for (int j = i + 1; j < _connectors.Count; j++)
                 {
-                    RoadIntersectionMath.FindIntersectionsXZ(a.Curve, b.Curve, hits);
-                    if (hits.Count == 0) continue;
+                    var a = _connectors[i];
+                    var b = _connectors[j];
+                    if (a.Incoming != b.Incoming && a.Outgoing != b.Outgoing)
+                    {
+                        RoadIntersectionMath.FindIntersectionsXZ(a.Curve, b.Curve, hits);
+                        if (hits.Count == 0) continue;
+                    }
+                    a.Conflicts.Add(j);
+                    b.Conflicts.Add(i);
                 }
-                a.Conflicts.Add(j);
-                b.Conflicts.Add(i);
-            }
         }
         private static bool CrossesMedian(JunctionGeometry junction, JunctionArm from, JunctionArm to)
         {
@@ -455,8 +465,15 @@ namespace XCity.V2
                 to.StartPos - to.StartTangent * handle, to.StartPos);
             int vertex = _routes.Add(to.StartPos);
             var id = new LaneId(_connectors.Count, true);
-            _connectors.Add(new ConnectorLane { Id = id, Incoming = from.Id, Outgoing = to.Id, NodeId = node,
-                Curve = curve, AllowedAgents = agents });
+            _connectors.Add(new ConnectorLane
+            {
+                Id = id,
+                Incoming = from.Id,
+                Outgoing = to.Id,
+                NodeId = node,
+                Curve = curve,
+                AllowedAgents = agents
+            });
             float seconds = curve.Length * 3.6f / Math.Min(from.SpeedLimit, to.SpeedLimit) + turn;
             _routes.Link(from.Id.Index, vertex, vertex, seconds, agents);
             _routes.Link(vertex, to.Id.Index, to.Id.Index, to.Seconds, agents);
@@ -474,7 +491,7 @@ namespace XCity.V2
             : id.Index < _lanes.Count && (_lanes[id.Index].AllowedAgents & mask) != 0);
         public bool FindVehiclePath(LaneId start, LaneId goal, RoadLaneAgents agentMask, List<LaneId> result) =>
             FindPath(start, goal, agentMask, result, false);
-        private bool FindPath(LaneId start, LaneId goal, RoadLaneAgents agentMask, List<LaneId> result, bool loop)
+        internal bool FindPath(LaneId start, LaneId goal, RoadLaneAgents agentMask, List<LaneId> result, bool loop)
         {
             result.Clear();
             if (!Supports(start, agentMask) || !Supports(goal, agentMask) ||
