@@ -1,0 +1,507 @@
+using System;
+using System.Collections.Generic;
+
+namespace XCity.V2
+{
+    public enum ZoneCategory : byte { None, Residential, Commercial, Industrial }
+    public enum ZoneDensity : byte { Low, Medium, High }
+
+    public struct ZoneSlot
+    {
+        public EntityId Id, EdgeId;
+        public sbyte Side;
+        public ushort Col;
+        public byte Row;
+        public Obb2D Footprint;
+        public float GroundY;
+        public ZoneCategory Category;
+        public ZoneDensity Density;
+        public bool Blocked;
+        public EntityId OccupyingBuilding;
+    }
+
+    public struct ZoneParcel
+    {
+        public EntityId Id, EdgeId;
+        public sbyte Side;
+        public ushort StartCol;
+        public byte WidthCols, DepthRows;
+        public Obb2D Footprint;
+        public float FrontageDistance, YawRadians;
+        public ZoneCategory Category;
+        public ZoneDensity Density;
+        public EntityId[] SlotIds;
+    }
+
+    public sealed class ZoneStripSystem
+    {
+        public const float ZoneUnit = 4f;
+        public const int MaxDepth = 4;
+        public const float MaxZoningSlopeDeg = 22f;
+        private const float HalfUnit = ZoneUnit * .5f;
+        private const float JunctionMargin = .25f;
+        // SAT includes touching edges. Keep the 4 m pitch and parcel size while giving slots a small gap.
+        private const float SlotInset = .01f;
+        private const float SplitTolerance = .05f;
+        private static readonly float MaxSlope = MathF.Tan(MaxZoningSlopeDeg * MathF.PI / 180f);
+
+        private sealed class Strip
+        {
+            internal readonly RoadEdge Edge;
+            internal readonly float Start;
+            internal readonly int Columns;
+            internal readonly EntityId[] Slots;
+
+            internal Strip(RoadEdge edge, float start, int columns)
+            {
+                Edge = edge;
+                Start = start;
+                Columns = columns;
+                Slots = new EntityId[2 * columns * MaxDepth];
+            }
+
+            internal float CenterDistance(int col) => Start + (col + .5f) * ZoneUnit;
+            internal ref EntityId At(int side, int col, int row) =>
+                ref Slots[(side < 0 ? col : col + Columns) * MaxDepth + row];
+        }
+
+        private readonly RoadNetworkV2 _network;
+        public ContinuousHeightmap Terrain { get; }
+        private readonly Func<Obb2D, bool> _isObstacle;
+        private readonly EntityPool<ZoneSlot> _slots = new EntityPool<ZoneSlot>();
+        private readonly EntityPool<ZoneParcel> _parcels = new EntityPool<ZoneParcel>();
+        private readonly Dictionary<EntityId, Strip> _strips = new Dictionary<EntityId, Strip>();
+        private readonly SpatialHash2D _slotIndex, _parcelIndex, _surfaceIndex;
+        private readonly List<Vec2[]> _surfaces = new List<Vec2[]>();
+        private readonly List<EntityId> _edges = new List<EntityId>();
+        private readonly List<EntityId> _ordered = new List<EntityId>();
+        private readonly List<EntityId> _hits = new List<EntityId>();
+        private readonly List<EntityId> _parcelIds = new List<EntityId>();
+        private int _roadVersion = -1;
+
+        public int Version { get; private set; }
+        public int SlotCount => _slots.Count;
+        public int ParcelCount => _parcels.Count;
+
+        public ZoneStripSystem(RoadNetworkV2 network, ContinuousHeightmap terrain = null, Func<Obb2D, bool> isObstacle = null)
+        {
+            _network = network ?? throw new ArgumentNullException(nameof(network));
+            Terrain = terrain;
+            _isObstacle = isObstacle;
+            _slotIndex = new SpatialHash2D(network.WorldSize);
+            _parcelIndex = new SpatialHash2D(network.WorldSize);
+            _surfaceIndex = new SpatialHash2D(network.WorldSize);
+        }
+
+        public bool TryGetSlot(EntityId id, out ZoneSlot slot) => _slots.TryGet(id, out slot);
+        public void CopySlotIds(List<EntityId> results) => _slots.CopyAliveIds(results);
+        public void QuerySlots(Bounds2D bounds, List<EntityId> results) => _slotIndex.QueryBounds(bounds, results);
+
+        public bool TryGetSlot(EntityId edgeId, sbyte side, ushort col, byte row, out ZoneSlot slot)
+        {
+            slot = default;
+            return (side == -1 || side == 1) && row < MaxDepth &&
+                _strips.TryGetValue(edgeId, out var strip) && col < strip.Columns &&
+                _slots.TryGet(strip.At(side, col, row), out slot);
+        }
+
+        // Call once after a road command; unchanged strips retain their slot IDs and painted zones.
+        public void SyncWithRoadNetwork()
+        {
+            if (_roadVersion == _network.Version) return;
+            _network.QueryEdgesInBounds(new Bounds2D(-float.MaxValue, -float.MaxValue, float.MaxValue, float.MaxValue), _edges);
+            _edges.Sort();
+            var retired = new Dictionary<EntityId, Strip>(_strips);
+            var created = new List<Strip>();
+            var nodes = new HashSet<EntityId>();
+            _surfaceIndex.Clear();
+            _surfaces.Clear();
+            foreach (var id in _edges)
+            {
+                _network.TryGetEdge(id, out var edge);
+                if (edge.Elevation != RoadElevationMode.Ground) continue;
+
+                var profile = RoadProfile.Get(edge.Kind);
+                JunctionSolver.GetEdgeTrims(_network, id, out float trimStart, out float trimEnd, Terrain);
+                AddRoadSurface(edge, trimStart, edge.Length - trimEnd, profile.HalfWidth);
+                nodes.Add(edge.StartNode);
+                nodes.Add(edge.EndNode);
+                if (!profile.AllowsZoning) continue;
+
+                float start = trimStart > 0 ? trimStart + JunctionMargin : 0;
+                float end = edge.Length - (trimEnd > 0 ? trimEnd + JunctionMargin : 0);
+                int columns = (int)Math.Clamp(MathF.Floor((end - start + .001f) / ZoneUnit), 0, ushort.MaxValue + 1);
+                if (columns == 0) continue;
+                if (_strips.TryGetValue(id, out var old) && old.Start == start && old.Columns == columns &&
+                    old.Edge.Kind == edge.Kind && SameCurve(old.Edge.Curve, edge.Curve))
+                {
+                    retired.Remove(id);
+                    continue;
+                }
+                created.Add(new Strip(edge, start, columns));
+            }
+
+            foreach (var node in nodes)
+            {
+                Vec3[] outer = JunctionSolver.Solve(_network, node, Terrain).OuterPolygon;
+                if (outer.Length < 3) continue;
+                var polygon = new Vec2[outer.Length];
+                for (int i = 0; i < outer.Length; i++) polygon[i] = Xz(outer[i]);
+                AddSurface(polygon);
+            }
+
+            // Keep old slot records available until replacement edges have inherited their paint.
+            foreach (var entry in retired)
+            {
+                _strips.Remove(entry.Key);
+                foreach (var id in entry.Value.Slots) _slotIndex.Remove(id);
+            }
+            foreach (var strip in created)
+            {
+                _strips.Add(strip.Edge.Id, strip);
+                BuildStrip(strip, retired);
+            }
+            foreach (var strip in retired.Values)
+                foreach (var id in strip.Slots) _slots.Release(id);
+
+            _roadVersion = _network.Version;
+            ResolveSlotOverlaps();
+        }
+
+        // Recheck existing slots after a terrain or external obstacle edit.
+        public void ResolveOverlaps()
+        {
+            if (_roadVersion != _network.Version) SyncWithRoadNetwork();
+            else ResolveSlotOverlaps();
+        }
+
+        private static bool SameCurve(in CubicBezier3D a, in CubicBezier3D b) =>
+            Vec3.DistanceSq(a.P0, b.P0) == 0 && Vec3.DistanceSq(a.P1, b.P1) == 0 &&
+            Vec3.DistanceSq(a.P2, b.P2) == 0 && Vec3.DistanceSq(a.P3, b.P3) == 0;
+
+        private void BuildStrip(Strip strip, Dictionary<EntityId, Strip> retired)
+        {
+            var sources = new List<Strip>();
+            Bounds2D bounds = strip.Edge.Curve.ComputeBounds2D(SplitTolerance);
+            foreach (var old in retired.Values)
+                if (old.Edge.Id == strip.Edge.Id ||
+                    (old.Edge.Curve.ComputeBounds2D().Intersects(bounds) &&
+                    (FollowsCurve(strip.Edge.Curve, old.Edge.Curve) || FollowsCurve(old.Edge.Curve, strip.Edge.Curve))))
+                    sources.Add(old);
+
+            float width = RoadProfile.Get(strip.Edge.Kind).HalfWidth;
+            for (int col = 0; col < strip.Columns; col++)
+            {
+                strip.Edge.Curve.SampleAtDistance(strip.CenterDistance(col), out var pos, out var tangent);
+                var heading = Xz(tangent).Normalized;
+                var right = heading.PerpRight;
+                var source = NearestColumn(sources, pos, heading, out int oldCol, out int sideSign);
+                for (sbyte side = -1; side <= 1; side += 2)
+                for (byte row = 0; row < MaxDepth; row++)
+                {
+                    Vec2 center = Xz(pos) + right * (side * (width + (row + .5f) * ZoneUnit));
+                    var footprint = new Obb2D(center, HalfUnit - SlotInset, HalfUnit - SlotInset, heading.X, heading.Z);
+                    var slot = new ZoneSlot
+                    {
+                        Id = _slots.Allocate(), EdgeId = strip.Edge.Id, Side = side, Col = (ushort)col, Row = row,
+                        Footprint = footprint, GroundY = pos.Y
+                    };
+                    if (source != null)
+                    {
+                        ref var old = ref _slots.GetRef(source.At(side * sideSign, oldCol, row));
+                        slot.Category = old.Category;
+                        slot.Density = old.Density;
+                    }
+                    strip.At(side, col, row) = slot.Id;
+                    _slots.GetRef(slot.Id) = slot;
+                    _slotIndex.Insert(slot.Id, footprint.GetBounds());
+                }
+            }
+        }
+
+        private static bool FollowsCurve(in CubicBezier3D child, in CubicBezier3D parent)
+        {
+            // A crossing road may share an endpoint with a split piece. Require the whole piece to follow the old road.
+            for (int i = 0; i <= 4; i++)
+            {
+                Vec3 point = child.Evaluate(i * .25f);
+                parent.ClosestPoint(Xz(point), out float t, out float distanceSq);
+                if (distanceSq > SplitTolerance * SplitTolerance ||
+                    MathF.Abs(parent.Evaluate(t).Y - point.Y) > SplitTolerance) return false;
+            }
+            return true;
+        }
+
+        private static Strip NearestColumn(List<Strip> sources, Vec3 pos, Vec2 heading, out int column, out int sideSign)
+        {
+            Strip best = null;
+            column = 0;
+            sideSign = 1;
+            float nearest = ZoneUnit * ZoneUnit * 2.25f;
+            foreach (var old in sources)
+            {
+                float s = old.Edge.Curve.ClosestPoint(Xz(pos), out float t, out float distanceSq);
+                int col = Math.Clamp((int)MathF.Round((s - old.CenterDistance(0)) / ZoneUnit), 0, old.Columns - 1);
+                float delta = s - old.CenterDistance(col);
+                float score = delta * delta + distanceSq;
+                if (score > nearest || (score == nearest && best != null && old.Edge.Id.CompareTo(best.Edge.Id) > 0)) continue;
+                best = old;
+                nearest = score;
+                column = col;
+                sideSign = Vec2.Dot(heading, Xz(old.Edge.Curve.Tangent(t))) >= 0 ? 1 : -1;
+            }
+            return best;
+        }
+
+        private void AddRoadSurface(in RoadEdge edge, float from, float to, float width)
+        {
+            int steps = Math.Max(1, (int)MathF.Ceiling((to - from) / .5f));
+            var curve = edge.Curve;
+            Section(from, out var left, out var right);
+            for (int i = 1; i <= steps; i++)
+            {
+                Section(i == steps ? to : from + (to - from) * i / steps, out var nextLeft, out var nextRight);
+                AddSurface(new[] { left, right, nextRight, nextLeft });
+                left = nextLeft;
+                right = nextRight;
+            }
+
+            void Section(float distance, out Vec2 a, out Vec2 b)
+            {
+                curve.SampleAtDistance(distance, out var p, out var t);
+                Vec2 side = Xz(t).Normalized.PerpRight * width;
+                a = Xz(p) - side;
+                b = Xz(p) + side;
+            }
+        }
+
+        private void AddSurface(Vec2[] polygon)
+        {
+            Vec2 first = polygon[0];
+            var bounds = new Bounds2D(first.X, first.Z, first.X, first.Z);
+            foreach (var p in polygon) bounds = bounds.Encapsulate(p);
+            _surfaceIndex.Insert(new EntityId(_surfaces.Count, 1), bounds);
+            _surfaces.Add(polygon);
+        }
+
+        private static Vec2 Xz(Vec3 point) => new Vec2(point.X, point.Z);
+
+        private void ResolveSlotOverlaps()
+        {
+            _slots.CopyAliveIds(_ordered);
+            _ordered.Sort(CompareSlots);
+            foreach (var id in _ordered) _slots.GetRef(id).Blocked = true;
+            foreach (var id in _ordered)
+            {
+                ref var slot = ref _slots.GetRef(id);
+                Vec2 center = slot.Footprint.Center;
+                if (Terrain != null) slot.GroundY = Terrain.SampleHeight(center.X, center.Z);
+                if (IsObstructed(slot.Footprint)) continue;
+
+                _slotIndex.QueryBounds(slot.Footprint.GetBounds().Expand(SlotInset), _hits);
+                bool overlaps = false;
+                foreach (var otherId in _hits)
+                {
+                    ref var other = ref _slots.GetRef(otherId);
+                    if (other.Blocked || !Geometry2D.Overlaps(slot.Footprint, other.Footprint)) continue;
+                    overlaps = true;
+                    break;
+                }
+                slot.Blocked = overlaps;
+            }
+            RemoveInvalidParcels();
+            Version++;
+        }
+
+        private int CompareSlots(EntityId a, EntityId b)
+        {
+            ref var first = ref _slots.GetRef(a);
+            ref var second = ref _slots.GetRef(b);
+            int row = first.Row.CompareTo(second.Row);
+            if (row != 0) return row;
+            int edge = first.EdgeId.CompareTo(second.EdgeId);
+            if (edge != 0) return edge;
+            int side = first.Side.CompareTo(second.Side);
+            return side != 0 ? side : first.Col.CompareTo(second.Col);
+        }
+
+        private bool IsObstructed(in Obb2D box)
+        {
+            if (box.Cos == 0 && box.Sin == 0) return true;
+            Span<Vec2> corners = stackalloc Vec2[4];
+            box.GetCorners(corners);
+            float worldSize = Math.Min(_network.WorldSize, Terrain?.WorldSize ?? _network.WorldSize);
+            foreach (var corner in corners)
+                if (corner.X < 0 || corner.X > worldSize || corner.Z < 0 || corner.Z > worldSize ||
+                    IsUnsuitableTerrain(corner)) return true;
+            if (IsUnsuitableTerrain(box.Center) || _isObstacle?.Invoke(box) == true) return true;
+
+            _surfaceIndex.QueryBounds(box.GetBounds().Expand(SlotInset), _hits);
+            foreach (var id in _hits)
+                if (Geometry2D.OverlapsPolygon(box, _surfaces[id.Index])) return true;
+            return false;
+        }
+
+        private bool IsUnsuitableTerrain(Vec2 p) =>
+            Terrain != null && (!Terrain.IsLand(p.X, p.Z) || Terrain.SampleSlope(p.X, p.Z) > MaxSlope);
+
+        public bool TryAssignZone(EntityId id, ZoneCategory category, ZoneDensity density)
+        {
+            ValidateZone(category, density);
+            SyncWithRoadNetwork();
+            if (!AssignZone(id, category, density)) return false;
+            Version++;
+            return true;
+        }
+
+        private static void ValidateZone(ZoneCategory category, ZoneDensity density)
+        {
+            if ((byte)category > (byte)ZoneCategory.Industrial) throw new ArgumentOutOfRangeException(nameof(category));
+            if ((byte)density > (byte)ZoneDensity.High) throw new ArgumentOutOfRangeException(nameof(density));
+        }
+
+        private bool AssignZone(EntityId id, ZoneCategory category, ZoneDensity density)
+        {
+            if (!_slots.IsAlive(id)) return false;
+            ref var slot = ref _slots.GetRef(id);
+            if (slot.Blocked || slot.OccupyingBuilding.IsValid || (slot.Category == category && slot.Density == density)) return false;
+            slot.Category = category;
+            slot.Density = density;
+            return true;
+        }
+
+        public int AssignZoneInBrush(Vec2 center, float radius, ZoneCategory category, ZoneDensity density)
+        {
+            ValidateZone(category, density);
+            if (!float.IsFinite(radius) || radius < 0) throw new ArgumentOutOfRangeException(nameof(radius));
+            if (!float.IsFinite(center.X) || !float.IsFinite(center.Z)) throw new ArgumentOutOfRangeException(nameof(center));
+            SyncWithRoadNetwork();
+            _slotIndex.QueryRadius(center, radius, _hits);
+            int changed = 0;
+            foreach (var id in _hits)
+            {
+                var box = _slots.GetRef(id).Footprint;
+                Vec2 offset = center - box.Center;
+                Vec2 axis = new Vec2(box.Cos, box.Sin);
+                float x = Math.Max(0, MathF.Abs(Vec2.Dot(offset, axis)) - box.HalfWidth);
+                float z = Math.Max(0, MathF.Abs(Vec2.Dot(offset, axis.PerpLeft)) - box.HalfDepth);
+                if (x * x + z * z <= radius * radius && AssignZone(id, category, density)) changed++;
+            }
+            if (changed > 0) Version++;
+            return changed;
+        }
+
+        public int AssignZoneInObb(in Obb2D box, ZoneCategory category, ZoneDensity density)
+        {
+            ValidateZone(category, density);
+            SyncWithRoadNetwork();
+            _slotIndex.QueryObb(box, _hits);
+            int changed = 0;
+            foreach (var id in _hits)
+                if (Geometry2D.Overlaps(box, _slots.GetRef(id).Footprint) && AssignZone(id, category, density)) changed++;
+            if (changed > 0) Version++;
+            return changed;
+        }
+
+        public int FillEdgeSide(EntityId edgeId, sbyte side, ZoneCategory category, ZoneDensity density)
+        {
+            ValidateZone(category, density);
+            SyncWithRoadNetwork();
+            if ((side != -1 && side != 1) || !_strips.TryGetValue(edgeId, out var strip)) return 0;
+            int changed = 0;
+            for (int col = 0; col < strip.Columns; col++)
+            for (int row = 0; row < MaxDepth; row++)
+                if (AssignZone(strip.At(side, col, row), category, density)) changed++;
+            if (changed > 0) Version++;
+            return changed;
+        }
+
+        // The building ID is supplied by the caller. Row zero must belong to every selected column.
+        public bool TryAllocateParcel(EntityId edgeId, sbyte side, ushort startCol, byte widthCols, byte depthRows,
+            EntityId buildingId, out ZoneParcel parcel)
+        {
+            parcel = default;
+            SyncWithRoadNetwork();
+            if (!buildingId.IsValid || (side != -1 && side != 1) ||
+                !((widthCols == depthRows && widthCols >= 1 && widthCols <= MaxDepth) || (widthCols == 1 && depthRows == 2)) ||
+                !_strips.TryGetValue(edgeId, out var strip) || startCol + widthCols > strip.Columns) return false;
+
+            ref var frontage = ref _slots.GetRef(strip.At(side, startCol, 0));
+            if (frontage.Category == ZoneCategory.None) return false;
+            Span<EntityId> ids = stackalloc EntityId[MaxDepth * MaxDepth];
+            int count = 0;
+            for (int col = startCol; col < startCol + widthCols; col++)
+            for (int row = 0; row < depthRows; row++)
+            {
+                var id = strip.At(side, col, row);
+                ref var slot = ref _slots.GetRef(id);
+                if (slot.Blocked || slot.OccupyingBuilding.IsValid ||
+                    slot.Category != frontage.Category || slot.Density != frontage.Density) return false;
+                ids[count++] = id;
+            }
+
+            float s = strip.CenterDistance(startCol) + (widthCols - 1) * HalfUnit;
+            strip.Edge.Curve.SampleAtDistance(s, out var point, out var tangent);
+            Vec2 heading = Xz(tangent).Normalized;
+            Vec2 facing = heading.PerpRight * -side;
+            float halfWidth = widthCols * HalfUnit, halfDepth = depthRows * HalfUnit;
+            Vec2 center = Xz(point) - facing * (RoadProfile.Get(strip.Edge.Kind).HalfWidth + halfDepth);
+            var footprint = new Obb2D(center, halfWidth, halfDepth, heading.X, heading.Z);
+            if (IsObstructed(Inset(footprint))) return false;
+            _parcelIndex.QueryBounds(footprint.GetBounds().Expand(SlotInset), _hits);
+            foreach (var id in _hits)
+                if (Geometry2D.Overlaps(Inset(footprint), Inset(_parcels.GetRef(id).Footprint))) return false;
+
+            var saved = new ZoneParcel
+            {
+                Id = _parcels.Allocate(), EdgeId = edgeId, Side = side, StartCol = startCol,
+                WidthCols = widthCols, DepthRows = depthRows, Footprint = footprint, FrontageDistance = s,
+                YawRadians = MathF.Atan2(facing.X, facing.Z), Category = frontage.Category, Density = frontage.Density,
+                SlotIds = ids.Slice(0, count).ToArray()
+            };
+            foreach (var id in saved.SlotIds) _slots.GetRef(id).OccupyingBuilding = buildingId;
+            _parcels.GetRef(saved.Id) = saved;
+            _parcelIndex.Insert(saved.Id, footprint.GetBounds());
+            Version++;
+            return TryGetParcel(saved.Id, out parcel);
+        }
+
+        private static Obb2D Inset(in Obb2D box) =>
+            new Obb2D(box.Center, box.HalfWidth - SlotInset, box.HalfDepth - SlotInset, box.Cos, box.Sin);
+
+        public bool TryGetParcel(EntityId id, out ZoneParcel parcel)
+        {
+            if (!_parcels.TryGet(id, out parcel)) return false;
+            parcel.SlotIds = (EntityId[])parcel.SlotIds.Clone();
+            return true;
+        }
+
+        public bool ReleaseParcel(EntityId id)
+        {
+            if (!_parcels.TryGet(id, out var parcel)) return false;
+            foreach (var slot in parcel.SlotIds)
+                if (_slots.IsAlive(slot)) _slots.GetRef(slot).OccupyingBuilding = EntityId.Invalid;
+            _parcelIndex.Remove(id);
+            _parcels.Release(id);
+            Version++;
+            return true;
+        }
+
+        private void RemoveInvalidParcels()
+        {
+            _parcels.CopyAliveIds(_parcelIds);
+            foreach (var id in _parcelIds)
+            {
+                ref var parcel = ref _parcels.GetRef(id);
+                bool invalid = false;
+                foreach (var slot in parcel.SlotIds)
+                {
+                    if (_slots.IsAlive(slot) && !_slots.GetRef(slot).Blocked) continue;
+                    invalid = true;
+                    break;
+                }
+                if (invalid || IsObstructed(Inset(parcel.Footprint))) ReleaseParcel(id);
+            }
+        }
+    }
+}

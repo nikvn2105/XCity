@@ -18,7 +18,7 @@
   - [x] Bước 5: `JunctionSolver` (Trim / Fillet / Ear-clipping Polygon / Crosswalks) (`v2/p2-step5-junction-solver`)
   - [x] Bước 6: `RoadRibbonRenderer` liên tục (Cầu / Hầm / Đại lộ 1 dải / LOD Bayer dither) (`v2/p2-step6-road-ribbon-renderer`)
 - [ ] **Pha 3 — Phân lô bám đường & Công trình tự do**
-  - [ ] Bước 7: `ZoneStrips` dọc cạnh đường & giải chồng lấn OBB SAT (`v2/p3-step7-zone-strips`)
+  - [x] Bước 7: `ZoneStrips` dọc cạnh đường & giải chồng lấn OBB SAT (`v2/p3-step7-zone-strips`)
   - [ ] Bước 8: `BuildingEntity`, gắn lại `BuildingMeshFactory` & `ConstructionSystem` (`v2/p3-step8-building-entities`)
 - [ ] **Pha 4 — Làn xe liên tục & Agents**
   - [ ] Bước 9: `LaneGraph`, `JunctionConnector` (Cubic Bezier nối làn) & `SidewalkGraph` (`v2/p4-step9-lane-graph`)
@@ -240,24 +240,24 @@
 - **Mục tiêu:** Thay thế hoàn toàn lưới phân khu 512×512 (`DeepZoning`, `ZoneLots`, `ResidentialZoning`) bằng dải phân lô cục bộ xoay dọc theo hai bên đường cong/thẳng giống *Cities: Skylines 2*.
 
 #### Thiết kế kỹ thuật & File cần tạo
-- [ ] Tạo `Assets/Scripts/Simulation/V2/ZoneStripSystem.cs` (+ `.meta`):
-  - [ ] Hằng số chuẩn: kích thước ô phân khu cục bộ `ZoneUnit = 8.0f` (m) (hoặc `4.0f` khớp tỉ lệ `BuildingMeshFactory` hiện tại — **khuyến nghị dùng `4.0f` = 1 `CellSize` cũ để tái sử dụng 100% toàn bộ `BuildingMeshFactory` không cần rescale mesh!**).
-  - [ ] Cho mỗi `RoadEdge` thỏa `Profile.AllowsZoning && ElevationMode == Ground`:
+- [x] Tạo `Assets/Scripts/Simulation/V2/ZoneStripSystem.cs` (+ `.meta`):
+  - [x] Hằng số chuẩn: kích thước ô phân khu cục bộ `ZoneUnit = 4.0f` (m), bằng một `CellSize` cũ để dùng lại kích thước của `BuildingMeshFactory`.
+  - [x] Cho mỗi `RoadEdge` thỏa `Profile.AllowsZoning && ElevationMode == Ground`:
     - Dọc từ `s = trimStart + margin` đến `s = edge.Length - trimEnd - margin`, ở cả 2 phía `Side ∈ {-1, +1}`, chia thành lưới cục bộ `Columns × MaxDepth` (`MaxDepth = 4` hàng sâu, `ColumnWidth = 4.0f`).
     - Mỗi `ZoneSlot` lưu: `EntityId EdgeId`, `sbyte Side`, `ushort Col`, `byte Row`, `Obb2D Footprint`, `ZoneType` (`None/Residential/Commercial/Industrial`), `Density` (`Low/Medium/High`), `bool Blocked`, `EntityId OccupyingBuilding`.
-  - [ ] **Giải chồng lấn (`ResolveOverlaps`):** Truy vấn `SpatialHash2D` các `RoadEdge`, `JunctionGeometry`, `ZoneStrip` khác và `BuildingEntity` lân cận; dùng `Obb2D.Overlaps` (SAT) để đánh dấu `Blocked = true` với các ô bị đè ở góc trong nút giao hoặc lấn xuống nước/dốc quá giới hạn (`> 22°`).
-  - [ ] **Phân khu & Gộp lô (`TryAssignZone`, `TryAllocateParcel`):**
+  - [x] **Giải chồng lấn (`ResolveOverlaps`):** Truy vấn `SpatialHash2D` các `RoadEdge`, `JunctionGeometry`, `ZoneStrip` khác và `BuildingEntity` lân cận; dùng `Obb2D.Overlaps` (SAT) để đánh dấu `Blocked = true` với các ô bị đè ở góc trong nút giao hoặc lấn xuống nước/dốc quá giới hạn (`> 22°`).
+  - [x] **Phân khu & Gộp lô (`TryAssignZone`, `TryAllocateParcel`):**
     - Hỗ trợ tô cọ hình tròn/chữ nhật hoặc tô nguyên dải bám đường (fill strip).
     - Khi phát triển nhà, tự động ghép các `ZoneSlot` liền kề cùng `ZoneType/Density` thành `Parcel` kích thước `1×1`, `1×2`, `2×2`, `3×3`, `4×4` (giữ nguyên toàn bộ tỉ lệ `ZoneLots` hiện tại để dùng thẳng `BuildingMeshFactory.ZoneLots.cs` và `BuildingMeshFactory.IndustrialLots.cs`).
-- [ ] Tạo `Assets/Scripts/V2/ZoneStripOverlayV2.cs` (+ `.meta`) vẽ lưới phân khu cục bộ bám đường xoay theo tiếp tuyến (thay `ZoneBuildOverlay.cs`).
-- [ ] Đăng ký vào `Tests/XCity.Simulation.Tests/XCity.Simulation.Tests.csproj`.
+- [x] Tạo `Assets/Scripts/V2/ZoneStripOverlayV2.cs` (+ `.meta`) vẽ lưới phân khu cục bộ bám đường xoay theo tiếp tuyến (thay `ZoneBuildOverlay.cs`).
+- [x] Đăng ký vào `Tests/XCity.Simulation.Tests/XCity.Simulation.Tests.csproj`.
 
 #### Kiểm chứng & Tiêu chí hoàn thành
-- [ ] Tạo `Tests/XCity.Simulation.Tests/V2ZoneStripTests.cs`:
-  - [ ] Test đường thẳng sinh đủ số cột, đường cong tạo khe mở phía ngoài và tự cắt bỏ ô chồng lấn phía trong (0 cặp ô hoạt động nào overlap SAT).
-  - [ ] Test khi `SplitEdge` hoặc xóa đường → tự động cập nhật `ZoneStrip` cục bộ và giải phóng/di dời hợp lệ.
-  - [ ] Test gộp lô `2×2`, `3×3`, `4×4` trên đường cong giữ đúng hướng mặt tiền vuông góc tiếp tuyến.
-- [ ] Chạy pass `verify-unity-meta.py`, `dotnet test`, `XCity.CompileCheck`.
+- [x] Tạo `Tests/XCity.Simulation.Tests/V2ZoneStripTests.cs`:
+  - [x] Test đường thẳng sinh đủ số cột, đường cong tạo khe mở phía ngoài và tự cắt bỏ ô chồng lấn phía trong (0 cặp ô hoạt động nào overlap SAT).
+  - [x] Test khi `SplitEdge` hoặc xóa đường → tự động cập nhật `ZoneStrip` cục bộ và giải phóng/di dời hợp lệ.
+  - [x] Test gộp lô `2×2`, `3×3`, `4×4` trên đường cong giữ đúng hướng mặt tiền vuông góc tiếp tuyến.
+- [x] Chạy pass `verify-unity-meta.py`, `dotnet test`, `XCity.CompileCheck`.
 
 ---
 
