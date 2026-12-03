@@ -237,8 +237,13 @@ namespace XCity
             ContinueGesture(ScreenPoint(shifted + across * .05f));
             CheckTarget(nearId, "sliding lost the selected street");
             CheckReview(_streetEnd.HasValue && (_streetEnd.Value - shifted).LengthSquared < .001f, "snap did not slide along the street");
-            ContinueGesture(ScreenPoint(shifted + offset * .5f));
-            CheckTarget(nearId, "snap flickered between streets near the midpoint");
+            // At close zoom the two streets can be farther apart than the release radius.
+            Vector2 snappedScreen = ScreenPoint(shifted);
+            RoadPoint between = offset * .5f;
+            while ((ScreenPoint(shifted + between) - snappedScreen).magnitude > 18f * Screen.height / 720f)
+                between *= .8f;
+            ContinueGesture(ScreenPoint(shifted + between));
+            CheckTarget(nearId, "snap flickered while dragging toward the other street");
             ContinueGesture(ScreenPoint(shifted + offset - across * .03f));
             CheckTarget(farId, "drag did not deliberately switch to the other street");
             if (zoom == 1)
