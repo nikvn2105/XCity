@@ -147,6 +147,9 @@ namespace XCity
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void AutoStart()
         {
+#if XCITY_CAPTURE_PREVIEW
+            if (V2.RoadRibbonPreviewV2.TryStart()) return;
+#endif
             if (FindObjectOfType<XCityBootstrap>() != null) return;
             var host = new GameObject("XCityBootstrap");
             DontDestroyOnLoad(host);

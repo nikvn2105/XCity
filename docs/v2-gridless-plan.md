@@ -14,9 +14,9 @@
 - [x] **Pha 1 — Đồ thị Đường 3D**
   - [x] Bước 3: `RoadNetworkV2`, `RoadNode`, `RoadEdge` (Cubic Bezier 3D) & `RoadProfile` (`v2/p1-step3-road-network`)
   - [x] Bước 4: `SplitEdge` tự cắt giao điểm & `SnapEngine` (`v2/p1-step4-split-and-snap`)
-- [ ] **Pha 2 — Nút giao & Render Đường liên tục**
+- [x] **Pha 2 — Nút giao & Render Đường liên tục**
   - [x] Bước 5: `JunctionSolver` (Trim / Fillet / Ear-clipping Polygon / Crosswalks) (`v2/p2-step5-junction-solver`)
-  - [ ] Bước 6: `RoadRibbonRenderer` liên tục (Cầu / Hầm / Đại lộ 1 dải / LOD Bayer dither) (`v2/p2-step6-road-ribbon-renderer`)
+  - [x] Bước 6: `RoadRibbonRenderer` liên tục (Cầu / Hầm / Đại lộ 1 dải / LOD Bayer dither) (`v2/p2-step6-road-ribbon-renderer`)
 - [ ] **Pha 3 — Phân lô bám đường & Công trình tự do**
   - [x] Bước 7: `ZoneStrips` dọc cạnh đường & giải chồng lấn OBB SAT (`v2/p3-step7-zone-strips`)
   - [ ] Bước 8: `BuildingEntity`, gắn lại `BuildingMeshFactory` & `ConstructionSystem` (`v2/p3-step8-building-entities`)
@@ -213,22 +213,22 @@
 - **Mục tiêu:** Dựng mesh 3D mượt mà cho toàn bộ đường và nút giao từ `RoadNetworkV2` + `JunctionGeometry`, tận dụng 100% shader `XCityVertexColor` + `XCityGlow` và hệ thống `ChunkRenderScheduler` / `ChunkFadePool` (Bayer dither LOD) sẵn có.
 
 #### Thiết kế kỹ thuật & File cần tạo
-- [ ] Tạo `Assets/Scripts/V2/RoadRibbonRenderer.cs` (+ `.meta`):
-  - [ ] Chia không gian render theo chunk `32m × 32m` (giữ nguyên 4 mức LOD: `Full`, `Overview`, `Far`, `Hidden` và `FarBlock` gộp xa để giữ draw call thấp trên iOS).
-  - [ ] **Thân đường (`BuildEdgeRibbon`):** Lấy mẫu từ `s = trimStart` đến `s = edge.Length - trimEnd` với bước thích ứng (đoạn thẳng `4m`, đoạn cong `0.75m–1.5m` ở `Full`; thưa hơn ở `Overview`/`Far`).
+- [x] Tạo `Assets/Scripts/V2/RoadRibbonRenderer.cs` (+ `.meta`):
+  - [x] Chia không gian render theo chunk `32m × 32m` (giữ nguyên 4 mức LOD: `Full`, `Overview`, `Far`, `Hidden` và `FarBlock` gộp xa để giữ draw call thấp trên iOS).
+  - [x] **Thân đường (`BuildEdgeRibbon`):** Lấy mẫu từ `s = trimStart` đến `s = edge.Length - trimEnd` với bước thích ứng (đoạn thẳng `4m`, đoạn cong `0.75m–1.5m` ở `Full`; thưa hơn ở `Overview`/`Far`).
     - Vẽ đồng bộ các lớp trên cùng lát cắt ngang từ `RoadProfile`: lòng đường nhựa (`WetSurface = true`), vạch tim/làn đường (`LanePaint`), dải phân cách giữa (`Median` + hàng cây/đèn cho `Avenue`/`Boulevard`/`Highway`), bó vỉa (`CurbFace`), vỉa hè (`Paving`).
     - Tự động rải đèn đường & cây ven đường dọc theo chiều dài cung thực (không còn phụ thuộc tọa độ ô).
-  - [ ] **Nút giao (`BuildJunctionMesh`):** Dựng từ `JunctionGeometry`: đa giác lòng đường, dải vỉa hè bo góc `FilletArc`, vạch qua đường vuông góc nhánh, vũng sáng đèn giao lộ `_glow`.
-  - [ ] **Cầu, Cao tốc trên cao & Hầm (`BuildStructure`):**
+  - [x] **Nút giao (`BuildJunctionMesh`):** Dựng từ `JunctionGeometry`: đa giác lòng đường, dải vỉa hè bo góc `FilletArc`, vạch qua đường vuông góc nhánh, vũng sáng đèn giao lộ `_glow`.
+  - [x] **Cầu, Cao tốc trên cao & Hầm (`BuildStructure`):**
     - `Elevated` / `Bridge`: tự dựng dầm đáy bê tông (`DeckThickness`), tường bên, lan can, trụ cầu tự động rải cách đều `24m–32m` (tránh đặt trụ trên nước sâu thông thuyền hoặc trên đường/ray phía dưới), và tháp dây văng khi nhịp cầu nước dài `>= 40m`.
     - `Tunnel`: dựng cửa hầm (portal) tại 2 đầu chuyển tiếp mặt đất ↔ ngầm, ẩn mặt đường đoạn ngầm (chỉ hiện trong overlay giao thông/metro).
-- [ ] Tạo `Assets/Scripts/V2/TerrainChunkRendererV2.cs` (+ `.meta`):
-  - [ ] Dựng mesh địa hình từ `ContinuousHeightmap` theo chunk `32m × 32m` (giữ nguyên `_XCityTerrainField`, `_XCityShoreTex`, nước ngọt, bãi biển và cây cỏ tự nhiên từ `CityChunkRenderer.Terrain.cs`).
+- [x] Tạo `Assets/Scripts/V2/TerrainChunkRendererV2.cs` (+ `.meta`):
+  - [x] Dựng mesh địa hình từ `ContinuousHeightmap` theo chunk `32m × 32m` (giữ nguyên `_XCityTerrainField`, `_XCityShoreTex`, nước ngọt, bãi biển và cây cỏ tự nhiên từ `CityChunkRenderer.Terrain.cs`).
 
 #### Kiểm chứng & Tiêu chí hoàn thành
-- [ ] Viết scene/preview harness `#if XCITY_CAPTURE_PREVIEW` chụp kiểm chứng: ngã 3/4/5 góc chéo, đại lộ cong nối phố nhỏ, cầu vượt cong qua sông, nút giao hình thoi trên cao & mặt đất.
-- [ ] Đo hiệu năng: 0 cảnh báo vượt 65.000 vertex/chunk, giữ draw call tương đương hoặc thấp hơn v1.
-- [ ] Chạy pass `verify-unity-meta.py`, `dotnet test`, `XCity.CompileCheck` (cả 2 mode).
+- [x] Viết scene/preview harness `#if XCITY_CAPTURE_PREVIEW` chụp kiểm chứng: ngã 3/4/5 góc chéo, đại lộ cong nối phố nhỏ, cầu vượt cong qua sông, nút giao hình thoi trên cao & mặt đất.
+- [x] Đo hiệu năng: 0 cảnh báo vượt 65.000 vertex/chunk, giữ draw call tương đương hoặc thấp hơn v1.
+- [x] Chạy pass `verify-unity-meta.py`, `dotnet test`, `XCity.CompileCheck` (cả 2 mode).
 
 ---
 
