@@ -19,6 +19,10 @@ namespace XCity
         private Vector2 _roadDragDirection;
         private MeshRenderer _roadSnapHighlight;
         private Mesh _roadSnapHighlightMesh;
+        private RectTransform _roadJoinAngle;
+        private Text _roadJoinAngleText;
+        private Vector3 _roadJoinAnglePoint;
+        private int _roadJoinDegrees = -1;
         private bool _roadSnapEnabled = true;
         private Button _roadSnapToggle;
         private Text _roadSnapCaption, _roadMeasurements;
@@ -231,6 +235,7 @@ namespace XCity
             _roadSnapPointer = null;
             _roadDragDirection = default;
             if (_roadSnapHighlight != null) _roadSnapHighlight.gameObject.SetActive(false);
+            HideRoadJoinAngle();
         }
 
         private void DrawRoadSnapHighlight()
@@ -239,6 +244,7 @@ namespace XCity
             if (!show)
             {
                 if (_roadSnapHighlight != null) _roadSnapHighlight.gameObject.SetActive(false);
+                HideRoadJoinAngle();
                 return;
             }
             if (_roadSnapHighlight == null)
@@ -255,9 +261,13 @@ namespace XCity
 
             _roadGuideBuilder.Clear();
             RoadPoint point = _roadSnapTarget.Point;
+            RoadPoint targetRay = _roadSnapTarget.Heading;
+            bool fixedRay = false;
             if (_roadSnapTarget.Arc is RoadArc arc)
             {
                 float center = arc.ClosestDistance(point);
+                fixedRay = center < .001f || arc.Length - center < .001f;
+                if (arc.Length - center < .001f) targetRay *= -1f;
                 float from = Mathf.Max(0f, center - 1.35f), to = Mathf.Min(arc.Length, center + 1.35f);
                 RoadPoint previous = arc.Sample(from, out var heading);
                 for (int i = 1; i <= 12; i++)
@@ -285,8 +295,12 @@ namespace XCity
                 _roadGuideBuilder.AddTriangle(marker, OnTerrain(rim, .24f), OnTerrain(next, .24f), Vector3.up, Color.white);
                 rim = next;
             }
+            if (_roadSnap == RoadSnap.Centerline && targetRay.LengthSquared > 0f && _curvePreviewEnd.HasValue)
+                DrawRoadJoinAngle(point, targetRay, fixedRay);
+            else HideRoadJoinAngle();
             _roadGuideBuilder.ApplyTo(_roadSnapHighlightMesh);
             _roadSnapHighlight.gameObject.SetActive(true);
+            PositionRoadJoinAngle();
 
             void Strip(RoadPoint start, RoadPoint startHeading, RoadPoint end, RoadPoint endHeading)
             {
@@ -301,6 +315,88 @@ namespace XCity
                 float x = p.X * CellSize, z = p.Z * CellSize;
                 return new Vector3(x, WorldTerrain.SurfaceY(x, z, CellSize) + lift, z);
             }
+        }
+
+        private void DrawRoadJoinAngle(RoadPoint point, RoadPoint targetRay, bool fixedRay)
+        {
+            var branch = RoadCurve(_roadAnchor.Value, _curvePreviewEnd.Value);
+            // The endpoint tangent runs from the control point into the join. Draw the ray back into the branch.
+            var back = new RoadPoint(branch.cx - branch.bx, branch.cz - branch.bz);
+            if (!fixedRay && RoadPoint.Dot(targetRay, back) < 0f) targetRay *= -1f;
+            float radians = Mathf.Atan2(targetRay.X * back.Z - targetRay.Z * back.X, RoadPoint.Dot(targetRay, back));
+            var across = targetRay.Right * -1f;
+            const float radius = .85f, halfStroke = .038f;
+            const int sections = 16;
+            Color32 tint = UiTheme.Warning;
+
+            DrawRay(targetRay);
+            if (Mathf.Abs(radians) > .015f)
+            {
+                DrawRay(back.Unit);
+                var previous = targetRay;
+                for (int i = 1; i <= sections; i++)
+                {
+                    var next = Direction(radians * i / sections);
+                    _roadGuideBuilder.AddQuad(Vertex(previous * (radius - halfStroke)), Vertex(previous * (radius + halfStroke)),
+                        Vertex(next * (radius + halfStroke)), Vertex(next * (radius - halfStroke)), Vector3.up, tint);
+                    previous = next;
+                }
+            }
+
+            if (_roadJoinAngle == null)
+            {
+                var pill = CreatePanel(_safeAreaRoot, "RoadJoinAngle", Vector2.one * .5f, Vector2.one * .5f,
+                    new Vector2(-25f, -11f), new Vector2(25f, 11f), UiTheme.PanelSolid).GetComponent<Image>();
+                pill.raycastTarget = false;
+                UiTheme.Round(pill, UiTheme.PanelRadius);
+                _roadJoinAngle = pill.rectTransform;
+                _roadJoinAngle.SetAsFirstSibling();
+                _roadJoinAngleText = BuildLabel(_roadJoinAngle, "", UiTheme.SmallSize, Vector2.zero, Vector2.one,
+                    Vector2.zero, Vector2.zero);
+                _roadJoinAngleText.color = UiTheme.Warning;
+            }
+
+            int degrees = Mathf.RoundToInt(Mathf.Abs(radians) * Mathf.Rad2Deg);
+            if (_roadJoinDegrees != degrees) _roadJoinAngleText.text = UiText.RoadJoinAngle(degrees);
+            _roadJoinDegrees = degrees;
+            _roadJoinAnglePoint = Vertex(Direction(radians * .5f) * (radius + .48f));
+
+            RoadPoint Direction(float angle) => targetRay * Mathf.Cos(angle) + across * Mathf.Sin(angle);
+
+            Vector3 Vertex(RoadPoint offset)
+            {
+                var p = point + offset;
+                float x = p.X * CellSize, z = p.Z * CellSize;
+                return new Vector3(x, WorldTerrain.SurfaceY(x, z, CellSize) + .29f, z);
+            }
+
+            void DrawRay(RoadPoint ray)
+            {
+                var side = ray.Right * halfStroke;
+                _roadGuideBuilder.AddQuad(Vertex(ray * .19f - side), Vertex(ray * radius - side),
+                    Vertex(ray * radius + side), Vertex(ray * .19f + side), Vector3.up, tint);
+            }
+        }
+
+        private void HideRoadJoinAngle()
+        {
+            _roadJoinDegrees = -1;
+            if (_roadJoinAngle != null) _roadJoinAngle.gameObject.SetActive(false);
+        }
+
+        private void PositionRoadJoinAngle()
+        {
+            if (_roadJoinAngle == null || _roadJoinDegrees < 0) return;
+            bool visible = _roadSnapHighlight.gameObject.activeSelf && !_buildViewOnly;
+            if (visible)
+            {
+                Vector3 screen = _cam.WorldToScreenPoint(_roadJoinAnglePoint);
+                bool projected = RectTransformUtility.ScreenPointToLocalPointInRectangle(_safeAreaRoot, screen, null, out var local);
+                visible = screen.z > 0 && projected &&
+                    _safeAreaRoot.rect.Contains(local);
+                if (visible) _roadJoinAngle.anchoredPosition = local - _safeAreaRoot.rect.center;
+            }
+            _roadJoinAngle.gameObject.SetActive(visible);
         }
 
 #if UNITY_IOS && !UNITY_EDITOR
@@ -371,9 +467,9 @@ namespace XCity
             _roadSnap = snap;
             bool moved = !(_streetEnd is RoadPoint previous) || (point - previous).LengthSquared >= .0001f;
             if (!changedTarget && !moved) return;
+            if (moved) SetRoadPlacementEnd(point);
             DrawRoadSnapHighlight();
             if (!moved) return;
-            SetRoadPlacementEnd(point);
             ShowConstructionDirections(_curveIssue == null);
             RefreshHUD();
         }
@@ -821,6 +917,7 @@ namespace XCity
             if (_curvePreviewEnd is Vector2Int end && CitySimulation.IsInBounds(end.x, end.y))
                 _curvePreviewPath = CitySimulation.RasterizeSegment(RoadCurve(_roadAnchor.Value, end));
             RefreshBuildReview();
+            DrawRoadSnapHighlight();
         }
 
         private void RefreshCurvatureControls()
@@ -831,6 +928,7 @@ namespace XCity
             if (_roadSnapHighlight != null)
                 _roadSnapHighlight.gameObject.SetActive(roadActive && _streetEnd.HasValue &&
                     _activeRoadType == RoadType.Street && _roadSnap is RoadSnap.Centerline or RoadSnap.Entrance);
+            PositionRoadJoinAngle();
             _roadSnapToggle.gameObject.SetActive(roadActive && _pendingBuild == PendingBuild.None);
             _roadSnapCaption.text = _roadSnapEnabled ? "Hút điểm bật" : "Hút điểm tắt";
             _roadMeasurements.transform.parent.gameObject.SetActive(roadActive && _streetEnd.HasValue);

@@ -233,6 +233,7 @@ namespace XCity
             BeginGesture(ScreenPoint(start - across * .35f));
             ContinueGesture(ScreenPoint(center + across * .03f));
             CheckTarget(nearId, "road should beat its nearby driveway");
+            CheckReview(_roadJoinDegrees == 90, "perpendicular streets did not show a right angle");
             RoadPoint shifted = center + along * .65f;
             ContinueGesture(ScreenPoint(shifted + across * .05f));
             CheckTarget(nearId, "sliding lost the selected street");
@@ -263,17 +264,26 @@ namespace XCity
             CheckTarget(nearId, "release changed the selected street");
             CheckReview(_pendingBuild == PendingBuild.Curve && _confirmBuild.interactable && _streetEnd.Equals(previewEnd),
                 "release changed or invalidated the shown join");
+            int straightAngle = _roadJoinDegrees;
+            _roadBendSlider.value = 1f;
+            var bent = new RoadArc(RoadCurve(_roadAnchor.Value, _curvePreviewEnd.Value));
+            bent.Sample(bent.Length, out var approach);
+            int expected = Mathf.RoundToInt(Mathf.Acos(Mathf.Clamp01(Mathf.Abs(RoadPoint.Dot(approach, along)))) * Mathf.Rad2Deg);
+            CheckReview(_roadJoinDegrees == expected && _roadJoinDegrees != straightAngle && _streetEnd.Equals(previewEnd),
+                "curving the branch did not update its tangent angle at the same join");
+            _roadBendSlider.value = 0f;
+            CheckReview(_roadJoinDegrees == straightAngle, "resetting curvature did not restore the original angle");
             int segments = _city.RoadSegments.Count;
             _confirmBuild.onClick.Invoke();
-            CheckReview(_city.RoadSegments.Count == segments + 1 && !_roadSnapHighlight.gameObject.activeSelf,
-                "confirm did not build the shown road and clear its highlight");
+            CheckReview(_city.RoadSegments.Count == segments + 1 && !_roadSnapHighlight.gameObject.activeSelf &&
+                !_roadJoinAngle.gameObject.activeSelf, "confirm did not build the shown road and clear its guides");
             var anchor = RoadPlacementCell(start);
             var destination = RoadPlacementCell(center - along * 5f);
             var route = new System.Collections.Generic.List<int>();
             CheckReview(_city.Roads.TryFindPath(anchor.x, anchor.y, destination.x, destination.y, route),
                 "built branch has no driving route to the selected street");
             ClearRoadAnchor();
-            Debug.Log($"XCITY_STREET_SNAP zoom={zoom} driveway=pass slide=pass hold=pass switch=pass release=pass route=pass");
+            Debug.Log($"XCITY_STREET_SNAP zoom={zoom} driveway=pass slide=pass hold=pass switch=pass release=pass route=pass angle=pass");
 
             Vector2 ScreenPoint(RoadPoint p)
             {
@@ -282,7 +292,8 @@ namespace XCity
             }
 
             void CheckTarget(int id, string issue) => CheckReview(_roadSnap == RoadSnap.Centerline &&
-                _roadSnapTarget.Segment == id && _roadSnapHighlight != null && _roadSnapHighlight.gameObject.activeSelf,
+                _roadSnapTarget.Segment == id && _roadSnapHighlight != null && _roadSnapHighlight.gameObject.activeSelf &&
+                _roadJoinAngle != null && _roadJoinAngle.gameObject.activeSelf,
                 $"{issue} at zoom {zoom} (snap={_roadSnap}, segment={_roadSnapTarget.Segment}, expected={id})");
         }
 

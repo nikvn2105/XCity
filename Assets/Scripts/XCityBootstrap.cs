@@ -1886,6 +1886,7 @@ namespace XCity
             FitBuildBar();
             RotateBuildCardArtwork(Time.unscaledTime);
             PositionTerrainDelta();
+            PositionRoadJoinAngle();
             _city.SignalClock = _city.TickCount * (double)TickInterval + _simulationTimer.Remainder;
             UpdateTrafficLightVisuals();
             RefreshSceneDetail(2);

@@ -703,6 +703,8 @@ namespace XCity
         public const string StarterBulldozeTap = "Chạm từng đoạn cao tốc khởi đầu để xem cảnh báo trước khi phá.";
 
         public const string HighwayCurveBlocked = "Đường cong cần đủ chỗ cho dải 3 ô và bán kính ít nhất 8 ô.";
+        public static string RoadJoinAngle(int degrees) => $"{degrees}°";
+
         public const string RoadTapStart = "Chạm điểm đầu rồi điểm cuối, hoặc kéo để vẽ đường";
         public const string SampleCity = "Thành phố mẫu";
         public const string SandboxOff = "Thử nghiệm: Tắt";

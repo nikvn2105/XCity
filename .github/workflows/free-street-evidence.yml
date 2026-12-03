@@ -89,7 +89,7 @@ jobs:
           test -s "$folder/street-snap-near.png"
           test -s "$folder/street-snap-far.png"
           for zoom in 0 1 2; do
-            grep -q "XCITY_STREET_SNAP zoom=$zoom driveway=pass slide=pass hold=pass switch=pass release=pass route=pass" "$folder/player.log"
+            grep -q "XCITY_STREET_SNAP zoom=$zoom driveway=pass slide=pass hold=pass switch=pass release=pass route=pass angle=pass" "$folder/player.log"
           done
 
       - name: Check overlay dismissal and tool switching in the Unity player
