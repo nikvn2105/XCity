@@ -28,7 +28,7 @@ namespace XCity
             RoadType b = (RoadType)Enum.Parse(typeof(RoadType), Option("-joinB", "Street"), true);
             float angle = float.Parse(Option("-joinAngle", "30"), CultureInfo.InvariantCulture);
             string contact = Option("-joinContact", "end");
-            string[] contacts = { "end", "body", "cross", "parallel", "short", "blocked", "chunk", "overpass", "undo" };
+            string[] contacts = { "end", "body", "cross", "parallel", "short", "blocked", "chunk", "overpass", "undo", "inside" };
             bool reverse = Array.IndexOf(args, "-joinReverse") >= 0;
             bool batch = Array.IndexOf(args, "-joinBatch") >= 0;
             float bendA = float.Parse(Option("-joinBendA", "0"), CultureInfo.InvariantCulture);
@@ -86,7 +86,14 @@ namespace XCity
                     prepared = _city.TryBuildSliderRoad(RoadSegment.FromBend(far, near, reverse ? a : b, 0));
                     if (prepared) undo++;
                 }
-                if (contact == "blocked" && _city.TrySetCell((int)outer.X, (int)outer.Z, CellType.Residential)) undo++;
+                if (contact == "blocked" || contact == "inside")
+                {
+                    var obstacle = contact == "blocked" ? outer :
+                        join + new RoadPoint(-1, direction.Z >= 0 ? 1 : -1);
+                    bool placed = _city.TrySetCell((int)obstacle.X, (int)obstacle.Z, CellType.Residential);
+                    prepared &= placed;
+                    if (placed) undo++;
+                }
                 _camTarget = new Vector3(join.X * CellSize, WorldTerrain.SurfaceY((int)join.X,(int)join.Z), join.Z * CellSize);
                 _camYaw = 0; _camPitch = 70; _camDistance = 125;
                 UpdateCameraTransform();
@@ -125,13 +132,26 @@ namespace XCity
                     if (run) continue;
                 }
                 if (ready && _pendingBuild != PendingBuild.None && _confirmBuild.interactable) _confirmBuild.onClick.Invoke();
+                if (ready && _pendingBuild == PendingBuild.None) ClearRoadAnchor();
                 _cityRenderer.RebuildDirtyChunks(int.MaxValue);
                 yield return new WaitForEndOfFrame();
                 WriteUiKitPreviewFrame("built.png");
                 bool changed = before != JsonUtility.ToJson(_city.CreateSnapshot());
                 if (changed && ready) undo++;
                 var route = new List<int>();
-                bool forward = Route(left, outer), backward = Route(outer, left);
+                // Sample inside each arm: a quantized endpoint can end up across a tile boundary.
+                var source = RoadArc.Edge(left, join);
+                var branch = RoadArc.Edge(outer, join);
+                if (quoted.HasValue)
+                {
+                    var drawn = new RoadArc(quoted.Value);
+                    var inside = drawn.Sample(drawn.Length * .2f, out _);
+                    if (reverse) source = inside; else branch = inside;
+                }
+                var seeded = new RoadArc(seed);
+                var approach = seeded.Sample(seeded.Length * .2f, out _);
+                if (reverse) branch = approach; else source = approach;
+                bool forward = Route(source, branch), backward = Route(branch, source);
                 string match = "n/a";
                 if (ready && quoted.HasValue && _activeRoadType != RoadType.Highway)
                 {
@@ -159,7 +179,7 @@ namespace XCity
                         yield return new WaitForEndOfFrame();
                         WriteUiKitPreviewFrame("restored.png");
                     }
-                    result += $" demolitionStaged={staged} restoredRoute={Route(left, outer)}";
+                    result += $" demolitionStaged={staged} restoredRoute={Route(source, branch)}";
                 }
                 File.WriteAllText(Path.Combine(_previewOutput,"result.txt"), result);
                 Debug.Log("XCITY_JOIN " + result);

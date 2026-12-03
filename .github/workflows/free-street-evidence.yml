@@ -78,7 +78,7 @@ jobs:
         run: |
           exe="$(find build/StandaloneLinux64 -maxdepth 2 -type f -name XCity | head -n1)"
           chmod +x "$exe" || sudo chmod +x "$exe"
-          for spec in 'end 30 Street Street' 'body 30 Street Street' 'end 0 Street Avenue' 'end 0 Avenue Street' 'end -47 Street Street 1 1' 'body 90 Boulevard Street' 'body 90 Pedestrian Street' 'parallel 0 Street Street 0 1' 'body -90 Street OneWay' 'cross 90 Street Street' 'end 180 Street Street' 'short 160 Street Street' 'blocked 30 Street Street' 'chunk 30 Street Street' 'undo 30 Street Street' 'overpass 90 Highway Street' 'end 0 Street Avenue 0 0 reverse' 'end 30 Street Street 0 1' 'body -30 Street Street'; do
+          for spec in 'end 30 Street Street' 'body 30 Street Street' 'end 0 Street Avenue' 'end 0 Avenue Street' 'end -47 Street Street 1 1' 'body 90 Boulevard Street' 'body 90 Pedestrian Street' 'parallel 0 Street Street 0 1' 'body -90 Street OneWay' 'cross 90 Street Street' 'end 180 Street Street' 'short 160 Street Street' 'blocked 30 Street Street' 'chunk 30 Street Street' 'undo 30 Street Street' 'overpass 90 Highway Street' 'end 0 Street Avenue 0 0 reverse' 'end 30 Street Street 0 1' 'body -30 Street Street' 'inside 90 Street Street' 'end -17.5 Street Street' 'end 161.80614 Street Street'; do
             read -r contact angle a b bendA bendB order <<< "$spec"
             folder="$PWD/preview/joins/$contact-$angle-$a-$b"
             optional=()
