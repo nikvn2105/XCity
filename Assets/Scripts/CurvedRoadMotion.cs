@@ -70,8 +70,8 @@ namespace XCity
                 if (motion.HasPath) end = end.WithEnds(motion.TilePoint(0f), motion.TilePoint(1f));
                 // An old grid road hands over to the plain grid lane where the patch ends.
                 else if (gridEnter.HasValue && gridExit.HasValue) end = end.WithEnds(gridEnter.Value, gridExit.Value);
-                // A tile on a grid junction has no ordinary lane; meet the neighbour's lane instead.
-                else end = city.RoadCurves.MatchNeighbourEnds(end, cell.x, cell.y, incoming, outgoing, side,
+                // When the neighbouring tile uses grid motion, its edge can differ from this tile's spline.
+                if (!motion.HasPath || backEdge.HasValue || aheadEdge.HasValue) end = city.RoadCurves.MatchNeighbourEnds(end, cell.x, cell.y, incoming, outgoing, side,
                     enterSide, exitSide, route, routeIndex, backEdge, aheadEdge);
                 motion = ForEndPass(end, cellSize);
                 return true;

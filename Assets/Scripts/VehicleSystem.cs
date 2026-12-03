@@ -1615,11 +1615,11 @@ namespace XCity
                 gridExit = new RoadPoint(p2.x / _cellSize, p2.z / _cellSize);
             }
             RoadPoint? backEdge = null, aheadEdge = null;
-            if (_city.SegmentAt(cell.x, cell.y) != 0)
+            if (_city.RoadCurves.TryEndTile(cell.x, cell.y, out _))
             {
-                // An authored road end next to an old grid road meets that road's own lane edge.
-                backEdge = LegacyLaneEdge(vehicle, cell - Dir2D[vehicle.InDir], vehicle.InDir, atExit: true);
-                aheadEdge = LegacyLaneEdge(vehicle, cell + Dir2D[vehicle.OutDir], vehicle.OutDir, atExit: false);
+                // A neighbouring tile can use grid motion even when it belongs to an authored segment.
+                backEdge = GridLaneEdge(vehicle, cell - Dir2D[vehicle.InDir], vehicle.InDir, atExit: true);
+                aheadEdge = GridLaneEdge(vehicle, cell + Dir2D[vehicle.OutDir], vehicle.OutDir, atExit: false);
             }
             return CurvedRoadMotion.TryCreate(_city, cell, vehicle.InDir, vehicle.OutDir,
                     IsAvenue(cell) ? AvenueLane(vehicle) : IsPedestrian(cell) ? 0.125f : 0.17f, LaneOffset(vehicle, cell - Dir2D[vehicle.InDir]),
@@ -1628,17 +1628,18 @@ namespace XCity
                     backEdge, aheadEdge);
         }
 
-        // Where an old grid road's plain lane meets the shared edge with the vehicle's cell, in cell units.
-        // Null when the neighbour is not a plain grid road (authored, off the map, or itself a road end).
-        private RoadPoint? LegacyLaneEdge(Vehicle vehicle, Vector2Int neighbour, int direction, bool atExit)
+        // Grid fallback at the neighbouring tile, in cell units. The road curve code uses this
+        // only when that tile has no ordinary spline for the routed move.
+        private RoadPoint? GridLaneEdge(Vehicle vehicle, Vector2Int neighbour, int direction, bool atExit)
         {
             if ((uint)neighbour.x >= CitySimulation.GridSize || (uint)neighbour.y >= CitySimulation.GridSize ||
-                _city.SegmentAt(neighbour.x, neighbour.y) != 0 || _city.RoadCurves.TryEndTile(neighbour.x, neighbour.y, out _) ||
+                _city.RoadCurves.TryEndTile(neighbour.x, neighbour.y, out _) ||
                 _city.Roads.GetConnections(neighbour.x, neighbour.y) == RoadConnections.None) return null;
             float half = _cellSize * 0.5f;
-            float offset = GridLaneOffset(vehicle, neighbour, vehicle.Cell, direction, entering: !atExit) * _cellSize;
+            float offset = GridLaneOffset(vehicle, neighbour, vehicle.Cell, direction, entering: atExit);
             var center = new Vector3((neighbour.x + 0.5f) * _cellSize, 0.05f, (neighbour.y + 0.5f) * _cellSize);
-            var point = center + Dir3D[direction] * (atExit ? half : -half) + Right3D[direction] * offset;
+            var point = center + Dir3D[direction] * (atExit ? half : -half) + Right3D[direction] * (offset * _cellSize);
+            CurvedRoadMotion.MatchNeighbor(_city, neighbour, direction, entering: !atExit, offset, _cellSize, ref point);
             return new RoadPoint(point.x / _cellSize, point.z / _cellSize);
         }
 

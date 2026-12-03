@@ -70,7 +70,7 @@ namespace XCity
         // lane starts, so the native ends take the neighbour's own edge point.
         internal RoadEndPass MatchNeighbourEnds(RoadEndPass pass, int x, int z, int incoming, int outgoing, float side,
             float enterSide, float exitSide, IReadOnlyList<int> route, int routeIndex,
-            RoadPoint? legacyBack = null, RoadPoint? legacyAhead = null)
+            RoadPoint? gridBack = null, RoadPoint? gridAhead = null)
         {
             if (route == null || routeIndex < 1 || routeIndex >= route.Count ||
                 route[routeIndex - 1] != incoming || route[routeIndex] != outgoing) return pass;
@@ -81,15 +81,15 @@ namespace XCity
                 var back = Step(incoming);
                 fixEnter = TryLaneEdge(x - (int)back.X, z - (int)back.Z, route[routeIndex - 2], incoming, side, side,
                     enterSide, route, routeIndex - 1, true, out enter);
-                // An old grid road next door has no span; it hands over at its plain lane edge.
-                if (!fixEnter && legacyBack.HasValue) { enter = legacyBack.Value; fixEnter = true; }
+                // A tile without an ordinary spline hands over at its grid lane edge.
+                if (!fixEnter && gridBack.HasValue) { enter = gridBack.Value; fixEnter = true; }
             }
             if (pass.NativeExit && routeIndex + 1 < route.Count)
             {
                 var ahead = Step(outgoing);
                 fixExit = TryLaneEdge(x + (int)ahead.X, z + (int)ahead.Z, outgoing, route[routeIndex + 1], side, exitSide,
                     side, route, routeIndex + 1, false, out exit);
-                if (!fixExit && legacyAhead.HasValue) { exit = legacyAhead.Value; fixExit = true; }
+                if (!fixExit && gridAhead.HasValue) { exit = gridAhead.Value; fixExit = true; }
             }
             return fixEnter || fixExit ? pass.WithEnds(enter, exit, fixEnter, fixExit) : pass;
         }
