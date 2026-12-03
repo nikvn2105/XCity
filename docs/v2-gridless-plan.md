@@ -8,9 +8,9 @@
 
 ## Bảng theo dõi tiến độ tổng thể
 
-- [ ] **Pha 0 — Nền tảng không lưới**
+- [x] **Pha 0 — Nền tảng không lưới**
   - [x] Bước 1: Lõi định danh `EntityId` / `EntityPool<T>` & `SpatialHash2D` (`v2/p0-step1-entity-spatial`)
-  - [ ] Bước 2: Địa hình liên tục `ContinuousHeightmap` & `CutAndFill` (`v2/p0-step2-continuous-terrain`)
+  - [x] Bước 2: Địa hình liên tục `ContinuousHeightmap` & `CutAndFill` (`v2/p0-step2-continuous-terrain`)
 - [ ] **Pha 1 — Đồ thị Đường 3D**
   - [ ] Bước 3: `RoadNetworkV2`, `RoadNode`, `RoadEdge` (Cubic Bezier 3D) & `RoadProfile` (`v2/p1-step3-road-network`)
   - [ ] Bước 4: `SplitEdge` tự cắt giao điểm & `SnapEngine` (`v2/p1-step4-split-and-snap`)
@@ -87,23 +87,23 @@
 - **Mục tiêu:** Xóa bỏ sự phụ thuộc vào static singleton `WorldTerrain` và bậc thang 4 cấp cứng (`tiers 0..3`); chuyển sang trường độ cao liên tục hỗ trợ đường cong đi mượt qua dốc và tự động san đất/đắp nền dưới mặt đường & móng nhà.
 
 #### Thiết kế kỹ thuật & File cần tạo/sửa
-- [ ] Tạo `Assets/Scripts/Simulation/V2/ContinuousHeightmap.cs` (+ `.meta`):
-  - [ ] Instance class (không dùng static global state để test chạy song song an toàn và mở được nhiều map/preview).
-  - [ ] Độ phân giải đỉnh `513 × 513` (khoảng cách đỉnh `4.0m`, tổng bản đồ `2048m × 2048m`), lưu `float[] _baseHeights` (từ `MapGenerator`), `float[] _editedHeights` (từ Terraform & `CutAndFill`), `WaterKind[] _waterKinds`, `byte[] _sand`.
-  - [ ] `SampleHeight(float worldX, float worldZ)` nội suy song tuyến/bicubic mượt liên tục (`C1`), `SampleNormal(float worldX, float worldZ)`, `SampleSlope(float worldX, float worldZ)`, `IsLand(float worldX, float worldZ)`, `WaterDepth(float worldX, float worldZ)`.
-  - [ ] Cơ chế `TerrainPatchDiff` (lưu danh sách `(int vertexIndex, float oldHeight, float newHeight)`) phục vụ **Undo/Redo** và **Delta Save (`HeightDeltas[]`)**.
-- [ ] Tạo `Assets/Scripts/Simulation/V2/TerrainCutAndFill.cs` (+ `.meta`):
-  - [ ] `ApplyRoadGrading(CubicBezier3D curve, float halfWidth, float embankmentWidth, List<HeightEdit> outEdits)`: nâng/hạ các đỉnh trong dải mặt đường bằng cao độ spline, vuốt taluy mượt bằng `smoothstep` ra hai bên `embankmentWidth` (không làm biến dạng mặt nước).
-  - [ ] `ApplyParcelGrading(Obb2D parcel, float targetY, float blendMargin, List<HeightEdit> outEdits)`: san phẳng nền móng công trình ở góc xoay bất kỳ.
-  - [ ] `QuoteGradingCost(...)` tính khối lượng đào/đắp ($m^3$) ra chi phí san nền.
-- [ ] Viết adapter chuyển đổi kết quả sinh map từ `MapGenerator.cs` / `MapGenerator.Water.cs` / `MapGenerator.Terraces.cs` sang khởi tạo `ContinuousHeightmap` (giữ nguyên 6 `MapStyle`: `Classic`, `Continent`, `Islands`, `RiverDelta`, `CoastalBay`, `HighlandValley`, vẫn đảm bảo sông chảy ra biển, bãi biển rộng và cảng nước sâu).
-- [ ] Cập nhật `Tests/XCity.Simulation.Tests/XCity.Simulation.Tests.csproj`.
+- [x] Tạo `Assets/Scripts/Simulation/V2/ContinuousHeightmap.cs` (+ `.meta`):
+  - [x] Instance class (không dùng static global state để test chạy song song an toàn và mở được nhiều map/preview).
+  - [x] Độ phân giải đỉnh `513 × 513` (khoảng cách đỉnh `4.0m`, tổng bản đồ `2048m × 2048m`), lưu `float[] _baseHeights` (từ `MapGenerator`), `float[] _editedHeights` (từ Terraform & `CutAndFill`), `WaterKind[] _waterKinds`, `byte[] _sand`.
+  - [x] `SampleHeight(float worldX, float worldZ)` nội suy song tuyến/bicubic mượt liên tục (`C1`), `SampleNormal(float worldX, float worldZ)`, `SampleSlope(float worldX, float worldZ)`, `IsLand(float worldX, float worldZ)`, `WaterDepth(float worldX, float worldZ)`.
+  - [x] Cơ chế `TerrainPatchDiff` (lưu danh sách `(int vertexIndex, float oldHeight, float newHeight)`) phục vụ **Undo/Redo** và **Delta Save (`HeightDeltas[]`)**.
+- [x] Tạo `Assets/Scripts/Simulation/V2/TerrainCutAndFill.cs` (+ `.meta`):
+  - [x] `ApplyRoadGrading(ReadOnlySpan<Vec3> centerline, float halfWidth, float embankmentWidth, List<HeightEdit> outEdits)`: nâng/hạ các đỉnh trong dải mặt đường bằng cao độ spline, vuốt taluy mượt bằng `smoothstep` ra hai bên `embankmentWidth` (không làm biến dạng mặt nước).
+  - [x] `ApplyParcelGrading(Obb2D parcel, float targetY, float blendMargin, List<HeightEdit> outEdits)`: san phẳng nền móng công trình ở góc xoay bất kỳ.
+  - [x] `QuoteGradingCost(...)` tính khối lượng đào/đắp ($m^3$) ra chi phí san nền.
+- [x] Viết adapter chuyển đổi kết quả sinh map từ `MapGenerator.cs` / `MapGenerator.Water.cs` / `MapGenerator.Terraces.cs` sang khởi tạo `ContinuousHeightmap` (giữ nguyên 6 `MapStyle`: `Classic`, `Continent`, `Islands`, `RiverDelta`, `CoastalBay`, `HighlandValley`, vẫn đảm bảo sông chảy ra biển, bãi biển rộng và cảng nước sâu).
+- [x] Cập nhật `Tests/XCity.Simulation.Tests/XCity.Simulation.Tests.csproj`.
 
 #### Kiểm chứng & Tiêu chí hoàn thành
-- [ ] Tạo `Tests/XCity.Simulation.Tests/V2TerrainTests.cs`:
-  - [ ] Test tất cả 6 `MapStyle` sinh thành công trên `ContinuousHeightmap` với `SampleHeight` liên tục (không có bước nhảy đột ngột giữa 2 điểm cách nhau `0.1m`).
-  - [ ] Test `ApplyRoadGrading` và `ApplyParcelGrading`: mặt đất dưới đường/nhà phẳng đúng `targetY` (sai số `< 0.01m`), hoàn tác bằng `TerrainPatchDiff` khôi phục bit-for-bit như ban đầu.
-- [ ] Chạy pass `verify-unity-meta.py`, `dotnet test`, `XCity.CompileCheck`.
+- [x] Tạo `Tests/XCity.Simulation.Tests/V2TerrainTests.cs`:
+  - [x] Test tất cả 6 `MapStyle` sinh thành công trên `ContinuousHeightmap` với `SampleHeight` liên tục (không có bước nhảy đột ngột giữa 2 điểm cách nhau `0.1m`).
+  - [x] Test `ApplyRoadGrading` và `ApplyParcelGrading`: mặt đất dưới đường/nhà phẳng đúng `targetY` (sai số `< 0.01m`), hoàn tác bằng `TerrainPatchDiff` khôi phục bit-for-bit như ban đầu.
+- [x] Chạy pass `verify-unity-meta.py`, `dotnet test`, `XCity.CompileCheck`.
 
 ---
 
