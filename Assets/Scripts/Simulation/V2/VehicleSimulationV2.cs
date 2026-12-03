@@ -47,7 +47,7 @@ namespace XCity.V2
             internal LaneId[] Route;
             internal int Index, FirstHold = -1;
             internal readonly Entry Body = new Entry(), Shadow = new Entry();
-            internal float ChangeOffset, ChangeStart;
+            internal float ChangeOffset, ChangeStart, ChangeLength;
             internal int StopIndex = -1;
             internal float StopDistance, Dwell, CurbOffset;
             internal bool Departing;
@@ -278,7 +278,7 @@ namespace XCity.V2
             ref var a = ref t.Agent;
             var from = _graph.EdgeLanes[a.CurrentLane.Index];
             var to = _graph.EdgeLanes[next.Index];
-            float s = a.Distance / from.Length * to.Length;
+            float s = to.Geometry.DistanceAtParameter(from.Geometry.ParameterAt(a.Distance));
             if (!Room(next, s, a.Length)) return;
             Remove(t.Body);
             Insert(t.Shadow, from.Id, a.Distance);
@@ -286,6 +286,7 @@ namespace XCity.V2
             a.CurrentLane = next; a.Distance = s; t.Index++;
             t.ChangeOffset = (from.LateralOffset - to.LateralOffset) * (from.Forward ? 1 : -1);
             t.ChangeStart = t.Agent.Travelled;
+            t.ChangeLength = Math.Clamp(to.Length - s, .01f, 10f);
         }
         private void Advance(Trip t, float dt)
         {
@@ -304,8 +305,13 @@ namespace XCity.V2
             }
             float remaining = Length(a.CurrentLane) - a.Distance;
             float room = GapTo(t, t.Body.Ahead, -a.Distance);
-            if (t.Shadow.Lane.IsValid)
-                room = Math.Min(room, GapTo(t, t.Shadow.Ahead, -t.Shadow.Distance) * Length(a.CurrentLane) / Length(t.Shadow.Lane));
+            if (t.Shadow.Ahead != null)
+            {
+                var shadow = _graph.EdgeLanes[t.Shadow.Lane.Index];
+                float stop = Math.Max(0, GapTo(t, t.Shadow.Ahead, 0));
+                float at = _graph.EdgeLanes[a.CurrentLane.Index].Geometry.DistanceAtParameter(shadow.Geometry.ParameterAt(stop));
+                room = Math.Min(room, at - a.Distance);
+            }
             bool changePending = next.IsValid && Adjacent(a.CurrentLane, next);
             if (next.IsValid && !changePending)
                 room = Math.Min(room, GapTo(t, _first[Key(next)], remaining));
@@ -330,8 +336,9 @@ namespace XCity.V2
             a.LateralPullOffset = 0;
             if (t.Shadow.Lane.IsValid)
             {
-                t.Shadow.Distance = a.Distance / Length(a.CurrentLane) * Length(t.Shadow.Lane);
-                float blend = Smooth((t.Agent.Travelled - t.ChangeStart) / 10);
+                float parameter = _graph.EdgeLanes[a.CurrentLane.Index].Geometry.ParameterAt(a.Distance);
+                t.Shadow.Distance = _graph.EdgeLanes[t.Shadow.Lane.Index].Geometry.DistanceAtParameter(parameter);
+                float blend = Smooth((t.Agent.Travelled - t.ChangeStart) / t.ChangeLength);
                 a.LateralPullOffset = t.ChangeOffset * (1 - blend);
                 if (blend >= 1) Remove(t.Shadow);
             }

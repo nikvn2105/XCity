@@ -215,6 +215,25 @@ namespace XCity.Tests
             Assert.True(stopped && departed);
         }
         [Fact]
+        public void ChangingLanesPreservesPositionOnACurvedAvenue()
+        {
+            var c = new CubicBezier3D(new Vec3(20, 3, 60), new Vec3(50, 5, 65), new Vec3(60, 8, 120), new Vec3(140, 6, 140));
+            _net.AddEdge(_net.AddNode(c.P0), _net.AddNode(c.P3), c, RoadKind.Avenue);
+            Build();
+            var from = _graph.EdgeLanes[2];
+            var to = from.RightAdjacentLane;
+            Assert.True(to.IsValid);
+            var id = _cars.Spawn(VehicleRole.Car, new[] { from.Id, to }, from.Length * .4f);
+            Assert.True(_cars.SampleVehiclePose(id, out var start, out _, out _));
+            _cars.Step(.01f);
+            Assert.Equal(to, Agent(id).CurrentLane);
+            Assert.True(_cars.SampleVehiclePose(id, out var next, out _, out _));
+            Assert.True((next - start).Length < .002f);
+            for (int i = 0; i < 150; i++) _cars.Step(.05f);
+            Assert.Equal(0, Agent(id).LateralPullOffset);
+        }
+
+        [Fact]
         public void StepsWithActiveVehiclesAndSignalTransitionsAllocateZero()
         {
             Junction(5, false, true);

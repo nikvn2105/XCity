@@ -64,24 +64,29 @@ namespace XCity.V2
         internal float DistanceAtReference(float distance)
         {
             if (distance < 0 || distance > _curve.Length) return -1;
-            float t = _curve.ParameterAtDistance(distance);
+            return DistanceAtParameter(_curve.ParameterAtDistance(distance));
+        }
+        internal float DistanceAtParameter(float t)
+        {
             float f = (t - _start) / (_end - _start);
             if (!(f >= 0 && f <= 1)) return -1;
             float index = f * (_lengths.Length - 1);
             int lower = Math.Min((int)index, _lengths.Length - 2);
             return _lengths[lower] + (index - lower) * (_lengths[lower + 1] - _lengths[lower]);
         }
-        public void Sample(float s, out Vec3 pos, out Vec3 tangent)
+        public void Sample(float s, out Vec3 pos, out Vec3 tangent) => Evaluate(ParameterAt(s), out pos, out tangent);
+        internal float ParameterAt(float s)
         {
+            if (s <= 0) return _start;
+            if (s >= Length) return _end;
             int lo = 0, hi = _lengths.Length - 1;
-            s = Math.Clamp(s, 0, Length);
             while (hi - lo > 1)
             {
                 int mid = (lo + hi) / 2;
                 if (_lengths[mid] <= s) lo = mid; else hi = mid;
             }
             float span = _lengths[hi] - _lengths[lo];
-            Evaluate(Parameter(lo + (span > 0 ? (s - _lengths[lo]) / span : 0)), out pos, out tangent);
+            return Parameter(lo + (span > 0 ? (s - _lengths[lo]) / span : 0));
         }
     }
 
