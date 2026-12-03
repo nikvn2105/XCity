@@ -57,6 +57,7 @@ namespace XCity.V2
             Shader.SetGlobalTexture("_XCityShoreTex", Texture2D.blackTexture);
             Shader.SetGlobalVector("_XCityTerrainParams", new Vector4(1 / map.WorldSize, 0, 0, 0));
             var net = new RoadNetworkV2(map.WorldSize);
+            EntityId schoolStreet = default;
             for (int degree = 3; degree <= 5; degree++)
             {
                 var p = new Vec3(140 + (degree - 3) * 220, 4, 175);
@@ -65,7 +66,8 @@ namespace XCity.V2
                 {
                     float a = (j * 360f / degree + 12 + (j == 1 ? 14 : 0)) * Mathf.Deg2Rad;
                     var end = p + new Vec3(Mathf.Sin(a) * 64, 0, Mathf.Cos(a) * 64);
-                    net.AddEdge(id, net.AddNode(end), CubicBezier3D.Line(p, end), j == 1 ? RoadKind.Avenue : RoadKind.Street);
+                    var arm = net.AddEdge(id, net.AddNode(end), CubicBezier3D.Line(p, end), j == 1 ? RoadKind.Avenue : RoadKind.Street);
+                    if (degree == 4 && j == 0) schoolStreet = arm;
                 }
             }
             var bend = new Vec3(785, 4, 175); var mid = net.AddNode(bend);
@@ -103,7 +105,10 @@ namespace XCity.V2
             _renderer.UndergroundOverlay = true;
             yield return Shot("09-tunnel-overlay", 560, 765);
             _renderer.UndergroundOverlay = false;
-            if (!buildings.TryPlaceManual(BuildingModel.PrimarySchool, new Vec2(419,197), 0, 2, out var school) ||
+            net.TryGetEdge(schoolStreet, out var frontage);
+            frontage.Curve.SampleAtDistance(frontage.Length * .65f, out var station, out var heading);
+            var pointer = new Vec2(station.X,station.Z) + new Vec2(heading.X,heading.Z).Normalized.PerpRight * 12;
+            if (!buildings.TryPlaceManual(BuildingModel.PrimarySchool, pointer, 0, 2, out var school) ||
                 !buildings.TryGet(school.BuildingId, out var entity))
                 throw new InvalidOperationException("Could not place the gridless construction fixture.");
             _camera.orthographicSize = 22;
