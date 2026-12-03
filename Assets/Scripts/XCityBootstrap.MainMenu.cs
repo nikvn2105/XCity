@@ -68,11 +68,14 @@ namespace XCity
             // The screenshot city funds every fixture and several simulation ticks.
             if (_previewOutput != null)
             {
+#if !XCITY_LEGACY_COAST_EVIDENCE
+                // The terrain baseline predates wide beaches and diamond-road evidence.
                 if (HasTerrainArg("-xcityDiamondRoadEvidence"))
                 {
                     WorldTerrain.Use(new MapSpec(MapStyle.CoastalBay, 611068, wideBeaches: true));
                     return new CitySimulation { Sandbox = true };
                 }
+#endif
                 if (DemoCityPreview)
                 {
                     if (TryReadSampleCity(out var sample)) return sample;

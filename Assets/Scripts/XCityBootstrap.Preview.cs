@@ -29,11 +29,13 @@ namespace XCity
         {
             Debug.Log("XCITY_PREVIEW_START");
             Directory.CreateDirectory(_previewOutput);
+#if !XCITY_LEGACY_COAST_EVIDENCE
             if (HasTerrainArg("-xcityDiamondRoadEvidence"))
             {
                 yield return CaptureDiamondRoadEvidence();
                 yield break;
             }
+#endif
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityBuildCardArt") >= 0)
             {
                 try
