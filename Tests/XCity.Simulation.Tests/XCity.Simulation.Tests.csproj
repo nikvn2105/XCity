@@ -14,6 +14,7 @@
     <Compile Include="../../Assets/Scripts/Simulation/V2/RoadProfile.cs" Link="Simulation/V2/RoadProfile.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/RoadNetworkV2.cs" Link="Simulation/V2/RoadNetworkV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/RoadBuilderV2.cs" Link="Simulation/V2/RoadBuilderV2.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/V2/JunctionSolver.cs" Link="Simulation/V2/JunctionSolver.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/RoadIntersectionMath.cs" Link="Simulation/V2/RoadIntersectionMath.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/RoadSnapEngine.cs" Link="Simulation/V2/RoadSnapEngine.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/Geometry2D.cs" Link="Simulation/V2/Geometry2D.cs" />
