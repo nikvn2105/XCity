@@ -295,6 +295,7 @@ namespace XCity
     {
         internal const int LegacySize = 32;
         public const int GridSize = 512;
+        internal const int MetersPerCell = 4;
         internal const int LegacyOffset = (GridSize - LegacySize) / 2;
         public const int RoadCost = 100;
         public const int ZoneCost = 50;

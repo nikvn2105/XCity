@@ -402,6 +402,76 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void MapMeasurementsUseMetersKilometersAndSquareMeters()
+        {
+            Assert.Equal("20 m", UiText.FormatMapDistance(5f));
+            Assert.Equal("996 m", UiText.FormatMapDistance(249f));
+            Assert.Equal("1 km", UiText.FormatMapDistance(250f));
+            Assert.Equal("64 m²", UiText.DistrictLandCells(4));
+            Assert.Contains("$50/16 m² mỗi 2 m cao độ", UiText.TerraformPrice(50));
+            Assert.Equal("40 m · 90° · Dốc " + 0f.ToString("0.0") + "%", UiText.RoadMeasurements(10.1f, 90f, 0f));
+        }
+
+        [Fact]
+        public void FreeRoadPlacementRoundsLengthWithoutTurningTheRoad()
+        {
+            var start = new RoadPoint(2f, 3f);
+            var aim = new RoadPoint(7f, 8f);
+            var end = RoadSegment.RoundPlacementEnd(start, aim);
+            var delta = end - start;
+            Assert.InRange(delta.Length * CitySimulation.MetersPerCell, 27.999f, 28.001f);
+            Assert.Equal(delta.X, delta.Z, 5);
+            Assert.Equal(start, RoadSegment.RoundPlacementEnd(start, start));
+        }
+
+        [Fact]
+        public void RightAngleSnapUsesTheLocalTangentAndReleasesWhenMovedAway()
+        {
+            var arc = new RoadArc(new RoadSegment(0f, 0f, 4f, 0f, 7f, 4f, RoadType.Street));
+            float distance = arc.Length * .45f;
+            var expected = arc.Sample(distance, out var tangent);
+            var anchor = expected + tangent.Right * 3f;
+            var nearby = Candidate(distance + .12f);
+            Assert.True(nearby.TryPerpendicular(anchor, .30f, out var snapped));
+            Assert.InRange((snapped.Point - expected).Length, 0f, .001f);
+            Assert.InRange(Math.Abs(RoadPoint.Dot(snapped.Heading, anchor - snapped.Point)), 0f, .001f);
+            Assert.False(Candidate(distance + .65f).TryPerpendicular(anchor, .45f, out _));
+            Assert.False(Candidate(0f, endpoint: true).TryPerpendicular(anchor, .45f, out _));
+
+            RoadSnapCandidate Candidate(float at, bool endpoint = false) =>
+                new RoadSnapCandidate(arc.Sample(at, out var heading), heading, arc, 1, 0, endpoint);
+        }
+
+        [Fact]
+        public void StreetSnapCandidatesKeepTheSameSegmentWhileSlidingPastAnotherStreet()
+        {
+            var city = new CitySimulation();
+            var (x, z) = EconomyTests.FindLand(22, 18);
+            var center = new RoadPoint(x + 12.5f, z + 8.56f);
+            var along = new RoadPoint(1f, .19f).Unit;
+            var across = along.Right * -1f;
+            var offset = across * 1.65f;
+            var near = RoadSegment.FromBend(center - along * 8f, center + along * 8f, RoadType.Street, 0f);
+            var far = RoadSegment.FromBend(center + offset - along * 8f, center + offset + along * 8f, RoadType.Street, 0f);
+            Assert.True(city.TryBuildSliderRoad(near));
+            Assert.True(city.TrySetCell(x + 12, z + 7, CellType.CivicService, BuildingModel.FireStationSmall));
+            Assert.True(city.TryBuildSliderRoad(far));
+            Assert.True(city.TrySnapBuildingEntrance(center, center + across * 4.7f, .75f, out _));
+
+            var candidates = new System.Collections.Generic.List<RoadSnapCandidate>();
+            var geometry = city.RoadCurves;
+            geometry.CollectStreetSnapCandidates(center, .95f, candidates);
+            var first = Assert.Single(candidates);
+            geometry.CollectStreetSnapCandidates(center + along * .65f + offset * .5f, .95f, candidates);
+            var slid = Assert.Single(candidates, candidate => candidate.SameRoad(first));
+            Assert.Single(candidates, candidate => !candidate.SameRoad(first));
+            Assert.InRange((slid.Point - (center + along * .65f)).Length, 0f, .001f);
+            Assert.True(city.TryUndoBuild());
+            geometry.CollectStreetSnapCandidates(center + offset * .5f, .95f, candidates);
+            Assert.True(Assert.Single(candidates).SameRoad(first));
+        }
+
+        [Fact]
         public void ConsecutiveSlicesShareBothLanePointsAndRemovalInvalidatesWholeArc()
         {
             var city = new CitySimulation();

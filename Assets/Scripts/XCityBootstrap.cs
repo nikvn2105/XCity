@@ -52,7 +52,7 @@ namespace XCity
     public partial class XCityBootstrap : MonoBehaviour
     {
         private const int GridSize = CitySimulation.GridSize;
-        private const float CellSize = 4f;
+        private const float CellSize = CitySimulation.MetersPerCell;
         private const float TickInterval = GameClock.TickSeconds;
 #if !XCITY_CAPTURE_PREVIEW
         private static string _previewOutput => null;
@@ -1070,7 +1070,7 @@ namespace XCity
             _curvePreviewEnd = null;
             _curvePreviewPath = null;
             _streetEnd = null;
-            _roadSnap = RoadSnap.None;
+            ResetRoadSnap();
             if (_stroke.Count == 0 && _lotPreviewMarkers == 0 && _avenuePreviewCount == 0) return;
             HideStreetPreview();
             _stroke.Clear();
@@ -1886,6 +1886,7 @@ namespace XCity
             FitBuildBar();
             RotateBuildCardArtwork(Time.unscaledTime);
             PositionTerrainDelta();
+            PositionRoadJoinAngle();
             _city.SignalClock = _city.TickCount * (double)TickInterval + _simulationTimer.Remainder;
             UpdateTrafficLightVisuals();
             RefreshSceneDetail(2);
@@ -1942,6 +1943,7 @@ namespace XCity
         private void OnDestroy()
         {
             _city?.CancelTrafficWork();
+            if (_roadSnapHighlightMesh != null) Destroy(_roadSnapHighlightMesh);
             foreach (Mesh guide in _roadGuideMeshes)
                 if (guide != null) Destroy(guide);
             _trafficLightRenderer?.Dispose();
@@ -2253,7 +2255,7 @@ namespace XCity
             {
                 BridgeQuote.Ready => UiText.ReviewBridgeReady,
                 BridgeQuote.InsufficientFunds => "Thiếu ngân sách",
-                BridgeQuote.TooLong => $"Cầu tối đa {CitySimulation.MaxBridgeWaterTiles} ô nước",
+                BridgeQuote.TooLong => UiText.BridgeMaximumSpan(CitySimulation.MaxBridgeWaterTiles),
                 BridgeQuote.SpanObstructed => "Cần một nhịp nước trống giữa hai đầu cầu",
                 BridgeQuote.Slope => "Dốc cầu quá lớn · Kéo dài đường dẫn",
                 BridgeQuote.Clearance => "Gầm cầu quá thấp cho luồng tàu",

@@ -5,6 +5,9 @@ on:
   pull_request:
     paths:
       - 'Assets/Scripts/Simulation/StreetJunction*.cs'
+      - 'Assets/Scripts/Simulation/RoadCurveGeometry.cs'
+      - 'Assets/Scripts/XCityBootstrap.RoadTaps.cs'
+      - 'Assets/Scripts/XCityBootstrap.BuildReviewPreview.cs'
       - 'Assets/Scripts/CurvedRoadMotion.cs'
       - 'Assets/Scripts/XCityBootstrap.JunctionEvidence.cs'
       - '.github/workflows/free-street-evidence.yml'
@@ -83,6 +86,13 @@ jobs:
           done
           grep -q 'XCITY_FRONTAGE_BUILD brush=pass drag=pass keepPose=pass material=pass' preview/frontage-FreeStreet/player.log
           test -s "$folder/free-street-station-built.png"
+          test -s "$folder/terrain-metric.png"
+          test -s "$folder/street-snap-90.png"
+          test -s "$folder/street-snap-near.png"
+          test -s "$folder/street-snap-far.png"
+          for zoom in 0 1 2; do
+            grep -q "XCITY_STREET_SNAP zoom=$zoom driveway=pass slide=pass hold=pass switch=pass release=pass route=pass angle=pass rightAngle=pass" "$folder/player.log"
+          done
 
       - name: Check overlay dismissal and tool switching in the Unity player
         if: success() || failure()

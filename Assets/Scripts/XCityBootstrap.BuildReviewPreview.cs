@@ -38,13 +38,14 @@ namespace XCity
                 var detached = new RoadPoint(aligned.X, start.Z + .72f);
                 ContinueGesture(ScreenPoint(detached));
                 CheckReview(_roadSnap == RoadSnap.None && _streetEnd.HasValue &&
-                    (_streetEnd.Value - detached).LengthSquared < .001f && _constructionGhostRenderer.enabled,
+                    (_streetEnd.Value - RoadSegment.RoundPlacementEnd(start, detached)).LengthSquared < .001f && _constructionGhostRenderer.enabled,
                     "distant swipe caught or lost the preview");
                 ContinueGesture(ScreenPoint(end));
                 EndGesture(ScreenPoint(end));
                 CheckReview(_pendingBuild == PendingBuild.Curve && _confirmBuild.interactable &&
                     _streetAnchor.HasValue && (_streetAnchor.Value - start).LengthSquared < .001f &&
-                    _streetEnd.HasValue && (_streetEnd.Value - end).LengthSquared < .001f, "the anchored swipe shifted an endpoint");
+                    _streetEnd.HasValue && (_streetEnd.Value - RoadSegment.RoundPlacementEnd(start, end)).LengthSquared < .001f,
+                    "the anchored swipe did not place the endpoint at a whole-meter length");
                 var street = RoadCurve(_roadAnchor.Value, _curvePreviewEnd.Value);
                 _confirmBuild.onClick.Invoke();
                 ClearRoadAnchor();
@@ -180,10 +181,158 @@ namespace XCity
                     yield return motion.Current;
                 }
             }
+            for (int i = 0; i < 3; i++)
+            {
+                var snapping = CaptureRoadSnapTargets(i);
+                while (true)
+                {
+                    try { if (!snapping.MoveNext()) break; }
+                    catch (Exception error) { Debug.LogException(error); Application.Quit(1); yield break; }
+                    yield return snapping.Current;
+                }
+            }
             MeasureDenseJunctions();
+            try
+            {
+                Vector2Int site = PrepareReviewSite();
+                Vector2Int first = site + Vector2Int.one;
+                Vector2Int last = site + new Vector2Int(5, 3);
+                _camTarget = new Vector3((site.x + 3.5f) * CellSize, WorldTerrain.SurfaceY(first.x, first.y),
+                    (site.y + 1.5f) * CellSize);
+                UpdateCameraTransform();
+                SelectTool(WorldTerrain.Tier(first.x, first.y) == 3 ? BuildTool.LowerTerrain : BuildTool.RaiseTerrain);
+                _terrainBrushCircle = false;
+                AddTerraformRectangle(first, last);
+                BeginTerrainSelection();
+                RefreshTerrainSelection();
+                CheckReview(_confirmBuild.interactable && _terrainLabel.text.EndsWith(" m", StringComparison.Ordinal) &&
+                    _terrainDeltaText.text.EndsWith(" m", StringComparison.Ordinal), "terrain heights did not use meters");
+            }
+            catch (Exception error)
+            {
+                Debug.LogException(error);
+                Application.Quit(1);
+                yield break;
+            }
+            yield return new WaitForEndOfFrame();
+            WriteUiKitPreviewFrame("terrain-metric.png");
+            CancelBuildReview();
             Debug.Log("XCITY_FRONTAGE_BUILD brush=pass drag=pass keepPose=pass material=pass");
             Debug.Log("XCITY_FREE_STREET offGrid=pass junction=pass roadside=pass liveSnap=pass");
             Application.Quit();
+        }
+
+        private IEnumerator CaptureRoadSnapTargets(int zoom)
+        {
+            Vector2Int site = PrepareReviewSite(22, 18);
+            var center = new RoadPoint(site.x + 12.5f, site.y + 8.56f);
+            var along = new RoadPoint(1f, .19f).Unit;
+            var across = along.Right * -1f;
+            var offset = across * (zoom == 1 ? 2.25f : 1.65f);
+            var near = RoadSegment.FromBend(center - along * 8f, center + along * 8f, RoadType.Street, 0f);
+            var far = RoadSegment.FromBend(center + offset - along * 8f, center + offset + along * 8f, RoadType.Street, 0f);
+            CheckReview(_city.TryBuildSliderRoad(near), "first parallel street placement failed");
+            CheckReview(_city.TrySetCell(site.x + 12, site.y + 7, CellType.CivicService, BuildingModel.FireStationSmall), "road snap station placement failed");
+            CheckReview(_city.TryBuildSliderRoad(far), "second parallel street placement failed");
+            int nearId = _city.SegmentAt((int)center.X, (int)center.Z);
+            RoadPoint farPoint = center + offset;
+            int farId = _city.SegmentAt((int)farPoint.X, (int)farPoint.Z);
+            CheckReview(nearId != 0 && farId != 0 && nearId != farId, "road snap fixture needs two distinct segments");
+            _camTarget = new Vector3((center.X + .25f) * CellSize, WorldTerrain.SurfaceY(site.x, site.y),
+                (center.Z + .6f) * CellSize);
+            _camDistance = 54f + 26f * zoom;
+            _camPitch = 72f;
+            UpdateCameraTransform();
+            RefreshSceneDetail(int.MaxValue);
+            _cityRenderer.RebuildDirtyChunks(int.MaxValue);
+            _buildingRenderer.RebuildDirtyChunks(int.MaxValue);
+            _activeRoadType = RoadType.Street;
+            SelectTool(BuildTool.Road);
+            Canvas.ForceUpdateCanvases();
+            FitBuildBar();
+            var start = center + across * 4.7f;
+            CheckReview(_city.TrySnapBuildingEntrance(center, start, .75f, out _),
+                "road snap fixture needs a competing driveway");
+            var branchOrigin = ScreenPoint(start);
+            BeginGesture(branchOrigin);
+            EndGesture(branchOrigin);
+            BeginGesture(ScreenPoint(start - across * .35f));
+            ContinueGesture(ScreenPoint(center + across * .03f));
+            CheckTarget(nearId, "road should beat its nearby driveway");
+            CheckReview(_roadJoinDegrees == 90, "perpendicular streets did not show a right angle");
+            CheckReview(_roadMeasurements.text.Contains(" m ·") &&
+                _roadMeasurements.text.Contains("Dốc"), "the road preview did not use metric length");
+            ContinueGesture(ScreenPoint(center + along * .10f + across * .03f));
+            CheckReview(_roadRightAngleHeld && _roadJoinDegrees == 90 && _streetEnd.HasValue &&
+                (_streetEnd.Value - center).LengthSquared < .0001f, "the join did not hold 90 degrees when dragged nearby");
+            if (zoom == 1)
+            {
+                yield return new WaitForEndOfFrame();
+                WriteUiKitPreviewFrame("street-snap-90.png");
+            }
+            RoadPoint shifted = center + along * .65f;
+            ContinueGesture(ScreenPoint(shifted + across * .05f));
+            CheckTarget(nearId, "sliding lost the selected street");
+            CheckReview(!_roadRightAngleHeld && _roadJoinDegrees < 90 &&
+                _streetEnd.HasValue && (_streetEnd.Value - shifted).LengthSquared < .001f,
+                "moving deliberately did not release the right angle and slide along the street");
+            // At close zoom the two streets can be farther apart than the release radius.
+            Vector2 snappedScreen = ScreenPoint(shifted);
+            RoadPoint between = offset * .5f;
+            while ((ScreenPoint(shifted + between) - snappedScreen).magnitude > 18f * Screen.height / 720f)
+                between *= .8f;
+            ContinueGesture(ScreenPoint(shifted + between));
+            CheckTarget(nearId, "snap flickered while dragging toward the other street");
+            ContinueGesture(ScreenPoint(shifted + offset - across * .03f));
+            CheckTarget(farId, "drag did not deliberately switch to the other street");
+            if (zoom == 1)
+            {
+                yield return new WaitForEndOfFrame();
+                WriteUiKitPreviewFrame("street-snap-far.png");
+            }
+            ContinueGesture(ScreenPoint(shifted + across * .05f));
+            CheckTarget(nearId, "drag did not switch back to the first street");
+            if (zoom == 1)
+            {
+                yield return new WaitForEndOfFrame();
+                WriteUiKitPreviewFrame("street-snap-near.png");
+            }
+            var previewEnd = _streetEnd;
+            EndGesture(ScreenPoint(shifted + across * .05f));
+            CheckTarget(nearId, "release changed the selected street");
+            CheckReview(_pendingBuild == PendingBuild.Curve && _confirmBuild.interactable && _streetEnd.Equals(previewEnd),
+                "release changed or invalidated the shown join");
+            int straightAngle = _roadJoinDegrees;
+            _roadBendSlider.value = 1f;
+            var bent = new RoadArc(RoadCurve(_roadAnchor.Value, _curvePreviewEnd.Value));
+            bent.Sample(bent.Length, out var approach);
+            int expected = Mathf.RoundToInt(Mathf.Acos(Mathf.Clamp01(Mathf.Abs(RoadPoint.Dot(approach, along)))) * Mathf.Rad2Deg);
+            CheckReview(_roadJoinDegrees == expected && _roadJoinDegrees != straightAngle && _streetEnd.Equals(previewEnd),
+                "curving the branch did not update its tangent angle at the same join");
+            _roadBendSlider.value = 0f;
+            CheckReview(_roadJoinDegrees == straightAngle, "resetting curvature did not restore the original angle");
+            int segments = _city.RoadSegments.Count;
+            _confirmBuild.onClick.Invoke();
+            CheckReview(_city.RoadSegments.Count == segments + 1 && !_roadSnapHighlight.gameObject.activeSelf &&
+                !_roadJoinAngle.gameObject.activeSelf, "confirm did not build the shown road and clear its guides");
+            var anchor = RoadPlacementCell(start);
+            var destination = RoadPlacementCell(center - along * 5f);
+            var route = new System.Collections.Generic.List<int>();
+            CheckReview(_city.Roads.TryFindPath(anchor.x, anchor.y, destination.x, destination.y, route),
+                "built branch has no driving route to the selected street");
+            ClearRoadAnchor();
+            Debug.Log($"XCITY_STREET_SNAP zoom={zoom} driveway=pass slide=pass hold=pass switch=pass release=pass route=pass angle=pass rightAngle=pass");
+
+            Vector2 ScreenPoint(RoadPoint p)
+            {
+                CheckReview(TryRoadSnapScreenPoint(p, out var screen) && !IsPointerOverUI(screen), "road snap point is behind the HUD");
+                return screen;
+            }
+
+            void CheckTarget(int id, string issue) => CheckReview(_roadSnap == RoadSnap.Centerline &&
+                _roadSnapTarget.Segment == id && _roadSnapHighlight != null && _roadSnapHighlight.gameObject.activeSelf &&
+                _roadJoinAngle != null && _roadJoinAngle.gameObject.activeSelf,
+                $"{issue} at zoom {zoom} (snap={_roadSnap}, segment={_roadSnapTarget.Segment}, expected={id})");
         }
 
         private IEnumerator CaptureBuildReviewPreview()
