@@ -111,7 +111,7 @@
 
 ### Bước 3: `RoadNetworkV2`, `RoadNode`, `RoadEdge` & `RoadProfile`
 - **Nhánh gợi ý:** `v2/p1-step3-road-network`
-- **Phụ thuộc:** Bước 1, Bước 2.
+- **Phụ thuộc:** Bước 1. Có thể triển khai song song với Bước 2.
 - **Mục tiêu:** Thay thế đồng thời `RoadGraph` 4-bit, `RoadSegment`, `HighwayGeometry`, `ElevatedHighway`, `Overpass` và `Avenue` bằng **1 cấu trúc đồ thị duy nhất**.
 
 #### Thiết kế kỹ thuật & File cần tạo

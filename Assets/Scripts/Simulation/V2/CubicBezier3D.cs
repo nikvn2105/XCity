@@ -133,9 +133,13 @@ namespace XCity.V2
             for (int i = 1; i < Steps; i++)
             {
                 float next = Metric((i + 1f) / Steps, radius);
-                if (mid > prev && mid >= next)
+                // A peak in an endpoint interval need not produce an interior LUT maximum.
+                bool firstPeak = i == 1 && prev > mid;
+                bool lastPeak = i == Steps - 1 && next > mid;
+                if (firstPeak || lastPeak || (mid > prev && mid >= next))
                 {
-                    float a = (i - 1f) / Steps, b = (i + 1f) / Steps;
+                    float a = (lastPeak ? i : i - 1f) / Steps;
+                    float b = (firstPeak ? i : i + 1f) / Steps;
                     for (int j = 0; j < 24; j++)
                     {
                         float l = a + (b - a) / 3, r = b - (b - a) / 3;

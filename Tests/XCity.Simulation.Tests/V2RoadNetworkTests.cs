@@ -31,6 +31,19 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void CurvatureAndGradePeakInsideTheFirstOrLastSampleInterval()
+        {
+            // x=t, y=2t, z=100t²-0.8t. At t=.004 the XZ speed is 1 and z'' is 200.
+            var curve = new CubicBezier3D(default, new Vec3(1f / 3, 2f / 3, -.8f / 3),
+                new Vec3(2f / 3, 4f / 3, 98.4f / 3), new Vec3(1, 2, 99.2f));
+            foreach (var direction in new[] { curve, curve.Reversed() })
+            {
+                Assert.InRange(direction.MinHorizontalRadius(), .00499f, .00501f);
+                Assert.InRange(direction.MaxGrade(), 1.9999f, 2.0001f);
+            }
+        }
+
+        [Fact]
         public void ProjectedDistanceAndGradeRespectElevation()
         {
             var line = CubicBezier3D.Line(default, new Vec3(0, 12, 16));
