@@ -168,18 +168,25 @@ namespace XCity.Tests
             var edge = net.AddEdge(net.AddNode(curve.P0), end, curve, RoadKind.Street);
             var hits = new List<EntityId>(16);
             int chunks = (int)Math.Ceiling(curve.Length / 16);
+            // Independent dense sampling builds reference section bounds without consulting the index or SectionBounds.
+            var reference = new Bounds2D[chunks];
+            for (int i = 0; i < chunks; i++)
+            {
+                curve.SampleAtDistance(curve.Length * i / chunks, out var start, out _);
+                var box = new Bounds2D(start.X, start.Z, start.X, start.Z);
+                for (int sample = 1; sample <= 128; sample++)
+                {
+                    curve.SampleAtDistance(curve.Length * ((i + sample / 128f) / chunks), out var p, out _);
+                    box = box.Encapsulate(new Vec2(p.X, p.Z));
+                }
+                reference[i] = box.Expand(RoadProfile.Get(RoadKind.Street).HalfWidth);
+            }
             for (int x = -10; x <= 110; x += 3)
             for (int z = -20; z < 50; z += 3)
             {
                 var bounds = new Bounds2D(x, z, x + 1, z + 1);
                 bool expected = false;
-                float from = 0;
-                for (int i = 1; i <= chunks; i++)
-                {
-                    float to = curve.ParameterAtDistance(curve.Length * (i / (float)chunks));
-                    expected |= curve.SectionBounds(from, to, RoadProfile.Get(RoadKind.Street).HalfWidth).Intersects(bounds);
-                    from = to;
-                }
+                foreach (var box in reference) expected |= box.Intersects(bounds);
                 net.QueryEdgesInBounds(bounds, hits);
                 Assert.Equal(expected ? 1 : 0, hits.Count);
                 if (expected) Assert.Equal(edge, hits[0]);

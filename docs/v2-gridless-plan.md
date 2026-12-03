@@ -12,7 +12,7 @@
   - [x] Bước 1: Lõi định danh `EntityId` / `EntityPool<T>` & `SpatialHash2D` (`v2/p0-step1-entity-spatial`)
   - [ ] Bước 2: Địa hình liên tục `ContinuousHeightmap` & `CutAndFill` (`v2/p0-step2-continuous-terrain`)
 - [ ] **Pha 1 — Đồ thị Đường 3D**
-  - [ ] Bước 3: `RoadNetworkV2`, `RoadNode`, `RoadEdge` (Cubic Bezier 3D) & `RoadProfile` (`v2/p1-step3-road-network`)
+  - [x] Bước 3: `RoadNetworkV2`, `RoadNode`, `RoadEdge` (Cubic Bezier 3D) & `RoadProfile` (`v2/p1-step3-road-network`)
   - [ ] Bước 4: `SplitEdge` tự cắt giao điểm & `SnapEngine` (`v2/p1-step4-split-and-snap`)
 - [ ] **Pha 2 — Nút giao & Render Đường liên tục**
   - [ ] Bước 5: `JunctionSolver` (Trim / Fillet / Ear-clipping Polygon / Crosswalks) (`v2/p2-step5-junction-solver`)
@@ -115,11 +115,11 @@
 - **Mục tiêu:** Thay thế đồng thời `RoadGraph` 4-bit, `RoadSegment`, `HighwayGeometry`, `ElevatedHighway`, `Overpass` và `Avenue` bằng **1 cấu trúc đồ thị duy nhất**.
 
 #### Thiết kế kỹ thuật & File cần tạo
-- [ ] Tạo `Assets/Scripts/Simulation/V2/CubicBezier3D.cs` (+ `.meta`):
-  - [ ] Struct `CubicBezier3D(Vec3 P0, Vec3 P1, Vec3 P2, Vec3 P3)` (đường thẳng là trường hợp đặc biệt `P1 = Lerp(P0,P3,1/3)`, `P2 = Lerp(P0,P3,2/3)`).
-  - [ ] Bảng tra độ dài cung (Arc-length LUT 32 hoặc 64 mẫu): `Length`, `SampleAtDistance(float s, out Vec3 pos, out Vec3 tangent)`, `ClosestPoint(Vec2 p, out float t, out float distSq)`, `Split(float t, out CubicBezier3D left, out CubicBezier3D right)` (thuật toán De Casteljau chính xác tuyệt đối), `MinHorizontalRadius()`, `MaxGrade()`.
-- [ ] Tạo `Assets/Scripts/Simulation/V2/RoadProfile.cs` (+ `.meta`):
-  - [ ] Định nghĩa thông số chuẩn cho mọi loại đường trong 1 bảng duy nhất:
+- [x] Tạo `Assets/Scripts/Simulation/V2/CubicBezier3D.cs` (+ `.meta`):
+  - [x] Struct `CubicBezier3D(Vec3 P0, Vec3 P1, Vec3 P2, Vec3 P3)` (đường thẳng là trường hợp đặc biệt `P1 = Lerp(P0,P3,1/3)`, `P2 = Lerp(P0,P3,2/3)`).
+  - [x] Bảng tra độ dài cung (Arc-length LUT 32 hoặc 64 mẫu): `Length`, `SampleAtDistance(float s, out Vec3 pos, out Vec3 tangent)`, `ClosestPoint(Vec2 p, out float t, out float distSq)`, `Split(float t, out CubicBezier3D left, out CubicBezier3D right)` (thuật toán De Casteljau chính xác tuyệt đối), `MinHorizontalRadius()`, `MaxGrade()`.
+- [x] Tạo `Assets/Scripts/Simulation/V2/RoadProfile.cs` (+ `.meta`):
+  - [x] Định nghĩa thông số chuẩn cho mọi loại đường trong 1 bảng duy nhất:
     - `Street` (2 làn, vỉa hè 2 bên, cho phân khu)
     - `OneWay` (2 làn cùng chiều, vỉa hè 2 bên, cho phân khu)
     - `Boulevard` (2 làn + hàng cây rộng, cho phân khu)
@@ -127,19 +127,19 @@
     - `Pedestrian` (phố đi bộ + xe dịch vụ, 1 spline duy nhất)
     - `Highway` (4 làn cao tốc + vai đường + dải phân cách cứng, cấm phân khu)
     - `HighwayRamp` (1–2 làn 1 chiều nhập/tách cao tốc, cấm phân khu)
-  - [ ] Mỗi `RoadProfile` khai báo: `HalfWidth`, `RoadwayHalfWidth`, `MedianHalfWidth`, `SidewalkWidth`, `MinTurnRadius`, `MaxGrade`, `AllowsZoning`, `CostPerMeter`, `UpkeepPerMeter`, và mảng `LaneSpec[]` (`Offset`, `Width`, `Forward`, `AllowedAgents`).
-- [ ] Tạo `Assets/Scripts/Simulation/V2/RoadNetworkV2.cs` (+ `.meta`):
-  - [ ] `RoadNode`: `EntityId Id`, `Vec3 Position`, `List<EntityId> ConnectedEdges`, `bool HasTrafficLight`, `bool IsMapGate`.
-  - [ ] `RoadEdge`: `EntityId Id`, `EntityId StartNode`, `EntityId EndNode`, `CubicBezier3D Curve`, `RoadType Type`, `ElevationMode` (`Ground`, `Elevated`, `Bridge`, `Tunnel`), `byte LaneFlags`, `RoadEditFlags` (vạch liền/đứt, cấm rẽ, vịnh xe buýt, đèn).
-  - [ ] Lưu bằng `EntityPool<RoadNode>`, `EntityPool<RoadEdge>` và lập chỉ mục trong `SpatialHash2D` (mỗi cạnh chia thành các AABB con theo đoạn 16m để truy vấn siêu nhanh).
-  - [ ] Hỗ trợ `Version` tăng mỗi khi topo đổi, event `NodeChanged` / `EdgeChanged`, và `RoadNetworkCommand` cho **Undo/Redo nguyên tử**.
-- [ ] Đăng ký vào `Tests/XCity.Simulation.Tests/XCity.Simulation.Tests.csproj`.
+  - [x] Mỗi `RoadProfile` khai báo: `HalfWidth`, `RoadwayHalfWidth`, `MedianHalfWidth`, `SidewalkWidth`, `MinTurnRadius`, `MaxGrade`, `AllowsZoning`, `CostPerMeter`, `UpkeepPerMeter`, và mảng `LaneSpec[]` (`Offset`, `Width`, `Forward`, `AllowedAgents`).
+- [x] Tạo `Assets/Scripts/Simulation/V2/RoadNetworkV2.cs` (+ `.meta`):
+  - [x] `RoadNode`: `EntityId Id`, `Vec3 Position`, `List<EntityId> ConnectedEdges`, `bool HasTrafficLight`, `bool IsMapGate`.
+  - [x] `RoadEdge`: `EntityId Id`, `EntityId StartNode`, `EntityId EndNode`, `CubicBezier3D Curve`, `RoadType Type`, `ElevationMode` (`Ground`, `Elevated`, `Bridge`, `Tunnel`), `byte LaneFlags`, `RoadEditFlags` (vạch liền/đứt, cấm rẽ, vịnh xe buýt, đèn).
+  - [x] Lưu bằng `EntityPool<RoadNode>`, `EntityPool<RoadEdge>` và lập chỉ mục trong `SpatialHash2D` (mỗi cạnh chia thành các AABB con theo đoạn 16m để truy vấn siêu nhanh).
+  - [x] Hỗ trợ `Version` tăng mỗi khi topo đổi, event `NodeChanged` / `EdgeChanged`, và `RoadNetworkCommand` cho **Undo/Redo nguyên tử**.
+- [x] Đăng ký vào `Tests/XCity.Simulation.Tests/XCity.Simulation.Tests.csproj`.
 
 #### Kiểm chứng & Tiêu chí hoàn thành
-- [ ] Tạo `Tests/XCity.Simulation.Tests/V2RoadNetworkTests.cs`:
-  - [ ] Test `CubicBezier3D.Split(t)`: 2 nửa ghép lại trùng khớp vị trí & tiếp tuyến với đường cong gốc (sai số `< 1e-4`), tổng `left.Length + right.Length == original.Length`.
-  - [ ] Test thêm/xóa node & edge, tự động dọn node bậc 0 khi xóa cạnh cuối, Undo/Redo khôi phục đúng `EntityId` và topology.
-- [ ] Chạy pass `verify-unity-meta.py`, `dotnet test`, `XCity.CompileCheck`.
+- [x] Tạo `Tests/XCity.Simulation.Tests/V2RoadNetworkTests.cs`:
+  - [x] Test `CubicBezier3D.Split(t)`: 2 nửa ghép lại trùng khớp vị trí & tiếp tuyến với đường cong gốc (sai số `< 1e-4`), tổng `left.Length + right.Length == original.Length`.
+  - [x] Test thêm/xóa node & edge, tự động dọn node bậc 0 khi xóa cạnh cuối, Undo/Redo khôi phục đúng `EntityId` và topology.
+- [x] Chạy pass `verify-unity-meta.py`, `dotnet test`, `XCity.CompileCheck`.
 
 ---
 
