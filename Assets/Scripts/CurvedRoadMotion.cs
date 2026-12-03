@@ -30,6 +30,7 @@ namespace XCity
         }
 
         internal bool OnEndJoin => _end.Join != null;
+        internal string Kind => _end.Join != null ? "end" : _pass.First != null ? "street" : _cellSize > 0f ? "span" : "none";
         internal RoadEndPass EndPass => _end;
 
         // A vehicle crossing a tile of a shared road-end surface.

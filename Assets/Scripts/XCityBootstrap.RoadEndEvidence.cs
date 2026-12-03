@@ -65,19 +65,30 @@ namespace XCity
                 const int framesPerCell = 6;
                 Vector3 car = default;
                 float seam = 0f;
+                string carState = "", worst = "";
                 int frames = route.Count * framesPerCell;
                 for (int frame = 0; frame < frames; frame++)
                 {
                     var step = route[frame / framesPerCell];
                     float t = (frame % framesPerCell) / (framesPerCell - 1f);
                     Vector3 next = _vehicles.ShowJunctionCar(step.Cell, step.Path, step.Index, t);
+                    string nextState = _vehicles.DescribeJunctionCar();
                     if (frame > 0 && frame % framesPerCell == 0)
-                        seam = Mathf.Max(seam, Vector2.Distance(new Vector2(car.x, car.z), new Vector2(next.x, next.z)) / CellSize);
+                    {
+                        float jump = Vector2.Distance(new Vector2(car.x, car.z), new Vector2(next.x, next.z)) / CellSize;
+                        if (jump > seam)
+                        {
+                            seam = jump;
+                            worst = $"from [{carState}] at ({car.x / CellSize:F3},{car.z / CellSize:F3}) " +
+                                $"to [{nextState}] at ({next.x / CellSize:F3},{next.z / CellSize:F3})";
+                        }
+                    }
                     car = next;
+                    carState = nextState;
                     yield return new WaitForEndOfFrame();
                     WriteUiKitPreviewFrame($"road-end-{clip}-{frame:D3}.png");
                 }
-                CheckReview(seam < .015f, $"road-end seam {clip} car={seam}");
+                CheckReview(seam < .015f, $"road-end seam {clip} car={seam} {worst}");
                 Debug.Log($"XCITY_ROAD_END_MOTION route={clip} frames={frames} carSeamCells={seam:F4}");
             }
 
@@ -103,7 +114,33 @@ namespace XCity
                 return steps;
             }
         }
+    }
 
+    internal sealed partial class VehicleSystem
+    {
+        // Which motion the evidence car follows on its tile, for seam reports.
+        internal string DescribeJunctionCar()
+        {
+            var v = _junctionCar;
+            if (v == null) return "none";
+            string kind;
+            if (TryHighwayMotion(v, out _, out _, out _)) kind = "highway";
+            else if (TryCurvedMotion(v, out var motion))
+            {
+                var pass = motion.EndPass;
+                kind = motion.OnEndJoin
+                    ? $"end outer={pass.Outer} nativeIn={pass.NativeEnter} nativeOut={pass.NativeExit} merge={pass.Merging}"
+                    : motion.Kind;
+            }
+            else kind = "grid";
+            var c = v.Cell;
+            return $"cell={c.x},{c.y} in={v.InDir} out={v.OutDir} step={v.RouteStep} seg={_city.SegmentAt(c.x, c.y)} " +
+                $"road={_city.GetCell(c.x, c.y).RoadType} endTile={_city.RoadCurves.TryEndTile(c.x, c.y, out _)} {kind}";
+        }
+    }
+
+    public partial class XCityBootstrap
+    {
         private void FrameRoadEnd(RoadPoint knot, float pitch, float distance)
         {
             _camTarget = new Vector3(knot.X * CellSize, WorldTerrain.SurfaceY((int)knot.X, (int)knot.Z), knot.Z * CellSize);
