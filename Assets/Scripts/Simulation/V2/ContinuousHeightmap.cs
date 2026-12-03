@@ -112,12 +112,14 @@ namespace XCity.V2
         }
 
         internal float Height(int index) => _editedHeights[index];
+        public int Version { get; private set; }
         public event Action<int> VertexChanged;
 
         internal void SetHeight(int index, float value)
         {
             if (_editedHeights[index] == value) return;
             _editedHeights[index] = value;
+            Version++;
             VertexChanged?.Invoke(index);
         }
         public WaterKind VertexWaterKind(int index) => _waterKinds[index];

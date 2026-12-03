@@ -24,8 +24,8 @@
   - [x] Bước 9: `LaneGraph`, `JunctionConnector` (Cubic Bezier nối làn) & `SidewalkGraph` (`v2/p4-step9-lane-graph`)
   - [x] Bước 10: Hợp nhất `VehicleSystem` (`(LaneId, Distance)`) & `TrafficLightRenderer` đa hướng (`v2/p4-step10-vehicles-and-signals`)
   - [x] Bước 11: `CitizenSystem` trên `SidewalkGraph` & nối lại Tàu / Cảng / Nông trại (`v2/p4-step11-citizens-and-logistics`)
-- [ ] **Pha 5 — Tiện ích, Kinh tế & Quận**
-  - [ ] Bước 12: `UtilitiesV2` (kW / m³/h / 24h), `TrafficCalculation` trên đồ thị đường & Quận đa giác (`v2/p5-step12-utilities-economy-districts`)
+- [x] **Pha 5 — Tiện ích, Kinh tế & Quận**
+  - [x] Bước 12: `UtilitiesV2` (kW / m³/h / 24h), `TrafficCalculation` trên đồ thị đường & Quận đa giác (`v2/p5-step12-utilities-economy-districts`)
 - [ ] **Pha 6 — Save v2, UI & Chốt phát hành**
   - [ ] Bước 13: `CitySnapshotV2` (`JsonUtility`), cập nhật `XCityBootstrap` & tái sinh `XCityDemoCity.json` (`v2/p6-step13-save-v2-and-ui`)
   - [ ] Bước 14: Gỡ bỏ hoàn toàn code lưới v1, cập nhật CI/Evidence & nghiệm thu APK/IPA (`v2/p6-step14-cleanup-and-release`)
@@ -363,28 +363,28 @@
 
 ### Bước 12: `UtilitiesV2`, `TrafficCalculation` trên đồ thị đường & Quận đa giác
 - **Nhánh gợi ý:** `v2/p5-step12-utilities-economy-districts`
-- **Phụ thuộc:** Bước 8, Bước 9, Bước 11.
-- **Mục tiêu:** Chuyển toàn bộ simulation kinh tế, tiện ích, giao thông tổng thể và quận sang `EntityId` + đồ thị `RoadNode/RoadEdge` (giữ nguyên 100% các quy tắc thực tế đã làm).
+- **Phụ thuộc:** Bước 8, Bước 9.
+- **Mục tiêu:** Chuyển toàn bộ simulation kinh tế, tiện ích, giao thông tổng thể và quận sang `EntityId` + đồ thị `RoadNode/RoadEdge` (tái sử dụng các quy chuẩn điện, nước và công thức dùng chung của V1).
 
 #### Thiết kế kỹ thuật & File cần sửa
-- [ ] **Tiện ích (`UtilitiesV2`):**
-  - [ ] Mỗi `RoadEdge` (trừ cao tốc/cầu nước tùy chọn) đóng vai trò dẫn điện/nước/nước thải; thành phần liên thông (`NetworkId`) tính bằng Union-Find / BFS trực tiếp trên `RoadNode` (nhanh gấp 10× so với duyệt `512×512`).
-  - [ ] Giữ nguyên toàn bộ `UtilityCatalog`: đơn vị **`kW`/`MW`** và **`m³/h`**, phụ tải biến thiên theo khung giờ 24h (`HourlyPowerPercent`/`HourlyWaterPercent`), `WindPlant` ăn theo độ cao `ContinuousHeightmap.SampleHeight`, trạm bơm không tự ăn nước sạch, và **4 tầng ưu tiên cắt tải** (Hạ tầng nước → Dịch vụ → Dân cư → Thương mại/Công nghiệp).
-  - [ ] Bỏ hoàn toàn 4 mảng `bool[262144]` (`_powered`, `_watered`, `_sewered`, `_dirtyWater`) — lưu trực tiếp cờ trạng thái trên `BuildingEntity`.
-- [ ] **Mô phỏng giao thông tổng thể (`TrafficCalculation`):**
-  - [ ] Chạy Dijkstra 2 pass trực tiếp trên `RoadNode / RoadEdge` (gom cụm theo vùng không gian `32m × 32m` nếu > 2.000 node, vẫn hỗ trợ `Task.Run` bất đồng bộ + stale discard theo `RoadNetworkV2.Version`).
-  - [ ] Tải trọng lưu trực tiếp trên `RoadEdge.TrafficLoad` (dùng cho overlay kẹt xe và tốc độ xe thực tế).
-- [ ] **Phủ dịch vụ, Rác, Giá đất, Ô nhiễm & Quận:**
-  - [ ] Phủ dịch vụ (`Education`, `Health`, `Police`, `Fire`, `Park`) và `Garbage` tính theo khoảng cách thực trên `RoadNetworkV2` / `SpatialHash2D` tới từng `BuildingEntity`.
+- [x] **Tiện ích (`UtilitiesV2`):**
+  - [x] Mỗi `RoadEdge` (trừ cao tốc và nhánh cao tốc) đóng vai trò dẫn điện/nước/nước thải; thành phần liên thông (`NetworkId`) tính bằng Union-Find trực tiếp trên `RoadNode`.
+  - [x] Giữ nguyên toàn bộ `UtilityCatalog`: đơn vị **`kW`/`MW`** và **`m³/h`**, phụ tải biến thiên theo khung giờ 24h (`HourlyPowerPercent`/`HourlyWaterPercent`), `WindPlant` ăn theo độ cao `ContinuousHeightmap.SampleHeight`, trạm bơm không tự ăn nước sạch, và **4 tầng ưu tiên cắt tải** (Hạ tầng nước → Dịch vụ → Dân cư → Thương mại/Công nghiệp).
+  - [x] Bỏ hoàn toàn 4 mảng `bool[262144]` (`_powered`, `_watered`, `_sewered`, `_dirtyWater`) — lưu trực tiếp cờ trạng thái trên `BuildingEntity`.
+- [x] **Mô phỏng giao thông tổng thể (`TrafficCalculation`):**
+  - [x] Chạy Dijkstra 2 pass trực tiếp trên `RoadNode / RoadEdge` (gom điểm phát và đến trong cụm `32m × 32m` nếu > 2.000 node, vẫn hỗ trợ `Task.Run` bất đồng bộ + stale discard theo `RoadNetworkV2.Version`).
+  - [x] Tải trọng lưu trực tiếp trên `RoadEdge.TrafficLoad` (dùng cho tốc độ xe và cung cấp dữ liệu cho lớp phủ).
+- [x] **Phủ dịch vụ, Rác, Giá đất, Ô nhiễm & Quận:**
+  - [x] Phủ dịch vụ (`Education`, `Health`, `Police`, `Fire`, `Park`) và `Garbage` tính theo khoảng cách thực trên `RoadNetworkV2` / `SpatialHash2D` tới từng `BuildingEntity`.
   - [x] **Quận (`Districts`):** Chuyển từ `_districtGrid[262144]` sang **đa giác tự do (`DistrictPolygon`)** với kiểm tra `PointInPolygon` (cache `DistrictId` trên `BuildingEntity`, chỉ cập nhật khi sửa ranh giới quận).
-  - [ ] **Trường vô hướng (Scalar Fields):** Giá đất, ô nhiễm không khí, tiếng ồn, ô nhiễm sông lưu trên lưới trường thưa `128×128` hoặc `256×256` với nội suy song tuyến tại vị trí `BuildingEntity.Position`.
-- [ ] **Kinh tế, Ngân sách, Dân số & Học vấn:** Giữ nguyên công thức `Budget`, `Population`, `AgeEducation`, `Policies`, `Statistics` — chỉ đổi khóa duyệt từ `_occupied` (`CellIndex`) sang `EntityPool<BuildingEntity>` (sắp theo `EntityId` để bảo toàn tính tất định của PRNG `_randomState`).
+  - [x] **Trường vô hướng (Scalar Fields):** Giá đất, ô nhiễm không khí, tiếng ồn, ô nhiễm sông lưu trên lưới trường thưa `128×128` với nội suy song tuyến tại vị trí `BuildingEntity.Position`.
+- [x] **Kinh tế, Ngân sách, Dân số & Học vấn:** Dùng `BudgetReport`, bảng thuế, phân nhóm độ tuổi và cờ chính sách của V1. Tính tăng trưởng, việc làm và học vấn từ dữ liệu V2 theo thứ tự `EntityId` để bảo toàn tính tất định của PRNG `_randomState`.
 
 #### Kiểm chứng & Tiêu chí hoàn thành
-- [ ] Tạo/cập nhật kịch bản kinh tế 2.000–4.000 tick (`Starter`, `Growth`, `Metropolis`) trên kiến trúc v2:
-  - [ ] Không phá sản, `UnpoweredZones == 0`, kiểm toán tiền mặt khớp từng đồng (`startingCash + operatingResult - capex == Money`).
-  - [ ] Dân số `Metropolis` tăng trưởng ổn định, happiness `>= 60`, phụ tải 24h và phân tầng ưu tiên điện/nước hoạt động chuẩn.
-- [ ] Chạy pass `verify-unity-meta.py`, `dotnet test`, `XCity.CompileCheck`.
+- [x] Tạo/cập nhật kịch bản kinh tế 2.000–4.000 tick (`Starter`, `Growth`, `Metropolis`) trên kiến trúc v2:
+  - [x] Không phá sản, `UnpoweredZones == 0`, kiểm toán tiền mặt khớp từng đồng (`startingCash + operatingResult - capex == Money`).
+  - [x] Dân số `Metropolis` tăng trưởng ổn định, happiness `>= 60`, phụ tải 24h và phân tầng ưu tiên điện/nước hoạt động chuẩn.
+- [x] Chạy pass `verify-unity-meta.py`, `dotnet test`, `XCity.CompileCheck`.
 
 ---
 
