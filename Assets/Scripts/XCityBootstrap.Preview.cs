@@ -108,6 +108,11 @@ namespace XCity
                 yield return CaptureBuildBarPreview();
                 yield break;
             }
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityRoadJoinValidation") >= 0)
+            {
+                yield return RoadJoinValidation();
+                yield break;
+            }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityFreeStreetPreview") >= 0)
             {
                 yield return CaptureFreeStreetPreview();

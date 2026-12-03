@@ -10,6 +10,7 @@ on:
       - 'Assets/Scripts/XCityBootstrap.BuildReviewPreview.cs'
       - 'Assets/Scripts/CurvedRoadMotion.cs'
       - 'Assets/Scripts/XCityBootstrap.JunctionEvidence.cs'
+      - 'Assets/Scripts/XCityBootstrap.RoadJoinValidation.cs'
       - '.github/workflows/free-street-evidence.yml'
 
 permissions:
@@ -62,7 +63,45 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb libgl1-mesa-dri libglu1-mesa ffmpeg
+          sudo apt-get install -y xvfb libgl1-mesa-dri libglu1-mesa ffmpeg python3-pil
+
+      - name: Package interactive validation player
+        run: tar -C build/StandaloneLinux64 -czf XCity-road-join-preview-linux.tar.gz .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XCity-road-join-preview-linux
+          path: XCity-road-join-preview-linux.tar.gz
+          retention-days: 7
+
+      - name: Capture matched road joins
+        shell: bash
+        run: |
+          exe="$(find build/StandaloneLinux64 -maxdepth 2 -type f -name XCity | head -n1)"
+          chmod +x "$exe" || sudo chmod +x "$exe"
+          for spec in 'end 30 Street Street' 'body 30 Street Street' 'end 0 Street Avenue' 'end 0 Avenue Street' 'end -47 Street Street 1 1' 'body 90 Boulevard Street' 'body 90 Pedestrian Street' 'parallel 0 Street Street 0 1' 'body -90 Street OneWay' 'cross 90 Street Street' 'end 180 Street Street' 'short 160 Street Street' 'blocked 30 Street Street' 'chunk 30 Street Street' 'undo 30 Street Street' 'overpass 90 Highway Street' 'end 0 Street Avenue 0 0 reverse' 'end 30 Street Street 0 1' 'body -30 Street Street' 'inside 90 Street Street' 'end -17.5 Street Street' 'end 161.80614 Street Street'; do
+            read -r contact angle a b bendA bendB order <<< "$spec"
+            folder="$PWD/preview/joins/$contact-$angle-$a-$b"
+            optional=()
+            if [[ "${order:-}" == reverse ]]; then folder="$folder-reversed"; optional+=(-joinReverse); fi
+            if [[ "${bendA:-0}${bendB:-0}" != 00 ]]; then folder="$folder-bends-${bendA:-0}-${bendB:-0}"; fi
+            mkdir -p "$folder"
+            LIBGL_ALWAYS_SOFTWARE=1 timeout 100 xvfb-run -a -s '-screen 0 1560x720x24' "$exe" -force-glcore -force-gfx-direct -screen-fullscreen 0 -screen-width 1560 -screen-height 720 -logFile "$folder/player.log" -xcityPreview "$folder" -xcityRoadJoinValidation -joinBatch -joinContact "$contact" -joinAngle "$angle" -joinA "$a" -joinB "$b" -joinBendA "${bendA:-0}" -joinBendB "${bendB:-0}" "${optional[@]}" || { tail -60 "$folder/player.log"; exit 1; }
+            test -s "$folder/result.txt"
+          done
+
+          /usr/bin/python3 - <<'PYIMAGE'
+          from PIL import Image, ImageDraw
+          from pathlib import Path
+          root = Path("preview/joins")
+          sheet = Image.new("RGB", (1560, 784), "#202830")
+          draw = ImageDraw.Draw(sheet)
+          for col, contact in enumerate(("end", "body")):
+              for row, stage in enumerate(("preview", "built")):
+                  shot = Image.open(root / f"{contact}-30-Street-Street/{stage}.png")
+                  sheet.paste(shot.resize((780, 360)), (col*780, row*392+32))
+                  draw.text((col*780+12, row*392+9), f"30 deg | {contact} | {stage}", fill="white")
+          sheet.save(root / "compare-30.png")
+          PYIMAGE
 
       - name: Capture road frontage previews
         shell: bash
