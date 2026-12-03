@@ -44,11 +44,14 @@ namespace XCity
             status.raycastTarget = false;
             if (!batch)
             {
-                Choice(() => a.ToString(), () => a = (RoadType)(((int)a + 1) % 6));
-                Choice(() => b.ToString(), () => b = (RoadType)(((int)b + 1) % 6));
-                Choice(() => contact, () => contact = contacts[(Array.IndexOf(contacts, contact) + 1) % contacts.Length]);
-                Choice(() => $"{angle}° −", () => angle = Mathf.Max(-180, angle - 5));
-                Choice(() => $"{angle}° +", () => angle = Mathf.Min(180, angle + 5));
+                panel.gameObject.AddComponent<Image>().color = UiTheme.Panel;
+                Choice(() => $"A · {a}", () => a = (RoadType)(((int)a + 1) % 6));
+                Choice(() => $"B · {b}", () => b = (RoadType)(((int)b + 1) % 6));
+                Choice(() => contact switch { "end" => "Đầu cụt", "body" => "Thân đường", "cross" => "Giao cắt",
+                    "parallel" => "Lệch trục", "short" => "Thiếu chỗ", "blocked" => "Vướng nhà",
+                    "chunk" => "Biên chunk", "overpass" => "Khác tầng", "undo" => "Hoàn tác", _ => "Bụng cua" }, () => contact = contacts[(Array.IndexOf(contacts, contact) + 1) % contacts.Length]);
+                Choice(() => "−5°", () => angle = Mathf.Max(-180, angle - 5));
+                Choice(() => "+5°", () => angle = Mathf.Min(180, angle + 5));
                 Choice(() => $"Cua A {bendA}", () => bendA = bendA == 0 ? 1 : 0);
                 Choice(() => $"Cua B {bendB}", () => bendB = bendB == 0 ? 1 : 0);
                 Choice(() => reverse ? "B trước" : "A trước", () => reverse = !reverse);
@@ -124,7 +127,7 @@ namespace XCity
                     _activeRoadType != RoadType.Street ? "centerline (unknown end/body)" :
                     candidate.Endpoint ? "endpoint" : "body";
                 string result = $"A={a} B={b} contact={contact} angle={angle} reverse={reverse} prepared={prepared} snap={snap} segment={candidate.Segment} ready={ready} quote={_strokeCost} issue={_curveIssue}";
-                status.text = $"{snap} · #{candidate.Segment} · ${_strokeCost} · {_curveIssue}";
+                status.text = $"{angle}° · {snap} · #{candidate.Segment} · ${_strokeCost} · {_curveIssue}";
                 yield return new WaitForEndOfFrame();
                 WriteUiKitPreviewFrame("preview.png");
                 if (!batch)
