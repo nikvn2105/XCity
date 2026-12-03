@@ -15,7 +15,7 @@
   - [x] Bước 3: `RoadNetworkV2`, `RoadNode`, `RoadEdge` (Cubic Bezier 3D) & `RoadProfile` (`v2/p1-step3-road-network`)
   - [x] Bước 4: `SplitEdge` tự cắt giao điểm & `SnapEngine` (`v2/p1-step4-split-and-snap`)
 - [ ] **Pha 2 — Nút giao & Render Đường liên tục**
-  - [ ] Bước 5: `JunctionSolver` (Trim / Fillet / Ear-clipping Polygon / Crosswalks) (`v2/p2-step5-junction-solver`)
+  - [x] Bước 5: `JunctionSolver` (Trim / Fillet / Ear-clipping Polygon / Crosswalks) (`v2/p2-step5-junction-solver`)
   - [ ] Bước 6: `RoadRibbonRenderer` liên tục (Cầu / Hầm / Đại lộ 1 dải / LOD Bayer dither) (`v2/p2-step6-road-ribbon-renderer`)
 - [ ] **Pha 3 — Phân lô bám đường & Công trình tự do**
   - [ ] Bước 7: `ZoneStrips` dọc cạnh đường & giải chồng lấn OBB SAT (`v2/p3-step7-zone-strips`)
@@ -184,8 +184,8 @@
 - **Mục tiêu:** Giải quyết triệt để mọi lỗi méo mó, tự cắt, hở vỉa hè tại ngã 3, ngã 4, ngã 5, ngã 6 góc bất kỳ và mọi tổ hợp loại đường (Street giao Avenue, Ramp nhập Highway...).
 
 #### Thiết kế kỹ thuật & File cần tạo
-- [ ] Tạo `Assets/Scripts/Simulation/V2/JunctionSolver.cs` (+ `.meta`):
-  - [ ] `JunctionGeometry Solve(RoadNetworkV2 net, EntityId nodeId)`:
+- [x] Tạo `Assets/Scripts/Simulation/V2/JunctionSolver.cs` (+ `.meta`):
+  - [x] `JunctionGeometry Solve(RoadNetworkV2 net, EntityId nodeId)`:
     1. **Bậc 1 (Đầu cụt):** Sinh `CapPolygon` bo bán nguyệt mượt (12–16 đoạn) cho đường có vỉa hè, hoặc cắt phẳng cho cao tốc/cầu.
     2. **Bậc 2 (Chuyển tiếp 2 cạnh):** Nếu cùng `RoadProfile` và tiếp tuyến khớp → nối thẳng không cần nút; nếu khác bề rộng (ví dụ Street nối Avenue) → sinh đoạn chuyển tiếp thuôn mượt (`Taper` dài 6–8m).
     3. **Bậc ≥ 3 (Ngã giao thực sự):**
@@ -196,14 +196,14 @@
        - Sinh cung bo vỉa hè (`FilletArc`, 6–8 bước Quadratic/Cubic Bezier) nối từ mép ngoài nhánh $i$ tại `trim[i]` sang mép ngoài nhánh $i+1$ tại `trim[i+1]`.
        - Gom chuỗi điểm chu vi lòng đường (đầu cắt `trim[i]` + các cung `FilletArc`) thành đa giác đơn không tự cắt, chia tam giác bằng **Ear-Clipping** (`TriangulatePolygon`).
        - Sinh vị trí **vạch dừng (StopLine)** và **vạch qua đường (Crosswalk)** vuông góc chính xác với tiếp tuyến từng nhánh tại `trim[i]`.
-  - [ ] Tính độ cao trung bình & mặt phẳng nghiêng mượt cho các đỉnh trong đa giác nút giao theo `ContinuousHeightmap` (hoặc cao độ cầu khi nút giao nằm trên cao).
-- [ ] Đăng ký vào `Tests/XCity.Simulation.Tests/XCity.Simulation.Tests.csproj`.
+  - [x] Tính độ cao trung bình & mặt phẳng nghiêng mượt cho các đỉnh trong đa giác nút giao theo `ContinuousHeightmap` (hoặc cao độ cầu khi nút giao nằm trên cao).
+- [x] Đăng ký vào `Tests/XCity.Simulation.Tests/XCity.Simulation.Tests.csproj`.
 
 #### Kiểm chứng & Tiêu chí hoàn thành
-- [ ] Tạo `Tests/XCity.Simulation.Tests/V2JunctionSolverTests.cs`:
-  - [ ] **Bài quét 720 góc (kế thừa chuẩn `RoadJoinSurveyTests`):** Quét góc từ `25°` đến `335°` (bước `0.5°`) cho các tổ hợp `Street+Street`, `Street+Avenue`, `Avenue+Avenue`, `Highway+HighwayRamp`, ngã 3 chữ Y, ngã 4 chéo, ngã 5.
-  - [ ] Khẳng định 100% trường hợp: không có cạnh đa giác tự cắt, diện tích mọi tam giác `> 0`, mọi điểm fillet khớp liên tục với mép thân đường (sai số `< 1e-3m`).
-- [ ] Chạy pass `verify-unity-meta.py`, `dotnet test`, `XCity.CompileCheck`.
+- [x] Tạo `Tests/XCity.Simulation.Tests/V2JunctionSolverTests.cs`:
+  - [x] **Bài quét 720 góc (kế thừa chuẩn `RoadJoinSurveyTests`):** Quét góc từ `25°` đến `335°` (bước `0.5°`) cho các tổ hợp `Street+Street`, `Street+Avenue`, `Avenue+Avenue`, `Highway+HighwayRamp`, ngã 3 chữ Y, ngã 4 chéo, ngã 5.
+  - [x] Khẳng định 100% trường hợp: không có cạnh đa giác tự cắt, diện tích mọi tam giác `> 0`, mọi điểm fillet khớp liên tục với mép thân đường (sai số `< 1e-3m`).
+- [x] Chạy pass `verify-unity-meta.py`, `dotnet test`, `XCity.CompileCheck`.
 
 ---
 
