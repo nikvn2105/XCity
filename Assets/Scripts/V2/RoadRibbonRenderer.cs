@@ -15,9 +15,11 @@ namespace XCity.V2
         private readonly RoadNetworkV2 _net;
         private readonly ContinuousHeightmap _map;
         private readonly TerrainChunkRendererV2 _terrain;
+        private readonly Material _groundMaterial, _seaMaterial;
         private readonly RibbonChunkPages _mesh;
         private readonly int _count, _blockCount;
         private readonly ChunkDetail[] _lod;
+        private readonly float[] _centerHeights;
         private readonly HashSet<int> _dirty = new HashSet<int>();
         private readonly HashSet<int> _nearDirty = new HashSet<int>();
         private readonly HashSet<int> _farDirty = new HashSet<int>();
@@ -42,12 +44,27 @@ namespace XCity.V2
         }
 
         internal RoadRibbonRenderer(Transform root, RoadNetworkV2 network, ContinuousHeightmap terrain,
-            Material surface, Material glow, Material sea, Material fresh)
+            Material surface, Material glow, Material sea, Material fresh, Texture terrainField = null, Texture shoreField = null)
         {
             _net = network; _map = terrain;
             _count = Mathf.CeilToInt(network.WorldSize / ChunkSize); _blockCount = (_count + BlockSize - 1) / BlockSize;
             _lod = new ChunkDetail[_count * _count];
-            _mesh = new RibbonChunkPages(root, surface, glow, sea, fresh);
+            _centerHeights = new float[_lod.Length];
+            for (int tile = 0; tile < _lod.Length; tile++)
+                _centerHeights[tile] = _map.SampleHeight((tile % _count + .5f) * ChunkSize, (tile / _count + .5f) * ChunkSize);
+            // Fields can be shared with the scene's existing landscape. Material-local bindings
+            // also allow previews of a different map without changing global terrain state.
+            _groundMaterial = new Material(surface);
+            _seaMaterial = new Material(sea);
+            if (terrainField != null)
+            {
+                _groundMaterial.SetTexture("_XCityTerrainField", terrainField);
+                var parameters = Shader.GetGlobalVector("_XCityTerrainParams");
+                parameters.x = 1f / terrain.WorldSize;
+                _groundMaterial.SetVector("_XCityTerrainParams", parameters);
+            }
+            if (shoreField != null) _seaMaterial.SetTexture("_XCityShoreTex", shoreField);
+            _mesh = new RibbonChunkPages(root, _groundMaterial, glow, _seaMaterial, fresh);
             _terrain = new TerrainChunkRendererV2(terrain, Invalidate);
             network.EdgeChanged += EdgeChanged; network.NodeChanged += NodeChanged;
             network.QueryEdgesInBounds(new Bounds2D(0, 0, network.WorldSize, network.WorldSize), _ids);
@@ -62,7 +79,20 @@ namespace XCity.V2
         private int Block(int tile) => tile % _count / BlockSize + tile / _count / BlockSize * _blockCount;
         private void Dirty(int tile)
         {
-            _nearDirty.Add(tile); _farDirty.Add(Block(tile)); _dirty.Add(Block(tile));
+            var level = _lod[tile];
+            if (level == ChunkDetail.Hidden) return;
+            if (level == ChunkDetail.Far) _farDirty.Add(Block(tile));
+            else _nearDirty.Add(tile);
+            _dirty.Add(Block(tile));
+        }
+
+        // Roadside scenery and bridge piers also depend on roads across the tile boundary.
+        private void DirtyRoad(int tile)
+        {
+            int x = tile % _count, z = tile / _count;
+            for (int j = Math.Max(0, z - 1); j <= Math.Min(_count - 1, z + 1); j++)
+                for (int i = Math.Max(0, x - 1); i <= Math.Min(_count - 1, x + 1); i++)
+                    Dirty(j * _count + i);
         }
         private void Invalidate(Bounds2D bounds)
         {
@@ -70,6 +100,7 @@ namespace XCity.V2
                 for (int x = Axis(bounds.MinX); x <= Axis(bounds.MaxX); x++)
                 {
                     int tile = z * _count + x;
+                    _centerHeights[tile] = _map.SampleHeight((x + .5f) * ChunkSize, (z + .5f) * ChunkSize);
                     Dirty(tile);
                     if (!_runs.TryGetValue(tile, out var runs)) continue;
                     foreach (var run in runs)
@@ -101,7 +132,7 @@ namespace XCity.V2
                 {
                     var runs = _runs[tile];
                     for (int i = runs.Count - 1; i >= 0; i--) if (runs[i].Edge == id) runs.RemoveAt(i);
-                    Dirty(tile);
+                    DirtyRoad(tile);
                 }
                 owners.Clear();
             }
@@ -130,7 +161,7 @@ namespace XCity.V2
                 if (!_runs.TryGetValue(tile, out var list)) _runs.Add(tile, list = new List<Run>());
                 list.Add(new Run { Edge = id, From = a, To = b });
                 if (!owners.Contains(tile)) owners.Add(tile);
-                Dirty(tile);
+                DirtyRoad(tile);
             }
         }
 
@@ -149,13 +180,13 @@ namespace XCity.V2
                     {
                         int tile = z * _count + x;
                         float cx = (x + .5f) * ChunkSize, cz = (z + .5f) * ChunkSize;
-                        var box = new Bounds(new Vector3(cx, _map.SampleHeight(cx, cz), cz), new Vector3(96, 160, 96));
+                        var box = new Bounds(new Vector3(cx, _centerHeights[tile], cz), new Vector3(96, 160, 96));
                         float distance = (eye - box.center).magnitude;
                         var detail = !GeometryUtility.TestPlanesAABB(_planes, box) ? ChunkDetail.Hidden :
                             distance < (_lod[tile] == ChunkDetail.Full ? 118 : 106) ? ChunkDetail.Full :
                             distance < (_lod[tile] == ChunkDetail.Overview ? 275 : 250) ? ChunkDetail.Overview : ChunkDetail.Far;
                         if (detail == _lod[tile]) continue;
-                        Dirty(tile); _lod[tile] = detail;
+                        Dirty(tile); _lod[tile] = detail; Dirty(tile);
                     }
             }
             _blocks.Clear(); _blocks.AddRange(_dirty);
@@ -295,7 +326,11 @@ namespace XCity.V2
             {
                 Side(a, b, sign * width, bottom, .36f, CurbFace, sign);
                 Side(a, b, sign * width, .02f, .36f, CurbFace, -sign);
-                if (detail != ChunkDetail.Far) Beam(a.At(sign * width, .87f), b.At(sign * width, .87f), .095f, Steel);
+                if (detail != ChunkDetail.Far)
+                {
+                    Beam(a.At(sign * width, .87f), b.At(sign * width, .87f), .095f, Steel);
+                    Beam(a.At(sign * width, .32f), a.At(sign * width, .87f), .07f, Steel);
+                }
             }
         }
 
@@ -396,6 +431,18 @@ namespace XCity.V2
                 }
             }
             var lift = Vector3.up * Lift;
+            bool deck = false;
+            foreach (var arm in g.Arms)
+                deck |= arm.Elevation == RoadElevationMode.Elevated || arm.Elevation == RoadElevationMode.Bridge;
+            deck &= g.Center.Y > _map.SampleHeight(g.Center.X, g.Center.Z) + ElevatedHighway.DeckThickness;
+            if (deck)
+            {
+                var bottom = lift - Vector3.up * ElevatedHighway.DeckThickness;
+                for (int i = 0; i < g.OuterTriangles.Length; i += 3)
+                    _mesh.Reserve(3).AddTriangle(Vector(g.OuterPolygon[g.OuterTriangles[i]]) + bottom,
+                        Vector(g.OuterPolygon[g.OuterTriangles[i + 1]]) + bottom,
+                        Vector(g.OuterPolygon[g.OuterTriangles[i + 2]]) + bottom, Vector3.down, CurbFace);
+            }
             for (int i = 0; i < g.RoadwayTriangles.Length; i += 3)
             {
                 var m = _mesh.Reserve(3); m.WetSurface = true;
@@ -441,6 +488,14 @@ namespace XCity.V2
                 {
                     var a = Vector(road[j - 1]) + lift; var b = Vector(road[j]) + lift;
                     var c = Vector(outer[j]) + lift; var d = Vector(outer[j - 1]) + lift;
+                    if (deck)
+                    {
+                        var depth = Vector3.down * ElevatedHighway.DeckThickness;
+                        var outward = Vector3.Cross(Vector3.up, d - c);
+                        _mesh.Reserve(4).AddQuad(d, c, c + depth, d + depth, outward, CurbFace);
+                        if (detail != ChunkDetail.Far)
+                            Beam(d + Vector3.up * .87f, c + Vector3.up * .87f, .095f, Steel);
+                    }
                     if ((a - d).sqrMagnitude + (b - c).sqrMagnitude < .00001f) continue;
                     // At a sidewalk-free highway mouth the curb must shrink to zero.
                     var ha = Vector3.up * Curb * Mathf.Clamp01((a - d).magnitude / .3f);
@@ -454,7 +509,10 @@ namespace XCity.V2
         public void Dispose()
         {
             _net.NodeChanged -= NodeChanged; _net.EdgeChanged -= EdgeChanged;
-            _terrain.Dispose(); _mesh.Dispose();
+            _terrain.Dispose();
+            _mesh.Dispose();
+            UnityEngine.Object.Destroy(_groundMaterial);
+            UnityEngine.Object.Destroy(_seaMaterial);
         }
     }
 }
