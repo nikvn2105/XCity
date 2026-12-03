@@ -10,6 +10,9 @@
     <Compile Include="../../Assets/Scripts/Simulation/V2/TerrainCutAndFill.cs" Link="Simulation/V2/TerrainCutAndFill.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/ContinuousHeightmap.cs" Link="Simulation/V2/ContinuousHeightmap.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/SpatialHash2D.cs" Link="Simulation/V2/SpatialHash2D.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/V2/CubicBezier3D.cs" Link="Simulation/V2/CubicBezier3D.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/V2/RoadProfile.cs" Link="Simulation/V2/RoadProfile.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/V2/RoadNetworkV2.cs" Link="Simulation/V2/RoadNetworkV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/Geometry2D.cs" Link="Simulation/V2/Geometry2D.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/EntityId.cs" Link="Simulation/V2/EntityId.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/DistrictManagerV2.cs" Link="Simulation/V2/DistrictManagerV2.cs" />
