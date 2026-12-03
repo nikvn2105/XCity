@@ -95,6 +95,8 @@ namespace XCity.V2
 
         public void CopyDistrictIds(List<EntityId> results) => _districts.CopyAliveIds(results);
 
+        internal uint PolicyFlagsAt(EntityId id) => _districts.IsAlive(id) ? _districts.GetRef(id).PolicyFlags : 0;
+
         public bool TryGetSnapshot(EntityId id, out DistrictPolygon snapshot)
         {
             if (!_districts.TryGet(id, out snapshot)) return false;
