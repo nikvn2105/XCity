@@ -43,6 +43,7 @@ namespace XCity
             wagons * (freight ? 245 : 315);
 
         internal const int CargoPerRailWagon = 3;
+        internal const float ParallelRailSpacing = CityBuildRules.MetersPerCell;
         internal const float RailCarSpacing = 1.16f;
     }
 }

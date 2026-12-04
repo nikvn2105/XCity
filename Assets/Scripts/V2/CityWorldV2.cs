@@ -428,7 +428,7 @@ namespace XCity.V2
             return rail.Id.IsValid;
         }
 
-        internal float TrackLength(ref Vec3 a, ref Vec3 b, out EntityId start, out EntityId end)
+        private float TrackLength(ref Vec3 a, ref Vec3 b, out EntityId start, out EntityId end)
         {
             City.Rails.CopyNodeIds(_hits);
             start = SnapTrackEndpoint(ref a);
@@ -452,15 +452,69 @@ namespace XCity.V2
             return nearest;
         }
 
-        internal bool TryBuildTrack(Vec3 a, Vec3 b)
+        internal int QuoteTrack(Vec3 a, Vec3 b, bool doubleTrack, out CubicBezier3D first, out CubicBezier3D second)
+        {
+            return QuoteTrack(a, b, doubleTrack, out first, out second, out _, out _, out _, out _);
+        }
+
+        private int QuoteTrack(Vec3 a, Vec3 b, bool doubleTrack, out CubicBezier3D first, out CubicBezier3D second,
+            out EntityId start, out EntityId end, out EntityId otherStart, out EntityId otherEnd)
+        {
+            float length = TrackLength(ref a, ref b, out start, out end);
+            first = CubicBezier3D.Line(a, b);
+            second = default;
+            otherStart = otherEnd = default;
+            if (length < 2) return -1;
+            int price = RailNetworkV2.TrackCost(length);
+            if (!doubleTrack) return price;
+            var axis = Flat(b - a).Normalized.PerpRight * TransportRules.ParallelRailSpacing;
+            if (axis.LengthSq == 0) return -1;
+            a += new Vec3(axis.X, 0, axis.Z);
+            b += new Vec3(axis.X, 0, axis.Z);
+            length = TrackLength(ref a, ref b, out otherStart, out otherEnd);
+            if (length < 2 || (otherStart.IsValid && (otherStart == start || otherStart == end)) ||
+                (otherEnd.IsValid && (otherEnd == end || otherEnd == start))) return -1;
+            second = CubicBezier3D.Line(a, b);
+            return price + RailNetworkV2.TrackCost(length);
+        }
+
+        internal bool TryBuildTrack(Vec3 a, Vec3 b, bool doubleTrack = false)
+        {
+            int price = QuoteTrack(a, b, doubleTrack, out var first, out var second,
+                out var start, out var end, out var otherStart, out var otherEnd);
+            if (price < 0 || price > City.Economy.AvailableFunds) return false;
+            var primary = TrackCommand(first, start, end);
+            if (!primary.Redo()) return false;
+            if (!doubleTrack)
+            {
+                var command = City.Economy.Charge(price, primary.Undo, primary.Redo);
+                RememberChange(command.Undo, command.Redo);
+                return true;
+            }
+            var parallel = TrackCommand(second, otherStart, otherEnd);
+            if (!parallel.Redo()) { primary.Undo(); return false; }
+            var paired = City.Economy.Charge(price, () =>
+            {
+                if (!parallel.Undo()) return false;
+                if (primary.Undo()) return true;
+                parallel.Redo();
+                return false;
+            }, () =>
+            {
+                if (!primary.Redo()) return false;
+                if (parallel.Redo()) return true;
+                primary.Undo();
+                return false;
+            });
+            RememberChange(paired.Undo, paired.Redo);
+            return true;
+        }
+
+        private (System.Func<bool> Undo, System.Func<bool> Redo) TrackCommand(CubicBezier3D curve, EntityId start, EntityId end)
         {
             var rails = City.Rails;
-            float length = TrackLength(ref a, ref b, out var start, out var end);
-            if (length < 2) return false;
-            var curve = CubicBezier3D.Line(a, b);
-            int price = RailNetworkV2.TrackCost(length);
-            if (price > City.Economy.AvailableFunds) return false;
-
+            var a = curve.P0;
+            var b = curve.P3;
             bool createStart = !start.IsValid;
             bool createEnd = !end.IsValid;
             EntityId edge = default;
@@ -490,8 +544,7 @@ namespace XCity.V2
                 return true;
             }
 
-            if (!Apply()) return false;
-            var command = City.Economy.Charge(price, () =>
+            return (() =>
             {
                 if (!rails.TryGetEdge(edge, out _)) return false;
                 for (int i = splits.Count - 1; i >= 0; i--) rails.UndoPlatformSplit(splits[i]);
@@ -500,8 +553,6 @@ namespace XCity.V2
                 if (createEnd) rails.RemoveNode(end);
                 return true;
             }, Apply);
-            RememberChange(command.Undo, command.Redo);
-            return true;
         }
 
         internal bool PlaceBuilding(BuildingModel model, Vec2 point)

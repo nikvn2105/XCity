@@ -189,6 +189,7 @@ namespace XCity
                 BuildTool.Overpass => UiText.OverpassHint,
                 BuildTool.AvenueOverpass => UiText.AvenueOverpassHint,
                 BuildTool.Rail => UiText.RailTrackHint,
+                BuildTool.DoubleRail => UiText.DoubleRailHint,
                 BuildTool.TrafficLight => UiText.TrafficLightHint,
                 BuildTool.District => UiText.DistrictHint,
                 BuildTool.CustomPark => UiText.CustomParkHint,
@@ -380,14 +381,7 @@ namespace XCity
                 _endV2 = p;
                 RequoteRoadV2();
             }
-            else if (_activeTool == BuildTool.Rail)
-            {
-                var guide = GuideV2();
-                guide.loop = false;
-                guide.positionCount = 2;
-                guide.SetPosition(0, V2.RoadRibbonRenderer.Vector(_startV2.Value) + Vector3.up * .2f);
-                guide.SetPosition(1, V2.RoadRibbonRenderer.Vector(p) + Vector3.up * .2f);
-            }
+            else if (RailToolV2) ShowTrackGuidesV2(_startV2.Value, p, out _, out _);
             else if (UsingDeepZoning) PaintZoneV2(CityWorldV2.Flat(p));
             else if (PolygonToolV2 &&
                 (_districtPointsV2.Count == 0 || (_districtPointsV2[_districtPointsV2.Count - 1] - CityWorldV2.Flat(p)).Length >= 4))
@@ -424,7 +418,7 @@ namespace XCity
                 ShowRoadReviewV2();
                 return;
             }
-            else if (_activeTool == BuildTool.Rail && _startV2.HasValue)
+            else if (RailToolV2 && _startV2.HasValue)
             {
                 _endV2 = p;
                 ShowRailReviewV2();

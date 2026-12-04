@@ -857,6 +857,8 @@ namespace XCity
         public const string RailFares = "Tiền vé tàu hỏa";
         public const string RailOperations = "Vận hành tàu hỏa";
         public const string RailTrackHint = "Kéo để đặt ray trên đất trống, kể cả ở dốc";
+        internal const string DoubleRailTrack = "Ray đôi";
+        internal const string InvalidRailTrack = "Kéo dài đường ray hoặc chọn các điểm nối tách biệt.";
         public const string DoubleRailHint = "Kéo để đặt hai ray song song · đảo chiều kéo để đổi bên";
         public static string RailStationHint => $"Chọn giữa hàng trong của lô {MapDimensions(3, 2)}. Đường bộ ở cạnh dài, kéo ray vào hai đầu ngắn.";
         public const string RailRouteHint = "Chạm lần lượt ít nhất hai ga tàu hỏa";

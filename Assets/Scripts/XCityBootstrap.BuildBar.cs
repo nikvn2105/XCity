@@ -260,6 +260,7 @@ namespace XCity
                         new BuildOption(UiText.BusRoutes, BuildTool.BusRoute)),
                     Category(UiText.BuildRail, UiIcon.Layers, UiTheme.MapTeal,
                         new BuildOption(UiText.RailTrack, BuildTool.Rail),
+                        new BuildOption(UiText.DoubleRailTrack, BuildTool.DoubleRail),
                         ModelOption(BuildTool.CivicService, BuildingModel.RailStation),
                         new BuildOption(UiText.FreightRailStation, BuildTool.RailFreightStation, BuildingModel.RailStation),
                         new BuildOption(UiText.RailYard, BuildTool.RailYard),
@@ -578,7 +579,7 @@ namespace XCity
             if (option.Tool == BuildTool.Rail) return UiText.LinearPrice(CityBuildRules.RailTileCost) + "\n" + UiText.RailTrackHint;
             if (option.Tool == BuildTool.RailYard) return UiText.Price(CityBuildRules.RailYardCost, false) + "\n" + UiText.RailYardHint;
             if (option.Tool == BuildTool.PortYard) return UiText.Price(V2.TransitSystemV2.PortYardCost, false) + "\n" + UiText.PortYardHint;
-            if (option.Tool == BuildTool.DoubleRail) return UiText.LinearPrice(CityBuildRules.RailTileCost) + "\n" + UiText.DoubleRailHint;
+            if (option.Tool == BuildTool.DoubleRail) return UiText.LinearPrice(2 * CityBuildRules.RailTileCost) + "\n" + UiText.DoubleRailHint;
             if (option.Tool is BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute) return UiText.RailRouteHint;
             if (option.Tool == BuildTool.TrafficLight) return UiText.Price(CityBuildRules.TrafficLightCost, false);
             if (option.Model == BuildingModel.BusDepot)

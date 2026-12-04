@@ -356,9 +356,29 @@ namespace XCity
             _simSpeed = 0;
             var stationA = AddPassengerStation(8100, origin.X + 100);
             var stationB = AddPassengerStation(8101, origin.X + 220);
-            var railA = testCity.Rails.AddNode(stationA.Position);
-            var railB = testCity.Rails.AddNode(stationB.Position);
-            testCity.Rails.AddEdge(railA, railB, CubicBezier3D.Line(stationA.Position, stationB.Position));
+            SelectTool(BuildTool.DoubleRail);
+            _gestureToolV2 = _activeTool;
+            _startV2 = stationA.Position;
+            _endV2 = stationB.Position;
+            _camTarget = RoadRibbonRenderer.Vector((stationA.Position + stationB.Position) * .5f);
+            _camPitch = 67;
+            _camDistance = 105;
+            UpdateCameraTransform();
+            int trackBefore = testCity.Rails.Edges.Count;
+            int railCash = testCity.Economy.Money;
+            int pairCost = _worldV2.QuoteTrack(stationA.Position, stationB.Position, true, out _, out _);
+            ShowRailReviewV2();
+            if (!_railConfirmV2.interactable || testCity.Rails.Edges.Count != trackBefore)
+                throw new InvalidOperationException("Double track preview changed live rails.");
+            yield return CaptureSize(1280, 590, "double-track-phone");
+            yield return CaptureSize(1120, 840, "double-track-tablet");
+            _railConfirmV2.onClick.Invoke();
+            if (testCity.Rails.Edges.Count != trackBefore + 2 || testCity.Economy.Money != railCash - pairCost ||
+                !_worldV2.UndoTerrain() || testCity.Rails.Edges.Count != trackBefore || testCity.Economy.Money != railCash ||
+                !_worldV2.RedoBuild() || testCity.Rails.Edges.Count != trackBefore + 2 || testCity.Economy.Money != railCash - pairCost)
+                throw new InvalidOperationException("Double track confirm and history did not reconcile.");
+            SelectTool(BuildTool.Pan);
+            _gestureToolV2 = _activeTool;
             InspectV2(stationA.Footprint.Center);
             _entityActionV2.onClick.Invoke();
             ReviewEntityActionV2(stationB.Footprint.Center);
@@ -377,6 +397,9 @@ namespace XCity
             if (testCity.Economy.Money != cash - TransportRules.RailTrainCost(RailEngine.Light, 2, false) ||
                 testCity.Rails.Trains.Count != 1 || _railOrderPanel.activeSelf)
                 throw new InvalidOperationException("Inspector train purchase did not dispatch and charge exactly once.");
+            if (!testCity.TryBuyPassengerTrain(stationA.Id, stationB.Id, RailEngine.Light, 2, second: true) ||
+                testCity.Rails.Trains.Count != 2)
+                throw new InvalidOperationException("The second train did not take the separate track.");
             Debug.Log("XCITY_GRIDLESS_SAVE_EVIDENCE pass");
 
             BuildingEntity AddPassengerStation(int index, float x)
