@@ -209,7 +209,7 @@ namespace XCity
             string value = metric switch
             {
                 0 => sample.population.ToString("N0"), 1 => StatsCardValue(sample.money, 1),
-                2 => StatsPercent(sample.happiness), 3 => StatsPercent(sample.JamRate),
+                2 => StatsPercent(sample.happiness), 3 => $"{StatsPercent(sample.averageCongestion)} tắc trung bình · {sample.roadTrips:N0} chuyến ước tính",
                 4 => $"{sample.garbageCollected:N0}/{sample.garbageProduced:N0}",
                 5 => $"Xe buýt {sample.busRiders:N0} · Metro {sample.metroRiders:N0} · Tàu {sample.railRiders:N0} · Phà {sample.ferryRiders:N0}",
                 6 => StatsPercent(sample.childrenPercent),
@@ -744,6 +744,7 @@ namespace XCity
         public const string PowerPlant = "Nhà máy điện";
         public const string Power = "Điện";
         public const string Environment = "Môi trường";
+        internal const string PollutedWaterOverlay = "Nước ô nhiễm";
         public const string WaterSupply = "Nước";
         public const string Happiness = "Hài lòng";
         public const string Traffic = "Giao thông";

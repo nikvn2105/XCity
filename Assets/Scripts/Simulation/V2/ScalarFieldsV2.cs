@@ -137,6 +137,8 @@ namespace XCity.V2
             _noise = new float[Resolution * Resolution], _water = new float[Resolution * Resolution];
         private readonly List<EntityId> _ids = new List<EntityId>();
 
+        internal int PollutionVersion { get; private set; }
+
         public float SampleLandValue(Vec2 p) => Sample(_land, p);
         public float SampleAirPollution(Vec2 p) => Sample(_air, p);
         public float SampleNoisePollution(Vec2 p) => Sample(_noise, p);
@@ -154,6 +156,7 @@ namespace XCity.V2
 
         internal void RefreshPollution(RoadNetworkV2 roads, BuildingManagerV2 buildings)
         {
+            PollutionVersion++;
             Array.Clear(_air, 0, _air.Length);
             Array.Clear(_noise, 0, _noise.Length);
             Array.Clear(_water, 0, _water.Length);

@@ -140,6 +140,7 @@ namespace XCity
                 case CityOverlayMode.ResidentialGrowth: return UiIcon.Home;
                 case CityOverlayMode.LandValue: return UiIcon.Map;
                 case CityOverlayMode.Garbage: return UiIcon.Recycling;
+                case CityOverlayMode.PollutedWater:
                 case CityOverlayMode.Water:
                 case CityOverlayMode.Sewage: return UiIcon.Water;
                 case CityOverlayMode.Traffic: return UiIcon.Road;
@@ -222,6 +223,7 @@ namespace XCity
                     // Utilities first, then city services, then how people feel, then planning views.
                     new BuildOption(UiText.Power, BuildTool.Pan, overlay: CityOverlayMode.Power),
                     new BuildOption(UiText.WaterSupply, BuildTool.Pan, overlay: CityOverlayMode.Water),
+                    new BuildOption(UiText.PollutedWaterOverlay, BuildTool.Pan, overlay: CityOverlayMode.PollutedWater),
                     new BuildOption(UiText.ResidentialGrowthMap, BuildTool.Pan, overlay: CityOverlayMode.ResidentialGrowth),
                     new BuildOption(UiText.Garbage, BuildTool.Pan, overlay: CityOverlayMode.Garbage),
                     new BuildOption(UiText.Traffic, BuildTool.Pan, overlay: CityOverlayMode.Traffic),
@@ -768,12 +770,6 @@ namespace XCity
             if (_spotlightCategory != null) SetSpotlight(_spotlightCategory);
         }
 
-        private static bool AvailableInWorldV2(BuildOption option)
-        {
-            if (!option.WorldMap && !V2.CityInfoOverlayV2.Supports(option.Overlay)) return false;
-            return true;
-        }
-
         private void PickBuildOption(BuildCategory category, BuildOption option)
         {
             if (option.UnlockPopulation > BuildUnlockPopulation) return;
@@ -925,9 +921,6 @@ namespace XCity
             {
                 var card = category.Cards[i];
                 BuildOption option = category.Options[i];
-                bool visible = _worldV2 == null || AvailableInWorldV2(option);
-                card.Button.gameObject.SetActive(visible);
-                if (!visible) continue;
                 bool unlocked = option.UnlockPopulation <= BuildUnlockPopulation;
                 card.Button.interactable = unlocked && (card.DetailPanel == null || !card.DetailPanel.activeSelf);
                 bool chosen = category.IsMap ? !option.WorldMap && SelectedOverlay == option.Overlay :

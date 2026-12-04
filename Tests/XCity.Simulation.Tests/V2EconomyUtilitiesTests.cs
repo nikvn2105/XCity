@@ -190,6 +190,7 @@ namespace XCity.Tests
             traffic.Compute();
             c.Roads.TryGetEdge(c.East, out var edge);
             Assert.True(edge.TrafficLoad > 0);
+            Assert.True(traffic.TripsPerTick > 0);
             Assert.Equal(version, c.Roads.Version);
             Assert.True(await traffic.ComputeAsync());
             Task<bool> stale;

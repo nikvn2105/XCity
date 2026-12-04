@@ -201,6 +201,8 @@ namespace XCity
             new Dictionary<V2.EntityId, (int, long, int, int)>();
         private readonly V2.EntityId[] _districtRowsV2 = new V2.EntityId[VisibleDistrictRows];
         private long _lastStatisticsDayV2, _lastChartDayV2 = -1;
+        private double _dayCongestionV2, _dayRoadTripsV2;
+        private int _dayTrafficTicksV2;
         private int _lastBusPassengers, _lastMetroPassengers, _lastRailPassengers, _lastFerryPassengers;
         private readonly List<V2.EntityId> _statRoadsV2 = new List<V2.EntityId>();
 
@@ -213,9 +215,20 @@ namespace XCity
                 _statisticsWorldV2 = _worldV2;
                 _historyV2 = new DayHistory<CityDaySample>();
                 _lastStatisticsDayV2 = day;
+                _dayCongestionV2 = _dayRoadTripsV2 = 0;
+                _dayTrafficTicksV2 = 0;
+                _lastChartDayV2 = -1;
                 _lastBusPassengers = _lastMetroPassengers = _lastRailPassengers = _lastFerryPassengers = 0;
+                return;
             }
-            if (day == _lastStatisticsDayV2) return;
+            if (day != _lastStatisticsDayV2) CompleteStatisticsDayV2(economy, day);
+            _dayCongestionV2 += 100 - economy.Traffic.TrafficFlowPercent;
+            _dayRoadTripsV2 += economy.Traffic.TripsPerTick;
+            _dayTrafficTicksV2++;
+        }
+
+        private void CompleteStatisticsDayV2(V2.CityEconomyV2 economy, long day)
+        {
             int divisor = Math.Max(1, economy.Population), jammed = 0;
             var roads = _worldV2.City.Roads;
             roads.CopyEdgeIds(_statRoadsV2);
@@ -232,12 +245,16 @@ namespace XCity
                 busRiders = bus - _lastBusPassengers, metroRiders = metro - _lastMetroPassengers,
                 railRiders = rail - _lastRailPassengers, ferryRiders = ferry - _lastFerryPassengers,
                 roads = _statRoadsV2.Count, jammed = jammed, demographicsRecorded = true,
+                averageCongestion = _dayTrafficTicksV2 == 0 ? 0 : (float)(_dayCongestionV2 / _dayTrafficTicksV2),
+                roadTrips = (int)Math.Min(int.MaxValue, Math.Round(_dayRoadTripsV2)),
                 childrenPercent = economy.Children * 100 / divisor,
                 garbageProduced = economy.Services.GarbageProduced, garbageCollected = economy.Services.GarbageCollected,
                 universityPercent = economy.UniversityResidents * 100 / divisor,
                 seniorsPercent = economy.Seniors * 100 / divisor
             });
             _lastStatisticsDayV2 = day;
+            _dayCongestionV2 = _dayRoadTripsV2 = 0;
+            _dayTrafficTicksV2 = 0;
             (_lastBusPassengers, _lastMetroPassengers, _lastRailPassengers, _lastFerryPassengers) = (bus, metro, rail, ferry);
         }
 
@@ -375,10 +392,10 @@ namespace XCity
             var history = _historyV2;
             if (history.Count == 0) _statSelected = -1;
             else _statSelected = history.Count - 1;
-            _statisticsChart.SetSamples(history, _statMetric, _statMetric != 5);
+            _statisticsChart.SetSamples(history, _statMetric);
             for (int i = 0; i < 3; i++)
             {
-                _statAxis[i].text = history.Count == 0 || _statMetric == 5 ? "" :
+                _statAxis[i].text = history.Count == 0 ? "" :
                     UiText.StatsAxisValue(_statisticsChart.AxisValue(i / 2f), _statMetric);
                 int index = history.Count == 0 ? -1 : (history.Count - 1) * i / 2;
                 bool show = history.Count >= 3 || i == 0 && history.Count == 2 || i == 1 && history.Count == 1 ||
@@ -398,7 +415,7 @@ namespace XCity
         {
             _statSelected = index;
             _statisticsChart.Select(index);
-            _statSelection.text = _statMetric == 5 ? UiText.TrafficUnavailable : index < 0 ? UiText.StatsNoHistory :
+            _statSelection.text = index < 0 ? UiText.StatsNoHistory :
                 UiText.StatsPoint(_historyV2[index], _statMetric);
         }
 

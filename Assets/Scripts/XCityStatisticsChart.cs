@@ -42,7 +42,7 @@ namespace XCity
             0 => sample.population,
             1 => sample.money,
             2 => sample.happiness,
-            3 => sample.JamRate,
+            3 => sample.averageCongestion,
             4 => sample.garbageProduced == 0 ? 0f : sample.garbageCollected * 100f / sample.garbageProduced,
             5 => sample.PublicTransportRiders,
             6 => sample.childrenPercent,

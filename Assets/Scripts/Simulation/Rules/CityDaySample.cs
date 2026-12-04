@@ -14,6 +14,8 @@ namespace XCity
         public int housingCapacity;
         public MigrationCounts migration, unassignedMigration;
         public int roads, jammed, garbageCollected, garbageProduced, busRiders, metroRiders, ferryRiders, railRiders;
+        public float averageCongestion;
+        public int roadTrips;
         internal int PublicTransportRiders => busRiders + metroRiders + ferryRiders + railRiders;
         internal float JamRate => roads == 0 ? 0f : jammed * 100f / roads;
     }
