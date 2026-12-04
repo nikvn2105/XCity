@@ -54,7 +54,10 @@ namespace XCity
             get
             {
 #if XCITY_CAPTURE_PREVIEW
-                return _previewOutput != null && !HasTerrainArg("-xcityGridlessSaveEvidence");
+                return _previewOutput != null && (HasTerrainArg("-xcityBuildCardArt") ||
+                    HasTerrainArg("-xcityStatisticsPreview") || HasTerrainArg("-xcityBuildBarPreview") ||
+                    HasTerrainArg("-xcityHudPreview") || HasTerrainArg("-xcitySettingsPreview") ||
+                    HasTerrainArg("-xcityCameraControlsPreview") || HasTerrainArg("-xcityUiKitPreview"));
 #else
                 return false;
 #endif
@@ -65,24 +68,7 @@ namespace XCity
         {
 #if XCITY_CAPTURE_PREVIEW
             // The screenshot city funds every fixture and several simulation ticks.
-            if (UsingLegacyCapture)
-            {
-                if (HasTerrainArg("-xcityDiamondRoadEvidence"))
-                {
-                    WorldTerrain.Use(new MapSpec(MapStyle.CoastalBay, 611068, wideBeaches: true));
-                    return new CitySimulation { Sandbox = true };
-                }
-                if (!StarterHighwayPreview && !TerrainEvidencePreview) return XCityPreviewCity.Create(startingMoney: 900000);
-                bool coastProfiles = TerrainEvidencePreview && HasTerrainArg("-xcityCoastProfiles");
-                _newMapStyle = MapStyle.Continent;
-                _newMapSeed = 9;
-                WorldTerrain.Use(coastProfiles ? NewMapSpec : new MapSpec(MapStyle.Continent, 9));
-                var preview = new CitySimulation();
-                if (!preview.TryGenerateStarterHighway()) throw new InvalidOperationException("Starter highway preview could not generate its route.");
-                if (coastProfiles) return preview;
-                if (TerrainEvidencePreview) return PrepareTerrainEvidenceCity(preview);
-                return PrepareOutsidePreview(preview);
-            }
+            if (UsingLegacyCapture) return XCityPreviewCity.Create(startingMoney: 900000);
 #endif
             // Shared HUD components still need a backing city during construction.
             return new CitySimulation();
