@@ -153,10 +153,6 @@ namespace XCity
                 case BuildTool.Road: return option.RoadType == RoadType.Pedestrian ? UiIcon.People : UiIcon.Road;
                 case BuildTool.Bridge:
                 case BuildTool.Diamond:
-                case BuildTool.ExitRamp:
-                case BuildTool.EntranceRamp:
-                case BuildTool.FreeExitRamp:
-                case BuildTool.FreeEntranceRamp:
                 case BuildTool.UnifiedRamp:
                 case BuildTool.Overpass:
                 case BuildTool.AvenueOverpass: return UiIcon.Road;

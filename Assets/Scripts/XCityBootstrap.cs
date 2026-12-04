@@ -42,10 +42,6 @@ namespace XCity
         RailYard,
         PortYard,
         Diamond,
-        ExitRamp,
-        EntranceRamp,
-        FreeExitRamp,
-        FreeEntranceRamp,
         UnifiedRamp,
         SchoolExtensionV2, FarmExtensionV2, TrainPurchaseV2
     }
