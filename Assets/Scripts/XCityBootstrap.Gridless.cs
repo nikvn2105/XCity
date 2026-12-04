@@ -45,6 +45,8 @@ namespace XCity
             CancelGesture();
             _worldV2?.Dispose();
             _inspectBuildingV2 = _inspectRoadV2 = _inspectZoneV2 = default;
+            _shownBalanceV2 = null;
+            _shownPeopleV2 = null;
             _worldV2 = new CityWorldV2(city, transform, _vertexColorMat, _waterMat);
             _legacyWorldRoot.gameObject.SetActive(false);
             Shader.SetGlobalFloat("_XCityInfoView", 0);
@@ -102,12 +104,25 @@ namespace XCity
             }
         }
 
+        private (int Money, int Net)? _shownBalanceV2;
+        private (int Population, int Happiness)? _shownPeopleV2;
+
         private void RefreshTopBarV2()
         {
             if (_moneyText == null) return;
             var economy = _worldV2.City.Economy;
-            _moneyText.text = $"<b>${economy.Money:N0}</b>\n{economy.Budget.Net:+#,##0;-#,##0;0}{UiText.PerTick}";
-            _peopleText.text = $"<b>{economy.Population:N0}</b>\n{economy.Happiness}%";
+            var money = (economy.Money, economy.Budget.Net);
+            if (_shownBalanceV2 != money)
+            {
+                _shownBalanceV2 = money;
+                _moneyText.text = $"<b>${economy.Money:N0}</b>\n{economy.Budget.Net:+#,##0;-#,##0;0}{UiText.PerTick}";
+            }
+            var people = (economy.Population, economy.Happiness);
+            if (_shownPeopleV2 != people)
+            {
+                _shownPeopleV2 = people;
+                _peopleText.text = $"<b>{economy.Population:N0}</b>\n{economy.Happiness}%";
+            }
             SetHudWarning(_powerWarning, economy.Utilities.UnpoweredZones > 0);
             SetHudWarning(_waterWarning, economy.Utilities.UnwateredZones > 0);
             SetHudWarning(_trafficWarning, false);
@@ -211,8 +226,8 @@ namespace XCity
             else if (UsingDeepZoning) PaintZoneV2(point);
             else if (_activeTool == BuildTool.District)
             {
-                if (!city.Districts.CreateDistrict("Quận " + (city.Districts.Version + 1), 2, _districtPointsV2.ToArray()).IsValid)
-                    ShowToast("Cần một ranh giới kín có ít nhất ba điểm.", UiTheme.Warning, UiIcon.Info);
+                if (!city.Districts.CreateDistrict(UiText.NewDistrictName(city.Districts.Version + 1), 2, _districtPointsV2.ToArray()).IsValid)
+                    ShowToast(UiText.DistrictNeedsBoundary, UiTheme.Warning, UiIcon.Info);
             }
             else if (IsTerraformAction(_activeTool))
             {
@@ -236,7 +251,7 @@ namespace XCity
             }
             else if (_activeBuildingModel != BuildingModel.Default &&
                 !city.Buildings.TryPlaceManual(_activeBuildingModel, point, 0, 1, out _))
-                ShowToast("Vị trí không đủ điều kiện xây dựng.", UiTheme.Warning, UiIcon.Info);
+                ShowToast(UiText.InvalidBuildingSite, UiTheme.Warning, UiIcon.Info);
             CancelWorldGestureV2();
         }
 
@@ -257,21 +272,21 @@ namespace XCity
             {
                 title = BuildingCatalog.Get(building.Model).Name;
                 subtitle = $"#{building.Id}";
-                body = $"{building.ResidentCount:N0} dân\nĐiện {(building.Powered ? "✓" : "×")}   Nước {(building.Watered ? "✓" : "×")}";
+                body = UiText.BuildingServices(building.ResidentCount, building.Powered, building.Watered);
                 if (city.Districts.TryGetSnapshot(building.DistrictId, out var district))
                     body += "\n" + district.Name;
             }
             else if (city.Roads.TryGetEdge(_inspectRoadV2, out var edge))
             {
-                title = edge.Kind.ToString();
+                title = UiText.RoadKind(edge.Kind);
                 subtitle = $"#{edge.Id} · {edge.Length:N1} m";
-                body = edge.Elevation.ToString();
+                body = UiText.Elevation(edge.Elevation);
             }
             else if (city.Zones.TryGetSlot(_inspectZoneV2, out var slot))
             {
-                title = slot.Category.ToString();
+                title = UiText.ZoneCategory(slot.Category);
                 subtitle = $"#{slot.Id}";
-                body = slot.Density.ToString();
+                body = UiText.Density(slot.Density);
             }
 
             bool open = title != null && ViewingMap;
@@ -401,11 +416,11 @@ namespace XCity
         {
             if (_reviewV2 == null)
             {
-                (_reviewV2, _confirmV2) = CreateUiActionArea(_safeAreaRoot, "Xây đường", ConfirmRoadV2, CancelWorldGestureV2);
+                (_reviewV2, _confirmV2) = CreateUiActionArea(_safeAreaRoot, UiText.InspectorBuildRoad, ConfirmRoadV2, CancelWorldGestureV2);
                 var row = _reviewV2.transform.Find("Actions");
                 CreateUiSecondaryButton(row, "−2 m", () => AdjustV2Elevation(-2));
                 CreateUiSecondaryButton(row, "+2 m", () => AdjustV2Elevation(2));
-                CreateUiSecondaryButton(row, "Cong", () =>
+                CreateUiSecondaryButton(row, UiText.CurveButton, () =>
                 {
                     _bendV2 = _bendV2 == 0 ? .16f : _bendV2 > 0 ? -.16f : 0;
                     RequoteRoadV2();
@@ -418,8 +433,8 @@ namespace XCity
             _reviewV2.SetActive(true);
             _reviewV2.transform.SetAsLastSibling();
             _confirmV2.interactable = _roadPlanV2?.IsValid == true;
-            _quoteV2.text = _roadPlanV2 == null ? "Kéo để chọn chiều dài." :
-                _roadPlanV2.IsValid ? $"${_roadPlanV2.EstimatedCost:N0} · {EffectiveLiftV2:+0;-0;0} m · {_lastSnapKindV2}" : _roadPlanV2.Failure.ToString();
+            _quoteV2.text = _roadPlanV2 == null ? UiText.DragRoadLength :
+                _roadPlanV2.IsValid ? $"${_roadPlanV2.EstimatedCost:N0} · {EffectiveLiftV2:+0;-0;0} m · {UiText.Snap(_lastSnapKindV2)}" : UiText.RoadFailure(_roadPlanV2.Failure);
         }
 
         private void ConfirmRoadV2()

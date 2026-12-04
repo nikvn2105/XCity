@@ -10,8 +10,12 @@ permissions:
 
 jobs:
   simulation-tests:
-    name: Run simulation unit tests
-    runs-on: ubuntu-latest
+    name: Run simulation unit tests (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     steps:
       - name: Checkout repository

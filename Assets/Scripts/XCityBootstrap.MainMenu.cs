@@ -424,7 +424,7 @@ namespace XCity
                     ? occupied ? UiText.SummaryUnavailable : UiText.EmptySlot
                     : UiText.CitySummary(summary.population, summary.money, summary.day,
                         new DateTime(summary.savedUtcTicks, DateTimeKind.Utc).ToLocalTime());
-                if (occupied && summary != null) card.Summary.text += summary.FormatVersion == 2 ? " · V2" : " · V1";
+                if (occupied && summary != null) card.Summary.text += summary.FormatVersion == 2 ? UiText.SaveV2Suffix : UiText.SaveV1Suffix;
                 card.Delete.transform.parent.gameObject.SetActive(occupied && !_creatingCity);
                 card.Choose.interactable = _creatingCity || occupied;
                 StyleUiButton(card.Choose, _creatingCity && occupied ? UiTheme.Danger : UiTheme.Selected);
@@ -606,12 +606,12 @@ namespace XCity
                     if (!TryEnterV2(restored, slot, SavedSlotName(slot, CitySlotSummary(slot)), false)) SetMenuNotice(UiText.LoadFailed);
                     return;
                 }
-                SetMenuNotice(status == V2.SnapshotLoadResult.Incompatible ? "Phiên bản lưu này không tương thích với V2." : UiText.LoadFailed);
+                SetMenuNotice(status == V2.SnapshotLoadResult.Incompatible ? UiText.IncompatibleV2Save : UiText.LoadFailed);
                 return;
             }
             if (HasCitySlot(slot))
             {
-                var dialog = OpenMenuDialog("Bản lưu V1 dùng bản đồ dạng ô. Mở bằng chế độ V1?");
+                var dialog = OpenMenuDialog(UiText.OpenLegacySave);
                 AddDialogActions(dialog, UiText.LoadCity, UiTheme.Selected, () => { CloseMenuDialog(); LoadLegacyCity(slot); });
                 return;
             }

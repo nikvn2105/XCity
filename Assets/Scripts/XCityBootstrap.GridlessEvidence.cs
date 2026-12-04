@@ -43,6 +43,7 @@ namespace XCity
             _camDistance = 80;
             UpdateCameraTransform();
             yield return CaptureSize(1120, 840, "v2-road-review");
+            var roadMiddle = CityWorldV2.Flat(_roadPlanV2.NewEdges[0].Evaluate(.5f));
             int before = city.Roads.EdgeCount;
             ConfirmRoadV2();
             if (city.Roads.EdgeCount <= before) throw new InvalidOperationException("V2 build review did not commit.");
@@ -60,7 +61,23 @@ namespace XCity
             _gestureToolV2 = _activeTool;
             InspectV2(CityWorldV2.Flat(builtPark.Position));
             if (!_infoOpen) throw new InvalidOperationException("V2 inspector did not open for the selected entity.");
+            yield return CaptureSize(1120, 840, "inspector-building");
             CloseInfoView();
+            InspectV2(roadMiddle);
+            if (!_inspectRoadV2.IsValid || !_infoOpen || _infoTitle.text != UiText.RoadKind(RoadKind.Street))
+                throw new InvalidOperationException("Road inspector selection failed.");
+            yield return CaptureSize(1120, 840, "inspector-road");
+            CloseInfoView();
+            _activeTool = _gestureToolV2 = BuildTool.Road;
+            _startV2 = builtPark.Position;
+            _endV2 = builtPark.Position + new Vec3(52, 0, 0);
+            _bendV2 = 0;
+            RequoteRoadV2();
+            ShowRoadReviewV2();
+            if (_roadPlanV2?.Failure != RoadBuildFailure.ObstacleBlocked || _confirmV2.interactable)
+                throw new InvalidOperationException("Expected an obstructed road at the park.");
+            yield return CaptureSize(1120, 840, "road-obstructed");
+            CancelWorldGestureV2();
             var slots = new System.Collections.Generic.List<V2.EntityId>();
             city.Zones.QuerySlots(new Bounds2D(820, 1290, 985, 1340), slots);
             bool painted = false;

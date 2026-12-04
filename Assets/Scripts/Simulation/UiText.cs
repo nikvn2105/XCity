@@ -25,7 +25,7 @@ namespace XCity
                 return $"Nhà {MapDimensions(1, 2)}";
             string kind = cell.Type switch
             {
-                CellType.Residential when CitySimulation.ZoneLotDensity(cell) == Density.Low => "Khu nhà ở",
+                CellType.Residential when CitySimulation.ZoneLotDensity(cell) == XCity.Density.Low => "Khu nhà ở",
                 CellType.Residential => "Chung cư",
                 CellType.Commercial => "Trung tâm thương mại",
                 _ => "Khu nhà máy"
@@ -58,7 +58,7 @@ namespace XCity
                 ? IndustrialLotNames(size)[index - IndustrialLotStyles.Length]
                 : (type switch
         {
-            CellType.Residential when density == Density.Low => VillageLotStyles,
+            CellType.Residential when density == XCity.Density.Low => VillageLotStyles,
             CellType.Residential => ApartmentLotStyles,
             CellType.Commercial => CommercialLotStyles,
             _ => IndustrialLotStyles
@@ -604,6 +604,85 @@ namespace XCity
             "Mở Khu xây dựng → Thương mại hoặc Công nghiệp để tạo việc làm.",
             "Mở Tiện ích → Nước sạch, chọn trạm bơm và đặt sát bờ nước."
         };
+
+        public static string RoadKind(V2.RoadKind value) => value switch
+        {
+            V2.RoadKind.Street => "Đường 2 làn",
+            V2.RoadKind.OneWay => "Đường 1 chiều",
+            V2.RoadKind.Boulevard => "Đường hàng cây",
+            V2.RoadKind.Avenue => "Đại lộ 4 làn",
+            V2.RoadKind.Pedestrian => "Phố đi bộ",
+            V2.RoadKind.Highway => "Cao tốc",
+            V2.RoadKind.HighwayRamp => "Nhánh cao tốc",
+            _ => throw new System.ArgumentOutOfRangeException(nameof(value))
+        };
+
+        public static string Elevation(V2.RoadElevationMode value) => value switch
+        {
+            V2.RoadElevationMode.Ground => "Mặt đất",
+            V2.RoadElevationMode.Elevated => "Trên cao",
+            V2.RoadElevationMode.Bridge => "Cầu",
+            V2.RoadElevationMode.Tunnel => "Đường hầm",
+            _ => throw new System.ArgumentOutOfRangeException(nameof(value))
+        };
+
+        public static string ZoneCategory(V2.ZoneCategory value) => value switch
+        {
+            V2.ZoneCategory.None => "Chưa phân khu",
+            V2.ZoneCategory.Residential => "Khu dân cư",
+            V2.ZoneCategory.Commercial => "Khu thương mại",
+            V2.ZoneCategory.Industrial => "Khu công nghiệp",
+            _ => throw new System.ArgumentOutOfRangeException(nameof(value))
+        };
+
+        public static string Density(V2.ZoneDensity value) => value switch
+        {
+            V2.ZoneDensity.Low => "Mật độ thấp",
+            V2.ZoneDensity.Medium => "Mật độ vừa",
+            V2.ZoneDensity.High => "Mật độ cao",
+            _ => throw new System.ArgumentOutOfRangeException(nameof(value))
+        };
+
+        public static string RoadFailure(V2.RoadBuildFailure value) => value switch
+        {
+            V2.RoadBuildFailure.None => "Có thể xây",
+            V2.RoadBuildFailure.OutOfBounds => "Ngoài ranh giới bản đồ",
+            V2.RoadBuildFailure.TooShort => "Đoạn đường quá ngắn",
+            V2.RoadBuildFailure.TurnTooSharp => "Khúc cua quá gắt",
+            V2.RoadBuildFailure.SlopeTooSteep => "Quá dốc",
+            V2.RoadBuildFailure.AngleTooSharp => "Góc giao quá nhọn",
+            V2.RoadBuildFailure.InsufficientClearance => "Không đủ khoảng thông xe",
+            V2.RoadBuildFailure.ObstacleBlocked => "Vướng công trình",
+            V2.RoadBuildFailure.InsufficientFunds => "Thiếu tiền",
+            V2.RoadBuildFailure.InvalidUpgrade => "Không thể nâng cấp đoạn đường này",
+            V2.RoadBuildFailure.InvalidTarget => "Điểm nối không hợp lệ",
+            _ => throw new System.ArgumentOutOfRangeException(nameof(value))
+        };
+
+        public static string Snap(V2.RoadSnapKind value) => value switch
+        {
+            V2.RoadSnapKind.None => "Vẽ tự do",
+            V2.RoadSnapKind.Node => "Bám nút đường",
+            V2.RoadSnapKind.Edge => "Bám thân đường",
+            V2.RoadSnapKind.Orthogonal => "Vuông góc",
+            V2.RoadSnapKind.Straight => "Thẳng hàng",
+            V2.RoadSnapKind.ParallelOffset => "Song song",
+            V2.RoadSnapKind.Guideline => "Bám đường dẫn hướng",
+            _ => throw new System.ArgumentOutOfRangeException(nameof(value))
+        };
+
+        internal const string DistrictNeedsBoundary = "Cần một ranh giới kín có ít nhất ba điểm.";
+        internal const string InvalidBuildingSite = "Vị trí không đủ điều kiện xây dựng.";
+        internal const string CurveButton = "Cong";
+        internal const string DragRoadLength = "Kéo để chọn chiều dài.";
+        internal const string HighwayUnderpass = "Cao tốc trên cao · Đường chui gầm";
+        internal const string HighwayFlyover = "Cao tốc mặt đất · Cầu vượt";
+        internal const string SaveV2Suffix = " · V2";
+        internal const string SaveV1Suffix = " · V1";
+        internal const string IncompatibleV2Save = "Phiên bản lưu này không tương thích với V2.";
+        internal const string OpenLegacySave = "Bản lưu V1 dùng bản đồ dạng ô. Mở bằng chế độ V1?";
+        internal static string BuildingServices(int residents, bool powered, bool watered) => $"{residents:N0} dân\nĐiện {(powered ? "✓" : "×")}   Nước {(watered ? "✓" : "×")}";
+        internal static string NewDistrictName(int number) => $"Quận {number}";
 
         // Road tool.
         public static string RoadName(RoadType type) => type switch
