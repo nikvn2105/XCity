@@ -54,7 +54,7 @@ namespace XCity
             _shownBalanceV2 = null;
             _shownPeopleV2 = null;
             _worldV2 = new CityWorldV2(city, transform, _vertexColorMat, _waterMat);
-            _legacyWorldRoot.gameObject.SetActive(false);
+            if (_legacyWorldRoot != null) _legacyWorldRoot.gameObject.SetActive(false);
             Shader.SetGlobalFloat("_XCityInfoView", 0);
             _storeV2 = store;
             _activeSaveSlot = slot;

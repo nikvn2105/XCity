@@ -49,11 +49,23 @@ namespace XCity
 
         private bool MainMenuOpen => _mainMenu != null && _mainMenu.activeSelf;
 
+        private bool UsingLegacyCapture
+        {
+            get
+            {
+#if XCITY_CAPTURE_PREVIEW
+                return _previewOutput != null && !HasTerrainArg("-xcityGridlessSaveEvidence");
+#else
+                return false;
+#endif
+            }
+        }
+
         private CitySimulation OpenStartupCity()
         {
 #if XCITY_CAPTURE_PREVIEW
             // The screenshot city funds every fixture and several simulation ticks.
-            if (_previewOutput != null)
+            if (UsingLegacyCapture)
             {
                 if (HasTerrainArg("-xcityDiamondRoadEvidence"))
                 {
@@ -72,14 +84,11 @@ namespace XCity
                 return PrepareOutsidePreview(preview);
             }
 #endif
-            _save = new CitySave(Application.persistentDataPath, JsonUtility.ToJson, JsonUtility.FromJson,
-                tick => (int)GameClock.DayAt(tick),
-                message => Debug.LogWarning(message), deferTraffic: true);
             // Shared HUD components still need a backing city during construction.
             return new CitySimulation();
         }
 
-        private void OpenMenuWorldV2()
+        private V2.RestoredCityV2 ReadMenuWorldV2()
         {
             int slot = FindContinueSlot();
             V2.RestoredCityV2 world = null;
@@ -94,7 +103,7 @@ namespace XCity
                 var asset = Resources.Load<TextAsset>("XCityDemoCityV2");
                 if (asset != null) V2.CitySnapshotV2.Restore(JsonUtility.FromJson<V2.CitySnapshotV2>(asset.text), out world);
             }
-            TryEnterV2(world ?? V2.RestoredCityV2.Create(MapSpec.Classic), 0, "", false);
+            return world ?? V2.RestoredCityV2.Create(MapSpec.Classic);
         }
 
         private void ShowMainMenu(bool intro = false)

@@ -826,7 +826,7 @@ namespace XCity
             RefreshHUD();
         }
 
-        private CityOverlayMode SelectedOverlay => _worldV2?.Overlay ?? _overlays.Mode;
+        private CityOverlayMode SelectedOverlay => _worldV2?.Overlay ?? _overlays?.Mode ?? CityOverlayMode.None;
 
         private void ApplyMapOverlay(CityOverlayMode mode)
         {
