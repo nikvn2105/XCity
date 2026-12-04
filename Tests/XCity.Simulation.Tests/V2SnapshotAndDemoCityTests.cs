@@ -192,6 +192,26 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void LegacyHeaderAndDamagedSlotAreSafeToInspectAndDelete()
+        {
+            string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                string path = Path.Combine(directory, "slot-1.json");
+                var slot = new CitySnapshotStoreV2(path, Encode, Decode);
+                File.WriteAllText(path, "{\"summary\":{},\"city\":{}}");
+                Assert.Equal(SnapshotLoadResult.Incompatible, slot.Load(out _));
+                foreach (string suffix in new[] { "", ".tmp", ".bak" }) File.WriteAllText(path + suffix, "{");
+                Assert.Equal(SnapshotLoadResult.Invalid, slot.Load(out _));
+                Assert.Null(slot.ReadSummary());
+                slot.Delete();
+                Assert.Empty(Directory.GetFiles(directory));
+            }
+            finally { Directory.Delete(directory, true); }
+        }
+
+        [Fact]
         public void CorruptPrimaryRecoversValidatedBackup()
         {
             string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
