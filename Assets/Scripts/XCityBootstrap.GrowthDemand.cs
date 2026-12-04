@@ -7,6 +7,7 @@ namespace XCity
     {
         private GameObject _growthOutlook;
         private readonly RectTransform[] _growthRows = new RectTransform[(int)GrowthSector.Count];
+        private readonly int?[] _growthDisplayedScores = new int?[(int)GrowthSector.Count];
         private readonly Text[] _growthScores = new Text[(int)GrowthSector.Count];
         private readonly Text[] _growthReasons = new Text[(int)GrowthSector.Count];
 
@@ -93,11 +94,15 @@ namespace XCity
                         GrowthSector.Retail => economy.CommercialDemand,
                         _ => economy.IndustrialDemand
                     };
-                    reasons = UiText.GrowthNoFactors;
+                    reasons = string.Empty;
                 }
                 _growthScores[i].color = score > 0 ? UiTheme.Residential :
                     score < 0 ? new Color(1f, .55f, .55f) : UiTheme.TextMuted;
-                _growthScores[i].text = score.ToString("+#,##0;-#,##0;0");
+                if (_growthDisplayedScores[i] != score)
+                {
+                    _growthScores[i].text = score.ToString("+#,##0;-#,##0;0");
+                    _growthDisplayedScores[i] = score;
+                }
                 _growthReasons[i].text = reasons;
             }
         }
