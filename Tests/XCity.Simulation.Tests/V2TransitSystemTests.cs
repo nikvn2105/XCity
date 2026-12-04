@@ -1,0 +1,182 @@
+using System.Collections.Generic;
+using XCity.V2;
+using Xunit;
+
+namespace XCity.Tests
+{
+    public class V2TransitSystemTests
+    {
+        private static SavedId Id(int index) => new SavedId(new EntityId(index, 1));
+
+        [Fact]
+        public void FiveServicesDeliverPassengersAndCargoAtTheSameTime()
+        {
+            var terrain = new ContinuousHeightmap(129, 4);
+            for (int x = 0; x < terrain.VertexResolution; x++)
+            for (int z = 33; z < terrain.VertexResolution; z++)
+                terrain.SetHeight(x * terrain.VertexResolution + z, -4);
+
+            var roads = new RoadNetworkV2(512);
+            var rail = new RailNetworkV2(512);
+            var buildings = new BuildingManagerV2(roads, terrain, 2000000);
+            var a = new Vec3(20, 0, 90);
+            var b = new Vec3(420, 0, 90);
+            var edge = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            RoadAccessPoint Access(float x, float direction = 1) => new RoadAccessPoint
+            {
+                EdgeId = edge, Distance = x - 20, Side = (sbyte)direction,
+                RoadPoint = new Vec3(x, 0, 90), OutwardNormal = new Vec3(0, 0, direction)
+            };
+            int nextId = 1;
+            SavedId Building(CellType type, BuildingModel model, float x, float z, int residents = 0)
+            {
+                var id = new EntityId(nextId++, 1);
+                buildings.RestoreBuilding(new BuildingEntity
+                {
+                    Id = id, Type = type, Model = model, Level = 1, Height = 4, Width = 10, Depth = 10,
+                    Position = new Vec3(x, 0, z), Access = Access(x), ResidentCount = (ushort)residents,
+                    Footprint = Obb2D.FromAngle(new Vec2(x, z), 5, 5, 0)
+                });
+                return new SavedId(id);
+            }
+            void Track(float z)
+            {
+                var from = new Vec3(105, 0, z);
+                var to = new Vec3(305, 0, z);
+                Assert.True(rail.AddEdge(rail.AddNode(from), rail.AddNode(to), CubicBezier3D.Line(from, to)).IsValid);
+            }
+
+            Track(61);
+            Track(32);
+            var metro = new[] { Building(CellType.CivicService, BuildingModel.MetroStation, 105, 61),
+                Building(CellType.CivicService, BuildingModel.MetroStation, 305, 61) };
+            var trains = new[] { Building(CellType.CivicService, BuildingModel.RailStation, 105, 32),
+                Building(CellType.CivicService, BuildingModel.RailStation, 305, 32) };
+            var ferry = new[] { Building(CellType.CivicService, BuildingModel.FerryTerminal, 105, 115),
+                Building(CellType.CivicService, BuildingModel.FerryTerminal, 305, 115) };
+            foreach (float x in new[] { 105, 305 })
+            {
+                Building(CellType.Residential, BuildingModel.Default, x, 79, 32);
+                Building(CellType.Industrial, BuildingModel.Factory, x + 18, 68);
+            }
+            var economy = new CityEconomyV2(buildings);
+            var city = new RestoredCityV2(economy, MapSpec.Classic, rail, null, null, default);
+            var bus = new[] { city.Transit.FindOrAddStop(edge, 85, 1, out _),
+                city.Transit.FindOrAddStop(edge, 285, 1, out _) };
+            var stops = new[] { bus, metro, ferry, trains, trains };
+            for (int i = 0; i < stops.Length; i++)
+                Assert.True(city.Transit.TryCreateRoute((TransitModeV2)i, stops[i], "", out _));
+            Assert.Equal(5, city.Transit.Routes.Count);
+
+            var signals = new TrafficSignalSystemV2(roads, city.Lanes);
+            var fleet = new VehicleSimulationV2(roads, city.Lanes, signals);
+            var freight = new FreightLogisticsV2(buildings, city.Lanes, fleet, rail);
+            var service = new TransitOperationsV2(city);
+            service.BindFleet(fleet, freight);
+            for (int i = 0; i < 700; i++)
+            {
+                signals.Step(.1f);
+                fleet.Step(.1f);
+                rail.StepTrains(.1f);
+                freight.Step(.1f);
+                service.Step(.1f);
+            }
+            for (int i = 0; i < stops.Length; i++)
+                Assert.True(service.Delivered((TransitModeV2)i) > 0, ((TransitModeV2)i).ToString());
+            var sample = new CityDaySample
+            {
+                day = 1,
+                busRiders = service.Delivered(TransitModeV2.Bus),
+                metroRiders = service.Delivered(TransitModeV2.Metro),
+                railRiders = service.Delivered(TransitModeV2.RailPassenger),
+                ferryRiders = service.Delivered(TransitModeV2.Ferry)
+            };
+            Assert.Equal(sample.busRiders + sample.metroRiders + sample.railRiders + sample.ferryRiders, sample.PublicTransportRiders);
+            Assert.Contains($"Phà {sample.ferryRiders:N0}", UiText.StatsPoint(sample, 5));
+        }
+
+        [Fact]
+        public void StopsAreReusedAndRoutesValidated()
+        {
+            var transit = new TransitSystemV2(null, null);
+            var edge = new EntityId(3, 1);
+            var a = transit.FindOrAddStop(edge, 10, 1, out bool created);
+            Assert.True(created);
+            var again = transit.FindOrAddStop(edge, 18, 1, out created);
+            Assert.False(created);
+            Assert.Equal(a.Index, again.Index);
+            var b = transit.FindOrAddStop(edge, 60, -1, out created);
+            Assert.True(created);
+            Assert.Equal(2, transit.Stops.Count);
+
+            Assert.False(transit.CanCreateRoute(TransitModeV2.Bus, new[] { a }));
+            Assert.False(transit.CanCreateRoute(TransitModeV2.Bus, new[] { a, a }));
+            Assert.False(transit.CanCreateRoute(TransitModeV2.Bus, new[] { a, Id(77) }));
+            int version = transit.Version;
+            Assert.True(transit.TryCreateRoute(TransitModeV2.Bus, new List<SavedId> { a, b }, "Tuyến buýt 1", out var route));
+            Assert.True(transit.Version > version);
+            Assert.Equal(1, transit.CountRoutes(TransitModeV2.Bus));
+            Assert.True(transit.TryCreateRoute(TransitModeV2.Metro, new[] { Id(5), Id(6) }, "Tuyến metro 1", out _));
+            Assert.True(transit.RemoveRoute(route));
+            Assert.Equal(0, transit.CountRoutes(TransitModeV2.Bus));
+            Assert.Single(transit.Routes);
+        }
+
+        [Fact]
+        public void YardsAreCappedAndLengthenFreightTrains()
+        {
+            var transit = new TransitSystemV2(null, null);
+            var station = new EntityId(9, 1);
+            var port = new EntityId(10, 1);
+            Assert.Equal(4, transit.FreightCars(station, port));
+            for (int i = 0; i < TransitSystemV2.MaxYardsPerOwner; i++) Assert.True(transit.AddYard(station));
+            Assert.False(transit.AddYard(station));
+            Assert.True(transit.AddYard(port));
+            Assert.Equal(12, transit.FreightCars(station, port));
+            Assert.True(transit.RemoveYard(port));
+            Assert.Equal(0, transit.YardCount(port));
+        }
+
+        [Fact]
+        public void BuildingAndUndoingTransitRouteReconcilesBalanceAndCapitalSpending()
+        {
+            var city = RestoredCityV2.Create(MapSpec.Classic, 5000);
+            var stops = new[] { Id(1), Id(2) };
+            int price = TransitSystemV2.RouteCost(TransitModeV2.Ferry, stops.Length);
+            Assert.False(city.Economy.TryBuildTransitRoute(city.Transit, TransitModeV2.Metro, stops, "", out _));
+            Assert.Empty(city.Transit.Routes);
+            Assert.Equal(5000, city.Economy.Money);
+
+            Assert.True(city.Economy.TryBuildTransitRoute(city.Transit, TransitModeV2.Ferry, stops, "Tuyến phà", out var undo));
+            Assert.Single(city.Transit.Routes);
+            Assert.Equal(5000 - price, city.Economy.Money);
+            Assert.Equal(price, city.Economy.CumulativeCapex);
+            Assert.True(undo());
+            Assert.False(undo());
+            Assert.Empty(city.Transit.Routes);
+            Assert.Equal(5000, city.Economy.Money);
+            Assert.Equal(0, city.Economy.CumulativeCapex);
+        }
+
+        [Fact]
+        public void RoutesAndYardsSurviveSnapshotAndOldSavesLoad()
+        {
+            var city = RestoredCityV2.Create(MapSpec.Classic);
+            var stop = city.Transit.FindOrAddStop(new EntityId(1, 1), 5, 1, out _);
+            var stop2 = city.Transit.FindOrAddStop(new EntityId(1, 1), 40, 1, out _);
+            Assert.True(city.Transit.TryCreateRoute(TransitModeV2.Bus, new[] { stop, stop2 }, "Tuyến buýt 1", out _));
+            Assert.True(city.Transit.AddYard(new EntityId(4, 1)));
+            var snapshot = CitySnapshotV2.Capture(city);
+            Assert.Equal(2, snapshot.FormatVersion);
+            Assert.Single(snapshot.Yards);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var restored));
+            Assert.Single(restored.Transit.Routes);
+            Assert.Equal(2, restored.Transit.Stops.Count);
+            Assert.Equal(1, restored.Transit.YardCount(new EntityId(4, 1)));
+
+            snapshot.Yards = null;
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var legacy));
+            Assert.Empty(legacy.Transit.Yards);
+        }
+    }
+}

@@ -1,0 +1,680 @@
+#if XCITY_CAPTURE_PREVIEW
+using System;
+using System.Collections;
+using System.IO;
+using UnityEngine;
+using XCity.V2;
+
+namespace XCity
+{
+    public partial class XCityBootstrap
+    {
+        private IEnumerator CaptureGridlessCity()
+        {
+            Application.runInBackground = true;
+            if (HasTerrainArg("-xcityDeviceFeedback"))
+            {
+                yield return DeviceEvidence();
+                Application.Quit();
+                yield break;
+            }
+            var asset = Resources.Load<TextAsset>("XCityDemoCityV2");
+            var snapshot = JsonUtility.FromJson<CitySnapshotV2>(asset.text);
+            if (CitySnapshotV2.Restore(snapshot, out var city) != SnapshotLoadResult.Success || city.Economy.Population < 10000)
+                throw new InvalidOperationException("Unity JsonUtility could not restore the V2 demo.");
+            var canonical = JsonUtility.ToJson(CitySnapshotV2.Capture(city));
+            if (CitySnapshotV2.Restore(JsonUtility.FromJson<CitySnapshotV2>(canonical), out var clone) != SnapshotLoadResult.Success ||
+                canonical != JsonUtility.ToJson(CitySnapshotV2.Capture(clone)))
+                throw new InvalidOperationException("Unity snapshot round trip changed the city.");
+            TryEnterV2(city, 0, "V2 preview", false);
+            _simSpeed = 0;
+            _camTarget = new Vector3(515, 0, 550);
+            _camDistance = 115;
+            UpdateCameraTransform();
+            yield return CaptureSize(1280, 590, "v2-phone");
+            yield return CaptureSize(1120, 840, "v2-tablet");
+            ToggleBudget();
+            yield return CaptureSize(1120, 840, "v2-budget");
+            ShowBudgetTab(policies: true);
+            if (_policyIds.Count > 0)
+            {
+                var manager = city.Districts;
+                manager.TryGetSummary(_selectedPolicyDistrict, out var districtBefore);
+                _policyToggles[0].onClick.Invoke();
+                if (!manager.TryGetSummary(_selectedPolicyDistrict, out var changed) ||
+                    changed.PolicyFlags != (districtBefore.PolicyFlags ^ (uint)Policies[0]))
+                    throw new InvalidOperationException("The district policy toggle did not update V2.");
+                _policyToggles[0].onClick.Invoke();
+            }
+            yield return CaptureSize(1120, 840, "v2-district-policies");
+            ShowStatisticsTab();
+            yield return CaptureSize(1120, 840, "v2-statistics");
+            ToggleBudget();
+
+            foreach (var group in _buildGroups)
+            {
+                foreach (var category in group.Categories)
+                    CheckCardsVisible(category);
+            }
+            CheckCardsVisible(_overlayCategory);
+            yield return CaptureSize(1280, 590, "v2-overlay-tools-phone");
+            yield return CaptureSize(1120, 840, "v2-overlay-tools-tablet");
+
+            int checkedOverlays = 0;
+            foreach (var option in _overlayCategory.Options)
+            {
+                if (option.WorldMap || option.Overlay == CityOverlayMode.None) continue;
+                PickBuildOption(_overlayCategory, option);
+                if (_worldV2.Overlay != option.Overlay)
+                    throw new InvalidOperationException($"Could not select V2 overlay {option.Name}.");
+                yield return null;
+                checkedOverlays++;
+            }
+            if (checkedOverlays != 15) throw new InvalidOperationException($"Expected 15 overlay choices, saw {checkedOverlays}.");
+            SetBuildBarOverlay(CityOverlayMode.None);
+            var railMenu = _buildGroups[0].Categories[2];
+            OpenBuildPicker(railMenu);
+            yield return CaptureSize(1280, 590, "v2-transport-tools-phone");
+            yield return CaptureSize(1120, 840, "v2-transport-tools");
+            CloseBuildPicker();
+
+            OpenWorldMap();
+            if (!_worldMapPanel.activeInHierarchy || _worldMapTexture == null)
+                throw new InvalidOperationException("V2 regional map did not open.");
+            yield return CaptureSize(1120, 840, "v2-regional-map");
+            _worldMapPanel.SetActive(false);
+
+            var start = new Vec3(810, 0, 1290);
+            var end = new Vec3(965, 0, 1310);
+            SelectTool(BuildTool.Road);
+            _gestureToolV2 = _activeTool;
+            _activeRoadType = RoadType.Street;
+            _roadSnapToggle.onClick.Invoke();
+            var freePoint = SnapRoadV2(start);
+            if (freePoint.Kind != RoadSnapKind.None || Vec3.DistanceSq(freePoint.Position, start) != 0)
+                throw new InvalidOperationException("Disabling road snap changed the cursor position.");
+            _roadSnapToggle.onClick.Invoke();
+            _startV2 = start;
+            _endV2 = end;
+            _bendV2 = .13f;
+            RequoteRoadV2();
+            if (_roadPlanV2?.IsValid != true) throw new InvalidOperationException($"V2 road quote failed: {_roadPlanV2?.Failure}");
+            ShowRoadReviewV2();
+            _camTarget = new Vector3(890, 0, 1320);
+            _camDistance = 80;
+            UpdateCameraTransform();
+            yield return CaptureSize(1280, 590, "v2-road-review-phone");
+            yield return CaptureSize(1120, 840, "v2-road-review");
+            var roadMiddle = CityWorldV2.Flat(_roadPlanV2.NewEdges[0].Evaluate(.5f));
+            int before = city.Roads.EdgeCount;
+            int cash = city.Economy.Money;
+            SelectTool(BuildTool.Pan);
+            if (_ghostV2 != null || _roadPlanV2 != null || _reviewV2.activeSelf ||
+                city.Roads.EdgeCount != before || city.Economy.Money != cash)
+                throw new InvalidOperationException("Changing tools did not discard the road preview.");
+            SelectTool(BuildTool.Road);
+            _gestureToolV2 = BuildTool.Road;
+            _startV2 = start;
+            _endV2 = end;
+            _bendV2 = .13f;
+            RequoteRoadV2();
+            ShowRoadReviewV2();
+            int roadCost = _roadPlanV2.EstimatedCost;
+            _confirmV2.onClick.Invoke();
+            if (city.Roads.EdgeCount <= before || city.Economy.Money != cash - roadCost)
+                throw new InvalidOperationException("V2 build review did not commit at the quoted price.");
+            yield return CaptureSize(1280, 590, "v2-road-built-phone");
+            yield return CaptureSize(1120, 840, "v2-road-built-tablet");
+            _undoButton.onClick.Invoke();
+            if (city.Roads.EdgeCount != before || city.Economy.Money != cash)
+                throw new InvalidOperationException("V2 road undo did not restore the road network and balance.");
+            yield return CaptureSize(1280, 590, "v2-road-undo-phone");
+            yield return CaptureSize(1120, 840, "v2-road-undo-tablet");
+            if (!_worldV2.RedoBuild() || city.Roads.EdgeCount <= before || city.Economy.Money != cash - roadCost)
+                throw new InvalidOperationException("V2 road redo did not restore the road network and price.");
+            yield return CaptureSize(1120, 840, "v2-road-redo");
+            SelectTool(BuildTool.Rail);
+            _gestureToolV2 = BuildTool.Rail;
+            _startV2 = new Vec3(810, 0, 1370);
+            _endV2 = new Vec3(965, 0, 1370);
+            int trackCount = city.Rails.Edges.Count, trackCash = city.Economy.Money;
+            ShowRailReviewV2();
+            if (!_railConfirmV2.interactable || city.Rails.Edges.Count != trackCount || city.Economy.Money != trackCash)
+                throw new InvalidOperationException("Rail preview changed the network or balance.");
+            yield return CaptureSize(1120, 840, "v2-rail-review");
+            _railConfirmV2.onClick.Invoke();
+            int railCharge = RailNetworkV2.TrackCost(155);
+            if (city.Rails.Edges.Count != trackCount + 1 || city.Economy.Money != trackCash - railCharge ||
+                !_worldV2.UndoTerrain() || city.Rails.Edges.Count != trackCount || city.Economy.Money != trackCash ||
+                !_worldV2.RedoBuild() || city.Rails.Edges.Count != trackCount + 1 || city.Economy.Money != trackCash - railCharge)
+                throw new InvalidOperationException("Rail confirm, undo or redo did not reconcile track and money.");
+            SelectTool(BuildTool.Pan);
+            var point = new Vec2(970, 1320);
+            var previous = city.Terrain.SampleHeight(point.X, point.Z);
+            int terrainCash = city.Economy.Money;
+            _worldV2.Terraform(point, 14, BuildTool.RaiseTerrain, 0);
+            float raised = city.Terrain.SampleHeight(point.X, point.Z);
+            if (raised <= previous || !_worldV2.UndoTerrain() ||
+                city.Terrain.SampleHeight(point.X, point.Z) != previous || !_worldV2.RedoBuild() ||
+                city.Terrain.SampleHeight(point.X, point.Z) != raised || city.Economy.Money != terrainCash || !_worldV2.UndoTerrain())
+                throw new InvalidOperationException("V2 continuous terrain undo/redo changed the field or funds.");
+            SelectTool(BuildTool.CivicService);
+            _gestureToolV2 = _activeTool;
+            _activeBuildingModel = BuildingModel.SmallPark;
+            var parkPoint = new Vec3(885, city.Terrain.SampleHeight(885, 1355), 1355);
+            int buildingCash = city.Economy.Money;
+            _camTarget = RoadRibbonRenderer.Vector(parkPoint);
+            UpdateCameraTransform();
+            var parkScreen = (Vector2)_cam.WorldToScreenPoint(_camTarget);
+            BeginWorldGestureV2(parkScreen);
+            EndWorldGestureV2(parkScreen);
+            if (!_buildPlacementV2.activeInHierarchy) throw new InvalidOperationException("Building panel did not open.");
+            if (!_buildPlacementConfirmV2.interactable || !_buildingGhostV2.activeSelf || city.Economy.Money != buildingCash)
+                throw new InvalidOperationException("V2 building preview mutated the city.");
+            yield return CaptureSize(1280, 590, "v2-building-preview-phone");
+            yield return CaptureSize(1120, 840, "v2-building-preview");
+            _buildPlacementConfirmV2.onClick.Invoke();
+            int parkPrice = BuildingCatalog.Get(BuildingModel.SmallPark).Cost;
+            if (_buildingGhostV2.activeSelf || city.Economy.Money != buildingCash - parkPrice ||
+                !_worldV2.UndoTerrain() || city.Economy.Money != buildingCash ||
+                !_worldV2.RedoBuild() || city.Economy.Money != buildingCash - parkPrice || !_worldV2.UndoTerrain())
+                throw new InvalidOperationException("V2 building confirm and undo/redo did not reconcile the price.");
+            var placement = city.Buildings.TryPlaceManual(BuildingModel.SmallPark, new Vec2(885, 1355), .23f, 1, out var park);
+            if (!placement || !city.Buildings.TryGet(park.BuildingId, out var builtPark) ||
+                !_worldV2.FindBuilding(CityWorldV2.Flat(builtPark.Position), out var picked) || picked.Id != park.BuildingId)
+                throw new InvalidOperationException("V2 spatial building selection failed.");
+            _activeTool = BuildTool.Pan;
+            _gestureToolV2 = _activeTool;
+            InspectV2(CityWorldV2.Flat(builtPark.Position));
+            if (!_infoOpen) throw new InvalidOperationException("V2 inspector did not open for the selected entity.");
+            yield return CaptureSize(1120, 840, "inspector-building");
+            _pinControlV2.onClick.Invoke();
+            InspectV2(roadMiddle);
+            _pinControlV2.onClick.Invoke();
+            if (_inspectBuildingV2 != park.BuildingId) throw new InvalidOperationException("The pinned building was not restored.");
+            CloseInfoView();
+            InspectV2(roadMiddle);
+            if (!_inspectRoadV2.IsValid || !_infoOpen || _infoTitle.text != UiText.RoadKind(RoadKind.Street))
+                throw new InvalidOperationException("Road inspector selection failed.");
+            yield return CaptureSize(1120, 840, "inspector-road");
+            CloseInfoView();
+            _activeTool = _gestureToolV2 = BuildTool.Road;
+            _startV2 = builtPark.Position;
+            _endV2 = builtPark.Position + new Vec3(52, 0, 0);
+            _bendV2 = 0;
+            RequoteRoadV2();
+            ShowRoadReviewV2();
+            if (_roadPlanV2?.Failure != RoadBuildFailure.ObstacleBlocked || _confirmV2.interactable)
+                throw new InvalidOperationException("Expected an obstructed road at the park.");
+            yield return CaptureSize(1120, 840, "road-obstructed");
+            CancelWorldGestureV2();
+            InspectV2(CityWorldV2.Flat(builtPark.Position));
+            _demolishControlV2.onClick.Invoke();
+            if (!city.Buildings.TryGet(park.BuildingId, out _)) throw new InvalidOperationException("Demolition skipped confirmation.");
+            yield return CaptureSize(1280, 590, "demolition-phone");
+            yield return CaptureSize(1120, 840, "demolition-tablet");
+            _siteConfirmV2.onClick.Invoke();
+            if (city.Buildings.TryGet(park.BuildingId, out _)) throw new InvalidOperationException("Confirmed demolition did not remove the park.");
+            var slots = new System.Collections.Generic.List<V2.EntityId>();
+            city.Zones.QuerySlots(new Bounds2D(820, 1290, 985, 1340), slots);
+            bool painted = false;
+            foreach (var id in slots)
+            {
+                if (!city.Zones.TryGetSlot(id, out var zone) || zone.Blocked) continue;
+                _activeTool = BuildTool.Residential;
+                _zoneFillByToolV2[0] = true;
+                var categoryBefore = zone.Category;
+                if (categoryBefore == ZoneCategory.Residential) continue;
+                int zoneCash = city.Economy.Money;
+                PaintZoneV2(zone.Footprint.Center);
+                CommitZoneStrokeV2();
+                city.Zones.TryGetSlot(id, out zone);
+                painted = zone.Category == ZoneCategory.Residential;
+                if (painted && (!_worldV2.UndoTerrain() || !city.Zones.TryGetSlot(id, out var undone) ||
+                    undone.Category != categoryBefore || !_worldV2.RedoBuild() || !city.Zones.TryGetSlot(id, out var redone) ||
+                    redone.Category != ZoneCategory.Residential || city.Economy.Money != zoneCash))
+                    throw new InvalidOperationException("V2 zoning undo/redo changed the wrong designation or balance.");
+                if (painted) break;
+            }
+            if (!painted) throw new InvalidOperationException("V2 zone brush could not fill a road strip.");
+            SelectTool(BuildTool.District);
+            _gestureToolV2 = _activeTool;
+            _districtPointsV2.AddRange(new[] { new Vec2(805, 1280), new Vec2(984, 1298),
+                new Vec2(984, 1370), new Vec2(877, 1350), new Vec2(810, 1360) });
+            _camTarget = new Vector3(900, 0, 1328);
+            UpdateCameraTransform();
+            UpdateDistrictGuideV2();
+            ShowSiteReviewV2(UiText.DistrictHint, true, ConfirmPolygonV2);
+            yield return CaptureSize(1280, 590, "district-review-phone");
+            yield return CaptureSize(1120, 840, "district-review-tablet");
+            var at = new Vec2(900, 1328);
+            int districtCash = city.Economy.Money;
+            ConfirmPolygonV2();
+            if (!city.Districts.TryFindDistrictAt(at, out var selected) || !_worldV2.UndoTerrain() ||
+                city.Districts.TryGetSummary(selected, out _) || !_worldV2.RedoBuild() ||
+                !city.Districts.TryGetSummary(selected, out _) || city.Economy.Money != districtCash)
+                throw new InvalidOperationException("V2 polygon confirm and undo/redo failed.");
+            Directory.CreateDirectory(SlotDirectory);
+            File.WriteAllText(Path.Combine(SlotDirectory, "slot-1.json"), "{");
+            ShowMainMenu();
+            ShowSlots(false);
+            ChooseSaveSlot(1);
+            if (_menuDialog == null) throw new InvalidOperationException("Missing legacy slot confirmation.");
+            yield return CaptureSize(1120, 840, "legacy-slot");
+            MenuPreviewButton(_menuDialog.transform, UiText.DeleteCity).onClick.Invoke();
+            if (LegacyStore(1).Exists) throw new InvalidOperationException("Legacy deletion failed.");
+
+            _newMapStyle = MapStyle.Classic;
+            _newMapSeed = 0;
+            StartNewCity(2, "Kiểm định V2");
+            var fresh = _worldV2.City;
+            if (ReferenceEquals(city, fresh) || !StoreV2(2).Exists)
+                throw new InvalidOperationException("New city was not created in its selected slot.");
+            _simSpeed = 0;
+            var origin = fresh.Terrain.StartPosition;
+            bool built = false;
+            for (int step = 0; step < 24 && !built; step++)
+            {
+                float z = origin.Z + (step % 2 == 0 ? step : -step) * 8;
+                Vec3 Ground(float x) => new Vec3(x, fresh.Terrain.SampleHeight(x, z), z);
+                var a = Ground(origin.X - 20);
+                var b = Ground(origin.X + 20);
+                var req = new RoadBuildRequest { Curve = CubicBezier3D.Line(a, b), Kind = RoadKind.Street, Budget = fresh.Economy.Money };
+                if (!RoadBuilderV2.QuoteRoad(fresh.Roads, fresh.Terrain, req, out var plan) || !fresh.Economy.TryBuildRoad(plan)) continue;
+                _camTarget = new Vector3(origin.X, a.Y, z);
+                _camDistance = 45;
+                UpdateCameraTransform();
+                fresh.Zones.SyncWithRoadNetwork();
+                fresh.Zones.QuerySlots(new Bounds2D(origin.X - 30, z - 24, origin.X + 30, z + 24), slots);
+                ZoneSlot frontage = default;
+                foreach (var id in slots)
+                    if (fresh.Zones.TryGetSlot(id, out var lot) && lot.Row == 0 && !lot.Blocked &&
+                        lot.Col > 2 && lot.OccupyingBuilding == default)
+                    { frontage = lot; break; }
+                if (!frontage.Id.IsValid) continue;
+
+                foreach (var category in _buildCategories)
+                    foreach (var option in category.Options)
+                        if (option.Tool == BuildTool.Residential && option.DeepZoning)
+                            PickBuildOption(category, option);
+                if (!UsingDeepZoning || !_zoneDepthRow.gameObject.activeInHierarchy ||
+                    !_residentialDensityRow.gameObject.activeInHierarchy)
+                    throw new InvalidOperationException("The residential zoning card did not show the depth and density controls.");
+                _gestureToolV2 = _activeTool;
+                _zoneFillByToolV2[0] = false;
+                var frontagePoint = frontage.Footprint.Center;
+                var towardCamera = Quaternion.Euler(0, _camYaw, 0) * Vector3.back;
+                _camTarget = new Vector3(frontagePoint.X, a.Y, frontagePoint.Z) + towardCamera * 12f;
+                _camPitch = 66f;
+                UpdateCameraTransform();
+                _zoneDepthButtons[0].onClick.Invoke();
+                PaintZoneV2(frontagePoint);
+                if (_zoneSelectionV2.Count != 1) throw new InvalidOperationException("The one-row brush exceeded its frontage.");
+                _zoneDepthButtons[3].onClick.Invoke();
+                PaintZoneV2(frontagePoint);
+                if (_zoneSelectionV2.Count != 4) throw new InvalidOperationException("The four-row brush did not select the full column.");
+                FinishZoneStrokeV2();
+                if (!_zoneConfirmV2.interactable || !fresh.Zones.TryGetSlot(frontage.Id, out var unchanged) ||
+                    unchanged.Category != ZoneCategory.None)
+                    throw new InvalidOperationException("A zone preview changed live state before confirmation.");
+                yield return CaptureSize(1280, 590, "zone-preview-phone");
+                yield return CaptureSize(1120, 840, "zone-preview-tablet");
+                CancelWorldGestureV2();
+                if (!fresh.Zones.TryGetSlot(frontage.Id, out unchanged) || unchanged.Category != ZoneCategory.None)
+                    throw new InvalidOperationException("Cancelling a zone preview painted the map.");
+                PaintZoneV2(frontagePoint);
+                FinishZoneStrokeV2();
+                _zoneConfirmV2.onClick.Invoke();
+                if (!fresh.Zones.TryGetSlot(frontage.Id, out var paintedLot) ||
+                    paintedLot.Category != ZoneCategory.Residential || paintedLot.Density != ZoneDensity.Low ||
+                    !_powerWarning.gameObject.activeSelf || fresh.Economy.Utilities.UnpoweredZones != 0 ||
+                    fresh.Economy.WaitingZones(ZoneGrowthReason.NoPower) != 1)
+                    throw new InvalidOperationException("Zone confirm failed to warn about the empty frontage.");
+                yield return CaptureSize(1280, 590, "zone-brush-and-warning-phone");
+                yield return CaptureSize(1120, 840, "zone-brush-and-warning-tablet");
+                if (!_worldV2.UndoTerrain() || !fresh.Zones.TryGetSlot(frontage.Id, out unchanged) ||
+                    unchanged.Category != ZoneCategory.None)
+                    throw new InvalidOperationException("Undo failed to restore an empty zone.");
+                _quickBuildV2 = true;
+                PaintZoneV2(frontagePoint);
+                FinishZoneStrokeV2();
+                _quickBuildV2 = false;
+                if (_zoneReviewV2.activeSelf || !fresh.Zones.TryGetSlot(frontage.Id, out paintedLot) ||
+                    paintedLot.Category != ZoneCategory.Residential)
+                    throw new InvalidOperationException("Quick build did not apply the same zone preview.");
+                SelectTool(BuildTool.Pan);
+                _gestureToolV2 = _activeTool;
+                InspectV2(frontagePoint);
+                if (!_infoOpen || !_infoBody.text.Contains(UiText.ZoneGrowth(ZoneGrowthReason.NoPower, ZoneCategory.Residential)))
+                    throw new InvalidOperationException("Zone inspector did not report the power blocker.");
+                yield return CaptureSize(1280, 590, "zone-diagnosis-phone");
+                yield return CaptureSize(1120, 840, "zone-diagnosis-tablet");
+                _powerWarning.onClick.Invoke();
+                if (SelectedOverlay != CityOverlayMode.Power)
+                    throw new InvalidOperationException("The empty-zone warning did not open the power overlay.");
+                CloseInfoView();
+                for (int side = -1; side <= 1 && !built; side += 2)
+                    built = fresh.Buildings.TryPlaceManual(BuildingModel.RowHouse, new Vec2(origin.X, z + side * 10), 0, 1, out _);
+                if (built)
+                {
+                    _camTarget = new Vector3(origin.X, a.Y, z);
+                    _camDistance = 36;
+                    UpdateCameraTransform();
+                }
+            }
+            if (!built) throw new InvalidOperationException("Fresh city road and house fixture failed.");
+            yield return CaptureSize(1120, 840, "new-city-road-house");
+            if (!WriteV2(StoreV2(2), fresh, _activeCityName)) throw new InvalidOperationException("Saving the new city failed.");
+            ShowMainMenu();
+            ShowSlots(false);
+            ChooseSaveSlot(2);
+            if (ReferenceEquals(fresh, _worldV2.City) || fresh.Roads.EdgeCount != _worldV2.City.Roads.EdgeCount ||
+                fresh.Economy.Money != _worldV2.City.Economy.Money || _activeCityName != "Kiểm định V2")
+                throw new InvalidOperationException("Reopening the newly built city failed.");
+            var testCity = _worldV2.City;
+            _simSpeed = 0;
+            var stationA = AddPassengerStation(8100, origin.X + 100);
+            var stationB = AddPassengerStation(8101, origin.X + 220);
+            SelectTool(BuildTool.DoubleRail);
+            _gestureToolV2 = _activeTool;
+            _startV2 = stationA.Position;
+            _endV2 = stationB.Position;
+            _camTarget = RoadRibbonRenderer.Vector((stationA.Position + stationB.Position) * .5f);
+            _camPitch = 67;
+            _camDistance = 105;
+            UpdateCameraTransform();
+            int trackBefore = testCity.Rails.Edges.Count;
+            int railCash = testCity.Economy.Money;
+            int pairCost = _worldV2.QuoteTrack(stationA.Position, stationB.Position, true, out _, out _);
+            ShowRailReviewV2();
+            if (!_railConfirmV2.interactable || testCity.Rails.Edges.Count != trackBefore)
+                throw new InvalidOperationException("Double track preview changed live rails.");
+            yield return CaptureSize(1280, 590, "double-track-phone");
+            yield return CaptureSize(1120, 840, "double-track-tablet");
+            _railConfirmV2.onClick.Invoke();
+            if (testCity.Rails.Edges.Count != trackBefore + 2 || testCity.Economy.Money != railCash - pairCost ||
+                !_worldV2.UndoTerrain() || testCity.Rails.Edges.Count != trackBefore || testCity.Economy.Money != railCash ||
+                !_worldV2.RedoBuild() || testCity.Rails.Edges.Count != trackBefore + 2 || testCity.Economy.Money != railCash - pairCost)
+                throw new InvalidOperationException("Double track confirm and history did not reconcile.");
+            SelectTool(BuildTool.Pan);
+            _gestureToolV2 = _activeTool;
+            InspectV2(stationA.Footprint.Center);
+            _entityActionV2.onClick.Invoke();
+            ReviewEntityActionV2(stationB.Footprint.Center);
+            if (_railOrderPanel == null || !_railOrderPanel.activeSelf || !_railOrderBuy.interactable)
+                throw new InvalidOperationException("The selected passenger stations did not open a valid purchase.");
+            _railOrderEngine = RailEngine.Heavy;
+            _railOrderWagons = TransportRules.RailWagonLimit(_railOrderEngine);
+            RefreshRailPurchase();
+            yield return CaptureSize(1280, 590, "passenger-train-purchase-phone");
+            yield return CaptureSize(1120, 840, "passenger-train-purchase");
+            _railOrderEngine = RailEngine.Light;
+            _railOrderWagons = 2;
+            RefreshRailPurchase();
+            cash = testCity.Economy.Money;
+            _railOrderBuy.onClick.Invoke();
+            if (testCity.Economy.Money != cash - TransportRules.RailTrainCost(RailEngine.Light, 2, false) ||
+                testCity.Rails.Trains.Count != 1 || _railOrderPanel.activeSelf)
+                throw new InvalidOperationException("Inspector train purchase did not dispatch and charge exactly once.");
+            if (!testCity.TryBuyPassengerTrain(stationA.Id, stationB.Id, RailEngine.Light, 2, second: true) ||
+                testCity.Rails.Trains.Count != 2)
+                throw new InvalidOperationException("The second train did not take the separate track.");
+            snapshot.TickCount = GameClock.FirstMidnightTick - 3;
+            clone.Economy.RestoreState(snapshot);
+            TryEnterV2(clone, 0, "Traffic evidence", false);
+            _simSpeed = 0;
+            for (int i = 0; i < 3; i++)
+            {
+                clone.Economy.Tick();
+                RecordStatisticsV2();
+            }
+            if (_historyV2.Count != 1 || _historyV2[0].roadTrips <= 0)
+                throw new InvalidOperationException("The traffic chart did not receive a completed day of trips.");
+            ToggleBudget();
+            ShowStatisticsTab();
+            _statMetrics[3].onClick.Invoke();
+            yield return CaptureSize(1280, 590, "traffic-statistics-phone");
+            yield return CaptureSize(1120, 840, "traffic-statistics-tablet");
+            ToggleBudget();
+
+            var sandbox = RestoredCityV2.Create(MapSpec.Classic, 0, sandbox: true);
+            TryEnterV2(sandbox, 0, "Sandbox evidence", false);
+            _simSpeed = 0;
+            var center = sandbox.Terrain.StartPosition;
+            if (center.LengthSq == 0) center = new Vec2(650, 650);
+            _camTarget = new Vector3(center.X, sandbox.Terrain.SampleHeight(center.X, center.Z), center.Z);
+            _camDistance = 82;
+            _camPitch = 58;
+            UpdateCameraTransform();
+            RefreshTopBarV2();
+            if (BuildUnlockPopulation != int.MaxValue || _moneyText.text != UiText.SandboxHud)
+                throw new InvalidOperationException("Sandbox did not unlock the build menu and identify the HUD.");
+            var sandboxRoadMenu = _buildGroups[0].Categories[0];
+            OpenBuildPicker(sandboxRoadMenu);
+            bool unlockedHighway = false;
+            for (int i = 0; i < sandboxRoadMenu.Options.Length; i++)
+                if (sandboxRoadMenu.Options[i].RoadType == RoadType.Highway &&
+                    sandboxRoadMenu.Options[i].UnlockPopulation > 0 && sandboxRoadMenu.Cards[i].Button.interactable)
+                    unlockedHighway = true;
+            if (!unlockedHighway) throw new InvalidOperationException("The highway card remained locked in Sandbox.");
+            yield return CaptureSize(1280, 590, "sandbox-phone");
+            yield return CaptureSize(1120, 840, "sandbox-tablet");
+            CloseBuildPicker();
+
+            var junctionPoint = new Vec3(center.X, _camTarget.y, center.Z);
+            var junction = sandbox.Roads.AddNode(junctionPoint);
+            foreach (var offset in new[] { new Vec3(40, 0, 0), new Vec3(-40, 0, 0), new Vec3(0, 0, 42) })
+            {
+                var target = junctionPoint + offset;
+                sandbox.Roads.AddEdge(junction, sandbox.Roads.AddNode(target),
+                    CubicBezier3D.Line(junctionPoint, target), RoadKind.Street);
+            }
+            SelectTool(BuildTool.TrafficLight);
+            _gestureToolV2 = _activeTool;
+            ReviewTrafficLightV2(center);
+            if (!_siteConfirmV2.interactable || !sandbox.Roads.TryGetNode(junction, out var beforeLight) || beforeLight.HasTrafficLight)
+                throw new InvalidOperationException("The traffic light preview changed live topology.");
+            yield return CaptureSize(1280, 590, "traffic-light-phone");
+            yield return CaptureSize(1120, 840, "traffic-light-tablet");
+            _siteConfirmV2.onClick.Invoke();
+            if (!sandbox.Roads.TryGetNode(junction, out var newLight) || !newLight.HasTrafficLight)
+                throw new InvalidOperationException("Traffic light confirmation did not install the light.");
+            SelectTool(BuildTool.Pan);
+            _gestureToolV2 = _activeTool;
+
+            SelectTool(BuildTool.RaiseTerrain);
+            _gestureToolV2 = _activeTool;
+            _terrainPointsV2.Add(center);
+            PreviewTerrainBrushV2(center);
+            ShowSiteReviewV2(UiText.Terraform, true, ConfirmTerrainV2);
+            yield return CaptureSize(1280, 590, "terrain-review-phone");
+            yield return CaptureSize(1120, 840, "terrain-review-tablet");
+            SelectTool(BuildTool.Pan);
+            var terrain = sandbox.Terrain;
+            int lakeX = Mathf.RoundToInt((center.X + 66) / terrain.VertexSpacing);
+            int lakeZ = Mathf.RoundToInt((center.Z + 20) / terrain.VertexSpacing);
+            for (int x = lakeX; x <= lakeX + 20; x++)
+            for (int z = lakeZ; z <= lakeZ + 12; z++)
+                terrain.SetHeight(x * terrain.VertexResolution + z, -3);
+            var shore = new Vec2((lakeX - 1) * terrain.VertexSpacing, (lakeZ + 5) * terrain.VertexSpacing);
+            sandbox.Buildings.RestoreBuilding(new BuildingEntity
+            {
+                Id = new V2.EntityId(8102, 1), Model = BuildingModel.SewagePlant, Width = 8, Depth = 8,
+                Position = new Vec3(shore.X, terrain.SampleHeight(shore.X, shore.Z), shore.Z),
+                Footprint = Obb2D.FromAngle(shore, 4, 4, 0)
+            });
+            sandbox.Economy.Fields.RefreshPollution(sandbox.Roads, sandbox.Buildings);
+            if (sandbox.Economy.Fields.SampleWaterPollution(shore + new Vec2(12, 0)) <= 0)
+                throw new InvalidOperationException("The polluted-water fixture lacked a pollution source.");
+            SetBuildBarOverlay(CityOverlayMode.PollutedWater);
+            _camTarget = new Vector3(shore.X + 40, 0, shore.Z);
+            _camPitch = 62;
+            _camDistance = 107;
+            UpdateCameraTransform();
+            yield return CaptureSize(1280, 590, "polluted-water-phone");
+            yield return CaptureSize(1120, 840, "polluted-water-tablet");
+            Debug.Log("XCITY_GRIDLESS_SAVE_EVIDENCE pass");
+
+            BuildingEntity AddPassengerStation(int index, float x)
+            {
+                float z = origin.Z + 90;
+                var building = new BuildingEntity { Id = new V2.EntityId(index, 1), Model = BuildingModel.RailStation,
+                    Width = 12, Depth = 8, Position = new Vec3(x, testCity.Terrain.SampleHeight(x, z), z),
+                    Footprint = Obb2D.FromAngle(new Vec2(x, z), 6, 4, 0) };
+                testCity.Buildings.RestoreBuilding(building);
+                return building;
+            }
+            Application.Quit();
+
+            void CheckCardsVisible(BuildCategory category)
+            {
+                OpenBuildPicker(category);
+                for (int i = 0; i < category.Options.Length; i++)
+                    if (!category.Cards[i].Button.gameObject.activeInHierarchy)
+                        throw new InvalidOperationException($"Missing V2 build card: {category.Options[i].Name}.");
+            }
+
+            IEnumerator DeviceEvidence()
+            {
+                using var draws = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Draw Calls Count", 1);
+                using var vertices = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Vertices Count", 1);
+                foreach (var style in new[] { MapStyle.Classic, MapStyle.Islands })
+                {
+                    var scene = RestoredCityV2.Create(new MapSpec(style, 731), 0, sandbox: true);
+                    // Isolate the road joint from terrain intersections in both comparison builds.
+                    if (style == MapStyle.Classic)
+                    {
+                        var map = scene.Terrain;
+                        var at = map.StartPosition;
+                        int cx = Mathf.RoundToInt(at.X / map.VertexSpacing);
+                        int cz = Mathf.RoundToInt(at.Z / map.VertexSpacing);
+                        float height = map.SampleHeight(at.X, at.Z);
+                        for (int x = cx - 18; x <= cx + 18; x++)
+                            for (int z = cz - 18; z <= cz + 18; z++)
+                                map.SetHeight(x * map.VertexResolution + z, height);
+                    }
+                    TryEnterV2(scene, 0, "Device evidence", false);
+                    _simSpeed = 0;
+                    SetGraphicsLevel(0);
+                    var terrain = scene.Terrain;
+                    var start = terrain.StartPosition;
+                    var c = new Vec3(start.X, terrain.SampleHeight(start.X, start.Z), start.Z);
+                    _camYaw = 20;
+                    _camPitch = 62;
+                    _camTarget = RoadRibbonRenderer.Vector(c);
+                    if (style == MapStyle.Classic)
+                    {
+                        _camDistance = 80;
+                        UpdateCameraTransform();
+                        SelectTool(BuildTool.Road);
+                        _gestureToolV2 = _activeTool;
+                        _activeRoadType = RoadType.Street;
+                        _startV2 = c - new Vec3(28, 0, 0);
+                        _endV2 = c + new Vec3(28, 0, 0);
+                        RequoteRoadV2();
+                        ShowRoadReviewV2();
+                        yield return Picture("action", true);
+                        CancelWorldGestureV2();
+#if !XCITY_DEVICE_BASELINE
+                        Vector2 a = new Vector2(Screen.width * .46f, Screen.height * .5f);
+                        Vector2 b = new Vector2(Screen.width * .63f, Screen.height * .52f);
+                        if (!GroundV2(a, out var groundA) || !GroundV2(b, out var groundB))
+                            throw new InvalidOperationException("Gesture fixture missed terrain.");
+                        BeginWorldGestureV2(a);
+                        EndWorldGestureV2(a);
+                        if (!_waitingForEndV2 || !_startV2.HasValue || _roadPlanV2 != null)
+                            throw new InvalidOperationException("First tap lost its anchor.");
+                        var anchor = _startV2.Value;
+                        BeginWorldGestureV2(b);
+                        EndWorldGestureV2(b);
+                        if (!_reviewV2.activeSelf || _roadPlanV2?.IsValid != true || !_startV2.HasValue ||
+                            Vec3.DistanceSq(anchor, _startV2.Value) > .001f)
+                            throw new InvalidOperationException("Second tap moved the anchor or failed to quote.");
+                        CancelWorldGestureV2();
+                        BeginWorldGestureV2(a);
+                        EndWorldGestureV2(a);
+                        _cancelAnchorV2.onClick.Invoke();
+                        if (_startV2.HasValue || _waitingForEndV2) throw new InvalidOperationException("Cancel retained an anchor.");
+                        BeginWorldGestureV2(a);
+                        ContinueWorldGestureV2(b);
+                        EndWorldGestureV2(b);
+                        if (!_reviewV2.activeSelf || _roadPlanV2?.IsValid != true)
+                            throw new InvalidOperationException("Drag failed to quote.");
+                        CancelWorldGestureV2();
+#endif
+                        SelectTool(BuildTool.Pan);
+                        var node = scene.Roads.AddNode(c);
+                        Arm(-54, 0, RoadKind.Avenue);
+                        Arm(54, 0, RoadKind.Street);
+                        yield return Picture("taper", false);
+                        Arm(0, 48, RoadKind.Street);
+                        yield return Picture("avenue-t", false);
+                        void Arm(float x, float z, RoadKind kind)
+                        {
+                            var end = c + new Vec3(x, 0, z);
+                            scene.Roads.AddEdge(node, scene.Roads.AddNode(end), CubicBezier3D.Line(c, end), kind);
+                        }
+                    }
+                    else
+                    {
+                        bool found = false;
+                        for (int z = 96; !found && z < terrain.WorldSize - 64; z += 32)
+                        for (int x = 96; !found && x < terrain.WorldSize - 64; x += 4)
+                        {
+                            float h = terrain.SampleHeight(x, z), next = terrain.SampleHeight(x + 4, z);
+                            if (h >= 0 || next <= 0) continue;
+                            _camTarget = new Vector3(x - 4 * h / (next - h), 0, z);
+                            found = true;
+                        }
+                        if (!found) throw new InvalidOperationException("No coastline in evidence map.");
+                        _camDistance = 54;
+                        _camPitch = 46;
+                        UpdateCameraTransform();
+                        yield return Picture("shore-low", false);
+                        SetGraphicsLevel(2);
+                        yield return Picture("shore-high", false);
+                        SetGraphicsLevel(0);
+                    }
+                    _camTarget = new Vector3(terrain.WorldSize * .5f, 0, terrain.WorldSize * .5f);
+                    _camDistance = MaxCamDistance;
+                    _camPitch = 50;
+                    UpdateCameraTransform();
+                    for (int frame = 0; frame < 80; frame++) yield return null;
+                    yield return Picture("far-" + style, false);
+                }
+                Debug.Log("XCITY_DEVICE_EVIDENCE pass");
+
+                IEnumerator Picture(string name, bool layout)
+                {
+                    foreach (var size in new[] { new Vector2Int(2000, 923), new Vector2Int(1120, 840) })
+                    {
+                        string key = name + "-" + size.x;
+                        yield return CaptureSize(size.x, size.y, key);
+                        float area = layout ? ScreenArea((RectTransform)_reviewV2.transform) + ScreenArea(_buildBarRect) : 0;
+                        File.AppendAllText(Path.Combine(_previewOutput, "metrics.tsv"),
+                            FormattableString.Invariant($"{key}\t{area:F0}\t{draws.LastValue}\t{vertices.LastValue}\n"));
+                    }
+                }
+                float ScreenArea(RectTransform rect)
+                {
+                    var corners = new Vector3[4];
+                    rect.GetWorldCorners(corners);
+                    var a = RectTransformUtility.WorldToScreenPoint(null, corners[0]);
+                    var b = RectTransformUtility.WorldToScreenPoint(null, corners[2]);
+                    return Mathf.Abs((b.x - a.x) * (b.y - a.y));
+                }
+            }
+
+            IEnumerator CaptureSize(int width, int height, string name)
+            {
+                Screen.SetResolution(width, height, FullScreenMode.Windowed);
+                for (int i = 0; i < 20; i++) yield return null;
+                yield return new WaitForEndOfFrame();
+                var image = ScreenCapture.CaptureScreenshotAsTexture();
+                File.WriteAllBytes(Path.Combine(_previewOutput, name + ".png"), image.EncodeToPNG());
+                Destroy(image);
+            }
+        }
+    }
+}
+#endif

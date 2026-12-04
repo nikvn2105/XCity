@@ -1,0 +1,574 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace XCity.V2
+{
+    internal sealed class RoadRibbonRenderer : IDisposable
+    {
+        internal const int ChunkSize = 32;
+        private const float DeckThickness = .32f;
+        private const int BlockSize = 4;
+        private const float Curb = .12f, Lift = .055f;
+        private static readonly Color32 Asphalt = new Color32(62, 73, 84, 255), Paving = new Color32(167, 163, 151, 255),
+            CurbFace = new Color32(132, 132, 126, 255), LanePaint = new Color32(236, 189, 98, 255),
+            White = new Color32(226, 226, 212, 255), Median = new Color32(109, 132, 83, 255), Steel = new Color32(130, 141, 148, 255);
+        private readonly RoadNetworkV2 _net;
+        private readonly ContinuousHeightmap _map;
+        private readonly BuildingRendererV2 _buildings;
+        private readonly TerrainChunkRendererV2 _terrain;
+        private readonly Material _groundMaterial, _seaMaterial;
+        private readonly RibbonChunkPages _mesh;
+        private readonly int _count, _blockCount;
+        private readonly ChunkDetail[] _lod;
+        private readonly float[] _centerHeights;
+        private readonly HashSet<int> _dirty = new HashSet<int>();
+        private readonly HashSet<int> _nearDirty = new HashSet<int>();
+        private readonly HashSet<int> _farDirty = new HashSet<int>();
+        private readonly List<int> _blocks = new List<int>();
+        private readonly HashSet<EntityId> _edgeChanges = new HashSet<EntityId>();
+        private readonly List<EntityId> _ids = new List<EntityId>(), _crossings = new List<EntityId>();
+        private readonly Dictionary<int, List<Run>> _runs = new Dictionary<int, List<Run>>();
+        private readonly Dictionary<EntityId, List<int>> _owners = new Dictionary<EntityId, List<int>>();
+        private readonly Dictionary<EntityId, int> _nodeTiles = new Dictionary<EntityId, int>();
+        private readonly Dictionary<int, List<EntityId>> _nodes = new Dictionary<int, List<EntityId>>();
+        private readonly Plane[] _planes = new Plane[6];
+        private Matrix4x4 _lastView;
+        private bool _overlay;
+        private readonly List<EntityId> _medianArms = new List<EntityId>();
+        private struct Run { internal EntityId Edge; internal float From, To, MedianStart, MedianEnd; }
+        internal ChunkDetail DetailAt(int x, int z) => _lod[z * _count + x];
+        internal int PeakPageVertices => _mesh.PeakPageVertices;
+        internal static Vector3 Vector(Vec3 p) => new Vector3(p.X, p.Y, p.Z);
+        internal bool UndergroundOverlay
+        {
+            get => _overlay;
+            set { if (value == _overlay) return; _overlay = value; for (int i = 0; i < _lod.Length; i++) if (_lod[i] != ChunkDetail.Hidden) Dirty(i); }
+        }
+
+        internal RoadRibbonRenderer(Transform root, RoadNetworkV2 network, ContinuousHeightmap terrain,
+            Material surface, Material glow, Material sea, Material fresh, Texture terrainField = null, Texture shoreField = null, BuildingManagerV2 buildings = null, bool roadsOnly = false)
+        {
+            _net = network; _map = terrain;
+            _count = Mathf.CeilToInt(network.WorldSize / ChunkSize); _blockCount = (_count + BlockSize - 1) / BlockSize;
+            _lod = new ChunkDetail[_count * _count];
+            _centerHeights = new float[_lod.Length];
+            for (int tile = 0; tile < _lod.Length; tile++)
+                _centerHeights[tile] = _map.SampleHeight((tile % _count + .5f) * ChunkSize, (tile / _count + .5f) * ChunkSize);
+            // Fields can be shared with the scene's existing landscape. Material-local bindings
+            // also allow previews of a different map without changing global terrain state.
+            _groundMaterial = new Material(surface);
+            _seaMaterial = new Material(sea);
+            _seaMaterial.SetFloat("_XCityContourShore", 1);
+            if (terrainField != null)
+            {
+                _groundMaterial.SetTexture("_XCityTerrainField", terrainField);
+                var parameters = Shader.GetGlobalVector("_XCityTerrainParams");
+                parameters.x = 1f / terrain.WorldSize;
+                _groundMaterial.SetVector("_XCityTerrainParams", parameters);
+            }
+            if (shoreField != null) _seaMaterial.SetTexture("_XCityShoreTex", shoreField);
+            _mesh = new RibbonChunkPages(root, _groundMaterial, glow, _seaMaterial, fresh);
+            if (!roadsOnly) _terrain = new TerrainChunkRendererV2(terrain, Invalidate);
+            if (buildings != null) _buildings = new BuildingRendererV2(buildings, root, surface, DetailAt);
+            network.EdgeChanged += EdgeChanged; network.NodeChanged += NodeChanged;
+            network.QueryEdgesInBounds(new Bounds2D(0, 0, network.WorldSize, network.WorldSize), _ids);
+            foreach (var id in _ids) _edgeChanges.Add(id);
+            network.QueryNodesInRadius(new Vec2(network.WorldSize / 2, network.WorldSize / 2), network.WorldSize, _ids);
+            var all = _ids.ToArray();
+            foreach (var id in all) NodeChanged(id);
+        }
+
+        private int Axis(float v) => Mathf.Clamp(Mathf.FloorToInt(v / ChunkSize), 0, _count - 1);
+        private int Tile(float x, float z) => Axis(z) * _count + Axis(x);
+        private int Block(int tile) => tile % _count / BlockSize + tile / _count / BlockSize * _blockCount;
+        private void Dirty(int tile)
+        {
+            var level = _lod[tile];
+            if (level == ChunkDetail.Hidden) return;
+            if (level == ChunkDetail.Far) _farDirty.Add(Block(tile));
+            else _nearDirty.Add(tile);
+            _dirty.Add(Block(tile));
+        }
+
+        // Roadside scenery and bridge piers also depend on roads across the tile boundary.
+        private void DirtyRoad(int tile)
+        {
+            int x = tile % _count, z = tile / _count;
+            for (int j = Math.Max(0, z - 1); j <= Math.Min(_count - 1, z + 1); j++)
+                for (int i = Math.Max(0, x - 1); i <= Math.Min(_count - 1, x + 1); i++)
+                    Dirty(j * _count + i);
+        }
+        private void Invalidate(Bounds2D bounds)
+        {
+            for (int z = Axis(bounds.MinZ); z <= Axis(bounds.MaxZ); z++)
+                for (int x = Axis(bounds.MinX); x <= Axis(bounds.MaxX); x++)
+                {
+                    int tile = z * _count + x;
+                    _centerHeights[tile] = _map.SampleHeight((x + .5f) * ChunkSize, (z + .5f) * ChunkSize);
+                    Dirty(tile);
+                    if (!_runs.TryGetValue(tile, out var runs)) continue;
+                    foreach (var run in runs)
+                        if (_waterSpans.Remove(run.Edge))
+                            foreach (int owner in _owners[run.Edge]) Dirty(owner);
+                }
+        }
+        private void EdgeChanged(EntityId id) => _edgeChanges.Add(id);
+        private void NodeChanged(EntityId id)
+        {
+            if (_nodeTiles.TryGetValue(id, out int old))
+            {
+                _nodes[old].Remove(id); _nodeTiles.Remove(id); Dirty(old);
+            }
+            if (!_net.TryGetNode(id, out var node)) return;
+            int tile = Tile(node.Position.X, node.Position.Z);
+            _nodeTiles.Add(id, tile);
+            if (!_nodes.TryGetValue(tile, out var list)) _nodes.Add(tile, list = new List<EntityId>());
+            list.Add(id); Dirty(tile);
+            _net.GetConnectedEdges(id, _ids);
+            foreach (var edge in _ids) _edgeChanges.Add(edge);
+        }
+        private void IndexEdge(EntityId id)
+        {
+            _waterSpans.Remove(id);
+            if (_owners.TryGetValue(id, out var owners))
+            {
+                foreach (int tile in owners)
+                {
+                    var runs = _runs[tile];
+                    for (int i = runs.Count - 1; i >= 0; i--) if (runs[i].Edge == id) runs.RemoveAt(i);
+                    DirtyRoad(tile);
+                }
+                owners.Clear();
+            }
+            if (!_net.TryGetEdge(id, out var edge)) { _owners.Remove(id); return; }
+            if (owners == null) _owners.Add(id, owners = new List<int>());
+            JunctionSolver.GetEdgeTrims(_net, id, out float start, out float endTrim, _map);
+            float end = edge.Length - endTrim, from = start;
+            // Canonical ownership is independent of display detail. Adjacent LODs sample the
+            // exact same curve distance at a tile hand-off, including reversed edge seams.
+            float medianStart = float.NegativeInfinity, medianEnd = float.PositiveInfinity;
+            if (RoadProfile.Get(edge.Kind).MedianHalfWidth > 0)
+            {
+                _net.GetConnectedEdges(edge.StartNode, _medianArms);
+                if (_medianArms.Count >= 3) medianStart = start + 2.5f;
+                _net.GetConnectedEdges(edge.EndNode, _medianArms);
+                if (_medianArms.Count >= 3) medianEnd = end - 2.5f;
+            }
+            int previous = -1;
+            for (float s = start; s < end;)
+            {
+                float next = Mathf.Min(end, s + 4);
+                edge.Curve.SampleAtDistance((s + next) / 2, out var mid, out _);
+                int tile = Tile(mid.X, mid.Z);
+                if (tile != previous)
+                {
+                    if (previous >= 0) AddRun(previous, from, s);
+                    previous = tile; from = s;
+                }
+                s = next;
+            }
+            if (previous >= 0) AddRun(previous, from, end);
+            void AddRun(int tile, float a, float b)
+            {
+                if (!_runs.TryGetValue(tile, out var list)) _runs.Add(tile, list = new List<Run>());
+                list.Add(new Run { Edge = id, From = a, To = b, MedianStart = medianStart, MedianEnd = medianEnd });
+                if (!owners.Contains(tile)) owners.Add(tile);
+                DirtyRoad(tile);
+            }
+        }
+
+        internal void Refresh(Camera camera, int blockBudget = 4)
+        {
+            foreach (var id in _edgeChanges) IndexEdge(id);
+            _edgeChanges.Clear();
+            var view = camera.projectionMatrix * camera.worldToCameraMatrix;
+            if (view != _lastView)
+            {
+                _lastView = view;
+                GeometryUtility.CalculateFrustumPlanes(camera, _planes);
+                var eye = camera.transform.position;
+                for (int z = 0; z < _count; z++)
+                    for (int x = 0; x < _count; x++)
+                    {
+                        int tile = z * _count + x;
+                        float cx = (x + .5f) * ChunkSize, cz = (z + .5f) * ChunkSize;
+                        var box = new Bounds(new Vector3(cx, _centerHeights[tile], cz), new Vector3(96, 160, 96));
+                        float distance = (eye - box.center).magnitude;
+                        var detail = !GeometryUtility.TestPlanesAABB(_planes, box) ? ChunkDetail.Hidden :
+                            distance < (_lod[tile] == ChunkDetail.Full ? 118 : 106) ? ChunkDetail.Full :
+                            distance < (_lod[tile] == ChunkDetail.Overview ? 275 : 250) ? ChunkDetail.Overview : ChunkDetail.Far;
+                        if (detail == _lod[tile]) continue;
+                        Dirty(tile); _lod[tile] = detail; Dirty(tile);
+                    }
+            }
+            _blocks.Clear(); _blocks.AddRange(_dirty);
+            for (int i = 0; i < _blocks.Count && i < blockBudget; i++)
+            {
+                int block = _blocks[i]; _dirty.Remove(block);
+                int x0 = block % _blockCount * BlockSize, z0 = block / _blockCount * BlockSize;
+                bool animate = blockBudget != int.MaxValue;
+                for (int z = z0; z < Math.Min(_count, z0 + BlockSize); z++)
+                    for (int x = x0; x < Math.Min(_count, x0 + BlockSize); x++)
+                    {
+                        int key = z * _count + x;
+                        if (!_nearDirty.Remove(key)) continue;
+                        _mesh.Begin(key, animate);
+                        if (_lod[key] >= ChunkDetail.Overview) BuildTile(key, _lod[key]);
+                        _mesh.End();
+                    }
+                if (_farDirty.Remove(block))
+                {
+                    _mesh.Begin(_lod.Length + block, animate);
+                    for (int z = z0; z < Math.Min(_count, z0 + BlockSize); z++)
+                        for (int x = x0; x < Math.Min(_count, x0 + BlockSize); x++)
+                        {
+                            int key = z * _count + x;
+                            if (_lod[key] == ChunkDetail.Far) BuildTile(key, ChunkDetail.Far);
+                        }
+                    _mesh.End();
+                }
+            }
+            _mesh.Tick(Time.unscaledDeltaTime);
+            _buildings?.Refresh(Time.unscaledDeltaTime);
+        }
+
+        private void BuildTile(int key, ChunkDetail detail)
+        {
+            if (!_overlay) _terrain?.Build(key % _count, key / _count, detail, _mesh, _net);
+            if (_runs.TryGetValue(key, out var runs))
+                foreach (var run in runs)
+                    if (_net.TryGetEdge(run.Edge, out var edge)) BuildEdgeRibbon(edge, run, detail);
+            if (_nodes.TryGetValue(key, out var nodes))
+                foreach (var id in nodes) BuildJunctionMesh(id, detail);
+        }
+
+        private readonly struct Section
+        {
+            internal readonly Vector3 Center, Right;
+            internal Section(RoadEdge edge, float s)
+            {
+                edge.Curve.SampleAtDistance(s, out var p, out var t);
+                Center = Vector(p) + Vector3.up * Lift;
+                Right = new Vector3(t.Z, 0, -t.X).normalized;
+            }
+            internal Vector3 At(float offset, float height = 0) => Center + Right * offset + Vector3.up * height;
+        }
+
+        private void Band(Section a, Section b, float left, float right, float height, Color32 color, bool wet = false)
+        {
+            var mesh = _mesh.Reserve(4);
+            mesh.WetSurface = wet;
+            mesh.AddQuad(a.At(left, height), b.At(left, height), b.At(right, height), a.At(right, height), Vector3.up, color);
+            mesh.WetSurface = false;
+        }
+
+        private void MedianBand(RoadEdge edge, Run run, float from, float to, float radius)
+        {
+            float s = Mathf.Max(from, run.MedianStart);
+            float end = Mathf.Min(to, run.MedianEnd);
+            while (s < end)
+            {
+                float next = end;
+                if (s < run.MedianStart + radius || s >= run.MedianEnd - radius)
+                    next = Mathf.Min(end, s + .25f);
+                else next = Mathf.Min(end, run.MedianEnd - radius);
+                var a = new Section(edge, s);
+                var b = new Section(edge, next);
+                float w = Width(s), v = Width(next);
+                if (w == 0)
+                    _mesh.Reserve(3).AddTriangle(a.At(0, .035f), b.At(-v, .035f), b.At(v, .035f), Vector3.up, Median);
+                else if (v == 0)
+                    _mesh.Reserve(3).AddTriangle(a.At(-w, .035f), b.At(0, .035f), a.At(w, .035f), Vector3.up, Median);
+                else
+                    _mesh.Reserve(4).AddQuad(a.At(-w,.035f), b.At(-v,.035f), b.At(v,.035f), a.At(w,.035f), Vector3.up, Median);
+                s = next;
+            }
+
+            float Width(float distance)
+            {
+                float inset = Mathf.Min(distance - run.MedianStart, run.MedianEnd - distance);
+                float x = Mathf.Max(0, radius - inset);
+                return Mathf.Sqrt(Mathf.Max(0, radius * radius - x * x));
+            }
+        }
+
+        private void Side(Section a, Section b, float offset, float bottom, float top, Color32 color, int facing)
+        {
+            _mesh.Reserve(4).AddQuad(a.At(offset, bottom), b.At(offset, bottom), b.At(offset, top), a.At(offset, top), a.Right * facing, color);
+        }
+
+        private void BuildEdgeRibbon(RoadEdge edge, Run run, ChunkDetail detail)
+        {
+            if (edge.Elevation == RoadElevationMode.Tunnel && !_overlay) return;
+            var profile = RoadProfile.Get(edge.Kind);
+            float h = profile.HalfWidth, r = profile.RoadwayHalfWidth;
+            bool full = detail == ChunkDetail.Full;
+            var a = new Section(edge, run.From);
+            for (float s = run.From; s < run.To;)
+            {
+                float next = Mathf.Min(run.To, s + (full ? 4 : detail == ChunkDetail.Overview ? 8 : 16));
+                var b = new Section(edge, next);
+                if (Vector3.Dot(a.Right, b.Right) < .9998f)
+                {
+                    next = Mathf.Min(next, s + (full ? 1 : detail == ChunkDetail.Overview ? 3 : 6)); b = new Section(edge, next);
+                }
+                Band(a, b, -r, r, 0, edge.Kind == RoadKind.Pedestrian ? Paving : Asphalt, true);
+                if (profile.SidewalkWidth > 0)
+                {
+                    Band(a, b, -h, -r, Curb, Paving); Band(a, b, r, h, Curb, Paving);
+                    Side(a, b, -r, 0, Curb, CurbFace, 1); Side(a, b, r, 0, Curb, CurbFace, -1);
+                }
+                if (profile.MedianHalfWidth > 0)
+                    MedianBand(edge, run, s, next, profile.MedianHalfWidth);
+                if (edge.Elevation == RoadElevationMode.Elevated || edge.Elevation == RoadElevationMode.Bridge)
+                    BuildStructure(a, b, h, detail);
+                s = next; a = b;
+            }
+            if (detail != ChunkDetail.Far && edge.Kind != RoadKind.Pedestrian)
+                Paint(edge, run, profile);
+            if (full && edge.Elevation != RoadElevationMode.Tunnel)
+            {
+                for (int mark = Mathf.CeilToInt(run.From / 18); mark * 18 < run.To; mark++)
+                {
+                    float s = mark * 18;
+                    if (s < 5 || s > edge.Length - 5) continue;
+                    var cut = new Section(edge, s);
+                    bool divided = profile.MedianHalfWidth > .4f;
+                    float offset = divided ? 0 : r + profile.SidewalkWidth * .55f;
+                    if (!divided && profile.SidewalkWidth == 0) continue;
+                    var foot = cut.At(offset, Curb);
+                    if (mark % 2 == 0 || edge.Kind == RoadKind.Highway || edge.Elevation != RoadElevationMode.Ground)
+                        Lamp(foot);
+                    else TreeMeshFactory.AddStreetTree(_mesh.Reserve(4000), foot, .55f, (uint)(mark + edge.Id.Index * 67));
+                }
+            }
+            if (edge.Elevation == RoadElevationMode.Bridge || edge.Elevation == RoadElevationMode.Elevated)
+                Supports(edge, run, profile);
+        }
+
+        private void Paint(RoadEdge edge, Run run, RoadProfile p)
+        {
+            var lanes = p.Lanes;
+            for (int lane = 1; lane < lanes.Length; lane++)
+            {
+                bool center = lanes[lane - 1].Forward != lanes[lane].Forward;
+                if (center && p.MedianHalfWidth > 0) continue;
+                float offset = (lanes[lane - 1].LateralOffset + lanes[lane].LateralOffset) / 2;
+                for (float s = Mathf.Floor(run.From / 5) * 5; s < run.To; s += 5)
+                {
+                    float a = Mathf.Max(s, run.From), b = Mathf.Min(s + 2.7f, run.To);
+                    if (b > a) Band(new Section(edge, a), new Section(edge, b), offset - .07f, offset + .07f, .025f, center ? LanePaint : White);
+                }
+            }
+        }
+
+        private void BuildStructure(Section a, Section b, float width, ChunkDetail detail)
+        {
+            float bottom = -DeckThickness;
+            _mesh.Reserve(4).AddQuad(a.At(-width, bottom), b.At(-width, bottom), b.At(width, bottom), a.At(width, bottom), Vector3.down, CurbFace);
+            for (int sign = -1; sign <= 1; sign += 2)
+            {
+                Side(a, b, sign * width, bottom, .36f, CurbFace, sign);
+                Side(a, b, sign * width, .02f, .36f, CurbFace, -sign);
+                if (detail != ChunkDetail.Far)
+                {
+                    Beam(a.At(sign * width, .87f), b.At(sign * width, .87f), .095f, Steel);
+                    Beam(a.At(sign * width, .32f), a.At(sign * width, .87f), .07f, Steel);
+                }
+            }
+        }
+
+        private void Supports(RoadEdge edge, Run run, RoadProfile p)
+        {
+            for (float s = (Mathf.Ceil((run.From - 14) / 28) * 28) + 14; s < run.To; s += 28)
+            {
+                var a = new Section(edge, s);
+                float ground = _map.SampleHeight(a.Center.x, a.Center.z);
+                float height = a.Center.y - ground - DeckThickness;
+                if (height < .5f || _map.WaterDepth(a.Center.x, a.Center.z) > 3) continue;
+                var pos = new Vec2(a.Center.x, a.Center.z);
+                _net.QueryEdgesInRadius(pos, 16, _crossings);
+                bool blocked = false;
+                foreach (var id in _crossings)
+                {
+                    if (id == edge.Id || !_net.TryGetEdge(id, out var under)) continue;
+                    under.Curve.ClosestPoint(pos, out float t, out float distanceSq);
+                    float clearance = RoadProfile.Get(under.Kind).HalfWidth + 1;
+                    float y = under.Curve.Evaluate(t).Y;
+                    if (y >= ground - 1 && y < a.Center.y && distanceSq < clearance * clearance) { blocked = true; break; }
+                }
+                if (!blocked) _mesh.Reserve(100).AddCylinder(new Vector3(pos.X, ground, pos.Z), .8f, .95f, height, 8, CurbFace, false, CurbFace);
+            }
+            if (edge.Elevation != RoadElevationMode.Bridge || edge.Length < 40) return;
+            // Only uninterrupted wet spans qualify; tower positions are independent of chunk and LOD.
+            if (!_waterSpans.TryGetValue(edge.Id, out var spans))
+            {
+                spans = new List<Vector2>(); float start = -1;
+                for (float s = 0; ; s = Mathf.Min(edge.Length, s + 2))
+                {
+                    var cut = new Section(edge, s);
+                    bool wet = _map.WaterDepth(cut.Center.x, cut.Center.z) > 0;
+                    if (wet && start < 0) start = s;
+                    if (start >= 0 && (!wet || s == edge.Length))
+                    {
+                        if (s - start >= 40) spans.Add(new Vector2(start, s)); start = -1;
+                    }
+                    if (s == edge.Length) break;
+                }
+                _waterSpans.Add(edge.Id, spans);
+            }
+            foreach (var span in spans)
+                for (int tower = 1; tower <= 2; tower++)
+                {
+                    float s = Mathf.Lerp(span.x, span.y, tower / 3f);
+                    if (s < run.From || s >= run.To) continue;
+                    var a = new Section(edge, s);
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        var foot = a.At(side * p.HalfWidth); var top = foot + Vector3.up * 10;
+                        Beam(foot, top, .45f, CurbFace);
+                        for (int cable = -2; cable <= 2; cable++) if (cable != 0)
+                                Beam(top, new Section(edge, s + cable * (span.y - span.x) / 12).At(side * p.HalfWidth, .45f), .055f, Steel);
+                    }
+                }
+        }
+        private readonly Dictionary<EntityId, List<Vector2>> _waterSpans = new Dictionary<EntityId, List<Vector2>>();
+
+        private void Beam(Vector3 start, Vector3 end, float half, Color32 color)
+        {
+            var axis = (end - start).normalized;
+            var u = Vector3.Cross(axis, Mathf.Abs(axis.y) > .95f ? Vector3.right : Vector3.up).normalized * half;
+            var v = Vector3.Cross(axis, u);
+            for (int i = 0; i < 4; i++)
+            {
+                _mesh.Reserve(4).AddQuad(start + u + v, end + u + v, end + u - v, start + u - v, u, color);
+                (u, v) = (v, -u);
+            }
+        }
+
+        private void Lamp(Vector3 foot)
+        {
+            _mesh.Reserve(80).AddCylinder(foot, .09f, .065f, 3.7f, 5, Steel, true, Steel);
+            _mesh.Reserve(28).AddBox(foot + Vector3.up * 3.7f, new Vector3(.45f, .12f, .24f), White, White);
+        }
+
+        private void BuildJunctionMesh(EntityId id, ChunkDetail detail)
+        {
+            _net.GetConnectedEdges(id, _ids);
+            bool tunnel = false, ground = false, visible = false;
+            foreach (var edgeId in _ids)
+            {
+                _net.TryGetEdge(edgeId, out var edge);
+                tunnel |= edge.Elevation == RoadElevationMode.Tunnel;
+                ground |= edge.Elevation == RoadElevationMode.Ground;
+                visible |= edge.Elevation != RoadElevationMode.Tunnel;
+            }
+            if (!visible && !_overlay) return;
+            var g = JunctionSolver.Solve(_net, id, _map);
+            foreach (var arm in g.Arms)
+            {
+                if (tunnel && ground && arm.Elevation == RoadElevationMode.Tunnel)
+                {
+                    var l = Vector(arm.LeftOuterEdge); var r = Vector(arm.RightOuterEdge);
+                    Beam(l, l + Vector3.up * 5, .32f, CurbFace); Beam(r, r + Vector3.up * 5, .32f, CurbFace);
+                    Beam(l + Vector3.up * 5, r + Vector3.up * 5, .38f, CurbFace);
+                }
+            }
+            var lift = Vector3.up * Lift;
+            bool deck = false;
+            foreach (var arm in g.Arms)
+                deck |= arm.Elevation == RoadElevationMode.Elevated || arm.Elevation == RoadElevationMode.Bridge;
+            deck &= g.Center.Y > _map.SampleHeight(g.Center.X, g.Center.Z) + DeckThickness;
+            if (deck)
+            {
+                var bottom = lift - Vector3.up * DeckThickness;
+                for (int i = 0; i < g.OuterTriangles.Length; i += 3)
+                    _mesh.Reserve(3).AddTriangle(Vector(g.OuterPolygon[g.OuterTriangles[i]]) + bottom,
+                        Vector(g.OuterPolygon[g.OuterTriangles[i + 1]]) + bottom,
+                        Vector(g.OuterPolygon[g.OuterTriangles[i + 2]]) + bottom, Vector3.down, CurbFace);
+            }
+            for (int i = 0; i < g.RoadwayTriangles.Length; i += 3)
+            {
+                var m = _mesh.Reserve(3); m.WetSurface = true;
+                m.AddTriangle(Vector(g.RoadwayPolygon[g.RoadwayTriangles[i]]) + lift,
+                    Vector(g.RoadwayPolygon[g.RoadwayTriangles[i + 1]]) + lift,
+                    Vector(g.RoadwayPolygon[g.RoadwayTriangles[i + 2]]) + lift, Vector3.up, Asphalt);
+                m.WetSurface = false;
+            }
+            if (g.Kind == JunctionKind.DeadEnd) Walk(g.RoadwayPolygon, g.OuterPolygon);
+            foreach (var arc in g.Fillets) Walk(arc.RoadwayPoints, arc.OuterPoints);
+            if (detail != ChunkDetail.Full) return;
+            foreach (var stop in g.StopLines)
+            {
+                var d = Vector(stop.OutwardTangent);
+                var a = Vector(stop.Left) + lift + Vector3.up * .03f; var b = Vector(stop.Right) + lift + Vector3.up * .03f;
+                _mesh.Reserve(4).AddQuad(a + d * VehicleSimulationV2.StopLineNear, b + d * VehicleSimulationV2.StopLineNear, b + d * VehicleSimulationV2.StopLineFar, a + d * VehicleSimulationV2.StopLineFar, Vector3.up, White);
+            }
+            foreach (var cross in g.Crosswalks)
+            {
+                var delta = Vector(cross.Right - cross.Left);
+                var unit = delta.normalized;
+                var d = Vector(cross.OutwardTangent) * cross.Width;
+                for (float x = .25f; x + .42f < delta.magnitude; x += .88f)
+                {
+                    var a = Vector(cross.Left) + lift + Vector3.up * .03f + unit * x;
+                    _mesh.Reserve(4).AddQuad(a, a + unit * .42f, a + unit * .42f + d, a + d, Vector3.up, White);
+                }
+            }
+            if (g.Kind == JunctionKind.Transition)
+            {
+                var a = g.Arms[0]; var b = g.Arms[1];
+                if (RoadProfile.Get(a.Kind).MedianHalfWidth < RoadProfile.Get(b.Kind).MedianHalfWidth) (a,b) = (b,a);
+                float width = RoadProfile.Get(a.Kind).MedianHalfWidth;
+                if (width > 0 && RoadProfile.Get(b.Kind).MedianHalfWidth == 0)
+                {
+                    var right = Vector3.Cross(Vector3.up, Vector(a.OutwardTangent)).normalized;
+                    var mouth = Vector(a.CenterAtTrim) + lift + Vector3.up * .036f;
+                    var tip = Vector(g.Center) + lift + Vector3.up * .036f;
+                    _mesh.Reserve(3).AddTriangle(mouth - right * width, mouth + right * width, tip, Vector3.up, Median);
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        var from = mouth + right * side * (a.RoadwayHalfWidth + width) * .5f;
+                        var to = Vector3.Lerp(from, tip, .65f);
+                        var stripe = right * .065f;
+                        _mesh.Reserve(4).AddQuad(from - stripe, from + stripe, to + stripe, to - stripe, Vector3.up, White);
+                    }
+                }
+            }
+
+            void Walk(Vec3[] road, Vec3[] outer)
+            {
+                for (int j = 1; j < road.Length; j++)
+                {
+                    var a = Vector(road[j - 1]) + lift; var b = Vector(road[j]) + lift;
+                    var c = Vector(outer[j]) + lift; var d = Vector(outer[j - 1]) + lift;
+                    if (deck)
+                    {
+                        var depth = Vector3.down * DeckThickness;
+                        var outward = Vector3.Cross(Vector3.up, d - c);
+                        _mesh.Reserve(4).AddQuad(d, c, c + depth, d + depth, outward, CurbFace);
+                        if (detail != ChunkDetail.Far)
+                            Beam(d + Vector3.up * .87f, c + Vector3.up * .87f, .095f, Steel);
+                    }
+                    if ((a - d).sqrMagnitude + (b - c).sqrMagnitude < .00001f) continue;
+                    // At a sidewalk-free highway mouth the curb must shrink to zero.
+                    var ha = Vector3.up * Curb * Mathf.Clamp01((a - d).magnitude / .3f);
+                    var hb = Vector3.up * Curb * Mathf.Clamp01((b - c).magnitude / .3f);
+                    _mesh.Reserve(4).AddQuad(a + ha, b + hb, c + hb, d + ha, Vector3.up, Paving);
+                    _mesh.Reserve(4).AddQuad(a, b, b + hb, a + ha, a - d + b - c, CurbFace);
+                }
+            }
+        }
+
+        public void Dispose()
+        {
+            _net.NodeChanged -= NodeChanged; _net.EdgeChanged -= EdgeChanged;
+            _buildings?.Dispose();
+            _terrain?.Dispose();
+            _mesh.Dispose();
+            UnityEngine.Object.Destroy(_groundMaterial);
+            UnityEngine.Object.Destroy(_seaMaterial);
+        }
+    }
+}

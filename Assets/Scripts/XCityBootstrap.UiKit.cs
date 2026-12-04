@@ -28,7 +28,9 @@ namespace XCity
             UiTheme.Round(button.image, UiTheme.ButtonRadius, outline: false);
             var layout = button.gameObject.AddComponent<LayoutElement>();
             layout.minWidth = layout.minHeight = UiTheme.MinTouch;
-            layout.flexibleWidth = 1f;
+            bool compact = parent.name == "Actions" && parent.parent.name == "ActionArea";
+            layout.flexibleWidth = compact ? 0 : 1;
+            if (compact) layout.preferredWidth = Mathf.Max(UiTheme.MinTouch, text.Length * (UiTheme.SmallSize * .6f) + 18);
 
             if (string.IsNullOrEmpty(icon))
             {
@@ -133,7 +135,7 @@ namespace XCity
         private static Slider CreateUiLabeledSlider(RectTransform row, string title, float minimum, float maximum,
             float value, UnityAction<float> changed, bool wholeNumbers = false, bool markZero = false)
         {
-            const float labelWidth = .22f;
+            float labelWidth = row.name == "Bend" ? .35f : .22f;
             BuildLabel(row, title, UiTheme.SmallSize, Vector2.zero, new Vector2(labelWidth, 1f),
                 new Vector2(UiTheme.SpaceMedium, 0f), Vector2.zero);
             var track = BuildRect(row, "Slider", new Vector2(labelWidth, 0f), Vector2.one,
@@ -202,79 +204,15 @@ namespace XCity
         private bool IsTransitRouteEditor => _activeTool is BuildTool.BusRoute or BuildTool.MetroRoute or
             BuildTool.FerryRoute or BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute;
 
-        private GameObject CreateUiRoutePanel(string name, string title, float height, UnityAction closed,
-            BuildTool mode, out Text heading, out Text details)
-        {
-            const float tabHeight = UiTheme.MinTouch + UiTheme.SpaceMedium;
-            const float top = HudSecondaryTop + UiTheme.MinTouch + UiTheme.SpaceMedium;
-            var panel = CreatePanel(_safeAreaRoot, name, Vector2.one, Vector2.one,
-                new Vector2(-336f, -top - height - tabHeight), new Vector2(-14f, -top), UiTheme.Panel);
-            UiTheme.Glass(panel.GetComponent<Image>());
-            var root = panel.transform;
-            float inset = UiTheme.SpaceMedium;
-            heading = BuildLabel(root, title, UiTheme.TitleSize, Vector2.up, Vector2.one,
-                new Vector2(2f * inset, -inset - UiTheme.MinTouch), new Vector2(-2f * inset - UiTheme.MinTouch, -inset),
-                TextAnchor.MiddleLeft);
-            heading.fontStyle = FontStyle.Bold;
-            details = BuildLabel(root, "", UiTheme.SmallSize, Vector2.zero, Vector2.one,
-                new Vector2(2f * inset, 2f * UiTheme.MinTouch + 3f * inset), new Vector2(-2f * inset, -UiTheme.MinTouch - 2f * inset - tabHeight),
-                TextAnchor.UpperLeft);
-            details.color = UiTheme.TextSoft;
-            var tabs = BuildRect(root, "TransitModes", Vector2.up, Vector2.one,
-                new Vector2(inset, -2f * UiTheme.MinTouch - 2f * inset),
-                new Vector2(-inset, -UiTheme.MinTouch - 2f * inset));
-            var layout = tabs.gameObject.AddComponent<HorizontalLayoutGroup>();
-            layout.spacing = UiTheme.SpaceSmall;
-            layout.childControlWidth = layout.childControlHeight = true;
-            layout.childForceExpandWidth = layout.childForceExpandHeight = true;
-            AddTab(BuildTool.BusRoute, UiText.TransitModeBus);
-            var metroTab = AddTab(BuildTool.MetroRoute, UiText.TransitModeMetro);
-            var railTab = AddTab(BuildTool.RailPassengerRoute, UiText.TransitModeRail);
-            if (mode == BuildTool.MetroRoute) _metroToRail = railTab;
-            if (mode == BuildTool.RailPassengerRoute) _railToMetro = metroTab;
-            AddTab(BuildTool.FerryRoute, UiText.TransitModeFerry);
-
-            Button AddTab(BuildTool tool, string label)
-            {
-                bool selected = tool == mode;
-                return selected
-                    ? CreateUiPrimaryButton(tabs, label, null)
-                    : CreateUiSecondaryButton(tabs, label, () =>
-                    {
-                        if (!IsTransitRouteEditor && _overlays.Mode == CityOverlayMode.PublicTransit &&
-                            tool is BuildTool.MetroRoute or BuildTool.RailPassengerRoute)
-                            ShowRailOverview(tool == BuildTool.RailPassengerRoute);
-                        else SelectTool(tool);
-                    });
-            }
-            Button close = CreateIconButton(root, UiIcon.Close, "Close", UiTheme.BodySize);
-            Place((RectTransform)close.transform, Vector2.one, Vector2.one,
-                new Vector2(-inset - UiTheme.MinTouch, -inset - UiTheme.MinTouch), new Vector2(-inset, -inset));
-            close.onClick.AddListener(closed);
-            panel.SetActive(false);
-            return panel;
-        }
-
-        private static Button AddUiRouteButton(Transform root, string text, float left, float right, bool draft,
-            UnityAction pressed, bool primary = false)
-        {
-            float bottom = draft ? UiTheme.SpaceMedium : UiTheme.MinTouch + 2f * UiTheme.SpaceMedium;
-            var button = primary ? CreateUiPrimaryButton(root, text, pressed) : CreateUiSecondaryButton(root, text, pressed);
-            Place((RectTransform)button.transform, Vector2.zero, Vector2.zero,
-                new Vector2(left, bottom), new Vector2(right, bottom + UiTheme.MinTouch));
-            return button;
-        }
-
         private static (GameObject Root, Button Confirm) CreateUiActionArea(RectTransform safeArea,
             string confirmText, UnityAction confirmed,
             UnityAction cancelled, string editText = null, string editIcon = null, UnityAction edited = null)
         {
-            var panel = CreatePanel(safeArea, "ActionArea", new Vector2(.15f, 0f), new Vector2(1f, 0f),
-                new Vector2(0f, BuildBarTop + UiTheme.SpaceMedium),
-                new Vector2(-BuildPanelRightInset, BuildBarTop + UiTheme.MinTouch + 3f * UiTheme.SpaceMedium),
+            var panel = CreatePanel(safeArea, "ActionArea", Vector2.zero, Vector2.zero,
+                new Vector2(8, 62), new Vector2(368, 62 + UiTheme.MinTouch + 8),
                 UiTheme.PanelSolid);
             UiTheme.Glass(panel.GetComponent<Image>());
-            var confirm = CreateUiActionButtons(panel.transform, UiTheme.SpaceMedium, confirmText, confirmed,
+            var confirm = CreateUiActionButtons(panel.transform, 4, confirmText, confirmed,
                 cancelled, editText, editIcon, edited);
             confirm.interactable = false;
             return (panel, confirm);
@@ -287,9 +225,10 @@ namespace XCity
                 new Vector2(inset, inset), new Vector2(-inset, inset + UiTheme.MinTouch));
             var layout = row.gameObject.AddComponent<HorizontalLayoutGroup>();
             layout.spacing = UiTheme.SpaceMedium;
-            layout.childAlignment = TextAnchor.LowerRight;
+            layout.childAlignment = parent.name == "ActionArea" ? TextAnchor.LowerLeft : TextAnchor.LowerRight;
             layout.childControlWidth = layout.childControlHeight = true;
-            layout.childForceExpandWidth = layout.childForceExpandHeight = true;
+            layout.childForceExpandHeight = true;
+            layout.childForceExpandWidth = parent.name != "ActionArea";
             CreateUiSecondaryButton(row, UiText.Cancel, cancelled);
             if (edited != null) CreateUiIconButton(row, editIcon, editText, edited);
             return CreateUiPrimaryButton(row, confirmText, confirmed);

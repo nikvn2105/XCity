@@ -13,15 +13,14 @@ namespace XCity
             Application.runInBackground = true;
             _simSpeed = 0f;
             yield return null;
-            int center = CitySimulation.LegacyOffset + 16;
-            float position = (center + .5f) * CellSize;
-            _camTarget = new Vector3(position, WorldTerrain.SurfaceY(center, center), position);
+            var start = _worldV2.City.Terrain.StartPosition;
+            _camTarget = new Vector3(start.X, _worldV2.City.Terrain.SampleHeight(start.X, start.Z), start.Z);
             _camDistance = 65f;
             _camPitch = 62f;
             _camYaw = 35f;
             _dayNight.SetMode(LightingMode.Day);
             UpdateCameraTransform();
-            RefreshSceneDetail(int.MaxValue);
+            DrawWorldV2();
             ToggleSettings();
             if (!SettingsOpen || _settingsTab != 0)
             {
@@ -108,9 +107,9 @@ namespace XCity
                             throw new InvalidOperationException("A volume slider did not load its saved value.");
                     break;
                 case 3:
-                    if (page.Find("QuickBuild") != null ||
+                    if (page.Find("QuickBuild") == null ||
                         !_crashLogCopy.gameObject.activeInHierarchy || !_crashLogClear.gameObject.activeInHierarchy)
-                        throw new InvalidOperationException("The gameplay tab should only contain the crash log controls.");
+                        throw new InvalidOperationException("The gameplay tab is missing quick build or crash log controls.");
                     break;
             }
         }

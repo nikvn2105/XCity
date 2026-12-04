@@ -52,13 +52,6 @@ namespace XCity
             return new Vector3(side, YardCenterHeight(port ? layer / 2 : layer), 0f);
         }
 
-        internal static Vector3 YardPosition(RailYardSlot slot, float cellSize, bool port)
-        {
-            int x = slot.Cell / CitySimulation.GridSize, z = slot.Cell % CitySimulation.GridSize;
-            return new Vector3((x + .5f) * cellSize, WorldTerrain.SurfaceY(x, z), (z + .5f) * cellSize) +
-                YardOffset(slot.Layer, port);
-        }
-
 #if XCITY_CAPTURE_PREVIEW
         internal static void VerifySize(Vector3 size, string stage)
         {

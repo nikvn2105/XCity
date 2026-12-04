@@ -1,0 +1,352 @@
+using System;
+using System.Collections.Generic;
+
+namespace XCity.V2
+{
+    public struct RoadNode
+    {
+        public EntityId Id;
+        public Vec3 Position;
+        public bool HasTrafficLight, IsMapGate;
+    }
+    public struct RoadEdge
+    {
+        public EntityId Id, StartNode, EndNode;
+        public CubicBezier3D Curve;
+        public float Length;
+        public RoadKind Kind;
+        public RoadElevationMode Elevation;
+        public byte LaneFlags;
+        public RoadEditFlags EditFlags;
+        public float TrafficLoad;
+    }
+
+    public sealed class RoadNetworkV2
+    {
+        private readonly EntityPool<RoadNode> _nodes = new EntityPool<RoadNode>();
+        private readonly EntityPool<RoadEdge> _edges = new EntityPool<RoadEdge>();
+        private readonly EntityPool<EntityId> _chunks = new EntityPool<EntityId>();
+        private readonly Dictionary<EntityId, List<EntityId>> _adjacent = new Dictionary<EntityId, List<EntityId>>();
+        private readonly Dictionary<EntityId, List<EntityId>> _edgeChunks = new Dictionary<EntityId, List<EntityId>>();
+        private readonly SpatialHash2D _nodeIndex, _edgeChunkIndex;
+        private readonly List<EntityId> _hits = new List<EntityId>();
+        private int[] _stamps = Array.Empty<int>();
+        private int _stamp;
+        public void CopyNodeIds(List<EntityId> results) => _nodes.CopyAliveIds(results);
+        public void CopyEdgeIds(List<EntityId> results) => _edges.CopyAliveIds(results);
+        public int NodeCount => _nodes.Count;
+        public int EdgeCount => _edges.Count;
+        internal readonly object TrafficSync = new object();
+
+        internal void SetTrafficLoad(EntityId id, float load)
+        {
+            if (_edges.IsAlive(id)) _edges.GetRef(id).TrafficLoad = load;
+        }
+
+        public int Version { get; private set; }
+        public event Action<EntityId> NodeChanged, EdgeChanged;
+
+        private struct Change
+        {
+            public bool IsEdge;
+            public RoadNode OldNode, NewNode;
+            public RoadEdge OldEdge, NewEdge;
+        }
+        private sealed class RoadNetworkDiff : List<Change>
+        {
+            internal TerrainPatchDiff Grading;
+            internal ContinuousHeightmap Terrain;
+        }
+        public float WorldSize { get; }
+        internal object ActiveCommand => _recording;
+        internal bool UndoCommand(object token) => _undo.Count > 0 && _undo.Peek() == token && Undo();
+        internal bool RedoCommand(object token) => _redo.Count > 0 && _redo.Peek() == token && Redo();
+        internal void AttachGrading(ContinuousHeightmap terrain, TerrainPatchDiff patch)
+        {
+            _recording.Grading = patch;
+            _recording.Terrain = terrain;
+        }
+        private readonly Stack<RoadNetworkDiff> _undo = new Stack<RoadNetworkDiff>(), _redo = new Stack<RoadNetworkDiff>();
+        private RoadNetworkDiff _recording;
+
+        public RoadNetworkV2(float worldSize = 2048, float bucketSize = 16)
+        {
+            WorldSize = worldSize;
+            _nodeIndex = new SpatialHash2D(worldSize, bucketSize);
+            _edgeChunkIndex = new SpatialHash2D(worldSize, bucketSize);
+        }
+        public bool TryGetNode(EntityId id, out RoadNode node) => _nodes.TryGet(id, out node);
+        public bool TryGetEdge(EntityId id, out RoadEdge edge) => _edges.TryGet(id, out edge);
+
+        // Commands can group several ordinary edits. Observers see the finished topology once.
+        public void Execute(Action<RoadNetworkV2> command)
+        {
+            lock (TrafficSync)
+            {
+                if (command == null) throw new ArgumentNullException(nameof(command));
+                if (_recording != null) throw new InvalidOperationException("Nested road command.");
+                var diff = new RoadNetworkDiff();
+                _recording = diff;
+                try { command(this); }
+                catch { Replay(diff, false); throw; }
+                finally { _recording = null; }
+                Commit(diff);
+            }
+        }
+
+        private void Commit(RoadNetworkDiff diff)
+        {
+            if (diff.Count == 0) return;
+            _undo.Push(diff);
+            _redo.Clear();
+            Notify(diff);
+        }
+        private void Notify(RoadNetworkDiff diff)
+        {
+            Version++;
+            var nodes = new HashSet<EntityId>();
+            var edges = new HashSet<EntityId>();
+            foreach (var change in diff)
+            {
+                if (change.IsEdge)
+                {
+                    var old = change.OldEdge; var next = change.NewEdge;
+                    edges.Add(next.Id.IsValid ? next.Id : old.Id);
+                    if (old.Id.IsValid) { nodes.Add(old.StartNode); nodes.Add(old.EndNode); }
+                    if (next.Id.IsValid) { nodes.Add(next.StartNode); nodes.Add(next.EndNode); }
+                }
+                else nodes.Add(change.NewNode.Id.IsValid ? change.NewNode.Id : change.OldNode.Id);
+            }
+            foreach (var id in nodes) NodeChanged?.Invoke(id);
+            foreach (var id in edges) EdgeChanged?.Invoke(id);
+        }
+        public bool Undo() => Transfer(_undo, _redo, false);
+        public bool Redo() => Transfer(_redo, _undo, true);
+        private bool Transfer(Stack<RoadNetworkDiff> from, Stack<RoadNetworkDiff> to, bool forward)
+        {
+            lock (TrafficSync)
+            {
+                if (_recording != null) throw new InvalidOperationException("Active road command.");
+                if (from.Count == 0) return false;
+                var diff = from.Pop();
+                Replay(diff, forward);
+                to.Push(diff);
+                Notify(diff);
+                return true;
+            }
+        }
+        private void Replay(RoadNetworkDiff diff, bool forward)
+        {
+            for (int i = 0; i < diff.Count; i++)
+                Apply(diff[forward ? i : diff.Count - 1 - i], forward);
+            if (forward) diff.Grading?.Apply(diff.Terrain);
+            else diff.Grading?.Revert(diff.Terrain);
+        }
+        private void Record(Change change)
+        {
+            Apply(change, true);
+            if (_recording != null) _recording.Add(change);
+            else Commit(new RoadNetworkDiff { change });
+        }
+        private void Apply(Change change, bool forward)
+        {
+            if (change.IsEdge)
+            {
+                var old = forward ? change.OldEdge : change.NewEdge;
+                var edge = forward ? change.NewEdge : change.OldEdge;
+                if (old.Id.IsValid)
+                {
+                    _adjacent[old.StartNode].Remove(old.Id);
+                    _adjacent[old.EndNode].Remove(old.Id);
+                    foreach (var chunk in _edgeChunks[old.Id])
+                    {
+                        _edgeChunkIndex.Remove(chunk);
+                        _chunks.Release(chunk);
+                    }
+                    _edgeChunks.Remove(old.Id);
+                    if (!edge.Id.IsValid) _edges.Release(old.Id);
+                }
+                if (edge.Id.IsValid)
+                {
+                    _edges.RestoreAt(edge.Id, edge);
+                    _adjacent[edge.StartNode].Add(edge.Id);
+                    _adjacent[edge.EndNode].Add(edge.Id);
+                    int count = Math.Max(1, (int)Math.Ceiling(edge.Length / 16));
+                    var chunks = new List<EntityId>(count);
+                    _edgeChunks.Add(edge.Id, chunks);
+                    float from = 0, half = RoadProfile.Get(edge.Kind).HalfWidth;
+                    for (int i = 1; i <= count; i++)
+                    {
+                        float to = i == count ? 1 : edge.Curve.ParameterAtDistance(edge.Length * (i / (float)count));
+                        var chunk = _chunks.Allocate(edge.Id);
+                        _edgeChunkIndex.Insert(chunk, edge.Curve.SectionBounds(from, to, half));
+                        chunks.Add(chunk);
+                        from = to;
+                    }
+                    if (_stamps.Length < _edges.Capacity) Array.Resize(ref _stamps, _edges.Capacity);
+                    if (_hits.Capacity < _chunks.Count) _hits.Capacity = Math.Max(_chunks.Count, _hits.Capacity * 2);
+                }
+                return;
+            }
+            var previous = forward ? change.OldNode : change.NewNode;
+            var node = forward ? change.NewNode : change.OldNode;
+            if (previous.Id.IsValid) _nodeIndex.Remove(previous.Id);
+            if (!node.Id.IsValid)
+            {
+                _nodes.Release(previous.Id);
+                _adjacent.Remove(previous.Id);
+                return;
+            }
+            _nodes.RestoreAt(node.Id, node);
+            if (!previous.Id.IsValid) _adjacent.Add(node.Id, new List<EntityId>());
+            _nodeIndex.Insert(node.Id, new Bounds2D(node.Position.X, node.Position.Z, node.Position.X, node.Position.Z));
+        }
+
+        private static bool Finite(Vec3 p) => Finite(p.X) && Finite(p.Y) && Finite(p.Z);
+        private static bool Finite(float x) => !float.IsNaN(x) && !float.IsInfinity(x);
+        internal void RestoreNode(RoadNode node)
+        {
+            if (!node.Id.IsValid || _nodes.IsIndexOccupied(node.Id.Index) || !Finite(node.Position))
+                throw new ArgumentException("Invalid saved road node.");
+            Apply(new Change { NewNode = node }, true);
+            Version++;
+        }
+
+        internal void RestoreEdge(RoadEdge edge)
+        {
+            if (!edge.Id.IsValid || _edges.IsIndexOccupied(edge.Id.Index)) throw new ArgumentException("Duplicate road edge.");
+            Validate(edge);
+            Apply(new Change { IsEdge = true, NewEdge = edge }, true);
+            Version++;
+        }
+
+        public EntityId AddNode(Vec3 position, bool hasTrafficLight = false, bool isMapGate = false)
+        {
+            lock (TrafficSync)
+            {
+                if (!Finite(position)) throw new ArgumentOutOfRangeException(nameof(position));
+                var node = new RoadNode { Position = position, HasTrafficLight = hasTrafficLight, IsMapGate = isMapGate, Id = _nodes.Allocate() };
+                Record(new Change { NewNode = node });
+                return node.Id;
+            }
+        }
+        public EntityId AddEdge(EntityId startNode, EntityId endNode, CubicBezier3D curve, RoadKind kind,
+            RoadElevationMode elevation = RoadElevationMode.Ground, byte laneFlags = 0, RoadEditFlags editFlags = RoadEditFlags.None)
+        {
+            lock (TrafficSync)
+            {
+                var edge = new RoadEdge { StartNode = startNode, EndNode = endNode, Curve = curve, Kind = kind,
+                    Elevation = elevation, LaneFlags = laneFlags, EditFlags = editFlags, Length = curve.Length };
+                Validate(edge);
+                edge.Id = _edges.Allocate();
+                Record(new Change { IsEdge = true, NewEdge = edge });
+                return edge.Id;
+            }
+        }
+        private void Validate(RoadEdge edge)
+        {
+            if (!_nodes.TryGet(edge.StartNode, out var start) || !_nodes.TryGet(edge.EndNode, out var end) ||
+                start.Id == end.Id || (byte)edge.Kind > (byte)RoadKind.HighwayRamp ||
+                (byte)edge.Elevation > (byte)RoadElevationMode.Tunnel || !Finite(edge.Curve.Length) ||
+                edge.Curve.Length <= 0 || edge.Curve.Length / 16 >= int.MaxValue || !Finite(edge.TrafficLoad) ||
+                Vec3.DistanceSq(start.Position, edge.Curve.P0) > 1e-8f || Vec3.DistanceSq(end.Position, edge.Curve.P3) > 1e-8f)
+                throw new ArgumentException("Invalid edge geometry, profile or endpoints.");
+        }
+        public bool UpdateEdge(RoadEdge edge)
+        {
+            lock (TrafficSync)
+            {
+                if (!_edges.TryGet(edge.Id, out var old)) return false;
+                Validate(edge);
+                edge.Length = edge.Curve.Length;
+                Record(new Change { IsEdge = true, OldEdge = old, NewEdge = edge });
+                return true;
+            }
+        }
+        public bool UpdateNode(RoadNode node)
+        {
+            lock (TrafficSync)
+            {
+                if (!_nodes.TryGet(node.Id, out var old)) return false;
+                if (!Finite(node.Position)) throw new ArgumentOutOfRangeException(nameof(node));
+                if (_recording == null) { Execute(n => n.UpdateNode(node)); return true; }
+                var delta = node.Position - old.Position;
+                Record(new Change { OldNode = old, NewNode = node });
+                if (delta.LengthSq == 0) return true;
+                foreach (var id in _adjacent[node.Id].ToArray())
+                {
+                    var edge = _edges.GetRef(id);
+                    var c = edge.Curve;
+                    edge.Curve = edge.StartNode == node.Id ? new CubicBezier3D(node.Position, c.P1 + delta, c.P2, c.P3)
+                        : new CubicBezier3D(c.P0, c.P1, c.P2 + delta, node.Position);
+                    UpdateEdge(edge);
+                }
+                return true;
+            }
+        }
+        public bool RemoveNode(EntityId id)
+        {
+            lock (TrafficSync)
+            {
+                if (!_nodes.TryGet(id, out var node) || _adjacent[id].Count != 0) return false;
+                Record(new Change { OldNode = node });
+                return true;
+            }
+        }
+        public bool RemoveEdge(EntityId id, bool pruneOrphanNodes = true)
+        {
+            lock (TrafficSync)
+            {
+                if (!_edges.TryGet(id, out var edge)) return false;
+                if (_recording == null) { Execute(n => n.RemoveEdge(id, pruneOrphanNodes)); return true; }
+                Record(new Change { IsEdge = true, OldEdge = edge });
+                if (pruneOrphanNodes)
+                {
+                    if (!_nodes.GetRef(edge.StartNode).IsMapGate) RemoveNode(edge.StartNode);
+                    if (!_nodes.GetRef(edge.EndNode).IsMapGate) RemoveNode(edge.EndNode);
+                }
+                return true;
+            }
+        }
+        public void GetConnectedEdges(EntityId nodeId, List<EntityId> results)
+        {
+            results.Clear();
+            if (_adjacent.TryGetValue(nodeId, out var edges))
+            {
+                results.AddRange(edges);
+                results.Sort();
+            }
+        }
+        public void QueryNodesInRadius(Vec2 p, float radius, List<EntityId> results) => _nodeIndex.QueryRadius(p, radius, results);
+        // Broad phase: query the width-expanded bounds of ~16 m sections, not the whole-edge AABB.
+        // For exact placement use the returned curves. Pre-size the caller's result list for allocation-free queries.
+        public void QueryEdgesInBounds(Bounds2D bounds, List<EntityId> results)
+        {
+            _edgeChunkIndex.QueryBounds(bounds, _hits);
+            Collect(results);
+        }
+        public void QueryEdgesInRadius(Vec2 center, float radius, List<EntityId> results)
+        {
+            _edgeChunkIndex.QueryRadius(center, radius, _hits);
+            Collect(results);
+        }
+        public void QueryEdgesInObb(in Obb2D box, List<EntityId> results)
+        {
+            _edgeChunkIndex.QueryObb(box, _hits);
+            Collect(results);
+        }
+        private void Collect(List<EntityId> results)
+        {
+            results.Clear();
+            if (_stamp == int.MaxValue) { Array.Clear(_stamps, 0, _stamps.Length); _stamp = 0; }
+            ++_stamp;
+            foreach (var chunk in _hits)
+            {
+                var edge = _chunks.GetRef(chunk);
+                if (_stamps[edge.Index] == _stamp) continue;
+                _stamps[edge.Index] = _stamp;
+                results.Add(edge);
+            }
+        }
+    }
+}

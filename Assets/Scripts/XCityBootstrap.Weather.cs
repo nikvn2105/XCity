@@ -20,10 +20,10 @@ namespace XCity
         {
             double days = GameDays;
             long day = (long)days;
-            double cycle = GameClock.CycleAt(_city.TickCount, _simulationTimer.Remainder);
+            double cycle = GameClock.CycleAt(DisplayTick, DisplayRemainder);
             float minute = GameClock.ClockMinutes(cycle);
             if (_weatherPreview is WeatherKind forced) _weather.Preview(forced, _graphicsLevel);
-            else _weather.Update(_city.Map.Seed, day, minute, _weatherAutomatic, _graphicsLevel,
+            else _weather.Update(_worldV2.City.Map.Seed, day, minute, _weatherAutomatic, _graphicsLevel,
                 Time.unscaledDeltaTime, !MainMenuOpen);
 
             WeatherBlend visual = _weather.Visual;

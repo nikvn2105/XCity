@@ -1,0 +1,629 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace XCity.V2
+{
+    internal sealed class CityWorldV2 : IDisposable
+    {
+        private readonly Transform _root;
+        private readonly Material _surface, _glow, _fresh;
+        private readonly RoadRibbonRenderer _roads;
+        internal CityOverlayMode Overlay { get; set; }
+        private readonly CityInfoOverlayV2 _info;
+        private readonly ZoneStripOverlayV2 _zones;
+        private readonly IndustrialSmokeSystem _smoke;
+        private float _visualStep;
+        private VehicleRendererV2 _vehicles;
+        private TrafficLightRendererV2 _lights;
+        private CitizenRendererV2 _citizens;
+        private RailAndLogisticsRendererV2 _rail;
+        private TrafficSignalSystemV2 _signals;
+        private VehicleSimulationV2 _fleet;
+        private CitizenSimulationV2 _walkers;
+        private FarmLogisticsV2 _farm;
+        private float _farmDispatch;
+        internal FarmLogisticsV2 Farm => _farm;
+        internal LogisticsReportV2 Logistics => LogisticsReportV2.Capture(_farm, _freight, _emergency);
+        private FreightLogisticsV2 _freight;
+        private EmergencyDispatchV2 _emergency;
+        private readonly CityEmergencySystem _emergencyEffects;
+        private readonly HelicopterSystem _helicopters;
+        private readonly AudioSamplerV2 _audio;
+        private readonly List<EntityId> _hits = new List<EntityId>();
+        private readonly List<(System.Func<bool> Undo, System.Func<bool> Redo)> _undo =
+            new List<(System.Func<bool>, System.Func<bool>)>();
+        private readonly Stack<(System.Func<bool> Undo, System.Func<bool> Redo)> _redo =
+            new Stack<(System.Func<bool>, System.Func<bool>)>();
+        private float _remainder;
+        private float _audioTimer;
+        internal RestoredCityV2 City { get; }
+        internal bool CanUndo => _undo.Count != 0;
+        internal bool CanRedo => _redo.Count != 0;
+        internal float TickRemainder => _remainder;
+
+        internal int FleetRevision { get; private set; }
+
+        internal bool TryNextVehicle(ref int cursor, out EntityId id)
+        {
+            int count = _fleet.Count;
+            for (int i = 0; i < count; i++)
+            {
+                var car = _fleet.GetVehicle(cursor % count);
+                cursor = (cursor + 1) % count;
+                if (!car.Active) continue;
+                id = car.Id;
+                return true;
+            }
+            id = default;
+            return false;
+        }
+
+        internal bool TryVehiclePose(EntityId id, out Vector3 position, out Vector3 forward)
+        {
+            position = forward = default;
+            if (!_fleet.TryGetVehicle(id, out var vehicle) || !vehicle.Active ||
+                !_fleet.SampleVehiclePose(id, out var p, out var t, out _)) return false;
+            position = RoadRibbonRenderer.Vector(p);
+            forward = RoadRibbonRenderer.Vector(t);
+            return true;
+        }
+
+        internal void SetDriverVehicle(EntityId id, Transform camera) => _vehicles.SetDriverView(id, camera);
+
+        private readonly Mesh _outerSea;
+        private Mesh BuildOuterSea(Material material, float size)
+        {
+            var ocean = new GameObject("Ocean");
+            ocean.transform.SetParent(_root, false);
+            var mesh = new Mesh { name = "Sea beyond map" };
+            var builder = new MeshBuilder();
+            float margin = 4 * size;
+            Strip(-margin,-margin,size+margin,0); Strip(-margin,size,size+margin,size+margin);
+            Strip(-margin,0,0,size); Strip(size,0,size+margin,size);
+            builder.ApplyTo(mesh);
+            ocean.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = ocean.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            return mesh;
+            void Strip(float x, float z, float u, float v) => builder.AddQuad(new Vector3(x,0,z),
+                new Vector3(x,0,v),new Vector3(u,0,v),new Vector3(u,0,z),Vector3.up, new Color32(0,0,128,128));
+        }
+
+        internal CityWorldV2(RestoredCityV2 city, Transform parent, Material surface, Material water)
+        {
+            City = city;
+            _surface = surface;
+            _remainder = city.Clock.TickRemainder;
+            _root = new GameObject("Continuous city").transform;
+            _root.SetParent(parent, false);
+            _outerSea = BuildOuterSea(water, city.Terrain.WorldSize);
+            _glow = new Material(Resources.Load<Shader>("XCityGlow"));
+            _fresh = new Material(water);
+            _fresh.SetFloat("_XCityFreshWater", 1);
+            _roads = new RoadRibbonRenderer(_root, city.Roads, city.Terrain, surface, _glow, water, _fresh, buildings: city.Buildings);
+            _info = new CityInfoOverlayV2(_root, city);
+            _zones = new ZoneStripOverlayV2(city.Zones, _root);
+            _smoke = new IndustrialSmokeSystem(city.Buildings, _root);
+            _emergencyEffects = new CityEmergencySystem(city.Buildings, surface, _root);
+            _helicopters = new HelicopterSystem(city.Buildings, _emergencyEffects, surface, _root);
+            _audio = new AudioSamplerV2(city.Roads, city.Buildings);
+            TransitOperations = new TransitOperationsV2(city);
+            RebuildAgents();
+        }
+
+        private void RebuildAgents()
+        {
+            FleetRevision++;
+            _vehicles?.Dispose();
+            _citizens?.Dispose();
+            _lights?.Dispose();
+            _rail?.Dispose();
+            City.Lanes.Build(City.Roads, City.Terrain);
+            _signals = new TrafficSignalSystemV2(City.Roads, City.Lanes);
+            _fleet = new VehicleSimulationV2(City.Roads, City.Lanes, _signals);
+            _walkers = new CitizenSimulationV2(City.Lanes, _signals);
+            _farm = new FarmLogisticsV2(City.Buildings, City.Lanes, _fleet);
+            _freight = new FreightLogisticsV2(City.Buildings, City.Lanes, _fleet, City.Rails);
+            TransitOperations.BindFleet(_fleet, _freight);
+            _emergency = new EmergencyDispatchV2(City.Buildings, City.Lanes, _fleet);
+            _vehicles = new VehicleRendererV2(_fleet, _root);
+            _citizens = new CitizenRendererV2(_root, _walkers, _surface);
+            _lights = new TrafficLightRendererV2(City.Roads, City.Lanes, _signals, _root);
+            _rail = new RailAndLogisticsRendererV2(_root, City.Rails, _surface, _freight);
+            int cursor = 0;
+            foreach (var edge in City.Lanes.Sidewalks.Edges)
+            {
+                if (edge.IsCrosswalk || edge.IsFillet || edge.Length < 8 || cursor >= 48) continue;
+                _walkers.Spawn(edge.From, edge.To, (byte)(cursor++ % 18));
+            }
+            if (City.Rails.Trains.Count != 0) return;
+            foreach (var edgeId in City.Rails.Edges)
+                if (City.Rails.TryGetEdge(edgeId, out var rail) && rail.Curve.Length > 55)
+                    City.Rails.DispatchTrain(rail.Start, rail.End, 4, 12, true);
+        }
+
+        internal TransitOperationsV2 TransitOperations { get; }
+
+        internal void Step(float dt)
+        {
+            _visualStep = dt;
+            if (!_signals.IsCurrent) RebuildAgents();
+            if (dt <= 0) return;
+            _signals.Step(dt);
+            _walkers.Step(dt);
+            _fleet.Step(dt);
+            City.Rails.StepTrains(dt);
+            _farm.Step();
+            _farmDispatch += dt;
+            if (_farmDispatch >= GameClock.TickSeconds * 4)
+            {
+                _farmDispatch = 0;
+                _farm.DispatchHarvest();
+            }
+            _freight.Step(dt);
+            TransitOperations.Step(dt);
+            _emergency.Step(dt);
+            _emergencyEffects.Update(dt, _emergency);
+            _remainder += dt;
+            while (_remainder >= GameClock.TickSeconds)
+            {
+                _remainder -= GameClock.TickSeconds;
+                City.Economy.Tick();
+            }
+        }
+
+        internal void Draw(Camera camera, Vector3 target, bool zoning)
+        {
+            _info.Draw(Overlay, target);
+            _smoke.Update(_visualStep, target);
+            _helicopters.Update(_visualStep, target);
+            _visualStep = 0;
+            _roads.Refresh(camera, 8);
+            _zones.SetVisible(zoning);
+            if (zoning) _zones.Update(new Bounds2D(target.x - 240, target.z - 240, target.x + 240, target.z + 240));
+            _vehicles.Update();
+            _lights.Update();
+            _citizens.UpdateMesh();
+            _rail.Refresh();
+        }
+
+        internal bool TrySiren(Vector3 listener, Vector3 right, out CitySound sound, out float gain, out float pan)
+        {
+            sound = default;
+            gain = pan = 0;
+            float nearest = 145 * 145;
+            for (int i = 0; i < _fleet.Count; i++)
+            {
+                var vehicle = _fleet.GetVehicle(i);
+                if (!vehicle.Active || vehicle.Role != VehicleRole.Emergency ||
+                    !_fleet.SampleVehiclePose(vehicle.Id, out var position, out _, out _)) continue;
+                var offset = RoadRibbonRenderer.Vector(position) - listener;
+                float distance = offset.sqrMagnitude;
+                if (distance >= nearest) continue;
+                nearest = distance;
+                gain = 1 - Mathf.Sqrt(distance) / 145f;
+                pan = Mathf.Clamp(Vector3.Dot(offset, right) / 55f, -1, 1);
+                sound = (EmergencyServiceV2)vehicle.VisualVariant switch
+                {
+                    EmergencyServiceV2.Fire => CitySound.Fire,
+                    EmergencyServiceV2.Medical => CitySound.Ambulance,
+                    _ => CitySound.Police
+                };
+            }
+            return gain > 0;
+        }
+
+        internal AudioSourcesV2 SampleAudio(Vector3 target)
+        {
+            _audioTimer -= Time.unscaledDeltaTime;
+            if (_audioTimer <= 0) { _audio.SyncVehicles(_fleet); _audioTimer = .25f; }
+            return _audio.Sample(new Vec2(target.x, target.z), 145);
+        }
+
+        internal bool PickGround(Ray ray, out Vec3 hit)
+        {
+            hit = default;
+            var terrain = City.Terrain;
+            float near = 0, far = 4500;
+            if (!Axis(ray.origin.x, ray.direction.x) || !Axis(ray.origin.z, ray.direction.z)) return false;
+            float previous = near;
+            if (Clearance(near) < 0) return false;
+            float step = Mathf.Max(.5f, terrain.VertexSpacing * .45f);
+            for (float distance = Mathf.Min(far, near + step);;)
+            {
+                if (Clearance(distance) <= 0)
+                {
+                    float low = previous, high = distance;
+                    for (int i = 0; i < 14; i++)
+                    {
+                        float midpoint = (low + high) * .5f;
+                        if (Clearance(midpoint) <= 0) high = midpoint;
+                        else low = midpoint;
+                    }
+                    Vector3 point = ray.GetPoint(high);
+                    hit = new Vec3(point.x, terrain.SampleHeight(point.x, point.z), point.z);
+                    return true;
+                }
+                if (distance >= far) return false;
+                previous = distance;
+                distance = Mathf.Min(far, distance + step);
+            }
+
+            float Clearance(float distance)
+            {
+                var p = ray.GetPoint(distance);
+                return p.y - terrain.SampleHeight(p.x, p.z);
+            }
+
+            bool Axis(float origin, float direction)
+            {
+                if (Mathf.Abs(direction) < 1e-6f) return origin >= 0 && origin <= terrain.WorldSize;
+                float a = -origin / direction, b = (terrain.WorldSize - origin) / direction;
+                near = Mathf.Max(near, Mathf.Min(a, b));
+                far = Mathf.Min(far, Mathf.Max(a, b));
+                return near <= far;
+            }
+        }
+
+        internal bool FindBuilding(Vec2 point, out BuildingEntity building)
+        {
+            City.Buildings.QueryBuildings(new Bounds2D(point.X, point.Z, point.X, point.Z), _hits);
+            foreach (var id in _hits)
+                if (City.Buildings.TryGet(id, out building) && (building.CustomPolygon == null ? building.Footprint.ContainsPoint(point) :
+                    Geometry2D.PointInPolygon(point, building.CustomPolygon))) return true;
+            building = default;
+            return false;
+        }
+
+        internal bool FindRoad(Vec2 point, out RoadEdge road)
+        {
+            road = default;
+            float closest = float.PositiveInfinity;
+            City.Roads.QueryEdgesInRadius(point, 10, _hits);
+            foreach (var id in _hits)
+            {
+                if (!City.Roads.TryGetEdge(id, out var edge) || edge.Elevation == RoadElevationMode.Tunnel) continue;
+                edge.Curve.ClosestPoint(point, out _, out float squared);
+                float width = RoadProfile.Get(edge.Kind).HalfWidth;
+                if (squared > width * width || squared >= closest) continue;
+                road = edge;
+                closest = squared;
+            }
+            return road.Id.IsValid;
+        }
+
+        internal bool FindZone(Vec2 point, out ZoneSlot zone)
+        {
+            City.Zones.QuerySlots(new Bounds2D(point.X, point.Z, point.X, point.Z), _hits);
+            foreach (var id in _hits)
+                if (City.Zones.TryGetSlot(id, out zone) && !zone.Blocked && zone.Footprint.ContainsPoint(point)) return true;
+            zone = default;
+            return false;
+        }
+
+        internal void Terraform(Vec2 center, float radius, BuildTool tool, float target) =>
+            Terraform(new[] { center }, radius, tool, target);
+
+        internal void Terraform(IReadOnlyList<Vec2> centers, float radius, BuildTool tool, float target)
+        {
+            var terrain = City.Terrain;
+            var edits = new List<HeightEdit>();
+            float spacing = terrain.VertexSpacing;
+            int max = terrain.VertexResolution - 1;
+            var weights = new Dictionary<int, float>();
+            foreach (var center in centers)
+            {
+                for (int x = Mathf.Max(0, Mathf.CeilToInt((center.X - radius) / spacing)); x <= Mathf.Min(max, (center.X + radius) / spacing); x++)
+                for (int z = Mathf.Max(0, Mathf.CeilToInt((center.Z - radius) / spacing)); z <= Mathf.Min(max, (center.Z + radius) / spacing); z++)
+                {
+                    int index = x * terrain.VertexResolution + z;
+                    float strength = 1 - (new Vec2(x * spacing, z * spacing) - center).Length / radius;
+                    if (strength > 0 && (!weights.TryGetValue(index, out float previous) || strength > previous))
+                        weights[index] = strength;
+                }
+            }
+
+            foreach (var pair in weights)
+            {
+                var p = new Vec2(pair.Key / terrain.VertexResolution * spacing, pair.Key % terrain.VertexResolution * spacing);
+                float strength = pair.Value;
+                float old = terrain.SampleHeight(p.X, p.Z);
+                float height = tool switch
+                {
+                    BuildTool.RaiseTerrain => old + strength,
+                    BuildTool.LowerTerrain => old - strength,
+                    BuildTool.SoftenTerrain => Mathf.Lerp(old, .25f * (terrain.SampleHeight(p.X - spacing, p.Z) +
+                        terrain.SampleHeight(p.X + spacing, p.Z) + terrain.SampleHeight(p.X, p.Z - spacing) +
+                        terrain.SampleHeight(p.X, p.Z + spacing)), strength),
+                    _ => Mathf.Lerp(old, target, strength)
+                };
+                if (height != old) edits.Add(new HeightEdit(pair.Key, old, height));
+            }
+            if (edits.Count == 0) return;
+            var patch = new TerrainPatchDiff(edits);
+            patch.Apply(terrain);
+            RememberChange(() =>
+            {
+                if (!patch.Matches(terrain, true)) return false;
+                patch.Revert(terrain);
+                return true;
+            }, () =>
+            {
+                if (!patch.Matches(terrain, false)) return false;
+                patch.Apply(terrain);
+                return true;
+            });
+            City.Zones.ResolveOverlaps();
+        }
+
+        internal bool RemoveBuilding(EntityId id)
+        {
+            if (!City.Buildings.TryGet(id, out var building)) return false;
+            bool removed = building.Model == BuildingModel.RailStation
+                ? City.RemoveStation(id, out var undo, out var redo)
+                : City.Buildings.TryRemoveBuilding(id, out undo, out redo);
+            if (!removed) return false;
+            var transitUndo = City.Transit.DetachStationRoutes(id);
+            RememberChange(() => undo() && (transitUndo == null || transitUndo()), () =>
+            {
+                if (!redo()) return false;
+                transitUndo = City.Transit.DetachStationRoutes(id);
+                return true;
+            });
+            return true;
+        }
+
+        internal bool RemoveRoad(EntityId id)
+        {
+            var roads = City.Roads;
+            if (!roads.TryGetEdge(id, out _) || RoadBuilderV2.IsMapGateEdge(roads, id)) return false;
+            var paint = City.Zones.CaptureEdgePaint(id);
+            object token = null;
+            roads.Execute(net =>
+            {
+                token = net.ActiveCommand;
+                net.RemoveEdge(id);
+            });
+            var transitUndo = City.Transit.DetachRoadStops(id);
+            City.Zones.SyncWithRoadNetwork();
+            RememberChange(() =>
+            {
+                if (!roads.UndoCommand(token)) return false;
+                City.Zones.SyncWithRoadNetwork();
+                City.Zones.RestoreEdgePaint(paint);
+                return transitUndo == null || transitUndo();
+            }, () =>
+            {
+                if (!roads.RedoCommand(token)) return false;
+                transitUndo = City.Transit.DetachRoadStops(id);
+                City.Zones.SyncWithRoadNetwork();
+                return true;
+            });
+            return true;
+        }
+
+        internal bool RemoveRail(EntityId id)
+        {
+            if (!City.Rails.TryRemoveTrack(id, out var undo, out var redo)) return false;
+            RememberChange(undo, redo);
+            return true;
+        }
+
+        internal bool RemoveBusStop(SavedId id)
+        {
+            if (!City.Transit.TryRemoveStop(id, out var undo, out var redo)) return false;
+            RememberChange(undo, redo);
+            return true;
+        }
+
+        internal bool RemoveRoute(SavedId id)
+        {
+            if (!City.Transit.TryRemoveRoute(id, out var undo, out var redo)) return false;
+            RememberChange(undo, redo);
+            return true;
+        }
+
+        internal bool RemoveDistrict(EntityId id)
+        {
+            if (!City.Districts.TryRemoveDistrict(id, out var undo, out var redo)) return false;
+            RememberChange(undo, redo);
+            return true;
+        }
+
+        private float TrackLength(ref Vec3 a, ref Vec3 b, out EntityId start, out EntityId end)
+        {
+            City.Rails.CopyNodeIds(_hits);
+            start = SnapTrackEndpoint(ref a);
+            end = SnapTrackEndpoint(ref b);
+            return (b - a).Length;
+        }
+
+        internal Vec3 SnapTrackStart(Vec3 point)
+        {
+            City.Rails.CopyNodeIds(_hits);
+            SnapTrackEndpoint(ref point);
+            return point;
+        }
+
+        private EntityId SnapTrackEndpoint(ref Vec3 point)
+        {
+            EntityId nearest = default;
+            float distance = 4;
+            foreach (var id in _hits)
+            {
+                if (!City.Rails.TryGetNode(id, out var node)) continue;
+                float candidate = Vec3.DistanceSq(node.Position, point);
+                if (candidate >= distance) continue;
+                distance = candidate;
+                nearest = id;
+            }
+            if (City.Rails.TryGetNode(nearest, out var result)) point = result.Position;
+            return nearest;
+        }
+
+        internal int QuoteTrack(Vec3 a, Vec3 b, bool doubleTrack, out CubicBezier3D first, out CubicBezier3D second)
+        {
+            return QuoteTrack(a, b, doubleTrack, out first, out second, out _, out _, out _, out _);
+        }
+
+        private int QuoteTrack(Vec3 a, Vec3 b, bool doubleTrack, out CubicBezier3D first, out CubicBezier3D second,
+            out EntityId start, out EntityId end, out EntityId otherStart, out EntityId otherEnd)
+        {
+            float length = TrackLength(ref a, ref b, out start, out end);
+            first = CubicBezier3D.Line(a, b);
+            second = default;
+            otherStart = otherEnd = default;
+            if (length < 2) return -1;
+            int price = RailNetworkV2.TrackCost(length);
+            if (!doubleTrack) return price;
+            var axis = Flat(b - a).Normalized.PerpRight * TransportRules.ParallelRailSpacing;
+            if (axis.LengthSq == 0) return -1;
+            a += new Vec3(axis.X, 0, axis.Z);
+            b += new Vec3(axis.X, 0, axis.Z);
+            length = TrackLength(ref a, ref b, out otherStart, out otherEnd);
+            if (length < 2 || (otherStart.IsValid && (otherStart == start || otherStart == end)) ||
+                (otherEnd.IsValid && (otherEnd == end || otherEnd == start))) return -1;
+            second = CubicBezier3D.Line(a, b);
+            return price + RailNetworkV2.TrackCost(length);
+        }
+
+        internal bool TryBuildTrack(Vec3 a, Vec3 b, bool doubleTrack = false)
+        {
+            int price = QuoteTrack(a, b, doubleTrack, out var first, out var second,
+                out var start, out var end, out var otherStart, out var otherEnd);
+            if (price < 0 || price > City.Economy.AvailableFunds) return false;
+            var primary = TrackCommand(first, start, end);
+            if (!primary.Redo()) return false;
+            if (!doubleTrack)
+            {
+                var command = City.Economy.Charge(price, primary.Undo, primary.Redo);
+                RememberChange(command.Undo, command.Redo);
+                return true;
+            }
+            var parallel = TrackCommand(second, otherStart, otherEnd);
+            if (!parallel.Redo()) { primary.Undo(); return false; }
+            var paired = City.Economy.Charge(price, () =>
+            {
+                if (!parallel.Undo()) return false;
+                if (primary.Undo()) return true;
+                parallel.Redo();
+                return false;
+            }, () =>
+            {
+                if (!primary.Redo()) return false;
+                if (parallel.Redo()) return true;
+                primary.Undo();
+                return false;
+            });
+            RememberChange(paired.Undo, paired.Redo);
+            return true;
+        }
+
+        private (System.Func<bool> Undo, System.Func<bool> Redo) TrackCommand(CubicBezier3D curve, EntityId start, EntityId end)
+        {
+            var rails = City.Rails;
+            var a = curve.P0;
+            var b = curve.P3;
+            bool createStart = !start.IsValid;
+            bool createEnd = !end.IsValid;
+            EntityId edge = default;
+            var splits = new List<EntityId>();
+            var nodes = new List<EntityId>();
+            bool Apply()
+            {
+                if (createStart == rails.TryGetNode(start, out _) || createEnd == rails.TryGetNode(end, out _))
+                    return false;
+                if (createStart)
+                {
+                    if (start.IsValid) rails.RestoreNode(start, a);
+                    else start = rails.AddNode(a);
+                }
+                if (createEnd)
+                {
+                    if (end.IsValid) rails.RestoreNode(end, b);
+                    else end = rails.AddNode(b);
+                }
+                rails.CopyNodeIds(nodes);
+                var before = new HashSet<EntityId>(nodes);
+                edge = rails.AddTrackedEdge(edge, start, end, curve);
+                rails.CopyNodeIds(nodes);
+                splits.Clear();
+                foreach (var id in nodes)
+                    if (!before.Contains(id) && rails.IsPlatformSplit(id)) splits.Add(id);
+                return true;
+            }
+
+            return (() =>
+            {
+                if (!rails.TryGetEdge(edge, out _)) return false;
+                for (int i = splits.Count - 1; i >= 0; i--) rails.UndoPlatformSplit(splits[i]);
+                if (!rails.RemoveEdge(edge)) return false;
+                if (createStart) rails.RemoveNode(start);
+                if (createEnd) rails.RemoveNode(end);
+                return true;
+            }, Apply);
+        }
+
+        internal bool PlaceBuilding(BuildingModel model, Vec2 point)
+        {
+            if (!City.Buildings.TryPlaceManual(model, point, 0, 1, out var command)) return false;
+            RememberChange(command.Undo, command.Redo);
+            return true;
+        }
+
+        internal void RememberChange(System.Func<bool> undo, System.Func<bool> redo = null)
+        {
+            if (undo == null) return;
+            if (_undo.Count == 32) _undo.RemoveAt(0);
+            _undo.Add((undo, redo));
+            _redo.Clear();
+        }
+
+        internal bool UndoTerrain()
+        {
+            if (_undo.Count == 0) return false;
+            int last = _undo.Count - 1;
+            var command = _undo[last];
+            if (!command.Undo()) return false;
+            _undo.RemoveAt(last);
+            if (command.Redo != null) _redo.Push(command);
+            else _redo.Clear();
+            RefreshBuildState();
+            return true;
+        }
+
+        internal bool RedoBuild()
+        {
+            if (_redo.Count == 0 || !_redo.Peek().Redo()) return false;
+            _undo.Add(_redo.Pop());
+            RefreshBuildState();
+            return true;
+        }
+
+        private void RefreshBuildState()
+        {
+            City.Zones.SyncWithRoadNetwork();
+            City.Zones.ResolveOverlaps();
+        }
+
+        internal static Vec2 Flat(Vec3 p) => new Vec2(p.X, p.Z);
+
+        public void Dispose()
+        {
+            UnityEngine.Object.Destroy(_outerSea);
+            _vehicles?.Dispose(); _citizens?.Dispose(); _lights?.Dispose(); _rail?.Dispose();
+            _info.Dispose();
+            _zones.Dispose();
+            _smoke.Dispose();
+            _helicopters.Dispose();
+            _emergencyEffects.Dispose();
+            _roads.Dispose();
+            _audio.Dispose();
+            UnityEngine.Object.Destroy(_root.gameObject);
+            UnityEngine.Object.Destroy(_glow);
+            UnityEngine.Object.Destroy(_fresh);
+        }
+    }
+}

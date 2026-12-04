@@ -90,7 +90,7 @@ namespace XCity
             float[] height = MapGenerator.Generate(map, out var start, out var water, out _, out byte[] tiers, out byte[] coverage);
             if (_mapPreviewTexture == null)
                 _mapPreviewTexture = new Texture2D(PreviewSize, PreviewSize, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear };
-            int scale = CitySimulation.GridSize / PreviewSize;
+            int scale = CityBuildRules.GridSize / PreviewSize;
             var pixels = new Color32[PreviewSize * PreviewSize];
             var seaDeep = new Color32(20, 56, 82, 255);
             var seaShallow = new Color32(36, 94, 122, 255);
@@ -108,14 +108,14 @@ namespace XCity
             for (int pz = 0; pz < PreviewSize; pz++)
             {
                 int x = px * scale, z = pz * scale;
-                int index = x * CitySimulation.GridSize + z;
+                int index = x * CityBuildRules.GridSize + z;
                 float h = height[index];
                 bool startEdge = (Mathf.Abs(x - start.X) == half || Mathf.Abs(z - start.Z) == half) &&
                     Mathf.Abs(x - start.X) <= half && Mathf.Abs(z - start.Z) <= half;
                 bool hasFreshWater = false;
                 for (int dx = 0; dx < scale && !hasFreshWater; dx++)
                 for (int dz = 0; dz < scale && !hasFreshWater; dz++)
-                    hasFreshWater = water[index + dx * CitySimulation.GridSize + dz] is WaterKind.River or WaterKind.Lake;
+                    hasFreshWater = water[index + dx * CityBuildRules.GridSize + dz] is WaterKind.River or WaterKind.Lake;
                 if (hasFreshWater) anyFresh = true;
 
                 if (startEdge)
@@ -142,8 +142,8 @@ namespace XCity
                 // Subtle hillshade from NW sunlight using neighboring elevation samples.
                 int xPrev = Mathf.Max(0, x - scale);
                 int zPrev = Mathf.Max(0, z - scale);
-                float slope = (h - height[xPrev * CitySimulation.GridSize + z]) +
-                    (h - height[x * CitySimulation.GridSize + zPrev]);
+                float slope = (h - height[xPrev * CityBuildRules.GridSize + z]) +
+                    (h - height[x * CityBuildRules.GridSize + zPrev]);
                 float shade = Mathf.Clamp(1f + slope * 1.8f, 0.78f, 1.20f);
 
                 Color32 baseCol = tier >= 2 ? Color32.Lerp(mid, high, (tier - 1) * 0.5f)

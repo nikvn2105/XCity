@@ -70,7 +70,7 @@ namespace XCity
 
         private static Color32 Color(uint rgb) => new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
 
-        internal static void Build(MeshBuilder mesh, CityCell cell, Density density, int style, bool detailed)
+        internal static void Build(MeshBuilder mesh, BuildingVisual cell, Density density, int style, bool detailed)
         {
             int tier = (int)density;
             float height = Mathf.Max(1.5f, cell.Height);

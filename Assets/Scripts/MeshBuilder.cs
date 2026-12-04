@@ -447,14 +447,27 @@ namespace XCity
             foreach (int triangle in template.Triangles) _triangles.Add(start + triangle);
         }
 
-        internal void StretchHorizontal(int start, Vector3 center, float width, float depth)
+        // Both builders carry building surface data. Rotate the source around its local origin first.
+        internal void AppendTranslated(MeshBuilder source, Vector3 translation)
         {
-            for (int i = start; i < _vertices.Count; i++)
+            int offset = _vertices.Count;
+            foreach (var vertex in source._vertices) _vertices.Add(vertex + translation);
+            _normals.AddRange(source._normals);
+            _colors.AddRange(source._colors);
+            _surfaceTypes.AddRange(source._surfaceTypes);
+            foreach (int index in source._triangles) _triangles.Add(offset + index);
+        }
+
+        internal void AppendTriangleTranslated(MeshBuilder source, int triangle, Vector3 translation)
+        {
+            for (int corner = 0; corner < 3; corner++)
             {
-                Vector3 local = _vertices[i] - center;
-                _vertices[i] = center + new Vector3(local.x * width, local.y, local.z * depth);
-                Vector3 normal = _normals[i];
-                _normals[i] = new Vector3(normal.x / width, normal.y, normal.z / depth).normalized;
+                int index = source._triangles[triangle * 3 + corner];
+                _triangles.Add(_vertices.Count);
+                _vertices.Add(source._vertices[index] + translation);
+                _normals.Add(source._normals[index]);
+                _colors.Add(source._colors[index]);
+                _surfaceTypes.Add(source._surfaceTypes[index]);
             }
         }
 
@@ -468,34 +481,6 @@ namespace XCity
 
             Vector3 Rotate(Vector3 v) => new Vector3(forward.Z * v.x + forward.X * v.z,
                 v.y, forward.Z * v.z - forward.X * v.x);
-        }
-
-        internal void FitRoadFacing(int start, Vector3 center, int quarterTurns, RoadPoint facing, float lotHalf)
-        {
-            Vector3 original = quarterTurns switch
-            {
-                1 => Vector3.right, 2 => Vector3.back, 3 => Vector3.left, _ => Vector3.forward
-            };
-            float cosine = original.x * facing.X + original.z * facing.Z;
-            float sine = original.z * facing.X - original.x * facing.Z;
-            float extent = lotHalf;
-            for (int i = start; i < _vertices.Count; i++)
-            {
-                Vector3 local = RotateFacing(_vertices[i] - center);
-                extent = Mathf.Max(extent, Mathf.Max(Mathf.Abs(local.x), Mathf.Abs(local.z)));
-                _vertices[i] = local + center;
-            }
-            float scale = lotHalf / extent;
-            for (int i = start; i < _vertices.Count; i++)
-            {
-                Vector3 local = _vertices[i] - center;
-                _vertices[i] = center + new Vector3(local.x * scale, local.y, local.z * scale);
-                Vector3 normal = RotateFacing(_normals[i]);
-                _normals[i] = new Vector3(normal.x, normal.y * scale, normal.z).normalized;
-            }
-
-            Vector3 RotateFacing(Vector3 v) =>
-                new Vector3(cosine * v.x + sine * v.z, v.y, cosine * v.z - sine * v.x);
         }
 
         internal bool TryComputeLocalBounds(int startVertex, Vector3 origin, int quarterTurns, float minBodyY,

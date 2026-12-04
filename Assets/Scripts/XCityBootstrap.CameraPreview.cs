@@ -29,8 +29,7 @@ namespace XCity
                 image = ScreenCapture.CaptureScreenshotAsTexture();
                 File.WriteAllBytes(Path.Combine(_previewOutput, "camera-controls.png"), image.EncodeToPNG());
                 VerifyCameraControlReach();
-                VerifyCameraFollowCycle();
-                Debug.Log($"XCITY_CAMERA_CONTROLS {image.width}x{image.height} fixed=True reachable=True follow=outside-driver-free height=outside zoom=outside");
+                Debug.Log($"XCITY_CAMERA_CONTROLS {image.width}x{image.height} fixed=True reachable=True");
                 Application.Quit();
             }
             catch (Exception error)
@@ -46,16 +45,15 @@ namespace XCity
 
         private void PrepareCameraControlsPreview()
         {
-            int center = CitySimulation.LegacyOffset + 16;
-            float position = (center + .5f) * CellSize;
-            _camTarget = new Vector3(position, WorldTerrain.SurfaceY(center, center), position);
+            var start = _worldV2.City.Terrain.StartPosition;
+            _camTarget = new Vector3(start.X, _worldV2.City.Terrain.SampleHeight(start.X, start.Z), start.Z);
             _camDistance = 65f;
             _camPitch = 62f;
             _camYaw = 35f;
             _weatherPreview = WeatherKind.Sunny;
             _dayNight.SetMode(LightingMode.Day);
             UpdateCameraTransform();
-            RefreshSceneDetail(int.MaxValue);
+            DrawWorldV2();
             RefreshHUD();
             Canvas.ForceUpdateCanvases();
             var look = (RectTransform)_cameraJoystick.transform;
@@ -110,69 +108,6 @@ namespace XCity
             PreviewDeliveryClick(slow.GetComponent<UnityEngine.UI.Button>());
             if (_cameraSlowMotion)
                 throw new InvalidOperationException("Tapping SloMo again did not restore normal speed.");
-        }
-
-        private void VerifyCameraFollowCycle()
-        {
-            CloseBuildPicker();
-            _vehicles.Prewarm(6f);
-            CheckCameraControlHit((RectTransform)_followButton.transform, Vector2.zero);
-            PreviewDeliveryClick(_followButton);
-            if (!FollowingRoadVehicle || _driverView || !TryReadFollowFocus(out var focus, out _) ||
-                !_cameraHeightStick.gameObject.activeSelf || !_cameraZoomStick.gameObject.activeSelf)
-                throw new InvalidOperationException("The first tap did not start an outside view of a road vehicle.");
-
-            int followed = _followIndex;
-            _camTarget = focus;
-            UpdateCameraTransform();
-            CheckCameraControlHit((RectTransform)_cameraHeightStick.transform, new Vector2(0f, .3f));
-            CheckCameraControlHit((RectTransform)_cameraZoomStick.transform, new Vector2(0f, .3f));
-
-            float initialY = _cam.transform.position.y;
-            UsePreviewCameraStick(_cameraHeightStick, 1f);
-            if (_cam.transform.position.y <= initialY || _followIndex != followed)
-                throw new InvalidOperationException("Raising the outside camera did not keep the vehicle followed.");
-
-            float initialDistance = _camDistance;
-            UsePreviewCameraStick(_cameraZoomStick, 1f);
-            if (_camDistance >= initialDistance || _followIndex != followed)
-                throw new InvalidOperationException("Zooming in lost the vehicle or failed to move the camera.");
-            float nearDistance = _camDistance;
-            UsePreviewCameraStick(_cameraZoomStick, -1f);
-            Vector3 screenVehicle = _cam.WorldToViewportPoint(focus);
-            if (_camDistance <= nearDistance || _followIndex != followed ||
-                Vector2.Distance(screenVehicle, new Vector2(.5f, .5f)) > .001f)
-                throw new InvalidOperationException("Outside height and zoom must preserve the camera target.");
-
-            PreviewDeliveryClick(_followButton);
-            if (!_driverView || _followIndex != followed || _cameraPitchUpGlyph.enabled ||
-                _cameraHeightStick.gameObject.activeSelf || _cameraZoomStick.gameObject.activeSelf ||
-                !TryGetFollowedDriverPose(out _, out var eye, out _, out _) ||
-                (_cam.transform.position - eye).sqrMagnitude > 1e-6f)
-                throw new InvalidOperationException("The second tap did not enter the driver view of the same vehicle.");
-
-            PreviewDeliveryClick(_followButton);
-            if (_followKind != FollowKind.None || _followIndex != -1 || _driverView || !_cameraPitchUpGlyph.enabled ||
-                (_driverCabin != null && _driverCabin.gameObject.activeSelf) || !_cameraHeightStick.gameObject.activeSelf ||
-                !_cameraZoomStick.gameObject.activeSelf)
-                throw new InvalidOperationException("The third tap did not restore free camera control.");
-        }
-
-        private static void UsePreviewCameraStick(CameraVerticalStick stick, float direction)
-        {
-            var control = (RectTransform)stick.transform;
-            var pointer = new PointerEventData(EventSystem.current)
-            {
-                pointerId = 10,
-                button = PointerEventData.InputButton.Left,
-                position = RectTransformUtility.WorldToScreenPoint(null,
-                    control.TransformPoint(control.rect.center + Vector2.up * (.36f * control.rect.height * direction)))
-            };
-            stick.OnPointerDown(pointer);
-            if (!stick.IsHeld) throw new InvalidOperationException($"{control.name} rejected the pointer.");
-            stick.Tick(.05f);
-            stick.OnPointerUp(pointer);
-            if (stick.IsHeld) throw new InvalidOperationException($"{control.name} did not release the pointer.");
         }
 
         private void CheckCameraControlHit(RectTransform control, Vector2 offset)

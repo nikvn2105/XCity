@@ -12,6 +12,9 @@ namespace XCity
         private static readonly string[] SettingsTabs =
             { UiText.SettingsControls, UiText.SettingsGraphics, UiText.SettingsAudio, UiText.SettingsGameplay };
         private static readonly int[] FrameRates = { 30, 60, 120 };
+        private const string QuickBuildKey = "xcity.quickBuild";
+        private bool _quickBuildV2;
+
         private const string GraphicsKey = "xcity.graphics";
         private const string FrameRateKey = "xcity.fps";
         private const string NightParkingKey = "xcity.nightparking";
@@ -72,6 +75,7 @@ namespace XCity
                 _cameraHeightSensitivity = Mathf.Clamp(PlayerPrefs.GetInt(CameraHeightKey, DefaultCameraHeight),
                     MinCameraHeight, MaxCameraHeight);
             }
+            _quickBuildV2 = _previewOutput == null && PlayerPrefs.GetInt(QuickBuildKey, 0) == 1;
             _weatherAutomatic = _previewOutput != null || PlayerPrefs.GetInt(WeatherSettingKey, 1) != 0;
             ApplyDisplaySettings();
         }
@@ -91,7 +95,6 @@ namespace XCity
                 2 => (LightShadows.Soft, ShadowResolution.High, 220f, 2, 4, 1f, 1.25f),
                 _ => (LightShadows.Soft, ShadowResolution.VeryHigh, 400f, 4, 4, 1f, 1.6f)
             };
-            if (_chunkScheduler != null) _chunkScheduler.DetailScale = detail;
             if (_sunLight != null) _sunLight.shadows = shadows;
             QualitySettings.shadows = shadows == LightShadows.None ? ShadowQuality.Disable : ShadowQuality.All;
             QualitySettings.shadowResolution = resolution;
@@ -100,9 +103,6 @@ namespace XCity
             QualitySettings.antiAliasing = msaa;
             Shader.SetGlobalFloat("_XCityQuality", _graphicsLevel);
             ApplyPostProcessing(_graphicsLevel);
-            _vehicles?.SetNightParking(NightParkingEnabled);
-            _vehicles?.SetFarmTruckQuality(_graphicsLevel);
-            _citizens?.SetParkVisitorQuality(_graphicsLevel);
             UpdateAtmosphereRanges();
 
             // Rendering fewer pixels is the biggest GPU saving on a 2796x1290 panel. Preview captures keep their size.
@@ -216,6 +216,15 @@ namespace XCity
             BuildAudioSettings(_settingsPages[2]);
 
             var gameplay = _settingsPages[3];
+            var quickRow = AddSettingsRow(gameplay, "QuickBuild");
+            Button quick = null;
+            quick = CreateUiSecondaryButton(quickRow, UiText.QuickBuild(_quickBuildV2), () =>
+            {
+                _quickBuildV2 = !_quickBuildV2;
+                UiButtonCaption(quick).text = UiText.QuickBuild(_quickBuildV2);
+                PlayerPrefs.SetInt(QuickBuildKey, _quickBuildV2 ? 1 : 0);
+                PlayerPrefs.Save();
+            });
             BuildCrashLogRow(AddSettingsRow(gameplay, "CrashLogActions"));
 
             var actions = AddSettingsRow(_settingsPanel.transform, "Actions");
@@ -373,7 +382,6 @@ namespace XCity
             _nightParkingSetting = !_nightParkingSetting;
             PlayerPrefs.SetInt(NightParkingKey, _nightParkingSetting ? 1 : 0);
             PlayerPrefs.Save();
-            _vehicles?.SetNightParking(NightParkingEnabled);
             RefreshSettingsButtons();
         }
 

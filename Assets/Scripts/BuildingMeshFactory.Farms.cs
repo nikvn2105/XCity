@@ -20,8 +20,8 @@ namespace XCity
         internal static void BuildFarmBuilding(MeshBuilder mesh, BuildingModel model, Vector3 center,
             int facing, bool detail)
         {
-            mesh.SetFrame(center + Vector3.up * CityChunkRenderer.BuildingBase, facing);
-            if (CitySimulation.IsFarmFreightBuilding(model))
+            mesh.SetFrame(center + Vector3.up * BuildingVisual.BaseHeight, facing);
+            if (BuildingRules.IsFarmFreightBuilding(model))
             {
                 BuildFarmWarehouse(mesh, detail);
                 if (model == BuildingModel.RiceMill)

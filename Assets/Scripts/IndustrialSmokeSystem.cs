@@ -2,13 +2,13 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
+using XCity.V2;
 
 namespace XCity
 {
     internal sealed class IndustrialSmokeSystem : IDisposable
     {
         private const int PuffsPerEmitter = 7;
-        private const float RotorDegreesPerSecond = 72f; // 12 rpm at normal game speed.
         private static readonly Vector2[] Corners =
         {
             new Vector2(-1f, -1f), new Vector2(1f, -1f), new Vector2(1f, 1f), new Vector2(-1f, 1f)
@@ -34,18 +34,12 @@ namespace XCity
         private static readonly Plume Steam = new Plume(new Color32(221, 229, 233, 104), 0.35f, 2.18f, 1.35f, 0.92f);
         private static readonly Plume Exhaust = new Plume(new Color32(110, 114, 117, 140), 0.36f, 1.95f, 1.34f, 0.62f);
 
-        private readonly CitySimulation _city;
-        private readonly ConstructionSystem _construction;
-        private readonly BuildingChunkRenderer _buildings;
-        private readonly float _cellSize;
+        private readonly BuildingManagerV2 _buildings;
+        private readonly List<EntityId> _nearby = new List<EntityId>();
         private readonly List<(Vector3 Origin, float Phase, Plume Profile)> _emitters = new List<(Vector3, float, Plume)>(32);
-        private readonly List<(int X, int Z, Vector3 Hub, Quaternion Facing, float Phase)> _rotors =
-            new List<(int, int, Vector3, Quaternion, float)>(16);
         private readonly GameObject _go;
         private readonly Mesh _mesh;
-        private readonly Mesh _rotorMesh;
         private readonly Material _smokeMaterial;
-        private readonly Material _rotorMaterial;
         private readonly Bounds _mapBounds;
 
         private Vector3[] _centers = Array.Empty<Vector3>();
@@ -54,24 +48,15 @@ namespace XCity
         private Color32[] _colors = Array.Empty<Color32>();
         private int[] _triangles = Array.Empty<int>();
 
-        private bool _dirty = true;
-        private int _lastConstructionCount = -1;
-        private int _lastRoadVersion = -1;
-        private float _time;
-        private WorldView _view;
+        private float _time, _refresh;
+        private int _buildingVersion = -1;
+        private Vector2Int _view = new Vector2Int(int.MinValue, int.MinValue);
 
-        public IndustrialSmokeSystem(CitySimulation city, ConstructionSystem construction, BuildingChunkRenderer buildings,
-            float cellSize, Material material, Transform parent)
+        internal IndustrialSmokeSystem(BuildingManagerV2 buildings, Transform parent)
         {
-            _city = city;
-            _construction = construction;
             _buildings = buildings;
-            _cellSize = cellSize;
-            _rotorMaterial = material;
-
-            float span = CitySimulation.GridSize * cellSize;
-            _mapBounds = new Bounds(new Vector3(span * 0.5f, 4f, span * 0.5f),
-                new Vector3(span + 8f, 20f + 2f * WorldTerrain.MaxSurfaceY, span + 8f));
+            float span = buildings.Terrain.WorldSize;
+            _mapBounds = new Bounds(new Vector3(span * .5f, 10, span * .5f), new Vector3(span + 16, 250, span + 16));
             _mesh = new Mesh { name = "IndustrialPlumes" };
             _mesh.MarkDynamic();
 
@@ -93,59 +78,23 @@ namespace XCity
             renderer.shadowCastingMode = ShadowCastingMode.Off;
             renderer.receiveShadows = false;
 
-            _rotorMesh = new Mesh { name = "WindTurbineRotor" };
-            var rotor = new MeshBuilder();
-            rotor.SetFrame(Vector3.zero, 0);
-            IndustrialMeshFactory.BuildWindRotor(rotor, Vector3.zero);
-            rotor.ApplyTo(_rotorMesh);
-
-            _city.CellChanged += OnCellChanged;
-            _city.TerrainChanged += OnCellChanged;
         }
 
-        private void OnCellChanged(int x, int z) => _dirty = true;
-
-        public void Prewarm(float seconds) => Update(seconds);
-
-        public void SetView(WorldView view)
-        {
-            if (_view.SameAnchor(view)) return;
-            _view = view;
-            _dirty = true;
-        }
-
-        public void SetVisible(bool visible)
-        {
-            if (_go.activeSelf != visible) _go.SetActive(visible);
-        }
-
-        public void DrawWindRotors()
-        {
-            if (!_go.activeSelf) return;
-            Matrix4x4 world = _go.transform.localToWorldMatrix;
-            foreach (var rotor in _rotors)
-            {
-                if (!_buildings.HasAnimatedWindAt(rotor.X, rotor.Z)) continue;
-                Quaternion spin = Quaternion.AngleAxis(-(_time * RotorDegreesPerSecond + rotor.Phase), Vector3.forward);
-                Matrix4x4 model = Matrix4x4.TRS(rotor.Hub, rotor.Facing * spin, Vector3.one);
-                Graphics.DrawMesh(_rotorMesh, world * model, _rotorMaterial, _go.layer, null, 0, null, ShadowCastingMode.On, true);
-            }
-        }
-
-        public void Update(float dt)
+        internal void Update(float dt, Vector3 focus)
         {
             if (dt > 0f) _time += dt;
-            int activeSites = _construction.ActiveSiteCount;
-            int roadVersion = _city.Roads.Version;
-            bool changed = _dirty || activeSites != _lastConstructionCount || roadVersion != _lastRoadVersion;
-            if (changed)
+            _refresh -= Time.unscaledDeltaTime;
+            var view = new Vector2Int(Mathf.FloorToInt(focus.x / 24f), Mathf.FloorToInt(focus.z / 24f));
+            bool changed = view != _view || _buildings.Version != _buildingVersion;
+            if (changed && _refresh <= 0f)
             {
-                RebuildSources();
-                _lastConstructionCount = activeSites;
-                _lastRoadVersion = roadVersion;
-                _dirty = false;
+                _view = view;
+                _buildingVersion = _buildings.Version;
+                _refresh = .2f;
+                RebuildSources(focus);
                 ResizePlumeMesh();
             }
+            else changed = false;
 
             if (_emitters.Count == 0 || (!changed && dt <= 0f)) return;
             int vertex = 0;
@@ -207,53 +156,33 @@ namespace XCity
             }
         }
 
-        private void RebuildSources()
+        private void RebuildSources(Vector3 focus)
         {
             _emitters.Clear();
-            _rotors.Clear();
-            for (int x = _view.MinX; x <= _view.MaxX; x++)
-            for (int z = _view.MinZ; z <= _view.MaxZ; z++)
+            const float radius = 124f;
+            _buildings.QueryBuildings(new Bounds2D(focus.x - radius, focus.z - radius, focus.x + radius, focus.z + radius), _nearby);
+            foreach (var id in _nearby)
             {
-                if (_construction.IsSiteActive(x, z)) continue;
-                CityCell cell = _city.GetCell(x, z);
-                if (cell.Level <= 0 || (cell.Model == BuildingModel.Incinerator &&
-                    _city.GetZoneStatus(x, z) != ZoneStatus.Developed)) continue;
-
-                BuildingLot? lot = cell.HasBuildingLot ? _city.GetBuildingLot(x, z) : (BuildingLot?)null;
-                int turns = BuildingChunkRenderer.PickQuarterTurns(_city, x, z);
-                float phase = (BuildingMeshFactory.Hash(x, z, 881) & 255u) / 255f;
-                if (cell.Model == BuildingModel.WindPlant)
-                {
-                    Quaternion facing = Quaternion.AngleAxis(turns * 90f, Vector3.up);
-                    var ground = new Vector3((x + 0.5f) * _cellSize, CityChunkRenderer.LotTopY(x, z), (z + 0.5f) * _cellSize);
-                    if (lot is BuildingLot windLot)
-                        ground = new Vector3((windLot.MinX + windLot.Width * 0.5f) * _cellSize,
-                            windLot.SurfaceTop() + CityChunkRenderer.BuildingBase, (windLot.MinZ + windLot.Depth * 0.5f) * _cellSize);
-                    _rotors.Add((x, z, ground + facing * IndustrialMeshFactory.WindHub, facing, phase * 360f));
-                    continue;
-                }
-
-                int style = cell.Type == CellType.Industrial ? BuildingChunkRenderer.PickZonedStyle(_city, x, z, cell) : -1;
-                if (IndustrialMeshFactory.TryGetPlumeEmitter(x, z, cell, turns, _cellSize, style,
-                    out Vector3 position, out bool steam, lot))
-                {
-                    Plume profile = steam ? Steam : cell.Model == BuildingModel.CoalPlant ? Coal :
-                        cell.Model is BuildingModel.DieselPlant or BuildingModel.GasPlant ? Diesel : Exhaust;
-                    _emitters.Add((position, phase, profile));
-                    if ((cell.Model == BuildingModel.DieselPlant || BuildingStyleCatalog.IndustrialLotModelIndex(cell, cell.Style) >= 0) &&
-                        IndustrialMeshFactory.TryGetPlumeEmitter(x, z, cell, turns,
-                        _cellSize, style, out Vector3 second, out _, lot, secondary: true))
-                        _emitters.Add((second, phase + 0.41f, profile));
-                }
+                ref var building = ref _buildings.GetSimulationRef(id);
+                if (building.Level <= 0) continue;
+                var visual = BuildingRendererV2.VisualOf(building);
+                int style = BuildingStyleCatalog.Applies(visual) ? building.Style : -1;
+                if (!IndustrialMeshFactory.TryGetPlumeOffset(visual, 4, style, out var offset, out bool steam)) continue;
+                var origin = RoadRibbonRenderer.Vector(building.Position);
+                var facing = Quaternion.Euler(0, building.YawRadians * Mathf.Rad2Deg, 0);
+                var profile = steam ? Steam : building.Model == BuildingModel.CoalPlant ? Coal :
+                    building.Model is BuildingModel.DieselPlant or BuildingModel.GasPlant ? Diesel : Exhaust;
+                float phase = (id.Index * .618034f) % 1;
+                _emitters.Add((origin + facing * offset, phase, profile));
+                if ((building.Model == BuildingModel.DieselPlant || BuildingStyleCatalog.IndustrialLotModelIndex(visual, visual.Style) >= 0) &&
+                    IndustrialMeshFactory.TryGetPlumeOffset(visual, 4, style, out var secondary, out _, true))
+                    _emitters.Add((origin + facing * secondary, phase + .41f, profile));
             }
         }
 
         public void Dispose()
         {
-            _city.CellChanged -= OnCellChanged;
-            _city.TerrainChanged -= OnCellChanged;
             UnityEngine.Object.Destroy(_mesh);
-            UnityEngine.Object.Destroy(_rotorMesh);
             UnityEngine.Object.Destroy(_smokeMaterial);
             UnityEngine.Object.Destroy(_go);
         }

@@ -1,0 +1,155 @@
+using System;
+using System.Collections.Generic;
+
+namespace XCity
+{
+    internal static class BuildingCatalog
+    {
+        public static BuildingFootprint Footprint(BuildingModel model) => model switch
+        {
+            BuildingModel.BusDepot or BuildingModel.ParkingLot or BuildingModel.PrimarySchool or BuildingModel.FarmWarehouse or BuildingModel.RiceMill or
+                BuildingModel.PoliceStation or BuildingModel.Hospital or BuildingModel.FireStation or
+                BuildingModel.CoalPlant or BuildingModel.LargeWaterPump or BuildingModel.WastewaterWorks => new BuildingFootprint(2, 2),
+            BuildingModel.HighSchool or BuildingModel.FusionPlant or BuildingModel.ProvincialPolice or
+                BuildingModel.ProvincialHospital or BuildingModel.ProvincialFireStation => new BuildingFootprint(3, 2),
+            BuildingModel.University or BuildingModel.CargoPort => new BuildingFootprint(4, 3),
+            BuildingModel.FerryTerminal => new BuildingFootprint(3, 2),
+            BuildingModel.Marina => new BuildingFootprint(2, 2),
+            _ => new BuildingFootprint(1, 1)
+        };
+
+        // Homes and shops only: industry lowers land value itself, so gating it would block every factory row.
+        public static Density DensityOf(BuildingModel model) => model switch
+        {
+            BuildingModel.RowHouse or BuildingModel.HighStreet => Density.Medium,
+            BuildingModel.Apartment or BuildingModel.Office or BuildingModel.OfficeTower or
+                BuildingModel.ShoppingMall => Density.High,
+            _ => Density.Low
+        };
+
+        public static int MinLandValue(Density density) => density switch
+        {
+            Density.High => 60,
+            Density.Medium => 30,
+            _ => 0
+        };
+
+        public static (CellType Type, string Name, int Cost, float Height, int Seats) Get(BuildingModel model) =>
+            model switch
+            {
+                BuildingModel.RowHouse => (CellType.Residential, "Nhà phố", 50, 2.7f, 0),
+                BuildingModel.Villa => (CellType.Residential, "Biệt thự", 100, 2.5f, 0),
+                BuildingModel.Apartment => (CellType.Residential, "Chung cư", 130, 4.6f, 0),
+                BuildingModel.Preschool => (CellType.School, "Mầm non", 350, 2.2f, 60),
+                BuildingModel.PrimarySchool => (CellType.School, "Tiểu học", 700, 3.0f, 180),
+                BuildingModel.HighSchool => (CellType.School, "Trung học", 1200, 4.0f, 360),
+                BuildingModel.University => (CellType.School, "Đại học", 2200, 5.0f, 700),
+                BuildingModel.Workshop => (CellType.Industrial, "Xưởng sản xuất", 60, 2.4f, 0),
+                BuildingModel.Warehouse => (CellType.Industrial, "Kho vận", 100, 2.8f, 0),
+                BuildingModel.Factory => (CellType.Industrial, "Nhà máy", 160, 3.8f, 0),
+                BuildingModel.Office => (CellType.Commercial, "Văn phòng", 90, 4.2f, 0),
+                BuildingModel.OfficeTower => (CellType.Commercial, "Tháp văn phòng", 200, 7.2f, 0),
+                BuildingModel.Market => (CellType.Commercial, "Chợ khu phố", 60, 2.3f, 0),
+                BuildingModel.NightMarket => (CellType.Commercial, UiText.NightMarket, 60, 2.3f, 0),
+                BuildingModel.ShoppingMall => (CellType.Commercial, "Trung tâm thương mại", 240, 4.5f, 0),
+                BuildingModel.HighStreet => (CellType.Commercial, "Phố cửa hàng", 95, 3.2f, 0),
+                BuildingModel.PoliceStation => (CellType.CivicService, UiText.DistrictPoliceStation, 900, 3.6f, 0),
+                BuildingModel.Hospital => (CellType.CivicService, UiText.DistrictHospital, 1800, 5.0f, 0),
+                BuildingModel.FireStation => (CellType.CivicService, UiText.DistrictFireStation, 1150, 3.4f, 0),
+                BuildingModel.ProvincialPolice => (CellType.CivicService, UiText.ProvincialPolice, 3150, 5.8f, 0),
+                BuildingModel.ProvincialHospital => (CellType.CivicService, UiText.ProvincialHospital, 6300, 7.0f, 0),
+                BuildingModel.ProvincialFireStation => (CellType.CivicService, UiText.ProvincialFireStation, 4025, 5.3f, 0),
+                BuildingModel.Harbor => (CellType.CivicService, "Cảng tàu thuyền", 1450, 2.4f, 0),
+                BuildingModel.CargoPort => (CellType.CivicService, UiText.CargoPort, 4600, 5.2f, 0),
+                BuildingModel.FerryTerminal => (CellType.CivicService, UiText.FerryTerminal, 1650, 2.4f, 0),
+                BuildingModel.Marina => (CellType.CivicService, UiText.Marina, 950, 1.8f, 0),
+                BuildingModel.WaterPump => (CellType.CivicService, UiText.SmallWaterPump, 900, 2.6f, 0),
+                BuildingModel.SewagePlant => (CellType.CivicService, "Xử lý nước thải", 1000, 2.2f, 0),
+                BuildingModel.LargeWaterPump => (CellType.CivicService, UiText.LargeWaterPump, 4000, 3.5f, 0),
+                BuildingModel.WastewaterWorks => (CellType.CivicService, UiText.WastewaterWorks, 2400, 3.2f, 0),
+                BuildingModel.PolicePost => (CellType.CivicService, UiText.NeighborhoodPolicePost, 400, 2.6f, 0),
+                BuildingModel.Clinic => (CellType.CivicService, UiText.NeighborhoodClinic, 700, 2.8f, 0),
+                BuildingModel.FireStationSmall => (CellType.CivicService, UiText.NeighborhoodFireStation, 500, 2.8f, 0),
+                _ when ParkCatalog.IsPark(model) => ParkCatalog.Building(model),
+                _ when GarbageCatalog.IsFacility(model) => GarbageCatalog.Building(model),
+                BuildingModel.GasPlant => (CellType.PowerPlant, "Nhà máy điện khí", CityBuildRules.GasPlantCost,
+                    CityBuildRules.PowerPlantHeight, 0),
+                BuildingModel.BusDepot => (CellType.CivicService, UiText.BusDepot, CityBuildRules.BusDepotCost, 2.6f, 0),
+                BuildingModel.ParkingLot => (CellType.CivicService, UiText.ParkingLot, CityBuildRules.ParkingLotCost, 1.8f, 0),
+                BuildingModel.BusStop => (CellType.CivicService, UiText.BusStop, CityBuildRules.BusStopCost, 0.8f, 0),
+                BuildingModel.MetroStation => (CellType.CivicService, UiText.MetroStation, CityBuildRules.MetroStationCost, 1.25f, 0),
+                BuildingModel.RiceFarm => (CellType.CivicService, UiText.RiceFarm, 450, 1.65f, 0),
+                BuildingModel.VegetableFarm => (CellType.CivicService, UiText.VegetableFarm, 450, 1.65f, 0),
+                BuildingModel.FarmWarehouse => (CellType.CivicService, UiText.FarmWarehouse, 900, 2.8f, 0),
+                BuildingModel.RiceMill => (CellType.CivicService, UiText.RiceMill, 1200, 3.2f, 0),
+                BuildingModel.RailStation => (CellType.CivicService, UiText.RailStation, CityBuildRules.RailStationCost, 1.55f, 0),
+                BuildingModel.WindPlant => (CellType.PowerPlant, UiText.WindPlant, 4500, CityBuildRules.PowerPlantHeight, 0),
+                BuildingModel.DieselPlant => (CellType.PowerPlant, UiText.DieselPlant, 700, CityBuildRules.PowerPlantHeight, 0),
+                BuildingModel.CoalPlant => (CellType.PowerPlant, UiText.CoalPlant, 6000, CityBuildRules.PowerPlantHeight, 0),
+                BuildingModel.FusionPlant => (CellType.PowerPlant, UiText.FusionPlant, 20000, CityBuildRules.PowerPlantHeight, 0),
+                _ => default
+            };
+
+        // Harbors dock boats; pumps draw from and treatment plants drain into the water beside them.
+        public static bool NeedsShore(BuildingModel model) =>
+            model == BuildingModel.Harbor || model == BuildingModel.WaterPump || model == BuildingModel.SewagePlant;
+
+        public static bool IsPublicService(CellType type) => type == CellType.School || type == CellType.CivicService;
+
+        public static int ServiceUpkeep(BuildingModel model) => model switch
+        {
+            BuildingModel.RiceFarm or BuildingModel.VegetableFarm => 6,
+            BuildingModel.FarmWarehouse => 12,
+            BuildingModel.RiceMill => 18,
+            BuildingModel.BusDepot => CityBuildRules.BusDepotUpkeep,
+            BuildingModel.ParkingLot => CityBuildRules.ParkingLotUpkeep,
+            BuildingModel.PoliceStation => 90,
+            BuildingModel.Hospital => 175,
+            BuildingModel.FireStation => 120,
+            BuildingModel.ProvincialPolice => 200,
+            BuildingModel.ProvincialHospital => 385,
+            BuildingModel.ProvincialFireStation => 265,
+            BuildingModel.Harbor => 22,
+            BuildingModel.CargoPort => 48,
+            BuildingModel.FerryTerminal => 12,
+            BuildingModel.Marina => 6,
+            BuildingModel.WaterPump => 20,
+            BuildingModel.SewagePlant => 25,
+            BuildingModel.LargeWaterPump => 75,
+            BuildingModel.WastewaterWorks => 65,
+            BuildingModel.PolicePost => 16,
+            BuildingModel.Clinic => 28,
+            BuildingModel.FireStationSmall => 20,
+            _ when ParkCatalog.IsPark(model) => ParkCatalog.Get(model).Upkeep,
+            _ when GarbageCatalog.IsFacility(model) => GarbageCatalog.Get(model).Upkeep,
+            _ => Get(model).Seats / 15
+        };
+
+        public static int UnlockPopulation(BuildingModel model) => model switch
+        {
+            BuildingModel.Apartment or BuildingModel.Office or BuildingModel.Factory or
+                BuildingModel.Preschool or BuildingModel.PrimarySchool => 500,
+            BuildingModel.PoliceStation or BuildingModel.HighSchool or BuildingModel.Hospital or BuildingModel.FireStation or BuildingModel.GasPlant or
+                BuildingModel.Harbor or BuildingModel.CargoPort or BuildingModel.CoalPlant or BuildingModel.LargeWaterPump => 2000,
+            BuildingModel.FusionPlant => 12000,
+            BuildingModel.University or BuildingModel.OfficeTower or BuildingModel.ShoppingMall => 5000,
+            BuildingModel.ProvincialPolice or BuildingModel.ProvincialHospital or BuildingModel.ProvincialFireStation => 8000,
+            BuildingModel.WindPlant or BuildingModel.NightMarket => 3000,
+            _ when ParkCatalog.IsPark(model) => ParkCatalog.Get(model).UnlockPopulation,
+            _ when GarbageCatalog.IsFacility(model) => GarbageCatalog.Get(model).Unlock,
+            _ => 0
+        };
+
+        internal static int Residents(BuildingFacts cell)
+        {
+            int residentsPerLevel = cell.Model switch
+            {
+                BuildingModel.Villa => 8,
+                BuildingModel.Apartment => 20,
+                _ => HousingRules.ResidentsPerLevel
+            };
+            int residents = cell.Level * residentsPerLevel;
+            return cell.IsZoneLot ? BuildingRules.WithZoneLotBonus(residents * cell.LotWidth * cell.LotDepth) : residents;
+        }
+    }
+}

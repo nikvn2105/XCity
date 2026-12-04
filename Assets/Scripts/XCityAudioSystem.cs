@@ -162,6 +162,13 @@ namespace XCity
             }
         }
 
+        internal void Update(float dt, in V2.AudioSourcesV2 sources, float hour, float height,
+            float rain, bool metroNearby, float trafficPan)
+        {
+            var sample = sources.ForMix(hour, height, rain);
+            Update(dt, sample, metroNearby, trafficPan);
+        }
+
         internal void Update(float dt, in AmbienceSample sample, bool metroNearby, float trafficPan)
         {
             if (!Enabled) return;

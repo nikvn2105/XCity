@@ -13,15 +13,14 @@ namespace XCity
             Application.runInBackground = true;
             _simSpeed = 0f;
             yield return null;
-            int center = CitySimulation.LegacyOffset + 16;
-            float position = (center + .5f) * CellSize;
-            _camTarget = new Vector3(position, WorldTerrain.SurfaceY(center, center), position);
+            var start = _worldV2.City.Terrain.StartPosition;
+            _camTarget = new Vector3(start.X, _worldV2.City.Terrain.SampleHeight(start.X, start.Z), start.Z);
             _camDistance = 65f;
             _camPitch = 62f;
             _camYaw = 35f;
             _dayNight.SetMode(LightingMode.Day);
             UpdateCameraTransform();
-            RefreshSceneDetail(int.MaxValue);
+            DrawWorldV2();
 
             Button[] warnings = { _powerWarning, _waterWarning, _trafficWarning };
             try { VerifyHudPreview(warnings); }
@@ -57,7 +56,8 @@ namespace XCity
             if (_openBuildCategory != _overlayCategory || !_buildPicker.gameObject.activeInHierarchy)
                 throw new InvalidOperationException("The HUD overlay button did not open the overlay picker.");
 
-            bool[] expected = { _city.UnpoweredZones > 0, _city.UnwateredZones > 0, _city.HasTrafficJam };
+            var utilities = _worldV2.City.Economy.Utilities;
+            bool[] expected = { utilities.UnpoweredZones > 0, utilities.UnwateredZones > 0, _worldV2.City.Economy.Traffic.HasTrafficJam };
             CityOverlayMode[] modes = { CityOverlayMode.Power, CityOverlayMode.Water, CityOverlayMode.Traffic };
             for (int i = 0; i < warnings.Length; i++) SetHudWarning(warnings[i], !expected[i]);
             RefreshTopBar();
@@ -69,7 +69,7 @@ namespace XCity
             {
                 SetHudWarning(warnings[i], true);
                 warnings[i].onClick.Invoke();
-                if (_overlays.Mode != modes[i] || _openBuildCategory != null)
+                if (SelectedOverlay != modes[i] || _openBuildCategory != null)
                     throw new InvalidOperationException($"The HUD warning for {modes[i]} did not activate its overlay.");
             }
             SetBuildBarOverlay(CityOverlayMode.None);

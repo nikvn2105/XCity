@@ -30,7 +30,7 @@ namespace XCity
                     if (water[(x + dx) * Size + z + dz] != WaterKind.Sea) continue;
                     if (!Matches(x, z, dx, dz, -2, 5, -7, 0, WaterKind.Land) ||
                         !Matches(x, z, dx, dz, -3, 11, 1, 4, WaterKind.Sea)) continue;
-                    candidates.Add((x, z, side, WorldTerrain.Hash(x + salt, z + side * 211)));
+                    candidates.Add((x, z, side, Hash(x + salt, z + side * 211)));
                 }
             }
             if (candidates.Count == 0) return false;
@@ -66,7 +66,7 @@ namespace XCity
             {
                 if (ports.Exists(port => Math.Abs(x - port.X) + Math.Abs(z - port.Z) < 55)) continue;
                 int seaX = WaterDx[facing], seaZ = WaterDz[facing];
-                byte harborTier = WorldTerrain.Hash(x, z + salt) > .65f ? (byte)2 : (byte)1;
+                byte harborTier = Hash(x, z + salt) > .65f ? (byte)2 : (byte)1;
                 for (int across = -2; across <= 5; across++)
                 for (int depth = -7; depth <= 0; depth++)
                     tiers[Offset(x, z, seaX, seaZ, across, depth)] = harborTier;
@@ -106,7 +106,7 @@ namespace XCity
                 {
                     int dx = WaterDx[facing], dz = WaterDz[facing];
                     if (BeachWidth(x, z, dx, dz, coreWidth) == coreWidth)
-                        candidates.Add((x, z, facing, WorldTerrain.Hash(x + salt, z + facing * 173)));
+                        candidates.Add((x, z, facing, Hash(x + salt, z + facing * 173)));
                 }
             }
             candidates.Sort((a, b) =>
@@ -124,12 +124,12 @@ namespace XCity
             {
                 if (beaches.Exists(beach => Math.Abs(x - beach.X) + Math.Abs(z - beach.Z) < 72)) continue;
                 int dx = WaterDx[facing], dz = WaterDz[facing];
-                int reach = 16 + (int)(WorldTerrain.Hash(x + salt + 11, z) * 19f);
+                int reach = 16 + (int)(Hash(x + salt + 11, z) * 19f);
                 Trace(left, -1);
                 Trace(right, 1);
                 if (left.Count + right.Count + 1 < MinimumBeachLength + 2 * feather) continue;
 
-                int wantedWidth = 16 + (int)(WorldTerrain.Hash(x, z + salt + 7) * 8f);
+                int wantedWidth = 16 + (int)(Hash(x, z + salt + 7) * 8f);
                 Paint(x, z, Math.Min(left.Count, right.Count));
                 for (int i = 0; i < left.Count; i++)
                     Paint(left[i].X, left[i].Z, left.Count - i - 1);
@@ -276,7 +276,7 @@ namespace XCity
                 }
             }
             if (totalWeight == 0) return 0f;
-            float elevation = WorldTerrain.TerraceStep * weightedTiers / totalWeight;
+            float elevation = TerraceStep * weightedTiers / totalWeight;
             bool beach = false, fresh = false;
             // Keep the land lip above any adjoining water surface without grading the water itself.
             for (int dx = -1; dx <= 0; dx++)
@@ -288,7 +288,7 @@ namespace XCity
                 if (water[cell] == WaterKind.River || water[cell] == WaterKind.Lake)
                 {
                     fresh = true;
-                    elevation = Math.Max(elevation, tiers[cell] * WorldTerrain.TerraceStep + BridgeProfile.WaterSurface + 0.05f);
+                    elevation = Math.Max(elevation, tiers[cell] * TerraceStep + WaterSurface.SeaLevel + 0.05f);
                 }
                 if (coastalHeight != null && water[cell] == WaterKind.Sea && coastalHeight[cell] >= -BeachDepth)
                     beach = true;

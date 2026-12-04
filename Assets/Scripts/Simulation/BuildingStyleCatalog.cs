@@ -2,10 +2,10 @@ namespace XCity
 {
     internal static class BuildingStyleCatalog
     {
-        internal static bool Applies(CityCell cell) => cell.Level > 0 && cell.Model == BuildingModel.Default &&
+        internal static bool Applies(BuildingVisual cell) => cell.Level > 0 && cell.Model == BuildingModel.Default &&
             cell.Type is CellType.Residential or CellType.Commercial or CellType.Industrial;
 
-        internal static Density DensityFor(CityCell cell) => cell.Type switch
+        internal static Density DensityFor(BuildingVisual cell) => cell.Type switch
         {
             CellType.Residential => (Density)System.Math.Clamp(cell.Level - 1, 0, 2),
             // Default commercial buildings have one simulation level and heights from 4 to 7.5.
@@ -14,10 +14,10 @@ namespace XCity
             _ => Density.Low
         };
 
-        internal static Density ChoiceDensity(CityCell cell) => cell.Model == BuildingModel.Default
+        internal static Density ChoiceDensity(BuildingVisual cell) => cell.Model == BuildingModel.Default
             ? DensityFor(cell) : BuildingCatalog.DensityOf(cell.Model);
 
-        internal static byte NormalizeStyle(CityCell cell, byte style) =>
+        internal static byte NormalizeStyle(BuildingVisual cell, byte style) =>
             style == 0 || IndustrialLotModelIndex(cell, style) >= 0 ||
             style <= Count(cell.Type, cell.Model, ChoiceDensity(cell)) ? style : (byte)0;
 
@@ -43,7 +43,7 @@ namespace XCity
                 ? (byte)(FirstIndustrialLotStyle + IndustrialLotStyleOffset(size) + choice - LegacyZoneLotStyleCount - 1)
                 : (byte)choice;
 
-        internal static int IndustrialLotModelIndex(CityCell cell, byte style)
+        internal static int IndustrialLotModelIndex(BuildingVisual cell, byte style)
         {
             if (style < FirstIndustrialLotStyle || cell.Type != CellType.Industrial ||
                 cell.Model != BuildingModel.Default || cell.LotWidth != cell.LotDepth) return -1;
@@ -93,7 +93,7 @@ namespace XCity
             };
         }
 
-        internal static int Pick(int x, int z, CityCell cell, CityCell west, CityCell east, CityCell south, CityCell north)
+        internal static int Pick(int x, int z, BuildingVisual cell, BuildingVisual west, BuildingVisual east, BuildingVisual south, BuildingVisual north)
         {
             if (!Applies(cell)) return -1;
             int count = Count(cell.Type, cell.Model, DensityFor(cell));
@@ -108,12 +108,12 @@ namespace XCity
             while ((blocked & (1 << style)) != 0) style = (style + 1) % count;
             return style;
 
-            int Neighbor(CityCell other, int nx, int nz) =>
+            int Neighbor(BuildingVisual other, int nx, int nz) =>
                 Applies(other) && other.Type == cell.Type && other.Level == cell.Level
                     ? 1 << (NormalizeStyle(other, other.Style) == 0 ? Raw(nx, nz, other, count) : other.Style - 1) : 0;
         }
 
-        private static int Raw(int x, int z, CityCell cell, int count)
+        private static int Raw(int x, int z, BuildingVisual cell, int count)
         {
             unchecked
             {

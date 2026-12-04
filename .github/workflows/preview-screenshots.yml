@@ -21,12 +21,14 @@ jobs:
           lfs: true
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: a736cfa2e7bf21470f01032b8d95a1eed1a5b6f3
           path: fixture
       - name: Add capture-only checks
         run: |
-          cp fixture/Assets/Scripts/XCityBootstrap.LightingEvidence.cs* Assets/Scripts/
-          cp fixture/Assets/Scripts/XCityBootstrap.Preview.cs Assets/Scripts/
+          if ! test -f Assets/Scripts/XCityBootstrap.LightingEvidence.cs; then
+            cp fixture/Assets/Scripts/XCityBootstrap.LightingEvidence.cs* Assets/Scripts/
+            cp fixture/Assets/Scripts/XCityBootstrap.Preview.cs Assets/Scripts/
+          fi
           printf '%s\n' '-define:XCITY_CAPTURE_PREVIEW' > Assets/csc.rsp
           sed -i 's/enableFrameTimingStats: 0/enableFrameTimingStats: 1/' ProjectSettings/ProjectSettings.asset
           python3 - <<'PYFIX'

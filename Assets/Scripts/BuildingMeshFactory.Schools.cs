@@ -12,10 +12,10 @@ namespace XCity
             _ => (new Color32(210, 204, 183, 255), new Color32(71, 92, 108, 255), new Color32(142, 98, 78, 255))
         };
 
-        internal static void BuildSchoolCampus(MeshBuilder mesh, CityCell cell, Vector3 origin, int facing,
+        internal static void BuildSchoolCampus(MeshBuilder mesh, BuildingVisual cell, Vector3 origin, int facing,
             float width, float depth, bool detailed)
         {
-            mesh.SetFrame(origin + Vector3.up * CityChunkRenderer.BuildingBase, facing);
+            mesh.SetFrame(origin + Vector3.up * BuildingVisual.BaseHeight, facing);
             var (wall, roof, trim) = SchoolPalette(cell.Model);
             float h = cell.Height;
             bool compact = width < 5f;
@@ -76,10 +76,10 @@ namespace XCity
             mesh.SetFrame(Vector3.zero, 0);
         }
 
-        internal static void BuildSchoolWing(MeshBuilder mesh, CityCell cell, Vector3 origin, int schoolFacing,
+        internal static void BuildSchoolWing(MeshBuilder mesh, BuildingVisual cell, Vector3 origin, int schoolFacing,
             float width, float depth, bool detailed)
         {
-            mesh.SetFrame(origin + Vector3.up * CityChunkRenderer.BuildingBase, schoolFacing);
+            mesh.SetFrame(origin + Vector3.up * BuildingVisual.BaseHeight, schoolFacing);
             var (wall, roof, trim) = SchoolPalette(cell.Model);
             float height = cell.Height * (cell.Model == BuildingModel.Preschool ? .58f : .65f);
             mesh.AddFlatQuad(-width * .49f, -depth * .49f, width * .49f, depth * .49f, .022f, LotPaving);

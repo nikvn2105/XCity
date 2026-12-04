@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
+using XCity.V2;
 
 namespace XCity
 {
@@ -54,7 +55,7 @@ namespace XCity
             public float Roll;
             public float MainRotorAngle;
             public float TailRotorAngle;
-            public int Home;
+            public EntityId Home;
             public FlightStage Stage;
             public HeliTemplate Template;
         }
@@ -71,8 +72,10 @@ namespace XCity
 
         private static HeliTemplate[] _templates;
 
-        private readonly CitySimulation _city;
-        private readonly float _cellSize;
+        private readonly BuildingManagerV2 _buildings;
+        private readonly List<EntityId> _sites = new List<EntityId>();
+        private Vector3 _view;
+        private readonly float _span;
         private readonly List<Helicopter> _helicopters = new List<Helicopter>(MaxVisibleParked + 1);
         private readonly Helicopter[] _parked = new Helicopter[MaxVisibleParked];
         private Helicopter _mission;
@@ -86,20 +89,16 @@ namespace XCity
         private Color32[] _renderColors = Array.Empty<Color32>();
         private int[] _renderTriangles = Array.Empty<int>();
 
-        private WorldView _view;
-        private bool _hasView;
         private bool _fleetDirty = true;
         private bool _topologyDirty = true;
         private bool _visible = true;
         private int _lastDispatchedFire;
-        private int _lastAttemptedFire;
         private int _lastStrobeStep = -1;
         private float _time;
         private CityEmergencySystem _emergency;
 
         public int ActiveCount => _mission == null ? 0 : 1;
 
-        public void SetEmergencySystem(CityEmergencySystem emergency) => _emergency = emergency;
 
         public bool TryPickHelicopter(Ray ray, out int index, out float nearest)
         {
@@ -126,13 +125,12 @@ namespace XCity
             return false;
         }
 
-        public HelicopterSystem(CitySimulation city, float cellSize, Material material, Transform parent)
+        public HelicopterSystem(BuildingManagerV2 buildings, CityEmergencySystem emergency, Material material, Transform parent)
         {
-            _city = city;
-            _cellSize = cellSize;
-
-            float span = CitySimulation.GridSize * cellSize;
-            _mapBounds = new Bounds(new Vector3(span * 0.5f, 12f, span * 0.5f), new Vector3(span, 30f + 2f * WorldTerrain.MaxSurfaceY, span));
+            _buildings = buildings;
+            _emergency = emergency;
+            _span = buildings.Terrain.WorldSize;
+            _mapBounds = new Bounds(new Vector3(_span / 2, 0, _span / 2), new Vector3(_span, 512, _span));
 
             _mesh = new Mesh { name = "CityHelicopters" };
             _mesh.MarkDynamic();
@@ -145,38 +143,18 @@ namespace XCity
             renderer.shadowCastingMode = ShadowCastingMode.On;
             renderer.receiveShadows = true;
 
-            _city.CellChanged += OnCellChanged;
+            _buildings.BuildingChanged += OnBuildingChanged;
         }
 
-        private void OnCellChanged(int x, int z)
+        private void OnBuildingChanged(EntityId id) => _fleetDirty = true;
+
+        public void Update(float dt, Vector3 target)
         {
-            _lastAttemptedFire = 0;
-            if (!_hasView || _view.Contains(x, z))
+            if ((target - _view).sqrMagnitude > 24f * 24f)
+            {
+                _view = target;
                 _fleetDirty = true;
-        }
-
-        public void SetView(WorldView view)
-        {
-            if (_hasView && _view.SameAnchor(view)) return;
-            _hasView = true;
-            _view = view;
-            _fleetDirty = true;
-        }
-
-        public void SetVisible(bool visible)
-        {
-            _visible = visible;
-            if (_go.activeSelf != visible) _go.SetActive(visible);
-        }
-
-        public void Prewarm()
-        {
-            if (!_hasView) SetView(new WorldView(CitySimulation.LegacyOffset + 16, CitySimulation.LegacyOffset + 16));
-            Update(0f);
-        }
-
-        public void Update(float dt)
-        {
+            }
             if (dt > 0f)
             {
                 _time += dt;
@@ -190,13 +168,10 @@ namespace XCity
 
         private void TryDispatch()
         {
-            if (_emergency == null || !_emergency.HasActiveFire ||
-                _lastDispatchedFire == _emergency.FireSerial || _lastAttemptedFire == _emergency.FireSerial) return;
-            _lastAttemptedFire = _emergency.FireSerial;
-            int home = _city.FindFireHelipad(_emergency.FireCell.x, _emergency.FireCell.y);
-            if (home < 0 || !TryHelipad(home, out var position, out float yaw, out _)) return;
+            if (!_emergency.HasActiveFire || _lastDispatchedFire == _emergency.FireSerial) return;
             _lastDispatchedFire = _emergency.FireSerial;
-            _emergency.AirResponderDispatched = true;
+            var home = FindFireHelipad(_emergency.FireWorldPos);
+            if (!home.IsValid || !TryHelipad(home, out var position, out float yaw, out _)) return;
             EnsureTemplates();
             _mission = new Helicopter
             {
@@ -232,7 +207,8 @@ namespace XCity
             float t = h.FlightProgress;
             float travel = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.18f, 0.82f, t));
             Vector3 position = Vector3.Lerp(h.Start, h.Target, travel);
-            float cruise = Mathf.Max(Mathf.Max(h.Start.y, h.Target.y) + 4f, WorldTerrain.MaxSurfaceY + 17f);
+            float cruise = Mathf.Max(h.Start.y, h.Target.y) + 17f;
+            cruise = Mathf.Max(cruise, _buildings.Terrain.SampleHeight(position.x, position.z) + 17f);
             position.y = t < 0.23f ? Mathf.SmoothStep(h.Start.y, cruise, t / 0.23f) :
                 Mathf.SmoothStep(cruise, h.Target.y, Mathf.InverseLerp(0.77f, 1f, t));
             h.Position = position;
@@ -271,8 +247,8 @@ namespace XCity
         {
             if (!TryHelipad(h.Home, out Vector3 home, out _, out HeliRole role) || role != HeliRole.FireRescue)
             {
-                h.Home = _city.FindFireHelipad(Mathf.FloorToInt(h.Position.x / _cellSize), Mathf.FloorToInt(h.Position.z / _cellSize));
-                if (h.Home < 0 || !TryHelipad(h.Home, out home, out _, out _))
+                h.Home = FindFireHelipad(h.Position);
+                if (!h.Home.IsValid || !TryHelipad(h.Home, out home, out _, out _))
                 {
                     FinishMission();
                     return;
@@ -288,21 +264,34 @@ namespace XCity
             _fleetDirty = true;
         }
 
-        private bool TryHelipad(int index, out Vector3 position, out float yaw, out HeliRole role)
+        private EntityId FindFireHelipad(Vector3 target)
         {
-            int x = index / CitySimulation.GridSize, z = index % CitySimulation.GridSize;
-            CityCell cell = _city.GetCell(x, z);
+            _buildings.CopyIds(_sites);
+            EntityId nearest = default;
+            float best = float.PositiveInfinity;
+            foreach (var id in _sites)
+            {
+                if (!TryHelipad(id, out var position, out _, out var role) || role != HeliRole.FireRescue) continue;
+                float distance = (position - target).sqrMagnitude;
+                if (distance >= best) continue;
+                nearest = id;
+                best = distance;
+            }
+            return nearest;
+        }
+
+        private bool TryHelipad(EntityId id, out Vector3 position, out float yaw, out HeliRole role)
+        {
             position = default;
             yaw = 0f;
             role = default;
-            if (!ServiceCatalog.HasHelipad(cell.Model) || cell.Level <= 0) return false;
-            BuildingLot lot = _city.GetBuildingLot(x, z);
-            float baseY = cell.HasBuildingLot ? lot.SurfaceTop() : CityChunkRenderer.LotMeshOriginY(x, z);
-            position = new Vector3((lot.MinX + lot.Width * 0.5f) * _cellSize,
-                baseY + CityChunkRenderer.BuildingBase + cell.Height + ServiceCatalog.HelipadDeckHeight + SkidClearance,
-                (lot.MinZ + lot.Depth * 0.5f) * _cellSize);
-            yaw = BuildingChunkRenderer.PickQuarterTurns(_city, x, z) * 90f;
-            role = ServiceCatalog.Get(cell.Model).Coverage switch
+            if (!_buildings.TryGet(id, out var building)) return false;
+            if (!ServiceCatalog.HasHelipad(building.Model) || building.Level <= 0) return false;
+            position = new Vector3(building.Position.X,
+                building.Position.Y + BuildingVisual.BaseHeight + building.Height + ServiceCatalog.HelipadDeckHeight + SkidClearance,
+                building.Position.Z);
+            yaw = building.YawRadians * Mathf.Rad2Deg;
+            role = ServiceCatalog.Get(building.Model).Coverage switch
             {
                 ServiceCoverage.Fire => HeliRole.FireRescue,
                 ServiceCoverage.Health => HeliRole.MedEvac,
@@ -317,13 +306,13 @@ namespace XCity
             _topologyDirty = true;
             _helicopters.Clear();
             if (_mission != null) _helicopters.Add(_mission);
-            if (!_hasView) return;
+            _buildings.CopyIds(_sites);
             int parkedCount = 0;
-            for (int x = _view.MinX; x <= _view.MaxX && parkedCount < MaxVisibleParked; x++)
-            for (int z = _view.MinZ; z <= _view.MaxZ && parkedCount < MaxVisibleParked; z++)
+            foreach (var id in _sites)
             {
-                int index = CitySimulation.CellIndex(x, z);
-                if (_mission?.Home == index || !TryHelipad(index, out var position, out float yaw, out HeliRole role)) continue;
+                if (parkedCount == MaxVisibleParked) break;
+                if (_mission?.Home == id || !TryHelipad(id, out var position, out float yaw, out HeliRole role) ||
+                    (position - _view).sqrMagnitude > 190f * 190f) continue;
                 EnsureTemplates();
                 Helicopter parked = _parked[parkedCount] ??= new Helicopter();
                 parkedCount++;
@@ -598,7 +587,7 @@ namespace XCity
 
         public void Dispose()
         {
-            _city.CellChanged -= OnCellChanged;
+            _buildings.BuildingChanged -= OnBuildingChanged;
             if (_mesh != null) UnityEngine.Object.Destroy(_mesh);
             if (_go != null) UnityEngine.Object.Destroy(_go);
         }

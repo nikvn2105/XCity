@@ -10,8 +10,12 @@ permissions:
 
 jobs:
   simulation-tests:
-    name: Run simulation unit tests
-    runs-on: ubuntu-latest
+    name: Run simulation unit tests (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -26,10 +30,26 @@ jobs:
           dotnet-version: 8.0.x
 
       - name: Test
-        run: dotnet test Tests/XCity.Simulation.Tests/XCity.Simulation.Tests.csproj --nologo
+        run: dotnet test Tests/XCity.Simulation.Tests/XCity.Simulation.Tests.csproj --nologo --logger "trx;LogFileName=simulation.trx"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulation-results-${{ matrix.runner }}
+          path: Tests/XCity.Simulation.Tests/TestResults/simulation.trx
 
       - name: Compile runtime scripts against Unity reference assemblies
         run: dotnet build Tests/XCity.CompileCheck/XCity.CompileCheck.csproj --nologo
 
       - name: Compile capture scripts against Unity reference assemblies
         run: dotnet build Tests/XCity.CompileCheck/XCity.CompileCheck.csproj --nologo -p:CapturePreview=true
+
+  # The "XCity - Protect main" ruleset requires a check with exactly this name;
+  # it passes only when every runner in the matrix passed.
+  simulation-tests-gate:
+    name: Run simulation unit tests
+    needs: simulation-tests
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.simulation-tests.result }}" = success

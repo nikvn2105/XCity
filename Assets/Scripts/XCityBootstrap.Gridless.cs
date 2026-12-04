@@ -1,0 +1,1062 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using UnityEngine;
+using UnityEngine.UI;
+using XCity.V2;
+
+namespace XCity
+{
+    public partial class XCityBootstrap
+    {
+        private int BuildUnlockPopulation => _worldV2.City.Economy.UnlockPopulation;
+        private CityWorldV2 _worldV2;
+        private readonly RoadSnapEngine _snapV2 = new RoadSnapEngine();
+        private readonly List<Vec2> _districtPointsV2 = new List<Vec2>();
+        private readonly List<Vec2> _terrainPointsV2 = new List<Vec2>();
+        private LineRenderer _guideV2;
+        private Material _reviewGuideMaterialV2;
+        private V2.EntityId _inspectBuildingV2, _inspectRoadV2, _inspectZoneV2;
+        private Vec3? _startV2, _endV2;
+        private RoadSnapResult _startSnapV2;
+        private const int TerrainBrushRadius = 3;
+        private static bool IsTerraformAction(BuildTool tool) =>
+            tool is BuildTool.RaiseTerrain or BuildTool.LowerTerrain or BuildTool.LevelTerrain or BuildTool.SlopeTerrain or BuildTool.SoftenTerrain;
+
+        private static bool IsCustomParkTool(BuildTool tool) => tool is BuildTool.CustomPark or BuildTool.CustomPlaza;
+
+        private Density? FrontageZoneDensity => _zoneDensityV2[ZoneToolIndexV2];
+        private Vec2? _anchorTangentV2;
+        private BuildTool _gestureToolV2;
+        private RoadBuildPlan _roadPlanV2;
+        private float _liftV2, _bendV2;
+        private const float MaxBendV2 = .35f;
+        private Slider _bendSliderV2;
+        private GameObject _reviewV2;
+        private Button _confirmV2;
+        private Text _quoteV2;
+        private Material _ghostMaterialV2;
+        private RoadRibbonRenderer _ghostV2;
+        private Transform _ghostRootV2;
+        private CitySnapshotStoreV2 _storeV2;
+
+        private string SlotDirectory => _previewOutput == null ? Application.persistentDataPath : Path.Combine(_previewOutput, "fixture-slots");
+
+        private CitySnapshotStoreV2 StoreV2(int slot) => new CitySnapshotStoreV2(
+            Path.Combine(SlotDirectory, $"slot-{slot}.v2.json"), JsonUtility.ToJson, JsonUtility.FromJson);
+
+        private V2.CitySnapshotStoreV2 LegacyStore(int slot) => new V2.CitySnapshotStoreV2(
+            Path.Combine(SlotDirectory, $"slot-{slot}.json"), JsonUtility.ToJson, JsonUtility.FromJson);
+
+        private bool HasCitySlot(int slot) => StoreV2(slot).Exists || LegacyStore(slot).Exists;
+        private CitySaveSummary CitySlotSummary(int slot) => StoreV2(slot).ReadSummary();
+
+        private bool TryEnterV2(RestoredCityV2 city, int slot, string name, bool saveFirst)
+        {
+            var store = StoreV2(slot);
+            if (saveFirst && !WriteV2(store, city, name)) return false;
+            CancelGesture();
+            CloseBankruptcyV2();
+            ClearFollow();
+            _zonePreviewV2?.Dispose();
+            _zonePreviewV2 = null;
+            _zoneFirstHintShownV2 = false;
+            _worldV2?.Dispose();
+            _inspectBuildingV2 = _inspectRoadV2 = _inspectZoneV2 = _inspectDistrictV2 = default;
+            _inspectBusStopV2 = default;
+            _shownBalanceV2 = null;
+            _shownPeopleV2 = null;
+            _pinnedV2 = default;
+            _worldV2 = new CityWorldV2(city, transform, _vertexColorMat, _waterMat);
+            Shader.SetGlobalFloat("_XCityInfoView", 0);
+            _storeV2 = store;
+            RecordStatisticsV2();
+            _activeSaveSlot = slot;
+            _activeCityName = name;
+            _simSpeed = Mathf.Clamp(city.Clock.Speed, 0, 3);
+            _nextAutosave = Time.unscaledTime + 15;
+            if (slot > 0)
+            {
+                PlayerPrefs.SetInt(LastSaveSlotKey, slot);
+                PlayerPrefs.Save();
+            }
+            if (_mainMenu != null) HideMainMenu();
+            _activeTool = BuildTool.Pan;
+            Vec2 center = city.Terrain.StartPosition;
+            if (center.LengthSq == 0) center = new Vec2(595, 500);
+            FocusCamera(new Vector3(center.X, city.Terrain.SampleHeight(center.X, center.Z), center.Z));
+            RefreshHUD();
+            return true;
+        }
+
+        private static bool WriteV2(CitySnapshotStoreV2 store, RestoredCityV2 city, string name)
+        {
+            try { store.Write(city, name); return true; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+            { Debug.LogWarning(ex.Message); return false; }
+        }
+
+        private void UpdateWorldV2()
+        {
+            var economy = _worldV2.City.Economy;
+            if (economy.IsBankrupt) { ShowBankruptcyV2(); return; }
+            int debtBefore = economy.TicksInDebt;
+            if (_gestureToolV2 != _activeTool) CancelWorldGestureV2();
+            if (Input.GetKeyDown(KeyCode.PageUp)) AdjustV2Elevation(2);
+            if (Input.GetKeyDown(KeyCode.PageDown)) AdjustV2Elevation(-2);
+            if (Input.GetKey(KeyCode.LeftControl))
+            {
+                if (Input.GetKeyDown(KeyCode.Y) || (Input.GetKey(KeyCode.LeftShift) && Input.GetKeyDown(KeyCode.Z)))
+                    RedoWorldV2();
+                else if (Input.GetKeyDown(KeyCode.Z)) UndoWorldV2();
+            }
+            long previousTick = _worldV2.City.Economy.TickCount;
+            _worldV2.Step(Mathf.Min(Time.deltaTime, .1f) * _simSpeed);
+            if (economy.IsBankrupt) { ShowBankruptcyV2(); return; }
+            if (debtBefore == 0 && economy.TicksInDebt > 0)
+                ShowToast(UiText.BudgetDebtCountdown(CityBuildRules.BankruptcyTicks - economy.TicksInDebt), UiTheme.Danger, UiIcon.Warning);
+            if (_worldV2.City.Economy.TickCount != previousTick)
+            {
+                if (_infoOpen) RefreshInspectorV2();
+                RecordStatisticsV2();
+                UpdateFirstHints();
+                UpdateTutorialProgress();
+            }
+            UpdateTutorial();
+            RefreshBudgetPanel();
+            HandleInput();
+            UpdateCameraInertia();
+            RefreshTopBarV2();
+            if (_undoButton != null) _undoButton.interactable = CanUndoV2;
+            if (_redoBuildButton != null && _redoBuildButton.gameObject.activeSelf != _worldV2.CanRedo)
+                _redoBuildButton.gameObject.SetActive(_worldV2.CanRedo);
+            UpdateToasts();
+            UpdateFpsCounter();
+            if (Time.unscaledTime >= _nextAutosave) SaveCity();
+        }
+
+        private float _sirenCooldown;
+
+        private void DrawWorldV2()
+        {
+            _worldV2.Draw(_cam, _camTarget, UsingDeepZoning && !MainMenuOpen);
+            _ghostV2?.Refresh(_cam, int.MaxValue);
+            SyncWeatherAndClock();
+            if (_audio?.Enabled == true)
+            {
+                _sirenCooldown -= Time.unscaledDeltaTime;
+                if (_sirenCooldown <= 0)
+                {
+                    _sirenCooldown = .8f;
+                    if (_simSpeed > 0 && _worldV2.TrySiren(_camTarget, _cam.transform.right, out var sound, out float gain, out float pan))
+                    {
+                        _audio.PlayStreet(sound, gain, pan);
+                        _sirenCooldown = 3.5f;
+                    }
+                }
+                float hour = (float)(GameClock.ClockMinutes(GameClock.CycleAt(_worldV2.City.Economy.TickCount,
+                    _worldV2.TickRemainder)) / 60);
+                _audio.Update(Time.deltaTime, _worldV2.SampleAudio(_camTarget), hour, _cam.transform.position.y - _camTarget.y,
+                    0, false, 0);
+            }
+        }
+
+        private (int Residential, int Commercial, int Industrial, int Office)? _shownDemandV2;
+        private (int Money, int Net)? _shownBalanceV2;
+        private (int Population, int Happiness)? _shownPeopleV2;
+
+        private void RefreshHudV2()
+        {
+            RefreshBuildBar();
+            RefreshInfoViewHUD();
+            RefreshCurvatureControls();
+            if (_undoButton != null) _undoButton.interactable = CanUndoV2;
+            if (_redoBuildButton != null && _redoBuildButton.gameObject.activeSelf != _worldV2.CanRedo)
+                _redoBuildButton.gameObject.SetActive(_worldV2.CanRedo);
+            RefreshTopBarV2();
+            RefreshBudgetPanel();
+            UpdateTutorialProgress();
+            if (_hudStatusText == null) return;
+            string hint = _buildViewOnly ? UiText.BuildViewHint : _activeTool switch
+            {
+                BuildTool.Road or BuildTool.Bridge => _startV2.HasValue ? UiText.RoadTapEnd : UiText.RoadTapStart,
+                BuildTool.UnifiedRamp or BuildTool.Sidewalk => _startV2.HasValue ? UiText.RoadTapEnd : UiText.RoadTapStart,
+                BuildTool.Diamond => UiText.DiamondHint,
+                BuildTool.RoadEdit => UiText.RoadEditHintV2,
+                BuildTool.BusRoute => UiText.BusRouteHint,
+                BuildTool.MetroRoute => UiText.MetroRouteHint,
+                BuildTool.FerryRoute => UiText.FerryHint,
+                BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute => UiText.RailRouteHint,
+                BuildTool.RailYard => UiText.RailYardHint,
+                BuildTool.PortYard => UiText.PortYardHint,
+                BuildTool.Overpass => UiText.OverpassHint,
+                BuildTool.AvenueOverpass => UiText.AvenueOverpassHint,
+                BuildTool.Rail => UiText.RailTrackHint,
+                BuildTool.DoubleRail => UiText.DoubleRailHint,
+                BuildTool.TrafficLight => UiText.TrafficLightHint,
+                BuildTool.District => UiText.DistrictHint,
+                BuildTool.CustomPark => UiText.CustomParkHint,
+                BuildTool.CustomPlaza => UiText.CustomPlazaHintV2,
+                BuildTool.RaiseTerrain or BuildTool.LowerTerrain => UiText.TerraformHint,
+                BuildTool.LevelTerrain => UiText.LevelTerrainHint,
+                BuildTool.SlopeTerrain => UiText.SlopeTerrainHint,
+                BuildTool.SoftenTerrain => UiText.SoftenTerrainHint,
+                _ when UsingDeepZoning => UiText.DeepZoneHint,
+                _ when _activeBuildingModel != BuildingModel.Default => UiText.PlaceBuildingHintV2,
+                _ => UiText.PanHintV2
+            };
+            if (_lastHudText == hint) return;
+            _lastHudText = hint;
+            _hudStatusText.text = hint;
+        }
+
+        private void RefreshTopBarV2()
+        {
+            if (_moneyText == null) return;
+            var economy = _worldV2.City.Economy;
+            var money = (economy.Money, economy.Budget.Net);
+            if (_shownBalanceV2 != money)
+            {
+                _shownBalanceV2 = money;
+                _moneyText.text = economy.Sandbox ? UiText.SandboxHud : $"<b>${economy.Money:N0}</b>\n{economy.Budget.Net:+#,##0;-#,##0;0}{UiText.PerTick}";
+            }
+            var people = (economy.Population, economy.Happiness);
+            if (_shownPeopleV2 != people)
+            {
+                _shownPeopleV2 = people;
+                _peopleText.text = $"<b>{economy.Population:N0}</b>\n{economy.Happiness}%";
+            }
+            var demand = (economy.ResidentialDemand, economy.CommercialDemand, economy.IndustrialDemand, economy.OfficeDemand);
+            if (_shownDemandV2 != demand)
+            {
+                _shownDemandV2 = demand;
+                RefreshRciBars();
+            }
+            economy.RefreshZoneGrowthAfterEdit();
+            SetHudWarning(_powerWarning, economy.Utilities.UnpoweredZones > 0 || economy.WaitingZones(ZoneGrowthReason.NoPower) > 0);
+            SetHudWarning(_waterWarning, economy.Utilities.UnwateredZones > 0 || economy.WaitingZones(ZoneGrowthReason.NoWater) > 0);
+            SetHudWarning(_sewageWarning, economy.WaitingZones(ZoneGrowthReason.NoSewage) > 0);
+            SetHudWarning(_trafficWarning, economy.Traffic.HasTrafficJam);
+            for (int i = 0; i < SpeedSteps.Length; i++)
+                _speedButtons[i].color = Mathf.Approximately(_simSpeed, SpeedSteps[i]) ? UiTheme.Selected : Color.clear;
+            RefreshClock();
+        }
+
+        private bool GroundV2(Vector2 position, out Vec3 point) => _worldV2.PickGround(_cam.ScreenPointToRay(position), out point);
+        private bool RoadToolV2 => _activeTool is BuildTool.Road or BuildTool.Bridge or BuildTool.Overpass or BuildTool.AvenueOverpass or
+            BuildTool.UnifiedRamp or BuildTool.Sidewalk;
+        private float EffectiveLiftV2 => _liftV2 == 0 && _activeTool != BuildTool.Road ? 6 : _liftV2;
+        private bool PolygonToolV2 => _activeTool is BuildTool.District or BuildTool.CustomPark or BuildTool.CustomPlaza or BuildTool.FarmExtensionV2;
+        private bool InspectorToolV2 => _activeTool is BuildTool.SchoolExtensionV2 or BuildTool.FarmExtensionV2 or BuildTool.TrainPurchaseV2;
+        private V2.EntityId _actionOwnerV2, _destinationV2;
+        private Vec2 _actionPointV2;
+        private Button _entityActionV2, _applyEntityActionV2;
+        private GameObject _entityReviewV2;
+
+        private void BeginEntityActionV2()
+        {
+            if (!_worldV2.City.Buildings.TryGet(_inspectBuildingV2, out var b)) return;
+            var tool = b.Model == BuildingModel.RailStation ? BuildTool.TrainPurchaseV2 :
+                b.Type == CellType.School ? BuildTool.SchoolExtensionV2 : BuildTool.FarmExtensionV2;
+            CloseInfoView();
+            SelectTool(tool);
+            _actionOwnerV2 = b.Id;
+            ShowToast(UiText.EntityActionHint(tool == BuildTool.TrainPurchaseV2, tool == BuildTool.FarmExtensionV2), UiTheme.Sky, UiIcon.Info);
+        }
+
+        private void ReviewEntityActionV2(Vec2 point)
+        {
+            var city = _worldV2.City;
+            _actionPointV2 = point;
+            if (_entityReviewV2 == null)
+                (_entityReviewV2, _applyEntityActionV2) = CreateUiActionArea(_safeAreaRoot, UiText.UiKitApply,
+                    ConfirmEntityActionV2, () => SelectTool(BuildTool.Pan));
+            bool ready = city.Buildings.TryGet(_actionOwnerV2, out var owner);
+            if (_activeTool == BuildTool.TrainPurchaseV2)
+            {
+                if (ready && _worldV2.FindBuilding(point, out var destination) && destination.Model == BuildingModel.RailStation &&
+                    destination.Id != owner.Id)
+                {
+                    _destinationV2 = destination.Id;
+                    OpenRailPurchase();
+                }
+                else ShowToast(UiText.NeedConnectedPassengerStations, UiTheme.Warning, UiIcon.Info);
+                return;
+            }
+            else if (_activeTool == BuildTool.FarmExtensionV2)
+            {
+                ready &= _districtPointsV2.Count >= 3;
+                UpdateDistrictGuideV2();
+            }
+            else if (ready)
+            {
+                var box = Obb2D.FromAngle(point, 2, 2 * BuildingRules.SchoolWing(owner.Model).Length, -owner.YawRadians);
+                Span<Vec2> corners = stackalloc Vec2[4];
+                box.GetCorners(corners);
+                _districtPointsV2.Clear();
+                for (int i = 0; i < 4; i++) _districtPointsV2.Add(corners[i]);
+                UpdateDistrictGuideV2();
+            }
+            _entityReviewV2.SetActive(true);
+            _applyEntityActionV2.interactable = ready;
+        }
+
+        private void ConfirmEntityActionV2()
+        {
+            var city = _worldV2.City;
+            if (!city.Buildings.TryGet(_actionOwnerV2, out var owner)) { SelectTool(BuildTool.Pan); return; }
+            BuildingPlacementUndo placement = null;
+            bool ok = _activeTool switch
+            {
+                BuildTool.SchoolExtensionV2 => city.Buildings.TryAttachSchoolWing(owner.Id, _actionPointV2, owner.YawRadians, out placement),
+                BuildTool.FarmExtensionV2 => city.Buildings.TryAttachFarmField(owner.Id, _districtPointsV2.ToArray(), out placement),
+                _ => false
+            };
+            if (placement != null) _worldV2.RememberChange(placement.Undo, placement.Redo);
+            if (!ok) { ShowToast(UiText.InvalidBuildingSite, UiTheme.Warning, UiIcon.Info); return; }
+            SelectTool(BuildTool.Pan);
+            InspectV2(owner.Footprint.Center);
+        }
+        private bool PanToolV2 => _buildViewOnly || _activeTool == BuildTool.Pan;
+
+        private readonly List<V2.EntityId> _anchorEdgesV2 = new List<V2.EntityId>();
+        private bool _waitingForEndV2;
+        private Button _cancelAnchorV2;
+
+        private void ShowAnchorV2()
+        {
+            var center = RoadRibbonRenderer.Vector(_startV2.Value) + Vector3.up * .3f;
+            var line = ReviewGuideV2(UiTheme.Selected);
+            line.loop = true;
+            line.positionCount = 16;
+            for (int i = 0; i < 16; i++)
+            {
+                float angle = i * Mathf.PI / 8;
+                line.SetPosition(i, center + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * .9f);
+            }
+            if (_cancelAnchorV2 == null)
+            {
+                _cancelAnchorV2 = CreateUiSecondaryButton(_safeAreaRoot, UiText.Cancel, CancelWorldGestureV2);
+                Place((RectTransform)_cancelAnchorV2.transform, Vector2.zero, Vector2.zero,
+                    new Vector2(8, BuildBarTop), new Vector2(88, BuildBarTop + UiTheme.MinTouch));
+            }
+            _cancelAnchorV2.gameObject.SetActive(true);
+        }
+
+        private void BeginWorldGestureV2(Vector2 position)
+        {
+            if (IsPointerOverUI(position)) return;
+            if (UsingDeepZoning && _zoneAddingV2)
+            {
+                _zoneBrushLastV2 = null;
+            }
+            else if (!_waitingForEndV2) CancelWorldGestureV2();
+            _gestureToolV2 = _activeTool;
+            StopCameraInertia();
+            CloseBuildPicker();
+            _isDragging = true;
+            _gestureStart = _lastPointerPos = position;
+            _panMoved = false;
+            if (!GroundV2(position, out var point) || PanToolV2) return;
+            if (_waitingForEndV2) return;
+            _startV2 = point;
+            if (RoadToolV2)
+            {
+                _snapV2.Reset();
+                _startSnapV2 = SnapRoadV2(point);
+                _startV2 = ResolveSnapV2(_startSnapV2);
+                var roads = _worldV2.City.Roads;
+                if (roads.TryGetEdge(_startSnapV2.TargetEdge, out var edge))
+                    _anchorTangentV2 = CityWorldV2.Flat(edge.Curve.Tangent(_startSnapV2.EdgeT));
+                else if (_startSnapV2.TargetNode.IsValid)
+                {
+                    var connected = _anchorEdgesV2;
+                    roads.GetConnectedEdges(_startSnapV2.TargetNode, connected);
+                    if (connected.Count > 0 && roads.TryGetEdge(connected[0], out edge))
+                        _anchorTangentV2 = CityWorldV2.Flat(edge.Curve.Tangent(edge.StartNode == _startSnapV2.TargetNode ? 0 : 1));
+                }
+                _snapV2.Reset();
+            }
+            if (RailToolV2) _startV2 = _worldV2.SnapTrackStart(point);
+            if (RoadToolV2 || RailToolV2) ShowAnchorV2();
+            else if (PolygonToolV2) _districtPointsV2.Add(CityWorldV2.Flat(point));
+            else if (UsingDeepZoning) PaintZoneV2(CityWorldV2.Flat(point));
+            else if (IsTerraformAction(_activeTool))
+            {
+                _terrainPointsV2.Add(CityWorldV2.Flat(point));
+                PreviewTerrainBrushV2(CityWorldV2.Flat(point));
+            }
+            else if (ManualPlacementToolV2) PreviewBuildingV2(point);
+        }
+
+        private Vec3 ResolveSnapV2(RoadSnapResult snap)
+        {
+            var p = snap.Position;
+            return snap.Kind is RoadSnapKind.Node or RoadSnapKind.Edge ? p :
+                new Vec3(p.X, _worldV2.City.Terrain.SampleHeight(p.X, p.Z), p.Z);
+        }
+
+        private void ContinueWorldGestureV2(Vector2 position)
+        {
+            if (!_isDragging || IsPointerOverUI(position)) return;
+            if (PanToolV2)
+            {
+                PanMapGesture(position);
+                _lastPointerPos = position;
+                return;
+            }
+            if (!_startV2.HasValue || !GroundV2(position, out var p)) return;
+            if (!_waitingForEndV2 && (RoadToolV2 || RailToolV2) && !IsPanMovement(position)) return;
+            if (RoadToolV2)
+            {
+                _endV2 = p;
+                RequoteRoadV2();
+            }
+            else if (RailToolV2) ShowTrackGuidesV2(_startV2.Value, p, out _, out _);
+            else if (UsingDeepZoning) PaintZoneV2(CityWorldV2.Flat(p));
+            else if (PolygonToolV2 &&
+                (_districtPointsV2.Count == 0 || (_districtPointsV2[_districtPointsV2.Count - 1] - CityWorldV2.Flat(p)).Length >= 4))
+            {
+                _districtPointsV2.Add(CityWorldV2.Flat(p));
+                UpdateDistrictGuideV2();
+            }
+            else if (IsTerraformAction(_activeTool) &&
+                (_terrainPointsV2.Count == 0 || (_terrainPointsV2[_terrainPointsV2.Count - 1] - CityWorldV2.Flat(p)).Length > 4))
+            {
+                _terrainPointsV2.Add(CityWorldV2.Flat(p));
+                PreviewTerrainBrushV2(CityWorldV2.Flat(p));
+            }
+            else if (ManualPlacementToolV2) PreviewBuildingV2(p);
+            _lastPointerPos = position;
+        }
+
+        private void EndWorldGestureV2(Vector2 position)
+        {
+            if (!_isDragging) return;
+            _isDragging = false;
+            if (IsPointerOverUI(position) || !GroundV2(position, out var p)) { CancelWorldGestureV2(); return; }
+            var point = CityWorldV2.Flat(p);
+            var city = _worldV2.City;
+            if (!PanToolV2 && (RoadToolV2 || RailToolV2) && _startV2.HasValue)
+            {
+                if (!_waitingForEndV2 && !IsPanMovement(position))
+                {
+                    _waitingForEndV2 = true;
+                    ShowAnchorV2();
+                    return;
+                }
+                _waitingForEndV2 = false;
+                if (_cancelAnchorV2 != null) _cancelAnchorV2.gameObject.SetActive(false);
+                if (_guideV2 != null) { _guideV2.loop = false; _guideV2.positionCount = 0; }
+            }
+            if (PanToolV2)
+            {
+                if (!_panMoved) InspectV2(point);
+            }
+            else if (InspectorToolV2) { ReviewEntityActionV2(point); return; }
+            else if (RoadToolV2 && _startV2.HasValue)
+            {
+                _endV2 = p;
+                RequoteRoadV2();
+                ShowRoadReviewV2();
+                return;
+            }
+            else if (RailToolV2 && _startV2.HasValue)
+            {
+                _endV2 = p;
+                ShowRailReviewV2();
+                return;
+            }
+            else if (UsingDeepZoning)
+            {
+                PaintZoneV2(point);
+                FinishZoneStrokeV2();
+                return;
+            }
+            else if (PolygonToolV2)
+            {
+                UpdateDistrictGuideV2();
+                ShowSiteReviewV2(_activeTool == BuildTool.District ? UiText.DistrictHint : UiText.CustomParkHint,
+                    _districtPointsV2.Count >= 3, ConfirmPolygonV2);
+                return;
+            }
+            else if (IsTerraformAction(_activeTool))
+            {
+                _terrainPointsV2.Add(point);
+                PreviewTerrainBrushV2(point);
+                ShowSiteReviewV2(UiText.Terraform, true, ConfirmTerrainV2);
+                return;
+            }
+            else if (_activeTool == BuildTool.Bulldoze)
+            {
+                PickDemolitionV2(point);
+                return;
+            }
+            else if (_activeTool == BuildTool.Diamond) { ReviewDiamondV2(point); return; }
+            else if (TransitRouteToolV2) { TapRouteStopV2(point); return; }
+            else if (_activeTool is BuildTool.RailYard or BuildTool.PortYard) TapYardV2(point);
+            else if (_activeTool == BuildTool.RoadEdit) { OpenRoadEditV2(point); return; }
+            else if (_activeTool == BuildTool.TrafficLight) { ReviewTrafficLightV2(point); return; }
+            else if (ManualPlacementToolV2)
+            {
+                PreviewBuildingV2(p);
+                _buildPlacementV2.SetActive(true);
+                _buildPlacementV2.transform.SetAsLastSibling();
+                return;
+            }
+            CancelWorldGestureV2();
+        }
+
+        private GameObject _siteReviewV2;
+        private Button _siteConfirmV2;
+        private Text _siteQuoteV2;
+        private Action _siteActionV2;
+
+        private void ShowSiteReviewV2(string label, bool allowed, Action confirm, string button = UiText.UiKitApply)
+        {
+            if (_siteReviewV2 == null)
+            {
+                (_siteReviewV2, _siteConfirmV2) = CreateUiActionArea(_safeAreaRoot, UiText.UiKitApply,
+                    () => _siteActionV2?.Invoke(), CancelWorldGestureV2);
+                var rect = (RectTransform)_siteReviewV2.transform;
+                rect.offsetMax += Vector2.up * 30;
+                _siteQuoteV2 = BuildLabel(rect, "", UiTheme.SmallSize, Vector2.up, Vector2.one,
+                    new Vector2(8, -28), new Vector2(-8, -4));
+            }
+            _siteActionV2 = confirm;
+            UiButtonCaption(_siteConfirmV2).text = button;
+            _siteQuoteV2.text = label;
+            _siteConfirmV2.interactable = allowed;
+            _siteReviewV2.SetActive(true);
+            _siteReviewV2.transform.SetAsLastSibling();
+        }
+
+        private void ConfirmPolygonV2()
+        {
+            var city = _worldV2.City;
+            var ring = _districtPointsV2.ToArray();
+            if (_activeTool == BuildTool.District)
+            {
+                var id = city.Districts.CreateDistrict(UiText.NewDistrictName(city.Districts.Version + 1), 2, ring);
+                if (!city.Districts.TryGetSnapshot(id, out var district))
+                {
+                    ShowToast(UiText.DistrictNeedsBoundary, UiTheme.Warning, UiIcon.Info);
+                    return;
+                }
+                _worldV2.RememberChange(() => city.Districts.RemoveDistrict(id), () =>
+                {
+                    city.Districts.RestoreAt(district);
+                    return true;
+                });
+            }
+            else
+            {
+                bool built = _activeTool == BuildTool.CustomPlaza
+                    ? city.Buildings.TryPlaceCustomPlaza(ring, out var placement)
+                    : city.Buildings.TryPlaceCustomPark(ring, out placement);
+                if (!built)
+                {
+                    ShowToast(UiText.InvalidBuildingSite, UiTheme.Warning, UiIcon.Info);
+                    return;
+                }
+                _worldV2.RememberChange(placement.Undo, placement.Redo);
+            }
+            CancelWorldGestureV2();
+        }
+
+        private void PreviewTerrainBrushV2(Vec2 center)
+        {
+            var guide = GuideV2();
+            guide.loop = true;
+            guide.positionCount = 24;
+            var terrain = _worldV2.City.Terrain;
+            float radius = TerrainBrushRadius * 4;
+            for (int i = 0; i < guide.positionCount; i++)
+            {
+                float angle = i * Mathf.PI * 2 / guide.positionCount;
+                float x = center.X + Mathf.Cos(angle) * radius;
+                float z = center.Z + Mathf.Sin(angle) * radius;
+                guide.SetPosition(i, new Vector3(x, terrain.SampleHeight(x, z) + .2f, z));
+            }
+        }
+
+        private void ConfirmTerrainV2()
+        {
+            _worldV2.Terraform(_terrainPointsV2, TerrainBrushRadius * 4, _activeTool, _startV2?.Y ?? 0);
+            CancelWorldGestureV2();
+        }
+
+        private bool ManualPlacementToolV2 => _activeBuildingModel != BuildingModel.Default &&
+            !PanToolV2 && !UsingDeepZoning && !PolygonToolV2 && !TransitRouteToolV2 &&
+            _activeTool is not (BuildTool.RailYard or BuildTool.PortYard or BuildTool.Bulldoze);
+
+        private GameObject _buildingGhostV2, _buildPlacementV2;
+        private Mesh _buildingGhostMeshV2;
+        private Material _buildingGhostMaterialV2;
+        private Button _buildPlacementConfirmV2;
+        private Text _buildingPlacementQuoteV2;
+        private Vec2 _placementPointV2;
+
+        private void PreviewBuildingV2(Vec3 point)
+        {
+            if (_buildingGhostV2 == null)
+            {
+                _buildingGhostV2 = new GameObject("V2 building preview");
+                _buildingGhostV2.transform.SetParent(transform, false);
+                _buildingGhostMeshV2 = new Mesh { name = "Building preview" };
+                _buildingGhostV2.AddComponent<MeshFilter>().sharedMesh = _buildingGhostMeshV2;
+                _buildingGhostMaterialV2 = new Material(_vertexColorMat) { renderQueue = 3000 };
+                _buildingGhostMaterialV2.SetFloat("_XCityOpacity", .78f);
+                _buildingGhostMaterialV2.SetInt("_XCitySrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                _buildingGhostMaterialV2.SetInt("_XCityDstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                var renderer = _buildingGhostV2.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial = _buildingGhostMaterialV2;
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                (_buildPlacementV2, _buildPlacementConfirmV2) = CreateUiActionArea(_safeAreaRoot,
+                    UiText.UiKitApply, ConfirmManualPlacementV2, CancelWorldGestureV2);
+                var rect = (RectTransform)_buildPlacementV2.transform;
+                rect.offsetMax += Vector2.up * 30;
+                _buildingPlacementQuoteV2 = BuildLabel(rect, "", UiTheme.SmallSize, Vector2.up, Vector2.one,
+                    new Vector2(8, -28), new Vector2(-8, -4));
+                _buildPlacementV2.SetActive(false);
+            }
+            _placementPointV2 = CityWorldV2.Flat(point);
+            var model = _activeBuildingModel;
+            bool valid = _worldV2.City.Buildings.TryQuoteManualPlacement(model, _placementPointV2, 0, 1, out var building);
+            if (_lastBuildingGhostModel != model)
+            {
+                _lastBuildingGhostModel = model;
+                _buildingPreviewMeshBuilder.Clear();
+                BuildingRendererV2.BuildLocal(_buildingPreviewMeshBuilder, building, true);
+                _buildingPreviewMeshBuilder.ApplyTo(_buildingGhostMeshV2);
+            }
+            _buildingGhostV2.SetActive(true);
+            _buildingGhostV2.transform.position = RoadRibbonRenderer.Vector(valid ? building.Position : point);
+            _buildingGhostV2.transform.rotation = Quaternion.Euler(0, building.YawRadians * Mathf.Rad2Deg, 0);
+            _buildingGhostMaterialV2.color = valid ? Color.white : new Color(1f, .24f, .24f);
+            _buildPlacementConfirmV2.interactable = valid;
+            _buildingPlacementQuoteV2.text = valid ? UiText.Price(BuildingCatalog.Get(model).Cost, false) : UiText.InvalidBuildingSite;
+        }
+
+        private readonly MeshBuilder _buildingPreviewMeshBuilder = new MeshBuilder(true);
+        private BuildingModel _lastBuildingGhostModel;
+
+        private void ConfirmManualPlacementV2()
+        {
+            if (!_worldV2.PlaceBuilding(_activeBuildingModel, _placementPointV2))
+            {
+                ShowToast(UiText.InvalidBuildingSite, UiTheme.Warning, UiIcon.Info);
+                return;
+            }
+            CancelWorldGestureV2();
+            _audio?.PlayBuild();
+        }
+
+        private void InspectV2(Vec2 point)
+        {
+            _inspectBuildingV2 = _worldV2.FindBuilding(point, out var b) ? b.Id : default;
+            _inspectBusStopV2 = !_inspectBuildingV2.IsValid && FindBusStopV2(point, out var stop) ? stop.Id : default;
+            _inspectRoadV2 = !_inspectBuildingV2.IsValid && !_inspectBusStopV2.Value.IsValid &&
+                _worldV2.FindRoad(point, out var road) ? road.Id : default;
+            _inspectDistrictV2 = default;
+            if (SelectedOverlay == CityOverlayMode.District)
+                _worldV2.City.Districts.TryFindDistrictAt(point, out _inspectDistrictV2);
+            _inspectZoneV2 = !_inspectBuildingV2.IsValid && !_inspectRoadV2.IsValid &&
+                _worldV2.FindZone(point, out var zone) ? zone.Id : default;
+            if (SelectedTargetV2 == default && _pinnedV2 != default) SelectedTargetV2 = _pinnedV2;
+            RefreshInspectorV2();
+        }
+
+        private void RefreshInspectorV2()
+        {
+            if (_entityActionV2 == null) return;
+            var city = _worldV2.City;
+            string title = null, subtitle = "", body = "";
+            bool hasBuilding = city.Buildings.TryGet(_inspectBuildingV2, out var building);
+            if (city.Districts.TryGetSummary(_inspectDistrictV2, out var selectedDistrict))
+            {
+                title = selectedDistrict.Name;
+                subtitle = UiText.DistrictArea(selectedDistrict.Area);
+            }
+            else if (hasBuilding)
+            {
+                title = BuildingCatalog.Get(building.Model).Name;
+                subtitle = $"#{building.Id}";
+                body = UiText.BuildingServices(building.ResidentCount, building.Powered, building.Watered);
+                if (city.Districts.TryGetSummary(building.DistrictId, out var district))
+                    body += "\n" + district.Name;
+            }
+            else if (city.Transit.TryGetStop(_inspectBusStopV2, out _))
+            {
+                title = UiText.BusStop;
+            }
+            else if (city.Roads.TryGetEdge(_inspectRoadV2, out var edge))
+            {
+                title = UiText.RoadKind(edge.Kind);
+                subtitle = $"#{edge.Id} · {edge.Length:N1} m";
+                body = UiText.Elevation(edge.Elevation);
+            }
+            else if (city.Zones.TryGetSlot(_inspectZoneV2, out var slot))
+            {
+                title = UiText.ZoneCategory(slot.Category);
+                subtitle = $"#{slot.Id}";
+                body = UiText.Density(slot.Density);
+                if (slot.Category != ZoneCategory.None && !slot.OccupyingBuilding.IsValid)
+                    body += "\n" + (slot.Row > 0 ? UiText.ZoneInteriorRow :
+                        UiText.ZoneGrowth(city.Economy.GrowthReason(slot), slot.Category));
+            }
+
+            bool open = title != null && ViewingMap;
+            if (open)
+            {
+                _infoTitle.text = title;
+                _infoSubtitle.text = subtitle;
+                _infoBody.text = body;
+                _infoBody.gameObject.SetActive(true);
+            }
+            if (open) RefreshEntityControlsV2(building);
+            bool action = open && !building.ParentBuildingId.IsValid &&
+                (building.Type == CellType.School || building.Model == BuildingModel.RailStation ||
+                    building.Type != CellType.FarmField && (building.Model == BuildingModel.RiceFarm || building.Model == BuildingModel.VegetableFarm));
+            _entityActionV2.gameObject.SetActive(action);
+            if (action) UiButtonCaption(_entityActionV2).text = building.Type == CellType.School ? UiText.SchoolWingButton :
+                building.Model == BuildingModel.RailStation ? UiText.RailBuy : UiText.FarmExpand;
+            if (_infoOpen == open) return;
+            _infoOpen = open;
+            if (_infoSlide != null) StopCoroutine(_infoSlide);
+            if (open) _infoPanel.gameObject.SetActive(true);
+            _infoSlide = StartCoroutine(SlideInfoView(open));
+        }
+
+        private LineRenderer GuideV2()
+        {
+            if (_guideV2 != null) return _guideV2;
+            var root = new GameObject("V2 placement guide");
+            root.transform.SetParent(transform, false);
+            _guideV2 = root.AddComponent<LineRenderer>();
+            _guideV2.sharedMaterial = _roadMat;
+            _guideV2.widthMultiplier = .28f;
+            return _guideV2;
+        }
+
+        private LineRenderer ReviewGuideV2(Color color)
+        {
+            if (_reviewGuideMaterialV2 == null)
+            {
+                _reviewGuideMaterialV2 = new Material(Resources.Load<Shader>("XCityOverlay"));
+                _reviewGuideMaterialV2.SetFloat("_UseVertexAlpha", 1);
+            }
+            var line = GuideV2();
+            line.sharedMaterial = _reviewGuideMaterialV2;
+            line.startColor = line.endColor = color;
+            return line;
+        }
+
+        private void UpdateDistrictGuideV2()
+        {
+            var line = GuideV2();
+            line.loop = _districtPointsV2.Count > 2;
+            line.positionCount = _districtPointsV2.Count;
+            for (int i = 0; i < _districtPointsV2.Count; i++)
+            {
+                var p = _districtPointsV2[i];
+                line.SetPosition(i, new Vector3(p.X, _worldV2.City.Terrain.SampleHeight(p.X, p.Z) + .25f, p.Z));
+            }
+        }
+
+        private readonly HashSet<V2.EntityId> _zoneSelectionV2 = new HashSet<V2.EntityId>();
+        private readonly HashSet<V2.EntityId> _zonePreviewValidIdsV2 = new HashSet<V2.EntityId>();
+        private ZoneStripOverlayV2 _zonePreviewV2;
+        private GameObject _zoneReviewV2;
+        private Button _zoneConfirmV2;
+        private Text _zoneQuoteV2;
+        private Vec2? _zoneBrushLastV2;
+        private bool _zoneAddingV2, _zoneFirstHintShownV2;
+        private int _zoneValidV2;
+        private ZoneCategory PaintCategoryV2 => _activeTool == BuildTool.Residential ? ZoneCategory.Residential :
+            _activeTool == BuildTool.Commercial ? ZoneCategory.Commercial : ZoneCategory.Industrial;
+        private ZoneDensity PaintDensityV2 => (ZoneDensity)(FrontageZoneDensity ?? Density.Low);
+
+        private void CommitZoneStrokeV2()
+        {
+            var city = _worldV2.City;
+            var zones = city.Zones;
+            zones.SyncWithRoadNetwork();
+            var before = new Dictionary<V2.EntityId, ZoneSlot>(_zoneValidV2);
+            var after = new Dictionary<V2.EntityId, ZoneSlot>(_zoneValidV2);
+            var category = PaintCategoryV2;
+            var density = PaintDensityV2;
+            foreach (var id in _zonePreviewValidIdsV2)
+            {
+                if (!zones.TryGetSlot(id, out var slot) || !ZoneStripSystem.CanPaint(slot, category, density)) continue;
+                before.Add(id, slot);
+                slot.Category = category;
+                slot.Density = density;
+                after.Add(id, slot);
+            }
+            if (before.Count == 0 || before.Count != _zoneValidV2 || !zones.ApplyPaintHistory(before, after, true))
+            {
+                RefreshZonePreviewV2();
+                ShowToast(UiText.ZoneSelectionChanged, UiTheme.Warning, UiIcon.Info);
+                return;
+            }
+            _worldV2.RememberChange(() => Apply(after, before), () => Apply(before, after));
+            city.Economy.RefreshZoneGrowthReport(refreshUtilities: true);
+            if (!_zoneFirstHintShownV2 && (city.Economy.WaitingZones(ZoneGrowthReason.NoPower) > 0 ||
+                city.Economy.WaitingZones(ZoneGrowthReason.NoWater) > 0 || city.Economy.WaitingZones(ZoneGrowthReason.NoSewage) > 0))
+            {
+                _zoneFirstHintShownV2 = true;
+                ShowToast(UiText.ZoneFirstUtilities, UiTheme.Warning, UiIcon.Info, lines: 3);
+            }
+            CancelWorldGestureV2();
+            RefreshTopBarV2();
+
+            bool Apply(IReadOnlyDictionary<V2.EntityId, ZoneSlot> from, IReadOnlyDictionary<V2.EntityId, ZoneSlot> to)
+            {
+                if (!zones.ApplyPaintHistory(from, to)) return false;
+                city.Economy.RefreshZoneGrowthReport();
+                return true;
+            }
+        }
+
+        private void PaintZoneV2(Vec2 p)
+        {
+            var zones = _worldV2.City.Zones;
+            var last = _zoneBrushLastV2 ?? p;
+            float length = (p - last).Length;
+            if (_zoneBrushLastV2.HasValue && length < .25f) return;
+            int steps = Mathf.Max(1, Mathf.CeilToInt(length / 2));
+            int count = _zoneSelectionV2.Count;
+            for (int i = 1; i <= steps; i++)
+                zones.CollectPaintSlots(Vec2.Lerp(last, p, i / (float)steps), ZoneBrushDepth, FillZoneSideV2, _zoneSelectionV2);
+            _zoneBrushLastV2 = p;
+            if (count != _zoneSelectionV2.Count) RefreshZonePreviewV2();
+        }
+
+        private void RefreshZonePreviewV2()
+        {
+            if (_zoneSelectionV2.Count == 0) return;
+            _zonePreviewV2 ??= new ZoneStripOverlayV2(_worldV2.City.Zones, transform);
+            _zonePreviewV2.ShowPaintPreview(_zoneSelectionV2, PaintCategoryV2, PaintDensityV2, _zonePreviewValidIdsV2);
+            _zoneValidV2 = _zonePreviewValidIdsV2.Count;
+            if (_zoneReviewV2 != null && _zoneReviewV2.activeSelf)
+            {
+                _zoneConfirmV2.interactable = _zoneValidV2 > 0;
+                _zoneQuoteV2.text = UiText.ZoneReview(_zoneValidV2);
+            }
+        }
+
+        private void FinishZoneStrokeV2()
+        {
+            if (_zoneSelectionV2.Count == 0) { CancelWorldGestureV2(); return; }
+            RefreshZonePreviewV2();
+            if (_quickBuildV2 && _zoneValidV2 > 0) { CommitZoneStrokeV2(); return; }
+            if (_zoneReviewV2 == null)
+            {
+                (_zoneReviewV2, _zoneConfirmV2) = CreateUiActionArea(_safeAreaRoot, UiText.ZoneConfirm,
+                    CommitZoneStrokeV2, CancelWorldGestureV2, UiText.ZoneAddMore, UiIcon.Road, AddZoneStrokeV2);
+                var rect = (RectTransform)_zoneReviewV2.transform;
+                rect.offsetMax += Vector2.up * 28;
+                _zoneQuoteV2 = BuildLabel(rect, "", UiTheme.SmallSize, Vector2.up, Vector2.one,
+                    new Vector2(8, -28), new Vector2(-8, -4));
+            }
+            _zoneAddingV2 = false;
+            _zoneReviewV2.SetActive(true);
+            _buildingStylePicker?.SetActive(false);
+            _zoneReviewV2.transform.SetAsLastSibling();
+            RefreshZonePreviewV2();
+        }
+
+        private void AddZoneStrokeV2()
+        {
+            _zoneAddingV2 = true;
+            _zoneReviewV2.SetActive(false);
+            RefreshBuildingStylePicker();
+        }
+
+        private void AdjustV2Elevation(float delta)
+        {
+            _liftV2 = Mathf.Clamp(_liftV2 + delta, -30, 30);
+            if (_endV2.HasValue) { RequoteRoadV2(); ShowRoadReviewV2(); }
+        }
+
+        private void RequoteRoadV2()
+        {
+            if (!_startV2.HasValue || !_endV2.HasValue) return;
+            var city = _worldV2.City;
+            var start = _startV2.Value;
+            var end = SnapRoadV2(_endV2.Value, start, _anchorTangentV2);
+            Vec3 target = ResolveSnapV2(end);
+            var displacement = target - start;
+            if (displacement.Length < 1)
+            {
+                _roadPlanV2 = null;
+                ClearRoadGhostV2();
+                return;
+            }
+            var right = new Vec3(displacement.Z, 0, -displacement.X).Normalized * _bendV2 * displacement.Length;
+            var kind = ToolRoadKindV2(_activeTool == BuildTool.AvenueOverpass ? RoadKind.Avenue : _activeRoadType switch
+            {
+                RoadType.Avenue => RoadKind.Avenue, RoadType.OneWay => RoadKind.OneWay, RoadType.Boulevard => RoadKind.Boulevard,
+                RoadType.Pedestrian => RoadKind.Pedestrian, RoadType.Highway => RoadKind.Highway, _ => RoadKind.Street
+            });
+            float lift = EffectiveLiftV2;
+            var request = new RoadBuildRequest
+            {
+                Curve = new CubicBezier3D(start, start + displacement / 3 + right, target - displacement / 3 + right, target),
+                ElevationOffset = lift, Kind = kind, Budget = city.Economy.AvailableFunds,
+                StartNode = lift == 0 ? _startSnapV2.TargetNode : default,
+                EndNode = lift == 0 ? end.TargetNode : default,
+                StartSplitEdge = lift == 0 ? _startSnapV2.TargetEdge : default,
+                EndSplitEdge = lift == 0 ? end.TargetEdge : default,
+                IsBlocked = (p, _) => _worldV2.FindBuilding(CityWorldV2.Flat(p), out var lot) &&
+                    p.Y >= lot.Position.Y - 1 && p.Y < lot.Position.Y + lot.Height + 1
+            };
+            RoadBuilderV2.QuoteRoad(city.Roads, city.Terrain, request, out _roadPlanV2);
+            CheckRampAnchorV2(end);
+            _lastSnapKindV2 = end.Kind;
+            if (end.HasGuideline && end.Direction.LengthSq > 0)
+            {
+                var line = GuideV2();
+                var dir = end.Direction.Normalized;
+                var origin = end.GuidelineOrigin;
+                line.loop = false;
+                line.positionCount = 2;
+                line.SetPosition(0, new Vector3(origin.X - dir.X * 28, target.Y + lift + .2f, origin.Z - dir.Z * 28));
+                line.SetPosition(1, new Vector3(origin.X + dir.X * 28, target.Y + lift + .2f, origin.Z + dir.Z * 28));
+            }
+            else if (_guideV2 != null)
+            {
+                _guideV2.positionCount = 0;
+                _guideV2.sharedMaterial = _roadMat;
+                _guideV2.startColor = _guideV2.endColor = Color.white;
+            }
+            DrawRoadGhostV2(lift);
+        }
+
+        private RoadSnapKind _lastSnapKindV2;
+
+        private void DrawRoadGhostV2(float lift)
+        {
+            ClearRoadGhostV2();
+            if (_roadPlanV2?.IsValid != true) return;
+            var city = _worldV2.City;
+            var ghost = RoadBuilderV2.MakePreview(_roadPlanV2);
+            if (ghost == null) return;
+            _ghostRootV2 = new GameObject("V2 road quote").transform;
+            _ghostRootV2.SetParent(transform, false);
+            _ghostRootV2.localPosition = Vector3.up * .07f;
+            _ghostMaterialV2 ??= new Material(_vertexColorMat) { color = new Color(.62f, .84f, 1) };
+            _ghostV2 = new RoadRibbonRenderer(_ghostRootV2, ghost, city.Terrain, _ghostMaterialV2, _ghostMaterialV2,
+                _waterMat, _waterMat, roadsOnly: true) { UndergroundOverlay = lift < 0 };
+        }
+
+        private void ShowRoadReviewV2()
+        {
+            if (_reviewV2 == null)
+            {
+                (_reviewV2, _confirmV2) = CreateUiActionArea(_safeAreaRoot, UiText.InspectorBuildRoad, ConfirmRoadV2, CancelWorldGestureV2);
+                var row = _reviewV2.transform.Find("Actions");
+                ElevationButton(UiIcon.ExpandMore, -2);
+                ElevationButton(UiIcon.ExpandLess, 2);
+                void ElevationButton(string icon, int delta)
+                {
+                    var button = CreateUiSecondaryButton(row, UiText.ElevationStep, () => AdjustV2Elevation(delta));
+                    var caption = UiButtonCaption(button);
+                    caption.rectTransform.anchorMax = new Vector2(1, .48f);
+                    caption.fontSize = UiTheme.TinySize;
+                    BuildLabel(button.transform, icon, UiTheme.BodySize, new Vector2(0, .4f), Vector2.one,
+                        Vector2.zero, Vector2.zero).font = UiTheme.IconFont;
+                }
+                var rect = (RectTransform)_reviewV2.transform;
+                // Bend slider: centre is straight, left/right curve to that side; both ends stay fixed.
+                rect.offsetMax += new Vector2(80, 26);
+                var bendRow = BuildRect(rect, "Bend", Vector2.right, Vector2.right,
+                    new Vector2(-156, 4), new Vector2(-2, 4 + UiTheme.MinTouch));
+                _bendSliderV2 = CreateUiLabeledSlider(bendRow, UiText.UnifiedRampCurve, -MaxBendV2, MaxBendV2, _bendV2, value =>
+                {
+                    _bendV2 = Mathf.Abs(value) < .01f ? 0 : value;
+                    RequoteRoadV2();
+                    ShowRoadReviewV2();
+                }, markZero: true);
+                _quoteV2 = BuildLabel(rect, "", UiTheme.SmallSize, Vector2.up, Vector2.one, new Vector2(8, -28), new Vector2(-8, -4));
+            }
+            _bendSliderV2.SetValueWithoutNotify(_bendV2);
+            _reviewV2.SetActive(true);
+            _reviewV2.transform.SetAsLastSibling();
+            _confirmV2.interactable = _roadPlanV2?.IsValid == true && !_rampAnchorMissingV2;
+            float length = 0;
+            if (_roadPlanV2?.IsValid == true)
+                for (int i = 0; i < _roadPlanV2.NewEdges.Count; i++) length += _roadPlanV2.NewEdges[i].Length;
+            _quoteV2.text = _roadPlanV2 == null ? UiText.DragRoadLength : _rampAnchorMissingV2 ? UiText.RampNeedsHighway :
+                _roadPlanV2.IsValid ? UiText.RoadReviewV2(_roadPlanV2.EstimatedCost, length, EffectiveLiftV2, _lastSnapKindV2) :
+                UiText.RoadFailure(_roadPlanV2.Failure);
+        }
+
+        private void ConfirmRoadV2()
+        {
+            if (_roadPlanV2?.IsValid != true || _rampAnchorMissingV2) return;
+            if (_worldV2.City.Economy.TryBuildRoad(_roadPlanV2, out var undo, out var redo))
+            {
+                _worldV2.RememberChange(undo, redo);
+                _worldV2.City.Zones.SyncWithRoadNetwork();
+                CancelWorldGestureV2();
+            }
+            else
+            {
+                RequoteRoadV2();
+                ShowRoadReviewV2();
+            }
+        }
+
+        private void ClearRoadGhostV2()
+        {
+            _ghostV2?.Dispose();
+            _ghostV2 = null;
+            if (_ghostRootV2 != null) { _ghostRootV2.gameObject.SetActive(false); Destroy(_ghostRootV2.gameObject); }
+            _ghostRootV2 = null;
+        }
+
+        private void CancelWorldGestureV2()
+        {
+            _waitingForEndV2 = false;
+            if (_cancelAnchorV2 != null) _cancelAnchorV2.gameObject.SetActive(false);
+            _zoneSelectionV2.Clear();
+            _zonePreviewValidIdsV2.Clear();
+            _zoneBrushLastV2 = null;
+            _zoneAddingV2 = false;
+            _zoneValidV2 = 0;
+            _zonePreviewV2?.SetVisible(false);
+            if (_zoneReviewV2 != null && _zoneReviewV2.activeSelf)
+            {
+                _zoneReviewV2.SetActive(false);
+                RefreshBuildingStylePicker();
+            }
+            if (_railReviewV2 != null) _railReviewV2.SetActive(false);
+            CloseDemolitionPickerV2();
+            if (_siteReviewV2 != null) _siteReviewV2.SetActive(false);
+            _siteActionV2 = null;
+            foreach (var guide in _diamondGuidesV2) guide.positionCount = 0;
+            if (_buildPlacementV2 != null) _buildPlacementV2.SetActive(false);
+            if (_buildingGhostV2 != null) _buildingGhostV2.SetActive(false);
+            _startV2 = _endV2 = null;
+            _anchorTangentV2 = null;
+            _roadPlanV2 = null;
+            _districtPointsV2.Clear();
+            _terrainPointsV2.Clear();
+            if (_guideV2 != null)
+            {
+                _guideV2.positionCount = 0;
+                _guideV2.sharedMaterial = _roadMat;
+                _guideV2.startColor = _guideV2.endColor = Color.white;
+            }
+            _snapV2.Reset();
+            if (_entityReviewV2 != null) _entityReviewV2.SetActive(false);
+            if (_reviewV2 != null) _reviewV2.SetActive(false);
+            ClearRoadGhostV2();
+            _rampAnchorMissingV2 = false;
+            CloseRoadEditV2();
+            CancelRouteV2();
+        }
+    }
+}

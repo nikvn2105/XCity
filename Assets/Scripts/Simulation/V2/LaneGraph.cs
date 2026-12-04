@@ -1,0 +1,579 @@
+using System;
+using System.Collections.Generic;
+
+namespace XCity.V2
+{
+    // Lane IDs belong to one built graph version.
+    public readonly struct LaneId : IEquatable<LaneId>
+    {
+        private readonly int _value;
+        internal LaneId(int index, bool connector) => _value = (connector ? -1 : 1) * (index + 1);
+        public static LaneId Invalid => default;
+        public bool IsValid => _value != 0;
+        public bool IsConnector => _value < 0;
+        public int Index => Math.Abs(_value) - 1;
+        public bool Equals(LaneId other) => _value == other._value;
+        public override bool Equals(object obj) => obj is LaneId id && Equals(id);
+        public override int GetHashCode() => _value;
+        public static bool operator ==(LaneId a, LaneId b) => a.Equals(b);
+        public static bool operator !=(LaneId a, LaneId b) => !a.Equals(b);
+    }
+
+    // Distance on a bend differs between the inner and outer lanes. Invert a table
+    // for the offset curve, then evaluate the actual offset and its derivative.
+    internal sealed class OffsetLaneCurve
+    {
+        private readonly CubicBezier3D _curve;
+        private readonly float _offset, _start, _end;
+        private readonly float[] _lengths;
+        internal readonly Bounds2D Bounds;
+        public float Length => _lengths[_lengths.Length - 1];
+        public OffsetLaneCurve(RoadEdge edge, float offset, float startTrim, float endTrim, bool forward)
+        {
+            _curve = edge.Curve;
+            _offset = offset;
+            Bounds = _curve.ComputeBounds2D(Math.Abs(offset));
+            float a = _curve.ParameterAtDistance(startTrim), b = _curve.ParameterAtDistance(edge.Length - endTrim);
+            _start = forward ? a : b;
+            _end = forward ? b : a;
+            int steps = Math.Max(32, (int)Math.Ceiling((edge.Length - startTrim - endTrim) / 2f));
+            _lengths = new float[steps + 1];
+            Evaluate(_start, out var last, out _);
+            for (int i = 1; i <= steps; i++)
+            {
+                Evaluate(Parameter(i), out var point, out _);
+                _lengths[i] = _lengths[i - 1] + (point - last).Length;
+                last = point;
+            }
+        }
+        private float Parameter(float step) => _start + (_end - _start) * (step / (_lengths.Length - 1));
+        private void Evaluate(float t, out Vec3 pos, out Vec3 tangent)
+        {
+            var d = _curve.Derivative(t);
+            var horizontal = new Vec2(d.X, d.Z);
+            var right = (horizontal.LengthSq > 0 ? horizontal : new Vec2(_curve.Tangent(t).X, _curve.Tangent(t).Z)).Normalized.PerpRight;
+            pos = _curve.Evaluate(t) + new Vec3(right.X, 0, right.Z) * _offset;
+            var second = _curve.SecondDerivative(t);
+            var dr = new Vec2(second.Z, -second.X);
+            if (horizontal.Length > 1e-6f)
+                dr = (dr - right * Vec2.Dot(right, dr)) / horizontal.Length;
+            tangent = horizontal.Length > 1e-6f ? (d + new Vec3(dr.X, 0, dr.Z) * _offset).Normalized : _curve.Tangent(t);
+            if (_start > _end) tangent = tangent * -1;
+        }
+        // Convert a roadside anchor on the centre spline to directed offset-lane metres.
+        internal float DistanceAtReference(float distance)
+        {
+            if (distance < 0 || distance > _curve.Length) return -1;
+            return DistanceAtParameter(_curve.ParameterAtDistance(distance));
+        }
+        internal float DistanceAtParameter(float t)
+        {
+            float f = (t - _start) / (_end - _start);
+            if (!(f >= 0 && f <= 1)) return -1;
+            float index = f * (_lengths.Length - 1);
+            int lower = Math.Min((int)index, _lengths.Length - 2);
+            return _lengths[lower] + (index - lower) * (_lengths[lower + 1] - _lengths[lower]);
+        }
+        public void Sample(float s, out Vec3 pos, out Vec3 tangent) => Evaluate(ParameterAt(s), out pos, out tangent);
+        internal float ParameterAt(float s)
+        {
+            if (s <= 0) return _start;
+            if (s >= Length) return _end;
+            int lo = 0, hi = _lengths.Length - 1;
+            while (hi - lo > 1)
+            {
+                int mid = (lo + hi) / 2;
+                if (_lengths[mid] <= s) lo = mid; else hi = mid;
+            }
+            float span = _lengths[hi] - _lengths[lo];
+            return Parameter(lo + (span > 0 ? (s - _lengths[lo]) / span : 0));
+        }
+    }
+
+    public sealed class EdgeLane
+    {
+        public LaneId Id { get; internal set; }
+        public LaneId LeftAdjacentLane { get; internal set; }
+        public LaneId RightAdjacentLane { get; internal set; }
+        public readonly EntityId EdgeId, FromNode, ToNode;
+        public readonly int LaneIndex;
+        public readonly bool Forward;
+        public readonly RoadLaneAgents AllowedAgents;
+        public readonly float LateralOffset, Width, SpeedLimit, StartTrim, EndTrim, Length;
+        public readonly Vec3 StartPos, StartTangent, EndPos, EndTangent;
+        internal readonly OffsetLaneCurve Geometry;
+        internal readonly float Seconds;
+        internal EdgeLane(RoadEdge edge, RoadProfile profile, int index, float startTrim, float endTrim)
+        {
+            var spec = profile.Lanes[index];
+            EdgeId = edge.Id;
+            LaneIndex = index;
+            Forward = spec.Forward;
+            FromNode = Forward ? edge.StartNode : edge.EndNode;
+            ToNode = Forward ? edge.EndNode : edge.StartNode;
+            LateralOffset = spec.LateralOffset;
+            Width = spec.Width;
+            SpeedLimit = profile.SpeedLimit;
+            AllowedAgents = spec.AllowedAgents;
+            StartTrim = startTrim;
+            EndTrim = endTrim;
+            Geometry = new OffsetLaneCurve(edge, LateralOffset, startTrim, endTrim, Forward);
+            Length = Geometry.Length;
+            Geometry.Sample(0, out StartPos, out StartTangent);
+            Geometry.Sample(Length, out EndPos, out EndTangent);
+            Seconds = Length * 3.6f / SpeedLimit * (1 + Math.Max(0, edge.TrafficLoad));
+        }
+    }
+
+    public sealed class ConnectorLane
+    {
+        public LaneId Id { get; internal set; }
+        public EntityId NodeId { get; internal set; }
+        public LaneId Incoming { get; internal set; }
+        public LaneId Outgoing { get; internal set; }
+        public CubicBezier3D Curve { get; internal set; }
+        public RoadLaneAgents AllowedAgents { get; internal set; }
+        // Global connector indices, including indices above 63 at busy junctions.
+        internal readonly List<int> Conflicts = new List<int>();
+        public IReadOnlyList<int> ConflictIndices => Conflicts;
+    }
+
+    // A search owns its heap and predecessor table. Link tags identify the
+    // traversed lane or sidewalk even when several links join the same nodes.
+    internal sealed class RouteGraph
+    {
+        private readonly List<Vec3> _positions = new List<Vec3>();
+        private readonly List<List<(int To, int Tag, float Cost, RoadLaneAgents Agents)>> _links =
+            new List<List<(int, int, float, RoadLaneAgents)>>();
+        private readonly List<(int Vertex, float Priority)> _heap = new List<(int, float)>();
+        private float[] _cost = Array.Empty<float>();
+        private int[] _prev = Array.Empty<int>(), _tag = Array.Empty<int>();
+        public int Add(Vec3 p)
+        {
+            _positions.Add(p);
+            _links.Add(new List<(int, int, float, RoadLaneAgents)>());
+            return _positions.Count - 1;
+        }
+        public void Link(int from, int to, int tag, float cost, RoadLaneAgents agents) =>
+            _links[from].Add((to, tag, cost, agents));
+        private void Push(int vertex, float priority)
+        {
+            int i = _heap.Count;
+            _heap.Add(default);
+            while (i > 0)
+            {
+                int parent = (i - 1) / 2;
+                if (_heap[parent].Priority <= priority) break;
+                _heap[i] = _heap[parent];
+                i = parent;
+            }
+            _heap[i] = (vertex, priority);
+        }
+        private (int Vertex, float Priority) Pop()
+        {
+            var first = _heap[0];
+            int count = _heap.Count - 1;
+            var last = _heap[count];
+            _heap.RemoveAt(count);
+            if (count == 0) return first;
+            int i = 0;
+            while (2 * i + 1 < count)
+            {
+                int child = 2 * i + 1;
+                if (child + 1 < count && _heap[child + 1].Priority < _heap[child].Priority) child++;
+                if (_heap[child].Priority >= last.Priority) break;
+                _heap[i] = _heap[child];
+                i = child;
+            }
+            _heap[i] = last;
+            return first;
+        }
+        public bool Find(int start, int goal, RoadLaneAgents agent, float maxSpeed, List<int> tags, bool loop = false, int laneCount = 0, HashSet<int> excluded = null)
+        {
+            tags.Clear();
+            if ((uint)start >= _positions.Count || (uint)goal >= _positions.Count) return false;
+            int seed = loop ? _positions.Count : start;
+            if (_cost.Length <= _positions.Count)
+            {
+                _cost = new float[_positions.Count + 1];
+                _prev = new int[_cost.Length];
+                _tag = new int[_cost.Length];
+            }
+            Array.Fill(_cost, float.PositiveInfinity, 0, _positions.Count + 1);
+            _heap.Clear();
+            _cost[seed] = 0;
+            Push(seed, Estimate(seed));
+            while (_heap.Count > 0)
+            {
+                var current = Pop();
+                int from = current.Vertex;
+                if (current.Priority > _cost[from] + Estimate(from)) continue;
+                if (from == goal)
+                {
+                    for (int i = goal; i != seed; i = _prev[i]) tags.Add(_tag[i]);
+                    tags.Reverse();
+                    return true;
+                }
+                foreach (var link in _links[from == _positions.Count ? start : from])
+                {
+                    if (excluded != null && excluded.Contains(link.Tag)) continue;
+                    if (loop && from == seed && start < laneCount && link.To < laneCount) continue;
+                    float next = _cost[from] + link.Cost;
+                    if ((link.Agents & agent) == 0 || next >= _cost[link.To]) continue;
+                    _cost[link.To] = next;
+                    _prev[link.To] = from;
+                    _tag[link.To] = link.Tag;
+                    Push(link.To, next + Estimate(link.To));
+                }
+            }
+            return false;
+            float Estimate(int vertex) => (_positions[vertex == _positions.Count ? start : vertex] - _positions[goal]).Length / maxSpeed;
+        }
+    }
+
+    public readonly struct SidewalkNode
+    {
+        public readonly int Id;
+        public readonly Vec3 Position;
+        internal SidewalkNode(int id, Vec3 position) => (Id, Position) = (id, position);
+    }
+
+    public sealed class SidewalkEdge
+    {
+        public int From { get; internal set; }
+        public int To { get; internal set; }
+        public bool IsCrosswalk { get; internal set; }
+        public EntityId JunctionNodeId { get; internal set; }
+        public bool IsFillet { get; internal set; }
+        public EntityId RoadEdgeId { get; internal set; }
+        public IReadOnlyList<Vec3> Points { get; internal set; }
+        public float Length { get; internal set; }
+    }
+
+    public sealed class SidewalkGraph
+    {
+        private readonly RouteGraph _routes = new RouteGraph();
+        private readonly List<SidewalkNode> _nodes = new List<SidewalkNode>();
+        private readonly List<SidewalkEdge> _edges = new List<SidewalkEdge>();
+        private readonly Dictionary<(EntityId Node, EntityId Edge, bool Right), int> _mouths =
+            new Dictionary<(EntityId, EntityId, bool), int>();
+        public IReadOnlyList<SidewalkNode> Nodes => _nodes;
+        public IReadOnlyList<SidewalkEdge> Edges => _edges;
+        private int Mouth(EntityId node, EntityId edge, bool right, Vec3 p)
+        {
+            int id = _routes.Add(p);
+            _nodes.Add(new SidewalkNode(id, p));
+            _mouths.Add((node, edge, right), id);
+            return id;
+        }
+        private void Join(int from, int to, Vec3[] points, bool crossing, bool fillet, EntityId edge, EntityId junction = default)
+        {
+            float length = 0;
+            for (int i = 1; i < points.Length; i++) length += (points[i] - points[i - 1]).Length;
+            int id = _edges.Count;
+            _edges.Add(new SidewalkEdge
+            {
+                From = from,
+                To = to,
+                Points = points,
+                IsCrosswalk = crossing,
+                IsFillet = fillet,
+                Length = length,
+                RoadEdgeId = edge,
+                JunctionNodeId = junction
+            });
+            _routes.Link(from, to, id, length, RoadLaneAgents.Pedestrian);
+            _routes.Link(to, from, id, length, RoadLaneAgents.Pedestrian);
+        }
+        internal void AddRoad(RoadEdge edge, RoadProfile profile, float startTrim, float endTrim)
+        {
+            if (profile.SidewalkWidth <= 0) return;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                var curve = new OffsetLaneCurve(edge, side * profile.HalfWidth, startTrim, endTrim, true);
+                int segments = Math.Max(1, (int)Math.Ceiling(curve.Length / 3));
+                var points = new Vec3[segments + 1];
+                for (int i = 0; i <= segments; i++) curve.Sample(curve.Length * i / segments, out points[i], out _);
+                int from = Mouth(edge.StartNode, edge.Id, side > 0, points[0]);
+                int to = Mouth(edge.EndNode, edge.Id, side < 0, points[segments]);
+                Join(from, to, points, false, false, edge.Id);
+            }
+        }
+        internal void AddJunction(JunctionGeometry junction)
+        {
+            var arms = junction.Arms;
+            for (int i = 0; i < arms.Length && arms.Length > 1; i++)
+            {
+                var a = arms[i];
+                var b = arms[(i + 1) % arms.Length];
+                if (!_mouths.TryGetValue((junction.NodeId, a.EdgeId, true), out int from) ||
+                    !_mouths.TryGetValue((junction.NodeId, b.EdgeId, false), out int to)) continue;
+                var points = junction.Kind == JunctionKind.StraightThrough
+                    ? new[] { _nodes[from].Position, _nodes[to].Position } : junction.Fillets[i].OuterPoints;
+                Join(from, to, points, false, junction.Fillets.Length > 0, default);
+            }
+            foreach (var walk in junction.Crosswalks)
+            {
+                int left = _mouths[(junction.NodeId, walk.EdgeId, false)];
+                int right = _mouths[(junction.NodeId, walk.EdgeId, true)];
+                Join(left, right, new[] { _nodes[left].Position, walk.Left, walk.Right, _nodes[right].Position },
+                    true, false, walk.EdgeId, junction.NodeId);
+            }
+        }
+        // Result contains traversed sidewalk edge indices in walking order.
+        public bool FindPedestrianPath(int start, int goal, List<int> edges) =>
+            _routes.Find(start, goal, RoadLaneAgents.Pedestrian, 1, edges);
+    }
+
+    public sealed class LaneGraph
+    {
+        private readonly List<EdgeLane> _lanes = new List<EdgeLane>();
+        private readonly List<ConnectorLane> _connectors = new List<ConnectorLane>();
+        private readonly Dictionary<EntityId, int> _first = new Dictionary<EntityId, int>();
+        private readonly List<int> _path = new List<int>();
+        private RouteGraph _routes;
+        private RoadNetworkV2 _network;
+        private ContinuousHeightmap _terrain;
+        internal RoadNetworkV2 SourceNetwork => _network;
+        public int BuiltNetworkVersion { get; private set; } = -1;
+        public IReadOnlyList<EdgeLane> EdgeLanes => _lanes;
+        public IReadOnlyList<ConnectorLane> Connectors => _connectors;
+        public SidewalkGraph Sidewalks { get; private set; }
+        public void Build(RoadNetworkV2 network, ContinuousHeightmap terrain = null)
+        {
+            if (network == null) throw new ArgumentNullException(nameof(network));
+            if (_network == network && _terrain == terrain && network.Version == BuiltNetworkVersion) return;
+            BuiltNetworkVersion = -1;
+            _network = network;
+            _terrain = terrain;
+            _lanes.Clear();
+            _connectors.Clear();
+            _first.Clear();
+            _routes = new RouteGraph();
+            Sidewalks = new SidewalkGraph();
+            var ids = new List<EntityId>();
+            var junctions = new List<JunctionGeometry>();
+            var trims = new Dictionary<(EntityId, EntityId), float>();
+            network.CopyNodeIds(ids);
+            foreach (var id in ids)
+            {
+                var junction = JunctionSolver.Solve(network, id, terrain);
+                junctions.Add(junction);
+                foreach (var arm in junction.Arms) trims.Add((id, arm.EdgeId), arm.TrimDistance);
+            }
+            network.CopyEdgeIds(ids);
+            foreach (var id in ids)
+            {
+                network.TryGetEdge(id, out var edge);
+                var profile = RoadProfile.Get(edge.Kind);
+                int first = _lanes.Count;
+                _first.Add(id, first);
+                float a = trims[(edge.StartNode, id)], b = trims[(edge.EndNode, id)];
+                for (int i = 0; i < profile.Lanes.Length; i++)
+                {
+                    var lane = new EdgeLane(edge, profile, i, a, b) { Id = new LaneId(first + i, false) };
+                    _lanes.Add(lane);
+                    _routes.Add(lane.EndPos);
+                    if (i == 0 || _lanes[first + i - 1].Forward != lane.Forward) continue;
+                    var previous = _lanes[first + i - 1];
+                    if (lane.Forward) { lane.LeftAdjacentLane = previous.Id; previous.RightAdjacentLane = lane.Id; }
+                    else { lane.RightAdjacentLane = previous.Id; previous.LeftAdjacentLane = lane.Id; }
+                    float seconds = 2 + (lane.EndPos - previous.EndPos).Length / (profile.SpeedLimit / 3.6f);
+                    var agents = lane.AllowedAgents & previous.AllowedAgents;
+                    _routes.Link(lane.Id.Index, previous.Id.Index, previous.Id.Index, seconds, agents);
+                    _routes.Link(previous.Id.Index, lane.Id.Index, lane.Id.Index, seconds, agents);
+                }
+                Sidewalks.AddRoad(edge, profile, a, b);
+            }
+            var hits = new List<CurveIntersection>();
+            foreach (var junction in junctions)
+            {
+                AddConnectors(junction, hits);
+                Sidewalks.AddJunction(junction);
+            }
+            BuiltNetworkVersion = network.Version;
+        }
+        private static Vec2 XZ(Vec3 d) => new Vec2(d.X, d.Z);
+        private static bool Divided(RoadKind kind) => kind == RoadKind.Highway || kind == RoadKind.Avenue;
+        private void AddConnectors(JunctionGeometry junction, List<CurveIntersection> hits)
+        {
+            int first = _connectors.Count;
+            foreach (var a in junction.Arms)
+            {
+                _network.TryGetEdge(a.EdgeId, out var edge);
+                var ban = a.IsStartOfEdge ? RoadEditFlags.NoLeftTurnStart : RoadEditFlags.NoLeftTurnEnd;
+                foreach (var b in junction.Arms)
+                {
+                    if (a.EdgeId == b.EdgeId) continue;
+                    var incoming = XZ(a.OutwardTangent).Normalized * -1;
+                    var outgoing = XZ(b.OutwardTangent).Normalized;
+                    float cross = Vec2.Cross(incoming, outgoing);
+                    bool left = cross > .05f;
+                    if (left && ((edge.EditFlags & ban) != 0 ||
+                        junction.Arms.Length > 2 && (Divided(a.Kind) || Divided(b.Kind)))) continue;
+                    if ((a.Kind == RoadKind.Highway || b.Kind == RoadKind.Highway) &&
+                        Vec2.Dot(incoming, outgoing) < 0) continue;
+                    if (CrossesMedian(junction, a, b)) continue;
+                    for (int i = 0; i < RoadProfile.Get(a.Kind).Lanes.Length; i++)
+                        for (int j = 0; j < RoadProfile.Get(b.Kind).Lanes.Length; j++)
+                        {
+                            var from = _lanes[_first[a.EdgeId] + i];
+                            var to = _lanes[_first[b.EdgeId] + j];
+                            if (from.ToNode != junction.NodeId || to.FromNode != junction.NodeId) continue;
+                            // Join a ramp at the outside of the carriageway. Inner lanes
+                            // reach the exit via the regular lane-change links.
+                            if ((a.Kind == RoadKind.Highway && b.Kind == RoadKind.HighwayRamp && from.RightAdjacentLane.IsValid) ||
+                                (a.Kind == RoadKind.HighwayRamp && b.Kind == RoadKind.Highway && to.RightAdjacentLane.IsValid)) continue;
+                            if (junction.Kind == JunctionKind.StraightThrough &&
+                                Math.Abs((from.Forward ? 1 : -1) * from.LateralOffset -
+                                    (to.Forward ? 1 : -1) * to.LateralOffset) > .01f) continue;
+                            AddConnector(junction.NodeId, from, to, Math.Abs(cross));
+                        }
+                }
+            }
+            for (int i = first; i < _connectors.Count; i++)
+                for (int j = i + 1; j < _connectors.Count; j++)
+                {
+                    var a = _connectors[i];
+                    var b = _connectors[j];
+                    if (a.Incoming != b.Incoming && a.Outgoing != b.Outgoing)
+                    {
+                        RoadIntersectionMath.FindIntersectionsXZ(a.Curve, b.Curve, hits);
+                        if (hits.Count == 0) continue;
+                    }
+                    a.Conflicts.Add(j);
+                    b.Conflicts.Add(i);
+                }
+        }
+        private static bool CrossesMedian(JunctionGeometry junction, JunctionArm from, JunctionArm to)
+        {
+            foreach (var arm in junction.Arms)
+            {
+                if (!Divided(arm.Kind) || arm.EdgeId == from.EdgeId || arm.EdgeId == to.EdgeId) continue;
+                var axis = XZ(arm.OutwardTangent).Normalized;
+                foreach (var opposite in junction.Arms)
+                {
+                    if (!Divided(opposite.Kind) || opposite.EdgeId == from.EdgeId || opposite.EdgeId == to.EdgeId ||
+                        Vec2.Dot(axis, XZ(opposite.OutwardTangent).Normalized) > -.95f) continue;
+                    if (Vec2.Cross(axis, XZ(from.OutwardTangent)) * Vec2.Cross(axis, XZ(to.OutwardTangent)) < 0)
+                        return true;
+                }
+            }
+            return false;
+        }
+        private void AddConnector(EntityId node, EdgeLane from, EdgeLane to, float turn)
+        {
+            var agents = from.AllowedAgents & to.AllowedAgents;
+            if (agents == RoadLaneAgents.None) return;
+            float handle = (to.StartPos - from.EndPos).Length / 3;
+            var curve = new CubicBezier3D(from.EndPos, from.EndPos + from.EndTangent * handle,
+                to.StartPos - to.StartTangent * handle, to.StartPos);
+            int vertex = _routes.Add(to.StartPos);
+            var id = new LaneId(_connectors.Count, true);
+            _connectors.Add(new ConnectorLane
+            {
+                Id = id,
+                Incoming = from.Id,
+                Outgoing = to.Id,
+                NodeId = node,
+                Curve = curve,
+                AllowedAgents = agents
+            });
+            float seconds = curve.Length * 3.6f / Math.Min(from.SpeedLimit, to.SpeedLimit) + turn;
+            _routes.Link(from.Id.Index, vertex, vertex, seconds, agents);
+            _routes.Link(vertex, to.Id.Index, to.Id.Index, to.Seconds, agents);
+        }
+        public void SampleLane(LaneId laneId, float distance, out Vec3 position, out Vec3 tangent)
+        {
+            if (!laneId.IsConnector) { _lanes[laneId.Index].Geometry.Sample(distance, out position, out tangent); return; }
+            var c = _connectors[laneId.Index];
+            c.Curve.SampleAtDistance(distance, out position, out tangent);
+            if (c.Curve.Length < 1e-5f) tangent = _lanes[c.Incoming.Index].EndTangent;
+        }
+        private int Vertex(LaneId id) => id.IsConnector ? _lanes.Count + id.Index : id.Index;
+        private bool Supports(LaneId id, RoadLaneAgents mask) => id.IsValid && (id.IsConnector
+            ? id.Index < _connectors.Count && (_connectors[id.Index].AllowedAgents & mask) != 0
+            : id.Index < _lanes.Count && (_lanes[id.Index].AllowedAgents & mask) != 0);
+        public bool FindVehiclePath(LaneId start, LaneId goal, RoadLaneAgents agentMask, List<LaneId> result) =>
+            FindPath(start, goal, agentMask, result, false);
+        internal bool FindPath(LaneId start, LaneId goal, RoadLaneAgents agentMask, List<LaneId> result, bool loop)
+        {
+            result.Clear();
+            if (!Supports(start, agentMask) || !Supports(goal, agentMask) ||
+                !_routes.Find(Vertex(start), Vertex(goal), agentMask, RoadProfile.Get(RoadKind.Highway).SpeedLimit / 3.6f, _path, loop, _lanes.Count))
+                return false;
+            result.Add(start);
+            foreach (int v in _path) result.Add(v < _lanes.Count ? _lanes[v].Id : _connectors[v - _lanes.Count].Id);
+            return true;
+        }
+        public bool FindPedestrianPath(int start, int goal, List<int> result) => Sidewalks.FindPedestrianPath(start, goal, result);
+        public bool FindVehiclePath(Vec2 from, Vec2 to, RoadLaneAgents mask, List<LaneId> result)
+        {
+            result.Clear();
+            if (!FindNearestLane(from, mask, out var a, out float start) || !FindNearestLane(to, mask, out var b, out float end))
+                return false;
+            // Going upstream on the same directed lane requires leaving it and returning.
+            if (a == b && end < start)
+                return FindPath(a, b, mask, result, true);
+            return FindVehiclePath(a, b, mask, result);
+        }
+        internal bool TryFindBusStopLane(SavedBusStop stop, out LaneId laneId, out float laneDistance)
+        {
+            laneId = default;
+            laneDistance = 0;
+            if (Math.Abs((int)stop.Side) != 1 || !_first.TryGetValue(stop.EdgeId.Value, out int first)) return false;
+            var edgeId = stop.EdgeId.Value;
+            float outside = 0;
+            for (int i = first; i < _lanes.Count && _lanes[i].EdgeId == edgeId; i++)
+            {
+                var lane = _lanes[i];
+                float lateral = stop.Side * lane.LateralOffset;
+                if ((lane.AllowedAgents & RoadLaneAgents.Bus) == 0 || lateral <= outside) continue;
+                float distance = lane.Geometry.DistanceAtReference(stop.Distance);
+                if (distance < 9 || distance > lane.Length - 9) continue;
+                outside = lateral;
+                laneId = lane.Id;
+                laneDistance = distance;
+            }
+            return laneId.IsValid;
+        }
+
+        private static float DistanceToBox(Vec2 p, Bounds2D box)
+        {
+            float dx = Math.Max(0, Math.Max(box.MinX - p.X, p.X - box.MaxX));
+            float dz = Math.Max(0, Math.Max(box.MinZ - p.Z, p.Z - box.MaxZ));
+            return dx * dx + dz * dz;
+        }
+        // Distance is arc distance from the start of the returned directed lane.
+        public bool FindNearestLane(Vec2 worldPos, RoadLaneAgents agentMask, out LaneId lane, out float distance)
+        {
+            lane = default;
+            distance = 0;
+            float best = float.PositiveInfinity;
+            foreach (var edge in _lanes)
+            {
+                if ((edge.AllowedAgents & agentMask) == 0 || DistanceToBox(worldPos, edge.Geometry.Bounds) > best) continue;
+                int steps = Math.Max(1, (int)Math.Ceiling(edge.Length / 4));
+                Vec2 last = XZ(edge.StartPos);
+                for (int i = 1; i <= steps; i++)
+                {
+                    float s = edge.Length * i / steps;
+                    edge.Geometry.Sample(s, out var next, out _);
+                    var segment = XZ(next) - last;
+                    float fraction = segment.LengthSq == 0 ? 0 :
+                        Math.Clamp(Vec2.Dot(worldPos - last, segment) / segment.LengthSq, 0, 1);
+                    float d = (last + segment * fraction - worldPos).LengthSq;
+                    if (d < best) { best = d; lane = edge.Id; distance = edge.Length * (i - 1 + fraction) / steps; }
+                    last = XZ(next);
+                }
+            }
+            foreach (var c in _connectors)
+            {
+                if ((c.AllowedAgents & agentMask) == 0) continue;
+                float s = c.Curve.ClosestPoint(worldPos, out _, out float d);
+                if (d < best) { best = d; lane = c.Id; distance = s; }
+            }
+            return lane.IsValid;
+        }
+    }
+}

@@ -1,0 +1,81 @@
+name: Gridless road ribbon evidence
+on:
+  pull_request:
+    branches: [v2/gridless]
+    paths:
+      - 'Assets/Scripts/V2/**'
+      - 'Assets/Scripts/XCityBootstrap.Gridless*.cs'
+      - 'Assets/Resources/XCityDemoCityV2.json'
+      - '.github/workflows/road-ribbon-evidence.yml'
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  capture:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - name: Enable capture code
+        run: echo '-define:XCITY_CAPTURE_PREVIEW' > Assets/csc.rsp
+      - uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-2022.3.47f1-Linux64-ribbon-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: Library-2022.3.47f1-Linux64-
+      - uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: StandaloneLinux64
+          unityVersion: 2022.3.47f1
+          allowDirtyBuild: true
+          buildName: XCity
+          versioning: None
+      - name: Capture the fixtures and matched render counters
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglu1-mesa
+          mkdir -p evidence
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 180 xvfb-run -a -s '-screen 0 1280x720x24' \
+            build/StandaloneLinux64/XCity -force-glcore -force-gfx-direct -screen-fullscreen 0 \
+            -screen-width 1280 -screen-height 720 -logFile "$PWD/evidence/player.log" \
+            -xcityRoadRibbonV2 "$PWD/evidence" || { tail -60 evidence/player.log; exit 1; }
+          grep -q 'XCITY_RIBBON_EVIDENCE pass' evidence/player.log
+          test -s evidence/10-building-site.png
+          test -s evidence/11-building-complete.png
+          test -s evidence/12-traffic-signals.png
+          test -s evidence/13-curved-freight-rail.png
+          test "$(find evidence -name '*.png' | wc -l)" = 13
+      - name: Verify V2 save and shared HUD at phone and tablet sizes
+        run: |
+          mkdir -p evidence/save-v2
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 180 xvfb-run -a -s '-screen 0 1600x1000x24' \
+            build/StandaloneLinux64/XCity -force-glcore -force-gfx-direct -screen-fullscreen 0 \
+            -screen-width 1280 -screen-height 590 -logFile "$PWD/evidence/save-v2/player.log" \
+            -xcityPreview "$PWD/evidence/save-v2" -xcityGridlessSaveEvidence || { tail -80 evidence/save-v2/player.log; exit 1; }
+          grep -q 'XCITY_GRIDLESS_SAVE_EVIDENCE pass' evidence/save-v2/player.log
+          test -s evidence/save-v2/v2-phone.png
+          test -s evidence/save-v2/legacy-slot.png
+          test -s evidence/save-v2/new-city-road-house.png
+          test -s evidence/save-v2/v2-tablet.png
+          test -s evidence/save-v2/v2-road-review.png
+          for fixture in zone-preview zone-brush-and-warning zone-diagnosis sandbox demolition traffic-light double-track traffic-statistics polluted-water; do
+            test -s "evidence/save-v2/$fixture-phone.png"
+            test -s "evidence/save-v2/$fixture-tablet.png"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: XCity-gridless-road-ribbons
+          path: evidence/

@@ -14,21 +14,8 @@ namespace XCity
         private const int CityNameLimit = 36;
         private bool _creatingNewCity;
 
-        private sealed class SaveSession
-        {
-            public CitySave Save;
-            public CitySimulation City;
-            public int Slot;
-            public string Name;
-            public LightingMode Lighting;
-        }
-
-        private static SaveSession _nextSaveSession;
-        private LightingMode? _loadedCityLighting;
-
         private int _activeSaveSlot;
         private string _activeCityName;
-        private bool _saveMigrationFailed;
         private int _menuBackgroundSlot;
         private string _menuBackgroundName;
         private GameObject _menuLogo;
@@ -48,7 +35,7 @@ namespace XCity
         private Button _continueButton;
         private Button _newCityButton;
         private bool _creatingCity;
-        private readonly SlotCard[] _slotCards = new SlotCard[CitySave.SlotCount];
+        private readonly SlotCard[] _slotCards = new SlotCard[V2.CitySnapshotStoreV2.SlotCount];
 
         private sealed class SlotCard
         {
@@ -62,65 +49,27 @@ namespace XCity
 
         private bool MainMenuOpen => _mainMenu != null && _mainMenu.activeSelf;
 
-        private CitySimulation OpenStartupCity()
+        private V2.RestoredCityV2 ReadMenuWorldV2()
         {
-#if XCITY_CAPTURE_PREVIEW
-            // The screenshot city funds every fixture and several simulation ticks.
-            if (_previewOutput != null)
-            {
-                if (HasTerrainArg("-xcityDiamondRoadEvidence"))
-                {
-                    WorldTerrain.Use(new MapSpec(MapStyle.CoastalBay, 611068, wideBeaches: true));
-                    return new CitySimulation { Sandbox = true };
-                }
-                if (DemoCityPreview)
-                {
-                    if (TryReadSampleCity(out var sample)) return sample;
-                    throw new InvalidOperationException("The bundled sample city could not be restored.");
-                }
-                if (!StarterHighwayPreview && !TerrainEvidencePreview) return XCityPreviewCity.Create(startingMoney: 900000);
-                bool coastProfiles = TerrainEvidencePreview && HasTerrainArg("-xcityCoastProfiles");
-                _newMapStyle = MapStyle.Continent;
-                _newMapSeed = 9;
-                WorldTerrain.Use(coastProfiles ? NewMapSpec : new MapSpec(MapStyle.Continent, 9));
-                var preview = new CitySimulation();
-                if (!preview.TryGenerateStarterHighway()) throw new InvalidOperationException("Starter highway preview could not generate its route.");
-                if (coastProfiles) return preview;
-                if (TerrainEvidencePreview) return PrepareTerrainEvidenceCity(preview);
-                return PrepareOutsidePreview(preview);
-            }
-#endif
-            SaveSession session = _nextSaveSession;
-            _nextSaveSession = null;
-            if (session != null)
-            {
-                _save = session.Save;
-                _activeSaveSlot = session.Slot;
-                _activeCityName = session.Name;
-                _loadedCityLighting = session.Lighting;
-                return session.City;
-            }
-
-            _save = new CitySave(Application.persistentDataPath, JsonUtility.ToJson, JsonUtility.FromJson,
-                tick => (int)GameClock.DayAt(tick),
-                message => Debug.LogWarning(message), deferTraffic: true);
-            _saveMigrationFailed = !_save.MigrateLegacy(UiText.DefaultCityName(1));
-            // The menu shows the last played city behind it, read-only (no slot is active, nothing saves).
             int slot = FindContinueSlot();
-            if (slot != 0 && _save.TryLoad(slot, out var city, out var summary))
+            V2.RestoredCityV2 world = null;
+            if (slot != 0 && StoreV2(slot).Exists)
             {
-                _menuBackgroundSlot = slot;
-                _menuBackgroundName = SavedSlotName(slot, summary);
-                return city;
+                var status = StoreV2(slot).Load(out world);
+                if (status is V2.SnapshotLoadResult.Success or V2.SnapshotLoadResult.RecoveredBackup)
+                    _menuBackgroundSlot = slot;
             }
-            return XCityPreviewCity.Create();
+            if (world == null)
+            {
+                var asset = Resources.Load<TextAsset>("XCityDemoCityV2");
+                if (asset != null) V2.CitySnapshotV2.Restore(JsonUtility.FromJson<V2.CitySnapshotV2>(asset.text), out world);
+            }
+            return world ?? V2.RestoredCityV2.Create(MapSpec.Classic);
         }
 
         private void ShowMainMenu(bool intro = false)
         {
             ClearFollow();
-            ClearCustomParkSelection();
-            ClearSidewalkSelection();
             if (!MainMenuOpen) BeginMenuLighting();
             if (_mainMenu == null) BuildMainMenu();
             FrameMenuCamera();
@@ -184,7 +133,32 @@ namespace XCity
 
         private void OpenNewCityFromBankruptcy()
         {
-            if (ReturnToMainMenu()) ShowSlots(creating: true);
+            if (!ReturnToMainMenu()) return;
+            CloseBankruptcyV2();
+            ShowSlots(creating: true);
+        }
+
+        private GameObject _bankruptcyV2;
+
+        private void ShowBankruptcyV2()
+        {
+            if (_bankruptcyV2 != null) return;
+            CancelGesture();
+            _simSpeed = 0;
+            _bankruptcyV2 = CreateUiModal(_safeAreaRoot, new Vector2(.22f, .25f), new Vector2(.78f, .75f),
+                out Transform panel);
+            AddMenuColumn(panel, UiTheme.SpaceLarge, UiTheme.SpaceMedium);
+            AddMenuLabel(panel, UiText.BankruptcyTitle, UiTheme.TitleSize, 48f, UiTheme.Text).fontStyle = FontStyle.Bold;
+            AddMenuLabel(panel, UiText.BankruptcySummary(CityBuildRules.BankruptcyTicks), UiTheme.BodySize, 64f, UiTheme.TextSoft);
+            Flexible(AddMenuGroup(panel, "DialogSpace", horizontal: false));
+            CreateUiPrimaryButton(AddMenuActionRow(panel, "DialogActions").transform, UiText.NewCity, OpenNewCityFromBankruptcy);
+        }
+
+        private void CloseBankruptcyV2()
+        {
+            if (_bankruptcyV2 == null) return;
+            Destroy(_bankruptcyV2);
+            _bankruptcyV2 = null;
         }
 
         private void BuildMainMenu()
@@ -248,7 +222,7 @@ namespace XCity
             _menuNotice = AddMenuLabel(_slotScreen.transform, "", UiTheme.SmallSize, 28f, UiTheme.Warning);
             GameObject cards = AddMenuGroup(_slotScreen.transform, "SlotCards", horizontal: true);
             Flexible(cards);
-            for (int slot = 1; slot <= CitySave.SlotCount; slot++)
+            for (int slot = 1; slot <= V2.CitySnapshotStoreV2.SlotCount; slot++)
                 BuildSlotCard(cards.transform, slot);
             GameObject bottom = AddMenuActionRow(_slotScreen.transform, "SlotBottom");
             AddMenuButton(bottom.transform, UiText.Back, UiIcon.Close, ShowMenuHome, UiTheme.Panel);
@@ -328,7 +302,7 @@ namespace XCity
         private void OpenRecentCity()
         {
             int slot = _activeSaveSlot != 0 ? _activeSaveSlot : _menuBackgroundSlot;
-            if (slot != 0 && _save.HasSave(slot)) LoadSavedCity(slot);
+            if (slot != 0 && HasCitySlot(slot)) LoadSavedCity(slot);
             else ShowSlots(true);
         }
 
@@ -371,13 +345,12 @@ namespace XCity
             _menuLogo.SetActive(true);
             _menuTitle.gameObject.SetActive(false);
             _menuTitle.text = UiText.GameTitle;
-            if (_saveMigrationFailed && _menuNotice.text.Length == 0) SetMenuNotice(UiText.MigrationFailed);
             bool canContinue = FindContinueSlot() != 0;
             _continueButton.gameObject.SetActive(canContinue);
             StyleUiButton(_newCityButton, canContinue ? UiTheme.Panel : UiTheme.Selected);
             int recent = _activeSaveSlot != 0 ? _activeSaveSlot : _menuBackgroundSlot;
-            bool hasRecent = recent != 0 && _save.HasSave(recent);
-            CitySaveSummary summary = hasRecent ? _save.ReadSummary(recent) : null;
+            bool hasRecent = recent != 0 && HasCitySlot(recent);
+            CitySaveSummary summary = hasRecent ? CitySlotSummary(recent) : null;
             _recentCityName.text = hasRecent ? SavedSlotName(recent, summary) : UiText.MenuNoRecentCity;
             _recentCityFacts.text = summary != null ? UiText.MenuCityFacts(summary.population, summary.money, summary.day)
                 : hasRecent ? UiText.SummaryUnavailable : "";
@@ -413,18 +386,20 @@ namespace XCity
 
         private void RefreshSlotCards()
         {
-            for (int slot = 1; slot <= CitySave.SlotCount; slot++)
+            for (int slot = 1; slot <= V2.CitySnapshotStoreV2.SlotCount; slot++)
             {
                 SlotCard card = _slotCards[slot - 1];
-                CitySaveSummary summary = _save.ReadSummary(slot);
-                bool occupied = _save.HasSave(slot);
+                CitySaveSummary summary = CitySlotSummary(slot);
+                bool occupied = HasCitySlot(slot);
                 card.Name.text = SavedSlotName(slot, summary);
                 card.Summary.text = summary == null || summary.savedUtcTicks <= 0 ||
                     summary.savedUtcTicks > DateTime.MaxValue.Ticks
                     ? occupied ? UiText.SummaryUnavailable : UiText.EmptySlot
                     : UiText.CitySummary(summary.population, summary.money, summary.day,
                         new DateTime(summary.savedUtcTicks, DateTimeKind.Utc).ToLocalTime());
+                if (occupied && summary != null) card.Summary.text += summary.FormatVersion == 2 ? UiText.SaveV2Suffix : UiText.SaveV1Suffix;
                 card.Delete.transform.parent.gameObject.SetActive(occupied && !_creatingCity);
+                card.Rename.interactable = StoreV2(slot).ReadSummary()?.FormatVersion == 2;
                 card.Choose.interactable = _creatingCity || occupied;
                 StyleUiButton(card.Choose, _creatingCity && occupied ? UiTheme.Danger : UiTheme.Selected);
                 card.ChooseLabel.text = !_creatingCity ? UiText.LoadCity : occupied ? UiText.OverwriteCity : UiText.CreateCity;
@@ -434,12 +409,12 @@ namespace XCity
         private int FindContinueSlot()
         {
             int lastSlot = PlayerPrefs.GetInt(LastSaveSlotKey, 0);
-            if (lastSlot >= 1 && lastSlot <= CitySave.SlotCount && _save.HasSave(lastSlot)) return lastSlot;
+            if (lastSlot >= 1 && lastSlot <= V2.CitySnapshotStoreV2.SlotCount && HasCitySlot(lastSlot)) return lastSlot;
             int newestSlot = 0;
             long newestTime = -1;
-            for (int slot = 1; slot <= CitySave.SlotCount; slot++)
+            for (int slot = 1; slot <= V2.CitySnapshotStoreV2.SlotCount; slot++)
             {
-                CitySaveSummary summary = _save.ReadSummary(slot);
+                CitySaveSummary summary = CitySlotSummary(slot);
                 if (summary != null && summary.savedUtcTicks > newestTime)
                 {
                     newestSlot = slot;
@@ -466,9 +441,14 @@ namespace XCity
                 return;
             }
 
-            bool occupied = _save.HasSave(slot);
+            bool occupied = HasCitySlot(slot);
+            if (occupied && (!StoreV2(slot).Exists || StoreV2(slot).ReadSummary() is { FormatVersion: < 2 }))
+            {
+                ConfirmDeleteSlot(slot, obsolete: true);
+                return;
+            }
             string title = occupied
-                ? UiText.ConfirmOverwriteCity(SavedSlotName(slot, _save.ReadSummary(slot))) : UiText.CityName;
+                ? UiText.ConfirmOverwriteCity(SavedSlotName(slot, CitySlotSummary(slot))) : UiText.CityName;
             Transform dialog = OpenMenuDialog(title, large: true);
             InputField name = _menuCityName = AddCityNameField(dialog, slot);
             AddMapPicker(dialog);
@@ -492,7 +472,7 @@ namespace XCity
         {
             Transform dialog = OpenMenuDialog(UiText.RenameCity);
             InputField field = _menuCityName = AddCityNameField(dialog, slot);
-            string previous = SavedSlotName(slot, _save.ReadSummary(slot));
+            string previous = SavedSlotName(slot, CitySlotSummary(slot));
             field.text = previous;
             AddDialogActions(dialog, UiText.SaveCityName, UiTheme.Selected, () =>
             {
@@ -501,13 +481,14 @@ namespace XCity
                 CloseMenuDialog();
                 if (name == previous) return;
                 bool success;
-                try
+                var store = StoreV2(slot);
+                if (!store.Exists) success = false;
+                else if (_worldV2 != null && _activeSaveSlot == slot) success = WriteV2(store, _worldV2.City, name);
+                else
                 {
-                    success = _save.TryRenameSlot(slot, name);
-                }
-                finally
-                {
-                    _city.ActivateTerrain();
+                    var result = store.Load(out var city);
+                    success = (result is V2.SnapshotLoadResult.Success or V2.SnapshotLoadResult.RecoveredBackup) &&
+                        WriteV2(store, city, name);
                 }
                 if (!success) SetMenuNotice(UiText.RenameCityFailed);
                 else
@@ -520,17 +501,17 @@ namespace XCity
             });
         }
 
-        // A ready-made 10,000-person sandbox city (Resources/XCityDemoCity.json) for quick testing.
+        // Open the bundled V2 sample in the last save slot.
         // It goes into the last save slot, asking first if that slot already holds a city.
         private void OpenSampleCity()
         {
-            int slot = CitySave.SlotCount;
-            if (!_save.HasSave(slot))
+            int slot = V2.CitySnapshotStoreV2.SlotCount;
+            if (!HasCitySlot(slot))
             {
                 LoadSampleCity(slot);
                 return;
             }
-            Transform dialog = OpenMenuDialog(UiText.ConfirmOverwriteCity(SavedSlotName(slot, _save.ReadSummary(slot))));
+            Transform dialog = OpenMenuDialog(UiText.ConfirmOverwriteCity(SavedSlotName(slot, CitySlotSummary(slot))));
             AddDialogActions(dialog, UiText.OverwriteCity, UiTheme.Danger, () => LoadSampleCity(slot));
         }
 
@@ -538,44 +519,35 @@ namespace XCity
         {
             if (_creatingNewCity) return;
             CloseMenuDialog();
-            if (!TryReadSampleCity(out var city) || !_save.Write(slot, UiText.SampleCity, city))
+            var asset = Resources.Load<TextAsset>("XCityDemoCityV2");
+            V2.CitySnapshotV2 snapshot = asset == null ? null : JsonUtility.FromJson<V2.CitySnapshotV2>(asset.text);
+            if (V2.CitySnapshotV2.Restore(snapshot, out var city) != V2.SnapshotLoadResult.Success ||
+                !TryEnterV2(city, slot, UiText.SampleCity, true))
             {
                 SetMenuNotice(UiText.LoadFailed);
                 return;
             }
-            EnterSavedCity(slot, UiText.SampleCity, city);
         }
 
-        private static bool TryReadSampleCity(out CitySimulation city)
+        private void ConfirmDeleteSlot(int slot, bool obsolete = false)
         {
-            var asset = Resources.Load<TextAsset>("XCityDemoCity");
-            CitySnapshot snapshot = asset != null ? JsonUtility.FromJson<CitySnapshot>(asset.text) : null;
-            return CitySimulation.TryRestore(snapshot, out city);
-        }
-
-        private void ConfirmDeleteSlot(int slot)
-        {
-            Transform dialog = OpenMenuDialog(UiText.ConfirmDeleteCity(SavedSlotName(slot, _save.ReadSummary(slot))));
+            Transform dialog = OpenMenuDialog(obsolete ? UiText.ObsoleteSave : UiText.ConfirmDeleteCity(SavedSlotName(slot, CitySlotSummary(slot))));
             AddDialogActions(dialog, UiText.DeleteCity, UiTheme.Danger, () =>
             {
                 CloseMenuDialog();
-                if (!_save.DeleteConfirmedSlot(slot))
+                try { StoreV2(slot).Delete(); LegacyStore(slot).Delete(); }
+                catch (System.IO.IOException) { SetMenuNotice(UiText.DeleteFailed); return; }
+                catch (UnauthorizedAccessException) { SetMenuNotice(UiText.DeleteFailed); return; }
+                if (_activeSaveSlot == slot)
                 {
-                    SetMenuNotice(UiText.DeleteFailed);
+                    _activeSaveSlot = 0;
+                    _cityDirty = false;
                 }
-                else
+                if (_menuBackgroundSlot == slot) _menuBackgroundSlot = 0;
+                if (PlayerPrefs.GetInt(LastSaveSlotKey, 0) == slot)
                 {
-                    if (_activeSaveSlot == slot)
-                    {
-                        _activeSaveSlot = 0;
-                        _cityDirty = false;
-                    }
-                    if (_menuBackgroundSlot == slot) _menuBackgroundSlot = 0;
-                    if (PlayerPrefs.GetInt(LastSaveSlotKey, 0) == slot)
-                    {
-                        PlayerPrefs.DeleteKey(LastSaveSlotKey);
-                        PlayerPrefs.Save();
-                    }
+                    PlayerPrefs.DeleteKey(LastSaveSlotKey);
+                    PlayerPrefs.Save();
                 }
                 RefreshSlotCards();
             });
@@ -584,26 +556,20 @@ namespace XCity
         private void LoadSavedCity(int slot)
         {
             if (_creatingNewCity) return;
-            // The city behind the menu is already this slot: start playing it without reloading.
-            if (_activeSaveSlot == 0 && slot == _menuBackgroundSlot)
+            if (StoreV2(slot).Exists)
             {
-                _activeSaveSlot = slot;
-                _activeCityName = _menuBackgroundName;
-                PlayerPrefs.SetInt(LastSaveSlotKey, slot);
-                PlayerPrefs.Save();
-            }
-            if (_activeSaveSlot == slot)
-            {
-                _nextAutosave = Time.unscaledTime + 15f;
-                HideMainMenu();
+                var status = StoreV2(slot).Load(out var restored);
+                if (status is V2.SnapshotLoadResult.Success or V2.SnapshotLoadResult.RecoveredBackup)
+                {
+                    if (!TryEnterV2(restored, slot, SavedSlotName(slot, CitySlotSummary(slot)), false)) SetMenuNotice(UiText.LoadFailed);
+                    return;
+                }
+                if (status == V2.SnapshotLoadResult.Incompatible) ConfirmDeleteSlot(slot, obsolete: true);
+                else SetMenuNotice(UiText.LoadFailed);
                 return;
             }
-            if (!_save.TryLoad(slot, out var city, out var summary))
-            {
-                SetMenuNotice(UiText.LoadFailed);
-                return;
-            }
-            EnterSavedCity(slot, SavedSlotName(slot, summary), city);
+            if (LegacyStore(slot).Exists) ConfirmDeleteSlot(slot, obsolete: true);
+            else SetMenuNotice(UiText.LoadFailed);
         }
 
         private void StartNewCity(int slot, string inputName)
@@ -612,61 +578,9 @@ namespace XCity
             CloseMenuDialog();
             _creatingNewCity = true;
             string name = string.IsNullOrWhiteSpace(inputName) ? UiText.DefaultCityName(slot) : inputName.Trim();
-            // Preserve a valid previous primary as the backup when overwriting a slot.
-            if (_save.HasSave(slot)) _save.TryLoad(slot, out _, out _);
-            // The new city lives on the chosen map; the scene reload that follows builds that terrain.
-            WorldTerrain.Use(NewMapSpec);
-            var city = new CitySimulation { Sandbox = _newSandbox };
-            var start = WorldTerrain.Start;
-            var flat = new bool[GridSize * GridSize];
-            for (int x = 0; x < GridSize; x++) StarterHighwayPlanner.CaptureFlatLand(flat, x);
-            _city.ActivateTerrain();
-            SetMenuNotice(UiText.PlanningStarterHighway);
-            StartCoroutine(CompleteNewCity(slot, name, city, start, flat));
-        }
-
-        private IEnumerator CompleteNewCity(int slot, string name, CitySimulation city, (int X, int Z) start, bool[] flat)
-        {
-            Task<RoadSegment[]> planning = Task.Run(() => StarterHighwayPlanner.Select(flat, start, city.Map.Seed));
-            while (!planning.IsCompleted) yield return null;
+            var city = V2.RestoredCityV2.Create(NewMapSpec, CityBuildRules.StartingMoney, _newSandbox);
             _creatingNewCity = false;
-            if (!planning.IsCompletedSuccessfully)
-            {
-                SetMenuNotice(UiText.StarterHighwayFailed);
-                yield break;
-            }
-
-            city.ActivateTerrain();
-            if (!city.TryInstallStarterHighway(planning.Result))
-            {
-                _city.ActivateTerrain();
-                SetMenuNotice(UiText.StarterHighwayFailed);
-                yield break;
-            }
-            if (!_save.Write(slot, name, city))
-            {
-                _city.ActivateTerrain();
-                SetMenuNotice(UiText.CreateFailed);
-                yield break;
-            }
-            EnterSavedCity(slot, name, city);
-        }
-
-        private void EnterSavedCity(int slot, string name, CitySimulation city)
-        {
-            PlayerPrefs.SetInt(LastSaveSlotKey, slot);
-            PlayerPrefs.Save();
-            _nextSaveSession = new SaveSession
-            {
-                Save = _save, City = city, Slot = slot, Name = name,
-                Lighting = MainMenuOpen ? _lightingBeforeMenu : _dayNight.Mode
-            };
-            _activeSaveSlot = 0;
-            _cityDirty = false;
-            SceneManager.sceneLoaded += RestartAfterLoad;
-            gameObject.SetActive(false);
-            Destroy(gameObject);
-            SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+            if (!TryEnterV2(city, slot, name, true)) SetMenuNotice(UiText.CreateFailed);
         }
 
         private Transform OpenMenuDialog(string title, bool large = false)
