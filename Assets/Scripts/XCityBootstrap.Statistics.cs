@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -49,11 +50,13 @@ namespace XCity
             for (int i = 0; i < _statMetrics.Length; i++)
             {
                 int metric = i;
+                bool available = _worldV2 == null || metric is 0 or 1 or 2 or 3 or 6 or 7;
                 var button = _statMetrics[i] = DistrictButton(page, UiText.StatsMetrics[i], () =>
                 {
                     _statMetric = metric;
                     RefreshStatisticsChart();
                 });
+                button.gameObject.SetActive(available);
                 Place((RectTransform)button.transform, new Vector2(i / (float)_statMetrics.Length, 1), new Vector2((i + 1) / (float)_statMetrics.Length, 1),
                     new Vector2(3, -114), new Vector2(-3, -114 + UiTheme.MinTouch));
             }
@@ -114,6 +117,8 @@ namespace XCity
             Place((RectTransform)ageOverlayBtn.transform, new Vector2(1, 0.5f), new Vector2(1, 0.5f),
                 new Vector2(-120f, -19f), new Vector2(-6f, 19f));
 
+            if (_worldV2 != null) ageOverlayBtn.gameObject.SetActive(false);
+
             var columns = BuildRect(page, "DistrictStatColumns", new Vector2(0, 1), Vector2.one,
                 new Vector2(0, -370f), new Vector2(0, -326f));
             for (int i = 0; i < _statHeaders.Length; i++)
@@ -121,6 +126,7 @@ namespace XCity
                 int column = i;
                 var button = _statHeaders[i] = DistrictButton(columns, UiText.StatsColumns[i], () => SortDistrictStatistics(column));
                 _statHeaderText[i] = button.GetComponentInChildren<Text>();
+                if (_worldV2 != null) button.interactable = false;
                 PlaceStatColumn((RectTransform)button.transform, column, 2f);
             }
 
@@ -148,7 +154,17 @@ namespace XCity
                     Vector2.zero, Vector2.zero);
                 button.gameObject.AddComponent<LayoutElement>().minHeight = UiTheme.MinTouch;
                 UiTheme.Round(button.image, outline: false);
-                button.onClick.AddListener(() => FocusStatisticsDistrict(_statDistrictIds[row]));
+                button.onClick.AddListener(() =>
+                {
+                    if (_worldV2 == null) FocusStatisticsDistrict(_statDistrictIds[row]);
+                    else if (_worldV2.City.Districts.TryGetSummary(_districtRowsV2[row], out var district))
+                    {
+                        ToggleBudget();
+                        SelectTool(BuildTool.Pan);
+                        var p = district.LabelAnchor;
+                        FocusCamera(new Vector3(p.X, _worldV2.City.Terrain.SampleHeight(p.X,p.Z), p.Z));
+                    }
+                });
                 var swatch = _statDistrictColors[i] = BuildRect(button.transform, "DistrictColor",
                     new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(8, -8), new Vector2(24, 8))
                     .gameObject.AddComponent<Image>();
@@ -178,6 +194,73 @@ namespace XCity
 
         private (V2.CityWorldV2 World, long Tick, int Money)? _shownStatisticsV2;
 
+        private V2.CityWorldV2 _statisticsWorldV2;
+        private DayHistory<CityDaySample> _historyV2 = new DayHistory<CityDaySample>();
+        private readonly List<V2.EntityId> _statBuildingsV2 = new List<V2.EntityId>();
+        private readonly List<V2.EntityId> _statDistrictsV2 = new List<V2.EntityId>();
+        private readonly Dictionary<V2.EntityId, int> _districtPopulationV2 = new Dictionary<V2.EntityId, int>();
+        private readonly V2.EntityId[] _districtRowsV2 = new V2.EntityId[CitySimulation.MaxDistricts];
+        private long _lastStatisticsDayV2, _lastChartDayV2 = -1;
+        private readonly List<V2.EntityId> _statRoadsV2 = new List<V2.EntityId>();
+        private DayHistory<CityDaySample> StatisticsHistory => _worldV2 != null ? _historyV2 : _city.CityHistory;
+
+        private void RecordStatisticsV2()
+        {
+            var economy = _worldV2.City.Economy;
+            long day = GameClock.DayAt(economy.TickCount);
+            if (_statisticsWorldV2 != _worldV2)
+            {
+                _statisticsWorldV2 = _worldV2;
+                _historyV2 = new DayHistory<CityDaySample>();
+                _lastStatisticsDayV2 = day;
+            }
+            if (day == _lastStatisticsDayV2) return;
+            int divisor = Math.Max(1, economy.Population), jammed = 0;
+            var roads = _worldV2.City.Roads;
+            roads.CopyEdgeIds(_statRoadsV2);
+            foreach (var id in _statRoadsV2)
+                if (roads.TryGetEdge(id, out var edge) && edge.TrafficLoad >= 1) jammed++;
+            _historyV2.Add(new CityDaySample
+            {
+                day = _lastStatisticsDayV2,
+                population = economy.Population, money = economy.Money,
+                netPerTick = economy.Budget.Net, happiness = economy.Happiness,
+                roads = _statRoadsV2.Count, jammed = jammed, demographicsRecorded = true,
+                childrenPercent = economy.Children * 100 / divisor,
+                seniorsPercent = economy.Seniors * 100 / divisor
+            });
+            _lastStatisticsDayV2 = day;
+        }
+
+        private void RefreshDistrictStatisticsV2()
+        {
+            var city = _worldV2.City;
+            city.Districts.CopyDistrictIds(_statDistrictsV2);
+            city.Buildings.CopyIds(_statBuildingsV2);
+            _districtPopulationV2.Clear();
+            foreach (var id in _statBuildingsV2)
+            {
+                ref var building = ref city.Buildings.GetSimulationRef(id);
+                if (building.Type != CellType.Residential || !building.DistrictId.IsValid) continue;
+                _districtPopulationV2.TryGetValue(building.DistrictId, out int population);
+                _districtPopulationV2[building.DistrictId] = population + building.ResidentCount;
+            }
+            _statNoDistricts.gameObject.SetActive(_statDistrictsV2.Count == 0);
+            for (int i = 0; i < _statDistrictRows.Length; i++)
+            {
+                bool visible = i < _statDistrictsV2.Count;
+                _statDistrictRows[i].gameObject.SetActive(visible);
+                if (!visible || !city.Districts.TryGetSummary(_statDistrictsV2[i], out var district)) continue;
+                _districtRowsV2[i] = district.Id;
+                _districtPopulationV2.TryGetValue(district.Id, out int population);
+                _statDistrictColors[i].color = DistrictOverlayLayer.DistrictColor(district.ColorIndex);
+                _statDistrictText[i, 0].text = district.Name;
+                _statDistrictText[i, 1].text = population.ToString("N0");
+                for (int col = 2; col < _statHeaders.Length; col++) _statDistrictText[i, col].text = UiText.StatsMissing;
+                _statDistrictRows[i].interactable = true;
+            }
+        }
+
         private void RefreshStatisticsPage(bool force = false)
         {
             if (_worldV2 != null)
@@ -189,7 +272,14 @@ namespace XCity
                 var sample = new CityDaySample { population = economy.Population, money = economy.Money,
                     netPerTick = economy.Budget.Net, happiness = economy.Happiness };
                 for (int i = 0; i < _statCards.Length; i++) _statCards[i].text = UiText.StatsCardValue(CardValue(sample, i), i);
+                if (force || _lastChartDayV2 != _lastStatisticsDayV2)
+                {
+                    _lastChartDayV2 = _lastStatisticsDayV2;
+                    RefreshStatisticsChart();
+                }
                 RefreshAgeBreakdown();
+                RefreshDistrictStatisticsV2();
+                if (_housingStatsPanel.activeSelf) RefreshHousingStatistics();
                 return;
             }
             if (_housingStatsPanel.activeSelf) RefreshHousingStatistics();
@@ -254,7 +344,7 @@ namespace XCity
         {
             for (int i = 0; i < _statMetrics.Length; i++)
                 _statMetrics[i].image.color = i == _statMetric ? UiTheme.Active : UiTheme.Button;
-            var history = _city.CityHistory;
+            var history = StatisticsHistory;
             if (history.Count == 0) _statSelected = -1;
             else _statSelected = history.Count - 1;
             _statisticsChart.SetSamples(history, _statMetric);
@@ -281,11 +371,12 @@ namespace XCity
             _statSelected = index;
             _statisticsChart.Select(index);
             _statSelection.text = index < 0 ? UiText.StatsNoHistory :
-                UiText.StatsPoint(_city.CityHistory[index], _statMetric);
+                UiText.StatsPoint(StatisticsHistory[index], _statMetric);
         }
 
         private void SortDistrictStatistics(int column)
         {
+            if (_worldV2 != null) return;
             _statDescending = column == _statColumn ? !_statDescending : column != 0;
             _statColumn = column;
             RefreshDistrictStatistics();
@@ -360,6 +451,11 @@ namespace XCity
             var next = DistrictButton(root, "›", () => ChangeHousingDistrict(1));
             Place((RectTransform)previous.transform, new Vector2(.5f, 1), new Vector2(.5f, 1), new Vector2(-154, -102), new Vector2(-110, -58));
             Place((RectTransform)next.transform, new Vector2(.5f, 1), new Vector2(.5f, 1), new Vector2(110, -102), new Vector2(154, -58));
+            if (_worldV2 != null)
+            {
+                previous.gameObject.SetActive(false);
+                next.gameObject.SetActive(false);
+            }
             _housingDistrictLabel = BuildLabel(root, "", UiTheme.SmallSize + 2, new Vector2(.5f, 1), new Vector2(.5f, 1),
                 new Vector2(-106, -102), new Vector2(106, -58));
             var viewport = BuildRect(root, "HousingScroll", Vector2.zero, Vector2.one, new Vector2(12, 10), new Vector2(-12, -108));
@@ -383,6 +479,7 @@ namespace XCity
 
         private void ChangeHousingDistrict(int direction)
         {
+            if (_worldV2 != null) return;
             do
             {
                 _housingStatsDistrict = (_housingStatsDistrict + direction + CitySimulation.MaxDistricts + 1) %
@@ -394,6 +491,26 @@ namespace XCity
 
         private void RefreshHousingStatistics()
         {
+            if (_worldV2 != null)
+            {
+                var buildings = _worldV2.City.Buildings;
+                buildings.CopyIds(_statBuildingsV2);
+                int capacity = 0, ready = 0;
+                foreach (var id in _statBuildingsV2)
+                {
+                    ref var building = ref buildings.GetSimulationRef(id);
+                    if (building.Type != CellType.Residential) continue;
+                    int homes = HousingRules.Capacity(V2.UtilitiesV2.Facts(building));
+                    capacity += homes;
+                    if (building.Access.IsValid && building.Powered && building.Watered && building.Sewered)
+                        ready += Math.Max(0, homes - building.ResidentCount);
+                }
+                _housingDistrictLabel.text = UiText.Statistics;
+                _housingSummary.text = UiText.HousingOccupancy(_worldV2.City.Economy.Population,capacity) + "\n" +
+                    UiText.HousingReady(ready) + "\n" + UiText.HousingNoHistory;
+                for (int i = 1; i < _housingReasonButtons.Length; i++) _housingReasonButtons[i].gameObject.SetActive(false);
+                return;
+            }
             int district = _housingStatsDistrict;
             if (district != 0 && _city.GetDistrict(district).id == 0) district = _housingStatsDistrict = 0;
             _housingDistrictLabel.text = district == 0 ? UiText.DistrictUnassigned : _city.GetDistrict(district).name;

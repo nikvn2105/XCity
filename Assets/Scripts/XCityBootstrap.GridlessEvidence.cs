@@ -29,6 +29,11 @@ namespace XCity
             UpdateCameraTransform();
             yield return CaptureSize(1280, 590, "v2-phone");
             yield return CaptureSize(1120, 840, "v2-tablet");
+            ToggleBudget();
+            yield return CaptureSize(1120, 840, "v2-budget");
+            ShowStatisticsTab();
+            yield return CaptureSize(1120, 840, "v2-statistics");
+            ToggleBudget();
 
             var start = new Vec3(810, 0, 1290);
             var end = new Vec3(965, 0, 1310);

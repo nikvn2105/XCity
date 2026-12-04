@@ -57,6 +57,7 @@ namespace XCity
             if (_legacyWorldRoot != null) _legacyWorldRoot.gameObject.SetActive(false);
             Shader.SetGlobalFloat("_XCityInfoView", 0);
             _storeV2 = store;
+            RecordStatisticsV2();
             _activeSaveSlot = slot;
             _activeCityName = name;
             _simSpeed = Mathf.Clamp(city.Clock.Speed, 0, 3);
@@ -90,7 +91,11 @@ namespace XCity
             if (Input.GetKey(KeyCode.LeftControl) && Input.GetKeyDown(KeyCode.Z)) _worldV2.UndoTerrain();
             long previousTick = _worldV2.City.Economy.TickCount;
             _worldV2.Step(Mathf.Min(Time.deltaTime, .1f) * _simSpeed);
-            if (_worldV2.City.Economy.TickCount != previousTick) UpdateTutorialProgress();
+            if (_worldV2.City.Economy.TickCount != previousTick)
+            {
+                RecordStatisticsV2();
+                UpdateTutorialProgress();
+            }
             RefreshBudgetPanel();
             HandleInput();
             UpdateCameraInertia();

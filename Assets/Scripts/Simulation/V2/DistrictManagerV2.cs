@@ -97,6 +97,13 @@ namespace XCity.V2
 
         internal uint PolicyFlagsAt(EntityId id) => _districts.IsAlive(id) ? _districts.GetRef(id).PolicyFlags : 0;
 
+        internal bool TryGetSummary(EntityId id, out DistrictPolygon summary)
+        {
+            bool found = _districts.TryGet(id, out summary);
+            summary.Vertices = null;
+            return found;
+        }
+
         public bool TryGetSnapshot(EntityId id, out DistrictPolygon snapshot)
         {
             if (!_districts.TryGet(id, out snapshot)) return false;
