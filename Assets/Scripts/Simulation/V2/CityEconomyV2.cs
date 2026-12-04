@@ -25,6 +25,8 @@ namespace XCity.V2
         public long TickCount { get; private set; }
         public int Hour => GameClock.ClockHourAt(TickCount);
         public int Money => _buildings.Money;
+        public bool Sandbox => _buildings.Sandbox;
+        internal int AvailableFunds => _buildings.AvailableFunds;
         public int StartingCash { get; private set; }
         public long CumulativeOperatingResult { get; private set; }
         public long CumulativeCapex => _roadCapex + _buildings.NetConstructionSpending - _constructionAtStart;
@@ -183,7 +185,7 @@ namespace XCity.V2
         {
             redo = null;
             undo = null;
-            if (plan == null || plan.EstimatedCost > Money ||
+            if (plan == null || plan.EstimatedCost > AvailableFunds ||
                 !RoadBuilderV2.CommitRoad(_roads, _buildings.Terrain, plan, out var record)) return false;
             (undo, redo) = Charge(plan.EstimatedCost, record.Undo, record.Redo);
             return true;
@@ -198,7 +200,7 @@ namespace XCity.V2
         {
             undo = redo = null;
             failure = RoadBuildFailure.InsufficientFunds;
-            if (Money < RoadBuilderV2.DiamondInterchangeCost) return false;
+            if (AvailableFunds < RoadBuilderV2.DiamondInterchangeCost) return false;
             if (!RoadBuilderV2.TryPlaceDiamondInterchange(_roads, _buildings.Terrain, highwayEdge, splitT, 80, crossKind,
                 out var record, out failure)) return false;
             (undo, redo) = Charge(RoadBuilderV2.DiamondInterchangeCost, record.Undo, record.Redo);
@@ -219,7 +221,7 @@ namespace XCity.V2
             }
             int price = QuoteRoadEdit(edge, kind);
             failure = RoadBuildFailure.InsufficientFunds;
-            if (price > Money) return false;
+            if (price > AvailableFunds) return false;
             if (!RoadBuilderV2.TryEditEdge(_roads, edge, kind, flags, out var record, out failure)) return false;
             if (record != null) (undo, redo) = Charge(price, record.Undo, record.Redo);
             return true;
@@ -235,7 +237,7 @@ namespace XCity.V2
         // Capital spending outside the road network (transit routes, stops, yards).
         public bool TrySpend(int amount)
         {
-            if (amount < 0 || amount > Money) return false;
+            if (amount < 0 || amount > AvailableFunds) return false;
             _buildings.ApplyOperatingResult(-amount);
             _roadCapex += amount;
             return true;
@@ -250,7 +252,7 @@ namespace XCity.V2
             undo = redo = null;
             if (stops == null) return false;
             int price = TransitSystemV2.RouteCost(mode, stops.Count);
-            if (price > Money || !transit.TryCreateRoute(mode, stops, name, out var route)) return false;
+            if (price > AvailableFunds || !transit.TryCreateRoute(mode, stops, name, out var route)) return false;
             var savedStops = new SavedId[stops.Count];
             for (int i = 0; i < savedStops.Length; i++) savedStops[i] = stops[i];
             (undo, redo) = Charge(price, () => transit.RemoveRoute(route),
@@ -274,7 +276,7 @@ namespace XCity.V2
                 return true;
             }, () =>
             {
-                if (Money < price || !redo()) return false;
+                if (AvailableFunds < price || !redo()) return false;
                 return TrySpend(price);
             });
         }
@@ -525,7 +527,7 @@ namespace XCity.V2
         {
             var issue = Utilities.DevelopmentIssue(slot.EdgeId, slot.Category);
             if (issue != ZoneGrowthReason.Waiting) return issue;
-            if (Money < BuildingRules.ZoneCost) return ZoneGrowthReason.NoMoney;
+            if (AvailableFunds < BuildingRules.ZoneCost) return ZoneGrowthReason.NoMoney;
             return ZoneDemand(slot.Category) > 0 ? ZoneGrowthReason.Waiting : ZoneGrowthReason.NoDemand;
         }
 
@@ -546,7 +548,7 @@ namespace XCity.V2
 
         private void Grow()
         {
-            if (Money < BuildingRules.ZoneCost)
+            if (AvailableFunds < BuildingRules.ZoneCost)
             {
                 RefreshZoneGrowthReport();
                 return;

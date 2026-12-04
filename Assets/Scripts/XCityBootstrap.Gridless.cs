@@ -9,7 +9,7 @@ namespace XCity
 {
     public partial class XCityBootstrap
     {
-        private int BuildUnlockPopulation => _worldV2.City.Economy.Population;
+        private int BuildUnlockPopulation => _worldV2.City.Economy.Sandbox ? int.MaxValue : _worldV2.City.Economy.Population;
         private CityWorldV2 _worldV2;
         private readonly RoadSnapEngine _snapV2 = new RoadSnapEngine();
         private readonly List<Vec2> _districtPointsV2 = new List<Vec2>();
@@ -207,7 +207,7 @@ namespace XCity
             if (_shownBalanceV2 != money)
             {
                 _shownBalanceV2 = money;
-                _moneyText.text = $"<b>${economy.Money:N0}</b>\n{economy.Budget.Net:+#,##0;-#,##0;0}{UiText.PerTick}";
+                _moneyText.text = economy.Sandbox ? UiText.SandboxHud : $"<b>${economy.Money:N0}</b>\n{economy.Budget.Net:+#,##0;-#,##0;0}{UiText.PerTick}";
             }
             var people = (economy.Population, economy.Happiness);
             if (_shownPeopleV2 != people)
@@ -836,7 +836,7 @@ namespace XCity
             var request = new RoadBuildRequest
             {
                 Curve = new CubicBezier3D(start, start + displacement / 3 + right, target - displacement / 3 + right, target),
-                ElevationOffset = lift, Kind = kind, Budget = city.Economy.Money,
+                ElevationOffset = lift, Kind = kind, Budget = city.Economy.AvailableFunds,
                 StartNode = lift == 0 ? _startSnapV2.TargetNode : default,
                 EndNode = lift == 0 ? end.TargetNode : default,
                 StartSplitEdge = lift == 0 ? _startSnapV2.TargetEdge : default,

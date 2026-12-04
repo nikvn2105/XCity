@@ -115,7 +115,7 @@ namespace XCity
             bool ok = navigable && transit.CanCreateRoute(_routeModeV2, _routeStopsV2);
             _routeReviewV2.SetActive(true);
             _routeReviewV2.transform.SetAsLastSibling();
-            _routeConfirmV2.interactable = ok && cost <= _worldV2.City.Economy.Money;
+            _routeConfirmV2.interactable = ok && cost <= _worldV2.City.Economy.AvailableFunds;
             _routeQuoteV2.text = _routeStopsV2.Count < 2 ? UiText.RouteNeedsStop(_routeModeV2) :
                 !navigable ? UiText.FerryNeedsWaterConnection :
                 UiText.RouteQuote(_routeStopsV2.Count, cost, TransitSystemV2.MonthlyCost(_routeModeV2, _routeStopsV2.Count));
@@ -141,7 +141,7 @@ namespace XCity
             string name = UiText.RouteName(_routeModeV2, city.Transit.CountRoutes(_routeModeV2) + 1);
             if (!city.Economy.TryBuildTransitRoute(city.Transit, _routeModeV2, _routeStopsV2, name, out var undo, out var redo))
             {
-                ShowToast(city.Economy.Money < TransitSystemV2.RouteCost(_routeModeV2, _routeStopsV2.Count)
+                ShowToast(city.Economy.AvailableFunds < TransitSystemV2.RouteCost(_routeModeV2, _routeStopsV2.Count)
                     ? UiText.RoadFailure(RoadBuildFailure.InsufficientFunds) : UiText.RouteNeedsStop(_routeModeV2),
                     UiTheme.Warning, UiIcon.Info);
                 return;

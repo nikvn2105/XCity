@@ -119,7 +119,7 @@ namespace XCity
             if (utility && price != 0)
             {
                 UiButtonCaption(_moduleV2).text = b.HasUtilityModule ? UiText.UtilityModuleInstalled : UiText.UtilityModulePurchase(b.Model, price);
-                _moduleV2.interactable = !b.HasUtilityModule && _worldV2.City.Economy.Money >= price;
+                _moduleV2.interactable = !b.HasUtilityModule && _worldV2.City.Economy.AvailableFunds >= price;
             }
             _demolishControlV2.gameObject.SetActive(hasBuilding || _inspectRoadV2.IsValid);
             UiButtonCaption(_demolishControlV2).text = _confirmRemovalV2 ? UiText.BusConfirmDelete : UiText.Bulldoze;

@@ -476,6 +476,7 @@ namespace XCity
 
         public const string RoadTapStart = "Chạm điểm đầu rồi điểm cuối, hoặc kéo để vẽ đường";
         public const string SampleCity = "Thành phố mẫu";
+        internal const string SandboxHud = "<b>∞</b>\nThử nghiệm";
         public const string SandboxOff = "Thử nghiệm: Tắt";
         public const string SandboxOn = "Thử nghiệm: Bật";
         public const string RoadTapEnd = "Vuốt hoặc chạm điểm cuối · Chạm lại điểm đầu để dừng";

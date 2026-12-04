@@ -639,7 +639,7 @@ namespace XCity.V2
             var start = PlatformNode(station);
             var end = PlatformNode(destination);
             if (second) { start = AlternatePlatform(station, start); end = AlternatePlatform(destination, end); }
-            return Rails.QuotePassenger(start, end, engine, wagons, second, Economy.Money, out existing);
+            return Rails.QuotePassenger(start, end, engine, wagons, second, Economy.AvailableFunds, out existing);
         }
 
         internal bool TryBuyPassengerTrain(EntityId station, EntityId destination, RailEngine engine = RailEngine.Light,
@@ -648,17 +648,17 @@ namespace XCity.V2
             var start = PlatformNode(station);
             var end = PlatformNode(destination);
             if (second) { start = AlternatePlatform(station, start); end = AlternatePlatform(destination, end); }
-            if (!Rails.SetPassenger(start, end, engine, wagons, second, Economy.Money, out int price)) return false;
+            if (!Rails.SetPassenger(start, end, engine, wagons, second, Economy.AvailableFunds, out int price)) return false;
             Economy.BookRollingStock(price);
             return true;
         }
 
-        public static RestoredCityV2 Create(MapSpec map, int budget = 50000)
+        public static RestoredCityV2 Create(MapSpec map, int budget = 50000, bool sandbox = false)
         {
             var terrain = ContinuousHeightmap.FromMapSpec(map);
             var roads = new RoadNetworkV2(terrain.WorldSize);
             var districts = new DistrictManagerV2(terrain.WorldSize);
-            var buildings = new BuildingManagerV2(roads, terrain, budget, districts: districts);
+            var buildings = new BuildingManagerV2(roads, terrain, budget, districts: districts, sandbox: sandbox);
             return new RestoredCityV2(new CityEconomyV2(buildings), map, new RailNetworkV2(terrain.WorldSize),
                 Array.Empty<SavedBusStop>(), Array.Empty<SavedTransitRoute>(), new SavedGameClock { Speed = 1 });
         }
@@ -671,7 +671,7 @@ namespace XCity.V2
         public SavedMap Map;
         public int HeightResolution, StartingCash, Money;
         public float HeightSpacing;
-        public bool GeneratedTerrain;
+        public bool GeneratedTerrain, Sandbox;
         public uint RandomState;
         public long TickCount, OperatingResult, CapitalSpending;
         public SavedGameClock GameClock;
@@ -723,7 +723,7 @@ namespace XCity.V2
             var snapshot = new CitySnapshotV2
             {
                 Map = new SavedMap(map), HeightResolution = buildings.Terrain.VertexResolution,
-                HeightSpacing = Quantize(buildings.Terrain.VertexSpacing), GeneratedTerrain = buildings.Terrain.UsesMapGenerator, TickCount = economy.TickCount, Money = economy.Money,
+                HeightSpacing = Quantize(buildings.Terrain.VertexSpacing), GeneratedTerrain = buildings.Terrain.UsesMapGenerator, TickCount = economy.TickCount, Money = economy.Money, Sandbox = economy.Sandbox,
                 RandomState = economy.RandomState, GameClock = clock, StartingCash = economy.StartingCash,
                 OperatingResult = economy.CumulativeOperatingResult, CapitalSpending = economy.CumulativeCapex,
                 HeightDeltas = deltas.ConvertAll(e => new HeightDeltaRecord { Index = e.VertexIndex, Height = Quantize(e.NewHeight) }).ToArray(),
@@ -832,7 +832,7 @@ namespace XCity.V2
                 var zones = new ZoneStripSystem(roads, terrain);
                 zones.SyncWithRoadNetwork();
                 zones.RestoreSlots(snapshot.ZoneSlots ?? Array.Empty<SavedZoneStripSlot>());
-                var buildings = new BuildingManagerV2(roads, terrain, snapshot.Money, zones, districts);
+                var buildings = new BuildingManagerV2(roads, terrain, snapshot.Money, zones, districts, snapshot.Sandbox);
                 foreach (var b in snapshot.Buildings ?? Array.Empty<SavedBuildingEntity>()) buildings.RestoreBuilding(b.Value);
                 foreach (var saved in snapshot.Parcels ?? Array.Empty<SavedParcel>())
                 {

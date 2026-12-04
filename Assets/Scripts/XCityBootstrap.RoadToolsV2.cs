@@ -65,7 +65,7 @@ namespace XCity
             }
             EnsureDiamondGuides(curves);
             int price = RoadBuilderV2.DiamondInterchangeCost;
-            ShowSiteReviewV2(UiText.Price(price, false), price <= city.Economy.Money, ConfirmDiamondV2);
+            ShowSiteReviewV2(UiText.Price(price, false), price <= city.Economy.AvailableFunds, ConfirmDiamondV2);
         }
 
         private readonly List<LineRenderer> _diamondGuidesV2 = new List<LineRenderer>();
@@ -170,7 +170,7 @@ namespace XCity
             var economy = _worldV2.City.Economy;
             int price = economy.QuoteRoadEdit(_editEdgeV2, _editKindV2);
             _roadEditKindButtonV2.interactable = Array.IndexOf(EditKindsV2, edge.Kind) >= 0;
-            _roadEditConfirmV2.interactable = (_editKindV2 != edge.Kind || _editFlagsV2 != edge.EditFlags) && price <= economy.Money;
+            _roadEditConfirmV2.interactable = (_editKindV2 != edge.Kind || _editFlagsV2 != edge.EditFlags) && price <= economy.AvailableFunds;
             _roadEditLabelV2.text = UiText.RoadEditSummaryV2(UiText.RoadKind(_editKindV2),
                 (_editFlagsV2 & RoadEditFlags.SolidCenterLine) != 0,
                 (_editFlagsV2 & (RoadEditFlags.NoLeftTurnStart | RoadEditFlags.NoLeftTurnEnd)) != 0,
@@ -211,7 +211,7 @@ namespace XCity
             }
             _railReviewV2.SetActive(true);
             _railReviewV2.transform.SetAsLastSibling();
-            _railConfirmV2.interactable = length >= 2 && price <= _worldV2.City.Economy.Money;
+            _railConfirmV2.interactable = length >= 2 && price <= _worldV2.City.Economy.AvailableFunds;
             _railQuoteV2.text = UiText.RoadReviewV2(price, length, 0, RoadSnapKind.None);
         }
 

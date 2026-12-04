@@ -377,7 +377,7 @@ namespace XCity.V2
             if (length < 2) return false;
             var curve = CubicBezier3D.Line(a, b);
             int price = RailNetworkV2.TrackCost(length);
-            if (price > City.Economy.Money) return false;
+            if (price > City.Economy.AvailableFunds) return false;
 
             bool createStart = !start.IsValid;
             bool createEnd = !end.IsValid;

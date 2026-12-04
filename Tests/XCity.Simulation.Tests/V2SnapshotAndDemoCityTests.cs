@@ -49,6 +49,31 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void SandboxBuildsForFreeAndSurvivesReload()
+        {
+            var city = RestoredCityV2.Create(MapSpec.Classic, 0, sandbox: true);
+            var p = city.Terrain.StartPosition;
+            Assert.True(city.Buildings.TryPlaceManual(BuildingModel.SmallPark, p, 0, 1, out var park));
+            Assert.True(city.Economy.TrySpend(int.MaxValue));
+            Assert.Equal(0, city.Economy.Money);
+            Assert.True(park.Undo());
+            Assert.True(park.Redo());
+            Assert.Equal(0, city.Economy.Money);
+            var saved = RoundTrip(CitySnapshotV2.Capture(city));
+            Assert.True(saved.Sandbox);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(saved, out var restored));
+            Assert.True(restored.Economy.Sandbox);
+            Assert.True(restored.Economy.TrySpend(1000));
+
+            var older = (CitySnapshotV2)Decode(Encode(CitySnapshotV2.Capture(RestoredCityV2.Create(MapSpec.Classic, 0)))
+                .Replace("\"Sandbox\":false,", ""), typeof(CitySnapshotV2));
+            UnityJsonSaveTests.LikeJsonUtility(older);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(older, out var ordinary));
+            Assert.False(ordinary.Economy.Sandbox);
+            Assert.False(ordinary.Economy.TrySpend(1));
+        }
+
+        [Fact]
         public void EmptyAndLegacy()
         {
             var blank = RestoredCityV2.Create(MapSpec.Classic);

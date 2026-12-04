@@ -553,7 +553,7 @@ namespace XCity
             CloseMenuDialog();
             _creatingNewCity = true;
             string name = string.IsNullOrWhiteSpace(inputName) ? UiText.DefaultCityName(slot) : inputName.Trim();
-            var city = V2.RestoredCityV2.Create(NewMapSpec, _newSandbox ? CityBuildRules.SandboxMoney : CityBuildRules.StartingMoney);
+            var city = V2.RestoredCityV2.Create(NewMapSpec, CityBuildRules.StartingMoney, _newSandbox);
             _creatingNewCity = false;
             if (!TryEnterV2(city, slot, name, true)) SetMenuNotice(UiText.CreateFailed);
         }

@@ -55,12 +55,14 @@ namespace XCity.V2
         private readonly Stack<BuildingPlacementUndo> _redo = new Stack<BuildingPlacementUndo>();
         public ContinuousHeightmap Terrain { get; }
         public int Money { get; private set; }
+        public bool Sandbox { get; }
+        internal int AvailableFunds => Sandbox ? int.MaxValue : Money;
         public int Version { get; private set; }
         public event Action<EntityId> BuildingChanged;
         internal event Action<EntityId> PlacementUndone;
 
         public BuildingManagerV2(RoadNetworkV2 roads, ContinuousHeightmap terrain, int budget,
-            ZoneStripSystem zones = null, DistrictManagerV2 districts = null)
+            ZoneStripSystem zones = null, DistrictManagerV2 districts = null, bool sandbox = false)
         {
             _roads = roads ?? throw new ArgumentNullException(nameof(roads));
             Terrain = terrain ?? throw new ArgumentNullException(nameof(terrain));
@@ -68,6 +70,7 @@ namespace XCity.V2
             _districts = districts;
             _index = new SpatialHash2D(roads.WorldSize);
             Money = budget;
+            Sandbox = sandbox;
         }
 
         internal bool TryGetAudioSource(EntityId id, out Vec3 position, out CellType type, out bool park)
@@ -105,7 +108,10 @@ namespace XCity.V2
         internal ZoneStripSystem Zones => _zones;
         internal RoadNetworkV2 Roads => _roads;
         internal ref BuildingEntity GetSimulationRef(EntityId id) => ref _entities.GetRef(id);
-        internal void ApplyOperatingResult(int value) => Money = checked(Money + value);
+        internal void ApplyOperatingResult(int value)
+        {
+            if (!Sandbox) Money = checked(Money + value);
+        }
         internal bool CanRestoreStation(BuildingEntity station) => !_entities.IsIndexOccupied(station.Id.Index) && Fits(station);
         internal void RestoreBuilding(BuildingEntity building)
         {
@@ -139,8 +145,8 @@ namespace XCity.V2
         {
             if (!_entities.TryGet(id, out var b) || b.HasUtilityModule) return false;
             int price = UtilityCatalog.ModuleCost(b.Model);
-            if (price <= 0 || Money < price) return false;
-            Money -= price;
+            if (price <= 0 || AvailableFunds < price) return false;
+            ApplyOperatingResult(-price);
             NetConstructionSpending += price;
             _entities.GetRef(id).HasUtilityModule = true;
             Notify(id);
@@ -247,7 +253,7 @@ namespace XCity.V2
             Vec2 p = b.Footprint.Center;
             b.Position = new Vec3(p.X, Terrain.SampleHeight(p.X, p.Z), p.Z);
             b.Style = PickStyleContinuous(p);
-            return Money >= Cost(b) && Fits(b);
+            return AvailableFunds >= Cost(b) && Fits(b);
         }
 
         private bool Fits(BuildingEntity b)
@@ -390,7 +396,7 @@ namespace XCity.V2
             var cmd = new BuildingPlacementUndo { Owner = this, Entity = b, Patch = new TerrainPatchDiff(edits), Parcel = parcel, Cost = Cost(b) };
             _entities.GetRef(b.Id) = b;
             _index.Insert(b.Id, b.Footprint.GetBounds());
-            Money -= cmd.Cost;
+            ApplyOperatingResult(-cmd.Cost);
             NetConstructionSpending += cmd.Cost;
             _undo.Push(cmd);
             _redo.Clear();
@@ -412,7 +418,7 @@ namespace XCity.V2
             _index.Remove(b.Id);
             _entities.Release(b.Id);
             cmd.Patch.Revert(Terrain);
-            Money += cmd.Cost;
+            ApplyOperatingResult(cmd.Cost);
             NetConstructionSpending -= cmd.Cost;
             _undo.Pop();
             _redo.Push(cmd);
@@ -423,7 +429,7 @@ namespace XCity.V2
 
         internal bool Redo(BuildingPlacementUndo cmd)
         {
-            if (_redo.Count == 0 || _redo.Peek() != cmd || Money < cmd.Cost || !cmd.Patch.Matches(Terrain, false) || !Fits(cmd.Entity)) return false;
+            if (_redo.Count == 0 || _redo.Peek() != cmd || AvailableFunds < cmd.Cost || !cmd.Patch.Matches(Terrain, false) || !Fits(cmd.Entity)) return false;
             var b = cmd.Entity;
             if (b.Access.IsValid)
             {
@@ -445,7 +451,7 @@ namespace XCity.V2
             cmd.Patch.Apply(Terrain);
             _entities.RestoreAt(b.Id, b);
             _index.Insert(b.Id, b.Footprint.GetBounds());
-            Money -= cmd.Cost;
+            ApplyOperatingResult(-cmd.Cost);
             NetConstructionSpending += cmd.Cost;
             _redo.Pop();
             _undo.Push(cmd);
