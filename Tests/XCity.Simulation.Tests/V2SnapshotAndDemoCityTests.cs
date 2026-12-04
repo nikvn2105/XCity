@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text.Json;
+using System.Threading;
 using XCity.V2;
 using Xunit;
 
@@ -794,6 +795,65 @@ namespace XCity.Tests
                 Assert.Equal(50000, backup.Economy.Money);
                 File.WriteAllText(path, "{\"summary\":{\"FormatVersion\":1}}");
                 Assert.Equal(SnapshotLoadResult.Incompatible, store.Load(out _));
+            }
+            finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+        }
+
+        [Fact]
+        public void WriteRetriesUntilWindowsSaveLockIsReleased()
+        {
+            if (!OperatingSystem.IsWindows()) return;
+
+            string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            string path = Path.Combine(directory, "city.json");
+            try
+            {
+                var store = new CitySnapshotStoreV2(path, Encode, Decode);
+                var city = RestoredCityV2.Create(MapSpec.Classic);
+                store.Write(city, "Original");
+                string original = File.ReadAllText(path);
+                city.Economy.Tick();
+
+                using var saveLock = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+                using var releaseLock = new Timer(_ => saveLock.Dispose(), null, Timeout.Infinite, Timeout.Infinite);
+                var retryingStore = new CitySnapshotStoreV2(path, value =>
+                {
+                    string json = Encode(value);
+                    releaseLock.Change(100, Timeout.Infinite);
+                    return json;
+                }, Decode);
+
+                retryingStore.Write(city, "Updated");
+
+                Assert.Equal(SnapshotLoadResult.Success, store.Load(out var restored));
+                Assert.Equal(1, restored.Economy.TickCount);
+                Assert.Equal("Updated", store.ReadSummary().name);
+                Assert.Equal(original, File.ReadAllText(path + ".bak"));
+            }
+            finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+        }
+
+        [Fact]
+        public void WriteWithPersistentWindowsSaveLockPreservesOriginalAndCleansUpTempFile()
+        {
+            if (!OperatingSystem.IsWindows()) return;
+
+            string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            string path = Path.Combine(directory, "city.json");
+            try
+            {
+                var store = new CitySnapshotStoreV2(path, Encode, Decode, retryDelayMilliseconds: 1);
+                var city = RestoredCityV2.Create(MapSpec.Classic);
+                store.Write(city, "Original");
+                string original = File.ReadAllText(path);
+
+                using (var saveLock = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+                {
+                    Assert.ThrowsAny<IOException>(() => store.Write(city, "Updated"));
+                    Assert.False(File.Exists(path + ".tmp"));
+                }
+
+                Assert.Equal(original, File.ReadAllText(path));
             }
             finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
         }
