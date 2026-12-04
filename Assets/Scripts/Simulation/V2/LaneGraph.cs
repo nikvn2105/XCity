@@ -517,6 +517,27 @@ namespace XCity.V2
                 return FindPath(a, b, mask, result, true);
             return FindVehiclePath(a, b, mask, result);
         }
+        internal bool TryFindBusStopLane(SavedBusStop stop, out LaneId laneId, out float laneDistance)
+        {
+            laneId = default;
+            laneDistance = 0;
+            if (Math.Abs((int)stop.Side) != 1 || !_first.TryGetValue(stop.EdgeId.Value, out int first)) return false;
+            var edgeId = stop.EdgeId.Value;
+            float outside = 0;
+            for (int i = first; i < _lanes.Count && _lanes[i].EdgeId == edgeId; i++)
+            {
+                var lane = _lanes[i];
+                float lateral = stop.Side * lane.LateralOffset;
+                if ((lane.AllowedAgents & RoadLaneAgents.Bus) == 0 || lateral <= outside) continue;
+                float distance = lane.Geometry.DistanceAtReference(stop.Distance);
+                if (distance < 9 || distance > lane.Length - 9) continue;
+                outside = lateral;
+                laneId = lane.Id;
+                laneDistance = distance;
+            }
+            return laneId.IsValid;
+        }
+
         private static float DistanceToBox(Vec2 p, Bounds2D box)
         {
             float dx = Math.Max(0, Math.Max(box.MinX - p.X, p.X - box.MaxX));

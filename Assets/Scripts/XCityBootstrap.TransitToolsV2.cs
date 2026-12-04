@@ -52,10 +52,17 @@ namespace XCity
                 float along = edge.Curve.ClosestPoint(point, out float t, out _);
                 var on = edge.Curve.Evaluate(t);
                 var tangent = edge.Curve.Tangent(t);
-                sbyte side = tangent.X * (point.Z - on.Z) - tangent.Z * (point.X - on.X) >= 0 ? (sbyte)1 : (sbyte)-1;
-                id = city.Transit.FindOrAddStop(edge.Id, Mathf.Clamp(along, 0, edge.Length), side, out bool created);
-                if (created && !city.Economy.TrySpend(TransitSystemV2.StopCost))
-                    ShowToast(UiText.RoadFailure(RoadBuildFailure.InsufficientFunds), UiTheme.Warning, UiIcon.Info);
+                sbyte side = tangent.Z * (point.X - on.X) - tangent.X * (point.Z - on.Z) >= 0 ? (sbyte)1 : (sbyte)-1;
+                float distance = Mathf.Clamp(along, 0, edge.Length);
+                if (!city.Transit.TryFindNearbyStop(edge.Id, distance, side, out id))
+                {
+                    if (!city.Economy.TrySpend(TransitSystemV2.StopCost))
+                    {
+                        ShowToast(UiText.RoadFailure(RoadBuildFailure.InsufficientFunds), UiTheme.Warning, UiIcon.Info);
+                        return;
+                    }
+                    id = city.Transit.FindOrAddStop(edge.Id, distance, side, out _);
+                }
             }
             else
             {

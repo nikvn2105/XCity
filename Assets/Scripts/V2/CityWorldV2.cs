@@ -140,10 +140,13 @@ namespace XCity.V2
                 {
                     for (int i = 0; i < BusesPerRoute && i < route.Stops.Length - 1; i++)
                     {
-                        if (!StopPoint(route.Stops[i], out var from, out _) ||
-                            !StopPoint(route.Stops[i + 1], out var to, out var stop) ||
-                            !City.Lanes.FindVehiclePath(Flat(from), Flat(to), RoadLaneAgents.Bus, _transitPath)) continue;
-                        var bus = _fleet.Spawn(VehicleRole.Bus, _transitPath);
+                        if (!transit.TryGetStop(route.Stops[i], out var from) ||
+                            !transit.TryGetStop(route.Stops[i + 1], out var stop) ||
+                            !City.Lanes.TryFindBusStopLane(from, out var start, out float startDistance) ||
+                            !City.Lanes.TryFindBusStopLane(stop, out var end, out float endDistance) ||
+                            !City.Lanes.FindPath(start, end, RoadLaneAgents.Bus, _transitPath,
+                                start == end && endDistance < startDistance)) continue;
+                        var bus = _fleet.Spawn(VehicleRole.Bus, _transitPath, startDistance);
                         if (bus.IsValid) _fleet.SetBusStop(bus, new BusStopV2(stop.EdgeId.Value, stop.Distance, stop.Side), 4);
                     }
                 }
@@ -169,14 +172,6 @@ namespace XCity.V2
         {
             for (int i = 0; i < ids.Count; i++) if (ids[i] == id) return true;
             return false;
-        }
-
-        private bool StopPoint(SavedId id, out Vec3 point, out SavedBusStop stop)
-        {
-            point = default;
-            if (!City.Transit.TryGetStop(id, out stop) || !City.Roads.TryGetEdge(stop.EdgeId.Value, out var edge)) return false;
-            edge.Curve.SampleAtDistance(stop.Distance, out point, out _);
-            return true;
         }
 
         internal void Step(float dt)

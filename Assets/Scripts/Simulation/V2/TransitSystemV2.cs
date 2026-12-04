@@ -63,13 +63,24 @@ namespace XCity.V2
         public SavedId FindOrAddStop(EntityId edge, float distance, sbyte side, out bool created)
         {
             created = false;
-            foreach (var stop in _stops)
-                if (stop.EdgeId.Value == edge && Math.Abs(stop.Distance - distance) < 12) return stop.Id;
+            if (TryFindNearbyStop(edge, distance, side, out var existing)) return existing;
             var id = new SavedId(new EntityId(_nextId++, 1));
             _stops.Add(new SavedBusStop { Id = id, EdgeId = new SavedId(edge), Distance = distance, Side = side });
             created = true;
             Version++;
             return id;
+        }
+
+        internal bool TryFindNearbyStop(EntityId edge, float distance, sbyte side, out SavedId id)
+        {
+            foreach (var stop in _stops)
+            {
+                if (stop.EdgeId.Value != edge || stop.Side != side || Math.Abs(stop.Distance - distance) >= 12) continue;
+                id = stop.Id;
+                return true;
+            }
+            id = default;
+            return false;
         }
 
         public bool HasStop(SavedId id)

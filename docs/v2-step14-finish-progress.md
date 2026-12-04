@@ -38,3 +38,10 @@ Kịch bản Unity kiểm tra mọi thẻ có hiện, chọn lần lượt từn
 - `1268aa6`: x64 và ARM64 đạt. Ảnh trước đó dễ đọc nhầm cao độ 0 m thành chiều dài. Bản sửa hiển thị riêng chiều dài và cao độ. Kịch bản gọi nút xác nhận và hoàn tác, kiểm tra đối chiếu tiền và số cạnh, rồi chụp ở hai kích thước.
 - Một lượt chạy toàn bộ ở máy phát triển báo 973/974 do test đo GC của quận ghi 5.752 byte. Cùng test đó chạy riêng đạt ba lượt liên tiếp. CI x64/ARM64 ở `1268aa6` đạt, giữ nguyên ngưỡng GC của test.
 - APK và IPA đang chờ gói kiểm tra mới nhất. Chưa có số byte đã xác minh cho cùng bản và chưa thử trên iPhone 11 hay Android tầm trung.
+
+## Tiếp tục dọn mã và nghiệm thu
+
+- `d841a24` giảm 167 → **0** dòng trong `git grep -n -w _city -- 'Assets/Scripts/XCityBootstrap*.cs'`. Xóa field lưới và các partial cho công cụ xây cũ, cùng file meta. Nút hút điểm nay điều khiển báo giá V2. Full test Linux đạt 975/975.
+- `da6f68b` đưa chế độ theo xe và buồng lái sang đội xe V2. Xóa VehicleSystem, CitizenSystem, CurvedRoadMotion, ParkedVehicleRenderer, TrainSystem, TrafficLightRenderer, các overlay cũ và benchmark ghép V1 tại runtime. Benchmark dùng mốc 44 draw calls từ ảnh đối chiếu cũ. Các lớp lưới simulation, renderer bản đồ/công trình và hiệu ứng cũ cùng test còn tham chiếu vẫn tồn tại.
+- Ca thành phố xây từ bản đồ trống có đường, cao tốc, nút hình thoi, phân khu, công trình, tiện ích, dịch vụ, quận, chính sách, khoản vay và tuyến buýt. Xe buýt dừng tại đúng làn. Sau 200 tick và lưu/tải, thêm 50 tick cho snapshot khớp lượt chạy liền mạch. Còn thiếu lượt chở khách/hàng và kịch bản gộp đủ phà, metro, tàu khách và tàu hàng.
+- [Workflow demo của 649c511](https://github.com/nikvn2105/XCity/actions/runs/47275590245) đạt cả hai gói. [APK](https://github.com/nikvn2105/XCity/actions/runs/47275590245/artifacts/15814300816) **32.440.534 byte**, tăng 18.880 byte so với [APK #202](https://github.com/nikvn2105/XCity/actions/runs/47262192603/artifacts/15806894259). [IPA unsigned](https://github.com/nikvn2105/XCity/actions/runs/47275590245/artifacts/15813457212) **35.567.294 byte**. Số đo này là trước đợt xóa renderer mới. Chưa có IPA mốc #202 để so.
