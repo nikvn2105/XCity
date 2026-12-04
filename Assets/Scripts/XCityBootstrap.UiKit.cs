@@ -28,7 +28,9 @@ namespace XCity
             UiTheme.Round(button.image, UiTheme.ButtonRadius, outline: false);
             var layout = button.gameObject.AddComponent<LayoutElement>();
             layout.minWidth = layout.minHeight = UiTheme.MinTouch;
-            layout.flexibleWidth = 1f;
+            bool compact = parent.name == "Actions" && parent.parent.name == "ActionArea";
+            layout.flexibleWidth = compact ? 0 : 1;
+            if (compact) layout.preferredWidth = Mathf.Max(UiTheme.MinTouch, text.Length * (UiTheme.SmallSize * .6f) + 18);
 
             if (string.IsNullOrEmpty(icon))
             {
@@ -133,7 +135,7 @@ namespace XCity
         private static Slider CreateUiLabeledSlider(RectTransform row, string title, float minimum, float maximum,
             float value, UnityAction<float> changed, bool wholeNumbers = false, bool markZero = false)
         {
-            const float labelWidth = .22f;
+            float labelWidth = row.name == "Bend" ? .35f : .22f;
             BuildLabel(row, title, UiTheme.SmallSize, Vector2.zero, new Vector2(labelWidth, 1f),
                 new Vector2(UiTheme.SpaceMedium, 0f), Vector2.zero);
             var track = BuildRect(row, "Slider", new Vector2(labelWidth, 0f), Vector2.one,
@@ -206,12 +208,11 @@ namespace XCity
             string confirmText, UnityAction confirmed,
             UnityAction cancelled, string editText = null, string editIcon = null, UnityAction edited = null)
         {
-            var panel = CreatePanel(safeArea, "ActionArea", new Vector2(.15f, 0f), new Vector2(1f, 0f),
-                new Vector2(0f, BuildBarTop + UiTheme.SpaceMedium),
-                new Vector2(-BuildPanelRightInset, BuildBarTop + UiTheme.MinTouch + 3f * UiTheme.SpaceMedium),
+            var panel = CreatePanel(safeArea, "ActionArea", Vector2.zero, Vector2.zero,
+                new Vector2(8, 62), new Vector2(368, 62 + UiTheme.MinTouch + 8),
                 UiTheme.PanelSolid);
             UiTheme.Glass(panel.GetComponent<Image>());
-            var confirm = CreateUiActionButtons(panel.transform, UiTheme.SpaceMedium, confirmText, confirmed,
+            var confirm = CreateUiActionButtons(panel.transform, 4, confirmText, confirmed,
                 cancelled, editText, editIcon, edited);
             confirm.interactable = false;
             return (panel, confirm);
@@ -224,9 +225,10 @@ namespace XCity
                 new Vector2(inset, inset), new Vector2(-inset, inset + UiTheme.MinTouch));
             var layout = row.gameObject.AddComponent<HorizontalLayoutGroup>();
             layout.spacing = UiTheme.SpaceMedium;
-            layout.childAlignment = TextAnchor.LowerRight;
+            layout.childAlignment = parent.name == "ActionArea" ? TextAnchor.LowerLeft : TextAnchor.LowerRight;
             layout.childControlWidth = layout.childControlHeight = true;
-            layout.childForceExpandWidth = layout.childForceExpandHeight = true;
+            layout.childForceExpandHeight = true;
+            layout.childForceExpandWidth = parent.name != "ActionArea";
             CreateUiSecondaryButton(row, UiText.Cancel, cancelled);
             if (edited != null) CreateUiIconButton(row, editIcon, editText, edited);
             return CreateUiPrimaryButton(row, confirmText, confirmed);

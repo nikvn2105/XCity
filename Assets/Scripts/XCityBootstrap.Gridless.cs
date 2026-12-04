@@ -30,6 +30,8 @@ namespace XCity
         private BuildTool _gestureToolV2;
         private RoadBuildPlan _roadPlanV2;
         private float _liftV2, _bendV2;
+        private const float MaxBendV2 = .35f;
+        private Slider _bendSliderV2;
         private GameObject _reviewV2;
         private Button _confirmV2;
         private Text _quoteV2;
@@ -814,13 +816,13 @@ namespace XCity
                 (_zoneReviewV2, _zoneConfirmV2) = CreateUiActionArea(_safeAreaRoot, UiText.ZoneConfirm,
                     CommitZoneStrokeV2, CancelWorldGestureV2, UiText.ZoneAddMore, UiIcon.Road, AddZoneStrokeV2);
                 var rect = (RectTransform)_zoneReviewV2.transform;
-                rect.offsetMin += Vector2.up * (2 * (UiTheme.MinTouch + 12));
-                rect.offsetMax += Vector2.up * (2 * (UiTheme.MinTouch + 12) + 28);
+                rect.offsetMax += Vector2.up * 28;
                 _zoneQuoteV2 = BuildLabel(rect, "", UiTheme.SmallSize, Vector2.up, Vector2.one,
                     new Vector2(8, -28), new Vector2(-8, -4));
             }
             _zoneAddingV2 = false;
             _zoneReviewV2.SetActive(true);
+            _buildingStylePicker?.SetActive(false);
             _zoneReviewV2.transform.SetAsLastSibling();
             RefreshZonePreviewV2();
         }
@@ -829,6 +831,7 @@ namespace XCity
         {
             _zoneAddingV2 = true;
             _zoneReviewV2.SetActive(false);
+            RefreshBuildingStylePicker();
         }
 
         private void AdjustV2Elevation(float delta)
@@ -914,18 +917,31 @@ namespace XCity
             {
                 (_reviewV2, _confirmV2) = CreateUiActionArea(_safeAreaRoot, UiText.InspectorBuildRoad, ConfirmRoadV2, CancelWorldGestureV2);
                 var row = _reviewV2.transform.Find("Actions");
-                CreateUiSecondaryButton(row, "−2 m", () => AdjustV2Elevation(-2));
-                CreateUiSecondaryButton(row, "+2 m", () => AdjustV2Elevation(2));
-                CreateUiSecondaryButton(row, UiText.CurveButton, () =>
+                ElevationButton(UiIcon.ExpandMore, -2);
+                ElevationButton(UiIcon.ExpandLess, 2);
+                void ElevationButton(string icon, int delta)
                 {
-                    _bendV2 = _bendV2 == 0 ? .16f : _bendV2 > 0 ? -.16f : 0;
+                    var button = CreateUiSecondaryButton(row, UiText.ElevationStep, () => AdjustV2Elevation(delta));
+                    var caption = UiButtonCaption(button);
+                    caption.rectTransform.anchorMax = new Vector2(1, .48f);
+                    caption.fontSize = UiTheme.TinySize;
+                    BuildLabel(button.transform, icon, UiTheme.BodySize, new Vector2(0, .4f), Vector2.one,
+                        Vector2.zero, Vector2.zero).font = UiTheme.IconFont;
+                }
+                var rect = (RectTransform)_reviewV2.transform;
+                // Bend slider: centre is straight, left/right curve to that side; both ends stay fixed.
+                rect.offsetMax += new Vector2(80, 26);
+                var bendRow = BuildRect(rect, "Bend", Vector2.right, Vector2.right,
+                    new Vector2(-156, 4), new Vector2(-2, 4 + UiTheme.MinTouch));
+                _bendSliderV2 = CreateUiLabeledSlider(bendRow, UiText.UnifiedRampCurve, -MaxBendV2, MaxBendV2, _bendV2, value =>
+                {
+                    _bendV2 = Mathf.Abs(value) < .01f ? 0 : value;
                     RequoteRoadV2();
                     ShowRoadReviewV2();
-                });
-                var rect = (RectTransform)_reviewV2.transform;
-                rect.offsetMax += Vector2.up * 30f;
+                }, markZero: true);
                 _quoteV2 = BuildLabel(rect, "", UiTheme.SmallSize, Vector2.up, Vector2.one, new Vector2(8, -28), new Vector2(-8, -4));
             }
+            _bendSliderV2.SetValueWithoutNotify(_bendV2);
             _reviewV2.SetActive(true);
             _reviewV2.transform.SetAsLastSibling();
             _confirmV2.interactable = _roadPlanV2?.IsValid == true && !_rampAnchorMissingV2;
@@ -969,7 +985,11 @@ namespace XCity
             _zoneAddingV2 = false;
             _zoneValidV2 = 0;
             _zonePreviewV2?.SetVisible(false);
-            if (_zoneReviewV2 != null) _zoneReviewV2.SetActive(false);
+            if (_zoneReviewV2 != null && _zoneReviewV2.activeSelf)
+            {
+                _zoneReviewV2.SetActive(false);
+                RefreshBuildingStylePicker();
+            }
             if (_railReviewV2 != null) _railReviewV2.SetActive(false);
             CloseDemolitionPickerV2();
             if (_siteReviewV2 != null) _siteReviewV2.SetActive(false);

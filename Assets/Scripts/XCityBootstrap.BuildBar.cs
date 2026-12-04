@@ -6,7 +6,7 @@ namespace XCity
 {
     public partial class XCityBootstrap
     {
-        private const float BuildBarTop = 112f;
+        private const float BuildBarTop = 90f;
 
         private sealed class BuildOption
         {
@@ -116,7 +116,7 @@ namespace XCity
         private const float BuildDockInset = 6f;
         private const float BuildPinnedLeftWidth = BuildViewWidth + 2f * BuildDockInset;
         private const float BuildPinnedRightWidth = BuildSlotWidth + BuildDockInset;
-        private const float BuildSlotHeight = 66f;
+        private const float BuildSlotHeight = 52f;
         private const float BuildCardWidth = UiTheme.BuildingCardWidth;
         private const float BuildCardHeight = 190f;
         private const float BuildPickerHeight = BuildCardHeight + UiTheme.MinTouch + 22f;
@@ -456,7 +456,10 @@ namespace XCity
             RefreshBuildBar();
         }
 
-        private static Button CreateDockButton(Transform parent, string icon, string caption, Color swatch,
+        private readonly List<Text> _dockLabels = new List<Text>();
+        private bool _compactDock;
+
+        private Button CreateDockButton(Transform parent, string icon, string caption, Color swatch,
             UnityEngine.Events.UnityAction selected, out Text label)
         {
             var button = BuildButton(parent, "Choose", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
@@ -465,9 +468,10 @@ namespace XCity
                 new Vector2(0f, .42f), Vector2.one, Vector2.zero, new Vector2(0f, -UiTheme.SpaceSmall));
             glyph.font = UiTheme.IconFont;
             glyph.color = swatch;
-            label = BuildLabel(button.transform, caption, UiTheme.SmallSize,
+            label = BuildLabel(button.transform, caption, Mathf.RoundToInt(UiTheme.SmallSize * .8f),
                 Vector2.zero, new Vector2(1f, .44f), new Vector2(2f, 2f), new Vector2(-2f, 0f));
             label.fontStyle = FontStyle.Bold;
+            _dockLabels.Add(label);
             button.onClick.AddListener(selected);
             return button;
         }
@@ -476,6 +480,30 @@ namespace XCity
         private void FitBuildBar()
         {
             if (_buildBarRect == null) return;
+            bool compact = Open(_reviewV2) || Open(_siteReviewV2) || Open(_railReviewV2) || Open(_zoneReviewV2) ||
+                Open(_buildPlacementV2) || Open(_entityReviewV2) || Open(_routeReviewV2) || Open(_roadEditV2) || Open(_demolitionPickerV2);
+            if (compact != _compactDock)
+            {
+                _compactDock = compact;
+                foreach (var group in _buildGroups)
+                {
+                    var size = group.Button.transform.parent.GetComponent<LayoutElement>();
+                    size.minWidth = size.preferredWidth = compact ? UiTheme.MinTouch + 8 : BuildSlotWidth;
+                    size.minHeight = compact ? UiTheme.MinTouch : BuildSlotHeight;
+                }
+                foreach (var label in _dockLabels)
+                {
+                    label.gameObject.SetActive(!compact);
+                    var glyph = (RectTransform)label.transform.parent.GetChild(0);
+                    glyph.anchorMin = new Vector2(0, compact ? 0 : .42f);
+                    var picture = label.transform.parent.GetComponentInChildren<RawImage>();
+                    if (picture != null) picture.rectTransform.anchorMin = picture.rectTransform.anchorMax =
+                        new Vector2(.5f, compact ? .5f : .72f);
+                }
+                _buildBarRect.sizeDelta = new Vector2(_buildBarRect.sizeDelta.x, compact ? UiTheme.MinTouch + 12 : BuildSlotHeight + 12);
+                _buildBarRect.anchoredPosition = new Vector2(0, compact ? 2 : 12);
+            }
+            static bool Open(GameObject panel) => panel != null && panel.activeSelf;
             float width = Mathf.Min(_buildBarContent.rect.width + BuildPinnedLeftWidth + BuildPinnedRightWidth,
                 _safeAreaRoot.rect.width - 16f);
             if (Mathf.Abs(_buildBarRect.sizeDelta.x - width) > 0.5f)

@@ -220,9 +220,11 @@ namespace XCity
         private Transform OpenDemolitionPickerV2(string title)
         {
             CloseDemolitionPickerV2();
-            _demolitionPickerV2 = CreateUiModal(_safeAreaRoot, new Vector2(.24f, .12f), new Vector2(.76f, .88f), out var panel);
+            _demolitionPickerV2 = CreatePanel(_safeAreaRoot, "RemovalOptions", Vector2.zero, Vector2.zero,
+                new Vector2(8, 62), new Vector2(322, Mathf.Min(290, _safeAreaRoot.rect.height * .6f)), UiTheme.PanelSolid);
+            var panel = _demolitionPickerV2.transform;
             AddMenuColumn(panel, UiTheme.SpaceMedium, UiTheme.SpaceMedium);
-            AddMenuLabel(panel, title, UiTheme.TitleSize, 42, UiTheme.Text);
+            AddMenuLabel(panel, title, UiTheme.SmallSize, 28, UiTheme.Text);
             AddMenuButton(panel, UiText.Cancel, UiIcon.Info, CloseDemolitionPickerV2, UiTheme.Button);
             return panel;
         }
