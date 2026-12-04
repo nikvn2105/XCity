@@ -32,7 +32,7 @@ namespace XCity.V2
                     for (int i = 0; i < _candidate.Count - 1; i++)
                     {
                         var lane = _candidate[i];
-                        length += lane.IsConnector ? _graph.Connectors[lane.Index].Curve.Length : _graph.EdgeLanes[lane.Index].Length;
+                        length += lane.IsConnector ? _graph.Connectors[lane.Index].Length : _graph.EdgeLanes[lane.Index].Length;
                     }
                     if (length >= best) continue;
                     best = length;

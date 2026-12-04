@@ -112,7 +112,7 @@ namespace XCity.V2
             return true;
         }
         private int Key(LaneId lane) => lane.Index + (lane.IsConnector ? _edgeLaneCount : 0);
-        private float Length(LaneId lane) => lane.IsConnector ? _graph.Connectors[lane.Index].Curve.Length : _graph.EdgeLanes[lane.Index].Length;
+        private float Length(LaneId lane) => lane.IsConnector ? _graph.Connectors[lane.Index].Length : _graph.EdgeLanes[lane.Index].Length;
         private bool Adjacent(LaneId a, LaneId b) => !a.IsConnector && !b.IsConnector &&
             (_graph.EdgeLanes[a.Index].RightAdjacentLane == b || _graph.EdgeLanes[a.Index].LeftAdjacentLane == b);
         private bool Connected(LaneId a, LaneId b) => a.IsConnector ? _graph.Connectors[a.Index].Outgoing == b :

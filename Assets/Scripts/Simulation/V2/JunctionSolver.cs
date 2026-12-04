@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace XCity.V2
 {
-    public enum JunctionKind : byte { DeadEnd, StraightThrough, Transition, Intersection }
+    public enum JunctionKind : byte { DeadEnd, StraightThrough, Transition, Intersection, Bend }
 
     public struct JunctionArm
     {
@@ -13,6 +13,54 @@ namespace XCity.V2
         public RoadElevationMode Elevation;
         public float Azimuth, TrimDistance, HalfWidth, RoadwayHalfWidth, SidewalkWidth;
         public Vec3 CenterAtTrim, OutwardTangent, LeftRoadwayEdge, RightRoadwayEdge, LeftOuterEdge, RightOuterEdge;
+        internal float ZoneTrimDistance;
+    }
+
+    // Horizontal circle, with a vertical profile matching the height and grade at both mouths.
+    internal readonly struct RoadBend
+    {
+        internal readonly Vec2 Center;
+        internal readonly float Radius, Sweep;
+        private readonly Vec3 _from, _to, _incoming, _outgoing;
+
+        internal RoadBend(Vec2 center, float radius, float sweep, Vec3 from, Vec3 to, Vec3 incoming, Vec3 outgoing)
+        {
+            Center = center; Radius = radius; Sweep = sweep;
+            _from = from; _to = to; _incoming = incoming; _outgoing = outgoing;
+        }
+
+        internal float RadiusAt(float offset) => Radius + Math.Sign(Sweep) * offset;
+        internal int Segments(float halfWidth) => Math.Max(2, (int)MathF.Ceiling(MathF.Abs(Sweep) * RadiusAt(Math.Sign(Sweep) * halfWidth)));
+
+        internal void Sample(float fraction, float offset, out Vec3 position, out Vec3 tangent)
+        {
+            float radius = RadiusAt(offset), angle = Sweep * fraction;
+            var incoming = RoadIntersectionMath.XZ(_incoming).Normalized;
+            var outgoing = RoadIntersectionMath.XZ(_outgoing).Normalized;
+            var direction = incoming * MathF.Cos(angle) + incoming.PerpLeft * MathF.Sin(angle);
+            if (fraction <= 0) direction = incoming;
+            if (fraction >= 1) direction = outgoing;
+            var right = direction.PerpRight;
+            var point = Center + right * (Math.Sign(Sweep) * radius);
+            if (fraction <= 0) point = RoadIntersectionMath.XZ(_from) + right * offset;
+            if (fraction >= 1) point = RoadIntersectionMath.XZ(_to) + right * offset;
+
+            float length = Radius * MathF.Abs(Sweep);
+            float startSlope = _incoming.Y / RoadIntersectionMath.XZ(_incoming).Length * length;
+            float endSlope = _outgoing.Y / RoadIntersectionMath.XZ(_outgoing).Length * length;
+            float t = fraction, u = 1 - t, rise = _to.Y - _from.Y;
+            float height = _from.Y + t * t * (3 - 2 * t) * rise + t * u * (u * startSlope - t * endSlope);
+            float dy = 6 * t * u * rise + u * (1 - 3 * t) * startSlope + t * (3 * t - 2) * endSlope;
+            float horizontal = radius * MathF.Abs(Sweep);
+            position = new Vec3(point.X, height, point.Z);
+            tangent = new Vec3(direction.X * horizontal, dy, direction.Z * horizontal).Normalized;
+        }
+
+        internal Vec3 Point(float fraction, float offset)
+        {
+            Sample(fraction, offset, out var point, out _);
+            return point;
+        }
     }
 
     public struct FilletArc
@@ -41,6 +89,7 @@ namespace XCity.V2
         public JunctionKind Kind;
         public Vec3 Center, PlaneNormal;
         public JunctionArm[] Arms;
+        internal RoadBend Bend;
         public FilletArc[] Fillets = Array.Empty<FilletArc>();
         public Vec3[] RoadwayPolygon = Array.Empty<Vec3>(), OuterPolygon = Array.Empty<Vec3>();
         public int[] RoadwayTriangles = Array.Empty<int>(), OuterTriangles = Array.Empty<int>();
@@ -79,7 +128,7 @@ namespace XCity.V2
             }
         }
 
-        private static JunctionGeometry Layout(RoadNetworkV2 network, EntityId nodeId)
+        internal static JunctionGeometry Layout(RoadNetworkV2 network, EntityId nodeId)
         {
             if (!network.TryGetNode(nodeId, out var node)) throw new ArgumentException("Unknown road node.", nameof(nodeId));
             var ids = new List<EntityId>();
@@ -149,30 +198,132 @@ namespace XCity.V2
                     network.GetConnectedEdges(arm.IsStartOfEdge ? edge.EndNode : edge.StartNode, ids);
                     if (ids.Count == 1) trimLimit = .65f;
                 }
-                arm.TrimDistance = Math.Min(arm.TrimDistance, trimLimit * edge.Length);
-                edge.Curve.SampleAtDistance(arm.IsStartOfEdge ? arm.TrimDistance : edge.Length - arm.TrimDistance,
-                    out arm.CenterAtTrim, out var tangent);
-                arm.OutwardTangent = arm.IsStartOfEdge ? tangent : tangent * -1;
-                var right = Vec3.Cross(Up, arm.OutwardTangent).Normalized;
-                if (right.LengthSq == 0) throw new InvalidOperationException("Vertical road mouth.");
-                arm.LeftRoadwayEdge = arm.CenterAtTrim - right * arm.RoadwayHalfWidth;
-                arm.RightRoadwayEdge = arm.CenterAtTrim + right * arm.RoadwayHalfWidth;
-                arm.LeftOuterEdge = arm.CenterAtTrim - right * arm.HalfWidth;
-                arm.RightOuterEdge = arm.CenterAtTrim + right * arm.HalfWidth;
+                arm.ZoneTrimDistance = Math.Min(arm.TrimDistance, trimLimit * edge.Length);
             }
-            return new JunctionGeometry { NodeId = nodeId, Center = node.Position, PlaneNormal = Up, Arms = arms, Kind = kind };
+            RoadBend bend = default;
+            if (kind == JunctionKind.Transition && !node.HasTrafficLight && !node.IsMapGate && TryBend(network, arms, ids, out bend))
+                kind = JunctionKind.Bend;
+            else
+                for (int i = 0; i < arms.Length; i++)
+                {
+                    ref var arm = ref arms[i];
+                    network.TryGetEdge(arm.EdgeId, out var edge);
+                    SetMouth(ref arm, edge, arm.ZoneTrimDistance);
+                }
+            return new JunctionGeometry { NodeId = nodeId, Center = node.Position, PlaneNormal = Up, Arms = arms, Kind = kind, Bend = bend };
+        }
+
+        private static void SetMouth(ref JunctionArm arm, RoadEdge edge, float trim)
+        {
+            arm.TrimDistance = trim;
+            edge.Curve.SampleAtDistance(arm.IsStartOfEdge ? trim : edge.Length - trim, out arm.CenterAtTrim, out var tangent);
+            arm.OutwardTangent = arm.IsStartOfEdge ? tangent : tangent * -1;
+            var right = Vec3.Cross(Up, arm.OutwardTangent).Normalized;
+            if (right.LengthSq == 0) throw new InvalidOperationException("Vertical road mouth.");
+            arm.LeftRoadwayEdge = arm.CenterAtTrim - right * arm.RoadwayHalfWidth;
+            arm.RightRoadwayEdge = arm.CenterAtTrim + right * arm.RoadwayHalfWidth;
+            arm.LeftOuterEdge = arm.CenterAtTrim - right * arm.HalfWidth;
+            arm.RightOuterEdge = arm.CenterAtTrim + right * arm.HalfWidth;
+        }
+
+        private static bool TryBend(RoadNetworkV2 network, JunctionArm[] arms, List<EntityId> ids, out RoadBend bend)
+        {
+            bend = default;
+            var a = arms[0]; var b = arms[1];
+            if (a.Kind != b.Kind || a.HalfWidth != b.HalfWidth || a.Elevation != b.Elevation) return false;
+            network.TryGetEdge(a.EdgeId, out var edgeA);
+            network.TryGetEdge(b.EdgeId, out var edgeB);
+            if (ForcesSignal(a, edgeA) || ForcesSignal(b, edgeB)) return false;
+            float sweep = MathF.PI - (b.Azimuth - a.Azimuth);
+            if (MathF.Abs(sweep) < .002f || MathF.Abs(sweep) > MathF.PI - .002f) return false;
+
+            float radius = Math.Max(RoadProfile.Get(a.Kind).MinTurnRadius, a.HalfWidth + .5f);
+            float limitA = TrimLimit(a, edgeA), limitB = TrimLimit(b, edgeB);
+            for (int i = 0; i < 4; i++)
+            {
+                // Nearby radii avoid unstable distance samples at float precision on long edges.
+                if (FitBend(arms, edgeA, edgeB, sweep, radius + i * .01f, limitA, limitB, out bend)) return true;
+            }
+            return false;
+
+            float TrimLimit(JunctionArm arm, RoadEdge edge)
+            {
+                network.GetConnectedEdges(arm.IsStartOfEdge ? edge.EndNode : edge.StartNode, ids);
+                // A terminal contributes no trim. For a shared edge, leave room for the other junction.
+                return edge.Length * (ids.Count == 1 ? .95f : .42f);
+            }
+
+            static bool ForcesSignal(JunctionArm arm, RoadEdge edge) => (edge.EditFlags &
+                (arm.IsStartOfEdge ? RoadEditFlags.ForceTrafficLightStart : RoadEditFlags.ForceTrafficLightEnd)) != 0;
+        }
+
+        private static bool FitBend(JunctionArm[] arms, RoadEdge edgeA, RoadEdge edgeB, float sweep, float radius,
+            float limitA, float limitB, out RoadBend bend)
+        {
+            bend = default;
+            var a = arms[0]; var b = arms[1];
+            float side = Math.Sign(sweep);
+            float initial = radius * MathF.Tan(MathF.Abs(sweep) / 2);
+            float trimA = Math.Min(initial, limitA), trimB = Math.Min(initial, limitB);
+            for (int i = 0; i < 12; i++)
+            {
+                SetMouth(ref a, edgeA, trimA); SetMouth(ref b, edgeB, trimB);
+                var directionA = RoadIntersectionMath.XZ(a.OutwardTangent).Normalized;
+                var directionB = RoadIntersectionMath.XZ(b.OutwardTangent).Normalized;
+                // Intersect the two radius-offset curves. Their crossing gives the circle center.
+                var offsetA = directionA.PerpRight * (side * radius);
+                var offsetB = directionB.PerpLeft * (side * radius);
+                var delta = RoadIntersectionMath.XZ(b.CenterAtTrim - a.CenterAtTrim) + offsetB - offsetA;
+                if (delta.LengthSq <= 2.5e-7f)
+                {
+                    float turn = MathF.Atan2(Vec2.Cross(directionA * -1, directionB), -Vec2.Dot(directionA, directionB));
+                    if (turn * side < .002f || trimA <= 0 || trimB <= 0) return false;
+                    bend = new RoadBend(RoadIntersectionMath.XZ(a.CenterAtTrim) + offsetA, radius, turn,
+                        a.CenterAtTrim, b.CenterAtTrim, a.OutwardTangent * -1, b.OutwardTangent);
+                    arms[0] = a; arms[1] = b;
+                    return true;
+                }
+                var derivativeA = OffsetDerivative(a, edgeA, side * radius);
+                var derivativeB = OffsetDerivative(b, edgeB, -side * radius);
+                float det = Vec2.Cross(derivativeA, derivativeB);
+                if (MathF.Abs(det) < .0001f) return false;
+                float nextA = Math.Clamp(trimA + Vec2.Cross(delta, derivativeB) / det, 0, limitA);
+                float nextB = Math.Clamp(trimB + Vec2.Cross(delta, derivativeA) / det, 0, limitB);
+                if (nextA == trimA && nextB == trimB) return false;
+                trimA = nextA; trimB = nextB;
+            }
+            return false;
+
+            static Vec2 OffsetDerivative(JunctionArm arm, RoadEdge edge, float offset)
+            {
+                float t = edge.Curve.ParameterAtDistance(arm.IsStartOfEdge ? arm.TrimDistance : edge.Length - arm.TrimDistance);
+                var first = RoadIntersectionMath.XZ(edge.Curve.Derivative(t));
+                var second = RoadIntersectionMath.XZ(edge.Curve.SecondDerivative(t));
+                float horizontal = first.Length;
+                if (horizontal < 1e-5f) return default;
+                float curvature = Vec2.Cross(first, second) / (horizontal * horizontal * horizontal);
+                if (!arm.IsStartOfEdge) curvature = -curvature;
+                return RoadIntersectionMath.XZ(arm.OutwardTangent) * (1 + offset * curvature);
+            }
         }
 
         public static void GetEdgeTrims(RoadNetworkV2 network, EntityId edgeId, out float trimStart, out float trimEnd,
             ContinuousHeightmap terrain = null)
         {
             if (!network.TryGetEdge(edgeId, out var edge)) throw new ArgumentException("Unknown road edge.", nameof(edgeId));
-            trimStart = FindTrim(edge.StartNode);
-            trimEnd = FindTrim(edge.EndNode);
-            float FindTrim(EntityId node)
+            GetEdgeMouths(network, edge, out var start, out var end);
+            trimStart = start.TrimDistance;
+            trimEnd = end.TrimDistance;
+        }
+
+        internal static void GetEdgeMouths(RoadNetworkV2 network, RoadEdge edge, out JunctionArm start, out JunctionArm end)
+        {
+            start = FindMouth(edge.StartNode);
+            end = FindMouth(edge.EndNode);
+            JunctionArm FindMouth(EntityId node)
             {
                 foreach (var arm in Layout(network, node).Arms)
-                    if (arm.EdgeId == edgeId) return arm.TrimDistance;
+                    if (arm.EdgeId == edge.Id) return arm;
                 throw new InvalidOperationException("Edge missing from node adjacency.");
             }
         }
@@ -181,6 +332,29 @@ namespace XCity.V2
         {
             var geometry = Layout(network, nodeId);
             var arms = geometry.Arms;
+            if (geometry.Kind == JunctionKind.Bend)
+            {
+                var bend = geometry.Bend;
+                int segments = bend.Segments(arms[0].HalfWidth);
+                geometry.Fillets = new FilletArc[2];
+                for (int side = 0; side < 2; side++)
+                {
+                    int sign = side == 0 ? -1 : 1;
+                    var road = new Vec3[segments + 1];
+                    var outer = new Vec3[road.Length];
+                    for (int i = 0; i <= segments; i++)
+                    {
+                        float fraction = (side == 0 ? i : segments - i) / (float)segments;
+                        road[i] = bend.Point(fraction, sign * arms[0].RoadwayHalfWidth);
+                        outer[i] = bend.Point(fraction, sign * arms[0].HalfWidth);
+                    }
+                    geometry.Fillets[side] = new FilletArc
+                    {
+                        ArmIndexA = side, ArmIndexB = 1 - side, RoadwayPoints = road, OuterPoints = outer
+                    };
+                }
+                return geometry;
+            }
             bool groundRampJunction = IsGroundRampJunction(arms);
             bool ground = terrain != null && Array.TrueForAll(arms, a => a.Elevation == RoadElevationMode.Ground);
             var center = geometry.Center;
