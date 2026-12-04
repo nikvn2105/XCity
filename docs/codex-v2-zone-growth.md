@@ -32,6 +32,31 @@
    - kéo qua đầu và cuối đoạn đường, đường cong, hai bên đường đều gán đúng;
    - có hoàn tác.
 
+## Bổ sung (Anh NiK báo thêm): thiếu nút Xác nhận và thiếu chỉnh cỡ cọ
+**Hiện trạng trong code (`XCityBootstrap.BuildingPicker.cs`, `XCityBootstrap.Gridless.cs`):**
+- **Cọ Nhà ở luôn ở độ sâu tối đa:**
+  - `ZoneBrushDepth => UsingResidentialBrush ? CityBuildRules.MaxZoneBrushDepth : …`;
+  - hàng chọn độ sâu `_zoneDepthRow` bị ẩn khi chọn Nhà ở (`depthPicker = … && !UsingResidentialBrush …`), nên chỉ còn hàng Mật độ.
+- **Tô khu ghi luôn khi nhấc tay:** `CommitZoneStrokeV2()` được gọi lúc kết thúc thao tác, không có bước xem trước hay xác nhận. Cách này trái với thiết kế đã chốt: mọi thao tác đặt tay đều phải bấm Xây/Áp dụng; có tùy chọn "Xây nhanh".
+
+**Việc làm:**
+1. **Cỡ cọ:**
+   - với **cả R, C, I**, hiện thanh hoặc nút chọn **độ sâu cọ 1–4 hàng** (`CityBuildRules.MaxZoneBrushDepth`), đặt cạnh hàng Mật độ;
+   - thêm nút "Cả đoạn" (`_zoneFillV2`, tô kín một bên đoạn đường) nếu nút này chưa hiện;
+   - lưu lựa chọn cỡ cọ theo từng loại khu (`PlayerPrefs`).
+2. **Xem trước và xác nhận:**
+   - kéo tô chỉ **xem trước**: các ô sẽ được tô hiện màu loại khu, bán trong suốt; ô không hợp lệ hiện đỏ;
+   - nhấc tay thì hiện **Vùng thao tác**: Hủy, Tô thêm, **Xác nhận**, kèm số lô và chi phí nếu có;
+   - bấm Xác nhận thì mới gọi `CommitZoneStrokeV2()` và ghi vào lịch sử hoàn tác. Hủy thì trả lại như cũ;
+   - **"Xây nhanh"** (Cài đặt → Trò chơi) bật thì giữ cách cũ: ghi luôn khi nhấc tay;
+   - quận và cọ địa hình cũng dùng cùng cơ chế này nếu hiện chưa có xác nhận.
+3. **Test:**
+   - đổi độ sâu cọ thì số lô được tô đổi đúng (1 hàng so với 4 hàng);
+   - kéo rồi Hủy thì không lô nào đổi;
+   - kéo rồi Xác nhận thì đúng các lô đã xem trước, hoàn tác được;
+   - bật "Xây nhanh" thì ghi ngay khi nhấc tay.
+4. **Ảnh Unity:** hàng chọn cỡ cọ khi chọn Nhà ở, vùng xem trước và nút Xác nhận, ở cả 2 cỡ màn hình.
+
 ## Test bắt buộc
 - Đường + tô 20 lô R + nhà máy điện nối đường: sau 20 tick có **ít nhất 10 nhà**. Ghi con số thực tế vào PR.
 - Không có điện thì không mọc nhà, và đếm được số lô chờ vì thiếu điện.
