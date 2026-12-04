@@ -101,7 +101,8 @@ namespace XCity.Tests
                     Assert.Equal(c.East, b.Access.EdgeId);
                     grown++;
                 }
-                Assert.InRange(grown - last, 0, (tick - 1) % 40 == 0 ? 1 : 0);
+                Assert.InRange(grown - last, 0,
+                    (tick - 1) % CityEconomyV2.GrowthInterval == 0 ? CityEconomyV2.MaxPlacementsPerGrowth : 0);
                 last = grown;
             }
             Assert.True(last > 0);

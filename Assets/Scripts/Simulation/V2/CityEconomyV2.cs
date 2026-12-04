@@ -552,7 +552,9 @@ namespace XCity.V2
             return Math.Clamp(value, 0, 100);
         }
 
-        internal const int GrowthInterval = 40;
+        // One house per minute could not keep up with demand; now up to 4 houses every 30 s at 1x speed.
+        internal const int GrowthInterval = 20;
+        internal const int MaxPlacementsPerGrowth = 4;
         private readonly int[] _waitingZones = new int[(int)ZoneGrowthReason.Count];
 
         private (int Roads, int Buildings, int Zones) _reportedZoneVersions = (-1, -1, -1);
@@ -609,13 +611,15 @@ namespace XCity.V2
             _zones.SyncWithRoadNetwork();
             _zones.CopySlotIds(_slots);
             _slots.Sort();
+            int placed = 0;
             foreach (var id in _slots)
             {
                 if (!_zones.TryGetSlot(id, out var slot) || !WaitingFrontage(slot)) continue;
                 int demand = ZoneDemand(slot.Category);
                 if (demand <= 0 || NextRandom() >= demand / 100f ||
                     !Utilities.HasDevelopmentHeadroom(slot.EdgeId, slot.Category)) continue;
-                if (_buildings.TryPlaceOnParcel(slot.EdgeId, slot.Side, slot.Col, 1, 1, BuildingModel.Default, out _)) break;
+                if (_buildings.TryPlaceOnParcel(slot.EdgeId, slot.Side, slot.Col, 1, 1, BuildingModel.Default, out _) &&
+                    ++placed >= MaxPlacementsPerGrowth) break;
             }
             RefreshZoneGrowthReport();
         }
