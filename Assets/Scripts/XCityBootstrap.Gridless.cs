@@ -143,6 +143,15 @@ namespace XCity
             string hint = _buildViewOnly ? UiText.BuildViewHint : _activeTool switch
             {
                 BuildTool.Road or BuildTool.Bridge => _startV2.HasValue ? UiText.RoadTapEnd : UiText.RoadTapStart,
+                BuildTool.UnifiedRamp or BuildTool.Sidewalk => _startV2.HasValue ? UiText.RoadTapEnd : UiText.RoadTapStart,
+                BuildTool.Diamond => UiText.DiamondHint,
+                BuildTool.RoadEdit => UiText.RoadEditHintV2,
+                BuildTool.BusRoute => UiText.BusRouteHint,
+                BuildTool.MetroRoute => UiText.MetroRouteHint,
+                BuildTool.FerryRoute => UiText.FerryHint,
+                BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute => UiText.RailRouteHint,
+                BuildTool.RailYard => UiText.RailYardHint,
+                BuildTool.PortYard => UiText.PortYardHint,
                 BuildTool.Overpass => UiText.OverpassHint,
                 BuildTool.AvenueOverpass => UiText.AvenueOverpassHint,
                 BuildTool.Rail => UiText.RailTrackHint,

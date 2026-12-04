@@ -1193,6 +1193,7 @@ namespace XCity
         };
 
         public const string RoadEdit = "Chỉnh đường";
+        internal const string RoadEditHintV2 = "Chạm một đoạn đường để đổi loại, vạch liền, cấm rẽ trái, vịnh xe buýt hoặc đèn";
         public const string RoadEditHint = "Chạm một ô hoặc kéo dọc đường để chọn nhiều ô";
         public const string RoadEditUnsupported = "Ô này không hỗ trợ sửa đường";
         internal const string RoadEditClear = "Bỏ chọn";
