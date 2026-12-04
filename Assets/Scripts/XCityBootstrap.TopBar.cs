@@ -194,7 +194,7 @@ namespace XCity
         {
             Transform control = _hudOverlayButton.transform;
             if (control.GetSiblingIndex() < control.parent.childCount - 1) control.SetAsLastSibling();
-            bool selected = _openBuildCategory == _overlayCategory || _overlays.Mode != CityOverlayMode.None;
+            bool selected = _openBuildCategory == _overlayCategory || SelectedOverlay != CityOverlayMode.None;
             Color color = selected ? UiTheme.Selected : UiTheme.HudInset;
             if (_hudOverlayMark.enabled != selected) _hudOverlayMark.enabled = selected;
             if (_hudOverlayButton.colors.normalColor != color) StyleUiButton(_hudOverlayButton, color);

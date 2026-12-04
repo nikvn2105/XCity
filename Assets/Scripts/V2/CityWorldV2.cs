@@ -9,6 +9,8 @@ namespace XCity.V2
         private readonly Transform _root;
         private readonly Material _surface, _glow, _fresh;
         private readonly RoadRibbonRenderer _roads;
+        internal CityOverlayMode Overlay { get; set; }
+        private readonly CityInfoOverlayV2 _info;
         private readonly ZoneStripOverlayV2 _zones;
         private VehicleRendererV2 _vehicles;
         private TrafficLightRendererV2 _lights;
@@ -40,6 +42,7 @@ namespace XCity.V2
             _fresh = new Material(water);
             _fresh.SetFloat("_XCityFreshWater", 1);
             _roads = new RoadRibbonRenderer(_root, city.Roads, city.Terrain, surface, _glow, water, _fresh, buildings: city.Buildings);
+            _info = new CityInfoOverlayV2(_root, city);
             _zones = new ZoneStripOverlayV2(city.Zones, _root);
             _audio = new AudioSamplerV2(city.Roads, city.Buildings);
             RebuildAgents();
@@ -116,6 +119,7 @@ namespace XCity.V2
 
         internal void Draw(Camera camera, Vector3 target, bool zoning)
         {
+            _info.Draw(Overlay, target);
             _roads.Refresh(camera, 8);
             _zones.SetVisible(zoning);
             if (zoning) _zones.Update(new Bounds2D(target.x - 240, target.z - 240, target.x + 240, target.z + 240));
@@ -271,6 +275,7 @@ namespace XCity.V2
         public void Dispose()
         {
             _vehicles?.Dispose(); _citizens?.Dispose(); _lights?.Dispose(); _rail?.Dispose();
+            _info.Dispose();
             _zones.Dispose(); _roads.Dispose(); _audio.Dispose();
             UnityEngine.Object.Destroy(_root.gameObject);
             UnityEngine.Object.Destroy(_glow);

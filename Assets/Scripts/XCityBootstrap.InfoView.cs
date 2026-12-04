@@ -594,6 +594,7 @@ namespace XCity
         {
             if (_worldV2 != null)
             {
+                _worldV2.Overlay = CityOverlayMode.None;
                 _inspectBuildingV2 = _inspectRoadV2 = _inspectZoneV2 = default;
                 RefreshInspectorV2();
                 return;

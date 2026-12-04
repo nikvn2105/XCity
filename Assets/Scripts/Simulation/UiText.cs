@@ -543,6 +543,7 @@ namespace XCity
         internal const string BudgetWaitingForTicks = "Chờ mô phỏng để tính dòng tiền";
         internal const string BudgetSandbox = "Chế độ tự do dùng ngân quỹ không giới hạn";
         internal const string BudgetCashAndDebtHeader = "NGÂN QUỸ";
+        internal static string TotalConstructionSpending(long amount) => $"Tổng chi xây dựng ${amount:N0}";
         internal static string BudgetBalance(int cash, int debt) => $"Số dư ${cash:N0}  ·  Dư nợ ${debt:N0}";
         internal static string BudgetOperatingAverage(decimal net, int ticks) =>
             $"Vận hành {net:+#,##0.0;-#,##0.0;0.0}{PerTick}  ·  TB {ticks:N0} lượt";

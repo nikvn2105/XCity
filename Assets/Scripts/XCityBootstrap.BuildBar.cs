@@ -664,7 +664,7 @@ namespace XCity
             CloseBuildPicker();
             _openBuildCategory = category;
             ClearToolPlacement();
-            if (_overlays.Mode != CityOverlayMode.None) ApplyMapOverlay(CityOverlayMode.None);
+            if (SelectedOverlay != CityOverlayMode.None) ApplyMapOverlay(CityOverlayMode.None);
             BuildGroup group = category.Group;
             if (group != null)
             {
@@ -770,7 +770,7 @@ namespace XCity
 
         private static bool AvailableInWorldV2(BuildOption option)
         {
-            if (option.WorldMap || option.Overlay != CityOverlayMode.None) return false;
+            if (option.WorldMap || !V2.CityInfoOverlayV2.Supports(option.Overlay)) return false;
             if (option.Tool is BuildTool.UnifiedRamp or BuildTool.Sidewalk or BuildTool.RoadEdit or
                 BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.FerryRoute or BuildTool.RailPassengerRoute or
                 BuildTool.RailFreightRoute or BuildTool.RailYard or BuildTool.PortYard or BuildTool.RailFreightStation or
@@ -780,7 +780,7 @@ namespace XCity
 
         private void PickBuildOption(BuildCategory category, BuildOption option)
         {
-            if (option.UnlockPopulation > BuildUnlockPopulation || _city.IsLandmarkBuilt(option.Model)) return;
+            if (option.UnlockPopulation > BuildUnlockPopulation || (_worldV2 == null && _city.IsLandmarkBuilt(option.Model))) return;
             CloseBuildPicker();
             if (option.WorldMap)
             {
@@ -812,22 +812,29 @@ namespace XCity
         private void SetBuildBarOverlay(CityOverlayMode mode)
         {
             CancelGesture();
-            if (!_buildViewOnly && mode != CityOverlayMode.None && mode != _overlays.Mode) ClearRoadAnchor();
+            if (!_buildViewOnly && mode != CityOverlayMode.None && mode != SelectedOverlay) ClearRoadAnchor();
             if (_activeTool == BuildTool.District && mode != CityOverlayMode.District) SelectTool(BuildTool.Pan);
             if (IsRailRouteTool && mode == CityOverlayMode.PublicTransit)
             {
                 _railOverview = true;
                 SelectTool(BuildTool.Pan);
             }
-            if (mode is CityOverlayMode.Traffic or CityOverlayMode.FarmSoil or CityOverlayMode.ResidentialGrowth && _overlays.Mode != mode && _activeTool != BuildTool.Pan)
+            if (mode is CityOverlayMode.Traffic or CityOverlayMode.FarmSoil or CityOverlayMode.ResidentialGrowth && SelectedOverlay != mode && _activeTool != BuildTool.Pan)
                 SelectTool(BuildTool.Pan);
             ApplyMapOverlay(mode);
             _audio?.PlayBuild();
             RefreshHUD();
         }
 
+        private CityOverlayMode SelectedOverlay => _worldV2?.Overlay ?? _overlays.Mode;
+
         private void ApplyMapOverlay(CityOverlayMode mode)
         {
+            if (_worldV2 != null)
+            {
+                _worldV2.Overlay = mode;
+                return;
+            }
             _overlays.SetMode(mode);
             _cityRenderer?.SetMapOverlay(mode);
             Shader.SetGlobalFloat("_XCityInfoView", mode is CityOverlayMode.None or CityOverlayMode.Traffic or
@@ -848,7 +855,7 @@ namespace XCity
                 if (tool == BuildTool.School || tool == BuildTool.CivicService) tool = BuildTool.Road;
             }
             _activeTool = tool;
-            if (tool != BuildTool.Pan && _overlays.Mode != CityOverlayMode.None)
+            if (tool != BuildTool.Pan && SelectedOverlay != CityOverlayMode.None)
                 ApplyMapOverlay(CityOverlayMode.None);
             if (!IsZoneBuildTool(tool)) _activeDeepZoning = false;
             _activeBuildingStyle = 0;
@@ -900,7 +907,7 @@ namespace XCity
                     if (option.UnlockPopulation <= peak)
                         tier = Mathf.Max(tier, option.UnlockPopulation);
 
-            CityOverlayMode overlay = _overlays.Mode;
+            CityOverlayMode overlay = SelectedOverlay;
             if (tier == _buildUnlockTier && _activeTool == _buildBarTool && _activeRoadType == _buildBarRoadType &&
                 _activeBuildingModel == _buildBarModel && _activeDeepZoning == _buildBarDeepZoning && overlay == _buildBarOverlay)
             {
@@ -963,7 +970,7 @@ namespace XCity
                 bool alreadyBuilt = _worldV2 == null && _city.IsLandmarkBuilt(option.Model);
                 bool unlocked = option.UnlockPopulation <= BuildUnlockPopulation && !alreadyBuilt;
                 card.Button.interactable = unlocked && (card.DetailPanel == null || !card.DetailPanel.activeSelf);
-                bool chosen = category.IsMap ? !option.WorldMap && _overlays.Mode == option.Overlay :
+                bool chosen = category.IsMap ? !option.WorldMap && SelectedOverlay == option.Overlay :
                     !ViewingMap && _activeTool == option.Tool && _activeBuildingModel == option.Model &&
                     _activeDeepZoning == option.DeepZoning &&
                     (option.Tool != BuildTool.Road || _activeRoadType == option.RoadType && _highwayLevel == option.HighwayLevel);
