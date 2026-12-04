@@ -33,9 +33,16 @@ namespace XCity.Tests
                 HeightDeltas = new[] { new HeightDeltaRecord { Index = beach, Height = -2 } }
             };
             Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var loaded));
+            Assert.Equal(-2f, loaded.Terrain.Height(beach));
             Assert.Equal(0, loaded.Terrain.VertexSandCoverage(beach));
+
+            // Restore applies the saved height delta before installing the starter highway.
+            legacyTerrain.SetHeight(beach, -2);
+            legacyTerrain.RebuildSand();
+            var roads = new RoadNetworkV2(legacyTerrain.WorldSize);
+            Assert.True(StarterHighwayV2.TryInstall(spec, legacyTerrain, roads));
             for (int i = 0; i < count; i++)
-                Assert.Equal(i == beach ? -2 : legacyTerrain.Height(i), loaded.Terrain.Height(i));
+                Assert.Equal(legacyTerrain.Height(i), loaded.Terrain.Height(i));
         }
 
         [Fact]
@@ -46,10 +53,12 @@ namespace XCity.Tests
             Assert.True(snapshot.Map.WideBeaches);
             Assert.NotEmpty(snapshot.HeightDeltas);
             Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var loaded));
+            // Capture uses the default three decimal places in CitySnapshotV2.Quantize.
+            const float heightQuantizationStep = 0.001f;
             int count = city.Terrain.VertexResolution * city.Terrain.VertexResolution;
             for (int i = 0; i < count; i++)
             {
-                Assert.Equal(city.Terrain.Height(i), loaded.Terrain.Height(i));
+                Assert.Equal(city.Terrain.Height(i), loaded.Terrain.Height(i), tolerance: heightQuantizationStep);
                 Assert.Equal(city.Terrain.VertexWaterKind(i), loaded.Terrain.VertexWaterKind(i));
                 Assert.Equal(city.Terrain.VertexSandCoverage(i), loaded.Terrain.VertexSandCoverage(i));
             }
