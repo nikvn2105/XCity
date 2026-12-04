@@ -21,27 +21,33 @@ namespace XCity
         internal static int ClampOutput(int percent) =>
             (Math.Max(MinOutput, Math.Min(MaxOutput, percent)) + OutputStep / 2) / OutputStep * OutputStep;
 
-        internal static UtilityKind Kind(CityCell cell) =>
+        internal static UtilityKind Kind(CityCell cell) => Kind(cell.Facts);
+
+        internal static UtilityKind Kind(BuildingFacts cell) =>
             cell.Type == CellType.PowerPlant ? UtilityKind.Power :
             cell.Model is BuildingModel.WaterPump or BuildingModel.LargeWaterPump ? UtilityKind.Water :
             cell.Model is BuildingModel.SewagePlant or BuildingModel.WastewaterWorks ? UtilityKind.Sewage :
             GarbageCatalog.IsFacility(cell.Model) ? UtilityKind.Garbage : UtilityKind.None;
 
-        internal static bool IsConsumer(CityCell cell) =>
+        internal static bool IsConsumer(CityCell cell) => IsConsumer(cell.Facts);
+
+        internal static bool IsConsumer(BuildingFacts cell) =>
             !cell.IsBuildingPart && (cell.Type is CellType.Residential or CellType.Commercial or CellType.Industrial ||
                 BuildingCatalog.IsPublicService(cell.Type)) && !ParkCatalog.IsPark(cell.Model) &&
             cell.Model is not (BuildingModel.Landfill or BuildingModel.FarmWarehouse) &&
-            !CitySimulation.IsTransitStop(cell.Model) && !CitySimulation.IsTransportLot(cell.Model) &&
-            !CitySimulation.IsMarinePort(cell.Model);
+            !BuildingRules.IsTransitStop(cell.Model) && !BuildingRules.IsTransportLot(cell.Model) &&
+            !BuildingRules.IsMarinePort(cell.Model);
 
         internal static bool IsNewModel(BuildingModel model) => model is BuildingModel.DieselPlant or BuildingModel.CoalPlant or
             BuildingModel.FusionPlant or BuildingModel.LargeWaterPump or BuildingModel.WastewaterWorks;
 
-        internal static int BaseCapacity(CityCell cell) => Kind(cell) switch
+        internal static int BaseCapacity(CityCell cell) => BaseCapacity(cell.Facts);
+
+        internal static int BaseCapacity(BuildingFacts cell) => Kind(cell) switch
         {
-            UtilityKind.Power => CitySimulation.PowerCapacity(cell.Model),
-            UtilityKind.Water => cell.Model == BuildingModel.LargeWaterPump ? 1080 : CitySimulation.UtilityCapacity,
-            UtilityKind.Sewage => cell.Model == BuildingModel.WastewaterWorks ? 1080 : CitySimulation.UtilityCapacity,
+            UtilityKind.Power => BuildingRules.PowerCapacity(cell.Model),
+            UtilityKind.Water => cell.Model == BuildingModel.LargeWaterPump ? 1080 : BuildingRules.UtilityCapacity,
+            UtilityKind.Sewage => cell.Model == BuildingModel.WastewaterWorks ? 1080 : BuildingRules.UtilityCapacity,
             UtilityKind.Garbage => GarbageCatalog.Get(cell.Model).Capacity,
             _ => 0
         };
@@ -56,8 +62,12 @@ namespace XCity
             _ => 0
         };
 
-        internal static int Output(CityCell cell) => cell.UtilityOutput == 0 ? DefaultOutput : cell.UtilityOutput;
-        internal static int Capacity(CityCell cell) =>
+        internal static int Output(CityCell cell) => Output(cell.Facts);
+
+        internal static int Output(BuildingFacts cell) => cell.UtilityOutput == 0 ? DefaultOutput : cell.UtilityOutput;
+        internal static int Capacity(CityCell cell) => Capacity(cell.Facts);
+
+        internal static int Capacity(BuildingFacts cell) =>
             (BaseCapacity(cell) + (cell.HasUtilityModule ? ModuleCapacity : 0)) * Output(cell) / DefaultOutput;
 
         internal static int WindEfficiencyPercent(int x, int z)
@@ -103,7 +113,9 @@ namespace XCity
             };
         }
 
-        internal static int PriorityTier(CityCell cell)
+        internal static int PriorityTier(CityCell cell) => PriorityTier(cell.Facts);
+
+        internal static int PriorityTier(BuildingFacts cell)
         {
             UtilityKind kind = Kind(cell);
             if (kind is UtilityKind.Water or UtilityKind.Sewage) return 0;
@@ -112,7 +124,9 @@ namespace XCity
             return cell.Level > 0 ? 4 : 5;
         }
 
-        internal static int PowerDemandKw(CityCell cell, int hour, int farmFields = 0)
+        internal static int PowerDemandKw(CityCell cell, int hour, int farmFields = 0) => PowerDemandKw(cell.Facts, hour, farmFields);
+
+        internal static int PowerDemandKw(BuildingFacts cell, int hour, int farmFields = 0)
         {
             UtilityKind kind = Kind(cell);
             if (!IsConsumer(cell)) return 0;
@@ -141,7 +155,7 @@ namespace XCity
                 if (cell.Level == 0) return 30;
                 int residents = ResidentialLoad(cell);
                 int baseKw = (residents * 65 + 50) / 100;
-                if (CitySimulation.ZoneLotDensity(cell) == Density.High) baseKw = baseKw * 85 / 100;
+                if (cell.ZoneDensity == Density.High) baseKw = baseKw * 85 / 100;
                 return Math.Max(6, (baseKw * hourly + 50) / 100);
             }
             if (cell.Type == CellType.Commercial)
@@ -158,7 +172,7 @@ namespace XCity
                 int baseKw = jobs * 2 + lotTiles * 8;
                 return Math.Max(12, (baseKw * hourly + 50) / 100);
             }
-            if (CitySimulation.IsFarm(cell.Model)) return ScaleDemand(20 + farmFields * 2, hourly, 10);
+            if (BuildingRules.IsFarm(cell.Model)) return ScaleDemand(20 + farmFields * 2, hourly, 10);
             if (cell.Model == BuildingModel.RiceMill) return ScaleDemand(55, hourly, 20);
             if (cell.Type == CellType.School)
             {
@@ -179,7 +193,9 @@ namespace XCity
             return 10;
         }
 
-        internal static int WaterDemandM3h(CityCell cell, int hour, int farmFields = 0)
+        internal static int WaterDemandM3h(CityCell cell, int hour, int farmFields = 0) => WaterDemandM3h(cell.Facts, hour, farmFields);
+
+        internal static int WaterDemandM3h(BuildingFacts cell, int hour, int farmFields = 0)
         {
             UtilityKind kind = Kind(cell);
             if (!IsConsumer(cell) || kind is UtilityKind.Water or UtilityKind.Sewage) return 0;
@@ -209,7 +225,7 @@ namespace XCity
                 int baseM3 = Math.Max(2, (jobs + 7) / 8);
                 return Math.Max(1, (baseM3 * hourly + 50) / 100);
             }
-            if (CitySimulation.IsFarm(cell.Model)) return ScaleDemand(10 + (farmFields + 1) / 2, hourly, 1);
+            if (BuildingRules.IsFarm(cell.Model)) return ScaleDemand(10 + (farmFields + 1) / 2, hourly, 1);
             if (cell.Model == BuildingModel.RiceMill) return ScaleDemand(6, hourly, 1);
             if (cell.Type == CellType.School)
             {
@@ -232,22 +248,26 @@ namespace XCity
         }
 
         // Even an empty finished lot needs common-area services. Occupants drive the rest of the load.
-        private static int ResidentialLoad(CityCell cell) =>
-            Math.Max(6, (3 * CitySimulation.OccupiedResidents(cell) + BuildingCatalog.Residents(cell) + 2) / 4);
+        private static int ResidentialLoad(BuildingFacts cell) =>
+            Math.Max(6, (3 * cell.OccupiedResidents + BuildingCatalog.Residents(cell) + 2) / 4);
 
         private static int ScaleDemand(int demand, int percent, int minimum) =>
             Math.Max(minimum, (demand * percent + 50) / 100);
 
-        internal static int SewageDemandM3h(CityCell cell, int waterM3h)
+        internal static int SewageDemandM3h(CityCell cell, int waterM3h) => SewageDemandM3h(cell.Facts, waterM3h);
+
+        internal static int SewageDemandM3h(BuildingFacts cell, int waterM3h)
         {
             if (waterM3h <= 0) return 0;
-            if (CitySimulation.IsFarm(cell.Model)) return Math.Max(1, (waterM3h * 20 + 50) / 100);
+            if (BuildingRules.IsFarm(cell.Model)) return Math.Max(1, (waterM3h * 20 + 50) / 100);
             if (ParkCatalog.IsPark(cell.Model)) return 0;
             int pct = cell.Type == CellType.Industrial ? 95 : 85;
             return Math.Max(1, (waterM3h * pct + 50) / 100);
         }
 
-        internal static int Upkeep(CityCell cell, int baseUpkeep)
+        internal static int Upkeep(CityCell cell, int baseUpkeep) => Upkeep(cell.Facts, baseUpkeep);
+
+        internal static int Upkeep(BuildingFacts cell, int baseUpkeep)
         {
             int output = Output(cell), excess = Math.Max(output - DefaultOutput, 0);
             if (cell.HasUtilityModule) baseUpkeep += ModuleUpkeep;

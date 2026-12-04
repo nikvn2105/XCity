@@ -244,18 +244,13 @@ namespace XCity.V2
         private IEnumerator Benchmark()
         {
             // Same straight street, map seed, fixed camera, resolution, and per-tile detail on both paths.
-            WorldTerrain.Use(MapSpec.Classic);
-            var city = new CitySimulation(); var start = WorldTerrain.Start;
-            var path = new List<(int, int)>();
-            for (int x = start.X - 4; x <= start.X + 4; x++) path.Add((x, start.Z));
-            if (!city.TryBuildRoad(path, RoadType.Street)) throw new InvalidOperationException("Baseline street rejected");
             var map = ContinuousHeightmap.FromMapSpec(MapSpec.Classic);
             var net = new RoadNetworkV2();
-            float cx = (start.X + .5f) * 4, cz = (start.Z + .5f) * 4;
+            float cx = map.StartPosition.X, cz = map.StartPosition.Z;
             var a = new Vec3(cx - 16, map.SampleHeight(cx - 16, cz), cz); var b = new Vec3(cx + 16, map.SampleHeight(cx + 16, cz), cz);
             net.AddEdge(net.AddNode(a), net.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
             var legacyRoot = new GameObject("Baseline map");
-            var baseline = new CityChunkRenderer(city, 4, _surface, _water, legacyRoot.transform);
+            var baseline = LegacyRoadBenchmark.Create(MapSpec.Classic, _surface, _water, legacyRoot.transform);
             legacyRoot.SetActive(false);
             Open(net, map); _camera.orthographicSize = 45; Aim(cx, cz); _renderer.Refresh(_camera, int.MaxValue);
             for (int x = 0; x < 64; x++) for (int z = 0; z < 64; z++) baseline.SetDetail(x, z, _renderer.DetailAt(x, z), false);

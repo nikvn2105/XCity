@@ -47,7 +47,9 @@ namespace XCity
             _ => (ServiceCoverage.None, 0)
         };
 
-        public static int Jobs(CityCell cell)
+        public static int Jobs(CityCell cell) => Jobs(cell.Facts);
+
+        internal static int Jobs(BuildingFacts cell)
         {
             if (cell.Level == 0) return 0;
             int jobs = cell.Model switch
@@ -70,7 +72,7 @@ namespace XCity
                     _ => 0
                 }
             };
-            return CitySimulation.IsZoneLot(cell) ? CitySimulation.WithZoneLotBonus(jobs * cell.LotWidth * cell.LotDepth) : jobs;
+            return cell.IsZoneLot ? BuildingRules.WithZoneLotBonus(jobs * cell.LotWidth * cell.LotDepth) : jobs;
         }
 
         public static int Count(ServiceCoverage coverage)
@@ -105,11 +107,11 @@ namespace XCity
             return closest;
         }
 
-        internal const int BaseHappiness = 40;
-        internal const int HappinessPerService = 15;
-        internal const int MissingUtilityPenalty = 10;
+        internal const int BaseHappiness = HousingRules.BaseHappiness;
+        internal const int HappinessPerService = HousingRules.HappinessPerService;
+        internal const int MissingUtilityPenalty = HousingRules.MissingUtilityPenalty;
         internal const int CongestionPenalty = 10;
-        internal const int StudentPercent = 25;
+        internal const int StudentPercent = HousingRules.StudentPercent;
         internal const int CommutersPerRoad = 10;
         private readonly int[] _cellComponent = new int[GridSize * GridSize];
         private readonly SortedSet<int> _serviceCells = new SortedSet<int>();

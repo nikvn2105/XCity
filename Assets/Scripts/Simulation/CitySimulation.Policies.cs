@@ -15,8 +15,8 @@ namespace XCity
 
     public sealed partial class CitySimulation
     {
-        internal const int TaxIncentivePoints = 3;
-        internal const int RecyclingFeePer100Units = 25;
+        internal const int TaxIncentivePoints = TaxRules.TaxIncentivePoints;
+        internal const int RecyclingFeePer100Units = TaxRules.RecyclingFeePer100Units;
         internal const CityPolicy AllPolicies = CityPolicy.TaxIncentive | CityPolicy.Recycling;
 
         private readonly byte[] _policies = new byte[MaxDistricts + 1];

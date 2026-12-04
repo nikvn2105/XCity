@@ -10,22 +10,10 @@ namespace XCity
         public byte level;
     }
 
-    internal readonly struct AgeGroups
-    {
-        internal readonly int Children, Workers, Seniors;
-
-        internal AgeGroups(int children, int workers, int seniors)
-        {
-            Children = children;
-            Workers = workers;
-            Seniors = seniors;
-        }
-    }
-
     public sealed partial class CitySimulation
     {
-        internal const int MissingSchoolPenalty = 6;
-        internal const int MissingHealthcarePenalty = 6;
+        internal const int MissingSchoolPenalty = HousingRules.MissingSchoolPenalty;
+        internal const int MissingHealthcarePenalty = HousingRules.MissingHealthcarePenalty;
         // Midnight promotion rates calibrated for 960-tick days in Metropolis.
         internal const float SecondaryEducationChance = 1.00f;
         internal const float UniversityEducationChance = 0.75f;
@@ -50,20 +38,7 @@ namespace XCity
 
         internal static bool IsOffice(BuildingModel model) => model is BuildingModel.Office or BuildingModel.OfficeTower;
 
-        internal static AgeGroups DivideAges(BuildingModel model, int residents, bool healthcare)
-        {
-            int childPercent = model switch
-            {
-                BuildingModel.RowHouse or BuildingModel.Villa => 30,
-                BuildingModel.Apartment => 18,
-                _ => StudentPercent
-            };
-            int seniorPercent = healthcare ? 20 : 15;
-            // The remaining residents make up the workforce, so small homes still add up exactly.
-            int children = residents * childPercent / 100;
-            int seniors = (residents * seniorPercent + 50) / 100;
-            return new AgeGroups(children, residents - children - seniors, seniors);
-        }
+        internal static AgeGroups DivideAges(BuildingModel model, int residents, bool healthcare) => HousingRules.DivideAges(model, residents, healthcare);
 
         internal AgeGroups HomeAges(int x, int z)
         {

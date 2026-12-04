@@ -151,7 +151,7 @@ namespace XCity.V2
                     building.Level = 3;
                     building.Height *= 2f;
                 }
-                building.ResidentCount = (ushort)Math.Min(ushort.MaxValue, CitySimulation.HousingCapacity(UtilitiesV2.Cell(building)));
+                building.ResidentCount = (ushort)Math.Min(ushort.MaxValue, HousingRules.Capacity(UtilitiesV2.Facts(building)));
                 return true;
             }
 

@@ -1,0 +1,83 @@
+using System;
+
+namespace XCity
+{
+    internal readonly struct SchoolWingSpec
+    {
+        internal readonly int Length, Seats, Cost;
+        internal int Upkeep => Seats / 15;
+
+        internal SchoolWingSpec(int length, int seats, int cost)
+        {
+            Length = length;
+            Seats = seats;
+            Cost = cost;
+        }
+    }
+
+    internal static class BuildingRules
+    {
+        internal static bool IsMarinePort(BuildingModel model) =>
+            model is BuildingModel.CargoPort or BuildingModel.FerryTerminal or BuildingModel.Marina;
+
+        internal const int FarmFieldCost = 25;
+
+        internal static bool IsFarm(BuildingModel model) => model is BuildingModel.RiceFarm or BuildingModel.VegetableFarm;
+
+        internal static bool IsFarmFreightBuilding(BuildingModel model) =>
+            model is BuildingModel.FarmWarehouse or BuildingModel.RiceMill;
+
+        internal static SchoolWingSpec SchoolWing(BuildingModel model) => model switch
+        {
+            BuildingModel.Preschool => new SchoolWingSpec(1, 20, 160),
+            BuildingModel.PrimarySchool => new SchoolWingSpec(2, 60, 320),
+            BuildingModel.HighSchool => new SchoolWingSpec(3, 120, 550),
+            BuildingModel.University => new SchoolWingSpec(4, 240, 1000),
+            _ => default
+        };
+
+        internal static bool IsTransitStop(BuildingModel model) =>
+            model is BuildingModel.BusStop or BuildingModel.MetroStation or BuildingModel.RailStation;
+
+        internal static bool IsTransportLot(BuildingModel model) =>
+            model is BuildingModel.BusDepot or BuildingModel.ParkingLot;
+
+        internal static bool IsZoneBuildingType(CellType type) =>
+            type is CellType.Residential or CellType.Commercial or CellType.Industrial;
+
+        internal const int ZoneLotBonusPercent = 10;
+
+        internal static int WithZoneLotBonus(int amount) => amount + amount * ZoneLotBonusPercent / 100;
+
+        public const int ZoneCost = 50;
+
+        internal static int PowerUpkeep(BuildingModel model) => model switch
+        {
+            BuildingModel.GasPlant => GasPlantUpkeep,
+            BuildingModel.DieselPlant => 50,
+            BuildingModel.CoalPlant => 210,
+            BuildingModel.FusionPlant => 650,
+            BuildingModel.WindPlant => 120,
+            _ => PowerPlantUpkeep
+        };
+
+        public static int PowerCapacity(BuildingModel model) => model switch
+        {
+            BuildingModel.GasPlant => GasPlantCapacity,
+            BuildingModel.CoalPlant => 9000,
+            BuildingModel.FusionPlant => 36000,
+            BuildingModel.WindPlant => 3600,
+            _ => PowerPlantCapacity
+        };
+
+        public const int UtilityCapacity = 480;
+
+        public const int PowerPlantCapacity = 1800;
+
+        public const int GasPlantCapacity = 7500;
+
+        internal const int PowerPlantUpkeep = 90;
+
+        internal const int GasPlantUpkeep = 300;
+    }
+}

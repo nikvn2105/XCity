@@ -228,16 +228,18 @@ namespace XCity
             _ => 0
         };
 
-        public static int Residents(CityCell cell)
+        public static int Residents(CityCell cell) => Residents(cell.Facts);
+
+        internal static int Residents(BuildingFacts cell)
         {
             int residentsPerLevel = cell.Model switch
             {
                 BuildingModel.Villa => 8,
                 BuildingModel.Apartment => 20,
-                _ => CitySimulation.ResidentsPerLevel
+                _ => HousingRules.ResidentsPerLevel
             };
             int residents = cell.Level * residentsPerLevel;
-            return CitySimulation.IsZoneLot(cell) ? CitySimulation.WithZoneLotBonus(residents * cell.LotWidth * cell.LotDepth) : residents;
+            return cell.IsZoneLot ? BuildingRules.WithZoneLotBonus(residents * cell.LotWidth * cell.LotDepth) : residents;
         }
     }
 
@@ -288,47 +290,39 @@ namespace XCity
         internal int LotAnchor;
         internal bool IsBuildingPart => Type is CellType.BuildingPart or CellType.FarmField;
         internal bool HasBuildingLot => LotWidth > 1 || LotDepth > 1 || Roadside.HasFrontage;
+        internal BuildingFacts Facts => new BuildingFacts
+        {
+            Type = Type, Model = Model, Level = Level, Height = Height,
+            LotWidth = LotWidth, LotDepth = LotDepth, HasFrontage = Roadside.HasFrontage,
+            PlannedZoneDensity = PlannedZoneDensity, UtilityOutput = UtilityOutput,
+            HasUtilityModule = HasUtilityModule, ResidentCountPlusOne = ResidentCountPlusOne
+        };
         internal bool IsBridge => BridgeAxis != RoadConnections.None;
     }
 
     public sealed partial class CitySimulation
     {
         internal const int LegacySize = 32;
-        public const int GridSize = 512;
+        public const int GridSize = MapGenerator.Size;
         internal const int MetersPerCell = 4;
         internal const int LegacyOffset = (GridSize - LegacySize) / 2;
         public const int RoadCost = 100;
-        public const int ZoneCost = 50;
+        public const int ZoneCost = BuildingRules.ZoneCost;
         private readonly CityCell[,] _cells = new CityCell[GridSize, GridSize];
         private readonly SortedSet<int> _occupied = new SortedSet<int>();
         public const int PowerPlantCost = 1000;
         // Phase 2e power rebalance: the basic plant served 24 cells, so a 10,000-person city needed ~96 plants.
-        public const int PowerPlantCapacity = 1800;
+        public const int PowerPlantCapacity = BuildingRules.PowerPlantCapacity;
         public const int GasPlantCost = 6000;
-        public const int GasPlantCapacity = 7500;
-        internal const int GasPlantUpkeep = 300;
+        public const int GasPlantCapacity = BuildingRules.GasPlantCapacity;
+        internal const int GasPlantUpkeep = BuildingRules.GasPlantUpkeep;
 
-        public static int PowerCapacity(BuildingModel model) => model switch
-        {
-            BuildingModel.GasPlant => GasPlantCapacity,
-            BuildingModel.CoalPlant => 9000,
-            BuildingModel.FusionPlant => 36000,
-            BuildingModel.WindPlant => 3600,
-            _ => PowerPlantCapacity
-        };
+        public static int PowerCapacity(BuildingModel model) => BuildingRules.PowerCapacity(model);
 
-        internal static int PowerUpkeep(BuildingModel model) => model switch
-        {
-            BuildingModel.GasPlant => GasPlantUpkeep,
-            BuildingModel.DieselPlant => 50,
-            BuildingModel.CoalPlant => 210,
-            BuildingModel.FusionPlant => 650,
-            BuildingModel.WindPlant => 120,
-            _ => PowerPlantUpkeep
-        };
-        public const int ResidentsPerLevel = 12;
+        internal static int PowerUpkeep(BuildingModel model) => BuildingRules.PowerUpkeep(model);
+        public const int ResidentsPerLevel = HousingRules.ResidentsPerLevel;
         private const int MaxResidentialLevel = 3;
-        internal const int PowerPlantUpkeep = 90;
+        internal const int PowerPlantUpkeep = BuildingRules.PowerPlantUpkeep;
         internal const int RoadUpkeep = 2;
         internal const float PowerPlantHeight = 3.2f;
         // 11: tax rates and service funding; 12: parks; 13: garbage facilities and funding; 14: map style and seed;
@@ -345,7 +339,7 @@ namespace XCity
         private readonly HashSet<BuildingModel> _builtLandmarks = new HashSet<BuildingModel>();
 
         internal bool IsLandmarkBuilt(BuildingModel model) => _builtLandmarks.Contains(model);
-        public const int UtilityCapacity = 480; // m³/h at rated output.
+        public const int UtilityCapacity = BuildingRules.UtilityCapacity; // m³/h at rated output.
         // Fixed grid-sized buffers so a power refresh after every build allocates nothing.
         private readonly bool[] _powered = new bool[GridSize * GridSize];
         private readonly bool[] _watered = new bool[GridSize * GridSize];

@@ -46,7 +46,7 @@ namespace XCity.V2
             {
                 ref var b = ref buildings.GetSimulationRef(id);
                 if (GarbageCatalog.IsFacility(b.Model) && b.Powered)
-                    _garbageCapacity.Add(id, UtilityCatalog.Capacity(UtilitiesV2.Cell(b)));
+                    _garbageCapacity.Add(id, UtilityCatalog.Capacity(UtilitiesV2.Facts(b)));
             }
             foreach (var id in _sources)
             {
@@ -65,7 +65,7 @@ namespace XCity.V2
                     if (kind == CoverageV2.Garbage)
                     {
                         int units = b.Type == CellType.Residential ? (b.ResidentCount + 3) / 4 :
-                            (ServiceCatalog.Jobs(UtilitiesV2.Cell(b)) + 2) / 3;
+                            (ServiceCatalog.Jobs(UtilitiesV2.Facts(b)) + 2) / 3;
                         if (((CityPolicy)(districts?.PolicyFlagsAt(b.DistrictId) ?? 0) & CityPolicy.Recycling) != 0)
                             units = (units * 80 + 50) / 100;
                         if (_garbageCapacity[sourceId] < units) continue;

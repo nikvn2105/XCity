@@ -157,8 +157,8 @@ namespace XCity.V2
                         First[edgeIndex] += trips;
                         Second[edgeIndex] += trips;
                     }
-                    else if (building.Type == CellType.Commercial) _retail[at] += ServiceCatalog.Jobs(UtilitiesV2.Cell(building));
-                    else _industry[at] += ServiceCatalog.Jobs(UtilitiesV2.Cell(building));
+                    else if (building.Type == CellType.Commercial) _retail[at] += ServiceCatalog.Jobs(UtilitiesV2.Facts(building));
+                    else _industry[at] += ServiceCatalog.Jobs(UtilitiesV2.Facts(building));
                 }
             }
 

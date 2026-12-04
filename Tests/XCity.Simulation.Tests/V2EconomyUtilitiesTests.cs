@@ -64,7 +64,7 @@ namespace XCity.Tests
             Assert.True(utilities.PowerDemandKw > night);
             Assert.True(utilities.WaterDemandM3h > nightWater);
             Assert.Equal(480, utilities.WaterCapacityM3h);
-            Assert.Equal(0, UtilityCatalog.WaterDemandM3h(UtilitiesV2.Cell(c.Buildings.GetSimulationRef(pump)), 19));
+            Assert.Equal(0, UtilityCatalog.WaterDemandM3h(UtilitiesV2.Facts(c.Buildings.GetSimulationRef(pump)), 19));
             Assert.True(c.Buildings.GetSimulationRef(home).Powered);
             Assert.False(c.Buildings.GetSimulationRef(disconnected).Powered);
             Assert.False(c.Buildings.GetSimulationRef(disconnected).Watered);
@@ -104,14 +104,14 @@ namespace XCity.Tests
             var ids = new[] { pump, school, house, factory };
             int total = 0;
             for (int n = 0; n < ids.Length; n++)
-                total += UtilityCatalog.PowerDemandKw(UtilitiesV2.Cell(c.Buildings.GetSimulationRef(ids[n])), 12);
+                total += UtilityCatalog.PowerDemandKw(UtilitiesV2.Facts(c.Buildings.GetSimulationRef(ids[n])), 12);
             for (int served = ids.Length; served >= 1; served--)
             {
                 int output = (total * 100 + 1799) / 1800;
                 c.Buildings.GetSimulationRef(plant).UtilityOutput = (byte)output;
                 utilities.RefreshUtilities(12);
                 for (int i = 0; i < ids.Length; i++) Assert.Equal(i < served, c.Buildings.GetSimulationRef(ids[i]).Powered);
-                total -= UtilityCatalog.PowerDemandKw(UtilitiesV2.Cell(c.Buildings.GetSimulationRef(ids[served - 1])), 12);
+                total -= UtilityCatalog.PowerDemandKw(UtilitiesV2.Facts(c.Buildings.GetSimulationRef(ids[served - 1])), 12);
             }
         }
 

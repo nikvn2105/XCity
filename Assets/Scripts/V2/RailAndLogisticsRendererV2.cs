@@ -59,7 +59,7 @@ namespace XCity.V2
                     if (!freight && i == count - 1 && i != 0) facing = -facing;
                     filter.transform.localPosition = RoadRibbonRenderer.Vector((front + rear) * .5f);
                     filter.transform.localRotation = Quaternion.LookRotation(facing, Vector3.up);
-                    filter.transform.localScale = Vector3.one * (RailNetworkV2.CarSpacing / CitySimulation.RailCarSpacing);
+                    filter.transform.localScale = Vector3.one * (RailNetworkV2.CarSpacing / TransportRules.RailCarSpacing);
                     filter.gameObject.SetActive(true);
                 }
             }
