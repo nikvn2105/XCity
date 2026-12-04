@@ -45,13 +45,11 @@ namespace XCity
             for (int i = 0; i < _statMetrics.Length; i++)
             {
                 int metric = i;
-                bool available = metric is 0 or 1 or 2 or 3 or 6 or 7;
                 var button = _statMetrics[i] = DistrictButton(page, UiText.StatsMetrics[i], () =>
                 {
                     _statMetric = metric;
                     RefreshStatisticsChart();
                 });
-                button.gameObject.SetActive(available);
                 Place((RectTransform)button.transform, new Vector2(i / (float)_statMetrics.Length, 1), new Vector2((i + 1) / (float)_statMetrics.Length, 1),
                     new Vector2(3, -114), new Vector2(-3, -114 + UiTheme.MinTouch));
             }
@@ -180,7 +178,8 @@ namespace XCity
         private DayHistory<CityDaySample> _historyV2 = new DayHistory<CityDaySample>();
         private readonly List<V2.EntityId> _statBuildingsV2 = new List<V2.EntityId>();
         private readonly List<V2.EntityId> _statDistrictsV2 = new List<V2.EntityId>();
-        private readonly Dictionary<V2.EntityId, int> _districtPopulationV2 = new Dictionary<V2.EntityId, int>();
+        private readonly Dictionary<V2.EntityId, (int population, long happiness, int jammed)> _districtTotalsV2 =
+            new Dictionary<V2.EntityId, (int, long, int)>();
         private readonly V2.EntityId[] _districtRowsV2 = new V2.EntityId[VisibleDistrictRows];
         private long _lastStatisticsDayV2, _lastChartDayV2 = -1;
         private readonly List<V2.EntityId> _statRoadsV2 = new List<V2.EntityId>();
@@ -208,6 +207,8 @@ namespace XCity
                 netPerTick = economy.Budget.Net, happiness = economy.Happiness,
                 roads = _statRoadsV2.Count, jammed = jammed, demographicsRecorded = true,
                 childrenPercent = economy.Children * 100 / divisor,
+                garbageProduced = economy.Services.GarbageProduced, garbageCollected = economy.Services.GarbageCollected,
+                universityPercent = economy.UniversityResidents * 100 / divisor,
                 seniorsPercent = economy.Seniors * 100 / divisor
             });
             _lastStatisticsDayV2 = day;
@@ -218,13 +219,24 @@ namespace XCity
             var city = _worldV2.City;
             city.Districts.CopyDistrictIds(_statDistrictsV2);
             city.Buildings.CopyIds(_statBuildingsV2);
-            _districtPopulationV2.Clear();
+            _districtTotalsV2.Clear();
             foreach (var id in _statBuildingsV2)
             {
                 ref var building = ref city.Buildings.GetSimulationRef(id);
                 if (building.Type != CellType.Residential || !building.DistrictId.IsValid) continue;
-                _districtPopulationV2.TryGetValue(building.DistrictId, out int population);
-                _districtPopulationV2[building.DistrictId] = population + building.ResidentCount;
+                _districtTotalsV2.TryGetValue(building.DistrictId, out var totals);
+                totals.population += building.ResidentCount;
+                totals.happiness += (long)city.Economy.HomeHappiness(building) * building.ResidentCount;
+                _districtTotalsV2[building.DistrictId] = totals;
+            }
+            city.Roads.CopyEdgeIds(_statRoadsV2);
+            foreach (var edgeId in _statRoadsV2)
+            {
+                if (!city.Roads.TryGetEdge(edgeId, out var road) || road.TrafficLoad < 1 ||
+                    !city.Districts.TryFindDistrictAt(V2.CityWorldV2.Flat(road.Curve.Evaluate(.5f)), out var district)) continue;
+                _districtTotalsV2.TryGetValue(district, out var totals);
+                totals.jammed++;
+                _districtTotalsV2[district] = totals;
             }
             _statNoDistricts.gameObject.SetActive(_statDistrictsV2.Count == 0);
             for (int i = 0; i < _statDistrictRows.Length; i++)
@@ -233,11 +245,16 @@ namespace XCity
                 _statDistrictRows[i].gameObject.SetActive(visible);
                 if (!visible || !city.Districts.TryGetSummary(_statDistrictsV2[i], out var district)) continue;
                 _districtRowsV2[i] = district.Id;
-                _districtPopulationV2.TryGetValue(district.Id, out int population);
+                _districtTotalsV2.TryGetValue(district.Id, out var totals);
                 _statDistrictColors[i].color = DistrictOverlayLayer.DistrictColor(district.ColorIndex);
                 _statDistrictText[i, 0].text = district.Name;
-                _statDistrictText[i, 1].text = population.ToString("N0");
-                for (int col = 2; col < DistrictStatColumns; col++) _statDistrictText[i, col].text = UiText.StatsMissing;
+                _statDistrictText[i, 1].text = totals.population.ToString("N0");
+                _statDistrictText[i, 2].text = totals.population > 0 ?
+                    UiText.StatsPercent(totals.happiness / (float)totals.population) : UiText.StatsMissing;
+                _statDistrictText[i, 3].text = UiText.StatsMissing;
+                _statDistrictText[i, 4].text = totals.jammed.ToString("N0");
+                if (city.Economy.HasDistrictAccounts)
+                    _statDistrictText[i, 3].text = city.Economy.DistrictOperatingNet(district.Id).ToString("+#,0;-#,0;0");
                 _statDistrictRows[i].interactable = true;
             }
         }
@@ -297,10 +314,10 @@ namespace XCity
             var history = _historyV2;
             if (history.Count == 0) _statSelected = -1;
             else _statSelected = history.Count - 1;
-            _statisticsChart.SetSamples(history, _statMetric);
+            _statisticsChart.SetSamples(history, _statMetric, _statMetric != 5);
             for (int i = 0; i < 3; i++)
             {
-                _statAxis[i].text = history.Count == 0 ? "" :
+                _statAxis[i].text = history.Count == 0 || _statMetric == 5 ? "" :
                     UiText.StatsAxisValue(_statisticsChart.AxisValue(i / 2f), _statMetric);
                 int index = history.Count == 0 ? -1 : (history.Count - 1) * i / 2;
                 bool show = history.Count >= 3 || i == 0 && history.Count == 2 || i == 1 && history.Count == 1 ||
@@ -320,7 +337,7 @@ namespace XCity
         {
             _statSelected = index;
             _statisticsChart.Select(index);
-            _statSelection.text = index < 0 ? UiText.StatsNoHistory :
+            _statSelection.text = _statMetric == 5 ? UiText.TrafficUnavailable : index < 0 ? UiText.StatsNoHistory :
                 UiText.StatsPoint(_historyV2[index], _statMetric);
         }
 
@@ -361,8 +378,12 @@ namespace XCity
                     ready += Math.Max(0, homes - building.ResidentCount);
             }
             _housingDistrictLabel.text = UiText.Statistics;
+            var economy = _worldV2.City.Economy;
             _housingSummary.text = UiText.HousingOccupancy(_worldV2.City.Economy.Population,capacity) + "\n" +
-                UiText.HousingReady(ready) + "\n" + UiText.HousingNoHistory;
+                UiText.HousingReady(ready) + "\n" + UiText.HousingMigrationLine(UiText.HousingToday, economy.TodayMigration) +
+                "\n" + UiText.HousingDepartureBreakdown(economy.TodayMigration) + "\n" +
+                (economy.HasPreviousMigrationDay ? UiText.HousingMigrationLine(UiText.HousingYesterday, economy.YesterdayMigration) +
+                    "\n" + UiText.HousingDepartureBreakdown(economy.YesterdayMigration) : UiText.HousingNoHistory);
         }
     }
 }

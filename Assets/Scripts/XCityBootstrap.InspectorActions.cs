@@ -26,9 +26,9 @@ namespace XCity
         private InspectorTarget? _infoPin;
         private (InspectorTarget Target, CityOverlayMode Overlay, Vector3 Center, float Distance, float Pitch, float Yaw,
             float Height, int TrafficHeading, InspectorGroup Groups, bool Upgrades, float ScrollOffset)? _infoReturn;
-        private RectTransform _infoDiagnosis, _infoMoreActions;
-        private Text _infoDiagnosisText, _infoDiagnosisCaption, _infoPinCaption, _infoPrimaryCaption;
-        private Button _infoDiagnosisButton, _infoPinButton, _infoPrimaryButton, _infoMoreButton, _infoMoreFocus;
+        private RectTransform _infoMoreActions;
+        private Text _infoPinCaption;
+        private Button _infoPinButton, _infoPrimaryButton, _infoMoreButton;
 
         private void CloseInspectorMore()
         {

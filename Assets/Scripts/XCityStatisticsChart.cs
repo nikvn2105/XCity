@@ -14,20 +14,20 @@ namespace XCity
         private float _minimum, _maximum;
         internal Action<int> OnSelect;
 
-        internal void SetSamples(DayHistory<CityDaySample> history, int metric)
+        internal void SetSamples(DayHistory<CityDaySample> history, int metric, bool available = true)
         {
             _count = history.Count;
             _minimum = float.PositiveInfinity;
             _maximum = float.NegativeInfinity;
             for (int i = 0; i < _count; i++)
             {
-                _recorded[i] = metric < 6 || history[i].demographicsRecorded;
+                _recorded[i] = available && (metric < 6 || history[i].demographicsRecorded);
                 if (!_recorded[i]) continue;
                 float value = _values[i] = Value(history[i], metric);
                 _minimum = Mathf.Min(_minimum, value);
                 _maximum = Mathf.Max(_maximum, value);
             }
-            if (_count == 0) { _minimum = 0f; _maximum = 1f; }
+            if (float.IsPositiveInfinity(_minimum)) { _minimum = 0f; _maximum = 1f; }
             if (metric is 2 or 3 or 4 or 6 or 7 or 8)
             {
                 _minimum = 0f;

@@ -5,7 +5,7 @@ namespace XCity
 {
     public partial class XCityBootstrap
     {
-        private Button _infoSchoolWing, _confirmSchoolWing;
+        private Button _confirmSchoolWing;
         private GameObject _schoolWingPanel;
         private Text _schoolWingHint;
         private Vector2Int? _schoolWingOwner, _schoolWingSite;

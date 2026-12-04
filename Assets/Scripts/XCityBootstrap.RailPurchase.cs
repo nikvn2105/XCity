@@ -6,7 +6,7 @@ namespace XCity
 {
     public partial class XCityBootstrap
     {
-        private Button _infoBuyRailTrain, _railOrderBuy, _railOrderSlot;
+        private Button _railOrderBuy, _railOrderSlot;
         private GameObject _railOrderPanel;
         private Text _railOrderTypeLabel, _railOrderRouteLabel, _railOrderEngineLabel, _railOrderWagonLabel, _railOrderQuoteLabel;
         private Text _railOrderSlotLabel, _railOrderBuyLabel;

@@ -46,7 +46,8 @@ namespace XCity
         EntranceRamp,
         FreeExitRamp,
         FreeEntranceRamp,
-        UnifiedRamp
+        UnifiedRamp,
+        SchoolExtensionV2, FarmExtensionV2, TrainPurchaseV2
     }
 
     public partial class XCityBootstrap : MonoBehaviour

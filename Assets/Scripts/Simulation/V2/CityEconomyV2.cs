@@ -35,6 +35,13 @@ namespace XCity.V2
         public int Workers { get; private set; }
         public int Seniors { get; private set; }
         public int EducatedResidents { get; private set; }
+        public int UniversityResidents { get; private set; }
+        public bool HasDistrictAccounts { get; private set; }
+        private readonly Dictionary<EntityId, int> _districtNet = new Dictionary<EntityId, int>();
+        public int DistrictOperatingNet(EntityId id) => _districtNet.TryGetValue(id, out int net) ? net : 0;
+        private void Book(EntityId district, int amount) => _districtNet[district] = DistrictOperatingNet(district) + amount;
+        internal MigrationCounts TodayMigration, YesterdayMigration;
+        internal bool HasPreviousMigrationDay { get; private set; }
         public int Happiness { get; private set; }
 
         public CityEconomyV2(BuildingManagerV2 buildings, DistrictManagerV2 districts = null, uint seed = 1337)
@@ -95,11 +102,23 @@ namespace XCity.V2
             return true;
         }
 
+        internal void BookRollingStock(int price)
+        {
+            _buildings.ApplyOperatingResult(-price);
+            _roadCapex += price;
+        }
+
         public void Tick() => StepTick();
 
         public void StepTick()
         {
-            TickCount++;
+            long priorDay = GameClock.DayAt(TickCount++);
+            if (priorDay != GameClock.DayAt(TickCount))
+            {
+                YesterdayMigration = TodayMigration;
+                TodayMigration = default;
+                HasPreviousMigrationDay = true;
+            }
             _buildings.CopyIds(_ids);
             _ids.Sort();
             bool periodic = (TickCount - 1) % 40 == 0;
@@ -140,6 +159,9 @@ namespace XCity.V2
         private void SimulateEconomy(bool migrate)
         {
             int publicJobs = 0, retail = 0, industry = 0, vacancies = 0, recycling = 0;
+            _districtNet.Clear();
+            HasDistrictAccounts = true;
+            UniversityResidents = 0;
             Population = Children = Workers = Seniors = EducatedResidents = 0;
             long happiness = 0;
             var budget = new BudgetReport();
@@ -147,7 +169,12 @@ namespace XCity.V2
             foreach (var id in _edges)
             {
                 _roads.TryGetEdge(id, out var edge);
-                budget.Roads += (int)Math.Ceiling(RoadProfile.Get(edge.Kind).UpkeepPerMeter * edge.Length);
+                int maintenance = (int)Math.Ceiling(RoadProfile.Get(edge.Kind).UpkeepPerMeter * edge.Length);
+                budget.Roads += maintenance;
+                var midpoint = edge.Curve.Evaluate(.5f);
+                EntityId district = default;
+                _districts?.TryFindDistrictAt(new Vec2(midpoint.X, midpoint.Z), out district);
+                Book(district, -maintenance);
             }
             foreach (var id in _ids)
             {
@@ -155,6 +182,7 @@ namespace XCity.V2
                 var cell = UtilitiesV2.Facts(b);
                 var kind = UtilityCatalog.Kind(cell);
                 int upkeep = UtilityCatalog.Upkeep(cell, kind == UtilityKind.Power ? BuildingRules.PowerUpkeep(b.Model) : BuildingCatalog.ServiceUpkeep(b.Model));
+                Book(b.DistrictId, -upkeep);
                 if (kind == UtilityKind.Power) budget.Power += upkeep;
                 else if (kind is UtilityKind.Water or UtilityKind.Sewage) budget.WaterAndSewage += upkeep;
                 else if (kind == UtilityKind.Garbage) budget.Garbage += upkeep;
@@ -180,14 +208,22 @@ namespace XCity.V2
                         {
                             b.HousingStress = 0;
                             int arrivals = Math.Max(1, capacity / 5);
+                            int old = b.ResidentCount;
                             b.ResidentCount = (ushort)Math.Min(capacity, b.ResidentCount + arrivals);
+                            TodayMigration.arrived += Math.Max(0, b.ResidentCount - old);
                             if ((b.Coverage & CoverageV2.Education) != 0 && b.EducationLevel < 2 && NextRandom() < .25f)
                                 b.EducationLevel++;
                         }
                         else if (b.HousingStress < byte.MaxValue)
                         {
                             b.HousingStress++;
-                            if (b.HousingStress >= 3 && b.ResidentCount > 0) b.ResidentCount--;
+                            if (b.HousingStress >= 3 && b.ResidentCount > 0)
+                            {
+                                b.ResidentCount--;
+                                TodayMigration.AddDeparture(b.NetworkId == 0 ? HousingIssue.Road :
+                                    !b.Powered ? HousingIssue.Power : !b.Watered || b.DirtyWater ? HousingIssue.Water :
+                                    !b.Sewered ? HousingIssue.Sewage : HousingIssue.Happiness, 1);
+                            }
                         }
                     }
                     if (ready) vacancies += capacity - b.ResidentCount;
@@ -196,6 +232,7 @@ namespace XCity.V2
                     Workers += ages.Workers;
                     Children += ages.Children;
                     Seniors += ages.Seniors;
+                    if (b.EducationLevel >= 2) UniversityResidents += b.ResidentCount;
                     if (b.EducationLevel > 0) EducatedResidents += b.ResidentCount;
                     happiness += (long)homeHappiness * b.ResidentCount;
                 }
@@ -204,7 +241,11 @@ namespace XCity.V2
 
                 var policy = (CityPolicy)(_districts?.PolicyFlagsAt(b.DistrictId) ?? 0);
                 if ((policy & CityPolicy.Recycling) != 0)
+                {
+                    int priorFee = recycling * TaxRules.RecyclingFeePer100Units / 100;
                     recycling += b.Type == CellType.Residential ? (b.ResidentCount + 3) / 4 : (jobs + 2) / 3;
+                    Book(b.DistrictId, priorFee - recycling * TaxRules.RecyclingFeePer100Units / 100);
+                }
                 if (!ready) continue;
                 TaxZone zone = b.Type == CellType.Residential ? TaxZone.Residential :
                     b.Type == CellType.Commercial ? TaxZone.Commercial : TaxZone.Industrial;
@@ -216,6 +257,7 @@ namespace XCity.V2
                 if (zone != TaxZone.Residential && (policy & CityPolicy.TaxIncentive) != 0)
                     rate = Math.Max(0, rate - TaxRules.TaxIncentivePoints);
                 int tax = taxable * TaxRules.EffectiveTaxRate(rate) / 20;
+                Book(b.DistrictId, tax);
                 budget.TaxIncentiveLoss += nominal - tax;
                 if (zone == TaxZone.Residential) budget.ResidentialTax += tax;
                 else if (zone == TaxZone.Commercial) budget.CommercialTax += tax;
@@ -241,7 +283,7 @@ namespace XCity.V2
         private static int Gap(int wanted, int existing) => (int)((long)(wanted - existing) * 100 / Math.Max(20, wanted));
         private static int ClampDemand(int value) => Math.Clamp(value, -100, 100);
 
-        private int HomeHappiness(BuildingEntity b)
+        internal int HomeHappiness(BuildingEntity b)
         {
             int value = HousingRules.BaseHappiness;
             var ages = HousingRules.DivideAges(b.Model, b.ResidentCount, (b.Coverage & CoverageV2.Health) != 0);

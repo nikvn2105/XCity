@@ -10,7 +10,7 @@ namespace XCity
         private Vector2Int? _farmOwner, _farmStart, _farmEnd;
         private GameObject _farmPanel;
         private Text _farmHint;
-        private Button _infoFarmFields, _farmConfirm;
+        private Button _farmConfirm;
         private LineRenderer _farmOutline;
 
         private void BeginFarmPlacement()

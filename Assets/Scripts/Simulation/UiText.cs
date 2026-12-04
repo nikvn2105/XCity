@@ -242,6 +242,8 @@ namespace XCity
         internal static string HousingMigrationLine(string period, MigrationCounts counts) =>
             $"{period}    Đến {counts.arrived:N0}    Đi {counts.Departed:N0}    Tăng ròng {counts.arrived - counts.Departed - counts.displaced:+#,0;-#,0;0}";
 
+        internal static string HousingDepartureBreakdown(MigrationCounts m) =>
+            $"Thiếu đường: {m.road:N0} · Điện: {m.power:N0} · Nước sạch: {m.water:N0} · Thoát nước: {m.sewage:N0} · Hài lòng thấp: {m.happiness:N0}";
         internal static string HousingDisplaced(int count) => $"{count:N0} người mất chỗ ở do phá dỡ";
 
         internal static string HousingReason(HousingIssue issue) => issue switch
@@ -1322,6 +1324,10 @@ namespace XCity
         public const string RiceMill = "Xưởng xay lúa";
         public const string RailStation = "Ga tàu khách";
         internal const string FreightRailStation = "Ga tàu hàng";
+        internal const string NeedConnectedPassengerStations = "Chọn ga khác có ray nối tới ga đi, đủ chiều dài và đủ ngân sách.";
+        internal static string EntityActionHint(bool train, bool field) => train ?
+            $"Chọn ga đích để mua đoàn tàu hai toa · ${V2.RailNetworkV2.PassengerPrice:N0}" :
+            field ? "Kéo vẽ ranh ruộng rồi bấm Áp dụng" : "Chạm cạnh trường để đặt dãy lớp rồi bấm Áp dụng";
         internal const string RailBuy = "Mua tàu";
         internal const string RailBuyPassenger = "Tàu khách";
         internal const string RailBuyFreight = "Tàu hàng";

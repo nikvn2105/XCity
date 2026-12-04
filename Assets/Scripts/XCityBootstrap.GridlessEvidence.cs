@@ -72,6 +72,18 @@ namespace XCity
             yield return CaptureSize(1120, 840, "v2-road-review");
             var roadMiddle = CityWorldV2.Flat(_roadPlanV2.NewEdges[0].Evaluate(.5f));
             int before = city.Roads.EdgeCount;
+            int cash = city.Economy.Money;
+            SelectTool(BuildTool.Pan);
+            if (_ghostV2 != null || _roadPlanV2 != null || _reviewV2.activeSelf ||
+                city.Roads.EdgeCount != before || city.Economy.Money != cash)
+                throw new InvalidOperationException("Changing tools did not discard the road preview.");
+            SelectTool(BuildTool.Road);
+            _gestureToolV2 = BuildTool.Road;
+            _startV2 = start;
+            _endV2 = end;
+            _bendV2 = .13f;
+            RequoteRoadV2();
+            ShowRoadReviewV2();
             ConfirmRoadV2();
             if (city.Roads.EdgeCount <= before) throw new InvalidOperationException("V2 build review did not commit.");
             var point = new Vec2(970, 1320);
@@ -133,8 +145,12 @@ namespace XCity
             MenuPreviewButton(_menuDialog.transform, UiText.DeleteCity).onClick.Invoke();
             if (LegacyStore(1).Exists) throw new InvalidOperationException("Legacy deletion failed.");
 
-            var fresh = RestoredCityV2.Create(MapSpec.Classic);
-            TryEnterV2(fresh, 0, "", false);
+            _newMapStyle = MapStyle.Classic;
+            _newMapSeed = 0;
+            StartNewCity(2, "Kiểm định V2");
+            var fresh = _worldV2.City;
+            if (ReferenceEquals(city, fresh) || !StoreV2(2).Exists)
+                throw new InvalidOperationException("New city was not created in its selected slot.");
             _simSpeed = 0;
             var origin = fresh.Terrain.StartPosition;
             bool built = false;
@@ -157,6 +173,13 @@ namespace XCity
             }
             if (!built) throw new InvalidOperationException("Fresh city road and house fixture failed.");
             yield return CaptureSize(1120, 840, "new-city-road-house");
+            if (!WriteV2(StoreV2(2), fresh, _activeCityName)) throw new InvalidOperationException("Saving the new city failed.");
+            ShowMainMenu();
+            ShowSlots(false);
+            ChooseSaveSlot(2);
+            if (ReferenceEquals(fresh, _worldV2.City) || fresh.Roads.EdgeCount != _worldV2.City.Roads.EdgeCount ||
+                fresh.Economy.Money != _worldV2.City.Economy.Money || _activeCityName != "Kiểm định V2")
+                throw new InvalidOperationException("Reopening the newly built city failed.");
             Debug.Log("XCITY_GRIDLESS_SAVE_EVIDENCE pass");
             Application.Quit();
 

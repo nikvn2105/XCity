@@ -31,7 +31,8 @@ namespace XCity.V2
             internal float[] Stations;
             internal float Distance, Speed;
             internal int Cars;
-            internal bool Freight;
+            internal bool Freight, Shuttle, Returning;
+            internal EntityId Origin, Destination;
         }
 
         public const float CarSpacing = 12, BogieSpacing = 7;
@@ -89,6 +90,42 @@ namespace XCity.V2
         public int CarCount(EntityId id) => _trains.GetRef(id).Cars;
         public bool IsFreight(EntityId id) => _trains.GetRef(id).Freight;
 
+        internal bool CanRunPassenger(EntityId start, EntityId end)
+        {
+            if (!_nodes.TryGet(start, out var a) || !_nodes.TryGet(end, out var b) ||
+                !_routes.Find(a.Vertex, b.Vertex, RoadLaneAgents.Freight, 1, _path)) return false;
+            float length = 0;
+            foreach (int e in _path) length += _edges.GetRef(_edgeIds[e]).Curve.Length;
+            return length > CarSpacing * PassengerCars;
+        }
+
+        internal const int PassengerCars = 3;
+        internal const int PassengerPrice = 950 + 2 * 315;
+        internal bool AddShuttle(EntityId start, EntityId end, float distance = -1, bool returning = false)
+        {
+            var id = DispatchTrain(start, end, PassengerCars, 12);
+            if (!id.IsValid) return false;
+            var t = _trains.GetRef(id);
+            t.Shuttle = true;
+            t.Origin = start;
+            t.Destination = end;
+            t.Returning = returning;
+            if (distance >= 0) t.Distance = Math.Clamp(distance, (PassengerCars - .5f) * CarSpacing, t.Stations[t.Route.Length] - .5f * CarSpacing);
+            return true;
+        }
+
+        internal SavedShuttle[] SaveShuttles()
+        {
+            var saved = new List<SavedShuttle>();
+            foreach (var id in _trainIds)
+            {
+                var t = _trains.GetRef(id);
+                if (t.Shuttle) saved.Add(new SavedShuttle { Start = new SavedId(t.Origin), End = new SavedId(t.Destination),
+                    Distance = CitySnapshotV2.Quantize(t.Distance), Returning = t.Returning });
+            }
+            return saved.ToArray();
+        }
+
         public EntityId DispatchTrain(EntityId start, EntityId end, int cars, float speed, bool freight = false)
         {
             if (cars <= 0 || !float.IsFinite(speed) || speed <= 0 ||
@@ -134,7 +171,13 @@ namespace XCity.V2
             foreach (var id in _trainIds)
             {
                 var train = _trains.GetRef(id);
-                train.Distance = Math.Min(train.Stations[train.Route.Length] - CarSpacing * .5f, train.Distance + train.Speed * dt);
+                float far = train.Stations[train.Route.Length] - CarSpacing * .5f;
+                if (!train.Shuttle) { train.Distance = Math.Min(far, train.Distance + train.Speed * dt); continue; }
+                float near = (train.Cars - .5f) * CarSpacing, span = far - near;
+                double phase = train.Returning ? 2d * span - (train.Distance - near) : train.Distance - near;
+                phase = (phase + train.Speed * (double)dt) % (2d * span);
+                train.Returning = phase >= span;
+                train.Distance = near + (float)(train.Returning ? 2d * span - phase : phase);
             }
         }
 

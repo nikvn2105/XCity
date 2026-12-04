@@ -191,7 +191,71 @@ namespace XCity
         private bool GroundV2(Vector2 position, out Vec3 point) => _worldV2.PickGround(_cam.ScreenPointToRay(position), out point);
         private bool RoadToolV2 => _activeTool is BuildTool.Road or BuildTool.Bridge or BuildTool.Overpass or BuildTool.AvenueOverpass;
         private float EffectiveLiftV2 => _liftV2 == 0 && _activeTool != BuildTool.Road ? 6 : _liftV2;
-        private bool PolygonToolV2 => _activeTool is BuildTool.District or BuildTool.CustomPark;
+        private bool PolygonToolV2 => _activeTool is BuildTool.District or BuildTool.CustomPark or BuildTool.FarmExtensionV2;
+        private bool InspectorToolV2 => _activeTool is BuildTool.SchoolExtensionV2 or BuildTool.FarmExtensionV2 or BuildTool.TrainPurchaseV2;
+        private V2.EntityId _actionOwnerV2, _destinationV2;
+        private Vec2 _actionPointV2;
+        private Button _entityActionV2, _applyEntityActionV2;
+        private GameObject _entityReviewV2;
+
+        private void BeginEntityActionV2()
+        {
+            if (!_worldV2.City.Buildings.TryGet(_inspectBuildingV2, out var b)) return;
+            var tool = b.Model == BuildingModel.RailStation ? BuildTool.TrainPurchaseV2 :
+                b.Type == CellType.School ? BuildTool.SchoolExtensionV2 : BuildTool.FarmExtensionV2;
+            CloseInfoView();
+            SelectTool(tool);
+            _actionOwnerV2 = b.Id;
+            ShowToast(UiText.EntityActionHint(tool == BuildTool.TrainPurchaseV2, tool == BuildTool.FarmExtensionV2), UiTheme.Sky, UiIcon.Info);
+        }
+
+        private void ReviewEntityActionV2(Vec2 point)
+        {
+            var city = _worldV2.City;
+            _actionPointV2 = point;
+            if (_entityReviewV2 == null)
+                (_entityReviewV2, _applyEntityActionV2) = CreateUiActionArea(_safeAreaRoot, UiText.UiKitApply,
+                    ConfirmEntityActionV2, () => SelectTool(BuildTool.Pan));
+            bool ready = city.Buildings.TryGet(_actionOwnerV2, out var owner);
+            if (_activeTool == BuildTool.TrainPurchaseV2)
+            {
+                _destinationV2 = _worldV2.FindBuilding(point, out var destination) ? destination.Id : default;
+                ready &= city.CanBuyPassengerTrain(_actionOwnerV2, _destinationV2);
+                if (!ready) ShowToast(UiText.NeedConnectedPassengerStations, UiTheme.Warning, UiIcon.Info);
+            }
+            else if (_activeTool == BuildTool.FarmExtensionV2)
+            {
+                ready &= _districtPointsV2.Count >= 3;
+                UpdateDistrictGuideV2();
+            }
+            else if (ready)
+            {
+                var box = Obb2D.FromAngle(point, 2, 2 * BuildingRules.SchoolWing(owner.Model).Length, -owner.YawRadians);
+                Span<Vec2> corners = stackalloc Vec2[4];
+                box.GetCorners(corners);
+                _districtPointsV2.Clear();
+                for (int i = 0; i < 4; i++) _districtPointsV2.Add(corners[i]);
+                UpdateDistrictGuideV2();
+            }
+            _entityReviewV2.SetActive(true);
+            _applyEntityActionV2.interactable = ready;
+        }
+
+        private void ConfirmEntityActionV2()
+        {
+            var city = _worldV2.City;
+            if (!city.Buildings.TryGet(_actionOwnerV2, out var owner)) { SelectTool(BuildTool.Pan); return; }
+            bool ok = _activeTool switch
+            {
+                BuildTool.SchoolExtensionV2 => city.Buildings.TryAttachSchoolWing(owner.Id, _actionPointV2, owner.YawRadians, out _),
+                BuildTool.FarmExtensionV2 => city.Buildings.TryAttachFarmField(owner.Id, _districtPointsV2.ToArray(), out _),
+                BuildTool.TrainPurchaseV2 => city.TryBuyPassengerTrain(owner.Id, _destinationV2),
+                _ => false
+            };
+            if (!ok) { ShowToast(UiText.InvalidBuildingSite, UiTheme.Warning, UiIcon.Info); return; }
+            SelectTool(BuildTool.Pan);
+            InspectV2(owner.Footprint.Center);
+        }
         private bool PanToolV2 => _buildViewOnly || _activeTool == BuildTool.Pan;
 
         private void BeginWorldGestureV2(Vector2 position)
@@ -274,6 +338,7 @@ namespace XCity
             {
                 if (!_panMoved) InspectV2(point);
             }
+            else if (InspectorToolV2) { ReviewEntityActionV2(point); return; }
             else if (RoadToolV2 && _startV2.HasValue)
             {
                 _endV2 = p;
@@ -358,6 +423,7 @@ namespace XCity
 
         private void RefreshInspectorV2()
         {
+            if (_entityActionV2 == null) return;
             var city = _worldV2.City;
             string title = null, subtitle = "", body = "";
             if (city.Buildings.TryGet(_inspectBuildingV2, out var building))
@@ -389,6 +455,12 @@ namespace XCity
                 _infoBody.text = body;
                 _infoBody.gameObject.SetActive(true);
             }
+            bool action = open && !building.ParentBuildingId.IsValid &&
+                (building.Type == CellType.School || building.Model == BuildingModel.RailStation ||
+                    building.Type != CellType.FarmField && (building.Model == BuildingModel.RiceFarm || building.Model == BuildingModel.VegetableFarm));
+            _entityActionV2.gameObject.SetActive(action);
+            if (action) UiButtonCaption(_entityActionV2).text = building.Type == CellType.School ? UiText.SchoolWingButton :
+                building.Model == BuildingModel.RailStation ? UiText.RailBuy : UiText.FarmExpand;
             if (_infoOpen == open) return;
             _infoOpen = open;
             if (_infoSlide != null) StopCoroutine(_infoSlide);
@@ -558,6 +630,7 @@ namespace XCity
             _terrainPointsV2.Clear();
             if (_guideV2 != null) _guideV2.positionCount = 0;
             _snapV2.Reset();
+            if (_entityReviewV2 != null) _entityReviewV2.SetActive(false);
             if (_reviewV2 != null) _reviewV2.SetActive(false);
             ClearRoadGhostV2();
         }

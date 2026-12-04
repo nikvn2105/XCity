@@ -23,7 +23,7 @@ namespace XCity
         private Text _infoBody;
         private RectTransform _infoModularContent;
         private Text _infoTitle;
-        private Text _infoSubtitle, _infoPolicies;
+        private Text _infoSubtitle;
         private Image _infoBadge;
         private Text _infoGlyph;
         private Coroutine _infoSlide;
@@ -111,7 +111,7 @@ namespace XCity
             divider.raycastTarget = false;
 
             var scrollArea = BuildDecoration(_infoPanel, "InfoScroll", Vector2.zero, Vector2.one,
-                new Vector2(14, 12), new Vector2(-14, -74), Color.clear);
+                new Vector2(14, UiTheme.MinTouch + 18), new Vector2(-14, -74), Color.clear);
             scrollArea.raycastTarget = true;
             var viewport = _infoViewport = scrollArea.rectTransform;
             viewport.gameObject.AddComponent<RectMask2D>();
@@ -131,6 +131,10 @@ namespace XCity
             _infoBody.gameObject.SetActive(false);
 
             scroll.content = _infoBody.rectTransform;
+            _entityActionV2 = DistrictButton(_infoPanel, UiText.UiKitApply, BeginEntityActionV2);
+            Place((RectTransform)_entityActionV2.transform, Vector2.zero, Vector2.right,
+                new Vector2(12, 10), new Vector2(-12, 10 + UiTheme.MinTouch));
+            _entityActionV2.gameObject.SetActive(false);
 
             _infoPanel.gameObject.SetActive(false);
             RefreshInfoViewHUD();

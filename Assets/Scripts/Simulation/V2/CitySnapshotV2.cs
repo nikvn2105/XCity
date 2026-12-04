@@ -309,6 +309,14 @@ namespace XCity.V2
     }
 
     [Serializable]
+    public struct SavedShuttle
+    {
+        public SavedId Start, End;
+        public float Distance;
+        public bool Returning;
+    }
+
+    [Serializable]
     public struct SavedRailNode
     {
         public SavedId Id;
@@ -486,6 +494,35 @@ namespace XCity.V2
             Lanes.Build(Roads, Terrain);
         }
 
+        private readonly List<EntityId> _platformNodes = new List<EntityId>();
+        private EntityId PlatformNode(EntityId station)
+        {
+            if (!Buildings.TryGet(station, out var b) || b.Model != BuildingModel.RailStation) return default;
+            Rails.CopyNodeIds(_platformNodes);
+            EntityId best = default;
+            float nearest = float.PositiveInfinity;
+            var box = Obb2D.FromAngle(b.Footprint.Center, b.Footprint.HalfWidth + 4, b.Footprint.HalfDepth + 4, -b.YawRadians);
+            foreach (var id in _platformNodes)
+            {
+                Rails.TryGetNode(id, out var n);
+                var point = new Vec2(n.Position.X, n.Position.Z);
+                float d = Vec2.DistanceSq(point, box.Center);
+                if (!box.ContainsPoint(point) || d >= nearest || Math.Abs(n.Position.Y - b.Position.Y) > 4) continue;
+                best = id; nearest = d;
+            }
+            return best;
+        }
+        public bool CanBuyPassengerTrain(EntityId station, EntityId destination) =>
+            station != destination && Economy.Money >= RailNetworkV2.PassengerPrice &&
+            Rails.CanRunPassenger(PlatformNode(station), PlatformNode(destination));
+
+        public bool TryBuyPassengerTrain(EntityId station, EntityId destination)
+        {
+            if (!CanBuyPassengerTrain(station, destination) || !Rails.AddShuttle(PlatformNode(station), PlatformNode(destination))) return false;
+            Economy.BookRollingStock(RailNetworkV2.PassengerPrice);
+            return true;
+        }
+
         public static RestoredCityV2 Create(MapSpec map, int budget = 50000)
         {
             var terrain = ContinuousHeightmap.FromMapSpec(map);
@@ -516,6 +553,7 @@ namespace XCity.V2
         public SavedParcel[] Parcels = Array.Empty<SavedParcel>();
         public SavedBuildingEntity[] Buildings = Array.Empty<SavedBuildingEntity>();
         public SavedDistrictPolygon[] Districts = Array.Empty<SavedDistrictPolygon>();
+        public SavedShuttle[] PurchasedShuttles = Array.Empty<SavedShuttle>();
         public SavedRailNode[] RailNodes = Array.Empty<SavedRailNode>();
         public SavedRailEdge[] RailEdges = Array.Empty<SavedRailEdge>();
         public SavedBusStop[] BusStops = Array.Empty<SavedBusStop>();
@@ -598,6 +636,7 @@ namespace XCity.V2
             }
             if (rails != null)
             {
+                snapshot.PurchasedShuttles = rails.SaveShuttles();
                 rails.CopyNodeIds(ids);
                 snapshot.RailNodes = ids.ConvertAll(id => { rails.TryGetNode(id, out var n); return new SavedRailNode(n); }).ToArray();
                 snapshot.RailEdges = new SavedRailEdge[rails.Edges.Count];
@@ -675,6 +714,9 @@ namespace XCity.V2
                     if (!saved.Id.Value.IsValid) return SnapshotLoadResult.Invalid;
                     rail.RestoreEdge(saved.Id.Value, saved.Start.Value, saved.End.Value, saved.Curve.Value);
                 }
+                foreach (var shuttle in snapshot.PurchasedShuttles ?? Array.Empty<SavedShuttle>())
+                    if (!float.IsFinite(shuttle.Distance) || shuttle.Distance < 0 ||
+                        !rail.AddShuttle(shuttle.Start.Value, shuttle.End.Value, shuttle.Distance, shuttle.Returning)) return SnapshotLoadResult.Invalid;
                 var economy = new CityEconomyV2(buildings, districts, snapshot.RandomState);
                 economy.RestoreState(snapshot);
                 city = new RestoredCityV2(economy, map, rail, snapshot.BusStops ?? Array.Empty<SavedBusStop>(),

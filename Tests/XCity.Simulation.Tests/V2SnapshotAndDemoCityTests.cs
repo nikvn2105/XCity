@@ -62,6 +62,43 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void ConnectedPassengerStationsPurchaseOneReturningShuttleAndRestoreItsProgress()
+        {
+            var city = RestoredCityV2.Create(MapSpec.Classic, 2000);
+            var a = new Vec3(100, 0, 100);
+            var b = new Vec3(220, 0, 100);
+            var start = Station(0, a);
+            var end = Station(1, b);
+            var from = city.Rails.AddNode(a);
+            var to = city.Rails.AddNode(b);
+            Assert.False(city.TryBuyPassengerTrain(start, end));
+            Assert.False(city.TryBuyPassengerTrain(start, start));
+            Assert.Equal(2000, city.Economy.Money);
+            city.Rails.AddEdge(from, to, CubicBezier3D.Line(a, b));
+            Assert.True(city.TryBuyPassengerTrain(start, end));
+            Assert.Equal(420, city.Economy.Money);
+            Assert.False(city.TryBuyPassengerTrain(start, end));
+            city.Rails.StepTrains(8);
+            var saved = RoundTrip(CitySnapshotV2.Capture(city));
+            var shuttle = Assert.Single(saved.PurchasedShuttles);
+            Assert.True(shuttle.Returning);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(saved, out var restored));
+            Assert.Single(restored.Rails.Trains);
+            Assert.Equal(420, restored.Economy.Money);
+            restored.Rails.StepTrains(1);
+            Assert.True(Assert.Single(CitySnapshotV2.Capture(restored).PurchasedShuttles).Distance < shuttle.Distance);
+
+            EntityId Station(int i, Vec3 p)
+            {
+                var id = new EntityId(i, 1);
+                city.Buildings.RestoreBuilding(new BuildingEntity { Id = id, Model = BuildingModel.RailStation,
+                    Width = 12, Depth = 10, Position = p,
+                    Footprint = Obb2D.FromAngle(new Vec2(p.X, p.Z), 6, 5, 0) });
+                return id;
+            }
+        }
+
+        [Fact]
         public void ComplexRoundTripPreservesStableIds()
         {
             var terrain = new ContinuousHeightmap(129, 4);
