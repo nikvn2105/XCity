@@ -297,11 +297,13 @@ namespace XCity
             role = default;
             if (!ServiceCatalog.HasHelipad(cell.Model) || cell.Level <= 0) return false;
             BuildingLot lot = _city.GetBuildingLot(x, z);
-            float baseY = cell.HasBuildingLot ? lot.SurfaceTop() : CityChunkRenderer.LotMeshOriginY(x, z);
+            var surface = WorldTerrain.GetSurface(x, z);
+            float baseY = cell.HasBuildingLot ? lot.SurfaceTop() : surface.IsSlope ?
+                surface.MaxY - BuildingVisual.BaseHeight : surface.MaxY;
             position = new Vector3((lot.MinX + lot.Width * 0.5f) * _cellSize,
-                baseY + CityChunkRenderer.BuildingBase + cell.Height + ServiceCatalog.HelipadDeckHeight + SkidClearance,
+                baseY + BuildingVisual.BaseHeight + cell.Height + ServiceCatalog.HelipadDeckHeight + SkidClearance,
                 (lot.MinZ + lot.Depth * 0.5f) * _cellSize);
-            yaw = BuildingChunkRenderer.PickQuarterTurns(_city, x, z) * 90f;
+            yaw = PickQuarterTurns(_city, x, z) * 90f;
             role = ServiceCatalog.Get(cell.Model).Coverage switch
             {
                 ServiceCoverage.Fire => HeliRole.FireRescue,
@@ -602,5 +604,21 @@ namespace XCity
             if (_mesh != null) UnityEngine.Object.Destroy(_mesh);
             if (_go != null) UnityEngine.Object.Destroy(_go);
         }
+        private static int PickQuarterTurns(CitySimulation city, int x, int z)
+        {
+            CityCell cell = city.GetCell(x, z);
+            if (cell.HasBuildingLot || CitySimulation.HasManualFacing(cell)) return cell.LotTurns;
+            if (cell.RailStationFacing != RoadConnections.None)
+                return cell.RailStationFacing switch
+                {
+                    RoadConnections.East => 1, RoadConnections.South => 2, RoadConnections.West => 3, _ => 0
+                };
+            if (cell.Model == BuildingModel.Harbor &&
+                CitySimulation.TryHarborFacing(x, z, out int towardWater, out _, out _))
+                return towardWater;
+            int facing = city.FindAdjacentBuildingFacing(x, z);
+            return facing >= 0 ? facing : (int)(BuildingMeshFactory.Hash(x, z, 99) & 3u);
+        }
+
     }
 }

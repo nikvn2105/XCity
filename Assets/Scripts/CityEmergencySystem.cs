@@ -40,7 +40,7 @@ namespace XCity
         public int FireSerial { get; private set; }
         public Vector2Int FireCell { get; private set; }
         public Vector3 FireWorldPos => new Vector3((FireCell.x + 0.5f) * _cellSize,
-            CityChunkRenderer.LotTopY(FireCell.x, FireCell.y), (FireCell.y + 0.5f) * _cellSize);
+            FireGroundY(), (FireCell.y + 0.5f) * _cellSize);
         public float FireHeight { get; private set; }
         public event Action OnFireStarted;
 
@@ -51,6 +51,12 @@ namespace XCity
                 : _hasFireStation || AirResponderDispatched
                     ? UiText.FireDispatching
                     : UiText.FireNeedsStation;
+
+        private float FireGroundY()
+        {
+            var surface = WorldTerrain.GetSurface(FireCell.x, FireCell.y);
+            return surface.IsSlope ? surface.MaxY : surface.MaxY + BuildingVisual.BaseHeight;
+        }
 
         public CityEmergencySystem(CitySimulation city, float cellSize, Material material, Transform parent)
         {
