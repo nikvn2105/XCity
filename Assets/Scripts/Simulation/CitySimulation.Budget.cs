@@ -43,18 +43,18 @@ namespace XCity
     // Tax rates per zone and funding per service. 10% tax and 100% funding reproduce the old fixed economy.
     public sealed partial class CitySimulation
     {
-        public const int DefaultTaxRate = 10;
-        public const int MaxTaxRate = 20;
+        public const int DefaultTaxRate = TaxRules.DefaultTaxRate;
+        public const int MaxTaxRate = TaxRules.MaxTaxRate;
         public const int DefaultFunding = 100;
         public const int MinFunding = 50;
         public const int MaxFunding = 150;
         // Raising tax hurts more than cutting it helps (balance report, phase 2e): per point above the
         // default demand drops 4 and resident happiness 2; per point below, demand rises 3 and happiness 1.
-        internal const int DemandPerTaxPoint = 3;
-        internal const int DemandPerTaxPointAbove = 4;
-        internal const int HappinessPerTaxPointAbove = 2;
+        internal const int DemandPerTaxPoint = TaxRules.DemandPerTaxPoint;
+        internal const int DemandPerTaxPointAbove = TaxRules.DemandPerTaxPointAbove;
+        internal const int HappinessPerTaxPointAbove = TaxRules.HappinessPerTaxPointAbove;
         // Above this rate each extra point only brings in half as much.
-        internal const int FullYieldTaxRate = 12;
+        internal const int FullYieldTaxRate = TaxRules.FullYieldTaxRate;
 
         private readonly int[] _taxRates = { DefaultTaxRate, DefaultTaxRate, DefaultTaxRate };
         private readonly int[] _funding = { DefaultFunding, DefaultFunding, DefaultFunding, DefaultFunding, DefaultFunding };
@@ -113,10 +113,7 @@ namespace XCity
         // Rate actually collected, in tenths of the base: diminishing above FullYieldTaxRate.
         internal int EffectiveTaxRate(TaxZone zone) => EffectiveTaxRate(_taxRates[(int)zone]);
 
-        internal static int EffectiveTaxRate(int rate)
-        {
-            return rate <= FullYieldTaxRate ? rate * 2 : FullYieldTaxRate * 2 + (rate - FullYieldTaxRate);
-        }
+        internal static int EffectiveTaxRate(int rate) => TaxRules.EffectiveTaxRate(rate);
 
         internal static BudgetService? ServiceOf(BuildingModel model) => GarbageCatalog.IsFacility(model)
             ? BudgetService.Garbage : ParkCatalog.IsPark(model) ? null : ServiceCatalog.Get(model).Coverage switch

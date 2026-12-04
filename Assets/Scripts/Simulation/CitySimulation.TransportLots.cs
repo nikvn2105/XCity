@@ -35,8 +35,7 @@ namespace XCity
         private readonly Dictionary<int, ushort> _parkingCoverage = new Dictionary<int, ushort>();
         private readonly List<int> _depotPathScratch = new List<int>();
 
-        internal static bool IsTransportLot(BuildingModel model) =>
-            model is BuildingModel.BusDepot or BuildingModel.ParkingLot;
+        internal static bool IsTransportLot(BuildingModel model) => BuildingRules.IsTransportLot(model);
 
         private void TrackTransportLot(int x, int z, CityCell previous, CityCell current)
         {

@@ -50,7 +50,7 @@ namespace XCity.V2
         public static int HourlyPowerPercent(CellType type, int hour) => UtilityCatalog.HourlyPowerPercent(type, hour);
         public static int HourlyWaterPercent(CellType type, int hour) => UtilityCatalog.HourlyWaterPercent(type, hour);
 
-        internal static CityCell Cell(BuildingEntity b) => new CityCell
+        internal static BuildingFacts Facts(BuildingEntity b) => new BuildingFacts
         {
             Type = b.Type,
             Model = b.Model,
@@ -147,7 +147,7 @@ namespace XCity.V2
             for (int i = 0; i < _ids.Count; i++)
             {
                 ref var b = ref _buildings.GetSimulationRef(_ids[i]);
-                var cell = Cell(b);
+                var cell = Facts(b);
                 var kind = UtilityCatalog.Kind(cell);
                 int capacity = UtilityCatalog.Capacity(cell);
                 if (b.Model == BuildingModel.WindPlant)
@@ -226,7 +226,7 @@ namespace XCity.V2
         {
             if (!_roads.TryGetEdge(edgeId, out var edge) || !Conducts(edge.Kind)) return false;
             ref var supply = ref _supplies[Root(_nodeIndex[edge.StartNode])];
-            var cell = new CityCell
+            var cell = new BuildingFacts
             {
                 Level = 1,
                 Type = category == ZoneCategory.Residential ? CellType.Residential :

@@ -131,7 +131,7 @@ namespace XCity.V2
         }
 
         public static bool NeedsShore(BuildingModel m) => BuildingCatalog.NeedsShore(m) ||
-            CitySimulation.IsMarinePort(m) || m == BuildingModel.LargeWaterPump || m == BuildingModel.WastewaterWorks;
+            BuildingRules.IsMarinePort(m) || m == BuildingModel.LargeWaterPump || m == BuildingModel.WastewaterWorks;
         public static bool NeedsRoad(BuildingModel m) => !NeedsShore(m) && !ParkCatalog.IsPark(m) &&
             m != BuildingModel.WindPlant && m != BuildingModel.RiceFarm && m != BuildingModel.VegetableFarm;
 
@@ -153,7 +153,7 @@ namespace XCity.V2
         }
 
         private static int Cost(BuildingEntity b) => b.ParentBuildingId.IsValid && b.Type == CellType.School
-            ? CitySimulation.SchoolWing(b.Model).Cost : b.Type == CellType.FarmField ? CitySimulation.FarmFieldCost : b.Model == BuildingModel.Default ? CitySimulation.ZoneCost : BuildingCatalog.Get(b.Model).Cost;
+            ? BuildingRules.SchoolWing(b.Model).Cost : b.Type == CellType.FarmField ? BuildingRules.FarmFieldCost : b.Model == BuildingModel.Default ? BuildingRules.ZoneCost : BuildingCatalog.Get(b.Model).Cost;
 
         public byte PickStyleContinuous(Vec2 p)
         {
@@ -312,7 +312,7 @@ namespace XCity.V2
             b.ParentBuildingId = parent;
             b.Access = school.Access;
             b.Width = 4;
-            b.Depth = 4 * CitySimulation.SchoolWing(school.Model).Length;
+            b.Depth = 4 * BuildingRules.SchoolWing(school.Model).Length;
             b.YawRadians = yaw;
             if (!float.IsFinite(yaw) || !float.IsFinite(p.X) || !float.IsFinite(p.Z) || Vec2.Distance(p, school.Footprint.Center) > school.Width + 8) return false;
             b.Footprint = Obb2D.FromAngle(p, b.Width / 2, b.Depth / 2, -yaw);

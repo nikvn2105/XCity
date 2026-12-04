@@ -76,8 +76,7 @@ namespace XCity
         public int FarmPortExports => _farmPortExportUnits;
         public int FarmGateExports => _farmGateExportUnits;
 
-        internal static bool IsFarmFreightBuilding(BuildingModel model) =>
-            model is BuildingModel.FarmWarehouse or BuildingModel.RiceMill;
+        internal static bool IsFarmFreightBuilding(BuildingModel model) => BuildingRules.IsFarmFreightBuilding(model);
 
         private sealed class FarmWarehouse
         {

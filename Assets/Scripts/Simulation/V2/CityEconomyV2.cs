@@ -84,7 +84,7 @@ namespace XCity.V2
 
         public int GetTaxRate(TaxZone zone) => _taxRates[(int)zone];
 
-        public void SetTaxRate(TaxZone zone, int rate) => _taxRates[(int)zone] = Math.Clamp(rate, 0, CitySimulation.MaxTaxRate);
+        public void SetTaxRate(TaxZone zone, int rate) => _taxRates[(int)zone] = Math.Clamp(rate, 0, TaxRules.MaxTaxRate);
 
         public bool TryBuildRoad(RoadBuildPlan plan)
         {
@@ -120,7 +120,7 @@ namespace XCity.V2
                 Fields.RefreshLand(_buildings);
             }
             Services.Refresh(_buildings, _districts);
-            SimulateEconomy(TickCount % CitySimulation.HousingInterval == 0);
+            SimulateEconomy(TickCount % HousingRules.HousingInterval == 0);
             if (periodic) Grow();
         }
 
@@ -152,9 +152,9 @@ namespace XCity.V2
             foreach (var id in _ids)
             {
                 ref var b = ref _buildings.GetSimulationRef(id);
-                var cell = UtilitiesV2.Cell(b);
+                var cell = UtilitiesV2.Facts(b);
                 var kind = UtilityCatalog.Kind(cell);
-                int upkeep = UtilityCatalog.Upkeep(cell, kind == UtilityKind.Power ? CitySimulation.PowerUpkeep(b.Model) : BuildingCatalog.ServiceUpkeep(b.Model));
+                int upkeep = UtilityCatalog.Upkeep(cell, kind == UtilityKind.Power ? BuildingRules.PowerUpkeep(b.Model) : BuildingCatalog.ServiceUpkeep(b.Model));
                 if (kind == UtilityKind.Power) budget.Power += upkeep;
                 else if (kind is UtilityKind.Water or UtilityKind.Sewage) budget.WaterAndSewage += upkeep;
                 else if (kind == UtilityKind.Garbage) budget.Garbage += upkeep;
@@ -173,7 +173,7 @@ namespace XCity.V2
                 int homeHappiness = HomeHappiness(b);
                 if (b.Type == CellType.Residential)
                 {
-                    int capacity = CitySimulation.HousingCapacity(cell);
+                    int capacity = HousingRules.Capacity(cell);
                     if (migrate)
                     {
                         if (ready && homeHappiness >= 40)
@@ -191,7 +191,7 @@ namespace XCity.V2
                         }
                     }
                     if (ready) vacancies += capacity - b.ResidentCount;
-                    var ages = CitySimulation.DivideAges(b.Model, b.ResidentCount, (b.Coverage & CoverageV2.Health) != 0);
+                    var ages = HousingRules.DivideAges(b.Model, b.ResidentCount, (b.Coverage & CoverageV2.Health) != 0);
                     Population += b.ResidentCount;
                     Workers += ages.Workers;
                     Children += ages.Children;
@@ -212,16 +212,16 @@ namespace XCity.V2
                     15 * b.Level * Math.Max(1, jobs) / 8;
                 if (zone == TaxZone.Commercial) taxable = taxable * landTax / 100;
                 if (zone != TaxZone.Residential && (b.Coverage & CoverageV2.Garbage) == 0) taxable = taxable * 80 / 100;
-                int rate = _taxRates[(int)zone], nominal = taxable * CitySimulation.EffectiveTaxRate(rate) / 20;
+                int rate = _taxRates[(int)zone], nominal = taxable * TaxRules.EffectiveTaxRate(rate) / 20;
                 if (zone != TaxZone.Residential && (policy & CityPolicy.TaxIncentive) != 0)
-                    rate = Math.Max(0, rate - CitySimulation.TaxIncentivePoints);
-                int tax = taxable * CitySimulation.EffectiveTaxRate(rate) / 20;
+                    rate = Math.Max(0, rate - TaxRules.TaxIncentivePoints);
+                int tax = taxable * TaxRules.EffectiveTaxRate(rate) / 20;
                 budget.TaxIncentiveLoss += nominal - tax;
                 if (zone == TaxZone.Residential) budget.ResidentialTax += tax;
                 else if (zone == TaxZone.Commercial) budget.CommercialTax += tax;
                 else budget.IndustrialTax += tax;
             }
-            budget.Policies = recycling * CitySimulation.RecyclingFeePer100Units / 100;
+            budget.Policies = recycling * TaxRules.RecyclingFeePer100Units / 100;
             _buildings.ApplyOperatingResult(budget.OperatingNet);
             CumulativeOperatingResult += budget.OperatingNet;
             Budget = budget;
@@ -234,8 +234,8 @@ namespace XCity.V2
 
         private int TaxShift(int zone)
         {
-            int delta = CitySimulation.DefaultTaxRate - _taxRates[zone];
-            return delta * (delta < 0 ? CitySimulation.DemandPerTaxPointAbove : CitySimulation.DemandPerTaxPoint);
+            int delta = TaxRules.DefaultTaxRate - _taxRates[zone];
+            return delta * (delta < 0 ? TaxRules.DemandPerTaxPointAbove : TaxRules.DemandPerTaxPoint);
         }
 
         private static int Gap(int wanted, int existing) => (int)((long)(wanted - existing) * 100 / Math.Max(20, wanted));
@@ -243,15 +243,15 @@ namespace XCity.V2
 
         private int HomeHappiness(BuildingEntity b)
         {
-            int value = CitySimulation.BaseHappiness;
-            var ages = CitySimulation.DivideAges(b.Model, b.ResidentCount, (b.Coverage & CoverageV2.Health) != 0);
-            if (ages.Children > 0 && (b.Coverage & CoverageV2.Education) == 0) value -= CitySimulation.MissingSchoolPenalty;
-            if (ages.Seniors > 0 && (b.Coverage & CoverageV2.Health) == 0) value -= CitySimulation.MissingHealthcarePenalty;
-            int taxShift = CitySimulation.DefaultTaxRate - _taxRates[0];
-            value += taxShift < 0 ? taxShift * CitySimulation.HappinessPerTaxPointAbove : taxShift;
-            value += ServiceCatalog.Count((ServiceCoverage)((byte)b.Coverage & 15)) * CitySimulation.HappinessPerService;
+            int value = HousingRules.BaseHappiness;
+            var ages = HousingRules.DivideAges(b.Model, b.ResidentCount, (b.Coverage & CoverageV2.Health) != 0);
+            if (ages.Children > 0 && (b.Coverage & CoverageV2.Education) == 0) value -= HousingRules.MissingSchoolPenalty;
+            if (ages.Seniors > 0 && (b.Coverage & CoverageV2.Health) == 0) value -= HousingRules.MissingHealthcarePenalty;
+            int taxShift = TaxRules.DefaultTaxRate - _taxRates[0];
+            value += taxShift < 0 ? taxShift * TaxRules.HappinessPerTaxPointAbove : taxShift;
+            value += ServiceCatalog.Count((ServiceCoverage)((byte)b.Coverage & 15)) * HousingRules.HappinessPerService;
             if ((b.Coverage & CoverageV2.Park) != 0) value += 8;
-            if (!b.Powered || !b.Watered || !b.Sewered || b.DirtyWater) value -= CitySimulation.MissingUtilityPenalty;
+            if (!b.Powered || !b.Watered || !b.Sewered || b.DirtyWater) value -= HousingRules.MissingUtilityPenalty;
             var p = b.Footprint.Center;
             value += ((int)Fields.SampleLandValue(p) - 40) / 5;
             value -= (int)(Fields.SampleAirPollution(p) + Fields.SampleNoisePollution(p)) / 8;
@@ -260,12 +260,12 @@ namespace XCity.V2
 
         private void Grow()
         {
-            if (Money < CitySimulation.ZoneCost || Utilities.UnpoweredZones != 0 || Utilities.UnwateredZones != 0) return;
+            if (Money < BuildingRules.ZoneCost || Utilities.UnpoweredZones != 0 || Utilities.UnwateredZones != 0) return;
             foreach (var id in _ids)
             {
                 ref var b = ref _buildings.GetSimulationRef(id);
                 if (!b.OwnerParcel.IsValid || b.Type != CellType.Residential || b.Level >= 1 + (int)b.Density ||
-                    b.ResidentCount < CitySimulation.HousingCapacity(UtilitiesV2.Cell(b)) || !b.Powered || !b.Watered || !b.Sewered ||
+                    b.ResidentCount < HousingRules.Capacity(UtilitiesV2.Facts(b)) || !b.Powered || !b.Watered || !b.Sewered ||
                     Fields.SampleLandValue(b.Footprint.Center) < BuildingCatalog.MinLandValue(b.Density)) continue;
                 if (NextRandom() < .12f) _buildings.Upgrade(ref b);
             }
