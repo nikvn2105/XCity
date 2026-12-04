@@ -497,21 +497,14 @@ namespace XCity
                 CloseMenuDialog();
                 if (name == previous) return;
                 bool success;
-                try
+                var store = StoreV2(slot);
+                if (!store.Exists) success = false;
+                else if (_worldV2 != null && _activeSaveSlot == slot) success = WriteV2(store, _worldV2.City, name);
+                else
                 {
-                    var store = StoreV2(slot);
-                    if (!store.Exists) success = false;
-                    else if (_worldV2 != null && _activeSaveSlot == slot) success = WriteV2(store, _worldV2.City, name);
-                    else
-                    {
-                        var result = store.Load(out var city);
-                        success = (result is V2.SnapshotLoadResult.Success or V2.SnapshotLoadResult.RecoveredBackup) &&
-                            WriteV2(store, city, name);
-                    }
-                }
-                finally
-                {
-                    _city.ActivateTerrain();
+                    var result = store.Load(out var city);
+                    success = (result is V2.SnapshotLoadResult.Success or V2.SnapshotLoadResult.RecoveredBackup) &&
+                        WriteV2(store, city, name);
                 }
                 if (!success) SetMenuNotice(UiText.RenameCityFailed);
                 else

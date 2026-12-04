@@ -6,6 +6,7 @@ namespace XCity
     public partial class XCityBootstrap
     {
         private GameObject _growthOutlook;
+        private readonly RectTransform[] _growthRows = new RectTransform[(int)GrowthSector.Count];
         private readonly Text[] _growthScores = new Text[(int)GrowthSector.Count];
         private readonly Text[] _growthReasons = new Text[(int)GrowthSector.Count];
 
@@ -45,6 +46,7 @@ namespace XCity
                 float top = -53 - i * 77;
                 var row = BuildRect(panel, "GrowthSector", topLeft, Vector2.one,
                     new Vector2(16, top - 72), new Vector2(-16, top));
+                _growthRows[i] = row;
                 var name = BuildLabel(row, UiText.GrowthSectorName((GrowthSector)i), UiTheme.SmallSize, topLeft, Vector2.one,
                     new Vector2(0, -20), new Vector2(-78, 0), TextAnchor.MiddleLeft);
                 name.fontStyle = FontStyle.Bold;
@@ -67,14 +69,36 @@ namespace XCity
                 return;
             }
 
+            var economy = _worldV2?.City.Economy;
             for (int i = 0; i < _growthScores.Length; i++)
             {
-                GrowthOutlook outlook = _city.GrowthDemand((GrowthSector)i);
-                _growthScores[i].color = outlook.Score > 0 ? UiTheme.Residential :
-                    outlook.Score < 0 ? new Color(1f, .55f, .55f) : UiTheme.TextMuted;
-                _growthScores[i].text = outlook.Score.ToString("+#,##0;-#,##0;0");
-                _growthReasons[i].text = outlook.First.Reason == GrowthReason.None ? UiText.GrowthNoFactors :
-                    FormatGrowthFactor(outlook.First) + FormatNextFactor(outlook.Second) + FormatNextFactor(outlook.Third);
+                int score;
+                string reasons;
+                var sector = (GrowthSector)i;
+                bool visible = economy == null || sector != GrowthSector.Office;
+                if (_growthRows[i].gameObject.activeSelf != visible) _growthRows[i].gameObject.SetActive(visible);
+                if (!visible) continue;
+                if (economy == null)
+                {
+                    GrowthOutlook outlook = _city.GrowthDemand(sector);
+                    score = outlook.Score;
+                    reasons = outlook.First.Reason == GrowthReason.None ? UiText.GrowthNoFactors :
+                        FormatGrowthFactor(outlook.First) + FormatNextFactor(outlook.Second) + FormatNextFactor(outlook.Third);
+                }
+                else
+                {
+                    score = sector switch
+                    {
+                        GrowthSector.Housing => economy.ResidentialDemand,
+                        GrowthSector.Retail => economy.CommercialDemand,
+                        _ => economy.IndustrialDemand
+                    };
+                    reasons = UiText.GrowthNoFactors;
+                }
+                _growthScores[i].color = score > 0 ? UiTheme.Residential :
+                    score < 0 ? new Color(1f, .55f, .55f) : UiTheme.TextMuted;
+                _growthScores[i].text = score.ToString("+#,##0;-#,##0;0");
+                _growthReasons[i].text = reasons;
             }
         }
 
