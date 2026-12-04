@@ -25,7 +25,7 @@ namespace XCity
         private const int DeepZoningSchemaVersion = 34;
         internal const int MaxZoneBrushSide = 16;
         internal const int MaxZoneBrushDepth = 4;
-        internal const int ZoneConstructionDuration = 3;
+        internal const int ZoneConstructionDuration = BuildingRules.ZoneConstructionDuration;
 
         internal int PlanDeepZone(int startX, int startZ, int endX, int endZ, CellType type, int depth,
             List<ZonedPlot> plan)

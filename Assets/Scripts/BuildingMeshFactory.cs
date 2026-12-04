@@ -101,7 +101,7 @@ namespace XCity
             }
         }
 
-        internal static int CatalogVariant(int x, int z, CityCell cell = default)
+        internal static int CatalogVariant(int x, int z, BuildingVisual cell = default)
         {
             byte style = BuildingStyleCatalog.NormalizeStyle(cell, cell.Style);
             return style == 0 ? (int)(Hash(x, z, 1187) % 3u) : style - 1;
@@ -128,11 +128,11 @@ namespace XCity
             public int Range(int a, int bExcl) => a + (int)(Next() * (bExcl - a));
         }
 
-        public static void Build(MeshBuilder b, int x, int z, CityCell cell, int quarterTurns, Vector3 cellCenterLocal, int parkedCars = 0, int zonedStyle = -1, bool animatedWind = false)
+        public static void Build(MeshBuilder b, int x, int z, BuildingVisual cell, int quarterTurns, Vector3 cellCenterLocal, int parkedCars = 0, int zonedStyle = -1, bool animatedWind = false)
         {
             if (zonedStyle >= 0)
             {
-                b.SetFrame(cellCenterLocal + Vector3.up * CityChunkRenderer.BuildingBase, quarterTurns);
+                b.SetFrame(cellCenterLocal + Vector3.up * BuildingVisual.BaseHeight, quarterTurns);
                 BuildingStyleMeshes.Build(b, cell, BuildingStyleCatalog.DensityFor(cell), zonedStyle, detailed: true);
                 return;
             }
@@ -143,7 +143,7 @@ namespace XCity
                 return;
             }
 
-            b.SetFrame(cellCenterLocal + Vector3.up * CityChunkRenderer.BuildingBase, quarterTurns);
+            b.SetFrame(cellCenterLocal + Vector3.up * BuildingVisual.BaseHeight, quarterTurns);
 
             if (ServiceCatalog.HasHelipad(cell.Model))
             {
@@ -151,7 +151,7 @@ namespace XCity
                 return;
             }
 
-            if (CitySimulation.IsTransportLot(cell.Model))
+            if (BuildingRules.IsTransportLot(cell.Model))
             {
                 BuildTransportLot(b, cell, x, z, parkedCars, detailed: true);
                 return;
@@ -179,9 +179,9 @@ namespace XCity
             }
         }
 
-        public static void BuildOverview(MeshBuilder builder, CityCell cell, int quarterTurns, Vector3 center, int zonedStyle = -1)
+        public static void BuildOverview(MeshBuilder builder, BuildingVisual cell, int quarterTurns, Vector3 center, int zonedStyle = -1)
         {
-            builder.SetFrame(center + Vector3.up * CityChunkRenderer.BuildingBase, quarterTurns);
+            builder.SetFrame(center + Vector3.up * BuildingVisual.BaseHeight, quarterTurns);
             if (zonedStyle >= 0)
             {
                 BuildingStyleMeshes.Build(builder, cell, BuildingStyleCatalog.DensityFor(cell), zonedStyle, detailed: false);
@@ -206,7 +206,7 @@ namespace XCity
                     new Vector3(0.80f, 0.94f, 0.08f), WindowGlass, WindowGlass);
                 return;
             }
-            if (CitySimulation.IsTransportLot(cell.Model))
+            if (BuildingRules.IsTransportLot(cell.Model))
             {
                 BuildTransportLot(builder, cell, 0, 0, 0, detailed: false);
                 return;
@@ -238,7 +238,7 @@ namespace XCity
                     LotGrass, LotGrass);
                 return;
             }
-            if (UtilityCatalog.Kind(cell) is UtilityKind.Water or UtilityKind.Sewage or UtilityKind.Garbage)
+            if (UtilityCatalog.Kind(new BuildingFacts { Type = cell.Type, Model = cell.Model }) is UtilityKind.Water or UtilityKind.Sewage or UtilityKind.Garbage)
             {
                 var palette = new CellRng(1);
                 var shape = new CellRng(2);
@@ -277,7 +277,7 @@ namespace XCity
 
         public static void BuildGroundwork(MeshBuilder b, int x, int z, CellType type, int quarterTurns, Vector3 cellCenterLocal)
         {
-            b.SetFrame(cellCenterLocal + Vector3.up * CityChunkRenderer.BuildingBase, quarterTurns);
+            b.SetFrame(cellCenterLocal + Vector3.up * BuildingVisual.BaseHeight, quarterTurns);
 
             var rng = new CellRng(Hash(x, z, (int)type + 505));
             Color32 dirt = new Color32(154, 140, 118, 255);
@@ -364,7 +364,7 @@ namespace XCity
         internal static (float X, float Z) DepotParkingPosition(int slot) =>
             (DepotLaneLeft + (slot % DepotParkingLanes + .5f) * DepotLaneWidth, slot < DepotParkingLanes ? -.92f : .70f);
 
-        private static void BuildTransportLot(MeshBuilder b, CityCell cell, int x, int z, int parkedCars, bool detailed)
+        private static void BuildTransportLot(MeshBuilder b, BuildingVisual cell, int x, int z, int parkedCars, bool detailed)
         {
             var asphalt = new Color32(76, 81, 83, 255);
             var lines = new Color32(236, 223, 170, 255);
@@ -428,7 +428,7 @@ namespace XCity
         private static readonly Color32 FireTrimRed = new Color32(120, 35, 40, 255);
 
         // Coordinates use one tile; the chunk renderer scales them to the rotated parcel.
-        private static void BuildCivicFacility(MeshBuilder b, CityCell cell, bool detailed)
+        private static void BuildCivicFacility(MeshBuilder b, BuildingVisual cell, bool detailed)
         {
             ServiceCoverage service = ServiceCatalog.Get(cell.Model).Coverage;
             bool provincial = ServiceCatalog.CivicTier(cell.Model) == 3;
@@ -522,7 +522,7 @@ namespace XCity
         }
 
 
-        private static void BuildCatalogModel(MeshBuilder b, int x, int z, CityCell cell, float height,
+        private static void BuildCatalogModel(MeshBuilder b, int x, int z, BuildingVisual cell, float height,
             ref CellRng palette, ref CellRng shape, ref CellRng detail)
         {
             switch (cell.Model)
@@ -993,7 +993,7 @@ namespace XCity
             }
         }
 
-        private static void BuildHousingOption(MeshBuilder b, CityCell cell, float h, int variant,
+        private static void BuildHousingOption(MeshBuilder b, BuildingVisual cell, float h, int variant,
             ref CellRng palette, ref CellRng shape, ref CellRng detail)
         {
             Color32 wall = WallPalette[palette.Range(0, WallPalette.Length)];

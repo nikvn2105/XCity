@@ -29,7 +29,7 @@ namespace XCity
             BuildingFootprint size = BuildingCatalog.Footprint(model);
             float width = size.Width * cellSize, depth = size.Depth * cellSize;
             float front = depth * 0.5f;
-            mesh.SetFrame(center + Vector3.up * CityChunkRenderer.BuildingBase, turns);
+            mesh.SetFrame(center + Vector3.up * BuildingVisual.BaseHeight, turns);
 
             // Base apron & quay coping lip
             Box(mesh, 0, 0.04f, 0, width - 0.06f, 0.12f, depth - 0.06f, LotAsphalt);
@@ -45,7 +45,7 @@ namespace XCity
             }
             else
             {
-                float water = BridgeProfile.WaterSurface - center.y - CityChunkRenderer.BuildingBase;
+                float water = BridgeProfile.WaterSurface - center.y - BuildingVisual.BaseHeight;
                 if (model == BuildingModel.FerryTerminal) BuildFerryDock(mesh, front, water, detail);
                 else BuildMarina(mesh, front, water, detail);
             }
