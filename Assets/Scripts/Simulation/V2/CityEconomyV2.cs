@@ -69,7 +69,13 @@ namespace XCity.V2
             _funding[(int)service] = Math.Clamp(percent, MinFunding, MaxFunding);
         }
 
-        internal int[] CaptureFunding() => (int[])_funding.Clone();
+        // Default funding is saved as an empty array, so saves that never touched funding stay byte-identical.
+        internal int[] CaptureFunding()
+        {
+            foreach (int percent in _funding)
+                if (percent != DefaultFunding) return (int[])_funding.Clone();
+            return Array.Empty<int>();
+        }
 
         internal void RestoreManagement(int loanBalance, int[] funding)
         {
