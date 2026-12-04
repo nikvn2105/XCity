@@ -15,6 +15,7 @@ namespace XCity
         private readonly List<Vec2> _districtPointsV2 = new List<Vec2>();
         private readonly List<Vec2> _terrainPointsV2 = new List<Vec2>();
         private LineRenderer _guideV2;
+        private Material _reviewGuideMaterialV2;
         private V2.EntityId _inspectBuildingV2, _inspectRoadV2, _inspectZoneV2;
         private Vec3? _startV2, _endV2;
         private RoadSnapResult _startSnapV2;
@@ -696,6 +697,19 @@ namespace XCity
             return _guideV2;
         }
 
+        private LineRenderer ReviewGuideV2(Color color)
+        {
+            if (_reviewGuideMaterialV2 == null)
+            {
+                _reviewGuideMaterialV2 = new Material(Resources.Load<Shader>("XCityOverlay"));
+                _reviewGuideMaterialV2.SetFloat("_UseVertexAlpha", 1);
+            }
+            var line = GuideV2();
+            line.sharedMaterial = _reviewGuideMaterialV2;
+            line.startColor = line.endColor = color;
+            return line;
+        }
+
         private void UpdateDistrictGuideV2()
         {
             var line = GuideV2();
@@ -871,6 +885,7 @@ namespace XCity
             else if (_guideV2 != null)
             {
                 _guideV2.positionCount = 0;
+                _guideV2.sharedMaterial = _roadMat;
                 _guideV2.startColor = _guideV2.endColor = Color.white;
             }
             DrawRoadGhostV2(lift);
@@ -970,6 +985,7 @@ namespace XCity
             if (_guideV2 != null)
             {
                 _guideV2.positionCount = 0;
+                _guideV2.sharedMaterial = _roadMat;
                 _guideV2.startColor = _guideV2.endColor = Color.white;
             }
             _snapV2.Reset();

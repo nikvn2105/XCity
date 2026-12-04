@@ -124,9 +124,8 @@ namespace XCity
                 ShowSiteReviewV2(UiText.InvalidTrafficLightJunction, false, null, UiText.ZoneConfirm);
                 return;
             }
-            var line = GuideV2();
+            var line = ReviewGuideV2(UiTheme.Warning);
             line.loop = true;
-            line.startColor = line.endColor = UiTheme.Warning;
             line.positionCount = 24;
             var center = RoadRibbonRenderer.Vector(node.Position) + Vector3.up * .42f;
             for (int i = 0; i < line.positionCount; i++)

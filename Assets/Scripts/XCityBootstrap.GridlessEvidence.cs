@@ -430,7 +430,14 @@ namespace XCity
             RefreshTopBarV2();
             if (BuildUnlockPopulation != int.MaxValue || _moneyText.text != UiText.SandboxHud)
                 throw new InvalidOperationException("Sandbox did not unlock the build menu and identify the HUD.");
-            OpenBuildPicker(_buildGroups[1].Categories[0]);
+            var sandboxRoadMenu = _buildGroups[0].Categories[0];
+            OpenBuildPicker(sandboxRoadMenu);
+            bool unlockedHighway = false;
+            for (int i = 0; i < sandboxRoadMenu.Options.Length; i++)
+                if (sandboxRoadMenu.Options[i].RoadType == RoadType.Highway &&
+                    sandboxRoadMenu.Options[i].UnlockPopulation > 0 && sandboxRoadMenu.Cards[i].Button.interactable)
+                    unlockedHighway = true;
+            if (!unlockedHighway) throw new InvalidOperationException("The highway card remained locked in Sandbox.");
             yield return CaptureSize(1280, 590, "sandbox-phone");
             yield return CaptureSize(1120, 840, "sandbox-tablet");
             CloseBuildPicker();

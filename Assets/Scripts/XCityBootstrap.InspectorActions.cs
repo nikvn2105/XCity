@@ -20,6 +20,7 @@ namespace XCity
         private Button _showRoutesV2;
         private GameObject _demolitionPickerV2;
         private CityOverlayMode _diagnosisOverlayV2;
+        private static readonly Color32 DemolitionOutlineV2 = new Color32(245, 66, 55, 255);
 
         private void SetupEntityControlsV2(RectTransform content)
         {
@@ -83,7 +84,7 @@ namespace XCity
                 _districtPointsV2.Clear();
                 _districtPointsV2.AddRange(district.Vertices);
                 UpdateDistrictGuideV2();
-                GuideV2().startColor = GuideV2().endColor = UiTheme.Danger;
+                ReviewGuideV2(DemolitionOutlineV2);
                 ReviewDemolitionV2(district.Name, () => _worldV2.RemoveDistrict(district.Id));
             }
             else if (city.Buildings.TryGet(_inspectBuildingV2, out var building)) ReviewBuildingRemovalV2(building);
@@ -149,8 +150,7 @@ namespace XCity
         {
             if (BusStopPositionV2(stop, out var position))
             {
-                var line = GuideV2();
-                line.startColor = line.endColor = UiTheme.Danger;
+                var line = ReviewGuideV2(DemolitionOutlineV2);
                 line.loop = true;
                 line.positionCount = 4;
                 var p = RoadRibbonRenderer.Vector(position);
@@ -216,8 +216,7 @@ namespace XCity
 
         private void ReviewBuildingRemovalV2(in BuildingEntity building)
         {
-            var line = GuideV2();
-            line.startColor = line.endColor = UiTheme.Danger;
+            var line = ReviewGuideV2(DemolitionOutlineV2);
             line.loop = true;
             Span<Vec2> corners = stackalloc Vec2[4];
             building.Footprint.GetCorners(corners);
@@ -247,8 +246,7 @@ namespace XCity
 
         private void ShowRemovalCurveV2(in CubicBezier3D curve)
         {
-            var line = GuideV2();
-            line.startColor = line.endColor = UiTheme.Danger;
+            var line = ReviewGuideV2(DemolitionOutlineV2);
             line.loop = false;
             line.positionCount = 24;
             for (int i = 0; i < line.positionCount; i++)
