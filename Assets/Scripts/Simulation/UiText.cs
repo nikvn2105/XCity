@@ -923,7 +923,8 @@ namespace XCity
         public static string BridgePrice(int water, int bank) => $"Chi phí qua nước: ${water:N0}/{FormatMapDistance(1)}\nĐầu cầu mới: ${bank:N0}/{FormatMapDistance(1)}";
         public static string Upkeep(int amount) => $"Duy trì: ${amount:N0}/lượt";
         public static string ParkHappiness(int points) => $"{Happiness}: +{points}";
-        public static string Radius(int cells) => $"Bán kính: {FormatMapDistance(cells)}";
+        public static string Radius(int cells) => RadiusMeters(cells * CityBuildRules.MetersPerCell);
+        internal static string RadiusMeters(float meters) => $"Bán kính: {FormatDistance(meters)}";
         public static string Seats(int seats) => $"Học sinh: {seats:N0} chỗ";
 
     }

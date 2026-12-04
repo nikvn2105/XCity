@@ -43,7 +43,7 @@ namespace XCity
         internal const int RoadUpkeep = 2;
         internal const int SandboxMoney = 99_999_999;
         internal const int BankruptcyTicks = 40;
-        internal const int StartingMoney = 50000;
+        internal const int StartingMoney = 80_000;
         internal const int TerraformCostPerLevel = 50;
         internal const int TrafficLightCost = 120;
         internal const int ZoneCost = BuildingRules.ZoneCost;
