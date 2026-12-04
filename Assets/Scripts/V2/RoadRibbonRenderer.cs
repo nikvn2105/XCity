@@ -59,6 +59,7 @@ namespace XCity.V2
             // also allow previews of a different map without changing global terrain state.
             _groundMaterial = new Material(surface);
             _seaMaterial = new Material(sea);
+            _seaMaterial.SetFloat("_XCityContourShore", 1);
             if (terrainField != null)
             {
                 _groundMaterial.SetTexture("_XCityTerrainField", terrainField);
