@@ -96,6 +96,40 @@ namespace XCity
                 new Vec2(984, 1298), new Vec2(984, 1370), new Vec2(877, 1350), new Vec2(810, 1360) });
             if (!city.Districts.TryFindDistrictAt(new Vec2(900, 1328), out var selected) || selected != district)
                 throw new InvalidOperationException("V2 polygon selection failed.");
+            Directory.CreateDirectory(SlotDirectory);
+            File.WriteAllText(Path.Combine(SlotDirectory, "slot-1.json"), "{");
+            ShowMainMenu();
+            ShowSlots(false);
+            ChooseSaveSlot(1);
+            if (_menuDialog == null) throw new InvalidOperationException("Missing legacy slot confirmation.");
+            yield return CaptureSize(1120, 840, "legacy-slot");
+            MenuPreviewButton(_menuDialog.transform, UiText.DeleteCity).onClick.Invoke();
+            if (LegacyStore(1).Exists) throw new InvalidOperationException("Legacy deletion failed.");
+
+            var fresh = RestoredCityV2.Create(MapSpec.Classic);
+            TryEnterV2(fresh, 0, "", false);
+            _simSpeed = 0;
+            var origin = fresh.Terrain.StartPosition;
+            bool built = false;
+            for (int step = 0; step < 24 && !built; step++)
+            {
+                float z = origin.Z + (step % 2 == 0 ? step : -step) * 8;
+                Vec3 Ground(float x) => new Vec3(x, fresh.Terrain.SampleHeight(x, z), z);
+                var a = Ground(origin.X - 20);
+                var b = Ground(origin.X + 20);
+                var req = new RoadBuildRequest { Curve = CubicBezier3D.Line(a, b), Kind = RoadKind.Street, Budget = fresh.Economy.Money };
+                if (!RoadBuilderV2.QuoteRoad(fresh.Roads, fresh.Terrain, req, out var plan) || !fresh.Economy.TryBuildRoad(plan)) continue;
+                for (int side = -1; side <= 1 && !built; side += 2)
+                    built = fresh.Buildings.TryPlaceManual(BuildingModel.RowHouse, new Vec2(origin.X, z + side * 10), 0, 1, out _);
+                if (built)
+                {
+                    _camTarget = new Vector3(origin.X, a.Y, z);
+                    _camDistance = 36;
+                    UpdateCameraTransform();
+                }
+            }
+            if (!built) throw new InvalidOperationException("Fresh city road and house fixture failed.");
+            yield return CaptureSize(1120, 840, "new-city-road-house");
             Debug.Log("XCITY_GRIDLESS_SAVE_EVIDENCE pass");
             Application.Quit();
 

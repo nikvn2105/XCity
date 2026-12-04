@@ -1,4 +1,11 @@
 <linker>
+  <assembly fullname="XCity.Simulation">
+    <type fullname="XCity.CitySaveSummary" preserve="all" />
+    <type fullname="XCity.V2.CitySnapshotV2" preserve="all" />
+    <type fullname="XCity.V2.CitySnapshotStoreV2/Document" preserve="all" />
+    <type fullname="XCity.V2.Saved*" preserve="all" />
+    <type fullname="XCity.V2.HeightDeltaRecord" preserve="all" />
+  </assembly>
   <assembly fullname="UnityEngine.CoreModule">
     <type fullname="UnityEngine.MeshFilter" preserve="all" />
     <type fullname="UnityEngine.MeshRenderer" preserve="all" />
