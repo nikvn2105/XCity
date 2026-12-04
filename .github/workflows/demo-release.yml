@@ -236,6 +236,9 @@ jobs:
           # Pasted secrets can carry a trailing newline, which breaks the header and the app id.
           CM_TOKEN=$(printf %s "$CM_TOKEN" | tr -d '[:space:]')
           CM_APP=$(printf %s "$CM_APP" | tr -d '[:space:]')
+          if [[ "$CM_APP" != "6b099d6eb32c0ac39ff368e9" ]]; then
+            echo "::error::CODEMAGIC_APP_ID must match the XCity application ID from its Codemagic /app/ URL"; exit 1
+          fi
           # The Xcode project comes from the artifact, so the ref only picks which codemagic.yaml runs.
           # Codemagic can reject a tag it has not fetched yet (HTTP 400); main has the same workflow.
           start_build() {
