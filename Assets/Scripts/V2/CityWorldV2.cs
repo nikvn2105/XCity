@@ -12,6 +12,8 @@ namespace XCity.V2
         internal CityOverlayMode Overlay { get; set; }
         private readonly CityInfoOverlayV2 _info;
         private readonly ZoneStripOverlayV2 _zones;
+        private readonly IndustrialSmokeSystem _smoke;
+        private float _visualStep;
         private VehicleRendererV2 _vehicles;
         private TrafficLightRendererV2 _lights;
         private CitizenRendererV2 _citizens;
@@ -76,6 +78,7 @@ namespace XCity.V2
             _roads = new RoadRibbonRenderer(_root, city.Roads, city.Terrain, surface, _glow, water, _fresh, buildings: city.Buildings);
             _info = new CityInfoOverlayV2(_root, city);
             _zones = new ZoneStripOverlayV2(city.Zones, _root);
+            _smoke = new IndustrialSmokeSystem(city.Buildings, _root);
             _audio = new AudioSamplerV2(city.Roads, city.Buildings);
             RebuildAgents();
         }
@@ -176,6 +179,7 @@ namespace XCity.V2
 
         internal void Step(float dt)
         {
+            _visualStep = dt;
             if (!_signals.IsCurrent || _transitVersion != City.Transit.Version) RebuildAgents();
             if (dt <= 0) return;
             _signals.Step(dt);
@@ -202,6 +206,8 @@ namespace XCity.V2
         internal void Draw(Camera camera, Vector3 target, bool zoning)
         {
             _info.Draw(Overlay, target);
+            _smoke.Update(_visualStep, target);
+            _visualStep = 0;
             _roads.Refresh(camera, 8);
             _zones.SetVisible(zoning);
             if (zoning) _zones.Update(new Bounds2D(target.x - 240, target.z - 240, target.x + 240, target.z + 240));
@@ -374,7 +380,10 @@ namespace XCity.V2
         {
             _vehicles?.Dispose(); _citizens?.Dispose(); _lights?.Dispose(); _rail?.Dispose();
             _info.Dispose();
-            _zones.Dispose(); _roads.Dispose(); _audio.Dispose();
+            _zones.Dispose();
+            _smoke.Dispose();
+            _roads.Dispose();
+            _audio.Dispose();
             UnityEngine.Object.Destroy(_root.gameObject);
             UnityEngine.Object.Destroy(_glow);
             UnityEngine.Object.Destroy(_fresh);

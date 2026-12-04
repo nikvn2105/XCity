@@ -119,9 +119,8 @@ namespace XCity.V2
             }
         }
 
-        internal static void BuildLocal(MeshBuilder mesh, BuildingEntity b, bool full)
-        {
-            var cell = new BuildingVisual
+        internal static BuildingVisual VisualOf(BuildingEntity b) =>
+            new BuildingVisual
             {
                 Type = b.Type,
                 Model = b.Model,
@@ -133,6 +132,10 @@ namespace XCity.V2
                 LotDepth = (byte)(b.Depth / 4),
                 HasUtilityModule = b.HasUtilityModule
             };
+
+        internal static void BuildLocal(MeshBuilder mesh, BuildingEntity b, bool full)
+        {
+            var cell = VisualOf(b);
             if (b.Model == BuildingModel.RailStation)
             {
                 cell.RailStationLayout = 1;
