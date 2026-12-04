@@ -52,8 +52,8 @@ namespace XCity
 
     public partial class XCityBootstrap : MonoBehaviour
     {
-        private const int GridSize = CitySimulation.GridSize;
-        private const float CellSize = CitySimulation.MetersPerCell;
+        private const int GridSize = CityBuildRules.GridSize;
+        private const float CellSize = CityBuildRules.MetersPerCell;
         private const float TickInterval = GameClock.TickSeconds;
 #if !XCITY_CAPTURE_PREVIEW
         private static string _previewOutput => null;
@@ -270,9 +270,9 @@ namespace XCity
         {
             float maxBound = GridSize * CellSize;
             if (worldX < 0f || worldZ < 0f || worldX >= maxBound || worldZ >= maxBound)
-                return BridgeProfile.WaterSurface;
+                return WaterSurface.SeaLevel;
             if (_worldV2 != null) return Mathf.Max(0, _worldV2.City.Terrain.SampleHeight(worldX, worldZ));
-            return Mathf.Max(BridgeProfile.WaterSurface, WorldTerrain.SurfaceY(worldX, worldZ, CellSize));
+            return Mathf.Max(WaterSurface.SeaLevel, 0f);
         }
 
         private const float HudReferenceWidth = 1280f;
@@ -314,7 +314,7 @@ namespace XCity
             infoRect.anchorMin = infoRect.anchorMax = infoRect.pivot = new Vector2(1f, 0f);
             infoRect.anchoredPosition = new Vector2(-8f, 4f);
             var build = Resources.Load<TextAsset>("XCityBuild");
-            var map = _worldV2?.City.Map ?? WorldTerrain.Current;
+            var map = _worldV2?.City.Map ?? MapSpec.Classic;
             buildInfo.text = $"{(build != null ? build.text.Trim() : "dev")} · " +
                 $"{UiText.MapStyleName((int)map.Style)} #{map.Seed}";
             // A small pill under the top bar. While a fire burns, tapping it flies the camera there.
@@ -643,7 +643,6 @@ namespace XCity
             return true;
         }
 
-        private WorldView LocalView => new WorldView(Mathf.FloorToInt(_camTarget.x / CellSize), Mathf.FloorToInt(_camTarget.z / CellSize));
 
         private void LateUpdate()
         {

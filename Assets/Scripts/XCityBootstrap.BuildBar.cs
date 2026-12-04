@@ -573,41 +573,41 @@ namespace XCity
             }
             if (option.Tool == BuildTool.BusRoute) return UiText.BusRouteHint;
             if (option.Tool == BuildTool.MetroRoute)
-                return UiText.MetroRouteHint + "\n" + UiText.LinearPrice(CitySimulation.MetroTunnelCost);
-            if (option.Tool == BuildTool.Rail) return UiText.LinearPrice(CitySimulation.RailTileCost) + "\n" + UiText.RailTrackHint;
-            if (option.Tool == BuildTool.RailYard) return UiText.Price(CitySimulation.RailYardCost, false) + "\n" + UiText.RailYardHint;
-            if (option.Tool == BuildTool.PortYard) return UiText.Price(CitySimulation.PortYardCost, false) + "\n" + UiText.PortYardHint;
-            if (option.Tool == BuildTool.DoubleRail) return UiText.LinearPrice(CitySimulation.RailTileCost) + "\n" + UiText.DoubleRailHint;
+                return UiText.MetroRouteHint + "\n" + UiText.LinearPrice(CityBuildRules.MetroTunnelCost);
+            if (option.Tool == BuildTool.Rail) return UiText.LinearPrice(CityBuildRules.RailTileCost) + "\n" + UiText.RailTrackHint;
+            if (option.Tool == BuildTool.RailYard) return UiText.Price(CityBuildRules.RailYardCost, false) + "\n" + UiText.RailYardHint;
+            if (option.Tool == BuildTool.PortYard) return UiText.Price(V2.TransitSystemV2.PortYardCost, false) + "\n" + UiText.PortYardHint;
+            if (option.Tool == BuildTool.DoubleRail) return UiText.LinearPrice(CityBuildRules.RailTileCost) + "\n" + UiText.DoubleRailHint;
             if (option.Tool is BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute) return UiText.RailRouteHint;
-            if (option.Tool == BuildTool.TrafficLight) return UiText.Price(CitySimulation.TrafficLightCost, false);
+            if (option.Tool == BuildTool.TrafficLight) return UiText.Price(CityBuildRules.TrafficLightCost, false);
             if (option.Model == BuildingModel.BusDepot)
-                return UiText.Price(CitySimulation.BusDepotCost, false) + "\n" +
-                    UiText.Upkeep(CitySimulation.BusDepotUpkeep) + " · " + UiText.DepotCapacity(CitySimulation.BusDepotRouteCapacity);
+                return UiText.Price(CityBuildRules.BusDepotCost, false) + "\n" +
+                    UiText.Upkeep(CityBuildRules.BusDepotUpkeep) + " · " + UiText.DepotCapacity(CityBuildRules.BusDepotRouteCapacity);
             if (option.Model == BuildingModel.ParkingLot)
-                return UiText.Price(CitySimulation.ParkingLotCost, false) + "\n" +
-                    UiText.Upkeep(CitySimulation.ParkingLotUpkeep) + " · " + UiText.Radius(CitySimulation.ParkingRadius);
+                return UiText.Price(CityBuildRules.ParkingLotCost, false) + "\n" +
+                    UiText.Upkeep(CityBuildRules.ParkingLotUpkeep) + " · " + UiText.Radius(CityBuildRules.ParkingRadius);
             if (option.Model == BuildingModel.BusStop)
-                return UiText.Price(CitySimulation.BusStopCost, false) + "\n" + UiText.Radius(CitySimulation.BusCatchment);
+                return UiText.Price(CityBuildRules.BusStopCost, false) + "\n" + UiText.Radius(CityBuildRules.BusCatchment);
             if (option.Model == BuildingModel.MetroStation)
-                return UiText.Price(CitySimulation.MetroStationCost, false) + "\n" + UiText.Radius(CitySimulation.MetroCatchment);
+                return UiText.Price(CityBuildRules.MetroStationCost, false) + "\n" + UiText.Radius(CityBuildRules.MetroCatchment);
             if (option.Model == BuildingModel.RailStation)
-                return UiText.Price(CitySimulation.RailStationCost, false) + "\n" + UiText.RailStationHint;
-            if (IsTerraformAction(option.Tool)) return UiText.TerraformPrice(CitySimulation.TerraformCostPerLevel);
+                return UiText.Price(CityBuildRules.RailStationCost, false) + "\n" + UiText.RailStationHint;
+            if (IsTerraformAction(option.Tool)) return UiText.TerraformPrice(CityBuildRules.TerraformCostPerLevel);
             if (option.Tool == BuildTool.Bridge)
-                return UiText.BridgePrice(CitySimulation.BridgeTileCost + RoadCatalog.UpgradeCost(RoadType.Street, _activeRoadType),
+                return UiText.BridgePrice(CityBuildRules.BridgeTileCost + RoadCatalog.UpgradeCost(RoadType.Street, _activeRoadType),
                     RoadCatalog.Cost(_activeRoadType)) + "\n" + UiText.Upkeep(RoadCatalog.Upkeep(_activeRoadType));
             if (option.Tool == BuildTool.Road)
-                return UiText.LinearPrice(option.HighwayLevel == 0 ? RoadCatalog.Cost(option.RoadType) : CitySimulation.ElevatedTileCost) + "\n" +
-                    UiText.Upkeep(option.HighwayLevel == 0 ? RoadCatalog.Upkeep(option.RoadType) : CitySimulation.ElevatedUpkeep) + "\n" + UiText.RoadCapacity(RoadCatalog.Capacity(option.RoadType));
+                return UiText.LinearPrice(option.HighwayLevel == 0 ? RoadCatalog.Cost(option.RoadType) : CityBuildRules.ElevatedTileCost) + "\n" +
+                    UiText.Upkeep(option.HighwayLevel == 0 ? RoadCatalog.Upkeep(option.RoadType) : CityBuildRules.ElevatedUpkeep) + "\n" + UiText.RoadCapacity(RoadCatalog.Capacity(option.RoadType));
             if (option.Tool == BuildTool.PowerPlant)
-                return UiText.Price(option.Model == BuildingModel.Default ? CitySimulation.PowerPlantCost : BuildingCatalog.Get(option.Model).Cost, false) +
-                    "\n" + UiText.Upkeep(CitySimulation.PowerUpkeep(option.Model)) + "\n" + UiText.PowerSupply(CitySimulation.PowerCapacity(option.Model)) +
+                return UiText.Price(option.Model == BuildingModel.Default ? CityBuildRules.PowerPlantCost : BuildingCatalog.Get(option.Model).Cost, false) +
+                    "\n" + UiText.Upkeep(BuildingRules.PowerUpkeep(option.Model)) + "\n" + UiText.PowerSupply(BuildingRules.PowerCapacity(option.Model)) +
                     " · " + UiText.SchoolDimensions(BuildingCatalog.Footprint(option.Model)) +
                     (option.Model == BuildingModel.WindPlant ? "\n" + UiText.CleanPower + "\n" + UiText.WindCapacityNote : "");
 
             if (option.Model is BuildingModel.WaterPump or BuildingModel.LargeWaterPump or BuildingModel.SewagePlant or BuildingModel.WastewaterWorks)
             {
-                var source = new CityCell { Type = CellType.CivicService, Model = option.Model };
+                var source = new BuildingFacts { Type = CellType.CivicService, Model = option.Model };
                 return UiText.Price(BuildingCatalog.Get(option.Model).Cost, false) + "\n" +
                     UiText.Upkeep(BuildingCatalog.ServiceUpkeep(option.Model)) + "\n" +
                     UiText.UtilityUsage(UtilityCatalog.Kind(source), UtilityCatalog.Capacity(source)) + " · " +
@@ -623,7 +623,7 @@ namespace XCity
             }
 
             if (option.Model == BuildingModel.Default && IsZoneBuildTool(option.Tool))
-                return UiText.Price(CitySimulation.ZoneCost, true) + (option.DeepZoning ? "\n" + UiText.DeepZoneHint : "");
+                return UiText.Price(CityBuildRules.ZoneCost, true) + (option.DeepZoning ? "\n" + UiText.DeepZoneHint : "");
 
             var item = BuildingCatalog.Get(option.Model);
             var park = ParkCatalog.Get(option.Model);

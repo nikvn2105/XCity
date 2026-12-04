@@ -59,7 +59,7 @@ namespace XCity
                     var info = BuildingCatalog.Get(model);
                     if (string.IsNullOrEmpty(info.Name))
                         throw new InvalidOperationException($"No building catalog data for {model}.");
-                    var cell = new CityCell { Type = info.Type, Model = model, Level = 1, Height = info.Height };
+                    var cell = new BuildingVisual { Type = info.Type, Model = model, Level = 1, Height = info.Height };
                     if (model == BuildingModel.RailStation)
                     {
                         cell.RailStationFacing = RoadConnections.North;
@@ -88,9 +88,9 @@ namespace XCity
                     int variants = BuildingStyleCatalog.Count(type, BuildingModel.Default, density);
                     for (int size = 1; size <= 4; size++)
                     {
-                        if (size > 1 && !CitySimulation.IsZoneLotSize(type, density, size)) continue;
+                        if (size > 1 && !CityBuildRules.IsZoneLotSize(type, density, size)) continue;
                         int count = size == 1 ? variants : BuildingStyleCatalog.ZoneLotStyleCount(type, size);
-                        var cell = CitySimulation.ZoneLotModel(type, density);
+                        var cell = new BuildingVisual { Type = type, Level = type == CellType.Residential ? (int)density + 1 : 1, Height = BuildingRules.ZoneLotHeight(type, density) };
                         for (int style = 0; style < count; style++)
                         {
                             if (size == 1)
@@ -127,21 +127,21 @@ namespace XCity
                 Destroy(mesh);
             }
 
-            void BuildNamed(CityCell cell)
+            void BuildNamed(BuildingVisual cell)
             {
                 BuildingFootprint footprint = BuildingCatalog.Footprint(cell.Model);
                 if (cell.Type == CellType.School)
                     BuildingMeshFactory.BuildSchoolCampus(builder, cell, Vector3.zero, 0,
                         footprint.Width * CellSize, footprint.Depth * CellSize, detailed: true);
-                else if (CitySimulation.IsMarinePort(cell.Model))
+                else if (BuildingRules.IsMarinePort(cell.Model))
                 {
                     BuildingMeshFactory.BuildMarinePort(builder, cell.Model, Vector3.zero, 0, CellSize, detail: true);
                     float halfWidth = footprint.Width * CellSize * .5f;
                     float quay = footprint.Depth * CellSize * .5f;
                     builder.AddFlatQuad(-halfWidth, quay, halfWidth, quay + 4f,
-                        BridgeProfile.WaterSurface - .05f, new Color32(55, 120, 143, 255));
+                        WaterSurface.SeaLevel - .05f, new Color32(55, 120, 143, 255));
                 }
-                else if (CitySimulation.IsFarm(cell.Model) || CitySimulation.IsFarmFreightBuilding(cell.Model))
+                else if (BuildingRules.IsFarm(cell.Model) || BuildingRules.IsFarmFreightBuilding(cell.Model))
                     BuildingMeshFactory.BuildFarmBuilding(builder, cell.Model, Vector3.zero, 0, detail: true);
                 else
                 {

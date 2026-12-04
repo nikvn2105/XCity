@@ -52,8 +52,12 @@ namespace XCity.V2
             VehicleRole.Bus => VehicleMeshFactory.RouteBus,
             VehicleRole.Garbage => VehicleMeshFactory.GarbageTruck,
             VehicleRole.Freight => VehicleMeshFactory.FreightTruck((vehicle.VisualVariant & 1) != 0),
-            VehicleRole.Emergency => VehicleMeshFactory.PreviewDriverCabinTemplate((vehicle.VisualVariant & 1) == 0 ?
-                DriverCabinKind.Ambulance : DriverCabinKind.FireEngine),
+            VehicleRole.Emergency => VehicleMeshFactory.PreviewDriverCabinTemplate((EmergencyServiceV2)vehicle.VisualVariant switch
+            {
+                EmergencyServiceV2.Fire => DriverCabinKind.FireEngine,
+                EmergencyServiceV2.Medical => DriverCabinKind.Ambulance,
+                _ => DriverCabinKind.Police
+            }),
             _ => VehicleMeshFactory.ParkedCar(vehicle.VisualVariant)
         };
         internal void Update()

@@ -197,6 +197,7 @@ namespace XCity
             new Dictionary<V2.EntityId, (int, long, int, int)>();
         private readonly V2.EntityId[] _districtRowsV2 = new V2.EntityId[VisibleDistrictRows];
         private long _lastStatisticsDayV2, _lastChartDayV2 = -1;
+        private int _lastBusPassengers, _lastMetroPassengers, _lastRailPassengers, _lastFerryPassengers;
         private readonly List<V2.EntityId> _statRoadsV2 = new List<V2.EntityId>();
 
         private void RecordStatisticsV2()
@@ -208,6 +209,7 @@ namespace XCity
                 _statisticsWorldV2 = _worldV2;
                 _historyV2 = new DayHistory<CityDaySample>();
                 _lastStatisticsDayV2 = day;
+                _lastBusPassengers = _lastMetroPassengers = _lastRailPassengers = _lastFerryPassengers = 0;
             }
             if (day == _lastStatisticsDayV2) return;
             int divisor = Math.Max(1, economy.Population), jammed = 0;
@@ -215,11 +217,16 @@ namespace XCity
             roads.CopyEdgeIds(_statRoadsV2);
             foreach (var id in _statRoadsV2)
                 if (roads.TryGetEdge(id, out var edge) && edge.TrafficLoad >= 1) jammed++;
+            var transport = _worldV2.TransitOperations;
+            int bus = transport.Delivered(V2.TransitModeV2.Bus), metro = transport.Delivered(V2.TransitModeV2.Metro);
+            int rail = transport.Delivered(V2.TransitModeV2.RailPassenger), ferry = transport.Delivered(V2.TransitModeV2.Ferry);
             _historyV2.Add(new CityDaySample
             {
                 day = _lastStatisticsDayV2,
                 population = economy.Population, money = economy.Money,
                 netPerTick = economy.Budget.Net, happiness = economy.Happiness,
+                busRiders = bus - _lastBusPassengers, metroRiders = metro - _lastMetroPassengers,
+                railRiders = rail - _lastRailPassengers, ferryRiders = ferry - _lastFerryPassengers,
                 roads = _statRoadsV2.Count, jammed = jammed, demographicsRecorded = true,
                 childrenPercent = economy.Children * 100 / divisor,
                 garbageProduced = economy.Services.GarbageProduced, garbageCollected = economy.Services.GarbageCollected,
@@ -227,6 +234,7 @@ namespace XCity
                 seniorsPercent = economy.Seniors * 100 / divisor
             });
             _lastStatisticsDayV2 = day;
+            (_lastBusPassengers, _lastMetroPassengers, _lastRailPassengers, _lastFerryPassengers) = (bus, metro, rail, ferry);
         }
 
         private void RefreshDistrictStatisticsV2()

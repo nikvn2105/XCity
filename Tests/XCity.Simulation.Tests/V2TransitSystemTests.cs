@@ -9,6 +9,83 @@ namespace XCity.Tests
         private static SavedId Id(int index) => new SavedId(new EntityId(index, 1));
 
         [Fact]
+        public void FiveServicesDeliverPassengersAndCargoAtTheSameTime()
+        {
+            var terrain = new ContinuousHeightmap(129, 4);
+            for (int x = 0; x < terrain.VertexResolution; x++)
+            for (int z = 33; z < terrain.VertexResolution; z++)
+                terrain.SetHeight(x * terrain.VertexResolution + z, -4);
+
+            var roads = new RoadNetworkV2(512);
+            var rail = new RailNetworkV2(512);
+            var buildings = new BuildingManagerV2(roads, terrain, 2000000);
+            var a = new Vec3(20, 0, 90);
+            var b = new Vec3(420, 0, 90);
+            var edge = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            RoadAccessPoint Access(float x, float direction = 1) => new RoadAccessPoint
+            {
+                EdgeId = edge, Distance = x - 20, Side = (sbyte)direction,
+                RoadPoint = new Vec3(x, 0, 90), OutwardNormal = new Vec3(0, 0, direction)
+            };
+            int nextId = 1;
+            SavedId Building(CellType type, BuildingModel model, float x, float z, int residents = 0)
+            {
+                var id = new EntityId(nextId++, 1);
+                buildings.RestoreBuilding(new BuildingEntity
+                {
+                    Id = id, Type = type, Model = model, Level = 1, Height = 4, Width = 10, Depth = 10,
+                    Position = new Vec3(x, 0, z), Access = Access(x), ResidentCount = (ushort)residents,
+                    Footprint = Obb2D.FromAngle(new Vec2(x, z), 5, 5, 0)
+                });
+                return new SavedId(id);
+            }
+            void Track(float z)
+            {
+                var from = new Vec3(105, 0, z);
+                var to = new Vec3(305, 0, z);
+                Assert.True(rail.AddEdge(rail.AddNode(from), rail.AddNode(to), CubicBezier3D.Line(from, to)).IsValid);
+            }
+
+            Track(61);
+            Track(32);
+            var metro = new[] { Building(CellType.CivicService, BuildingModel.MetroStation, 105, 61),
+                Building(CellType.CivicService, BuildingModel.MetroStation, 305, 61) };
+            var trains = new[] { Building(CellType.CivicService, BuildingModel.RailStation, 105, 32),
+                Building(CellType.CivicService, BuildingModel.RailStation, 305, 32) };
+            var ferry = new[] { Building(CellType.CivicService, BuildingModel.FerryTerminal, 105, 115),
+                Building(CellType.CivicService, BuildingModel.FerryTerminal, 305, 115) };
+            foreach (float x in new[] { 105, 305 })
+            {
+                Building(CellType.Residential, BuildingModel.Default, x, 79, 32);
+                Building(CellType.Industrial, BuildingModel.Factory, x + 18, 68);
+            }
+            var economy = new CityEconomyV2(buildings);
+            var city = new RestoredCityV2(economy, MapSpec.Classic, rail, null, null, default);
+            var bus = new[] { city.Transit.FindOrAddStop(edge, 85, 1, out _),
+                city.Transit.FindOrAddStop(edge, 285, 1, out _) };
+            var stops = new[] { bus, metro, ferry, trains, trains };
+            for (int i = 0; i < stops.Length; i++)
+                Assert.True(city.Transit.TryCreateRoute((TransitModeV2)i, stops[i], "", out _));
+            Assert.Equal(5, city.Transit.Routes.Count);
+
+            var signals = new TrafficSignalSystemV2(roads, city.Lanes);
+            var fleet = new VehicleSimulationV2(roads, city.Lanes, signals);
+            var freight = new FreightLogisticsV2(buildings, city.Lanes, fleet, rail);
+            var service = new TransitOperationsV2(city);
+            service.BindFleet(fleet, freight);
+            for (int i = 0; i < 700; i++)
+            {
+                signals.Step(.1f);
+                fleet.Step(.1f);
+                rail.StepTrains(.1f);
+                freight.Step(.1f);
+                service.Step(.1f);
+            }
+            for (int i = 0; i < stops.Length; i++)
+                Assert.True(service.Delivered((TransitModeV2)i) > 0, ((TransitModeV2)i).ToString());
+        }
+
+        [Fact]
         public void StopsAreReusedAndRoutesValidated()
         {
             var transit = new TransitSystemV2(null, null);

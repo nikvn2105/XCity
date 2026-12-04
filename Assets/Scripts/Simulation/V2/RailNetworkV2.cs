@@ -442,6 +442,8 @@ namespace XCity.V2
             return id;
         }
 
+        internal bool HasTrain(EntityId id) => _trains.IsAlive(id);
+
         public bool HasArrived(EntityId id) => _trains.TryGet(id, out var train) &&
             train.Distance >= train.Stations[train.Route.Length] - CarSpacing * .5f;
 

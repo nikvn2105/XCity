@@ -390,7 +390,7 @@ namespace XCity
         private float FocusSurfaceY(float worldX, float worldZ)
         {
             if (_worldV2 != null) return _worldV2.City.Terrain.SampleHeight(worldX, worldZ);
-            return WorldTerrain.SurfaceY(worldX, worldZ, CellSize);
+            return 0f;
         }
 
         private void DismissToast(Toast toast)

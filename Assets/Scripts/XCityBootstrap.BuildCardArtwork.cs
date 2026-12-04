@@ -175,7 +175,7 @@ namespace XCity
                 if (open)
                 {
                     bool dynamicStats = option.Tool == BuildTool.Bridge ||
-                        CitySimulation.ServiceOf(option.Model) is BudgetService.Education or BudgetService.Health or BudgetService.Police or BudgetService.Fire;
+                        CityBuildRules.ServiceOf(option.Model) is BudgetService.Education or BudgetService.Health or BudgetService.Police or BudgetService.Fire;
                     string current = dynamicStats ? BuildOptionStats(option, false) : stats;
                     body.text = connection.Length == 0 ? current : current + "\n" + connection;
                 }
@@ -226,7 +226,7 @@ namespace XCity
                 var candidate = (Density)i;
                 if (density.HasValue && density.Value != candidate) continue;
                 if (card.Zone == CellType.Residential && BuildUnlockPopulation <
-                    BuildingCatalog.UnlockPopulation(CitySimulation.ResidentialDensityModel(candidate))) continue;
+                    BuildingCatalog.UnlockPopulation(CityBuildRules.ResidentialDensityModel(candidate))) continue;
                 mask |= 1 << i;
             }
             if (mask == card.GalleryMask && size == card.GallerySize) return;

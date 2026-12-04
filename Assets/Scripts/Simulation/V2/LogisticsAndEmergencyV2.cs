@@ -264,6 +264,8 @@ namespace XCity.V2
         private readonly List<HarborDockV2> _candidateBerths = new List<HarborDockV2>();
         private readonly List<EntityId> _staleFerries = new List<EntityId>();
         private TransitSystemV2 _transit;
+        internal Func<HarborDockV2, HarborDockV2, int> LoadFerry;
+        internal Action<int> DeliverFerry;
         private (int Routes, int Buildings, int Terrain, int Roads) _ferryVersion = (-1, -1, -1, -1);
 
         internal void ServeFerryRoutes(TransitSystemV2 transit) => _transit = transit;
@@ -317,7 +319,10 @@ namespace XCity.V2
                     next = service.Stop + service.Direction;
                 }
                 service.Voyage ??= new Export { IsFerry = true, Loaded = true };
-                LaunchFerry(service.Voyage, service.Berths[service.Stop], service.Berths[next]);
+                var from = service.Berths[service.Stop];
+                var to = service.Berths[next];
+                service.Voyage.Units = LoadFerry?.Invoke(from, to) ?? 0;
+                LaunchFerry(service.Voyage, from, to);
                 service.Stop = next;
             }
         }
@@ -397,7 +402,8 @@ namespace XCity.V2
                 }
                 if (job.Exported)
                 {
-                    if (!job.IsFerry) ExportedUnits += job.Units;
+                    if (job.IsFerry) DeliverFerry?.Invoke(job.Units);
+                    else ExportedUnits += job.Units;
                     _active.RemoveAt(i);
                 }
             }
@@ -423,6 +429,7 @@ namespace XCity.V2
             public EntityId Station { get; internal set; }
             public EntityId Incident { get; internal set; }
             public EntityId Vehicle { get; internal set; }
+            public bool OnScene => !Vehicle.IsValid && !Resolved;
             public bool Resolved { get; internal set; }
             public bool Returned { get; internal set; }
             internal float ServiceTime;
@@ -501,8 +508,8 @@ namespace XCity.V2
         private static bool Serves(BuildingModel model, EmergencyServiceV2 service) => service switch
         {
             EmergencyServiceV2.Fire => model is BuildingModel.FireStation or BuildingModel.FireStationSmall or BuildingModel.ProvincialFireStation,
-            EmergencyServiceV2.Medical => model is BuildingModel.Hospital or BuildingModel.ProvincialHospital,
-            EmergencyServiceV2.Police => model == BuildingModel.PoliceStation,
+            EmergencyServiceV2.Medical => model is BuildingModel.Clinic or BuildingModel.Hospital or BuildingModel.ProvincialHospital,
+            EmergencyServiceV2.Police => model is BuildingModel.PolicePost or BuildingModel.PoliceStation or BuildingModel.ProvincialPolice,
             _ => false
         };
     }

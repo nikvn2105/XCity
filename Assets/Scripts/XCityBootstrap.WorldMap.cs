@@ -70,7 +70,7 @@ namespace XCity
                 float v = Mathf.InverseLerp(rect.rect.yMin, rect.rect.yMax, position.y);
                 float span = WorldMapSpan;
                 float y = _worldV2 != null ? _worldV2.City.Buildings.Terrain.SampleHeight(u * span, v * span) :
-                    WorldTerrain.SurfaceY(u * span, v * span, CellSize);
+                    0f;
                 _camTarget = new Vector3(u * span, y, v * span);
                 UpdateCameraTransform();
                 frame.SetActive(false);

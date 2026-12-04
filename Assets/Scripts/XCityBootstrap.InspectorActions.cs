@@ -144,31 +144,5 @@ namespace XCity
             _diagnosisControlV2.gameObject.SetActive(diagnosis.Length != 0);
             if (diagnosis.Length != 0) UiButtonCaption(_diagnosisControlV2).text = diagnosis;
         }
-
-        private readonly struct InspectorTarget
-        {
-            internal readonly Vector2Int Point;
-            internal readonly CellType Type;
-            internal readonly BuildingModel Model;
-            internal readonly bool Upper, Traffic;
-
-            internal InspectorTarget(Vector2Int point, CityCell cell, bool upper, bool traffic)
-            {
-                Point = point;
-                Type = cell.Type;
-                Model = cell.Model;
-                Upper = upper;
-                Traffic = traffic;
-            }
-        }
-
-        private RectTransform _infoMoreActions;
-
-        private void CloseInspectorMore()
-        {
-            _infoMoreActions.gameObject.SetActive(false);
-            ResetInfoDemolition();
-        }
-
     }
 }

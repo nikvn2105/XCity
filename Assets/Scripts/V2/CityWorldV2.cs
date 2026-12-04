@@ -27,6 +27,8 @@ namespace XCity.V2
         internal LogisticsReportV2 Logistics => LogisticsReportV2.Capture(_farm, _freight, _emergency);
         private FreightLogisticsV2 _freight;
         private EmergencyDispatchV2 _emergency;
+        private readonly CityEmergencySystem _emergencyEffects;
+        private readonly HelicopterSystem _helicopters;
         private readonly AudioSamplerV2 _audio;
         private readonly List<EntityId> _hits = new List<EntityId>();
         private readonly Stack<System.Func<bool>> _terrainUndo = new Stack<System.Func<bool>>();
@@ -79,7 +81,10 @@ namespace XCity.V2
             _info = new CityInfoOverlayV2(_root, city);
             _zones = new ZoneStripOverlayV2(city.Zones, _root);
             _smoke = new IndustrialSmokeSystem(city.Buildings, _root);
+            _emergencyEffects = new CityEmergencySystem(city.Buildings, surface, _root);
+            _helicopters = new HelicopterSystem(city.Buildings, _emergencyEffects, surface, _root);
             _audio = new AudioSamplerV2(city.Roads, city.Buildings);
+            TransitOperations = new TransitOperationsV2(city);
             RebuildAgents();
         }
 
@@ -96,15 +101,13 @@ namespace XCity.V2
             _walkers = new CitizenSimulationV2(City.Lanes, _signals);
             _farm = new FarmLogisticsV2(City.Buildings, City.Lanes, _fleet);
             _freight = new FreightLogisticsV2(City.Buildings, City.Lanes, _fleet, City.Rails);
-            _freight.ServeFerryRoutes(City.Transit);
+            TransitOperations.BindFleet(_fleet, _freight);
             _emergency = new EmergencyDispatchV2(City.Buildings, City.Lanes, _fleet);
             _vehicles = new VehicleRendererV2(_fleet, _root);
             _citizens = new CitizenRendererV2(_root, _walkers, _surface);
             _lights = new TrafficLightRendererV2(City.Roads, City.Lanes, _signals, _root);
             _rail = new RailAndLogisticsRendererV2(_root, City.Rails, _surface, _freight);
             int cursor = 0;
-            _transitVersion = City.Transit.Version;
-            SpawnTransitV2();
             foreach (var edge in City.Lanes.Sidewalks.Edges)
             {
                 if (edge.IsCrosswalk || edge.IsFillet || edge.Length < 8 || cursor >= 48) continue;
@@ -116,71 +119,12 @@ namespace XCity.V2
                     City.Rails.DispatchTrain(rail.Start, rail.End, 4, 12, true);
         }
 
-        private const int BusesPerRoute = 2, MaxTransitTrains = 16;
-        private int _transitVersion = -1;
-        private readonly List<LaneId> _transitPath = new List<LaneId>();
-        private readonly Dictionary<int, EntityId> _routeTrains = new Dictionary<int, EntityId>();
-        private readonly List<int> _staleRouteTrains = new List<int>();
-
-        // Buses follow road lanes between consecutive stops; rail modes dispatch one train between the end stations.
-        private void SpawnTransitV2()
-        {
-            var transit = City.Transit;
-            _staleRouteTrains.Clear();
-            foreach (var pair in _routeTrains)
-            {
-                bool live = false;
-                foreach (var route in transit.Routes) live |= route.Id.Index == pair.Key;
-                if (!live) { City.Rails.RemoveTrain(pair.Value); _staleRouteTrains.Add(pair.Key); }
-            }
-            foreach (int key in _staleRouteTrains) _routeTrains.Remove(key);
-            int trains = _routeTrains.Count;
-            foreach (var route in transit.Routes)
-            {
-                if (route.Stops == null || route.Stops.Length < 2) continue;
-                var mode = (TransitModeV2)route.Mode;
-                if (mode == TransitModeV2.Bus)
-                {
-                    for (int i = 0; i < BusesPerRoute && i < route.Stops.Length - 1; i++)
-                    {
-                        if (!transit.TryGetStop(route.Stops[i], out var from) ||
-                            !transit.TryGetStop(route.Stops[i + 1], out var stop) ||
-                            !City.Lanes.TryFindBusStopLane(from, out var start, out float startDistance) ||
-                            !City.Lanes.TryFindBusStopLane(stop, out var end, out float endDistance) ||
-                            !City.Lanes.FindPath(start, end, RoadLaneAgents.Bus, _transitPath,
-                                start == end && endDistance < startDistance)) continue;
-                        var bus = _fleet.Spawn(VehicleRole.Bus, _transitPath, startDistance);
-                        if (bus.IsValid) _fleet.SetBusStop(bus, new BusStopV2(stop.EdgeId.Value, stop.Distance, stop.Side), 4);
-                    }
-                }
-                else if (mode != TransitModeV2.Ferry && trains < MaxTransitTrains)
-                {
-                    var first = route.Stops[0].Value;
-                    var last = route.Stops[route.Stops.Length - 1].Value;
-                    var a = City.StationNode(first);
-                    var b = City.StationNode(last);
-                    if (!a.IsValid || !b.IsValid) continue;
-                    bool freight = mode == TransitModeV2.RailFreight;
-                    int cars = freight ? transit.FreightCars(first, last) : mode == TransitModeV2.Metro ? 3 : 4;
-                    if (_routeTrains.TryGetValue(route.Id.Index, out var running) && Contains(City.Rails.Trains, running)) continue;
-                    var train = City.Rails.DispatchTrain(a, b, cars, freight ? 10 : 14, freight);
-                    if (!train.IsValid) continue;
-                    _routeTrains[route.Id.Index] = train;
-                    trains++;
-                }
-            }
-        }
-
-        private static bool Contains(IReadOnlyList<EntityId> ids, EntityId id)
-        {
-            for (int i = 0; i < ids.Count; i++) if (ids[i] == id) return true;
-            return false;
-        }
+        internal TransitOperationsV2 TransitOperations { get; }
 
         internal void Step(float dt)
         {
             _visualStep = dt;
-            if (!_signals.IsCurrent || _transitVersion != City.Transit.Version) RebuildAgents();
+            if (!_signals.IsCurrent) RebuildAgents();
             if (dt <= 0) return;
             _signals.Step(dt);
             _walkers.Step(dt);
@@ -194,7 +138,9 @@ namespace XCity.V2
                 _farm.DispatchHarvest();
             }
             _freight.Step(dt);
+            TransitOperations.Step(dt);
             _emergency.Step(dt);
+            _emergencyEffects.Update(dt, _emergency);
             _remainder += dt;
             while (_remainder >= GameClock.TickSeconds)
             {
@@ -207,6 +153,7 @@ namespace XCity.V2
         {
             _info.Draw(Overlay, target);
             _smoke.Update(_visualStep, target);
+            _helicopters.Update(_visualStep, target);
             _visualStep = 0;
             _roads.Refresh(camera, 8);
             _zones.SetVisible(zoning);
@@ -382,6 +329,8 @@ namespace XCity.V2
             _info.Dispose();
             _zones.Dispose();
             _smoke.Dispose();
+            _helicopters.Dispose();
+            _emergencyEffects.Dispose();
             _roads.Dispose();
             _audio.Dispose();
             UnityEngine.Object.Destroy(_root.gameObject);

@@ -69,7 +69,7 @@ namespace XCity
                 for (int dx = -extent; dx <= extent; dx++)
                 for (int dz = -extent; dz <= extent; dz++)
                 {
-                    float outline = WorldTerrain.Noise(cx + dx + salt, cz + dz + salt, 7);
+                    float outline = Noise(cx + dx + salt, cz + dz + salt, 7);
                     float edge = Math.Max(5f, Math.Min(14f, radius + 4f * (outline - 0.5f)));
                     if (dx * dx + dz * dz > edge * edge) continue;
                     int index = (cx + dx) * Size + cz + dz;
@@ -253,9 +253,9 @@ namespace XCity
             void Enqueue(int cell, int parent, int distance)
             {
                 int x = cell / Size + salt, z = cell % Size + salt;
-                float broad = WorldTerrain.Noise(x, z, span);
+                float broad = Noise(x, z, span);
                 int step = 2 + (int)(96f * broad * broad * broad) +
-                    (int)(6f * WorldTerrain.Noise(x + 263, z + 157, 9));
+                    (int)(6f * Noise(x + 263, z + 157, 9));
                 int bucket = (distance + step) % bucketCount;
                 route[cell] = parent;
                 links[cell] = buckets[bucket];

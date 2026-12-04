@@ -311,7 +311,7 @@ namespace XCity
             float maxBound = GridSize * CellSize;
             target.x = Mathf.Clamp(target.x, 0f, maxBound);
             target.z = Mathf.Clamp(target.z, 0f, maxBound);
-            target.y = WorldTerrain.SurfaceY(target.x, target.z, CellSize);
+            target.y = FocusSurfaceY(target.x, target.z);
             _camTarget = target;
             _camDistance = distance;
             UpdateCameraTransform();
@@ -351,7 +351,7 @@ namespace XCity
             {
                 Vector3 hit = ray.GetPoint(dist);
                 float maxBound = GridSize * CellSize;
-                return WorldTerrain.SurfaceY(Mathf.Clamp(hit.x, 0f, maxBound), Mathf.Clamp(hit.z, 0f, maxBound), CellSize);
+                return FocusSurfaceY(Mathf.Clamp(hit.x, 0f, maxBound), Mathf.Clamp(hit.z, 0f, maxBound));
             }
             return _camTarget.y;
         }
@@ -394,7 +394,7 @@ namespace XCity
                     float maxBound = GridSize * CellSize;
                     _camTarget.x = Mathf.Clamp(_camTarget.x + deltaWorld.x, 0f, maxBound);
                     _camTarget.z = Mathf.Clamp(_camTarget.z + deltaWorld.z, 0f, maxBound);
-                    _camTarget.y = WorldTerrain.SurfaceY(_camTarget.x, _camTarget.z, CellSize);
+                    _camTarget.y = FocusSurfaceY(_camTarget.x, _camTarget.z);
                     UpdateCameraTransform();
                 }
             }
@@ -421,7 +421,7 @@ namespace XCity
             float maxBound = GridSize * CellSize;
             _camTarget.x = Mathf.Clamp(_camTarget.x, 0f, maxBound);
             _camTarget.z = Mathf.Clamp(_camTarget.z, 0f, maxBound);
-            _camTarget.y = WorldTerrain.SurfaceY(_camTarget.x, _camTarget.z, CellSize);
+            _camTarget.y = FocusSurfaceY(_camTarget.x, _camTarget.z);
         }
 
         private void TrackPanVelocity(Vector2 screenDelta)

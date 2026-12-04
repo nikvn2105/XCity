@@ -41,7 +41,7 @@ namespace XCity.Tests
             if (style == MapStyle.HighlandValley && downstream.Length == 0)
             {
                 // The legacy generator can exhaust its seed retries and return Classic.
-                Assert.Equal(WorldTerrain.ClassicHeight(132, 274), cells[132 * 512 + 274]);
+                Assert.Equal(MapGenerator.ClassicHeight(132, 274), cells[132 * 512 + 274]);
             }
             else if (style != MapStyle.Classic) Assert.NotEmpty(downstream);
             Assert.Equal(513, map.VertexResolution);

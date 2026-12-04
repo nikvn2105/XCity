@@ -7,6 +7,7 @@ namespace XCity.V2
     internal sealed class RoadRibbonRenderer : IDisposable
     {
         internal const int ChunkSize = 32;
+        private const float DeckThickness = .32f;
         private const int BlockSize = 4;
         private const float Curb = .12f, Lift = .055f;
         private static readonly Color32 Asphalt = new Color32(62, 73, 84, 255), Paving = new Color32(167, 163, 151, 255),
@@ -323,7 +324,7 @@ namespace XCity.V2
 
         private void BuildStructure(Section a, Section b, float width, ChunkDetail detail)
         {
-            float bottom = -ElevatedHighway.DeckThickness;
+            float bottom = -DeckThickness;
             _mesh.Reserve(4).AddQuad(a.At(-width, bottom), b.At(-width, bottom), b.At(width, bottom), a.At(width, bottom), Vector3.down, CurbFace);
             for (int sign = -1; sign <= 1; sign += 2)
             {
@@ -343,7 +344,7 @@ namespace XCity.V2
             {
                 var a = new Section(edge, s);
                 float ground = _map.SampleHeight(a.Center.x, a.Center.z);
-                float height = a.Center.y - ground - ElevatedHighway.DeckThickness;
+                float height = a.Center.y - ground - DeckThickness;
                 if (height < .5f || _map.WaterDepth(a.Center.x, a.Center.z) > 3) continue;
                 var pos = new Vec2(a.Center.x, a.Center.z);
                 _net.QueryEdgesInRadius(pos, 16, _crossings);
@@ -437,10 +438,10 @@ namespace XCity.V2
             bool deck = false;
             foreach (var arm in g.Arms)
                 deck |= arm.Elevation == RoadElevationMode.Elevated || arm.Elevation == RoadElevationMode.Bridge;
-            deck &= g.Center.Y > _map.SampleHeight(g.Center.X, g.Center.Z) + ElevatedHighway.DeckThickness;
+            deck &= g.Center.Y > _map.SampleHeight(g.Center.X, g.Center.Z) + DeckThickness;
             if (deck)
             {
-                var bottom = lift - Vector3.up * ElevatedHighway.DeckThickness;
+                var bottom = lift - Vector3.up * DeckThickness;
                 for (int i = 0; i < g.OuterTriangles.Length; i += 3)
                     _mesh.Reserve(3).AddTriangle(Vector(g.OuterPolygon[g.OuterTriangles[i]]) + bottom,
                         Vector(g.OuterPolygon[g.OuterTriangles[i + 1]]) + bottom,
@@ -493,7 +494,7 @@ namespace XCity.V2
                     var c = Vector(outer[j]) + lift; var d = Vector(outer[j - 1]) + lift;
                     if (deck)
                     {
-                        var depth = Vector3.down * ElevatedHighway.DeckThickness;
+                        var depth = Vector3.down * DeckThickness;
                         var outward = Vector3.Cross(Vector3.up, d - c);
                         _mesh.Reserve(4).AddQuad(d, c, c + depth, d + depth, outward, CurbFace);
                         if (detail != ChunkDetail.Far)

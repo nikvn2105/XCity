@@ -10,11 +10,11 @@ namespace XCity
         private RectTransform _buildingStyleRow, _zoneDepthRow, _residentialDensityRow;
         private RectTransform _extraBuildingStyleRow;
         private Text _buildingPickerLabel;
-        private readonly Button[] _zoneDepthButtons = new Button[CitySimulation.MaxZoneBrushDepth];
+        private readonly Button[] _zoneDepthButtons = new Button[CityBuildRules.MaxZoneBrushDepth];
         private readonly Button[] _residentialDensityButtons = new Button[4];
         private Density? _residentialDensity;
         private Button _zoneFillV2;
-        private int _zoneDepth = CitySimulation.MaxZoneBrushDepth;
+        private int _zoneDepth = CityBuildRules.MaxZoneBrushDepth;
         private readonly List<(Button Button, Text Label)> _buildingStyleButtons = new List<(Button, Text)>(4);
         private byte _activeBuildingStyle;
         private int _activeZoneLotSize = 1;
@@ -26,7 +26,7 @@ namespace XCity
         private bool UsingResidentialBrush => _activeTool == BuildTool.Residential;
         private bool UsingDeepZoning => IsZoneBuildTool(_activeTool) && _activeBuildingModel == BuildingModel.Default;
         private bool IsGrowableZoneTool => UsingDeepZoning && !UsingResidentialBrush && !_activeDeepZoning;
-        private int ZoneBrushDepth => UsingResidentialBrush ? CitySimulation.MaxZoneBrushDepth :
+        private int ZoneBrushDepth => UsingResidentialBrush ? CityBuildRules.MaxZoneBrushDepth :
             _activeDeepZoning ? _zoneDepth : _activeZoneLotSize;
 
         private static bool IsZoneBuildTool(BuildTool tool) =>
@@ -69,7 +69,7 @@ namespace XCity
 
             bool large = IsGrowableZoneTool && _activeZoneLotSize > 1;
             Density density = large ? _activeZoneLotDensity :
-                BuildingStyleCatalog.ChoiceDensity(new CityCell { Type = type, Model = _activeBuildingModel });
+                BuildingStyleCatalog.ChoiceDensity(new BuildingVisual { Type = type, Model = _activeBuildingModel });
             int count = large ? BuildingStyleCatalog.ZoneLotStyleCount(type, _activeZoneLotSize) :
                 BuildingStyleCatalog.Count(type, _activeBuildingModel, density);
             bool extraRow = large && type == CellType.Industrial;
@@ -199,14 +199,14 @@ namespace XCity
             _zoneLotOptions.offsetMax = new Vector2(-6f, optionsY + rowHeight - 6f);
             for (int i = 0; i < _zoneLotSizes.Length; i++)
             {
-                _zoneLotSizes[i].interactable = i == 0 || CitySimulation.IsZoneLotSize(type, Density.Low, i + 1) ||
-                    CitySimulation.IsZoneLotSize(type, Density.Medium, i + 1) || CitySimulation.IsZoneLotSize(type, Density.High, i + 1);
+                _zoneLotSizes[i].interactable = i == 0 || CityBuildRules.IsZoneLotSize(type, Density.Low, i + 1) ||
+                    CityBuildRules.IsZoneLotSize(type, Density.Medium, i + 1) || CityBuildRules.IsZoneLotSize(type, Density.High, i + 1);
                 _zoneLotSizes[i].image.color = _activeZoneLotSize == i + 1 ? UiTheme.Active : UiTheme.Button;
             }
             for (int i = 0; i < _zoneLotDensities.Length; i++)
             {
                 _zoneLotDensities[i].interactable = _activeZoneLotSize > 1 &&
-                    CitySimulation.IsZoneLotSize(type, (Density)i, _activeZoneLotSize);
+                    CityBuildRules.IsZoneLotSize(type, (Density)i, _activeZoneLotSize);
                 _zoneLotDensities[i].image.color = _activeZoneLotSize > 1 && _activeZoneLotDensity == (Density)i
                     ? UiTheme.Active : UiTheme.Button;
             }
@@ -216,9 +216,9 @@ namespace XCity
         {
             if (_activeZoneLotSize == size) return;
             _activeZoneLotSize = size;
-            if (size > 1 && !CitySimulation.IsZoneLotSize(StrokeType, _activeZoneLotDensity, size))
+            if (size > 1 && !CityBuildRules.IsZoneLotSize(StrokeType, _activeZoneLotDensity, size))
                 for (int i = 0; i < _zoneLotDensities.Length; i++)
-                    if (CitySimulation.IsZoneLotSize(StrokeType, (Density)i, size))
+                    if (CityBuildRules.IsZoneLotSize(StrokeType, (Density)i, size))
                     {
                         _activeZoneLotDensity = (Density)i;
                         break;
@@ -228,7 +228,7 @@ namespace XCity
 
         private void PickLotDensity(Density density)
         {
-            if (_activeZoneLotDensity == density || !CitySimulation.IsZoneLotSize(StrokeType, density, _activeZoneLotSize)) return;
+            if (_activeZoneLotDensity == density || !CityBuildRules.IsZoneLotSize(StrokeType, density, _activeZoneLotSize)) return;
             _activeZoneLotDensity = density;
             RefreshLotSelection();
         }
