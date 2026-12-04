@@ -47,11 +47,27 @@ namespace XCity
             yield return CaptureSize(1120, 840, "v2-statistics");
             ToggleBudget();
 
+            foreach (var group in _buildGroups)
+            {
+                foreach (var category in group.Categories)
+                    CheckCardsVisible(category);
+            }
+            CheckCardsVisible(_overlayCategory);
+            yield return CaptureSize(1280, 590, "v2-overlay-tools-phone");
+            yield return CaptureSize(1120, 840, "v2-overlay-tools-tablet");
+
+            foreach (var option in _overlayCategory.Options)
+            {
+                if (option.WorldMap) continue;
+                PickBuildOption(_overlayCategory, option);
+                if (_worldV2.Overlay != option.Overlay)
+                    throw new InvalidOperationException($"Could not select V2 overlay {option.Name}.");
+                yield return null;
+            }
+            SetBuildBarOverlay(CityOverlayMode.None);
             var railMenu = _buildGroups[0].Categories[2];
             OpenBuildPicker(railMenu);
-            for (int i = 0; i < railMenu.Options.Length; i++)
-                if (railMenu.Cards[i].Button.gameObject.activeSelf != AvailableInWorldV2(railMenu.Options[i]))
-                    throw new InvalidOperationException("A transport card disagrees with V2 availability.");
+            yield return CaptureSize(1280, 590, "v2-transport-tools-phone");
             yield return CaptureSize(1120, 840, "v2-transport-tools");
             CloseBuildPicker();
 
@@ -69,6 +85,7 @@ namespace XCity
             _camTarget = new Vector3(890, 0, 1320);
             _camDistance = 80;
             UpdateCameraTransform();
+            yield return CaptureSize(1280, 590, "v2-road-review-phone");
             yield return CaptureSize(1120, 840, "v2-road-review");
             var roadMiddle = CityWorldV2.Flat(_roadPlanV2.NewEdges[0].Evaluate(.5f));
             int before = city.Roads.EdgeCount;
@@ -226,6 +243,14 @@ namespace XCity
                 return building;
             }
             Application.Quit();
+
+            void CheckCardsVisible(BuildCategory category)
+            {
+                OpenBuildPicker(category);
+                for (int i = 0; i < category.Options.Length; i++)
+                    if (!category.Cards[i].Button.gameObject.activeInHierarchy)
+                        throw new InvalidOperationException($"Missing V2 build card: {category.Options[i].Name}.");
+            }
 
             IEnumerator CaptureSize(int width, int height, string name)
             {
