@@ -52,6 +52,32 @@ namespace XCity.V2
     {
         private static readonly Vec3 Up = new Vec3(0, 1, 0);
         private const float Margin = 2f;
+        internal const float GuardrailSetback = .2f;
+
+        internal static bool TryGuardrailSpan(ContinuousHeightmap terrain, Vec3 a, Vec3 b, out float start, out float end)
+        {
+            start = 0; end = 1;
+            bool highStart = AboveGround(0), highEnd = AboveGround(1);
+            if (highStart && highEnd) return AboveGround(.5f);
+            if (!highStart && !highEnd) return false;
+
+            // Find the clearance crossing for this short roadside segment.
+            float lo = 0, hi = 1;
+            for (int i = 0; i < 9; i++)
+            {
+                float mid = (lo + hi) * .5f;
+                if (AboveGround(mid) == highStart) lo = mid;
+                else hi = mid;
+            }
+            if (highStart) end = lo; else start = hi;
+            return end > start;
+
+            bool AboveGround(float t)
+            {
+                var p = Vec3.Lerp(a, b, t);
+                return p.Y - terrain.SampleHeight(p.X, p.Z) >= 1;
+            }
+        }
 
         private static JunctionGeometry Layout(RoadNetworkV2 network, EntityId nodeId)
         {
@@ -111,11 +137,19 @@ namespace XCity.V2
                     arms[j].TrimDistance = Math.Max(arms[j].TrimDistance, Math.Max(minimum, b + Margin));
                 }
             }
+            bool groundRampJunction = IsGroundRampJunction(arms);
             for (int i = 0; i < arms.Length; i++)
             {
                 ref var arm = ref arms[i];
                 network.TryGetEdge(arm.EdgeId, out var edge);
-                arm.TrimDistance = Math.Min(arm.TrimDistance, .42f * edge.Length);
+                float trimLimit = .42f;
+                if (groundRampJunction && arm.Elevation == RoadElevationMode.Ground)
+                {
+                    // A terminal has no competing trim. Leave room for the acute ramp corner on a short avenue arm.
+                    network.GetConnectedEdges(arm.IsStartOfEdge ? edge.EndNode : edge.StartNode, ids);
+                    if (ids.Count == 1) trimLimit = .65f;
+                }
+                arm.TrimDistance = Math.Min(arm.TrimDistance, trimLimit * edge.Length);
                 edge.Curve.SampleAtDistance(arm.IsStartOfEdge ? arm.TrimDistance : edge.Length - arm.TrimDistance,
                     out arm.CenterAtTrim, out var tangent);
                 arm.OutwardTangent = arm.IsStartOfEdge ? tangent : tangent * -1;
@@ -147,6 +181,7 @@ namespace XCity.V2
         {
             var geometry = Layout(network, nodeId);
             var arms = geometry.Arms;
+            bool groundRampJunction = IsGroundRampJunction(arms);
             bool ground = terrain != null && Array.TrueForAll(arms, a => a.Elevation == RoadElevationMode.Ground);
             var center = geometry.Center;
             if (ground) geometry.Center = new Vec3(center.X, terrain.SampleHeight(center.X, center.Z), center.Z);
@@ -182,6 +217,8 @@ namespace XCity.V2
                 var walks = new List<CrosswalkSpec>();
                 geometry.Fillets = new FilletArc[arms.Length];
                 bool intersection = geometry.Kind == JunctionKind.Intersection;
+                Bounds2D? roadBounds = groundRampJunction ? MouthBounds(arms, false) : (Bounds2D?)null;
+                Bounds2D? outerBounds = groundRampJunction ? MouthBounds(arms, true) : (Bounds2D?)null;
                 if (intersection) geometry.StopLines = new StopLineSpec[arms.Length];
                 for (int i = 0; i < arms.Length; i++)
                 {
@@ -191,8 +228,8 @@ namespace XCity.V2
                     {
                         ArmIndexA = i,
                         ArmIndexB = j,
-                        RoadwayPoints = Fillet(geometry, a, b, a.RightRoadwayEdge, b.LeftRoadwayEdge),
-                        OuterPoints = Fillet(geometry, a, b, a.RightOuterEdge, b.LeftOuterEdge)
+                        RoadwayPoints = Fillet(geometry, a, b, a.RightRoadwayEdge, b.LeftRoadwayEdge, roadBounds),
+                        OuterPoints = Fillet(geometry, a, b, a.RightOuterEdge, b.LeftOuterEdge, outerBounds)
                     };
                     geometry.Fillets[i] = arc;
                     Append(road, arc.RoadwayPoints);
@@ -221,7 +258,7 @@ namespace XCity.V2
                 geometry.RoadwayPolygon = road.ToArray();
                 geometry.OuterPolygon = outer.ToArray();
             }
-            if (geometry.Kind == JunctionKind.Intersection && Array.Exists(arms, arm => arm.Kind == RoadKind.Avenue))
+            if (geometry.Kind == JunctionKind.Intersection && !groundRampJunction && Array.Exists(arms, arm => arm.Kind == RoadKind.Avenue))
             {
                 geometry.RoadwayPolygon = ConvexMouths(arms, false);
                 geometry.OuterPolygon = ConvexMouths(arms, true);
@@ -229,6 +266,30 @@ namespace XCity.V2
             geometry.RoadwayTriangles = MeshTriangles(geometry.RoadwayPolygon);
             geometry.OuterTriangles = MeshTriangles(geometry.OuterPolygon);
             return geometry;
+        }
+
+        private static bool IsGroundRampJunction(JunctionArm[] arms)
+        {
+            if (arms.Length < 3) return false;
+            bool groundStreet = false, groundAvenue = false, groundRamp = false, deckRamp = false;
+            foreach (var arm in arms)
+            {
+                groundStreet |= arm.Elevation == RoadElevationMode.Ground && !RoadBuilderV2.IsHighwayKind(arm.Kind);
+                groundAvenue |= arm.Kind == RoadKind.Avenue && arm.Elevation == RoadElevationMode.Ground;
+                groundRamp |= arm.Kind == RoadKind.HighwayRamp && arm.Elevation == RoadElevationMode.Ground;
+                deckRamp |= arm.Kind == RoadKind.HighwayRamp && arm.Elevation is (RoadElevationMode.Elevated or RoadElevationMode.Bridge);
+            }
+            return (groundStreet && deckRamp) || (groundAvenue && groundRamp);
+        }
+
+        private static Bounds2D MouthBounds(JunctionArm[] arms, bool outer)
+        {
+            var first = RoadIntersectionMath.XZ(outer ? arms[0].LeftOuterEdge : arms[0].LeftRoadwayEdge);
+            var bounds = new Bounds2D(first.X, first.Z, first.X, first.Z);
+            foreach (var arm in arms)
+                bounds = bounds.Encapsulate(RoadIntersectionMath.XZ(outer ? arm.LeftOuterEdge : arm.LeftRoadwayEdge))
+                    .Encapsulate(RoadIntersectionMath.XZ(outer ? arm.RightOuterEdge : arm.RightRoadwayEdge));
+            return bounds;
         }
 
         private static Vec3[] ConvexMouths(JunctionArm[] arms, bool outer)
@@ -273,12 +334,26 @@ namespace XCity.V2
             return points;
         }
 
-        private static Vec3[] Fillet(JunctionGeometry geometry, JunctionArm a, JunctionArm b, Vec3 start, Vec3 end)
+        private static Vec3[] Fillet(JunctionGeometry geometry, JunctionArm a, JunctionArm b, Vec3 start, Vec3 end, Bounds2D? bounds)
         {
             float chord = geometry.Kind == JunctionKind.Transition && MathF.Abs(a.HalfWidth - b.HalfWidth) > .01f
                 ? (a.CenterAtTrim - b.CenterAtTrim).Length : (end - start).Length;
             // Short handles stay within the setback margin even at acute, unequal-width corners.
             float handle = Math.Min(chord / 3, Math.Min(a.TrimDistance, b.TrimDistance) / 2);
+            if (bounds is Bounds2D box)
+            {
+                Limit(start, a.OutwardTangent);
+                Limit(end, b.OutwardTangent);
+
+                void Limit(Vec3 p, Vec3 outward)
+                {
+                    handle = Math.Min(handle, Reach(p.X, -outward.X, box.MinX, box.MaxX));
+                    handle = Math.Min(handle, Reach(p.Z, -outward.Z, box.MinZ, box.MaxZ));
+                }
+
+                static float Reach(float point, float direction, float min, float max) =>
+                    direction > 0 ? (max - point) / direction : direction < 0 ? (min - point) / direction : float.PositiveInfinity;
+            }
             var p = start - a.OutwardTangent * handle;
             var q = end - b.OutwardTangent * handle;
             var samples = new Vec3[9];

@@ -29,21 +29,25 @@ namespace XCity.V2
         public RoadElevationMode Elevation { get; internal set; }
         public int EstimatedCost { get; internal set; }
         public int GradingCost { get; internal set; }
+        public float MinimumGradeLength { get; internal set; }
         internal readonly List<(EntityId Edge, float T, int Joint)> Cuts = new List<(EntityId, float, int)>();
         internal readonly List<(float T, Vec3 Point, EntityId Node)> Joints = new List<(float, Vec3, EntityId)>();
         internal readonly List<CubicBezier3D> Pieces = new List<CubicBezier3D>();
+        internal readonly List<RoadElevationMode> PieceElevations = new List<RoadElevationMode>();
         public IReadOnlyList<(EntityId Edge, float T, int Joint)> SplitEdges { get; }
         public IReadOnlyList<CubicBezier3D> NewEdges { get; }
+        public IReadOnlyList<RoadElevationMode> NewEdgeElevations { get; }
         internal RoadBuildPlan()
         {
             SplitEdges = Cuts.AsReadOnly();
             NewEdges = Pieces.AsReadOnly();
+            NewEdgeElevations = PieceElevations.AsReadOnly();
         }
         internal RoadNetworkV2 Owner;
         internal ContinuousHeightmap Terrain;
         internal int Version;
         internal RoadBuildRequest Request;
-        internal Vec3[] Centerline;
+        internal Vec3[] GradingCenterline;
     }
 
     public sealed class RoadBuildUndoRecord
@@ -78,121 +82,205 @@ namespace XCity.V2
             var req = plan.Request; var network = plan.Owner; var terrain = plan.Terrain;
             if ((byte)req.Kind > (byte)RoadKind.HighwayRamp || !float.IsFinite(req.ElevationOffset)) return RoadBuildFailure.InvalidTarget;
             var profile = RoadProfile.Get(req.Kind);
-            var c = req.Curve; var lift = new Vec3(0, req.ElevationOffset, 0);
-            c = new CubicBezier3D(c.P0 + lift, c.P1 + lift, c.P2 + lift, c.P3 + lift);
+            var buffer = new List<EntityId>();
+            bool deckStart = IsDeckStart();
+            var original = req.Curve;
+            bool aboveGround = deckStart && (terrain == null ||
+                original.P0.Y - terrain.SampleHeight(original.P0.X, original.P0.Z) > 1);
+            var lift = new Vec3(0, req.ElevationOffset, 0);
+            var c = deckStart
+                ? new CubicBezier3D(original.P0, original.P1 + lift / 3, original.P2 + lift * (2f / 3), original.P3 + lift)
+                : new CubicBezier3D(original.P0 + lift, original.P1 + lift, original.P2 + lift, original.P3 + lift);
             float size = Math.Min(network.WorldSize, terrain?.WorldSize ?? network.WorldSize);
             var bounds = c.ComputeBounds2D(profile.HalfWidth);
             if (bounds.MinX < 0 || bounds.MinZ < 0 || bounds.MaxX > size || bounds.MaxZ > size) return RoadBuildFailure.OutOfBounds;
-            var issue = Shape(c, profile);
+            var issue = CheckShape(c);
             if (issue != RoadBuildFailure.None) return issue;
+            if (!Endpoint(0, c.P0, req.StartNode) || !Endpoint(1, c.P3, req.EndNode)) return RoadBuildFailure.InvalidTarget;
+
+            var hits = new List<CurveIntersection>();
             float spacing = Math.Min(2f, terrain?.VertexSpacing ?? 2f);
-            int steps = (int)Math.Ceiling(c.Length / spacing);
-            plan.Centerline = new Vec3[steps + 1];
-            var buffer = new List<EntityId>();
-            bool water = false;
-            for (int i = 0; i <= steps; i++)
+            float length = c.Length;
+            bool startFound = !req.StartSplitEdge.IsValid, endFound = !req.EndSplitEdge.IsValid;
+            if (aboveGround && req.ElevationOffset == 0 && terrain != null && TryMakeLanding(c, terrain, profile,
+                out float contactT, out var descent, out var landing))
             {
-                c.SampleAtDistance(c.Length * i / steps, out var p, out _);
-                plan.Centerline[i] = p;
-                water |= terrain != null && !terrain.IsLand(p.X, p.Z);
-                if (req.IsBlocked?.Invoke(p, profile.HalfWidth) == true) return RoadBuildFailure.ObstacleBlocked;
-                if (i > 0 && req.Obstacles != null)
+                plan.Joints.Add((contactT, descent.P3, default));
+                issue = PrepareSection(descent, 0, contactT, RoadElevationMode.Elevated);
+                if (issue != RoadBuildFailure.None) return issue;
+                issue = PrepareSection(landing, contactT, 1, RoadElevationMode.Ground);
+                length = descent.Length + landing.Length;
+            }
+            else issue = PrepareSection(c, 0, 1, aboveGround && req.ElevationOffset >= 0 ? RoadElevationMode.Elevated : (RoadElevationMode?)null);
+            if (issue != RoadBuildFailure.None) return issue;
+            if (!startFound || !endFound) return RoadBuildFailure.InvalidTarget;
+            plan.Elevation = plan.PieceElevations[0];
+            if (terrain != null)
+            {
+                var samples = new List<Vec3>();
+                for (int i = 0; i < plan.Pieces.Count; i++)
                 {
-                    var prev = XZ(plan.Centerline[i - 1]); var delta = XZ(p) - prev;
+                    if (plan.PieceElevations[i] != RoadElevationMode.Ground) continue;
+                    var piece = plan.Pieces[i];
+                    int count = (int)Math.Ceiling(piece.Length / spacing);
+                    if (samples.Count == 0) samples.Add(piece.P0);
+                    for (int j = 1; j <= count; j++)
+                    {
+                        piece.SampleAtDistance(piece.Length * j / count, out var point, out _);
+                        samples.Add(point);
+                    }
+                }
+                if (samples.Count > 0)
+                {
+                    plan.GradingCenterline = samples.ToArray();
+                    var edits = new List<HeightEdit>();
+                    TerrainCutAndFill.ApplyRoadGrading(terrain, plan.GradingCenterline, profile.HalfWidth, 2, edits, false);
+                    plan.GradingCost = (int)Math.Ceiling(TerrainCutAndFill.QuoteGradingCost(terrain, edits.ToArray()));
+                }
+            }
+            plan.EstimatedCost = checked((int)Math.Ceiling(length * profile.CostPerMeter) + plan.GradingCost);
+            return req.Budget.HasValue && req.Budget.Value < plan.EstimatedCost ? RoadBuildFailure.InsufficientFunds : RoadBuildFailure.None;
+
+            RoadBuildFailure CheckShape(CubicBezier3D curve)
+            {
+                var failure = Shape(curve, profile);
+                if (failure == RoadBuildFailure.SlopeTooSteep)
+                {
+                    var horizontal = new CubicBezier3D(Flat(curve.P0), Flat(curve.P1), Flat(curve.P2), Flat(curve.P3));
+                    float minimumRun = Math.Abs(curve.P3.Y - curve.P0.Y) / profile.MaxGrade;
+                    float grade = curve.MaxGrade();
+                    plan.MinimumGradeLength = float.IsFinite(grade) ? Math.Max(minimumRun, horizontal.Length * (grade / profile.MaxGrade)) : minimumRun;
+                }
+                return failure;
+                static Vec3 Flat(Vec3 p) => new Vec3(p.X, 0, p.Z);
+            }
+
+            RoadBuildFailure PrepareSection(CubicBezier3D curve, float from, float to, RoadElevationMode? elevation)
+            {
+                int steps = (int)Math.Ceiling(curve.Length / spacing);
+                var centerline = new Vec3[steps + 1];
+                bool water = false;
+                for (int i = 0; i <= steps; i++)
+                {
+                    curve.SampleAtDistance(curve.Length * i / steps, out var p, out _);
+                    centerline[i] = p;
+                    water |= terrain != null && !terrain.IsLand(p.X, p.Z);
+                    if (req.IsBlocked?.Invoke(p, profile.HalfWidth) == true) return RoadBuildFailure.ObstacleBlocked;
+                    if (i == 0 || req.Obstacles == null) continue;
+                    var prev = XZ(centerline[i - 1]); var delta = XZ(p) - prev;
                     var box = Obb2D.FromAngle(prev + delta * .5f, delta.Length * .5f, profile.HalfWidth, MathF.Atan2(delta.Z, delta.X));
                     req.Obstacles.QueryObb(box, buffer);
                     if (buffer.Count > 0) return RoadBuildFailure.ObstacleBlocked;
                 }
-            }
-            var mid = c.Evaluate(.5f);
-            float height = terrain == null ? req.ElevationOffset : mid.Y - terrain.SampleHeight(mid.X, mid.Z);
-            plan.Elevation = water ? RoadElevationMode.Bridge : height > 1.5f ? RoadElevationMode.Elevated :
-                height < -2f ? RoadElevationMode.Tunnel : RoadElevationMode.Ground;
-            if (!Endpoint(0, c.P0, req.StartNode) || !Endpoint(1, c.P3, req.EndNode)) return RoadBuildFailure.InvalidTarget;
-            network.QueryEdgesInBounds(bounds, buffer);
-            var hits = new List<CurveIntersection>();
-            bool startFound = !req.StartSplitEdge.IsValid, endFound = !req.EndSplitEdge.IsValid;
-            foreach (var edgeId in buffer)
-            {
-                network.TryGetEdge(edgeId, out var e);
-                FindIntersectionsXZ(c, e.Curve, hits);
-                // Decks can overlap laterally even when their centerlines never cross.
-                if (hits.Count == 0 && (plan.Elevation != RoadElevationMode.Ground || e.Elevation != RoadElevationMode.Ground))
+                var mid = curve.Evaluate(.5f);
+                float height = terrain == null ? req.ElevationOffset : mid.Y - terrain.SampleHeight(mid.X, mid.Z);
+                var mode = water ? RoadElevationMode.Bridge : elevation ?? (height > 1.5f ? RoadElevationMode.Elevated :
+                    height < -2f ? RoadElevationMode.Tunnel : RoadElevationMode.Ground);
+                network.QueryEdgesInBounds(curve.ComputeBounds2D(profile.HalfWidth), buffer);
+                foreach (var edgeId in buffer)
                 {
-                    float width = profile.HalfWidth + RoadProfile.Get(e.Kind).HalfWidth;
-                    foreach (var sample in plan.Centerline)
+                    network.TryGetEdge(edgeId, out var e);
+                    FindIntersectionsXZ(curve, e.Curve, hits);
+                    // Decks can overlap laterally even when their centerlines never cross.
+                    if (hits.Count == 0 && (mode != RoadElevationMode.Ground || e.Elevation != RoadElevationMode.Ground))
                     {
-                        e.Curve.ClosestPoint(XZ(sample), out float nearT, out float distanceSq);
-                        if (distanceSq >= width * width) continue;
-                        if (Math.Abs(e.Curve.Evaluate(nearT).Y - sample.Y) < MinVerticalClearance)
+                        float width = profile.HalfWidth + RoadProfile.Get(e.Kind).HalfWidth;
+                        foreach (var sample in centerline)
+                        {
+                            e.Curve.ClosestPoint(XZ(sample), out float nearT, out float distanceSq);
+                            if (distanceSq >= width * width) continue;
+                            if (Math.Abs(e.Curve.Evaluate(nearT).Y - sample.Y) < MinVerticalClearance)
+                                return RoadBuildFailure.InsufficientClearance;
+                        }
+                    }
+                    foreach (var h in hits)
+                    {
+                        if (h.VerticalGap >= MinVerticalClearance) continue;
+                        bool first = h.TA <= EndTolerance, last = h.TA >= 1 - EndTolerance;
+                        bool start = from == 0 && first, end = to == 1 && last;
+                        EntityId node = h.TB <= EndTolerance ? e.StartNode : h.TB >= 1 - EndTolerance ? e.EndNode : default;
+                        bool joinedEnds = (start || end) && node.IsValid;
+                        if (h.CrossingAngleDeg < MinIntersectionAngleDeg && !joinedEnds) return RoadBuildFailure.AngleTooSharp;
+                        if (joinedEnds && h.CrossingAngleDeg < .01f)
+                        {
+                            Vec2 away = XZ(curve.Tangent(h.TA)) * (start ? 1 : -1);
+                            Vec2 old = XZ(e.Curve.Tangent(h.TB)) * (node == e.StartNode ? 1 : -1);
+                            if (Vec2.Dot(away, old) > 0) return RoadBuildFailure.AngleTooSharp;
+                        }
+                        if ((mode != e.Elevation || e.Elevation != RoadElevationMode.Ground) && h.VerticalGap > .001f)
                             return RoadBuildFailure.InsufficientClearance;
+                        float t = first ? from : last ? to : from + (to - from) * h.TA;
+                        int joint = plan.Joints.FindIndex(j => Math.Abs(j.T - t) <= EndTolerance);
+                        if (joint < 0) { joint = plan.Joints.Count; plan.Joints.Add((t, h.PointB, node)); }
+                        else
+                        {
+                            var old = plan.Joints[joint];
+                            if (old.Node.IsValid && node.IsValid && old.Node != node) return RoadBuildFailure.InvalidTarget;
+                            if (!old.Node.IsValid) plan.Joints[joint] = (old.T, h.PointB, node);
+                        }
+                        if (!node.IsValid && (!first || from == 0 || !plan.Cuts.Exists(cut => cut.Edge == edgeId && cut.Joint == joint)))
+                            plan.Cuts.Add((edgeId, h.TB, joint));
+                        startFound |= start && req.StartSplitEdge == edgeId;
+                        endFound |= end && req.EndSplitEdge == edgeId;
                     }
                 }
-                foreach (var h in hits)
+                var ordered = Ordered(plan);
+                for (int i = 1; i < ordered.Count; i++)
                 {
-                    if (h.VerticalGap >= MinVerticalClearance) continue;
-                    bool start = h.TA <= EndTolerance, end = h.TA >= 1 - EndTolerance;
-                    EntityId node = h.TB <= EndTolerance ? e.StartNode : h.TB >= 1 - EndTolerance ? e.EndNode : default;
-                    bool joinedEnds = (start || end) && node.IsValid;
-                    if (h.CrossingAngleDeg < MinIntersectionAngleDeg && !joinedEnds) return RoadBuildFailure.AngleTooSharp;
-                    if (joinedEnds && h.CrossingAngleDeg < .01f)
-                    {
-                        Vec2 away = XZ(c.Tangent(h.TA)) * (start ? 1 : -1);
-                        Vec2 old = XZ(e.Curve.Tangent(h.TB)) * (node == e.StartNode ? 1 : -1);
-                        if (Vec2.Dot(away, old) > 0) return RoadBuildFailure.AngleTooSharp;
-                    }
-                    if ((plan.Elevation != e.Elevation || e.Elevation != RoadElevationMode.Ground) && h.VerticalGap > .001f)
-                        return RoadBuildFailure.InsufficientClearance;
-                    int joint = plan.Joints.FindIndex(j => Math.Abs(j.T - h.TA) <= EndTolerance);
-                    if (joint < 0) { joint = plan.Joints.Count; plan.Joints.Add((h.TA, h.PointB, node)); }
-                    else
-                    {
-                        var old = plan.Joints[joint];
-                        if (old.Node.IsValid && node.IsValid && old.Node != node) return RoadBuildFailure.InvalidTarget;
-                        if (!old.Node.IsValid) plan.Joints[joint] = (old.T, h.PointB, node);
-                    }
-                    if (!node.IsValid) plan.Cuts.Add((edgeId, h.TB, joint));
-                    startFound |= start && req.StartSplitEdge == edgeId;
-                    endFound |= end && req.EndSplitEdge == edgeId;
+                    var a = plan.Joints[ordered[i - 1]]; var b = plan.Joints[ordered[i]];
+                    if (a.T < from || b.T > to) continue;
+                    var piece = Section(curve, (a.T - from) / (to - from), (b.T - from) / (to - from), a.Point, b.Point);
+                    var failure = CheckShape(piece);
+                    if (failure != RoadBuildFailure.None) return failure;
+                    plan.Pieces.Add(piece);
+                    plan.PieceElevations.Add(mode);
                 }
+                return RoadBuildFailure.None;
             }
-            if (!startFound || !endFound) return RoadBuildFailure.InvalidTarget;
-            var ordered = Ordered(plan);
-            for (int i = 1; i < ordered.Count; i++)
+
+            bool IsDeckStart()
             {
-                var a = plan.Joints[ordered[i - 1]]; var b = plan.Joints[ordered[i]];
-                var piece = Section(c, a.T, b.T, a.Point, b.Point);
-                var failure = Shape(piece, profile);
-                if (failure != RoadBuildFailure.None) return failure;
-                plan.Pieces.Add(piece);
+                if (network.TryGetEdge(req.StartSplitEdge, out var edge)) return IsDeck(edge);
+                if (!req.StartNode.IsValid) return false;
+                network.GetConnectedEdges(req.StartNode, buffer);
+                foreach (var id in buffer)
+                    if (network.TryGetEdge(id, out edge) && IsDeck(edge)) return true;
+                return false;
+
+                static bool IsDeck(RoadEdge e) => e.Elevation is RoadElevationMode.Elevated or RoadElevationMode.Bridge;
             }
-            // Grade the actual joined elevations, including a small vertical correction at a shared node.
-            var samples = new List<Vec3>();
-            foreach (var piece in plan.Pieces)
-            {
-                int count = (int)Math.Ceiling(piece.Length / spacing);
-                if (samples.Count == 0) samples.Add(piece.P0);
-                for (int i = 1; i <= count; i++)
-                {
-                    piece.SampleAtDistance(piece.Length * i / count, out var point, out _);
-                    samples.Add(point);
-                }
-            }
-            plan.Centerline = samples.ToArray();
-            if (terrain != null && plan.Elevation == RoadElevationMode.Ground)
-            {
-                var edits = new List<HeightEdit>();
-                TerrainCutAndFill.ApplyRoadGrading(terrain, plan.Centerline, profile.HalfWidth, 2, edits, false);
-                plan.GradingCost = (int)Math.Ceiling(TerrainCutAndFill.QuoteGradingCost(terrain, edits.ToArray()));
-            }
-            plan.EstimatedCost = checked((int)Math.Ceiling(c.Length * profile.CostPerMeter) + plan.GradingCost);
-            return req.Budget.HasValue && req.Budget.Value < plan.EstimatedCost ? RoadBuildFailure.InsufficientFunds : RoadBuildFailure.None;
 
             bool Endpoint(float t, Vec3 p, EntityId id)
             {
                 if (id.IsValid && (!network.TryGetNode(id, out var n) || Vec3.Distance(p, n.Position) > .0001f)) return false;
                 plan.Joints.Add((t, p, id)); return true;
             }
+        }
+
+        private static bool TryMakeLanding(CubicBezier3D curve, ContinuousHeightmap terrain, RoadProfile profile,
+            out float t, out CubicBezier3D descent, out CubicBezier3D landing)
+        {
+            t = 1;
+            descent = landing = default;
+            if (Math.Abs(curve.P3.Y - terrain.SampleHeight(curve.P3.X, curve.P3.Z)) > .25f) return false;
+
+            for (float run = Math.Min(24f, curve.Length * .2f); run >= 2; run *= .5f)
+            {
+                t = curve.ParameterAtDistance(curve.Length - run);
+                curve.Split(t, out var a, out var b);
+                var point = OnTerrain(a.P3);
+                if (!terrain.IsLand(point.X, point.Z)) continue;
+                var normal = terrain.SampleNormal(point.X, point.Z);
+                descent = new CubicBezier3D(a.P0, AtY(a.P1, a.P0.Y + (point.Y - a.P0.Y) / 3), AtTangent(a.P2), point);
+                landing = new CubicBezier3D(point, AtTangent(b.P1), OnTerrain(b.P2), b.P3);
+                if (Shape(descent, profile) == RoadBuildFailure.None && Shape(landing, profile) == RoadBuildFailure.None) return true;
+
+                Vec3 AtTangent(Vec3 p) => AtY(p, point.Y - (normal.X * (p.X - point.X) + normal.Z * (p.Z - point.Z)) / normal.Y);
+            }
+            return false;
+
+            Vec3 OnTerrain(Vec3 p) => AtY(p, terrain.SampleHeight(p.X, p.Z));
+            static Vec3 AtY(Vec3 p, float y) => new Vec3(p.X, y, p.Z);
         }
 
         private static List<int> Ordered(RoadBuildPlan plan)
@@ -220,10 +308,10 @@ namespace XCity.V2
             {
                 record = new RoadBuildUndoRecord(n);
                 ApplyRoadGeometry(n, p);
-                if (terrain != null && p.Elevation == RoadElevationMode.Ground)
+                if (p.GradingCenterline != null)
                 {
                     var edits = new List<HeightEdit>();
-                    TerrainCutAndFill.ApplyRoadGrading(terrain, p.Centerline, RoadProfile.Get(p.Request.Kind).HalfWidth, 2, edits);
+                    TerrainCutAndFill.ApplyRoadGrading(terrain, p.GradingCenterline, RoadProfile.Get(p.Request.Kind).HalfWidth, 2, edits);
                     n.AttachGrading(terrain, new TerrainPatchDiff(edits));
                 }
             });
@@ -288,7 +376,7 @@ namespace XCity.V2
                 Replace(n, old, splits);
             }
             var order = Ordered(p);
-            for (int i = 0; i < p.Pieces.Count; i++) n.AddEdge(nodes[order[i]], nodes[order[i + 1]], p.Pieces[i], p.Request.Kind, p.Elevation);
+            for (int i = 0; i < p.Pieces.Count; i++) n.AddEdge(nodes[order[i]], nodes[order[i + 1]], p.Pieces[i], p.Request.Kind, p.PieceElevations[i]);
         }
 
         private static void Replace(RoadNetworkV2 n, RoadEdge old, List<(float T, EntityId Node)> splits)
