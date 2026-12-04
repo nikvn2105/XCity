@@ -36,7 +36,7 @@ namespace XCity.V2
         private Matrix4x4 _lastView;
         private bool _overlay;
         private readonly List<EntityId> _medianArms = new List<EntityId>();
-        private struct Run { internal EntityId Edge; internal float From, To, MedianStart, MedianEnd; }
+        private struct Run { internal EntityId Edge; internal float From, To, MedianStart, MedianEnd, RailStart, RailEnd; }
         internal ChunkDetail DetailAt(int x, int z) => _lod[z * _count + x];
         internal int PeakPageVertices => _mesh.PeakPageVertices;
         internal static Vector3 Vector(Vec3 p) => new Vector3(p.X, p.Y, p.Z);
@@ -145,6 +145,8 @@ namespace XCity.V2
             if (owners == null) _owners.Add(id, owners = new List<int>());
             JunctionSolver.GetEdgeTrims(_net, id, out float start, out float endTrim, _map);
             float end = edge.Length - endTrim, from = start;
+            float railStart = start > 0 ? start + JunctionSolver.GuardrailSetback : start;
+            float railEnd = endTrim > 0 ? end - JunctionSolver.GuardrailSetback : end;
             // Canonical ownership is independent of display detail. Adjacent LODs sample the
             // exact same curve distance at a tile hand-off, including reversed edge seams.
             float medianStart = float.NegativeInfinity, medianEnd = float.PositiveInfinity;
@@ -172,7 +174,8 @@ namespace XCity.V2
             void AddRun(int tile, float a, float b)
             {
                 if (!_runs.TryGetValue(tile, out var list)) _runs.Add(tile, list = new List<Run>());
-                list.Add(new Run { Edge = id, From = a, To = b, MedianStart = medianStart, MedianEnd = medianEnd });
+                list.Add(new Run { Edge = id, From = a, To = b, MedianStart = medianStart, MedianEnd = medianEnd,
+                    RailStart = Mathf.Max(a, railStart), RailEnd = Mathf.Min(b, railEnd) });
                 if (!owners.Contains(tile)) owners.Add(tile);
                 DirtyRoad(tile);
             }
@@ -304,6 +307,7 @@ namespace XCity.V2
             var profile = RoadProfile.Get(edge.Kind);
             float h = profile.HalfWidth, r = profile.RoadwayHalfWidth;
             bool full = detail == ChunkDetail.Full;
+            bool deck = edge.Elevation is RoadElevationMode.Elevated or RoadElevationMode.Bridge;
             var a = new Section(edge, run.From);
             for (float s = run.From; s < run.To;)
             {
@@ -321,8 +325,7 @@ namespace XCity.V2
                 }
                 if (profile.MedianHalfWidth > 0)
                     MedianBand(edge, run, s, next, profile.MedianHalfWidth);
-                if (edge.Elevation == RoadElevationMode.Elevated || edge.Elevation == RoadElevationMode.Bridge)
-                    BuildStructure(a, b, h, detail);
+                if (deck) BuildStructure(a, b, h);
                 s = next; a = b;
             }
             if (detail != ChunkDetail.Far && edge.Kind != RoadKind.Pedestrian)
@@ -343,8 +346,11 @@ namespace XCity.V2
                     else TreeMeshFactory.AddStreetTree(_mesh.Reserve(4000), foot, .55f, (uint)(mark + edge.Id.Index * 67));
                 }
             }
-            if (edge.Elevation == RoadElevationMode.Bridge || edge.Elevation == RoadElevationMode.Elevated)
+            if (deck)
+            {
+                BuildGuardrails(edge, run, h, detail);
                 Supports(edge, run, profile);
+            }
         }
 
         private void Paint(RoadEdge edge, Run run, RoadProfile p)
@@ -363,19 +369,39 @@ namespace XCity.V2
             }
         }
 
-        private void BuildStructure(Section a, Section b, float width, ChunkDetail detail)
+        private void BuildStructure(Section a, Section b, float width)
         {
             float bottom = -DeckThickness;
             _mesh.Reserve(4).AddQuad(a.At(-width, bottom), b.At(-width, bottom), b.At(width, bottom), a.At(width, bottom), Vector3.down, CurbFace);
             for (int sign = -1; sign <= 1; sign += 2)
+                Side(a, b, sign * width, bottom, .02f, CurbFace, sign);
+        }
+
+        private void BuildGuardrails(RoadEdge edge, Run run, float width, ChunkDetail detail)
+        {
+            if (run.RailStart >= run.RailEnd) return;
+            var a = new Section(edge, run.RailStart);
+            for (float s = run.RailStart; s < run.RailEnd;)
             {
-                Side(a, b, sign * width, bottom, .36f, CurbFace, sign);
-                Side(a, b, sign * width, .02f, .36f, CurbFace, -sign);
-                if (detail != ChunkDetail.Far)
+                float next = Mathf.Min(run.RailEnd, s + 2);
+                var b = new Section(edge, next);
+                for (int sign = -1; sign <= 1; sign += 2)
                 {
-                    Beam(a.At(sign * width, .87f), b.At(sign * width, .87f), .095f, Steel);
-                    Beam(a.At(sign * width, .32f), a.At(sign * width, .87f), .07f, Steel);
+                    var p = a.At(sign * width); var q = b.At(sign * width);
+                    if (!JunctionSolver.TryGuardrailSpan(_map, new Vec3(p.x, p.y - Lift, p.z),
+                        new Vec3(q.x, q.y - Lift, q.z), out float start, out float end)) continue;
+                    var first = Vector3.Lerp(p, q, start); var last = Vector3.Lerp(p, q, end);
+                    var high = Vector3.up * .36f;
+                    var normal = a.Right * sign;
+                    var mesh = _mesh.Reserve(8);
+                    mesh.AddQuad(first, last, last + high, first + high, normal, CurbFace);
+                    mesh.AddQuad(first + high, last + high, last, first, -normal, CurbFace);
+                    if (detail == ChunkDetail.Far) continue;
+                    var rail = Vector3.up * .87f;
+                    Beam(first + rail, last + rail, .095f, Steel);
+                    Beam(first + Vector3.up * .32f, first + rail, .07f, Steel);
                 }
+                s = next; a = b;
             }
         }
 
@@ -548,8 +574,6 @@ namespace XCity.V2
                         var depth = Vector3.down * DeckThickness;
                         var outward = Vector3.Cross(Vector3.up, d - c);
                         _mesh.Reserve(4).AddQuad(d, c, c + depth, d + depth, outward, CurbFace);
-                        if (detail != ChunkDetail.Far)
-                            Beam(d + Vector3.up * .87f, c + Vector3.up * .87f, .095f, Steel);
                     }
                     if ((a - d).sqrMagnitude + (b - c).sqrMagnitude < .00001f) continue;
                     // At a sidewalk-free highway mouth the curb must shrink to zero.

@@ -410,12 +410,16 @@ namespace XCity
             _ => throw new System.ArgumentOutOfRangeException(nameof(value))
         };
 
-        public static string RoadFailure(V2.RoadBuildFailure value) => value switch
+        public static string RoadFailure(V2.RoadBuildFailure value) => RoadFailure(value, 0);
+
+        public static string RoadFailure(V2.RoadBuildFailure value, float minimumGradeLength) => value switch
         {
             V2.RoadBuildFailure.None => "Có thể xây",
             V2.RoadBuildFailure.OutOfBounds => "Ngoài ranh giới bản đồ",
             V2.RoadBuildFailure.TooShort => "Đoạn đường quá ngắn",
             V2.RoadBuildFailure.TurnTooSharp => "Khúc cua quá gắt",
+            V2.RoadBuildFailure.SlopeTooSteep when minimumGradeLength > 0 =>
+                $"Quá dốc, cần dài ít nhất {System.Math.Ceiling(minimumGradeLength)} m",
             V2.RoadBuildFailure.SlopeTooSteep => "Quá dốc",
             V2.RoadBuildFailure.AngleTooSharp => "Góc giao quá nhọn",
             V2.RoadBuildFailure.InsufficientClearance => "Không đủ khoảng thông xe",
