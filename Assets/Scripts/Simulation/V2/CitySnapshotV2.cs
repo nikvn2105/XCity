@@ -690,6 +690,9 @@ namespace XCity.V2
         public SavedTransitRoute[] TransitRoutes = Array.Empty<SavedTransitRoute>();
         public SavedPolicy[] Policies = Array.Empty<SavedPolicy>();
         public SavedYard[] Yards = Array.Empty<SavedYard>();
+        // Added in Step 14 D. Older FormatVersion 2 saves load with no loan and default service funding.
+        public int LoanBalance;
+        public int[] ServiceFunding = Array.Empty<int>();
 
         internal static SavedPoint[] SavePoints(Vec2[] points) => points == null
             ? Array.Empty<SavedPoint>() : Array.ConvertAll(points, p => new SavedPoint(p));
@@ -728,6 +731,7 @@ namespace XCity.V2
                 BusStops = stops == null ? Array.Empty<SavedBusStop>() : (SavedBusStop[])stops.Clone(),
                 TransitRoutes = routes == null ? Array.Empty<SavedTransitRoute>() : Array.ConvertAll(routes, CopyRoute),
                 Yards = yards == null ? Array.Empty<SavedYard>() : (SavedYard[])yards.Clone(),
+                LoanBalance = economy.LoanBalance, ServiceFunding = economy.CaptureFunding(),
                 Statistics = new SavedCityStatistics
                 {
                     Population = economy.Population, Children = economy.Children, Workers = economy.Workers, Seniors = economy.Seniors,

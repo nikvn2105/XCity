@@ -11,6 +11,10 @@ namespace XCity
         private Texture2D _worldMapTexture;
         private Color32[] _worldMapTerrain;
         private Color32[] _worldMapPixels;
+        private V2.RegionalMapPixel[] _regionalMapV2;
+        private readonly System.Collections.Generic.List<V2.EntityId> _regionalMapScratch = new System.Collections.Generic.List<V2.EntityId>();
+        private Text _worldMapTitle;
+        private float WorldMapSpan => _worldV2 != null ? _worldV2.City.Buildings.Terrain.WorldSize : GridSize * CellSize;
 
         private void SetupWorldMap()
         {
@@ -40,6 +44,7 @@ namespace XCity
             label.alignment = TextAnchor.MiddleLeft;
             label.raycastTarget = false;
             label.text = UiText.WorldMapTitle(GridSize);
+            _worldMapTitle = label;
 
             var picture = new GameObject("WorldMapImage", typeof(RectTransform));
             picture.transform.SetParent(body.transform, false);
@@ -64,8 +69,10 @@ namespace XCity
                     return;
                 float u = Mathf.InverseLerp(rect.rect.xMin, rect.rect.xMax, position.x);
                 float v = Mathf.InverseLerp(rect.rect.yMin, rect.rect.yMax, position.y);
-                float span = GridSize * CellSize;
-                _camTarget = new Vector3(u * span, WorldTerrain.SurfaceY(u * span, v * span, CellSize), v * span);
+                float span = WorldMapSpan;
+                float y = _worldV2 != null ? _worldV2.City.Buildings.Terrain.SampleHeight(u * span, v * span) :
+                    WorldTerrain.SurfaceY(u * span, v * span, CellSize);
+                _camTarget = new Vector3(u * span, y, v * span);
                 UpdateCameraTransform();
                 frame.SetActive(false);
             });
@@ -84,6 +91,11 @@ namespace XCity
 
         private void RefreshWorldMap()
         {
+            if (_worldV2 != null)
+            {
+                RefreshRegionalMapV2();
+                return;
+            }
             if (_worldMapTerrain == null)
             {
                 _worldMapTerrain = new Color32[MapResolution * MapResolution];
@@ -153,7 +165,32 @@ namespace XCity
                         _worldMapPixels[(z + dz) * MapResolution + x + dx] = gateColor;
             }
 
-            float span = GridSize * CellSize;
+            DrawWorldMapMarker(GridSize * CellSize);
+        }
+
+        private void RefreshRegionalMapV2()
+        {
+            int count = MapResolution * MapResolution;
+            if (_regionalMapV2 == null) _regionalMapV2 = new V2.RegionalMapPixel[count];
+            if (_worldMapPixels == null) _worldMapPixels = new Color32[count];
+            var city = _worldV2.City;
+            V2.RegionalMapV2.Rasterize(city.Buildings.Terrain, city.Roads, city.Buildings, MapResolution, _regionalMapV2, _regionalMapScratch);
+            for (int i = 0; i < count; i++)
+                _worldMapPixels[i] = _regionalMapV2[i] switch
+                {
+                    V2.RegionalMapPixel.Water => new Color32(59, 103, 129, 255),
+                    V2.RegionalMapPixel.Road => new Color32(96, 100, 98, 255),
+                    V2.RegionalMapPixel.ElevatedRoad => new Color32(130, 138, 144, 255),
+                    V2.RegionalMapPixel.Building => new Color32(238, 193, 115, 255),
+                    V2.RegionalMapPixel.MapGate => new Color32(93, 240, 205, 255),
+                    _ => new Color32(121, 157, 107, 255)
+                };
+            if (_worldMapTitle != null) _worldMapTitle.text = UiText.RegionalMapTitle;
+            DrawWorldMapMarker(WorldMapSpan);
+        }
+
+        private void DrawWorldMapMarker(float span)
+        {
             int markerX = Mathf.Clamp(Mathf.FloorToInt(_camTarget.x / span * MapResolution), 0, MapResolution - 1);
             int markerZ = Mathf.Clamp(Mathf.FloorToInt(_camTarget.z / span * MapResolution), 0, MapResolution - 1);
             var marker = new Color32(249, 250, 236, 255);

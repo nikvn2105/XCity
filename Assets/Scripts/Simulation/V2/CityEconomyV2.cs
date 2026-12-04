@@ -43,6 +43,46 @@ namespace XCity.V2
         /// <summary>Office growth pressure: university and educated residents versus office jobs. Display and office growth only.</summary>
         public int OfficeDemand { get; private set; }
         public int OfficeJobs { get; private set; }
+
+        // Loans: same terms as the classic city. Each loan pays LoanAmount now and adds LoanRepaid to the balance,
+        // repaid LoanRepayment per tick.
+        public const int LoanAmount = 20000, LoanRepaid = 24000, LoanRepayment = 250, MaxLoanBalance = 3 * LoanRepaid;
+        public const int DefaultFunding = 100, MinFunding = 50, MaxFunding = 150, FundingStep = 10;
+        public int LoanBalance { get; private set; }
+        public bool CanTakeLoan => LoanBalance + LoanRepaid <= MaxLoanBalance;
+        private readonly int[] _funding = { DefaultFunding, DefaultFunding, DefaultFunding, DefaultFunding };
+
+        public bool TryTakeLoan()
+        {
+            if (!CanTakeLoan) return false;
+            _buildings.ApplyOperatingResult(LoanAmount);
+            LoanBalance += LoanRepaid;
+            return true;
+        }
+
+        /// <summary>Service grant in percent for Education, Health, Police and Fire. Upkeep scales with it.</summary>
+        public int GetFunding(BudgetService service) => (int)service < _funding.Length ? _funding[(int)service] : DefaultFunding;
+
+        public void SetFunding(BudgetService service, int percent)
+        {
+            if ((int)service >= _funding.Length) return;
+            _funding[(int)service] = Math.Clamp(percent, MinFunding, MaxFunding);
+        }
+
+        internal int[] CaptureFunding() => (int[])_funding.Clone();
+
+        internal void RestoreManagement(int loanBalance, int[] funding)
+        {
+            LoanBalance = Math.Clamp(loanBalance, 0, MaxLoanBalance);
+            for (int i = 0; i < _funding.Length; i++)
+                _funding[i] = funding != null && i < funding.Length ? Math.Clamp(funding[i], MinFunding, MaxFunding) : DefaultFunding;
+        }
+
+        private static int FundingSlot(CoverageV2 coverage) =>
+            (coverage & CoverageV2.Education) != 0 ? (int)BudgetService.Education :
+            (coverage & CoverageV2.Health) != 0 ? (int)BudgetService.Health :
+            (coverage & CoverageV2.Police) != 0 ? (int)BudgetService.Police :
+            (coverage & CoverageV2.Fire) != 0 ? (int)BudgetService.Fire : -1;
         public int Population { get; private set; }
         public int Children { get; private set; }
         public int Workers { get; private set; }
@@ -112,6 +152,7 @@ namespace XCity.V2
             Budget = statistics.Budget.Value;
             for (int i = 0; i < Math.Min(3, snapshot.Policies?.Length ?? 0); i++)
                 SetTaxRate((TaxZone)i, snapshot.Policies[i].Rate);
+            RestoreManagement(snapshot.LoanBalance, snapshot.ServiceFunding);
             Fields.RefreshPollution(_roads, _buildings);
             Utilities.RefreshUtilities(Hour);
             Fields.RefreshLand(_buildings);
@@ -274,6 +315,11 @@ namespace XCity.V2
                 var cell = UtilitiesV2.Facts(b);
                 var kind = UtilityCatalog.Kind(cell);
                 int upkeep = UtilityCatalog.Upkeep(cell, kind == UtilityKind.Power ? BuildingRules.PowerUpkeep(b.Model) : BuildingCatalog.ServiceUpkeep(b.Model));
+                if (kind == UtilityKind.None)
+                {
+                    int slot = FundingSlot(b.Coverage);
+                    if (slot >= 0 && _funding[slot] != DefaultFunding) upkeep = upkeep * _funding[slot] / DefaultFunding;
+                }
                 Book(b.DistrictId, -upkeep);
                 if (kind == UtilityKind.Power) budget.Power += upkeep;
                 else if (kind is UtilityKind.Water or UtilityKind.Sewage) budget.WaterAndSewage += upkeep;
@@ -360,6 +406,13 @@ namespace XCity.V2
             budget.RailOperations = PassengerRail?.PassengerOperatingCost ?? 0;
             Book(default, -budget.RailOperations);
             budget.Policies = recycling * TaxRules.RecyclingFeePer100Units / 100;
+            int repayment = Math.Min(LoanBalance, LoanRepayment);
+            if (repayment > 0)
+            {
+                budget.Loan = repayment;
+                LoanBalance -= repayment;
+                _buildings.ApplyOperatingResult(-repayment);
+            }
             _buildings.ApplyOperatingResult(budget.OperatingNet);
             CumulativeOperatingResult += budget.OperatingNet;
             Budget = budget;

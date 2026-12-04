@@ -220,6 +220,7 @@ namespace XCity.V2
         private readonly BuildingManagerV2 _buildings;
         private readonly List<Export> _active = new List<Export>();
         public IReadOnlyList<Export> Active => _active;
+        public int ExportedUnits { get; private set; }
         public FreightLogisticsV2(BuildingManagerV2 buildings, LaneGraph graph, VehicleSimulationV2 vehicles, RailNetworkV2 rail)
         { _buildings = buildings; _trips = new AccessTrips(graph, vehicles); _rail = rail; }
 
@@ -277,7 +278,11 @@ namespace XCity.V2
                     job.Exported = _rail.HasArrived(job.Train);
                     if (job.Exported) _rail.RemoveTrain(job.Train);
                 }
-                if (job.Exported) _active.RemoveAt(i);
+                if (job.Exported)
+                {
+                    if (!job.IsFerry) ExportedUnits += job.Units;
+                    _active.RemoveAt(i);
+                }
             }
         }
     }
@@ -312,6 +317,7 @@ namespace XCity.V2
         private readonly List<EntityId> _ids = new List<EntityId>();
         private readonly List<Response> _active = new List<Response>();
         private readonly HashSet<EntityId> _busy = new HashSet<EntityId>();
+        public int ActiveResponses => _active.Count;
         public EmergencyDispatchV2(BuildingManagerV2 buildings, LaneGraph graph, VehicleSimulationV2 vehicles)
         { _buildings = buildings; _trips = new AccessTrips(graph, vehicles); }
 

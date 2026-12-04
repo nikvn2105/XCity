@@ -519,6 +519,17 @@ namespace XCity
             _ => ""
         };
         public const string TakeLoan = "Vay vốn";
+        public const string LoanHeader = "Khoản vay";
+        public const string LoanLimitReached = "Đã đạt hạn mức vay";
+        public static string LoanTerms(int amount, int repaid, int perTick) => $"Nhận ${amount:N0}, trả ${repaid:N0} (${perTick:N0}/lượt)";
+        public const string LoanTaken = "Đã nhận khoản vay";
+        public static string LoanBalance(int balance) => $"Dư nợ: ${balance:N0}";
+        public const string ServiceFundingHeader = "Kinh phí dịch vụ";
+        public static readonly string[] FundedServices = { "Giáo dục", "Y tế", "Công an", "Cứu hỏa" };
+        public const string LogisticsReportHeader = "Báo cáo vận tải hàng hóa";
+        public static readonly string[] LogisticsReportLines =
+            { "Xe nông sản đang chạy", "Chuyến nông sản đã giao", "Nông sản đã giao", "Chuyến hàng xuất khẩu", "Hàng đã xuất", "Xe cứu hộ đang chạy" };
+        public const string RegionalMapTitle = "Bản đồ vùng";
         public const string Policies = "Chính sách";
         public const string CityWidePolicies = "Toàn thành phố";
         public const string NoPolicyDistricts = "Chưa có quận";

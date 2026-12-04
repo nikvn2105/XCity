@@ -22,6 +22,7 @@ namespace XCity.V2
         private FarmLogisticsV2 _farm;
         private float _farmDispatch;
         internal FarmLogisticsV2 Farm => _farm;
+        internal LogisticsReportV2 Logistics => LogisticsReportV2.Capture(_farm, _freight, _emergency);
         private FreightLogisticsV2 _freight;
         private EmergencyDispatchV2 _emergency;
         private readonly AudioSamplerV2 _audio;

@@ -22,6 +22,11 @@ namespace XCity
         private readonly Text[] _taxRateTexts = new Text[3];
         private readonly Text[] _taxAmountTexts = new Text[3];
         private readonly Text[] _spendingTexts = new Text[UiText.SpendingLines.Length];
+        private readonly Text[] _fundingRateTexts = new Text[4];
+        private readonly Text[] _fundingAmountTexts = new Text[4];
+        private readonly Text[] _logisticsTexts = new Text[6];
+        private Text _loanBalanceText, _loanTermsText;
+        private Button _loanButton;
 
         private bool BudgetOpen => _budgetPanel != null && _budgetPanel.activeSelf;
 
@@ -113,6 +118,53 @@ namespace XCity
 
             for (int i = 0; i < _spendingTexts.Length; i++)
                 _spendingTexts[i] = AddBudgetRow(spending, UiText.SpendingLines[i], null, null, out _);
+
+            AddLedgerLine(spending, UiText.ServiceFundingHeader, UiTheme.TextMuted, 24f).fontStyle = FontStyle.Bold;
+            for (int i = 0; i < _fundingRateTexts.Length; i++)
+            {
+                var service = (BudgetService)i;
+                _fundingAmountTexts[i] = AddBudgetRow(spending, UiText.FundedServices[i],
+                    () => ChangeFunding(service, -V2.CityEconomyV2.FundingStep), () => ChangeFunding(service, V2.CityEconomyV2.FundingStep),
+                    out _fundingRateTexts[i]);
+            }
+
+            AddLedgerLine(income, UiText.LoanHeader, UiTheme.TextMuted, 24f).fontStyle = FontStyle.Bold;
+            _loanTermsText = AddLedgerLine(income, UiText.LoanTerms(V2.CityEconomyV2.LoanAmount, V2.CityEconomyV2.LoanRepaid,
+                V2.CityEconomyV2.LoanRepayment), UiTheme.TextSoft, 20f);
+            _loanBalanceText = AddLedgerLine(income, "", UiTheme.Text, 20f);
+            _loanButton = CreateHudButton(income, UiTheme.Font, UiText.TakeLoan, "TakeLoan");
+            _loanButton.gameObject.AddComponent<LayoutElement>().minHeight = UiTheme.MinTouch;
+            _loanButton.onClick.AddListener(TakeLoanV2);
+
+            AddLedgerLine(income, UiText.LogisticsReportHeader, UiTheme.TextMuted, 24f).fontStyle = FontStyle.Bold;
+            for (int i = 0; i < _logisticsTexts.Length; i++)
+                _logisticsTexts[i] = AddBudgetRow(income, UiText.LogisticsReportLines[i], null, null, out _);
+        }
+
+        private void ChangeFunding(BudgetService service, int delta)
+        {
+            if (_worldV2 == null) return;
+            var economy = _worldV2.City.Economy;
+            economy.SetFunding(service, economy.GetFunding(service) + delta);
+            _budgetShownTick = -1;
+            _cityDirty = true;
+            _audio?.PlayBuild();
+            RefreshBudgetPanel();
+        }
+
+        private void TakeLoanV2()
+        {
+            if (_worldV2 == null) return;
+            if (!_worldV2.City.Economy.TryTakeLoan())
+            {
+                ShowToast(UiText.LoanLimitReached, UiTheme.Warning, UiIcon.Info);
+                return;
+            }
+            ShowToast(UiText.LoanTaken, UiTheme.Positive, UiIcon.Info);
+            _budgetShownTick = -1;
+            _cityDirty = true;
+            _audio?.PlayBuild();
+            RefreshBudgetPanel();
         }
 
         private void FitBudgetPanel()
@@ -301,6 +353,21 @@ namespace XCity
                 budget.RailOperations, budget.FerryOperations, budget.Policies, budget.WaterAndSewage };
             for (int i = 0; i < lines.Length; i++)
                 _spendingTexts[i].text = $"${lines[i]:N0}";
+            for (int i = 0; i < _fundingRateTexts.Length; i++)
+            {
+                int percent = economy.GetFunding((BudgetService)i);
+                _fundingRateTexts[i].text = $"{percent}%";
+                _fundingAmountTexts[i].text = "";
+            }
+            _loanBalanceText.text = UiText.LoanBalance(economy.LoanBalance);
+            _loanButton.interactable = economy.CanTakeLoan;
+            var logistics = _worldV2.Logistics;
+            _logisticsTexts[0].text = logistics.FarmTrucks.ToString("N0");
+            _logisticsTexts[1].text = logistics.FarmDeliveries.ToString("N0");
+            _logisticsTexts[2].text = logistics.FarmUnits.ToString("N0");
+            _logisticsTexts[3].text = logistics.FreightJobs.ToString("N0");
+            _logisticsTexts[4].text = logistics.ExportedUnits.ToString("N0");
+            _logisticsTexts[5].text = logistics.EmergencyResponses.ToString("N0");
             _budgetBalance.text = UiText.BudgetBalance(economy.Money, 0);
             _budgetAverage.text = economy.TickCount == 0 ? UiText.BudgetWaitingForTicks :
                 UiText.BudgetOperatingAverage((decimal)economy.CumulativeOperatingResult / economy.TickCount, (int)System.Math.Min(economy.TickCount, int.MaxValue));
