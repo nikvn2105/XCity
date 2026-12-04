@@ -355,6 +355,32 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void DemoEconomyContinuesAfterCheckpointLikeUninterruptedRun()
+        {
+            string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,
+                "../../../../../Assets/Resources/XCityDemoCityV2.json"));
+            var demo = (CitySnapshotV2)Decode(File.ReadAllText(path), typeof(CitySnapshotV2));
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(demo, out var uninterrupted));
+            for (int tick = 0; tick < 200; tick++) uninterrupted.Economy.Tick();
+
+            var checkpoint = CitySnapshotV2.Capture(uninterrupted);
+            var decoded = (CitySnapshotV2)Decode(Encode(checkpoint), typeof(CitySnapshotV2));
+            UnityJsonSaveTests.LikeJsonUtility(decoded);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(decoded, out var restored));
+            for (int tick = 0; tick < 50; tick++)
+            {
+                uninterrupted.Economy.Tick();
+                restored.Economy.Tick();
+            }
+
+            Assert.True(restored.Economy.Population > 0);
+            Assert.Equal(uninterrupted.Economy.TickCount, restored.Economy.TickCount);
+            Assert.Equal(uninterrupted.Economy.Population, restored.Economy.Population);
+            Assert.Equal(uninterrupted.Economy.Money, restored.Economy.Money);
+            CompareSavedFields(CitySnapshotV2.Capture(uninterrupted), CitySnapshotV2.Capture(restored), typeof(CitySnapshotV2));
+        }
+
+        [Fact]
         public void RoadGhostUsesTheSameSplitAndJunctionAsCommit()
         {
             var roads = new RoadNetworkV2();
