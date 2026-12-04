@@ -144,7 +144,11 @@ namespace XCity.V2
 
             bool Place(BuildingModel model, Vec2 point)
             {
-                if (!buildings.TryPlaceManual(model, point, 0, 1, out var placed)) return false;
+                // Keep the authored shore poses when rebuilding the bundled city snapshot.
+                bool success = BuildingManagerV2.NeedsShore(model)
+                    ? buildings.TryPlaceFixedShoreBuilding(model, point, out var placed)
+                    : buildings.TryPlaceManual(model, point, 0, 1, out placed);
+                if (!success) return false;
                 ref var building = ref buildings.GetSimulationRef(placed.BuildingId);
                 if (model == BuildingModel.Apartment)
                 {
