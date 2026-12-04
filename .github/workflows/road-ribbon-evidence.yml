@@ -70,7 +70,7 @@ jobs:
           test -s evidence/save-v2/new-city-road-house.png
           test -s evidence/save-v2/v2-tablet.png
           test -s evidence/save-v2/v2-road-review.png
-          for fixture in zone-preview zone-brush-and-warning zone-diagnosis; do
+          for fixture in zone-preview zone-brush-and-warning zone-diagnosis sandbox demolition traffic-light double-track traffic-statistics polluted-water; do
             test -s "evidence/save-v2/$fixture-phone.png"
             test -s "evidence/save-v2/$fixture-tablet.png"
           done

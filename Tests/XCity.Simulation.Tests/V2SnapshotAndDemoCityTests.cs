@@ -49,6 +49,166 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void SandboxBuildsForFreeAndSurvivesReload()
+        {
+            var city = RestoredCityV2.Create(MapSpec.Classic, 0, sandbox: true);
+            var p = city.Terrain.StartPosition;
+            Assert.True(city.Buildings.TryPlaceManual(BuildingModel.SmallPark, p, 0, 1, out var park));
+            Assert.True(city.Economy.TrySpend(int.MaxValue));
+            Assert.Equal(0, city.Economy.Money);
+            Assert.True(park.Undo());
+            Assert.True(park.Redo());
+            Assert.Equal(0, city.Economy.Money);
+            var saved = RoundTrip(CitySnapshotV2.Capture(city));
+            Assert.True(saved.Sandbox);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(saved, out var restored));
+            Assert.True(restored.Economy.Sandbox);
+            Assert.Equal(int.MaxValue, restored.Economy.UnlockPopulation);
+            Assert.True(restored.Economy.TrySpend(1000));
+
+            var older = (CitySnapshotV2)Decode(Encode(CitySnapshotV2.Capture(RestoredCityV2.Create(MapSpec.Classic, 0)))
+                .Replace("\"Sandbox\":false,", ""), typeof(CitySnapshotV2));
+            UnityJsonSaveTests.LikeJsonUtility(older);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(older, out var ordinary));
+            Assert.False(ordinary.Economy.Sandbox);
+            Assert.False(ordinary.Economy.TrySpend(1));
+        }
+
+        [Fact]
+        public void UnlockPopulationRetainsThePeakAfterResidentsLeaveAndReload()
+        {
+            var city = RestoredCityV2.Create(MapSpec.Classic);
+            var older = CitySnapshotV2.Capture(city);
+            older.Statistics.Population = 800;
+            UnityJsonSaveTests.LikeJsonUtility(older);
+            city.Economy.RestoreState(older);
+            Assert.Equal(800, city.Economy.UnlockPopulation);
+            city.Economy.Tick();
+            Assert.Equal(0, city.Economy.Population);
+            Assert.Equal(800, city.Economy.UnlockPopulation);
+            var saved = RoundTrip(CitySnapshotV2.Capture(city));
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(saved, out var restored));
+            Assert.Equal(800, restored.Economy.UnlockPopulation);
+        }
+
+        [Fact]
+        public void BankruptcyCountsContinuousDebtAndLoanResetsTheWarning()
+        {
+            var city = RestoredCityV2.Create(MapSpec.Classic, 0);
+            var a = new Vec3(500, 0, 500);
+            var b = new Vec3(600, 0, 500);
+            city.Roads.AddEdge(city.Roads.AddNode(a), city.Roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            for (int i = 0; i < CityBuildRules.BankruptcyTicks - 1; i++) city.Economy.Tick();
+            Assert.True(city.Economy.Money < 0);
+            Assert.Equal(CityBuildRules.BankruptcyTicks - 1, city.Economy.TicksInDebt);
+            Assert.False(city.Economy.IsBankrupt);
+            var saved = RoundTrip(CitySnapshotV2.Capture(city));
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(saved, out var rescued));
+            Assert.True(rescued.Economy.TryTakeLoan());
+            Assert.True(rescued.Economy.Money > 0);
+            Assert.Equal(0, rescued.Economy.TicksInDebt);
+            rescued.Economy.Tick();
+            Assert.False(rescued.Economy.IsBankrupt);
+            city.Economy.Tick();
+            Assert.True(city.Economy.IsBankrupt);
+            long finalTick = city.Economy.TickCount;
+            city.Economy.Tick();
+            Assert.Equal(finalTick, city.Economy.TickCount);
+            Assert.False(city.Economy.TryTakeLoan());
+
+            var sandbox = RestoredCityV2.Create(MapSpec.Classic, 0, sandbox: true);
+            for (int i = 0; i < CityBuildRules.BankruptcyTicks + 1; i++) sandbox.Economy.Tick();
+            Assert.Equal(0, sandbox.Economy.TicksInDebt);
+            Assert.False(sandbox.Economy.IsBankrupt);
+        }
+
+        [Fact]
+        public void TrafficLightNeedsAJunctionAndReplaysTheExactCharge()
+        {
+            var city = RestoredCityV2.Create(MapSpec.Classic, 1000);
+            var p = new Vec3(500, 0, 500);
+            var center = city.Roads.AddNode(p);
+            var endpoints = new[] { new Vec3(400, 0, 500), new Vec3(600, 0, 500), new Vec3(500, 0, 600) };
+            Assert.False(city.Economy.TryToggleTrafficLight(center, out _, out _));
+            foreach (var end in endpoints)
+                city.Roads.AddEdge(center, city.Roads.AddNode(end), CubicBezier3D.Line(p, end), RoadKind.Street);
+            Assert.True(city.Economy.QuoteTrafficLight(center, out int quote));
+            Assert.Equal(120, quote);
+            Assert.True(city.Economy.TryToggleTrafficLight(center, out var undo, out var redo));
+            Assert.Equal(880, city.Economy.Money);
+            Assert.True(city.Roads.TryGetNode(center, out var node) && node.HasTrafficLight);
+            Assert.True(undo());
+            Assert.Equal(1000, city.Economy.Money);
+            Assert.True(city.Roads.TryGetNode(center, out node) && !node.HasTrafficLight);
+            Assert.True(redo());
+            Assert.Equal(880, city.Economy.Money);
+            Assert.True(city.Economy.TryToggleTrafficLight(center, out _, out _));
+            Assert.Equal(880, city.Economy.Money);
+            Assert.True(city.Roads.TryGetNode(center, out node) && !node.HasTrafficLight);
+        }
+
+        [Fact]
+        public void DemolitionReplaysResidentsParcelAndCustomPolygon()
+        {
+            var terrain = new ContinuousHeightmap(257, 8);
+            var roads = new RoadNetworkV2();
+            var zones = new ZoneStripSystem(roads, terrain);
+            var buildings = new BuildingManagerV2(roads, terrain, 50000, zones);
+            var a = new Vec3(100, 0, 100);
+            var b = new Vec3(220, 0, 100);
+            var edge = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            zones.FillEdgeSide(edge, 1, ZoneCategory.Residential, ZoneDensity.Low);
+            Assert.True(buildings.TryPlaceOnParcel(edge, 1, 4, 1, 1, BuildingModel.Default, out var home));
+            ref var resident = ref buildings.GetSimulationRef(home.BuildingId);
+            resident.Level = 3;
+            resident.ResidentCount = 12;
+            var parcel = resident.OwnerParcel;
+            Assert.True(buildings.TryRemoveBuilding(home.BuildingId, out var restoreHome, out var removeHome));
+            Assert.False(buildings.TryGet(home.BuildingId, out _));
+            Assert.True(restoreHome());
+            Assert.True(buildings.TryGet(home.BuildingId, out var restored));
+            Assert.Equal(parcel, restored.OwnerParcel);
+            Assert.Equal(3, restored.Level);
+            Assert.Equal(12, restored.ResidentCount);
+            Assert.True(removeHome());
+            Assert.False(buildings.TryGet(home.BuildingId, out _));
+
+            var ring = new[] { new Vec2(300, 300), new Vec2(328, 300), new Vec2(320, 324), new Vec2(300, 320) };
+            Assert.True(buildings.TryPlaceCustomPlaza(ring, out var plaza));
+            Assert.True(buildings.TryRemoveBuilding(plaza.BuildingId, out var restorePlaza, out var removePlaza));
+            Assert.True(restorePlaza());
+            Assert.True(buildings.TryGet(plaza.BuildingId, out var square));
+            Assert.Equal(ring, square.CustomPolygon);
+            Assert.True(removePlaza());
+            Assert.False(buildings.TryGet(plaza.BuildingId, out _));
+        }
+
+        [Fact]
+        public void RemovingABusStopReplaysTheStopAndDependentRouteIds()
+        {
+            var transit = new TransitSystemV2(null, null);
+            var edge = new EntityId(10, 1);
+            var a = transit.FindOrAddStop(edge, 10, 1, out _);
+            var b = transit.FindOrAddStop(edge, 32, 1, out _);
+            Assert.True(transit.TryCreateRoute(TransitModeV2.Bus, new[] { a, b }, "Bus", out var route));
+            Assert.True(transit.TryRemoveStop(a, out var restore, out var remove));
+            Assert.False(transit.HasStop(a));
+            Assert.Empty(transit.Routes);
+            Assert.True(restore());
+            Assert.True(transit.TryGetStop(a, out var stop));
+            Assert.Equal(10f, stop.Distance);
+            Assert.Equal(route.Value, Assert.Single(transit.Routes).Id.Value);
+            Assert.True(remove());
+            Assert.False(transit.HasStop(a));
+            Assert.Empty(transit.Routes);
+            Assert.True(restore());
+            Assert.True(transit.TryRemoveRoute(route, out var restoreRoute, out _));
+            Assert.True(transit.HasStop(a));
+            Assert.True(restoreRoute());
+            Assert.Equal(route.Value, Assert.Single(transit.Routes).Id.Value);
+        }
+
+        [Fact]
         public void EmptyAndLegacy()
         {
             var blank = RestoredCityV2.Create(MapSpec.Classic);

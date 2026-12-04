@@ -140,6 +140,7 @@ namespace XCity
                 case CityOverlayMode.ResidentialGrowth: return UiIcon.Home;
                 case CityOverlayMode.LandValue: return UiIcon.Map;
                 case CityOverlayMode.Garbage: return UiIcon.Recycling;
+                case CityOverlayMode.PollutedWater:
                 case CityOverlayMode.Water:
                 case CityOverlayMode.Sewage: return UiIcon.Water;
                 case CityOverlayMode.Traffic: return UiIcon.Road;
@@ -152,10 +153,6 @@ namespace XCity
                 case BuildTool.Road: return option.RoadType == RoadType.Pedestrian ? UiIcon.People : UiIcon.Road;
                 case BuildTool.Bridge:
                 case BuildTool.Diamond:
-                case BuildTool.ExitRamp:
-                case BuildTool.EntranceRamp:
-                case BuildTool.FreeExitRamp:
-                case BuildTool.FreeEntranceRamp:
                 case BuildTool.UnifiedRamp:
                 case BuildTool.Overpass:
                 case BuildTool.AvenueOverpass: return UiIcon.Road;
@@ -222,6 +219,7 @@ namespace XCity
                     // Utilities first, then city services, then how people feel, then planning views.
                     new BuildOption(UiText.Power, BuildTool.Pan, overlay: CityOverlayMode.Power),
                     new BuildOption(UiText.WaterSupply, BuildTool.Pan, overlay: CityOverlayMode.Water),
+                    new BuildOption(UiText.PollutedWaterOverlay, BuildTool.Pan, overlay: CityOverlayMode.PollutedWater),
                     new BuildOption(UiText.ResidentialGrowthMap, BuildTool.Pan, overlay: CityOverlayMode.ResidentialGrowth),
                     new BuildOption(UiText.Garbage, BuildTool.Pan, overlay: CityOverlayMode.Garbage),
                     new BuildOption(UiText.Traffic, BuildTool.Pan, overlay: CityOverlayMode.Traffic),
@@ -260,6 +258,7 @@ namespace XCity
                         new BuildOption(UiText.BusRoutes, BuildTool.BusRoute)),
                     Category(UiText.BuildRail, UiIcon.Layers, UiTheme.MapTeal,
                         new BuildOption(UiText.RailTrack, BuildTool.Rail),
+                        new BuildOption(UiText.DoubleRailTrack, BuildTool.DoubleRail),
                         ModelOption(BuildTool.CivicService, BuildingModel.RailStation),
                         new BuildOption(UiText.FreightRailStation, BuildTool.RailFreightStation, BuildingModel.RailStation),
                         new BuildOption(UiText.RailYard, BuildTool.RailYard),
@@ -578,7 +577,7 @@ namespace XCity
             if (option.Tool == BuildTool.Rail) return UiText.LinearPrice(CityBuildRules.RailTileCost) + "\n" + UiText.RailTrackHint;
             if (option.Tool == BuildTool.RailYard) return UiText.Price(CityBuildRules.RailYardCost, false) + "\n" + UiText.RailYardHint;
             if (option.Tool == BuildTool.PortYard) return UiText.Price(V2.TransitSystemV2.PortYardCost, false) + "\n" + UiText.PortYardHint;
-            if (option.Tool == BuildTool.DoubleRail) return UiText.LinearPrice(CityBuildRules.RailTileCost) + "\n" + UiText.DoubleRailHint;
+            if (option.Tool == BuildTool.DoubleRail) return UiText.LinearPrice(2 * CityBuildRules.RailTileCost) + "\n" + UiText.DoubleRailHint;
             if (option.Tool is BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute) return UiText.RailRouteHint;
             if (option.Tool == BuildTool.TrafficLight) return UiText.Price(CityBuildRules.TrafficLightCost, false);
             if (option.Model == BuildingModel.BusDepot)
@@ -767,12 +766,6 @@ namespace XCity
             if (_spotlightCategory != null) SetSpotlight(_spotlightCategory);
         }
 
-        private static bool AvailableInWorldV2(BuildOption option)
-        {
-            if (!option.WorldMap && !V2.CityInfoOverlayV2.Supports(option.Overlay)) return false;
-            return true;
-        }
-
         private void PickBuildOption(BuildCategory category, BuildOption option)
         {
             if (option.UnlockPopulation > BuildUnlockPopulation) return;
@@ -924,9 +917,6 @@ namespace XCity
             {
                 var card = category.Cards[i];
                 BuildOption option = category.Options[i];
-                bool visible = _worldV2 == null || AvailableInWorldV2(option);
-                card.Button.gameObject.SetActive(visible);
-                if (!visible) continue;
                 bool unlocked = option.UnlockPopulation <= BuildUnlockPopulation;
                 card.Button.interactable = unlocked && (card.DetailPanel == null || !card.DetailPanel.activeSelf);
                 bool chosen = category.IsMap ? !option.WorldMap && SelectedOverlay == option.Overlay :

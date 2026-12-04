@@ -26,16 +26,15 @@ namespace XCity.V2
             renderer.sharedMaterial = _material;
             renderer.shadowCastingMode = ShadowCastingMode.Off;
             renderer.receiveShadows = false;
+            _mesh.indexFormat = IndexFormat.UInt32;
             _mesh.MarkDynamic();
             _root.SetActive(false);
         }
 
-        // Every overlay mode except PollutedWater, which is an always-on water tint and not in the overlay list.
-        internal static bool Supports(CityOverlayMode mode) => mode != CityOverlayMode.PollutedWater;
-
         internal void Draw(CityOverlayMode mode, Vector3 target)
         {
-            var state = (mode, _city.Economy.TickCount, _city.Buildings.Version, _city.Roads.Version, _city.Transit.Version, _city.Districts.Version, _city.Terrain.Version, _city.Zones.Version,
+            long revision = mode == CityOverlayMode.PollutedWater ? _city.Economy.Fields.PollutionVersion : _city.Economy.TickCount;
+            var state = (mode, revision, _city.Buildings.Version, _city.Roads.Version, _city.Transit.Version, _city.Districts.Version, _city.Terrain.Version, _city.Zones.Version,
                 Mathf.FloorToInt(target.x / 64), Mathf.FloorToInt(target.z / 64));
             if (state == _shown) return;
             _shown = state;
@@ -44,7 +43,11 @@ namespace XCity.V2
             if (!visible) return;
             _builder.Clear();
             var bounds = new Bounds2D((_shown.X - 6) * 64, (_shown.Z - 6) * 64, (_shown.X + 7) * 64, (_shown.Z + 7) * 64);
-            if (mode == CityOverlayMode.Traffic)
+            bool pollutedWater = mode == CityOverlayMode.PollutedWater;
+            _material.SetFloat("_OverlayZTest", (float)(pollutedWater ? CompareFunction.LessEqual : CompareFunction.Always));
+            _material.SetFloat("_UseVertexAlpha", pollutedWater ? 1 : 0);
+            if (pollutedWater) AddWaterPollution(bounds);
+            else if (mode == CityOverlayMode.Traffic)
             {
                 _city.Roads.QueryEdgesInBounds(bounds, _hits);
                 foreach (var id in _hits)
@@ -116,6 +119,55 @@ namespace XCity.V2
                 }
             }
             _builder.ApplyTo(_mesh);
+        }
+
+        private void AddWaterPollution(in Bounds2D bounds)
+        {
+            var terrain = _city.Terrain;
+            var fields = _city.Economy.Fields;
+            float step = terrain.VertexSpacing;
+            int end = terrain.VertexResolution - 1;
+            int x0 = Math.Max(0, Mathf.FloorToInt(bounds.MinX / step));
+            int z0 = Math.Max(0, Mathf.FloorToInt(bounds.MinZ / step));
+            int x1 = Math.Min(end, Mathf.CeilToInt(bounds.MaxX / step));
+            int z1 = Math.Min(end, Mathf.CeilToInt(bounds.MaxZ / step));
+            Span<Vector3> clipped = stackalloc Vector3[4];
+            for (int x = x0; x < x1; x++)
+            for (int z = z0; z < z1; z++)
+            {
+                int vertex = x * terrain.VertexResolution + z;
+                if (terrain.VertexWaterKind(vertex) == WaterKind.Sea) continue;
+                int next = vertex + terrain.VertexResolution;
+                float h0 = terrain.Height(vertex), h1 = terrain.Height(vertex + 1);
+                float h2 = terrain.Height(next + 1), h3 = terrain.Height(next);
+                if (Mathf.Min(Mathf.Min(h0, h1), Mathf.Min(h2, h3)) >= 0) continue;
+                float aX = x * step, aZ = z * step, bX = aX + step, bZ = aZ + step;
+                var a = new Vector3(aX, h0, aZ);
+                var b = new Vector3(aX, h1, bZ);
+                var c = new Vector3(bX, h2, bZ);
+                var d = new Vector3(bX, h3, aZ);
+                AddTriangle(a, b, c, clipped);
+                AddTriangle(a, c, d, clipped);
+            }
+
+            void AddTriangle(Vector3 a, Vector3 b, Vector3 c, Span<Vector3> output)
+            {
+                int count = TerrainChunkRendererV2.ClipWaterTriangle(a, b, c, output);
+                for (int i = 1; i < count - 1; i++)
+                {
+                    var p = output[0]; var q = output[i]; var r = output[i + 1];
+                    _builder.AddTriangleColors(Surface(p), Surface(q), Surface(r), TintWater(p), TintWater(q), TintWater(r), Vector3.up);
+                }
+            }
+
+            Color32 TintWater(Vector3 p)
+            {
+                float level = Mathf.Clamp01(fields.SampleWaterPollution(new Vec2(p.x, p.z)) / 50f);
+                var color = Color.Lerp(new Color(.22f, .77f, .91f, .24f), new Color(.83f, .24f, .09f, .90f), level);
+                return color;
+            }
+
+            static Vector3 Surface(Vector3 p) => new Vector3(p.x, .04f, p.z);
         }
 
         private float WorkingAgeShare() => _city.Economy.Population == 0 ? 0 :

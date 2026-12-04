@@ -124,6 +124,20 @@ namespace XCity.V2
             Version++;
         }
 
+        internal bool TryRemoveDistrict(EntityId id, out Func<bool> undo, out Func<bool> redo)
+        {
+            undo = redo = null;
+            if (!TryGetSnapshot(id, out var district) || !RemoveDistrict(id)) return false;
+            undo = () =>
+            {
+                if (_districts.IsIndexOccupied(id.Index)) return false;
+                RestoreAt(district);
+                return true;
+            };
+            redo = () => RemoveDistrict(id);
+            return true;
+        }
+
         private void IndexNew(in DistrictPolygon polygon)
         {
             if (_candidates.Capacity < _districts.Count) _candidates.Capacity = _districts.Capacity;

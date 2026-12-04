@@ -132,6 +132,90 @@ namespace XCity.V2
             return false;
         }
 
+        internal bool TryRemoveStop(SavedId id, out Func<bool> undo, out Func<bool> redo)
+        {
+            undo = redo = null;
+            if (!TryGetStop(id, out _)) return false;
+            undo = DetachStops(stop => Same(stop.Id, id));
+            redo = () => DetachStops(stop => Same(stop.Id, id)) != null;
+            return true;
+        }
+
+        internal bool TryRemoveRoute(SavedId id, out Func<bool> undo, out Func<bool> redo)
+        {
+            redo = null;
+            undo = DetachRoutes(route => Same(route.Id, id));
+            if (undo == null) return false;
+            redo = () => RemoveRoute(id);
+            return true;
+        }
+
+        internal Func<bool> DetachRoadStops(EntityId edge) => DetachStops(stop => stop.EdgeId.Value == edge);
+
+        internal Func<bool> DetachStationRoutes(EntityId station) =>
+            DetachRoutes(route => route.Mode != (int)TransitModeV2.Bus && UsesStop(route, new SavedId(station)));
+
+        private static bool UsesStop(SavedTransitRoute route, SavedId stop)
+        {
+            foreach (var id in route.Stops ?? Array.Empty<SavedId>())
+                if (Same(id, stop)) return true;
+            return false;
+        }
+
+        private Func<bool> DetachStops(Predicate<SavedBusStop> match)
+        {
+            var removed = new List<(int Index, SavedBusStop Stop)>();
+            for (int i = _stops.Count - 1; i >= 0; i--)
+            {
+                var stop = _stops[i];
+                if (!match(stop)) continue;
+                removed.Add((i, stop));
+                _stops.RemoveAt(i);
+            }
+            if (removed.Count == 0) return null;
+            var routes = DetachRoutes(route =>
+            {
+                if (route.Mode != (int)TransitModeV2.Bus) return false;
+                foreach (var stop in removed)
+                    if (UsesStop(route, stop.Stop.Id)) return true;
+                return false;
+            });
+            Version++;
+            return () =>
+            {
+                foreach (var entry in removed) if (HasStop(entry.Stop.Id)) return false;
+                if (routes != null && !routes()) return false;
+                for (int i = removed.Count - 1; i >= 0; i--)
+                    _stops.Insert(Math.Min(removed[i].Index, _stops.Count), removed[i].Stop);
+                Version++;
+                return true;
+            };
+        }
+
+        private Func<bool> DetachRoutes(Predicate<SavedTransitRoute> match)
+        {
+            var removed = new List<(int Index, SavedTransitRoute Route)>();
+            for (int i = _routes.Count - 1; i >= 0; i--)
+            {
+                var route = _routes[i];
+                if (!match(route)) continue;
+                removed.Add((i, route));
+                _routes.RemoveAt(i);
+            }
+            if (removed.Count == 0) return null;
+            Version++;
+            return () =>
+            {
+                foreach (var entry in removed)
+                    foreach (var route in _routes)
+                        if (Same(route.Id, entry.Route.Id)) return false;
+                for (int i = removed.Count - 1; i >= 0; i--)
+                    _routes.Insert(Math.Min(removed[i].Index, _routes.Count), removed[i].Route);
+                Version++;
+                return true;
+            };
+        }
+
         public int YardCount(EntityId owner)
         {
             foreach (var yard in _yards) if (yard.Owner.Value == owner) return yard.Count;

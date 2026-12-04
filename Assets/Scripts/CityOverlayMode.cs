@@ -12,7 +12,6 @@ namespace XCity
         LandValue,
         Garbage,
         Water,
-        // Always on, separate instance: tints dirty river and lake water. Not in the overlay cycle.
         PollutedWater,
         Traffic,
         District,

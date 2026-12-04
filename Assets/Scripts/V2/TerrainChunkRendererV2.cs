@@ -99,17 +99,8 @@ namespace XCity.V2
 
         private static void Water(Vector3 a, Vector3 b, Vector3 c, WaterKind kind, RibbonChunkPages pages)
         {
-            Span<Vector3> input = stackalloc Vector3[] { a, b, c };
             Span<Vector3> output = stackalloc Vector3[4];
-            int count = 0;
-            var previous = c;
-            foreach (var current in input)
-            {
-                if ((previous.y < 0) != (current.y < 0))
-                    output[count++] = Vector3.Lerp(previous, current, previous.y / (previous.y - current.y));
-                if (current.y < 0) output[count++] = current;
-                previous = current;
-            }
+            int count = ClipWaterTriangle(a, b, c, output);
             bool river = kind == WaterKind.River || kind == WaterKind.Land;
             var layer = kind == WaterKind.Sea ? RibbonChunkPages.Layer.Sea : RibbonChunkPages.Layer.Fresh;
             for (int i = 1; i < count - 1; i++)
@@ -119,6 +110,21 @@ namespace XCity.V2
             }
             Vector3 Surface(Vector3 p) => new Vector3(p.x, 0, p.z);
             Color32 Data(Vector3 p) => new Color32((byte)(255 * Mathf.Clamp01(1 + p.y / 3)), 0, 128, river ? (byte)215 : (byte)128);
+        }
+
+        internal static int ClipWaterTriangle(Vector3 a, Vector3 b, Vector3 c, Span<Vector3> output)
+        {
+            Span<Vector3> input = stackalloc Vector3[] { a, b, c };
+            int count = 0;
+            var previous = c;
+            foreach (var current in input)
+            {
+                if ((previous.y < 0) != (current.y < 0))
+                    output[count++] = Vector3.Lerp(previous, current, previous.y / (previous.y - current.y));
+                if (current.y < 0) output[count++] = current;
+                previous = current;
+            }
+            return count;
         }
 
         public void Dispose() => _map.VertexChanged -= InvalidateVertex;

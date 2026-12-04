@@ -65,7 +65,7 @@ namespace XCity
             }
             EnsureDiamondGuides(curves);
             int price = RoadBuilderV2.DiamondInterchangeCost;
-            ShowSiteReviewV2(UiText.Price(price, false), price <= city.Economy.Money, ConfirmDiamondV2);
+            ShowSiteReviewV2(UiText.Price(price, false), price <= city.Economy.AvailableFunds, ConfirmDiamondV2);
         }
 
         private readonly List<LineRenderer> _diamondGuidesV2 = new List<LineRenderer>();
@@ -111,9 +111,38 @@ namespace XCity
                 ShowToast(UiText.MapGateProtected, UiTheme.Warning, UiIcon.Info);
                 return false;
             }
-            city.Roads.RemoveEdge(edge);
-            city.Zones.SyncWithRoadNetwork();
-            return true;
+            return _worldV2.RemoveRoad(edge);
+        }
+
+        private void ReviewTrafficLightV2(Vec2 point)
+        {
+            var city = _worldV2.City;
+            var snap = _snapV2.Snap(city.Roads, point);
+            if (!city.Economy.QuoteTrafficLight(snap.TargetNode, out int price) ||
+                !city.Roads.TryGetNode(snap.TargetNode, out var node))
+            {
+                ShowSiteReviewV2(UiText.InvalidTrafficLightJunction, false, null, UiText.ZoneConfirm);
+                return;
+            }
+            var line = ReviewGuideV2(UiTheme.Warning);
+            line.loop = true;
+            line.positionCount = 24;
+            var center = RoadRibbonRenderer.Vector(node.Position) + Vector3.up * .42f;
+            for (int i = 0; i < line.positionCount; i++)
+            {
+                float angle = i * Mathf.PI * 2 / line.positionCount;
+                line.SetPosition(i, center + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * 4);
+            }
+            bool affordable = price == 0 || price <= city.Economy.AvailableFunds;
+            ShowSiteReviewV2(UiText.TrafficLightReview(node.HasTrafficLight, price, affordable), affordable, () =>
+            {
+                if (city.Economy.TryToggleTrafficLight(node.Id, out var undo, out var redo))
+                {
+                    _worldV2.RememberChange(undo, redo);
+                    CancelWorldGestureV2();
+                }
+                else ReviewTrafficLightV2(point);
+            }, UiText.ZoneConfirm);
         }
 
         private void OpenRoadEditV2(Vec2 point)
@@ -170,7 +199,7 @@ namespace XCity
             var economy = _worldV2.City.Economy;
             int price = economy.QuoteRoadEdit(_editEdgeV2, _editKindV2);
             _roadEditKindButtonV2.interactable = Array.IndexOf(EditKindsV2, edge.Kind) >= 0;
-            _roadEditConfirmV2.interactable = (_editKindV2 != edge.Kind || _editFlagsV2 != edge.EditFlags) && price <= economy.Money;
+            _roadEditConfirmV2.interactable = (_editKindV2 != edge.Kind || _editFlagsV2 != edge.EditFlags) && price <= economy.AvailableFunds;
             _roadEditLabelV2.text = UiText.RoadEditSummaryV2(UiText.RoadKind(_editKindV2),
                 (_editFlagsV2 & RoadEditFlags.SolidCenterLine) != 0,
                 (_editFlagsV2 & (RoadEditFlags.NoLeftTurnStart | RoadEditFlags.NoLeftTurnEnd)) != 0,
@@ -194,12 +223,32 @@ namespace XCity
         private Button _railConfirmV2;
         private Text _railQuoteV2;
 
+        private bool RailToolV2 => _activeTool is BuildTool.Rail or BuildTool.DoubleRail;
+        private readonly CubicBezier3D[] _singleRailGuideV2 = new CubicBezier3D[1];
+        private readonly CubicBezier3D[] _doubleRailGuideV2 = new CubicBezier3D[2];
+
+        private void ShowTrackGuidesV2(Vec3 from, Vec3 to, out int price, out float length)
+        {
+            bool paired = _activeTool == BuildTool.DoubleRail;
+            price = _worldV2.QuoteTrack(from, to, paired, out var first, out var second);
+            length = first.Length;
+            if (price < 0)
+            {
+                foreach (var guide in _diamondGuidesV2) guide.positionCount = 0;
+                return;
+            }
+            var guides = paired ? _doubleRailGuideV2 : _singleRailGuideV2;
+            guides[0] = first;
+            if (paired) guides[1] = second;
+            EnsureDiamondGuides(guides);
+        }
+
         private void ShowRailReviewV2()
         {
             var start = _startV2.Value;
             var end = _endV2.Value;
-            float length = _worldV2.TrackLength(ref start, ref end, out _, out _);
-            int price = RailNetworkV2.TrackCost(length);
+            ShowTrackGuidesV2(start, end, out int price, out float length);
+            string title = _activeTool == BuildTool.DoubleRail ? UiText.DoubleRailTrack : UiText.BuildRail;
             if (_railReviewV2 == null)
             {
                 (_railReviewV2, _railConfirmV2) = CreateUiActionArea(_safeAreaRoot,
@@ -211,14 +260,15 @@ namespace XCity
             }
             _railReviewV2.SetActive(true);
             _railReviewV2.transform.SetAsLastSibling();
-            _railConfirmV2.interactable = length >= 2 && price <= _worldV2.City.Economy.Money;
-            _railQuoteV2.text = UiText.RoadReviewV2(price, length, 0, RoadSnapKind.None);
+            UiButtonCaption(_railConfirmV2).text = title;
+            _railConfirmV2.interactable = price >= 0 && price <= _worldV2.City.Economy.AvailableFunds;
+            _railQuoteV2.text = price < 0 ? UiText.InvalidRailTrack : UiText.RoadReviewV2(price, length, 0, RoadSnapKind.None);
         }
 
         private void ConfirmRailV2()
         {
             if (!_startV2.HasValue || !_endV2.HasValue) return;
-            if (!_worldV2.TryBuildTrack(_startV2.Value, _endV2.Value)) return;
+            if (!_worldV2.TryBuildTrack(_startV2.Value, _endV2.Value, _activeTool == BuildTool.DoubleRail)) return;
             CancelWorldGestureV2();
         }
 

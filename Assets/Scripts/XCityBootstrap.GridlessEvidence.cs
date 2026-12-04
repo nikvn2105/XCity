@@ -64,7 +64,7 @@ namespace XCity
                 yield return null;
                 checkedOverlays++;
             }
-            if (checkedOverlays != 14) throw new InvalidOperationException($"Expected 14 overlay choices, saw {checkedOverlays}.");
+            if (checkedOverlays != 15) throw new InvalidOperationException($"Expected 15 overlay choices, saw {checkedOverlays}.");
             SetBuildBarOverlay(CityOverlayMode.None);
             var railMenu = _buildGroups[0].Categories[2];
             OpenBuildPicker(railMenu);
@@ -199,7 +199,9 @@ namespace XCity
             InspectV2(CityWorldV2.Flat(builtPark.Position));
             _demolishControlV2.onClick.Invoke();
             if (!city.Buildings.TryGet(park.BuildingId, out _)) throw new InvalidOperationException("Demolition skipped confirmation.");
-            _demolishControlV2.onClick.Invoke();
+            yield return CaptureSize(1280, 590, "demolition-phone");
+            yield return CaptureSize(1120, 840, "demolition-tablet");
+            _siteConfirmV2.onClick.Invoke();
             if (city.Buildings.TryGet(park.BuildingId, out _)) throw new InvalidOperationException("Confirmed demolition did not remove the park.");
             var slots = new System.Collections.Generic.List<V2.EntityId>();
             city.Zones.QuerySlots(new Bounds2D(820, 1290, 985, 1340), slots);
@@ -354,9 +356,29 @@ namespace XCity
             _simSpeed = 0;
             var stationA = AddPassengerStation(8100, origin.X + 100);
             var stationB = AddPassengerStation(8101, origin.X + 220);
-            var railA = testCity.Rails.AddNode(stationA.Position);
-            var railB = testCity.Rails.AddNode(stationB.Position);
-            testCity.Rails.AddEdge(railA, railB, CubicBezier3D.Line(stationA.Position, stationB.Position));
+            SelectTool(BuildTool.DoubleRail);
+            _gestureToolV2 = _activeTool;
+            _startV2 = stationA.Position;
+            _endV2 = stationB.Position;
+            _camTarget = RoadRibbonRenderer.Vector((stationA.Position + stationB.Position) * .5f);
+            _camPitch = 67;
+            _camDistance = 105;
+            UpdateCameraTransform();
+            int trackBefore = testCity.Rails.Edges.Count;
+            int railCash = testCity.Economy.Money;
+            int pairCost = _worldV2.QuoteTrack(stationA.Position, stationB.Position, true, out _, out _);
+            ShowRailReviewV2();
+            if (!_railConfirmV2.interactable || testCity.Rails.Edges.Count != trackBefore)
+                throw new InvalidOperationException("Double track preview changed live rails.");
+            yield return CaptureSize(1280, 590, "double-track-phone");
+            yield return CaptureSize(1120, 840, "double-track-tablet");
+            _railConfirmV2.onClick.Invoke();
+            if (testCity.Rails.Edges.Count != trackBefore + 2 || testCity.Economy.Money != railCash - pairCost ||
+                !_worldV2.UndoTerrain() || testCity.Rails.Edges.Count != trackBefore || testCity.Economy.Money != railCash ||
+                !_worldV2.RedoBuild() || testCity.Rails.Edges.Count != trackBefore + 2 || testCity.Economy.Money != railCash - pairCost)
+                throw new InvalidOperationException("Double track confirm and history did not reconcile.");
+            SelectTool(BuildTool.Pan);
+            _gestureToolV2 = _activeTool;
             InspectV2(stationA.Footprint.Center);
             _entityActionV2.onClick.Invoke();
             ReviewEntityActionV2(stationB.Footprint.Center);
@@ -375,6 +397,95 @@ namespace XCity
             if (testCity.Economy.Money != cash - TransportRules.RailTrainCost(RailEngine.Light, 2, false) ||
                 testCity.Rails.Trains.Count != 1 || _railOrderPanel.activeSelf)
                 throw new InvalidOperationException("Inspector train purchase did not dispatch and charge exactly once.");
+            if (!testCity.TryBuyPassengerTrain(stationA.Id, stationB.Id, RailEngine.Light, 2, second: true) ||
+                testCity.Rails.Trains.Count != 2)
+                throw new InvalidOperationException("The second train did not take the separate track.");
+            snapshot.TickCount = GameClock.FirstMidnightTick - 3;
+            clone.Economy.RestoreState(snapshot);
+            TryEnterV2(clone, 0, "Traffic evidence", false);
+            _simSpeed = 0;
+            for (int i = 0; i < 3; i++)
+            {
+                clone.Economy.Tick();
+                RecordStatisticsV2();
+            }
+            if (_historyV2.Count != 1 || _historyV2[0].roadTrips <= 0)
+                throw new InvalidOperationException("The traffic chart did not receive a completed day of trips.");
+            ToggleBudget();
+            ShowStatisticsTab();
+            _statMetrics[3].onClick.Invoke();
+            yield return CaptureSize(1280, 590, "traffic-statistics-phone");
+            yield return CaptureSize(1120, 840, "traffic-statistics-tablet");
+            ToggleBudget();
+
+            var sandbox = RestoredCityV2.Create(MapSpec.Classic, 0, sandbox: true);
+            TryEnterV2(sandbox, 0, "Sandbox evidence", false);
+            _simSpeed = 0;
+            var center = sandbox.Terrain.StartPosition;
+            if (center.LengthSq == 0) center = new Vec2(650, 650);
+            _camTarget = new Vector3(center.X, sandbox.Terrain.SampleHeight(center.X, center.Z), center.Z);
+            _camDistance = 82;
+            _camPitch = 58;
+            UpdateCameraTransform();
+            RefreshTopBarV2();
+            if (BuildUnlockPopulation != int.MaxValue || _moneyText.text != UiText.SandboxHud)
+                throw new InvalidOperationException("Sandbox did not unlock the build menu and identify the HUD.");
+            var sandboxRoadMenu = _buildGroups[0].Categories[0];
+            OpenBuildPicker(sandboxRoadMenu);
+            bool unlockedHighway = false;
+            for (int i = 0; i < sandboxRoadMenu.Options.Length; i++)
+                if (sandboxRoadMenu.Options[i].RoadType == RoadType.Highway &&
+                    sandboxRoadMenu.Options[i].UnlockPopulation > 0 && sandboxRoadMenu.Cards[i].Button.interactable)
+                    unlockedHighway = true;
+            if (!unlockedHighway) throw new InvalidOperationException("The highway card remained locked in Sandbox.");
+            yield return CaptureSize(1280, 590, "sandbox-phone");
+            yield return CaptureSize(1120, 840, "sandbox-tablet");
+            CloseBuildPicker();
+
+            var junctionPoint = new Vec3(center.X, _camTarget.y, center.Z);
+            var junction = sandbox.Roads.AddNode(junctionPoint);
+            foreach (var offset in new[] { new Vec3(40, 0, 0), new Vec3(-40, 0, 0), new Vec3(0, 0, 42) })
+            {
+                var target = junctionPoint + offset;
+                sandbox.Roads.AddEdge(junction, sandbox.Roads.AddNode(target),
+                    CubicBezier3D.Line(junctionPoint, target), RoadKind.Street);
+            }
+            SelectTool(BuildTool.TrafficLight);
+            _gestureToolV2 = _activeTool;
+            ReviewTrafficLightV2(center);
+            if (!_siteConfirmV2.interactable || !sandbox.Roads.TryGetNode(junction, out var beforeLight) || beforeLight.HasTrafficLight)
+                throw new InvalidOperationException("The traffic light preview changed live topology.");
+            yield return CaptureSize(1280, 590, "traffic-light-phone");
+            yield return CaptureSize(1120, 840, "traffic-light-tablet");
+            _siteConfirmV2.onClick.Invoke();
+            if (!sandbox.Roads.TryGetNode(junction, out var newLight) || !newLight.HasTrafficLight)
+                throw new InvalidOperationException("Traffic light confirmation did not install the light.");
+            SelectTool(BuildTool.Pan);
+            _gestureToolV2 = _activeTool;
+
+            var terrain = sandbox.Terrain;
+            int lakeX = Mathf.RoundToInt((center.X + 66) / terrain.VertexSpacing);
+            int lakeZ = Mathf.RoundToInt((center.Z + 20) / terrain.VertexSpacing);
+            for (int x = lakeX; x <= lakeX + 20; x++)
+            for (int z = lakeZ; z <= lakeZ + 12; z++)
+                terrain.SetHeight(x * terrain.VertexResolution + z, -3);
+            var shore = new Vec2((lakeX - 1) * terrain.VertexSpacing, (lakeZ + 5) * terrain.VertexSpacing);
+            sandbox.Buildings.RestoreBuilding(new BuildingEntity
+            {
+                Id = new V2.EntityId(8102, 1), Model = BuildingModel.SewagePlant, Width = 8, Depth = 8,
+                Position = new Vec3(shore.X, terrain.SampleHeight(shore.X, shore.Z), shore.Z),
+                Footprint = Obb2D.FromAngle(shore, 4, 4, 0)
+            });
+            sandbox.Economy.Fields.RefreshPollution(sandbox.Roads, sandbox.Buildings);
+            if (sandbox.Economy.Fields.SampleWaterPollution(shore + new Vec2(12, 0)) <= 0)
+                throw new InvalidOperationException("The polluted-water fixture lacked a pollution source.");
+            SetBuildBarOverlay(CityOverlayMode.PollutedWater);
+            _camTarget = new Vector3(shore.X + 40, 0, shore.Z);
+            _camPitch = 62;
+            _camDistance = 107;
+            UpdateCameraTransform();
+            yield return CaptureSize(1280, 590, "polluted-water-phone");
+            yield return CaptureSize(1120, 840, "polluted-water-tablet");
             Debug.Log("XCITY_GRIDLESS_SAVE_EVIDENCE pass");
 
             BuildingEntity AddPassengerStation(int index, float x)

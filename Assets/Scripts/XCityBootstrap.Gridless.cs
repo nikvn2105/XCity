@@ -9,12 +9,13 @@ namespace XCity
 {
     public partial class XCityBootstrap
     {
-        private int BuildUnlockPopulation => _worldV2.City.Economy.Population;
+        private int BuildUnlockPopulation => _worldV2.City.Economy.UnlockPopulation;
         private CityWorldV2 _worldV2;
         private readonly RoadSnapEngine _snapV2 = new RoadSnapEngine();
         private readonly List<Vec2> _districtPointsV2 = new List<Vec2>();
         private readonly List<Vec2> _terrainPointsV2 = new List<Vec2>();
         private LineRenderer _guideV2;
+        private Material _reviewGuideMaterialV2;
         private V2.EntityId _inspectBuildingV2, _inspectRoadV2, _inspectZoneV2;
         private Vec3? _startV2, _endV2;
         private RoadSnapResult _startSnapV2;
@@ -53,16 +54,17 @@ namespace XCity
             var store = StoreV2(slot);
             if (saveFirst && !WriteV2(store, city, name)) return false;
             CancelGesture();
+            CloseBankruptcyV2();
             ClearFollow();
             _zonePreviewV2?.Dispose();
             _zonePreviewV2 = null;
             _zoneFirstHintShownV2 = false;
             _worldV2?.Dispose();
-            _inspectBuildingV2 = _inspectRoadV2 = _inspectZoneV2 = default;
+            _inspectBuildingV2 = _inspectRoadV2 = _inspectZoneV2 = _inspectDistrictV2 = default;
+            _inspectBusStopV2 = default;
             _shownBalanceV2 = null;
             _shownPeopleV2 = null;
             _pinnedV2 = default;
-            _confirmRemovalV2 = false;
             _worldV2 = new CityWorldV2(city, transform, _vertexColorMat, _waterMat);
             Shader.SetGlobalFloat("_XCityInfoView", 0);
             _storeV2 = store;
@@ -94,6 +96,9 @@ namespace XCity
 
         private void UpdateWorldV2()
         {
+            var economy = _worldV2.City.Economy;
+            if (economy.IsBankrupt) { ShowBankruptcyV2(); return; }
+            int debtBefore = economy.TicksInDebt;
             if (_gestureToolV2 != _activeTool) CancelWorldGestureV2();
             if (Input.GetKeyDown(KeyCode.PageUp)) AdjustV2Elevation(2);
             if (Input.GetKeyDown(KeyCode.PageDown)) AdjustV2Elevation(-2);
@@ -105,6 +110,9 @@ namespace XCity
             }
             long previousTick = _worldV2.City.Economy.TickCount;
             _worldV2.Step(Mathf.Min(Time.deltaTime, .1f) * _simSpeed);
+            if (economy.IsBankrupt) { ShowBankruptcyV2(); return; }
+            if (debtBefore == 0 && economy.TicksInDebt > 0)
+                ShowToast(UiText.BudgetDebtCountdown(CityBuildRules.BankruptcyTicks - economy.TicksInDebt), UiTheme.Danger, UiIcon.Warning);
             if (_worldV2.City.Economy.TickCount != previousTick)
             {
                 if (_infoOpen) RefreshInspectorV2();
@@ -182,6 +190,7 @@ namespace XCity
                 BuildTool.Overpass => UiText.OverpassHint,
                 BuildTool.AvenueOverpass => UiText.AvenueOverpassHint,
                 BuildTool.Rail => UiText.RailTrackHint,
+                BuildTool.DoubleRail => UiText.DoubleRailHint,
                 BuildTool.TrafficLight => UiText.TrafficLightHint,
                 BuildTool.District => UiText.DistrictHint,
                 BuildTool.CustomPark => UiText.CustomParkHint,
@@ -207,7 +216,7 @@ namespace XCity
             if (_shownBalanceV2 != money)
             {
                 _shownBalanceV2 = money;
-                _moneyText.text = $"<b>${economy.Money:N0}</b>\n{economy.Budget.Net:+#,##0;-#,##0;0}{UiText.PerTick}";
+                _moneyText.text = economy.Sandbox ? UiText.SandboxHud : $"<b>${economy.Money:N0}</b>\n{economy.Budget.Net:+#,##0;-#,##0;0}{UiText.PerTick}";
             }
             var people = (economy.Population, economy.Happiness);
             if (_shownPeopleV2 != people)
@@ -373,14 +382,7 @@ namespace XCity
                 _endV2 = p;
                 RequoteRoadV2();
             }
-            else if (_activeTool == BuildTool.Rail)
-            {
-                var guide = GuideV2();
-                guide.loop = false;
-                guide.positionCount = 2;
-                guide.SetPosition(0, V2.RoadRibbonRenderer.Vector(_startV2.Value) + Vector3.up * .2f);
-                guide.SetPosition(1, V2.RoadRibbonRenderer.Vector(p) + Vector3.up * .2f);
-            }
+            else if (RailToolV2) ShowTrackGuidesV2(_startV2.Value, p, out _, out _);
             else if (UsingDeepZoning) PaintZoneV2(CityWorldV2.Flat(p));
             else if (PolygonToolV2 &&
                 (_districtPointsV2.Count == 0 || (_districtPointsV2[_districtPointsV2.Count - 1] - CityWorldV2.Flat(p)).Length >= 4))
@@ -417,7 +419,7 @@ namespace XCity
                 ShowRoadReviewV2();
                 return;
             }
-            else if (_activeTool == BuildTool.Rail && _startV2.HasValue)
+            else if (RailToolV2 && _startV2.HasValue)
             {
                 _endV2 = p;
                 ShowRailReviewV2();
@@ -445,19 +447,14 @@ namespace XCity
             }
             else if (_activeTool == BuildTool.Bulldoze)
             {
-                if (_worldV2.FindBuilding(point, out var building)) _worldV2.RemoveBuilding(building.Id);
-                else if (_worldV2.FindRoad(point, out var edge)) TryBulldozeRoadV2(edge.Id);
+                PickDemolitionV2(point);
+                return;
             }
             else if (_activeTool == BuildTool.Diamond) { ReviewDiamondV2(point); return; }
             else if (TransitRouteToolV2) { TapRouteStopV2(point); return; }
             else if (_activeTool is BuildTool.RailYard or BuildTool.PortYard) TapYardV2(point);
             else if (_activeTool == BuildTool.RoadEdit) { OpenRoadEditV2(point); return; }
-            else if (_activeTool == BuildTool.TrafficLight)
-            {
-                var snap = _snapV2.Snap(city.Roads, point);
-                if (city.Roads.TryGetNode(snap.TargetNode, out var node))
-                { node.HasTrafficLight = !node.HasTrafficLight; city.Roads.UpdateNode(node); }
-            }
+            else if (_activeTool == BuildTool.TrafficLight) { ReviewTrafficLightV2(point); return; }
             else if (ManualPlacementToolV2)
             {
                 PreviewBuildingV2(p);
@@ -473,7 +470,7 @@ namespace XCity
         private Text _siteQuoteV2;
         private Action _siteActionV2;
 
-        private void ShowSiteReviewV2(string label, bool allowed, Action confirm)
+        private void ShowSiteReviewV2(string label, bool allowed, Action confirm, string button = UiText.UiKitApply)
         {
             if (_siteReviewV2 == null)
             {
@@ -485,6 +482,7 @@ namespace XCity
                     new Vector2(8, -28), new Vector2(-8, -4));
             }
             _siteActionV2 = confirm;
+            UiButtonCaption(_siteConfirmV2).text = button;
             _siteQuoteV2.text = label;
             _siteConfirmV2.interactable = allowed;
             _siteReviewV2.SetActive(true);
@@ -614,9 +612,13 @@ namespace XCity
 
         private void InspectV2(Vec2 point)
         {
-            _confirmRemovalV2 = false;
             _inspectBuildingV2 = _worldV2.FindBuilding(point, out var b) ? b.Id : default;
-            _inspectRoadV2 = !_inspectBuildingV2.IsValid && _worldV2.FindRoad(point, out var road) ? road.Id : default;
+            _inspectBusStopV2 = !_inspectBuildingV2.IsValid && FindBusStopV2(point, out var stop) ? stop.Id : default;
+            _inspectRoadV2 = !_inspectBuildingV2.IsValid && !_inspectBusStopV2.Value.IsValid &&
+                _worldV2.FindRoad(point, out var road) ? road.Id : default;
+            _inspectDistrictV2 = default;
+            if (SelectedOverlay == CityOverlayMode.District)
+                _worldV2.City.Districts.TryFindDistrictAt(point, out _inspectDistrictV2);
             _inspectZoneV2 = !_inspectBuildingV2.IsValid && !_inspectRoadV2.IsValid &&
                 _worldV2.FindZone(point, out var zone) ? zone.Id : default;
             if (SelectedTargetV2 == default && _pinnedV2 != default) SelectedTargetV2 = _pinnedV2;
@@ -628,13 +630,23 @@ namespace XCity
             if (_entityActionV2 == null) return;
             var city = _worldV2.City;
             string title = null, subtitle = "", body = "";
-            if (city.Buildings.TryGet(_inspectBuildingV2, out var building))
+            bool hasBuilding = city.Buildings.TryGet(_inspectBuildingV2, out var building);
+            if (city.Districts.TryGetSummary(_inspectDistrictV2, out var selectedDistrict))
+            {
+                title = selectedDistrict.Name;
+                subtitle = UiText.DistrictArea(selectedDistrict.Area);
+            }
+            else if (hasBuilding)
             {
                 title = BuildingCatalog.Get(building.Model).Name;
                 subtitle = $"#{building.Id}";
                 body = UiText.BuildingServices(building.ResidentCount, building.Powered, building.Watered);
                 if (city.Districts.TryGetSummary(building.DistrictId, out var district))
                     body += "\n" + district.Name;
+            }
+            else if (city.Transit.TryGetStop(_inspectBusStopV2, out _))
+            {
+                title = UiText.BusStop;
             }
             else if (city.Roads.TryGetEdge(_inspectRoadV2, out var edge))
             {
@@ -683,6 +695,19 @@ namespace XCity
             _guideV2.sharedMaterial = _roadMat;
             _guideV2.widthMultiplier = .28f;
             return _guideV2;
+        }
+
+        private LineRenderer ReviewGuideV2(Color color)
+        {
+            if (_reviewGuideMaterialV2 == null)
+            {
+                _reviewGuideMaterialV2 = new Material(Resources.Load<Shader>("XCityOverlay"));
+                _reviewGuideMaterialV2.SetFloat("_UseVertexAlpha", 1);
+            }
+            var line = GuideV2();
+            line.sharedMaterial = _reviewGuideMaterialV2;
+            line.startColor = line.endColor = color;
+            return line;
         }
 
         private void UpdateDistrictGuideV2()
@@ -836,7 +861,7 @@ namespace XCity
             var request = new RoadBuildRequest
             {
                 Curve = new CubicBezier3D(start, start + displacement / 3 + right, target - displacement / 3 + right, target),
-                ElevationOffset = lift, Kind = kind, Budget = city.Economy.Money,
+                ElevationOffset = lift, Kind = kind, Budget = city.Economy.AvailableFunds,
                 StartNode = lift == 0 ? _startSnapV2.TargetNode : default,
                 EndNode = lift == 0 ? end.TargetNode : default,
                 StartSplitEdge = lift == 0 ? _startSnapV2.TargetEdge : default,
@@ -857,7 +882,12 @@ namespace XCity
                 line.SetPosition(0, new Vector3(origin.X - dir.X * 28, target.Y + lift + .2f, origin.Z - dir.Z * 28));
                 line.SetPosition(1, new Vector3(origin.X + dir.X * 28, target.Y + lift + .2f, origin.Z + dir.Z * 28));
             }
-            else if (_guideV2 != null) _guideV2.positionCount = 0;
+            else if (_guideV2 != null)
+            {
+                _guideV2.positionCount = 0;
+                _guideV2.sharedMaterial = _roadMat;
+                _guideV2.startColor = _guideV2.endColor = Color.white;
+            }
             DrawRoadGhostV2(lift);
         }
 
@@ -941,6 +971,7 @@ namespace XCity
             _zonePreviewV2?.SetVisible(false);
             if (_zoneReviewV2 != null) _zoneReviewV2.SetActive(false);
             if (_railReviewV2 != null) _railReviewV2.SetActive(false);
+            CloseDemolitionPickerV2();
             if (_siteReviewV2 != null) _siteReviewV2.SetActive(false);
             _siteActionV2 = null;
             foreach (var guide in _diamondGuidesV2) guide.positionCount = 0;
@@ -951,7 +982,12 @@ namespace XCity
             _roadPlanV2 = null;
             _districtPointsV2.Clear();
             _terrainPointsV2.Clear();
-            if (_guideV2 != null) _guideV2.positionCount = 0;
+            if (_guideV2 != null)
+            {
+                _guideV2.positionCount = 0;
+                _guideV2.sharedMaterial = _roadMat;
+                _guideV2.startColor = _guideV2.endColor = Color.white;
+            }
             _snapV2.Reset();
             if (_entityReviewV2 != null) _entityReviewV2.SetActive(false);
             if (_reviewV2 != null) _reviewV2.SetActive(false);

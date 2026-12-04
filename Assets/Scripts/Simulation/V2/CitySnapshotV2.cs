@@ -529,22 +529,31 @@ namespace XCity.V2
         }
 
         private Func<bool> _restoreRemovedTrains;
-        internal bool RemoveStation(EntityId id, out Func<bool> undo)
+        internal bool RemoveStation(EntityId id, out Func<bool> undo) => RemoveStation(id, out undo, out _);
+
+        internal bool RemoveStation(EntityId id, out Func<bool> undo, out Func<bool> redo)
         {
-            undo = null;
-            if (!Buildings.TryGet(id, out var station) || station.Model != BuildingModel.RailStation) return false;
-            _restoreRemovedTrains = null;
-            if (!Buildings.RemoveBuilding(id)) return false;
-            var restore = _restoreRemovedTrains;
-            _restoreRemovedTrains = null;
+            undo = redo = null;
+            Func<bool> restoreStation = null, restoreTrains = null, removeStation = null;
+            if (!Remove()) return false;
             undo = () =>
             {
-                if (!Buildings.CanRestoreStation(station) || (restore != null && !restore())) return false;
-                Buildings.RestoreBuilding(station);
-                StationChanged(id);
-                return true;
+                if (!restoreStation()) return false;
+                if (restoreTrains == null || restoreTrains()) return true;
+                removeStation();
+                return false;
             };
+            redo = Remove;
             return true;
+
+            bool Remove()
+            {
+                _restoreRemovedTrains = null;
+                if (!Buildings.TryRemoveBuilding(id, out restoreStation, out removeStation)) return false;
+                restoreTrains = _restoreRemovedTrains;
+                _restoreRemovedTrains = null;
+                return true;
+            }
         }
 
         private void StationChanged(EntityId station)
@@ -639,7 +648,7 @@ namespace XCity.V2
             var start = PlatformNode(station);
             var end = PlatformNode(destination);
             if (second) { start = AlternatePlatform(station, start); end = AlternatePlatform(destination, end); }
-            return Rails.QuotePassenger(start, end, engine, wagons, second, Economy.Money, out existing);
+            return Rails.QuotePassenger(start, end, engine, wagons, second, Economy.AvailableFunds, out existing);
         }
 
         internal bool TryBuyPassengerTrain(EntityId station, EntityId destination, RailEngine engine = RailEngine.Light,
@@ -648,17 +657,17 @@ namespace XCity.V2
             var start = PlatformNode(station);
             var end = PlatformNode(destination);
             if (second) { start = AlternatePlatform(station, start); end = AlternatePlatform(destination, end); }
-            if (!Rails.SetPassenger(start, end, engine, wagons, second, Economy.Money, out int price)) return false;
+            if (!Rails.SetPassenger(start, end, engine, wagons, second, Economy.AvailableFunds, out int price)) return false;
             Economy.BookRollingStock(price);
             return true;
         }
 
-        public static RestoredCityV2 Create(MapSpec map, int budget = 50000)
+        public static RestoredCityV2 Create(MapSpec map, int budget = 50000, bool sandbox = false)
         {
             var terrain = ContinuousHeightmap.FromMapSpec(map);
             var roads = new RoadNetworkV2(terrain.WorldSize);
             var districts = new DistrictManagerV2(terrain.WorldSize);
-            var buildings = new BuildingManagerV2(roads, terrain, budget, districts: districts);
+            var buildings = new BuildingManagerV2(roads, terrain, budget, districts: districts, sandbox: sandbox);
             return new RestoredCityV2(new CityEconomyV2(buildings), map, new RailNetworkV2(terrain.WorldSize),
                 Array.Empty<SavedBusStop>(), Array.Empty<SavedTransitRoute>(), new SavedGameClock { Speed = 1 });
         }
@@ -671,7 +680,7 @@ namespace XCity.V2
         public SavedMap Map;
         public int HeightResolution, StartingCash, Money;
         public float HeightSpacing;
-        public bool GeneratedTerrain;
+        public bool GeneratedTerrain, Sandbox;
         public uint RandomState;
         public long TickCount, OperatingResult, CapitalSpending;
         public SavedGameClock GameClock;
@@ -692,6 +701,8 @@ namespace XCity.V2
         public SavedYard[] Yards = Array.Empty<SavedYard>();
         // Added in Step 14 D. Older FormatVersion 2 saves load with no loan and default service funding.
         public int LoanBalance;
+        // A missing or zero peak falls back to the saved population.
+        public int PeakPopulation, TicksInDebt;
         public int[] ServiceFunding = Array.Empty<int>();
 
         internal static SavedPoint[] SavePoints(Vec2[] points) => points == null
@@ -723,7 +734,7 @@ namespace XCity.V2
             var snapshot = new CitySnapshotV2
             {
                 Map = new SavedMap(map), HeightResolution = buildings.Terrain.VertexResolution,
-                HeightSpacing = Quantize(buildings.Terrain.VertexSpacing), GeneratedTerrain = buildings.Terrain.UsesMapGenerator, TickCount = economy.TickCount, Money = economy.Money,
+                HeightSpacing = Quantize(buildings.Terrain.VertexSpacing), GeneratedTerrain = buildings.Terrain.UsesMapGenerator, TickCount = economy.TickCount, Money = economy.Money, Sandbox = economy.Sandbox,
                 RandomState = economy.RandomState, GameClock = clock, StartingCash = economy.StartingCash,
                 OperatingResult = economy.CumulativeOperatingResult, CapitalSpending = economy.CumulativeCapex,
                 HeightDeltas = deltas.ConvertAll(e => new HeightDeltaRecord { Index = e.VertexIndex, Height = Quantize(e.NewHeight) }).ToArray(),
@@ -731,7 +742,8 @@ namespace XCity.V2
                 BusStops = stops == null ? Array.Empty<SavedBusStop>() : (SavedBusStop[])stops.Clone(),
                 TransitRoutes = routes == null ? Array.Empty<SavedTransitRoute>() : Array.ConvertAll(routes, CopyRoute),
                 Yards = yards == null ? Array.Empty<SavedYard>() : (SavedYard[])yards.Clone(),
-                LoanBalance = economy.LoanBalance, ServiceFunding = economy.CaptureFunding(),
+                PeakPopulation = economy.PeakPopulation > economy.Population ? economy.PeakPopulation : 0,
+                TicksInDebt = economy.TicksInDebt, LoanBalance = economy.LoanBalance, ServiceFunding = economy.CaptureFunding(),
                 Statistics = new SavedCityStatistics
                 {
                     Population = economy.Population, Children = economy.Children, Workers = economy.Workers, Seniors = economy.Seniors,
@@ -832,7 +844,7 @@ namespace XCity.V2
                 var zones = new ZoneStripSystem(roads, terrain);
                 zones.SyncWithRoadNetwork();
                 zones.RestoreSlots(snapshot.ZoneSlots ?? Array.Empty<SavedZoneStripSlot>());
-                var buildings = new BuildingManagerV2(roads, terrain, snapshot.Money, zones, districts);
+                var buildings = new BuildingManagerV2(roads, terrain, snapshot.Money, zones, districts, snapshot.Sandbox);
                 foreach (var b in snapshot.Buildings ?? Array.Empty<SavedBuildingEntity>()) buildings.RestoreBuilding(b.Value);
                 foreach (var saved in snapshot.Parcels ?? Array.Empty<SavedParcel>())
                 {

@@ -11,6 +11,7 @@ namespace XCity.V2
         private readonly Assignment _sync = new Assignment();
         private int _request;
         public bool HasTrafficJam { get; private set; }
+        public float TripsPerTick { get; private set; }
         public int TrafficFlowPercent { get; private set; } = 100;
 
         public TrafficCalculationV2(BuildingManagerV2 buildings)
@@ -66,6 +67,7 @@ namespace XCity.V2
                 delay += value * Math.Min(value, 4);
             }
             HasTrafficJam = jammed;
+            TripsPerTick = work.Trips;
             TrafficFlowPercent = load == 0 ? 100 : (int)Math.Round(100 * load / (load + delay));
         }
 
@@ -83,6 +85,7 @@ namespace XCity.V2
             private (int X, int Z)[] _cells = Array.Empty<(int, int)>();
             private float[] _homes = Array.Empty<float>(), _distance = Array.Empty<float>(), _seconds = Array.Empty<float>();
             internal float[] First = Array.Empty<float>(), Second = Array.Empty<float>();
+            internal float Trips;
             internal int[] Lanes = Array.Empty<int>();
 
             private int Group(int i)
@@ -174,6 +177,7 @@ namespace XCity.V2
 
             internal void Route()
             {
+                Trips = 0;
                 Assign(_retail, First, false);
                 Assign(_industry, First, false);
                 Assign(_retail, Second, true);
@@ -207,6 +211,7 @@ namespace XCity.V2
                 for (int i = 0; i < _nodes.Count; i++)
                 {
                     if (_homes[i] <= 0) continue;
+                    if (congested && !float.IsPositiveInfinity(_distance[i])) Trips += _homes[i] * .5f;
                     int node = i;
                     while (_previous[node] >= 0)
                     {

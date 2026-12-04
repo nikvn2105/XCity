@@ -149,6 +149,28 @@ namespace XCity.V2
                 _slots.TryGet(strip.At(side, col, row), out slot);
         }
 
+        internal List<ZoneSlot> CaptureEdgePaint(EntityId edge)
+        {
+            SyncWithRoadNetwork();
+            var paint = new List<ZoneSlot>();
+            if (_strips.TryGetValue(edge, out var strip))
+                foreach (var id in strip.Slots)
+                    if (_slots.TryGet(id, out var slot) && slot.Category != ZoneCategory.None) paint.Add(slot);
+            return paint;
+        }
+
+        internal void RestoreEdgePaint(List<ZoneSlot> paint)
+        {
+            foreach (var saved in paint)
+            {
+                if (!TryGetSlot(saved.EdgeId, saved.Side, saved.Col, saved.Row, out var current)) continue;
+                ref var slot = ref _slots.GetRef(current.Id);
+                slot.Category = saved.Category;
+                slot.Density = saved.Density;
+            }
+            if (paint.Count > 0) Version++;
+        }
+
         // Call once after a road command; unchanged strips retain their slot IDs and painted zones.
         public void SyncWithRoadNetwork()
         {

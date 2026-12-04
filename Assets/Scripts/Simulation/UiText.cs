@@ -16,6 +16,16 @@ namespace XCity
         internal const string ZoneFillSide = "Cả đoạn";
         internal const string ZoneBrushControls = "Mật độ / Độ sâu";
         internal const string ZoneInteriorRow = "Lô phía trong thuộc dải xây dựng. Nhà mới bắt đầu từ hàng giáp đường.";
+        internal const string FarmField = "Thửa ruộng";
+        internal static string DemolitionTarget(string label, V2.EntityId id) => $"{label} · #{id}";
+        internal const string DemolitionChooseTarget = "Chọn đối tượng phá bỏ";
+        internal static string DistrictArea(float area) => $"Quận · {area:N0} m²";
+        internal const string TransitRoutesAtStop = "Tuyến qua điểm dừng";
+        internal static string TransitRouteRemovalInfo(int count) =>
+            $"{count:N0} điểm dừng. Khi xóa tuyến, phương tiện sẽ rời tuyến và điểm dừng được giữ lại.";
+        internal const string InvalidDemolition = "Chưa thể phá đối tượng này. Kiểm tra phần mở rộng hoặc những đối tượng đang phụ thuộc.";
+        internal static string DemolitionReview(string name, int refund) => refund > 0
+            ? $"Vùng thao tác · {name} · Hoàn ${refund:N0}" : $"Vùng thao tác · {name}";
         internal const string ZoneConfirm = "Xác nhận";
         internal const string ZoneAddMore = "Tô thêm";
         internal const string ZoneSelectionChanged = "Vùng tô đã thay đổi. Kiểm tra lại trước khi xác nhận.";
@@ -200,7 +210,7 @@ namespace XCity
             string value = metric switch
             {
                 0 => sample.population.ToString("N0"), 1 => StatsCardValue(sample.money, 1),
-                2 => StatsPercent(sample.happiness), 3 => StatsPercent(sample.JamRate),
+                2 => StatsPercent(sample.happiness), 3 => $"{StatsPercent(sample.averageCongestion)} tắc trung bình · {sample.roadTrips:N0} chuyến ước tính",
                 4 => $"{sample.garbageCollected:N0}/{sample.garbageProduced:N0}",
                 5 => $"Xe buýt {sample.busRiders:N0} · Metro {sample.metroRiders:N0} · Tàu {sample.railRiders:N0} · Phà {sample.ferryRiders:N0}",
                 6 => StatsPercent(sample.childrenPercent),
@@ -305,6 +315,9 @@ namespace XCity
         internal const string BudgetWaitingForTicks = "Chờ mô phỏng để tính dòng tiền";
         internal const string BudgetCashAndDebtHeader = "NGÂN QUỸ";
         internal static string TotalConstructionSpending(long amount) => $"Tổng chi xây dựng ${amount:N0}";
+        internal static string BudgetDebtCountdown(int ticks) => $"Cảnh báo phá sản · Còn {ticks:N0} lượt để vay hoặc cắt chi phí";
+        internal const string BankruptcyTitle = "Thành phố phá sản";
+        internal static string BankruptcySummary(int ticks) => $"Ngân quỹ đã âm trong {ticks:N0} lượt liên tiếp.";
         internal static string BudgetBalance(int cash, int debt) => $"Số dư ${cash:N0}  ·  Dư nợ ${debt:N0}";
         internal static string BudgetOperatingAverage(decimal net, int ticks) =>
             $"Vận hành {net:+#,##0.0;-#,##0.0;0.0}{PerTick}  ·  TB {ticks:N0} lượt";
@@ -476,6 +489,7 @@ namespace XCity
 
         public const string RoadTapStart = "Chạm điểm đầu rồi điểm cuối, hoặc kéo để vẽ đường";
         public const string SampleCity = "Thành phố mẫu";
+        internal const string SandboxHud = "<b>∞</b>\nThử nghiệm";
         public const string SandboxOff = "Thử nghiệm: Tắt";
         public const string SandboxOn = "Thử nghiệm: Bật";
         public const string RoadTapEnd = "Vuốt hoặc chạm điểm cuối · Chạm lại điểm đầu để dừng";
@@ -731,6 +745,7 @@ namespace XCity
         public const string PowerPlant = "Nhà máy điện";
         public const string Power = "Điện";
         public const string Environment = "Môi trường";
+        internal const string PollutedWaterOverlay = "Nước ô nhiễm";
         public const string WaterSupply = "Nước";
         public const string Happiness = "Hài lòng";
         public const string Traffic = "Giao thông";
@@ -782,6 +797,9 @@ namespace XCity
             $"{kind} · {(solid ? RoadEditSolid : RoadEditDashed)}{(noLeft ? " · " + RoadEditLeft : "")}" +
             $"{(busBay ? " · " + RoadEditBusBay : "")}{(light ? " · " + TrafficLight : "")} · ${price:N0}";
         public const string TrafficLight = "Đèn giao thông";
+        internal const string InvalidTrafficLightJunction = "Cần nút giao có ít nhất ba nhánh đường xe chạy.";
+        internal static string TrafficLightReview(bool remove, int price, bool affordable) => remove ? "Tháo đèn giao thông · Miễn phí" :
+            affordable ? $"Lắp đèn giao thông · ${price:N0}" : $"Lắp đèn giao thông · Cần ${price:N0}";
         public const string TrafficLightHint = "Chạm ngã tư hoặc ngã ba để lắp hay tháo đèn";
         public const string BusStop = "Trạm xe buýt";
         public const string BusDepot = "Depot xe buýt";
@@ -841,6 +859,8 @@ namespace XCity
         public const string RailFares = "Tiền vé tàu hỏa";
         public const string RailOperations = "Vận hành tàu hỏa";
         public const string RailTrackHint = "Kéo để đặt ray trên đất trống, kể cả ở dốc";
+        internal const string DoubleRailTrack = "Ray đôi";
+        internal const string InvalidRailTrack = "Kéo dài đường ray hoặc chọn các điểm nối tách biệt.";
         public const string DoubleRailHint = "Kéo để đặt hai ray song song · đảo chiều kéo để đổi bên";
         public static string RailStationHint => $"Chọn giữa hàng trong của lô {MapDimensions(3, 2)}. Đường bộ ở cạnh dài, kéo ray vào hai đầu ngắn.";
         public const string RailRouteHint = "Chạm lần lượt ít nhất hai ga tàu hỏa";
