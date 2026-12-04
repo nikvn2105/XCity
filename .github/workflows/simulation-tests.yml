@@ -43,3 +43,13 @@ jobs:
 
       - name: Compile capture scripts against Unity reference assemblies
         run: dotnet build Tests/XCity.CompileCheck/XCity.CompileCheck.csproj --nologo -p:CapturePreview=true
+
+  # The "XCity - Protect main" ruleset requires a check with exactly this name;
+  # it passes only when every runner in the matrix passed.
+  simulation-tests-gate:
+    name: Run simulation unit tests
+    needs: simulation-tests
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.simulation-tests.result }}" = success
