@@ -333,8 +333,9 @@ namespace XCity.Tests
             changed.Clear();
             Assert.True(manager.TryPlaceManual(BuildingModel.PrimarySchool, new Vec2(95, 48), 0, 1, out var school));
             Assert.True(manager.TryGet(school.BuildingId, out var campus));
+            var wingCenter = campus.Footprint.Center + campus.Footprint.Axis * (campus.Footprint.HalfWidth + 3);
             changed.Clear();
-            Assert.True(manager.TryAttachSchoolWing(school.BuildingId, campus.Footprint.Center + campus.Footprint.Axis * 7, campus.YawRadians, out var wing));
+            Assert.True(manager.TryAttachSchoolWing(school.BuildingId, wingCenter, campus.YawRadians, out var wing));
             Assert.Contains(wing.BuildingId, changed);
 
             var parkPoly = new[] { new Vec2(30, 115), new Vec2(44, 115), new Vec2(44, 127), new Vec2(30, 127) };
