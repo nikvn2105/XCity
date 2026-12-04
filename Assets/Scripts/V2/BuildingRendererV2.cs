@@ -146,6 +146,11 @@ namespace XCity.V2
                 else BuildingMeshFactory.BuildOverview(mesh, cell, 0, platformOrigin);
                 return;
             }
+            if (b.Model == BuildingModel.TubeHouse)
+            {
+                BuildingMeshFactory.BuildTubeHouse(mesh, b.Width, b.Depth, b.Height, b.Style, Vector3.zero, full);
+                return;
+            }
             int style = BuildingStyleCatalog.Applies(cell) ? b.Style : -1;
             if (cell.IsZoneLot && b.OwnerParcel.IsValid)
             {

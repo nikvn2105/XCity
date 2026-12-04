@@ -594,6 +594,8 @@ namespace XCity.V2
                     _waitingZones[(int)GrowthReason(slot)]++;
         }
 
+        private const float TubeHouseDevelopShare = 0.54f;
+
         private void Grow()
         {
             if (AvailableFunds < BuildingRules.ZoneCost)
@@ -604,7 +606,8 @@ namespace XCity.V2
             foreach (var id in _ids)
             {
                 ref var b = ref _buildings.GetSimulationRef(id);
-                if (!b.OwnerParcel.IsValid || b.Type != CellType.Residential || b.Level >= 1 + (int)b.Density ||
+                int maxLevel = b.Model == BuildingModel.TubeHouse ? BuildingManagerV2.MaxTubeHouseLevel : 1 + (int)b.Density;
+                if (!b.OwnerParcel.IsValid || b.Type != CellType.Residential || b.Level >= maxLevel ||
                     b.ResidentCount < HousingRules.Capacity(UtilitiesV2.Facts(b)) || !b.Powered || !b.Watered || !b.Sewered ||
                     Fields.SampleLandValue(b.Footprint.Center) < BuildingCatalog.MinLandValue(b.Density)) continue;
                 if (NextRandom() < .12f) _buildings.Upgrade(ref b);
@@ -619,9 +622,20 @@ namespace XCity.V2
                 int demand = ZoneDemand(slot.Category);
                 if (demand <= 0 || NextRandom() >= demand / 100f ||
                     !Utilities.HasDevelopmentHeadroom(slot.EdgeId, slot.Category)) continue;
-                if (_buildings.TryDevelop(slot, out _) && ++placed >= MaxPlacementsPerGrowth) break;
+                if (TryDevelopSlot(slot) && ++placed >= MaxPlacementsPerGrowth) break;
             }
             RefreshZoneGrowthReport();
+        }
+
+        private bool TryDevelopSlot(in ZoneSlot slot)
+        {
+            if (slot.Category == ZoneCategory.Residential && slot.Density != ZoneDensity.High &&
+                NextRandom() < TubeHouseDevelopShare)
+            {
+                byte level = (byte)(1 + (int)(NextRandom() * BuildingManagerV2.MaxTubeHouseLevel));
+                return _buildings.TryDevelopTubeHouse(slot, level, out _);
+            }
+            return _buildings.TryDevelop(slot, out _);
         }
 
         private float NextRandom()

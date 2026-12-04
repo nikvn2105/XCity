@@ -38,6 +38,7 @@ namespace XCity
             model switch
             {
                 BuildingModel.RowHouse => (CellType.Residential, "Nhà phố", 50, 2.7f, 0),
+                BuildingModel.TubeHouse => (CellType.Residential, UiText.TubeHouse, 25, 9.6f, 0),
                 BuildingModel.Villa => (CellType.Residential, "Biệt thự", 100, 2.5f, 0),
                 BuildingModel.Apartment => (CellType.Residential, "Chung cư", 130, 4.6f, 0),
                 BuildingModel.Preschool => (CellType.School, "Mầm non", 350, 2.2f, 60),
@@ -146,6 +147,7 @@ namespace XCity
             {
                 BuildingModel.Villa => 8,
                 BuildingModel.Apartment => 20,
+                BuildingModel.TubeHouse => 6,
                 _ => HousingRules.ResidentsPerLevel
             };
             int residents = cell.Level * residentsPerLevel;

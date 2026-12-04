@@ -76,6 +76,179 @@ namespace XCity
             mesh.SetFrame(Vector3.zero, 0);
         }
 
+        private static readonly Color32[] TubeWallPalette =
+        {
+            new Color32(230, 216, 186, 255), // Hanoi warm cream (vàng kem)
+            new Color32(174, 208, 198, 255), // celadon jade (xanh ngọc nhạt)
+            new Color32(222, 195, 142, 255), // heritage ochre (vàng nghệ dịu)
+            new Color32(226, 207, 196, 255)  // warm blush ivory (hồng kem)
+        };
+
+        private static readonly Color32[] TubeTrimPalette =
+        {
+            new Color32(182, 118, 92, 255),
+            new Color32(236, 232, 222, 255),
+            new Color32(238, 228, 204, 255),
+            new Color32(96, 108, 118, 255)
+        };
+
+        private static readonly Color32[] TubeRoofPalette =
+        {
+            new Color32(168, 165, 158, 255), // flat terrace concrete
+            new Color32(158, 164, 160, 255), // flat terrace concrete
+            new Color32(62, 114, 122, 255),  // jade-teal corrugated steel
+            new Color32(148, 68, 58, 255)    // oxide-red corrugated steel
+        };
+
+        private static readonly Color32 TubePartyWall = new Color32(198, 194, 186, 255);
+        private static readonly Color32 TubeShutterMetal = new Color32(150, 156, 162, 255);
+        private static readonly Color32 TubeShutterLine = new Color32(92, 98, 106, 255);
+        private static readonly Color32 TubeGateTeal = new Color32(62, 114, 116, 255);
+        private static readonly Color32 TubeDoorRecess = new Color32(46, 54, 62, 255);
+
+        internal static void BuildTubeHouse(MeshBuilder mesh, float width, float depth, float height, int style,
+            Vector3 center, bool detailed, int quarterTurns = 0)
+        {
+            int variant = ((style % TubeWallPalette.Length) + TubeWallPalette.Length) % TubeWallPalette.Length;
+            int storeys = Mathf.Clamp(Mathf.RoundToInt(height / V2.BuildingManagerV2.ResidentialStorey),
+                V2.BuildingManagerV2.MinTubeHouseStoreys, V2.BuildingManagerV2.MaxTubeHouseStoreys);
+            float storeyH = V2.BuildingManagerV2.ResidentialStorey;
+            float wallH = storeys * storeyH;
+
+            Color32 wall = TubeWallPalette[variant];
+            Color32 trim = TubeTrimPalette[variant];
+            Color32 roof = TubeRoofPalette[variant];
+
+            // Keep a narrow 0.10 m party-wall seam so adjacent 4 m lots stand tightly without Z-fighting.
+            float bodyW = Mathf.Max(2.5f, width - 0.10f);
+            const float balconyDepth = 0.90f;
+            const float frontMargin = 0.05f;
+            const float backMargin = 0.25f;
+            float frontZ = depth * 0.5f - frontMargin - balconyDepth;
+            float backZ = -depth * 0.5f + backMargin;
+            float bodyD = Mathf.Max(4f, frontZ - backZ);
+            float bodyZ = (frontZ + backZ) * 0.5f;
+
+            mesh.SetFrame(center + Vector3.up * 0.02f, quarterTurns);
+            if (!detailed)
+            {
+                mesh.AddSimpleBox(new Vector3(0f, wallH * 0.5f, 0f),
+                    new Vector3(bodyW, wallH, depth - 0.30f), wall, roof);
+                mesh.SetFrame(Vector3.zero, 0);
+                return;
+            }
+
+            float hx = bodyW * 0.5f;
+            Color32 backWall = Darken(wall, 0.92f);
+            // Main shaft: painted front (+Z), muted back (-Z), windowless cement party walls (±X), roof deck (+Y).
+            mesh.AddQuad(new Vector3(-hx, 0f, frontZ), new Vector3(hx, 0f, frontZ),
+                new Vector3(hx, wallH, frontZ), new Vector3(-hx, wallH, frontZ), Vector3.forward, wall, BuildingSurface.Masonry);
+            mesh.AddQuad(new Vector3(hx, 0f, backZ), new Vector3(-hx, 0f, backZ),
+                new Vector3(-hx, wallH, backZ), new Vector3(hx, wallH, backZ), Vector3.back, backWall, BuildingSurface.Masonry);
+            mesh.AddQuad(new Vector3(hx, 0f, frontZ), new Vector3(hx, 0f, backZ),
+                new Vector3(hx, wallH, backZ), new Vector3(hx, wallH, frontZ), Vector3.right, TubePartyWall, BuildingSurface.Masonry);
+            mesh.AddQuad(new Vector3(-hx, 0f, backZ), new Vector3(-hx, 0f, frontZ),
+                new Vector3(-hx, wallH, frontZ), new Vector3(-hx, wallH, backZ), Vector3.left, TubePartyWall, BuildingSurface.Masonry);
+            mesh.AddQuad(new Vector3(-hx, wallH, frontZ), new Vector3(hx, wallH, frontZ),
+                new Vector3(hx, wallH, backZ), new Vector3(-hx, wallH, backZ), Vector3.up, roof, BuildingSurface.Roof);
+
+            // Front threshold paving beneath the projecting 2nd-floor balcony.
+            mesh.AddFlatQuad(-hx, frontZ, hx, depth * 0.5f - frontMargin, 0.02f, LotPaving);
+
+            var bodyCenter = new Vector3(0f, wallH * 0.5f, bodyZ);
+            var bodySize = new Vector3(bodyW, wallH, bodyD);
+            var detailSize = new Vector3(bodyW, wallH, bodyD + 0.02f);
+
+            // Ground floor: rolling shutter (cửa cuốn, variants 0 & 2) or folding iron gate (cửa xếp, variants 1 & 3).
+            float doorHalf = bodyW * 0.38f;
+            const float doorTop = 2.58f;
+            bool rollingShutter = (variant & 1) == 0;
+            mesh.AddFacadeRect(bodyCenter, bodySize, 0, -doorHalf, doorHalf, 0.04f, doorTop,
+                rollingShutter ? TubeShutterMetal : TubeDoorRecess, BuildingSurface.Panel);
+            mesh.AddFacadeRect(bodyCenter, detailSize, 0, -doorHalf - 0.06f, doorHalf + 0.06f,
+                doorTop, doorTop + 0.28f, trim, BuildingSurface.Panel);
+            if (rollingShutter)
+            {
+                for (int slat = 1; slat <= 3; slat++)
+                {
+                    float sy = slat * 0.62f;
+                    mesh.AddFacadeRect(bodyCenter, detailSize, 0, -doorHalf + 0.04f, doorHalf - 0.04f,
+                        sy, sy + 0.07f, TubeShutterLine, BuildingSurface.Panel);
+                }
+            }
+            else
+            {
+                for (int bar = -1; bar <= 1; bar++)
+                {
+                    float bx = bar * doorHalf * 0.58f;
+                    mesh.AddFacadeRect(bodyCenter, detailSize, 0, bx - 0.14f, bx + 0.14f,
+                        0.08f, doorTop - 0.04f, TubeGateTeal, BuildingSurface.Panel);
+                }
+            }
+
+            // Upper floors: 0.90 m projecting balcony + glazed balcony door on front, window on rear, blank side walls.
+            float balconyW = bodyW * 0.92f;
+            Color32 balconyBody = (variant & 1) == 0 ? Darken(wall, 0.93f) : trim;
+            Color32 balconyFloor = Darken(ConcreteLight, 0.72f);
+            Color32 railAccent = (variant & 1) == 0 ? trim : Darken(wall, 0.80f);
+            float balconyZ = frontZ + balconyDepth * 0.5f;
+            var balconySize = new Vector3(balconyW, 1.05f, balconyDepth);
+            for (int floor = 1; floor < storeys; floor++)
+            {
+                float y0 = floor * storeyH;
+                var balconyCenter = new Vector3(0f, y0 + 0.525f, balconyZ);
+                mesh.AddBox(balconyCenter, balconySize, balconyBody, balconyFloor, bottom: true,
+                    wallSurface: BuildingSurface.Masonry, topSurface: BuildingSurface.Plain);
+                mesh.AddFacadeRect(balconyCenter, balconySize, 0, -balconyW * 0.46f, balconyW * 0.46f,
+                    y0 + 0.88f, y0 + 1.02f, railAccent, BuildingSurface.Panel);
+
+                Color32 frontGlass = (floor + variant) % 3 == 0 ? LitWindowGlass : WindowGlass;
+                mesh.AddFacadeRect(bodyCenter, bodySize, 0, -bodyW * 0.34f, bodyW * 0.34f,
+                    y0 + 0.95f, y0 + 2.55f, frontGlass, BuildingSurface.Glazing);
+                mesh.AddFacadeRect(bodyCenter, bodySize, 1, -bodyW * 0.28f, bodyW * 0.28f,
+                    y0 + 1.05f, y0 + 2.30f, WindowGlass, BuildingSurface.Glazing);
+            }
+
+            // Roof: flat terrace with stair penthouse (tum thang) on variants 0 & 1; low-slope metal roof on variants 2 & 3.
+            if (variant < 2)
+            {
+                mesh.AddBox(new Vector3(0f, wallH + 0.40f, frontZ - 0.14f),
+                    new Vector3(bodyW, 0.80f, 0.28f), wall, trim, wallSurface: BuildingSurface.Masonry);
+                float tumW = bodyW * 0.68f;
+                float tumD = Mathf.Min(5.2f, bodyD * 0.30f);
+                const float tumH = 2.30f;
+                var tumCenter = new Vector3(0f, wallH + tumH * 0.5f, bodyZ - bodyD * 0.10f);
+                var tumSize = new Vector3(tumW, tumH, tumD);
+                mesh.AddBox(tumCenter, tumSize, wall, roof, wallSurface: BuildingSurface.Masonry, topSurface: BuildingSurface.Roof);
+                mesh.AddFacadeRect(tumCenter, tumSize, 0, -tumW * 0.26f, tumW * 0.26f,
+                    wallH + 0.15f, wallH + 1.85f, WindowGlass, BuildingSurface.Glazing);
+            }
+            else
+            {
+                mesh.AddBox(new Vector3(0f, wallH + 0.28f, frontZ - 0.12f),
+                    new Vector3(bodyW, 0.56f, 0.24f), wall, trim, wallSurface: BuildingSurface.Masonry);
+                float yLow = wallH + 0.24f;
+                float yHigh = wallH + 1.08f;
+                float roofFront = frontZ - 0.04f;
+                float roofBack = backZ + 0.04f;
+                Color32 fascia = Darken(roof, 0.82f);
+                mesh.AddQuad(new Vector3(-hx, yLow, roofFront), new Vector3(hx, yLow, roofFront),
+                    new Vector3(hx, yHigh, roofBack), new Vector3(-hx, yHigh, roofBack),
+                    new Vector3(0f, 1f, 0.12f), roof, BuildingSurface.Roof);
+                mesh.AddQuad(new Vector3(hx, wallH, roofBack), new Vector3(-hx, wallH, roofBack),
+                    new Vector3(-hx, yHigh, roofBack), new Vector3(hx, yHigh, roofBack),
+                    Vector3.back, backWall, BuildingSurface.Masonry);
+                mesh.AddQuad(new Vector3(-hx, wallH, roofFront), new Vector3(hx, wallH, roofFront),
+                    new Vector3(hx, yLow, roofFront), new Vector3(-hx, yLow, roofFront),
+                    Vector3.forward, fascia, BuildingSurface.Panel);
+                mesh.AddTriangle(new Vector3(hx, wallH, roofFront), new Vector3(hx, wallH, roofBack),
+                    new Vector3(hx, yHigh, roofBack), Vector3.right, TubePartyWall, BuildingSurface.Masonry);
+                mesh.AddTriangle(new Vector3(-hx, wallH, roofBack), new Vector3(-hx, wallH, roofFront),
+                    new Vector3(-hx, yHigh, roofBack), Vector3.left, TubePartyWall, BuildingSurface.Masonry);
+            }
+            mesh.SetFrame(Vector3.zero, 0);
+        }
+
         private static void BuildNarrowHome(MeshBuilder mesh, BuildingVisual cell, int style, float size, bool detail, bool metres)
         {
             var paving = new Color32(185, 177, 158, 255);
