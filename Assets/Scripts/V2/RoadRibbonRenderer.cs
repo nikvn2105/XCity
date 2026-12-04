@@ -143,7 +143,7 @@ namespace XCity.V2
             }
             if (!_net.TryGetEdge(id, out var edge)) { _owners.Remove(id); return; }
             if (owners == null) _owners.Add(id, owners = new List<int>());
-            JunctionSolver.GetEdgeTrims(_net, id, out float start, out float endTrim, _map);
+            JunctionSolver.GetRenderEdgeTrims(_net, id, out float start, out float endTrim, out bool throughStart, out bool throughEnd);
             float end = edge.Length - endTrim, from = start;
             float railStart = start > 0 ? start + JunctionSolver.GuardrailSetback : start;
             float railEnd = endTrim > 0 ? end - JunctionSolver.GuardrailSetback : end;
@@ -153,9 +153,9 @@ namespace XCity.V2
             if (RoadProfile.Get(edge.Kind).MedianHalfWidth > 0)
             {
                 _net.GetConnectedEdges(edge.StartNode, _medianArms);
-                if (_medianArms.Count >= 3) medianStart = start + 2.5f;
+                if (_medianArms.Count >= 3 && !throughStart) medianStart = start + 2.5f;
                 _net.GetConnectedEdges(edge.EndNode, _medianArms);
-                if (_medianArms.Count >= 3) medianEnd = end - 2.5f;
+                if (_medianArms.Count >= 3 && !throughEnd) medianEnd = end - 2.5f;
             }
             int previous = -1;
             for (float s = start; s < end;)
@@ -491,7 +491,7 @@ namespace XCity.V2
                 visible |= edge.Elevation != RoadElevationMode.Tunnel;
             }
             if (!visible && !_overlay) return;
-            var g = JunctionSolver.Solve(_net, id, _map);
+            var g = JunctionSolver.SolveForRendering(_net, id, _map);
             foreach (var arm in g.Arms)
             {
                 if (tunnel && ground && arm.Elevation == RoadElevationMode.Tunnel)
@@ -524,6 +524,7 @@ namespace XCity.V2
             }
             if (g.Kind == JunctionKind.DeadEnd) Walk(g.RoadwayPolygon, g.OuterPolygon);
             foreach (var arc in g.Fillets) Walk(arc.RoadwayPoints, arc.OuterPoints);
+            if (g.ThroughArmA >= 0) PaintThroughTerminal(g, detail);
             if (detail != ChunkDetail.Full) return;
             foreach (var stop in g.StopLines)
             {
@@ -583,6 +584,89 @@ namespace XCity.V2
                     _mesh.Reserve(4).AddQuad(a, b, b + hb, a + ha, a - d + b - c, CurbFace);
                 }
             }
+        }
+
+        private void PaintThroughTerminal(JunctionGeometry junction, ChunkDetail detail)
+        {
+            var a = junction.Arms[junction.ThroughArmA];
+            var b = junction.Arms[junction.ThroughArmB];
+            var profile = RoadProfile.Get(a.Kind);
+            var start = Vector(a.CenterAtTrim); var end = Vector(b.CenterAtTrim);
+            var acrossStart = Vector3.Cross(Vector3.up, Vector(a.OutwardTangent)).normalized;
+            var acrossEnd = Vector3.Cross(Vector(b.OutwardTangent), Vector3.up).normalized;
+            float median = profile.MedianHalfWidth;
+            if (median > 0) BandOnSurface(-median, median, 0, 1, .035f, Median);
+            if (detail == ChunkDetail.Far) return;
+
+            float length = Vector3.Distance(start, end);
+            var lanes = profile.Lanes;
+            for (int i = 1; i < lanes.Length; i++)
+            {
+                bool center = lanes[i - 1].Forward != lanes[i].Forward;
+                if (center && median > 0) continue;
+                float offset = (lanes[i - 1].LateralOffset + lanes[i].LateralOffset) / 2;
+                for (float s = 1.15f; s + 1.15f < length; s += 5)
+                    BandOnSurface(offset - .07f, offset + .07f, s / length,
+                        Mathf.Min(s + 2.7f, length - 1.15f) / length, .025f, center ? LanePaint : White);
+            }
+
+            void BandOnSurface(float left, float right, float from, float to, float height, Color32 color)
+            {
+                var leftStart = start + acrossStart * left;
+                var rightStart = start + acrossStart * right;
+                var leftEnd = end + acrossEnd * left;
+                var rightEnd = end + acrossEnd * right;
+                Span<Vector3> band = stackalloc Vector3[4];
+                band[0] = Vector3.Lerp(leftStart, leftEnd, from);
+                band[1] = Vector3.Lerp(rightStart, rightEnd, from);
+                band[2] = Vector3.Lerp(rightStart, rightEnd, to);
+                band[3] = Vector3.Lerp(leftStart, leftEnd, to);
+                PaintOnJunctionSurface(junction, band, height, color);
+            }
+        }
+
+        private void PaintOnJunctionSurface(JunctionGeometry junction, ReadOnlySpan<Vector3> band, float height, Color32 color)
+        {
+            // Clip the paint to each asphalt triangle so that the median follows the
+            // junction surface even when an elevated ramp raises one side of the mesh.
+            Span<Vector3> input = stackalloc Vector3[7];
+            Span<Vector3> output = stackalloc Vector3[7];
+            var lift = Vector3.up * (Lift + height);
+            var inside = (band[0] + band[1] + band[2] + band[3]) * .25f;
+            var triangles = junction.RoadwayTriangles;
+            var polygon = junction.RoadwayPolygon;
+            for (int i = 0; i < triangles.Length; i += 3)
+            {
+                int count = 3;
+                for (int j = 0; j < count; j++) input[j] = Vector(polygon[triangles[i + j]]);
+                for (int j = 0; j < band.Length && count >= 3; j++)
+                {
+                    var start = band[j];
+                    var delta = band[(j + 1) % band.Length] - start;
+                    float sign = Side(inside, start, delta) >= 0 ? 1 : -1;
+                    int clipped = 0;
+                    var previous = input[count - 1];
+                    float previousSide = sign * Side(previous, start, delta);
+                    for (int k = 0; k < count; k++)
+                    {
+                        var current = input[k];
+                        float currentSide = sign * Side(current, start, delta);
+                        if (previousSide * currentSide < 0)
+                            output[clipped++] = Vector3.Lerp(previous, current, previousSide / (previousSide - currentSide));
+                        if (currentSide >= 0) output[clipped++] = current;
+                        previous = current;
+                        previousSide = currentSide;
+                    }
+                    count = clipped;
+                    var swap = input; input = output; output = swap;
+                }
+                for (int j = 1; j + 1 < count; j++)
+                    if (Mathf.Abs(Side(input[j + 1], input[0], input[j] - input[0])) > .00001f)
+                        _mesh.Reserve(3).AddTriangle(input[0] + lift, input[j] + lift, input[j + 1] + lift, Vector3.up, color);
+            }
+
+            static float Side(Vector3 point, Vector3 start, Vector3 delta) =>
+                delta.z * (point.x - start.x) - delta.x * (point.z - start.z);
         }
 
         public void Dispose()

@@ -46,6 +46,7 @@ namespace XCity.V2
         public int[] RoadwayTriangles = Array.Empty<int>(), OuterTriangles = Array.Empty<int>();
         public StopLineSpec[] StopLines = Array.Empty<StopLineSpec>();
         public CrosswalkSpec[] Crosswalks = Array.Empty<CrosswalkSpec>();
+        internal int ThroughArmA = -1, ThroughArmB = -1;
     }
 
     public static class JunctionSolver
@@ -79,7 +80,7 @@ namespace XCity.V2
             }
         }
 
-        private static JunctionGeometry Layout(RoadNetworkV2 network, EntityId nodeId)
+        private static JunctionGeometry Layout(RoadNetworkV2 network, EntityId nodeId, bool forRendering)
         {
             if (!network.TryGetNode(nodeId, out var node)) throw new ArgumentException("Unknown road node.", nameof(nodeId));
             var ids = new List<EntityId>();
@@ -138,6 +139,8 @@ namespace XCity.V2
                 }
             }
             bool groundRampJunction = IsGroundRampJunction(arms);
+            int throughA = -1, throughB = -1;
+            bool terminal = forRendering && TryFindRampTerminal(arms, out throughA, out throughB);
             for (int i = 0; i < arms.Length; i++)
             {
                 ref var arm = ref arms[i];
@@ -149,7 +152,16 @@ namespace XCity.V2
                     network.GetConnectedEdges(arm.IsStartOfEdge ? edge.EndNode : edge.StartNode, ids);
                     if (ids.Count == 1) trimLimit = .65f;
                 }
-                arm.TrimDistance = Math.Min(arm.TrimDistance, trimLimit * edge.Length);
+                float setbackLimit = trimLimit * edge.Length;
+                if (terminal)
+                {
+                    float mainWidth = 2 * arms[throughA].HalfWidth;
+                    // A road width bounds the main mouth. Give the ramp one extra ramp
+                    // width to clear the shoulder when it approaches at a shallow angle.
+                    float widthLimit = arm.Kind == RoadKind.HighwayRamp ? mainWidth + 2 * arm.HalfWidth : mainWidth;
+                    setbackLimit = Math.Min(setbackLimit, widthLimit);
+                }
+                arm.TrimDistance = Math.Min(arm.TrimDistance, setbackLimit);
                 edge.Curve.SampleAtDistance(arm.IsStartOfEdge ? arm.TrimDistance : edge.Length - arm.TrimDistance,
                     out arm.CenterAtTrim, out var tangent);
                 arm.OutwardTangent = arm.IsStartOfEdge ? tangent : tangent * -1;
@@ -160,26 +172,50 @@ namespace XCity.V2
                 arm.LeftOuterEdge = arm.CenterAtTrim - right * arm.HalfWidth;
                 arm.RightOuterEdge = arm.CenterAtTrim + right * arm.HalfWidth;
             }
-            return new JunctionGeometry { NodeId = nodeId, Center = node.Position, PlaneNormal = Up, Arms = arms, Kind = kind };
+            return new JunctionGeometry
+            {
+                NodeId = nodeId, Center = node.Position, PlaneNormal = Up, Arms = arms, Kind = kind,
+                ThroughArmA = terminal ? throughA : -1, ThroughArmB = terminal ? throughB : -1
+            };
         }
 
         public static void GetEdgeTrims(RoadNetworkV2 network, EntityId edgeId, out float trimStart, out float trimEnd,
             ContinuousHeightmap terrain = null)
+            => GetEdgeTrims(network, edgeId, false, out trimStart, out trimEnd, out _, out _);
+
+        internal static void GetRenderEdgeTrims(RoadNetworkV2 network, EntityId edgeId, out float trimStart, out float trimEnd,
+            out bool throughStart, out bool throughEnd)
+            => GetEdgeTrims(network, edgeId, true, out trimStart, out trimEnd, out throughStart, out throughEnd);
+
+        private static void GetEdgeTrims(RoadNetworkV2 network, EntityId edgeId, bool forRendering,
+            out float trimStart, out float trimEnd, out bool throughStart, out bool throughEnd)
         {
             if (!network.TryGetEdge(edgeId, out var edge)) throw new ArgumentException("Unknown road edge.", nameof(edgeId));
-            trimStart = FindTrim(edge.StartNode);
-            trimEnd = FindTrim(edge.EndNode);
-            float FindTrim(EntityId node)
+            trimStart = FindTrim(edge.StartNode, out throughStart);
+            trimEnd = FindTrim(edge.EndNode, out throughEnd);
+            float FindTrim(EntityId node, out bool through)
             {
-                foreach (var arm in Layout(network, node).Arms)
-                    if (arm.EdgeId == edgeId) return arm.TrimDistance;
+                var layout = Layout(network, node, forRendering);
+                for (int i = 0; i < layout.Arms.Length; i++)
+                {
+                    var arm = layout.Arms[i];
+                    if (arm.EdgeId != edgeId) continue;
+                    through = i == layout.ThroughArmA || i == layout.ThroughArmB;
+                    return arm.TrimDistance;
+                }
                 throw new InvalidOperationException("Edge missing from node adjacency.");
             }
         }
 
         public static JunctionGeometry Solve(RoadNetworkV2 network, EntityId nodeId, ContinuousHeightmap terrain = null)
+            => Solve(network, nodeId, terrain, false);
+
+        internal static JunctionGeometry SolveForRendering(RoadNetworkV2 network, EntityId nodeId, ContinuousHeightmap terrain = null)
+            => Solve(network, nodeId, terrain, true);
+
+        private static JunctionGeometry Solve(RoadNetworkV2 network, EntityId nodeId, ContinuousHeightmap terrain, bool forRendering)
         {
-            var geometry = Layout(network, nodeId);
+            var geometry = Layout(network, nodeId, forRendering);
             var arms = geometry.Arms;
             bool groundRampJunction = IsGroundRampJunction(arms);
             bool ground = terrain != null && Array.TrueForAll(arms, a => a.Elevation == RoadElevationMode.Ground);
@@ -200,6 +236,11 @@ namespace XCity.V2
             double det = xx * zz - xz * xz;
             geometry.PlaneNormal = new Vec3((float)((xz * zy - zz * xy) / det), 1, (float)((xz * xy - xx * zy) / det)).Normalized;
             if (arms.Length == 0 || geometry.Kind == JunctionKind.StraightThrough) return geometry;
+            if (geometry.ThroughArmA >= 0)
+            {
+                BuildRampTerminal(geometry);
+                return geometry;
+            }
             if (arms.Length == 1)
             {
                 var a = arms[0];
@@ -266,6 +307,108 @@ namespace XCity.V2
             geometry.RoadwayTriangles = MeshTriangles(geometry.RoadwayPolygon);
             geometry.OuterTriangles = MeshTriangles(geometry.OuterPolygon);
             return geometry;
+        }
+
+        private static void BuildRampTerminal(JunctionGeometry geometry)
+        {
+            var arms = geometry.Arms;
+            var road = new List<Vec3>(3 * arms.Length);
+            var outer = new List<Vec3>(3 * arms.Length);
+            var stops = new List<StopLineSpec>(2);
+            var roadBounds = MouthBounds(arms, false).Expand(.001f);
+            var outerBounds = MouthBounds(arms, true).Expand(.001f);
+            geometry.Fillets = new FilletArc[arms.Length];
+            for (int i = 0; i < arms.Length; i++)
+            {
+                int j = (i + 1) % arms.Length;
+                var a = arms[i]; var b = arms[j];
+                var arc = new FilletArc
+                {
+                    ArmIndexA = i, ArmIndexB = j,
+                    RoadwayPoints = RampTerminalCorner(a, b, a.RightRoadwayEdge, b.LeftRoadwayEdge, roadBounds),
+                    OuterPoints = RampTerminalCorner(a, b, a.RightOuterEdge, b.LeftOuterEdge, outerBounds)
+                };
+                geometry.Fillets[i] = arc;
+                Append(road, arc.RoadwayPoints);
+                Append(outer, arc.OuterPoints);
+                if (a.Kind == RoadKind.HighwayRamp && !a.IsStartOfEdge && RampStopClearsMain(geometry, a))
+                    stops.Add(new StopLineSpec
+                    {
+                        EdgeId = a.EdgeId, Left = a.LeftRoadwayEdge, Right = a.RightRoadwayEdge,
+                        OutwardTangent = a.OutwardTangent, DistanceFromNode = a.TrimDistance
+                    });
+            }
+            geometry.StopLines = stops.ToArray();
+            geometry.RoadwayPolygon = road.ToArray();
+            geometry.OuterPolygon = outer.ToArray();
+            if (TryMeshTriangles(geometry.RoadwayPolygon, out geometry.RoadwayTriangles) &&
+                TryMeshTriangles(geometry.OuterPolygon, out geometry.OuterTriangles)) return;
+
+            // Short or strongly curved arms can overlap at the mouth. Their capped
+            // envelope still provides a surface when there is no room for a bevel.
+            geometry.Fillets = Array.Empty<FilletArc>();
+            geometry.RoadwayPolygon = ConvexMouths(arms, false);
+            geometry.OuterPolygon = ConvexMouths(arms, true);
+            geometry.RoadwayTriangles = MeshTriangles(geometry.RoadwayPolygon);
+            geometry.OuterTriangles = MeshTriangles(geometry.OuterPolygon);
+        }
+
+        private static bool RampStopClearsMain(JunctionGeometry geometry, JunctionArm ramp)
+        {
+            var a = geometry.Arms[geometry.ThroughArmA];
+            var b = geometry.Arms[geometry.ThroughArmB];
+            var origin = RoadIntersectionMath.XZ(a.CenterAtTrim);
+            var axis = (RoadIntersectionMath.XZ(b.CenterAtTrim) - origin).Normalized;
+            // A shallow merge can still share the outside lane at the trimmed mouth.
+            // Keep a stop bar only where its full width fits on the separate ramp.
+            float left = Offset(ramp.LeftRoadwayEdge), right = Offset(ramp.RightRoadwayEdge);
+            return Math.Min(left, right) >= a.RoadwayHalfWidth || Math.Max(left, right) <= -a.RoadwayHalfWidth;
+
+            float Offset(Vec3 point) => Vec2.Cross(axis,
+                RoadIntersectionMath.XZ(point + ramp.OutwardTangent * VehicleSimulationV2.StopLineNear) - origin);
+        }
+
+        private static Vec3[] RampTerminalCorner(JunctionArm a, JunctionArm b, Vec3 start, Vec3 end, Bounds2D bounds)
+        {
+            var d = RoadIntersectionMath.XZ(a.OutwardTangent);
+            var e = RoadIntersectionMath.XZ(b.OutwardTangent);
+            var delta = RoadIntersectionMath.XZ(end - start);
+            float cross = Vec2.Cross(d, e);
+            var corner = Vec3.Lerp(start, end, .5f);
+            if (Math.Abs(cross) > .001f)
+            {
+                float da = Vec2.Cross(delta, e) / cross, db = Vec2.Cross(delta, d) / cross;
+                var first = start + a.OutwardTangent * da;
+                var second = end + b.OutwardTangent * db;
+                // Beyond a capped mouth, bevel directly between the two edges. When
+                // the shoulder intersection fits inside the mouths, keep its corner.
+                if (da < -.02f && db < -.02f && bounds.Contains(RoadIntersectionMath.XZ(first)))
+                    corner = a.Kind != RoadKind.HighwayRamp ? first : b.Kind != RoadKind.HighwayRamp ? second : Vec3.Lerp(first, second, .5f);
+            }
+            return new[] { start, corner, end };
+        }
+
+        private static bool TryFindRampTerminal(JunctionArm[] arms, out int first, out int second)
+        {
+            first = second = -1;
+            if (arms.Length < 3 || arms.Length > 4) return false;
+            for (int i = 0; i < arms.Length; i++)
+            {
+                var arm = arms[i];
+                if (arm.Kind == RoadKind.HighwayRamp)
+                {
+                    if (arm.Elevation == RoadElevationMode.Tunnel) return false;
+                    continue;
+                }
+                if (arm.Elevation != RoadElevationMode.Ground || RoadBuilderV2.IsHighwayKind(arm.Kind) ||
+                    arm.Kind == RoadKind.Pedestrian) return false;
+                if (first < 0) first = i;
+                else if (second < 0 && arm.Kind == arms[first].Kind) second = i;
+                else return false;
+            }
+            if (second < 0) return false;
+            if (arms[first].Kind == RoadKind.OneWay && arms[first].IsStartOfEdge == arms[second].IsStartOfEdge) return false;
+            return MathF.Cos(arms[first].Azimuth - arms[second].Azimuth) < -MathF.Cos(5 * MathF.PI / 180);
         }
 
         private static bool IsGroundRampJunction(JunctionArm[] arms)
@@ -384,13 +527,20 @@ namespace XCity.V2
 
         private static int[] MeshTriangles(Vec3[] polygon)
         {
+            if (!TryMeshTriangles(polygon, out var triangles))
+                throw new InvalidOperationException("Insufficient clearance for a simple junction boundary.");
+            return triangles;
+        }
+
+        private static bool TryMeshTriangles(Vec3[] polygon, out int[] indices)
+        {
             // Project onto ZX: positive signed area corresponds to an upward 3D normal.
             var flat = new Vec2[polygon.Length];
             for (int i = 0; i < flat.Length; i++) flat[i] = new Vec2(polygon[i].Z, polygon[i].X);
             var triangles = new List<int>();
-            if (!TriangulatePolygon(flat, triangles))
-                throw new InvalidOperationException("Insufficient clearance for a simple junction boundary.");
-            return triangles.ToArray();
+            bool valid = TriangulatePolygon(flat, triangles);
+            indices = valid ? triangles.ToArray() : Array.Empty<int>();
+            return valid;
         }
 
         private static double Turn(Vec2 a, Vec2 b, Vec2 c) =>
