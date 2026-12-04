@@ -482,12 +482,46 @@ namespace XCity.V2
             return changed;
         }
 
-        internal bool ApplyPaintHistory(IReadOnlyDictionary<EntityId, ZoneSlot> expected, IReadOnlyDictionary<EntityId, ZoneSlot> target)
+        internal void CollectPaintSlots(Vec2 point, int depth, bool wholeSide, HashSet<EntityId> selection)
+        {
+            SyncWithRoadNetwork();
+            const float reach = ZoneUnit;
+            _slotIndex.QueryRadius(point, reach, _hits);
+            ZoneSlot nearest = default;
+            float best = reach * reach;
+            foreach (var id in _hits)
+            {
+                ref var slot = ref _slots.GetRef(id);
+                var box = slot.Footprint;
+                Vec2 offset = point - box.Center;
+                var axis = new Vec2(box.Cos, box.Sin);
+                float x = Math.Max(0, MathF.Abs(Vec2.Dot(offset, axis)) - box.HalfWidth);
+                float z = Math.Max(0, MathF.Abs(Vec2.Dot(offset, axis.PerpLeft)) - box.HalfDepth);
+                float distance = x * x + z * z;
+                if (distance > best || (distance == best && nearest.Id.IsValid && id.CompareTo(nearest.Id) >= 0)) continue;
+                nearest = slot;
+                best = distance;
+            }
+            if (!nearest.Id.IsValid || !_strips.TryGetValue(nearest.EdgeId, out var strip)) return;
+            int first = wholeSide ? 0 : nearest.Col;
+            int last = wholeSide ? strip.Columns : nearest.Col + 1;
+            for (int col = first; col < last; col++)
+            for (int row = 0; row < (wholeSide ? MaxDepth : Math.Clamp(depth, 1, MaxDepth)); row++)
+            {
+                var id = strip.At(nearest.Side, col, row);
+                if (id.IsValid) selection.Add(id);
+            }
+        }
+
+        internal static bool CanPaint(in ZoneSlot slot, ZoneCategory category, ZoneDensity density) =>
+            !slot.Blocked && !slot.OccupyingBuilding.IsValid && (slot.Category != category || slot.Density != density);
+
+        internal bool ApplyPaintHistory(IReadOnlyDictionary<EntityId, ZoneSlot> expected, IReadOnlyDictionary<EntityId, ZoneSlot> target, bool requireBuildable = false)
         {
             SyncWithRoadNetwork();
             foreach (var pair in expected)
             {
-                if (!_slots.TryGet(pair.Key, out var slot) || slot.OccupyingBuilding.IsValid ||
+                if (!_slots.TryGet(pair.Key, out var slot) || slot.OccupyingBuilding.IsValid || requireBuildable && slot.Blocked ||
                     slot.Category != pair.Value.Category || slot.Density != pair.Value.Density) return false;
             }
             foreach (var pair in target)

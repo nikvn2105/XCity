@@ -208,7 +208,7 @@ namespace XCity
             {
                 if (!city.Zones.TryGetSlot(id, out var zone) || zone.Blocked) continue;
                 _activeTool = BuildTool.Residential;
-                _fillStripV2 = true;
+                _zoneFillByToolV2[0] = true;
                 var categoryBefore = zone.Category;
                 if (categoryBefore == ZoneCategory.Residential) continue;
                 int zoneCash = city.Economy.Money;
@@ -260,6 +260,78 @@ namespace XCity
                 var b = Ground(origin.X + 20);
                 var req = new RoadBuildRequest { Curve = CubicBezier3D.Line(a, b), Kind = RoadKind.Street, Budget = fresh.Economy.Money };
                 if (!RoadBuilderV2.QuoteRoad(fresh.Roads, fresh.Terrain, req, out var plan) || !fresh.Economy.TryBuildRoad(plan)) continue;
+                _camTarget = new Vector3(origin.X, a.Y, z);
+                _camDistance = 45;
+                UpdateCameraTransform();
+                fresh.Zones.SyncWithRoadNetwork();
+                fresh.Zones.QuerySlots(new Bounds2D(origin.X - 30, z - 24, origin.X + 30, z + 24), slots);
+                ZoneSlot frontage = default;
+                foreach (var id in slots)
+                    if (fresh.Zones.TryGetSlot(id, out var lot) && lot.Row == 0 && !lot.Blocked &&
+                        lot.Col > 2 && lot.OccupyingBuilding == default)
+                    { frontage = lot; break; }
+                if (!frontage.Id.IsValid) continue;
+
+                foreach (var category in _buildCategories)
+                    foreach (var option in category.Options)
+                        if (option.Tool == BuildTool.Residential && option.DeepZoning)
+                            PickBuildOption(category, option);
+                if (!UsingDeepZoning || !_zoneDepthRow.gameObject.activeInHierarchy ||
+                    !_residentialDensityRow.gameObject.activeInHierarchy)
+                    throw new InvalidOperationException("The residential zoning card did not show the depth and density controls.");
+                _gestureToolV2 = _activeTool;
+                _zoneFillByToolV2[0] = false;
+                var frontagePoint = frontage.Footprint.Center;
+                var towardCamera = Quaternion.Euler(0, _camYaw, 0) * Vector3.back;
+                _camTarget = new Vector3(frontagePoint.X, a.Y, frontagePoint.Z) + towardCamera * 12f;
+                _camPitch = 66f;
+                UpdateCameraTransform();
+                _zoneDepthButtons[0].onClick.Invoke();
+                PaintZoneV2(frontagePoint);
+                if (_zoneSelectionV2.Count != 1) throw new InvalidOperationException("The one-row brush exceeded its frontage.");
+                _zoneDepthButtons[3].onClick.Invoke();
+                PaintZoneV2(frontagePoint);
+                if (_zoneSelectionV2.Count != 4) throw new InvalidOperationException("The four-row brush did not select the full column.");
+                FinishZoneStrokeV2();
+                if (!_zoneConfirmV2.interactable || !fresh.Zones.TryGetSlot(frontage.Id, out var unchanged) ||
+                    unchanged.Category != ZoneCategory.None)
+                    throw new InvalidOperationException("A zone preview changed live state before confirmation.");
+                yield return CaptureSize(1280, 590, "zone-preview-phone");
+                yield return CaptureSize(1120, 840, "zone-preview-tablet");
+                CancelWorldGestureV2();
+                if (!fresh.Zones.TryGetSlot(frontage.Id, out unchanged) || unchanged.Category != ZoneCategory.None)
+                    throw new InvalidOperationException("Cancelling a zone preview painted the map.");
+                PaintZoneV2(frontagePoint);
+                FinishZoneStrokeV2();
+                _zoneConfirmV2.onClick.Invoke();
+                if (!fresh.Zones.TryGetSlot(frontage.Id, out var paintedLot) ||
+                    paintedLot.Category != ZoneCategory.Residential || paintedLot.Density != ZoneDensity.Low ||
+                    !_powerWarning.gameObject.activeSelf || fresh.Economy.Utilities.UnpoweredZones != 0 ||
+                    fresh.Economy.WaitingZones(ZoneGrowthReason.NoPower) != 1)
+                    throw new InvalidOperationException("Zone confirm failed to warn about the empty frontage.");
+                yield return CaptureSize(1280, 590, "zone-brush-and-warning-phone");
+                yield return CaptureSize(1120, 840, "zone-brush-and-warning-tablet");
+                if (!_worldV2.UndoTerrain() || !fresh.Zones.TryGetSlot(frontage.Id, out unchanged) ||
+                    unchanged.Category != ZoneCategory.None)
+                    throw new InvalidOperationException("Undo failed to restore an empty zone.");
+                _quickBuildV2 = true;
+                PaintZoneV2(frontagePoint);
+                FinishZoneStrokeV2();
+                _quickBuildV2 = false;
+                if (_zoneReviewV2.activeSelf || !fresh.Zones.TryGetSlot(frontage.Id, out paintedLot) ||
+                    paintedLot.Category != ZoneCategory.Residential)
+                    throw new InvalidOperationException("Quick build did not apply the same zone preview.");
+                SelectTool(BuildTool.Pan);
+                _gestureToolV2 = _activeTool;
+                InspectV2(frontagePoint);
+                if (!_infoOpen || !_infoBody.text.Contains(UiText.ZoneGrowth(ZoneGrowthReason.NoPower, ZoneCategory.Residential)))
+                    throw new InvalidOperationException("Zone inspector did not report the power blocker.");
+                yield return CaptureSize(1280, 590, "zone-diagnosis-phone");
+                yield return CaptureSize(1120, 840, "zone-diagnosis-tablet");
+                _powerWarning.onClick.Invoke();
+                if (SelectedOverlay != CityOverlayMode.Power)
+                    throw new InvalidOperationException("The empty-zone warning did not open the power overlay.");
+                CloseInfoView();
                 for (int side = -1; side <= 1 && !built; side += 2)
                     built = fresh.Buildings.TryPlaceManual(BuildingModel.RowHouse, new Vec2(origin.X, z + side * 10), 0, 1, out _);
                 if (built)

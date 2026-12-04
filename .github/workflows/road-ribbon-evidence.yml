@@ -70,6 +70,10 @@ jobs:
           test -s evidence/save-v2/new-city-road-house.png
           test -s evidence/save-v2/v2-tablet.png
           test -s evidence/save-v2/v2-road-review.png
+          for fixture in zone-preview zone-brush-and-warning zone-diagnosis; do
+            test -s "evidence/save-v2/$fixture-phone.png"
+            test -s "evidence/save-v2/$fixture-tablet.png"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -34,7 +34,7 @@ namespace XCity
         private Button _hudOverlayButton;
         private Image _hudOverlayMark;
         private Button _powerWarning;
-        private Button _waterWarning;
+        private Button _waterWarning, _sewageWarning;
         private Button _trafficWarning, _redoBuildButton;
 
         private RectTransform _toastRoot;
@@ -159,7 +159,7 @@ namespace XCity
         {
             var right = Vector2.one;
             const float rightMargin = 16f;
-            const float stripWidth = 3f * HudWarningWidth + 2f * UiTheme.SpaceSmall;
+            const float stripWidth = 4f * HudWarningWidth + 3f * UiTheme.SpaceSmall;
             var strip = BuildRect(_safeAreaRoot, "HudWarnings", right, right,
                 new Vector2(-rightMargin - stripWidth, -HudSecondaryTop - UiTheme.MinTouch),
                 new Vector2(-rightMargin, -HudSecondaryTop));
@@ -171,6 +171,7 @@ namespace XCity
 
             _powerWarning = CreateHudWarning(strip, UiIcon.Bolt, UiText.HudPowerWarning, CityOverlayMode.Power);
             _waterWarning = CreateHudWarning(strip, UiIcon.Water, UiText.HudWaterWarning, CityOverlayMode.Water);
+            _sewageWarning = CreateHudWarning(strip, UiIcon.Water, UiText.HudSewageWarning, CityOverlayMode.Sewage);
             _trafficWarning = CreateHudWarning(strip, UiIcon.Road, UiText.HudTrafficWarning, CityOverlayMode.Traffic);
         }
 

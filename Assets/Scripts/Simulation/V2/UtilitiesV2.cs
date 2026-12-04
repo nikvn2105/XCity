@@ -222,24 +222,37 @@ namespace XCity.V2
                 }
         }
 
-        internal bool HasDevelopmentHeadroom(EntityId edgeId, ZoneCategory category)
+        private static readonly (int Power, int Water, int Sewage)[] DevelopmentDemand =
         {
-            if (!_roads.TryGetEdge(edgeId, out var edge) || !Conducts(edge.Kind)) return false;
-            ref var supply = ref _supplies[Root(_nodeIndex[edge.StartNode])];
-            var cell = new BuildingFacts
-            {
-                Level = 1,
-                Type = category == ZoneCategory.Residential ? CellType.Residential :
-                category == ZoneCategory.Commercial ? CellType.Commercial : CellType.Industrial
-            };
+            default, PeakDemand(CellType.Residential), PeakDemand(CellType.Commercial), PeakDemand(CellType.Industrial)
+        };
+
+        private static (int Power, int Water, int Sewage) PeakDemand(CellType type)
+        {
+            var cell = new BuildingFacts { Level = 1, Type = type };
             int power = 0, water = 0;
             for (int hour = 0; hour < 24; hour++)
             {
                 power = Math.Max(power, UtilityCatalog.PowerDemandKw(cell, hour));
                 water = Math.Max(water, UtilityCatalog.WaterDemandM3h(cell, hour));
             }
-            return supply.Power >= power && supply.Clean >= water && supply.Sewage >= UtilityCatalog.SewageDemandM3h(cell, water);
+            return (power, water, UtilityCatalog.SewageDemandM3h(cell, water));
         }
+
+        internal ZoneGrowthReason DevelopmentIssue(EntityId edgeId, ZoneCategory category)
+        {
+            if (!_roads.TryGetEdge(edgeId, out var edge) || !Conducts(edge.Kind) ||
+                !_nodeIndex.TryGetValue(edge.StartNode, out int node)) return ZoneGrowthReason.NoPower;
+            ref var supply = ref _supplies[Root(node)];
+            var demand = DevelopmentDemand[(int)category];
+            if (supply.Power < demand.Power) return ZoneGrowthReason.NoPower;
+            if (supply.Clean < demand.Water) return ZoneGrowthReason.NoWater;
+            if (supply.Sewage < demand.Sewage) return ZoneGrowthReason.NoSewage;
+            return ZoneGrowthReason.Waiting;
+        }
+
+        internal bool HasDevelopmentHeadroom(EntityId edgeId, ZoneCategory category) =>
+            DevelopmentIssue(edgeId, category) == ZoneGrowthReason.Waiting;
 
         private static bool Allocate(int network, int load, ref int available, ref byte failedTier, byte tier)
         {

@@ -47,6 +47,69 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void TenEmptyFrontagesReportPowerThenWaterAndSewage()
+        {
+            var c = new City();
+            var economy = new CityEconomyV2(c.Buildings);
+            for (ushort col = 12; col < 22; col++)
+            {
+                c.Zones.SyncWithRoadNetwork();
+                Assert.True(c.Zones.TryGetSlot(c.West, -1, col, 0, out var slot));
+                Assert.True(c.Zones.TryAssignZone(slot.Id, ZoneCategory.Residential, ZoneDensity.Low));
+            }
+            economy.Tick();
+            Assert.Equal(0, economy.Population);
+            Assert.Equal(0, economy.Utilities.UnpoweredZones);
+            Assert.Equal(10, economy.WaitingZones(ZoneGrowthReason.NoPower));
+
+            c.Place(BuildingModel.GasPlant, 66, 70);
+            economy.RefreshZoneGrowthReport(refreshUtilities: true);
+            Assert.Equal(0, economy.WaitingZones(ZoneGrowthReason.NoPower));
+            Assert.Equal(10, economy.WaitingZones(ZoneGrowthReason.NoWater));
+
+            c.Place(BuildingModel.LargeWaterPump, 35, 89.9f);
+            economy.RefreshZoneGrowthReport(refreshUtilities: true);
+            Assert.Equal(10, economy.WaitingZones(ZoneGrowthReason.NoSewage));
+            for (int i = 0; i < 2048; i++) economy.RefreshZoneGrowthReport();
+            long baseline = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 256; i++) economy.RefreshZoneGrowthReport();
+            Assert.Equal(baseline, GC.GetAllocatedBytesForCurrentThread());
+        }
+
+        [Fact]
+        public void UnpoweredNetworkDoesNotBlockGrowthOnServedRoad()
+        {
+            var c = new City();
+            var remote = c.Link(c.Roads.AddNode(new Vec3(20, 2, 35)), c.Roads.AddNode(new Vec3(200, 2, 35)));
+            var disconnected = c.Place(BuildingModel.RowHouse, 90, 33);
+            c.PlaceWaterWorks();
+            c.Place(BuildingModel.GasPlant, 66, 70);
+            c.Zones.FillEdgeSide(c.East, -1, ZoneCategory.Residential, ZoneDensity.Low);
+            c.Zones.FillEdgeSide(remote, 1, ZoneCategory.Residential, ZoneDensity.Low);
+            var economy = new CityEconomyV2(c.Buildings, seed: 42);
+            var ids = new System.Collections.Generic.List<EntityId>();
+            int last = 0;
+            for (int tick = 1; tick <= 161; tick++)
+            {
+                economy.Tick();
+                c.Buildings.CopyIds(ids);
+                int grown = 0;
+                foreach (var id in ids)
+                {
+                    ref var b = ref c.Buildings.GetSimulationRef(id);
+                    if (!b.OwnerParcel.IsValid) continue;
+                    Assert.Equal(c.East, b.Access.EdgeId);
+                    grown++;
+                }
+                Assert.InRange(grown - last, 0, (tick - 1) % 40 == 0 ? 1 : 0);
+                last = grown;
+            }
+            Assert.True(last > 0);
+            Assert.False(c.Buildings.GetSimulationRef(disconnected).Powered);
+            Assert.True(economy.WaitingZones(ZoneGrowthReason.NoPower) > 0);
+        }
+
+        [Fact]
         public void HourlyLoadsWindAndSeparateUtilityNetworks()
         {
             var c = new City();
