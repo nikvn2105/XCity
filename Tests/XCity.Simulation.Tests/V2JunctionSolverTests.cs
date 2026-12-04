@@ -31,6 +31,101 @@ namespace XCity.Tests
         private static double Turn(Vec2 a, Vec2 b, Vec2 c) =>
             ((double)b.X - a.X) * ((double)c.Z - a.Z) - ((double)b.Z - a.Z) * ((double)c.X - a.X);
 
+        private static double Area(Vec3[] points)
+        {
+            double area = 0;
+            for (int i = 1; i + 1 < points.Length; i++)
+                area += Turn(Flat(points[0]), Flat(points[i]), Flat(points[i + 1])) / 2;
+            return Math.Abs(area);
+        }
+
+        [Theory]
+        [InlineData(20, 73, false)]
+        [InlineData(25, 0, true)]
+        [InlineData(45, 37, true)]
+        [InlineData(90, 0, true)]
+        public void DiamondRampTerminalHasCompactFootprintAndRampOnlyStopLine(float angle, float heading, bool separateRamp)
+        {
+            var network = new RoadNetworkV2();
+            var node = network.AddNode(new Vec3(160, 0, 160));
+            Arm(network, node, heading, RoadKind.Avenue);
+            Arm(network, node, heading + 180, RoadKind.Avenue, reverse: true);
+            var ramp = Arm(network, node, heading + angle, RoadKind.HighwayRamp, reverse: true);
+            var g = JunctionSolver.SolveForRendering(network, node);
+            float avenue = RoadProfile.Get(RoadKind.Avenue).HalfWidth;
+            float rampWidth = RoadProfile.Get(RoadKind.HighwayRamp).HalfWidth;
+            if (angle >= RoadIntersectionMath.MinIntersectionAngleDeg)
+                Console.WriteLine(Describe("Original", JunctionSolver.Solve(network, node)));
+            var diagnostics = Describe("Rendered", g);
+            Console.WriteLine(diagnostics);
+            float limit = 2 * (avenue + rampWidth);
+            // One avenue width times the combined avenue and ramp widths.
+            Assert.True(Area(g.RoadwayPolygon) <= 2 * avenue * limit, diagnostics);
+            float radiusLimit = MathF.Sqrt(limit * limit + avenue * avenue) + .01f;
+            Bounded(g.RoadwayPolygon);
+            Bounded(g.OuterPolygon);
+            Polygon(g.RoadwayPolygon, g.RoadwayTriangles);
+            Polygon(g.OuterPolygon, g.OuterTriangles);
+            if (separateRamp) Assert.Equal(ramp, Assert.Single(g.StopLines).EdgeId);
+            else Assert.Empty(g.StopLines);
+            Assert.Empty(g.Crosswalks);
+            Assert.Equal(3, g.Fillets.Length);
+            CheckRenderMouths(network, g);
+
+            void Bounded(Vec3[] polygon)
+            {
+                foreach (var point in polygon)
+                    Assert.True((Flat(point) - Flat(g.Center)).Length <= radiusLimit, diagnostics);
+            }
+
+            string Describe(string phase, JunctionGeometry geometry) =>
+                $"{phase}: angle={angle} deg, widths={2 * avenue:F2}/{2 * rampWidth:F2} m, " +
+                $"area={Area(geometry.RoadwayPolygon):F2} m^2, trims=[{string.Join(", ", Array.ConvertAll(geometry.Arms, a => a.TrimDistance.ToString("F2")))}] m, " +
+                $"polygon=[{string.Join(", ", Array.ConvertAll(geometry.RoadwayPolygon, p => $"({p.X - g.Center.X:F2}, {p.Z - g.Center.Z:F2})"))}]";
+        }
+
+        private static void CheckRenderMouths(RoadNetworkV2 network, JunctionGeometry geometry)
+        {
+            foreach (var arm in geometry.Arms)
+            {
+                JunctionSolver.GetRenderEdgeTrims(network, arm.EdgeId, out float start, out float end,
+                    out bool throughStart, out bool throughEnd);
+                Assert.InRange(Math.Abs((arm.IsStartOfEdge ? start : end) - arm.TrimDistance), 0, .001f);
+                Assert.Equal(arm.Kind != RoadKind.HighwayRamp, arm.IsStartOfEdge ? throughStart : throughEnd);
+                CheckMouth(geometry.RoadwayPolygon, arm.LeftRoadwayEdge, arm.RightRoadwayEdge);
+                CheckMouth(geometry.OuterPolygon, arm.LeftOuterEdge, arm.RightOuterEdge);
+            }
+
+            static void CheckMouth(Vec3[] polygon, Vec3 left, Vec3 right)
+            {
+                int i = Array.FindIndex(polygon, point => Vec3.Distance(point, left) < .001f);
+                Assert.True(i >= 0);
+                Close(right, polygon[(i + 1) % polygon.Length]);
+            }
+        }
+
+        [Fact]
+        public void OrdinaryFourWayKeepsItsFootprint()
+        {
+            var network = new RoadNetworkV2();
+            var node = network.AddNode(new Vec3(160, 0, 160));
+            for (int i = 0; i < 4; i++) Arm(network, node, 90 * i, RoadKind.Street);
+            var g = JunctionSolver.Solve(network, node);
+            var rendered = JunctionSolver.SolveForRendering(network, node);
+            Assert.InRange(Area(rendered.RoadwayPolygon), 130.99, 131.02);
+            Assert.InRange(Area(rendered.OuterPolygon), 156.48, 156.51);
+            SameOutline(g.RoadwayPolygon, rendered.RoadwayPolygon);
+            SameOutline(g.OuterPolygon, rendered.OuterPolygon);
+            Assert.Equal(4, rendered.StopLines.Length);
+            Seams(network, rendered);
+
+            static void SameOutline(Vec3[] expected, Vec3[] actual)
+            {
+                Assert.Equal(expected.Length, actual.Length);
+                for (int i = 0; i < expected.Length; i++) Close(expected[i], actual[i]);
+            }
+        }
+
         private static void Polygon(Vec3[] points, int[] indices)
         {
             Assert.Equal(3 * (points.Length - 2), indices.Length);
@@ -148,6 +243,134 @@ namespace XCity.Tests
             Seams(n, geometry);
         }
 
+        [Theory]
+        [InlineData(5)]
+        [InlineData(10)]
+        public void ElevatedDiamondMeetsTheAvenueAtItsTrimmedMouths(float height)
+        {
+            var network = new RoadNetworkV2();
+            var terrain = new ContinuousHeightmap();
+            var from = new Vec3(100, height, 300); var to = new Vec3(600, height, 300);
+            var highway = network.AddEdge(network.AddNode(from), network.AddNode(to),
+                CubicBezier3D.Line(from, to), RoadKind.Highway, RoadElevationMode.Elevated);
+            Assert.True(RoadBuilderV2.TryPlaceDiamondInterchange(network, terrain, highway, .5f, 80, RoadKind.Avenue,
+                out _, out var failure), failure.ToString());
+            var nodes = new List<EntityId>();
+            network.QueryNodesInRadius(new Vec2(350, 300), 53, nodes);
+            Assert.Equal(2, nodes.Count);
+            foreach (var node in nodes)
+            {
+                var junction = JunctionSolver.Solve(network, node, terrain);
+                Assert.Equal(4, junction.Arms.Length);
+                Seams(network, junction);
+                Bounded(junction.RoadwayPolygon, false);
+                Bounded(junction.OuterPolygon, true);
+                CheckGuardrails(junction, false);
+
+                var rendered = JunctionSolver.SolveForRendering(network, node, terrain);
+                Assert.Equal(4, rendered.Fillets.Length);
+                var stop = Assert.Single(rendered.StopLines);
+                Assert.Equal(RoadKind.HighwayRamp, Array.Find(rendered.Arms, a => a.EdgeId == stop.EdgeId).Kind);
+                Polygon(rendered.RoadwayPolygon, rendered.RoadwayTriangles);
+                Polygon(rendered.OuterPolygon, rendered.OuterTriangles);
+                CheckRenderMouths(network, rendered);
+                CheckGuardrails(rendered, true);
+
+                void Bounded(Vec3[] polygon, bool outer)
+                {
+                    float minX = float.MaxValue, minZ = float.MaxValue, maxX = float.MinValue, maxZ = float.MinValue;
+                    foreach (var arm in junction.Arms)
+                    {
+                        var left = outer ? arm.LeftOuterEdge : arm.LeftRoadwayEdge;
+                        var right = outer ? arm.RightOuterEdge : arm.RightRoadwayEdge;
+                        minX = Math.Min(minX, Math.Min(left.X, right.X));
+                        minZ = Math.Min(minZ, Math.Min(left.Z, right.Z));
+                        maxX = Math.Max(maxX, Math.Max(left.X, right.X));
+                        maxZ = Math.Max(maxZ, Math.Max(left.Z, right.Z));
+                        int i = Array.FindIndex(polygon, p => Vec3.Distance(p, left) < .001f);
+                        Assert.True(i >= 0);
+                        Close(right, polygon[(i + 1) % polygon.Length]);
+                    }
+                    foreach (var p in polygon)
+                    {
+                        Assert.InRange(p.X, minX - .001f, maxX + .001f);
+                        Assert.InRange(p.Z, minZ - .001f, maxZ + .001f);
+                    }
+                }
+
+                void CheckGuardrails(JunctionGeometry geometry, bool forRendering)
+                {
+                    int count = 0;
+                    foreach (var arm in geometry.Arms)
+                    {
+                        if (arm.Kind != RoadKind.HighwayRamp) continue;
+                        Assert.True(network.TryGetEdge(arm.EdgeId, out var ramp));
+                        float trimStart, trimEnd;
+                        if (forRendering)
+                            JunctionSolver.GetRenderEdgeTrims(network, ramp.Id, out trimStart, out trimEnd, out _, out _);
+                        else
+                            JunctionSolver.GetEdgeTrims(network, ramp.Id, out trimStart, out trimEnd, terrain);
+                        float start = trimStart + JunctionSolver.GuardrailSetback;
+                        float end = ramp.Length - trimEnd - JunctionSolver.GuardrailSetback;
+                        for (float s = start; s < end;)
+                        {
+                            float next = Math.Min(end, s + 2);
+                            foreach (int side in new[] { -1, 1 })
+                            {
+                                var a = Side(s, side); var b = Side(next, side);
+                                if (!JunctionSolver.TryGuardrailSpan(terrain, a, b, out float first, out float last)) continue;
+                                count++;
+                                var left = Vec3.Lerp(a, b, first); var right = Vec3.Lerp(a, b, last);
+                                Assert.True(left.Y >= .999f && right.Y >= .999f);
+                                for (int i = 0; i < geometry.OuterPolygon.Length; i++)
+                                    Assert.False(Geometry2D.SegmentsIntersect(Flat(left), Flat(right), Flat(geometry.OuterPolygon[i]),
+                                        Flat(geometry.OuterPolygon[(i + 1) % geometry.OuterPolygon.Length]), out _, out _, out _));
+                                foreach (var other in geometry.Arms)
+                                {
+                                    if (other.EdgeId == arm.EdgeId) continue;
+                                    Assert.True(network.TryGetEdge(other.EdgeId, out var road));
+                                    var far = other.IsStartOfEdge ? road.Curve.P3 : road.Curve.P0;
+                                    var direction = (Flat(far) - Flat(other.CenterAtTrim)).Normalized;
+                                    var sideOffset = direction.PerpLeft * (other.RoadwayHalfWidth + .1f);
+                                    var mouth = Flat(other.CenterAtTrim); var tip = Flat(far);
+                                    var corners = new[] { mouth - sideOffset, tip - sideOffset, tip + sideOffset, mouth + sideOffset };
+                                    for (int i = 0; i < corners.Length; i++)
+                                        Assert.False(Geometry2D.SegmentsIntersect(Flat(left), Flat(right), corners[i],
+                                            corners[(i + 1) % corners.Length], out _, out _, out _));
+                                    var relative = Flat(left) - mouth;
+                                    Assert.False(Vec2.Dot(relative, direction) >= 0 && Vec2.Dot(Flat(left) - tip, direction) <= 0 &&
+                                        Math.Abs(Vec2.Dot(relative, direction.PerpLeft)) <= other.RoadwayHalfWidth + .1f);
+                                }
+                            }
+                            s = next;
+                        }
+
+                        Vec3 Side(float distance, int side)
+                        {
+                            ramp.Curve.SampleAtDistance(distance, out var p, out var t);
+                            return p + new Vec3(t.Z, 0, -t.X).Normalized * (arm.HalfWidth * side);
+                        }
+                    }
+                    Assert.True(count > 0);
+                }
+            }
+        }
+
+        [Fact]
+        public void GuardrailEndsAtOneMeterOfLocalTerrainClearance()
+        {
+            var terrain = new ContinuousHeightmap();
+            var high = new Vec3(30, 1.1f, 20);
+            var low = new Vec3(32, .9f, 20);
+            Assert.True(JunctionSolver.TryGuardrailSpan(terrain, high, low, out float start, out float end));
+            Assert.Equal(0, start);
+            Assert.InRange(end, .498f, .5f);
+            Assert.True(JunctionSolver.TryGuardrailSpan(terrain, low, high, out start, out end));
+            Assert.InRange(start, .5f, .502f);
+            Assert.Equal(1, end);
+            Assert.False(JunctionSolver.TryGuardrailSpan(terrain, low, new Vec3(34, .8f, 20), out _, out _));
+        }
+
         [Fact]
         public void ReflexJunctionAt720Headings()
         {
@@ -235,6 +458,112 @@ namespace XCity.Tests
             JunctionSolver.GetEdgeTrims(n, e, out float start, out float end);
             Assert.InRange(start, 6, 8); Assert.Equal(0, end);
             Seams(n, g);
+        }
+
+        [Theory]
+        [InlineData(120, 0, RoadElevationMode.Ground)]
+        [InlineData(90, 0, RoadElevationMode.Ground)]
+        [InlineData(90, 0, RoadElevationMode.Ground, 13)]
+        [InlineData(150, 0, RoadElevationMode.Ground)]
+        [InlineData(240, 6, RoadElevationMode.Bridge)]
+        public void TwoStreetArmsUseOneContinuousBend(float angle, float bend, RoadElevationMode elevation, float length = 180)
+        {
+            var network = new RoadNetworkV2();
+            var node = network.AddNode(new Vec3(100, 12, 100));
+            Arm(network, node, 0, RoadKind.Street, elevation: elevation, length: length);
+            Arm(network, node, angle, RoadKind.Street, true, elevation, bend: bend, length: length);
+            var junction = JunctionSolver.Solve(network, node);
+            Assert.Equal(JunctionKind.Bend, junction.Kind);
+            Assert.Empty(junction.RoadwayPolygon); Assert.Empty(junction.RoadwayTriangles);
+            Assert.Empty(junction.OuterPolygon); Assert.Empty(junction.OuterTriangles);
+            Assert.Empty(junction.Crosswalks); Assert.Empty(junction.StopLines);
+            Assert.True(junction.Bend.Radius >= RoadProfile.Get(RoadKind.Street).MinTurnRadius);
+
+            foreach (var arc in junction.Fillets)
+            {
+                var a = junction.Arms[arc.ArmIndexA]; var b = junction.Arms[arc.ArmIndexB];
+                CheckBoundary(arc.OuterPoints, a.RightOuterEdge, b.LeftOuterEdge, a.HalfWidth);
+                CheckBoundary(arc.RoadwayPoints, a.RightRoadwayEdge, b.LeftRoadwayEdge, a.RoadwayHalfWidth);
+
+                void CheckBoundary(Vec3[] points, Vec3 from, Vec3 to, float width)
+                {
+                    Close(from, points[0]); Close(to, points[points.Length - 1]);
+                    var center = junction.Bend.Center;
+                    float radius = Vec2.Distance(RoadIntersectionMath.XZ(from), center);
+                    Assert.InRange(Math.Abs(radius - junction.Bend.Radius), width - .001f, width + .001f);
+                    for (int i = 0; i < points.Length; i++)
+                    {
+                        Assert.InRange(Math.Abs(Vec2.Distance(RoadIntersectionMath.XZ(points[i]), center) - radius), 0, .001f);
+                        if (i > 0) Assert.InRange((points[i] - points[i - 1]).Length, .01f, 1.01f);
+                    }
+                }
+            }
+
+            var graph = new LaneGraph();
+            graph.Build(network);
+            Assert.Equal(2, graph.Connectors.Count);
+            foreach (var connector in graph.Connectors)
+            {
+                var incoming = graph.EdgeLanes[connector.Incoming.Index];
+                var outgoing = graph.EdgeLanes[connector.Outgoing.Index];
+                graph.SampleLane(connector.Id, 0, out var start, out var tangent);
+                Close(incoming.EndPos, start); Close(incoming.EndTangent, tangent);
+                graph.SampleLane(connector.Id, connector.Length, out var end, out tangent);
+                Close(outgoing.StartPos, end); Close(outgoing.StartTangent, tangent);
+                float radius = Vec2.Distance(RoadIntersectionMath.XZ(start), junction.Bend.Center);
+                for (int i = 1; i < 8; i++)
+                {
+                    graph.SampleLane(connector.Id, connector.Length * i / 8, out var point, out _);
+                    Assert.InRange(Math.Abs(Vec2.Distance(RoadIntersectionMath.XZ(point), junction.Bend.Center) - radius), 0, .001f);
+                }
+            }
+        }
+
+        [Theory]
+        [InlineData(RoadKind.Avenue, RoadElevationMode.Ground, false, 30, 120)]
+        [InlineData(RoadKind.OneWay, RoadElevationMode.Ground, false, 30, 120)]
+        [InlineData(RoadKind.Street, RoadElevationMode.Elevated, false, 30, 120)]
+        [InlineData(RoadKind.Street, RoadElevationMode.Ground, true, 30, 120)]
+        [InlineData(RoadKind.Street, RoadElevationMode.Ground, false, 13, 90)]
+        public void IneligibleBendKeepsTransitionMesh(RoadKind kind, RoadElevationMode elevation, bool trafficLight, float length, float angle)
+        {
+            var network = new RoadNetworkV2();
+            var node = network.AddNode(default, trafficLight);
+            var first = Arm(network, node, 0, RoadKind.Street, length: length);
+            var second = Arm(network, node, angle, kind, true, elevation, length: length);
+            if (length == 13)
+            {
+                network.TryGetEdge(first, out var a);
+                network.TryGetEdge(second, out var b);
+                Arm(network, a.EndNode, 0, RoadKind.Avenue);
+                Arm(network, b.StartNode, angle, RoadKind.Avenue);
+            }
+            var junction = JunctionSolver.Solve(network, node);
+            Assert.Equal(JunctionKind.Transition, junction.Kind);
+            Assert.NotEmpty(junction.RoadwayTriangles);
+            Seams(network, junction);
+        }
+
+        [Fact]
+        public void HighwayBendRetainsThroughLanesWhenArmsMeetAtAnAcuteAngle()
+        {
+            var network = new RoadNetworkV2();
+            var node = network.AddNode(new Vec3(400, 0, 400));
+            Arm(network, node, 0, RoadKind.Highway);
+            Arm(network, node, 75, RoadKind.Highway, true);
+            var junction = JunctionSolver.Solve(network, node);
+            Assert.Equal(JunctionKind.Bend, junction.Kind);
+            Assert.True(junction.Bend.Radius >= RoadProfile.Get(RoadKind.Highway).MinTurnRadius);
+
+            var graph = new LaneGraph();
+            graph.Build(network);
+            Assert.Equal(4, graph.Connectors.Count);
+            foreach (var connector in graph.Connectors)
+            {
+                var path = new List<LaneId>();
+                Assert.True(graph.FindVehiclePath(connector.Incoming, connector.Outgoing, RoadLaneAgents.Car, path));
+                Assert.Contains(connector.Id, path);
+            }
         }
 
         [Theory]

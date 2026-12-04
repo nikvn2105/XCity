@@ -69,6 +69,7 @@ namespace XCity
                 return (type, model) switch
                 {
                     (CellType.Residential, BuildingModel.RowHouse) => UiText.RowHouseModels,
+                    (CellType.Residential, BuildingModel.TubeHouse) => UiText.TubeHouseModels,
                     (CellType.Residential, BuildingModel.Villa) => UiText.VillaModels,
                     (CellType.Residential, BuildingModel.Apartment) => UiText.ApartmentModels,
                     (CellType.Commercial, BuildingModel.Market or BuildingModel.NightMarket) => UiText.MarketModels,

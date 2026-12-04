@@ -11,6 +11,7 @@ namespace XCity.V2
         private readonly RoadRibbonRenderer _roads;
         internal CityOverlayMode Overlay { get; set; }
         private readonly CityInfoOverlayV2 _info;
+        private readonly UtilityLineRendererV2 _utilityLines;
         private readonly ZoneStripOverlayV2 _zones;
         private readonly IndustrialSmokeSystem _smoke;
         private float _visualStep;
@@ -104,6 +105,7 @@ namespace XCity.V2
             _fresh.SetFloat("_XCityFreshWater", 1);
             _roads = new RoadRibbonRenderer(_root, city.Roads, city.Terrain, surface, _glow, water, _fresh, buildings: city.Buildings);
             _info = new CityInfoOverlayV2(_root, city);
+            _utilityLines = new UtilityLineRendererV2(_root, city, surface);
             _zones = new ZoneStripOverlayV2(city.Zones, _root);
             _smoke = new IndustrialSmokeSystem(city.Buildings, _root);
             _emergencyEffects = new CityEmergencySystem(city.Buildings, surface, _root);
@@ -174,13 +176,15 @@ namespace XCity.V2
             }
         }
 
-        internal void Draw(Camera camera, Vector3 target, bool zoning)
+        internal void Draw(Camera camera, Vector3 target, bool zoning, bool editingPipes = false)
         {
-            _info.Draw(Overlay, target);
-            _smoke.Update(_visualStep, target);
-            _helicopters.Update(_visualStep, target);
+            float simStep = _visualStep;
             _visualStep = 0;
-            _roads.Refresh(camera, 8);
+            _info.Draw(Overlay, target);
+            _utilityLines.Refresh(editingPipes || Overlay is CityOverlayMode.Water or CityOverlayMode.Sewage);
+            _smoke.Update(simStep, target);
+            _helicopters.Update(simStep, target);
+            _roads.Refresh(camera, 8, simStep);
             _zones.SetVisible(zoning);
             if (zoning) _zones.Update(new Bounds2D(target.x - 240, target.z - 240, target.x + 240, target.z + 240));
             _vehicles.Update();
@@ -294,14 +298,8 @@ namespace XCity.V2
             return road.Id.IsValid;
         }
 
-        internal bool FindZone(Vec2 point, out ZoneSlot zone)
-        {
-            City.Zones.QuerySlots(new Bounds2D(point.X, point.Z, point.X, point.Z), _hits);
-            foreach (var id in _hits)
-                if (City.Zones.TryGetSlot(id, out zone) && !zone.Blocked && zone.Footprint.ContainsPoint(point)) return true;
-            zone = default;
-            return false;
-        }
+        internal bool FindZone(Vec2 point, out ZoneSlot zone) =>
+            City.Zones.TryPickSlot(point, 0, false, out zone);
 
         internal void Terraform(Vec2 center, float radius, BuildTool tool, float target) =>
             Terraform(new[] { center }, radius, tool, target);
@@ -402,6 +400,26 @@ namespace XCity.V2
                 return true;
             });
             return true;
+        }
+
+        internal bool RemoveUtilityLine(int id)
+        {
+            if (!City.Economy.TryRemoveUtilityLine(id, out var undo, out var redo)) return false;
+            RememberUtilityChange(undo, redo);
+            return true;
+        }
+
+        internal void RememberUtilityChange(Func<bool> undo, Func<bool> redo)
+        {
+            City.Economy.RefreshZoneGrowthReport(refreshUtilities: true);
+            RememberChange(() => Apply(undo), () => Apply(redo));
+
+            bool Apply(Func<bool> action)
+            {
+                if (!action()) return false;
+                City.Economy.RefreshZoneGrowthReport(refreshUtilities: true);
+                return true;
+            }
         }
 
         internal bool RemoveRail(EntityId id)
@@ -615,6 +633,7 @@ namespace XCity.V2
             UnityEngine.Object.Destroy(_outerSea);
             _vehicles?.Dispose(); _citizens?.Dispose(); _lights?.Dispose(); _rail?.Dispose();
             _info.Dispose();
+            _utilityLines.Dispose();
             _zones.Dispose();
             _smoke.Dispose();
             _helicopters.Dispose();

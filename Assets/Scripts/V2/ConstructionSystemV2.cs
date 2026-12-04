@@ -12,9 +12,25 @@ namespace XCity.V2
         private static readonly Color32 Concrete = new Color32(175, 178, 182, 255), Slab = new Color32(198, 200, 202, 255),
             Scaffold = new Color32(190, 178, 154, 255), Crane = new Color32(236, 178, 36, 255), Steel = new Color32(82, 86, 92, 255);
 
+        private readonly struct Site
+        {
+            internal readonly float Start;
+            internal readonly ConstructionEnvelope Shape;
+            internal readonly Vec3 Position;
+            internal readonly RoadPoint Facing;
+
+            internal Site(float start, ConstructionEnvelope shape, Vec3 position, RoadPoint facing)
+            {
+                Start = start;
+                Shape = shape;
+                Position = position;
+                Facing = facing;
+            }
+        }
+
         private readonly BuildingManagerV2 _manager;
         private readonly RibbonChunkPages _pages;
-        private readonly Dictionary<EntityId, (float Start, ConstructionEnvelope Shape)> _sites = new Dictionary<EntityId, (float, ConstructionEnvelope)>();
+        private readonly Dictionary<EntityId, Site> _sites = new Dictionary<EntityId, Site>();
         private readonly List<EntityId> _ids = new List<EntityId>();
         private readonly MeshBuilder _local = new MeshBuilder(true);
         private float _time;
@@ -31,14 +47,38 @@ namespace XCity.V2
 
         private void Changed(EntityId id)
         {
-            if (_manager.TryGet(id, out var b) && b.CustomPolygon == null)
+            if (_manager.TryGet(id, out var b))
             {
-                _local.Clear();
-                BuildingRendererV2.BuildLocal(_local, b, true);
-                _local.TryComputeLocalBounds(0, Vector3.zero, 0, .14f, out var min, out var max, out var height);
-                var center = (min + max) * .5f;
-                _sites[id] = (_time, new ConstructionEnvelope(Vector3.zero, b.Width, b.Depth,
-                    max.x - min.x, max.z - min.z, center.x, center.z, height > 0 ? height : b.Height, 0, 0, 0, 0, 0));
+                if (b.CustomPolygon != null && b.CustomPolygon.Length > 0)
+                {
+                    float minX = float.PositiveInfinity, maxX = float.NegativeInfinity;
+                    float minZ = float.PositiveInfinity, maxZ = float.NegativeInfinity;
+                    for (int i = 0; i < b.CustomPolygon.Length; i++)
+                    {
+                        float x = b.CustomPolygon[i].X - b.Position.X;
+                        float z = b.CustomPolygon[i].Z - b.Position.Z;
+                        if (x < minX) minX = x;
+                        if (x > maxX) maxX = x;
+                        if (z < minZ) minZ = z;
+                        if (z > maxZ) maxZ = z;
+                    }
+                    float lotW = Mathf.Max(1f, maxX - minX);
+                    float lotD = Mathf.Max(1f, maxZ - minZ);
+                    var origin = new Vector3((minX + maxX) * .5f, 0f, (minZ + maxZ) * .5f);
+                    float height = b.Height > 0 ? b.Height : 1.5f;
+                    var shape = new ConstructionEnvelope(origin, lotW, lotD, lotW, lotD, 0f, 0f, height, 0, 0, 0, 0, 0);
+                    _sites[id] = new Site(_time, shape, b.Position, new RoadPoint(0f, 1f));
+                }
+                else
+                {
+                    _local.Clear();
+                    BuildingRendererV2.BuildLocal(_local, b, true);
+                    _local.TryComputeLocalBounds(0, Vector3.zero, 0, .14f, out var min, out var max, out var height);
+                    var center = (min + max) * .5f;
+                    var shape = new ConstructionEnvelope(Vector3.zero, b.Width, b.Depth,
+                        max.x - min.x, max.z - min.z, center.x, center.z, height > 0 ? height : b.Height, 0, 0, 0, 0, 0);
+                    _sites[id] = new Site(_time, shape, b.Position, BuildingRendererV2.Facing(b));
+                }
             }
             else if (_sites.Remove(id)) Clear(id);
         }
@@ -49,13 +89,14 @@ namespace XCity.V2
             _pages.End();
         }
 
-        internal void Tick(float dt, Func<Vec3, ChunkDetail> detail)
+        internal void Tick(float simDt, float fadeDt, Func<Vec3, ChunkDetail> detail)
         {
-            _time += Mathf.Max(0, dt);
+            _time += Mathf.Max(0, simDt);
             _ids.Clear();
-            _ids.AddRange(_sites.Keys);
-            foreach (var id in _ids)
+            foreach (var key in _sites.Keys) _ids.Add(key);
+            for (int i = 0; i < _ids.Count; i++)
             {
+                var id = _ids[i];
                 var site = _sites[id];
                 float progress = (_time - site.Start) / BuildDuration;
                 if (progress >= 1)
@@ -65,27 +106,29 @@ namespace XCity.V2
                     Finished?.Invoke(id);
                     continue;
                 }
-                _manager.TryGet(id, out var b);
                 _pages.Begin(id.Index, false);
-                if (detail(b.Position) != ChunkDetail.Hidden)
+                if (detail(site.Position) != ChunkDetail.Hidden)
                 {
                     _local.Clear();
                     DrawSite(site.Shape, progress, id.Index);
-                    _local.RotateHorizontal(0, Vector3.zero, BuildingRendererV2.Facing(b));
-                    _pages.AppendModel(_local, RoadRibbonRenderer.Vector(b.Position));
+                    _local.RotateHorizontal(0, Vector3.zero, site.Facing);
+                    _pages.AppendModel(_local, RoadRibbonRenderer.Vector(site.Position));
                 }
                 _pages.End();
             }
-            _pages.Tick(dt);
+            _pages.Tick(fadeDt);
         }
 
         private void DrawSite(ConstructionEnvelope shape, float progress, int phase)
         {
-            float w = Mathf.Clamp(shape.BodyWidth, 1, shape.LotWidth - .4f);
-            float d = Mathf.Clamp(shape.BodyDepth, 1, shape.LotDepth - .4f);
+            float maxW = Mathf.Max(.6f, shape.LotWidth - .4f);
+            float maxD = Mathf.Max(.6f, shape.LotDepth - .4f);
+            float w = Mathf.Clamp(shape.BodyWidth, Mathf.Min(1f, maxW), maxW);
+            float d = Mathf.Clamp(shape.BodyDepth, Mathf.Min(1f, maxD), maxD);
             float h = Mathf.Max(.4f, shape.Height * Mathf.SmoothStep(.05f, 1f, progress));
-            var center = new Vector3(shape.BodyOffsetX, 0, shape.BodyOffsetZ);
-            _local.AddBox(Vector3.up * .05f, new Vector3(shape.LotWidth, .1f, shape.LotDepth), Concrete, Slab);
+            var origin = shape.Origin;
+            var center = origin + new Vector3(shape.BodyOffsetX, 0, shape.BodyOffsetZ);
+            _local.AddBox(origin + Vector3.up * .05f, new Vector3(shape.LotWidth, .1f, shape.LotDepth), Concrete, Slab);
             _local.AddBox(center + Vector3.up * (h / 2), new Vector3(w * .7f, h, d * .7f), Concrete, Slab);
             for (int x = -1; x <= 1; x += 2)
                 for (int z = -1; z <= 1; z += 2)
@@ -93,7 +136,7 @@ namespace XCity.V2
             for (float floor = .5f; floor <= h; floor += 1.6f)
                 _local.AddBox(center + Vector3.up * floor, new Vector3(w + .2f, .12f, d + .2f), Scaffold, Slab);
             float mast = Mathf.Max(3, shape.Height + 1.5f);
-            var basePoint = new Vector3(-shape.LotWidth * .43f, 0, -shape.LotDepth * .43f);
+            var basePoint = origin + new Vector3(-shape.LotWidth * .43f, 0, -shape.LotDepth * .43f);
             _local.AddBox(basePoint + Vector3.up * (mast / 2), new Vector3(.25f, mast, .25f), Crane, Crane);
             float reach = Mathf.Max(2f, Mathf.Sqrt(w * w + d * d) * .65f);
             int jib = _local.VertexCount;

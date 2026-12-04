@@ -309,10 +309,12 @@ namespace XCity
                 UpdateCameraTransform();
                 _zoneDepthButtons[0].onClick.Invoke();
                 PaintZoneV2(frontagePoint);
-                if (_zoneSelectionV2.Count != 1) throw new InvalidOperationException("The one-row brush exceeded its frontage.");
+                if (_zoneSelectionV2.Count != ZoneStripSystem.MinimumDevelopmentDepth)
+                    throw new InvalidOperationException("The shallow brush selected the wrong depth.");
                 _zoneDepthButtons[3].onClick.Invoke();
                 PaintZoneV2(frontagePoint);
-                if (_zoneSelectionV2.Count != 4) throw new InvalidOperationException("The four-row brush did not select the full column.");
+                if (_zoneSelectionV2.Count != ZoneStripSystem.MaxDepth)
+                    throw new InvalidOperationException("The deep brush did not select the full column.");
                 FinishZoneStrokeV2();
                 if (!_zoneConfirmV2.interactable || !fresh.Zones.TryGetSlot(frontage.Id, out var unchanged) ||
                     unchanged.Category != ZoneCategory.None)

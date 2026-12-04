@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace XCity.V2
 {
-    public sealed class UtilitiesV2
+    public sealed partial class UtilitiesV2
     {
         private struct Supply
         {
@@ -13,7 +13,7 @@ namespace XCity.V2
         private struct Load
         {
             internal UtilityKind Kind;
-            internal int Power, Water, Sewage, Capacity, Network, Tier;
+            internal int Power, Water, Sewage, Capacity, PowerNetwork, WaterNetwork, Tier;
             internal bool Polluted;
         }
 
@@ -23,10 +23,11 @@ namespace XCity.V2
         private readonly List<EntityId> _ids = new List<EntityId>(), _nodes = new List<EntityId>(), _edges = new List<EntityId>(),
             _near = new List<EntityId>();
         private readonly Dictionary<EntityId, int> _nodeIndex = new Dictionary<EntityId, int>();
-        private int[] _parents = Array.Empty<int>();
+        private readonly Dictionary<EntityId, int> _buildingPorts = new Dictionary<EntityId, int>();
+        private int[] _roadParents = Array.Empty<int>(), _powerParents = Array.Empty<int>(), _waterParents = Array.Empty<int>();
         private Supply[] _supplies = Array.Empty<Supply>();
         private Load[] _loads = Array.Empty<Load>();
-        private int _roadVersion = -1, _buildingVersion = -1;
+        private int _roadVersion = -1, _buildingVersion = -1, _lineVersion = -1;
         private int _terrainVersion = -1;
         private float _maxHeight;
 
@@ -55,9 +56,10 @@ namespace XCity.V2
             Type = b.Type,
             Model = b.Model,
             Level = b.Level,
-            Height = b.Height,
-            LotWidth = b.CustomPolygon == null ? (byte)(b.Width / 4) : (byte)0,
-            LotDepth = b.CustomPolygon == null ? (byte)(b.Depth / 4) : (byte)0,
+            Height = b.Height / BuildingManagerV2.CatalogHeightScale(b.Model, b.Type),
+            // The legacy utility and capacity rules count gameplay tiles, independent of the metric footprint.
+            LotWidth = b.CustomPolygon != null ? (byte)0 : b.RuleLotWidth != 0 ? b.RuleLotWidth : (byte)(b.Width / ZoneStripSystem.ZoneUnit),
+            LotDepth = b.CustomPolygon != null ? (byte)0 : b.RuleLotDepth != 0 ? b.RuleLotDepth : (byte)(b.Depth / ZoneStripSystem.ZoneUnit),
             PlannedZoneDensity = b.OwnerParcel.IsValid ? (byte)(1 + (int)b.Density) : (byte)0,
             UtilityOutput = b.UtilityOutput,
             HasUtilityModule = b.HasUtilityModule,
@@ -67,40 +69,43 @@ namespace XCity.V2
         internal static bool IsZone(CellType type) => type is CellType.Residential or CellType.Commercial or CellType.Industrial;
         private static bool Conducts(RoadKind kind) => kind is not (RoadKind.Highway or RoadKind.HighwayRamp);
 
-        private int Root(int node)
+        private static int Root(int[] parents, int node)
         {
-            while (node != _parents[node])
+            while (node != parents[node])
             {
-                _parents[node] = _parents[_parents[node]];
-                node = _parents[node];
+                parents[node] = parents[parents[node]];
+                node = parents[node];
             }
             return node;
+        }
+
+        private static void Join(int[] parents, int a, int b)
+        {
+            a = Root(parents, a);
+            b = Root(parents, b);
+            parents[Math.Max(a, b)] = Math.Min(a, b);
         }
 
         private void Prepare()
         {
             bool roadChanged = _roadVersion != _roads.Version;
+            bool buildingsChanged = _buildingVersion != _buildings.Version;
             if (roadChanged)
             {
                 _roads.CopyNodeIds(_nodes);
                 _roads.CopyEdgeIds(_edges);
-                if (_parents.Length < _nodes.Count + 1)
-                {
-                    _parents = new int[_nodes.Count + 1];
-                    _supplies = new Supply[_nodes.Count + 1];
-                }
+                if (_roadParents.Length < _nodes.Count + 1) _roadParents = new int[_nodes.Count + 1];
                 _nodeIndex.Clear();
-                for (int i = 1; i <= _nodes.Count; i++) { _nodeIndex.Add(_nodes[i - 1], i); _parents[i] = i; }
+                for (int i = 1; i <= _nodes.Count; i++) { _nodeIndex.Add(_nodes[i - 1], i); _roadParents[i] = i; }
                 foreach (var id in _edges)
                 {
                     _roads.TryGetEdge(id, out var edge);
                     if (!Conducts(edge.Kind)) continue;
-                    int a = Root(_nodeIndex[edge.StartNode]), b = Root(_nodeIndex[edge.EndNode]);
-                    _parents[Math.Max(a, b)] = Math.Min(a, b);
+                    Join(_roadParents, _nodeIndex[edge.StartNode], _nodeIndex[edge.EndNode]);
                 }
                 _roadVersion = _roads.Version;
             }
-            if (roadChanged || _buildingVersion != _buildings.Version)
+            if (roadChanged || buildingsChanged)
             {
                 _buildings.CopyIds(_ids);
                 _ids.Sort();
@@ -108,6 +113,11 @@ namespace XCity.V2
                 foreach (var id in _ids)
                     _buildings.GetSimulationRef(id).NetworkId = FindNetwork(_buildings.GetSimulationRef(id));
                 _buildingVersion = _buildings.Version;
+            }
+            if (roadChanged || buildingsChanged || _lineVersion != LineVersion)
+            {
+                PrepareLineNetworks();
+                _lineVersion = LineVersion;
             }
             var map = _buildings.Terrain;
             if (_terrainVersion != map.Version)
@@ -118,10 +128,86 @@ namespace XCity.V2
             }
         }
 
+        private void PrepareLineNetworks()
+        {
+            int roadCount = _nodes.Count + 1;
+            int firstPort = roadCount + LineCount;
+            int count = LineCount == 0 ? roadCount : firstPort + _ids.Count;
+            if (_supplies.Length < count) _supplies = new Supply[count];
+            if (LineCount == 0)
+            {
+                for (int i = 0; i < _ids.Count; i++)
+                    _loads[i].PowerNetwork = _loads[i].WaterNetwork = _buildings.GetSimulationRef(_ids[i]).NetworkId;
+                return;
+            }
+
+            if (_powerParents.Length < count)
+            {
+                _powerParents = new int[count];
+                _waterParents = new int[count];
+            }
+            Array.Copy(_roadParents, _powerParents, roadCount);
+            Array.Copy(_roadParents, _waterParents, roadCount);
+            for (int i = roadCount; i < count; i++) _powerParents[i] = _waterParents[i] = i;
+
+            // Keep the road network ID on the building for traffic and service coverage.
+            _buildingPorts.Clear();
+            for (int i = 0; i < _ids.Count; i++)
+            {
+                ref var building = ref _buildings.GetSimulationRef(_ids[i]);
+                if (UtilityCatalog.Kind(Facts(building)) == UtilityKind.None) continue;
+                int port = firstPort + i;
+                _buildingPorts.Add(_ids[i], port);
+                if (building.NetworkId == 0) continue;
+                Join(_powerParents, port, building.NetworkId);
+                Join(_waterParents, port, building.NetworkId);
+            }
+            for (int i = 0; i < LineCount; i++)
+            {
+                var line = LineAt(i);
+                var parents = line.Kind == UtilityLineKind.PowerLine ? _powerParents : _waterParents;
+                int start = AnchorNode(line.Kind, line.Start, line.Point(0), roadCount);
+                int end = AnchorNode(line.Kind, line.End, line.Point(line.PointCount - 1), roadCount);
+                if (start != 0) Join(parents, roadCount + i, start);
+                if (end != 0) Join(parents, roadCount + i, end);
+            }
+            for (int i = 0; i < _ids.Count; i++)
+            {
+                int road = _buildings.GetSimulationRef(_ids[i]).NetworkId;
+                bool hasPort = _buildingPorts.TryGetValue(_ids[i], out int port);
+                int node = hasPort ? port : road;
+                int power = Root(_powerParents, node), water = Root(_waterParents, node);
+                // An isolated port is only a utility network once a line is attached to it.
+                _loads[i].PowerNetwork = hasPort && power == port ? 0 : power;
+                _loads[i].WaterNetwork = hasPort && water == port ? 0 : water;
+            }
+        }
+
+        private int AnchorNode(UtilityLineKind kind, UtilityAnchor anchor, Vec3 position, int roadCount)
+        {
+            switch (anchor.Kind)
+            {
+                case UtilityAnchorKind.RoadNode:
+                    return _nodeIndex.TryGetValue(anchor.Entity, out int node) &&
+                        _roads.TryGetNode(anchor.Entity, out var roadNode) && SameTap(roadNode.Position, position) ? node : 0;
+                case UtilityAnchorKind.RoadEdge:
+                    return TryRoadTap(anchor.Entity, position, out var edge, out _) ? _nodeIndex[edge.StartNode] : 0;
+                case UtilityAnchorKind.Building:
+                    return _buildingPorts.TryGetValue(anchor.Entity, out int port) &&
+                        SameTap(_buildings.GetSimulationRef(anchor.Entity).Position, position) ? port : 0;
+                case UtilityAnchorKind.LineStart:
+                case UtilityAnchorKind.LineEnd:
+                    int index = _lines.IndexOfKey(anchor.LineId);
+                    return index >= 0 && LineAt(index).Kind == kind ? roadCount + index : 0;
+                default:
+                    return 0;
+            }
+        }
+
         private int FindNetwork(BuildingEntity b)
         {
             if (b.Access.IsValid)
-                return _roads.TryGetEdge(b.Access.EdgeId, out var edge) && Conducts(edge.Kind) ? Root(_nodeIndex[edge.StartNode]) : 0;
+                return _roads.TryGetEdge(b.Access.EdgeId, out var edge) && Conducts(edge.Kind) ? Root(_roadParents, _nodeIndex[edge.StartNode]) : 0;
             float best = 24 * 24;
             int network = 0;
             _roads.QueryEdgesInRadius(b.Footprint.Center, 24, _near);
@@ -133,7 +219,7 @@ namespace XCity.V2
                 nearby.Curve.ClosestPoint(b.Footprint.Center, out _, out float distance);
                 if (distance >= best) continue;
                 best = distance;
-                network = Root(_nodeIndex[nearby.StartNode]);
+                network = Root(_roadParents, _nodeIndex[nearby.StartNode]);
             }
             return network;
         }
@@ -161,7 +247,8 @@ namespace XCity.V2
                 {
                     Kind = kind,
                     Capacity = capacity,
-                    Network = b.NetworkId,
+                    PowerNetwork = _loads[i].PowerNetwork,
+                    WaterNetwork = _loads[i].WaterNetwork,
                     Power = UtilityCatalog.PowerDemandKw(cell, hour),
                     Water = water,
                     Sewage = UtilityCatalog.SewageDemandM3h(cell, water),
@@ -175,7 +262,7 @@ namespace XCity.V2
                 SewageLoadM3h += load.Sewage;
                 if (kind != UtilityKind.Power) continue;
                 PowerCapacityKw += capacity;
-                if (b.NetworkId != 0) _supplies[b.NetworkId].Power += capacity;
+                if (load.PowerNetwork != 0) _supplies[load.PowerNetwork].Power += capacity;
             }
             for (byte tier = 1; tier <= 4; tier++)
                 for (int i = 0; i < _ids.Count; i++)
@@ -183,10 +270,11 @@ namespace XCity.V2
                     ref var load = ref _loads[i];
                     if (load.Tier != tier) continue;
                     ref var b = ref _buildings.GetSimulationRef(_ids[i]);
-                    ref var supply = ref _supplies[load.Network];
-                    b.Powered = Allocate(load.Network, load.Power, ref supply.Power, ref supply.PowerFailedTier, tier);
+                    ref var power = ref _supplies[load.PowerNetwork];
+                    b.Powered = Allocate(load.PowerNetwork, load.Power, ref power.Power, ref power.PowerFailedTier, tier);
                     b.DirtyWater = load.Polluted && b.Powered;
-                    if (!b.Powered || load.Network == 0) continue;
+                    if (!b.Powered || load.WaterNetwork == 0) continue;
+                    ref var supply = ref _supplies[load.WaterNetwork];
                     if (load.Kind == UtilityKind.Water)
                     {
                         if (load.Polluted) supply.Dirty += load.Capacity;
@@ -205,9 +293,9 @@ namespace XCity.V2
                     ref var load = ref _loads[i];
                     if (load.Tier != tier) continue;
                     ref var b = ref _buildings.GetSimulationRef(_ids[i]);
-                    ref var supply = ref _supplies[load.Network];
+                    ref var supply = ref _supplies[load.WaterNetwork];
                     int water = supply.Clean + supply.Dirty;
-                    b.Watered = Allocate(load.Network, load.Water, ref water, ref supply.WaterFailedTier, tier);
+                    b.Watered = Allocate(load.WaterNetwork, load.Water, ref water, ref supply.WaterFailedTier, tier);
                     if (b.Watered && load.Water > 0)
                     {
                         int clean = Math.Min(supply.Clean, load.Water);
@@ -215,7 +303,7 @@ namespace XCity.V2
                         supply.Dirty -= load.Water - clean;
                         b.DirtyWater = clean < load.Water;
                     }
-                    b.Sewered = Allocate(load.Network, load.Sewage, ref supply.Sewage, ref supply.SewageFailedTier, tier);
+                    b.Sewered = Allocate(load.WaterNetwork, load.Sewage, ref supply.Sewage, ref supply.SewageFailedTier, tier);
                     if (!IsZone(b.Type)) continue;
                     if (!b.Powered) UnpoweredZones++;
                     if (!b.Watered) UnwateredZones++;
@@ -243,11 +331,12 @@ namespace XCity.V2
         {
             if (!_roads.TryGetEdge(edgeId, out var edge) || !Conducts(edge.Kind) ||
                 !_nodeIndex.TryGetValue(edge.StartNode, out int node)) return ZoneGrowthReason.NoPower;
-            ref var supply = ref _supplies[Root(node)];
+            ref var power = ref _supplies[Root(LineCount == 0 ? _roadParents : _powerParents, node)];
+            ref var water = ref _supplies[Root(LineCount == 0 ? _roadParents : _waterParents, node)];
             var demand = DevelopmentDemand[(int)category];
-            if (supply.Power < demand.Power) return ZoneGrowthReason.NoPower;
-            if (supply.Clean < demand.Water) return ZoneGrowthReason.NoWater;
-            if (supply.Sewage < demand.Sewage) return ZoneGrowthReason.NoSewage;
+            if (power.Power < demand.Power) return ZoneGrowthReason.NoPower;
+            if (water.Clean < demand.Water) return ZoneGrowthReason.NoWater;
+            if (water.Sewage < demand.Sewage) return ZoneGrowthReason.NoSewage;
             return ZoneGrowthReason.Waiting;
         }
 

@@ -77,6 +77,8 @@ namespace XCity
         })[index];
 
         internal static readonly string[] RowHouseModels = { "Mái đầu hồi", "Mái thái", "Sân thượng giật cấp" };
+        internal static readonly string[] TubeHouseModels = { "Tum thang kem", "Tum thang xanh ngọc", "Mái tôn vàng nghệ", "Mái tôn hồng kem" };
+        internal const string TubeHouse = "Nhà ống";
         internal static readonly string[] VillaModels = { "Mái đầu hồi", "Mái thái", "Mái bằng" };
         internal static readonly string[] ApartmentModels = { "Tháp giữa", "Ban công so le", "Ban công rộng" };
         internal static readonly string[] MarketModels = { "Mái đầu hồi", "Mái thái", "Hai gian mái" };
@@ -410,12 +412,16 @@ namespace XCity
             _ => throw new System.ArgumentOutOfRangeException(nameof(value))
         };
 
-        public static string RoadFailure(V2.RoadBuildFailure value) => value switch
+        public static string RoadFailure(V2.RoadBuildFailure value) => RoadFailure(value, 0);
+
+        public static string RoadFailure(V2.RoadBuildFailure value, float minimumGradeLength) => value switch
         {
             V2.RoadBuildFailure.None => "Có thể xây",
             V2.RoadBuildFailure.OutOfBounds => "Ngoài ranh giới bản đồ",
             V2.RoadBuildFailure.TooShort => "Đoạn đường quá ngắn",
             V2.RoadBuildFailure.TurnTooSharp => "Khúc cua quá gắt",
+            V2.RoadBuildFailure.SlopeTooSteep when minimumGradeLength > 0 =>
+                $"Quá dốc, cần dài ít nhất {System.Math.Ceiling(minimumGradeLength)} m",
             V2.RoadBuildFailure.SlopeTooSteep => "Quá dốc",
             V2.RoadBuildFailure.AngleTooSharp => "Góc giao quá nhọn",
             V2.RoadBuildFailure.InsufficientClearance => "Không đủ khoảng thông xe",
@@ -423,6 +429,9 @@ namespace XCity
             V2.RoadBuildFailure.InsufficientFunds => "Thiếu tiền",
             V2.RoadBuildFailure.InvalidUpgrade => "Không thể nâng cấp đoạn đường này",
             V2.RoadBuildFailure.InvalidTarget => "Điểm nối không hợp lệ",
+            V2.RoadBuildFailure.RampWrongDirection => "Nhánh phải theo chiều xe chạy của làn cao tốc ở cùng phía",
+            V2.RoadBuildFailure.RampNeedsOneHighway => "Chọn một đầu trên cao tốc và một đầu bên ngoài cao tốc",
+            V2.RoadBuildFailure.RampNeedsHighwayBody => "Chọn thân cao tốc cách đầu đường và các nhánh đã có",
             _ => throw new System.ArgumentOutOfRangeException(nameof(value))
         };
 
@@ -440,6 +449,8 @@ namespace XCity
 
         internal const string DistrictNeedsBoundary = "Cần một ranh giới kín có ít nhất ba điểm.";
         internal const string InvalidBuildingSite = "Vị trí không đủ điều kiện xây dựng.";
+        internal const string BuildingNeedsShore = "Cần sát nước";
+        internal const string BuildingNeedsRoad = "Cần gần đường";
         internal const string ElevationStep = "2 m";
         internal const string RoadSnapOn = "Hút điểm bật";
         internal const string RoadSnapOff = "Hút điểm tắt";
@@ -464,14 +475,9 @@ namespace XCity
         public static string ElevatedHighwayName(byte level) => $"Cao tốc trên cao · Mức {level}";
 
         internal const string RoadTransport = "Đường bộ";
-        internal const string UnifiedRamp = "Lối ra/vào cao tốc";
-        internal const string UnifiedRampCurve = "Độ cong";
+        internal const string RoadCurve = "Độ cong";
 
-        public const string FreeExitRamp = "Vẽ nhánh ra";
-        public const string FreeEntranceRamp = "Vẽ nhánh vào";
 
-        public const string DiamondName = "Nút giao hình thoi";
-        public const string DiamondHint = "Chạm gần cao tốc mặt đất hoặc trên cao để xem và đặt nút giao hình thoi";
 
         public const string MapGateProtected = "Đoạn cổng ngoài bản đồ được bảo vệ.";
 
@@ -493,6 +499,25 @@ namespace XCity
         public const string SandboxOff = "Thử nghiệm: Tắt";
         public const string SandboxOn = "Thử nghiệm: Bật";
         public const string RoadTapEnd = "Vuốt hoặc chạm điểm cuối · Chạm lại điểm đầu để dừng";
+        internal const string WaterPipe = "Ống nước";
+        internal const string PowerLine = "Dây điện";
+        internal const string UtilityLineTapStart = "Chạm điểm đầu trên đường, công trình tiện ích hoặc đầu tuyến cùng loại";
+        internal const string UtilityLineTapEnd = "Chạm hoặc kéo tới điểm cuối";
+        internal const string UtilityLineNeedsAnchor = "Chọn đường phố, công trình tiện ích hoặc đầu tuyến cùng loại";
+        internal const string UtilityLineTooShort = "Hai đầu phải cách nhau ít nhất 2 m";
+        internal static string UtilityLineName(V2.UtilityLineKind kind) => kind == V2.UtilityLineKind.WaterPipe ? WaterPipe : PowerLine;
+        internal static string UtilityLineUnitPrice(V2.UtilityLineKind kind) => $"Chi phí: ${V2.UtilityLineV2.Price(kind, 1):N0}/m";
+        internal static string UtilityLineTarget(V2.UtilityLineV2 line) => $"{UtilityLineName(line.Kind)} · #{line.Id}";
+        internal static string UtilityLineReview(float length, int price, string start, string end) =>
+            $"Dài {length:0.#} m · ${price:N0}\nĐầu: {start}\nCuối: {end}";
+        internal static string UtilityAnchorLabel(V2.UtilityAnchor anchor, string name) => anchor.Kind switch
+        {
+            V2.UtilityAnchorKind.RoadNode => $"Nút đường #{anchor.Entity}",
+            V2.UtilityAnchorKind.RoadEdge or V2.UtilityAnchorKind.Building => $"{name} · #{anchor.Entity}",
+            V2.UtilityAnchorKind.LineStart => $"Đầu {name} #{anchor.LineId}",
+            V2.UtilityAnchorKind.LineEnd => $"Cuối {name} #{anchor.LineId}",
+            _ => "Chưa có điểm nối"
+        };
 
         // Top bar.
         public const string PerTick = "/lượt";
@@ -785,14 +810,12 @@ namespace XCity
             V2.TransitModeV2.RailFreight => $"Tàu hàng {number}",
             _ => $"Tàu khách {number}"
         };
-        internal static string RoadReviewV2(int cost, float length, float elevation, V2.RoadSnapKind snap) =>
+        internal static string RoadReviewV2(int cost, float length, float elevation, V2.RoadSnapKind snap, bool? highwayExit = null) =>
+            (highwayExit == true ? "Lối ra cao tốc · " : highwayExit == false ? "Lối vào cao tốc · " : "") +
             $"${cost:N0} · Dài {length:0} m · Cao độ {elevation:+0;-0;0} m · {Snap(snap)}";
 
         internal static string RouteQuote(int stops, int cost, int monthly) => $"{stops} điểm dừng · ${cost:N0} · vận hành ${monthly:N0}/tháng";
         internal static string RouteCreated(string name) => $"Đã mở {name}";
-        internal const string RampNeedsHighway = "Lối ra/vào phải bắt đầu hoặc kết thúc trên cao tốc";
-        internal const string DiamondNeedsHighway = "Chạm vào một đoạn cao tốc để đặt nút giao hình thoi";
-        internal const string DiamondBuilt = "Đã xây nút giao hình thoi";
         internal static string RoadEditSummaryV2(string kind, bool solid, bool noLeft, bool busBay, bool light, int price) =>
             $"{kind} · {(solid ? RoadEditSolid : RoadEditDashed)}{(noLeft ? " · " + RoadEditLeft : "")}" +
             $"{(busBay ? " · " + RoadEditBusBay : "")}{(light ? " · " + TrafficLight : "")} · ${price:N0}";
@@ -915,7 +938,8 @@ namespace XCity
         public static string BridgePrice(int water, int bank) => $"Chi phí qua nước: ${water:N0}/{FormatMapDistance(1)}\nĐầu cầu mới: ${bank:N0}/{FormatMapDistance(1)}";
         public static string Upkeep(int amount) => $"Duy trì: ${amount:N0}/lượt";
         public static string ParkHappiness(int points) => $"{Happiness}: +{points}";
-        public static string Radius(int cells) => $"Bán kính: {FormatMapDistance(cells)}";
+        public static string Radius(int cells) => RadiusMeters(cells * CityBuildRules.MetersPerCell);
+        internal static string RadiusMeters(float meters) => $"Bán kính: {FormatDistance(meters)}";
         public static string Seats(int seats) => $"Học sinh: {seats:N0} chỗ";
 
     }

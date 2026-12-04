@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text.Json;
+using System.Threading;
 using XCity.V2;
 using Xunit;
 
@@ -24,6 +25,46 @@ namespace XCity.Tests
             Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(decoded, out var city));
             Assert.Equal(json, Encode(CitySnapshotV2.Capture(city)));
             return decoded;
+        }
+
+        [Theory]
+        [InlineData(false, 8, 20)]
+        [InlineData(true, 4, 4)]
+        public void LegacyParcelsConvertOnceAndOnlyExpandWhenThereIsRoom(bool adjacentHome, float width, float depth)
+        {
+            var terrain = new ContinuousHeightmap(65, 4);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var start = new Vec3(32, 0, 96);
+            var end = new Vec3(224, 0, 96);
+            var edge = roads.AddEdge(roads.AddNode(start), roads.AddNode(end), CubicBezier3D.Line(start, end), RoadKind.Street);
+            var zones = new ZoneStripSystem(roads, terrain);
+            var buildings = new BuildingManagerV2(roads, terrain, 10000, zones);
+            zones.FillEdgeSide(edge, 1, ZoneCategory.Residential, ZoneDensity.Low);
+            Assert.True(buildings.TryPlaceOnParcel(edge, 1, 2, 1, 1, BuildingModel.Default, out var home));
+            if (adjacentHome)
+                Assert.True(buildings.TryPlaceOnParcel(edge, 1, 3, 1, 1, BuildingModel.Default, out _));
+
+            var legacy = CitySnapshotV2.Capture(new CityEconomyV2(buildings), MapSpec.Classic);
+            legacy.BuildingScaleVersion = 0;
+            legacy.ZoneSlots = Array.FindAll(legacy.ZoneSlots, slot => slot.Row < 4);
+            for (int i = 0; i < legacy.Buildings.Length; i++) legacy.Buildings[i].Height = 2;
+            var json = Encode(legacy).Replace("\"BuildingScaleVersion\":0,", "");
+            var decoded = (CitySnapshotV2)Decode(json, typeof(CitySnapshotV2));
+            UnityJsonSaveTests.LikeJsonUtility(decoded);
+
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(decoded, out var city));
+            Assert.True(city.Buildings.TryGet(home.BuildingId, out var migrated));
+            Assert.Equal(width, migrated.Width);
+            Assert.Equal(depth, migrated.Depth);
+            Assert.Equal(6.4f, migrated.Height);
+            Assert.True(city.Zones.TryGetParcel(migrated.OwnerParcel, out var parcel));
+            Assert.Equal(migrated.Footprint, parcel.Footprint);
+            Assert.Equal((int)(width * depth / 16), parcel.SlotIds.Length);
+            Assert.Equal(1, UtilitiesV2.Facts(migrated).LotWidth);
+            Assert.Equal(1, UtilitiesV2.Facts(migrated).LotDepth);
+            var current = CitySnapshotV2.Capture(city);
+            Assert.Equal(1, current.BuildingScaleVersion);
+            RoundTrip(current);
         }
 
         [Fact]
@@ -212,9 +253,26 @@ namespace XCity.Tests
         public void EmptyAndLegacy()
         {
             var blank = RestoredCityV2.Create(MapSpec.Classic);
+            int expectedNodes = blank.Roads.NodeCount;
+            int expectedEdges = blank.Roads.EdgeCount;
+            int expectedGates = UnityJsonSaveTests.CountMapGates(blank.Roads);
+            int expectedMoney = blank.Economy.Money;
+            Assert.True(expectedNodes > 0);
+            Assert.True(expectedEdges > 0);
+            Assert.Equal(1, expectedGates);
+
             var empty = RoundTrip(CitySnapshotV2.Capture(blank));
             Assert.Empty(empty.Buildings);
-            Assert.Empty(empty.RoadNodes);
+            Assert.Equal(expectedNodes, empty.RoadNodes.Length);
+            Assert.Equal(expectedEdges, empty.RoadEdges.Length);
+            Assert.Equal(expectedGates, Array.FindAll(empty.RoadNodes, n => n.IsMapGate).Length);
+            Assert.Equal(expectedMoney, empty.Money);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(empty, out var restored));
+            Assert.Equal(expectedNodes, restored.Roads.NodeCount);
+            Assert.Equal(expectedEdges, restored.Roads.EdgeCount);
+            Assert.Equal(expectedGates, UnityJsonSaveTests.CountMapGates(restored.Roads));
+            Assert.Equal(expectedMoney, restored.Economy.Money);
+
             var route = new SavedTransitRoute { Stops = null };
             var snapshot = CitySnapshotV2.Capture(blank.Economy, blank.Map, routes: new[] { route });
             Assert.Equal("", RoundTrip(snapshot).TransitRoutes[0].Name);
@@ -719,12 +777,13 @@ namespace XCity.Tests
         [Fact]
         public void CorruptPrimaryRecoversValidatedBackup()
         {
+            const int savedCash = 50_000;
             string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
             string path = Path.Combine(directory, "city.json");
             try
             {
                 var store = new CitySnapshotStoreV2(path, Encode, Decode);
-                var city = RestoredCityV2.Create(MapSpec.Classic);
+                var city = RestoredCityV2.Create(MapSpec.Classic, savedCash);
                 store.Write(city, "");
                 city.Economy.Tick();
                 store.Write(city, "Second save");
@@ -734,9 +793,68 @@ namespace XCity.Tests
                 store.Write(city, "After recovery");
                 Assert.Equal(SnapshotLoadResult.Success, store.Load(out var restored));
                 Assert.Equal(1, restored.Economy.TickCount);
-                Assert.Equal(50000, backup.Economy.Money);
+                Assert.Equal(savedCash, backup.Economy.Money);
                 File.WriteAllText(path, "{\"summary\":{\"FormatVersion\":1}}");
                 Assert.Equal(SnapshotLoadResult.Incompatible, store.Load(out _));
+            }
+            finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+        }
+
+        [Fact]
+        public void WriteRetriesUntilWindowsSaveLockIsReleased()
+        {
+            if (!OperatingSystem.IsWindows()) return;
+
+            string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            string path = Path.Combine(directory, "city.json");
+            try
+            {
+                var store = new CitySnapshotStoreV2(path, Encode, Decode);
+                var city = RestoredCityV2.Create(MapSpec.Classic);
+                store.Write(city, "Original");
+                string original = File.ReadAllText(path);
+                city.Economy.Tick();
+
+                using var saveLock = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+                using var releaseLock = new Timer(_ => saveLock.Dispose(), null, Timeout.Infinite, Timeout.Infinite);
+                var retryingStore = new CitySnapshotStoreV2(path, value =>
+                {
+                    string json = Encode(value);
+                    releaseLock.Change(100, Timeout.Infinite);
+                    return json;
+                }, Decode);
+
+                retryingStore.Write(city, "Updated");
+
+                Assert.Equal(SnapshotLoadResult.Success, store.Load(out var restored));
+                Assert.Equal(1, restored.Economy.TickCount);
+                Assert.Equal("Updated", store.ReadSummary().name);
+                Assert.Equal(original, File.ReadAllText(path + ".bak"));
+            }
+            finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+        }
+
+        [Fact]
+        public void WriteWithPersistentWindowsSaveLockPreservesOriginalAndCleansUpTempFile()
+        {
+            if (!OperatingSystem.IsWindows()) return;
+
+            string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            string path = Path.Combine(directory, "city.json");
+            try
+            {
+                var store = new CitySnapshotStoreV2(path, Encode, Decode, retryDelayMilliseconds: 1);
+                var city = RestoredCityV2.Create(MapSpec.Classic);
+                store.Write(city, "Original");
+                string original = File.ReadAllText(path);
+
+                using (var saveLock = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+                {
+                    Assert.ThrowsAny<IOException>(() => store.Write(city, "Updated"));
+                    Assert.False(File.Exists(path + ".tmp"));
+                }
+
+                Assert.Equal(original, File.ReadAllText(path));
             }
             finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
         }

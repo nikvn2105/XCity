@@ -62,6 +62,7 @@ namespace XCity
         FusionPlant,
         LargeWaterPump,
         WastewaterWorks,
-        RiceMill
+        RiceMill,
+        TubeHouse
     }
 }

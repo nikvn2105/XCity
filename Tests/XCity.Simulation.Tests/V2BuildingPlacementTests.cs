@@ -10,6 +10,44 @@ namespace XCity.Tests
         private const int Budget = 1000000;
         private const float Angle = 37f * MathF.PI / 180;
 
+        [Theory]
+        [InlineData(ZoneCategory.Residential, ZoneDensity.Low, 8, 20)]
+        [InlineData(ZoneCategory.Residential, ZoneDensity.Medium, 16, 24)]
+        [InlineData(ZoneCategory.Residential, ZoneDensity.High, 20, 28)]
+        [InlineData(ZoneCategory.Commercial, ZoneDensity.Low, 16, 20)]
+        [InlineData(ZoneCategory.Commercial, ZoneDensity.Medium, 20, 24)]
+        [InlineData(ZoneCategory.Commercial, ZoneDensity.High, 24, 28)]
+        [InlineData(ZoneCategory.Industrial, ZoneDensity.Low, 16, 20)]
+        [InlineData(ZoneCategory.Industrial, ZoneDensity.Medium, 20, 24)]
+        [InlineData(ZoneCategory.Industrial, ZoneDensity.High, 24, 28)]
+        public void DevelopmentUsesMetreSizedLots(ZoneCategory category, ZoneDensity density, float width, float depth)
+        {
+            var terrain = new ContinuousHeightmap(65, 4);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var start = new Vec3(32, 0, 96);
+            var end = new Vec3(224, 0, 96);
+            var edge = roads.AddEdge(roads.AddNode(start), roads.AddNode(end), CubicBezier3D.Line(start, end), RoadKind.Street);
+            var zones = new ZoneStripSystem(roads, terrain);
+            var buildings = new BuildingManagerV2(roads, terrain, Budget, zones);
+            zones.FillEdgeSide(edge, 1, category, density);
+            Assert.True(zones.TryGetSlot(edge, 1, 2, 0, out var frontage));
+            Assert.True(buildings.TryDevelop(frontage, out var command));
+            Assert.True(buildings.TryGet(command.BuildingId, out var building));
+            Assert.Equal(width, building.Width);
+            Assert.Equal(depth, building.Depth);
+            Assert.Equal(width / 2, building.Footprint.HalfWidth);
+            Assert.Equal(depth / 2, building.Footprint.HalfDepth);
+            Assert.True(zones.TryGetParcel(building.OwnerParcel, out var parcel));
+            Assert.Equal((int)(width * depth / 16), parcel.SlotIds.Length);
+            var facts = UtilitiesV2.Facts(building);
+            Assert.Equal(1, facts.LotWidth);
+            Assert.Equal(1, facts.LotDepth);
+            if (category == ZoneCategory.Residential)
+                Assert.InRange(building.Height / (density == ZoneDensity.Low ? 2 : BuildingManagerV2.ZoneStoreys(building.Density)), 3f, 3.3f);
+            else if (category == ZoneCategory.Commercial)
+                Assert.InRange((building.Height - 4.5f) / (BuildingManagerV2.ZoneStoreys(building.Density) - 1), 3.5f, 4f);
+        }
+
         private static ContinuousHeightmap Hillside()
         {
             var map = new ContinuousHeightmap(97, 2);
@@ -41,7 +79,7 @@ namespace XCity.Tests
             var manager = new BuildingManagerV2(network, map, Budget, zones);
             int[] before = Heights(map);
             var models = (BuildingModel[])Enum.GetValues(typeof(BuildingModel));
-            Assert.Equal(58, models.Length);
+            Assert.Equal(59, models.Length);
             foreach (var model in models)
             {
                 var size = model == BuildingModel.RailStation ? new BuildingFootprint(3, 2) : BuildingCatalog.Footprint(model);
@@ -51,8 +89,10 @@ namespace XCity.Tests
                     BuildingManagerV2.NeedsShore(model) ? new Vec2(85, 159.9f - rotatedExtent) : new Vec2(50, 125);
                 Assert.True(manager.TryPlaceManual(model, target, Angle, 2, out var placed), model.ToString());
                 Assert.True(manager.TryGet(placed.BuildingId, out var b));
-                Assert.Equal(size.Width * 4, b.Width);
-                Assert.Equal(size.Depth * 4, b.Depth);
+                Assert.True(b.Width >= size.Width * 4);
+                Assert.True(b.Depth >= size.Depth * 4);
+                Assert.Equal(b.Width / 2, b.Footprint.HalfWidth);
+                Assert.Equal(b.Depth / 2, b.Footprint.HalfDepth);
                 Assert.False(zones.IntersectsRoad(b.Footprint, null));
                 if (BuildingManagerV2.NeedsRoad(model))
                 {
@@ -63,7 +103,7 @@ namespace XCity.Tests
                     Assert.Equal(RoadProfile.Get(RoadKind.Street).HalfWidth, Vec2.Distance(curb, new Vec2(center.X, center.Z)), 3);
                     Assert.Equal(2 + b.Depth / 2, Vec2.Distance(curb, b.Footprint.Center), 3);
                 }
-                else Assert.Equal(Angle, b.YawRadians);
+                else if (!BuildingManagerV2.NeedsShore(model)) Assert.Equal(Angle, b.YawRadians);
                 Assert.False(manager.TryPlaceManual(model, target, Angle, 2, out _));
                 Assert.True(manager.Money < Budget);
                 int count = 0;
@@ -84,6 +124,97 @@ namespace XCity.Tests
                 Assert.Equal(after, Heights(map));
                 Assert.True(placed.Undo());
             }
+        }
+
+        [Theory]
+        [InlineData(BuildingModel.Harbor)]
+        [InlineData(BuildingModel.CargoPort)]
+        [InlineData(BuildingModel.FerryTerminal)]
+        [InlineData(BuildingModel.Marina)]
+        [InlineData(BuildingModel.WaterPump)]
+        [InlineData(BuildingModel.LargeWaterPump)]
+        [InlineData(BuildingModel.SewagePlant)]
+        [InlineData(BuildingModel.WastewaterWorks)]
+        public void ShoreBuildingSnapsToTheCurbAndFacesTheRoad(BuildingModel model)
+        {
+            var map = Hillside();
+            var roads = new RoadNetworkV2(map.WorldSize);
+            float depth = BuildingCatalog.Footprint(model).Depth * 4;
+            float streetZ = 159.5f - depth - RoadProfile.Get(RoadKind.Street).HalfWidth - 1;
+            var start = new Vec3(20, 1, streetZ);
+            var end = new Vec3(160, 1, streetZ);
+            var edge = roads.AddEdge(roads.AddNode(start), roads.AddNode(end), CubicBezier3D.Line(start, end), RoadKind.Street);
+            var manager = new BuildingManagerV2(roads, map, Budget);
+            var target = new Vec2(90, 159 - depth / 2);
+
+            Assert.True(manager.TryQuoteManualPlacement(model, target, 0, 1, out var preview));
+            Assert.True(manager.TryPlaceManual(model, target, 0, 1, out var placed));
+            Assert.True(manager.TryGet(placed.BuildingId, out var b));
+            Assert.Equal(edge, b.Access.EdgeId);
+            Assert.Equal(preview.Footprint, b.Footprint);
+            Assert.Equal(159.5f - depth / 2, b.Position.Z, 3);
+            Assert.InRange(MathF.Cos(b.YawRadians), -1, -.999f);
+            Assert.True(map.IsLand(b.Position.X, b.Position.Z + depth / 2));
+            Assert.False(map.IsLand(b.Position.X, b.Position.Z + depth / 2 + map.VertexSpacing));
+        }
+
+        [Fact]
+        public void ShoreSnapSlidesAlongTheSameRoadWhenTheClosestCurbIsInland()
+        {
+            var map = Hillside();
+            var roads = new RoadNetworkV2(map.WorldSize);
+            var start = new Vec3(20, 1, 130);
+            var end = new Vec3(140, 1, 160);
+            var curve = CubicBezier3D.Line(start, end);
+            var edge = roads.AddEdge(roads.AddNode(start), roads.AddNode(end), curve, RoadKind.Street);
+            var manager = new BuildingManagerV2(roads, map, Budget);
+            var target = new Vec2(78, 152);
+            float closest = curve.ClosestPoint(target, out _, out _);
+
+            Assert.True(manager.TryQuoteManualPlacement(BuildingModel.WaterPump, target, 0, 1, out var b));
+            Assert.Equal(edge, b.Access.EdgeId);
+            Assert.InRange(b.Access.Distance - closest, 1, 24);
+
+            long allocated = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 20; i++)
+                manager.TryQuoteManualPlacement(BuildingModel.WaterPump, target, 0, 1, out _);
+            Assert.Equal(allocated, GC.GetAllocatedBytesForCurrentThread());
+        }
+
+        [Theory]
+        [InlineData(131)] // Outside the 24 m search radius.
+        [InlineData(140)] // Inside the radius, but every snapped pose is too far inland.
+        public void ShorePlacementFacesAwayFromWaterWhenTheRoadCannotBeUsed(float streetZ)
+        {
+            var map = Hillside();
+            var roads = new RoadNetworkV2(map.WorldSize);
+            var start = new Vec3(20, 1, streetZ);
+            var end = new Vec3(160, 1, streetZ);
+            roads.AddEdge(roads.AddNode(start), roads.AddNode(end), CubicBezier3D.Line(start, end), RoadKind.Street);
+            var manager = new BuildingManagerV2(roads, map, Budget);
+            var target = new Vec2(90, 157.75f);
+
+            Assert.True(manager.TryPlaceManual(BuildingModel.WaterPump, target, 0, 1, out var placed));
+            Assert.True(manager.TryGet(placed.BuildingId, out var b));
+            Assert.False(b.Access.IsValid);
+            Assert.Equal(target, b.Footprint.Center);
+            Assert.InRange(MathF.Cos(b.YawRadians), -1, -.999f);
+        }
+
+        [Fact]
+        public void PlacementQuoteDistinguishesMissingShoreAndMissingRoad()
+        {
+            var map = Hillside();
+            var roads = new RoadNetworkV2(map.WorldSize);
+            var start = new Vec3(20, 1, 50);
+            var end = new Vec3(160, 1, 50);
+            roads.AddEdge(roads.AddNode(start), roads.AddNode(end), CubicBezier3D.Line(start, end), RoadKind.Street);
+            var manager = new BuildingManagerV2(roads, map, Budget);
+
+            Assert.False(manager.TryQuoteManualPlacement(BuildingModel.WaterPump, new Vec2(90, 60), 0, 1, out _, out var failure));
+            Assert.Equal(BuildingPlacementFailure.NeedsShore, failure);
+            Assert.False(manager.TryQuoteManualPlacement(BuildingModel.RowHouse, new Vec2(90, 100), 0, 1, out _, out failure));
+            Assert.Equal(BuildingPlacementFailure.NeedsRoad, failure);
         }
 
         [Theory]
@@ -150,7 +281,7 @@ namespace XCity.Tests
             roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
             var manager = new BuildingManagerV2(roads, map, Budget);
             Assert.True(manager.TryPlaceManual(BuildingModel.RowHouse, new Vec2(55, 65), 0, 1, out var first));
-            Assert.True(manager.TryPlaceManual(BuildingModel.RowHouse, new Vec2(55 + direction.X * 8, 65 + direction.Z * 8), 0, 1, out var second));
+            Assert.True(manager.TryPlaceManual(BuildingModel.RowHouse, new Vec2(55 + direction.X * 18, 65 + direction.Z * 18), 0, 1, out var second));
             Assert.True(manager.TryGet(first.BuildingId, out var house1));
             Assert.True(manager.TryGet(second.BuildingId, out var house2));
             Assert.NotEqual(house1.Style, house2.Style);
@@ -167,7 +298,8 @@ namespace XCity.Tests
             var manager = new BuildingManagerV2(network, map, Budget);
             Assert.True(manager.TryPlaceManual(BuildingModel.PrimarySchool, new Vec2(60, 80), 0, 1, out var school));
             Assert.True(manager.TryGet(school.BuildingId, out var campus));
-            Assert.True(manager.TryAttachSchoolWing(school.BuildingId, campus.Footprint.Center + campus.Footprint.Axis * 7, campus.YawRadians, out var wing));
+            Assert.True(manager.TryAttachSchoolWing(school.BuildingId,
+                campus.Footprint.Center + campus.Footprint.Axis * (campus.Width / 2 + 3), campus.YawRadians, out var wing));
             Assert.True(manager.TryGet(wing.BuildingId, out var annex));
             Assert.Equal(school.BuildingId, annex.ParentBuildingId);
             Assert.NotEqual(campus.Style, annex.Style);
@@ -224,6 +356,102 @@ namespace XCity.Tests
             Assert.True(CityEconomyV2.ComputeOfficeDemand(10, 10, 200, 0) < 0);
             Assert.Equal(CityEconomyV2.ComputeOfficeDemand(50, 50, 30, 0) + 6, CityEconomyV2.ComputeOfficeDemand(50, 50, 30, 6));
             Assert.InRange(CityEconomyV2.ComputeOfficeDemand(int.MaxValue / 200, 0, 0, 0), -100, 100);
+        }
+
+        [Theory]
+        [InlineData(BuildingModel.RowHouse, 50, 0)]
+        [InlineData(BuildingModel.Villa, 100, 0)]
+        [InlineData(BuildingModel.Apartment, 130, 500)]
+        public void ResidentialModelsPlaceChargeAndUndoThroughV2(BuildingModel model, int expectedCost, int expectedUnlock)
+        {
+            var map = Hillside();
+            var roads = new RoadNetworkV2(map.WorldSize);
+            var a = new Vec3(30, 2, 60);
+            var b = new Vec3(130, 2, 60);
+            roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            var manager = new BuildingManagerV2(roads, map, Budget);
+            var changed = new List<EntityId>();
+            manager.BuildingChanged += changed.Add;
+
+            Assert.Equal(expectedCost, BuildingCatalog.Get(model).Cost);
+            Assert.Equal(expectedUnlock, BuildingCatalog.UnlockPopulation(model));
+
+            Assert.True(manager.TryPlaceManual(model, new Vec2(80, 72), 0, 1, out var placed));
+            Assert.Equal(Budget - expectedCost, manager.Money);
+            Assert.Contains(placed.BuildingId, changed);
+            Assert.True(manager.TryGet(placed.BuildingId, out var entity));
+            Assert.Equal(model, entity.Model);
+            Assert.Equal(CellType.Residential, entity.Type);
+
+            changed.Clear();
+            Assert.True(placed.Undo());
+            Assert.Equal(Budget, manager.Money);
+            Assert.False(manager.TryGet(placed.BuildingId, out _));
+            Assert.Contains(placed.BuildingId, changed);
+
+            changed.Clear();
+            Assert.True(placed.Redo());
+            Assert.Equal(Budget - expectedCost, manager.Money);
+            Assert.True(manager.TryGet(placed.BuildingId, out _));
+            Assert.Contains(placed.BuildingId, changed);
+
+            var shortFunds = new BuildingManagerV2(roads, map, expectedCost - 1);
+            Assert.False(shortFunds.TryPlaceManual(model, new Vec2(80, 72), 0, 1, out _));
+            Assert.Equal(expectedCost - 1, shortFunds.Money);
+        }
+
+        [Fact]
+        public void AllNewBuildingPathsEmitBuildingChangedWhileRestoreDoesNot()
+        {
+            var map = Hillside();
+            var roads = new RoadNetworkV2(map.WorldSize);
+            var a = new Vec3(20, 2, 60);
+            var b = new Vec3(150, 2, 60);
+            var edge = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            var zones = new ZoneStripSystem(roads, map);
+            zones.FillEdgeSide(edge, 1, ZoneCategory.Residential, ZoneDensity.Low);
+            var manager = new BuildingManagerV2(roads, map, Budget, zones);
+            var changed = new List<EntityId>();
+            manager.BuildingChanged += changed.Add;
+
+            Assert.True(manager.TryPlaceManual(BuildingModel.RowHouse, new Vec2(40, 48), 0, 1, out var manual));
+            Assert.Contains(manual.BuildingId, changed);
+
+            changed.Clear();
+            Assert.True(manager.TryPlaceOnParcel(edge, 1, 12, 1, 1, BuildingModel.Default, out var grown));
+            Assert.Contains(grown.BuildingId, changed);
+
+            changed.Clear();
+            Assert.True(manager.TryPlaceManual(BuildingModel.PrimarySchool, new Vec2(95, 48), 0, 1, out var school));
+            Assert.True(manager.TryGet(school.BuildingId, out var campus));
+            var wingCenter = campus.Footprint.Center + campus.Footprint.Axis * (campus.Footprint.HalfWidth + 3);
+            changed.Clear();
+            Assert.True(manager.TryAttachSchoolWing(school.BuildingId, wingCenter, campus.YawRadians, out var wing));
+            Assert.Contains(wing.BuildingId, changed);
+
+            var parkPoly = new[] { new Vec2(30, 115), new Vec2(44, 115), new Vec2(44, 127), new Vec2(30, 127) };
+            changed.Clear();
+            Assert.True(manager.TryPlaceCustomPark(parkPoly, out var park));
+            Assert.Contains(park.BuildingId, changed);
+
+            var plazaPoly = new[] { new Vec2(54, 115), new Vec2(68, 115), new Vec2(68, 127), new Vec2(54, 127) };
+            changed.Clear();
+            Assert.True(manager.TryPlaceCustomPlaza(plazaPoly, out var plaza));
+            Assert.Contains(plaza.BuildingId, changed);
+
+            Assert.True(manager.TryPlaceManual(BuildingModel.RiceFarm, new Vec2(85, 120), 0, 0, out var farm));
+            var fieldPoly = new[] { new Vec2(92, 115), new Vec2(106, 115), new Vec2(106, 127), new Vec2(92, 127) };
+            changed.Clear();
+            Assert.True(manager.TryAttachFarmField(farm.BuildingId, fieldPoly, out var field));
+            Assert.Contains(field.BuildingId, changed);
+
+            var restoredManager = new BuildingManagerV2(roads, map, Budget, zones);
+            var restoredEvents = new List<EntityId>();
+            restoredManager.BuildingChanged += restoredEvents.Add;
+            Assert.True(manager.TryGet(park.BuildingId, out var savedPark));
+            restoredManager.RestoreBuilding(savedPark);
+            Assert.Empty(restoredEvents);
+            Assert.True(restoredManager.TryGet(savedPark.Id, out _));
         }
     }
 }

@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.UI;
+using XCity.V2;
 
 namespace XCity
 {
@@ -87,18 +88,17 @@ namespace XCity
             _mapSeedText.text = _newMapStyle == MapStyle.Classic ? UiText.ClassicMapNote : UiText.MapSeed(_newMapSeed);
 
             MapSpec map = NewMapSpec;
-            float[] height = MapGenerator.Generate(map, out var start, out var water, out _, out byte[] tiers, out byte[] coverage);
+            var terrain = ContinuousHeightmap.FromMapSpec(map);
+            int stride = terrain.VertexResolution;
+            int startX = (int)(terrain.StartPosition.X / terrain.VertexSpacing);
+            int startZ = (int)(terrain.StartPosition.Z / terrain.VertexSpacing);
             if (_mapPreviewTexture == null)
                 _mapPreviewTexture = new Texture2D(PreviewSize, PreviewSize, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear };
-            int scale = CityBuildRules.GridSize / PreviewSize;
+            int scale = (stride - 1) / PreviewSize;
             var pixels = new Color32[PreviewSize * PreviewSize];
             var seaDeep = new Color32(20, 56, 82, 255);
             var seaShallow = new Color32(36, 94, 122, 255);
             var fresh = new Color32(69, 168, 208, 255);
-            var sand = new Color32(194, 178, 134, 255);
-            var low = new Color32(76, 136, 74, 255);
-            var mid = new Color32(124, 164, 92, 255);
-            var high = new Color32(158, 168, 128, 255);
             var mark = new Color32(245, 196, 81, 255);
             int half = MapGenerator.StartArea / 2;
 
@@ -108,14 +108,14 @@ namespace XCity
             for (int pz = 0; pz < PreviewSize; pz++)
             {
                 int x = px * scale, z = pz * scale;
-                int index = x * CityBuildRules.GridSize + z;
-                float h = height[index];
-                bool startEdge = (Mathf.Abs(x - start.X) == half || Mathf.Abs(z - start.Z) == half) &&
-                    Mathf.Abs(x - start.X) <= half && Mathf.Abs(z - start.Z) <= half;
+                int index = x * stride + z;
+                float h = terrain.Height(index);
+                bool startEdge = (Mathf.Abs(x - startX) == half || Mathf.Abs(z - startZ) == half) &&
+                    Mathf.Abs(x - startX) <= half && Mathf.Abs(z - startZ) <= half;
                 bool hasFreshWater = false;
                 for (int dx = 0; dx < scale && !hasFreshWater; dx++)
                 for (int dz = 0; dz < scale && !hasFreshWater; dz++)
-                    hasFreshWater = water[index + dx * CityBuildRules.GridSize + dz] is WaterKind.River or WaterKind.Lake;
+                    hasFreshWater = terrain.VertexWaterKind(index + dx * stride + dz) is WaterKind.River or WaterKind.Lake;
                 if (hasFreshWater) anyFresh = true;
 
                 if (startEdge)
@@ -136,20 +136,18 @@ namespace XCity
                 }
 
                 landSamples++;
-                byte tier = tiers[index];
-                if (tier == 0) flatSamples++;
+                float grade = terrain.SampleSlope(x * terrain.VertexSpacing, z * terrain.VertexSpacing);
+                if (grade <= ZoneStripSystem.MaxSlope)
+                    flatSamples++;
 
                 // Subtle hillshade from NW sunlight using neighboring elevation samples.
                 int xPrev = Mathf.Max(0, x - scale);
                 int zPrev = Mathf.Max(0, z - scale);
-                float slope = (h - height[xPrev * CityBuildRules.GridSize + z]) +
-                    (h - height[x * CityBuildRules.GridSize + zPrev]);
+                float slope = (h - terrain.Height(xPrev * stride + z)) +
+                    (h - terrain.Height(x * stride + zPrev));
                 float shade = Mathf.Clamp(1f + slope * 1.8f, 0.78f, 1.20f);
 
-                Color32 baseCol = tier >= 2 ? Color32.Lerp(mid, high, (tier - 1) * 0.5f)
-                    : Color32.Lerp(low, mid, Mathf.Clamp01(h * 1.6f));
-                float beach = coverage != null ? coverage[index] / 255f : h < 0.045f && tier == 0 ? 1f : 0f;
-                baseCol = Color32.Lerp(baseCol, sand, beach);
+                Color32 baseCol = TerrainChunkRendererV2.SampleGroundColor(terrain, index, h, grade);
                 pixels[pz * PreviewSize + px] = new Color32(
                     (byte)Mathf.Clamp(baseCol.r * shade, 0f, 255f),
                     (byte)Mathf.Clamp(baseCol.g * shade, 0f, 255f),

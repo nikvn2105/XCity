@@ -1,0 +1,378 @@
+using System;
+using System.Collections.Generic;
+using System.Text.Json;
+using XCity.V2;
+using Xunit;
+
+namespace XCity.Tests
+{
+    public sealed class V2StarterHighwayTests
+    {
+        private static readonly JsonSerializerOptions Fields = new JsonSerializerOptions { IncludeFields = true };
+        private static string Encode(object value) => JsonSerializer.Serialize(value, value.GetType(), Fields);
+        private static CitySnapshotV2 Decode(string json) => JsonSerializer.Deserialize<CitySnapshotV2>(json, Fields);
+
+        private static List<RoadNode> GetMapGates(RoadNetworkV2 roads)
+        {
+            var ids = new List<EntityId>();
+            roads.CopyNodeIds(ids);
+            var gates = new List<RoadNode>();
+            foreach (var id in ids)
+                if (roads.TryGetNode(id, out var node) && node.IsMapGate)
+                    gates.Add(node);
+            return gates;
+        }
+
+        private static List<RoadEdge> GetAllEdges(RoadNetworkV2 roads)
+        {
+            var ids = new List<EntityId>();
+            roads.CopyEdgeIds(ids);
+            var edges = new List<RoadEdge>(ids.Count);
+            foreach (var id in ids)
+                if (roads.TryGetEdge(id, out var edge))
+                    edges.Add(edge);
+            return edges;
+        }
+
+        private static void AssertValidStarterHighway(RestoredCityV2 city, int expectedBudget)
+        {
+            Assert.Equal(expectedBudget, city.Economy.Money);
+            Assert.Equal(0, city.Economy.CumulativeCapex);
+
+            var gates = GetMapGates(city.Roads);
+            var gate = Assert.Single(gates);
+            float size = city.Terrain.WorldSize;
+            bool onEdge = gate.Position.X <= 4f || gate.Position.X >= size - 4f ||
+                gate.Position.Z <= 4f || gate.Position.Z >= size - 4f;
+            Assert.True(onEdge, $"Gate not on map edge: ({gate.Position.X}, {gate.Position.Z})");
+
+            var gateEdges = new List<EntityId>();
+            city.Roads.GetConnectedEdges(gate.Id, gateEdges);
+            var gateEdgeId = Assert.Single(gateEdges);
+            Assert.True(city.Roads.TryGetEdge(gateEdgeId, out var gateEdge));
+            Assert.Equal(RoadKind.Highway, gateEdge.Kind);
+
+            var edges = GetAllEdges(city.Roads);
+            int highways = 0, ramps = 0, streets = 0, groundStreets = 0;
+            foreach (var edge in edges)
+            {
+                var profile = RoadProfile.Get(edge.Kind);
+                Assert.True(edge.Curve.Length >= 1f);
+                Assert.True(edge.Curve.MinHorizontalRadius() >= profile.MinTurnRadius - 0.1f,
+                    $"{edge.Kind} radius {edge.Curve.MinHorizontalRadius()} < {profile.MinTurnRadius}");
+                Assert.True(edge.Curve.MaxGrade() <= profile.MaxGrade + 0.002f,
+                    $"{edge.Kind} grade {edge.Curve.MaxGrade()} > {profile.MaxGrade}");
+
+                if (edge.Elevation == RoadElevationMode.Ground)
+                {
+                    for (int s = 0; s <= 8; s++)
+                    {
+                        var p = edge.Curve.Evaluate(s / 8f);
+                        Assert.True(city.Terrain.IsLand(p.X, p.Z), $"Ground {edge.Kind} on water at ({p.X}, {p.Z})");
+                    }
+                }
+
+                if (edge.Kind == RoadKind.Highway) highways++;
+                else if (edge.Kind == RoadKind.HighwayRamp) ramps++;
+                else if (edge.Kind == RoadKind.Street)
+                {
+                    streets++;
+                    if (edge.Elevation == RoadElevationMode.Ground) groundStreets++;
+                }
+            }
+
+            Assert.True(highways >= 3, $"Expected highway segments, got {highways}");
+            Assert.Equal(2, ramps);
+            Assert.All(edges.FindAll(e => e.Kind == RoadKind.HighwayRamp), edge =>
+            {
+                Assert.NotEqual(0, edge.LaneFlags & RoadNetworkV2.HighwayTaperFlag);
+                Assert.True(RoadProfile.Get(edge.Kind).Lanes[0].Forward);
+            });
+            Assert.True(streets >= 1, $"Expected connecting street, got {streets}");
+            Assert.True(groundStreets >= 1, "Expected at least one ground Street segment for the player to build from.");
+
+            // Verify bidirectional connectivity between map gate and a ground street via LaneGraph.
+            city.Lanes.Build(city.Roads, city.Terrain);
+            LaneId gateIn = default, gateOut = default;
+            EntityId groundStreetEdge = default;
+            LaneId streetForward = default, streetReverse = default;
+            for (int i = 0; i < city.Lanes.EdgeLanes.Count; i++)
+            {
+                var lane = city.Lanes.EdgeLanes[i];
+                if (lane.EdgeId == gateEdgeId)
+                {
+                    if (lane.FromNode == gate.Id && !gateIn.IsValid) gateIn = lane.Id;
+                    if (lane.ToNode == gate.Id && !gateOut.IsValid) gateOut = lane.Id;
+                }
+                if (city.Roads.TryGetEdge(lane.EdgeId, out var e) &&
+                    e.Kind == RoadKind.Street && e.Elevation == RoadElevationMode.Ground)
+                {
+                    if (!groundStreetEdge.IsValid) groundStreetEdge = lane.EdgeId;
+                    if (lane.EdgeId == groundStreetEdge)
+                    {
+                        if (lane.Forward && !streetForward.IsValid) streetForward = lane.Id;
+                        if (!lane.Forward && !streetReverse.IsValid) streetReverse = lane.Id;
+                    }
+                }
+            }
+            Assert.True(gateIn.IsValid && gateOut.IsValid && streetForward.IsValid && streetReverse.IsValid);
+            var route = new List<LaneId>();
+            Assert.True(
+                city.Lanes.FindVehiclePath(gateIn, streetForward, RoadLaneAgents.Car, route) ||
+                city.Lanes.FindVehiclePath(gateIn, streetReverse, RoadLaneAgents.Car, route),
+                "No path from map gate to ground street.");
+            Assert.True(
+                city.Lanes.FindVehiclePath(streetForward, gateOut, RoadLaneAgents.Car, route) ||
+                city.Lanes.FindVehiclePath(streetReverse, gateOut, RoadLaneAgents.Car, route),
+                "No return path from ground street to map gate.");
+        }
+
+        [Theory]
+        [InlineData(MapStyle.Continent, 7)]
+        [InlineData(MapStyle.Continent, 19)]
+        [InlineData(MapStyle.RiverDelta, 42)]
+        [InlineData(MapStyle.Classic, 0)]
+        [InlineData(MapStyle.Islands, 17)]
+        [InlineData(MapStyle.CoastalBay, 611068)]
+        [InlineData(MapStyle.HighlandValley, 294)]
+        public void NewCityCreatesSingleGateTwoOneWayRampsAndFreeStreet(MapStyle style, int seed)
+        {
+            var spec = new MapSpec(style, seed, coastalProfiles: style == MapStyle.CoastalBay);
+            const int budget = 50000;
+            var city = RestoredCityV2.Create(spec, budget);
+            AssertValidStarterHighway(city, budget);
+
+            city.Economy.Tick();
+            Assert.Equal(0, city.Economy.Budget.Roads);
+            Assert.Equal(budget, city.Economy.Money);
+        }
+
+        [Fact]
+        public void SameSeedProducesIdenticalStarterRoute()
+        {
+            var spec = new MapSpec(MapStyle.Continent, 12345);
+            var first = RestoredCityV2.Create(spec);
+            var second = RestoredCityV2.Create(spec);
+
+            string jsonA = Encode(CitySnapshotV2.Capture(first));
+            string jsonB = Encode(CitySnapshotV2.Capture(second));
+            Assert.Equal(jsonA, jsonB);
+        }
+
+        [Fact]
+        public void MapGateEdgeIsProtectedFromDemolition()
+        {
+            var city = RestoredCityV2.Create(new MapSpec(MapStyle.Continent, 9));
+            var gate = Assert.Single(GetMapGates(city.Roads));
+            var connected = new List<EntityId>();
+            city.Roads.GetConnectedEdges(gate.Id, connected);
+            var gateEdge = Assert.Single(connected);
+
+            Assert.True(RoadBuilderV2.IsMapGateEdge(city.Roads, gateEdge));
+
+            bool foundNonGate = false;
+            foreach (var edge in GetAllEdges(city.Roads))
+            {
+                if (edge.Id == gateEdge) continue;
+                Assert.False(RoadBuilderV2.IsMapGateEdge(city.Roads, edge.Id));
+                foundNonGate = true;
+            }
+            Assert.True(foundNonGate);
+
+            // Even if an edge is removed at the network layer, the map gate node itself is never pruned.
+            Assert.True(city.Roads.RemoveEdge(gateEdge));
+            Assert.True(city.Roads.TryGetNode(gate.Id, out var remaining) && remaining.IsMapGate);
+        }
+
+        [Fact]
+        public void SaveAndReloadPreservesGateAndHighwayWithoutDuplicating()
+        {
+            var city = RestoredCityV2.Create(new MapSpec(MapStyle.RiverDelta, 42));
+            int nodesBefore = city.Roads.NodeCount;
+            int edgesBefore = city.Roads.EdgeCount;
+            var gateBefore = Assert.Single(GetMapGates(city.Roads));
+
+            var snapshot = CitySnapshotV2.Capture(city);
+            string json = Encode(snapshot);
+            var decoded = Decode(json);
+            UnityJsonSaveTests.LikeJsonUtility(decoded);
+
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(decoded, out var restored));
+            Assert.Equal(nodesBefore, restored.Roads.NodeCount);
+            Assert.Equal(edgesBefore, restored.Roads.EdgeCount);
+            var gateAfter = Assert.Single(GetMapGates(restored.Roads));
+            Assert.Equal(gateBefore.Position, gateAfter.Position);
+            Assert.Equal(json, Encode(CitySnapshotV2.Capture(restored)));
+        }
+
+        [Fact]
+        public void LegacySaveWithoutGateGetsStarterHighwayWhenClearAndNotAgainOnNextLoad()
+        {
+            var spec = new MapSpec(MapStyle.Continent, 9);
+            var legacy = MakeLegacySnapshotWithoutRoads(spec, budget: 35000);
+            UnityJsonSaveTests.LikeJsonUtility(legacy);
+
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(legacy, out var restored));
+            AssertValidStarterHighway(restored, expectedBudget: 35000);
+
+            int nodesOnce = restored.Roads.NodeCount;
+            int edgesOnce = restored.Roads.EdgeCount;
+            var savedAgain = Decode(Encode(CitySnapshotV2.Capture(restored)));
+            UnityJsonSaveTests.LikeJsonUtility(savedAgain);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(savedAgain, out var reloaded));
+            Assert.Equal(nodesOnce, reloaded.Roads.NodeCount);
+            Assert.Equal(edgesOnce, reloaded.Roads.EdgeCount);
+            Assert.Single(GetMapGates(reloaded.Roads));
+        }
+
+        [Fact]
+        public void LegacyDiamondStillLoadsWithItsOriginalJunctionsAndLaneConnections()
+        {
+            var map = new MapSpec(MapStyle.Continent, 9);
+            var terrain = ContinuousHeightmap.FromMapSpec(map);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var start = new Vec3(400, 12, 400);
+            var end = new Vec3(800, 12, 400);
+            var highway = roads.AddEdge(roads.AddNode(start), roads.AddNode(end),
+                CubicBezier3D.Line(start, end), RoadKind.Highway);
+            Assert.True(RoadBuilderV2.TryPlaceDiamondInterchange(roads, null, highway, .5f, 80, RoadKind.Street,
+                out _, out var failure), failure.ToString());
+            var oldEdges = GetAllEdges(roads);
+            var originalLanes = new LaneGraph();
+            originalLanes.Build(roads, terrain);
+            var originalTurns = GetHighwayRampTurns(originalLanes);
+            Assert.NotEmpty(originalTurns);
+            var buildings = new BuildingManagerV2(roads, terrain, 50000);
+            var legacy = CitySnapshotV2.Capture(new CityEconomyV2(buildings), map);
+            var saved = Decode(Encode(legacy));
+            UnityJsonSaveTests.LikeJsonUtility(saved);
+
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(saved, out var restored));
+            foreach (var edge in oldEdges)
+            {
+                Assert.True(restored.Roads.TryGetEdge(edge.Id, out var loaded));
+                Assert.Equal(Encode(new SavedRoadEdge(edge)), Encode(new SavedRoadEdge(loaded)));
+                if (edge.Kind != RoadKind.HighwayRamp) continue;
+                foreach (var node in new[] { edge.StartNode, edge.EndNode })
+                {
+                    var old = JunctionSolver.SolveForRendering(roads, node, terrain);
+                    var current = JunctionSolver.SolveForRendering(restored.Roads, node, terrain);
+                    Assert.Equal(JunctionKind.Intersection, current.Kind);
+                    Assert.Equal(old.RoadwayPolygon.Length, current.RoadwayPolygon.Length);
+                }
+            }
+            restored.Lanes.Build(restored.Roads, restored.Terrain);
+            var turns = GetHighwayRampTurns(restored.Lanes);
+            Assert.Subset(turns, originalTurns);
+
+            HashSet<(EntityId, EntityId)> GetHighwayRampTurns(LaneGraph graph)
+            {
+                var turns = new HashSet<(EntityId, EntityId)>();
+                foreach (var c in graph.Connectors)
+                {
+                    var from = graph.EdgeLanes[c.Incoming.Index].EdgeId;
+                    var to = graph.EdgeLanes[c.Outgoing.Index].EdgeId;
+                    if (!roads.TryGetEdge(from, out var a) || !roads.TryGetEdge(to, out var b)) continue;
+                    if ((a.Kind == RoadKind.Highway && b.Kind == RoadKind.HighwayRamp) ||
+                        (a.Kind == RoadKind.HighwayRamp && b.Kind == RoadKind.Highway)) turns.Add((from, to));
+                }
+                return turns;
+            }
+        }
+
+        [Fact]
+        public void LegacySaveWithoutGateSkipsStarterHighwayWhenBlockedByBuildingRoadOrZone()
+        {
+            var spec = new MapSpec(MapStyle.Continent, 9);
+            var reference = RestoredCityV2.Create(spec);
+            Vec3 blockPoint = default;
+            foreach (var edge in GetAllEdges(reference.Roads))
+            {
+                if (edge.Kind == RoadKind.Street && edge.Elevation == RoadElevationMode.Ground)
+                {
+                    blockPoint = edge.Curve.Evaluate(0.5f);
+                    break;
+                }
+            }
+            Assert.NotEqual(default, blockPoint);
+
+            // 1. Blocked by an existing building.
+            var buildingBlocked = MakeLegacySnapshotWithoutRoads(spec, budget: 40000);
+            buildingBlocked.Buildings = new[]
+            {
+                new SavedBuildingEntity(new BuildingEntity
+                {
+                    Id = new EntityId(0, 1),
+                    Model = BuildingModel.SmallPark,
+                    Position = blockPoint,
+                    Width = 12,
+                    Depth = 12,
+                    Height = 4,
+                    Footprint = Obb2D.FromAngle(new Vec2(blockPoint.X, blockPoint.Z), 6, 6, 0)
+                })
+            };
+            UnityJsonSaveTests.LikeJsonUtility(buildingBlocked);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(buildingBlocked, out var withBuilding));
+            Assert.Empty(GetMapGates(withBuilding.Roads));
+            Assert.Equal(0, withBuilding.Roads.EdgeCount);
+            Assert.True(withBuilding.Buildings.TryGet(new EntityId(0, 1), out _));
+
+            // 2. Blocked by an existing road.
+            var roadBlocked = MakeLegacySnapshotWithoutRoads(spec, budget: 40000);
+            var a = new RoadNode { Id = new EntityId(0, 1), Position = new Vec3(blockPoint.X - 30, blockPoint.Y, blockPoint.Z) };
+            var b = new RoadNode { Id = new EntityId(1, 1), Position = new Vec3(blockPoint.X + 30, blockPoint.Y, blockPoint.Z) };
+            var existingRoad = new RoadEdge
+            {
+                Id = new EntityId(0, 1),
+                StartNode = a.Id,
+                EndNode = b.Id,
+                Curve = CubicBezier3D.Line(a.Position, b.Position),
+                Kind = RoadKind.Street,
+                Elevation = RoadElevationMode.Ground
+            };
+            roadBlocked.RoadNodes = new[] { new SavedRoadNode(a), new SavedRoadNode(b) };
+            roadBlocked.RoadEdges = new[] { new SavedRoadEdge(existingRoad) };
+            UnityJsonSaveTests.LikeJsonUtility(roadBlocked);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(roadBlocked, out var withRoad));
+            Assert.Empty(GetMapGates(withRoad.Roads));
+            Assert.Equal(1, withRoad.Roads.EdgeCount);
+
+            // 3. Blocked by an existing painted zone strip alongside a nearby road.
+            var terrain = ContinuousHeightmap.FromMapSpec(spec);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var ra = new Vec3(blockPoint.X - 40, terrain.SampleHeight(blockPoint.X - 40, blockPoint.Z + 18), blockPoint.Z + 18);
+            var rb = new Vec3(blockPoint.X + 40, terrain.SampleHeight(blockPoint.X + 40, blockPoint.Z + 18), blockPoint.Z + 18);
+            var nearEdge = roads.AddEdge(roads.AddNode(ra), roads.AddNode(rb), CubicBezier3D.Line(ra, rb), RoadKind.Street);
+            var zones = new ZoneStripSystem(roads, terrain);
+            zones.SyncWithRoadNetwork();
+            int painted = zones.FillEdgeSide(nearEdge, -1, ZoneCategory.Residential, ZoneDensity.Low);
+            painted += zones.FillEdgeSide(nearEdge, 1, ZoneCategory.Residential, ZoneDensity.Low);
+            Assert.True(painted > 0);
+            var buildings = new BuildingManagerV2(roads, terrain, 40000, zones);
+            var zoneBlocked = CitySnapshotV2.Capture(new CityEconomyV2(buildings), spec);
+            UnityJsonSaveTests.LikeJsonUtility(zoneBlocked);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(zoneBlocked, out var withZone));
+            Assert.Empty(GetMapGates(withZone.Roads));
+            Assert.Equal(1, withZone.Roads.EdgeCount);
+        }
+
+        [Fact]
+        public void SandboxCityStillGetsStarterHighwayAndFreeBuilding()
+        {
+            var city = RestoredCityV2.Create(new MapSpec(MapStyle.Continent, 11), 0, sandbox: true);
+            AssertValidStarterHighway(city, expectedBudget: 0);
+            Assert.True(city.Economy.Sandbox);
+            Assert.Equal(int.MaxValue, city.Economy.UnlockPopulation);
+            Assert.True(city.Buildings.TryPlaceManual(BuildingModel.SmallPark, city.Terrain.StartPosition, 0, 1, out _));
+        }
+
+        private static CitySnapshotV2 MakeLegacySnapshotWithoutRoads(MapSpec spec, int budget)
+        {
+            var terrain = ContinuousHeightmap.FromMapSpec(spec);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var districts = new DistrictManagerV2(terrain.WorldSize);
+            var buildings = new BuildingManagerV2(roads, terrain, budget, districts: districts);
+            return CitySnapshotV2.Capture(new CityEconomyV2(buildings), spec);
+        }
+    }
+}

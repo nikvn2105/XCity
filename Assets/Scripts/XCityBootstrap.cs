@@ -41,9 +41,8 @@ namespace XCity
         RailFreightStation,
         RailYard,
         PortYard,
-        Diamond,
-        UnifiedRamp,
-        SchoolExtensionV2, FarmExtensionV2, TrainPurchaseV2
+        SchoolExtensionV2, FarmExtensionV2, TrainPurchaseV2,
+        WaterPipe, PowerLine
     }
 
     public partial class XCityBootstrap : MonoBehaviour
@@ -570,7 +569,7 @@ namespace XCity
 
         private bool IsPanMovement(Vector2 position)
         {
-            float threshold = (_activeTool == BuildTool.UnifiedRamp ? 14f : 8f) * Screen.height / 720f;
+            float threshold = 8f * Screen.height / 720f;
             return (position - _gestureStart).sqrMagnitude > threshold * threshold;
         }
 
@@ -643,6 +642,7 @@ namespace XCity
         private void LateUpdate()
         {
             FitBuildBar();
+            SyncBuildingStylePickerVisibility();
             if (!MainMenuOpen) UpdateVehicleFollowV2();
             if (_worldV2 != null) DrawWorldV2();
         }

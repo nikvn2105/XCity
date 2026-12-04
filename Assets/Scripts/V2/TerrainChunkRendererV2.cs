@@ -9,8 +9,10 @@ namespace XCity.V2
         private readonly ContinuousHeightmap _map;
         private readonly Action<Bounds2D> _dirty;
         private readonly byte[] _seaRim;
-        private static readonly Color32 Grass = new Color32(132, 152, 95, 255);
+        // Midpoint of the grass tones in XCityVertexColor.shader, also used by the map preview.
+        private static readonly Color32 Grass = new Color32(99, 125, 69, 255);
         private static readonly Color32 Sand = new Color32(183, 165, 120, 255);
+        private static readonly Color32 WetSand = new Color32(152, 141, 108, 255);
         private static readonly Color32 Rock = new Color32(124, 125, 113, 255);
 
         internal TerrainChunkRendererV2(ContinuousHeightmap map, Action<Bounds2D> dirty)
@@ -80,8 +82,11 @@ namespace XCity.V2
             bool land = _map.SampleHeight(x0,z0) >= 0;
             for (int i = 0; i <= divisions; i++)
                 for (int j = 0; j <= divisions; j++)
-                    if ((_map.Height(Index(Mathf.Lerp(x0,x1,i/(float)divisions), Mathf.Lerp(z0,z1,j/(float)divisions))) >= 0) != land)
+                {
+                    int index = Index(Mathf.Lerp(x0,x1,i/(float)divisions), Mathf.Lerp(z0,z1,j/(float)divisions));
+                    if ((_map.Height(index) >= 0) != land || _map.VertexSandCoverage(index) != 0)
                         return false;
+                }
             var center = Point((x0+x1)*.5f,(z0+z1)*.5f);
             var tint = Tint(center);
             for (int i = 0; i < divisions; i++)
@@ -124,13 +129,19 @@ namespace XCity.V2
 
         private Vector3 Point(float x, float z) => new Vector3(x, _map.SampleHeight(x, z), z);
         private Vector3 Normal(Vector3 p) => RoadRibbonRenderer.Vector(_map.SampleNormal(p.x, p.z));
-        private Color32 Tint(Vector3 p)
+        private Color32 Tint(Vector3 p) => SampleGroundColor(_map, Index(p.x, p.z), p.y, _map.SampleSlope(p.x, p.z));
+
+        internal static Color32 SampleGroundColor(ContinuousHeightmap map, int index, float height, float slope)
         {
-            float sand = _map.VertexSandCoverage(Index(p.x, p.z)) / 255f;
-            float slope = _map.SampleSlope(p.x, p.z);
-            float wetness = 1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0, 1.4f, p.y));
-            Color beach = Color.Lerp(Sand, new Color32(152, 141, 108, 255), wetness);
-            return Color.Lerp(Color.Lerp(Grass, beach, sand), Rock, Mathf.InverseLerp(.25f, .9f, slope));
+            float sand = height >= 0 && slope <= ContinuousHeightmap.MaximumBeachGrade
+                ? map.VertexSandCoverage(index) / 255f : 0;
+            float wetness = 1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0, 1.4f, height));
+            float rock = Mathf.InverseLerp(.25f, .9f, slope);
+            Color beach = Color.Lerp(Sand, WetSand, wetness);
+            Color color = Color.Lerp(Color.Lerp(Grass, beach, sand), Rock, rock);
+            // On Terrain vertices, alpha carries grass coverage for the procedural shader tint.
+            color.a = (1f - sand) * (1f - rock);
+            return color;
         }
 
         private void Water(Vector3 a, Vector3 b, Vector3 c, RibbonChunkPages pages)

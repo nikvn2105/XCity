@@ -8,6 +8,8 @@ namespace XCity.V2
 
     public sealed class ServiceCoverageV2
     {
+        internal const float CivicServiceMetersPerRadiusUnit = 5.5f;
+
         private readonly List<EntityId> _sources = new List<EntityId>();
         private readonly List<EntityId> _hits = new List<EntityId>();
         private readonly SpatialHash2D _index = new SpatialHash2D();
@@ -24,7 +26,7 @@ namespace XCity.V2
             if (ParkCatalog.IsPark(b.Model)) return (CoverageV2.Park, 48);
             if (GarbageCatalog.IsFacility(b.Model)) return (CoverageV2.Garbage, GarbageCatalog.Get(b.Model).Radius * 4);
             var service = ServiceCatalog.Get(b.Model);
-            return ((CoverageV2)service.Coverage, service.Radius * 4);
+            return ((CoverageV2)service.Coverage, service.Radius * CivicServiceMetersPerRadiusUnit);
         }
 
         public void Refresh(BuildingManagerV2 buildings, DistrictManagerV2 districts = null)

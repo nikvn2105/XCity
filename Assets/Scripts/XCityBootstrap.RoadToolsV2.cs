@@ -6,13 +6,11 @@ using XCity.V2;
 
 namespace XCity
 {
-    // V2 road tools: highway ramps, diamond interchanges, sidewalks, per-edge road edits and road undo.
+    // V2 road tools: sidewalks, per-edge road edits and road undo.
     public partial class XCityBootstrap
     {
         private static readonly RoadKind[] EditKindsV2 =
             { RoadKind.Street, RoadKind.OneWay, RoadKind.Avenue, RoadKind.Boulevard, RoadKind.Pedestrian };
-        private readonly List<V2.EntityId> _rampScratchV2 = new List<V2.EntityId>();
-        private bool _rampAnchorMissingV2;
         private V2.EntityId _editEdgeV2;
         private RoadKind _editKindV2;
         private RoadEditFlags _editFlagsV2;
@@ -32,75 +30,29 @@ namespace XCity
 
         private RoadKind ToolRoadKindV2(RoadKind fallback) => _activeTool switch
         {
-            BuildTool.UnifiedRamp => RoadKind.HighwayRamp,
             BuildTool.Sidewalk => RoadKind.Pedestrian,
             _ => fallback
         };
 
-        private void CheckRampAnchorV2(RoadSnapResult end)
-        {
-            _rampAnchorMissingV2 = false;
-            if (_activeTool != BuildTool.UnifiedRamp || _roadPlanV2?.IsValid != true) return;
-            var roads = _worldV2.City.Roads;
-            _rampAnchorMissingV2 =
-                !RoadBuilderV2.TouchesHighway(roads, _startSnapV2.TargetNode, _startSnapV2.TargetEdge, _rampScratchV2) &&
-                !RoadBuilderV2.TouchesHighway(roads, end.TargetNode, end.TargetEdge, _rampScratchV2);
-        }
+        private readonly List<LineRenderer> _roadGuidesV2 = new List<LineRenderer>();
 
-        private V2.EntityId _diamondEdgeV2;
-        private float _diamondParameterV2;
-
-        private void ReviewDiamondV2(Vec2 point)
+        private void ShowRoadGuidesV2(CubicBezier3D[] curves)
         {
-            var city = _worldV2.City;
-            var snap = _snapV2.Snap(city.Roads, point);
-            _diamondEdgeV2 = snap.TargetEdge;
-            _diamondParameterV2 = Mathf.Clamp(snap.EdgeT, .15f, .85f);
-            if (!RoadBuilderV2.QuoteDiamondInterchange(city.Roads, city.Terrain, _diamondEdgeV2,
-                _diamondParameterV2, out var curves, out var failure))
+            while (_roadGuidesV2.Count < curves.Length)
             {
-                ShowToast(UiText.RoadFailure(failure), UiTheme.Warning, UiIcon.Info);
-                CancelWorldGestureV2();
-                return;
-            }
-            EnsureDiamondGuides(curves);
-            int price = RoadBuilderV2.DiamondInterchangeCost;
-            ShowSiteReviewV2(UiText.Price(price, false), price <= city.Economy.AvailableFunds, ConfirmDiamondV2);
-        }
-
-        private readonly List<LineRenderer> _diamondGuidesV2 = new List<LineRenderer>();
-
-        private void EnsureDiamondGuides(CubicBezier3D[] curves)
-        {
-            while (_diamondGuidesV2.Count < curves.Length)
-            {
-                var guide = new GameObject("V2 interchange preview").AddComponent<LineRenderer>();
+                var guide = new GameObject("V2 road guide").AddComponent<LineRenderer>();
                 guide.transform.SetParent(transform, false);
                 guide.sharedMaterial = _roadMat;
                 guide.widthMultiplier = .45f;
-                _diamondGuidesV2.Add(guide);
+                _roadGuidesV2.Add(guide);
             }
             for (int i = 0; i < curves.Length; i++)
             {
-                var guide = _diamondGuidesV2[i];
+                var guide = _roadGuidesV2[i];
                 guide.positionCount = 2;
                 guide.SetPosition(0, RoadRibbonRenderer.Vector(curves[i].P0) + Vector3.up * .25f);
                 guide.SetPosition(1, RoadRibbonRenderer.Vector(curves[i].P3) + Vector3.up * .25f);
             }
-        }
-
-        private void ConfirmDiamondV2()
-        {
-            var city = _worldV2.City;
-            if (city.Economy.TryPlaceDiamond(_diamondEdgeV2, _diamondParameterV2, RoadKind.Street,
-                out var undo, out var redo, out var failure))
-            {
-                _worldV2.RememberChange(undo, redo);
-                city.Zones.SyncWithRoadNetwork();
-                CancelWorldGestureV2();
-                ShowToast(UiText.DiamondBuilt, UiTheme.Positive, UiIcon.Info);
-            }
-            else ShowToast(UiText.RoadFailure(failure), UiTheme.Warning, UiIcon.Info);
         }
 
         private bool TryBulldozeRoadV2(V2.EntityId edge)
@@ -238,13 +190,13 @@ namespace XCity
             length = first.Length;
             if (price < 0)
             {
-                foreach (var guide in _diamondGuidesV2) guide.positionCount = 0;
+                foreach (var guide in _roadGuidesV2) guide.positionCount = 0;
                 return;
             }
             var guides = paired ? _doubleRailGuideV2 : _singleRailGuideV2;
             guides[0] = first;
             if (paired) guides[1] = second;
-            EnsureDiamondGuides(guides);
+            ShowRoadGuidesV2(guides);
         }
 
         private void ShowRailReviewV2()

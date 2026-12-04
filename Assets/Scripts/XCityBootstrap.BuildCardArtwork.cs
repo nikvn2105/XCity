@@ -107,7 +107,6 @@ namespace XCity
         {
             string key = option.Tool switch
             {
-                BuildTool.Diamond => "tool/diamond-interchange",
                 BuildTool.RailFreightStation => "tool/rail-freight-station",
                 BuildTool.RailYard or BuildTool.PortYard => "tool/container-yard",
                 BuildTool.RaiseTerrain => "tool/raise-terrain",
