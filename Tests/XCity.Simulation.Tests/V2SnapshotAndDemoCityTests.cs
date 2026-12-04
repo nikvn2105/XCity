@@ -62,6 +62,34 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void InspectorUtilityChangesReachTheNextTickAndSurviveReload()
+        {
+            var city = RestoredCityV2.Create(MapSpec.Classic, 5000);
+            var p = new Vec3(160, 0, 174);
+            var q = new Vec3(215, 0, 174);
+            city.Roads.AddEdge(city.Roads.AddNode(p), city.Roads.AddNode(q), CubicBezier3D.Line(p,q), RoadKind.Street);
+            city.Buildings.RestoreBuilding(new BuildingEntity { Id = new EntityId(1, 1), Type = CellType.PowerPlant,
+                Model = BuildingModel.WindPlant, Width = 8, Depth = 8, Position = new Vec3(200, 0, 182),
+                Footprint = Obb2D.FromAngle(new Vec2(200, 182), 4, 4, 0) });
+            var id = new EntityId(0, 1);
+            city.Buildings.RestoreBuilding(new BuildingEntity { Id = id, Model = BuildingModel.LargeWaterPump,
+                Width = 8, Depth = 8, Position = new Vec3(180, 0, 180),
+                Footprint = Obb2D.FromAngle(new Vec2(180, 180), 4, 4, 0) });
+            city.Economy.Tick();
+            int money = city.Economy.Money;
+            Assert.True(city.Buildings.InstallUtilityModule(id));
+            Assert.False(city.Buildings.InstallUtilityModule(id));
+            Assert.Equal(money - 1600, city.Economy.Money);
+            Assert.True(city.Buildings.SetUtilityOutput(id, 130));
+            Assert.False(city.Buildings.SetUtilityOutput(id, 130));
+            city.Economy.Tick();
+            Assert.Equal((1080 + UtilityCatalog.ModuleCapacity) * 130 / 100, city.Economy.Utilities.WaterCapacityM3h);
+            var save = RoundTrip(CitySnapshotV2.Capture(city));
+            Assert.True(save.Buildings[0].HasUtilityModule);
+            Assert.Equal(130, save.Buildings[0].UtilityOutput);
+        }
+
+        [Fact]
         public void ConnectedPassengerStationsPurchaseOneReturningShuttleAndRestoreItsProgress()
         {
             var city = RestoredCityV2.Create(MapSpec.Classic, 2000);

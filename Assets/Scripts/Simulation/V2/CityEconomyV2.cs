@@ -40,8 +40,8 @@ namespace XCity.V2
         private readonly Dictionary<EntityId, int> _districtNet = new Dictionary<EntityId, int>();
         public int DistrictOperatingNet(EntityId id) => _districtNet.TryGetValue(id, out int net) ? net : 0;
         private void Book(EntityId district, int amount) => _districtNet[district] = DistrictOperatingNet(district) + amount;
-        private Dictionary<EntityId, MigrationCounts> _todayMigration = new Dictionary<EntityId, MigrationCounts>();
-        private Dictionary<EntityId, MigrationCounts> _yesterdayMigration = new Dictionary<EntityId, MigrationCounts>();
+        private Dictionary<EntityId, MigrationCounts> _todayMigration = new Dictionary<EntityId, MigrationCounts>(16);
+        private Dictionary<EntityId, MigrationCounts> _yesterdayMigration = new Dictionary<EntityId, MigrationCounts>(16);
         internal MigrationCounts DistrictMigration(EntityId district, bool yesterday) =>
             (yesterday ? _yesterdayMigration : _todayMigration).TryGetValue(district, out var counts) ? counts : default;
 

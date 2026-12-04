@@ -101,6 +101,10 @@ namespace XCity
             InspectV2(CityWorldV2.Flat(builtPark.Position));
             if (!_infoOpen) throw new InvalidOperationException("V2 inspector did not open for the selected entity.");
             yield return CaptureSize(1120, 840, "inspector-building");
+            _pinControlV2.onClick.Invoke();
+            InspectV2(roadMiddle);
+            _pinControlV2.onClick.Invoke();
+            if (_inspectBuildingV2 != park.BuildingId) throw new InvalidOperationException("The pinned building was not restored.");
             CloseInfoView();
             InspectV2(roadMiddle);
             if (!_inspectRoadV2.IsValid || !_infoOpen || _infoTitle.text != UiText.RoadKind(RoadKind.Street))
@@ -117,6 +121,11 @@ namespace XCity
                 throw new InvalidOperationException("Expected an obstructed road at the park.");
             yield return CaptureSize(1120, 840, "road-obstructed");
             CancelWorldGestureV2();
+            InspectV2(CityWorldV2.Flat(builtPark.Position));
+            _demolishControlV2.onClick.Invoke();
+            if (!city.Buildings.TryGet(park.BuildingId, out _)) throw new InvalidOperationException("Demolition skipped confirmation.");
+            _demolishControlV2.onClick.Invoke();
+            if (city.Buildings.TryGet(park.BuildingId, out _)) throw new InvalidOperationException("Confirmed demolition did not remove the park.");
             var slots = new System.Collections.Generic.List<V2.EntityId>();
             city.Zones.QuerySlots(new Bounds2D(820, 1290, 985, 1340), slots);
             bool painted = false;

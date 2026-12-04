@@ -53,6 +53,8 @@ namespace XCity
             _inspectBuildingV2 = _inspectRoadV2 = _inspectZoneV2 = default;
             _shownBalanceV2 = null;
             _shownPeopleV2 = null;
+            _pinnedV2 = default;
+            _confirmRemovalV2 = false;
             _worldV2 = new CityWorldV2(city, transform, _vertexColorMat, _waterMat);
             if (_legacyWorldRoot != null) _legacyWorldRoot.gameObject.SetActive(false);
             Shader.SetGlobalFloat("_XCityInfoView", 0);
@@ -93,6 +95,7 @@ namespace XCity
             _worldV2.Step(Mathf.Min(Time.deltaTime, .1f) * _simSpeed);
             if (_worldV2.City.Economy.TickCount != previousTick)
             {
+                if (_infoOpen) RefreshInspectorV2();
                 RecordStatisticsV2();
                 UpdateFirstHints();
                 UpdateTutorialProgress();
@@ -418,10 +421,12 @@ namespace XCity
 
         private void InspectV2(Vec2 point)
         {
+            _confirmRemovalV2 = false;
             _inspectBuildingV2 = _worldV2.FindBuilding(point, out var b) ? b.Id : default;
             _inspectRoadV2 = !_inspectBuildingV2.IsValid && _worldV2.FindRoad(point, out var road) ? road.Id : default;
             _inspectZoneV2 = !_inspectBuildingV2.IsValid && !_inspectRoadV2.IsValid &&
                 _worldV2.FindZone(point, out var zone) ? zone.Id : default;
+            if (SelectedTargetV2 == default && _pinnedV2 != default) SelectedTargetV2 = _pinnedV2;
             RefreshInspectorV2();
         }
 
@@ -459,6 +464,7 @@ namespace XCity
                 _infoBody.text = body;
                 _infoBody.gameObject.SetActive(true);
             }
+            if (open) RefreshEntityControlsV2(building);
             bool action = open && !building.ParentBuildingId.IsValid &&
                 (building.Type == CellType.School || building.Model == BuildingModel.RailStation ||
                     building.Type != CellType.FarmField && (building.Model == BuildingModel.RiceFarm || building.Model == BuildingModel.VegetableFarm));

@@ -1548,6 +1548,9 @@ namespace XCity
         public const string Locked = "Khóa";
         public const string InfoTitle = "Thông tin ô";
         public const string FocusInspectedCell = "Xem gần";
+        internal const string RemoveExtensionFirst = "Hãy phá phần mở rộng trước khi phá công trình chính.";
+        internal static string UtilityOutputChange(int output, bool increase) =>
+            $"{UtilityOutput} {output}% · {(increase ? "+" : "−")}{UtilityCatalog.OutputStep}%";
         internal const string InspectorMainIssue = "Vấn đề cần chú ý";
         internal const string InspectorMore = "Thêm thao tác";
         internal const string InspectorPin = "Ghim";

@@ -123,6 +123,28 @@ namespace XCity.V2
 
         internal long NetConstructionSpending { get; private set; }
 
+        internal bool SetUtilityOutput(EntityId id, int percent)
+        {
+            if (!_entities.TryGet(id, out var b) || UtilityCatalog.Kind(UtilitiesV2.Facts(b)) == UtilityKind.None) return false;
+            int output = UtilityCatalog.ClampOutput(percent);
+            if (output == UtilityCatalog.Output(UtilitiesV2.Facts(b))) return false;
+            _entities.GetRef(id).UtilityOutput = output == UtilityCatalog.DefaultOutput ? (byte)0 : (byte)output;
+            Notify(id);
+            return true;
+        }
+
+        internal bool InstallUtilityModule(EntityId id)
+        {
+            if (!_entities.TryGet(id, out var b) || b.HasUtilityModule) return false;
+            int price = UtilityCatalog.ModuleCost(b.Model);
+            if (price <= 0 || Money < price) return false;
+            Money -= price;
+            NetConstructionSpending += price;
+            _entities.GetRef(id).HasUtilityModule = true;
+            Notify(id);
+            return true;
+        }
+
         internal void Upgrade(ref BuildingEntity building)
         {
             building.Level++;

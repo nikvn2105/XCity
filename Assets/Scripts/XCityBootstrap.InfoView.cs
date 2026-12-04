@@ -121,19 +121,11 @@ namespace XCity
             scroll.movementType = ScrollRect.MovementType.Clamped;
             SetupInspectorScrollIndicator(viewport, scroll);
 
-            _infoBody = BuildLabel(viewport, "", UiTheme.TinySize + 1, new Vector2(0, 1), Vector2.one,
-                Vector2.zero, Vector2.zero, TextAnchor.UpperLeft);
-            _infoBody.rectTransform.pivot = new Vector2(0.5f, 1f);
-            _infoBody.resizeTextForBestFit = false;
-            _infoBody.lineSpacing = 1.32f;
-            _infoBody.color = UiTheme.TextSoft;
-            _infoBody.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            _infoBody.gameObject.SetActive(false);
-
-            scroll.content = _infoBody.rectTransform;
-            _entityActionV2 = DistrictButton(_infoPanel, UiText.UiKitApply, BeginEntityActionV2);
-            Place((RectTransform)_entityActionV2.transform, Vector2.zero, Vector2.right,
-                new Vector2(12, 10), new Vector2(-12, 10 + UiTheme.MinTouch));
+            var content = CreateInspectorContent("V2InfoActions");
+            scroll.content = content;
+            _infoBody = AddInspectorText(content);
+            SetupEntityControlsV2(content);
+            _entityActionV2 = CreateUiPrimaryButton(content, UiText.UiKitApply, BeginEntityActionV2);
             _entityActionV2.gameObject.SetActive(false);
 
             _infoPanel.gameObject.SetActive(false);
@@ -289,7 +281,9 @@ namespace XCity
         private void CloseInfoView()
         {
             if (_worldV2 == null) return;
-            _worldV2.Overlay = CityOverlayMode.None;
+            _pinnedV2 = default;
+            _confirmRemovalV2 = false;
+            ApplyMapOverlay(CityOverlayMode.None);
             _inspectBuildingV2 = _inspectRoadV2 = _inspectZoneV2 = default;
             RefreshInspectorV2();
         }
