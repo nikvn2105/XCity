@@ -79,7 +79,7 @@ namespace XCity.Tests
             var manager = new BuildingManagerV2(network, map, Budget, zones);
             int[] before = Heights(map);
             var models = (BuildingModel[])Enum.GetValues(typeof(BuildingModel));
-            Assert.Equal(58, models.Length);
+            Assert.Equal(59, models.Length);
             foreach (var model in models)
             {
                 var size = model == BuildingModel.RailStation ? new BuildingFootprint(3, 2) : BuildingCatalog.Footprint(model);

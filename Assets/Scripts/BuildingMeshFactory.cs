@@ -143,6 +143,13 @@ namespace XCity
                 return;
             }
 
+            if (cell.Model == BuildingModel.TubeHouse)
+            {
+                int tubeStyle = cell.Style > 0 ? cell.Style - 1 : (int)(Hash(x, z, 1187) % 4u);
+                BuildTubeHouse(b, 4f, 20f, Mathf.Max(9.6f, cell.Height), tubeStyle, cellCenterLocal, detailed: true, quarterTurns);
+                return;
+            }
+
             b.SetFrame(cellCenterLocal + Vector3.up * BuildingVisual.BaseHeight, quarterTurns);
 
             if (ServiceCatalog.HasHelipad(cell.Model))
@@ -181,6 +188,12 @@ namespace XCity
 
         public static void BuildOverview(MeshBuilder builder, BuildingVisual cell, int quarterTurns, Vector3 center, int zonedStyle = -1)
         {
+            if (cell.Model == BuildingModel.TubeHouse)
+            {
+                int tubeStyle = cell.Style > 0 ? cell.Style - 1 : 0;
+                BuildTubeHouse(builder, 4f, 20f, Mathf.Max(9.6f, cell.Height), tubeStyle, center, detailed: false, quarterTurns);
+                return;
+            }
             builder.SetFrame(center + Vector3.up * BuildingVisual.BaseHeight, quarterTurns);
             if (zonedStyle >= 0)
             {

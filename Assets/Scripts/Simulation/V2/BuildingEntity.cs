@@ -48,6 +48,14 @@ namespace XCity.V2
     {
         internal const float ResidentialStorey = 3.2f, CommercialStorey = 3.75f, CommercialGround = 4.5f;
         internal const float IndustrialHall = 5f;
+        internal const int MinTubeHouseStoreys = 3, MaxTubeHouseStoreys = 5;
+        internal const byte MaxTubeHouseLevel = MaxTubeHouseStoreys - MinTubeHouseStoreys + 1;
+        internal const byte TubeHouseMinDepthCells = 4, TubeHouseMaxDepthCells = 5;
+
+        internal static int TubeHouseStoreys(byte level) =>
+            Math.Clamp(MinTubeHouseStoreys + Math.Max(0, level - 1), MinTubeHouseStoreys, MaxTubeHouseStoreys);
+
+        internal static float TubeHouseHeight(byte level) => TubeHouseStoreys(level) * ResidentialStorey;
 
         private readonly RoadNetworkV2 _roads;
         private readonly ZoneStripSystem _zones;
@@ -159,6 +167,14 @@ namespace XCity.V2
 
         internal void Upgrade(ref BuildingEntity building)
         {
+            if (building.Model == BuildingModel.TubeHouse)
+            {
+                if (building.Level >= MaxTubeHouseLevel) return;
+                building.Level++;
+                building.Height = TubeHouseHeight(building.Level);
+                Notify(building.Id);
+                return;
+            }
             building.Level++;
             building.Height += ResidentialStorey;
             Notify(building.Id);
@@ -175,6 +191,7 @@ namespace XCity.V2
 
         internal static float CatalogHeightScale(BuildingModel model, CellType type) => model switch
         {
+            BuildingModel.TubeHouse => 1f,
             BuildingModel.Office or BuildingModel.OfficeTower => CommercialGround / .91f,
             _ when BuildingRules.IsZoneBuildingType(type) => type == CellType.Residential ? 3f : 2.5f,
             _ when type == CellType.School => 3f,
@@ -191,6 +208,8 @@ namespace XCity.V2
 
         private static (float Width, float Depth) ManualDimensions(BuildingModel model, CellType type, Density density)
         {
+            if (model == BuildingModel.TubeHouse)
+                return (ZoneStripSystem.ZoneUnit, TubeHouseMaxDepthCells * ZoneStripSystem.ZoneUnit);
             if (BuildingRules.IsZoneBuildingType(type))
             {
                 var lotDensity = model == BuildingModel.RowHouse ? Density.Low : density;
@@ -299,11 +318,29 @@ namespace XCity.V2
             return Prepare(ref b);
         }
 
+        private byte PickTubeHouseStyle(Vec2 p)
+        {
+            _index.QueryRadius(p, 5.5f, _hits);
+            int mask = 0;
+            foreach (var id in _hits)
+            {
+                ref var other = ref _entities.GetRef(id);
+                if (other.Style < 4) mask |= 1 << other.Style;
+            }
+            int start = _entities.Count & 3;
+            for (int i = 0; i < 4; i++)
+            {
+                byte candidate = (byte)((start + i) & 3);
+                if ((mask & (1 << candidate)) == 0) return candidate;
+            }
+            return (byte)start;
+        }
+
         private bool Prepare(ref BuildingEntity b)
         {
             Vec2 p = b.Footprint.Center;
             b.Position = new Vec3(p.X, Terrain.SampleHeight(p.X, p.Z), p.Z);
-            b.Style = PickStyleContinuous(p);
+            b.Style = b.Model == BuildingModel.TubeHouse ? PickTubeHouseStyle(p) : PickStyleContinuous(p);
             return AvailableFunds >= Cost(b) && Fits(b);
         }
 
@@ -365,7 +402,7 @@ namespace XCity.V2
             => TryPlaceOnParcel(edge, side, col, width, depth, m, false, out command);
 
         private bool TryPlaceOnParcel(EntityId edge, sbyte side, ushort col, byte width, byte depth, BuildingModel m,
-            bool grows, out BuildingPlacementUndo command)
+            bool grows, out BuildingPlacementUndo command, byte initialLevel = 1)
         {
             command = null;
             if (m != BuildingModel.Default && !Enum.IsDefined(typeof(BuildingModel), m)) return false;
@@ -384,6 +421,11 @@ namespace XCity.V2
             {
                 b.Type = parcel.Category == ZoneCategory.Industrial ? CellType.Industrial : parcel.Category == ZoneCategory.Commercial ? CellType.Commercial : CellType.Residential;
                 b.Height = ZonedHeight(b.Type, b.Density, b.Level);
+            }
+            else if (m == BuildingModel.TubeHouse)
+            {
+                b.Level = Math.Clamp(initialLevel, (byte)1, MaxTubeHouseLevel);
+                b.Height = TubeHouseHeight(b.Level);
             }
             var category = b.Type == CellType.Residential ? ZoneCategory.Residential : b.Type == CellType.Commercial ?
                 ZoneCategory.Commercial : b.Type == CellType.Industrial ? ZoneCategory.Industrial : ZoneCategory.None;
@@ -406,6 +448,36 @@ namespace XCity.V2
                     BuildingModel.Default, true, out command)) return true;
             command = null;
             return false;
+        }
+
+        internal bool TryDevelopTubeHouse(in ZoneSlot frontage, byte initialLevel, out BuildingPlacementUndo command)
+        {
+            byte level = Math.Clamp(initialLevel, (byte)1, MaxTubeHouseLevel);
+            int usedLevels = NeighborTubeHouseLevelBit(frontage.EdgeId, frontage.Side, frontage.Col - 1) |
+                NeighborTubeHouseLevelBit(frontage.EdgeId, frontage.Side, frontage.Col + 1);
+            for (int i = 0; i < MaxTubeHouseLevel; i++)
+            {
+                byte candidate = (byte)((level - 1 + i) % MaxTubeHouseLevel + 1);
+                if ((usedLevels & (1 << candidate)) == 0)
+                {
+                    level = candidate;
+                    break;
+                }
+            }
+            for (byte depth = TubeHouseMaxDepthCells; depth >= TubeHouseMinDepthCells; depth--)
+                if (TryPlaceOnParcel(frontage.EdgeId, frontage.Side, frontage.Col, 1, depth,
+                    BuildingModel.TubeHouse, true, out command, level)) return true;
+            command = null;
+            return false;
+        }
+
+        private int NeighborTubeHouseLevelBit(EntityId edge, sbyte side, int col)
+        {
+            if (col < 0 || col > ushort.MaxValue ||
+                !_zones.TryGetSlot(edge, side, (ushort)col, 0, out var slot) || !slot.OccupyingBuilding.IsValid ||
+                !_entities.TryGet(slot.OccupyingBuilding, out var neighbor) || neighbor.Model != BuildingModel.TubeHouse)
+                return 0;
+            return 1 << neighbor.Level;
         }
 
         internal void MigrateBuildingScale(EntityId id)

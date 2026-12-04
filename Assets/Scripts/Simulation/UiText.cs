@@ -77,6 +77,8 @@ namespace XCity
         })[index];
 
         internal static readonly string[] RowHouseModels = { "Mái đầu hồi", "Mái thái", "Sân thượng giật cấp" };
+        internal static readonly string[] TubeHouseModels = { "Tum thang kem", "Tum thang xanh ngọc", "Mái tôn vàng nghệ", "Mái tôn hồng kem" };
+        internal const string TubeHouse = "Nhà ống";
         internal static readonly string[] VillaModels = { "Mái đầu hồi", "Mái thái", "Mái bằng" };
         internal static readonly string[] ApartmentModels = { "Tháp giữa", "Ban công so le", "Ban công rộng" };
         internal static readonly string[] MarketModels = { "Mái đầu hồi", "Mái thái", "Hai gian mái" };

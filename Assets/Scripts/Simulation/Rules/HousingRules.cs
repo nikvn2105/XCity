@@ -29,7 +29,7 @@ namespace XCity
         {
             int childPercent = model switch
             {
-                BuildingModel.RowHouse or BuildingModel.Villa => 30,
+                BuildingModel.RowHouse or BuildingModel.Villa or BuildingModel.TubeHouse => 30,
                 BuildingModel.Apartment => 18,
                 _ => StudentPercent
             };
