@@ -182,6 +182,125 @@ namespace XCity.Tests
         }
 
         [Theory]
+        [InlineData(false, true)]
+        [InlineData(true, true)]
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        public void OneWayHighwayConnectionBuildsATaperWithDirectionalLaneAccess(bool elevated, bool exit)
+        {
+            var roads = new RoadNetworkV2();
+            var map = new ContinuousHeightmap(129, 4);
+            float deck = elevated ? 6 : 0;
+            var highway = Existing(roads, Line(40, 240, 460, 240, deck), RoadKind.Highway,
+                elevated ? RoadElevationMode.Elevated : RoadElevationMode.Ground);
+            var anchor = P(240, 240, deck);
+            var foot = P(exit ? 360 : 120, 180);
+            var request = new RoadBuildRequest
+            {
+                Curve = exit ? CubicBezier3D.Line(anchor, foot) : CubicBezier3D.Line(foot, anchor),
+                Kind = RoadKind.OneWay,
+                StartSplitEdge = exit ? highway : default,
+                EndSplitEdge = exit ? default : highway
+            };
+            Assert.True(RoadBuilderV2.QuoteRoad(roads, map, request, out var quote), quote.Failure.ToString());
+            var curve = Assert.Single(quote.NewEdges);
+            Assert.Equal(0, (exit ? curve.P3 : curve.P0).Y, 3);
+            Assert.Equal(deck, (exit ? curve.P0 : curve.P3).Y, 3);
+            Assert.True(curve.MaxGrade() <= RoadProfile.Get(RoadKind.HighwayRamp).MaxGrade);
+            Assert.True(RoadBuilderV2.CommitRoad(roads, map, quote, out _));
+
+            var ids = new List<EntityId>();
+            roads.QueryNodesInRadius(new Vec2(240, 240), .01f, ids);
+            var node = Assert.Single(ids);
+            var geometry = JunctionSolver.SolveForRendering(roads, node, map);
+            Assert.Equal(JunctionKind.HighwayTaper, geometry.Kind);
+            Assert.Empty(geometry.RoadwayPolygon);
+            Assert.Empty(geometry.OuterPolygon);
+            Assert.Empty(geometry.StopLines);
+            Assert.All(geometry.Arms, arm => Assert.Equal(0, arm.TrimDistance));
+
+            Assert.True(roads.TryGetEdge(Assert.Single(geometry.Arms, a => a.Kind == RoadKind.Highway &&
+                a.IsStartOfEdge == exit).EdgeId, out var taperMain));
+            float half = RoadProfile.Get(RoadKind.HighwayRamp).RoadwayHalfWidth;
+            float shoulder = RoadProfile.Get(RoadKind.Highway).RoadwayHalfWidth;
+            bool sawPartialWidth = false;
+            for (int i = 0; i <= 64; i++)
+            {
+                float t = (exit ? i : 64 - i) / 64f;
+                var center = curve.Evaluate(t);
+                var right = Vec3.Cross(new Vec3(0, 1, 0), curve.Tangent(t)).Normalized;
+                JunctionSolver.ClipHighwayTaper(taperMain, center, right, half, out float lo, out float hi,
+                    out float rise, out bool joined);
+                if (i == 0) Assert.Equal(0, hi - lo);
+                if (i == 64) Assert.Equal(2 * half, hi - lo);
+                if (hi - lo < .001f || !joined) continue;
+                sawPartialWidth = true;
+                Assert.Equal(deck, center.Y + rise, 3);
+                Assert.True((center + right * lo).Z <= 240 - shoulder + .001f);
+                Assert.True((center + right * hi).Z <= 240 - shoulder + .001f);
+            }
+            Assert.True(sawPartialWidth);
+
+            EntityId branch = Assert.Single(geometry.Arms, a => a.Kind == RoadKind.HighwayRamp).EdgeId;
+            var lanes = new LaneGraph();
+            lanes.Build(roads, map);
+            var connector = Assert.Single(lanes.Connectors, c =>
+                lanes.EdgeLanes[c.Incoming.Index].EdgeId == branch || lanes.EdgeLanes[c.Outgoing.Index].EdgeId == branch);
+            var highwayLane = lanes.EdgeLanes[(exit ? connector.Incoming : connector.Outgoing).Index];
+            Assert.True(highwayLane.Forward);
+            Assert.False(highwayLane.RightAdjacentLane.IsValid);
+            Assert.Equal(branch, lanes.EdgeLanes[(exit ? connector.Outgoing : connector.Incoming).Index].EdgeId);
+        }
+
+        [Fact]
+        public void OneWayCannotBranchAgainstTheCarriageway()
+        {
+            var roads = new RoadNetworkV2();
+            var highway = Existing(roads, Line(40, 240, 460, 240), RoadKind.Highway);
+            var request = new RoadBuildRequest
+            {
+                Curve = Line(240, 240, 120, 180), Kind = RoadKind.OneWay, StartSplitEdge = highway
+            };
+            Assert.False(RoadBuilderV2.QuoteRoad(roads, null, request, out var quote));
+            Assert.Equal(RoadBuildFailure.RampWrongDirection, quote.Failure);
+            Assert.False(RoadBuilderV2.CommitRoad(roads, null, quote, out _));
+            Assert.Equal(1, roads.EdgeCount);
+        }
+
+        [Fact]
+        public void OneWayCanLeaveAtAContinuousHighwayNodeWithoutSplittingEitherArm()
+        {
+            var roads = new RoadNetworkV2();
+            var anchor = P(240, 240);
+            var join = roads.AddNode(anchor);
+            roads.AddEdge(roads.AddNode(P(40, 240)), join, Line(40, 240, 240, 240), RoadKind.Highway);
+            roads.AddEdge(join, roads.AddNode(P(460, 240)), Line(240, 240, 460, 240), RoadKind.Highway);
+            var request = new RoadBuildRequest
+            {
+                Curve = CubicBezier3D.Line(anchor, P(360, 180)), Kind = RoadKind.OneWay, StartNode = join
+            };
+            Assert.True(RoadBuilderV2.QuoteRoad(roads, null, request, out var quote), quote.Failure.ToString());
+            Assert.Empty(quote.SplitEdges);
+            Assert.True(RoadBuilderV2.CommitRoad(roads, null, quote, out _));
+            Assert.Equal(3, roads.EdgeCount);
+            Assert.Equal(JunctionKind.HighwayTaper, JunctionSolver.Solve(roads, join).Kind);
+        }
+
+        [Fact]
+        public void OneWayAwayFromHighwayKeepsItsNormalProfile()
+        {
+            var roads = new RoadNetworkV2();
+            var request = new RoadBuildRequest { Curve = Line(80, 100, 240, 100), Kind = RoadKind.OneWay };
+            Assert.True(RoadBuilderV2.QuoteRoad(roads, null, request, out var quote));
+            Assert.True(RoadBuilderV2.CommitRoad(roads, null, quote, out _));
+            var ids = new List<EntityId>();
+            roads.CopyEdgeIds(ids);
+            Assert.True(roads.TryGetEdge(Assert.Single(ids), out var edge));
+            Assert.Equal(RoadKind.OneWay, edge.Kind);
+            Assert.Equal((byte)0, edge.LaneFlags);
+        }
+
+        [Theory]
         [InlineData(RoadKind.Street, RoadElevationMode.Elevated)]
         [InlineData(RoadKind.HighwayRamp, RoadElevationMode.Bridge)]
         public void DeckStartSplitsThePickedRoadAndLandsOnGround(RoadKind kind, RoadElevationMode mode)

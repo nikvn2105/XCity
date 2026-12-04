@@ -464,7 +464,8 @@ namespace XCity.V2
                             // reach the exit via the regular lane-change links.
                             if ((a.Kind == RoadKind.Highway && b.Kind == RoadKind.HighwayRamp && from.RightAdjacentLane.IsValid) ||
                                 (a.Kind == RoadKind.HighwayRamp && b.Kind == RoadKind.Highway && to.RightAdjacentLane.IsValid)) continue;
-                            if (junction.Kind is (JunctionKind.StraightThrough or JunctionKind.Bend) &&
+                            if ((junction.Kind is JunctionKind.StraightThrough or JunctionKind.Bend ||
+                                junction.Kind == JunctionKind.HighwayTaper && a.Kind == RoadKind.Highway && b.Kind == RoadKind.Highway) &&
                                 Math.Abs((from.Forward ? 1 : -1) * from.LateralOffset -
                                     (to.Forward ? 1 : -1) * to.LateralOffset) > .01f) continue;
                             AddConnector(junction, from, to, Math.Abs(cross));

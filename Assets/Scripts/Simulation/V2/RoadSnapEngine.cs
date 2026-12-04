@@ -65,9 +65,9 @@ namespace XCity.V2
                         var point = curve.Evaluate(picked);
                         var tangent = XZ(curve.Tangent(picked)).Normalized;
                         result = Vec3.Distance(point, curve.P0) <= EnterRadius
-                            ? new RoadSnapResult(RoadSnapKind.Node, curve.P0, node: edge.StartNode, direction: tangent, elevation: edge.Elevation)
+                            ? new RoadSnapResult(RoadSnapKind.Node, curve.P0, node: edge.StartNode, edge: id, direction: tangent, elevation: edge.Elevation)
                             : Vec3.Distance(point, curve.P3) <= EnterRadius
-                                ? new RoadSnapResult(RoadSnapKind.Node, curve.P3, node: edge.EndNode, direction: tangent, elevation: edge.Elevation)
+                                ? new RoadSnapResult(RoadSnapKind.Node, curve.P3, node: edge.EndNode, edge: id, t: 1, direction: tangent, elevation: edge.Elevation)
                                 : new RoadSnapResult(RoadSnapKind.Edge, point, edge: id, t: picked, direction: tangent, elevation: edge.Elevation);
                     }
                     left = nextLeft; right = nextRight; previousT = t;

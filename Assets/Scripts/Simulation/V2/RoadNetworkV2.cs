@@ -59,6 +59,7 @@ namespace XCity.V2
         }
         public float WorldSize { get; }
         internal const byte StarterRoadFlag = 1 << 7;
+        internal const byte HighwayTaperFlag = 1 << 6;
         internal object ActiveCommand => _recording;
         internal bool UndoCommand(object token) => _undo.Count > 0 && _undo.Peek() == token && Undo();
         internal bool RedoCommand(object token) => _redo.Count > 0 && _redo.Peek() == token && Redo();
