@@ -13,8 +13,8 @@ namespace XCity
 
         private void SetupCurvatureControls()
         {
-            _roadSnapToggle = BuildButton(_safeAreaRoot, "RoadSnapToggle", Vector2.zero, Vector2.zero,
-                new Vector2(12f, BuildBarTop + 16f), new Vector2(152f, BuildBarTop + 16f + UiTheme.MinTouch));
+            _roadSnapToggle = BuildButton(_safeAreaRoot, "RoadSnapToggle", Vector2.up, Vector2.up,
+                new Vector2(12, -HudSecondaryTop - UiTheme.MinTouch), new Vector2(146, -HudSecondaryTop));
             _roadSnapCaption = BuildLabel(_roadSnapToggle.transform, UiText.RoadSnapOn, UiTheme.SmallSize,
                 Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
             _roadSnapToggle.onClick.AddListener(() =>

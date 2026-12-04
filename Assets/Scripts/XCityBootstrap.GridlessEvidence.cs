@@ -12,6 +12,12 @@ namespace XCity
         private IEnumerator CaptureGridlessCity()
         {
             Application.runInBackground = true;
+            if (HasTerrainArg("-xcityDeviceFeedback"))
+            {
+                yield return DeviceEvidence();
+                Application.Quit();
+                yield break;
+            }
             var asset = Resources.Load<TextAsset>("XCityDemoCityV2");
             var snapshot = JsonUtility.FromJson<CitySnapshotV2>(asset.text);
             if (CitySnapshotV2.Restore(snapshot, out var city) != SnapshotLoadResult.Success || city.Economy.Population < 10000)
@@ -157,9 +163,15 @@ namespace XCity
             _activeBuildingModel = BuildingModel.SmallPark;
             var parkPoint = new Vec3(885, city.Terrain.SampleHeight(885, 1355), 1355);
             int buildingCash = city.Economy.Money;
-            PreviewBuildingV2(parkPoint);
+            _camTarget = RoadRibbonRenderer.Vector(parkPoint);
+            UpdateCameraTransform();
+            var parkScreen = (Vector2)_cam.WorldToScreenPoint(_camTarget);
+            BeginWorldGestureV2(parkScreen);
+            EndWorldGestureV2(parkScreen);
+            if (!_buildPlacementV2.activeInHierarchy) throw new InvalidOperationException("Building panel did not open.");
             if (!_buildPlacementConfirmV2.interactable || !_buildingGhostV2.activeSelf || city.Economy.Money != buildingCash)
                 throw new InvalidOperationException("V2 building preview mutated the city.");
+            yield return CaptureSize(1280, 590, "v2-building-preview-phone");
             yield return CaptureSize(1120, 840, "v2-building-preview");
             _buildPlacementConfirmV2.onClick.Invoke();
             int parkPrice = BuildingCatalog.Get(BuildingModel.SmallPark).Cost;
@@ -226,8 +238,15 @@ namespace XCity
             }
             if (!painted) throw new InvalidOperationException("V2 zone brush could not fill a road strip.");
             SelectTool(BuildTool.District);
+            _gestureToolV2 = _activeTool;
             _districtPointsV2.AddRange(new[] { new Vec2(805, 1280), new Vec2(984, 1298),
                 new Vec2(984, 1370), new Vec2(877, 1350), new Vec2(810, 1360) });
+            _camTarget = new Vector3(900, 0, 1328);
+            UpdateCameraTransform();
+            UpdateDistrictGuideV2();
+            ShowSiteReviewV2(UiText.DistrictHint, true, ConfirmPolygonV2);
+            yield return CaptureSize(1280, 590, "district-review-phone");
+            yield return CaptureSize(1120, 840, "district-review-tablet");
             var at = new Vec2(900, 1328);
             int districtCash = city.Economy.Money;
             ConfirmPolygonV2();
@@ -463,6 +482,14 @@ namespace XCity
             SelectTool(BuildTool.Pan);
             _gestureToolV2 = _activeTool;
 
+            SelectTool(BuildTool.RaiseTerrain);
+            _gestureToolV2 = _activeTool;
+            _terrainPointsV2.Add(center);
+            PreviewTerrainBrushV2(center);
+            ShowSiteReviewV2(UiText.Terraform, true, ConfirmTerrainV2);
+            yield return CaptureSize(1280, 590, "terrain-review-phone");
+            yield return CaptureSize(1120, 840, "terrain-review-tablet");
+            SelectTool(BuildTool.Pan);
             var terrain = sandbox.Terrain;
             int lakeX = Mathf.RoundToInt((center.X + 66) / terrain.VertexSpacing);
             int lakeZ = Mathf.RoundToInt((center.Z + 20) / terrain.VertexSpacing);
@@ -505,6 +532,137 @@ namespace XCity
                 for (int i = 0; i < category.Options.Length; i++)
                     if (!category.Cards[i].Button.gameObject.activeInHierarchy)
                         throw new InvalidOperationException($"Missing V2 build card: {category.Options[i].Name}.");
+            }
+
+            IEnumerator DeviceEvidence()
+            {
+                using var draws = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Draw Calls Count", 1);
+                using var vertices = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Vertices Count", 1);
+                foreach (var style in new[] { MapStyle.Classic, MapStyle.Islands })
+                {
+                    var scene = RestoredCityV2.Create(new MapSpec(style, 731), 0, sandbox: true);
+                    // Isolate the road joint from terrain intersections in both comparison builds.
+                    if (style == MapStyle.Classic)
+                    {
+                        var map = scene.Terrain;
+                        var at = map.StartPosition;
+                        int cx = Mathf.RoundToInt(at.X / map.VertexSpacing);
+                        int cz = Mathf.RoundToInt(at.Z / map.VertexSpacing);
+                        float height = map.SampleHeight(at.X, at.Z);
+                        for (int x = cx - 18; x <= cx + 18; x++)
+                            for (int z = cz - 18; z <= cz + 18; z++)
+                                map.SetHeight(x * map.VertexResolution + z, height);
+                    }
+                    TryEnterV2(scene, 0, "Device evidence", false);
+                    _simSpeed = 0;
+                    SetGraphicsLevel(0);
+                    var terrain = scene.Terrain;
+                    var start = terrain.StartPosition;
+                    var c = new Vec3(start.X, terrain.SampleHeight(start.X, start.Z), start.Z);
+                    _camYaw = 20;
+                    _camPitch = 62;
+                    _camTarget = RoadRibbonRenderer.Vector(c);
+                    if (style == MapStyle.Classic)
+                    {
+                        _camDistance = 80;
+                        UpdateCameraTransform();
+                        SelectTool(BuildTool.Road);
+                        _gestureToolV2 = _activeTool;
+                        _activeRoadType = RoadType.Street;
+                        _startV2 = c - new Vec3(28, 0, 0);
+                        _endV2 = c + new Vec3(28, 0, 0);
+                        RequoteRoadV2();
+                        ShowRoadReviewV2();
+                        yield return Picture("action", true);
+                        CancelWorldGestureV2();
+#if !XCITY_DEVICE_BASELINE
+                        Vector2 a = new Vector2(Screen.width * .46f, Screen.height * .5f);
+                        Vector2 b = new Vector2(Screen.width * .63f, Screen.height * .52f);
+                        if (!GroundV2(a, out var groundA) || !GroundV2(b, out var groundB))
+                            throw new InvalidOperationException("Gesture fixture missed terrain.");
+                        BeginWorldGestureV2(a);
+                        EndWorldGestureV2(a);
+                        if (!_waitingForEndV2 || !_startV2.HasValue || _roadPlanV2 != null)
+                            throw new InvalidOperationException("First tap lost its anchor.");
+                        var anchor = _startV2.Value;
+                        BeginWorldGestureV2(b);
+                        EndWorldGestureV2(b);
+                        if (!_reviewV2.activeSelf || _roadPlanV2?.IsValid != true || !_startV2.HasValue ||
+                            Vec3.DistanceSq(anchor, _startV2.Value) > .001f)
+                            throw new InvalidOperationException("Second tap moved the anchor or failed to quote.");
+                        CancelWorldGestureV2();
+                        BeginWorldGestureV2(a);
+                        EndWorldGestureV2(a);
+                        _cancelAnchorV2.onClick.Invoke();
+                        if (_startV2.HasValue || _waitingForEndV2) throw new InvalidOperationException("Cancel retained an anchor.");
+                        BeginWorldGestureV2(a);
+                        ContinueWorldGestureV2(b);
+                        EndWorldGestureV2(b);
+                        if (!_reviewV2.activeSelf || _roadPlanV2?.IsValid != true)
+                            throw new InvalidOperationException("Drag failed to quote.");
+                        CancelWorldGestureV2();
+#endif
+                        SelectTool(BuildTool.Pan);
+                        var node = scene.Roads.AddNode(c);
+                        Arm(-54, 0, RoadKind.Avenue);
+                        Arm(54, 0, RoadKind.Street);
+                        yield return Picture("taper", false);
+                        Arm(0, 48, RoadKind.Street);
+                        yield return Picture("avenue-t", false);
+                        void Arm(float x, float z, RoadKind kind)
+                        {
+                            var end = c + new Vec3(x, 0, z);
+                            scene.Roads.AddEdge(node, scene.Roads.AddNode(end), CubicBezier3D.Line(c, end), kind);
+                        }
+                    }
+                    else
+                    {
+                        bool found = false;
+                        for (int z = 96; !found && z < terrain.WorldSize - 64; z += 32)
+                        for (int x = 96; !found && x < terrain.WorldSize - 64; x += 4)
+                        {
+                            float h = terrain.SampleHeight(x, z), next = terrain.SampleHeight(x + 4, z);
+                            if (h >= 0 || next <= 0) continue;
+                            _camTarget = new Vector3(x - 4 * h / (next - h), 0, z);
+                            found = true;
+                        }
+                        if (!found) throw new InvalidOperationException("No coastline in evidence map.");
+                        _camDistance = 54;
+                        _camPitch = 46;
+                        UpdateCameraTransform();
+                        yield return Picture("shore-low", false);
+                        SetGraphicsLevel(2);
+                        yield return Picture("shore-high", false);
+                        SetGraphicsLevel(0);
+                    }
+                    _camTarget = new Vector3(terrain.WorldSize * .5f, 0, terrain.WorldSize * .5f);
+                    _camDistance = MaxCamDistance;
+                    _camPitch = 50;
+                    UpdateCameraTransform();
+                    for (int frame = 0; frame < 80; frame++) yield return null;
+                    yield return Picture("far-" + style, false);
+                }
+                Debug.Log("XCITY_DEVICE_EVIDENCE pass");
+
+                IEnumerator Picture(string name, bool layout)
+                {
+                    foreach (var size in new[] { new Vector2Int(2000, 923), new Vector2Int(1120, 840) })
+                    {
+                        string key = name + "-" + size.x;
+                        yield return CaptureSize(size.x, size.y, key);
+                        float area = layout ? ScreenArea((RectTransform)_reviewV2.transform) + ScreenArea(_buildBarRect) : 0;
+                        File.AppendAllText(Path.Combine(_previewOutput, "metrics.tsv"),
+                            FormattableString.Invariant($"{key}\t{area:F0}\t{draws.LastValue}\t{vertices.LastValue}\n"));
+                    }
+                }
+                float ScreenArea(RectTransform rect)
+                {
+                    var corners = new Vector3[4];
+                    rect.GetWorldCorners(corners);
+                    var a = RectTransformUtility.WorldToScreenPoint(null, corners[0]);
+                    var b = RectTransformUtility.WorldToScreenPoint(null, corners[2]);
+                    return Mathf.Abs((b.x - a.x) * (b.y - a.y));
+                }
             }
 
             IEnumerator CaptureSize(int width, int height, string name)

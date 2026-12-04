@@ -8,6 +8,7 @@ namespace XCity.V2
     {
         private readonly ContinuousHeightmap _map;
         private readonly Action<Bounds2D> _dirty;
+        private readonly byte[] _seaRim;
         private static readonly Color32 Grass = new Color32(132, 152, 95, 255);
         private static readonly Color32 Sand = new Color32(183, 165, 120, 255);
         private static readonly Color32 Rock = new Color32(124, 125, 113, 255);
@@ -16,6 +17,7 @@ namespace XCity.V2
         {
             _map = map;
             _dirty = dirty;
+            _seaRim = new byte[map.VertexResolution * map.VertexResolution];
             _map.VertexChanged += InvalidateVertex;
         }
 
@@ -27,7 +29,12 @@ namespace XCity.V2
 
         private void InvalidateVertex(int index)
         {
-            float x = index / _map.VertexResolution * _map.VertexSpacing;
+            int n = _map.VertexResolution;
+            int ix = index / n, iz = index % n;
+            for (int i = Mathf.Max(0, ix - 1); i <= Mathf.Min(n - 1, ix + 1); i++)
+                for (int j = Mathf.Max(0, iz - 1); j <= Mathf.Min(n - 1, iz + 1); j++)
+                    _seaRim[i * n + j] = 0;
+            float x = ix * _map.VertexSpacing;
             float z = index % _map.VertexResolution * _map.VertexSpacing;
             Invalidate(new Bounds2D(x, z, x, z));
         }
@@ -46,6 +53,7 @@ namespace XCity.V2
             float x0 = x * 32, z0 = z * 32;
             float x1 = Mathf.Min(x0 + 32, _map.WorldSize), z1 = Mathf.Min(z0 + 32, _map.WorldSize);
             int divisions = Mathf.Max(1, Mathf.CeilToInt(32 / _map.VertexSpacing));
+            if (detail == ChunkDetail.Far && TryBuildFar(x0, z0, x1, z1, divisions, pages)) return;
             for (int i = 0; i < divisions; i++)
                 for (int j = 0; j < divisions; j++)
                 {
@@ -54,16 +62,42 @@ namespace XCity.V2
                     var a = Point(u, v); var b = Point(u, t); var c = Point(s, t); var d = Point(s, v);
                     var mesh = pages.Reserve(4);
                     mesh.WetSurface = false;
-                    mesh.AddQuadColors(a, b, c, d, Tint(a), Tint(b), Tint(c), Tint(d), Vector3.up, _map.VertexSandCoverage(Index(u, v)) > 100 ? BuildingSurface.Plain : BuildingSurface.Terrain,
+                    mesh.AddQuadColors(a, b, c, d, Tint(a), Tint(b), Tint(c), Tint(d), Vector3.up, BuildingSurface.Terrain,
                         normals: (Normal(a), Normal(b), Normal(c), Normal(d)));
                     if (Mathf.Min(Mathf.Min(a.y, b.y), Mathf.Min(c.y, d.y)) < 0)
                     {
-                        var kind = _map.VertexWaterKind(Index((u + s) / 2, (v + t) / 2));
-                        Water(a, b, c, kind, pages);
-                        Water(a, c, d, kind, pages);
+                        Water(a, b, c, pages);
+                        Water(a, c, d, pages);
                     }
                 }
             Scenery(x, z, detail, pages, network);
+        }
+
+        // Keep the full-resolution rim so coarse tiles share their seams with near tiles.
+        // Mixed land/water tiles retain the exact near-shore triangles.
+        private bool TryBuildFar(float x0, float z0, float x1, float z1, int divisions, RibbonChunkPages pages)
+        {
+            bool land = _map.SampleHeight(x0,z0) >= 0;
+            for (int i = 0; i <= divisions; i++)
+                for (int j = 0; j <= divisions; j++)
+                    if ((_map.Height(Index(Mathf.Lerp(x0,x1,i/(float)divisions), Mathf.Lerp(z0,z1,j/(float)divisions))) >= 0) != land)
+                        return false;
+            var center = Point((x0+x1)*.5f,(z0+z1)*.5f);
+            var tint = Tint(center);
+            for (int i = 0; i < divisions; i++)
+            {
+                float t = i/(float)divisions, next = (i+1)/(float)divisions;
+                float x = Mathf.Lerp(x0,x1,t), u = Mathf.Lerp(x0,x1,next);
+                float z = Mathf.Lerp(z0,z1,t), v = Mathf.Lerp(z0,z1,next);
+                Face(Point(x,z0),Point(u,z0)); Face(Point(x,z1),Point(u,z1));
+                Face(Point(x0,z),Point(x0,v)); Face(Point(x1,z),Point(x1,v));
+            }
+            return true;
+            void Face(Vector3 a, Vector3 b)
+            {
+                if (!land) { Water(a,b,center,pages); return; }
+                pages.Reserve(3).AddTriangleColors(a,b,center,Tint(a),Tint(b),tint,Vector3.up,BuildingSurface.Terrain);
+            }
         }
 
         private readonly List<EntityId> _nearby = new List<EntityId>();
@@ -94,13 +128,18 @@ namespace XCity.V2
         {
             float sand = _map.VertexSandCoverage(Index(p.x, p.z)) / 255f;
             float slope = _map.SampleSlope(p.x, p.z);
-            return Color.Lerp(Color.Lerp(Grass, Sand, sand), Rock, Mathf.InverseLerp(.25f, .9f, slope));
+            float wetness = 1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0, 1.4f, p.y));
+            Color beach = Color.Lerp(Sand, new Color32(152, 141, 108, 255), wetness);
+            return Color.Lerp(Color.Lerp(Grass, beach, sand), Rock, Mathf.InverseLerp(.25f, .9f, slope));
         }
 
-        private static void Water(Vector3 a, Vector3 b, Vector3 c, WaterKind kind, RibbonChunkPages pages)
+        private void Water(Vector3 a, Vector3 b, Vector3 c, RibbonChunkPages pages)
         {
             Span<Vector3> output = stackalloc Vector3[4];
             int count = ClipWaterTriangle(a, b, c, output);
+            var deepest = a.y <= b.y ? a : b;
+            if (c.y < deepest.y) deepest = c;
+            var kind = _map.VertexWaterKind(Index(deepest.x, deepest.z));
             bool river = kind == WaterKind.River || kind == WaterKind.Land;
             var layer = kind == WaterKind.Sea ? RibbonChunkPages.Layer.Sea : RibbonChunkPages.Layer.Fresh;
             for (int i = 1; i < count - 1; i++)
@@ -109,7 +148,34 @@ namespace XCity.V2
                 pages.Reserve(3, layer).AddTriangleColors(Surface(p), Surface(q), Surface(r), Data(p), Data(q), Data(r), Vector3.up);
             }
             Vector3 Surface(Vector3 p) => new Vector3(p.x, 0, p.z);
-            Color32 Data(Vector3 p) => new Color32((byte)(255 * Mathf.Clamp01(1 + p.y / 3)), 0, 128, river ? (byte)215 : (byte)128);
+            Color32 Data(Vector3 p) => new Color32(kind == WaterKind.Sea ? SeaRim(p) :
+                (byte)(255 * Mathf.Clamp01(1 + p.y / 3)), 0, 128, river ? (byte)215 : (byte)128);
+        }
+
+        private byte SeaRim(Vector3 point)
+        {
+            // Clipped vertices lie on the contour. Other water vertices are original map samples.
+            if (point.y >= -.00001f) return 255;
+            int index = Index(point.x, point.z);
+            if (_seaRim[index] != 0) return (byte)(_seaRim[index] - 1);
+            int n = _map.VertexResolution;
+            int x = index / n, z = index % n;
+            float spacing = _map.VertexSpacing;
+            float closest = spacing;
+            for (int dx = -1; dx <= 1; dx++)
+                for (int dz = -1; dz <= 1; dz++)
+                {
+                    if ((dx == 0 && dz == 0) || dx * dz < 0) continue;
+                    int nx = x + dx, nz = z + dz;
+                    if ((uint)nx >= n || (uint)nz >= n) continue;
+                    float h = _map.Height(nx * n + nz);
+                    if (h < 0) continue;
+                    float edgeLength = dx * dz == 0 ? spacing : spacing * 1.41421356f;
+                    closest = Mathf.Min(closest, edgeLength * point.y / (point.y - h));
+                }
+            byte rim = (byte)Mathf.RoundToInt(254 * (1 - closest / spacing));
+            _seaRim[index] = (byte)(rim + 1);
+            return rim;
         }
 
         internal static int ClipWaterTriangle(Vector3 a, Vector3 b, Vector3 c, Span<Vector3> output)

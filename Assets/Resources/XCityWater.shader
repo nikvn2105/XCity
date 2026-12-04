@@ -3,6 +3,7 @@ Shader "XCity/Water"
     Properties
     {
         _Color ("Color", Color) = (0.14, 0.34, 0.48, 1)
+        [HideInInspector] _XCityContourShore ("Interpolated shoreline", Float) = 0
         [HideInInspector] _XCityFreshWater ("Fresh water mesh", Float) = 0
     }
     SubShader
@@ -30,6 +31,7 @@ Shader "XCity/Water"
             float _XCityCoastalProfiles;
             float _XCityQuality;
             float _XCityFreshWater;
+            float _XCityContourShore;
             float _XCityTime;
             float _XCityNight;
             float _XCityWaterRain;
@@ -111,7 +113,8 @@ Shader "XCity/Water"
                 // Quality 0 (Low): ultra-fast flat path, zero texture sample, zero wave math.
                 if (_XCityQuality < 0.5)
                 {
-                    fixed3 col = deepCol * lerp(1.0, 0.54, night) * i.vertexLit;
+                    float rim = smoothstep(.75, 1, i.freshData.x) * _XCityContourShore;
+                    fixed3 col = lerp(deepCol, _XCityWaterShallow.rgb, rim * .75) * lerp(1.0, 0.54, night) * i.vertexLit;
                     UNITY_APPLY_FOG(i.fogCoord, col);
                     return fixed4(col, 1.0);
                 }
@@ -119,6 +122,7 @@ Shader "XCity/Water"
                 float isFresh = step(0.5, _XCityFreshWater);
                 float2 shoreUv = i.worldPos.xz * (1.0 / 2048.0);
                 float2 seaCoast = isFresh > 0.5 ? float2(0.0, 0.0) : tex2D(_XCityShoreTex, shoreUv).rg;
+                seaCoast = lerp(seaCoast, i.freshData.xx, _XCityContourShore);
                 float shore = isFresh > 0.5 ? i.freshData.x : seaCoast.x;
                 float rapids = i.freshData.y * isFresh;
 

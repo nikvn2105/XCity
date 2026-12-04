@@ -35,7 +35,8 @@ namespace XCity.V2
         private readonly Plane[] _planes = new Plane[6];
         private Matrix4x4 _lastView;
         private bool _overlay;
-        private struct Run { internal EntityId Edge; internal float From, To; }
+        private readonly List<EntityId> _medianArms = new List<EntityId>();
+        private struct Run { internal EntityId Edge; internal float From, To, MedianStart, MedianEnd; }
         internal ChunkDetail DetailAt(int x, int z) => _lod[z * _count + x];
         internal int PeakPageVertices => _mesh.PeakPageVertices;
         internal static Vector3 Vector(Vec3 p) => new Vector3(p.X, p.Y, p.Z);
@@ -58,6 +59,7 @@ namespace XCity.V2
             // also allow previews of a different map without changing global terrain state.
             _groundMaterial = new Material(surface);
             _seaMaterial = new Material(sea);
+            _seaMaterial.SetFloat("_XCityContourShore", 1);
             if (terrainField != null)
             {
                 _groundMaterial.SetTexture("_XCityTerrainField", terrainField);
@@ -145,6 +147,14 @@ namespace XCity.V2
             float end = edge.Length - endTrim, from = start;
             // Canonical ownership is independent of display detail. Adjacent LODs sample the
             // exact same curve distance at a tile hand-off, including reversed edge seams.
+            float medianStart = float.NegativeInfinity, medianEnd = float.PositiveInfinity;
+            if (RoadProfile.Get(edge.Kind).MedianHalfWidth > 0)
+            {
+                _net.GetConnectedEdges(edge.StartNode, _medianArms);
+                if (_medianArms.Count >= 3) medianStart = start + 2.5f;
+                _net.GetConnectedEdges(edge.EndNode, _medianArms);
+                if (_medianArms.Count >= 3) medianEnd = end - 2.5f;
+            }
             int previous = -1;
             for (float s = start; s < end;)
             {
@@ -162,7 +172,7 @@ namespace XCity.V2
             void AddRun(int tile, float a, float b)
             {
                 if (!_runs.TryGetValue(tile, out var list)) _runs.Add(tile, list = new List<Run>());
-                list.Add(new Run { Edge = id, From = a, To = b });
+                list.Add(new Run { Edge = id, From = a, To = b, MedianStart = medianStart, MedianEnd = medianEnd });
                 if (!owners.Contains(tile)) owners.Add(tile);
                 DirtyRoad(tile);
             }
@@ -253,6 +263,36 @@ namespace XCity.V2
             mesh.WetSurface = false;
         }
 
+        private void MedianBand(RoadEdge edge, Run run, float from, float to, float radius)
+        {
+            float s = Mathf.Max(from, run.MedianStart);
+            float end = Mathf.Min(to, run.MedianEnd);
+            while (s < end)
+            {
+                float next = end;
+                if (s < run.MedianStart + radius || s >= run.MedianEnd - radius)
+                    next = Mathf.Min(end, s + .25f);
+                else next = Mathf.Min(end, run.MedianEnd - radius);
+                var a = new Section(edge, s);
+                var b = new Section(edge, next);
+                float w = Width(s), v = Width(next);
+                if (w == 0)
+                    _mesh.Reserve(3).AddTriangle(a.At(0, .035f), b.At(-v, .035f), b.At(v, .035f), Vector3.up, Median);
+                else if (v == 0)
+                    _mesh.Reserve(3).AddTriangle(a.At(-w, .035f), b.At(0, .035f), a.At(w, .035f), Vector3.up, Median);
+                else
+                    _mesh.Reserve(4).AddQuad(a.At(-w,.035f), b.At(-v,.035f), b.At(v,.035f), a.At(w,.035f), Vector3.up, Median);
+                s = next;
+            }
+
+            float Width(float distance)
+            {
+                float inset = Mathf.Min(distance - run.MedianStart, run.MedianEnd - distance);
+                float x = Mathf.Max(0, radius - inset);
+                return Mathf.Sqrt(Mathf.Max(0, radius * radius - x * x));
+            }
+        }
+
         private void Side(Section a, Section b, float offset, float bottom, float top, Color32 color, int facing)
         {
             _mesh.Reserve(4).AddQuad(a.At(offset, bottom), b.At(offset, bottom), b.At(offset, top), a.At(offset, top), a.Right * facing, color);
@@ -279,7 +319,8 @@ namespace XCity.V2
                     Band(a, b, -h, -r, Curb, Paving); Band(a, b, r, h, Curb, Paving);
                     Side(a, b, -r, 0, Curb, CurbFace, 1); Side(a, b, r, 0, Curb, CurbFace, -1);
                 }
-                if (profile.MedianHalfWidth > 0) Band(a, b, -profile.MedianHalfWidth, profile.MedianHalfWidth, .035f, Median);
+                if (profile.MedianHalfWidth > 0)
+                    MedianBand(edge, run, s, next, profile.MedianHalfWidth);
                 if (edge.Elevation == RoadElevationMode.Elevated || edge.Elevation == RoadElevationMode.Bridge)
                     BuildStructure(a, b, h, detail);
                 s = next; a = b;
@@ -475,14 +516,24 @@ namespace XCity.V2
                     _mesh.Reserve(4).AddQuad(a, a + unit * .42f, a + unit * .42f + d, a + d, Vector3.up, White);
                 }
             }
-            if (g.Kind == JunctionKind.Intersection)
+            if (g.Kind == JunctionKind.Transition)
             {
-                var center = Vector(g.Center) + lift + Vector3.up * .045f;
-                var lit = new Color32(255, 201, 119, 135); var dark = new Color32(255, 201, 119, 0);
-                for (int i = 0; i < 12; i++)
+                var a = g.Arms[0]; var b = g.Arms[1];
+                if (RoadProfile.Get(a.Kind).MedianHalfWidth < RoadProfile.Get(b.Kind).MedianHalfWidth) (a,b) = (b,a);
+                float width = RoadProfile.Get(a.Kind).MedianHalfWidth;
+                if (width > 0 && RoadProfile.Get(b.Kind).MedianHalfWidth == 0)
                 {
-                    Vector3 Rim(int j) => center + new Vector3(Mathf.Cos(j * Mathf.PI / 6), 0, Mathf.Sin(j * Mathf.PI / 6)) * 3;
-                    _mesh.Reserve(3, RibbonChunkPages.Layer.Glow).AddTriangleColors(center, Rim(i), Rim(i + 1), lit, dark, dark, Vector3.up);
+                    var right = Vector3.Cross(Vector3.up, Vector(a.OutwardTangent)).normalized;
+                    var mouth = Vector(a.CenterAtTrim) + lift + Vector3.up * .036f;
+                    var tip = Vector(g.Center) + lift + Vector3.up * .036f;
+                    _mesh.Reserve(3).AddTriangle(mouth - right * width, mouth + right * width, tip, Vector3.up, Median);
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        var from = mouth + right * side * (a.RoadwayHalfWidth + width) * .5f;
+                        var to = Vector3.Lerp(from, tip, .65f);
+                        var stripe = right * .065f;
+                        _mesh.Reserve(4).AddQuad(from - stripe, from + stripe, to + stripe, to - stripe, Vector3.up, White);
+                    }
                 }
             }
 

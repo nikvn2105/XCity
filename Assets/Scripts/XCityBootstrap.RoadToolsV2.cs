@@ -158,7 +158,12 @@ namespace XCity
             if (_roadEditV2 == null)
             {
                 (_roadEditV2, _roadEditConfirmV2) = CreateUiActionArea(_safeAreaRoot, UiText.UiKitApply, ConfirmRoadEditV2, CloseRoadEditV2);
-                var row = _roadEditV2.transform.Find("Actions");
+                var rect = (RectTransform)_roadEditV2.transform;
+                var row = BuildRect(rect, "Options", Vector2.zero, Vector2.right,
+                    new Vector2(4, UiTheme.MinTouch + 8), new Vector2(-4, 2 * UiTheme.MinTouch + 8));
+                var options = row.gameObject.AddComponent<HorizontalLayoutGroup>();
+                options.spacing = 4;
+                options.childControlWidth = options.childControlHeight = true;
                 _roadEditKindButtonV2 = CreateUiSecondaryButton(row, UiText.RoadEditKindButton, CycleRoadEditKindV2);
                 CreateUiSecondaryButton(row, UiText.RoadEditSolid, () => ToggleRoadEditV2(RoadEditFlags.SolidCenterLine));
                 CreateUiSecondaryButton(row, UiText.RoadEditLeft, () =>
@@ -166,8 +171,7 @@ namespace XCity
                 CreateUiSecondaryButton(row, UiText.RoadEditBusBay, () => ToggleRoadEditV2(RoadEditFlags.BusBayRight));
                 CreateUiSecondaryButton(row, UiText.TrafficLight, () =>
                     ToggleRoadEditV2(RoadEditFlags.ForceTrafficLightStart | RoadEditFlags.ForceTrafficLightEnd));
-                var rect = (RectTransform)_roadEditV2.transform;
-                rect.offsetMax += Vector2.up * 30f;
+                rect.offsetMax += new Vector2(64, UiTheme.MinTouch + 34);
                 _roadEditLabelV2 = BuildLabel(rect, "", UiTheme.SmallSize, Vector2.up, Vector2.one, new Vector2(8, -28), new Vector2(-8, -4));
             }
             _roadEditV2.SetActive(true);
