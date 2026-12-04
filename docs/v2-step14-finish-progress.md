@@ -6,7 +6,7 @@ Mỗi phần commit và push riêng khi CI `simulation-tests.yml` (x64 + ARM64, 
 
 | Phần | Nội dung | Trạng thái |
 |---|---|---|
-| A | Giao thông đường bộ V2 (nhánh, kim cương, trên cao, vỉa hè, sửa đường, kết nối ngoài map) | ⏳ đang làm |
+| A | Giao thông đường bộ V2 (nhánh, kim cương, trên cao, vỉa hè, sửa đường, kết nối ngoài map) | ⏳ đang làm — A1 (mô phỏng: sửa đoạn có hoàn tác, phí kim cương 8.600, nhận diện điểm neo cao tốc và cổng ngoài map) xong ở ef1a6b6, CI x64+ARM64 xanh; còn giao diện và gỡ `_city` |
 | B | Giao thông công cộng V2 (buýt, metro, phà, tàu khách, tàu hàng, ga hàng, bãi container) | ⬜ |
 | C | Công trình và quy hoạch V2 (quảng trường, văn phòng, trường, nông trại, ghost) | ⬜ |
 | D | Quản lý thành phố V2 (vay vốn, tài trợ, chính sách, logistics, bản đồ vùng, lớp phủ) | ⬜ |
