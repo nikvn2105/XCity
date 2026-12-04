@@ -411,23 +411,6 @@ namespace XCity.V2
             return true;
         }
 
-        internal bool FindRail(Vec2 point, out RailEdge rail)
-        {
-            rail = default;
-            const float radius = 2.4f;
-            City.Rails.QueryRails(new Bounds2D(point.X - radius, point.Z - radius, point.X + radius, point.Z + radius), _hits);
-            float best = radius * radius;
-            foreach (var id in _hits)
-            {
-                if (!City.Rails.TryGetEdge(id, out var edge)) continue;
-                edge.Curve.ClosestPoint(point, out _, out float distance);
-                if (distance > best) continue;
-                best = distance;
-                rail = edge;
-            }
-            return rail.Id.IsValid;
-        }
-
         private float TrackLength(ref Vec3 a, ref Vec3 b, out EntityId start, out EntityId end)
         {
             City.Rails.CopyNodeIds(_hits);

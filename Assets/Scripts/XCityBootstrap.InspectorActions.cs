@@ -94,25 +94,49 @@ namespace XCity
 
         private void PickDemolitionV2(Vec2 point)
         {
-            var items = new System.Collections.Generic.List<(string Label, Action Select)>(4);
+            var city = _worldV2.City;
+            var items = new System.Collections.Generic.List<(int Priority, float Distance, string Label, Action Select)>(4);
+            var hits = new System.Collections.Generic.List<V2.EntityId>();
             if (_worldV2.FindBuilding(point, out var building))
-                items.Add((BuildingRemovalName(building), () => ReviewBuildingRemovalV2(building)));
-            if (FindBusStopV2(point, out var stop))
-                items.Add((UiText.BusStop, () => ReviewStopRemovalV2(stop)));
-            if (_worldV2.FindRail(point, out var rail))
-                items.Add((UiText.BuildRail, () =>
+                items.Add((0, 0, BuildingRemovalName(building), () => ReviewBuildingRemovalV2(building)));
+            foreach (var stop in city.Transit.Stops)
+            {
+                if (!BusStopPositionV2(stop, out var position)) continue;
+                float distance = Vec2.DistanceSq(point, CityWorldV2.Flat(position));
+                if (distance <= 16) items.Add((1, distance, UiText.DemolitionTarget(UiText.BusStop, stop.Id.Value),
+                    () => ReviewStopRemovalV2(stop)));
+            }
+            const float railRadius = 2.4f;
+            city.Rails.QueryRails(new Bounds2D(point.X - railRadius, point.Z - railRadius, point.X + railRadius, point.Z + railRadius), hits);
+            foreach (var id in hits)
+            {
+                if (!city.Rails.TryGetEdge(id, out var rail)) continue;
+                rail.Curve.ClosestPoint(point, out _, out float distance);
+                if (distance > railRadius * railRadius) continue;
+                items.Add((2, distance, UiText.DemolitionTarget(UiText.BuildRail, rail.Id), () =>
                 {
                     ShowRemovalCurveV2(rail.Curve);
                     ReviewDemolitionV2(UiText.BuildRail, () => _worldV2.RemoveRail(rail.Id));
                 }));
-            if (_worldV2.FindRoad(point, out var road))
-                items.Add((UiText.RoadKind(road.Kind), () => ReviewRoadRemovalV2(road)));
-            if (items.Count == 1 || (_quickBuildV2 && items.Count > 0)) items[0].Select();
-            else if (items.Count > 1)
+            }
+            city.Roads.QueryEdgesInRadius(point, 10, hits);
+            foreach (var id in hits)
+            {
+                if (!city.Roads.TryGetEdge(id, out var road) || road.Elevation == RoadElevationMode.Tunnel) continue;
+                road.Curve.ClosestPoint(point, out _, out float distance);
+                float width = RoadProfile.Get(road.Kind).HalfWidth;
+                if (distance <= width * width)
+                    items.Add((3, distance, UiText.DemolitionTarget(UiText.RoadKind(road.Kind), road.Id), () => ReviewRoadRemovalV2(road)));
+            }
+            if (items.Count == 0) return;
+            items.Sort(static (a, b) => a.Priority != b.Priority ? a.Priority.CompareTo(b.Priority) : a.Distance.CompareTo(b.Distance));
+            if (items.Count == 1 || _quickBuildV2) items[0].Select();
+            else
             {
                 var panel = OpenDemolitionPickerV2(UiText.DemolitionChooseTarget);
+                var entries = CreateDistrictList(panel, out _);
                 foreach (var option in items)
-                    AddMenuButton(panel, option.Label, UiIcon.Delete, () =>
+                    AddMenuButton(entries, option.Label, UiIcon.Delete, () =>
                     {
                         CloseDemolitionPickerV2();
                         option.Select();

@@ -17,6 +17,7 @@ namespace XCity
         internal const string ZoneBrushControls = "Mật độ / Độ sâu";
         internal const string ZoneInteriorRow = "Lô phía trong thuộc dải xây dựng. Nhà mới bắt đầu từ hàng giáp đường.";
         internal const string FarmField = "Thửa ruộng";
+        internal static string DemolitionTarget(string label, V2.EntityId id) => $"{label} · #{id}";
         internal const string DemolitionChooseTarget = "Chọn đối tượng phá bỏ";
         internal static string DistrictArea(float area) => $"Quận · {area:N0} m²";
         internal const string TransitRoutesAtStop = "Tuyến qua điểm dừng";
