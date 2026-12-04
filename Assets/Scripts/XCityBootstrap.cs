@@ -43,7 +43,8 @@ namespace XCity
         PortYard,
         Diamond,
         UnifiedRamp,
-        SchoolExtensionV2, FarmExtensionV2, TrainPurchaseV2
+        SchoolExtensionV2, FarmExtensionV2, TrainPurchaseV2,
+        WaterPipe, PowerLine
     }
 
     public partial class XCityBootstrap : MonoBehaviour

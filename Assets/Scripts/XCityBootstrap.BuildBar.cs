@@ -176,7 +176,9 @@ namespace XCity
                 case BuildTool.RailFreightStation:
                 case BuildTool.RailPassengerRoute:
                 case BuildTool.RailFreightRoute: return UiIcon.Layers;
-                case BuildTool.PowerPlant: return UiIcon.Bolt;
+                case BuildTool.PowerPlant:
+                case BuildTool.PowerLine: return UiIcon.Bolt;
+                case BuildTool.WaterPipe: return UiIcon.Water;
                 case BuildTool.Bulldoze: return UiIcon.Delete;
                 case BuildTool.RaiseTerrain: return UiIcon.ExpandLess;
                 case BuildTool.LowerTerrain: return UiIcon.ExpandMore;
@@ -312,10 +314,12 @@ namespace XCity
                         ModelOption(BuildTool.PowerPlant, BuildingModel.DieselPlant),
                         ModelOption(BuildTool.PowerPlant, BuildingModel.CoalPlant),
                         ModelOption(BuildTool.PowerPlant, BuildingModel.FusionPlant),
-                        ModelOption(BuildTool.PowerPlant, BuildingModel.WindPlant)),
+                        ModelOption(BuildTool.PowerPlant, BuildingModel.WindPlant),
+                        new BuildOption(UiText.PowerLine, BuildTool.PowerLine)),
                     Category(UiText.BuildCleanWater, UiIcon.Water, UiTheme.MapTeal,
                         ModelOption(BuildTool.CivicService, BuildingModel.WaterPump),
-                        ModelOption(BuildTool.CivicService, BuildingModel.LargeWaterPump)),
+                        ModelOption(BuildTool.CivicService, BuildingModel.LargeWaterPump),
+                        new BuildOption(UiText.WaterPipe, BuildTool.WaterPipe)),
                     Category(UiText.BuildWastewater, UiIcon.Water, UiTheme.MapTeal,
                         ModelOption(BuildTool.CivicService, BuildingModel.WastewaterWorks)),
                     Category(UiText.Garbage, UiIcon.Recycling, UiTheme.Utilities,
@@ -602,6 +606,8 @@ namespace XCity
         private string BuildOptionStats(BuildOption option, bool isMap)
         {
             if (isMap) return "";
+            if (option.Tool == BuildTool.WaterPipe) return UiText.UtilityLineUnitPrice(V2.UtilityLineKind.WaterPipe);
+            if (option.Tool == BuildTool.PowerLine) return UiText.UtilityLineUnitPrice(V2.UtilityLineKind.PowerLine);
             if (IsCustomParkTool(option.Tool))
             {
                 var kind = ParkCatalog.Get(option.Model);

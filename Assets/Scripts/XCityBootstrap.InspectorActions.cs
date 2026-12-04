@@ -128,9 +128,18 @@ namespace XCity
                 if (distance <= width * width)
                     items.Add((3, distance, UiText.DemolitionTarget(UiText.RoadKind(road.Kind), road.Id), () => ReviewRoadRemovalV2(road)));
             }
+            int existingTargets = items.Count;
+            var utilities = city.Economy.Utilities;
+            for (int i = 0; i < utilities.LineCount; i++)
+            {
+                var line = utilities.LineAt(i);
+                float distance = line.DistanceSquared(point);
+                if (distance <= 16)
+                    items.Add((3, distance, UiText.UtilityLineTarget(line), () => ReviewUtilityLineRemovalV2(line)));
+            }
             if (items.Count == 0) return;
             items.Sort(static (a, b) => a.Priority != b.Priority ? a.Priority.CompareTo(b.Priority) : a.Distance.CompareTo(b.Distance));
-            if (items.Count == 1 || _quickBuildV2) items[0].Select();
+            if (items.Count == 1 || (_quickBuildV2 && items.Count == existingTargets)) items[0].Select();
             else
             {
                 var panel = OpenDemolitionPickerV2(UiText.DemolitionChooseTarget);
