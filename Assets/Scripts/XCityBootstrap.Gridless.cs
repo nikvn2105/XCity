@@ -622,8 +622,12 @@ namespace XCity
             _reviewV2.SetActive(true);
             _reviewV2.transform.SetAsLastSibling();
             _confirmV2.interactable = _roadPlanV2?.IsValid == true && !_rampAnchorMissingV2;
+            float length = 0;
+            if (_roadPlanV2?.IsValid == true)
+                for (int i = 0; i < _roadPlanV2.NewEdges.Count; i++) length += _roadPlanV2.NewEdges[i].Length;
             _quoteV2.text = _roadPlanV2 == null ? UiText.DragRoadLength : _rampAnchorMissingV2 ? UiText.RampNeedsHighway :
-                _roadPlanV2.IsValid ? $"${_roadPlanV2.EstimatedCost:N0} · {EffectiveLiftV2:+0;-0;0} m · {UiText.Snap(_lastSnapKindV2)}" : UiText.RoadFailure(_roadPlanV2.Failure);
+                _roadPlanV2.IsValid ? UiText.RoadReviewV2(_roadPlanV2.EstimatedCost, length, EffectiveLiftV2, _lastSnapKindV2) :
+                UiText.RoadFailure(_roadPlanV2.Failure);
         }
 
         private void ConfirmRoadV2()

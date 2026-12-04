@@ -73,7 +73,7 @@ namespace XCity
 
             var start = new Vec3(810, 0, 1290);
             var end = new Vec3(965, 0, 1310);
-            _activeTool = BuildTool.Road;
+            SelectTool(BuildTool.Road);
             _gestureToolV2 = _activeTool;
             _activeRoadType = RoadType.Street;
             _startV2 = start;
@@ -101,8 +101,24 @@ namespace XCity
             _bendV2 = .13f;
             RequoteRoadV2();
             ShowRoadReviewV2();
-            ConfirmRoadV2();
-            if (city.Roads.EdgeCount <= before) throw new InvalidOperationException("V2 build review did not commit.");
+            int roadCost = _roadPlanV2.EstimatedCost;
+            _confirmV2.onClick.Invoke();
+            if (city.Roads.EdgeCount <= before || city.Economy.Money != cash - roadCost)
+                throw new InvalidOperationException("V2 build review did not commit at the quoted price.");
+            yield return CaptureSize(1280, 590, "v2-road-built-phone");
+            yield return CaptureSize(1120, 840, "v2-road-built-tablet");
+            _undoButton.onClick.Invoke();
+            if (city.Roads.EdgeCount != before || city.Economy.Money != cash)
+                throw new InvalidOperationException("V2 road undo did not restore the road network and balance.");
+            yield return CaptureSize(1280, 590, "v2-road-undo-phone");
+            yield return CaptureSize(1120, 840, "v2-road-undo-tablet");
+            _gestureToolV2 = BuildTool.Road;
+            _startV2 = start;
+            _endV2 = end;
+            _bendV2 = .13f;
+            RequoteRoadV2();
+            ShowRoadReviewV2();
+            _confirmV2.onClick.Invoke();
             var point = new Vec2(970, 1320);
             var previous = city.Terrain.SampleHeight(point.X, point.Z);
             _worldV2.Terraform(point, 14, BuildTool.RaiseTerrain, 0);

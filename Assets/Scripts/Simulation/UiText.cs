@@ -1238,6 +1238,9 @@ namespace XCity
             V2.TransitModeV2.RailFreight => $"Tàu hàng {number}",
             _ => $"Tàu khách {number}"
         };
+        internal static string RoadReviewV2(int cost, float length, float elevation, V2.RoadSnapKind snap) =>
+            $"${cost:N0} · Dài {length:0} m · Cao độ {elevation:+0;-0;0} m · {Snap(snap)}";
+
         internal static string RouteQuote(int stops, int cost, int monthly) => $"{stops} điểm dừng · ${cost:N0} · vận hành ${monthly:N0}/tháng";
         internal static string RouteCreated(string name) => $"Đã mở {name}";
         internal const string RampNeedsHighway = "Lối ra/vào phải bắt đầu hoặc kết thúc trên cao tốc";
