@@ -89,10 +89,6 @@ namespace XCity
                 }, out _districtSwatches[id], out _districtRowNames[id]);
                 _districtPolicyBadges[id, 0] = AddDistrictPolicyBadge(row, UiIcon.Wallet, UiTheme.Gold);
                 _districtPolicyBadges[id, 1] = AddDistrictPolicyBadge(row, UiIcon.Recycling, UiTheme.Positive);
-                var policies = DistrictButton(row, UiText.Policies, () => OpenDistrictPolicies(target));
-                var size = policies.GetComponent<LayoutElement>();
-                size.minWidth = size.preferredWidth = 78f;
-                size.flexibleWidth = 0f;
             }
 
             var manage = DistrictRow(_districtPanel);

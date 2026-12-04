@@ -55,16 +55,15 @@ namespace XCity
 
         private (Button Confirm, GameObject Dialog) PrepareUiKitPreview()
         {
-            int center = CitySimulation.LegacyOffset + 16;
-            float position = (center + .5f) * CellSize;
-            _camTarget = new Vector3(position, WorldTerrain.SurfaceY(center, center), position);
+            var start = _worldV2.City.Terrain.StartPosition;
+            _camTarget = new Vector3(start.X, _worldV2.City.Terrain.SampleHeight(start.X, start.Z), start.Z);
             _camDistance = 65f;
             _camPitch = 62f;
             _camYaw = 35f;
             _weatherPreview = WeatherKind.Sunny;
             _dayNight.SetMode(LightingMode.Day);
             UpdateCameraTransform();
-            RefreshSceneDetail(int.MaxValue);
+            DrawWorldV2();
             RefreshHUD();
             _hudStatusText.transform.parent.gameObject.SetActive(false);
 

@@ -31,8 +31,6 @@ namespace XCity
         private float _clockRefreshTimer;
         private long _shownClockDay = -1;
         private int _shownClockSlot = -1;
-        private int _lastTicksInDebt;
-        private bool _warnedCashShortfall;
         private Transform _topButtons;
         private Button _hudOverlayButton;
         private Image _hudOverlayMark;
@@ -140,7 +138,6 @@ namespace XCity
             column.childForceExpandWidth = true;
             column.childForceExpandHeight = false;
 
-            _lastTicksInDebt = _city?.TicksInDebt ?? 0;
         }
 
         private static void WireTopBarAction(GameObject stat, UnityAction action)
@@ -294,46 +291,7 @@ namespace XCity
 
         private void RefreshTopBar()
         {
-            if (_moneyText == null) return;
-            if (_worldV2 != null) { RefreshTopBarV2(); return; }
-
-            SetHudWarning(_powerWarning, _city.UnpoweredZones > 0);
-            SetHudWarning(_waterWarning, _city.UnwateredZones > 0);
-            SetHudWarning(_trafficWarning, _city.HasTrafficJam);
-            if (_infoClip != null)
-            {
-                bool hasWarning = _powerWarning.gameObject.activeSelf || _waterWarning.gameObject.activeSelf ||
-                    _trafficWarning.gameObject.activeSelf;
-                float top = hasWarning ? HudSecondaryTop + UiTheme.MinTouch + UiTheme.SpaceSmall : HudSecondaryTop;
-                if (_infoClip.offsetMax.y != -top) _infoClip.offsetMax = new Vector2(_infoClip.offsetMax.x, -top);
-            }
-
-            string net = _city.LastNetIncome.ToString("+#,##0;-#,##0;0");
-            string netColor = _city.LastNetIncome < 0 ? "#ff7a7a" : "#5fe09a";
-            string debt = _city.LoanBalance > 0 ? $" · {UiText.Debt}${_city.LoanBalance:N0}" : "";
-            long? runway = _city.TicksUntilCashShortfall();
-            bool cashShortfallSoon = runway is > 0 and <= CitySimulation.BankruptcyTicks;
-            string moneyColor = _city.Money < 0 ? "#ff7a7a" : cashShortfallSoon ? "#f5c452" : "#ffffff";
-            string money = $"<color={moneyColor}>${_city.Money:N0}</color>";
-            _moneyText.text = $"<size=19><b><color=#ffffff>{money}</color></b></size>\n<color={netColor}>{net}</color>{UiText.PerTick}{debt}";
-
-            string happiness = _city.Population > 0 ? $"{UiText.HappinessLabel}{_city.AverageHappiness}%" : "";
-            _peopleText.text = $"<size=19><b><color=#ffffff>{_city.Population:N0}</color></b></size>\n{happiness}";
-
-            for (int i = 0; i < SpeedSteps.Length; i++)
-            {
-                bool active = Mathf.Approximately(_simSpeed, SpeedSteps[i]);
-                _speedButtons[i].color = !active ? Color.clear : i == 0 ? UiTheme.PanelSolid : UiTheme.Selected;
-            }
-
-            if (_lastTicksInDebt == 0 && _city.TicksInDebt > 0 && !_city.IsBankrupt)
-                ShowToast(UiText.BudgetDebtCountdown(CitySimulation.BankruptcyTicks - _city.TicksInDebt), UiTheme.Danger, UiIcon.Warning);
-            else if (cashShortfallSoon && !_warnedCashShortfall)
-                ShowToast(UiText.BudgetRunway(runway.Value), UiTheme.Gold, UiIcon.Warning);
-            _warnedCashShortfall = cashShortfallSoon;
-            _lastTicksInDebt = _city.TicksInDebt;
-
-            RefreshClock();
+            if (_worldV2 != null) RefreshTopBarV2();
         }
 
         private void RefreshClock()

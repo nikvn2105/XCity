@@ -363,7 +363,7 @@ namespace XCity
                 title = BuildingCatalog.Get(building.Model).Name;
                 subtitle = $"#{building.Id}";
                 body = UiText.BuildingServices(building.ResidentCount, building.Powered, building.Watered);
-                if (city.Districts.TryGetSnapshot(building.DistrictId, out var district))
+                if (city.Districts.TryGetSummary(building.DistrictId, out var district))
                     body += "\n" + district.Name;
             }
             else if (city.Roads.TryGetEdge(_inspectRoadV2, out var edge))
@@ -386,9 +386,6 @@ namespace XCity
                 _infoSubtitle.text = subtitle;
                 _infoBody.text = body;
                 _infoBody.gameObject.SetActive(true);
-                _infoModularContent.gameObject.SetActive(false);
-                _infoActions.SetActive(false);
-                _infoLevelPipRow.SetActive(false);
             }
             if (_infoOpen == open) return;
             _infoOpen = open;

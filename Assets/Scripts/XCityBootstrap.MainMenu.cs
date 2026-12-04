@@ -54,9 +54,7 @@ namespace XCity
             get
             {
 #if XCITY_CAPTURE_PREVIEW
-                return _previewOutput != null && (HasTerrainArg("-xcityBuildCardArt") ||
-                    HasTerrainArg("-xcityBuildBarPreview") || HasTerrainArg("-xcityCameraControlsPreview") ||
-                    HasTerrainArg("-xcitySettingsPreview") || HasTerrainArg("-xcityUiKitPreview"));
+                return _previewOutput != null && HasTerrainArg("-xcityBuildCardArt");
 #else
                 return false;
 #endif
