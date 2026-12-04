@@ -1,0 +1,91 @@
+name: Device feedback visual comparison
+on:
+  pull_request:
+    branches: [v2/gridless]
+permissions:
+  contents: read
+concurrency:
+  group: device-feedback-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  capture:
+    if: github.head_ref == 'v2/device-feedback-1' && github.event.pull_request.head.repo.full_name == github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: [before, after]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.revision == 'before' && github.event.pull_request.base.sha || github.event.pull_request.head.sha }}
+          lfs: true
+      - name: Use identical capture script and camera positions
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REVISION: ${{ matrix.revision }}
+        run: |
+          if [ "$REVISION" = before ]; then
+            git fetch --depth=1 origin "$HEAD_SHA"
+            git show "$HEAD_SHA:Assets/Scripts/XCityBootstrap.GridlessEvidence.cs" > Assets/Scripts/XCityBootstrap.GridlessEvidence.cs
+            echo '-define:XCITY_CAPTURE_PREVIEW;XCITY_DEVICE_BASELINE' > Assets/csc.rsp
+          else
+            echo '-define:XCITY_CAPTURE_PREVIEW' > Assets/csc.rsp
+          fi
+      - uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-2022.3.47f1-Linux64-device-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: Library-2022.3.47f1-Linux64-
+      - uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: StandaloneLinux64
+          unityVersion: 2022.3.47f1
+          allowDirtyBuild: true
+          buildName: XCity
+          versioning: None
+      - name: Capture matched frames
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglu1-mesa
+          mkdir -p evidence
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 300 xvfb-run -a -s '-screen 0 2100x1050x24' \
+            build/StandaloneLinux64/XCity -force-glcore -force-gfx-direct -screen-fullscreen 0 \
+            -screen-width 2000 -screen-height 923 -logFile "$PWD/evidence/player.log" \
+            -xcityPreview "$PWD/evidence" -xcityDeviceFeedback || { tail -80 evidence/player.log; exit 1; }
+          grep -q 'XCITY_DEVICE_EVIDENCE pass' evidence/player.log
+          test "$(find evidence -name '*.png' | wc -l)" = 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: device-${{ matrix.revision }}
+          path: evidence/
+  compare:
+    needs: capture
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: device-*
+      - name: Verify both road panels and publish render counters
+        shell: python
+        run: |
+          import os, pathlib
+          def metrics(revision):
+              rows = pathlib.Path(f"device-{revision}/metrics.tsv").read_text().splitlines()
+              return {row.split()[0]: list(map(int, row.split()[1:])) for row in rows}
+          before, after = metrics("before"), metrics("after")
+          assert before.keys() == after.keys()
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              print("| Scene | Covered px² before → after | Draws before → after | Vertices before → after |", file=out)
+              print("|---|---|---|---|", file=out)
+              for key in after:
+                  print("|", key, "|", " | ".join(f"{a} → {b}" for a, b in zip(before[key], after[key])), "|", file=out)
+          for key in ["action-2000", "action-1120"]:
+              assert 0 < after[key][0] <= before[key][0] * .6, (key, before[key], after[key])
