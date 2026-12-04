@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Threading;
 using static XCity.V2.CitySnapshotV2;
 
 namespace XCity.V2
@@ -894,8 +895,10 @@ namespace XCity.V2
         private readonly string _path;
         private readonly Func<object, string> _encode;
         private readonly Func<string, Type, object> _decode;
-        internal CitySnapshotStoreV2(string path, Func<object, string> encode, Func<string, Type, object> decode)
-        { _path = path; _encode = encode; _decode = decode; }
+        private readonly int _retryDelayMilliseconds;
+        internal CitySnapshotStoreV2(string path, Func<object, string> encode, Func<string, Type, object> decode,
+            int retryDelayMilliseconds = 50)
+        { _path = path; _encode = encode; _decode = decode; _retryDelayMilliseconds = retryDelayMilliseconds; }
 
         internal bool Exists => File.Exists(_path) || File.Exists(_path + ".bak");
 
@@ -931,7 +934,7 @@ namespace XCity.V2
                 result == SnapshotLoadResult.Missing ? backup : result;
         }
 
-        private SnapshotLoadResult Read(string path, out RestoredCityV2 city)
+        private SnapshotLoadResult Read(string path, out RestoredCityV2 city, bool throwOnIoError = false)
         {
             city = null;
             try
@@ -942,7 +945,8 @@ namespace XCity.V2
                     return document?.summary != null ? SnapshotLoadResult.Incompatible : SnapshotLoadResult.Invalid;
                 return CitySnapshotV2.Restore(document.city, out city);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or FormatException or InvalidOperationException)
+            catch (Exception ex) when ((!throwOnIoError && ex is IOException) ||
+                ex is UnauthorizedAccessException or ArgumentException or FormatException or InvalidOperationException)
             { return SnapshotLoadResult.Invalid; }
         }
 
@@ -965,14 +969,28 @@ namespace XCity.V2
                     stream.Write(bytes, 0, bytes.Length);
                     stream.Flush(true);
                 }
-                if (!File.Exists(_path)) File.Move(temporary, _path);
-                else
+                RetryFileOperation(() =>
                 {
-                    bool valid = Read(_path, out _) == SnapshotLoadResult.Success;
-                    File.Replace(temporary, _path, valid ? _path + ".bak" : null);
-                }
+                    if (!File.Exists(_path)) File.Move(temporary, _path);
+                    else
+                    {
+                        bool valid = Read(_path, out _, throwOnIoError: true) == SnapshotLoadResult.Success;
+                        File.Replace(temporary, _path, valid ? _path + ".bak" : null);
+                    }
+                });
             }
             finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        }
+
+        private void RetryFileOperation(Action operation)
+        {
+            const int maxRetries = 5;
+            // Windows can briefly lock a save file while scanning or indexing it.
+            for (int retries = 0; ; retries++)
+            {
+                try { operation(); return; }
+                catch (IOException) when (retries < maxRetries) { Thread.Sleep(_retryDelayMilliseconds); }
+            }
         }
     }
 }
