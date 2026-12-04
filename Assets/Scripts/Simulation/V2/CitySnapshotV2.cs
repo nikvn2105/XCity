@@ -668,7 +668,7 @@ namespace XCity.V2
             return true;
         }
 
-        public static RestoredCityV2 Create(MapSpec map, int budget = 50000, bool sandbox = false)
+        public static RestoredCityV2 Create(MapSpec map, int budget = CityBuildRules.StartingMoney, bool sandbox = false)
         {
             var terrain = ContinuousHeightmap.FromMapSpec(map);
             var roads = new RoadNetworkV2(terrain.WorldSize);

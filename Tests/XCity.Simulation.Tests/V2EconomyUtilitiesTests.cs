@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Xunit;
 using XCity.V2;
@@ -8,6 +9,123 @@ namespace XCity.Tests
     [Collection("V2 allocation measurements")]
     public sealed class V2EconomyUtilitiesTests
     {
+        [Fact]
+        public void NewCityWithFiveHundredMetersOfStreetsKeepsCashForTwoHundredTicks()
+        {
+            const int ticks = 200;
+            var city = RestoredCityV2.Create(MapSpec.Classic, CityBuildRules.StartingMoney);
+            var economy = city.Economy;
+            Assert.True(StarterHighwayV2.HasMapGate(city.Roads));
+            var start = new Vec3(100, city.Terrain.SampleHeight(100, 300), 300);
+            foreach (int x in new[] { 260, 430, 600 })
+            {
+                var end = new Vec3(x, city.Terrain.SampleHeight(x, 300), 300);
+                var request = new RoadBuildRequest
+                {
+                    Curve = CubicBezier3D.Line(start, end), Kind = RoadKind.Street, Budget = economy.Money
+                };
+                Assert.True(RoadBuilderV2.QuoteRoad(city.Roads, city.Terrain, request, out var plan), plan.Failure.ToString());
+                Assert.True(economy.TryBuildRoad(plan));
+                start = end;
+            }
+
+            for (int t = 0; t < ticks; t++) economy.Tick();
+
+            Assert.True(economy.Money > 0, $"Cash after {economy.TickCount} ticks: {economy.Money}");
+            Assert.Equal(ticks, economy.TickCount);
+            Assert.Equal(0, economy.Population);
+            Assert.True(economy.Budget.Roads > 0);
+            Assert.Equal(economy.Money, economy.StartingCash + economy.CumulativeOperatingResult - economy.CumulativeCapex);
+        }
+
+        [Fact]
+        public void NewCityCanConnectTwoLakesAndStartItsFirstNeighborhoods()
+        {
+            const int openingTicks = 240;
+            const int expansionReserve = 10_000;
+            var city = RestoredCityV2.Create(new MapSpec(MapStyle.Continent, 7));
+            var economy = city.Economy;
+            var nodes = new List<EntityId>();
+            Assert.True(StarterHighwayV2.HasMapGate(city.Roads));
+
+            // A shared street and two branches reach the lake banks roughly 390 m and 550 m away.
+            RunTo(40);
+            BuildStreet(1312, 976, 1528, 976);
+            BuildStreet(1528, 976, 1528, 832);
+            BuildStreet(1528, 832, 1496, 832);
+            RunTo(80);
+            BuildStreet(1528, 976, 1676, 976);
+            BuildStreet(1676, 976, 1676, 814);
+            BuildStreet(1676, 814, 1648, 814);
+            Place(BuildingModel.DieselPlant, 1344, 965);
+            Place(BuildingModel.WaterPump, 1500, 809);
+            Place(BuildingModel.SewagePlant, 1640, 795);
+
+            RunTo(120);
+            Place(BuildingModel.RowHouse, 1390, 994);
+            Place(BuildingModel.RowHouse, 1402, 994);
+            Place(BuildingModel.RowHouse, 1472, 962);
+            Place(BuildingModel.RowHouse, 1484, 962);
+            foreach (var center in new[] { new Vec2(1430, 990), new Vec2(1450, 962) })
+                Assert.True(city.Zones.AssignZoneInObb(Obb2D.FromAngle(center, 12, 8, 0),
+                    ZoneCategory.Residential, ZoneDensity.Low) > 0);
+
+            RunTo(openingTicks);
+            Assert.True(economy.Money >= expansionReserve,
+                $"Cash after {economy.TickCount} ticks: {economy.Money}; capex: {economy.CumulativeCapex}");
+            Assert.Equal(openingTicks, economy.TickCount);
+            Assert.Equal(0, economy.LoanBalance);
+            Assert.True(economy.Budget.ResidentialTax > 0);
+            Assert.Equal(economy.Money, economy.StartingCash + economy.CumulativeOperatingResult - economy.CumulativeCapex);
+
+            var buildings = new List<EntityId>();
+            city.Buildings.CopyIds(buildings);
+            int occupiedHomes = 0, developedHomes = 0;
+            foreach (var id in buildings)
+            {
+                ref var home = ref city.Buildings.GetSimulationRef(id);
+                if (home.Type != CellType.Residential || home.ResidentCount == 0) continue;
+                Assert.True(home.Powered && home.Watered && home.Sewered && !home.DirtyWater);
+                occupiedHomes++;
+                if (home.OwnerParcel.IsValid) developedHomes++;
+            }
+            Assert.True(occupiedHomes >= 4);
+            Assert.True(developedHomes > 0);
+
+            void RunTo(int target)
+            {
+                while (economy.TickCount < target && !economy.IsBankrupt) economy.Tick();
+            }
+
+            void BuildStreet(int fromX, int fromZ, int toX, int toZ)
+            {
+                var start = new Vec3(fromX, city.Terrain.SampleHeight(fromX, fromZ), fromZ);
+                var end = new Vec3(toX, city.Terrain.SampleHeight(toX, toZ), toZ);
+                var request = new RoadBuildRequest
+                {
+                    Kind = RoadKind.Street, Budget = economy.Money
+                };
+                city.Roads.CopyNodeIds(nodes);
+                foreach (var id in nodes)
+                {
+                    if (!city.Roads.TryGetNode(id, out var node) || node.Position.X != fromX || node.Position.Z != fromZ)
+                        continue;
+                    start = node.Position;
+                    request.StartNode = id;
+                    break;
+                }
+                request.Curve = CubicBezier3D.Line(start, end);
+                Assert.True(RoadBuilderV2.QuoteRoad(city.Roads, city.Terrain, request, out var plan), plan.Failure.ToString());
+                Assert.True(economy.TryBuildRoad(plan));
+            }
+
+            void Place(BuildingModel model, float x, float z)
+            {
+                Assert.True(BuildingCatalog.UnlockPopulation(model) <= economy.UnlockPopulation);
+                Assert.True(city.Buildings.TryPlaceManual(model, new Vec2(x, z), 0, 1, out _), $"{model} at ({x}, {z})");
+            }
+        }
+
         private sealed class City
         {
             internal readonly ContinuousHeightmap Terrain = new ContinuousHeightmap(257, 2);
@@ -385,10 +503,10 @@ namespace XCity.Tests
             }
             Assert.True(varies);
             Assert.True(economy.Population > 0);
+            Assert.True(economy.Happiness >= 60, $"{scenario}, tick {ticks}, happiness {economy.Happiness}");
             if (scenario == "Metropolis")
             {
                 Assert.True(economy.Population > middle, $"Population after expanding: {middle} to {economy.Population}");
-                Assert.True(economy.Happiness >= 60, $"Happiness {economy.Happiness}");
             }
         }
     }

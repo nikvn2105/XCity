@@ -87,7 +87,7 @@ namespace XCity.Tests
                 Mix(id.Index); Mix(building.ResidentCount); Mix(building.NetworkId); Mix(building.Powered ? 1 : 0);
             }
             _output.WriteLine($"Tick {city.TickCount}, population {city.Population}, FNV-1a {hash:X16}");
-            Assert.Equal(0x82B15844C28663EDUL, hash);
+            Assert.Equal(0x456F6A35674510F1UL, hash);
         }
 
         private void Measure(string label, Action action)

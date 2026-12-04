@@ -7,6 +7,8 @@ namespace XCity.V2
 
     public sealed class CityEconomyV2
     {
+        private const float LocalStreetUpkeepMultiplier = .25f;
+
         private readonly BuildingManagerV2 _buildings;
         private readonly RoadNetworkV2 _roads;
         private readonly ZoneStripSystem _zones;
@@ -394,8 +396,11 @@ namespace XCity.V2
             foreach (var id in _edges)
             {
                 _roads.TryGetEdge(id, out var edge);
+                float rate = RoadProfile.Get(edge.Kind).UpkeepPerMeter;
+                if (edge.Kind is RoadKind.Street or RoadKind.OneWay) rate *= LocalStreetUpkeepMultiplier;
+                // Bill by centimetres so floating-point noise at whole metres cannot add a coin.
                 int maintenance = (edge.LaneFlags & RoadNetworkV2.StarterRoadFlag) != 0 ? 0
-                    : (int)Math.Ceiling(RoadProfile.Get(edge.Kind).UpkeepPerMeter * edge.Length);
+                    : (int)Math.Ceiling(rate * Math.Round(edge.Length, 2));
                 budget.Roads += maintenance;
                 var midpoint = edge.Curve.Evaluate(.5f);
                 EntityId district = default;

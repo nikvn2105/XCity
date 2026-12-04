@@ -777,12 +777,13 @@ namespace XCity.Tests
         [Fact]
         public void CorruptPrimaryRecoversValidatedBackup()
         {
+            const int savedCash = 50_000;
             string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
             string path = Path.Combine(directory, "city.json");
             try
             {
                 var store = new CitySnapshotStoreV2(path, Encode, Decode);
-                var city = RestoredCityV2.Create(MapSpec.Classic);
+                var city = RestoredCityV2.Create(MapSpec.Classic, savedCash);
                 store.Write(city, "");
                 city.Economy.Tick();
                 store.Write(city, "Second save");
@@ -792,7 +793,7 @@ namespace XCity.Tests
                 store.Write(city, "After recovery");
                 Assert.Equal(SnapshotLoadResult.Success, store.Load(out var restored));
                 Assert.Equal(1, restored.Economy.TickCount);
-                Assert.Equal(50000, backup.Economy.Money);
+                Assert.Equal(savedCash, backup.Economy.Money);
                 File.WriteAllText(path, "{\"summary\":{\"FormatVersion\":1}}");
                 Assert.Equal(SnapshotLoadResult.Incompatible, store.Load(out _));
             }
