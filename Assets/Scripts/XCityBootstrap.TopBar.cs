@@ -1,11 +1,11 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Events;
 using UnityEngine.UI;
 
 namespace XCity
 {
-    // Top bar as three floating panels (stats, clock and speed, icon buttons) and toasts that appear
-    // in the centre under the hint, separate from the tool hint itself.
+    // City status, simulation controls and actions share one strip above the map.
     public partial class XCityBootstrap
     {
         private const int MaxToasts = 3;
@@ -13,6 +13,8 @@ namespace XCity
         private const float FocusToastSeconds = 8f;
         private const float ToastFadeSeconds = 0.4f;
         private const float TopBarHeight = 56f;
+        private const float HudSecondaryTop = 78f;
+        private const float HudWarningWidth = 126f;
 
         private sealed class Toast
         {
@@ -26,40 +28,47 @@ namespace XCity
         private Text _clockText;
         private readonly Image[] _speedButtons = new Image[3];
         private static readonly float[] SpeedSteps = { 0f, 1f, 3f };
-        private float _clockRefreshTimer;
         private long _shownClockDay = -1;
         private int _shownClockSlot = -1;
-        private int _lastTicksInDebt;
         private Transform _topButtons;
+        private Button _hudOverlayButton;
+        private Image _hudOverlayMark;
+        private Button _powerWarning;
+        private Button _waterWarning, _sewageWarning;
+        private Button _trafficWarning, _redoBuildButton;
 
         private RectTransform _toastRoot;
         private readonly List<Toast> _toasts = new List<Toast>(MaxToasts);
 
         // Game time in days since the city was founded; the integer part is the day, the rest the clock.
-        private double GameDays => GameClock.TimeAt(_city.TickCount, _simTimer);
+        private long DisplayTick => _worldV2?.City.Economy.TickCount ?? 0;
+        private float DisplayRemainder => _worldV2 != null ? _worldV2.TickRemainder : _simulationTimer.Remainder;
+        private double GameDays => GameClock.TimeAt(DisplayTick, DisplayRemainder);
 
         // Builds the top bar inside `bar` (a transparent strip across the top of the safe area).
         private void SetupTopBar(RectTransform bar, Font font)
         {
+            var surface = bar.gameObject.AddComponent<Image>();
+            surface.color = UiTheme.Panel;
+            UiTheme.Glass(surface);
             var row = bar.gameObject.AddComponent<HorizontalLayoutGroup>();
-            row.spacing = 10;
+            row.spacing = UiTheme.SpaceMedium;
             row.childControlWidth = row.childControlHeight = true;
             row.childForceExpandWidth = false;
             row.childForceExpandHeight = true;
 
             // Stats: money | people | demand.
-            Transform stats = CreateTopPanel(bar, "Stats", 14);
-            _moneyText = CreateIconStat(stats, UiIcon.Wallet, UiTheme.Gold, 128f, font);
-            // Tapping the money opens the budget.
-            GameObject moneyStat = _moneyText.transform.parent.gameObject;
-            moneyStat.AddComponent<Image>().color = Color.clear;
-            moneyStat.AddComponent<Button>().onClick.AddListener(ToggleBudget);
+            Transform stats = CreateTopGroup(bar, "Stats", UiTheme.SpaceLarge);
+            _moneyText = CreateIconStat(stats, UiIcon.Wallet, UiTheme.HudAccentText, 128f, font);
+            WireTopBarAction(_moneyText.transform.parent.gameObject, ToggleBudget);
             CreateDivider(stats);
-            _peopleText = CreateIconStat(stats, UiIcon.People, UiTheme.Sky, 112f, font);
+            _peopleText = CreateIconStat(stats, UiIcon.People, UiTheme.HudAccentText, 112f, font);
+            WireTopBarAction(_peopleText.transform.parent.gameObject, ToggleGrowthOutlook);
             CreateDivider(stats);
             var rci = new GameObject("RCIBars", typeof(RectTransform));
             rci.transform.SetParent(stats, false);
-            rci.AddComponent<LayoutElement>().preferredWidth = 46f;
+            rci.AddComponent<LayoutElement>().preferredWidth = 76f;
+            WireTopBarAction(rci, ToggleGrowthOutlook);
             var rciRow = rci.AddComponent<HorizontalLayoutGroup>();
             rciRow.spacing = 5;
             rciRow.padding = new RectOffset(0, 0, 6, 6);
@@ -67,13 +76,14 @@ namespace XCity
             _rciResFill = CreateDemandBar(rci.transform, font, "R", UiTheme.Residential);
             _rciComFill = CreateDemandBar(rci.transform, font, "C", UiTheme.Commercial);
             _rciIndFill = CreateDemandBar(rci.transform, font, "I", UiTheme.Industrial);
+            _rciOfficeFill = CreateDemandBar(rci.transform, font, "O", UiTheme.Sky);
 
             // Clock and speed.
-            Transform clock = CreateTopPanel(bar, "Clock", 12);
+            Transform clock = CreateTopGroup(bar, "Clock", UiTheme.SpaceMedium);
             _clockText = CreateIconStat(clock, UiIcon.Clock, UiTheme.TextSoft, 62f, font);
             SetupWeatherIcon(clock);
-            var seg = CreatePanel(clock, "Speed", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, UiTheme.Button);
-            UiTheme.Round(seg.GetComponent<Image>(), 11f, outline: false);
+            var seg = CreatePanel(clock, "Speed", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, UiTheme.HudInset);
+            UiTheme.Round(seg.GetComponent<Image>(), UiTheme.HudButtonRadius, outline: false);
             var segRow = seg.AddComponent<HorizontalLayoutGroup>();
             segRow.padding = new RectOffset(3, 3, 6, 6);
             segRow.spacing = 2;
@@ -88,7 +98,8 @@ namespace XCity
                     ? CreateIconButton(seg.transform, labels[i], "Speed_" + i, 20)
                     : CreateHudButton(seg.transform, font, labels[i], "Speed_" + i);
                 button.GetComponentInChildren<Text>().fontSize = i == 0 ? 20 : UiTheme.SmallSize;
-                button.gameObject.AddComponent<LayoutElement>().preferredWidth = 44f;
+                var size = button.GetComponent<LayoutElement>() ?? button.gameObject.AddComponent<LayoutElement>();
+                size.minWidth = size.preferredWidth = UiTheme.MinTouch;
                 button.image.color = Color.clear;
                 button.onClick.AddListener(() => SetSimSpeed(speed));
                 _speedButtons[i] = button.image;
@@ -99,12 +110,24 @@ namespace XCity
             spacer.AddComponent<LayoutElement>().flexibleWidth = 1f;
 
             // Icon buttons; SetupUXToolbar adds lighting, follow, audio and settings after a divider.
-            _topButtons = CreateTopPanel(bar, "Buttons", 6);
-            Button budget = CreateIconButton(_topButtons, UiIcon.Bank, "OpenBudget");
-            budget.onClick.AddListener(ToggleBudget);
-            _undoButton = CreateIconButton(_topButtons, UiIcon.Undo, "UndoBuild");
+            _topButtons = CreateTopGroup(bar, "Buttons", UiTheme.SpaceMedium);
+            _hudOverlayButton = CreateUiIconButton(_topButtons, UiIcon.Layers, UiText.BuildOverlays,
+                () => ToggleBuildPicker(_overlayCategory));
+            var overlaySize = _hudOverlayButton.GetComponent<LayoutElement>();
+            overlaySize.preferredWidth = 118f;
+            overlaySize.flexibleWidth = 0f;
+            StyleUiButton(_hudOverlayButton, UiTheme.HudInset);
+            _hudOverlayMark = CreateUiSelectionMark(_hudOverlayButton);
+            _undoButton = CreateIconButton(_topButtons, UiIcon.Undo, "UndoBuild", UiTheme.BodySize);
+            _undoButton.image.color = Color.clear;
             _undoButton.onClick.AddListener(UndoBuild);
+            _redoBuildButton = CreateIconButton(_topButtons, UiIcon.Undo, "RedoBuild", UiTheme.BodySize);
+            _redoBuildButton.image.color = Color.clear;
+            _redoBuildButton.GetComponentInChildren<Text>().rectTransform.localScale = new Vector3(-1, 1, 1);
+            _redoBuildButton.onClick.AddListener(RedoWorldV2);
+            _redoBuildButton.gameObject.SetActive(false);
             CreateDivider(_topButtons);
+            SetupHudWarnings();
 
             _toastRoot = new GameObject("Toasts", typeof(RectTransform)).GetComponent<RectTransform>();
             _toastRoot.SetParent(_safeAreaRoot, false);
@@ -119,21 +142,82 @@ namespace XCity
             column.childForceExpandWidth = true;
             column.childForceExpandHeight = false;
 
-            _lastTicksInDebt = _city.TicksInDebt;
         }
 
-        private static Transform CreateTopPanel(Transform bar, string name, int padding)
+        private static void WireTopBarAction(GameObject stat, UnityAction action)
         {
-            var panel = CreatePanel(bar, name, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, UiTheme.Panel);
-            UiTheme.Float(panel.GetComponent<Image>());
-            var row = panel.AddComponent<HorizontalLayoutGroup>();
+            var hitArea = stat.AddComponent<Image>();
+            UiTheme.Round(hitArea, UiTheme.HudButtonRadius, outline: false);
+            var button = stat.AddComponent<Button>();
+            button.targetGraphic = hitArea;
+            StyleUiButton(button, Color.clear);
+            button.onClick.AddListener(action);
+            UiAudio.Wire(button);
+        }
+
+        private void SetupHudWarnings()
+        {
+            var right = Vector2.one;
+            const float rightMargin = 16f;
+            const float stripWidth = 4f * HudWarningWidth + 3f * UiTheme.SpaceSmall;
+            var strip = BuildRect(_safeAreaRoot, "HudWarnings", right, right,
+                new Vector2(-rightMargin - stripWidth, -HudSecondaryTop - UiTheme.MinTouch),
+                new Vector2(-rightMargin, -HudSecondaryTop));
+            var row = strip.gameObject.AddComponent<HorizontalLayoutGroup>();
+            row.childAlignment = TextAnchor.MiddleRight;
+            row.childControlWidth = row.childControlHeight = true;
+            row.childForceExpandWidth = false;
+            row.spacing = UiTheme.SpaceSmall;
+
+            _powerWarning = CreateHudWarning(strip, UiIcon.Bolt, UiText.HudPowerWarning, CityOverlayMode.Power);
+            _waterWarning = CreateHudWarning(strip, UiIcon.Water, UiText.HudWaterWarning, CityOverlayMode.Water);
+            _sewageWarning = CreateHudWarning(strip, UiIcon.Water, UiText.HudSewageWarning, CityOverlayMode.Sewage);
+            _trafficWarning = CreateHudWarning(strip, UiIcon.Road, UiText.HudTrafficWarning, CityOverlayMode.Traffic);
+        }
+
+        private Button CreateHudWarning(Transform strip, string icon, string label, CityOverlayMode mode)
+        {
+            var button = CreateUiIconButton(strip, icon, label, () =>
+            {
+                CloseBuildPicker();
+                SetBuildBarOverlay(mode);
+            });
+            var size = button.GetComponent<LayoutElement>();
+            size.preferredWidth = HudWarningWidth;
+            size.flexibleWidth = 0f;
+            UiTheme.Glass(button.image, UiTheme.ButtonRadius);
+            StyleUiButton(button, UiTheme.Panel);
+            button.transform.Find("IconAndLabel").GetChild(0).GetComponent<Text>().color = UiTheme.Warning;
+            button.gameObject.SetActive(false);
+            return button;
+        }
+
+        private void RefreshHudOverlayButton()
+        {
+            Transform control = _hudOverlayButton.transform;
+            if (control.GetSiblingIndex() < control.parent.childCount - 1) control.SetAsLastSibling();
+            bool selected = _openBuildCategory == _overlayCategory || SelectedOverlay != CityOverlayMode.None;
+            Color color = selected ? UiTheme.Selected : UiTheme.HudInset;
+            if (_hudOverlayMark.enabled != selected) _hudOverlayMark.enabled = selected;
+            if (_hudOverlayButton.colors.normalColor != color) StyleUiButton(_hudOverlayButton, color);
+        }
+
+        private static void SetHudWarning(Button warning, bool visible)
+        {
+            if (warning.gameObject.activeSelf != visible) warning.gameObject.SetActive(visible);
+        }
+
+        private static Transform CreateTopGroup(Transform bar, string name, int padding)
+        {
+            var group = BuildRect(bar, name, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            var row = group.gameObject.AddComponent<HorizontalLayoutGroup>();
             row.padding = new RectOffset(padding, padding, 6, 6);
-            row.spacing = 10;
+            row.spacing = UiTheme.SpaceMedium;
             row.childAlignment = TextAnchor.MiddleLeft;
             row.childControlWidth = row.childControlHeight = true;
             row.childForceExpandWidth = false;
             row.childForceExpandHeight = true;
-            return panel.transform;
+            return group;
         }
 
         private static void CreateDivider(Transform parent)
@@ -156,11 +240,11 @@ namespace XCity
             row.childForceExpandWidth = false;
             row.childForceExpandHeight = true;
 
-            Text glyph = CreateLabel(group.transform, UiTheme.IconFont, 24, iconColor, TextAnchor.MiddleCenter);
+            Text glyph = CreateLabel(group.transform, UiTheme.IconFont, UiTheme.BodySize, iconColor, TextAnchor.MiddleCenter);
             glyph.text = icon;
             glyph.gameObject.AddComponent<LayoutElement>().preferredWidth = 26f;
 
-            Text text = CreateLabel(group.transform, font, UiTheme.TinySize, UiTheme.TextMuted, TextAnchor.MiddleLeft);
+            Text text = CreateLabel(group.transform, font, UiTheme.TinySize, UiTheme.TextSoft, TextAnchor.MiddleLeft);
             text.lineSpacing = 0.9f;
             text.gameObject.AddComponent<LayoutElement>().preferredWidth = textWidth;
             return text;
@@ -212,53 +296,19 @@ namespace XCity
 
         private void RefreshTopBar()
         {
-            if (_moneyText == null) return;
-
-            string net = _city.LastNetIncome.ToString("+#,##0;-#,##0;0");
-            string netColor = _city.LastNetIncome < 0 ? "#ff7a7a" : "#5fe09a";
-            string debt = _city.LoanBalance > 0 ? $" · {UiText.Debt}${_city.LoanBalance:N0}" : "";
-            string money = _city.Money < 0 ? $"<color=#ff7a7a>${_city.Money:N0}</color>" : $"${_city.Money:N0}";
-            _moneyText.text = $"<size=19><b><color=#ffffff>{money}</color></b></size>\n<color={netColor}>{net}</color>{UiText.PerTick}{debt}";
-
-            string happiness = _city.Population > 0 ? $"{UiText.HappinessLabel}{_city.AverageHappiness}%" : "";
-            _peopleText.text = $"<size=19><b><color=#ffffff>{_city.Population:N0}</color></b></size>\n{happiness}";
-
-            for (int i = 0; i < SpeedSteps.Length; i++)
-            {
-                bool active = Mathf.Approximately(_simSpeed, SpeedSteps[i]);
-                _speedButtons[i].color = !active ? Color.clear : i == 0 ? UiTheme.Danger : UiTheme.Active;
-            }
-
-            if (_lastTicksInDebt == 0 && _city.TicksInDebt > 0 && !_city.IsBankrupt)
-                ShowToast(UiText.DebtWarning, UiTheme.Danger, UiIcon.Warning);
-            _lastTicksInDebt = _city.TicksInDebt;
-
-            RefreshClock();
+            if (_worldV2 != null) RefreshTopBarV2();
         }
 
         private void RefreshClock()
         {
             double days = GameDays;
             long day = (long)days;
-            int minutes = Mathf.FloorToInt(DayNightSystem.DaylightClock((float)(days - day)) * 1440f);
+            int minutes = (int)GameClock.ClockMinutes(GameClock.CycleAt(DisplayTick, DisplayRemainder));
             int slot = minutes / 10;
             if (day == _shownClockDay && slot == _shownClockSlot) return;
             _shownClockDay = day;
             _shownClockSlot = slot;
             _clockText.text = $"<size=16><b><color=#ffffff>{UiText.Day}{day + 1}</color></b></size>\n{minutes / 60:00}:{slot % 6 * 10:00}";
-        }
-
-        private void UpdateTopBar()
-        {
-            if (_clockText == null) return;
-            _clockRefreshTimer += Time.unscaledDeltaTime;
-            if (_clockRefreshTimer >= 0.25f)
-            {
-                _clockRefreshTimer = 0f;
-                RefreshClock();
-            }
-
-            UpdateToasts();
         }
 
         private void UpdateToasts()
@@ -345,16 +395,8 @@ namespace XCity
 
         private float FocusSurfaceY(float worldX, float worldZ)
         {
-            int x = Mathf.FloorToInt(worldX / CellSize), z = Mathf.FloorToInt(worldZ / CellSize);
-            if ((uint)x < GridSize && (uint)z < GridSize && WorldTerrain.IsSlope(x, z) &&
-                _city.GetCell(x, z).Type is not (CellType.Empty or CellType.Road))
-                return CityChunkRenderer.LotTopY(x, z);
-            return WorldTerrain.SurfaceY(worldX, worldZ, CellSize);
-        }
-
-        private void FocusActiveFire()
-        {
-            if (_emergencies != null && _emergencies.HasActiveFire) FocusCamera(_emergencies.FireWorldPos);
+            if (_worldV2 != null) return _worldV2.City.Terrain.SampleHeight(worldX, worldZ);
+            return 0f;
         }
 
         private void DismissToast(Toast toast)

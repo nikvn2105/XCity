@@ -21,13 +21,13 @@ namespace XCity
         private static readonly Vector3 SteelworksStack = new Vector3(.19f, 1.66f, -.37f);
         private static readonly Vector3 SteelworksSecondStack = new Vector3(.35f, 1.50f, -.37f);
 
-        internal static bool TryIndustrialLotPlume(CityCell cell, int model, float cellSize, bool secondary, out Vector3 offset)
+        internal static bool TryIndustrialLotPlume(BuildingVisual cell, int model, float cellSize, bool secondary, out Vector3 offset)
         {
             offset = default;
             if (model != SteelworksLotModel) return false;
             Vector3 stack = secondary ? SteelworksSecondStack : SteelworksStack;
-            float height = cell.Height * CitySimulation.ZoneLotHeightScale(cell.Type,
-                CitySimulation.ZoneLotDensity(cell), cell.LotWidth);
+            float height = cell.Height * BuildingRules.ZoneLotHeightScale(cell.Type,
+                cell.ZoneDensity, cell.LotWidth);
             // The legacy parcel transform already multiplies horizontal offsets by the footprint.
             offset = new Vector3(stack.x * cellSize, stack.y * height + .09f, stack.z * cellSize);
             return true;

@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -13,32 +14,28 @@ namespace XCity
         private const int CityNameLimit = 36;
         private bool _creatingNewCity;
 
-        private sealed class SaveSession
-        {
-            public CitySave Save;
-            public CitySimulation City;
-            public int Slot;
-            public string Name;
-        }
-
-        private static SaveSession _nextSaveSession;
-
         private int _activeSaveSlot;
         private string _activeCityName;
-        private bool _saveMigrationFailed;
         private int _menuBackgroundSlot;
         private string _menuBackgroundName;
         private GameObject _menuLogo;
         private GameObject _mainMenu;
+        private RectTransform _menuHiddenHud;
+        private readonly List<(Transform Item, int Index)> _menuHudOrder = new List<(Transform, int)>();
         private CanvasGroup _menuControls;
         private GameObject _menuActions;
         private GameObject _slotScreen;
         private GameObject _menuDialog;
+        private RectTransform _menuDialogPanel;
+        private InputField _menuCityName;
+        private float _menuKeyboardLift;
         private Text _menuTitle;
-        private Text _menuNotice;
+        private Text _menuNotice, _homeNotice, _recentCityName, _recentCityFacts, _recentCityAction;
+        private Button _recentCityButton;
         private Button _continueButton;
+        private Button _newCityButton;
         private bool _creatingCity;
-        private readonly SlotCard[] _slotCards = new SlotCard[CitySave.SlotCount];
+        private readonly SlotCard[] _slotCards = new SlotCard[V2.CitySnapshotStoreV2.SlotCount];
 
         private sealed class SlotCard
         {
@@ -47,65 +44,71 @@ namespace XCity
             public Button Choose;
             public Text ChooseLabel;
             public Button Delete;
+            public Button Rename;
         }
 
         private bool MainMenuOpen => _mainMenu != null && _mainMenu.activeSelf;
 
-        private CitySimulation OpenStartupCity()
+        private V2.RestoredCityV2 ReadMenuWorldV2()
         {
-            // The screenshot city funds every fixture and several simulation ticks.
-            if (_previewOutput != null)
-            {
-                if (DemoCityPreview)
-                {
-                    if (TryReadSampleCity(out var sample)) return sample;
-                    throw new InvalidOperationException("The bundled sample city could not be restored.");
-                }
-                if (!StarterHighwayPreview) return XCityPreviewCity.Create(startingMoney: 900000);
-                WorldTerrain.Use(new MapSpec(MapStyle.Continent, 9));
-                var preview = new CitySimulation();
-                if (!preview.TryGenerateStarterHighway()) throw new InvalidOperationException("Starter highway preview could not generate its route.");
-                return PrepareOutsidePreview(preview);
-            }
-            SaveSession session = _nextSaveSession;
-            _nextSaveSession = null;
-            if (session != null)
-            {
-                _save = session.Save;
-                _activeSaveSlot = session.Slot;
-                _activeCityName = session.Name;
-                return session.City;
-            }
-
-            _save = new CitySave(Application.persistentDataPath, JsonUtility.ToJson, JsonUtility.FromJson,
-                tick => (int)GameClock.DayAt(tick),
-                message => Debug.LogWarning(message), deferTraffic: true);
-            _saveMigrationFailed = !_save.MigrateLegacy(UiText.DefaultCityName(1));
-            // The menu shows the last played city behind it, read-only (no slot is active, nothing saves).
             int slot = FindContinueSlot();
-            if (slot != 0 && _save.TryLoad(slot, out var city, out var summary))
+            V2.RestoredCityV2 world = null;
+            if (slot != 0 && StoreV2(slot).Exists)
             {
-                _menuBackgroundSlot = slot;
-                _menuBackgroundName = SavedSlotName(slot, summary);
-                return city;
+                var status = StoreV2(slot).Load(out world);
+                if (status is V2.SnapshotLoadResult.Success or V2.SnapshotLoadResult.RecoveredBackup)
+                    _menuBackgroundSlot = slot;
             }
-            return XCityPreviewCity.Create();
+            if (world == null)
+            {
+                var asset = Resources.Load<TextAsset>("XCityDemoCityV2");
+                if (asset != null) V2.CitySnapshotV2.Restore(JsonUtility.FromJson<V2.CitySnapshotV2>(asset.text), out world);
+            }
+            return world ?? V2.RestoredCityV2.Create(MapSpec.Classic);
         }
 
         private void ShowMainMenu(bool intro = false)
         {
-            if (_followKind == FollowKind.Vehicle) ClearFollow();
-            ClearCustomParkSelection();
-            ClearSidewalkSelection();
+            ClearFollow();
+            if (!MainMenuOpen) BeginMenuLighting();
             if (_mainMenu == null) BuildMainMenu();
             FrameMenuCamera();
             CloseMenuDialog();
+            HideHudForMenu();
             _mainMenu.transform.SetAsLastSibling();
             _mainMenu.SetActive(true);
             _menuControls.interactable = true;
             ShowMenuHome();
-            if (_saveMigrationFailed) _menuNotice.text = UiText.MigrationFailed;
             if (intro) PlayIntro();
+        }
+
+        private void HideHudForMenu()
+        {
+            if (_menuHudOrder.Count != 0) return;
+            _menuHiddenHud ??= BuildRect(_safeAreaRoot, "HudBehindMenu", Vector2.zero, Vector2.one,
+                Vector2.zero, Vector2.zero);
+            _menuHiddenHud.gameObject.SetActive(false);
+            for (int i = 0; i < _safeAreaRoot.childCount; i++)
+            {
+                Transform child = _safeAreaRoot.GetChild(i);
+                if (child == _mainMenu.transform || child == _menuHiddenHud || child == _toastRoot ||
+                    child.gameObject == _settingsPanel) continue;
+                _menuHudOrder.Add((child, i));
+            }
+            foreach (var item in _menuHudOrder) item.Item.SetParent(_menuHiddenHud, false);
+        }
+
+        private void HideMainMenu()
+        {
+            _mainMenu.SetActive(false);
+            EndMenuLighting();
+            foreach (var item in _menuHudOrder)
+            {
+                if (item.Item == null) continue;
+                item.Item.SetParent(_safeAreaRoot, false);
+                item.Item.SetSiblingIndex(item.Index);
+            }
+            _menuHudOrder.Clear();
         }
 
         private bool ReturnToMainMenu()
@@ -130,88 +133,228 @@ namespace XCity
 
         private void OpenNewCityFromBankruptcy()
         {
-            if (ReturnToMainMenu()) ShowSlots(creating: true);
+            if (!ReturnToMainMenu()) return;
+            CloseBankruptcyV2();
+            ShowSlots(creating: true);
+        }
+
+        private GameObject _bankruptcyV2;
+
+        private void ShowBankruptcyV2()
+        {
+            if (_bankruptcyV2 != null) return;
+            CancelGesture();
+            _simSpeed = 0;
+            _bankruptcyV2 = CreateUiModal(_safeAreaRoot, new Vector2(.22f, .25f), new Vector2(.78f, .75f),
+                out Transform panel);
+            AddMenuColumn(panel, UiTheme.SpaceLarge, UiTheme.SpaceMedium);
+            AddMenuLabel(panel, UiText.BankruptcyTitle, UiTheme.TitleSize, 48f, UiTheme.Text).fontStyle = FontStyle.Bold;
+            AddMenuLabel(panel, UiText.BankruptcySummary(CityBuildRules.BankruptcyTicks), UiTheme.BodySize, 64f, UiTheme.TextSoft);
+            Flexible(AddMenuGroup(panel, "DialogSpace", horizontal: false));
+            CreateUiPrimaryButton(AddMenuActionRow(panel, "DialogActions").transform, UiText.NewCity, OpenNewCityFromBankruptcy);
+        }
+
+        private void CloseBankruptcyV2()
+        {
+            if (_bankruptcyV2 == null) return;
+            Destroy(_bankruptcyV2);
+            _bankruptcyV2 = null;
         }
 
         private void BuildMainMenu()
         {
-            // Light scrim only: the circling city behind the menu stays visible.
             _mainMenu = CreatePanel(_safeAreaRoot, "MainMenu", Vector2.zero, Vector2.one,
-                Vector2.zero, Vector2.zero, new Color(0f, 0f, 0f, 0.18f));
+                Vector2.zero, Vector2.zero, UiTheme.MenuScrim);
             _menuControls = _mainMenu.AddComponent<CanvasGroup>();
-            GameObject window = CreatePanel(_mainMenu.transform, "MenuWindow",
-                new Vector2(0.08f, 0.10f), new Vector2(0.92f, 0.90f),
-                Vector2.zero, Vector2.zero, new Color(UiTheme.Panel.r, UiTheme.Panel.g, UiTheme.Panel.b, 0.88f));
-            UiTheme.Float(window.GetComponent<Image>(), 22f);
-            _menuWindow = (RectTransform)window.transform;
-            _menuWindowGroup = window.AddComponent<CanvasGroup>();
-            AddMenuColumn(window.transform, 20, 10);
-            _menuLogo = CreateTitleArtwork(window.transform, 156f, 64f, 40);
-            _menuTitle = AddMenuLabel(window.transform, UiText.GameTitle, UiTheme.TitleSize, 34f, UiTheme.Text);
-            _menuNotice = AddMenuLabel(window.transform, "", UiTheme.SmallSize, 28f, UiTheme.Warning);
+            _menuWindow = BuildRect(_mainMenu.transform, "MenuWindow", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            _menuWindowGroup = _menuWindow.gameObject.AddComponent<CanvasGroup>();
 
-            _menuActions = AddMenuGroup(window.transform, "MainActions", horizontal: false);
-            var actions = AddMenuColumn(_menuActions.transform, 0, 10);
-            actions.childAlignment = TextAnchor.MiddleCenter;
-            Flexible(_menuActions);
-            _continueButton = AddMenuButton(_menuActions.transform, UiText.ContinueCity, UiIcon.Play,
-                ContinueSavedCity, UiTheme.Active);
-            AddMenuButton(_menuActions.transform, UiText.NewCity, UiIcon.Construction, () => ShowSlots(true), UiTheme.Button);
-            AddMenuButton(_menuActions.transform, UiText.LoadCity, UiIcon.Home, () => ShowSlots(false), UiTheme.Button);
-            AddMenuButton(_menuActions.transform, UiText.SampleCity, UiIcon.Map, OpenSampleCity, UiTheme.Button);
-            AddMenuButton(_menuActions.transform, UiText.Settings, UiIcon.Settings, ToggleSettings, UiTheme.Button);
+            _menuLogo = CreateTitleArtwork(_mainMenu.transform, 110f, 52f, 32);
+            var logo = (RectTransform)_menuLogo.transform;
+            logo.anchorMin = new Vector2(.30f, .57f);
+            logo.anchorMax = new Vector2(.70f, .87f);
+            logo.offsetMin = logo.offsetMax = Vector2.zero;
+            _menuLogoGroup = _menuLogo.AddComponent<CanvasGroup>();
 
-            _slotScreen = AddMenuGroup(window.transform, "Slots", horizontal: false);
-            AddMenuColumn(_slotScreen.transform, 0, 10);
-            Flexible(_slotScreen);
+            Text version = BuildLabel(_mainMenu.transform, UiText.MenuVersion(
+                Resources.Load<TextAsset>("XCityBuild")?.text.Trim() ?? UiText.MenuDevelopmentBuild),
+                UiTheme.TinySize, Vector2.zero, Vector2.zero, new Vector2(16f, 4f), new Vector2(240f, 28f),
+                TextAnchor.MiddleLeft);
+            version.color = UiTheme.TextSoft;
+            version.gameObject.AddComponent<Shadow>().effectColor = UiTheme.MenuScrim * 8f;
+
+            _menuActions = AddMenuGroup(_menuWindow, "MainActions", horizontal: true);
+            FillMenuGroup((RectTransform)_menuActions.transform);
+            var nav = AddMenuGroup(_menuActions.transform, "Navigation", horizontal: false);
+            AddMenuColumn(nav.transform, 0, 5);
+            SetMenuColumnWidth(nav);
+            _continueButton = AddHomeCommand(nav.transform, UiText.MenuContinue, UiIcon.Play, ContinueSavedCity, primary: true);
+            _newCityButton = AddHomeCommand(nav.transform, UiText.MenuNewCity, UiIcon.Construction, () => ShowSlots(true));
+            AddHomeCommand(nav.transform, UiText.MenuLoadCity, UiIcon.Home, () => ShowSlots(false));
+            AddHomeCommand(nav.transform, UiText.MenuSampleCity, UiIcon.Map, OpenSampleCity);
+            AddHomeCommand(nav.transform, UiText.MenuSettings, UiIcon.Settings, ToggleSettings);
+
+            var cardsColumn = AddMenuGroup(_menuActions.transform, "CityAndNotifications", horizontal: false);
+            AddMenuColumn(cardsColumn.transform, 0, 5);
+            SetMenuColumnWidth(cardsColumn);
+            Transform recent = AddHomeCard(cardsColumn.transform, UiText.MenuRecentCity, 135f);
+            _recentCityName = AddMenuLabel(recent, "", UiTheme.SmallSize, 23f, UiTheme.Text);
+            _recentCityName.alignment = TextAnchor.MiddleLeft;
+            _recentCityName.fontStyle = FontStyle.Bold;
+            _recentCityFacts = AddMenuLabel(recent, "", UiTheme.TinySize, 35f, UiTheme.TextSoft);
+            _recentCityFacts.alignment = TextAnchor.UpperLeft;
+            _recentCityButton = AddHomeCardAction(recent, UiText.MenuEnterCity, OpenRecentCity);
+            _recentCityAction = UiButtonCaption(_recentCityButton);
+
+            Transform notices = AddHomeCard(cardsColumn.transform, UiText.MenuNotifications, 100f);
+            _homeNotice = AddMenuLabel(notices, UiText.MenuNoNotifications, UiTheme.TinySize, 20f, UiTheme.TextSoft);
+            _homeNotice.alignment = TextAnchor.MiddleLeft;
+            _homeNotice.resizeTextForBestFit = true;
+            _homeNotice.resizeTextMinSize = 11;
+            _homeNotice.resizeTextMaxSize = UiTheme.TinySize;
+            AddHomeCardAction(notices, UiText.CrashLogTitle, OpenMenuCrashLog);
+
+            _slotScreen = AddMenuGroup(_menuWindow, "Slots", horizontal: false);
+            FillMenuGroup((RectTransform)_slotScreen.transform);
+            AddMenuColumn(_slotScreen.transform, 0, UiTheme.SpaceMedium);
+            _menuTitle = AddMenuLabel(_slotScreen.transform, UiText.GameTitle, UiTheme.TitleSize, 32f, UiTheme.Text);
+            _menuTitle.fontStyle = FontStyle.Bold;
+            _menuNotice = AddMenuLabel(_slotScreen.transform, "", UiTheme.SmallSize, 28f, UiTheme.Warning);
             GameObject cards = AddMenuGroup(_slotScreen.transform, "SlotCards", horizontal: true);
             Flexible(cards);
-            for (int slot = 1; slot <= CitySave.SlotCount; slot++)
+            for (int slot = 1; slot <= V2.CitySnapshotStoreV2.SlotCount; slot++)
                 BuildSlotCard(cards.transform, slot);
-            // The home column can be too short on a landscape phone, so the sample city is also offered here.
-            GameObject bottom = AddMenuGroup(_slotScreen.transform, "SlotBottom", horizontal: true);
-            bottom.AddComponent<LayoutElement>().minHeight = UiTheme.MinTouch;
-            AddMenuButton(bottom.transform, UiText.Back, UiIcon.Close, ShowMenuHome, UiTheme.Button);
-            AddMenuButton(bottom.transform, UiText.SampleCity, UiIcon.Map, OpenSampleCity, UiTheme.Button);
+            GameObject bottom = AddMenuActionRow(_slotScreen.transform, "SlotBottom");
+            AddMenuButton(bottom.transform, UiText.Back, UiIcon.Close, ShowMenuHome, UiTheme.Panel);
+            AddMenuButton(bottom.transform, UiText.SampleCity, UiIcon.Map, OpenSampleCity, UiTheme.Panel);
+        }
+
+        private static void FillMenuGroup(RectTransform rect) =>
+            Place(rect, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+
+        private static void SetMenuColumnWidth(GameObject column)
+        {
+            var size = column.AddComponent<LayoutElement>();
+            size.minWidth = size.preferredWidth = 0f;
+            size.flexibleWidth = 1f;
+        }
+
+        private static Button AddHomeCommand(Transform parent, string caption, string icon, Action action, bool primary = false)
+        {
+            Button button = AddMenuButton(parent, caption, icon, action, UiTheme.Panel);
+            UiTheme.Glass(button.image, UiTheme.MenuItemRadius);
+            var content = button.transform.Find("IconAndLabel");
+            content.GetComponent<HorizontalLayoutGroup>().childAlignment = TextAnchor.MiddleLeft;
+            ((RectTransform)content).offsetMin = new Vector2(UiTheme.SpaceLarge, 0f);
+            UiButtonCaption(button).fontStyle = FontStyle.Bold;
+            if (primary)
+                BuildDecoration(button.transform, "Accent", Vector2.zero, Vector2.up,
+                    new Vector2(0f, 5f), new Vector2(3f, -5f), UiTheme.HudAccentText).raycastTarget = false;
+            return button;
+        }
+
+        private static Transform AddHomeCard(Transform parent, string title, float height)
+        {
+            var card = AddMenuGroup(parent, "MenuCard", horizontal: false);
+            var background = card.AddComponent<Image>();
+            background.color = UiTheme.Panel;
+            UiTheme.Glass(background, UiTheme.MenuItemRadius);
+            AddMenuColumn(card.transform, UiTheme.SpaceSmall, 1);
+            var size = card.AddComponent<LayoutElement>();
+            size.minHeight = size.preferredHeight = height;
+            size.flexibleHeight = 0f;
+            Text heading = AddMenuLabel(card.transform, title, UiTheme.TinySize, 18f, UiTheme.HudAccentText);
+            heading.alignment = TextAnchor.MiddleLeft;
+            heading.fontStyle = FontStyle.Bold;
+            var rule = BuildDecoration(card.transform, "Rule", Vector2.zero, Vector2.one,
+                Vector2.zero, Vector2.zero, UiTheme.Divider);
+            rule.raycastTarget = false;
+            rule.gameObject.AddComponent<LayoutElement>().minHeight = 1f;
+            return card.transform;
+        }
+
+        private static Button AddHomeCardAction(Transform card, string text, UnityEngine.Events.UnityAction action)
+        {
+            var row = AddMenuActionRow(card, "MenuCardAction");
+            var spacer = AddMenuGroup(row.transform, "Spacer", horizontal: false);
+            spacer.AddComponent<LayoutElement>().flexibleWidth = 1f;
+            var button = CreateUiSecondaryButton(row.transform, text, action);
+            var size = button.GetComponent<LayoutElement>();
+            size.preferredWidth = 160f;
+            size.flexibleWidth = 0f;
+            return button;
+        }
+
+        private void SetMenuNotice(string notice)
+        {
+            _menuNotice.text = notice;
+            _homeNotice.text = notice.Length == 0 ? UiText.MenuNoNotifications : notice;
+            _homeNotice.color = notice.Length == 0 ? UiTheme.TextSoft : UiTheme.Warning;
+        }
+
+        private void OpenMenuCrashLog()
+        {
+            if (!SettingsOpen) ToggleSettings();
+            SelectSettingsTab(3);
+            OpenCrashLog();
+        }
+
+        private void OpenRecentCity()
+        {
+            int slot = _activeSaveSlot != 0 ? _activeSaveSlot : _menuBackgroundSlot;
+            if (slot != 0 && HasCitySlot(slot)) LoadSavedCity(slot);
+            else ShowSlots(true);
         }
 
         private void BuildSlotCard(Transform row, int slot)
         {
             GameObject panel = AddMenuGroup(row, "SlotCard", horizontal: false);
+            var width = panel.AddComponent<LayoutElement>();
+            width.minWidth = width.preferredWidth = 0f;
+            width.flexibleWidth = 1f;
             Image background = panel.AddComponent<Image>();
-            background.color = UiTheme.Inset;
-            UiTheme.Round(background, 14f);
-            AddMenuColumn(panel.transform, 10, 6);
-            AddMenuLabel(panel.transform, UiText.SlotLabel(slot), UiTheme.SmallSize, 24f, UiTheme.TextMuted);
+            background.color = UiTheme.Panel;
+            UiTheme.Glass(background, UiTheme.MenuItemRadius);
+            AddMenuColumn(panel.transform, UiTheme.SpaceMedium, UiTheme.SpaceSmall);
             Text name = AddMenuLabel(panel.transform, UiText.DefaultCityName(slot), UiTheme.BodySize, 36f, UiTheme.Text);
+            name.fontStyle = FontStyle.Bold;
+            AddMenuLabel(panel.transform, UiText.SlotLabel(slot), UiTheme.SmallSize, 24f, UiTheme.TextMuted);
             Text summary = AddMenuLabel(panel.transform, "", UiTheme.SmallSize, 84f, UiTheme.TextSoft);
+            summary.alignment = TextAnchor.UpperCenter;
             Flexible(summary.gameObject);
-            GameObject buttons = AddMenuGroup(panel.transform, "SlotActions", horizontal: true);
-            buttons.AddComponent<LayoutElement>().minHeight = UiTheme.MinTouch;
-            Button choose = AddMenuButton(buttons.transform, UiText.LoadCity, UiIcon.Play,
-                () => ChooseSaveSlot(slot), UiTheme.Active);
+            GameObject buttons = AddMenuActionRow(panel.transform, "SlotActions");
+            Button rename = AddMenuButton(buttons.transform, UiText.RenameCity, null,
+                () => OpenRenameSlot(slot), UiTheme.Button);
             Button delete = AddMenuButton(buttons.transform, UiText.DeleteCity, UiIcon.Delete,
                 () => ConfirmDeleteSlot(slot), UiTheme.Danger);
+            Button choose = CreateUiPrimaryButton(panel.transform, UiText.LoadCity, () => ChooseSaveSlot(slot));
             _slotCards[slot - 1] = new SlotCard
             {
                 Name = name,
                 Summary = summary,
                 Choose = choose,
-                ChooseLabel = choose.GetComponentInChildren<Text>(),
-                Delete = delete
+                ChooseLabel = UiButtonCaption(choose),
+                Delete = delete,
+                Rename = rename
             };
         }
 
         private void ShowMenuHome()
         {
-            // Home is a narrow column on the left so the city shows; the slot screen uses the wide window.
-            _menuWindow.anchorMin = new Vector2(0.03f, 0.06f);
-            _menuWindow.anchorMax = new Vector2(0.37f, 0.94f);
+            FitMenuWindow(home: true);
             _menuLogo.SetActive(true);
             _menuTitle.gameObject.SetActive(false);
             _menuTitle.text = UiText.GameTitle;
-            _menuNotice.text = "";
-            _continueButton.gameObject.SetActive(FindContinueSlot() != 0);
+            bool canContinue = FindContinueSlot() != 0;
+            _continueButton.gameObject.SetActive(canContinue);
+            StyleUiButton(_newCityButton, canContinue ? UiTheme.Panel : UiTheme.Selected);
+            int recent = _activeSaveSlot != 0 ? _activeSaveSlot : _menuBackgroundSlot;
+            bool hasRecent = recent != 0 && HasCitySlot(recent);
+            CitySaveSummary summary = hasRecent ? CitySlotSummary(recent) : null;
+            _recentCityName.text = hasRecent ? SavedSlotName(recent, summary) : UiText.MenuNoRecentCity;
+            _recentCityFacts.text = summary != null ? UiText.MenuCityFacts(summary.population, summary.money, summary.day)
+                : hasRecent ? UiText.SummaryUnavailable : "";
+            _recentCityAction.text = hasRecent ? UiText.MenuEnterCity : UiText.NewCity;
             _menuActions.SetActive(true);
             _slotScreen.SetActive(false);
         }
@@ -219,33 +362,46 @@ namespace XCity
         private void ShowSlots(bool creating)
         {
             _creatingCity = creating;
-            _menuWindow.anchorMin = new Vector2(0.08f, 0.10f);
-            _menuWindow.anchorMax = new Vector2(0.92f, 0.90f);
+            FitMenuWindow(home: false);
             _menuLogo.SetActive(false);
             _menuTitle.gameObject.SetActive(true);
-            _menuTitle.text = creating ? UiText.NewCity : UiText.LoadCity;
-            _menuNotice.text = "";
+            _menuTitle.text = creating ? UiText.MenuNewCity : UiText.MenuLoadCity;
+            SetMenuNotice("");
             _menuActions.SetActive(false);
             _slotScreen.SetActive(true);
             RefreshSlotCards();
         }
 
+        private void FitMenuWindow(bool home)
+        {
+            float available = _lastSafeArea.height * HudReferenceWidth / Mathf.Max(1f, Screen.width);
+            float height = Mathf.Min(.86f, (home ? 240f : 466f) / Mathf.Max(1f, available));
+            float aspect = Screen.width / (float)Mathf.Max(1, Screen.height);
+            float width = home ? Mathf.Lerp(.48f, .57f, Mathf.InverseLerp(1.33f, 2.17f, aspect)) : .82f;
+            float left = (1f - width) * .5f;
+            float bottom = home ? .085f : (1f - height) * .5f;
+            _menuWindow.anchorMin = new Vector2(left, bottom);
+            _menuWindow.anchorMax = new Vector2(1f - left, bottom + height);
+        }
+
         private void RefreshSlotCards()
         {
-            for (int slot = 1; slot <= CitySave.SlotCount; slot++)
+            for (int slot = 1; slot <= V2.CitySnapshotStoreV2.SlotCount; slot++)
             {
                 SlotCard card = _slotCards[slot - 1];
-                CitySaveSummary summary = _save.ReadSummary(slot);
-                bool occupied = _save.HasSave(slot);
+                CitySaveSummary summary = CitySlotSummary(slot);
+                bool occupied = HasCitySlot(slot);
                 card.Name.text = SavedSlotName(slot, summary);
                 card.Summary.text = summary == null || summary.savedUtcTicks <= 0 ||
                     summary.savedUtcTicks > DateTime.MaxValue.Ticks
                     ? occupied ? UiText.SummaryUnavailable : UiText.EmptySlot
                     : UiText.CitySummary(summary.population, summary.money, summary.day,
                         new DateTime(summary.savedUtcTicks, DateTimeKind.Utc).ToLocalTime());
-                card.Delete.gameObject.SetActive(occupied && !_creatingCity);
+                if (occupied && summary != null) card.Summary.text += summary.FormatVersion == 2 ? UiText.SaveV2Suffix : UiText.SaveV1Suffix;
+                card.Delete.transform.parent.gameObject.SetActive(occupied && !_creatingCity);
+                card.Rename.interactable = StoreV2(slot).ReadSummary()?.FormatVersion == 2;
                 card.Choose.interactable = _creatingCity || occupied;
-                card.Choose.image.color = card.Choose.interactable ? UiTheme.Active : UiTheme.ButtonLocked;
+                StyleUiButton(card.Choose, _creatingCity && occupied ? UiTheme.Danger : UiTheme.Selected);
                 card.ChooseLabel.text = !_creatingCity ? UiText.LoadCity : occupied ? UiText.OverwriteCity : UiText.CreateCity;
             }
         }
@@ -253,12 +409,12 @@ namespace XCity
         private int FindContinueSlot()
         {
             int lastSlot = PlayerPrefs.GetInt(LastSaveSlotKey, 0);
-            if (lastSlot >= 1 && lastSlot <= CitySave.SlotCount && _save.HasSave(lastSlot)) return lastSlot;
+            if (lastSlot >= 1 && lastSlot <= V2.CitySnapshotStoreV2.SlotCount && HasCitySlot(lastSlot)) return lastSlot;
             int newestSlot = 0;
             long newestTime = -1;
-            for (int slot = 1; slot <= CitySave.SlotCount; slot++)
+            for (int slot = 1; slot <= V2.CitySnapshotStoreV2.SlotCount; slot++)
             {
-                CitySaveSummary summary = _save.ReadSummary(slot);
+                CitySaveSummary summary = CitySlotSummary(slot);
                 if (summary != null && summary.savedUtcTicks > newestTime)
                 {
                     newestSlot = slot;
@@ -285,11 +441,16 @@ namespace XCity
                 return;
             }
 
-            bool occupied = _save.HasSave(slot);
+            bool occupied = HasCitySlot(slot);
+            if (occupied && (!StoreV2(slot).Exists || StoreV2(slot).ReadSummary() is { FormatVersion: < 2 }))
+            {
+                ConfirmDeleteSlot(slot, obsolete: true);
+                return;
+            }
             string title = occupied
-                ? UiText.ConfirmOverwriteCity(SavedSlotName(slot, _save.ReadSummary(slot))) : UiText.CityName;
+                ? UiText.ConfirmOverwriteCity(SavedSlotName(slot, CitySlotSummary(slot))) : UiText.CityName;
             Transform dialog = OpenMenuDialog(title, large: true);
-            InputField name = AddCityNameField(dialog, slot);
+            InputField name = _menuCityName = AddCityNameField(dialog, slot);
             AddMapPicker(dialog);
             AddDialogActions(dialog, occupied ? UiText.OverwriteCity : UiText.CreateCity,
                 occupied ? UiTheme.Danger : UiTheme.Active, () => StartNewCity(slot, name.text));
@@ -299,25 +460,58 @@ namespace XCity
             sandbox = AddMenuButton(dialog.Find("DialogActions"), UiText.SandboxOff, UiIcon.Settings, () =>
             {
                 _newSandbox = !_newSandbox;
-                sandbox.image.color = _newSandbox ? UiTheme.Active : UiTheme.Button;
-                sandbox.GetComponentInChildren<Text>().text = _newSandbox ? UiText.SandboxOn : UiText.SandboxOff;
+                StyleUiButton(sandbox, _newSandbox ? UiTheme.Selected : UiTheme.Button);
+                UiButtonCaption(sandbox).text = _newSandbox ? UiText.SandboxOn : UiText.SandboxOff;
             }, UiTheme.Button);
             sandbox.transform.SetSiblingIndex(1);
         }
 
         private bool _newSandbox;
 
-        // A ready-made 10,000-person sandbox city (Resources/XCityDemoCity.json) for quick testing.
+        private void OpenRenameSlot(int slot)
+        {
+            Transform dialog = OpenMenuDialog(UiText.RenameCity);
+            InputField field = _menuCityName = AddCityNameField(dialog, slot);
+            string previous = SavedSlotName(slot, CitySlotSummary(slot));
+            field.text = previous;
+            AddDialogActions(dialog, UiText.SaveCityName, UiTheme.Selected, () =>
+            {
+                string name = field.text.Trim();
+                if (name.Length == 0) name = previous;
+                CloseMenuDialog();
+                if (name == previous) return;
+                bool success;
+                var store = StoreV2(slot);
+                if (!store.Exists) success = false;
+                else if (_worldV2 != null && _activeSaveSlot == slot) success = WriteV2(store, _worldV2.City, name);
+                else
+                {
+                    var result = store.Load(out var city);
+                    success = (result is V2.SnapshotLoadResult.Success or V2.SnapshotLoadResult.RecoveredBackup) &&
+                        WriteV2(store, city, name);
+                }
+                if (!success) SetMenuNotice(UiText.RenameCityFailed);
+                else
+                {
+                    if (_activeSaveSlot == slot) _activeCityName = name;
+                    if (_menuBackgroundSlot == slot) _menuBackgroundName = name;
+                    SetMenuNotice("");
+                }
+                RefreshSlotCards();
+            });
+        }
+
+        // Open the bundled V2 sample in the last save slot.
         // It goes into the last save slot, asking first if that slot already holds a city.
         private void OpenSampleCity()
         {
-            int slot = CitySave.SlotCount;
-            if (!_save.HasSave(slot))
+            int slot = V2.CitySnapshotStoreV2.SlotCount;
+            if (!HasCitySlot(slot))
             {
                 LoadSampleCity(slot);
                 return;
             }
-            Transform dialog = OpenMenuDialog(UiText.ConfirmOverwriteCity(SavedSlotName(slot, _save.ReadSummary(slot))));
+            Transform dialog = OpenMenuDialog(UiText.ConfirmOverwriteCity(SavedSlotName(slot, CitySlotSummary(slot))));
             AddDialogActions(dialog, UiText.OverwriteCity, UiTheme.Danger, () => LoadSampleCity(slot));
         }
 
@@ -325,44 +519,35 @@ namespace XCity
         {
             if (_creatingNewCity) return;
             CloseMenuDialog();
-            if (!TryReadSampleCity(out var city) || !_save.Write(slot, UiText.SampleCity, city))
+            var asset = Resources.Load<TextAsset>("XCityDemoCityV2");
+            V2.CitySnapshotV2 snapshot = asset == null ? null : JsonUtility.FromJson<V2.CitySnapshotV2>(asset.text);
+            if (V2.CitySnapshotV2.Restore(snapshot, out var city) != V2.SnapshotLoadResult.Success ||
+                !TryEnterV2(city, slot, UiText.SampleCity, true))
             {
-                _menuNotice.text = UiText.LoadFailed;
+                SetMenuNotice(UiText.LoadFailed);
                 return;
             }
-            EnterSavedCity(slot, UiText.SampleCity, city);
         }
 
-        private static bool TryReadSampleCity(out CitySimulation city)
+        private void ConfirmDeleteSlot(int slot, bool obsolete = false)
         {
-            var asset = Resources.Load<TextAsset>("XCityDemoCity");
-            CitySnapshot snapshot = asset != null ? JsonUtility.FromJson<CitySnapshot>(asset.text) : null;
-            return CitySimulation.TryRestore(snapshot, out city);
-        }
-
-        private void ConfirmDeleteSlot(int slot)
-        {
-            Transform dialog = OpenMenuDialog(UiText.ConfirmDeleteCity(SavedSlotName(slot, _save.ReadSummary(slot))));
+            Transform dialog = OpenMenuDialog(obsolete ? UiText.ObsoleteSave : UiText.ConfirmDeleteCity(SavedSlotName(slot, CitySlotSummary(slot))));
             AddDialogActions(dialog, UiText.DeleteCity, UiTheme.Danger, () =>
             {
                 CloseMenuDialog();
-                if (!_save.DeleteConfirmedSlot(slot))
+                try { StoreV2(slot).Delete(); LegacyStore(slot).Delete(); }
+                catch (System.IO.IOException) { SetMenuNotice(UiText.DeleteFailed); return; }
+                catch (UnauthorizedAccessException) { SetMenuNotice(UiText.DeleteFailed); return; }
+                if (_activeSaveSlot == slot)
                 {
-                    _menuNotice.text = UiText.DeleteFailed;
+                    _activeSaveSlot = 0;
+                    _cityDirty = false;
                 }
-                else
+                if (_menuBackgroundSlot == slot) _menuBackgroundSlot = 0;
+                if (PlayerPrefs.GetInt(LastSaveSlotKey, 0) == slot)
                 {
-                    if (_activeSaveSlot == slot)
-                    {
-                        _activeSaveSlot = 0;
-                        _cityDirty = false;
-                    }
-                    if (_menuBackgroundSlot == slot) _menuBackgroundSlot = 0;
-                    if (PlayerPrefs.GetInt(LastSaveSlotKey, 0) == slot)
-                    {
-                        PlayerPrefs.DeleteKey(LastSaveSlotKey);
-                        PlayerPrefs.Save();
-                    }
+                    PlayerPrefs.DeleteKey(LastSaveSlotKey);
+                    PlayerPrefs.Save();
                 }
                 RefreshSlotCards();
             });
@@ -371,26 +556,20 @@ namespace XCity
         private void LoadSavedCity(int slot)
         {
             if (_creatingNewCity) return;
-            // The city behind the menu is already this slot: start playing it without reloading.
-            if (_activeSaveSlot == 0 && slot == _menuBackgroundSlot)
+            if (StoreV2(slot).Exists)
             {
-                _activeSaveSlot = slot;
-                _activeCityName = _menuBackgroundName;
-                PlayerPrefs.SetInt(LastSaveSlotKey, slot);
-                PlayerPrefs.Save();
-            }
-            if (_activeSaveSlot == slot)
-            {
-                _nextAutosave = Time.unscaledTime + 15f;
-                _mainMenu.SetActive(false);
+                var status = StoreV2(slot).Load(out var restored);
+                if (status is V2.SnapshotLoadResult.Success or V2.SnapshotLoadResult.RecoveredBackup)
+                {
+                    if (!TryEnterV2(restored, slot, SavedSlotName(slot, CitySlotSummary(slot)), false)) SetMenuNotice(UiText.LoadFailed);
+                    return;
+                }
+                if (status == V2.SnapshotLoadResult.Incompatible) ConfirmDeleteSlot(slot, obsolete: true);
+                else SetMenuNotice(UiText.LoadFailed);
                 return;
             }
-            if (!_save.TryLoad(slot, out var city, out var summary))
-            {
-                _menuNotice.text = UiText.LoadFailed;
-                return;
-            }
-            EnterSavedCity(slot, SavedSlotName(slot, summary), city);
+            if (LegacyStore(slot).Exists) ConfirmDeleteSlot(slot, obsolete: true);
+            else SetMenuNotice(UiText.LoadFailed);
         }
 
         private void StartNewCity(int slot, string inputName)
@@ -399,72 +578,22 @@ namespace XCity
             CloseMenuDialog();
             _creatingNewCity = true;
             string name = string.IsNullOrWhiteSpace(inputName) ? UiText.DefaultCityName(slot) : inputName.Trim();
-            // Preserve a valid previous primary as the backup when overwriting a slot.
-            if (_save.HasSave(slot)) _save.TryLoad(slot, out _, out _);
-            // The new city lives on the chosen map; the scene reload that follows builds that terrain.
-            WorldTerrain.Use(NewMapSpec);
-            var city = new CitySimulation { Sandbox = _newSandbox };
-            var start = WorldTerrain.Start;
-            var flat = new bool[GridSize * GridSize];
-            for (int x = 0; x < GridSize; x++) StarterHighwayPlanner.CaptureFlatLand(flat, x);
-            _city.ActivateTerrain();
-            _menuNotice.text = UiText.PlanningStarterHighway;
-            StartCoroutine(CompleteNewCity(slot, name, city, start, flat));
-        }
-
-        private IEnumerator CompleteNewCity(int slot, string name, CitySimulation city, (int X, int Z) start, bool[] flat)
-        {
-            Task<RoadSegment[]> planning = Task.Run(() => StarterHighwayPlanner.Select(flat, start, city.Map.Seed));
-            while (!planning.IsCompleted) yield return null;
+            var city = V2.RestoredCityV2.Create(NewMapSpec, CityBuildRules.StartingMoney, _newSandbox);
             _creatingNewCity = false;
-            if (!planning.IsCompletedSuccessfully)
-            {
-                _menuNotice.text = UiText.StarterHighwayFailed;
-                yield break;
-            }
-
-            city.ActivateTerrain();
-            if (!city.TryInstallStarterHighway(planning.Result))
-            {
-                _city.ActivateTerrain();
-                _menuNotice.text = UiText.StarterHighwayFailed;
-                yield break;
-            }
-            if (!_save.Write(slot, name, city))
-            {
-                _city.ActivateTerrain();
-                _menuNotice.text = UiText.CreateFailed;
-                yield break;
-            }
-            EnterSavedCity(slot, name, city);
-        }
-
-        private void EnterSavedCity(int slot, string name, CitySimulation city)
-        {
-            PlayerPrefs.SetInt(LastSaveSlotKey, slot);
-            PlayerPrefs.Save();
-            _nextSaveSession = new SaveSession { Save = _save, City = city, Slot = slot, Name = name };
-            _activeSaveSlot = 0;
-            _cityDirty = false;
-            SceneManager.sceneLoaded += RestartAfterLoad;
-            gameObject.SetActive(false);
-            Destroy(gameObject);
-            SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+            if (!TryEnterV2(city, slot, name, true)) SetMenuNotice(UiText.CreateFailed);
         }
 
         private Transform OpenMenuDialog(string title, bool large = false)
         {
             CloseMenuDialog();
-            _menuDialog = CreatePanel(_mainMenu.transform, "Confirm", Vector2.zero, Vector2.one,
-                Vector2.zero, Vector2.zero, UiTheme.Panel);
-            var panel = CreatePanel(_menuDialog.transform, "Dialog",
+            _menuDialog = CreateUiModal(_mainMenu.transform,
                 large ? new Vector2(0.14f, 0.08f) : new Vector2(0.22f, 0.25f),
                 large ? new Vector2(0.86f, 0.92f) : new Vector2(0.78f, 0.75f),
-                Vector2.zero, Vector2.zero, UiTheme.PanelSolid);
-            UiTheme.Float(panel.GetComponent<Image>(), 18f);
-            AddMenuColumn(panel.transform, 18, 12);
-            AddMenuLabel(panel.transform, title, UiTheme.BodySize, 60f, UiTheme.Text);
-            return panel.transform;
+                out Transform panel);
+            _menuDialogPanel = (RectTransform)panel;
+            AddMenuColumn(panel, UiTheme.SpaceLarge, UiTheme.SpaceMedium);
+            AddMenuLabel(panel, title, UiTheme.TitleSize, 60f, UiTheme.Text).fontStyle = FontStyle.Bold;
+            return panel;
         }
 
         private void CloseMenuDialog()
@@ -473,14 +602,41 @@ namespace XCity
             _menuDialog.SetActive(false);
             Destroy(_menuDialog);
             _menuDialog = null;
+            _menuDialogPanel = null;
+            _menuCityName = null;
+            _menuKeyboardLift = 0f;
         }
 
         private void AddDialogActions(Transform dialog, string confirm, Color color, Action action)
         {
-            GameObject buttons = AddMenuGroup(dialog, "DialogActions", horizontal: true);
-            buttons.AddComponent<LayoutElement>().minHeight = UiTheme.MinTouch;
-            AddMenuButton(buttons.transform, UiText.Cancel, UiIcon.Close, CloseMenuDialog, UiTheme.Button);
-            AddMenuButton(buttons.transform, confirm, UiIcon.Check, action, color);
+            Flexible(AddMenuGroup(dialog, "DialogSpace", horizontal: false));
+            GameObject buttons = AddMenuActionRow(dialog, "DialogActions");
+            CreateUiSecondaryButton(buttons.transform, UiText.Cancel, CloseMenuDialog);
+            StyleUiButton(CreateUiPrimaryButton(buttons.transform, confirm, () => action()), color);
+        }
+
+        private void UpdateCityNameKeyboardLayout()
+        {
+            if (_menuCityName == null) return;
+            LayoutCityNameForKeyboard(_menuCityName.isFocused ? TouchScreenKeyboard.area : Rect.zero);
+        }
+
+        private void LayoutCityNameForKeyboard(Rect keyboard)
+        {
+            float lift = 0f;
+            if (keyboard.height > 0f && _lastSafeArea.height > 0f)
+            {
+                Rect safe = _safeAreaRoot.rect;
+                var field = (RectTransform)_menuCityName.transform;
+                float scale = safe.height / _lastSafeArea.height;
+                float keyboardTop = safe.yMin + (keyboard.yMax - _lastSafeArea.yMin) * scale;
+                float bottom = _safeAreaRoot.InverseTransformPoint(field.TransformPoint(field.rect.min)).y - _menuKeyboardLift;
+                float top = bottom + field.rect.height;
+                lift = Mathf.Clamp(keyboardTop + UiTheme.SpaceSmall - bottom, 0f, Mathf.Max(0f, safe.yMax - top));
+            }
+            if (Mathf.Abs(lift - _menuKeyboardLift) < .5f) return;
+            _menuDialogPanel.anchoredPosition += new Vector2(0f, lift - _menuKeyboardLift);
+            _menuKeyboardLift = lift;
         }
 
         private static InputField AddCityNameField(Transform parent, int slot)
@@ -510,31 +666,9 @@ namespace XCity
 
         private static Button AddMenuButton(Transform parent, string text, string icon, Action action, Color color)
         {
-            Button button = CreateHudButton(parent, UiTheme.Font, text, "MenuButton");
-            button.image.color = color;
-            button.transition = Selectable.Transition.None;
-            var layout = button.gameObject.AddComponent<LayoutElement>();
-            layout.minHeight = layout.minWidth = UiTheme.MinTouch;
-            Text label = button.GetComponentInChildren<Text>();
-            label.fontSize = UiTheme.SmallSize;
-            label.color = UiTheme.Text;
-            label.raycastTarget = false;
-            label.rectTransform.offsetMin = new Vector2(24f, 0);
-            label.rectTransform.offsetMax = new Vector2(-4f, 0);
-            AddMenuIcon(button.transform, icon);
-            button.onClick.AddListener(() => action());
+            Button button = CreateUiIconButton(parent, icon, text, () => action());
+            StyleUiButton(button, color);
             return button;
-        }
-
-        private static void AddMenuIcon(Transform parent, string icon)
-        {
-            Text label = AddMenuLabel(parent, icon, UiTheme.SmallSize, UiTheme.MinTouch, UiTheme.TextSoft);
-            label.font = UiTheme.IconFont;
-            RectTransform rect = label.rectTransform;
-            rect.anchorMin = Vector2.zero;
-            rect.anchorMax = new Vector2(0, 1);
-            rect.offsetMin = new Vector2(4, 0);
-            rect.offsetMax = new Vector2(28, 0);
         }
 
         private static Text AddMenuLabel(Transform parent, string value, int size, float height, Color color)
@@ -565,6 +699,15 @@ namespace XCity
                 layout.childForceExpandHeight = layout.childForceExpandWidth = true;
             }
             return go;
+        }
+
+        private static GameObject AddMenuActionRow(Transform parent, string name)
+        {
+            var row = AddMenuGroup(parent, name, horizontal: true);
+            var size = row.AddComponent<LayoutElement>();
+            size.minHeight = size.preferredHeight = UiTheme.MinTouch;
+            size.flexibleHeight = 0f;
+            return row;
         }
 
         private static VerticalLayoutGroup AddMenuColumn(Transform parent, int padding, int spacing)

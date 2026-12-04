@@ -2,6 +2,7 @@ name: Demo release (APK + IPA)
 
 # Create a release with a tag like v0.2.0demo (then v0.2.1demo, ...; old v0.1.0-demo.N still works): builds the Android APK and the iOS Xcode project on GitHub, compiles the
 # unsigned IPA on a GitHub Mac, then publishes a pre-release with both files and the two download buttons.
+# A branch dispatch builds validation artifacts without creating or updating any GitHub release.
 # Codemagic is only a fallback: if the Mac job has not started after 20 minutes (macOS queue overloaded)
 # or fails, the ipa-fallback job compiles the same Xcode project there. That path needs the repository
 # secrets CODEMAGIC_API_TOKEN and CODEMAGIC_APP_ID (see README).
@@ -9,9 +10,13 @@ name: Demo release (APK + IPA)
 on:
   push:
     tags: ['v*demo', 'v*-demo.*']
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+env:
+  PACKAGE_LABEL: ${{ github.ref_type == 'tag' && github.ref_name || format('validation-{0}', github.run_id) }}
 
 concurrency:
   group: demo-release-${{ github.ref_name }}
@@ -34,7 +39,7 @@ jobs:
           key: Library-2022.3.47f1-iOS-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
           restore-keys: Library-2022.3.47f1-iOS-
       - name: Stamp the build label
-        run: echo "${GITHUB_REF_NAME#v} · ${GITHUB_SHA::7}" > Assets/Resources/XCityBuild.txt
+        run: echo "${PACKAGE_LABEL#v} · ${GITHUB_SHA::7}" > Assets/Resources/XCityBuild.txt
       - uses: game-ci/unity-builder@v4
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -55,7 +60,7 @@ jobs:
       - id: upload
         uses: actions/upload-artifact@v4
         with:
-          name: XCity-XcodeProject-${{ github.ref_name }}
+          name: XCity-XcodeProject-${{ env.PACKAGE_LABEL }}
           path: XCity-XcodeProject.tar
           if-no-files-found: error
           retention-days: 1
@@ -68,18 +73,21 @@ jobs:
         with:
           lfs: true
       - name: Stamp the build label
-        run: echo "${GITHUB_REF_NAME#v} · ${GITHUB_SHA::7}" > Assets/Resources/XCityBuild.txt
+        run: echo "${PACKAGE_LABEL#v} · ${GITHUB_SHA::7}" > Assets/Resources/XCityBuild.txt
       # Same keystore for every demo, so a new APK installs over the old one (and keeps saves).
       # versionCode must grow with every demo so Android installs it as an update.
       # Old v0.1.0-demo.N used N (≤ 99); vX.Y.Zdemo uses X*100000 + Y*1000 + Z (v0.2.0demo = 2000).
       - name: Android version code
         id: android
         run: |
-          if [[ "$GITHUB_REF_NAME" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)demo$ ]]; then
+          if [[ "$GITHUB_REF_TYPE" != tag ]]; then
+            code="$(awk '$1 == "AndroidBundleVersionCode:" { print $2 }' ProjectSettings/ProjectSettings.asset)"
+          elif [[ "$GITHUB_REF_NAME" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)demo$ ]]; then
             code=$(( BASH_REMATCH[1] * 100000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3] ))
           else
             code="${GITHUB_REF_NAME##*-demo.}"
           fi
+          [[ "$code" =~ ^[0-9]+$ ]]
           echo "code=$code" >> "$GITHUB_OUTPUT"
       # Decode the keystore ourselves (whitespace/CRLF from a pasted secret break Gradle's reader)
       # and check it opens with the password before spending 10 minutes on the Unity build.
@@ -120,15 +128,20 @@ jobs:
         run: |
           apk=build/Android/XCity.apk
           unzip -tq "$apk"
+          python3 .github/scripts/verify-mobile-package.py "$apk"
+          if unzip -Z1 "$apk" | grep -E '(^|/)XCityOpeningFrames\.zip$'; then
+            echo "::error::The Linux opening archive must stay out of mobile packages."
+            exit 1
+          fi
           unzip -Z1 "$apk" lib/arm64-v8a/libil2cpp.so
           apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
           "$apksigner" verify --verbose --print-certs "$apk"
           sudo chown -R "$(id -u):$(id -g)" build/Android
-          mv "$apk" "build/Android/XCity-${GITHUB_REF_NAME}.apk"
+          mv "$apk" "build/Android/XCity-${PACKAGE_LABEL}.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: XCity-apk
-          path: build/Android/XCity-${{ github.ref_name }}.apk
+          path: build/Android/XCity-${{ env.PACKAGE_LABEL }}.apk
           if-no-files-found: error
           retention-days: 3
 
@@ -138,9 +151,12 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 45
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
       - uses: actions/download-artifact@v4
         with:
-          name: XCity-XcodeProject-${{ github.ref_name }}
+          name: XCity-XcodeProject-${{ env.PACKAGE_LABEL }}
           path: ios-build
       - run: tar -xf ios-build/XCity-XcodeProject.tar -C ios-build
       # ProMotion iPhones cap apps at 60 Hz unless Info.plist opts in; the in-game 120 FPS option needs this.
@@ -166,15 +182,21 @@ jobs:
           [ ${#apps[@]} -eq 1 ] || { echo "::error::Expected exactly one Release-iphoneos app"; exit 1; }
           app="${apps[0]}"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = com.nikstudiovn.xcity
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CADisableMinimumFrameDurationOnPhone' "$app/Info.plist")" = true
           lipo "$app/Frameworks/UnityFramework.framework/UnityFramework" -verify_arch arm64
           mkdir -p ipa-out/Payload
           ditto "$app" "ipa-out/Payload/$(basename "$app")"
-          ditto -c -k --keepParent ipa-out/Payload "XCity-${GITHUB_REF_NAME}-unsigned.ipa"
-          unzip -tq "XCity-${GITHUB_REF_NAME}-unsigned.ipa"
+          ditto -c -k --keepParent ipa-out/Payload "XCity-${PACKAGE_LABEL}-unsigned.ipa"
+          unzip -tq "XCity-${PACKAGE_LABEL}-unsigned.ipa"
+          python3 .github/scripts/verify-mobile-package.py "XCity-${PACKAGE_LABEL}-unsigned.ipa"
+          if unzip -Z1 "XCity-${PACKAGE_LABEL}-unsigned.ipa" | grep -E '(^|/)XCityOpeningFrames\.zip$'; then
+            echo "::error::The Linux opening archive must stay out of mobile packages."
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: XCity-ipa-mac
-          path: XCity-${{ github.ref_name }}-unsigned.ipa
+          path: XCity-${{ env.PACKAGE_LABEL }}-unsigned.ipa
           if-no-files-found: error
           retention-days: 3
 
@@ -187,6 +209,9 @@ jobs:
       contents: read
       actions: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
       - name: Wait for the GitHub Mac job, start Codemagic if it is stuck or failed
         id: watch
         env:
@@ -219,11 +244,14 @@ jobs:
           # Pasted secrets can carry a trailing newline, which breaks the header and the app id.
           CM_TOKEN=$(printf %s "$CM_TOKEN" | tr -d '[:space:]')
           CM_APP=$(printf %s "$CM_APP" | tr -d '[:space:]')
+          if [[ "$CM_APP" != "6b099d6eb32c0ac39ff368e9" ]]; then
+            echo "::error::CODEMAGIC_APP_ID must match the XCity application ID from its Codemagic /app/ URL"; exit 1
+          fi
           # The Xcode project comes from the artifact, so the ref only picks which codemagic.yaml runs.
           # Codemagic can reject a tag it has not fetched yet (HTTP 400); main has the same workflow.
           start_build() {
             local body response code
-            body=$(jq -n --arg app "$CM_APP" --arg tag "$GITHUB_REF_NAME" --arg id "$ARTIFACT_ID" --arg key "$1" --arg ref "$2" \
+            body=$(jq -n --arg app "$CM_APP" --arg tag "$PACKAGE_LABEL" --arg id "$ARTIFACT_ID" --arg key "$1" --arg ref "$2" \
               '{appId: $app, workflowId: "ios-unsigned-ipa", ($key): $ref,
                 environment: {variables: {XCODE_ARTIFACT_ID: $id, DEMO_VERSION: $tag}}}')
             response=$(curl -sS -w '\n%{http_code}' -X POST https://api.codemagic.io/builds -H "x-auth-token: $CM_TOKEN" \
@@ -233,8 +261,15 @@ jobs:
             echo "::warning::Codemagic refused $1=$2 (HTTP $code): ${response%$'\n'*}" >&2
             return 1
           }
-          build=$(start_build tag "$GITHUB_REF_NAME" || start_build branch main) ||
-            { echo "::error::Codemagic did not start a build (see the warnings above)"; exit 1; }
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            build=$(start_build tag "$GITHUB_REF_NAME" || start_build branch main) || build=""
+          else
+            build=$(start_build branch "$GITHUB_REF_NAME" || start_build branch main) || build=""
+          fi
+          if [ -z "$build" ]; then
+            echo "::error::Codemagic did not start a build (see the warnings above)"
+            exit 1
+          fi
           echo "Codemagic build: https://codemagic.io/app/$CM_APP/build/$build"
           status=""
           for i in $(seq 1 140); do
@@ -248,16 +283,21 @@ jobs:
             esac
           done
           [ "$status" = finished ] || { echo "::error::Codemagic build did not finish in time"; exit 1; }
-          url=$(jq -r --arg name "XCity-${GITHUB_REF_NAME}-unsigned.ipa" \
+          url=$(jq -r --arg name "XCity-${PACKAGE_LABEL}-unsigned.ipa" \
             '.build.artefacts[] | select(.name == $name) | .url' <<<"$json")
           [ -n "$url" ] || { echo "::error::No IPA in the Codemagic artefacts"; exit 1; }
-          curl -fsSL -H "x-auth-token: $CM_TOKEN" -o "XCity-${GITHUB_REF_NAME}-unsigned.ipa" "$url"
-          unzip -tq "XCity-${GITHUB_REF_NAME}-unsigned.ipa"
+          curl -fsSL -H "x-auth-token: $CM_TOKEN" -o "XCity-${PACKAGE_LABEL}-unsigned.ipa" "$url"
+          unzip -tq "XCity-${PACKAGE_LABEL}-unsigned.ipa"
+          python3 .github/scripts/verify-mobile-package.py "XCity-${PACKAGE_LABEL}-unsigned.ipa"
+          if unzip -Z1 "XCity-${PACKAGE_LABEL}-unsigned.ipa" | grep -E '(^|/)XCityOpeningFrames\.zip$'; then
+            echo "::error::The Linux opening archive must stay out of mobile packages."
+            exit 1
+          fi
       - if: steps.watch.outputs.used == 'codemagic'
         uses: actions/upload-artifact@v4
         with:
           name: XCity-ipa-codemagic
-          path: XCity-${{ github.ref_name }}-unsigned.ipa
+          path: XCity-${{ env.PACKAGE_LABEL }}-unsigned.ipa
           if-no-files-found: error
           retention-days: 3
       # The ~200 MB Xcode project only bridges the build machines; drop it once an IPA is safe.
@@ -271,6 +311,7 @@ jobs:
 
   release:
     name: Publish pre-release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: [android, ipa-fallback]
     runs-on: ubuntu-latest
     permissions:

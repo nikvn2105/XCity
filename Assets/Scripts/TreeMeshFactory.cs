@@ -47,6 +47,19 @@ namespace XCity
             AddTreeBySpecies(b, basePos, scale, seed, species, allowAutumn: true);
         }
 
+        internal static void AddWildTreeOverview(MeshBuilder b, Vector3 basePos, float scale, uint seed, float biomeBias)
+        {
+            TreeSpecies species = PickSpecies(seed, biomeBias);
+            Color32 dark = species == TreeSpecies.Spruce ? SpruceShadow : OakShadow;
+            Color32 mid = species == TreeSpecies.Spruce ? SpruceMid : OakMid;
+            Color32 light = species == TreeSpecies.Spruce ? SpruceSun : OakSun;
+            float radius = (species == TreeSpecies.Oak ? 0.83f : 0.58f) * scale;
+            float trunk = 1.22f * scale;
+            b.AddCylinder(basePos, 0.08f * scale, 0.05f * scale, trunk, 4, OakBark, false, OakBark);
+            AddFoliageCluster(b, basePos + Vector3.up * (1.78f * scale), radius, 1.10f * scale / radius,
+                seed, dark, mid, light, 0.17f, 0.54f);
+        }
+
         public static void AddStreetTree(MeshBuilder b, Vector3 planterBase, float planterWidth, uint seed)
         {
             float h = 0.13f;

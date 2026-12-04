@@ -1,36 +1,51 @@
-name: XCity Preview Screenshots
+name: XCity Lighting Evidence
 
 on:
   workflow_dispatch:
+    inputs:
+      revision:
+        required: true
+        type: string
 
 permissions:
   contents: read
 
-concurrency:
-  group: preview-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  preview-screenshots:
-    name: Build & Capture Linux Preview Screenshots
+  capture:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 25
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.revision }}
           lfs: true
-
-      - name: Cache Unity Library
-        uses: actions/cache@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: a736cfa2e7bf21470f01032b8d95a1eed1a5b6f3
+          path: fixture
+      - name: Add capture-only checks
+        run: |
+          if ! test -f Assets/Scripts/XCityBootstrap.LightingEvidence.cs; then
+            cp fixture/Assets/Scripts/XCityBootstrap.LightingEvidence.cs* Assets/Scripts/
+            cp fixture/Assets/Scripts/XCityBootstrap.Preview.cs Assets/Scripts/
+          fi
+          printf '%s\n' '-define:XCITY_CAPTURE_PREVIEW' > Assets/csc.rsp
+          sed -i 's/enableFrameTimingStats: 0/enableFrameTimingStats: 1/' ProjectSettings/ProjectSettings.asset
+          python3 - <<'PYFIX'
+          from pathlib import Path
+          file = Path("Assets/Scripts/XCityBootstrap.PostProcessing.cs")
+          source = file.read_text()
+          marker = "if (_previewOutput != null) return;"
+          assert source.count(marker) == 1
+          file.write_text(source.replace(marker, "if (_previewOutput != null && !LightingEvidencePreview) return;"))
+          PYFIX
+      - uses: actions/cache@v4
         with:
           path: Library
-          key: Library-2022.3.47f1-Linux64-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          key: Library-2022.3.47f1-Linux64-lighting-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
           restore-keys: |
             Library-2022.3.47f1-Linux64-
-
-      - name: Build Unity Linux64 player
-        uses: game-ci/unity-builder@v4
+      - uses: game-ci/unity-builder@v4
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
           UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
@@ -38,77 +53,27 @@ jobs:
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
           targetPlatform: StandaloneLinux64
+          allowDirtyBuild: true
           unityVersion: 2022.3.47f1
           buildName: XCity
           buildsPath: build
           versioning: None
-
-      - name: Install Xvfb and Mesa GL
-        shell: bash
+      - name: Run matched Unity scenes and timing probes
         run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb libgl1-mesa-dri libglu1-mesa
-
-      - name: Capture preview screenshots
-        shell: bash
-        run: |
-          exe="$(find build/StandaloneLinux64 -maxdepth 2 -type f -name XCity | head -n1)"
-          test -n "$exe"
-          chmod +x "$exe" || sudo chmod +x "$exe"
-          mkdir -p preview
-          LIBGL_ALWAYS_SOFTWARE=1 timeout 360 xvfb-run -a -s "-screen 0 1280x720x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width 1280 -screen-height 720 -force-glcore -logFile "$PWD/preview/player.log" -xcityPreview "$PWD/preview" || true
-          LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 1280x720x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width 1280 -screen-height 720 -force-glcore -logFile "$PWD/preview/starter-player.log" -xcityPreview "$PWD/preview" -xcityStarterPreview || { tail -n 80 preview/starter-player.log; exit 1; }
-          LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a -s "-screen 0 1280x720x24" "$exe" -force-gfx-direct -screen-fullscreen 0 -screen-width 1280 -screen-height 720 -force-glcore -logFile "$PWD/preview/demo-city-player.log" -xcityPreview "$PWD/preview" -xcityDemoCityPreview || { tail -n 80 preview/demo-city-player.log; exit 1; }
-          for shot in map overview centre port; do
-            test -s "preview/demo-city-${shot}.png"
-          done
-          grep -Eq 'XCITY_DEMO_CITY population=10[0-9]{3} sandbox=True' preview/demo-city-player.log
-          compgen -G "preview/*-diamond-interchange.png" > /dev/null
-          grep -q XCITY_DIAMOND_PREVIEW preview/player.log
-          compgen -G "preview/*-preset-ground-ramp.png" > /dev/null
-          compgen -G "preview/*-preset-elevated-ramp.png" > /dev/null
-          grep -q 'XCITY_PRESET_RAMP elevated=False entrance=True' preview/player.log
-          grep -q 'XCITY_PRESET_RAMP elevated=True entrance=False' preview/player.log
-          compgen -G "preview/*-rail-forklift-loading.png" > /dev/null || { tail -n 100 preview/player.log; exit 1; }
-          compgen -G "preview/*-rail-forklift-unloading.png" > /dev/null || { tail -n 100 preview/player.log; exit 1; }
-          grep -q 'XCITY_RAIL_FORKLIFT loading=True' preview/player.log
-          grep -q 'XCITY_RAIL_FORKLIFT loading=False' preview/player.log
-          compgen -G "preview/*-rail-two-passenger-trains.png" > /dev/null || { tail -n 100 preview/player.log; exit 1; }
-          compgen -G "preview/*-rail-two-freight-trains.png" > /dev/null || { tail -n 100 preview/player.log; exit 1; }
-          grep -q 'XCITY_RAIL_PAIR freight=False' preview/player.log
-          grep -q 'XCITY_RAIL_PAIR freight=True' preview/player.log
-          for shot in passenger freight passenger-detail freight-detail; do
-            compgen -G "preview/*-rail-stock-${shot}.png" > /dev/null || { tail -n 100 preview/player.log; exit 1; }
-          done
-          grep -q XCITY_RAIL_STOCK preview/player.log
-          for size in 2 3 4; do
-            compgen -G "preview/*-industrial-lots-${size}x${size}.png" > /dev/null || { tail -n 100 preview/player.log; exit 1; }
-            models=5
-            if [[ "$size" == 4 ]]; then models=3; fi
-            grep -q "XCITY_INDUSTRIAL_LOTS size=$size models=$models" preview/player.log
-          done
-          compgen -G "preview/*-industrial-lots-detail.png" > /dev/null
-          compgen -G "preview/*-port-forklift-transfer.png" > /dev/null || { tail -n 100 preview/player.log; exit 1; }
-          grep -q 'XCITY_PORT_FORKLIFT carrying' preview/player.log
-          compgen -G "preview/*-free-ramp-review.png" > /dev/null || { grep -E 'Exception|XCITY_FREE_RAMP' preview/player.log; exit 1; }
-          compgen -G "preview/*-free-ramp-traffic.png" > /dev/null
-          grep -q 'XCITY_FREE_RAMP_PREVIEW connected a one-way dead end' preview/player.log
-          test -s preview/starter-highway-map.png
-          test -s preview/starter-highway-river.png
-          test -s preview/starter-highway-gate.png
-          test -s preview/outside-moving-van.png
-          test -s preview/outside-delivery.png
-          grep -q XCITY_MOVE_IN_ON_RAMP preview/starter-player.log
-          grep -q XCITY_OUTSIDE_FREIGHT_ARRIVED preview/starter-player.log
-          grep -q XCITY_STARTER_HIGHWAY_PREVIEW_DONE preview/starter-player.log
-          ls -la preview
-          tail -n 80 preview/player.log || true
-          compgen -G "preview/*.png" > /dev/null
-
-      - name: Upload preview screenshots artifact
-        uses: actions/upload-artifact@v4
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglu1-mesa
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/revision.txt
+          LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=4 timeout 500 xvfb-run -a -s '-screen 0 1280x720x24' \
+            build/StandaloneLinux64/XCity -force-glcore -force-gfx-direct -screen-fullscreen 0 \
+            -screen-width 1280 -screen-height 720 -logFile "$PWD/evidence/player.log" \
+            -xcityPreview "$PWD/evidence" -xcityDemoCityPreview -xcityLightingEvidence || {
+              tail -n 100 evidence/player.log
+              exit 1
+            }
+          grep -q 'XCITY_LIGHTING_EVIDENCE pass' evidence/player.log
+      - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: XCity-preview-screenshots
-          path: preview/
-          retention-days: 7
+          name: XCity-lighting-evidence
+          path: evidence/

@@ -4,21 +4,60 @@ using UnityEngine.UI;
 
 namespace XCity
 {
-    // Opening: black screen with the logo, then the city fades in while the camera circles it and the
-    // menu slides in from the left. A tap anywhere skips to the end. The camera keeps circling while
-    // the menu stays open.
+    // The opening reveals the live city before handing control to the main menu.
     public partial class XCityBootstrap
     {
-        private const float IntroLogoIn = 0.6f;
-        private const float IntroHoldUntil = 1.5f;
-        private const float IntroRevealUntil = 2.3f;
-        private const float IntroMenuUntil = 2.9f;
-        private const float MenuOrbitDegreesPerSecond = 4f;
+        private const float IntroLogoIn = .48f;
+        private const float IntroHoldUntil = .68f;
+        private const float IntroRevealUntil = 1.62f;
+        private const float IntroMenuUntil = 2.75f;
+        private const float MenuStreetPitch = 16f;
+        private const float MenuStreetSweep = 5f;
 
         private GameObject _introOverlay;
         private bool _skipIntro;
+        private float _openingRenderedTime;
+        private float _menuStreetYaw;
+        private float _menuStreetTime;
         private RectTransform _menuWindow;
         private CanvasGroup _menuWindowGroup;
+        private CanvasGroup _menuLogoGroup;
+        private LightingMode _lightingBeforeMenu;
+        private float _menuLightingTime;
+        private const float MenuLightingDuration = 14f;
+
+        private void BeginMenuLighting()
+        {
+            _lightingBeforeMenu = _dayNight.Mode;
+            _menuLightingTime = 0f;
+            if (_previewOutput == null) _dayNight.SetMode(LightingMode.Day);
+        }
+
+        private void EndMenuLighting()
+        {
+            _dayNight.SetMode(_lightingBeforeMenu);
+            RefreshUXButtons();
+        }
+
+        private void UpdateMenuLighting()
+        {
+            if (_previewOutput != null || _introOverlay != null) return;
+            _menuLightingTime += Time.unscaledDeltaTime;
+            if (_menuLightingTime < MenuLightingDuration) return;
+            _menuLightingTime -= MenuLightingDuration;
+            _dayNight.SetMode(_dayNight.Mode switch
+            {
+                LightingMode.Day => LightingMode.Sunset,
+                LightingMode.Sunset => LightingMode.Night,
+                _ => LightingMode.Day
+            });
+        }
+
+        private void SetMenuFade(float alpha)
+        {
+            _menuWindowGroup.alpha = alpha;
+            _menuLogoGroup.alpha = alpha;
+        }
 
         // Menu and intro share the complete title artwork. The OS icon stays a separate asset.
         private static GameObject CreateTitleArtwork(Transform parent, float height, float fallbackIconSize, int fallbackTextSize)
@@ -86,69 +125,97 @@ namespace XCity
             return row;
         }
 
-        // Puts the camera over the middle of the built-up area for the menu orbit.
+        // Frame the city from a street with a clear view between its buildings.
         private void FrameMenuCamera()
         {
             _cameraHeightOffset = 0f;
-            long sumX = 0, sumZ = 0;
-            int count = 0;
-            foreach (int index in _city.OccupiedIndices)
-            {
-                sumX += index / GridSize;
-                sumZ += index % GridSize;
-                count++;
-            }
-            _camTarget = count == 0
-                ? new Vector3((WorldTerrain.Start.X + 0.5f) * CellSize, 0f, (WorldTerrain.Start.Z + 0.5f) * CellSize)
-                : new Vector3((sumX / (float)count + 0.5f) * CellSize, 0f, (sumZ / (float)count + 0.5f) * CellSize);
-            _camTarget.y = WorldTerrain.SurfaceY(_camTarget.x, _camTarget.z, CellSize);
-            _camDistance = Mathf.Clamp(Mathf.Sqrt(count) * CellSize * 0.9f, 60f, 260f);
-            _camPitch = 34f;
+            _camDistance = 84f;
+            _menuStreetYaw = _camYaw;
+            _menuStreetTime = 0;
+            _camPitch = MenuStreetPitch;
             UpdateCameraTransform();
         }
 
         private void OrbitMenuCamera()
         {
-            _camYaw += MenuOrbitDegreesPerSecond * Time.unscaledDeltaTime;
+            UpdateMenuLighting();
+            _menuStreetTime += Time.unscaledDeltaTime;
+            _camYaw = _menuStreetYaw + MenuStreetSweep * Mathf.Sin(_menuStreetTime * .32f);
             UpdateCameraTransform();
         }
 
         private void PlayIntro()
         {
+            _skipIntro = false;
+            _openingRenderedTime = 0f;
+            _menuControls.interactable = false;
+            SetMenuFade(0f);
             _introOverlay = CreatePanel(_safeAreaRoot.parent, "Intro", Vector2.zero, Vector2.one,
-                Vector2.zero, Vector2.zero, Color.black);
+                Vector2.zero, Vector2.zero, UiTheme.IntroBackdrop);
             _introOverlay.AddComponent<Button>().onClick.AddListener(() => _skipIntro = true);
-            var logoGroup = new GameObject("IntroLogo", typeof(RectTransform), typeof(CanvasGroup));
-            var logoRect = (RectTransform)logoGroup.transform;
-            logoRect.SetParent(_introOverlay.transform, false);
-            logoRect.anchorMin = logoRect.anchorMax = new Vector2(0.5f, 0.5f);
-            bool hasArtwork = Resources.Load<Texture2D>("XCityTitleArtwork") != null;
-            float height = hasArtwork ? 420f : 160f;
-            logoRect.sizeDelta = new Vector2(600f, height);
-            var logoRow = (RectTransform)CreateTitleArtwork(logoRect, height, 140f, 84).transform;
-            logoRow.anchorMin = Vector2.zero;
-            logoRow.anchorMax = Vector2.one;
-            logoRow.offsetMin = logoRow.offsetMax = Vector2.zero;
-            StartCoroutine(IntroRoutine(_introOverlay.GetComponent<Image>(), logoGroup.GetComponent<CanvasGroup>(), logoRect));
+
+            var title = (RectTransform)CreateTitleArtwork(_introOverlay.transform, 180f, 86f, 58).transform;
+            var titleGroup = title.gameObject.AddComponent<CanvasGroup>();
+            var pulse = BuildDecoration(title, "IntroAccent", new Vector2(.26f, .08f), new Vector2(.74f, .08f),
+                Vector2.zero, new Vector2(0f, 2f), UiTheme.HudAccentText);
+            pulse.raycastTarget = false;
+            StartCoroutine(IntroRoutine(_introOverlay.GetComponent<Image>(), title, titleGroup, pulse));
         }
 
-        private IEnumerator IntroRoutine(Image black, CanvasGroup logo, RectTransform logoRect)
+        private IEnumerator IntroRoutine(Image backdrop, RectTransform title, CanvasGroup titleGroup, Image pulse)
         {
-            float start = Time.unscaledTime;
+            Canvas.ForceUpdateCanvases();
+            var overlay = (RectTransform)_introOverlay.transform;
+            var menuTitle = (RectTransform)_menuLogo.transform;
+            Vector2 low = ToOverlayAnchor(menuTitle.TransformPoint(menuTitle.rect.min));
+            Vector2 high = ToOverlayAnchor(menuTitle.TransformPoint(menuTitle.rect.max));
+            var startLow = new Vector2(.23f, .365f);
+            var startHigh = new Vector2(.77f, .635f);
             Vector2 windowHome = _menuWindow.anchoredPosition;
-            while (true)
+            float t = 0f;
+
+            while (!_skipIntro)
             {
-                float t = _skipIntro ? IntroMenuUntil : Time.unscaledTime - start;
-                float reveal = Smooth(IntroHoldUntil, IntroRevealUntil, t);
-                logo.alpha = Smooth(0f, IntroLogoIn, t) * (1f - reveal);
-                logoRect.localScale = Vector3.one * (1f + 0.12f * reveal);
-                black.color = new Color(0f, 0f, 0f, 1f - reveal);
-                float menu = Smooth(IntroRevealUntil - 0.3f, IntroMenuUntil, t);
+                _openingRenderedTime = t;
+                float city = Smooth(IntroHoldUntil, IntroRevealUntil, t);
+                float dock = Smooth(1.55f, 2.53f, t);
+                float menu = Smooth(1.88f, IntroMenuUntil, t);
+                float titleHandoff = Smooth(2.49f, IntroMenuUntil, t);
+                title.anchorMin = Vector2.Lerp(startLow, low, dock);
+                title.anchorMax = Vector2.Lerp(startHigh, high, dock);
+                title.offsetMin = title.offsetMax = Vector2.zero;
+                titleGroup.alpha = Smooth(0f, IntroLogoIn, t) * (1f - titleHandoff);
+                pulse.rectTransform.localScale = new Vector3(Smooth(.15f, .60f, t), 1f, 1f);
+                Color accent = UiTheme.HudAccentText;
+                accent.a = .8f * (1f - city);
+                pulse.color = accent;
+                Color background = UiTheme.IntroBackdrop;
+                background.a *= 1f - city;
+                backdrop.color = background;
                 _menuWindowGroup.alpha = menu;
-                _menuWindow.anchoredPosition = windowHome + new Vector2(-60f * (1f - menu), 0f);
+                _menuLogoGroup.alpha = titleHandoff;
+                _menuWindow.anchoredPosition = windowHome - new Vector2(0f, 18f * (1f - menu));
                 if (t >= IntroMenuUntil) break;
                 yield return null;
+                // First-frame scene and shader work can take longer than the entire opening.
+                t += Mathf.Min(Time.unscaledDeltaTime, 1f / 15f);
             }
+
+            FinishIntro(windowHome);
+
+            Vector2 ToOverlayAnchor(Vector3 world)
+            {
+                Vector3 local = overlay.InverseTransformPoint(world);
+                return new Vector2(Mathf.InverseLerp(overlay.rect.xMin, overlay.rect.xMax, local.x),
+                    Mathf.InverseLerp(overlay.rect.yMin, overlay.rect.yMax, local.y));
+            }
+        }
+
+        private void FinishIntro(Vector2 windowHome)
+        {
+            _menuWindow.anchoredPosition = windowHome;
+            SetMenuFade(1f);
+            _menuControls.interactable = true;
             Destroy(_introOverlay);
             _introOverlay = null;
         }

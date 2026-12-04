@@ -10,7 +10,8 @@ namespace XCity
         Masonry,
         Roof,
         Glazing,
-        Panel
+        Panel,
+        Terrain
     }
 
     internal sealed class MeshBuilder
@@ -79,7 +80,8 @@ namespace XCity
                 startNormal: startNormal, endNormal: endNormal);
 
         public void AddQuadColors(Vector3 v0, Vector3 v1, Vector3 v2, Vector3 v3, Color32 c0, Color32 c1, Color32 c2, Color32 c3, Vector3 outward,
-            BuildingSurface surface = BuildingSurface.Plain, Vector3? startNormal = null, Vector3? endNormal = null)
+            BuildingSurface surface = BuildingSurface.Plain, Vector3? startNormal = null, Vector3? endNormal = null,
+            (Vector3 A, Vector3 B, Vector3 C, Vector3 D)? normals = null)
         {
             Vector3 p0 = TransformPoint(v0);
             Vector3 p1 = TransformPoint(v1);
@@ -108,10 +110,10 @@ namespace XCity
             _vertices.Add(p3);
             Vector3 firstNormal = startNormal.HasValue ? Rotate(startNormal.Value).normalized : normal;
             Vector3 lastNormal = endNormal.HasValue ? Rotate(endNormal.Value).normalized : normal;
-            _normals.Add(firstNormal);
-            _normals.Add(reverse ? firstNormal : lastNormal);
-            _normals.Add(lastNormal);
-            _normals.Add(reverse ? lastNormal : firstNormal);
+            _normals.Add(normals.HasValue ? Rotate(normals.Value.A) : firstNormal);
+            _normals.Add(normals.HasValue ? Rotate(reverse ? normals.Value.D : normals.Value.B) : reverse ? firstNormal : lastNormal);
+            _normals.Add(normals.HasValue ? Rotate(normals.Value.C) : lastNormal);
+            _normals.Add(normals.HasValue ? Rotate(reverse ? normals.Value.B : normals.Value.D) : reverse ? lastNormal : firstNormal);
             _colors.Add(c0);
             _colors.Add(c1);
             _colors.Add(c2);
@@ -402,6 +404,16 @@ namespace XCity
             for (int i = start; i < start + count; i++) _colors[i] = color;
         }
 
+        internal void TintVertexColors(Color32 tint)
+        {
+            for (int i = 0; i < _colors.Count; i++)
+            {
+                Color32 color = Color32.Lerp(_colors[i], tint, .48f);
+                color.a = tint.a;
+                _colors[i] = color;
+            }
+        }
+
         internal void ApplyColors(Mesh mesh) => mesh.SetColors(_colors);
 
         public void ApplyTo(Mesh mesh)
@@ -435,43 +447,94 @@ namespace XCity
             foreach (int triangle in template.Triangles) _triangles.Add(start + triangle);
         }
 
-        internal void StretchHorizontal(int start, Vector3 center, float width, float depth)
+        // Both builders carry building surface data. Rotate the source around its local origin first.
+        internal void AppendTranslated(MeshBuilder source, Vector3 translation)
         {
-            for (int i = start; i < _vertices.Count; i++)
+            int offset = _vertices.Count;
+            foreach (var vertex in source._vertices) _vertices.Add(vertex + translation);
+            _normals.AddRange(source._normals);
+            _colors.AddRange(source._colors);
+            _surfaceTypes.AddRange(source._surfaceTypes);
+            foreach (int index in source._triangles) _triangles.Add(offset + index);
+        }
+
+        internal void AppendTriangleTranslated(MeshBuilder source, int triangle, Vector3 translation)
+        {
+            for (int corner = 0; corner < 3; corner++)
             {
-                Vector3 local = _vertices[i] - center;
-                _vertices[i] = center + new Vector3(local.x * width, local.y, local.z * depth);
-                Vector3 normal = _normals[i];
-                _normals[i] = new Vector3(normal.x / width, normal.y, normal.z / depth).normalized;
+                int index = source._triangles[triangle * 3 + corner];
+                _triangles.Add(_vertices.Count);
+                _vertices.Add(source._vertices[index] + translation);
+                _normals.Add(source._normals[index]);
+                _colors.Add(source._colors[index]);
+                _surfaceTypes.Add(source._surfaceTypes[index]);
             }
         }
 
-        internal void FitRoadFacing(int start, Vector3 center, int quarterTurns, RoadPoint facing, float lotHalf)
+        internal void RotateHorizontal(int start, Vector3 center, RoadPoint forward)
         {
-            Vector3 original = quarterTurns switch
-            {
-                1 => Vector3.right, 2 => Vector3.back, 3 => Vector3.left, _ => Vector3.forward
-            };
-            float cosine = original.x * facing.X + original.z * facing.Z;
-            float sine = original.z * facing.X - original.x * facing.Z;
-            float extent = lotHalf;
             for (int i = start; i < _vertices.Count; i++)
             {
-                Vector3 local = RotateFacing(_vertices[i] - center);
-                extent = Mathf.Max(extent, Mathf.Max(Mathf.Abs(local.x), Mathf.Abs(local.z)));
-                _vertices[i] = local + center;
-            }
-            float scale = lotHalf / extent;
-            for (int i = start; i < _vertices.Count; i++)
-            {
-                Vector3 local = _vertices[i] - center;
-                _vertices[i] = center + new Vector3(local.x * scale, local.y, local.z * scale);
-                Vector3 normal = RotateFacing(_normals[i]);
-                _normals[i] = new Vector3(normal.x, normal.y * scale, normal.z).normalized;
+                _vertices[i] = center + Rotate(_vertices[i] - center);
+                _normals[i] = Rotate(_normals[i]);
             }
 
-            Vector3 RotateFacing(Vector3 v) =>
-                new Vector3(cosine * v.x + sine * v.z, v.y, cosine * v.z - sine * v.x);
+            Vector3 Rotate(Vector3 v) => new Vector3(forward.Z * v.x + forward.X * v.z,
+                v.y, forward.Z * v.z - forward.X * v.x);
+        }
+
+        internal bool TryComputeLocalBounds(int startVertex, Vector3 origin, int quarterTurns, float minBodyY,
+            out Vector3 bodyMin, out Vector3 bodyMax, out float maxY)
+        {
+            bodyMin = Vector3.zero;
+            bodyMax = Vector3.zero;
+            maxY = 0f;
+            if (startVertex >= _vertices.Count) return false;
+
+            int inverseTurns = ((4 - (quarterTurns & 3)) & 3);
+            bool hasBody = false;
+            Vector3 allMin = new Vector3(float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity);
+            Vector3 allMax = new Vector3(float.NegativeInfinity, float.NegativeInfinity, float.NegativeInfinity);
+            Vector3 bMin = new Vector3(float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity);
+            Vector3 bMax = new Vector3(float.NegativeInfinity, float.NegativeInfinity, float.NegativeInfinity);
+
+            for (int i = startVertex; i < _vertices.Count; i++)
+            {
+                Vector3 local = RotateTurns(_vertices[i] - origin, inverseTurns);
+                if (local.x < allMin.x) allMin.x = local.x;
+                if (local.y < allMin.y) allMin.y = local.y;
+                if (local.z < allMin.z) allMin.z = local.z;
+                if (local.x > allMax.x) allMax.x = local.x;
+                if (local.y > allMax.y) allMax.y = local.y;
+                if (local.z > allMax.z) allMax.z = local.z;
+
+                if (local.y >= minBodyY)
+                {
+                    hasBody = true;
+                    if (local.x < bMin.x) bMin.x = local.x;
+                    if (local.y < bMin.y) bMin.y = local.y;
+                    if (local.z < bMin.z) bMin.z = local.z;
+                    if (local.x > bMax.x) bMax.x = local.x;
+                    if (local.y > bMax.y) bMax.y = local.y;
+                    if (local.z > bMax.z) bMax.z = local.z;
+                }
+            }
+
+            maxY = allMax.y;
+            bodyMin = hasBody ? bMin : allMin;
+            bodyMax = hasBody ? bMax : allMax;
+            return true;
+        }
+
+        private static Vector3 RotateTurns(Vector3 v, int quarterTurns)
+        {
+            switch (quarterTurns & 3)
+            {
+                case 1: return new Vector3(v.z, v.y, -v.x);
+                case 2: return new Vector3(-v.x, v.y, -v.z);
+                case 3: return new Vector3(-v.z, v.y, v.x);
+                default: return v;
+            }
         }
 
         private Vector3 Rotate(Vector3 v)

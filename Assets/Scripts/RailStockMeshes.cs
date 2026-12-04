@@ -279,14 +279,16 @@ namespace XCity
         private static void AddWagon(MeshBuilder b, bool loaded, bool detail)
         {
             AddRunningGear(b, .670f, detail, passenger: false);
-            b.AddBox(new Vector3(0f, .245f, 0f), new Vector3(.664f, .041f, 1.072f), Iron, Steel);
+            b.AddBox(new Vector3(0f, .245f, 0f), new Vector3(WagonDeckWidth, .041f, WagonDeckLength), Iron, Steel);
             for (int side = -1; side <= 1; side += 2)
             {
                 b.AddBox(new Vector3(side * .318f, .232f, 0f), new Vector3(.044f, .096f, 1.035f), Graphite, Iron);
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < TransportRules.CargoPerRailWagon; i++)
                 {
-                    float z = -.489f + i * .326f;
-                    b.AddBox(new Vector3(side * .279f, .268f, z), new Vector3(.051f, .026f, .034f), Warning, Warning);
+                    float z = ContainerPosition(i).z;
+                    for (int corner = -1; corner <= 1; corner += 2)
+                        b.AddBox(new Vector3(side * .376f, TwistLockTop - .013f, z + corner * .134f),
+                            new Vector3(.051f, .026f, .034f), Warning, Warning);
                     if (detail)
                         b.AddBox(new Vector3(side * .344f, .237f, z), new Vector3(.009f, .018f, .029f), PaleMetal, PaleMetal);
                 }
@@ -294,36 +296,18 @@ namespace XCity
             if (detail)
                 for (int i = -2; i <= 2; i++)
                     b.AddBox(new Vector3(0f, .267f, i * .163f), new Vector3(.585f, .008f, .026f), Graphite, Steel);
-            if (loaded) AddContainer(b, new Vector3(0f, .55f, 0f), 1.02f, new Color32(172, 86, 56, 255), detail);
+            if (!loaded) return;
+            var color = new Color32(172, 86, 56, 255);
+            for (int slot = 0; slot < TransportRules.CargoPerRailWagon; slot++)
+                IntermodalContainerMesh.Add(b, ContainerPosition(slot), color, crosswise: true, detailed: detail);
         }
 
-        internal static void AddContainer(MeshBuilder b, Vector3 center, float length, Color32 color, bool detail)
-        {
-            IndustrialMeshFactory.AddIsoContainer(b, center, length, 1, color);
-            var dark = Color32.Lerp(color, Graphite, .27f);
-            var light = Color32.Lerp(color, PaleMetal, .21f);
-            for (int side = -1; side <= 1; side += 2)
-            {
-                b.AddBox(center + new Vector3(side * .292f, -.253f, 0f), new Vector3(.010f, .027f, length), dark, dark);
-                b.AddBox(center + new Vector3(side * .292f, .250f, 0f), new Vector3(.010f, .020f, length), dark, light);
-                int ribs = length > .5f ? (detail ? 13 : 7) : 3;
-                for (int rib = 1; rib <= ribs; rib++)
-                {
-                    float z = (rib / (ribs + 1f) - .5f) * length;
-                    b.AddBox(center + new Vector3(side * .293f, 0f, z), new Vector3(.013f, .441f, .013f), light, light);
-                }
-                float edge = side * (length * .5f - .012f);
-                b.AddBox(center + new Vector3(side * .286f, 0f, edge), new Vector3(.032f, .553f, .036f), dark, light);
-            }
+        internal const float WagonDeckWidth = .82f, WagonDeckLength = 1.072f;
+        private const float ContainerSpacing = .35f, TwistLockTop = .281f;
 
-            float face = length * .5f;
-            for (int side = -1; side <= 1; side += 2)
-            {
-                b.AddBox(center + new Vector3(side * .146f, 0f, face + .002f), new Vector3(.275f, .490f, .004f), dark, color);
-                b.AddBox(center + new Vector3(side * .132f, 0f, face + .008f), new Vector3(.016f, .466f, .013f), Steel, Steel);
-                b.AddBox(center + new Vector3(side * .111f, -.109f, face + .013f), new Vector3(.050f, .015f, .010f), Iron, Iron);
-            }
-        }
+        internal static Vector3 ContainerPosition(int slot) => new Vector3(0f,
+            TwistLockTop + IntermodalContainerMesh.HalfHeight,
+            (slot - (TransportRules.CargoPerRailWagon - 1) * .5f) * ContainerSpacing);
 
         private static void AddRunningGear(MeshBuilder b, float width, bool detail, bool passenger)
         {

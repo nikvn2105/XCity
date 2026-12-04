@@ -7,18 +7,26 @@ namespace XCity
     public static class UiTheme
     {
         // Surfaces: translucent so the city stays visible behind the HUD.
-        public static readonly Color Panel = new Color(0.05f, 0.07f, 0.10f, 0.80f);
-        public static readonly Color PanelSolid = new Color(0.06f, 0.08f, 0.12f, 0.96f);
-        public static readonly Color Inset = new Color(0.08f, 0.10f, 0.14f, 1f);
+        public static readonly Color Panel = new Color32(25, 34, 46, 210);
+        public static readonly Color PanelSolid = new Color32(22, 29, 40, 235);
+        public static readonly Color Inset = new Color32(17, 27, 40, 255);
+        internal static readonly Color HudInset = new Color32(34, 45, 57, 255);
+        internal static readonly Color MenuScrim = new Color32(11, 17, 27, 14);
+        internal static readonly Color IntroBackdrop = new Color32(13, 21, 32, 255);
+        internal static readonly Color HudAccentText = new Color32(156, 201, 220, 255);
+        internal static readonly Color AlertText = new Color32(255, 174, 151, 255);
+        internal const float HudPanelRadius = 14f;
+        internal const float MenuItemRadius = 6f;
+        internal const float HudButtonRadius = 8f;
 
         // Controls.
         public static readonly Color Button = new Color(1f, 1f, 1f, 0.07f);
         public static readonly Color ButtonLocked = new Color(0.13f, 0.15f, 0.19f, 0.65f);
-        public static readonly Color Active = new Color(0.19f, 0.52f, 0.96f, 1f);
+        public static readonly Color Active = new Color32(36, 82, 106, 255);
         public static readonly Color Danger = new Color(0.58f, 0.24f, 0.24f, 1f);
 
         // Text.
-        public static readonly Color Text = Color.white;
+        public static readonly Color Text = new Color32(237, 243, 246, 255);
         public static readonly Color TextMuted = new Color(0.62f, 0.66f, 0.72f, 0.75f);
         public static readonly Color TextSoft = new Color(0.82f, 0.86f, 0.92f);
         public static readonly Color Warning = new Color(1f, 0.82f, 0.25f);
@@ -45,6 +53,13 @@ namespace XCity
         public const int SmallSize = 15;
         public const int TinySize = 13;
 
+        public const int SpaceSmall = 4;
+        public const int SpaceMedium = 8;
+        public const int SpaceLarge = 16;
+        public const float ButtonRadius = HudButtonRadius;
+        public const float PanelRadius = HudPanelRadius;
+        public const float BuildingCardWidth = 176f;
+
         // Apple's minimum comfortable touch target, in canvas units.
         public const float MinTouch = 44f;
 
@@ -53,6 +68,14 @@ namespace XCity
         public static readonly Color Positive = new Color(0.37f, 0.88f, 0.60f);
         public static readonly Color Gold = new Color(0.96f, 0.77f, 0.32f);
         public static readonly Color Sky = new Color(0.50f, 0.85f, 1f);
+        public static readonly Color ModalScrim = new Color(0f, 0f, 0f, 0.55f);
+
+        public static Color Valid => Positive;
+        public static Color Error => Danger;
+        public static Color Selected => Active;
+        public static Color Locked => ButtonLocked;
+        internal static Color HudSurface => Panel;
+        internal static Color HudAccent => Selected;
 
         private static Font _font;
         public static Font Font => _font != null ? _font : _font = Resources.Load<Font>("NotoSans-Regular");
@@ -66,6 +89,7 @@ namespace XCity
         private const float BakedRadius = 16f;
         private static Sprite _fill;
         private static Sprite _ring;
+        private static Sprite _glass;
         private static Sprite _circleFill;
         private static Sprite _circleRing;
 
@@ -80,7 +104,7 @@ namespace XCity
             image.sprite = Fill;
             image.type = Image.Type.Sliced;
             image.pixelsPerUnitMultiplier = BakedRadius / Mathf.Max(1f, radius);
-            if (outline) AddOutline(image, Ring, Image.Type.Sliced, image.pixelsPerUnitMultiplier);
+            if (outline) AddOutline(image, Ring, Image.Type.Sliced, image.pixelsPerUnitMultiplier, Color.white);
         }
 
         // Gives an Image an anti-aliased circular silhouette and, optionally, a thin light ring outline.
@@ -88,14 +112,20 @@ namespace XCity
         {
             image.sprite = CircleFill;
             image.type = Image.Type.Simple;
-            if (outline) AddOutline(image, CircleRing, Image.Type.Simple, 1f);
+            if (outline) AddOutline(image, CircleRing, Image.Type.Simple, 1f, Outline);
         }
 
         // A floating panel: rounded, outlined, with a soft drop shadow under it.
         public static void Float(Image image, float radius = 14f)
         {
-            Round(image, radius);
+            Glass(image, radius);
             AddShadow(image);
+        }
+
+        internal static void Glass(Image image, float radius = HudPanelRadius)
+        {
+            Round(image, radius);
+            image.sprite = _glass != null ? _glass : _glass = BakeRounded(false, glass: true);
         }
 
         // A floating circular control: circular pad, thin outline, and soft drop shadow.
@@ -105,7 +135,7 @@ namespace XCity
             AddShadow(image);
         }
 
-        private static void AddOutline(Image image, Sprite ringSprite, Image.Type type, float ppu)
+        private static void AddOutline(Image image, Sprite ringSprite, Image.Type type, float ppu, Color color)
         {
             var ring = new GameObject("Outline", typeof(RectTransform));
             var rect = (RectTransform)ring.transform;
@@ -118,7 +148,7 @@ namespace XCity
             ringImage.sprite = ringSprite;
             ringImage.type = type;
             ringImage.pixelsPerUnitMultiplier = ppu;
-            ringImage.color = Outline;
+            ringImage.color = color;
             ringImage.raycastTarget = false;
         }
 
@@ -129,7 +159,7 @@ namespace XCity
             shadow.effectDistance = new Vector2(0f, -3f);
         }
 
-        private static Sprite BakeRounded(bool ringOnly)
+        private static Sprite BakeRounded(bool ringOnly, bool glass = false)
         {
             var texture = new Texture2D(SpriteSize, SpriteSize, TextureFormat.RGBA32, false)
             {
@@ -147,8 +177,14 @@ namespace XCity
                 float outside = new Vector2(Mathf.Max(qx, 0f), Mathf.Max(qy, 0f)).magnitude;
                 float d = outside + Mathf.Min(Mathf.Max(qx, qy), 0f) - BakedRadius;
                 float cover = Mathf.Clamp01(0.5f - d);
-                if (ringOnly) cover -= Mathf.Clamp01(0.5f - (d + 1.2f));
-                pixels[y * SpriteSize + x] = new Color32(255, 255, 255, (byte)(Mathf.Clamp01(cover) * 255f));
+                float height = y / (float)(SpriteSize - 1);
+                if (ringOnly)
+                {
+                    cover -= Mathf.Clamp01(0.5f - (d + 1.2f));
+                    cover *= Mathf.Lerp(.07f, .24f, height * height);
+                }
+                byte value = glass ? (byte)Mathf.RoundToInt(Mathf.Lerp(238f, 255f, height)) : (byte)255;
+                pixels[y * SpriteSize + x] = new Color32(value, value, value, (byte)(Mathf.Clamp01(cover) * 255f));
             }
             texture.SetPixels32(pixels);
             texture.Apply(false, true);

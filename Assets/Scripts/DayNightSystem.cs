@@ -12,7 +12,7 @@ namespace XCity
 
     internal sealed class DayNightSystem
     {
-        // One full day and night takes 20 minutes at 1x speed.
+        // One full day and night takes 24 minutes at 1x speed (1 real minute = 1 game hour).
         public const float CycleDurationSeconds = GameClock.CycleSeconds;
         public const float StartTimeOfDay = GameClock.StartTime; // 10:19 AM
 
@@ -25,7 +25,7 @@ namespace XCity
 
         public LightingMode Mode { get; private set; } = LightingMode.AutoCycle;
         public float NightFactor { get; private set; }
-        internal float ClockMinutes { get; private set; } = DaylightClock(StartTimeOfDay) * 1440f;
+        internal float ClockMinutes { get; private set; } = GameClock.ClockMinutes(StartTimeOfDay);
 
         public DayNightSystem(Light sun, Camera cam, Material waterMat)
         {
@@ -72,28 +72,14 @@ namespace XCity
             return $"{hh:00}:{mm:00}";
         }
 
-        // The clock comes from the city's tick count, so the sun matches the day shown in the HUD
-        // and survives save and load.
-        public void SyncClock(float timeOfDay, WeatherBlend weather = default, bool skyOnly = false)
+        // The clock follows simulation ticks. Lighting uses the longer daylight curve independently.
+        public void SyncClock(double timeOfDay, WeatherBlend weather = default, bool skyOnly = false)
         {
             _weather = weather;
             _skyOnly = skyOnly;
-            float clock = DaylightClock(timeOfDay);
-            ClockMinutes = clock * 1440f;
-            if (Mode == LightingMode.AutoCycle) _timeOfDay = clock;
+            ClockMinutes = GameClock.ClockMinutes(timeOfDay);
+            if (Mode == LightingMode.AutoCycle) _timeOfDay = GameClock.DaylightFraction((float)timeOfDay);
             ApplyAtmosphere();
-        }
-
-        // Daylight (06:00-18:00) takes 70% of the real cycle and evening, night and dawn the other 30%,
-        // so a long day is mostly spent building in daylight.
-        private const float DaylightShare = 0.7f;
-        internal static float DaylightClock(float cycle)
-        {
-            float f = Mathf.Repeat(cycle, 1f);
-            const float dawn = (1f - DaylightShare) * 0.5f;
-            if (f >= dawn && f < 1f - dawn) return 0.25f + (f - dawn) / DaylightShare * 0.5f;
-            float night = f < dawn ? f + 1f : f;
-            return Mathf.Repeat(0.75f + (night - (1f - dawn)) / (1f - DaylightShare) * 0.5f, 1f);
         }
 
         private void ApplyAtmosphere()

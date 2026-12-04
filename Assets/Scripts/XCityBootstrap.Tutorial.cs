@@ -14,8 +14,6 @@ namespace XCity
         private enum FirstHint { Roads, Slope, Terrain, Traffic, DirtyPump }
         private int _seenFirstHints;
         private const string FirstHintsKey = "xcity.tutorial.firstHints";
-        private bool _checkDirtyPump;
-        private int _checkedTrafficVersion = -1;
 
         private bool _tutorialActive;
         private int _tutorialStep;
@@ -26,23 +24,15 @@ namespace XCity
         private readonly Image[] _questDots = new Image[TutorialSteps];
         private Image _spotlight;
         private BuildCategory _spotlightCategory;
+        private Button _spotlightButton;
 
-        private bool HasAnyOccupiedCell()
-        {
-            foreach (int _ in _city.OccupiedIndices) return true;
-            return false;
-        }
+        private readonly System.Collections.Generic.List<V2.EntityId> _tutorialBuildings = new System.Collections.Generic.List<V2.EntityId>();
 
         private void SetupTutorial()
         {
             if (_previewOutput != null) return;
             _seenFirstHints = PlayerPrefs.GetInt(FirstHintsKey, 0);
-            _checkDirtyPump = !HasSeenFirstHint(FirstHint.DirtyPump);
-            if (_checkDirtyPump) _city.CellChanged += CheckDirtyPumpAfterChange;
-
-            if (PlayerPrefs.GetInt(TutorialDoneKey, 0) != 0 ||
-                _city.TickCount >= 5 || HasAnyOccupiedCell())
-                return;
+            if (PlayerPrefs.GetInt(TutorialDoneKey, 0) != 0) return;
 
             _tutorialActive = true;
             _tutorialStep = 0;
@@ -92,60 +82,23 @@ namespace XCity
 
         private void HintOnBuildCategory(BuildCategory category)
         {
-            if (category.Name == UiText.Road) ShowFirstHint(FirstHint.Roads, UiText.FirstRoadHint);
+            if (category.Name == UiText.RoadTransport) ShowFirstHint(FirstHint.Roads, UiText.FirstRoadHint);
             else if (category.Name == UiText.Terraform) ShowFirstHint(FirstHint.Terrain, UiText.FirstTerrainHint);
         }
 
-        private bool BuildRoadWithSlopeHint(Func<bool> build)
-        {
-            if (_previewOutput != null || HasSeenFirstHint(FirstHint.Slope)) return build();
-            bool touchedSlope = false;
-            _city.CellChanged += TrackSlope;
-            bool built;
-            try { built = build(); }
-            finally { _city.CellChanged -= TrackSlope; }
-            if (built && touchedSlope) ShowFirstHint(FirstHint.Slope, UiText.SlopeRoadOnly);
-            return built;
-
-            void TrackSlope(int x, int z)
-            {
-                if (touchedSlope) return;
-                CityCell cell = _city.GetCell(x, z);
-                touchedSlope = cell.Type == CellType.Road && !cell.IsBridge && !CitySimulation.IsBuildable(x, z, CellType.Residential);
-            }
-        }
-
-        private void CheckDirtyPumpAfterChange(int x, int z) => _checkDirtyPump = true;
-
         private void UpdateFirstHints()
         {
-            if (_previewOutput != null || SettingsOpen) return;
-            int trafficVersion = _city.TrafficVersion;
-            bool checkTraffic = !HasSeenFirstHint(FirstHint.Traffic) && _checkedTrafficVersion != trafficVersion;
-            bool checkPump = _checkDirtyPump;
-            if (!checkTraffic && !checkPump) return;
-            _checkedTrafficVersion = trafficVersion;
-            _checkDirtyPump = false;
-
-            foreach (int index in _city.OccupiedIndices)
+            if (_worldV2 == null || _previewOutput != null || SettingsOpen) return;
+            var city = _worldV2.City;
+            if (city.Economy.Traffic.HasTrafficJam) ShowFirstHint(FirstHint.Traffic, UiText.FirstTrafficHint);
+            if (HasSeenFirstHint(FirstHint.DirtyPump)) return;
+            city.Buildings.CopyIds(_tutorialBuildings);
+            foreach (var id in _tutorialBuildings)
             {
-                int x = index / GridSize, z = index % GridSize;
-                CityCell cell = _city.GetCell(x, z);
-                if (checkTraffic && cell.Type == CellType.Road &&
-                    _city.GetTrafficLoad(x, z) >= CitySimulation.JammedRoadLoad)
-                {
-                    ShowFirstHint(FirstHint.Traffic, UiText.FirstTrafficHint);
-                    checkTraffic = false;
-                }
-                if (checkPump && UtilityCatalog.Kind(cell) == UtilityKind.Water &&
-                    (_city.GetZoneStatus(x, z) is ZoneStatus.WaitingForDevelopment or ZoneStatus.Developed) &&
-                    _city.PumpOnPollutedWater(x, z))
-                {
-                    ShowFirstHint(FirstHint.DirtyPump, UiText.FirstDirtyPumpHint);
-                    _city.CellChanged -= CheckDirtyPumpAfterChange;
-                    checkPump = false;
-                }
-                if (!checkTraffic && !checkPump) break;
+                ref var building = ref city.Buildings.GetSimulationRef(id);
+                if (!building.DirtyWater || building.Model is not (BuildingModel.WaterPump or BuildingModel.LargeWaterPump)) continue;
+                ShowFirstHint(FirstHint.DirtyPump, UiText.FirstDirtyPumpHint);
+                break;
             }
         }
 
@@ -168,7 +121,6 @@ namespace XCity
         // Pulses the spotlight on the category the current step needs.
         private void UpdateTutorial()
         {
-            UpdateFirstHints();
             if (!_tutorialActive) return;
             if (_spotlightCategory == null) ShowQuestStep(); // the build bar may not have existed yet
             if (_spotlight != null)
@@ -184,16 +136,17 @@ namespace XCity
         {
             if (!_tutorialActive) return;
             bool hasRoad = false, hasPoweredPlant = false, hasResidential = false, hasBusiness = false, hasWaterPump = false;
-            foreach (int index in _city.OccupiedIndices)
+            if (_worldV2 == null) return;
+            var world = _worldV2.City;
+            hasRoad = world.Roads.EdgeCount > 0;
+            world.Buildings.CopyIds(_tutorialBuildings);
+            foreach (var id in _tutorialBuildings)
             {
-                int x = index / GridSize;
-                int z = index % GridSize;
-                CityCell cell = _city.GetCell(x, z);
-                if (cell.Type == CellType.Road) hasRoad = true;
-                else if (cell.Type == CellType.PowerPlant && _city.Roads.HasRoadAccess(x, z)) hasPoweredPlant = true;
-                else if (cell.Type == CellType.Residential) hasResidential = true;
-                else if (cell.Type == CellType.Commercial || cell.Type == CellType.Industrial) hasBusiness = true;
-                if (UtilityCatalog.Kind(cell) == UtilityKind.Water) hasWaterPump = true;
+                ref var building = ref world.Buildings.GetSimulationRef(id);
+                hasPoweredPlant |= building.Type == CellType.PowerPlant && building.Access.IsValid;
+                hasResidential |= building.Type == CellType.Residential;
+                hasBusiness |= building.Type is CellType.Commercial or CellType.Industrial;
+                hasWaterPump |= building.Model is BuildingModel.WaterPump or BuildingModel.LargeWaterPump;
             }
 
             int before = _tutorialStep;
@@ -233,8 +186,9 @@ namespace XCity
 
             string category = _tutorialStep switch
             {
-                0 => UiText.Road,
-                1 or 4 => UiText.Utilities,
+                0 => UiText.RoadTransport,
+                1 => UiText.Power,
+                4 => UiText.BuildCleanWater,
                 2 => UiText.Residential,
                 _ => UiText.Commercial
             };
@@ -247,11 +201,14 @@ namespace XCity
 
         private void SetSpotlight(BuildCategory category)
         {
+            Button button = category?.Group == _openBuildCategory?.Group ? category?.Tab : category?.Group?.Button;
+            if (_spotlightCategory == category && _spotlightButton == button) return;
             if (_spotlight != null) Destroy(_spotlight.transform.parent.gameObject);
             _spotlight = null;
             _spotlightCategory = category;
-            if (category == null) return;
-            var holder = BuildDecoration(category.Button.transform, "Spotlight", Vector2.zero, Vector2.one,
+            _spotlightButton = button;
+            if (button == null) return;
+            var holder = BuildDecoration(button.transform, "Spotlight", Vector2.zero, Vector2.one,
                 new Vector2(-3, -3), new Vector2(3, 3), Color.clear);
             UiTheme.Round(holder, 14f);
             _spotlight = holder.transform.Find("Outline").GetComponent<Image>();

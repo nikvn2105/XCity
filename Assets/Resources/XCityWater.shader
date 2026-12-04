@@ -3,6 +3,7 @@ Shader "XCity/Water"
     Properties
     {
         _Color ("Color", Color) = (0.14, 0.34, 0.48, 1)
+        [HideInInspector] _XCityContourShore ("Interpolated shoreline", Float) = 0
         [HideInInspector] _XCityFreshWater ("Fresh water mesh", Float) = 0
     }
     SubShader
@@ -27,8 +28,10 @@ Shader "XCity/Water"
             fixed4 _XCitySkyZenith;
             float4 _XCitySunDir;
             sampler2D _XCityShoreTex;
+            float _XCityCoastalProfiles;
             float _XCityQuality;
             float _XCityFreshWater;
+            float _XCityContourShore;
             float _XCityTime;
             float _XCityNight;
             float _XCityWaterRain;
@@ -110,14 +113,17 @@ Shader "XCity/Water"
                 // Quality 0 (Low): ultra-fast flat path, zero texture sample, zero wave math.
                 if (_XCityQuality < 0.5)
                 {
-                    fixed3 col = deepCol * lerp(1.0, 0.54, night) * i.vertexLit;
+                    float rim = smoothstep(.75, 1, i.freshData.x) * _XCityContourShore;
+                    fixed3 col = lerp(deepCol, _XCityWaterShallow.rgb, rim * .75) * lerp(1.0, 0.54, night) * i.vertexLit;
                     UNITY_APPLY_FOG(i.fogCoord, col);
                     return fixed4(col, 1.0);
                 }
 
                 float isFresh = step(0.5, _XCityFreshWater);
                 float2 shoreUv = i.worldPos.xz * (1.0 / 2048.0);
-                float shore = isFresh > 0.5 ? i.freshData.x : tex2D(_XCityShoreTex, shoreUv).r;
+                float2 seaCoast = isFresh > 0.5 ? float2(0.0, 0.0) : tex2D(_XCityShoreTex, shoreUv).rg;
+                seaCoast = lerp(seaCoast, i.freshData.xx, _XCityContourShore);
+                float shore = isFresh > 0.5 ? i.freshData.x : seaCoast.x;
                 float rapids = i.freshData.y * isFresh;
 
                 // Flow vector from vertex color BA (*2-1); zero on lakes and sea.
@@ -134,7 +140,7 @@ Shader "XCity/Water"
 
                 // Depth color: clear turquoise near shore -> rich deep channel -> cool grey-blue far ocean.
                 fixed3 shallowCol = _XCityWaterShallow.rgb;
-                float shallowMask = smoothstep(0.06, 0.92, shore);
+                float shallowMask = smoothstep(0.06, 0.92, lerp(shore, seaCoast.y, _XCityCoastalProfiles * (1.0 - isFresh)));
                 fixed3 seaDeep = lerp(deepCol, fixed3(0.18, 0.27, 0.35), (1.0 - isFresh) * (1.0 - shore) * 0.42);
                 fixed3 albedo = lerp(seaDeep, shallowCol, shallowMask);
 
@@ -142,7 +148,9 @@ Shader "XCity/Water"
                 if (_XCityQuality < 1.5)
                 {
                     float dayMed = 1.0 - night * 0.62;
-                    float edgeFoam = smoothstep(0.86, 0.985, shore) * lerp(0.50, 0.20, isFresh);
+                    float shoreWave = sin(shore * 22.0 - t * 2.1 + WaterNoise(i.worldPos.xz * 0.14) * 3.5);
+                    float surfRibbon = smoothstep(0.76, 0.96, shore) * smoothstep(0.35, 0.92, shoreWave) * (1.0 - isFresh) * 0.32;
+                    float edgeFoam = smoothstep(0.84, 0.985, shore) * lerp(0.52, 0.22, isFresh) + surfRibbon;
                     float riverCue = 0.5 + 0.5 * sin(dot(i.worldPos.xz, flowAcross) * 2.1 + sin(dot(i.worldPos.xz, flowDir) * 0.45 - flowT) * 1.4);
                     float medFoam = saturate(edgeFoam + rapids * 0.28 + smoothstep(0.62, 0.95, riverCue) * flowing * lerp(0.08, 0.24, rapids)) * dayMed;
 

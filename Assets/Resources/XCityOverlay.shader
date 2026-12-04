@@ -5,13 +5,17 @@ Shader "XCity/Overlay"
     {
         _UseVertexAlpha ("District opacity", Float) = 0
         _OverlayZTest ("Overlay depth test", Float) = 8
+        [HideInInspector] _OverlayDepthWrite ("Depth write", Float) = 0
+        [HideInInspector] _OverlayColorMask ("Color write channels", Float) = 15
+        [HideInInspector] _OverlayCull ("Cull mode", Float) = 0
     }
     SubShader
     {
         Tags { "Queue"="Transparent+10" "RenderType"="Transparent" "IgnoreProjector"="True" }
-        ZWrite Off
+        ZWrite [_OverlayDepthWrite]
         ZTest [_OverlayZTest]
-        Cull Off
+        Cull [_OverlayCull]
+        ColorMask [_OverlayColorMask]
         Blend SrcAlpha OneMinusSrcAlpha
         Pass
         {

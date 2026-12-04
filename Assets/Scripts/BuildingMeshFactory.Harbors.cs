@@ -29,7 +29,7 @@ namespace XCity
             BuildingFootprint size = BuildingCatalog.Footprint(model);
             float width = size.Width * cellSize, depth = size.Depth * cellSize;
             float front = depth * 0.5f;
-            mesh.SetFrame(center + Vector3.up * CityChunkRenderer.BuildingBase, turns);
+            mesh.SetFrame(center + Vector3.up * BuildingVisual.BaseHeight, turns);
 
             // Base apron & quay coping lip
             Box(mesh, 0, 0.04f, 0, width - 0.06f, 0.12f, depth - 0.06f, LotAsphalt);
@@ -45,7 +45,7 @@ namespace XCity
             }
             else
             {
-                float water = BridgeProfile.WaterSurface - center.y - CityChunkRenderer.BuildingBase;
+                float water = WaterSurface.SeaLevel - center.y - BuildingVisual.BaseHeight;
                 if (model == BuildingModel.FerryTerminal) BuildFerryDock(mesh, front, water, detail);
                 else BuildMarina(mesh, front, water, detail);
             }
@@ -80,18 +80,19 @@ namespace XCity
             }
 
             // Structured container stack blocks with open central reach-stacker drive aisle
-            int rows = detail ? 3 : 2;
-            int columns = 4;
+            int rows = detail ? 4 : 3;
+            int columns = 8;
             for (int row = 0; row < rows; row++)
             for (int column = 0; column < columns; column++)
             {
-                float x = yardCenter + (column - (columns - 1) * 0.5f) * 2.65f;
-                float z = -depth * 0.36f + row * 2.55f;
+                float x = yardCenter + (column - (columns - 1) * 0.5f) * 1.18f;
+                float z = -depth * 0.36f + row * 1.68f;
                 int stack = 1 + (column * 3 + row * 5) % 3;
                 for (int level = 0; level < stack; level++)
-                    IndustrialMeshFactory.AddIsoContainer(mesh, new Vector3(x, 0.44f + level * 0.57f, z),
-                        2.18f, 0, PortContainerColors[(row + column + level) % PortContainerColors.Length]);
-                if (detail) Box(mesh, x, 0.17f, z + 0.72f, 2.34f, 0.02f, 0.08f, QuaySafety);
+                    IntermodalContainerMesh.Add(mesh, new Vector3(x, .16f + IntermodalContainerMesh.HalfHeight +
+                        level * IntermodalContainerMesh.Height, z), PortContainerColors[(row + column + level) % PortContainerColors.Length],
+                        crosswise: true, detailed: false);
+                if (detail) Box(mesh, x, 0.17f, z + 0.34f, 1.02f, 0.02f, 0.08f, QuaySafety);
             }
 
             // Dedicated crane transfer pad (handover zone between reach stacker and quay cranes)

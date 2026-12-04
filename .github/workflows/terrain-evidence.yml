@@ -1,0 +1,15 @@
+name: XCity Terrain Evidence
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'Assets/Scripts/V2/TerrainChunkRendererV2.cs'
+      - 'Assets/Scripts/Simulation/V2/ContinuousHeightmap.cs'
+      - 'Assets/Scripts/Simulation/V2/TerrainCutAndFill.cs'
+      - '.github/workflows/terrain-evidence.yml'
+permissions:
+  contents: read
+jobs:
+  capture-v2:
+    uses: ./.github/workflows/road-ribbon-evidence.yml
+    secrets: inherit

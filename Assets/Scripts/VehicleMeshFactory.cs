@@ -218,9 +218,9 @@ namespace XCity
                 BuildTruck(),
                 BuildDumpTruck(),
                 BuildTankerSemi(),
-                BuildContainerSemi(new Color32(240, 242, 245, 255), new Color32(52, 146, 202, 255), new Color32(246, 248, 252, 255)),
-                BuildContainerSemi(new Color32(48, 58, 74, 255), new Color32(204, 84, 42, 255), new Color32(244, 224, 198, 255)),
-                BuildContainerSemi(new Color32(178, 44, 42, 255), new Color32(38, 134, 86, 255), new Color32(242, 246, 242, 255))
+                BuildContainerSemi(FreightTractorColor, FreightContainerColor),
+                BuildContainerSemi(new Color32(48, 58, 74, 255), new Color32(204, 84, 42, 255)),
+                BuildContainerSemi(new Color32(178, 44, 42, 255), new Color32(38, 134, 86, 255))
             };
 
             _pool = list.ToArray();
@@ -521,14 +521,13 @@ namespace XCity
                 new Vector3(-0.22f, 0.71f, 1.1f), DriverCabinKind.FireEngine);
         }
 
-        private static VehicleTemplate BuildContainerSemi(Color32 tractorColor, Color32 containerColor, Color32 stripeColor)
+        private static VehicleTemplate BuildContainerSemi(Color32 tractorColor, Color32 containerColor,
+            bool loaded = true)
         {
             var b = new MeshBuilder();
             b.SetFrame(Vector3.zero, 0);
             var tracker = new PartTracker();
 
-            Color32 containerDark = Darken(containerColor, 0.78f);
-            Color32 containerTop = Darken(containerColor, 1.06f);
             const float kingpinZ = 0.48f;
             tracker.Pivots[PartTrailer] = new Vector3(0f, 0f, kingpinZ);
 
@@ -568,25 +567,18 @@ namespace XCity
             b.AddBox(new Vector3(0.26f, 0.18f, 0.16f), new Vector3(0.08f, 0.18f, 0.08f), SteelGrey, SteelGrey);
             b.AddBox(new Vector3(0f, 0.21f, -1.61f), new Vector3(0.84f, 0.10f, 0.06f), ChromeSilver, ChassisDark);
 
-            // 40ft ribbed ISO container (gap between z=+0.55 and exhaust at z=+0.73)
-            Vector3 boxCenter = new Vector3(0f, 0.75f, -0.52f);
-            Vector3 boxSize = new Vector3(0.86f, 0.82f, 2.14f);
-            b.AddBox(boxCenter, boxSize, containerColor, containerTop);
-
-            // Corner casting frames & corrugation ribs
-            b.AddBox(new Vector3(0f, 0.75f, 0.54f), new Vector3(0.88f, 0.84f, 0.06f), containerDark, containerDark);
-            b.AddBox(new Vector3(0f, 0.75f, -1.58f), new Vector3(0.88f, 0.84f, 0.06f), containerDark, containerDark);
-            for (int r = -3; r <= 3; r++)
+            // The short container uses the inner locks. The outer positions are visible on the bare frame.
+            for (int i = 0; i < 5; i++)
+                b.AddBox(new Vector3(0f, .35f, .38f - i * .46f), new Vector3(.80f, .04f, .085f), SteelGrey, SteelGrey);
+            for (int side = -1; side <= 1; side += 2)
             {
-                float u = r * 0.26f;
-                b.AddFacadeRect(boxCenter, boxSize, 2, u - 0.055f, u + 0.055f, 0.40f, 1.12f, containerDark);
-                b.AddFacadeRect(boxCenter, boxSize, 3, u - 0.055f, u + 0.055f, 0.40f, 1.12f, containerDark);
+                b.AddBox(new Vector3(side * .35f, .37f, .44f), new Vector3(.075f, .055f, .09f), ChromeSilver, SteelGrey);
+                b.AddBox(new Vector3(side * .35f, .37f, -1.52f), new Vector3(.075f, .055f, .09f), ChromeSilver, SteelGrey);
+                for (int end = -1; end <= 1; end += 2)
+                    b.AddBox(ContainerTruckLoadCenter + new Vector3(side * .144f, -IntermodalContainerMesh.HalfHeight - .013f,
+                        end * .378f), new Vector3(.061f, .026f, .068f), ChromeSilver, SteelGrey);
             }
-            // Shipping line stripe + rear door locking bars
-            b.AddFacadeRect(boxCenter, boxSize, 2, -0.78f, 0.78f, 0.68f, 0.82f, stripeColor);
-            b.AddFacadeRect(boxCenter, boxSize, 3, -0.78f, 0.78f, 0.68f, 0.82f, stripeColor);
-            b.AddFacadeRect(boxCenter, boxSize, 1, -0.14f, -0.07f, 0.42f, 1.10f, ChromeSilver);
-            b.AddFacadeRect(boxCenter, boxSize, 1, 0.07f, 0.14f, 0.42f, 1.10f, ChromeSilver);
+            if (loaded) IntermodalContainerMesh.Add(b, ContainerTruckLoadCenter, containerColor);
 
             Vector3 tailBarCenter = new Vector3(0f, 0.29f, -0.54f);
             Vector3 tailBarSize = new Vector3(0.84f, 0.12f, 2.16f);
@@ -608,6 +600,17 @@ namespace XCity
             return Bake(b, tracker, 4.3f, wheelRadius, 3.28f, VehicleCategory.Industrial, false, true, false, default, default,
                 new Vector3(-0.21f, 0.74f, 1.29f), DriverCabinKind.ContainerTruck);
         }
+
+        internal static readonly Vector3 ContainerTruckLoadCenter = new Vector3(0f, .395f + IntermodalContainerMesh.HalfHeight, -.52f);
+        private static readonly Color32 FreightTractorColor = new Color32(240, 242, 245, 255);
+        private static readonly Color32 FreightContainerColor = new Color32(52, 146, 202, 255);
+        private static VehicleTemplate _emptyContainerTruck;
+
+        internal static VehicleTemplate EmptyContainerTruck => _emptyContainerTruck ??=
+            BuildContainerSemi(FreightTractorColor, FreightContainerColor, loaded: false);
+
+        internal static void AddFreightTruckLoad(MeshBuilder builder) =>
+            IntermodalContainerMesh.Add(builder, Vector3.zero, FreightContainerColor);
 
         private static VehicleTemplate BuildTankerSemi()
         {

@@ -1,0 +1,78 @@
+name: XCity Build Card Art
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/build-card-art.yml'
+      - '.github/scripts/verify-build-card-art.py'
+      - 'Assets/Scripts/XCityBootstrap.BuildCardArtPreview.cs'
+      - 'Assets/Scripts/V2/BuildingRendererV2.cs'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-card-art-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  capture:
+    name: Render building card atlas
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Enable capture-only scripts
+        run: printf '%s\n' '-define:XCITY_CAPTURE_PREVIEW' > Assets/csc.rsp
+
+      - uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-2022.3.47f1-Linux64-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: |
+            Library-2022.3.47f1-Linux64-
+
+      - name: Build Unity Linux player
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: StandaloneLinux64
+          allowDirtyBuild: true
+          unityVersion: 2022.3.47f1
+          buildName: XCity
+          buildsPath: build
+          versioning: None
+
+      - name: Install software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libgl1-mesa-dri libglu1-mesa
+
+      - name: Capture and verify atlas
+        run: |
+          player="build/StandaloneLinux64/XCity"
+          chmod +x "$player" || sudo chmod +x "$player"
+          mkdir -p build-card-art
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 180 xvfb-run -a "$player" -force-gfx-direct -force-glcore \
+            -screen-fullscreen 0 -screen-width 1280 -screen-height 720 \
+            -logFile "$PWD/build-card-art/player.log" \
+            -xcityPreview "$PWD/build-card-art" -xcityBuildCardArt || { tail -n 100 build-card-art/player.log; exit 1; }
+          grep 'XCITY_BUILD_CARD_ART entries=' build-card-art/player.log
+          python3 .github/scripts/verify-build-card-art.py build-card-art
+
+      - name: Upload build card art
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: XCity-build-card-art
+          path: build-card-art/
+          if-no-files-found: error
+          retention-days: 14

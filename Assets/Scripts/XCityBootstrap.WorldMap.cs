@@ -9,8 +9,11 @@ namespace XCity
         private const int MapResolution = 192;
         private GameObject _worldMapPanel;
         private Texture2D _worldMapTexture;
-        private Color32[] _worldMapTerrain;
         private Color32[] _worldMapPixels;
+        private V2.RegionalMapPixel[] _regionalMapV2;
+        private readonly System.Collections.Generic.List<V2.EntityId> _regionalMapScratch = new System.Collections.Generic.List<V2.EntityId>();
+        private Text _worldMapTitle;
+        private float WorldMapSpan => _worldV2.City.Buildings.Terrain.WorldSize;
 
         private void SetupWorldMap()
         {
@@ -40,6 +43,7 @@ namespace XCity
             label.alignment = TextAnchor.MiddleLeft;
             label.raycastTarget = false;
             label.text = UiText.WorldMapTitle(GridSize);
+            _worldMapTitle = label;
 
             var picture = new GameObject("WorldMapImage", typeof(RectTransform));
             picture.transform.SetParent(body.transform, false);
@@ -64,8 +68,10 @@ namespace XCity
                     return;
                 float u = Mathf.InverseLerp(rect.rect.xMin, rect.rect.xMax, position.x);
                 float v = Mathf.InverseLerp(rect.rect.yMin, rect.rect.yMax, position.y);
-                float span = GridSize * CellSize;
-                _camTarget = new Vector3(u * span, WorldTerrain.SurfaceY(u * span, v * span, CellSize), v * span);
+                float span = WorldMapSpan;
+                float y = _worldV2 != null ? _worldV2.City.Buildings.Terrain.SampleHeight(u * span, v * span) :
+                    0f;
+                _camTarget = new Vector3(u * span, y, v * span);
                 UpdateCameraTransform();
                 frame.SetActive(false);
             });
@@ -77,81 +83,35 @@ namespace XCity
         {
             CancelGesture();
             CloseBuildPicker();
-            RefreshWorldMap();
+            if (_worldMapPanel == null) SetupWorldMap();
+            RefreshRegionalMapV2();
             _worldMapPanel.transform.SetAsLastSibling();
             _worldMapPanel.SetActive(true);
         }
 
-        private void RefreshWorldMap()
+        private void RefreshRegionalMapV2()
         {
-            if (_worldMapTerrain == null)
-            {
-                _worldMapTerrain = new Color32[MapResolution * MapResolution];
-                _worldMapPixels = new Color32[_worldMapTerrain.Length];
-                var fresh = new Color32(89, 169, 199, 255);
-                var water = new Color32(59, 103, 129, 255);
-                var sand = new Color32(167, 153, 104, 255);
-                var grass = new Color32(121, 157, 107, 255);
-                var trees = new Color32(67, 113, 84, 255);
-                for (int py = 0; py < MapResolution; py++)
+            int count = MapResolution * MapResolution;
+            if (_regionalMapV2 == null) _regionalMapV2 = new V2.RegionalMapPixel[count];
+            if (_worldMapPixels == null) _worldMapPixels = new Color32[count];
+            var city = _worldV2.City;
+            V2.RegionalMapV2.Rasterize(city.Buildings.Terrain, city.Roads, city.Buildings, MapResolution, _regionalMapV2, _regionalMapScratch);
+            for (int i = 0; i < count; i++)
+                _worldMapPixels[i] = _regionalMapV2[i] switch
                 {
-                    int z = py * GridSize / MapResolution;
-                    for (int px = 0; px < MapResolution; px++)
-                    {
-                        int x = px * GridSize / MapResolution;
-                        float level = WorldTerrain.LandHeight(x, z);
-                        _worldMapTerrain[py * MapResolution + px] = level < 0f ? water : level < 0.075f
-                            ? sand : Color32.Lerp(grass, trees, WorldTerrain.Vegetation(x, z));
-                    }
-                }
-                if (WorldTerrain.Current.Style != MapStyle.Classic)
-                {
-                    // Sample every fresh-water cell so narrow rivers remain visible when downscaled.
-                    for (int x = 0; x < GridSize; x++)
-                    for (int z = 0; z < GridSize; z++)
-                    {
-                        if (!WorldTerrain.IsFreshWater(x, z)) continue;
-                        int px = x * MapResolution / GridSize, py = z * MapResolution / GridSize;
-                        _worldMapTerrain[py * MapResolution + px] = fresh;
-                    }
-                }
-            }
+                    V2.RegionalMapPixel.Water => new Color32(59, 103, 129, 255),
+                    V2.RegionalMapPixel.Road => new Color32(96, 100, 98, 255),
+                    V2.RegionalMapPixel.ElevatedRoad => new Color32(130, 138, 144, 255),
+                    V2.RegionalMapPixel.Building => new Color32(238, 193, 115, 255),
+                    V2.RegionalMapPixel.MapGate => new Color32(93, 240, 205, 255),
+                    _ => new Color32(121, 157, 107, 255)
+                };
+            if (_worldMapTitle != null) _worldMapTitle.text = UiText.RegionalMapTitle;
+            DrawWorldMapMarker(WorldMapSpan);
+        }
 
-            System.Array.Copy(_worldMapTerrain, _worldMapPixels, _worldMapTerrain.Length);
-            var road = new Color32(96, 100, 98, 255);
-            var build = new Color32(238, 193, 115, 255);
-            foreach (int index in _city.OccupiedIndices)
-            {
-                int x = index / GridSize;
-                int z = index % GridSize;
-                int px = x * MapResolution / GridSize;
-                int py = z * MapResolution / GridSize;
-                int pixel = py * MapResolution + px;
-                if (_city.GetCell(x, z).Type != CellType.Road) _worldMapPixels[pixel] = build;
-                else if (!_worldMapPixels[pixel].Equals(build)) _worldMapPixels[pixel] = road;
-            }
-            var elevatedRoad = new Color32(130, 138, 144, 255);
-            foreach (var deck in _city.ElevatedHighways.Values)
-            foreach (int tile in deck.Geometry.Tiles.Keys)
-            {
-                int px = (tile / GridSize) * MapResolution / GridSize;
-                int py = (tile % GridSize) * MapResolution / GridSize;
-                int pixel = py * MapResolution + px;
-                if (!_worldMapPixels[pixel].Equals(build)) _worldMapPixels[pixel] = elevatedRoad;
-            }
-
-            var gateColor = new Color32(93, 240, 205, 255);
-            foreach (int key in _city.MapGates.Keys)
-            {
-                int x = key / GridSize * MapResolution / GridSize;
-                int z = key % GridSize * MapResolution / GridSize;
-                for (int dz = -2; dz <= 2; dz++)
-                for (int dx = -2; dx <= 2; dx++)
-                    if ((uint)(x + dx) < MapResolution && (uint)(z + dz) < MapResolution)
-                        _worldMapPixels[(z + dz) * MapResolution + x + dx] = gateColor;
-            }
-
-            float span = GridSize * CellSize;
+        private void DrawWorldMapMarker(float span)
+        {
             int markerX = Mathf.Clamp(Mathf.FloorToInt(_camTarget.x / span * MapResolution), 0, MapResolution - 1);
             int markerZ = Mathf.Clamp(Mathf.FloorToInt(_camTarget.z / span * MapResolution), 0, MapResolution - 1);
             var marker = new Color32(249, 250, 236, 255);
