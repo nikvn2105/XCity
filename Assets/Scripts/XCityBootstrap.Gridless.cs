@@ -63,7 +63,6 @@ namespace XCity
             _shownBalanceV2 = null;
             _shownPeopleV2 = null;
             _pinnedV2 = default;
-            _confirmRemovalV2 = false;
             _worldV2 = new CityWorldV2(city, transform, _vertexColorMat, _waterMat);
             Shader.SetGlobalFloat("_XCityInfoView", 0);
             _storeV2 = store;
@@ -452,8 +451,9 @@ namespace XCity
             }
             else if (_activeTool == BuildTool.Bulldoze)
             {
-                if (_worldV2.FindBuilding(point, out var building)) _worldV2.RemoveBuilding(building.Id);
-                else if (_worldV2.FindRoad(point, out var edge)) TryBulldozeRoadV2(edge.Id);
+                if (_worldV2.FindBuilding(point, out var building)) ReviewBuildingRemovalV2(building);
+                else if (_worldV2.FindRoad(point, out var edge)) ReviewRoadRemovalV2(edge);
+                return;
             }
             else if (_activeTool == BuildTool.Diamond) { ReviewDiamondV2(point); return; }
             else if (TransitRouteToolV2) { TapRouteStopV2(point); return; }
@@ -617,7 +617,6 @@ namespace XCity
 
         private void InspectV2(Vec2 point)
         {
-            _confirmRemovalV2 = false;
             _inspectBuildingV2 = _worldV2.FindBuilding(point, out var b) ? b.Id : default;
             _inspectRoadV2 = !_inspectBuildingV2.IsValid && _worldV2.FindRoad(point, out var road) ? road.Id : default;
             _inspectZoneV2 = !_inspectBuildingV2.IsValid && !_inspectRoadV2.IsValid &&

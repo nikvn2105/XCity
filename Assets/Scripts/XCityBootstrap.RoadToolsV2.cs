@@ -111,9 +111,7 @@ namespace XCity
                 ShowToast(UiText.MapGateProtected, UiTheme.Warning, UiIcon.Info);
                 return false;
             }
-            city.Roads.RemoveEdge(edge);
-            city.Zones.SyncWithRoadNetwork();
-            return true;
+            return _worldV2.RemoveRoad(edge);
         }
 
         private void ReviewTrafficLightV2(Vec2 point)

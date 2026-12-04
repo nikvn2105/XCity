@@ -199,7 +199,9 @@ namespace XCity
             InspectV2(CityWorldV2.Flat(builtPark.Position));
             _demolishControlV2.onClick.Invoke();
             if (!city.Buildings.TryGet(park.BuildingId, out _)) throw new InvalidOperationException("Demolition skipped confirmation.");
-            _demolishControlV2.onClick.Invoke();
+            yield return CaptureSize(1280, 590, "demolition-phone");
+            yield return CaptureSize(1120, 840, "demolition-tablet");
+            _siteConfirmV2.onClick.Invoke();
             if (city.Buildings.TryGet(park.BuildingId, out _)) throw new InvalidOperationException("Confirmed demolition did not remove the park.");
             var slots = new System.Collections.Generic.List<V2.EntityId>();
             city.Zones.QuerySlots(new Bounds2D(820, 1290, 985, 1340), slots);

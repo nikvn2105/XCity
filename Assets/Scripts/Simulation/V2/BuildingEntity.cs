@@ -459,19 +459,49 @@ namespace XCity.V2
             return true;
         }
 
-        public bool RemoveBuilding(EntityId id)
+        public bool RemoveBuilding(EntityId id) => TryRemoveBuilding(id, out _, out _);
+
+        internal bool TryRemoveBuilding(EntityId id, out Func<bool> undo, out Func<bool> redo)
         {
-            if (!_entities.TryGet(id, out var b)) return false;
-            var ids = new List<EntityId>();
-            CopyIds(ids);
-            foreach (var child in ids) if (_entities.GetRef(child).ParentBuildingId == id) return false;
-            if (b.OwnerParcel.IsValid) _zones.ReleaseParcel(b.OwnerParcel);
-            _index.Remove(id);
-            _entities.Release(id);
-            _undo.Clear();
-            _redo.Clear();
-            Notify(id);
+            BuildingEntity removed = default;
+            ZoneParcel parcel = default;
+            undo = redo = null;
+            if (!Remove()) return false;
+            undo = Restore;
+            redo = Remove;
             return true;
+
+            bool Remove()
+            {
+                if (!_entities.TryGet(id, out removed)) return false;
+                var ids = new List<EntityId>();
+                CopyIds(ids);
+                foreach (var child in ids)
+                    if (_entities.GetRef(child).ParentBuildingId == id) return false;
+                _zones.TryGetParcel(removed.OwnerParcel, out parcel);
+                if (parcel.Id.IsValid) _zones.ReleaseParcel(parcel.Id);
+                _index.Remove(id);
+                _entities.Release(id);
+                Notify(id);
+                return true;
+            }
+
+            bool Restore()
+            {
+                if (_entities.IsIndexOccupied(id.Index) || !Fits(removed) ||
+                    (removed.ParentBuildingId.IsValid && !_entities.IsAlive(removed.ParentBuildingId))) return false;
+                if (parcel.Id.IsValid)
+                {
+                    if (!_zones.CanRestoreParcel(parcel.Id) ||
+                        !_zones.TryPlanParcel(parcel.EdgeId, parcel.Side, parcel.StartCol, parcel.WidthCols, parcel.DepthRows, out var planned) ||
+                        !planned.Footprint.Equals(parcel.Footprint)) return false;
+                    var original = parcel;
+                    _zones.ClaimParcel(ref original, id);
+                }
+                RestoreBuilding(removed);
+                BuildingChanged?.Invoke(id);
+                return true;
+            }
         }
     }
 }

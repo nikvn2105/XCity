@@ -1,3 +1,5 @@
+using XCity.V2;
+using System;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -12,7 +14,6 @@ namespace XCity
             get => (_inspectBuildingV2, _inspectRoadV2, _inspectZoneV2);
             set => (_inspectBuildingV2, _inspectRoadV2, _inspectZoneV2) = value;
         }
-        private bool _confirmRemovalV2;
         private Button _pinControlV2, _demolishControlV2, _diagnosisControlV2, _lessOutputV2, _moreOutputV2, _moduleV2;
         private CityOverlayMode _diagnosisOverlayV2;
 
@@ -50,7 +51,6 @@ namespace XCity
                 FocusEntityV2();
             }
             else _pinnedV2 = default;
-            _confirmRemovalV2 = false;
             RefreshInspectorV2();
         }
 
@@ -72,21 +72,65 @@ namespace XCity
 
         private void RemoveInspectedV2()
         {
-            if (!_confirmRemovalV2) { _confirmRemovalV2 = true; RefreshInspectorV2(); return; }
             var city = _worldV2.City;
-            bool removed = false;
-            if (_inspectBuildingV2.IsValid) removed = _worldV2.RemoveBuilding(_inspectBuildingV2);
-            else if (_inspectRoadV2.IsValid && city.Roads.RemoveEdge(_inspectRoadV2))
+            if (city.Buildings.TryGet(_inspectBuildingV2, out var building)) ReviewBuildingRemovalV2(building);
+            else if (city.Roads.TryGetEdge(_inspectRoadV2, out var road)) ReviewRoadRemovalV2(road);
+        }
+
+        private void ReviewBuildingRemovalV2(in BuildingEntity building)
+        {
+            var line = GuideV2();
+            line.startColor = line.endColor = UiTheme.Danger;
+            line.loop = true;
+            Span<Vec2> corners = stackalloc Vec2[4];
+            building.Footprint.GetCorners(corners);
+            ReadOnlySpan<Vec2> outline = building.CustomPolygon == null ? corners : building.CustomPolygon;
+            line.positionCount = outline.Length;
+            for (int i = 0; i < outline.Length; i++)
             {
-                city.Zones.SyncWithRoadNetwork();
-                removed = true;
+                var p = outline[i];
+                line.SetPosition(i, new Vector3(p.X, _worldV2.City.Terrain.SampleHeight(p.X, p.Z) + .45f, p.Z));
             }
-            if (removed) { _cityDirty = true; CloseInfoView(); }
-            else
+            var id = building.Id;
+            string name = building.Type == CellType.FarmField ? UiText.FarmField : BuildingCatalog.Get(building.Model).Name;
+            ReviewDemolitionV2(name, () => _worldV2.RemoveBuilding(id));
+        }
+
+        private void ReviewRoadRemovalV2(in RoadEdge edge)
+        {
+            if (RoadBuilderV2.IsMapGateEdge(_worldV2.City.Roads, edge.Id))
             {
-                _confirmRemovalV2 = false;
-                ShowToast(UiText.RemoveExtensionFirst, UiTheme.Warning, UiIcon.Info);
-                RefreshInspectorV2();
+                ShowToast(UiText.MapGateProtected, UiTheme.Warning, UiIcon.Info);
+                return;
+            }
+            ShowRemovalCurveV2(edge.Curve);
+            var id = edge.Id;
+            ReviewDemolitionV2(UiText.RoadKind(edge.Kind), () => TryBulldozeRoadV2(id));
+        }
+
+        private void ShowRemovalCurveV2(in CubicBezier3D curve)
+        {
+            var line = GuideV2();
+            line.startColor = line.endColor = UiTheme.Danger;
+            line.loop = false;
+            line.positionCount = 24;
+            for (int i = 0; i < line.positionCount; i++)
+                line.SetPosition(i, RoadRibbonRenderer.Vector(curve.Evaluate(i / (float)(line.positionCount - 1))) + Vector3.up * .45f);
+        }
+
+        private void ReviewDemolitionV2(string name, Func<bool> remove, int refund = 0)
+        {
+            _gestureToolV2 = _activeTool;
+            if (_quickBuildV2) { Confirm(); return; }
+            ShowSiteReviewV2(UiText.DemolitionReview(name, refund), true, Confirm, UiText.Bulldoze);
+
+            void Confirm()
+            {
+                if (!remove()) { ShowToast(UiText.InvalidDemolition, UiTheme.Warning, UiIcon.Info); return; }
+                _cityDirty = true;
+                CloseInfoView();
+                CancelWorldGestureV2();
+                RefreshTopBarV2();
             }
         }
 
@@ -122,7 +166,6 @@ namespace XCity
                 _moduleV2.interactable = !b.HasUtilityModule && _worldV2.City.Economy.AvailableFunds >= price;
             }
             _demolishControlV2.gameObject.SetActive(hasBuilding || _inspectRoadV2.IsValid);
-            UiButtonCaption(_demolishControlV2).text = _confirmRemovalV2 ? UiText.BusConfirmDelete : UiText.Bulldoze;
             UiButtonCaption(_pinControlV2).text = _pinnedV2 == default ? UiText.InspectorPin :
                 _pinnedV2 != SelectedTargetV2 || _worldV2.Overlay != CityOverlayMode.None ? UiText.InspectorBack : UiText.InspectorUnpin;
             string diagnosis = "";

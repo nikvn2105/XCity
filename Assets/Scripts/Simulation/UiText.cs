@@ -16,6 +16,10 @@ namespace XCity
         internal const string ZoneFillSide = "Cả đoạn";
         internal const string ZoneBrushControls = "Mật độ / Độ sâu";
         internal const string ZoneInteriorRow = "Lô phía trong thuộc dải xây dựng. Nhà mới bắt đầu từ hàng giáp đường.";
+        internal const string FarmField = "Thửa ruộng";
+        internal const string InvalidDemolition = "Chưa thể phá đối tượng này. Kiểm tra phần mở rộng hoặc những đối tượng đang phụ thuộc.";
+        internal static string DemolitionReview(string name, int refund) => refund > 0
+            ? $"Vùng thao tác · {name} · Hoàn ${refund:N0}" : $"Vùng thao tác · {name}";
         internal const string ZoneConfirm = "Xác nhận";
         internal const string ZoneAddMore = "Tô thêm";
         internal const string ZoneSelectionChanged = "Vùng tô đã thay đổi. Kiểm tra lại trước khi xác nhận.";

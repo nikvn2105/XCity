@@ -529,22 +529,31 @@ namespace XCity.V2
         }
 
         private Func<bool> _restoreRemovedTrains;
-        internal bool RemoveStation(EntityId id, out Func<bool> undo)
+        internal bool RemoveStation(EntityId id, out Func<bool> undo) => RemoveStation(id, out undo, out _);
+
+        internal bool RemoveStation(EntityId id, out Func<bool> undo, out Func<bool> redo)
         {
-            undo = null;
-            if (!Buildings.TryGet(id, out var station) || station.Model != BuildingModel.RailStation) return false;
-            _restoreRemovedTrains = null;
-            if (!Buildings.RemoveBuilding(id)) return false;
-            var restore = _restoreRemovedTrains;
-            _restoreRemovedTrains = null;
+            undo = redo = null;
+            Func<bool> restoreStation = null, restoreTrains = null, removeStation = null;
+            if (!Remove()) return false;
             undo = () =>
             {
-                if (!Buildings.CanRestoreStation(station) || (restore != null && !restore())) return false;
-                Buildings.RestoreBuilding(station);
-                StationChanged(id);
-                return true;
+                if (!restoreStation()) return false;
+                if (restoreTrains == null || restoreTrains()) return true;
+                removeStation();
+                return false;
             };
+            redo = Remove;
             return true;
+
+            bool Remove()
+            {
+                _restoreRemovedTrains = null;
+                if (!Buildings.TryRemoveBuilding(id, out restoreStation, out removeStation)) return false;
+                restoreTrains = _restoreRemovedTrains;
+                _restoreRemovedTrains = null;
+                return true;
+            }
         }
 
         private void StationChanged(EntityId station)

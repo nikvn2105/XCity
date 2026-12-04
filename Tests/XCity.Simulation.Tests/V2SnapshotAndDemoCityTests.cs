@@ -148,6 +148,42 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void DemolitionReplaysResidentsParcelAndCustomPolygon()
+        {
+            var terrain = new ContinuousHeightmap(257, 8);
+            var roads = new RoadNetworkV2();
+            var zones = new ZoneStripSystem(roads, terrain);
+            var buildings = new BuildingManagerV2(roads, terrain, 50000, zones);
+            var a = new Vec3(100, 0, 100);
+            var b = new Vec3(220, 0, 100);
+            var edge = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            zones.FillEdgeSide(edge, 1, ZoneCategory.Residential, ZoneDensity.Low);
+            Assert.True(buildings.TryPlaceOnParcel(edge, 1, 4, 1, 1, BuildingModel.Default, out var home));
+            ref var resident = ref buildings.GetSimulationRef(home.BuildingId);
+            resident.Level = 3;
+            resident.ResidentCount = 12;
+            var parcel = resident.OwnerParcel;
+            Assert.True(buildings.TryRemoveBuilding(home.BuildingId, out var restoreHome, out var removeHome));
+            Assert.False(buildings.TryGet(home.BuildingId, out _));
+            Assert.True(restoreHome());
+            Assert.True(buildings.TryGet(home.BuildingId, out var restored));
+            Assert.Equal(parcel, restored.OwnerParcel);
+            Assert.Equal(3, restored.Level);
+            Assert.Equal(12, restored.ResidentCount);
+            Assert.True(removeHome());
+            Assert.False(buildings.TryGet(home.BuildingId, out _));
+
+            var ring = new[] { new Vec2(300, 300), new Vec2(328, 300), new Vec2(320, 324), new Vec2(300, 320) };
+            Assert.True(buildings.TryPlaceCustomPlaza(ring, out var plaza));
+            Assert.True(buildings.TryRemoveBuilding(plaza.BuildingId, out var restorePlaza, out var removePlaza));
+            Assert.True(restorePlaza());
+            Assert.True(buildings.TryGet(plaza.BuildingId, out var square));
+            Assert.Equal(ring, square.CustomPolygon);
+            Assert.True(removePlaza());
+            Assert.False(buildings.TryGet(plaza.BuildingId, out _));
+        }
+
+        [Fact]
         public void EmptyAndLegacy()
         {
             var blank = RestoredCityV2.Create(MapSpec.Classic);

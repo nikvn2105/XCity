@@ -340,9 +340,38 @@ namespace XCity.V2
         internal bool RemoveBuilding(EntityId id)
         {
             if (!City.Buildings.TryGet(id, out var building)) return false;
-            if (building.Model != BuildingModel.RailStation) return City.Buildings.RemoveBuilding(id);
-            if (!City.RemoveStation(id, out var undo)) return false;
-            RememberChange(undo);
+            bool removed = building.Model == BuildingModel.RailStation
+                ? City.RemoveStation(id, out var undo, out var redo)
+                : City.Buildings.TryRemoveBuilding(id, out undo, out redo);
+            if (!removed) return false;
+            RememberChange(undo, redo);
+            return true;
+        }
+
+        internal bool RemoveRoad(EntityId id)
+        {
+            var roads = City.Roads;
+            if (!roads.TryGetEdge(id, out _) || RoadBuilderV2.IsMapGateEdge(roads, id)) return false;
+            var paint = City.Zones.CaptureEdgePaint(id);
+            object token = null;
+            roads.Execute(net =>
+            {
+                token = net.ActiveCommand;
+                net.RemoveEdge(id);
+            });
+            City.Zones.SyncWithRoadNetwork();
+            RememberChange(() =>
+            {
+                if (!roads.UndoCommand(token)) return false;
+                City.Zones.SyncWithRoadNetwork();
+                City.Zones.RestoreEdgePaint(paint);
+                return true;
+            }, () =>
+            {
+                if (!roads.RedoCommand(token)) return false;
+                City.Zones.SyncWithRoadNetwork();
+                return true;
+            });
             return true;
         }
 
