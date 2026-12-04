@@ -188,7 +188,7 @@ namespace XCity.V2
             _heap[i] = last;
             return first;
         }
-        public bool Find(int start, int goal, RoadLaneAgents agent, float maxSpeed, List<int> tags, bool loop = false, int laneCount = 0)
+        public bool Find(int start, int goal, RoadLaneAgents agent, float maxSpeed, List<int> tags, bool loop = false, int laneCount = 0, HashSet<int> excluded = null)
         {
             tags.Clear();
             if ((uint)start >= _positions.Count || (uint)goal >= _positions.Count) return false;
@@ -216,6 +216,7 @@ namespace XCity.V2
                 }
                 foreach (var link in _links[from == _positions.Count ? start : from])
                 {
+                    if (excluded != null && excluded.Contains(link.Tag)) continue;
                     if (loop && from == seed && start < laneCount && link.To < laneCount) continue;
                     float next = _cost[from] + link.Cost;
                     if ((link.Agents & agent) == 0 || next >= _cost[link.To]) continue;

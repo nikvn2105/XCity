@@ -43,7 +43,6 @@ namespace XCity
             _infoMoreButton.gameObject.SetActive(false);
             _infoPrimaryButton.gameObject.SetActive(false);
             CloseInspectorMore();
-            RefreshInfoPolicies(null);
             _infoViewport.offsetMin = new Vector2(14f, InfoFooterTop);
             _farmDeliveryContent.gameObject.SetActive(true);
             _infoScroll.content = _farmDeliveryContent;

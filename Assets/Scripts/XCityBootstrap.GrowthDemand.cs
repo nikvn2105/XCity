@@ -6,8 +6,9 @@ namespace XCity
     public partial class XCityBootstrap
     {
         private GameObject _growthOutlook;
-        private readonly Text[] _growthScores = new Text[(int)GrowthSector.Count];
-        private readonly Text[] _growthReasons = new Text[(int)GrowthSector.Count];
+        private const int DemandSectors = 3;
+        private readonly int?[] _growthDisplayedScores = new int?[DemandSectors];
+        private readonly Text[] _growthScores = new Text[DemandSectors];
 
         private void ToggleGrowthOutlook()
         {
@@ -51,10 +52,6 @@ namespace XCity
                 name.color = accents[i];
                 _growthScores[i] = BuildLabel(row, "", UiTheme.SmallSize, topLeft, Vector2.one,
                     new Vector2(0, -20), Vector2.zero, TextAnchor.MiddleRight);
-                _growthReasons[i] = BuildLabel(row, "", UiTheme.TinySize + 1, Vector2.zero, Vector2.one,
-                    new Vector2(0, 0), new Vector2(0, -21), TextAnchor.UpperLeft);
-                _growthReasons[i].color = UiTheme.TextSoft;
-                _growthReasons[i].supportRichText = true;
             }
         }
 
@@ -67,24 +64,24 @@ namespace XCity
                 return;
             }
 
+            var economy = _worldV2?.City.Economy;
+            if (economy == null) return;
             for (int i = 0; i < _growthScores.Length; i++)
             {
-                GrowthOutlook outlook = _city.GrowthDemand((GrowthSector)i);
-                _growthScores[i].color = outlook.Score > 0 ? UiTheme.Residential :
-                    outlook.Score < 0 ? new Color(1f, .55f, .55f) : UiTheme.TextMuted;
-                _growthScores[i].text = outlook.Score.ToString("+#,##0;-#,##0;0");
-                _growthReasons[i].text = outlook.First.Reason == GrowthReason.None ? UiText.GrowthNoFactors :
-                    FormatGrowthFactor(outlook.First) + FormatNextFactor(outlook.Second) + FormatNextFactor(outlook.Third);
+                int score = (GrowthSector)i switch
+                {
+                    GrowthSector.Housing => economy.ResidentialDemand,
+                    GrowthSector.Retail => economy.CommercialDemand,
+                    _ => economy.IndustrialDemand
+                };
+                _growthScores[i].color = score > 0 ? UiTheme.Residential :
+                    score < 0 ? new Color(1f, .55f, .55f) : UiTheme.TextMuted;
+                if (_growthDisplayedScores[i] != score)
+                {
+                    _growthScores[i].text = score.ToString("+#,##0;-#,##0;0");
+                    _growthDisplayedScores[i] = score;
+                }
             }
         }
-
-        private static string FormatGrowthFactor(GrowthFactor factor)
-        {
-            string marker = factor.Points > 0 ? "<color=#7ddfa9>+</color> " : "<color=#ffa0a0>−</color> ";
-            return marker + UiText.GrowthFactorText(factor);
-        }
-
-        private static string FormatNextFactor(GrowthFactor factor) =>
-            factor.Reason == GrowthReason.None ? "" : "\n" + FormatGrowthFactor(factor);
     }
 }

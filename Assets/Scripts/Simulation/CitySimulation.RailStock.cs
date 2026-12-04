@@ -2,28 +2,6 @@ using System;
 
 namespace XCity
 {
-    internal enum RailEngine : byte { None, Legacy, Light, Standard, Heavy }
-
-    internal enum RailPurchaseIssue { Ready, Route, Wagons, Platform, CargoOnTrain, Funds, SecondTrack, FirstTrain }
-
-    internal readonly struct RailTrainQuote
-    {
-        internal readonly RailPurchaseIssue Issue;
-        internal readonly int Price, OperatingCost, Capacity;
-        internal readonly float Length, Platform;
-
-        internal RailTrainQuote(RailPurchaseIssue issue, int price = 0, int operating = 0,
-            int capacity = 0, float length = 0, float platform = 0)
-        {
-            Issue = issue;
-            Price = price;
-            OperatingCost = operating;
-            Capacity = capacity;
-            Length = length;
-            Platform = platform;
-        }
-    }
-
     public sealed partial class CitySimulation
     {
         private const int RailStockSchemaVersion = 45;
@@ -31,13 +9,7 @@ namespace XCity
         internal const float RailCarSpacing = TransportRules.RailCarSpacing;
         internal const int CargoPerRailWagon = TransportRules.CargoPerRailWagon;
 
-        internal static int RailWagonLimit(RailEngine engine) => engine switch
-        {
-            RailEngine.Light => 2,
-            RailEngine.Standard => 4,
-            RailEngine.Heavy => 6,
-            _ => 0
-        };
+        internal static int RailWagonLimit(RailEngine engine) => TransportRules.RailWagonLimit(engine);
 
         internal static int RailTrainCapacity(RailEngine engine, int wagons, bool freight) =>
             engine == RailEngine.Legacy ? freight ? RailFreightCapacity : RailPassengerCapacity :
@@ -52,9 +24,6 @@ namespace XCity
             _ => 105 + 12 * wagons + 3 * length
         };
 
-        private static int RailTrainCost(RailEngine engine, int wagons, bool freight) =>
-            (engine == RailEngine.Light ? 950 : engine == RailEngine.Standard ? 1650 : 2700) +
-            wagons * (freight ? 245 : 315);
 
         internal RailTrainQuote QuoteRailTrain(int station, int routeId, RailEngine engine, int wagons, bool extra = false)
         {
@@ -88,7 +57,7 @@ namespace XCity
                 CityCell cell = _cells[stop / GridSize, stop % GridSize];
                 platform = Math.Min(platform, cell.RailStationFacing == RoadConnections.None ? 3.55f : 11.6f);
             }
-            int cost = RailTrainCost(engine, wagons, route.Freight);
+            int cost = TransportRules.RailTrainCost(engine, wagons, route.Freight);
             int capacity = RailTrainCapacity(engine, wagons, route.Freight);
             int operation = RailTrainOperations(engine, wagons, route.Freight, path.Length);
             RailPurchaseIssue issue = length > platform ? RailPurchaseIssue.Platform :

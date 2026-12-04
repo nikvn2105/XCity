@@ -16,6 +16,9 @@ namespace XCity.V2
         private readonly List<EntityId> _frontier = new List<EntityId>(), _connected = new List<EntityId>();
         private int _version = -1;
 
+        public int GarbageProduced { get; private set; }
+        public int GarbageCollected { get; private set; }
+
         internal static (CoverageV2 Kind, float Radius) Source(BuildingEntity b)
         {
             if (ParkCatalog.IsPark(b.Model)) return (CoverageV2.Park, 48);
@@ -41,6 +44,7 @@ namespace XCity.V2
                 }
                 _version = buildings.Version;
             }
+            GarbageProduced = GarbageCollected = 0;
             _garbageCapacity.Clear();
             foreach (var id in _sources)
             {
@@ -53,6 +57,11 @@ namespace XCity.V2
                 ref var b = ref buildings.GetSimulationRef(id);
                 var p = b.Footprint.Center;
                 _index.QueryBounds(new Bounds2D(p.X, p.Z, p.X, p.Z), _hits);
+                int units = b.Type == CellType.Residential ? (b.ResidentCount + 3) / 4 :
+                    (ServiceCatalog.Jobs(UtilitiesV2.Facts(b)) + 2) / 3;
+                if (((CityPolicy)(districts?.PolicyFlagsAt(b.DistrictId) ?? 0) & CityPolicy.Recycling) != 0)
+                    units = (units * 80 + 50) / 100;
+                GarbageProduced += units;
                 b.Coverage = CoverageV2.None;
                 foreach (var sourceId in _hits)
                 {
@@ -64,12 +73,9 @@ namespace XCity.V2
                         (!park && !WithinRoadDistance(buildings.Roads, s, b, radius))) continue;
                     if (kind == CoverageV2.Garbage)
                     {
-                        int units = b.Type == CellType.Residential ? (b.ResidentCount + 3) / 4 :
-                            (ServiceCatalog.Jobs(UtilitiesV2.Facts(b)) + 2) / 3;
-                        if (((CityPolicy)(districts?.PolicyFlagsAt(b.DistrictId) ?? 0) & CityPolicy.Recycling) != 0)
-                            units = (units * 80 + 50) / 100;
                         if (_garbageCapacity[sourceId] < units) continue;
                         _garbageCapacity[sourceId] -= units;
+                        GarbageCollected += units;
                     }
                     b.Coverage |= kind;
                 }

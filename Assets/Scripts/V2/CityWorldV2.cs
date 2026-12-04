@@ -24,7 +24,7 @@ namespace XCity.V2
         private EmergencyDispatchV2 _emergency;
         private readonly AudioSamplerV2 _audio;
         private readonly List<EntityId> _hits = new List<EntityId>();
-        private readonly Stack<TerrainPatchDiff> _terrainUndo = new Stack<TerrainPatchDiff>();
+        private readonly Stack<System.Func<bool>> _terrainUndo = new Stack<System.Func<bool>>();
         private float _remainder;
         private float _audioTimer;
         internal RestoredCityV2 City { get; }
@@ -258,14 +258,30 @@ namespace XCity.V2
             if (edits.Count == 0) return;
             var patch = new TerrainPatchDiff(edits);
             patch.Apply(terrain);
-            _terrainUndo.Push(patch);
+            _terrainUndo.Push(() => { patch.Revert(terrain); return true; });
             City.Zones.ResolveOverlaps();
+        }
+
+        internal bool RemoveBuilding(EntityId id)
+        {
+            if (!City.Buildings.TryGet(id, out var building)) return false;
+            if (building.Model != BuildingModel.RailStation) return City.Buildings.RemoveBuilding(id);
+            if (!City.RemoveStation(id, out var undo)) return false;
+            _terrainUndo.Push(undo);
+            return true;
+        }
+
+        internal bool PlaceBuilding(BuildingModel model, Vec2 point)
+        {
+            if (!City.Buildings.TryPlaceManual(model, point, 0, 1, out var command)) return false;
+            if (model == BuildingModel.RailStation) _terrainUndo.Push(command.Undo);
+            return true;
         }
 
         internal bool UndoTerrain()
         {
             if (_terrainUndo.Count == 0) return false;
-            _terrainUndo.Pop().Revert(City.Terrain);
+            if (!_terrainUndo.Pop()()) return false;
             City.Zones.ResolveOverlaps();
             return true;
         }

@@ -54,25 +54,16 @@ namespace XCity
             get
             {
 #if XCITY_CAPTURE_PREVIEW
-                return _previewOutput != null && (HasTerrainArg("-xcityBuildCardArt") ||
-                    HasTerrainArg("-xcityStatisticsPreview") || HasTerrainArg("-xcityBuildBarPreview") ||
-                    HasTerrainArg("-xcityHudPreview") || HasTerrainArg("-xcitySettingsPreview") ||
-                    HasTerrainArg("-xcityCameraControlsPreview") || HasTerrainArg("-xcityUiKitPreview"));
+                return _previewOutput != null && HasTerrainArg("-xcityBuildCardArt");
 #else
                 return false;
 #endif
             }
         }
 
-        private CitySimulation OpenStartupCity()
-        {
 #if XCITY_CAPTURE_PREVIEW
-            // The screenshot city funds every fixture and several simulation ticks.
-            if (UsingLegacyCapture) return XCityPreviewCity.Create(startingMoney: 900000);
+        private CitySimulation OpenStartupCity() => XCityPreviewCity.Create(startingMoney: 900000);
 #endif
-            // Shared HUD components still need a backing city during construction.
-            return new CitySimulation();
-        }
 
         private V2.RestoredCityV2 ReadMenuWorldV2()
         {
@@ -483,21 +474,14 @@ namespace XCity
                 CloseMenuDialog();
                 if (name == previous) return;
                 bool success;
-                try
+                var store = StoreV2(slot);
+                if (!store.Exists) success = false;
+                else if (_worldV2 != null && _activeSaveSlot == slot) success = WriteV2(store, _worldV2.City, name);
+                else
                 {
-                    var store = StoreV2(slot);
-                    if (!store.Exists) success = false;
-                    else if (_worldV2 != null && _activeSaveSlot == slot) success = WriteV2(store, _worldV2.City, name);
-                    else
-                    {
-                        var result = store.Load(out var city);
-                        success = (result is V2.SnapshotLoadResult.Success or V2.SnapshotLoadResult.RecoveredBackup) &&
-                            WriteV2(store, city, name);
-                    }
-                }
-                finally
-                {
-                    _city.ActivateTerrain();
+                    var result = store.Load(out var city);
+                    success = (result is V2.SnapshotLoadResult.Success or V2.SnapshotLoadResult.RecoveredBackup) &&
+                        WriteV2(store, city, name);
                 }
                 if (!success) SetMenuNotice(UiText.RenameCityFailed);
                 else

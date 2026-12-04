@@ -13,15 +13,14 @@ namespace XCity
             Application.runInBackground = true;
             _simSpeed = 0f;
             yield return null;
-            int center = CitySimulation.LegacyOffset + 16;
-            float position = (center + .5f) * CellSize;
-            _camTarget = new Vector3(position, WorldTerrain.SurfaceY(center, center), position);
+            var start = _worldV2.City.Terrain.StartPosition;
+            _camTarget = new Vector3(start.X, _worldV2.City.Terrain.SampleHeight(start.X, start.Z), start.Z);
             _camDistance = 65f;
             _camPitch = 62f;
             _camYaw = 35f;
             _dayNight.SetMode(LightingMode.Day);
             UpdateCameraTransform();
-            RefreshSceneDetail(int.MaxValue);
+            DrawWorldV2();
             ToggleSettings();
             if (!SettingsOpen || _settingsTab != 0)
             {

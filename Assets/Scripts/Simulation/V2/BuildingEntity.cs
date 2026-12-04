@@ -57,6 +57,7 @@ namespace XCity.V2
         public int Money { get; private set; }
         public int Version { get; private set; }
         public event Action<EntityId> BuildingChanged;
+        internal event Action<EntityId> PlacementUndone;
 
         public BuildingManagerV2(RoadNetworkV2 roads, ContinuousHeightmap terrain, int budget,
             ZoneStripSystem zones = null, DistrictManagerV2 districts = null)
@@ -105,6 +106,7 @@ namespace XCity.V2
         internal RoadNetworkV2 Roads => _roads;
         internal ref BuildingEntity GetSimulationRef(EntityId id) => ref _entities.GetRef(id);
         internal void ApplyOperatingResult(int value) => Money = checked(Money + value);
+        internal bool CanRestoreStation(BuildingEntity station) => !_entities.IsIndexOccupied(station.Id.Index) && Fits(station);
         internal void RestoreBuilding(BuildingEntity building)
         {
             if (!building.Id.IsValid || _entities.IsIndexOccupied(building.Id.Index) ||
@@ -122,6 +124,28 @@ namespace XCity.V2
         public void QueryBuildings(Bounds2D bounds, List<EntityId> results) => _index.QueryBounds(bounds, results);
 
         internal long NetConstructionSpending { get; private set; }
+
+        internal bool SetUtilityOutput(EntityId id, int percent)
+        {
+            if (!_entities.TryGet(id, out var b) || UtilityCatalog.Kind(UtilitiesV2.Facts(b)) == UtilityKind.None) return false;
+            int output = UtilityCatalog.ClampOutput(percent);
+            if (output == UtilityCatalog.Output(UtilitiesV2.Facts(b))) return false;
+            _entities.GetRef(id).UtilityOutput = output == UtilityCatalog.DefaultOutput ? (byte)0 : (byte)output;
+            Notify(id);
+            return true;
+        }
+
+        internal bool InstallUtilityModule(EntityId id)
+        {
+            if (!_entities.TryGet(id, out var b) || b.HasUtilityModule) return false;
+            int price = UtilityCatalog.ModuleCost(b.Model);
+            if (price <= 0 || Money < price) return false;
+            Money -= price;
+            NetConstructionSpending += price;
+            _entities.GetRef(id).HasUtilityModule = true;
+            Notify(id);
+            return true;
+        }
 
         internal void Upgrade(ref BuildingEntity building)
         {
@@ -388,6 +412,7 @@ namespace XCity.V2
             NetConstructionSpending -= cmd.Cost;
             _undo.Pop();
             _redo.Push(cmd);
+            PlacementUndone?.Invoke(b.Id);
             Notify(b.Id);
             return true;
         }

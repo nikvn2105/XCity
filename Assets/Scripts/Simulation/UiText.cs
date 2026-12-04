@@ -242,6 +242,8 @@ namespace XCity
         internal static string HousingMigrationLine(string period, MigrationCounts counts) =>
             $"{period}    Đến {counts.arrived:N0}    Đi {counts.Departed:N0}    Tăng ròng {counts.arrived - counts.Departed - counts.displaced:+#,0;-#,0;0}";
 
+        internal static string HousingDepartureBreakdown(MigrationCounts m) =>
+            $"Thiếu đường: {m.road:N0} · Điện: {m.power:N0} · Nước sạch: {m.water:N0} · Thoát nước: {m.sewage:N0} · Hài lòng thấp: {m.happiness:N0}";
         internal static string HousingDisplaced(int count) => $"{count:N0} người mất chỗ ở do phá dỡ";
 
         internal static string HousingReason(HousingIssue issue) => issue switch
@@ -1003,6 +1005,8 @@ namespace XCity
         public const string View = "Xem";
         internal const string BuildView = "Xem / Di chuyển";
         internal const string BuildResume = "Quay lại xây";
+        internal const string PlaceBuildingHintV2 = "Chạm để đặt công trình";
+        internal const string PanHintV2 = "Kéo để di chuyển. Chạm để xem thông tin.";
         internal const string BuildViewHint = "Kéo để di chuyển. Bấm Quay lại xây để tiếp tục.";
         internal const string BuildOverlays = "Lớp phủ";
         internal const string HudPowerWarning = "Thiếu điện";
@@ -1320,6 +1324,17 @@ namespace XCity
         public const string RiceMill = "Xưởng xay lúa";
         public const string RailStation = "Ga tàu khách";
         internal const string FreightRailStation = "Ga tàu hàng";
+        internal const string NeedConnectedPassengerStations = "Chọn ga khác có ray nối tới ga đi, đủ chiều dài và đủ ngân sách.";
+        internal static string EntityActionHint(bool train, bool field) => train ?
+            "Chọn ga đích có ray nối tới ga này." :
+            field ? "Kéo vẽ ranh ruộng rồi bấm Áp dụng" : "Chạm cạnh trường để đặt dãy lớp rồi bấm Áp dụng";
+        internal const string RailChooseDestination = "Chọn lại ga đích";
+        internal static string PassengerWagons(int wagons, int limit) => $"{wagons}/{limit} toa";
+        internal static string PassengerQuote(RailTrainQuote quote) =>
+            quote.Issue == RailPurchaseIssue.Route ? NeedConnectedPassengerStations :
+            quote.Issue == RailPurchaseIssue.Platform ? "Đường ray ngắn hơn chiều dài đoàn tàu." :
+            quote.Price == 0 ? RailBuyStatus(quote.Issue) :
+            $"{Price(quote.Price, false)} · {quote.Capacity} chỗ · {quote.Length:0} m\nVận hành ${quote.OperatingCost:N0}/lượt · {RailBuyStatus(quote.Issue)}";
         internal const string RailBuy = "Mua tàu";
         internal const string RailBuyPassenger = "Tàu khách";
         internal const string RailBuyFreight = "Tàu hàng";
@@ -1533,6 +1548,9 @@ namespace XCity
         public const string Locked = "Khóa";
         public const string InfoTitle = "Thông tin ô";
         public const string FocusInspectedCell = "Xem gần";
+        internal const string RemoveExtensionFirst = "Hãy phá phần mở rộng trước khi phá công trình chính.";
+        internal static string UtilityOutputChange(int output, bool increase) =>
+            $"{UtilityOutput} {output}% · {(increase ? "+" : "−")}{UtilityCatalog.OutputStep}%";
         internal const string InspectorMainIssue = "Vấn đề cần chú ý";
         internal const string InspectorMore = "Thêm thao tác";
         internal const string InspectorPin = "Ghim";

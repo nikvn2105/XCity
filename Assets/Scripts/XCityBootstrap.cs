@@ -46,7 +46,8 @@ namespace XCity
         EntranceRamp,
         FreeExitRamp,
         FreeEntranceRamp,
-        UnifiedRamp
+        UnifiedRamp,
+        SchoolExtensionV2, FarmExtensionV2, TrainPurchaseV2
     }
 
     public partial class XCityBootstrap : MonoBehaviour
@@ -85,7 +86,6 @@ namespace XCity
 
         private Text _hudStatusText;
         private Button _undoButton;
-        private Button _loanButton;
         private BuildingModel _activeBuildingModel;
 
         private Material _roadMat;
@@ -160,9 +160,14 @@ namespace XCity
 #if XCITY_CAPTURE_PREVIEW
             _previewOutput = GetPreviewOutputArg();
 #endif
-            _city = OpenStartupCity();
-            _city.DeferTraffic = true;
-            CrashLog.SetMap(_city.Map);
+#if XCITY_CAPTURE_PREVIEW
+            if (UsingLegacyCapture)
+            {
+                _city = OpenStartupCity();
+                _city.DeferTraffic = true;
+                CrashLog.SetMap(_city.Map);
+            }
+#endif
             _nextAutosave = Time.unscaledTime + 15f;
             CreateMaterials();
             SetupEnvironment();
@@ -171,7 +176,7 @@ namespace XCity
             _weather = new WeatherSystem(_cam.transform, transform);
             SyncWeatherAndClock();
             SetupHUD();
-            if (_city.DroppedCellsOnLoad > 0)
+            if (_city != null && _city.DroppedCellsOnLoad > 0)
                 ShowToast(string.Format(UiText.DroppedOnLoad, _city.DroppedCellsOnLoad), UiTheme.Warning, UiIcon.Info);
             RestoreFpsCounter();
             if (_previewOutput == null)
@@ -449,17 +454,20 @@ namespace XCity
 
 
             SetupBuildBar();
-            SetupWorldMap();
+            if (UsingLegacyCapture) SetupWorldMap();
             SetupUXToolbar(_topButtons);
             SetupRotateButtons();
             SetupCameraVerticalSticks();
             SetupCurvatureControls();
             SetupInfoView();
             SetupTutorial();
-            SetupBusPanel();
-            SetupMetroPanel();
-            SetupRailPanel();
-            SetupFerryPanel();
+            if (UsingLegacyCapture)
+            {
+                SetupBusPanel();
+                SetupMetroPanel();
+                SetupRailPanel();
+                SetupFerryPanel();
+            }
 
             SelectTool(BuildTool.Pan);
             RefreshHUD();
@@ -521,28 +529,7 @@ namespace XCity
                 return;
             }
             if (_worldV2 != null) { UpdateWorldV2(); return; }
-#if XCITY_CAPTURE_PREVIEW
-            int previousTrafficVersion = _city.TrafficVersion;
-            bool trafficReady = _city.AdvanceTrafficFrame();
-            if (_city.TrafficVersion != previousTrafficVersion) RefreshHUD();
-            else if (_trafficRoad >= 0 && !RefreshTrafficInspector(SelectedOverlay == CityOverlayMode.Traffic))
-                RefreshHUD();
-            RunSimulationTick(trafficReady);
-            HandleInput();
-            if (_roadEditCity != null) RefreshRoadEdit();
-            if (_farmDeliveryInspection.IsOpen) RefreshInfoViewHUD();
-            else RefreshLiveUtilityInspector();
-            UpdateCameraInertia();
-            UpdateTopBar();
-            UpdateFpsCounter();
-            if (_shoreWarningUntil > 0f && Time.unscaledTime >= _shoreWarningUntil)
-            {
-                _shoreWarningUntil = 0f;
-                RefreshHUD();
-            }
-            UpdateTutorial();
-            if (_activeSaveSlot != 0 && Time.unscaledTime >= _nextAutosave) SaveCity(background: true);
-#endif
+
         }
 
         private void UpdateSafeArea()
@@ -565,7 +552,7 @@ namespace XCity
 
         private void HandleInput()
         {
-            if (_worldMapPanel.activeSelf || _bankruptPanel != null || SettingsOpen) return;
+            if ((_worldMapPanel != null && _worldMapPanel.activeSelf) || _bankruptPanel != null || SettingsOpen) return;
             if (Input.touchCount > 0)
             {
                 HandleTouch();
@@ -743,7 +730,6 @@ namespace XCity
                 SampleCustomPark(position);
             }
             else if (_activeTool == BuildTool.RoadEdit) BeginRoadEditSweep(position);
-            else if (_activeTool == BuildTool.District) BeginDistrictStroke(position);
             else if (UsingFreeRamp) return;
             else if (UsingPresetRamp) PreviewPresetRamp(position);
             else if (_activeTool == BuildTool.Diamond) PreviewDiamond(position);
@@ -782,7 +768,6 @@ namespace XCity
                     _lastPointerPos = position;
                 }
                 HideCurvePreview();
-                _districtLastSample = null;
                 _lastParkTile = null;
                 _lastSidewalkTile = null;
                 return;
@@ -791,7 +776,6 @@ namespace XCity
             if (_farmOwner.HasValue) SampleFarmField(position);
             else if (UsingSidewalkTool) SampleSidewalk(position);
             else if (IsCustomParkTool(_activeTool)) SampleCustomPark(position);
-            else if (_activeTool == BuildTool.District) SampleDistrictStroke(position);
             else if (_roadEditSweeping) ContinueRoadEditSweep(position);
             else if (UsingPresetRamp) PreviewPresetRamp(position);
             else if (_activeTool == BuildTool.Diamond) PreviewDiamond(position);
@@ -904,12 +888,6 @@ namespace XCity
                     _schoolWingSite = site;
                     RefreshSchoolWingPreview();
                 }
-                CancelGesture();
-                return;
-            }
-            if (_activeTool == BuildTool.District)
-            {
-                FinishDistrictStroke(position);
                 CancelGesture();
                 return;
             }
@@ -1075,7 +1053,7 @@ namespace XCity
             if (!_isDragging || _panMoved || _farmDeliveryInspection.IsOpen ||
                 IsPanMovement(position) || IsPointerOverUI(position)) return;
             if (_infoPin.HasValue && !_infoReturn.HasValue) return;
-            if (!TrySelectTrafficRoad(position) && !TryBeginFollowFromPointer(position))
+            if (!TryBeginFollowFromPointer(position))
             {
                 ClearFollow();
                 _inspectedCell = TryInspectCell(position, out var inspected) ? inspected : (Vector2Int?)null;
@@ -1099,7 +1077,6 @@ namespace XCity
             ClearPresetRampPreview();
             if (!preserveFreeRamp) ClearFreeRampPreview();
             ClearDiamondPreview();
-            CancelDistrictStroke();
             CancelRoadEditSweep();
             _lastParkTile = null;
             _lastSidewalkTile = null;
@@ -2426,8 +2403,12 @@ namespace XCity
 
         private void RefreshHUD()
         {
+            if (_worldV2 != null)
+            {
+                RefreshHudV2();
+                return;
+            }
             RefreshRoadEdit();
-            RefreshDistrictPanel();
             RefreshBuildBar();
             RefreshInfoViewHUD();
             if (_schoolWingOwner.HasValue) RefreshSchoolWingPreview();
@@ -2436,7 +2417,6 @@ namespace XCity
             RefreshCurvatureControls();
 
             if (_undoButton != null) _undoButton.interactable = _worldV2?.CanUndoTerrain ?? _city.CanUndoBuild;
-            if (_loanButton != null) _loanButton.interactable = _city.CanTakeLoan;
             RefreshTopBar();
             RefreshBudgetPanel();
             RefreshBusPanel();

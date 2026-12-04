@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -6,27 +7,17 @@ namespace XCity
     public partial class XCityBootstrap
     {
         private static readonly CityPolicy[] Policies = { CityPolicy.TaxIncentive, CityPolicy.Recycling };
-        private readonly Button[] _policyDistrictRows = new Button[CitySimulation.MaxDistricts + 1];
-        private readonly Image[] _policyDistrictColors = new Image[CitySimulation.MaxDistricts + 1];
-        private readonly Text[] _policyDistrictNames = new Text[CitySimulation.MaxDistricts + 1];
-        private readonly Button[,] _policyToggles = new Button[2, 2];
-        private readonly Text[,] _policyToggleText = new Text[2, 2];
+        private readonly List<V2.EntityId> _policyIds = new List<V2.EntityId>();
+        private readonly List<(Button Button, Image Color, Text Name)> _policyRows =
+            new List<(Button, Image, Text)>();
+        private readonly Button[] _policyToggles = new Button[Policies.Length];
+        private readonly Text[] _policyToggleText = new Text[Policies.Length];
         private RectTransform _policyPage, _districtPolicies;
+        private Transform _policyDistrictList;
         private Text _policyDistrictHeading, _policyDistrictEmpty;
-        private int _policyDistrict, _shownPolicyDistrict = -1;
-        private int _policyRevision = -1, _policyDistrictRevision = -1;
-
-        private void OpenDistrictPolicies(int district)
-        {
-            if (_city.GetDistrict(district).id == 0) return;
-            CancelGesture();
-            CloseBuildPicker();
-            if (_budgetPanel == null) BuildBudgetPanel();
-            _budgetPanel.SetActive(true);
-            _budgetPanel.transform.SetAsLastSibling();
-            _policyDistrict = district;
-            ShowBudgetTab(policies: true);
-        }
+        private V2.EntityId _selectedPolicyDistrict;
+        private V2.DistrictManagerV2 _policyManager;
+        private int _policyDistrictRevision = -1;
 
         private void BuildPolicyPage()
         {
@@ -40,23 +31,14 @@ namespace XCity
             Transform districts = CreateDistrictList(selector, out _);
             _policyDistrictEmpty = PolicyHeading(districts, UiText.NoPolicyDistricts);
             _policyDistrictEmpty.color = UiTheme.TextMuted;
-            for (int id = 1; id <= CitySimulation.MaxDistricts; id++)
-            {
-                int scope = id;
-                _policyDistrictRows[id] = AddDistrictChoice(districts, () =>
-                {
-                    _policyDistrict = scope;
-                    RefreshPolicyPage();
-                }, out _policyDistrictColors[id], out _policyDistrictNames[id]);
-            }
+            _policyDistrictList = districts;
 
             RectTransform detail = BuildRect(_policyPage, "PolicyDetails", Vector2.zero, Vector2.one,
                 new Vector2(223f, 0f), Vector2.zero);
             AddPolicyColumn(detail);
-            AddPolicySection(detail, UiText.CityWidePolicies, 0);
             _districtPolicies = BuildRect(detail, "DistrictPolicies", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
             AddPolicyColumn(_districtPolicies);
-            _policyDistrictHeading = AddPolicySection(_districtPolicies, "", 1);
+            _policyDistrictHeading = AddPolicySection(_districtPolicies, "");
             _policyDistrictHeading.supportRichText = false;
         }
 
@@ -77,17 +59,17 @@ namespace XCity
             return label;
         }
 
-        private Text AddPolicySection(Transform parent, string heading, int section)
+        private Text AddPolicySection(Transform parent, string heading)
         {
             Text label = PolicyHeading(parent, heading);
-            AddPolicyRow(parent, section, 0, UiText.TaxIncentive, UiText.TaxIncentiveDescription,
+            AddPolicyRow(parent, 0, UiText.TaxIncentive, UiText.TaxIncentiveDescription,
                 UiText.TaxIncentiveFee);
-            AddPolicyRow(parent, section, 1, UiText.RecyclingPolicy, UiText.RecyclingPolicyDescription,
+            AddPolicyRow(parent, 1, UiText.RecyclingPolicy, UiText.RecyclingPolicyDescription,
                 UiText.RecyclingPolicyFee);
             return label;
         }
 
-        private void AddPolicyRow(Transform parent, int section, int index, string name, string description, string fee)
+        private void AddPolicyRow(Transform parent, int index, string name, string description, string fee)
         {
             GameObject card = CreatePanel(parent, "Policy", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, UiTheme.Inset);
             UiTheme.Round(card.GetComponent<Image>(), outline: false);
@@ -107,67 +89,63 @@ namespace XCity
 
             Button toggle = DistrictButton(card.transform, "", () =>
             {
-                int scope = section == 0 ? 0 : _policyDistrict;
-                if ((section != 0 && scope == 0) || !PolicyToggle.TryToggle(_city, scope, Policies[index])) return;
+                var manager = _worldV2.City.Districts;
+                if (!manager.TryGetSummary(_selectedPolicyDistrict, out var district)) return;
+                manager.UpdateMetadata(district.Id, district.Name, district.ColorIndex, district.PolicyFlags ^ (uint)Policies[index]);
+                _policyDistrictRevision = -1;
                 _cityDirty = true;
                 _audio?.PlayBuild();
                 RefreshHUD();
             });
             Place((RectTransform)toggle.transform, Vector2.one, Vector2.one,
                 new Vector2(-162f, -UiTheme.MinTouch - 3f), new Vector2(-6f, -3f));
-            _policyToggles[section, index] = toggle;
-            _policyToggleText[section, index] = toggle.GetComponentInChildren<Text>();
+            _policyToggles[index] = toggle;
+            _policyToggleText[index] = toggle.GetComponentInChildren<Text>();
         }
 
         private void RefreshPolicyPage()
         {
-            bool districtsChanged = _policyDistrictRevision != _city.DistrictVersion;
-            if (!districtsChanged && _policyRevision == _city.PolicyVersion && _shownPolicyDistrict == _policyDistrict)
-                return;
-
-            if (districtsChanged)
+            var manager = _worldV2.City.Districts;
+            if (_policyManager == manager && _policyDistrictRevision == manager.Version) return;
+            if (_policyManager != manager) _selectedPolicyDistrict = default;
+            _policyManager = manager;
+            _policyDistrictRevision = manager.Version;
+            manager.CopyDistrictIds(_policyIds);
+            while (_policyRows.Count < _policyIds.Count)
             {
-                int first = 0;
-                for (int id = 1; id <= CitySimulation.MaxDistricts; id++)
+                int row = _policyRows.Count;
+                var button = AddDistrictChoice(_policyDistrictList, () =>
                 {
-                    DistrictData district = _city.GetDistrict(id);
-                    _policyDistrictRows[id].gameObject.SetActive(district.id != 0);
-                    if (district.id == 0) continue;
-                    if (first == 0) first = id;
-                    _policyDistrictNames[id].text = district.name;
-                    _policyDistrictColors[id].color = DistrictOverlayLayer.DistrictColor(district.color);
-                }
-                if (_city.GetDistrict(_policyDistrict).id == 0) _policyDistrict = first;
-                _policyDistrictEmpty.gameObject.SetActive(first == 0);
+                    _selectedPolicyDistrict = _policyIds[row];
+                    _policyDistrictRevision = -1;
+                    RefreshPolicyPage();
+                }, out var color, out var name);
+                _policyRows.Add((button, color, name));
             }
-
-            _policyDistrictRevision = _city.DistrictVersion;
-            _policyRevision = _city.PolicyVersion;
-            _shownPolicyDistrict = _policyDistrict;
-            _districtPolicies.gameObject.SetActive(_policyDistrict != 0);
-            for (int id = 1; id <= CitySimulation.MaxDistricts; id++)
-                _policyDistrictRows[id].image.color = id == _policyDistrict ? UiTheme.Active : UiTheme.Button;
-            if (_policyDistrict != 0)
-                _policyDistrictHeading.text = _city.GetDistrict(_policyDistrict).name;
-
+            if (!manager.TryGetSummary(_selectedPolicyDistrict, out var selected) && _policyIds.Count > 0)
+            {
+                _selectedPolicyDistrict = _policyIds[0];
+                manager.TryGetSummary(_selectedPolicyDistrict, out selected);
+            }
+            for (int i = 0; i < _policyRows.Count; i++)
+            {
+                var row = _policyRows[i];
+                row.Button.gameObject.SetActive(i < _policyIds.Count);
+                if (i >= _policyIds.Count || !manager.TryGetSummary(_policyIds[i], out var district)) continue;
+                row.Name.text = district.Name;
+                row.Color.color = DistrictOverlayLayer.DistrictColor(district.ColorIndex);
+                row.Button.image.color = district.Id == _selectedPolicyDistrict ? UiTheme.Active : UiTheme.Button;
+            }
+            _policyDistrictEmpty.gameObject.SetActive(_policyIds.Count == 0);
+            _districtPolicies.gameObject.SetActive(_policyIds.Count > 0);
+            if (_policyIds.Count == 0) return;
+            _policyDistrictHeading.text = selected.Name;
             for (int i = 0; i < Policies.Length; i++)
             {
-                RefreshToggle(0, i, 0);
-                if (_policyDistrict != 0) RefreshToggle(1, i, _policyDistrict);
+                bool enabled = (selected.PolicyFlags & (uint)Policies[i]) != 0;
+                _policyToggles[i].image.color = enabled ? UiTheme.Active : UiTheme.Button;
+                _policyToggleText[i].text = enabled ? UiText.PolicyOn : UiText.PolicyOff;
             }
-        }
-
-        private void RefreshToggle(int section, int index, int scope)
-        {
-            CityPolicy policy = Policies[index];
-            bool inherited = PolicyToggle.IsInherited(_city, scope, policy);
-            bool enabled = _city.HasPolicy(scope, policy);
-            Button button = _policyToggles[section, index];
-            button.interactable = !inherited;
-            button.image.color = inherited ? UiTheme.ButtonLocked : enabled ? UiTheme.Active : UiTheme.Button;
-            Text label = _policyToggleText[section, index];
-            label.color = inherited ? UiTheme.TextMuted : UiTheme.Text;
-            label.text = inherited ? UiText.PolicyInherited : enabled ? UiText.PolicyOn : UiText.PolicyOff;
         }
     }
 }

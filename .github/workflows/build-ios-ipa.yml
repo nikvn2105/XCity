@@ -3,12 +3,19 @@ name: Build XCity iOS (.ipa)
 # Manual only: demo tags build the IPA and APK through demo-release.yml.
 on:
   workflow_dispatch:
+    inputs:
+      artifact_id:
+        description: Existing XCity Xcode project artifact ID (leave empty to build Unity)
+        type: string
+        required: false
 
 permissions:
   contents: read
 
 jobs:
   build-unity-ios:
+    if: inputs.artifact_id == ''
+    timeout-minutes: 90
     name: Build Unity Xcode Project
     runs-on: ubuntu-latest
     outputs:
@@ -67,15 +74,42 @@ jobs:
   package-unsigned-ipa:
     name: Compile & Package Unsigned IPA
     needs: build-unity-ios
+    if: ${{ !cancelled() && (needs.build-unity-ios.result == 'success' || inputs.artifact_id != '') }}
+    timeout-minutes: 60
     runs-on: macos-15
     permissions:
       contents: read
-      actions: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: .github/scripts
+      - name: Download existing Xcode project
+        if: inputs.artifact_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ inputs.artifact_id }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
+          artifact=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID")
+          jq -e '.expired == false and (.name == "XCity-XcodeProject" or (.name | startswith("XCity-XcodeProject-v")))' <<< "$artifact" >/dev/null
+          run_id=$(jq -er '.workflow_run.id' <<< "$artifact")
+          source_run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id")
+          jq -e --arg repo "$GITHUB_REPOSITORY" '
+            .head_repository.full_name == $repo and
+            ((.event == "workflow_dispatch" and .path == ".github/workflows/build-ios-ipa.yml") or
+             (.event == "push" and .path == ".github/workflows/demo-release.yml"))
+          ' <<< "$source_run" >/dev/null
+          source_sha=$(jq -er '.head_sha' <<< "$source_run")
+          relation=$(gh api "repos/$GITHUB_REPOSITORY/compare/$source_sha...$GITHUB_SHA" --jq .status)
+          [[ "$relation" == ahead || "$relation" == identical ]]
+          echo "Packaging Xcode project $ARTIFACT_ID from $source_sha (run $run_id)"
+          mkdir -p ios-build
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > ios-build/project.zip
+          unzip -q ios-build/project.zip XCity-XcodeProject.tar -d ios-build
       - name: Download Xcode project
+        if: inputs.artifact_id == ''
         uses: actions/download-artifact@v4
         with:
           name: XCity-XcodeProject
@@ -117,7 +151,7 @@ jobs:
       - name: Verify and package unsigned IPA
         shell: bash
         env:
-          DEMO_VERSION: ${{ needs.build-unity-ios.outputs.demo-version }}
+          DEMO_VERSION: ${{ needs.build-unity-ios.outputs.demo-version || inputs.artifact_id }}
         run: |
           shopt -s nullglob
           apps=("$GITHUB_WORKSPACE"/DerivedData/Build/Products/Release-iphoneos/*.app)
@@ -151,12 +185,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: XCity-unsigned-ipa
-          path: XCity-${{ needs.build-unity-ios.outputs.demo-version }}-unsigned.ipa
+          path: XCity-*-unsigned.ipa
           if-no-files-found: error
           retention-days: 14
-
-      # The ~200 MB Xcode project is only a hand-off between the two jobs; free the artifact storage once the IPA is up.
-      - name: Delete intermediate Xcode project artifact
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/${{ needs.build-unity-ios.outputs.xcode-artifact-id }}"

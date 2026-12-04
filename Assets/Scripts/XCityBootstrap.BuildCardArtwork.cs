@@ -183,7 +183,7 @@ namespace XCity
                 panel.gameObject.SetActive(open);
                 thumb.gameObject.SetActive(!open);
                 card.Button.interactable = !open && option.UnlockPopulation <= BuildUnlockPopulation &&
-                    !_city.IsLandmarkBuilt(option.Model);
+                    (_worldV2 != null || !_city.IsLandmarkBuilt(option.Model));
             });
         }
 

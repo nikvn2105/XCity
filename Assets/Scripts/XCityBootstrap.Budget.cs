@@ -8,8 +8,6 @@ namespace XCity
     // line with funding for the five services. Changes apply from the next tick.
     public partial class XCityBootstrap
     {
-        private const int FundingStep = 10;
-
         private GameObject _budgetPanel;
         private Text _budgetSummary, _budgetBalance, _budgetAverage, _budgetCapital, _budgetWarning;
         private Text _budgetCostsTitle;
@@ -20,10 +18,9 @@ namespace XCity
         private Button _budgetTab, _policyTab;
         private long _budgetShownTick = -1;
         private int _budgetShownCash;
-        private CitySimulation _budgetShownCity;
+        private V2.CityWorldV2 _budgetShownCity;
         private readonly Text[] _taxRateTexts = new Text[3];
         private readonly Text[] _taxAmountTexts = new Text[3];
-        private readonly Text[] _fundingTexts = new Text[5];
         private readonly Text[] _spendingTexts = new Text[UiText.SpendingLines.Length];
 
         private bool BudgetOpen => _budgetPanel != null && _budgetPanel.activeSelf;
@@ -72,14 +69,6 @@ namespace XCity
             _statisticsTab = DistrictButton(_budgetPanel.transform, UiText.Statistics, ShowStatisticsTab);
             Place((RectTransform)_statisticsTab.transform, new Vector2(0f, 1f), new Vector2(0f, 1f),
                 new Vector2(284f, -99f), new Vector2(408f, -99f + UiTheme.MinTouch));
-            _logisticsTab = DistrictButton(_budgetPanel.transform, UiText.LogisticsTab, ShowLogisticsTab);
-            Place((RectTransform)_logisticsTab.transform, new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(416f, -99f), new Vector2(540f, -99f + UiTheme.MinTouch));
-            if (_worldV2 != null)
-            {
-                _policyTab.gameObject.SetActive(false);
-                _logisticsTab.gameObject.SetActive(false);
-            }
             _budgetTab.image.color = UiTheme.Active;
             _budgetAccounts = BuildRect(_budgetPanel.transform, "Accounts", Vector2.zero, Vector2.one,
                 new Vector2(20f, 10f), new Vector2(-20f, -110f));
@@ -122,26 +111,8 @@ namespace XCity
             _farmIncome = AddBudgetRow(income, UiText.FarmIncome, null, null, out _);
             _cargoExportIncome = AddBudgetRow(income, UiText.CargoExportIncome, null, null, out _);
 
-            _loanButton = DistrictButton(income, UiText.TakeLoan, () =>
-            {
-                _cityDirty |= _city.TryTakeLoan();
-                RefreshHUD();
-            });
-            _loanButton.gameObject.SetActive(_worldV2 == null);
-            _loanButton.interactable = _worldV2 == null && _city.CanTakeLoan;
-
             for (int i = 0; i < _spendingTexts.Length; i++)
-            {
-                int service = i - 2; // lines 2-6 are the funded services
-                bool funded = _worldV2 == null && service >= 0 && service < _fundingTexts.Length;
-                Text rate = null;
-                _spendingTexts[i] = funded
-                    ? AddBudgetRow(spending, service == (int)BudgetService.Garbage ? UiText.GarbageBulkOutput : UiText.SpendingLines[i],
-                        () => ChangeFunding((BudgetService)service, -FundingStep),
-                        () => ChangeFunding((BudgetService)service, FundingStep), out rate)
-                    : AddBudgetRow(spending, UiText.SpendingLines[i], null, null, out rate);
-                if (funded) _fundingTexts[service] = rate;
-            }
+                _spendingTexts[i] = AddBudgetRow(spending, UiText.SpendingLines[i], null, null, out _);
         }
 
         private void FitBudgetPanel()
@@ -182,7 +153,6 @@ namespace XCity
 
         private void ShowStatisticsTab()
         {
-            HideLogisticsTab();
             if (_statisticsPage == null) BuildStatisticsPage();
             _statisticsPage.gameObject.SetActive(true);
             _budgetAccounts.gameObject.SetActive(false);
@@ -195,7 +165,6 @@ namespace XCity
 
         private void ShowBudgetTab(bool policies)
         {
-            HideLogisticsTab();
             if (_statisticsPage != null) _statisticsPage.gameObject.SetActive(false);
             _statisticsTab.image.color = UiTheme.Button;
             if (policies && _policyPage == null) BuildPolicyPage();
@@ -285,35 +254,18 @@ namespace XCity
 
         private void ChangeTax(TaxZone zone, int delta)
         {
-            if (_worldV2 != null)
-            {
-                var economy = _worldV2.City.Economy;
-                economy.SetTaxRate(zone, economy.GetTaxRate(zone) + delta);
-            }
-            else _city.SetTaxRate(zone, _city.GetTaxRate(zone) + delta);
+            if (_worldV2 == null) return;
+            var economy = _worldV2.City.Economy;
+            economy.SetTaxRate(zone, economy.GetTaxRate(zone) + delta);
             _budgetShownTick = -1;
             _cityDirty = true;
             _audio?.PlayBuild();
             RefreshBudgetPanel();
         }
 
-        private void ChangeFunding(BudgetService service, int delta)
-        {
-            _city.SetFunding(service, _city.GetFunding(service) + delta);
-            _budgetShownTick = -1;
-            _cityDirty = true;
-            _audio?.PlayBuild();
-            RefreshHUD(); // reach changed: refresh overlays and the info panel too
-        }
-
         private void RefreshBudgetPanel()
         {
-            if (!BudgetOpen) return;
-            if (_logisticsPage != null && _logisticsPage.gameObject.activeSelf)
-            {
-                RefreshLogisticsTab();
-                return;
-            }
+            if (!BudgetOpen || _worldV2 == null) return;
             if (_statisticsPage != null && _statisticsPage.gameObject.activeSelf)
             {
                 RefreshStatisticsPage();
@@ -324,19 +276,18 @@ namespace XCity
                 RefreshPolicyPage();
                 return;
             }
-            if (_budgetShownCity == _city && _budgetShownTick == DisplayTick && _budgetShownCash == (_worldV2?.City.Economy.Money ?? _city.Money)) return;
-            _budgetShownCity = _city;
-            _budgetShownTick = DisplayTick;
-            _budgetShownCash = _worldV2?.City.Economy.Money ?? _city.Money;
-            BudgetReport budget = _worldV2?.City.Economy.Budget ?? _city.LastBudget;
+            var economy = _worldV2.City.Economy;
+            if (_budgetShownCity == _worldV2 && _budgetShownTick == economy.TickCount && _budgetShownCash == economy.Money) return;
+            _budgetShownCity = _worldV2;
+            _budgetShownTick = economy.TickCount;
+            _budgetShownCash = economy.Money;
+            BudgetReport budget = economy.Budget;
             Span<int> taxes = stackalloc int[] { budget.ResidentialTax, budget.CommercialTax, budget.IndustrialTax };
             for (int i = 0; i < 3; i++)
             {
-                _taxRateTexts[i].text = $"{(_worldV2?.City.Economy.GetTaxRate((TaxZone)i) ?? _city.GetTaxRate((TaxZone)i))}%";
+                _taxRateTexts[i].text = $"{economy.GetTaxRate((TaxZone)i)}%";
                 _taxAmountTexts[i].text = $"${taxes[i]:N0}";
             }
-            for (int i = 0; i < _fundingTexts.Length; i++)
-                if (_fundingTexts[i] != null) _fundingTexts[i].text = $"{_city.GetFunding((BudgetService)i)}%";
             _busFareIncome.text = $"${budget.BusFares:N0}";
             _metroFareIncome.text = $"${budget.MetroFares:N0}";
             _railFareIncome.text = $"${budget.RailFares:N0}";
@@ -350,30 +301,12 @@ namespace XCity
                 budget.RailOperations, budget.FerryOperations, budget.Policies, budget.WaterAndSewage };
             for (int i = 0; i < lines.Length; i++)
                 _spendingTexts[i].text = $"${lines[i]:N0}";
-            var economy = _worldV2?.City.Economy;
-            if (economy != null)
-            {
-                _budgetBalance.text = UiText.BudgetBalance(economy.Money, 0);
-                _budgetAverage.text = economy.TickCount == 0 ? UiText.BudgetWaitingForTicks :
-                    UiText.BudgetOperatingAverage((decimal)economy.CumulativeOperatingResult / economy.TickCount, (int)System.Math.Min(economy.TickCount, int.MaxValue));
-                _budgetCapital.text = UiText.TotalConstructionSpending(economy.CumulativeCapex);
-                _budgetWarning.gameObject.SetActive(false);
-                _budgetCostsTitle.gameObject.SetActive(budget.Spending > 0);
-            }
-            else
-            {
-                _budgetBalance.text = _city.Sandbox ? UiText.BudgetSandbox : UiText.BudgetBalance(_budgetShownCash, _worldV2 == null ? _city.LoanBalance : 0);
-                _budgetAverage.text = _city.BudgetSampleCount == 0 ? UiText.BudgetWaitingForTicks :
-                    UiText.BudgetOperatingAverage(_city.AverageOperatingNet, _city.BudgetSampleCount);
-                _budgetCapital.text = _city.Sandbox ? "" : UiText.BudgetCapitalAndBorrowing(_city.BudgetCapitalSpendingToday, _city.BudgetBorrowedToday);
-                long? runway = _city.TicksUntilCashShortfall();
-                bool inDebt = !_city.Sandbox && _city.Money < 0;
-                _budgetWarning.color = inDebt ? new Color(1f, .48f, .48f) : UiTheme.Gold;
-                _budgetWarning.text = inDebt ? UiText.BudgetDebtCountdown(CitySimulation.BankruptcyTicks - _city.TicksInDebt) :
-                    runway.HasValue ? UiText.BudgetRunway(runway.Value) : "";
-                _budgetWarning.gameObject.SetActive(_budgetWarning.text.Length > 0);
-                _budgetCostsTitle.gameObject.SetActive(_city.BudgetSampleCount > 0 && budget.Spending > 0);
-            }
+            _budgetBalance.text = UiText.BudgetBalance(economy.Money, 0);
+            _budgetAverage.text = economy.TickCount == 0 ? UiText.BudgetWaitingForTicks :
+                UiText.BudgetOperatingAverage((decimal)economy.CumulativeOperatingResult / economy.TickCount, (int)System.Math.Min(economy.TickCount, int.MaxValue));
+            _budgetCapital.text = UiText.TotalConstructionSpending(economy.CumulativeCapex);
+            _budgetWarning.gameObject.SetActive(false);
+            _budgetCostsTitle.gameObject.SetActive(budget.Spending > 0);
             for (int rank = 0; rank < _budgetLargestCosts.Length; rank++)
             {
                 int largest = 0;
@@ -384,7 +317,6 @@ namespace XCity
                 if (lines[largest] > 0) label.text = UiText.BudgetLargestCost(UiText.SpendingLines[largest], lines[largest]);
                 lines[largest] = 0;
             }
-            _budgetCapital.gameObject.SetActive(economy != null || !_city.Sandbox);
 
             int net = budget.Net;
             string netColor = net < 0 ? "#ff7a7a" : "#5fe09a";

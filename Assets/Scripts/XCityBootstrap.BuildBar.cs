@@ -628,10 +628,11 @@ namespace XCity
             var item = BuildingCatalog.Get(option.Model);
             var park = ParkCatalog.Get(option.Model);
             int radius = ParkCatalog.IsPark(option.Model) ? park.Radius : ServiceCatalog.Get(option.Model).Radius;
-            int upkeep = _city.FundedUpkeep(option.Model, BuildingCatalog.ServiceUpkeep(option.Model));
+            int baseUpkeep = BuildingCatalog.ServiceUpkeep(option.Model);
+            int upkeep = _worldV2 == null ? _city.FundedUpkeep(option.Model, baseUpkeep) : baseUpkeep;
             if (ServiceCatalog.CivicTier(option.Model) != 0)
                 return UiText.Price(item.Cost, false) + " · " + UiText.SchoolDimensions(BuildingCatalog.Footprint(option.Model)) +
-                    "\n" + UiText.Upkeep(upkeep) + "\n" + UiText.Radius(_city.FundedRadius(option.Model, radius));
+                    "\n" + UiText.Upkeep(upkeep) + "\n" + UiText.Radius(_worldV2 == null ? _city.FundedRadius(option.Model, radius) : radius);
             if (item.Type == CellType.Residential || item.Type == CellType.Commercial)
             {
                 Density density = BuildingCatalog.DensityOf(option.Model);
@@ -846,7 +847,6 @@ namespace XCity
             if (_worldV2 != null) CancelWorldGestureV2();
             _buildViewOnly = false;
             ClearToolPlacement();
-            CloseDistrictTool();
             if (tool != BuildTool.Pan) ClearFollow();
             if (tool == BuildTool.Pan) _activeBuildingModel = BuildingModel.Default;
             else if (BuildingCatalog.UnlockPopulation(_activeBuildingModel) > BuildUnlockPopulation)
@@ -866,7 +866,6 @@ namespace XCity
             ConfigureZoneBuildOverlay();
             _inspectedCell = null;
             _shoreWarningUntil = 0f;
-            if (tool == BuildTool.District && _worldV2 == null) OpenDistrictTool();
             RefreshBuildDockState();
             RefreshHUD();
         }
@@ -879,7 +878,6 @@ namespace XCity
             _pinchFirstId = _pinchSecondId = -1;
             CancelContainerYardChoice();
             CloseRailPurchase();
-            CloseDistrictDialog();
             CloseRoadEdit();
             if (_farmDeliveryInspection.IsOpen) CloseFarmDeliveryInspector();
             _infoReturn = null;

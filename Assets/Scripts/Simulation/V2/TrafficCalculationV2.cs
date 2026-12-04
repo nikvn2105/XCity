@@ -10,6 +10,7 @@ namespace XCity.V2
         private readonly BuildingManagerV2 _buildings;
         private readonly Assignment _sync = new Assignment();
         private int _request;
+        public bool HasTrafficJam { get; private set; }
         public int TrafficFlowPercent { get; private set; } = 100;
 
         public TrafficCalculationV2(BuildingManagerV2 buildings)
@@ -55,13 +56,16 @@ namespace XCity.V2
         private void Publish(Assignment work)
         {
             float load = 0, delay = 0;
+            bool jammed = false;
             for (int i = 0; i < work.EdgeIds.Count; i++)
             {
                 float value = (work.First[i] + work.Second[i]) * .5f / work.Lanes[i];
                 _roads.SetTrafficLoad(work.EdgeIds[i], value);
+                jammed |= value >= 1;
                 load += value;
                 delay += value * Math.Min(value, 4);
             }
+            HasTrafficJam = jammed;
             TrafficFlowPercent = load == 0 ? 100 : (int)Math.Round(100 * load / (load + delay));
         }
 
