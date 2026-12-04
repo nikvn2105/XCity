@@ -120,6 +120,7 @@ jobs:
         run: |
           apk=build/Android/XCity.apk
           unzip -tq "$apk"
+          python3 .github/scripts/verify-mobile-package.py "$apk"
           if unzip -Z1 "$apk" | grep -E '(^|/)XCityOpeningFrames\.zip$'; then
             echo "::error::The Linux opening archive must stay out of mobile packages."
             exit 1
@@ -142,6 +143,9 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 45
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
       - uses: actions/download-artifact@v4
         with:
           name: XCity-XcodeProject-${{ github.ref_name }}
@@ -170,11 +174,13 @@ jobs:
           [ ${#apps[@]} -eq 1 ] || { echo "::error::Expected exactly one Release-iphoneos app"; exit 1; }
           app="${apps[0]}"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = com.nikstudiovn.xcity
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CADisableMinimumFrameDurationOnPhone' "$app/Info.plist")" = true
           lipo "$app/Frameworks/UnityFramework.framework/UnityFramework" -verify_arch arm64
           mkdir -p ipa-out/Payload
           ditto "$app" "ipa-out/Payload/$(basename "$app")"
           ditto -c -k --keepParent ipa-out/Payload "XCity-${GITHUB_REF_NAME}-unsigned.ipa"
           unzip -tq "XCity-${GITHUB_REF_NAME}-unsigned.ipa"
+          python3 .github/scripts/verify-mobile-package.py "XCity-${GITHUB_REF_NAME}-unsigned.ipa"
           if unzip -Z1 "XCity-${GITHUB_REF_NAME}-unsigned.ipa" | grep -E '(^|/)XCityOpeningFrames\.zip$'; then
             echo "::error::The Linux opening archive must stay out of mobile packages."
             exit 1
@@ -195,6 +201,9 @@ jobs:
       contents: read
       actions: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
       - name: Wait for the GitHub Mac job, start Codemagic if it is stuck or failed
         id: watch
         env:
@@ -261,6 +270,7 @@ jobs:
           [ -n "$url" ] || { echo "::error::No IPA in the Codemagic artefacts"; exit 1; }
           curl -fsSL -H "x-auth-token: $CM_TOKEN" -o "XCity-${GITHUB_REF_NAME}-unsigned.ipa" "$url"
           unzip -tq "XCity-${GITHUB_REF_NAME}-unsigned.ipa"
+          python3 .github/scripts/verify-mobile-package.py "XCity-${GITHUB_REF_NAME}-unsigned.ipa"
           if unzip -Z1 "XCity-${GITHUB_REF_NAME}-unsigned.ipa" | grep -E '(^|/)XCityOpeningFrames\.zip$'; then
             echo "::error::The Linux opening archive must stay out of mobile packages."
             exit 1

@@ -72,6 +72,9 @@ jobs:
       contents: read
       actions: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
       - name: Download Xcode project
         uses: actions/download-artifact@v4
         with:
@@ -126,6 +129,7 @@ jobs:
           plist="$app/Info.plist"
           executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" = com.nikstudiovn.xcity
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CADisableMinimumFrameDurationOnPhone' "$plist")" = true
           test "$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$plist")" = 14.0
           test -x "$app/$executable"
           test -x "$app/Frameworks/UnityFramework.framework/UnityFramework"
@@ -137,6 +141,7 @@ jobs:
           ipa="XCity-$DEMO_VERSION-unsigned.ipa"
           ditto -c -k --keepParent ipa-out/Payload "$ipa"
           unzip -tq "$ipa"
+          python3 .github/scripts/verify-mobile-package.py "$ipa"
           if unzip -Z1 "$ipa" | grep -E '(^|/)XCityOpeningFrames\.zip$'; then
             echo "::error::The Linux opening archive must stay out of mobile packages."
             exit 1

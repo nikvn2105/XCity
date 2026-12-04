@@ -277,14 +277,14 @@ namespace XCity
         private void CloseRailPanel()
         {
             if (IsRailRouteTool) SelectTool(BuildTool.Pan);
-            if (_overlays.Mode == CityOverlayMode.PublicTransit) SetBuildBarOverlay(CityOverlayMode.None);
+            if (SelectedOverlay == CityOverlayMode.PublicTransit) SetBuildBarOverlay(CityOverlayMode.None);
         }
 
         private void RefreshRailPanel()
         {
             if (_railPanel == null) return;
             bool editing = IsRailRouteTool && ToolControlsVisible;
-            bool overview = _overlays.Mode == CityOverlayMode.PublicTransit && _railOverview && !IsTransitRouteEditor;
+            bool overview = SelectedOverlay == CityOverlayMode.PublicTransit && _railOverview && !IsTransitRouteEditor;
             bool visible = (editing || overview) && !BudgetOpen;
             if (_railPanel.activeSelf != visible) _railPanel.SetActive(visible);
             if (!visible)

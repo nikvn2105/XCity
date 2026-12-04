@@ -53,7 +53,7 @@ namespace XCity.Tests
         public void BundledSampleCity_LoadsAfterUnityStyleRoundTrip()
         {
             string json = System.IO.File.ReadAllText(System.IO.Path.Combine(
-                AppContext.BaseDirectory, "../../../../../Assets/Resources/XCityDemoCityLegacy.json"));
+                AppContext.BaseDirectory, "../../../../../Tests/Fixtures/legacy-city.json"));
             var options = new System.Text.Json.JsonSerializerOptions { IncludeFields = true };
             var snapshot = System.Text.Json.JsonSerializer.Deserialize<CitySnapshot>(json, options);
             LikeJsonUtility(snapshot);

@@ -101,14 +101,14 @@ namespace XCity
         private void CloseMetroPanel()
         {
             if (_activeTool == BuildTool.MetroRoute) SelectTool(BuildTool.Pan);
-            if (_overlays.Mode == CityOverlayMode.PublicTransit) SetBuildBarOverlay(CityOverlayMode.None);
+            if (SelectedOverlay == CityOverlayMode.PublicTransit) SetBuildBarOverlay(CityOverlayMode.None);
         }
 
         private void RefreshMetroPanel()
         {
             if (_metroPanel == null) return;
             bool editing = _activeTool == BuildTool.MetroRoute && ToolControlsVisible;
-            bool all = _overlays.Mode == CityOverlayMode.PublicTransit && !_railOverview && !IsTransitRouteEditor;
+            bool all = SelectedOverlay == CityOverlayMode.PublicTransit && !_railOverview && !IsTransitRouteEditor;
             bool visible = (editing || all) && !BudgetOpen;
             if (_metroPanel.activeSelf != visible) _metroPanel.SetActive(visible);
             if (!visible)

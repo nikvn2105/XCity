@@ -55,7 +55,7 @@ jobs:
         run: |
           files=build/StandaloneLinux64/XCity_Data
           test -f "$files/Managed/XCity.Simulation.dll"
-          cmp BuildSupport/XCityOpeningFrames.zip "$files/StreamingAssets/XCityOpeningFrames.zip"
+          test ! -e "$files/StreamingAssets/XCityOpeningFrames.zip"
           if grep -aFq CapturePreviewShots "$files/Managed/Assembly-CSharp.dll"; then
             echo "::error::Capture routines must stay out of a normal player."
             exit 1

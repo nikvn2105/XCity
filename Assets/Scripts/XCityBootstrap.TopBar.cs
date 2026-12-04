@@ -51,7 +51,6 @@ namespace XCity
         // Builds the top bar inside `bar` (a transparent strip across the top of the safe area).
         private void SetupTopBar(RectTransform bar, Font font)
         {
-            if (_loadedCityLighting is LightingMode mode) _dayNight.SetMode(mode);
             var surface = bar.gameObject.AddComponent<Image>();
             surface.color = UiTheme.Panel;
             UiTheme.Glass(surface);
@@ -195,7 +194,7 @@ namespace XCity
         {
             Transform control = _hudOverlayButton.transform;
             if (control.GetSiblingIndex() < control.parent.childCount - 1) control.SetAsLastSibling();
-            bool selected = _openBuildCategory == _overlayCategory || _overlays.Mode != CityOverlayMode.None;
+            bool selected = _openBuildCategory == _overlayCategory || SelectedOverlay != CityOverlayMode.None;
             Color color = selected ? UiTheme.Selected : UiTheme.HudInset;
             if (_hudOverlayMark.enabled != selected) _hudOverlayMark.enabled = selected;
             if (_hudOverlayButton.colors.normalColor != color) StyleUiButton(_hudOverlayButton, color);

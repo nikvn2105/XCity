@@ -27,6 +27,8 @@ namespace XCity
         private BuildCategory _spotlightCategory;
         private Button _spotlightButton;
 
+        private readonly System.Collections.Generic.List<V2.EntityId> _tutorialBuildings = new System.Collections.Generic.List<V2.EntityId>();
+
         private bool HasAnyOccupiedCell()
         {
             foreach (int _ in _city.OccupiedIndices) return true;
@@ -174,16 +176,33 @@ namespace XCity
         {
             if (!_tutorialActive) return;
             bool hasRoad = false, hasPoweredPlant = false, hasResidential = false, hasBusiness = false, hasWaterPump = false;
-            foreach (int index in _city.OccupiedIndices)
+            if (_worldV2 != null)
             {
-                int x = index / GridSize;
-                int z = index % GridSize;
-                CityCell cell = _city.GetCell(x, z);
-                if (cell.Type == CellType.Road) hasRoad = true;
-                else if (cell.Type == CellType.PowerPlant && _city.Roads.HasRoadAccess(x, z)) hasPoweredPlant = true;
-                else if (cell.Type == CellType.Residential) hasResidential = true;
-                else if (cell.Type == CellType.Commercial || cell.Type == CellType.Industrial) hasBusiness = true;
-                if (UtilityCatalog.Kind(cell) == UtilityKind.Water) hasWaterPump = true;
+                var world = _worldV2.City;
+                hasRoad = world.Roads.EdgeCount > 0;
+                world.Buildings.CopyIds(_tutorialBuildings);
+                foreach (var id in _tutorialBuildings)
+                {
+                    if (!world.Buildings.TryGet(id, out var building)) continue;
+                    hasPoweredPlant |= building.Type == CellType.PowerPlant && building.Access.IsValid;
+                    hasResidential |= building.Type == CellType.Residential;
+                    hasBusiness |= building.Type is CellType.Commercial or CellType.Industrial;
+                    hasWaterPump |= building.Model is BuildingModel.WaterPump or BuildingModel.LargeWaterPump;
+                }
+            }
+            else
+            {
+                foreach (int index in _city.OccupiedIndices)
+                {
+                    int x = index / GridSize;
+                    int z = index % GridSize;
+                    CityCell cell = _city.GetCell(x, z);
+                    if (cell.Type == CellType.Road) hasRoad = true;
+                    else if (cell.Type == CellType.PowerPlant && _city.Roads.HasRoadAccess(x, z)) hasPoweredPlant = true;
+                    else if (cell.Type == CellType.Residential) hasResidential = true;
+                    else if (cell.Type == CellType.Commercial || cell.Type == CellType.Industrial) hasBusiness = true;
+                    if (UtilityCatalog.Kind(cell) == UtilityKind.Water) hasWaterPump = true;
+                }
             }
 
             int before = _tutorialStep;

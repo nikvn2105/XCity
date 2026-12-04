@@ -727,6 +727,7 @@ namespace XCity.V2
         {
             File.Delete(_path);
             File.Delete(_path + ".bak");
+            File.Delete(_path + ".tmp");
         }
 
         internal SnapshotLoadResult Load(out RestoredCityV2 city)

@@ -14,13 +14,11 @@ namespace XCity
             Application.runInBackground = true;
             _simSpeed = 0f;
             _dayNight.SetMode(LightingMode.Day);
-            string directory = Path.Combine(_previewOutput, "management-save-" + Guid.NewGuid().ToString("N"));
-            _save = new CitySave(directory, JsonUtility.ToJson, JsonUtility.FromJson,
-                tick => (int)GameClock.DayAt(tick), Debug.LogWarning, deferTraffic: true);
-            if (!_save.Write(2, UiText.DefaultCityName(2), _city) || !_save.Write(3, UiText.SampleCity, _city))
-                throw new InvalidOperationException("Could not prepare management preview saves.");
-            File.WriteAllText(Path.Combine(directory, "slot-1.json"), "{}");
-
+            Directory.CreateDirectory(SlotDirectory);
+            var sample = V2.XCityPreviewCityV2.BuildDemoCity();
+            StoreV2(2).Write(sample, UiText.DefaultCityName(2));
+            StoreV2(3).Write(sample, UiText.SampleCity);
+            File.WriteAllText(Path.Combine(SlotDirectory, "slot-1.json"), "{");
             _menuBackgroundSlot = 2;
             _menuBackgroundName = UiText.DefaultCityName(2);
             ShowMainMenu();
@@ -43,27 +41,28 @@ namespace XCity
             ToggleSettings();
             MenuPreviewButton(_menuActions.transform, UiText.MenuLoadCity).onClick.Invoke();
             _slotCards[0].Choose.onClick.Invoke();
-            if (!MainMenuOpen || _menuNotice.text != UiText.LoadFailed)
+            if (!MainMenuOpen || _menuDialog == null)
                 throw new InvalidOperationException("Loading a corrupt slot changed the existing error flow.");
+            CloseMenuDialog();
             _slotCards[1].Rename.onClick.Invoke();
             yield return ManagementFrame("rename", _menuDialogPanel, _menuDialog.GetComponentsInChildren<Button>());
             _menuCityName.text = UiText.SampleCity + " 2";
             MenuPreviewButton(_menuDialog.transform, UiText.SaveCityName).onClick.Invoke();
-            if (_save.ReadSummary(2)?.name != UiText.SampleCity + " 2")
+            if (StoreV2(2).ReadSummary()?.name != UiText.SampleCity + " 2")
                 throw new InvalidOperationException("Renaming did not update the save.");
             _slotCards[0].Delete.onClick.Invoke();
             yield return ManagementFrame("delete", _menuDialogPanel, _menuDialog.GetComponentsInChildren<Button>());
             MenuPreviewButton(_menuDialog.transform, UiText.Cancel).onClick.Invoke();
-            if (!_save.HasSave(1)) throw new InvalidOperationException("Cancel deleted a save.");
+            if (!LegacyStore(1).Exists) throw new InvalidOperationException("Cancel deleted a save.");
             _slotCards[0].Delete.onClick.Invoke();
             MenuPreviewButton(_menuDialog.transform, UiText.DeleteCity).onClick.Invoke();
-            if (_save.HasSave(1)) throw new InvalidOperationException("Confirmed deletion did not clear the slot.");
+            if (LegacyStore(1).Exists) throw new InvalidOperationException("Confirmed deletion did not clear the slot.");
             yield return ManagementFrame("slots", _menuWindow, _slotScreen.GetComponentsInChildren<Button>());
 
             OpenSampleCity();
             MenuPreviewButton(_menuDialog.transform, UiText.OverwriteCity);
             CloseMenuDialog();
-            if (!TryReadSampleCity(out _)) throw new InvalidOperationException("The bundled sample city did not load.");
+
             _city.ActivateTerrain();
 
             ShowSlots(creating: true);

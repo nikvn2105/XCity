@@ -257,7 +257,7 @@ namespace XCity
         {
             if (_worldV2 != null || !UsingDeepZoning || !ToolControlsVisible)
             {
-                _overlays.HideZoneBuild();
+                _overlays?.HideZoneBuild();
                 return;
             }
             Color tint = _activeTool == BuildTool.Residential ? UiTheme.Residential :

@@ -140,7 +140,7 @@ namespace XCity.Tests
         [Fact]
         public void DemoAssetHasStablePopulationAndMatchesGenerator()
         {
-            string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../Assets/Resources/XCityDemoCity.json"));
+            string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../Assets/Resources/XCityDemoCityV2.json"));
             var generated = CitySnapshotV2.Capture(XCityPreviewCityV2.BuildDemoCity());
             if (Environment.GetEnvironmentVariable("XCITY_REGENERATE_DEMO_V2") == "1")
                 File.WriteAllText(path, Encode(generated));
@@ -189,6 +189,26 @@ namespace XCity.Tests
             Assert.Equal(JunctionKind.Intersection, ghost.Kind);
             Assert.Equal(Encode(Array.ConvertAll(built.OuterPolygon, p => new SavedPoint(p))),
                 Encode(Array.ConvertAll(ghost.OuterPolygon, p => new SavedPoint(p))));
+        }
+
+        [Fact]
+        public void LegacyHeaderAndDamagedSlotAreSafeToInspectAndDelete()
+        {
+            string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                string path = Path.Combine(directory, "slot-1.json");
+                var slot = new CitySnapshotStoreV2(path, Encode, Decode);
+                File.WriteAllText(path, "{\"summary\":{},\"city\":{}}");
+                Assert.Equal(SnapshotLoadResult.Incompatible, slot.Load(out _));
+                foreach (string suffix in new[] { "", ".tmp", ".bak" }) File.WriteAllText(path + suffix, "{");
+                Assert.Equal(SnapshotLoadResult.Invalid, slot.Load(out _));
+                Assert.Null(slot.ReadSummary());
+                slot.Delete();
+                Assert.Empty(Directory.GetFiles(directory));
+            }
+            finally { Directory.Delete(directory, true); }
         }
 
         [Fact]

@@ -54,11 +54,13 @@ workflows:
           [ ${#apps[@]} -eq 1 ] || { echo "Expected exactly one Release-iphoneos app"; exit 1; }
           app="${apps[0]}"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = com.nikstudiovn.xcity
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CADisableMinimumFrameDurationOnPhone' "$app/Info.plist")" = true
           lipo "$app/Frameworks/UnityFramework.framework/UnityFramework" -verify_arch arm64
           mkdir -p ipa-out/Payload
           ditto "$app" "ipa-out/Payload/$(basename "$app")"
           ditto -c -k --keepParent ipa-out/Payload XCity-unsigned.ipa
           unzip -tq XCity-unsigned.ipa
+          python3 .github/scripts/verify-mobile-package.py XCity-unsigned.ipa
           # The demo release workflow downloads the IPA by this versioned name.
           if [ -n "${DEMO_VERSION:-}" ]; then cp XCity-unsigned.ipa "XCity-$DEMO_VERSION-unsigned.ipa"; fi
       # Phones offer to install a .ipa link instead of saving it; a .zip downloads as a normal file.
