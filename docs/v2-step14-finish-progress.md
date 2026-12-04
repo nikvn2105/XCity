@@ -14,7 +14,7 @@ PR #204 từ `v2/p6-step14-finish` vào `v2/gridless`. Mốc xuất phát là `9
 
 ## Sửa định tuyến nhánh cao tốc
 
-Ở `479cb7a`, truy vấn từ tim đường chọn làn ngược chiều ở cả đầu và cuối. Nhánh lệch về phía bên kia dải phân cách so với chiều xe được mô phỏng. Log LaneGraph có connector từ ramp sang phố nhưng không có connector từ cao tốc vào ramp. Giữ hình học này làm ca xác nhận xe không cắt dải phân cách. Các ca dương bắt đầu ở làn trong, chuyển sang làn ngoài, qua connector vào nhánh rồi đến phố. Đồ thị cũng chỉ nhập cao tốc vào làn ngoài. Sửa ba cảnh báo xUnit2013 ở test tuyến. Kiểm thử tập trung đạt 24/24 trên Linux x64.
+Ở `479cb7a`, truy vấn từ tim đường chọn làn ngược chiều ở cả đầu và cuối. Nhánh lệch về phía bên kia dải phân cách so với chiều xe được mô phỏng. Log LaneGraph có connector từ ramp sang phố nhưng không có connector từ cao tốc vào ramp. Giữ hình học này làm ca xác nhận xe không cắt dải phân cách. Các ca dương bắt đầu ở làn trong, chuyển sang làn ngoài, qua connector vào nhánh rồi đến phố. Xe mô phỏng được quan sát trên ramp và đường phố sau khi chạy. Đồ thị cũng chỉ nhập cao tốc vào làn ngoài. Sửa ba cảnh báo xUnit2013 ở test tuyến. Kiểm thử tập trung đạt 24/24 trên Linux x64.
 
 ## Thanh xây dựng và lớp phủ
 

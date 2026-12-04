@@ -66,6 +66,24 @@ namespace XCity.Tests
                     Assert.False(incoming.RightAdjacentLane.IsValid);
                 }
             }
+            var signals = new TrafficSignalSystemV2(n, graph);
+            var fleet = new VehicleSimulationV2(n, graph, signals);
+            Assert.True(graph.FindNearestLane(start, RoadLaneAgents.Car, out _, out float startDistance));
+            var car = fleet.Spawn(VehicleRole.Car, path, startDistance);
+            Assert.True(car.IsValid);
+            bool droveRamp = false, reachedStreet = false;
+            for (int i = 0; i < 2400 && !reachedStreet; i++)
+            {
+                signals.Step(.1f);
+                fleet.Step(.1f);
+                if (!fleet.TryGetVehicle(car, out var agent) || agent.CurrentLane.IsConnector) continue;
+                var lane = graph.EdgeLanes[agent.CurrentLane.Index];
+                n.TryGetEdge(lane.EdgeId, out var road);
+                droveRamp |= road.Kind == RoadKind.HighwayRamp;
+                reachedStreet = road.Kind == RoadKind.Street;
+            }
+            Assert.True(droveRamp);
+            Assert.True(reachedStreet);
             Assert.True(undo.Undo());
             graph.Build(n);
             Assert.False(graph.FindVehiclePath(start, destination, RoadLaneAgents.Car, path));
