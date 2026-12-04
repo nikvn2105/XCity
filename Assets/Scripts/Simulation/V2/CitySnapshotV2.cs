@@ -495,12 +495,77 @@ namespace XCity.V2
             Clock = clock;
             Lanes = new LaneGraph();
             Lanes.Build(Roads, Terrain);
+            var ids = new List<EntityId>();
+            Buildings.CopyIds(ids);
+            foreach (var id in ids) StationChanged(id);
+            Rails.TrackAdded += bounds =>
+            {
+                Buildings.QueryBuildings(bounds, ids);
+                foreach (var id in ids) StationChanged(id);
+            };
+            Buildings.BuildingChanged += StationChanged;
+            Buildings.PlacementUndone += id =>
+            {
+                if (!_stationNodes.TryGetValue(id, out var node)) return;
+                _ownedSplits.TryGetValue(id, out var splits);
+                StationChanged(id);
+                if (splits != null)
+                    for (int i = splits.Count - 1; i >= 0; i--) Rails.UndoPlatformSplit(splits[i]);
+            };
         }
 
         private readonly List<EntityId> _platformNodes = new List<EntityId>();
+        private readonly Dictionary<EntityId, EntityId> _stationNodes = new Dictionary<EntityId, EntityId>();
+
+        private readonly Dictionary<EntityId, EntityId> _alternateNodes = new Dictionary<EntityId, EntityId>();
+        private readonly Dictionary<EntityId, List<EntityId>> _ownedSplits = new Dictionary<EntityId, List<EntityId>>();
+        private readonly List<EntityId> _platformTracks = new List<EntityId>();
+        private EntityId SplitTrack(EntityId station, RailEdge edge, float parameter)
+        {
+            var node = Rails.SplitPlatform(edge, parameter);
+            if (!_ownedSplits.TryGetValue(station, out var splits)) _ownedSplits.Add(station, splits = new List<EntityId>(2));
+            splits.Add(node);
+            return node;
+        }
+
+        private Func<bool> _restoreRemovedTrains;
+        internal bool RemoveStation(EntityId id, out Func<bool> undo)
+        {
+            undo = null;
+            if (!Buildings.TryGet(id, out var station) || station.Model != BuildingModel.RailStation) return false;
+            _restoreRemovedTrains = null;
+            if (!Buildings.RemoveBuilding(id)) return false;
+            var restore = _restoreRemovedTrains;
+            _restoreRemovedTrains = null;
+            undo = () =>
+            {
+                if (!Buildings.CanRestoreStation(station) || (restore != null && !restore())) return false;
+                Buildings.RestoreBuilding(station);
+                StationChanged(id);
+                return true;
+            };
+            return true;
+        }
+
+        private void StationChanged(EntityId station)
+        {
+            if (Buildings.TryGet(station, out var building))
+            {
+                if (building.Model == BuildingModel.RailStation) AlternatePlatform(station, PlatformNode(station));
+            }
+            else if (_stationNodes.TryGetValue(station, out var node))
+            {
+                _restoreRemovedTrains = Rails.RemoveStationTrains(node);
+                _stationNodes.Remove(station);
+                _alternateNodes.Remove(station);
+                _ownedSplits.Remove(station);
+            }
+        }
+
         private EntityId PlatformNode(EntityId station)
         {
             if (!Buildings.TryGet(station, out var b) || b.Model != BuildingModel.RailStation) return default;
+            if (_stationNodes.TryGetValue(station, out var bound) && Rails.TryGetNode(bound, out _)) return bound;
             Rails.CopyNodeIds(_platformNodes);
             EntityId best = default;
             float nearest = float.PositiveInfinity;
@@ -513,17 +578,74 @@ namespace XCity.V2
                 if (!box.ContainsPoint(point) || d >= nearest || Math.Abs(n.Position.Y - b.Position.Y) > 4) continue;
                 best = id; nearest = d;
             }
+            float reuseRadius = Math.Max(b.Footprint.HalfWidth, b.Footprint.HalfDepth);
+            if (!best.IsValid || nearest >= reuseRadius * reuseRadius)
+            {
+                RailEdge candidate = default;
+                float split = 0;
+                Rails.QueryRails(box.GetBounds(), _platformTracks);
+                foreach (var edgeId in _platformTracks)
+                {
+                    Rails.TryGetEdge(edgeId, out var edge);
+                    edge.Curve.ClosestPoint(box.Center, out float t, out float d);
+                    var point = edge.Curve.Evaluate(t);
+                    if (t <= .0001f || t >= .9999f || d >= nearest ||
+                        !box.ContainsPoint(new Vec2(point.X, point.Z)) || Math.Abs(point.Y - b.Position.Y) > 4) continue;
+                    nearest = d;
+                    split = t;
+                    candidate = edge;
+                }
+                if (candidate.Id.IsValid) best = SplitTrack(station, candidate, split);
+            }
+            if (best.IsValid) _stationNodes[station] = best;
             return best;
         }
+        private EntityId AlternatePlatform(EntityId station, EntityId primary)
+        {
+            if (!primary.IsValid || !Buildings.TryGet(station, out var building) || !Rails.TryGetNode(primary, out var main)) return primary;
+            if (_alternateNodes.TryGetValue(station, out var bound) && Rails.TryGetNode(bound, out _)) return bound;
+            var box = building.Footprint;
+            RailEdge candidate = default;
+            float parameter = 0, nearest = float.PositiveInfinity;
+            EntityId existing = default;
+            Rails.QueryRails(box.GetBounds(), _platformTracks);
+            foreach (var id in _platformTracks)
+            {
+                Rails.TryGetEdge(id, out var edge);
+                if (edge.Start == primary || edge.End == primary) continue;
+                edge.Curve.ClosestPoint(box.Center, out float t, out float distance);
+                var point = edge.Curve.Evaluate(t);
+                if (distance >= nearest || !box.ContainsPoint(new Vec2(point.X, point.Z)) ||
+                    Math.Abs(point.Y - main.Position.Y) > 4) continue;
+                nearest = distance;
+                candidate = edge;
+                parameter = t;
+                float limit = Math.Max(box.HalfWidth, box.HalfDepth);
+                existing = Vec3.DistanceSq(point, edge.Curve.P0) < limit * limit ? edge.Start :
+                    Vec3.DistanceSq(point, edge.Curve.P3) < limit * limit ? edge.End : default;
+            }
+            var alternate = existing.IsValid ? existing : candidate.Id.IsValid ? SplitTrack(station, candidate, parameter) : primary;
+            if (alternate != primary) _alternateNodes[station] = alternate;
+            Rails.BindPlatform(primary, alternate);
+            return alternate;
+        }
+
         internal RailTrainQuote QuotePassengerTrain(EntityId station, EntityId destination, RailEngine engine,
-            int wagons, bool second, out RailEngine existing) =>
-            Rails.QuotePassenger(PlatformNode(station), PlatformNode(destination), engine, wagons, second, Economy.Money, out existing);
+            int wagons, bool second, out RailEngine existing)
+        {
+            var start = PlatformNode(station);
+            var end = PlatformNode(destination);
+            if (second) { start = AlternatePlatform(station, start); end = AlternatePlatform(destination, end); }
+            return Rails.QuotePassenger(start, end, engine, wagons, second, Economy.Money, out existing);
+        }
 
         internal bool TryBuyPassengerTrain(EntityId station, EntityId destination, RailEngine engine = RailEngine.Light,
             int wagons = 2, bool second = false)
         {
-            if (!Rails.SetPassenger(PlatformNode(station), PlatformNode(destination), engine, wagons, second,
-                Economy.Money, out int price)) return false;
+            var start = PlatformNode(station);
+            var end = PlatformNode(destination);
+            if (second) { start = AlternatePlatform(station, start); end = AlternatePlatform(destination, end); }
+            if (!Rails.SetPassenger(start, end, engine, wagons, second, Economy.Money, out int price)) return false;
             Economy.BookRollingStock(price);
             return true;
         }
@@ -720,11 +842,12 @@ namespace XCity.V2
                     rail.RestoreEdge(saved.Id.Value, saved.Start.Value, saved.End.Value, saved.Curve.Value);
                 }
                 foreach (var shuttle in snapshot.PurchasedShuttles ?? Array.Empty<SavedShuttle>())
-                    if (!rail.RestoreShuttle(shuttle)) return SnapshotLoadResult.Invalid;
+                    if (!rail.RestoreShuttle(shuttle, deferPairCheck: true)) return SnapshotLoadResult.Invalid;
                 var economy = new CityEconomyV2(buildings, districts, snapshot.RandomState);
                 economy.RestoreState(snapshot);
                 city = new RestoredCityV2(economy, map, rail, snapshot.BusStops ?? Array.Empty<SavedBusStop>(),
                     Array.ConvertAll(snapshot.TransitRoutes ?? Array.Empty<SavedTransitRoute>(), CopyRoute), snapshot.GameClock);
+                if (!rail.ValidShuttlePairs()) { city = null; return SnapshotLoadResult.Invalid; }
                 return SnapshotLoadResult.Success;
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or OverflowException or KeyNotFoundException)

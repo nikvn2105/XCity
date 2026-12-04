@@ -75,7 +75,7 @@ namespace XCity
             if (!_confirmRemovalV2) { _confirmRemovalV2 = true; RefreshInspectorV2(); return; }
             var city = _worldV2.City;
             bool removed = false;
-            if (_inspectBuildingV2.IsValid) removed = city.Buildings.RemoveBuilding(_inspectBuildingV2);
+            if (_inspectBuildingV2.IsValid) removed = _worldV2.RemoveBuilding(_inspectBuildingV2);
             else if (_inspectRoadV2.IsValid && city.Roads.RemoveEdge(_inspectRoadV2))
             {
                 city.Zones.SyncWithRoadNetwork();

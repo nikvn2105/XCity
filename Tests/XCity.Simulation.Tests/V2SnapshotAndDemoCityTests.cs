@@ -149,6 +149,112 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void LegacyStationsInsideLongTrackPreserveExistingServiceAndCanPurchaseAndUndoDemolition()
+        {
+            var city = RestoredCityV2.Create(MapSpec.Classic, 100000);
+            var a = new Vec3(500, 0, 850);
+            var b = new Vec3(1300, 0, 850);
+            var from = city.Rails.AddNode(a);
+            var to = city.Rails.AddNode(b);
+            city.Rails.AddEdge(from, to, CubicBezier3D.Line(a, b));
+            Assert.True(city.Rails.SetPassenger(from, to, RailEngine.Light, 2, false, 100000, out _));
+            city.Rails.StepTrains(7);
+            var first = Put(1, 680);
+            var second = Put(2, 1020);
+            var save = CitySnapshotV2.Capture(city);
+            Assert.Single(save.RailEdges);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(save, out var loaded));
+            Assert.Equal(3, loaded.Rails.Edges.Count);
+            Assert.Equal(save.PurchasedShuttles[0].Distance, CitySnapshotV2.Capture(loaded).PurchasedShuttles[0].Distance);
+            Assert.True(loaded.TryBuyPassengerTrain(first, second));
+            var local = loaded.Rails.Trains[1];
+            loaded.Rails.StepTrains(9);
+            Assert.True(loaded.Rails.SampleCar(local, 0, out var head, out _, out _, out _));
+            Assert.InRange(head.X, 680f, 1020f);
+            int cost = loaded.Rails.PassengerOperatingCost;
+            Assert.True(loaded.RemoveStation(first, out var undo));
+            Assert.Single(loaded.Rails.Trains);
+            Assert.True(loaded.Rails.PassengerOperatingCost < cost);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(RoundTrip(CitySnapshotV2.Capture(loaded)), out var demolished));
+            Assert.Single(demolished.Rails.Trains);
+            Assert.True(undo());
+            Assert.Equal(cost, loaded.Rails.PassengerOperatingCost);
+            Assert.Contains(local, loaded.Rails.Trains);
+
+            EntityId Put(int i, float x)
+            {
+                var id = new EntityId(i, 1);
+                city.Buildings.RestoreBuilding(new BuildingEntity { Id = id, Model = BuildingModel.RailStation,
+                    Width = 12, Depth = 10, Position = new Vec3(x, 0, 850),
+                    Footprint = Obb2D.FromAngle(new Vec2(x, 850), 6, 5, 0) });
+                return id;
+            }
+        }
+
+        [Fact]
+        public void PlacingTwoTrackStationSplitsBothTracksAndUndoReturnsBothOriginalIds()
+        {
+            var terrain = new ContinuousHeightmap(257, 4);
+            var roads = new RoadNetworkV2(1024);
+            var a = new Vec3(40, 0, 90);
+            var b = new Vec3(930, 0, 90);
+            roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            var buildings = new BuildingManagerV2(roads, terrain, 100000);
+            var rails = new RailNetworkV2(1024);
+            var city = new RestoredCityV2(new CityEconomyV2(buildings), MapSpec.Classic, rails,
+                Array.Empty<SavedBusStop>(), Array.Empty<SavedTransitRoute>(), default);
+            var site = new Vec2(340, 105);
+            Assert.True(buildings.TryPlaceManual(BuildingModel.RailStation, site, 0, 1, out var probe));
+            Assert.True(buildings.TryGet(probe.BuildingId, out var platform));
+            Assert.True(probe.Undo());
+            var original = new EntityId[2];
+            for (int i = 0; i < 2; i++)
+            {
+                var start = new Vec3(80, platform.Position.Y, platform.Position.Z + 2 * i);
+                var end = new Vec3(880, start.Y, start.Z);
+                original[i] = rails.AddEdge(rails.AddNode(start), rails.AddNode(end), CubicBezier3D.Line(start, end));
+            }
+            Assert.True(buildings.TryPlaceManual(BuildingModel.RailStation, site, 0, 1, out var station));
+            Assert.Equal(4, rails.Edges.Count);
+            Assert.True(buildings.TryPlaceManual(BuildingModel.RailStation, new Vec2(650, 105), 0, 1, out var destination));
+            Assert.Equal(6, rails.Edges.Count);
+            Assert.True(city.TryBuyPassengerTrain(station.BuildingId, destination.BuildingId));
+            Assert.True(city.TryBuyPassengerTrain(station.BuildingId, destination.BuildingId, RailEngine.Light, 2, true));
+            Assert.True(destination.Undo());
+            Assert.Empty(rails.Trains);
+            Assert.Equal(0, city.Economy.Budget.RailOperations);
+            Assert.True(station.Undo());
+            Assert.Equal(original, rails.Edges);
+            foreach (var id in original)
+            {
+                Assert.True(rails.TryGetEdge(id, out var edge));
+                Assert.Equal(800f, edge.Curve.Length, 2);
+            }
+        }
+
+        [Fact]
+        public void RemovingTrackCancelsBothFreightAndPassengerAndSplitUndoRestoresOriginalEdge()
+        {
+            var rail = new RailNetworkV2();
+            var a = new Vec3(0, 0, 0);
+            var b = new Vec3(800, 0, 0);
+            var from = rail.AddNode(a);
+            var to = rail.AddNode(b);
+            var id = rail.AddEdge(from, to, CubicBezier3D.Line(a, b));
+            Assert.True(rail.TryGetEdge(id, out var edge));
+            var middle = rail.SplitPlatform(edge, .4f);
+            rail.UndoPlatformSplit(middle);
+            Assert.Equal(id, Assert.Single(rail.Edges));
+            Assert.True(rail.TryGetEdge(id, out var restored));
+            Assert.Equal(to, restored.End);
+            Assert.True(rail.DispatchTrain(from, to, 2, 12, true).IsValid);
+            Assert.True(rail.SetPassenger(from, to, RailEngine.Light, 2, false, 10000, out _));
+            Assert.True(rail.RemoveEdge(id));
+            Assert.Empty(rail.Trains);
+            Assert.Equal(0, rail.PassengerOperatingCost);
+        }
+
+        [Fact]
         public void ComplexRoundTripPreservesStableIds()
         {
             var terrain = new ContinuousHeightmap(129, 4);

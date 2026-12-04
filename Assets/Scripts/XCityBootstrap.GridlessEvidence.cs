@@ -201,7 +201,14 @@ namespace XCity
             ReviewEntityActionV2(stationB.Footprint.Center);
             if (_railOrderPanel == null || !_railOrderPanel.activeSelf || !_railOrderBuy.interactable)
                 throw new InvalidOperationException("The selected passenger stations did not open a valid purchase.");
+            _railOrderEngine = RailEngine.Heavy;
+            _railOrderWagons = TransportRules.RailWagonLimit(_railOrderEngine);
+            RefreshRailPurchase();
+            yield return CaptureSize(1280, 590, "passenger-train-purchase-phone");
             yield return CaptureSize(1120, 840, "passenger-train-purchase");
+            _railOrderEngine = RailEngine.Light;
+            _railOrderWagons = 2;
+            RefreshRailPurchase();
             cash = testCity.Economy.Money;
             _railOrderBuy.onClick.Invoke();
             if (testCity.Economy.Money != cash - TransportRules.RailTrainCost(RailEngine.Light, 2, false) ||

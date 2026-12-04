@@ -26,7 +26,17 @@ namespace XCity.V2
         public int StartingCash { get; private set; }
         public long CumulativeOperatingResult { get; private set; }
         public long CumulativeCapex => _roadCapex + _buildings.NetConstructionSpending - _constructionAtStart;
-        public BudgetReport Budget { get; private set; }
+        private BudgetReport _budget;
+        public BudgetReport Budget
+        {
+            get
+            {
+                var report = _budget;
+                if (PassengerRail != null) report.RailOperations = PassengerRail.PassengerOperatingCost;
+                return report;
+            }
+            private set => _budget = value;
+        }
         public int ResidentialDemand { get; private set; }
         public int CommercialDemand { get; private set; }
         public int IndustrialDemand { get; private set; }

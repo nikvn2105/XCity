@@ -400,7 +400,7 @@ namespace XCity
             }
             else if (_activeTool == BuildTool.Bulldoze)
             {
-                if (_worldV2.FindBuilding(point, out var building)) city.Buildings.RemoveBuilding(building.Id);
+                if (_worldV2.FindBuilding(point, out var building)) _worldV2.RemoveBuilding(building.Id);
                 else if (_worldV2.FindRoad(point, out var edge))
                 {
                     city.Roads.RemoveEdge(edge.Id);
@@ -414,7 +414,7 @@ namespace XCity
                 { node.HasTrafficLight = !node.HasTrafficLight; city.Roads.UpdateNode(node); }
             }
             else if (_activeBuildingModel != BuildingModel.Default &&
-                !city.Buildings.TryPlaceManual(_activeBuildingModel, point, 0, 1, out _))
+                !_worldV2.PlaceBuilding(_activeBuildingModel, point))
                 ShowToast(UiText.InvalidBuildingSite, UiTheme.Warning, UiIcon.Info);
             CancelWorldGestureV2();
         }

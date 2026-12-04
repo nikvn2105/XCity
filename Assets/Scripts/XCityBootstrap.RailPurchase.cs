@@ -29,34 +29,54 @@ namespace XCity
             _railOrderPanel = CreatePanel(_safeAreaRoot, "RailPurchase", Vector2.one, Vector2.one,
                 new Vector2(-356, -464), new Vector2(-12, -92), UiTheme.Panel);
             Transform panel = _railOrderPanel.transform;
-            BuildLabel(panel, UiText.RailBuy, UiTheme.BodySize, Vector2.zero, Vector2.one,
-                new Vector2(12, 324), new Vector2(-58, -8), TextAnchor.MiddleLeft);
-            Add("×", 274, 330, 317, () => SelectTool(BuildTool.Pan), out _);
-            _railOrderSlot = Add("", 12, 330, 255, () =>
+            var layout = panel.gameObject.AddComponent<VerticalLayoutGroup>();
+            layout.padding = new RectOffset(12, 12, 8, 8);
+            layout.spacing = 4;
+            layout.childControlWidth = layout.childControlHeight = true;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = false;
+
+            var header = BuildRect(panel, "Header", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            FixHeight(header.gameObject, UiTheme.MinTouch);
+            BuildLabel(header, UiText.RailBuy, UiTheme.BodySize, Vector2.zero, Vector2.one,
+                Vector2.zero, new Vector2(-UiTheme.MinTouch, 0), TextAnchor.MiddleLeft);
+            var close = BuildButton(header, "Close", Vector2.right, Vector2.one,
+                new Vector2(-UiTheme.MinTouch, 0), Vector2.zero);
+            BuildLabel(close.transform, "×", UiTheme.BodySize, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            close.onClick.AddListener(() => SelectTool(BuildTool.Pan));
+
+            Add(UiText.RailChooseDestination, CloseRailPurchase, out _);
+            _railOrderSlot = Add("", () =>
             {
                 _railOrderSecond = !_railOrderSecond;
                 RefreshRailPurchase();
             }, out _railOrderSlotLabel);
-            Add(UiText.RailChooseDestination, 12, 330, 204, CloseRailPurchase, out _);
-            Add("", 12, 151, 150, () =>
+            Add("", () =>
             {
                 _railOrderEngine = _railOrderEngine == RailEngine.Heavy ? RailEngine.Light : (RailEngine)((int)_railOrderEngine + 1);
                 _railOrderWagons = Mathf.Min(_railOrderWagons, TransportRules.RailWagonLimit(_railOrderEngine));
                 RefreshRailPurchase();
             }, out _railOrderEngineLabel);
-            Add("", 160, 330, 150, () =>
+            Add("", () =>
             {
                 _railOrderWagons = _railOrderWagons % TransportRules.RailWagonLimit(_railOrderEngine) + 1;
                 RefreshRailPurchase();
             }, out _railOrderWagonLabel);
             _railOrderQuoteLabel = BuildLabel(panel, "", UiTheme.SmallSize, Vector2.zero, Vector2.one,
-                new Vector2(12, 65), new Vector2(-12, -174), TextAnchor.UpperLeft);
-            _railOrderBuy = Add(UiText.RailBuy, 12, 330, 12, ConfirmRailPurchase, out _railOrderBuyLabel);
+                Vector2.zero, Vector2.zero, TextAnchor.MiddleLeft);
+            FixHeight(_railOrderQuoteLabel.gameObject, 64);
+            _railOrderBuy = Add(UiText.RailBuy, ConfirmRailPurchase, out _railOrderBuyLabel);
 
-            Button Add(string label, int left, int right, int bottom, UnityEngine.Events.UnityAction action, out Text text)
+            static void FixHeight(GameObject item, float height)
             {
-                var button = BuildButton(panel, label, Vector2.zero, Vector2.zero,
-                    new Vector2(left, bottom), new Vector2(right, bottom + UiTheme.MinTouch));
+                var size = item.AddComponent<LayoutElement>();
+                size.minHeight = size.preferredHeight = height;
+            }
+
+            Button Add(string label, UnityEngine.Events.UnityAction action, out Text text)
+            {
+                var button = BuildButton(panel, label, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+                FixHeight(button.gameObject, UiTheme.MinTouch);
                 text = BuildLabel(button.transform, label, UiTheme.TinySize + 1, Vector2.zero, Vector2.one,
                     new Vector2(4, 2), new Vector2(-4, -2));
                 button.onClick.AddListener(action);

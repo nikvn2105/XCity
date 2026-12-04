@@ -57,6 +57,7 @@ namespace XCity.V2
         public int Money { get; private set; }
         public int Version { get; private set; }
         public event Action<EntityId> BuildingChanged;
+        internal event Action<EntityId> PlacementUndone;
 
         public BuildingManagerV2(RoadNetworkV2 roads, ContinuousHeightmap terrain, int budget,
             ZoneStripSystem zones = null, DistrictManagerV2 districts = null)
@@ -105,6 +106,7 @@ namespace XCity.V2
         internal RoadNetworkV2 Roads => _roads;
         internal ref BuildingEntity GetSimulationRef(EntityId id) => ref _entities.GetRef(id);
         internal void ApplyOperatingResult(int value) => Money = checked(Money + value);
+        internal bool CanRestoreStation(BuildingEntity station) => !_entities.IsIndexOccupied(station.Id.Index) && Fits(station);
         internal void RestoreBuilding(BuildingEntity building)
         {
             if (!building.Id.IsValid || _entities.IsIndexOccupied(building.Id.Index) ||
@@ -410,6 +412,7 @@ namespace XCity.V2
             NetConstructionSpending -= cmd.Cost;
             _undo.Pop();
             _redo.Push(cmd);
+            PlacementUndone?.Invoke(b.Id);
             Notify(b.Id);
             return true;
         }
