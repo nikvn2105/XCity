@@ -94,8 +94,10 @@ namespace XCity
             if (_worldV2.City.Economy.TickCount != previousTick)
             {
                 RecordStatisticsV2();
+                UpdateFirstHints();
                 UpdateTutorialProgress();
             }
+            UpdateTutorial();
             RefreshBudgetPanel();
             HandleInput();
             UpdateCameraInertia();
@@ -180,7 +182,7 @@ namespace XCity
             }
             SetHudWarning(_powerWarning, economy.Utilities.UnpoweredZones > 0);
             SetHudWarning(_waterWarning, economy.Utilities.UnwateredZones > 0);
-            SetHudWarning(_trafficWarning, false);
+            SetHudWarning(_trafficWarning, economy.Traffic.HasTrafficJam);
             for (int i = 0; i < SpeedSteps.Length; i++)
                 _speedButtons[i].color = Mathf.Approximately(_simSpeed, SpeedSteps[i]) ? UiTheme.Selected : Color.clear;
             RefreshClock();

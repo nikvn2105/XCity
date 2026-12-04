@@ -301,9 +301,9 @@ namespace XCity
             Vector2Int end = _curvePreviewEnd.Value;
             var segment = RoadCurve(_roadAnchor.Value, end);
             bool built = _activeTool == BuildTool.Rail ? _city.TryBuildRailCurve(segment) :
-                _straightPairedRoad ? BuildRoadWithSlopeHint(() => _city.TryBuildRoad(_curvePreviewPath, _activeRoadType)) :
+                _straightPairedRoad ? _city.TryBuildRoad(_curvePreviewPath, _activeRoadType) :
                 BuildingElevatedHighway ? _city.TryBuildElevatedHighway(segment, _highwayLevel, out _) :
-                BuildRoadWithSlopeHint(() => _city.TryBuildSliderRoad(segment));
+                _city.TryBuildSliderRoad(segment);
             next = built ? end : null;
             if (built)
             {

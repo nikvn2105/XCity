@@ -363,7 +363,6 @@ namespace XCity
         {
             _vehicles?.RefreshFreightVisibility();
             _overlays?.Update();
-            UpdateDistrictLabels();
             _dirtyWater?.Update();
 
             _rciRefreshTimer += Time.unscaledDeltaTime;

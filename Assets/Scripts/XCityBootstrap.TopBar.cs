@@ -28,7 +28,6 @@ namespace XCity
         private Text _clockText;
         private readonly Image[] _speedButtons = new Image[3];
         private static readonly float[] SpeedSteps = { 0f, 1f, 3f };
-        private float _clockRefreshTimer;
         private long _shownClockDay = -1;
         private int _shownClockSlot = -1;
         private Transform _topButtons;
@@ -42,7 +41,7 @@ namespace XCity
         private readonly List<Toast> _toasts = new List<Toast>(MaxToasts);
 
         // Game time in days since the city was founded; the integer part is the day, the rest the clock.
-        private long DisplayTick => _worldV2?.City.Economy.TickCount ?? _city.TickCount;
+        private long DisplayTick => _worldV2?.City.Economy.TickCount ?? 0;
         private float DisplayRemainder => _worldV2 != null ? _worldV2.TickRemainder : _simulationTimer.Remainder;
         private double GameDays => GameClock.TimeAt(DisplayTick, DisplayRemainder);
 
@@ -306,19 +305,6 @@ namespace XCity
             _clockText.text = $"<size=16><b><color=#ffffff>{UiText.Day}{day + 1}</color></b></size>\n{minutes / 60:00}:{slot % 6 * 10:00}";
         }
 
-        private void UpdateTopBar()
-        {
-            if (_clockText == null) return;
-            _clockRefreshTimer += Time.unscaledDeltaTime;
-            if (_clockRefreshTimer >= 0.25f)
-            {
-                _clockRefreshTimer = 0f;
-                RefreshClock();
-            }
-
-            UpdateToasts();
-        }
-
         private void UpdateToasts()
         {
             for (int i = _toasts.Count - 1; i >= 0; i--)
@@ -404,10 +390,6 @@ namespace XCity
         private float FocusSurfaceY(float worldX, float worldZ)
         {
             if (_worldV2 != null) return _worldV2.City.Terrain.SampleHeight(worldX, worldZ);
-            int x = Mathf.FloorToInt(worldX / CellSize), z = Mathf.FloorToInt(worldZ / CellSize);
-            if ((uint)x < GridSize && (uint)z < GridSize && WorldTerrain.IsSlope(x, z) &&
-                _city.GetCell(x, z).Type is not (CellType.Empty or CellType.Road))
-                return CityChunkRenderer.LotTopY(x, z);
             return WorldTerrain.SurfaceY(worldX, worldZ, CellSize);
         }
 

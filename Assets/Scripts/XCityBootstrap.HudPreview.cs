@@ -57,7 +57,7 @@ namespace XCity
                 throw new InvalidOperationException("The HUD overlay button did not open the overlay picker.");
 
             var utilities = _worldV2.City.Economy.Utilities;
-            bool[] expected = { utilities.UnpoweredZones > 0, utilities.UnwateredZones > 0, false };
+            bool[] expected = { utilities.UnpoweredZones > 0, utilities.UnwateredZones > 0, _worldV2.City.Economy.Traffic.HasTrafficJam };
             CityOverlayMode[] modes = { CityOverlayMode.Power, CityOverlayMode.Water, CityOverlayMode.Traffic };
             for (int i = 0; i < warnings.Length; i++) SetHudWarning(warnings[i], !expected[i]);
             RefreshTopBar();

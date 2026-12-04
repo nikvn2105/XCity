@@ -31,9 +31,29 @@ namespace XCity
             yield return CaptureSize(1120, 840, "v2-tablet");
             ToggleBudget();
             yield return CaptureSize(1120, 840, "v2-budget");
+            ShowBudgetTab(policies: true);
+            if (_policyIds.Count > 0)
+            {
+                var manager = city.Districts;
+                manager.TryGetSummary(_selectedPolicyDistrict, out var districtBefore);
+                _policyToggles[0].onClick.Invoke();
+                if (!manager.TryGetSummary(_selectedPolicyDistrict, out var changed) ||
+                    changed.PolicyFlags != (districtBefore.PolicyFlags ^ (uint)Policies[0]))
+                    throw new InvalidOperationException("The district policy toggle did not update V2.");
+                _policyToggles[0].onClick.Invoke();
+            }
+            yield return CaptureSize(1120, 840, "v2-district-policies");
             ShowStatisticsTab();
             yield return CaptureSize(1120, 840, "v2-statistics");
             ToggleBudget();
+
+            var railMenu = _buildGroups[0].Categories[2];
+            OpenBuildPicker(railMenu);
+            for (int i = 0; i < railMenu.Options.Length; i++)
+                if (railMenu.Cards[i].Button.gameObject.activeSelf != AvailableInWorldV2(railMenu.Options[i]))
+                    throw new InvalidOperationException("A transport card disagrees with V2 availability.");
+            yield return CaptureSize(1120, 840, "v2-transport-tools");
+            CloseBuildPicker();
 
             var start = new Vec3(810, 0, 1290);
             var end = new Vec3(965, 0, 1310);

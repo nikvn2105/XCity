@@ -847,7 +847,6 @@ namespace XCity
             if (_worldV2 != null) CancelWorldGestureV2();
             _buildViewOnly = false;
             ClearToolPlacement();
-            CloseDistrictTool();
             if (tool != BuildTool.Pan) ClearFollow();
             if (tool == BuildTool.Pan) _activeBuildingModel = BuildingModel.Default;
             else if (BuildingCatalog.UnlockPopulation(_activeBuildingModel) > BuildUnlockPopulation)
@@ -867,7 +866,6 @@ namespace XCity
             ConfigureZoneBuildOverlay();
             _inspectedCell = null;
             _shoreWarningUntil = 0f;
-            if (tool == BuildTool.District && _worldV2 == null) OpenDistrictTool();
             RefreshBuildDockState();
             RefreshHUD();
         }
@@ -880,7 +878,6 @@ namespace XCity
             _pinchFirstId = _pinchSecondId = -1;
             CancelContainerYardChoice();
             CloseRailPurchase();
-            CloseDistrictDialog();
             CloseRoadEdit();
             if (_farmDeliveryInspection.IsOpen) CloseFarmDeliveryInspector();
             _infoReturn = null;

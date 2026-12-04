@@ -14,7 +14,6 @@ namespace XCity
         private const float InfoPanelTabletWidth = 328f;
         private const float InfoActionMargin = 12f;
         private const float InfoFooterTop = InfoActionMargin + UiTheme.MinTouch + UiTheme.SpaceMedium;
-        private const float InfoDemolitionSeconds = 3f;
         private const float InfoFocusDistance = 40f;
         private const float InfoFocusSeconds = 0.38f;
         private static readonly Color InfoDemolitionTint = UiTheme.HudInset;
@@ -23,32 +22,14 @@ namespace XCity
         private RectTransform _infoClip;
         private Text _infoBody;
         private RectTransform _infoModularContent;
-        private RectTransform _infoDynamicSection;
-        private RectTransform _infoUpgradeSection;
-        private RectTransform _infoUpgradeGroup;
-        private Button _infoUpgradeToggle;
         private Text _infoTitle;
         private Text _infoSubtitle, _infoPolicies;
-        private Button _infoDistrictButton;
-        private int _infoDistrictId;
-        private readonly Image[] _infoLevelPips = new Image[3];
-        private GameObject _infoLevelPipRow;
-        private Vector2Int? _infoPolicyCell;
-        private int _infoPolicyVersion = -1, _infoPolicyDistrictVersion = -1;
         private Image _infoBadge;
         private Text _infoGlyph;
         private Coroutine _infoSlide;
         private bool _infoOpen;
         private Vector2Int? _infoCell;
         private RectTransform _infoViewport;
-        private Button _infoOverpassLayer;
-        private Text _infoOverpassLayerLabel;
-        private Slider _infoUtilitySlider;
-        private Text _infoUtilityPercent;
-        private GameObject _infoUtilityControls;
-        private Button _infoUtilityModule;
-        private Text _infoUtilityModuleLabel;
-        private float _nextUtilityInspectorRefresh;
         private GameObject _infoActions;
         private Button _infoDemolish;
         private Text _infoDemolishLabel;
@@ -56,13 +37,10 @@ namespace XCity
         private Coroutine _infoFocus;
         private Coroutine _infoDemolitionTimeout;
         private (Vector2Int Cell, CellType Type, BuildingModel Model, int Cost, int BridgeGroup)? _infoDemolition;
-        private float _infoDemolitionUntil;
         private float _activeInfoPanelWidth = InfoPanelWidth;
         private string _infoModularSignature;
         [System.Flags]
         private enum InspectorGroup { Infrastructure = 1, Services = 2, Growth = 4, People = 8, Details = 16, Overlays = 32 }
-
-        private InspectorGroup _infoExpandedGroups;
 
         private void UpdateAtmosphereRanges()
         {
@@ -235,16 +213,6 @@ namespace XCity
         private static bool IsInfoCellInBounds(Vector2Int point) =>
             point.x >= 0 && point.y >= 0 && point.x < GridSize && point.y < GridSize;
 
-        private void RefreshLiveUtilityInspector()
-        {
-            if (Time.unscaledTime < _nextUtilityInspectorRefresh ||
-                !TryGetInfoActionCell(out var point)) return;
-            _nextUtilityInspectorRefresh = Time.unscaledTime + 0.5f;
-            int anchor = _city.BuildingAnchorIndex(point.x, point.y);
-            if (UtilityCatalog.Kind(_city.GetCell(anchor / GridSize, anchor % GridSize)) == UtilityKind.Garbage)
-                RefreshInfoViewHUD();
-        }
-
         private bool TryGetInfoActionCell(out Vector2Int point)
         {
             point = _trafficRoad >= 0
@@ -322,46 +290,9 @@ namespace XCity
             RefreshInspectorV2();
         }
 
-        private bool HasInfoOverlay => _overlays?.Mode is CityOverlayMode.Traffic or CityOverlayMode.Education or
-            CityOverlayMode.Age or CityOverlayMode.FarmSoil or CityOverlayMode.ResidentialGrowth or
-            CityOverlayMode.Power or CityOverlayMode.Water or CityOverlayMode.Garbage || _cityRenderer?.InfoViewEnabled == true;
-
-        private bool IsRightRoutePanelOpen =>
-            (_busPanel != null && _busPanel.activeSelf) ||
-            (_metroPanel != null && _metroPanel.activeSelf) ||
-            (_railPanel != null && _railPanel.activeSelf) ||
-            (_ferryPanel != null && _ferryPanel.activeSelf) ||
-            (_railOrderPanel != null && _railOrderPanel.activeSelf) ||
-            (_containerYardChoicePanel != null && _containerYardChoicePanel.activeSelf);
-
         private void RefreshInfoViewHUD()
         {
             if (_infoPanel != null && _worldV2 != null) RefreshInspectorV2();
-        }
-
-        private void RefreshInfoPolicies(Vector2Int? cell)
-        {
-            if (_infoPolicyCell == cell && _infoPolicyVersion == _city.PolicyVersion &&
-                _infoPolicyDistrictVersion == _city.DistrictVersion) return;
-            _infoPolicyCell = cell;
-            _infoPolicyVersion = _city.PolicyVersion;
-            _infoPolicyDistrictVersion = _city.DistrictVersion;
-
-            _infoDistrictId = cell.HasValue ? _city.LotDistrictAt(cell.Value.x, cell.Value.y) : 0;
-            string districtName = _infoDistrictId > 0 ? _city.GetDistrict(_infoDistrictId).name : null;
-            string policyLabel = cell.HasValue ? UiText.TilePolicies(_city.PolicyAt(cell.Value.x, cell.Value.y)) : "";
-            bool hasDistrict = !string.IsNullOrEmpty(districtName);
-            bool visible = hasDistrict || policyLabel.Length != 0;
-
-            if (visible)
-            {
-                _infoPolicies.text = hasDistrict && policyLabel.Length > 0
-                    ? $"{districtName} · {policyLabel}"
-                    : hasDistrict ? $"{districtName} · {UiText.InspectorDistrictTap}" : policyLabel;
-            }
-            _infoDistrictButton.interactable = _infoDistrictId > 0;
-            _infoDistrictButton.gameObject.SetActive(visible);
-            _infoViewport.offsetMax = new Vector2(_infoViewport.offsetMax.x, visible ? -106f : -74f);
         }
 
         // Problems read red, healthy states green, everything else stays neutral.
