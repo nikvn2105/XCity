@@ -173,30 +173,42 @@ namespace XCity.V2
         public bool TryBuildRoad(RoadBuildPlan plan) => TryBuildRoad(plan, out _);
 
         // The undo reverts the road command and refunds the price only while it is still the latest road edit.
-        public bool TryBuildRoad(RoadBuildPlan plan, out Func<bool> undo)
+        public bool TryBuildRoad(RoadBuildPlan plan, out Func<bool> undo) =>
+            TryBuildRoad(plan, out undo, out _);
+
+        internal bool TryBuildRoad(RoadBuildPlan plan, out Func<bool> undo, out Func<bool> redo)
         {
+            redo = null;
             undo = null;
             if (plan == null || plan.EstimatedCost > Money ||
                 !RoadBuilderV2.CommitRoad(_roads, _buildings.Terrain, plan, out var record)) return false;
-            undo = Charge(plan.EstimatedCost, record);
+            (undo, redo) = Charge(plan.EstimatedCost, record.Undo, record.Redo);
             return true;
         }
 
         public bool TryPlaceDiamond(EntityId highwayEdge, float splitT, RoadKind crossKind, out Func<bool> undo,
-            out RoadBuildFailure failure)
+            out RoadBuildFailure failure) =>
+            TryPlaceDiamond(highwayEdge, splitT, crossKind, out undo, out _, out failure);
+
+        internal bool TryPlaceDiamond(EntityId highwayEdge, float splitT, RoadKind crossKind, out Func<bool> undo,
+            out Func<bool> redo, out RoadBuildFailure failure)
         {
-            undo = null;
+            undo = redo = null;
             failure = RoadBuildFailure.InsufficientFunds;
             if (Money < RoadBuilderV2.DiamondInterchangeCost) return false;
             if (!RoadBuilderV2.TryPlaceDiamondInterchange(_roads, _buildings.Terrain, highwayEdge, splitT, 80, crossKind,
                 out var record, out failure)) return false;
-            undo = Charge(RoadBuilderV2.DiamondInterchangeCost, record);
+            (undo, redo) = Charge(RoadBuilderV2.DiamondInterchangeCost, record.Undo, record.Redo);
             return true;
         }
 
-        public bool TryEditRoad(EntityId edge, RoadKind kind, RoadEditFlags flags, out Func<bool> undo, out RoadBuildFailure failure)
+        public bool TryEditRoad(EntityId edge, RoadKind kind, RoadEditFlags flags, out Func<bool> undo, out RoadBuildFailure failure) =>
+            TryEditRoad(edge, kind, flags, out undo, out _, out failure);
+
+        internal bool TryEditRoad(EntityId edge, RoadKind kind, RoadEditFlags flags, out Func<bool> undo,
+            out Func<bool> redo, out RoadBuildFailure failure)
         {
-            undo = null;
+            undo = redo = null;
             if (!_roads.TryGetEdge(edge, out var current))
             {
                 failure = RoadBuildFailure.InvalidTarget;
@@ -206,7 +218,7 @@ namespace XCity.V2
             failure = RoadBuildFailure.InsufficientFunds;
             if (price > Money) return false;
             if (!RoadBuilderV2.TryEditEdge(_roads, edge, kind, flags, out var record, out failure)) return false;
-            if (record != null) undo = Charge(price, record);
+            if (record != null) (undo, redo) = Charge(price, record.Undo, record.Redo);
             return true;
         }
 
@@ -227,35 +239,41 @@ namespace XCity.V2
         }
 
         internal bool TryBuildTransitRoute(TransitSystemV2 transit, TransitModeV2 mode, IReadOnlyList<SavedId> stops,
-            string name, out Func<bool> undo)
+            string name, out Func<bool> undo) => TryBuildTransitRoute(transit, mode, stops, name, out undo, out _);
+
+        internal bool TryBuildTransitRoute(TransitSystemV2 transit, TransitModeV2 mode, IReadOnlyList<SavedId> stops,
+            string name, out Func<bool> undo, out Func<bool> redo)
         {
-            undo = null;
+            undo = redo = null;
             if (stops == null) return false;
             int price = TransitSystemV2.RouteCost(mode, stops.Count);
             if (price > Money || !transit.TryCreateRoute(mode, stops, name, out var route)) return false;
-            _buildings.ApplyOperatingResult(-price);
-            _roadCapex += price;
-            undo = () =>
-            {
-                if (!transit.RemoveRoute(route)) return false;
-                _buildings.ApplyOperatingResult(price);
-                _roadCapex -= price;
-                return true;
-            };
+            var savedStops = new SavedId[stops.Count];
+            for (int i = 0; i < savedStops.Length; i++) savedStops[i] = stops[i];
+            (undo, redo) = Charge(price, () => transit.RemoveRoute(route),
+                () =>
+                {
+                    if (!transit.TryCreateRoute(mode, savedStops, name, out var restored)) return false;
+                    route = restored;
+                    return true;
+                });
             return true;
         }
 
-        private Func<bool> Charge(int price, RoadBuildUndoRecord record)
+        internal (Func<bool> Undo, Func<bool> Redo) Charge(int price, Func<bool> undo, Func<bool> redo)
         {
-            _buildings.ApplyOperatingResult(-price);
-            _roadCapex += price;
-            return () =>
+            TrySpend(price);
+            return (() =>
             {
-                if (record == null || !record.Undo()) return false;
+                if (!undo()) return false;
                 _buildings.ApplyOperatingResult(price);
                 _roadCapex -= price;
                 return true;
-            };
+            }, () =>
+            {
+                if (Money < price || !redo()) return false;
+                return TrySpend(price);
+            });
         }
 
         internal RailNetworkV2 PassengerRail { get; set; }

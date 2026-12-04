@@ -139,14 +139,14 @@ namespace XCity
                 return;
             }
             string name = UiText.RouteName(_routeModeV2, city.Transit.CountRoutes(_routeModeV2) + 1);
-            if (!city.Economy.TryBuildTransitRoute(city.Transit, _routeModeV2, _routeStopsV2, name, out var undo))
+            if (!city.Economy.TryBuildTransitRoute(city.Transit, _routeModeV2, _routeStopsV2, name, out var undo, out var redo))
             {
                 ShowToast(city.Economy.Money < TransitSystemV2.RouteCost(_routeModeV2, _routeStopsV2.Count)
                     ? UiText.RoadFailure(RoadBuildFailure.InsufficientFunds) : UiText.RouteNeedsStop(_routeModeV2),
                     UiTheme.Warning, UiIcon.Info);
                 return;
             }
-            PushRoadUndoV2(undo);
+            _worldV2.RememberChange(undo, redo);
             ShowToast(UiText.RouteCreated(name), UiTheme.Positive, UiIcon.Info);
             CancelRouteV2();
         }

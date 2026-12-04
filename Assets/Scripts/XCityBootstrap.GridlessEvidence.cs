@@ -54,6 +54,7 @@ namespace XCity
             yield return CaptureSize(1280, 590, "v2-overlay-tools-phone");
             yield return CaptureSize(1120, 840, "v2-overlay-tools-tablet");
 
+            int checkedOverlays = 0;
             foreach (var option in _overlayCategory.Options)
             {
                 if (option.WorldMap) continue;
@@ -61,7 +62,9 @@ namespace XCity
                 if (_worldV2.Overlay != option.Overlay)
                     throw new InvalidOperationException($"Could not select V2 overlay {option.Name}.");
                 yield return null;
+                checkedOverlays++;
             }
+            if (checkedOverlays != 14) throw new InvalidOperationException($"Expected 14 overlay choices, saw {checkedOverlays}.");
             SetBuildBarOverlay(CityOverlayMode.None);
             var railMenu = _buildGroups[0].Categories[2];
             OpenBuildPicker(railMenu);
@@ -121,19 +124,48 @@ namespace XCity
                 throw new InvalidOperationException("V2 road undo did not restore the road network and balance.");
             yield return CaptureSize(1280, 590, "v2-road-undo-phone");
             yield return CaptureSize(1120, 840, "v2-road-undo-tablet");
-            _gestureToolV2 = BuildTool.Road;
-            _startV2 = start;
-            _endV2 = end;
-            _bendV2 = .13f;
-            RequoteRoadV2();
-            ShowRoadReviewV2();
-            _confirmV2.onClick.Invoke();
+            if (!_worldV2.RedoBuild() || city.Roads.EdgeCount <= before || city.Economy.Money != cash - roadCost)
+                throw new InvalidOperationException("V2 road redo did not restore the road network and price.");
+            yield return CaptureSize(1120, 840, "v2-road-redo");
+            SelectTool(BuildTool.Rail);
+            _gestureToolV2 = BuildTool.Rail;
+            _startV2 = new Vec3(810, 0, 1370);
+            _endV2 = new Vec3(965, 0, 1370);
+            int trackCount = city.Rails.Edges.Count, trackCash = city.Economy.Money;
+            ShowRailReviewV2();
+            if (!_railConfirmV2.interactable || city.Rails.Edges.Count != trackCount || city.Economy.Money != trackCash)
+                throw new InvalidOperationException("Rail preview changed the network or balance.");
+            yield return CaptureSize(1120, 840, "v2-rail-review");
+            _railConfirmV2.onClick.Invoke();
+            int railCharge = RailNetworkV2.TrackCost(155);
+            if (city.Rails.Edges.Count != trackCount + 1 || city.Economy.Money != trackCash - railCharge ||
+                !_worldV2.UndoTerrain() || city.Rails.Edges.Count != trackCount || city.Economy.Money != trackCash ||
+                !_worldV2.RedoBuild() || city.Rails.Edges.Count != trackCount + 1 || city.Economy.Money != trackCash - railCharge)
+                throw new InvalidOperationException("Rail confirm, undo or redo did not reconcile track and money.");
+            SelectTool(BuildTool.Pan);
             var point = new Vec2(970, 1320);
             var previous = city.Terrain.SampleHeight(point.X, point.Z);
+            int terrainCash = city.Economy.Money;
             _worldV2.Terraform(point, 14, BuildTool.RaiseTerrain, 0);
-            if (city.Terrain.SampleHeight(point.X, point.Z) <= previous || !_worldV2.UndoTerrain() ||
-                city.Terrain.SampleHeight(point.X, point.Z) != previous)
-                throw new InvalidOperationException("V2 continuous terrain undo changed the field.");
+            float raised = city.Terrain.SampleHeight(point.X, point.Z);
+            if (raised <= previous || !_worldV2.UndoTerrain() ||
+                city.Terrain.SampleHeight(point.X, point.Z) != previous || !_worldV2.RedoBuild() ||
+                city.Terrain.SampleHeight(point.X, point.Z) != raised || city.Economy.Money != terrainCash || !_worldV2.UndoTerrain())
+                throw new InvalidOperationException("V2 continuous terrain undo/redo changed the field or funds.");
+            SelectTool(BuildTool.CivicService);
+            _activeBuildingModel = BuildingModel.SmallPark;
+            var parkPoint = new Vec3(885, city.Terrain.SampleHeight(885, 1355), 1355);
+            int buildingCash = city.Economy.Money;
+            PreviewBuildingV2(parkPoint);
+            if (!_buildPlacementConfirmV2.interactable || !_buildingGhostV2.activeSelf || city.Economy.Money != buildingCash)
+                throw new InvalidOperationException("V2 building preview mutated the city.");
+            yield return CaptureSize(1120, 840, "v2-building-preview");
+            _buildPlacementConfirmV2.onClick.Invoke();
+            int parkPrice = BuildingCatalog.Get(BuildingModel.SmallPark).Cost;
+            if (_buildingGhostV2.activeSelf || city.Economy.Money != buildingCash - parkPrice ||
+                !_worldV2.UndoTerrain() || city.Economy.Money != buildingCash ||
+                !_worldV2.RedoBuild() || city.Economy.Money != buildingCash - parkPrice || !_worldV2.UndoTerrain())
+                throw new InvalidOperationException("V2 building confirm and undo/redo did not reconcile the price.");
             var placement = city.Buildings.TryPlaceManual(BuildingModel.SmallPark, new Vec2(885, 1355), .23f, 1, out var park);
             if (!placement || !city.Buildings.TryGet(park.BuildingId, out var builtPark) ||
                 !_worldV2.FindBuilding(CityWorldV2.Flat(builtPark.Position), out var picked) || picked.Id != park.BuildingId)
@@ -176,16 +208,30 @@ namespace XCity
                 if (!city.Zones.TryGetSlot(id, out var zone) || zone.Blocked) continue;
                 _activeTool = BuildTool.Residential;
                 _fillStripV2 = true;
+                var categoryBefore = zone.Category;
+                if (categoryBefore == ZoneCategory.Residential) continue;
+                int zoneCash = city.Economy.Money;
                 PaintZoneV2(zone.Footprint.Center);
+                CommitZoneStrokeV2();
                 city.Zones.TryGetSlot(id, out zone);
                 painted = zone.Category == ZoneCategory.Residential;
+                if (painted && (!_worldV2.UndoTerrain() || !city.Zones.TryGetSlot(id, out var undone) ||
+                    undone.Category != categoryBefore || !_worldV2.RedoBuild() || !city.Zones.TryGetSlot(id, out var redone) ||
+                    redone.Category != ZoneCategory.Residential || city.Economy.Money != zoneCash))
+                    throw new InvalidOperationException("V2 zoning undo/redo changed the wrong designation or balance.");
                 if (painted) break;
             }
             if (!painted) throw new InvalidOperationException("V2 zone brush could not fill a road strip.");
-            var district = city.Districts.CreateDistrict("Kiểm định", 3, new[] { new Vec2(805, 1280),
-                new Vec2(984, 1298), new Vec2(984, 1370), new Vec2(877, 1350), new Vec2(810, 1360) });
-            if (!city.Districts.TryFindDistrictAt(new Vec2(900, 1328), out var selected) || selected != district)
-                throw new InvalidOperationException("V2 polygon selection failed.");
+            SelectTool(BuildTool.District);
+            _districtPointsV2.AddRange(new[] { new Vec2(805, 1280), new Vec2(984, 1298),
+                new Vec2(984, 1370), new Vec2(877, 1350), new Vec2(810, 1360) });
+            var at = new Vec2(900, 1328);
+            int districtCash = city.Economy.Money;
+            ConfirmPolygonV2();
+            if (!city.Districts.TryFindDistrictAt(at, out var selected) || !_worldV2.UndoTerrain() ||
+                city.Districts.TryGetSummary(selected, out _) || !_worldV2.RedoBuild() ||
+                !city.Districts.TryGetSummary(selected, out _) || city.Economy.Money != districtCash)
+                throw new InvalidOperationException("V2 polygon confirm and undo/redo failed.");
             Directory.CreateDirectory(SlotDirectory);
             File.WriteAllText(Path.Combine(SlotDirectory, "slot-1.json"), "{");
             ShowMainMenu();

@@ -9,10 +9,8 @@ namespace XCity
     // V2 road tools: highway ramps, diamond interchanges, sidewalks, per-edge road edits and road undo.
     public partial class XCityBootstrap
     {
-        private const int RoadUndoDepthV2 = 32;
         private static readonly RoadKind[] EditKindsV2 =
             { RoadKind.Street, RoadKind.OneWay, RoadKind.Avenue, RoadKind.Boulevard, RoadKind.Pedestrian };
-        private readonly List<Func<bool>> _roadUndoV2 = new List<Func<bool>>();
         private readonly List<V2.EntityId> _rampScratchV2 = new List<V2.EntityId>();
         private bool _rampAnchorMissingV2;
         private V2.EntityId _editEdgeV2;
@@ -22,26 +20,14 @@ namespace XCity
         private Button _roadEditConfirmV2, _roadEditKindButtonV2;
         private Text _roadEditLabelV2;
 
-        private bool CanUndoV2 => _worldV2 != null && (_worldV2.CanUndoTerrain || _roadUndoV2.Count > 0);
+        private bool CanUndoV2 => _worldV2?.CanUndo == true;
 
-        private bool UndoWorldV2()
-        {
-            while (_roadUndoV2.Count > 0)
-            {
-                var undo = _roadUndoV2[_roadUndoV2.Count - 1];
-                _roadUndoV2.RemoveAt(_roadUndoV2.Count - 1);
-                if (!undo()) continue;
-                _worldV2.City.Zones.SyncWithRoadNetwork();
-                return true;
-            }
-            return _worldV2.UndoTerrain();
-        }
+        private bool UndoWorldV2() => _worldV2.UndoTerrain();
 
-        private void PushRoadUndoV2(Func<bool> undo)
+        private void RedoWorldV2()
         {
-            if (undo == null) return;
-            if (_roadUndoV2.Count >= RoadUndoDepthV2) _roadUndoV2.RemoveAt(0);
-            _roadUndoV2.Add(undo);
+            CancelWorldGestureV2();
+            if (_worldV2.RedoBuild()) _audio?.PlayBuild();
         }
 
         private RoadKind ToolRoadKindV2(RoadKind fallback) => _activeTool switch
@@ -61,20 +47,57 @@ namespace XCity
                 !RoadBuilderV2.TouchesHighway(roads, end.TargetNode, end.TargetEdge, _rampScratchV2);
         }
 
-        private void PlaceDiamondV2(Vec2 point)
+        private V2.EntityId _diamondEdgeV2;
+        private float _diamondParameterV2;
+
+        private void ReviewDiamondV2(Vec2 point)
         {
             var city = _worldV2.City;
             var snap = _snapV2.Snap(city.Roads, point);
-            if (!city.Roads.TryGetEdge(snap.TargetEdge, out var edge) || edge.Kind != RoadKind.Highway)
+            _diamondEdgeV2 = snap.TargetEdge;
+            _diamondParameterV2 = Mathf.Clamp(snap.EdgeT, .15f, .85f);
+            if (!RoadBuilderV2.QuoteDiamondInterchange(city.Roads, city.Terrain, _diamondEdgeV2,
+                _diamondParameterV2, out var curves, out var failure))
             {
-                ShowToast(UiText.DiamondNeedsHighway, UiTheme.Warning, UiIcon.Info);
+                ShowToast(UiText.RoadFailure(failure), UiTheme.Warning, UiIcon.Info);
+                CancelWorldGestureV2();
                 return;
             }
-            float t = Mathf.Clamp(snap.EdgeT, .15f, .85f);
-            if (city.Economy.TryPlaceDiamond(edge.Id, t, RoadKind.Street, out var undo, out var failure))
+            EnsureDiamondGuides(curves);
+            int price = RoadBuilderV2.DiamondInterchangeCost;
+            ShowSiteReviewV2(UiText.Price(price, false), price <= city.Economy.Money, ConfirmDiamondV2);
+        }
+
+        private readonly List<LineRenderer> _diamondGuidesV2 = new List<LineRenderer>();
+
+        private void EnsureDiamondGuides(CubicBezier3D[] curves)
+        {
+            while (_diamondGuidesV2.Count < curves.Length)
             {
-                PushRoadUndoV2(undo);
+                var guide = new GameObject("V2 interchange preview").AddComponent<LineRenderer>();
+                guide.transform.SetParent(transform, false);
+                guide.sharedMaterial = _roadMat;
+                guide.widthMultiplier = .45f;
+                _diamondGuidesV2.Add(guide);
+            }
+            for (int i = 0; i < curves.Length; i++)
+            {
+                var guide = _diamondGuidesV2[i];
+                guide.positionCount = 2;
+                guide.SetPosition(0, RoadRibbonRenderer.Vector(curves[i].P0) + Vector3.up * .25f);
+                guide.SetPosition(1, RoadRibbonRenderer.Vector(curves[i].P3) + Vector3.up * .25f);
+            }
+        }
+
+        private void ConfirmDiamondV2()
+        {
+            var city = _worldV2.City;
+            if (city.Economy.TryPlaceDiamond(_diamondEdgeV2, _diamondParameterV2, RoadKind.Street,
+                out var undo, out var redo, out var failure))
+            {
+                _worldV2.RememberChange(undo, redo);
                 city.Zones.SyncWithRoadNetwork();
+                CancelWorldGestureV2();
                 ShowToast(UiText.DiamondBuilt, UiTheme.Positive, UiIcon.Info);
             }
             else ShowToast(UiText.RoadFailure(failure), UiTheme.Warning, UiIcon.Info);
@@ -158,13 +181,45 @@ namespace XCity
         private void ConfirmRoadEditV2()
         {
             var city = _worldV2.City;
-            if (city.Economy.TryEditRoad(_editEdgeV2, _editKindV2, _editFlagsV2, out var undo, out var failure))
+            if (city.Economy.TryEditRoad(_editEdgeV2, _editKindV2, _editFlagsV2, out var undo, out var redo, out var failure))
             {
-                PushRoadUndoV2(undo);
+                _worldV2.RememberChange(undo, redo);
                 city.Zones.SyncWithRoadNetwork();
                 CloseRoadEditV2();
             }
             else ShowToast(UiText.RoadFailure(failure), UiTheme.Warning, UiIcon.Info);
+        }
+
+        private GameObject _railReviewV2;
+        private Button _railConfirmV2;
+        private Text _railQuoteV2;
+
+        private void ShowRailReviewV2()
+        {
+            var start = _startV2.Value;
+            var end = _endV2.Value;
+            float length = _worldV2.TrackLength(ref start, ref end, out _, out _);
+            int price = RailNetworkV2.TrackCost(length);
+            if (_railReviewV2 == null)
+            {
+                (_railReviewV2, _railConfirmV2) = CreateUiActionArea(_safeAreaRoot,
+                    UiText.BuildRail, ConfirmRailV2, CancelWorldGestureV2);
+                var rect = (RectTransform)_railReviewV2.transform;
+                rect.offsetMax += Vector2.up * 30f;
+                _railQuoteV2 = BuildLabel(rect, "", UiTheme.SmallSize, Vector2.up, Vector2.one,
+                    new Vector2(8, -28), new Vector2(-8, -4));
+            }
+            _railReviewV2.SetActive(true);
+            _railReviewV2.transform.SetAsLastSibling();
+            _railConfirmV2.interactable = length >= 2 && price <= _worldV2.City.Economy.Money;
+            _railQuoteV2.text = UiText.RoadReviewV2(price, length, 0, RoadSnapKind.None);
+        }
+
+        private void ConfirmRailV2()
+        {
+            if (!_startV2.HasValue || !_endV2.HasValue) return;
+            if (!_worldV2.TryBuildTrack(_startV2.Value, _endV2.Value)) return;
+            CancelWorldGestureV2();
         }
 
         private void CloseRoadEditV2()

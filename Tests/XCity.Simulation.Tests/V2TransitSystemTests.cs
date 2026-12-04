@@ -83,6 +83,16 @@ namespace XCity.Tests
             }
             for (int i = 0; i < stops.Length; i++)
                 Assert.True(service.Delivered((TransitModeV2)i) > 0, ((TransitModeV2)i).ToString());
+            var sample = new CityDaySample
+            {
+                day = 1,
+                busRiders = service.Delivered(TransitModeV2.Bus),
+                metroRiders = service.Delivered(TransitModeV2.Metro),
+                railRiders = service.Delivered(TransitModeV2.RailPassenger),
+                ferryRiders = service.Delivered(TransitModeV2.Ferry)
+            };
+            Assert.Equal(sample.busRiders + sample.metroRiders + sample.railRiders + sample.ferryRiders, sample.PublicTransportRiders);
+            Assert.Contains($"Phà {sample.ferryRiders:N0}", UiText.StatsPoint(sample, 5));
         }
 
         [Fact]

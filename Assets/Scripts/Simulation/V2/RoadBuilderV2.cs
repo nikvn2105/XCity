@@ -372,7 +372,19 @@ namespace XCity.V2
 
         public static bool TryPlaceDiamondInterchange(RoadNetworkV2 network, ContinuousHeightmap terrain, EntityId highwayEdgeId,
             float splitT, float crossHalfLength, RoadKind crossRoadKind, out RoadBuildUndoRecord undo, out RoadBuildFailure failure)
+            => BuildDiamondInterchange(network, terrain, highwayEdgeId, splitT, crossHalfLength, crossRoadKind,
+                false, out _, out undo, out failure);
+
+        internal static bool QuoteDiamondInterchange(RoadNetworkV2 network, ContinuousHeightmap terrain,
+            EntityId highwayEdgeId, float splitT, out CubicBezier3D[] preview, out RoadBuildFailure failure) =>
+            BuildDiamondInterchange(network, terrain, highwayEdgeId, splitT, 80, RoadKind.Street, true,
+                out preview, out _, out failure);
+
+        private static bool BuildDiamondInterchange(RoadNetworkV2 network, ContinuousHeightmap terrain,
+            EntityId highwayEdgeId, float splitT, float crossHalfLength, RoadKind crossRoadKind, bool quote,
+            out CubicBezier3D[] preview, out RoadBuildUndoRecord undo, out RoadBuildFailure failure)
         {
+            preview = null;
             undo = null; failure = RoadBuildFailure.InvalidTarget;
             if (!network.TryGetEdge(highwayEdgeId, out var highway) || highway.Kind != RoadKind.Highway ||
                 highway.Elevation is not (RoadElevationMode.Ground or RoadElevationMode.Elevated) ||
@@ -429,6 +441,12 @@ namespace XCity.V2
                         failure = RoadBuildFailure.InsufficientClearance; return false;
                     }
                 }
+            }
+            if (quote)
+            {
+                preview = curves;
+                failure = RoadBuildFailure.None;
+                return true;
             }
             RoadBuildUndoRecord record = null;
             network.Execute(n =>

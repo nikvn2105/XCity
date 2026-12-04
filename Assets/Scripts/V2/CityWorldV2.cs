@@ -31,11 +31,15 @@ namespace XCity.V2
         private readonly HelicopterSystem _helicopters;
         private readonly AudioSamplerV2 _audio;
         private readonly List<EntityId> _hits = new List<EntityId>();
-        private readonly Stack<System.Func<bool>> _terrainUndo = new Stack<System.Func<bool>>();
+        private readonly List<(System.Func<bool> Undo, System.Func<bool> Redo)> _undo =
+            new List<(System.Func<bool>, System.Func<bool>)>();
+        private readonly Stack<(System.Func<bool> Undo, System.Func<bool> Redo)> _redo =
+            new Stack<(System.Func<bool>, System.Func<bool>)>();
         private float _remainder;
         private float _audioTimer;
         internal RestoredCityV2 City { get; }
-        internal bool CanUndoTerrain => _terrainUndo.Count != 0;
+        internal bool CanUndo => _undo.Count != 0;
+        internal bool CanRedo => _redo.Count != 0;
         internal float TickRemainder => _remainder;
 
         internal int FleetRevision { get; private set; }
@@ -162,6 +166,32 @@ namespace XCity.V2
             _lights.Update();
             _citizens.UpdateMesh();
             _rail.Refresh();
+        }
+
+        internal bool TrySiren(Vector3 listener, Vector3 right, out CitySound sound, out float gain, out float pan)
+        {
+            sound = default;
+            gain = pan = 0;
+            float nearest = 145 * 145;
+            for (int i = 0; i < _fleet.Count; i++)
+            {
+                var vehicle = _fleet.GetVehicle(i);
+                if (!vehicle.Active || vehicle.Role != VehicleRole.Emergency ||
+                    !_fleet.SampleVehiclePose(vehicle.Id, out var position, out _, out _)) continue;
+                var offset = RoadRibbonRenderer.Vector(position) - listener;
+                float distance = offset.sqrMagnitude;
+                if (distance >= nearest) continue;
+                nearest = distance;
+                gain = 1 - Mathf.Sqrt(distance) / 145f;
+                pan = Mathf.Clamp(Vector3.Dot(offset, right) / 55f, -1, 1);
+                sound = (EmergencyServiceV2)vehicle.VisualVariant switch
+                {
+                    EmergencyServiceV2.Fire => CitySound.Fire,
+                    EmergencyServiceV2.Medical => CitySound.Ambulance,
+                    _ => CitySound.Police
+                };
+            }
+            return gain > 0;
         }
 
         internal AudioSourcesV2 SampleAudio(Vector3 target)
@@ -293,7 +323,17 @@ namespace XCity.V2
             if (edits.Count == 0) return;
             var patch = new TerrainPatchDiff(edits);
             patch.Apply(terrain);
-            _terrainUndo.Push(() => { patch.Revert(terrain); return true; });
+            RememberChange(() =>
+            {
+                if (!patch.Matches(terrain, true)) return false;
+                patch.Revert(terrain);
+                return true;
+            }, () =>
+            {
+                if (!patch.Matches(terrain, false)) return false;
+                patch.Apply(terrain);
+                return true;
+            });
             City.Zones.ResolveOverlaps();
         }
 
@@ -302,23 +342,126 @@ namespace XCity.V2
             if (!City.Buildings.TryGet(id, out var building)) return false;
             if (building.Model != BuildingModel.RailStation) return City.Buildings.RemoveBuilding(id);
             if (!City.RemoveStation(id, out var undo)) return false;
-            _terrainUndo.Push(undo);
+            RememberChange(undo);
+            return true;
+        }
+
+        internal float TrackLength(ref Vec3 a, ref Vec3 b, out EntityId start, out EntityId end)
+        {
+            City.Rails.CopyNodeIds(_hits);
+            start = SnapTrackEndpoint(ref a);
+            end = SnapTrackEndpoint(ref b);
+            return (b - a).Length;
+        }
+
+        private EntityId SnapTrackEndpoint(ref Vec3 point)
+        {
+            EntityId nearest = default;
+            float distance = 4;
+            foreach (var id in _hits)
+            {
+                if (!City.Rails.TryGetNode(id, out var node)) continue;
+                float candidate = Vec3.DistanceSq(node.Position, point);
+                if (candidate >= distance) continue;
+                distance = candidate;
+                nearest = id;
+            }
+            if (City.Rails.TryGetNode(nearest, out var result)) point = result.Position;
+            return nearest;
+        }
+
+        internal bool TryBuildTrack(Vec3 a, Vec3 b)
+        {
+            var rails = City.Rails;
+            float length = TrackLength(ref a, ref b, out var start, out var end);
+            if (length < 2) return false;
+            var curve = CubicBezier3D.Line(a, b);
+            int price = RailNetworkV2.TrackCost(length);
+            if (price > City.Economy.Money) return false;
+
+            bool createStart = !start.IsValid;
+            bool createEnd = !end.IsValid;
+            EntityId edge = default;
+            var splits = new List<EntityId>();
+            var nodes = new List<EntityId>();
+            bool Apply()
+            {
+                if (createStart == rails.TryGetNode(start, out _) || createEnd == rails.TryGetNode(end, out _))
+                    return false;
+                if (createStart)
+                {
+                    if (start.IsValid) rails.RestoreNode(start, a);
+                    else start = rails.AddNode(a);
+                }
+                if (createEnd)
+                {
+                    if (end.IsValid) rails.RestoreNode(end, b);
+                    else end = rails.AddNode(b);
+                }
+                rails.CopyNodeIds(nodes);
+                var before = new HashSet<EntityId>(nodes);
+                edge = rails.AddTrackedEdge(edge, start, end, curve);
+                rails.CopyNodeIds(nodes);
+                splits.Clear();
+                foreach (var id in nodes)
+                    if (!before.Contains(id) && rails.IsPlatformSplit(id)) splits.Add(id);
+                return true;
+            }
+
+            if (!Apply()) return false;
+            var command = City.Economy.Charge(price, () =>
+            {
+                if (!rails.TryGetEdge(edge, out _)) return false;
+                for (int i = splits.Count - 1; i >= 0; i--) rails.UndoPlatformSplit(splits[i]);
+                if (!rails.RemoveEdge(edge)) return false;
+                if (createStart) rails.RemoveNode(start);
+                if (createEnd) rails.RemoveNode(end);
+                return true;
+            }, Apply);
+            RememberChange(command.Undo, command.Redo);
             return true;
         }
 
         internal bool PlaceBuilding(BuildingModel model, Vec2 point)
         {
             if (!City.Buildings.TryPlaceManual(model, point, 0, 1, out var command)) return false;
-            if (model == BuildingModel.RailStation) _terrainUndo.Push(command.Undo);
+            RememberChange(command.Undo, command.Redo);
             return true;
+        }
+
+        internal void RememberChange(System.Func<bool> undo, System.Func<bool> redo = null)
+        {
+            if (undo == null) return;
+            if (_undo.Count == 32) _undo.RemoveAt(0);
+            _undo.Add((undo, redo));
+            _redo.Clear();
         }
 
         internal bool UndoTerrain()
         {
-            if (_terrainUndo.Count == 0) return false;
-            if (!_terrainUndo.Pop()()) return false;
-            City.Zones.ResolveOverlaps();
+            if (_undo.Count == 0) return false;
+            int last = _undo.Count - 1;
+            var command = _undo[last];
+            if (!command.Undo()) return false;
+            _undo.RemoveAt(last);
+            if (command.Redo != null) _redo.Push(command);
+            else _redo.Clear();
+            RefreshBuildState();
             return true;
+        }
+
+        internal bool RedoBuild()
+        {
+            if (_redo.Count == 0 || !_redo.Peek().Redo()) return false;
+            _undo.Add(_redo.Pop());
+            RefreshBuildState();
+            return true;
+        }
+
+        private void RefreshBuildState()
+        {
+            City.Zones.SyncWithRoadNetwork();
+            City.Zones.ResolveOverlaps();
         }
 
         internal static Vec2 Flat(Vec3 p) => new Vec2(p.X, p.Z);
