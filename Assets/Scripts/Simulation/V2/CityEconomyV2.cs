@@ -394,7 +394,8 @@ namespace XCity.V2
             foreach (var id in _edges)
             {
                 _roads.TryGetEdge(id, out var edge);
-                int maintenance = (int)Math.Ceiling(RoadProfile.Get(edge.Kind).UpkeepPerMeter * edge.Length);
+                int maintenance = (edge.LaneFlags & RoadNetworkV2.StarterRoadFlag) != 0 ? 0
+                    : (int)Math.Ceiling(RoadProfile.Get(edge.Kind).UpkeepPerMeter * edge.Length);
                 budget.Roads += maintenance;
                 var midpoint = edge.Curve.Evaluate(.5f);
                 EntityId district = default;
