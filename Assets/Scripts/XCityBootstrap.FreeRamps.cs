@@ -28,66 +28,6 @@ namespace XCity
             !_freeRampEnd.HasValue ? UnifiedRampTool && !_freeRampStartOnHighway ? UiText.UnifiedRampPickHighway : UiText.FreeRampPickEnd :
                 UiText.FreeRampReview;
 
-        private void FinishFreeRampTap(Vector2 position)
-        {
-            bool tap = _isDragging && !_panMoved && !IsPanMovement(position) && !IsPointerOverUI(position);
-            _isDragging = false;
-            _activeFingerId = -1;
-            if (!tap || !TryGetCell(position, out var cell, allowWater: true)) return;
-            bool elevated = _pickedElevatedHighway != 0;
-            if (!_freeRampStart.HasValue)
-            {
-                if (UnifiedRampTool && !elevated && !_city.IsUnifiedRampHighway(cell.x, cell.y, false) &&
-                    _city.PresetRampAt(cell.x, cell.y) == null && _city.DiamondAt(cell.x, cell.y) == null)
-                    cell = FindFreeRampEnd(position, cell);
-                var quote = UnifiedRampTool ? _city.QuoteUnifiedRampStart(cell.x, cell.y, elevated, out _freeRampStartOnHighway) :
-                    _city.QuoteFreeRampStart(cell.x, cell.y, elevated, FreeRampEntrance);
-                if (quote != RampQuote.Ready)
-                {
-                    ShowToast(UiText.FreeRampError(quote), UiTheme.Warning, UiIcon.Info);
-                    return;
-                }
-                _freeRampStart = cell;
-                _freeRampElevated = elevated;
-            }
-            else
-            {
-                bool snapToStreet = !UnifiedRampTool || _freeRampStartOnHighway;
-                _freeRampEnd = snapToStreet && !elevated && _city.PresetRampAt(cell.x, cell.y) == null &&
-                    _city.DiamondAt(cell.x, cell.y) == null ? FindFreeRampEnd(position, cell) : cell;
-                _freeRampEndElevated = elevated;
-                ResetFreeRampCurve();
-                if (UnifiedRampTool) FindAutomaticRamp();
-            }
-            RefreshFreeRampPreview();
-            RefreshHUD();
-        }
-
-        private Vector2Int FindFreeRampEnd(Vector2 position, Vector2Int cell)
-        {
-            if (_city.GetCell(cell.x, cell.y).Type == CellType.Road) return cell;
-            // Allow a small miss alongside the target on a phone. An explicit
-            // road tap always stays on that tile so its quoted error is visible.
-            var nearest = cell;
-            float maxDistance = 30f * Screen.height / 720f;
-            float best = maxDistance * maxDistance;
-            for (int dx = -1; dx <= 1; dx++)
-            for (int dz = -1; dz <= 1; dz++)
-            {
-                var candidate = cell + new Vector2Int(dx, dz);
-                if (!_city.CanSelectFreeRampStreet(candidate.x, candidate.y)) continue;
-                var center = new Vector3((candidate.x + .5f) * CellSize, PreviewRise(candidate),
-                    (candidate.y + .5f) * CellSize);
-                var projected = _cam.WorldToScreenPoint(center);
-                if (projected.z <= 0f) continue;
-                float distance = ((Vector2)projected - position).sqrMagnitude;
-                if (distance >= best) continue;
-                best = distance;
-                nearest = candidate;
-            }
-            return nearest;
-        }
-
         private void FindAutomaticRamp()
         {
             var start = _freeRampStart.Value;

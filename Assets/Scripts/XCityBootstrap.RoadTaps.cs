@@ -77,29 +77,6 @@ namespace XCity
                 end.x + 0.5f, end.y + 0.5f, _activeRoadType);
         }
 
-        private void UpdateRailCurvePreview(Vector2 position)
-        {
-            if (!_roadAnchor.HasValue) return;
-            if (TryGetCell(position, out var end))
-            {
-                if (end == _roadAnchor.Value) HideCurvePreview();
-                else if (SetCurvePreviewEnd(end, onMap: true)) RefreshHUD();
-                return;
-            }
-
-            // The rasterizer rejects off-map endpoints. Show just the rejected tile in that case.
-            Ray ray = _cam.ScreenPointToRay(position);
-            Plane plane = new Plane(Vector3.up, new Vector3(0f, BridgeProfile.WaterSurface, 0f));
-            if (!plane.Raycast(ray, out float distance))
-            {
-                HideCurvePreview();
-                return;
-            }
-            Vector3 point = ray.GetPoint(distance);
-            end = new Vector2Int(Mathf.FloorToInt(point.x / CellSize), Mathf.FloorToInt(point.z / CellSize));
-            if (SetCurvePreviewEnd(end, onMap: false)) RefreshHUD();
-        }
-
         private bool TryGetGroundPoint(Vector2 screen, out RoadPoint point, out Vector2Int cell)
         {
             point = default;
@@ -514,37 +491,6 @@ namespace XCity
             RefreshCurvePreview();
         }
 
-        private void FinishRoadPlacement(Vector2 screen)
-        {
-            RoadPoint? anchor = _streetAnchor;
-            bool swipe = IsPanMovement(screen);
-            if (anchor.HasValue || swipe)
-            {
-                if (!_streetEnd.HasValue || !(_roadSnapPointer is Vector2 last) ||
-                    (screen - last).sqrMagnitude > 1f) UpdateRoadPlacement(screen);
-            }
-            else StartRoadPlacement(screen);
-            if (!_streetEnd.HasValue)
-            {
-                if (!swipe && anchor is RoadPoint start && TryGetGroundPoint(screen, out var point, out _) &&
-                    (point - start).LengthSquared < RoadSnapRange * RoadSnapRange)
-                    ClearRoadAnchor();
-                CancelGesture();
-                RefreshHUD();
-                return;
-            }
-            StageBuild(PendingBuild.Curve);
-        }
-
-        private bool SetCurvePreviewEnd(Vector2Int end, bool onMap)
-        {
-            if (_curvePreviewEnd == end && (_curvePreviewPath != null) == onMap) return false;
-            _curvePreviewEnd = end;
-            _curvePreviewPath = onMap ? CitySimulation.RasterizeSegment(RoadCurve(_roadAnchor.Value, end)) : null;
-            RefreshCurvePreview();
-            return true;
-        }
-
         private void HideCurvePreview()
         {
             ResetRoadSnap();
@@ -759,53 +705,6 @@ namespace XCity
             _avenuePreviewCount = index;
         }
 
-        private void HandleRailTap(Vector2Int cell)
-        {
-            if (!_roadAnchor.HasValue)
-            {
-                SetRoadAnchor(cell);
-                if (UsingRailCurve) RefreshHUD();
-                return;
-            }
-
-            Vector2Int start = _roadAnchor.Value;
-            if (cell == start)
-            {
-                ClearRoadAnchor();
-                if (UsingRailCurve) RefreshHUD();
-                return;
-            }
-
-            if (UsingRailCurve)
-            {
-                if (!_roadBend.HasValue)
-                {
-                    SetRoadBend(cell);
-                    HideCurvePreview();
-                    RefreshHUD();
-                    return;
-                }
-                SetCurvePreviewEnd(cell, onMap: true);
-                StageBuild(PendingBuild.Curve);
-                return;
-            }
-
-            // Straight rail taps lay an L-shaped path from the anchor.
-            HideStreetPreview();
-            _stroke.Clear();
-            _strokeCells.Clear();
-            _quotedBridges.Clear();
-            _strokeCost = 0;
-            _strokeOverBudget = false;
-            Vector2Int corner = Mathf.Abs(cell.x - start.x) >= Mathf.Abs(cell.y - start.y)
-                ? new Vector2Int(cell.x, start.y)
-                : new Vector2Int(start.x, cell.y);
-            AddStrokeSample(start);
-            AddStrokeSample(corner);
-            AddStrokeSample(cell);
-            StageStroke(cell);
-        }
-
         private void SetRoadAnchor(Vector2Int cell, RoadPoint? streetPoint = null)
         {
             if (_roadAnchorMarker == null)
@@ -872,21 +771,6 @@ namespace XCity
             }
             _roadGuideBuilder.ApplyTo(_roadGuideMeshes[axis]);
             _roadGuides[axis].gameObject.SetActive(true);
-        }
-
-        private void SetRoadBend(Vector2Int cell)
-        {
-            if (_roadBendMarker == null)
-            {
-                CreateStreetMarker();
-                _roadBendMarker = _roadMarkers[_roadMarkers.Count - 1];
-                _roadMarkers.RemoveAt(_roadMarkers.Count - 1);
-                _roadBendMarker.name = "RoadBend";
-                _roadBendMarker.transform.localScale = new Vector3(CellSize * 0.35f, 0.9f, CellSize * 0.35f);
-            }
-            _roadBend = cell;
-            _roadBendMarker.transform.position = new Vector3((cell.x + 0.5f) * CellSize, PreviewRise(cell) + 0.45f, (cell.y + 0.5f) * CellSize);
-            _roadBendMarker.gameObject.SetActive(true);
         }
 
         private void ClearRoadBend()

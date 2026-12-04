@@ -96,8 +96,6 @@ namespace XCity
         private Vector2 _gestureStart;
         private bool _panMoved;
         private Vector2Int? _inspectedCell;
-        private LineRenderer _inspectionOutline;
-        private Material _inspectionMaterial;
         private Vector2 _lastPointerPos;
         private bool _isDragging;
         private bool _waitForTouchRelease;
@@ -133,7 +131,7 @@ namespace XCity
         private bool _shownStrokeOverBudget;
         private Vector2Int? _bridgeStart;
         private OverpassQuote _overpassQuote;
-        private bool _pickedOverpassUpper, _inspectedOverpassUpper;
+        private bool _pickedOverpassUpper;
         private bool BuildingOverpass => _activeTool is BuildTool.Overpass or BuildTool.AvenueOverpass;
         private bool BuildingAvenueOverpass => _activeTool == BuildTool.AvenueOverpass;
         private Vector2Int _bridgeEnd;
@@ -687,117 +685,9 @@ namespace XCity
         private bool IsSinglePlacement => !IsTerraformAction(_activeTool) && ActiveFootprint.IsMultiTile ||
             _activeTool is BuildTool.PowerPlant or BuildTool.School or BuildTool.CivicService or BuildTool.RailFreightStation || UsingContainerYard;
 
-        private void BeginGesture(Vector2 position)
-        {
-            if (_worldV2 != null) { BeginWorldGestureV2(position); return; }
-            if (IsPointerOverUI(position)) return;
-            Vector2Int? bridgeAnchor = null;
-            if (!_buildViewOnly && _pendingBuild != PendingBuild.None)
-            {
-                int facing = _pendingBuild == PendingBuild.Building ? _placementTurns : -1;
-                RoadPoint approach = _pendingBuild == PendingBuild.RoadsideStation ? _frontagePreference : default;
-                RoadsideStation snap = _pendingBuild == PendingBuild.RoadsideStation ? _trackedFrontage : default;
-                int finger = _activeFingerId;
-                if (_pendingBuild == PendingBuild.Bridge && _bridgeStart == _bridgeEnd) bridgeAnchor = _bridgeStart;
-                CancelGesture();
-                _placementTurns = facing;
-                _frontagePreference = approach;
-                _trackedFrontage = snap;
-                _activeFingerId = finger;
-            }
-            if (!_buildViewOnly && _terrainPending) EndTerrainSelection(); // a new drag starts a new selection
-            StopCameraInertia(); // a new touch catches the gliding camera
-            CloseBuildPicker();
-            _isDragging = true;
-            _gestureStart = position;
-            _panMoved = false;
-            _lastPointerPos = position;
-            if (_buildViewOnly) return;
-            CancelContainerYardChoice();
-            if (_farmOwner.HasValue)
-            {
-                _farmStart = _farmEnd = TryGetCell(position, out var field, allowWater: true) ? field : (Vector2Int?)null;
-                RefreshFarmPreview();
-            }
-            else if (UsingSidewalkTool)
-            {
-                _lastSidewalkTile = null;
-                SampleSidewalk(position);
-            }
-            else if (IsCustomParkTool(_activeTool))
-            {
-                _lastParkTile = null;
-                SampleCustomPark(position);
-            }
-            else if (_activeTool == BuildTool.RoadEdit) BeginRoadEditSweep(position);
-            else if (UsingFreeRamp) return;
-            else if (UsingPresetRamp) PreviewPresetRamp(position);
-            else if (_activeTool == BuildTool.Diamond) PreviewDiamond(position);
-            else if (UsingRoadsideStation) PreviewRoadsideStation(position);
-            else if (UsingSpecialBuildingPlacement) PreviewSpecialBuilding(position);
-            else if (_activeTool == BuildTool.Road) UpdateRoadPlacement(position);
-            else if (UsingRailCurve) UpdateRailCurvePreview(position);
-            else if ((_activeTool == BuildTool.Bridge || BuildingOverpass) && TryGetCell(position, out var bank))
-            {
-                if (bridgeAnchor.HasValue || CitySimulation.IsBuildable(bank.x, bank.y))
-                {
-                    _bridgeStart = bridgeAnchor ?? bank;
-                    UpdateBridgePreview(bank);
-                }
-            }
-            else if (!IsFerryRouteTool && !IsRailRouteTool && _activeTool is not (BuildTool.Pan or BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.TrafficLight or
-                BuildTool.RoadEdit) && TryGetCell(position, out var cell))
-                AddStrokeSample(cell);
-        }
+        private void BeginGesture(Vector2 position) => BeginWorldGestureV2(position);
 
-        private void ContinueGesture(Vector2 position)
-        {
-            if (_worldV2 != null) { ContinueWorldGestureV2(position); return; }
-            if (!_isDragging) return;
-            if (_buildViewOnly)
-            {
-                if (!IsPointerOverUI(position)) PanMapGesture(position);
-                _lastPointerPos = position;
-                return;
-            }
-            if (IsPointerOverUI(position))
-            {
-                if (_roadEditSweeping)
-                {
-                    _roadEditStroke.Visit(_city, -1);
-                    _lastPointerPos = position;
-                }
-                HideCurvePreview();
-                _lastParkTile = null;
-                _lastSidewalkTile = null;
-                return;
-            }
-
-            if (_farmOwner.HasValue) SampleFarmField(position);
-            else if (UsingSidewalkTool) SampleSidewalk(position);
-            else if (IsCustomParkTool(_activeTool)) SampleCustomPark(position);
-            else if (_roadEditSweeping) ContinueRoadEditSweep(position);
-            else if (UsingPresetRamp) PreviewPresetRamp(position);
-            else if (_activeTool == BuildTool.Diamond) PreviewDiamond(position);
-            else if (UsingRoadsideStation) PreviewRoadsideStation(position);
-            else if (UsingSpecialBuildingPlacement) PreviewSpecialBuilding(position);
-            else if (_activeTool == BuildTool.Road) UpdateRoadPlacement(position, tracking: true);
-            else if (UsingRailCurve) UpdateRailCurvePreview(position);
-            else if (UsingFreeRamp || IsFerryRouteTool || IsRailRouteTool || _activeTool is BuildTool.Pan or BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.TrafficLight or BuildTool.RoadEdit)
-            {
-                if (!PanMapGesture(position)) return;
-            }
-            else if (IsSinglePlacement && IsPanMovement(position))
-            {
-                CancelGesture();
-            }
-            else if (TryGetCell(position, out var cell))
-            {
-                if (_activeTool == BuildTool.Bridge || BuildingOverpass) UpdateBridgePreview(cell);
-                else AddStrokeSample(cell);
-            }
-            _lastPointerPos = position;
-        }
+        private void ContinueGesture(Vector2 position) => ContinueWorldGestureV2(position);
 
         private bool PanMapGesture(Vector2 position)
         {
@@ -817,250 +707,7 @@ namespace XCity
             return (position - _gestureStart).sqrMagnitude > threshold * threshold;
         }
 
-        private void EndGesture(Vector2 position)
-        {
-            if (_worldV2 != null) { EndWorldGestureV2(position); return; }
-            if (!_isDragging) return;
-            if (_buildViewOnly)
-            {
-                InspectMapTap(position);
-                CancelGesture();
-                return;
-            }
-            if (_activeTool == BuildTool.Road)
-            {
-                if (IsPointerOverUI(position)) CancelGesture();
-                else FinishRoadPlacement(position);
-                return;
-            }
-            if (UsingRoadsideStation)
-            {
-                if (IsPointerOverUI(position) || !PreviewRoadsideStation(position, stage: true)) CancelGesture();
-                return;
-            }
-            if (UsingSpecialBuildingPlacement)
-            {
-                if (IsPointerOverUI(position) || !PreviewSpecialBuilding(position, stage: true)) CancelGesture();
-                return;
-            }
-            if (UsingFreeRamp)
-            {
-                FinishFreeRampTap(position);
-                return;
-            }
-            if (UsingPresetRamp)
-            {
-                PreviewPresetRamp(position);
-                if (_rampAnchor.HasValue) StageBuild(PendingBuild.Ramp);
-                else CancelGesture();
-                return;
-            }
-            if (_activeTool == BuildTool.Diamond)
-            {
-                PreviewDiamond(position);
-                if (_diamondAnchor.HasValue) StageBuild(PendingBuild.Diamond);
-                else CancelGesture();
-                return;
-            }
-            if (_farmOwner.HasValue)
-            {
-                if (_isDragging && !IsPointerOverUI(position)) SampleFarmField(position);
-                CancelGesture();
-                return;
-            }
-            if (UsingSidewalkTool)
-            {
-                if (_isDragging && !IsPointerOverUI(position)) SampleSidewalk(position);
-                CancelGesture();
-                return;
-            }
-            if (IsCustomParkTool(_activeTool))
-            {
-                if (_isDragging && !IsPointerOverUI(position)) SampleCustomPark(position);
-                CancelGesture();
-                return;
-            }
-            if (_schoolWingOwner.HasValue)
-            {
-                if (_isDragging && !_panMoved && !IsPanMovement(position) && !IsPointerOverUI(position) &&
-                    TryGetCell(position, out var site, allowWater: true))
-                {
-                    _schoolWingSite = site;
-                    RefreshSchoolWingPreview();
-                }
-                CancelGesture();
-                return;
-            }
-            if (_activeTool == BuildTool.RoadEdit)
-            {
-                if (_roadEditSweeping)
-                {
-                    if (!IsPointerOverUI(position)) ContinueRoadEditSweep(position);
-                    EndRoadEditSweep();
-                }
-                else if (_isDragging && !_panMoved && !IsPanMovement(position) && !IsPointerOverUI(position) &&
-                    TryGetCell(position, out _))
-                {
-                    CloseRoadEdit();
-                    ShowToast(UiText.RoadEditUnsupported, UiTheme.Warning, UiIcon.Road);
-                }
-                CancelGesture();
-                return;
-            }
-
-            if (_activeTool == BuildTool.TrafficLight)
-            {
-                if (_isDragging && !_panMoved && !IsPanMovement(position) && !IsPointerOverUI(position) &&
-                    TryGetCell(position, out var signalCell))
-                {
-                    _pendingBuildCell = signalCell;
-                    StageBuild(PendingBuild.Signal);
-                }
-                else CancelGesture();
-                return;
-            }
-
-            if (IsFerryRouteTool || IsRailRouteTool || _activeTool is BuildTool.BusRoute or BuildTool.MetroRoute)
-            {
-                if (_isDragging && !_panMoved && !IsPanMovement(position) && !IsPointerOverUI(position) &&
-                    TryGetCell(position, out var stop))
-                {
-                    if (IsFerryRouteTool) PickFerryTerminal(stop);
-                    else if (IsRailRouteTool) PickRailStation(stop);
-                    else if (_activeTool == BuildTool.MetroRoute) PickMetroStation(stop);
-                    else PickBusStop(stop);
-                }
-                CancelGesture();
-                return;
-            }
-
-            if (_activeTool == BuildTool.Pan) InspectMapTap(position);
-
-            if (_isDragging && _activeTool != BuildTool.Pan &&
-                !IsPointerOverUI(position) && TryGetCell(position, out var cell))
-            {
-                if (_activeTool == BuildTool.Bulldoze && !IsPanMovement(position) &&
-                    TryInspectCell(position, out var building) && _city.GetCell(building.x, building.y).Roadside.Exists)
-                {
-                    if (_city.TrySetCell(building.x, building.y, CellType.Empty))
-                    {
-                        _cityDirty = true;
-                        _audio?.PlayBulldoze();
-                    }
-                    CancelGesture();
-                    RefreshHUD();
-                    return;
-                }
-                if (_activeTool == BuildTool.Bulldoze && _city.PresetRampAt(cell.x, cell.y) != null)
-                {
-                    if (_city.TryRemovePresetRamp(cell.x, cell.y))
-                    {
-                        _cityDirty = true;
-                        _audio?.PlayBulldoze();
-                        RefreshHUD();
-                    }
-                }
-                else if (_activeTool == BuildTool.Bulldoze && _city.DiamondAt(cell.x, cell.y) != null)
-                {
-                    if (_city.TrySetCell(cell.x, cell.y, CellType.Empty))
-                    {
-                        _cityDirty = true;
-                        _audio?.PlayBulldoze();
-                        RefreshHUD();
-                    }
-                }
-                else if (_activeTool == BuildTool.Bulldoze && _pickedElevatedHighway != 0)
-                {
-                    if (!_panMoved && !IsPanMovement(position) &&
-                        ConfirmMapHighwayDemolition(cell, _pickedElevatedHighway) &&
-                        _city.RemoveElevatedHighway(_pickedElevatedHighway))
-                    {
-                        _cityDirty = true;
-                        _audio?.PlayBuild();
-                        RefreshHUD();
-                    }
-                }
-                else if (_activeTool == BuildTool.Bulldoze && !_panMoved && !IsPanMovement(position) &&
-                    _pickedOverpassUpper && _city.GetCell(cell.x, cell.y).AvenueOverpassStep != 0)
-                {
-                    if (_city.TryRemoveAvenueOverpass(cell.x, cell.y))
-                    {
-                        _cityDirty = true;
-                        _audio?.PlayBuild();
-                        RefreshHUD();
-                    }
-                }
-                else if (_activeTool == BuildTool.Bulldoze && !_panMoved && !IsPanMovement(position) &&
-                    _city.GetCell(cell.x, cell.y).OverpassAxis != RoadConnections.None)
-                {
-                    if (_city.TryRemoveOverpass(cell.x, cell.y, _pickedOverpassUpper))
-                    {
-                        _cityDirty = true;
-                        _audio?.PlayBuild();
-                        RefreshHUD();
-                    }
-                }
-                else if (_activeTool == BuildTool.Bridge || BuildingOverpass)
-                {
-                    UpdateBridgePreview(cell);
-                    if (_bridgeStart.HasValue)
-                    {
-                        StageBuild(PendingBuild.Bridge);
-                        return;
-                    }
-                }
-                else if (UsingContainerYard || IsSinglePlacement && !UsingDeepZoning ||
-                    IsZoneBuildTool(_activeTool) && !UsingDeepZoning && _activeBuildingModel != BuildingModel.Default &&
-                    !IsPanMovement(position))
-                {
-                    if (!IsPanMovement(position))
-                    {
-                        _pendingBuildCell = cell;
-                        StageBuild(UsingContainerYard ? PendingBuild.Yard :
-                            IsZoneBuildTool(_activeTool) && _activeBuildingModel == BuildingModel.Default
-                                ? PendingBuild.Stroke : PendingBuild.Building);
-                        return;
-                    }
-                }
-                else if (UsingRailCurve || IsRailBuildTool && !IsPanMovement(position))
-                {
-                    HandleRailTap(cell);
-                    if (_pendingBuild != PendingBuild.None) return;
-                }
-                else if (IsTerraformAction(_activeTool))
-                {
-                    AddStrokeSample(cell);
-                    BeginTerrainSelection();
-                }
-                else
-                {
-                    AddStrokeSample(cell);
-                    if (_activeTool != BuildTool.Bulldoze && _stroke.Count != 0)
-                    {
-                        StageStroke(continueFrom: null);
-                        return;
-                    }
-                    ApplyBuildStroke();
-                    ClearRoadAnchor();
-                }
-            }
-            CancelGesture();
-            if (_terrainPending) RefreshTerrainSelection();
-        }
-
-        private void InspectMapTap(Vector2 position)
-        {
-            if (!_isDragging || _panMoved || _farmDeliveryInspection.IsOpen ||
-                IsPanMovement(position) || IsPointerOverUI(position)) return;
-            if (_infoPin.HasValue && !_infoReturn.HasValue) return;
-            if (!TryBeginFollowFromPointer(position))
-            {
-                ClearFollow();
-                _inspectedCell = TryInspectCell(position, out var inspected) ? inspected : (Vector2Int?)null;
-                _inspectedOverpassUpper = _inspectedCell.HasValue && _pickedOverpassUpper;
-            }
-            RefreshHUD();
-        }
+        private void EndGesture(Vector2 position) => EndWorldGestureV2(position);
 
         private void CancelGesture(bool preserveFreeRamp = false)
         {
@@ -1104,77 +751,6 @@ namespace XCity
             _hudHits.Clear();
             _hudRaycaster.Raycast(_hudPointer, _hudHits);
             return _hudHits.Count > 0;
-        }
-
-        private bool TryInspectCell(Vector2 position, out Vector2Int point)
-        {
-            _pickedOverpassUpper = false;
-            Ray ray = _cam.ScreenPointToRay(position);
-            float closest = float.PositiveInfinity;
-            point = default;
-            float width = CellSize * CityChunkRenderer.BuildingWidthRatio;
-            if (!new Plane(Vector3.up, new Vector3(0f, BridgeProfile.WaterSurface, 0f)).Raycast(ray, out float planeDistance))
-                return false;
-
-            Vector3 ground = ray.GetPoint(planeDistance);
-            Vector3 roof = ray.GetPoint(Mathf.Max(0f, planeDistance - (9f + WorldTerrain.MaxSurfaceY) / Mathf.Max(0.001f, -ray.direction.y)));
-            int minX = Mathf.Clamp(Mathf.FloorToInt(Mathf.Min(ground.x, roof.x) / CellSize) - 1, 0, GridSize - 1);
-            int maxX = Mathf.Clamp(Mathf.FloorToInt(Mathf.Max(ground.x, roof.x) / CellSize) + 1, 0, GridSize - 1);
-            int minZ = Mathf.Clamp(Mathf.FloorToInt(Mathf.Min(ground.z, roof.z) / CellSize) - 1, 0, GridSize - 1);
-            int maxZ = Mathf.Clamp(Mathf.FloorToInt(Mathf.Max(ground.z, roof.z) / CellSize) + 1, 0, GridSize - 1);
-            for (int x = minX; x <= maxX; x++)
-            {
-                for (int z = minZ; z <= maxZ; z++)
-                {
-                    CityCell cell = _city.GetCell(x, z);
-                    int anchor = _city.BuildingAnchorIndex(x, z);
-                    if (cell.Type == CellType.FarmField) continue;
-                    CityCell building = cell.IsBuildingPart ? _city.GetCell(anchor / GridSize, anchor % GridSize) : cell;
-                    float height = building.Height;
-                    if (height <= 0f) continue;
-                    float baseY = building.HasBuildingLot || building.HasSchoolWing
-                        ? _city.GetBuildingLot(x, z).SurfaceTop() + CityChunkRenderer.BuildingBase
-                        : CityChunkRenderer.LotTopY(x, z);
-                    if (building.HasSchoolWing)
-                        baseY = Mathf.Max(baseY, CitySimulation.SchoolWingLot(building).SurfaceTop() + CityChunkRenderer.BuildingBase);
-                    var center = new Vector3((x + 0.5f) * CellSize, baseY + height * 0.5f, (z + 0.5f) * CellSize);
-                    float span = building.HasBuildingLot || building.HasSchoolWing ? CellSize : width;
-                    Ray pickRay = ray;
-                    float depth = span;
-                    if (building.Roadside.Exists)
-                    {
-                        var pose = building.Roadside;
-                        center = new Vector3(pose.x * CellSize, baseY + height * .5f, pose.z * CellSize);
-                        var inverse = Quaternion.Euler(0f, -pose.angle * Mathf.Rad2Deg, 0f);
-                        pickRay = new Ray(inverse * (ray.origin - center), inverse * ray.direction);
-                        center = Vector3.zero;
-                        span = pose.Span * CellSize;
-                        depth = pose.Length * CellSize;
-                    }
-                    var bounds = new Bounds(center, new Vector3(span, height, depth));
-                    if (!bounds.IntersectRay(pickRay, out float distance) || distance >= closest) continue;
-                    closest = distance;
-                    point = new Vector2Int(anchor / GridSize, anchor % GridSize);
-                }
-            }
-
-            bool hitSurface = TryPickTerrain(ray, planeDistance, out var surface, out float surfaceDistance);
-            if (TryPickBridge(ray, planeDistance, out var bridge, out float bridgeDistance) &&
-                bridgeDistance < Mathf.Min(closest, surfaceDistance))
-            {
-                point = bridge;
-                CityCell picked = _city.GetCell(bridge.x, bridge.y);
-                _pickedOverpassUpper = picked.OverpassAxis != RoadConnections.None || picked.AvenueOverpassStep != 0;
-                return true;
-            }
-            if (closest <= surfaceDistance && !float.IsPositiveInfinity(closest)) return true;
-            point = surface;
-            if (!hitSurface) return false;
-            if (_city.GetCell(point.x, point.y).Type == CellType.FarmField) return true;
-            int owner = _city.BuildingAnchorIndex(point.x, point.y);
-            point = new Vector2Int(owner / GridSize, owner % GridSize);
-            return WorldTerrain.IsLand(point.x, point.y) || _city.DistrictAt(point.x, point.y) != 0 ||
-                SelectedOverlay == CityOverlayMode.District;
         }
 
         private bool TryGetCell(Vector2 position, out Vector2Int cell, bool includeBridgeDeck = false, bool allowWater = false)
@@ -1411,61 +987,6 @@ namespace XCity
             return nearest < limit;
         }
 
-        private void AddStrokeSample(Vector2Int destination)
-        {
-            if (_stroke.Count > 0 && destination == _lastStrokeSample) return;
-            if (UsingDeepZoning)
-            {
-                SampleDeepZone(destination);
-                return;
-            }
-            if (IsTerraformAction(_activeTool))
-            {
-                AddTerraformRectangle(_stroke.Count == 0 ? destination : _stroke[0], destination);
-                return;
-            }
-            if (IsSinglePlacement && _stroke.Count > 0)
-            {
-                HideStreetPreview();
-                _stroke.Clear();
-                _strokeCells.Clear();
-                _strokeCost = 0;
-                _strokeOverBudget = false;
-            }
-            bool firstSample = _stroke.Count == 0 && !_strokeCostLabel.gameObject.activeSelf;
-            if (_stroke.Count == 0) _strokeBudget = _city.Money;
-            bool changedSlope = BlocksBuildingOnSlope &&
-                (_stroke.Count == 0 || IsSteepLot(destination) != IsSteepLot(_lastStrokeSample));
-            Vector2Int cursor = _stroke.Count == 0 ? destination : _lastStrokeSample;
-            int stepsX = Mathf.Abs(destination.x - cursor.x);
-            int stepsY = Mathf.Abs(destination.y - cursor.y);
-            int directionX = System.Math.Sign(destination.x - cursor.x);
-            int directionY = System.Math.Sign(destination.y - cursor.y);
-            int movedX = 0;
-            int movedY = 0;
-            AddStrokeCell(cursor);
-
-            while (cursor != destination)
-            {
-                if (movedY == stepsY || (movedX < stepsX && (2 * movedX + 1) * stepsY <= (2 * movedY + 1) * stepsX))
-                {
-                    cursor.x += directionX;
-                    movedX++;
-                }
-                else
-                {
-                    cursor.y += directionY;
-                    movedY++;
-                }
-                AddStrokeCell(cursor);
-            }
-            _lastStrokeSample = destination;
-            if (IsRailBuildTool || _activeBuildingModel == BuildingModel.RailStation ||
-                UsingContainerYard) RefreshStrokePreview();
-            if (firstSample || changedSlope) RefreshHUD();
-            else UpdateStrokeCost();
-        }
-
         private bool BlocksBuildingOnSlope =>
             _activeTool != BuildTool.Pan && _activeTool != BuildTool.Road &&
             _activeTool != BuildTool.Bridge && !BuildingOverpass && _activeTool != BuildTool.Bulldoze &&
@@ -1490,22 +1011,6 @@ namespace XCity
             BuildTool.School or BuildTool.CivicService or BuildTool.RailFreightStation => BuildingCatalog.Get(_activeBuildingModel).Type,
             _ => CellType.Empty
         };
-
-        private void AddStrokeCell(Vector2Int cell)
-        {
-            if (!_strokeCells.Add(cell)) return;
-
-            int index = _stroke.Count;
-            _stroke.Add(cell);
-            if (IsSinglePlacement && !UsingDeepZoning && !UsingContainerYard && _activeBuildingModel != BuildingModel.RailStation)
-            {
-                ShowBuildingLotPreview(cell);
-                return;
-            }
-            Material material = IsRailBuildTool || _activeBuildingModel == BuildingModel.RailStation
-                ? _invalidPreviewMat : QuoteStrokeMarker(cell);
-            ShowStreetPreview(index, cell, material, PreviewRise(cell));
-        }
 
         private Material QuoteStrokeMarker(Vector2Int cell)
         {
@@ -1836,18 +1341,6 @@ namespace XCity
             RefreshHUD();
         }
 
-        private void RunSimulationTick(bool trafficReady)
-        {
-            if (_previewOutput != null || !_simulationTimer.Advance(Time.deltaTime, _simSpeed, trafficReady)) return;
-            int previousNet = _city.LastNetIncome;
-            long previousTick = _city.TickCount;
-            _city.Tick();
-            if (_city.TickCount != previousTick) _emergencies?.PresentScheduledFire();
-            if (previousNet < 0 && _city.LastNetIncome > 0) _audio?.PlayMoney();
-            _cityDirty = true;
-            RefreshHUD();
-        }
-
         private void OnApplicationPause(bool paused)
         {
             if (paused)
@@ -2005,273 +1498,11 @@ namespace XCity
             Destroy(_invalidPreviewMat);
             Destroy(_bulldozePreviewMat);
             Destroy(_buildingMaterial);
-            if (_inspectionMaterial != null) Destroy(_inspectionMaterial);
             // DontSave survives the "new city" scene reload, so it must be freed by hand.
             if (_skyMat != null) Destroy(_skyMat);
         }
 
-        private string GetInspectionHint(bool hideGrowthStatus = false)
-        {
-            if (!_inspectedCell.HasValue)
-            {
-                if (_inspectionOutline != null) _inspectionOutline.enabled = false;
-                return SelectedOverlay == CityOverlayMode.FarmSoil ? UiText.FarmSoilLegend : "Chạm vào ô để xem trạng thái";
-            }
-
-            Vector2Int point = _inspectedCell.Value;
-            int anchor = _city.BuildingAnchorIndex(point.x, point.y);
-            point = new Vector2Int(anchor / GridSize, anchor % GridSize);
-            CityCell cell = _city.GetCell(point.x, point.y);
-            CellType type = cell.Type;
-            ZoneStatus status = _city.GetZoneStatus(point.x, point.y);
-            if (_inspectionOutline == null)
-            {
-                var outline = new GameObject("InspectedCell");
-                outline.transform.SetParent(transform, false);
-                _inspectionOutline = outline.AddComponent<LineRenderer>();
-                _inspectionMaterial = MakeMat(_roadMat.shader, Color.white);
-                _inspectionOutline.sharedMaterial = _inspectionMaterial;
-                _inspectionOutline.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                _inspectionOutline.loop = true;
-                _inspectionOutline.positionCount = 4;
-                _inspectionOutline.startWidth = 0.16f;
-                _inspectionOutline.endWidth = 0.16f;
-            }
-
-            float x = point.x * CellSize;
-            float z = point.y * CellSize;
-            const float inset = 0.12f;
-            bool raised = _city.TryGetBridgeProfile(point.x, point.y, out BridgeProfile profile) ||
-                (_inspectedOverpassUpper && (_city.TryGetOverpassProfile(point.x, point.y, out profile) ||
-                    _city.TryGetAvenueOverpassProfile(point.x, point.y, out profile)));
-            float near = inset / CellSize;
-            float far = 1f - near;
-            if (cell.HasBuildingLot)
-            {
-                BuildingLot lot = _city.GetBuildingLot(point.x, point.y);
-                float left = lot.MinX * CellSize + inset, right = (lot.MaxX + 1) * CellSize - inset;
-                float bottom = lot.MinZ * CellSize + inset, top = (lot.MaxZ + 1) * CellSize - inset;
-                float grade = lot.SurfaceTop() + .18f;
-                _inspectionOutline.SetPosition(0, new Vector3(left, grade, bottom));
-                _inspectionOutline.SetPosition(1, new Vector3(right, grade, bottom));
-                _inspectionOutline.SetPosition(2, new Vector3(right, grade, top));
-                _inspectionOutline.SetPosition(3, new Vector3(left, grade, top));
-            }
-            else
-            {
-                SetCorner(0, near, near);
-                SetCorner(1, far, near);
-                SetCorner(2, far, far);
-                SetCorner(3, near, far);
-            }
-
-            void SetCorner(int index, float u, float v)
-            {
-                if (raised && cell.AvenueOverpassStep != 0)
-                {
-                    var (mx, mz) = RoadGraph.Offset(cell.AvenueOverpassMedian);
-                    if (mx != 0) u = u * .5f + (mx > 0 ? .5f : 0f);
-                    if (mz != 0) v = v * .5f + (mz > 0 ? .5f : 0f);
-                }
-                float grade = raised ? profile.HeightAt(profile.Axis == CitySimulation.BridgeAlongX ? u : v)
-                    : !WorldTerrain.IsLand(point.x, point.y) ? (WorldTerrain.IsFreshWater(point.x, point.y) ?
-                        FreshWaterProfile.At(point.x, point.y).Sample(u, v) : BridgeProfile.WaterSurface)
-                    : cell.Type == CellType.Road
-                        ? WorldTerrain.GetSurface(point.x, point.y).Sample(u, v) + CityChunkRenderer.RoadY
-                        : type != CellType.Empty && WorldTerrain.IsSlope(point.x, point.y)
-                            ? CityChunkRenderer.LotTopY(point.x, point.y)
-                            : WorldTerrain.GetSurface(point.x, point.y).Sample(u, v);
-                _inspectionOutline.SetPosition(index, new Vector3(x + u * CellSize, grade + 0.18f, z + v * CellSize));
-            }
-            _inspectionOutline.enabled = true;
-            ResidentialGrowthStatus residentialGrowth = type == CellType.Residential && cell.Level == 0
-                ? _city.GetResidentialGrowthStatus(point.x, point.y) : ResidentialGrowthStatus.None;
-            _inspectionMaterial.color = residentialGrowth != ResidentialGrowthStatus.None
-                ? (Color)CityOverlaySystem.ResidentialGrowthColor(residentialGrowth) : status switch
-            {
-                ZoneStatus.NeedsRoad or ZoneStatus.DevelopedWithoutRoad => new Color(1f, 0.38f, 0.20f),
-                ZoneStatus.NeedsPower or ZoneStatus.DevelopedWithoutPower => new Color(0.77f, 0.48f, 1f),
-                ZoneStatus.WaitingForDevelopment or ZoneStatus.UnderConstruction => new Color(1f, 0.82f, 0.25f),
-                ZoneStatus.NeedsWater => new Color(0.3f, 0.7f, 1f),
-                ZoneStatus.Developed => new Color(0.25f, 1f, 0.48f),
-                _ => Color.white
-            };
-
-            string label = cell.AvenueOverpassStep != 0 && _inspectedOverpassUpper ? UiText.AvenueOverpass :
-                cell.OverpassAxis != RoadConnections.None ?
-                cell.IsBridge || _inspectedOverpassUpper ? UiText.OverpassDeck : UiText.OverpassLower :
-                !WorldTerrain.IsLand(point.x, point.y) && !cell.IsBridge ? UiText.DistrictWater :
-                CitySimulation.IsZoneLot(cell) ? UiText.ZoneLotTitle(cell) :
-                cell.Model != BuildingModel.Default ? BuildingCatalog.Get(cell.Model).Name : type switch
-            {
-                CellType.Road => cell.IsBridge ? UiText.Bridge : UiText.RoadName(cell.RoadType),
-                CellType.Rail => UiText.RailTrack,
-                CellType.Sidewalk => UiText.Sidewalk,
-                CellType.RailPlatform => UiText.RailStation,
-                CellType.RailYard => UiText.RailYard,
-                CellType.PortYard => UiText.PortYard,
-                CellType.Residential => "Nhà ở",
-                CellType.Commercial => "Thương mại",
-                CellType.Industrial => "Công nghiệp",
-                CellType.PowerPlant => "Nhà máy điện",
-                _ => "Ô trống"
-            };
-            if (type == CellType.PortYard)
-                return label + " · " + UiText.PortStock(_city.PortYardInventory(cell.PortOwner - 1));
-            var park = ParkCatalog.IsPark(cell.Model) ? _city.CustomParkAt(point.x, point.y) : null;
-            if (park != null)
-                return UiText.CustomParkName(park.Model) + " · " + UiText.CustomParkArea(park.Tiles.Length) +
-                    " · " + UiText.Upkeep(park.Upkeep) + " · " + UiText.Radius(ParkCatalog.Get(park.Model).Radius);
-            if ((SelectedOverlay == CityOverlayMode.FarmSoil || _city.GetCell(_inspectedCell.Value.x, _inspectedCell.Value.y).Type == CellType.FarmField) &&
-                WorldTerrain.IsLand(_inspectedCell.Value.x, _inspectedCell.Value.y))
-                label += " · " + UiText.FarmSoilName(_city.GetFarmSoil(_inspectedCell.Value.x, _inspectedCell.Value.y));
-            if (CitySimulation.IsFarm(cell.Model))
-            {
-                FarmReport farm = _city.GetFarmReport(point.x, point.y);
-                label += " · " + UiText.FarmArea(farm.Fields) + " · " + UiText.FarmProduction(farm);
-                if (farm.Issue != FarmDeliveryIssue.None) label += " · " + UiText.FarmIntakeStatus(farm.Issue);
-            }
-            else if (cell.Model == BuildingModel.FarmWarehouse)
-                label += " · " + UiText.FarmWarehouseUsage(_city.GetFarmWarehouseReport(anchor));
-            else if (cell.Model == BuildingModel.RiceMill)
-                label += " · " + UiText.RiceMillUsage(_city.GetFarmWarehouseReport(anchor), _city.HasPowerSupply(point.x, point.y)) +
-                    " · " + UiText.RiceTruckStatus(_city.RiceTrucks?.GetValueOrDefault(anchor));
-            else if (CitySimulation.IsProduceMarket(cell))
-            {
-                label += " · " + UiText.ProduceMarketUsage(_city.ProduceMarketReceived(anchor), _city.ProduceMarketRiceReceived(anchor));
-                int reserved = _city.RiceTruckMarketReserved(anchor);
-                if (reserved > 0) label += " · " + UiText.RiceTruckReserved(reserved);
-            }
-            if (cell.Model == BuildingModel.CargoPort)
-                label += " · " + UiText.PortCargo(_city.GetHarborTrade(anchor)) + " · " +
-                    (_city.PortAcceptsSuperShip(anchor) ? UiText.SuperBerth : UiText.StandardBerth) +
-                    " · " + UiText.PortWaiting(Mathf.Max(_city.GetHarborWaiting(anchor), _city.GetHarborManifest(anchor).Remaining)) +
-                    (_city.HasPortYards(anchor) ? " · " + UiText.PortStock(_city.PortYardInventory(anchor)) : "");
-            if (cell.Model == BuildingModel.FerryTerminal)
-            {
-                int routes = 0, passengers = 0;
-                foreach (FerryRoute route in _city.FerryRoutes)
-                    if (route.A == anchor || route.B == anchor) { routes++; passengers += route.Riders; }
-                label += " · " + UiText.FerryTerminalReport(routes, passengers);
-            }
-            if (type == CellType.Residential && cell.Level > 0)
-            {
-                var housing = _city.HousingAt(point.x, point.y);
-                label += $" · Cấp {cell.Level} · {UiText.HousingOccupancy(housing.Residents, housing.Capacity)} · {UiText.Happiness} {_city.GetHappiness(point.x, point.y)}%" +
-                    $" · Dịch vụ: {DescribeCoverage(_city.GetCoverage(point.x, point.y))}" +
-                    (!_city.HasWater(point.x, point.y) ? " · Thiếu nước" : _city.HasDirtyWater(point.x, point.y) ? " · Thiếu nước sạch" : "") +
-                    (_city.HasSewage(point.x, point.y) ? "" : " · Thiếu thoát nước") +
-                    (_city.GetTrafficLoad(point.x, point.y) > CitySimulation.JammedRoadLoad ? $" · {UiText.TrafficJam}" : "");
-                HousingIssue housingIssue = _city.HousingIssueAt(point.x, point.y);
-                if (housingIssue != HousingIssue.None) label += " · " + UiText.HousingReason(housingIssue);
-            }
-            if (type == CellType.Residential || type == CellType.Commercial)
-                label += " · " + UiText.LandValueFact(_city.GetLandValue(point.x, point.y));
-            if (type == CellType.Road && !_city.TrafficResultsPending)
-                label += $" · {UiText.TrafficLoad(_city.GetTrafficLoad(point.x, point.y))}";
-            if (UtilityCatalog.Kind(cell) != UtilityKind.None)
-            {
-                UtilityReport report = _city.GetUtilityReport(point.x, point.y);
-                string issue = UiText.UtilityDiagnosis(report.Issue);
-                string utilityStatus = label + " · " + UiText.UtilityUsage(report.Kind, report.Capacity, report.Used) +
-                    " · " + UiText.Upkeep(report.Upkeep) + (issue.Length == 0 ? "" : " · " + issue);
-                if (report.Issue is UtilityIssue.None or UtilityIssue.Capacity)
-                    utilityStatus += " · " + UiText.UtilityReserve(report.Kind, report.Capacity, report.Used);
-                if (cell.HasUtilityModule) utilityStatus += " · " + UiText.UtilityModuleInstalled;
-                else if (UtilityCatalog.ModuleCost(cell.Model) > 0)
-                    utilityStatus += " · " + UiText.UtilityModuleBenefit(UtilityCatalog.ModuleCapacity, UtilityCatalog.ModuleUpkeep);
-                if (report.Kind == UtilityKind.Garbage)
-                {
-                    var route = _city.GarbageRouteReport(anchor);
-                    utilityStatus += " · " + UiText.GarbageTruckCount(_vehicles.ActiveGarbageTrucks(anchor), _city.GarbageFleetSize(anchor)) +
-                        " · " + UiText.GarbagePendingAmount(route.Pending);
-                    if (route.Blocked) utilityStatus += " · " + UiText.GarbageRouteBlocked;
-                }
-                return utilityStatus;
-            }
-            var service = ServiceCatalog.Get(cell.Model);
-            bool civicFacility = ServiceCatalog.CivicTier(cell.Model) != 0;
-            if (service.Radius > 0)
-                label += " · " + UiText.Radius(civicFacility ? _city.FundedRadius(cell.Model, service.Radius) : service.Radius);
-            if (civicFacility && cell.HasBuildingLot)
-                label += " · " + UiText.SchoolDimensions(new BuildingFootprint(cell.LotWidth, cell.LotDepth));
-            if (type == CellType.School)
-            {
-                int enrolled = _city.GetSchoolStudents(point.x, point.y);
-                int seats = CitySimulation.SchoolSeats(cell);
-                label += " · " + UiText.SchoolAttendance(enrolled, seats) +
-                    " · " + UiText.SchoolUpkeep(_city.BuildingServiceUpkeep(cell));
-                label += " · " + (_city.HasPowerSupply(point.x, point.y)
-                    ? UiText.SchoolSeatsAvailable(Mathf.Max(0, seats - enrolled)) : UiText.SchoolSeatsNoPower);
-                int unplaced = _city.GetSchoolUnplacedStudents(point.x, point.y);
-                if (unplaced > 0) label += " · " + UiText.SchoolUnplaced(unplaced);
-                if (cell.HasSchoolWing) label += " · " + UiText.SchoolWingBuilt;
-            }
-            if (cell.Model == BuildingModel.BusStop)
-                label += " · " + UiText.Radius(CitySimulation.BusCatchment);
-            else if (cell.Model == BuildingModel.MetroStation)
-            {
-                int station = CitySimulation.CellIndex(point.x, point.y);
-                return label + " · " + UiText.Radius(CitySimulation.MetroCatchment) + " · " +
-                    (_city.HasMetroAccess(station) ? UiText.MetroStationUsage(_city.MetroStationUsage(station)) :
-                        UiText.MetroStationHint);
-            }
-            else if (cell.Type == CellType.RailYard || cell.RailStationLayout == 2)
-            {
-                int station = cell.Type == CellType.RailYard ? cell.RailStationOwner - 1 : CitySimulation.CellIndex(point.x, point.y);
-                var (stock, capacity) = _city.RailYardInventory(station);
-                return (cell.Type == CellType.RailYard ? UiText.RailYard : UiText.FreightRailStation) + $" · Container {stock}/{capacity}";
-            }
-            else if (cell.Model == BuildingModel.RailStation)
-                return label + " · " + (_city.RailStationTrack(CitySimulation.CellIndex(point.x, point.y)) >= 0 &&
-                    _city.RailStationRoad(CitySimulation.CellIndex(point.x, point.y)) >= 0 ? UiText.RailTransit : UiText.RailStationHint);
-            else if (civicFacility)
-                label += " · " + UiText.Upkeep(_city.BuildingServiceUpkeep(cell));
-            else if (type == CellType.CivicService)
-                label += $" · Phí duy trì: ${BuildingCatalog.ServiceUpkeep(cell.Model):N0}";
-            if (_city.ProducesGarbage(point.x, point.y) && !_city.HasGarbageService(point.x, point.y))
-                label += " · " + UiText.MissingGarbage;
-            if (cell.Model == BuildingModel.FerryTerminal)
-            {
-                int routes = 0, passengers = 0;
-                foreach (FerryRoute route in _city.FerryRoutes)
-                    if (route.A == anchor || route.B == anchor) { routes++; passengers += route.Riders; }
-                label += " · " + UiText.FerryTerminalReport(routes, passengers);
-            }
-            if (type == CellType.Residential && cell.Level > 0)
-                label += " · " + UiText.HomeAgesFact(_city.HomeAges(point.x, point.y)) +
-                    " · " + UiText.HomeEducationFact(_city.EducationAt(point.x, point.y));
-            if (_city.NeedsCargoDelivery(point.x, point.y)) label += " · " + UiText.MissingCargo;
-            if (_city.CannotShipCargo(point.x, point.y)) label += " · " + UiText.CannotShipCargo;
-            if (hideGrowthStatus && status != ZoneStatus.Developed) return label;
-            if (residentialGrowth != ResidentialGrowthStatus.None)
-                return label + " · " + UiText.ResidentialGrowthLabel(residentialGrowth);
-            return status switch
-            {
-                ZoneStatus.WaitingForDevelopment => label + " · " + UiText.InspectionAwaitingDevelopment,
-                ZoneStatus.NeedsRoad => label + " · Cần đường liền kề",
-                ZoneStatus.NeedsWater => label + " · " + UiText.PlannedZoneNeedsWater,
-                ZoneStatus.UnderConstruction => label + " · " + UiText.PlannedZoneBuilding,
-                ZoneStatus.DevelopedWithoutRoad => label + " · Mất kết nối đường",
-                ZoneStatus.NeedsPower or ZoneStatus.DevelopedWithoutPower => label + " · " +
-                    UiText.UtilityNetworkShortage(UtilityKind.Power, _city.HasSupplierOnNetwork(point.x, point.y, UtilityKind.Power)),
-                ZoneStatus.Developed => label + (BuildingCatalog.IsPublicService(type) ? " · Đang hoạt động" : " · Đã phát triển"),
-                _ => label
-            };
-        }
-
         private string _lastHudText;
-
-        private static string DescribeCoverage(ServiceCoverage coverage)
-        {
-            if (coverage == ServiceCoverage.None) return "chưa có";
-            var parts = new List<string>(4);
-            if ((coverage & ServiceCoverage.Education) != 0) parts.Add("giáo dục");
-            if ((coverage & ServiceCoverage.Health) != 0) parts.Add("y tế");
-            if ((coverage & ServiceCoverage.Police) != 0) parts.Add("an ninh");
-            if ((coverage & ServiceCoverage.Fire) != 0) parts.Add("cứu hỏa");
-            return string.Join(", ", parts);
-        }
 
         private string GetBridgeHint()
         {
@@ -2426,15 +1657,13 @@ namespace XCity
             UpdateTutorialProgress();
             if (_hudStatusText != null)
             {
-                if ((!ViewingMap || _trafficRoad >= 0) && _inspectionOutline != null)
-                    _inspectionOutline.enabled = false;
 
                 bool reviewing = _pendingBuild != PendingBuild.None;
                 string hint = _buildViewOnly ? UiText.BuildViewHint :
                     _pendingBuild == PendingBuild.Terrain ? UiText.ReviewTerrainHint :
                     reviewing ? UiText.ReviewBuildHint : _activeTool switch
                 {
-                    BuildTool.Pan => _trafficRoad >= 0 ? UiText.TrafficTapRoad : GetInspectionHint(),
+                    BuildTool.Pan => _trafficRoad >= 0 ? UiText.TrafficTapRoad : SelectedOverlay == CityOverlayMode.FarmSoil ? UiText.FarmSoilLegend : UiText.PanHintV2,
                     BuildTool.Road => RoadHint,
                     BuildTool.Bridge => GetBridgeHint(),
                     BuildTool.FreeExitRamp or BuildTool.FreeEntranceRamp or BuildTool.UnifiedRamp => FreeRampHint,

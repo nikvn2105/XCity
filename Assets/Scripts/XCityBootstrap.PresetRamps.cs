@@ -11,27 +11,6 @@ namespace XCity
         private int _rampMarkers, _rampCost;
         private bool UsingPresetRamp => _activeTool is BuildTool.ExitRamp or BuildTool.EntranceRamp;
 
-        private void PreviewPresetRamp(Vector2 screen)
-        {
-            if (!TryGetCell(screen, out var cell, allowWater: true)) { ClearPresetRampPreview(); return; }
-            bool raised = _pickedElevatedHighway != 0;
-            if (_rampAnchor == cell && _rampOnDeck == raised) return;
-            ClearPresetRampPreview();
-            _rampAnchor = cell;
-            _rampOnDeck = raised;
-            _rampQuote = _city.QuotePresetRamp(cell.x, cell.y, raised, _activeTool == BuildTool.EntranceRamp,
-                out var ramp, out _rampCost);
-            var material = _rampQuote == RampQuote.Ready ? _roadPreviewMat : _invalidPreviewMat;
-            if (ramp == null) ShowStreetPreview(_rampMarkers++, cell, material, PreviewRise(cell));
-            else
-                foreach (var (key, slice) in ramp.Tiles)
-                {
-                    float middle = ramp.Length * (slice.First + slice.Last + 1f) * .5f / ramp.Steps;
-                    ShowStreetPreview(_rampMarkers++, new Vector2Int(key / GridSize, key % GridSize), material, ramp.Height(middle));
-                }
-            RefreshHUD();
-        }
-
         private void ClearPresetRampPreview()
         {
             if (_rampMarkers != 0) HideStreetPreview();

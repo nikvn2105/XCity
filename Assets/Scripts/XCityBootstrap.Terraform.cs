@@ -44,61 +44,6 @@ namespace XCity
         private Text _terrainDeltaText;
         private Vector3 _terrainDeltaPoint;
 
-        private void AddTerraformRectangle(Vector2Int origin, Vector2Int corner)
-        {
-            if (_stroke.Count == 0)
-            {
-                _stroke.Add(origin);
-                _terrainSelection.Clear();
-                byte tier = WorldTerrain.Tier(origin.x, origin.y);
-                _terrainTarget = CitySimulation.TerraformTarget(SelectedTerrainTool, tier, tier);
-            }
-            else if (_lastStrokeSample == corner) return;
-
-            _lastStrokeSample = corner;
-            if (_activeTool == BuildTool.SlopeTerrain)
-            {
-                _terrainSlopeStart = origin;
-                _terrainSlopeEnd = corner;
-                RequoteTerrainSelection();
-            }
-            else if (_terrainBrushCircle || _activeTool == BuildTool.SoftenTerrain)
-            {
-                int r = TerrainBrushRadius;
-                int rSq = r * r;
-                for (int dx = -r; dx <= r; dx++)
-                for (int dz = -r; dz <= r; dz++)
-                {
-                    if (dx * dx + dz * dz > rSq) continue;
-                    int x = corner.x + dx, z = corner.y + dz;
-                    if (CitySimulation.IsInBounds(x, z) && _terrainSelection.Count < MaxTerraformSide * MaxTerraformSide)
-                        _terrainSelection.Add((x, z));
-                }
-                RequoteTerrainSelection();
-            }
-            else
-            {
-                corner.x = Mathf.Clamp(corner.x, origin.x - MaxTerraformSide + 1, origin.x + MaxTerraformSide - 1);
-                corner.y = Mathf.Clamp(corner.y, origin.y - MaxTerraformSide + 1, origin.y + MaxTerraformSide - 1);
-                _terrainSelection.Clear();
-                int stepX = corner.x >= origin.x ? 1 : -1, stepZ = corner.y >= origin.y ? 1 : -1;
-                for (int x = origin.x; x != corner.x + stepX; x += stepX)
-                for (int z = origin.y; z != corner.y + stepZ; z += stepZ)
-                    if (CitySimulation.IsInBounds(x, z)) _terrainSelection.Add((x, z));
-                RequoteTerrainSelection();
-            }
-
-            ShowTerrainGhost();
-            _strokeCost = _terrainPlan.Cost;
-            _strokeOverBudget = _terrainPlan.Issue == TerrainIssue.Funds;
-            UpdateStrokeCost();
-        }
-
-        private void BeginTerrainSelection()
-        {
-            _terrainPending = _terrainSelection.Count != 0;
-        }
-
         private void RefreshTerrainSelection()
         {
             if (_terrainPanel == null) SetupTerrainPanel();

@@ -42,39 +42,6 @@ namespace XCity
             }
         }
 
-        private bool BeginRoadEditSweep(Vector2 pointer)
-        {
-            if (!TryGetCell(pointer, out var cell) || _city.GetCell(cell.x, cell.y).Type != CellType.Road) return false;
-            if (_pickedOverpassUpper && !_city.GetCell(cell.x, cell.y).IsBridge)
-            {
-                CloseRoadEdit();
-                ShowToast(UiText.OverpassTopEditing, UiTheme.Warning, UiIcon.Road);
-                _isDragging = false;
-                return false;
-            }
-            _roadEditStroke.Clear();
-            _roadEditStroke.Visit(_city, CitySimulation.CellIndex(cell.x, cell.y));
-            _roadEditSweeping = true;
-            if (_roadEditPanel != null) _roadEditPanel.gameObject.SetActive(false);
-            DrawRoadEditSelection(_roadEditStroke);
-            return true;
-        }
-
-        private void ContinueRoadEditSweep(Vector2 pointer)
-        {
-            int before = _roadEditStroke.Targets.Count;
-            float step = Mathf.Max(2f, Screen.height * (5f / 720f));
-            int samples = Mathf.Clamp(Mathf.CeilToInt(Vector2.Distance(pointer, _lastPointerPos) / step), 1, 128);
-            for (int i = 1; i <= samples; i++)
-            {
-                Vector2 sample = Vector2.Lerp(_lastPointerPos, pointer, i / (float)samples);
-                bool hit = TryGetCell(sample, out var cell);
-                if (hit && _pickedOverpassUpper && !_city.GetCell(cell.x, cell.y).IsBridge) hit = false;
-                _roadEditStroke.Visit(_city, hit ? CitySimulation.CellIndex(cell.x, cell.y) : -1);
-            }
-            if (before != _roadEditStroke.Targets.Count) DrawRoadEditSelection(_roadEditStroke);
-        }
-
         private void EndRoadEditSweep()
         {
             _roadEditSweeping = false;

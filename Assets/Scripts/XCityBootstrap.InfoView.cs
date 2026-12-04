@@ -30,7 +30,6 @@ namespace XCity
         private bool _infoOpen;
         private Vector2Int? _infoCell;
         private RectTransform _infoViewport;
-        private GameObject _infoActions;
         private Button _infoDemolish;
         private Text _infoDemolishLabel;
         private Text _infoDemolishIcon;

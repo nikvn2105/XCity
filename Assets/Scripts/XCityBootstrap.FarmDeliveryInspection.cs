@@ -18,44 +18,6 @@ namespace XCity
         private IReadOnlyList<int> _shownFarmDeliveryPath;
         private int _shownFarmWarehouse = -1, _shownFarmMarket = -1, _shownFarmDeliveryTerrain = -1;
 
-        private void OpenFarmDeliveryInspector()
-        {
-            if (!TryGetInfoActionCell(out var cell) ||
-                !_farmDeliveryInspection.Open(_city, _city.BuildingAnchorIndex(cell.x, cell.y))) return;
-            ClearTrafficRoad();
-            ClearFollow();
-            ResetInfoDemolition();
-            if (_farmDeliveryContent == null)
-            {
-                _farmDeliveryContent = CreateInspectorContent("FarmDeliveryInspector");
-                _farmDeliveryTotal = AddInspectorText(_farmDeliveryContent);
-                _farmDeliveryStatus = AddInspectorText(_farmDeliveryContent);
-                _farmDeliveryDirection = AddInspectorText(_farmDeliveryContent);
-                _farmDeliveryRoutes = CreateInspectorContent(_farmDeliveryContent, "DeliveryRoutes");
-                CreateUiSectionHeader(_farmDeliveryRoutes, UiText.FarmDeliveryTitle);
-            }
-
-            _infoBody.gameObject.SetActive(false);
-            if (_infoModularContent != null) _infoModularContent.gameObject.SetActive(false);
-            _infoActions.SetActive(true);
-            _infoPinCaption.text = UiText.FarmDeliveryBack;
-            _infoPinButton.gameObject.SetActive(true);
-            _infoMoreButton.gameObject.SetActive(false);
-            _infoPrimaryButton.gameObject.SetActive(false);
-            CloseInspectorMore();
-            _infoViewport.offsetMin = new Vector2(14f, InfoFooterTop);
-            _farmDeliveryContent.gameObject.SetActive(true);
-            _infoScroll.content = _farmDeliveryContent;
-            _infoScroll.StopMovement();
-            _farmDeliveryContent.anchoredPosition = Vector2.zero;
-            _infoTitle.text = UiText.FarmDeliveryTitle;
-            _infoSubtitle.text = FarmDeliveryStopName(_farmDeliveryInspection.Anchor);
-            _infoGlyph.text = UiIcon.Road;
-            _infoGlyph.color = UiTheme.MapTeal;
-            _infoBadge.color = new Color(UiTheme.MapTeal.r, UiTheme.MapTeal.g, UiTheme.MapTeal.b, .16f);
-            RefreshFarmDeliveryRows();
-        }
-
         private void CloseFarmDeliveryInspector()
         {
             _farmDeliveryInspection.Close();
@@ -74,21 +36,6 @@ namespace XCity
             _infoCell = null;
             _infoModularSignature = null;
             DrawFarmDeliveryRoute();
-        }
-
-        private bool RefreshFarmDeliveryInspector()
-        {
-            bool changed = _farmDeliveryInspection.Refresh(_city);
-            if (!_farmDeliveryInspection.IsOpen)
-            {
-                _inspectedCell = null;
-                CloseFarmDeliveryInspector();
-                return false;
-            }
-
-            if (changed) RefreshFarmDeliveryRows();
-            else if (_shownFarmDeliveryTerrain != _city.TerrainVersion) DrawFarmDeliveryRoute();
-            return true;
         }
 
         private string FarmDeliveryStopName(int index)

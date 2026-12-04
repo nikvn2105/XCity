@@ -219,22 +219,6 @@ namespace XCity
             RefreshRailPanel();
         }
 
-        private void PickRailStation(Vector2Int point)
-        {
-            int station = _city.ResolveRailStation(CitySimulation.CellIndex(point.x, point.y));
-            if (!_city.RailStationAcceptsRoute(station, IsFreightTool) ||
-                _city.RailStationRoad(station) < 0 || _city.RailStationTrack(station) < 0 ||
-                _railDraft.Contains(station) || _railDraft.Count >= CitySimulation.MaxRailStations)
-            {
-                ShowToast(UiText.RailInvalidStation, UiTheme.Warning, UiIcon.Info);
-                return;
-            }
-            _railDraft.Add(station);
-            _railDeleteId = 0;
-            UpdateRailPreview();
-            RefreshRailPanel();
-        }
-
         private void UpdateRailPreview()
         {
             _draftRailVersion = _city.RailRouteVersion;

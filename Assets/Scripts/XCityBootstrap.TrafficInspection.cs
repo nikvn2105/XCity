@@ -8,41 +8,10 @@ namespace XCity
     public partial class XCityBootstrap
     {
         private int _trafficRoad = -1;
-        private (int Origin, int Destination)? _trafficPair;
         private TrafficFlowPair[] _trafficRows = Array.Empty<TrafficFlowPair>();
-        private TrafficFlowSnapshot _shownTraffic;
         private int _trafficViewRoad = -1, _trafficRoadVersion = -1, _trafficDistrictVersion = -1;
         private int _trafficGradeVersion = -1, _trafficGradeRoad = -1;
-        private int[] _shownTrafficRoute;
-        private LineRenderer _trafficOutline, _trafficRoute;
-        private (int Heading, long Tick, double Load, double TruckShare)? _trafficPinned;
         private ScrollRect _infoScroll;
-
-        private void ClearTrafficRoad()
-        {
-            if (_trafficRoad < 0) return;
-            _trafficRoad = -1;
-            _trafficPinned = null;
-            _trafficGradeRoad = -1;
-            _trafficViewRoad = -1;
-            _shownTraffic = null;
-            _trafficRows = Array.Empty<TrafficFlowPair>();
-            _city.InspectTrafficRoad(-1);
-            ClearTrafficRoute();
-            if (_trafficOutline != null) _trafficOutline.enabled = false;
-        }
-
-        private void ClearTrafficRoute()
-        {
-            _trafficPair = null;
-            HideTrafficRoute();
-        }
-
-        private void HideTrafficRoute()
-        {
-            _shownTrafficRoute = null;
-            if (_trafficRoute != null) _trafficRoute.enabled = false;
-        }
 
         private string TrafficEndpoint(int index)
         {

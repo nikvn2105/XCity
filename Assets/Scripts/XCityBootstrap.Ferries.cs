@@ -30,17 +30,6 @@ namespace XCity
         }
 
 
-        private void PickFerryTerminal(Vector2Int cell)
-        {
-            int anchor = _city.BuildingAnchorIndex(cell.x, cell.y);
-            if (!_city.IsFerryTerminal(anchor)) return;
-            _ferryDeleteCandidate = null;
-            if (_ferryA < 0) _ferryA = anchor;
-            else if (_ferryA != anchor) _ferryB = anchor;
-            _draftFerryVersion = -1;
-            RefreshHUD();
-        }
-
         private void ClearFerryDraft()
         {
             _ferryA = _ferryB = -1;

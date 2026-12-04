@@ -9,17 +9,6 @@ namespace XCity
         private DiamondInterchange _diamondPlan;
         private int _diamondPreviewCount;
 
-        private void PreviewDiamond(Vector2 screen)
-        {
-            if (!TryGetCell(screen, out var rawCell, allowWater: true)) { ClearDiamondPreview(); return; }
-            _city.TrySnapDiamond(rawCell.x, rawCell.y, searchRadius: 4, slideRadius: 3,
-                out int snapX, out int snapZ, out DiamondQuote quote, out DiamondInterchange plan);
-            var cell = new Vector2Int(snapX, snapZ);
-            if (_diamondAnchor == cell && _diamondQuote == quote && _diamondPlan != null == (plan != null)) return;
-            ShowDiamondPlan(cell, quote, plan);
-            RefreshHUD();
-        }
-
         private void NudgeDiamond(int step)
         {
             if (_buildViewOnly || _pendingBuild != PendingBuild.Diamond || !_diamondAnchor.HasValue) return;

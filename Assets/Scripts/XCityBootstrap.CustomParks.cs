@@ -18,34 +18,6 @@ namespace XCity
         private static BuildingModel CustomParkModel(BuildTool tool) =>
             tool == BuildTool.CustomPlaza ? BuildingModel.Plaza : BuildingModel.SmallPark;
 
-        private void SampleCustomPark(Vector2 position)
-        {
-            if (!TryGetCell(position, out var cell, allowWater: true))
-            {
-                _lastParkTile = null;
-                return;
-            }
-            Vector2Int previous = _lastParkTile ?? cell;
-            _lastParkTile = cell;
-            bool changed = Add(previous);
-            while (previous != cell && _parkTiles.Count <= CitySimulation.MaxCustomParkArea)
-            {
-                int dx = cell.x - previous.x, dz = cell.y - previous.y;
-                if (Mathf.Abs(dx) >= Mathf.Abs(dz)) previous.x += dx > 0 ? 1 : -1;
-                else previous.y += dz > 0 ? 1 : -1;
-                changed |= Add(previous);
-            }
-            if (changed) RefreshCustomParkPreview();
-
-            bool Add(Vector2Int p)
-            {
-                int index = CitySimulation.CellIndex(p.x, p.y);
-                if (_parkTiles.Count > CitySimulation.MaxCustomParkArea || _parkTiles.Contains(index)) return false;
-                _parkTiles.Add(index);
-                return true;
-            }
-        }
-
         private void SetupCustomParkPanel()
         {
             _parkPanel = CreatePanel(_safeAreaRoot, "CustomParkPlacement", new Vector2(.12f, 0), new Vector2(1f, 0),

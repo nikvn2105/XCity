@@ -40,44 +40,6 @@ namespace XCity
             RefreshSidewalkPreview();
         }
 
-        private void SampleSidewalk(Vector2 pointer)
-        {
-            if (!TryGetCell(pointer, out Vector2Int tile, allowWater: true))
-            {
-                _lastSidewalkTile = null;
-                return;
-            }
-
-            if (_sidewalkRoad.HasValue)
-            {
-                int end = _sidewalkAlongX ? tile.x : tile.y;
-                if (_sidewalkEnd == end) return;
-                _sidewalkEnd = end;
-                RefreshSidewalkPreview();
-                return;
-            }
-
-            Vector2Int previous = _lastSidewalkTile ?? tile;
-            _lastSidewalkTile = tile;
-            bool changed = Add(previous);
-            while (previous != tile && _sidewalkTiles.Count <= CitySimulation.MaxSidewalkStroke)
-            {
-                int dx = tile.x - previous.x, dz = tile.y - previous.y;
-                if (Mathf.Abs(dx) >= Mathf.Abs(dz)) previous.x += dx > 0 ? 1 : -1;
-                else previous.y += dz > 0 ? 1 : -1;
-                changed |= Add(previous);
-            }
-            if (changed) RefreshSidewalkPreview();
-
-            bool Add(Vector2Int p)
-            {
-                if (_sidewalkTiles.Count > CitySimulation.MaxSidewalkStroke || _sidewalkTiles.Contains((p.x, p.y)))
-                    return false;
-                _sidewalkTiles.Add((p.x, p.y));
-                return true;
-            }
-        }
-
         private void SetupSidewalkPanel()
         {
             _sidewalkPanel = CreatePanel(_safeAreaRoot, "SidewalkPlacement", new Vector2(.12f, 0), new Vector2(1f, 0),

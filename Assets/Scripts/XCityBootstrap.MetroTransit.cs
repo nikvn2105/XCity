@@ -30,21 +30,6 @@ namespace XCity
         }
 
 
-        private void PickMetroStation(Vector2Int point)
-        {
-            int station = CitySimulation.CellIndex(point.x, point.y);
-            if (!_city.HasMetroAccess(station) || _metroDraft.Contains(station) ||
-                _metroDraft.Count >= CitySimulation.MaxMetroStationsPerRoute)
-            {
-                ShowToast(UiText.MetroInvalidStation, UiTheme.Warning, UiIcon.Info);
-                return;
-            }
-            _metroDraft.Add(station);
-            _metroDeleteConfirmation = 0;
-            UpdateMetroPreview();
-            RefreshMetroPanel();
-        }
-
         private void UpdateMetroPreview()
         {
             _metroDraftRoads = _city.Roads.Version;

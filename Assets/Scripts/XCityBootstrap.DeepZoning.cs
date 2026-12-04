@@ -13,21 +13,6 @@ namespace XCity
         private readonly Dictionary<ResidentialBrushIssue, int> _residentialIssueCounts =
             new Dictionary<ResidentialBrushIssue, int>();
 
-        private void SampleDeepZone(Vector2Int point)
-        {
-            bool first = _stroke.Count == 0;
-            var origin = first ? point : _stroke[0];
-            const int reach = CitySimulation.MaxZoneBrushSide - 1;
-            point.x = Mathf.Clamp(point.x, origin.x - reach, origin.x + reach);
-            point.y = Mathf.Clamp(point.y, origin.y - reach, origin.y + reach);
-            if (!first && point == _lastStrokeSample) return;
-            if (first) _stroke.Add(origin);
-            _lastStrokeSample = point;
-            RefreshDeepZonePreview();
-            if (first) RefreshHUD();
-            else UpdateStrokeCost();
-        }
-
         private void RefreshDeepZonePreview()
         {
             if (_stroke.Count == 0) return;

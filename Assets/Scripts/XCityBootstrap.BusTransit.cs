@@ -41,19 +41,6 @@ namespace XCity
         }
 
 
-        private void PickBusStop(Vector2Int cell)
-        {
-            int index = CitySimulation.CellIndex(cell.x, cell.y);
-            if (!_city.IsBusStop(index) || _busDraft.Contains(index) || _busDraft.Count >= CitySimulation.MaxBusStopsPerRoute)
-            {
-                ShowToast(UiText.BusInvalidStop, UiTheme.Warning, UiIcon.Info);
-                return;
-            }
-            _busDraft.Add(index);
-            _busDraftVersion = -1;
-            RefreshBusPanel();
-        }
-
         private void ConfirmBusDraft()
         {
             if (!_city.TryCreateBusRoute(_busDraft)) return;
