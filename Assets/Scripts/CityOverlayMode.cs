@@ -18,6 +18,7 @@ namespace XCity
         District,
         PublicTransit,
         FarmSoil,
-        ResidentialGrowth
+        ResidentialGrowth,
+        Sewage
     }
 }

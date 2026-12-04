@@ -24,13 +24,11 @@ namespace XCity
 
         private static bool IsCustomParkTool(BuildTool tool) => tool is BuildTool.CustomPark or BuildTool.CustomPlaza;
 
-        private Density? FrontageZoneDensity => UsingResidentialBrush ? _residentialDensity :
-            IsGrowableZoneTool && _activeZoneLotSize > 1 ? _activeZoneLotDensity : (Density?)null;
+        private Density? FrontageZoneDensity => _zoneDensityV2[ZoneToolIndexV2];
         private Vec2? _anchorTangentV2;
         private BuildTool _gestureToolV2;
         private RoadBuildPlan _roadPlanV2;
         private float _liftV2, _bendV2;
-        private bool _fillStripV2;
         private GameObject _reviewV2;
         private Button _confirmV2;
         private Text _quoteV2;
@@ -56,6 +54,9 @@ namespace XCity
             if (saveFirst && !WriteV2(store, city, name)) return false;
             CancelGesture();
             ClearFollow();
+            _zonePreviewV2?.Dispose();
+            _zonePreviewV2 = null;
+            _zoneFirstHintShownV2 = false;
             _worldV2?.Dispose();
             _inspectBuildingV2 = _inspectRoadV2 = _inspectZoneV2 = default;
             _shownBalanceV2 = null;
@@ -220,8 +221,10 @@ namespace XCity
                 _shownDemandV2 = demand;
                 RefreshRciBars();
             }
-            SetHudWarning(_powerWarning, economy.Utilities.UnpoweredZones > 0);
-            SetHudWarning(_waterWarning, economy.Utilities.UnwateredZones > 0);
+            economy.RefreshZoneGrowthAfterEdit();
+            SetHudWarning(_powerWarning, economy.Utilities.UnpoweredZones > 0 || economy.WaitingZones(ZoneGrowthReason.NoPower) > 0);
+            SetHudWarning(_waterWarning, economy.Utilities.UnwateredZones > 0 || economy.WaitingZones(ZoneGrowthReason.NoWater) > 0);
+            SetHudWarning(_sewageWarning, economy.WaitingZones(ZoneGrowthReason.NoSewage) > 0);
             SetHudWarning(_trafficWarning, economy.Traffic.HasTrafficJam);
             for (int i = 0; i < SpeedSteps.Length; i++)
                 _speedButtons[i].color = Mathf.Approximately(_simSpeed, SpeedSteps[i]) ? UiTheme.Selected : Color.clear;
@@ -308,7 +311,11 @@ namespace XCity
         private void BeginWorldGestureV2(Vector2 position)
         {
             if (IsPointerOverUI(position)) return;
-            CancelWorldGestureV2();
+            if (UsingDeepZoning && _zoneAddingV2)
+            {
+                _zoneBrushLastV2 = null;
+            }
+            else CancelWorldGestureV2();
             _gestureToolV2 = _activeTool;
             StopCameraInertia();
             CloseBuildPicker();
@@ -335,10 +342,11 @@ namespace XCity
                 _snapV2.Reset();
             }
             else if (PolygonToolV2) _districtPointsV2.Add(CityWorldV2.Flat(point));
-            else if (IsTerraformAction(_activeTool) || UsingDeepZoning)
+            else if (UsingDeepZoning) PaintZoneV2(CityWorldV2.Flat(point));
+            else if (IsTerraformAction(_activeTool))
             {
                 _terrainPointsV2.Add(CityWorldV2.Flat(point));
-                if (IsTerraformAction(_activeTool)) PreviewTerrainBrushV2(CityWorldV2.Flat(point));
+                PreviewTerrainBrushV2(CityWorldV2.Flat(point));
             }
             else if (ManualPlacementToolV2) PreviewBuildingV2(point);
         }
@@ -373,8 +381,7 @@ namespace XCity
                 guide.SetPosition(0, V2.RoadRibbonRenderer.Vector(_startV2.Value) + Vector3.up * .2f);
                 guide.SetPosition(1, V2.RoadRibbonRenderer.Vector(p) + Vector3.up * .2f);
             }
-            else if (UsingDeepZoning && (position - _lastPointerPos).sqrMagnitude >= 16)
-                _terrainPointsV2.Add(CityWorldV2.Flat(p));
+            else if (UsingDeepZoning) PaintZoneV2(CityWorldV2.Flat(p));
             else if (PolygonToolV2 &&
                 (_districtPointsV2.Count == 0 || (_districtPointsV2[_districtPointsV2.Count - 1] - CityWorldV2.Flat(p)).Length >= 4))
             {
@@ -418,9 +425,9 @@ namespace XCity
             }
             else if (UsingDeepZoning)
             {
-                _terrainPointsV2.Add(point);
-                foreach (var sample in _terrainPointsV2) PaintZoneV2(sample);
-                CommitZoneStrokeV2();
+                PaintZoneV2(point);
+                FinishZoneStrokeV2();
+                return;
             }
             else if (PolygonToolV2)
             {
@@ -640,6 +647,9 @@ namespace XCity
                 title = UiText.ZoneCategory(slot.Category);
                 subtitle = $"#{slot.Id}";
                 body = UiText.Density(slot.Density);
+                if (slot.Category != ZoneCategory.None && !slot.OccupyingBuilding.IsValid)
+                    body += "\n" + (slot.Row > 0 ? UiText.ZoneInteriorRow :
+                        UiText.ZoneGrowth(city.Economy.GrowthReason(slot), slot.Category));
             }
 
             bool open = title != null && ViewingMap;
@@ -687,29 +697,113 @@ namespace XCity
             }
         }
 
-        private readonly Dictionary<V2.EntityId, ZoneSlot> _zoneStrokeV2 = new Dictionary<V2.EntityId, ZoneSlot>();
+        private readonly HashSet<V2.EntityId> _zoneSelectionV2 = new HashSet<V2.EntityId>();
+        private readonly HashSet<V2.EntityId> _zonePreviewValidIdsV2 = new HashSet<V2.EntityId>();
+        private ZoneStripOverlayV2 _zonePreviewV2;
+        private GameObject _zoneReviewV2;
+        private Button _zoneConfirmV2;
+        private Text _zoneQuoteV2;
+        private Vec2? _zoneBrushLastV2;
+        private bool _zoneAddingV2, _zoneFirstHintShownV2;
+        private int _zoneValidV2;
+        private ZoneCategory PaintCategoryV2 => _activeTool == BuildTool.Residential ? ZoneCategory.Residential :
+            _activeTool == BuildTool.Commercial ? ZoneCategory.Commercial : ZoneCategory.Industrial;
+        private ZoneDensity PaintDensityV2 => (ZoneDensity)(FrontageZoneDensity ?? Density.Low);
 
         private void CommitZoneStrokeV2()
         {
-            if (_zoneStrokeV2.Count == 0) return;
-            var zones = _worldV2.City.Zones;
-            var before = new Dictionary<V2.EntityId, ZoneSlot>(_zoneStrokeV2);
-            var after = new Dictionary<V2.EntityId, ZoneSlot>(before.Count);
-            foreach (var id in before.Keys)
-                if (zones.TryGetSlot(id, out var slot)) after.Add(id, slot);
-            _zoneStrokeV2.Clear();
-            _worldV2.RememberChange(() => zones.ApplyPaintHistory(after, before), () => zones.ApplyPaintHistory(before, after));
+            var city = _worldV2.City;
+            var zones = city.Zones;
+            zones.SyncWithRoadNetwork();
+            var before = new Dictionary<V2.EntityId, ZoneSlot>(_zoneValidV2);
+            var after = new Dictionary<V2.EntityId, ZoneSlot>(_zoneValidV2);
+            var category = PaintCategoryV2;
+            var density = PaintDensityV2;
+            foreach (var id in _zonePreviewValidIdsV2)
+            {
+                if (!zones.TryGetSlot(id, out var slot) || !ZoneStripSystem.CanPaint(slot, category, density)) continue;
+                before.Add(id, slot);
+                slot.Category = category;
+                slot.Density = density;
+                after.Add(id, slot);
+            }
+            if (before.Count == 0 || before.Count != _zoneValidV2 || !zones.ApplyPaintHistory(before, after, true))
+            {
+                RefreshZonePreviewV2();
+                ShowToast(UiText.ZoneSelectionChanged, UiTheme.Warning, UiIcon.Info);
+                return;
+            }
+            _worldV2.RememberChange(() => Apply(after, before), () => Apply(before, after));
+            city.Economy.RefreshZoneGrowthReport(refreshUtilities: true);
+            if (!_zoneFirstHintShownV2 && (city.Economy.WaitingZones(ZoneGrowthReason.NoPower) > 0 ||
+                city.Economy.WaitingZones(ZoneGrowthReason.NoWater) > 0 || city.Economy.WaitingZones(ZoneGrowthReason.NoSewage) > 0))
+            {
+                _zoneFirstHintShownV2 = true;
+                ShowToast(UiText.ZoneFirstUtilities, UiTheme.Warning, UiIcon.Info, lines: 3);
+            }
+            CancelWorldGestureV2();
+            RefreshTopBarV2();
+
+            bool Apply(IReadOnlyDictionary<V2.EntityId, ZoneSlot> from, IReadOnlyDictionary<V2.EntityId, ZoneSlot> to)
+            {
+                if (!zones.ApplyPaintHistory(from, to)) return false;
+                city.Economy.RefreshZoneGrowthReport();
+                return true;
+            }
         }
 
         private void PaintZoneV2(Vec2 p)
         {
             var zones = _worldV2.City.Zones;
-            zones.SyncWithRoadNetwork();
-            var category = _activeTool == BuildTool.Residential ? ZoneCategory.Residential :
-                _activeTool == BuildTool.Commercial ? ZoneCategory.Commercial : ZoneCategory.Industrial;
-            var density = (ZoneDensity)(FrontageZoneDensity ?? Density.Low);
-            if (_fillStripV2 && _worldV2.FindZone(p, out var slot)) zones.FillEdgeSide(slot.EdgeId, slot.Side, category, density, _zoneStrokeV2);
-            else zones.AssignZoneInBrush(p, ZoneBrushDepth * 4, category, density, _zoneStrokeV2);
+            var last = _zoneBrushLastV2 ?? p;
+            float length = (p - last).Length;
+            if (_zoneBrushLastV2.HasValue && length < .25f) return;
+            int steps = Mathf.Max(1, Mathf.CeilToInt(length / 2));
+            int count = _zoneSelectionV2.Count;
+            for (int i = 1; i <= steps; i++)
+                zones.CollectPaintSlots(Vec2.Lerp(last, p, i / (float)steps), ZoneBrushDepth, FillZoneSideV2, _zoneSelectionV2);
+            _zoneBrushLastV2 = p;
+            if (count != _zoneSelectionV2.Count) RefreshZonePreviewV2();
+        }
+
+        private void RefreshZonePreviewV2()
+        {
+            if (_zoneSelectionV2.Count == 0) return;
+            _zonePreviewV2 ??= new ZoneStripOverlayV2(_worldV2.City.Zones, transform);
+            _zonePreviewV2.ShowPaintPreview(_zoneSelectionV2, PaintCategoryV2, PaintDensityV2, _zonePreviewValidIdsV2);
+            _zoneValidV2 = _zonePreviewValidIdsV2.Count;
+            if (_zoneReviewV2 != null && _zoneReviewV2.activeSelf)
+            {
+                _zoneConfirmV2.interactable = _zoneValidV2 > 0;
+                _zoneQuoteV2.text = UiText.ZoneReview(_zoneValidV2);
+            }
+        }
+
+        private void FinishZoneStrokeV2()
+        {
+            if (_zoneSelectionV2.Count == 0) { CancelWorldGestureV2(); return; }
+            RefreshZonePreviewV2();
+            if (_quickBuildV2 && _zoneValidV2 > 0) { CommitZoneStrokeV2(); return; }
+            if (_zoneReviewV2 == null)
+            {
+                (_zoneReviewV2, _zoneConfirmV2) = CreateUiActionArea(_safeAreaRoot, UiText.ZoneConfirm,
+                    CommitZoneStrokeV2, CancelWorldGestureV2, UiText.ZoneAddMore, UiIcon.Road, AddZoneStrokeV2);
+                var rect = (RectTransform)_zoneReviewV2.transform;
+                rect.offsetMin += Vector2.up * (2 * (UiTheme.MinTouch + 12));
+                rect.offsetMax += Vector2.up * (2 * (UiTheme.MinTouch + 12) + 28);
+                _zoneQuoteV2 = BuildLabel(rect, "", UiTheme.SmallSize, Vector2.up, Vector2.one,
+                    new Vector2(8, -28), new Vector2(-8, -4));
+            }
+            _zoneAddingV2 = false;
+            _zoneReviewV2.SetActive(true);
+            _zoneReviewV2.transform.SetAsLastSibling();
+            RefreshZonePreviewV2();
+        }
+
+        private void AddZoneStrokeV2()
+        {
+            _zoneAddingV2 = true;
+            _zoneReviewV2.SetActive(false);
         }
 
         private void AdjustV2Elevation(float delta)
@@ -839,7 +933,13 @@ namespace XCity
 
         private void CancelWorldGestureV2()
         {
-            if (_zoneStrokeV2.Count > 0 && _worldV2 != null) CommitZoneStrokeV2();
+            _zoneSelectionV2.Clear();
+            _zonePreviewValidIdsV2.Clear();
+            _zoneBrushLastV2 = null;
+            _zoneAddingV2 = false;
+            _zoneValidV2 = 0;
+            _zonePreviewV2?.SetVisible(false);
+            if (_zoneReviewV2 != null) _zoneReviewV2.SetActive(false);
             if (_railReviewV2 != null) _railReviewV2.SetActive(false);
             if (_siteReviewV2 != null) _siteReviewV2.SetActive(false);
             _siteActionV2 = null;

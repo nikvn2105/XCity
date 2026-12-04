@@ -12,7 +12,29 @@ namespace XCity
         internal const string ResidentialBrush = "Tô khu nhà ở";
         internal const string ResidentialBrushDensity = "Mật độ";
         internal const string ZoneBrushDepth = "Độ sâu";
-        internal static string ZoneBrushDepthOption(int depth) => FormatMapDistance(depth);
+        internal static string ZoneBrushDepthOption(int depth) => $"{depth} hàng";
+        internal const string ZoneFillSide = "Cả đoạn";
+        internal const string ZoneBrushControls = "Mật độ / Độ sâu";
+        internal const string ZoneInteriorRow = "Lô phía trong thuộc dải xây dựng. Nhà mới bắt đầu từ hàng giáp đường.";
+        internal const string ZoneConfirm = "Xác nhận";
+        internal const string ZoneAddMore = "Tô thêm";
+        internal const string ZoneSelectionChanged = "Vùng tô đã thay đổi. Kiểm tra lại trước khi xác nhận.";
+        internal const string ZoneFirstUtilities = "Hãy xây nhà máy điện, trạm bơm nước sạch và trạm xử lý nước thải. Nối cả ba vào mạng đường của khu.";
+        internal const string HudSewageWarning = "Thiếu thoát nước";
+        internal const string SewageOverlay = "Thoát nước thải";
+        internal static string QuickBuild(bool enabled) => enabled ? "Xây nhanh · Bật" : "Xây nhanh · Tắt";
+        internal static string ZoneReview(int count) => $"Vùng thao tác · {count:N0} lô · Miễn phí";
+        internal static string ZoneGrowth(V2.ZoneGrowthReason reason, V2.ZoneCategory category) => reason switch
+        {
+            V2.ZoneGrowthReason.NoPower => "Cần điện",
+            V2.ZoneGrowthReason.NoWater => "Cần nước sạch",
+            V2.ZoneGrowthReason.NoSewage => "Cần thoát nước thải",
+            V2.ZoneGrowthReason.NoDemand when category == V2.ZoneCategory.Residential => "Chưa có nhu cầu nhà ở",
+            V2.ZoneGrowthReason.NoDemand when category == V2.ZoneCategory.Commercial => "Chưa có nhu cầu thương mại",
+            V2.ZoneGrowthReason.NoDemand => "Chưa có nhu cầu công nghiệp",
+            V2.ZoneGrowthReason.NoMoney => "Không đủ tiền",
+            _ => "Chờ phát triển · xét mỗi khoảng 1 phút ở tốc độ 1×"
+        };
         internal static readonly string[] ZoneLotDensities = { "Thấp", "Trung bình", "Cao" };
         internal static string ZoneLotSize(int size) => MapDimensions(size, size);
         private static readonly string[] VillageLotStyles = { "Biệt thự có hồ", "Dãy nhà sân chung", "Nhà vườn mái bằng" };

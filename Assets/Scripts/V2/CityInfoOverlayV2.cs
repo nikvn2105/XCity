@@ -13,7 +13,7 @@ namespace XCity.V2
         private readonly Material _material;
         private readonly Mesh _mesh = new Mesh { name = "City information" };
         private readonly GameObject _root;
-        private (CityOverlayMode Mode, long Tick, int Buildings, int Roads, int Transit, int Districts, int Terrain, int X, int Z) _shown;
+        private (CityOverlayMode Mode, long Tick, int Buildings, int Roads, int Transit, int Districts, int Terrain, int Zones, int X, int Z) _shown;
 
         internal CityInfoOverlayV2(Transform parent, RestoredCityV2 city)
         {
@@ -35,7 +35,7 @@ namespace XCity.V2
 
         internal void Draw(CityOverlayMode mode, Vector3 target)
         {
-            var state = (mode, _city.Economy.TickCount, _city.Buildings.Version, _city.Roads.Version, _city.Transit.Version, _city.Districts.Version, _city.Terrain.Version,
+            var state = (mode, _city.Economy.TickCount, _city.Buildings.Version, _city.Roads.Version, _city.Transit.Version, _city.Districts.Version, _city.Terrain.Version, _city.Zones.Version,
                 Mathf.FloorToInt(target.x / 64), Mathf.FloorToInt(target.z / 64));
             if (state == _shown) return;
             _shown = state;
@@ -78,6 +78,7 @@ namespace XCity.V2
                     {
                         CityOverlayMode.Power => b.Powered ? 1 : 0,
                         CityOverlayMode.Water => b.Watered && !b.DirtyWater ? 1 : 0,
+                        CityOverlayMode.Sewage => b.Sewered ? 1 : 0,
                         CityOverlayMode.Garbage => (b.Coverage & CoverageV2.Garbage) != 0 ? 1 : 0,
                         CityOverlayMode.Education => (b.Coverage & CoverageV2.Education) != 0 ? 1 : 0,
                         CityOverlayMode.Services => (b.Coverage & (CoverageV2.Fire | CoverageV2.Health | CoverageV2.Police)) != 0 ? 1 : 0,
@@ -96,6 +97,22 @@ namespace XCity.V2
                     b.Footprint.GetCorners(corners);
                     float y = b.Position.Y + .15f;
                     _builder.AddQuad(Point(corners[0], y), Point(corners[1], y), Point(corners[2], y), Point(corners[3], y), Vector3.up, Tint(score));
+                }
+            }
+            if (mode is CityOverlayMode.Power or CityOverlayMode.Water or CityOverlayMode.Sewage)
+            {
+                Span<Vec2> corners = stackalloc Vec2[4];
+                _city.Zones.QuerySlots(bounds, _hits);
+                foreach (var id in _hits)
+                {
+                    if (!_city.Zones.TryGetSlot(id, out var slot) || slot.Category == ZoneCategory.None ||
+                        slot.Blocked || slot.Row != 0 || slot.OccupyingBuilding.IsValid) continue;
+                    bool missing = _city.Economy.GrowthReason(slot) == (mode == CityOverlayMode.Power ?
+                        ZoneGrowthReason.NoPower : mode == CityOverlayMode.Water ? ZoneGrowthReason.NoWater : ZoneGrowthReason.NoSewage);
+                    if (!missing) continue;
+                    slot.Footprint.GetCorners(corners);
+                    _builder.AddQuad(Point(corners[0], slot.GroundY + .2f), Point(corners[1], slot.GroundY + .2f),
+                        Point(corners[2], slot.GroundY + .2f), Point(corners[3], slot.GroundY + .2f), Vector3.up, Tint(0));
                 }
             }
             _builder.ApplyTo(_mesh);

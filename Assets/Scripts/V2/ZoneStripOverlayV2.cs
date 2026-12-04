@@ -31,6 +31,7 @@ namespace XCity.V2
             _root = new GameObject("ZoneStripOverlayV2");
             _root.transform.SetParent(parent, false);
             _mesh = new Mesh { name = "Gridless zoning slots" };
+            _mesh.indexFormat = IndexFormat.UInt32;
             _mesh.MarkDynamic();
             _root.AddComponent<MeshFilter>().sharedMesh = _mesh;
             var renderer = _root.AddComponent<MeshRenderer>();
@@ -60,25 +61,41 @@ namespace XCity.V2
             _builder.Clear();
             _zones.QuerySlots(bounds, _slots);
             foreach (var id in _slots)
-                if (_zones.TryGetSlot(id, out var slot) && !slot.Blocked) AddSlot(slot);
+                if (_zones.TryGetSlot(id, out var slot) && !slot.Blocked) AddSlot(slot, SlotColor(slot.Category, slot.Density));
             _builder.ApplyTo(_mesh);
             _root.SetActive(_builder.VertexCount > 0);
             _bounds = bounds;
             _version = _zones.Version;
         }
 
-        private void AddSlot(in ZoneSlot slot)
+        internal void ShowPaintPreview(HashSet<EntityId> selection, ZoneCategory category, ZoneDensity density,
+            HashSet<EntityId> valid)
+        {
+            _builder.Clear();
+            valid.Clear();
+            foreach (var id in selection)
+            {
+                if (!_zones.TryGetSlot(id, out var slot)) continue;
+                bool blocked = slot.Blocked || slot.OccupyingBuilding.IsValid;
+                if (ZoneStripSystem.CanPaint(slot, category, density)) valid.Add(id);
+                var color = blocked ? new Color32(239, 74, 64, 195) : SlotColor(category, density);
+                AddSlot(slot, color, .035f);
+            }
+            _builder.ApplyTo(_mesh);
+            _root.SetActive(_builder.VertexCount > 0);
+        }
+
+        private void AddSlot(in ZoneSlot slot, Color32 color, float extraLift = 0)
         {
             var box = slot.Footprint;
             // A visible gap keeps the edges legible at a distance and at the fan of a bend.
             var display = new Obb2D(box.Center, box.HalfWidth - .08f, box.HalfDepth - .08f, box.Cos, box.Sin);
             Span<Vec2> corners = stackalloc Vec2[4];
             display.GetCorners(corners);
-            Color32 color = SlotColor(slot.Category, slot.Density);
-            var a = Position(corners[0], slot.GroundY);
-            var b = Position(corners[1], slot.GroundY);
-            var c = Position(corners[2], slot.GroundY);
-            var d = Position(corners[3], slot.GroundY);
+            var a = Position(corners[0], slot.GroundY) + Vector3.up * extraLift;
+            var b = Position(corners[1], slot.GroundY) + Vector3.up * extraLift;
+            var c = Position(corners[2], slot.GroundY) + Vector3.up * extraLift;
+            var d = Position(corners[3], slot.GroundY) + Vector3.up * extraLift;
             _builder.AddQuad(a, b, c, d, Vector3.up, color);
         }
 

@@ -12,9 +12,15 @@ namespace XCity
         private Text _buildingPickerLabel;
         private readonly Button[] _zoneDepthButtons = new Button[CityBuildRules.MaxZoneBrushDepth];
         private readonly Button[] _residentialDensityButtons = new Button[4];
-        private Density? _residentialDensity;
+        private readonly Density?[] _zoneDensityV2 = new Density?[3];
+        private readonly int[] _zoneDepthV2 = new int[3];
+        private readonly bool[] _zoneFillByToolV2 = new bool[3];
+        private Density? _residentialDensity => _zoneDensityV2[0];
+
+        private int ZoneToolIndexV2 => _activeTool == BuildTool.Commercial ? 1 : _activeTool == BuildTool.Industrial ? 2 : 0;
+        private static string ZoneOptionKey(int index, string option) => $"xcity.zone.{index}.{option}";
+        private bool FillZoneSideV2 => _zoneFillByToolV2[ZoneToolIndexV2];
         private Button _zoneFillV2;
-        private int _zoneDepth = CityBuildRules.MaxZoneBrushDepth;
         private readonly List<(Button Button, Text Label)> _buildingStyleButtons = new List<(Button, Text)>(4);
         private byte _activeBuildingStyle;
         private int _activeZoneLotSize = 1;
@@ -26,8 +32,7 @@ namespace XCity
         private bool UsingResidentialBrush => _activeTool == BuildTool.Residential;
         private bool UsingDeepZoning => IsZoneBuildTool(_activeTool) && _activeBuildingModel == BuildingModel.Default;
         private bool IsGrowableZoneTool => UsingDeepZoning && !UsingResidentialBrush && !_activeDeepZoning;
-        private int ZoneBrushDepth => UsingResidentialBrush ? CityBuildRules.MaxZoneBrushDepth :
-            _activeDeepZoning ? _zoneDepth : _activeZoneLotSize;
+        private int ZoneBrushDepth => _zoneDepthV2[ZoneToolIndexV2];
 
         private static bool IsZoneBuildTool(BuildTool tool) =>
             tool is BuildTool.Residential or BuildTool.Commercial or BuildTool.Industrial;
@@ -44,25 +49,22 @@ namespace XCity
             if (_buildingStylePicker == null) CreateBuildingStylePicker();
             CellType type = StrokeType;
             RefreshLotOptions(type);
-            bool depthPicker = UsingDeepZoning && !UsingResidentialBrush && _activeDeepZoning;
-            _buildingPickerLabel.text = UsingResidentialBrush ? UiText.ResidentialBrushDensity :
-                depthPicker ? UiText.ZoneBrushDepth : UiText.BuildingStylePicker;
-            _buildingStyleRow.gameObject.SetActive(!UsingResidentialBrush && !depthPicker);
-            _zoneDepthRow.gameObject.SetActive(depthPicker);
-            _zoneFillV2.gameObject.SetActive(_worldV2 != null);
-            _residentialDensityRow.gameObject.SetActive(UsingResidentialBrush);
-            if (UsingResidentialBrush)
+            bool brush = UsingDeepZoning;
+            _buildingPickerLabel.text = brush ? UiText.ZoneBrushControls : UiText.BuildingStylePicker;
+            _buildingStyleRow.gameObject.SetActive(!brush);
+            _zoneDepthRow.gameObject.SetActive(brush);
+            _zoneFillV2.image.color = FillZoneSideV2 ? UiTheme.Active : UiTheme.Button;
+            _residentialDensityRow.gameObject.SetActive(brush);
+            if (brush)
             {
+                var panel = (RectTransform)_buildingStylePicker.transform;
+                panel.offsetMax = new Vector2(panel.offsetMax.x, BuildBarTop + 2 * (UiTheme.MinTouch + 12));
+                _zoneLotOptions.gameObject.SetActive(false);
                 for (int i = 0; i < _residentialDensityButtons.Length; i++)
                     _residentialDensityButtons[i].image.color =
-                        i == ((int?)_residentialDensity ?? -1) + 1 ? UiTheme.Active : UiTheme.Button;
-                _buildingStylePicker.SetActive(true);
-                return;
-            }
-            if (depthPicker)
-            {
+                        i == ((int?)FrontageZoneDensity ?? -1) + 1 ? UiTheme.Active : UiTheme.Button;
                 for (int i = 0; i < _zoneDepthButtons.Length; i++)
-                    _zoneDepthButtons[i].image.color = i + 1 == _zoneDepth ? UiTheme.Active : UiTheme.Button;
+                    _zoneDepthButtons[i].image.color = i + 1 == ZoneBrushDepth ? UiTheme.Active : UiTheme.Button;
                 _buildingStylePicker.SetActive(true);
                 return;
             }
@@ -119,23 +121,31 @@ namespace XCity
             _extraBuildingStyleRow = BuildRect(_buildingStylePicker.transform, "MoreStyles", new Vector2(.15f, 0),
                 new Vector2(1, 0), new Vector2(0, rowHeight + 6f), new Vector2(-6, rowHeight * 2f - 6f));
             AddPickerLayout(_extraBuildingStyleRow);
-            _zoneDepthRow = BuildRect(_buildingStylePicker.transform, "Depths", new Vector2(.15f, 0),
-                new Vector2(1, 0), new Vector2(0, 6), new Vector2(-6, rowHeight - 6));
-            AddPickerLayout(_zoneDepthRow);
-            _zoneFillV2 = DistrictButton(_zoneDepthRow, "Cả dải", () =>
+            for (int i = 0; i < _zoneDepthV2.Length; i++)
             {
-                if (_worldV2 == null) return;
-                _fillStripV2 = !_fillStripV2;
-                _zoneFillV2.image.color = _fillStripV2 ? UiTheme.Active : UiTheme.Button;
+                _zoneDepthV2[i] = Mathf.Clamp(PlayerPrefs.GetInt(ZoneOptionKey(i, "depth"), CityBuildRules.MaxZoneBrushDepth),
+                    1, CityBuildRules.MaxZoneBrushDepth);
+                _zoneFillByToolV2[i] = PlayerPrefs.GetInt(ZoneOptionKey(i, "fill"), 0) == 1;
+                int density = PlayerPrefs.GetInt(ZoneOptionKey(i, "density"), -1);
+                _zoneDensityV2[i] = density is >= 0 and <= 2 ? (Density?)density : null;
+            }
+            _zoneDepthRow = BuildRect(_buildingStylePicker.transform, "Depths", new Vector2(.15f, 0),
+                new Vector2(1, 0), new Vector2(0, rowHeight + 6), new Vector2(-6, rowHeight * 2 - 6));
+            AddPickerLayout(_zoneDepthRow);
+            _zoneFillV2 = DistrictButton(_zoneDepthRow, UiText.ZoneFillSide, () =>
+            {
+                int index = ZoneToolIndexV2;
+                _zoneFillByToolV2[index] = !FillZoneSideV2;
+                SaveZoneOption(index, "fill", FillZoneSideV2 ? 1 : 0);
             });
-            _zoneFillV2.gameObject.SetActive(false);
             for (int i = 0; i < _zoneDepthButtons.Length; i++)
             {
                 int depth = i + 1;
                 _zoneDepthButtons[i] = DistrictButton(_zoneDepthRow, UiText.ZoneBrushDepthOption(depth), () =>
                 {
-                    _zoneDepth = depth;
-                    RefreshLotSelection();
+                    int index = ZoneToolIndexV2;
+                    _zoneDepthV2[index] = depth;
+                    SaveZoneOption(index, "depth", depth);
                 });
             }
             _residentialDensityRow = BuildRect(_buildingStylePicker.transform, "ResidentialDensity", new Vector2(.15f, 0),
@@ -147,9 +157,10 @@ namespace XCity
                 string label = i == 0 ? UiText.BuildingStyleAuto : UiText.ZoneLotDensities[i - 1];
                 var button = DistrictButton(_residentialDensityRow, label, () =>
                 {
-                    if (_residentialDensity == density) return;
-                    _residentialDensity = density;
-                    RefreshLotSelection();
+                    int index = ZoneToolIndexV2;
+                    if (_zoneDensityV2[index] == density) return;
+                    _zoneDensityV2[index] = density;
+                    SaveZoneOption(index, "density", (int?)density ?? -1);
                 });
                 button.GetComponentInChildren<Text>().fontSize = UiTheme.SmallSize;
                 _residentialDensityButtons[i] = button;
@@ -239,6 +250,16 @@ namespace XCity
             _activeBuildingStyle = 0;
             RefreshBuildingStylePicker();
             RefreshHUD();
+        }
+
+        private void SaveZoneOption(int index, string option, int value)
+        {
+            if (_previewOutput == null)
+            {
+                PlayerPrefs.SetInt(ZoneOptionKey(index, option), value);
+                PlayerPrefs.Save();
+            }
+            RefreshLotSelection();
         }
 
         private void PickBuildingStyle(byte choice)

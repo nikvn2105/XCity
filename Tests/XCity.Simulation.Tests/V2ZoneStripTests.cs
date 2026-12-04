@@ -8,6 +8,37 @@ namespace XCity.Tests
     public sealed class V2ZoneStripTests
     {
         [Fact]
+        public void BrushSelectsTheRequestedDepthAtBothEndsAndSidesOfACurve()
+        {
+            var network = new RoadNetworkV2();
+            var edge = AddRoad(network, QuarterTurn(75));
+            var zones = new ZoneStripSystem(network);
+            zones.SyncWithRoadNetwork();
+            Assert.True(network.TryGetEdge(edge, out var road));
+            ushort last = (ushort)(Math.Floor(road.Length / ZoneStripSystem.ZoneUnit) - 1);
+            var selection = new HashSet<EntityId>();
+            foreach (sbyte side in new sbyte[] { -1, 1 })
+            foreach (ushort col in new ushort[] { 0, last })
+            {
+                Assert.True(zones.TryGetSlot(edge, side, col, 0, out var front));
+                selection.Clear();
+                zones.CollectPaintSlots(front.Footprint.Center, 1, false, selection);
+                Assert.Equal(front.Id, Assert.Single(selection));
+                zones.CollectPaintSlots(front.Footprint.Center, 4, false, selection);
+                Assert.Equal(4, selection.Count);
+                foreach (var id in selection)
+                {
+                    Assert.True(zones.TryGetSlot(id, out var lot));
+                    Assert.Equal(col, lot.Col);
+                    Assert.Equal(side, lot.Side);
+                    Assert.Equal(ZoneCategory.None, lot.Category);
+                }
+                zones.CollectPaintSlots(front.Footprint.Center, 1, true, selection);
+                Assert.Equal((last + 1) * 4, selection.Count);
+            }
+        }
+
+        [Fact]
         public void StraightFortyMeterStreetHasTenColumnsOnEachSide()
         {
             var network = new RoadNetworkV2();

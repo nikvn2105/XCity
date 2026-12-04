@@ -3,6 +3,8 @@ using System.Collections.Generic;
 
 namespace XCity.V2
 {
+    internal enum ZoneGrowthReason { Waiting, NoPower, NoWater, NoSewage, NoDemand, NoMoney, Count }
+
     public sealed class CityEconomyV2
     {
         private readonly BuildingManagerV2 _buildings;
@@ -164,6 +166,7 @@ namespace XCity.V2
             Fields.RefreshLand(_buildings);
             Traffic.Compute();
             Services.Refresh(_buildings, _districts);
+            RefreshZoneGrowthReport();
         }
 
         public int GetTaxRate(TaxZone zone) => _taxRates[(int)zone];
@@ -297,7 +300,7 @@ namespace XCity.V2
             }
             _buildings.CopyIds(_ids);
             _ids.Sort();
-            bool periodic = (TickCount - 1) % 40 == 0;
+            bool periodic = (TickCount - 1) % GrowthInterval == 0;
             bool roadsChanged = _roadVersion != _roads.Version;
             _roadVersion = _roads.Version;
             bool buildingsChanged = _buildingVersion != _buildings.Version;
@@ -502,9 +505,52 @@ namespace XCity.V2
             return Math.Clamp(value, 0, 100);
         }
 
+        internal const int GrowthInterval = 40;
+        private readonly int[] _waitingZones = new int[(int)ZoneGrowthReason.Count];
+
+        private (int Roads, int Buildings, int Zones) _reportedZoneVersions = (-1, -1, -1);
+
+        internal void RefreshZoneGrowthAfterEdit()
+        {
+            if (_reportedZoneVersions == (_roads.Version, _buildings.Version, _zones.Version)) return;
+            RefreshZoneGrowthReport(refreshUtilities: true);
+        }
+
+        internal int WaitingZones(ZoneGrowthReason reason) => _waitingZones[(int)reason];
+
+        private int ZoneDemand(ZoneCategory category) => category == ZoneCategory.Residential ? ResidentialDemand :
+            category == ZoneCategory.Commercial ? CommercialDemand : IndustrialDemand;
+
+        internal ZoneGrowthReason GrowthReason(in ZoneSlot slot)
+        {
+            var issue = Utilities.DevelopmentIssue(slot.EdgeId, slot.Category);
+            if (issue != ZoneGrowthReason.Waiting) return issue;
+            if (Money < BuildingRules.ZoneCost) return ZoneGrowthReason.NoMoney;
+            return ZoneDemand(slot.Category) > 0 ? ZoneGrowthReason.Waiting : ZoneGrowthReason.NoDemand;
+        }
+
+        private static bool WaitingFrontage(in ZoneSlot slot) => !slot.Blocked && slot.Row == 0 &&
+            slot.Category != ZoneCategory.None && !slot.OccupyingBuilding.IsValid;
+
+        internal void RefreshZoneGrowthReport(bool refreshUtilities = false)
+        {
+            if (refreshUtilities) Utilities.RefreshUtilities(Hour);
+            _zones.SyncWithRoadNetwork();
+            _zones.CopySlotIds(_slots);
+            _reportedZoneVersions = (_roads.Version, _buildings.Version, _zones.Version);
+            Array.Clear(_waitingZones, 0, _waitingZones.Length);
+            foreach (var id in _slots)
+                if (_zones.TryGetSlot(id, out var slot) && WaitingFrontage(slot))
+                    _waitingZones[(int)GrowthReason(slot)]++;
+        }
+
         private void Grow()
         {
-            if (Money < BuildingRules.ZoneCost || Utilities.UnpoweredZones != 0 || Utilities.UnwateredZones != 0) return;
+            if (Money < BuildingRules.ZoneCost)
+            {
+                RefreshZoneGrowthReport();
+                return;
+            }
             foreach (var id in _ids)
             {
                 ref var b = ref _buildings.GetSimulationRef(id);
@@ -518,14 +564,13 @@ namespace XCity.V2
             _slots.Sort();
             foreach (var id in _slots)
             {
-                if (!_zones.TryGetSlot(id, out var slot) || slot.Blocked || slot.Row != 0 ||
-                    slot.Category == ZoneCategory.None || slot.OccupyingBuilding.IsValid) continue;
-                int demand = slot.Category == ZoneCategory.Residential ? ResidentialDemand :
-                    slot.Category == ZoneCategory.Commercial ? CommercialDemand : IndustrialDemand;
+                if (!_zones.TryGetSlot(id, out var slot) || !WaitingFrontage(slot)) continue;
+                int demand = ZoneDemand(slot.Category);
                 if (demand <= 0 || NextRandom() >= demand / 100f ||
                     !Utilities.HasDevelopmentHeadroom(slot.EdgeId, slot.Category)) continue;
                 if (_buildings.TryPlaceOnParcel(slot.EdgeId, slot.Side, slot.Col, 1, 1, BuildingModel.Default, out _)) break;
             }
+            RefreshZoneGrowthReport();
         }
 
         private float NextRandom()

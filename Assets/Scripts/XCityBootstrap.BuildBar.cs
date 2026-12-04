@@ -140,7 +140,8 @@ namespace XCity
                 case CityOverlayMode.ResidentialGrowth: return UiIcon.Home;
                 case CityOverlayMode.LandValue: return UiIcon.Map;
                 case CityOverlayMode.Garbage: return UiIcon.Recycling;
-                case CityOverlayMode.Water: return UiIcon.Water;
+                case CityOverlayMode.Water:
+                case CityOverlayMode.Sewage: return UiIcon.Water;
                 case CityOverlayMode.Traffic: return UiIcon.Road;
                 case CityOverlayMode.PublicTransit: return UiIcon.Layers;
                 case CityOverlayMode.District: return UiIcon.Map;
