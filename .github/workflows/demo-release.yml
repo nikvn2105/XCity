@@ -1,6 +1,6 @@
 name: Demo release (APK + IPA)
 
-# Create a release with a tag like v0.2.0demo (then v0.2.1demo, ...; old v0.1.0-demo.N still works): builds the Android APK and the iOS Xcode project on GitHub, compiles the
+# Create a release with a tag like v2.0.0 (then v2.0.1, v2.0.2, ...; older v0.2.0demo / v0.1.0-demo.N still work): builds the Android APK and the iOS Xcode project on GitHub, compiles the
 # unsigned IPA on a GitHub Mac, then publishes a pre-release with both files and the two download buttons.
 # A branch dispatch builds validation artifacts without creating or updating any GitHub release.
 # Codemagic is only a fallback: if the Mac job has not started after 20 minutes (macOS queue overloaded)
@@ -9,7 +9,7 @@ name: Demo release (APK + IPA)
 
 on:
   push:
-    tags: ['v*demo', 'v*-demo.*']
+    tags: ['v*.*.*']
   workflow_dispatch:
 
 permissions:
@@ -76,13 +76,13 @@ jobs:
         run: echo "${PACKAGE_LABEL#v} · ${GITHUB_SHA::7}" > Assets/Resources/XCityBuild.txt
       # Same keystore for every demo, so a new APK installs over the old one (and keeps saves).
       # versionCode must grow with every demo so Android installs it as an update.
-      # Old v0.1.0-demo.N used N (≤ 99); vX.Y.Zdemo uses X*100000 + Y*1000 + Z (v0.2.0demo = 2000).
+      # Old v0.1.0-demo.N used N (≤ 99); vX.Y.Z and vX.Y.Zdemo use X*100000 + Y*1000 + Z (v2.0.0 = 200000).
       - name: Android version code
         id: android
         run: |
           if [[ "$GITHUB_REF_TYPE" != tag ]]; then
             code="$(awk '$1 == "AndroidBundleVersionCode:" { print $2 }' ProjectSettings/ProjectSettings.asset)"
-          elif [[ "$GITHUB_REF_NAME" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)demo$ ]]; then
+          elif [[ "$GITHUB_REF_NAME" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)(demo)?$ ]]; then
             code=$(( BASH_REMATCH[1] * 100000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3] ))
           else
             code="${GITHUB_REF_NAME##*-demo.}"
