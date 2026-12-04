@@ -8,7 +8,7 @@ PR #204 từ `v2/p6-step14-finish` vào `v2/gridless`. Mốc xuất phát là `9
 | B | Biên tập tuyến buýt, metro, phà, tàu khách và tàu hàng. Thêm bãi container. | Có test tuyến, bãi, save và hoàn tác. Đã chạy phà hai chiều. Cần số khách/hàng và ảnh từng tuyến |
 | C | Quảng trường tự vẽ, nhu cầu văn phòng và điều xe thu hoạch có giới hạn. | Cần xác minh các ca thao tác và ảnh |
 | D | Vay vốn, tài trợ dịch vụ, chính sách, báo cáo logistics, bản đồ vùng và lớp phủ. | Có test. Đã kiểm tra ảnh danh mục lớp phủ ở hai độ phân giải và kiểm tra chọn từng lớp qua workflow. Còn ca tương tác đầy đủ |
-| E | Đã gỡ luồng nhập V1 và các panel tuyến cũ, card art dùng renderer V2. | Còn 167 dòng `_city` trong 26 file bootstrap |
+| E | Đã gỡ luồng nhập V1 và các panel tuyến cũ, card art dùng renderer V2. | Bootstrap đã về 0 dòng `_city`. Lõi lưới và các test còn tham chiếu vẫn mở |
 | F | Có ca chụp HUD, công cụ, xem trước đường và kiểm tra save rời. | Ca kinh tế thành phố mẫu 200 + 50 tick đạt. Chưa có kịch bản mới với mọi công cụ và số lượt chở |
 | G | Có workflow CI và đóng gói từ #202. | Chờ nghiệm thu phát hành của #204 |
 
@@ -45,3 +45,5 @@ Kịch bản Unity kiểm tra mọi thẻ có hiện, chọn lần lượt từn
 - `da6f68b` đưa chế độ theo xe và buồng lái sang đội xe V2. Xóa VehicleSystem, CitizenSystem, CurvedRoadMotion, ParkedVehicleRenderer, TrainSystem, TrafficLightRenderer, các overlay cũ và benchmark ghép V1 tại runtime. Benchmark dùng mốc 44 draw calls từ ảnh đối chiếu cũ. Các lớp lưới simulation, renderer bản đồ/công trình và hiệu ứng cũ cùng test còn tham chiếu vẫn tồn tại.
 - Ca thành phố xây từ bản đồ trống có đường, cao tốc, nút hình thoi, phân khu, công trình, tiện ích, dịch vụ, quận, chính sách, khoản vay và tuyến buýt. Xe buýt dừng tại đúng làn. Sau 200 tick và lưu/tải, thêm 50 tick cho snapshot khớp lượt chạy liền mạch. Còn thiếu lượt chở khách/hàng và kịch bản gộp đủ phà, metro, tàu khách và tàu hàng.
 - [Workflow demo của 649c511](https://github.com/nikvn2105/XCity/actions/runs/47275590245) đạt cả hai gói. [APK](https://github.com/nikvn2105/XCity/actions/runs/47275590245/artifacts/15814300816) **32.440.534 byte**, tăng 18.880 byte so với [APK #202](https://github.com/nikvn2105/XCity/actions/runs/47262192603/artifacts/15806894259). [IPA unsigned](https://github.com/nikvn2105/XCity/actions/runs/47275590245/artifacts/15813457212) **35.567.294 byte**. Số đo này là trước đợt xóa renderer mới. Chưa có IPA mốc #202 để so.
+- `f88191e` bổ sung ca thành phố mới và sửa chọn làn ở điểm dừng theo phía đường, bao gồm kiểm tra xe dừng đón. Điểm dừng ở hai phía không dùng chung ID. Cấp tiền thiếu sẽ không thêm điểm dừng.
+- `c8c0c85` dùng lại shader và hồ sơ khói công nghiệp trên vị trí, hướng xoay của công trình V2. CompileCheck thường và CapturePreview đều đạt. Tách thêm các hiệu ứng trực thăng/khẩn cấp khỏi renderer cũ vẫn chưa hoàn tất.
