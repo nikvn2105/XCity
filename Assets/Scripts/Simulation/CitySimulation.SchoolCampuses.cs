@@ -3,31 +3,11 @@ using System.Collections.Generic;
 
 namespace XCity
 {
-    internal readonly struct SchoolWingSpec
-    {
-        internal readonly int Length, Seats, Cost;
-        internal int Upkeep => Seats / 15;
-
-        internal SchoolWingSpec(int length, int seats, int cost)
-        {
-            Length = length;
-            Seats = seats;
-            Cost = cost;
-        }
-    }
-
     public sealed partial class CitySimulation
     {
         private const int SchoolCampusSchemaVersion = 35;
 
-        internal static SchoolWingSpec SchoolWing(BuildingModel model) => model switch
-        {
-            BuildingModel.Preschool => new SchoolWingSpec(1, 20, 160),
-            BuildingModel.PrimarySchool => new SchoolWingSpec(2, 60, 320),
-            BuildingModel.HighSchool => new SchoolWingSpec(3, 120, 550),
-            BuildingModel.University => new SchoolWingSpec(4, 240, 1000),
-            _ => default
-        };
+        internal static SchoolWingSpec SchoolWing(BuildingModel model) => BuildingRules.SchoolWing(model);
 
         internal static int SchoolSeats(CityCell cell) =>
             BuildingCatalog.Get(cell.Model).Seats + (cell.HasSchoolWing ? SchoolWing(cell.Model).Seats : 0);

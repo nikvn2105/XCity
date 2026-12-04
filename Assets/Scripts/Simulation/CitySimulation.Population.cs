@@ -73,7 +73,7 @@ namespace XCity
     public sealed partial class CitySimulation
     {
         internal const int PopulationSchemaVersion = RailSecondConsistSchemaVersion + 1;
-        internal const int HousingInterval = 20;
+        internal const int HousingInterval = HousingRules.HousingInterval;
         private const int HousingStressRounds = 3;
         private const int StarterHousingAllowance = 48;
         private const int DepartureHappiness = 10;
@@ -94,11 +94,9 @@ namespace XCity
         private byte _housingUtilities, _operatingHousingUtilities;
 
         // The absent value is a full home, so old snapshots keep their original population.
-        internal static int OccupiedResidents(CityCell cell) => cell.Type != CellType.Residential ? 0 :
-            cell.ResidentCountPlusOne == 0 ? BuildingCatalog.Residents(cell) : cell.ResidentCountPlusOne - 1;
+        internal static int OccupiedResidents(CityCell cell) => cell.Facts.OccupiedResidents;
 
-        internal static int HousingCapacity(CityCell cell) =>
-            cell.Type == CellType.Residential ? BuildingCatalog.Residents(cell) : 0;
+        internal static int HousingCapacity(CityCell cell) => HousingRules.Capacity(cell.Facts);
 
         internal (int Residents, int Capacity) HousingAt(int x, int z)
         {

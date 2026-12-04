@@ -50,8 +50,7 @@ namespace XCity
         internal IEnumerable<int> MarinePorts => _marinePorts;
         internal int MarineVersion { get; private set; }
 
-        internal static bool IsMarinePort(BuildingModel model) =>
-            model is BuildingModel.CargoPort or BuildingModel.FerryTerminal or BuildingModel.Marina;
+        internal static bool IsMarinePort(BuildingModel model) => BuildingRules.IsMarinePort(model);
 
         private void TrackMarinePort(int index, BuildingModel previous, BuildingModel current)
         {

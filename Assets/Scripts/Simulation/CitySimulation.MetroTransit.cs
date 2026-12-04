@@ -66,8 +66,7 @@ namespace XCity
         internal bool CanAddMetroRoute => !IsBankrupt && _metroRoutes.Count < MaxMetroRoutes &&
             _nextMetroRouteId < int.MaxValue - 1;
 
-        internal static bool IsTransitStop(BuildingModel model) =>
-            model is BuildingModel.BusStop or BuildingModel.MetroStation or BuildingModel.RailStation;
+        internal static bool IsTransitStop(BuildingModel model) => BuildingRules.IsTransitStop(model);
 
         internal bool IsMetroStation(int index) => index >= 0 && index < GridSize * GridSize &&
             _cells[index / GridSize, index % GridSize].Model == BuildingModel.MetroStation;

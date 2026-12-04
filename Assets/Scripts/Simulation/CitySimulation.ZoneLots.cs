@@ -6,22 +6,18 @@ namespace XCity
     public sealed partial class CitySimulation
     {
         private const int ZoneLotSchemaVersion = 33;
-        internal const int ZoneLotBonusPercent = 10;
+        internal const int ZoneLotBonusPercent = BuildingRules.ZoneLotBonusPercent;
         private const int ZoneLotRollPercent = 3;
         private const int ZoneRegionSize = 16;
         private const int ZoneRegionStride = GridSize / ZoneRegionSize;
         private readonly int[] _zoneRegionCounts = new int[ZoneRegionStride * ZoneRegionStride];
         private int _zoneLotCandidates, _activeZoneRegions;
 
-        internal static bool IsZoneLot(CityCell cell) =>
-            (cell.LotWidth > 1 || cell.LotDepth > 1) && cell.Model == BuildingModel.Default && IsZoneBuildingType(cell.Type);
+        internal static bool IsZoneLot(CityCell cell) => cell.Facts.IsZoneLot;
 
-        internal static int WithZoneLotBonus(int amount) => amount + amount * ZoneLotBonusPercent / 100;
+        internal static int WithZoneLotBonus(int amount) => BuildingRules.WithZoneLotBonus(amount);
 
-        internal static Density ZoneLotDensity(CityCell cell) => cell.IsPlannedZone ? (Density)(cell.PlannedZoneDensity - 1) :
-            cell.Type == CellType.Industrial
-            ? cell.Height >= 3.27f ? Density.High : cell.Height >= 2.73f ? Density.Medium : Density.Low
-            : BuildingStyleCatalog.DensityFor(cell);
+        internal static Density ZoneLotDensity(CityCell cell) => cell.Facts.ZoneDensity;
 
         // Visual only: a merged lot must read taller than the 1×1 buildings it replaced (1×1 = 1).
         internal static float ZoneLotHeightScale(CellType type, Density density, int size)

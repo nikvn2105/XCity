@@ -14,8 +14,7 @@ namespace XCity
     {
         private const int BuildingStyleSchemaVersion = 32;
 
-        internal static bool IsZoneBuildingType(CellType type) =>
-            type is CellType.Residential or CellType.Commercial or CellType.Industrial;
+        internal static bool IsZoneBuildingType(CellType type) => BuildingRules.IsZoneBuildingType(type);
 
         internal bool IsOpenZoneTile(int x, int z) => ZoneGroundIssue(x, z) == LotIssue.None;
 

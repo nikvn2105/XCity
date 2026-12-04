@@ -81,7 +81,7 @@ namespace XCity.V2
         public static ContinuousHeightmap FromMapSpec(MapSpec spec)
         {
             var cells = MapGenerator.Generate(spec, out var start, out var water, out _, out _, out var sand);
-            const int size = CitySimulation.GridSize;
+            const int size = MapGenerator.Size;
             var map = new ContinuousHeightmap(size + 1) { UsesMapGenerator = true };
             map.StartPosition = new Vec2(start.X + .5f, start.Z + .5f) * map.VertexSpacing;
             for (int x = 0; x <= size; x++)

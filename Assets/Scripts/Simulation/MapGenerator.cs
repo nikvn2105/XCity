@@ -7,7 +7,7 @@ namespace XCity
     // never reaches the player. Retrying is deterministic without changing the requested spec.
     internal static partial class MapGenerator
     {
-        private const int Size = CitySimulation.GridSize;
+        internal const int Size = 512;
         internal const int StartArea = 40;
         private const int MaxAttempts = 24;
 

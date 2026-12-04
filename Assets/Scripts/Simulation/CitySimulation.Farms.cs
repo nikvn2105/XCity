@@ -32,7 +32,8 @@ namespace XCity
     public sealed partial class CitySimulation
     {
         private const int FarmSchemaVersion = 36;
-        internal const int MaxFarmFields = 16, FarmFieldCost = 25;
+        internal const int MaxFarmFields = 16;
+        internal const int FarmFieldCost = BuildingRules.FarmFieldCost;
         internal const int FarmWarehouseCapacity = 96;
         internal const int FarmUnitIncome = 1;
 
@@ -51,7 +52,7 @@ namespace XCity
         private bool _farmRoutesDirty;
         private int _farmRoadVersion = -1;
 
-        internal static bool IsFarm(BuildingModel model) => model is BuildingModel.RiceFarm or BuildingModel.VegetableFarm;
+        internal static bool IsFarm(BuildingModel model) => BuildingRules.IsFarm(model);
 
         internal FarmSoil GetFarmSoil(int x, int z)
         {
