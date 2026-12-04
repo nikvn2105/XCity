@@ -29,7 +29,7 @@ namespace XCity
         private const int RailStockSchemaVersion = 45;
         private const int RailSecondConsistSchemaVersion = RailForkliftSchemaVersion + 1;
         internal const float RailCarSpacing = TransportRules.RailCarSpacing;
-        internal const int CargoPerRailWagon = 3;
+        internal const int CargoPerRailWagon = TransportRules.CargoPerRailWagon;
 
         internal static int RailWagonLimit(RailEngine engine) => engine switch
         {

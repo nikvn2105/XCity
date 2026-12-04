@@ -422,7 +422,7 @@
 #### Các PR của Bước 14
 
 - [x] **14.1** — Tích hợp V2 vào menu, benchmark và bảo toàn kiểu dữ liệu lưu với `link.xml`.
-- [ ] **14.2** — Tách quy tắc mô phỏng dùng chung và đổi dữ liệu đầu vào của V2.
+- [x] **14.2** — Tách quy tắc mô phỏng dùng chung và đổi dữ liệu đầu vào của V2.
 - [ ] **14.3** — Tách mesh factory khỏi mô phỏng V1 và đối chiếu ảnh trước/sau.
 - [ ] **14.4** — Chuyển công cụ và bảng trong bootstrap sang V2. Anh NiK duyệt danh sách công cụ V2 chưa hỗ trợ trước khi gộp.
 - [ ] **14.5** — Xóa mô phỏng, renderer và test V1 theo bảng đối chiếu. Giữ nhận diện save V1.

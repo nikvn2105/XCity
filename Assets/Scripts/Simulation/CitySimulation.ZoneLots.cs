@@ -20,11 +20,8 @@ namespace XCity
         internal static Density ZoneLotDensity(CityCell cell) => cell.Facts.ZoneDensity;
 
         // Visual only: a merged lot must read taller than the 1×1 buildings it replaced (1×1 = 1).
-        internal static float ZoneLotHeightScale(CellType type, Density density, int size)
-        {
-            float perTile = type == CellType.Industrial ? .3f : density == Density.Low ? .45f : .8f;
-            return 1f + perTile * (Math.Max(1, size) - 1);
-        }
+        internal static float ZoneLotHeightScale(CellType type, Density density, int size) =>
+            BuildingRules.ZoneLotHeightScale(type, density, size);
 
         private static int ZoneMaxLevel(CellType type, Density density) => type == CellType.Residential ? (int)density + 1 : 1;
 
@@ -170,12 +167,7 @@ namespace XCity
         internal static CityCell ZoneLotModel(CellType type, Density density)
         {
             int level = ZoneMaxLevel(type, density);
-            float height = type switch
-            {
-                CellType.Residential => 2.8f + (int)density * 1.4f,
-                CellType.Commercial => 4.6f + (int)density * 1.2f,
-                _ => 2.45f + (int)density * 0.55f
-            };
+            float height = BuildingRules.ZoneLotHeight(type, density);
             return new CityCell { Type = type, Level = level, Height = height };
         }
 

@@ -8,7 +8,7 @@ namespace XCity
     internal sealed partial class CityChunkRenderer : IDisposable
     {
         internal const float BuildingWidthRatio = 0.72f;
-        internal const float BuildingBase = 0.1f;
+        internal const float BuildingBase = BuildingVisual.BaseHeight;
         internal const float SlopeFoundationWidth = 0.94f;
 
         internal static float LotTopY(int x, int z)

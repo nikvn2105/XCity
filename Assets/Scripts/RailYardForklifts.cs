@@ -157,7 +157,7 @@ namespace XCity
         private bool Start(Worker worker, RailForkliftJob job, int route, Transform crate)
         {
             Vector3 wagon = crate.position;
-            Vector3 yard = IntermodalContainerMesh.YardPosition(job.Slot, _size, port: false);
+            Vector3 yard = LegacyCargoYardPosition.YardPosition(job.Slot, _size, port: false);
             // Both yard slots leave an aisle on the approach side of the container stack.
             Vector3 yardFacing = Vector3.forward;
             Vector3 trackSide = crate.parent.right;
@@ -311,7 +311,7 @@ namespace XCity
 
             void AddSlot(RailYardSlot slot)
             {
-                Vector3 center = IntermodalContainerMesh.YardPosition(slot, _size, port: false);
+                Vector3 center = LegacyCargoYardPosition.YardPosition(slot, _size, port: false);
                 int color = (slot.Cell / CitySimulation.GridSize + slot.Cell % CitySimulation.GridSize + slot.Layer) & 1;
                 _builder.SetFrame(center, 0);
                 IntermodalContainerMesh.Add(_builder, Vector3.zero, ContainerColor(color));

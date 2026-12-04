@@ -185,7 +185,7 @@ namespace XCity
             {
                 if (_roadYardUnloader.Busy(port)) return false;
                 if (!_city.TryPortTruckDrop(port, road, out truck.PortDropSlot)) return true;
-                Vector3 drop = IntermodalContainerMesh.YardPosition(truck.PortDropSlot, _cellSize, port: true);
+                Vector3 drop = LegacyCargoYardPosition.YardPosition(truck.PortDropSlot, _cellSize, port: true);
                 truck.Unloading = _roadYardUnloader.Start(port, truck.Body, drop);
                 _city.ShowPortTruckUnloading(port, true);
             }
@@ -385,7 +385,7 @@ namespace XCity
                     var cell = ToFreightCell(slot.Cell);
                     if (_city.PortYardTileContainers(cell.x, cell.y, _city.GetCell(cell.x, cell.y)) <= slot.Layer)
                         throw new InvalidOperationException("The delivered port container is missing from the yard mesh input.");
-                    return (truck.Body.position + IntermodalContainerMesh.YardPosition(slot, _cellSize, port: true)) * .5f;
+                    return (truck.Body.position + LegacyCargoYardPosition.YardPosition(slot, _cellSize, port: true)) * .5f;
                 }
                 if (job == null || job.Transfer.Holder != holder) continue;
                 if (holder == RailContainerHolder.Truck && truck.Filter.sharedMesh == _freightContainerMesh)

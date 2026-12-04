@@ -79,5 +79,21 @@ namespace XCity
         internal const int PowerPlantUpkeep = 90;
 
         internal const int GasPlantUpkeep = 300;
+
+        internal const int ZoneConstructionDuration = 3;
+
+        internal static float ZoneLotHeightScale(CellType type, Density density, int size)
+        {
+            float perTile = type == CellType.Industrial ? .3f : density == Density.Low ? .45f : .8f;
+            return 1f + perTile * (Math.Max(1, size) - 1);
+        }
+
+        internal static float ZoneLotHeight(CellType type, Density density) => type switch
+        {
+            CellType.Residential => 2.8f + (int)density * 1.4f,
+            CellType.Commercial => 4.6f + (int)density * 1.2f,
+            _ => 2.45f + (int)density * 0.55f
+        };
+
     }
 }

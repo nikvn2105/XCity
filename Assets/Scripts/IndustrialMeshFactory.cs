@@ -83,9 +83,9 @@ namespace XCity
             public int Range(int a, int bExcl) => a + (int)(Next() * (bExcl - a));
         }
 
-        public static void Build(MeshBuilder b, int x, int z, CityCell cell, int quarterTurns, Vector3 cellCenterLocal, bool animatedWind = false)
+        public static void Build(MeshBuilder b, int x, int z, BuildingVisual cell, int quarterTurns, Vector3 cellCenterLocal, bool animatedWind = false)
         {
-            b.SetFrame(cellCenterLocal + Vector3.up * CityChunkRenderer.BuildingBase, quarterTurns);
+            b.SetFrame(cellCenterLocal + Vector3.up * BuildingVisual.BaseHeight, quarterTurns);
             if (cell.Type == CellType.PowerPlant && UtilityCatalog.IsNewModel(cell.Model))
             {
                 BuildUtilityPlant(b, cell.Model, detailed: true);
@@ -123,7 +123,7 @@ namespace XCity
         }
 
         public static bool TryGetPlumeEmitter(
-            int x, int z, CityCell cell, int quarterTurns, float cellSize, int zonedStyle,
+            int x, int z, BuildingVisual cell, int quarterTurns, float cellSize, int zonedStyle,
             out Vector3 worldPos, out bool isCoolingSteam, BuildingLot? parcel = null, bool secondary = false)
         {
             Vector3 localOffset;
@@ -213,7 +213,7 @@ namespace XCity
 
             worldPos = parcel is BuildingLot lot
                 ? new Vector3((lot.MinX + lot.Width * 0.5f) * cellSize + rotated.x * lot.Width,
-                    lot.SurfaceTop() + CityChunkRenderer.BuildingBase + rotated.y,
+                    lot.SurfaceTop() + BuildingVisual.BaseHeight + rotated.y,
                     (lot.MinZ + lot.Depth * 0.5f) * cellSize + rotated.z * lot.Depth)
                 : new Vector3((x + 0.5f) * cellSize, CityChunkRenderer.LotTopY(x, z), (z + 0.5f) * cellSize) + rotated;
             return true;

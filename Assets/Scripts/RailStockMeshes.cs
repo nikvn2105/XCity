@@ -283,7 +283,7 @@ namespace XCity
             for (int side = -1; side <= 1; side += 2)
             {
                 b.AddBox(new Vector3(side * .318f, .232f, 0f), new Vector3(.044f, .096f, 1.035f), Graphite, Iron);
-                for (int i = 0; i < CitySimulation.CargoPerRailWagon; i++)
+                for (int i = 0; i < TransportRules.CargoPerRailWagon; i++)
                 {
                     float z = ContainerPosition(i).z;
                     for (int corner = -1; corner <= 1; corner += 2)
@@ -298,7 +298,7 @@ namespace XCity
                     b.AddBox(new Vector3(0f, .267f, i * .163f), new Vector3(.585f, .008f, .026f), Graphite, Steel);
             if (!loaded) return;
             var color = new Color32(172, 86, 56, 255);
-            for (int slot = 0; slot < CitySimulation.CargoPerRailWagon; slot++)
+            for (int slot = 0; slot < TransportRules.CargoPerRailWagon; slot++)
                 IntermodalContainerMesh.Add(b, ContainerPosition(slot), color, crosswise: true, detailed: detail);
         }
 
@@ -307,7 +307,7 @@ namespace XCity
 
         internal static Vector3 ContainerPosition(int slot) => new Vector3(0f,
             TwistLockTop + IntermodalContainerMesh.HalfHeight,
-            (slot - (CitySimulation.CargoPerRailWagon - 1) * .5f) * ContainerSpacing);
+            (slot - (TransportRules.CargoPerRailWagon - 1) * .5f) * ContainerSpacing);
 
         private static void AddRunningGear(MeshBuilder b, float width, bool detail, bool passenger)
         {
