@@ -39,30 +39,6 @@ namespace XCity
         private float _driverLookYaw;
         private Quaternion _driverHeading;
 
-        private void SetupUXSystems()
-        {
-            _emergencies = new CityEmergencySystem(_city, CellSize, _vertexColorMat, transform);
-            _emergencies.SetPreviewMode(_previewOutput != null);
-            _vehicles.SetEmergencySystem(_emergencies);
-            _helicopters.SetEmergencySystem(_emergencies);
-            var overlayShader = Resources.Load<Shader>("XCityOverlay");
-            _overlays = new CityOverlaySystem(_city, CellSize,
-                overlayShader != null ? new Material(overlayShader) : _vertexColorMat, _legacyWorldRoot);
-            Shader.SetGlobalFloat("_XCityInfoView", 0f);
-            // Translucent tint so the water shader still shows under polluted water.
-            var tintShader = Resources.Load<Shader>("XCityWaterTint");
-            _dirtyWater = new CityOverlaySystem(_city, CellSize,
-                tintShader != null ? new Material(tintShader) : _vertexColorMat, _legacyWorldRoot);
-            _dirtyWater.SetMode(CityOverlayMode.PollutedWater);
-            _audio = new XCityAudioSystem(transform, _previewOutput != null);
-            if (_audio.Enabled) _vehicles.BusStopped += PlayBusStop;
-            _emergencies.OnFireStarted += () =>
-            {
-                ShowToast(UiText.FireStarted, UiTheme.Danger, UiIcon.Fire, _emergencies.FireWorldPos);
-                RefreshHUD();
-            };
-        }
-
         private void SetupUXToolbar(Transform buttons)
         {
             _lightButton = CreateIconButton(buttons, UiIcon.LightAuto, "Btn_Light", UiTheme.BodySize);

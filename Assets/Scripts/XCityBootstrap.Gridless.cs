@@ -11,7 +11,6 @@ namespace XCity
     {
         private int BuildUnlockPopulation => _worldV2?.City.Economy.Population ?? _city.PeakPopulation;
         private readonly List<V2.EntityId> _railNodesV2 = new List<V2.EntityId>();
-        private Transform _legacyWorldRoot;
         private CityWorldV2 _worldV2;
         private readonly RoadSnapEngine _snapV2 = new RoadSnapEngine();
         private readonly List<Vec2> _districtPointsV2 = new List<Vec2>();
@@ -57,7 +56,6 @@ namespace XCity
             _confirmRemovalV2 = false;
             _roadUndoV2.Clear();
             _worldV2 = new CityWorldV2(city, transform, _vertexColorMat, _waterMat);
-            if (_legacyWorldRoot != null) _legacyWorldRoot.gameObject.SetActive(false);
             Shader.SetGlobalFloat("_XCityInfoView", 0);
             _storeV2 = store;
             RecordStatisticsV2();

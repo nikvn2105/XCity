@@ -49,22 +49,6 @@ namespace XCity
 
         private bool MainMenuOpen => _mainMenu != null && _mainMenu.activeSelf;
 
-        private bool UsingLegacyCapture
-        {
-            get
-            {
-#if XCITY_CAPTURE_PREVIEW
-                return _previewOutput != null && HasTerrainArg("-xcityBuildCardArt");
-#else
-                return false;
-#endif
-            }
-        }
-
-#if XCITY_CAPTURE_PREVIEW
-        private CitySimulation OpenStartupCity() => XCityPreviewCity.Create(startingMoney: 900000);
-#endif
-
         private V2.RestoredCityV2 ReadMenuWorldV2()
         {
             int slot = FindContinueSlot();

@@ -629,10 +629,10 @@ namespace XCity
             var park = ParkCatalog.Get(option.Model);
             int radius = ParkCatalog.IsPark(option.Model) ? park.Radius : ServiceCatalog.Get(option.Model).Radius;
             int baseUpkeep = BuildingCatalog.ServiceUpkeep(option.Model);
-            int upkeep = _worldV2 == null ? _city.FundedUpkeep(option.Model, baseUpkeep) : baseUpkeep;
+            int upkeep = baseUpkeep;
             if (ServiceCatalog.CivicTier(option.Model) != 0)
                 return UiText.Price(item.Cost, false) + " · " + UiText.SchoolDimensions(BuildingCatalog.Footprint(option.Model)) +
-                    "\n" + UiText.Upkeep(upkeep) + "\n" + UiText.Radius(_worldV2 == null ? _city.FundedRadius(option.Model, radius) : radius);
+                    "\n" + UiText.Upkeep(upkeep) + "\n" + UiText.Radius(radius);
             if (item.Type == CellType.Residential || item.Type == CellType.Commercial)
             {
                 Density density = BuildingCatalog.DensityOf(option.Model);
@@ -777,7 +777,7 @@ namespace XCity
 
         private void PickBuildOption(BuildCategory category, BuildOption option)
         {
-            if (option.UnlockPopulation > BuildUnlockPopulation || (_worldV2 == null && _city.IsLandmarkBuilt(option.Model))) return;
+            if (option.UnlockPopulation > BuildUnlockPopulation) return;
             CloseBuildPicker();
             if (option.WorldMap)
             {
@@ -811,11 +811,7 @@ namespace XCity
             CancelGesture();
             if (!_buildViewOnly && mode != CityOverlayMode.None && mode != SelectedOverlay) ClearRoadAnchor();
             if (_activeTool == BuildTool.District && mode != CityOverlayMode.District) SelectTool(BuildTool.Pan);
-            if (IsRailRouteTool && mode == CityOverlayMode.PublicTransit)
-            {
-                _railOverview = true;
-                SelectTool(BuildTool.Pan);
-            }
+            if (IsRailRouteTool && mode == CityOverlayMode.PublicTransit) SelectTool(BuildTool.Pan);
             if (mode is CityOverlayMode.Traffic or CityOverlayMode.FarmSoil or CityOverlayMode.ResidentialGrowth && SelectedOverlay != mode && _activeTool != BuildTool.Pan)
                 SelectTool(BuildTool.Pan);
             ApplyMapOverlay(mode);
@@ -885,10 +881,6 @@ namespace XCity
             EndTerrainSelection();
             ClearPlacementGesture();
             ClearRoadAnchor();
-            ClearBusDraft();
-            ClearMetroDraft();
-            ClearRailDraft();
-            ClearFerryDraft();
         }
 
         private void RefreshBuildBar()
@@ -961,8 +953,7 @@ namespace XCity
                 bool visible = _worldV2 == null || AvailableInWorldV2(option);
                 card.Button.gameObject.SetActive(visible);
                 if (!visible) continue;
-                bool alreadyBuilt = _worldV2 == null && _city.IsLandmarkBuilt(option.Model);
-                bool unlocked = option.UnlockPopulation <= BuildUnlockPopulation && !alreadyBuilt;
+                bool unlocked = option.UnlockPopulation <= BuildUnlockPopulation;
                 card.Button.interactable = unlocked && (card.DetailPanel == null || !card.DetailPanel.activeSelf);
                 bool chosen = category.IsMap ? !option.WorldMap && SelectedOverlay == option.Overlay :
                     !ViewingMap && _activeTool == option.Tool && _activeBuildingModel == option.Model &&
@@ -975,8 +966,7 @@ namespace XCity
                 card.Picture.color = unlocked ? Color.white : Color.Lerp(Color.white, UiTheme.TextMuted, .35f);
                 card.Glyph.color = unlocked ? tint : UiTheme.TextMuted;
                 card.Details.color = unlocked ? UiTheme.TextSoft : UiTheme.TextMuted;
-                card.Lock.text = alreadyBuilt ? UiText.LandmarkBuilt :
-                    unlocked ? "" : card.UnlockText;
+                card.Lock.text = unlocked ? "" : card.UnlockText;
                 card.Details.text = option.Tool == BuildTool.Bridge
                     ? BuildCardSummary(option, BuildOptionStats(option, false)) : card.Summary;
                 RefreshCardGallery(card, option);

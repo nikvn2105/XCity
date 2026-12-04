@@ -137,7 +137,6 @@ namespace XCity
         private Vector2Int _bridgeEnd;
         private BridgeQuote _bridgeQuote;
         private Vector2Int _lastStrokeSample;
-        private float _slopeWarningUntil;
         private const float ShoreWarningDuration = 3f;
         private float _shoreWarningUntil;
 
@@ -158,14 +157,6 @@ namespace XCity
 #if XCITY_CAPTURE_PREVIEW
             _previewOutput = GetPreviewOutputArg();
 #endif
-#if XCITY_CAPTURE_PREVIEW
-            if (UsingLegacyCapture)
-            {
-                _city = OpenStartupCity();
-                _city.DeferTraffic = true;
-                CrashLog.SetMap(_city.Map);
-            }
-#endif
             _nextAutosave = Time.unscaledTime + 15f;
             CreateMaterials();
             SetupEnvironment();
@@ -174,8 +165,6 @@ namespace XCity
             _weather = new WeatherSystem(_cam.transform, transform);
             SyncWeatherAndClock();
             SetupHUD();
-            if (_city != null && _city.DroppedCellsOnLoad > 0)
-                ShowToast(string.Format(UiText.DroppedOnLoad, _city.DroppedCellsOnLoad), UiTheme.Warning, UiIcon.Info);
             RestoreFpsCounter();
             if (_previewOutput == null)
             {
@@ -230,54 +219,13 @@ namespace XCity
                 vc = Resources.Load<Shader>("XCityWorld");
             }
             _vertexColorMat = new Material(vc);
-            if (!UsingLegacyCapture)
-            {
-                var city = ReadMenuWorldV2();
-                _worldV2 = new V2.CityWorldV2(city, transform, _vertexColorMat, _waterMat);
-                _simSpeed = Mathf.Clamp(city.Clock.Speed, 0, 3);
-                _audio = new XCityAudioSystem(transform, _previewOutput != null);
-                CrashLog.SetMap(city.Map);
-                return;
-            }
-#if XCITY_CAPTURE_PREVIEW
-            _legacyWorldRoot = new GameObject("Legacy city visual layers").transform;
-            _legacyWorldRoot.SetParent(transform, false);
-            float worldSpan = GridSize * CellSize;
-            AddLandscapeBase("Ocean", worldSpan, worldSpan + 800f, BridgeProfile.WaterSurface, 0.2f, _waterMat);
-            _cityRenderer = new CityChunkRenderer(_city, CellSize, _vertexColorMat, _waterMat, _legacyWorldRoot);
             _buildingMaterial = new Material(vc);
             _buildingMaterial.EnableKeyword("XCITY_ARCHITECTURE");
-            _buildingRenderer = new BuildingChunkRenderer(_city, CellSize, _buildingMaterial, _vertexColorMat, _legacyWorldRoot);
-            _chunkScheduler = new ChunkRenderScheduler(_cityRenderer, _buildingRenderer, CellSize);
-            _construction = new ConstructionSystem(_city, _buildingRenderer, CellSize, _vertexColorMat, _legacyWorldRoot);
-            _industrialSmoke = new IndustrialSmokeSystem(_city, _construction, _buildingRenderer, CellSize, _vertexColorMat, _legacyWorldRoot);
-            _vehicles = new VehicleSystem(_city, CellSize, _vertexColorMat, _legacyWorldRoot);
-            _trains = new TrainSystem(_city, CellSize, _vertexColorMat, _legacyWorldRoot);
-            _vehicles.SetNightParking(NightParkingEnabled);
-            _buildingRenderer.HasOvernightCars = _vehicles.HasOvernightCars;
-            _vehicles.NightLotOccupancyChanged += _buildingRenderer.RefreshParkingLot;
-            _helicopters = new HelicopterSystem(_city, CellSize, _vertexColorMat, _legacyWorldRoot);
-            _watercraft = new WatercraftSystem(_city, CellSize, _vertexColorMat, _legacyWorldRoot);
-            _citizens = new CitizenSystem(_city, CellSize, _vertexColorMat, _legacyWorldRoot);
-            _citizens.SetParkVisitorQuality(_graphicsLevel);
-            _vehicles.SignalPedestrians = _citizens;
-            SetupUXSystems();
-#endif
-        }
-
-        private void AddLandscapeBase(string name, float worldSpan, float size, float top, float depth, Material material)
-        {
-            var block = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            block.name = name;
-            block.transform.SetParent(_legacyWorldRoot, false);
-            block.transform.localPosition = new Vector3(worldSpan * 0.5f, top - depth * 0.5f, worldSpan * 0.5f);
-            block.transform.localScale = new Vector3(size, depth, size);
-            var collider = block.GetComponent<Collider>();
-            collider.enabled = false;
-            Destroy(collider);
-            var renderer = block.GetComponent<Renderer>();
-            renderer.sharedMaterial = material;
-            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            var city = ReadMenuWorldV2();
+            _worldV2 = new V2.CityWorldV2(city, transform, _vertexColorMat, _waterMat);
+            _simSpeed = Mathf.Clamp(city.Clock.Speed, 0, 3);
+            _audio = new XCityAudioSystem(transform, _previewOutput != null);
+            CrashLog.SetMap(city.Map);
         }
 
         private void SetupCamera()
@@ -301,23 +249,9 @@ namespace XCity
             _cam.farClipPlane = 320f;
             camObj.AddComponent<AudioListener>();
 
-            // An empty city starts over its map's guaranteed buildable start area.
-            if (_worldV2 != null)
-            {
-                var terrain = _worldV2.City.Terrain;
-                var start = terrain.StartPosition;
-                _camTarget = new Vector3(start.X, terrain.SampleHeight(start.X, start.Z), start.Z);
-            }
-            else
-            {
-                _camTarget = new Vector3((WorldTerrain.Start.X + 0.5f) * CellSize, WorldTerrain.SurfaceY(WorldTerrain.Start.X, WorldTerrain.Start.Z), (WorldTerrain.Start.Z + 0.5f) * CellSize);
-                foreach (int index in _city.OccupiedIndices)
-                {
-                    float x = (index / GridSize + 0.5f) * CellSize, z = (index % GridSize + 0.5f) * CellSize;
-                    _camTarget = new Vector3(x, FocusSurfaceY(x, z), z);
-                    break;
-                }
-            }
+            var terrain = _worldV2.City.Terrain;
+            var start = terrain.StartPosition;
+            _camTarget = new Vector3(start.X, terrain.SampleHeight(start.X, start.Z), start.Z);
             _dayNight = new DayNightSystem(_sunLight, _cam, _waterMat);
             UpdateCameraTransform();
         }
@@ -406,8 +340,6 @@ namespace XCity
             _roadPreviewMat = MakeMat(_roadMat.shader, new Color(0.30f, 0.94f, 0.42f));
             _invalidPreviewMat = MakeMat(_roadMat.shader, new Color(1f, 0.16f, 0.18f));
             _bulldozePreviewMat = MakeMat(_roadMat.shader, new Color(1f, 0.68f, 0.12f));
-            if (UsingLegacyCapture)
-                for (int i = 0; i < PreviewPoolCapacity; i++) CreateStreetMarker();
 
             Font font = UiTheme.Font;
 
@@ -452,21 +384,12 @@ namespace XCity
 
 
             SetupBuildBar();
-            if (UsingLegacyCapture) SetupWorldMap();
             SetupUXToolbar(_topButtons);
             SetupRotateButtons();
             SetupCameraVerticalSticks();
             SetupCurvatureControls();
             SetupInfoView();
             SetupTutorial();
-            if (UsingLegacyCapture)
-            {
-                SetupBusPanel();
-                SetupMetroPanel();
-                SetupRailPanel();
-                SetupFerryPanel();
-            }
-
             SelectTool(BuildTool.Pan);
             RefreshHUD();
         }
@@ -651,7 +574,7 @@ namespace XCity
 
             if (_waitForTouchRelease)
             {
-                if (_buildViewOnly || IsFerryRouteTool || IsRailRouteTool || _activeTool is BuildTool.Pan or BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.TrafficLight or BuildTool.RoadEdit)
+                if (PanToolV2)
                 {
                     // Seamless handoff from two-finger pan+zoom down to one-finger pan without jumping.
                     _waitForTouchRelease = false;
@@ -1372,87 +1295,10 @@ namespace XCity
 
         private WorldView LocalView => new WorldView(Mathf.FloorToInt(_camTarget.x / CellSize), Mathf.FloorToInt(_camTarget.z / CellSize));
 
-        private void RefreshSceneDetail(int budget)
-        {
-            _chunkScheduler.Refresh(_cam, budget);
-            bool visible = _chunkScheduler.ShowEffects;
-            _construction.SetVisible(visible);
-            _industrialSmoke.SetVisible(visible);
-            _vehicles.SetVisible(visible);
-            _helicopters.SetVisible(visible);
-            _watercraft.SetVisible(visible);
-            _citizens.SetVisible(visible);
-            _emergencies?.SetVisible(visible);
-            if (!visible) return;
-            var view = LocalView;
-            _industrialSmoke.SetView(view);
-            _vehicles.SetView(view);
-            _helicopters.SetView(view);
-            _watercraft.SetView(view);
-            _citizens.SetView(view);
-            UpdateUXInView(view);
-        }
-
         private void LateUpdate()
         {
             FitBuildBar();
-            if (_worldV2 != null) { DrawWorldV2(); return; }
-#if XCITY_CAPTURE_PREVIEW
-            RotateBuildCardArtwork(Time.unscaledTime);
-            PositionTerrainDelta();
-            PositionRoadJoinAngle();
-            _city.SignalClock = _city.TickCount * (double)TickInterval + _simulationTimer.Remainder;
-            UpdateTrafficLightVisuals();
-            RefreshSceneDetail(2);
-            _cityRenderer.RebuildDirtyChunks(1);
-            float fadeDuration = _graphicsLevel <= 0 ? 0.20f : 0.35f;
-            float fadeDt = Mathf.Min(Time.unscaledDeltaTime, 0.1f);
-            if (MainMenuOpen)
-            {
-                _buildingRenderer.RebuildDirtyChunks(1);
-                _cityRenderer.UpdateFades(fadeDt, fadeDuration);
-                _buildingRenderer.UpdateFades(fadeDt, fadeDuration);
-                _industrialSmoke.DrawWindRotors();
-                SyncWeatherAndClock();
-                UpdateCityAudio(cityActive: false, streetVisible: false);
-                return;
-            }
-            _overlays.UpdateZoneBuild();
-            bool visible = _chunkScheduler.ShowEffects;
-            float simDt = Time.deltaTime * _simSpeed;
-            _trains.Update(simDt);
-            _construction.Update(simDt, visible, LocalView);
-            SyncWeatherAndClock();
-            _vehicles.SyncClock(_dayNight.ClockMinutes);
-            _citizens.SyncClock(_dayNight.ClockMinutes);
-            _buildingRenderer.SetDaytimeParking(_vehicles.ShowDaytimeParking);
-            _buildingRenderer.RebuildDirtyChunks(1);
-            _cityRenderer.UpdateFades(fadeDt, fadeDuration);
-            _buildingRenderer.UpdateFades(fadeDt, fadeDuration);
-
-            _emergencies?.Update(simDt);
-            _helicopters.Update(simDt);
-            if (!visible)
-            {
-                if (FollowingRoadVehicle) _vehicles.Update(simDt);
-                else
-                {
-                    _vehicles.UpdateHiddenBusRoutes(simDt);
-                    _vehicles.UpdateFreightMissions(simDt);
-                }
-                LateUpdateUX();
-                UpdateCityAudio(cityActive: true, streetVisible: false);
-                return;
-            }
-            Shader.SetGlobalFloat("_XCityTime", Time.time);
-            _industrialSmoke.Update(simDt);
-            _industrialSmoke.DrawWindRotors();
-            _vehicles.Update(simDt);
-            _watercraft.Update(simDt);
-            _citizens.Update(simDt);
-            LateUpdateUX();
-            UpdateCityAudio(cityActive: true, streetVisible: true);
-#endif
+            if (_worldV2 != null) DrawWorldV2();
         }
 
         private void OnDestroy()
@@ -1471,9 +1317,7 @@ namespace XCity
             _buildingRenderer?.Dispose();
             _vehicles?.DisposeFreightVisuals();
             _vehicles?.Dispose();
-            _metroOverlay?.Dispose();
             _trains?.Dispose();
-            _railOverlay?.Dispose();
             _helicopters?.Dispose();
             _watercraft?.Dispose();
             _citizens?.Dispose();
@@ -1487,7 +1331,6 @@ namespace XCity
             if (_buildingGhostMaterial != null) Destroy(_buildingGhostMaterial);
             if (_buildingGhostDepth != null) Destroy(_buildingGhostDepth);
             if (_constructionGhostMesh != null) Destroy(_constructionGhostMesh);
-            if (_busArrowMesh != null) Destroy(_busArrowMesh);
             if (_farmDeliveryArrowMesh != null) Destroy(_farmDeliveryArrowMesh);
             if (_roadEditHighlight != null) Destroy(_roadEditHighlight);
             if (_busLineMaterial != null) Destroy(_busLineMaterial);
@@ -1634,108 +1477,7 @@ namespace XCity
 
         private void RefreshHUD()
         {
-            if (_worldV2 != null)
-            {
-                RefreshHudV2();
-                return;
-            }
-            RefreshRoadEdit();
-            RefreshBuildBar();
-            RefreshInfoViewHUD();
-            if (_schoolWingOwner.HasValue) RefreshSchoolWingPreview();
-            if (ToolControlsVisible && IsCustomParkTool(_activeTool)) RefreshCustomParkPreview();
-            if (ToolControlsVisible && UsingSidewalkTool) RefreshSidewalkPreview();
-            RefreshCurvatureControls();
-
-            if (_undoButton != null) _undoButton.interactable = _worldV2 != null ? CanUndoV2 : _city.CanUndoBuild;
-            RefreshTopBar();
-            RefreshBudgetPanel();
-            RefreshBusPanel();
-            RefreshMetroPanel();
-            RefreshRailPanel();
-            RefreshFerryPanel();
-            UpdateTutorialProgress();
-            if (_hudStatusText != null)
-            {
-
-                bool reviewing = _pendingBuild != PendingBuild.None;
-                string hint = _buildViewOnly ? UiText.BuildViewHint :
-                    _pendingBuild == PendingBuild.Terrain ? UiText.ReviewTerrainHint :
-                    reviewing ? UiText.ReviewBuildHint : _activeTool switch
-                {
-                    BuildTool.Pan => _trafficRoad >= 0 ? UiText.TrafficTapRoad : SelectedOverlay == CityOverlayMode.FarmSoil ? UiText.FarmSoilLegend : UiText.PanHintV2,
-                    BuildTool.Road => RoadHint,
-                    BuildTool.Bridge => GetBridgeHint(),
-                    BuildTool.FreeExitRamp or BuildTool.FreeEntranceRamp or BuildTool.UnifiedRamp => FreeRampHint,
-                    BuildTool.ExitRamp or BuildTool.EntranceRamp => _rampAnchor.HasValue ? _rampQuote == RampQuote.Ready ? UiText.RampPrice(_rampCost) : UiText.RampError(_rampQuote) : UiText.RampHint,
-                    BuildTool.Diamond => _diamondAnchor.HasValue ? UiText.DiamondError(_diamondQuote) : UiText.DiamondHint,
-                    BuildTool.Overpass => !_bridgeStart.HasValue ? UiText.OverpassHint : UiText.OverpassStatus(_overpassQuote),
-                    BuildTool.AvenueOverpass => !_bridgeStart.HasValue || _overpassQuote == OverpassQuote.Endpoints ?
-                        UiText.AvenueOverpassHint : UiText.OverpassStatus(_overpassQuote),
-                    BuildTool.TrafficLight => UiText.TrafficLightHint,
-                    BuildTool.RoadEdit => _sidewalkRoad.HasValue ? UiText.SidewalkWidenHint : UiText.RoadEditHint,
-                    BuildTool.Sidewalk => UiText.SidewalkDrawHint,
-                    BuildTool.District => UiText.DistrictHint,
-                    BuildTool.CustomPark or BuildTool.CustomPlaza => UiText.CustomParkHint,
-                    BuildTool.BusRoute => UiText.BusRouteHint,
-                    BuildTool.MetroRoute => UiText.MetroRouteHint,
-                    BuildTool.Rail => _curveRails ? CurveHint : UiText.RailTrackHint,
-                    BuildTool.RailYard => UiText.RailYardHint,
-                    BuildTool.PortYard => UiText.PortYardHint,
-                    BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute => UiText.RailRouteHint,
-                    BuildTool.FerryRoute => UiText.FerryHint,
-                    BuildTool.RaiseTerrain or BuildTool.LowerTerrain => UiText.TerraformHint,
-                    BuildTool.LevelTerrain => UiText.LevelTerrainHint,
-                    BuildTool.SlopeTerrain => UiText.SlopeTerrainHint,
-                    BuildTool.SoftenTerrain => UiText.SoftenTerrainHint,
-                    // A gas plant gets its name and price appended below, like other catalog buildings.
-                    BuildTool.PowerPlant => _activeBuildingModel == BuildingModel.Default
-                        ? $"Chạm đặt nhà máy · {CitySimulation.PowerPlantCost:N0}" : "Chạm đặt nhà máy",
-                    BuildTool.Bulldoze => "Kéo qua các ô cần phá bỏ",
-                    BuildTool.CivicService when _activeBuildingModel == BuildingModel.BusDepot => UiText.BusDepotHint,
-                    BuildTool.CivicService when _activeBuildingModel == BuildingModel.ParkingLot => UiText.ParkingLotHint,
-                    BuildTool.CivicService when _activeBuildingModel == BuildingModel.BusStop => UiText.BusStopHint,
-                    BuildTool.CivicService when _activeBuildingModel == BuildingModel.MetroStation => UiText.MetroStationHint,
-                    BuildTool.CivicService or BuildTool.RailFreightStation when _activeBuildingModel == BuildingModel.RailStation => UiText.RailStationHint,
-                    BuildTool.School or BuildTool.CivicService or BuildTool.RailFreightStation => BuildingCatalog.NeedsShore(_activeBuildingModel)
-                        ? GetShoreHint() : "Chạm để đặt công trình",
-                    _ => UsingDeepZoning ? UiText.DeepZoneHint : "Chạm hoặc kéo để phân khu"
-                };
-                if (!_buildViewOnly && !reviewing && _activeBuildingModel != BuildingModel.Default)
-                {
-                    var item = BuildingCatalog.Get(_activeBuildingModel);
-                    hint = _city.Money < item.Cost && Time.unscaledTime >= _shoreWarningUntil
-                        ? $"Thiếu ngân sách · {item.Name} · ${item.Cost:N0}"
-                        : $"{hint} · {item.Name} · ${item.Cost:N0}";
-                }
-                bool isBridge = _activeTool == BuildTool.Bridge || BuildingOverpass;
-                bool hasCurvePreview = !reviewing && _curvePreviewEnd.HasValue;
-                bool showStrokeCost = !reviewing && (hasCurvePreview ? _curvePreviewPath?.Count > 0
-                    : isBridge ? HasBridgePrice : _stroke.Count > 0);
-                if (showStrokeCost)
-                {
-                    if (!isBridge && !hasCurvePreview) RefreshStrokePreview();
-                    UpdateStrokeCost();
-                }
-                else if (_strokeCostLabel.gameObject.activeSelf)
-                {
-                    _strokeCostLabel.gameObject.SetActive(false);
-                    _shownStrokeCost = -1;
-                }
-                if (!reviewing && !UsingResidentialBrush && BlocksBuildingOnSlope && (Time.unscaledTime < _slopeWarningUntil ||
-                    (_stroke.Count > 0 && IsSteepLot(_lastStrokeSample))))
-                    hint = UiText.SlopeRoadOnly;
-                string uxPrefix = GetUXStatusPrefix();
-                if (uxPrefix != null) hint = $"{uxPrefix}  |  {hint}";
-                if (_simSpeed <= 0f) hint = $"Đang tạm dừng  |  {hint}";
-                if (_city.TicksInDebt > 0 && !_city.IsBankrupt)
-                    hint = $"Cảnh báo phá sản: còn {CitySimulation.BankruptcyTicks - _city.TicksInDebt} lượt · Vay hoặc cắt giảm chi phí  |  {hint}";
-                if (_city.IsBankrupt) ShowBankruptcy();
-                string text = showStrokeCost ? "\u00a0" : hint;
-                if (text == _lastHudText) return;
-                _lastHudText = text;
-                _hudStatusText.text = text;
-            }
+            if (_worldV2 != null) RefreshHudV2();
         }
     }
 }

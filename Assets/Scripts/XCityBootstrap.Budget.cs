@@ -44,9 +44,6 @@ namespace XCity
                 if (_statisticsPage != null && _statisticsPage.gameObject.activeSelf) RefreshStatisticsPage(force: true);
                 else RefreshBudgetPanel();
             }
-            RefreshMetroPanel();
-            RefreshRailPanel();
-            RefreshFerryPanel();
         }
 
         private void BuildBudgetPanel()

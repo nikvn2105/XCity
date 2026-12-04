@@ -13,6 +13,28 @@ namespace XCity
         private int _trafficGradeVersion = -1, _trafficGradeRoad = -1;
         private ScrollRect _infoScroll;
 
+        private Material _busLineMaterial;
+
+        private Material BusPreviewMaterial()
+        {
+            if (_busLineMaterial == null)
+            {
+                var shader = Resources.Load<Shader>("XCityOverlay");
+                if (shader != null) _busLineMaterial = new Material(shader);
+            }
+            return _busLineMaterial != null ? _busLineMaterial : _vertexColorMat;
+        }
+
+        private Vector3 RoutePoint(int index)
+        {
+            int x = index / GridSize, z = index % GridSize;
+            var cell = new Vector2Int(x, z);
+            var point = new Vector3((x + 0.5f) * CellSize, 0.24f, (z + 0.5f) * CellSize);
+            var tangent = Vector3.forward;
+            CityChunkRenderer.ApplyRoadGrade(_city, cell, CellSize, ref point, ref tangent);
+            return point;
+        }
+
         private string TrafficEndpoint(int index)
         {
             int x = index / GridSize, z = index % GridSize;

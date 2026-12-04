@@ -7,35 +7,11 @@ namespace XCity
 {
     public partial class XCityBootstrap
     {
-        private readonly List<int> _railDraft = new List<int>();
         private readonly List<(int X, int Z)> _railStroke = new List<(int, int)>();
         private readonly List<(int X, int Z)> _parallelRailPreview = new List<(int, int)>();
-        private readonly List<RailRoute> _visibleRailRoutes = new List<RailRoute>();
         private TrainSystem _trains;
-        private MetroOverlayLayer _railOverlay;
-        private GameObject _railPanel;
-        private Text _railTitle, _railDetails, _railDeleteLabel;
-        private Button _railConfirm, _railClear, _railPrevious, _railNext, _railDelete, _railToMetro;
-        private RailPath _railPreview;
-        private int _railSelection, _railDeleteId, _draftRailVersion = -1, _draftRoadVersion = -1;
-        private bool _railOverview;
         private bool IsRailRouteTool => _activeTool is BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute;
-        private bool IsFreightTool => _activeTool == BuildTool.RailFreightRoute;
         private bool IsRailBuildTool => _activeTool == BuildTool.Rail;
-
-        private void SetupRailPanel()
-        {
-            _railPanel = CreateUiRoutePanel("SurfaceRail", UiText.RailTransit, 290f, CloseRailPanel,
-                BuildTool.RailPassengerRoute, out _railTitle, out _railDetails);
-            Transform root = _railPanel.transform;
-            _railClear = AddUiRouteButton(root, UiText.BusClearDraft, 12f, 155f, true, ResetRailDraft);
-            _railConfirm = AddUiRouteButton(root, UiText.BusConfirmRoute, 163f, 310f, true, ConfirmRailRoute, primary: true);
-            _railPrevious = AddUiRouteButton(root, UiText.RoutePrevious, 12f, 56f, false, () => MoveRailSelection(-1));
-            _railNext = AddUiRouteButton(root, UiText.RouteNext, 62f, 106f, false, () => MoveRailSelection(1));
-            _railDelete = AddUiRouteButton(root, UiText.BusDeleteRoute, 118f, 310f, false, RemoveRailRoute);
-            _railDeleteLabel = UiButtonCaption(_railDelete);
-        }
-
 
         private void RefreshRailStroke()
         {
@@ -198,125 +174,6 @@ namespace XCity
             if (_city.TryBuildRail(_railStroke)) return true;
             ShowToast(UiText.RailTrackBlocked, UiTheme.Warning, UiIcon.Info);
             return false;
-        }
-
-        private void ShowRailOverview(bool rail)
-        {
-            _railOverview = rail;
-            RefreshHUD();
-        }
-
-        private void ClearRailDraft()
-        {
-            _railDraft.Clear();
-            _railPreview = null;
-            _railDeleteId = 0;
-        }
-
-        private void ResetRailDraft()
-        {
-            ClearRailDraft();
-            RefreshRailPanel();
-        }
-
-        private void UpdateRailPreview()
-        {
-            _draftRailVersion = _city.RailRouteVersion;
-            _draftRoadVersion = _city.Roads.Version;
-            _city.TryPlanRailRoute(_railDraft, out _railPreview);
-        }
-
-        private void ConfirmRailRoute()
-        {
-            if (!_city.TryCreateRailRoute(_railDraft, IsFreightTool)) return;
-            _railSelection = CitySimulation.MaxRailRoutes;
-            _cityDirty = true;
-            _audio?.PlayBuild();
-            ClearRailDraft();
-            RefreshHUD();
-        }
-
-        private void MoveRailSelection(int offset)
-        {
-            _railSelection += offset;
-            _railDeleteId = 0;
-            RefreshRailPanel();
-        }
-
-        private void RemoveRailRoute()
-        {
-            if (_railSelection >= _visibleRailRoutes.Count) return;
-            int id = _visibleRailRoutes[_railSelection].Id;
-            if (_railDeleteId == id && _city.TryRemoveRailRoute(id))
-            {
-                _railDeleteId = 0;
-                _cityDirty = true;
-                RefreshHUD();
-                return;
-            }
-            _railDeleteId = id;
-            RefreshRailPanel();
-        }
-
-        private void CloseRailPanel()
-        {
-            if (IsRailRouteTool) SelectTool(BuildTool.Pan);
-            if (SelectedOverlay == CityOverlayMode.PublicTransit) SetBuildBarOverlay(CityOverlayMode.None);
-        }
-
-        private void RefreshRailPanel()
-        {
-            if (_railPanel == null) return;
-            bool editing = IsRailRouteTool && ToolControlsVisible;
-            bool overview = SelectedOverlay == CityOverlayMode.PublicTransit && _railOverview && !IsTransitRouteEditor;
-            bool visible = (editing || overview) && !BudgetOpen;
-            if (_railPanel.activeSelf != visible) _railPanel.SetActive(visible);
-            if (!visible)
-            {
-                _railOverlay?.Hide();
-                return;
-            }
-            _visibleRailRoutes.Clear();
-            foreach (var route in _city.RailRoutes)
-                if (!editing || route.Freight == IsFreightTool) _visibleRailRoutes.Add(route);
-            _railSelection = Mathf.Clamp(_railSelection, 0, Mathf.Max(0, _visibleRailRoutes.Count - 1));
-            bool drafting = editing && _railDraft.Count > 0;
-            if (drafting && (_draftRailVersion != _city.RailRouteVersion || _draftRoadVersion != _city.Roads.Version))
-                UpdateRailPreview();
-            var selected = drafting || _visibleRailRoutes.Count == 0 ? null : _visibleRailRoutes[_railSelection];
-            _railTitle.text = editing ? (IsFreightTool ? UiText.FreightTrain : UiText.PassengerTrain) : UiText.RailTransit;
-            _railConfirm.gameObject.SetActive(editing);
-            _railClear.gameObject.SetActive(editing);
-            _railDelete.gameObject.SetActive(editing);
-            _railConfirm.interactable = drafting && _railPreview != null && _city.CanAddRailRoute;
-            _railClear.interactable = drafting;
-            _railDelete.interactable = selected != null && !_city.IsBankrupt;
-            _railDeleteLabel.text = selected != null && selected.Id == _railDeleteId
-                ? UiText.BusConfirmDelete : UiText.BusDeleteRoute;
-            _railPrevious.interactable = !drafting && _railSelection > 0;
-            _railNext.interactable = !drafting && _railSelection + 1 < _visibleRailRoutes.Count;
-            _railDetails.text = drafting
-                ? UiText.MetroStationCount(_railDraft.Count) + "\n" +
-                    (_railDraft.Count < 2 ? UiText.RailRouteHint : _railPreview == null ? UiText.RailInvalidRoute : UiText.RailLength(_railPreview.Length)) +
-                    (_city.CanAddRailRoute ? "" : "\n" + UiText.MetroRouteUnavailable)
-                : DescribeRailRoute(selected);
-            _railOverlay ??= new MetroOverlayLayer(_city, CellSize, transform, _vertexColorMat.shader);
-            _railOverlay.ShowRail(overview, selected, drafting ? _railPreview : null, drafting ? _railDraft : null);
-        }
-
-        private string DescribeRailRoute(RailRoute route)
-        {
-            if (route == null) return UiText.RailNoRoutes + "\n" + UiText.RailRouteHint;
-            string title = $"{UiText.BusRouteName(route.Id)} · {(route.Freight ? UiText.FreightTrain : UiText.PassengerTrain)}";
-            if (route.Path == null) return title + "\n" + UiText.RailInterrupted;
-            if (!route.Active) return title + "\n" + UiText.RailWaitingForTrain;
-            int count = route.Freight ? _city.RailDeliveries(route.Id) : _city.RailRiders(route.Id);
-            string use = route.Freight ? UiText.RailCargoCount(count, route.Capacity) :
-                UiText.BusRoutePassengers(count, route.Capacity);
-            return title + "\n" + UiText.RailLength(route.Path.Length) + "\n" +
-                (route.Engine == RailEngine.Legacy ? "" : $"{UiText.RailEngineName(route.Engine)} · {route.Wagons} toa\n") +
-                (route.HasSecond ? UiText.RailSecondConsist(route.SecondEngine, route.SecondWagons, route.SecondActive) + "\n" : "") +
-                use + "\n" + UiText.BusRouteBudget(route.Freight ? 0 : count * CitySimulation.RailFare, CitySimulation.RailOperations(route));
         }
     }
 }

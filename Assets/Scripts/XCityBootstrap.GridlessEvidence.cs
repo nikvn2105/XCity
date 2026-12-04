@@ -71,6 +71,12 @@ namespace XCity
             yield return CaptureSize(1120, 840, "v2-transport-tools");
             CloseBuildPicker();
 
+            OpenWorldMap();
+            if (!_worldMapPanel.activeInHierarchy || _worldMapTexture == null)
+                throw new InvalidOperationException("V2 regional map did not open.");
+            yield return CaptureSize(1120, 840, "v2-regional-map");
+            _worldMapPanel.SetActive(false);
+
             var start = new Vec3(810, 0, 1290);
             var end = new Vec3(965, 0, 1310);
             SelectTool(BuildTool.Road);
