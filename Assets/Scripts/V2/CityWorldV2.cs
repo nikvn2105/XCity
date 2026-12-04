@@ -34,6 +34,35 @@ namespace XCity.V2
         internal bool CanUndoTerrain => _terrainUndo.Count != 0;
         internal float TickRemainder => _remainder;
 
+        internal int FleetRevision { get; private set; }
+
+        internal bool TryNextVehicle(ref int cursor, out EntityId id)
+        {
+            int count = _fleet.Count;
+            for (int i = 0; i < count; i++)
+            {
+                var car = _fleet.GetVehicle(cursor % count);
+                cursor = (cursor + 1) % count;
+                if (!car.Active) continue;
+                id = car.Id;
+                return true;
+            }
+            id = default;
+            return false;
+        }
+
+        internal bool TryVehiclePose(EntityId id, out Vector3 position, out Vector3 forward)
+        {
+            position = forward = default;
+            if (!_fleet.TryGetVehicle(id, out var vehicle) || !vehicle.Active ||
+                !_fleet.SampleVehiclePose(id, out var p, out var t, out _)) return false;
+            position = RoadRibbonRenderer.Vector(p);
+            forward = RoadRibbonRenderer.Vector(t);
+            return true;
+        }
+
+        internal void SetDriverVehicle(EntityId id, Transform camera) => _vehicles.SetDriverView(id, camera);
+
         internal CityWorldV2(RestoredCityV2 city, Transform parent, Material surface, Material water)
         {
             City = city;
@@ -53,6 +82,7 @@ namespace XCity.V2
 
         private void RebuildAgents()
         {
+            FleetRevision++;
             _vehicles?.Dispose();
             _citizens?.Dispose();
             _lights?.Dispose();

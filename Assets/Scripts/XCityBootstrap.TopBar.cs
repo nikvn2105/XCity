@@ -393,11 +393,6 @@ namespace XCity
             return WorldTerrain.SurfaceY(worldX, worldZ, CellSize);
         }
 
-        private void FocusActiveFire()
-        {
-            if (_emergencies != null && _emergencies.HasActiveFire) FocusCamera(_emergencies.FireWorldPos);
-        }
-
         private void DismissToast(Toast toast)
         {
             if (!_toasts.Remove(toast)) return;

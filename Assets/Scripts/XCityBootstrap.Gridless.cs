@@ -56,6 +56,7 @@ namespace XCity
             var store = StoreV2(slot);
             if (saveFirst && !WriteV2(store, city, name)) return false;
             CancelGesture();
+            ClearFollow();
             _worldV2?.Dispose();
             _inspectBuildingV2 = _inspectRoadV2 = _inspectZoneV2 = default;
             _shownBalanceV2 = null;
@@ -132,7 +133,7 @@ namespace XCity
             }
         }
 
-        private (int Residential, int Commercial, int Industrial)? _shownDemandV2;
+        private (int Residential, int Commercial, int Industrial, int Office)? _shownDemandV2;
         private (int Money, int Net)? _shownBalanceV2;
         private (int Population, int Happiness)? _shownPeopleV2;
 
@@ -194,7 +195,7 @@ namespace XCity
                 _shownPeopleV2 = people;
                 _peopleText.text = $"<b>{economy.Population:N0}</b>\n{economy.Happiness}%";
             }
-            var demand = (economy.ResidentialDemand, economy.CommercialDemand, economy.IndustrialDemand);
+            var demand = (economy.ResidentialDemand, economy.CommercialDemand, economy.IndustrialDemand, economy.OfficeDemand);
             if (_shownDemandV2 != demand)
             {
                 _shownDemandV2 = demand;

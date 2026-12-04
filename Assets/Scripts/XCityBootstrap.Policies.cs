@@ -133,7 +133,7 @@ namespace XCity
                 row.Button.gameObject.SetActive(i < _policyIds.Count);
                 if (i >= _policyIds.Count || !manager.TryGetSummary(_policyIds[i], out var district)) continue;
                 row.Name.text = district.Name;
-                row.Color.color = DistrictOverlayLayer.DistrictColor(district.ColorIndex);
+                row.Color.color = DistrictPalette.DistrictColor(district.ColorIndex);
                 row.Button.image.color = district.Id == _selectedPolicyDistrict ? UiTheme.Active : UiTheme.Button;
             }
             _policyDistrictEmpty.gameObject.SetActive(_policyIds.Count == 0);

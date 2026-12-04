@@ -269,7 +269,7 @@ namespace XCity
                 if (!visible || !city.Districts.TryGetSummary(_statDistrictsV2[i], out var district)) continue;
                 _districtRowsV2[i] = district.Id;
                 _districtTotalsV2.TryGetValue(district.Id, out var totals);
-                _statDistrictColors[i].color = DistrictOverlayLayer.DistrictColor(district.ColorIndex);
+                _statDistrictColors[i].color = DistrictPalette.DistrictColor(district.ColorIndex);
                 _statDistrictText[i, 0].text = district.Name;
                 _statDistrictText[i, 1].text = totals.population.ToString("N0");
                 _statDistrictText[i, 2].text = totals.population > 0 ?

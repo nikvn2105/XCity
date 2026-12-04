@@ -62,15 +62,6 @@ namespace XCity
 
         private bool _cityDirty;
         private float _nextAutosave;
-        private CityChunkRenderer _cityRenderer;
-        private BuildingChunkRenderer _buildingRenderer;
-        private ChunkRenderScheduler _chunkScheduler;
-        private ConstructionSystem _construction;
-        private IndustrialSmokeSystem _industrialSmoke;
-        private VehicleSystem _vehicles;
-        private HelicopterSystem _helicopters;
-        private WatercraftSystem _watercraft;
-        private CitizenSystem _citizens;
         private DayNightSystem _dayNight;
         private Material _skyMat;
         private Light _sunLight;
@@ -234,7 +225,7 @@ namespace XCity
             float orbitPitch = Mathf.Max(_camPitch, OrbitFloorPitch);
             Quaternion rot = Quaternion.Euler(orbitPitch, _camYaw, 0f);
             Vector3 pos = _camTarget + rot * new Vector3(0f, 0f, -_camDistance);
-            bool following = _followKind != FollowKind.None;
+            bool following = _followVehicle.IsValid;
             float floorY = CameraFloorMinY(pos);
             float sightlineY = RequiredCameraMinY(pos, floorY);
             pos.y = Mathf.Max(pos.y, sightlineY);
@@ -330,7 +321,6 @@ namespace XCity
             var hintPill = CreatePanel(_safeAreaRoot, "HintPill", new Vector2(0.32f, 1), new Vector2(0.68f, 1),
                 new Vector2(0, -110), new Vector2(0, -78), UiTheme.HudSurface);
             UiTheme.Round(hintPill.GetComponent<Image>(), UiTheme.HudButtonRadius);
-            hintPill.AddComponent<Button>().onClick.AddListener(FocusActiveFire);
             var statusObj = new GameObject("StatusText");
             statusObj.transform.SetParent(hintPill.transform, false);
             var statusRect = statusObj.AddComponent<RectTransform>();
@@ -658,6 +648,7 @@ namespace XCity
         private void LateUpdate()
         {
             FitBuildBar();
+            if (!MainMenuOpen) UpdateVehicleFollowV2();
             if (_worldV2 != null) DrawWorldV2();
         }
 
@@ -666,17 +657,8 @@ namespace XCity
             ClearRoadGhostV2();
             if (_ghostMaterialV2 != null) Destroy(_ghostMaterialV2);
             _worldV2?.Dispose();
-            _cityRenderer?.Dispose();
-            _construction?.Dispose();
-            _industrialSmoke?.Dispose();
-            _buildingRenderer?.Dispose();
-            _vehicles?.DisposeFreightVisuals();
-            _vehicles?.Dispose();
-            _helicopters?.Dispose();
-            _watercraft?.Dispose();
-            _citizens?.Dispose();
             DisposeWeather();
-            DisposeUXSystems();
+            _audio?.Dispose();
             Destroy(_vertexColorMat);
             Destroy(_waterMat);
             Destroy(_worldMapTexture);

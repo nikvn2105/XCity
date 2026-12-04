@@ -291,7 +291,7 @@ namespace XCity
                 _driverLookYaw = Mathf.Clamp(_driverLookYaw + deltaYaw, -DriverLookYawLimit, DriverLookYawLimit);
                 return;
             }
-            if (_followKind != FollowKind.None)
+            if (_followVehicle.IsValid)
             {
                 // While following, keep the target centred and orbit it; turning never stops the follow.
                 // Orbiting keeps the old left/right feel, so the yaw direction is the reverse of free look.

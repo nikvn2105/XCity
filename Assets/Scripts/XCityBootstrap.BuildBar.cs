@@ -683,7 +683,6 @@ namespace XCity
             _buildPicker.viewport.offsetMin = new Vector2(UiTheme.SpaceSmall, hasTabs ? BuildPickerTabSpace : UiTheme.SpaceSmall);
             _buildPicker.viewport.offsetMax = new Vector2(-UiTheme.SpaceSmall, hasTabs ? -UiTheme.SpaceSmall : -BuildPickerTabSpace);
             RefreshBuildingStylePicker();
-            ConfigureZoneBuildOverlay();
             FitBuildPicker();
             category.Content.gameObject.SetActive(true);
             _buildPicker.transform.SetAsLastSibling();
@@ -726,7 +725,6 @@ namespace XCity
             category.Content.gameObject.SetActive(false);
             if (category.Group?.Tabs != null) category.Group.Tabs.gameObject.SetActive(false);
             RefreshBuildingStylePicker();
-            ConfigureZoneBuildOverlay();
             RefreshBuildDockState();
             RefreshHUD();
         }
@@ -817,20 +815,9 @@ namespace XCity
             RefreshHUD();
         }
 
-        private CityOverlayMode SelectedOverlay => _worldV2?.Overlay ?? _overlays?.Mode ?? CityOverlayMode.None;
+        private CityOverlayMode SelectedOverlay => _worldV2.Overlay;
 
-        private void ApplyMapOverlay(CityOverlayMode mode)
-        {
-            if (_worldV2 != null)
-            {
-                _worldV2.Overlay = mode;
-                return;
-            }
-            _overlays.SetMode(mode);
-            _cityRenderer?.SetMapOverlay(mode);
-            Shader.SetGlobalFloat("_XCityInfoView", mode is CityOverlayMode.None or CityOverlayMode.Traffic or
-                CityOverlayMode.District or CityOverlayMode.PublicTransit ? 0f : 1f);
-        }
+        private void ApplyMapOverlay(CityOverlayMode mode) => _worldV2.Overlay = mode;
 
         private void SelectTool(BuildTool tool)
         {
@@ -853,7 +840,6 @@ namespace XCity
             _activeZoneLotDensity = Density.Low;
             CloseBuildPicker();
             RefreshBuildingStylePicker();
-            ConfigureZoneBuildOverlay();
             _inspectedCell = null;
             _shoreWarningUntil = 0f;
             RefreshBuildDockState();

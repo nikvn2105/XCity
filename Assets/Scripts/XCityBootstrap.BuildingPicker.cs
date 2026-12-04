@@ -238,7 +238,6 @@ namespace XCity
             CancelGesture();
             _activeBuildingStyle = 0;
             RefreshBuildingStylePicker();
-            ConfigureZoneBuildOverlay();
             RefreshHUD();
         }
 
@@ -250,19 +249,6 @@ namespace XCity
             CancelGesture();
             _activeBuildingStyle = style;
             RefreshBuildingStylePicker();
-        }
-
-        private void ConfigureZoneBuildOverlay()
-        {
-            if (_worldV2 != null || !UsingDeepZoning || !ToolControlsVisible)
-            {
-                _overlays?.HideZoneBuild();
-                return;
-            }
-            Color tint = _activeTool == BuildTool.Residential ? UiTheme.Residential :
-                _activeTool == BuildTool.Commercial ? UiTheme.Commercial : UiTheme.Industrial;
-            _overlays.ShowZoneBuild(StrokeType, ZoneBrushDepth, tint, UsingResidentialBrush ? _residentialDensity :
-                IsGrowableZoneTool && _activeZoneLotSize > 1 ? _activeZoneLotDensity : (Density?)null);
         }
     }
 }
