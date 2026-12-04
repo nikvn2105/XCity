@@ -419,6 +419,15 @@
 - **Phụ thuộc:** Bước 13.
 - **Mục tiêu:** Dọn sạch toàn bộ nợ kỹ thuật lưới ô vuông cũ, chuẩn hóa bộ test & CI và xác nhận build phát hành trên cả iOS lẫn Android.
 
+#### Các PR của Bước 14
+
+- [ ] **14.1** — Tích hợp V2 vào menu, benchmark và bảo toàn kiểu dữ liệu lưu với `link.xml`.
+- [ ] **14.2** — Tách quy tắc mô phỏng dùng chung và đổi dữ liệu đầu vào của V2.
+- [ ] **14.3** — Tách mesh factory khỏi mô phỏng V1 và đối chiếu ảnh trước/sau.
+- [ ] **14.4** — Chuyển công cụ và bảng trong bootstrap sang V2. Anh NiK duyệt danh sách công cụ V2 chưa hỗ trợ trước khi gộp.
+- [ ] **14.5** — Xóa mô phỏng, renderer và test V1 theo bảng đối chiếu. Giữ nhận diện save V1.
+- [ ] **14.6** — Kiểm chứng CI, APK/IPA và kiểm thử trên thiết bị thật.
+
 #### Danh sách dọn dẹp & nghiệm thu
 - [ ] **Xóa bỏ toàn bộ mã lưới v1 đã được thay thế** (kèm xóa sạch `.meta` tương ứng, không để orphan `.meta`):
   - [ ] `_cells[GridSize, GridSize]`, `CellIndex`, 10+ mảng `262.144` trong `CitySimulation.cs`.
