@@ -316,8 +316,9 @@ namespace XCity.V2
                     service.Direction = -service.Direction;
                     next = service.Stop + service.Direction;
                 }
-                service.Voyage = SailFerry(service.Berths[service.Stop], service.Berths[next]);
-                if (service.Voyage != null) service.Stop = next;
+                service.Voyage ??= new Export { IsFerry = true, Loaded = true };
+                LaunchFerry(service.Voyage, service.Berths[service.Stop], service.Berths[next]);
+                service.Stop = next;
             }
         }
 
@@ -344,9 +345,18 @@ namespace XCity.V2
         {
             if (from == null || to == null || !HarborDockV2.Navigable(_buildings.Terrain,
                 new Vec2(from.Berth.X, from.Berth.Z), new Vec2(to.Berth.X, to.Berth.Z))) return null;
-            var ferry = new Export { Dock = from, IsFerry = true, Loaded = true, VesselPosition = from.Berth, Destination = to.Berth };
-            _active.Add(ferry);
+            var ferry = new Export { IsFerry = true, Loaded = true };
+            LaunchFerry(ferry, from, to);
             return ferry;
+        }
+
+        private void LaunchFerry(Export ferry, HarborDockV2 from, HarborDockV2 to)
+        {
+            ferry.Dock = from;
+            ferry.VesselPosition = from.Berth;
+            ferry.Destination = to.Berth;
+            ferry.Exported = false;
+            _active.Add(ferry);
         }
 
         private Export Add(EntityId factory, int units, Export job)

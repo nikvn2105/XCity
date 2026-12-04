@@ -265,7 +265,12 @@ namespace XCity.Tests
             Assert.True(outbound.Exported);
             freight.Step(1);
             var inbound = Assert.Single(freight.Active);
+            Assert.Same(outbound, inbound);
             Assert.True(inbound.VesselForward.X < -.9f);
+            freight.Step(.1f);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 300; i++) freight.Step(1);
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
             for (int z = 33; z < city.Map.VertexResolution; z++)
                 city.Map.SetHeight(39 * city.Map.VertexResolution + z, 4);
             freight.Step(1);
