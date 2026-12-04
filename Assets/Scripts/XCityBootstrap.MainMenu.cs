@@ -35,7 +35,7 @@ namespace XCity
         private Button _continueButton;
         private Button _newCityButton;
         private bool _creatingCity;
-        private readonly SlotCard[] _slotCards = new SlotCard[CitySave.SlotCount];
+        private readonly SlotCard[] _slotCards = new SlotCard[V2.CitySnapshotStoreV2.SlotCount];
 
         private sealed class SlotCard
         {
@@ -197,7 +197,7 @@ namespace XCity
             _menuNotice = AddMenuLabel(_slotScreen.transform, "", UiTheme.SmallSize, 28f, UiTheme.Warning);
             GameObject cards = AddMenuGroup(_slotScreen.transform, "SlotCards", horizontal: true);
             Flexible(cards);
-            for (int slot = 1; slot <= CitySave.SlotCount; slot++)
+            for (int slot = 1; slot <= V2.CitySnapshotStoreV2.SlotCount; slot++)
                 BuildSlotCard(cards.transform, slot);
             GameObject bottom = AddMenuActionRow(_slotScreen.transform, "SlotBottom");
             AddMenuButton(bottom.transform, UiText.Back, UiIcon.Close, ShowMenuHome, UiTheme.Panel);
@@ -361,7 +361,7 @@ namespace XCity
 
         private void RefreshSlotCards()
         {
-            for (int slot = 1; slot <= CitySave.SlotCount; slot++)
+            for (int slot = 1; slot <= V2.CitySnapshotStoreV2.SlotCount; slot++)
             {
                 SlotCard card = _slotCards[slot - 1];
                 CitySaveSummary summary = CitySlotSummary(slot);
@@ -384,10 +384,10 @@ namespace XCity
         private int FindContinueSlot()
         {
             int lastSlot = PlayerPrefs.GetInt(LastSaveSlotKey, 0);
-            if (lastSlot >= 1 && lastSlot <= CitySave.SlotCount && HasCitySlot(lastSlot)) return lastSlot;
+            if (lastSlot >= 1 && lastSlot <= V2.CitySnapshotStoreV2.SlotCount && HasCitySlot(lastSlot)) return lastSlot;
             int newestSlot = 0;
             long newestTime = -1;
-            for (int slot = 1; slot <= CitySave.SlotCount; slot++)
+            for (int slot = 1; slot <= V2.CitySnapshotStoreV2.SlotCount; slot++)
             {
                 CitySaveSummary summary = CitySlotSummary(slot);
                 if (summary != null && summary.savedUtcTicks > newestTime)
@@ -480,7 +480,7 @@ namespace XCity
         // It goes into the last save slot, asking first if that slot already holds a city.
         private void OpenSampleCity()
         {
-            int slot = CitySave.SlotCount;
+            int slot = V2.CitySnapshotStoreV2.SlotCount;
             if (!HasCitySlot(slot))
             {
                 LoadSampleCity(slot);

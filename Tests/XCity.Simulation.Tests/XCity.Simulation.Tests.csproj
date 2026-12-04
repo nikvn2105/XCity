@@ -57,7 +57,7 @@
     <Compile Include="../../Assets/Scripts/BuildPickerLayout.cs" Link="Display/BuildPickerLayout.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/ParkVisitorRules.cs" Link="Display/ParkVisitorRules.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/StreetActivity.cs" Link="Display/StreetActivity.cs" />
-    <Compile Include="../../Assets/Scripts/Simulation/CitySave.cs" Link="Simulation/CitySave.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/CitySaveSummary.cs" Link="Simulation/CitySaveSummary.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/CitySnapshot.cs" Link="Simulation/CitySnapshot.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/GameClock.cs" Link="Simulation/GameClock.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/CitySimulation.GrowthDemand.cs" Link="Simulation/CitySimulation.GrowthDemand.cs" />

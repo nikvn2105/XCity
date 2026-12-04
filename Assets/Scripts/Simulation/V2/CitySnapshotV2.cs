@@ -871,6 +871,7 @@ namespace XCity.V2
 
     internal sealed class CitySnapshotStoreV2
     {
+        internal const int SlotCount = 3;
         [Serializable]
         internal sealed class Document
         {

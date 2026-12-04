@@ -529,6 +529,34 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void VersionTwoSlotsKeepTheirOwnSummaryAndBackupWhenAnotherSlotIsDeleted()
+        {
+            string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            try
+            {
+                string firstPath = Path.Combine(directory, "slot-1.v2.json");
+                var first = new CitySnapshotStoreV2(firstPath, Encode, Decode);
+                var second = new CitySnapshotStoreV2(Path.Combine(directory, "slot-2.v2.json"), Encode, Decode);
+                var city = RestoredCityV2.Create(MapSpec.Classic);
+                first.Write(city, "Một");
+                second.Write(city, "Hai");
+                city.Economy.Tick();
+                first.Write(city, "Ngày mới");
+                Assert.True(File.Exists(firstPath + ".bak"));
+                Assert.Equal("Ngày mới", first.ReadSummary().name);
+                Assert.Equal(2, first.ReadSummary().FormatVersion);
+                File.WriteAllText(firstPath + ".tmp", "{");
+                first.Delete();
+                Assert.False(first.Exists);
+                Assert.Single(Directory.GetFiles(directory));
+                Assert.Equal("Hai", second.ReadSummary().name);
+                Assert.Equal(SnapshotLoadResult.Success, second.Load(out var untouched));
+                Assert.Equal(0, untouched.Economy.TickCount);
+            }
+            finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+        }
+
+        [Fact]
         public void CorruptPrimaryRecoversValidatedBackup()
         {
             string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
