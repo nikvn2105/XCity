@@ -61,9 +61,9 @@ namespace XCity
             }
         }
 
+#if XCITY_CAPTURE_PREVIEW
         private CitySimulation OpenStartupCity()
         {
-#if XCITY_CAPTURE_PREVIEW
             // The screenshot city funds every fixture and several simulation ticks.
             if (UsingLegacyCapture)
             {
@@ -83,10 +83,9 @@ namespace XCity
                 if (TerrainEvidencePreview) return PrepareTerrainEvidenceCity(preview);
                 return PrepareOutsidePreview(preview);
             }
-#endif
-            // Shared HUD components still need a backing city during construction.
             return new CitySimulation();
         }
+#endif
 
         private V2.RestoredCityV2 ReadMenuWorldV2()
         {

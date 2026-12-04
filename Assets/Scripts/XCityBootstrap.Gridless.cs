@@ -119,6 +119,38 @@ namespace XCity
         private (int Money, int Net)? _shownBalanceV2;
         private (int Population, int Happiness)? _shownPeopleV2;
 
+        private void RefreshHudV2()
+        {
+            RefreshBuildBar();
+            RefreshInfoViewHUD();
+            RefreshCurvatureControls();
+            if (_undoButton != null) _undoButton.interactable = _worldV2.CanUndoTerrain;
+            RefreshTopBarV2();
+            RefreshBudgetPanel();
+            UpdateTutorialProgress();
+            if (_hudStatusText == null) return;
+            string hint = _buildViewOnly ? UiText.BuildViewHint : _activeTool switch
+            {
+                BuildTool.Road or BuildTool.Bridge => _startV2.HasValue ? UiText.RoadTapEnd : UiText.RoadTapStart,
+                BuildTool.Overpass => UiText.OverpassHint,
+                BuildTool.AvenueOverpass => UiText.AvenueOverpassHint,
+                BuildTool.Rail => UiText.RailTrackHint,
+                BuildTool.TrafficLight => UiText.TrafficLightHint,
+                BuildTool.District => UiText.DistrictHint,
+                BuildTool.CustomPark => UiText.CustomParkHint,
+                BuildTool.RaiseTerrain or BuildTool.LowerTerrain => UiText.TerraformHint,
+                BuildTool.LevelTerrain => UiText.LevelTerrainHint,
+                BuildTool.SlopeTerrain => UiText.SlopeTerrainHint,
+                BuildTool.SoftenTerrain => UiText.SoftenTerrainHint,
+                _ when UsingDeepZoning => UiText.DeepZoneHint,
+                _ when _activeBuildingModel != BuildingModel.Default => UiText.PlaceBuildingHintV2,
+                _ => UiText.PanHintV2
+            };
+            if (_lastHudText == hint) return;
+            _lastHudText = hint;
+            _hudStatusText.text = hint;
+        }
+
         private void RefreshTopBarV2()
         {
             if (_moneyText == null) return;

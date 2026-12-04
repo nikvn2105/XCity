@@ -1003,6 +1003,8 @@ namespace XCity
         public const string View = "Xem";
         internal const string BuildView = "Xem / Di chuyển";
         internal const string BuildResume = "Quay lại xây";
+        internal const string PlaceBuildingHintV2 = "Chạm để đặt công trình";
+        internal const string PanHintV2 = "Kéo để di chuyển. Chạm để xem thông tin.";
         internal const string BuildViewHint = "Kéo để di chuyển. Bấm Quay lại xây để tiếp tục.";
         internal const string BuildOverlays = "Lớp phủ";
         internal const string HudPowerWarning = "Thiếu điện";

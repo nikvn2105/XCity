@@ -160,9 +160,14 @@ namespace XCity
 #if XCITY_CAPTURE_PREVIEW
             _previewOutput = GetPreviewOutputArg();
 #endif
-            _city = OpenStartupCity();
-            _city.DeferTraffic = true;
-            CrashLog.SetMap(_city.Map);
+#if XCITY_CAPTURE_PREVIEW
+            if (UsingLegacyCapture)
+            {
+                _city = OpenStartupCity();
+                _city.DeferTraffic = true;
+                CrashLog.SetMap(_city.Map);
+            }
+#endif
             _nextAutosave = Time.unscaledTime + 15f;
             CreateMaterials();
             SetupEnvironment();
@@ -171,7 +176,7 @@ namespace XCity
             _weather = new WeatherSystem(_cam.transform, transform);
             SyncWeatherAndClock();
             SetupHUD();
-            if (_city.DroppedCellsOnLoad > 0)
+            if (_city != null && _city.DroppedCellsOnLoad > 0)
                 ShowToast(string.Format(UiText.DroppedOnLoad, _city.DroppedCellsOnLoad), UiTheme.Warning, UiIcon.Info);
             RestoreFpsCounter();
             if (_previewOutput == null)
@@ -449,17 +454,20 @@ namespace XCity
 
 
             SetupBuildBar();
-            SetupWorldMap();
+            if (UsingLegacyCapture) SetupWorldMap();
             SetupUXToolbar(_topButtons);
             SetupRotateButtons();
             SetupCameraVerticalSticks();
             SetupCurvatureControls();
             SetupInfoView();
             SetupTutorial();
-            SetupBusPanel();
-            SetupMetroPanel();
-            SetupRailPanel();
-            SetupFerryPanel();
+            if (UsingLegacyCapture)
+            {
+                SetupBusPanel();
+                SetupMetroPanel();
+                SetupRailPanel();
+                SetupFerryPanel();
+            }
 
             SelectTool(BuildTool.Pan);
             RefreshHUD();
@@ -2426,6 +2434,11 @@ namespace XCity
 
         private void RefreshHUD()
         {
+            if (_worldV2 != null)
+            {
+                RefreshHudV2();
+                return;
+            }
             RefreshRoadEdit();
             RefreshDistrictPanel();
             RefreshBuildBar();

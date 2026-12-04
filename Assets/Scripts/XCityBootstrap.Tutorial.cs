@@ -40,10 +40,10 @@ namespace XCity
             if (_previewOutput != null) return;
             _seenFirstHints = PlayerPrefs.GetInt(FirstHintsKey, 0);
             _checkDirtyPump = !HasSeenFirstHint(FirstHint.DirtyPump);
-            if (_checkDirtyPump) _city.CellChanged += CheckDirtyPumpAfterChange;
+            if (_checkDirtyPump && _city != null) _city.CellChanged += CheckDirtyPumpAfterChange;
 
             if (PlayerPrefs.GetInt(TutorialDoneKey, 0) != 0 ||
-                _city.TickCount >= 5 || HasAnyOccupiedCell())
+                (_city != null && (_city.TickCount >= 5 || HasAnyOccupiedCell())))
                 return;
 
             _tutorialActive = true;

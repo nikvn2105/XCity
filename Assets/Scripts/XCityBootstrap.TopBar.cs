@@ -140,7 +140,7 @@ namespace XCity
             column.childForceExpandWidth = true;
             column.childForceExpandHeight = false;
 
-            _lastTicksInDebt = _city.TicksInDebt;
+            _lastTicksInDebt = _city?.TicksInDebt ?? 0;
         }
 
         private static void WireTopBarAction(GameObject stat, UnityAction action)
