@@ -57,7 +57,7 @@ namespace XCity
             int checkedOverlays = 0;
             foreach (var option in _overlayCategory.Options)
             {
-                if (option.WorldMap) continue;
+                if (option.WorldMap || option.Overlay == CityOverlayMode.None) continue;
                 PickBuildOption(_overlayCategory, option);
                 if (_worldV2.Overlay != option.Overlay)
                     throw new InvalidOperationException($"Could not select V2 overlay {option.Name}.");
@@ -153,6 +153,7 @@ namespace XCity
                 city.Terrain.SampleHeight(point.X, point.Z) != raised || city.Economy.Money != terrainCash || !_worldV2.UndoTerrain())
                 throw new InvalidOperationException("V2 continuous terrain undo/redo changed the field or funds.");
             SelectTool(BuildTool.CivicService);
+            _gestureToolV2 = _activeTool;
             _activeBuildingModel = BuildingModel.SmallPark;
             var parkPoint = new Vec3(885, city.Terrain.SampleHeight(885, 1355), 1355);
             int buildingCash = city.Economy.Money;
