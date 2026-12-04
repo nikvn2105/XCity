@@ -622,10 +622,12 @@ namespace XCity
             }
             _placementPointV2 = CityWorldV2.Flat(point);
             var model = _activeBuildingModel;
-            bool valid = _worldV2.City.Buildings.TryQuoteManualPlacement(model, _placementPointV2, 0, 1, out var building);
+            bool valid = _worldV2.City.Buildings.TryQuoteManualPlacement(model, _placementPointV2, 0, 1,
+                out var building, out var failure);
             if (_lastBuildingGhostModel != model)
             {
                 _lastBuildingGhostModel = model;
+                _buildingPlacementPriceV2 = UiText.Price(BuildingCatalog.Get(model).Cost, false);
                 _buildingPreviewMeshBuilder.Clear();
                 BuildingRendererV2.BuildLocal(_buildingPreviewMeshBuilder, building, true);
                 _buildingPreviewMeshBuilder.ApplyTo(_buildingGhostMeshV2);
@@ -635,11 +637,17 @@ namespace XCity
             _buildingGhostV2.transform.rotation = Quaternion.Euler(0, building.YawRadians * Mathf.Rad2Deg, 0);
             _buildingGhostMaterialV2.color = valid ? Color.white : new Color(1f, .24f, .24f);
             _buildPlacementConfirmV2.interactable = valid;
-            _buildingPlacementQuoteV2.text = valid ? UiText.Price(BuildingCatalog.Get(model).Cost, false) : UiText.InvalidBuildingSite;
+            _buildingPlacementQuoteV2.text = valid ? _buildingPlacementPriceV2 : failure switch
+            {
+                BuildingPlacementFailure.NeedsShore => UiText.BuildingNeedsShore,
+                BuildingPlacementFailure.NeedsRoad => UiText.BuildingNeedsRoad,
+                _ => UiText.InvalidBuildingSite
+            };
         }
 
         private readonly MeshBuilder _buildingPreviewMeshBuilder = new MeshBuilder(true);
         private BuildingModel _lastBuildingGhostModel;
+        private string _buildingPlacementPriceV2;
 
         private void ConfirmManualPlacementV2()
         {

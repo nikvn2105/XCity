@@ -63,7 +63,7 @@ namespace XCity.Tests
                     Assert.Equal(RoadProfile.Get(RoadKind.Street).HalfWidth, Vec2.Distance(curb, new Vec2(center.X, center.Z)), 3);
                     Assert.Equal(2 + b.Depth / 2, Vec2.Distance(curb, b.Footprint.Center), 3);
                 }
-                else Assert.Equal(Angle, b.YawRadians);
+                else if (!BuildingManagerV2.NeedsShore(model)) Assert.Equal(Angle, b.YawRadians);
                 Assert.False(manager.TryPlaceManual(model, target, Angle, 2, out _));
                 Assert.True(manager.Money < Budget);
                 int count = 0;
@@ -84,6 +84,97 @@ namespace XCity.Tests
                 Assert.Equal(after, Heights(map));
                 Assert.True(placed.Undo());
             }
+        }
+
+        [Theory]
+        [InlineData(BuildingModel.Harbor)]
+        [InlineData(BuildingModel.CargoPort)]
+        [InlineData(BuildingModel.FerryTerminal)]
+        [InlineData(BuildingModel.Marina)]
+        [InlineData(BuildingModel.WaterPump)]
+        [InlineData(BuildingModel.LargeWaterPump)]
+        [InlineData(BuildingModel.SewagePlant)]
+        [InlineData(BuildingModel.WastewaterWorks)]
+        public void ShoreBuildingSnapsToTheCurbAndFacesTheRoad(BuildingModel model)
+        {
+            var map = Hillside();
+            var roads = new RoadNetworkV2(map.WorldSize);
+            float depth = BuildingCatalog.Footprint(model).Depth * 4;
+            float streetZ = 159.5f - depth - RoadProfile.Get(RoadKind.Street).HalfWidth - 1;
+            var start = new Vec3(20, 1, streetZ);
+            var end = new Vec3(160, 1, streetZ);
+            var edge = roads.AddEdge(roads.AddNode(start), roads.AddNode(end), CubicBezier3D.Line(start, end), RoadKind.Street);
+            var manager = new BuildingManagerV2(roads, map, Budget);
+            var target = new Vec2(90, 159 - depth / 2);
+
+            Assert.True(manager.TryQuoteManualPlacement(model, target, 0, 1, out var preview));
+            Assert.True(manager.TryPlaceManual(model, target, 0, 1, out var placed));
+            Assert.True(manager.TryGet(placed.BuildingId, out var b));
+            Assert.Equal(edge, b.Access.EdgeId);
+            Assert.Equal(preview.Footprint, b.Footprint);
+            Assert.Equal(159.5f - depth / 2, b.Position.Z, 3);
+            Assert.InRange(MathF.Cos(b.YawRadians), -1, -.999f);
+            Assert.True(map.IsLand(b.Position.X, b.Position.Z + depth / 2));
+            Assert.False(map.IsLand(b.Position.X, b.Position.Z + depth / 2 + map.VertexSpacing));
+        }
+
+        [Fact]
+        public void ShoreSnapSlidesAlongTheSameRoadWhenTheClosestCurbIsInland()
+        {
+            var map = Hillside();
+            var roads = new RoadNetworkV2(map.WorldSize);
+            var start = new Vec3(20, 1, 130);
+            var end = new Vec3(140, 1, 160);
+            var curve = CubicBezier3D.Line(start, end);
+            var edge = roads.AddEdge(roads.AddNode(start), roads.AddNode(end), curve, RoadKind.Street);
+            var manager = new BuildingManagerV2(roads, map, Budget);
+            var target = new Vec2(78, 152);
+            float closest = curve.ClosestPoint(target, out _, out _);
+
+            Assert.True(manager.TryQuoteManualPlacement(BuildingModel.WaterPump, target, 0, 1, out var b));
+            Assert.Equal(edge, b.Access.EdgeId);
+            Assert.InRange(b.Access.Distance - closest, 1, 24);
+
+            long allocated = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 20; i++)
+                manager.TryQuoteManualPlacement(BuildingModel.WaterPump, target, 0, 1, out _);
+            Assert.Equal(allocated, GC.GetAllocatedBytesForCurrentThread());
+        }
+
+        [Theory]
+        [InlineData(131)] // Outside the 24 m search radius.
+        [InlineData(140)] // Inside the radius, but every snapped pose is too far inland.
+        public void ShorePlacementFacesAwayFromWaterWhenTheRoadCannotBeUsed(float streetZ)
+        {
+            var map = Hillside();
+            var roads = new RoadNetworkV2(map.WorldSize);
+            var start = new Vec3(20, 1, streetZ);
+            var end = new Vec3(160, 1, streetZ);
+            roads.AddEdge(roads.AddNode(start), roads.AddNode(end), CubicBezier3D.Line(start, end), RoadKind.Street);
+            var manager = new BuildingManagerV2(roads, map, Budget);
+            var target = new Vec2(90, 157.75f);
+
+            Assert.True(manager.TryPlaceManual(BuildingModel.WaterPump, target, 0, 1, out var placed));
+            Assert.True(manager.TryGet(placed.BuildingId, out var b));
+            Assert.False(b.Access.IsValid);
+            Assert.Equal(target, b.Footprint.Center);
+            Assert.InRange(MathF.Cos(b.YawRadians), -1, -.999f);
+        }
+
+        [Fact]
+        public void PlacementQuoteDistinguishesMissingShoreAndMissingRoad()
+        {
+            var map = Hillside();
+            var roads = new RoadNetworkV2(map.WorldSize);
+            var start = new Vec3(20, 1, 50);
+            var end = new Vec3(160, 1, 50);
+            roads.AddEdge(roads.AddNode(start), roads.AddNode(end), CubicBezier3D.Line(start, end), RoadKind.Street);
+            var manager = new BuildingManagerV2(roads, map, Budget);
+
+            Assert.False(manager.TryQuoteManualPlacement(BuildingModel.WaterPump, new Vec2(90, 60), 0, 1, out _, out var failure));
+            Assert.Equal(BuildingPlacementFailure.NeedsShore, failure);
+            Assert.False(manager.TryQuoteManualPlacement(BuildingModel.RowHouse, new Vec2(90, 100), 0, 1, out _, out failure));
+            Assert.Equal(BuildingPlacementFailure.NeedsRoad, failure);
         }
 
         [Theory]
