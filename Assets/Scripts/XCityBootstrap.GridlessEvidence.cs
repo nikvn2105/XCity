@@ -272,10 +272,20 @@ namespace XCity
                     { frontage = lot; break; }
                 if (!frontage.Id.IsValid) continue;
 
-                SelectTool(BuildTool.Residential);
+                foreach (var category in _buildCategories)
+                    foreach (var option in category.Options)
+                        if (option.Tool == BuildTool.Residential && option.DeepZoning)
+                            PickBuildOption(category, option);
+                if (!UsingDeepZoning || !_zoneDepthRow.gameObject.activeInHierarchy ||
+                    !_residentialDensityRow.gameObject.activeInHierarchy)
+                    throw new InvalidOperationException("The residential zoning card did not show the depth and density controls.");
                 _gestureToolV2 = _activeTool;
                 _zoneFillByToolV2[0] = false;
                 var frontagePoint = frontage.Footprint.Center;
+                var towardCamera = Quaternion.Euler(0, _camYaw, 0) * Vector3.back;
+                _camTarget = new Vector3(frontagePoint.X, a.Y, frontagePoint.Z) + towardCamera * 12f;
+                _camPitch = 66f;
+                UpdateCameraTransform();
                 _zoneDepthButtons[0].onClick.Invoke();
                 PaintZoneV2(frontagePoint);
                 if (_zoneSelectionV2.Count != 1) throw new InvalidOperationException("The one-row brush exceeded its frontage.");
