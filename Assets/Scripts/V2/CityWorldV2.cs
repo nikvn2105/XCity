@@ -419,6 +419,13 @@ namespace XCity.V2
             return (b - a).Length;
         }
 
+        internal Vec3 SnapTrackStart(Vec3 point)
+        {
+            City.Rails.CopyNodeIds(_hits);
+            SnapTrackEndpoint(ref point);
+            return point;
+        }
+
         private EntityId SnapTrackEndpoint(ref Vec3 point)
         {
             EntityId nearest = default;

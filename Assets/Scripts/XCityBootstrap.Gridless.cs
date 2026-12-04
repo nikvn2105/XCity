@@ -319,6 +319,30 @@ namespace XCity
         }
         private bool PanToolV2 => _buildViewOnly || _activeTool == BuildTool.Pan;
 
+        private readonly List<V2.EntityId> _anchorEdgesV2 = new List<V2.EntityId>();
+        private bool _waitingForEndV2;
+        private Button _cancelAnchorV2;
+
+        private void ShowAnchorV2()
+        {
+            var center = RoadRibbonRenderer.Vector(_startV2.Value) + Vector3.up * .3f;
+            var line = ReviewGuideV2(UiTheme.Selected);
+            line.loop = true;
+            line.positionCount = 16;
+            for (int i = 0; i < 16; i++)
+            {
+                float angle = i * Mathf.PI / 8;
+                line.SetPosition(i, center + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * .9f);
+            }
+            if (_cancelAnchorV2 == null)
+            {
+                _cancelAnchorV2 = CreateUiSecondaryButton(_safeAreaRoot, UiText.Cancel, CancelWorldGestureV2);
+                Place((RectTransform)_cancelAnchorV2.transform, Vector2.zero, Vector2.zero,
+                    new Vector2(8, BuildBarTop), new Vector2(88, BuildBarTop + UiTheme.MinTouch));
+            }
+            _cancelAnchorV2.gameObject.SetActive(true);
+        }
+
         private void BeginWorldGestureV2(Vector2 position)
         {
             if (IsPointerOverUI(position)) return;
@@ -326,7 +350,7 @@ namespace XCity
             {
                 _zoneBrushLastV2 = null;
             }
-            else CancelWorldGestureV2();
+            else if (!_waitingForEndV2) CancelWorldGestureV2();
             _gestureToolV2 = _activeTool;
             StopCameraInertia();
             CloseBuildPicker();
@@ -334,6 +358,7 @@ namespace XCity
             _gestureStart = _lastPointerPos = position;
             _panMoved = false;
             if (!GroundV2(position, out var point) || PanToolV2) return;
+            if (_waitingForEndV2) return;
             _startV2 = point;
             if (RoadToolV2)
             {
@@ -345,13 +370,15 @@ namespace XCity
                     _anchorTangentV2 = CityWorldV2.Flat(edge.Curve.Tangent(_startSnapV2.EdgeT));
                 else if (_startSnapV2.TargetNode.IsValid)
                 {
-                    var connected = new List<V2.EntityId>();
+                    var connected = _anchorEdgesV2;
                     roads.GetConnectedEdges(_startSnapV2.TargetNode, connected);
                     if (connected.Count > 0 && roads.TryGetEdge(connected[0], out edge))
                         _anchorTangentV2 = CityWorldV2.Flat(edge.Curve.Tangent(edge.StartNode == _startSnapV2.TargetNode ? 0 : 1));
                 }
                 _snapV2.Reset();
             }
+            if (RailToolV2) _startV2 = _worldV2.SnapTrackStart(point);
+            if (RoadToolV2 || RailToolV2) ShowAnchorV2();
             else if (PolygonToolV2) _districtPointsV2.Add(CityWorldV2.Flat(point));
             else if (UsingDeepZoning) PaintZoneV2(CityWorldV2.Flat(point));
             else if (IsTerraformAction(_activeTool))
@@ -379,6 +406,7 @@ namespace XCity
                 return;
             }
             if (!_startV2.HasValue || !GroundV2(position, out var p)) return;
+            if (!_waitingForEndV2 && (RoadToolV2 || RailToolV2) && !IsPanMovement(position)) return;
             if (RoadToolV2)
             {
                 _endV2 = p;
@@ -409,6 +437,18 @@ namespace XCity
             if (IsPointerOverUI(position) || !GroundV2(position, out var p)) { CancelWorldGestureV2(); return; }
             var point = CityWorldV2.Flat(p);
             var city = _worldV2.City;
+            if (!PanToolV2 && (RoadToolV2 || RailToolV2) && _startV2.HasValue)
+            {
+                if (!_waitingForEndV2 && !IsPanMovement(position))
+                {
+                    _waitingForEndV2 = true;
+                    ShowAnchorV2();
+                    return;
+                }
+                _waitingForEndV2 = false;
+                if (_cancelAnchorV2 != null) _cancelAnchorV2.gameObject.SetActive(false);
+                if (_guideV2 != null) { _guideV2.loop = false; _guideV2.positionCount = 0; }
+            }
             if (PanToolV2)
             {
                 if (!_panMoved) InspectV2(point);
@@ -979,6 +1019,8 @@ namespace XCity
 
         private void CancelWorldGestureV2()
         {
+            _waitingForEndV2 = false;
+            if (_cancelAnchorV2 != null) _cancelAnchorV2.gameObject.SetActive(false);
             _zoneSelectionV2.Clear();
             _zonePreviewValidIdsV2.Clear();
             _zoneBrushLastV2 = null;
