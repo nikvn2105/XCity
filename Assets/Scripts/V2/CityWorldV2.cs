@@ -176,11 +176,12 @@ namespace XCity.V2
 
         internal void Draw(Camera camera, Vector3 target, bool zoning)
         {
-            _info.Draw(Overlay, target);
-            _smoke.Update(_visualStep, target);
-            _helicopters.Update(_visualStep, target);
+            float simStep = _visualStep;
             _visualStep = 0;
-            _roads.Refresh(camera, 8);
+            _info.Draw(Overlay, target);
+            _smoke.Update(simStep, target);
+            _helicopters.Update(simStep, target);
+            _roads.Refresh(camera, 8, simStep);
             _zones.SetVisible(zoning);
             if (zoning) _zones.Update(new Bounds2D(target.x - 240, target.z - 240, target.x + 240, target.z + 240));
             _vehicles.Update();

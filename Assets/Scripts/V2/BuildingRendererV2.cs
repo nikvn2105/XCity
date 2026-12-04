@@ -56,9 +56,9 @@ namespace XCity.V2
             _dirty.Add(tile);
         }
 
-        internal void Refresh(float dt)
+        internal void Refresh(float fadeDt, float constructionDt)
         {
-            _construction.Tick(dt, _detailAtPosition);
+            _construction.Tick(constructionDt, fadeDt, _detailAtPosition);
             foreach (var pair in _chunks)
             {
                 var tile = pair.Key;
@@ -88,7 +88,7 @@ namespace XCity.V2
             }
             _dirty.Clear();
             _blocks.Clear();
-            _pages.Tick(dt);
+            _pages.Tick(fadeDt);
         }
 
         internal static RoadPoint Facing(BuildingEntity b) => new RoadPoint(Mathf.Sin(b.YawRadians), Mathf.Cos(b.YawRadians));

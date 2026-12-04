@@ -178,7 +178,7 @@ namespace XCity.V2
             }
         }
 
-        internal void Refresh(Camera camera, int blockBudget = 4)
+        internal void Refresh(Camera camera, int blockBudget = 4, float? constructionDt = null)
         {
             foreach (var id in _edgeChanges) IndexEdge(id);
             _edgeChanges.Clear();
@@ -229,8 +229,9 @@ namespace XCity.V2
                     _mesh.End();
                 }
             }
-            _mesh.Tick(Time.unscaledDeltaTime);
-            _buildings?.Refresh(Time.unscaledDeltaTime);
+            float realDt = Time.unscaledDeltaTime;
+            _mesh.Tick(realDt);
+            _buildings?.Refresh(realDt, constructionDt ?? realDt);
         }
 
         private void BuildTile(int key, ChunkDetail detail)
