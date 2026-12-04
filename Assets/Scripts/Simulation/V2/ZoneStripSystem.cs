@@ -97,6 +97,50 @@ namespace XCity.V2
         public void CopySlotIds(List<EntityId> results) => _slots.CopyAliveIds(results);
         public void QuerySlots(Bounds2D bounds, List<EntityId> results) => _slotIndex.QueryBounds(bounds, results);
 
+        internal void RestoreSlots(SavedZoneStripSlot[] records)
+        {
+            var slots = new List<ZoneSlot>(_slots.Count);
+            var byAddress = new Dictionary<(EntityId, sbyte, ushort, byte), SavedZoneStripSlot>();
+            foreach (var record in records) byAddress.Add((record.EdgeId.Value, record.Side, record.Col, record.Row), record);
+            _slots.CopyAliveIds(_ordered);
+            foreach (var id in _ordered) slots.Add(_slots.GetRef(id));
+            _slots.Clear();
+            _slotIndex.Clear();
+            foreach (var slot in slots)
+            {
+                if (!byAddress.Remove((slot.EdgeId, slot.Side, slot.Col, slot.Row), out var saved)) continue;
+                var restored = slot;
+                restored.Id = saved.Id.Value;
+                if (_slots.IsIndexOccupied(restored.Id.Index)) throw new ArgumentException("Duplicate slot ID.");
+                restored.Category = saved.Category;
+                restored.Density = saved.Density;
+                restored.OccupyingBuilding = saved.OccupyingBuilding.Value;
+                _slots.RestoreAt(restored.Id, restored);
+                _slotIndex.Insert(restored.Id, restored.Footprint.GetBounds());
+                _strips[slot.EdgeId].At(slot.Side, slot.Col, slot.Row) = restored.Id;
+            }
+            if (byAddress.Count != 0) throw new ArgumentException("Zone address no longer belongs to a road.");
+            var restoredAddresses = new HashSet<(EntityId, sbyte, ushort, byte)>();
+            foreach (var r in records) restoredAddresses.Add((r.EdgeId.Value, r.Side, r.Col, r.Row));
+            foreach (var slot in slots)
+            {
+                if (restoredAddresses.Contains((slot.EdgeId, slot.Side, slot.Col, slot.Row))) continue;
+                var generated = slot;
+                generated.Id = _slots.Allocate();
+                _slots.GetRef(generated.Id) = generated;
+                _slotIndex.Insert(generated.Id, generated.Footprint.GetBounds());
+                _strips[slot.EdgeId].At(slot.Side, slot.Col, slot.Row) = generated.Id;
+            }
+            Version++;
+        }
+
+        internal void RestoreParcel(ZoneParcel parcel)
+        {
+            if (!parcel.Id.IsValid || !CanRestoreParcel(parcel.Id)) throw new ArgumentException("Duplicate parcel ID.");
+            _parcels.RestoreAt(parcel.Id, parcel);
+            _parcelIndex.Insert(parcel.Id, parcel.Footprint.GetBounds());
+        }
+
         public bool TryGetSlot(EntityId edgeId, sbyte side, ushort col, byte row, out ZoneSlot slot)
         {
             slot = default;

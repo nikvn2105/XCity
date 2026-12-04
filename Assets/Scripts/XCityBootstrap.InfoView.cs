@@ -592,6 +592,12 @@ namespace XCity
 
         private void CloseInfoView()
         {
+            if (_worldV2 != null)
+            {
+                _inspectBuildingV2 = _inspectRoadV2 = _inspectZoneV2 = default;
+                RefreshInspectorV2();
+                return;
+            }
             CloseRailPurchase();
             if (_farmDeliveryInspection.IsOpen)
             {
@@ -635,6 +641,7 @@ namespace XCity
         private void RefreshInfoViewHUD()
         {
             if (_infoPanel == null) return;
+            if (_worldV2 != null) { RefreshInspectorV2(); return; }
             RestorePinnedInspectorTarget();
             if (_farmDeliveryInspection.IsOpen && RefreshFarmDeliveryInspector()) return;
             bool traffic = ViewingMap && _overlays != null && _overlays.Mode == CityOverlayMode.Traffic;

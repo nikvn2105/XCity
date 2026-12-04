@@ -32,6 +32,11 @@ namespace XCity
 
         private void OpenDistrictTool()
         {
+            if (_worldV2 != null)
+            {
+                ShowToast("Kéo theo ranh giới quận rồi thả để khép đa giác.", UiTheme.Active, UiIcon.Info);
+                return;
+            }
             if (_districtPanel == null)
             {
                 _districtStroke = new List<int>(GridSize * GridSize);

@@ -204,6 +204,22 @@ namespace XCity.V2
 
         private static bool Finite(Vec3 p) => Finite(p.X) && Finite(p.Y) && Finite(p.Z);
         private static bool Finite(float x) => !float.IsNaN(x) && !float.IsInfinity(x);
+        internal void RestoreNode(RoadNode node)
+        {
+            if (!node.Id.IsValid || _nodes.IsIndexOccupied(node.Id.Index) || !Finite(node.Position))
+                throw new ArgumentException("Invalid saved road node.");
+            Apply(new Change { NewNode = node }, true);
+            Version++;
+        }
+
+        internal void RestoreEdge(RoadEdge edge)
+        {
+            if (!edge.Id.IsValid || _edges.IsIndexOccupied(edge.Id.Index)) throw new ArgumentException("Duplicate road edge.");
+            Validate(edge);
+            Apply(new Change { IsEdge = true, NewEdge = edge }, true);
+            Version++;
+        }
+
         public EntityId AddNode(Vec3 position, bool hasTrafficLight = false, bool isMapGate = false)
         {
             lock (TrafficSync)

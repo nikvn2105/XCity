@@ -182,7 +182,7 @@ namespace XCity
                 label.text = open ? UiIcon.Close : UiIcon.Info;
                 panel.gameObject.SetActive(open);
                 thumb.gameObject.SetActive(!open);
-                card.Button.interactable = !open && option.UnlockPopulation <= _city.PeakPopulation &&
+                card.Button.interactable = !open && option.UnlockPopulation <= BuildUnlockPopulation &&
                     !_city.IsLandmarkBuilt(option.Model);
             });
         }
@@ -226,7 +226,7 @@ namespace XCity
             {
                 var candidate = (Density)i;
                 if (density.HasValue && density.Value != candidate) continue;
-                if (card.Zone == CellType.Residential && _city.PeakPopulation <
+                if (card.Zone == CellType.Residential && BuildUnlockPopulation <
                     BuildingCatalog.UnlockPopulation(CitySimulation.ResidentialDensityModel(candidate))) continue;
                 mask |= 1 << i;
             }

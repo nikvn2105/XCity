@@ -218,6 +218,8 @@ namespace XCity
             RenderSettings.fogColor = new Color(0.69f, 0.82f, 0.86f);
             UpdateAtmosphereRanges();
 
+            _legacyWorldRoot = new GameObject("Legacy city visual layers").transform;
+            _legacyWorldRoot.SetParent(transform, false);
             float worldSpan = GridSize * CellSize;
             AddLandscapeBase("Ocean", worldSpan, worldSpan + 800f, BridgeProfile.WaterSurface, 0.2f, _waterMat);
             Shader vc = Resources.Load<Shader>("XCityVertexColor");
@@ -227,21 +229,21 @@ namespace XCity
                 vc = Resources.Load<Shader>("XCityWorld");
             }
             _vertexColorMat = new Material(vc);
-            _cityRenderer = new CityChunkRenderer(_city, CellSize, _vertexColorMat, _waterMat, transform);
+            _cityRenderer = new CityChunkRenderer(_city, CellSize, _vertexColorMat, _waterMat, _legacyWorldRoot);
             _buildingMaterial = new Material(vc);
             _buildingMaterial.EnableKeyword("XCITY_ARCHITECTURE");
-            _buildingRenderer = new BuildingChunkRenderer(_city, CellSize, _buildingMaterial, _vertexColorMat, transform);
+            _buildingRenderer = new BuildingChunkRenderer(_city, CellSize, _buildingMaterial, _vertexColorMat, _legacyWorldRoot);
             _chunkScheduler = new ChunkRenderScheduler(_cityRenderer, _buildingRenderer, CellSize);
-            _construction = new ConstructionSystem(_city, _buildingRenderer, CellSize, _vertexColorMat, transform);
-            _industrialSmoke = new IndustrialSmokeSystem(_city, _construction, _buildingRenderer, CellSize, _vertexColorMat, transform);
-            _vehicles = new VehicleSystem(_city, CellSize, _vertexColorMat, transform);
-            _trains = new TrainSystem(_city, CellSize, _vertexColorMat, transform);
+            _construction = new ConstructionSystem(_city, _buildingRenderer, CellSize, _vertexColorMat, _legacyWorldRoot);
+            _industrialSmoke = new IndustrialSmokeSystem(_city, _construction, _buildingRenderer, CellSize, _vertexColorMat, _legacyWorldRoot);
+            _vehicles = new VehicleSystem(_city, CellSize, _vertexColorMat, _legacyWorldRoot);
+            _trains = new TrainSystem(_city, CellSize, _vertexColorMat, _legacyWorldRoot);
             _vehicles.SetNightParking(NightParkingEnabled);
             _buildingRenderer.HasOvernightCars = _vehicles.HasOvernightCars;
             _vehicles.NightLotOccupancyChanged += _buildingRenderer.RefreshParkingLot;
-            _helicopters = new HelicopterSystem(_city, CellSize, _vertexColorMat, transform);
-            _watercraft = new WatercraftSystem(_city, CellSize, _vertexColorMat, transform);
-            _citizens = new CitizenSystem(_city, CellSize, _vertexColorMat, transform);
+            _helicopters = new HelicopterSystem(_city, CellSize, _vertexColorMat, _legacyWorldRoot);
+            _watercraft = new WatercraftSystem(_city, CellSize, _vertexColorMat, _legacyWorldRoot);
+            _citizens = new CitizenSystem(_city, CellSize, _vertexColorMat, _legacyWorldRoot);
             _citizens.SetParkVisitorQuality(_graphicsLevel);
             _vehicles.SignalPedestrians = _citizens;
             SetupUXSystems();
@@ -251,7 +253,7 @@ namespace XCity
         {
             var block = GameObject.CreatePrimitive(PrimitiveType.Cube);
             block.name = name;
-            block.transform.SetParent(transform, false);
+            block.transform.SetParent(_legacyWorldRoot, false);
             block.transform.localPosition = new Vector3(worldSpan * 0.5f, top - depth * 0.5f, worldSpan * 0.5f);
             block.transform.localScale = new Vector3(size, depth, size);
             var collider = block.GetComponent<Collider>();
@@ -316,7 +318,7 @@ namespace XCity
             UpdateAtmosphereRanges();
         }
 
-        private static float CameraFloorMinY(Vector3 pos)
+        private float CameraFloorMinY(Vector3 pos)
         {
             float floor = SampleCameraFloorY(pos.x, pos.z);
             const float probe = 1.2f;
@@ -344,11 +346,12 @@ namespace XCity
             return minY;
         }
 
-        private static float SampleCameraFloorY(float worldX, float worldZ)
+        private float SampleCameraFloorY(float worldX, float worldZ)
         {
             float maxBound = GridSize * CellSize;
             if (worldX < 0f || worldZ < 0f || worldX >= maxBound || worldZ >= maxBound)
                 return BridgeProfile.WaterSurface;
+            if (_worldV2 != null) return Mathf.Max(0, _worldV2.City.Terrain.SampleHeight(worldX, worldZ));
             return Mathf.Max(BridgeProfile.WaterSurface, WorldTerrain.SurfaceY(worldX, worldZ, CellSize));
         }
 
@@ -493,6 +496,7 @@ namespace XCity
                 UpdateFpsCounter();
                 return;
             }
+            if (_worldV2 != null) { UpdateWorldV2(); return; }
             int previousTrafficVersion = _city.TrafficVersion;
             bool trafficReady = _city.AdvanceTrafficFrame();
             if (_city.TrafficVersion != previousTrafficVersion) RefreshHUD();
@@ -672,6 +676,7 @@ namespace XCity
 
         private void BeginGesture(Vector2 position)
         {
+            if (_worldV2 != null) { BeginWorldGestureV2(position); return; }
             if (IsPointerOverUI(position)) return;
             Vector2Int? bridgeAnchor = null;
             if (!_buildViewOnly && _pendingBuild != PendingBuild.None)
@@ -735,6 +740,7 @@ namespace XCity
 
         private void ContinueGesture(Vector2 position)
         {
+            if (_worldV2 != null) { ContinueWorldGestureV2(position); return; }
             if (!_isDragging) return;
             if (_buildViewOnly)
             {
@@ -803,6 +809,7 @@ namespace XCity
 
         private void EndGesture(Vector2 position)
         {
+            if (_worldV2 != null) { EndWorldGestureV2(position); return; }
             if (!_isDragging) return;
             if (_buildViewOnly)
             {
@@ -1053,6 +1060,7 @@ namespace XCity
 
         private void CancelGesture(bool preserveFreeRamp = false)
         {
+            if (_worldV2 != null) CancelWorldGestureV2();
             _isDragging = false;
             _activeFingerId = -1;
             if (_buildViewOnly || preserveFreeRamp && _pendingBuild != PendingBuild.None) return;
@@ -1809,6 +1817,12 @@ namespace XCity
 
         private void UndoBuild()
         {
+            if (_worldV2 != null)
+            {
+                CancelWorldGestureV2();
+                if (_worldV2.UndoTerrain()) _audio?.PlayUndo();
+                return;
+            }
             CancelGesture();
             ClearRoadAnchor();
             if (_city.TryUndoBuild())
@@ -1850,6 +1864,13 @@ namespace XCity
         // Autosaves run in the background; pausing or quitting saves synchronously so iOS cannot suspend mid-write.
         private bool SaveCity(bool background = false, bool force = false)
         {
+            if (_worldV2 != null)
+            {
+                if (_activeSaveSlot == 0 || _previewOutput != null) return true;
+                _nextAutosave = Time.unscaledTime + 15f;
+                _worldV2.City.Clock = new V2.SavedGameClock { Speed = Mathf.RoundToInt(_simSpeed), TickRemainder = _worldV2.TickRemainder };
+                return WriteV2(_storeV2, _worldV2.City, _activeCityName);
+            }
             if (_previewOutput != null || _activeSaveSlot == 0) return true;
             _nextAutosave = Time.unscaledTime + 15f;
             _cityDirty |= background ? _save.HasFailedWrite(_activeSaveSlot) : !_save.WaitForWrite(_activeSaveSlot);
@@ -1887,6 +1908,7 @@ namespace XCity
         private void LateUpdate()
         {
             FitBuildBar();
+            if (_worldV2 != null) { DrawWorldV2(); return; }
             RotateBuildCardArtwork(Time.unscaledTime);
             PositionTerrainDelta();
             PositionRoadJoinAngle();
@@ -1945,6 +1967,9 @@ namespace XCity
 
         private void OnDestroy()
         {
+            ClearRoadGhostV2();
+            if (_ghostMaterialV2 != null) Destroy(_ghostMaterialV2);
+            _worldV2?.Dispose();
             _city?.CancelTrafficWork();
             if (_roadSnapHighlightMesh != null) Destroy(_roadSnapHighlightMesh);
             foreach (Mesh guide in _roadGuideMeshes)
@@ -2397,7 +2422,7 @@ namespace XCity
             if (ToolControlsVisible && UsingSidewalkTool) RefreshSidewalkPreview();
             RefreshCurvatureControls();
 
-            if (_undoButton != null) _undoButton.interactable = _city.CanUndoBuild;
+            if (_undoButton != null) _undoButton.interactable = _worldV2?.CanUndoTerrain ?? _city.CanUndoBuild;
             if (_loanButton != null) _loanButton.interactable = _city.CanTakeLoan;
             RefreshTopBar();
             RefreshBudgetPanel();

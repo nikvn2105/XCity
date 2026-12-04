@@ -105,6 +105,22 @@ namespace XCity.V2
         internal RoadNetworkV2 Roads => _roads;
         internal ref BuildingEntity GetSimulationRef(EntityId id) => ref _entities.GetRef(id);
         internal void ApplyOperatingResult(int value) => Money = checked(Money + value);
+        internal void RestoreBuilding(BuildingEntity building)
+        {
+            if (!building.Id.IsValid || _entities.IsIndexOccupied(building.Id.Index) ||
+                !float.IsFinite(building.Position.LengthSq) || !float.IsFinite(building.YawRadians) ||
+                !float.IsFinite(building.Width + building.Depth + building.Height) ||
+                building.Width <= 0 || building.Depth <= 0 || building.Height < 0 ||
+                !Enum.IsDefined(typeof(BuildingModel), building.Model) || !Enum.IsDefined(typeof(CellType), building.Type))
+                throw new ArgumentException("Invalid saved building.");
+            building.DistrictVersion = _districts?.Version ?? 0;
+            _entities.RestoreAt(building.Id, building);
+            _index.Insert(building.Id, building.Footprint.GetBounds());
+            Version++;
+        }
+
+        public void QueryBuildings(Bounds2D bounds, List<EntityId> results) => _index.QueryBounds(bounds, results);
+
         internal long NetConstructionSpending { get; private set; }
 
         internal void Upgrade(ref BuildingEntity building)

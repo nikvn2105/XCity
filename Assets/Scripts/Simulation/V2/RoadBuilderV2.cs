@@ -219,25 +219,7 @@ namespace XCity.V2
             network.Execute(n =>
             {
                 record = new RoadBuildUndoRecord(n);
-                var nodes = new EntityId[p.Joints.Count];
-                for (int i = 0; i < nodes.Length; i++)
-                {
-                    var j = p.Joints[i]; nodes[i] = j.Node.IsValid ? j.Node : n.AddNode(j.Point);
-                }
-                p.Cuts.Sort((a, b) => a.Edge != b.Edge ? a.Edge.CompareTo(b.Edge) : a.T.CompareTo(b.T));
-                int k = 0;
-                while (k < p.Cuts.Count)
-                {
-                    n.TryGetEdge(p.Cuts[k].Edge, out var old);
-                    var splits = new List<(float T, EntityId Node)>();
-                    while (k < p.Cuts.Count && p.Cuts[k].Edge == old.Id)
-                    {
-                        var cut = p.Cuts[k++]; splits.Add((cut.T, nodes[cut.Joint]));
-                    }
-                    Replace(n, old, splits);
-                }
-                var order = Ordered(p);
-                for (int i = 0; i < p.Pieces.Count; i++) n.AddEdge(nodes[order[i]], nodes[order[i + 1]], p.Pieces[i], p.Request.Kind, p.Elevation);
+                ApplyRoadGeometry(n, p);
                 if (terrain != null && p.Elevation == RoadElevationMode.Ground)
                 {
                     var edits = new List<HeightEdit>();
@@ -246,6 +228,67 @@ namespace XCity.V2
                 }
             });
             undo = record; return true;
+        }
+
+        // Copy the affected arms by ID so the exact commit geometry can be rendered
+        // without writing terrain, changing the live network or consuming any funds.
+        internal static RoadNetworkV2 MakePreview(RoadBuildPlan plan)
+        {
+            if (plan?.IsValid != true || plan.Owner.Version != plan.Version) return null;
+            var source = plan.Owner;
+            var preview = new RoadNetworkV2(source.WorldSize);
+            var linked = new List<EntityId>();
+            var relevant = new HashSet<EntityId>();
+            foreach (var joint in plan.Joints)
+            {
+                if (!joint.Node.IsValid) continue;
+                source.GetConnectedEdges(joint.Node, linked);
+                foreach (var edge in linked) relevant.Add(edge);
+            }
+            foreach (var cut in plan.Cuts) relevant.Add(cut.Edge);
+            foreach (var id in relevant)
+            {
+                source.TryGetEdge(id, out var edge);
+                CopyNode(edge.StartNode);
+                CopyNode(edge.EndNode);
+                preview.RestoreEdge(edge);
+            }
+            foreach (var joint in plan.Joints)
+                if (joint.Node.IsValid) CopyNode(joint.Node);
+
+            ApplyRoadGeometry(preview, plan);
+            return preview;
+
+            void CopyNode(EntityId id)
+            {
+                if (preview.TryGetNode(id, out _)) return;
+                source.TryGetNode(id, out var node);
+                preview.RestoreNode(node);
+            }
+        }
+
+        private static void ApplyRoadGeometry(RoadNetworkV2 n, RoadBuildPlan p)
+        {
+            var nodes = new EntityId[p.Joints.Count];
+            for (int i = 0; i < nodes.Length; i++)
+            {
+                var j = p.Joints[i]; nodes[i] = j.Node.IsValid ? j.Node : n.AddNode(j.Point);
+            }
+            var cuts = new List<(EntityId Edge, float T, int Joint)>(p.Cuts);
+            cuts.Sort((a, b) => a.Edge != b.Edge ? a.Edge.CompareTo(b.Edge) : a.T.CompareTo(b.T));
+            int k = 0;
+            while (k < cuts.Count)
+            {
+                n.TryGetEdge(cuts[k].Edge, out var old);
+                var splits = new List<(float T, EntityId Node)>();
+                while (k < cuts.Count && cuts[k].Edge == old.Id)
+                {
+                    var cut = cuts[k++]; splits.Add((cut.T, nodes[cut.Joint]));
+                }
+                Replace(n, old, splits);
+            }
+            var order = Ordered(p);
+            for (int i = 0; i < p.Pieces.Count; i++) n.AddEdge(nodes[order[i]], nodes[order[i + 1]], p.Pieces[i], p.Request.Kind, p.Elevation);
         }
 
         private static void Replace(RoadNetworkV2 n, RoadEdge old, List<(float T, EntityId Node)> splits)

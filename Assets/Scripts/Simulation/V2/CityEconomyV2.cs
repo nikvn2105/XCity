@@ -23,7 +23,7 @@ namespace XCity.V2
         public long TickCount { get; private set; }
         public int Hour => GameClock.ClockHourAt(TickCount);
         public int Money => _buildings.Money;
-        public int StartingCash { get; }
+        public int StartingCash { get; private set; }
         public long CumulativeOperatingResult { get; private set; }
         public long CumulativeCapex => _roadCapex + _buildings.NetConstructionSpending - _constructionAtStart;
         public BudgetReport Budget { get; private set; }
@@ -49,6 +49,40 @@ namespace XCity.V2
             Utilities = new UtilitiesV2(buildings, Fields);
             Traffic = new TrafficCalculationV2(buildings);
         }
+
+        internal BuildingManagerV2 Buildings => _buildings;
+        internal DistrictManagerV2 Districts => _districts;
+        internal uint RandomState => _randomState;
+        internal int[] CaptureTaxRates() => (int[])_taxRates.Clone();
+
+        internal void RestoreState(CitySnapshotV2 snapshot)
+        {
+            if (snapshot.TickCount < 0) throw new ArgumentException("Invalid tick count.");
+            TickCount = snapshot.TickCount;
+            CumulativeOperatingResult = snapshot.OperatingResult;
+            _roadCapex = snapshot.CapitalSpending;
+            StartingCash = snapshot.StartingCash;
+            var statistics = snapshot.Statistics;
+            Population = statistics.Population;
+            Children = statistics.Children;
+            Workers = statistics.Workers;
+            Seniors = statistics.Seniors;
+            EducatedResidents = statistics.EducatedResidents;
+            Happiness = statistics.Happiness;
+            ResidentialDemand = statistics.ResidentialDemand;
+            CommercialDemand = statistics.CommercialDemand;
+            IndustrialDemand = statistics.IndustrialDemand;
+            Budget = statistics.Budget.Value;
+            for (int i = 0; i < Math.Min(3, snapshot.Policies?.Length ?? 0); i++)
+                SetTaxRate((TaxZone)i, snapshot.Policies[i].Rate);
+            Fields.RefreshPollution(_roads, _buildings);
+            Utilities.RefreshUtilities(Hour);
+            Fields.RefreshLand(_buildings);
+            Traffic.Compute();
+            Services.Refresh(_buildings, _districts);
+        }
+
+        public int GetTaxRate(TaxZone zone) => _taxRates[(int)zone];
 
         public void SetTaxRate(TaxZone zone, int rate) => _taxRates[(int)zone] = Math.Clamp(rate, 0, CitySimulation.MaxTaxRate);
 

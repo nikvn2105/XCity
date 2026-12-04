@@ -44,7 +44,9 @@ namespace XCity
         private readonly List<Toast> _toasts = new List<Toast>(MaxToasts);
 
         // Game time in days since the city was founded; the integer part is the day, the rest the clock.
-        private double GameDays => GameClock.TimeAt(_city.TickCount, _simulationTimer.Remainder);
+        private long DisplayTick => _worldV2?.City.Economy.TickCount ?? _city.TickCount;
+        private float DisplayRemainder => _worldV2 != null ? _worldV2.TickRemainder : _simulationTimer.Remainder;
+        private double GameDays => GameClock.TimeAt(DisplayTick, DisplayRemainder);
 
         // Builds the top bar inside `bar` (a transparent strip across the top of the safe area).
         private void SetupTopBar(RectTransform bar, Font font)
@@ -294,6 +296,7 @@ namespace XCity
         private void RefreshTopBar()
         {
             if (_moneyText == null) return;
+            if (_worldV2 != null) { RefreshTopBarV2(); return; }
 
             SetHudWarning(_powerWarning, _city.UnpoweredZones > 0);
             SetHudWarning(_waterWarning, _city.UnwateredZones > 0);
@@ -338,7 +341,7 @@ namespace XCity
         {
             double days = GameDays;
             long day = (long)days;
-            int minutes = (int)GameClock.ClockMinutes(GameClock.CycleAt(_city.TickCount, _simulationTimer.Remainder));
+            int minutes = (int)GameClock.ClockMinutes(GameClock.CycleAt(DisplayTick, DisplayRemainder));
             int slot = minutes / 10;
             if (day == _shownClockDay && slot == _shownClockSlot) return;
             _shownClockDay = day;
@@ -443,6 +446,7 @@ namespace XCity
 
         private float FocusSurfaceY(float worldX, float worldZ)
         {
+            if (_worldV2 != null) return _worldV2.City.Terrain.SampleHeight(worldX, worldZ);
             int x = Mathf.FloorToInt(worldX / CellSize), z = Mathf.FloorToInt(worldZ / CellSize);
             if ((uint)x < GridSize && (uint)z < GridSize && WorldTerrain.IsSlope(x, z) &&
                 _city.GetCell(x, z).Type is not (CellType.Empty or CellType.Road))

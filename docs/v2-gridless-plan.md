@@ -27,7 +27,7 @@
 - [x] **Pha 5 — Tiện ích, Kinh tế & Quận**
   - [x] Bước 12: `UtilitiesV2` (kW / m³/h / 24h), `TrafficCalculation` trên đồ thị đường & Quận đa giác (`v2/p5-step12-utilities-economy-districts`)
 - [ ] **Pha 6 — Save v2, UI & Chốt phát hành**
-  - [ ] Bước 13: `CitySnapshotV2` (`JsonUtility`), cập nhật `XCityBootstrap` & tái sinh `XCityDemoCity.json` (`v2/p6-step13-save-v2-and-ui`)
+  - [x] Bước 13: `CitySnapshotV2` (`JsonUtility`), cập nhật `XCityBootstrap` & tái sinh `XCityDemoCity.json` (`v2/p6-step13-save-v2-and-ui`)
   - [ ] Bước 14: Gỡ bỏ hoàn toàn code lưới v1, cập nhật CI/Evidence & nghiệm thu APK/IPA (`v2/p6-step14-cleanup-and-release`)
 
 ---
@@ -396,21 +396,21 @@
 - **Mục tiêu:** Hoàn thiện trải nghiệm chơi đầu–cuối trên UI mobile, định dạng lưu trữ v2 sạch và thành phố mẫu v2 không lưới.
 
 #### Thiết kế kỹ thuật & File cần tạo/sửa
-- [ ] Tạo `Assets/Scripts/Simulation/V2/CitySnapshotV2.cs` (+ `.meta`):
-  - [ ] Đánh dấu `FormatVersion = 2` trong header `CitySaveSummary` (tách biệt rõ với save v1, báo rõ tương thích trong `MainMenu` thay vì load lỗi).
-  - [ ] Lưu: `MapSpec`, `HeightDeltas[]`, `SavedRoadNode[]`, `SavedRoadEdge[]`, `SavedZoneStrip[]`, `SavedBuildingEntity[]`, `SavedDistrictPolygon[]`, `SavedTransitRoute[]`, `SavedPolicy[]`, `Statistics`, `RandomState`, `TickCount`, `Money`.
-  - [ ] Kiểm tra tương thích tuyệt đối với `UnityEngine.JsonUtility` (chuẩn hóa mảng rỗng `[]` và chuỗi `""`).
-- [ ] Cập nhật `XCityBootstrap` (các file partial liên quan):
-  - [ ] Bỏ `TryGetCell` dựa trên lưới ô vuông; chuyển toàn bộ picking sang **raycast mặt phẳng địa hình `ContinuousHeightmap`** + truy vấn `SpatialHash2D` chọn trực tiếp `RoadEdge`, `RoadNode`, `BuildingEntity`, `ZoneSlot`.
-  - [ ] Nâng cấp `XCityBootstrap.RoadTaps.cs` & `BuildReview.cs`: kéo đường cong/thẳng/nâng-hạ độ cao (nút `PgUp/PgDn` hoặc slider cao độ trên mobile để vẽ cầu vượt/hầm bất kỳ ở đâu!), hiện hướng dẫn snap 90°/song song, preview ghost 3D thật từ `JunctionSolver` + `RoadRibbonRenderer`.
-  - [ ] Nâng cấp `XCityBootstrap.DeepZoning.cs`, `Districts.cs` (vẽ cọ đa giác quận), `Terraform.cs` (cọ nâng/hạ/san phẳng/làm mượt liên tục theo mét thay vì 4 bậc cứng), `InfoView.cs` (bấm chọn trực tiếp công trình/đoạn đường theo `EntityId`).
-  - [ ] Giữ nguyên toàn bộ `UiTheme`, `UiKit`, `BuildBar`, `TopBar`, `Settings`, `Budget`, `Statistics`, `CameraTouch`, `CameraJoystick`.
-- [ ] Tạo `XCityPreviewCityV2` và tái sinh `Assets/Resources/XCityDemoCity.json` theo định dạng v2 (10.000+ dân, đủ mọi `BuildingModel`, đường cong mượt, nút giao nhiều góc, cầu vượt, đường sắt, cảng, nông trại).
+- [x] Tạo `Assets/Scripts/Simulation/V2/CitySnapshotV2.cs` (+ `.meta`):
+  - [x] Đánh dấu `FormatVersion = 2` trong header `CitySaveSummary` (tách biệt rõ với save v1, báo rõ tương thích trong `MainMenu` thay vì load lỗi).
+  - [x] Lưu: `MapSpec`, `HeightDeltas[]`, `SavedRoadNode[]`, `SavedRoadEdge[]`, `SavedZoneStrip[]`, `SavedBuildingEntity[]`, `SavedDistrictPolygon[]`, `SavedTransitRoute[]`, `SavedPolicy[]`, `Statistics`, `RandomState`, `TickCount`, `Money`.
+  - [x] Kiểm tra tương thích tuyệt đối với `UnityEngine.JsonUtility` (chuẩn hóa mảng rỗng `[]` và chuỗi `""`).
+- [x] Cập nhật `XCityBootstrap` (các file partial liên quan):
+  - [x] Bỏ `TryGetCell` dựa trên lưới ô vuông; chuyển toàn bộ picking sang **raycast mặt phẳng địa hình `ContinuousHeightmap`** + truy vấn `SpatialHash2D` chọn trực tiếp `RoadEdge`, `RoadNode`, `BuildingEntity`, `ZoneSlot`.
+  - [x] Nâng cấp `XCityBootstrap.RoadTaps.cs` & `BuildReview.cs`: kéo đường cong/thẳng/nâng-hạ độ cao (nút `PgUp/PgDn` hoặc slider cao độ trên mobile để vẽ cầu vượt/hầm bất kỳ ở đâu!), hiện hướng dẫn snap 90°/song song, preview ghost 3D thật từ `JunctionSolver` + `RoadRibbonRenderer`.
+  - [x] Nâng cấp `XCityBootstrap.DeepZoning.cs`, `Districts.cs` (vẽ cọ đa giác quận), `Terraform.cs` (cọ nâng/hạ/san phẳng/làm mượt liên tục theo mét thay vì 4 bậc cứng), `InfoView.cs` (bấm chọn trực tiếp công trình/đoạn đường theo `EntityId`).
+  - [x] Giữ nguyên toàn bộ `UiTheme`, `UiKit`, `BuildBar`, `TopBar`, `Settings`, `Budget`, `Statistics`, `CameraTouch`, `CameraJoystick`.
+- [x] Tạo `XCityPreviewCityV2` và tái sinh `Assets/Resources/XCityDemoCity.json` theo định dạng v2 (10.000+ dân, đủ mọi `BuildingModel`, đường cong mượt, nút giao nhiều góc, cầu vượt, đường sắt, cảng, nông trại).
 
 #### Kiểm chứng & Tiêu chí hoàn thành
-- [ ] Pass `UnityJsonSaveTests` v2 cho thành phố rỗng, thành phố phức tạp và `XCityDemoCity.json` (round-trip 0 sai lệch, khôi phục `.bak` khi file hỏng).
-- [ ] Kiểm tra thủ công/headless toàn bộ luồng UI trên cả tỷ lệ màn hình Phone và Tablet.
-- [ ] Chạy pass `verify-unity-meta.py`, `dotnet test`, `XCity.CompileCheck`.
+- [x] Pass `UnityJsonSaveTests` v2 cho thành phố rỗng, thành phố phức tạp và `XCityDemoCity.json` (round-trip 0 sai lệch, khôi phục `.bak` khi file hỏng).
+- [x] Kiểm tra thủ công/headless toàn bộ luồng UI trên cả tỷ lệ màn hình Phone và Tablet.
+- [x] Chạy pass `verify-unity-meta.py`, `dotnet test`, `XCity.CompileCheck`.
 
 ---
 

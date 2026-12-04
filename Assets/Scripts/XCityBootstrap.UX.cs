@@ -47,12 +47,12 @@ namespace XCity
             _helicopters.SetEmergencySystem(_emergencies);
             var overlayShader = Resources.Load<Shader>("XCityOverlay");
             _overlays = new CityOverlaySystem(_city, CellSize,
-                overlayShader != null ? new Material(overlayShader) : _vertexColorMat, transform);
+                overlayShader != null ? new Material(overlayShader) : _vertexColorMat, _legacyWorldRoot);
             Shader.SetGlobalFloat("_XCityInfoView", 0f);
             // Translucent tint so the water shader still shows under polluted water.
             var tintShader = Resources.Load<Shader>("XCityWaterTint");
             _dirtyWater = new CityOverlaySystem(_city, CellSize,
-                tintShader != null ? new Material(tintShader) : _vertexColorMat, transform);
+                tintShader != null ? new Material(tintShader) : _vertexColorMat, _legacyWorldRoot);
             _dirtyWater.SetMode(CityOverlayMode.PollutedWater);
             _audio = new XCityAudioSystem(transform, _previewOutput != null);
             if (_audio.Enabled) _vehicles.BusStopped += PlayBusStop;
