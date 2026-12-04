@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using Xunit;
 
@@ -11,10 +12,33 @@ namespace XCity.Tests
         [Fact]
         public void EmptyV2CityLoadsAfterUnityStyleRoundTrip()
         {
-            var snapshot = V2.CitySnapshotV2.Capture(V2.RestoredCityV2.Create(MapSpec.Classic));
+            var city = V2.RestoredCityV2.Create(MapSpec.Classic);
+            int expectedNodes = city.Roads.NodeCount;
+            int expectedEdges = city.Roads.EdgeCount;
+            int expectedGates = CountMapGates(city.Roads);
+            int expectedMoney = city.Economy.Money;
+            Assert.True(expectedNodes > 0);
+            Assert.True(expectedEdges > 0);
+            Assert.Equal(1, expectedGates);
+
+            var snapshot = V2.CitySnapshotV2.Capture(city);
             LikeJsonUtility(snapshot);
             Assert.Equal(V2.SnapshotLoadResult.Success, V2.CitySnapshotV2.Restore(snapshot, out var restored));
-            Assert.Equal(0, restored.Roads.EdgeCount);
+            Assert.Equal(expectedNodes, restored.Roads.NodeCount);
+            Assert.Equal(expectedEdges, restored.Roads.EdgeCount);
+            Assert.Equal(expectedGates, CountMapGates(restored.Roads));
+            Assert.Equal(expectedMoney, restored.Economy.Money);
+        }
+
+        internal static int CountMapGates(V2.RoadNetworkV2 roads)
+        {
+            var ids = new List<V2.EntityId>();
+            roads.CopyNodeIds(ids);
+            int gates = 0;
+            foreach (var id in ids)
+                if (roads.TryGetNode(id, out var node) && node.IsMapGate)
+                    gates++;
+            return gates;
         }
 
         internal static void LikeJsonUtility(object value)

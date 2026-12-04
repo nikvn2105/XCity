@@ -212,9 +212,26 @@ namespace XCity.Tests
         public void EmptyAndLegacy()
         {
             var blank = RestoredCityV2.Create(MapSpec.Classic);
+            int expectedNodes = blank.Roads.NodeCount;
+            int expectedEdges = blank.Roads.EdgeCount;
+            int expectedGates = UnityJsonSaveTests.CountMapGates(blank.Roads);
+            int expectedMoney = blank.Economy.Money;
+            Assert.True(expectedNodes > 0);
+            Assert.True(expectedEdges > 0);
+            Assert.Equal(1, expectedGates);
+
             var empty = RoundTrip(CitySnapshotV2.Capture(blank));
             Assert.Empty(empty.Buildings);
-            Assert.Empty(empty.RoadNodes);
+            Assert.Equal(expectedNodes, empty.RoadNodes.Length);
+            Assert.Equal(expectedEdges, empty.RoadEdges.Length);
+            Assert.Equal(expectedGates, Array.FindAll(empty.RoadNodes, n => n.IsMapGate).Length);
+            Assert.Equal(expectedMoney, empty.Money);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(empty, out var restored));
+            Assert.Equal(expectedNodes, restored.Roads.NodeCount);
+            Assert.Equal(expectedEdges, restored.Roads.EdgeCount);
+            Assert.Equal(expectedGates, UnityJsonSaveTests.CountMapGates(restored.Roads));
+            Assert.Equal(expectedMoney, restored.Economy.Money);
+
             var route = new SavedTransitRoute { Stops = null };
             var snapshot = CitySnapshotV2.Capture(blank.Economy, blank.Map, routes: new[] { route });
             Assert.Equal("", RoundTrip(snapshot).TransitRoutes[0].Name);

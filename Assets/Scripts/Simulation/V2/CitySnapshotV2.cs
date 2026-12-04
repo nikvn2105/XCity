@@ -667,7 +667,10 @@ namespace XCity.V2
             var terrain = ContinuousHeightmap.FromMapSpec(map);
             var roads = new RoadNetworkV2(terrain.WorldSize);
             var districts = new DistrictManagerV2(terrain.WorldSize);
-            var buildings = new BuildingManagerV2(roads, terrain, budget, districts: districts, sandbox: sandbox);
+            var zones = new ZoneStripSystem(roads, terrain);
+            var buildings = new BuildingManagerV2(roads, terrain, budget, zones, districts, sandbox);
+            StarterHighwayV2.TryInstall(map, terrain, roads, buildings, zones, null);
+            zones.SyncWithRoadNetwork();
             return new RestoredCityV2(new CityEconomyV2(buildings), map, new RailNetworkV2(terrain.WorldSize),
                 Array.Empty<SavedBusStop>(), Array.Empty<SavedTransitRoute>(), new SavedGameClock { Speed = 1 });
         }
@@ -864,6 +867,9 @@ namespace XCity.V2
                 }
                 foreach (var shuttle in snapshot.PurchasedShuttles ?? Array.Empty<SavedShuttle>())
                     if (!rail.RestoreShuttle(shuttle, deferPairCheck: true)) return SnapshotLoadResult.Invalid;
+                if (terrain.UsesMapGenerator && !StarterHighwayV2.HasMapGate(roads) &&
+                    StarterHighwayV2.TryInstall(map, terrain, roads, buildings, zones, rail))
+                    zones.SyncWithRoadNetwork();
                 var economy = new CityEconomyV2(buildings, districts, snapshot.RandomState);
                 economy.RestoreState(snapshot);
                 city = new RestoredCityV2(economy, map, rail, snapshot.BusStops ?? Array.Empty<SavedBusStop>(),
