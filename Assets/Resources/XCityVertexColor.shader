@@ -43,6 +43,7 @@ Shader "XCity/VertexColor"
             #else
             float wetSurface;
             float naturalGround;
+            float grassCoverage;
             #endif
         };
 
@@ -85,6 +86,9 @@ Shader "XCity/VertexColor"
             #else
             data.wetSurface = v.texcoord1.y;
             data.naturalGround = step(4.5, v.texcoord1.x);
+            data.grassCoverage = v.color.a * data.naturalGround;
+            // Terrain uses vertex alpha for grass coverage. Restore opaque terrain before sway and emission.
+            v.color.a = lerp(v.color.a, 1.0, data.naturalGround);
             #endif
             float a = v.color.a;
             if (a > 0.05 && a < 0.995)
@@ -107,7 +111,12 @@ Shader "XCity/VertexColor"
             float broad = ValueNoise2D(diagonal * 0.029 + float2(warp, -warp) * 1.7);
             float local = ValueNoise2D(diagonal * 0.095 + float2(-warp, warp) * 2.6 + 17.2);
             float shade = smoothstep(0.27, 0.78, broad * 0.70 + local * 0.30);
-            return albedo * lerp(fixed3(0.79, 0.87, 0.90), fixed3(1.03, 1.04, 0.96), shade);
+            fixed3 groundVariation = lerp(fixed3(0.79, 0.87, 0.90), fixed3(1.03, 1.04, 0.96), shade);
+            fixed3 grass = lerp(fixed3(0.32, 0.44, 0.24), fixed3(0.46, 0.54, 0.30), shade);
+            // Replace only the grass contribution of the blended vertex tint.
+            fixed3 grassBase = fixed3(99.0 / 255.0, 125.0 / 255.0, 69.0 / 255.0);
+            return albedo * groundVariation
+                + (grass - grassBase * groundVariation) * surface.grassCoverage * _Color.rgb;
         }
 
         fixed3 TerrainFinish(Input surface, fixed3 albedo)

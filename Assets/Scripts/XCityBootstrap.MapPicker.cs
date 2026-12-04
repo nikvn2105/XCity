@@ -99,10 +99,6 @@ namespace XCity
             var seaDeep = new Color32(20, 56, 82, 255);
             var seaShallow = new Color32(36, 94, 122, 255);
             var fresh = new Color32(69, 168, 208, 255);
-            var sand = new Color32(194, 178, 134, 255);
-            var low = new Color32(76, 136, 74, 255);
-            var mid = new Color32(124, 164, 92, 255);
-            var high = new Color32(158, 168, 128, 255);
             var mark = new Color32(245, 196, 81, 255);
             int half = MapGenerator.StartArea / 2;
 
@@ -140,7 +136,8 @@ namespace XCity
                 }
 
                 landSamples++;
-                if (terrain.SampleSlope(x * terrain.VertexSpacing, z * terrain.VertexSpacing) <= ZoneStripSystem.MaxSlope)
+                float grade = terrain.SampleSlope(x * terrain.VertexSpacing, z * terrain.VertexSpacing);
+                if (grade <= ZoneStripSystem.MaxSlope)
                     flatSamples++;
 
                 // Subtle hillshade from NW sunlight using neighboring elevation samples.
@@ -150,10 +147,7 @@ namespace XCity
                     (h - terrain.Height(x * stride + zPrev));
                 float shade = Mathf.Clamp(1f + slope * 1.8f, 0.78f, 1.20f);
 
-                Color32 baseCol = h >= 2 ? Color32.Lerp(mid, high, Mathf.InverseLerp(2, 6, h))
-                    : Color32.Lerp(low, mid, Mathf.Clamp01(h * .5f));
-                float beach = terrain.VertexSandCoverage(index) / 255f;
-                baseCol = Color32.Lerp(baseCol, sand, beach);
+                Color32 baseCol = TerrainChunkRendererV2.SampleGroundColor(terrain, index, h, grade);
                 pixels[pz * PreviewSize + px] = new Color32(
                     (byte)Mathf.Clamp(baseCol.r * shade, 0f, 255f),
                     (byte)Mathf.Clamp(baseCol.g * shade, 0f, 255f),
