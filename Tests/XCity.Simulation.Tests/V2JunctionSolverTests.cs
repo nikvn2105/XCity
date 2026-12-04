@@ -80,6 +80,29 @@ namespace XCity.Tests
             Polygon(g.RoadwayPolygon, g.RoadwayTriangles);
         }
 
+        [Fact]
+        public void StreetAvenueTapersAtEveryApproachAngle()
+        {
+            for (int angle = 120; angle <= 240; angle++)
+            {
+                var network = new RoadNetworkV2();
+                var node = network.AddNode(default);
+                Arm(network, node, 0, RoadKind.Avenue);
+                Arm(network, node, angle, RoadKind.Street);
+                var junction = JunctionSolver.Solve(network, node);
+                Seams(network, junction);
+                var a = junction.Arms[0]; var b = junction.Arms[1];
+                float difference = MathF.Abs(a.HalfWidth - b.HalfWidth) * 2;
+                Assert.InRange(a.TrimDistance + b.TrimDistance, 1.5f * difference, 2 * difference);
+                for (int i = 0; i < 9; i++)
+                {
+                    var outer = (junction.Fillets[0].OuterPoints[i] + junction.Fillets[1].OuterPoints[8-i]) * .5f;
+                    var inner = (junction.Fillets[0].RoadwayPoints[i] + junction.Fillets[1].RoadwayPoints[8-i]) * .5f;
+                    Assert.InRange((outer - inner).Length, 0, .05f);
+                }
+            }
+        }
+
         [Theory]
         [InlineData(RoadKind.Street, RoadKind.Street, 3)]
         [InlineData(RoadKind.Street, RoadKind.Avenue, 3)]

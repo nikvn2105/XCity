@@ -104,7 +104,9 @@ namespace XCity.V2
                         // An intersection behind either mouth does not constrain two outgoing rays.
                         if (a < 0 || b < 0) a = b = 0;
                     }
-                    float minimum = kind == JunctionKind.Transition ? 7 : Margin;
+                    float widthDifference = MathF.Abs(arms[i].HalfWidth - arms[j].HalfWidth);
+                    float minimum = kind == JunctionKind.Transition
+                        ? (widthDifference > .01f ? MathF.Max(Margin, 1.55f * widthDifference) : 7) : Margin;
                     arms[i].TrimDistance = Math.Max(arms[i].TrimDistance, Math.Max(minimum, a + Margin));
                     arms[j].TrimDistance = Math.Max(arms[j].TrimDistance, Math.Max(minimum, b + Margin));
                 }
@@ -219,9 +221,42 @@ namespace XCity.V2
                 geometry.RoadwayPolygon = road.ToArray();
                 geometry.OuterPolygon = outer.ToArray();
             }
+            if (geometry.Kind == JunctionKind.Intersection && Array.Exists(arms, arm => arm.Kind == RoadKind.Avenue))
+            {
+                geometry.RoadwayPolygon = ConvexMouths(arms, false);
+                geometry.OuterPolygon = ConvexMouths(arms, true);
+            }
             geometry.RoadwayTriangles = MeshTriangles(geometry.RoadwayPolygon);
             geometry.OuterTriangles = MeshTriangles(geometry.OuterPolygon);
             return geometry;
+        }
+
+        private static Vec3[] ConvexMouths(JunctionArm[] arms, bool outer)
+        {
+            var points = new Vec3[arms.Length * 2];
+            for (int i = 0; i < arms.Length; i++)
+            {
+                points[2*i] = outer ? arms[i].LeftOuterEdge : arms[i].LeftRoadwayEdge;
+                points[2*i+1] = outer ? arms[i].RightOuterEdge : arms[i].RightRoadwayEdge;
+            }
+            Array.Sort(points, (a,b) => a.X == b.X ? a.Z.CompareTo(b.Z) : a.X.CompareTo(b.X));
+            var hull = new List<Vec3>(points.Length + 1);
+            for (int i = 0; i < points.Length; i++) Push(points[i], 0);
+            int lower = hull.Count - 1;
+            for (int i = points.Length - 2; i >= 0; i--) Push(points[i], lower);
+            hull.RemoveAt(hull.Count - 1);
+            return hull.ToArray();
+
+            void Push(Vec3 p, int start)
+            {
+                while (hull.Count - start >= 2)
+                {
+                    var a = hull[hull.Count - 2]; var b = hull[hull.Count - 1];
+                    if ((double)(b.X-a.X)*(p.Z-a.Z) - (double)(b.Z-a.Z)*(p.X-a.X) > .00002) break;
+                    hull.RemoveAt(hull.Count - 1);
+                }
+                hull.Add(p);
+            }
         }
 
         private static Vec3[] Cap(JunctionArm arm, float width)
@@ -240,7 +275,8 @@ namespace XCity.V2
 
         private static Vec3[] Fillet(JunctionGeometry geometry, JunctionArm a, JunctionArm b, Vec3 start, Vec3 end)
         {
-            float chord = (end - start).Length;
+            float chord = geometry.Kind == JunctionKind.Transition && MathF.Abs(a.HalfWidth - b.HalfWidth) > .01f
+                ? (a.CenterAtTrim - b.CenterAtTrim).Length : (end - start).Length;
             // Short handles stay within the setback margin even at acute, unequal-width corners.
             float handle = Math.Min(chord / 3, Math.Min(a.TrimDistance, b.TrimDistance) / 2);
             var p = start - a.OutwardTangent * handle;
