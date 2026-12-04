@@ -33,11 +33,13 @@ namespace XCity
         private Transform _ghostRootV2;
         private CitySnapshotStoreV2 _storeV2;
 
+        private string SlotDirectory => _previewOutput == null ? Application.persistentDataPath : Path.Combine(_previewOutput, "fixture-slots");
+
         private CitySnapshotStoreV2 StoreV2(int slot) => new CitySnapshotStoreV2(
-            Path.Combine(Application.persistentDataPath, $"slot-{slot}.v2.json"), JsonUtility.ToJson, JsonUtility.FromJson);
+            Path.Combine(SlotDirectory, $"slot-{slot}.v2.json"), JsonUtility.ToJson, JsonUtility.FromJson);
 
         private V2.CitySnapshotStoreV2 LegacyStore(int slot) => new V2.CitySnapshotStoreV2(
-            Path.Combine(Application.persistentDataPath, $"slot-{slot}.json"), JsonUtility.ToJson, JsonUtility.FromJson);
+            Path.Combine(SlotDirectory, $"slot-{slot}.json"), JsonUtility.ToJson, JsonUtility.FromJson);
 
         private bool HasCitySlot(int slot) => StoreV2(slot).Exists || LegacyStore(slot).Exists;
         private CitySaveSummary CitySlotSummary(int slot) => StoreV2(slot).ReadSummary();

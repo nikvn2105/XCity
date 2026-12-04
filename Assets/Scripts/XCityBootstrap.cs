@@ -2317,13 +2317,6 @@ namespace XCity
         }
 
 
-        private static void RestartAfterLoad(Scene scene, LoadSceneMode mode)
-        {
-            SceneManager.sceneLoaded -= RestartAfterLoad;
-            AutoStart();
-        }
-
-
         private void SetupStrokeCost(RectTransform parent, Font font)
         {
             _strokeCostLabel = CreateStrokeCostText(parent, font, "StrokeCost", 0f, 400f);

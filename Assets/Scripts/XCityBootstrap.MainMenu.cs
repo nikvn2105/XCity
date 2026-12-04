@@ -60,11 +60,6 @@ namespace XCity
                     WorldTerrain.Use(new MapSpec(MapStyle.CoastalBay, 611068, wideBeaches: true));
                     return new CitySimulation { Sandbox = true };
                 }
-                if (DemoCityPreview)
-                {
-                    if (TryReadSampleCity(out var sample)) return sample;
-                    throw new InvalidOperationException("The bundled sample city could not be restored.");
-                }
                 if (!StarterHighwayPreview && !TerrainEvidencePreview) return XCityPreviewCity.Create(startingMoney: 900000);
                 bool coastProfiles = TerrainEvidencePreview && HasTerrainArg("-xcityCoastProfiles");
                 _newMapStyle = MapStyle.Continent;
@@ -548,13 +543,6 @@ namespace XCity
             }
         }
 
-        private static bool TryReadSampleCity(out CitySimulation city)
-        {
-            var asset = Resources.Load<TextAsset>("XCityDemoCityLegacy");
-            CitySnapshot snapshot = asset != null ? JsonUtility.FromJson<CitySnapshot>(asset.text) : null;
-            return CitySimulation.TryRestore(snapshot, out city);
-        }
-
         private void ConfirmDeleteSlot(int slot, bool obsolete = false)
         {
             Transform dialog = OpenMenuDialog(obsolete ? UiText.ObsoleteSave : UiText.ConfirmDeleteCity(SavedSlotName(slot, CitySlotSummary(slot))));
@@ -564,17 +552,17 @@ namespace XCity
                 try { StoreV2(slot).Delete(); LegacyStore(slot).Delete(); }
                 catch (System.IO.IOException) { SetMenuNotice(UiText.DeleteFailed); return; }
                 catch (UnauthorizedAccessException) { SetMenuNotice(UiText.DeleteFailed); return; }
-                    if (_activeSaveSlot == slot)
-                    {
-                        _activeSaveSlot = 0;
-                        _cityDirty = false;
-                    }
-                    if (_menuBackgroundSlot == slot) _menuBackgroundSlot = 0;
-                    if (PlayerPrefs.GetInt(LastSaveSlotKey, 0) == slot)
-                    {
-                        PlayerPrefs.DeleteKey(LastSaveSlotKey);
-                        PlayerPrefs.Save();
-                    }
+                if (_activeSaveSlot == slot)
+                {
+                    _activeSaveSlot = 0;
+                    _cityDirty = false;
+                }
+                if (_menuBackgroundSlot == slot) _menuBackgroundSlot = 0;
+                if (PlayerPrefs.GetInt(LastSaveSlotKey, 0) == slot)
+                {
+                    PlayerPrefs.DeleteKey(LastSaveSlotKey);
+                    PlayerPrefs.Save();
+                }
                 RefreshSlotCards();
             });
         }
