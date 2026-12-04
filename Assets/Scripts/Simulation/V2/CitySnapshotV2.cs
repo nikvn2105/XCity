@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using static XCity.V2.CitySnapshotV2;
 
 namespace XCity.V2
 {
@@ -20,8 +21,8 @@ namespace XCity.V2
     {
         public float X, Y, Z;
         internal Vec3 Value => new Vec3(X, Y, Z);
-        internal SavedPoint(Vec3 p) => (X, Y, Z) = (p.X, p.Y, p.Z);
-        internal SavedPoint(Vec2 p) => (X, Y, Z) = (p.X, 0, p.Z);
+        internal SavedPoint(Vec3 p) => (X, Y, Z) = (Quantize(p.X), Quantize(p.Y), Quantize(p.Z));
+        internal SavedPoint(Vec2 p) => (X, Y, Z) = (Quantize(p.X), 0, Quantize(p.Z));
     }
 
     [Serializable]
@@ -41,7 +42,7 @@ namespace XCity.V2
         public SavedPoint Center;
         public float HalfWidth, HalfDepth, Cos, Sin;
         internal SavedFootprint(Obb2D box) => (Center, HalfWidth, HalfDepth, Cos, Sin) =
-            (new SavedPoint(box.Center), box.HalfWidth, box.HalfDepth, box.Cos, box.Sin);
+            (new SavedPoint(box.Center), Quantize(box.HalfWidth), Quantize(box.HalfDepth), Quantize(box.Cos, 7), Quantize(box.Sin, 7));
         internal Obb2D Value => new Obb2D(new Vec2(Center.X, Center.Z), HalfWidth, HalfDepth, Cos, Sin);
     }
 
@@ -92,7 +93,7 @@ namespace XCity.V2
             StartNode = new SavedId(v.StartNode);
             EndNode = new SavedId(v.EndNode);
             Curve = new SavedSpline(v.Curve);
-            Length = v.Length;
+            Length = Quantize(Curve.Value.Length);
             Kind = v.Kind;
             Elevation = v.Elevation;
             LaneFlags = v.LaneFlags;
@@ -122,7 +123,7 @@ namespace XCity.V2
         internal SavedRoadAccess(RoadAccessPoint v)
         {
             EdgeId = new SavedId(v.EdgeId);
-            Distance = v.Distance;
+            Distance = Quantize(v.Distance);
             Side = v.Side;
             RoadPoint = new SavedPoint(v.RoadPoint);
             OutwardNormal = new SavedPoint(v.OutwardNormal);
@@ -161,10 +162,10 @@ namespace XCity.V2
             Type = v.Type;
             Model = v.Model;
             Position = new SavedPoint(v.Position);
-            YawRadians = v.YawRadians;
-            Width = v.Width;
-            Depth = v.Depth;
-            Height = v.Height;
+            YawRadians = Quantize(v.YawRadians, 4);
+            Width = Quantize(v.Width);
+            Depth = Quantize(v.Depth);
+            Height = Quantize(v.Height);
             Level = v.Level;
             Style = v.Style;
             UtilityOutput = v.UtilityOutput;
@@ -284,8 +285,8 @@ namespace XCity.V2
             WidthCols = v.WidthCols;
             DepthRows = v.DepthRows;
             Footprint = new SavedFootprint(v.Footprint);
-            FrontageDistance = v.FrontageDistance;
-            YawRadians = v.YawRadians;
+            FrontageDistance = Quantize(v.FrontageDistance);
+            YawRadians = Quantize(v.YawRadians, 4);
             Category = v.Category;
             Density = v.Density;
             SlotIds = Array.ConvertAll(v.SlotIds, id => new SavedId(id));
@@ -526,12 +527,20 @@ namespace XCity.V2
         internal static Vec2[] ReadPoints(SavedPoint[] points) => points == null || points.Length == 0
             ? null : Array.ConvertAll(points, p => new Vec2(p.X, p.Z));
 
+        // World distances are stored in metres. Unit axes retain extra precision for large footprints.
+        internal static float Quantize(float value, int digits = 3)
+        {
+            float rounded = (float)Math.Round(value, digits, MidpointRounding.ToEven);
+            return rounded == 0 ? 0 : rounded;
+        }
+
         public static CitySnapshotV2 Capture(RestoredCityV2 city) =>
             Capture(city.Economy, city.Map, city.Rails, city.Clock, city.BusStops, city.TransitRoutes);
 
         public static CitySnapshotV2 Capture(CityEconomyV2 economy, MapSpec map, RailNetworkV2 rails = null,
             SavedGameClock clock = default, SavedBusStop[] stops = null, SavedTransitRoute[] routes = null)
         {
+            clock.TickRemainder = Quantize(clock.TickRemainder, 6);
             var buildings = economy.Buildings;
             var roads = buildings.Roads;
             var zones = buildings.Zones;
@@ -542,10 +551,10 @@ namespace XCity.V2
             var snapshot = new CitySnapshotV2
             {
                 Map = new SavedMap(map), HeightResolution = buildings.Terrain.VertexResolution,
-                HeightSpacing = buildings.Terrain.VertexSpacing, GeneratedTerrain = buildings.Terrain.UsesMapGenerator, TickCount = economy.TickCount, Money = economy.Money,
+                HeightSpacing = Quantize(buildings.Terrain.VertexSpacing), GeneratedTerrain = buildings.Terrain.UsesMapGenerator, TickCount = economy.TickCount, Money = economy.Money,
                 RandomState = economy.RandomState, GameClock = clock, StartingCash = economy.StartingCash,
                 OperatingResult = economy.CumulativeOperatingResult, CapitalSpending = economy.CumulativeCapex,
-                HeightDeltas = deltas.ConvertAll(e => new HeightDeltaRecord { Index = e.VertexIndex, Height = e.NewHeight }).ToArray(),
+                HeightDeltas = deltas.ConvertAll(e => new HeightDeltaRecord { Index = e.VertexIndex, Height = Quantize(e.NewHeight) }).ToArray(),
                 Policies = Array.ConvertAll(economy.CaptureTaxRates(), rate => new SavedPolicy { Rate = rate }),
                 BusStops = stops == null ? Array.Empty<SavedBusStop>() : (SavedBusStop[])stops.Clone(),
                 TransitRoutes = routes == null ? Array.Empty<SavedTransitRoute>() : Array.ConvertAll(routes, CopyRoute),
@@ -556,6 +565,8 @@ namespace XCity.V2
                     CommercialDemand = economy.CommercialDemand, IndustrialDemand = economy.IndustrialDemand, Budget = new SavedBudget(economy.Budget)
                 }
             };
+            for (int i = 0; i < snapshot.BusStops.Length; i++)
+                snapshot.BusStops[i].Distance = Quantize(snapshot.BusStops[i].Distance);
             roads.CopyNodeIds(ids);
             snapshot.RoadNodes = ids.ConvertAll(id => { roads.TryGetNode(id, out var n); return new SavedRoadNode(n); }).ToArray();
             roads.CopyEdgeIds(ids);

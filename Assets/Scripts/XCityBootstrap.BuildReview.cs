@@ -176,8 +176,8 @@ namespace XCity
                     cost = CitySimulation.DiamondCost;
                     message = valid
                         ? (_diamondPlan != null && _diamondPlan.Elevated
-                            ? "Cao tốc trên cao · Đường chui gầm"
-                            : "Cao tốc mặt đất · Cầu vượt")
+                            ? UiText.HighwayUnderpass
+                            : UiText.HighwayFlyover)
                         : UiText.DiamondError(_diamondQuote);
                     break;
                 case PendingBuild.RoadUpgrade:

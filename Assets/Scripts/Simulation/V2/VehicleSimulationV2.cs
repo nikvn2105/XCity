@@ -41,6 +41,8 @@ namespace XCity.V2
         public const float StopMargin = StopLineFar + .5f;
         public int FleetVersion { get; private set; }
         private const float Gap = 1f, Brake = 4f;
+        // One returned route per fleet suffices for repeated equal-length trips.
+        private LaneId[] _spareRoute;
         private sealed class Trip
         {
             internal VehicleAgent Agent;
@@ -146,7 +148,10 @@ namespace XCity.V2
             if (float.IsNaN(destination) || destination < 0 ||
                 destination < float.PositiveInfinity && (destination > Length(route[route.Count - 1]) ||
                     route.Count == 1 && destination < distance)) return default;
-            var trip = new Trip { Route = new LaneId[route.Count], Destination = destination };
+            var buffer = _spareRoute;
+            if (buffer != null && buffer.Length == route.Count) _spareRoute = null;
+            else buffer = new LaneId[route.Count];
+            var trip = new Trip { Route = buffer, Destination = destination };
             for (int i = 0; i < route.Count; i++) trip.Route[i] = route[i];
             var id = _pool.Allocate(trip);
             trip.Agent = new VehicleAgent
@@ -201,6 +206,8 @@ namespace XCity.V2
             for (int i = 0; i < _parked.Length; i++) if (_parked[i] == id) _parked[i] = default;
             ReleaseCleared(trip, true);
             _trips.Remove(trip); FleetVersion++;
+            _spareRoute = trip.Route;
+            trip.Route = null;
             return _pool.Release(id);
         }
         public bool SetBusStop(EntityId id, BusStopV2 stop, float dwellSeconds)

@@ -176,11 +176,16 @@ namespace XCity
             Place(rect, new Vector2(left, 0), new Vector2(right, 1), new Vector2(inset, 0), new Vector2(-2f, 0));
         }
 
+        private (V2.CityWorldV2 World, long Tick, int Money)? _shownStatisticsV2;
+
         private void RefreshStatisticsPage(bool force = false)
         {
             if (_worldV2 != null)
             {
                 var economy = _worldV2.City.Economy;
+                var state = (_worldV2, (long)economy.TickCount, economy.Money);
+                if (!force && _shownStatisticsV2 == state) return;
+                _shownStatisticsV2 = state;
                 var sample = new CityDaySample { population = economy.Population, money = economy.Money,
                     netPerTick = economy.Budget.Net, happiness = economy.Happiness };
                 for (int i = 0; i < _statCards.Length; i++) _statCards[i].text = UiText.StatsCardValue(CardValue(sample, i), i);

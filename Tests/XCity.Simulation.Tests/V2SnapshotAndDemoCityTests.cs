@@ -27,6 +27,28 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void PlayerFacingEnumsHaveVietnameseLabels()
+        {
+            Check<RoadKind>(UiText.RoadKind);
+            Check<RoadElevationMode>(UiText.Elevation);
+            Check<ZoneCategory>(UiText.ZoneCategory);
+            Check<ZoneDensity>(UiText.Density);
+            Check<RoadBuildFailure>(UiText.RoadFailure);
+            Check<RoadSnapKind>(UiText.Snap);
+
+            static void Check<T>(Func<T, string> translate) where T : struct, Enum
+            {
+                foreach (T value in Enum.GetValues<T>())
+                {
+                    string label = translate(value);
+                    Assert.False(string.IsNullOrWhiteSpace(label));
+                    Assert.NotEqual(value.ToString(), label);
+
+                }
+            }
+        }
+
+        [Fact]
         public void EmptyAndLegacy()
         {
             var blank = RestoredCityV2.Create(MapSpec.Classic);
@@ -72,11 +94,47 @@ namespace XCity.Tests
             var decoded = RoundTrip(CitySnapshotV2.Capture(city));
             Assert.Contains(decoded.RoadNodes, n => n.Id.Value == a && n.HasTrafficLight && n.IsMapGate);
             Assert.Contains(decoded.HeightDeltas, h => h.Index == 125);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(decoded, out var restored));
+            Span<Vec2> corners = stackalloc Vec2[4];
+            int verified = 0;
+            foreach (var saved in decoded.Buildings)
+            {
+                if (!saved.OwnerParcel.Value.IsValid) continue;
+                Assert.True(restored.Buildings.TryGet(saved.Id.Value, out var building));
+                Assert.True(restored.Zones.TryGetParcel(building.OwnerParcel, out var parcel));
+                // Allow one millimetre at boundaries shared by the two rotated boxes.
+                var box = parcel.Footprint;
+                var boundary = new Obb2D(box.Center, box.HalfWidth + .001f, box.HalfDepth + .001f, box.Cos, box.Sin);
+                building.Footprint.GetCorners(corners);
+                foreach (var corner in corners) Assert.True(boundary.ContainsPoint(corner));
+                verified++;
+            }
+            Assert.Equal(decoded.Parcels.Length, verified);
+            Assert.True(verified > 0);
             Assert.Single(decoded.Parcels);
             Assert.Contains(decoded.ZoneSlots, slot => slot.OccupyingBuilding.Value == lot.BuildingId);
             Assert.NotEmpty(decoded.ZoneSlots);
             Assert.All(decoded.ZoneSlots, slot => Assert.Equal(ZoneCategory.Residential, slot.Category));
             Assert.Contains(decoded.Buildings, building => building.Id.Value == park.BuildingId && building.YawRadians == .31f);
+        }
+
+        private static void CompareSavedFields(object expected, object actual, Type type)
+        {
+            if (type == typeof(float))
+                Assert.InRange(Math.Abs((double)(float)expected - (float)actual), 0, .00101);
+            else if (type.IsPrimitive || type.IsEnum || type == typeof(string))
+                Assert.Equal(expected, actual);
+            else if (type.IsArray)
+            {
+                var a = (Array)expected;
+                var b = (Array)actual;
+                Assert.Equal(a.Length, b.Length);
+                for (int i = 0; i < a.Length; i++)
+                    CompareSavedFields(a.GetValue(i), b.GetValue(i), type.GetElementType());
+            }
+            else
+                foreach (var field in type.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+                    CompareSavedFields(field.GetValue(expected), field.GetValue(actual), field.FieldType);
         }
 
         [Fact]
@@ -89,7 +147,7 @@ namespace XCity.Tests
             var asset = (CitySnapshotV2)Decode(File.ReadAllText(path), typeof(CitySnapshotV2));
             Assert.Equal(2, asset.FormatVersion);
             Assert.True(asset.Statistics.Population >= 10000);
-            Assert.Equal(Encode(generated), Encode(asset));
+            CompareSavedFields(generated, asset, typeof(CitySnapshotV2));
             Assert.Single(asset.TransitRoutes);
             RoundTrip(asset);
             Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(asset, out var city));
