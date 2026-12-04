@@ -120,13 +120,58 @@ namespace XCity.V2
 
         public void SetTaxRate(TaxZone zone, int rate) => _taxRates[(int)zone] = Math.Clamp(rate, 0, TaxRules.MaxTaxRate);
 
-        public bool TryBuildRoad(RoadBuildPlan plan)
+        public bool TryBuildRoad(RoadBuildPlan plan) => TryBuildRoad(plan, out _);
+
+        // The undo reverts the road command and refunds the price only while it is still the latest road edit.
+        public bool TryBuildRoad(RoadBuildPlan plan, out Func<bool> undo)
         {
+            undo = null;
             if (plan == null || plan.EstimatedCost > Money ||
-                !RoadBuilderV2.CommitRoad(_roads, _buildings.Terrain, plan, out _)) return false;
-            _buildings.ApplyOperatingResult(-plan.EstimatedCost);
-            _roadCapex += plan.EstimatedCost;
+                !RoadBuilderV2.CommitRoad(_roads, _buildings.Terrain, plan, out var record)) return false;
+            undo = Charge(plan.EstimatedCost, record);
             return true;
+        }
+
+        public bool TryPlaceDiamond(EntityId highwayEdge, float splitT, RoadKind crossKind, out Func<bool> undo,
+            out RoadBuildFailure failure)
+        {
+            undo = null;
+            failure = RoadBuildFailure.InsufficientFunds;
+            if (Money < RoadBuilderV2.DiamondInterchangeCost) return false;
+            if (!RoadBuilderV2.TryPlaceDiamondInterchange(_roads, _buildings.Terrain, highwayEdge, splitT, 80, crossKind,
+                out var record, out failure)) return false;
+            undo = Charge(RoadBuilderV2.DiamondInterchangeCost, record);
+            return true;
+        }
+
+        public bool TryEditRoad(EntityId edge, RoadKind kind, RoadEditFlags flags, out Func<bool> undo, out RoadBuildFailure failure)
+        {
+            undo = null;
+            if (!_roads.TryGetEdge(edge, out var current))
+            {
+                failure = RoadBuildFailure.InvalidTarget;
+                return false;
+            }
+            int price = kind == current.Kind ? 0 : (int)Math.Ceiling(current.Length *
+                Math.Max(0, RoadProfile.Get(kind).CostPerMeter - RoadProfile.Get(current.Kind).CostPerMeter));
+            failure = RoadBuildFailure.InsufficientFunds;
+            if (price > Money) return false;
+            if (!RoadBuilderV2.TryEditEdge(_roads, edge, kind, flags, out var record, out failure)) return false;
+            if (record != null) undo = Charge(price, record);
+            return true;
+        }
+
+        private Func<bool> Charge(int price, RoadBuildUndoRecord record)
+        {
+            _buildings.ApplyOperatingResult(-price);
+            _roadCapex += price;
+            return () =>
+            {
+                if (record == null || !record.Undo()) return false;
+                _buildings.ApplyOperatingResult(price);
+                _roadCapex -= price;
+                return true;
+            };
         }
 
         internal RailNetworkV2 PassengerRail { get; set; }
