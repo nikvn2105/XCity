@@ -693,7 +693,7 @@ namespace XCity.V2
         // Added in Step 14 D. Older FormatVersion 2 saves load with no loan and default service funding.
         public int LoanBalance;
         // A missing or zero peak falls back to the saved population.
-        public int PeakPopulation;
+        public int PeakPopulation, TicksInDebt;
         public int[] ServiceFunding = Array.Empty<int>();
 
         internal static SavedPoint[] SavePoints(Vec2[] points) => points == null
@@ -734,7 +734,7 @@ namespace XCity.V2
                 TransitRoutes = routes == null ? Array.Empty<SavedTransitRoute>() : Array.ConvertAll(routes, CopyRoute),
                 Yards = yards == null ? Array.Empty<SavedYard>() : (SavedYard[])yards.Clone(),
                 PeakPopulation = economy.PeakPopulation > economy.Population ? economy.PeakPopulation : 0,
-                LoanBalance = economy.LoanBalance, ServiceFunding = economy.CaptureFunding(),
+                TicksInDebt = economy.TicksInDebt, LoanBalance = economy.LoanBalance, ServiceFunding = economy.CaptureFunding(),
                 Statistics = new SavedCityStatistics
                 {
                     Population = economy.Population, Children = economy.Children, Workers = economy.Workers, Seniors = economy.Seniors,

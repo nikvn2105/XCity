@@ -365,11 +365,13 @@ namespace XCity
             _logisticsTexts[3].text = logistics.FreightJobs.ToString("N0");
             _logisticsTexts[4].text = logistics.ExportedUnits.ToString("N0");
             _logisticsTexts[5].text = logistics.EmergencyResponses.ToString("N0");
-            _budgetBalance.text = UiText.BudgetBalance(economy.Money, 0);
+            _budgetBalance.text = UiText.BudgetBalance(economy.Money, economy.LoanBalance);
             _budgetAverage.text = economy.TickCount == 0 ? UiText.BudgetWaitingForTicks :
                 UiText.BudgetOperatingAverage((decimal)economy.CumulativeOperatingResult / economy.TickCount, (int)System.Math.Min(economy.TickCount, int.MaxValue));
             _budgetCapital.text = UiText.TotalConstructionSpending(economy.CumulativeCapex);
-            _budgetWarning.gameObject.SetActive(false);
+            _budgetWarning.gameObject.SetActive(economy.TicksInDebt > 0);
+            if (economy.TicksInDebt > 0)
+                _budgetWarning.text = UiText.BudgetDebtCountdown(CityBuildRules.BankruptcyTicks - economy.TicksInDebt);
             _budgetCostsTitle.gameObject.SetActive(budget.Spending > 0);
             for (int rank = 0; rank < _budgetLargestCosts.Length; rank++)
             {

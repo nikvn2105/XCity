@@ -53,6 +53,7 @@ namespace XCity
             var store = StoreV2(slot);
             if (saveFirst && !WriteV2(store, city, name)) return false;
             CancelGesture();
+            CloseBankruptcyV2();
             ClearFollow();
             _zonePreviewV2?.Dispose();
             _zonePreviewV2 = null;
@@ -94,6 +95,9 @@ namespace XCity
 
         private void UpdateWorldV2()
         {
+            var economy = _worldV2.City.Economy;
+            if (economy.IsBankrupt) { ShowBankruptcyV2(); return; }
+            int debtBefore = economy.TicksInDebt;
             if (_gestureToolV2 != _activeTool) CancelWorldGestureV2();
             if (Input.GetKeyDown(KeyCode.PageUp)) AdjustV2Elevation(2);
             if (Input.GetKeyDown(KeyCode.PageDown)) AdjustV2Elevation(-2);
@@ -105,6 +109,9 @@ namespace XCity
             }
             long previousTick = _worldV2.City.Economy.TickCount;
             _worldV2.Step(Mathf.Min(Time.deltaTime, .1f) * _simSpeed);
+            if (economy.IsBankrupt) { ShowBankruptcyV2(); return; }
+            if (debtBefore == 0 && economy.TicksInDebt > 0)
+                ShowToast(UiText.BudgetDebtCountdown(CityBuildRules.BankruptcyTicks - economy.TicksInDebt), UiTheme.Danger, UiIcon.Warning);
             if (_worldV2.City.Economy.TickCount != previousTick)
             {
                 if (_infoOpen) RefreshInspectorV2();

@@ -53,7 +53,9 @@ namespace XCity.V2
         public const int LoanAmount = 20000, LoanRepaid = 24000, LoanRepayment = 250, MaxLoanBalance = 3 * LoanRepaid;
         public const int DefaultFunding = 100, MinFunding = 50, MaxFunding = 150, FundingStep = 10;
         public int LoanBalance { get; private set; }
-        public bool CanTakeLoan => LoanBalance + LoanRepaid <= MaxLoanBalance;
+        public int TicksInDebt { get; private set; }
+        public bool IsBankrupt => TicksInDebt >= CityBuildRules.BankruptcyTicks;
+        public bool CanTakeLoan => !Sandbox && !IsBankrupt && LoanBalance + LoanRepaid <= MaxLoanBalance;
         private readonly int[] _funding = { DefaultFunding, DefaultFunding, DefaultFunding, DefaultFunding };
 
         public bool TryTakeLoan()
@@ -61,6 +63,7 @@ namespace XCity.V2
             if (!CanTakeLoan) return false;
             _buildings.ApplyOperatingResult(LoanAmount);
             LoanBalance += LoanRepaid;
+            if (Money >= 0) TicksInDebt = 0;
             return true;
         }
 
@@ -148,6 +151,7 @@ namespace XCity.V2
         {
             if (snapshot.TickCount < 0) throw new ArgumentException("Invalid tick count.");
             TickCount = snapshot.TickCount;
+            TicksInDebt = Sandbox || Money >= 0 ? 0 : Math.Clamp(snapshot.TicksInDebt, 0, CityBuildRules.BankruptcyTicks);
             CumulativeOperatingResult = snapshot.OperatingResult;
             _roadCapex = snapshot.CapitalSpending;
             StartingCash = snapshot.StartingCash;
@@ -296,6 +300,7 @@ namespace XCity.V2
 
         public void StepTick()
         {
+            if (IsBankrupt) return;
             long priorDay = GameClock.DayAt(TickCount++);
             if (priorDay != GameClock.DayAt(TickCount))
             {
@@ -324,7 +329,8 @@ namespace XCity.V2
             }
             Services.Refresh(_buildings, _districts);
             SimulateEconomy(TickCount % HousingRules.HousingInterval == 0);
-            if (periodic) Grow();
+            TicksInDebt = !Sandbox && Money < 0 ? TicksInDebt + 1 : 0;
+            if (periodic && !IsBankrupt) Grow();
         }
 
         private void RefreshDistricts(bool buildingsChanged)

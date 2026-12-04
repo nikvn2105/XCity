@@ -133,7 +133,32 @@ namespace XCity
 
         private void OpenNewCityFromBankruptcy()
         {
-            if (ReturnToMainMenu()) ShowSlots(creating: true);
+            if (!ReturnToMainMenu()) return;
+            CloseBankruptcyV2();
+            ShowSlots(creating: true);
+        }
+
+        private GameObject _bankruptcyV2;
+
+        private void ShowBankruptcyV2()
+        {
+            if (_bankruptcyV2 != null) return;
+            CancelGesture();
+            _simSpeed = 0;
+            _bankruptcyV2 = CreateUiModal(_safeAreaRoot, new Vector2(.22f, .25f), new Vector2(.78f, .75f),
+                out Transform panel);
+            AddMenuColumn(panel, UiTheme.SpaceLarge, UiTheme.SpaceMedium);
+            AddMenuLabel(panel, UiText.BankruptcyTitle, UiTheme.TitleSize, 48f, UiTheme.Text).fontStyle = FontStyle.Bold;
+            AddMenuLabel(panel, UiText.BankruptcySummary(CityBuildRules.BankruptcyTicks), UiTheme.BodySize, 64f, UiTheme.TextSoft);
+            Flexible(AddMenuGroup(panel, "DialogSpace", horizontal: false));
+            CreateUiPrimaryButton(AddMenuActionRow(panel, "DialogActions").transform, UiText.NewCity, OpenNewCityFromBankruptcy);
+        }
+
+        private void CloseBankruptcyV2()
+        {
+            if (_bankruptcyV2 == null) return;
+            Destroy(_bankruptcyV2);
+            _bankruptcyV2 = null;
         }
 
         private void BuildMainMenu()

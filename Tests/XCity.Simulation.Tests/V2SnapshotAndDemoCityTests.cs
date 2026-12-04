@@ -92,6 +92,37 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void BankruptcyCountsContinuousDebtAndLoanResetsTheWarning()
+        {
+            var city = RestoredCityV2.Create(MapSpec.Classic, 0);
+            var a = new Vec3(500, 0, 500);
+            var b = new Vec3(600, 0, 500);
+            city.Roads.AddEdge(city.Roads.AddNode(a), city.Roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            for (int i = 0; i < CityBuildRules.BankruptcyTicks - 1; i++) city.Economy.Tick();
+            Assert.True(city.Economy.Money < 0);
+            Assert.Equal(CityBuildRules.BankruptcyTicks - 1, city.Economy.TicksInDebt);
+            Assert.False(city.Economy.IsBankrupt);
+            var saved = RoundTrip(CitySnapshotV2.Capture(city));
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(saved, out var rescued));
+            Assert.True(rescued.Economy.TryTakeLoan());
+            Assert.True(rescued.Economy.Money > 0);
+            Assert.Equal(0, rescued.Economy.TicksInDebt);
+            rescued.Economy.Tick();
+            Assert.False(rescued.Economy.IsBankrupt);
+            city.Economy.Tick();
+            Assert.True(city.Economy.IsBankrupt);
+            long finalTick = city.Economy.TickCount;
+            city.Economy.Tick();
+            Assert.Equal(finalTick, city.Economy.TickCount);
+            Assert.False(city.Economy.TryTakeLoan());
+
+            var sandbox = RestoredCityV2.Create(MapSpec.Classic, 0, sandbox: true);
+            for (int i = 0; i < CityBuildRules.BankruptcyTicks + 1; i++) sandbox.Economy.Tick();
+            Assert.Equal(0, sandbox.Economy.TicksInDebt);
+            Assert.False(sandbox.Economy.IsBankrupt);
+        }
+
+        [Fact]
         public void EmptyAndLegacy()
         {
             var blank = RestoredCityV2.Create(MapSpec.Classic);
