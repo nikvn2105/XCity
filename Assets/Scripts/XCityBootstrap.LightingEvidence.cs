@@ -39,13 +39,14 @@ namespace XCity
             ApplyDisplaySettings();
             yield return null;
 
-            var start = WorldTerrain.Start;
-            Vector3 city = CenterAt(start.X + 2, start.Z + 2);
+            var terrain = _worldV2.City.Terrain;
+            var start = terrain.StartPosition;
+            Vector3 city = Ground(start.X, start.Z);
             Vector3 near = city + new Vector3(-10f, 0f, -10f);
             string folder = _previewOutput;
             using (var capture = new StarterPreviewCapture(_cam))
             {
-                Shot("terrain-day", FindHill(), 42f, 32f, 218f, LightingMode.Day);
+                Shot("terrain-day", Hill(), 42f, 32f, 218f, LightingMode.Day);
                 Shot("city-day", city, 235f, 66f, 315f, LightingMode.Day);
                 Shot("street-day", near, 26f, 28f, 315f, LightingMode.Day);
                 Shot("street-night", near, 26f, 28f, 315f, LightingMode.Night);
@@ -133,7 +134,7 @@ namespace XCity
             // As in the weather benchmark, a one-pixel readback waits for the fixed-size render.
             // Both shadow budgets run twice in opposite order on this runner.
             File.WriteAllText(Path.Combine(folder, "config.txt"), FormattableString.Invariant(
-                $"Unity={Application.unityVersion}\nDevice={SystemInfo.graphicsDeviceName}\nAPI={SystemInfo.graphicsDeviceType}\nCPU={SystemInfo.processorType}\nViewport={Screen.width}x{Screen.height}\nFPS cap={Application.targetFrameRate}\nMap={_city.Map.Style}/{_city.Map.Seed}\nPreset={_graphicsLevel}\nMSAA={QualitySettings.antiAliasing}\nConfigured shadows={configured}\n"));
+                $"Unity={Application.unityVersion}\nDevice={SystemInfo.graphicsDeviceName}\nAPI={SystemInfo.graphicsDeviceType}\nCPU={SystemInfo.processorType}\nViewport={Screen.width}x{Screen.height}\nFPS cap={Application.targetFrameRate}\nMap={_worldV2.City.Map.Style}/{_worldV2.City.Map.Seed}\nPreset={_graphicsLevel}\nMSAA={QualitySettings.antiAliasing}\nConfigured shadows={configured}\n"));
             var target = new RenderTexture(Screen.width, Screen.height, 24)
                 { antiAliasing = Mathf.Max(1, QualitySettings.antiAliasing) };
             var pixel = new Texture2D(1, 1, TextureFormat.RGB24, false);
@@ -147,9 +148,7 @@ namespace XCity
                     for (int i = -8; i < 48; i++)
                     {
                         Move(Mathf.Max(0, i) / 47f);
-                        RefreshSceneDetail(2);
-                        _cityRenderer.RebuildDirtyChunks(1);
-                        _buildingRenderer.RebuildDirtyChunks(1);
+                        _worldV2.Draw(_cam, _camTarget, false);
                         double startTime = Time.realtimeSinceStartupAsDouble;
                         _cam.Render();
                         var active = RenderTexture.active;
@@ -166,6 +165,30 @@ namespace XCity
             Destroy(target);
             Debug.Log("XCITY_LIGHTING_EVIDENCE pass");
             Application.Quit();
+
+            Vector3 Ground(float x, float z) => new Vector3(x, terrain.SampleHeight(x, z), z);
+
+            Vector3 Hill()
+            {
+                Vector3 peak = city;
+                for (int dx = -80; dx <= 80; dx += 8)
+                for (int dz = -80; dz <= 80; dz += 8)
+                {
+                    Vector3 point = Ground(city.x + dx, city.z + dz);
+                    if (point.y > peak.y) peak = point;
+                }
+                return peak;
+            }
+
+            void Frame(Vector3 center, float distance, float pitch, float yaw)
+            {
+                _camTarget = center;
+                _camDistance = distance;
+                _camPitch = pitch;
+                _camYaw = yaw;
+                UpdateCameraTransform();
+                _worldV2.Draw(_cam, center, false);
+            }
 
             void ShadowSetting(string setting)
             {
