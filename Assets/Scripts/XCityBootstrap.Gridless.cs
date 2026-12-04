@@ -862,7 +862,7 @@ namespace XCity
             }
             _zoneAddingV2 = false;
             _zoneReviewV2.SetActive(true);
-            _buildingStylePicker?.SetActive(false);
+            RefreshBuildingStylePicker();
             _zoneReviewV2.transform.SetAsLastSibling();
             RefreshZonePreviewV2();
         }
