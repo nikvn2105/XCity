@@ -420,6 +420,10 @@ namespace XCity.V2
                             var from = _lanes[_first[a.EdgeId] + i];
                             var to = _lanes[_first[b.EdgeId] + j];
                             if (from.ToNode != junction.NodeId || to.FromNode != junction.NodeId) continue;
+                            // Join a ramp at the outside of the carriageway. Inner lanes
+                            // reach the exit via the regular lane-change links.
+                            if ((a.Kind == RoadKind.Highway && b.Kind == RoadKind.HighwayRamp && from.RightAdjacentLane.IsValid) ||
+                                (a.Kind == RoadKind.HighwayRamp && b.Kind == RoadKind.Highway && to.RightAdjacentLane.IsValid)) continue;
                             if (junction.Kind == JunctionKind.StraightThrough &&
                                 Math.Abs((from.Forward ? 1 : -1) * from.LateralOffset -
                                     (to.Forward ? 1 : -1) * to.LateralOffset) > .01f) continue;

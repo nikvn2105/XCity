@@ -32,7 +32,7 @@ namespace XCity.Tests
             Assert.True(transit.TryCreateRoute(TransitModeV2.Metro, new[] { Id(5), Id(6) }, "Tuyến metro 1", out _));
             Assert.True(transit.RemoveRoute(route));
             Assert.Equal(0, transit.CountRoutes(TransitModeV2.Bus));
-            Assert.Equal(1, transit.Routes.Count);
+            Assert.Single(transit.Routes);
         }
 
         [Fact]
@@ -62,13 +62,13 @@ namespace XCity.Tests
             Assert.Equal(2, snapshot.FormatVersion);
             Assert.Single(snapshot.Yards);
             Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var restored));
-            Assert.Equal(1, restored.Transit.Routes.Count);
+            Assert.Single(restored.Transit.Routes);
             Assert.Equal(2, restored.Transit.Stops.Count);
             Assert.Equal(1, restored.Transit.YardCount(new EntityId(4, 1)));
 
             snapshot.Yards = null;
             Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(snapshot, out var legacy));
-            Assert.Equal(0, legacy.Transit.Yards.Count);
+            Assert.Empty(legacy.Transit.Yards);
         }
     }
 }

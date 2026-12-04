@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using XCity.V2;
 using Xunit;
@@ -12,8 +13,66 @@ namespace XCity.Tests
         private static EntityId Existing(RoadNetworkV2 n, float x, float z, float u, float v, RoadKind kind) =>
             n.AddEdge(n.AddNode(P(x, z)), n.AddNode(P(u, v)), CubicBezier3D.Line(P(x, z), P(u, v)), kind, RoadElevationMode.Ground);
 
+        [Theory]
+        [InlineData(30, false)]
+        [InlineData(45, false)]
+        [InlineData(60, false)]
+        [InlineData(45, true)]
+        public void CarLeavesHighwayThroughFreeRampOntoStreet(int angle, bool westbound)
+        {
+            var n = new RoadNetworkV2();
+            // Mirror both axes for the westbound exit to stay on the right-hand side.
+            Vec3 Point(float x, float z) => westbound ? P(980 - x, 480 - z) : P(x, z);
+            var highway = Existing(n, 40, 240, 940, 240, RoadKind.Highway);
+            var a = Point(300, 80);
+            var b = Point(700, 80);
+            var street = Existing(n, a.X, a.Z, b.X, b.Z, RoadKind.Street);
+            float radians = angle * MathF.PI / 180;
+            var request = new RoadBuildRequest
+            {
+                Curve = new CubicBezier3D(Point(400, 240), Point(400 + 80 * MathF.Cos(radians), 240 - 80 * MathF.Sin(radians)),
+                    Point(500, 140), Point(500, 80)),
+                Kind = RoadKind.HighwayRamp,
+                StartSplitEdge = highway,
+                EndSplitEdge = street
+            };
+            Assert.True(RoadBuilderV2.QuoteRoad(n, null, request, out var plan), plan.Failure.ToString());
+            Assert.True(RoadBuilderV2.CommitRoad(n, null, plan, out var undo));
+            var graph = new LaneGraph();
+            graph.Build(n);
+            var path = new List<LaneId>();
+            var start = XZ(Point(100, 236.625f)); // Inner highway lane.
+            var destination = XZ(Point(650, 78.5f)); // Street lane travelling away from the ramp.
+            Assert.True(graph.FindVehiclePath(start, destination, RoadLaneAgents.Car, path));
+            var kinds = new List<RoadKind>();
+            foreach (var laneId in path)
+            {
+                if (laneId.IsConnector) continue;
+                var lane = graph.EdgeLanes[laneId.Index];
+                Assert.True(n.TryGetEdge(lane.EdgeId, out var road));
+                kinds.Add(road.Kind);
+                if (road.Kind == RoadKind.Highway) Assert.Equal(!westbound, lane.Forward);
+            }
+            Assert.Equal(new[] { RoadKind.Highway, RoadKind.Highway, RoadKind.HighwayRamp, RoadKind.Street }, kinds);
+            foreach (var connector in graph.Connectors)
+            {
+                var incoming = graph.EdgeLanes[connector.Incoming.Index];
+                var outgoing = graph.EdgeLanes[connector.Outgoing.Index];
+                n.TryGetEdge(incoming.EdgeId, out var source);
+                n.TryGetEdge(outgoing.EdgeId, out var target);
+                if (source.Kind == RoadKind.Highway && target.Kind == RoadKind.HighwayRamp)
+                {
+                    Assert.Equal(!westbound, incoming.Forward);
+                    Assert.False(incoming.RightAdjacentLane.IsValid);
+                }
+            }
+            Assert.True(undo.Undo());
+            graph.Build(n);
+            Assert.False(graph.FindVehiclePath(start, destination, RoadLaneAgents.Car, path));
+        }
+
         [Fact]
-        public void CarLeavesHighwayThroughFreeRampOntoStreet()
+        public void CarCannotReachWrongSideRampByCrossingHighwayMedian()
         {
             var n = new RoadNetworkV2();
             var highway = Existing(n, 40, 240, 940, 240, RoadKind.Highway);
@@ -26,23 +85,14 @@ namespace XCity.Tests
                 EndSplitEdge = street
             };
             Assert.True(RoadBuilderV2.QuoteRoad(n, null, request, out var plan), plan.Failure.ToString());
-            Assert.True(RoadBuilderV2.CommitRoad(n, null, plan, out var undo));
+            Assert.True(RoadBuilderV2.CommitRoad(n, null, plan, out _));
             var graph = new LaneGraph();
             graph.Build(n);
             var path = new List<LaneId>();
-            Assert.True(graph.FindVehiclePath(new Vec2(100, 240), new Vec2(650, 400), RoadLaneAgents.Car, path));
-            bool usedRamp = false;
-            foreach (var lane in path)
-            {
-                if (lane.IsConnector) continue;
-                n.TryGetEdge(graph.EdgeLanes[lane.Index].EdgeId, out var road);
-                usedRamp |= road.Kind == RoadKind.HighwayRamp;
-            }
-            Assert.True(usedRamp);
-            Assert.True(undo.Undo());
-            graph.Build(n);
-            Assert.False(graph.FindVehiclePath(new Vec2(100, 240), new Vec2(650, 400), RoadLaneAgents.Car, path));
+            Assert.False(graph.FindVehiclePath(new Vec2(100, 232.875f), new Vec2(650, 398.5f), RoadLaneAgents.Car, path));
         }
+
+        private static Vec2 XZ(Vec3 point) => new Vec2(point.X, point.Z);
 
         [Theory]
         [InlineData(1)]
