@@ -54,7 +54,8 @@ namespace XCity
             get
             {
 #if XCITY_CAPTURE_PREVIEW
-                return _previewOutput != null && !HasTerrainArg("-xcityGridlessSaveEvidence") &&
+                return _previewOutput != null && !HasTerrainArg("-xcityGridlessSaveEvidence") && !HasTerrainArg("-xcityStatisticsPreview") &&
+                    !HasTerrainArg("-xcityHudPreview") &&
                     (!DemoCityPreview || LightingEvidencePreview);
 #else
                 return false;

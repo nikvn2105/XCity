@@ -1720,9 +1720,9 @@ namespace XCity
             if (renderer.materialCount == 0)
                 throw new InvalidOperationException("The statistics chart could not rebuild with an empty history.");
 
-            _city.CityHistory.Add(new CityDaySample { day = 1, population = 100, money = 50000 });
+            _historyV2.Add(new CityDaySample { day = 1, population = 100, money = 50000 });
             var latest = new CityDaySample { day = 2, population = 150, money = 51000 };
-            _city.CityHistory.Add(latest);
+            _historyV2.Add(latest);
             _statMetrics[1].onClick.Invoke();
             Canvas.ForceUpdateCanvases();
             if (renderer.materialCount == 0 || _statSelection.text != UiText.StatsPoint(latest, 1) ||

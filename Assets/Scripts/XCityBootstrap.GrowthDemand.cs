@@ -6,10 +6,9 @@ namespace XCity
     public partial class XCityBootstrap
     {
         private GameObject _growthOutlook;
-        private readonly RectTransform[] _growthRows = new RectTransform[(int)GrowthSector.Count];
-        private readonly int?[] _growthDisplayedScores = new int?[(int)GrowthSector.Count];
-        private readonly Text[] _growthScores = new Text[(int)GrowthSector.Count];
-        private readonly Text[] _growthReasons = new Text[(int)GrowthSector.Count];
+        private const int DemandSectors = 3;
+        private readonly int?[] _growthDisplayedScores = new int?[DemandSectors];
+        private readonly Text[] _growthScores = new Text[DemandSectors];
 
         private void ToggleGrowthOutlook()
         {
@@ -47,17 +46,12 @@ namespace XCity
                 float top = -53 - i * 77;
                 var row = BuildRect(panel, "GrowthSector", topLeft, Vector2.one,
                     new Vector2(16, top - 72), new Vector2(-16, top));
-                _growthRows[i] = row;
                 var name = BuildLabel(row, UiText.GrowthSectorName((GrowthSector)i), UiTheme.SmallSize, topLeft, Vector2.one,
                     new Vector2(0, -20), new Vector2(-78, 0), TextAnchor.MiddleLeft);
                 name.fontStyle = FontStyle.Bold;
                 name.color = accents[i];
                 _growthScores[i] = BuildLabel(row, "", UiTheme.SmallSize, topLeft, Vector2.one,
                     new Vector2(0, -20), Vector2.zero, TextAnchor.MiddleRight);
-                _growthReasons[i] = BuildLabel(row, "", UiTheme.TinySize + 1, Vector2.zero, Vector2.one,
-                    new Vector2(0, 0), new Vector2(0, -21), TextAnchor.UpperLeft);
-                _growthReasons[i].color = UiTheme.TextSoft;
-                _growthReasons[i].supportRichText = true;
             }
         }
 
@@ -71,31 +65,15 @@ namespace XCity
             }
 
             var economy = _worldV2?.City.Economy;
+            if (economy == null) return;
             for (int i = 0; i < _growthScores.Length; i++)
             {
-                int score;
-                string reasons;
-                var sector = (GrowthSector)i;
-                bool visible = economy == null || sector != GrowthSector.Office;
-                if (_growthRows[i].gameObject.activeSelf != visible) _growthRows[i].gameObject.SetActive(visible);
-                if (!visible) continue;
-                if (economy == null)
+                int score = (GrowthSector)i switch
                 {
-                    GrowthOutlook outlook = _city.GrowthDemand(sector);
-                    score = outlook.Score;
-                    reasons = outlook.First.Reason == GrowthReason.None ? UiText.GrowthNoFactors :
-                        FormatGrowthFactor(outlook.First) + FormatNextFactor(outlook.Second) + FormatNextFactor(outlook.Third);
-                }
-                else
-                {
-                    score = sector switch
-                    {
-                        GrowthSector.Housing => economy.ResidentialDemand,
-                        GrowthSector.Retail => economy.CommercialDemand,
-                        _ => economy.IndustrialDemand
-                    };
-                    reasons = string.Empty;
-                }
+                    GrowthSector.Housing => economy.ResidentialDemand,
+                    GrowthSector.Retail => economy.CommercialDemand,
+                    _ => economy.IndustrialDemand
+                };
                 _growthScores[i].color = score > 0 ? UiTheme.Residential :
                     score < 0 ? new Color(1f, .55f, .55f) : UiTheme.TextMuted;
                 if (_growthDisplayedScores[i] != score)
@@ -103,17 +81,7 @@ namespace XCity
                     _growthScores[i].text = score.ToString("+#,##0;-#,##0;0");
                     _growthDisplayedScores[i] = score;
                 }
-                _growthReasons[i].text = reasons;
             }
         }
-
-        private static string FormatGrowthFactor(GrowthFactor factor)
-        {
-            string marker = factor.Points > 0 ? "<color=#7ddfa9>+</color> " : "<color=#ffa0a0>−</color> ";
-            return marker + UiText.GrowthFactorText(factor);
-        }
-
-        private static string FormatNextFactor(GrowthFactor factor) =>
-            factor.Reason == GrowthReason.None ? "" : "\n" + FormatGrowthFactor(factor);
     }
 }

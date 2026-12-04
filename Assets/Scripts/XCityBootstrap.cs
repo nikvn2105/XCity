@@ -85,7 +85,6 @@ namespace XCity
 
         private Text _hudStatusText;
         private Button _undoButton;
-        private Button _loanButton;
         private BuildingModel _activeBuildingModel;
 
         private Material _roadMat;
@@ -2449,7 +2448,6 @@ namespace XCity
             RefreshCurvatureControls();
 
             if (_undoButton != null) _undoButton.interactable = _worldV2?.CanUndoTerrain ?? _city.CanUndoBuild;
-            if (_loanButton != null) _loanButton.interactable = _city.CanTakeLoan;
             RefreshTopBar();
             RefreshBudgetPanel();
             RefreshBusPanel();
