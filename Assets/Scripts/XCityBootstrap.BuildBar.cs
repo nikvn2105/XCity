@@ -90,6 +90,12 @@ namespace XCity
         private bool _buildViewOnly;
         private bool ViewingMap => _buildViewOnly || _activeTool == BuildTool.Pan;
         private bool ToolControlsVisible => _openBuildCategory == null;
+        private bool BuildActionPanelOpen => PanelOpen(_reviewV2) || PanelOpen(_siteReviewV2) ||
+            PanelOpen(_railReviewV2) || PanelOpen(_zoneReviewV2) || PanelOpen(_buildPlacementV2) ||
+            PanelOpen(_entityReviewV2) || PanelOpen(_routeReviewV2) || PanelOpen(_roadEditV2) ||
+            PanelOpen(_demolitionPickerV2);
+
+        private static bool PanelOpen(GameObject panel) => panel != null && panel.activeSelf;
         private ScrollRect _buildPicker;
         private RectTransform _buildBarRect, _buildBarContent;
         private int _buildUnlockTier = -1;
@@ -480,8 +486,7 @@ namespace XCity
         private void FitBuildBar()
         {
             if (_buildBarRect == null) return;
-            bool compact = Open(_reviewV2) || Open(_siteReviewV2) || Open(_railReviewV2) || Open(_zoneReviewV2) ||
-                Open(_buildPlacementV2) || Open(_entityReviewV2) || Open(_routeReviewV2) || Open(_roadEditV2) || Open(_demolitionPickerV2);
+            bool compact = BuildActionPanelOpen;
             if (compact != _compactDock)
             {
                 _compactDock = compact;
@@ -503,7 +508,6 @@ namespace XCity
                 _buildBarRect.sizeDelta = new Vector2(_buildBarRect.sizeDelta.x, compact ? UiTheme.MinTouch + 12 : BuildSlotHeight + 12);
                 _buildBarRect.anchoredPosition = new Vector2(0, compact ? 2 : 12);
             }
-            static bool Open(GameObject panel) => panel != null && panel.activeSelf;
             float width = Mathf.Min(_buildBarContent.rect.width + BuildPinnedLeftWidth + BuildPinnedRightWidth,
                 _safeAreaRoot.rect.width - 16f);
             if (Mathf.Abs(_buildBarRect.sizeDelta.x - width) > 0.5f)

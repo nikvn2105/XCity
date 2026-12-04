@@ -643,6 +643,7 @@ namespace XCity
         private void LateUpdate()
         {
             FitBuildBar();
+            SyncBuildingStylePickerVisibility();
             if (!MainMenuOpen) UpdateVehicleFollowV2();
             if (_worldV2 != null) DrawWorldV2();
         }

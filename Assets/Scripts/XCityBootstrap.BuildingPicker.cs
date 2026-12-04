@@ -37,10 +37,20 @@ namespace XCity
         private static bool IsZoneBuildTool(BuildTool tool) =>
             tool is BuildTool.Residential or BuildTool.Commercial or BuildTool.Industrial;
 
+        private bool BuildingStylePickerVisible => IsZoneBuildTool(_activeTool) && !ViewingMap && ToolControlsVisible &&
+            !BuildActionPanelOpen && !MainMenuOpen && !SettingsOpen && !BudgetOpen && !PanelOpen(_worldMapPanel) &&
+            !PanelOpen(_growthOutlook) && !PanelOpen(_railOrderPanel) &&
+            (_infoPanel == null || !PanelOpen(_infoPanel.gameObject));
+
+        private void SyncBuildingStylePickerVisibility()
+        {
+            // Panels can open or close without changing the selected tool.
+            if (BuildingStylePickerVisible != PanelOpen(_buildingStylePicker)) RefreshBuildingStylePicker();
+        }
+
         private void RefreshBuildingStylePicker()
         {
-            bool visible = IsZoneBuildTool(_activeTool) && ToolControlsVisible;
-            if (!visible)
+            if (!BuildingStylePickerVisible)
             {
                 if (_buildingStylePicker != null) _buildingStylePicker.SetActive(false);
                 return;
