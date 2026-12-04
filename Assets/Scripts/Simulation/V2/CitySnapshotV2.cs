@@ -313,7 +313,9 @@ namespace XCity.V2
     {
         public SavedId Start, End;
         public float Distance;
-        public bool Returning;
+        public bool Returning, Second;
+        public byte Engine, Wagons;
+        public SavedId[] Track;
     }
 
     [Serializable]
@@ -487,6 +489,7 @@ namespace XCity.V2
             Economy = economy;
             Map = map;
             Rails = rails;
+            Economy.PassengerRail = rails;
             BusStops = stops;
             TransitRoutes = routes;
             Clock = clock;
@@ -512,14 +515,16 @@ namespace XCity.V2
             }
             return best;
         }
-        public bool CanBuyPassengerTrain(EntityId station, EntityId destination) =>
-            station != destination && Economy.Money >= RailNetworkV2.PassengerPrice &&
-            Rails.CanRunPassenger(PlatformNode(station), PlatformNode(destination));
+        internal RailTrainQuote QuotePassengerTrain(EntityId station, EntityId destination, RailEngine engine,
+            int wagons, bool second, out RailEngine existing) =>
+            Rails.QuotePassenger(PlatformNode(station), PlatformNode(destination), engine, wagons, second, Economy.Money, out existing);
 
-        public bool TryBuyPassengerTrain(EntityId station, EntityId destination)
+        internal bool TryBuyPassengerTrain(EntityId station, EntityId destination, RailEngine engine = RailEngine.Light,
+            int wagons = 2, bool second = false)
         {
-            if (!CanBuyPassengerTrain(station, destination) || !Rails.AddShuttle(PlatformNode(station), PlatformNode(destination))) return false;
-            Economy.BookRollingStock(RailNetworkV2.PassengerPrice);
+            if (!Rails.SetPassenger(PlatformNode(station), PlatformNode(destination), engine, wagons, second,
+                Economy.Money, out int price)) return false;
+            Economy.BookRollingStock(price);
             return true;
         }
 
@@ -715,8 +720,7 @@ namespace XCity.V2
                     rail.RestoreEdge(saved.Id.Value, saved.Start.Value, saved.End.Value, saved.Curve.Value);
                 }
                 foreach (var shuttle in snapshot.PurchasedShuttles ?? Array.Empty<SavedShuttle>())
-                    if (!float.IsFinite(shuttle.Distance) || shuttle.Distance < 0 ||
-                        !rail.AddShuttle(shuttle.Start.Value, shuttle.End.Value, shuttle.Distance, shuttle.Returning)) return SnapshotLoadResult.Invalid;
+                    if (!rail.RestoreShuttle(shuttle)) return SnapshotLoadResult.Invalid;
                 var economy = new CityEconomyV2(buildings, districts, snapshot.RandomState);
                 economy.RestoreState(snapshot);
                 city = new RestoredCityV2(economy, map, rail, snapshot.BusStops ?? Array.Empty<SavedBusStop>(),

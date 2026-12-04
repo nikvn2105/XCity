@@ -180,7 +180,35 @@ namespace XCity
             if (ReferenceEquals(fresh, _worldV2.City) || fresh.Roads.EdgeCount != _worldV2.City.Roads.EdgeCount ||
                 fresh.Economy.Money != _worldV2.City.Economy.Money || _activeCityName != "Kiểm định V2")
                 throw new InvalidOperationException("Reopening the newly built city failed.");
+            var testCity = _worldV2.City;
+            _simSpeed = 0;
+            var stationA = AddPassengerStation(8100, origin.X + 100);
+            var stationB = AddPassengerStation(8101, origin.X + 220);
+            var railA = testCity.Rails.AddNode(stationA.Position);
+            var railB = testCity.Rails.AddNode(stationB.Position);
+            testCity.Rails.AddEdge(railA, railB, CubicBezier3D.Line(stationA.Position, stationB.Position));
+            InspectV2(stationA.Footprint.Center);
+            _entityActionV2.onClick.Invoke();
+            ReviewEntityActionV2(stationB.Footprint.Center);
+            if (_railOrderPanel == null || !_railOrderPanel.activeSelf || !_railOrderBuy.interactable)
+                throw new InvalidOperationException("The selected passenger stations did not open a valid purchase.");
+            yield return CaptureSize(1120, 840, "passenger-train-purchase");
+            cash = testCity.Economy.Money;
+            _railOrderBuy.onClick.Invoke();
+            if (testCity.Economy.Money != cash - TransportRules.RailTrainCost(RailEngine.Light, 2, false) ||
+                testCity.Rails.Trains.Count != 1 || _railOrderPanel.activeSelf)
+                throw new InvalidOperationException("Inspector train purchase did not dispatch and charge exactly once.");
             Debug.Log("XCITY_GRIDLESS_SAVE_EVIDENCE pass");
+
+            BuildingEntity AddPassengerStation(int index, float x)
+            {
+                float z = origin.Z + 90;
+                var building = new BuildingEntity { Id = new V2.EntityId(index, 1), Model = BuildingModel.RailStation,
+                    Width = 12, Depth = 8, Position = new Vec3(x, testCity.Terrain.SampleHeight(x, z), z),
+                    Footprint = Obb2D.FromAngle(new Vec2(x, z), 6, 4, 0) };
+                testCity.Buildings.RestoreBuilding(building);
+                return building;
+            }
             Application.Quit();
 
             IEnumerator CaptureSize(int width, int height, string name)

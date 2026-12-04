@@ -102,6 +102,8 @@ namespace XCity.V2
             return true;
         }
 
+        internal RailNetworkV2 PassengerRail { get; set; }
+
         internal void BookRollingStock(int price)
         {
             _buildings.ApplyOperatingResult(-price);
@@ -263,6 +265,8 @@ namespace XCity.V2
                 else if (zone == TaxZone.Commercial) budget.CommercialTax += tax;
                 else budget.IndustrialTax += tax;
             }
+            budget.RailOperations = PassengerRail?.PassengerOperatingCost ?? 0;
+            Book(default, -budget.RailOperations);
             budget.Policies = recycling * TaxRules.RecyclingFeePer100Units / 100;
             _buildings.ApplyOperatingResult(budget.OperatingNet);
             CumulativeOperatingResult += budget.OperatingNet;

@@ -53,10 +53,10 @@ namespace XCity.V2
                         _cars.Add(go.AddComponent<MeshFilter>());
                     }
                     var filter = _cars[visible++];
-                    var model = RailStockMeshes.Select(RailEngine.Legacy, freight, i, count, false);
+                    var model = RailStockMeshes.Select(_rail.EngineOf(train), freight, i, count, false);
                     filter.sharedMesh = _stock[(int)model] ??= RailStockMeshes.Build(model, true);
                     var facing = RoadRibbonRenderer.Vector(front - rear);
-                    if (!freight && i == count - 1 && i != 0) facing = -facing;
+                    if (!freight && _rail.EngineOf(train) == RailEngine.Legacy && i == count - 1 && i != 0) facing = -facing;
                     filter.transform.localPosition = RoadRibbonRenderer.Vector((front + rear) * .5f);
                     filter.transform.localRotation = Quaternion.LookRotation(facing, Vector3.up);
                     filter.transform.localScale = Vector3.one * (RailNetworkV2.CarSpacing / TransportRules.RailCarSpacing);

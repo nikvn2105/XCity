@@ -88,6 +88,28 @@ namespace XCity.Tests
             restored.Rails.StepTrains(1);
             Assert.True(Assert.Single(CitySnapshotV2.Capture(restored).PurchasedShuttles).Distance < shuttle.Distance);
 
+            var rich = CitySnapshotV2.Capture(city);
+            rich.Money = 50000;
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(rich, out var configured));
+            var first = Assert.Single(configured.Rails.Trains);
+            Assert.Equal(RailPurchaseIssue.SecondTrack, configured.QuotePassengerTrain(start, end, RailEngine.Heavy,
+                6, true, out _).Issue);
+            Assert.False(configured.TryBuyPassengerTrain(start, end, RailEngine.Standard, 5));
+            Assert.True(configured.TryBuyPassengerTrain(end, start, RailEngine.Heavy, 6));
+            Assert.Equal(first, Assert.Single(configured.Rails.Trains));
+            Assert.Equal(7, configured.Rails.CarCount(first));
+            Assert.Equal(RailEngine.Heavy, configured.Rails.EngineOf(first));
+            Assert.Equal(50000 - (2700 + 6 * 315), configured.Economy.Money);
+            var mid = new Vec3(160, 0, 140);
+            var alternate = configured.Rails.AddNode(mid);
+            configured.Rails.AddEdge(from, alternate, CubicBezier3D.Line(a, mid));
+            configured.Rails.AddEdge(alternate, to, CubicBezier3D.Line(mid, b));
+            Assert.True(configured.TryBuyPassengerTrain(start, end, RailEngine.Standard, 4, true));
+            var both = RoundTrip(CitySnapshotV2.Capture(configured));
+            Assert.Equal(2, both.PurchasedShuttles.Length);
+            Assert.Contains(both.PurchasedShuttles, t => t.Second && t.Wagons == 4);
+            Assert.Contains(both.PurchasedShuttles, t => !t.Second && t.Wagons == 6);
+
             EntityId Station(int i, Vec3 p)
             {
                 var id = new EntityId(i, 1);

@@ -1326,8 +1326,15 @@ namespace XCity
         internal const string FreightRailStation = "Ga tàu hàng";
         internal const string NeedConnectedPassengerStations = "Chọn ga khác có ray nối tới ga đi, đủ chiều dài và đủ ngân sách.";
         internal static string EntityActionHint(bool train, bool field) => train ?
-            $"Chọn ga đích để mua đoàn tàu hai toa · ${V2.RailNetworkV2.PassengerPrice:N0}" :
+            "Chọn ga đích có ray nối tới ga này." :
             field ? "Kéo vẽ ranh ruộng rồi bấm Áp dụng" : "Chạm cạnh trường để đặt dãy lớp rồi bấm Áp dụng";
+        internal const string RailChooseDestination = "Chọn lại ga đích";
+        internal static string PassengerWagons(int wagons, int limit) => $"{wagons}/{limit} toa";
+        internal static string PassengerQuote(RailTrainQuote quote) =>
+            quote.Issue == RailPurchaseIssue.Route ? NeedConnectedPassengerStations :
+            quote.Issue == RailPurchaseIssue.Platform ? "Đường ray ngắn hơn chiều dài đoàn tàu." :
+            quote.Price == 0 ? RailBuyStatus(quote.Issue) :
+            $"{Price(quote.Price, false)} · {quote.Capacity} chỗ · {quote.Length:0} m\nVận hành ${quote.OperatingCost:N0}/lượt · {RailBuyStatus(quote.Issue)}";
         internal const string RailBuy = "Mua tàu";
         internal const string RailBuyPassenger = "Tàu khách";
         internal const string RailBuyFreight = "Tàu hàng";

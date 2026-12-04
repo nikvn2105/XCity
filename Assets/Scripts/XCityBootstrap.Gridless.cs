@@ -219,9 +219,14 @@ namespace XCity
             bool ready = city.Buildings.TryGet(_actionOwnerV2, out var owner);
             if (_activeTool == BuildTool.TrainPurchaseV2)
             {
-                _destinationV2 = _worldV2.FindBuilding(point, out var destination) ? destination.Id : default;
-                ready &= city.CanBuyPassengerTrain(_actionOwnerV2, _destinationV2);
-                if (!ready) ShowToast(UiText.NeedConnectedPassengerStations, UiTheme.Warning, UiIcon.Info);
+                if (ready && _worldV2.FindBuilding(point, out var destination) && destination.Model == BuildingModel.RailStation &&
+                    destination.Id != owner.Id)
+                {
+                    _destinationV2 = destination.Id;
+                    OpenRailPurchase();
+                }
+                else ShowToast(UiText.NeedConnectedPassengerStations, UiTheme.Warning, UiIcon.Info);
+                return;
             }
             else if (_activeTool == BuildTool.FarmExtensionV2)
             {
@@ -249,7 +254,6 @@ namespace XCity
             {
                 BuildTool.SchoolExtensionV2 => city.Buildings.TryAttachSchoolWing(owner.Id, _actionPointV2, owner.YawRadians, out _),
                 BuildTool.FarmExtensionV2 => city.Buildings.TryAttachFarmField(owner.Id, _districtPointsV2.ToArray(), out _),
-                BuildTool.TrainPurchaseV2 => city.TryBuyPassengerTrain(owner.Id, _destinationV2),
                 _ => false
             };
             if (!ok) { ShowToast(UiText.InvalidBuildingSite, UiTheme.Warning, UiIcon.Info); return; }
