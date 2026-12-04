@@ -357,6 +357,10 @@ namespace XCity.V2
         public bool TryPlaceCustomPark(Vec2[] ring, out BuildingPlacementUndo command) =>
             PlacePolygon(BuildingModel.SmallPark, CellType.CivicService, default, ring, out command);
 
+        /// <summary>Hand-drawn paved plaza. Same polygon rules as a custom park; uses the Plaza park values.</summary>
+        public bool TryPlaceCustomPlaza(Vec2[] ring, out BuildingPlacementUndo command) =>
+            PlacePolygon(BuildingModel.Plaza, CellType.CivicService, default, ring, out command);
+
         private bool PlacePolygon(BuildingModel model, CellType type, EntityId parent, Vec2[] ring, out BuildingPlacementUndo command)
         {
             command = null;

@@ -772,7 +772,6 @@ namespace XCity
         private static bool AvailableInWorldV2(BuildOption option)
         {
             if (option.WorldMap || !V2.CityInfoOverlayV2.Supports(option.Overlay)) return false;
-            if (option.Tool == BuildTool.CustomPlaza) return false;
             return true;
         }
 

@@ -20,6 +20,8 @@ namespace XCity.V2
         private VehicleSimulationV2 _fleet;
         private CitizenSimulationV2 _walkers;
         private FarmLogisticsV2 _farm;
+        private float _farmDispatch;
+        internal FarmLogisticsV2 Farm => _farm;
         private FreightLogisticsV2 _freight;
         private EmergencyDispatchV2 _emergency;
         private readonly AudioSamplerV2 _audio;
@@ -154,6 +156,12 @@ namespace XCity.V2
             _fleet.Step(dt);
             City.Rails.StepTrains(dt);
             _farm.Step();
+            _farmDispatch += dt;
+            if (_farmDispatch >= GameClock.TickSeconds * 4)
+            {
+                _farmDispatch = 0;
+                _farm.DispatchHarvest();
+            }
             _freight.Step(dt);
             _emergency.Step(dt);
             _remainder += dt;

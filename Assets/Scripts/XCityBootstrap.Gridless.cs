@@ -149,6 +149,7 @@ namespace XCity
                 BuildTool.TrafficLight => UiText.TrafficLightHint,
                 BuildTool.District => UiText.DistrictHint,
                 BuildTool.CustomPark => UiText.CustomParkHint,
+                BuildTool.CustomPlaza => UiText.CustomPlazaHintV2,
                 BuildTool.RaiseTerrain or BuildTool.LowerTerrain => UiText.TerraformHint,
                 BuildTool.LevelTerrain => UiText.LevelTerrainHint,
                 BuildTool.SlopeTerrain => UiText.SlopeTerrainHint,
@@ -196,7 +197,7 @@ namespace XCity
         private bool RoadToolV2 => _activeTool is BuildTool.Road or BuildTool.Bridge or BuildTool.Overpass or BuildTool.AvenueOverpass or
             BuildTool.UnifiedRamp or BuildTool.Sidewalk;
         private float EffectiveLiftV2 => _liftV2 == 0 && _activeTool != BuildTool.Road ? 6 : _liftV2;
-        private bool PolygonToolV2 => _activeTool is BuildTool.District or BuildTool.CustomPark or BuildTool.FarmExtensionV2;
+        private bool PolygonToolV2 => _activeTool is BuildTool.District or BuildTool.CustomPark or BuildTool.CustomPlaza or BuildTool.FarmExtensionV2;
         private bool InspectorToolV2 => _activeTool is BuildTool.SchoolExtensionV2 or BuildTool.FarmExtensionV2 or BuildTool.TrainPurchaseV2;
         private V2.EntityId _actionOwnerV2, _destinationV2;
         private Vec2 _actionPointV2;
@@ -388,6 +389,11 @@ namespace XCity
             else if (_activeTool == BuildTool.CustomPark)
             {
                 if (!city.Buildings.TryPlaceCustomPark(_districtPointsV2.ToArray(), out _))
+                    ShowToast(UiText.InvalidBuildingSite, UiTheme.Warning, UiIcon.Info);
+            }
+            else if (_activeTool == BuildTool.CustomPlaza)
+            {
+                if (!city.Buildings.TryPlaceCustomPlaza(_districtPointsV2.ToArray(), out _))
                     ShowToast(UiText.InvalidBuildingSite, UiTheme.Warning, UiIcon.Info);
             }
             else if (_activeTool == BuildTool.District)

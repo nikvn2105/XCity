@@ -76,6 +76,13 @@ namespace XCity.V2
         private readonly AccessTrips _trips;
         private readonly EntityPool<FarmShipment> _pool = new EntityPool<FarmShipment>();
         private readonly List<FarmShipment> _pending = new List<FarmShipment>();
+        private readonly List<EntityId> _scan = new List<EntityId>();
+        /// <summary>iPhone 11 budget for simultaneous freight trucks.</summary>
+        public const int MaxTrucks = 16;
+        public const int UnitsPerHarvest = 10;
+        public int PendingCount => _pending.Count;
+        public int DeliveredShipments { get; private set; }
+        public int DeliveredUnits { get; private set; }
         public FarmLogisticsV2(BuildingManagerV2 buildings, LaneGraph graph, VehicleSimulationV2 vehicles)
         { _buildings = buildings; _trips = new AccessTrips(graph, vehicles); }
 
@@ -87,6 +94,41 @@ namespace XCity.V2
             shipment.Id = _pool.Allocate(shipment);
             _pending.Add(shipment);
             return shipment;
+        }
+
+        /// <summary>
+        /// Starts one harvest delivery (farm, warehouse, mill, market) for every rice farm that has no truck on the road yet.
+        /// Uses the first reachable warehouse, mill and market. Returns how many deliveries started.
+        /// </summary>
+        public int DispatchHarvest()
+        {
+            _scan.Clear();
+            _buildings.CopyIds(_scan);
+            EntityId warehouse = default, mill = default, market = default;
+            foreach (var id in _scan)
+            {
+                if (!_buildings.TryGet(id, out var b) || b.ParentBuildingId.IsValid) continue;
+                if (!warehouse.IsValid && b.Model == BuildingModel.FarmWarehouse && Access(b).IsValid) warehouse = id;
+                else if (!mill.IsValid && b.Model == BuildingModel.RiceMill && Access(b).IsValid) mill = id;
+                else if (!market.IsValid && b.Model == BuildingModel.Market && Access(b).IsValid) market = id;
+            }
+            if (!warehouse.IsValid || !mill.IsValid || !market.IsValid) return 0;
+            int started = 0;
+            foreach (var id in _scan)
+            {
+                if (_pending.Count >= MaxTrucks) break;
+                if (!_buildings.TryGet(id, out var b) || b.Model != BuildingModel.RiceFarm || b.Type == CellType.FarmField ||
+                    b.ParentBuildingId.IsValid || HasPending(id)) continue;
+                if (Ship(id, warehouse, mill, market, UnitsPerHarvest) != null) started++;
+            }
+            return started;
+        }
+
+        private bool HasPending(EntityId farm)
+        {
+            for (int i = 0; i < _pending.Count; i++)
+                if (_pending[i].Sites[0] == farm) return true;
+            return false;
         }
 
         private bool Site(EntityId id, BuildingModel model) => _buildings.TryGet(id, out var b) && b.Model == model && Access(b).IsValid;
@@ -105,6 +147,8 @@ namespace XCity.V2
                     shipment.Truck = truck;
                     if (++shipment.CompletedLegs == 3)
                     {
+                        DeliveredShipments++;
+                        DeliveredUnits += shipment.Units;
                         _pending.RemoveAt(i);
                         _pool.Release(shipment.Id);
                         continue;

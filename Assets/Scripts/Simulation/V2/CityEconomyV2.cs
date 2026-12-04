@@ -40,6 +40,9 @@ namespace XCity.V2
         public int ResidentialDemand { get; private set; }
         public int CommercialDemand { get; private set; }
         public int IndustrialDemand { get; private set; }
+        /// <summary>Office growth pressure: university and educated residents versus office jobs. Display and office growth only.</summary>
+        public int OfficeDemand { get; private set; }
+        public int OfficeJobs { get; private set; }
         public int Population { get; private set; }
         public int Children { get; private set; }
         public int Workers { get; private set; }
@@ -247,7 +250,7 @@ namespace XCity.V2
 
         private void SimulateEconomy(bool migrate)
         {
-            int publicJobs = 0, retail = 0, industry = 0, vacancies = 0, recycling = 0;
+            int publicJobs = 0, retail = 0, industry = 0, vacancies = 0, recycling = 0, officeJobs = 0;
             _districtNet.Clear();
             HasDistrictAccounts = true;
             UniversityResidents = 0;
@@ -323,7 +326,11 @@ namespace XCity.V2
                     if (b.EducationLevel > 0) EducatedResidents += b.ResidentCount;
                     happiness += (long)homeHappiness * b.ResidentCount;
                 }
-                else if (b.Type == CellType.Commercial) retail += jobs;
+                else if (b.Type == CellType.Commercial)
+                {
+                    retail += jobs;
+                    if (b.Model == BuildingModel.Office || b.Model == BuildingModel.OfficeTower) officeJobs += jobs;
+                }
                 else industry += jobs;
 
                 var policy = (CityPolicy)(_districts?.PolicyFlagsAt(b.DistrictId) ?? 0);
@@ -361,6 +368,8 @@ namespace XCity.V2
             ResidentialDemand = ClampDemand(10 + (retail + industry + publicJobs - Workers) * 100 / Math.Max(40, Workers) - Math.Min(30, vacancies / Math.Max(4, Population / 40)) + TaxShift(0));
             CommercialDemand = ClampDemand(Gap(wantedRetail, retail) + Math.Clamp(Gap(7 + Population * 22 / 100, wantedRetail) / 3, -12, 12) + TaxShift(1));
             IndustrialDemand = ClampDemand(Gap(wantedJobs - wantedRetail, industry + publicJobs) + TaxShift(2));
+            OfficeJobs = officeJobs;
+            OfficeDemand = ComputeOfficeDemand(UniversityResidents, EducatedResidents, officeJobs, TaxShift(1));
         }
 
         private int TaxShift(int zone)
@@ -371,6 +380,14 @@ namespace XCity.V2
 
         private static int Gap(int wanted, int existing) => (int)((long)(wanted - existing) * 100 / Math.Max(20, wanted));
         private static int ClampDemand(int value) => Math.Clamp(value, -100, 100);
+
+        /// <summary>Offices hire graduates: 60% of university residents plus 15% of other educated residents want office work.</summary>
+        internal static int ComputeOfficeDemand(int universityResidents, int educatedResidents, int officeJobs, int taxShift)
+        {
+            int wanted = universityResidents * 60 / 100 + Math.Max(0, educatedResidents - universityResidents) * 15 / 100;
+            if (wanted == 0 && officeJobs == 0) return ClampDemand(taxShift - 10);
+            return ClampDemand(Gap(wanted, officeJobs) + taxShift);
+        }
 
         internal int HomeHappiness(BuildingEntity b)
         {

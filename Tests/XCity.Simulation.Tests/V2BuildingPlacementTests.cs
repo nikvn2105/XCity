@@ -181,5 +181,39 @@ namespace XCity.Tests
             Assert.True(manager.TryPlaceCustomPark(polygon, out _));
             Assert.False(manager.TryPlaceCustomPark(new[] { new Vec2(32, 49), new Vec2(39, 49), new Vec2(39, 54) }, out _));
         }
+    
+        [Fact]
+        public void CustomPlazaUsesPlazaModelAndCannotOverlapParks()
+        {
+            var map = Hillside();
+            var network = new RoadNetworkV2(map.WorldSize);
+            var a = new Vec3(35, 3, 50); var b = a + new Vec3(80, 0, 80 * MathF.Tan(Angle));
+            network.AddEdge(network.AddNode(a), network.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            var manager = new BuildingManagerV2(network, map, Budget);
+            var park = new[] { new Vec2(43, 127), new Vec2(55, 127), new Vec2(55, 137), new Vec2(43, 137) };
+            Assert.True(manager.TryPlaceCustomPark(park, out _));
+            Assert.False(manager.TryPlaceCustomPlaza(park, out _));
+            var plaza = new[] { new Vec2(63, 127), new Vec2(75, 127), new Vec2(75, 131), new Vec2(69, 131), new Vec2(69, 137), new Vec2(63, 137) };
+            int before = manager.Money;
+            Assert.True(manager.TryPlaceCustomPlaza(plaza, out var command));
+            Assert.True(manager.Money <= before);
+            Assert.True(manager.TryGet(command.BuildingId, out var built));
+            Assert.Equal(BuildingModel.Plaza, built.Model);
+            Assert.Equal(CellType.CivicService, built.Type);
+            Assert.Equal(6, built.CustomPolygon.Length);
+            Assert.True(command.Undo());
+            Assert.False(manager.TryGet(command.BuildingId, out _));
+            Assert.False(manager.TryPlaceCustomPlaza(new[] { new Vec2(1, 1), new Vec2(2, 2) }, out _));
+        }
+
+        [Fact]
+        public void OfficeDemandFollowsGraduatesNotRetail()
+        {
+            Assert.True(CityEconomyV2.ComputeOfficeDemand(100, 100, 0, 0) > 0);
+            Assert.True(CityEconomyV2.ComputeOfficeDemand(0, 0, 0, 0) < 0);
+            Assert.True(CityEconomyV2.ComputeOfficeDemand(10, 10, 200, 0) < 0);
+            Assert.Equal(CityEconomyV2.ComputeOfficeDemand(50, 50, 30, 0) + 6, CityEconomyV2.ComputeOfficeDemand(50, 50, 30, 6));
+            Assert.InRange(CityEconomyV2.ComputeOfficeDemand(int.MaxValue / 200, 0, 0, 0), -100, 100);
+        }
     }
 }

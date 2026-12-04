@@ -1462,6 +1462,7 @@ namespace XCity
         public const string TrafficJam = "Kẹt xe";
         public const string CustomNeighborhoodPark = "Công viên khu phố";
         public const string CustomPlaza = "Quảng trường tự vẽ";
+        internal const string CustomPlazaHintV2 = "Kéo để vẽ viền quảng trường, thả tay để xây. Quảng trường không được đè lên đường.";
         public static string CustomParkHint => $"Kéo tô vùng liền nhau từ {MapArea(1)} đến {MapArea(CitySimulation.MaxCustomParkArea)}, có mép giáp đường.";
         public const string CustomParkClear = "Xóa vùng tô";
         public const string CustomParkConfirm = "Xác nhận xây";

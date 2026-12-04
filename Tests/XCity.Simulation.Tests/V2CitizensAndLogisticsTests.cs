@@ -168,6 +168,30 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void FarmHarvestDispatchWaitsForChainAndDeliversOnce()
+        {
+            var city = new City();
+            var farm = city.Place(BuildingModel.RiceFarm, 55);
+            city.Place(BuildingModel.FarmWarehouse, 115);
+            city.Place(BuildingModel.RiceMill, 175);
+            var logistics = new FarmLogisticsV2(city.Buildings, city.Graph, city.Vehicles);
+            Assert.Equal(0, logistics.DispatchHarvest());
+            city.Place(BuildingModel.Market, 240);
+            Assert.Equal(1, logistics.DispatchHarvest());
+            Assert.Equal(0, logistics.DispatchHarvest());
+            Assert.Equal(1, logistics.PendingCount);
+            for (int i = 0; i < 3000 && logistics.DeliveredShipments == 0; i++)
+            {
+                city.TickVehicles();
+                logistics.Step();
+            }
+            Assert.Equal(1, logistics.DeliveredShipments);
+            Assert.Equal(FarmLogisticsV2.UnitsPerHarvest, logistics.DeliveredUnits);
+            Assert.Equal(0, logistics.PendingCount);
+            Assert.True(city.Buildings.TryGet(farm.Id, out _));
+        }
+
+        [Fact]
         public void FactoryExportsByRailAndByWater()
         {
             var city = new City();
