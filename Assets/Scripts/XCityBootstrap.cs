@@ -573,7 +573,7 @@ namespace XCity
 
         private void HandleInput()
         {
-            if (_worldMapPanel.activeSelf || _bankruptPanel != null || SettingsOpen) return;
+            if ((_worldMapPanel != null && _worldMapPanel.activeSelf) || _bankruptPanel != null || SettingsOpen) return;
             if (Input.touchCount > 0)
             {
                 HandleTouch();

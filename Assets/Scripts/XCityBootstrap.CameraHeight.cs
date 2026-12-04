@@ -15,7 +15,7 @@ namespace XCity
         private CameraVerticalStick _cameraHeightStick, _cameraZoomStick;
 
         private bool CanMoveCameraSticks => !MainMenuOpen && !SettingsOpen && !_driverView &&
-            _bankruptPanel == null && !_worldMapPanel.activeSelf;
+            _bankruptPanel == null && (_worldMapPanel == null || !_worldMapPanel.activeSelf);
         private bool CameraVerticalStickHeld => _cameraHeightStick?.IsHeld == true || _cameraZoomStick?.IsHeld == true;
 
         private void SetupCameraVerticalSticks()
