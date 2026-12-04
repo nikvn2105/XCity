@@ -573,41 +573,41 @@ namespace XCity
             }
             if (option.Tool == BuildTool.BusRoute) return UiText.BusRouteHint;
             if (option.Tool == BuildTool.MetroRoute)
-                return UiText.MetroRouteHint + "\n" + UiText.LinearPrice(CitySimulation.MetroTunnelCost);
-            if (option.Tool == BuildTool.Rail) return UiText.LinearPrice(CitySimulation.RailTileCost) + "\n" + UiText.RailTrackHint;
-            if (option.Tool == BuildTool.RailYard) return UiText.Price(CitySimulation.RailYardCost, false) + "\n" + UiText.RailYardHint;
-            if (option.Tool == BuildTool.PortYard) return UiText.Price(CitySimulation.PortYardCost, false) + "\n" + UiText.PortYardHint;
-            if (option.Tool == BuildTool.DoubleRail) return UiText.LinearPrice(CitySimulation.RailTileCost) + "\n" + UiText.DoubleRailHint;
+                return UiText.MetroRouteHint + "\n" + UiText.LinearPrice(CityBuildRules.MetroTunnelCost);
+            if (option.Tool == BuildTool.Rail) return UiText.LinearPrice(CityBuildRules.RailTileCost) + "\n" + UiText.RailTrackHint;
+            if (option.Tool == BuildTool.RailYard) return UiText.Price(CityBuildRules.RailYardCost, false) + "\n" + UiText.RailYardHint;
+            if (option.Tool == BuildTool.PortYard) return UiText.Price(V2.TransitSystemV2.PortYardCost, false) + "\n" + UiText.PortYardHint;
+            if (option.Tool == BuildTool.DoubleRail) return UiText.LinearPrice(CityBuildRules.RailTileCost) + "\n" + UiText.DoubleRailHint;
             if (option.Tool is BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute) return UiText.RailRouteHint;
-            if (option.Tool == BuildTool.TrafficLight) return UiText.Price(CitySimulation.TrafficLightCost, false);
+            if (option.Tool == BuildTool.TrafficLight) return UiText.Price(CityBuildRules.TrafficLightCost, false);
             if (option.Model == BuildingModel.BusDepot)
-                return UiText.Price(CitySimulation.BusDepotCost, false) + "\n" +
-                    UiText.Upkeep(CitySimulation.BusDepotUpkeep) + " · " + UiText.DepotCapacity(CitySimulation.BusDepotRouteCapacity);
+                return UiText.Price(CityBuildRules.BusDepotCost, false) + "\n" +
+                    UiText.Upkeep(CityBuildRules.BusDepotUpkeep) + " · " + UiText.DepotCapacity(CityBuildRules.BusDepotRouteCapacity);
             if (option.Model == BuildingModel.ParkingLot)
-                return UiText.Price(CitySimulation.ParkingLotCost, false) + "\n" +
-                    UiText.Upkeep(CitySimulation.ParkingLotUpkeep) + " · " + UiText.Radius(CitySimulation.ParkingRadius);
+                return UiText.Price(CityBuildRules.ParkingLotCost, false) + "\n" +
+                    UiText.Upkeep(CityBuildRules.ParkingLotUpkeep) + " · " + UiText.Radius(CityBuildRules.ParkingRadius);
             if (option.Model == BuildingModel.BusStop)
-                return UiText.Price(CitySimulation.BusStopCost, false) + "\n" + UiText.Radius(CitySimulation.BusCatchment);
+                return UiText.Price(CityBuildRules.BusStopCost, false) + "\n" + UiText.Radius(CityBuildRules.BusCatchment);
             if (option.Model == BuildingModel.MetroStation)
-                return UiText.Price(CitySimulation.MetroStationCost, false) + "\n" + UiText.Radius(CitySimulation.MetroCatchment);
+                return UiText.Price(CityBuildRules.MetroStationCost, false) + "\n" + UiText.Radius(CityBuildRules.MetroCatchment);
             if (option.Model == BuildingModel.RailStation)
-                return UiText.Price(CitySimulation.RailStationCost, false) + "\n" + UiText.RailStationHint;
-            if (IsTerraformAction(option.Tool)) return UiText.TerraformPrice(CitySimulation.TerraformCostPerLevel);
+                return UiText.Price(CityBuildRules.RailStationCost, false) + "\n" + UiText.RailStationHint;
+            if (IsTerraformAction(option.Tool)) return UiText.TerraformPrice(CityBuildRules.TerraformCostPerLevel);
             if (option.Tool == BuildTool.Bridge)
-                return UiText.BridgePrice(CitySimulation.BridgeTileCost + RoadCatalog.UpgradeCost(RoadType.Street, _activeRoadType),
+                return UiText.BridgePrice(CityBuildRules.BridgeTileCost + RoadCatalog.UpgradeCost(RoadType.Street, _activeRoadType),
                     RoadCatalog.Cost(_activeRoadType)) + "\n" + UiText.Upkeep(RoadCatalog.Upkeep(_activeRoadType));
             if (option.Tool == BuildTool.Road)
-                return UiText.LinearPrice(option.HighwayLevel == 0 ? RoadCatalog.Cost(option.RoadType) : CitySimulation.ElevatedTileCost) + "\n" +
-                    UiText.Upkeep(option.HighwayLevel == 0 ? RoadCatalog.Upkeep(option.RoadType) : CitySimulation.ElevatedUpkeep) + "\n" + UiText.RoadCapacity(RoadCatalog.Capacity(option.RoadType));
+                return UiText.LinearPrice(option.HighwayLevel == 0 ? RoadCatalog.Cost(option.RoadType) : CityBuildRules.ElevatedTileCost) + "\n" +
+                    UiText.Upkeep(option.HighwayLevel == 0 ? RoadCatalog.Upkeep(option.RoadType) : CityBuildRules.ElevatedUpkeep) + "\n" + UiText.RoadCapacity(RoadCatalog.Capacity(option.RoadType));
             if (option.Tool == BuildTool.PowerPlant)
-                return UiText.Price(option.Model == BuildingModel.Default ? CitySimulation.PowerPlantCost : BuildingCatalog.Get(option.Model).Cost, false) +
-                    "\n" + UiText.Upkeep(CitySimulation.PowerUpkeep(option.Model)) + "\n" + UiText.PowerSupply(CitySimulation.PowerCapacity(option.Model)) +
+                return UiText.Price(option.Model == BuildingModel.Default ? CityBuildRules.PowerPlantCost : BuildingCatalog.Get(option.Model).Cost, false) +
+                    "\n" + UiText.Upkeep(BuildingRules.PowerUpkeep(option.Model)) + "\n" + UiText.PowerSupply(BuildingRules.PowerCapacity(option.Model)) +
                     " · " + UiText.SchoolDimensions(BuildingCatalog.Footprint(option.Model)) +
                     (option.Model == BuildingModel.WindPlant ? "\n" + UiText.CleanPower + "\n" + UiText.WindCapacityNote : "");
 
             if (option.Model is BuildingModel.WaterPump or BuildingModel.LargeWaterPump or BuildingModel.SewagePlant or BuildingModel.WastewaterWorks)
             {
-                var source = new CityCell { Type = CellType.CivicService, Model = option.Model };
+                var source = new BuildingFacts { Type = CellType.CivicService, Model = option.Model };
                 return UiText.Price(BuildingCatalog.Get(option.Model).Cost, false) + "\n" +
                     UiText.Upkeep(BuildingCatalog.ServiceUpkeep(option.Model)) + "\n" +
                     UiText.UtilityUsage(UtilityCatalog.Kind(source), UtilityCatalog.Capacity(source)) + " · " +
@@ -623,16 +623,16 @@ namespace XCity
             }
 
             if (option.Model == BuildingModel.Default && IsZoneBuildTool(option.Tool))
-                return UiText.Price(CitySimulation.ZoneCost, true) + (option.DeepZoning ? "\n" + UiText.DeepZoneHint : "");
+                return UiText.Price(CityBuildRules.ZoneCost, true) + (option.DeepZoning ? "\n" + UiText.DeepZoneHint : "");
 
             var item = BuildingCatalog.Get(option.Model);
             var park = ParkCatalog.Get(option.Model);
             int radius = ParkCatalog.IsPark(option.Model) ? park.Radius : ServiceCatalog.Get(option.Model).Radius;
             int baseUpkeep = BuildingCatalog.ServiceUpkeep(option.Model);
-            int upkeep = _worldV2 == null ? _city.FundedUpkeep(option.Model, baseUpkeep) : baseUpkeep;
+            int upkeep = baseUpkeep;
             if (ServiceCatalog.CivicTier(option.Model) != 0)
                 return UiText.Price(item.Cost, false) + " · " + UiText.SchoolDimensions(BuildingCatalog.Footprint(option.Model)) +
-                    "\n" + UiText.Upkeep(upkeep) + "\n" + UiText.Radius(_worldV2 == null ? _city.FundedRadius(option.Model, radius) : radius);
+                    "\n" + UiText.Upkeep(upkeep) + "\n" + UiText.Radius(radius);
             if (item.Type == CellType.Residential || item.Type == CellType.Commercial)
             {
                 Density density = BuildingCatalog.DensityOf(option.Model);
@@ -683,7 +683,6 @@ namespace XCity
             _buildPicker.viewport.offsetMin = new Vector2(UiTheme.SpaceSmall, hasTabs ? BuildPickerTabSpace : UiTheme.SpaceSmall);
             _buildPicker.viewport.offsetMax = new Vector2(-UiTheme.SpaceSmall, hasTabs ? -UiTheme.SpaceSmall : -BuildPickerTabSpace);
             RefreshBuildingStylePicker();
-            ConfigureZoneBuildOverlay();
             FitBuildPicker();
             category.Content.gameObject.SetActive(true);
             _buildPicker.transform.SetAsLastSibling();
@@ -726,7 +725,6 @@ namespace XCity
             category.Content.gameObject.SetActive(false);
             if (category.Group?.Tabs != null) category.Group.Tabs.gameObject.SetActive(false);
             RefreshBuildingStylePicker();
-            ConfigureZoneBuildOverlay();
             RefreshBuildDockState();
             RefreshHUD();
         }
@@ -745,7 +743,6 @@ namespace XCity
             _waitForTouchRelease = false;
             _pinchFirstId = _pinchSecondId = -1;
             StopCameraInertia();
-            if (_pendingBuild != PendingBuild.None) RefreshBuildReview();
             RefreshBuildDockState();
             RefreshHUD();
         }
@@ -771,17 +768,13 @@ namespace XCity
 
         private static bool AvailableInWorldV2(BuildOption option)
         {
-            if (option.WorldMap || !V2.CityInfoOverlayV2.Supports(option.Overlay)) return false;
-            if (option.Tool is BuildTool.UnifiedRamp or BuildTool.Sidewalk or BuildTool.RoadEdit or
-                BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.FerryRoute or BuildTool.RailPassengerRoute or
-                BuildTool.RailFreightRoute or BuildTool.RailYard or BuildTool.PortYard or BuildTool.RailFreightStation or
-                BuildTool.CustomPlaza or BuildTool.Diamond) return false;
+            if (!option.WorldMap && !V2.CityInfoOverlayV2.Supports(option.Overlay)) return false;
             return true;
         }
 
         private void PickBuildOption(BuildCategory category, BuildOption option)
         {
-            if (option.UnlockPopulation > BuildUnlockPopulation || (_worldV2 == null && _city.IsLandmarkBuilt(option.Model))) return;
+            if (option.UnlockPopulation > BuildUnlockPopulation) return;
             CloseBuildPicker();
             if (option.WorldMap)
             {
@@ -813,13 +806,8 @@ namespace XCity
         private void SetBuildBarOverlay(CityOverlayMode mode)
         {
             CancelGesture();
-            if (!_buildViewOnly && mode != CityOverlayMode.None && mode != SelectedOverlay) ClearRoadAnchor();
             if (_activeTool == BuildTool.District && mode != CityOverlayMode.District) SelectTool(BuildTool.Pan);
-            if (IsRailRouteTool && mode == CityOverlayMode.PublicTransit)
-            {
-                _railOverview = true;
-                SelectTool(BuildTool.Pan);
-            }
+            if ((_activeTool is BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute) && mode == CityOverlayMode.PublicTransit) SelectTool(BuildTool.Pan);
             if (mode is CityOverlayMode.Traffic or CityOverlayMode.FarmSoil or CityOverlayMode.ResidentialGrowth && SelectedOverlay != mode && _activeTool != BuildTool.Pan)
                 SelectTool(BuildTool.Pan);
             ApplyMapOverlay(mode);
@@ -827,20 +815,9 @@ namespace XCity
             RefreshHUD();
         }
 
-        private CityOverlayMode SelectedOverlay => _worldV2?.Overlay ?? _overlays?.Mode ?? CityOverlayMode.None;
+        private CityOverlayMode SelectedOverlay => _worldV2.Overlay;
 
-        private void ApplyMapOverlay(CityOverlayMode mode)
-        {
-            if (_worldV2 != null)
-            {
-                _worldV2.Overlay = mode;
-                return;
-            }
-            _overlays.SetMode(mode);
-            _cityRenderer?.SetMapOverlay(mode);
-            Shader.SetGlobalFloat("_XCityInfoView", mode is CityOverlayMode.None or CityOverlayMode.Traffic or
-                CityOverlayMode.District or CityOverlayMode.PublicTransit ? 0f : 1f);
-        }
+        private void ApplyMapOverlay(CityOverlayMode mode) => _worldV2.Overlay = mode;
 
         private void SelectTool(BuildTool tool)
         {
@@ -863,7 +840,6 @@ namespace XCity
             _activeZoneLotDensity = Density.Low;
             CloseBuildPicker();
             RefreshBuildingStylePicker();
-            ConfigureZoneBuildOverlay();
             _inspectedCell = null;
             _shoreWarningUntil = 0f;
             RefreshBuildDockState();
@@ -876,23 +852,8 @@ namespace XCity
             _activeFingerId = -1;
             _waitForTouchRelease = false;
             _pinchFirstId = _pinchSecondId = -1;
-            CancelContainerYardChoice();
             CloseRailPurchase();
-            CloseRoadEdit();
-            if (_farmDeliveryInspection.IsOpen) CloseFarmDeliveryInspector();
-            _infoReturn = null;
-            if (_infoMoreActions != null) CloseInspectorMore();
-            ClearCustomParkSelection();
-            ClearSidewalkSelection();
-            CancelSchoolWingPlacement();
-            CancelFarmPlacement();
-            EndTerrainSelection();
-            ClearPlacementGesture();
-            ClearRoadAnchor();
-            ClearBusDraft();
-            ClearMetroDraft();
-            ClearRailDraft();
-            ClearFerryDraft();
+            CancelWorldGestureV2();
         }
 
         private void RefreshBuildBar()
@@ -965,8 +926,7 @@ namespace XCity
                 bool visible = _worldV2 == null || AvailableInWorldV2(option);
                 card.Button.gameObject.SetActive(visible);
                 if (!visible) continue;
-                bool alreadyBuilt = _worldV2 == null && _city.IsLandmarkBuilt(option.Model);
-                bool unlocked = option.UnlockPopulation <= BuildUnlockPopulation && !alreadyBuilt;
+                bool unlocked = option.UnlockPopulation <= BuildUnlockPopulation;
                 card.Button.interactable = unlocked && (card.DetailPanel == null || !card.DetailPanel.activeSelf);
                 bool chosen = category.IsMap ? !option.WorldMap && SelectedOverlay == option.Overlay :
                     !ViewingMap && _activeTool == option.Tool && _activeBuildingModel == option.Model &&
@@ -979,8 +939,7 @@ namespace XCity
                 card.Picture.color = unlocked ? Color.white : Color.Lerp(Color.white, UiTheme.TextMuted, .35f);
                 card.Glyph.color = unlocked ? tint : UiTheme.TextMuted;
                 card.Details.color = unlocked ? UiTheme.TextSoft : UiTheme.TextMuted;
-                card.Lock.text = alreadyBuilt ? UiText.LandmarkBuilt :
-                    unlocked ? "" : card.UnlockText;
+                card.Lock.text = unlocked ? "" : card.UnlockText;
                 card.Details.text = option.Tool == BuildTool.Bridge
                     ? BuildCardSummary(option, BuildOptionStats(option, false)) : card.Summary;
                 RefreshCardGallery(card, option);

@@ -21,24 +21,19 @@ namespace XCity
         private RectTransform _infoPanel;
         private RectTransform _infoClip;
         private Text _infoBody;
-        private RectTransform _infoModularContent;
         private Text _infoTitle;
         private Text _infoSubtitle;
         private Image _infoBadge;
         private Text _infoGlyph;
         private Coroutine _infoSlide;
         private bool _infoOpen;
-        private Vector2Int? _infoCell;
         private RectTransform _infoViewport;
-        private GameObject _infoActions;
         private Button _infoDemolish;
         private Text _infoDemolishLabel;
         private Text _infoDemolishIcon;
-        private Coroutine _infoFocus;
         private Coroutine _infoDemolitionTimeout;
         private (Vector2Int Cell, CellType Type, BuildingModel Model, int Cost, int BridgeGroup)? _infoDemolition;
         private float _activeInfoPanelWidth = InfoPanelWidth;
-        private string _infoModularSignature;
         [System.Flags]
         private enum InspectorGroup { Infrastructure = 1, Services = 2, Growth = 4, People = 8, Details = 16, Overlays = 32 }
 
@@ -115,7 +110,7 @@ namespace XCity
             scrollArea.raycastTarget = true;
             var viewport = _infoViewport = scrollArea.rectTransform;
             viewport.gameObject.AddComponent<RectMask2D>();
-            var scroll = _infoScroll = viewport.gameObject.AddComponent<ScrollRect>();
+            var scroll = viewport.gameObject.AddComponent<ScrollRect>();
             scroll.viewport = viewport;
             scroll.horizontal = false;
             scroll.movementType = ScrollRect.MovementType.Clamped;
@@ -204,64 +199,6 @@ namespace XCity
             text.alignment = TextAnchor.MiddleLeft;
             text.supportRichText = false;
             return button;
-        }
-
-        private static bool IsInfoCellInBounds(Vector2Int point) =>
-            point.x >= 0 && point.y >= 0 && point.x < GridSize && point.y < GridSize;
-
-        private bool TryGetInfoActionCell(out Vector2Int point)
-        {
-            point = _trafficRoad >= 0
-                ? new Vector2Int(_trafficRoad / GridSize, _trafficRoad % GridSize)
-                : _inspectedCell.GetValueOrDefault();
-            return ViewingMap && (_trafficRoad >= 0 || _inspectedCell.HasValue) &&
-                IsInfoCellInBounds(point) && _city.GetCell(point.x, point.y).Type != CellType.Empty;
-        }
-
-        private void FocusInspectedCell()
-        {
-            if (!TryGetInfoActionCell(out Vector2Int point)) return;
-            ResetInfoDemolition();
-            BeginCameraFlight(point, requireInspection: _trafficRoad < 0);
-        }
-
-        private void BeginCameraFlight(Vector2Int point, bool requireInspection)
-        {
-            if (_infoFocus != null) StopCoroutine(_infoFocus);
-            Vector3 start = _camTarget;
-            FocusCamera(start);
-            _infoFocus = StartCoroutine(FlyToCell(point, start, _camDistance, requireInspection));
-        }
-
-        private IEnumerator FlyToCell(Vector2Int cell, Vector3 start, float startDistance, bool requireInspection)
-        {
-            float x = (cell.x + 0.5f) * CellSize, z = (cell.y + 0.5f) * CellSize;
-            var target = new Vector3(x, FocusSurfaceY(x, z), z);
-            Vector3 expectedTarget = _camTarget;
-            float expectedDistance = _camDistance;
-            float startTime = Time.unscaledTime;
-            while (true)
-            {
-                yield return null;
-                if (!ViewingMap || (requireInspection && _inspectedCell != cell) || _isDragging ||
-                    CameraVerticalStickHeld ||
-                    _camTarget != expectedTarget || !Mathf.Approximately(_camDistance, expectedDistance))
-                    break;
-
-                float progress = Mathf.Clamp01((Time.unscaledTime - startTime) / InfoFocusSeconds);
-                float eased = Mathf.SmoothStep(0f, 1f, progress);
-                if (progress >= 1f)
-                {
-                    FocusCamera(target);
-                    _camDistance = InfoFocusDistance;
-                    UpdateCameraTransform();
-                    break;
-                }
-                _camTarget = expectedTarget = Vector3.Lerp(start, target, eased);
-                _camDistance = expectedDistance = Mathf.Lerp(startDistance, InfoFocusDistance, eased);
-                UpdateCameraTransform();
-            }
-            _infoFocus = null;
         }
 
         private void ResetInfoDemolition()

@@ -13,7 +13,7 @@ namespace XCity.V2
         private readonly Material _material;
         private readonly Mesh _mesh = new Mesh { name = "City information" };
         private readonly GameObject _root;
-        private (CityOverlayMode Mode, long Tick, int Buildings, int Roads, int X, int Z) _shown;
+        private (CityOverlayMode Mode, long Tick, int Buildings, int Roads, int Transit, int Districts, int Terrain, int X, int Z) _shown;
 
         internal CityInfoOverlayV2(Transform parent, RestoredCityV2 city)
         {
@@ -30,13 +30,12 @@ namespace XCity.V2
             _root.SetActive(false);
         }
 
-        internal static bool Supports(CityOverlayMode mode) => mode is CityOverlayMode.None or
-            CityOverlayMode.Power or CityOverlayMode.Water or CityOverlayMode.Garbage or CityOverlayMode.Services or
-            CityOverlayMode.Education or CityOverlayMode.Environment or CityOverlayMode.LandValue or CityOverlayMode.Traffic;
+        // Every overlay mode except PollutedWater, which is an always-on water tint and not in the overlay list.
+        internal static bool Supports(CityOverlayMode mode) => mode != CityOverlayMode.PollutedWater;
 
         internal void Draw(CityOverlayMode mode, Vector3 target)
         {
-            var state = (mode, _city.Economy.TickCount, _city.Buildings.Version, _city.Roads.Version,
+            var state = (mode, _city.Economy.TickCount, _city.Buildings.Version, _city.Roads.Version, _city.Transit.Version, _city.Districts.Version, _city.Terrain.Version,
                 Mathf.FloorToInt(target.x / 64), Mathf.FloorToInt(target.z / 64));
             if (state == _shown) return;
             _shown = state;
@@ -81,16 +80,37 @@ namespace XCity.V2
                         CityOverlayMode.Water => b.Watered && !b.DirtyWater ? 1 : 0,
                         CityOverlayMode.Garbage => (b.Coverage & CoverageV2.Garbage) != 0 ? 1 : 0,
                         CityOverlayMode.Education => (b.Coverage & CoverageV2.Education) != 0 ? 1 : 0,
-                        CityOverlayMode.Services => b.Coverage != 0 ? 1 : 0,
+                        CityOverlayMode.Services => (b.Coverage & (CoverageV2.Fire | CoverageV2.Health | CoverageV2.Police)) != 0 ? 1 : 0,
                         CityOverlayMode.Environment => 1 - _city.Economy.Fields.SampleAirPollution(b.Footprint.Center) / 100,
+                        // V2 has no per-building age record: tint homes by the city's working-age share.
+                        CityOverlayMode.Age => b.Type == CellType.Residential ? WorkingAgeShare() : -1,
+                        CityOverlayMode.Happiness => b.Type == CellType.Residential ? 1 - Mathf.Clamp01(b.HousingStress / 3f) :
+                            _city.Economy.Fields.SampleLandValue(b.Footprint.Center) / 100,
+                        CityOverlayMode.District => _city.Districts.TryFindDistrictAt(b.Footprint.Center, out _) ? 1 : 0,
+                        CityOverlayMode.PublicTransit => HasStop(b.Access.EdgeId) ? 1 : 0,
+                        CityOverlayMode.FarmSoil => 1 - Mathf.Clamp01(_city.Buildings.Terrain.SampleSlope(b.Footprint.Center.X, b.Footprint.Center.Z) * 2),
+                        CityOverlayMode.ResidentialGrowth => b.Type == CellType.Residential ? Mathf.Clamp01(b.Level / 3f) : -1,
                         _ => _city.Economy.Fields.SampleLandValue(b.Footprint.Center) / 100
                     };
+                    if (score < 0) continue;
                     b.Footprint.GetCorners(corners);
                     float y = b.Position.Y + .15f;
                     _builder.AddQuad(Point(corners[0], y), Point(corners[1], y), Point(corners[2], y), Point(corners[3], y), Vector3.up, Tint(score));
                 }
             }
             _builder.ApplyTo(_mesh);
+        }
+
+        private float WorkingAgeShare() => _city.Economy.Population == 0 ? 0 :
+            Mathf.Clamp01((float)_city.Economy.Workers / _city.Economy.Population);
+
+        private bool HasStop(EntityId edge)
+        {
+            if (!edge.IsValid) return false;
+            var stops = _city.Transit.Stops;
+            for (int i = 0; i < stops.Count; i++)
+                if (stops[i].EdgeId.Value == edge) return true;
+            return false;
         }
 
         private static Color32 Tint(float score) => Color.Lerp(new Color(.92f, .28f, .17f), new Color(.18f, .77f, .38f), score);

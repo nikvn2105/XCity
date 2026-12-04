@@ -45,7 +45,7 @@ namespace XCity
             }
             else
             {
-                float water = BridgeProfile.WaterSurface - center.y - BuildingVisual.BaseHeight;
+                float water = WaterSurface.SeaLevel - center.y - BuildingVisual.BaseHeight;
                 if (model == BuildingModel.FerryTerminal) BuildFerryDock(mesh, front, water, detail);
                 else BuildMarina(mesh, front, water, detail);
             }

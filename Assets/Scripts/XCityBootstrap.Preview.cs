@@ -54,39 +54,6 @@ namespace XCity
             else yield return CaptureGridlessCity();
         }
 
-        private Vector3 BuildDiamondPreview(out DiamondInterchange diamond)
-        {
-            bool sandbox = _city.Sandbox;
-            _city.Sandbox = true;
-            try
-            {
-                for (int x = 280; x < GridSize - 20; x++)
-                for (int z = 160; z < GridSize - 20; z++)
-                {
-                    if (!WorldTerrain.IsLand(x - 17, z) || !WorldTerrain.IsLand(x + 17, z)) continue;
-                    var segment = new RoadSegment(x - 16.5f, z + .5f, x + .5f, z + .5f,
-                        x + 17.5f, z + .5f, RoadType.Highway);
-                    if (!_city.TryBuildSegment(segment, out _)) continue;
-                    if (!_city.TryBuildDiamond(x, z))
-                    {
-                        _city.TryUndoBuild();
-                        continue;
-                    }
-                    diamond = _city.DiamondAt(x, z);
-                    var approaches = new (int, int)[4];
-                    for (int side = -1; side <= 1; side += 2)
-                    {
-                        for (int i = 0; i < approaches.Length; i++) approaches[i] = (x, z + side * (i + 6));
-                        _city.TryBuildRoad(approaches, RoadType.Street);
-                    }
-                    float offset = CitySimulation.LegacyOffset;
-                    return new Vector3((x + .5f - offset) * CellSize, diamond.Height, (z + .5f - offset) * CellSize);
-                }
-            }
-            finally { _city.Sandbox = sandbox; }
-            throw new InvalidOperationException("Could not place the diamond interchange preview.");
-        }
-
         private sealed class StarterPreviewCapture : IDisposable
         {
             private readonly Camera _camera;

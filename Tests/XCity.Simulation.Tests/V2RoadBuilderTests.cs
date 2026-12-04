@@ -155,7 +155,14 @@ namespace XCity.Tests
             var n = new RoadNetworkV2();
             var highway = Existing(n, Line(20, 160, 320, 160, elevated ? 5 : 0), RoadKind.Highway,
                 elevated ? RoadElevationMode.Elevated : RoadElevationMode.Ground);
-            Assert.True(RoadBuilderV2.TryPlaceDiamondInterchange(n, null, highway, .5f, 80, RoadKind.Street, out var record, out var reason), reason.ToString());
+            int edgesBefore = n.EdgeCount;
+            Assert.True(RoadBuilderV2.QuoteDiamondInterchange(n, null, highway, .5f, out var preview, out var reason), reason.ToString());
+            Assert.Equal(7, preview.Length);
+            Assert.Equal(edgesBefore, n.EdgeCount);
+            var economy = new CityEconomyV2(new BuildingManagerV2(n, new ContinuousHeightmap(), 100000));
+            int cash = economy.Money;
+            Assert.True(economy.TryPlaceDiamond(highway, .5f, RoadKind.Street, out var undo, out var redo, out reason), reason.ToString());
+            Assert.Equal(cash - RoadBuilderV2.DiamondInterchangeCost, economy.Money);
             var edges = new List<EntityId>(); n.QueryEdgesInBounds(new Bounds2D(0, 0, 400, 400), edges);
             int ramps = 0, streets = 0;
             foreach (var id in edges)
@@ -165,7 +172,13 @@ namespace XCity.Tests
                 if (e.Kind == RoadKind.Street) { streets++; Assert.Equal(elevated ? RoadElevationMode.Ground : RoadElevationMode.Elevated, e.Elevation); }
             }
             Assert.Equal(4, ramps); Assert.Equal(3, streets);
-            Assert.True(record.Undo()); Assert.True(n.TryGetEdge(highway, out _));
+            Assert.True(undo());
+            Assert.True(n.TryGetEdge(highway, out _));
+            Assert.Equal(cash, economy.Money);
+            Assert.Equal(edgesBefore, n.EdgeCount);
+            Assert.True(redo());
+            Assert.Equal(cash - RoadBuilderV2.DiamondInterchangeCost, economy.Money);
+            Assert.Equal(edges.Count, n.EdgeCount);
         }
 
         [Fact]

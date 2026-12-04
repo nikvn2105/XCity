@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
+using XCity.V2;
 
 namespace XCity
 {
@@ -58,7 +59,7 @@ namespace XCity
                     var info = BuildingCatalog.Get(model);
                     if (string.IsNullOrEmpty(info.Name))
                         throw new InvalidOperationException($"No building catalog data for {model}.");
-                    var cell = new CityCell { Type = info.Type, Model = model, Level = 1, Height = info.Height };
+                    var cell = new BuildingVisual { Type = info.Type, Model = model, Level = 1, Height = info.Height };
                     if (model == BuildingModel.RailStation)
                     {
                         cell.RailStationFacing = RoadConnections.North;
@@ -87,9 +88,9 @@ namespace XCity
                     int variants = BuildingStyleCatalog.Count(type, BuildingModel.Default, density);
                     for (int size = 1; size <= 4; size++)
                     {
-                        if (size > 1 && !CitySimulation.IsZoneLotSize(type, density, size)) continue;
+                        if (size > 1 && !CityBuildRules.IsZoneLotSize(type, density, size)) continue;
                         int count = size == 1 ? variants : BuildingStyleCatalog.ZoneLotStyleCount(type, size);
-                        var cell = CitySimulation.ZoneLotModel(type, density);
+                        var cell = new BuildingVisual { Type = type, Level = type == CellType.Residential ? (int)density + 1 : 1, Height = BuildingRules.ZoneLotHeight(type, density) };
                         for (int style = 0; style < count; style++)
                         {
                             if (size == 1)
@@ -105,11 +106,7 @@ namespace XCity
                     }
                 }
 
-                BuildDiamondPreview(out var diamond);
-                _cityRenderer.BuildCardDiamond(mesh, diamond);
-                stageRenderer.sharedMaterial = _vertexColorMat;
-                camera.transform.rotation = Quaternion.LookRotation(new Vector3(-.42f, -1.5f, -1f), Vector3.up);
-                CaptureMesh("tool/diamond-interchange");
+                CaptureDiamond();
 
                 if (entries.Count % pageCapacity != 0) SavePage();
                 var index = new BuildArtIndex { pageSize = BuildArtPageSize, tileSize = BuildArtTile, pages = pages, entries = entries.ToArray() };
@@ -130,27 +127,68 @@ namespace XCity
                 Destroy(mesh);
             }
 
-            void BuildNamed(CityCell cell)
+            void BuildNamed(BuildingVisual cell)
             {
                 BuildingFootprint footprint = BuildingCatalog.Footprint(cell.Model);
                 if (cell.Type == CellType.School)
                     BuildingMeshFactory.BuildSchoolCampus(builder, cell, Vector3.zero, 0,
                         footprint.Width * CellSize, footprint.Depth * CellSize, detailed: true);
-                else if (CitySimulation.IsMarinePort(cell.Model))
+                else if (BuildingRules.IsMarinePort(cell.Model))
                 {
                     BuildingMeshFactory.BuildMarinePort(builder, cell.Model, Vector3.zero, 0, CellSize, detail: true);
                     float halfWidth = footprint.Width * CellSize * .5f;
                     float quay = footprint.Depth * CellSize * .5f;
                     builder.AddFlatQuad(-halfWidth, quay, halfWidth, quay + 4f,
-                        BridgeProfile.WaterSurface - .05f, new Color32(55, 120, 143, 255));
+                        WaterSurface.SeaLevel - .05f, new Color32(55, 120, 143, 255));
                 }
-                else if (CitySimulation.IsFarm(cell.Model) || CitySimulation.IsFarmFreightBuilding(cell.Model))
+                else if (BuildingRules.IsFarm(cell.Model) || BuildingRules.IsFarmFreightBuilding(cell.Model))
                     BuildingMeshFactory.BuildFarmBuilding(builder, cell.Model, Vector3.zero, 0, detail: true);
                 else
                 {
                     BuildingMeshFactory.Build(builder, 0, 0, cell, 0, Vector3.zero);
                     if (cell.Model == BuildingModel.RailStation)
-                        _cityRenderer.AddBuildCardTracks(builder);
+                        AddCardTracks(builder);
+                }
+            }
+
+            void CaptureDiamond()
+            {
+                var map = new ContinuousHeightmap(65, 4);
+                var network = new RoadNetworkV2(256);
+                var a = new Vec3(8, 0, 128);
+                var b = new Vec3(248, 0, 128);
+                var highway = network.AddEdge(network.AddNode(a), network.AddNode(b), CubicBezier3D.Line(a, b),
+                    RoadKind.Highway);
+                if (!RoadBuilderV2.TryPlaceDiamondInterchange(network, map, highway, .5f, 70, RoadKind.Street,
+                    out _, out var failure))
+                    throw new InvalidOperationException($"V2 card interchange: {failure}");
+
+                var ribbonRoot = new GameObject("Build card interchange");
+                using var ribbon = new RoadRibbonRenderer(ribbonRoot.transform, network, map,
+                    _vertexColorMat, _vertexColorMat, _waterMat, _waterMat, roadsOnly: true);
+                camera.transform.rotation = Quaternion.LookRotation(new Vector3(-.42f, -1.5f, -1f), Vector3.up);
+                stageRenderer.enabled = false;
+                try
+                {
+                    var bounds = new Bounds(new Vector3(128, 3, 128), new Vector3(240, 10, 152));
+                    CaptureMesh("tool/diamond-interchange", bounds, () =>
+                    {
+                        ribbon.Refresh(camera, int.MaxValue);
+                        foreach (var filter in ribbonRoot.GetComponentsInChildren<MeshFilter>())
+                            filter.gameObject.layer = stage.layer;
+                    });
+                }
+                finally { Destroy(ribbonRoot); }
+            }
+
+            void AddCardTracks(MeshBuilder destination)
+            {
+                for (int row = 0; row < 2; row++)
+                {
+                    float z = row * CellSize;
+                    float half = CellSize * 1.5f;
+                    RailAndLogisticsRendererV2.AddTrackMesh(destination,
+                        CubicBezier3D.Line(new Vec3(-half, .07f, z), new Vec3(half, .07f, z)));
                 }
             }
 
@@ -161,10 +199,10 @@ namespace XCity
                 CaptureMesh(key);
             }
 
-            void CaptureMesh(string key)
+            void CaptureMesh(string key, Bounds? customBounds = null, Action prepare = null)
             {
-                if (mesh.vertexCount == 0) throw new InvalidOperationException($"Empty build-card mesh: {key}.");
-                Bounds bounds = mesh.bounds;
+                if (customBounds == null && mesh.vertexCount == 0) throw new InvalidOperationException($"Empty build-card mesh: {key}.");
+                Bounds bounds = customBounds ?? mesh.bounds;
                 Vector3 e = bounds.extents;
                 Vector3 right = camera.transform.right, up = camera.transform.up;
                 float halfWidth = Mathf.Abs(right.x) * e.x + Mathf.Abs(right.y) * e.y + Mathf.Abs(right.z) * e.z;
@@ -174,6 +212,7 @@ namespace XCity
                 camera.transform.position = bounds.center - camera.transform.forward * distance;
                 camera.farClipPlane = distance + e.magnitude + 4f;
 
+                prepare?.Invoke();
                 camera.Render();
                 RenderTexture.active = target;
                 tile.ReadPixels(new Rect(0, 0, tileSize, tileSize), 0, 0, false);

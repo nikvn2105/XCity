@@ -144,36 +144,5 @@ namespace XCity
             _diagnosisControlV2.gameObject.SetActive(diagnosis.Length != 0);
             if (diagnosis.Length != 0) UiButtonCaption(_diagnosisControlV2).text = diagnosis;
         }
-
-        private readonly struct InspectorTarget
-        {
-            internal readonly Vector2Int Point;
-            internal readonly CellType Type;
-            internal readonly BuildingModel Model;
-            internal readonly bool Upper, Traffic;
-
-            internal InspectorTarget(Vector2Int point, CityCell cell, bool upper, bool traffic)
-            {
-                Point = point;
-                Type = cell.Type;
-                Model = cell.Model;
-                Upper = upper;
-                Traffic = traffic;
-            }
-        }
-
-        private InspectorTarget? _infoPin;
-        private (InspectorTarget Target, CityOverlayMode Overlay, Vector3 Center, float Distance, float Pitch, float Yaw,
-            float Height, int TrafficHeading, InspectorGroup Groups, bool Upgrades, float ScrollOffset)? _infoReturn;
-        private RectTransform _infoMoreActions;
-        private Text _infoPinCaption;
-        private Button _infoPinButton, _infoPrimaryButton, _infoMoreButton;
-
-        private void CloseInspectorMore()
-        {
-            _infoMoreActions.gameObject.SetActive(false);
-            ResetInfoDemolition();
-        }
-
     }
 }

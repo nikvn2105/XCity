@@ -355,6 +355,130 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void DemoEconomyContinuesAfterCheckpointLikeUninterruptedRun()
+        {
+            string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,
+                "../../../../../Assets/Resources/XCityDemoCityV2.json"));
+            var demo = (CitySnapshotV2)Decode(File.ReadAllText(path), typeof(CitySnapshotV2));
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(demo, out var uninterrupted));
+            for (int tick = 0; tick < 200; tick++) uninterrupted.Economy.Tick();
+
+            var checkpoint = CitySnapshotV2.Capture(uninterrupted);
+            var decoded = (CitySnapshotV2)Decode(Encode(checkpoint), typeof(CitySnapshotV2));
+            UnityJsonSaveTests.LikeJsonUtility(decoded);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(decoded, out var restored));
+            for (int tick = 0; tick < 50; tick++)
+            {
+                uninterrupted.Economy.Tick();
+                restored.Economy.Tick();
+            }
+
+            Assert.True(restored.Economy.Population > 0);
+            Assert.Equal(uninterrupted.Economy.TickCount, restored.Economy.TickCount);
+            Assert.Equal(uninterrupted.Economy.Population, restored.Economy.Population);
+            Assert.Equal(uninterrupted.Economy.Money, restored.Economy.Money);
+            CompareSavedFields(CitySnapshotV2.Capture(uninterrupted), CitySnapshotV2.Capture(restored), typeof(CitySnapshotV2));
+        }
+
+        [Fact]
+        public void NewlyBuiltDistrictAndTransitContinueAcrossCheckpoint()
+        {
+            var terrain = new ContinuousHeightmap(257, 8);
+            for (int x = 90; x <= 102; x++)
+                for (int z = 40; z <= 44; z++) terrain.SetHeight(x * terrain.VertexResolution + z, -.5f);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var districts = new DistrictManagerV2(terrain.WorldSize);
+            var buildings = new BuildingManagerV2(roads, terrain, 1500000, districts: districts);
+            var city = new RestoredCityV2(new CityEconomyV2(buildings, districts), MapSpec.Classic,
+                new RailNetworkV2(terrain.WorldSize), null, null, default);
+            EntityId Build(float x, float z, float endX, float endZ, RoadKind kind)
+            {
+                var request = new RoadBuildRequest
+                {
+                    Curve = CubicBezier3D.Line(new Vec3(x, 0, z), new Vec3(endX, 0, endZ)),
+                    Kind = kind, Budget = city.Economy.Money
+                };
+                Assert.True(RoadBuilderV2.QuoteRoad(roads, terrain, request, out var quote), quote.Failure.ToString());
+                Assert.True(city.Economy.TryBuildRoad(quote));
+                var matches = new System.Collections.Generic.List<EntityId>();
+                roads.QueryEdgesInRadius(new Vec2((x + endX) / 2, (z + endZ) / 2), 2, matches);
+                return Assert.Single(matches);
+            }
+
+            var street = Build(100, 300, 820, 300, RoadKind.Street);
+            var highway = Build(100, 700, 820, 700, RoadKind.Highway);
+            Assert.True(city.Economy.TryPlaceDiamond(highway, .5f, RoadKind.Street, out _, out var failure), failure.ToString());
+            city.Zones.SyncWithRoadNetwork();
+            Assert.True(city.Zones.FillEdgeSide(street, 1, ZoneCategory.Residential, ZoneDensity.Low) > 0);
+            Assert.True(city.Zones.AssignZoneInBrush(new Vec2(520, 309), 40, ZoneCategory.Commercial, ZoneDensity.Low) > 0);
+            Assert.True(city.Zones.AssignZoneInBrush(new Vec2(680, 309), 40, ZoneCategory.Industrial, ZoneDensity.Low) > 0);
+
+            var district = city.Districts.CreateDistrict("Ven phố", 2, new[] { new Vec2(95, 260), new Vec2(825, 260),
+                new Vec2(825, 330), new Vec2(95, 330) });
+            Assert.True(district.IsValid);
+            Assert.True(city.Districts.UpdateMetadata(district, "Ven phố", 2, (uint)CityPolicy.Recycling));
+            Assert.True(city.Economy.TryTakeLoan());
+            city.Economy.SetTaxRate(TaxZone.Commercial, 11);
+            Place(BuildingModel.FusionPlant, 180, 310);
+            Place(BuildingModel.WaterPump, 775, 310);
+            Place(BuildingModel.Clinic, 275, 310);
+            Place(BuildingModel.Market, 320, 310);
+            Place(BuildingModel.Factory, 375, 310);
+            Place(BuildingModel.Office, 420, 310);
+            for (int i = 0; i < 6; i++)
+            {
+                var home = Place(BuildingModel.Apartment, 470 + i * 30, 285);
+                ref var occupied = ref buildings.GetSimulationRef(home);
+                occupied.ResidentCount = 12;
+            }
+            var stopA = city.Transit.FindOrAddStop(street, 40, 1, out _);
+            var stopB = city.Transit.FindOrAddStop(street, 500, 1, out _);
+            Assert.True(city.Economy.TryBuildTransitRoute(city.Transit, TransitModeV2.Bus, new[] { stopA, stopB }, "Tuyến phố", out _));
+
+            city.Lanes.Build(roads, terrain);
+            Assert.True(city.Transit.TryGetStop(stopA, out var from));
+            Assert.True(city.Transit.TryGetStop(stopB, out var to));
+            Assert.True(city.Lanes.TryFindBusStopLane(from, out var startLane, out float startDistance));
+            Assert.True(city.Lanes.TryFindBusStopLane(to, out var endLane, out _));
+            Assert.True(city.Lanes.EdgeLanes[startLane.Index].Forward);
+            Assert.Equal(startLane, endLane);
+            var route = new System.Collections.Generic.List<LaneId>();
+            Assert.True(city.Lanes.FindVehiclePath(startLane, endLane, RoadLaneAgents.Bus, route));
+            var signals = new TrafficSignalSystemV2(roads, city.Lanes);
+            var fleet = new VehicleSimulationV2(roads, city.Lanes, signals);
+            var bus = fleet.Spawn(VehicleRole.Bus, route, startDistance);
+            Assert.True(bus.IsValid);
+            Assert.True(fleet.SetBusStop(bus, new BusStopV2(street, to.Distance, to.Side), 4));
+            bool stopped = false;
+            for (int i = 0; i < 1200 && !stopped; i++)
+            {
+                signals.Step(.1f);
+                fleet.Step(.1f);
+                stopped = fleet.TryGetVehicle(bus, out var vehicle) && vehicle.DwellTimer > 0;
+            }
+            Assert.True(stopped);
+
+            for (int i = 0; i < 200; i++) city.Economy.Tick();
+            var copy = (CitySnapshotV2)Decode(Encode(CitySnapshotV2.Capture(city)), typeof(CitySnapshotV2));
+            UnityJsonSaveTests.LikeJsonUtility(copy);
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(copy, out var resumed));
+            for (int i = 0; i < 50; i++)
+            {
+                city.Economy.Tick();
+                resumed.Economy.Tick();
+            }
+            Assert.True(resumed.Economy.Population > 0);
+            Assert.Single(resumed.Transit.Routes);
+            CompareSavedFields(CitySnapshotV2.Capture(city), CitySnapshotV2.Capture(resumed), typeof(CitySnapshotV2));
+
+            EntityId Place(BuildingModel model, float x, float z)
+            {
+                Assert.True(buildings.TryPlaceManual(model, new Vec2(x, z), 0, 1, out var placed), model.ToString());
+                return placed.BuildingId;
+            }
+        }
+
+        [Fact]
         public void RoadGhostUsesTheSameSplitAndJunctionAsCommit()
         {
             var roads = new RoadNetworkV2();
@@ -402,6 +526,34 @@ namespace XCity.Tests
                 Assert.Empty(Directory.GetFiles(directory));
             }
             finally { Directory.Delete(directory, true); }
+        }
+
+        [Fact]
+        public void VersionTwoSlotsKeepTheirOwnSummaryAndBackupWhenAnotherSlotIsDeleted()
+        {
+            string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            try
+            {
+                string firstPath = Path.Combine(directory, "slot-1.v2.json");
+                var first = new CitySnapshotStoreV2(firstPath, Encode, Decode);
+                var second = new CitySnapshotStoreV2(Path.Combine(directory, "slot-2.v2.json"), Encode, Decode);
+                var city = RestoredCityV2.Create(MapSpec.Classic);
+                first.Write(city, "Một");
+                second.Write(city, "Hai");
+                city.Economy.Tick();
+                first.Write(city, "Ngày mới");
+                Assert.True(File.Exists(firstPath + ".bak"));
+                Assert.Equal("Ngày mới", first.ReadSummary().name);
+                Assert.Equal(2, first.ReadSummary().FormatVersion);
+                File.WriteAllText(firstPath + ".tmp", "{");
+                first.Delete();
+                Assert.False(first.Exists);
+                Assert.Single(Directory.GetFiles(directory));
+                Assert.Equal("Hai", second.ReadSummary().name);
+                Assert.Equal(SnapshotLoadResult.Success, second.Load(out var untouched));
+                Assert.Equal(0, untouched.Economy.TickCount);
+            }
+            finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
         }
 
         [Fact]

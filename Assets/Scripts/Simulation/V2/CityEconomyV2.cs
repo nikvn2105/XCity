@@ -40,6 +40,55 @@ namespace XCity.V2
         public int ResidentialDemand { get; private set; }
         public int CommercialDemand { get; private set; }
         public int IndustrialDemand { get; private set; }
+        /// <summary>Office growth pressure: university and educated residents versus office jobs. Display and office growth only.</summary>
+        public int OfficeDemand { get; private set; }
+        public int OfficeJobs { get; private set; }
+
+        // Loans: same terms as the classic city. Each loan pays LoanAmount now and adds LoanRepaid to the balance,
+        // repaid LoanRepayment per tick.
+        public const int LoanAmount = 20000, LoanRepaid = 24000, LoanRepayment = 250, MaxLoanBalance = 3 * LoanRepaid;
+        public const int DefaultFunding = 100, MinFunding = 50, MaxFunding = 150, FundingStep = 10;
+        public int LoanBalance { get; private set; }
+        public bool CanTakeLoan => LoanBalance + LoanRepaid <= MaxLoanBalance;
+        private readonly int[] _funding = { DefaultFunding, DefaultFunding, DefaultFunding, DefaultFunding };
+
+        public bool TryTakeLoan()
+        {
+            if (!CanTakeLoan) return false;
+            _buildings.ApplyOperatingResult(LoanAmount);
+            LoanBalance += LoanRepaid;
+            return true;
+        }
+
+        /// <summary>Service grant in percent for Education, Health, Police and Fire. Upkeep scales with it.</summary>
+        public int GetFunding(BudgetService service) => (int)service < _funding.Length ? _funding[(int)service] : DefaultFunding;
+
+        public void SetFunding(BudgetService service, int percent)
+        {
+            if ((int)service >= _funding.Length) return;
+            _funding[(int)service] = Math.Clamp(percent, MinFunding, MaxFunding);
+        }
+
+        // Default funding is saved as an empty array, so saves that never touched funding stay byte-identical.
+        internal int[] CaptureFunding()
+        {
+            foreach (int percent in _funding)
+                if (percent != DefaultFunding) return (int[])_funding.Clone();
+            return Array.Empty<int>();
+        }
+
+        internal void RestoreManagement(int loanBalance, int[] funding)
+        {
+            LoanBalance = Math.Clamp(loanBalance, 0, MaxLoanBalance);
+            for (int i = 0; i < _funding.Length; i++)
+                _funding[i] = funding != null && i < funding.Length ? Math.Clamp(funding[i], MinFunding, MaxFunding) : DefaultFunding;
+        }
+
+        private static int FundingSlot(CoverageV2 coverage) =>
+            (coverage & CoverageV2.Education) != 0 ? (int)BudgetService.Education :
+            (coverage & CoverageV2.Health) != 0 ? (int)BudgetService.Health :
+            (coverage & CoverageV2.Police) != 0 ? (int)BudgetService.Police :
+            (coverage & CoverageV2.Fire) != 0 ? (int)BudgetService.Fire : -1;
         public int Population { get; private set; }
         public int Children { get; private set; }
         public int Workers { get; private set; }
@@ -109,6 +158,7 @@ namespace XCity.V2
             Budget = statistics.Budget.Value;
             for (int i = 0; i < Math.Min(3, snapshot.Policies?.Length ?? 0); i++)
                 SetTaxRate((TaxZone)i, snapshot.Policies[i].Rate);
+            RestoreManagement(snapshot.LoanBalance, snapshot.ServiceFunding);
             Fields.RefreshPollution(_roads, _buildings);
             Utilities.RefreshUtilities(Hour);
             Fields.RefreshLand(_buildings);
@@ -120,13 +170,110 @@ namespace XCity.V2
 
         public void SetTaxRate(TaxZone zone, int rate) => _taxRates[(int)zone] = Math.Clamp(rate, 0, TaxRules.MaxTaxRate);
 
-        public bool TryBuildRoad(RoadBuildPlan plan)
+        public bool TryBuildRoad(RoadBuildPlan plan) => TryBuildRoad(plan, out _);
+
+        // The undo reverts the road command and refunds the price only while it is still the latest road edit.
+        public bool TryBuildRoad(RoadBuildPlan plan, out Func<bool> undo) =>
+            TryBuildRoad(plan, out undo, out _);
+
+        internal bool TryBuildRoad(RoadBuildPlan plan, out Func<bool> undo, out Func<bool> redo)
         {
+            redo = null;
+            undo = null;
             if (plan == null || plan.EstimatedCost > Money ||
-                !RoadBuilderV2.CommitRoad(_roads, _buildings.Terrain, plan, out _)) return false;
-            _buildings.ApplyOperatingResult(-plan.EstimatedCost);
-            _roadCapex += plan.EstimatedCost;
+                !RoadBuilderV2.CommitRoad(_roads, _buildings.Terrain, plan, out var record)) return false;
+            (undo, redo) = Charge(plan.EstimatedCost, record.Undo, record.Redo);
             return true;
+        }
+
+        public bool TryPlaceDiamond(EntityId highwayEdge, float splitT, RoadKind crossKind, out Func<bool> undo,
+            out RoadBuildFailure failure) =>
+            TryPlaceDiamond(highwayEdge, splitT, crossKind, out undo, out _, out failure);
+
+        internal bool TryPlaceDiamond(EntityId highwayEdge, float splitT, RoadKind crossKind, out Func<bool> undo,
+            out Func<bool> redo, out RoadBuildFailure failure)
+        {
+            undo = redo = null;
+            failure = RoadBuildFailure.InsufficientFunds;
+            if (Money < RoadBuilderV2.DiamondInterchangeCost) return false;
+            if (!RoadBuilderV2.TryPlaceDiamondInterchange(_roads, _buildings.Terrain, highwayEdge, splitT, 80, crossKind,
+                out var record, out failure)) return false;
+            (undo, redo) = Charge(RoadBuilderV2.DiamondInterchangeCost, record.Undo, record.Redo);
+            return true;
+        }
+
+        public bool TryEditRoad(EntityId edge, RoadKind kind, RoadEditFlags flags, out Func<bool> undo, out RoadBuildFailure failure) =>
+            TryEditRoad(edge, kind, flags, out undo, out _, out failure);
+
+        internal bool TryEditRoad(EntityId edge, RoadKind kind, RoadEditFlags flags, out Func<bool> undo,
+            out Func<bool> redo, out RoadBuildFailure failure)
+        {
+            undo = redo = null;
+            if (!_roads.TryGetEdge(edge, out var current))
+            {
+                failure = RoadBuildFailure.InvalidTarget;
+                return false;
+            }
+            int price = QuoteRoadEdit(edge, kind);
+            failure = RoadBuildFailure.InsufficientFunds;
+            if (price > Money) return false;
+            if (!RoadBuilderV2.TryEditEdge(_roads, edge, kind, flags, out var record, out failure)) return false;
+            if (record != null) (undo, redo) = Charge(price, record.Undo, record.Redo);
+            return true;
+        }
+
+        public int QuoteRoadEdit(EntityId edge, RoadKind kind)
+        {
+            if (!_roads.TryGetEdge(edge, out var current) || kind == current.Kind) return 0;
+            return (int)Math.Ceiling(current.Length *
+                Math.Max(0, RoadProfile.Get(kind).CostPerMeter - RoadProfile.Get(current.Kind).CostPerMeter));
+        }
+
+        // Capital spending outside the road network (transit routes, stops, yards).
+        public bool TrySpend(int amount)
+        {
+            if (amount < 0 || amount > Money) return false;
+            _buildings.ApplyOperatingResult(-amount);
+            _roadCapex += amount;
+            return true;
+        }
+
+        internal bool TryBuildTransitRoute(TransitSystemV2 transit, TransitModeV2 mode, IReadOnlyList<SavedId> stops,
+            string name, out Func<bool> undo) => TryBuildTransitRoute(transit, mode, stops, name, out undo, out _);
+
+        internal bool TryBuildTransitRoute(TransitSystemV2 transit, TransitModeV2 mode, IReadOnlyList<SavedId> stops,
+            string name, out Func<bool> undo, out Func<bool> redo)
+        {
+            undo = redo = null;
+            if (stops == null) return false;
+            int price = TransitSystemV2.RouteCost(mode, stops.Count);
+            if (price > Money || !transit.TryCreateRoute(mode, stops, name, out var route)) return false;
+            var savedStops = new SavedId[stops.Count];
+            for (int i = 0; i < savedStops.Length; i++) savedStops[i] = stops[i];
+            (undo, redo) = Charge(price, () => transit.RemoveRoute(route),
+                () =>
+                {
+                    if (!transit.TryCreateRoute(mode, savedStops, name, out var restored)) return false;
+                    route = restored;
+                    return true;
+                });
+            return true;
+        }
+
+        internal (Func<bool> Undo, Func<bool> Redo) Charge(int price, Func<bool> undo, Func<bool> redo)
+        {
+            TrySpend(price);
+            return (() =>
+            {
+                if (!undo()) return false;
+                _buildings.ApplyOperatingResult(price);
+                _roadCapex -= price;
+                return true;
+            }, () =>
+            {
+                if (Money < price || !redo()) return false;
+                return TrySpend(price);
+            });
         }
 
         internal RailNetworkV2 PassengerRail { get; set; }
@@ -187,7 +334,7 @@ namespace XCity.V2
 
         private void SimulateEconomy(bool migrate)
         {
-            int publicJobs = 0, retail = 0, industry = 0, vacancies = 0, recycling = 0;
+            int publicJobs = 0, retail = 0, industry = 0, vacancies = 0, recycling = 0, officeJobs = 0;
             _districtNet.Clear();
             HasDistrictAccounts = true;
             UniversityResidents = 0;
@@ -211,6 +358,11 @@ namespace XCity.V2
                 var cell = UtilitiesV2.Facts(b);
                 var kind = UtilityCatalog.Kind(cell);
                 int upkeep = UtilityCatalog.Upkeep(cell, kind == UtilityKind.Power ? BuildingRules.PowerUpkeep(b.Model) : BuildingCatalog.ServiceUpkeep(b.Model));
+                if (kind == UtilityKind.None)
+                {
+                    int slot = FundingSlot(b.Coverage);
+                    if (slot >= 0 && _funding[slot] != DefaultFunding) upkeep = upkeep * _funding[slot] / DefaultFunding;
+                }
                 Book(b.DistrictId, -upkeep);
                 if (kind == UtilityKind.Power) budget.Power += upkeep;
                 else if (kind is UtilityKind.Water or UtilityKind.Sewage) budget.WaterAndSewage += upkeep;
@@ -263,7 +415,11 @@ namespace XCity.V2
                     if (b.EducationLevel > 0) EducatedResidents += b.ResidentCount;
                     happiness += (long)homeHappiness * b.ResidentCount;
                 }
-                else if (b.Type == CellType.Commercial) retail += jobs;
+                else if (b.Type == CellType.Commercial)
+                {
+                    retail += jobs;
+                    if (b.Model == BuildingModel.Office || b.Model == BuildingModel.OfficeTower) officeJobs += jobs;
+                }
                 else industry += jobs;
 
                 var policy = (CityPolicy)(_districts?.PolicyFlagsAt(b.DistrictId) ?? 0);
@@ -293,6 +449,13 @@ namespace XCity.V2
             budget.RailOperations = PassengerRail?.PassengerOperatingCost ?? 0;
             Book(default, -budget.RailOperations);
             budget.Policies = recycling * TaxRules.RecyclingFeePer100Units / 100;
+            int repayment = Math.Min(LoanBalance, LoanRepayment);
+            if (repayment > 0)
+            {
+                budget.Loan = repayment;
+                LoanBalance -= repayment;
+                _buildings.ApplyOperatingResult(-repayment);
+            }
             _buildings.ApplyOperatingResult(budget.OperatingNet);
             CumulativeOperatingResult += budget.OperatingNet;
             Budget = budget;
@@ -301,6 +464,8 @@ namespace XCity.V2
             ResidentialDemand = ClampDemand(10 + (retail + industry + publicJobs - Workers) * 100 / Math.Max(40, Workers) - Math.Min(30, vacancies / Math.Max(4, Population / 40)) + TaxShift(0));
             CommercialDemand = ClampDemand(Gap(wantedRetail, retail) + Math.Clamp(Gap(7 + Population * 22 / 100, wantedRetail) / 3, -12, 12) + TaxShift(1));
             IndustrialDemand = ClampDemand(Gap(wantedJobs - wantedRetail, industry + publicJobs) + TaxShift(2));
+            OfficeJobs = officeJobs;
+            OfficeDemand = ComputeOfficeDemand(UniversityResidents, EducatedResidents, officeJobs, TaxShift(1));
         }
 
         private int TaxShift(int zone)
@@ -311,6 +476,14 @@ namespace XCity.V2
 
         private static int Gap(int wanted, int existing) => (int)((long)(wanted - existing) * 100 / Math.Max(20, wanted));
         private static int ClampDemand(int value) => Math.Clamp(value, -100, 100);
+
+        /// <summary>Offices hire graduates: 60% of university residents plus 15% of other educated residents want office work.</summary>
+        internal static int ComputeOfficeDemand(int universityResidents, int educatedResidents, int officeJobs, int taxShift)
+        {
+            int wanted = universityResidents * 60 / 100 + Math.Max(0, educatedResidents - universityResidents) * 15 / 100;
+            if (wanted == 0 && officeJobs == 0) return ClampDemand(taxShift - 10);
+            return ClampDemand(Gap(wanted, officeJobs) + taxShift);
+        }
 
         internal int HomeHappiness(BuildingEntity b)
         {

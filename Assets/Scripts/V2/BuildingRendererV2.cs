@@ -105,7 +105,8 @@ namespace XCity.V2
                 if (b.CustomPolygon != null)
                 {
                     JunctionSolver.TriangulatePolygon(b.CustomPolygon, _triangles);
-                    var color = b.Type == CellType.FarmField ? new Color32(153, 148, 77, 255) : new Color32(99, 154, 83, 255);
+                    var color = b.Type == CellType.FarmField ? new Color32(153, 148, 77, 255) :
+                        b.Model == BuildingModel.Plaza ? new Color32(176, 170, 158, 255) : new Color32(99, 154, 83, 255);
                     for (int i = 0; i < _triangles.Count; i += 3)
                         _pages.Reserve(3).AddTriangle(Vertex(i), Vertex(i + 1), Vertex(i + 2), Vector3.up, color);
                     Vector3 Vertex(int i) { var p = b.CustomPolygon[_triangles[i]]; return new Vector3(p.X, origin.y + .03f, p.Z); }
@@ -118,9 +119,8 @@ namespace XCity.V2
             }
         }
 
-        internal static void BuildLocal(MeshBuilder mesh, BuildingEntity b, bool full)
-        {
-            var cell = new BuildingVisual
+        internal static BuildingVisual VisualOf(BuildingEntity b) =>
+            new BuildingVisual
             {
                 Type = b.Type,
                 Model = b.Model,
@@ -132,6 +132,10 @@ namespace XCity.V2
                 LotDepth = (byte)(b.Depth / 4),
                 HasUtilityModule = b.HasUtilityModule
             };
+
+        internal static void BuildLocal(MeshBuilder mesh, BuildingEntity b, bool full)
+        {
+            var cell = VisualOf(b);
             if (b.Model == BuildingModel.RailStation)
             {
                 cell.RailStationLayout = 1;

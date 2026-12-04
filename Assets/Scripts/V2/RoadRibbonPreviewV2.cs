@@ -243,36 +243,30 @@ namespace XCity.V2
 
         private IEnumerator Benchmark()
         {
-            // Same straight street, map seed, fixed camera, resolution, and per-tile detail on both paths.
+            // Archived V1 capture of the same street, seed, camera and 1280x720 resolution.
+            const int baselineDrawCalls = 44;
             var map = ContinuousHeightmap.FromMapSpec(MapSpec.Classic);
             var net = new RoadNetworkV2();
             float cx = map.StartPosition.X, cz = map.StartPosition.Z;
             var a = new Vec3(cx - 16, map.SampleHeight(cx - 16, cz), cz); var b = new Vec3(cx + 16, map.SampleHeight(cx + 16, cz), cz);
             net.AddEdge(net.AddNode(a), net.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
-            var legacyRoot = new GameObject("Baseline map");
-            var baseline = LegacyRoadBenchmark.Create(MapSpec.Classic, _surface, _water, legacyRoot.transform);
-            legacyRoot.SetActive(false);
             Open(net, map); _camera.orthographicSize = 45; Aim(cx, cz); _renderer.Refresh(_camera, int.MaxValue);
-            for (int x = 0; x < 64; x++) for (int z = 0; z < 64; z++) baseline.SetDetail(x, z, _renderer.DetailAt(x, z), false);
-            baseline.FlushUrgentFarBlocks(); baseline.RebuildDirtyChunks(int.MaxValue);
             var recorder = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Draw Calls Count", 1);
-            var medians = new long[2]; var counts = new long[9];
-            for (int mode = 0; mode < 2; mode++)
+            var counts = new long[9];
+            for (int i = 0; i < 12; i++)
             {
-                _world.SetActive(mode == 1); legacyRoot.SetActive(mode == 0);
-                for (int i = 0; i < 12; i++)
-                {
-                    yield return null; yield return new WaitForEndOfFrame();
-                    if (i >= 3) counts[i - 3] = recorder.Valid ? recorder.LastValue : 0;
-                }
-                Array.Sort(counts); medians[mode] = counts[4];
+                yield return null;
+                yield return new WaitForEndOfFrame();
+                if (i >= 3) counts[i - 3] = recorder.Valid ? recorder.LastValue : 0;
             }
+            Array.Sort(counts);
+            long median = counts[4];
             recorder.Dispose();
-            if (medians[0] <= 0 || medians[1] <= 0 || medians[1] > medians[0])
-                throw new InvalidOperationException($"Matched draw call check failed: {medians[0]} -> {medians[1]}");
-            string report = $"matched street draw calls (median of 9 frames): v1={medians[0]}, v2={medians[1]}, peak vertices/page={_renderer.PeakPageVertices}, screen={Screen.width}x{Screen.height}, gpu={SystemInfo.graphicsDeviceName}";
+            if (median <= 0 || median > baselineDrawCalls)
+                throw new InvalidOperationException($"Matched draw call check failed: {baselineDrawCalls} -> {median}");
+            string report = $"matched street draw calls (median of 9 frames): archived v1={baselineDrawCalls}, v2={median}, peak vertices/page={_renderer.PeakPageVertices}, screen={Screen.width}x{Screen.height}, gpu={SystemInfo.graphicsDeviceName}";
             File.WriteAllText(Path.Combine(_directory, "benchmark.txt"), report); Debug.Log(report);
-            baseline.Dispose(); Destroy(legacyRoot); Close();
+            Close();
         }
     }
 }

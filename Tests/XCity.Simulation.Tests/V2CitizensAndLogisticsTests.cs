@@ -168,6 +168,30 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void FarmHarvestDispatchWaitsForChainAndDeliversOnce()
+        {
+            var city = new City();
+            var farm = city.Place(BuildingModel.RiceFarm, 55);
+            city.Place(BuildingModel.FarmWarehouse, 115);
+            city.Place(BuildingModel.RiceMill, 175);
+            var logistics = new FarmLogisticsV2(city.Buildings, city.Graph, city.Vehicles);
+            Assert.Equal(0, logistics.DispatchHarvest());
+            city.Place(BuildingModel.Market, 240);
+            Assert.Equal(1, logistics.DispatchHarvest());
+            Assert.Equal(0, logistics.DispatchHarvest());
+            Assert.Equal(1, logistics.PendingCount);
+            for (int i = 0; i < 3000 && logistics.DeliveredShipments == 0; i++)
+            {
+                city.TickVehicles();
+                logistics.Step();
+            }
+            Assert.Equal(1, logistics.DeliveredShipments);
+            Assert.Equal(FarmLogisticsV2.UnitsPerHarvest, logistics.DeliveredUnits);
+            Assert.Equal(0, logistics.PendingCount);
+            Assert.True(city.Buildings.TryGet(farm.Id, out _));
+        }
+
+        [Fact]
         public void FactoryExportsByRailAndByWater()
         {
             var city = new City();
@@ -199,6 +223,58 @@ namespace XCity.Tests
             Assert.True(ship.Exported && ship.Loaded && ferry.Exported);
             Assert.Equal(0, Vec3.DistanceSq(dock.Offshore, ship.VesselPosition));
             Assert.Empty(rail.Trains);
+        }
+
+        [Fact]
+        public void FerryRouteRunsBothWaysAndStopsWhenWaterwayCloses()
+        {
+            var city = new City();
+            EntityId Terminal(float x)
+            {
+                var b = city.Place(BuildingModel.RailStation, x);
+                Assert.True(b.Access.IsValid);
+                var id = new EntityId(100 + (int)x, 1);
+                city.Buildings.RestoreBuilding(new BuildingEntity
+                {
+                    Id = id, Model = BuildingModel.FerryTerminal, Width = 12, Depth = 12,
+                    Position = P(x, 116), Access = b.Access,
+                    Footprint = Obb2D.FromAngle(new Vec2(x, 116), 6, 6, 0)
+                });
+                return id;
+            }
+
+            var first = Terminal(130);
+            var last = Terminal(180);
+            var transit = new TransitSystemV2(null, null);
+            Assert.True(transit.TryCreateRoute(TransitModeV2.Ferry, new[] { new SavedId(first), new SavedId(last) },
+                "Tuyến phà", out _));
+            var freight = new FreightLogisticsV2(city.Buildings, city.Graph, city.Vehicles, new RailNetworkV2(512));
+            freight.ServeFerryRoutes(transit);
+            freight.Step(1);
+            Assert.Empty(freight.Active);
+
+            for (int x = 0; x < city.Map.VertexResolution; x++)
+                for (int z = 33; z < city.Map.VertexResolution; z++)
+                    city.Map.SetHeight(x * city.Map.VertexResolution + z, -4);
+
+            freight.Step(1);
+            var outbound = Assert.Single(freight.Active);
+            Assert.True(outbound.IsFerry);
+            Assert.True(outbound.VesselForward.X > .9f);
+            freight.Step(10);
+            Assert.True(outbound.Exported);
+            freight.Step(1);
+            var inbound = Assert.Single(freight.Active);
+            Assert.Same(outbound, inbound);
+            Assert.True(inbound.VesselForward.X < -.9f);
+            freight.Step(.1f);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 300; i++) freight.Step(1);
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+            for (int z = 33; z < city.Map.VertexResolution; z++)
+                city.Map.SetHeight(39 * city.Map.VertexResolution + z, 4);
+            freight.Step(1);
+            Assert.Empty(freight.Active);
         }
 
         [Theory]

@@ -72,6 +72,7 @@ namespace XCity
                 {
                     GrowthSector.Housing => economy.ResidentialDemand,
                     GrowthSector.Retail => economy.CommercialDemand,
+                    GrowthSector.Office => economy.OfficeDemand,
                     _ => economy.IndustrialDemand
                 };
                 _growthScores[i].color = score > 0 ? UiTheme.Residential :

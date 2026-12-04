@@ -6,60 +6,15 @@ namespace XCity.Tests
 {
     // Unity's JsonUtility never yields null: it writes a null array as [] and a null string as "".
     // The System.Text.Json codec used elsewhere keeps nulls, so those tests cannot see this.
-    [Collection("WorldMap")]
     public sealed class UnityJsonSaveTests
     {
         [Fact]
-        public void FreshCityWithRoad_LoadsAfterUnityStyleRoundTrip()
+        public void EmptyV2CityLoadsAfterUnityStyleRoundTrip()
         {
-            var (x, z) = NetworkTests.FindLand(196, 4, 12);
-            var city = new CitySimulation();
-            for (int dz = 0; dz < 8; dz++) Assert.True(city.TrySetCell(x, z + dz, CellType.Road));
-
-            var snapshot = city.CreateSnapshot();
+            var snapshot = V2.CitySnapshotV2.Capture(V2.RestoredCityV2.Create(MapSpec.Classic));
             LikeJsonUtility(snapshot);
-            Assert.True(CitySimulation.TryRestore(snapshot, out var restored));
-            Assert.Equal(CellType.Road, restored.GetCell(x, z + 3).Type);
-        }
-
-        [Fact]
-        public void EmptyCity_LoadsAfterUnityStyleRoundTrip()
-        {
-            var snapshot = new CitySimulation().CreateSnapshot();
-            LikeJsonUtility(snapshot);
-            Assert.True(CitySimulation.TryRestore(snapshot, out _));
-        }
-
-        [Fact]
-        public void CityWithRouteDistrictAndPolicy_LoadsAfterUnityStyleRoundTrip()
-        {
-            var (x, z) = NetworkTests.FindLand(196, 4, 12);
-            var city = new CitySimulation();
-            for (int dz = 0; dz < 12; dz++) Assert.True(city.TrySetCell(x + 1, z + dz, CellType.Road));
-            Assert.True(city.TrySetCell(x, z + 1, CellType.CivicService, BuildingModel.BusStop));
-            Assert.True(city.TrySetCell(x, z + 10, CellType.CivicService, BuildingModel.BusStop));
-            Assert.True(city.TryCreateBusRoute(new[] { CitySimulation.CellIndex(x, z + 10), CitySimulation.CellIndex(x, z + 1) }));
-            int district = city.CreateDistrict();
-            Assert.True(city.TryPaintDistrict(new[] { CitySimulation.CellIndex(x, z + 4) }, district));
-            Assert.True(city.SetPolicy(district, CityPolicy.Recycling, true));
-
-            var snapshot = city.CreateSnapshot();
-            LikeJsonUtility(snapshot);
-            Assert.True(CitySimulation.TryRestore(snapshot, out var restored));
-            Assert.Single(restored.BusRoutes);
-        }
-
-        [Fact]
-        public void BundledSampleCity_LoadsAfterUnityStyleRoundTrip()
-        {
-            string json = System.IO.File.ReadAllText(System.IO.Path.Combine(
-                AppContext.BaseDirectory, "../../../../../Tests/Fixtures/legacy-city.json"));
-            var options = new System.Text.Json.JsonSerializerOptions { IncludeFields = true };
-            var snapshot = System.Text.Json.JsonSerializer.Deserialize<CitySnapshot>(json, options);
-            LikeJsonUtility(snapshot);
-            MapSpec previous = WorldTerrain.Current;
-            try { Assert.True(CitySimulation.TryRestore(snapshot, out _)); }
-            finally { WorldTerrain.Use(previous); }
+            Assert.Equal(V2.SnapshotLoadResult.Success, V2.CitySnapshotV2.Restore(snapshot, out var restored));
+            Assert.Equal(0, restored.Roads.EdgeCount);
         }
 
         internal static void LikeJsonUtility(object value)

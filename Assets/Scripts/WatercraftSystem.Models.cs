@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace XCity
 {
-    internal sealed partial class WatercraftSystem
+    internal static partial class WatercraftSystem
     {
         private static readonly Color32 BootTopRed = new Color32(124, 46, 40, 255);
         private static readonly Color32 BootTopDark = new Color32(42, 50, 58, 255);

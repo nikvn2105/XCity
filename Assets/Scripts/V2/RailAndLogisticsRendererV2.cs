@@ -94,6 +94,12 @@ namespace XCity.V2
 
         private void BuildTrack(CubicBezier3D curve)
         {
+            AddTrackMesh(_builder, curve, Flush);
+            if (_builder.VertexCount > 0) Flush();
+        }
+
+        internal static void AddTrackMesh(MeshBuilder builder, CubicBezier3D curve, Action flush = null)
+        {
             curve.SampleAtDistance(0, out var previous, out var direction);
             for (float s = 0; s < curve.Length;)
             {
@@ -106,19 +112,18 @@ namespace XCity.V2
                 for (int sign = -1; sign <= 1; sign += 2)
                 {
                     float offset = sign * .72f;
-                    _builder.AddQuad(a + rightA * (offset - .05f), b + rightB * (offset - .05f),
+                    builder.AddQuad(a + rightA * (offset - .05f), b + rightB * (offset - .05f),
                         b + rightB * (offset + .05f), a + rightA * (offset + .05f), Vector3.up, Steel);
                 }
                 var cross = rightA * 1.17f;
                 var half = RoadRibbonRenderer.Vector(direction) * .14f;
                 a -= Vector3.up * .04f;
-                _builder.AddQuad(a - cross - half, a + cross - half, a + cross + half, a - cross + half, Vector3.up, Timber);
-                if (_builder.VertexCount >= 60000) Flush();
+                builder.AddQuad(a - cross - half, a + cross - half, a + cross + half, a - cross + half, Vector3.up, Timber);
+                if (builder.VertexCount >= 60000) flush?.Invoke();
                 s = next;
                 previous = position;
                 direction = tangent;
             }
-            if (_builder.VertexCount > 0) Flush();
         }
 
         private void Flush()

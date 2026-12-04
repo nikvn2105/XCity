@@ -36,6 +36,8 @@ namespace XCity.V2
             internal EntityId Origin, Destination;
         }
 
+        internal static int TrackCost(float length) => (int)Math.Ceiling(length / CityBuildRules.MetersPerCell * CityBuildRules.RailTileCost);
+
         public const float CarSpacing = 12, BogieSpacing = 7;
         private readonly EntityPool<RailNode> _nodes = new EntityPool<RailNode>();
         private readonly EntityPool<RailEdge> _edges = new EntityPool<RailEdge>();
@@ -71,7 +73,12 @@ namespace XCity.V2
         internal event Action<Bounds2D> TrackAdded;
         public EntityId AddEdge(EntityId from, EntityId to, CubicBezier3D curve)
         {
-            var id = RestoreEdge(default, from, to, curve);
+            return AddTrackedEdge(default, from, to, curve);
+        }
+
+        internal EntityId AddTrackedEdge(EntityId id, EntityId from, EntityId to, CubicBezier3D curve)
+        {
+            id = RestoreEdge(id, from, to, curve);
             TrackAdded?.Invoke(curve.ComputeBounds2D(4));
             return id;
         }
@@ -114,6 +121,8 @@ namespace XCity.V2
         }
 
         private readonly Dictionary<EntityId, (RailEdge Original, EntityId Tail)> _splits = new Dictionary<EntityId, (RailEdge, EntityId)>();
+
+        internal bool IsPlatformSplit(EntityId node) => _splits.ContainsKey(node);
 
         internal void UndoPlatformSplit(EntityId middle)
         {
@@ -441,6 +450,8 @@ namespace XCity.V2
             _trainIds.Add(id);
             return id;
         }
+
+        internal bool HasTrain(EntityId id) => _trains.IsAlive(id);
 
         public bool HasArrived(EntityId id) => _trains.TryGet(id, out var train) &&
             train.Distance >= train.Stations[train.Route.Length] - CarSpacing * .5f;

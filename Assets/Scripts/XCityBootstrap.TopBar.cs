@@ -35,7 +35,7 @@ namespace XCity
         private Image _hudOverlayMark;
         private Button _powerWarning;
         private Button _waterWarning;
-        private Button _trafficWarning;
+        private Button _trafficWarning, _redoBuildButton;
 
         private RectTransform _toastRoot;
         private readonly List<Toast> _toasts = new List<Toast>(MaxToasts);
@@ -121,6 +121,11 @@ namespace XCity
             _undoButton = CreateIconButton(_topButtons, UiIcon.Undo, "UndoBuild", UiTheme.BodySize);
             _undoButton.image.color = Color.clear;
             _undoButton.onClick.AddListener(UndoBuild);
+            _redoBuildButton = CreateIconButton(_topButtons, UiIcon.Undo, "RedoBuild", UiTheme.BodySize);
+            _redoBuildButton.image.color = Color.clear;
+            _redoBuildButton.GetComponentInChildren<Text>().rectTransform.localScale = new Vector3(-1, 1, 1);
+            _redoBuildButton.onClick.AddListener(RedoWorldV2);
+            _redoBuildButton.gameObject.SetActive(false);
             CreateDivider(_topButtons);
             SetupHudWarnings();
 
@@ -390,12 +395,7 @@ namespace XCity
         private float FocusSurfaceY(float worldX, float worldZ)
         {
             if (_worldV2 != null) return _worldV2.City.Terrain.SampleHeight(worldX, worldZ);
-            return WorldTerrain.SurfaceY(worldX, worldZ, CellSize);
-        }
-
-        private void FocusActiveFire()
-        {
-            if (_emergencies != null && _emergencies.HasActiveFire) FocusCamera(_emergencies.FireWorldPos);
+            return 0f;
         }
 
         private void DismissToast(Toast toast)

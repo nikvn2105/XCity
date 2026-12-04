@@ -24,7 +24,7 @@ namespace XCity
             RoadType.Boulevard => BoulevardPrice,
             RoadType.Pedestrian => 220,
             RoadType.Highway => 320,
-            _ => CitySimulation.RoadCost
+            _ => CityBuildRules.RoadCost
         };
 
         public static int Upkeep(RoadType type) => type switch
@@ -32,7 +32,7 @@ namespace XCity
             RoadType.Avenue => AvenueUpkeep,
             RoadType.Highway => 5,
             RoadType.Boulevard or RoadType.Pedestrian => BoulevardUpkeep,
-            _ => CitySimulation.RoadUpkeep
+            _ => CityBuildRules.RoadUpkeep
         };
 
         public static int Capacity(RoadType type) => type switch
@@ -40,7 +40,7 @@ namespace XCity
             RoadType.Avenue => AvenueCapacity,
             RoadType.Highway => AvenueCapacity * 2,
             RoadType.OneWay => OneWayCapacity,
-            _ => CitySimulation.CommutersPerRoad
+            _ => CityBuildRules.CommutersPerRoad
         };
 
         internal static int UpgradeCost(RoadType previous, RoadType next) => Math.Max(0, Cost(next) - Cost(previous));

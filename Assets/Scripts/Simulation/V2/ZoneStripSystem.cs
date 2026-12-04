@@ -417,17 +417,22 @@ namespace XCity.V2
             if ((byte)density > (byte)ZoneDensity.High) throw new ArgumentOutOfRangeException(nameof(density));
         }
 
-        private bool AssignZone(EntityId id, ZoneCategory category, ZoneDensity density)
+        private bool AssignZone(EntityId id, ZoneCategory category, ZoneDensity density, Dictionary<EntityId, ZoneSlot> before = null)
         {
             if (!_slots.IsAlive(id)) return false;
             ref var slot = ref _slots.GetRef(id);
             if (slot.Blocked || slot.OccupyingBuilding.IsValid || (slot.Category == category && slot.Density == density)) return false;
+            before?.TryAdd(id, slot);
             slot.Category = category;
             slot.Density = density;
             return true;
         }
 
-        public int AssignZoneInBrush(Vec2 center, float radius, ZoneCategory category, ZoneDensity density)
+        public int AssignZoneInBrush(Vec2 center, float radius, ZoneCategory category, ZoneDensity density) =>
+            AssignZoneInBrush(center, radius, category, density, null);
+
+        internal int AssignZoneInBrush(Vec2 center, float radius, ZoneCategory category, ZoneDensity density,
+            Dictionary<EntityId, ZoneSlot> before)
         {
             ValidateZone(category, density);
             if (!float.IsFinite(radius) || radius < 0) throw new ArgumentOutOfRangeException(nameof(radius));
@@ -442,7 +447,7 @@ namespace XCity.V2
                 Vec2 axis = new Vec2(box.Cos, box.Sin);
                 float x = Math.Max(0, MathF.Abs(Vec2.Dot(offset, axis)) - box.HalfWidth);
                 float z = Math.Max(0, MathF.Abs(Vec2.Dot(offset, axis.PerpLeft)) - box.HalfDepth);
-                if (x * x + z * z <= radius * radius && AssignZone(id, category, density)) changed++;
+                if (x * x + z * z <= radius * radius && AssignZone(id, category, density, before)) changed++;
             }
             if (changed > 0) Version++;
             return changed;
@@ -460,7 +465,11 @@ namespace XCity.V2
             return changed;
         }
 
-        public int FillEdgeSide(EntityId edgeId, sbyte side, ZoneCategory category, ZoneDensity density)
+        public int FillEdgeSide(EntityId edgeId, sbyte side, ZoneCategory category, ZoneDensity density) =>
+            FillEdgeSide(edgeId, side, category, density, null);
+
+        internal int FillEdgeSide(EntityId edgeId, sbyte side, ZoneCategory category, ZoneDensity density,
+            Dictionary<EntityId, ZoneSlot> before)
         {
             ValidateZone(category, density);
             SyncWithRoadNetwork();
@@ -468,9 +477,27 @@ namespace XCity.V2
             int changed = 0;
             for (int col = 0; col < strip.Columns; col++)
             for (int row = 0; row < MaxDepth; row++)
-                if (AssignZone(strip.At(side, col, row), category, density)) changed++;
+                if (AssignZone(strip.At(side, col, row), category, density, before)) changed++;
             if (changed > 0) Version++;
             return changed;
+        }
+
+        internal bool ApplyPaintHistory(IReadOnlyDictionary<EntityId, ZoneSlot> expected, IReadOnlyDictionary<EntityId, ZoneSlot> target)
+        {
+            SyncWithRoadNetwork();
+            foreach (var pair in expected)
+            {
+                if (!_slots.TryGet(pair.Key, out var slot) || slot.OccupyingBuilding.IsValid ||
+                    slot.Category != pair.Value.Category || slot.Density != pair.Value.Density) return false;
+            }
+            foreach (var pair in target)
+            {
+                ref var slot = ref _slots.GetRef(pair.Key);
+                slot.Category = pair.Value.Category;
+                slot.Density = pair.Value.Density;
+            }
+            Version++;
+            return true;
         }
 
         // The building ID is supplied by the caller. Row zero must belong to every selected column.

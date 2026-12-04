@@ -122,14 +122,12 @@ namespace XCity
 
         }
 
-        public static bool TryGetPlumeEmitter(
-            int x, int z, BuildingVisual cell, int quarterTurns, float cellSize, int zonedStyle,
-            out Vector3 worldPos, out bool isCoolingSteam, BuildingLot? parcel = null, bool secondary = false)
+        internal static bool TryGetPlumeOffset(BuildingVisual cell, float cellSize, int zonedStyle,
+            out Vector3 localOffset, out bool isCoolingSteam, bool secondary = false)
         {
-            Vector3 localOffset;
             if (cell.Model == BuildingModel.WindPlant)
             {
-                worldPos = default;
+                localOffset = default;
                 isCoolingSteam = false;
                 return false;
             }
@@ -166,7 +164,7 @@ namespace XCity
                 if (lotModel >= 0)
                 {
                     isCoolingSteam = false;
-                    worldPos = default;
+                    localOffset = default;
                     if (!BuildingMeshFactory.TryIndustrialLotPlume(cell, lotModel, cellSize, secondary, out localOffset))
                         return false;
                 }
@@ -182,40 +180,18 @@ namespace XCity
                 }
                 else
                 {
-                    worldPos = default;
+                    localOffset = default;
                     isCoolingSteam = false;
                     return false;
                 }
             }
             else
             {
-                worldPos = default;
+                localOffset = default;
                 isCoolingSteam = false;
                 return false;
             }
 
-            Vector3 rotated;
-            switch (((quarterTurns % 4) + 4) % 4)
-            {
-                case 1:
-                    rotated = new Vector3(localOffset.z, localOffset.y, -localOffset.x);
-                    break;
-                case 2:
-                    rotated = new Vector3(-localOffset.x, localOffset.y, -localOffset.z);
-                    break;
-                case 3:
-                    rotated = new Vector3(-localOffset.z, localOffset.y, localOffset.x);
-                    break;
-                default:
-                    rotated = localOffset;
-                    break;
-            }
-
-            worldPos = parcel is BuildingLot lot
-                ? new Vector3((lot.MinX + lot.Width * 0.5f) * cellSize + rotated.x * lot.Width,
-                    lot.SurfaceTop() + BuildingVisual.BaseHeight + rotated.y,
-                    (lot.MinZ + lot.Depth * 0.5f) * cellSize + rotated.z * lot.Depth)
-                : new Vector3((x + 0.5f) * cellSize, CityChunkRenderer.LotTopY(x, z), (z + 0.5f) * cellSize) + rotated;
             return true;
         }
 

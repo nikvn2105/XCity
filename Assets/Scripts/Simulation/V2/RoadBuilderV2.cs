@@ -321,9 +321,70 @@ namespace XCity.V2
             edge.Kind = newKind; network.Execute(n => n.UpdateEdge(edge)); return true;
         }
 
+        public const int DiamondInterchangeCost = 8600;
+
+        // One undoable command changes the road type and the lane edits of a single edge.
+        public static bool TryEditEdge(RoadNetworkV2 network, EntityId edgeId, RoadKind kind, RoadEditFlags flags,
+            out RoadBuildUndoRecord undo, out RoadBuildFailure failure)
+        {
+            undo = null;
+            failure = RoadBuildFailure.InvalidUpgrade;
+            if (network == null || !network.TryGetEdge(edgeId, out var edge) || (byte)kind > (byte)RoadKind.HighwayRamp) return false;
+            if (kind != edge.Kind)
+            {
+                if (IsHighwayKind(edge.Kind) || IsHighwayKind(kind)) return false;
+                failure = Shape(edge.Curve, RoadProfile.Get(kind));
+                if (failure != RoadBuildFailure.None) return false;
+            }
+            failure = RoadBuildFailure.None;
+            if (kind == edge.Kind && flags == edge.EditFlags) return true;
+            edge.Kind = kind;
+            edge.EditFlags = flags;
+            RoadBuildUndoRecord record = null;
+            network.Execute(n =>
+            {
+                record = new RoadBuildUndoRecord(n);
+                n.UpdateEdge(edge);
+            });
+            undo = record;
+            return true;
+        }
+
+        public static bool IsHighwayKind(RoadKind kind) => kind == RoadKind.Highway || kind == RoadKind.HighwayRamp;
+
+        // A ramp must start or end on a highway lane: either on the body of a highway edge or at a node one touches.
+        public static bool TouchesHighway(RoadNetworkV2 network, EntityId node, EntityId edge, List<EntityId> scratch)
+        {
+            if (network.TryGetEdge(edge, out var body)) return IsHighwayKind(body.Kind);
+            if (!node.IsValid || !network.TryGetNode(node, out _)) return false;
+            network.GetConnectedEdges(node, scratch);
+            foreach (var id in scratch)
+                if (network.TryGetEdge(id, out var connected) && IsHighwayKind(connected.Kind)) return true;
+            return false;
+        }
+
+        public static bool IsMapGateEdge(RoadNetworkV2 network, EntityId edgeId)
+        {
+            if (!network.TryGetEdge(edgeId, out var edge)) return false;
+            return network.TryGetNode(edge.StartNode, out var a) && a.IsMapGate ||
+                network.TryGetNode(edge.EndNode, out var b) && b.IsMapGate;
+        }
+
         public static bool TryPlaceDiamondInterchange(RoadNetworkV2 network, ContinuousHeightmap terrain, EntityId highwayEdgeId,
             float splitT, float crossHalfLength, RoadKind crossRoadKind, out RoadBuildUndoRecord undo, out RoadBuildFailure failure)
+            => BuildDiamondInterchange(network, terrain, highwayEdgeId, splitT, crossHalfLength, crossRoadKind,
+                false, out _, out undo, out failure);
+
+        internal static bool QuoteDiamondInterchange(RoadNetworkV2 network, ContinuousHeightmap terrain,
+            EntityId highwayEdgeId, float splitT, out CubicBezier3D[] preview, out RoadBuildFailure failure) =>
+            BuildDiamondInterchange(network, terrain, highwayEdgeId, splitT, 80, RoadKind.Street, true,
+                out preview, out _, out failure);
+
+        private static bool BuildDiamondInterchange(RoadNetworkV2 network, ContinuousHeightmap terrain,
+            EntityId highwayEdgeId, float splitT, float crossHalfLength, RoadKind crossRoadKind, bool quote,
+            out CubicBezier3D[] preview, out RoadBuildUndoRecord undo, out RoadBuildFailure failure)
         {
+            preview = null;
             undo = null; failure = RoadBuildFailure.InvalidTarget;
             if (!network.TryGetEdge(highwayEdgeId, out var highway) || highway.Kind != RoadKind.Highway ||
                 highway.Elevation is not (RoadElevationMode.Ground or RoadElevationMode.Elevated) ||
@@ -380,6 +441,12 @@ namespace XCity.V2
                         failure = RoadBuildFailure.InsufficientClearance; return false;
                     }
                 }
+            }
+            if (quote)
+            {
+                preview = curves;
+                failure = RoadBuildFailure.None;
+                return true;
             }
             RoadBuildUndoRecord record = null;
             network.Execute(n =>
