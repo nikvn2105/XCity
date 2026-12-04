@@ -53,6 +53,7 @@ namespace XCity.V2
             float x0 = x * 32, z0 = z * 32;
             float x1 = Mathf.Min(x0 + 32, _map.WorldSize), z1 = Mathf.Min(z0 + 32, _map.WorldSize);
             int divisions = Mathf.Max(1, Mathf.CeilToInt(32 / _map.VertexSpacing));
+            if (detail == ChunkDetail.Far && TryBuildFar(x0, z0, x1, z1, divisions, pages)) return;
             for (int i = 0; i < divisions; i++)
                 for (int j = 0; j < divisions; j++)
                 {
@@ -70,6 +71,33 @@ namespace XCity.V2
                     }
                 }
             Scenery(x, z, detail, pages, network);
+        }
+
+        // Keep the full-resolution rim so coarse tiles share their seams with near tiles.
+        // Mixed land/water tiles retain the exact near-shore triangles.
+        private bool TryBuildFar(float x0, float z0, float x1, float z1, int divisions, RibbonChunkPages pages)
+        {
+            bool land = _map.SampleHeight(x0,z0) >= 0;
+            for (int i = 0; i <= divisions; i++)
+                for (int j = 0; j <= divisions; j++)
+                    if ((_map.Height(Index(Mathf.Lerp(x0,x1,i/(float)divisions), Mathf.Lerp(z0,z1,j/(float)divisions))) >= 0) != land)
+                        return false;
+            var center = Point((x0+x1)*.5f,(z0+z1)*.5f);
+            var tint = Tint(center);
+            for (int i = 0; i < divisions; i++)
+            {
+                float t = i/(float)divisions, next = (i+1)/(float)divisions;
+                float x = Mathf.Lerp(x0,x1,t), u = Mathf.Lerp(x0,x1,next);
+                float z = Mathf.Lerp(z0,z1,t), v = Mathf.Lerp(z0,z1,next);
+                Face(Point(x,z0),Point(u,z0)); Face(Point(x,z1),Point(u,z1));
+                Face(Point(x0,z),Point(x0,v)); Face(Point(x1,z),Point(x1,v));
+            }
+            return true;
+            void Face(Vector3 a, Vector3 b)
+            {
+                if (!land) { Water(a,b,center,pages); return; }
+                pages.Reserve(3).AddTriangleColors(a,b,center,Tint(a),Tint(b),tint,Vector3.up,BuildingSurface.Terrain);
+            }
         }
 
         private readonly List<EntityId> _nearby = new List<EntityId>();

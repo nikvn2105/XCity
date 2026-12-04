@@ -71,6 +71,26 @@ namespace XCity.V2
 
         internal void SetDriverVehicle(EntityId id, Transform camera) => _vehicles.SetDriverView(id, camera);
 
+        private readonly Mesh _outerSea;
+        private Mesh BuildOuterSea(Material material, float size)
+        {
+            var ocean = new GameObject("Ocean");
+            ocean.transform.SetParent(_root, false);
+            var mesh = new Mesh { name = "Sea beyond map" };
+            var builder = new MeshBuilder();
+            float margin = 4 * size;
+            Strip(-margin,-margin,size+margin,0); Strip(-margin,size,size+margin,size+margin);
+            Strip(-margin,0,0,size); Strip(size,0,size+margin,size);
+            builder.ApplyTo(mesh);
+            ocean.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = ocean.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            return mesh;
+            void Strip(float x, float z, float u, float v) => builder.AddQuad(new Vector3(x,0,z),
+                new Vector3(x,0,v),new Vector3(u,0,v),new Vector3(u,0,z),Vector3.up, new Color32(0,0,128,128));
+        }
+
         internal CityWorldV2(RestoredCityV2 city, Transform parent, Material surface, Material water)
         {
             City = city;
@@ -78,6 +98,7 @@ namespace XCity.V2
             _remainder = city.Clock.TickRemainder;
             _root = new GameObject("Continuous city").transform;
             _root.SetParent(parent, false);
+            _outerSea = BuildOuterSea(water, city.Terrain.WorldSize);
             _glow = new Material(Resources.Load<Shader>("XCityGlow"));
             _fresh = new Material(water);
             _fresh.SetFloat("_XCityFreshWater", 1);
@@ -591,6 +612,7 @@ namespace XCity.V2
 
         public void Dispose()
         {
+            UnityEngine.Object.Destroy(_outerSea);
             _vehicles?.Dispose(); _citizens?.Dispose(); _lights?.Dispose(); _rail?.Dispose();
             _info.Dispose();
             _zones.Dispose();

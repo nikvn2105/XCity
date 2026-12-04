@@ -39,21 +39,12 @@ namespace XCity
 
         private void UpdateAtmosphereRanges()
         {
-            float lowHorizon = _driverView ? 1f : Mathf.InverseLerp(30f, OrbitFloorPitch, _camPitch);
-            float distance = _driverView ? MinCamDistance : _camDistance + Mathf.Max(0f, _appliedCameraHeight);
-            bool lowQuality = _graphicsLevel <= 0;
-            float normalStart = distance <= 55f ? 120f : Mathf.Max(120f, distance * 1.48f);
-            float normalEnd = distance <= 55f ? 265f : Mathf.Max(265f, distance * 2.50f);
-            float normalFar = Mathf.Max(320f, distance * 1.85f + 220f);
-
-            // At low pitch looking toward the horizon, tighten far clip and fog so distant chunk draw calls stay bounded.
-            float horizonFar = Mathf.Clamp(
-                distance * (lowQuality ? 1.35f : 1.65f) + (lowQuality ? 135f : 190f),
-                lowQuality ? 235f : 310f,
-                lowQuality ? 380f : 500f);
-            float farClip = Mathf.Lerp(normalFar, Mathf.Min(normalFar, horizonFar), lowHorizon);
-            float fogEnd = Mathf.Lerp(normalEnd, Mathf.Min(normalEnd, farClip * 0.88f), lowHorizon);
-            float fogStart = Mathf.Lerp(normalStart, Mathf.Min(normalStart, fogEnd * 0.42f), lowHorizon);
+            float distance = _driverView ? MinCamDistance : _camDistance + Mathf.Max(0, _appliedCameraHeight);
+            float extent = _worldV2?.City.Terrain.WorldSize ?? 2048;
+            float horizon = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(70, extent * .5f, distance));
+            float farClip = Mathf.Lerp(Mathf.Max(320, distance * 2 + 220), distance + extent * 1.45f, horizon);
+            float fogEnd = Mathf.Lerp(Mathf.Max(265, distance * 2.5f), distance + extent, horizon);
+            float fogStart = Mathf.Lerp(Mathf.Max(120, distance * 1.48f), distance * .8f, horizon);
 
             float mist = _graphicsLevel > 0 && _weather != null ? _weather.Visual.Mist : 0f;
             RenderSettings.fogStartDistance = Mathf.Lerp(fogStart, 8f, mist);
