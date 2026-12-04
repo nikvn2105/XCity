@@ -140,7 +140,8 @@ namespace XCity
 
         private void DrawWorldV2()
         {
-            _worldV2.Draw(_cam, _camTarget, UsingDeepZoning && !MainMenuOpen);
+            _worldV2.Draw(_cam, _camTarget, UsingDeepZoning && !MainMenuOpen,
+                !MainMenuOpen && !_buildViewOnly && (_activeTool is BuildTool.WaterPipe or BuildTool.Bulldoze));
             _ghostV2?.Refresh(_cam, int.MaxValue);
             SyncWeatherAndClock();
             if (_audio?.Enabled == true)
@@ -181,6 +182,7 @@ namespace XCity
             string hint = _buildViewOnly ? UiText.BuildViewHint : _activeTool switch
             {
                 BuildTool.Road or BuildTool.Bridge => _startV2.HasValue ? UiText.RoadTapEnd : UiText.RoadTapStart,
+                BuildTool.WaterPipe or BuildTool.PowerLine => _startV2.HasValue ? UiText.UtilityLineTapEnd : UiText.UtilityLineTapStart,
                 BuildTool.Sidewalk => _startV2.HasValue ? UiText.RoadTapEnd : UiText.RoadTapStart,
                 BuildTool.RoadEdit => UiText.RoadEditHintV2,
                 BuildTool.BusRoute => UiText.BusRouteHint,
@@ -360,6 +362,15 @@ namespace XCity
             if (PanToolV2 || _waitingForEndV2) return;
             var ray = _cam.ScreenPointToRay(position);
             bool groundHit = _worldV2.PickGround(ray, out var point);
+            if (UtilityLineToolV2)
+            {
+                if (groundHit && SnapUtilityLineV2(point, out _utilityStartV2, out var start))
+                {
+                    _startV2 = start;
+                    ShowAnchorV2();
+                }
+                return;
+            }
             var picked = default(RoadSnapResult);
             bool roadHit = false;
             if (RoadToolV2 && (RoadSnapEnabledV2 || OneWayRoadToolV2))
@@ -419,7 +430,15 @@ namespace XCity
                 _lastPointerPos = position;
                 return;
             }
-            if (!_startV2.HasValue || !PickGestureEndV2(position, out var p)) return;
+            if (!_startV2.HasValue) return;
+            if (UtilityLineToolV2)
+            {
+                if (!GroundV2(position, out var utilityPoint)) return;
+                if (_waitingForEndV2 || IsPanMovement(position)) PreviewUtilityLineV2(utilityPoint);
+                _lastPointerPos = position;
+                return;
+            }
+            if (!PickGestureEndV2(position, out var p)) return;
             if (!_waitingForEndV2 && (RoadToolV2 || RailToolV2) && !IsPanMovement(position)) return;
             if (RoadToolV2)
             {
@@ -452,6 +471,11 @@ namespace XCity
             if (!_isDragging) return;
             _isDragging = false;
             if (IsPointerOverUI(position)) { CancelWorldGestureV2(); return; }
+            if (!PanToolV2 && UtilityLineToolV2)
+            {
+                EndUtilityLineGestureV2(position);
+                return;
+            }
             bool placingRoute = !PanToolV2 && (RoadToolV2 || RailToolV2) && _startV2.HasValue;
             if (placingRoute && !_waitingForEndV2 && !IsPanMovement(position))
             {
@@ -548,8 +572,9 @@ namespace XCity
         private Button _siteConfirmV2;
         private Text _siteQuoteV2;
         private Action _siteActionV2;
+        private int _siteExtraHeightV2;
 
-        private void ShowSiteReviewV2(string label, bool allowed, Action confirm, string button = UiText.UiKitApply)
+        private void ShowSiteReviewV2(string label, bool allowed, Action confirm, string button = UiText.UiKitApply, int lines = 1)
         {
             if (_siteReviewV2 == null)
             {
@@ -559,6 +584,13 @@ namespace XCity
                 rect.offsetMax += Vector2.up * 30;
                 _siteQuoteV2 = BuildLabel(rect, "", UiTheme.SmallSize, Vector2.up, Vector2.one,
                     new Vector2(8, -28), new Vector2(-8, -4));
+            }
+            int extraHeight = (lines - 1) * (UiTheme.SmallSize + 4);
+            if (_siteExtraHeightV2 != extraHeight)
+            {
+                ((RectTransform)_siteReviewV2.transform).offsetMax += Vector2.up * (extraHeight - _siteExtraHeightV2);
+                _siteQuoteV2.rectTransform.offsetMin = new Vector2(8, -28 - extraHeight);
+                _siteExtraHeightV2 = extraHeight;
             }
             _siteActionV2 = confirm;
             UiButtonCaption(_siteConfirmV2).text = button;
@@ -1091,6 +1123,7 @@ namespace XCity
             if (_buildingGhostV2 != null) _buildingGhostV2.SetActive(false);
             _startV2 = _endV2 = null;
             _endHighwaySnapV2 = default;
+            _utilityStartV2 = _utilityEndV2 = default;
             _startSnapV2 = default;
             _anchorTangentV2 = null;
             _roadPlanV2 = null;

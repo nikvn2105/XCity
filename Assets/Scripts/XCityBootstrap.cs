@@ -41,7 +41,8 @@ namespace XCity
         RailFreightStation,
         RailYard,
         PortYard,
-        SchoolExtensionV2, FarmExtensionV2, TrainPurchaseV2
+        SchoolExtensionV2, FarmExtensionV2, TrainPurchaseV2,
+        WaterPipe, PowerLine
     }
 
     public partial class XCityBootstrap : MonoBehaviour

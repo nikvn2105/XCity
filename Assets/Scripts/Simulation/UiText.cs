@@ -499,6 +499,25 @@ namespace XCity
         public const string SandboxOff = "Thử nghiệm: Tắt";
         public const string SandboxOn = "Thử nghiệm: Bật";
         public const string RoadTapEnd = "Vuốt hoặc chạm điểm cuối · Chạm lại điểm đầu để dừng";
+        internal const string WaterPipe = "Ống nước";
+        internal const string PowerLine = "Dây điện";
+        internal const string UtilityLineTapStart = "Chạm điểm đầu trên đường, công trình tiện ích hoặc đầu tuyến cùng loại";
+        internal const string UtilityLineTapEnd = "Chạm hoặc kéo tới điểm cuối";
+        internal const string UtilityLineNeedsAnchor = "Chọn đường phố, công trình tiện ích hoặc đầu tuyến cùng loại";
+        internal const string UtilityLineTooShort = "Hai đầu phải cách nhau ít nhất 2 m";
+        internal static string UtilityLineName(V2.UtilityLineKind kind) => kind == V2.UtilityLineKind.WaterPipe ? WaterPipe : PowerLine;
+        internal static string UtilityLineUnitPrice(V2.UtilityLineKind kind) => $"Chi phí: ${V2.UtilityLineV2.Price(kind, 1):N0}/m";
+        internal static string UtilityLineTarget(V2.UtilityLineV2 line) => $"{UtilityLineName(line.Kind)} · #{line.Id}";
+        internal static string UtilityLineReview(float length, int price, string start, string end) =>
+            $"Dài {length:0.#} m · ${price:N0}\nĐầu: {start}\nCuối: {end}";
+        internal static string UtilityAnchorLabel(V2.UtilityAnchor anchor, string name) => anchor.Kind switch
+        {
+            V2.UtilityAnchorKind.RoadNode => $"Nút đường #{anchor.Entity}",
+            V2.UtilityAnchorKind.RoadEdge or V2.UtilityAnchorKind.Building => $"{name} · #{anchor.Entity}",
+            V2.UtilityAnchorKind.LineStart => $"Đầu {name} #{anchor.LineId}",
+            V2.UtilityAnchorKind.LineEnd => $"Cuối {name} #{anchor.LineId}",
+            _ => "Chưa có điểm nối"
+        };
 
         // Top bar.
         public const string PerTick = "/lượt";

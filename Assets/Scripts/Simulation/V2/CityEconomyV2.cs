@@ -278,6 +278,30 @@ namespace XCity.V2
                 Math.Max(0, RoadProfile.Get(kind).CostPerMeter - RoadProfile.Get(current.Kind).CostPerMeter));
         }
 
+        internal bool TryBuildUtilityLine(UtilityLineKind kind, UtilityAnchor start, UtilityAnchor end,
+            IReadOnlyList<Vec3> points, out int id, out Func<bool> undo, out Func<bool> redo)
+        {
+            id = 0;
+            undo = redo = null;
+            if (IsBankrupt) return false;
+            var line = Utilities.QuoteLine(kind, start, end, points);
+            if (line == null) return false;
+            int price = UtilityLineV2.Price(kind, line.Length);
+            if (price > AvailableFunds || !Utilities.AddLine(line)) return false;
+            id = line.Id;
+            (undo, redo) = Charge(price, () => Utilities.RemoveLine(line), () => Utilities.AddLine(line));
+            return true;
+        }
+
+        internal bool TryRemoveUtilityLine(int id, out Func<bool> undo, out Func<bool> redo)
+        {
+            undo = redo = null;
+            if (!Utilities.TryGetLine(id, out var line) || !Utilities.RemoveLine(line)) return false;
+            undo = () => Utilities.AddLine(line);
+            redo = () => Utilities.RemoveLine(line);
+            return true;
+        }
+
         // Capital spending outside the road network (transit routes, stops, yards).
         public bool TrySpend(int amount)
         {
@@ -403,6 +427,17 @@ namespace XCity.V2
                     : (int)Math.Ceiling(rate * Math.Round(edge.Length, 2));
                 budget.Roads += maintenance;
                 var midpoint = edge.Curve.Evaluate(.5f);
+                EntityId district = default;
+                _districts?.TryFindDistrictAt(new Vec2(midpoint.X, midpoint.Z), out district);
+                Book(district, -maintenance);
+            }
+            for (int i = 0; i < Utilities.LineCount; i++)
+            {
+                var line = Utilities.LineAt(i);
+                int maintenance = line.Upkeep;
+                if (line.Kind == UtilityLineKind.PowerLine) budget.Power += maintenance;
+                else budget.WaterAndSewage += maintenance;
+                var midpoint = line.Midpoint();
                 EntityId district = default;
                 _districts?.TryFindDistrictAt(new Vec2(midpoint.X, midpoint.Z), out district);
                 Book(district, -maintenance);

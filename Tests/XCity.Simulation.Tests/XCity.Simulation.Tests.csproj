@@ -15,6 +15,7 @@
     <Compile Include="../../Assets/Scripts/Simulation/V2/XCityPreviewCityV2.cs" Link="Simulation/V2/XCityPreviewCityV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/TrafficCalculationV2.cs" Link="Simulation/V2/TrafficCalculationV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/UtilitiesV2.cs" Link="Simulation/V2/UtilitiesV2.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/V2/UtilityLinesV2.cs" Link="Simulation/V2/UtilityLinesV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/ScalarFieldsV2.cs" Link="Simulation/V2/ScalarFieldsV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/BuildingEntity.cs" Link="Simulation/V2/BuildingEntity.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/TerrainCutAndFill.cs" Link="Simulation/V2/TerrainCutAndFill.cs" />

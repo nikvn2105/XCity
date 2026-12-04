@@ -714,6 +714,7 @@ namespace XCity.V2
         // A missing or zero peak falls back to the saved population.
         public int PeakPopulation, TicksInDebt;
         public int[] ServiceFunding = Array.Empty<int>();
+        public SavedUtilityLine[] UtilityLines = Array.Empty<SavedUtilityLine>();
 
         internal static SavedPoint[] SavePoints(Vec2[] points) => points == null
             ? Array.Empty<SavedPoint>() : Array.ConvertAll(points, p => new SavedPoint(p));
@@ -753,6 +754,7 @@ namespace XCity.V2
                 BusStops = stops == null ? Array.Empty<SavedBusStop>() : (SavedBusStop[])stops.Clone(),
                 TransitRoutes = routes == null ? Array.Empty<SavedTransitRoute>() : Array.ConvertAll(routes, CopyRoute),
                 Yards = yards == null ? Array.Empty<SavedYard>() : (SavedYard[])yards.Clone(),
+                UtilityLines = economy.Utilities.CaptureLines(),
                 PeakPopulation = economy.PeakPopulation > economy.Population ? economy.PeakPopulation : 0,
                 TicksInDebt = economy.TicksInDebt, LoanBalance = economy.LoanBalance, ServiceFunding = economy.CaptureFunding(),
                 Statistics = new SavedCityStatistics
@@ -886,6 +888,7 @@ namespace XCity.V2
                     StarterHighwayV2.TryInstall(map, terrain, roads, buildings, zones, rail))
                     zones.SyncWithRoadNetwork();
                 var economy = new CityEconomyV2(buildings, districts, snapshot.RandomState);
+                if (!economy.Utilities.RestoreLines(snapshot.UtilityLines)) return SnapshotLoadResult.Invalid;
                 economy.RestoreState(snapshot);
                 city = new RestoredCityV2(economy, map, rail, snapshot.BusStops ?? Array.Empty<SavedBusStop>(),
                     Array.ConvertAll(snapshot.TransitRoutes ?? Array.Empty<SavedTransitRoute>(), CopyRoute), snapshot.GameClock,
