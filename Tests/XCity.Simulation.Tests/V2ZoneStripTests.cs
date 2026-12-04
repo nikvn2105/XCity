@@ -8,6 +8,27 @@ namespace XCity.Tests
     public sealed class V2ZoneStripTests
     {
         [Fact]
+        public void OverlappingStreetFrontagesPickTheLotUnderTheBrushAndInspector()
+        {
+            var roads = new RoadNetworkV2();
+            AddRoad(roads, CubicBezier3D.Line(new Vec3(40, 0, 60), new Vec3(120, 0, 60)));
+            var second = AddRoad(roads, CubicBezier3D.Line(new Vec3(41, 0, 83), new Vec3(121, 0, 83)));
+            var zones = new ZoneStripSystem(roads);
+            zones.SyncWithRoadNetwork();
+            var selection = new HashSet<EntityId>();
+            foreach (sbyte side in new sbyte[] { -1, 1 })
+            {
+                Assert.True(zones.TryGetSlot(second, side, 5, 0, out var frontage));
+                var position = frontage.Footprint.Center;
+                Assert.True(zones.TryPickSlot(position, 0, false, out var inspected));
+                Assert.Equal(frontage.Id, inspected.Id);
+                selection.Clear();
+                zones.CollectPaintSlots(position, 1, false, selection);
+                Assert.Equal(frontage.Id, Assert.Single(selection));
+            }
+        }
+
+        [Fact]
         public void BrushSelectsTheRequestedDepthAtBothEndsAndSidesOfACurve()
         {
             var network = new RoadNetworkV2();

@@ -298,14 +298,8 @@ namespace XCity.V2
             return road.Id.IsValid;
         }
 
-        internal bool FindZone(Vec2 point, out ZoneSlot zone)
-        {
-            City.Zones.QuerySlots(new Bounds2D(point.X, point.Z, point.X, point.Z), _hits);
-            foreach (var id in _hits)
-                if (City.Zones.TryGetSlot(id, out zone) && !zone.Blocked && zone.Footprint.ContainsPoint(point)) return true;
-            zone = default;
-            return false;
-        }
+        internal bool FindZone(Vec2 point, out ZoneSlot zone) =>
+            City.Zones.TryPickSlot(point, 0, false, out zone);
 
         internal void Terraform(Vec2 center, float radius, BuildTool tool, float target) =>
             Terraform(new[] { center }, radius, tool, target);

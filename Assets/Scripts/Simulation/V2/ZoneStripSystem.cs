@@ -528,27 +528,44 @@ namespace XCity.V2
             return changed;
         }
 
-        internal void CollectPaintSlots(Vec2 point, int depth, bool wholeSide, HashSet<EntityId> selection)
+        internal bool TryPickSlot(Vec2 point, float reach, bool includeBlocked, out ZoneSlot nearest)
         {
             SyncWithRoadNetwork();
-            const float reach = ZoneUnit;
             _slotIndex.QueryRadius(point, reach, _hits);
-            ZoneSlot nearest = default;
+            nearest = default;
+            float bestCenter = float.PositiveInfinity;
             float best = reach * reach;
             foreach (var id in _hits)
             {
                 ref var slot = ref _slots.GetRef(id);
+                if (!includeBlocked && slot.Blocked) continue;
                 var box = slot.Footprint;
                 Vec2 offset = point - box.Center;
                 var axis = new Vec2(box.Cos, box.Sin);
                 float x = Math.Max(0, MathF.Abs(Vec2.Dot(offset, axis)) - box.HalfWidth);
                 float z = Math.Max(0, MathF.Abs(Vec2.Dot(offset, axis.PerpLeft)) - box.HalfDepth);
                 float distance = x * x + z * z;
-                if (distance > best || (distance == best && nearest.Id.IsValid && id.CompareTo(nearest.Id) >= 0)) continue;
+                if (distance > best) continue;
+                float center = offset.LengthSq;
+                if (distance == best && nearest.Id.IsValid)
+                {
+                    if (slot.Blocked != nearest.Blocked)
+                    {
+                        if (slot.Blocked) continue;
+                    }
+                    else if (center > bestCenter || (center == bestCenter && id.CompareTo(nearest.Id) >= 0)) continue;
+                }
+                bestCenter = center;
                 nearest = slot;
                 best = distance;
             }
-            if (!nearest.Id.IsValid || !_strips.TryGetValue(nearest.EdgeId, out var strip)) return;
+            return nearest.Id.IsValid;
+        }
+
+        internal void CollectPaintSlots(Vec2 point, int depth, bool wholeSide, HashSet<EntityId> selection)
+        {
+            if (!TryPickSlot(point, ZoneUnit, true, out var nearest) ||
+                !_strips.TryGetValue(nearest.EdgeId, out var strip)) return;
             int first = wholeSide ? 0 : nearest.Col;
             int last = wholeSide ? strip.Columns : nearest.Col + 1;
             for (int col = first; col < last; col++)
