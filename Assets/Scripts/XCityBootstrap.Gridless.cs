@@ -115,6 +115,7 @@ namespace XCity
             }
         }
 
+        private (int Residential, int Commercial, int Industrial)? _shownDemandV2;
         private (int Money, int Net)? _shownBalanceV2;
         private (int Population, int Happiness)? _shownPeopleV2;
 
@@ -133,6 +134,12 @@ namespace XCity
             {
                 _shownPeopleV2 = people;
                 _peopleText.text = $"<b>{economy.Population:N0}</b>\n{economy.Happiness}%";
+            }
+            var demand = (economy.ResidentialDemand, economy.CommercialDemand, economy.IndustrialDemand);
+            if (_shownDemandV2 != demand)
+            {
+                _shownDemandV2 = demand;
+                RefreshRciBars();
             }
             SetHudWarning(_powerWarning, economy.Utilities.UnpoweredZones > 0);
             SetHudWarning(_waterWarning, economy.Utilities.UnwateredZones > 0);
