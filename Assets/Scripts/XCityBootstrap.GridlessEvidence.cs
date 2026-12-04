@@ -12,8 +12,6 @@ namespace XCity
         private IEnumerator CaptureGridlessCity()
         {
             Application.runInBackground = true;
-            if (_city != null)
-                throw new InvalidOperationException("The V2 bootstrap created a legacy simulation.");
             var asset = Resources.Load<TextAsset>("XCityDemoCityV2");
             var snapshot = JsonUtility.FromJson<CitySnapshotV2>(asset.text);
             if (CitySnapshotV2.Restore(snapshot, out var city) != SnapshotLoadResult.Success || city.Economy.Population < 10000)
@@ -82,6 +80,11 @@ namespace XCity
             SelectTool(BuildTool.Road);
             _gestureToolV2 = _activeTool;
             _activeRoadType = RoadType.Street;
+            _roadSnapToggle.onClick.Invoke();
+            var freePoint = SnapRoadV2(start);
+            if (freePoint.Kind != RoadSnapKind.None || Vec3.DistanceSq(freePoint.Position, start) != 0)
+                throw new InvalidOperationException("Disabling road snap changed the cursor position.");
+            _roadSnapToggle.onClick.Invoke();
             _startV2 = start;
             _endV2 = end;
             _bendV2 = .13f;

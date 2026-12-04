@@ -186,16 +186,15 @@ namespace XCity
         {
             if (_rciResFill == null) return;
             // Bars show the simulation's own demand (-100..100) as a 0..1 fill.
-            var economy = _worldV2?.City.Economy;
-            float r = ((economy?.ResidentialDemand ?? _city.ResidentialDemand) + 100) / 200f;
-            float c = ((economy?.CommercialDemand ?? _city.CommercialDemand) + 100) / 200f;
-            float ind = ((economy?.IndustrialDemand ?? _city.IndustrialDemand) + 100) / 200f;
+            var economy = _worldV2.City.Economy;
+            float r = (economy.ResidentialDemand + 100) / 200f;
+            float c = (economy.CommercialDemand + 100) / 200f;
+            float ind = (economy.IndustrialDemand + 100) / 200f;
             _rciResFill.anchorMax = new Vector2(1f, r);
             _rciComFill.anchorMax = new Vector2(1f, c);
             _rciIndFill.anchorMax = new Vector2(1f, ind);
             var office = _rciOfficeFill.parent.gameObject;
-            if (office.activeSelf != (economy == null)) office.SetActive(economy == null);
-            if (economy == null) _rciOfficeFill.anchorMax = new Vector2(1f, _city.OfficeDemand / 100f);
+            if (office.activeSelf) office.SetActive(false);
             RefreshGrowthOutlook();
         }
 

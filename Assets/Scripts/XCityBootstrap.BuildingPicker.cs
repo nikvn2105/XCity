@@ -34,8 +34,7 @@ namespace XCity
 
         private void RefreshBuildingStylePicker()
         {
-            bool visible = IsZoneBuildTool(_activeTool) && ToolControlsVisible &&
-                (!UsingDeepZoning || _pendingBuild == PendingBuild.None);
+            bool visible = IsZoneBuildTool(_activeTool) && ToolControlsVisible;
             if (!visible)
             {
                 if (_buildingStylePicker != null) _buildingStylePicker.SetActive(false);

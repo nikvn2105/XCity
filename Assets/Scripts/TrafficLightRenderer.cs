@@ -208,33 +208,4 @@ namespace XCity
             UnityEngine.Object.Destroy(_root);
         }
     }
-
-    public partial class XCityBootstrap
-    {
-        private TrafficLightRenderer _trafficLightRenderer;
-
-        private void UpdateTrafficLightVisuals()
-        {
-            if (_trafficLightRenderer == null && _city.TrafficLightVersion != 0)
-                _trafficLightRenderer = new TrafficLightRenderer(_city, CellSize, _vertexColorMat, transform);
-            _trafficLightRenderer?.Update(LocalView);
-        }
-
-        private void ToggleTrafficLight(Vector2Int cell)
-        {
-            SignalQuote quote = _city.QuoteTrafficLight(cell.x, cell.y);
-            if (!_city.TryToggleTrafficLight(cell.x, cell.y))
-            {
-                ShowToast(quote == SignalQuote.NotJunction ? UiText.TrafficLightNeedsJunction : UiText.TrafficLightNeedsMoney,
-                    UiTheme.Warning, UiIcon.Info);
-                return;
-            }
-            _cityDirty = true;
-            if (quote == SignalQuote.Install) _audio?.PlayBuild();
-            else _audio?.PlayBulldoze();
-            ShowToast(quote == SignalQuote.Install ? UiText.TrafficLightInstalled : UiText.TrafficLightRemoved,
-                UiTheme.Active, UiIcon.Road);
-            RefreshHUD();
-        }
-    }
 }

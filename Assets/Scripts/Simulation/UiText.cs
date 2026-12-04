@@ -688,6 +688,8 @@ namespace XCity
 
         internal const string DistrictNeedsBoundary = "Cần một ranh giới kín có ít nhất ba điểm.";
         internal const string InvalidBuildingSite = "Vị trí không đủ điều kiện xây dựng.";
+        internal const string RoadSnapOn = "Hút điểm bật";
+        internal const string RoadSnapOff = "Hút điểm tắt";
         internal const string CurveButton = "Cong";
         internal const string DragRoadLength = "Kéo để chọn chiều dài.";
         internal const string HighwayUnderpass = "Cao tốc trên cao · Đường chui gầm";

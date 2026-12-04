@@ -9,7 +9,7 @@ namespace XCity
 {
     public partial class XCityBootstrap
     {
-        private int BuildUnlockPopulation => _worldV2?.City.Economy.Population ?? _city.PeakPopulation;
+        private int BuildUnlockPopulation => _worldV2.City.Economy.Population;
         private readonly List<V2.EntityId> _railNodesV2 = new List<V2.EntityId>();
         private CityWorldV2 _worldV2;
         private readonly RoadSnapEngine _snapV2 = new RoadSnapEngine();
@@ -19,6 +19,14 @@ namespace XCity
         private V2.EntityId _inspectBuildingV2, _inspectRoadV2, _inspectZoneV2;
         private Vec3? _startV2, _endV2;
         private RoadSnapResult _startSnapV2;
+        private const int TerrainBrushRadius = 3;
+        private static bool IsTerraformAction(BuildTool tool) =>
+            tool is BuildTool.RaiseTerrain or BuildTool.LowerTerrain or BuildTool.LevelTerrain or BuildTool.SlopeTerrain or BuildTool.SoftenTerrain;
+
+        private static bool IsCustomParkTool(BuildTool tool) => tool is BuildTool.CustomPark or BuildTool.CustomPlaza;
+
+        private Density? FrontageZoneDensity => UsingResidentialBrush ? _residentialDensity :
+            IsGrowableZoneTool && _activeZoneLotSize > 1 ? _activeZoneLotDensity : (Density?)null;
         private Vec2? _anchorTangentV2;
         private BuildTool _gestureToolV2;
         private RoadBuildPlan _roadPlanV2;
@@ -290,7 +298,7 @@ namespace XCity
             if (RoadToolV2)
             {
                 _snapV2.Reset();
-                _startSnapV2 = _snapV2.Snap(_worldV2.City.Roads, CityWorldV2.Flat(point));
+                _startSnapV2 = SnapRoadV2(point);
                 _startV2 = ResolveSnapV2(_startSnapV2);
                 var roads = _worldV2.City.Roads;
                 if (roads.TryGetEdge(_startSnapV2.TargetEdge, out var edge))
@@ -538,7 +546,7 @@ namespace XCity
             if (!_startV2.HasValue || !_endV2.HasValue) return;
             var city = _worldV2.City;
             var start = _startV2.Value;
-            var end = _snapV2.Snap(city.Roads, CityWorldV2.Flat(_endV2.Value), start, _anchorTangentV2);
+            var end = SnapRoadV2(_endV2.Value, start, _anchorTangentV2);
             Vec3 target = ResolveSnapV2(end);
             var displacement = target - start;
             if (displacement.Length < 1)

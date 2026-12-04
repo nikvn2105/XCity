@@ -745,7 +745,6 @@ namespace XCity
             _waitForTouchRelease = false;
             _pinchFirstId = _pinchSecondId = -1;
             StopCameraInertia();
-            if (_pendingBuild != PendingBuild.None) RefreshBuildReview();
             RefreshBuildDockState();
             RefreshHUD();
         }
@@ -809,9 +808,8 @@ namespace XCity
         private void SetBuildBarOverlay(CityOverlayMode mode)
         {
             CancelGesture();
-            if (!_buildViewOnly && mode != CityOverlayMode.None && mode != SelectedOverlay) ClearRoadAnchor();
             if (_activeTool == BuildTool.District && mode != CityOverlayMode.District) SelectTool(BuildTool.Pan);
-            if (IsRailRouteTool && mode == CityOverlayMode.PublicTransit) SelectTool(BuildTool.Pan);
+            if ((_activeTool is BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute) && mode == CityOverlayMode.PublicTransit) SelectTool(BuildTool.Pan);
             if (mode is CityOverlayMode.Traffic or CityOverlayMode.FarmSoil or CityOverlayMode.ResidentialGrowth && SelectedOverlay != mode && _activeTool != BuildTool.Pan)
                 SelectTool(BuildTool.Pan);
             ApplyMapOverlay(mode);
@@ -868,19 +866,8 @@ namespace XCity
             _activeFingerId = -1;
             _waitForTouchRelease = false;
             _pinchFirstId = _pinchSecondId = -1;
-            CancelContainerYardChoice();
             CloseRailPurchase();
-            CloseRoadEdit();
-            if (_farmDeliveryInspection.IsOpen) CloseFarmDeliveryInspector();
-            _infoReturn = null;
-            if (_infoMoreActions != null) CloseInspectorMore();
-            ClearCustomParkSelection();
-            ClearSidewalkSelection();
-            CancelSchoolWingPlacement();
-            CancelFarmPlacement();
-            EndTerrainSelection();
-            ClearPlacementGesture();
-            ClearRoadAnchor();
+            CancelWorldGestureV2();
         }
 
         private void RefreshBuildBar()
