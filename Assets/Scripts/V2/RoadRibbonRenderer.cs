@@ -340,7 +340,7 @@ namespace XCity.V2
                     var foot = cut.At(offset, Curb);
                     if (mark % 2 == 0 || edge.Kind == RoadKind.Highway || edge.Elevation != RoadElevationMode.Ground)
                         Lamp(foot);
-                    else TreeMeshFactory.AddStreetTree(_mesh.Reserve(4000), foot, .55f, (uint)(mark + edge.Id.Index * 67));
+                    else TreeMeshFactory.AddStreetTree(_mesh.Reserve(4000), foot, .55f, (uint)(mark + edge.Id.Index * 67), 2.3f);
                 }
             }
             if (edge.Elevation == RoadElevationMode.Bridge || edge.Elevation == RoadElevationMode.Elevated)
@@ -449,8 +449,9 @@ namespace XCity.V2
 
         private void Lamp(Vector3 foot)
         {
-            _mesh.Reserve(80).AddCylinder(foot, .09f, .065f, 3.7f, 5, Steel, true, Steel);
-            _mesh.Reserve(28).AddBox(foot + Vector3.up * 3.7f, new Vector3(.45f, .12f, .24f), White, White);
+            const float poleHeight = 5.5f;
+            _mesh.Reserve(80).AddCylinder(foot, .09f, .065f, poleHeight, 5, Steel, true, Steel);
+            _mesh.Reserve(28).AddBox(foot + Vector3.up * poleHeight, new Vector3(.45f, .12f, .24f), White, White);
         }
 
         private void BuildJunctionMesh(EntityId id, ChunkDetail detail)

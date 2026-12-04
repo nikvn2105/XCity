@@ -128,14 +128,15 @@ namespace XCity.V2
                 Height = b.Height,
                 Style = (byte)(b.Style + 1),
                 PlannedZoneDensity = b.OwnerParcel.IsValid ? (byte)(1 + (int)b.Density) : (byte)0,
-                LotWidth = (byte)(b.Width / 4),
-                LotDepth = (byte)(b.Depth / 4),
+                LotWidth = (byte)(b.Width / ZoneStripSystem.ZoneUnit),
+                LotDepth = (byte)(b.Depth / ZoneStripSystem.ZoneUnit),
                 HasUtilityModule = b.HasUtilityModule
             };
 
         internal static void BuildLocal(MeshBuilder mesh, BuildingEntity b, bool full)
         {
             var cell = VisualOf(b);
+            int first = mesh.VertexCount;
             if (b.Model == BuildingModel.RailStation)
             {
                 cell.RailStationLayout = 1;
@@ -146,20 +147,61 @@ namespace XCity.V2
                 return;
             }
             int style = BuildingStyleCatalog.Applies(cell) ? b.Style : -1;
+            if (cell.IsZoneLot && b.OwnerParcel.IsValid)
+            {
+                BuildingMeshFactory.BuildZoneLot(mesh, cell, b.Style, Vector3.zero, ZoneStripSystem.ZoneUnit, full, metres: true);
+                float originalDepth = (cell.LotWidth == 1 && cell.LotDepth == 2 && b.Type == CellType.Residential ? 2 : cell.LotWidth)
+                    * ZoneStripSystem.ZoneUnit;
+                if (originalDepth != b.Depth)
+                    mesh.ScaleVertices(first, Vector3.zero, new Vector3(1, 1, b.Depth / originalDepth));
+                return;
+            }
+
+            float verticalScale = BuildingManagerV2.CatalogHeightScale(b.Model, b.Type);
+            if (style >= 0)
+            {
+                // The compact meshes take a height in their original design units.
+                cell.Height = b.Type switch
+                {
+                    CellType.Residential when b.Density == Density.Low => style == 0 ? 2 * BuildingManagerV2.ResidentialStorey / .60f : b.Height / .65f,
+                    CellType.Residential => b.Height / (b.Density == Density.High ? .92f : .82f),
+                    CellType.Commercial when b.Density == Density.Low => b.Height / (.72f * .78f),
+                    CellType.Commercial => b.Height / .91f,
+                    _ => b.Height / .76f
+                };
+                mesh.SetFrame(Vector3.up * BuildingVisual.BaseHeight, 0);
+                BuildingStyleMeshes.Build(mesh, cell, b.Density, style, full);
+                mesh.ScaleVertices(first, Vector3.zero, new Vector3(b.Width / 4, 1, b.Depth / 4));
+                return;
+            }
+            cell.Height /= verticalScale;
+            float width = b.Width, depth = b.Depth;
+            if (b.Type == CellType.School && !b.ParentBuildingId.IsValid)
+            {
+                var original = BuildingCatalog.Footprint(b.Model);
+                width = original.Width * 4;
+                depth = original.Depth * 4;
+            }
             if (b.Type == CellType.School && b.ParentBuildingId.IsValid)
                 BuildingMeshFactory.BuildSchoolWing(mesh, cell, Vector3.zero, 0, b.Width, b.Depth, full);
             else if (b.Type == CellType.School)
-                BuildingMeshFactory.BuildSchoolCampus(mesh, cell, Vector3.zero, 0, b.Width, b.Depth, full);
+                BuildingMeshFactory.BuildSchoolCampus(mesh, cell, Vector3.zero, 0, width, depth, full);
             else if (BuildingRules.IsMarinePort(b.Model))
                 BuildingMeshFactory.BuildMarinePort(mesh, b.Model, Vector3.zero, 0, 4, full);
             else if (BuildingRules.IsFarm(b.Model) || BuildingRules.IsFarmFreightBuilding(b.Model))
                 BuildingMeshFactory.BuildFarmBuilding(mesh, b.Model, Vector3.zero, 0, full);
-            else if (cell.IsZoneLot)
-                BuildingMeshFactory.BuildZoneLot(mesh, cell, b.Style, Vector3.zero, 4, full);
             else if (full)
-                BuildingMeshFactory.Build(mesh, 0, 0, cell, 0, Vector3.zero, zonedStyle: style);
+                BuildingMeshFactory.Build(mesh, 0, 0, cell, 0, Vector3.zero);
             else
-                BuildingMeshFactory.BuildOverview(mesh, cell, 0, Vector3.zero, style);
+                BuildingMeshFactory.BuildOverview(mesh, cell, 0, Vector3.zero);
+
+            if (BuildingRules.IsZoneBuildingType(b.Type) || ServiceCatalog.HasHelipad(b.Model) ||
+                b.Type == CellType.PowerPlant || b.Model is BuildingModel.Clinic or BuildingModel.PolicePost or
+                    BuildingModel.FireStationSmall or BuildingModel.LargeWaterPump or BuildingModel.WastewaterWorks)
+                width = depth = 4;
+            if (width != b.Width || depth != b.Depth || verticalScale != 1)
+                mesh.ScaleVertices(first, Vector3.up * BuildingVisual.BaseHeight,
+                    new Vector3(b.Width / width, verticalScale, b.Depth / depth));
         }
 
         private void Foundation(BuildingEntity b)

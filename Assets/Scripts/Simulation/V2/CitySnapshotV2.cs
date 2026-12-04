@@ -147,6 +147,7 @@ namespace XCity.V2
         public SavedPoint Position;
         public float YawRadians, Width, Depth, Height;
         public byte Level, Style, UtilityOutput, EducationLevel, HousingStress;
+        public byte RuleLotWidth, RuleLotDepth;
         public Density Density;
         public SavedRoadAccess Access;
         public SavedFootprint Footprint;
@@ -171,6 +172,8 @@ namespace XCity.V2
             UtilityOutput = v.UtilityOutput;
             EducationLevel = v.EducationLevel;
             HousingStress = v.HousingStress;
+            RuleLotWidth = v.RuleLotWidth;
+            RuleLotDepth = v.RuleLotDepth;
             Density = v.Density;
             Access = new SavedRoadAccess(v.Access);
             Footprint = new SavedFootprint(v.Footprint);
@@ -196,6 +199,8 @@ namespace XCity.V2
             UtilityOutput = UtilityOutput,
             EducationLevel = EducationLevel,
             HousingStress = HousingStress,
+            RuleLotWidth = RuleLotWidth,
+            RuleLotDepth = RuleLotDepth,
             Density = Density,
             Access = Access.Value,
             Footprint = Footprint.Value,
@@ -677,6 +682,7 @@ namespace XCity.V2
     public sealed class CitySnapshotV2
     {
         public int FormatVersion = 2;
+        public int BuildingScaleVersion;
         public SavedMap Map;
         public int HeightResolution, StartingCash, Money;
         public float HeightSpacing;
@@ -733,6 +739,7 @@ namespace XCity.V2
             buildings.Terrain.ExtractHeightDeltas(deltas);
             var snapshot = new CitySnapshotV2
             {
+                BuildingScaleVersion = 1,
                 Map = new SavedMap(map), HeightResolution = buildings.Terrain.VertexResolution,
                 HeightSpacing = Quantize(buildings.Terrain.VertexSpacing), GeneratedTerrain = buildings.Terrain.UsesMapGenerator, TickCount = economy.TickCount, Money = economy.Money, Sandbox = economy.Sandbox,
                 RandomState = economy.RandomState, GameClock = clock, StartingCash = economy.StartingCash,
@@ -808,7 +815,7 @@ namespace XCity.V2
         {
             city = null;
             if (snapshot == null) return SnapshotLoadResult.Invalid;
-            if (snapshot.FormatVersion != 2) return SnapshotLoadResult.Incompatible;
+            if (snapshot.FormatVersion != 2 || snapshot.BuildingScaleVersion > 1) return SnapshotLoadResult.Incompatible;
             if (snapshot.HeightResolution < 2 || snapshot.HeightResolution > 1025 ||
                 !float.IsFinite(snapshot.HeightSpacing) || snapshot.HeightSpacing < .25f ||
                 snapshot.HeightSpacing * (snapshot.HeightResolution - 1) > 4096f ||
@@ -853,6 +860,12 @@ namespace XCity.V2
                         if (!zones.TryGetSlot(slotId, out var slot) || !buildings.TryGet(slot.OccupyingBuilding, out var owner) ||
                             owner.OwnerParcel != parcel.Id) return SnapshotLoadResult.Invalid;
                     zones.RestoreParcel(parcel);
+                }
+                if (snapshot.BuildingScaleVersion == 0)
+                {
+                    zones.ExtendLegacyZoning();
+                    foreach (var saved in snapshot.Buildings ?? Array.Empty<SavedBuildingEntity>())
+                        buildings.MigrateBuildingScale(saved.Id.Value);
                 }
                 var rail = new RailNetworkV2(terrain.WorldSize);
                 foreach (var saved in snapshot.RailNodes ?? Array.Empty<SavedRailNode>())

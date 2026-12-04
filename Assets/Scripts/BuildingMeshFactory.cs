@@ -1846,7 +1846,7 @@ namespace XCity
         }
 
         private static void AddWindowBlock(MeshBuilder b, Vector3 foot, float width, float depth, float height,
-            int floors, Color32 wall, Color32 top, BuildingSurface facade = BuildingSurface.Masonry)
+            int floors, Color32 wall, Color32 top, BuildingSurface facade = BuildingSurface.Masonry, bool flatLintels = false)
         {
             var size = new Vector3(width, height, depth);
             var center = foot + Vector3.up * (height * 0.5f);
@@ -1864,7 +1864,13 @@ namespace XCity
                 {
                     float x = (column + 0.5f) * bay - width * 0.5f;
                     // Projecting lintels catch sunlight above the glazing and shade the upper reveal.
-                    if (width > 1.4f)
+                    if (width > 1.4f && flatLintels)
+                    {
+                        float lintelY = y + floorHeight * .40f;
+                        b.AddFacadeRect(center, new Vector3(width, height, depth + .17f), 0,
+                            x - bay * .34f, x + bay * .34f, lintelY - .0225f, lintelY + .0225f, Darken(wall, .78f));
+                    }
+                    else if (width > 1.4f)
                         b.AddBox(new Vector3(center.x + x, y + floorHeight * 0.40f, center.z + depth * 0.5f + 0.038f),
                             new Vector3(bay * 0.68f, 0.045f, 0.095f), Darken(wall, 0.78f), wall);
                     Color32 window = (floor + column) % 5 == 3 ? LitWindowGlass : WindowGlass;

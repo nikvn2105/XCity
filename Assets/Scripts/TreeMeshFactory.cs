@@ -60,14 +60,14 @@ namespace XCity
                 seed, dark, mid, light, 0.17f, 0.54f);
         }
 
-        public static void AddStreetTree(MeshBuilder b, Vector3 planterBase, float planterWidth, uint seed)
+        public static void AddStreetTree(MeshBuilder b, Vector3 planterBase, float planterWidth, uint seed, float treeScale = 1f)
         {
             float h = 0.13f;
             b.AddBox(planterBase + Vector3.up * (h * 0.5f), new Vector3(planterWidth, h, planterWidth), PlanterStone, PlanterRim);
             b.AddBox(planterBase + Vector3.up * (h + 0.01f), new Vector3(planterWidth * 0.78f, 0.02f, planterWidth * 0.78f), SoilDark, SoilDark);
 
             Vector3 trunkBase = planterBase + Vector3.up * (h + 0.01f);
-            float scale = 0.68f + Hash01(seed, 3) * 0.18f;
+            float scale = (0.68f + Hash01(seed, 3) * 0.18f) * treeScale;
             bool isBirch = (seed % 5u) == 0u;
             bool isAutumn = !isBirch && (seed % 11u) == 0u;
 

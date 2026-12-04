@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
+using XCity.V2;
 
 namespace XCity
 {
@@ -141,7 +142,8 @@ namespace XCity
             for (int i = 0; i < _zoneDepthButtons.Length; i++)
             {
                 int depth = i + 1;
-                _zoneDepthButtons[i] = DistrictButton(_zoneDepthRow, UiText.ZoneBrushDepthOption(depth), () =>
+                _zoneDepthButtons[i] = DistrictButton(_zoneDepthRow,
+                    UiText.ZoneBrushDepthOption(depth + ZoneStripSystem.MinimumDevelopmentDepth - 1), () =>
                 {
                     int index = ZoneToolIndexV2;
                     _zoneDepthV2[index] = depth;

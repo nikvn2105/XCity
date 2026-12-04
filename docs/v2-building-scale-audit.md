@@ -91,3 +91,35 @@ The checked-in demo starts with **666 buildings**, **30,812 residents** and **4,
 | Street furniture | Trees about 3-5 m tall and lamps about 5.5 m tall |
 
 Keep 4 m paint cells to preserve save addresses. Group several cells into each new buildable lot. Maintain the existing tick cadence and keep road, rail and shoreline attachment points aligned.
+
+## Implementation and validation
+
+| Density | New residential frontage x depth | New commercial and industrial frontage x depth |
+|---|---|---|
+| Low | 8 x 20 m | 16 x 20 m |
+| Medium | 16 x 24 m | 20 x 24 m |
+| High | 20 x 28 m | 24 x 28 m |
+
+The depth column shows the preferred depth when enough land is zoned. A shallow brush can still develop a lot at 20 m depth. Physical bounds drive placement, grading and rendering. The original logical lot area still drives dwelling capacity, jobs and utility consumption per building. The existing growth cadence and utility gates apply.
+
+The V2 save format stays at 2 and records `BuildingScaleVersion = 1` on capture. Missing scale versions get measured heights on load. The loader extends previously deep zoning and expands a saved footprint only when the extra land fits. Existing buildings, IDs and slot ownership survive a crowded block. The resaved city retains the result and skips the migration on future loads.
+
+### Golden values
+
+| Demo V2 | Before | After |
+|---|---:|---:|
+| Population | 30,812 | 30,812 |
+| Cash | 4,732,004 | 4,733,609 |
+| Buildings | 666 | 666 |
+| Building vertices / triangles, overview | 29,800 / 14,424 | 29,800 / 14,424 |
+| Building vertices / triangles, full detail | 847,201 / 410,465 | 847,201 / 410,465 |
+
+The scripted apartments still fit at the existing 24 m spacing. Household capacity stays the same, so the population is unchanged. The shifted building centers change the land-value and pollution samples used by the first economy tick. Separately, a flat 160 m zoned street fit 37 low-density homes before and 18 after. Its level-one residential capacity dropped from 444 to 216 because each home uses twice the frontage and the same per-home capacity.
+
+The demo digest uses compact JSON of `[population, cash, rows]`, with building rows in saved order. Each row includes ID index and generation, type, model, resident count, level, and integer lot width and depth. Only integers enter the SHA-256 calculation.
+
+- Before `f89d273bd1abcacdb2d1d018959a05f7a9aecaeb5fe00bbf920560a93754f20b`
+- After `869850bdf59f4874d7912eddd706097cf7526df4470c035ca489e587cdf5e92d`
+- The metropolitan benchmark retains its integer FNV-1a golden `82B15844C28663ED`.
+
+The mesh probe used the geometry buffers with Unity's managed math assemblies. Across the nine category/density combinations on the 160 m corridor, the largest full-detail increase including the four foundation quads per building was 3.1% in vertices and 1.7% in triangles. The measured counts cover the building geometry. Before/after capture images were skipped as requested. The Unity batch editor stopped at the local license connection, so the iPhone 11 FPS and complete Medium-quality scene budget remain unverified.

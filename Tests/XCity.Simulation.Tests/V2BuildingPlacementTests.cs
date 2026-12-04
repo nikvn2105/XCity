@@ -10,6 +10,44 @@ namespace XCity.Tests
         private const int Budget = 1000000;
         private const float Angle = 37f * MathF.PI / 180;
 
+        [Theory]
+        [InlineData(ZoneCategory.Residential, ZoneDensity.Low, 8, 20)]
+        [InlineData(ZoneCategory.Residential, ZoneDensity.Medium, 16, 24)]
+        [InlineData(ZoneCategory.Residential, ZoneDensity.High, 20, 28)]
+        [InlineData(ZoneCategory.Commercial, ZoneDensity.Low, 16, 20)]
+        [InlineData(ZoneCategory.Commercial, ZoneDensity.Medium, 20, 24)]
+        [InlineData(ZoneCategory.Commercial, ZoneDensity.High, 24, 28)]
+        [InlineData(ZoneCategory.Industrial, ZoneDensity.Low, 16, 20)]
+        [InlineData(ZoneCategory.Industrial, ZoneDensity.Medium, 20, 24)]
+        [InlineData(ZoneCategory.Industrial, ZoneDensity.High, 24, 28)]
+        public void DevelopmentUsesMetreSizedLots(ZoneCategory category, ZoneDensity density, float width, float depth)
+        {
+            var terrain = new ContinuousHeightmap(65, 4);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var start = new Vec3(32, 0, 96);
+            var end = new Vec3(224, 0, 96);
+            var edge = roads.AddEdge(roads.AddNode(start), roads.AddNode(end), CubicBezier3D.Line(start, end), RoadKind.Street);
+            var zones = new ZoneStripSystem(roads, terrain);
+            var buildings = new BuildingManagerV2(roads, terrain, Budget, zones);
+            zones.FillEdgeSide(edge, 1, category, density);
+            Assert.True(zones.TryGetSlot(edge, 1, 2, 0, out var frontage));
+            Assert.True(buildings.TryDevelop(frontage, out var command));
+            Assert.True(buildings.TryGet(command.BuildingId, out var building));
+            Assert.Equal(width, building.Width);
+            Assert.Equal(depth, building.Depth);
+            Assert.Equal(width / 2, building.Footprint.HalfWidth);
+            Assert.Equal(depth / 2, building.Footprint.HalfDepth);
+            Assert.True(zones.TryGetParcel(building.OwnerParcel, out var parcel));
+            Assert.Equal((int)(width * depth / 16), parcel.SlotIds.Length);
+            var facts = UtilitiesV2.Facts(building);
+            Assert.Equal(1, facts.LotWidth);
+            Assert.Equal(1, facts.LotDepth);
+            if (category == ZoneCategory.Residential)
+                Assert.InRange(building.Height / (density == ZoneDensity.Low ? 2 : BuildingManagerV2.ZoneStoreys(building.Density)), 3f, 3.3f);
+            else if (category == ZoneCategory.Commercial)
+                Assert.InRange((building.Height - 4.5f) / (BuildingManagerV2.ZoneStoreys(building.Density) - 1), 3.5f, 4f);
+        }
+
         private static ContinuousHeightmap Hillside()
         {
             var map = new ContinuousHeightmap(97, 2);
@@ -51,8 +89,10 @@ namespace XCity.Tests
                     BuildingManagerV2.NeedsShore(model) ? new Vec2(85, 159.9f - rotatedExtent) : new Vec2(50, 125);
                 Assert.True(manager.TryPlaceManual(model, target, Angle, 2, out var placed), model.ToString());
                 Assert.True(manager.TryGet(placed.BuildingId, out var b));
-                Assert.Equal(size.Width * 4, b.Width);
-                Assert.Equal(size.Depth * 4, b.Depth);
+                Assert.True(b.Width >= size.Width * 4);
+                Assert.True(b.Depth >= size.Depth * 4);
+                Assert.Equal(b.Width / 2, b.Footprint.HalfWidth);
+                Assert.Equal(b.Depth / 2, b.Footprint.HalfDepth);
                 Assert.False(zones.IntersectsRoad(b.Footprint, null));
                 if (BuildingManagerV2.NeedsRoad(model))
                 {
@@ -150,7 +190,7 @@ namespace XCity.Tests
             roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
             var manager = new BuildingManagerV2(roads, map, Budget);
             Assert.True(manager.TryPlaceManual(BuildingModel.RowHouse, new Vec2(55, 65), 0, 1, out var first));
-            Assert.True(manager.TryPlaceManual(BuildingModel.RowHouse, new Vec2(55 + direction.X * 8, 65 + direction.Z * 8), 0, 1, out var second));
+            Assert.True(manager.TryPlaceManual(BuildingModel.RowHouse, new Vec2(55 + direction.X * 18, 65 + direction.Z * 18), 0, 1, out var second));
             Assert.True(manager.TryGet(first.BuildingId, out var house1));
             Assert.True(manager.TryGet(second.BuildingId, out var house2));
             Assert.NotEqual(house1.Style, house2.Style);
@@ -167,7 +207,8 @@ namespace XCity.Tests
             var manager = new BuildingManagerV2(network, map, Budget);
             Assert.True(manager.TryPlaceManual(BuildingModel.PrimarySchool, new Vec2(60, 80), 0, 1, out var school));
             Assert.True(manager.TryGet(school.BuildingId, out var campus));
-            Assert.True(manager.TryAttachSchoolWing(school.BuildingId, campus.Footprint.Center + campus.Footprint.Axis * 7, campus.YawRadians, out var wing));
+            Assert.True(manager.TryAttachSchoolWing(school.BuildingId,
+                campus.Footprint.Center + campus.Footprint.Axis * (campus.Width / 2 + 3), campus.YawRadians, out var wing));
             Assert.True(manager.TryGet(wing.BuildingId, out var annex));
             Assert.Equal(school.BuildingId, annex.ParentBuildingId);
             Assert.NotEqual(campus.Style, annex.Style);

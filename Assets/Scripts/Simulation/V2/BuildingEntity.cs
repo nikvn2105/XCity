@@ -20,6 +20,7 @@ namespace XCity.V2
         public Vec3 Position;
         public float YawRadians, Width, Depth, Height;
         public byte Level, Style, UtilityOutput, EducationLevel, HousingStress;
+        internal byte RuleLotWidth, RuleLotDepth;
         public Density Density;
         public RoadAccessPoint Access;
         public Obb2D Footprint;
@@ -45,6 +46,9 @@ namespace XCity.V2
 
     public sealed class BuildingManagerV2
     {
+        internal const float ResidentialStorey = 3.2f, CommercialStorey = 3.75f, CommercialGround = 4.5f;
+        internal const float IndustrialHall = 5f;
+
         private readonly RoadNetworkV2 _roads;
         private readonly ZoneStripSystem _zones;
         private readonly DistrictManagerV2 _districts;
@@ -156,9 +160,52 @@ namespace XCity.V2
         internal void Upgrade(ref BuildingEntity building)
         {
             building.Level++;
-            building.Height += 1.4f;
+            building.Height += ResidentialStorey;
             Notify(building.Id);
         }
+
+        internal static int ZoneStoreys(Density density) => density == Density.High ? 6 : 5;
+
+        private static float ZonedHeight(CellType type, Density density, int level) => type switch
+        {
+            CellType.Residential => ((density == Density.Low ? 2 : ZoneStoreys(density)) + Math.Max(0, level - 1)) * ResidentialStorey,
+            CellType.Commercial => CommercialGround + (ZoneStoreys(density) - 1) * CommercialStorey,
+            _ => IndustrialHall
+        };
+
+        internal static float CatalogHeightScale(BuildingModel model, CellType type) => model switch
+        {
+            BuildingModel.Office or BuildingModel.OfficeTower => CommercialGround / .91f,
+            _ when BuildingRules.IsZoneBuildingType(type) => type == CellType.Residential ? 3f : 2.5f,
+            _ when type == CellType.School => 3f,
+            _ when ServiceCatalog.HasHelipad(model) => 2.2f,
+            _ when model is BuildingModel.Clinic or BuildingModel.PolicePost or BuildingModel.FireStationSmall => 2.2f,
+            BuildingModel.LargeWaterPump or BuildingModel.WastewaterWorks => IndustrialHall / 1.3f,
+            _ when type == CellType.PowerPlant => 2f,
+            _ => 1f
+        };
+
+        private static (byte Width, byte Depth) DevelopmentCells(CellType type, Density density) =>
+            type == CellType.Residential && density == Density.Low ? ((byte)2, (byte)ZoneStripSystem.MinimumDevelopmentDepth) :
+            ((byte)((type == CellType.Residential ? 3 : 4) + (int)density), (byte)(ZoneStripSystem.MinimumDevelopmentDepth + (int)density));
+
+        private static (float Width, float Depth) ManualDimensions(BuildingModel model, CellType type, Density density)
+        {
+            if (BuildingRules.IsZoneBuildingType(type))
+            {
+                var lotDensity = model == BuildingModel.RowHouse ? Density.Low : density;
+                var cells = DevelopmentCells(type, lotDensity);
+                return (cells.Width * ZoneStripSystem.ZoneUnit, cells.Depth * ZoneStripSystem.ZoneUnit);
+            }
+            // Stations, shore buildings and custom shapes retain their connection geometry.
+            var size = CatalogLot(model);
+            float unit = type == CellType.School || ServiceCatalog.HasHelipad(model) ||
+                model is BuildingModel.Clinic or BuildingModel.PolicePost or BuildingModel.FireStationSmall ? 8f : 4f;
+            return (size.Width * unit, size.Depth * unit);
+        }
+
+        private static BuildingFootprint CatalogLot(BuildingModel model) => model == BuildingModel.RailStation
+            ? new BuildingFootprint(3, 2) : BuildingCatalog.Footprint(model);
 
         public static bool NeedsShore(BuildingModel m) => BuildingCatalog.NeedsShore(m) ||
             BuildingRules.IsMarinePort(m) || m == BuildingModel.LargeWaterPump || m == BuildingModel.WastewaterWorks;
@@ -168,16 +215,20 @@ namespace XCity.V2
         private static BuildingEntity Create(BuildingModel m)
         {
             var data = BuildingCatalog.Get(m);
-            // Through-stations use the six-tile passenger layout from ThroughStationPlacementLot.
-            var size = m == BuildingModel.RailStation ? new BuildingFootprint(3, 2) : BuildingCatalog.Footprint(m);
+            var type = m == BuildingModel.Default ? CellType.Residential : data.Type;
+            var density = BuildingCatalog.DensityOf(m);
+            var size = ManualDimensions(m, type, density);
+            var ruleLot = CatalogLot(m);
             return new BuildingEntity
             {
                 Model = m,
-                Type = m == BuildingModel.Default ? CellType.Residential : data.Type,
-                Width = size.Width * 4,
-                Depth = size.Depth * 4,
-                Height = m == BuildingModel.Default ? 2 : data.Height,
-                Density = BuildingCatalog.DensityOf(m),
+                Type = type,
+                Width = size.Width,
+                Depth = size.Depth,
+                RuleLotWidth = (byte)ruleLot.Width,
+                RuleLotDepth = (byte)ruleLot.Depth,
+                Height = m == BuildingModel.Default ? ZonedHeight(type, density, 1) : data.Height * CatalogHeightScale(m, type),
+                Density = density,
                 Level = 1
             };
         }
@@ -288,6 +339,7 @@ namespace XCity.V2
             _index.QueryBounds(box.GetBounds(), _hits);
             foreach (var id in _hits)
             {
+                if (id == b.Id) continue;
                 var other = _entities.GetRef(id);
                 if (b.CustomPolygon != null && other.CustomPolygon != null)
                 { if (Geometry2D.PolygonsOverlap(b.CustomPolygon, other.CustomPolygon)) return false; }
@@ -310,6 +362,10 @@ namespace XCity.V2
         }
 
         public bool TryPlaceOnParcel(EntityId edge, sbyte side, ushort col, byte width, byte depth, BuildingModel m, out BuildingPlacementUndo command)
+            => TryPlaceOnParcel(edge, side, col, width, depth, m, false, out command);
+
+        private bool TryPlaceOnParcel(EntityId edge, sbyte side, ushort col, byte width, byte depth, BuildingModel m,
+            bool grows, out BuildingPlacementUndo command)
         {
             command = null;
             if (m != BuildingModel.Default && !Enum.IsDefined(typeof(BuildingModel), m)) return false;
@@ -318,12 +374,17 @@ namespace XCity.V2
             _roads.TryGetEdge(edge, out var road);
             b.Access = Access(road, parcel.FrontageDistance, side);
             b.Footprint = parcel.Footprint;
-            b.Width = width * 4;
-            b.Depth = depth * 4;
+            b.Width = 2 * parcel.Footprint.HalfWidth;
+            b.Depth = 2 * parcel.Footprint.HalfDepth;
+            b.RuleLotWidth = grows ? (byte)1 : width;
+            b.RuleLotDepth = grows ? (byte)1 : depth;
             b.YawRadians = parcel.YawRadians;
             b.Density = (Density)parcel.Density;
             if (m == BuildingModel.Default)
+            {
                 b.Type = parcel.Category == ZoneCategory.Industrial ? CellType.Industrial : parcel.Category == ZoneCategory.Commercial ? CellType.Commercial : CellType.Residential;
+                b.Height = ZonedHeight(b.Type, b.Density, b.Level);
+            }
             var category = b.Type == CellType.Residential ? ZoneCategory.Residential : b.Type == CellType.Commercial ?
                 ZoneCategory.Commercial : b.Type == CellType.Industrial ? ZoneCategory.Industrial : ZoneCategory.None;
             if (category != parcel.Category || !Prepare(ref b)) return false;
@@ -332,6 +393,75 @@ namespace XCity.V2
             b.OwnerParcel = parcel.Id;
             command = Commit(b, parcel);
             return true;
+        }
+
+        internal bool TryDevelop(in ZoneSlot frontage, out BuildingPlacementUndo command)
+        {
+            var type = frontage.Category == ZoneCategory.Residential ? CellType.Residential :
+                frontage.Category == ZoneCategory.Commercial ? CellType.Commercial : CellType.Industrial;
+            var size = DevelopmentCells(type, (Density)frontage.Density);
+            // A shallow brush still reserves the minimum 20 m. Prefer the full depth when painted and buildable.
+            for (byte depth = size.Depth; depth >= ZoneStripSystem.MinimumDevelopmentDepth; depth--)
+                if (TryPlaceOnParcel(frontage.EdgeId, frontage.Side, frontage.Col, size.Width, depth,
+                    BuildingModel.Default, true, out command)) return true;
+            command = null;
+            return false;
+        }
+
+        internal void MigrateBuildingScale(EntityId id)
+        {
+            ref var building = ref _entities.GetRef(id);
+            building.RuleLotWidth = (byte)(building.Width / ZoneStripSystem.ZoneUnit);
+            building.RuleLotDepth = (byte)(building.Depth / ZoneStripSystem.ZoneUnit);
+            building.Height = building.Model == BuildingModel.Default
+                ? ZonedHeight(building.Type, building.Density, building.Level)
+                : building.Height * CatalogHeightScale(building.Model, building.Type);
+            if (building.ParentBuildingId.IsValid || building.CustomPolygon != null) return;
+
+            if (building.OwnerParcel.IsValid)
+            {
+                if (!_zones.TryGetParcel(building.OwnerParcel, out var old)) return;
+                var cells = DevelopmentCells(building.Type, building.Density);
+                byte width = Math.Max(cells.Width, old.WidthCols), depth = Math.Max(cells.Depth, old.DepthRows);
+                if ((width == old.WidthCols && depth == old.DepthRows) ||
+                    !_zones.TryPlanParcel(old.EdgeId, old.Side, old.StartCol, width, depth, out var plan, old.Id, id)) return;
+                var resized = building;
+                resized.Width = plan.Footprint.HalfWidth * 2;
+                resized.Depth = plan.Footprint.HalfDepth * 2;
+                resized.YawRadians = plan.YawRadians;
+                resized.Footprint = plan.Footprint;
+                _roads.TryGetEdge(plan.EdgeId, out var road);
+                resized.Access = Access(road, plan.FrontageDistance, plan.Side);
+                if (!Fits(resized)) return;
+                _zones.ReleaseParcel(old.Id);
+                plan.Id = old.Id;
+                _zones.ClaimParcel(ref plan, id);
+                ApplyMigratedFootprint(ref building, resized);
+                return;
+            }
+
+            var size = ManualDimensions(building.Model, building.Type, building.Density);
+            if (size.Width <= building.Width && size.Depth <= building.Depth) return;
+            var expanded = building;
+            expanded.Width = Math.Max(building.Width, size.Width);
+            expanded.Depth = Math.Max(building.Depth, size.Depth);
+            var center = building.Footprint.Center;
+            if (building.Access.IsValid)
+                center += new Vec2(building.Access.OutwardNormal.X, building.Access.OutwardNormal.Z) *
+                    ((expanded.Depth - building.Depth) * .5f);
+            expanded.Footprint = new Obb2D(center, expanded.Width * .5f, expanded.Depth * .5f,
+                building.Footprint.Cos, building.Footprint.Sin);
+            if (!Fits(expanded)) return;
+            ApplyMigratedFootprint(ref building, expanded);
+        }
+
+        private void ApplyMigratedFootprint(ref BuildingEntity building, BuildingEntity expanded)
+        {
+            var center = expanded.Footprint.Center;
+            expanded.Position = new Vec3(center.X, building.Position.Y, center.Z);
+            RefreshDistrict(ref expanded, _districts);
+            _index.Update(building.Id, expanded.Footprint.GetBounds());
+            building = expanded;
         }
 
         public bool TryAttachSchoolWing(EntityId parent, Vec2 p, float yaw, out BuildingPlacementUndo command)
