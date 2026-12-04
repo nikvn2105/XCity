@@ -40,7 +40,24 @@ namespace XCity.V2
         private readonly Dictionary<EntityId, int> _districtNet = new Dictionary<EntityId, int>();
         public int DistrictOperatingNet(EntityId id) => _districtNet.TryGetValue(id, out int net) ? net : 0;
         private void Book(EntityId district, int amount) => _districtNet[district] = DistrictOperatingNet(district) + amount;
-        internal MigrationCounts TodayMigration, YesterdayMigration;
+        private Dictionary<EntityId, MigrationCounts> _todayMigration = new Dictionary<EntityId, MigrationCounts>();
+        private Dictionary<EntityId, MigrationCounts> _yesterdayMigration = new Dictionary<EntityId, MigrationCounts>();
+        internal MigrationCounts DistrictMigration(EntityId district, bool yesterday) =>
+            (yesterday ? _yesterdayMigration : _todayMigration).TryGetValue(district, out var counts) ? counts : default;
+
+        private void RecordMigration(EntityId district, int arrivals, HousingIssue departure)
+        {
+            if (arrivals == 0 && departure == HousingIssue.None) return;
+            var counts = DistrictMigration(district, false);
+            counts.arrived += arrivals;
+            counts.AddDeparture(departure, 1);
+            _todayMigration[district] = counts;
+        }
+
+        internal HousingIssue HousingObstacle(BuildingEntity b, int happiness) =>
+            b.NetworkId == 0 ? HousingIssue.Road : !b.Powered ? HousingIssue.Power :
+            !b.Watered || b.DirtyWater ? HousingIssue.Water : !b.Sewered ? HousingIssue.Sewage :
+            happiness < 40 ? HousingIssue.Happiness : HousingIssue.None;
         internal bool HasPreviousMigrationDay { get; private set; }
         public int Happiness { get; private set; }
 
@@ -117,8 +134,8 @@ namespace XCity.V2
             long priorDay = GameClock.DayAt(TickCount++);
             if (priorDay != GameClock.DayAt(TickCount))
             {
-                YesterdayMigration = TodayMigration;
-                TodayMigration = default;
+                (_todayMigration, _yesterdayMigration) = (_yesterdayMigration, _todayMigration);
+                _todayMigration.Clear();
                 HasPreviousMigrationDay = true;
             }
             _buildings.CopyIds(_ids);
@@ -212,7 +229,7 @@ namespace XCity.V2
                             int arrivals = Math.Max(1, capacity / 5);
                             int old = b.ResidentCount;
                             b.ResidentCount = (ushort)Math.Min(capacity, b.ResidentCount + arrivals);
-                            TodayMigration.arrived += Math.Max(0, b.ResidentCount - old);
+                            RecordMigration(b.DistrictId, Math.Max(0, b.ResidentCount - old), HousingIssue.None);
                             if ((b.Coverage & CoverageV2.Education) != 0 && b.EducationLevel < 2 && NextRandom() < .25f)
                                 b.EducationLevel++;
                         }
@@ -222,9 +239,7 @@ namespace XCity.V2
                             if (b.HousingStress >= 3 && b.ResidentCount > 0)
                             {
                                 b.ResidentCount--;
-                                TodayMigration.AddDeparture(b.NetworkId == 0 ? HousingIssue.Road :
-                                    !b.Powered ? HousingIssue.Power : !b.Watered || b.DirtyWater ? HousingIssue.Water :
-                                    !b.Sewered ? HousingIssue.Sewage : HousingIssue.Happiness, 1);
+                                RecordMigration(b.DistrictId, 0, HousingObstacle(b, homeHappiness));
                             }
                         }
                     }

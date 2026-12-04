@@ -26,6 +26,11 @@ namespace XCity
         private Comparison<V2.EntityId> _compareDistricts;
         private int _statMetric, _statSelected = -1;
         private GameObject _housingStatsPanel;
+        private V2.EntityId _housingDistrict;
+        private readonly int[] _blockedHomes = new int[(int)HousingIssue.Count];
+        private readonly V2.EntityId[] _exampleHomes = new V2.EntityId[(int)HousingIssue.Count];
+        private readonly Button[] _reasonButtons = new Button[(int)HousingIssue.Count];
+        private readonly Text[] _reasonLabels = new Text[(int)HousingIssue.Count];
         private Text _housingDistrictLabel, _housingSummary;
         private Text _statAgeSummary;
         private RectTransform _statAgeChildrenBar, _statAgeWorkersBar, _statAgeSeniorsBar;
@@ -392,6 +397,10 @@ namespace XCity
             Transform root = panel.transform;
             var back = DistrictButton(root, UiText.StatsHousingBack, () => panel.SetActive(false));
             Place((RectTransform)back.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(10, -50), new Vector2(150, -6));
+            var previous = DistrictButton(root, "‹", () => ChangeHousingDistrict(-1));
+            var next = DistrictButton(root, "›", () => ChangeHousingDistrict(1));
+            Place((RectTransform)previous.transform, new Vector2(.5f,1), new Vector2(.5f,1), new Vector2(-154,-102), new Vector2(-110,-58));
+            Place((RectTransform)next.transform, new Vector2(.5f,1), new Vector2(.5f,1), new Vector2(110,-102), new Vector2(154,-58));
             _housingDistrictLabel = BuildLabel(root, "", UiTheme.SmallSize + 2, new Vector2(.5f, 1), new Vector2(.5f, 1),
                 new Vector2(-106, -102), new Vector2(106, -58));
             var viewport = BuildRect(root, "HousingScroll", Vector2.zero, Vector2.one, new Vector2(12, 10), new Vector2(-12, -108));
@@ -404,30 +413,69 @@ namespace XCity
             var content = CreateInspectorContent(viewport, "HousingRows");
             scroll.content = content;
             _housingSummary = AddInspectorText(content);
+            for (int i = 1; i < _reasonButtons.Length; i++)
+            {
+                int cause = i;
+                _reasonButtons[i] = AddInspectorButton(content, ((HousingIssue)i).ToString(), () =>
+                {
+                    if (!_worldV2.City.Buildings.TryGet(_exampleHomes[cause], out var b)) return;
+                    ToggleBudget();
+                    SelectTool(BuildTool.Pan);
+                    FocusCamera(V2.RoadRibbonRenderer.Vector(b.Position));
+                    InspectV2(b.Footprint.Center);
+                }, out _reasonLabels[i]);
+            }
             panel.SetActive(false);
+        }
+
+        private void ChangeHousingDistrict(int direction)
+        {
+            var ids = _statDistrictsV2;
+            int index = (ids.IndexOf(_housingDistrict) + 1 + direction + ids.Count + 1) % (ids.Count + 1);
+            _housingDistrict = index == 0 ? default : ids[index - 1];
+            RefreshHousingStatistics();
         }
 
         private void RefreshHousingStatistics()
         {
-            var buildings = _worldV2.City.Buildings;
-            buildings.CopyIds(_statBuildingsV2);
-            int capacity = 0, ready = 0;
+            var city = _worldV2.City;
+            var economy = city.Economy;
+            if (!city.Districts.TryGetSummary(_housingDistrict, out var district)) _housingDistrict = default;
+            _housingDistrictLabel.text = _housingDistrict.IsValid ? district.Name : UiText.DistrictUnassigned;
+            city.Buildings.CopyIds(_statBuildingsV2);
+            Array.Clear(_blockedHomes, 0, _blockedHomes.Length);
+            Array.Clear(_exampleHomes, 0, _exampleHomes.Length);
+            int capacity = 0, residents = 0, ready = 0;
             foreach (var id in _statBuildingsV2)
             {
-                ref var building = ref buildings.GetSimulationRef(id);
-                if (building.Type != CellType.Residential) continue;
-                int homes = HousingRules.Capacity(V2.UtilitiesV2.Facts(building));
+                ref var b = ref city.Buildings.GetSimulationRef(id);
+                if (b.Type != CellType.Residential || b.DistrictId != _housingDistrict) continue;
+                int homes = HousingRules.Capacity(V2.UtilitiesV2.Facts(b));
                 capacity += homes;
-                if (building.Access.IsValid && building.Powered && building.Watered && building.Sewered)
-                    ready += Math.Max(0, homes - building.ResidentCount);
+                residents += b.ResidentCount;
+                int vacancies = Math.Max(0, homes - b.ResidentCount);
+                int issue = (int)economy.HousingObstacle(b, economy.HomeHappiness(b));
+                if (issue == 0) ready += vacancies;
+                else
+                {
+                    _blockedHomes[issue] += vacancies;
+                    if (!_exampleHomes[issue].IsValid) _exampleHomes[issue] = id;
+                }
             }
-            _housingDistrictLabel.text = UiText.Statistics;
-            var economy = _worldV2.City.Economy;
-            _housingSummary.text = UiText.HousingOccupancy(_worldV2.City.Economy.Population,capacity) + "\n" +
-                UiText.HousingReady(ready) + "\n" + UiText.HousingMigrationLine(UiText.HousingToday, economy.TodayMigration) +
-                "\n" + UiText.HousingDepartureBreakdown(economy.TodayMigration) + "\n" +
-                (economy.HasPreviousMigrationDay ? UiText.HousingMigrationLine(UiText.HousingYesterday, economy.YesterdayMigration) +
-                    "\n" + UiText.HousingDepartureBreakdown(economy.YesterdayMigration) : UiText.HousingNoHistory);
+            var today = economy.DistrictMigration(_housingDistrict, false);
+            var yesterday = economy.DistrictMigration(_housingDistrict, true);
+            _housingSummary.text = UiText.HousingOccupancy(residents, capacity) + "\n" +
+                UiText.HousingReady(ready) + "\n" + UiText.HousingMigrationLine(UiText.HousingToday, today) +
+                "\n" + (economy.HasPreviousMigrationDay ? UiText.HousingMigrationLine(UiText.HousingYesterday, yesterday) +
+                    "\n" + UiText.HousingDepartureBreakdown(yesterday) : UiText.HousingNoHistory) + "\n" + UiText.HousingFocusHint;
+            for (int i = 1; i < _reasonButtons.Length; i++)
+            {
+                var cause = (HousingIssue)i;
+                int departures = today.ByCause(cause);
+                _reasonButtons[i].gameObject.SetActive(_blockedHomes[i] > 0 || departures > 0);
+                _reasonButtons[i].interactable = _exampleHomes[i].IsValid;
+                _reasonLabels[i].text = UiText.HousingReasonCounts(cause, _blockedHomes[i], departures);
+            }
         }
     }
 }
