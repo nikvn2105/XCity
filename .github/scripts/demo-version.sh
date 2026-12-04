@@ -3,8 +3,8 @@ set -euo pipefail
 
 if [[ "${GITHUB_REF_TYPE:-}" == tag ]]; then
   tag="${GITHUB_REF_NAME}"
-  if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(demo|-demo\.[0-9]+)$ ]]; then
-    echo "::error::Use a demo tag like v0.2.0demo" >&2
+  if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(demo|-demo\.[0-9]+)?$ ]]; then
+    echo "::error::Use a release tag like v2.0.0" >&2
     exit 1
   fi
   printf '%s\n' "$tag"

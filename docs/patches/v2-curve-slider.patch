@@ -1,0 +1,51 @@
+diff --git a/Assets/Scripts/Simulation/UiText.cs b/Assets/Scripts/Simulation/UiText.cs
+index 7d00c39..cc74466 100644
+--- a/Assets/Scripts/Simulation/UiText.cs
++++ b/Assets/Scripts/Simulation/UiText.cs
+@@ -429,7 +429,6 @@ namespace XCity
+         internal const string InvalidBuildingSite = "Vị trí không đủ điều kiện xây dựng.";
+         internal const string RoadSnapOn = "Hút điểm bật";
+         internal const string RoadSnapOff = "Hút điểm tắt";
+-        internal const string CurveButton = "Cong";
+         internal const string DragRoadLength = "Kéo để chọn chiều dài.";
+         internal const string SaveV2Suffix = " · V2";
+         internal const string SaveV1Suffix = " · V1";
+diff --git a/Assets/Scripts/XCityBootstrap.Gridless.cs b/Assets/Scripts/XCityBootstrap.Gridless.cs
+index 71aaf60..2dc6d93 100644
+--- a/Assets/Scripts/XCityBootstrap.Gridless.cs
++++ b/Assets/Scripts/XCityBootstrap.Gridless.cs
+@@ -29,6 +29,8 @@ namespace XCity
+         private BuildTool _gestureToolV2;
+         private RoadBuildPlan _roadPlanV2;
+         private float _liftV2, _bendV2;
++        private const float MaxBendV2 = .35f;
++        private Slider _bendSliderV2;
+         private GameObject _reviewV2;
+         private Button _confirmV2;
+         private Text _quoteV2;
+@@ -886,16 +888,20 @@ namespace XCity
+                 var row = _reviewV2.transform.Find("Actions");
+                 CreateUiSecondaryButton(row, "−2 m", () => AdjustV2Elevation(-2));
+                 CreateUiSecondaryButton(row, "+2 m", () => AdjustV2Elevation(2));
+-                CreateUiSecondaryButton(row, UiText.CurveButton, () =>
++                var rect = (RectTransform)_reviewV2.transform;
++                // Bend slider: centre is straight, left/right curve to that side; both ends stay fixed.
++                rect.offsetMax += Vector2.up * (30f + UiTheme.MinTouch);
++                var bendRow = BuildRect(rect, "Bend", Vector2.up, Vector2.one,
++                    new Vector2(0, -28f - UiTheme.MinTouch), new Vector2(0, -28f));
++                _bendSliderV2 = CreateUiLabeledSlider(bendRow, UiText.UnifiedRampCurve, -MaxBendV2, MaxBendV2, _bendV2, value =>
+                 {
+-                    _bendV2 = _bendV2 == 0 ? .16f : _bendV2 > 0 ? -.16f : 0;
++                    _bendV2 = Mathf.Abs(value) < .01f ? 0 : value;
+                     RequoteRoadV2();
+                     ShowRoadReviewV2();
+-                });
+-                var rect = (RectTransform)_reviewV2.transform;
+-                rect.offsetMax += Vector2.up * 30f;
++                }, markZero: true);
+                 _quoteV2 = BuildLabel(rect, "", UiTheme.SmallSize, Vector2.up, Vector2.one, new Vector2(8, -28), new Vector2(-8, -4));
+             }
++            _bendSliderV2.SetValueWithoutNotify(_bendV2);
+             _reviewV2.SetActive(true);
+             _reviewV2.transform.SetAsLastSibling();
+             _confirmV2.interactable = _roadPlanV2?.IsValid == true && !_rampAnchorMissingV2;
