@@ -93,6 +93,8 @@ namespace XCity.V2
             (coverage & CoverageV2.Health) != 0 ? (int)BudgetService.Health :
             (coverage & CoverageV2.Police) != 0 ? (int)BudgetService.Police :
             (coverage & CoverageV2.Fire) != 0 ? (int)BudgetService.Fire : -1;
+        public int PeakPopulation { get; private set; }
+        public int UnlockPopulation => Sandbox ? int.MaxValue : PeakPopulation;
         public int Population { get; private set; }
         public int Children { get; private set; }
         public int Workers { get; private set; }
@@ -151,6 +153,7 @@ namespace XCity.V2
             StartingCash = snapshot.StartingCash;
             var statistics = snapshot.Statistics;
             Population = statistics.Population;
+            PeakPopulation = Math.Max(Population, snapshot.PeakPopulation);
             Children = statistics.Children;
             Workers = statistics.Workers;
             Seniors = statistics.Seniors;
@@ -464,6 +467,7 @@ namespace XCity.V2
             _buildings.ApplyOperatingResult(budget.OperatingNet);
             CumulativeOperatingResult += budget.OperatingNet;
             Budget = budget;
+            PeakPopulation = Math.Max(PeakPopulation, Population);
             Happiness = Population == 0 ? 0 : (int)(happiness / Population);
             int wantedJobs = Workers * 110 / 100 + 20, wantedRetail = wantedJobs * 35 / 100;
             ResidentialDemand = ClampDemand(10 + (retail + industry + publicJobs - Workers) * 100 / Math.Max(40, Workers) - Math.Min(30, vacancies / Math.Max(4, Population / 40)) + TaxShift(0));

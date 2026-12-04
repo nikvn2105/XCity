@@ -63,6 +63,7 @@ namespace XCity.Tests
             Assert.True(saved.Sandbox);
             Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(saved, out var restored));
             Assert.True(restored.Economy.Sandbox);
+            Assert.Equal(int.MaxValue, restored.Economy.UnlockPopulation);
             Assert.True(restored.Economy.TrySpend(1000));
 
             var older = (CitySnapshotV2)Decode(Encode(CitySnapshotV2.Capture(RestoredCityV2.Create(MapSpec.Classic, 0)))
@@ -71,6 +72,23 @@ namespace XCity.Tests
             Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(older, out var ordinary));
             Assert.False(ordinary.Economy.Sandbox);
             Assert.False(ordinary.Economy.TrySpend(1));
+        }
+
+        [Fact]
+        public void UnlockPopulationRetainsThePeakAfterResidentsLeaveAndReload()
+        {
+            var city = RestoredCityV2.Create(MapSpec.Classic);
+            var older = CitySnapshotV2.Capture(city);
+            older.Statistics.Population = 800;
+            UnityJsonSaveTests.LikeJsonUtility(older);
+            city.Economy.RestoreState(older);
+            Assert.Equal(800, city.Economy.UnlockPopulation);
+            city.Economy.Tick();
+            Assert.Equal(0, city.Economy.Population);
+            Assert.Equal(800, city.Economy.UnlockPopulation);
+            var saved = RoundTrip(CitySnapshotV2.Capture(city));
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(saved, out var restored));
+            Assert.Equal(800, restored.Economy.UnlockPopulation);
         }
 
         [Fact]

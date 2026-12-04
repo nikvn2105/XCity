@@ -9,7 +9,7 @@ namespace XCity
 {
     public partial class XCityBootstrap
     {
-        private int BuildUnlockPopulation => _worldV2.City.Economy.Sandbox ? int.MaxValue : _worldV2.City.Economy.Population;
+        private int BuildUnlockPopulation => _worldV2.City.Economy.UnlockPopulation;
         private CityWorldV2 _worldV2;
         private readonly RoadSnapEngine _snapV2 = new RoadSnapEngine();
         private readonly List<Vec2> _districtPointsV2 = new List<Vec2>();
