@@ -186,7 +186,8 @@ namespace XCity.Tests
             var center = new Vec2(1024, 1024);
             var box = Obb2D.FromAngle(center, 20, 12, .48f);
             var area = box.GetBounds();
-            for (int i = 0; i < 100; i++) Cycle();
+            // Warm the same query and mutation paths before sampling allocations under tiered JIT.
+            for (int i = 0; i < 4096; i++) Cycle();
             var timer = Stopwatch.StartNew();
             long start = GC.GetAllocatedBytesForCurrentThread();
             for (int i = 0; i < 3000; i++) Cycle();
