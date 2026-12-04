@@ -313,7 +313,7 @@ namespace XCity
                     throw new InvalidOperationException("Quick build did not apply the same zone preview.");
                 SelectTool(BuildTool.Pan);
                 _gestureToolV2 = _activeTool;
-                InspectV2(point);
+                InspectV2(frontagePoint);
                 if (!_infoOpen || !_infoBody.text.Contains(UiText.ZoneGrowth(ZoneGrowthReason.NoPower, ZoneCategory.Residential)))
                     throw new InvalidOperationException("Zone inspector did not report the power blocker.");
                 yield return CaptureSize(1280, 590, "zone-diagnosis-phone");
