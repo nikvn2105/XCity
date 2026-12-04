@@ -167,6 +167,15 @@ namespace XCity.V2
                 Math.Max(0, RoadProfile.Get(kind).CostPerMeter - RoadProfile.Get(current.Kind).CostPerMeter));
         }
 
+        // Capital spending outside the road network (transit routes, stops, yards).
+        public bool TrySpend(int amount)
+        {
+            if (amount < 0 || amount > Money) return false;
+            _buildings.ApplyOperatingResult(-amount);
+            _roadCapex += amount;
+            return true;
+        }
+
         private Func<bool> Charge(int price, RoadBuildUndoRecord record)
         {
             _buildings.ApplyOperatingResult(-price);

@@ -65,28 +65,9 @@ namespace XCity.V2
             _citizens = new CitizenRendererV2(_root, _walkers, _surface);
             _lights = new TrafficLightRendererV2(City.Roads, City.Lanes, _signals, _root);
             _rail = new RailAndLogisticsRendererV2(_root, City.Rails, _surface, _freight);
-            var path = new List<LaneId>();
             int cursor = 0;
-            foreach (var route in City.TransitRoutes)
-            {
-                if (route.Stops == null || route.Stops.Length < 2) continue;
-                foreach (var start in City.BusStops)
-                {
-                    if (start.Id.Value != route.Stops[0].Value) continue;
-                    foreach (var end in City.BusStops)
-                    {
-                        if (end.Id.Value != route.Stops[route.Stops.Length - 1].Value ||
-                            !City.Roads.TryGetEdge(start.EdgeId.Value, out var a) || !City.Roads.TryGetEdge(end.EdgeId.Value, out var b)) continue;
-                        a.Curve.SampleAtDistance(start.Distance, out var from, out _);
-                        b.Curve.SampleAtDistance(end.Distance, out var to, out _);
-                        if (City.Lanes.FindVehiclePath(Flat(from), Flat(to), RoadLaneAgents.Bus, path))
-                        {
-                            var bus = _fleet.Spawn(VehicleRole.Bus, path);
-                            if (bus.IsValid) _fleet.SetBusStop(bus, new BusStopV2(end.EdgeId.Value, end.Distance, end.Side), 4);
-                        }
-                    }
-                }
-            }
+            _transitVersion = City.Transit.Version;
+            SpawnTransitV2();
             foreach (var edge in City.Lanes.Sidewalks.Edges)
             {
                 if (edge.IsCrosswalk || edge.IsFillet || edge.Length < 8 || cursor >= 48) continue;
@@ -98,9 +79,75 @@ namespace XCity.V2
                     City.Rails.DispatchTrain(rail.Start, rail.End, 4, 12, true);
         }
 
+        private const int BusesPerRoute = 2, MaxTransitTrains = 16;
+        private int _transitVersion = -1;
+        private readonly List<LaneId> _transitPath = new List<LaneId>();
+        private readonly Dictionary<int, EntityId> _routeTrains = new Dictionary<int, EntityId>();
+        private readonly List<int> _staleRouteTrains = new List<int>();
+
+        // Buses follow road lanes between consecutive stops; rail modes dispatch one train between the end stations.
+        private void SpawnTransitV2()
+        {
+            var transit = City.Transit;
+            _staleRouteTrains.Clear();
+            foreach (var pair in _routeTrains)
+            {
+                bool live = false;
+                foreach (var route in transit.Routes) live |= route.Id.Index == pair.Key;
+                if (!live) { City.Rails.RemoveTrain(pair.Value); _staleRouteTrains.Add(pair.Key); }
+            }
+            foreach (int key in _staleRouteTrains) _routeTrains.Remove(key);
+            int trains = _routeTrains.Count;
+            foreach (var route in transit.Routes)
+            {
+                if (route.Stops == null || route.Stops.Length < 2) continue;
+                var mode = (TransitModeV2)route.Mode;
+                if (mode == TransitModeV2.Bus)
+                {
+                    for (int i = 0; i < BusesPerRoute && i < route.Stops.Length - 1; i++)
+                    {
+                        if (!StopPoint(route.Stops[i], out var from, out _) ||
+                            !StopPoint(route.Stops[i + 1], out var to, out var stop) ||
+                            !City.Lanes.FindVehiclePath(Flat(from), Flat(to), RoadLaneAgents.Bus, _transitPath)) continue;
+                        var bus = _fleet.Spawn(VehicleRole.Bus, _transitPath);
+                        if (bus.IsValid) _fleet.SetBusStop(bus, new BusStopV2(stop.EdgeId.Value, stop.Distance, stop.Side), 4);
+                    }
+                }
+                else if (mode != TransitModeV2.Ferry && trains < MaxTransitTrains)
+                {
+                    var first = route.Stops[0].Value;
+                    var last = route.Stops[route.Stops.Length - 1].Value;
+                    var a = City.StationNode(first);
+                    var b = City.StationNode(last);
+                    if (!a.IsValid || !b.IsValid) continue;
+                    bool freight = mode == TransitModeV2.RailFreight;
+                    int cars = freight ? transit.FreightCars(first, last) : mode == TransitModeV2.Metro ? 3 : 4;
+                    if (_routeTrains.TryGetValue(route.Id.Index, out var running) && Contains(City.Rails.Trains, running)) continue;
+                    var train = City.Rails.DispatchTrain(a, b, cars, freight ? 10 : 14, freight);
+                    if (!train.IsValid) continue;
+                    _routeTrains[route.Id.Index] = train;
+                    trains++;
+                }
+            }
+        }
+
+        private static bool Contains(IReadOnlyList<EntityId> ids, EntityId id)
+        {
+            for (int i = 0; i < ids.Count; i++) if (ids[i] == id) return true;
+            return false;
+        }
+
+        private bool StopPoint(SavedId id, out Vec3 point, out SavedBusStop stop)
+        {
+            point = default;
+            if (!City.Transit.TryGetStop(id, out stop) || !City.Roads.TryGetEdge(stop.EdgeId.Value, out var edge)) return false;
+            edge.Curve.SampleAtDistance(stop.Distance, out point, out _);
+            return true;
+        }
+
         internal void Step(float dt)
         {
-            if (!_signals.IsCurrent) RebuildAgents();
+            if (!_signals.IsCurrent || _transitVersion != City.Transit.Version) RebuildAgents();
             if (dt <= 0) return;
             _signals.Step(dt);
             _walkers.Step(dt);

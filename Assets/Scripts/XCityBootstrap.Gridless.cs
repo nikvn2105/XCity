@@ -406,6 +406,8 @@ namespace XCity
                 else if (_worldV2.FindRoad(point, out var edge)) TryBulldozeRoadV2(edge.Id);
             }
             else if (_activeTool == BuildTool.Diamond) PlaceDiamondV2(point);
+            else if (TransitRouteToolV2) { TapRouteStopV2(point); return; }
+            else if (_activeTool is BuildTool.RailYard or BuildTool.PortYard) TapYardV2(point);
             else if (_activeTool == BuildTool.RoadEdit) { OpenRoadEditV2(point); return; }
             else if (_activeTool == BuildTool.TrafficLight)
             {
@@ -647,6 +649,7 @@ namespace XCity
             ClearRoadGhostV2();
             _rampAnchorMissingV2 = false;
             CloseRoadEditV2();
+            CancelRouteV2();
         }
     }
 }

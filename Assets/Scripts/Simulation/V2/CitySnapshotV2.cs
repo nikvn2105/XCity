@@ -479,19 +479,19 @@ namespace XCity.V2
         public ContinuousHeightmap Terrain => Buildings.Terrain;
         public RailNetworkV2 Rails { get; }
         public LaneGraph Lanes { get; }
-        public SavedBusStop[] BusStops { get; }
-        public SavedTransitRoute[] TransitRoutes { get; }
+        public TransitSystemV2 Transit { get; }
+        public SavedBusStop[] BusStops => Transit.StopArray();
+        public SavedTransitRoute[] TransitRoutes => Transit.RouteArray();
         public SavedGameClock Clock { get; set; }
 
         internal RestoredCityV2(CityEconomyV2 economy, MapSpec map, RailNetworkV2 rails,
-            SavedBusStop[] stops, SavedTransitRoute[] routes, SavedGameClock clock)
+            SavedBusStop[] stops, SavedTransitRoute[] routes, SavedGameClock clock, SavedYard[] yards = null)
         {
             Economy = economy;
             Map = map;
             Rails = rails;
             Economy.PassengerRail = rails;
-            BusStops = stops;
-            TransitRoutes = routes;
+            Transit = new TransitSystemV2(stops, routes, yards);
             Clock = clock;
             Lanes = new LaneGraph();
             Lanes.Build(Roads, Terrain);
@@ -562,9 +562,12 @@ namespace XCity.V2
             }
         }
 
+        public EntityId StationNode(EntityId station) => PlatformNode(station);
+
         private EntityId PlatformNode(EntityId station)
         {
-            if (!Buildings.TryGet(station, out var b) || b.Model != BuildingModel.RailStation) return default;
+            if (!Buildings.TryGet(station, out var b) ||
+                b.Model != BuildingModel.RailStation && b.Model != BuildingModel.MetroStation) return default;
             if (_stationNodes.TryGetValue(station, out var bound) && Rails.TryGetNode(bound, out _)) return bound;
             Rails.CopyNodeIds(_platformNodes);
             EntityId best = default;
@@ -686,6 +689,7 @@ namespace XCity.V2
         public SavedBusStop[] BusStops = Array.Empty<SavedBusStop>();
         public SavedTransitRoute[] TransitRoutes = Array.Empty<SavedTransitRoute>();
         public SavedPolicy[] Policies = Array.Empty<SavedPolicy>();
+        public SavedYard[] Yards = Array.Empty<SavedYard>();
 
         internal static SavedPoint[] SavePoints(Vec2[] points) => points == null
             ? Array.Empty<SavedPoint>() : Array.ConvertAll(points, p => new SavedPoint(p));
@@ -700,10 +704,10 @@ namespace XCity.V2
         }
 
         public static CitySnapshotV2 Capture(RestoredCityV2 city) =>
-            Capture(city.Economy, city.Map, city.Rails, city.Clock, city.BusStops, city.TransitRoutes);
+            Capture(city.Economy, city.Map, city.Rails, city.Clock, city.BusStops, city.TransitRoutes, city.Transit.YardArray());
 
         public static CitySnapshotV2 Capture(CityEconomyV2 economy, MapSpec map, RailNetworkV2 rails = null,
-            SavedGameClock clock = default, SavedBusStop[] stops = null, SavedTransitRoute[] routes = null)
+            SavedGameClock clock = default, SavedBusStop[] stops = null, SavedTransitRoute[] routes = null, SavedYard[] yards = null)
         {
             clock.TickRemainder = Quantize(clock.TickRemainder, 6);
             var buildings = economy.Buildings;
@@ -723,6 +727,7 @@ namespace XCity.V2
                 Policies = Array.ConvertAll(economy.CaptureTaxRates(), rate => new SavedPolicy { Rate = rate }),
                 BusStops = stops == null ? Array.Empty<SavedBusStop>() : (SavedBusStop[])stops.Clone(),
                 TransitRoutes = routes == null ? Array.Empty<SavedTransitRoute>() : Array.ConvertAll(routes, CopyRoute),
+                Yards = yards == null ? Array.Empty<SavedYard>() : (SavedYard[])yards.Clone(),
                 Statistics = new SavedCityStatistics
                 {
                     Population = economy.Population, Children = economy.Children, Workers = economy.Workers, Seniors = economy.Seniors,
@@ -846,7 +851,8 @@ namespace XCity.V2
                 var economy = new CityEconomyV2(buildings, districts, snapshot.RandomState);
                 economy.RestoreState(snapshot);
                 city = new RestoredCityV2(economy, map, rail, snapshot.BusStops ?? Array.Empty<SavedBusStop>(),
-                    Array.ConvertAll(snapshot.TransitRoutes ?? Array.Empty<SavedTransitRoute>(), CopyRoute), snapshot.GameClock);
+                    Array.ConvertAll(snapshot.TransitRoutes ?? Array.Empty<SavedTransitRoute>(), CopyRoute), snapshot.GameClock,
+                    snapshot.Yards ?? Array.Empty<SavedYard>());
                 if (!rail.ValidShuttlePairs()) { city = null; return SnapshotLoadResult.Invalid; }
                 return SnapshotLoadResult.Success;
             }

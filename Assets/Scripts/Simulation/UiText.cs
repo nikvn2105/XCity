@@ -1204,6 +1204,29 @@ namespace XCity
         public const string RoadEditCrosswalk = "Vạch qua đường";
         public const string RoadEditLeft = "Cấm rẽ trái";
         internal const string RoadEditKindButton = "Loại đường";
+        internal const string CreateRoute = "Tạo tuyến";
+        internal const string YardFull = "Công trình này đã có đủ 4 bãi";
+        internal const string RailYardTapV2 = "Chạm vào ga tàu để thêm bãi xếp dỡ hàng (tối đa 4)";
+        internal const string PortYardTapV2 = "Chạm vào cảng hàng để thêm bãi container (tối đa 4)";
+        internal static string YardAdded(int count) => $"Đã thêm bãi · hiện có {count} bãi";
+        internal static string RouteNeedsStop(V2.TransitModeV2 mode) => mode switch
+        {
+            V2.TransitModeV2.Bus => "Chạm dọc đường phố để đặt ít nhất 2 trạm buýt",
+            V2.TransitModeV2.Metro => "Chạm ít nhất 2 ga metro",
+            V2.TransitModeV2.Ferry => "Chạm ít nhất 2 bến phà hoặc bến cảng",
+            V2.TransitModeV2.RailFreight => "Chạm ít nhất 2 ga tàu hoặc cảng hàng",
+            _ => "Chạm ít nhất 2 ga tàu"
+        };
+        internal static string RouteName(V2.TransitModeV2 mode, int number) => mode switch
+        {
+            V2.TransitModeV2.Bus => $"Tuyến buýt {number}",
+            V2.TransitModeV2.Metro => $"Tuyến metro {number}",
+            V2.TransitModeV2.Ferry => $"Tuyến phà {number}",
+            V2.TransitModeV2.RailFreight => $"Tàu hàng {number}",
+            _ => $"Tàu khách {number}"
+        };
+        internal static string RouteQuote(int stops, int cost, int monthly) => $"{stops} điểm dừng · ${cost:N0} · vận hành ${monthly:N0}/tháng";
+        internal static string RouteCreated(string name) => $"Đã mở {name}";
         internal const string RampNeedsHighway = "Lối ra/vào phải bắt đầu hoặc kết thúc trên cao tốc";
         internal const string DiamondNeedsHighway = "Chạm vào một đoạn cao tốc để đặt nút giao hình thoi";
         internal const string DiamondBuilt = "Đã xây nút giao hình thoi";

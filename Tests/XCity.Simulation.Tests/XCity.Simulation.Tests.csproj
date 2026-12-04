@@ -131,6 +131,7 @@
     <Compile Include="../../Assets/Scripts/Simulation/V2/CitizenSimulationV2.cs" Link="Simulation/V2/CitizenSimulationV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/RailNetworkV2.cs" Link="Simulation/V2/RailNetworkV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/LogisticsAndEmergencyV2.cs" Link="Simulation/V2/LogisticsAndEmergencyV2.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/V2/TransitSystemV2.cs" Link="Simulation/V2/TransitSystemV2.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
