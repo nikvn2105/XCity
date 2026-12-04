@@ -20,7 +20,7 @@ namespace XCity.Tests
             var street = Existing(n, 300, 400, 700, 400, RoadKind.Street);
             var request = new RoadBuildRequest
             {
-                Curve = new CubicBezier3D(P(400, 240), P(470, 240), P(500, 330), P(500, 400)),
+                Curve = new CubicBezier3D(P(400, 240), P(440, 280), P(500, 340), P(500, 400)),
                 Kind = RoadKind.HighwayRamp,
                 StartSplitEdge = highway,
                 EndSplitEdge = street
