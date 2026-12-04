@@ -618,8 +618,7 @@ namespace XCity.V2
                 int demand = ZoneDemand(slot.Category);
                 if (demand <= 0 || NextRandom() >= demand / 100f ||
                     !Utilities.HasDevelopmentHeadroom(slot.EdgeId, slot.Category)) continue;
-                if (_buildings.TryPlaceOnParcel(slot.EdgeId, slot.Side, slot.Col, 1, 1, BuildingModel.Default, out _) &&
-                    ++placed >= MaxPlacementsPerGrowth) break;
+                if (_buildings.TryDevelop(slot, out _) && ++placed >= MaxPlacementsPerGrowth) break;
             }
             RefreshZoneGrowthReport();
         }

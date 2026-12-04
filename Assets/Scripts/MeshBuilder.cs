@@ -471,6 +471,16 @@ namespace XCity
             }
         }
 
+        internal void ScaleVertices(int start, Vector3 origin, Vector3 scale)
+        {
+            var inverse = new Vector3(1 / scale.x, 1 / scale.y, 1 / scale.z);
+            for (int i = start; i < _vertices.Count; i++)
+            {
+                _vertices[i] = origin + Vector3.Scale(_vertices[i] - origin, scale);
+                _normals[i] = Vector3.Scale(_normals[i], inverse).normalized;
+            }
+        }
+
         internal void RotateHorizontal(int start, Vector3 center, RoadPoint forward)
         {
             for (int i = start; i < _vertices.Count; i++)

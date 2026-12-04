@@ -828,7 +828,8 @@ namespace XCity
             int steps = Mathf.Max(1, Mathf.CeilToInt(length / 2));
             int count = _zoneSelectionV2.Count;
             for (int i = 1; i <= steps; i++)
-                zones.CollectPaintSlots(Vec2.Lerp(last, p, i / (float)steps), ZoneBrushDepth, FillZoneSideV2, _zoneSelectionV2);
+                zones.CollectPaintSlots(Vec2.Lerp(last, p, i / (float)steps),
+                    ZoneBrushDepth + ZoneStripSystem.MinimumDevelopmentDepth - 1, FillZoneSideV2, _zoneSelectionV2);
             _zoneBrushLastV2 = p;
             if (count != _zoneSelectionV2.Count) RefreshZonePreviewV2();
         }

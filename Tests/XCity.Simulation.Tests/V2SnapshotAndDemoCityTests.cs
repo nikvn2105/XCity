@@ -26,6 +26,46 @@ namespace XCity.Tests
             return decoded;
         }
 
+        [Theory]
+        [InlineData(false, 8, 20)]
+        [InlineData(true, 4, 4)]
+        public void LegacyParcelsConvertOnceAndOnlyExpandWhenThereIsRoom(bool adjacentHome, float width, float depth)
+        {
+            var terrain = new ContinuousHeightmap(65, 4);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var start = new Vec3(32, 0, 96);
+            var end = new Vec3(224, 0, 96);
+            var edge = roads.AddEdge(roads.AddNode(start), roads.AddNode(end), CubicBezier3D.Line(start, end), RoadKind.Street);
+            var zones = new ZoneStripSystem(roads, terrain);
+            var buildings = new BuildingManagerV2(roads, terrain, 10000, zones);
+            zones.FillEdgeSide(edge, 1, ZoneCategory.Residential, ZoneDensity.Low);
+            Assert.True(buildings.TryPlaceOnParcel(edge, 1, 2, 1, 1, BuildingModel.Default, out var home));
+            if (adjacentHome)
+                Assert.True(buildings.TryPlaceOnParcel(edge, 1, 3, 1, 1, BuildingModel.Default, out _));
+
+            var legacy = CitySnapshotV2.Capture(new CityEconomyV2(buildings), MapSpec.Classic);
+            legacy.BuildingScaleVersion = 0;
+            legacy.ZoneSlots = Array.FindAll(legacy.ZoneSlots, slot => slot.Row < 4);
+            for (int i = 0; i < legacy.Buildings.Length; i++) legacy.Buildings[i].Height = 2;
+            var json = Encode(legacy).Replace("\"BuildingScaleVersion\":0,", "");
+            var decoded = (CitySnapshotV2)Decode(json, typeof(CitySnapshotV2));
+            UnityJsonSaveTests.LikeJsonUtility(decoded);
+
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(decoded, out var city));
+            Assert.True(city.Buildings.TryGet(home.BuildingId, out var migrated));
+            Assert.Equal(width, migrated.Width);
+            Assert.Equal(depth, migrated.Depth);
+            Assert.Equal(6.4f, migrated.Height);
+            Assert.True(city.Zones.TryGetParcel(migrated.OwnerParcel, out var parcel));
+            Assert.Equal(migrated.Footprint, parcel.Footprint);
+            Assert.Equal((int)(width * depth / 16), parcel.SlotIds.Length);
+            Assert.Equal(1, UtilitiesV2.Facts(migrated).LotWidth);
+            Assert.Equal(1, UtilitiesV2.Facts(migrated).LotDepth);
+            var current = CitySnapshotV2.Capture(city);
+            Assert.Equal(1, current.BuildingScaleVersion);
+            RoundTrip(current);
+        }
+
         [Fact]
         public void PlayerFacingEnumsHaveVietnameseLabels()
         {

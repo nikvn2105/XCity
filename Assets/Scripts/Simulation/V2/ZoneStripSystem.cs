@@ -36,7 +36,8 @@ namespace XCity.V2
     public sealed class ZoneStripSystem
     {
         public const float ZoneUnit = 4f;
-        public const int MaxDepth = 4;
+        public const int MaxDepth = 8;
+        internal const int MinimumDevelopmentDepth = 5;
         public const float MaxZoningSlopeDeg = 22f;
         private const float HalfUnit = ZoneUnit * .5f;
         private const float JunctionMargin = .25f;
@@ -139,6 +140,19 @@ namespace XCity.V2
             if (!parcel.Id.IsValid || !CanRestoreParcel(parcel.Id)) throw new ArgumentException("Duplicate parcel ID.");
             _parcels.RestoreAt(parcel.Id, parcel);
             _parcelIndex.Insert(parcel.Id, parcel.Footprint.GetBounds());
+        }
+
+        internal void ExtendLegacyZoning()
+        {
+            foreach (var strip in _strips.Values)
+            for (int col = 0; col < strip.Columns; col++)
+            for (sbyte side = -1; side <= 1; side += 2)
+            {
+                var outer = _slots.GetRef(strip.At(side, col, 3));
+                if (outer.Category == ZoneCategory.None) continue;
+                for (int row = 4; row < MaxDepth; row++)
+                    AssignZone(strip.At(side, col, row), outer.Category, outer.Density);
+            }
         }
 
         public bool TryGetSlot(EntityId edgeId, sbyte side, ushort col, byte row, out ZoneSlot slot)
@@ -566,12 +580,13 @@ namespace XCity.V2
             return TryGetParcel(plan.Id, out parcel);
         }
 
-        internal bool TryPlanParcel(EntityId edgeId, sbyte side, ushort startCol, byte widthCols, byte depthRows, out ZoneParcel parcel)
+        internal bool TryPlanParcel(EntityId edgeId, sbyte side, ushort startCol, byte widthCols, byte depthRows,
+            out ZoneParcel parcel, EntityId replacingParcel = default, EntityId owner = default)
         {
             parcel = default;
             SyncWithRoadNetwork();
             if ((side != -1 && side != 1) ||
-                !((widthCols == depthRows && widthCols >= 1 && widthCols <= MaxDepth) || (widthCols == 1 && depthRows == 2)) ||
+                widthCols < 1 || widthCols > MaxDepth || depthRows < 1 || depthRows > MaxDepth ||
                 !_strips.TryGetValue(edgeId, out var strip) || startCol + widthCols > strip.Columns) return false;
 
             ref var frontage = ref _slots.GetRef(strip.At(side, startCol, 0));
@@ -581,7 +596,7 @@ namespace XCity.V2
             {
                 var id = strip.At(side, col, row);
                 ref var slot = ref _slots.GetRef(id);
-                if (slot.Blocked || slot.OccupyingBuilding.IsValid ||
+                if (slot.Blocked || (slot.OccupyingBuilding.IsValid && slot.OccupyingBuilding != owner) ||
                     slot.Category != frontage.Category || slot.Density != frontage.Density) return false;
             }
 
@@ -595,7 +610,7 @@ namespace XCity.V2
             if (IsObstructed(Inset(footprint))) return false;
             _parcelIndex.QueryBounds(footprint.GetBounds().Expand(SlotInset), _hits);
             foreach (var id in _hits)
-                if (Geometry2D.Overlaps(Inset(footprint), Inset(_parcels.GetRef(id).Footprint))) return false;
+                if (id != replacingParcel && Geometry2D.Overlaps(Inset(footprint), Inset(_parcels.GetRef(id).Footprint))) return false;
 
             parcel = new ZoneParcel
             {

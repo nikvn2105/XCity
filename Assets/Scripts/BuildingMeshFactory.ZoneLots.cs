@@ -76,7 +76,7 @@ namespace XCity
             mesh.SetFrame(Vector3.zero, 0);
         }
 
-        private static void BuildNarrowHome(MeshBuilder mesh, BuildingVisual cell, int style, float size, bool detail)
+        private static void BuildNarrowHome(MeshBuilder mesh, BuildingVisual cell, int style, float size, bool detail, bool metres)
         {
             var paving = new Color32(185, 177, 158, 255);
             var trim = new Color32(236, 223, 196, 255);
@@ -90,7 +90,8 @@ namespace XCity
             float width = size * (style == 0 ? .75f : .68f);
             float depth = size * (style == 0 ? 1.30f : 1.03f);
             float z = size * (style == 1 ? -.25f : style == 2 ? .33f : -.07f);
-            float height = cell.Height * (style == 0 ? 1f : style == 1 ? .68f : .74f);
+            float height = metres ? (style == 0 ? cell.Height : V2.BuildingManagerV2.ResidentialStorey) :
+                cell.Height * (style == 0 ? 1f : style == 1 ? .68f : .74f);
             float front = z + depth * .5f;
             Color32 walls = style == 0 ? brick : trim;
             Color32 roof = style == 2 ? terracotta : slate;
@@ -129,12 +130,12 @@ namespace XCity
             }
         }
 
-        internal static void BuildZoneLot(MeshBuilder mesh, BuildingVisual cell, int style, Vector3 center, float cellSize, bool detail)
+        internal static void BuildZoneLot(MeshBuilder mesh, BuildingVisual cell, int style, Vector3 center, float cellSize, bool detail, bool metres = false)
         {
             mesh.SetFrame(center + Vector3.up * BuildingVisual.BaseHeight, cell.LotTurns);
             if (cell.Type == CellType.Residential && cell.LotWidth == 1 && cell.LotDepth == 2)
             {
-                BuildNarrowHome(mesh, cell, style, cellSize, detail);
+                BuildNarrowHome(mesh, cell, style, cellSize, detail, metres);
                 mesh.SetFrame(Vector3.zero, 0);
                 return;
             }
@@ -142,12 +143,12 @@ namespace XCity
             float span = cellSize * cell.LotWidth;
             float edge = span * 0.47f;
             float baseH = cell.Height;
-            float scale = BuildingRules.ZoneLotHeightScale(cell.Type, density, cell.LotWidth);
+            float scale = metres ? 1f : BuildingRules.ZoneLotHeightScale(cell.Type, density, cell.LotWidth);
             float h = baseH * scale;
             int industrialModel = BuildingStyleCatalog.IndustrialLotModelIndex(cell, cell.Style);
             if (industrialModel >= 0)
             {
-                BuildIndustrialLot(mesh, industrialModel, span, h, detail);
+                BuildIndustrialLot(mesh, industrialModel, span, metres ? h / .76f : h, detail);
                 mesh.SetFrame(Vector3.zero, 0);
                 return;
             }
@@ -158,6 +159,8 @@ namespace XCity
             var terracotta = new Color32(152, 91, 70, 255);
             var paint = new Color32(224, 218, 197, 255);
             Color32 glass = CommercialGlassPalette[style];
+            float plinth = metres ? V2.BuildingManagerV2.ResidentialStorey : baseH * .19f;
+            if (metres && cell.Type == CellType.Industrial) h /= style == 0 ? .73f : style == 1 ? .48f : .62f;
 
             mesh.AddFlatQuad(-edge, -edge, edge, edge, 0.03f, surface);
             switch (cell.Type)
@@ -184,33 +187,34 @@ namespace XCity
                     Landscaping();
                     break;
                 case CellType.Residential:
-                    Block(0, -.04f, .83f, .71f, baseH * .19f, concrete, LotGrass, 1, grows: false);
+                    Block(0, -.04f, .83f, .71f, plinth, concrete, LotGrass, 1, grows: false);
                     if (style == 0)
                     {
-                        Block(-.18f, -.08f, .31f, .40f, h * .76f, paint, darkRoof, 4, baseH * .19f);
-                        Block(.18f, .04f, .28f, .34f, h * .60f, concrete, darkRoof, 3, baseH * .19f);
+                        Block(-.18f, -.08f, .31f, .40f, h * .76f, paint, darkRoof, density == Density.High && metres ? 5 : 4, plinth);
+                        Block(.18f, .04f, .28f, .34f, h * .60f, concrete, darkRoof, 3, plinth);
                     }
                     else if (style == 1)
                     {
-                        Block(-.25f, -.02f, .23f, .57f, h * .58f, concrete, terracotta, 3, baseH * .19f);
-                        Block(.25f, -.02f, .23f, .57f, h * .58f, paint, terracotta, 3, baseH * .19f);
-                        Block(0, -.23f, .28f, .15f, h * .54f, paint, darkRoof, 3, baseH * .19f);
+                        Block(-.25f, -.02f, .23f, .57f, h * .58f, concrete, terracotta, 3, plinth);
+                        Block(.25f, -.02f, .23f, .57f, h * .58f, paint, terracotta, 3, plinth);
+                        Block(0, -.23f, .28f, .15f, h * .54f, paint, darkRoof, 3, plinth);
                     }
                     else
                     {
-                        Block(0, -.14f, .65f, .35f, h * .46f, concrete, LotGrass, 3, baseH * .19f);
-                        Block(-.07f, -.19f, .42f, .23f, h * .33f, paint, darkRoof, 2, baseH * .19f + h * .46f);
+                        float lower = metres ? (3 + cell.Level - 1) * V2.BuildingManagerV2.ResidentialStorey : h * .46f;
+                        Block(0, -.14f, .65f, .35f, lower, concrete, LotGrass, 3, plinth);
+                        Block(-.07f, -.19f, .42f, .23f, h * .33f, paint, darkRoof, 2, plinth + lower, grows: !metres);
                     }
                     Path(-.14f, .3f, .14f, .47f);
                     Landscaping();
                     break;
                 case CellType.Commercial:
-                    float podium = baseH * (density == Density.High ? .23f : .45f);
+                    float podium = metres ? V2.BuildingManagerV2.CommercialGround : baseH * (density == Density.High ? .23f : .45f);
                     Block(0, -.12f, .84f, .60f, podium, concrete, darkRoof, 1, grows: false);
                     Path(-.39f, .19f, .39f, .40f);
                     if (style == 0)
                     {
-                        Block(-.14f, -.12f, .42f, .42f, h - podium, glass, concrete, 4, podium);
+                        Block(-.14f, -.12f, .42f, .42f, h - podium, glass, concrete, density == Density.High && metres ? 5 : 4, podium);
                         ParkingLines(.30f, -.12f, podium + .045f, 4);
                     }
                     else if (style == 1)
@@ -221,7 +225,7 @@ namespace XCity
                     else
                     {
                         Block(-.21f, -.16f, .27f, .37f, h * .58f - podium, glass, concrete, 3, podium);
-                        Block(.16f, -.13f, .33f, .32f, h - podium, glass, darkRoof, 4, podium);
+                        Block(.16f, -.13f, .33f, .32f, h - podium, glass, darkRoof, density == Density.High && metres ? 5 : 4, podium);
                         Path(-.06f, .18f, .06f, .47f);
                     }
                     Landscaping();
@@ -258,8 +262,18 @@ namespace XCity
             void Block(float x, float z, float width, float depth, float height, Color32 wall, Color32 roof, int floors, float y = 0f, bool grows = true)
             {
                 Vector3 foot = new Vector3(x * span, y + .04f, z * span);
-                if (grows) floors = Mathf.Max(floors, Mathf.RoundToInt(floors * scale)); // keep storey height as lots grow
-                if (detail) AddWindowBlock(mesh, foot, width * span, depth * span, height, floors, wall, roof);
+                if (metres)
+                {
+                    if (cell.Type == CellType.Residential)
+                    {
+                        if (grows) floors += cell.Level - 1;
+                        height = floors * V2.BuildingManagerV2.ResidentialStorey;
+                    }
+                    else if (cell.Type == CellType.Commercial && grows)
+                        height = floors * V2.BuildingManagerV2.CommercialStorey;
+                }
+                else if (grows) floors = Mathf.Max(floors, Mathf.RoundToInt(floors * scale));
+                if (detail) AddWindowBlock(mesh, foot, width * span, depth * span, height, floors, wall, roof, flatLintels: metres);
                 else mesh.AddSimpleBox(foot + Vector3.up * height * .5f, new Vector3(width * span, height, depth * span), wall, roof);
             }
 
