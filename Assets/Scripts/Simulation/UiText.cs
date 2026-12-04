@@ -17,6 +17,11 @@ namespace XCity
         internal const string ZoneBrushControls = "Mật độ / Độ sâu";
         internal const string ZoneInteriorRow = "Lô phía trong thuộc dải xây dựng. Nhà mới bắt đầu từ hàng giáp đường.";
         internal const string FarmField = "Thửa ruộng";
+        internal const string DemolitionChooseTarget = "Chọn đối tượng phá bỏ";
+        internal static string DistrictArea(float area) => $"Quận · {area:N0} m²";
+        internal const string TransitRoutesAtStop = "Tuyến qua điểm dừng";
+        internal static string TransitRouteRemovalInfo(int count) =>
+            $"{count:N0} điểm dừng. Khi xóa tuyến, phương tiện sẽ rời tuyến và điểm dừng được giữ lại.";
         internal const string InvalidDemolition = "Chưa thể phá đối tượng này. Kiểm tra phần mở rộng hoặc những đối tượng đang phụ thuộc.";
         internal static string DemolitionReview(string name, int refund) => refund > 0
             ? $"Vùng thao tác · {name} · Hoàn ${refund:N0}" : $"Vùng thao tác · {name}";

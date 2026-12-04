@@ -184,6 +184,31 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void RemovingABusStopReplaysTheStopAndDependentRouteIds()
+        {
+            var transit = new TransitSystemV2(null, null);
+            var edge = new EntityId(10, 1);
+            var a = transit.FindOrAddStop(edge, 10, 1, out _);
+            var b = transit.FindOrAddStop(edge, 32, 1, out _);
+            Assert.True(transit.TryCreateRoute(TransitModeV2.Bus, new[] { a, b }, "Bus", out var route));
+            Assert.True(transit.TryRemoveStop(a, out var restore, out var remove));
+            Assert.False(transit.HasStop(a));
+            Assert.Empty(transit.Routes);
+            Assert.True(restore());
+            Assert.True(transit.TryGetStop(a, out var stop));
+            Assert.Equal(10f, stop.Distance);
+            Assert.Equal(route.Value, Assert.Single(transit.Routes).Id.Value);
+            Assert.True(remove());
+            Assert.False(transit.HasStop(a));
+            Assert.Empty(transit.Routes);
+            Assert.True(restore());
+            Assert.True(transit.TryRemoveRoute(route, out var restoreRoute, out _));
+            Assert.True(transit.HasStop(a));
+            Assert.True(restoreRoute());
+            Assert.Equal(route.Value, Assert.Single(transit.Routes).Id.Value);
+        }
+
+        [Fact]
         public void EmptyAndLegacy()
         {
             var blank = RestoredCityV2.Create(MapSpec.Classic);

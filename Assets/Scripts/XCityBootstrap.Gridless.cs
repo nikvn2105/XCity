@@ -59,7 +59,8 @@ namespace XCity
             _zonePreviewV2 = null;
             _zoneFirstHintShownV2 = false;
             _worldV2?.Dispose();
-            _inspectBuildingV2 = _inspectRoadV2 = _inspectZoneV2 = default;
+            _inspectBuildingV2 = _inspectRoadV2 = _inspectZoneV2 = _inspectDistrictV2 = default;
+            _inspectBusStopV2 = default;
             _shownBalanceV2 = null;
             _shownPeopleV2 = null;
             _pinnedV2 = default;
@@ -451,8 +452,7 @@ namespace XCity
             }
             else if (_activeTool == BuildTool.Bulldoze)
             {
-                if (_worldV2.FindBuilding(point, out var building)) ReviewBuildingRemovalV2(building);
-                else if (_worldV2.FindRoad(point, out var edge)) ReviewRoadRemovalV2(edge);
+                PickDemolitionV2(point);
                 return;
             }
             else if (_activeTool == BuildTool.Diamond) { ReviewDiamondV2(point); return; }
@@ -618,7 +618,12 @@ namespace XCity
         private void InspectV2(Vec2 point)
         {
             _inspectBuildingV2 = _worldV2.FindBuilding(point, out var b) ? b.Id : default;
-            _inspectRoadV2 = !_inspectBuildingV2.IsValid && _worldV2.FindRoad(point, out var road) ? road.Id : default;
+            _inspectBusStopV2 = !_inspectBuildingV2.IsValid && FindBusStopV2(point, out var stop) ? stop.Id : default;
+            _inspectRoadV2 = !_inspectBuildingV2.IsValid && !_inspectBusStopV2.Value.IsValid &&
+                _worldV2.FindRoad(point, out var road) ? road.Id : default;
+            _inspectDistrictV2 = default;
+            if (SelectedOverlay == CityOverlayMode.District)
+                _worldV2.City.Districts.TryFindDistrictAt(point, out _inspectDistrictV2);
             _inspectZoneV2 = !_inspectBuildingV2.IsValid && !_inspectRoadV2.IsValid &&
                 _worldV2.FindZone(point, out var zone) ? zone.Id : default;
             if (SelectedTargetV2 == default && _pinnedV2 != default) SelectedTargetV2 = _pinnedV2;
@@ -630,13 +635,23 @@ namespace XCity
             if (_entityActionV2 == null) return;
             var city = _worldV2.City;
             string title = null, subtitle = "", body = "";
-            if (city.Buildings.TryGet(_inspectBuildingV2, out var building))
+            bool hasBuilding = city.Buildings.TryGet(_inspectBuildingV2, out var building);
+            if (city.Districts.TryGetSummary(_inspectDistrictV2, out var selectedDistrict))
+            {
+                title = selectedDistrict.Name;
+                subtitle = UiText.DistrictArea(selectedDistrict.Area);
+            }
+            else if (hasBuilding)
             {
                 title = BuildingCatalog.Get(building.Model).Name;
                 subtitle = $"#{building.Id}";
                 body = UiText.BuildingServices(building.ResidentCount, building.Powered, building.Watered);
                 if (city.Districts.TryGetSummary(building.DistrictId, out var district))
                     body += "\n" + district.Name;
+            }
+            else if (city.Transit.TryGetStop(_inspectBusStopV2, out _))
+            {
+                title = UiText.BusStop;
             }
             else if (city.Roads.TryGetEdge(_inspectRoadV2, out var edge))
             {
@@ -947,6 +962,7 @@ namespace XCity
             _zonePreviewV2?.SetVisible(false);
             if (_zoneReviewV2 != null) _zoneReviewV2.SetActive(false);
             if (_railReviewV2 != null) _railReviewV2.SetActive(false);
+            CloseDemolitionPickerV2();
             if (_siteReviewV2 != null) _siteReviewV2.SetActive(false);
             _siteActionV2 = null;
             foreach (var guide in _diamondGuidesV2) guide.positionCount = 0;

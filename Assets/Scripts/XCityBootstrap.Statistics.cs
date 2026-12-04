@@ -158,6 +158,10 @@ namespace XCity
                         SelectTool(BuildTool.Pan);
                         var p = district.LabelAnchor;
                         FocusCamera(new Vector3(p.X, _worldV2.City.Terrain.SampleHeight(p.X,p.Z), p.Z));
+                        _inspectBuildingV2 = _inspectRoadV2 = _inspectZoneV2 = default;
+                        _inspectBusStopV2 = default;
+                        _inspectDistrictV2 = district.Id;
+                        RefreshInspectorV2();
                     }
                 });
                 var swatch = _statDistrictColors[i] = BuildRect(button.transform, "DistrictColor",

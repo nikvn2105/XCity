@@ -196,14 +196,17 @@ namespace XCity.V2
             if (train.Shuttle) PassengerOperatingCost += OperatingCost(train) - cost;
         }
 
-        internal Func<bool> RemoveStationTrains(EntityId node)
+        internal Func<bool> RemoveStationTrains(EntityId node) =>
+            DetachTrains(train => Group(train.Origin) == Group(node) || Group(train.Destination) == Group(node));
+
+        private Func<bool> DetachTrains(Predicate<Train> match)
         {
             var removed = new List<(EntityId Id, Train Value)>();
             for (int i = _trainIds.Count - 1; i >= 0; i--)
             {
                 var id = _trainIds[i];
                 var train = _trains.GetRef(id);
-                if (Group(train.Origin) != Group(node) && Group(train.Destination) != Group(node)) continue;
+                if (!match(train)) continue;
                 removed.Add((id, train));
                 RemoveTrain(id);
             }
@@ -224,6 +227,35 @@ namespace XCity.V2
                 }
                 return true;
             };
+        }
+
+        internal bool TryRemoveTrack(EntityId id, out Func<bool> undo, out Func<bool> redo)
+        {
+            undo = redo = null;
+            if (!_edges.TryGet(id, out var track)) return false;
+            Func<bool> restoreTrains = null;
+            if (!Remove()) return false;
+            undo = () =>
+            {
+                if (_edges.IsIndexOccupied(id.Index) || !_nodes.IsAlive(track.Start) || !_nodes.IsAlive(track.End)) return false;
+                RestoreEdge(id, track.Start, track.End, track.Curve);
+                if (restoreTrains()) return true;
+                RemoveEdge(id);
+                return false;
+            };
+            redo = Remove;
+            return true;
+
+            bool Remove()
+            {
+                if (!_edges.IsAlive(id)) return false;
+                restoreTrains = DetachTrains(train =>
+                {
+                    foreach (var edge in train.Route) if (edge.Id == id) return true;
+                    return false;
+                });
+                return RemoveEdge(id);
+            }
         }
 
         public bool RemoveEdge(EntityId id)

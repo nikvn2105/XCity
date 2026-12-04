@@ -344,7 +344,13 @@ namespace XCity.V2
                 ? City.RemoveStation(id, out var undo, out var redo)
                 : City.Buildings.TryRemoveBuilding(id, out undo, out redo);
             if (!removed) return false;
-            RememberChange(undo, redo);
+            var transitUndo = City.Transit.DetachStationRoutes(id);
+            RememberChange(() => undo() && (transitUndo == null || transitUndo()), () =>
+            {
+                if (!redo()) return false;
+                transitUndo = City.Transit.DetachStationRoutes(id);
+                return true;
+            });
             return true;
         }
 
@@ -359,20 +365,67 @@ namespace XCity.V2
                 token = net.ActiveCommand;
                 net.RemoveEdge(id);
             });
+            var transitUndo = City.Transit.DetachRoadStops(id);
             City.Zones.SyncWithRoadNetwork();
             RememberChange(() =>
             {
                 if (!roads.UndoCommand(token)) return false;
                 City.Zones.SyncWithRoadNetwork();
                 City.Zones.RestoreEdgePaint(paint);
-                return true;
+                return transitUndo == null || transitUndo();
             }, () =>
             {
                 if (!roads.RedoCommand(token)) return false;
+                transitUndo = City.Transit.DetachRoadStops(id);
                 City.Zones.SyncWithRoadNetwork();
                 return true;
             });
             return true;
+        }
+
+        internal bool RemoveRail(EntityId id)
+        {
+            if (!City.Rails.TryRemoveTrack(id, out var undo, out var redo)) return false;
+            RememberChange(undo, redo);
+            return true;
+        }
+
+        internal bool RemoveBusStop(SavedId id)
+        {
+            if (!City.Transit.TryRemoveStop(id, out var undo, out var redo)) return false;
+            RememberChange(undo, redo);
+            return true;
+        }
+
+        internal bool RemoveRoute(SavedId id)
+        {
+            if (!City.Transit.TryRemoveRoute(id, out var undo, out var redo)) return false;
+            RememberChange(undo, redo);
+            return true;
+        }
+
+        internal bool RemoveDistrict(EntityId id)
+        {
+            if (!City.Districts.TryRemoveDistrict(id, out var undo, out var redo)) return false;
+            RememberChange(undo, redo);
+            return true;
+        }
+
+        internal bool FindRail(Vec2 point, out RailEdge rail)
+        {
+            rail = default;
+            const float radius = 2.4f;
+            City.Rails.QueryRails(new Bounds2D(point.X - radius, point.Z - radius, point.X + radius, point.Z + radius), _hits);
+            float best = radius * radius;
+            foreach (var id in _hits)
+            {
+                if (!City.Rails.TryGetEdge(id, out var edge)) continue;
+                edge.Curve.ClosestPoint(point, out _, out float distance);
+                if (distance > best) continue;
+                best = distance;
+                rail = edge;
+            }
+            return rail.Id.IsValid;
         }
 
         internal float TrackLength(ref Vec3 a, ref Vec3 b, out EntityId start, out EntityId end)

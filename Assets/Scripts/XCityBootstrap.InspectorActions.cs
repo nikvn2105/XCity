@@ -15,6 +15,10 @@ namespace XCity
             set => (_inspectBuildingV2, _inspectRoadV2, _inspectZoneV2) = value;
         }
         private Button _pinControlV2, _demolishControlV2, _diagnosisControlV2, _lessOutputV2, _moreOutputV2, _moduleV2;
+        private V2.EntityId _inspectDistrictV2;
+        private SavedId _inspectBusStopV2;
+        private Button _showRoutesV2;
+        private GameObject _demolitionPickerV2;
         private CityOverlayMode _diagnosisOverlayV2;
 
         private void SetupEntityControlsV2(RectTransform content)
@@ -35,6 +39,7 @@ namespace XCity
                 RefreshInspectorV2();
             });
             CreateUiSecondaryButton(content, UiText.FocusInspectedCell, FocusEntityV2);
+            _showRoutesV2 = CreateUiSecondaryButton(content, UiText.TransitRoutesAtStop, ShowInspectedRoutesV2);
             _demolishControlV2 = CreateUiSecondaryButton(content, UiText.Bulldoze, RemoveInspectedV2);
             _pinControlV2 = DistrictButton(_infoPanel, UiText.InspectorPin, TogglePinV2);
             Place((RectTransform)_pinControlV2.transform, Vector2.zero, Vector2.right,
@@ -73,9 +78,141 @@ namespace XCity
         private void RemoveInspectedV2()
         {
             var city = _worldV2.City;
-            if (city.Buildings.TryGet(_inspectBuildingV2, out var building)) ReviewBuildingRemovalV2(building);
+            if (city.Districts.TryGetSnapshot(_inspectDistrictV2, out var district))
+            {
+                _districtPointsV2.Clear();
+                _districtPointsV2.AddRange(district.Vertices);
+                UpdateDistrictGuideV2();
+                GuideV2().startColor = GuideV2().endColor = UiTheme.Danger;
+                ReviewDemolitionV2(district.Name, () => _worldV2.RemoveDistrict(district.Id));
+            }
+            else if (city.Buildings.TryGet(_inspectBuildingV2, out var building)) ReviewBuildingRemovalV2(building);
+            else if (city.Transit.TryGetStop(_inspectBusStopV2, out var stop)) ReviewStopRemovalV2(stop);
             else if (city.Roads.TryGetEdge(_inspectRoadV2, out var road)) ReviewRoadRemovalV2(road);
         }
+
+        private void PickDemolitionV2(Vec2 point)
+        {
+            var items = new System.Collections.Generic.List<(string Label, Action Select)>(4);
+            if (_worldV2.FindBuilding(point, out var building))
+                items.Add((BuildingRemovalName(building), () => ReviewBuildingRemovalV2(building)));
+            if (FindBusStopV2(point, out var stop))
+                items.Add((UiText.BusStop, () => ReviewStopRemovalV2(stop)));
+            if (_worldV2.FindRail(point, out var rail))
+                items.Add((UiText.BuildRail, () =>
+                {
+                    ShowRemovalCurveV2(rail.Curve);
+                    ReviewDemolitionV2(UiText.BuildRail, () => _worldV2.RemoveRail(rail.Id));
+                }));
+            if (_worldV2.FindRoad(point, out var road))
+                items.Add((UiText.RoadKind(road.Kind), () => ReviewRoadRemovalV2(road)));
+            if (items.Count == 1 || (_quickBuildV2 && items.Count > 0)) items[0].Select();
+            else if (items.Count > 1)
+            {
+                var panel = OpenDemolitionPickerV2(UiText.DemolitionChooseTarget);
+                foreach (var option in items)
+                    AddMenuButton(panel, option.Label, UiIcon.Delete, () =>
+                    {
+                        CloseDemolitionPickerV2();
+                        option.Select();
+                    }, UiTheme.Button);
+            }
+        }
+
+        private bool FindBusStopV2(Vec2 point, out SavedBusStop picked)
+        {
+            picked = default;
+            float best = 16;
+            foreach (var stop in _worldV2.City.Transit.Stops)
+            {
+                if (!BusStopPositionV2(stop, out var position)) continue;
+                float distance = Vec2.DistanceSq(point, CityWorldV2.Flat(position));
+                if (distance > best) continue;
+                best = distance;
+                picked = stop;
+            }
+            return picked.Id.Value.IsValid;
+        }
+
+        private bool BusStopPositionV2(SavedBusStop stop, out Vec3 position)
+        {
+            position = default;
+            if (!_worldV2.City.Roads.TryGetEdge(stop.EdgeId.Value, out var road)) return false;
+            road.Curve.SampleAtDistance(stop.Distance, out var along, out var tangent);
+            var normal = CityWorldV2.Flat(tangent).Normalized.PerpRight;
+            var offset = normal * (RoadProfile.Get(road.Kind).HalfWidth * stop.Side);
+            position = along + new Vec3(offset.X, .35f, offset.Z);
+            return true;
+        }
+
+        private void ReviewStopRemovalV2(SavedBusStop stop)
+        {
+            if (BusStopPositionV2(stop, out var position))
+            {
+                var line = GuideV2();
+                line.startColor = line.endColor = UiTheme.Danger;
+                line.loop = true;
+                line.positionCount = 4;
+                var p = RoadRibbonRenderer.Vector(position);
+                line.SetPosition(0, p + new Vector3(-2, 0, -2));
+                line.SetPosition(1, p + new Vector3(2, 0, -2));
+                line.SetPosition(2, p + new Vector3(2, 0, 2));
+                line.SetPosition(3, p + new Vector3(-2, 0, 2));
+            }
+            ReviewDemolitionV2(UiText.BusStop, () => _worldV2.RemoveBusStop(stop.Id));
+        }
+
+        private bool InspectedRouteV2(SavedTransitRoute route)
+        {
+            var target = route.Mode == (int)TransitModeV2.Bus ? _inspectBusStopV2.Value : _inspectBuildingV2;
+            if (!target.IsValid || route.Stops == null) return false;
+            foreach (var stop in route.Stops) if (stop.Value == target) return true;
+            return false;
+        }
+
+        private void ShowInspectedRoutesV2()
+        {
+            var panel = OpenDemolitionPickerV2(UiText.TransitRoutesAtStop);
+            var entries = CreateDistrictList(panel, out _);
+            foreach (var route in _worldV2.City.Transit.Routes)
+            {
+                if (!InspectedRouteV2(route)) continue;
+                string name = string.IsNullOrEmpty(route.Name) ? UiText.RouteName((TransitModeV2)route.Mode, 1) : route.Name;
+                AddMenuButton(entries, name, UiIcon.Road, () => ShowRouteInfoV2(route, name), UiTheme.Button);
+            }
+        }
+
+        private void ShowRouteInfoV2(SavedTransitRoute route, string name)
+        {
+            var panel = OpenDemolitionPickerV2(name);
+            AddMenuLabel(panel, UiText.TransitRouteRemovalInfo(route.Stops?.Length ?? 0), UiTheme.BodySize, 70, UiTheme.TextSoft);
+            AddMenuButton(panel, UiText.Bulldoze, UiIcon.Delete, () =>
+            {
+                CloseDemolitionPickerV2();
+                ReviewDemolitionV2(name, () => _worldV2.RemoveRoute(route.Id), forceConfirm: true);
+            }, UiTheme.Danger);
+        }
+
+        private Transform OpenDemolitionPickerV2(string title)
+        {
+            CloseDemolitionPickerV2();
+            _demolitionPickerV2 = CreateUiModal(_safeAreaRoot, new Vector2(.24f, .12f), new Vector2(.76f, .88f), out var panel);
+            AddMenuColumn(panel, UiTheme.SpaceMedium, UiTheme.SpaceMedium);
+            AddMenuLabel(panel, title, UiTheme.TitleSize, 42, UiTheme.Text);
+            AddMenuButton(panel, UiText.Cancel, UiIcon.Info, CloseDemolitionPickerV2, UiTheme.Button);
+            return panel;
+        }
+
+        private void CloseDemolitionPickerV2()
+        {
+            if (_demolitionPickerV2 == null) return;
+            _demolitionPickerV2.SetActive(false);
+            Destroy(_demolitionPickerV2);
+            _demolitionPickerV2 = null;
+        }
+
+        private static string BuildingRemovalName(in BuildingEntity building) =>
+            building.Type == CellType.FarmField ? UiText.FarmField : BuildingCatalog.Get(building.Model).Name;
 
         private void ReviewBuildingRemovalV2(in BuildingEntity building)
         {
@@ -92,7 +229,7 @@ namespace XCity
                 line.SetPosition(i, new Vector3(p.X, _worldV2.City.Terrain.SampleHeight(p.X, p.Z) + .45f, p.Z));
             }
             var id = building.Id;
-            string name = building.Type == CellType.FarmField ? UiText.FarmField : BuildingCatalog.Get(building.Model).Name;
+            string name = BuildingRemovalName(building);
             ReviewDemolitionV2(name, () => _worldV2.RemoveBuilding(id));
         }
 
@@ -118,10 +255,10 @@ namespace XCity
                 line.SetPosition(i, RoadRibbonRenderer.Vector(curve.Evaluate(i / (float)(line.positionCount - 1))) + Vector3.up * .45f);
         }
 
-        private void ReviewDemolitionV2(string name, Func<bool> remove, int refund = 0)
+        private void ReviewDemolitionV2(string name, Func<bool> remove, int refund = 0, bool forceConfirm = false)
         {
             _gestureToolV2 = _activeTool;
-            if (_quickBuildV2) { Confirm(); return; }
+            if (_quickBuildV2 && !forceConfirm) { Confirm(); return; }
             ShowSiteReviewV2(UiText.DemolitionReview(name, refund), true, Confirm, UiText.Bulldoze);
 
             void Confirm()
@@ -165,7 +302,13 @@ namespace XCity
                 UiButtonCaption(_moduleV2).text = b.HasUtilityModule ? UiText.UtilityModuleInstalled : UiText.UtilityModulePurchase(b.Model, price);
                 _moduleV2.interactable = !b.HasUtilityModule && _worldV2.City.Economy.AvailableFunds >= price;
             }
-            _demolishControlV2.gameObject.SetActive(hasBuilding || _inspectRoadV2.IsValid);
+            _demolishControlV2.gameObject.SetActive(hasBuilding || _inspectRoadV2.IsValid ||
+                _inspectDistrictV2.IsValid || _inspectBusStopV2.Value.IsValid);
+            bool hasRoute = false;
+            if (hasBuilding || _inspectBusStopV2.Value.IsValid)
+                foreach (var route in _worldV2.City.Transit.Routes)
+                    if (InspectedRouteV2(route)) { hasRoute = true; break; }
+            _showRoutesV2.gameObject.SetActive(hasRoute);
             UiButtonCaption(_pinControlV2).text = _pinnedV2 == default ? UiText.InspectorPin :
                 _pinnedV2 != SelectedTargetV2 || _worldV2.Overlay != CityOverlayMode.None ? UiText.InspectorBack : UiText.InspectorUnpin;
             string diagnosis = "";
