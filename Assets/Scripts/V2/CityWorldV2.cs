@@ -63,6 +63,7 @@ namespace XCity.V2
             _walkers = new CitizenSimulationV2(City.Lanes, _signals);
             _farm = new FarmLogisticsV2(City.Buildings, City.Lanes, _fleet);
             _freight = new FreightLogisticsV2(City.Buildings, City.Lanes, _fleet, City.Rails);
+            _freight.ServeFerryRoutes(City.Transit);
             _emergency = new EmergencyDispatchV2(City.Buildings, City.Lanes, _fleet);
             _vehicles = new VehicleRendererV2(_fleet, _root);
             _citizens = new CitizenRendererV2(_root, _walkers, _surface);

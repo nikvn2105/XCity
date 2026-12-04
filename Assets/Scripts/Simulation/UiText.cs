@@ -165,6 +165,7 @@ namespace XCity
             ? $"Tuyến {number} · {FerryUnavailable}" : $"Tuyến {number} · {FerryPassengers(route.Riders)}";
         internal static string FerryTerminalReport(int routes, int riders) => $"{routes} tuyến · {riders} khách/lượt";
         internal const string CargoPort = "Cảng hàng hóa";
+        internal const string FerryNeedsWaterConnection = "Cần luồng nước thông suốt giữa các bến phà.";
         internal const string FerryTerminal = "Bến phà";
         internal const string Marina = "Bến du thuyền";
         internal const string FerryRoute = "Tuyến phà";

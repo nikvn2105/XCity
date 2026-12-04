@@ -88,6 +88,11 @@ namespace XCity
             return true;
         }
 
+        private readonly List<HarborDockV2> _ferryBerthsV2 = new List<HarborDockV2>();
+
+        private bool FerryRouteNavigableV2() => _routeModeV2 != TransitModeV2.Ferry ||
+            HarborDockV2.TryPlanFerry(_worldV2.City.Buildings, _routeStopsV2, _ferryBerthsV2);
+
         private void ShowRouteReviewV2()
         {
             if (_routeReviewV2 == null)
@@ -99,11 +104,13 @@ namespace XCity
             }
             var transit = _worldV2.City.Transit;
             int cost = TransitSystemV2.RouteCost(_routeModeV2, _routeStopsV2.Count);
-            bool ok = transit.CanCreateRoute(_routeModeV2, _routeStopsV2);
+            bool navigable = _routeStopsV2.Count >= 2 && FerryRouteNavigableV2();
+            bool ok = navigable && transit.CanCreateRoute(_routeModeV2, _routeStopsV2);
             _routeReviewV2.SetActive(true);
             _routeReviewV2.transform.SetAsLastSibling();
             _routeConfirmV2.interactable = ok && cost <= _worldV2.City.Economy.Money;
             _routeQuoteV2.text = _routeStopsV2.Count < 2 ? UiText.RouteNeedsStop(_routeModeV2) :
+                !navigable ? UiText.FerryNeedsWaterConnection :
                 UiText.RouteQuote(_routeStopsV2.Count, cost, TransitSystemV2.MonthlyCost(_routeModeV2, _routeStopsV2.Count));
             var line = GuideV2();
             line.loop = false;
@@ -120,6 +127,11 @@ namespace XCity
         {
             var city = _worldV2.City;
             int cost = TransitSystemV2.RouteCost(_routeModeV2, _routeStopsV2.Count);
+            if (_routeStopsV2.Count >= 2 && !FerryRouteNavigableV2())
+            {
+                ShowToast(UiText.FerryNeedsWaterConnection, UiTheme.Warning, UiIcon.Info);
+                return;
+            }
             if (!city.Transit.CanCreateRoute(_routeModeV2, _routeStopsV2) || !city.Economy.TrySpend(cost))
             {
                 ShowToast(UiText.RouteNeedsStop(_routeModeV2), UiTheme.Warning, UiIcon.Info);

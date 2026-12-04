@@ -183,6 +183,42 @@ namespace XCity.V2
             bool Inside(Vec2 p) => p.X >= 0 && p.Z >= 0 && p.X <= terrain.WorldSize && p.Z <= terrain.WorldSize;
         }
 
+        internal static HarborDockV2 FromTerminal(BuildingManagerV2 buildings, EntityId terminal)
+        {
+            if (!buildings.TryGet(terminal, out var b) || !b.Access.IsValid || !buildings.Roads.TryGetEdge(b.Access.EdgeId, out _) ||
+                b.Model is not (BuildingModel.FerryTerminal or BuildingModel.Harbor or BuildingModel.Marina)) return null;
+            var land = new Vec2(b.Position.X, b.Position.Z);
+            var waterward = new Vec2(b.Access.OutwardNormal.X, b.Access.OutwardNormal.Z).Normalized;
+            if (waterward.LengthSq == 0) return null;
+            float reach = Math.Max(b.Width, b.Depth) + 20;
+            for (float distance = 2; distance <= reach; distance += 2)
+            {
+                var berth = land + waterward * distance;
+                var dock = Place(buildings.Terrain, b.Access, land, berth, berth + waterward * 6);
+                if (dock != null) return dock;
+            }
+            return null;
+        }
+
+        internal static bool TryPlanFerry(BuildingManagerV2 buildings, IReadOnlyList<SavedId> stops, List<HarborDockV2> berths)
+        {
+            berths.Clear();
+            if (stops == null || stops.Count < 2) return false;
+            foreach (var stop in stops)
+            {
+                var dock = FromTerminal(buildings, stop.Value);
+                if (dock == null) return false;
+                if (berths.Count > 0)
+                {
+                    var previous = berths[berths.Count - 1].Berth;
+                    if (!Navigable(buildings.Terrain, new Vec2(previous.X, previous.Z),
+                        new Vec2(dock.Berth.X, dock.Berth.Z))) return false;
+                }
+                berths.Add(dock);
+            }
+            return true;
+        }
+
         internal static bool Navigable(ContinuousHeightmap terrain, Vec2 from, Vec2 to)
         {
             float length = (to - from).Length;
@@ -213,6 +249,76 @@ namespace XCity.V2
             public bool IsOnWater => Dock != null && Loaded && !Exported;
             public Vec3 VesselForward => (Destination - VesselPosition).Normalized;
             internal Vec3 Destination;
+        }
+
+        private sealed class FerryService
+        {
+            internal readonly List<HarborDockV2> Berths = new List<HarborDockV2>();
+            internal Export Voyage;
+            internal int Stop;
+            internal int Direction = 1;
+            internal bool Seen;
+        }
+
+        private readonly Dictionary<EntityId, FerryService> _ferries = new Dictionary<EntityId, FerryService>();
+        private readonly List<HarborDockV2> _candidateBerths = new List<HarborDockV2>();
+        private readonly List<EntityId> _staleFerries = new List<EntityId>();
+        private TransitSystemV2 _transit;
+        private (int Routes, int Buildings, int Terrain, int Roads) _ferryVersion = (-1, -1, -1, -1);
+
+        internal void ServeFerryRoutes(TransitSystemV2 transit) => _transit = transit;
+
+        private void UpdateFerryRoutes()
+        {
+            if (_transit == null) return;
+            var version = (_transit.Version, _buildings.Version, _buildings.Terrain.Version, _buildings.Roads.Version);
+            if (version != _ferryVersion)
+            {
+                _ferryVersion = version;
+                foreach (var service in _ferries.Values) service.Seen = false;
+                foreach (var route in _transit.Routes)
+                {
+                    if (route.Mode != (int)TransitModeV2.Ferry ||
+                        !HarborDockV2.TryPlanFerry(_buildings, route.Stops, _candidateBerths)) continue;
+                    if (!_ferries.TryGetValue(route.Id.Value, out var service))
+                    {
+                        service = new FerryService();
+                        _ferries.Add(route.Id.Value, service);
+                    }
+                    service.Seen = true;
+                    bool unchanged = service.Berths.Count == _candidateBerths.Count;
+                    for (int i = 0; unchanged && i < _candidateBerths.Count; i++)
+                        unchanged = Vec3.DistanceSq(service.Berths[i].Berth, _candidateBerths[i].Berth) == 0;
+                    if (unchanged) continue;
+                    _active.Remove(service.Voyage);
+                    service.Voyage = null;
+                    service.Stop = 0;
+                    service.Direction = 1;
+                    service.Berths.Clear();
+                    service.Berths.AddRange(_candidateBerths);
+                }
+                _staleFerries.Clear();
+                foreach (var pair in _ferries)
+                {
+                    if (pair.Value.Seen) continue;
+                    _active.Remove(pair.Value.Voyage);
+                    _staleFerries.Add(pair.Key);
+                }
+                foreach (var id in _staleFerries) _ferries.Remove(id);
+            }
+
+            foreach (var service in _ferries.Values)
+            {
+                if (service.Voyage != null && !service.Voyage.Exported) continue;
+                int next = service.Stop + service.Direction;
+                if (next < 0 || next >= service.Berths.Count)
+                {
+                    service.Direction = -service.Direction;
+                    next = service.Stop + service.Direction;
+                }
+                service.Voyage = SailFerry(service.Berths[service.Stop], service.Berths[next]);
+                if (service.Voyage != null) service.Stop = next;
+            }
         }
 
         private readonly AccessTrips _trips;
@@ -255,6 +361,7 @@ namespace XCity.V2
         public void Step(float dt)
         {
             if (!float.IsFinite(dt) || dt <= 0) return;
+            UpdateFerryRoutes();
             for (int i = _active.Count - 1; i >= 0; i--)
             {
                 var job = _active[i];
