@@ -828,7 +828,7 @@ namespace XCity.V2
             {
                 MapSpec map = snapshot.Map.Value;
                 var terrain = snapshot.GeneratedTerrain && snapshot.HeightResolution == 513 && snapshot.HeightSpacing == 4
-                    ? ContinuousHeightmap.FromMapSpec(map)
+                    ? ContinuousHeightmap.CreateBaseTerrain(map)
                     : new ContinuousHeightmap(snapshot.HeightResolution, snapshot.HeightSpacing);
                 foreach (var delta in snapshot.HeightDeltas ?? Array.Empty<HeightDeltaRecord>())
                 {
@@ -836,6 +836,7 @@ namespace XCity.V2
                         return SnapshotLoadResult.Invalid;
                     terrain.SetHeight(delta.Index, delta.Height);
                 }
+                terrain.RebuildSand();
                 var roads = new RoadNetworkV2(terrain.WorldSize);
                 foreach (var n in snapshot.RoadNodes ?? Array.Empty<SavedRoadNode>()) roads.RestoreNode(n.Value);
                 foreach (var e in snapshot.RoadEdges ?? Array.Empty<SavedRoadEdge>())

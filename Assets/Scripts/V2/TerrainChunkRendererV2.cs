@@ -80,8 +80,11 @@ namespace XCity.V2
             bool land = _map.SampleHeight(x0,z0) >= 0;
             for (int i = 0; i <= divisions; i++)
                 for (int j = 0; j <= divisions; j++)
-                    if ((_map.Height(Index(Mathf.Lerp(x0,x1,i/(float)divisions), Mathf.Lerp(z0,z1,j/(float)divisions))) >= 0) != land)
+                {
+                    int index = Index(Mathf.Lerp(x0,x1,i/(float)divisions), Mathf.Lerp(z0,z1,j/(float)divisions));
+                    if ((_map.Height(index) >= 0) != land || _map.VertexSandCoverage(index) != 0)
                         return false;
+                }
             var center = Point((x0+x1)*.5f,(z0+z1)*.5f);
             var tint = Tint(center);
             for (int i = 0; i < divisions; i++)
@@ -126,8 +129,9 @@ namespace XCity.V2
         private Vector3 Normal(Vector3 p) => RoadRibbonRenderer.Vector(_map.SampleNormal(p.x, p.z));
         private Color32 Tint(Vector3 p)
         {
-            float sand = _map.VertexSandCoverage(Index(p.x, p.z)) / 255f;
             float slope = _map.SampleSlope(p.x, p.z);
+            float sand = p.y >= 0 && slope <= ContinuousHeightmap.MaximumBeachGrade
+                ? _map.VertexSandCoverage(Index(p.x, p.z)) / 255f : 0;
             float wetness = 1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0, 1.4f, p.y));
             Color beach = Color.Lerp(Sand, new Color32(152, 141, 108, 255), wetness);
             return Color.Lerp(Color.Lerp(Grass, beach, sand), Rock, Mathf.InverseLerp(.25f, .9f, slope));

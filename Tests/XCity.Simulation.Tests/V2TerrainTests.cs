@@ -37,7 +37,7 @@ namespace XCity.Tests
         {
             var spec = new MapSpec(style, seed, coastalProfiles: style == MapStyle.CoastalBay);
             var map = ContinuousHeightmap.FromMapSpec(spec);
-            var cells = MapGenerator.Generate(spec, out var start, out var water, out var downstream, out _, out var sand);
+            var cells = MapGenerator.Generate(spec, out var start, out var water, out var downstream);
             if (style == MapStyle.HighlandValley && downstream.Length == 0)
             {
                 // The legacy generator can exhaust its seed retries and return Classic.
@@ -59,7 +59,6 @@ namespace XCity.Tests
                     int i = x * 512 + z;
                     float h = map.SampleHeight(4 * x, 4 * z);
                     Assert.Equal((cells[i - 513] + cells[i - 512] + cells[i - 1] + cells[i]) / 4, h);
-                    Assert.Equal((byte)(sand == null ? 0 : (sand[i - 513] + sand[i - 512] + sand[i - 1] + sand[i] + 2) / 4), map.VertexSandCoverage(x * 513 + z));
                     Assert.InRange(Math.Abs(map.SampleHeight(4 * x + .05f, 4 * z) - map.SampleHeight(4 * x - .05f, 4 * z)), 0, .25f);
                     var normal = map.SampleNormal(4 * x + .75f, 4 * z + .25f);
                     Assert.True(normal.Y > 0);
