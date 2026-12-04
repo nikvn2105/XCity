@@ -188,14 +188,15 @@ namespace XCity.V2
                 if (edge.Elevation != RoadElevationMode.Ground) continue;
 
                 var profile = RoadProfile.Get(edge.Kind);
-                JunctionSolver.GetEdgeTrims(_network, id, out float trimStart, out float trimEnd, Terrain);
-                AddRoadSurface(edge, trimStart, edge.Length - trimEnd, profile.HalfWidth);
+                JunctionSolver.GetEdgeMouths(_network, edge, out var startMouth, out var endMouth);
+                AddRoadSurface(edge, startMouth.TrimDistance, edge.Length - endMouth.TrimDistance, profile.HalfWidth);
                 nodes.Add(edge.StartNode);
                 nodes.Add(edge.EndNode);
                 if (!profile.AllowsZoning) continue;
 
-                float start = trimStart > 0 ? trimStart + JunctionMargin : 0;
-                float end = edge.Length - (trimEnd > 0 ? trimEnd + JunctionMargin : 0);
+                // Keep existing zone addresses and saved paint anchored to the original road edges.
+                float start = startMouth.ZoneTrimDistance > 0 ? startMouth.ZoneTrimDistance + JunctionMargin : 0;
+                float end = edge.Length - (endMouth.ZoneTrimDistance > 0 ? endMouth.ZoneTrimDistance + JunctionMargin : 0);
                 int columns = (int)Math.Clamp(MathF.Floor((end - start + .001f) / ZoneUnit), 0, ushort.MaxValue + 1);
                 if (columns == 0) continue;
                 if (_strips.TryGetValue(id, out var old) && old.Start == start && old.Columns == columns &&
@@ -209,7 +210,16 @@ namespace XCity.V2
 
             foreach (var node in nodes)
             {
-                Vec3[] outer = JunctionSolver.Solve(_network, node, Terrain).OuterPolygon;
+                var junction = JunctionSolver.Solve(_network, node, Terrain);
+                if (junction.Kind == JunctionKind.Bend)
+                {
+                    var left = junction.Fillets[0].OuterPoints;
+                    var right = junction.Fillets[1].OuterPoints;
+                    for (int i = 1, j = right.Length - 1; i < left.Length; i++, j--)
+                        AddSurface(new[] { Xz(left[i - 1]), Xz(right[j]), Xz(right[j - 1]), Xz(left[i]) });
+                    continue;
+                }
+                Vec3[] outer = junction.OuterPolygon;
                 if (outer.Length < 3) continue;
                 var polygon = new Vec2[outer.Length];
                 for (int i = 0; i < outer.Length; i++) polygon[i] = Xz(outer[i]);

@@ -353,6 +353,112 @@ namespace XCity.Tests
         }
 
         [Theory]
+        [InlineData(120, 0, RoadElevationMode.Ground)]
+        [InlineData(90, 0, RoadElevationMode.Ground)]
+        [InlineData(90, 0, RoadElevationMode.Ground, 13)]
+        [InlineData(150, 0, RoadElevationMode.Ground)]
+        [InlineData(240, 6, RoadElevationMode.Bridge)]
+        public void TwoStreetArmsUseOneContinuousBend(float angle, float bend, RoadElevationMode elevation, float length = 180)
+        {
+            var network = new RoadNetworkV2();
+            var node = network.AddNode(new Vec3(100, 12, 100));
+            Arm(network, node, 0, RoadKind.Street, elevation: elevation, length: length);
+            Arm(network, node, angle, RoadKind.Street, true, elevation, bend: bend, length: length);
+            var junction = JunctionSolver.Solve(network, node);
+            Assert.Equal(JunctionKind.Bend, junction.Kind);
+            Assert.Empty(junction.RoadwayPolygon); Assert.Empty(junction.RoadwayTriangles);
+            Assert.Empty(junction.OuterPolygon); Assert.Empty(junction.OuterTriangles);
+            Assert.Empty(junction.Crosswalks); Assert.Empty(junction.StopLines);
+            Assert.True(junction.Bend.Radius >= RoadProfile.Get(RoadKind.Street).MinTurnRadius);
+
+            foreach (var arc in junction.Fillets)
+            {
+                var a = junction.Arms[arc.ArmIndexA]; var b = junction.Arms[arc.ArmIndexB];
+                CheckBoundary(arc.OuterPoints, a.RightOuterEdge, b.LeftOuterEdge, a.HalfWidth);
+                CheckBoundary(arc.RoadwayPoints, a.RightRoadwayEdge, b.LeftRoadwayEdge, a.RoadwayHalfWidth);
+
+                void CheckBoundary(Vec3[] points, Vec3 from, Vec3 to, float width)
+                {
+                    Close(from, points[0]); Close(to, points[points.Length - 1]);
+                    var center = junction.Bend.Center;
+                    float radius = Vec2.Distance(RoadIntersectionMath.XZ(from), center);
+                    Assert.InRange(Math.Abs(radius - junction.Bend.Radius), width - .001f, width + .001f);
+                    for (int i = 0; i < points.Length; i++)
+                    {
+                        Assert.InRange(Math.Abs(Vec2.Distance(RoadIntersectionMath.XZ(points[i]), center) - radius), 0, .001f);
+                        if (i > 0) Assert.InRange((points[i] - points[i - 1]).Length, .01f, 1.01f);
+                    }
+                }
+            }
+
+            var graph = new LaneGraph();
+            graph.Build(network);
+            Assert.Equal(2, graph.Connectors.Count);
+            foreach (var connector in graph.Connectors)
+            {
+                var incoming = graph.EdgeLanes[connector.Incoming.Index];
+                var outgoing = graph.EdgeLanes[connector.Outgoing.Index];
+                graph.SampleLane(connector.Id, 0, out var start, out var tangent);
+                Close(incoming.EndPos, start); Close(incoming.EndTangent, tangent);
+                graph.SampleLane(connector.Id, connector.Length, out var end, out tangent);
+                Close(outgoing.StartPos, end); Close(outgoing.StartTangent, tangent);
+                float radius = Vec2.Distance(RoadIntersectionMath.XZ(start), junction.Bend.Center);
+                for (int i = 1; i < 8; i++)
+                {
+                    graph.SampleLane(connector.Id, connector.Length * i / 8, out var point, out _);
+                    Assert.InRange(Math.Abs(Vec2.Distance(RoadIntersectionMath.XZ(point), junction.Bend.Center) - radius), 0, .001f);
+                }
+            }
+        }
+
+        [Theory]
+        [InlineData(RoadKind.Avenue, RoadElevationMode.Ground, false, 30, 120)]
+        [InlineData(RoadKind.OneWay, RoadElevationMode.Ground, false, 30, 120)]
+        [InlineData(RoadKind.Street, RoadElevationMode.Elevated, false, 30, 120)]
+        [InlineData(RoadKind.Street, RoadElevationMode.Ground, true, 30, 120)]
+        [InlineData(RoadKind.Street, RoadElevationMode.Ground, false, 13, 90)]
+        public void IneligibleBendKeepsTransitionMesh(RoadKind kind, RoadElevationMode elevation, bool trafficLight, float length, float angle)
+        {
+            var network = new RoadNetworkV2();
+            var node = network.AddNode(default, trafficLight);
+            var first = Arm(network, node, 0, RoadKind.Street, length: length);
+            var second = Arm(network, node, angle, kind, true, elevation, length: length);
+            if (length == 13)
+            {
+                network.TryGetEdge(first, out var a);
+                network.TryGetEdge(second, out var b);
+                Arm(network, a.EndNode, 0, RoadKind.Avenue);
+                Arm(network, b.StartNode, angle, RoadKind.Avenue);
+            }
+            var junction = JunctionSolver.Solve(network, node);
+            Assert.Equal(JunctionKind.Transition, junction.Kind);
+            Assert.NotEmpty(junction.RoadwayTriangles);
+            Seams(network, junction);
+        }
+
+        [Fact]
+        public void HighwayBendRetainsThroughLanesWhenArmsMeetAtAnAcuteAngle()
+        {
+            var network = new RoadNetworkV2();
+            var node = network.AddNode(new Vec3(400, 0, 400));
+            Arm(network, node, 0, RoadKind.Highway);
+            Arm(network, node, 75, RoadKind.Highway, true);
+            var junction = JunctionSolver.Solve(network, node);
+            Assert.Equal(JunctionKind.Bend, junction.Kind);
+            Assert.True(junction.Bend.Radius >= RoadProfile.Get(RoadKind.Highway).MinTurnRadius);
+
+            var graph = new LaneGraph();
+            graph.Build(network);
+            Assert.Equal(4, graph.Connectors.Count);
+            foreach (var connector in graph.Connectors)
+            {
+                var path = new List<LaneId>();
+                Assert.True(graph.FindVehiclePath(connector.Incoming, connector.Outgoing, RoadLaneAgents.Car, path));
+                Assert.Contains(connector.Id, path);
+            }
+        }
+
+        [Theory]
         [InlineData(RoadElevationMode.Ground)]
         [InlineData(RoadElevationMode.Elevated)]
         public void SlopingCurvedMouthsAndMarkings(RoadElevationMode mode)

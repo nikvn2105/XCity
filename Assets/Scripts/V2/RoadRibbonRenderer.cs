@@ -10,6 +10,7 @@ namespace XCity.V2
         private const float DeckThickness = .32f;
         private const int BlockSize = 4;
         private const float Curb = .12f, Lift = .055f;
+        private const float PaintPeriod = 5, PaintDash = 2.7f;
         private static readonly Color32 Asphalt = new Color32(62, 73, 84, 255), Paving = new Color32(167, 163, 151, 255),
             CurbFace = new Color32(132, 132, 126, 255), LanePaint = new Color32(236, 189, 98, 255),
             White = new Color32(226, 226, 212, 255), Median = new Color32(109, 132, 83, 255), Steel = new Color32(130, 141, 148, 255);
@@ -27,16 +28,20 @@ namespace XCity.V2
         private readonly HashSet<int> _farDirty = new HashSet<int>();
         private readonly List<int> _blocks = new List<int>();
         private readonly HashSet<EntityId> _edgeChanges = new HashSet<EntityId>();
+        private readonly HashSet<EntityId> _nodeChanges = new HashSet<EntityId>();
         private readonly List<EntityId> _ids = new List<EntityId>(), _crossings = new List<EntityId>();
         private readonly Dictionary<int, List<Run>> _runs = new Dictionary<int, List<Run>>();
         private readonly Dictionary<EntityId, List<int>> _owners = new Dictionary<EntityId, List<int>>();
         private readonly Dictionary<EntityId, int> _nodeTiles = new Dictionary<EntityId, int>();
         private readonly Dictionary<int, List<EntityId>> _nodes = new Dictionary<int, List<EntityId>>();
+        private readonly Dictionary<int, List<BendRun>> _bendRuns = new Dictionary<int, List<BendRun>>();
+        private readonly Dictionary<EntityId, List<int>> _bendOwners = new Dictionary<EntityId, List<int>>();
         private readonly Plane[] _planes = new Plane[6];
         private Matrix4x4 _lastView;
         private bool _overlay;
         private readonly List<EntityId> _medianArms = new List<EntityId>();
         private struct Run { internal EntityId Edge; internal float From, To, MedianStart, MedianEnd, RailStart, RailEnd; }
+        private struct BendRun { internal JunctionGeometry Junction; internal int From, To, Segments; }
         internal ChunkDetail DetailAt(int x, int z) => _lod[z * _count + x];
         internal int PeakPageVertices => _mesh.PeakPageVertices;
         internal static Vector3 Vector(Vec3 p) => new Vector3(p.X, p.Y, p.Z);
@@ -116,17 +121,67 @@ namespace XCity.V2
         private void EdgeChanged(EntityId id) => _edgeChanges.Add(id);
         private void NodeChanged(EntityId id)
         {
+            _nodeChanges.Add(id);
+            // A bend at the opposite mouth can use more of an edge when this node becomes a terminal.
+            _net.GetConnectedEdges(id, _ids);
+            foreach (var edgeId in _ids)
+                if (_net.TryGetEdge(edgeId, out var edge)) _nodeChanges.Add(edge.StartNode == id ? edge.EndNode : edge.StartNode);
+        }
+
+        private void IndexNode(EntityId id)
+        {
             if (_nodeTiles.TryGetValue(id, out int old))
             {
                 _nodes[old].Remove(id); _nodeTiles.Remove(id); Dirty(old);
             }
+            if (_bendOwners.TryGetValue(id, out var owners))
+            {
+                foreach (int owner in owners)
+                {
+                    var runs = _bendRuns[owner];
+                    for (int i = runs.Count - 1; i >= 0; i--)
+                        if (runs[i].Junction.NodeId == id) runs.RemoveAt(i);
+                    Dirty(owner);
+                }
+                _bendOwners.Remove(id);
+            }
             if (!_net.TryGetNode(id, out var node)) return;
-            int tile = Tile(node.Position.X, node.Position.Z);
-            _nodeTiles.Add(id, tile);
-            if (!_nodes.TryGetValue(tile, out var list)) _nodes.Add(tile, list = new List<EntityId>());
-            list.Add(id); Dirty(tile);
+            var layout = JunctionSolver.Layout(_net, id);
+            if (layout.Kind == JunctionKind.Bend) IndexBend(layout);
+            else
+            {
+                int tile = Tile(node.Position.X, node.Position.Z);
+                _nodeTiles.Add(id, tile);
+                if (!_nodes.TryGetValue(tile, out var list)) _nodes.Add(tile, list = new List<EntityId>());
+                list.Add(id); Dirty(tile);
+            }
             _net.GetConnectedEdges(id, _ids);
             foreach (var edge in _ids) _edgeChanges.Add(edge);
+        }
+
+        private void IndexBend(JunctionGeometry junction)
+        {
+            var owners = new List<int>();
+            _bendOwners.Add(junction.NodeId, owners);
+            int segments = junction.Bend.Segments(junction.Arms[0].HalfWidth);
+            int previous = -1, from = 0;
+            for (int i = 0; i < segments; i++)
+            {
+                var mid = junction.Bend.Point((i + .5f) / segments, 0);
+                int tile = Tile(mid.X, mid.Z);
+                if (tile == previous) continue;
+                if (previous >= 0) AddRun(previous, from, i);
+                previous = tile; from = i;
+            }
+            AddRun(previous, from, segments);
+
+            void AddRun(int tile, int first, int last)
+            {
+                if (!_bendRuns.TryGetValue(tile, out var list)) _bendRuns.Add(tile, list = new List<BendRun>());
+                list.Add(new BendRun { Junction = junction, From = first, To = last, Segments = segments });
+                if (!owners.Contains(tile)) owners.Add(tile);
+                Dirty(tile);
+            }
         }
         private void IndexEdge(EntityId id)
         {
@@ -145,8 +200,8 @@ namespace XCity.V2
             if (owners == null) _owners.Add(id, owners = new List<int>());
             JunctionSolver.GetEdgeTrims(_net, id, out float start, out float endTrim, _map);
             float end = edge.Length - endTrim, from = start;
-            float railStart = start > 0 ? start + JunctionSolver.GuardrailSetback : start;
-            float railEnd = endTrim > 0 ? end - JunctionSolver.GuardrailSetback : end;
+            float railStart = start > 0 && !_bendOwners.ContainsKey(edge.StartNode) ? start + JunctionSolver.GuardrailSetback : start;
+            float railEnd = endTrim > 0 && !_bendOwners.ContainsKey(edge.EndNode) ? end - JunctionSolver.GuardrailSetback : end;
             // Canonical ownership is independent of display detail. Adjacent LODs sample the
             // exact same curve distance at a tile hand-off, including reversed edge seams.
             float medianStart = float.NegativeInfinity, medianEnd = float.PositiveInfinity;
@@ -183,6 +238,8 @@ namespace XCity.V2
 
         internal void Refresh(Camera camera, int blockBudget = 4)
         {
+            foreach (var id in _nodeChanges) IndexNode(id);
+            _nodeChanges.Clear();
             foreach (var id in _edgeChanges) IndexEdge(id);
             _edgeChanges.Clear();
             var view = camera.projectionMatrix * camera.worldToCameraMatrix;
@@ -242,6 +299,8 @@ namespace XCity.V2
             if (_runs.TryGetValue(key, out var runs))
                 foreach (var run in runs)
                     if (_net.TryGetEdge(run.Edge, out var edge)) BuildEdgeRibbon(edge, run, detail);
+            if (_bendRuns.TryGetValue(key, out var bends))
+                foreach (var bend in bends) BuildBendRibbon(bend, detail);
             if (_nodes.TryGetValue(key, out var nodes))
                 foreach (var id in nodes) BuildJunctionMesh(id, detail);
         }
@@ -252,6 +311,12 @@ namespace XCity.V2
             internal Section(RoadEdge edge, float s)
             {
                 edge.Curve.SampleAtDistance(s, out var p, out var t);
+                Center = Vector(p) + Vector3.up * Lift;
+                Right = new Vector3(t.Z, 0, -t.X).normalized;
+            }
+            internal Section(RoadBend bend, float fraction)
+            {
+                bend.Sample(fraction, 0, out var p, out var t);
                 Center = Vector(p) + Vector3.up * Lift;
                 Right = new Vector3(t.Z, 0, -t.X).normalized;
             }
@@ -317,12 +382,7 @@ namespace XCity.V2
                 {
                     next = Mathf.Min(next, s + (full ? 1 : detail == ChunkDetail.Overview ? 3 : 6)); b = new Section(edge, next);
                 }
-                Band(a, b, -r, r, 0, edge.Kind == RoadKind.Pedestrian ? Paving : Asphalt, true);
-                if (profile.SidewalkWidth > 0)
-                {
-                    Band(a, b, -h, -r, Curb, Paving); Band(a, b, r, h, Curb, Paving);
-                    Side(a, b, -r, 0, Curb, CurbFace, 1); Side(a, b, r, 0, Curb, CurbFace, -1);
-                }
+                BuildRoadBands(a, b, profile);
                 if (profile.MedianHalfWidth > 0)
                     MedianBand(edge, run, s, next, profile.MedianHalfWidth);
                 if (deck) BuildStructure(a, b, h);
@@ -353,6 +413,78 @@ namespace XCity.V2
             }
         }
 
+        private void BuildRoadBands(Section a, Section b, RoadProfile profile)
+        {
+            float h = profile.HalfWidth, r = profile.RoadwayHalfWidth;
+            Band(a, b, -r, r, 0, profile.Kind == RoadKind.Pedestrian ? Paving : Asphalt, true);
+            if (profile.SidewalkWidth <= 0) return;
+            Band(a, b, -h, -r, Curb, Paving); Band(a, b, r, h, Curb, Paving);
+            Side(a, b, -r, 0, Curb, CurbFace, 1); Side(a, b, r, 0, Curb, CurbFace, -1);
+        }
+
+        private void BuildBendRibbon(BendRun run, ChunkDetail detail)
+        {
+            var arm = run.Junction.Arms[0];
+            if (arm.Elevation == RoadElevationMode.Tunnel && !_overlay) return;
+            bool deck = arm.Elevation is RoadElevationMode.Elevated or RoadElevationMode.Bridge;
+            var bend = run.Junction.Bend;
+            var profile = RoadProfile.Get(arm.Kind);
+            var a = new Section(bend, run.From / (float)run.Segments);
+            for (int i = run.From + 1; i <= run.To; i++)
+            {
+                var b = new Section(bend, i / (float)run.Segments);
+                BuildRoadBands(a, b, profile);
+                if (profile.MedianHalfWidth > 0)
+                    Band(a, b, -profile.MedianHalfWidth, profile.MedianHalfWidth, .035f, Median);
+                if (deck)
+                {
+                    BuildStructure(a, b, profile.HalfWidth);
+                    GuardrailSection(a, b, profile.HalfWidth, detail);
+                }
+                a = b;
+            }
+            if (detail != ChunkDetail.Far && arm.Kind != RoadKind.Pedestrian) PaintBend(run, profile);
+        }
+
+        private void PaintBend(BendRun run, RoadProfile profile)
+        {
+            var arms = run.Junction.Arms;
+            _net.TryGetEdge(arms[0].EdgeId, out var edgeA);
+            _net.TryGetEdge(arms[1].EdgeId, out var edgeB);
+            float startPhase = PaintPhase(arms[0], edgeA, !arms[0].IsStartOfEdge);
+            float endPhase = PaintPhase(arms[1], edgeB, arms[1].IsStartOfEdge);
+            float phaseDelta = Mathf.Repeat(endPhase - startPhase, PaintPeriod);
+            var bend = run.Junction.Bend;
+            var lanes = profile.Lanes;
+            for (int lane = 1; lane < lanes.Length; lane++)
+            {
+                bool center = lanes[lane - 1].Forward != lanes[lane].Forward;
+                if (center && profile.MedianHalfWidth > 0) continue;
+                float offset = (lanes[lane - 1].LateralOffset + lanes[lane].LateralOffset) / 2;
+                // Stretch the dash period to meet the paint phases already installed on the two edges.
+                float length = bend.RadiusAt(offset) * Mathf.Abs(bend.Sweep);
+                float span = phaseDelta + PaintPeriod * Mathf.Max(0, Mathf.Round((length - phaseDelta) / PaintPeriod));
+                if (span < .0001f) span += PaintPeriod;
+                for (int i = run.From; i < run.To; i++)
+                {
+                    float from = startPhase + span * i / run.Segments;
+                    float to = startPhase + span * (i + 1) / run.Segments;
+                    for (float s = Mathf.Floor(from / PaintPeriod) * PaintPeriod; s < to; s += PaintPeriod)
+                    {
+                        float a = Mathf.Max(s, from), b = Mathf.Min(s + PaintDash, to);
+                        if (b > a) Band(new Section(bend, (a - startPhase) / span), new Section(bend, (b - startPhase) / span),
+                            offset - .07f, offset + .07f, .025f, center ? LanePaint : White);
+                    }
+                }
+            }
+
+            static float PaintPhase(JunctionArm arm, RoadEdge edge, bool forward)
+            {
+                float distance = arm.IsStartOfEdge ? arm.TrimDistance : edge.Length - arm.TrimDistance;
+                return Mathf.Repeat(forward ? distance : PaintDash - distance, PaintPeriod);
+            }
+        }
+
         private void Paint(RoadEdge edge, Run run, RoadProfile p)
         {
             var lanes = p.Lanes;
@@ -361,9 +493,9 @@ namespace XCity.V2
                 bool center = lanes[lane - 1].Forward != lanes[lane].Forward;
                 if (center && p.MedianHalfWidth > 0) continue;
                 float offset = (lanes[lane - 1].LateralOffset + lanes[lane].LateralOffset) / 2;
-                for (float s = Mathf.Floor(run.From / 5) * 5; s < run.To; s += 5)
+                for (float s = Mathf.Floor(run.From / PaintPeriod) * PaintPeriod; s < run.To; s += PaintPeriod)
                 {
-                    float a = Mathf.Max(s, run.From), b = Mathf.Min(s + 2.7f, run.To);
+                    float a = Mathf.Max(s, run.From), b = Mathf.Min(s + PaintDash, run.To);
                     if (b > a) Band(new Section(edge, a), new Section(edge, b), offset - .07f, offset + .07f, .025f, center ? LanePaint : White);
                 }
             }
@@ -385,23 +517,28 @@ namespace XCity.V2
             {
                 float next = Mathf.Min(run.RailEnd, s + 2);
                 var b = new Section(edge, next);
-                for (int sign = -1; sign <= 1; sign += 2)
-                {
-                    var p = a.At(sign * width); var q = b.At(sign * width);
-                    if (!JunctionSolver.TryGuardrailSpan(_map, new Vec3(p.x, p.y - Lift, p.z),
-                        new Vec3(q.x, q.y - Lift, q.z), out float start, out float end)) continue;
-                    var first = Vector3.Lerp(p, q, start); var last = Vector3.Lerp(p, q, end);
-                    var high = Vector3.up * .36f;
-                    var normal = a.Right * sign;
-                    var mesh = _mesh.Reserve(8);
-                    mesh.AddQuad(first, last, last + high, first + high, normal, CurbFace);
-                    mesh.AddQuad(first + high, last + high, last, first, -normal, CurbFace);
-                    if (detail == ChunkDetail.Far) continue;
-                    var rail = Vector3.up * .87f;
-                    Beam(first + rail, last + rail, .095f, Steel);
-                    Beam(first + Vector3.up * .32f, first + rail, .07f, Steel);
-                }
+                GuardrailSection(a, b, width, detail);
                 s = next; a = b;
+            }
+        }
+
+        private void GuardrailSection(Section a, Section b, float width, ChunkDetail detail)
+        {
+            for (int sign = -1; sign <= 1; sign += 2)
+            {
+                var p = a.At(sign * width); var q = b.At(sign * width);
+                if (!JunctionSolver.TryGuardrailSpan(_map, new Vec3(p.x, p.y - Lift, p.z),
+                    new Vec3(q.x, q.y - Lift, q.z), out float start, out float end)) continue;
+                var first = Vector3.Lerp(p, q, start); var last = Vector3.Lerp(p, q, end);
+                var high = Vector3.up * .36f;
+                var normal = a.Right * sign;
+                var mesh = _mesh.Reserve(8);
+                mesh.AddQuad(first, last, last + high, first + high, normal, CurbFace);
+                mesh.AddQuad(first + high, last + high, last, first, -normal, CurbFace);
+                if (detail == ChunkDetail.Far) continue;
+                var rail = Vector3.up * .87f;
+                Beam(first + rail, last + rail, .095f, Steel);
+                Beam(first + Vector3.up * .32f, first + rail, .07f, Steel);
             }
         }
 
