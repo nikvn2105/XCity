@@ -234,6 +234,41 @@ namespace XCity.V2
             return true;
         }
 
+        internal bool QuoteTrafficLight(EntityId id, out int price)
+        {
+            price = 0;
+            if (!_roads.TryGetNode(id, out var node)) return false;
+            if (node.HasTrafficLight) return true;
+            _roads.GetConnectedEdges(id, _signalEdges);
+            int approaches = 0;
+            foreach (var edgeId in _signalEdges)
+                if (_roads.TryGetEdge(edgeId, out var edge) && edge.Kind != RoadKind.Pedestrian)
+                    approaches++;
+            if (approaches < 3) return false;
+            price = CityBuildRules.TrafficLightCost;
+            return true;
+        }
+
+        private readonly List<EntityId> _signalEdges = new List<EntityId>();
+
+        internal bool TryToggleTrafficLight(EntityId id, out Func<bool> undo, out Func<bool> redo)
+        {
+            undo = redo = null;
+            if (IsBankrupt || !QuoteTrafficLight(id, out int price) || (price != 0 && price > AvailableFunds) ||
+                !_roads.TryGetNode(id, out var node)) return false;
+            node.HasTrafficLight = !node.HasTrafficLight;
+            object token = null;
+            _roads.Execute(roads =>
+            {
+                token = roads.ActiveCommand;
+                roads.UpdateNode(node);
+            });
+            undo = () => _roads.UndoCommand(token);
+            redo = () => _roads.RedoCommand(token);
+            if (price != 0) (undo, redo) = Charge(price, undo, redo);
+            return true;
+        }
+
         public int QuoteRoadEdit(EntityId edge, RoadKind kind)
         {
             if (!_roads.TryGetEdge(edge, out var current) || kind == current.Kind) return 0;

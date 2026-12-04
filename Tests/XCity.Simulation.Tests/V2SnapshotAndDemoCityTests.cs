@@ -123,6 +123,31 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void TrafficLightNeedsAJunctionAndReplaysTheExactCharge()
+        {
+            var city = RestoredCityV2.Create(MapSpec.Classic, 1000);
+            var p = new Vec3(500, 0, 500);
+            var center = city.Roads.AddNode(p);
+            var endpoints = new[] { new Vec3(400, 0, 500), new Vec3(600, 0, 500), new Vec3(500, 0, 600) };
+            Assert.False(city.Economy.TryToggleTrafficLight(center, out _, out _));
+            foreach (var end in endpoints)
+                city.Roads.AddEdge(center, city.Roads.AddNode(end), CubicBezier3D.Line(p, end), RoadKind.Street);
+            Assert.True(city.Economy.QuoteTrafficLight(center, out int quote));
+            Assert.Equal(120, quote);
+            Assert.True(city.Economy.TryToggleTrafficLight(center, out var undo, out var redo));
+            Assert.Equal(880, city.Economy.Money);
+            Assert.True(city.Roads.TryGetNode(center, out var node) && node.HasTrafficLight);
+            Assert.True(undo());
+            Assert.Equal(1000, city.Economy.Money);
+            Assert.True(city.Roads.TryGetNode(center, out node) && !node.HasTrafficLight);
+            Assert.True(redo());
+            Assert.Equal(880, city.Economy.Money);
+            Assert.True(city.Economy.TryToggleTrafficLight(center, out _, out _));
+            Assert.Equal(880, city.Economy.Money);
+            Assert.True(city.Roads.TryGetNode(center, out node) && !node.HasTrafficLight);
+        }
+
+        [Fact]
         public void EmptyAndLegacy()
         {
             var blank = RestoredCityV2.Create(MapSpec.Classic);

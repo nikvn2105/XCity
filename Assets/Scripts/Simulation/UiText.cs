@@ -786,6 +786,9 @@ namespace XCity
             $"{kind} · {(solid ? RoadEditSolid : RoadEditDashed)}{(noLeft ? " · " + RoadEditLeft : "")}" +
             $"{(busBay ? " · " + RoadEditBusBay : "")}{(light ? " · " + TrafficLight : "")} · ${price:N0}";
         public const string TrafficLight = "Đèn giao thông";
+        internal const string InvalidTrafficLightJunction = "Cần nút giao có ít nhất ba nhánh đường xe chạy.";
+        internal static string TrafficLightReview(bool remove, int price, bool affordable) => remove ? "Tháo đèn giao thông · Miễn phí" :
+            affordable ? $"Lắp đèn giao thông · ${price:N0}" : $"Lắp đèn giao thông · Cần ${price:N0}";
         public const string TrafficLightHint = "Chạm ngã tư hoặc ngã ba để lắp hay tháo đèn";
         public const string BusStop = "Trạm xe buýt";
         public const string BusDepot = "Depot xe buýt";

@@ -116,6 +116,38 @@ namespace XCity
             return true;
         }
 
+        private void ReviewTrafficLightV2(Vec2 point)
+        {
+            var city = _worldV2.City;
+            var snap = _snapV2.Snap(city.Roads, point);
+            if (!city.Economy.QuoteTrafficLight(snap.TargetNode, out int price) ||
+                !city.Roads.TryGetNode(snap.TargetNode, out var node))
+            {
+                ShowSiteReviewV2(UiText.InvalidTrafficLightJunction, false, null, UiText.ZoneConfirm);
+                return;
+            }
+            var line = GuideV2();
+            line.loop = true;
+            line.startColor = line.endColor = UiTheme.Warning;
+            line.positionCount = 24;
+            var center = RoadRibbonRenderer.Vector(node.Position) + Vector3.up * .42f;
+            for (int i = 0; i < line.positionCount; i++)
+            {
+                float angle = i * Mathf.PI * 2 / line.positionCount;
+                line.SetPosition(i, center + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * 4);
+            }
+            bool affordable = price == 0 || price <= city.Economy.AvailableFunds;
+            ShowSiteReviewV2(UiText.TrafficLightReview(node.HasTrafficLight, price, affordable), affordable, () =>
+            {
+                if (city.Economy.TryToggleTrafficLight(node.Id, out var undo, out var redo))
+                {
+                    _worldV2.RememberChange(undo, redo);
+                    CancelWorldGestureV2();
+                }
+                else ReviewTrafficLightV2(point);
+            }, UiText.ZoneConfirm);
+        }
+
         private void OpenRoadEditV2(Vec2 point)
         {
             if (!_worldV2.FindRoad(point, out var edge))

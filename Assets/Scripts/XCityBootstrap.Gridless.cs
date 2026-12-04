@@ -459,12 +459,7 @@ namespace XCity
             else if (TransitRouteToolV2) { TapRouteStopV2(point); return; }
             else if (_activeTool is BuildTool.RailYard or BuildTool.PortYard) TapYardV2(point);
             else if (_activeTool == BuildTool.RoadEdit) { OpenRoadEditV2(point); return; }
-            else if (_activeTool == BuildTool.TrafficLight)
-            {
-                var snap = _snapV2.Snap(city.Roads, point);
-                if (city.Roads.TryGetNode(snap.TargetNode, out var node))
-                { node.HasTrafficLight = !node.HasTrafficLight; city.Roads.UpdateNode(node); }
-            }
+            else if (_activeTool == BuildTool.TrafficLight) { ReviewTrafficLightV2(point); return; }
             else if (ManualPlacementToolV2)
             {
                 PreviewBuildingV2(p);
@@ -480,7 +475,7 @@ namespace XCity
         private Text _siteQuoteV2;
         private Action _siteActionV2;
 
-        private void ShowSiteReviewV2(string label, bool allowed, Action confirm)
+        private void ShowSiteReviewV2(string label, bool allowed, Action confirm, string button = UiText.UiKitApply)
         {
             if (_siteReviewV2 == null)
             {
@@ -492,6 +487,7 @@ namespace XCity
                     new Vector2(8, -28), new Vector2(-8, -4));
             }
             _siteActionV2 = confirm;
+            UiButtonCaption(_siteConfirmV2).text = button;
             _siteQuoteV2.text = label;
             _siteConfirmV2.interactable = allowed;
             _siteReviewV2.SetActive(true);
@@ -864,7 +860,11 @@ namespace XCity
                 line.SetPosition(0, new Vector3(origin.X - dir.X * 28, target.Y + lift + .2f, origin.Z - dir.Z * 28));
                 line.SetPosition(1, new Vector3(origin.X + dir.X * 28, target.Y + lift + .2f, origin.Z + dir.Z * 28));
             }
-            else if (_guideV2 != null) _guideV2.positionCount = 0;
+            else if (_guideV2 != null)
+            {
+                _guideV2.positionCount = 0;
+                _guideV2.startColor = _guideV2.endColor = Color.white;
+            }
             DrawRoadGhostV2(lift);
         }
 
@@ -958,7 +958,11 @@ namespace XCity
             _roadPlanV2 = null;
             _districtPointsV2.Clear();
             _terrainPointsV2.Clear();
-            if (_guideV2 != null) _guideV2.positionCount = 0;
+            if (_guideV2 != null)
+            {
+                _guideV2.positionCount = 0;
+                _guideV2.startColor = _guideV2.endColor = Color.white;
+            }
             _snapV2.Reset();
             if (_entityReviewV2 != null) _entityReviewV2.SetActive(false);
             if (_reviewV2 != null) _reviewV2.SetActive(false);
