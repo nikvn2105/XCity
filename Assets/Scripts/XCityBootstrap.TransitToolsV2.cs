@@ -126,19 +126,20 @@ namespace XCity
         private void ConfirmRouteV2()
         {
             var city = _worldV2.City;
-            int cost = TransitSystemV2.RouteCost(_routeModeV2, _routeStopsV2.Count);
             if (_routeStopsV2.Count >= 2 && !FerryRouteNavigableV2())
             {
                 ShowToast(UiText.FerryNeedsWaterConnection, UiTheme.Warning, UiIcon.Info);
                 return;
             }
-            if (!city.Transit.CanCreateRoute(_routeModeV2, _routeStopsV2) || !city.Economy.TrySpend(cost))
+            string name = UiText.RouteName(_routeModeV2, city.Transit.CountRoutes(_routeModeV2) + 1);
+            if (!city.Economy.TryBuildTransitRoute(city.Transit, _routeModeV2, _routeStopsV2, name, out var undo))
             {
-                ShowToast(UiText.RouteNeedsStop(_routeModeV2), UiTheme.Warning, UiIcon.Info);
+                ShowToast(city.Economy.Money < TransitSystemV2.RouteCost(_routeModeV2, _routeStopsV2.Count)
+                    ? UiText.RoadFailure(RoadBuildFailure.InsufficientFunds) : UiText.RouteNeedsStop(_routeModeV2),
+                    UiTheme.Warning, UiIcon.Info);
                 return;
             }
-            string name = UiText.RouteName(_routeModeV2, city.Transit.CountRoutes(_routeModeV2) + 1);
-            city.Transit.TryCreateRoute(_routeModeV2, _routeStopsV2, name, out _);
+            PushRoadUndoV2(undo);
             ShowToast(UiText.RouteCreated(name), UiTheme.Positive, UiIcon.Info);
             CancelRouteV2();
         }

@@ -5,11 +5,11 @@ PR #204 từ `v2/p6-step14-finish` vào `v2/gridless`. Mốc xuất phát là `9
 | Phần | Đã có trong nhánh | Trạng thái nghiệm thu |
 |---|---|---|
 | A | Công cụ nhánh, nút hình thoi, mặt cầu, vỉa hè, sửa đường, cổng ngoài bản đồ. Test định tuyến tại 30°, 45°, 60° và chiều ngược lại. | Có test, cần ảnh thao tác từng công cụ |
-| B | Biên tập tuyến buýt, metro, phà, tàu khách và tàu hàng. Thêm bãi container. | Có test tuyến, bãi và save. Cần ảnh và lượt chạy thực tế từng tuyến |
+| B | Biên tập tuyến buýt, metro, phà, tàu khách và tàu hàng. Thêm bãi container. | Có test tuyến, bãi, save và hoàn tác. Đã chạy phà hai chiều. Cần số khách/hàng và ảnh từng tuyến |
 | C | Quảng trường tự vẽ, nhu cầu văn phòng và điều xe thu hoạch có giới hạn. | Cần xác minh các ca thao tác và ảnh |
-| D | Vay vốn, tài trợ dịch vụ, chính sách, báo cáo logistics, bản đồ vùng và lớp phủ. | Có test. Cần xác minh các lớp phủ và ảnh |
-| E | Các đường chạy tương tác V2 đã có. Mã lưới vẫn còn trong bootstrap, simulation, renderer và test. | Chưa gỡ |
-| F | Có ca chụp HUD, công cụ, xem trước đường và kiểm tra save rời. | Chưa chạy kịch bản đủ chức năng 200 tick, lưu/tải và thêm 50 tick |
+| D | Vay vốn, tài trợ dịch vụ, chính sách, báo cáo logistics, bản đồ vùng và lớp phủ. | Có test. Đã kiểm tra ảnh danh mục lớp phủ ở hai độ phân giải và kiểm tra chọn từng lớp qua workflow. Còn ca tương tác đầy đủ |
+| E | Đã gỡ luồng nhập V1 và các panel tuyến cũ, card art dùng renderer V2. | Còn 167 dòng `_city` trong 26 file bootstrap |
+| F | Có ca chụp HUD, công cụ, xem trước đường và kiểm tra save rời. | Ca kinh tế thành phố mẫu 200 + 50 tick đạt. Chưa có kịch bản mới với mọi công cụ và số lượt chở |
 | G | Có workflow CI và đóng gói từ #202. | Chờ nghiệm thu phát hành của #204 |
 
 ## Sửa định tuyến nhánh cao tốc
@@ -22,6 +22,19 @@ PR #204 từ `v2/p6-step14-finish` vào `v2/gridless`. Mốc xuất phát là `9
 
 Kịch bản Unity kiểm tra mọi thẻ có hiện, chọn lần lượt từng lớp phủ qua cùng callback với người chơi, và lưu ảnh danh mục giao thông, danh mục lớp phủ và xem trước đường ở 1280×590 và 1120×840. Kịch bản này chưa bao phủ xác nhận và hoàn tác từng thẻ.
 
-## Phụ thuộc V1
+## Xóa mã lưới
 
-`git grep -n -w _city -- 'Assets/Scripts/XCityBootstrap*.cs'` vẫn có **382 dòng trong 33 file**. Bootstrap chính có 130 dòng, tiếp đến RoadEdits (31), RailTransit (29), BusTransit (23), MetroTransit (20). Các ca capture V1 còn gọi vào renderer và simulation V1. Chưa xóa field, lớp hay test V1 trong lượt sửa định tuyến.
+`git grep -n -w _city -- 'Assets/Scripts/XCityBootstrap*.cs'` giảm từ 382 xuống 270 dòng ở `0255bb4`, sau đó xuống 167 dòng ở `eedb273`. BuildCardArt dùng hình học V2 cho ray và nút hình thoi, bỏ đường khởi tạo thế giới lưới dành cho capture. Đã xóa ba partial `BusTransit`, `MetroTransit`, `Ferries` cùng ba meta. Tìm nơi gọi qua `git grep -n -w -e SetupBusPanel -e SetupMetroPanel -e SetupFerryPanel -- Assets Tests .github` trước khi cắt. Hai csproj dùng glob hoặc tham chiếu assembly cho các file Unity này. Các lớp mô phỏng và kiểm thử V1 vẫn còn.
+
+## Chạy tuyến và kiểm tra checkpoint
+
+- Phà chạy qua các bến theo thứ tự và quay đầu ở hai đầu tuyến. Báo giá và xác nhận cùng kiểm tra đường nước thẳng giữa hai bến. Có test chặn luồng, khởi hành hai chiều và 0 byte trên luồng mô phỏng sau warmup. Mô phỏng chưa tính hành khách theo tuyến hay đường vòng qua đảo.
+- Xác nhận tuyến V2 đi kèm hoàn tác. Hoàn tác xóa đúng tuyến vừa tạo, hoàn lại giá và khôi phục số chi đầu tư. Test bao phủ thiếu tiền và hoàn tác lặp.
+- Thành phố mẫu chạy đủ 200 tick, lưu qua mô hình JSON tương đương Unity, rồi chạy 50 tick tiếp. Kết quả snapshot, dân và tiền khớp với lượt chạy liền mạch. Đây là ca kinh tế, chưa có thao tác xây đủ chức năng hay đo khách trên từng tuyến.
+
+## Kết quả CI và ảnh
+
+- `a9a7fb5`: CI x64 và ARM64, Unity Runtime, card art và evidence đạt. Đã mở artifact và kiểm tra ảnh menu lớp phủ, danh mục đường sắt và xem trước đường. [Artifact ảnh gốc](https://github.com/nikvn2105/XCity/actions/runs/47273668232/artifacts/15812527893)
+- `1268aa6`: x64 và ARM64 đạt. Ảnh trước đó dễ đọc nhầm cao độ 0 m thành chiều dài. Bản sửa hiển thị riêng chiều dài và cao độ. Kịch bản gọi nút xác nhận và hoàn tác, kiểm tra đối chiếu tiền và số cạnh, rồi chụp ở hai kích thước.
+- Một lượt chạy toàn bộ ở máy phát triển báo 973/974 do test đo GC của quận ghi 5.752 byte. Cùng test đó chạy riêng đạt ba lượt liên tiếp. CI x64/ARM64 ở `1268aa6` đạt, giữ nguyên ngưỡng GC của test.
+- APK và IPA đang chờ gói kiểm tra mới nhất. Chưa có số byte đã xác minh cho cùng bản và chưa thử trên iPhone 11 hay Android tầm trung.

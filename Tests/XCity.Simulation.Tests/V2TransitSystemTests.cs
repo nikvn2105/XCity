@@ -51,6 +51,27 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void BuildingAndUndoingTransitRouteReconcilesBalanceAndCapitalSpending()
+        {
+            var city = RestoredCityV2.Create(MapSpec.Classic, 5000);
+            var stops = new[] { Id(1), Id(2) };
+            int price = TransitSystemV2.RouteCost(TransitModeV2.Ferry, stops.Length);
+            Assert.False(city.Economy.TryBuildTransitRoute(city.Transit, TransitModeV2.Metro, stops, "", out _));
+            Assert.Empty(city.Transit.Routes);
+            Assert.Equal(5000, city.Economy.Money);
+
+            Assert.True(city.Economy.TryBuildTransitRoute(city.Transit, TransitModeV2.Ferry, stops, "Tuyến phà", out var undo));
+            Assert.Single(city.Transit.Routes);
+            Assert.Equal(5000 - price, city.Economy.Money);
+            Assert.Equal(price, city.Economy.CumulativeCapex);
+            Assert.True(undo());
+            Assert.False(undo());
+            Assert.Empty(city.Transit.Routes);
+            Assert.Equal(5000, city.Economy.Money);
+            Assert.Equal(0, city.Economy.CumulativeCapex);
+        }
+
+        [Fact]
         public void RoutesAndYardsSurviveSnapshotAndOldSavesLoad()
         {
             var city = RestoredCityV2.Create(MapSpec.Classic);

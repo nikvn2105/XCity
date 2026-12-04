@@ -226,6 +226,25 @@ namespace XCity.V2
             return true;
         }
 
+        internal bool TryBuildTransitRoute(TransitSystemV2 transit, TransitModeV2 mode, IReadOnlyList<SavedId> stops,
+            string name, out Func<bool> undo)
+        {
+            undo = null;
+            if (stops == null) return false;
+            int price = TransitSystemV2.RouteCost(mode, stops.Count);
+            if (price > Money || !transit.TryCreateRoute(mode, stops, name, out var route)) return false;
+            _buildings.ApplyOperatingResult(-price);
+            _roadCapex += price;
+            undo = () =>
+            {
+                if (!transit.RemoveRoute(route)) return false;
+                _buildings.ApplyOperatingResult(price);
+                _roadCapex -= price;
+                return true;
+            };
+            return true;
+        }
+
         private Func<bool> Charge(int price, RoadBuildUndoRecord record)
         {
             _buildings.ApplyOperatingResult(-price);
