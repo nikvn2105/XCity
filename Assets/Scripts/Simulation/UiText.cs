@@ -680,7 +680,7 @@ namespace XCity
         internal const string SaveV2Suffix = " · V2";
         internal const string SaveV1Suffix = " · V1";
         internal const string IncompatibleV2Save = "Phiên bản lưu này không tương thích với V2.";
-        internal const string OpenLegacySave = "Bản lưu V1 dùng bản đồ dạng ô. Mở bằng chế độ V1?";
+        internal const string ObsoleteSave = "Bản lưu cũ (V1) không còn dùng được. Xóa để tạo thành phố mới?";
         internal static string BuildingServices(int residents, bool powered, bool watered) => $"{residents:N0} dân\nĐiện {(powered ? "✓" : "×")}   Nước {(watered ? "✓" : "×")}";
         internal static string NewDistrictName(int number) => $"Quận {number}";
 

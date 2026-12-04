@@ -5,7 +5,7 @@ on:
     paths:
       - 'Assets/Scripts/V2/**'
       - 'Assets/Scripts/XCityBootstrap.Gridless*.cs'
-      - 'Assets/Resources/XCityDemoCity.json'
+      - 'Assets/Resources/XCityDemoCityV2.json'
       - '.github/workflows/road-ribbon-evidence.yml'
   workflow_dispatch:
 permissions:

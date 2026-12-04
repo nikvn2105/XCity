@@ -175,7 +175,11 @@ namespace XCity
             if (_city.DroppedCellsOnLoad > 0)
                 ShowToast(string.Format(UiText.DroppedOnLoad, _city.DroppedCellsOnLoad), UiTheme.Warning, UiIcon.Info);
             RestoreFpsCounter();
-            if (_previewOutput == null && _activeSaveSlot == 0) ShowMainMenu(intro: true);
+            if (_previewOutput == null)
+            {
+                OpenMenuWorldV2();
+                ShowMainMenu(intro: true);
+            }
 #if XCITY_CAPTURE_PREVIEW
             if (_previewOutput != null) StartCoroutine(CapturePreviewShots());
 #endif
@@ -1871,15 +1875,7 @@ namespace XCity
                 _worldV2.City.Clock = new V2.SavedGameClock { Speed = Mathf.RoundToInt(_simSpeed), TickRemainder = _worldV2.TickRemainder };
                 return WriteV2(_storeV2, _worldV2.City, _activeCityName);
             }
-            if (_previewOutput != null || _activeSaveSlot == 0) return true;
-            _nextAutosave = Time.unscaledTime + 15f;
-            _cityDirty |= background ? _save.HasFailedWrite(_activeSaveSlot) : !_save.WaitForWrite(_activeSaveSlot);
-            if (!_cityDirty && !force) return true;
-            bool saved = background
-                ? _save.TryWriteInBackground(_activeSaveSlot, _activeCityName, _city)
-                : _save.Write(_activeSaveSlot, _activeCityName, _city);
-            _cityDirty = !saved;
-            return saved;
+            return true;
         }
 
         private WorldView LocalView => new WorldView(Mathf.FloorToInt(_camTarget.x / CellSize), Mathf.FloorToInt(_camTarget.z / CellSize));

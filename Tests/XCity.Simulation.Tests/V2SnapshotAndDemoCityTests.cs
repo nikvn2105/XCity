@@ -140,7 +140,7 @@ namespace XCity.Tests
         [Fact]
         public void DemoAssetHasStablePopulationAndMatchesGenerator()
         {
-            string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../Assets/Resources/XCityDemoCity.json"));
+            string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../Assets/Resources/XCityDemoCityV2.json"));
             var generated = CitySnapshotV2.Capture(XCityPreviewCityV2.BuildDemoCity());
             if (Environment.GetEnvironmentVariable("XCITY_REGENERATE_DEMO_V2") == "1")
                 File.WriteAllText(path, Encode(generated));

@@ -12,7 +12,7 @@ namespace XCity
         private IEnumerator CaptureGridlessCity()
         {
             Application.runInBackground = true;
-            var asset = Resources.Load<TextAsset>("XCityDemoCity");
+            var asset = Resources.Load<TextAsset>("XCityDemoCityV2");
             var snapshot = JsonUtility.FromJson<CitySnapshotV2>(asset.text);
             if (CitySnapshotV2.Restore(snapshot, out var city) != SnapshotLoadResult.Success || city.Economy.Population < 10000)
                 throw new InvalidOperationException("Unity JsonUtility could not restore the V2 demo.");

@@ -768,6 +768,16 @@ namespace XCity
             if (_spotlightCategory != null) SetSpotlight(_spotlightCategory);
         }
 
+        private static bool AvailableInWorldV2(BuildOption option)
+        {
+            if (option.WorldMap || option.Overlay != CityOverlayMode.None) return false;
+            if (option.Tool is BuildTool.UnifiedRamp or BuildTool.Sidewalk or BuildTool.RoadEdit or
+                BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.FerryRoute or BuildTool.RailPassengerRoute or
+                BuildTool.RailFreightRoute or BuildTool.RailYard or BuildTool.PortYard or BuildTool.RailFreightStation or
+                BuildTool.CustomPlaza or BuildTool.Diamond) return false;
+            return true;
+        }
+
         private void PickBuildOption(BuildCategory category, BuildOption option)
         {
             if (option.UnlockPopulation > BuildUnlockPopulation || _city.IsLandmarkBuilt(option.Model)) return;
@@ -787,11 +797,13 @@ namespace XCity
 
             category.Pick = option;
             _activeBuildingModel = option.Model;
-            _activeDeepZoning = option.DeepZoning;
+            _activeDeepZoning = option.DeepZoning || (_worldV2 != null && option.Model == BuildingModel.Default &&
+                option.Tool is BuildTool.Commercial or BuildTool.Industrial);
             if (option.Tool == BuildTool.Road)
             {
                 _activeRoadType = option.RoadType;
                 _highwayLevel = option.HighwayLevel;
+                if (_worldV2 != null) _liftV2 = 6 * option.HighwayLevel;
             }
             SelectTool(option.Tool);
             HintOnBuildCategory(category);
@@ -847,7 +859,7 @@ namespace XCity
             ConfigureZoneBuildOverlay();
             _inspectedCell = null;
             _shoreWarningUntil = 0f;
-            if (tool == BuildTool.District) OpenDistrictTool();
+            if (tool == BuildTool.District && _worldV2 == null) OpenDistrictTool();
             RefreshBuildDockState();
             RefreshHUD();
         }
@@ -945,7 +957,10 @@ namespace XCity
             {
                 var card = category.Cards[i];
                 BuildOption option = category.Options[i];
-                bool alreadyBuilt = _city.IsLandmarkBuilt(option.Model);
+                bool visible = _worldV2 == null || AvailableInWorldV2(option);
+                card.Button.gameObject.SetActive(visible);
+                if (!visible) continue;
+                bool alreadyBuilt = _worldV2 == null && _city.IsLandmarkBuilt(option.Model);
                 bool unlocked = option.UnlockPopulation <= BuildUnlockPopulation && !alreadyBuilt;
                 card.Button.interactable = unlocked && (card.DetailPanel == null || !card.DetailPanel.activeSelf);
                 bool chosen = category.IsMap ? !option.WorldMap && _overlays.Mode == option.Overlay :

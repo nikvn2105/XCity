@@ -51,7 +51,6 @@ namespace XCity
         // Builds the top bar inside `bar` (a transparent strip across the top of the safe area).
         private void SetupTopBar(RectTransform bar, Font font)
         {
-            if (_loadedCityLighting is LightingMode mode) _dayNight.SetMode(mode);
             var surface = bar.gameObject.AddComponent<Image>();
             surface.color = UiTheme.Panel;
             UiTheme.Glass(surface);
