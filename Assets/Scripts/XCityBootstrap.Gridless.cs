@@ -10,6 +10,7 @@ namespace XCity
     public partial class XCityBootstrap
     {
         private int BuildUnlockPopulation => _worldV2?.City.Economy.Population ?? _city.PeakPopulation;
+        private readonly List<V2.EntityId> _railNodesV2 = new List<V2.EntityId>();
         private Transform _legacyWorldRoot;
         private CityWorldV2 _worldV2;
         private readonly RoadSnapEngine _snapV2 = new RoadSnapEngine();
@@ -32,11 +33,16 @@ namespace XCity
         private Transform _ghostRootV2;
         private CitySnapshotStoreV2 _storeV2;
 
-        private CitySnapshotStoreV2 StoreV2(int slot) => new CitySnapshotStoreV2(
-            Path.Combine(Application.persistentDataPath, $"slot-{slot}.v2.json"), JsonUtility.ToJson, JsonUtility.FromJson);
+        private string SlotDirectory => _previewOutput == null ? Application.persistentDataPath : Path.Combine(_previewOutput, "fixture-slots");
 
-        private bool HasCitySlot(int slot) => StoreV2(slot).Exists || _save.HasSave(slot);
-        private CitySaveSummary CitySlotSummary(int slot) => StoreV2(slot).ReadSummary() ?? _save.ReadSummary(slot);
+        private CitySnapshotStoreV2 StoreV2(int slot) => new CitySnapshotStoreV2(
+            Path.Combine(SlotDirectory, $"slot-{slot}.v2.json"), JsonUtility.ToJson, JsonUtility.FromJson);
+
+        private V2.CitySnapshotStoreV2 LegacyStore(int slot) => new V2.CitySnapshotStoreV2(
+            Path.Combine(SlotDirectory, $"slot-{slot}.json"), JsonUtility.ToJson, JsonUtility.FromJson);
+
+        private bool HasCitySlot(int slot) => StoreV2(slot).Exists || LegacyStore(slot).Exists;
+        private CitySaveSummary CitySlotSummary(int slot) => StoreV2(slot).ReadSummary();
 
         private bool TryEnterV2(RestoredCityV2 city, int slot, string name, bool saveFirst)
         {
@@ -48,15 +54,18 @@ namespace XCity
             _shownBalanceV2 = null;
             _shownPeopleV2 = null;
             _worldV2 = new CityWorldV2(city, transform, _vertexColorMat, _waterMat);
-            _legacyWorldRoot.gameObject.SetActive(false);
+            if (_legacyWorldRoot != null) _legacyWorldRoot.gameObject.SetActive(false);
             Shader.SetGlobalFloat("_XCityInfoView", 0);
             _storeV2 = store;
             _activeSaveSlot = slot;
             _activeCityName = name;
             _simSpeed = Mathf.Clamp(city.Clock.Speed, 0, 3);
             _nextAutosave = Time.unscaledTime + 15;
-            PlayerPrefs.SetInt(LastSaveSlotKey, slot);
-            PlayerPrefs.Save();
+            if (slot > 0)
+            {
+                PlayerPrefs.SetInt(LastSaveSlotKey, slot);
+                PlayerPrefs.Save();
+            }
             if (_mainMenu != null) HideMainMenu();
             _activeTool = BuildTool.Pan;
             Vec2 center = city.Terrain.StartPosition;
@@ -79,7 +88,9 @@ namespace XCity
             if (Input.GetKeyDown(KeyCode.PageUp)) AdjustV2Elevation(2);
             if (Input.GetKeyDown(KeyCode.PageDown)) AdjustV2Elevation(-2);
             if (Input.GetKey(KeyCode.LeftControl) && Input.GetKeyDown(KeyCode.Z)) _worldV2.UndoTerrain();
+            long previousTick = _worldV2.City.Economy.TickCount;
             _worldV2.Step(Mathf.Min(Time.deltaTime, .1f) * _simSpeed);
+            if (_worldV2.City.Economy.TickCount != previousTick) UpdateTutorialProgress();
             RefreshBudgetPanel();
             HandleInput();
             UpdateCameraInertia();
@@ -134,6 +145,7 @@ namespace XCity
         private bool GroundV2(Vector2 position, out Vec3 point) => _worldV2.PickGround(_cam.ScreenPointToRay(position), out point);
         private bool RoadToolV2 => _activeTool is BuildTool.Road or BuildTool.Bridge or BuildTool.Overpass or BuildTool.AvenueOverpass;
         private float EffectiveLiftV2 => _liftV2 == 0 && _activeTool != BuildTool.Road ? 6 : _liftV2;
+        private bool PolygonToolV2 => _activeTool is BuildTool.District or BuildTool.CustomPark;
         private bool PanToolV2 => _buildViewOnly || _activeTool == BuildTool.Pan;
 
         private void BeginWorldGestureV2(Vector2 position)
@@ -165,7 +177,7 @@ namespace XCity
                 }
                 _snapV2.Reset();
             }
-            else if (_activeTool == BuildTool.District) _districtPointsV2.Add(CityWorldV2.Flat(point));
+            else if (PolygonToolV2) _districtPointsV2.Add(CityWorldV2.Flat(point));
             else if (IsTerraformAction(_activeTool)) _terrainPointsV2.Add(CityWorldV2.Flat(point));
         }
 
@@ -193,7 +205,7 @@ namespace XCity
             }
             else if (UsingDeepZoning && (position - _lastPointerPos).sqrMagnitude >= 16)
                 PaintZoneV2(CityWorldV2.Flat(p));
-            else if (_activeTool == BuildTool.District &&
+            else if (PolygonToolV2 &&
                 (_districtPointsV2.Count == 0 || (_districtPointsV2[_districtPointsV2.Count - 1] - CityWorldV2.Flat(p)).Length >= 4))
             {
                 _districtPointsV2.Add(CityWorldV2.Flat(p));
@@ -223,7 +235,41 @@ namespace XCity
                 ShowRoadReviewV2();
                 return;
             }
+            else if (_activeTool == BuildTool.Rail && _startV2.HasValue)
+            {
+                var rails = city.Rails;
+                Vec3 from = _startV2.Value;
+                if (Vec3.DistanceSq(from, p) >= 4)
+                {
+                    var fromId = RailEndpoint(from, out from);
+                    var toId = RailEndpoint(p, out var to);
+                    if (fromId != toId) rails.AddEdge(fromId, toId, CubicBezier3D.Line(from, to));
+                }
+
+                V2.EntityId RailEndpoint(Vec3 hit, out Vec3 position)
+                {
+                    position = hit;
+                    float best = 4;
+                    V2.EntityId nearest = default;
+                    rails.CopyNodeIds(_railNodesV2);
+                    foreach (var id in _railNodesV2)
+                    {
+                        rails.TryGetNode(id, out var node);
+                        float d = Vec3.DistanceSq(node.Position, hit);
+                        if (d >= best) continue;
+                        best = d;
+                        nearest = id;
+                        position = node.Position;
+                    }
+                    return nearest.IsValid ? nearest : rails.AddNode(hit);
+                }
+            }
             else if (UsingDeepZoning) PaintZoneV2(point);
+            else if (_activeTool == BuildTool.CustomPark)
+            {
+                if (!city.Buildings.TryPlaceCustomPark(_districtPointsV2.ToArray(), out _))
+                    ShowToast(UiText.InvalidBuildingSite, UiTheme.Warning, UiIcon.Info);
+            }
             else if (_activeTool == BuildTool.District)
             {
                 if (!city.Districts.CreateDistrict(UiText.NewDistrictName(city.Districts.Version + 1), 2, _districtPointsV2.ToArray()).IsValid)
@@ -362,7 +408,7 @@ namespace XCity
                 return;
             }
             var right = new Vec3(displacement.Z, 0, -displacement.X).Normalized * _bendV2 * displacement.Length;
-            var kind = _activeRoadType switch
+            var kind = _activeTool == BuildTool.AvenueOverpass ? RoadKind.Avenue : _activeRoadType switch
             {
                 RoadType.Avenue => RoadKind.Avenue, RoadType.OneWay => RoadKind.OneWay, RoadType.Boulevard => RoadKind.Boulevard,
                 RoadType.Pedestrian => RoadKind.Pedestrian, RoadType.Highway => RoadKind.Highway, _ => RoadKind.Street

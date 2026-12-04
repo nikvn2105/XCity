@@ -5,13 +5,14 @@ on:
     paths:
       - 'Assets/Scripts/V2/**'
       - 'Assets/Scripts/XCityBootstrap.Gridless*.cs'
-      - 'Assets/Resources/XCityDemoCity.json'
+      - 'Assets/Resources/XCityDemoCityV2.json'
       - '.github/workflows/road-ribbon-evidence.yml'
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: road-ribbon-evidence-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   capture:
@@ -65,6 +66,8 @@ jobs:
             -xcityPreview "$PWD/evidence/save-v2" -xcityGridlessSaveEvidence || { tail -80 evidence/save-v2/player.log; exit 1; }
           grep -q 'XCITY_GRIDLESS_SAVE_EVIDENCE pass' evidence/save-v2/player.log
           test -s evidence/save-v2/v2-phone.png
+          test -s evidence/save-v2/legacy-slot.png
+          test -s evidence/save-v2/new-city-road-house.png
           test -s evidence/save-v2/v2-tablet.png
           test -s evidence/save-v2/v2-road-review.png
       - uses: actions/upload-artifact@v4

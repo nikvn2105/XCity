@@ -60,7 +60,6 @@ namespace XCity
 #endif
 
         private CitySimulation _city;
-        private CitySave _save;
         private bool _cityDirty;
         private float _nextAutosave;
         private CityChunkRenderer _cityRenderer;
@@ -175,7 +174,10 @@ namespace XCity
             if (_city.DroppedCellsOnLoad > 0)
                 ShowToast(string.Format(UiText.DroppedOnLoad, _city.DroppedCellsOnLoad), UiTheme.Warning, UiIcon.Info);
             RestoreFpsCounter();
-            if (_previewOutput == null && _activeSaveSlot == 0) ShowMainMenu(intro: true);
+            if (_previewOutput == null)
+            {
+                ShowMainMenu(intro: true);
+            }
 #if XCITY_CAPTURE_PREVIEW
             if (_previewOutput != null) StartCoroutine(CapturePreviewShots());
 #endif
@@ -218,10 +220,6 @@ namespace XCity
             RenderSettings.fogColor = new Color(0.69f, 0.82f, 0.86f);
             UpdateAtmosphereRanges();
 
-            _legacyWorldRoot = new GameObject("Legacy city visual layers").transform;
-            _legacyWorldRoot.SetParent(transform, false);
-            float worldSpan = GridSize * CellSize;
-            AddLandscapeBase("Ocean", worldSpan, worldSpan + 800f, BridgeProfile.WaterSurface, 0.2f, _waterMat);
             Shader vc = Resources.Load<Shader>("XCityVertexColor");
             if (vc == null)
             {
@@ -229,6 +227,20 @@ namespace XCity
                 vc = Resources.Load<Shader>("XCityWorld");
             }
             _vertexColorMat = new Material(vc);
+            if (!UsingLegacyCapture)
+            {
+                var city = ReadMenuWorldV2();
+                _worldV2 = new V2.CityWorldV2(city, transform, _vertexColorMat, _waterMat);
+                _simSpeed = Mathf.Clamp(city.Clock.Speed, 0, 3);
+                _audio = new XCityAudioSystem(transform, _previewOutput != null);
+                CrashLog.SetMap(city.Map);
+                return;
+            }
+#if XCITY_CAPTURE_PREVIEW
+            _legacyWorldRoot = new GameObject("Legacy city visual layers").transform;
+            _legacyWorldRoot.SetParent(transform, false);
+            float worldSpan = GridSize * CellSize;
+            AddLandscapeBase("Ocean", worldSpan, worldSpan + 800f, BridgeProfile.WaterSurface, 0.2f, _waterMat);
             _cityRenderer = new CityChunkRenderer(_city, CellSize, _vertexColorMat, _waterMat, _legacyWorldRoot);
             _buildingMaterial = new Material(vc);
             _buildingMaterial.EnableKeyword("XCITY_ARCHITECTURE");
@@ -247,6 +259,7 @@ namespace XCity
             _citizens.SetParkVisitorQuality(_graphicsLevel);
             _vehicles.SignalPedestrians = _citizens;
             SetupUXSystems();
+#endif
         }
 
         private void AddLandscapeBase(string name, float worldSpan, float size, float top, float depth, Material material)
@@ -286,12 +299,21 @@ namespace XCity
             camObj.AddComponent<AudioListener>();
 
             // An empty city starts over its map's guaranteed buildable start area.
-            _camTarget = new Vector3((WorldTerrain.Start.X + 0.5f) * CellSize, WorldTerrain.SurfaceY(WorldTerrain.Start.X, WorldTerrain.Start.Z), (WorldTerrain.Start.Z + 0.5f) * CellSize);
-            foreach (int index in _city.OccupiedIndices)
+            if (_worldV2 != null)
             {
-                float x = (index / GridSize + 0.5f) * CellSize, z = (index % GridSize + 0.5f) * CellSize;
-                _camTarget = new Vector3(x, FocusSurfaceY(x, z), z);
-                break;
+                var terrain = _worldV2.City.Terrain;
+                var start = terrain.StartPosition;
+                _camTarget = new Vector3(start.X, terrain.SampleHeight(start.X, start.Z), start.Z);
+            }
+            else
+            {
+                _camTarget = new Vector3((WorldTerrain.Start.X + 0.5f) * CellSize, WorldTerrain.SurfaceY(WorldTerrain.Start.X, WorldTerrain.Start.Z), (WorldTerrain.Start.Z + 0.5f) * CellSize);
+                foreach (int index in _city.OccupiedIndices)
+                {
+                    float x = (index / GridSize + 0.5f) * CellSize, z = (index % GridSize + 0.5f) * CellSize;
+                    _camTarget = new Vector3(x, FocusSurfaceY(x, z), z);
+                    break;
+                }
             }
             _dayNight = new DayNightSystem(_sunLight, _cam, _waterMat);
             UpdateCameraTransform();
@@ -381,7 +403,8 @@ namespace XCity
             _roadPreviewMat = MakeMat(_roadMat.shader, new Color(0.30f, 0.94f, 0.42f));
             _invalidPreviewMat = MakeMat(_roadMat.shader, new Color(1f, 0.16f, 0.18f));
             _bulldozePreviewMat = MakeMat(_roadMat.shader, new Color(1f, 0.68f, 0.12f));
-            for (int i = 0; i < PreviewPoolCapacity; i++) CreateStreetMarker();
+            if (UsingLegacyCapture)
+                for (int i = 0; i < PreviewPoolCapacity; i++) CreateStreetMarker();
 
             Font font = UiTheme.Font;
 
@@ -398,8 +421,9 @@ namespace XCity
             infoRect.anchorMin = infoRect.anchorMax = infoRect.pivot = new Vector2(1f, 0f);
             infoRect.anchoredPosition = new Vector2(-8f, 4f);
             var build = Resources.Load<TextAsset>("XCityBuild");
+            var map = _worldV2?.City.Map ?? WorldTerrain.Current;
             buildInfo.text = $"{(build != null ? build.text.Trim() : "dev")} · " +
-                $"{UiText.MapStyleName((int)WorldTerrain.Current.Style)} #{WorldTerrain.Current.Seed}";
+                $"{UiText.MapStyleName((int)map.Style)} #{map.Seed}";
             // A small pill under the top bar. While a fire burns, tapping it flies the camera there.
             var hintPill = CreatePanel(_safeAreaRoot, "HintPill", new Vector2(0.32f, 1), new Vector2(0.68f, 1),
                 new Vector2(0, -110), new Vector2(0, -78), UiTheme.HudSurface);
@@ -497,10 +521,11 @@ namespace XCity
                 return;
             }
             if (_worldV2 != null) { UpdateWorldV2(); return; }
+#if XCITY_CAPTURE_PREVIEW
             int previousTrafficVersion = _city.TrafficVersion;
             bool trafficReady = _city.AdvanceTrafficFrame();
             if (_city.TrafficVersion != previousTrafficVersion) RefreshHUD();
-            else if (_trafficRoad >= 0 && !RefreshTrafficInspector(_overlays.Mode == CityOverlayMode.Traffic))
+            else if (_trafficRoad >= 0 && !RefreshTrafficInspector(SelectedOverlay == CityOverlayMode.Traffic))
                 RefreshHUD();
             RunSimulationTick(trafficReady);
             HandleInput();
@@ -517,6 +542,7 @@ namespace XCity
             }
             UpdateTutorial();
             if (_activeSaveSlot != 0 && Time.unscaledTime >= _nextAutosave) SaveCity(background: true);
+#endif
         }
 
         private void UpdateSafeArea()
@@ -1171,7 +1197,7 @@ namespace XCity
             int owner = _city.BuildingAnchorIndex(point.x, point.y);
             point = new Vector2Int(owner / GridSize, owner % GridSize);
             return WorldTerrain.IsLand(point.x, point.y) || _city.DistrictAt(point.x, point.y) != 0 ||
-                _overlays.Mode == CityOverlayMode.District;
+                SelectedOverlay == CityOverlayMode.District;
         }
 
         private bool TryGetCell(Vector2 position, out Vector2Int cell, bool includeBridgeDeck = false, bool allowWater = false)
@@ -1871,15 +1897,7 @@ namespace XCity
                 _worldV2.City.Clock = new V2.SavedGameClock { Speed = Mathf.RoundToInt(_simSpeed), TickRemainder = _worldV2.TickRemainder };
                 return WriteV2(_storeV2, _worldV2.City, _activeCityName);
             }
-            if (_previewOutput != null || _activeSaveSlot == 0) return true;
-            _nextAutosave = Time.unscaledTime + 15f;
-            _cityDirty |= background ? _save.HasFailedWrite(_activeSaveSlot) : !_save.WaitForWrite(_activeSaveSlot);
-            if (!_cityDirty && !force) return true;
-            bool saved = background
-                ? _save.TryWriteInBackground(_activeSaveSlot, _activeCityName, _city)
-                : _save.Write(_activeSaveSlot, _activeCityName, _city);
-            _cityDirty = !saved;
-            return saved;
+            return true;
         }
 
         private WorldView LocalView => new WorldView(Mathf.FloorToInt(_camTarget.x / CellSize), Mathf.FloorToInt(_camTarget.z / CellSize));
@@ -1909,6 +1927,7 @@ namespace XCity
         {
             FitBuildBar();
             if (_worldV2 != null) { DrawWorldV2(); return; }
+#if XCITY_CAPTURE_PREVIEW
             RotateBuildCardArtwork(Time.unscaledTime);
             PositionTerrainDelta();
             PositionRoadJoinAngle();
@@ -1963,6 +1982,7 @@ namespace XCity
             _citizens.Update(simDt);
             LateUpdateUX();
             UpdateCityAudio(cityActive: true, streetVisible: true);
+#endif
         }
 
         private void OnDestroy()
@@ -2018,7 +2038,7 @@ namespace XCity
             if (!_inspectedCell.HasValue)
             {
                 if (_inspectionOutline != null) _inspectionOutline.enabled = false;
-                return _overlays.Mode == CityOverlayMode.FarmSoil ? UiText.FarmSoilLegend : "Chạm vào ô để xem trạng thái";
+                return SelectedOverlay == CityOverlayMode.FarmSoil ? UiText.FarmSoilLegend : "Chạm vào ô để xem trạng thái";
             }
 
             Vector2Int point = _inspectedCell.Value;
@@ -2125,7 +2145,7 @@ namespace XCity
             if (park != null)
                 return UiText.CustomParkName(park.Model) + " · " + UiText.CustomParkArea(park.Tiles.Length) +
                     " · " + UiText.Upkeep(park.Upkeep) + " · " + UiText.Radius(ParkCatalog.Get(park.Model).Radius);
-            if ((_overlays.Mode == CityOverlayMode.FarmSoil || _city.GetCell(_inspectedCell.Value.x, _inspectedCell.Value.y).Type == CellType.FarmField) &&
+            if ((SelectedOverlay == CityOverlayMode.FarmSoil || _city.GetCell(_inspectedCell.Value.x, _inspectedCell.Value.y).Type == CellType.FarmField) &&
                 WorldTerrain.IsLand(_inspectedCell.Value.x, _inspectedCell.Value.y))
                 label += " · " + UiText.FarmSoilName(_city.GetFarmSoil(_inspectedCell.Value.x, _inspectedCell.Value.y));
             if (CitySimulation.IsFarm(cell.Model))
@@ -2318,13 +2338,6 @@ namespace XCity
             spacer.AddComponent<LayoutElement>().flexibleWidth = 1f;
             var restart = CreateUiPrimaryButton(row.transform, UiText.NewCity, OpenNewCityFromBankruptcy);
             restart.name = "NewCity";
-        }
-
-
-        private static void RestartAfterLoad(Scene scene, LoadSceneMode mode)
-        {
-            SceneManager.sceneLoaded -= RestartAfterLoad;
-            AutoStart();
         }
 
 

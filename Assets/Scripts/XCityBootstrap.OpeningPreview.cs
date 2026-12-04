@@ -14,9 +14,6 @@ namespace XCity
             Application.runInBackground = true;
             QualitySettings.vSyncCount = 0;
             _simSpeed = 0f;
-            _save = new CitySave(Path.Combine(_previewOutput, "opening-preview-save"), JsonUtility.ToJson,
-                JsonUtility.FromJson, tick => (int)GameClock.DayAt(tick), message => Debug.LogWarning(message),
-                deferTraffic: true);
             yield return null;
             ShowMainMenu(intro: true);
             Debug.Log("XCITY_OPENING_PREVIEW started");

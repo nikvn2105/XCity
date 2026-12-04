@@ -164,7 +164,7 @@ namespace XCity
             {
                 _simSpeed = 0f;
                 yield return null;
-                CaptureDemoCityPreview();
+                yield return CaptureGridlessCity();
                 yield break;
             }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-xcityCameraControlsPreview") >= 0)
@@ -643,49 +643,6 @@ namespace XCity
             }
             finally { _city.Sandbox = sandbox; }
             throw new InvalidOperationException("Could not place the diamond interchange preview.");
-        }
-
-        private void CaptureDemoCityPreview()
-        {
-            _weatherPreview = WeatherKind.Sunny;
-            _dayNight.SetMode(LightingMode.Day);
-            SyncWeatherAndClock();
-            RefreshWorldMap();
-            File.WriteAllBytes(Path.Combine(_previewOutput, "demo-city-map.png"), _worldMapTexture.EncodeToPNG());
-
-            var start = WorldTerrain.Start;
-            using var capture = new StarterPreviewCapture(_cam);
-            Capture("demo-city-overview.png", start.X, start.Z, 320f, 76f, 12f);
-            Capture("demo-city-centre.png", start.X + 2, start.Z + 2, 106f, 55f, 315f);
-
-            foreach (int index in _city.OccupiedIndices)
-            {
-                int x = index / GridSize, z = index % GridSize;
-                if (_city.GetCell(x, z).Model != BuildingModel.CargoPort) continue;
-                _camTarget = new Vector3((x + .5f) * CellSize, WorldTerrain.SurfaceY(x, z), (z + .5f) * CellSize);
-                _camDistance = 52f;
-                _camPitch = 57f;
-                _camYaw = _city.GetCell(x, z).LotTurns * 90f + 315f;
-                UpdateCameraTransform();
-                RefreshSceneDetail(int.MaxValue);
-                _watercraft.PreviewDockedCargo(index);
-                capture.Write(Path.Combine(_previewOutput, "demo-city-port.png"));
-                break;
-            }
-
-            Debug.Log($"XCITY_DEMO_CITY population={_city.Population} sandbox={_city.Sandbox}");
-            Application.Quit();
-
-            void Capture(string name, int x, int z, float distance, float pitch, float yaw)
-            {
-                _camTarget = new Vector3((x + .5f) * CellSize, WorldTerrain.SurfaceY(x, z), (z + .5f) * CellSize);
-                _camDistance = distance;
-                _camPitch = pitch;
-                _camYaw = yaw;
-                UpdateCameraTransform();
-                RefreshSceneDetail(int.MaxValue);
-                capture.Write(Path.Combine(_previewOutput, name));
-            }
         }
 
         private void CaptureStarterHighwayPreview()

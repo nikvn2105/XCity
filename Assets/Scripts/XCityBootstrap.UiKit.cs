@@ -241,7 +241,7 @@ namespace XCity
                     ? CreateUiPrimaryButton(tabs, label, null)
                     : CreateUiSecondaryButton(tabs, label, () =>
                     {
-                        if (!IsTransitRouteEditor && _overlays.Mode == CityOverlayMode.PublicTransit &&
+                        if (!IsTransitRouteEditor && SelectedOverlay == CityOverlayMode.PublicTransit &&
                             tool is BuildTool.MetroRoute or BuildTool.RailPassengerRoute)
                             ShowRailOverview(tool == BuildTool.RailPassengerRoute);
                         else SelectTool(tool);

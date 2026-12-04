@@ -29,7 +29,7 @@ namespace XCity.Tests
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault
         };
         private static string AssetPath => Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,
-            "../../../../../Assets/Resources/XCityDemoCityLegacy.json"));
+            "../../../../../Tests/Fixtures/legacy-city.json"));
 
         private readonly ITestOutputHelper _output;
         private CitySimulation _city;

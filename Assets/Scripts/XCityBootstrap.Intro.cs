@@ -129,6 +129,15 @@ namespace XCity
         private void FrameMenuCamera()
         {
             _cameraHeightOffset = 0f;
+            if (_worldV2 != null)
+            {
+                _camDistance = 84f;
+                _menuStreetYaw = _camYaw;
+                _menuStreetTime = 0;
+                _camPitch = MenuStreetPitch;
+                UpdateCameraTransform();
+                return;
+            }
             long sumX = 0, sumZ = 0;
             int count = 0;
             foreach (int index in _city.OccupiedIndices)
