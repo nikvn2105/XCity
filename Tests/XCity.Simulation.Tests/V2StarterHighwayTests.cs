@@ -82,8 +82,13 @@ namespace XCity.Tests
             }
 
             Assert.True(highways >= 3, $"Expected highway segments, got {highways}");
-            Assert.Equal(4, ramps);
-            Assert.True(streets >= 4, $"Expected diamond cross-streets + connecting street, got {streets}");
+            Assert.Equal(2, ramps);
+            Assert.All(edges.FindAll(e => e.Kind == RoadKind.HighwayRamp), edge =>
+            {
+                Assert.NotEqual(0, edge.LaneFlags & RoadNetworkV2.HighwayTaperFlag);
+                Assert.True(RoadProfile.Get(edge.Kind).Lanes[0].Forward);
+            });
+            Assert.True(streets >= 1, $"Expected connecting street, got {streets}");
             Assert.True(groundStreets >= 1, "Expected at least one ground Street segment for the player to build from.");
 
             // Verify bidirectional connectivity between map gate and a ground street via LaneGraph.
@@ -130,7 +135,7 @@ namespace XCity.Tests
         [InlineData(MapStyle.Islands, 17)]
         [InlineData(MapStyle.CoastalBay, 611068)]
         [InlineData(MapStyle.HighlandValley, 294)]
-        public void NewCityCreatesSingleGateStarterHighwayDiamondAndFreeStreet(MapStyle style, int seed)
+        public void NewCityCreatesSingleGateTwoOneWayRampsAndFreeStreet(MapStyle style, int seed)
         {
             var spec = new MapSpec(style, seed, coastalProfiles: style == MapStyle.CoastalBay);
             const int budget = 50000;
@@ -218,6 +223,61 @@ namespace XCity.Tests
             Assert.Equal(nodesOnce, reloaded.Roads.NodeCount);
             Assert.Equal(edgesOnce, reloaded.Roads.EdgeCount);
             Assert.Single(GetMapGates(reloaded.Roads));
+        }
+
+        [Fact]
+        public void LegacyDiamondStillLoadsWithItsOriginalJunctionsAndLaneConnections()
+        {
+            var map = new MapSpec(MapStyle.Continent, 9);
+            var terrain = ContinuousHeightmap.FromMapSpec(map);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var start = new Vec3(400, 12, 400);
+            var end = new Vec3(800, 12, 400);
+            var highway = roads.AddEdge(roads.AddNode(start), roads.AddNode(end),
+                CubicBezier3D.Line(start, end), RoadKind.Highway);
+            Assert.True(RoadBuilderV2.TryPlaceDiamondInterchange(roads, null, highway, .5f, 80, RoadKind.Street,
+                out _, out var failure), failure.ToString());
+            var oldEdges = GetAllEdges(roads);
+            var originalLanes = new LaneGraph();
+            originalLanes.Build(roads, terrain);
+            var originalTurns = GetHighwayRampTurns(originalLanes);
+            Assert.NotEmpty(originalTurns);
+            var buildings = new BuildingManagerV2(roads, terrain, 50000);
+            var legacy = CitySnapshotV2.Capture(new CityEconomyV2(buildings), map);
+            var saved = Decode(Encode(legacy));
+            UnityJsonSaveTests.LikeJsonUtility(saved);
+
+            Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(saved, out var restored));
+            foreach (var edge in oldEdges)
+            {
+                Assert.True(restored.Roads.TryGetEdge(edge.Id, out var loaded));
+                Assert.Equal(Encode(new SavedRoadEdge(edge)), Encode(new SavedRoadEdge(loaded)));
+                if (edge.Kind != RoadKind.HighwayRamp) continue;
+                foreach (var node in new[] { edge.StartNode, edge.EndNode })
+                {
+                    var old = JunctionSolver.SolveForRendering(roads, node, terrain);
+                    var current = JunctionSolver.SolveForRendering(restored.Roads, node, terrain);
+                    Assert.Equal(JunctionKind.Intersection, current.Kind);
+                    Assert.Equal(old.RoadwayPolygon.Length, current.RoadwayPolygon.Length);
+                }
+            }
+            restored.Lanes.Build(restored.Roads, restored.Terrain);
+            var turns = GetHighwayRampTurns(restored.Lanes);
+            Assert.Subset(turns, originalTurns);
+
+            HashSet<(EntityId, EntityId)> GetHighwayRampTurns(LaneGraph graph)
+            {
+                var turns = new HashSet<(EntityId, EntityId)>();
+                foreach (var c in graph.Connectors)
+                {
+                    var from = graph.EdgeLanes[c.Incoming.Index].EdgeId;
+                    var to = graph.EdgeLanes[c.Outgoing.Index].EdgeId;
+                    if (!roads.TryGetEdge(from, out var a) || !roads.TryGetEdge(to, out var b)) continue;
+                    if ((a.Kind == RoadKind.Highway && b.Kind == RoadKind.HighwayRamp) ||
+                        (a.Kind == RoadKind.HighwayRamp && b.Kind == RoadKind.Highway)) turns.Add((from, to));
+                }
+                return turns;
+            }
         }
 
         [Fact]

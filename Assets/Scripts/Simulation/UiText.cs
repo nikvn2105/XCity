@@ -429,6 +429,9 @@ namespace XCity
             V2.RoadBuildFailure.InsufficientFunds => "Thiếu tiền",
             V2.RoadBuildFailure.InvalidUpgrade => "Không thể nâng cấp đoạn đường này",
             V2.RoadBuildFailure.InvalidTarget => "Điểm nối không hợp lệ",
+            V2.RoadBuildFailure.RampWrongDirection => "Nhánh phải theo chiều xe chạy của làn cao tốc ở cùng phía",
+            V2.RoadBuildFailure.RampNeedsOneHighway => "Chọn một đầu trên cao tốc và một đầu bên ngoài cao tốc",
+            V2.RoadBuildFailure.RampNeedsHighwayBody => "Chọn thân cao tốc cách đầu đường và các nhánh đã có",
             _ => throw new System.ArgumentOutOfRangeException(nameof(value))
         };
 
@@ -472,14 +475,9 @@ namespace XCity
         public static string ElevatedHighwayName(byte level) => $"Cao tốc trên cao · Mức {level}";
 
         internal const string RoadTransport = "Đường bộ";
-        internal const string UnifiedRamp = "Lối ra/vào cao tốc";
-        internal const string UnifiedRampCurve = "Độ cong";
+        internal const string RoadCurve = "Độ cong";
 
-        public const string FreeExitRamp = "Vẽ nhánh ra";
-        public const string FreeEntranceRamp = "Vẽ nhánh vào";
 
-        public const string DiamondName = "Nút giao hình thoi";
-        public const string DiamondHint = "Chạm gần cao tốc mặt đất hoặc trên cao để xem và đặt nút giao hình thoi";
 
         public const string MapGateProtected = "Đoạn cổng ngoài bản đồ được bảo vệ.";
 
@@ -793,14 +791,12 @@ namespace XCity
             V2.TransitModeV2.RailFreight => $"Tàu hàng {number}",
             _ => $"Tàu khách {number}"
         };
-        internal static string RoadReviewV2(int cost, float length, float elevation, V2.RoadSnapKind snap) =>
+        internal static string RoadReviewV2(int cost, float length, float elevation, V2.RoadSnapKind snap, bool? highwayExit = null) =>
+            (highwayExit == true ? "Lối ra cao tốc · " : highwayExit == false ? "Lối vào cao tốc · " : "") +
             $"${cost:N0} · Dài {length:0} m · Cao độ {elevation:+0;-0;0} m · {Snap(snap)}";
 
         internal static string RouteQuote(int stops, int cost, int monthly) => $"{stops} điểm dừng · ${cost:N0} · vận hành ${monthly:N0}/tháng";
         internal static string RouteCreated(string name) => $"Đã mở {name}";
-        internal const string RampNeedsHighway = "Lối ra/vào phải bắt đầu hoặc kết thúc trên cao tốc";
-        internal const string DiamondNeedsHighway = "Chạm vào một đoạn cao tốc để đặt nút giao hình thoi";
-        internal const string DiamondBuilt = "Đã xây nút giao hình thoi";
         internal static string RoadEditSummaryV2(string kind, bool solid, bool noLeft, bool busBay, bool light, int price) =>
             $"{kind} · {(solid ? RoadEditSolid : RoadEditDashed)}{(noLeft ? " · " + RoadEditLeft : "")}" +
             $"{(busBay ? " · " + RoadEditBusBay : "")}{(light ? " · " + TrafficLight : "")} · ${price:N0}";

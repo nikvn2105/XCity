@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace XCity.V2
 {
-    public enum JunctionKind : byte { DeadEnd, StraightThrough, Transition, Intersection, Bend }
+    public enum JunctionKind : byte { DeadEnd, StraightThrough, Transition, Intersection, Bend, HighwayTaper }
 
     public struct JunctionArm
     {
@@ -14,6 +14,7 @@ namespace XCity.V2
         public float Azimuth, TrimDistance, HalfWidth, RoadwayHalfWidth, SidewalkWidth;
         public Vec3 CenterAtTrim, OutwardTangent, LeftRoadwayEdge, RightRoadwayEdge, LeftOuterEdge, RightOuterEdge;
         internal float ZoneTrimDistance;
+        internal bool HighwayTaper;
     }
 
     // Horizontal circle, with a vertical profile matching the height and grade at both mouths.
@@ -104,6 +105,26 @@ namespace XCity.V2
         private const float Margin = 2f;
         internal const float GuardrailSetback = .2f;
 
+        // Keep the full highway ribbon. Only the part of each ramp cross-section outside
+        // its shoulder contributes pavement, starting from a zero-width nose.
+        internal static void ClipHighwayTaper(RoadEdge highway, Vec3 center, Vec3 right, float width,
+            out float left, out float rightEdge, out float rise, out bool joined)
+        {
+            highway.Curve.ClosestPoint(RoadIntersectionMath.XZ(center), out float t, out _);
+            var p = highway.Curve.Evaluate(t);
+            var normal = RoadIntersectionMath.XZ(highway.Curve.Tangent(t)).Normalized.PerpRight;
+            float lateral = Vec2.Dot(RoadIntersectionMath.XZ(center - p), normal);
+            float projection = Vec2.Dot(RoadIntersectionMath.XZ(right), normal) * (lateral < 0 ? -1 : 1);
+            float shoulder = RoadProfile.Get(RoadKind.Highway).RoadwayHalfWidth;
+            float overhang = shoulder - Math.Abs(lateral);
+            float cut = overhang / ((projection < 0 ? -1 : 1) * Math.Max(.001f, Math.Abs(projection)));
+            left = projection >= 0 ? Math.Clamp(cut, -width, width) : -width;
+            rightEdge = projection < 0 ? Math.Clamp(cut, -width, width) : width;
+            float clearance = -overhang - Math.Abs(projection) * width;
+            joined = clearance <= 0;
+            rise = (p.Y - center.Y) * (1 - Math.Clamp(clearance / 3, 0, 1));
+        }
+
         internal static bool TryGuardrailSpan(ContinuousHeightmap terrain, Vec3 a, Vec3 b, out float start, out float end)
         {
             start = 0; end = 1;
@@ -151,10 +172,41 @@ namespace XCity.V2
                     Azimuth = MathF.Atan2(direction.X, direction.Z),
                     HalfWidth = profile.HalfWidth,
                     RoadwayHalfWidth = profile.RoadwayHalfWidth,
-                    SidewalkWidth = profile.SidewalkWidth
+                    SidewalkWidth = profile.SidewalkWidth,
+                    HighwayTaper = edge.Kind == RoadKind.HighwayRamp && (edge.LaneFlags & RoadNetworkV2.HighwayTaperFlag) != 0
                 };
             }
             Array.Sort(arms, (a, b) => a.Azimuth.CompareTo(b.Azimuth));
+            int highway = Array.FindIndex(arms, a => a.Kind == RoadKind.Highway);
+            if (highway >= 0 && Array.Exists(arms, a => a.HighwayTaper) &&
+                Array.TrueForAll(arms, a => a.Kind == RoadKind.Highway || a.HighwayTaper))
+            {
+                network.TryGetEdge(arms[highway].EdgeId, out var main);
+                var axis = RoadIntersectionMath.XZ(main.Curve.Tangent(arms[highway].IsStartOfEdge ? 0 : 1)).Normalized;
+                var lanes = RoadProfile.Get(RoadKind.Highway).Lanes;
+                float laneOffset = lanes[lanes.Length - 1].LateralOffset;
+                for (int i = 0; i < arms.Length; i++)
+                {
+                    ref var arm = ref arms[i];
+                    network.TryGetEdge(arm.EdgeId, out var edge);
+                    float trim = 0;
+                    if (!forRendering && arm.HighwayTaper)
+                    {
+                        float max = .42f * edge.Length;
+                        for (trim = Math.Min(1, max); trim < max; trim = Math.Min(trim + 1, max))
+                        {
+                            edge.Curve.SampleAtDistance(arm.IsStartOfEdge ? trim : edge.Length - trim, out var p, out _);
+                            if (Math.Abs(Vec2.Dot(RoadIntersectionMath.XZ(p - node.Position), axis.PerpRight)) >= laneOffset)
+                                break;
+                        }
+                    }
+                    SetMouth(ref arm, edge, trim);
+                }
+                return new JunctionGeometry
+                {
+                    NodeId = nodeId, Center = node.Position, PlaneNormal = Up, Arms = arms, Kind = JunctionKind.HighwayTaper
+                };
+            }
             var kind = JunctionKind.DeadEnd;
             if (arms.Length == 2)
             {
@@ -210,6 +262,8 @@ namespace XCity.V2
                     float widthLimit = arm.Kind == RoadKind.HighwayRamp ? mainWidth + 2 * arm.HalfWidth : mainWidth;
                     setbackLimit = Math.Min(setbackLimit, widthLimit);
                 }
+                else if (groundRampJunction && HasNewRamp(arms))
+                    setbackLimit = Math.Min(setbackLimit, 2 * arm.HalfWidth);
                 arm.ZoneTrimDistance = Math.Min(arm.TrimDistance, setbackLimit);
             }
             RoadBend bend = default;
@@ -355,7 +409,7 @@ namespace XCity.V2
                 {
                     var arm = layout.Arms[i];
                     if (arm.EdgeId != edge.Id) continue;
-                    through = i == layout.ThroughArmA || i == layout.ThroughArmB;
+                    through = layout.Kind == JunctionKind.HighwayTaper || i == layout.ThroughArmA || i == layout.ThroughArmB;
                     return arm;
                 }
                 throw new InvalidOperationException("Edge missing from node adjacency.");
@@ -372,6 +426,7 @@ namespace XCity.V2
         {
             var geometry = Layout(network, nodeId, forRendering);
             var arms = geometry.Arms;
+            if (geometry.Kind == JunctionKind.HighwayTaper) return geometry;
             if (geometry.Kind == JunctionKind.Bend)
             {
                 var bend = geometry.Bend;
@@ -600,8 +655,10 @@ namespace XCity.V2
                 groundRamp |= arm.Kind == RoadKind.HighwayRamp && arm.Elevation == RoadElevationMode.Ground;
                 deckRamp |= arm.Kind == RoadKind.HighwayRamp && arm.Elevation is (RoadElevationMode.Elevated or RoadElevationMode.Bridge);
             }
-            return (groundStreet && deckRamp) || (groundAvenue && groundRamp);
+            return (groundStreet && (deckRamp || groundRamp && HasNewRamp(arms))) || (groundAvenue && groundRamp);
         }
+
+        private static bool HasNewRamp(JunctionArm[] arms) => Array.Exists(arms, a => a.HighwayTaper);
 
         private static Bounds2D MouthBounds(JunctionArm[] arms, bool outer)
         {

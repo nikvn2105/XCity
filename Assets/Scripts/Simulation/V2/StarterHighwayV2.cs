@@ -6,7 +6,7 @@ namespace XCity.V2
 {
     /// <summary>
     /// Deterministically selects and installs one starter highway from a map-edge gate
-    /// into the inland start area, plus one free diamond interchange and connecting street.
+    /// into the inland start area, plus two one-way ramps and a connecting ground street.
     /// </summary>
     public static class StarterHighwayV2
     {
@@ -24,23 +24,14 @@ namespace XCity.V2
         private const float LateralMargin = 112f;
 
         private static readonly int[] LateralOffsets = { -3, -2, 2, 3, -1, 1, -4, 4 };
-        private static readonly float[] CrossHalfLengths = { 80f, 64f, 48f, 32f };
-        private static readonly float[] RampLengths = { 56f, 68f, 80f };
-        private static readonly float[] StubLengths = { 48f, 32f };
 
         private sealed class RoutePlan
         {
             public Vec3[] Knots;
             public CubicBezier3D[] Curves;
             public RoadElevationMode[] Elevations;
-            public float CrossHalfLength;
-            public int ConnectSign;
-            public bool HasRamp;
-            public CubicBezier3D RampCurve;
-            public bool HasStub;
-            public CubicBezier3D StubCurve;
-            public CubicBezier3D[] DiamondLegs;
-            public RoadKind[] DiamondKinds;
+            public CubicBezier3D[] Streets;
+            public CubicBezier3D ExitInput, EntranceInput, ExitRamp, EntranceRamp;
             public double Cost;
         }
 
@@ -161,7 +152,7 @@ namespace XCity.V2
             }
             across[0] = across[1];
 
-            // Fast check: diamond interchange center must be on dry land.
+            // Fast check: highway access area must be on dry land.
             Vec2 icCenter = ToWorld(axis, interchangeAlong, interchangeAcross);
             if (!terrain.IsLand(icCenter.X, icCenter.Z)) return null;
 
@@ -346,7 +337,7 @@ namespace XCity.V2
                 curves[i] = curve;
             }
 
-            // Interchange highway edge MUST be Ground or Elevated (TryPlaceDiamondInterchange rejects Bridge).
+            // Keep the starter access on a dry segment.
             RoadElevationMode icMode = elevations[last];
             if (icMode != RoadElevationMode.Ground && icMode != RoadElevationMode.Elevated) return null;
             if (icMode == RoadElevationMode.Elevated)
@@ -356,13 +347,8 @@ namespace XCity.V2
                 if (gap < MinVerticalClearance + 0.4f || gap > 9.0f) return null;
             }
 
-            // Validate diamond interchange geometry + connecting Street stub.
-            if (!TryPlanDiamondAndStreet(terrain, size, start, curves[last], icMode,
-                out float crossHalfLength, out int connectSign,
-                out CubicBezier3D[] diamondLegs, out RoadKind[] diamondKinds,
-                out bool hasRamp, out CubicBezier3D rampCurve,
-                out bool hasStub, out CubicBezier3D stubCurve,
-                out double interchangePenalty))
+            if (!TryPlanAccess(terrain, size, start, curves[last], out var streets,
+                out var exitInput, out var entranceInput, out var exitRamp, out var entranceRamp, out double interchangePenalty))
                 return null;
 
             // Score candidate using V1's criteria: minimize water/bridges, transitions, slope, and distance to StartPosition.
@@ -391,223 +377,77 @@ namespace XCity.V2
                 Knots = knots,
                 Curves = curves,
                 Elevations = elevations,
-                CrossHalfLength = crossHalfLength,
-                ConnectSign = connectSign,
-                HasRamp = hasRamp,
-                RampCurve = rampCurve,
-                HasStub = hasStub,
-                StubCurve = stubCurve,
-                DiamondLegs = diamondLegs,
-                DiamondKinds = diamondKinds,
+                Streets = streets,
+                ExitInput = exitInput, EntranceInput = entranceInput,
+                ExitRamp = exitRamp, EntranceRamp = entranceRamp,
                 Cost = cost
             };
         }
 
-        private static bool TryPlanDiamondAndStreet(ContinuousHeightmap terrain, float size, Vec2 start,
-            in CubicBezier3D highwayCurve, RoadElevationMode highwayMode,
-            out float bestCrossHalfLength, out int bestConnectSign,
-            out CubicBezier3D[] bestDiamondLegs, out RoadKind[] bestDiamondKinds,
-            out bool bestHasRamp, out CubicBezier3D bestRamp,
-            out bool bestHasStub, out CubicBezier3D bestStub,
-            out double bestPenalty)
+        private static bool TryPlanAccess(ContinuousHeightmap terrain, float size, Vec2 start,
+            CubicBezier3D highway, out CubicBezier3D[] streets, out CubicBezier3D exitInput,
+            out CubicBezier3D entranceInput, out CubicBezier3D exitRamp, out CubicBezier3D entranceRamp,
+            out double penalty)
         {
-            bestCrossHalfLength = 0f;
-            bestConnectSign = 1;
-            bestDiamondLegs = null;
-            bestDiamondKinds = null;
-            bestHasRamp = false;
-            bestRamp = default;
-            bestHasStub = false;
-            bestStub = default;
-            bestPenalty = double.PositiveInfinity;
+            streets = null;
+            exitInput = entranceInput = exitRamp = entranceRamp = default;
+            penalty = 0;
+            var origin = XZ(highway.P0);
+            var dir = XZ(highway.P3 - highway.P0).Normalized;
+            var right = dir.PerpRight;
+            var street = RoadProfile.Get(RoadKind.Street);
+            var ramp = RoadProfile.Get(RoadKind.HighwayRamp);
+            var normal = new Vec3(right.X, 0, right.Z);
+            Vec3 exitAnchor = highway.Evaluate(.25f), entranceAnchor = highway.Evaluate(.35f);
 
-            Vec3 center = highwayCurve.Evaluate(0.5f);
-            Vec2 dir = XZ(highwayCurve.Tangent(0.5f)).Normalized;
-            Vec2 normal = dir.PerpLeft;
-            float s = highwayCurve.ClosestPoint(XZ(center), out _, out _);
-            bool over = highwayMode == RoadElevationMode.Ground;
-            float y = over ? center.Y + 5f : terrain.SampleHeight(center.X, center.Z);
-            float gap = Math.Abs(center.Y - y);
-            if (!over && center.Y - y < MinVerticalClearance) return false;
-            float run = Math.Max(55f, gap / 0.08f);
-            if (s <= run + 1f || highwayCurve.Length - s <= run + 1f) return false;
-
-            float t0 = highwayCurve.ParameterAtDistance(s - run);
-            float t1 = highwayCurve.ParameterAtDistance(s + run);
-            Vec3 p0 = highwayCurve.Evaluate(t0);
-            Vec3 p1 = highwayCurve.Evaluate(t1);
-
-            var streetProfile = RoadProfile.Get(RoadKind.Street);
-            var rampProfile = RoadProfile.Get(RoadKind.HighwayRamp);
-
-            for (int ci = 0; ci < CrossHalfLengths.Length; ci++)
+            // The local street goes around the inland highway terminal to reach both carriageways.
+            for (float width = 38; width <= 70; width += 16)
             {
-                float crossHalf = CrossHalfLengths[ci];
-                float side = crossHalf * 0.65f;
-                var pos = new Vec3[6];
-                pos[0] = p0;
-                pos[1] = p1;
-                pos[2] = CrossPoint(-crossHalf);
-                pos[3] = CrossPoint(-side);
-                pos[4] = CrossPoint(side);
-                pos[5] = CrossPoint(crossHalf);
-
-                var legs = new CubicBezier3D[7];
-                var kinds = new RoadKind[]
+                for (float attach = 112; attach <= 144; attach += 16)
                 {
-                    RoadKind.Street, RoadKind.Street, RoadKind.Street,
-                    RoadKind.HighwayRamp, RoadKind.HighwayRamp, RoadKind.HighwayRamp, RoadKind.HighwayRamp
-                };
-                int[] fromIdx = { 2, 3, 4, 0, 3, 1, 4 };
-                int[] toIdx = { 3, 4, 5, 3, 1, 4, 0 };
+                    var rightFoot = Ground(attach, width);
+                    var leftFoot = Ground(attach, -width);
+                    var rightStart = Ground(attach - 20, width);
+                    var leftStart = Ground(attach - 20, -width);
+                    var rightCorner = Ground(highway.Length + 20, width);
+                    var leftCorner = Ground(highway.Length + 20, -width);
+                    // Split the street at ground-level ramp feet, forming two T junctions.
+                    var localStreets = new[]
+                    {
+                        CubicBezier3D.Line(rightStart, rightFoot), CubicBezier3D.Line(rightFoot, rightCorner),
+                        CubicBezier3D.Line(rightCorner, leftCorner), CubicBezier3D.Line(leftCorner, leftFoot),
+                        CubicBezier3D.Line(leftFoot, leftStart)
+                    };
+                    bool valid = true;
+                    foreach (var curve in localStreets)
+                        if (!IsAccessCurveValid(terrain, size, start, curve, street)) { valid = false; break; }
+                    if (!valid) continue;
 
-                bool diamondValid = true;
-                int wetCrossSamples = 0;
-                for (int i = 0; i < 7; i++)
-                {
-                    var leg = CubicBezier3D.Line(pos[fromIdx[i]], pos[toIdx[i]]);
-                    legs[i] = leg;
-                    var profile = kinds[i] == RoadKind.Street ? streetProfile : rampProfile;
-                    if (!float.IsFinite(leg.Length) || leg.Length < 1f ||
-                        leg.MinHorizontalRadius() < profile.MinTurnRadius ||
-                        leg.MaxGrade() > profile.MaxGrade)
-                    {
-                        diamondValid = false;
-                        break;
-                    }
-                    var box = leg.ComputeBounds2D(profile.HalfWidth);
-                    if (box.MinX < EdgeMargin || box.MinZ < EdgeMargin ||
-                        box.MaxX > size - EdgeMargin || box.MaxZ > size - EdgeMargin)
-                    {
-                        diamondValid = false;
-                        break;
-                    }
-                    leg.ClosestPoint(start, out _, out float distSq);
-                    float clear = profile.HalfWidth + StartClearanceRadius;
-                    if (distSq < clear * clear)
-                    {
-                        diamondValid = false;
-                        break;
-                    }
-                    // Keep the diamond cross-street endpoints on dry land.
-                    if (kinds[i] == RoadKind.Street)
-                    {
-                        for (int k = 0; k <= 4; k++)
-                        {
-                            Vec3 sp = leg.Evaluate(k * 0.25f);
-                            if (!terrain.IsLand(sp.X, sp.Z)) wetCrossSamples++;
-                        }
-                    }
+                    exitInput = new CubicBezier3D(exitAnchor, Vec3.Lerp(exitAnchor, rightFoot, 1f / 3),
+                        rightFoot - normal * 20, rightFoot);
+                    entranceInput = new CubicBezier3D(leftFoot, leftFoot + normal * 20,
+                        Vec3.Lerp(leftFoot, entranceAnchor, 2f / 3), entranceAnchor);
+                    if (!RoadBuilderV2.TryShapeHighwayRamp(highway, .25f, rightFoot, true, exitInput, out exitRamp) ||
+                        !RoadBuilderV2.TryShapeHighwayRamp(highway, .35f, leftFoot, false, entranceInput, out entranceRamp) ||
+                        !IsAccessCurveValid(terrain, size, start, exitRamp, ramp) ||
+                        !IsAccessCurveValid(terrain, size, start, entranceRamp, ramp)) continue;
+
+                    streets = localStreets;
+                    penalty = Vec2.Distance(XZ(rightFoot), start) + width;
+                    return true;
                 }
-                if (!diamondValid) continue;
-                if (!over && wetCrossSamples > 0) continue;
-                if (over && (!terrain.IsLand(pos[2].X, pos[2].Z) && !terrain.IsLand(pos[5].X, pos[5].Z))) continue;
-
-                // Try extending a connecting Street from the side facing StartPosition first, then the opposite side.
-                int preferredSign = Vec2.Dot(start - XZ(center), normal) >= 0f ? 1 : -1;
-                for (int si = 0; si < 2; si++)
-                {
-                    int sign = si == 0 ? preferredSign : -preferredSign;
-                    Vec3 outerNode = sign < 0 ? pos[2] : pos[5];
-                    Vec2 outDir = normal * sign;
-
-                    bool hasRamp = false, hasStub = false;
-                    CubicBezier3D rampCurve = default, stubCurve = default;
-
-                    if (over)
-                    {
-                        // Descend from the +5m overpass down to ground level, then add a flat ground street stub.
-                        for (int ri = 0; ri < RampLengths.Length && !hasRamp; ri++)
-                        {
-                            Vec2 landXZ = XZ(outerNode) + outDir * RampLengths[ri];
-                            if (landXZ.X < EdgeMargin + streetProfile.HalfWidth || landXZ.X > size - EdgeMargin - streetProfile.HalfWidth ||
-                                landXZ.Z < EdgeMargin + streetProfile.HalfWidth || landXZ.Z > size - EdgeMargin - streetProfile.HalfWidth)
-                                continue;
-                            if (!terrain.IsLand(landXZ.X, landXZ.Z)) continue;
-                            Vec3 landPos = new Vec3(Q(landXZ.X), Q(terrain.SampleHeight(landXZ.X, landXZ.Z)), Q(landXZ.Z));
-                            var candidateRamp = CubicBezier3D.Line(outerNode, landPos);
-                            if (!IsStreetCurveValid(terrain, size, start, candidateRamp, streetProfile, requireAllLand: true))
-                                continue;
-                            hasRamp = true;
-                            rampCurve = candidateRamp;
-                        }
-                        if (hasRamp)
-                        {
-                            Vec3 groundAnchor = rampCurve.P3;
-                            for (int bi = 0; bi < StubLengths.Length && !hasStub; bi++)
-                            {
-                                Vec2 stubXZ = XZ(groundAnchor) + outDir * StubLengths[bi];
-                                if (stubXZ.X < EdgeMargin + streetProfile.HalfWidth || stubXZ.X > size - EdgeMargin - streetProfile.HalfWidth ||
-                                    stubXZ.Z < EdgeMargin + streetProfile.HalfWidth || stubXZ.Z > size - EdgeMargin - streetProfile.HalfWidth)
-                                    continue;
-                                if (!terrain.IsLand(stubXZ.X, stubXZ.Z)) continue;
-                                Vec3 stubPos = new Vec3(Q(stubXZ.X), Q(terrain.SampleHeight(stubXZ.X, stubXZ.Z)), Q(stubXZ.Z));
-                                var candidateStub = CubicBezier3D.Line(groundAnchor, stubPos);
-                                if (!IsStreetCurveValid(terrain, size, start, candidateStub, streetProfile, requireAllLand: true))
-                                    continue;
-                                Vec3 mid = candidateStub.Evaluate(0.5f);
-                                float midH = mid.Y - terrain.SampleHeight(mid.X, mid.Z);
-                                if (midH > 1.5f || midH < -2.0f) continue;
-                                hasStub = true;
-                                stubCurve = candidateStub;
-                            }
-                        }
-                    }
-                    else
-                    {
-                        // Cross-street is already on Ground; extend a ground Street stub for the player.
-                        for (int bi = 0; bi < StubLengths.Length && !hasStub; bi++)
-                        {
-                            Vec2 stubXZ = XZ(outerNode) + outDir * StubLengths[bi];
-                            if (stubXZ.X < EdgeMargin + streetProfile.HalfWidth || stubXZ.X > size - EdgeMargin - streetProfile.HalfWidth ||
-                                stubXZ.Z < EdgeMargin + streetProfile.HalfWidth || stubXZ.Z > size - EdgeMargin - streetProfile.HalfWidth)
-                                continue;
-                            if (!terrain.IsLand(stubXZ.X, stubXZ.Z)) continue;
-                            Vec3 stubPos = new Vec3(Q(stubXZ.X), Q(terrain.SampleHeight(stubXZ.X, stubXZ.Z)), Q(stubXZ.Z));
-                            var candidateStub = CubicBezier3D.Line(outerNode, stubPos);
-                            if (!IsStreetCurveValid(terrain, size, start, candidateStub, streetProfile, requireAllLand: true))
-                                continue;
-                            Vec3 mid = candidateStub.Evaluate(0.5f);
-                            float midH = mid.Y - terrain.SampleHeight(mid.X, mid.Z);
-                            if (midH > 1.5f || midH < -2.0f) continue;
-                            hasStub = true;
-                            stubCurve = candidateStub;
-                        }
-                    }
-
-                    // For a Ground highway (Elevated overpass), require at least the landing ramp down to ground.
-                    if (over && !hasRamp) continue;
-
-                    double penalty = ci * 140.0 + wetCrossSamples * 35.0;
-                    if (!hasStub) penalty += 220.0;
-                    if (sign != preferredSign) penalty += 60.0;
-
-                    if (penalty < bestPenalty)
-                    {
-                        bestPenalty = penalty;
-                        bestCrossHalfLength = crossHalf;
-                        bestConnectSign = sign;
-                        bestDiamondLegs = legs;
-                        bestDiamondKinds = kinds;
-                        bestHasRamp = hasRamp;
-                        bestRamp = rampCurve;
-                        bestHasStub = hasStub;
-                        bestStub = stubCurve;
-                    }
-                }
-                if (bestDiamondLegs != null && ci == 0 && bestHasStub) break;
             }
-            return bestDiamondLegs != null;
+            return false;
 
-            Vec3 CrossPoint(float offset)
+            Vec3 Ground(float distance, float lateral)
             {
-                Vec2 p = XZ(center) + normal * offset;
-                return new Vec3(p.X, !over ? terrain.SampleHeight(p.X, p.Z) : y, p.Z);
+                var point = origin + dir * distance + right * lateral;
+                return new Vec3(Q(point.X), Q(terrain.SampleHeight(point.X, point.Z)), Q(point.Z));
             }
         }
 
-        private static bool IsStreetCurveValid(ContinuousHeightmap terrain, float size, Vec2 start,
-            in CubicBezier3D curve, RoadProfile profile, bool requireAllLand)
+        private static bool IsAccessCurveValid(ContinuousHeightmap terrain, float size, Vec2 start,
+            in CubicBezier3D curve, RoadProfile profile)
         {
             if (!float.IsFinite(curve.Length) || curve.Length < 1f) return false;
             if (curve.MinHorizontalRadius() < profile.MinTurnRadius) return false;
@@ -619,14 +459,11 @@ namespace XCity.V2
             curve.ClosestPoint(start, out _, out float distSq);
             float clear = profile.HalfWidth + StartClearanceRadius;
             if (distSq < clear * clear) return false;
-            if (requireAllLand)
+            int steps = Math.Max(4, (int)Math.Ceiling(curve.Length / 6f));
+            for (int i = 0; i <= steps; i++)
             {
-                int steps = Math.Max(4, (int)Math.Ceiling(curve.Length / 6f));
-                for (int i = 0; i <= steps; i++)
-                {
-                    Vec3 p = curve.Evaluate(i / (float)steps);
-                    if (!terrain.IsLand(p.X, p.Z)) return false;
-                }
+                Vec3 p = curve.Evaluate(i / (float)steps);
+                if (!terrain.IsLand(p.X, p.Z)) return false;
             }
             return true;
         }
@@ -650,21 +487,13 @@ namespace XCity.V2
                 if (!IsCurveClear(plan.Curves[i], highwayHalf, roads, buildings, zones, rails, hits, intersections))
                     return false;
 
-            for (int i = 0; i < plan.DiamondLegs.Length; i++)
-            {
-                float half = plan.DiamondKinds[i] == RoadKind.Street ? streetHalf : rampHalf;
-                if (!IsCurveClear(plan.DiamondLegs[i], half, roads, buildings, zones, rails, hits, intersections))
+            foreach (var street in plan.Streets)
+                if (!IsCurveClear(street, streetHalf, roads, buildings, zones, rails, hits, intersections))
                     return false;
-            }
 
-            if (plan.HasRamp && !IsCurveClear(plan.RampCurve, streetHalf, roads, buildings, zones, rails, hits, intersections))
-                return false;
-            if (plan.HasStub && !IsCurveClear(plan.StubCurve, streetHalf, roads, buildings, zones, rails, hits, intersections))
-                return false;
-
-            return true;
+            return IsCurveClear(plan.ExitRamp, rampHalf, roads, buildings, zones, rails, hits, intersections) &&
+                IsCurveClear(plan.EntranceRamp, rampHalf, roads, buildings, zones, rails, hits, intersections);
         }
-
         private static bool IsCurveClear(in CubicBezier3D curve, float halfWidth, RoadNetworkV2 roads,
             BuildingManagerV2 buildings, ZoneStripSystem zones, RailNetworkV2 rails,
             List<EntityId> hits, List<CurveIntersection> intersections)
@@ -778,130 +607,79 @@ namespace XCity.V2
 
         private static bool CommitPlan(RoutePlan plan, ContinuousHeightmap terrain, RoadNetworkV2 roads)
         {
-            var existingEdges = new HashSet<EntityId>();
-            var scratch = new List<EntityId>(roads.EdgeCount + 16);
-            roads.CopyEdgeIds(scratch);
-            for (int i = 0; i < scratch.Count; i++) existingEdges.Add(scratch[i]);
-
             var addedNodes = new EntityId[plan.Knots.Length];
+            var streetNodes = new EntityId[plan.Streets.Length + 1];
             var addedHighwayEdges = new EntityId[plan.Curves.Length];
-            var allHeightEdits = new List<HeightEdit>();
-            var stepEdits = new List<HeightEdit>();
-            var highwayHalf = RoadProfile.Get(RoadKind.Highway).HalfWidth;
-
+            var edits = new List<HeightEdit>();
+            var grading = new List<HeightEdit>();
+            RoadBuildUndoRecord baseUndo = null;
             roads.Execute(net =>
             {
+                baseUndo = new RoadBuildUndoRecord(net);
                 for (int k = 0; k < plan.Knots.Length; k++)
-                    addedNodes[k] = net.AddNode(plan.Knots[k], hasTrafficLight: false, isMapGate: k == 0);
+                    addedNodes[k] = net.AddNode(plan.Knots[k], isMapGate: k == 0);
                 for (int i = 0; i < plan.Curves.Length; i++)
+                    addedHighwayEdges[i] = Add(addedNodes[i], addedNodes[i + 1], plan.Curves[i],
+                        RoadKind.Highway, plan.Elevations[i]);
+                streetNodes[0] = net.AddNode(plan.Streets[0].P0);
+                for (int i = 0; i < plan.Streets.Length; i++)
                 {
-                    addedHighwayEdges[i] = net.AddEdge(addedNodes[i], addedNodes[i + 1], plan.Curves[i],
-                        RoadKind.Highway, plan.Elevations[i], RoadNetworkV2.StarterRoadFlag);
-                    if (plan.Elevations[i] == RoadElevationMode.Ground)
+                    streetNodes[i + 1] = net.AddNode(plan.Streets[i].P3);
+                    Add(streetNodes[i], streetNodes[i + 1], plan.Streets[i], RoadKind.Street, RoadElevationMode.Ground);
+                }
+                net.AttachGrading(terrain, new TerrainPatchDiff(grading));
+
+                EntityId Add(EntityId a, EntityId b, CubicBezier3D curve, RoadKind kind, RoadElevationMode mode)
+                {
+                    if (mode == RoadElevationMode.Ground)
                     {
-                        Vec3[] centerline = SampleCenterline(plan.Curves[i], 2f);
-                        TerrainCutAndFill.ApplyRoadGrading(terrain, centerline, highwayHalf, 2f, stepEdits, apply: true);
-                        for (int e = 0; e < stepEdits.Count; e++) allHeightEdits.Add(stepEdits[e]);
+                        TerrainCutAndFill.ApplyRoadGrading(terrain, SampleCenterline(curve, 2f),
+                            RoadProfile.Get(kind).HalfWidth, 2f, edits, apply: true);
+                        grading.AddRange(edits);
                     }
+                    return net.AddEdge(a, b, curve, kind, mode, RoadNetworkV2.StarterRoadFlag);
                 }
             });
 
-            EntityId interchangeEdge = addedHighwayEdges[addedHighwayEdges.Length - 1];
-            if (!RoadBuilderV2.TryPlaceDiamondInterchange(roads, terrain, interchangeEdge, 0.5f,
-                plan.CrossHalfLength, RoadKind.Street, out _, out _))
+            var highway = addedHighwayEdges[addedHighwayEdges.Length - 1];
+            RoadBuildUndoRecord exitUndo = null;
+            var exit = new RoadBuildRequest
             {
-                // Atomic rollback if diamond interchange unexpectedly failed.
-                roads.Execute(net =>
-                {
-                    for (int i = addedHighwayEdges.Length - 1; i >= 0; i--)
-                        net.RemoveEdge(addedHighwayEdges[i], pruneOrphanNodes: false);
-                    for (int k = addedNodes.Length - 1; k >= 0; k--)
-                        net.RemoveNode(addedNodes[k]);
-                });
-                if (allHeightEdits.Count > 0)
-                    new TerrainPatchDiff(allHeightEdits).Revert(terrain);
-                roads.ClearHistory();
-                return false;
-            }
-
-            // Connect the Street ramp / ground stub from the chosen outer node of the diamond interchange.
-            Vec3 outerPos = plan.ConnectSign < 0 ? plan.DiamondLegs[0].P0 : plan.DiamondLegs[2].P3;
-            EntityId connectNode = FindNearestNode(roads, XZ(outerPos), 1.0f, scratch);
-            if (connectNode.IsValid && roads.TryGetNode(connectNode, out var connectRecord))
+                Curve = plan.ExitInput, Kind = RoadKind.OneWay, StartSplitEdge = highway, EndNode = streetNodes[1],
+                LaneFlags = RoadNetworkV2.StarterRoadFlag
+            };
+            if (Place(exit, out exitUndo))
             {
-                EntityId stubStartNode = connectNode;
-                if (plan.HasRamp)
+                var ids = new List<EntityId>();
+                roads.QueryEdgesInRadius(XZ(plan.EntranceInput.P3), 1, ids);
+                foreach (var id in ids)
                 {
-                    var rampCurve = CubicBezier3D.Line(connectRecord.Position, plan.RampCurve.P3);
-                    var rampReq = new RoadBuildRequest
+                    if (!roads.TryGetEdge(id, out var edge) || edge.Kind != RoadKind.Highway) continue;
+                    edge.Curve.ClosestPoint(XZ(plan.EntranceInput.P3), out _, out float d);
+                    if (d > .01f) continue;
+                    var entrance = new RoadBuildRequest
                     {
-                        Curve = rampCurve,
-                        Kind = RoadKind.Street,
-                        StartNode = connectNode,
-                        Budget = null
+                        Curve = plan.EntranceInput, Kind = RoadKind.OneWay, EndSplitEdge = id, StartNode = streetNodes[4],
+                        LaneFlags = RoadNetworkV2.StarterRoadFlag
                     };
-                    if (RoadBuilderV2.QuoteRoad(roads, terrain, rampReq, out var rampPlan) &&
-                        RoadBuilderV2.CommitRoad(roads, terrain, rampPlan, out _))
-                    {
-                        stubStartNode = FindNearestNode(roads, XZ(plan.RampCurve.P3), 1.0f, scratch);
-                    }
-                    else
-                    {
-                        stubStartNode = default;
-                    }
-                }
-
-                if (plan.HasStub && stubStartNode.IsValid && roads.TryGetNode(stubStartNode, out var stubStart))
-                {
-                    var stubCurve = CubicBezier3D.Line(stubStart.Position, plan.StubCurve.P3);
-                    var stubReq = new RoadBuildRequest
-                    {
-                        Curve = stubCurve,
-                        Kind = RoadKind.Street,
-                        StartNode = stubStartNode,
-                        Budget = null
-                    };
-                    if (RoadBuilderV2.QuoteRoad(roads, terrain, stubReq, out var stubPlan))
-                        RoadBuilderV2.CommitRoad(roads, terrain, stubPlan, out _);
+                    if (!Place(entrance, out _)) continue;
+                    roads.ClearHistory();
+                    return true;
                 }
             }
 
-            // Mark every newly created starter edge with StarterRoadFlag (0 upkeep, matching V1).
-            roads.CopyEdgeIds(scratch);
-            roads.Execute(net =>
-            {
-                for (int i = 0; i < scratch.Count; i++)
-                {
-                    if (existingEdges.Contains(scratch[i])) continue;
-                    if (!net.TryGetEdge(scratch[i], out var edge)) continue;
-                    if ((edge.LaneFlags & RoadNetworkV2.StarterRoadFlag) != 0) continue;
-                    edge.LaneFlags |= RoadNetworkV2.StarterRoadFlag;
-                    net.UpdateEdge(edge);
-                }
-            });
-
+            exitUndo?.Undo();
+            baseUndo.Undo();
             roads.ClearHistory();
-            return true;
-        }
+            return false;
 
-        private static EntityId FindNearestNode(RoadNetworkV2 roads, Vec2 point, float radius, List<EntityId> hits)
-        {
-            roads.QueryNodesInRadius(point, radius, hits);
-            EntityId best = default;
-            float bestDistSq = float.PositiveInfinity;
-            for (int i = 0; i < hits.Count; i++)
+            bool Place(RoadBuildRequest request, out RoadBuildUndoRecord undo)
             {
-                if (!roads.TryGetNode(hits[i], out var n)) continue;
-                float d = Vec2.DistanceSq(point, XZ(n.Position));
-                if (d < bestDistSq)
-                {
-                    bestDistSq = d;
-                    best = hits[i];
-                }
+                undo = null;
+                if (!RoadBuilderV2.QuoteRoad(roads, terrain, request, out var quote)) return false;
+                return RoadBuilderV2.CommitRoad(roads, terrain, quote, out undo);
             }
-            return best;
         }
-
         private static Vec3[] SampleCenterline(in CubicBezier3D curve, float spacing)
         {
             int steps = Math.Max(2, (int)Math.Ceiling(curve.Length / spacing));

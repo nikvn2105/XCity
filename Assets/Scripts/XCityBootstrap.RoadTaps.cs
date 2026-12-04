@@ -37,7 +37,8 @@ namespace XCity
             _roadSnapCaption.text = _roadSnapEnabled ? UiText.RoadSnapOn : UiText.RoadSnapOff;
         }
 
-        private bool RoadSnapEnabledV2 => _roadSnapEnabled || _activeTool == BuildTool.UnifiedRamp;
+        private bool RoadSnapEnabledV2 => _roadSnapEnabled;
+        private bool OneWayRoadToolV2 => _activeTool == BuildTool.Road && _activeRoadType == RoadType.OneWay;
 
         private RoadSnapResult SnapRoadV2(Vec3 pointer, Vec3? start = null, Vec2? direction = null, bool groundOnly = false) =>
             RoadSnapEnabledV2
