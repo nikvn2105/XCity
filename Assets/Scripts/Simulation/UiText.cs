@@ -1203,6 +1203,14 @@ namespace XCity
         public const string RoadEditBusBayOff = "Vịnh dừng xe buýt: Tắt";
         public const string RoadEditCrosswalk = "Vạch qua đường";
         public const string RoadEditLeft = "Cấm rẽ trái";
+        internal const string RoadEditKindButton = "Loại đường";
+        internal const string RampNeedsHighway = "Lối ra/vào phải bắt đầu hoặc kết thúc trên cao tốc";
+        internal const string DiamondNeedsHighway = "Chạm vào một đoạn cao tốc để đặt nút giao hình thoi";
+        internal const string DiamondBuilt = "Đã xây nút giao hình thoi";
+        internal const string MapGateProtected = "Không thể phá đường nối ra ngoài bản đồ";
+        internal static string RoadEditSummaryV2(string kind, bool solid, bool noLeft, bool busBay, bool light, int price) =>
+            $"{kind} · {(solid ? RoadEditSolid : RoadEditDashed)}{(noLeft ? " · " + RoadEditLeft : "")}" +
+            $"{(busBay ? " · " + RoadEditBusBay : "")}{(light ? " · " + TrafficLight : "")} · ${price:N0}";
         public const string RoadEditUTurn = "Cấm quay đầu";
         public const string RoadEditSignalSplit = "Pha Bắc–Nam / Đông–Tây";
         public static readonly string[] RoadEditApproaches = { "Từ phía đông", "Từ phía tây", "Từ phía bắc", "Từ phía nam" };

@@ -152,13 +152,19 @@ namespace XCity.V2
                 failure = RoadBuildFailure.InvalidTarget;
                 return false;
             }
-            int price = kind == current.Kind ? 0 : (int)Math.Ceiling(current.Length *
-                Math.Max(0, RoadProfile.Get(kind).CostPerMeter - RoadProfile.Get(current.Kind).CostPerMeter));
+            int price = QuoteRoadEdit(edge, kind);
             failure = RoadBuildFailure.InsufficientFunds;
             if (price > Money) return false;
             if (!RoadBuilderV2.TryEditEdge(_roads, edge, kind, flags, out var record, out failure)) return false;
             if (record != null) undo = Charge(price, record);
             return true;
+        }
+
+        public int QuoteRoadEdit(EntityId edge, RoadKind kind)
+        {
+            if (!_roads.TryGetEdge(edge, out var current) || kind == current.Kind) return 0;
+            return (int)Math.Ceiling(current.Length *
+                Math.Max(0, RoadProfile.Get(kind).CostPerMeter - RoadProfile.Get(current.Kind).CostPerMeter));
         }
 
         private Func<bool> Charge(int price, RoadBuildUndoRecord record)

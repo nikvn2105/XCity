@@ -1823,7 +1823,7 @@ namespace XCity
             if (_worldV2 != null)
             {
                 CancelWorldGestureV2();
-                if (_worldV2.UndoTerrain()) _audio?.PlayUndo();
+                if (UndoWorldV2()) _audio?.PlayUndo();
                 return;
             }
             CancelGesture();
@@ -2416,7 +2416,7 @@ namespace XCity
             if (ToolControlsVisible && UsingSidewalkTool) RefreshSidewalkPreview();
             RefreshCurvatureControls();
 
-            if (_undoButton != null) _undoButton.interactable = _worldV2?.CanUndoTerrain ?? _city.CanUndoBuild;
+            if (_undoButton != null) _undoButton.interactable = _worldV2 != null ? CanUndoV2 : _city.CanUndoBuild;
             RefreshTopBar();
             RefreshBudgetPanel();
             RefreshBusPanel();

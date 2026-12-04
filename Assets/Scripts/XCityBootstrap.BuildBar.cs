@@ -772,10 +772,9 @@ namespace XCity
         private static bool AvailableInWorldV2(BuildOption option)
         {
             if (option.WorldMap || !V2.CityInfoOverlayV2.Supports(option.Overlay)) return false;
-            if (option.Tool is BuildTool.UnifiedRamp or BuildTool.Sidewalk or BuildTool.RoadEdit or
-                BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.FerryRoute or BuildTool.RailPassengerRoute or
+            if (option.Tool is BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.FerryRoute or BuildTool.RailPassengerRoute or
                 BuildTool.RailFreightRoute or BuildTool.RailYard or BuildTool.PortYard or BuildTool.RailFreightStation or
-                BuildTool.CustomPlaza or BuildTool.Diamond) return false;
+                BuildTool.CustomPlaza) return false;
             return true;
         }
 
