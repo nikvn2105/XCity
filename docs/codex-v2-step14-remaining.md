@@ -102,3 +102,37 @@ Chỉ làm sau 14.4.
 4. Thành phố mẫu (dân, tiền) và hash benchmark.
 5. Ảnh trước và sau nếu đụng phần hiển thị.
 6. **Những gì chưa kiểm tra.**
+
+---
+
+## Cập nhật 04/12: tiếp tục 14.4 (PR #202, nháp)
+14.1, 14.2 và 14.3 đã gộp (#199, #200, #201). Claude đếm lại trên nhánh `v2/p6-step14-4-gridless-bootstrap`: còn **942 dòng `_city` trong 60 file**, chia thành hai nhóm.
+
+### Nhóm 1: file chỉ dùng để chụp ảnh (`#if XCITY_CAPTURE_PREVIEW`), khoảng 306 dòng, 19 file
+`Preview` (135), `BuildReviewPreview` (47), `TerrainEvidence` (19), `PresetRampPreview` (18), `RoadJoinValidation` (17), `CurveSliderPreview` (11), `ManagementPreview` (10), `IndustrialLotPreview` (9), `ElevatedHighwayPreview` (8), `TerrainPreviewCapture` (6), `TruckUnloadingPreview` (5), `BuildBarPreview` (5), `RailStockPreview` (4), `JunctionEvidence` (4), `DiamondRoadEvidence` (4), `OutsidePreview`, `LightingEvidence`, `HudPreview`, `GridlessEvidence` (mỗi file 1).
+
+**Cách xử lý:** **không chuyển đổi** các cảnh chụp chỉ phục vụ tính năng V1. Với từng file:
+- cảnh chụp **còn giá trị cho V2** (HUD, thẻ xây dựng, menu, cảnh quan, ánh sáng): viết lại dùng `_worldV2`;
+- cảnh chụp **chỉ kiểm chứng V1** (đường theo ô, nút giao lưới, nhánh cao tốc V1, cầu vượt V1...): **xóa file** cùng `.meta` và bỏ workflow evidence tương ứng, hoặc đổi workflow sang cảnh V2 nếu V2 đã có bản tương đương (`road-ribbon-evidence` đã có).
+- Ghi bảng "file chụp → viết lại / xóa" trong PR.
+
+### Nhóm 2: code chạy thật, khoảng 636 dòng, 41 file
+Nhiều nhất: `XCityBootstrap.cs` (134), `InfoView` (93), `RoadEdits` (31), `RailTransit` (29), `InspectorActions` (26), `Districts` (23), `BusTransit` (23), `Statistics` (20), `MetroTransit` (20), `Budget` (19), `TrafficInspection` (18), `RoadTaps` (18), `TopBar` (17), `BuildReview` (17), `Tutorial` (15), `FreeRamps` (15), `LogisticsReport` (13), `Sidewalks` (11), `Policies` (11), `Ferries` (10)...
+
+**Chia thành 3 PR nối tiếp, mỗi PR không quá khoảng 250 dòng `_city` được gỡ:**
+- **14.4a, bảng thông tin và quản lý:** `InfoView`, `InspectorActions`, `Statistics`, `Budget`, `TopBar`, `Policies`, `Districts`, `LogisticsReport`, `TrafficInspection`, `GrowthDemand`, `Tutorial`.
+- **14.4b, giao thông:** `RoadEdits`, `RoadTaps`, `FreeRamps`, `PresetRamps`, `Diamonds`, `ElevatedHighways`, `Sidewalks`, `BusTransit`, `MetroTransit`, `RailTransit`, `RailPurchase`, `Ferries`, `MapConnections`.
+- **14.4c, phần lõi:** `XCityBootstrap.cs` và các file còn lại (`BuildReview`, `BuildBar`, `UX`, `Farms`, `SchoolCampuses`, `ConstructionGhost`, `Terraform`, `WorldMap`, `Intro`, `Audio`, `CustomParks`, `DeepZoning`, `Weather`, `Gridless`, `BuildCardArtwork`). Cuối 14.4c **xóa field `_city`**.
+
+Mỗi PR có:
+- số dòng `_city` trước và sau, kèm lệnh grep;
+- bảng "công cụ / bảng → V2 / xóa / chưa hỗ trợ". **Anh NiK duyệt các mục "chưa hỗ trợ".**
+
+### Build IPA bị hủy trong hàng đợi macOS
+Cả hai lượt build đều bị hủy khi đang chờ máy Mac của GitHub. Đây không phải lỗi code. Xử lý:
+1. Kiểm tra đường dự phòng Codemagic trong `demo-release.yml`: secret `CODEMAGIC_APP_ID` phải là mã sau `/app/` (`6b099d6eb32c0ac39ff368e9`), không phải bundle ID.
+2. Thêm `timeout-minutes` và cho phép chạy lại riêng job IPA bằng `workflow_dispatch`, có tham số `artifact_id` của project Xcode đã xuất, để khỏi build lại Unity.
+3. Ghi trong PR: IPA lấy từ GitHub Mac hay từ Codemagic, kèm kết quả kiểm `arm64`, `CFBundleIdentifier` và `CADisableMinimumFrameDurationOnPhone`.
+
+### Sau 14.4
+Làm 14.5 (xóa V1) và 14.6 (nghiệm thu) như mô tả ở trên. Đo kích thước APK và IPA **trước khi xóa V1**, dùng bản build của 14.4c, để có số so sánh.
