@@ -573,5 +573,100 @@ namespace XCity.Tests
                 s.Snap(n, new Vec2(70, 32)); s.Snap(n, new Vec2(31, 30));
             }
         }
+
+        [Fact]
+        public void TrumpetInterchangeQuotesCommitsUndoRedoAndRejectsWaterOrOutOfBounds()
+        {
+            var terrain = new ContinuousHeightmap(257, 4); // 1024m x 1024m flat land
+            var network = new RoadNetworkV2(terrain.WorldSize);
+            var center = new Vec2(512, 512);
+
+            // Quote only does not mutate network
+            Assert.True(RoadBuilderV2.TryPlaceTrumpetInterchange(network, terrain, center, 0.25f, true, out var quote), quote.Failure.ToString());
+            Assert.True(quote.IsValid);
+            Assert.Equal(RoadBuilderV2.TrumpetInterchangeCost, quote.EstimatedCost);
+            Assert.Equal(10, quote.NewEdges.Count);
+            Assert.Equal(0, network.EdgeCount);
+            Assert.Equal(0, network.NodeCount);
+
+            // Commit atomically + Undo/Redo cleanly
+            Assert.True(RoadBuilderV2.TryPlaceTrumpetInterchange(network, terrain, center, 0.25f, false, out var plan, out var undo), plan.Failure.ToString());
+            Assert.NotNull(undo);
+            Assert.Equal(10, network.EdgeCount);
+            Assert.Equal(8, network.NodeCount);
+
+            Assert.True(undo.Undo());
+            Assert.Equal(0, network.EdgeCount);
+            Assert.Equal(0, network.NodeCount);
+            var deltas = new List<HeightEdit>();
+            terrain.ExtractHeightDeltas(deltas);
+            Assert.Empty(deltas);
+
+            Assert.True(undo.Redo());
+            Assert.Equal(10, network.EdgeCount);
+            Assert.Equal(8, network.NodeCount);
+
+            // Out of bounds rejected
+            Assert.False(RoadBuilderV2.TryPlaceTrumpetInterchange(network, terrain, new Vec2(40, 40), 0f, true, out var oob));
+            Assert.Equal(RoadBuildFailure.OutOfBounds, oob.Failure);
+
+            // Water rejected
+            var waterTerrain = new ContinuousHeightmap(257, 4);
+            for (int x = 110; x < 150; x++)
+                for (int z = 110; z < 150; z++)
+                    waterTerrain.SetHeight(x * waterTerrain.VertexResolution + z, -4f);
+            var waterNet = new RoadNetworkV2(waterTerrain.WorldSize);
+            Assert.False(RoadBuilderV2.TryPlaceTrumpetInterchange(waterNet, waterTerrain, center, 0f, false, out var wet, out var wetUndo));
+            Assert.Equal(RoadBuildFailure.ObstacleBlocked, wet.Failure);
+            Assert.Null(wetUndo);
+            Assert.Equal(0, waterNet.EdgeCount);
+        }
+
+        [Fact]
+        public void CloverleafInterchangeQuotesCommitsUndoRedoAndRejectsWaterOrOutOfBounds()
+        {
+            var terrain = new ContinuousHeightmap(257, 4); // 1024m x 1024m flat land
+            var network = new RoadNetworkV2(terrain.WorldSize);
+            var center = new Vec2(512, 512);
+
+            // Quote only does not mutate network
+            Assert.True(RoadBuilderV2.TryPlaceCloverleafInterchange(network, terrain, center, 0.4f, true, out var quote), quote.Failure.ToString());
+            Assert.True(quote.IsValid);
+            Assert.Equal(RoadBuilderV2.CloverleafInterchangeCost, quote.EstimatedCost);
+            Assert.Equal(22, quote.NewEdges.Count);
+            Assert.Equal(0, network.EdgeCount);
+
+            // Commit atomically + Undo/Redo cleanly
+            Assert.True(RoadBuilderV2.TryPlaceCloverleafInterchange(network, terrain, center, 0.4f, false, out var plan, out var undo), plan.Failure.ToString());
+            Assert.NotNull(undo);
+            Assert.Equal(22, network.EdgeCount);
+            Assert.Equal(16, network.NodeCount);
+
+            Assert.True(undo.Undo());
+            Assert.Equal(0, network.EdgeCount);
+            Assert.Equal(0, network.NodeCount);
+            var deltas = new List<HeightEdit>();
+            terrain.ExtractHeightDeltas(deltas);
+            Assert.Empty(deltas);
+
+            Assert.True(undo.Redo());
+            Assert.Equal(22, network.EdgeCount);
+            Assert.Equal(16, network.NodeCount);
+
+            // Out of bounds rejected
+            Assert.False(RoadBuilderV2.TryPlaceCloverleafInterchange(network, terrain, new Vec2(50, 50), 0f, true, out var oob));
+            Assert.Equal(RoadBuildFailure.OutOfBounds, oob.Failure);
+
+            // Water rejected
+            var waterTerrain = new ContinuousHeightmap(257, 4);
+            for (int x = 115; x < 145; x++)
+                for (int z = 115; z < 145; z++)
+                    waterTerrain.SetHeight(x * waterTerrain.VertexResolution + z, -4f);
+            var waterNet = new RoadNetworkV2(waterTerrain.WorldSize);
+            Assert.False(RoadBuilderV2.TryPlaceCloverleafInterchange(waterNet, waterTerrain, center, 0f, false, out var wet, out var wetUndo));
+            Assert.Equal(RoadBuildFailure.ObstacleBlocked, wet.Failure);
+            Assert.Null(wetUndo);
+            Assert.Equal(0, waterNet.EdgeCount);
+        }
     }
 }

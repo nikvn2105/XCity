@@ -10,7 +10,7 @@ namespace XCity
     // other two tabs.
     public partial class XCityBootstrap
     {
-        private const int AccountsPage = 0, PolicyPage = 1, StatisticsPage = 2;
+        private const int AccountsPage = 0, PolicyPage = 1, StatisticsPage = 2, TransitPage = 3;
         private ModalScreen _budgetScreen;
         private Segmented _budgetTabs;
         private readonly VisualElement[] _budgetPages = new VisualElement[UiText.BudgetTabs.Length];
@@ -45,6 +45,7 @@ namespace XCity
             _toastRoot?.BringToFront();
             if (!BudgetOpen) return;
             if (_budgetPage == StatisticsPage) RefreshStatisticsPage(force: true);
+            else if (_budgetPage == TransitPage) RefreshTransitManagerPage(force: true);
             else RefreshBudgetPanel();
         }
 
@@ -70,6 +71,7 @@ namespace XCity
             }
             BuildPolicyPage(_budgetPages[PolicyPage]);
             BuildStatisticsPage(_budgetPages[StatisticsPage]);
+            BuildTransitManagerPage(_budgetPages[TransitPage]);
             ShowBudgetPage(AccountsPage);
 
             Label SummaryValue()
@@ -170,6 +172,7 @@ namespace XCity
         private void SelectBudgetPage(int page)
         {
             if (page == StatisticsPage) ShowStatisticsTab();
+            else if (page == TransitPage) ShowTransitTab();
             else ShowBudgetTab(page == PolicyPage);
         }
 
@@ -185,6 +188,12 @@ namespace XCity
         {
             ShowBudgetPage(StatisticsPage);
             RefreshStatisticsPage(force: true);
+        }
+
+        private void ShowTransitTab()
+        {
+            ShowBudgetPage(TransitPage);
+            RefreshTransitManagerPage(force: true);
         }
 
         private void ShowBudgetTab(bool policies)
@@ -241,6 +250,11 @@ namespace XCity
             if (_budgetPage == PolicyPage)
             {
                 RefreshPolicyPage();
+                return;
+            }
+            if (_budgetPage == TransitPage)
+            {
+                RefreshTransitManagerPage();
                 return;
             }
             var economy = _worldV2.City.Economy;

@@ -80,6 +80,7 @@ namespace XCity
                 out _, out var undo, out var redo))
             {
                 _worldV2.RememberUtilityChange(undo, redo);
+                XCityHaptics.Build();
                 _cityDirty = true;
                 CancelWorldGestureV2();
                 RefreshHudV2();

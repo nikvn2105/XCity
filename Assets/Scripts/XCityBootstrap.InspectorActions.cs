@@ -348,6 +348,7 @@ namespace XCity
             void Confirm()
             {
                 if (!remove()) { ShowToast(UiText.InvalidDemolition, ChipKind.Warning, UiIcon.Info); return; }
+                XCityHaptics.Bulldoze();
                 _cityDirty = true;
                 CloseInfoView();
                 CancelWorldGestureV2();

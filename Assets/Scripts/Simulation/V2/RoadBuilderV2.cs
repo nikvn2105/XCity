@@ -586,6 +586,8 @@ namespace XCity.V2
         }
 
         public const int DiamondInterchangeCost = 8600;
+        public const int TrumpetInterchangeCost = 14800;
+        public const int CloverleafInterchangeCost = 24500;
 
         // One undoable command changes the road type, lane configuration and lane edits of a single edge.
         public static bool TryEditEdge(RoadNetworkV2 network, EntityId edgeId, RoadKind kind, RoadEditFlags flags,
@@ -968,6 +970,259 @@ namespace XCity.V2
                 child.TrafficLoad = load;
                 n.UpdateEdge(child);
             }
+        }
+
+        private readonly struct PresetLeg
+        {
+            internal readonly int From, To;
+            internal readonly CubicBezier3D Curve;
+            internal readonly RoadKind Kind;
+            internal readonly RoadElevationMode Mode;
+
+            internal PresetLeg(int from, int to, CubicBezier3D curve, RoadKind kind, RoadElevationMode mode)
+            {
+                From = from;
+                To = to;
+                Curve = curve;
+                Kind = kind;
+                Mode = mode;
+            }
+        }
+
+        public static bool TryPlaceTrumpetInterchange(RoadNetworkV2 network, ContinuousHeightmap terrain,
+            Vec2 center, float yawRadians, bool quoteOnly, out RoadBuildPlan plan) =>
+            TryPlaceTrumpetInterchange(network, terrain, center, yawRadians, quoteOnly, out plan, out _);
+
+        public static bool TryPlaceTrumpetInterchange(RoadNetworkV2 network, ContinuousHeightmap terrain,
+            Vec2 center, float yawRadians, bool quoteOnly, out RoadBuildPlan plan, out RoadBuildUndoRecord undo)
+        {
+            undo = null;
+            plan = new RoadBuildPlan { Owner = network, Terrain = terrain, Version = network?.Version ?? 0 };
+            if (network == null || !float.IsFinite(center.X) || !float.IsFinite(center.Z) || !float.IsFinite(yawRadians))
+            {
+                plan.Failure = RoadBuildFailure.InvalidTarget;
+                return false;
+            }
+
+            float cos = MathF.Cos(yawRadians), sin = MathF.Sin(yawRadians);
+            float baseY = terrain != null ? terrain.SampleHeight(center.X, center.Z) : 0f;
+            float deckY = baseY + 5f;
+            float midY = baseY + 2.5f;
+
+            Vec3 W(float lx, float lz, float y) =>
+                new Vec3(center.X + lx * cos - lz * sin, y, center.Z + lx * sin + lz * cos);
+
+            // Nodes:
+            // 0..3: Main E-W Highway at baseY: W0(-120,0), W1(-75,0), E1(+75,0), E0(+120,0)
+            // 4..6: T-Branch N-S Highway: S0(0,+145,baseY), S1(0,+55,deckY), S2(0,-20,deckY)
+            // 7: SE elevated loop midpoint L1(+45,-55,midY)
+            var nodes = new Vec3[]
+            {
+                W(-120, 0, baseY),   // 0: W0
+                W(-75, 0, baseY),    // 1: W1
+                W(75, 0, baseY),     // 2: E1
+                W(120, 0, baseY),    // 3: E0
+                W(0, 145, baseY),    // 4: S0 (North stem ground end)
+                W(0, 55, deckY),     // 5: S1 (North stem elevated junction)
+                W(0, -20, deckY),    // 6: S2 (Overpass south end)
+                W(45, -55, midY),    // 7: L1 (Trumpet loop apex)
+            };
+
+            var legs = new PresetLeg[]
+            {
+                // Main E-W highway (Ground)
+                new PresetLeg(0, 1, CubicBezier3D.Line(nodes[0], nodes[1]), RoadKind.Highway, RoadElevationMode.Ground),
+                new PresetLeg(1, 2, CubicBezier3D.Line(nodes[1], nodes[2]), RoadKind.Highway, RoadElevationMode.Ground),
+                new PresetLeg(2, 3, CubicBezier3D.Line(nodes[2], nodes[3]), RoadKind.Highway, RoadElevationMode.Ground),
+                // T-stem highway rising smoothly (5m over 90m = 5.56% <= 7%) to overpass over main highway
+                new PresetLeg(4, 5, CubicBezier3D.Line(nodes[4], nodes[5]), RoadKind.Highway, RoadElevationMode.Elevated),
+                new PresetLeg(5, 6, CubicBezier3D.Line(nodes[5], nodes[6]), RoadKind.Highway, RoadElevationMode.Elevated),
+                // Direct outer ramp NW (W1 -> S1)
+                new PresetLeg(1, 5, new CubicBezier3D(nodes[1], W(-45, 10, baseY + 1.65f), W(-15, 40, baseY + 3.35f), nodes[5]), RoadKind.HighwayRamp, RoadElevationMode.Elevated),
+                // Direct outer ramp NE (S1 -> E1)
+                new PresetLeg(5, 2, new CubicBezier3D(nodes[5], W(15, 40, baseY + 3.35f), W(45, 10, baseY + 1.65f), nodes[2]), RoadKind.HighwayRamp, RoadElevationMode.Elevated),
+                // Trumpet loop ramp SE (S2 -> L1 -> E1)
+                new PresetLeg(6, 7, new CubicBezier3D(nodes[6], W(5, -50, baseY + 4.15f), W(25, -60, baseY + 3.35f), nodes[7]), RoadKind.HighwayRamp, RoadElevationMode.Elevated),
+                new PresetLeg(7, 2, new CubicBezier3D(nodes[7], W(68, -48, baseY + 1.65f), W(75, -24, baseY + 0.85f), nodes[2]), RoadKind.HighwayRamp, RoadElevationMode.Elevated),
+                // Semi-directional ramp SW (W1 -> S2)
+                new PresetLeg(1, 6, new CubicBezier3D(nodes[1], W(-65, -35, baseY + 1.65f), W(-25, -45, baseY + 3.35f), nodes[6]), RoadKind.HighwayRamp, RoadElevationMode.Elevated),
+            };
+
+            return BuildPresetInterchange(network, terrain, nodes, legs, TrumpetInterchangeCost, quoteOnly, plan, out undo);
+        }
+
+        public static bool TryPlaceCloverleafInterchange(RoadNetworkV2 network, ContinuousHeightmap terrain,
+            Vec2 center, float yawRadians, bool quoteOnly, out RoadBuildPlan plan) =>
+            TryPlaceCloverleafInterchange(network, terrain, center, yawRadians, quoteOnly, out plan, out _);
+
+        public static bool TryPlaceCloverleafInterchange(RoadNetworkV2 network, ContinuousHeightmap terrain,
+            Vec2 center, float yawRadians, bool quoteOnly, out RoadBuildPlan plan, out RoadBuildUndoRecord undo)
+        {
+            undo = null;
+            plan = new RoadBuildPlan { Owner = network, Terrain = terrain, Version = network?.Version ?? 0 };
+            if (network == null || !float.IsFinite(center.X) || !float.IsFinite(center.Z) || !float.IsFinite(yawRadians))
+            {
+                plan.Failure = RoadBuildFailure.InvalidTarget;
+                return false;
+            }
+
+            float cos = MathF.Cos(yawRadians), sin = MathF.Sin(yawRadians);
+            float baseY = terrain != null ? terrain.SampleHeight(center.X, center.Z) : 0f;
+            float deckY = baseY + 5f;
+            float midY = baseY + 2.5f;
+
+            Vec3 W(float lx, float lz, float y) =>
+                new Vec3(center.X + lx * cos - lz * sin, y, center.Z + lx * sin + lz * cos);
+
+            // Nodes:
+            // 0..5: E-W Highway (Ground at baseY): W0(-145), W1(-95), W2(-40), E2(+40), E1(+95), E0(+145)
+            // 6..11: N-S Highway (Elevated at deckY over center, descending to baseY at ±185): S0(-185), S1(-95), S2(-40), N2(+40), N1(+95), N0(+185)
+            // 12..15: 4 quadrant cloverleaf loop apexes at (±42, ±42, midY)
+            var nodes = new Vec3[]
+            {
+                W(-145, 0, baseY),   // 0: W0
+                W(-95, 0, baseY),    // 1: W1
+                W(-40, 0, baseY),    // 2: W2
+                W(40, 0, baseY),     // 3: E2
+                W(95, 0, baseY),     // 4: E1
+                W(145, 0, baseY),    // 5: E0
+                W(0, -185, baseY),   // 6: S0
+                W(0, -95, deckY),    // 7: S1
+                W(0, -40, deckY),    // 8: S2
+                W(0, 40, deckY),     // 9: N2
+                W(0, 95, deckY),     // 10: N1
+                W(0, 185, baseY),    // 11: N0
+                W(42, 42, midY),     // 12: NE loop apex
+                W(-42, 42, midY),    // 13: NW loop apex
+                W(-42, -42, midY),   // 14: SW loop apex
+                W(42, -42, midY),    // 15: SE loop apex
+            };
+
+            var legs = new PresetLeg[]
+            {
+                // E-W Highway (Ground)
+                new PresetLeg(0, 1, CubicBezier3D.Line(nodes[0], nodes[1]), RoadKind.Highway, RoadElevationMode.Ground),
+                new PresetLeg(1, 2, CubicBezier3D.Line(nodes[1], nodes[2]), RoadKind.Highway, RoadElevationMode.Ground),
+                new PresetLeg(2, 3, CubicBezier3D.Line(nodes[2], nodes[3]), RoadKind.Highway, RoadElevationMode.Ground),
+                new PresetLeg(3, 4, CubicBezier3D.Line(nodes[3], nodes[4]), RoadKind.Highway, RoadElevationMode.Ground),
+                new PresetLeg(4, 5, CubicBezier3D.Line(nodes[4], nodes[5]), RoadKind.Highway, RoadElevationMode.Ground),
+                // N-S Highway (Elevated overpass across E-W, 5m over 90m = 5.56% <= 7%)
+                new PresetLeg(6, 7, CubicBezier3D.Line(nodes[6], nodes[7]), RoadKind.Highway, RoadElevationMode.Elevated),
+                new PresetLeg(7, 8, CubicBezier3D.Line(nodes[7], nodes[8]), RoadKind.Highway, RoadElevationMode.Elevated),
+                new PresetLeg(8, 9, CubicBezier3D.Line(nodes[8], nodes[9]), RoadKind.Highway, RoadElevationMode.Elevated),
+                new PresetLeg(9, 10, CubicBezier3D.Line(nodes[9], nodes[10]), RoadKind.Highway, RoadElevationMode.Elevated),
+                new PresetLeg(10, 11, CubicBezier3D.Line(nodes[10], nodes[11]), RoadKind.Highway, RoadElevationMode.Elevated),
+                // 4 Outer Right-Turn Ramps
+                new PresetLeg(4, 10, new CubicBezier3D(nodes[4], W(88, 35, baseY + 1.65f), W(35, 88, baseY + 3.35f), nodes[10]), RoadKind.HighwayRamp, RoadElevationMode.Elevated),
+                new PresetLeg(10, 1, new CubicBezier3D(nodes[10], W(-35, 88, baseY + 3.35f), W(-88, 35, baseY + 1.65f), nodes[1]), RoadKind.HighwayRamp, RoadElevationMode.Elevated),
+                new PresetLeg(1, 7, new CubicBezier3D(nodes[1], W(-88, -35, baseY + 1.65f), W(-35, -88, baseY + 3.35f), nodes[7]), RoadKind.HighwayRamp, RoadElevationMode.Elevated),
+                new PresetLeg(7, 4, new CubicBezier3D(nodes[7], W(35, -88, baseY + 3.35f), W(88, -35, baseY + 1.65f), nodes[4]), RoadKind.HighwayRamp, RoadElevationMode.Elevated),
+                // 4 Inner Cloverleaf Loop Ramps (2 segments per quadrant)
+                // NE loop: E2 -> L_NE -> N2
+                new PresetLeg(3, 12, new CubicBezier3D(nodes[3], W(58, 12, baseY + 0.83f), W(58, 34, baseY + 1.67f), nodes[12]), RoadKind.HighwayRamp, RoadElevationMode.Elevated),
+                new PresetLeg(12, 9, new CubicBezier3D(nodes[12], W(34, 58, baseY + 3.33f), W(12, 58, baseY + 4.17f), nodes[9]), RoadKind.HighwayRamp, RoadElevationMode.Elevated),
+                // NW loop: N2 -> L_NW -> W2
+                new PresetLeg(9, 13, new CubicBezier3D(nodes[9], W(-12, 58, baseY + 4.17f), W(-34, 58, baseY + 3.33f), nodes[13]), RoadKind.HighwayRamp, RoadElevationMode.Elevated),
+                new PresetLeg(13, 2, new CubicBezier3D(nodes[13], W(-58, 34, baseY + 1.67f), W(-58, 12, baseY + 0.83f), nodes[2]), RoadKind.HighwayRamp, RoadElevationMode.Elevated),
+                // SW loop: W2 -> L_SW -> S2
+                new PresetLeg(2, 14, new CubicBezier3D(nodes[2], W(-58, -12, baseY + 0.83f), W(-58, -34, baseY + 1.67f), nodes[14]), RoadKind.HighwayRamp, RoadElevationMode.Elevated),
+                new PresetLeg(14, 8, new CubicBezier3D(nodes[14], W(-34, -58, baseY + 3.33f), W(-12, -58, baseY + 4.17f), nodes[8]), RoadKind.HighwayRamp, RoadElevationMode.Elevated),
+                // SE loop: S2 -> L_SE -> E2
+                new PresetLeg(8, 15, new CubicBezier3D(nodes[8], W(12, -58, baseY + 4.17f), W(34, -58, baseY + 3.33f), nodes[15]), RoadKind.HighwayRamp, RoadElevationMode.Elevated),
+                new PresetLeg(15, 3, new CubicBezier3D(nodes[15], W(58, -34, baseY + 1.67f), W(58, -12, baseY + 0.83f), nodes[3]), RoadKind.HighwayRamp, RoadElevationMode.Elevated),
+            };
+
+            return BuildPresetInterchange(network, terrain, nodes, legs, CloverleafInterchangeCost, quoteOnly, plan, out undo);
+        }
+
+        private static bool BuildPresetInterchange(RoadNetworkV2 network, ContinuousHeightmap terrain,
+            Vec3[] nodes, PresetLeg[] legs, int cost, bool quoteOnly, RoadBuildPlan plan, out RoadBuildUndoRecord undo)
+        {
+            undo = null;
+            float limit = Math.Min(network.WorldSize, terrain?.WorldSize ?? network.WorldSize);
+            var candidates = new List<EntityId>();
+            var hits = new List<CurveIntersection>();
+
+            for (int i = 0; i < legs.Length; i++)
+            {
+                var leg = legs[i];
+                var profile = RoadProfile.Get(leg.Kind);
+                var shapeFailure = Shape(leg.Curve, profile);
+                if (shapeFailure != RoadBuildFailure.None)
+                {
+                    plan.Failure = shapeFailure;
+                    return false;
+                }
+                var box = leg.Curve.ComputeBounds2D(profile.HalfWidth);
+                if (box.MinX < 0 || box.MinZ < 0 || box.MaxX > limit || box.MaxZ > limit)
+                {
+                    plan.Failure = RoadBuildFailure.OutOfBounds;
+                    return false;
+                }
+                if (terrain != null)
+                {
+                    int steps = Math.Max(4, (int)MathF.Ceiling(leg.Curve.Length / 4f));
+                    for (int s = 0; s <= steps; s++)
+                    {
+                        var p = leg.Curve.Evaluate(s / (float)steps);
+                        if (!terrain.IsLand(p.X, p.Z))
+                        {
+                            plan.Failure = RoadBuildFailure.ObstacleBlocked;
+                            return false;
+                        }
+                    }
+                }
+                network.QueryEdgesInBounds(box, candidates);
+                for (int c = 0; c < candidates.Count; c++)
+                {
+                    network.TryGetEdge(candidates[c], out var other);
+                    FindIntersectionsXZ(leg.Curve, other.Curve, hits);
+                    for (int h = 0; h < hits.Count; h++)
+                    {
+                        if (hits[h].VerticalGap < MinVerticalClearance)
+                        {
+                            plan.Failure = RoadBuildFailure.InsufficientClearance;
+                            return false;
+                        }
+                    }
+                }
+                plan.Pieces.Add(leg.Curve);
+                plan.PieceElevations.Add(leg.Mode);
+            }
+
+            plan.Elevation = legs.Length > 0 ? legs[0].Mode : RoadElevationMode.Ground;
+            plan.EstimatedCost = cost;
+            plan.Failure = RoadBuildFailure.None;
+
+            if (quoteOnly) return true;
+
+            RoadBuildUndoRecord record = null;
+            network.Execute(n =>
+            {
+                record = new RoadBuildUndoRecord(n);
+                var ids = new EntityId[nodes.Length];
+                for (int i = 0; i < nodes.Length; i++) ids[i] = n.AddNode(nodes[i]);
+                for (int i = 0; i < legs.Length; i++)
+                {
+                    var leg = legs[i];
+                    n.AddEdge(ids[leg.From], ids[leg.To], leg.Curve, leg.Kind, leg.Mode);
+                }
+                if (terrain != null)
+                {
+                    var edits = new List<HeightEdit>();
+                    for (int i = 0; i < legs.Length; i++)
+                    {
+                        if (legs[i].Mode != RoadElevationMode.Ground) continue;
+                        var curve = legs[i].Curve;
+                        var pts = new Vec3[] { curve.P0, curve.Evaluate(0.5f), curve.P3 };
+                        TerrainCutAndFill.ApplyRoadGrading(terrain, pts, RoadProfile.Get(legs[i].Kind).HalfWidth, 2, edits);
+                    }
+                    if (edits.Count > 0) n.AttachGrading(terrain, new TerrainPatchDiff(edits));
+                }
+            });
+
+            undo = record;
+            return true;
         }
     }
 }

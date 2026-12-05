@@ -10,9 +10,11 @@ namespace XCity.V2
         private readonly RestoredCityV2 _city;
         private readonly MeshBuilder _builder = new MeshBuilder();
         private readonly List<EntityId> _hits = new List<EntityId>();
+        private readonly HashSet<EntityId> _stopEdges = new HashSet<EntityId>();
         private readonly Material _material;
         private readonly Mesh _mesh = new Mesh { name = "City information" };
         private readonly GameObject _root;
+        private int _stopEdgesVersion = -1;
         private (CityOverlayMode Mode, long Tick, int Buildings, int Roads, int Transit, int Districts, int Terrain, int Zones, int UtilityLines, int X, int Z) _shown;
 
         internal CityInfoOverlayV2(Transform parent, RestoredCityV2 city)
@@ -177,10 +179,16 @@ namespace XCity.V2
         private bool HasStop(EntityId edge)
         {
             if (!edge.IsValid) return false;
-            var stops = _city.Transit.Stops;
-            for (int i = 0; i < stops.Count; i++)
-                if (stops[i].EdgeId.Value == edge) return true;
-            return false;
+            int version = _city.Transit.Version;
+            if (_stopEdgesVersion != version)
+            {
+                _stopEdges.Clear();
+                var stops = _city.Transit.Stops;
+                for (int i = 0; i < stops.Count; i++)
+                    _stopEdges.Add(stops[i].EdgeId.Value);
+                _stopEdgesVersion = version;
+            }
+            return _stopEdges.Contains(edge);
         }
 
         private static Color32 Tint(float score) => Color.Lerp(new Color(.92f, .28f, .17f), new Color(.18f, .77f, .38f), score);

@@ -9,11 +9,19 @@ namespace XCity.V2
     {
         private enum YardPhase : byte { None, Leaving, Returning }
 
-        private sealed class Service
+        private sealed class RouteGroup
         {
             internal SavedTransitRoute Route;
+            internal readonly List<Service> Units = new List<Service>();
+            internal int TotalRidership, TotalRevenue;
+        }
+
+        private sealed class Service
+        {
+            internal RouteGroup Group;
+            internal SavedTransitRoute Route;
             internal EntityId Vehicle;
-            internal int Stop, Next, Payload;
+            internal int Stop, Next, Payload, FareRevenue;
             internal int Direction = 1;
             internal float DepartureDelay;
             // Buses: the depot that owns the route's bus, whether the bus waits parked between legs, and where it is.
@@ -28,7 +36,7 @@ namespace XCity.V2
 
         private const float CatchmentRadius = 100, StopDwellSeconds = 8, StopOvershoot = 10;
         private readonly RestoredCityV2 _city;
-        private readonly Dictionary<EntityId, Service> _services = new Dictionary<EntityId, Service>();
+        private readonly Dictionary<EntityId, RouteGroup> _services = new Dictionary<EntityId, RouteGroup>();
         private readonly List<EntityId> _nearby = new List<EntityId>();
         private readonly List<EntityId> _removed = new List<EntityId>();
         private readonly List<Service> _retiring = new List<Service>();
@@ -42,29 +50,57 @@ namespace XCity.V2
 
         internal int Delivered(TransitModeV2 mode) => _delivered[(int)mode];
 
+        internal static int FarePerRider(TransitModeV2 mode) => mode switch
+        {
+            TransitModeV2.Bus => 2,
+            TransitModeV2.Metro => 4,
+            TransitModeV2.Ferry => 3,
+            TransitModeV2.RailPassenger => 5,
+            _ => 0
+        };
+
         // A road edit rebuilds the fleet: each bus reappears parked where it was and carries on from the nearest lane.
         internal void BindFleet(VehicleSimulationV2 fleet, FreightLogisticsV2 freight)
         {
             _fleet = fleet;
-            foreach (var service in _services.Values)
-                if (service.Route.Mode == (int)TransitModeV2.Bus) Respawn(service);
+            foreach (var group in _services.Values)
+            {
+                if (group.Route.Mode != (int)TransitModeV2.Bus) continue;
+                for (int i = 0; i < group.Units.Count; i++) Respawn(group.Units[i]);
+            }
             for (int i = _retiring.Count - 1; i >= 0; i--)
             {
                 Respawn(_retiring[i]);
                 if (!_retiring[i].Vehicle.IsValid) _retiring.RemoveAt(i);
             }
             freight.ServeFerryRoutes(_city.Transit);
-            freight.LoadFerry = (from, to) => Payload(TransitModeV2.Ferry, Flat(from.Land), Flat(to.Land), 60);
+            freight.LoadFerry = (from, to) => ComputePayload(TransitModeV2.Ferry, Flat(from.Land), Flat(to.Land), 60, out _);
             freight.DeliverFerry = units => _delivered[(int)TransitModeV2.Ferry] += units;
         }
 
-        internal bool HasDepot(EntityId route) => _services.TryGetValue(route, out var service) &&
-            _city.Buildings.TryGet(service.Depot, out _);
+        internal bool HasDepot(EntityId route)
+        {
+            if (!_services.TryGetValue(route, out var group)) return false;
+            for (int i = 0; i < group.Units.Count; i++)
+                if (_city.Buildings.TryGet(group.Units[i].Depot, out _)) return true;
+            return false;
+        }
+
+        internal int ActiveVehicles(EntityId route)
+        {
+            if (!_services.TryGetValue(route, out var group)) return 0;
+            int count = 0;
+            for (int i = 0; i < group.Units.Count; i++)
+                if (group.Units[i].Vehicle.IsValid) count++;
+            return count;
+        }
 
         internal int DepotRoutes(EntityId depot)
         {
             int count = 0;
-            foreach (var service in _services.Values) if (service.Depot == depot) count++;
+            foreach (var group in _services.Values)
+                for (int i = 0; i < group.Units.Count; i++)
+                    if (group.Units[i].Depot == depot) count++;
             foreach (var service in _retiring) if (service.Depot == depot) count++;
             return count;
         }
@@ -75,29 +111,44 @@ namespace XCity.V2
             for (int i = _retiring.Count - 1; i >= 0; i--)
                 if (!StepRetiring(_retiring[i], dt)) _retiring.RemoveAt(i);
             bool night = clockMinutes >= 22 * 60 + 30 || clockMinutes < 5 * 60;
-            foreach (var service in _services.Values)
+            foreach (var group in _services.Values)
             {
-                var mode = (TransitModeV2)service.Route.Mode;
-                if (mode == TransitModeV2.Bus)
+                var mode = (TransitModeV2)group.Route.Mode;
+                for (int u = 0; u < group.Units.Count; u++)
                 {
-                    StepBus(service, dt, night);
-                    continue;
-                }
-                if (service.Vehicle.IsValid)
-                {
-                    if (_city.Rails.HasTrain(service.Vehicle))
+                    var service = group.Units[u];
+                    if (mode == TransitModeV2.Bus)
                     {
-                        if (!_city.Rails.HasArrived(service.Vehicle)) continue;
-                        _city.Rails.RemoveTrain(service.Vehicle);
-                        _delivered[(int)mode] += service.Payload;
+                        StepBus(service, dt, night);
+                        continue;
                     }
-                    service.Vehicle = default;
-                    service.Stop = service.Next;
-                    service.DepartureDelay = 8;
+                    if (service.Vehicle.IsValid)
+                    {
+                        if (_city.Rails.HasTrain(service.Vehicle))
+                        {
+                            if (!_city.Rails.HasArrived(service.Vehicle)) continue;
+                            _city.Rails.RemoveTrain(service.Vehicle);
+                            _delivered[(int)mode] += service.Payload;
+                            RecordDelivery(service);
+                        }
+                        service.Vehicle = default;
+                        service.Payload = 0;
+                        service.FareRevenue = 0;
+                        service.Stop = service.Next;
+                        service.DepartureDelay = 8;
+                    }
+                    service.DepartureDelay -= dt;
+                    if (service.DepartureDelay <= 0) Depart(service, mode);
                 }
-                service.DepartureDelay -= dt;
-                if (service.DepartureDelay <= 0) Depart(service, mode);
             }
+        }
+
+        private void RecordDelivery(Service service)
+        {
+            if (service.Group == null || service.Payload <= 0) return;
+            service.Group.TotalRidership += service.Payload;
+            service.Group.TotalRevenue += service.FareRevenue;
+            _city.Transit.RecordRouteStats(service.Route.Id.Value, service.Group.TotalRidership, service.Group.TotalRevenue);
         }
 
         private void SyncRoutes()
@@ -111,18 +162,56 @@ namespace XCity.V2
                     if (route.Id.Value == pair.Key) { found = true; break; }
                 if (found) continue;
                 // A bus finishes its leg to the next stop, then drives back to its depot.
-                if (pair.Value.Route.Mode == (int)TransitModeV2.Bus)
+                for (int i = 0; i < pair.Value.Units.Count; i++)
                 {
-                    if (pair.Value.Vehicle.IsValid) _retiring.Add(pair.Value);
+                    var unit = pair.Value.Units[i];
+                    if (unit.Route.Mode == (int)TransitModeV2.Bus)
+                    {
+                        if (unit.Vehicle.IsValid) _retiring.Add(unit);
+                    }
+                    else _city.Rails.RemoveTrain(unit.Vehicle);
                 }
-                else _city.Rails.RemoveTrain(pair.Value.Vehicle);
                 _removed.Add(pair.Key);
             }
             foreach (var id in _removed) _services.Remove(id);
             foreach (var route in _city.Transit.Routes)
-                if (route.Stops?.Length >= 2 && route.Mode != (int)TransitModeV2.Ferry &&
-                    !_services.ContainsKey(route.Id.Value))
-                    _services.Add(route.Id.Value, new Service { Route = route });
+            {
+                if (route.Stops?.Length < 2 || route.Mode == (int)TransitModeV2.Ferry) continue;
+                if (!_services.TryGetValue(route.Id.Value, out var group))
+                {
+                    group = new RouteGroup { Route = route };
+                    _services.Add(route.Id.Value, group);
+                }
+                else
+                {
+                    group.Route = route;
+                    for (int i = 0; i < group.Units.Count; i++) group.Units[i].Route = route;
+                }
+                int desired = route.TargetVehicles > 0
+                    ? Math.Clamp(route.TargetVehicles, 1, TransitSystemV2.MaxTargetVehicles)
+                    : 1;
+                while (group.Units.Count < desired)
+                {
+                    int idx = group.Units.Count;
+                    group.Units.Add(new Service
+                    {
+                        Group = group,
+                        Route = route,
+                        DepartureDelay = idx == 0 ? 0f : idx * 4f
+                    });
+                }
+                while (group.Units.Count > desired)
+                {
+                    int last = group.Units.Count - 1;
+                    var unit = group.Units[last];
+                    group.Units.RemoveAt(last);
+                    if (unit.Route.Mode == (int)TransitModeV2.Bus)
+                    {
+                        if (unit.Vehicle.IsValid) _retiring.Add(unit);
+                    }
+                    else _city.Rails.RemoveTrain(unit.Vehicle);
+                }
+            }
         }
 
         private void Depart(Service service, TransitModeV2 mode)
@@ -165,8 +254,8 @@ namespace XCity.V2
                 }
                 else if (!_city.Lanes.TryFindBusStopLane(a, out start, out startDistance)) return;
                 if (!DriveBus(service, start, startDistance, b)) return;
-                service.Payload = Payload(mode, Flat(edgeA.Curve.Evaluate(edgeA.Curve.ParameterAtDistance(a.Distance))),
-                    Flat(edgeB.Curve.Evaluate(edgeB.Curve.ParameterAtDistance(b.Distance))), 40);
+                service.Payload = ComputePayload(mode, Flat(edgeA.Curve.Evaluate(edgeA.Curve.ParameterAtDistance(a.Distance))),
+                    Flat(edgeB.Curve.Evaluate(edgeB.Curve.ParameterAtDistance(b.Distance))), 40, out service.FareRevenue);
                 return;
             }
             if (!_city.Buildings.TryGet(from.Value, out var origin) || !_city.Buildings.TryGet(to.Value, out var destination)) return;
@@ -177,7 +266,7 @@ namespace XCity.V2
             int cars = freight ? _city.Transit.FreightCars(from.Value, to.Value) : mode == TransitModeV2.Metro ? 3 : 4;
             service.Vehicle = _city.Rails.DispatchTrain(startNode, endNode, cars, freight ? 10 : 14, freight);
             if (service.Vehicle.IsValid)
-                service.Payload = Payload(mode, Flat(origin.Position), Flat(destination.Position), cars * (freight ? 8 : 40));
+                service.Payload = ComputePayload(mode, Flat(origin.Position), Flat(destination.Position), cars * (freight ? 8 : 40), out service.FareRevenue);
         }
 
         private static Vec2 Flat(Vec3 p) => new Vec2(p.X, p.Z);
@@ -205,7 +294,9 @@ namespace XCity.V2
                 if (bus.DwellTimer > 0 && service.Payload > 0)
                 {
                     _delivered[(int)TransitModeV2.Bus] += service.Payload;
+                    RecordDelivery(service);
                     service.Payload = 0;
+                    service.FareRevenue = 0;
                     service.Stop = service.Next;
                 }
                 if (bus.Active && !bus.Parked) return;
@@ -490,6 +581,37 @@ namespace XCity.V2
             _fleet.Despawn(service.Vehicle);
             service.Vehicle = default;
             service.Docked = false;
+        }
+
+        internal bool IsFreeTransit(Vec2 from, Vec2 to)
+        {
+            var districts = _city.Districts;
+            if (districts == null) return false;
+            if (districts.TryFindDistrictAt(from, out var d1) &&
+                ((CityPolicy)districts.PolicyFlagsAt(d1) & CityPolicy.FreePublicTransit) != 0)
+                return true;
+            if (districts.TryFindDistrictAt(to, out var d2) &&
+                ((CityPolicy)districts.PolicyFlagsAt(d2) & CityPolicy.FreePublicTransit) != 0)
+                return true;
+            return false;
+        }
+
+        private int ComputePayload(TransitModeV2 mode, Vec2 from, Vec2 to, int capacity, out int fareRevenue)
+        {
+            int riders = Payload(mode, from, to, capacity);
+            if (mode == TransitModeV2.RailFreight)
+            {
+                fareRevenue = 0;
+                return riders;
+            }
+            if (IsFreeTransit(from, to))
+            {
+                riders = (riders * 125 + 50) / 100;
+                fareRevenue = 0;
+                return riders;
+            }
+            fareRevenue = riders * FarePerRider(mode);
+            return riders;
         }
 
         private int Payload(TransitModeV2 mode, Vec2 from, Vec2 to, int capacity)

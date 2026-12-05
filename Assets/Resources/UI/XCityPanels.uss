@@ -243,3 +243,46 @@
 .x-crash-log { max-width: 620px; max-height: 520px; }
 .x-crash-log__scroll { flex-grow: 1; margin-top: 8px; padding: 6px; background-color: var(--neutral-bg); }
 .x-crash-log__text { white-space: normal; }
+
+/* Transit Manager */
+.x-transit { flex-grow: 1; flex-shrink: 1; }
+.x-transit__head {
+    flex-direction: row;
+    align-items: center;
+    padding: 0 12px 6px 12px;
+    border-bottom-width: 1px;
+    border-bottom-color: var(--line);
+    margin-bottom: var(--space-2);
+}
+.x-transit__head-route { flex-grow: 1; color: var(--text-2); }
+.x-transit__head-vehicles { width: 156px; -unity-text-align: middle-center; color: var(--text-2); }
+.x-transit__head-actions { width: 124px; }
+.x-transit__scroll { flex-grow: 1; flex-shrink: 1; }
+.x-transit__empty { padding: var(--space-4); color: var(--text-2); white-space: normal; }
+.x-transit-row {
+    flex-direction: row;
+    align-items: center;
+    padding: var(--space-2) var(--space-3);
+    margin-bottom: var(--space-2);
+    border-radius: var(--radius-button);
+    border-width: 1px;
+    border-color: var(--line);
+    background-color: var(--glass-strong);
+}
+.x-transit-row__color {
+    width: 28px;
+    height: 28px;
+    margin: 0 10px 0 0;
+    padding: 0;
+    flex-shrink: 0;
+    border-width: 1px;
+    border-color: var(--line-top);
+    border-radius: var(--radius-chip);
+}
+.x-transit-row__info { flex-grow: 1; flex-shrink: 1; margin-right: var(--space-2); }
+.x-transit-row__name { color: var(--text); }
+.x-transit-row__meta { color: var(--text-2); }
+.x-transit-row__vehicles { flex-direction: row; align-items: center; flex-shrink: 0; margin-right: var(--space-2); }
+.x-transit-row__veh-val { width: 64px; -unity-text-align: middle-center; color: var(--accent); }
+.x-transit-row__actions { flex-direction: row; align-items: center; flex-shrink: 0; }
+.x-transit-row__action { min-width: 56px; margin-left: var(--space-1); padding: 0 10px; }

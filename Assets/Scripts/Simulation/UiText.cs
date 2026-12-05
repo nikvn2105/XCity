@@ -352,6 +352,18 @@ namespace XCity
         public const string RecyclingPolicyDescription = "Giảm 20% rác. Tốn 25 cho mỗi 100 đơn vị rác mỗi lượt.";
         public const string TaxIncentiveFee = "$0/lượt";
         public const string RecyclingPolicyFee = "$25/100 đơn vị rác/lượt";
+        public const string NoHeavyTrafficPolicy = "Cấm xe tải nặng";
+        public const string NoHeavyTrafficDescription =
+            "Cấm xe tải nặng đi xuyên qua quận, giảm tiếng ồn và ô nhiễm không khí cho khu dân cư.";
+        public const string NoHeavyTrafficFee = "$0/lượt";
+        public const string FreePublicTransitPolicy = "Miễn phí xe công cộng";
+        public const string FreePublicTransitDescription =
+            "Miễn vé công cộng trong quận, tăng +5 hài lòng dân cư và +25% lượt khách nhờ trợ giá.";
+        public const string FreePublicTransitFee = "Trợ giá theo dân số/lượt";
+        public const string HighTechFocusPolicy = "Ưu tiên công nghệ cao";
+        public const string HighTechFocusDescription =
+            "Tăng +10 giá đất và tăng 15% thuế văn phòng, công nghiệp sạch trong quận.";
+        public const string HighTechFocusFee = "$4 × cấp nhà/lượt";
 
         public const string Income = "Thu";
         public const string Spending = "Chi";
@@ -587,6 +599,16 @@ namespace XCity
         internal static string RoundaboutSizeButton(float radius) => radius <= 15f ? "Nhỏ 14 m" : radius <= 22f ? "Vừa 20 m" : "Lớn 28 m";
         internal static string RoundaboutReview(float radius, int price, bool affordable) =>
             $"Vòng xoay {RoundaboutSizeButton(radius)} · ${price:N0}" + (affordable ? "" : " · Không đủ tiền");
+        internal const string TrumpetInterchange = "Nút giao Kèn";
+        internal const string CloverleafInterchange = "Nút giao Hoa thị";
+        internal const string TrumpetInterchangeHint = "Nút giao chữ T lập thể cho cao tốc. Chạm vị trí đặt, xoay góc rồi xác nhận.";
+        internal const string CloverleafInterchangeHint = "Nút giao 4 nhánh lập thể cho hai tuyến cao tốc. Chạm vị trí đặt, xoay góc rồi xác nhận.";
+        internal const string InterchangeRotateLeft = "Xoay −15°";
+        internal const string InterchangeRotateRight = "Xoay +15°";
+        internal static string InterchangeReview(string name, int price, float degrees, bool affordable, V2.RoadBuildFailure failure) =>
+            failure != V2.RoadBuildFailure.None
+                ? $"{name} · {RoadFailure(failure)}"
+                : $"{name} · ${price:N0} · {System.Math.Round(degrees)}°" + (affordable ? "" : " · " + CampusFunds);
         internal const string ReverseLane = "Đảo chiều";
         internal const string ExtendYard = "Mở rộng bãi";
         internal const string PaintZones = "Tô khu";
@@ -1068,7 +1090,27 @@ namespace XCity
         internal const string SettingsWeather = "Thời tiết";
         internal static readonly string[] OffOn = { "Tắt", "Bật" };
         internal static readonly string[] SettingsWeatherModes = { "Tự động", "Luôn nắng" };
-        internal static readonly string[] BudgetTabs = { Budget, Policies, Statistics };
+        internal const string TransitTab = "Vận tải";
+        internal const string TransitEmpty = "Chưa có tuyến công cộng nào. Hãy tạo tuyến xe buýt, metro, tàu hỏa hoặc phà từ thanh xây dựng.";
+        internal const string TransitHeaderRoute = "Tuyến";
+        internal const string TransitHeaderVehicles = "Số xe";
+        internal const string TransitVehiclesAuto = "Tự động";
+        internal static string TransitVehiclesCount(int target) => target <= 0 ? TransitVehiclesAuto : $"{target} xe";
+        internal static string TransitModeLabel(V2.TransitModeV2 mode) => mode switch
+        {
+            V2.TransitModeV2.Bus => "Xe buýt",
+            V2.TransitModeV2.Metro => "Metro",
+            V2.TransitModeV2.Ferry => "Phà",
+            V2.TransitModeV2.RailFreight => "Tàu hàng",
+            _ => "Tàu khách"
+        };
+        internal static string TransitRouteSummary(V2.TransitModeV2 mode, int stops, int riders, int revenue) =>
+            $"{TransitModeLabel(mode)} · {stops:N0} trạm · {riders:N0} khách · ${revenue:N0}";
+        internal const string TransitChangeColor = "Đổi màu";
+        internal const string TransitFocusRoute = "Xem";
+        internal const string TransitDeleteRoute = "Xóa";
+        internal static string TransitRouteDeleted(string name) => $"Đã xóa {name}";
+        internal static readonly string[] BudgetTabs = { Budget, Policies, Statistics, TransitTab };
         internal static string BudgetTotal(string name, int amount) => $"{name} ${amount:N0}";
         internal static string TaxIncentiveLoss(int amount) => $"{TaxIncentive} −${amount:N0}";
         internal static string StatsSorted(string column, bool descending) => $"{column} {StatsTrend(descending ? -1 : 1)}";
