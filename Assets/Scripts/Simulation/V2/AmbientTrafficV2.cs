@@ -10,7 +10,8 @@ namespace XCity.V2
         CommutingOut,
         ParkedAtDestination,
         ReturningHome,
-        OutsideThrough
+        OutsideThrough,
+        LeavingCity
     }
 
     /// <summary>
@@ -22,6 +23,7 @@ namespace XCity.V2
     {
         private const float ParkingLotSearchRadiusSq = 65f * 65f;
         private const float CurbSearchRadiusSq = 48f * 48f;
+        private const float ExtendedCurbSearchRadiusSq = 120f * 120f;
         private const int ParkingLotCapacity = 12;
 
         private sealed class TrackedCar
@@ -127,7 +129,7 @@ namespace XCity.V2
                 if (agent.Active) continue;
 
                 // Arrived at end of route.
-                if (car.Phase == AmbientCarPhase.OutsideThrough)
+                if (car.Phase == AmbientCarPhase.OutsideThrough || car.Phase == AmbientCarPhase.LeavingCity)
                 {
                     _fleet.Despawn(car.VehicleId);
                     ReleaseCarTracking(car);
@@ -140,12 +142,22 @@ namespace XCity.V2
                     ? AmbientCarPhase.ParkedAtDestination
                     : AmbientCarPhase.ParkedAtHome;
 
-                if (!TryParkNearBuilding(car, arrivalBuilding, parkedPhase))
-                {
-                    _fleet.Despawn(car.VehicleId);
-                    ReleaseCarTracking(car);
-                    _cars.RemoveAt(i);
-                }
+                if (TryParkNearBuilding(car, arrivalBuilding, parkedPhase, CurbSearchRadiusSq))
+                    continue;
+                if (TryParkNearBuilding(car, arrivalBuilding, parkedPhase, ExtendedCurbSearchRadiusSq))
+                    continue;
+
+                // Never vanish in the street: if commuting destination is full, drive back home;
+                // if home curb is completely full, pull into the home's own driveway or leave via highway gate.
+                if (car.Phase == AmbientCarPhase.CommutingOut && TryRouteCarToBuilding(car, agent.CurrentLane, agent.Distance, car.HomeId, AmbientCarPhase.ReturningHome))
+                    continue;
+                if (TryParkInHomeDriveway(car, arrivalBuilding, parkedPhase))
+                    continue;
+                if (TryRouteCarToExitGate(car, agent.CurrentLane, agent.Distance))
+                    continue;
+                // Last-resort hold at curb/driveway rather than vanishing mid-street.
+                if (TryParkInHomeDriveway(car, car.HomeId, AmbientCarPhase.ParkedAtHome))
+                    continue;
             }
 
             _spawnTimer -= dt;
@@ -341,7 +353,7 @@ namespace XCity.V2
             return false;
         }
 
-        private bool TryParkNearBuilding(TrackedCar car, EntityId buildingId, AmbientCarPhase parkedPhase)
+        private bool TryParkNearBuilding(TrackedCar car, EntityId buildingId, AmbientCarPhase parkedPhase, float curbRadiusSq)
         {
             if (!_buildings.TryGet(buildingId, out var target)) return false;
             var targetPos = new Vec2(target.Position.X, target.Position.Z);
@@ -399,7 +411,7 @@ namespace XCity.V2
                 var lane = _lanes.EdgeLanes[slot.Lane.Index];
                 _lanes.SampleLane(slot.Lane, slot.Distance, out var p, out _);
                 float dSq = Vec2.DistanceSq(accessPoint, new Vec2(p.X, p.Z));
-                if (dSq > CurbSearchRadiusSq) continue;
+                if (dSq > curbRadiusSq) continue;
                 // Prefer curb slots on the building's own street segment.
                 float score = lane.EdgeId == target.Access.EdgeId ? dSq * 0.5f : dSq + 16f;
                 if (score < bestScore)
@@ -460,11 +472,12 @@ namespace XCity.V2
                 TryFindAccessLane(lot.Access, out startLane, out startDist))
             {
             }
+            else if (_buildings.TryGet(car.HomeId, out var homeB) && TryFindAccessLane(homeB.Access, out startLane, out startDist))
+            {
+            }
             else
             {
-                _fleet.Despawn(car.VehicleId);
-                ReleaseCarTracking(car);
-                _cars.RemoveAt(index);
+                car.DwellTimer = 15f;
                 return;
             }
 
@@ -490,6 +503,54 @@ namespace XCity.V2
             car.ParkedCurbSlot = -1;
             car.TargetId = nextBuildingId;
             car.Phase = nextPhase;
+        }
+
+        private bool TryParkInHomeDriveway(TrackedCar car, EntityId buildingId, AmbientCarPhase parkedPhase)
+        {
+            if (!_buildings.TryGet(buildingId, out var b)) return false;
+            var pos = b.Access.IsValid
+                ? new Vec3((b.Position.X + b.Access.RoadPoint.X) * 0.5f, b.Position.Y, (b.Position.Z + b.Access.RoadPoint.Z) * 0.5f)
+                : b.Position;
+            var fwd = b.Access.IsValid && b.Access.OutwardNormal.LengthSq > 1e-6f
+                ? new Vec3(-b.Access.OutwardNormal.Z, 0f, b.Access.OutwardNormal.X)
+                : new Vec3(MathF.Cos(b.YawRadians), 0f, MathF.Sin(b.YawRadians));
+            if (!_fleet.ParkAtPose(car.VehicleId, pos, fwd)) return false;
+            ReleaseLotBay(car);
+            car.ParkedCurbSlot = -1;
+            car.Phase = parkedPhase;
+            car.DwellTimer = 14f + (NextUInt() % 18u);
+            return true;
+        }
+
+        private bool TryRouteCarToBuilding(TrackedCar car, LaneId fromLane, float fromDist, EntityId destBuildingId, AmbientCarPhase nextPhase)
+        {
+            if (!_buildings.TryGet(destBuildingId, out var dest) || !dest.Access.IsValid) return false;
+            if (!TryFindPathToAccess(fromLane, dest.Access, out float destDist)) return false;
+            if (_route.Count == 1 && destDist <= fromDist + 1f) return false;
+            if (!_fleet.UnparkAndRoute(car.VehicleId, _route, fromDist, destDist)) return false;
+            ReleaseLotBay(car);
+            car.ParkedCurbSlot = -1;
+            car.TargetId = destBuildingId;
+            car.Phase = nextPhase;
+            return true;
+        }
+
+        private bool TryRouteCarToExitGate(TrackedCar car, LaneId fromLane, float fromDist)
+        {
+            if (_exitLanes.Count == 0) return false;
+            int offset = (int)(NextUInt() % (uint)_exitLanes.Count);
+            for (int i = 0; i < _exitLanes.Count; i++)
+            {
+                var exit = _exitLanes[(offset + i) % _exitLanes.Count];
+                if (!_lanes.FindVehiclePath(fromLane, exit, RoadLaneAgents.Car, _route)) continue;
+                if (_route.Count == 1) continue;
+                if (!_fleet.UnparkAndRoute(car.VehicleId, _route, fromDist)) continue;
+                ReleaseLotBay(car);
+                car.ParkedCurbSlot = -1;
+                car.Phase = AmbientCarPhase.LeavingCity;
+                return true;
+            }
+            return false;
         }
 
         private bool TryFindAccessLane(in RoadAccessPoint access, out LaneId laneId, out float distance)

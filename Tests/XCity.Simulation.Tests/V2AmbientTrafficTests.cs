@@ -93,5 +93,35 @@ namespace XCity.Tests
             }
             Assert.True(traffic.LotParkedCount >= 1, "Car should prefer parking inside a nearby ParkingLot.");
         }
+
+        [Fact]
+        public void ArrivingCarNeverVanishesInCityWhenAllCurbSlotsAreFull()
+        {
+            var (_, _, buildings, lanes, signals, fleet) = CreateRoadTown(withParkingLot: false);
+            var traffic = new AmbientTrafficV2(buildings, lanes, fleet, maxVehicles: 1);
+
+            // Spawn the migrant car first, then occupy every curb slot on the map.
+            for (int i = 0; i < 20 && traffic.ActiveVehicleCount == 0; i++)
+            {
+                signals.Step(0.1f);
+                fleet.Step(0.1f);
+                traffic.Step(0.1f);
+            }
+            Assert.Equal(1, traffic.ActiveVehicleCount);
+            var carId = fleet.GetVehicle(0).Id;
+            for (int s = 0; s < fleet.ParkingSlots.Count; s++)
+                fleet.TryReserveParkingSlot(carId, s);
+
+            // Run well past arrival: car must NOT vanish mid-city; it must stay parked in its home driveway.
+            for (int i = 0; i < 300; i++)
+            {
+                signals.Step(0.1f);
+                fleet.Step(0.1f);
+                traffic.Step(0.1f);
+            }
+            Assert.Equal(1, traffic.ActiveVehicleCount);
+            Assert.True(fleet.TryGetVehicle(carId, out var state));
+            Assert.True(state.Active && state.Parked, "Car must park in home driveway instead of vanishing in the street.");
+        }
     }
 }
