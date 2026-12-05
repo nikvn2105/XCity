@@ -117,6 +117,14 @@ namespace XCity
         internal static readonly string[] RowHouseModels = { "Mái đầu hồi", "Mái thái", "Sân thượng giật cấp" };
         internal static readonly string[] TubeHouseModels = { "Tum thang kem", "Tum thang xanh ngọc", "Mái tôn vàng nghệ", "Mái tôn hồng kem" };
         internal const string TubeHouse = "Nhà ống";
+        internal const string VnWholesaleMarket = "Chợ trung tâm / Chợ đầu mối";
+        internal const string VnSupermarket = "Siêu thị & Điện máy";
+        internal const string VnShophouseRow = "Khu Shophouse thương mại";
+        internal const string VnShoppingPlaza = "Trung tâm Thương mại (Vincom/Lotte)";
+        internal const string VnMegaMall = "Đại siêu thị (Aeon Mall / GO!)";
+        internal const string VnGradeATower = "Tháp Văn phòng hạng A / Tổ hợp KS";
+        internal static string CommercialJobs(int jobs) => $"{jobs:N0} việc làm";
+        internal static string BuildingMetreDimensions(int widthM, int depthM) => $"{widthM}m × {depthM}m";
         internal static readonly string[] VillaModels = { "Mái đầu hồi", "Mái thái", "Mái bằng" };
         internal static readonly string[] ApartmentModels = { "Tháp giữa", "Ban công so le", "Ban công rộng" };
         internal static readonly string[] MarketModels = { "Mái đầu hồi", "Mái thái", "Hai gian mái" };

@@ -603,7 +603,7 @@ namespace XCity.V2
                 else if (b.Type == CellType.Commercial)
                 {
                     retail += jobs;
-                    if (b.Model == BuildingModel.Office || b.Model == BuildingModel.OfficeTower) officeJobs += jobs;
+                    if (b.Model == BuildingModel.Office || b.Model == BuildingModel.OfficeTower || b.Model == BuildingModel.VnGradeATower) officeJobs += jobs;
                 }
                 else industry += jobs;
 
@@ -641,7 +641,7 @@ namespace XCity.V2
                     rate = Math.Max(0, rate - TaxRules.TaxIncentivePoints);
                 int tax = taxable * TaxRules.EffectiveTaxRate(rate) / 20;
                 if ((policy & CityPolicy.HighTechFocus) != 0 &&
-                    (b.Model == BuildingModel.Office || b.Model == BuildingModel.OfficeTower || b.Type == CellType.Industrial))
+                    (b.Model == BuildingModel.Office || b.Model == BuildingModel.OfficeTower || b.Model == BuildingModel.VnGradeATower || b.Type == CellType.Industrial))
                     tax = (tax * 115 + 50) / 100;
                 Book(b.DistrictId, tax);
                 budget.TaxIncentiveLoss += nominal - tax;

@@ -182,8 +182,11 @@ namespace XCity
                 BuildingModel.Apartment => UiIcon.Apartment,
                 BuildingModel.RowHouse or BuildingModel.TubeHouse => UiIcon.Home,
                 BuildingModel.Office => UiIcon.Domain,
-                BuildingModel.OfficeTower or BuildingModel.ShoppingMall => UiIcon.Business,
-                BuildingModel.Market or BuildingModel.HighStreet or BuildingModel.NightMarket => UiIcon.Store,
+                BuildingModel.OfficeTower or BuildingModel.ShoppingMall or BuildingModel.VnShoppingPlaza or
+                    BuildingModel.VnMegaMall or BuildingModel.VnGradeATower => UiIcon.Business,
+                BuildingModel.Market or BuildingModel.HighStreet or BuildingModel.NightMarket or
+                    BuildingModel.VnWholesaleMarket or BuildingModel.VnSupermarket or
+                    BuildingModel.VnShophouseRow => UiIcon.Store,
                 BuildingModel.Workshop => UiIcon.Construction,
                 BuildingModel.Warehouse or BuildingModel.FarmWarehouse => UiIcon.Warehouse,
                 BuildingModel.Factory or BuildingModel.RiceMill => UiIcon.Factory,
@@ -266,12 +269,13 @@ namespace XCity
                         ModelOption(BuildTool.Residential, BuildingModel.RowHouse),
                         ModelOption(BuildTool.Residential, BuildingModel.Villa),
                         ModelOption(BuildTool.Residential, BuildingModel.Apartment),
-                        ModelOption(BuildTool.Commercial, BuildingModel.Market),
                         ModelOption(BuildTool.Commercial, BuildingModel.NightMarket),
-                        ModelOption(BuildTool.Commercial, BuildingModel.HighStreet),
-                        ModelOption(BuildTool.Commercial, BuildingModel.ShoppingMall),
-                        ModelOption(BuildTool.Commercial, BuildingModel.Office),
-                        ModelOption(BuildTool.Commercial, BuildingModel.OfficeTower),
+                        ModelOption(BuildTool.Commercial, BuildingModel.VnWholesaleMarket),
+                        ModelOption(BuildTool.Commercial, BuildingModel.VnSupermarket),
+                        ModelOption(BuildTool.Commercial, BuildingModel.VnShophouseRow),
+                        ModelOption(BuildTool.Commercial, BuildingModel.VnShoppingPlaza),
+                        ModelOption(BuildTool.Commercial, BuildingModel.VnMegaMall),
+                        ModelOption(BuildTool.Commercial, BuildingModel.VnGradeATower),
                         ModelOption(BuildTool.Industrial, BuildingModel.Workshop),
                         ModelOption(BuildTool.Industrial, BuildingModel.Warehouse),
                         ModelOption(BuildTool.Industrial, BuildingModel.Factory)),
@@ -529,6 +533,14 @@ namespace XCity
             if (ServiceCatalog.CivicTier(option.Model) != 0)
                 return UiText.Price(item.Cost, false) + " · " + UiText.SchoolDimensions(BuildingCatalog.Footprint(option.Model)) +
                     "\n" + UiText.Upkeep(upkeep) + "\n" + UiText.RadiusMeters(radiusMeters);
+            if (BuildingRules.IsVietnamCommercial(option.Model))
+            {
+                var fp = BuildingCatalog.Footprint(option.Model);
+                var facts = new BuildingFacts { Type = CellType.Commercial, Model = option.Model, Level = 1 };
+                return UiText.Price(item.Cost, false) + " · " +
+                    UiText.BuildingMetreDimensions(fp.Width * 4, fp.Depth * 4) + "\n" +
+                    UiText.CommercialJobs(ServiceCatalog.Jobs(facts));
+            }
             if (item.Type == CellType.Residential || item.Type == CellType.Commercial)
             {
                 Density density = BuildingCatalog.DensityOf(option.Model);

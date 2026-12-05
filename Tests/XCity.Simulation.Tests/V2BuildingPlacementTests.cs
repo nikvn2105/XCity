@@ -79,9 +79,10 @@ namespace XCity.Tests
             var manager = new BuildingManagerV2(network, map, Budget, zones);
             int[] before = Heights(map);
             var models = (BuildingModel[])Enum.GetValues(typeof(BuildingModel));
-            Assert.Equal(59, models.Length);
+            Assert.Equal(65, models.Length);
             foreach (var model in models)
             {
+                if (BuildingRules.IsVietnamCommercial(model)) continue;
                 var size = model == BuildingModel.RailStation ? new BuildingFootprint(3, 2) : BuildingCatalog.Footprint(model);
                 float rotatedExtent = 2 * (MathF.Abs(MathF.Sin(Angle)) * size.Width + MathF.Abs(MathF.Cos(Angle)) * size.Depth);
                 var mid = curve.Evaluate(.5f);

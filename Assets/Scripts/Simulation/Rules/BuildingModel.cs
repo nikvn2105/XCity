@@ -63,6 +63,12 @@ namespace XCity
         LargeWaterPump,
         WastewaterWorks,
         RiceMill,
-        TubeHouse
+        TubeHouse,
+        VnWholesaleMarket,
+        VnSupermarket,
+        VnShophouseRow,
+        VnShoppingPlaza,
+        VnMegaMall,
+        VnGradeATower
     }
 }

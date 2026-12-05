@@ -68,6 +68,7 @@ namespace XCity.V2
             int shore = 0, inland = 0;
             foreach (BuildingModel model in Enum.GetValues(typeof(BuildingModel)))
             {
+                if (BuildingRules.IsVietnamCommercial(model)) continue;
                 if (BuildingManagerV2.NeedsShore(model))
                 {
                     float z = 135 + shore++ * 85;
