@@ -132,15 +132,33 @@ namespace XCity
             void BuildNamed(BuildingVisual cell)
             {
                 BuildingFootprint footprint = BuildingCatalog.Footprint(cell.Model);
+                float widthM = footprint.Width * CellSize;
+                float depthM = footprint.Depth * CellSize;
                 if (cell.Type == CellType.School)
                     BuildingMeshFactory.BuildSchoolCampus(builder, cell, Vector3.zero, 0,
-                        footprint.Width * CellSize, footprint.Depth * CellSize, detailed: true);
+                        widthM, depthM, detailed: true);
+                else if (BuildingRules.IsVietnamIndustrial(cell.Model))
+                    BuildingMeshFactory.BuildVietnamIndustrial(builder, cell.Model,
+                        widthM, depthM, cell.Height, detail: true);
+                else if (BuildingRules.IsVietnamCommercial(cell.Model))
+                    BuildingMeshFactory.BuildVietnamCommercial(builder, cell.Model,
+                        widthM, depthM, cell.Height, detail: true);
+                else if (BuildingRules.IsVietnamResidential(cell.Model))
+                    BuildingMeshFactory.BuildVietnamResidential(builder, cell.Model,
+                        widthM, depthM, cell.Height, cell.Style > 0 ? cell.Style - 1 : 0, detail: true);
                 else if (BuildingRules.IsMarinePort(cell.Model))
                 {
                     BuildingMeshFactory.BuildMarinePort(builder, cell.Model, Vector3.zero, 0, CellSize, detail: true);
-                    float halfWidth = footprint.Width * CellSize * .5f;
-                    float quay = footprint.Depth * CellSize * .5f;
-                    builder.AddFlatQuad(-halfWidth, quay, halfWidth, quay + 4f,
+                    float halfWidth = widthM * .5f;
+                    float quay = depthM * .5f;
+                    float waterExtend = cell.Model switch
+                    {
+                        BuildingModel.CargoPort => 26f,
+                        BuildingModel.FerryTerminal => 20f,
+                        BuildingModel.Marina => 36f,
+                        _ => 8f
+                    };
+                    builder.AddFlatQuad(-halfWidth, quay, halfWidth, quay + waterExtend,
                         WaterSurface.SeaLevel - .05f, new Color32(55, 120, 143, 255));
                 }
                 else if (BuildingRules.IsFarm(cell.Model) || BuildingRules.IsFarmFreightBuilding(cell.Model))
@@ -541,15 +559,51 @@ namespace XCity
             void CaptureMesh(string key, Bounds? customBounds = null, Action prepare = null)
             {
                 if (customBounds == null && mesh.vertexCount == 0) throw new InvalidOperationException($"Empty build-card mesh: {key}.");
-                Bounds bounds = customBounds ?? mesh.bounds;
-                Vector3 e = bounds.extents;
-                Vector3 right = camera.transform.right, up = camera.transform.up;
-                float halfWidth = Mathf.Abs(right.x) * e.x + Mathf.Abs(right.y) * e.y + Mathf.Abs(right.z) * e.z;
-                float halfHeight = Mathf.Abs(up.x) * e.x + Mathf.Abs(up.y) * e.y + Mathf.Abs(up.z) * e.z;
-                camera.orthographicSize = Mathf.Max(halfWidth, halfHeight) * 1.14f;
-                float distance = e.magnitude * 2f + 8f;
-                camera.transform.position = bounds.center - camera.transform.forward * distance;
-                camera.farClipPlane = distance + e.magnitude + 4f;
+                Vector3 right = camera.transform.right, up = camera.transform.up, forward = camera.transform.forward;
+                if (customBounds == null)
+                {
+                    Vector3[] vertices = mesh.vertices;
+                    float minX = float.PositiveInfinity, maxX = float.NegativeInfinity;
+                    float minY = float.PositiveInfinity, maxY = float.NegativeInfinity;
+                    float minZ = float.PositiveInfinity, maxZ = float.NegativeInfinity;
+                    for (int i = 0; i < vertices.Length; i++)
+                    {
+                        Vector3 v = vertices[i];
+                        float px = Vector3.Dot(v, right);
+                        float py = Vector3.Dot(v, up);
+                        float pz = Vector3.Dot(v, forward);
+                        if (px < minX) minX = px;
+                        if (px > maxX) maxX = px;
+                        if (py < minY) minY = py;
+                        if (py > maxY) maxY = py;
+                        if (pz < minZ) minZ = pz;
+                        if (pz > maxZ) maxZ = pz;
+                    }
+                    float spanX = maxX - minX;
+                    float spanY = maxY - minY;
+                    float spanZ = maxZ - minZ;
+                    float margin = Mathf.Max(spanX, spanY) >= 48f ? 1.08f : 1.12f;
+                    camera.orthographicSize = Mathf.Max(0.5f, Mathf.Max(spanX, spanY) * 0.5f * margin);
+                    Vector3 visualCenter = right * ((minX + maxX) * 0.5f)
+                        + up * ((minY + maxY) * 0.5f)
+                        + forward * ((minZ + maxZ) * 0.5f);
+                    float distance = spanZ + 12f;
+                    camera.transform.position = visualCenter - forward * distance;
+                    camera.nearClipPlane = 0.1f;
+                    camera.farClipPlane = distance + spanZ + 12f;
+                }
+                else
+                {
+                    Bounds bounds = customBounds.Value;
+                    Vector3 e = bounds.extents;
+                    float halfWidth = Mathf.Abs(right.x) * e.x + Mathf.Abs(right.y) * e.y + Mathf.Abs(right.z) * e.z;
+                    float halfHeight = Mathf.Abs(up.x) * e.x + Mathf.Abs(up.y) * e.y + Mathf.Abs(up.z) * e.z;
+                    camera.orthographicSize = Mathf.Max(halfWidth, halfHeight) * 1.14f;
+                    float distance = e.magnitude * 2f + 8f;
+                    camera.transform.position = bounds.center - forward * distance;
+                    camera.nearClipPlane = 0.1f;
+                    camera.farClipPlane = distance + e.magnitude + 4f;
+                }
 
                 prepare?.Invoke();
                 camera.Render();

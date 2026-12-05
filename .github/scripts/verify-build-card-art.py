@@ -66,6 +66,9 @@ def verify(directory):
     }
     missing = expected_tools - keys
     assert not missing, f"Missing build card tool keys: {sorted(missing)}"
+    expected_models = {f"model/{m}" for m in (46, 47, 48, *range(59, 79))}
+    missing_models = expected_models - keys
+    assert not missing_models, f"Missing 1:1 Vietnam/port model keys: {sorted(missing_models)}"
     print(f"Atlas verified: {len(keys)} tiles on {index['pages']} pages")
 
 
