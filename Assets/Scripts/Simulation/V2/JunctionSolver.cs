@@ -159,7 +159,7 @@ namespace XCity.V2
             for (int i = 0; i < arms.Length; i++)
             {
                 network.TryGetEdge(ids[i], out var edge);
-                var profile = RoadProfile.Get(edge.Kind);
+                var profile = RoadProfile.Get(edge);
                 bool start = edge.StartNode == nodeId;
                 var direction = edge.Curve.Tangent(start ? 0 : 1) * (start ? 1 : -1);
                 arms[i] = new JunctionArm
@@ -518,7 +518,9 @@ namespace XCity.V2
                         OutwardTangent = a.OutwardTangent,
                         DistanceFromNode = a.TrimDistance
                     };
-                    if (a.SidewalkWidth > 0)
+                    bool skipWalk = network.TryGetEdge(a.EdgeId, out var walkEdge) &&
+                        (walkEdge.EditFlags & (a.IsStartOfEdge ? RoadEditFlags.NoCrosswalkStart : RoadEditFlags.NoCrosswalkEnd)) != 0;
+                    if (a.SidewalkWidth > 0 && !skipWalk)
                         walks.Add(new CrosswalkSpec
                         {
                             EdgeId = a.EdgeId,

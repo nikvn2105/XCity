@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace XCity.V2
 {
@@ -11,8 +12,21 @@ namespace XCity.V2
     }
     [Flags] public enum RoadEditFlags : uint
     {
-        None = 0, SolidCenterLine = 1, NoLeftTurnStart = 2, NoLeftTurnEnd = 4, BusBayLeft = 8,
-        BusBayRight = 16, ForceTrafficLightStart = 32, ForceTrafficLightEnd = 64, ReverseOneWay = 128
+        None = 0,
+        SolidCenterLine = 1,
+        NoLeftTurnStart = 2,
+        NoLeftTurnEnd = 4,
+        BusBayLeft = 8,
+        BusBayRight = 16,
+        ForceTrafficLightStart = 32,
+        ForceTrafficLightEnd = 64,
+        ReverseOneWay = 128,
+        NoCurbParking = 256,
+        BusLane = 512,
+        NoCrosswalkStart = 1024,
+        NoCrosswalkEnd = 2048,
+        StopSignStart = 4096,
+        StopSignEnd = 8192
     }
     public readonly struct LaneSpec
     {
@@ -24,6 +38,11 @@ namespace XCity.V2
     }
     public sealed class RoadProfile
     {
+        public const byte LaneCountMask = 0x0F;
+        public const byte TreesFlag = 1 << 4;
+        public const byte WidePedestrianFlag = 1 << 5;
+        public const byte CustomProfileMask = LaneCountMask | TreesFlag | WidePedestrianFlag;
+
         public RoadKind Kind { get; }
         public float HalfWidth { get; }
         public float RoadwayHalfWidth { get; }
@@ -32,36 +51,156 @@ namespace XCity.V2
         public float MinTurnRadius { get; }
         public float MaxGrade { get; }
         public bool AllowsZoning { get; }
+        public bool HasTreesDecoration { get; }
         public float CostPerMeter { get; }
         public float UpkeepPerMeter { get; }
         public float SpeedLimit { get; } // km/h
         private readonly LaneSpec[] _lanes;
         public ReadOnlySpan<LaneSpec> Lanes => _lanes;
+
         public static RoadProfile Get(RoadKind kind) => Profiles[(int)kind];
+
+        public static RoadProfile Get(in RoadEdge edge) => Get(edge.Kind, edge.LaneFlags, edge.EditFlags);
+
+        public static byte EncodeLaneFlags(byte existingFlags, int laneCount, bool hasTrees, bool widePedestrian = false)
+        {
+            byte preserved = (byte)(existingFlags & ~CustomProfileMask);
+            byte count = (byte)Math.Clamp(laneCount, 0, 15);
+            if (hasTrees) preserved |= TreesFlag;
+            if (widePedestrian) preserved |= WidePedestrianFlag;
+            return (byte)(preserved | count);
+        }
+
+        public static int DefaultLaneCount(RoadKind kind) => Profiles[(int)kind]._lanes.Length;
+
+        public static int LaneCountOf(RoadKind kind, byte laneFlags)
+        {
+            int custom = laneFlags & LaneCountMask;
+            if (custom == 0) return DefaultLaneCount(kind);
+            return kind switch
+            {
+                RoadKind.Highway => custom >= 6 ? 6 : 4,
+                RoadKind.HighwayRamp => Math.Clamp(custom, 1, 2),
+                RoadKind.OneWay => Math.Clamp(custom, 1, 3),
+                RoadKind.Pedestrian => 2,
+                _ => custom >= 6 ? 6 : custom >= 4 ? 4 : 2
+            };
+        }
+
+        public static bool HasTrees(RoadKind kind, byte laneFlags) =>
+            (laneFlags & TreesFlag) != 0 || kind == RoadKind.Boulevard || kind == RoadKind.Avenue;
+
+        public static bool IsWidePedestrian(RoadKind kind, byte laneFlags) =>
+            kind == RoadKind.Pedestrian && (laneFlags & WidePedestrianFlag) != 0;
+
+        public static RoadProfile Get(RoadKind kind, byte laneFlags, RoadEditFlags editFlags = RoadEditFlags.None)
+        {
+            byte customBits = (byte)(laneFlags & CustomProfileMask);
+            bool busLane = (editFlags & RoadEditFlags.BusLane) != 0 &&
+                kind != RoadKind.Highway && kind != RoadKind.HighwayRamp && kind != RoadKind.Pedestrian;
+            if (customBits == 0 && !busLane)
+                return Profiles[(int)kind];
+
+            int count = LaneCountOf(kind, laneFlags);
+            bool trees = HasTrees(kind, laneFlags);
+            bool widePed = IsWidePedestrian(kind, laneFlags);
+            if (!busLane && count == DefaultLaneCount(kind) &&
+                trees == (kind == RoadKind.Boulevard || kind == RoadKind.Avenue) && !widePed)
+                return Profiles[(int)kind];
+
+            int key = ((int)kind << 10) | (count << 4) | (trees ? 4 : 0) | (widePed ? 2 : 0) | (busLane ? 1 : 0);
+            lock (CacheSync)
+            {
+                if (CustomCache.TryGetValue(key, out var cached)) return cached;
+                var built = BuildCustom(kind, count, trees, widePed, busLane);
+                CustomCache[key] = built;
+                return built;
+            }
+        }
+
+        private static RoadProfile BuildCustom(RoadKind kind, int count, bool trees, bool widePed, bool busLane)
+        {
+            var baseProfile = Profiles[(int)kind];
+            if (kind == RoadKind.Pedestrian)
+            {
+                float laneW = widePed ? 3.5f : 2f;
+                float sidewalk = widePed ? 1.5f : 1f;
+                float cost = widePed ? 24f : 15f;
+                float upkeep = widePed ? 0.25f : 0.15f;
+                return new RoadProfile(kind, 2, laneW, 0, 0, sidewalk, false, true, 3, .15f, cost, upkeep, 10,
+                    RoadLaneAgents.Pedestrian | RoadLaneAgents.Service, trees, false);
+            }
+            if (kind == RoadKind.Highway)
+            {
+                float cost = count >= 6 ? 115f : 80f;
+                float upkeep = count >= 6 ? 1.35f : 1f;
+                return new RoadProfile(kind, count, 3.75f, 1.5f, 2f, 0f, false, false, 60f, .07f, cost, upkeep, 100f,
+                    RoadLaneAgents.AllVehicles, false, false);
+            }
+            if (kind == RoadKind.HighwayRamp)
+            {
+                float cost = count >= 2 ? 42f : 28f;
+                float upkeep = count >= 2 ? 0.6f : 0.4f;
+                return new RoadProfile(kind, count, 3.5f, 0f, 1f, 0f, true, false, 18f, .10f, cost, upkeep, 50f,
+                    RoadLaneAgents.AllVehicles, false, false);
+            }
+            if (kind == RoadKind.OneWay)
+            {
+                float laneW = trees ? 3.25f : 3f;
+                float shoulder = trees ? 1.0f : 0f;
+                float sidewalk = trees ? 2f : 1.5f;
+                float cost = count * 10f + (trees ? 10f : 0f);
+                float upkeep = count * 0.08f + (trees ? 0.2f : 0f);
+                float radius = count >= 3 ? 10f : 6f;
+                float speed = count >= 3 ? 50f : 40f;
+                return new RoadProfile(kind, count, laneW, 0f, shoulder, sidewalk, true, true, radius, .15f,
+                    cost, upkeep, speed, RoadLaneAgents.AllVehicles, trees, busLane && count >= 2);
+            }
+            // Urban 2-way (Street, Boulevard, Avenue) parameterized across 2 / 4 / 6 lanes + optional trees.
+            float median = count >= 4 ? 1f : 0f;
+            float urbanLaneW = count >= 4 || trees ? 3.25f : 3f;
+            float urbanShoulder = count == 2 && trees ? 1.5f : 0f;
+            float urbanSidewalk = count >= 4 || trees ? 2f : 1.5f;
+            float urbanRadius = count >= 6 ? 15f : count >= 4 ? 12f : trees ? 9f : 6f;
+            float urbanGrade = count >= 4 || trees ? .12f : .15f;
+            float urbanCost = count == 6 ? (trees ? 68f : 60f) : count == 4 ? (trees ? 48f : 42f) : (trees ? 32f : 20f);
+            float urbanUpkeep = count == 6 ? (trees ? 1.05f : 0.9f) : count == 4 ? (trees ? 0.75f : 0.6f) : (trees ? 0.45f : 0.15f);
+            float urbanSpeed = count >= 6 ? 65f : count >= 4 ? 60f : trees ? 50f : 40f;
+            return new RoadProfile(kind, count, urbanLaneW, median, urbanShoulder, urbanSidewalk, false, true,
+                urbanRadius, urbanGrade, urbanCost, urbanUpkeep, urbanSpeed, RoadLaneAgents.AllVehicles, trees, busLane && count >= 4);
+        }
 
         private RoadProfile(RoadKind kind, int count, float laneWidth, float median, float shoulder, float sidewalk,
             bool oneWay, bool zoning, float radius, float grade, float cost, float upkeep, float speed,
-            RoadLaneAgents agents = RoadLaneAgents.AllVehicles)
+            RoadLaneAgents agents = RoadLaneAgents.AllVehicles, bool hasTrees = false, bool busLane = false)
         {
             Kind = kind; MedianHalfWidth = median; SidewalkWidth = sidewalk;
             RoadwayHalfWidth = count * laneWidth / 2 + median + shoulder;
             HalfWidth = RoadwayHalfWidth + sidewalk;
             AllowsZoning = zoning; MinTurnRadius = radius; MaxGrade = grade;
             CostPerMeter = cost; UpkeepPerMeter = upkeep; SpeedLimit = speed;
+            HasTreesDecoration = hasTrees || kind == RoadKind.Boulevard || kind == RoadKind.Avenue;
             _lanes = new LaneSpec[count];
             for (int i = 0; i < count; i++)
             {
                 float offset = (i + .5f - count * .5f) * laneWidth;
-                _lanes[i] = new LaneSpec(offset + Math.Sign(offset) * median, laneWidth, oneWay || offset >= 0, agents);
+                bool isOuter = i == 0 || i == count - 1;
+                RoadLaneAgents laneAgents = busLane && isOuter && (!oneWay || i == count - 1)
+                    ? (RoadLaneAgents.Bus | RoadLaneAgents.Service)
+                    : agents;
+                _lanes[i] = new LaneSpec(offset + Math.Sign(offset) * median, laneWidth, oneWay || offset >= 0, laneAgents);
             }
         }
+
+        private static readonly object CacheSync = new object();
+        private static readonly Dictionary<int, RoadProfile> CustomCache = new Dictionary<int, RoadProfile>();
 
         private static readonly RoadProfile[] Profiles =
         {
             new RoadProfile(RoadKind.Street, 2, 3, 0, 0, 1.5f, false, true, 6, .15f, 20, .15f, 40),
             new RoadProfile(RoadKind.OneWay, 2, 3, 0, 0, 1.5f, true, true, 6, .15f, 20, .15f, 40),
-            new RoadProfile(RoadKind.Boulevard, 2, 3.25f, 0, 1.5f, 2, false, true, 9, .12f, 32, .45f, 50),
-            new RoadProfile(RoadKind.Avenue, 4, 3.25f, 1, 0, 2, false, true, 12, .12f, 48, .75f, 60),
+            new RoadProfile(RoadKind.Boulevard, 2, 3.25f, 0, 1.5f, 2, false, true, 9, .12f, 32, .45f, 50, hasTrees: true),
+            new RoadProfile(RoadKind.Avenue, 4, 3.25f, 1, 0, 2, false, true, 12, .12f, 48, .75f, 60, hasTrees: true),
             new RoadProfile(RoadKind.Pedestrian, 2, 2, 0, 0, 1, false, true, 3, .15f, 15, .15f, 10,
                 RoadLaneAgents.Pedestrian | RoadLaneAgents.Service),
             new RoadProfile(RoadKind.Highway, 4, 3.75f, 1.5f, 2, 0, false, false, 60, .07f, 80, 1f, 100),

@@ -271,7 +271,7 @@ namespace XCity.V2
         {
             edge.Curve.SampleAtDistance(s, out var p, out var t);
             Vec2 n = new Vec2(t.X, t.Z).Normalized.PerpRight * side;
-            float w = RoadProfile.Get(edge.Kind).HalfWidth;
+            float w = RoadProfile.Get(edge).HalfWidth;
             return new RoadAccessPoint
             {
                 EdgeId = edge.Id,

@@ -38,7 +38,7 @@ namespace XCity
         AvenueOverpass,
         RailFreightStation,
         SchoolExtensionV2, FarmExtensionV2, TrainPurchaseV2, CampusExtensionV2,
-        WaterPipe, PowerLine
+        WaterPipe, PowerLine, Roundabout
     }
 
     public partial class XCityBootstrap : MonoBehaviour

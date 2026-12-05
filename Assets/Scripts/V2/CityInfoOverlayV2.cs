@@ -55,7 +55,7 @@ namespace XCity.V2
                 {
                     if (!_city.Roads.TryGetEdge(id, out var edge)) continue;
                     var tint = Tint(1 - Mathf.Clamp01(edge.TrafficLoad));
-                    float halfWidth = RoadProfile.Get(edge.Kind).RoadwayHalfWidth;
+                    float halfWidth = RoadProfile.Get(edge).RoadwayHalfWidth;
                     int sections = Mathf.Max(1, Mathf.CeilToInt(edge.Length / 4));
                     Vector3 lastLeft = default, lastRight = default;
                     for (int i = 0; i <= sections; i++)

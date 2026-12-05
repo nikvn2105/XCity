@@ -271,9 +271,43 @@ namespace XCity.V2
 
         public int QuoteRoadEdit(EntityId edge, RoadKind kind)
         {
-            if (!_roads.TryGetEdge(edge, out var current) || kind == current.Kind) return 0;
-            return (int)Math.Ceiling(current.Length *
-                Math.Max(0, RoadProfile.Get(kind).CostPerMeter - RoadProfile.Get(current.Kind).CostPerMeter));
+            byte laneFlags = _roads.TryGetEdge(edge, out var cur) ? cur.LaneFlags : (byte)0;
+            return QuoteRoadEdit(edge, kind, laneFlags);
+        }
+
+        public int QuoteRoadEdit(EntityId edge, RoadKind kind, byte laneFlags)
+        {
+            if (!_roads.TryGetEdge(edge, out var current)) return 0;
+            float before = RoadProfile.Get(current).CostPerMeter;
+            float after = RoadProfile.Get(kind, laneFlags, current.EditFlags).CostPerMeter;
+            return (int)Math.Ceiling(current.Length * Math.Max(0f, after - before));
+        }
+
+        internal bool TryEditRoad(EntityId edge, RoadKind kind, byte laneFlags, RoadEditFlags flags,
+            out Func<bool> undo, out Func<bool> redo, out RoadBuildFailure failure)
+        {
+            undo = redo = null;
+            failure = RoadBuildFailure.InvalidUpgrade;
+            if (IsBankrupt) return false;
+            int price = QuoteRoadEdit(edge, kind, laneFlags);
+            failure = RoadBuildFailure.InsufficientFunds;
+            if (price > AvailableFunds) return false;
+            if (!RoadBuilderV2.TryEditEdge(_roads, edge, kind, laneFlags, flags, out var record, out failure)) return false;
+            if (record != null) (undo, redo) = Charge(price, record.Undo, record.Redo);
+            return true;
+        }
+
+        internal bool TryBuildRoundabout(EntityId nodeId, float radius, out Func<bool> undo, out Func<bool> redo, out RoadBuildFailure failure)
+        {
+            undo = redo = null;
+            failure = RoadBuildFailure.InvalidTarget;
+            if (IsBankrupt) return false;
+            int price = RoadBuilderV2.QuoteRoundaboutCost(radius);
+            if (price > AvailableFunds) { failure = RoadBuildFailure.InsufficientFunds; return false; }
+            if (!RoadBuilderV2.TryConvertJunctionToRoundabout(_roads, _buildings.Terrain, nodeId, radius, out var record, out failure))
+                return false;
+            if (record != null) (undo, redo) = Charge(price, record.Undo, record.Redo);
+            return true;
         }
 
         internal bool TryBuildUtilityLine(UtilityLineKind kind, UtilityAnchor start, UtilityAnchor end,
@@ -418,7 +452,7 @@ namespace XCity.V2
             foreach (var id in _edges)
             {
                 _roads.TryGetEdge(id, out var edge);
-                float rate = RoadProfile.Get(edge.Kind).UpkeepPerMeter;
+                float rate = RoadProfile.Get(edge).UpkeepPerMeter;
                 // Bill by centimetres so floating-point noise at whole metres cannot add a coin.
                 int maintenance = (edge.LaneFlags & RoadNetworkV2.StarterRoadFlag) != 0 ? 0
                     : (int)Math.Ceiling(rate * Math.Round(edge.Length, 2));

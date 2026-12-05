@@ -99,7 +99,7 @@ namespace XCity.V2
             foreach (var lane in graph.EdgeLanes)
             {
                 network.TryGetEdge(lane.EdgeId, out var road);
-                if (road.Kind != RoadKind.Street && road.Kind != RoadKind.OneWay && road.Kind != RoadKind.Boulevard) continue;
+                if ((road.EditFlags & RoadEditFlags.NoCurbParking) != 0 || (road.Kind != RoadKind.Street && road.Kind != RoadKind.OneWay && road.Kind != RoadKind.Boulevard)) continue;
                 bool leftCurb = road.Kind == RoadKind.OneWay && !lane.LeftAdjacentLane.IsValid;
                 if (lane.RightAdjacentLane.IsValid && !leftCurb) continue;
                 for (float center = 8.75f; center + 2.75f <= lane.Length - 6; center += 5.5f)
