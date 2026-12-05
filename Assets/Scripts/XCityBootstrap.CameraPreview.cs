@@ -1,10 +1,8 @@
 #if XCITY_CAPTURE_PREVIEW
 using System;
 using System.Collections;
-using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
-using UnityEngine.EventSystems;
 
 namespace XCity
 {
@@ -130,7 +128,7 @@ namespace XCity
                 throw new InvalidOperationException("Tapping SloMo again did not restore normal speed.");
         }
 
-        // The control must be what UI Toolkit picks there, and no uGUI panel may sit on top of it.
+        // The control must be what UI Toolkit picks here and must stop taps reaching the city.
         private void CheckCameraControlHit(UnityEngine.UIElements.VisualElement control, Vector2 offset)
         {
             Rect bounds = control.worldBound;
@@ -139,19 +137,9 @@ namespace XCity
             if (picked == null || picked != control && !control.Contains(picked))
                 throw new InvalidOperationException($"{control.GetType().Name} at {point} picked {picked?.name ?? "nothing"}.");
             Vector2 screen = new Vector2(point.x * _ui.PixelsPerUnit, Screen.height - point.y * _ui.PixelsPerUnit);
-            var hits = new List<RaycastResult>();
-            _hudRaycaster.Raycast(new PointerEventData(EventSystem.current) { position = screen }, hits);
-            if (hits.Count > 0)
-                throw new InvalidOperationException($"{hits[0].gameObject.name} covers the camera control at {screen}.");
-            if (!_ui.Covers(screen)) throw new InvalidOperationException($"The camera control at {screen} lets taps through.");
+            if (!IsPointerOverUI(screen)) throw new InvalidOperationException($"The camera control at {screen} lets taps through.");
         }
 
-        private static Rect BoundsOnCanvas(RectTransform control)
-        {
-            Vector2 min = control.TransformPoint(control.rect.min);
-            Vector2 max = control.TransformPoint(control.rect.max);
-            return Rect.MinMaxRect(min.x, min.y, max.x, max.y);
-        }
     }
 }
 #endif

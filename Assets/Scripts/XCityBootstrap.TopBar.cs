@@ -211,19 +211,26 @@ namespace XCity
             }
         }
 
-        // A toast with a focus point flies the camera there when tapped. `lines` is kept for callers; text wraps itself.
-        private void ShowToast(string message, Color accent, string icon, Vector3? focus = null, int lines = 1)
+#if XCITY_CAPTURE_PREVIEW
+        private bool _captureToasts;
+#endif
+
+        // A toast with a focus point flies the camera there when tapped.
+        private void ShowToast(string message, ChipKind accent, string icon, Vector3? focus = null)
         {
-            if (accent == UiTheme.Warning || accent == UiTheme.Danger) _audio?.PlayAlert();
-            if (_toastRoot == null || _previewOutput != null) return;
+            if (accent == ChipKind.Warning || accent == ChipKind.Danger) _audio?.PlayAlert();
+            if (_toastRoot == null) return;
+#if XCITY_CAPTURE_PREVIEW
+            if (_previewOutput != null && !_captureToasts) return;
+#endif
             if (_toasts.Count >= MaxToasts) DismissToast(_toasts[0]);
 
             var toast = new Toast { Until = Time.unscaledTime + (focus.HasValue ? FocusToastSeconds : ToastSeconds) };
             var root = XUi.Island();
             root.AddToClassList("x-toast");
-            root.AddToClassList(accent == UiTheme.Danger ? "x-toast--danger" :
-                accent == UiTheme.Warning ? "x-toast--warning" :
-                accent == UiTheme.Positive ? "x-toast--good" : "x-toast--accent");
+            root.AddToClassList(accent == ChipKind.Danger ? "x-toast--danger" :
+                accent == ChipKind.Warning ? "x-toast--warning" :
+                accent == ChipKind.Good ? "x-toast--good" : "x-toast--accent");
             root.AddToClassList("x-toast--entering");
             var badge = HudBox("x-toast__badge");
             badge.Add(HudIcon(icon, "x-toast__glyph"));

@@ -12,3 +12,4 @@ menus -xcityMenuPreview
 settings -xcitySettingsPreview
 budget -xcityBudgetPreview
 statistics -xcityStatisticsPreview
+final-hud -xcityFinalHudPreview

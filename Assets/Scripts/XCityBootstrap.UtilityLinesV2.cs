@@ -19,14 +19,14 @@ namespace XCity
             bool snapped = SnapUtilityLineV2(point, out _utilityEndV2, out var end);
             if (_endV2.HasValue && Vec3.DistanceSq(_endV2.Value, end) == 0 && snapped == wasSnapped) return;
             _endV2 = end;
-            SetUtilityGuideV2(null, snapped ? UtilityGuideColor(ActiveUtilityLineV2) : UiTheme.Danger);
+            SetUtilityGuideV2(null, snapped ? UtilityGuideColor(ActiveUtilityLineV2) : MapPresentationColors.Danger);
         }
 
         private void EndUtilityLineGestureV2(Vector2 screenPoint)
         {
             if (!_startV2.HasValue)
             {
-                ShowToast(UiText.UtilityLineNeedsAnchor, UiTheme.Warning, UiIcon.Info);
+                ShowToast(UiText.UtilityLineNeedsAnchor, ChipKind.Warning, UiIcon.Info);
                 CancelWorldGestureV2();
                 return;
             }
@@ -37,7 +37,7 @@ namespace XCity
             }
             if (!GroundV2(screenPoint, out var point) || !SnapUtilityLineV2(point, out _utilityEndV2, out var end))
             {
-                ShowToast(UiText.UtilityLineNeedsAnchor, UiTheme.Warning, UiIcon.Info);
+                ShowToast(UiText.UtilityLineNeedsAnchor, ChipKind.Warning, UiIcon.Info);
                 WaitForUtilityEndV2();
                 return;
             }
@@ -51,7 +51,7 @@ namespace XCity
             {
                 string message = UtilityLineV2.Distance(_utilityPathV2[0], end) < UtilityLineV2.MinimumLength
                     ? UiText.UtilityLineTooShort : UiText.UtilityLineNeedsAnchor;
-                ShowToast(message, UiTheme.Warning, UiIcon.Info);
+                ShowToast(message, ChipKind.Warning, UiIcon.Info);
                 WaitForUtilityEndV2();
                 return;
             }
@@ -59,7 +59,7 @@ namespace XCity
             SetShown(_cancelAnchorV2, false);
             int price = UtilityLineV2.Price(kind, line.Length);
             bool affordable = price <= economy.AvailableFunds;
-            SetUtilityGuideV2(line, affordable ? UtilityGuideColor(kind) : UiTheme.Danger);
+            SetUtilityGuideV2(line, affordable ? UtilityGuideColor(kind) : MapPresentationColors.Danger);
             string label = UiText.UtilityLineReview(line.Length, price, DescribeUtilityAnchorV2(line.Start, kind), DescribeUtilityAnchorV2(line.End, kind));
             if (!affordable) label += " · " + UiText.RoadFailure(RoadBuildFailure.InsufficientFunds);
             ShowSiteReviewV2(label, affordable, ConfirmUtilityLineV2);
@@ -87,7 +87,7 @@ namespace XCity
             }
             var line = economy.Utilities.QuoteLine(ActiveUtilityLineV2, _utilityStartV2, _utilityEndV2, _utilityPathV2);
             string message = line == null ? UiText.UtilityLineNeedsAnchor : UiText.RoadFailure(RoadBuildFailure.InsufficientFunds);
-            ShowToast(message, UiTheme.Warning, UiIcon.Info);
+            ShowToast(message, ChipKind.Warning, UiIcon.Info);
             CancelWorldGestureV2();
         }
 
@@ -103,7 +103,7 @@ namespace XCity
             return UiText.UtilityAnchorLabel(anchor, name);
         }
 
-        private static Color UtilityGuideColor(UtilityLineKind kind) => kind == UtilityLineKind.WaterPipe ? UiTheme.MapTeal : UiTheme.Warning;
+        private static Color UtilityGuideColor(UtilityLineKind kind) => kind == UtilityLineKind.WaterPipe ? MapPresentationColors.MapTeal : MapPresentationColors.Warning;
 
         private void SetUtilityGuideV2(UtilityLineV2 path, Color color)
         {
@@ -132,7 +132,7 @@ namespace XCity
 
         private void ReviewUtilityLineRemovalV2(UtilityLineV2 line)
         {
-            SetUtilityGuideV2(line, UiTheme.Danger);
+            SetUtilityGuideV2(line, MapPresentationColors.Danger);
             ReviewDemolitionV2(UiText.UtilityLineTarget(line), () => _worldV2.RemoveUtilityLine(line.Id));
         }
     }

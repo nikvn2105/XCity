@@ -542,3 +542,54 @@
     border-radius: 10px;
 }
 .x-build-card__info { position: absolute; top: 4px; right: 4px; min-width: 44px; height: 44px; }
+
+.x-quest { position: absolute; left: 8px; top: 94px; width: 280px; padding: 8px 12px; }
+.x-quest__header { flex-direction: row; align-items: flex-start; }
+.x-quest__heading { flex-grow: 1; flex-shrink: 1; margin-right: 6px; }
+.x-quest__step { color: var(--warning); }
+.x-quest__progress { flex-direction: row; margin-top: 6px; }
+.x-quest__dot { background-color: var(--line); border-radius: 2px; width: 16px; height: 4px; margin-right: 5px; }
+.x-quest__dot--done { background-color: var(--good); }
+.x-quest__dot--current { background-color: var(--warning); }
+.x-fps { position: absolute; left: 8px; bottom: 74px; color: var(--warning); }
+
+.x-intro { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: #0D1520; }
+.x-intro__title { position: absolute; justify-content: center; align-items: stretch; }
+.x-intro__title > .x-menu-logo { height: 100%; width: 100%; }
+.x-intro__accent { height: 2px; position: absolute; bottom: 8%; left: 26%; background-color: var(--accent); }
+
+.x-zone-tools { position: absolute; left: 8px; right: 164px; bottom: 82px; padding: 6px; }
+.x-zone-tools__title { margin: 0 4px 4px; }
+.x-zone-tools__row { flex-direction: row; flex-wrap: wrap; }
+.x-zone-tools__row > .x-button {
+    flex-grow: 1;
+    margin: 2px;
+    white-space: normal;
+    min-height: 44px;
+    height: auto;
+}
+.x-zone-tools__row > .x-zone-tools__choice--selected { background-color: var(--accent-soft); color: var(--accent); }
+
+.x-inspector-picker {
+    position: absolute;
+    left: 8px;
+    bottom: 82px;
+    width: 320px;
+    max-height: 62%;
+    padding: 8px;
+}
+.x-inspector-picker__scroll, .x-rail-order__scroll { flex-grow: 1; flex-shrink: 1; }
+.x-inspector-picker__scroll .x-button, .x-rail-order .x-button {
+    margin-top: 4px;
+    white-space: normal;
+    min-height: 44px;
+    height: auto;
+}
+.x-rail-order {
+    position: absolute;
+    right: 164px;
+    top: 94px;
+    bottom: 82px;
+    width: 290px;
+    padding: 8px;
+}

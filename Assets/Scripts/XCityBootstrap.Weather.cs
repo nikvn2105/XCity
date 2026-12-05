@@ -44,7 +44,7 @@ namespace XCity
         private UnityEngine.UIElements.Button CreateWeatherIcon()
         {
             _weatherIcon = XUi.Styled(new UnityEngine.UIElements.Button(() =>
-                ShowToast(UiText.WeatherName(_weather.Kind), UiTheme.Sky, UiIcon.Info)), "x-weather");
+                ShowToast(UiText.WeatherName(_weather.Kind), ChipKind.Neutral, UiIcon.Info)), "x-weather");
             RefreshWeatherIcon();
             return _weatherIcon;
         }

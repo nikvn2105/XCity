@@ -2,7 +2,6 @@
 using System.Collections;
 using System.IO;
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace XCity
 {
@@ -45,7 +44,7 @@ namespace XCity
             yield return SaveOpeningFrame("menu");
 
             ShowMainMenu(intro: true);
-            _introOverlay.GetComponent<Button>().onClick.Invoke();
+            SkipOpening();
             deadline = Time.realtimeSinceStartup + 2f;
             while (_introOverlay != null && Time.realtimeSinceStartup < deadline) yield return null;
             if (!OpeningMenuReady())

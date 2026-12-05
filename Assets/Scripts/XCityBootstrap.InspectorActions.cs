@@ -20,7 +20,7 @@ namespace XCity
         private XButton _roadControlV2, _signalControlV2;
         private SavedId _inspectBusStopV2;
         private XButton _showRoutesV2, _yardControlV2;
-        private GameObject _demolitionPickerV2;
+        private Glass _demolitionPickerV2;
         private CityOverlayMode _diagnosisOverlayV2;
         private static readonly Color32 DemolitionOutlineV2 = new Color32(245, 66, 55, 255);
 
@@ -156,14 +156,13 @@ namespace XCity
             if (items.Count == 1 || (_quickBuildV2 && items.Count == existingTargets)) items[0].Select();
             else
             {
-                var panel = OpenDemolitionPickerV2(UiText.DemolitionChooseTarget);
-                var entries = CreateDistrictList(panel, out _);
+                var entries = OpenDemolitionPickerV2(UiText.DemolitionChooseTarget);
                 foreach (var option in items)
-                    AddMenuButton(entries, option.Label, UiIcon.Delete, () =>
+                    AddPickerOption(entries, option.Label, () =>
                     {
                         CloseDemolitionPickerV2();
                         option.Select();
-                    }, UiTheme.Button);
+                    });
             }
         }
 
@@ -219,45 +218,50 @@ namespace XCity
 
         private void ShowInspectedRoutesV2()
         {
-            var panel = OpenDemolitionPickerV2(UiText.TransitRoutesAtStop);
-            var entries = CreateDistrictList(panel, out _);
+            var entries = OpenDemolitionPickerV2(UiText.TransitRoutesAtStop);
             foreach (var route in _worldV2.City.Transit.Routes)
             {
                 if (!InspectedRouteV2(route)) continue;
                 string name = string.IsNullOrEmpty(route.Name) ? UiText.RouteName((TransitModeV2)route.Mode, 1) : route.Name;
-                AddMenuButton(entries, name, UiIcon.Road, () => ShowRouteInfoV2(route, name), UiTheme.Button);
+                AddPickerOption(entries, name, () => ShowRouteInfoV2(route, name));
             }
         }
 
         private void ShowRouteInfoV2(SavedTransitRoute route, string name)
         {
             var panel = OpenDemolitionPickerV2(name);
-            AddMenuLabel(panel, UiText.TransitRouteRemovalInfo(route.Stops?.Length ?? 0), UiTheme.BodySize, 70, UiTheme.TextSoft);
-            AddMenuButton(panel, UiText.Bulldoze, UiIcon.Delete, () =>
+            panel.Add(HudText(UiText.TransitRouteRemovalInfo(route.Stops?.Length ?? 0), XUi.Body, "x-inspector__wrap"));
+            AddPickerOption(panel, UiText.Bulldoze, () =>
             {
                 CloseDemolitionPickerV2();
                 ReviewDemolitionV2(name, () => _worldV2.RemoveRoute(route.Id), forceConfirm: true);
-            }, UiTheme.Danger);
+            }, ButtonKind.Danger);
         }
 
-        private Transform OpenDemolitionPickerV2(string title)
+        private ScrollView OpenDemolitionPickerV2(string title)
         {
             CloseDemolitionPickerV2();
-            _demolitionPickerV2 = CreatePanel(_safeAreaRoot, "RemovalOptions", Vector2.zero, Vector2.zero,
-                new Vector2(8, 62), new Vector2(322, Mathf.Min(290, _safeAreaRoot.rect.height * .6f)), UiTheme.PanelSolid);
-            var panel = _demolitionPickerV2.transform;
-            AddMenuColumn(panel, UiTheme.SpaceMedium, UiTheme.SpaceMedium);
-            AddMenuLabel(panel, title, UiTheme.SmallSize, 28, UiTheme.Text);
-            AddMenuButton(panel, UiText.Cancel, UiIcon.Info, CloseDemolitionPickerV2, UiTheme.Button);
-            return panel;
+            _demolitionPickerV2 = XUi.Panel();
+            _demolitionPickerV2.AddToClassList("x-inspector-picker");
+            _demolitionPickerV2.Add(PanelKit.Header(XUi.Text(title, XUi.Title), CloseDemolitionPickerV2));
+            var entries = PanelKit.Scroll("x-inspector-picker__scroll");
+            _demolitionPickerV2.Add(entries);
+            _hud.Add(_demolitionPickerV2);
+            RefreshBuildingStylePicker();
+            return entries;
+        }
+
+        private static void AddPickerOption(VisualElement list, string label, Action action, ButtonKind kind = ButtonKind.Secondary)
+        {
+            list.Add(XUi.Button(label, action, kind));
         }
 
         private void CloseDemolitionPickerV2()
         {
             if (_demolitionPickerV2 == null) return;
-            _demolitionPickerV2.SetActive(false);
-            Destroy(_demolitionPickerV2);
+            _demolitionPickerV2.RemoveFromHierarchy();
             _demolitionPickerV2 = null;
+            RefreshBuildingStylePicker();
         }
 
         private static string BuildingRemovalName(in BuildingEntity building) =>
@@ -286,7 +290,7 @@ namespace XCity
         {
             if (RoadBuilderV2.IsMapGateEdge(_worldV2.City.Roads, edge.Id))
             {
-                ShowToast(UiText.MapGateProtected, UiTheme.Warning, UiIcon.Info);
+                ShowToast(UiText.MapGateProtected, ChipKind.Warning, UiIcon.Info);
                 return;
             }
             ShowRemovalCurveV2(edge.Curve);
@@ -311,7 +315,7 @@ namespace XCity
 
             void Confirm()
             {
-                if (!remove()) { ShowToast(UiText.InvalidDemolition, UiTheme.Warning, UiIcon.Info); return; }
+                if (!remove()) { ShowToast(UiText.InvalidDemolition, ChipKind.Warning, UiIcon.Info); return; }
                 _cityDirty = true;
                 CloseInfoView();
                 CancelWorldGestureV2();

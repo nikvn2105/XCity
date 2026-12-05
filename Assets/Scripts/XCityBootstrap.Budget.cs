@@ -42,7 +42,7 @@ namespace XCity
             if (BudgetOpen) _budgetScreen.Hide();
             else _budgetScreen.Show();
             _audio?.PlayPanel(BudgetOpen);
-            RefreshHudCover();
+            _toastRoot?.BringToFront();
             if (!BudgetOpen) return;
             if (_budgetPage == StatisticsPage) RefreshStatisticsPage(force: true);
             else RefreshBudgetPanel();
@@ -200,10 +200,10 @@ namespace XCity
             if (_worldV2 == null) return;
             if (!_worldV2.City.Economy.TryTakeLoan())
             {
-                ShowToast(UiText.LoanLimitReached, UiTheme.Warning, UiIcon.Info);
+                ShowToast(UiText.LoanLimitReached, ChipKind.Warning, UiIcon.Info);
                 return;
             }
-            ShowToast(UiText.LoanTaken, UiTheme.Positive, UiIcon.Info);
+            ShowToast(UiText.LoanTaken, ChipKind.Good, UiIcon.Info);
             _budgetShownTick = -1;
             _cityDirty = true;
             _audio?.PlayBuild();

@@ -15,7 +15,6 @@ namespace XCity
         internal const string PanelAsset = "XCityUiPanel";
         internal const string ThemeAsset = "UI/XCityTheme";
 
-        // uGUI overlay canvases sort at 0: the base panel draws under them, the top panel over them.
         private const int BaseOrder = -1, TopOrder = 10;
 
         private PanelSettings _settings, _topSettings;
@@ -30,12 +29,11 @@ namespace XCity
         internal VisualElement Root { get; private set; }
         // Inside the safe area: HUD and panels.
         internal VisualElement Safe { get; private set; }
-        // Above every uGUI canvas, full screen and safe area: toasts, and screens that must cover the old uGUI HUD
-        // until it has moved to UI Toolkit.
+        // Full screen and safe area above the HUD, for menus, dialogs and toasts.
         internal VisualElement Top { get; private set; }
         internal VisualElement TopSafe { get; private set; }
         internal float PixelsPerUnit { get; private set; } = 1f;
-        // Raised for every UI Toolkit button click, so one place plays the click sound (UiAudio does it for uGUI).
+        // Raised for every UI Toolkit button click, so one place plays the click sound.
         internal event Action ButtonClicked;
 
         internal static XCityUiRoot Create(Camera camera, Transform parent)
@@ -140,16 +138,13 @@ namespace XCity
             _settings.scale = _topSettings.scale = PixelsPerUnit;
             var (left, top, right, bottom) = UiScale.SafeInsets(
                 safe.x, safe.y, safe.width, safe.height, _width, _height, PixelsPerUnit);
-            foreach (var area in new[] { Safe, TopSafe })
-            {
-                area.style.left = left;
-                area.style.top = top;
-                area.style.right = right;
-                area.style.bottom = bottom;
-            }
+            Safe.style.left = TopSafe.style.left = left;
+            Safe.style.top = TopSafe.style.top = top;
+            Safe.style.right = TopSafe.style.right = right;
+            Safe.style.bottom = TopSafe.style.bottom = bottom;
         }
 
-        // screenPosition has its origin at the bottom left, like Input and uGUI.
+        // screenPosition has its origin at the bottom left, like Input.
         internal bool Covers(Vector2 screenPosition) => Covers(Root, screenPosition) || Covers(Top, screenPosition);
 
         private static bool Covers(VisualElement layer, Vector2 screenPosition)

@@ -1,9 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.UI;
 using UnityEngine.UIElements;
-using Button = UnityEngine.UI.Button;
-using Image = UnityEngine.UI.Image;
 using XButton = UnityEngine.UIElements.Button;
 using XImage = UnityEngine.UIElements.Image;
 
@@ -90,14 +87,11 @@ namespace XCity
         private bool ViewingMap => _buildViewOnly || _activeTool == BuildTool.Pan;
         private bool ToolControlsVisible => _openBuildCategory == null;
         private bool ToolReviewOpen => _reviewV2?.Open == true || _siteReviewV2?.Open == true ||
-            _railReviewV2?.Open == true || _routeReviewV2?.Open == true || _roadEditV2?.Open == true;
+            _railReviewV2?.Open == true || _routeReviewV2?.Open == true || _roadEditV2?.Open == true ||
+            _zoneReviewV2?.Open == true || _buildPlacementV2?.Open == true || _entityReviewV2?.Open == true;
 
-        private bool LegacyBuildActionPanelOpen => PanelOpen(_zoneReviewV2) || PanelOpen(_buildPlacementV2) ||
-            PanelOpen(_entityReviewV2) || PanelOpen(_demolitionPickerV2);
+        private bool BuildActionPanelOpen => ToolReviewOpen || _demolitionPickerV2 != null;
 
-        private bool BuildActionPanelOpen => ToolReviewOpen || LegacyBuildActionPanelOpen;
-
-        private static bool PanelOpen(GameObject panel) => panel != null && panel.activeSelf;
         private Glass _buildPicker;
         private ScrollView _buildPickerScroll;
         private int _buildUnlockTier = -1;
@@ -206,7 +200,7 @@ namespace XCity
 
         private void SetupBuildBar()
         {
-            _overlayCategory = new BuildCategory(UiText.BuildOverlays, UiIcon.Layers, UiTheme.MapTeal, true, new[]
+            _overlayCategory = new BuildCategory(UiText.BuildOverlays, UiIcon.Layers, MapPresentationColors.MapTeal, true, new[]
                 {
                     // Utilities first, then city services, then how people feel, then planning views.
                     new BuildOption(UiText.Power, BuildTool.Pan, overlay: CityOverlayMode.Power),
@@ -230,35 +224,35 @@ namespace XCity
             LoadBuildCardArtwork();
             _buildGroups = new[]
             {
-                new BuildGroup(UiText.Traffic, UiIcon.Road, UiTheme.RoadGray,
-                    Category(UiText.RoadTransport, UiIcon.Road, UiTheme.RoadGray,
+                new BuildGroup(UiText.Traffic, UiIcon.Road, MapPresentationColors.RoadGray,
+                    Category(UiText.RoadTransport, UiIcon.Road, MapPresentationColors.RoadGray,
                         RoadOption(RoadType.Street), RoadOption(RoadType.OneWay), RoadOption(RoadType.Boulevard),
                         RoadOption(RoadType.Avenue), RoadOption(RoadType.Pedestrian), RoadOption(RoadType.Highway),
                         ModelOption(BuildTool.CivicService, BuildingModel.ParkingLot)),
-                    Category(UiText.BusTransit, UiIcon.Road, UiTheme.MapTeal,
+                    Category(UiText.BusTransit, UiIcon.Road, MapPresentationColors.MapTeal,
                         ModelOption(BuildTool.CivicService, BuildingModel.BusStop),
                         ModelOption(BuildTool.CivicService, BuildingModel.BusDepot),
                         new BuildOption(UiText.BusRoutes, BuildTool.BusRoute)),
-                    Category(UiText.BuildRail, UiIcon.Layers, UiTheme.MapTeal,
+                    Category(UiText.BuildRail, UiIcon.Layers, MapPresentationColors.MapTeal,
                         new BuildOption(UiText.RailTrack, BuildTool.Rail),
                         ModelOption(BuildTool.CivicService, BuildingModel.RailStation),
                         new BuildOption(UiText.FreightRailStation, BuildTool.RailFreightStation, BuildingModel.RailStation),
                         new BuildOption(UiText.PassengerTrain, BuildTool.RailPassengerRoute),
                         new BuildOption(UiText.FreightTrain, BuildTool.RailFreightRoute)),
-                    Category(UiText.BuildMetro, UiIcon.Layers, UiTheme.MapTeal,
+                    Category(UiText.BuildMetro, UiIcon.Layers, MapPresentationColors.MapTeal,
                         ModelOption(BuildTool.CivicService, BuildingModel.MetroStation),
                         new BuildOption(UiText.MetroRoutes, BuildTool.MetroRoute)),
-                    Category(UiText.MarineTransport, UiIcon.Boat, UiTheme.MapTeal,
+                    Category(UiText.MarineTransport, UiIcon.Boat, MapPresentationColors.MapTeal,
                         ModelOption(BuildTool.CivicService, BuildingModel.CargoPort),
                         ModelOption(BuildTool.CivicService, BuildingModel.FerryTerminal),
                         ModelOption(BuildTool.CivicService, BuildingModel.Marina),
                         new BuildOption(UiText.FerryRoute, BuildTool.FerryRoute))),
-                new BuildGroup(UiText.BuildingZones, UiIcon.Home, UiTheme.Residential,
-                    Category(UiText.PaintZones, UiIcon.Home, UiTheme.Residential,
+                new BuildGroup(UiText.BuildingZones, UiIcon.Home, MapPresentationColors.Residential,
+                    Category(UiText.PaintZones, UiIcon.Home, MapPresentationColors.Residential,
                         new BuildOption(UiText.Residential, BuildTool.Residential, deepZoning: true),
                         new BuildOption(UiText.Commercial, BuildTool.Commercial, deepZoning: true),
                         new BuildOption(UiText.Industrial, BuildTool.Industrial, deepZoning: true)),
-                    Category(UiText.ManualModels, UiIcon.Apartment, UiTheme.Residential,
+                    Category(UiText.ManualModels, UiIcon.Apartment, MapPresentationColors.Residential,
                         ModelOption(BuildTool.Residential, BuildingModel.TubeHouse),
                         ModelOption(BuildTool.Residential, BuildingModel.RowHouse),
                         ModelOption(BuildTool.Residential, BuildingModel.Villa),
@@ -272,48 +266,48 @@ namespace XCity
                         ModelOption(BuildTool.Industrial, BuildingModel.Workshop),
                         ModelOption(BuildTool.Industrial, BuildingModel.Warehouse),
                         ModelOption(BuildTool.Industrial, BuildingModel.Factory)),
-                    Category(UiText.Agriculture, UiIcon.Park, UiTheme.Residential,
+                    Category(UiText.Agriculture, UiIcon.Park, MapPresentationColors.Residential,
                         ModelOption(BuildTool.CivicService, BuildingModel.RiceFarm),
                         ModelOption(BuildTool.CivicService, BuildingModel.VegetableFarm),
                         ModelOption(BuildTool.CivicService, BuildingModel.FarmWarehouse),
                         ModelOption(BuildTool.CivicService, BuildingModel.RiceMill)),
-                    Category(UiText.District, UiIcon.Map, UiTheme.MapTeal, new BuildOption(UiText.District, BuildTool.District))),
-                new BuildGroup(UiText.Utilities, UiIcon.Bolt, UiTheme.Utilities,
-                    Category(UiText.Power, UiIcon.Bolt, UiTheme.Utilities,
+                    Category(UiText.District, UiIcon.Map, MapPresentationColors.MapTeal, new BuildOption(UiText.District, BuildTool.District))),
+                new BuildGroup(UiText.Utilities, UiIcon.Bolt, MapPresentationColors.Utilities,
+                    Category(UiText.Power, UiIcon.Bolt, MapPresentationColors.Utilities,
                         ModelOption(BuildTool.PowerPlant, BuildingModel.DieselPlant),
                         ModelOption(BuildTool.PowerPlant, BuildingModel.CoalPlant),
                         ModelOption(BuildTool.PowerPlant, BuildingModel.FusionPlant),
                         ModelOption(BuildTool.PowerPlant, BuildingModel.WindPlant),
                         new BuildOption(UiText.PowerLine, BuildTool.PowerLine)),
-                    Category(UiText.WaterAndSewage, UiIcon.Water, UiTheme.MapTeal,
+                    Category(UiText.WaterAndSewage, UiIcon.Water, MapPresentationColors.MapTeal,
                         ModelOption(BuildTool.CivicService, BuildingModel.WaterPump),
                         ModelOption(BuildTool.CivicService, BuildingModel.LargeWaterPump),
                         ModelOption(BuildTool.CivicService, BuildingModel.WastewaterWorks),
                         new BuildOption(UiText.WaterPipe, BuildTool.WaterPipe)),
-                    Category(UiText.Garbage, UiIcon.Recycling, UiTheme.Utilities,
+                    Category(UiText.Garbage, UiIcon.Recycling, MapPresentationColors.Utilities,
                         ModelOption(BuildTool.CivicService, BuildingModel.Landfill),
                         ModelOption(BuildTool.CivicService, BuildingModel.Incinerator),
                         ModelOption(BuildTool.CivicService, BuildingModel.RecyclingCentre))),
-                new BuildGroup(UiText.Services, UiIcon.Shield, UiTheme.Services,
-                    Category(UiText.Education, UiIcon.School, UiTheme.Education,
+                new BuildGroup(UiText.Services, UiIcon.Shield, MapPresentationColors.Services,
+                    Category(UiText.Education, UiIcon.School, MapPresentationColors.Education,
                         ModelOption(BuildTool.School, BuildingModel.Preschool),
                         ModelOption(BuildTool.School, BuildingModel.PrimarySchool),
                         ModelOption(BuildTool.School, BuildingModel.HighSchool),
                         ModelOption(BuildTool.School, BuildingModel.University)),
-                    Category(UiText.BuildHealth, UiIcon.Hospital, UiTheme.Services,
+                    Category(UiText.BuildHealth, UiIcon.Hospital, MapPresentationColors.Services,
                         ModelOption(BuildTool.CivicService, BuildingModel.Clinic),
                         ModelOption(BuildTool.CivicService, BuildingModel.Hospital),
                         ModelOption(BuildTool.CivicService, BuildingModel.ProvincialHospital)),
-                    Category(UiText.BuildPolice, UiIcon.Police, UiTheme.Services,
+                    Category(UiText.BuildPolice, UiIcon.Police, MapPresentationColors.Services,
                         ModelOption(BuildTool.CivicService, BuildingModel.PolicePost),
                         ModelOption(BuildTool.CivicService, BuildingModel.PoliceStation),
                         ModelOption(BuildTool.CivicService, BuildingModel.ProvincialPolice)),
-                    Category(UiText.BuildFire, UiIcon.Fire, UiTheme.Services,
+                    Category(UiText.BuildFire, UiIcon.Fire, MapPresentationColors.Services,
                         ModelOption(BuildTool.CivicService, BuildingModel.FireStationSmall),
                         ModelOption(BuildTool.CivicService, BuildingModel.FireStation),
                         ModelOption(BuildTool.CivicService, BuildingModel.ProvincialFireStation))),
-                new BuildGroup(UiText.Parks, UiIcon.Park, UiTheme.Residential,
-                    Category(UiText.Parks, UiIcon.Park, UiTheme.Residential,
+                new BuildGroup(UiText.Parks, UiIcon.Park, MapPresentationColors.Residential,
+                    Category(UiText.Parks, UiIcon.Park, MapPresentationColors.Residential,
                         new BuildOption(UiText.Parks, BuildTool.CustomPark, BuildingModel.SmallPark),
                         new BuildOption(UiText.Plaza, BuildTool.CustomPlaza, BuildingModel.Plaza),
                         ModelOption(BuildTool.CivicService, BuildingModel.LargePark),
@@ -321,8 +315,8 @@ namespace XCity
                         ModelOption(BuildTool.CivicService, BuildingModel.ClockTower),
                         ModelOption(BuildTool.CivicService, BuildingModel.CityTheatre),
                         ModelOption(BuildTool.CivicService, BuildingModel.HistoryMuseum))),
-                new BuildGroup(UiText.Terraform, UiIcon.Layers, UiTheme.Residential,
-                    Category(UiText.Terraform, UiIcon.Layers, UiTheme.Residential,
+                new BuildGroup(UiText.Terraform, UiIcon.Layers, MapPresentationColors.Residential,
+                    Category(UiText.Terraform, UiIcon.Layers, MapPresentationColors.Residential,
                         new BuildOption(UiText.RaiseTerrain, BuildTool.RaiseTerrain),
                         new BuildOption(UiText.LowerTerrain, BuildTool.LowerTerrain),
                         new BuildOption(UiText.LevelTerrain, BuildTool.LevelTerrain),
@@ -717,7 +711,7 @@ namespace XCity
                 if (names.Count > 0)
                 {
                     _audio?.PlayMilestone();
-                    ShowToast(UiText.Unlocked(string.Join(", ", names)), UiTheme.Active, UiIcon.LockOpen);
+                    ShowToast(UiText.Unlocked(string.Join(", ", names)), ChipKind.Neutral, UiIcon.LockOpen);
                 }
             }
             _buildUnlockTier = tier;
@@ -773,54 +767,5 @@ namespace XCity
             }
         }
 
-        private static RectTransform BuildRect(Transform parent, string name, Vector2 min, Vector2 max,
-            Vector2 offsetMin, Vector2 offsetMax)
-        {
-            var rect = new GameObject(name, typeof(RectTransform)).GetComponent<RectTransform>();
-            rect.SetParent(parent, false);
-            rect.anchorMin = min;
-            rect.anchorMax = max;
-            rect.offsetMin = offsetMin;
-            rect.offsetMax = offsetMax;
-            return rect;
-        }
-
-        private static Image BuildDecoration(Transform parent, string name, Vector2 min, Vector2 max,
-            Vector2 offsetMin, Vector2 offsetMax, Color color)
-        {
-            Image image = BuildRect(parent, name, min, max, offsetMin, offsetMax).gameObject.AddComponent<Image>();
-            image.color = color;
-            image.raycastTarget = false;
-            return image;
-        }
-
-        private static Button BuildButton(Transform parent, string name, Vector2 min, Vector2 max,
-            Vector2 offsetMin, Vector2 offsetMax)
-        {
-            GameObject go = BuildRect(parent, name, min, max, offsetMin, offsetMax).gameObject;
-            Image background = go.AddComponent<Image>();
-            background.color = UiTheme.Button;
-            Button button = go.AddComponent<Button>();
-            button.targetGraphic = background;
-            UiAudio.Wire(button);
-            button.transition = Selectable.Transition.None;
-            return button;
-        }
-
-        private static Text BuildLabel(Transform parent, string value, int fontSize, Vector2 min, Vector2 max,
-            Vector2 offsetMin, Vector2 offsetMax, TextAnchor align = TextAnchor.MiddleCenter)
-        {
-            Text text = BuildRect(parent, "Label", min, max, offsetMin, offsetMax).gameObject.AddComponent<Text>();
-            text.font = UiTheme.Font;
-            text.fontSize = fontSize;
-            text.color = UiTheme.Text;
-            text.alignment = align;
-            text.text = value;
-            text.raycastTarget = false;
-            text.resizeTextForBestFit = true;
-            text.resizeTextMinSize = Mathf.Min(UiTheme.TinySize, fontSize - 3);
-            text.resizeTextMaxSize = fontSize;
-            return text;
-        }
     }
 }

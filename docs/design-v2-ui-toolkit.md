@@ -123,7 +123,7 @@ Số tiền, số dân và giờ không được nhảy độ rộng khi số th
 - Vòng xoay/nghiêng 76, có núm 26.
 - Thanh độ cao 28×76, nằm bên trái vòng xoay; thanh thu phóng cùng cỡ nằm bên phải (Anh NiK giữ lại, 2026-12-05).
 - Nút "Chậm" (thay chữ SloMo) nằm phía trên vòng xoay.
-- Cả cụm ẩn khi bảng thông tin mở.
+- Cả cụm dịch sang trái khi bảng thông tin mở.
 
 **Bảng thông tin công trình:** bên phải, rộng 252, từ dưới thanh trên tới trên thanh xây dựng, nền kính `.70`, đệm 14.
 - *Đầu bảng:* ảnh công trình 44 (lấy từ ảnh thẻ công trình), tên (15/700), loại · cấp (11, chữ phụ), nút đóng.
@@ -146,8 +146,6 @@ Ghi dần theo từng PR.
 - Bảng nhỏ (nhu cầu, menu "⋯"): cách đỉnh 58; bên trái rộng 240, bên phải rộng 220. Chạm ra ngoài thì đóng.
 - Câu nhắc cách đáy 82, tự ẩn sau 4 giây; ẩn khi đang mở bảng chọn công trình.
 - Cụm camera: cách phải 8, cách đáy 82, rộng 148 (thanh 28, vòng 76, thanh 28, khe 8).
-- Bảng uGUI chưa chuyển tránh HUD bằng `BuildBarTop`, `BuildPickerBottom`, `BuildPanelRightInset`, `HudSecondaryTop`, đổi pt ra đơn vị canvas bằng `HudFormat.CanvasUnits`.
-- Tạm thời tới PR 3/4: thanh xây dựng ẩn khi thanh duyệt uGUI mở; cụm camera ẩn khi bảng thông tin uGUI mở.
 - Nút trên thanh xây dựng chỉ có biểu tượng và nhãn; ảnh nhóm công trình cũ không dùng nữa.
 
 **PR 3, thanh duyệt công cụ** (`XCityHud.uss`, `XCityBootstrap.Hud.cs`):
@@ -160,17 +158,19 @@ Ghi dần theo từng PR.
 - Bảng hiển thị thanh dân cư hoặc khối mở rộng khi công trình có sức chứa tương ứng, kèm trạng thái kết nối và đội xe. Cụm camera dịch qua trái khi bảng mở.
 - Bộ chọn dùng thẻ rộng 152pt, cuộn ngang và nhớ vị trí theo nhóm. Nút thông tin trên mỗi thẻ mở giá, chi phí duy trì và điều kiện xây dựng.
 
+**PR 7, hướng dẫn, mở đầu và nhật ký lỗi:**
+- Thẻ hướng dẫn rộng 280pt, ở dưới hàng cảnh báo, dùng nhãn tiến độ và viền vàng trên nút tương ứng.
+- Màn mở đầu nội suy vị trí ảnh tiêu đề đến vị trí logo trong menu. Chạm để bỏ qua.
+- Nhật ký lỗi dùng bảng kính rộng tối đa 620pt, nội dung cuộn, thông báo nằm trên bảng. Khi đóng nhật ký, cài đặt hiện lại.
+
 ## 7. Cách chuyển đổi
 - **Thay dần từng màn, không có công tắc bật/tắt giao diện mới.** Game mới mở thử nghiệm, chưa phát hành, nên chấp nhận giao diện cũ và mới cùng tồn tại trong vài tuần. Ví dụ: từ PR 2 tới PR 4, bảng thông tin cũ sẽ mở trên màn chơi mới. PR nào chuyển màn nào thì xóa luôn code uGUI của màn đó.
 - **Thử trên máy thật:** CI không đo được FPS trên điện thoại. Anh NiK không cần thử trước khi gộp (2026-12-05): CI xanh và ảnh chụp CI đạt là gộp. FPS và độ dễ bấm Anh NiK báo sau khi chơi bản đã gộp.
-- **Phân biệt chạm giao diện với chạm bản đồ:**
-  - hiện nay dùng `_hudRaycaster` (uGUI);
-  - trong lúc chuyển, mọi chỗ cần hỏi "ngón tay có đang trên giao diện không" phải gọi một hàm chung, kiểm cả hai hệ;
-  - khi xong hết thì bỏ phần uGUI.
+- **Phân biệt chạm giao diện với chạm bản đồ:** `IsPointerOverUI` kiểm tra phần tử nhận tương tác ở cả hai lớp UI Toolkit.
 - **Bản chụp xem trước** (`*Preview.cs`, `GridlessEvidence`) chuyển theo từng màn để CI vẫn chụp được ảnh làm bằng chứng.
 - **Hai lớp UI Toolkit** (`XCityUiRoot`, thêm 2026-12-05):
-  - `Root`/`Safe` vẽ dưới mọi canvas uGUI: thanh HUD của màn chơi;
-  - `Top`/`TopSafe` vẽ trên mọi canvas uGUI: thông báo, và các màn che màn chơi (menu, cài đặt, ngân sách, thống kê…) để phần uGUI cũ còn sót không đè lên;
+  - `Root`/`Safe`: thanh HUD của màn chơi;
+  - `Top`/`TopSafe`: thông báo và các màn che màn chơi như menu, cài đặt, ngân sách và thống kê;
   - tiếng bấm cho mọi nút UI Toolkit đi qua `XCityUiRoot.ButtonClicked`, không tự gắn riêng.
 - **Ảnh chụp CI:** `.github/workflows/ui-evidence.yml` chụp mọi màn ghi trong `.github/ui-evidence-screens.txt` ở cỡ điện thoại 2000×923 và iPad 1120×840. PR nào đổi màn nào thì thêm dòng của màn đó.
 
