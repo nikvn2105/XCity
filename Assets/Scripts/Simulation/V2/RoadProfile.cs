@@ -58,14 +58,14 @@ namespace XCity.V2
 
         private static readonly RoadProfile[] Profiles =
         {
-            new RoadProfile(RoadKind.Street, 2, 3, 0, 0, 1.5f, false, true, 6, .15f, 20, 1, 40),
-            new RoadProfile(RoadKind.OneWay, 2, 3, 0, 0, 1.5f, true, true, 6, .15f, 20, 1, 40),
-            new RoadProfile(RoadKind.Boulevard, 2, 3.25f, 0, 1.5f, 2, false, true, 9, .12f, 32, 2, 50),
-            new RoadProfile(RoadKind.Avenue, 4, 3.25f, 1, 0, 2, false, true, 12, .12f, 48, 3, 60),
-            new RoadProfile(RoadKind.Pedestrian, 2, 2, 0, 0, 1, false, true, 3, .15f, 15, .5f, 10,
+            new RoadProfile(RoadKind.Street, 2, 3, 0, 0, 1.5f, false, true, 6, .15f, 20, .15f, 40),
+            new RoadProfile(RoadKind.OneWay, 2, 3, 0, 0, 1.5f, true, true, 6, .15f, 20, .15f, 40),
+            new RoadProfile(RoadKind.Boulevard, 2, 3.25f, 0, 1.5f, 2, false, true, 9, .12f, 32, .45f, 50),
+            new RoadProfile(RoadKind.Avenue, 4, 3.25f, 1, 0, 2, false, true, 12, .12f, 48, .75f, 60),
+            new RoadProfile(RoadKind.Pedestrian, 2, 2, 0, 0, 1, false, true, 3, .15f, 15, .15f, 10,
                 RoadLaneAgents.Pedestrian | RoadLaneAgents.Service),
-            new RoadProfile(RoadKind.Highway, 4, 3.75f, 1.5f, 2, 0, false, false, 60, .07f, 80, 4, 100),
-            new RoadProfile(RoadKind.HighwayRamp, 1, 3.5f, 0, 1, 0, true, false, 18, .10f, 28, 2, 50)
+            new RoadProfile(RoadKind.Highway, 4, 3.75f, 1.5f, 2, 0, false, false, 60, .07f, 80, 1f, 100),
+            new RoadProfile(RoadKind.HighwayRamp, 1, 3.5f, 0, 1, 0, true, false, 18, .10f, 28, .4f, 50)
         };
     }
 }
