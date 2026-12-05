@@ -4,46 +4,145 @@ using UnityEngine;
 namespace XCity
 {
     internal enum AudioVolume { Master, Effects, Ambience, Music }
-    internal enum CitySound { Brake, Door, Metro, Ambulance, Fire, Police, Dog, Horn1, Horn2, Horn3, Thunder1, Thunder2 }
+    internal enum CitySound
+    {
+        Brake,
+        Door,
+        Metro,
+        Ambulance,
+        Fire,
+        Police,
+        Dog,
+        Horn1,
+        Horn2,
+        Horn3,
+        Thunder1,
+        Thunder2,
+        ShipHorn,
+        PortCrane,
+        MotorbikeHorn,
+        RoosterMorning,
+        FerryBell,
+        MarinaRigging
+    }
 
     internal sealed class XCityAudioSystem : IDisposable
     {
         private const int SampleRate = 22050;
-        private const int AmbientVoices = 6;
+        private const int AmbientVoices = 10;
+        private const int SfxVoices = 8;
+        private const int MoodCount = 4;
+        private const int MaxTracksPerMood = 12;
+        private const float MusicCrossfadeSeconds = 4f;
+        private const float MoodHysteresisSeconds = 8f;
+        private const float InitialMusicDelaySeconds = 1.5f;
+        private const float DefaultLowPassHz = 20000f;
+
         private static readonly string[] VolumeKeys = { "master", "effects", "ambience", "music" };
         private static readonly string[] AmbienceNames = {
             "traffic_light", "traffic_busy", "city_day", "birds_morning", "crickets_night", "wind_high",
-            "river", "sea_waves", "rain_light", "rain_heavy", "construction"
+            "river", "sea_waves", "rain_light", "rain_heavy", "construction",
+            "industrial_hum", "market_bustle", "rural_day", "harbor_quay", "motorbike_traffic"
         };
         private static readonly string[] SoundNames = {
             "bus_brake", "bus_door", "metro_pass", "siren_ambulance", "siren_fire", "siren_police",
-            "dog_bark", "horn_1", "horn_2", "horn_3", "thunder_1", "thunder_2"
+            "dog_bark", "horn_1", "horn_2", "horn_3", "thunder_1", "thunder_2",
+            "ship_horn", "port_crane", "motorbike_horn", "rooster_morning", "ferry_bell", "marina_rigging"
         };
-        private enum UiCue { Click, Open, Close, Build, Road, Bulldoze, Undo, Terrain, Money, Alert, Milestone }
+        private static readonly string[] UiNames = {
+            "click", "open", "close", "build", "road", "bulldoze", "undo", "terrain", "money", "alert", "milestone",
+            "build_nature", "build_steel", "build_port", "upgrade", "levelup"
+        };
+        private static readonly string[] MoodPrefixes = { "morning", "day", "night", "rain" };
+
+        private enum UiCue
+        {
+            Click,
+            Open,
+            Close,
+            Build,
+            Road,
+            Bulldoze,
+            Undo,
+            Terrain,
+            Money,
+            Alert,
+            Milestone,
+            BuildNature,
+            BuildSteel,
+            BuildPort,
+            Upgrade,
+            LevelUp
+        }
+
+        private struct MusicDeck
+        {
+            public AudioSource Source;
+            public bool Started;
+            public bool PlayRequested;
+            public bool FadingOut;
+            public float FadeIn;
+            public float FadeOut;
+            public float FadeOutDuration;
+            public int TrackNumber;
+            public MusicMood Mood;
+        }
 
         private readonly GameObject _go;
-        private readonly AudioSource _ui, _music;
+        private readonly AudioSource _ui;
+        private readonly MusicDeck[] _musicDecks = new MusicDeck[2];
         private readonly AudioSource[] _ambience = new AudioSource[AmbientVoices];
-        private readonly AudioSource[] _sfx = new AudioSource[4];
-        private readonly float[] _effectLevels = new float[4];
-        private readonly int[] _layer = { -1, -1, -1, -1, -1, -1 };
+        private readonly AudioLowPassFilter[] _ambienceFilters = new AudioLowPassFilter[AmbientVoices];
+        private readonly AudioSource[] _sfx = new AudioSource[SfxVoices];
+        private readonly float[] _effectLevels = new float[SfxVoices];
+        private readonly int[] _layer = new int[AmbientVoices];
         private readonly float[] _levels = new float[AmbientVoices];
         private readonly bool[] _wanted = new bool[(int)AmbienceLayer.Count];
         private readonly float[] _gains = new float[(int)AmbienceLayer.Count];
         private readonly float[] _volumes = { 1f, .75f, .70f, .45f };
-        private readonly AudioClip[] _ambientClips, _effectClips, _uiClips, _tracks;
+        private readonly AudioClip[] _ambientClips, _effectClips, _uiClips;
+        private readonly AudioClip[][] _musicPools = new AudioClip[MoodCount][];
+        private readonly MusicShuffleBag[] _musicBags = new MusicShuffleBag[MoodCount];
         private readonly AudioClip[] _generated = new AudioClip[6];
         private readonly System.Random _random = new System.Random();
-        private float _musicGap, _fadeOut = -1f, _fadeIn, _hornTimer, _dogTimer, _thunderTimer, _metroTimer;
-        private int _dayTrack, _nightTrack;
-        private bool _currentNight;
+
+        private SmartDuckingEnvelope _ducking;
+        private float _currentCutoffHz = DefaultLowPassHz;
+        private float _musicGap = InitialMusicDelaySeconds;
+        private float _moodHysteresisTimer;
+        private int _activeMusicSlot;
+        private MusicMood _pendingMood = MusicMood.Day;
+        private bool _moodInitialized;
+
+        private float _hornTimer, _dogTimer, _thunderTimer, _metroTimer;
+        private float _portTimer, _motorbikeTimer, _roosterTimer, _emergencyTimer, _transitTimer;
 
         public bool Muted { get; private set; }
+        public MusicMood CurrentMusicMood { get; private set; } = MusicMood.Day;
+        public int CurrentTrackIndex { get; private set; }
+        public int CurrentMoodPoolCount
+        {
+            get
+            {
+                int idx = (int)CurrentMusicMood;
+                if ((uint)idx >= (uint)_musicPools.Length) return 0;
+                var pool = _musicPools[idx];
+                return pool != null ? pool.Length : 0;
+            }
+        }
         internal bool Enabled => _go != null;
 
         public XCityAudioSystem(Transform parent, bool batchPreview)
         {
+            for (int i = 0; i < AmbientVoices; i++) _layer[i] = -1;
+            for (int m = 0; m < MoodCount; m++)
+            {
+                _musicPools[m] = Array.Empty<AudioClip>();
+                _musicBags[m] = new MusicShuffleBag(0);
+            }
+
             if (batchPreview || Application.isBatchMode) return;
+
             _go = new GameObject("CityAudio");
             _go.transform.SetParent(parent, false);
             for (int i = 0; i < _volumes.Length; i++)
@@ -51,8 +150,18 @@ namespace XCity
             Muted = PlayerPrefs.GetInt("xcity.audio.muted", 0) != 0;
 
             _ui = CreateSource("UI");
-            _music = CreateSource("Music");
-            for (int i = 0; i < _ambience.Length; i++) _ambience[i] = CreateSource("Ambience", loop: true);
+            _musicDecks[0].Source = CreateSource("MusicA");
+            _musicDecks[1].Source = CreateSource("MusicB");
+
+            for (int i = 0; i < _ambience.Length; i++)
+            {
+                var src = CreateSource("Ambience", loop: true);
+                _ambience[i] = src;
+                var lpf = src.gameObject.AddComponent<AudioLowPassFilter>();
+                lpf.cutoffFrequency = DefaultLowPassHz;
+                lpf.lowpassResonanceQ = 1f;
+                _ambienceFilters[i] = lpf;
+            }
             for (int i = 0; i < _sfx.Length; i++) _sfx[i] = CreateSource("Street effect");
 
             _ambientClips = LoadClips("ambience", "amb_", AmbienceNames);
@@ -61,20 +170,26 @@ namespace XCity
             _ambientClips[lightRain] ??= _ambientClips[heavyRain] ?? (_generated[5] = CreateRainLoop());
             _ambientClips[heavyRain] ??= _ambientClips[lightRain];
             _effectClips = LoadClips("sfx", "sfx_", SoundNames);
-            _uiClips = LoadClips("ui", "ui_", new[] {
-                "click", "open", "close", "build", "road", "bulldoze", "undo", "terrain", "money", "alert", "milestone"
-            });
-            _tracks = LoadClips("music", "music_", new[] { "day_1", "day_2", "day_3", "night_1", "night_2" });
+            _uiClips = LoadClips("ui", "ui_", UiNames);
+            LoadMusicPools();
+
             int sea = (int)AmbienceLayer.Sea;
             if (_ambientClips[sea] == null) _ambientClips[sea] = _generated[0] = CreateSurfLoop();
             if (_uiClips[(int)UiCue.Build] == null) _uiClips[(int)UiCue.Build] = _generated[1] = CreateTone(540f, 760f, .11f, .32f);
             if (_uiClips[(int)UiCue.Bulldoze] == null) _uiClips[(int)UiCue.Bulldoze] = _generated[2] = CreateNoiseBurst(.14f, .38f);
             if (_uiClips[(int)UiCue.Undo] == null) _uiClips[(int)UiCue.Undo] = _generated[3] = CreateTone(620f, 410f, .12f, .28f);
             if (_uiClips[(int)UiCue.Alert] == null) _uiClips[(int)UiCue.Alert] = _generated[4] = CreateAlertChime();
-            _hornTimer = Between(30, 90);
-            _dogTimer = Between(100, 220);
-            _thunderTimer = Between(18, 55);
-            _metroTimer = Between(12, 30);
+
+            _musicGap = InitialMusicDelaySeconds;
+            _hornTimer = Between(30f, 90f);
+            _dogTimer = Between(100f, 220f);
+            _thunderTimer = Between(18f, 55f);
+            _metroTimer = Between(12f, 30f);
+            _portTimer = Between(12f, 28f);
+            _motorbikeTimer = Between(9f, 22f);
+            _roosterTimer = Between(18f, 35f);
+            _emergencyTimer = Between(20f, 42f);
+            _transitTimer = Between(14f, 30f);
             ApplyMute();
         }
 
@@ -85,7 +200,8 @@ namespace XCity
             var source = node.AddComponent<AudioSource>();
             source.playOnAwake = false;
             source.loop = loop;
-            source.volume = 0;
+            source.spatialBlend = 0f;
+            source.volume = 0f;
             return source;
         }
 
@@ -97,7 +213,37 @@ namespace XCity
             return clips;
         }
 
+        private void LoadMusicPools()
+        {
+            var buffer = new AudioClip[MaxTracksPerMood];
+            for (int m = 0; m < MoodCount; m++)
+            {
+                int count = 0;
+                string prefix = MoodPrefixes[m];
+                for (int i = 1; i <= MaxTracksPerMood; i++)
+                {
+                    var clip = Resources.Load<AudioClip>("Audio/music/music_" + prefix + "_" + i);
+                    if (clip == null) break;
+                    buffer[count++] = clip;
+                }
+
+                if (count == 0)
+                {
+                    _musicPools[m] = Array.Empty<AudioClip>();
+                    _musicBags[m] = new MusicShuffleBag(0);
+                }
+                else
+                {
+                    var pool = new AudioClip[count];
+                    Array.Copy(buffer, pool, count);
+                    _musicPools[m] = pool;
+                    _musicBags[m] = new MusicShuffleBag(count);
+                }
+            }
+        }
+
         internal float Volume(AudioVolume channel) => _volumes[(int)channel];
+
         internal void SetVolume(AudioVolume channel, float value)
         {
             int index = (int)channel;
@@ -115,38 +261,94 @@ namespace XCity
 
         private void ApplyMute()
         {
-            _ui.mute = _music.mute = Muted;
-            foreach (var source in _ambience) source.mute = Muted;
-            foreach (var source in _sfx) source.mute = Muted;
+            _ui.mute = Muted;
+            for (int i = 0; i < _musicDecks.Length; i++)
+                if (_musicDecks[i].Source != null) _musicDecks[i].Source.mute = Muted;
+            for (int i = 0; i < _ambience.Length; i++) _ambience[i].mute = Muted;
+            for (int i = 0; i < _sfx.Length; i++) _sfx[i].mute = Muted;
         }
 
         private float Gain(AudioVolume channel) => Volume(AudioVolume.Master) * Volume(channel);
-        public void PlayBuild() => PlayUi(UiCue.Build);
-        public void PlayRoad() => PlayUi(UiCue.Road, UiCue.Build);
-        public void PlayBridge() => PlayRoad();
-        public void PlayBulldoze() => PlayUi(UiCue.Bulldoze);
-        public void PlayUndo() => PlayUi(UiCue.Undo);
-        public void PlayAlert() => PlayUi(UiCue.Alert);
-        public void PlayClick() => PlayUi(UiCue.Click);
-        public void PlayPanel(bool open) => PlayUi(open ? UiCue.Open : UiCue.Close);
-        public void PlayTerrain() => PlayUi(UiCue.Terrain, UiCue.Build);
-        public void PlayMoney() => PlayUi(UiCue.Money);
-        public void PlayMilestone() => PlayUi(UiCue.Milestone);
 
-        private void PlayUi(UiCue cue, UiCue? fallback = null)
+        public void PlayBuild() => PlayUi(UiCue.Build, pitchVariance: 0.04f);
+
+        public void PlayBuild(BuildMaterialKind material)
+        {
+            switch (material)
+            {
+                case BuildMaterialKind.Nature:
+                    PlayUi(UiCue.BuildNature, UiCue.Build, 0.05f);
+                    break;
+                case BuildMaterialKind.SteelIndustrial:
+                    PlayUi(UiCue.BuildSteel, UiCue.Build, 0.05f);
+                    _ducking.Trigger(0.84f, 0.25f);
+                    break;
+                case BuildMaterialKind.PortConcrete:
+                    PlayUi(UiCue.BuildPort, UiCue.Build, 0.05f);
+                    _ducking.Trigger(0.82f, 0.28f);
+                    break;
+                case BuildMaterialKind.UpgradeChime:
+                    PlayUi(UiCue.Upgrade, UiCue.Build, 0.05f);
+                    break;
+                case BuildMaterialKind.RoadAsphalt:
+                    PlayUi(UiCue.Road, UiCue.Build, 0.05f);
+                    break;
+                default:
+                    PlayUi(UiCue.Build, null, 0.05f);
+                    break;
+            }
+        }
+
+        public void PlayUpgrade()
+        {
+            PlayUi(UiCue.Upgrade, UiCue.Build, 0.04f);
+            _ducking.Trigger(0.72f, 0.55f);
+        }
+
+        public void PlayLevelUp()
+        {
+            PlayUi(UiCue.LevelUp, UiCue.Milestone, 0.04f);
+            _ducking.Trigger(0.55f, 1.35f);
+        }
+
+        public void PlayRoad() => PlayUi(UiCue.Road, UiCue.Build, 0.04f);
+        public void PlayBridge() => PlayRoad();
+        public void PlayBulldoze() => PlayUi(UiCue.Bulldoze, pitchVariance: 0.05f);
+        public void PlayUndo() => PlayUi(UiCue.Undo, pitchVariance: 0.04f);
+        public void PlayAlert() => PlayUi(UiCue.Alert, pitchVariance: 0.04f);
+        public void PlayClick() => PlayUi(UiCue.Click, pitchVariance: 0.04f);
+        public void PlayPanel(bool open) => PlayUi(open ? UiCue.Open : UiCue.Close, pitchVariance: 0.04f);
+        public void PlayTerrain() => PlayUi(UiCue.Terrain, UiCue.Build, 0.05f);
+        public void PlayMoney() => PlayUi(UiCue.Money, pitchVariance: 0.04f);
+        public void PlayMilestone() => PlayUi(UiCue.Milestone, pitchVariance: 0.04f);
+
+        public void SkipMusicTrack()
+        {
+            if (!Enabled) return;
+            _musicGap = 0f;
+            StartNextTrackInMood(CurrentMusicMood, crossfade: true);
+        }
+
+        private void PlayUi(UiCue cue, UiCue? fallback = null, float pitchVariance = 0.04f)
         {
             if (!Enabled || Muted) return;
             var clip = _uiClips[(int)cue];
             if (clip == null && fallback.HasValue) clip = _uiClips[(int)fallback.Value];
             if (clip == null) return;
             _ui.volume = Gain(AudioVolume.Effects) * .65f;
+            _ui.pitch = pitchVariance > 0f ? Between(1f - pitchVariance, 1f + pitchVariance) : 1f;
             _ui.PlayOneShot(clip);
         }
 
-        internal void PlayStreet(CitySound sound, float level, float pan)
+        internal void PlayStreet(CitySound sound, float level, float pan) =>
+            PlayStreet(sound, level, pan, 0.05f);
+
+        private void PlayStreet(CitySound sound, float level, float pan, float pitchVariance)
         {
             if (!Enabled || Muted || level <= .01f) return;
-            var clip = _effectClips[(int)sound];
+            int idx = (int)sound;
+            if ((uint)idx >= (uint)_effectClips.Length) return;
+            var clip = _effectClips[idx];
             if (clip == null) return;
             for (int i = 0; i < _sfx.Length; i++)
             {
@@ -155,7 +357,7 @@ namespace XCity
                 _effectLevels[i] = Mathf.Clamp01(level) * .65f;
                 source.clip = clip;
                 source.volume = Gain(AudioVolume.Effects) * _effectLevels[i];
-                source.pitch = Between(.95f, 1.05f);
+                source.pitch = pitchVariance > 0f ? Between(1f - pitchVariance, 1f + pitchVariance) : 1f;
                 source.panStereo = Mathf.Clamp(pan, -1f, 1f);
                 source.Play();
                 break;
@@ -172,36 +374,162 @@ namespace XCity
         internal void Update(float dt, in AmbienceSample sample, bool metroNearby, float trafficPan)
         {
             if (!Enabled) return;
-            CityAmbienceMix.Evaluate(sample, _gains);
-            UpdateAmbience(dt);
-            UpdateMusic(dt, sample.Hour);
-            _ui.volume = Gain(AudioVolume.Effects) * .65f;
-            for (int i = 0; i < _sfx.Length; i++)
-                if (_sfx[i].isPlaying) _sfx[i].volume = Gain(AudioVolume.Effects) * _effectLevels[i];
+            if (!float.IsFinite(dt) || dt < 0f) dt = 0f;
+
+            CityAmbienceMix.Evaluate(in sample, _gains);
+            float duckGain = _ducking.Step(dt);
+            bool raining = sample.Rain >= 0.35f;
+            UpdateAmbience(dt, sample.Height, duckGain);
+            UpdateMusic(dt, sample.Hour, raining, morningMist: false, duckGain);
+            UpdateEffectVolumes();
+
             if (!sample.Active || sample.Height > 145f) return;
-            if ((_hornTimer -= dt) <= 0)
+            if ((_hornTimer -= dt) <= 0f)
             {
-                if (sample.Traffic > 0) PlayStreet(CitySound.Horn1 + _random.Next(3), .48f, trafficPan);
-                _hornTimer = Between(30, 90);
+                if (sample.Traffic > 0f) PlayStreet(CitySound.Horn1 + _random.Next(3), .48f, trafficPan, 0.05f);
+                _hornTimer = Between(30f, 90f);
             }
-            if ((_dogTimer -= dt) <= 0)
+            if ((_dogTimer -= dt) <= 0f)
             {
-                if (sample.Residential > .2f) PlayStreet(CitySound.Dog, .30f, Between(-.5f, .5f));
-                _dogTimer = Between(100, 220);
+                if (sample.Residential > .2f) PlayStreet(CitySound.Dog, .30f, Between(-.5f, .5f), 0.06f);
+                _dogTimer = Between(100f, 220f);
             }
-            if (metroNearby && (_metroTimer -= dt) <= 0)
+            if (metroNearby && (_metroTimer -= dt) <= 0f)
             {
-                PlayStreet(CitySound.Metro, .36f, 0f);
-                _metroTimer = Between(14, 36);
+                PlayStreet(CitySound.Metro, .36f, 0f, 0.04f);
+                _metroTimer = Between(14f, 36f);
             }
-            if (sample.Rain >= .7f && (_thunderTimer -= dt) <= 0)
+            if (sample.Rain >= .7f && (_thunderTimer -= dt) <= 0f)
             {
-                PlayStreet(CitySound.Thunder1 + _random.Next(2), .55f, Between(-.4f, .4f));
-                _thunderTimer = Between(18, 55);
+                PlayStreet(CitySound.Thunder1 + _random.Next(2), .55f, Between(-.4f, .4f), 0.06f);
+                _thunderTimer = Between(18f, 55f);
             }
         }
 
-        private void UpdateAmbience(float dt)
+        internal void UpdateMixV2(
+            in AmbienceSample sample,
+            in XCity.V2.AudioSpatialAnchors anchors,
+            float listenerX, float listenerZ,
+            float rightX, float rightZ,
+            float cameraHeight,
+            float hour,
+            bool raining,
+            bool morningMist,
+            float dt)
+        {
+            if (!Enabled) return;
+            if (!float.IsFinite(dt) || dt < 0f) dt = 0f;
+
+            CityAmbienceMix.Evaluate(in sample, _gains);
+            float duckGain = _ducking.Step(dt);
+            UpdateAmbience(dt, cameraHeight, duckGain);
+            UpdateMusic(dt, hour, raining, morningMist, duckGain);
+            UpdateEffectVolumes();
+
+            if (!sample.Active || cameraHeight > 155f) return;
+
+            float maxRange = XCity.V2.AudioSamplerV2.AnchorRadius;
+
+            if ((_portTimer -= dt) <= 0f)
+            {
+                if (anchors.HasPort &&
+                    AudioAcoustics.SpatialPanAndGain(listenerX, listenerZ, rightX, rightZ,
+                        anchors.PortPos.X, anchors.PortPos.Z, maxRange, out float pan, out float spatialGain) &&
+                    spatialGain > 0.02f)
+                {
+                    int pick = _random.Next(4);
+                    CitySound portSound = pick switch
+                    {
+                        0 => CitySound.ShipHorn,
+                        1 => CitySound.PortCrane,
+                        2 => CitySound.FerryBell,
+                        _ => CitySound.MarinaRigging
+                    };
+                    PlayStreet(portSound, 0.52f * spatialGain, pan, 0.06f);
+                }
+                _portTimer = Between(16f, 34f);
+            }
+
+            if ((_motorbikeTimer -= dt) <= 0f)
+            {
+                if (anchors.HasMarket &&
+                    AudioAcoustics.SpatialPanAndGain(listenerX, listenerZ, rightX, rightZ,
+                        anchors.MarketPos.X, anchors.MarketPos.Z, maxRange, out float pan, out float spatialGain) &&
+                    spatialGain > 0.02f)
+                {
+                    PlayStreet(CitySound.MotorbikeHorn, 0.44f * spatialGain, pan, 0.07f);
+                }
+                else if (sample.Motorbikes > 0.15f)
+                {
+                    PlayStreet(CitySound.MotorbikeHorn, 0.36f * Mathf.Clamp01(sample.Motorbikes), Between(-0.6f, 0.6f), 0.07f);
+                }
+                _motorbikeTimer = Between(9f, 22f);
+            }
+
+            if ((_roosterTimer -= dt) <= 0f)
+            {
+                if (sample.Rural > 0.15f && hour >= 5f && hour < 9.5f)
+                    PlayStreet(CitySound.RoosterMorning, 0.42f * Mathf.Clamp01(sample.Rural), Between(-0.55f, 0.55f), 0.05f);
+                _roosterTimer = Between(18f, 35f);
+            }
+
+            if ((_emergencyTimer -= dt) <= 0f)
+            {
+                if (anchors.HasEmergency &&
+                    AudioAcoustics.SpatialPanAndGain(listenerX, listenerZ, rightX, rightZ,
+                        anchors.EmergencyPos.X, anchors.EmergencyPos.Z, maxRange, out float pan, out float spatialGain) &&
+                    spatialGain > 0.02f)
+                {
+                    CitySound siren = CitySound.Ambulance + _random.Next(3);
+                    PlayStreet(siren, 0.45f * spatialGain, pan, 0.04f);
+                }
+                _emergencyTimer = Between(22f, 45f);
+            }
+
+            if ((_transitTimer -= dt) <= 0f)
+            {
+                if (anchors.HasTransit &&
+                    AudioAcoustics.SpatialPanAndGain(listenerX, listenerZ, rightX, rightZ,
+                        anchors.TransitPos.X, anchors.TransitPos.Z, maxRange, out float pan, out float spatialGain) &&
+                    spatialGain > 0.02f)
+                {
+                    int pick = _random.Next(3);
+                    CitySound transitSound = pick == 0 ? CitySound.Metro : (pick == 1 ? CitySound.Brake : CitySound.Door);
+                    PlayStreet(transitSound, 0.42f * spatialGain, pan, 0.05f);
+                }
+                _transitTimer = Between(14f, 32f);
+            }
+
+            if ((_hornTimer -= dt) <= 0f)
+            {
+                if (sample.Traffic > 0.1f)
+                    PlayStreet(CitySound.Horn1 + _random.Next(3), 0.44f * Mathf.Clamp01(sample.Traffic), Between(-0.55f, 0.55f), 0.06f);
+                _hornTimer = Between(26f, 75f);
+            }
+
+            if ((_dogTimer -= dt) <= 0f)
+            {
+                if (sample.Residential > 0.2f)
+                    PlayStreet(CitySound.Dog, 0.30f, Between(-0.5f, 0.5f), 0.06f);
+                _dogTimer = Between(90f, 200f);
+            }
+
+            if (raining && sample.Rain >= 0.65f && (_thunderTimer -= dt) <= 0f)
+            {
+                PlayStreet(CitySound.Thunder1 + _random.Next(2), 0.55f, Between(-0.4f, 0.4f), 0.06f);
+                _thunderTimer = Between(18f, 55f);
+            }
+        }
+
+        private void UpdateEffectVolumes()
+        {
+            float effectGain = Gain(AudioVolume.Effects);
+            _ui.volume = effectGain * .65f;
+            for (int i = 0; i < _sfx.Length; i++)
+                if (_sfx[i].isPlaying) _sfx[i].volume = effectGain * _effectLevels[i];
+        }
+
+        private void UpdateAmbience(float dt, float cameraHeight, float duckGain)
         {
             Array.Clear(_wanted, 0, _wanted.Length);
             for (int slot = 0; slot < _ambience.Length; slot++)
@@ -217,15 +545,22 @@ namespace XCity
                 if (best >= 0) _wanted[best] = true;
             }
 
+            float targetCutoff = AudioAcoustics.ZoomLowPassCutoffHz(cameraHeight);
+            float filterBlend = 1f - Mathf.Exp(-dt * 6f);
+            _currentCutoffHz = Mathf.Lerp(_currentCutoffHz, targetCutoff, filterBlend);
+
             float blend = 1f - Mathf.Exp(-dt * 3f / 1.5f);
+            float ambienceGain = Gain(AudioVolume.Ambience) * duckGain * .55f;
             for (int i = 0; i < _ambience.Length; i++)
             {
+                _ambienceFilters[i].cutoffFrequency = _currentCutoffHz;
+
                 int layer = _layer[i];
                 if (layer < 0) continue;
                 float target = _wanted[layer] ? _gains[layer] : 0f;
                 _levels[i] = Mathf.Lerp(_levels[i], target, blend);
-                _ambience[i].volume = _levels[i] * Gain(AudioVolume.Ambience) * .55f;
-                if (target <= 0 && _levels[i] < .015f)
+                _ambience[i].volume = _levels[i] * ambienceGain;
+                if (target <= 0f && _levels[i] < .015f)
                 {
                     _ambience[i].Stop();
                     _layer[i] = -1;
@@ -252,42 +587,232 @@ namespace XCity
             }
         }
 
-        private void UpdateMusic(float dt, float hour)
+        private void UpdateMusic(float dt, float hour, bool raining, bool morningMist, float duckGain)
         {
-            bool night = hour < 6f || hour >= 19f;
-            // A clip can vanish under a playing source (Android audio focus); treat that as stopped.
-            if (_music.isPlaying && _music.clip != null)
+            MusicMood desiredMood = AudioAcoustics.SelectMusicMood(hour, raining, morningMist);
+            if (!_moodInitialized)
             {
-                if (_currentNight != night && _fadeOut < 0) _fadeOut = 4f;
-                if (_fadeOut >= 0) _fadeOut = Mathf.Max(0f, _fadeOut - dt);
-                _fadeIn = Mathf.Min(4f, _fadeIn + dt);
-                float end = Mathf.Min(_fadeOut < 0 ? 4f : _fadeOut, _music.clip.length - _music.time);
-                _music.volume = Gain(AudioVolume.Music) * Mathf.Clamp01(Mathf.Min(_fadeIn, end) / 4f);
-                if (_fadeOut != 0f) return;
-                _music.Stop();
+                _moodInitialized = true;
+                CurrentMusicMood = desiredMood;
+                _pendingMood = desiredMood;
+                _moodHysteresisTimer = 0f;
             }
-            if (_music.clip != null)
+            else if (desiredMood == CurrentMusicMood)
             {
-                _music.clip = null;
-                _musicGap = Between(20, 60);
+                _pendingMood = desiredMood;
+                _moodHysteresisTimer = 0f;
             }
-            if ((_musicGap -= dt) > 0) return;
-            int count = night ? 2 : 3;
-            ref int cursor = ref (night ? ref _nightTrack : ref _dayTrack);
-            for (int i = 0; i < count; i++)
+            else
             {
-                var next = _tracks[(night ? 3 : 0) + cursor];
-                cursor = (cursor + 1) % count;
-                if (next == null) continue;
-                _music.clip = next;
-                _music.volume = 0f;
-                _music.Play();
-                _currentNight = night;
-                _fadeIn = 0f;
-                _fadeOut = -1f;
+                if (desiredMood != _pendingMood)
+                {
+                    _pendingMood = desiredMood;
+                    _moodHysteresisTimer = 0f;
+                }
+                _moodHysteresisTimer += dt;
+                if (_moodHysteresisTimer >= MoodHysteresisSeconds)
+                {
+                    CurrentMusicMood = _pendingMood;
+                    _moodHysteresisTimer = 0f;
+                    if (_musicDecks[_activeMusicSlot].Source.clip != null)
+                        StartNextTrackInMood(CurrentMusicMood, crossfade: true);
+                }
+            }
+
+            float musicMaster = Gain(AudioVolume.Music) * duckGain;
+            for (int i = 0; i < _musicDecks.Length; i++)
+                StepMusicDeck(i, dt, musicMaster);
+
+            ref var active = ref _musicDecks[_activeMusicSlot];
+            if (active.Source.clip != null && !active.FadingOut)
+            {
+                CurrentTrackIndex = active.TrackNumber;
                 return;
             }
-            _musicGap = 20f;
+
+            CurrentTrackIndex = 0;
+            if ((_musicGap -= dt) > 0f) return;
+            StartNextTrackInMood(CurrentMusicMood, crossfade: false);
+        }
+
+        private void StepMusicDeck(int slot, float dt, float musicMaster)
+        {
+            ref var deck = ref _musicDecks[slot];
+            var clip = deck.Source.clip;
+            if (clip == null) return;
+
+            var loadState = clip.loadState;
+            if (!deck.Started)
+            {
+                if (deck.FadingOut)
+                {
+                    ClearDeck(ref deck);
+                    return;
+                }
+
+                if (loadState == AudioDataLoadState.Unloaded)
+                {
+                    clip.LoadAudioData();
+                    return;
+                }
+
+                if (loadState == AudioDataLoadState.Loading)
+                    return;
+
+                if (loadState == AudioDataLoadState.Failed)
+                {
+                    ClearDeck(ref deck);
+                    if (slot == _activeMusicSlot)
+                    {
+                        CurrentTrackIndex = 0;
+                        _musicGap = InitialMusicDelaySeconds;
+                    }
+                    return;
+                }
+
+                if (!deck.PlayRequested)
+                {
+                    deck.Source.volume = 0f;
+                    deck.Source.Play();
+                    deck.PlayRequested = true;
+                }
+
+                if (!deck.Source.isPlaying)
+                    return;
+
+                deck.Started = true;
+            }
+
+            if (!deck.Source.isPlaying)
+            {
+                bool wasActive = slot == _activeMusicSlot && !deck.FadingOut;
+                ClearDeck(ref deck);
+                if (wasActive)
+                {
+                    CurrentTrackIndex = 0;
+                    _musicGap = MusicShuffleBag.NextBreathingGapSeconds(_random);
+                }
+                return;
+            }
+
+            deck.FadeIn = Mathf.Min(MusicCrossfadeSeconds, deck.FadeIn + dt);
+            float fadeGain = deck.FadeIn / MusicCrossfadeSeconds;
+
+            if (deck.FadingOut)
+            {
+                deck.FadeOut = Mathf.Max(0f, deck.FadeOut - dt);
+                float outGain = deck.FadeOutDuration > 0f ? (deck.FadeOut / deck.FadeOutDuration) : 0f;
+                fadeGain = Mathf.Min(fadeGain, outGain);
+                if (deck.FadeOut <= 0f)
+                {
+                    ClearDeck(ref deck);
+                    return;
+                }
+            }
+
+            float remaining = Mathf.Max(0f, clip.length - deck.Source.time);
+            float endFade = Mathf.Clamp01(remaining / MusicCrossfadeSeconds);
+            fadeGain = Mathf.Min(fadeGain, endFade);
+            deck.Source.volume = musicMaster * Mathf.Clamp01(fadeGain);
+        }
+
+        private void StartNextTrackInMood(MusicMood mood, bool crossfade)
+        {
+            int moodIdx = ResolveMoodPoolIndex(mood);
+            if (moodIdx < 0)
+            {
+                CurrentTrackIndex = 0;
+                _musicGap = 20f;
+                return;
+            }
+
+            var pool = _musicPools[moodIdx];
+            var bag = _musicBags[moodIdx];
+            int pick = bag.Next(_random);
+            if (pick < 0 || pick >= pool.Length || pool[pick] == null)
+            {
+                CurrentTrackIndex = 0;
+                _musicGap = 20f;
+                return;
+            }
+
+            ref var current = ref _musicDecks[_activeMusicSlot];
+            if (current.Source.clip != null)
+            {
+                if (crossfade && current.Started && current.Source.isPlaying)
+                {
+                    float currentLevel = Mathf.Clamp01(current.FadeIn / MusicCrossfadeSeconds);
+                    current.FadingOut = true;
+                    current.FadeOutDuration = MusicCrossfadeSeconds;
+                    current.FadeOut = MusicCrossfadeSeconds * Mathf.Max(0.05f, currentLevel);
+                }
+                else
+                {
+                    ClearDeck(ref current);
+                }
+            }
+
+            int nextSlot = crossfade ? (1 - _activeMusicSlot) : _activeMusicSlot;
+            if (nextSlot != _activeMusicSlot && _musicDecks[nextSlot].Source.clip != null)
+                ClearDeck(ref _musicDecks[nextSlot]);
+
+            _activeMusicSlot = nextSlot;
+            ref var incoming = ref _musicDecks[_activeMusicSlot];
+            var clip = pool[pick];
+            incoming.Source.clip = clip;
+            incoming.Source.volume = 0f;
+            incoming.Started = false;
+            incoming.PlayRequested = false;
+            incoming.FadingOut = false;
+            incoming.FadeIn = 0f;
+            incoming.FadeOut = 0f;
+            incoming.FadeOutDuration = MusicCrossfadeSeconds;
+            incoming.TrackNumber = pick + 1;
+            incoming.Mood = (MusicMood)moodIdx;
+
+            var loadState = clip.loadState;
+            if (loadState == AudioDataLoadState.Unloaded)
+            {
+                clip.LoadAudioData();
+            }
+            else if (loadState == AudioDataLoadState.Loaded)
+            {
+                incoming.Source.Play();
+                incoming.PlayRequested = true;
+                if (incoming.Source.isPlaying)
+                    incoming.Started = true;
+            }
+
+            CurrentTrackIndex = incoming.TrackNumber;
+        }
+
+        private int ResolveMoodPoolIndex(MusicMood mood)
+        {
+            int idx = (int)mood;
+            if ((uint)idx < (uint)_musicPools.Length && _musicPools[idx].Length > 0)
+                return idx;
+            if (_musicPools[(int)MusicMood.Day].Length > 0)
+                return (int)MusicMood.Day;
+            for (int i = 0; i < _musicPools.Length; i++)
+                if (_musicPools[i].Length > 0) return i;
+            return -1;
+        }
+
+        private static void ClearDeck(ref MusicDeck deck)
+        {
+            if (deck.Source != null)
+            {
+                deck.Source.Stop();
+                deck.Source.clip = null;
+                deck.Source.volume = 0f;
+            }
+            deck.Started = false;
+            deck.PlayRequested = false;
+            deck.FadingOut = false;
+            deck.FadeIn = 0f;
+            deck.FadeOut = 0f;
+            deck.FadeOutDuration = MusicCrossfadeSeconds;
+            deck.TrackNumber = 0;
         }
 
         private float Between(float lo, float hi) => lo + (float)_random.NextDouble() * (hi - lo);
@@ -398,8 +923,8 @@ namespace XCity
 
         public void Dispose()
         {
-            foreach (var clip in _generated)
-                if (clip != null) UnityEngine.Object.Destroy(clip);
+            for (int i = 0; i < _generated.Length; i++)
+                if (_generated[i] != null) UnityEngine.Object.Destroy(_generated[i]);
             if (_go != null) UnityEngine.Object.Destroy(_go);
         }
     }

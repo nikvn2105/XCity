@@ -155,7 +155,11 @@ namespace XCity
             else _settingsScreen.Hide();
             PanelKit.Show(_returnToMenuButton, !MainMenuOpen && _activeSaveSlot != 0);
             _audio?.PlayPanel(SettingsOpen);
-            if (SettingsOpen) RefreshCrashLogCount();
+            if (SettingsOpen)
+            {
+                RefreshCrashLogCount();
+                if (_settingsTab == 2) RefreshAudioMoodLabel();
+            }
             else
             {
                 SaveSettings();
@@ -240,6 +244,7 @@ namespace XCity
             _settingsTab = index;
             PanelKit.Show(_settingsPages[index], true);
             _settingsTabBar.Selected = index;
+            if (index == 2) RefreshAudioMoodLabel();
         }
 
         // A label on the left (with room for a note under it) and text choices on the right.
