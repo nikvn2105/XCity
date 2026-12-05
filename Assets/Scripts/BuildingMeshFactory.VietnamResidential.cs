@@ -36,6 +36,10 @@ namespace XCity
 
         private static readonly Color32 VnResPlinth = new Color32(103, 102, 97, 255);
 
+        private static readonly Color32 VnResMetal = new Color32(148, 152, 153, 255);
+        private static readonly Color32 VnResSolar = new Color32(55, 68, 85, 255);
+        private static readonly Color32 VnResLamp = new Color32(220, 203, 162, 3);
+
         private static readonly Color32[] VnResWallPalettes =
         {
             new Color32(220, 214, 201, 255), // Warm cream
