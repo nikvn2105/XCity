@@ -97,12 +97,46 @@ namespace XCity.V2
 
         public static bool TryGet(BuildingModel model, out CampusDefinition campus) => Definitions.TryGetValue(model, out campus);
 
-        public static int ExtensionCost(BuildingExtensionKind kind) => kind switch
+        private static readonly Dictionary<BuildingModel, CampusDefinition> AnnexLayouts = new Dictionary<BuildingModel, CampusDefinition>
+        {
+            [BuildingModel.Preschool] = School(BuildingModel.Preschool),
+            [BuildingModel.PrimarySchool] = School(BuildingModel.PrimarySchool),
+            [BuildingModel.HighSchool] = School(BuildingModel.HighSchool),
+            [BuildingModel.University] = School(BuildingModel.University),
+            [BuildingModel.LargeWaterPump] = WaterWorks(),
+            [BuildingModel.WastewaterWorks] = WaterWorks()
+        };
+
+        internal static bool TryLayout(BuildingModel model, out CampusDefinition layout) =>
+            TryGet(model, out layout) || AnnexLayouts.TryGetValue(model, out layout);
+
+        private static CampusDefinition School(BuildingModel model)
+        {
+            var size = BuildingCatalog.Footprint(model);
+            int w = size.Width * 8, d = size.Depth * 8;
+            int depth = BuildingRules.SchoolWing(model).Length * 4;
+            return new CampusDefinition(w, d, M, 0, 0, 0, CampusRoof.None,
+                Sides(w, d, 4, depth, BuildingExtensionKind.SchoolWing));
+        }
+
+        private static CampusDefinition WaterWorks() => new CampusDefinition(8, 8, M, 0, 0, 0, CampusRoof.None,
+            new[] { Side("P", 8, 8, 4, 4, BuildingExtensionKind.PumpModule) });
+
+        internal static int Upkeep(BuildingExtensionKind kind) => kind switch
+        {
+            BuildingExtensionKind.ContainerYard or BuildingExtensionKind.ProcessingHall => 8,
+            BuildingExtensionKind.Silo => 3,
+            BuildingExtensionKind.PumpModule => 0, // Accounted for on the parent utility.
+            _ => 5
+        };
+
+        public static int ExtensionCost(BuildingExtensionKind kind, BuildingModel parent = BuildingModel.Default) => kind switch
         {
             BuildingExtensionKind.ContainerYard => 800,
             BuildingExtensionKind.ProcessingHall => 750,
             BuildingExtensionKind.Silo => 400,
-            BuildingExtensionKind.PumpModule => 500,
+            BuildingExtensionKind.PumpModule => UtilityCatalog.ModuleCost(parent),
+            BuildingExtensionKind.SchoolWing => BuildingRules.SchoolWing(parent).Cost,
             _ => 600
         };
 

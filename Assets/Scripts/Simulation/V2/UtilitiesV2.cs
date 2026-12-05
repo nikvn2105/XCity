@@ -54,7 +54,7 @@ namespace XCity.V2
         internal static BuildingFacts Facts(BuildingEntity b) => new BuildingFacts
         {
             Type = b.Type,
-            Model = b.Model,
+            Model = b.Type == CellType.BuildingPart ? BuildingModel.Default : b.Model,
             Level = b.Level,
             Height = b.Height / BuildingManagerV2.CatalogHeightScale(b.Model, b.Type),
             // The legacy utility and capacity rules count gameplay tiles, independent of the metric footprint.

@@ -159,17 +159,8 @@ namespace XCity.V2
             return true;
         }
 
-        internal bool InstallUtilityModule(EntityId id)
-        {
-            if (!_entities.TryGet(id, out var b) || b.HasUtilityModule) return false;
-            int price = UtilityCatalog.ModuleCost(b.Model);
-            if (price <= 0 || AvailableFunds < price) return false;
-            ApplyOperatingResult(-price);
-            NetConstructionSpending += price;
-            _entities.GetRef(id).HasUtilityModule = true;
-            Notify(id);
-            return true;
-        }
+        internal bool InstallUtilityModule(EntityId id) =>
+            TryAttachExtension(id, "P", BuildingExtensionKind.PumpModule, out _);
 
         internal void Upgrade(ref BuildingEntity building)
         {
@@ -260,7 +251,7 @@ namespace XCity.V2
             };
         }
 
-        private static int Cost(BuildingEntity b) => b.ExtensionKind != BuildingExtensionKind.None && b.ExtensionKind != BuildingExtensionKind.FarmField && b.ExtensionKind != BuildingExtensionKind.SchoolWing ? CampusCatalog.ExtensionCost(b.ExtensionKind) : b.ParentBuildingId.IsValid && b.Type == CellType.School
+        private static int Cost(BuildingEntity b) => b.ExtensionKind != BuildingExtensionKind.None && b.ExtensionKind != BuildingExtensionKind.FarmField && b.ExtensionKind != BuildingExtensionKind.SchoolWing ? CampusCatalog.ExtensionCost(b.ExtensionKind, b.Model) : b.ParentBuildingId.IsValid && b.Type == CellType.School
             ? BuildingRules.SchoolWing(b.Model).Cost : b.Type == CellType.FarmField ? BuildingRules.FarmFieldCost : b.Model == BuildingModel.Default ? BuildingRules.ZoneCost : BuildingCatalog.Get(b.Model).Cost;
 
         public byte PickStyleContinuous(Vec2 p)
@@ -449,7 +440,7 @@ namespace XCity.V2
                     !Terrain.IsLand(v.X, v.Z) || Terrain.SampleSlope(v.X, v.Z) > ZoneStripSystem.MaxSlope) return false;
                 shore |= TouchesShore(v, box.Center, limit);
             }
-            if (NeedsShore(b.Model) && !(UsesDeepBerth(b.Model) ? HasDeepBerth(b) : shore)) return false;
+            if (!b.ParentBuildingId.IsValid && NeedsShore(b.Model) && !(UsesDeepBerth(b.Model) ? HasDeepBerth(b) : shore)) return false;
             var bounds = box.GetBounds();
             // Hermite terrain can have a horizontal tangent at a sharp peak. Sample the spans too.
             float spacing = Terrain.VertexSpacing * .5f;
@@ -664,11 +655,12 @@ namespace XCity.V2
             quote = default;
             issue = CampusIssue.InvalidSlot;
             if (!_entities.TryGet(parentId, out var parent) || parent.ParentBuildingId.IsValid ||
-                !CampusCatalog.TryGet(parent.Model, out var campus)) return false;
+                !CampusCatalog.TryLayout(parent.Model, out var campus)) return false;
             foreach (var slot in campus.Slots)
             {
                 if (slot.Name != slotName || !slot.Allows(kind)) continue;
                 quote = ExtensionAt(parent, slot, kind);
+                quote.Style = PickStyleContinuous(quote.Footprint.Center);
                 if (!Fits(quote)) { issue = CampusIssue.Blocked; return false; }
                 if (AvailableFunds < Cost(quote)) { issue = CampusIssue.Funds; return false; }
                 issue = CampusIssue.None;
@@ -683,7 +675,8 @@ namespace XCity.V2
             var p = box.Center;
             return new BuildingEntity
             {
-                Type = CellType.BuildingPart, ParentBuildingId = parent.Id, ExtensionKind = kind, SlotName = slot.Name,
+                Model = kind is BuildingExtensionKind.SchoolWing or BuildingExtensionKind.PumpModule ? parent.Model : BuildingModel.Default,
+                Type = kind == BuildingExtensionKind.SchoolWing ? CellType.School : CellType.BuildingPart, ParentBuildingId = parent.Id, ExtensionKind = kind, SlotName = slot.Name,
                 Position = new Vec3(p.X, Terrain.SampleHeight(p.X, p.Z), p.Z), Footprint = box,
                 Width = slot.WidthM, Depth = slot.DepthM, Height = 4, YawRadians = parent.YawRadians,
                 Level = 1, Access = parent.Access
@@ -759,19 +752,12 @@ namespace XCity.V2
         public bool TryAttachSchoolWing(EntityId parent, Vec2 p, float yaw, out BuildingPlacementUndo command)
         {
             command = null;
-            if (!_entities.TryGet(parent, out var school) || school.Type != CellType.School || school.ParentBuildingId.IsValid) return false;
-            var b = Create(school.Model);
-            b.ParentBuildingId = parent;
-            b.Access = school.Access;
-            b.Width = 4;
-            b.Depth = 4 * BuildingRules.SchoolWing(school.Model).Length;
-            b.YawRadians = yaw;
-            if (!float.IsFinite(yaw) || !float.IsFinite(p.X) || !float.IsFinite(p.Z) || Vec2.Distance(p, school.Footprint.Center) > school.Width + 8) return false;
-            b.Footprint = Obb2D.FromAngle(p, b.Width / 2, b.Depth / 2, -yaw);
-            if (!Prepare(ref b)) return false;
-            b.Id = _entities.Allocate();
-            command = Commit(b, default);
-            return true;
+            if (!_entities.TryGet(parent, out var school) || school.Type != CellType.School ||
+                !CampusCatalog.TryLayout(school.Model, out var layout)) return false;
+            foreach (var slot in layout.Slots)
+                if (slot.Footprint(school.Footprint).ContainsPoint(p))
+                    return TryAttachExtension(parent, slot.Name, BuildingExtensionKind.SchoolWing, out command);
+            return false;
         }
 
         public bool TryAttachFarmField(EntityId parent, Vec2[] ring, out BuildingPlacementUndo command)
@@ -821,10 +807,18 @@ namespace XCity.V2
             _index.Insert(b.Id, b.Footprint.GetBounds());
             ApplyOperatingResult(-cmd.Cost);
             NetConstructionSpending += cmd.Cost;
+            RefreshModule(b);
             _undo.Push(cmd);
             _redo.Clear();
             Notify(b.Id);
             return cmd;
+        }
+
+        private void RefreshModule(in BuildingEntity child)
+        {
+            if (child.ExtensionKind != BuildingExtensionKind.PumpModule || !_entities.IsAlive(child.ParentBuildingId)) return;
+            _entities.GetRef(child.ParentBuildingId).HasUtilityModule = _entities.IsAlive(child.Id);
+            Notify(child.ParentBuildingId);
         }
 
         private void Notify(EntityId id)
@@ -840,6 +834,7 @@ namespace XCity.V2
             if (b.OwnerParcel.IsValid) _zones.ReleaseParcel(b.OwnerParcel);
             _index.Remove(b.Id);
             _entities.Release(b.Id);
+            RefreshModule(b);
             cmd.Patch.Revert(Terrain);
             ApplyOperatingResult(cmd.Cost);
             NetConstructionSpending -= cmd.Cost;
@@ -878,6 +873,7 @@ namespace XCity.V2
             ApplyOperatingResult(-cmd.Cost);
             NetConstructionSpending += cmd.Cost;
             _redo.Pop();
+            RefreshModule(b);
             _undo.Push(cmd);
             Notify(b.Id);
             return true;
@@ -914,6 +910,7 @@ namespace XCity.V2
                 if (parcel.Id.IsValid) _zones.ReleaseParcel(parcel.Id);
                 _index.Remove(id);
                 _entities.Release(id);
+                RefreshModule(removed);
                 Notify(id);
                 return true;
             }
@@ -933,6 +930,7 @@ namespace XCity.V2
                     _zones.ClaimParcel(ref original, id);
                 }
                 RestoreBuilding(removed);
+                RefreshModule(removed);
                 BuildingChanged?.Invoke(id);
                 foreach (var child in children)
                 {

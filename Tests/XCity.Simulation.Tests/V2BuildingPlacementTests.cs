@@ -101,7 +101,13 @@ namespace XCity.Tests
                     curve.SampleAtDistance(b.Access.Distance, out var center, out _);
                     var curb = new Vec2(b.Access.RoadPoint.X, b.Access.RoadPoint.Z);
                     Assert.Equal(RoadProfile.Get(RoadKind.Street).HalfWidth, Vec2.Distance(curb, new Vec2(center.X, center.Z)), 3);
-                    Assert.Equal(2 + b.Depth / 2, Vec2.Distance(curb, b.Footprint.Center), 3);
+                    if (CampusCatalog.TryGet(model, out var campus) && campus.Entrance != CampusGate.Middle)
+                    {
+                        var gate = b.Footprint.Center + b.Footprint.Axis.PerpLeft * b.Footprint.HalfDepth +
+                            b.Footprint.Axis * ((int)campus.Entrance * b.Width * .325f);
+                        Assert.InRange(Vec2.Distance(curb, gate), 0, 4);
+                    }
+                    else Assert.Equal(2 + b.Depth / 2, Vec2.Distance(curb, b.Footprint.Center), 3);
                 }
                 else if (!BuildingManagerV2.NeedsShore(model)) Assert.Equal(Angle, b.YawRadians);
                 Assert.False(manager.TryPlaceManual(model, target, Angle, 2, out _));

@@ -340,7 +340,7 @@ namespace XCity
                 _moreOutputV2.interactable = output < UtilityCatalog.MaxOutput;
             }
             int price = UtilityCatalog.ModuleCost(b.Model);
-            _moduleV2.gameObject.SetActive(utility && price != 0);
+            _moduleV2.gameObject.SetActive(false);
             if (utility && price != 0)
             {
                 UiButtonCaption(_moduleV2).text = b.HasUtilityModule ? UiText.UtilityModuleInstalled : UiText.UtilityModulePurchase(b.Model, price);
@@ -351,7 +351,7 @@ namespace XCity
             _roadControlV2.gameObject.SetActive(_inspectRoadV2.IsValid);
             _signalControlV2.gameObject.SetActive(_inspectRoadV2.IsValid &&
                 _worldV2.City.Economy.QuoteTrafficLight(_inspectSignalNodeV2, out _));
-            _yardControlV2.gameObject.SetActive(hasBuilding && !b.ParentBuildingId.IsValid && CampusCatalog.TryGet(b.Model, out _));
+            _yardControlV2.gameObject.SetActive(hasBuilding && !b.ParentBuildingId.IsValid && CampusCatalog.TryLayout(b.Model, out _));
             bool hasRoute = false;
             if (hasBuilding || _inspectBusStopV2.Value.IsValid)
                 foreach (var route in _worldV2.City.Transit.Routes)

@@ -22,6 +22,7 @@ namespace XCity.V2
         private readonly List<SavedTransitRoute> _routes;
         private readonly List<SavedYard> _yards;
         private int _nextId;
+        internal BuildingManagerV2 Buildings;
 
         public TransitSystemV2(SavedBusStop[] stops, SavedTransitRoute[] routes, SavedYard[] yards = null)
         {
@@ -218,8 +219,9 @@ namespace XCity.V2
 
         public int YardCount(EntityId owner)
         {
-            foreach (var yard in _yards) if (yard.Owner.Value == owner) return yard.Count;
-            return 0;
+            int attached = Buildings?.CountExtensions(owner, BuildingExtensionKind.ContainerYard) ?? 0;
+            foreach (var yard in _yards) if (yard.Owner.Value == owner) return yard.Count + attached;
+            return attached;
         }
 
         public bool AddYard(EntityId owner)

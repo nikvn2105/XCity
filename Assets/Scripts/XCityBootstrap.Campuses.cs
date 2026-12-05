@@ -19,7 +19,7 @@ namespace XCity
         private void DrawCampusSlotsV2(in BuildingEntity owner, BuildingExtensionKind filter, string selected = null)
         {
             HideCampusSlotsV2();
-            if (!CampusCatalog.TryGet(owner.Model, out var campus)) return;
+            if (!CampusCatalog.TryLayout(owner.Model, out var campus)) return;
             Span<Vec2> corners = stackalloc Vec2[4];
             int index = 0;
             foreach (var slot in campus.Slots)
@@ -53,7 +53,7 @@ namespace XCity
 
         private void OpenCampusSlotsV2(BuildingEntity owner)
         {
-            if (!CampusCatalog.TryGet(owner.Model, out var campus)) return;
+            if (!CampusCatalog.TryLayout(owner.Model, out var campus)) return;
             var panel = OpenDemolitionPickerV2(UiText.CampusSlots);
             var entries = CreateDistrictList(panel, out _);
             int shown = 0;
@@ -79,7 +79,7 @@ namespace XCity
             {
                 if (kind == BuildingExtensionKind.None || (shown & (1 << (int)kind)) != 0) return;
                 shown |= 1 << (int)kind;
-                string caption = UiText.CampusOption(kind, CampusCatalog.ExtensionCost(kind),
+                string caption = UiText.CampusOption(kind, CampusCatalog.ExtensionCost(kind, owner.Model),
                     CampusCatalog.AddsVehicles(kind) ? campus.GarageBonus : 0);
                 AddMenuButton(entries, caption, UiIcon.Info, () =>
                 {
@@ -98,7 +98,7 @@ namespace XCity
         private void PickCampusSlotV2(Vec2 point)
         {
             var buildings = _worldV2.City.Buildings;
-            if (!buildings.TryGet(_actionOwnerV2, out var owner) || !CampusCatalog.TryGet(owner.Model, out var campus)) return;
+            if (!buildings.TryGet(_actionOwnerV2, out var owner) || !CampusCatalog.TryLayout(owner.Model, out var campus)) return;
             DrawCampusSlotsV2(owner, _campusKind);
             foreach (var slot in campus.Slots)
             {

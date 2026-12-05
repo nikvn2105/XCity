@@ -505,7 +505,7 @@ namespace XCity.V2
             Map = map;
             Rails = rails;
             Economy.PassengerRail = rails;
-            Transit = new TransitSystemV2(stops, routes, yards);
+            Transit = new TransitSystemV2(stops, routes, yards) { Buildings = Buildings };
             Clock = clock;
             Lanes = new LaneGraph();
             Lanes.Build(Roads, Terrain);
