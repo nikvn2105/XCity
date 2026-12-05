@@ -733,7 +733,7 @@ namespace XCity
             _placementPointV2 = CityWorldV2.Flat(point);
             var model = _activeBuildingModel;
             bool valid = _worldV2.City.Buildings.TryQuoteManualPlacement(model, _placementPointV2, 0, 1,
-                out var building, out var failure);
+                out var building, out var failure, _activeTool == BuildTool.RailFreightStation);
             DrawCampusSlotsV2(building, BuildingExtensionKind.None);
             if (_lastBuildingGhostModel != model)
             {
@@ -762,7 +762,7 @@ namespace XCity
 
         private void ConfirmManualPlacementV2()
         {
-            if (!_worldV2.PlaceBuilding(_activeBuildingModel, _placementPointV2))
+            if (!_worldV2.PlaceBuilding(_activeBuildingModel, _placementPointV2, _activeTool == BuildTool.RailFreightStation))
             {
                 ShowToast(UiText.InvalidBuildingSite, UiTheme.Warning, UiIcon.Info);
                 return;
@@ -809,7 +809,7 @@ namespace XCity
                 title = building.ExtensionKind == BuildingExtensionKind.None ? BuildingCatalog.Get(building.Model).Name : UiText.CampusKind(building.ExtensionKind);
                 subtitle = $"#{building.Id}";
                 body = UiText.BuildingServices(building.ResidentCount, building.Powered, building.Watered);
-                if (!building.ParentBuildingId.IsValid && CampusCatalog.TryGet(building.Model, out var campus))
+                if (!building.ParentBuildingId.IsValid && CampusCatalog.TryLayout(building, out var campus))
                 {
                     body += "\n" + UiText.CampusSummary(city.Buildings.CountExtensions(building.Id), campus.Slots.Length,
                         city.Buildings.MaxVehicles(building.Id));

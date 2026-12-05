@@ -328,7 +328,7 @@ namespace XCity
             bool hasBuilding = b.Id.IsValid;
             var facts = V2.UtilitiesV2.Facts(b);
             var kind = UtilityCatalog.Kind(facts);
-            bool utility = hasBuilding && kind != UtilityKind.None;
+            bool utility = hasBuilding && !b.ParentBuildingId.IsValid && (kind != UtilityKind.None || CampusCatalog.TryGet(b.Model, out _));
             _lessOutputV2.gameObject.SetActive(utility);
             _moreOutputV2.gameObject.SetActive(utility);
             if (utility)
@@ -351,7 +351,7 @@ namespace XCity
             _roadControlV2.gameObject.SetActive(_inspectRoadV2.IsValid);
             _signalControlV2.gameObject.SetActive(_inspectRoadV2.IsValid &&
                 _worldV2.City.Economy.QuoteTrafficLight(_inspectSignalNodeV2, out _));
-            _yardControlV2.gameObject.SetActive(hasBuilding && !b.ParentBuildingId.IsValid && CampusCatalog.TryLayout(b.Model, out _));
+            _yardControlV2.gameObject.SetActive(hasBuilding && !b.ParentBuildingId.IsValid && CampusCatalog.TryLayout(b, out _));
             bool hasRoute = false;
             if (hasBuilding || _inspectBusStopV2.Value.IsValid)
                 foreach (var route in _worldV2.City.Transit.Routes)

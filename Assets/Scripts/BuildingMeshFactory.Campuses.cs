@@ -13,7 +13,7 @@ namespace XCity
         internal static void CampusYard(MeshBuilder mesh, in BuildingEntity building, CampusDefinition campus, bool full)
         {
             float w = campus.WidthM, d = campus.DepthM, front = d * .5f;
-            mesh.SetFrame(Vector3.zero, 0);
+            mesh.SetFrame(new Vector3(0,0,(building.Depth-campus.DepthM)*.5f), 0);
             mesh.AddFlatQuad(-w / 2, -front, w / 2, front, .12f, CampusPaving);
             if (!full) return;
             Gate(mesh, (int)campus.Entrance * w * .325f, front);

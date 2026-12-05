@@ -9,7 +9,7 @@ namespace XCity.V2
         ProcessingHall, PumpModule, SchoolWing, FarmField
     }
 
-    public enum CampusIssue { None, InvalidSlot, Blocked, Funds }
+    public enum CampusIssue { None, InvalidSlot, Blocked, Funds, OutsideMap, Water, Slope, Road }
     public enum CampusRoof : byte { None, ExtraVehicle, Helipad }
     public enum CampusGate : sbyte { Left = -1, Middle = 0, Right = 1 }
 
@@ -97,6 +97,23 @@ namespace XCity.V2
 
         public static bool TryGet(BuildingModel model, out CampusDefinition campus) => Definitions.TryGetValue(model, out campus);
 
+        internal static bool TryLayout(in BuildingEntity building, out CampusDefinition layout)
+        {
+            if (building.Model == BuildingModel.RailStation && !building.FreightStation)
+            {
+                layout = null;
+                return false;
+            }
+            return TryLayout(building.Model,out layout);
+        }
+
+        internal static Obb2D Yard(in BuildingEntity building)
+        {
+            var box = building.Footprint;
+            if (building.Model != BuildingModel.CargoPort && !building.FreightStation) return box;
+            return new Obb2D(box.Center + box.Axis.PerpLeft * (box.HalfDepth - 6), 8, 6, box.Cos, box.Sin);
+        }
+
         private static readonly Dictionary<BuildingModel, CampusDefinition> AnnexLayouts = new Dictionary<BuildingModel, CampusDefinition>
         {
             [BuildingModel.Preschool] = School(BuildingModel.Preschool),
@@ -158,7 +175,7 @@ namespace XCity.V2
         private static CampusDefinition FreightYard() => new CampusDefinition(16, 12, M, 2, 8, 3, CampusRoof.None, new[] {
             Side("T", 16, 12, 12, 12, BuildingExtensionKind.ContainerYard),
             Side("P", 16, 12, 12, 12, BuildingExtensionKind.ContainerYard),
-            Rear(12, 12, 12, BuildingExtensionKind.ContainerYard),
+            new CampusSlot("S", 12, 12, -14, -12, BuildingExtensionKind.ContainerYard),
             Side("T2", 40, 12, 8, 12, BuildingExtensionKind.TractorGarage),
             Side("P2", 40, 12, 8, 12, BuildingExtensionKind.TractorGarage) });
 

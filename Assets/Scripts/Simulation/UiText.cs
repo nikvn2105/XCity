@@ -8,7 +8,13 @@ namespace XCity
         internal const string CampusSlots = "Khối mở rộng";
         internal const string CampusRoofVehicle = "Nâng cấp (+1 xe · $300)";
         internal const string CampusRoofHelipad = "Bãi đáp trực thăng ($1.200)";
-        internal const string CampusBlocked = "Ô vướng đường, công trình, nước hoặc dốc";
+        internal static string CampusIssue(V2.CampusIssue issue) => issue switch
+        {
+            V2.CampusIssue.Water => "Ô nằm dưới nước", V2.CampusIssue.Slope => "Địa hình quá dốc",
+            V2.CampusIssue.Road => "Ô vướng đường", V2.CampusIssue.Blocked => "Ô vướng công trình",
+            V2.CampusIssue.OutsideMap => "Ô nằm ngoài bản đồ", V2.CampusIssue.Funds => CampusFunds,
+            _ => "Ô không phù hợp"
+        };
         internal const string CampusPick = "Chạm vào ô mở rộng";
         internal static string CampusRemove(string name, int children) => $"{name} · Xóa kèm {children} khối mở rộng";
         internal static string CampusSummary(int count, int slots, int vehicles) =>

@@ -152,7 +152,7 @@ namespace XCity.V2
         public Density Density;
         public SavedRoadAccess Access;
         public SavedFootprint Footprint;
-        public bool HasUtilityModule, RoofUpgraded;
+        public bool HasUtilityModule, RoofUpgraded, FreightStation;
         public BuildingExtensionKind ExtensionKind;
         public string SlotName;
         public ushort ResidentCount;
@@ -180,6 +180,7 @@ namespace XCity.V2
             Density = v.Density;
             Access = new SavedRoadAccess(v.Access);
             Footprint = new SavedFootprint(v.Footprint);
+            FreightStation = v.FreightStation;
             RoofUpgraded = v.RoofUpgraded;
             SlotName = v.SlotName ?? "";
             ExtensionKind = v.ExtensionKind;
@@ -210,6 +211,7 @@ namespace XCity.V2
             Density = Density,
             Access = Access.Value,
             Footprint = Footprint.Value,
+            FreightStation = FreightStation,
             RoofUpgraded = RoofUpgraded,
             ExtensionKind = ExtensionKind,
             SlotName = SlotName,

@@ -146,6 +146,7 @@ namespace XCity.Tests
             var map = Hillside();
             var roads = new RoadNetworkV2(map.WorldSize);
             float depth = BuildingCatalog.Footprint(model).Depth * 4;
+            if (model == BuildingModel.CargoPort) depth += 12;
             float streetZ = 159.5f - depth - RoadProfile.Get(RoadKind.Street).HalfWidth - 1;
             var start = new Vec3(20, 1, streetZ);
             var end = new Vec3(160, 1, streetZ);

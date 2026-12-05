@@ -600,9 +600,9 @@ namespace XCity.V2
             }, Apply);
         }
 
-        internal bool PlaceBuilding(BuildingModel model, Vec2 point)
+        internal bool PlaceBuilding(BuildingModel model, Vec2 point, bool freightStation = false)
         {
-            if (!City.Buildings.TryPlaceManual(model, point, 0, 1, out var command)) return false;
+            if (!City.Buildings.TryPlaceManual(model, point, 0, 1, out var command, freightStation)) return false;
             RememberChange(command.Undo, command.Redo);
             return true;
         }

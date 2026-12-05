@@ -7,6 +7,36 @@ namespace XCity.Tests
     public class V2CampusTests
     {
         [Fact]
+        public void EveryCampusCanBeBuiltAndFullyExpandedOnItsFrontage()
+        {
+            foreach (BuildingModel model in Enum.GetValues(typeof(BuildingModel)))
+            {
+                if (!CampusCatalog.TryGet(model,out var campus)) continue;
+                var terrain = new ContinuousHeightmap(129,4);
+                var roads = new RoadNetworkV2(terrain.WorldSize);
+                var manager = new BuildingManagerV2(roads,terrain,100000);
+                const float x = 150, z = 160;
+                if (model == BuildingModel.CargoPort)
+                    for (int gx = 26; gx <= 48; gx++)
+                        for (int gz = 49; gz <= 60; gz++) terrain.SetHeight(gx*129+gz,-5);
+                var a = new Vec3(x-65,0,z);
+                var b = new Vec3(x+65,0,z);
+                roads.AddEdge(roads.AddNode(a),roads.AddNode(b),CubicBezier3D.Line(a,b),RoadKind.Street);
+                Assert.True(manager.TryPlaceManual(model,new Vec2(x,z+8),0,1,out var owner,
+                    model == BuildingModel.RailStation),model.ToString());
+                foreach (var slot in campus.Slots)
+                {
+                    Assert.True(manager.TryQuoteExtension(owner.BuildingId,slot.Name,slot.Kind,out _,out var issue),
+                        $"{model}/{slot.Name}: {issue}");
+                    Assert.True(manager.TryAttachExtension(owner.BuildingId,slot.Name,slot.Kind,out _));
+                }
+                if (campus.RoofUpgrade != CampusRoof.None)
+                    Assert.True(manager.TryUpgradeRoof(owner.BuildingId,out _,out _));
+                Assert.Equal(campus.MaxVehicles,manager.MaxVehicles(owner.BuildingId));
+            }
+        }
+
+        [Fact]
         public void CampusCommandsPreserveCashIdentityAndCapacity()
         {
             var terrain = new ContinuousHeightmap(129, 4);

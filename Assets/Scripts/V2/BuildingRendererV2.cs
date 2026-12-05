@@ -142,14 +142,14 @@ namespace XCity.V2
                 BuildingMeshFactory.CampusAnnex(mesh, b, full);
                 return;
             }
-            bool campusModel = CampusCatalog.TryGet(b.Model, out var campus);
+            bool campusModel = CampusCatalog.TryGet(b.Model, out var campus) && (b.Model != BuildingModel.RailStation || b.FreightStation);
             if (campusModel) BuildingMeshFactory.CampusYard(mesh, b, campus, full);
             int first = mesh.VertexCount;
             if (b.Model == BuildingModel.RailStation)
             {
                 cell.RailStationLayout = 1;
                 cell.RailStationFacing = RoadConnections.North;
-                var platformOrigin = new Vector3(0, 0, -2);
+                var platformOrigin = new Vector3(0, 0, b.FreightStation ? -8 : -2);
                 if (full) BuildingMeshFactory.Build(mesh, 0, 0, cell, 0, platformOrigin);
                 else BuildingMeshFactory.BuildOverview(mesh, cell, 0, platformOrigin);
                 return;
@@ -200,7 +200,7 @@ namespace XCity.V2
             else if (b.Type == CellType.School)
                 BuildingMeshFactory.BuildSchoolCampus(mesh, cell, Vector3.zero, 0, width, depth, full);
             else if (BuildingRules.IsMarinePort(b.Model))
-                BuildingMeshFactory.BuildMarinePort(mesh, b.Model, Vector3.zero, 0, 4, full);
+                BuildingMeshFactory.BuildMarinePort(mesh, b.Model, b.Model == BuildingModel.CargoPort ? Vector3.back * 6 : Vector3.zero, b.Model == BuildingModel.CargoPort ? 2 : 0, 4, full);
             else if (BuildingRules.IsFarm(b.Model) || BuildingRules.IsFarmFreightBuilding(b.Model))
                 BuildingMeshFactory.BuildFarmBuilding(mesh, b.Model, Vector3.zero, 0, full);
             else if (full)

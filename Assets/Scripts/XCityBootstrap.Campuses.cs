@@ -19,7 +19,7 @@ namespace XCity
         private void DrawCampusSlotsV2(in BuildingEntity owner, BuildingExtensionKind filter, string selected = null)
         {
             HideCampusSlotsV2();
-            if (!CampusCatalog.TryLayout(owner.Model, out var campus)) return;
+            if (!CampusCatalog.TryLayout(owner, out var campus)) return;
             Span<Vec2> corners = stackalloc Vec2[4];
             int index = 0;
             foreach (var slot in campus.Slots)
@@ -37,7 +37,7 @@ namespace XCity
                     _campusGuides.Add(guide);
                 }
                 var line = _campusGuides[index++];
-                var box = slot.Footprint(owner.Footprint);
+                var box = slot.Footprint(CampusCatalog.Yard(owner));
                 box.GetCorners(corners);
                 bool clear = _worldV2.City.Buildings.SlotIsClear(owner, slot);
                 var color = !clear ? Color.red : slot.Name == selected ? Color.green : Color.gray;
@@ -53,7 +53,7 @@ namespace XCity
 
         private void OpenCampusSlotsV2(BuildingEntity owner)
         {
-            if (!CampusCatalog.TryLayout(owner.Model, out var campus)) return;
+            if (!CampusCatalog.TryLayout(owner, out var campus)) return;
             var panel = OpenDemolitionPickerV2(UiText.CampusSlots);
             var entries = CreateDistrictList(panel, out _);
             int shown = 0;
@@ -98,15 +98,15 @@ namespace XCity
         private void PickCampusSlotV2(Vec2 point)
         {
             var buildings = _worldV2.City.Buildings;
-            if (!buildings.TryGet(_actionOwnerV2, out var owner) || !CampusCatalog.TryLayout(owner.Model, out var campus)) return;
+            if (!buildings.TryGet(_actionOwnerV2, out var owner) || !CampusCatalog.TryLayout(owner, out var campus)) return;
             DrawCampusSlotsV2(owner, _campusKind);
             foreach (var slot in campus.Slots)
             {
-                if (!slot.Allows(_campusKind) || !slot.Footprint(owner.Footprint).ContainsPoint(point)) continue;
+                if (!slot.Allows(_campusKind) || !slot.Footprint(CampusCatalog.Yard(owner)).ContainsPoint(point)) continue;
                 string name = slot.Name;
                 bool valid = buildings.TryQuoteExtension(owner.Id, name, _campusKind, out _, out var issue);
                 DrawCampusSlotsV2(owner, _campusKind, name);
-                ShowSiteReviewV2(valid ? UiText.CampusKind(_campusKind) : issue == CampusIssue.Funds ? UiText.CampusFunds : UiText.CampusBlocked,
+                ShowSiteReviewV2(valid ? UiText.CampusKind(_campusKind) : UiText.CampusIssue(issue),
                     valid, () =>
                     {
                         if (!buildings.TryAttachExtension(owner.Id, name, _campusKind, out var placement)) return;
