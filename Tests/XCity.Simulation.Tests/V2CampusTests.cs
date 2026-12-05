@@ -7,6 +7,49 @@ namespace XCity.Tests
     public class V2CampusTests
     {
         [Fact]
+        public void CampusCommandsPreserveCashIdentityAndCapacity()
+        {
+            var terrain = new ContinuousHeightmap(129, 4);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var a = new Vec3(40, 0, 96);
+            var b = new Vec3(340, 0, 96);
+            roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a,b), RoadKind.Street);
+            var manager = new BuildingManagerV2(roads,terrain,100000);
+            Assert.True(manager.TryPlaceManual(BuildingModel.FireStation, new Vec2(100,104),0,1,out var owner));
+            int start = manager.Money;
+            Assert.Equal(3,manager.MaxVehicles(owner.BuildingId));
+            Assert.False(manager.TryAttachExtension(owner.BuildingId,"P",BuildingExtensionKind.Silo,out _));
+            Assert.True(manager.TryAttachExtension(owner.BuildingId,"P",BuildingExtensionKind.Garage,out var bay));
+            Assert.Equal(start - 600,manager.Money);
+            Assert.False(manager.TryAttachExtension(owner.BuildingId,"P",BuildingExtensionKind.Garage,out _));
+            Assert.True(bay.Undo());
+            Assert.Equal(start,manager.Money);
+            Assert.True(bay.Redo());
+            Assert.True(manager.TryGet(bay.BuildingId,out var part));
+            Assert.Equal("P",part.SlotName);
+            Assert.Equal(owner.BuildingId,part.ParentBuildingId);
+            Assert.Equal(5,manager.MaxVehicles(owner.BuildingId));
+            Assert.True(manager.TryUpgradeRoof(owner.BuildingId,out var undoRoof,out var redoRoof));
+            Assert.False(manager.TryUpgradeRoof(owner.BuildingId,out _,out _));
+            Assert.True(undoRoof());
+            Assert.Equal(start-600, manager.Money);
+            Assert.True(redoRoof());
+            Assert.True(manager.TryRemoveBuilding(owner.BuildingId,out var undoRemoval,out var redoRemoval));
+            Assert.False(manager.TryGet(bay.BuildingId,out _));
+            Assert.True(undoRemoval());
+            Assert.True(manager.TryGet(bay.BuildingId,out part));
+            Assert.Equal(BuildingExtensionKind.Garage,part.ExtensionKind);
+            Assert.True(manager.TryGet(owner.BuildingId,out var parent));
+            Assert.True(parent.RoofUpgraded);
+            var saved = new SavedBuildingEntity(part).Value;
+            Assert.Equal(part.ParentBuildingId,saved.ParentBuildingId);
+            Assert.Equal(part.SlotName,saved.SlotName);
+            Assert.Equal(part.ExtensionKind,saved.ExtensionKind);
+            Assert.True(redoRemoval());
+            Assert.False(manager.TryGet(owner.BuildingId,out _));
+        }
+
+        [Fact]
         public void SlotsAreSeparateFromParentAndEachOtherAfterRotation()
         {
             int count = 0;
