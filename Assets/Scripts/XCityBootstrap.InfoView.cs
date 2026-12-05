@@ -74,6 +74,7 @@ namespace XCity
             var content = new ScrollView(ScrollViewMode.Vertical);
             content.AddToClassList("x-inspector__scroll");
             content.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+            content.verticalScrollerVisibility = ScrollerVisibility.Hidden;
             _infoPanel.Add(content);
             content.Add(_infoCapacity = HudText("", XUi.Caption, "x-inspector__wrap"));
             content.Add(_infoUsage = new Progress(0f) { pickingMode = PickingMode.Ignore });

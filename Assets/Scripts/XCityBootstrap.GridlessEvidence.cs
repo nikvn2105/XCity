@@ -95,10 +95,10 @@ namespace XCity
                 SelectTool(BuildTool.BusRoute);
                 Tap(Point(-17, 52));
                 if (_routeStopsV2.Count != 1 || _routeReviewV2.Confirm.enabledSelf)
-                    throw new InvalidOperationException("The first bus stop did not leave the route awaiting another.");
+                    throw new InvalidOperationException($"First bus stop did not leave the route awaiting another: count={_routeStopsV2.Count}.");
                 Tap(Point(17, 52));
                 if (_routeStopsV2.Count != 2)
-                    throw new InvalidOperationException("Picking a second stop lost the first stop.");
+                    throw new InvalidOperationException($"Second bus stop did not extend the route: count={_routeStopsV2.Count}.");
                 review = _routeReviewV2;
             }
             else
@@ -111,13 +111,14 @@ namespace XCity
                 review = _siteReviewV2;
             }
 
+            yield return null;
             yield return new WaitForEndOfFrame();
             if (review == null || !review.Open || !review.Confirm.enabledSelf)
                 throw new InvalidOperationException($"The {screen} quote cannot be confirmed.");
             Rect bounds = review.Root.worldBound;
             if (bounds.width <= 0f || bounds.height <= 0f || !Shown(_dockRow) ||
                 bounds.Overlaps(_dockRow[0].worldBound) || bounds.Overlaps(_cameraCluster.worldBound))
-                throw new InvalidOperationException($"The {screen} panel is missing or covers the dock or camera.");
+                throw new InvalidOperationException($"The {screen} panel {bounds} covers the dock {_dockRow[0].worldBound} or camera {_cameraCluster.worldBound}.");
             Rect safe = _ui.Safe.worldBound;
             if (bounds.xMin < safe.xMin || bounds.yMin < safe.yMin || bounds.xMax > safe.xMax || bounds.yMax > safe.yMax)
                 throw new InvalidOperationException($"The {screen} panel leaves the safe area.");
@@ -126,6 +127,7 @@ namespace XCity
             if (review.Open || _startV2.HasValue || _routeStopsV2.Count != 0)
                 throw new InvalidOperationException($"Cancelling the {screen} quote kept its selection.");
 
+            yield return null;
             Application.logMessageReceived -= StopOnException;
             Application.Quit();
 
@@ -138,6 +140,8 @@ namespace XCity
             void Tap(Vec3 point)
             {
                 Vector2 position = _cam.WorldToScreenPoint(RoadRibbonRenderer.Vector(point));
+                if (IsPointerOverUI(position))
+                    throw new InvalidOperationException($"The {screen} fixture point {position} falls on the HUD.");
                 BeginWorldGestureV2(position);
                 EndWorldGestureV2(position);
             }
