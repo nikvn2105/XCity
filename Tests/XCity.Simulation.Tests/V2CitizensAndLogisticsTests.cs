@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using XCity.V2;
 using Xunit;
 
@@ -368,6 +369,120 @@ namespace XCity.Tests
             for (int i = 0; i < 2500 && !call.Returned; i++) { city.TickVehicles(); dispatch.Step(.1f); }
             Assert.True(call.Resolved && call.Returned);
             Assert.Equal(0, city.Vehicles.Count);
+        }
+
+        private static EntityId EdgeAt(City city, float x)
+        {
+            var hits = new List<EntityId>();
+            city.Roads.QueryEdgesInRadius(new Vec2(x, 90), 1, hits);
+            return Assert.Single(hits);
+        }
+
+        private static VehicleSimulationV2 RebuildFleet(City city, EmergencyDispatchV2 dispatch)
+        {
+            city.Graph.Build(city.Roads, city.Map);
+            var vehicles = new VehicleSimulationV2(city.Roads, city.Graph, new TrafficSignalSystemV2(city.Roads, city.Graph));
+            dispatch.Rebind(city.Graph, vehicles);
+            return vehicles;
+        }
+
+        [Fact]
+        public void EmergencyStationSendsUpToItsFleetSize()
+        {
+            var city = new City();
+            var station = city.Place(BuildingModel.FireStation, 148);
+            var incident = city.Place(BuildingModel.RowHouse, 229);
+            var dispatch = new EmergencyDispatchV2(city.Buildings, city.Graph, city.Vehicles);
+            for (int i = 0; i < EmergencyDispatchV2.FleetSize(BuildingModel.FireStation); i++)
+            {
+                Assert.NotNull(dispatch.Dispatch(EmergencyServiceV2.Fire, incident.Id));
+                for (int t = 0; t < 30; t++) { city.TickVehicles(); dispatch.Step(.1f); }
+            }
+            Assert.Equal(3, dispatch.Deployed(station.Id));
+            Assert.Null(dispatch.Dispatch(EmergencyServiceV2.Fire, incident.Id));
+        }
+
+        [Fact]
+        public void EmergencyUnitParksOnSceneAndTheSameVehicleDrivesHome()
+        {
+            var city = new City();
+            city.Place(BuildingModel.PoliceStation, 148);
+            var incident = city.Place(BuildingModel.RowHouse, 229);
+            var dispatch = new EmergencyDispatchV2(city.Buildings, city.Graph, city.Vehicles);
+            var call = dispatch.Dispatch(EmergencyServiceV2.Police, incident.Id);
+            var vehicle = call.Vehicle;
+            for (int i = 0; i < 600 && !call.OnScene; i++) { city.TickVehicles(); dispatch.Step(.1f); }
+            Assert.True(call.OnScene);
+            Assert.True(city.Vehicles.TryGetVehicle(vehicle, out var parked) && parked.Parked);
+            Assert.Equal(1, city.Vehicles.Count);
+            for (int i = 0; i < 2500 && !call.Returned; i++)
+            {
+                city.TickVehicles();
+                dispatch.Step(.1f);
+                if (!call.Returned) Assert.Equal(vehicle, call.Vehicle);
+            }
+            Assert.True(call.Returned);
+            Assert.Equal(0, city.Vehicles.Count);
+        }
+
+        [Fact]
+        public void EmergencyUnitSurvivesALaneRebuildAndFinishesItsCall()
+        {
+            var city = new City();
+            city.Place(BuildingModel.FireStation, 148);
+            var incident = city.Place(BuildingModel.RowHouse, 229);
+            var dispatch = new EmergencyDispatchV2(city.Buildings, city.Graph, city.Vehicles);
+            var call = dispatch.Dispatch(EmergencyServiceV2.Fire, incident.Id);
+            for (int i = 0; i < 20; i++) { city.TickVehicles(); dispatch.Step(.1f); }
+            Assert.True(city.Vehicles.SampleVehiclePose(call.Vehicle, out var before, out _, out _));
+            city.Roads.AddEdge(city.Roads.AddNode(P(300, 300)), city.Roads.AddNode(P(400, 300)),
+                CubicBezier3D.Line(P(300, 300), P(400, 300)), RoadKind.Street);
+            var vehicles = RebuildFleet(city, dispatch);
+            Assert.Equal(1, vehicles.Count);
+            Assert.True(vehicles.SampleVehiclePose(call.Vehicle, out var after, out _, out _));
+            Assert.True((Xz(after) - Xz(before)).Length < 4);
+            bool seen = false;
+            for (int i = 0; i < 2500 && !call.Returned; i++) { vehicles.Step(.1f); dispatch.Step(.1f); seen |= call.OnScene; }
+            Assert.True(seen && call.Returned);
+            Assert.Equal(0, vehicles.Count);
+        }
+
+        [Fact]
+        public void EmergencyUnitWaitsAtACutThenReturnsAndReportsWhy()
+        {
+            var city = new City();
+            var station = city.Place(BuildingModel.FireStation, 148);
+            var incident = city.Place(BuildingModel.RowHouse, 229);
+            var dispatch = new EmergencyDispatchV2(city.Buildings, city.Graph, city.Vehicles);
+            var call = dispatch.Dispatch(EmergencyServiceV2.Fire, incident.Id);
+            for (int i = 0; i < 10; i++) { city.TickVehicles(); dispatch.Step(.1f); }
+            Assert.True(city.Roads.RemoveEdge(EdgeAt(city, 250)));
+            var vehicles = RebuildFleet(city, dispatch);
+            Assert.True(call.Waiting && !call.Stranded);
+            Assert.Equal(EmergencyFleetNotice.RouteCut, dispatch.Notice(station.Id));
+            for (int i = 0; i < 150; i++) { vehicles.Step(.1f); dispatch.Step(.1f); }
+            Assert.True(call.Waiting);
+            for (int i = 0; i < 2500 && !call.Returned; i++) { vehicles.Step(.1f); dispatch.Step(.1f); Assert.False(call.OnScene); }
+            Assert.True(call.Returned);
+            Assert.Equal(EmergencyFleetNotice.None, dispatch.Notice(station.Id));
+        }
+
+        [Fact]
+        public void EmergencyUnitIsStrandedWhenItsWayHomeIsCut()
+        {
+            var city = new City();
+            var station = city.Place(BuildingModel.FireStation, 148);
+            var incident = city.Place(BuildingModel.RowHouse, 229);
+            var dispatch = new EmergencyDispatchV2(city.Buildings, city.Graph, city.Vehicles);
+            var call = dispatch.Dispatch(EmergencyServiceV2.Fire, incident.Id);
+            for (int i = 0; i < 600 && !call.OnScene; i++) { city.TickVehicles(); dispatch.Step(.1f); }
+            Assert.True(city.Roads.RemoveEdge(EdgeAt(city, 150)));
+            var vehicles = RebuildFleet(city, dispatch);
+            Assert.True(call.OnScene);
+            for (int i = 0; i < 200; i++) { vehicles.Step(.1f); dispatch.Step(.1f); }
+            Assert.True(call.Stranded);
+            Assert.Equal(EmergencyFleetNotice.ReturnCut, dispatch.Notice(station.Id));
+            Assert.Equal(1, vehicles.Count);
         }
 
         [Fact]

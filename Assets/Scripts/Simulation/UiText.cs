@@ -463,6 +463,13 @@ namespace XCity
         internal const string SaveV2Suffix = " · V2";
         internal const string SaveV1Suffix = " · V1";
         internal const string ObsoleteSave = "Bản lưu cũ (V1) không còn dùng được. Xóa để tạo thành phố mới?";
+        internal static string EmergencyFleet(int total, int deployed, XCity.V2.EmergencyFleetNotice notice) =>
+            $"Xe: {total - deployed}/{total} sẵn sàng" + notice switch
+            {
+                XCity.V2.EmergencyFleetNotice.RouteCut => "\nXe đang chờ: đường tới hiện trường bị cắt",
+                XCity.V2.EmergencyFleetNotice.ReturnCut => "\nXe kẹt: đường về trạm bị cắt",
+                _ => ""
+            };
         internal static string BuildingServices(int residents, bool powered, bool watered) => $"{residents:N0} dân\nĐiện {(powered ? "✓" : "×")}   Nước {(watered ? "✓" : "×")}";
         internal static string NewDistrictName(int number) => $"Quận {number}";
 
