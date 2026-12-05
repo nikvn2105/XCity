@@ -141,7 +141,13 @@ namespace XCity.V2
             _farm = new FarmLogisticsV2(City.Buildings, City.Lanes, _fleet);
             _freight = new FreightLogisticsV2(City.Buildings, City.Lanes, _fleet, City.Rails);
             TransitOperations.BindFleet(_fleet, _freight);
-            if (_emergency == null) _emergency = new EmergencyDispatchV2(City.Buildings, City.Lanes, _fleet);
+            if (_emergency == null)
+            {
+                _emergency = new EmergencyDispatchV2(City.Buildings, City.Lanes, _fleet);
+                _emergency.Restore(City.EmergencyUnits);
+                City.EmergencyUnits = Array.Empty<SavedEmergencyUnit>();
+                City.CaptureEmergencyUnits = _emergency.Capture;
+            }
             else _emergency.Rebind(City.Lanes, _fleet);
             _vehicles = new VehicleRendererV2(_fleet, _root);
             _citizens = new CitizenRendererV2(_root, _walkers, _surface);

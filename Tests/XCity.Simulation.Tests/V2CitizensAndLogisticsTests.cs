@@ -510,6 +510,40 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void AUnitOnACallSurvivesASaveAndLoad()
+        {
+            var city = new City();
+            var station = city.Place(BuildingModel.FireStation, 148);
+            var incident = city.Place(BuildingModel.RowHouse, 300);
+            var dispatch = new EmergencyDispatchV2(city.Buildings, city.Graph, city.Vehicles);
+            var call = dispatch.Dispatch(EmergencyServiceV2.Fire, incident.Id);
+            for (int i = 0; i < 20; i++) { city.TickVehicles(); dispatch.Step(.1f); }
+            Assert.False(call.OnScene);
+            var saved = dispatch.Capture();
+            Assert.Single(saved);
+
+            var vehicles = new VehicleSimulationV2(city.Roads, city.Graph, new TrafficSignalSystemV2(city.Roads, city.Graph));
+            var loaded = new EmergencyDispatchV2(city.Buildings, city.Graph, vehicles);
+            var broken = saved[0];
+            broken.Service = 9;
+            loaded.Restore(new[] { saved[0], broken });
+            Assert.Equal(1, loaded.ActiveResponses);
+            Assert.Equal(1, vehicles.Count);
+            Assert.Equal(1, loaded.Deployed(station.Id));
+            bool onScene = false;
+            for (int i = 0; i < 3000 && loaded.ActiveResponses > 0; i++)
+            {
+                vehicles.Step(.1f);
+                loaded.Step(.1f);
+                var unit = loaded.Capture();
+                onScene |= unit.Length == 1 && unit[0].Phase == 1 && unit[0].Target.Index == incident.Id.Index;
+            }
+            Assert.True(onScene);
+            Assert.Equal(0, loaded.ActiveResponses);
+            Assert.Equal(0, vehicles.Count);
+        }
+
+        [Fact]
         public void ZoneGrowthLeavesThePlayersUndoHistoryAlone()
         {
             var city = new City(zones: true);

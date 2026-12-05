@@ -849,6 +849,52 @@ namespace XCity.V2
         public void Rebind(LaneGraph graph, VehicleSimulationV2 vehicles)
         {
             _trips = new AccessTrips(graph, vehicles);
+            Respawn(vehicles);
+        }
+
+        public SavedEmergencyUnit[] Capture()
+        {
+            var units = new SavedEmergencyUnit[_active.Count];
+            for (int i = 0; i < units.Length; i++)
+            {
+                var r = _active[i];
+                units[i] = new SavedEmergencyUnit
+                {
+                    Station = new SavedId(r.Station), Incident = new SavedId(r.Incident), Target = new SavedId(r.Target),
+                    Origin = new SavedId(r.Origin), Service = (byte)r.Service, Phase = (byte)r.Phase, Timer = r.Timer,
+                    Waited = r.Waited, Position = new SavedPoint(r.Position), Forward = new SavedPoint(r.Forward),
+                    Resolved = r.Resolved, Leaving = r.Leaving, Patrolling = r.Patrolling
+                };
+            }
+            return units;
+        }
+
+        // Loaded units are untrusted: a bad id or value drops that unit, never the city.
+        public void Restore(SavedEmergencyUnit[] units)
+        {
+            foreach (var unit in units ?? Array.Empty<SavedEmergencyUnit>())
+            {
+                try
+                {
+                    if (unit.Service > (byte)EmergencyServiceV2.Police || unit.Phase > (byte)Phase.Waiting ||
+                        !float.IsFinite(unit.Timer) || !float.IsFinite(unit.Waited)) continue;
+                    var forward = unit.Forward.Value;
+                    _active.Add(new Response
+                    {
+                        Station = unit.Station.Value, Incident = unit.Incident.Value, Target = unit.Target.Value,
+                        Origin = unit.Origin.Value, Service = (EmergencyServiceV2)unit.Service, Phase = (Phase)unit.Phase,
+                        Timer = unit.Timer, Waited = unit.Waited, Position = unit.Position.Value,
+                        Forward = forward.LengthSq > 1e-6f ? forward : new Vec3(1, 0, 0),
+                        Resolved = unit.Resolved, Leaving = unit.Leaving, Patrolling = unit.Patrolling
+                    });
+                }
+                catch (ArgumentException) { }
+            }
+            Respawn(_trips.Vehicles);
+        }
+
+        private void Respawn(VehicleSimulationV2 vehicles)
+        {
             for (int i = _active.Count - 1; i >= 0; i--)
             {
                 var r = _active[i];
