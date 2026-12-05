@@ -84,6 +84,7 @@ namespace XCity
 
         private void ApplyDisplaySettings()
         {
+            if (_worldV2 != null) _worldV2.VehicleBudget = V2.VehicleSimulationV2.BudgetForGraphics(_graphicsLevel);
             Application.targetFrameRate = _frameRate;
             QualitySettings.vSyncCount = 0;
 

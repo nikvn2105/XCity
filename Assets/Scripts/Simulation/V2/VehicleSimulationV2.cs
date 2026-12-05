@@ -79,6 +79,12 @@ namespace XCity.V2
         public IReadOnlyList<RoadsideParkingSlot> ParkingSlots => _slots;
         public bool IsCurrent => _signals.IsCurrent;
         public int Count => _trips.Count;
+        // Total vehicles the graphics level allows (docs/codex-v2-fleets.md, F). Background traffic stops a tenth short of
+        // it so buses and freight still fit; emergency units are never refused.
+        public int Budget { get; set; } = int.MaxValue;
+        public static int BudgetForGraphics(int level) => level <= 0 ? 400 : level == 1 ? 700 : level == 2 ? 1000 : 1400;
+        public bool HasRoomFor(VehicleRole role) => role == VehicleRole.Emergency ||
+            _trips.Count < (role == VehicleRole.Car || role == VehicleRole.OutsideTraffic ? Budget - Budget / 10 : Budget);
         public VehicleAgent GetVehicle(int index) => _trips[index].Agent;
         public VehicleSimulationV2(RoadNetworkV2 network, LaneGraph graph, TrafficSignalSystemV2 signals)
         {
@@ -206,7 +212,7 @@ namespace XCity.V2
         };
         public EntityId Spawn(VehicleRole role, IReadOnlyList<LaneId> route, float distance = 0, byte visualVariant = 0, float destination = float.PositiveInfinity)
         {
-            if (!_signals.IsCurrent || route == null || route.Count == 0 || !float.IsFinite(distance)) return default;
+            if (!_signals.IsCurrent || route == null || route.Count == 0 || !float.IsFinite(distance) || !HasRoomFor(role)) return default;
             for (int i = 0; i < route.Count; i++)
             {
                 var lane = route[i];
