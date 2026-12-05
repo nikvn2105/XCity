@@ -211,6 +211,7 @@ namespace XCity
                 BuildTool.Rail => UiText.RailTrackHint,
                 BuildTool.DoubleRail => UiText.DoubleRailHint,
                 BuildTool.TrafficLight => UiText.TrafficLightHint,
+                BuildTool.Roundabout => UiText.RoundaboutHint,
                 BuildTool.District => UiText.DistrictHint,
                 BuildTool.CustomPark or BuildTool.CustomPlaza => UiText.ParkPlacementHint,
                 BuildTool.RaiseTerrain or BuildTool.LowerTerrain => UiText.TerraformHint,
@@ -574,6 +575,7 @@ namespace XCity
             else if (TransitRouteToolV2) { TapRouteStopV2(point); return; }
             else if (_activeTool == BuildTool.RoadEdit) { OpenRoadEditV2(point); return; }
             else if (_activeTool == BuildTool.TrafficLight) { ReviewTrafficLightV2(point); return; }
+            else if (_activeTool == BuildTool.Roundabout) { ReviewRoundaboutV2(point); return; }
             else if (ManualPlacementToolV2)
             {
                 PreviewBuildingV2(p);
@@ -1035,7 +1037,7 @@ namespace XCity
             var request = new RoadBuildRequest
             {
                 Curve = new CubicBezier3D(start, start + displacement / 3 + right, target - displacement / 3 + right, target),
-                ElevationOffset = keepEnd ? 0 : lift, Kind = kind, Budget = city.Economy.AvailableFunds,
+                ElevationOffset = keepEnd ? 0 : lift, Kind = kind, LaneFlags = CurrentRoadLaneFlagsV2(kind), Budget = city.Economy.AvailableFunds,
                 StartNode = _startSnapV2.Kind == RoadSnapKind.Node ? _startSnapV2.TargetNode : default,
                 StartSplitEdge = _startSnapV2.Kind == RoadSnapKind.Edge ? _startSnapV2.TargetEdge : default,
                 EndNode = keepEnd && end.Kind == RoadSnapKind.Node ? end.TargetNode : default,
@@ -1083,6 +1085,70 @@ namespace XCity
                 _waterMat, _waterMat, roadsOnly: true) { UndergroundOverlay = lift < 0 };
         }
 
+        private int _roadLanesV2;
+        private bool _roadTreesV2, _roadWidePedV2;
+        private Button _roadLanesButtonV2, _roadTreesButtonV2;
+
+        private RoadKind CurrentSelectedRoadKindV2() => _activeRoadType switch
+        {
+            RoadType.Avenue => RoadKind.Avenue,
+            RoadType.OneWay => RoadKind.OneWay,
+            RoadType.Boulevard => RoadKind.Boulevard,
+            RoadType.Pedestrian => RoadKind.Pedestrian,
+            RoadType.Highway => RoadKind.Highway,
+            _ => RoadKind.Street
+        };
+
+        private byte CurrentRoadLaneFlagsV2(RoadKind kind)
+        {
+            if (kind == RoadKind.Pedestrian)
+                return RoadProfile.EncodeLaneFlags(0, 2, false, _roadWidePedV2);
+            int lanes = _roadLanesV2 > 0 ? RoadProfile.LaneCountOf(kind, (byte)_roadLanesV2) : RoadProfile.DefaultLaneCount(kind);
+            bool trees = (kind == RoadKind.Street || kind == RoadKind.OneWay) && _roadTreesV2;
+            return RoadProfile.EncodeLaneFlags(0, lanes, trees, false);
+        }
+
+        private void CycleBuildRoadLanesV2()
+        {
+            var kind = CurrentSelectedRoadKindV2();
+            if (kind == RoadKind.Pedestrian)
+            {
+                _roadWidePedV2 = !_roadWidePedV2;
+            }
+            else if (kind == RoadKind.Highway)
+            {
+                int cur = _roadLanesV2 >= 6 ? 6 : 4;
+                _roadLanesV2 = cur == 4 ? 6 : 4;
+            }
+            else if (kind == RoadKind.OneWay)
+            {
+                int cur = _roadLanesV2 > 0 ? Math.Clamp(_roadLanesV2, 1, 3) : 2;
+                _roadLanesV2 = cur == 1 ? 2 : cur == 2 ? 3 : 1;
+            }
+            else
+            {
+                int cur = _roadLanesV2 >= 6 ? 6 : _roadLanesV2 >= 4 ? 4 : 2;
+                _roadLanesV2 = cur == 2 ? 4 : cur == 4 ? 6 : 2;
+            }
+            if (_endV2.HasValue) RequoteRoadV2();
+            ShowRoadReviewV2();
+        }
+
+        private void ToggleBuildRoadTreesV2()
+        {
+            _roadTreesV2 = !_roadTreesV2;
+            if (_endV2.HasValue) RequoteRoadV2();
+            ShowRoadReviewV2();
+        }
+
+        private void ResetV2Elevation()
+        {
+            _liftV2 = 0;
+            _elevationAdjustedV2 = true;
+            if (_endV2.HasValue) RequoteRoadV2();
+            ShowRoadReviewV2();
+        }
+
         private void ShowRoadReviewV2()
         {
             if (_reviewV2 == null)
@@ -1090,6 +1156,9 @@ namespace XCity
                 _reviewV2 = new ToolReview(_hud, UiText.InspectorBuildRoad, ConfirmRoadV2, CancelWorldGestureV2);
                 _reviewV2.AddAction("− " + UiText.ElevationStep, () => AdjustV2Elevation(-2));
                 _raiseRoadV2 = _reviewV2.AddAction("+ " + UiText.ElevationStep, () => AdjustV2Elevation(2));
+                _reviewV2.AddAction(UiText.RoadZeroElevation, ResetV2Elevation);
+                _roadLanesButtonV2 = _reviewV2.AddAction(UiText.RoadLanesButton(2), CycleBuildRoadLanesV2);
+                _roadTreesButtonV2 = _reviewV2.AddAction(UiText.RoadEditTreesOff, ToggleBuildRoadTreesV2);
                 _bendSliderV2 = new ToolSlider(UiText.RoadCurve, -MaxBendV2, MaxBendV2);
                 _bendSliderV2.AddToClassList("x-tool-review__curve");
                 _bendSliderV2.RegisterValueChangedCallback(change =>
@@ -1100,6 +1169,11 @@ namespace XCity
                 });
                 _reviewV2.AddOptionRow().Add(_bendSliderV2);
             }
+            var selectedKind = CurrentSelectedRoadKindV2();
+            int displayLanes = _roadLanesV2 > 0 ? RoadProfile.LaneCountOf(selectedKind, (byte)_roadLanesV2) : RoadProfile.DefaultLaneCount(selectedKind);
+            _roadLanesButtonV2.text = selectedKind == RoadKind.Pedestrian ? UiText.RoadPedSizeButton(_roadWidePedV2) : UiText.RoadLanesButton(displayLanes);
+            SetShown(_roadTreesButtonV2, selectedKind == RoadKind.Street || selectedKind == RoadKind.OneWay);
+            _roadTreesButtonV2.text = _roadTreesV2 ? UiText.RoadEditTreesOn : UiText.RoadEditTreesOff;
             _bendSliderV2.SetValueWithoutNotify(_bendV2);
             bool valid = _roadPlanV2?.IsValid == true;
             float length = 0;

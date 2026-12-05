@@ -226,8 +226,11 @@ namespace XCity
             {
                 new BuildGroup(UiText.Traffic, UiIcon.Road, MapPresentationColors.RoadGray,
                     Category(UiText.RoadTransport, UiIcon.Road, MapPresentationColors.RoadGray,
-                        RoadOption(RoadType.Street), RoadOption(RoadType.OneWay), RoadOption(RoadType.Boulevard),
-                        RoadOption(RoadType.Avenue), RoadOption(RoadType.Pedestrian), RoadOption(RoadType.Highway),
+                        RoadOption(RoadType.Street),
+                        RoadOption(RoadType.OneWay),
+                        RoadOption(RoadType.Highway),
+                        RoadOption(RoadType.Pedestrian),
+                        new BuildOption(UiText.Roundabout, BuildTool.Roundabout),
                         ModelOption(BuildTool.CivicService, BuildingModel.ParkingLot)),
                     Category(UiText.BusTransit, UiIcon.Road, MapPresentationColors.MapTeal,
                         ModelOption(BuildTool.CivicService, BuildingModel.BusStop),

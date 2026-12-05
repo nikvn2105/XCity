@@ -13,9 +13,11 @@ namespace XCity
             { RoadKind.Street, RoadKind.OneWay, RoadKind.Avenue, RoadKind.Boulevard, RoadKind.Pedestrian };
         private V2.EntityId _editEdgeV2;
         private RoadKind _editKindV2;
+        private byte _editLaneFlagsV2;
         private RoadEditFlags _editFlagsV2;
         private ToolReview _roadEditV2;
-        private Button _roadEditKindButtonV2;
+        private Button _roadEditKindButtonV2, _roadEditLanesButtonV2, _roadEditTreesButtonV2;
+        private float _roundaboutRadiusV2 = RoadBuilderV2.RoundaboutMediumRadius;
 
         private bool CanUndoV2 => _worldV2?.CanUndo == true;
 
@@ -64,6 +66,39 @@ namespace XCity
                 return false;
             }
             return _worldV2.RemoveRoad(edge);
+        }
+
+        private void ReviewRoundaboutV2(Vec2 point)
+        {
+            var city = _worldV2.City;
+            var snap = _snapV2.Snap(city.Roads, point);
+            if (!snap.TargetNode.IsValid || !city.Roads.TryGetNode(snap.TargetNode, out var node))
+            {
+                ShowSiteReviewV2(UiText.InvalidTrafficLightJunction, false, null, UiText.ZoneConfirm);
+                return;
+            }
+            var nodeId = node.Id;
+            var line = ReviewGuideV2(MapPresentationColors.Selected);
+            line.loop = true;
+            line.positionCount = 32;
+            var center = RoadRibbonRenderer.Vector(node.Position) + Vector3.up * .42f;
+            for (int i = 0; i < line.positionCount; i++)
+            {
+                float angle = i * Mathf.PI * 2 / line.positionCount;
+                line.SetPosition(i, center + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * _roundaboutRadiusV2);
+            }
+            int price = RoadBuilderV2.QuoteRoundaboutCost(_roundaboutRadiusV2);
+            bool affordable = price <= city.Economy.AvailableFunds;
+            ShowSiteReviewV2(UiText.RoundaboutReview(_roundaboutRadiusV2, price, affordable), affordable, () =>
+            {
+                if (city.Economy.TryBuildRoundabout(nodeId, _roundaboutRadiusV2, out var undo, out var redo, out var failure))
+                {
+                    _worldV2.RememberChange(undo, redo);
+                    city.Zones.SyncWithRoadNetwork();
+                    CancelWorldGestureV2();
+                }
+                else ShowToast(UiText.RoadFailure(failure), ChipKind.Warning, UiIcon.Info);
+            }, UiText.ZoneConfirm);
         }
 
         private void ReviewTrafficLightV2(Vec2 point)
@@ -118,14 +153,20 @@ namespace XCity
         {
             _editEdgeV2 = edge.Id;
             _editKindV2 = edge.Kind;
+            _editLaneFlagsV2 = edge.LaneFlags;
             _editFlagsV2 = edge.EditFlags;
             if (_roadEditV2 == null)
             {
                 _roadEditV2 = new ToolReview(_hud, UiText.UiKitApply, ConfirmRoadEditV2, CloseRoadEditV2);
                 _reverseLaneV2 = _roadEditV2.AddAction(UiText.ReverseLane, () => ToggleRoadEditV2(RoadEditFlags.ReverseOneWay));
+                _roadEditLanesButtonV2 = _roadEditV2.AddAction(UiText.RoadLanesButton(2), CycleRoadEditLanesV2);
+                _roadEditTreesButtonV2 = _roadEditV2.AddAction(UiText.RoadEditTreesOff, ToggleRoadEditTreesV2);
                 var options = _roadEditV2.AddOptionRow();
                 _roadEditKindButtonV2 = XUi.Button(UiText.RoadEditKindButton, CycleRoadEditKindV2, ButtonKind.Secondary);
                 options.Add(_roadEditKindButtonV2);
+                AddOption(UiText.RoadEditNoParking, RoadEditFlags.NoCurbParking);
+                AddOption(UiText.RoadEditBusLane, RoadEditFlags.BusLane);
+                AddOption(UiText.RoadEditNoCrosswalk, RoadEditFlags.NoCrosswalkStart | RoadEditFlags.NoCrosswalkEnd);
                 AddOption(UiText.RoadEditSolid, RoadEditFlags.SolidCenterLine);
                 AddOption(UiText.RoadEditLeft, RoadEditFlags.NoLeftTurnStart | RoadEditFlags.NoLeftTurnEnd);
                 AddOption(UiText.RoadEditBusBay, RoadEditFlags.BusBayRight);
@@ -134,6 +175,39 @@ namespace XCity
                 void AddOption(string label, RoadEditFlags flags) =>
                     options.Add(XUi.Button(label, () => ToggleRoadEditV2(flags), ButtonKind.Secondary));
             }
+            RefreshRoadEditV2();
+        }
+
+        private void CycleRoadEditLanesV2()
+        {
+            int cur = RoadProfile.LaneCountOf(_editKindV2, _editLaneFlagsV2);
+            bool trees = RoadProfile.HasTrees(_editKindV2, _editLaneFlagsV2);
+            if (_editKindV2 == RoadKind.Pedestrian)
+            {
+                _editLaneFlagsV2 = RoadProfile.EncodeLaneFlags(_editLaneFlagsV2, 2, false, !RoadProfile.IsWidePedestrian(_editKindV2, _editLaneFlagsV2));
+            }
+            else if (_editKindV2 == RoadKind.Highway)
+            {
+                _editLaneFlagsV2 = RoadProfile.EncodeLaneFlags(_editLaneFlagsV2, cur >= 6 ? 4 : 6, false);
+            }
+            else if (_editKindV2 == RoadKind.OneWay)
+            {
+                int next = cur == 1 ? 2 : cur == 2 ? 3 : 1;
+                _editLaneFlagsV2 = RoadProfile.EncodeLaneFlags(_editLaneFlagsV2, next, trees);
+            }
+            else
+            {
+                int next = cur == 2 ? 4 : cur == 4 ? 6 : 2;
+                _editLaneFlagsV2 = RoadProfile.EncodeLaneFlags(_editLaneFlagsV2, next, trees);
+            }
+            RefreshRoadEditV2();
+        }
+
+        private void ToggleRoadEditTreesV2()
+        {
+            int cur = RoadProfile.LaneCountOf(_editKindV2, _editLaneFlagsV2);
+            bool nextTrees = !RoadProfile.HasTrees(_editKindV2, _editLaneFlagsV2);
+            _editLaneFlagsV2 = RoadProfile.EncodeLaneFlags(_editLaneFlagsV2, cur, nextTrees);
             RefreshRoadEditV2();
         }
 
@@ -160,10 +234,16 @@ namespace XCity
                 return;
             }
             var economy = _worldV2.City.Economy;
-            int price = economy.QuoteRoadEdit(_editEdgeV2, _editKindV2);
+            int price = economy.QuoteRoadEdit(_editEdgeV2, _editKindV2, _editLaneFlagsV2);
             SetShown(_reverseLaneV2, _editKindV2 == RoadKind.OneWay);
+            int curLanes = RoadProfile.LaneCountOf(_editKindV2, _editLaneFlagsV2);
+            _roadEditLanesButtonV2.text = _editKindV2 == RoadKind.Pedestrian
+                ? UiText.RoadPedSizeButton(RoadProfile.IsWidePedestrian(_editKindV2, _editLaneFlagsV2))
+                : UiText.RoadLanesButton(curLanes);
+            SetShown(_roadEditTreesButtonV2, _editKindV2 != RoadKind.Highway && _editKindV2 != RoadKind.HighwayRamp && _editKindV2 != RoadKind.Pedestrian);
+            _roadEditTreesButtonV2.text = RoadProfile.HasTrees(_editKindV2, _editLaneFlagsV2) ? UiText.RoadEditTreesOn : UiText.RoadEditTreesOff;
             _roadEditKindButtonV2.SetEnabled(Array.IndexOf(EditKindsV2, edge.Kind) >= 0);
-            bool changed = _editKindV2 != edge.Kind || _editFlagsV2 != edge.EditFlags;
+            bool changed = _editKindV2 != edge.Kind || _editLaneFlagsV2 != edge.LaneFlags || _editFlagsV2 != edge.EditFlags;
             string quote = UiText.RoadEditSummaryV2(UiText.RoadKind(_editKindV2),
                 (_editFlagsV2 & RoadEditFlags.SolidCenterLine) != 0,
                 (_editFlagsV2 & (RoadEditFlags.NoLeftTurnStart | RoadEditFlags.NoLeftTurnEnd)) != 0,
@@ -176,7 +256,7 @@ namespace XCity
         private void ConfirmRoadEditV2()
         {
             var city = _worldV2.City;
-            if (city.Economy.TryEditRoad(_editEdgeV2, _editKindV2, _editFlagsV2, out var undo, out var redo, out var failure))
+            if (city.Economy.TryEditRoad(_editEdgeV2, _editKindV2, _editLaneFlagsV2, _editFlagsV2, out var undo, out var redo, out var failure))
             {
                 _worldV2.RememberChange(undo, redo);
                 city.Zones.SyncWithRoadNetwork();

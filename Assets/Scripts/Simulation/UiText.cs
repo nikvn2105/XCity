@@ -561,6 +561,19 @@ namespace XCity
         internal const string RailModeDouble = "Chọn ray đôi";
         internal const string ParkPlacementHint = "Chạm một điểm để đặt mẫu, hoặc chạm thêm điểm hay kéo để vẽ ranh giới.";
         internal const string KeepCorner = "Giữ góc nối";
+        internal const string Roundabout = "Vòng xoay";
+        internal const string RoundaboutHint = "Chạm vào nút giao từ 3 nhánh để đặt vòng xoay.";
+        internal const string RoadZeroElevation = "0 m";
+        internal const string RoadEditNoParking = "Cấm đỗ";
+        internal const string RoadEditBusLane = "Làn buýt";
+        internal const string RoadEditNoCrosswalk = "Bỏ vạch đi bộ";
+        internal const string RoadEditTreesOn = "Cây: Bật";
+        internal const string RoadEditTreesOff = "Cây: Tắt";
+        internal static string RoadLanesButton(int lanes) => $"{lanes} làn";
+        internal static string RoadPedSizeButton(bool wide) => wide ? "10 m" : "6 m";
+        internal static string RoundaboutSizeButton(float radius) => radius <= 15f ? "Nhỏ 14 m" : radius <= 22f ? "Vừa 20 m" : "Lớn 28 m";
+        internal static string RoundaboutReview(float radius, int price, bool affordable) =>
+            $"Vòng xoay {RoundaboutSizeButton(radius)} · ${price:N0}" + (affordable ? "" : " · Không đủ tiền");
         internal const string ReverseLane = "Đảo chiều";
         internal const string ExtendYard = "Mở rộng bãi";
         internal const string PaintZones = "Tô khu";
