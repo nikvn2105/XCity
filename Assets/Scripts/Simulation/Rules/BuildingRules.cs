@@ -32,6 +32,11 @@ namespace XCity
                 BuildingModel.VnLogisticsCenter or BuildingModel.VnFoodFactory or
                 BuildingModel.VnElectronicsPlant or BuildingModel.VnIndustrialComplex;
 
+        internal static bool IsVietnamCommercial(BuildingModel model) =>
+            model is BuildingModel.VnWholesaleMarket or BuildingModel.VnSupermarket or
+                BuildingModel.VnShophouseRow or BuildingModel.VnShoppingPlaza or
+                BuildingModel.VnMegaMall or BuildingModel.VnGradeATower;
+
         internal static SchoolWingSpec SchoolWing(BuildingModel model) => model switch
         {
             BuildingModel.Preschool => new SchoolWingSpec(1, 20, 160),
