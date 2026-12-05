@@ -155,6 +155,11 @@ Ghi dần theo từng PR.
 - Báo giá và trạng thái tự xuống dòng. Các nút Hủy, tùy chọn và Xác nhận có vùng chạm tối thiểu 44pt. Thanh độ cong và các tùy chọn sửa đường nằm trên hàng riêng.
 - Khi chọn tuyến, bảng hiện ngay sau điểm dừng đầu tiên. Nút tạo tuyến chỉ bật khi tuyến hợp lệ và đủ tiền. Với đường ống, nút Hủy có ngay ở điểm nối đầu, rồi chuyển vào bảng khi đã báo giá.
 
+**PR 4, bảng thông tin và thẻ công trình:**
+- Bảng kính rộng 252pt, cách rìa phải 8pt, nội dung cuộn dọc. Hàng đầu có ảnh 44pt, tên, loại, cấp và nút đóng.
+- Bảng hiển thị thanh dân cư hoặc khối mở rộng khi công trình có sức chứa tương ứng, kèm trạng thái kết nối và đội xe. Cụm camera dịch qua trái khi bảng mở.
+- Bộ chọn dùng thẻ rộng 152pt, cuộn ngang và nhớ vị trí theo nhóm. Nút thông tin trên mỗi thẻ mở giá, chi phí duy trì và điều kiện xây dựng.
+
 ## 7. Cách chuyển đổi
 - **Thay dần từng màn, không có công tắc bật/tắt giao diện mới.** Game mới mở thử nghiệm, chưa phát hành, nên chấp nhận giao diện cũ và mới cùng tồn tại trong vài tuần. Ví dụ: từ PR 2 tới PR 4, bảng thông tin cũ sẽ mở trên màn chơi mới. PR nào chuyển màn nào thì xóa luôn code uGUI của màn đó.
 - **Thử trên máy thật:** CI không đo được FPS trên điện thoại. Anh NiK không cần thử trước khi gộp (2026-12-05): CI xanh và ảnh chụp CI đạt là gộp. FPS và độ dễ bấm Anh NiK báo sau khi chơi bản đã gộp.

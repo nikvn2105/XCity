@@ -1,6 +1,11 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.UIElements;
+using Button = UnityEngine.UI.Button;
+using Image = UnityEngine.UI.Image;
+using XButton = UnityEngine.UIElements.Button;
+using XImage = UnityEngine.UIElements.Image;
 
 namespace XCity
 {
@@ -42,8 +47,8 @@ namespace XCity
             public readonly string Icon;
             public readonly List<BuildCard> Cards = new List<BuildCard>();
             public BuildOption Pick;
-            public Button Tab;
-            public RectTransform Content;
+            public XButton Tab;
+            public VisualElement Content;
             public BuildGroup Group;
             public float ScrollOffset;
 
@@ -64,7 +69,7 @@ namespace XCity
             public readonly BuildCategory[] Categories;
             public BuildCategory Current;
             public UnityEngine.UIElements.Button DockItem;
-            public RectTransform Tabs;
+            public VisualElement Tabs;
 
             public BuildGroup(string name, string icon, Color swatch, params BuildCategory[] categories)
             {
@@ -93,7 +98,8 @@ namespace XCity
         private bool BuildActionPanelOpen => ToolReviewOpen || LegacyBuildActionPanelOpen;
 
         private static bool PanelOpen(GameObject panel) => panel != null && panel.activeSelf;
-        private ScrollRect _buildPicker;
+        private Glass _buildPicker;
+        private ScrollView _buildPickerScroll;
         private int _buildUnlockTier = -1;
         private BuildTool _buildBarTool;
         private BuildingModel _buildBarModel;
@@ -110,12 +116,8 @@ namespace XCity
         private static BuildCategory Category(string name, string icon, Color swatch, params BuildOption[] options) =>
             new BuildCategory(name, icon, swatch, false, options);
 
-        private const float BuildCardWidth = UiTheme.BuildingCardWidth;
-        private const float BuildCardHeight = 190f;
-        private const float BuildPickerHeight = BuildCardHeight + UiTheme.MinTouch + 22f;
-        private const float BuildPickerTabSpace = UiTheme.MinTouch + 12f;
-        private RectTransform _buildPickerRect;
-        private Text _buildPickerTitle;
+        private const float BuildCardWidth = 152f;
+        private Label _buildPickerTitle;
 
         private static string OptionIcon(BuildOption option)
         {
@@ -155,8 +157,6 @@ namespace XCity
                 case BuildTool.MetroRoute: return UiIcon.Layers;
                 case BuildTool.Rail:
                 case BuildTool.DoubleRail:
-                case BuildTool.RailYard:
-                case BuildTool.PortYard:
                 case BuildTool.RailFreightStation:
                 case BuildTool.RailPassengerRoute:
                 case BuildTool.RailFreightRoute: return UiIcon.Layers;
@@ -334,108 +334,86 @@ namespace XCity
                 categories.AddRange(group.Categories);
             _buildCategories = categories.ToArray();
 
-            var picker = CreatePanel(_safeAreaRoot, "BuildPicker", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
-                Vector2.zero, Vector2.zero, UiTheme.PanelSolid);
-            _buildPickerRect = (RectTransform)picker.transform;
-            _buildPickerRect.pivot = new Vector2(0.5f, 0f);
-            _buildPickerRect.anchoredPosition = new Vector2(0f, BuildPickerBottom);
-            UiTheme.Glass(picker.GetComponent<Image>());
-            _buildPickerTitle = BuildLabel(picker.transform, "", UiTheme.SmallSize - 1, new Vector2(0, 1), Vector2.one,
-                new Vector2(16, -34), new Vector2(-16, -8), TextAnchor.MiddleLeft);
-            _buildPickerTitle.supportRichText = true;
-            _buildPicker = picker.AddComponent<ScrollRect>();
-            _buildPicker.horizontal = true;
-            _buildPicker.vertical = false;
-            _buildPicker.movementType = ScrollRect.MovementType.Clamped;
-            var viewport = BuildRect(picker.transform, "Viewport", Vector2.zero, Vector2.one,
-                new Vector2(UiTheme.SpaceSmall, UiTheme.SpaceSmall), new Vector2(-UiTheme.SpaceSmall, -BuildPickerTabSpace));
-            viewport.gameObject.AddComponent<RectMask2D>();
-            _buildPicker.viewport = viewport;
+            _buildPicker = XUi.Panel();
+            _buildPicker.AddToClassList("x-picker");
+            _buildPickerTitle = HudText("", XUi.Caption, "x-picker__title");
+            _buildPicker.Add(_buildPickerTitle);
+            _buildPickerScroll = new ScrollView(ScrollViewMode.Horizontal)
+            {
+                verticalScrollerVisibility = ScrollerVisibility.Hidden,
+                horizontalScrollerVisibility = ScrollerVisibility.Hidden,
+                touchScrollBehavior = ScrollView.TouchScrollBehavior.Clamped
+            };
+            _buildPickerScroll.AddToClassList("x-picker__scroll");
+            _buildPicker.Add(_buildPickerScroll);
+            var pickerDock = HudBox("x-picker-dock");
+            pickerDock.Add(_buildPicker);
+            _hud.Add(pickerDock);
 
             foreach (BuildGroup group in _buildGroups)
             {
                 if (group.Categories.Length <= 1) continue;
-                group.Tabs = BuildRect(picker.transform, "Tabs", Vector2.zero, Vector2.right,
-                    new Vector2(UiTheme.SpaceMedium, UiTheme.SpaceSmall),
-                    new Vector2(-UiTheme.SpaceMedium, UiTheme.MinTouch + UiTheme.SpaceSmall));
-                var tabs = group.Tabs.gameObject.AddComponent<HorizontalLayoutGroup>();
-                tabs.spacing = UiTheme.SpaceSmall;
-                tabs.childControlWidth = tabs.childControlHeight = true;
-                tabs.childForceExpandWidth = tabs.childForceExpandHeight = true;
+                group.Tabs = HudBox("x-picker__tabs");
+                _buildPicker.Add(group.Tabs);
                 foreach (BuildCategory category in group.Categories)
-                    category.Tab = CreateUiIconButton(group.Tabs, category.Icon, category.Name,
-                        () => OpenBuildPicker(category));
-                group.Tabs.gameObject.SetActive(false);
+                {
+                    category.Tab = XUi.IconButton(category.Icon, () => OpenBuildPicker(category));
+                    category.Tab.tooltip = category.Name;
+                    group.Tabs.Add(category.Tab);
+                }
+                SetShown(group.Tabs, false);
             }
-            foreach (BuildCategory category in _buildCategories) CreateBuildCards(viewport, category);
-            picker.SetActive(false);
+            foreach (BuildCategory category in _buildCategories) CreateBuildCards(category);
+            SetShown(_buildPicker, false);
 
             SetupDock();
             RefreshBuildBar();
         }
 
-        private void CreateBuildCards(RectTransform viewport, BuildCategory category)
+        private void CreateBuildCards(BuildCategory category)
         {
-            category.Content = BuildRect(viewport, "Cards", Vector2.zero, new Vector2(0, 1),
-                Vector2.zero, Vector2.zero);
-            category.Content.pivot = new Vector2(0, 0.5f);
-            var row = category.Content.gameObject.AddComponent<HorizontalLayoutGroup>();
-            row.spacing = 8;
-            row.padding = new RectOffset(8, 8, 4, 6);
-            row.childControlWidth = row.childControlHeight = true;
-            row.childForceExpandWidth = false;
-            row.childForceExpandHeight = true;
-            category.Content.gameObject.AddComponent<ContentSizeFitter>().horizontalFit =
-                ContentSizeFitter.FitMode.PreferredSize;
-
+            category.Content = HudBox("x-picker__cards");
             foreach (BuildOption option in category.Options)
             {
-                Button card = BuildButton(category.Content, "Card", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-                var size = card.gameObject.AddComponent<LayoutElement>();
-                size.minWidth = size.preferredWidth = BuildCardWidth;
-                size.minHeight = UiTheme.MinTouch;
-                UiTheme.Round(card.image, 12f);
-                Image ring = card.transform.Find("Outline").GetComponent<Image>();
+                var root = HudBox("x-build-card");
+                var card = XUi.Styled(new XButton(() => PickBuildOption(category, option)), "x-build-card__select");
+                root.Add(card);
+                category.Content.Add(root);
 
-                float inset = UiTheme.SpaceMedium;
-                const float artHeight = 88f;
-                var thumb = BuildDecoration(card.transform, "Thumb", Vector2.up, Vector2.one,
-                    new Vector2(inset, -artHeight - inset), new Vector2(-inset, -inset), UiTheme.Inset);
-                UiTheme.Round(thumb, UiTheme.ButtonRadius, outline: false);
-                Vector2 artSize = new Vector2(artHeight, artHeight) - Vector2.one * (2f * UiTheme.SpaceSmall);
-                var picture = CreateCardPicture(thumb.transform, Vector2.one * .5f, Vector2.one * .5f,
-                    -.5f * artSize, .5f * artSize);
+                var thumb = HudBox("x-build-card__thumb");
+                var picture = new XImage { pickingMode = PickingMode.Ignore, scaleMode = ScaleMode.ScaleToFit };
+                picture.AddToClassList("x-build-card__art");
                 string icon = OptionIcon(option);
-                Text glyph = BuildLabel(thumb.transform, icon, 32, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-                glyph.font = UiTheme.IconFont;
-                glyph.resizeTextForBestFit = false;
-
-                float titleTop = artHeight + inset;
-                Text title = BuildLabel(card.transform, option.Name, UiTheme.SmallSize, Vector2.up, Vector2.one,
-                    new Vector2(inset, -titleTop - 27f), new Vector2(-inset, -titleTop), TextAnchor.MiddleLeft);
-                title.fontStyle = FontStyle.Bold;
-                string stats = BuildOptionStats(option, category.IsMap);
-                string summary = BuildCardSummary(option, stats);
-                var caption = BuildLabel(card.transform, summary, UiTheme.TinySize, Vector2.up, Vector2.one,
-                    new Vector2(inset, -titleTop - 63f), new Vector2(-inset, -titleTop - 27f), TextAnchor.UpperLeft);
-                caption.color = UiTheme.TextSoft;
-                var status = BuildLabel(card.transform, "", UiTheme.TinySize, Vector2.zero, Vector2.right,
-                    new Vector2(inset, UiTheme.SpaceSmall), new Vector2(-inset, 26f), TextAnchor.MiddleLeft);
-                status.color = UiTheme.Warning;
+                var glyph = HudIcon(icon, "x-build-card__glyph");
+                thumb.Add(picture);
+                thumb.Add(glyph);
+                card.Add(thumb);
+                var title = HudText(option.Name, XUi.Caption, "x-build-card__name");
+                var stats = BuildOptionStats(option, category.IsMap);
+                var summary = BuildCardSummary(option, stats);
+                var caption = HudText(summary, XUi.Secondary, "x-build-card__caption");
+                var status = HudText("", XUi.Secondary, "x-build-card__lock");
+                card.Add(title);
+                card.Add(caption);
+                card.Add(status);
 
                 var still = ArtworkForOption(option);
                 still.Show(picture);
-                glyph.enabled = !picture.enabled;
+                SetShown(glyph, still.Texture == null);
                 if (option.Tool == BuildTool.RailFreightStation)
                 {
                     var badge = FindBuildArt("tool/freight-station");
                     if (badge.Texture != null && badge.Texture != still.Texture)
-                        badge.Show(CreateCardPicture(thumb.transform, Vector2.up, Vector2.up,
-                            new Vector2(UiTheme.SpaceSmall, -32f), new Vector2(32f, -UiTheme.SpaceSmall)));
+                    {
+                        var badgePicture = new XImage { pickingMode = PickingMode.Ignore, scaleMode = ScaleMode.ScaleToFit };
+                        badgePicture.AddToClassList("x-build-card__badge");
+                        badge.Show(badgePicture);
+                        thumb.Add(badgePicture);
+                    }
                 }
                 var entry = new BuildCard
                 {
-                    Button = card, Ring = ring, Title = title, Details = caption, Picture = picture, Glyph = glyph,
+                    Root = root, Button = card, Title = title, Details = caption, Picture = picture, Glyph = glyph,
                     Lock = status, Still = still, Summary = summary,
                     UnlockText = option.UnlockPopulation == 0 ? "" : UiText.UnlockAt(option.UnlockPopulation),
                     Zone = option.Model == BuildingModel.Default ? option.Tool switch
@@ -447,12 +425,8 @@ namespace XCity
                     } : CellType.Empty
                 };
                 category.Cards.Add(entry);
-                if (stats.Length != 0 && !category.IsMap)
-                    CreateBuildCardDetails(entry, option, thumb.rectTransform, stats);
-                card.onClick.AddListener(() => PickBuildOption(category, option));
+                if (stats.Length != 0 && !category.IsMap) CreateBuildCardDetails(entry, option, stats);
             }
-
-            category.Content.gameObject.SetActive(false);
         }
 
         private string BuildOptionStats(BuildOption option, bool isMap)
@@ -470,8 +444,6 @@ namespace XCity
             if (option.Tool == BuildTool.MetroRoute)
                 return UiText.MetroRouteHint + "\n" + UiText.LinearPrice(CityBuildRules.MetroTunnelCost);
             if (option.Tool == BuildTool.Rail) return UiText.LinearPrice(CityBuildRules.RailTileCost) + "\n" + UiText.RailTrackHint;
-            if (option.Tool == BuildTool.RailYard) return UiText.Price(CityBuildRules.RailYardCost, false) + "\n" + UiText.RailYardHint;
-            if (option.Tool == BuildTool.PortYard) return UiText.Price(V2.TransitSystemV2.PortYardCost, false) + "\n" + UiText.PortYardHint;
             if (option.Tool == BuildTool.DoubleRail) return UiText.LinearPrice(2 * CityBuildRules.RailTileCost) + "\n" + UiText.DoubleRailHint;
             if (option.Tool is BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute) return UiText.RailRouteHint;
             if (option.Tool == BuildTool.TrafficLight) return UiText.Price(CityBuildRules.TrafficLightCost, false);
@@ -566,28 +538,23 @@ namespace XCity
             if (group != null)
             {
                 group.Current = category;
+                SetShown(group.Tabs, true);
                 if (group.Tabs != null)
-                {
-                    group.Tabs.gameObject.SetActive(true);
                     foreach (BuildCategory tab in group.Categories)
-                        StyleUiButton(tab.Tab, tab == category ? UiTheme.Selected : UiTheme.Button);
-                }
+                        tab.Tab.EnableInClassList("x-picker__tab--selected", tab == category);
             }
-            bool hasTabs = group?.Tabs != null;
-            _buildPickerTitle.gameObject.SetActive(!hasTabs);
             _buildPickerTitle.text = category.Name;
-            _buildPicker.viewport.offsetMin = new Vector2(UiTheme.SpaceSmall, hasTabs ? BuildPickerTabSpace : UiTheme.SpaceSmall);
-            _buildPicker.viewport.offsetMax = new Vector2(-UiTheme.SpaceSmall, hasTabs ? -UiTheme.SpaceSmall : -BuildPickerTabSpace);
-            RefreshBuildingStylePicker();
+            _buildPickerScroll.Add(category.Content);
+            SetShown(_buildPicker, true);
             FitBuildPicker();
-            category.Content.gameObject.SetActive(true);
-            _buildPicker.transform.SetAsLastSibling();
-            _buildPicker.content = category.Content;
-            _buildPicker.gameObject.SetActive(true);
-            Canvas.ForceUpdateCanvases();
-            _buildPicker.StopMovement();
-            category.Content.anchoredPosition = new Vector2(-BuildPickerLayout.ClampOffset(category.ScrollOffset,
-                category.Content.rect.width, _buildPicker.viewport.rect.width), 0f);
+            _buildPickerScroll.scrollOffset = Vector2.zero;
+            category.Content.schedule.Execute(() =>
+            {
+                if (_openBuildCategory == category)
+                    _buildPickerScroll.scrollOffset = new Vector2(BuildPickerLayout.ClampOffset(category.ScrollOffset,
+                        category.Content.layout.width, _buildPickerScroll.contentViewport.layout.width), 0f);
+            });
+            RefreshBuildingStylePicker();
             _audio?.PlayPanel(true);
             UpdateBuildCategory(category);
             RefreshBuildDockState();
@@ -598,13 +565,10 @@ namespace XCity
         private void FitBuildPicker()
         {
             if (_openBuildCategory == null) return;
-            float safeWidth = _safeAreaRoot.rect.width;
-            float width = BuildPickerLayout.PanelWidth(safeWidth - 16f - BuildPanelRightInset,
-                _openBuildCategory.Options.Length * (BuildCardWidth + 8f) + 16f,
-                _openBuildCategory.Group?.Categories.Length ?? 1);
-            float center = Mathf.Min(0f, (safeWidth - width) * .5f - BuildPanelRightInset);
-            _buildPickerRect.sizeDelta = new Vector2(width, BuildPickerHeight);
-            _buildPickerRect.anchoredPosition = new Vector2(center, BuildPickerBottom);
+            int tabCount = _openBuildCategory.Group?.Categories.Length ?? 1;
+            float width = BuildPickerLayout.PanelWidth(float.MaxValue,
+                _openBuildCategory.Options.Length * (BuildCardWidth + 8f) + 16f, tabCount);
+            _buildPicker.style.width = width;
         }
 
         private void CloseBuildPicker()
@@ -612,14 +576,12 @@ namespace XCity
             if (_openBuildCategory == null) return;
             var category = _openBuildCategory;
             foreach (var card in category.Cards) card.NextFrame = 0f;
-            category.ScrollOffset = BuildPickerLayout.ClampOffset(-category.Content.anchoredPosition.x,
-                category.Content.rect.width, _buildPicker.viewport.rect.width);
+            category.ScrollOffset = _buildPickerScroll.scrollOffset.x;
             _openBuildCategory = null;
-            _buildPicker.StopMovement();
-            _buildPicker.gameObject.SetActive(false);
+            SetShown(_buildPicker, false);
             _audio?.PlayPanel(false);
-            category.Content.gameObject.SetActive(false);
-            if (category.Group?.Tabs != null) category.Group.Tabs.gameObject.SetActive(false);
+            category.Content.RemoveFromHierarchy();
+            SetShown(category.Group?.Tabs, false);
             RefreshBuildingStylePicker();
             RefreshBuildDockState();
             RefreshHUD();
@@ -789,25 +751,21 @@ namespace XCity
         private void UpdateBuildCategory(BuildCategory category)
         {
             if (_openBuildCategory != category) return;
-            Color tint = category.Swatch;
             for (int i = 0; i < category.Cards.Count; i++)
             {
                 var card = category.Cards[i];
                 BuildOption option = category.Options[i];
                 bool unlocked = option.UnlockPopulation <= BuildUnlockPopulation;
-                card.Button.interactable = unlocked && (card.DetailPanel == null || !card.DetailPanel.activeSelf);
+                card.Button.SetEnabled(unlocked && !Shown(card.DetailPanel));
                 bool chosen = category.IsMap ? !option.WorldMap && SelectedOverlay == option.Overlay :
                     !ViewingMap && (_activeTool == option.Tool || option.Tool == BuildTool.Rail && RailToolV2) &&
                     _activeBuildingModel == option.Model &&
                     _activeDeepZoning == option.DeepZoning &&
                     (option.Tool != BuildTool.Road || _activeRoadType == option.RoadType && _highwayLevel == option.HighwayLevel);
                 chosen &= unlocked;
-                card.Button.image.color = chosen ? Color.Lerp(UiTheme.Inset, tint, .28f) : UiTheme.Button;
-                card.Ring.color = chosen ? tint : UiTheme.Outline;
-                card.Title.color = unlocked ? UiTheme.Text : UiTheme.TextMuted;
-                card.Picture.color = unlocked ? Color.white : Color.Lerp(Color.white, UiTheme.TextMuted, .35f);
-                card.Glyph.color = unlocked ? tint : UiTheme.TextMuted;
-                card.Details.color = unlocked ? UiTheme.TextSoft : UiTheme.TextMuted;
+                card.Root.EnableInClassList("x-build-card--selected", chosen);
+                card.Root.EnableInClassList("x-build-card--locked", !unlocked);
+                card.Glyph.style.color = unlocked ? category.Swatch : StyleKeyword.Null;
                 card.Lock.text = unlocked ? "" : card.UnlockText;
                 card.Details.text = option.Tool == BuildTool.Bridge
                     ? BuildCardSummary(option, BuildOptionStats(option, false)) : card.Summary;

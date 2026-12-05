@@ -16,6 +16,48 @@ namespace XCity
             control.SendEvent(submit);
         }
 
+        private IEnumerator CaptureInspectorPreview()
+        {
+            Application.runInBackground = true;
+            var city = RestoredCityV2.Create(MapSpec.Classic, sandbox: true);
+            var origin = city.Terrain.StartPosition;
+            var position = new Vec3(origin.X + 35f, city.Terrain.SampleHeight(origin.X + 35f, origin.Z + 35f), origin.Z + 35f);
+            var building = new BuildingEntity
+            {
+                Id = new V2.EntityId(8100, 1), Type = CellType.Residential, Model = BuildingModel.RowHouse, Level = 2,
+                Position = position, Width = 8f, Depth = 12f, Height = 9f, ResidentCount = 4, Powered = true, Watered = true,
+                NetworkId = 1, Footprint = Obb2D.FromAngle(CityWorldV2.Flat(position), 4f, 6f, 0f)
+            };
+            city.Buildings.RestoreBuilding(building);
+            TryEnterV2(city, 0, "Inspector", false);
+            _simSpeed = 0f;
+            _camTarget = RoadRibbonRenderer.Vector(position);
+            _camPitch = 65f;
+            _camDistance = 65f;
+            _dayNight.SetMode(LightingMode.Day);
+            UpdateCameraTransform();
+            DrawWorldV2();
+            InspectV2(CityWorldV2.Flat(position));
+            yield return new WaitForEndOfFrame();
+            try
+            {
+                Rect panel = _infoPanel.worldBound;
+                if (!_infoOpen || !Shown(_infoBadge) || !_inspectedOutline.enabled || !Shown(_infoUsage) ||
+                    panel.width < 251f || panel.height <= 0f || panel.Overlaps(_cameraCluster.worldBound) ||
+                    panel.Overlaps(_dockRow[0].worldBound))
+                    throw new InvalidOperationException($"Building inspector, picture, outline or capacity is missing, or the panel overlaps the HUD: {panel}.");
+                WriteUiKitPreviewFrame("inspector.png");
+                SubmitToolPreview(_infoClose);
+                if (_infoOpen || _inspectedOutline.enabled) throw new InvalidOperationException("Closing the inspector kept the selected building.");
+                Application.Quit();
+            }
+            catch (Exception error)
+            {
+                Debug.LogException(error);
+                Application.Quit(1);
+            }
+        }
+
         private IEnumerator CaptureToolReviewPreview(string screen)
         {
             Application.runInBackground = true;
@@ -312,9 +354,9 @@ namespace XCity
             InspectV2(CityWorldV2.Flat(builtPark.Position));
             if (!_infoOpen) throw new InvalidOperationException("V2 inspector did not open for the selected entity.");
             yield return CaptureSize(1120, 840, "inspector-building");
-            _pinControlV2.onClick.Invoke();
+            SubmitToolPreview(_pinControlV2);
             InspectV2(roadMiddle);
-            _pinControlV2.onClick.Invoke();
+            SubmitToolPreview(_pinControlV2);
             if (_inspectBuildingV2 != park.BuildingId) throw new InvalidOperationException("The pinned building was not restored.");
             CloseInfoView();
             InspectV2(roadMiddle);
@@ -333,7 +375,7 @@ namespace XCity
             yield return CaptureSize(1120, 840, "road-obstructed");
             CancelWorldGestureV2();
             InspectV2(CityWorldV2.Flat(builtPark.Position));
-            _demolishControlV2.onClick.Invoke();
+            SubmitToolPreview(_demolishControlV2);
             if (!city.Buildings.TryGet(park.BuildingId, out _)) throw new InvalidOperationException("Demolition skipped confirmation.");
             yield return CaptureSize(1280, 590, "demolition-phone");
             yield return CaptureSize(1120, 840, "demolition-tablet");
@@ -525,7 +567,7 @@ namespace XCity
             SelectTool(BuildTool.Pan);
             _gestureToolV2 = _activeTool;
             InspectV2(stationA.Footprint.Center);
-            _entityActionV2.onClick.Invoke();
+            SubmitToolPreview(_entityActionV2);
             ReviewEntityActionV2(stationB.Footprint.Center);
             if (_railOrderPanel == null || !_railOrderPanel.activeSelf || !_railOrderBuy.interactable)
                 throw new InvalidOperationException("The selected passenger stations did not open a valid purchase.");
@@ -580,7 +622,7 @@ namespace XCity
             bool unlockedHighway = false;
             for (int i = 0; i < sandboxRoadMenu.Options.Length; i++)
                 if (sandboxRoadMenu.Options[i].RoadType == RoadType.Highway &&
-                    sandboxRoadMenu.Options[i].UnlockPopulation > 0 && sandboxRoadMenu.Cards[i].Button.interactable)
+                    sandboxRoadMenu.Options[i].UnlockPopulation > 0 && sandboxRoadMenu.Cards[i].Button.enabledSelf)
                     unlockedHighway = true;
             if (!unlockedHighway) throw new InvalidOperationException("The highway card remained locked in Sandbox.");
             yield return CaptureSize(1280, 590, "sandbox-phone");
@@ -656,7 +698,7 @@ namespace XCity
             {
                 OpenBuildPicker(category);
                 for (int i = 0; i < category.Options.Length; i++)
-                    if (!category.Cards[i].Button.gameObject.activeInHierarchy)
+                    if (category.Cards[i].Root.panel == null)
                         throw new InvalidOperationException($"Missing V2 build card: {category.Options[i].Name}.");
             }
 
@@ -824,7 +866,7 @@ namespace XCity
 
                 SelectTool(BuildTool.Pan);
                 InspectV2(CityWorldV2.Flat((a + b) * .5f));
-                _roadControlV2.onClick.Invoke();
+                SubmitToolPreview(_roadControlV2);
                 if (!_roadEditV2.Open || _editEdgeV2 != street)
                     throw new InvalidOperationException("Road inspector did not edit the selected street.");
                 SubmitToolPreview(_roadEditKindButtonV2);
@@ -836,8 +878,8 @@ namespace XCity
                 foreach (var offset in new[] { new Vec3(24, 0, 0), new Vec3(0, 0, 24) })
                     scene.Roads.AddEdge(junction, scene.Roads.AddNode(b + offset), CubicBezier3D.Line(b, b + offset), RoadKind.Street);
                 InspectV2(CityWorldV2.Flat(b));
-                if (!_signalControlV2.gameObject.activeSelf) throw new InvalidOperationException("Missing junction signal action.");
-                _signalControlV2.onClick.Invoke();
+                if (!Shown(_signalControlV2)) throw new InvalidOperationException("Missing junction signal action.");
+                SubmitToolPreview(_signalControlV2);
                 if (!_siteReviewV2.Confirm.enabledSelf || !scene.Roads.TryGetNode(junction, out var node) || node.HasTrafficLight)
                     throw new InvalidOperationException("Unexpected signal state before confirmation.");
                 SubmitToolPreview(_siteReviewV2.Confirm);
@@ -853,8 +895,8 @@ namespace XCity
                         Position = new Vec3(at.X, scene.Terrain.SampleHeight(at.X, at.Z), at.Z), Width = 12, Depth = 12,
                         Footprint = Obb2D.FromAngle(at, 6, 6, 0) });
                     InspectV2(at);
-                    if (!_yardControlV2.gameObject.activeSelf) throw new InvalidOperationException("Missing yard action.");
-                    _yardControlV2.onClick.Invoke();
+                    if (!Shown(_yardControlV2)) throw new InvalidOperationException("Missing yard action.");
+                    SubmitToolPreview(_yardControlV2);
                     CloseDemolitionPickerV2();
                     if (!scene.Buildings.TryAttachExtension(id, "T", BuildingExtensionKind.ContainerYard, out _) &&
                         !scene.Buildings.TryAttachExtension(id, "P", BuildingExtensionKind.ContainerYard, out _))

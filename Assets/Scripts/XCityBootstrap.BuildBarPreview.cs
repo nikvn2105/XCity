@@ -20,7 +20,7 @@ namespace XCity
             try
             {
                 WriteUiKitPreviewFrame("build-bar.png");
-                if (_openBuildCategory != rail || !rail.Cards[1].Picture.enabled)
+                if (_openBuildCategory != rail || !Shown(rail.Cards[1].Picture))
                     throw new InvalidOperationException("The rail station card has no artwork.");
                 OpenBuildPicker(_buildGroups[1].Categories[0]);
             }
@@ -48,7 +48,7 @@ namespace XCity
             try
             {
                 WriteUiKitPreviewFrame("build-cards-power.png");
-                if (!_openBuildCategory.Cards[0].Picture.enabled)
+                if (!Shown(_openBuildCategory.Cards[0].Picture))
                     throw new InvalidOperationException("The power building card has no artwork.");
                 CloseBuildPicker();
                 Debug.Log("XCITY_BUILD_BAR v2 cards=pass");

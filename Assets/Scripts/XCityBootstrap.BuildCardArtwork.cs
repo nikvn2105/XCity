@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.UI;
+using UnityEngine.UIElements;
 
 namespace XCity
 {
@@ -41,21 +41,20 @@ namespace XCity
                     (entry.width - 1f) / texture.width, (entry.height - 1f) / texture.height);
             }
 
-            public void Show(RawImage picture)
+            public void Show(Image picture)
             {
-                picture.texture = Texture;
-                picture.uvRect = Uv;
-                picture.enabled = Texture != null;
+                picture.image = Texture;
+                picture.uv = Uv;
+                SetShown(picture, Texture != null);
             }
         }
 
         private sealed class BuildCard
         {
+            public VisualElement Root, DetailPanel;
             public Button Button;
-            public Image Ring;
-            public Text Title, Details, Glyph, Lock;
-            public RawImage Picture;
-            public GameObject DetailPanel;
+            public Label Title, Details, Glyph, Lock;
+            public Image Picture;
             public string Summary, UnlockText;
             public CardArt Still;
             public CellType Zone;
@@ -108,7 +107,6 @@ namespace XCity
             string key = option.Tool switch
             {
                 BuildTool.RailFreightStation => "tool/rail-freight-station",
-                BuildTool.RailYard or BuildTool.PortYard => "tool/container-yard",
                 BuildTool.RaiseTerrain => "tool/raise-terrain",
                 BuildTool.LowerTerrain => "tool/lower-terrain",
                 BuildTool.LevelTerrain => "tool/level-terrain",
@@ -121,14 +119,6 @@ namespace XCity
             return option.Model == BuildingModel.Default ? default : FindBuildArt("model/" + (int)option.Model);
         }
 
-        private static RawImage CreateCardPicture(Transform parent, Vector2 min, Vector2 max, Vector2 bottom, Vector2 top)
-        {
-            var image = BuildRect(parent, "Artwork", min, max, bottom, top).gameObject.AddComponent<RawImage>();
-            image.raycastTarget = false;
-            image.enabled = false;
-            return image;
-        }
-
         private static string BuildCardSummary(BuildOption option, string details)
         {
             if (details.Length == 0) return "";
@@ -137,8 +127,7 @@ namespace XCity
             if (option.Model == BuildingModel.Default)
             {
                 if (IsZoneBuildTool(option.Tool)) return UiText.BuildCardVariableSize + "\n" + firstLine;
-                return option.Tool is BuildTool.RailYard or BuildTool.PortYard
-                    ? UiText.BuildingCardSize(3, 3) + "\n" + firstLine : firstLine;
+                return firstLine;
             }
 
             int extra = firstLine.IndexOf(" · ", StringComparison.Ordinal);
@@ -148,29 +137,22 @@ namespace XCity
             return UiText.BuildingCardSize(footprint.Width, footprint.Depth) + "\n" + firstLine;
         }
 
-        private void CreateBuildCardDetails(BuildCard card, BuildOption option, RectTransform thumb, string stats)
+        private void CreateBuildCardDetails(BuildCard card, BuildOption option, string stats)
         {
-            var panel = BuildDecoration(thumb.parent, "CardDetails", Vector2.zero, Vector2.one,
-                Vector2.one * UiTheme.SpaceSmall, -Vector2.one * UiTheme.SpaceSmall, UiTheme.PanelSolid);
-            UiTheme.Round(panel, UiTheme.ButtonRadius, outline: false);
+            var panel = XUi.Styled(new VisualElement(), "x-build-card__details");
+            card.Root.Add(panel);
             string connection = BuildingCatalog.NeedsShore(option.Model) ? UiText.BuildCardShore :
                 IsZoneBuildTool(option.Tool) || option.Model is BuildingModel.BusStop or BuildingModel.BusDepot or BuildingModel.ParkingLot
                     ? UiText.InspectionMissingRoad : "";
-            var body = BuildLabel(panel.transform, "", UiTheme.TinySize, Vector2.zero, Vector2.one,
-                Vector2.one * UiTheme.SpaceMedium, new Vector2(-UiTheme.SpaceMedium, -UiTheme.MinTouch),
-                TextAnchor.UpperLeft);
-            panel.gameObject.SetActive(false);
-            card.DetailPanel = panel.gameObject;
-            var info = BuildButton(thumb.parent, "Details", Vector2.one, Vector2.one,
-                Vector2.one * -(UiTheme.MinTouch + UiTheme.SpaceSmall), -Vector2.one * UiTheme.SpaceSmall);
-            info.image.color = UiTheme.PanelSolid;
-            UiTheme.Round(info.image, UiTheme.ButtonRadius, outline: false);
-            var label = BuildLabel(info.transform, UiIcon.Info, UiTheme.BodySize,
-                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-            label.font = UiTheme.IconFont;
-            info.onClick.AddListener(() =>
+            var body = HudText("", XUi.Secondary, "x-build-card__caption");
+            panel.Add(body);
+            SetShown(panel, false);
+            card.DetailPanel = panel;
+            var info = XUi.IconButton(UiIcon.Info, null);
+            info.AddToClassList("x-build-card__info");
+            info.clicked += () =>
             {
-                bool open = !panel.gameObject.activeSelf;
+                bool open = !Shown(panel);
                 if (open)
                 {
                     bool dynamicStats = option.Tool == BuildTool.Bridge ||
@@ -178,11 +160,11 @@ namespace XCity
                     string current = dynamicStats ? BuildOptionStats(option, false) : stats;
                     body.text = connection.Length == 0 ? current : current + "\n" + connection;
                 }
-                label.text = open ? UiIcon.Close : UiIcon.Info;
-                panel.gameObject.SetActive(open);
-                thumb.gameObject.SetActive(!open);
-                card.Button.interactable = !open && option.UnlockPopulation <= BuildUnlockPopulation;
-            });
+                info.text = open ? UiIcon.Close : UiIcon.Info;
+                SetShown(panel, open);
+                card.Button.SetEnabled(!open && option.UnlockPopulation <= BuildUnlockPopulation);
+            };
+            card.Root.Add(info);
         }
 
         private void RefreshCardGallery(BuildCard card, BuildOption option)
@@ -221,7 +203,7 @@ namespace XCity
             }
             card.Frame = card.Frames.Count > 0 ? 0 : -1;
             (card.Frame < 0 ? card.Still : card.Frames[0]).Show(card.Picture);
-            card.Glyph.enabled = !card.Picture.enabled;
+            SetShown(card.Glyph, !Shown(card.Picture));
 
             void AddFrames(Density level, int width)
             {
@@ -233,17 +215,13 @@ namespace XCity
         private void RotateBuildCardArtwork(float now)
         {
             var category = _openBuildCategory;
-            if (category == null || !_buildPicker.isActiveAndEnabled || MainMenuOpen) return;
-            RectTransform viewport = _buildPicker.viewport;
-            Rect clip = viewport.rect;
+            if (category == null || !Shown(_buildPicker) || MainMenuOpen) return;
+            Rect clip = _buildPickerScroll.contentViewport.worldBound;
             for (int i = 0; i < category.Cards.Count; i++)
             {
                 BuildCard card = category.Cards[i];
                 if (card.Zone == CellType.Empty) continue;
-                var rect = (RectTransform)card.Button.transform;
-                float left = viewport.InverseTransformPoint(rect.TransformPoint(new Vector3(rect.rect.xMin, 0f))).x;
-                float right = viewport.InverseTransformPoint(rect.TransformPoint(new Vector3(rect.rect.xMax, 0f))).x;
-                if (right <= clip.xMin || left >= clip.xMax || !card.Picture.gameObject.activeInHierarchy)
+                if (!card.Root.worldBound.Overlaps(clip) || Shown(card.DetailPanel))
                 {
                     card.NextFrame = 0f;
                     continue;

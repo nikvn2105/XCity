@@ -41,7 +41,7 @@ namespace XCity
         private bool BuildingStylePickerVisible => IsZoneBuildTool(_activeTool) && !ViewingMap && ToolControlsVisible &&
             !BuildActionPanelOpen && !MainMenuOpen && !SettingsOpen && !BudgetOpen && !PanelOpen(_worldMapPanel) &&
             !GrowthOutlookOpen && !PanelOpen(_railOrderPanel) &&
-            (_infoPanel == null || !PanelOpen(_infoPanel.gameObject));
+            !_infoOpen;
 
         private void SyncBuildingStylePickerVisibility()
         {
