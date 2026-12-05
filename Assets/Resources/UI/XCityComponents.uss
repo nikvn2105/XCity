@@ -1,0 +1,151 @@
+/* Parts built by XUi. Every part clears Unity's own classes, so only these rules style it. */
+
+/* Text */
+.x-body { font-size: 13px; }
+.x-secondary { font-size: 12px; color: var(--text-2); }
+.x-label { font-size: 11px; color: var(--text-2); -unity-font-definition: url("Fonts/BeVietnamPro-Medium.ttf"); }
+.x-number { font-size: 14px; -unity-font-definition: url("Fonts/BeVietnamPro-SemiBold.ttf"); }
+.x-title { font-size: 15px; -unity-font-definition: url("Fonts/BeVietnamPro-Bold.ttf"); }
+.x-dialog-title { font-size: 18px; -unity-font-definition: url("Fonts/BeVietnamPro-Bold.ttf"); }
+.x-screen-title { font-size: 22px; -unity-font-definition: url("Fonts/BeVietnamPro-Bold.ttf"); }
+.x-medium { -unity-font-definition: url("Fonts/BeVietnamPro-Medium.ttf"); }
+.x-semibold { -unity-font-definition: url("Fonts/BeVietnamPro-SemiBold.ttf"); }
+.x-bold { -unity-font-definition: url("Fonts/BeVietnamPro-Bold.ttf"); }
+.x-icon {
+    font-size: 20px;
+    -unity-font-definition: url("Fonts/XCitySymbols.ttf");
+    -unity-text-align: middle-center;
+}
+
+/* Glass: a shadow, the blurred city and a tinted fill drawn behind the content (Glass.cs). */
+.x-glass--island { padding: 4px 8px; }
+.x-glass--panel { padding: 14px; }
+.x-glass--island > .x-glass__content { flex-direction: row; align-items: center; }
+.x-glass__shadow,
+.x-glass__backdrop,
+.x-glass__fill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+}
+.x-glass__fill {
+    background-color: var(--glass);
+    border-width: 1px;
+    border-color: var(--line);
+    border-top-color: var(--line-top);
+    border-radius: var(--radius-island);
+}
+.x-glass--panel > .x-glass__fill {
+    background-color: var(--glass-strong);
+    border-radius: var(--radius-panel);
+}
+
+/* Buttons */
+.x-button,
+.x-icon-button,
+.x-segmented__item {
+    margin: 0;
+    padding: 0;
+    border-width: 0;
+    align-items: center;
+    justify-content: center;
+    -unity-text-align: middle-center;
+    transition-property: scale, background-color, opacity;
+    transition-duration: 150ms;
+}
+.x-button {
+    height: 40px;
+    padding: 0 16px;
+    border-radius: var(--radius-button);
+    font-size: 13px;
+    -unity-font-definition: url("Fonts/BeVietnamPro-SemiBold.ttf");
+}
+.x-button--primary { background-color: var(--accent); color: var(--on-accent); }
+.x-button--secondary {
+    background-color: var(--neutral-bg);
+    border-width: 1px;
+    border-color: var(--line);
+    color: var(--text);
+}
+.x-button--danger { background-color: var(--danger-bg); color: var(--danger); }
+.x-button:active,
+.x-icon-button:active,
+.x-segmented__item:active { scale: 0.96 0.96; }
+.x-button:disabled,
+.x-icon-button:disabled { opacity: 0.4; }
+
+.x-icon-button {
+    width: 40px;
+    height: 38px;
+    border-radius: 10px;
+    background-color: rgba(0, 0, 0, 0);
+    color: var(--text);
+    font-size: 20px;
+    -unity-font-definition: url("Fonts/XCitySymbols.ttf");
+}
+.x-icon-button--on { background-color: var(--accent-soft); color: var(--accent); }
+
+.x-segmented {
+    flex-direction: row;
+    padding: 2px;
+    border-radius: 10px;
+    background-color: var(--neutral-bg);
+}
+.x-segmented__item {
+    width: 36px;
+    height: 30px;
+    border-radius: 8px;
+    background-color: rgba(0, 0, 0, 0);
+    color: var(--text-2);
+    font-size: 18px;
+    -unity-font-definition: url("Fonts/XCitySymbols.ttf");
+}
+.x-segmented__item--selected { background-color: var(--accent-soft); color: var(--accent); }
+
+/* Status */
+.x-chip {
+    height: 24px;
+    padding: 0 8px;
+    border-radius: var(--radius-chip);
+    background-color: var(--neutral-bg);
+    color: var(--text-2);
+    font-size: 12px;
+    -unity-font-definition: url("Fonts/BeVietnamPro-Medium.ttf");
+    -unity-text-align: middle-center;
+}
+.x-chip--good { background-color: var(--good-bg); color: var(--good-text); }
+.x-chip--warning { background-color: var(--warning-bg); color: var(--warning); }
+.x-chip--danger { background-color: var(--danger-bg); color: var(--danger); }
+
+.x-progress {
+    height: 6px;
+    border-radius: 3px;
+    overflow: hidden;
+    background-color: var(--line);
+}
+.x-progress__fill {
+    height: 100%;
+    border-radius: 3px;
+    background-color: var(--accent);
+}
+
+/* Dialog */
+.x-scrim {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(0, 0, 0, 0.45);
+    transition-property: opacity;
+    transition-duration: 200ms;
+}
+.x-scrim--hidden { opacity: 0; }
+.x-dialog { width: 340px; }
+.x-dialog__message { margin-top: 8px; color: var(--text-2); white-space: normal; }
+.x-dialog__actions { flex-direction: row; justify-content: flex-end; margin-top: 16px; }
+.x-dialog__actions > .x-button { margin-left: 8px; }

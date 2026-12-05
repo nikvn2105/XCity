@@ -91,6 +91,7 @@ namespace XCity
         private Rect _lastSafeArea;
         private Vector2Int _lastScreenSize;
         private GraphicRaycaster _hudRaycaster;
+        private XCityUiRoot _ui;
         private PointerEventData _hudPointer;
         private readonly List<RaycastResult> _hudHits = new List<RaycastResult>();
         private const float ShoreWarningDuration = 3f;
@@ -280,6 +281,8 @@ namespace XCity
                 es.AddComponent<EventSystem>();
                 es.AddComponent<StandaloneInputModule>();
             }
+            _ui = XCityUiRoot.Create(_cam, transform);
+            _ui.SetBlur(_graphicsLevel >= 2);
 
             var canvasObj = new GameObject("HUDCanvas");
             canvasObj.AddComponent<UiAudio>().System = _audio;
@@ -587,7 +590,7 @@ namespace XCity
             _hudPointer.position = position;
             _hudHits.Clear();
             _hudRaycaster.Raycast(_hudPointer, _hudHits);
-            return _hudHits.Count > 0;
+            return _hudHits.Count > 0 || _ui.Covers(position);
         }
 
         private CellType StrokeType => _activeTool switch
