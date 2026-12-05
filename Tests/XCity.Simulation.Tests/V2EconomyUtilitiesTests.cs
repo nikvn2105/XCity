@@ -508,6 +508,7 @@ namespace XCity.Tests
                 c.Place(BuildingModel.Hospital, 250, 70);
                 c.Place(BuildingModel.PrimarySchool, 215, 70);
                 c.Place(BuildingModel.FireStation, 280, 70);
+                c.Place(BuildingModel.SmallPark, 80, 50);
                 c.Place(BuildingModel.SmallPark, 181, 49);
                 c.Zones.FillEdgeSide(c.West, 1, ZoneCategory.Residential, ZoneDensity.Medium);
                 c.Zones.FillEdgeSide(c.East, 1, ZoneCategory.Commercial, ZoneDensity.Low);

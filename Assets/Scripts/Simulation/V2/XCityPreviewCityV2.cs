@@ -72,7 +72,7 @@ namespace XCity.V2
             int shore = 0, inland = 0;
             foreach (BuildingModel model in Enum.GetValues(typeof(BuildingModel)))
             {
-                if (BuildingRules.IsVietnamIndustrial(model) || BuildingRules.IsVietnamCommercial(model)) continue;
+                if (BuildingRules.IsVietnamIndustrial(model) || BuildingRules.IsVietnamCommercial(model) || BuildingRules.IsVietnamResidential(model)) continue;
                 if (BuildingManagerV2.NeedsShore(model))
                 {
                     float z = model switch

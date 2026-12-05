@@ -27,15 +27,26 @@ namespace XCity
             BuildingModel.VnShoppingPlaza => new BuildingFootprint(24, 16),
             BuildingModel.VnMegaMall => new BuildingFootprint(32, 20),
             BuildingModel.VnGradeATower => new BuildingFootprint(20, 16),
+            BuildingModel.VnRuralHome => new BuildingFootprint(6, 5),
+            BuildingModel.VnTownhouseRow => new BuildingFootprint(8, 5),
+            BuildingModel.VnMiniApartment => new BuildingFootprint(6, 6),
+            BuildingModel.VnSocialHousing or BuildingModel.VnMidriseCondo => new BuildingFootprint(16, 12),
+            BuildingModel.VnVillaCompound => new BuildingFootprint(12, 9),
+            BuildingModel.VnLuxuryCondo => new BuildingFootprint(24, 16),
+            BuildingModel.VnMegaUrban => new BuildingFootprint(40, 30),
             _ => new BuildingFootprint(1, 1)
         };
 
         // Homes and shops only: industry lowers land value itself, so gating it would block every factory row.
         public static Density DensityOf(BuildingModel model) => model switch
         {
-            BuildingModel.RowHouse or BuildingModel.HighStreet => Density.Medium,
+            BuildingModel.RowHouse or BuildingModel.HighStreet or
+                BuildingModel.VnTownhouseRow or BuildingModel.VnMiniApartment or
+                BuildingModel.VnVillaCompound => Density.Medium,
             BuildingModel.Apartment or BuildingModel.Office or BuildingModel.OfficeTower or
-                BuildingModel.ShoppingMall => Density.High,
+                BuildingModel.ShoppingMall or BuildingModel.VnSocialHousing or
+                BuildingModel.VnMidriseCondo or BuildingModel.VnLuxuryCondo or
+                BuildingModel.VnMegaUrban => Density.High,
             _ => Density.Low
         };
 
@@ -53,6 +64,14 @@ namespace XCity
                 BuildingModel.TubeHouse => (CellType.Residential, UiText.TubeHouse, 25, 9.6f, 0),
                 BuildingModel.Villa => (CellType.Residential, "Biệt thự", 100, 2.5f, 0),
                 BuildingModel.Apartment => (CellType.Residential, "Chung cư", 130, 4.6f, 0),
+                BuildingModel.VnRuralHome => (CellType.Residential, UiText.VnRuralHome, 120, 6.2f, 0),
+                BuildingModel.VnTownhouseRow => (CellType.Residential, UiText.VnTownhouseRow, 420, 14.4f, 0),
+                BuildingModel.VnMiniApartment => (CellType.Residential, UiText.VnMiniApartment, 680, 19.2f, 0),
+                BuildingModel.VnSocialHousing => (CellType.Residential, UiText.VnSocialHousing, 2200, 26.5f, 0),
+                BuildingModel.VnVillaCompound => (CellType.Residential, UiText.VnVillaCompound, 2800, 11.2f, 0),
+                BuildingModel.VnMidriseCondo => (CellType.Residential, UiText.VnMidriseCondo, 4600, 52.0f, 0),
+                BuildingModel.VnLuxuryCondo => (CellType.Residential, UiText.VnLuxuryCondo, 8800, 82.0f, 0),
+                BuildingModel.VnMegaUrban => (CellType.Residential, UiText.VnMegaUrban, 18500, 108.0f, 0),
                 BuildingModel.Preschool => (CellType.School, "Mầm non", 350, 2.2f, 60),
                 BuildingModel.PrimarySchool => (CellType.School, "Tiểu học", 700, 3.0f, 180),
                 BuildingModel.HighSchool => (CellType.School, "Trung học", 1200, 4.0f, 360),
@@ -153,12 +172,11 @@ namespace XCity
         public static int UnlockPopulation(BuildingModel model) => model switch
         {
             BuildingModel.Apartment or BuildingModel.Office or BuildingModel.Factory or
-                BuildingModel.Preschool or BuildingModel.PrimarySchool => 500,
+                BuildingModel.Preschool or BuildingModel.PrimarySchool or
+                BuildingModel.VnSocialHousing or BuildingModel.VnVillaCompound => 500,
+            BuildingModel.VnMidriseCondo => 1500,
             BuildingModel.PoliceStation or BuildingModel.HighSchool or BuildingModel.Hospital or BuildingModel.FireStation or BuildingModel.GasPlant or
                 BuildingModel.Harbor or BuildingModel.CargoPort or BuildingModel.CoalPlant or BuildingModel.LargeWaterPump => 2000,
-            BuildingModel.FusionPlant => 12000,
-            BuildingModel.University or BuildingModel.OfficeTower or BuildingModel.ShoppingMall => 5000,
-            BuildingModel.ProvincialPolice or BuildingModel.ProvincialHospital or BuildingModel.ProvincialFireStation => 8000,
             BuildingModel.VnLogisticsCenter or BuildingModel.VnFoodFactory => 500,
             BuildingModel.VnElectronicsPlant => 2000,
             BuildingModel.VnIndustrialComplex => 4000,
@@ -167,6 +185,11 @@ namespace XCity
             BuildingModel.VnMegaMall => 3500,
             BuildingModel.VnGradeATower => 5000,
             BuildingModel.WindPlant or BuildingModel.NightMarket => 3000,
+            BuildingModel.VnLuxuryCondo => 3500,
+            BuildingModel.University or BuildingModel.OfficeTower or BuildingModel.ShoppingMall => 5000,
+            BuildingModel.VnMegaUrban => 6000,
+            BuildingModel.ProvincialPolice or BuildingModel.ProvincialHospital or BuildingModel.ProvincialFireStation => 8000,
+            BuildingModel.FusionPlant => 12000,
             _ when ParkCatalog.IsPark(model) => ParkCatalog.Get(model).UnlockPopulation,
             _ when GarbageCatalog.IsFacility(model) => GarbageCatalog.Get(model).Unlock,
             _ => 0
@@ -179,6 +202,14 @@ namespace XCity
                 BuildingModel.Villa => 8,
                 BuildingModel.Apartment => 20,
                 BuildingModel.TubeHouse => 6,
+                BuildingModel.VnRuralHome => 24,
+                BuildingModel.VnTownhouseRow => 42,
+                BuildingModel.VnMiniApartment => 64,
+                BuildingModel.VnSocialHousing => 240,
+                BuildingModel.VnVillaCompound => 48,
+                BuildingModel.VnMidriseCondo => 420,
+                BuildingModel.VnLuxuryCondo => 760,
+                BuildingModel.VnMegaUrban => 1650,
                 _ => HousingRules.ResidentsPerLevel
             };
             int residents = cell.Level * residentsPerLevel;

@@ -63,6 +63,10 @@ namespace XCity
                 BuildingModel.VnFoodFactory => 220,
                 BuildingModel.VnElectronicsPlant => 420,
                 BuildingModel.VnIndustrialComplex => 680,
+                BuildingModel.VnMidriseCondo => 12,
+                BuildingModel.VnLuxuryCondo => 24,
+                BuildingModel.VnMegaUrban => 60,
+                _ when BuildingRules.IsVietnamResidential(cell.Model) => 0,
                 _ when ParkCatalog.IsPark(cell.Model) || GarbageCatalog.IsFacility(cell.Model) => 0,
                 BuildingModel.BusStop or BuildingModel.MetroStation or BuildingModel.BusDepot or BuildingModel.ParkingLot or BuildingModel.RailStation => 0,
                 _ => cell.Type switch

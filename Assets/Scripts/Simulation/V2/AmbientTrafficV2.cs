@@ -382,14 +382,17 @@ namespace XCity.V2
             if (!_buildings.TryGet(buildingId, out var target)) return false;
             var targetPos = new Vec2(target.Position.X, target.Position.Z);
 
-            // Priority 0: Vietnam Commercial centers and Industrial Park factories have dedicated in-compound parking bays.
-            bool isVnCommercial = BuildingRules.IsVietnamCommercial(target.Model);
-            bool isVnIndustrial = !isVnCommercial && BuildingRules.IsVietnamIndustrial(target.Model);
-            if (isVnCommercial || isVnIndustrial)
+            // Priority 0: Vietnam residential compounds, commercial centers, and industrial factories have dedicated in-compound parking bays or basement ramps.
+            bool isVnResidential = BuildingRules.IsVietnamResidential(target.Model);
+            bool isVnCommercial = !isVnResidential && BuildingRules.IsVietnamCommercial(target.Model);
+            bool isVnIndustrial = !isVnResidential && !isVnCommercial && BuildingRules.IsVietnamIndustrial(target.Model);
+            if (isVnResidential || isVnCommercial || isVnIndustrial)
             {
-                int capacity = isVnCommercial
-                    ? VietnamCommercialLayout.ParkingBayCount(target.Model)
-                    : VietnamIndustrialLayout.ParkingBayCount(target.Model);
+                int capacity = isVnResidential
+                    ? VietnamResidentialLayout.ParkingBayCount(target.Model)
+                    : isVnCommercial
+                        ? VietnamCommercialLayout.ParkingBayCount(target.Model)
+                        : VietnamIndustrialLayout.ParkingBayCount(target.Model);
                 int mask = _lotOccupancyMask.TryGetValue(buildingId, out int m) ? m : 0;
                 int bay = -1;
                 for (int b = 0; b < capacity; b++)
@@ -397,7 +400,10 @@ namespace XCity.V2
                 if (bay >= 0)
                 {
                     Vec3 gatePos, aislePos, bayPos, bayForward;
-                    if (isVnCommercial)
+                    if (isVnResidential)
+                        VietnamResidentialLayout.ComputeParkingManeuver(target, bay,
+                            out gatePos, out aislePos, out bayPos, out bayForward);
+                    else if (isVnCommercial)
                         VietnamCommercialLayout.ComputeParkingManeuver(target, bay,
                             out gatePos, out aislePos, out bayPos, out bayForward);
                     else
@@ -416,7 +422,7 @@ namespace XCity.V2
                         car.LotP3 = bayPos;
                         car.LotFinalForward = bayForward;
                         car.LotAnimT = 0f;
-                        car.LotAnimDuration = 3.5f;
+                        car.LotAnimDuration = isVnResidential ? 3.4f : 3.5f;
                         car.LotAnimTravelled = 0f;
                         car.Phase = parkedPhase;
                         car.DwellTimer = 14f + (NextUInt() % 18u);
