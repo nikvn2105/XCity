@@ -3,6 +3,11 @@ using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.UIElements;
+using Button = UnityEngine.UI.Button;
+using Label = UnityEngine.UIElements.Label;
+using ToolButton = UnityEngine.UIElements.Button;
+using ToolSlider = UnityEngine.UIElements.Slider;
 using XCity.V2;
 
 namespace XCity
@@ -34,10 +39,9 @@ namespace XCity
         private bool _elevationAdjustedV2;
         private float _quotedLiftV2;
         private const float MaxBendV2 = .35f;
-        private Slider _bendSliderV2;
-        private GameObject _reviewV2;
-        private Button _confirmV2;
-        private Text _quoteV2;
+        private ToolSlider _bendSliderV2;
+        private ToolReview _reviewV2;
+        private ToolButton _raiseRoadV2;
         private Material _ghostMaterialV2;
         private RoadRibbonRenderer _ghostV2;
         private Transform _ghostRootV2;
@@ -339,7 +343,7 @@ namespace XCity
 
         private readonly List<V2.EntityId> _anchorEdgesV2 = new List<V2.EntityId>();
         private bool _waitingForEndV2;
-        private Button _cancelAnchorV2;
+        private ToolButton _cancelAnchorV2;
 
         private void ShowAnchorV2()
         {
@@ -359,11 +363,11 @@ namespace XCity
             }
             if (_cancelAnchorV2 == null)
             {
-                _cancelAnchorV2 = CreateUiSecondaryButton(_safeAreaRoot, UiText.Cancel, CancelWorldGestureV2);
-                Place((RectTransform)_cancelAnchorV2.transform, Vector2.zero, Vector2.zero,
-                    new Vector2(8, BuildBarTop), new Vector2(88, BuildBarTop + UiTheme.MinTouch));
+                _cancelAnchorV2 = XUi.Button(UiText.Cancel, CancelWorldGestureV2, ButtonKind.Secondary);
+                _cancelAnchorV2.AddToClassList("x-anchor-cancel");
+                _hud.Add(_cancelAnchorV2);
             }
-            _cancelAnchorV2.gameObject.SetActive(true);
+            SetShown(_cancelAnchorV2, true);
         }
 
         private void BeginWorldGestureV2(Vector2 position)
@@ -379,16 +383,16 @@ namespace XCity
             {
                 _buildPlacementV2?.SetActive(false);
                 _buildingGhostV2?.SetActive(false);
-                _siteReviewV2?.SetActive(false);
+                _siteReviewV2?.Hide();
             }
-            else if (!_waitingForEndV2) CancelWorldGestureV2();
+            else if (!_waitingForEndV2 && !TransitRouteToolV2) CancelWorldGestureV2();
             _gestureToolV2 = _activeTool;
             StopCameraInertia();
             CloseBuildPicker();
             _isDragging = true;
             _gestureStart = _lastPointerPos = position;
             _panMoved = false;
-            if (PanToolV2 || _waitingForEndV2) return;
+            if (PanToolV2 || _waitingForEndV2 || TransitRouteToolV2) return;
             var ray = _cam.ScreenPointToRay(position);
             bool groundHit = _worldV2.PickGround(ray, out var point);
             if (UtilityLineToolV2)
@@ -521,7 +525,7 @@ namespace XCity
             if (placingRoute)
             {
                 _waitingForEndV2 = false;
-                if (_cancelAnchorV2 != null) _cancelAnchorV2.gameObject.SetActive(false);
+                SetShown(_cancelAnchorV2, false);
                 if (_guideV2 != null) { _guideV2.loop = false; _guideV2.positionCount = 0; }
             }
             if (PanToolV2)
@@ -609,36 +613,15 @@ namespace XCity
         private bool IsPickedHighwayV2(RoadSnapResult pick) =>
             _worldV2.City.Roads.TryGetEdge(pick.TargetEdge, out var edge) && edge.Kind == RoadKind.Highway;
 
-        private GameObject _siteReviewV2;
-        private Button _siteConfirmV2;
-        private Text _siteQuoteV2;
+        private ToolReview _siteReviewV2;
         private Action _siteActionV2;
-        private int _siteExtraHeightV2;
 
-        private void ShowSiteReviewV2(string label, bool allowed, Action confirm, string button = UiText.UiKitApply, int lines = 1)
+        private void ShowSiteReviewV2(string label, bool allowed, Action confirm, string button = UiText.UiKitApply)
         {
-            if (_siteReviewV2 == null)
-            {
-                (_siteReviewV2, _siteConfirmV2) = CreateUiActionArea(_safeAreaRoot, UiText.UiKitApply,
-                    () => _siteActionV2?.Invoke(), CancelWorldGestureV2);
-                var rect = (RectTransform)_siteReviewV2.transform;
-                rect.offsetMax += Vector2.up * 30;
-                _siteQuoteV2 = BuildLabel(rect, "", UiTheme.SmallSize, Vector2.up, Vector2.one,
-                    new Vector2(8, -28), new Vector2(-8, -4));
-            }
-            int extraHeight = (lines - 1) * (UiTheme.SmallSize + 4);
-            if (_siteExtraHeightV2 != extraHeight)
-            {
-                ((RectTransform)_siteReviewV2.transform).offsetMax += Vector2.up * (extraHeight - _siteExtraHeightV2);
-                _siteQuoteV2.rectTransform.offsetMin = new Vector2(8, -28 - extraHeight);
-                _siteExtraHeightV2 = extraHeight;
-            }
+            _siteReviewV2 ??= new ToolReview(_hud, button, () => _siteActionV2?.Invoke(), CancelWorldGestureV2);
             _siteActionV2 = confirm;
-            UiButtonCaption(_siteConfirmV2).text = button;
-            _siteQuoteV2.text = label;
-            _siteConfirmV2.interactable = allowed;
-            _siteReviewV2.SetActive(true);
-            _siteReviewV2.transform.SetAsLastSibling();
+            _siteReviewV2.Confirm.text = button;
+            _siteReviewV2.Show(label, allowed);
         }
 
         private void ConfirmPolygonV2()
@@ -1115,43 +1098,29 @@ namespace XCity
         {
             if (_reviewV2 == null)
             {
-                (_reviewV2, _confirmV2) = CreateUiActionArea(_safeAreaRoot, UiText.InspectorBuildRoad, ConfirmRoadV2, CancelWorldGestureV2);
-                var row = _reviewV2.transform.Find("Actions");
-                ElevationButton(UiIcon.ExpandMore, -2);
-                ElevationButton(UiIcon.ExpandLess, 2);
-                void ElevationButton(string icon, int delta)
+                _reviewV2 = new ToolReview(_hud, UiText.InspectorBuildRoad, ConfirmRoadV2, CancelWorldGestureV2);
+                _reviewV2.AddAction("− " + UiText.ElevationStep, () => AdjustV2Elevation(-2));
+                _raiseRoadV2 = _reviewV2.AddAction("+ " + UiText.ElevationStep, () => AdjustV2Elevation(2));
+                _bendSliderV2 = new ToolSlider(UiText.RoadCurve, -MaxBendV2, MaxBendV2);
+                _bendSliderV2.AddToClassList("x-tool-review__curve");
+                _bendSliderV2.RegisterValueChangedCallback(change =>
                 {
-                    var button = CreateUiSecondaryButton(row, UiText.ElevationStep, () => AdjustV2Elevation(delta));
-                    var caption = UiButtonCaption(button);
-                    caption.rectTransform.anchorMax = new Vector2(1, .48f);
-                    caption.fontSize = UiTheme.TinySize;
-                    BuildLabel(button.transform, icon, UiTheme.BodySize, new Vector2(0, .4f), Vector2.one,
-                        Vector2.zero, Vector2.zero).font = UiTheme.IconFont;
-                }
-                var rect = (RectTransform)_reviewV2.transform;
-                // Bend slider: centre is straight, left/right curve to that side; both ends stay fixed.
-                rect.offsetMax += new Vector2(80, 26);
-                var bendRow = BuildRect(rect, "Bend", Vector2.right, Vector2.right,
-                    new Vector2(-156, 4), new Vector2(-2, 4 + UiTheme.MinTouch));
-                _bendSliderV2 = CreateUiLabeledSlider(bendRow, UiText.RoadCurve, -MaxBendV2, MaxBendV2, _bendV2, value =>
-                {
-                    _bendV2 = Mathf.Abs(value) < .01f ? 0 : value;
+                    _bendV2 = Mathf.Abs(change.newValue) < .01f ? 0 : change.newValue;
                     RequoteRoadV2();
                     ShowRoadReviewV2();
-                }, markZero: true);
-                _quoteV2 = BuildLabel(rect, "", UiTheme.SmallSize, Vector2.up, Vector2.one, new Vector2(8, -28), new Vector2(-8, -4));
+                });
+                _reviewV2.AddOptionRow().Add(_bendSliderV2);
             }
             _bendSliderV2.SetValueWithoutNotify(_bendV2);
-            _reviewV2.SetActive(true);
-            _reviewV2.transform.SetAsLastSibling();
-            _confirmV2.interactable = _roadPlanV2?.IsValid == true;
+            bool valid = _roadPlanV2?.IsValid == true;
             float length = 0;
-            if (_roadPlanV2?.IsValid == true)
+            if (valid)
                 for (int i = 0; i < _roadPlanV2.NewEdges.Count; i++) length += _roadPlanV2.NewEdges[i].Length;
-            _quoteV2.text = _roadPlanV2 == null ? UiText.RoadAnchorHeight(_liftV2, !_elevationAdjustedV2 && _startSnapV2.IsDeck) :
-                _roadPlanV2.IsValid ? UiText.RoadReviewV2(_roadPlanV2.EstimatedCost, length, _quotedLiftV2, _lastSnapKindV2,
+            string quote = _roadPlanV2 == null ? UiText.RoadAnchorHeight(_liftV2, !_elevationAdjustedV2 && _startSnapV2.IsDeck) :
+                valid ? UiText.RoadReviewV2(_roadPlanV2.EstimatedCost, length, _quotedLiftV2, _lastSnapKindV2,
                     _roadPlanV2.HighwayExit) :
                 UiText.RoadFailure(_roadPlanV2.Failure, _roadPlanV2.MinimumGradeLength);
+            _reviewV2.Show(quote, valid);
         }
 
         private void ConfirmRoadV2()
@@ -1184,7 +1153,7 @@ namespace XCity
         {
             HideCampusSlotsV2();
             _waitingForEndV2 = false;
-            if (_cancelAnchorV2 != null) _cancelAnchorV2.gameObject.SetActive(false);
+            SetShown(_cancelAnchorV2, false);
             _zoneSelectionV2.Clear();
             _zonePreviewValidIdsV2.Clear();
             _zoneBrushLastV2 = null;
@@ -1196,9 +1165,9 @@ namespace XCity
                 _zoneReviewV2.SetActive(false);
                 RefreshBuildingStylePicker();
             }
-            if (_railReviewV2 != null) _railReviewV2.SetActive(false);
+            _railReviewV2?.Hide();
             CloseDemolitionPickerV2();
-            if (_siteReviewV2 != null) _siteReviewV2.SetActive(false);
+            _siteReviewV2?.Hide();
             _siteActionV2 = null;
             foreach (var guide in _roadGuidesV2) guide.positionCount = 0;
             if (_buildPlacementV2 != null) _buildPlacementV2.SetActive(false);
@@ -1219,7 +1188,7 @@ namespace XCity
             }
             _snapV2.Reset();
             if (_entityReviewV2 != null) _entityReviewV2.SetActive(false);
-            if (_reviewV2 != null) _reviewV2.SetActive(false);
+            _reviewV2?.Hide();
             ClearRoadGhostV2();
             CloseRoadEditV2();
             CancelRouteV2();

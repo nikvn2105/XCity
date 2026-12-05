@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -104,15 +105,63 @@ namespace XCity
                 ReleaseCameraPads();
                 return;
             }
-            // The review bars sit where the dock is; the old info panel covers the camera corner.
-            SetShown(_dockRow, !BuildActionPanelOpen);
+            // The remaining uGUI action panels still occupy the dock's space.
+            SetShown(_dockRow, !LegacyBuildActionPanelOpen);
             bool cluster = !_infoOpen;
             if (!cluster && Shown(_cameraCluster)) ReleaseCameraPads();
             SetShown(_cameraCluster, cluster);
             // The open picker and the zone controls fill the space above the dock and carry their own titles.
-            bool hint = _openBuildCategory == null && !BuildingStylePickerVisible && Time.unscaledTime < _hintHideAt;
+            bool hint = _openBuildCategory == null && !BuildingStylePickerVisible && !ToolReviewOpen &&
+                Time.unscaledTime < _hintHideAt;
             _hint.EnableInClassList("x-hint--hidden", !hint);
             TickCameraPads(Mathf.Min(Time.unscaledDeltaTime, .05f));
+        }
+
+        private sealed class ToolReview
+        {
+            internal readonly Glass Root = XUi.Panel();
+            internal readonly Button Confirm;
+            internal readonly Button Cancel;
+            private readonly Label _quote = HudText("", XUi.Body, "x-tool-review__quote");
+            private readonly VisualElement _actions = HudBox("x-tool-review__row");
+
+            internal ToolReview(VisualElement parent, string confirmText, Action confirm, Action cancel)
+            {
+                Root.AddToClassList("x-tool-review");
+                Root.Add(_quote);
+                Cancel = XUi.Button(UiText.Cancel, cancel, ButtonKind.Secondary);
+                Confirm = XUi.Button(confirmText, confirm, ButtonKind.Primary);
+                _actions.Add(Cancel);
+                _actions.Add(Confirm);
+                Root.Add(_actions);
+                Hide();
+                parent.Add(Root);
+            }
+
+            internal bool Open => Shown(Root);
+
+            internal Button AddAction(string text, Action action)
+            {
+                var button = XUi.Button(text, action, ButtonKind.Secondary);
+                _actions.Insert(_actions.childCount - 1, button);
+                return button;
+            }
+
+            internal VisualElement AddOptionRow()
+            {
+                var row = HudBox("x-tool-review__row");
+                Root.Insert(Root.childCount - 1, row);
+                return row;
+            }
+
+            internal void Show(string quote, bool canConfirm)
+            {
+                _quote.text = quote;
+                Confirm.SetEnabled(canConfirm);
+                SetShown(Root, true);
+            }
+
+            internal void Hide() => SetShown(Root, false);
         }
 
         // A popover closes when the player taps anywhere outside it.

@@ -84,10 +84,13 @@ namespace XCity
         private bool _buildViewOnly;
         private bool ViewingMap => _buildViewOnly || _activeTool == BuildTool.Pan;
         private bool ToolControlsVisible => _openBuildCategory == null;
-        private bool BuildActionPanelOpen => PanelOpen(_reviewV2) || PanelOpen(_siteReviewV2) ||
-            PanelOpen(_railReviewV2) || PanelOpen(_zoneReviewV2) || PanelOpen(_buildPlacementV2) ||
-            PanelOpen(_entityReviewV2) || PanelOpen(_routeReviewV2) || PanelOpen(_roadEditV2) ||
-            PanelOpen(_demolitionPickerV2);
+        private bool ToolReviewOpen => _reviewV2?.Open == true || _siteReviewV2?.Open == true ||
+            _railReviewV2?.Open == true || _routeReviewV2?.Open == true || _roadEditV2?.Open == true;
+
+        private bool LegacyBuildActionPanelOpen => PanelOpen(_zoneReviewV2) || PanelOpen(_buildPlacementV2) ||
+            PanelOpen(_entityReviewV2) || PanelOpen(_demolitionPickerV2);
+
+        private bool BuildActionPanelOpen => ToolReviewOpen || LegacyBuildActionPanelOpen;
 
         private static bool PanelOpen(GameObject panel) => panel != null && panel.activeSelf;
         private ScrollRect _buildPicker;

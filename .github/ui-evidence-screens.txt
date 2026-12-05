@@ -3,6 +3,9 @@
 hud -xcityHudPreview
 camera -xcityCameraControlsPreview
 buildbar -xcityBuildBarPreview
+road-review -xcityRoadReview
+route-review -xcityRouteReview
+pipe-review -xcityPipeReview
 opening -xcityOpeningPreview
 menus -xcityMenuPreview
 settings -xcitySettingsPreview
