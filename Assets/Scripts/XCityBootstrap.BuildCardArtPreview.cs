@@ -106,6 +106,8 @@ namespace XCity
                     }
                 }
 
+                CaptureMeshToolDioramas();
+                CaptureRoadToolDioramas();
                 CaptureDiamond();
 
                 if (entries.Count % pageCapacity != 0) SavePage();
@@ -149,6 +151,280 @@ namespace XCity
                     if (cell.Model == BuildingModel.RailStation)
                         AddCardTracks(builder);
                 }
+            }
+
+            void CaptureMeshToolDioramas()
+            {
+                // 1. Rail track
+                {
+                    builder.AddSimpleBox(new Vector3(0f, .05f, 0f), new Vector3(14f, .1f, 5.2f),
+                        new Color32(118, 112, 102, 255), new Color32(142, 136, 124, 255));
+                    var curve = new CubicBezier3D(
+                        new Vec3(-6.8f, .14f, -1.4f), new Vec3(-2.2f, .14f, -1.4f),
+                        new Vec3(2.2f, .14f, 1.4f), new Vec3(6.8f, .14f, 1.4f));
+                    RailAndLogisticsRendererV2.AddTrackMesh(builder, curve);
+                    Capture("tool/rail-track");
+                }
+
+                // 2. Bus route
+                {
+                    builder.AddSimpleBox(new Vector3(0f, .06f, 0f), new Vector3(14f, .12f, 6.2f),
+                        new Color32(72, 76, 82, 255), new Color32(84, 88, 95, 255));
+                    builder.AddFlatQuad(-6.8f, 2.2f, 6.8f, 3.1f, .14f, new Color32(198, 196, 188, 255));
+                    builder.AddFlatQuad(-6.8f, -3.1f, 6.8f, -2.2f, .14f, new Color32(198, 196, 188, 255));
+                    builder.AddFlatQuad(-6.4f, -.42f, 6.4f, .42f, .16f, new Color32(28, 188, 176, 255));
+                    // Bus body
+                    builder.AddSimpleBox(new Vector3(-.6f, 1.15f, -.65f), new Vector3(4.6f, 1.8f, 1.65f),
+                        new Color32(26, 152, 196, 255), new Color32(236, 242, 246, 255));
+                    builder.AddSimpleBox(new Vector3(1.55f, 1.32f, -.65f), new Vector3(.45f, .9f, 1.52f),
+                        new Color32(168, 224, 248, 255), new Color32(168, 224, 248, 255));
+                    // Two bus stop signs
+                    builder.AddCylinder(new Vector3(-4.2f, .14f, 2.55f), .12f, .12f, 2.2f, 8,
+                        new Color32(214, 218, 222, 255), true, new Color32(28, 188, 176, 255));
+                    builder.AddSimpleBox(new Vector3(-4.2f, 2.15f, 2.55f), new Vector3(1.1f, .7f, .2f),
+                        new Color32(28, 188, 176, 255), new Color32(60, 216, 204, 255));
+                    builder.AddCylinder(new Vector3(4.2f, .14f, 2.55f), .12f, .12f, 2.2f, 8,
+                        new Color32(214, 218, 222, 255), true, new Color32(28, 188, 176, 255));
+                    builder.AddSimpleBox(new Vector3(4.2f, 2.15f, 2.55f), new Vector3(1.1f, .7f, .2f),
+                        new Color32(28, 188, 176, 255), new Color32(60, 216, 204, 255));
+                    Capture("tool/bus-route");
+                }
+
+                // 3. Rail passenger route
+                {
+                    builder.AddSimpleBox(new Vector3(0f, .05f, 0f), new Vector3(15f, .1f, 5.4f),
+                        new Color32(114, 110, 102, 255), new Color32(138, 134, 124, 255));
+                    RailAndLogisticsRendererV2.AddTrackMesh(builder,
+                        CubicBezier3D.Line(new Vec3(-7.2f, .12f, 0f), new Vec3(7.2f, .12f, 0f)));
+                    builder.AddFlatQuad(-7.1f, 1.45f, 7.1f, 2.2f, .14f, new Color32(46, 134, 222, 255));
+                    // Passenger train (2 cars)
+                    builder.AddSimpleBox(new Vector3(-2.6f, 1.25f, 0f), new Vector3(4.8f, 1.85f, 1.75f),
+                        new Color32(236, 240, 245, 255), new Color32(46, 134, 222, 255));
+                    builder.AddSimpleBox(new Vector3(2.8f, 1.25f, 0f), new Vector3(4.8f, 1.85f, 1.75f),
+                        new Color32(236, 240, 245, 255), new Color32(46, 134, 222, 255));
+                    builder.AddSimpleBox(new Vector3(0.1f, 1.25f, 0f), new Vector3(10.4f, .45f, 1.82f),
+                        new Color32(46, 134, 222, 255), new Color32(46, 134, 222, 255));
+                    Capture("tool/rail-passenger-route");
+                }
+
+                // 4. Rail freight route
+                {
+                    builder.AddSimpleBox(new Vector3(0f, .05f, 0f), new Vector3(15f, .1f, 5.4f),
+                        new Color32(114, 110, 102, 255), new Color32(138, 134, 124, 255));
+                    RailAndLogisticsRendererV2.AddTrackMesh(builder,
+                        CubicBezier3D.Line(new Vec3(-7.2f, .12f, 0f), new Vec3(7.2f, .12f, 0f)));
+                    builder.AddFlatQuad(-7.1f, 1.45f, 7.1f, 2.2f, .14f, new Color32(228, 142, 38, 255));
+                    // Locomotive + 2 container wagons
+                    builder.AddSimpleBox(new Vector3(4.1f, 1.28f, 0f), new Vector3(3.4f, 1.95f, 1.8f),
+                        new Color32(204, 72, 46, 255), new Color32(236, 152, 48, 255));
+                    builder.AddSimpleBox(new Vector3(.1f, 1.15f, 0f), new Vector3(3.6f, 1.55f, 1.72f),
+                        new Color32(36, 134, 148, 255), new Color32(52, 162, 176, 255));
+                    builder.AddSimpleBox(new Vector3(-4.0f, 1.15f, 0f), new Vector3(3.6f, 1.55f, 1.72f),
+                        new Color32(214, 162, 42, 255), new Color32(238, 190, 68, 255));
+                    Capture("tool/rail-freight-route");
+                }
+
+                // 5. Metro route
+                {
+                    builder.AddSimpleBox(new Vector3(0f, .15f, 0f), new Vector3(14f, .3f, 7.6f),
+                        new Color32(42, 48, 62, 255), new Color32(56, 64, 82, 255));
+                    builder.AddFlatQuad(-6.6f, -1.9f, 6.6f, -1.15f, .34f, new Color32(172, 74, 214, 255));
+                    builder.AddFlatQuad(-6.6f, 1.15f, 6.6f, 1.9f, .34f, new Color32(172, 74, 214, 255));
+                    // Streamlined metro car + station nodes
+                    builder.AddSimpleBox(new Vector3(0f, 1.2f, 0f), new Vector3(6.8f, 1.65f, 1.7f),
+                        new Color32(226, 232, 240, 255), new Color32(172, 74, 214, 255));
+                    builder.AddCylinder(new Vector3(-5.0f, .32f, 0f), .95f, .95f, .45f, 14,
+                        new Color32(172, 74, 214, 255), true, new Color32(246, 248, 252, 255));
+                    builder.AddCylinder(new Vector3(5.0f, .32f, 0f), .95f, .95f, .45f, 14,
+                        new Color32(172, 74, 214, 255), true, new Color32(246, 248, 252, 255));
+                    Capture("tool/metro-route");
+                }
+
+                // 6. Ferry route
+                {
+                    builder.AddSimpleBox(new Vector3(0f, .05f, 0f), new Vector3(14f, .1f, 10f),
+                        new Color32(36, 98, 128, 255), new Color32(48, 124, 156, 255));
+                    for (int i = -2; i <= 2; i++)
+                        builder.AddFlatQuad(i * 2.4f - .75f, 1.6f, i * 2.4f + .75f, 2.35f, .14f,
+                            new Color32(142, 234, 246, 255));
+                    // Ferry hull & cabin
+                    builder.AddSimpleBox(new Vector3(-.4f, .65f, -.8f), new Vector3(5.4f, .95f, 2.4f),
+                        new Color32(236, 240, 244, 255), new Color32(44, 118, 192, 255));
+                    builder.AddSimpleBox(new Vector3(-.1f, 1.55f, -.8f), new Vector3(3.2f, .9f, 1.8f),
+                        new Color32(244, 248, 252, 255), new Color32(226, 122, 46, 255));
+                    builder.AddCylinder(new Vector3(4.6f, .1f, 2.0f), .5f, .35f, 1.3f, 10,
+                        new Color32(232, 112, 42, 255), true, new Color32(252, 224, 88, 255));
+                    Capture("tool/ferry-route");
+                }
+
+                // 7. District tool
+                {
+                    builder.AddSimpleBox(new Vector3(0f, .06f, 0f), new Vector3(12.5f, .12f, 12.5f),
+                        new Color32(92, 146, 86, 255), new Color32(114, 174, 104, 255));
+                    // Glowing teal district perimeter border
+                    var border = new Color32(38, 198, 184, 255);
+                    builder.AddSimpleBox(new Vector3(0f, .35f, 5.4f), new Vector3(11.4f, .45f, .7f), border, border);
+                    builder.AddSimpleBox(new Vector3(0f, .35f, -5.4f), new Vector3(11.4f, .45f, .7f), border, border);
+                    builder.AddSimpleBox(new Vector3(5.4f, .35f, 0f), new Vector3(.7f, .45f, 11.4f), border, border);
+                    builder.AddSimpleBox(new Vector3(-5.4f, .35f, 0f), new Vector3(.7f, .45f, 11.4f), border, border);
+                    // Miniature neighborhood buildings inside
+                    builder.AddSimpleBox(new Vector3(-2.4f, 1.25f, -2.2f), new Vector3(2.6f, 2.2f, 2.6f),
+                        new Color32(226, 214, 194, 255), new Color32(198, 114, 84, 255));
+                    builder.AddSimpleBox(new Vector3(2.2f, 1.85f, -1.8f), new Vector3(2.4f, 3.4f, 2.4f),
+                        new Color32(194, 212, 228, 255), new Color32(124, 166, 204, 255));
+                    builder.AddSimpleBox(new Vector3(-1.8f, 1.55f, 2.3f), new Vector3(2.8f, 2.8f, 2.2f),
+                        new Color32(236, 226, 198, 255), new Color32(218, 168, 76, 255));
+                    builder.AddSimpleBox(new Vector3(2.4f, 1.05f, 2.4f), new Vector3(2.2f, 1.8f, 2.2f),
+                        new Color32(218, 206, 192, 255), new Color32(176, 98, 74, 255));
+                    Capture("tool/district");
+                }
+
+                // 8. Power line
+                {
+                    builder.AddSimpleBox(new Vector3(0f, .06f, 0f), new Vector3(14f, .12f, 6.6f),
+                        new Color32(96, 146, 84, 255), new Color32(118, 174, 102, 255));
+                    var steel = new Color32(156, 168, 178, 255);
+                    var steelTop = new Color32(198, 208, 218, 255);
+                    foreach (float px in new[] { -4.4f, 4.4f })
+                    {
+                        builder.AddCylinder(new Vector3(px, .12f, 0f), .95f, .32f, 6.2f, 4, steel, true, steelTop);
+                        builder.AddSimpleBox(new Vector3(px, 4.3f, 0f), new Vector3(.4f, .35f, 3.8f), steel, steelTop);
+                        builder.AddSimpleBox(new Vector3(px, 5.5f, 0f), new Vector3(.35f, .3f, 2.8f), steel, steelTop);
+                    }
+                    var wire = new Color32(246, 204, 58, 255);
+                    foreach (float wz in new[] { -1.5f, 0f, 1.5f })
+                        builder.AddSimpleBox(new Vector3(0f, 4.35f, wz), new Vector3(8.8f, .16f, .16f), wire, wire);
+                    Capture("tool/power-line");
+                }
+
+                // 9. Water pipe
+                {
+                    builder.AddSimpleBox(new Vector3(0f, .12f, 0f), new Vector3(12.6f, .24f, 12.6f),
+                        new Color32(98, 78, 60, 255), new Color32(124, 98, 76, 255));
+                    var water = new Color32(44, 146, 224, 255);
+                    var waterHi = new Color32(98, 188, 248, 255);
+                    var flange = new Color32(186, 198, 210, 255);
+                    // Main horizontal blue water pipe + T branch
+                    builder.AddSimpleBox(new Vector3(0f, 1.35f, -1.2f), new Vector3(11.4f, 1.5f, 1.5f), water, waterHi);
+                    builder.AddSimpleBox(new Vector3(0f, 1.35f, 2.0f), new Vector3(1.5f, 1.5f, 6.4f), water, waterHi);
+                    builder.AddSimpleBox(new Vector3(-3.6f, 1.35f, -1.2f), new Vector3(.55f, 2.05f, 2.05f), flange, flange);
+                    builder.AddSimpleBox(new Vector3(3.6f, 1.35f, -1.2f), new Vector3(.55f, 2.05f, 2.05f), flange, flange);
+                    builder.AddSimpleBox(new Vector3(0f, 1.35f, 3.2f), new Vector3(2.05f, 2.05f, .55f), flange, flange);
+                    // Secondary parallel sewage pipe
+                    builder.AddSimpleBox(new Vector3(0f, 1.05f, -3.7f), new Vector3(11.4f, 1.05f, 1.05f),
+                        new Color32(142, 108, 64, 255), new Color32(174, 136, 86, 255));
+                    Capture("tool/water-pipe");
+                }
+
+                // 10. Slope terrain
+                {
+                    var dirt = new Color32(138, 108, 78, 255);
+                    var grass = new Color32(106, 174, 88, 255);
+                    const int steps = 8;
+                    for (int i = 0; i < steps; i++)
+                    {
+                        float t = (i + .5f) / steps;
+                        float h = .6f + t * 4.2f;
+                        float x = -5.6f + t * 11.2f;
+                        builder.AddSimpleBox(new Vector3(x, h * .5f, 0f), new Vector3(11.4f / steps + .06f, h, 9.6f),
+                            dirt, grass);
+                    }
+                    Capture("tool/slope-terrain");
+                }
+
+                // 11. Soften terrain
+                {
+                    var dirt = new Color32(134, 106, 78, 255);
+                    var grass = new Color32(114, 184, 96, 255);
+                    builder.AddSimpleBox(new Vector3(0f, .55f, 0f), new Vector3(12f, 1.1f, 12f), dirt, grass);
+                    builder.AddCylinder(new Vector3(-1.8f, 1.0f, -1.2f), 4.2f, 2.4f, 1.6f, 16, grass, true, grass);
+                    builder.AddCylinder(new Vector3(-1.8f, 2.5f, -1.2f), 2.4f, .6f, .9f, 16, grass, true,
+                        new Color32(134, 202, 114, 255));
+                    builder.AddCylinder(new Vector3(2.4f, 1.0f, 1.8f), 3.4f, 1.7f, 1.2f, 16, grass, true,
+                        new Color32(126, 194, 106, 255));
+                    Capture("tool/soften-terrain");
+                }
+            }
+
+            void CaptureRoadToolDioramas()
+            {
+                stageRenderer.enabled = false;
+                camera.transform.rotation = Quaternion.LookRotation(new Vector3(-.46f, -1.45f, -1f), Vector3.up);
+
+                CaptureRoadScene("tool/road-street", new Bounds(new Vector3(64f, 1.5f, 64f), new Vector3(54f, 6f, 30f)),
+                    (network, map) =>
+                    {
+                        var a = new Vec3(36, 0, 56);
+                        var b = new Vec3(92, 0, 72);
+                        var curve = new CubicBezier3D(a, new Vec3(56, 0, 54), new Vec3(72, 0, 74), b);
+                        byte flags = RoadProfile.EncodeLaneFlags(0, 2, true);
+                        network.AddEdge(network.AddNode(a), network.AddNode(b), curve, RoadKind.Street,
+                            RoadElevationMode.Ground, flags);
+                    });
+
+                CaptureRoadScene("tool/road-oneway", new Bounds(new Vector3(64f, 1.5f, 64f), new Vector3(54f, 6f, 30f)),
+                    (network, map) =>
+                    {
+                        var a = new Vec3(36, 0, 60);
+                        var b = new Vec3(92, 0, 68);
+                        var curve = new CubicBezier3D(a, new Vec3(54, 0, 58), new Vec3(74, 0, 70), b);
+                        byte flags = RoadProfile.EncodeLaneFlags(0, 2, false);
+                        network.AddEdge(network.AddNode(a), network.AddNode(b), curve, RoadKind.OneWay,
+                            RoadElevationMode.Ground, flags);
+                    });
+
+                CaptureRoadScene("tool/road-highway", new Bounds(new Vector3(64f, 1.5f, 64f), new Vector3(64f, 6f, 36f)),
+                    (network, map) =>
+                    {
+                        var a = new Vec3(30, 0, 56);
+                        var b = new Vec3(98, 0, 72);
+                        var curve = new CubicBezier3D(a, new Vec3(54, 0, 54), new Vec3(74, 0, 74), b);
+                        byte flags = RoadProfile.EncodeLaneFlags(0, 4, false);
+                        network.AddEdge(network.AddNode(a), network.AddNode(b), curve, RoadKind.Highway,
+                            RoadElevationMode.Ground, flags);
+                    });
+
+                CaptureRoadScene("tool/road-pedestrian", new Bounds(new Vector3(64f, 1.5f, 64f), new Vector3(54f, 6f, 30f)),
+                    (network, map) =>
+                    {
+                        var a = new Vec3(36, 0, 56);
+                        var b = new Vec3(92, 0, 72);
+                        var curve = new CubicBezier3D(a, new Vec3(56, 0, 54), new Vec3(72, 0, 74), b);
+                        byte flags = RoadProfile.EncodeLaneFlags(0, 0, true, widePedestrian: true);
+                        network.AddEdge(network.AddNode(a), network.AddNode(b), curve, RoadKind.Pedestrian,
+                            RoadElevationMode.Ground, flags);
+                    });
+
+                CaptureRoadScene("tool/road-roundabout", new Bounds(new Vector3(64f, 1.5f, 64f), new Vector3(72f, 6f, 72f)),
+                    (network, map) =>
+                    {
+                        var center = network.AddNode(new Vec3(64, 0, 64));
+                        var arms = new[] { new Vec3(24, 0, 64), new Vec3(104, 0, 64), new Vec3(64, 0, 24), new Vec3(64, 0, 104) };
+                        foreach (var pt in arms)
+                            network.AddEdge(center, network.AddNode(pt), CubicBezier3D.Line(new Vec3(64, 0, 64), pt), RoadKind.Street);
+                        if (!RoadBuilderV2.TryConvertJunctionToRoundabout(network, map, center, 16f, out _, out var failure))
+                            throw new InvalidOperationException($"V2 card roundabout: {failure}");
+                    });
+            }
+
+            void CaptureRoadScene(string key, Bounds bounds, Action<RoadNetworkV2, ContinuousHeightmap> build)
+            {
+                var map = new ContinuousHeightmap(33, 4);
+                var network = new RoadNetworkV2(128);
+                build(network, map);
+                var ribbonRoot = new GameObject("BuildCardRoad_" + key);
+                using var ribbon = new RoadRibbonRenderer(ribbonRoot.transform, network, map,
+                    _vertexColorMat, _vertexColorMat, _waterMat, _waterMat, roadsOnly: true);
+                try
+                {
+                    CaptureMesh(key, bounds, () =>
+                    {
+                        ribbon.Refresh(camera, int.MaxValue);
+                        foreach (var filter in ribbonRoot.GetComponentsInChildren<MeshFilter>())
+                            filter.gameObject.layer = stage.layer;
+                    });
+                }
+                finally { Destroy(ribbonRoot); }
             }
 
             void CaptureDiamond()
