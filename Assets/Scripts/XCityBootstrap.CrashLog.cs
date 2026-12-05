@@ -12,25 +12,8 @@ namespace XCity
         // Keep the maximum uGUI glyph count within a single mesh, even for huge exception messages.
         private const int CrashLogVisibleColumns = 240;
         private GameObject _crashLogPanel;
-        private Text _crashLogCount;
         private Text _crashLogBody;
         private ScrollRect _crashLogScroll;
-        private Button _crashLogCopy, _crashLogClear;
-        private int _shownCrashLogCount = -1;
-
-        private void BuildCrashLogRow(Transform row)
-        {
-            _crashLogCount = CreateLabel(row, UiTheme.Font, UiTheme.SmallSize, UiTheme.TextSoft, TextAnchor.MiddleLeft);
-            _crashLogCount.horizontalOverflow = HorizontalWrapMode.Wrap;
-            var labelSize = _crashLogCount.gameObject.AddComponent<LayoutElement>();
-            labelSize.minWidth = 140f;
-            labelSize.flexibleWidth = 1f;
-
-            AddCrashLogButton(row, UiText.View, "ViewCrashLog", OpenCrashLog);
-            _crashLogCopy = AddCrashLogButton(row, UiText.CrashLogCopy, "CopyCrashLog", CopyCrashLog);
-            _crashLogClear = AddCrashLogButton(row, UiText.DeleteCity, "ClearCrashLog", ClearCrashLog);
-            RefreshCrashLogCount();
-        }
 
         private Button AddCrashLogButton(Transform parent, string caption, string name, Action onClick)
         {
@@ -46,26 +29,26 @@ namespace XCity
             return button;
         }
 
-        private void RefreshCrashLogCount()
-        {
-            if (_crashLogCount == null) return;
-            int count = CrashLog.Count;
-            if (_shownCrashLogCount == count) return;
-            _shownCrashLogCount = count;
-            _crashLogCount.text = UiText.CrashLogCount(count);
-            _crashLogCopy.interactable = _crashLogClear.interactable = count > 0;
-        }
-
         private void OpenCrashLog()
         {
             if (_crashLogPanel == null) BuildCrashLogPanel();
+            // The settings screen draws over uGUI, so it steps aside while the log is open.
+            _settingsScreen?.Hide();
             _crashLogPanel.transform.SetAsLastSibling();
             _crashLogPanel.SetActive(true);
+            RefreshHudCover();
             _crashLogBody.text = !CrashLog.TryRead(out string log, CrashLogVisibleLines)
                 ? UiText.CrashLogReadFailed : string.IsNullOrEmpty(log) ? UiText.CrashLogEmpty : FormatCrashLogPreview(log);
             Canvas.ForceUpdateCanvases();
             _crashLogScroll.StopMovement();
             _crashLogScroll.verticalNormalizedPosition = 1f;
+        }
+
+        private void CloseCrashLog()
+        {
+            _crashLogPanel.SetActive(false);
+            if (SettingsOpen) _settingsScreen.Show();
+            RefreshHudCover();
         }
 
         private static string FormatCrashLogPreview(string log)
@@ -87,9 +70,8 @@ namespace XCity
 
         private void BuildCrashLogPanel()
         {
-            _crashLogPanel = CreatePanel(_settingsPanel.transform, "CrashLog", Vector2.zero, Vector2.one,
-                Vector2.zero, Vector2.zero, UiTheme.PanelSolid);
-            _crashLogPanel.AddComponent<LayoutElement>().ignoreLayout = true;
+            _crashLogPanel = CreatePanel(_safeAreaRoot, "CrashLog", new Vector2(.20f, .5f), new Vector2(.80f, .5f),
+                new Vector2(0f, -205f), new Vector2(0f, 205f), UiTheme.PanelSolid);
             UiTheme.Float(_crashLogPanel.GetComponent<Image>());
             Transform panel = _crashLogPanel.transform;
 
@@ -103,7 +85,7 @@ namespace XCity
             Place(subtitle.rectTransform, new Vector2(0f, 1f), Vector2.one,
                 new Vector2(16f, -68f), new Vector2(-126f, -44f));
 
-            Button close = AddCrashLogButton(panel, UiText.Close, "CloseCrashLog", () => _crashLogPanel.SetActive(false));
+            Button close = AddCrashLogButton(panel, UiText.Close, "CloseCrashLog", CloseCrashLog);
             Place((RectTransform)close.transform, Vector2.one, Vector2.one,
                 new Vector2(-114f, -12f - UiTheme.MinTouch), new Vector2(-12f, -12f));
 

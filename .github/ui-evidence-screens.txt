@@ -3,3 +3,6 @@
 hud -xcityHudPreview
 camera -xcityCameraControlsPreview
 buildbar -xcityBuildBarPreview
+settings -xcitySettingsPreview
+budget -xcityBudgetPreview
+statistics -xcityStatisticsPreview
