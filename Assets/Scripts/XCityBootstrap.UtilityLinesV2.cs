@@ -56,13 +56,13 @@ namespace XCity
                 return;
             }
             _waitingForEndV2 = false;
-            if (_cancelAnchorV2 != null) _cancelAnchorV2.gameObject.SetActive(false);
+            SetShown(_cancelAnchorV2, false);
             int price = UtilityLineV2.Price(kind, line.Length);
             bool affordable = price <= economy.AvailableFunds;
             SetUtilityGuideV2(line, affordable ? UtilityGuideColor(kind) : UiTheme.Danger);
             string label = UiText.UtilityLineReview(line.Length, price, DescribeUtilityAnchorV2(line.Start, kind), DescribeUtilityAnchorV2(line.End, kind));
             if (!affordable) label += " · " + UiText.RoadFailure(RoadBuildFailure.InsufficientFunds);
-            ShowSiteReviewV2(label, affordable, ConfirmUtilityLineV2, UiText.UiKitApply, lines: 3);
+            ShowSiteReviewV2(label, affordable, ConfirmUtilityLineV2);
         }
 
         private void WaitForUtilityEndV2()

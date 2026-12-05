@@ -9,6 +9,103 @@ namespace XCity
 {
     public partial class XCityBootstrap
     {
+        private static void SubmitToolPreview(UnityEngine.UIElements.VisualElement control)
+        {
+            using var submit = UnityEngine.UIElements.NavigationSubmitEvent.GetPooled();
+            submit.target = control;
+            control.SendEvent(submit);
+        }
+
+        private IEnumerator CaptureToolReviewPreview(string screen)
+        {
+            Application.runInBackground = true;
+            Application.logMessageReceived += StopOnException;
+            var scene = RestoredCityV2.Create(MapSpec.Classic, sandbox: true);
+            var origin = scene.Terrain.StartPosition;
+            var from = Point(-28, 52);
+            var to = Point(28, 52);
+            scene.Roads.AddEdge(scene.Roads.AddNode(from), scene.Roads.AddNode(to),
+                CubicBezier3D.Line(from, to), RoadKind.Street);
+            TryEnterV2(scene, 0, "Tool review", false);
+            _simSpeed = 0f;
+            _camTarget = RoadRibbonRenderer.Vector((from + to) * .5f);
+            _camDistance = 140f;
+            _camPitch = 68f;
+            _camYaw = 0f;
+            _dayNight.SetMode(LightingMode.Day);
+            UpdateCameraTransform();
+            DrawWorldV2();
+            yield return new WaitForEndOfFrame();
+
+            ToolReview review;
+            if (screen == "road")
+            {
+                SelectTool(BuildTool.Road);
+                _activeRoadType = RoadType.Street;
+                Tap(Point(-25, 30));
+                if (!_waitingForEndV2 || !_reviewV2.Open || _reviewV2.Confirm.enabledSelf)
+                    throw new InvalidOperationException("Picking a road anchor did not show the height controls.");
+                Tap(Point(25, 30));
+                review = _reviewV2;
+            }
+            else if (screen == "route")
+            {
+                SelectTool(BuildTool.BusRoute);
+                Tap(Point(-17, 52));
+                if (_routeStopsV2.Count != 1 || _routeReviewV2.Confirm.enabledSelf)
+                    throw new InvalidOperationException("The first bus stop did not leave the route awaiting another.");
+                Tap(Point(17, 52));
+                if (_routeStopsV2.Count != 2)
+                    throw new InvalidOperationException("Picking a second stop lost the first stop.");
+                review = _routeReviewV2;
+            }
+            else
+            {
+                SelectTool(BuildTool.WaterPipe);
+                Tap(Point(-18, 52));
+                if (!_waitingForEndV2 || !Shown(_cancelAnchorV2))
+                    throw new InvalidOperationException("The pipe tool did not keep the first anchor.");
+                Tap(Point(18, 52));
+                review = _siteReviewV2;
+            }
+
+            yield return new WaitForEndOfFrame();
+            if (review == null || !review.Open || !review.Confirm.enabledSelf)
+                throw new InvalidOperationException($"The {screen} quote cannot be confirmed.");
+            Rect bounds = review.Root.worldBound;
+            if (bounds.width <= 0f || bounds.height <= 0f || !Shown(_dockRow) ||
+                bounds.Overlaps(_dockRow[0].worldBound) || bounds.Overlaps(_cameraCluster.worldBound))
+                throw new InvalidOperationException($"The {screen} panel is missing or covers the dock or camera.");
+            Rect safe = _ui.Safe.worldBound;
+            if (bounds.xMin < safe.xMin || bounds.yMin < safe.yMin || bounds.xMax > safe.xMax || bounds.yMax > safe.yMax)
+                throw new InvalidOperationException($"The {screen} panel leaves the safe area.");
+            WriteUiKitPreviewFrame(screen + "-review.png");
+            SubmitToolPreview(review.Cancel);
+            if (review.Open || _startV2.HasValue || _routeStopsV2.Count != 0)
+                throw new InvalidOperationException($"Cancelling the {screen} quote kept its selection.");
+
+            Application.logMessageReceived -= StopOnException;
+            Application.Quit();
+
+            Vec3 Point(float dx, float dz)
+            {
+                float x = origin.X + dx, z = origin.Z + dz;
+                return new Vec3(x, scene.Terrain.SampleHeight(x, z), z);
+            }
+
+            void Tap(Vec3 point)
+            {
+                Vector2 position = _cam.WorldToScreenPoint(RoadRibbonRenderer.Vector(point));
+                BeginWorldGestureV2(position);
+                EndWorldGestureV2(position);
+            }
+
+            void StopOnException(string message, string stack, LogType type)
+            {
+                if (type == LogType.Exception) Application.Quit(1);
+            }
+        }
+
         private IEnumerator CaptureGridlessCity()
         {
             Application.runInBackground = true;
@@ -136,7 +233,7 @@ namespace XCity
             int before = city.Roads.EdgeCount;
             int cash = city.Economy.Money;
             SelectTool(BuildTool.Pan);
-            if (_ghostV2 != null || _roadPlanV2 != null || _reviewV2.activeSelf ||
+            if (_ghostV2 != null || _roadPlanV2 != null || _reviewV2.Open ||
                 city.Roads.EdgeCount != before || city.Economy.Money != cash)
                 throw new InvalidOperationException("Changing tools did not discard the road preview.");
             SelectTool(BuildTool.Road);
@@ -147,7 +244,7 @@ namespace XCity
             RequoteRoadV2();
             ShowRoadReviewV2();
             int roadCost = _roadPlanV2.EstimatedCost;
-            _confirmV2.onClick.Invoke();
+            SubmitToolPreview(_reviewV2.Confirm);
             if (city.Roads.EdgeCount <= before || city.Economy.Money != cash - roadCost)
                 throw new InvalidOperationException("V2 build review did not commit at the quoted price.");
             yield return CaptureSize(1280, 590, "v2-road-built-phone");
@@ -166,10 +263,10 @@ namespace XCity
             _endV2 = new Vec3(965, 0, 1370);
             int trackCount = city.Rails.Edges.Count, trackCash = city.Economy.Money;
             ShowRailReviewV2();
-            if (!_railConfirmV2.interactable || city.Rails.Edges.Count != trackCount || city.Economy.Money != trackCash)
+            if (!_railReviewV2.Confirm.enabledSelf || city.Rails.Edges.Count != trackCount || city.Economy.Money != trackCash)
                 throw new InvalidOperationException("Rail preview changed the network or balance.");
             yield return CaptureSize(1120, 840, "v2-rail-review");
-            _railConfirmV2.onClick.Invoke();
+            SubmitToolPreview(_railReviewV2.Confirm);
             int railCharge = RailNetworkV2.TrackCost(155);
             if (city.Rails.Edges.Count != trackCount + 1 || city.Economy.Money != trackCash - railCharge ||
                 !_worldV2.UndoTerrain() || city.Rails.Edges.Count != trackCount || city.Economy.Money != trackCash ||
@@ -231,7 +328,7 @@ namespace XCity
             _bendV2 = 0;
             RequoteRoadV2();
             ShowRoadReviewV2();
-            if (_roadPlanV2?.Failure != RoadBuildFailure.ObstacleBlocked || _confirmV2.interactable)
+            if (_roadPlanV2?.Failure != RoadBuildFailure.ObstacleBlocked || _reviewV2.Confirm.enabledSelf)
                 throw new InvalidOperationException("Expected an obstructed road at the park.");
             yield return CaptureSize(1120, 840, "road-obstructed");
             CancelWorldGestureV2();
@@ -240,7 +337,7 @@ namespace XCity
             if (!city.Buildings.TryGet(park.BuildingId, out _)) throw new InvalidOperationException("Demolition skipped confirmation.");
             yield return CaptureSize(1280, 590, "demolition-phone");
             yield return CaptureSize(1120, 840, "demolition-tablet");
-            _siteConfirmV2.onClick.Invoke();
+            SubmitToolPreview(_siteReviewV2.Confirm);
             if (city.Buildings.TryGet(park.BuildingId, out _)) throw new InvalidOperationException("Confirmed demolition did not remove the park.");
             var slots = new System.Collections.Generic.List<V2.EntityId>();
             city.Zones.QuerySlots(new Bounds2D(820, 1290, 985, 1340), slots);
@@ -416,11 +513,11 @@ namespace XCity
             int railCash = testCity.Economy.Money;
             int pairCost = _worldV2.QuoteTrack(stationA.Position, stationB.Position, true, out _, out _);
             ShowRailReviewV2();
-            if (!_railConfirmV2.interactable || testCity.Rails.Edges.Count != trackBefore)
+            if (!_railReviewV2.Confirm.enabledSelf || testCity.Rails.Edges.Count != trackBefore)
                 throw new InvalidOperationException("Double track preview changed live rails.");
             yield return CaptureSize(1280, 590, "double-track-phone");
             yield return CaptureSize(1120, 840, "double-track-tablet");
-            _railConfirmV2.onClick.Invoke();
+            SubmitToolPreview(_railReviewV2.Confirm);
             if (testCity.Rails.Edges.Count != trackBefore + 2 || testCity.Economy.Money != railCash - pairCost ||
                 !_worldV2.UndoTerrain() || testCity.Rails.Edges.Count != trackBefore || testCity.Economy.Money != railCash ||
                 !_worldV2.RedoBuild() || testCity.Rails.Edges.Count != trackBefore + 2 || testCity.Economy.Money != railCash - pairCost)
@@ -501,11 +598,11 @@ namespace XCity
             SelectTool(BuildTool.TrafficLight);
             _gestureToolV2 = _activeTool;
             ReviewTrafficLightV2(center);
-            if (!_siteConfirmV2.interactable || !sandbox.Roads.TryGetNode(junction, out var beforeLight) || beforeLight.HasTrafficLight)
+            if (!_siteReviewV2.Confirm.enabledSelf || !sandbox.Roads.TryGetNode(junction, out var beforeLight) || beforeLight.HasTrafficLight)
                 throw new InvalidOperationException("The traffic light preview changed live topology.");
             yield return CaptureSize(1280, 590, "traffic-light-phone");
             yield return CaptureSize(1120, 840, "traffic-light-tablet");
-            _siteConfirmV2.onClick.Invoke();
+            SubmitToolPreview(_siteReviewV2.Confirm);
             if (!sandbox.Roads.TryGetNode(junction, out var newLight) || !newLight.HasTrafficLight)
                 throw new InvalidOperationException("Traffic light confirmation did not install the light.");
             SelectTool(BuildTool.Pan);
@@ -714,25 +811,25 @@ namespace XCity
                 _endV2 = b;
                 ShowRailReviewV2();
 #if !XCITY_DEVICE_BASELINE
-                _railModeV2.onClick.Invoke();
+                SubmitToolPreview(_railModeV2);
                 if (_activeTool != BuildTool.DoubleRail || _startV2.Value.X != a.X || _endV2.Value.X != b.X ||
-                    !_railConfirmV2.interactable) throw new InvalidOperationException("Double-track toggle lost the quote.");
+                    !_railReviewV2.Confirm.enabledSelf) throw new InvalidOperationException("Double-track toggle lost the quote.");
 #endif
                 yield return Pair("rail-review");
 #if !XCITY_DEVICE_BASELINE
                 int tracks = scene.Rails.Edges.Count;
-                _railConfirmV2.onClick.Invoke();
+                SubmitToolPreview(_railReviewV2.Confirm);
                 if (scene.Rails.Edges.Count != tracks + 2 || !UndoWorldV2() || scene.Rails.Edges.Count != tracks)
                     throw new InvalidOperationException("The rail card did not place and undo both tracks.");
 
                 SelectTool(BuildTool.Pan);
                 InspectV2(CityWorldV2.Flat((a + b) * .5f));
                 _roadControlV2.onClick.Invoke();
-                if (!_roadEditV2.activeSelf || _editEdgeV2 != street)
+                if (!_roadEditV2.Open || _editEdgeV2 != street)
                     throw new InvalidOperationException("Road inspector did not edit the selected street.");
-                _roadEditKindButtonV2.onClick.Invoke();
-                _reverseLaneV2.onClick.Invoke();
-                _roadEditConfirmV2.onClick.Invoke();
+                SubmitToolPreview(_roadEditKindButtonV2);
+                SubmitToolPreview(_reverseLaneV2);
+                SubmitToolPreview(_roadEditV2.Confirm);
                 if (!scene.Roads.TryGetEdge(street, out var changed) || changed.Kind != RoadKind.OneWay ||
                     (changed.EditFlags & RoadEditFlags.ReverseOneWay) == 0 || !UndoWorldV2())
                     throw new InvalidOperationException("Reversing the street from inspection or undo failed.");
@@ -741,9 +838,9 @@ namespace XCity
                 InspectV2(CityWorldV2.Flat(b));
                 if (!_signalControlV2.gameObject.activeSelf) throw new InvalidOperationException("Missing junction signal action.");
                 _signalControlV2.onClick.Invoke();
-                if (!_siteConfirmV2.interactable || !scene.Roads.TryGetNode(junction, out var node) || node.HasTrafficLight)
+                if (!_siteReviewV2.Confirm.enabledSelf || !scene.Roads.TryGetNode(junction, out var node) || node.HasTrafficLight)
                     throw new InvalidOperationException("Unexpected signal state before confirmation.");
-                _siteConfirmV2.onClick.Invoke();
+                SubmitToolPreview(_siteReviewV2.Confirm);
                 if (!scene.Roads.TryGetNode(junction, out node) || !node.HasTrafficLight ||
                     !UndoWorldV2() || !scene.Roads.TryGetNode(junction, out node) || node.HasTrafficLight)
                     throw new InvalidOperationException("Signal installation or undo failed.");
@@ -790,8 +887,8 @@ namespace XCity
                     Tap(at + new Vec2(-2, -2));
                     Tap(at + new Vec2(2, -2));
                     Tap(at + new Vec2(0, 2));
-                    if (!_siteReviewV2.activeSelf || !_siteConfirmV2.interactable) throw new InvalidOperationException("No polygon review.");
-                    _siteConfirmV2.onClick.Invoke();
+                    if (!_siteReviewV2.Open || !_siteReviewV2.Confirm.enabledSelf) throw new InvalidOperationException("No polygon review.");
+                    SubmitToolPreview(_siteReviewV2.Confirm);
                     if (!_worldV2.FindBuilding(at, out var polygon) || polygon.Model != option.Model ||
                         polygon.CustomPolygon?.Length != 3 || !UndoWorldV2()) throw new InvalidOperationException("Polygon park placement failed.");
                 }
@@ -981,14 +1078,12 @@ namespace XCity
                 AdjustV2Elevation(2);
                 AdjustV2Elevation(2);
 #else
-                if (!_waitingForEndV2 || !_reviewV2.activeSelf || _startSnapV2.Kind != RoadSnapKind.Edge)
+                if (!_waitingForEndV2 || !_reviewV2.Open || _startSnapV2.Kind != RoadSnapKind.Edge)
                     throw new InvalidOperationException("First tap did not show height controls with the ground edge anchored.");
-                var row = _reviewV2.transform.Find("Actions");
-                var increase = row.GetChild(row.childCount - 1).GetComponent<UnityEngine.UI.Button>();
-                for (int i = 0; i < 3; i++) increase.onClick.Invoke();
+                for (int i = 0; i < 3; i++) SubmitToolPreview(_raiseRoadV2);
                 int initialCash = scene.Economy.Money;
                 Tap(0, 555);
-                if (_roadPlanV2?.Failure != RoadBuildFailure.SlopeTooSteep || _confirmV2.interactable ||
+                if (_roadPlanV2?.Failure != RoadBuildFailure.SlopeTooSteep || _reviewV2.Confirm.enabledSelf ||
                     scene.Economy.Money != initialCash || network.EdgeCount != 2)
                     throw new InvalidOperationException($"Short grade was not rejected cleanly: {_roadPlanV2?.Failure}.");
                 CancelWorldGestureV2();
@@ -1003,7 +1098,7 @@ namespace XCity
 #endif
                 yield return CaptureSize(2000, 923, "grade-preview-phone");
                 yield return CaptureSize(1120, 840, "grade-preview-tablet");
-                _confirmV2.onClick.Invoke();
+                SubmitToolPreview(_reviewV2.Confirm);
 #if !XCITY_DEVICE_BASELINE
                 if (network.EdgeCount != 4) throw new InvalidOperationException("The ascent quote did not commit.");
                 Tap(6, crest + 1);
@@ -1011,13 +1106,13 @@ namespace XCity
                     throw new InvalidOperationException($"Tap on the ascent cap missed the deck: {_startSnapV2.Kind} at {_startV2?.Y}.");
                 Tap(0, 655);
                 CheckQuote(6, 6, RoadElevationMode.Elevated);
-                _confirmV2.onClick.Invoke();
+                SubmitToolPreview(_reviewV2.Confirm);
                 Tap(6, 656);
                 if (!_startSnapV2.IsDeck) throw new InvalidOperationException("Tap on the far cap missed the deck.");
                 Tap(0, 755);
                 CheckQuote(6, 0, RoadElevationMode.Elevated);
                 if (_roadPlanV2.SplitEdges.Count != 1) throw new InvalidOperationException("Descent missed the far ground street.");
-                _confirmV2.onClick.Invoke();
+                SubmitToolPreview(_reviewV2.Confirm);
 #endif
                 yield return CaptureSize(2000, 923, "grade-built-phone");
                 yield return CaptureSize(1120, 840, "grade-built-tablet");
@@ -1045,7 +1140,7 @@ namespace XCity
 #if !XCITY_DEVICE_BASELINE
                 void CheckQuote(float startY, float endY, RoadElevationMode mode)
                 {
-                    if (_roadPlanV2?.IsValid != true || !_confirmV2.interactable)
+                    if (_roadPlanV2?.IsValid != true || !_reviewV2.Confirm.enabledSelf)
                         throw new InvalidOperationException($"Grade quote failed: {_roadPlanV2?.Failure} ({startY} → {endY}, " +
                             $"minimum run {_roadPlanV2?.MinimumGradeLength}, start {_startV2?.X}/{_startV2?.Z}, end {_endV2?.X}/{_endV2?.Z}, lift {_liftV2}).");
                     var curves = _roadPlanV2.NewEdges;
@@ -1109,18 +1204,18 @@ namespace XCity
                         var anchor = _startV2.Value;
                         BeginWorldGestureV2(b);
                         EndWorldGestureV2(b);
-                        if (!_reviewV2.activeSelf || _roadPlanV2?.IsValid != true || !_startV2.HasValue ||
+                        if (!_reviewV2.Open || _roadPlanV2?.IsValid != true || !_startV2.HasValue ||
                             Vec3.DistanceSq(anchor, _startV2.Value) > .001f)
                             throw new InvalidOperationException("Second tap moved the anchor or failed to quote.");
                         CancelWorldGestureV2();
                         BeginWorldGestureV2(a);
                         EndWorldGestureV2(a);
-                        _cancelAnchorV2.onClick.Invoke();
+                        SubmitToolPreview(_reviewV2.Cancel);
                         if (_startV2.HasValue || _waitingForEndV2) throw new InvalidOperationException("Cancel retained an anchor.");
                         BeginWorldGestureV2(a);
                         ContinueWorldGestureV2(b);
                         EndWorldGestureV2(b);
-                        if (!_reviewV2.activeSelf || _roadPlanV2?.IsValid != true)
+                        if (!_reviewV2.Open || _roadPlanV2?.IsValid != true)
                             throw new InvalidOperationException("Drag failed to quote.");
                         CancelWorldGestureV2();
 #endif
@@ -1172,19 +1267,12 @@ namespace XCity
                     {
                         string key = name + "-" + size.x;
                         yield return CaptureSize(size.x, size.y, key);
-                        float area = layout ? ScreenArea((RectTransform)_reviewV2.transform) + DockScreenArea() : 0;
+                        float area = layout ? ScreenArea(_reviewV2.Root.worldBound) + DockScreenArea() : 0;
                         File.AppendAllText(Path.Combine(_previewOutput, "metrics.tsv"),
                             FormattableString.Invariant($"{key}\t{area:F0}\t{draws.LastValue}\t{vertices.LastValue}\n"));
                     }
                 }
-                float ScreenArea(RectTransform rect)
-                {
-                    var corners = new Vector3[4];
-                    rect.GetWorldCorners(corners);
-                    var a = RectTransformUtility.WorldToScreenPoint(null, corners[0]);
-                    var b = RectTransformUtility.WorldToScreenPoint(null, corners[2]);
-                    return Mathf.Abs((b.x - a.x) * (b.y - a.y));
-                }
+                float ScreenArea(Rect rect) => rect.width * rect.height * _ui.PixelsPerUnit * _ui.PixelsPerUnit;
             }
 
             IEnumerator CaptureSize(int width, int height, string name)

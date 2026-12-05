@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.UI;
+using UnityEngine.UIElements;
 using XCity.V2;
 
 namespace XCity
@@ -14,9 +14,8 @@ namespace XCity
         private V2.EntityId _editEdgeV2;
         private RoadKind _editKindV2;
         private RoadEditFlags _editFlagsV2;
-        private GameObject _roadEditV2;
-        private Button _roadEditConfirmV2, _roadEditKindButtonV2;
-        private Text _roadEditLabelV2;
+        private ToolReview _roadEditV2;
+        private Button _roadEditKindButtonV2;
 
         private bool CanUndoV2 => _worldV2?.CanUndo == true;
 
@@ -122,27 +121,19 @@ namespace XCity
             _editFlagsV2 = edge.EditFlags;
             if (_roadEditV2 == null)
             {
-                (_roadEditV2, _roadEditConfirmV2) = CreateUiActionArea(_safeAreaRoot, UiText.UiKitApply, ConfirmRoadEditV2, CloseRoadEditV2);
-                var rect = (RectTransform)_roadEditV2.transform;
-                var row = BuildRect(rect, "Options", Vector2.zero, Vector2.right,
-                    new Vector2(4, UiTheme.MinTouch + 8), new Vector2(-4, 2 * UiTheme.MinTouch + 8));
-                var options = row.gameObject.AddComponent<HorizontalLayoutGroup>();
-                options.spacing = 4;
-                options.childControlWidth = options.childControlHeight = true;
-                _reverseLaneV2 = CreateUiSecondaryButton(rect.Find("Actions"), UiText.ReverseLane,
-                    () => ToggleRoadEditV2(RoadEditFlags.ReverseOneWay));
-                _roadEditKindButtonV2 = CreateUiSecondaryButton(row, UiText.RoadEditKindButton, CycleRoadEditKindV2);
-                CreateUiSecondaryButton(row, UiText.RoadEditSolid, () => ToggleRoadEditV2(RoadEditFlags.SolidCenterLine));
-                CreateUiSecondaryButton(row, UiText.RoadEditLeft, () =>
-                    ToggleRoadEditV2(RoadEditFlags.NoLeftTurnStart | RoadEditFlags.NoLeftTurnEnd));
-                CreateUiSecondaryButton(row, UiText.RoadEditBusBay, () => ToggleRoadEditV2(RoadEditFlags.BusBayRight));
-                CreateUiSecondaryButton(row, UiText.KeepCorner, () =>
-                    ToggleRoadEditV2(RoadEditFlags.ForceTrafficLightStart | RoadEditFlags.ForceTrafficLightEnd));
-                rect.offsetMax += new Vector2(64, UiTheme.MinTouch + 34);
-                _roadEditLabelV2 = BuildLabel(rect, "", UiTheme.SmallSize, Vector2.up, Vector2.one, new Vector2(8, -28), new Vector2(-8, -4));
+                _roadEditV2 = new ToolReview(_hud, UiText.UiKitApply, ConfirmRoadEditV2, CloseRoadEditV2);
+                _reverseLaneV2 = _roadEditV2.AddAction(UiText.ReverseLane, () => ToggleRoadEditV2(RoadEditFlags.ReverseOneWay));
+                var options = _roadEditV2.AddOptionRow();
+                _roadEditKindButtonV2 = XUi.Button(UiText.RoadEditKindButton, CycleRoadEditKindV2, ButtonKind.Secondary);
+                options.Add(_roadEditKindButtonV2);
+                AddOption(UiText.RoadEditSolid, RoadEditFlags.SolidCenterLine);
+                AddOption(UiText.RoadEditLeft, RoadEditFlags.NoLeftTurnStart | RoadEditFlags.NoLeftTurnEnd);
+                AddOption(UiText.RoadEditBusBay, RoadEditFlags.BusBayRight);
+                AddOption(UiText.KeepCorner, RoadEditFlags.ForceTrafficLightStart | RoadEditFlags.ForceTrafficLightEnd);
+
+                void AddOption(string label, RoadEditFlags flags) =>
+                    options.Add(XUi.Button(label, () => ToggleRoadEditV2(flags), ButtonKind.Secondary));
             }
-            _roadEditV2.SetActive(true);
-            _roadEditV2.transform.SetAsLastSibling();
             RefreshRoadEditV2();
         }
 
@@ -170,15 +161,16 @@ namespace XCity
             }
             var economy = _worldV2.City.Economy;
             int price = economy.QuoteRoadEdit(_editEdgeV2, _editKindV2);
-            _reverseLaneV2.gameObject.SetActive(_editKindV2 == RoadKind.OneWay);
-            _roadEditKindButtonV2.interactable = Array.IndexOf(EditKindsV2, edge.Kind) >= 0;
-            _roadEditConfirmV2.interactable = (_editKindV2 != edge.Kind || _editFlagsV2 != edge.EditFlags) && price <= economy.AvailableFunds;
-            _roadEditLabelV2.text = UiText.RoadEditSummaryV2(UiText.RoadKind(_editKindV2),
+            SetShown(_reverseLaneV2, _editKindV2 == RoadKind.OneWay);
+            _roadEditKindButtonV2.SetEnabled(Array.IndexOf(EditKindsV2, edge.Kind) >= 0);
+            bool changed = _editKindV2 != edge.Kind || _editFlagsV2 != edge.EditFlags;
+            string quote = UiText.RoadEditSummaryV2(UiText.RoadKind(_editKindV2),
                 (_editFlagsV2 & RoadEditFlags.SolidCenterLine) != 0,
                 (_editFlagsV2 & (RoadEditFlags.NoLeftTurnStart | RoadEditFlags.NoLeftTurnEnd)) != 0,
                 (_editFlagsV2 & RoadEditFlags.BusBayRight) != 0,
                 (_editFlagsV2 & (RoadEditFlags.ForceTrafficLightStart | RoadEditFlags.ForceTrafficLightEnd)) != 0, price,
                 _editKindV2 == RoadKind.OneWay, (_editFlagsV2 & RoadEditFlags.ReverseOneWay) != 0);
+            _roadEditV2.Show(quote, changed && price <= economy.AvailableFunds);
         }
 
         private void ConfirmRoadEditV2()
@@ -193,9 +185,8 @@ namespace XCity
             else ShowToast(UiText.RoadFailure(failure), UiTheme.Warning, UiIcon.Info);
         }
 
-        private GameObject _railReviewV2;
-        private Button _railConfirmV2, _railModeV2;
-        private Text _railQuoteV2;
+        private ToolReview _railReviewV2;
+        private Button _railModeV2;
 
         private bool RailToolV2 => _activeTool is BuildTool.Rail or BuildTool.DoubleRail;
         private readonly CubicBezier3D[] _singleRailGuideV2 = new CubicBezier3D[1];
@@ -225,24 +216,17 @@ namespace XCity
             string title = _activeTool == BuildTool.DoubleRail ? UiText.DoubleRailTrack : UiText.BuildRail;
             if (_railReviewV2 == null)
             {
-                (_railReviewV2, _railConfirmV2) = CreateUiActionArea(_safeAreaRoot,
-                    UiText.BuildRail, ConfirmRailV2, CancelWorldGestureV2);
-                _railModeV2 = CreateUiSecondaryButton(_railReviewV2.transform.Find("Actions"), UiText.RailModeDouble, () =>
+                _railReviewV2 = new ToolReview(_hud, UiText.BuildRail, ConfirmRailV2, CancelWorldGestureV2);
+                _railModeV2 = _railReviewV2.AddAction(UiText.RailModeDouble, () =>
                 {
                     _activeTool = _gestureToolV2 = _activeTool == BuildTool.DoubleRail ? BuildTool.Rail : BuildTool.DoubleRail;
                     ShowRailReviewV2();
                 });
-                var rect = (RectTransform)_railReviewV2.transform;
-                rect.offsetMax += Vector2.up * 30f;
-                _railQuoteV2 = BuildLabel(rect, "", UiTheme.SmallSize, Vector2.up, Vector2.one,
-                    new Vector2(8, -28), new Vector2(-8, -4));
             }
-            _railReviewV2.SetActive(true);
-            _railReviewV2.transform.SetAsLastSibling();
-            UiButtonCaption(_railModeV2).text = _activeTool == BuildTool.DoubleRail ? UiText.RailModeSingle : UiText.RailModeDouble;
-            UiButtonCaption(_railConfirmV2).text = title;
-            _railConfirmV2.interactable = price >= 0 && price <= _worldV2.City.Economy.AvailableFunds;
-            _railQuoteV2.text = price < 0 ? UiText.InvalidRailTrack : UiText.RoadReviewV2(price, length, 0, RoadSnapKind.None);
+            _railModeV2.text = _activeTool == BuildTool.DoubleRail ? UiText.RailModeSingle : UiText.RailModeDouble;
+            _railReviewV2.Confirm.text = title;
+            string quote = price < 0 ? UiText.InvalidRailTrack : UiText.RoadReviewV2(price, length, 0, RoadSnapKind.None);
+            _railReviewV2.Show(quote, price >= 0 && price <= _worldV2.City.Economy.AvailableFunds);
         }
 
         private void ConfirmRailV2()
@@ -255,7 +239,7 @@ namespace XCity
         private void CloseRoadEditV2()
         {
             _editEdgeV2 = default;
-            if (_roadEditV2 != null) _roadEditV2.SetActive(false);
+            _roadEditV2?.Hide();
         }
     }
 }

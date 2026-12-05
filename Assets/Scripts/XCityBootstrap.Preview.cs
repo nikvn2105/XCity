@@ -51,6 +51,9 @@ namespace XCity
             else if (HasTerrainArg("-xcityUiKitPreview")) yield return CaptureUiKitPreview();
             else if (HasTerrainArg("-xcityCameraControlsPreview")) yield return CaptureCameraControlsPreview();
             else if (HasTerrainArg("-xcityBuildBarPreview")) yield return CaptureBuildBarPreview();
+            else if (HasTerrainArg("-xcityRoadReview")) yield return CaptureToolReviewPreview("road");
+            else if (HasTerrainArg("-xcityRouteReview")) yield return CaptureToolReviewPreview("route");
+            else if (HasTerrainArg("-xcityPipeReview")) yield return CaptureToolReviewPreview("pipe");
             else yield return CaptureGridlessCity();
         }
 

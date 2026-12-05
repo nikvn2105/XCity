@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.UI;
 using XCity.V2;
 
 namespace XCity
@@ -10,9 +9,7 @@ namespace XCity
     {
         private readonly List<SavedId> _routeStopsV2 = new List<SavedId>();
         private TransitModeV2 _routeModeV2;
-        private GameObject _routeReviewV2;
-        private Button _routeConfirmV2;
-        private Text _routeQuoteV2;
+        private ToolReview _routeReviewV2;
 
         private bool TransitRouteToolV2 => _activeTool is BuildTool.BusRoute or BuildTool.MetroRoute or BuildTool.FerryRoute or
             BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute;
@@ -102,23 +99,15 @@ namespace XCity
 
         private void ShowRouteReviewV2()
         {
-            if (_routeReviewV2 == null)
-            {
-                (_routeReviewV2, _routeConfirmV2) = CreateUiActionArea(_safeAreaRoot, UiText.CreateRoute, ConfirmRouteV2, CancelRouteV2);
-                var rect = (RectTransform)_routeReviewV2.transform;
-                rect.offsetMax += Vector2.up * 30f;
-                _routeQuoteV2 = BuildLabel(rect, "", UiTheme.SmallSize, Vector2.up, Vector2.one, new Vector2(8, -28), new Vector2(-8, -4));
-            }
+            _routeReviewV2 ??= new ToolReview(_hud, UiText.CreateRoute, ConfirmRouteV2, CancelRouteV2);
             var transit = _worldV2.City.Transit;
             int cost = TransitSystemV2.RouteCost(_routeModeV2, _routeStopsV2.Count);
             bool navigable = _routeStopsV2.Count >= 2 && FerryRouteNavigableV2();
             bool ok = navigable && transit.CanCreateRoute(_routeModeV2, _routeStopsV2);
-            _routeReviewV2.SetActive(true);
-            _routeReviewV2.transform.SetAsLastSibling();
-            _routeConfirmV2.interactable = ok && cost <= _worldV2.City.Economy.AvailableFunds;
-            _routeQuoteV2.text = _routeStopsV2.Count < 2 ? UiText.RouteNeedsStop(_routeModeV2) :
+            string quote = _routeStopsV2.Count < 2 ? UiText.RouteNeedsStop(_routeModeV2) :
                 !navigable ? UiText.FerryNeedsWaterConnection :
                 UiText.RouteQuote(_routeStopsV2.Count, cost, TransitSystemV2.MonthlyCost(_routeModeV2, _routeStopsV2.Count));
+            _routeReviewV2.Show(quote, ok && cost <= _worldV2.City.Economy.AvailableFunds);
             var line = GuideV2();
             line.loop = false;
             line.positionCount = 0;
@@ -156,7 +145,7 @@ namespace XCity
         private void CancelRouteV2()
         {
             _routeStopsV2.Clear();
-            if (_routeReviewV2 != null) _routeReviewV2.SetActive(false);
+            _routeReviewV2?.Hide();
             if (_guideV2 != null) _guideV2.positionCount = 0;
         }
 

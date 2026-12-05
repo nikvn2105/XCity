@@ -150,6 +150,11 @@ Ghi dần theo từng PR.
 - Tạm thời tới PR 3/4: thanh xây dựng ẩn khi thanh duyệt uGUI mở; cụm camera ẩn khi bảng thông tin uGUI mở.
 - Nút trên thanh xây dựng chỉ có biểu tượng và nhãn; ảnh nhóm công trình cũ không dùng nữa.
 
+**PR 3, thanh duyệt công cụ** (`XCityHud.uss`, `XCityBootstrap.Hud.cs`):
+- Bảng kính cách trái 8pt và cách đáy 82pt. Bảng rộng tối đa 448pt hoặc 74% vùng an toàn, nằm trên thanh xây dựng và chừa cụm camera.
+- Báo giá và trạng thái tự xuống dòng. Các nút Hủy, tùy chọn và Xác nhận có vùng chạm tối thiểu 44pt. Thanh độ cong và các tùy chọn sửa đường nằm trên hàng riêng.
+- Khi chọn tuyến, bảng hiện ngay sau điểm dừng đầu tiên. Nút tạo tuyến chỉ bật khi tuyến hợp lệ và đủ tiền. Với đường ống, nút Hủy có ngay ở điểm nối đầu, rồi chuyển vào bảng khi đã báo giá.
+
 ## 7. Cách chuyển đổi
 - **Thay dần từng màn, không có công tắc bật/tắt giao diện mới.** Game mới mở thử nghiệm, chưa phát hành, nên chấp nhận giao diện cũ và mới cùng tồn tại trong vài tuần. Ví dụ: từ PR 2 tới PR 4, bảng thông tin cũ sẽ mở trên màn chơi mới. PR nào chuyển màn nào thì xóa luôn code uGUI của màn đó.
 - **Thử trên máy thật:** CI không đo được FPS trên điện thoại. Anh NiK không cần thử trước khi gộp (2026-12-05): CI xanh và ảnh chụp CI đạt là gộp. FPS và độ dễ bấm Anh NiK báo sau khi chơi bản đã gộp.

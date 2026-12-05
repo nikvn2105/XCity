@@ -26,7 +26,7 @@ namespace XCity
             if (_startV2.HasValue && _endV2.HasValue)
             {
                 RequoteRoadV2();
-                if (_reviewV2 != null && _reviewV2.activeSelf) ShowRoadReviewV2();
+                if (_reviewV2?.Open == true) ShowRoadReviewV2();
             }
             RefreshCurvatureControls();
         }
