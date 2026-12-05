@@ -12,6 +12,8 @@ namespace XCity
     {
         private IEnumerator CaptureCameraControlsPreview()
         {
+            // The capture player has no window focus; without this it pauses and the job times out.
+            Application.runInBackground = true;
             _simSpeed = 0f;
             yield return null;
             try { PrepareCameraControlsPreview(); }

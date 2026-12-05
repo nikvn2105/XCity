@@ -3,6 +3,7 @@ using System;
 using System.Collections;
 using UnityEngine;
 using UnityEngine.UIElements;
+using XCity.V2;
 
 namespace XCity
 {
@@ -35,6 +36,7 @@ namespace XCity
             yield return new WaitForEndOfFrame();
             WriteUiKitPreviewFrame("hud.png");
             foreach (HudAlert warning in warnings) SetHudWarning(warning, true);
+            _hudWarningsPinned = true;
             SetHint(UiText.PanHintV2);
             yield return null;
             yield return new WaitForEndOfFrame();
@@ -46,6 +48,7 @@ namespace XCity
                 yield break;
             }
             WriteUiKitPreviewFrame("hud-warnings.png");
+            _hudWarningsPinned = false;
 
             Debug.Log($"XCITY_HUD {Screen.width}x{Screen.height} budget=pass growth=pass overlays=pass warnings=pass layout=pass");
             Application.Quit();
@@ -66,8 +69,13 @@ namespace XCity
             if (_openBuildCategory != _overlayCategory || !_buildPicker.gameObject.activeInHierarchy)
                 throw new InvalidOperationException("The HUD overlay button did not open the overlay picker.");
 
-            var utilities = _worldV2.City.Economy.Utilities;
-            bool[] expected = { utilities.UnpoweredZones > 0, utilities.UnwateredZones > 0, _worldV2.City.Economy.Traffic.HasTrafficJam };
+            var economy = _worldV2.City.Economy;
+            bool[] expected =
+            {
+                economy.Utilities.UnpoweredZones > 0 || economy.WaitingZones(ZoneGrowthReason.NoPower) > 0,
+                economy.Utilities.UnwateredZones > 0 || economy.WaitingZones(ZoneGrowthReason.NoWater) > 0,
+                economy.Traffic.HasTrafficJam
+            };
             for (int i = 0; i < warnings.Length; i++) SetHudWarning(warnings[i], !expected[i]);
             RefreshTopBar();
             for (int i = 0; i < warnings.Length; i++)

@@ -140,7 +140,13 @@ namespace XCity
 
         private static bool AlertShown(HudAlert alert) => Shown(alert.Button);
 
-        private static void SetHudWarning(HudAlert alert, bool visible) => SetShown(alert.Button, visible);
+        // The HUD preview pins every warning on so it can measure them; the per-frame refresh leaves them alone then.
+        private bool _hudWarningsPinned;
+
+        private void SetHudWarning(HudAlert alert, bool visible)
+        {
+            if (!_hudWarningsPinned) SetShown(alert.Button, visible);
+        }
 
         private void RefreshHudOverlayButton()
         {
