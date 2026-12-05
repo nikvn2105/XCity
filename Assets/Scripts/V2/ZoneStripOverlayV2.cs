@@ -17,6 +17,7 @@ namespace XCity.V2
         private readonly MeshBuilder _builder = new MeshBuilder();
         private readonly List<EntityId> _slots = new List<EntityId>();
         private Bounds2D _bounds;
+        private ZoneCategory _emptyTint;
         private int _version = -1;
         private bool _visible;
 
@@ -47,7 +48,7 @@ namespace XCity.V2
             _root.SetActive(visible && _builder.VertexCount > 0);
         }
 
-        public void Update(Bounds2D visibleBounds)
+        public void Update(Bounds2D visibleBounds, ZoneCategory emptyTint = ZoneCategory.None)
         {
             if (!_visible) return;
             _zones.SyncWithRoadNetwork();
@@ -55,16 +56,18 @@ namespace XCity.V2
                 Mathf.Floor(visibleBounds.MinZ / ViewChunk) * ViewChunk,
                 Mathf.Ceil(visibleBounds.MaxX / ViewChunk) * ViewChunk,
                 Mathf.Ceil(visibleBounds.MaxZ / ViewChunk) * ViewChunk);
-            if (_version == _zones.Version && _bounds.MinX == bounds.MinX && _bounds.MinZ == bounds.MinZ &&
+            if (_version == _zones.Version && _emptyTint == emptyTint && _bounds.MinX == bounds.MinX && _bounds.MinZ == bounds.MinZ &&
                 _bounds.MaxX == bounds.MaxX && _bounds.MaxZ == bounds.MaxZ) return;
 
             _builder.Clear();
             _zones.QuerySlots(bounds, _slots);
             foreach (var id in _slots)
-                if (_zones.TryGetSlot(id, out var slot) && !slot.Blocked && !slot.OccupyingBuilding.IsValid) AddSlot(slot, SlotColor(slot.Category, slot.Density));
+                if (_zones.TryGetSlot(id, out var slot) && !slot.Blocked && !slot.OccupyingBuilding.IsValid)
+                    AddSlot(slot, slot.Category == ZoneCategory.None ? EmptyColor(emptyTint) : SlotColor(slot.Category, slot.Density));
             _builder.ApplyTo(_mesh);
             _root.SetActive(_builder.VertexCount > 0);
             _bounds = bounds;
+            _emptyTint = emptyTint;
             _version = _zones.Version;
         }
 
@@ -78,7 +81,8 @@ namespace XCity.V2
                 if (!_zones.TryGetSlot(id, out var slot)) continue;
                 bool blocked = slot.Blocked || slot.OccupyingBuilding.IsValid;
                 if (ZoneStripSystem.CanPaint(slot, category, density)) valid.Add(id);
-                var color = blocked ? new Color32(239, 74, 64, 210) : SlotColor(category, density);
+                var color = blocked ? new Color32(239, 74, 64, 210) :
+                    (Color32)Color.Lerp(SlotColor(category, density), Color.white, .22f);
                 AddSlot(slot, color, .035f, blocked);
             }
             _builder.ApplyTo(_mesh);
@@ -120,6 +124,14 @@ namespace XCity.V2
             return new Vector3(point.X, y + Lift, point.Z);
         }
 
+        private static Color32 EmptyColor(ZoneCategory tint) => tint switch
+        {
+            ZoneCategory.Residential => new Color32(181, 240, 193, 125),
+            ZoneCategory.Commercial => new Color32(180, 221, 252, 125),
+            ZoneCategory.Industrial => new Color32(250, 222, 161, 125),
+            _ => new Color32(203, 226, 245, 125)
+        };
+
         private static Color32 SlotColor(ZoneCategory category, ZoneDensity density)
         {
             byte opacity = (byte)(145 + 40 * (int)density);
@@ -128,7 +140,7 @@ namespace XCity.V2
                 ZoneCategory.Residential => new Color32(71, 207, 103, opacity),
                 ZoneCategory.Commercial => new Color32(76, 154, 242, opacity),
                 ZoneCategory.Industrial => new Color32(239, 188, 66, opacity),
-                _ => new Color32(203, 226, 245, 125)
+                _ => EmptyColor(ZoneCategory.None)
             };
         }
 

@@ -14,7 +14,9 @@ namespace XCity
             Application.runInBackground = true;
             if (HasTerrainArg("-xcityStreamlinedTools"))
             {
+                Application.logMessageReceived += QuitOnCaptureException;
                 yield return StreamlinedTools();
+                Application.logMessageReceived -= QuitOnCaptureException;
                 Application.Quit();
                 yield break;
             }
@@ -680,12 +682,121 @@ namespace XCity
                     EndWorldGestureV2(screen);
                 }
 #endif
+                yield return RoadGradePair();
                 Debug.Log("XCITY_BUILD_TOOLS pass");
                 IEnumerator Pair(string key)
                 {
                     yield return CaptureSize(2000, 923, key + "-phone");
                     yield return CaptureSize(1120, 840, key + "-tablet");
                 }
+            }
+
+            void QuitOnCaptureException(string message, string stackTrace, LogType type)
+            {
+                if (type == LogType.Exception) Application.Quit(1);
+            }
+
+            IEnumerator RoadGradePair()
+            {
+                var terrain = new ContinuousHeightmap();
+                var network = new RoadNetworkV2(terrain.WorldSize);
+                var districts = new DistrictManagerV2(terrain.WorldSize);
+                var zones = new ZoneStripSystem(network, terrain);
+                var buildings = new BuildingManagerV2(network, terrain, CityBuildRules.StartingMoney, zones, districts, true);
+                var scene = new RestoredCityV2(new CityEconomyV2(buildings), MapSpec.Classic,
+                    new RailNetworkV2(terrain.WorldSize), Array.Empty<SavedBusStop>(), Array.Empty<SavedTransitRoute>(),
+                    new SavedGameClock());
+                GroundRoad(540);
+                GroundRoad(755);
+                TryEnterV2(scene, 0, "Road grades", false);
+                _simSpeed = 0;
+                _camTarget = new Vector3(600, 0, 648);
+                _camPitch = 62;
+                _camDistance = 178;
+                UpdateCameraTransform();
+                SelectTool(BuildTool.Road);
+                _activeRoadType = RoadType.Street;
+                _liftV2 = _bendV2 = 0;
+
+                Tap(0, 540);
+#if XCITY_DEVICE_BASELINE
+                AdjustV2Elevation(2);
+                AdjustV2Elevation(2);
+                AdjustV2Elevation(2);
+#else
+                if (!_waitingForEndV2 || !_reviewV2.activeSelf || _startSnapV2.Kind != RoadSnapKind.Edge)
+                    throw new InvalidOperationException("First tap did not show height controls with the ground edge anchored.");
+                var row = _reviewV2.transform.Find("Actions");
+                var increase = row.GetChild(row.childCount - 1).GetComponent<UnityEngine.UI.Button>();
+                for (int i = 0; i < 3; i++) increase.onClick.Invoke();
+                int initialCash = scene.Economy.Money;
+                Tap(0, 555);
+                if (_roadPlanV2?.Failure != RoadBuildFailure.SlopeTooSteep || _confirmV2.interactable ||
+                    scene.Economy.Money != initialCash || network.EdgeCount != 2)
+                    throw new InvalidOperationException($"Short grade was not rejected cleanly: {_roadPlanV2?.Failure}.");
+                CancelWorldGestureV2();
+                Tap(0, 540);
+#endif
+                // Give screen picking room above the exact 60 m grade boundary covered by the simulation test.
+                const float crest = 606;
+                Tap(0, crest);
+#if !XCITY_DEVICE_BASELINE
+                CheckQuote(0, 6, RoadElevationMode.Elevated);
+                if (_roadPlanV2.SplitEdges.Count != 1) throw new InvalidOperationException("Ascent lost the original edge.");
+#endif
+                yield return CaptureSize(2000, 923, "grade-preview-phone");
+                yield return CaptureSize(1120, 840, "grade-preview-tablet");
+                _confirmV2.onClick.Invoke();
+#if !XCITY_DEVICE_BASELINE
+                if (network.EdgeCount != 4) throw new InvalidOperationException("The ascent quote did not commit.");
+                Tap(6, crest + 1);
+                if (!_startSnapV2.IsDeck || !_startV2.HasValue || Mathf.Abs(_startV2.Value.Y - 6) > .001f)
+                    throw new InvalidOperationException($"Tap on the ascent cap missed the deck: {_startSnapV2.Kind} at {_startV2?.Y}.");
+                Tap(0, 655);
+                CheckQuote(6, 6, RoadElevationMode.Elevated);
+                _confirmV2.onClick.Invoke();
+                Tap(6, 656);
+                if (!_startSnapV2.IsDeck) throw new InvalidOperationException("Tap on the far cap missed the deck.");
+                Tap(0, 755);
+                CheckQuote(6, 0, RoadElevationMode.Elevated);
+                if (_roadPlanV2.SplitEdges.Count != 1) throw new InvalidOperationException("Descent missed the far ground street.");
+                _confirmV2.onClick.Invoke();
+#endif
+                yield return CaptureSize(2000, 923, "grade-built-phone");
+                yield return CaptureSize(1120, 840, "grade-built-tablet");
+#if !XCITY_DEVICE_BASELINE
+                for (int i = 0; i < 3; i++)
+                    if (!UndoWorldV2()) throw new InvalidOperationException("Road grade undo failed.");
+                if (network.EdgeCount != 2 || scene.Economy.Money != initialCash)
+                    throw new InvalidOperationException("Road grade undo did not restore streets and funds.");
+#endif
+
+                void GroundRoad(float z)
+                {
+                    var a = new Vec3(554, 0, z);
+                    var b = new Vec3(646, 0, z);
+                    network.AddEdge(network.AddNode(a), network.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+                }
+
+                void Tap(float y, float z)
+                {
+                    var screen = (Vector2)_cam.WorldToScreenPoint(new Vector3(600, y, z));
+                    BeginWorldGestureV2(screen);
+                    EndWorldGestureV2(screen);
+                }
+
+#if !XCITY_DEVICE_BASELINE
+                void CheckQuote(float startY, float endY, RoadElevationMode mode)
+                {
+                    if (_roadPlanV2?.IsValid != true || !_confirmV2.interactable)
+                        throw new InvalidOperationException($"Grade quote failed: {_roadPlanV2?.Failure} ({startY} → {endY}, " +
+                            $"minimum run {_roadPlanV2?.MinimumGradeLength}, start {_startV2?.X}/{_startV2?.Z}, end {_endV2?.X}/{_endV2?.Z}, lift {_liftV2}).");
+                    var curves = _roadPlanV2.NewEdges;
+                    if (Mathf.Abs(curves[0].P0.Y - startY) > .001f ||
+                        Mathf.Abs(curves[curves.Count - 1].P3.Y - endY) > .001f || _roadPlanV2.NewEdgeElevations[0] != mode)
+                        throw new InvalidOperationException($"Incorrect grade: {curves[0].P0.Y} → {curves[curves.Count - 1].P3.Y}.");
+                }
+#endif
             }
 
             IEnumerator DeviceEvidence()

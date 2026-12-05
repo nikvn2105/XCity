@@ -176,7 +176,8 @@ namespace XCity.V2
             }
         }
 
-        internal void Draw(Camera camera, Vector3 target, bool zoning, bool editingPipes = false)
+        internal void Draw(Camera camera, Vector3 target, bool zoning, bool editingPipes = false,
+            ZoneCategory zoningTint = ZoneCategory.None)
         {
             float simStep = _visualStep;
             _visualStep = 0;
@@ -186,7 +187,7 @@ namespace XCity.V2
             _helicopters.Update(simStep, target);
             _roads.Refresh(camera, 8, simStep);
             _zones.SetVisible(zoning);
-            if (zoning) _zones.Update(new Bounds2D(target.x - 240, target.z - 240, target.x + 240, target.z + 240));
+            if (zoning) _zones.Update(new Bounds2D(target.x - 240, target.z - 240, target.x + 240, target.z + 240), zoningTint);
             _vehicles.Update();
             _lights.Update();
             _citizens.UpdateMesh();

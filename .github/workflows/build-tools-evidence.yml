@@ -19,7 +19,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.revision == 'before' && github.event.pull_request.base.sha || github.event.pull_request.head.sha }}
+          # Keep one baseline for both PRs so the same artifacts cover all three changes.
+          ref: ${{ matrix.revision == 'before' && '07530eb81c59024ca3d6542787775cb7c472bcf3' || github.event.pull_request.head.sha }}
           lfs: true
       - name: Use identical capture script and camera positions
         env:
@@ -60,7 +61,7 @@ jobs:
             -screen-width 2000 -screen-height 923 -logFile "$PWD/evidence/player.log" \
             -xcityPreview "$PWD/evidence" -xcityStreamlinedTools || { tail -80 evidence/player.log; exit 1; }
           grep -q 'XCITY_BUILD_TOOLS pass' evidence/player.log
-          test "$(find evidence -name '*.png' | wc -l)" = 16
+          test "$(find evidence -name '*.png' | wc -l)" = 20
       - uses: actions/upload-artifact@v4
         if: always()
         with:
