@@ -30,6 +30,7 @@
     <Compile Include="../../Assets/Scripts/Simulation/V2/ZoneStripSystem.cs" Link="Simulation/V2/ZoneStripSystem.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/LaneGraph.cs" Link="Simulation/V2/LaneGraph.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/VehicleSimulationV2.cs" Link="Simulation/V2/VehicleSimulationV2.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/V2/AmbientTrafficV2.cs" Link="Simulation/V2/AmbientTrafficV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/TrafficSignalSystemV2.cs" Link="Simulation/V2/TrafficSignalSystemV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/RoadIntersectionMath.cs" Link="Simulation/V2/RoadIntersectionMath.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/RoadSnapEngine.cs" Link="Simulation/V2/RoadSnapEngine.cs" />
