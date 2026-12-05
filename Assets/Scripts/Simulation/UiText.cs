@@ -71,7 +71,6 @@ namespace XCity
         internal const string ZoneFirstUtilities = "Hãy xây nhà máy điện, trạm bơm nước sạch và trạm xử lý nước thải. Nối cả ba vào mạng đường của khu.";
         internal const string HudSewageWarning = "Thiếu thoát nước";
         internal const string SewageOverlay = "Thoát nước thải";
-        internal static string QuickBuild(bool enabled) => enabled ? "Xây nhanh · Bật" : "Xây nhanh · Tắt";
         internal static string ZoneReview(int count) => $"Vùng thao tác · {count:N0} lô · Miễn phí";
         internal static string ZoneGrowth(V2.ZoneGrowthReason reason, V2.ZoneCategory category) => reason switch
         {
@@ -150,7 +149,6 @@ namespace XCity
         internal const string CameraLookSensitivity = "Xoay camera";
         internal const string CameraPanSensitivity = "Kéo bản đồ";
         internal const string CameraHeightSensitivity = "Độ cao camera";
-        internal static string CameraSensitivityValue(string caption, int value) => $"{caption} · {value}%";
         public const string AudioMaster = "Tổng";
         public const string AudioEffects = "Hiệu ứng";
         public const string AudioAmbience = "Môi trường";
@@ -184,8 +182,6 @@ namespace XCity
         internal const string FerryRoute = "Tuyến phà";
         internal const string FerryHint = "Chạm hai bến phà khác nhau để tạo tuyến";
 
-        internal const string WeatherAutomatic = "Thời tiết: Tự động";
-        internal const string WeatherAlwaysSunny = "Thời tiết: Luôn nắng";
         internal static string WeatherName(WeatherKind kind) => kind switch
         {
             WeatherKind.Cloudy => "Nhiều mây",
@@ -194,9 +190,6 @@ namespace XCity
             _ => "Nắng"
         };
 
-        public const string NightParkingOn = "Xe đỗ ban đêm: Bật";
-        public const string NightParkingOff = "Xe đỗ ban đêm: Tắt";
-        public const string NightParkingLow = "Xe đỗ ban đêm: Tắt ở đồ họa Thấp";
 
         public const string Statistics = "Thống kê";
         public const string StatsMissing = "—";
@@ -341,8 +334,6 @@ namespace XCity
         public const string RegionalMapTitle = "Bản đồ vùng";
         public const string Policies = "Chính sách";
         public const string NoPolicyDistricts = "Chưa có quận";
-        public const string PolicyOn = "Đang bật";
-        public const string PolicyOff = "Đang tắt";
         public const string TaxIncentive = "Ưu đãi thuế";
         public const string RecyclingPolicy = "Phân loại rác";
         public const string TaxIncentiveDescription =
@@ -633,9 +624,6 @@ namespace XCity
         internal const string GraphicsMedium = "Trung bình";
         internal const string GraphicsHigh = "Cao";
         internal const string GraphicsUltra = "Cực cao";
-        internal const string SettingsFpsHint = "Tốc độ khung hình (FPS) · cao hơn thì mượt hơn nhưng nóng máy và tốn pin hơn";
-        internal const string SettingsFpsOn = "Hiện FPS: Bật";
-        internal const string SettingsFpsOff = "Hiện FPS: Tắt";
         internal static string SettingsFps(int fps) => $"{fps} FPS";
         internal static string FpsReadout(float fps, float averageMs, float worstMs) =>
             $"FPS {fps:0} · {averageMs:0.0} ms · chậm nhất {worstMs:0} ms";
@@ -1036,5 +1024,19 @@ namespace XCity
         internal static string RadiusMeters(float meters) => $"Bán kính: {FormatDistance(meters)}";
         public static string Seats(int seats) => $"Học sinh: {seats:N0} chỗ";
 
+        // UI Toolkit PR 6: panels
+        internal const string SettingsFrameRate = "Tốc độ khung hình";
+        internal const string SettingsFrameRateHint = "Cao hơn thì mượt hơn nhưng nóng máy và tốn pin hơn";
+        internal const string SettingsFpsCounter = "Hiện FPS";
+        internal const string SettingsNightParking = "Xe đỗ ban đêm";
+        internal const string SettingsNightParkingLow = "Luôn tắt ở đồ họa Thấp";
+        internal const string SettingsQuickBuild = "Xây nhanh";
+        internal const string SettingsWeather = "Thời tiết";
+        internal static readonly string[] OffOn = { "Tắt", "Bật" };
+        internal static readonly string[] SettingsWeatherModes = { "Tự động", "Luôn nắng" };
+        internal static readonly string[] BudgetTabs = { Budget, Policies, Statistics };
+        internal static string BudgetTotal(string name, int amount) => $"{name} ${amount:N0}";
+        internal static string TaxIncentiveLoss(int amount) => $"{TaxIncentive} −${amount:N0}";
+        internal static string StatsSorted(string column, bool descending) => $"{column} {StatsTrend(descending ? -1 : 1)}";
     }
 }

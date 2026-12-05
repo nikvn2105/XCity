@@ -90,12 +90,15 @@ namespace XCity
         {
             Rect look = _cameraRing.worldBound, height = _cameraHeightSlider.worldBound;
             Rect zoom = _cameraZoomSlider.worldBound, slow = _cameraSlowButton.worldBound;
-            if (Mathf.Abs(look.width - CameraRingSize) > .5f || Mathf.Abs(look.height - CameraRingSize) > .5f)
+            // The Player rounds each edge to a physical pixel before reporting world bounds.
+            float pixel = 1f / _ui.PixelsPerUnit;
+            if (Mathf.Abs(look.width - CameraRingSize) > pixel || Mathf.Abs(look.height - CameraRingSize) > pixel)
                 throw new InvalidOperationException($"The look ring measures {look.size} instead of {CameraRingSize}.");
-            if (height.xMax > look.xMin || zoom.xMin < look.xMax || height.size != zoom.size ||
-                Mathf.Abs(height.center.y - zoom.center.y) > .5f || Mathf.Abs(look.center.y - zoom.center.y) > .5f)
+            if (height.xMax > look.xMin || zoom.xMin < look.xMax || Mathf.Abs(height.width - zoom.width) > pixel ||
+                Mathf.Abs(height.height - zoom.height) > pixel ||
+                Mathf.Abs(height.center.y - zoom.center.y) > pixel || Mathf.Abs(look.center.y - zoom.center.y) > pixel)
                 throw new InvalidOperationException("Matching height and zoom sliders must flank the look ring.");
-            if (slow.yMax > look.yMin || Mathf.Abs(slow.center.x - look.center.x) > .5f)
+            if (slow.yMax > look.yMin || Mathf.Abs(slow.center.x - look.center.x) > pixel)
                 throw new InvalidOperationException("SloMo must sit directly above the look ring.");
 
         }

@@ -7,3 +7,6 @@ road-review -xcityRoadReview
 route-review -xcityRouteReview
 pipe-review -xcityPipeReview
 inspector -xcityInspectorPreview
+settings -xcitySettingsPreview
+budget -xcityBudgetPreview
+statistics -xcityStatisticsPreview

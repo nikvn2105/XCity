@@ -55,7 +55,13 @@ jobs:
                 build/StandaloneLinux64/XCity -force-glcore -force-gfx-direct -screen-fullscreen 0 \
                 -screen-width "${size%x*}" -screen-height "${size#*x}" -logFile "$out/player.log" \
                 -xcityPreview "$out" $flags; then
-                echo "::error::$name at $size failed"; tail -60 "$out/player.log"; failed=1
+                echo "::error::$name at $size failed"
+                if grep -q XCITY_PREVIEW_START "$out/player.log"; then
+                  sed -n '/XCITY_PREVIEW_START/,$p' "$out/player.log" | head -100
+                else
+                  tail -100 "$out/player.log"
+                fi
+                failed=1
               elif [ -z "$(find "$out" -name '*.png')" ]; then
                 echo "::error::$name at $size wrote no image"; failed=1
               fi

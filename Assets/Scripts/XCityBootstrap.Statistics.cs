@@ -1,7 +1,8 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.UI;
+using UnityEngine.UIElements;
+using Button = UnityEngine.UIElements.Button;
 
 namespace XCity
 {
@@ -9,186 +10,134 @@ namespace XCity
     {
         private const int DistrictStatColumns = 5;
         private const int VisibleDistrictRows = 16;
-        private RectTransform _statisticsPage;
-        private Button _statisticsTab;
-        private readonly Text[] _statCards = new Text[4];
-        private readonly Button[] _statMetrics = new Button[UiText.StatsMetrics.Length];
-        private readonly Text[] _statDays = new Text[3], _statAxis = new Text[3];
+        private VisualElement _statisticsMain, _housingPage;
+        private bool _housingShown;
+        private readonly Label[] _statCards = new Label[4];
+        private Segmented _statMetrics;
+        private LineChart _statisticsChart;
+        private readonly Label[] _statDays = new Label[3], _statAxis = new Label[3];
         private readonly Button[] _statDistrictRows = new Button[VisibleDistrictRows];
-        private readonly Text[,] _statDistrictText = new Text[VisibleDistrictRows, 5];
-        private readonly Image[] _statDistrictColors = new Image[VisibleDistrictRows];
-        private XCityStatisticsChart _statisticsChart;
-        private Text _statSelection, _statNoDistricts;
+        private readonly Label[,] _statDistrictText = new Label[VisibleDistrictRows, DistrictStatColumns];
+        private readonly VisualElement[] _statDistrictColors = new VisualElement[VisibleDistrictRows];
+        private Label _statSelection, _statNoDistricts;
         private readonly Button[] _statHeaders = new Button[DistrictStatColumns];
-        private readonly Text[] _statHeaderText = new Text[DistrictStatColumns];
         private int _statColumn;
         private bool _statDescending;
         private Comparison<V2.EntityId> _compareDistricts;
         private int _statMetric, _statSelected = -1;
-        private GameObject _housingStatsPanel;
         private V2.EntityId _housingDistrict;
         private readonly int[] _blockedHomes = new int[(int)HousingIssue.Count];
         private readonly V2.EntityId[] _exampleHomes = new V2.EntityId[(int)HousingIssue.Count];
         private readonly Button[] _reasonButtons = new Button[(int)HousingIssue.Count];
-        private readonly Text[] _reasonLabels = new Text[(int)HousingIssue.Count];
-        private Text _housingDistrictLabel, _housingSummary;
-        private Text _statAgeSummary;
-        private RectTransform _statAgeChildrenBar, _statAgeWorkersBar, _statAgeSeniorsBar;
+        private Label _housingDistrictLabel, _housingSummary;
+        private Label _statAgeSummary;
+        private VisualElement _statAgeChildrenBar, _statAgeWorkersBar, _statAgeSeniorsBar;
 
-        private void BuildStatisticsPage()
+        private void BuildStatisticsPage(VisualElement page)
         {
-            _statisticsPage = BuildRect(_budgetPanel.transform, "Statistics", Vector2.zero, Vector2.one,
-                new Vector2(20f, 10f), new Vector2(-20f, -110f));
-            var page = _statisticsPage;
+            var main = _statisticsMain = PanelKit.Scroll("x-page");
+            page.Add(main);
+            var cards = PanelKit.Box("x-stats__cards");
             for (int i = 0; i < _statCards.Length; i++)
             {
-                float left = i / 4f, right = (i + 1) / 4f;
-                var card = CreatePanel(page, "StatCard", new Vector2(left, 1f), new Vector2(right, 1f),
-                    new Vector2(3f, -64f), new Vector2(-3f, 0f), UiTheme.Inset);
-                UiTheme.Round(card.GetComponent<Image>(), outline: false);
-                BuildLabel(card.transform, UiText.StatsCards[i], UiTheme.TinySize, new Vector2(0, 0.62f),
-                    Vector2.one, Vector2.zero, Vector2.zero);
-                _statCards[i] = BuildLabel(card.transform, "", UiTheme.TitleSize, Vector2.zero,
-                    new Vector2(1, 0.66f), Vector2.zero, Vector2.zero);
-                _statCards[i].supportRichText = true;
+                var card = PanelKit.Box("x-card", "x-stat-card");
+                card.Add(XUi.Text(UiText.StatsCards[i], XUi.Caption));
+                card.Add(_statCards[i] = XUi.Text("", XUi.Number));
+                cards.Add(card);
             }
-            for (int i = 0; i < _statMetrics.Length; i++)
-            {
-                int metric = i;
-                var button = _statMetrics[i] = DistrictButton(page, UiText.StatsMetrics[i], () =>
-                {
-                    _statMetric = metric;
-                    RefreshStatisticsChart();
-                });
-                Place((RectTransform)button.transform, new Vector2(i / (float)_statMetrics.Length, 1), new Vector2((i + 1) / (float)_statMetrics.Length, 1),
-                    new Vector2(3, -114), new Vector2(-3, -114 + UiTheme.MinTouch));
-            }
+            main.Add(cards);
+            main.Add(_statMetrics = PanelKit.Choices(UiText.StatsMetrics, SelectStatisticsMetric, "x-stats__metrics"));
 
-            const float chartBottom = -220f;
-            const float chartTop = -122f;
-            var chart = BuildRect(page, "StatisticsChart", new Vector2(0, 1), Vector2.one,
-                new Vector2(63f, chartBottom), new Vector2(-32f, chartTop));
-            _statisticsChart = chart.gameObject.AddComponent<XCityStatisticsChart>();
-            _statisticsChart.OnSelect = SelectStatisticsPoint;
+            var chartRow = PanelKit.Box("x-chart-row");
+            var axis = PanelKit.Box("x-chart__axis");
+            var plot = PanelKit.Box("x-chart__plot");
+            var days = PanelKit.Box("x-chart__days");
+            _statisticsChart = new LineChart { Selected = SelectStatisticsPoint };
             for (int i = 0; i < 3; i++)
             {
-                float at = i / 2f;
-                float y = Mathf.Lerp(chartBottom, chartTop, at);
-                _statAxis[i] = BuildLabel(page, "", UiTheme.TinySize, new Vector2(0, 1), new Vector2(0, 1),
-                    new Vector2(0, y - 9f), new Vector2(58f, y + 9f), TextAnchor.MiddleRight);
-                _statDays[i] = BuildLabel(chart, "", UiTheme.TinySize, new Vector2(at, 0), new Vector2(at, 0),
-                    new Vector2(-38f, -22f), new Vector2(38f, -4f));
+                axis.Add(_statAxis[i] = XUi.Text("", XUi.Caption));
+                _statAxis[i].AddToClassList("x-chart__value");
+                _statAxis[i].style.top = Length.Percent(100f - i * 50f);
+                days.Add(_statDays[i] = XUi.Text("", XUi.Caption));
+                _statDays[i].AddToClassList("x-chart__day");
             }
-            _statSelection = BuildLabel(page, "", UiTheme.SmallSize, new Vector2(0, 1), Vector2.one,
-                new Vector2(0, -265f), new Vector2(-158f, -244f));
-            var housing = DistrictButton(page, UiText.StatsHousing, () =>
-            {
-                _housingStatsPanel.SetActive(true);
-                RefreshHousingStatistics();
-            });
-            Place((RectTransform)housing.transform, Vector2.one, Vector2.one, new Vector2(-156f, -269f), new Vector2(0, -231f));
+            plot.Add(_statisticsChart);
+            plot.Add(days);
+            chartRow.Add(axis);
+            chartRow.Add(plot);
+            main.Add(chartRow);
 
-            var ageCard = CreatePanel(page, "AgeBreakdown", new Vector2(0, 1), Vector2.one,
-                new Vector2(0, -322f), new Vector2(0, -274f), UiTheme.Inset);
-            UiTheme.Round(ageCard.GetComponent<Image>(), outline: false);
-            var ageTitle = BuildLabel(ageCard.transform, UiText.StatsAgeTitle, UiTheme.TinySize, new Vector2(0, 1), new Vector2(0, 1),
-                new Vector2(10f, -22f), new Vector2(120f, -2f), TextAnchor.MiddleLeft);
-            ageTitle.fontStyle = FontStyle.Bold;
-            ageTitle.color = UiTheme.Text;
-            _statAgeSummary = BuildLabel(ageCard.transform, "", UiTheme.TinySize, new Vector2(0, 1), Vector2.one,
-                new Vector2(124f, -22f), new Vector2(-128f, -2f), TextAnchor.MiddleRight);
-            _statAgeSummary.color = UiTheme.TextSoft;
-            var ageTrack = BuildDecoration(ageCard.transform, "AgeTrack", new Vector2(0, 0), new Vector2(1, 0),
-                new Vector2(10f, 9f), new Vector2(-128f, 19f), UiTheme.HudInset);
-            UiTheme.Round(ageTrack, 4f, outline: false);
-            ageTrack.raycastTarget = false;
-            _statAgeChildrenBar = BuildDecoration(ageTrack.transform, "Children", Vector2.zero, Vector2.zero,
-                Vector2.zero, Vector2.zero, UiTheme.Sky).rectTransform;
-            _statAgeChildrenBar.GetComponent<Image>().raycastTarget = false;
-            _statAgeWorkersBar = BuildDecoration(ageTrack.transform, "Workers", Vector2.zero, Vector2.zero,
-                Vector2.zero, Vector2.zero, UiTheme.Positive).rectTransform;
-            _statAgeWorkersBar.GetComponent<Image>().raycastTarget = false;
-            _statAgeSeniorsBar = BuildDecoration(ageTrack.transform, "Seniors", Vector2.zero, Vector2.zero,
-                Vector2.zero, Vector2.zero, UiTheme.Gold).rectTransform;
-            _statAgeSeniorsBar.GetComponent<Image>().raycastTarget = false;
-            var columns = BuildRect(page, "DistrictStatColumns", new Vector2(0, 1), Vector2.one,
-                new Vector2(0, -370f), new Vector2(0, -326f));
+            var selection = PanelKit.Box("x-row");
+            selection.Add(_statSelection = XUi.Text("", XUi.Body));
+            _statSelection.AddToClassList("x-row__name");
+            selection.Add(XUi.Button(UiText.StatsHousing, () => ShowHousing(true), ButtonKind.Secondary));
+            main.Add(selection);
+
+            var age = PanelKit.Box("x-card", "x-age");
+            var ageHead = PanelKit.Box("x-row");
+            ageHead.Add(XUi.Text(UiText.StatsAgeTitle, XUi.Caption));
+            ageHead.Add(_statAgeSummary = XUi.Text("", XUi.Secondary));
+            _statAgeSummary.AddToClassList("x-age__summary");
+            age.Add(ageHead);
+            var track = PanelKit.Box("x-age__track");
+            track.Add(_statAgeChildrenBar = PanelKit.Box("x-age__children"));
+            track.Add(_statAgeWorkersBar = PanelKit.Box("x-age__workers"));
+            track.Add(_statAgeSeniorsBar = PanelKit.Box("x-age__seniors"));
+            age.Add(track);
+            main.Add(age);
+
+            var header = PanelKit.Box("x-table__head");
             for (int i = 0; i < DistrictStatColumns; i++)
             {
                 int column = i;
-                var button = _statHeaders[i] = DistrictButton(columns, UiText.StatsColumns[i], () =>
-                {
-                    _statDescending = column == _statColumn ? !_statDescending : column != 0;
-                    _statColumn = column;
-                    RefreshDistrictStatisticsV2();
-                });
-                _statHeaderText[i] = UiButtonCaption(button);
-                PlaceStatColumn((RectTransform)button.transform, column, 2f);
+                header.Add(_statHeaders[i] = XUi.Styled(new Button(() => SortDistricts(column)) { text = UiText.StatsColumns[i] },
+                    "x-table__sort", i == 0 ? "x-table__name" : "x-table__cell"));
             }
-
-            var viewport = BuildRect(page, "DistrictStatViewport", Vector2.zero, Vector2.one,
-                Vector2.zero, new Vector2(0, -374f));
-            viewport.gameObject.AddComponent<Image>().color = UiTheme.Inset;
-            viewport.gameObject.AddComponent<RectMask2D>();
-            var scroll = viewport.gameObject.AddComponent<ScrollRect>();
-            scroll.horizontal = false;
-            scroll.viewport = viewport;
-            scroll.movementType = ScrollRect.MovementType.Clamped;
-            var content = BuildRect(viewport, "DistrictStatRows", new Vector2(0, 1), Vector2.one,
-                Vector2.zero, Vector2.zero);
-            content.pivot = new Vector2(0.5f, 1f);
-            scroll.content = content;
-            var layout = content.gameObject.AddComponent<VerticalLayoutGroup>();
-            layout.spacing = 3f;
-            layout.childControlWidth = layout.childControlHeight = true;
-            layout.childForceExpandHeight = false;
-            content.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            main.Add(header);
+            _statNoDistricts = PanelKit.Line(main, UiText.StatsNoDistricts, XUi.Secondary);
             for (int i = 0; i < _statDistrictRows.Length; i++)
             {
                 int row = i;
-                var button = _statDistrictRows[i] = BuildButton(content, "DistrictStatistic", Vector2.zero, Vector2.one,
-                    Vector2.zero, Vector2.zero);
-                button.gameObject.AddComponent<LayoutElement>().minHeight = UiTheme.MinTouch;
-                UiTheme.Round(button.image, outline: false);
-                button.onClick.AddListener(() =>
-                {
-                    if (_worldV2.City.Districts.TryGetSummary(_districtRowsV2[row], out var district))
-                    {
-                        ToggleBudget();
-                        SelectTool(BuildTool.Pan);
-                        var p = district.LabelAnchor;
-                        FocusCamera(new Vector3(p.X, _worldV2.City.Terrain.SampleHeight(p.X,p.Z), p.Z));
-                        _inspectBuildingV2 = _inspectRoadV2 = _inspectZoneV2 = default;
-                        _inspectBusStopV2 = default;
-                        _inspectDistrictV2 = district.Id;
-                        RefreshInspectorV2();
-                    }
-                });
-                var swatch = _statDistrictColors[i] = BuildRect(button.transform, "DistrictColor",
-                    new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(8, -8), new Vector2(24, 8))
-                    .gameObject.AddComponent<Image>();
-                swatch.raycastTarget = false;
+                var button = _statDistrictRows[i] = XUi.Styled(new Button(() => FocusDistrictRow(row)), "x-district", "x-table__row");
+                var name = PanelKit.Box("x-table__name");
+                name.Add(_statDistrictColors[i] = PanelKit.Box("x-swatch"));
+                button.Add(name);
                 for (int col = 0; col < DistrictStatColumns; col++)
                 {
-                    var label = _statDistrictText[i, col] = BuildLabel(button.transform, "", UiTheme.SmallSize,
-                        Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero,
-                        col == 0 ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter);
-                    label.supportRichText = false;
-                    PlaceStatColumn(label.rectTransform, col, col == 0 ? 32f : 0f);
+                    var label = _statDistrictText[i, col] = XUi.Text("", XUi.Body);
+                    label.AddToClassList(col == 0 ? "x-ellipsis" : "x-table__cell");
+                    if (col == 0) label.AddToClassList("x-district__name");
+                    (col == 0 ? name : button).Add(label);
                 }
+                main.Add(button);
             }
-            _statNoDistricts = BuildLabel(viewport, UiText.StatsNoDistricts, UiTheme.SmallSize,
-                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
             BuildHousingStatistics(page);
         }
 
-        private static void PlaceStatColumn(RectTransform rect, int column, float inset)
+        private void SelectStatisticsMetric(int metric)
         {
-            const float nameWidth = 0.32f;
-            const float cellWidth = (1f - nameWidth) / 4f;
-            float left = column == 0 ? 0f : nameWidth + (column - 1) * cellWidth;
-            float right = column == 0 ? nameWidth : left + cellWidth;
-            Place(rect, new Vector2(left, 0), new Vector2(right, 1), new Vector2(inset, 0), new Vector2(-2f, 0));
+            _statMetric = metric;
+            RefreshStatisticsChart();
+        }
+
+        private void SortDistricts(int column)
+        {
+            _statDescending = column == _statColumn ? !_statDescending : column != 0;
+            _statColumn = column;
+            RefreshDistrictStatisticsV2();
+        }
+
+        private void FocusDistrictRow(int row)
+        {
+            if (!_worldV2.City.Districts.TryGetSummary(_districtRowsV2[row], out var district)) return;
+            ToggleBudget();
+            SelectTool(BuildTool.Pan);
+            var p = district.LabelAnchor;
+            FocusCamera(new Vector3(p.X, _worldV2.City.Terrain.SampleHeight(p.X, p.Z), p.Z));
+            _inspectBuildingV2 = _inspectRoadV2 = _inspectZoneV2 = default;
+            _inspectBusStopV2 = default;
+            _inspectDistrictV2 = district.Id;
+            RefreshInspectorV2();
         }
 
         private (V2.CityWorldV2 World, long Tick, int Money)? _shownStatisticsV2;
@@ -286,19 +235,19 @@ namespace XCity
             _statDistrictsV2.Sort(_compareDistricts ??= CompareDistrictsV2);
             for (int col = 0; col < DistrictStatColumns; col++)
             {
-                _statHeaders[col].image.color = col == _statColumn ? UiTheme.Active : UiTheme.Button;
-                _statHeaderText[col].text = UiText.StatsColumns[col] +
-                    (col == _statColumn ? " " + UiText.StatsTrend(_statDescending ? -1 : 1) : "");
+                _statHeaders[col].EnableInClassList("x-table__sort--active", col == _statColumn);
+                _statHeaders[col].text = col == _statColumn ?
+                    UiText.StatsSorted(UiText.StatsColumns[col], _statDescending) : UiText.StatsColumns[col];
             }
-            _statNoDistricts.gameObject.SetActive(_statDistrictsV2.Count == 0);
+            PanelKit.Show(_statNoDistricts, _statDistrictsV2.Count == 0);
             for (int i = 0; i < _statDistrictRows.Length; i++)
             {
                 bool visible = i < _statDistrictsV2.Count;
-                _statDistrictRows[i].gameObject.SetActive(visible);
+                PanelKit.Show(_statDistrictRows[i], visible);
                 if (!visible || !city.Districts.TryGetSummary(_statDistrictsV2[i], out var district)) continue;
                 _districtRowsV2[i] = district.Id;
                 _districtTotalsV2.TryGetValue(district.Id, out var totals);
-                _statDistrictColors[i].color = DistrictPalette.DistrictColor(district.ColorIndex);
+                _statDistrictColors[i].style.backgroundColor = (Color)DistrictPalette.DistrictColor(district.ColorIndex);
                 _statDistrictText[i, 0].text = district.Name;
                 _statDistrictText[i, 1].text = totals.population.ToString("N0");
                 _statDistrictText[i, 2].text = totals.population > 0 ?
@@ -307,7 +256,6 @@ namespace XCity
                 _statDistrictText[i, 4].text = totals.roads > 0 ? UiText.StatsPercent(100f * totals.jammed / totals.roads) : UiText.StatsMissing;
                 if (city.Economy.HasDistrictAccounts)
                     _statDistrictText[i, 3].text = city.Economy.DistrictOperatingNet(district.Id).ToString("+#,0;-#,0;0");
-                _statDistrictRows[i].interactable = true;
             }
         }
 
@@ -354,32 +302,17 @@ namespace XCity
             }
             RefreshAgeBreakdown();
             RefreshDistrictStatisticsV2();
-            if (_housingStatsPanel.activeSelf) RefreshHousingStatistics();
+            if (_housingShown) RefreshHousingStatistics();
         }
 
+        // The three bars share the track by head count.
         private void RefreshAgeBreakdown()
         {
-            if (_statAgeSummary == null) return;
-            int children = _worldV2.City.Economy.Children;
-            int workers = _worldV2.City.Economy.Workers;
-            int seniors = _worldV2.City.Economy.Seniors;
-            int total = children + workers + seniors;
-            _statAgeSummary.text = UiText.AgeCityBreakdown(children, workers, seniors);
-            if (total <= 0)
-            {
-                _statAgeChildrenBar.anchorMin = _statAgeChildrenBar.anchorMax = Vector2.zero;
-                _statAgeWorkersBar.anchorMin = _statAgeWorkersBar.anchorMax = Vector2.zero;
-                _statAgeSeniorsBar.anchorMin = _statAgeSeniorsBar.anchorMax = Vector2.zero;
-                return;
-            }
-            float cEnd = (float)children / total;
-            float wEnd = Mathf.Clamp01(cEnd + (float)workers / total);
-            _statAgeChildrenBar.anchorMin = Vector2.zero;
-            _statAgeChildrenBar.anchorMax = new Vector2(cEnd, 1f);
-            _statAgeWorkersBar.anchorMin = new Vector2(cEnd, 0f);
-            _statAgeWorkersBar.anchorMax = new Vector2(wEnd, 1f);
-            _statAgeSeniorsBar.anchorMin = new Vector2(wEnd, 0f);
-            _statAgeSeniorsBar.anchorMax = Vector2.one;
+            var economy = _worldV2.City.Economy;
+            _statAgeSummary.text = UiText.AgeCityBreakdown(economy.Children, economy.Workers, economy.Seniors);
+            _statAgeChildrenBar.style.flexGrow = economy.Children;
+            _statAgeWorkersBar.style.flexGrow = economy.Workers;
+            _statAgeSeniorsBar.style.flexGrow = economy.Seniors;
         }
 
         private static int CardValue(CityDaySample sample, int index) => index switch
@@ -387,26 +320,17 @@ namespace XCity
 
         private void RefreshStatisticsChart()
         {
-            for (int i = 0; i < _statMetrics.Length; i++)
-                _statMetrics[i].image.color = i == _statMetric ? UiTheme.Active : UiTheme.Button;
+            _statMetrics.Selected = _statMetric;
             var history = _historyV2;
-            if (history.Count == 0) _statSelected = -1;
-            else _statSelected = history.Count - 1;
+            _statSelected = history.Count - 1;
             _statisticsChart.SetSamples(history, _statMetric);
             for (int i = 0; i < 3; i++)
             {
                 _statAxis[i].text = history.Count == 0 ? "" :
                     UiText.StatsAxisValue(_statisticsChart.AxisValue(i / 2f), _statMetric);
-                int index = history.Count == 0 ? -1 : (history.Count - 1) * i / 2;
-                bool show = history.Count >= 3 || i == 0 && history.Count == 2 || i == 1 && history.Count == 1 ||
-                    i == 2 && history.Count == 2;
-                _statDays[i].text = show ? UiText.StatsDay(history[index].day) : "";
-                if (show)
-                {
-                    float at = history.Count == 1 ? 0.5f : index / (float)(history.Count - 1);
-                    var rect = _statDays[i].rectTransform;
-                    rect.anchorMin = rect.anchorMax = new Vector2(at, 0f);
-                }
+                int index = ChartScale.DayLabelSample(i, history.Count);
+                _statDays[i].text = index < 0 ? "" : UiText.StatsDay(history[index].day);
+                if (index >= 0) _statDays[i].style.left = Length.Percent(ChartScale.X(index, history.Count) * 100f);
             }
             SelectStatisticsPoint(_statSelected);
         }
@@ -419,42 +343,46 @@ namespace XCity
                 UiText.StatsPoint(_historyV2[index], _statMetric);
         }
 
-        private void BuildHousingStatistics(RectTransform page)
+        private void BuildHousingStatistics(VisualElement page)
         {
-            var panel = CreatePanel(page, "HousingStatistics", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, UiTheme.Panel);
-            _housingStatsPanel = panel;
-            Transform root = panel.transform;
-            var back = DistrictButton(root, UiText.StatsHousingBack, () => panel.SetActive(false));
-            Place((RectTransform)back.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(10, -50), new Vector2(150, -6));
-            var previous = DistrictButton(root, "‹", () => ChangeHousingDistrict(-1));
-            var next = DistrictButton(root, "›", () => ChangeHousingDistrict(1));
-            Place((RectTransform)previous.transform, new Vector2(.5f,1), new Vector2(.5f,1), new Vector2(-154,-102), new Vector2(-110,-58));
-            Place((RectTransform)next.transform, new Vector2(.5f,1), new Vector2(.5f,1), new Vector2(110,-102), new Vector2(154,-58));
-            _housingDistrictLabel = BuildLabel(root, "", UiTheme.SmallSize + 2, new Vector2(.5f, 1), new Vector2(.5f, 1),
-                new Vector2(-106, -102), new Vector2(106, -58));
-            var viewport = BuildRect(root, "HousingScroll", Vector2.zero, Vector2.one, new Vector2(12, 10), new Vector2(-12, -108));
-            viewport.gameObject.AddComponent<Image>().color = UiTheme.Inset;
-            viewport.gameObject.AddComponent<RectMask2D>();
-            var scroll = viewport.gameObject.AddComponent<ScrollRect>();
-            scroll.horizontal = false;
-            scroll.viewport = viewport;
-            scroll.movementType = ScrollRect.MovementType.Clamped;
-            var content = CreateInspectorContent(viewport, "HousingRows");
-            scroll.content = content;
-            _housingSummary = AddInspectorText(content);
+            _housingPage = PanelKit.Box("x-page", "x-housing");
+            var bar = PanelKit.Box("x-housing__bar");
+            bar.Add(XUi.Button(UiText.StatsHousingBack, () => ShowHousing(false), ButtonKind.Secondary));
+            bar.Add(XUi.IconButton(UiIcon.ChevronLeft, () => ChangeHousingDistrict(-1)));
+            bar.Add(_housingDistrictLabel = XUi.Text("", XUi.Title));
+            _housingDistrictLabel.AddToClassList("x-housing__district");
+            _housingDistrictLabel.AddToClassList("x-ellipsis");
+            bar.Add(XUi.IconButton(UiIcon.ChevronRight, () => ChangeHousingDistrict(1)));
+            _housingPage.Add(bar);
+            var scroll = PanelKit.Scroll("x-page");
+            _housingSummary = PanelKit.Line(scroll, "", XUi.Body);
             for (int i = 1; i < _reasonButtons.Length; i++)
             {
                 int cause = i;
-                _reasonButtons[i] = AddInspectorButton(content, ((HousingIssue)i).ToString(), () =>
-                {
-                    if (!_worldV2.City.Buildings.TryGet(_exampleHomes[cause], out var b)) return;
-                    ToggleBudget();
-                    SelectTool(BuildTool.Pan);
-                    FocusCamera(V2.RoadRibbonRenderer.Vector(b.Position));
-                    InspectV2(b.Footprint.Center);
-                }, out _reasonLabels[i]);
+                _reasonButtons[i] = XUi.Button("", () => FocusHousingIssue(cause), ButtonKind.Secondary);
+                _reasonButtons[i].AddToClassList("x-reason");
+                scroll.Add(_reasonButtons[i]);
             }
-            panel.SetActive(false);
+            _housingPage.Add(scroll);
+            PanelKit.Show(_housingPage, false);
+            page.Add(_housingPage);
+        }
+
+        private void ShowHousing(bool shown)
+        {
+            _housingShown = shown;
+            PanelKit.Show(_housingPage, shown);
+            PanelKit.Show(_statisticsMain, !shown);
+            if (shown) RefreshHousingStatistics();
+        }
+
+        private void FocusHousingIssue(int cause)
+        {
+            if (!_worldV2.City.Buildings.TryGet(_exampleHomes[cause], out var b)) return;
+            ToggleBudget();
+            SelectTool(BuildTool.Pan);
+            FocusCamera(V2.RoadRibbonRenderer.Vector(b.Position));
+            InspectV2(b.Footprint.Center);
         }
 
         private void ChangeHousingDistrict(int direction)
@@ -501,9 +429,9 @@ namespace XCity
             {
                 var cause = (HousingIssue)i;
                 int departures = today.ByCause(cause);
-                _reasonButtons[i].gameObject.SetActive(_blockedHomes[i] > 0 || departures > 0);
-                _reasonButtons[i].interactable = _exampleHomes[i].IsValid;
-                _reasonLabels[i].text = UiText.HousingReasonCounts(cause, _blockedHomes[i], departures);
+                PanelKit.Show(_reasonButtons[i], _blockedHomes[i] > 0 || departures > 0);
+                _reasonButtons[i].SetEnabled(_exampleHomes[i].IsValid);
+                _reasonButtons[i].text = UiText.HousingReasonCounts(cause, _blockedHomes[i], departures);
             }
         }
     }

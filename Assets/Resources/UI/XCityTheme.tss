@@ -2,3 +2,4 @@
 @import url("XCityTokens.uss");
 @import url("XCityComponents.uss");
 @import url("XCityHud.uss");
+@import url("XCityPanels.uss");

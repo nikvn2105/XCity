@@ -2,13 +2,82 @@
 using System;
 using System.Collections;
 using UnityEngine;
-using UnityEngine.UI;
+using UnityEngine.UIElements;
+using Button = UnityEngine.UIElements.Button;
 
 namespace XCity
 {
     public partial class XCityBootstrap
     {
+        private bool _panelPreviewFailed;
+
         private IEnumerator CaptureSettingsPreview()
+        {
+            yield return PreparePanelPreview();
+            if (!PreviewStep(() =>
+            {
+                ToggleSettings();
+                Expect(SettingsOpen && _settingsTab == 0, "Opening settings did not select the controls tab.");
+            })) yield break;
+
+            string[] names = { "controls", "graphics", "audio", "gameplay" };
+            for (int i = 0; i < names.Length; i++)
+            {
+                int tab = i;
+                if (!PreviewStep(() =>
+                {
+                    PreviewClick(_settingsTabBar[tab]);
+                    VerifySettingsTab(tab);
+                })) yield break;
+                yield return PanelShot(_settingsScreen.Panel, "settings-" + names[i]);
+                if (_panelPreviewFailed) yield break;
+            }
+            if (!PreviewStep(() =>
+            {
+                PreviewClick(_settingsScreen.Panel.Q<Button>(className: "x-close"));
+                Expect(!SettingsOpen && !_settingsScreen.Shown, "The close button did not close settings.");
+            })) yield break;
+            Debug.Log($"XCITY_SETTINGS {Screen.width}x{Screen.height} tabs=4 layout=pass");
+            Application.Quit();
+        }
+
+        private void VerifySettingsTab(int index)
+        {
+            Expect(_settingsTabBar.Selected == index, "The settings tab bar did not select the tab.");
+            for (int i = 0; i < _settingsPages.Length; i++)
+                Expect(_settingsPages[i].style.display.value == (i == index ? DisplayStyle.Flex : DisplayStyle.None),
+                    "The settings tab and visible page disagree.");
+            var sliders = _settingsPages[index].Query<XSlider>().ToList();
+            switch (index)
+            {
+                case 0:
+                    Expect(sliders.Count == 3 && sliders[0].Value == _cameraSensitivity &&
+                        sliders[1].Value == _cameraPanSensitivity && sliders[2].Value == _cameraHeightSensitivity,
+                        "Camera preferences are missing from the controls tab.");
+                    break;
+                case 1:
+                    Expect(_graphicsChoice.Selected == _graphicsLevel &&
+                        _frameRateChoice.Selected == Array.IndexOf(FrameRates, _frameRate),
+                        "The display settings do not show the current values.");
+                    PreviewClick(_fpsCounterChoice[1]);
+                    Expect(_fpsText != null && _fpsText.gameObject.activeSelf, "The FPS choice did not show the counter.");
+                    PreviewClick(_fpsCounterChoice[0]);
+                    Expect(!_fpsText.gameObject.activeSelf && _fpsCounterChoice.Selected == 0, "The FPS choice did not hide the counter.");
+                    break;
+                case 2:
+                    Expect(sliders.Count == AudioVolumeLabels.Length, "A volume control is missing.");
+                    for (int i = 0; i < sliders.Count; i++)
+                        Expect(sliders[i].Value == _audio.Volume((AudioVolume)i), "A volume slider did not load its saved value.");
+                    break;
+                case 3:
+                    Expect(_quickBuildChoice.Selected == (_quickBuildV2 ? 1 : 0) &&
+                        _crashLogCopy.parent.parent == _settingsPages[3], "The gameplay tab is missing quick build or crash log controls.");
+                    break;
+            }
+        }
+
+        // The city in daylight behind the panels, like the HUD capture.
+        private IEnumerator PreparePanelPreview()
         {
             Application.runInBackground = true;
             _simSpeed = 0f;
@@ -21,98 +90,101 @@ namespace XCity
             _dayNight.SetMode(LightingMode.Day);
             UpdateCameraTransform();
             DrawWorldV2();
-            ToggleSettings();
-            if (!SettingsOpen || _settingsTab != 0)
-            {
-                Debug.LogError("Opening settings did not select the controls tab.");
-                Application.Quit(1);
-                yield break;
-            }
-
-            string[] names = { "controls", "graphics", "audio", "gameplay" };
-            for (int i = 0; i < names.Length; i++)
-            {
-                yield return null;
-                try
-                {
-                    _settingsTabs[i].onClick.Invoke();
-                    Canvas.ForceUpdateCanvases();
-                    VerifySettingsPage(i);
-                }
-                catch (Exception error)
-                {
-                    Debug.LogException(error);
-                    Application.Quit(1);
-                    yield break;
-                }
-                yield return new WaitForSecondsRealtime(.12f);
-                yield return new WaitForEndOfFrame();
-                try { WriteUiKitPreviewFrame("settings-" + names[i] + ".png"); }
-                catch (Exception error)
-                {
-                    Debug.LogException(error);
-                    Application.Quit(1);
-                    yield break;
-                }
-            }
-            ToggleSettings();
-            if (SettingsOpen)
-            {
-                Debug.LogError("Settings did not close after switching tabs.");
-                Application.Quit(1);
-                yield break;
-            }
-            Debug.Log($"XCITY_SETTINGS {Screen.width}x{Screen.height} tabs=4 controls=3 audio=4");
-            Application.Quit();
         }
 
-        private void VerifySettingsPage(int index)
+        // Runs a step of a capture; a failure quits with an error code.
+        private bool PreviewStep(Action step)
         {
-            for (int i = 0; i < _settingsPages.Length; i++)
+            try
             {
-                if (_settingsPages[i].gameObject.activeInHierarchy != (i == index) ||
-                    _settingsTabs[i].colors.normalColor != (i == index ? UiTheme.Selected : UiTheme.Button))
-                    throw new InvalidOperationException("The settings tab and visible page disagree.");
+                step();
+                return true;
             }
-
-            var page = _settingsPages[index];
-            var bounds = BoundsOnCanvas(page);
-            foreach (RectTransform row in page)
+            catch (Exception error)
             {
-                var rowBounds = BoundsOnCanvas(row);
-                if (rowBounds.yMin < bounds.yMin - .5f || rowBounds.yMax > bounds.yMax + .5f)
-                    throw new InvalidOperationException($"Settings row {row.name} clips on tab {index}. Page {bounds}. Row {rowBounds}.");
-            }
-            switch (index)
-            {
-                case 0:
-                    var sliders = page.GetComponentsInChildren<Slider>();
-                    if (sliders.Length != 3 ||
-                        sliders[0].value != _cameraSensitivity || sliders[1].value != _cameraPanSensitivity ||
-                        sliders[2].value != _cameraHeightSensitivity)
-                        throw new InvalidOperationException("Camera preferences are missing from the controls tab.");
-                    break;
-                case 1:
-                    if (page.GetComponentsInChildren<Button>().Length != GraphicsLabels.Length + FrameRates.Length + 3 ||
-                        _graphicsButtons[_graphicsLevel].colors.normalColor != UiTheme.Selected ||
-                        _frameRateButtons[Array.IndexOf(FrameRates, _frameRate)].colors.normalColor != UiTheme.Selected)
-                        throw new InvalidOperationException("The display settings are incomplete.");
-                    break;
-                case 2:
-                    var volumes = page.GetComponentsInChildren<Slider>();
-                    if (volumes.Length != AudioVolumeLabels.Length)
-                        throw new InvalidOperationException("A volume control is missing.");
-                    for (int i = 0; i < volumes.Length; i++)
-                        if (volumes[i].value != _audio.Volume((AudioVolume)i))
-                            throw new InvalidOperationException("A volume slider did not load its saved value.");
-                    break;
-                case 3:
-                    if (page.Find("QuickBuild") == null ||
-                        !_crashLogCopy.gameObject.activeInHierarchy || !_crashLogClear.gameObject.activeInHierarchy)
-                        throw new InvalidOperationException("The gameplay tab is missing quick build or crash log controls.");
-                    break;
+                Debug.LogException(error);
+                _panelPreviewFailed = true;
+                Application.Quit(1);
+                return false;
             }
         }
+
+        // Waits for the 200 ms panel transition, checks the layout, then saves the screen.
+        private IEnumerator PanelShot(VisualElement panel, string name)
+        {
+            yield return new WaitForSecondsRealtime(.35f);
+            yield return new WaitForEndOfFrame();
+            PreviewStep(() =>
+            {
+                VerifyPanelLayout(panel, name);
+                WriteUiKitPreviewFrame(name + ".png");
+            });
+        }
+
+        private static void Expect(bool condition, string issue)
+        {
+            if (!condition) throw new InvalidOperationException(issue);
+        }
+
+        // A button press as the player makes it, so the click sound and the handler both run.
+        private static void PreviewClick(VisualElement button)
+        {
+            Expect(button != null, "A preview button is missing.");
+            using var submit = NavigationSubmitEvent.GetPooled();
+            submit.target = button;
+            button.SendEvent(submit);
+        }
+
+        private void VerifyPanelLayout(VisualElement panel, string screen)
+        {
+            Rect safe = _ui.TopSafe.worldBound, screenRect = _ui.Top.worldBound;
+            Expect(Inside(safe, screenRect), $"{screen}: the safe area {safe} leaves the screen {screenRect}.");
+            Expect(Inside(panel.worldBound, safe), $"{screen}: the panel {panel.worldBound} leaves the safe area {safe}.");
+            VerifyChildren(panel, screen);
+        }
+
+        // In-flow children stay inside their parent and apart from each other; text fits; buttons are touch-sized.
+        private static void VerifyChildren(VisualElement parent, string screen)
+        {
+            Rect bounds = parent.contentContainer.worldBound;
+            VisualElement previous = null;
+            foreach (var child in parent.Children())
+            {
+                if (child.resolvedStyle.display == DisplayStyle.None) continue;
+                string name = $"{screen}: {Describe(child)}";
+                if (child.resolvedStyle.position == Position.Relative)
+                {
+                    Expect(Inside(child.worldBound, bounds), $"{name} {child.worldBound} leaves its parent {bounds}.");
+                    Expect(previous == null || !Overlap(previous.worldBound, child.worldBound),
+                        $"{name} overlaps {Describe(previous)}.");
+                    previous = child;
+                }
+                if (child is Button button)
+                    Expect(button.worldBound.width >= 43.5f && button.worldBound.height >= 43.5f,
+                        $"{name} is {button.worldBound.size}, under 44 pt.");
+                if (child is TextElement text && !string.IsNullOrEmpty(text.text) && !child.ClassListContains("x-ellipsis"))
+                {
+                    Rect box = text.contentRect;
+                    bool wraps = text.resolvedStyle.whiteSpace == WhiteSpace.Normal;
+                    Vector2 need = text.MeasureTextSize(text.text, box.width, wraps ? VisualElement.MeasureMode.Exactly :
+                        VisualElement.MeasureMode.Undefined, 0f, VisualElement.MeasureMode.Undefined);
+                    Expect(need.x <= box.width + 1f && need.y <= box.height + 1f,
+                        $"{name} clips \"{text.text}\": needs {need}, has {box.size}.");
+                }
+                VerifyChildren(child, screen);
+            }
+        }
+
+        private static string Describe(VisualElement element) =>
+            element == null ? "nothing" : element is TextElement text && !string.IsNullOrEmpty(text.text) ? $"\"{text.text}\"" :
+            $"{element.GetType().Name}.{string.Join(".", element.GetClasses())}";
+
+        private static bool Inside(Rect inner, Rect outer) =>
+            inner.xMin >= outer.xMin - .5f && inner.yMin >= outer.yMin - .5f &&
+            inner.xMax <= outer.xMax + .5f && inner.yMax <= outer.yMax + .5f;
+
+        private static bool Overlap(Rect a, Rect b) =>
+            a.xMin < b.xMax - .5f && b.xMin < a.xMax - .5f && a.yMin < b.yMax - .5f && b.yMin < a.yMax - .5f;
     }
 }
 #endif

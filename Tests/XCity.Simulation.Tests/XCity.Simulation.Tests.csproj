@@ -50,6 +50,7 @@
     <Compile Include="../../Assets/Scripts/Ui/UiScale.cs" Link="Ui/UiScale.cs" />
     <Compile Include="../../Assets/Scripts/Ui/RoundedRectMesh.cs" Link="Ui/RoundedRectMesh.cs" />
     <Compile Include="../../Assets/Scripts/Ui/HudFormat.cs" Link="Ui/HudFormat.cs" />
+    <Compile Include="../../Assets/Scripts/Ui/ChartScale.cs" Link="Ui/ChartScale.cs" />
     <Compile Include="../../Assets/Scripts/BuildPickerLayout.cs" Link="Display/BuildPickerLayout.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/StreetActivity.cs" Link="Display/StreetActivity.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/CitySaveSummary.cs" Link="Simulation/CitySaveSummary.cs" />
