@@ -176,10 +176,7 @@ namespace XCity
                         _sirenCooldown = 3.5f;
                     }
                 }
-                float hour = (float)(GameClock.ClockMinutes(GameClock.CycleAt(_worldV2.City.Economy.TickCount,
-                    _worldV2.TickRemainder)) / 60);
-                _audio.Update(Time.deltaTime, _worldV2.SampleAudio(_camTarget), hour, _cam.transform.position.y - _camTarget.y,
-                    0, false, 0);
+                UpdateAudioMixV2();
             }
         }
 
@@ -334,6 +331,7 @@ namespace XCity
             };
             if (placement != null) _worldV2.RememberChange(placement.Undo, placement.Redo);
             if (!ok) { ShowToast(UiText.InvalidBuildingSite, ChipKind.Warning, UiIcon.Info); return; }
+            _audio?.PlayUpgrade();
             XCityHaptics.Build();
             SelectTool(BuildTool.Pan);
             InspectV2(owner.Footprint.Center);
@@ -661,6 +659,7 @@ namespace XCity
                 }
                 _worldV2.RememberChange(placement.Undo, placement.Redo);
             }
+            _audio?.PlayBuild(_activeTool == BuildTool.CustomPark ? BuildMaterialKind.Nature : BuildMaterialKind.Default);
             XCityHaptics.Build();
             CancelWorldGestureV2();
         }
@@ -750,13 +749,14 @@ namespace XCity
 
         private void ConfirmManualPlacementV2()
         {
-            if (!_worldV2.PlaceBuilding(_activeBuildingModel, _placementPointV2, _activeTool == BuildTool.RailFreightStation))
+            BuildingModel placedModel = _activeBuildingModel;
+            if (!_worldV2.PlaceBuilding(placedModel, _placementPointV2, _activeTool == BuildTool.RailFreightStation))
             {
                 ShowToast(UiText.InvalidBuildingSite, ChipKind.Warning, UiIcon.Info);
                 return;
             }
             CancelWorldGestureV2();
-            _audio?.PlayBuild();
+            _audio?.PlayBuild(ClassifyBuildMaterial(placedModel));
             XCityHaptics.Build();
         }
 
@@ -1230,6 +1230,7 @@ namespace XCity
                 _worldV2.City.Zones.SyncWithRoadNetwork();
                 _elevationAdjustedV2 = false;
                 _liftV2 = 0;
+                _audio?.PlayBuild(_activeTool == BuildTool.Bridge ? BuildMaterialKind.PortConcrete : BuildMaterialKind.RoadAsphalt);
                 XCityHaptics.Build();
                 CancelWorldGestureV2();
             }

@@ -17,6 +17,8 @@ namespace XCity.V2
             new Vector3(MapGenerator.Size * 4f, 576f, MapGenerator.Size * 4f));
         private static readonly int InstanceStrobePropId = Shader.PropertyToID("_InstanceStrobe");
 
+        private static bool _warnedMissingInstancedMaterial;
+
         private sealed class TemplateBatch
         {
             public readonly VehicleTemplate Template;
@@ -60,7 +62,19 @@ namespace XCity.V2
             _fleet.MarkDynamic();
             _fleet.bounds = CityBounds;
             _root.AddComponent<MeshFilter>().sharedMesh = _fleet;
-            _paint = new Material(Resources.Load<Shader>("XCityVertexColor"));
+            // Strip Unused needs the Resources material to retain the INSTANCING_ON variant in player builds.
+            var instanced = Resources.Load<Material>("XCityVertexColorInstanced");
+            if (instanced != null)
+                _paint = new Material(instanced);
+            else
+            {
+                if (!_warnedMissingInstancedMaterial)
+                {
+                    Debug.LogWarning("Missing Resources/XCityVertexColorInstanced.mat. Player builds may strip GPU instancing.");
+                    _warnedMissingInstancedMaterial = true;
+                }
+                _paint = new Material(Resources.Load<Shader>("XCityVertexColor"));
+            }
             _paint.enableInstancing = true;
             _fleetRenderer = _root.AddComponent<MeshRenderer>();
             _fleetRenderer.sharedMaterial = _paint;

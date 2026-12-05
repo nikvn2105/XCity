@@ -78,225 +78,151 @@ namespace XCity
 
         private static readonly Color32[] TubeWallPalette =
         {
-            new Color32(230, 216, 186, 255), // Hanoi warm cream (vàng kem)
-            new Color32(174, 208, 198, 255), // celadon jade (xanh ngọc nhạt)
-            new Color32(222, 195, 142, 255), // heritage ochre (vàng nghệ dịu)
-            new Color32(226, 207, 196, 255)  // warm blush ivory (hồng kem)
-        };
-
-        private static readonly Color32[] TubeTrimPalette =
-        {
-            new Color32(182, 118, 92, 255),
-            new Color32(236, 232, 222, 255),
-            new Color32(238, 228, 204, 255),
-            new Color32(96, 108, 118, 255)
+            new Color32(209, 195, 172, 255), new Color32(171, 182, 170, 255),
+            new Color32(197, 171, 132, 255), new Color32(202, 185, 176, 255)
         };
 
         private static readonly Color32[] TubeRoofPalette =
         {
-            new Color32(168, 165, 158, 255), // flat terrace concrete
-            new Color32(158, 164, 160, 255), // flat terrace concrete
-            new Color32(62, 114, 122, 255),  // jade-teal corrugated steel
-            new Color32(148, 68, 58, 255)    // oxide-red corrugated steel
+            new Color32(135, 133, 125, 255), new Color32(121, 128, 124, 255),
+            new Color32(69, 93, 100, 255), new Color32(119, 77, 69, 255)
         };
-
-        private static readonly Color32 TubePartyWall = new Color32(198, 194, 186, 255);
-        private static readonly Color32 TubeShutterMetal = new Color32(150, 156, 162, 255);
-        private static readonly Color32 TubeShutterLine = new Color32(92, 98, 106, 255);
-        private static readonly Color32 TubeGateTeal = new Color32(62, 114, 116, 255);
-        private static readonly Color32 TubeDoorRecess = new Color32(46, 54, 62, 255);
 
         internal static void BuildTubeHouse(MeshBuilder mesh, float width, float depth, float height, int style,
             Vector3 center, bool detailed, int quarterTurns = 0, byte level = 1)
         {
             int variant = ((style % TubeWallPalette.Length) + TubeWallPalette.Length) % TubeWallPalette.Length;
-            int storeys = Mathf.Clamp(Mathf.RoundToInt(height / V2.BuildingManagerV2.ResidentialStorey),
+            float storey = V2.BuildingManagerV2.ResidentialStorey;
+            int floors = Mathf.Clamp(Mathf.RoundToInt(height / storey),
                 V2.BuildingManagerV2.MinTubeHouseStoreys, V2.BuildingManagerV2.MaxTubeHouseStoreys);
-            int effLevel = System.Math.Max((int)level, storeys - V2.BuildingManagerV2.MinTubeHouseStoreys + 1);
-            float storeyH = V2.BuildingManagerV2.ResidentialStorey;
-            float wallH = storeys * storeyH;
+            int finish = Mathf.Clamp(Mathf.Max(level, floors - V2.BuildingManagerV2.MinTubeHouseStoreys + 1), 1, 3);
+            float wallH = floors * storey;
 
-            Color32 wall = TubeWallPalette[variant];
-            Color32 trim = TubeTrimPalette[variant];
-            Color32 roof = TubeRoofPalette[variant];
+            var wall = TubeWallPalette[variant];
+            var roof = TubeRoofPalette[variant];
+            var metal = new Color32(43, 47, 54, 255);
+            var stone = new Color32(137, 133, 126, 255);
+            var glass = new Color32(80, 107, 117, 255);
+            var wood = new Color32(131, 98, 75, 255);
+            var party = new Color32(180, 177, 169, 255);
 
-            // Keep a narrow 0.10 m party-wall seam so adjacent 4 m lots stand tightly without Z-fighting.
-            float bodyW = Mathf.Max(2.5f, width - 0.10f);
-            const float balconyDepth = 0.90f;
-            const float frontMargin = 0.05f;
-            const float backMargin = 0.25f;
-            float frontZ = depth * 0.5f - frontMargin - balconyDepth;
-            float backZ = -depth * 0.5f + backMargin;
-            float bodyD = Mathf.Max(4f, frontZ - backZ);
-            float bodyZ = (frontZ + backZ) * 0.5f;
+            float bodyW = Mathf.Max(2.5f, width - .10f);
+            float half = bodyW * .5f;
+            const float balconyDepth = .90f, frontMargin = .05f;
+            float front = depth * .5f - frontMargin - balconyDepth;
+            float back = -depth * .5f + .25f;
+            float bodyD = Mathf.Max(4f, front - back);
+            float bodyZ = (front + back) * .5f;
 
-            mesh.SetFrame(center + Vector3.up * 0.02f, quarterTurns);
-            if (!detailed)
+            mesh.SetFrame(center + Vector3.up * .02f, quarterTurns);
+            mesh.AddFlatQuad(-half, front, half, depth * .5f - frontMargin, .02f, LotPaving);
+            if (detailed)
             {
-                mesh.AddSimpleBox(new Vector3(0f, wallH * 0.5f, 0f),
-                    new Vector3(bodyW, wallH, depth - 0.30f), wall, roof);
-                mesh.SetFrame(Vector3.zero, 0);
-                return;
+                mesh.AddQuad(new Vector3(half, 0, front), new Vector3(half, 0, back), new Vector3(half, wallH, back),
+                    new Vector3(half, wallH, front), Vector3.right, party, BuildingSurface.Masonry);
+                mesh.AddQuad(new Vector3(-half, 0, back), new Vector3(-half, 0, front), new Vector3(-half, wallH, front),
+                    new Vector3(-half, wallH, back), Vector3.left, party, BuildingSurface.Masonry);
+                mesh.AddFlatQuad(-half, back, half, front, wallH, roof);
+                Color32 entry = variant switch
+                {
+                    0 => glass, 1 => metal, 2 => new Color32(91, 109, 101, 255),
+                    _ => new Color32(129, 131, 129, 255)
+                };
+                ZonedFacadeGeometry.TubeElevation(mesh, new Vector3(0, 0, bodyZ), bodyW, bodyD, storey, floors,
+                    finish, variant, wall, glass, entry);
+                mesh.AddSimpleBox(new Vector3(0, .076f, front + .23f),
+                    new Vector3(bodyW * .82f, .15f, .47f), stone, LotPaving);
+            }
+            else
+                mesh.AddSimpleBox(new Vector3(0, wallH * .5f, bodyZ), new Vector3(bodyW, wallH, bodyD), wall, roof);
+
+            for (int floor = 1; floor < floors; floor++)
+            {
+                float y = floor * storey;
+                if (finish == 1 && floor > 1)
+                {
+                    if (detailed)
+                        mesh.AddSimpleBox(new Vector3(0, y + 1f, front + .055f), new Vector3(bodyW * .70f, .08f, .16f), stone, stone);
+                    continue;
+                }
+
+                float projection = finish == 1 ? .59f : balconyDepth - .035f;
+                float railZ = front + projection - .045f;
+                float balconyW = bodyW * (variant == 1 ? .93f : .84f);
+                mesh.AddBox(new Vector3(0, y - .095f, front + projection * .5f),
+                    new Vector3(balconyW, .19f, projection), ZonedFacadeGeometry.Shade(stone, .72f), stone, bottom: true);
+                if (!detailed) continue;
+                float outer = balconyW * .5f - .04f;
+                mesh.AddSimpleBox(new Vector3(0, y + .98f, railZ), new Vector3(balconyW, .053f, .06f), metal, metal);
+                for (int post = -1; post <= 1; post++)
+                    mesh.AddSimpleBox(new Vector3(post * outer, y + .49f, railZ),
+                        new Vector3(.053f, .98f, .053f), metal, metal);
+                for (int side = -1; side <= 1; side += 2)
+                    mesh.AddSimpleBox(new Vector3(side * outer, y + .97f, front + projection * .5f),
+                        new Vector3(.055f, .048f, projection - .09f), metal, metal);
+                if (finish >= 2)
+                    mesh.AddBox(new Vector3(0, y + .55f, railZ - .029f), new Vector3(balconyW - .16f, .62f, .036f),
+                        new Color32(91, 118, 126, 255), metal, wallSurface: BuildingSurface.Panel);
+                if (finish >= 2 && (variant == 0 || variant == 2))
+                {
+                    for (int fin = 0; fin < 3; fin++)
+                        mesh.AddSimpleBox(new Vector3(outer - .12f - fin * .17f, y + 1.44f, front + projection * .58f),
+                            new Vector3(.055f, 2.88f, .13f), variant == 0 ? wood : stone, metal);
+                }
+                if (finish == 3 && floor == 1)
+                    mesh.AddSimpleBox(new Vector3(-outer * .54f, y + .12f, railZ - .19f),
+                        new Vector3(.72f, .24f, .30f), stone, new Color32(88, 105, 77, 255));
             }
 
-            float hx = bodyW * 0.5f;
-            Color32 backWall = Darken(wall, 0.92f);
-            // Main shaft: painted front (+Z), muted back (-Z), windowless cement party walls (±X), roof deck (+Y).
-            mesh.AddQuad(new Vector3(-hx, 0f, frontZ), new Vector3(hx, 0f, frontZ),
-                new Vector3(hx, wallH, frontZ), new Vector3(-hx, wallH, frontZ), Vector3.forward, wall, BuildingSurface.Masonry);
-            mesh.AddQuad(new Vector3(hx, 0f, backZ), new Vector3(-hx, 0f, backZ),
-                new Vector3(-hx, wallH, backZ), new Vector3(hx, wallH, backZ), Vector3.back, backWall, BuildingSurface.Masonry);
-            mesh.AddQuad(new Vector3(hx, 0f, frontZ), new Vector3(hx, 0f, backZ),
-                new Vector3(hx, wallH, backZ), new Vector3(hx, wallH, frontZ), Vector3.right, TubePartyWall, BuildingSurface.Masonry);
-            mesh.AddQuad(new Vector3(-hx, 0f, backZ), new Vector3(-hx, 0f, frontZ),
-                new Vector3(-hx, wallH, frontZ), new Vector3(-hx, wallH, backZ), Vector3.left, TubePartyWall, BuildingSurface.Masonry);
-            mesh.AddQuad(new Vector3(-hx, wallH, frontZ), new Vector3(hx, wallH, frontZ),
-                new Vector3(hx, wallH, backZ), new Vector3(-hx, wallH, backZ), Vector3.up, roof, BuildingSurface.Roof);
-
-            // Front threshold paving beneath the projecting 2nd-floor balcony.
-            mesh.AddFlatQuad(-hx, frontZ, hx, depth * 0.5f - frontMargin, 0.02f, LotPaving);
-
-            var bodyCenter = new Vector3(0f, wallH * 0.5f, bodyZ);
-            var bodySize = new Vector3(bodyW, wallH, bodyD);
-            var detailSize = new Vector3(bodyW, wallH, bodyD + 0.02f);
-
-            // Ground floor: variant 3 commercial rolling shutter + signboard; 0 modern glass; 1 neoclassical iron; 2 breeze-block gate.
-            float doorHalf = bodyW * 0.38f;
-            const float doorTop = 2.58f;
-            bool rollingShutter = variant == 3 || variant == 2;
-            mesh.AddFacadeRect(bodyCenter, bodySize, 0, -doorHalf, doorHalf, 0.04f, doorTop,
-                variant == 0 ? WindowGlass : rollingShutter ? TubeShutterMetal : TubeDoorRecess,
-                variant == 0 ? BuildingSurface.Glazing : BuildingSurface.Panel);
-            mesh.AddFacadeRect(bodyCenter, detailSize, 0, -doorHalf - 0.06f, doorHalf + 0.06f,
-                doorTop, doorTop + 0.28f, trim, BuildingSurface.Panel);
-            if (rollingShutter)
-            {
-                for (int slat = 1; slat <= 3; slat++)
-                {
-                    float sy = slat * 0.62f;
-                    mesh.AddFacadeRect(bodyCenter, detailSize, 0, -doorHalf + 0.04f, doorHalf - 0.04f,
-                        sy, sy + 0.07f, TubeShutterLine, BuildingSurface.Panel);
-                }
-            }
-            else if (variant == 1)
-            {
-                for (int bar = -1; bar <= 1; bar++)
-                {
-                    float bx = bar * doorHalf * 0.58f;
-                    mesh.AddFacadeRect(bodyCenter, detailSize, 0, bx - 0.14f, bx + 0.14f,
-                        0.08f, doorTop - 0.04f, VnResIronDark, BuildingSurface.Panel);
-                }
-            }
-            if (variant == 3 || effLevel >= 3)
-            {
-                // Ground-floor shop signboard (Level 3 upgrades to glowing night LED signboard)
-                Color32 signColor = effLevel >= 3 ? new Color32(250, 212, 92, 3) : VnResSignRed;
-                Color32 signTop = effLevel >= 3 ? new Color32(96, 224, 245, 3) : VnResGoldAccent;
-                mesh.AddBox(new Vector3(0f, doorTop + 0.55f, frontZ + 0.22f),
-                    new Vector3(bodyW * 0.94f, 0.72f, 0.24f), signColor, signTop);
-            }
-
-            // Upper floors: 4 distinct Vietnamese facade treatments + 0.90 m projecting balcony.
-            float balconyW = bodyW * 0.92f;
-            Color32 balconyBody = variant == 0 ? VnResWood : variant == 1 ? VnResIronDark : variant == 2 ? VnResPaving : trim;
-            Color32 balconyFloor = Darken(ConcreteLight, 0.72f);
-            Color32 railAccent = variant == 0 ? VnResGlassBlue : variant == 1 ? VnResGoldAccent : variant == 2 ? trim : Darken(wall, 0.80f);
-            float balconyZ = frontZ + balconyDepth * 0.5f;
-            var balconySize = new Vector3(balconyW, 1.05f, balconyDepth);
-            for (int floor = 1; floor < storeys; floor++)
-            {
-                float y0 = floor * storeyH;
-                var balconyCenter = new Vector3(0f, y0 + 0.525f, balconyZ);
-                mesh.AddBox(balconyCenter, balconySize, balconyBody, balconyFloor, bottom: true,
-                    wallSurface: BuildingSurface.Masonry, topSurface: BuildingSurface.Plain);
-                mesh.AddFacadeRect(balconyCenter, balconySize, 0, -balconyW * 0.46f, balconyW * 0.46f,
-                    y0 + 0.88f, y0 + 1.02f, railAccent, BuildingSurface.Panel);
-
-                if (variant == 0)
-                {
-                    // Vertical warm-wood louvers (lam gỗ hiện đại)
-                    mesh.AddBox(new Vector3(-hx + 0.26f, y0 + storeyH * 0.5f, balconyZ + 0.18f),
-                        new Vector3(0.24f, storeyH - 0.2f, 0.18f), VnResWood, VnResWood);
-                    mesh.AddBox(new Vector3(hx - 0.26f, y0 + storeyH * 0.5f, balconyZ + 0.18f),
-                        new Vector3(0.24f, storeyH - 0.2f, 0.18f), VnResWood, VnResWood);
-                }
-                else if (variant == 1)
-                {
-                    // Neoclassical pilasters & iron railing bars
-                    mesh.AddBox(new Vector3(-hx + 0.22f, y0 + storeyH * 0.5f, frontZ + 0.10f),
-                        new Vector3(0.26f, storeyH, 0.20f), VnResLineWhite, VnResLineWhite);
-                    mesh.AddBox(new Vector3(hx - 0.22f, y0 + storeyH * 0.5f, frontZ + 0.10f),
-                        new Vector3(0.26f, storeyH, 0.20f), VnResLineWhite, VnResLineWhite);
-                }
-                else if (variant == 2)
-                {
-                    // Breeze-block screen accent (gạch bông gió)
-                    mesh.AddBox(new Vector3(hx - 0.55f, y0 + storeyH * 0.58f, balconyZ + 0.25f),
-                        new Vector3(bodyW * 0.34f, storeyH * 0.72f, 0.18f), VnResPaving, trim);
-                }
-
-                Color32 frontGlass = (floor + variant) % 3 == 0 ? LitWindowGlass : WindowGlass;
-                mesh.AddFacadeRect(bodyCenter, bodySize, 0, -bodyW * 0.34f, bodyW * 0.34f,
-                    y0 + 0.95f, y0 + 2.55f, frontGlass, BuildingSurface.Glazing);
-                mesh.AddFacadeRect(bodyCenter, bodySize, 1, -bodyW * 0.28f, bodyW * 0.28f,
-                    y0 + 1.05f, y0 + 2.30f, WindowGlass, BuildingSurface.Glazing);
-                if (effLevel >= 2)
-                {
-                    // Level 2+: tempered glass balcony panel + outdoor AC condenser unit (dàn nóng điều hòa)
-                    mesh.AddFacadeRect(balconyCenter, balconySize, 0, -balconyW * 0.42f, balconyW * 0.42f,
-                        y0 + 0.14f, y0 + 0.86f, VnResGlassBlue, BuildingSurface.Glazing);
-                    mesh.AddBox(new Vector3(-hx + 0.48f, y0 + 0.55f, balconyZ + 0.08f),
-                        new Vector3(0.68f, 0.52f, 0.30f), VnResLineWhite, TubeShutterLine);
-                }
-            }
-
-            // Roof: flat terrace with stair penthouse (tum thang) on variants 0 & 1; low-slope metal roof on variants 2 & 3.
             if (variant < 2)
             {
-                mesh.AddBox(new Vector3(0f, wallH + 0.40f, frontZ - 0.14f),
-                    new Vector3(bodyW, 0.80f, 0.28f), wall, trim, wallSurface: BuildingSurface.Masonry);
-                float tumW = bodyW * 0.68f;
-                float tumD = Mathf.Min(5.2f, bodyD * 0.30f);
-                const float tumH = 2.30f;
-                var tumCenter = new Vector3(0f, wallH + tumH * 0.5f, bodyZ - bodyD * 0.10f);
-                var tumSize = new Vector3(tumW, tumH, tumD);
-                mesh.AddBox(tumCenter, tumSize, wall, roof, wallSurface: BuildingSurface.Masonry, topSurface: BuildingSurface.Roof);
-                mesh.AddFacadeRect(tumCenter, tumSize, 0, -tumW * 0.26f, tumW * 0.26f,
-                    wallH + 0.15f, wallH + 1.85f, WindowGlass, BuildingSurface.Glazing);
+                float parapet = finish == 1 ? .34f : .68f;
+                mesh.AddSimpleBox(new Vector3(0, wallH + parapet * .5f, front - .09f),
+                    new Vector3(bodyW, parapet, .18f), wall, stone);
+                if (detailed)
+                    mesh.AddSimpleBox(new Vector3(0, wallH + parapet + .03f, front - .09f),
+                        new Vector3(bodyW, .06f, .24f), stone, stone);
+                if (finish >= 2)
+                {
+                    var stair = new Vector3(-bodyW * .13f, wallH, bodyZ - bodyD * .23f);
+                    mesh.AddSimpleBox(stair + Vector3.up * .98f, new Vector3(bodyW * .53f, 1.96f, Mathf.Min(3.3f, bodyD * .28f)),
+                        wall, roof);
+                    if (detailed)
+                    {
+                        var tank = new Vector3(bodyW * .27f, wallH, bodyZ + bodyD * .17f);
+                        mesh.AddCylinder(tank, .32f, .32f, .45f, 6, metal, true, metal);
+                        mesh.AddCylinder(tank + Vector3.up * .45f, .42f, .40f, .82f, 10, stone, true, party);
+                    }
+                }
+                if (finish >= 3)
+                    ZonedFacadeGeometry.RoofPlant(mesh, new Vector3(-bodyW * .14f, wallH, front - Mathf.Min(bodyD * .15f, 1.5f)),
+                        bodyW * .55f, Mathf.Min(2.5f, bodyD * .19f), detailed, commercial: false);
             }
             else
             {
-                mesh.AddBox(new Vector3(0f, wallH + 0.28f, frontZ - 0.12f),
-                    new Vector3(bodyW, 0.56f, 0.24f), wall, trim, wallSurface: BuildingSurface.Masonry);
-                float yLow = wallH + 0.24f;
-                float yHigh = wallH + 1.08f;
-                float roofFront = frontZ - 0.04f;
-                float roofBack = backZ + 0.04f;
-                Color32 fascia = Darken(roof, 0.82f);
-                mesh.AddQuad(new Vector3(-hx, yLow, roofFront), new Vector3(hx, yLow, roofFront),
-                    new Vector3(hx, yHigh, roofBack), new Vector3(-hx, yHigh, roofBack),
-                    new Vector3(0f, 1f, 0.12f), roof, BuildingSurface.Roof);
-                mesh.AddQuad(new Vector3(hx, wallH, roofBack), new Vector3(-hx, wallH, roofBack),
-                    new Vector3(-hx, yHigh, roofBack), new Vector3(hx, yHigh, roofBack),
-                    Vector3.back, backWall, BuildingSurface.Masonry);
-                mesh.AddQuad(new Vector3(-hx, wallH, roofFront), new Vector3(hx, wallH, roofFront),
-                    new Vector3(hx, yLow, roofFront), new Vector3(-hx, yLow, roofFront),
-                    Vector3.forward, fascia, BuildingSurface.Panel);
-                mesh.AddTriangle(new Vector3(hx, wallH, roofFront), new Vector3(hx, wallH, roofBack),
-                    new Vector3(hx, yHigh, roofBack), Vector3.right, TubePartyWall, BuildingSurface.Masonry);
-                mesh.AddTriangle(new Vector3(-hx, wallH, roofBack), new Vector3(-hx, wallH, roofFront),
-                    new Vector3(-hx, yHigh, roofBack), Vector3.left, TubePartyWall, BuildingSurface.Masonry);
-            }
-            if (effLevel >= 3)
-            {
-                // Level 3: rooftop terrace shade canopy (mái che sân thượng) + stair penthouse (tum)
-                float canopyY = wallH + 2.55f;
-                mesh.AddBox(new Vector3(0f, canopyY, frontZ - 1.1f),
-                    new Vector3(bodyW * 0.94f, 0.14f, 2.6f), VnResRoofNavy, VnResRoofNavy,
-                    wallSurface: BuildingSurface.Roof, topSurface: BuildingSurface.Roof);
-                for (int sx = -1; sx <= 1; sx += 2)
-                    mesh.AddBox(new Vector3(sx * (hx - 0.18f), wallH + 1.28f, frontZ - 0.15f),
-                        new Vector3(0.14f, 2.56f, 0.14f), VnResIronDark, VnResIronDark);
+                float high = wallH + .86f;
+                mesh.AddQuad(new Vector3(-half, wallH, front), new Vector3(half, wallH, front),
+                    new Vector3(half, high, back), new Vector3(-half, high, back), Vector3.up, roof, BuildingSurface.Roof);
+                mesh.AddQuad(new Vector3(half, wallH, back), new Vector3(-half, wallH, back), new Vector3(-half, high, back),
+                    new Vector3(half, high, back), Vector3.back, wall, BuildingSurface.Masonry);
+                mesh.AddTriangle(new Vector3(half, wallH, front), new Vector3(half, wallH, back), new Vector3(half, high, back),
+                    Vector3.right, party, BuildingSurface.Masonry);
+                mesh.AddTriangle(new Vector3(-half, wallH, back), new Vector3(-half, wallH, front), new Vector3(-half, high, back),
+                    Vector3.left, party, BuildingSurface.Masonry);
+                if (finish >= 3)
+                {
+                    float widthPanel = bodyW * .62f, roofRun = front - back;
+                    float lowZ = front - roofRun * .32f, highZ = front - roofRun * .63f;
+                    Vector3 a = new Vector3(-widthPanel * .5f, wallH + .35f, lowZ);
+                    Vector3 b = new Vector3(widthPanel * .5f, wallH + .35f, lowZ);
+                    Vector3 c = new Vector3(widthPanel * .5f, wallH + .62f, highZ);
+                    Vector3 d = new Vector3(-widthPanel * .5f, wallH + .62f, highZ);
+                    mesh.AddQuad(a, b, c, d, Vector3.up, metal, BuildingSurface.Panel);
+                    if (detailed)
+                        mesh.AddQuad((a + b) * .5f + Vector3.up * .012f, (a + b) * .5f + new Vector3(.033f, .012f, 0),
+                            (c + d) * .5f + new Vector3(.033f, .012f, 0), (c + d) * .5f + Vector3.up * .012f,
+                            Vector3.up, stone);
+                }
             }
             mesh.SetFrame(Vector3.zero, 0);
         }

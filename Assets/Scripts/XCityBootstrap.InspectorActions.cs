@@ -438,7 +438,7 @@ namespace XCity
                     {
                         _worldV2.RememberChange(undo, redo);
                         _cityDirty = true;
-                        _audio?.PlayBuild();
+                        _audio?.PlayUpgrade();
                         XCityHaptics.Build();
                     }
                     else
