@@ -34,7 +34,7 @@ namespace XCity
         private void RedoWorldV2()
         {
             CancelWorldGestureV2();
-            if (_worldV2.RedoBuild()) _audio?.PlayBuild();
+            if (_worldV2.RedoBuild()) _audio?.PlayBuild(BuildMaterialKind.Default);
         }
 
         private RoadKind ToolRoadKindV2(RoadKind fallback) => _activeTool switch
@@ -159,6 +159,7 @@ namespace XCity
                 {
                     _worldV2.RememberChange(undo, redo);
                     city.Zones.SyncWithRoadNetwork();
+                    _audio?.PlayBuild(BuildMaterialKind.RoadAsphalt);
                     XCityHaptics.Build();
                     CancelWorldGestureV2();
                 }
@@ -197,6 +198,7 @@ namespace XCity
                 if (city.Economy.TryToggleTrafficLight(node.Id, out var undo, out var redo))
                 {
                     _worldV2.RememberChange(undo, redo);
+                    _audio?.PlayBuild(BuildMaterialKind.RoadAsphalt);
                     XCityHaptics.Build();
                     CancelWorldGestureV2();
                 }
@@ -327,6 +329,7 @@ namespace XCity
             {
                 _worldV2.RememberChange(undo, redo);
                 city.Zones.SyncWithRoadNetwork();
+                _audio?.PlayUpgrade();
                 XCityHaptics.Build();
                 CloseRoadEditV2();
             }
@@ -381,6 +384,7 @@ namespace XCity
         {
             if (!_startV2.HasValue || !_endV2.HasValue) return;
             if (!_worldV2.TryBuildTrack(_startV2.Value, _endV2.Value, _activeTool == BuildTool.DoubleRail)) return;
+            _audio?.PlayBuild(BuildMaterialKind.SteelIndustrial);
             XCityHaptics.Build();
             CancelWorldGestureV2();
         }
@@ -448,7 +452,7 @@ namespace XCity
         private void ConfirmWaterSourceV2()
         {
             _worldV2.PlaceWaterSource(_waterSourceCenterV2, _waterSourceElevationV2, _waterSourceRadiusV2);
-            _audio?.PlayBuild();
+            _audio?.PlayBuild(BuildMaterialKind.Nature);
             XCityHaptics.Build();
             CloseWaterSourceReviewV2();
         }
@@ -549,7 +553,7 @@ namespace XCity
                 _worldV2.RememberChange(undo, redo);
                 city.Zones.SyncWithRoadNetwork();
                 _cityDirty = true;
-                _audio?.PlayBuild();
+                _audio?.PlayBuild(BuildMaterialKind.RoadAsphalt);
                 XCityHaptics.Build();
                 CancelWorldGestureV2();
             }

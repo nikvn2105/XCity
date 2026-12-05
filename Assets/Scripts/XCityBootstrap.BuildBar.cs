@@ -854,7 +854,7 @@ namespace XCity
                             names.Add(option.Name);
                 if (names.Count > 0)
                 {
-                    _audio?.PlayMilestone();
+                    _audio?.PlayLevelUp();
                     XCityHaptics.Milestone();
                     ShowToast(UiText.Unlocked(string.Join(", ", names)), ChipKind.Neutral, UiIcon.LockOpen);
                 }

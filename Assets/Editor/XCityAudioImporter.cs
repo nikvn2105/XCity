@@ -8,7 +8,7 @@ namespace XCity
     {
         private const string Root = "Assets/Resources/Audio/";
 
-        public override uint GetVersion() => 1;
+        public override uint GetVersion() => 2;
 
         private void OnPreprocessAudio()
         {
@@ -26,7 +26,7 @@ namespace XCity
             else if (assetPath.StartsWith(Root + "music/", StringComparison.Ordinal))
             {
                 settings.loadType = AudioClipLoadType.Streaming;
-                settings.preloadAudioData = false;
+                settings.preloadAudioData = true;
             }
             else return;
 

@@ -2030,9 +2030,26 @@ namespace XCity.V2
         };
     }
 
+    public struct AudioSpatialAnchors
+    {
+        public bool HasPort;
+        public Vec2 PortPos;
+        public bool HasIndustrial;
+        public Vec2 IndustrialPos;
+        public bool HasMarket;
+        public Vec2 MarketPos;
+        public bool HasEmergency;
+        public Vec2 EmergencyPos;
+        public bool HasTransit;
+        public Vec2 TransitPos;
+    }
+
     public struct AudioSourcesV2
     {
         public float Roads, Traffic, Industrial, Commercial, Greenery, Residential, RiverMeters, SeaMeters;
+        public float Market, Rural, Port, Motorbikes;
+        public AudioSpatialAnchors Anchors;
+
         internal AmbienceSample ForMix(float hour, float height, float rain) => new AmbienceSample
         {
             Active = true,
@@ -2044,16 +2061,23 @@ namespace XCity.V2
             Greenery = Greenery,
             Residential = Residential,
             RiverMeters = RiverMeters,
-            SeaMeters = SeaMeters
+            SeaMeters = SeaMeters,
+            Industrial = Industrial,
+            Market = Market,
+            Rural = Rural,
+            Port = Port,
+            Motorbikes = Motorbikes
         };
     }
 
     public sealed class AudioSamplerV2 : IDisposable
     {
+        public const float AnchorRadius = 180f;
+
         private readonly RoadNetworkV2 _roads;
         private readonly BuildingManagerV2 _buildings;
-        private readonly SpatialHash2D _sites, _traffic;
-        private readonly List<EntityId> _hits = new List<EntityId>(), _vehicles = new List<EntityId>();
+        private readonly SpatialHash2D _sites, _traffic, _scooters;
+        private readonly List<EntityId> _hits = new List<EntityId>(), _vehicles = new List<EntityId>(), _scooterVehicles = new List<EntityId>();
 
         public AudioSamplerV2(RoadNetworkV2 roads, BuildingManagerV2 buildings)
         {
@@ -2061,6 +2085,7 @@ namespace XCity.V2
             _buildings = buildings;
             _sites = new SpatialHash2D(roads.WorldSize, 16);
             _traffic = new SpatialHash2D(roads.WorldSize, 16);
+            _scooters = new SpatialHash2D(roads.WorldSize, 16);
             buildings.CopyIds(_hits);
             foreach (var id in _hits) BuildingChanged(id);
             buildings.BuildingChanged += BuildingChanged;
@@ -2077,13 +2102,21 @@ namespace XCity.V2
         {
             foreach (var id in _vehicles) _traffic.Remove(id);
             _vehicles.Clear();
+            foreach (var id in _scooterVehicles) _scooters.Remove(id);
+            _scooterVehicles.Clear();
             for (int i = 0; i < vehicles.Count; i++)
             {
                 var agent = vehicles.GetVehicle(i);
                 if (agent.Active && vehicles.SampleVehiclePose(agent.Id, out var p, out _, out _))
                 {
-                    _traffic.Insert(agent.Id, Point(p));
+                    var pt = Point(p);
+                    _traffic.Insert(agent.Id, pt);
                     _vehicles.Add(agent.Id);
+                    if (agent.Role == VehicleRole.Car && VehicleScaleCatalog.IsResidentScooterVariant(agent.VisualVariant))
+                    {
+                        _scooters.Insert(agent.Id, pt);
+                        _scooterVehicles.Add(agent.Id);
+                    }
                 }
             }
         }
@@ -2101,16 +2134,82 @@ namespace XCity.V2
             }
             _traffic.QueryRadius(camTarget, radius, _hits);
             sample.Traffic = Math.Min(1, _hits.Count * .15f);
-            _sites.QueryRadius(camTarget, radius, _hits);
+            _scooters.QueryRadius(camTarget, radius, _hits);
+            float scooterTraffic = Math.Min(1f, _hits.Count * .20f);
+
+            float queryRadius = Math.Max(radius, AnchorRadius);
+            float radiusSq = radius * radius;
+            float anchorRadiusSq = AnchorRadius * AnchorRadius;
+            float bestPortSq = anchorRadiusSq;
+            float bestIndSq = anchorRadiusSq;
+            float bestMarketSq = anchorRadiusSq;
+            float bestEmergencySq = anchorRadiusSq;
+            float bestTransitSq = anchorRadiusSq;
+
+            _sites.QueryRadius(camTarget, queryRadius, _hits);
             foreach (var id in _hits)
             {
-                if (!_buildings.TryGetAudioSource(id, out var position, out var type, out bool park)) continue;
-                float w = Weight(Vec2.DistanceSq(camTarget, new Vec2(position.X, position.Z)), radius);
-                if (type == CellType.Industrial) sample.Industrial += w;
-                if (type == CellType.Commercial) sample.Commercial += w;
-                if (type == CellType.Residential) sample.Residential += w;
-                if (park) sample.Greenery += w;
+                if (!_buildings.TryGetAudioSource(id, out var position, out var type, out bool park, out var model)) continue;
+                var pos2 = new Vec2(position.X, position.Z);
+                float distSq = Vec2.DistanceSq(camTarget, pos2);
+
+                bool isPort = IsPortAudioModel(model, type);
+                bool isIndustrial = type == CellType.Industrial || BuildingRules.IsVietnamIndustrial(model);
+                bool isMarket = IsMarketAudioModel(model);
+                bool isRural = IsRuralAudioModel(model, type);
+                bool isEmergency = IsEmergencyAudioModel(model);
+                bool isTransit = BuildingRules.IsTransitStop(model) || BuildingRules.IsTransportLot(model);
+
+                if (distSq <= radiusSq)
+                {
+                    float w = Weight(distSq, radius);
+                    if (type == CellType.Industrial) sample.Industrial += w;
+                    if (type == CellType.Commercial) sample.Commercial += w;
+                    if (type == CellType.Residential) sample.Residential += w;
+                    if (park) sample.Greenery += w;
+                    if (isMarket) sample.Market += w;
+                    if (isRural) sample.Rural += w;
+                    if (isPort) sample.Port += w;
+                }
+
+                if (distSq <= anchorRadiusSq)
+                {
+                    if (isPort && (!sample.Anchors.HasPort || distSq < bestPortSq))
+                    {
+                        sample.Anchors.HasPort = true;
+                        sample.Anchors.PortPos = pos2;
+                        bestPortSq = distSq;
+                    }
+                    if (isIndustrial && (!sample.Anchors.HasIndustrial || distSq < bestIndSq))
+                    {
+                        sample.Anchors.HasIndustrial = true;
+                        sample.Anchors.IndustrialPos = pos2;
+                        bestIndSq = distSq;
+                    }
+                    if (isMarket && (!sample.Anchors.HasMarket || distSq < bestMarketSq))
+                    {
+                        sample.Anchors.HasMarket = true;
+                        sample.Anchors.MarketPos = pos2;
+                        bestMarketSq = distSq;
+                    }
+                    if (isEmergency && (!sample.Anchors.HasEmergency || distSq < bestEmergencySq))
+                    {
+                        sample.Anchors.HasEmergency = true;
+                        sample.Anchors.EmergencyPos = pos2;
+                        bestEmergencySq = distSq;
+                    }
+                    if (isTransit && (!sample.Anchors.HasTransit || distSq < bestTransitSq))
+                    {
+                        sample.Anchors.HasTransit = true;
+                        sample.Anchors.TransitPos = pos2;
+                        bestTransitSq = distSq;
+                    }
+                }
             }
+
+            sample.Motorbikes = Math.Min(1f, scooterTraffic +
+                Math.Min(1f, sample.Roads * 0.15f) * Math.Min(1f, (sample.Residential + sample.Commercial + sample.Market) * 0.35f));
+
             var terrain = _buildings.Terrain;
             float spacing = terrain.VertexSpacing;
             int max = terrain.VertexResolution - 1;
@@ -2129,6 +2228,22 @@ namespace XCity.V2
                 }
             return sample;
         }
+
+        private static bool IsPortAudioModel(BuildingModel model, CellType type) =>
+            BuildingRules.IsMarinePort(model) || model == BuildingModel.Harbor || type == CellType.PortYard;
+
+        private static bool IsMarketAudioModel(BuildingModel model) =>
+            model is BuildingModel.Market or BuildingModel.NightMarket or
+                BuildingModel.VnWholesaleMarket or BuildingModel.VnSupermarket or BuildingModel.VnShophouseRow;
+
+        private static bool IsRuralAudioModel(BuildingModel model, CellType type) =>
+            BuildingRules.IsFarm(model) || BuildingRules.IsFarmFreightBuilding(model) ||
+            model == BuildingModel.VnRuralHome || type == CellType.FarmField;
+
+        private static bool IsEmergencyAudioModel(BuildingModel model) =>
+            model is BuildingModel.FireStation or BuildingModel.FireStationSmall or BuildingModel.ProvincialFireStation or
+                BuildingModel.Clinic or BuildingModel.Hospital or BuildingModel.ProvincialHospital or
+                BuildingModel.PolicePost or BuildingModel.PoliceStation or BuildingModel.ProvincialPolice;
 
         private static float Weight(float distanceSq, float radius) => Math.Max(0, 1 - MathF.Sqrt(distanceSq) / radius);
         public void Dispose() => _buildings.BuildingChanged -= BuildingChanged;
