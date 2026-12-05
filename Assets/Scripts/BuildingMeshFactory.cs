@@ -503,9 +503,15 @@ namespace XCity
                 }
             }
 
+            if (!cell.RoofUpgraded) return;
             float deckY = height + ServiceCatalog.HelipadDeckHeight;
             b.AddBox(new Vector3(0f, height + ServiceCatalog.HelipadDeckHeight * 0.5f, 0f),
                 new Vector3(2.84f, ServiceCatalog.HelipadDeckHeight, 2.84f), slate, deck);
+            if (detailed)
+            {
+                b.AddBox(new Vector3(1.2f, deckY + .32f, .95f), new Vector3(.03f,.64f,.03f), slate, slate);
+                b.AddBox(new Vector3(1.34f, deckY + .56f, .95f), new Vector3(.3f,.1f,.1f), FireWallRed, painted);
+            }
             float paintY = deckY + 0.01f;
             b.AddFlatQuad(-0.46f, -0.46f, -0.32f, 0.46f, paintY, painted);
             b.AddFlatQuad(0.32f, -0.46f, 0.46f, 0.46f, paintY, painted);

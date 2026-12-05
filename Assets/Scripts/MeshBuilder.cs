@@ -64,6 +64,11 @@ namespace XCity
             WetSurface = false;
         }
 
+        internal void OffsetVertices(int first, Vector3 offset)
+        {
+            for (int i = first; i < _vertices.Count; i++) _vertices[i] += offset;
+        }
+
         public void SetFrame(Vector3 origin, int quarterTurns)
         {
             _origin = origin;

@@ -130,12 +130,20 @@ namespace XCity.V2
                 PlannedZoneDensity = b.OwnerParcel.IsValid ? (byte)(1 + (int)b.Density) : (byte)0,
                 LotWidth = (byte)(b.Width / ZoneStripSystem.ZoneUnit),
                 LotDepth = (byte)(b.Depth / ZoneStripSystem.ZoneUnit),
+                RoofUpgraded = b.RoofUpgraded,
                 HasUtilityModule = b.HasUtilityModule
             };
 
         internal static void BuildLocal(MeshBuilder mesh, BuildingEntity b, bool full)
         {
             var cell = VisualOf(b);
+            if (b.Type == CellType.BuildingPart && b.ExtensionKind != BuildingExtensionKind.None)
+            {
+                BuildingMeshFactory.CampusAnnex(mesh, b, full);
+                return;
+            }
+            bool campusModel = CampusCatalog.TryGet(b.Model, out var campus);
+            if (campusModel) BuildingMeshFactory.CampusYard(mesh, b, campus, full);
             int first = mesh.VertexCount;
             if (b.Model == BuildingModel.RailStation)
             {
@@ -204,9 +212,15 @@ namespace XCity.V2
                 b.Type == CellType.PowerPlant || b.Model is BuildingModel.Clinic or BuildingModel.PolicePost or
                     BuildingModel.FireStationSmall or BuildingModel.LargeWaterPump or BuildingModel.WastewaterWorks)
                 width = depth = 4;
+            if (campusModel && b.Model != BuildingModel.CargoPort)
+            {
+                mesh.ScaleVertices(first, Vector3.zero, new Vector3(.9f, 1, .68f));
+            }
             if (width != b.Width || depth != b.Depth || verticalScale != 1)
                 mesh.ScaleVertices(first, Vector3.up * BuildingVisual.BaseHeight,
                     new Vector3(b.Width / width, verticalScale, b.Depth / depth));
+            if (campusModel && b.Model != BuildingModel.CargoPort)
+                mesh.OffsetVertices(first, new Vector3(0, .16f, -b.Depth * .14f));
         }
 
         private void Foundation(BuildingEntity b)
