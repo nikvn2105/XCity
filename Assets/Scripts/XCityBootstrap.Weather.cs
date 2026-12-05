@@ -8,7 +8,6 @@ namespace XCity
         private WeatherSystem _weather;
         private bool _weatherAutomatic = true;
         private WeatherKind? _weatherPreview;
-        private UnityEngine.UI.Button _weatherButton;
         private UnityEngine.UIElements.Button _weatherIcon;
         private WeatherKind _shownWeather = (WeatherKind)(-1);
         private float _lastFog;

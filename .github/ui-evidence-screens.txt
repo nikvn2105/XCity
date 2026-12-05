@@ -5,3 +5,6 @@ camera -xcityCameraControlsPreview
 buildbar -xcityBuildBarPreview
 opening -xcityOpeningPreview
 menus -xcityMenuPreview
+settings -xcitySettingsPreview
+budget -xcityBudgetPreview
+statistics -xcityStatisticsPreview

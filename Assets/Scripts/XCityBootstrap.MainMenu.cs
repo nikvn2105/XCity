@@ -77,7 +77,7 @@ namespace XCity
             for (int i = 0; i < _safeAreaRoot.childCount; i++)
             {
                 Transform child = _safeAreaRoot.GetChild(i);
-                if (child == _menuHiddenHud || child.gameObject == _settingsPanel) continue;
+                if (child == _menuHiddenHud || child.gameObject == _crashLogPanel) continue;
                 _menuHudOrder.Add((child, i));
             }
             foreach (var item in _menuHudOrder) item.Item.SetParent(_menuHiddenHud, false);
@@ -109,7 +109,7 @@ namespace XCity
             {
                 if (SettingsOpen)
                 {
-                    _settingsPanel.SetActive(false);
+                    HideSettings();
                     ShowToast(UiText.SaveFailed, UiTheme.Danger, UiIcon.Warning);
                 }
                 return false;
@@ -118,7 +118,7 @@ namespace XCity
             CancelGesture();
             StopCameraInertia();
             CloseBuildPicker();
-            if (_settingsPanel != null) _settingsPanel.SetActive(false);
+            HideSettings();
             ShowMainMenu();
             return true;
         }
