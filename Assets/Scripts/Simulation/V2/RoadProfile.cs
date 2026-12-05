@@ -12,7 +12,7 @@ namespace XCity.V2
     [Flags] public enum RoadEditFlags : uint
     {
         None = 0, SolidCenterLine = 1, NoLeftTurnStart = 2, NoLeftTurnEnd = 4, BusBayLeft = 8,
-        BusBayRight = 16, ForceTrafficLightStart = 32, ForceTrafficLightEnd = 64
+        BusBayRight = 16, ForceTrafficLightStart = 32, ForceTrafficLightEnd = 64, ReverseOneWay = 128
     }
     public readonly struct LaneSpec
     {

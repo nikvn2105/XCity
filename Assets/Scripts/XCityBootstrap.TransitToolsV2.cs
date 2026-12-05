@@ -168,6 +168,14 @@ namespace XCity
                 ShowToast(port ? UiText.PortYardTapV2 : UiText.RailYardTapV2, UiTheme.Warning, UiIcon.Info);
                 return;
             }
+            ExtendYardV2(owner);
+        }
+
+        private void ExtendYardV2(BuildingEntity owner)
+        {
+            var city = _worldV2.City;
+            bool port = owner.Model == BuildingModel.CargoPort;
+            if (!port && owner.Model != BuildingModel.RailStation) return;
             int cost = port ? TransitSystemV2.PortYardCost : TransitSystemV2.RailYardCost;
             if (city.Transit.YardCount(owner.Id) >= TransitSystemV2.MaxYardsPerOwner)
             {

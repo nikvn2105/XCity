@@ -140,7 +140,8 @@ namespace XCity
 
         private void DrawWorldV2()
         {
-            _worldV2.Draw(_cam, _camTarget, UsingDeepZoning && !MainMenuOpen,
+            _worldV2.Draw(_cam, _camTarget, !MainMenuOpen && !PanToolV2 &&
+                (UsingDeepZoning || ManualPlacementToolV2 && BuildingManagerV2.NeedsRoad(_activeBuildingModel)),
                 !MainMenuOpen && !_buildViewOnly && (_activeTool is BuildTool.WaterPipe or BuildTool.Bulldoze));
             _ghostV2?.Refresh(_cam, int.MaxValue);
             SyncWeatherAndClock();
@@ -197,8 +198,7 @@ namespace XCity
                 BuildTool.DoubleRail => UiText.DoubleRailHint,
                 BuildTool.TrafficLight => UiText.TrafficLightHint,
                 BuildTool.District => UiText.DistrictHint,
-                BuildTool.CustomPark => UiText.CustomParkHint,
-                BuildTool.CustomPlaza => UiText.CustomPlazaHintV2,
+                BuildTool.CustomPark or BuildTool.CustomPlaza => UiText.ParkPlacementHint,
                 BuildTool.RaiseTerrain or BuildTool.LowerTerrain => UiText.TerraformHint,
                 BuildTool.LevelTerrain => UiText.LevelTerrainHint,
                 BuildTool.SlopeTerrain => UiText.SlopeTerrainHint,
@@ -248,6 +248,7 @@ namespace XCity
         private bool RoadToolV2 => _activeTool is BuildTool.Road or BuildTool.Bridge or BuildTool.Overpass or BuildTool.AvenueOverpass or
             BuildTool.Sidewalk;
         private float EffectiveLiftV2 => _liftV2 == 0 && _activeTool != BuildTool.Road && !_startSnapV2.IsDeck ? 6 : _liftV2;
+        private bool ParkToolV2 => _activeTool is BuildTool.CustomPark or BuildTool.CustomPlaza;
         private bool PolygonToolV2 => _activeTool is BuildTool.District or BuildTool.CustomPark or BuildTool.CustomPlaza or BuildTool.FarmExtensionV2;
         private bool InspectorToolV2 => _activeTool is BuildTool.SchoolExtensionV2 or BuildTool.FarmExtensionV2 or BuildTool.TrainPurchaseV2;
         private V2.EntityId _actionOwnerV2, _destinationV2;
@@ -351,6 +352,12 @@ namespace XCity
             if (UsingDeepZoning && _zoneAddingV2)
             {
                 _zoneBrushLastV2 = null;
+            }
+            else if (ParkToolV2 && _gestureToolV2 == _activeTool && _districtPointsV2.Count > 0 && !PanToolV2)
+            {
+                _buildPlacementV2?.SetActive(false);
+                _buildingGhostV2?.SetActive(false);
+                _siteReviewV2?.SetActive(false);
             }
             else if (!_waitingForEndV2) CancelWorldGestureV2();
             _gestureToolV2 = _activeTool;
@@ -518,8 +525,15 @@ namespace XCity
             }
             else if (PolygonToolV2)
             {
+                if (ParkToolV2 && _districtPointsV2.Count == 1 && !IsPanMovement(position))
+                {
+                    PreviewBuildingV2(p);
+                    _buildPlacementV2.SetActive(true);
+                    _buildPlacementV2.transform.SetAsLastSibling();
+                    return;
+                }
                 UpdateDistrictGuideV2();
-                ShowSiteReviewV2(_activeTool == BuildTool.District ? UiText.DistrictHint : UiText.CustomParkHint,
+                ShowSiteReviewV2(_activeTool == BuildTool.District ? UiText.DistrictHint : UiText.ParkPlacementHint,
                     _districtPointsV2.Count >= 3, ConfirmPolygonV2);
                 return;
             }
@@ -735,6 +749,13 @@ namespace XCity
             _inspectBusStopV2 = !_inspectBuildingV2.IsValid && FindBusStopV2(point, out var stop) ? stop.Id : default;
             _inspectRoadV2 = !_inspectBuildingV2.IsValid && !_inspectBusStopV2.Value.IsValid &&
                 _worldV2.FindRoad(point, out var road) ? road.Id : default;
+            _inspectSignalNodeV2 = default;
+            if (_worldV2.City.Roads.TryGetEdge(_inspectRoadV2, out var hit))
+            {
+                float toStart = (point - CityWorldV2.Flat(hit.Curve.P0)).LengthSq;
+                float toEnd = (point - CityWorldV2.Flat(hit.Curve.P3)).LengthSq;
+                if (Mathf.Min(toStart, toEnd) <= 36) _inspectSignalNodeV2 = toStart <= toEnd ? hit.StartNode : hit.EndNode;
+            }
             _inspectDistrictV2 = default;
             if (SelectedOverlay == CityOverlayMode.District)
                 _worldV2.City.Districts.TryFindDistrictAt(point, out _inspectDistrictV2);

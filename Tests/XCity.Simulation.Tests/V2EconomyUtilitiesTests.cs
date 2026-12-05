@@ -325,6 +325,25 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void ReversingOneWayChangesSimulatedTripsAndUndoRestoresThem()
+        {
+            var c = new City();
+            c.Place(BuildingModel.Apartment, 110, 70);
+            c.Place(BuildingModel.Factory, 340, 70);
+            var traffic = new TrafficCalculationV2(c.Buildings);
+            Assert.True(RoadBuilderV2.TryEditEdge(c.Roads, c.East, RoadKind.OneWay, RoadEditFlags.None, out _, out _));
+            traffic.Compute();
+            float initial = traffic.TripsPerTick;
+            Assert.True(initial > 0);
+            Assert.True(RoadBuilderV2.TryEditEdge(c.Roads, c.East, RoadKind.OneWay, RoadEditFlags.ReverseOneWay, out var change, out _));
+            traffic.Compute();
+            Assert.Equal(0, traffic.TripsPerTick);
+            Assert.True(change.Undo());
+            traffic.Compute();
+            Assert.Equal(initial, traffic.TripsPerTick);
+        }
+
+        [Fact]
         public void LandValueInterpolatesAndDistrictCacheFollowsBoundary()
         {
             var c = new City();
