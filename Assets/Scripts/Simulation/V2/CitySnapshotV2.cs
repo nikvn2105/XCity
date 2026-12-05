@@ -164,6 +164,7 @@ namespace XCity.V2
         public SavedRoadAccess Access;
         public SavedFootprint Footprint;
         public bool HasUtilityModule, RoofUpgraded, FreightStation;
+        public BuildingUpgradeFlags UpgradeFlags;
         public BuildingExtensionKind ExtensionKind;
         public string SlotName;
         public ushort ResidentCount;
@@ -193,6 +194,7 @@ namespace XCity.V2
             Footprint = new SavedFootprint(v.Footprint);
             FreightStation = v.FreightStation;
             RoofUpgraded = v.RoofUpgraded;
+            UpgradeFlags = v.UpgradeFlags;
             SlotName = v.SlotName ?? "";
             ExtensionKind = v.ExtensionKind;
             HasUtilityModule = v.HasUtilityModule;
@@ -224,6 +226,7 @@ namespace XCity.V2
             Footprint = Footprint.Value,
             FreightStation = FreightStation,
             RoofUpgraded = RoofUpgraded,
+            UpgradeFlags = UpgradeFlags,
             ExtensionKind = ExtensionKind,
             SlotName = SlotName,
             HasUtilityModule = HasUtilityModule,

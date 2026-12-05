@@ -143,6 +143,8 @@ namespace XCity.V2
         {
             int startVertex = mesh.VertexCount;
             BuildLocalGeometry(mesh, b, full);
+            if (b.UpgradeFlags != BuildingUpgradeFlags.None && b.Type != CellType.BuildingPart)
+                BuildingMeshFactory.AddInPlaceUpgrades(mesh, b, full);
             BakeBuildingFinish(mesh, startVertex, b);
         }
 
@@ -168,7 +170,7 @@ namespace XCity.V2
             }
             if (b.Model == BuildingModel.TubeHouse)
             {
-                BuildingMeshFactory.BuildTubeHouse(mesh, b.Width, b.Depth, b.Height, b.Style, Vector3.zero, full);
+                BuildingMeshFactory.BuildTubeHouse(mesh, b.Width, b.Depth, b.Height, b.Style, Vector3.zero, full, level: b.Level);
                 return;
             }
             if (BuildingRules.IsVietnamIndustrial(b.Model))
@@ -183,7 +185,7 @@ namespace XCity.V2
             }
             if (BuildingRules.IsVietnamResidential(b.Model))
             {
-                BuildingMeshFactory.BuildVietnamResidential(mesh, b.Model, b.Width, b.Depth, b.Height, b.Style, full);
+                BuildingMeshFactory.BuildVietnamResidential(mesh, b.Model, b.Width, b.Depth, b.Height, b.Style, full, b.Level);
                 return;
             }
             int style = BuildingStyleCatalog.Applies(cell) ? b.Style : -1;

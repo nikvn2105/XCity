@@ -107,11 +107,12 @@ namespace XCity
         private static readonly Color32 TubeDoorRecess = new Color32(46, 54, 62, 255);
 
         internal static void BuildTubeHouse(MeshBuilder mesh, float width, float depth, float height, int style,
-            Vector3 center, bool detailed, int quarterTurns = 0)
+            Vector3 center, bool detailed, int quarterTurns = 0, byte level = 1)
         {
             int variant = ((style % TubeWallPalette.Length) + TubeWallPalette.Length) % TubeWallPalette.Length;
             int storeys = Mathf.Clamp(Mathf.RoundToInt(height / V2.BuildingManagerV2.ResidentialStorey),
                 V2.BuildingManagerV2.MinTubeHouseStoreys, V2.BuildingManagerV2.MaxTubeHouseStoreys);
+            int effLevel = System.Math.Max((int)level, storeys - V2.BuildingManagerV2.MinTubeHouseStoreys + 1);
             float storeyH = V2.BuildingManagerV2.ResidentialStorey;
             float wallH = storeys * storeyH;
 
@@ -186,11 +187,13 @@ namespace XCity
                         0.08f, doorTop - 0.04f, VnResIronDark, BuildingSurface.Panel);
                 }
             }
-            if (variant == 3)
+            if (variant == 3 || effLevel >= 3)
             {
-                // Vibrant Vietnamese ground-floor shop signboard (biển hiệu)
+                // Ground-floor shop signboard (Level 3 upgrades to glowing night LED signboard)
+                Color32 signColor = effLevel >= 3 ? new Color32(250, 212, 92, 3) : VnResSignRed;
+                Color32 signTop = effLevel >= 3 ? new Color32(96, 224, 245, 3) : VnResGoldAccent;
                 mesh.AddBox(new Vector3(0f, doorTop + 0.55f, frontZ + 0.22f),
-                    new Vector3(bodyW * 0.94f, 0.72f, 0.24f), VnResSignRed, VnResGoldAccent);
+                    new Vector3(bodyW * 0.94f, 0.72f, 0.24f), signColor, signTop);
             }
 
             // Upper floors: 4 distinct Vietnamese facade treatments + 0.90 m projecting balcony.
@@ -237,6 +240,14 @@ namespace XCity
                     y0 + 0.95f, y0 + 2.55f, frontGlass, BuildingSurface.Glazing);
                 mesh.AddFacadeRect(bodyCenter, bodySize, 1, -bodyW * 0.28f, bodyW * 0.28f,
                     y0 + 1.05f, y0 + 2.30f, WindowGlass, BuildingSurface.Glazing);
+                if (effLevel >= 2)
+                {
+                    // Level 2+: tempered glass balcony panel + outdoor AC condenser unit (dàn nóng điều hòa)
+                    mesh.AddFacadeRect(balconyCenter, balconySize, 0, -balconyW * 0.42f, balconyW * 0.42f,
+                        y0 + 0.14f, y0 + 0.86f, VnResGlassBlue, BuildingSurface.Glazing);
+                    mesh.AddBox(new Vector3(-hx + 0.48f, y0 + 0.55f, balconyZ + 0.08f),
+                        new Vector3(0.68f, 0.52f, 0.30f), VnResLineWhite, TubeShutterLine);
+                }
             }
 
             // Roof: flat terrace with stair penthouse (tum thang) on variants 0 & 1; low-slope metal roof on variants 2 & 3.
@@ -275,6 +286,17 @@ namespace XCity
                     new Vector3(hx, yHigh, roofBack), Vector3.right, TubePartyWall, BuildingSurface.Masonry);
                 mesh.AddTriangle(new Vector3(-hx, wallH, roofBack), new Vector3(-hx, wallH, roofFront),
                     new Vector3(-hx, yHigh, roofBack), Vector3.left, TubePartyWall, BuildingSurface.Masonry);
+            }
+            if (effLevel >= 3)
+            {
+                // Level 3: rooftop terrace shade canopy (mái che sân thượng) + stair penthouse (tum)
+                float canopyY = wallH + 2.55f;
+                mesh.AddBox(new Vector3(0f, canopyY, frontZ - 1.1f),
+                    new Vector3(bodyW * 0.94f, 0.14f, 2.6f), VnResRoofNavy, VnResRoofNavy,
+                    wallSurface: BuildingSurface.Roof, topSurface: BuildingSurface.Roof);
+                for (int sx = -1; sx <= 1; sx += 2)
+                    mesh.AddBox(new Vector3(sx * (hx - 0.18f), wallH + 1.28f, frontZ - 0.15f),
+                        new Vector3(0.14f, 2.56f, 0.14f), VnResIronDark, VnResIronDark);
             }
             mesh.SetFrame(Vector3.zero, 0);
         }
@@ -431,6 +453,20 @@ namespace XCity
                         Block(.16f, -.13f, .33f, .32f, h - podium, glass, darkRoof, density == Density.High && metres ? 5 : 4, podium);
                         Path(-.06f, .18f, .06f, .47f);
                     }
+                    if (detail && cell.Level >= 2)
+                    {
+                        // Level 2+: colorful storefront awning (mái hiên)
+                        mesh.AddBox(new Vector3(0f, 3.2f, span * 0.21f),
+                            new Vector3(span * 0.78f, 0.22f, span * 0.12f), VnResSignBlue, VnResSignRed);
+                    }
+                    if (detail && cell.Level >= 3)
+                    {
+                        // Level 3: glowing night signboard (biển hiệu phát sáng ban đêm) + roof LED strip
+                        mesh.AddBox(new Vector3(0f, podium + 0.45f, span * 0.19f),
+                            new Vector3(span * 0.72f, 0.62f, 0.28f), new Color32(250, 212, 92, 3), new Color32(96, 224, 245, 3));
+                        mesh.AddBox(new Vector3(0f, h + 0.35f, span * 0.08f),
+                            new Vector3(span * 0.56f, 0.30f, 0.24f), new Color32(96, 224, 245, 3), new Color32(96, 224, 245, 3));
+                    }
                     Landscaping();
                     break;
                 default:
@@ -473,7 +509,10 @@ namespace XCity
                         height = floors * V2.BuildingManagerV2.ResidentialStorey;
                     }
                     else if (cell.Type == CellType.Commercial && grows)
+                    {
+                        floors += System.Math.Max(0, cell.Level - 1);
                         height = floors * V2.BuildingManagerV2.CommercialStorey;
+                    }
                 }
                 else if (grows) floors = Mathf.Max(floors, Mathf.RoundToInt(floors * scale));
                 if (detail) AddWindowBlock(mesh, foot, width * span, depth * span, height, floors, wall, roof, flatLintels: metres);
