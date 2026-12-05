@@ -352,7 +352,7 @@ namespace XCity
         public static string QuestStep(int step, int total) => $"NHIỆM VỤ {step}/{total}";
         public static string QuestDone(string title) => $"Hoàn thành: {title}";
         public const string TutorialDone = "Xong hướng dẫn cơ bản! Chúc bạn xây thành phố vui vẻ.";
-        public const string FirstRoadHint = "Trong Giao thông → Đường bộ, chọn Thẳng/Cong. Vẽ cong bằng ba chạm.";
+        public const string FirstRoadHint = "Chọn đường, chạm hai điểm rồi kéo thanh Độ cong.";
         public static string FirstTerrainHint => TerraformPrice(CityBuildRules.TerraformCostPerLevel) +
             "\nKhông chỉnh đất dưới công trình hoặc sát nước.";
         public const string FirstTrafficHint = "Kẹt xe? Chạm cảnh báo Kẹt xe hoặc chọn Lớp phủ → Giao thông trên thanh trên cùng.\nNâng cấp lên Đại lộ hoặc làm đường song song.";
@@ -369,9 +369,9 @@ namespace XCity
         {
             "Mở Giao thông → Đường bộ, chọn đường rồi chạm hai điểm hoặc kéo để vẽ.",
             "Mở Tiện ích → Điện, chọn nhà máy và đặt sát đường.",
-            "Mở Khu xây dựng → Nhà ở, chọn công cụ rồi tô dọc hai bên đường.",
-            "Mở Khu xây dựng → Thương mại hoặc Công nghiệp để tạo việc làm.",
-            "Mở Tiện ích → Nước sạch, chọn trạm bơm và đặt sát bờ nước."
+            "Mở Khu xây dựng → Tô khu, chọn Dân cư rồi tô dọc hai bên đường.",
+            "Mở Khu xây dựng → Tô khu, chọn Thương mại hoặc Công nghiệp để tạo việc làm.",
+            "Mở Tiện ích → Nước & Thoát nước, chọn trạm bơm và đặt sát bờ nước."
         };
 
         public static string RoadKind(V2.RoadKind value) => value switch

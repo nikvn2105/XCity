@@ -12,6 +12,12 @@ namespace XCity
         private IEnumerator CaptureGridlessCity()
         {
             Application.runInBackground = true;
+            if (HasTerrainArg("-xcityStreamlinedTools"))
+            {
+                yield return StreamlinedTools();
+                Application.Quit();
+                yield break;
+            }
             if (HasTerrainArg("-xcityDeviceFeedback"))
             {
                 yield return DeviceEvidence();
@@ -534,6 +540,69 @@ namespace XCity
                 for (int i = 0; i < category.Options.Length; i++)
                     if (!category.Cards[i].Button.gameObject.activeInHierarchy)
                         throw new InvalidOperationException($"Missing V2 build card: {category.Options[i].Name}.");
+            }
+
+            IEnumerator StreamlinedTools()
+            {
+                var scene = RestoredCityV2.Create(MapSpec.Classic, sandbox: true);
+                TryEnterV2(scene, 0, "Build tools", false);
+                _simSpeed = 0;
+                var origin = scene.Terrain.StartPosition;
+                // Keep the street and camera independent of the starter highway layout.
+                var a = new Vec3(origin.X - 34, scene.Terrain.SampleHeight(origin.X - 34, origin.Z + 52), origin.Z + 52);
+                var b = new Vec3(origin.X + 34, scene.Terrain.SampleHeight(origin.X + 34, origin.Z + 52), origin.Z + 52);
+                scene.Roads.AddEdge(scene.Roads.AddNode(a), scene.Roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+                _camTarget = RoadRibbonRenderer.Vector((a + b) * .5f);
+                _camPitch = 62;
+                _camDistance = 82;
+                UpdateCameraTransform();
+                var roads = _buildGroups[0].Categories[0];
+                var brushes = _buildGroups[1].Categories[0];
+                var water = _buildGroups[2].Categories[1];
+                var rail = _buildGroups[0].Categories[2];
+#if XCITY_DEVICE_BASELINE
+                var manual = brushes;
+#else
+                var manual = _buildGroups[1].Categories[1];
+                if (roads.Options.Length != 7 || brushes.Options.Length != 3 || manual.Options.Length != 13 ||
+                    water.Options.Length != 4 || _buildGroups[4].Categories[0].Options.Length != 7)
+                    throw new InvalidOperationException("Unexpected build-card inventory.");
+#endif
+                foreach (var category in new[] { roads, brushes, manual, water, rail })
+                {
+                    OpenBuildPicker(category);
+                    string name = category == roads ? "roads" : category == water ? "water" :
+                        category == rail ? "rail" : category == brushes ? "zones" : "manual";
+                    yield return Pair(name);
+                    CloseBuildPicker();
+                }
+#if XCITY_DEVICE_BASELINE
+                OpenBuildPicker(manual);
+                yield return Pair("manual");
+                CloseBuildPicker();
+#endif
+                PickBuildOption(brushes, brushes.Options[0]);
+                yield return Pair("zone-overlay");
+                foreach (var option in manual.Options)
+                    if (option.Model == BuildingModel.RowHouse) PickBuildOption(manual, option);
+                yield return Pair("house-overlay");
+                PickBuildOption(rail, rail.Options[0]);
+                _gestureToolV2 = _activeTool;
+                _startV2 = a;
+                _endV2 = b;
+                ShowRailReviewV2();
+#if !XCITY_DEVICE_BASELINE
+                _railModeV2.onClick.Invoke();
+                if (_activeTool != BuildTool.DoubleRail || _startV2.Value.X != a.X || _endV2.Value.X != b.X ||
+                    !_railConfirmV2.interactable) throw new InvalidOperationException("Double-track toggle lost the quote.");
+#endif
+                yield return Pair("rail-review");
+                Debug.Log("XCITY_BUILD_TOOLS pass");
+                IEnumerator Pair(string key)
+                {
+                    yield return CaptureSize(2000, 923, key + "-phone");
+                    yield return CaptureSize(1120, 840, key + "-tablet");
+                }
             }
 
             IEnumerator DeviceEvidence()
