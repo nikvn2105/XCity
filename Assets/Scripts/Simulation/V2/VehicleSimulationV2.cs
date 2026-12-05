@@ -231,13 +231,20 @@ namespace XCity.V2
             VehicleRole.Freight => RoadLaneAgents.Freight,
             _ => RoadLaneAgents.Car
         };
-        private static float VehicleLength(VehicleRole role) => role switch
+        public static float VehicleLength(VehicleRole role, byte visualVariant = 0) => role switch
         {
-            VehicleRole.Bus => 11,
-            VehicleRole.Freight => 9,
-            VehicleRole.Garbage => 8,
-            VehicleRole.Emergency => 6,
-            _ => 4.5f
+            VehicleRole.Bus => VehicleScaleCatalog.Get(VehicleModelKind.Bus).Length,
+            VehicleRole.Garbage => VehicleScaleCatalog.Get(VehicleModelKind.GarbageTruck).Length,
+            VehicleRole.Freight => VehicleScaleCatalog.Get((visualVariant & 1) != 0
+                ? VehicleModelKind.ContainerSemi
+                : VehicleModelKind.BoxTruck).Length,
+            VehicleRole.Emergency => VehicleScaleCatalog.Get((EmergencyServiceV2)visualVariant switch
+            {
+                EmergencyServiceV2.Fire => VehicleModelKind.FireTruck,
+                EmergencyServiceV2.Medical => VehicleModelKind.Ambulance,
+                _ => VehicleModelKind.Police
+            }).Length,
+            _ => VehicleScaleCatalog.Get(VehicleModelKind.Sedan).Length
         };
 
         public EntityId Spawn(VehicleRole role, IReadOnlyList<LaneId> route, float distance = 0, byte visualVariant = 0, float destination = float.PositiveInfinity)
@@ -251,7 +258,7 @@ namespace XCity.V2
                 var allowed = lane.IsConnector ? _graph.Connectors[lane.Index].AllowedAgents : _graph.EdgeLanes[lane.Index].AllowedAgents;
                 if ((allowed & Mask(role)) == 0 || i > 0 && !Connected(route[i - 1], lane)) return default;
             }
-            float length = VehicleLength(role);
+            float length = VehicleLength(role, visualVariant);
             var first = route[0];
             if (first.IsConnector || distance < 0 || distance > Length(first) || !Room(first, distance, length)) return default;
             if (float.IsNaN(destination) || destination < 0 ||
@@ -290,7 +297,7 @@ namespace XCity.V2
                 Id = id,
                 Role = role,
                 VisualVariant = visualVariant,
-                Length = VehicleLength(role),
+                Length = VehicleLength(role, visualVariant),
                 MaxSpeed = role == VehicleRole.Emergency ? 36 : role == VehicleRole.Bus ? 22 : 30
             };
             trip.Body.Trip = trip.Shadow.Trip = trip;

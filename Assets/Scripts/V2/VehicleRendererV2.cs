@@ -213,14 +213,12 @@ namespace XCity.V2
                         driverVisible = true;
                         continue;
                     }
-                    float scale = vehicle.Length / model.Length;
-                    bool sedan = vehicle.Role is VehicleRole.Car or VehicleRole.OutsideTraffic;
-                    var dimensions = sedan ? new Vector3(1.8f / .82f, 1.5f / .76f, vehicle.Length / 1.74f) : Vector3.one * scale;
+                    var dimensions = model.RealScale;
                     var rotation = Quaternion.LookRotation(RoadRibbonRenderer.Vector(forward));
                     var origin = RoadRibbonRenderer.Vector(pos);
                     GetOrCreateBatch(model).Matrices.Add(Matrix4x4.TRS(origin, rotation, dimensions));
                     if (beamsOn && !vehicle.Parked)
-                        AddHeadlightBeam(origin, rotation, vehicle.Length, beamNear, beamFar);
+                        AddHeadlightBeam(origin, rotation, model.RealLength, beamNear, beamFar);
                 }
 
                 UpdateHeadlightsAndCabin(driverVisible, beamsOn);
@@ -268,10 +266,8 @@ namespace XCity.V2
                 }
                 int first = _positions.Count;
                 if (dirty) foreach (int index in model.Triangles) _triangles.Add(first + index);
-                float scale = vehicle.Length / model.Length;
-                bool sedan = vehicle.Role is VehicleRole.Car or VehicleRole.OutsideTraffic;
-                var dimensions = sedan ? new Vector3(1.8f / .82f, 1.5f / .76f, vehicle.Length / 1.74f) : Vector3.one * scale;
-                var inverse = new Vector3(1 / dimensions.x, 1 / dimensions.y, 1 / dimensions.z);
+                var dimensions = model.RealScale;
+                var inverse = new Vector3(1f / dimensions.x, 1f / dimensions.y, 1f / dimensions.z);
                 var rotation = Quaternion.LookRotation(RoadRibbonRenderer.Vector(forward));
                 var origin = RoadRibbonRenderer.Vector(pos);
                 var spin = Quaternion.AngleAxis(vehicle.Travelled * Mathf.Rad2Deg / (model.WheelRadius * dimensions.z), Vector3.right);
@@ -290,11 +286,11 @@ namespace XCity.V2
                     if (part == VehicleMeshFactory.PartStrobeL && flash == 0) color = model.StrobeLeftColor;
                     if (part == VehicleMeshFactory.PartStrobeR && flash == 1) color = model.StrobeRightColor;
                     _positions.Add(origin + rotation * Vector3.Scale(point, dimensions));
-                    _normals.Add(rotation * (sedan ? Vector3.Scale(normal, inverse).normalized : normal));
+                    _normals.Add(rotation * Vector3.Scale(normal, inverse).normalized);
                     _colors.Add(color);
                 }
                 if (beamsOn && !vehicle.Parked)
-                    AddHeadlightBeam(origin, rotation, vehicle.Length, beamNear, beamFar);
+                    AddHeadlightBeam(origin, rotation, model.RealLength, beamNear, beamFar);
             }
             UpdateHeadlightsAndCabin(driverVisible, beamsOn);
             _fleet.SetVertices(_positions, 0, _positions.Count, DynamicMeshFlags);

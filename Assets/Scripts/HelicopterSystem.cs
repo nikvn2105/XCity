@@ -11,7 +11,7 @@ namespace XCity
         private const MeshUpdateFlags DynamicMeshFlags =
             MeshUpdateFlags.DontValidateIndices | MeshUpdateFlags.DontRecalculateBounds;
         private const int MaxVisibleParked = 12;
-        private const float SkidClearance = 0.39f;
+        private const float SkidClearance = 1.15f;
         private const float StrobeFreq = 5f;
         private const float MainRotorDegPerSec = 980f;
         private const float TailRotorDegPerSec = 1480f;
@@ -112,7 +112,7 @@ namespace XCity
             index = -1;
             nearest = float.PositiveInfinity;
             if (!_visible || _mission == null) return false;
-            var bounds = new Bounds(_mission.Position, new Vector3(2.8f, 1.4f, 2.8f));
+            var bounds = new Bounds(_mission.Position, new Vector3(11.5f, 3.8f, 11.5f));
             if (!bounds.IntersectRay(ray, out float distance)) return false;
             nearest = distance;
             index = 0;
@@ -193,7 +193,7 @@ namespace XCity
                 Role = role, Template = _templates[(int)role], FireSerial = _emergency.FireSerial,
                 SceneSeconds = EmergencyDispatchV2.ServiceSeconds(service)
             };
-            Vector3 target = RoadRibbonRenderer.Vector(building.Position) + Vector3.up * (building.Height + 3.6f);
+            Vector3 target = RoadRibbonRenderer.Vector(building.Position) + Vector3.up * (building.Height + 5.5f);
             SetLeg(_mission, target, FlightStage.Outbound);
             _fleetDirty = true;
         }
@@ -588,15 +588,84 @@ namespace XCity
             var mesh = new Mesh();
             b.ApplyTo(mesh);
             Vector3[] verts = mesh.vertices;
+            Vector3[] norms = mesh.normals;
             while (parts.Count < verts.Length) parts.Add(PartFuselage);
+            byte[] partArray = parts.ToArray();
+
+            // Measure unscaled fuselage bounds (excluding spinning blades) and total height.
+            float minX = float.PositiveInfinity, maxX = float.NegativeInfinity;
+            float minY = float.PositiveInfinity, maxY = float.NegativeInfinity;
+            float minZ = float.PositiveInfinity, maxZ = float.NegativeInfinity;
+            for (int i = 0; i < verts.Length; i++)
+            {
+                Vector3 v = verts[i];
+                if (v.y < minY) minY = v.y;
+                if (v.y > maxY) maxY = v.y;
+                byte pid = partArray[i];
+                if (pid == PartMainRotor || pid == PartTailRotor) continue;
+                if (v.x < minX) minX = v.x;
+                if (v.x > maxX) maxX = v.x;
+                if (v.z < minZ) minZ = v.z;
+                if (v.z > maxZ) maxZ = v.z;
+            }
+
+            VehicleDimensions real = VehicleScaleCatalog.Get(VehicleModelKind.Helicopter);
+            VehicleScaleCatalog.ComputeNonUniformScale(
+                real.Width, real.Height, real.Length,
+                maxX - minX, maxY - minY, maxZ - minZ,
+                out float sx, out float sy, out float sz);
+            var bodyScale = new Vector3(sx, sy, sz);
+            var invBodyScale = new Vector3(1f / sx, 1f / sy, 1f / sz);
+
+            // Keep spinning main rotor circular (~10.5m diameter, fits rooftop helipads cleanly)
+            // and tail rotor circular around X.
+            const float mainRotorHorizontalScale = 3.52f;
+            var mainRotorScale = new Vector3(mainRotorHorizontalScale, sy, mainRotorHorizontalScale);
+            var invMainRotorScale = new Vector3(1f / mainRotorHorizontalScale, 1f / sy, 1f / mainRotorHorizontalScale);
+            var tailRotorScale = new Vector3(sx, sy, sy);
+            var invTailRotorScale = new Vector3(1f / sx, 1f / sy, 1f / sy);
+
+            Vector3 rawMainPivot = pivots[PartMainRotor];
+            Vector3 rawTailPivot = pivots[PartTailRotor];
+            Vector3 scaledMainPivot = Vector3.Scale(rawMainPivot, bodyScale);
+            Vector3 scaledTailPivot = Vector3.Scale(rawTailPivot, bodyScale);
+
+            // Align skids bottom flush with -SkidClearance so helipad resting height is exact.
+            float yShift = -minY * sy - SkidClearance;
+            scaledMainPivot.y += yShift;
+            scaledTailPivot.y += yShift;
+            pivots[PartMainRotor] = scaledMainPivot;
+            pivots[PartTailRotor] = scaledTailPivot;
+
+            for (int i = 0; i < verts.Length; i++)
+            {
+                byte pid = partArray[i];
+                if (pid == PartMainRotor)
+                {
+                    verts[i] = scaledMainPivot + Vector3.Scale(verts[i] - rawMainPivot, mainRotorScale);
+                    norms[i] = Vector3.Scale(norms[i], invMainRotorScale).normalized;
+                }
+                else if (pid == PartTailRotor)
+                {
+                    verts[i] = scaledTailPivot + Vector3.Scale(verts[i] - rawTailPivot, tailRotorScale);
+                    norms[i] = Vector3.Scale(norms[i], invTailRotorScale).normalized;
+                }
+                else
+                {
+                    Vector3 scaled = Vector3.Scale(verts[i], bodyScale);
+                    scaled.y += yShift;
+                    verts[i] = scaled;
+                    norms[i] = Vector3.Scale(norms[i], invBodyScale).normalized;
+                }
+            }
 
             var tpl = new HeliTemplate
             {
                 Vertices = verts,
-                Normals = mesh.normals,
+                Normals = norms,
                 Colors = mesh.colors32,
                 Triangles = mesh.triangles,
-                PartIds = parts.ToArray(),
+                PartIds = partArray,
                 PartPivots = pivots,
                 CruiseSpeed = speed,
                 StrobeLeftColor = strobeL,
