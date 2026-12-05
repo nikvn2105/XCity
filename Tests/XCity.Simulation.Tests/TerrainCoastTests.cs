@@ -69,7 +69,7 @@ namespace XCity.Tests
         public void CoastMatrix(MapStyle style, int seed)
         {
             var spec = new MapSpec(style, seed, wideBeaches: true);
-            var map = ContinuousHeightmap.FromMapSpec(spec);
+            var map = ContinuousHeightmap.FromMapSpec(spec, revision: 0);
             int land = 0, sand = 0, painted = 0;
             int n = map.VertexResolution;
             float spacing = map.VertexSpacing;

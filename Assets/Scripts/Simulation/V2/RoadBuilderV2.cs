@@ -67,6 +67,8 @@ namespace XCity.V2
     public static class RoadBuilderV2
     {
         private const float EndTolerance = .000001f;
+        public const float NavigationClearance = 5.5f;
+        internal const float BridgeDeckThickness = .32f;
         public static bool QuoteRoad(RoadNetworkV2 network, ContinuousHeightmap terrain, in RoadBuildRequest req, out RoadBuildPlan plan)
         {
             plan = new RoadBuildPlan { Owner = network, Terrain = terrain, Version = network.Version, Request = req };
@@ -151,6 +153,9 @@ namespace XCity.V2
             float size = Math.Min(network.WorldSize, terrain?.WorldSize ?? network.WorldSize);
             var bounds = c.ComputeBounds2D(profile.HalfWidth);
             if (bounds.MinX < 0 || bounds.MinZ < 0 || bounds.MaxX > size || bounds.MaxZ > size) return RoadBuildFailure.OutOfBounds;
+            if (!ramp && terrain != null && req.ElevationOffset >= 0 &&
+                terrain.IsLand(c.P0.X, c.P0.Z) && terrain.IsLand(c.P3.X, c.P3.Z))
+                c = ArchOverWater(c, terrain);
             var issue = CheckShape(c);
             if (issue != RoadBuildFailure.None) return issue;
             if (!Endpoint(0, c.P0, req.StartNode) || !Endpoint(1, c.P3, req.EndNode)) return RoadBuildFailure.InvalidTarget;
@@ -171,7 +176,8 @@ namespace XCity.V2
                 issue = PrepareSection(c, 0, 1, highway.Elevation == RoadElevationMode.Ground && req.ElevationOffset != 0
                     ? (RoadElevationMode?)null : highway.Elevation);
             }
-            else if (aboveGround && req.ElevationOffset == 0 && terrain != null && TryMakeLanding(c, terrain, profile,
+            else if (aboveGround && req.ElevationOffset == 0 && terrain != null &&
+                !CrossesNavigableWater(c, terrain) && TryMakeLanding(c, terrain, profile,
                 out float contactT, out var descent, out var landing))
             {
                 plan.Joints.Add((contactT, descent.P3, default));
@@ -251,6 +257,8 @@ namespace XCity.V2
                     curve.SampleAtDistance(curve.Length * i / steps, out var p, out _);
                     centerline[i] = p;
                     water |= terrain != null && !terrain.IsLand(p.X, p.Z);
+                    if (terrain != null && req.ElevationOffset >= 0 && terrain.WaterDepth(p.X, p.Z) >= HarborDockV2.NavigationDepth &&
+                        p.Y < NavigationClearance + BridgeDeckThickness - .02f) return RoadBuildFailure.InsufficientClearance;
                     if (req.IsBlocked?.Invoke(p, profile.HalfWidth) == true) return RoadBuildFailure.ObstacleBlocked;
                     if (i == 0 || req.Obstacles == null) continue;
                     var prev = XZ(centerline[i - 1]); var delta = XZ(p) - prev;
@@ -392,6 +400,36 @@ namespace XCity.V2
             far = new Vec3(far.X, free.Y, far.Z);
             curve = exit ? new CubicBezier3D(anchor, near, far, free) : new CubicBezier3D(free, far, near, anchor);
             return true;
+        }
+
+        private static CubicBezier3D ArchOverWater(CubicBezier3D road, ContinuousHeightmap terrain)
+        {
+            float lift = 0;
+            int count = Math.Max(8, (int)MathF.Ceiling(road.Length));
+            for (int i = 1; i < count; i++)
+            {
+                float t = i / (float)count;
+                var p = road.Evaluate(t);
+                if (terrain.WaterDepth(p.X, p.Z) < HarborDockV2.NavigationDepth - .15f) continue;
+                // Both inner controls have a combined cubic weight of 3t(1-t).
+                // A small margin covers crossings between height samples and the ribbon lift.
+                float required = NavigationClearance + BridgeDeckThickness + .06f;
+                lift = Math.Max(lift, (required - p.Y) / (3 * t * (1 - t)));
+            }
+            if (lift <= 0) return road;
+            Vec3 crown = new Vec3(0, lift, 0);
+            return new CubicBezier3D(road.P0, road.P1 + crown, road.P2 + crown, road.P3);
+        }
+
+        private static bool CrossesNavigableWater(CubicBezier3D curve, ContinuousHeightmap terrain)
+        {
+            int steps = Math.Max(1, (int)MathF.Ceiling(curve.Length / 2f));
+            for (int i = 0; i <= steps; i++)
+            {
+                var p = curve.Evaluate(i / (float)steps);
+                if (terrain.WaterDepth(p.X, p.Z) >= HarborDockV2.NavigationDepth) return true;
+            }
+            return false;
         }
 
         private static bool TryMakeLanding(CubicBezier3D curve, ContinuousHeightmap terrain, RoadProfile profile,

@@ -74,6 +74,13 @@ namespace XCity.V2
         internal void SetDriverVehicle(EntityId id, Transform camera) => _vehicles.SetDriverView(id, camera);
 
         private readonly Mesh _outerSea;
+        private readonly TerrainChunkRendererV2.OutsideWorldSkirt _skirt;
+#if XCITY_CAPTURE_PREVIEW
+        internal int BackdropVertices => _skirt?.VertexCount ?? 0;
+        internal int BackdropSubmeshes => _skirt?.SubmeshCount ?? 0;
+#endif
+
+        internal void UpdatePlayableBoundary(bool visible) => _skirt?.Refresh(visible);
         private Mesh BuildOuterSea(Material material, float size)
         {
             var ocean = new GameObject("Ocean");
@@ -100,10 +107,12 @@ namespace XCity.V2
             _remainder = city.Clock.TickRemainder;
             _root = new GameObject("Continuous city").transform;
             _root.SetParent(parent, false);
-            _outerSea = BuildOuterSea(water, city.Terrain.WorldSize);
+            if (city.Terrain.TerrainRevision == 0) _outerSea = BuildOuterSea(water, city.Terrain.WorldSize);
+            else _skirt = new TerrainChunkRendererV2.OutsideWorldSkirt(city.Terrain, _root, surface);
             _glow = new Material(Resources.Load<Shader>("XCityGlow"));
             _fresh = new Material(water);
             _fresh.SetFloat("_XCityFreshWater", 1);
+            _fresh.SetFloat("_XCityWaterTimePalette", city.Terrain.TerrainRevision == 0 ? 0 : 1);
             _roads = new RoadRibbonRenderer(_root, city.Roads, city.Terrain, surface, _glow, water, _fresh, buildings: city.Buildings);
             _info = new CityInfoOverlayV2(_root, city);
             _utilityLines = new UtilityLineRendererV2(_root, city, surface);
@@ -166,6 +175,7 @@ namespace XCity.V2
             {
                 _farmDispatch = 0;
                 _farm.DispatchHarvest();
+                _freight.DispatchCargo();
             }
             _freight.Step(dt);
             TransitOperations.Step(dt);
@@ -635,6 +645,7 @@ namespace XCity.V2
         public void Dispose()
         {
             UnityEngine.Object.Destroy(_outerSea);
+            _skirt?.Dispose();
             _vehicles?.Dispose(); _citizens?.Dispose(); _lights?.Dispose(); _rail?.Dispose();
             _info.Dispose();
             _utilityLines.Dispose();

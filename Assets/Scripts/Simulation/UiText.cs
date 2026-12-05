@@ -344,8 +344,9 @@ namespace XCity
             5 => "Thung lũng núi",
             _ => "Quần đảo"
         };
-        internal static string MapPreviewStats(int landPct, int flatPct, bool hasFresh) =>
-            $"Đất {landPct}% · Phẳng {flatPct}% · {(hasFresh ? "Có sông/hồ" : "Ven biển")}";
+        internal static string MapPreviewStats(int buildable, int farmland, int windyLand, bool river, bool sea) =>
+            $"Đất xây {buildable}% · Nông nghiệp {farmland}%\n" +
+            $"Gió {(windyLand >= 20 ? "mạnh" : windyLand >= 6 ? "vừa" : "nhẹ")} · Cảng {(river ? sea ? "sông và biển" : "sông" : sea ? "biển" : "–")}";
         public static string MapSeed(int seed) => $"Mã bản đồ {seed}";
 
         // Tutorial quest card.

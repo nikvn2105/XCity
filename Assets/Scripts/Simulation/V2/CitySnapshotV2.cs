@@ -668,9 +668,12 @@ namespace XCity.V2
             return true;
         }
 
-        public static RestoredCityV2 Create(MapSpec map, int budget = CityBuildRules.StartingMoney, bool sandbox = false)
+        public static RestoredCityV2 Create(MapSpec map, int budget = CityBuildRules.StartingMoney, bool sandbox = false) =>
+            Create(map, budget, sandbox, ContinuousHeightmap.ContinuousTerrainRevision);
+
+        internal static RestoredCityV2 Create(MapSpec map, int budget, bool sandbox, int terrainRevision)
         {
-            var terrain = ContinuousHeightmap.FromMapSpec(map);
+            var terrain = ContinuousHeightmap.FromMapSpec(map, terrainRevision);
             var roads = new RoadNetworkV2(terrain.WorldSize);
             var districts = new DistrictManagerV2(terrain.WorldSize);
             var zones = new ZoneStripSystem(roads, terrain);
@@ -687,6 +690,8 @@ namespace XCity.V2
     {
         public int FormatVersion = 2;
         public int BuildingScaleVersion;
+        // Missing on older V2 saves. Heights remain relative to the generator that created the city.
+        public int TerrainRevision;
         public SavedMap Map;
         public int HeightResolution, StartingCash, Money;
         public float HeightSpacing;
@@ -745,6 +750,7 @@ namespace XCity.V2
             var snapshot = new CitySnapshotV2
             {
                 BuildingScaleVersion = 1,
+                TerrainRevision = buildings.Terrain.TerrainRevision,
                 Map = new SavedMap(map), HeightResolution = buildings.Terrain.VertexResolution,
                 HeightSpacing = Quantize(buildings.Terrain.VertexSpacing), GeneratedTerrain = buildings.Terrain.UsesMapGenerator, TickCount = economy.TickCount, Money = economy.Money, Sandbox = economy.Sandbox,
                 RandomState = economy.RandomState, GameClock = clock, StartingCash = economy.StartingCash,
@@ -821,7 +827,7 @@ namespace XCity.V2
         {
             city = null;
             if (snapshot == null) return SnapshotLoadResult.Invalid;
-            if (snapshot.FormatVersion != 2 || snapshot.BuildingScaleVersion > 1) return SnapshotLoadResult.Incompatible;
+            if (snapshot.FormatVersion != 2 || snapshot.BuildingScaleVersion > 1 || snapshot.TerrainRevision > ContinuousHeightmap.ContinuousTerrainRevision) return SnapshotLoadResult.Incompatible;
             if (snapshot.HeightResolution < 2 || snapshot.HeightResolution > 1025 ||
                 !float.IsFinite(snapshot.HeightSpacing) || snapshot.HeightSpacing < .25f ||
                 snapshot.HeightSpacing * (snapshot.HeightResolution - 1) > 4096f ||
@@ -830,7 +836,7 @@ namespace XCity.V2
             {
                 MapSpec map = snapshot.Map.Value;
                 var terrain = snapshot.GeneratedTerrain && snapshot.HeightResolution == 513 && snapshot.HeightSpacing == 4
-                    ? ContinuousHeightmap.CreateBaseTerrain(map)
+                    ? ContinuousHeightmap.CreateBaseTerrain(map, snapshot.TerrainRevision)
                     : new ContinuousHeightmap(snapshot.HeightResolution, snapshot.HeightSpacing);
                 foreach (var delta in snapshot.HeightDeltas ?? Array.Empty<HeightDeltaRecord>())
                 {

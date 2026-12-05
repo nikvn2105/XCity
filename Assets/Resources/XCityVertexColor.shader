@@ -20,6 +20,7 @@ Shader "XCity/VertexColor"
         #pragma surface surf Lambert vertex:vert addshadow keepalpha
         #pragma target 3.0
         #pragma multi_compile_local _ XCITY_ARCHITECTURE
+        #pragma multi_compile_local _ XCITY_BACKDROP
         fixed4 _Color;
         float _XCityFade;
         float _XCityFadeInvert;
@@ -31,6 +32,10 @@ Shader "XCity/VertexColor"
         float _XCityQuality;
         float _XCityWetness;
         fixed4 _XCitySkyHorizon;
+        #if defined(XCITY_BACKDROP)
+        fixed4 _XCityWaterDeep;
+        fixed4 _XCityWaterShallow;
+        #endif
 
         struct Input
         {
@@ -40,6 +45,10 @@ Shader "XCity/VertexColor"
             float4 screenPos;
             #if defined(XCITY_ARCHITECTURE)
             float surfaceType;
+            #elif defined(XCITY_BACKDROP)
+            // Reuse the ordinary surface interpolator. An extra TEXCOORD exceeds the
+            // ForwardBase interpolator limit on the mobile shader target.
+            float4 backdropData;
             #else
             float wetSurface;
             float naturalGround;
@@ -83,6 +92,9 @@ Shader "XCity/VertexColor"
             UNITY_INITIALIZE_OUTPUT(Input, data);
             #if defined(XCITY_ARCHITECTURE)
             data.surfaceType = v.texcoord1.x;
+            #elif defined(XCITY_BACKDROP)
+            data.backdropData = float4(v.texcoord2.xyz, v.color.a);
+            v.color.a = 1.0;
             #else
             data.wetSurface = v.texcoord1.y;
             data.naturalGround = step(4.5, v.texcoord1.x);
@@ -103,7 +115,7 @@ Shader "XCity/VertexColor"
         }
 
         #if !defined(XCITY_ARCHITECTURE)
-        fixed3 NaturalGround(Input surface, fixed3 albedo)
+        fixed3 NaturalGround(Input surface, fixed3 albedo, float coverage)
         {
             float2 pos = surface.worldPos.xz;
             float2 diagonal = float2(pos.x * 0.8 - pos.y * 0.6, pos.x * 0.6 + pos.y * 0.8);
@@ -116,7 +128,7 @@ Shader "XCity/VertexColor"
             // Replace only the grass contribution of the blended vertex tint.
             fixed3 grassBase = fixed3(99.0 / 255.0, 125.0 / 255.0, 69.0 / 255.0);
             return albedo * groundVariation
-                + (grass - grassBase * groundVariation) * surface.grassCoverage * _Color.rgb;
+                + (grass - grassBase * groundVariation) * coverage * _Color.rgb;
         }
 
         fixed3 TerrainFinish(Input surface, fixed3 albedo)
@@ -294,7 +306,12 @@ Shader "XCity/VertexColor"
             // Info views: pale grey buildings so the overlay colours read clearly.
             albedo = lerp(albedo, fixed3(0.80, 0.82, 0.85), _XCityInfoView * 0.85);
             #else
-            albedo = IN.naturalGround > 0.5 ? NaturalGround(IN, albedo) : TerrainFinish(IN, albedo);
+            #if defined(XCITY_BACKDROP)
+            if (IN.backdropData.x < 0.5 && distance(_WorldSpaceCameraPos.xyz, IN.worldPos) < 1350)
+                albedo = NaturalGround(IN, albedo, IN.backdropData.w);
+            #else
+            albedo = IN.naturalGround > 0.5 ? NaturalGround(IN, albedo, IN.grassCoverage) : TerrainFinish(IN, albedo);
+            #endif
             #endif
 
             fixed3 emission = fixed3(0, 0, 0);
@@ -306,7 +323,7 @@ Shader "XCity/VertexColor"
             {
                 emission = IN.color.rgb * 1.45;
             }
-            #if !defined(XCITY_ARCHITECTURE)
+            #if !defined(XCITY_ARCHITECTURE) && !defined(XCITY_BACKDROP)
             if (_XCityQuality >= 0.5 && IN.wetSurface > 0.5 && _XCityWetness > 0.001 && _XCityInfoView < 0.5)
             {
                 float low = min(albedo.r, min(albedo.g, albedo.b));
@@ -352,6 +369,33 @@ Shader "XCity/VertexColor"
             }
             #endif
 
+            #if defined(XCITY_BACKDROP) && !defined(XCITY_ARCHITECTURE)
+            if (IN.backdropData.x > 0.001)
+            {
+                // The coarse skirt shares this pass with land. Match the flat water pass at
+                // Low and keep only its depth and horizon colours at higher graphics levels.
+                float shore = saturate(IN.backdropData.y / IN.backdropData.x);
+                float fresh = saturate(IN.backdropData.z / IN.backdropData.x);
+                float night = saturate(_XCityNight);
+                float upLight = saturate(_WorldSpaceLightPos0.y);
+                fixed3 lit = ShadeSH9(float4(0, 1, 0, 1)) + _LightColor0.rgb * upLight;
+                fixed3 water;
+                if (_XCityQuality < 0.5)
+                {
+                    float rim = smoothstep(0.75, 1, shore) * (1 - fresh);
+                    water = lerp(_XCityWaterDeep.rgb, _XCityWaterShallow.rgb, rim * 0.75) * lerp(1, 0.54, night);
+                }
+                else
+                {
+                    fixed3 deep = lerp(_XCityWaterDeep.rgb, fixed3(0.18, 0.27, 0.35), (1 - fresh) * (1 - shore) * 0.42);
+                    water = lerp(deep, _XCityWaterShallow.rgb, smoothstep(0.06, 0.92, shore));
+                    water *= lerp(1, 0.50, night);
+                }
+                float weight = smoothstep(0.4, 0.95, IN.backdropData.x);
+                emission = lerp(emission, water * lit, weight);
+                albedo *= 1 - weight;
+            }
+            #endif
             output.Albedo = lerp(albedo, fixed3(1, 0.075, 0.065), _XCityInvalidPlacement * 0.82);
             output.Emission = emission * (1.0 - _XCityInvalidPlacement);
             output.Alpha = _XCityOpacity;

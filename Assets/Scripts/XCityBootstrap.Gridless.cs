@@ -142,6 +142,21 @@ namespace XCity
 
         private void DrawWorldV2()
         {
+            bool boundary = false;
+            float size = _worldV2.City.Terrain.WorldSize;
+            if (_isDragging && !MainMenuOpen && !PanToolV2 && !_buildViewOnly &&
+                Mathf.Min(Mathf.Min(_camTarget.x, size - _camTarget.x), Mathf.Min(_camTarget.z, size - _camTarget.z)) < _camDistance + 180)
+            {
+                var ray = _cam.ScreenPointToRay(_lastPointerPos);
+                if (new Plane(Vector3.up, _camTarget).Raycast(ray, out float distance))
+                {
+                    var p = ray.GetPoint(distance);
+                    float dx = Mathf.Min(Mathf.Abs(p.x), Mathf.Abs(size - p.x));
+                    float dz = Mathf.Min(Mathf.Abs(p.z), Mathf.Abs(size - p.z));
+                    boundary = Mathf.Min(dx, dz) < 120;
+                }
+            }
+            _worldV2.UpdatePlayableBoundary(boundary);
             _worldV2.Draw(_cam, _camTarget, !MainMenuOpen && !PanToolV2 &&
                 (UsingDeepZoning || ManualPlacementToolV2 && BuildingManagerV2.NeedsRoad(_activeBuildingModel)),
                 !MainMenuOpen && !_buildViewOnly && (_activeTool is BuildTool.WaterPipe or BuildTool.Bulldoze),

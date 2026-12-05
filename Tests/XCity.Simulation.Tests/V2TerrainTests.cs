@@ -33,10 +33,10 @@ namespace XCity.Tests
         [InlineData(MapStyle.RiverDelta, 42)]
         [InlineData(MapStyle.CoastalBay, 611068)]
         [InlineData(MapStyle.HighlandValley, 294)]
-        public void GeneratedFieldIsContinuousAndMatchesCellAverages(MapStyle style, int seed)
+        public void LegacyTerrainMatchesOriginalCellAverages(MapStyle style, int seed)
         {
             var spec = new MapSpec(style, seed, coastalProfiles: style == MapStyle.CoastalBay);
-            var map = ContinuousHeightmap.FromMapSpec(spec);
+            var map = ContinuousHeightmap.FromMapSpec(spec, revision: 0);
             var cells = MapGenerator.Generate(spec, out var start, out var water, out var downstream);
             if (style == MapStyle.HighlandValley && downstream.Length == 0)
             {
@@ -69,6 +69,79 @@ namespace XCity.Tests
                     wet |= h < 0;
                 }
             Assert.True(land && wet);
+        }
+
+        [Theory]
+        [InlineData(MapStyle.Classic, 0)]
+        [InlineData(MapStyle.Continent, 9)]
+        [InlineData(MapStyle.Islands, 17)]
+        [InlineData(MapStyle.RiverDelta, 42)]
+        [InlineData(MapStyle.CoastalBay, 611068)]
+        [InlineData(MapStyle.HighlandValley, 294)]
+        [InlineData(MapStyle.HighlandValley, 295)]
+        public void NewTerrainHasDeepNavigableWaterAndFlatStartingLand(MapStyle style, int seed)
+        {
+            var terrain = ContinuousHeightmap.FromMapSpec(new MapSpec(style, seed));
+            int n = terrain.VertexResolution;
+            bool inland = style == MapStyle.HighlandValley;
+            bool eastWest = inland && (seed & 1) == 0;
+            int riverRows = 0, ocean = 0;
+            for (int along = 0; along < n; along++)
+            {
+                int run = 0, longest = 0;
+                for (int q = 0; q < n; q++)
+                {
+                    int vertex = eastWest ? along * n + q : q * n + along;
+                    var kind = terrain.VertexWaterKind(vertex);
+                    if (kind == WaterKind.Sea) ocean++;
+                    if (kind == WaterKind.River && terrain.Height(vertex) <= -3.5f)
+                        longest = Math.Max(longest, ++run);
+                    else run = 0;
+                }
+                if (longest >= 15) riverRows++;
+                if (inland) Assert.True(longest >= 15, $"River loses its 60 m channel at row {along}.");
+            }
+            Assert.True(riverRows >= 90, $"Only {riverRows} rows carry a deep river on {style}.");
+            Assert.Equal(!inland, ocean > 0);
+            var start = terrain.StartPosition;
+            for (int dx = -52; dx <= 52; dx += 13)
+            for (int dz = -52; dz <= 52; dz += 13)
+            {
+                Assert.True(terrain.IsLand(start.X + dx, start.Z + dz), $"Starting area floods on {style} at {start.X}, {start.Z}.");
+                Assert.InRange(terrain.SampleSlope(start.X + dx, start.Z + dz), 0, .18f);
+            }
+            bool waterNearby = false;
+            for (int dx = -116; dx <= 116 && !waterNearby; dx += 4)
+            for (int dz = -116; dz <= 116 && !waterNearby; dz += 4)
+                waterNearby = terrain.WaterDepth(start.X + dx, start.Z + dz) >= 3.5f;
+            Assert.True(waterNearby);
+        }
+
+        [Theory]
+        [InlineData(MapStyle.HighlandValley, 295)]
+        [InlineData(MapStyle.Continent, 7)]
+        public void NorthernRiverAndItsBanksContinueThroughMapEdge(MapStyle style, int seed)
+        {
+            var spec = new MapSpec(style, seed);
+            var terrain = ContinuousHeightmap.FromMapSpec(spec);
+            float size = terrain.WorldSize;
+            float river = 4 * MapGenerator.V2RiverCenter(spec, MapGenerator.Size);
+            Assert.True(terrain.SampleHeight(river, size) <= -3.5f);
+            Assert.True(terrain.SampleHeight(river + 110, size) > 0);
+            for (int z = (int)size - 120; z <= size; z += 8)
+            {
+                float x = 4 * MapGenerator.V2RiverCenter(spec, z / 4f);
+                Assert.True(terrain.WaterDepth(x, z) >= 3.5f);
+                Assert.True(terrain.IsLand(x + 110, z), $"A second coast interrupts the floodplain at Z={z}.");
+            }
+            for (int offset = 0; offset <= 1800; offset += 16)
+            {
+                float x = 4 * MapGenerator.V2RiverCenter(spec, (size + offset) / 4);
+                Assert.True(MapGenerator.OutsideHeight(spec, x, size + offset, terrain.SampleHeight(x, size)) < 0);
+                Assert.True(MapGenerator.OutsideHeight(spec, x + 110, size + offset, terrain.SampleHeight(x + 110, size)) > 0);
+            }
+            Assert.Equal(terrain.SampleHeight(river + 96, size),
+                MapGenerator.OutsideHeight(spec, river + 96, size, terrain.SampleHeight(river + 96, size)));
         }
 
         [Fact]

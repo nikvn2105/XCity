@@ -7,7 +7,7 @@ namespace XCity.V2
     internal sealed class RoadRibbonRenderer : IDisposable
     {
         internal const int ChunkSize = 32;
-        private const float DeckThickness = .32f;
+        private const float DeckThickness = RoadBuilderV2.BridgeDeckThickness;
         private const int BlockSize = 4;
         private const float Curb = .12f, Lift = .055f;
         private const float PaintPeriod = 5, PaintDash = 2.7f;
@@ -70,6 +70,7 @@ namespace XCity.V2
             _groundMaterial = new Material(surface);
             _seaMaterial = new Material(sea);
             _seaMaterial.SetFloat("_XCityContourShore", 1);
+            _seaMaterial.SetFloat("_XCityWaterTimePalette", terrain.TerrainRevision == 0 ? 0 : 1);
             if (terrainField != null)
             {
                 _groundMaterial.SetTexture("_XCityTerrainField", terrainField);
@@ -428,6 +429,7 @@ namespace XCity.V2
             bool full = detail == ChunkDetail.Full;
             bool deck = edge.Elevation is RoadElevationMode.Elevated or RoadElevationMode.Bridge;
             bool taper = _net.TryGetEdge(run.TaperMain, out var main);
+            var spans = edge.Elevation == RoadElevationMode.Bridge ? BridgeSpans(edge) : null;
             var a = new Section(edge, run.From);
             for (float s = run.From; s < run.To;)
             {
@@ -447,7 +449,7 @@ namespace XCity.V2
                 else BuildRoadBands(a, b, profile);
                 if (profile.MedianHalfWidth > 0)
                     MedianBand(edge, run, s, next, profile.MedianHalfWidth);
-                if (deck && !taperSpan) BuildStructure(a, b, h);
+                if (deck && !taperSpan) BuildStructure(a, b, h, ArchDepth(a, s, spans), ArchDepth(b, next, spans));
                 s = next; a = b;
             }
             if (detail != ChunkDetail.Far && edge.Kind != RoadKind.Pedestrian)
@@ -602,12 +604,33 @@ namespace XCity.V2
             }
         }
 
-        private void BuildStructure(Section a, Section b, float width)
+        private void BuildStructure(Section a, Section b, float width, float archA = 0, float archB = 0)
         {
-            float bottom = -DeckThickness;
-            _mesh.Reserve(4).AddQuad(a.At(-width, bottom), b.At(-width, bottom), b.At(width, bottom), a.At(width, bottom), Vector3.down, CurbFace);
+            float depthA = -DeckThickness - archA, depthB = -DeckThickness - archB;
+            _mesh.Reserve(4).AddQuad(a.At(-width, depthA), b.At(-width, depthB), b.At(width, depthB),
+                a.At(width, depthA), Vector3.down, CurbFace);
             for (int sign = -1; sign <= 1; sign += 2)
-                Side(a, b, sign * width, bottom, .02f, CurbFace, sign);
+            {
+                float offset = sign * width;
+                _mesh.Reserve(4).AddQuad(a.At(offset, depthA), b.At(offset, depthB), b.At(offset, .02f),
+                    a.At(offset, .02f), a.Right * sign, CurbFace);
+            }
+        }
+
+        private float ArchDepth(Section cut, float distance, List<Vector2> spans)
+        {
+            if (spans == null) return 0;
+            foreach (var span in spans)
+            {
+                float width = span.y - span.x;
+                if (width < 25 || width >= 60 || distance < span.x || distance > span.y) continue;
+                float progress = (distance - span.x) / width;
+                float arch = .32f + .85f * Mathf.Pow(Mathf.Abs(progress * 2 - 1), 2);
+                if (_map.WaterDepth(cut.Center.x, cut.Center.z) >= HarborDockV2.NavigationDepth)
+                    arch = Mathf.Min(arch, Mathf.Max(0, cut.Center.y - DeckThickness - RoadBuilderV2.NavigationClearance));
+                return arch;
+            }
+            return 0;
         }
 
         private void BuildGuardrails(RoadEdge edge, Run run, float width, ChunkDetail detail)
@@ -683,25 +706,14 @@ namespace XCity.V2
                 }
                 if (!blocked) _mesh.Reserve(100).AddCylinder(new Vector3(pos.X, ground, pos.Z), .8f, .95f, height, 8, CurbFace, false, CurbFace);
             }
-            if (edge.Elevation != RoadElevationMode.Bridge || edge.Length < 40) return;
-            // Only uninterrupted wet spans qualify; tower positions are independent of chunk and LOD.
-            if (!_waterSpans.TryGetValue(edge.Id, out var spans))
+            if (edge.Elevation != RoadElevationMode.Bridge) return;
+            foreach (var span in BridgeSpans(edge))
             {
-                spans = new List<Vector2>(); float start = -1;
-                for (float s = 0; ; s = Mathf.Min(edge.Length, s + 2))
-                {
-                    var cut = new Section(edge, s);
-                    bool wet = _map.WaterDepth(cut.Center.x, cut.Center.z) > 0;
-                    if (wet && start < 0) start = s;
-                    if (start >= 0 && (!wet || s == edge.Length))
-                    {
-                        if (s - start >= 40) spans.Add(new Vector2(start, s)); start = -1;
-                    }
-                    if (s == edge.Length) break;
-                }
-                _waterSpans.Add(edge.Id, spans);
-            }
-            foreach (var span in spans)
+                float length = span.y - span.x;
+                if (length < 25) continue;
+                Abutment(span.x);
+                Abutment(span.y);
+                if (length < 60) continue;
                 for (int tower = 1; tower <= 2; tower++)
                 {
                     float s = Mathf.Lerp(span.x, span.y, tower / 3f);
@@ -711,10 +723,58 @@ namespace XCity.V2
                     {
                         var foot = a.At(side * p.HalfWidth); var top = foot + Vector3.up * 10;
                         Beam(foot, top, .45f, CurbFace);
-                        for (int cable = -2; cable <= 2; cable++) if (cable != 0)
-                                Beam(top, new Section(edge, s + cable * (span.y - span.x) / 12).At(side * p.HalfWidth, .45f), .055f, Steel);
+                        for (int cable = -3; cable <= 3; cable++) if (cable != 0)
+                            Beam(top, new Section(edge, s + cable * length / 17).At(side * p.HalfWidth, .45f), .055f, Steel);
                     }
                 }
+
+                void Abutment(float s)
+                {
+                    if (s < run.From || s >= run.To) return;
+                    var section = new Section(edge, s);
+                    var center = section.Center;
+                    float bottom = _map.SampleHeight(center.x, center.z) - .6f;
+                    float top = center.y - DeckThickness;
+                    if (top <= bottom) return;
+                    var across = section.Right * p.HalfWidth;
+                    Beam(new Vector3(center.x, (top + bottom) * .5f, center.z) - across,
+                        new Vector3(center.x, (top + bottom) * .5f, center.z) + across, (top - bottom) * .5f, CurbFace);
+                }
+            }
+        }
+
+        private List<Vector2> BridgeSpans(RoadEdge edge)
+        {
+            if (_waterSpans.TryGetValue(edge.Id, out var spans)) return spans;
+            spans = new List<Vector2>();
+            float start = -1, previous = 0;
+            for (float s = 0; ; s = Mathf.Min(edge.Length, s + 2))
+            {
+                var cut = new Section(edge, s);
+                bool wet = _map.WaterDepth(cut.Center.x, cut.Center.z) > 0;
+                if (wet && start < 0) start = s == 0 ? 0 : Contact(previous, s, true);
+                if (start >= 0 && (!wet || s == edge.Length))
+                {
+                    spans.Add(new Vector2(start, wet ? s : Contact(previous, s, false)));
+                    start = -1;
+                }
+                if (s == edge.Length) break;
+                previous = s;
+            }
+            _waterSpans.Add(edge.Id, spans);
+            return spans;
+
+            float Contact(float lo, float hi, bool entering)
+            {
+                for (int i = 0; i < 8; i++)
+                {
+                    float middle = (lo + hi) * .5f;
+                    var section = new Section(edge, middle);
+                    if ((_map.WaterDepth(section.Center.x, section.Center.z) > 0) == entering) hi = middle;
+                    else lo = middle;
+                }
+                return (lo + hi) * .5f;
+            }
         }
         private readonly Dictionary<EntityId, List<Vector2>> _waterSpans = new Dictionary<EntityId, List<Vector2>>();
 

@@ -107,8 +107,14 @@ namespace XCity.V2
                 Connect(skew, roads.AddNode(At(245 + MathF.Cos(angle) * 58, 1310 + MathF.Sin(angle) * 58)));
             }
             RoadCurve(At(670, 1190), At(740, 1140), At(800, 1290), At(930, 1230), RoadKind.Avenue, RoadElevationMode.Ground);
-            RoadCurve(At(1140, 1160, 8), At(1210, 1120, 8), At(1320, 1224, 8), At(1410, 1165, 8),
-                RoadKind.Street, RoadElevationMode.Bridge);
+            var bridge = new RoadBuildRequest
+            {
+                Curve = new CubicBezier3D(At(1140, 1160, 3.8f), At(1210, 1120, 3.8f), At(1320, 1224, 3.8f), At(1410, 1165, 3.8f)),
+                Kind = RoadKind.Street
+            };
+            if (!RoadBuilderV2.QuoteRoad(roads, map, bridge, out var bridgePlan) ||
+                !RoadBuilderV2.CommitRoad(roads, map, bridgePlan, out _))
+                throw new InvalidOperationException("Demo bridge: " + bridgePlan.Failure);
             var a = At(1430, 1460);
             var b = At(1910, 1460);
             var highway = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Highway);

@@ -226,6 +226,78 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void HighlandRiverSupportsPortMarinaAndRealExportAndFerryCourses()
+        {
+            var terrain = ContinuousHeightmap.FromMapSpec(new MapSpec(MapStyle.HighlandValley, 295));
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var buildings = new BuildingManagerV2(roads, terrain, 1000000);
+            var cargo = PlaceBank(BuildingModel.CargoPort, 930, 1);
+            var near = PlaceBank(BuildingModel.FerryTerminal, 1040, 1);
+            var far = PlaceBank(BuildingModel.FerryTerminal, 1040, -1);
+            var marina = PlaceBank(BuildingModel.Marina, 1130, -1);
+            Assert.True(roads.TryGetEdge(cargo.Access.EdgeId, out var frontage));
+            var factoryCenter = new Vec2(frontage.Curve.P0.X + 14, cargo.Position.Z + 26);
+            Assert.True(buildings.TryPlaceManual(BuildingModel.Factory, factoryCenter, 0, 1, out _));
+
+            var lanes = new LaneGraph();
+            lanes.Build(roads, terrain);
+            var vehicles = new VehicleSimulationV2(roads, lanes, new TrafficSignalSystemV2(roads, lanes));
+            var freight = new FreightLogisticsV2(buildings, lanes, vehicles, new RailNetworkV2(terrain.WorldSize));
+            var export = HarborDockV2.FromTerminal(buildings, cargo.Id);
+            Assert.NotNull(export);
+            Assert.True(export.ExportGate.X == 0 || export.ExportGate.X == terrain.WorldSize ||
+                export.ExportGate.Z == 0 || export.ExportGate.Z == terrain.WorldSize);
+            Assert.InRange(Vec3.Distance(export.Offshore, export.ExportGate), 150, 250);
+            Assert.True(export.ExportCourse.Length > 2);
+            Assert.Equal(1, freight.DispatchCargo());
+            var shipment = Assert.Single(freight.Active);
+            var ferry = freight.SailFerry(HarborDockV2.FromTerminal(buildings, near.Id), HarborDockV2.FromTerminal(buildings, far.Id));
+            Assert.NotNull(freight.SailFerry(HarborDockV2.FromTerminal(buildings, far.Id), HarborDockV2.FromTerminal(buildings, marina.Id)));
+            Assert.NotNull(ferry);
+            for (int i = 0; i < 650 && (!shipment.Exported || !ferry.Exported); i++)
+            {
+                vehicles.Step(1);
+                freight.Step(1);
+                if (shipment.IsOnWater)
+                {
+                    var position = shipment.VesselPosition;
+                    float x = Math.Clamp(position.X, 0, terrain.WorldSize);
+                    float z = Math.Clamp(position.Z, 0, terrain.WorldSize);
+                    float floor = terrain.SampleHeight(x, z);
+                    float bed = MapGenerator.OutsideHeight(terrain.SourceMap, position.X, position.Z, floor);
+                    Assert.True(-bed >= HarborDockV2.NavigationDepth - .01f, $"Vessel left channel at {position.X},{position.Z}: {bed}");
+                }
+            }
+            Assert.True(shipment.Exported && ferry.Exported);
+            Assert.Equal(export.Offshore, shipment.VesselPosition);
+            Assert.Equal(CityBuildRules.ContainerShipCapacity, freight.ExportedUnits);
+            var reverse = freight.SailFerry(HarborDockV2.FromTerminal(buildings, far.Id), HarborDockV2.FromTerminal(buildings, near.Id));
+            Assert.NotNull(reverse);
+            freight.Step(120);
+            Assert.True(reverse.Exported);
+
+            BuildingEntity PlaceBank(BuildingModel model, float z, int side)
+            {
+                float bank = 0;
+                for (int x = 850; x <= 1200; x += 2)
+                    if (terrain.WaterDepth(x, z) >= 3.5f && (bank == 0 || side > 0)) bank = x;
+                Assert.True(bank > 0);
+                for (int d = 22; d <= 56; d += 2)
+                {
+                    float x = bank + side * d;
+                    var a = new Vec3(x, terrain.SampleHeight(x, z - 18), z - 18);
+                    var b = new Vec3(x, terrain.SampleHeight(x, z + 41), z + 41);
+                    var edge = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+                    if (buildings.TryPlaceManual(model, new Vec2(x - side * 11, z), 0, 1, out var receipt) &&
+                        buildings.TryGet(receipt.BuildingId, out var building) && building.Access.EdgeId == edge) return building;
+                    if (receipt != null) receipt.Undo();
+                    roads.RemoveEdge(edge);
+                }
+                throw new InvalidOperationException($"No bank frontage for {model} at {z}, side {side}.");
+            }
+        }
+
+        [Fact]
         public void FerryRouteRunsBothWaysAndStopsWhenWaterwayCloses()
         {
             var city = new City();

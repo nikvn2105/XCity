@@ -16,15 +16,18 @@ namespace XCity.Tests
             var city = RestoredCityV2.Create(MapSpec.Classic, CityBuildRules.StartingMoney);
             var economy = city.Economy;
             Assert.True(StarterHighwayV2.HasMapGate(city.Roads));
-            var start = new Vec3(100, city.Terrain.SampleHeight(100, 300), 300);
-            foreach (int x in new[] { 260, 430, 600 })
+            // Price 500 m of ordinary streets on the mainland, away from the new navigable water.
+            const int x = 600;
+            var start = new Vec3(x, city.Terrain.SampleHeight(x, 740), 740);
+            foreach (int z in new[] { 900, 1070, 1240 })
             {
-                var end = new Vec3(x, city.Terrain.SampleHeight(x, 300), 300);
+                var end = new Vec3(x, city.Terrain.SampleHeight(x, z), z);
                 var request = new RoadBuildRequest
                 {
                     Curve = CubicBezier3D.Line(start, end), Kind = RoadKind.Street, Budget = economy.Money
                 };
                 Assert.True(RoadBuilderV2.QuoteRoad(city.Roads, city.Terrain, request, out var plan), plan.Failure.ToString());
+                Assert.All(plan.NewEdgeElevations, mode => Assert.Equal(RoadElevationMode.Ground, mode));
                 Assert.True(economy.TryBuildRoad(plan));
                 start = end;
             }
@@ -43,7 +46,9 @@ namespace XCity.Tests
         {
             const int openingTicks = 240;
             const int expansionReserve = 10_000;
-            var city = RestoredCityV2.Create(new MapSpec(MapStyle.Continent, 7));
+            // The two lakes and exact street coordinates below belong to the original seeded terrain.
+            var city = RestoredCityV2.Create(new MapSpec(MapStyle.Continent, 7),
+                CityBuildRules.StartingMoney, sandbox: false, terrainRevision: 0);
             var economy = city.Economy;
             var nodes = new List<EntityId>();
             Assert.True(StarterHighwayV2.HasMapGate(city.Roads));

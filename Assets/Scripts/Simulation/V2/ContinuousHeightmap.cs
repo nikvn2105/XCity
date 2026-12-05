@@ -57,10 +57,14 @@ namespace XCity.V2
     {
         private readonly float[] _baseHeights, _editedHeights;
         private readonly WaterKind[] _waterKinds;
+        private byte[] _riverDistance;
         private readonly byte[] _sand;
         public int VertexResolution { get; }
         public float VertexSpacing { get; }
         public float WorldSize => (VertexResolution - 1) * VertexSpacing;
+        internal const int ContinuousTerrainRevision = 1;
+        internal int TerrainRevision { get; private set; }
+        internal MapSpec SourceMap { get; private set; }
         internal bool UsesMapGenerator { get; private set; }
         public Vec2 StartPosition { get; private set; }
 
@@ -78,19 +82,23 @@ namespace XCity.V2
             _sand = new byte[count];
         }
 
-        public static ContinuousHeightmap FromMapSpec(MapSpec spec)
+        public static ContinuousHeightmap FromMapSpec(MapSpec spec) => FromMapSpec(spec, ContinuousTerrainRevision);
+
+        internal static ContinuousHeightmap FromMapSpec(MapSpec spec, int revision)
         {
-            var map = CreateBaseTerrain(spec);
+            var map = CreateBaseTerrain(spec, revision);
             if (spec.WideBeaches) map.PreparePortFrontages();
             map.RebuildSand();
             return map;
         }
 
-        internal static ContinuousHeightmap CreateBaseTerrain(MapSpec spec)
+        internal static ContinuousHeightmap CreateBaseTerrain(MapSpec spec, int revision = 0)
         {
-            var cells = MapGenerator.Generate(spec, out var start, out var water, out _);
+            var cells = revision == ContinuousTerrainRevision
+                ? MapGenerator.GenerateContinuous(spec, out var start, out var water)
+                : MapGenerator.Generate(spec, out start, out water, out _);
             const int size = MapGenerator.Size;
-            var map = new ContinuousHeightmap(size + 1) { UsesMapGenerator = true };
+            var map = new ContinuousHeightmap(size + 1) { UsesMapGenerator = true, TerrainRevision = revision, SourceMap = spec };
             map.StartPosition = new Vec2(start.X + .5f, start.Z + .5f) * map.VertexSpacing;
             for (int x = 0; x <= size; x++)
                 for (int z = 0; z <= size; z++)
@@ -115,7 +123,46 @@ namespace XCity.V2
                     map._baseHeights[i] = map._editedHeights[i] = height / count;
                     map._waterKinds[i] = kind;
                 }
+            if (revision != 0) map.BuildRiverDistances();
             return map;
+        }
+
+        private const int FloodplainReach = 16;
+
+        // Manhattan distance on the texture/mesh grid is sufficient for a soft biome boundary.
+        // Cache the natural floodplain so chunk rebuilds and map previews share the same field.
+        private void BuildRiverDistances()
+        {
+            int n = VertexResolution;
+            _riverDistance = new byte[n * n];
+            for (int x = 0; x < n; x++)
+            for (int z = 0; z < n; z++)
+            {
+                int i = x * n + z;
+                int distance = _waterKinds[i] == WaterKind.River ? 0 : FloodplainReach;
+                if (x > 0) distance = Math.Min(distance, _riverDistance[i - n] + 1);
+                if (z > 0) distance = Math.Min(distance, _riverDistance[i - 1] + 1);
+                _riverDistance[i] = (byte)distance;
+            }
+            for (int x = n - 1; x >= 0; x--)
+            for (int z = n - 1; z >= 0; z--)
+            {
+                int i = x * n + z;
+                int distance = _riverDistance[i];
+                if (x < n - 1) distance = Math.Min(distance, _riverDistance[i + n] + 1);
+                if (z < n - 1) distance = Math.Min(distance, _riverDistance[i + 1] + 1);
+                _riverDistance[i] = (byte)distance;
+            }
+        }
+
+        internal float FloodplainMoisture(int index) =>
+            _riverDistance == null ? 0 : 1 - _riverDistance[index] / (float)FloodplainReach;
+
+        internal float FarmlandSuitability(int index, float height, float slope)
+        {
+            if (height < .35f || height > 12f || slope >= ZoneStripSystem.MaxSlope || VertexSandCoverage(index) > 96) return 0;
+            float level = 1 - slope / ZoneStripSystem.MaxSlope;
+            return level * (.28f + .72f * FloodplainMoisture(index));
         }
 
         internal const float MaximumBeachDistance = 24f;
