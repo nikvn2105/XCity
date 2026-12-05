@@ -1,6 +1,6 @@
 # Thiết kế: dựng lại toàn bộ giao diện XCity bằng UI Toolkit
 
-Trạng thái: **chờ Anh NiK duyệt**. Bản mẫu: https://claude.ai/artifact/T7g6QJXQL1M8YSKuFzcJm6 (chỉ Anh NiK mở được, nên tài liệu này ghi đủ thông số để làm mà không cần xem bản mẫu).
+Trạng thái: **đã duyệt**. Kế hoạch PR 1: `docs/plan-v2-ui-toolkit-pr1.md`. Bản mẫu: https://claude.ai/artifact/T7g6QJXQL1M8YSKuFzcJm6 (chỉ Anh NiK mở được, nên tài liệu này ghi đủ thông số để làm mà không cần xem bản mẫu).
 
 ## 1. Vì sao làm
 Anh NiK thấy giao diện hiện tại thô. Khi xem ảnh chụp CI (điện thoại và iPad), em thấy các nguyên nhân sau:
