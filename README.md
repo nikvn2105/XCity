@@ -15,7 +15,6 @@
 
 **Đường sá không lưới, vẽ tay tự do**
 - Kéo đường cong Bezier 3D mượt mà không bị bó vào ô vuông, đặt vòng xuyến chỉ với 1 chạm, có sẵn các nút giao Kim cương, Kèn và Hoa thị.
-- Khi cần sửa chỉ việc bôi chọn đúng đoạn đường muốn phá thay vì đập cả tuyến dài.
 - Đường phố có đủ dải đỗ xe riêng rộng `1.8m`, làn xe buýt chuyên biệt, đèn tín hiệu giao thông và biển dừng.
 
 **Kiến trúc Việt Nam chuẩn tỷ lệ 1:1**
@@ -37,20 +36,8 @@
 ### Tải và cài bản demo
 
 Vào trang **[Releases](https://github.com/nikvn2105/XCity/releases)** để tải bản mới nhất:
-- **Android:** tải file `.apk` (ví dụ `XCity-v0.1.0-demo.3.apk`) và cài trực tiếp.
-- **iOS (iPhone / iPad):** tải file `-unsigned.ipa` (ví dụ `XCity-v0.1.0-demo.3-unsigned.ipa`). Vì là bản chưa ký nên cần ký lại bằng công cụ ký IPA (AltStore, SideStore, Sideloadly, XSign...) trước khi cài lên máy.
-
-### Phát hành bản demo cộng đồng & CI/CD
-
-Đẩy một tag dạng `v0.x.x-demo.x` (ví dụ `v0.1.0-demo.3`) từ nhánh `main` sẽ tự kích hoạt workflow **Demo release (APK + IPA)**:
-- Workflow build cả APK lẫn IPA hoàn toàn trên GitHub (IPA biên dịch trên runner macOS của GitHub), sau đó tạo bản pre-release đính kèm `XCity-v0.1.0-demo.3.apk`, `XCity-v0.1.0-demo.3-unsigned.ipa` cùng hai nút tải.
-- Nếu muốn tạo tag ngay trên web: **Releases → Draft a new release → tạo tag mới từ `main` → tích chọn pre-release → Publish release** (workflow sẽ tự dùng lại đúng release đó).
-- Hai workflow build riêng cho iOS và Android chỉ chạy thủ công khi bấm **Run workflow**.
-- Bản build từ nhánh thường sẽ đặt tên theo phiên bản Unity kèm mã commit ngắn, ví dụ `XCity-v0.1.0-f324ea5.apk`.
-
-**Cơ chế dự phòng Codemagic:** nếu runner macOS của GitHub kẹt hàng chờ quá 20 phút hoặc gặp lỗi, workflow tự chuyển sang Codemagic để biên dịch IPA từ cùng dự án Xcode. Để bật đường dự phòng này, thêm 2 secret trong **Settings → Secrets and variables → Actions**:
-- `CODEMAGIC_API_TOKEN` — lấy tại `Codemagic → Settings → Integrations → Codemagic API`.
-- `CODEMAGIC_APP_ID` — đoạn mã trong đường dẫn `codemagic.io/app/<APP_ID>`.
+- **Android:** tải file `.apk` (ví dụ `XCity-v2.0.5.apk`) và cài trực tiếp.
+- **iOS (iPhone / iPad):** tải file `-unsigned.ipa` (ví dụ `XCity-v2.0.5-unsigned.ipa`). Vì là bản chưa ký nên cần ký lại bằng công cụ ký IPA (AltStore, SideStore, Sideloadly, XSign...) trước khi cài lên 
 
 ---
 
@@ -63,7 +50,6 @@ Vào trang **[Releases](https://github.com/nikvn2105/XCity/releases)** để t�
 
 **Gridless, freeform roads**
 - Draw smooth 3D Bezier curves with no grid lock, drop one-tap roundabouts, and place Diamond, Trumpet, or Cloverleaf interchanges.
-- Drag-select the exact road segment you want to bulldoze instead of tearing down an entire stretch.
 - Streets include dedicated `1.8m` parking shoulders, bus lanes, traffic lights, and stop signs.
 
 **1:1 Vietnamese architecture**
@@ -87,15 +73,10 @@ Vào trang **[Releases](https://github.com/nikvn2105/XCity/releases)** để t�
 Grab the latest pre-release from **[Releases](https://github.com/nikvn2105/XCity/releases)**:
 - **Android:** download the `.apk` (e.g. `XCity-v0.1.0-demo.3.apk`) and sideload directly.
 - **iOS (iPhone / iPad):** download the `-unsigned.ipa` (e.g. `XCity-v0.1.0-demo.3-unsigned.ipa`) and sign it with your preferred sideloading tool (AltStore, SideStore, Sideloadly, XSign, etc.) before installing.
-
 ### Community demo builds & CI/CD
 
-Pushing a tag matching `v0.x.x-demo.x` (such as `v0.1.0-demo.3`) from `main` triggers the **Demo release (APK + IPA)** workflow:
-- GitHub Actions builds both the APK and the unsigned IPA (on GitHub's macOS runner) and publishes a pre-release containing `XCity-v0.1.0-demo.3.apk`, `XCity-v0.1.0-demo.3-unsigned.ipa`, and direct download buttons.
+Pushing a tag matching `v2.x.x` (such as `v2.0.5`) from `main` triggers the **Demo release (APK + IPA)** workflow:
+- GitHub Actions builds both the APK and the unsigned IPA (on GitHub's macOS runner) and publishes a pre-release containing `XCity-v2.0.5.apk`, `XCity-v2.0.5-unsigned.ipa`, and direct download buttons.
 - You can also cut a tag from the GitHub UI via **Releases → Draft a new release → create a new tag on `main` → mark as pre-release → Publish release**; the workflow automatically reuses that release.
 - The standalone iOS and Android build workflows are manual-only (**Run workflow**).
-- Branch builds use the Unity version plus the short commit hash, e.g. `XCity-v0.1.0-f324ea5.apk`.
-
-**Codemagic fallback:** if GitHub's macOS runner queues for more than 20 minutes or fails, the workflow automatically hands the same Xcode project off to Codemagic to build the IPA. Configure two repository secrets under **Settings → Secrets and variables → Actions**:
-- `CODEMAGIC_API_TOKEN` — found in `Codemagic → Settings → Integrations → Codemagic API`.
-- `CODEMAGIC_APP_ID` — the ID segment from `codemagic.io/app/<APP_ID>`.
+- Branch builds use the Unity version plus the short commit hash, e.g. `XCity-v2.0.5-f324ea5.apk`.
