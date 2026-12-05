@@ -85,6 +85,7 @@ namespace XCity
             if (review.Open || _startV2.HasValue || _routeStopsV2.Count != 0)
                 throw new InvalidOperationException($"Cancelling the {screen} quote kept its selection.");
 
+            yield return null;
             Application.logMessageReceived -= StopOnException;
             Application.Quit();
 

@@ -392,7 +392,7 @@ namespace XCity
             _isDragging = true;
             _gestureStart = _lastPointerPos = position;
             _panMoved = false;
-            if (PanToolV2 || _waitingForEndV2) return;
+            if (PanToolV2 || _waitingForEndV2 || TransitRouteToolV2) return;
             var ray = _cam.ScreenPointToRay(position);
             bool groundHit = _worldV2.PickGround(ray, out var point);
             if (UtilityLineToolV2)
