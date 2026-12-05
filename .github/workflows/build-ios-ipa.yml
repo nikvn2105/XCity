@@ -6,6 +6,10 @@ on:
         type: string
         required: true
         description: Verified XCity Xcode artifact
+      expected_sha:
+        type: string
+        required: true
+        description: Exact source commit of the Xcode project
 permissions:
   contents: read
   actions: read
@@ -21,12 +25,14 @@ jobs:
           CM_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
           CM_APP: ${{ secrets.CODEMAGIC_APP_ID }}
           ARTIFACT_ID: ${{ inputs.artifact_id }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
           PACKAGE_LABEL: validation-instancing-${{ github.run_id }}
         run: |
           set -euo pipefail
           [[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" |
-            jq -e '.expired == false and .name == "XCity-XcodeProject" and .workflow_run.head_sha == "0ec89589f6ab9634e90c48b5b1032a18ddd224e0"' >/dev/null
+            jq -e --arg sha "$EXPECTED_SHA" '.expired == false and .name == "XCity-XcodeProject" and .workflow_run.head_sha == $sha' >/dev/null
           if [ -z "$CM_TOKEN" ] || [ -z "$CM_APP" ]; then
             echo "::error::Fallback needs the CODEMAGIC_API_TOKEN and CODEMAGIC_APP_ID repository secrets"; exit 1
           fi
