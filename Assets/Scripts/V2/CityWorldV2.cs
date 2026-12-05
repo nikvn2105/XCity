@@ -575,6 +575,31 @@ namespace XCity.V2
             return true;
         }
 
+        internal bool RemoveRoadSegment(EntityId id, float distA, float distB)
+        {
+            var roads = City.Roads;
+            if (!roads.TryGetEdge(id, out _) || RoadBuilderV2.IsMapGateEdge(roads, id)) return false;
+            var paint = City.Zones.CaptureEdgePaint(id);
+            if (!RoadBuilderV2.TryRemoveRoadSegment(roads, City.Terrain, id, distA, distB, out var undo))
+                return false;
+            var transitUndo = City.Transit.DetachRoadStops(id);
+            City.Zones.SyncWithRoadNetwork();
+            RememberChange(() =>
+            {
+                if (!undo.Undo()) return false;
+                City.Zones.SyncWithRoadNetwork();
+                City.Zones.RestoreEdgePaint(paint);
+                return transitUndo == null || transitUndo();
+            }, () =>
+            {
+                if (!undo.Redo()) return false;
+                transitUndo = City.Transit.DetachRoadStops(id);
+                City.Zones.SyncWithRoadNetwork();
+                return true;
+            });
+            return true;
+        }
+
         internal bool RemoveUtilityLine(int id)
         {
             if (!City.Economy.TryRemoveUtilityLine(id, out var undo, out var redo)) return false;

@@ -856,5 +856,118 @@ namespace XCity.V2
             failure = RoadBuildFailure.None;
             return true;
         }
+
+        public const float PartialBulldozeSnapDistance = 8f;
+
+        public static void ResolvePartialBulldozeSpan(float edgeLength, float distA, float distB,
+            out float startDist, out float endDist)
+        {
+            float lo = Math.Clamp(Math.Min(distA, distB), 0f, edgeLength);
+            float hi = Math.Clamp(Math.Max(distA, distB), 0f, edgeLength);
+            if (lo < PartialBulldozeSnapDistance) lo = 0f;
+            if (edgeLength - hi < PartialBulldozeSnapDistance) hi = edgeLength;
+            startDist = lo;
+            endDist = hi;
+        }
+
+        public static CubicBezier3D ExtractSubCurve(in CubicBezier3D curve, float length, float startDist, float endDist)
+        {
+            if (length <= 1e-4f) return curve;
+            float loDist = Math.Clamp(Math.Min(startDist, endDist), 0f, length);
+            float hiDist = Math.Clamp(Math.Max(startDist, endDist), 0f, length);
+            float t0 = loDist <= 1e-4f ? 0f : curve.ParameterAtDistance(loDist);
+            float t1 = hiDist >= length - 1e-4f ? 1f : curve.ParameterAtDistance(hiDist);
+            if (t1 <= t0 + EndTolerance) return curve;
+            return Section(curve, t0, t1, curve.Evaluate(t0), curve.Evaluate(t1));
+        }
+
+        /// <summary>
+        /// Removes a sub-segment [distA, distB] of a RoadEdge with atomic Undo/Redo.
+        /// Snaps endpoints within 8m of the edge start/end to the node; removes the full edge if the whole span is covered.
+        /// </summary>
+        public static bool TryRemoveRoadSegment(RoadNetworkV2 network, ContinuousHeightmap terrain,
+            EntityId edgeId, float distA, float distB, out RoadBuildUndoRecord undo)
+        {
+            undo = null;
+            if (network == null || !network.TryGetEdge(edgeId, out var edge)) return false;
+            if (!float.IsFinite(distA) || !float.IsFinite(distB)) return false;
+            if (IsMapGateEdge(network, edgeId)) return false;
+
+            ResolvePartialBulldozeSpan(edge.Length, distA, distB, out float startDist, out float endDist);
+            bool atStart = startDist <= 1e-4f;
+            bool atEnd = endDist >= edge.Length - 1e-4f;
+            bool fullEdge = atStart && atEnd;
+            if (!fullEdge && endDist - startDist < 1f) return false;
+
+            float tA = atStart ? 0f : edge.Curve.ParameterAtDistance(startDist);
+            float tB = atEnd ? 1f : edge.Curve.ParameterAtDistance(endDist);
+            if (!atStart && (tA <= EndTolerance || tA >= 1f - EndTolerance)) return false;
+            if (!atEnd && (tB <= EndTolerance || tB >= 1f - EndTolerance)) return false;
+            if (!fullEdge && tB <= tA + EndTolerance) return false;
+
+            const RoadEditFlags startOnlyFlags = RoadEditFlags.NoLeftTurnStart | RoadEditFlags.ForceTrafficLightStart |
+                RoadEditFlags.NoCrosswalkStart | RoadEditFlags.StopSignStart;
+            const RoadEditFlags endOnlyFlags = RoadEditFlags.NoLeftTurnEnd | RoadEditFlags.ForceTrafficLightEnd |
+                RoadEditFlags.NoCrosswalkEnd | RoadEditFlags.StopSignEnd;
+
+            RoadBuildUndoRecord record = null;
+            network.Execute(n =>
+            {
+                record = new RoadBuildUndoRecord(n);
+                if (fullEdge)
+                {
+                    n.RemoveEdge(edge.Id, pruneOrphanNodes: true);
+                    return;
+                }
+
+                n.TryGetNode(edge.StartNode, out var startNode);
+                n.TryGetNode(edge.EndNode, out var endNode);
+                n.RemoveEdge(edge.Id, pruneOrphanNodes: false);
+
+                if (atStart)
+                {
+                    var cutPos = edge.Curve.Evaluate(tB);
+                    var cutNode = n.AddNode(cutPos);
+                    var kept = Section(edge.Curve, tB, 1f, cutPos, endNode.Position);
+                    var flags = edge.EditFlags & ~startOnlyFlags;
+                    var newId = n.AddEdge(cutNode, edge.EndNode, kept, edge.Kind, edge.Elevation, edge.LaneFlags, flags);
+                    PreserveLoad(n, newId, edge.TrafficLoad);
+                    if (!startNode.IsMapGate) n.RemoveNode(edge.StartNode);
+                }
+                else if (atEnd)
+                {
+                    var cutPos = edge.Curve.Evaluate(tA);
+                    var cutNode = n.AddNode(cutPos);
+                    var kept = Section(edge.Curve, 0f, tA, startNode.Position, cutPos);
+                    var flags = edge.EditFlags & ~endOnlyFlags;
+                    var newId = n.AddEdge(edge.StartNode, cutNode, kept, edge.Kind, edge.Elevation, edge.LaneFlags, flags);
+                    PreserveLoad(n, newId, edge.TrafficLoad);
+                    if (!endNode.IsMapGate) n.RemoveNode(edge.EndNode);
+                }
+                else
+                {
+                    var posA = edge.Curve.Evaluate(tA);
+                    var posB = edge.Curve.Evaluate(tB);
+                    var nodeA = n.AddNode(posA);
+                    var nodeB = n.AddNode(posB);
+                    var leftCurve = Section(edge.Curve, 0f, tA, startNode.Position, posA);
+                    var rightCurve = Section(edge.Curve, tB, 1f, posB, endNode.Position);
+                    var leftId = n.AddEdge(edge.StartNode, nodeA, leftCurve, edge.Kind, edge.Elevation, edge.LaneFlags, edge.EditFlags & ~endOnlyFlags);
+                    var rightId = n.AddEdge(nodeB, edge.EndNode, rightCurve, edge.Kind, edge.Elevation, edge.LaneFlags, edge.EditFlags & ~startOnlyFlags);
+                    PreserveLoad(n, leftId, edge.TrafficLoad);
+                    PreserveLoad(n, rightId, edge.TrafficLoad);
+                }
+            });
+
+            undo = record;
+            return true;
+
+            static void PreserveLoad(RoadNetworkV2 n, EntityId id, float load)
+            {
+                if (load == 0f || !n.TryGetEdge(id, out var child)) return;
+                child.TrafficLoad = load;
+                n.UpdateEdge(child);
+            }
+        }
     }
 }

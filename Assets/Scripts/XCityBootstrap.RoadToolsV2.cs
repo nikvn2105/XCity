@@ -73,6 +73,62 @@ namespace XCity
             return _worldV2.RemoveRoad(edge);
         }
 
+        private V2.EntityId _bulldozeEdgeV2;
+        private float _bulldozeStartDistV2, _bulldozeEndDistV2;
+        private bool _bulldozeDraggingRoadV2;
+
+        private bool TryBulldozeRoadSegmentV2(V2.EntityId edge, float distA, float distB)
+        {
+            var city = _worldV2.City;
+            if (RoadBuilderV2.IsMapGateEdge(city.Roads, edge))
+            {
+                ShowToast(UiText.MapGateProtected, ChipKind.Warning, UiIcon.Info);
+                return false;
+            }
+            return _worldV2.RemoveRoadSegment(edge, distA, distB);
+        }
+
+        private void ClearBulldozeRoadDragV2()
+        {
+            _bulldozeEdgeV2 = default;
+            _bulldozeStartDistV2 = _bulldozeEndDistV2 = 0f;
+            _bulldozeDraggingRoadV2 = false;
+        }
+
+        private void BeginBulldozeRoadDragV2(Vec2 point)
+        {
+            ClearBulldozeRoadDragV2();
+            if (!_worldV2.FindRoad(point, out var road)) return;
+            if (RoadBuilderV2.IsMapGateEdge(_worldV2.City.Roads, road.Id)) return;
+            _bulldozeEdgeV2 = road.Id;
+            _bulldozeStartDistV2 = _bulldozeEndDistV2 = road.Curve.ClosestPoint(point, out _, out _);
+        }
+
+        private void UpdateBulldozeRoadDragV2(Vec2 point)
+        {
+            if (!_bulldozeEdgeV2.IsValid || !_worldV2.City.Roads.TryGetEdge(_bulldozeEdgeV2, out var road)) return;
+            _bulldozeDraggingRoadV2 = true;
+            _bulldozeEndDistV2 = road.Curve.ClosestPoint(point, out _, out _);
+            RoadBuilderV2.ResolvePartialBulldozeSpan(road.Length, _bulldozeStartDistV2, _bulldozeEndDistV2, out float s0, out float s1);
+            if (s1 - s0 < 1f) return;
+            var sub = RoadBuilderV2.ExtractSubCurve(road.Curve, road.Length, s0, s1);
+            ShowRemovalCurveV2(sub, Mathf.Max(0.8f, RoadProfile.Get(road).RoadwayHalfWidth * 0.55f));
+        }
+
+        private void FinishBulldozeRoadDragV2(Vec2 point)
+        {
+            var edgeId = _bulldozeEdgeV2;
+            float startDist = _bulldozeStartDistV2;
+            ClearBulldozeRoadDragV2();
+            if (!edgeId.IsValid || !_worldV2.City.Roads.TryGetEdge(edgeId, out var road))
+            {
+                PickDemolitionV2(point);
+                return;
+            }
+            float endDist = road.Curve.ClosestPoint(point, out _, out _);
+            ReviewPartialRoadRemovalV2(road, startDist, endDist);
+        }
+
         private void ReviewRoundaboutV2(Vec2 point)
         {
             var city = _worldV2.City;

@@ -30,8 +30,9 @@ namespace XCity.V2
     public readonly struct RoadsideParkingSlot
     {
         public readonly LaneId Lane;
-        public readonly float Distance, Length;
-        internal RoadsideParkingSlot(LaneId lane, float distance) => (Lane, Distance, Length) = (lane, distance, 5.5f);
+        public readonly float Distance, Length, LateralOffset;
+        internal RoadsideParkingSlot(LaneId lane, float distance, float lateralOffset) =>
+            (Lane, Distance, Length, LateralOffset) = (lane, distance, 5.5f, lateralOffset);
     }
 
     public sealed class VehicleSimulationV2
@@ -99,12 +100,24 @@ namespace XCity.V2
             _reserved = new Reservation[graph.Connectors.Count];
             foreach (var lane in graph.EdgeLanes)
             {
-                network.TryGetEdge(lane.EdgeId, out var road);
-                if ((road.EditFlags & RoadEditFlags.NoCurbParking) != 0 || (road.Kind != RoadKind.Street && road.Kind != RoadKind.OneWay && road.Kind != RoadKind.Boulevard)) continue;
+                if (!network.TryGetEdge(lane.EdgeId, out var road)) continue;
+                var profile = RoadProfile.Get(road);
+                if (profile.ParkingShoulder <= 0f || (road.EditFlags & RoadEditFlags.NoCurbParking) != 0) continue;
+                bool rightCurb = !lane.RightAdjacentLane.IsValid;
                 bool leftCurb = road.Kind == RoadKind.OneWay && !lane.LeftAdjacentLane.IsValid;
-                if (lane.RightAdjacentLane.IsValid && !leftCurb) continue;
-                for (float center = 8.75f; center + 2.75f <= lane.Length - 6; center += 5.5f)
-                    _slots.Add(new RoadsideParkingSlot(lane.Id, center));
+                if (!rightCurb && !leftCurb) continue;
+                // Center the parked vehicle inside the dedicated 1.8m parking shoulder, completely outside the driving lane.
+                float shoulderCenter = lane.Width * 0.5f + profile.ParkingShoulder * 0.5f;
+                if (rightCurb)
+                {
+                    for (float center = 8.75f; center + 2.75f <= lane.Length - 6; center += 5.5f)
+                        _slots.Add(new RoadsideParkingSlot(lane.Id, center, shoulderCenter));
+                }
+                if (leftCurb)
+                {
+                    for (float center = 8.75f; center + 2.75f <= lane.Length - 6; center += 5.5f)
+                        _slots.Add(new RoadsideParkingSlot(lane.Id, center, -shoulderCenter));
+                }
             }
             _parked = new EntityId[_slots.Count];
         }
@@ -117,7 +130,6 @@ namespace XCity.V2
             if (t.ParkedSlot >= 0 && t.ParkedSlot != slot) ReleaseParkingSlot(id, t.ParkedSlot);
             Remove(t.Body); Remove(t.Shadow); ReleaseCleared(t, true);
             var curb = _slots[slot];
-            var lane = _graph.EdgeLanes[curb.Lane.Index];
             t.ParkedSlot = slot;
             t.CustomParked = false;
             t.Agent.CurrentLane = curb.Lane;
@@ -127,7 +139,7 @@ namespace XCity.V2
             t.Agent.PullingOver = true;
             t.Agent.Parked = true;
             t.Agent.Active = true;
-            t.Agent.LateralPullOffset = lane.Width * .42f;
+            t.Agent.LateralPullOffset = curb.LateralOffset;
             FleetVersion++;
             return true;
         }
