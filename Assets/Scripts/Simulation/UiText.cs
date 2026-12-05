@@ -499,6 +499,10 @@ namespace XCity
         public const string SandboxOff = "Thử nghiệm: Tắt";
         public const string SandboxOn = "Thử nghiệm: Bật";
         public const string RoadTapEnd = "Vuốt hoặc chạm điểm cuối · Chạm lại điểm đầu để dừng";
+        internal const string PaintZones = "Tô khu";
+        internal const string ManualModels = "Đặt mẫu thủ công";
+        internal const string WaterAndSewage = "Nước & Thoát nước";
+        internal const string RemoteConnection = "Đường phố đã dẫn điện và nước. Nối khu xa đường.";
         internal const string WaterPipe = "Ống nước";
         internal const string PowerLine = "Dây điện";
         internal const string UtilityLineTapStart = "Chạm điểm đầu trên đường, công trình tiện ích hoặc đầu tuyến cùng loại";

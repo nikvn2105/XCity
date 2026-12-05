@@ -278,24 +278,21 @@ namespace XCity
                         ModelOption(BuildTool.CivicService, BuildingModel.Marina),
                         new BuildOption(UiText.FerryRoute, BuildTool.FerryRoute))),
                 new BuildGroup(UiText.BuildingZones, UiIcon.Home, UiTheme.Residential,
-                    Category(UiText.Residential, UiIcon.Home, UiTheme.Residential,
-                        new BuildOption(UiText.ResidentialBrush, BuildTool.Residential, deepZoning: true),
+                    Category(UiText.PaintZones, UiIcon.Home, UiTheme.Residential,
+                        new BuildOption(UiText.Residential, BuildTool.Residential, deepZoning: true),
+                        new BuildOption(UiText.Commercial, BuildTool.Commercial, deepZoning: true),
+                        new BuildOption(UiText.Industrial, BuildTool.Industrial, deepZoning: true)),
+                    Category(UiText.ManualModels, UiIcon.Apartment, UiTheme.Residential,
                         ModelOption(BuildTool.Residential, BuildingModel.TubeHouse),
                         ModelOption(BuildTool.Residential, BuildingModel.RowHouse),
                         ModelOption(BuildTool.Residential, BuildingModel.Villa),
-                        ModelOption(BuildTool.Residential, BuildingModel.Apartment)),
-                    Category(UiText.Commercial, UiIcon.Store, UiTheme.Commercial,
-                        new BuildOption(UiText.GrowableZone, BuildTool.Commercial),
-                        new BuildOption(UiText.DeepZoning, BuildTool.Commercial, deepZoning: true),
+                        ModelOption(BuildTool.Residential, BuildingModel.Apartment),
                         ModelOption(BuildTool.Commercial, BuildingModel.Market),
                         ModelOption(BuildTool.Commercial, BuildingModel.NightMarket),
                         ModelOption(BuildTool.Commercial, BuildingModel.HighStreet),
                         ModelOption(BuildTool.Commercial, BuildingModel.ShoppingMall),
                         ModelOption(BuildTool.Commercial, BuildingModel.Office),
-                        ModelOption(BuildTool.Commercial, BuildingModel.OfficeTower)),
-                    Category(UiText.Industrial, UiIcon.Factory, UiTheme.Industrial,
-                        new BuildOption(UiText.GrowableZone, BuildTool.Industrial),
-                        new BuildOption(UiText.DeepZoning, BuildTool.Industrial, deepZoning: true),
+                        ModelOption(BuildTool.Commercial, BuildingModel.OfficeTower),
                         ModelOption(BuildTool.Industrial, BuildingModel.Workshop),
                         ModelOption(BuildTool.Industrial, BuildingModel.Warehouse),
                         ModelOption(BuildTool.Industrial, BuildingModel.Factory)),
@@ -312,12 +309,11 @@ namespace XCity
                         ModelOption(BuildTool.PowerPlant, BuildingModel.FusionPlant),
                         ModelOption(BuildTool.PowerPlant, BuildingModel.WindPlant),
                         new BuildOption(UiText.PowerLine, BuildTool.PowerLine)),
-                    Category(UiText.BuildCleanWater, UiIcon.Water, UiTheme.MapTeal,
+                    Category(UiText.WaterAndSewage, UiIcon.Water, UiTheme.MapTeal,
                         ModelOption(BuildTool.CivicService, BuildingModel.WaterPump),
                         ModelOption(BuildTool.CivicService, BuildingModel.LargeWaterPump),
+                        ModelOption(BuildTool.CivicService, BuildingModel.WastewaterWorks),
                         new BuildOption(UiText.WaterPipe, BuildTool.WaterPipe)),
-                    Category(UiText.BuildWastewater, UiIcon.Water, UiTheme.MapTeal,
-                        ModelOption(BuildTool.CivicService, BuildingModel.WastewaterWorks)),
                     Category(UiText.Garbage, UiIcon.Recycling, UiTheme.Utilities,
                         ModelOption(BuildTool.CivicService, BuildingModel.Landfill),
                         ModelOption(BuildTool.CivicService, BuildingModel.Incinerator),
@@ -602,8 +598,8 @@ namespace XCity
         private string BuildOptionStats(BuildOption option, bool isMap)
         {
             if (isMap) return "";
-            if (option.Tool == BuildTool.WaterPipe) return UiText.UtilityLineUnitPrice(V2.UtilityLineKind.WaterPipe);
-            if (option.Tool == BuildTool.PowerLine) return UiText.UtilityLineUnitPrice(V2.UtilityLineKind.PowerLine);
+            if (option.Tool == BuildTool.WaterPipe) return UiText.UtilityLineUnitPrice(V2.UtilityLineKind.WaterPipe) + "\n" + UiText.RemoteConnection;
+            if (option.Tool == BuildTool.PowerLine) return UiText.UtilityLineUnitPrice(V2.UtilityLineKind.PowerLine) + "\n" + UiText.RemoteConnection;
             if (IsCustomParkTool(option.Tool))
             {
                 var kind = ParkCatalog.Get(option.Model);
