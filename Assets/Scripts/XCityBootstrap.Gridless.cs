@@ -144,7 +144,8 @@ namespace XCity
         {
             _worldV2.Draw(_cam, _camTarget, !MainMenuOpen && !PanToolV2 &&
                 (UsingDeepZoning || ManualPlacementToolV2 && BuildingManagerV2.NeedsRoad(_activeBuildingModel)),
-                !MainMenuOpen && !_buildViewOnly && (_activeTool is BuildTool.WaterPipe or BuildTool.Bulldoze));
+                !MainMenuOpen && !_buildViewOnly && (_activeTool is BuildTool.WaterPipe or BuildTool.Bulldoze),
+                UsingDeepZoning ? PaintCategoryV2 : ZoneCategory.None);
             _ghostV2?.Refresh(_cam, int.MaxValue);
             SyncWeatherAndClock();
             if (_audio?.Enabled == true)
