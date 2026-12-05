@@ -80,11 +80,28 @@ namespace XCity
             new Color32(50, 55, 60, 255)     // dark
         };
 
+        private static readonly Color32[] ScooterBodyColors =
+        {
+            new Color32(198, 46, 46, 255),   // đỏ
+            new Color32(236, 238, 240, 255), // trắng
+            new Color32(38, 42, 48, 255),    // đen
+            new Color32(46, 112, 198, 255),  // xanh dương
+            new Color32(168, 174, 182, 255), // xám bạc
+            new Color32(66, 108, 72, 255),   // xanh rêu
+            new Color32(232, 212, 148, 255), // vàng kem
+            new Color32(40, 150, 118, 255)   // xanh ngọc
+        };
+
         private static readonly Color32[] ScooterShirtColors =
         {
             new Color32(45, 130, 200, 255),
             new Color32(210, 75, 60, 255),
-            new Color32(235, 175, 50, 255)
+            new Color32(235, 175, 50, 255),
+            new Color32(52, 148, 92, 255),
+            new Color32(228, 232, 238, 255),
+            new Color32(64, 72, 86, 255),
+            new Color32(142, 84, 172, 255),
+            new Color32(216, 128, 62, 255)
         };
 
         private readonly struct WeightedTemplate
@@ -126,11 +143,31 @@ namespace XCity
         private static int[] _categoryWeights;
 
         private static readonly VehicleTemplate[] ParkedCars = new VehicleTemplate[SedanColors.Length];
+        private static readonly VehicleTemplate[] ResidentVehicles = new VehicleTemplate[VehicleScaleCatalog.ResidentVariantCount];
 
         internal static VehicleTemplate ParkedCar(int color)
         {
             int index = color % ParkedCars.Length;
             return ParkedCars[index] ??= BuildSedan(SedanColors[index], false, false);
+        }
+
+        internal static VehicleTemplate ResidentVehicle(byte visualVariant)
+        {
+            int slot = visualVariant & (VehicleScaleCatalog.ResidentVariantCount - 1);
+            ref VehicleTemplate cached = ref ResidentVehicles[slot];
+            if (cached != null) return cached;
+
+            if (slot < SedanColors.Length)
+                return cached = ParkedCar(slot);
+            if (slot == 5)
+                return cached = BuildSuv(new Color32(72, 84, 98, 255));
+            if (slot == 6)
+                return cached = BuildSuv(new Color32(218, 222, 226, 255));
+            if (slot == 7)
+                return cached = BuildPickup(new Color32(178, 56, 46, 255), VehicleCategory.Residential);
+
+            int scooterIndex = (slot - VehicleScaleCatalog.ResidentScooterVariantStart) % ScooterBodyColors.Length;
+            return cached = BuildScooter(ScooterBodyColors[scooterIndex], ScooterShirtColors[scooterIndex]);
         }
 
         private static VehicleTemplate _routeBus;
@@ -188,10 +225,9 @@ namespace XCity
 
             var list = new List<WeightedTemplate>(32);
 
-            // Scooters (Residential)
-            list.Add(new WeightedTemplate(BuildScooter(new Color32(40, 150, 90, 255), ScooterShirtColors[0]), 6));
-            list.Add(new WeightedTemplate(BuildScooter(new Color32(195, 55, 55, 255), ScooterShirtColors[1]), 6));
-            list.Add(new WeightedTemplate(BuildScooter(new Color32(48, 118, 196, 255), ScooterShirtColors[2]), 5));
+            // Scooters (Residential — ~50% Vietnamese urban residential traffic)
+            for (int i = 0; i < ScooterBodyColors.Length; i++)
+                list.Add(new WeightedTemplate(BuildScooter(ScooterBodyColors[i], ScooterShirtColors[i]), 5));
 
             // Sedans across 5 colors (Residential & general)
             for (int i = 0; i < SedanColors.Length; i++)

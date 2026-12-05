@@ -233,6 +233,7 @@ namespace XCity.V2
         };
         public static float VehicleLength(VehicleRole role, byte visualVariant = 0) => role switch
         {
+            VehicleRole.Car => VehicleScaleCatalog.Get(VehicleScaleCatalog.ResolveResidentVehicleKind(visualVariant)).Length,
             VehicleRole.Bus => VehicleScaleCatalog.Get(VehicleModelKind.Bus).Length,
             VehicleRole.Garbage => VehicleScaleCatalog.Get(VehicleModelKind.GarbageTruck).Length,
             VehicleRole.Freight => VehicleScaleCatalog.Get((visualVariant & 1) != 0

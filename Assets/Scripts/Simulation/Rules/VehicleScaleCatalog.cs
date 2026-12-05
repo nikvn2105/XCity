@@ -44,6 +44,8 @@ namespace XCity
     {
         public const float StandardLaneWidth = 3.0f;
         public const int RoadVehicleCount = 14;
+        public const int ResidentVariantCount = 16;
+        public const int ResidentScooterVariantStart = 8;
 
         private static readonly VehicleDimensions[] Dimensions =
         {
@@ -69,6 +71,18 @@ namespace XCity
         {
             int index = (int)kind;
             return (uint)index < (uint)Dimensions.Length ? Dimensions[index] : Dimensions[(int)VehicleModelKind.Sedan];
+        }
+
+        public static bool IsResidentScooterVariant(byte visualVariant) =>
+            (visualVariant & (ResidentVariantCount - 1)) >= ResidentScooterVariantStart;
+
+        public static VehicleModelKind ResolveResidentVehicleKind(byte visualVariant)
+        {
+            int slot = visualVariant & (ResidentVariantCount - 1);
+            if (slot >= ResidentScooterVariantStart) return VehicleModelKind.Scooter;
+            if (slot < 5) return VehicleModelKind.Sedan;
+            if (slot < 7) return VehicleModelKind.Suv;
+            return VehicleModelKind.Pickup;
         }
 
         public static void ComputeNonUniformScale(

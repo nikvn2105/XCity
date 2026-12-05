@@ -155,5 +155,88 @@ namespace XCity.Tests
             Assert.True(fleet.TryGetVehicle(carId, out var state));
             Assert.True(state.Active && state.Parked, "Car must park in home driveway instead of vanishing in the street.");
         }
+        [Fact]
+        public void MigratingCarParksBrieflyAtCurbThenDepartsToCommuteAndDoesNotDefaultToHomeCurbOnReturn()
+        {
+            var (_, _, buildings, lanes, signals, fleet) = CreateRoadTown(withParkingLot: false);
+            var bIds = new List<EntityId>();
+            buildings.CopyIds(bIds);
+            for (int i = 0; i < bIds.Count; i++)
+                if (buildings.TryGet(bIds[i], out var b) && b.Type == CellType.Residential)
+                    buildings.GetSimulationRef(bIds[i]).ResidentCount = 30;
+            var traffic = new AmbientTrafficV2(buildings, lanes, fleet, maxVehicles: 2);
+
+            // Wait until the second migrating car temporarily unloads at the home curb (first took driveway).
+            for (int i = 0; i < 400 && traffic.HomeCurbParkedCount == 0; i++)
+            {
+                signals.Step(0.1f);
+                fleet.Step(0.1f);
+                traffic.Step(0.1f);
+            }
+            Assert.True(traffic.HomeCurbParkedCount >= 1,
+                "Second migrating resident should briefly unload at the home curb when driveway is occupied.");
+
+            // After the short 15-25s move-in unloading timer, it must depart to commute and clear the home curb.
+            bool sawCommuting = false;
+            for (int i = 0; i < 400; i++)
+            {
+                signals.Step(0.1f);
+                fleet.Step(0.1f);
+                traffic.Step(0.1f);
+                if (traffic.CommutingVehicleCount > 0) sawCommuting = true;
+                if (sawCommuting && traffic.HomeCurbParkedCount == 0) break;
+            }
+            Assert.True(sawCommuting, "Resident vehicle should automatically depart to commute after brief move-in unloading.");
+            Assert.Equal(0, traffic.HomeCurbParkedCount);
+
+            // Continue simulating through full commute and return-home cycles: returning cars must NOT re-park on home curb.
+            for (int i = 0; i < 900; i++)
+            {
+                signals.Step(0.1f);
+                fleet.Step(0.1f);
+                traffic.Step(0.1f);
+                Assert.Equal(0, traffic.HomeCurbParkedCount);
+            }
+        }
+
+        [Fact]
+        public void NewlyConstructedBuildingDispatchesTemporaryConstructionTruckToCurbThenLeaves()
+        {
+            var (_, _, buildings, lanes, signals, fleet) = CreateRoadTown(withParkingLot: false);
+            var traffic = new AmbientTrafficV2(buildings, lanes, fleet, maxVehicles: 4);
+
+            // Place a brand-new building after AmbientTrafficV2 is already running to trigger construction delivery.
+            Assert.True(buildings.TryPlaceManual(BuildingModel.RowHouse, new Vec2(160, 134), 0, 1, out _));
+
+            bool sawConstructionAtCurb = false;
+            for (int i = 0; i < 400 && !sawConstructionAtCurb; i++)
+            {
+                signals.Step(0.1f);
+                fleet.Step(0.1f);
+                traffic.Step(0.1f);
+                if (traffic.ConstructionCurbParkedCount > 0)
+                    sawConstructionAtCurb = true;
+            }
+            Assert.True(sawConstructionAtCurb,
+                "Newly constructed building should dispatch a temporary construction truck to park briefly at the curb.");
+
+            // Verify a Freight vehicle was used for the construction delivery.
+            bool sawFreight = false;
+            for (int v = 0; v < fleet.Count; v++)
+            {
+                if (fleet.GetVehicle(v).Role == VehicleRole.Freight) { sawFreight = true; break; }
+            }
+            Assert.True(sawFreight, "Construction delivery vehicle should use VehicleRole.Freight.");
+
+            // After unloading (10-17s), the construction truck must depart and clear the curb.
+            for (int i = 0; i < 350 && traffic.ConstructionCurbParkedCount > 0; i++)
+            {
+                signals.Step(0.1f);
+                fleet.Step(0.1f);
+                traffic.Step(0.1f);
+            }
+            Assert.Equal(0, traffic.ConstructionCurbParkedCount);
+        }
     }
 }
+
