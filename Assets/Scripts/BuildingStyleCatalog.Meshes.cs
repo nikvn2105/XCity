@@ -75,11 +75,11 @@ namespace XCity
             int tier = (int)density;
             float height = Mathf.Max(1.5f, cell.Height);
             if (cell.Type == CellType.Industrial)
-                BuildIndustry(mesh, (ZonedIndustrialStyle)style, height, detailed);
+                BuildIndustry(mesh, (ZonedIndustrialStyle)style, height, cell.Level, detailed);
             else if (cell.Type == CellType.Residential)
             {
                 var p = tier == 0 ? Houses[style] : tier == 1 ? Apartments[style] : Towers[style];
-                var lot = new Lot(mesh, p, detailed, Color(0x8e9c78));
+                var lot = new Lot(mesh, p, detailed, cell.Level, Color(0x8e9c78));
                 if (tier == 0) Homes(lot, style, height);
                 else if (tier == 1) MidRiseHousing(lot, style, height);
                 else HousingTower(lot, style, height);
@@ -87,7 +87,7 @@ namespace XCity
             else
             {
                 var p = tier == 0 ? Shops[style] : tier == 1 ? Offices[style] : HighOffices[style];
-                var lot = new Lot(mesh, p, detailed, Color(0xa4a19a));
+                var lot = new Lot(mesh, p, detailed, cell.Level, Color(0xa4a19a), commercial: true);
                 if (tier == 0) Retail(lot, style, height * .72f);
                 else Business(lot, style, height, tier);
             }
@@ -251,9 +251,9 @@ namespace XCity
             }
         }
 
-        private static void BuildIndustry(MeshBuilder mesh, ZonedIndustrialStyle style, float h, bool detailed)
+        private static void BuildIndustry(MeshBuilder mesh, ZonedIndustrialStyle style, float h, int level, bool detailed)
         {
-            var l = new Lot(mesh, Industry[(int)style], detailed, Color(0x777a79));
+            var l = new Lot(mesh, Industry[(int)style], detailed, level, Color(0x777a79));
             switch (style)
             {
                 case ZonedIndustrialStyle.LogisticsHub:
@@ -336,47 +336,39 @@ namespace XCity
             private const float Slab = .04f;
             private readonly MeshBuilder _mesh;
             private readonly Palette _p;
-            private readonly bool _detailed;
+            private readonly bool _detailed, _commercial;
+            private readonly int _level;
 
-            internal Lot(MeshBuilder mesh, Palette palette, bool detailed, Color32 pad)
+            internal Lot(MeshBuilder mesh, Palette palette, bool detailed, int level, Color32 pad, bool commercial = false)
             {
                 _mesh = mesh;
                 _p = palette;
                 _detailed = detailed;
+                _level = Mathf.Clamp(level, 1, 3);
+                _commercial = commercial;
                 _mesh.AddFlatQuad(-1.85f, -1.85f, 1.85f, 1.85f, Slab, pad);
             }
 
             internal void Block(float x, float z, float w, float d, float y, float h, int floors,
-                bool glazed = false, bool door = false)
+                bool glazed = false, bool door = false, bool pitched = false)
             {
-                var center = new Vector3(x, Slab + y + h * .5f, z);
-                var size = new Vector3(w, h, d);
+                var foot = new Vector3(x, Slab + y, z);
                 if (!_detailed)
                 {
-                    _mesh.AddSimpleBox(center, size, _p.Wall, _p.Roof);
+                    _mesh.AddSimpleBox(foot + Vector3.up * (h * .5f), new Vector3(w, h, d), _p.Wall, _p.Roof);
                     return;
                 }
-
-                _mesh.AddBox(center, size, _p.Wall, _p.Roof, bottom: false,
-                    wallSurface: BuildingSurface.Masonry, topSurface: BuildingSurface.Roof);
-                if (door)
-                    _mesh.AddFacadeRect(center, size, 0, -w * .38f, w * .38f,
-                        Slab + y + .035f, Slab + y + h * .76f, _p.Roof);
-                if (floors == 0) return;
-                float floorHeight = h / floors;
-                for (int side = 0; side < 4; side++)
+                ZonedFacadeGeometry.Block(_mesh, foot, w, d, h, floors, _level, _p.Wall, _p.Roof, _p.Glass,
+                    commercial: _commercial || glazed, garage: door, pitched: pitched);
+                if (_level >= 2 && y == 0 && floors >= 2)
                 {
-                    float span = side < 2 ? w : d;
-                    int bays = span < 1.3f ? 1 : span > 2.3f ? 3 : 2;
-                    float bayWidth = span / bays, inset = bayWidth * (glazed ? .09f : .20f);
-                    for (int floor = 0; floor < floors; floor++)
-                    for (int bay = 0; bay < bays; bay++)
+                    float slab = h / floors;
+                    float front = z + d * .5f;
+                    float projection = Mathf.Clamp(1.83f - front, 0f, .24f);
+                    if (projection > .04f)
                     {
-                        float left = -span * .5f + bay * bayWidth;
-                        float baseY = Slab + y + floor * floorHeight;
-                        _mesh.AddFacadeRect(center, size, side, left + inset, left + bayWidth - inset,
-                            baseY + floorHeight * (glazed ? .15f : .30f), baseY + floorHeight * .81f,
-                            _p.Glass, BuildingSurface.Glazing);
+                        var soffit = new Vector3(x, Slab + slab - .05f, front + projection * .5f);
+                        _mesh.AddBox(soffit, new Vector3(w * .71f, .10f, projection), _p.Roof, _p.Wall, bottom: true);
                     }
                 }
             }
@@ -384,7 +376,7 @@ namespace XCity
             internal void Hall(float x, float z, float w, float d, float top, float roof, int floors, float bottom = 0f,
                 bool hip = false)
             {
-                Block(x, z, w, d, bottom, top - bottom, floors);
+                Block(x, z, w, d, bottom, top - bottom, floors, pitched: true);
                 if (!hip)
                 {
                     _mesh.AddGableRoof(new Vector3(x, Slab + top, z), w, d, roof, .07f, _p.Roof, _p.Wall);

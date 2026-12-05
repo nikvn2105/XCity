@@ -9,11 +9,11 @@ namespace XCity
         private static readonly Color32 FarmConcreteDark = new Color32(142, 140, 131, 255);
         private static readonly Color32 FarmMetal = new Color32(86, 112, 122, 255);
         private static readonly Color32 FarmTimber = new Color32(164, 106, 64, 255);
-        private static readonly Color32 FarmGlass = new Color32(126, 178, 166, 255);
+        private static readonly Color32 FarmGlass = new Color32(91, 120, 116, 255);
         private static readonly Color32 FarmDark = new Color32(46, 54, 52, 255);
         private static readonly Color32 FarmSafety = new Color32(236, 198, 86, 255);
         private static readonly Color32 FarmSack = new Color32(214, 192, 146, 255);
-        private static readonly Color32 FarmLeafBright = new Color32(92, 156, 66, 255);
+        private static readonly Color32 FarmLeafBright = new Color32(85, 115, 69, 255);
         private static readonly Color32 FarmNightLamp = new Color32(255, 224, 152, 0);
         private static readonly int[] FarmWheelSides = { -1, 1 };
 
@@ -44,7 +44,8 @@ namespace XCity
             mesh.AddFlatQuad(-3.8f, -3.8f, 3.8f, 3.8f, .01f, FarmConcrete);
             // Main insulated warehouse hall + pitched metal roof trim
             Box(mesh, 0f, 1.12f, -.85f, 6.40f, 2.24f, 4.65f, FarmConcrete);
-            Box(mesh, 0f, 2.30f, -.85f, 6.68f, .22f, 4.96f, FarmMetal);
+            AddFarmGable(mesh, 0, -.85f, 6.68f, 4.96f, 2.24f, .46f, FarmMetal);
+            Box(mesh, 0, .28f, -.85f, 6.46f, .53f, 4.68f, FarmConcreteDark);
             // Raised loading dock apron & overhead rain canopy
             Box(mesh, 0f, .20f, 2.12f, 6.20f, .40f, 1.28f, FarmConcreteDark);
             Box(mesh, 0f, 1.94f, 2.12f, 6.32f, .13f, 1.42f, FarmMetal);
@@ -52,7 +53,10 @@ namespace XCity
             for (int dock = -1; dock <= 1; dock++)
             {
                 float x = dock * 1.88f;
-                Box(mesh, x, 1.00f, 1.50f, 1.24f, 1.30f, .08f, FarmDark);
+                Box(mesh, x, 1.00f, 1.495f, 1.34f, 1.34f, .025f, FarmDark);
+                Box(mesh, x - .69f, 1.02f, 1.57f, .14f, 1.36f, .20f, FarmConcrete);
+                Box(mesh, x + .69f, 1.02f, 1.57f, .14f, 1.36f, .20f, FarmConcrete);
+                Box(mesh, x, 1.73f, 1.57f, 1.52f, .13f, .20f, FarmConcrete);
                 if (!detail) continue;
                 // Dock bumpers, canopy posts, night dock lamp & truck alignment stripes
                 Box(mesh, x - .58f, .28f, 2.74f, .14f, .22f, .10f, FarmDark);
@@ -84,7 +88,12 @@ namespace XCity
             Color32 roof = rice ? new Color32(158, 72, 50, 255) : FarmMetal;
             // Main barn / packing house
             Box(mesh, -.60f, .52f, -.48f, 1.82f, 1.04f, 1.84f, rice ? FarmTimber : FarmConcrete);
-            Box(mesh, -.60f, 1.16f, -.48f, 2.08f, .24f, 2.08f, roof);
+            AddFarmGable(mesh, -.60f, -.48f, 2.08f, 2.08f, 1.04f, .42f, roof);
+            Box(mesh, -.60f, .115f, -.48f, 1.88f, .20f, 1.89f, FarmConcreteDark);
+            Box(mesh, -.60f, .055f, .68f, 1.27f, .09f, .62f, FarmConcrete);
+            Box(mesh, -.60f, .83f, .65f, 1.30f, .10f, .52f, roof);
+            Box(mesh, -1.17f, .43f, .86f, .09f, .78f, .09f, FarmTimber);
+            Box(mesh, -.03f, .43f, .86f, .09f, .78f, .09f, FarmTimber);
             Box(mesh, -.60f, .54f, .46f, .78f, .86f, .08f, FarmDark);
 
             if (rice)
@@ -103,11 +112,17 @@ namespace XCity
             {
                 // Leafy-vegetable glazed greenhouse with structural ribs & seedling benches
                 Box(mesh, 1.08f, .28f, -.88f, 1.18f, .56f, 1.46f, FarmGlass);
-                Box(mesh, 1.08f, .60f, -.88f, 1.24f, .14f, 1.52f, FarmGlass);
+                AddFarmGable(mesh, 1.08f, -.88f, 1.24f, 1.52f, .56f, .24f, FarmGlass);
                 if (detail)
                 {
                     for (int beam = -1; beam <= 1; beam++)
-                        Box(mesh, 1.08f + beam * .53f, .45f, -.88f, .045f, .46f, 1.54f, FarmMetal);
+                    {
+                        float z = -.88f + beam * .71f;
+                        Box(mesh, .49f, .28f, z, .045f, .56f, .045f, FarmMetal);
+                        Box(mesh, 1.67f, .28f, z, .045f, .56f, .045f, FarmMetal);
+                        BuildSlantedStrut(mesh, new Vector3(.46f,.57f,z), new Vector3(1.08f,.81f,z), .037f, FarmMetal);
+                        BuildSlantedStrut(mesh, new Vector3(1.08f,.81f,z), new Vector3(1.70f,.57f,z), .037f, FarmMetal);
+                    }
                     Box(mesh, -1.22f, .13f, 1.14f, .48f, .24f, .40f, FarmTimber);
                     Box(mesh, -1.22f, .27f, 1.14f, .40f, .06f, .32f, FarmLeafBright);
                 }
@@ -119,6 +134,25 @@ namespace XCity
                 Box(mesh, -1.14f, .66f, .46f, .24f, .28f, .05f, FarmGlass);
                 Box(mesh, -.60f, 1.02f, .52f, .18f, .08f, .10f, FarmNightLamp);
             }
+        }
+
+        private static void AddFarmGable(MeshBuilder mesh, float x, float z, float width, float depth,
+            float eave, float rise, Color32 roof)
+        {
+            var leftBack = new Vector3(x - width * .5f, eave, z - depth * .5f);
+            var leftFront = leftBack + Vector3.forward * depth;
+            var rightBack = leftBack + Vector3.right * width;
+            var rightFront = rightBack + Vector3.forward * depth;
+            var ridgeBack = leftBack + new Vector3(width * .5f, rise, 0);
+            var ridgeFront = ridgeBack + Vector3.forward * depth;
+            var normal = new Vector3(rise, width * .5f, 0).normalized;
+            mesh.AddQuad(leftBack, leftFront, ridgeFront, ridgeBack, new Vector3(-normal.x, normal.y, 0), roof);
+            mesh.AddQuad(ridgeBack, ridgeFront, rightFront, rightBack, normal, roof);
+            mesh.AddTriangle(leftBack, ridgeBack, rightBack, Vector3.back, roof);
+            mesh.AddTriangle(leftFront, rightFront, ridgeFront, Vector3.forward, roof);
+            Box(mesh, x - width * .5f, eave - .025f, z, .05f, .055f, depth, FarmDark);
+            Box(mesh, x + width * .5f, eave - .025f, z, .05f, .055f, depth, FarmDark);
+            Box(mesh, x, eave + rise, z, .06f, .05f, depth, roof);
         }
 
         private static void AddRiceCombineHarvester(MeshBuilder mesh, Vector3 at, bool detail)

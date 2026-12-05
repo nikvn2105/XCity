@@ -41,28 +41,58 @@ namespace XCity
                 mesh.AddBox(new Vector3(2,1.4f,front-4), new Vector3(2.8f,2.8f,.3f), CampusDoor, CampusDoor);
         }
 
-        internal static void CampusRoofDeck(MeshBuilder mesh, in BuildingEntity b, bool full)
+        internal static void CampusRoofDeck(MeshBuilder mesh, in BuildingEntity building, bool full)
         {
-            mesh.SetFrame(new Vector3(0,b.Height + .26f,-b.Depth * .14f),0);
-            mesh.AddBox(Vector3.zero,new Vector3(10,.22f,10),CampusDoor,CampusPaving);
-            if (!b.RoofUpgraded) return;
-            const float top = .14f;
-            mesh.AddFlatQuad(-5,-5,5,5,top,CampusDoor);
-            mesh.AddFlatQuad(-1.6f,-2,-1.1f,2,top+.02f,CampusPaint);
-            mesh.AddFlatQuad(1.1f,-2,1.6f,2,top+.02f,CampusPaint);
-            mesh.AddFlatQuad(-1.1f,-.25f,1.1f,.25f,top+.02f,CampusPaint);
-            if (!full) return;
-            var lamp = new Color32(246,196,75,3);
-            for (int side = -1; side <= 1; side += 2)
+            // Preserve the helicopter system's landing center and surface height.
+            mesh.SetFrame(new Vector3(0f, building.Height + .4f, -building.Depth * .14f), 0);
+            var deck = new Color32(75, 83, 87, 255);
+            var beam = new Color32(51, 56, 61, 255);
+            var net = new Color32(102, 111, 110, 255);
+            var lamp = new Color32(164, 185, 124, 3);
+
+            mesh.AddBox(new Vector3(0, -.09f, 0), new Vector3(10f, .18f, 10f), beam, deck,
+                bottom: true, wallSurface: BuildingSurface.Panel, topSurface: BuildingSurface.Roof);
+            if (!building.RoofUpgraded)
             {
-                float edge = side * 4.65f;
-                mesh.AddFlatQuad(edge-.06f,-4.7f,edge+.06f,4.7f,top+.02f,CampusPaint);
-                mesh.AddFlatQuad(-4.7f,edge-.06f,4.7f,edge+.06f,top+.02f,CampusPaint);
-                mesh.AddBox(new Vector3(edge,.26f,4.65f),new Vector3(.22f,.22f,.22f),lamp,lamp);
-                mesh.AddBox(new Vector3(edge,.26f,-4.65f),new Vector3(.22f,.22f,.22f),lamp,lamp);
+                mesh.SetFrame(Vector3.zero, 0);
+                return;
             }
-            mesh.AddBox(new Vector3(4,1.2f,3),new Vector3(.09f,2.4f,.09f),CampusDoor,CampusDoor);
-            mesh.AddBox(new Vector3(4.5f,2.3f,3),new Vector3(1,.32f,.32f),CampusGateRed,CampusPaint);
+            // The low stringers span the existing roof and meet the edge frame.
+            for (int i = -1; i <= 1; i++)
+                mesh.AddBox(new Vector3(i * 3.1f, -.215f, 0f), new Vector3(.28f, .15f, 9.65f), beam, BrushedAluminium,
+                    bottom: true, wallSurface: BuildingSurface.Panel);
+            const float paintY = .007f;
+            mesh.AddFlatQuad(-1.58f, -1.92f, -1.12f, 1.92f, paintY, CampusPaint);
+            mesh.AddFlatQuad(1.12f, -1.92f, 1.58f, 1.92f, paintY, CampusPaint);
+            mesh.AddFlatQuad(-1.12f, -.23f, 1.12f, .23f, paintY, CampusPaint);
+            int segments = full ? 24 : 12;
+            for (int i = 0; i < segments; i++)
+            {
+                float a = i * 2f * Mathf.PI / segments, b = (i + 1) * 2f * Mathf.PI / segments;
+                var da = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                var db = new Vector3(Mathf.Cos(b), 0f, Mathf.Sin(b));
+                var up = new Vector3(0f, paintY, 0f);
+                mesh.AddQuad(up + da * 3.96f, up + da * 3.77f, up + db * 3.77f, up + db * 3.96f,
+                    Vector3.up, CampusPaint);
+            }
+
+            if (full)
+            {
+                for (int facing = 0; facing < 4; facing++)
+                {
+                    mesh.SetFrame(new Vector3(0f, building.Height + .4f, -building.Depth * .14f), facing);
+                    mesh.AddBox(new Vector3(0f, -.06f, 5.30f), new Vector3(9.9f, .07f, .09f), BrushedAluminium, beam,
+                        bottom: true, wallSurface: BuildingSurface.Panel);
+                    // Outward horizontal safety net stays below the landing surface.
+                    for (int i = -4; i <= 4; i++)
+                        mesh.AddFlatQuad(i * 1.16f - .012f, 4.97f, i * 1.16f + .012f, 5.26f, -.038f, net);
+                    mesh.AddFlatQuad(-4.92f, 5.08f, 4.92f, 5.11f, -.038f, net);
+                    mesh.AddFlatQuad(-4.92f, 5.18f, 4.92f, 5.21f, -.038f, net);
+                    mesh.AddBox(new Vector3(4.65f, .042f, 4.65f), new Vector3(.24f, .084f, .24f), beam, lamp,
+                        wallSurface: BuildingSurface.Panel);
+                }
+            }
+            mesh.SetFrame(Vector3.zero, 0);
         }
 
         private static void Gate(MeshBuilder mesh, float x, float z)
@@ -73,7 +103,6 @@ namespace XCity
 
         private static readonly Color32 SolarPanelBlue = new Color32(22, 48, 92, 255);
         private static readonly Color32 SolarFrameSilver = new Color32(198, 206, 214, 255);
-        private static readonly Color32 UpgradeCanopyRoof = new Color32(62, 86, 112, 255);
         private static readonly Color32 UpgradeLedWarm = new Color32(250, 212, 92, 3);
         private static readonly Color32 UpgradeLedCyan = new Color32(96, 224, 245, 3);
         private static readonly Color32 UpgradeGreenRoof = new Color32(68, 148, 72, 255);
@@ -84,73 +113,6 @@ namespace XCity
         private static readonly Color32 AnnexTealWater = new Color32(48, 152, 176, 255);
         private static readonly Color32 AnnexOrange = new Color32(216, 118, 46, 255);
         private static readonly Color32 AnnexWood = new Color32(158, 112, 70, 255);
-
-        internal static void AddInPlaceUpgrades(MeshBuilder mesh, in BuildingEntity b, bool full)
-        {
-            var flags = b.UpgradeFlags;
-            if (flags == BuildingUpgradeFlags.None) return;
-            float w = b.Width, d = b.Depth, h = b.Height;
-            mesh.SetFrame(Vector3.zero, 0);
-
-            if ((flags & BuildingUpgradeFlags.SolarRoof) != 0)
-            {
-                float panelW = Mathf.Clamp(w * 0.54f, 2.2f, 16f);
-                float panelD = Mathf.Clamp(d * 0.42f, 2.0f, 12f);
-                float roofY = h + 0.18f;
-                int rows = panelD >= 5f ? 2 : 1;
-                float rowD = panelD / rows - 0.35f;
-                for (int r = 0; r < rows; r++)
-                {
-                    float rz = -d * 0.08f + (r - (rows - 1) * 0.5f) * (rowD + 0.45f);
-                    mesh.AddBox(new Vector3(0f, roofY, rz), new Vector3(panelW + 0.2f, 0.12f, rowD + 0.2f),
-                        SolarFrameSilver, SolarFrameSilver, wallSurface: BuildingSurface.Panel);
-                    mesh.AddBox(new Vector3(0f, roofY + 0.09f, rz), new Vector3(panelW, 0.08f, rowD),
-                        SolarPanelBlue, SolarPanelBlue, wallSurface: BuildingSurface.Glazing, topSurface: BuildingSurface.Glazing);
-                }
-            }
-
-            if ((flags & BuildingUpgradeFlags.ParkingOrDockBoost) != 0)
-            {
-                float canopyW = Mathf.Clamp(w * 0.44f, 2.6f, 14f);
-                float canopyD = Mathf.Clamp(d * 0.20f, 2.2f, 5.2f);
-                float cz = d * 0.5f - canopyD * 0.5f - 0.45f;
-                float cx = w >= 12f ? w * 0.20f : 0f;
-                mesh.AddBox(new Vector3(cx, 2.65f, cz), new Vector3(canopyW, 0.16f, canopyD),
-                    UpgradeCanopyRoof, UpgradeCanopyRoof, wallSurface: BuildingSurface.Roof, topSurface: BuildingSurface.Roof);
-                if (full)
-                {
-                    float px = canopyW * 0.44f;
-                    float pz = canopyD * 0.40f;
-                    for (int sx = -1; sx <= 1; sx += 2)
-                        for (int sz = -1; sz <= 1; sz += 2)
-                            mesh.AddBox(new Vector3(cx + sx * px, 1.32f, cz + sz * pz),
-                                new Vector3(0.16f, 2.64f, 0.16f), CampusDoor, CampusDoor);
-                    // Expanded signboard beside entrance
-                    mesh.AddBox(new Vector3(cx - canopyW * 0.5f - 0.5f, 1.8f, d * 0.5f - 0.5f),
-                        new Vector3(0.18f, 3.6f, 0.18f), CampusDoor, CampusDoor);
-                    mesh.AddBox(new Vector3(cx - canopyW * 0.5f - 0.5f, 3.3f, d * 0.5f - 0.5f),
-                        new Vector3(1.4f, 0.72f, 0.22f), AnnexSteelRoof, UpgradeLedWarm);
-                }
-            }
-
-            if ((flags & BuildingUpgradeFlags.EfficiencyOrGlow) != 0)
-            {
-                float trimW = Mathf.Max(2.2f, w * 0.86f);
-                float trimZ = d * 0.5f - 0.35f;
-                // Night LED accent cornice strip (alpha=3 emissive)
-                mesh.AddBox(new Vector3(0f, Mathf.Max(3.0f, h - 0.25f), trimZ),
-                    new Vector3(trimW, 0.26f, 0.20f), UpgradeLedWarm, UpgradeLedWarm);
-                if (full)
-                {
-                    // Rooftop green planter strip + secondary cyan glow accent
-                    mesh.AddBox(new Vector3(0f, h + 0.16f, trimZ - 0.6f),
-                        new Vector3(trimW * 0.82f, 0.32f, 0.75f), CampusPaving, UpgradeGreenRoof);
-                    mesh.AddBox(new Vector3(0f, 2.95f, trimZ + 0.05f),
-                        new Vector3(trimW * 0.65f, 0.20f, 0.18f), UpgradeLedCyan, UpgradeLedCyan);
-                }
-            }
-            mesh.SetFrame(Vector3.zero, 0);
-        }
 
         internal static void CampusAnnex(MeshBuilder mesh, in BuildingEntity b, bool full)
         {
@@ -202,26 +164,66 @@ namespace XCity
                     BuildFerryStagingLot(mesh, w, d, full);
                     break;
                 default:
-                    bool hall = b.ExtensionKind == BuildingExtensionKind.ProcessingHall;
-                    float height = hall ? 5 : 3.6f;
-                    mesh.AddBox(new Vector3(0, height / 2, -d * .12f), new Vector3(w * .92f, height, d * .68f), CampusPaving, CampusDoor);
-                    if (full)
-                    {
-                        int bays = b.ExtensionKind == BuildingExtensionKind.BusShed ? 3 : 2;
-                        for (int i = 0; i < bays; i++)
-                            mesh.AddBox(new Vector3(((i + .5f) / bays - .5f) * w, 1.45f, d * .23f),
-                                new Vector3(w * .7f / bays, 2.9f, .1f), CampusDoor, CampusDoor);
-                    }
+                    BuildGarageAnnex(mesh, w, d, b.ExtensionKind, full);
                     break;
             }
-            if (b.SlotName == "S")
-                mesh.AddBox(new Vector3(0, .7f, d * .5f - .12f), new Vector3(w * .65f, 1.4f, .24f), CampusPaving, CampusDoor);
-            else
+            if (b.ExtensionKind is BuildingExtensionKind.ContainerYard or BuildingExtensionKind.LogisticsYard or
+                BuildingExtensionKind.FerryStagingLot)
             {
-                float join = b.SlotName != null && b.SlotName.StartsWith("T", System.StringComparison.Ordinal) ? 1 : -1;
-                mesh.AddBox(new Vector3(join * (w * .5f - .12f), .7f, -d * .15f),
-                    new Vector3(.24f, 1.4f, d * .56f), CampusPaving, CampusDoor);
-                if (full) Gate(mesh, 0, d * .5f);
+                if (full && b.SlotName != "S") Gate(mesh, 0, d * .5f);
+                return;
+            }
+
+            // A covered connection reaches the shared lot line. Supports stay inside the annex.
+            bool rear = b.SlotName == "S";
+            float side = b.SlotName != null && b.SlotName.StartsWith("T", System.StringComparison.Ordinal) ? 1 : -1;
+            float span = Mathf.Min(2.7f, (rear ? w : d) * .45f);
+            float reach = (rear ? d : w) * .17f;
+            var center = rear ? new Vector3(0, 3.0f, d * .5f - reach * .5f)
+                : new Vector3(side * (w * .5f - reach * .5f), 3.0f, -d * .15f);
+            mesh.AddBox(center, rear ? new Vector3(span, .18f, reach) : new Vector3(reach, .18f, span),
+                CampusDoor, AnnexSteelRoof, bottom: true, topSurface: BuildingSurface.Roof);
+            for (int edge = -1; edge <= 1; edge += 2)
+            {
+                var post = rear ? new Vector3(edge * span * .42f, 1.51f, d * .5f - .12f)
+                    : new Vector3(side * (w * .5f - .12f), 1.51f, center.z + edge * span * .42f);
+                mesh.AddBox(post, new Vector3(.14f, 2.82f, .14f), CampusDoor, CampusDoor);
+            }
+            if (full && !rear) Gate(mesh, 0, d * .5f);
+        }
+
+        private static void BuildGarageAnnex(MeshBuilder mesh, float width, float depth, BuildingExtensionKind kind, bool full)
+        {
+            bool hall = kind == BuildingExtensionKind.ProcessingHall;
+            float height = hall ? 5.4f : 4.3f;
+            float back = -depth * .45f, front = depth * .2f;
+            float halfWidth = width * .46f;
+            const float recess = .34f;
+            float wallDepth = front - back - recess;
+            mesh.AddBox(new Vector3(0, height * .5f, back + wallDepth * .5f),
+                new Vector3(halfWidth * 2, height, wallDepth), CampusPaving, CampusDoor, wallSurface: BuildingSurface.Panel);
+            mesh.AddBox(new Vector3(0, height + .09f, (front + back) * .5f),
+                new Vector3(halfWidth * 2 + .2f, .18f, front - back + .26f),
+                CampusDoor, AnnexSteelRoof, topSurface: BuildingSurface.Roof);
+            int bays = kind == BuildingExtensionKind.BusShed && width >= 11 ? 3 : 2;
+            float bayWidth = halfWidth * 2 / bays;
+            float doorHeight = height - .75f;
+            mesh.AddBox(new Vector3(0, (doorHeight + height) * .5f, front - recess * .5f),
+                new Vector3(halfWidth * 2, height - doorHeight, recess), CampusPaving, CampusDoor);
+            for (int j = 0; j <= bays; j++)
+            {
+                float x = -halfWidth + j * bayWidth;
+                mesh.AddBox(new Vector3(x, doorHeight * .5f, front - recess * .5f),
+                    new Vector3(.18f, doorHeight, recess), CampusPaving, CampusDoor);
+                if (j == bays) break;
+                x += bayWidth * .5f;
+                mesh.AddBox(new Vector3(x, doorHeight * .5f, front - recess + .024f),
+                    new Vector3(bayWidth - .23f, doorHeight - .2f, .035f), CampusDoor, CampusDoor,
+                    wallSurface: BuildingSurface.Panel);
+                if (!full) continue;
+                for (int band = 1; band <= 4; band++)
+                    mesh.AddBox(new Vector3(x, doorHeight * band / 5, front - recess + .05f),
+                        new Vector3(bayWidth - .28f, .025f, .018f), BrushedAluminium, CampusDoor);
             }
         }
 
@@ -249,17 +251,24 @@ namespace XCity
             for (int i = -1; i <= 1; i++)
                 mesh.AddBox(new Vector3(i * w * 0.36f, 2.6f, -d * 0.28f), new Vector3(0.45f, 5.2f, 0.45f), CampusDoor, CampusDoor);
             // Stacked multi-color containers
-            Color32[] colors = { CampusGateRed, AnnexSteelRoof, AnnexOrange };
+
             for (int i = -1; i <= 1; i++)
             {
                 float cx = i * w * 0.26f;
                 mesh.AddBox(new Vector3(cx, 1.35f, d * 0.12f), new Vector3(w * 0.22f, 2.6f, d * 0.34f),
-                    colors[(i + 1) % 3], colors[(i + 1) % 3]);
+                    ContainerFinish(i + 1), ContainerFinish(i + 1));
                 if (full && i != 0)
                     mesh.AddBox(new Vector3(cx, 3.95f, d * 0.12f), new Vector3(w * 0.22f, 2.6f, d * 0.34f),
-                        colors[(i + 2) % 3], colors[(i + 2) % 3]);
+                        ContainerFinish(i + 2), ContainerFinish(i + 2));
             }
         }
+
+        private static Color32 ContainerFinish(int index) => (index % 3) switch
+        {
+            0 => CampusGateRed,
+            1 => AnnexSteelRoof,
+            _ => AnnexOrange
+        };
 
         private static void BuildEcoTreatmentWing(MeshBuilder mesh, float w, float d, bool full)
         {
