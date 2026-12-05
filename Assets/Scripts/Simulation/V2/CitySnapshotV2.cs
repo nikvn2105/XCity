@@ -726,7 +726,7 @@ namespace XCity.V2
         public SavedGameClock GameClock;
         public SavedCityStatistics Statistics;
         public HeightDeltaRecord[] HeightDeltas = Array.Empty<HeightDeltaRecord>();
-        public WaterSourceV2[] WaterSources;
+        public WaterSourceV2[] WaterSources = Array.Empty<WaterSourceV2>();
         public SavedRoadNode[] RoadNodes = Array.Empty<SavedRoadNode>();
         public SavedRoadEdge[] RoadEdges = Array.Empty<SavedRoadEdge>();
         public SavedZoneStripSlot[] ZoneSlots = Array.Empty<SavedZoneStripSlot>();
@@ -788,7 +788,7 @@ namespace XCity.V2
                 RandomState = economy.RandomState, GameClock = clock, StartingCash = economy.StartingCash,
                 OperatingResult = economy.CumulativeOperatingResult, CapitalSpending = economy.CumulativeCapex,
                 HeightDeltas = deltas.ConvertAll(e => new HeightDeltaRecord { Index = e.VertexIndex, Height = Quantize(e.NewHeight) }).ToArray(),
-                WaterSources = buildings.Terrain.WaterSources.Count == 0 ? null : new List<WaterSourceV2>(buildings.Terrain.WaterSources).ToArray(),
+                WaterSources = buildings.Terrain.WaterSources.Count == 0 ? Array.Empty<WaterSourceV2>() : new List<WaterSourceV2>(buildings.Terrain.WaterSources).ToArray(),
                 Policies = Array.ConvertAll(economy.CaptureTaxRates(), rate => new SavedPolicy { Rate = rate }),
                 BusStops = stops == null ? Array.Empty<SavedBusStop>() : (SavedBusStop[])stops.Clone(),
                 TransitRoutes = routes == null ? Array.Empty<SavedTransitRoute>() : Array.ConvertAll(routes, CopyRoute),
