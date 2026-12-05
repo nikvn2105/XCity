@@ -7,6 +7,36 @@ namespace XCity.Tests
     public class V2CampusTests
     {
         [Fact]
+        public void EconomyReportIncludesGarageUpkeepAndReconcilesRoofSpending()
+        {
+            var terrain = new ContinuousHeightmap(129, 4);
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var a = new Vec3(40, 0, 96);
+            var b = new Vec3(340, 0, 96);
+            roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+            var buildings = new BuildingManagerV2(roads, terrain, 100000);
+            Assert.True(buildings.TryPlaceManual(BuildingModel.FireStation, new Vec2(100, 104), 0, 1, out var command));
+            var economy = new CityEconomyV2(buildings);
+            economy.Tick();
+            int baseOther = economy.Budget.Other;
+            int baseFire = economy.Budget.Fire;
+            int before = economy.Money;
+            Assert.True(buildings.TryAttachExtension(command.BuildingId, "P", BuildingExtensionKind.Garage, out var garage));
+            Assert.True(buildings.TryUpgradeRoof(command.BuildingId, out var undoRoof, out _));
+            Assert.Equal(before - garage.Cost - 1200, economy.Money);
+            Assert.Equal(garage.Cost + 1200, economy.CumulativeCapex);
+            int oldCash = economy.Money;
+            economy.Tick();
+            Assert.Equal(baseFire, economy.Budget.Fire);
+            Assert.Equal(baseOther + CampusCatalog.Upkeep(BuildingExtensionKind.Garage), economy.Budget.Other);
+            Assert.Equal(economy.Budget.Net, economy.Money - oldCash);
+            Assert.True(buildings.SetUtilityOutput(command.BuildingId, 50));
+            Assert.Equal(3, buildings.MaxVehicles(command.BuildingId));
+            Assert.True(undoRoof());
+            Assert.Equal(garage.Cost, economy.CumulativeCapex);
+        }
+
+        [Fact]
         public void EveryCampusCanBeBuiltAndFullyExpandedOnItsFrontage()
         {
             foreach (BuildingModel model in Enum.GetValues(typeof(BuildingModel)))

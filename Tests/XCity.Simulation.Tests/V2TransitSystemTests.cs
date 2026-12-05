@@ -150,6 +150,7 @@ namespace XCity.Tests
             bus = fleet.GetVehicle(0).Id;
             Assert.True(fleet.SampleVehiclePose(bus, out var start, out _, out _));
             Assert.Equal(a.X + exit.Distance, start.X, 1);
+            Assert.True(depot.Footprint.ContainsPoint(new Vec2(start.X, start.Z)));
             for (int i = 0; i < 3000; i++)
             {
                 Tick();
@@ -168,6 +169,7 @@ namespace XCity.Tests
             }
             Assert.Equal(0, fleet.Count);
             Assert.InRange(last.X, a.X + entrance.Distance - 3, a.X + entrance.Distance + 3);
+            Assert.True(depot.Footprint.ContainsPoint(new Vec2(last.X, last.Z)));
             if (overnight)
             {
                 for (int i = 0; i < 100; i++) Tick();

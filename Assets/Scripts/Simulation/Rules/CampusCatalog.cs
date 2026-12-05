@@ -120,6 +120,10 @@ namespace XCity.V2
             return TryLayout(building.Model,out layout);
         }
 
+        internal static Vec2 GatePoint(in Obb2D footprint, CampusGate gate) =>
+            footprint.Center + footprint.Axis.PerpLeft * footprint.HalfDepth +
+            footprint.Axis * ((int)gate * footprint.HalfWidth * .65f);
+
         internal static Obb2D Yard(in BuildingEntity building)
         {
             var box = building.Footprint;

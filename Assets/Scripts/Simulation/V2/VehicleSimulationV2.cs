@@ -149,6 +149,14 @@ namespace XCity.V2
             return true;
         }
 
+        internal void MoveParkedPose(EntityId id, Vec3 position, Vec3 forward, float travelled)
+        {
+            if (!_pool.TryGet(id, out var trip) || !trip.CustomParked) return;
+            trip.ParkedPosition = position;
+            trip.ParkedForward = forward;
+            trip.Agent.Travelled += travelled;
+        }
+
         public bool UnparkAndRoute(EntityId id, IReadOnlyList<LaneId> route, float startDistance = 0, float destination = float.PositiveInfinity)
         {
             if (!_signals.IsCurrent || !_pool.TryGet(id, out var t) || route == null || route.Count == 0 || !float.IsFinite(startDistance))
@@ -210,6 +218,15 @@ namespace XCity.V2
             VehicleRole.Freight => RoadLaneAgents.Freight,
             _ => RoadLaneAgents.Car
         };
+        private static float VehicleLength(VehicleRole role) => role switch
+        {
+            VehicleRole.Bus => 11,
+            VehicleRole.Freight => 9,
+            VehicleRole.Garbage => 8,
+            VehicleRole.Emergency => 6,
+            _ => 4.5f
+        };
+
         public EntityId Spawn(VehicleRole role, IReadOnlyList<LaneId> route, float distance = 0, byte visualVariant = 0, float destination = float.PositiveInfinity)
         {
             if (!_signals.IsCurrent || route == null || route.Count == 0 || !float.IsFinite(distance) || !HasRoomFor(role)) return default;
@@ -221,14 +238,7 @@ namespace XCity.V2
                 var allowed = lane.IsConnector ? _graph.Connectors[lane.Index].AllowedAgents : _graph.EdgeLanes[lane.Index].AllowedAgents;
                 if ((allowed & Mask(role)) == 0 || i > 0 && !Connected(route[i - 1], lane)) return default;
             }
-            float length = role switch
-            {
-                VehicleRole.Bus => 11,
-                VehicleRole.Freight => 9,
-                VehicleRole.Garbage => 8,
-                VehicleRole.Emergency => 6,
-                _ => 4.5f
-            };
+            float length = VehicleLength(role);
             var first = route[0];
             if (first.IsConnector || distance < 0 || distance > Length(first) || !Room(first, distance, length)) return default;
             if (float.IsNaN(destination) || destination < 0 ||
@@ -267,8 +277,8 @@ namespace XCity.V2
                 Id = id,
                 Role = role,
                 VisualVariant = visualVariant,
-                Length = role == VehicleRole.Emergency ? 6 : 4.5f,
-                MaxSpeed = role == VehicleRole.Emergency ? 36 : 30
+                Length = VehicleLength(role),
+                MaxSpeed = role == VehicleRole.Emergency ? 36 : role == VehicleRole.Bus ? 22 : 30
             };
             trip.Body.Trip = trip.Shadow.Trip = trip;
             _trips.Add(trip);

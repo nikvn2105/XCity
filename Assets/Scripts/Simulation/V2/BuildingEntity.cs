@@ -348,8 +348,7 @@ namespace XCity.V2
         private bool TryConnectGate(in Obb2D box, CampusGate gate, RoadAccessPoint centerAccess,
             float setback, out RoadAccessPoint connected)
         {
-            var frontage = box.Center + box.Axis.PerpLeft * box.HalfDepth;
-            var point = frontage + box.Axis * ((int)gate * box.HalfWidth * .65f);
+            var point = CampusCatalog.GatePoint(box, gate);
             connected = FindNearbyRoadAccess(point, RoadSnapRadius + setback);
             return connected.IsValid && Vec3.Dot(connected.OutwardNormal, centerAccess.OutwardNormal) > .5f &&
                 Vec2.DistanceSq(point, new Vec2(connected.RoadPoint.X, connected.RoadPoint.Z)) <= (setback + 2) * (setback + 2);
