@@ -351,7 +351,7 @@
     border-radius: 14px;
     background-color: var(--glass-strong);
 }
-.x-slider--zoom { margin-right: 0; margin-left: 8px; }
+.x-slider--zoom { margin-right: 0; margin-left: 0; }
 .x-slider__glyph--up { left: 4px; top: 3px; }
 .x-slider__glyph--down { left: 4px; bottom: 3px; }
 .x-slider__knob {
@@ -647,8 +647,17 @@
     padding: 8px;
 }
 
-.x-camera__top-row { flex-direction: row; align-items: center; justify-content: center; margin-bottom: 4px; }
-.x-camera__photo { width: 32px; height: 28px; margin-left: 4px; font-size: 16px; }
+.x-camera__zoom-column { margin-left: 8px; }
+.x-camera__photo {
+    width: 28px;
+    height: 30px;
+    margin: 0 0 8px 0;
+    border-width: 1px;
+    border-color: var(--line);
+    border-radius: 14px;
+    background-color: var(--glass-strong);
+    font-size: 16px;
+}
 .x-photo-exit {
     position: absolute;
     top: 10px;

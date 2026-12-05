@@ -50,20 +50,21 @@ namespace XCity
             _cameraHeightSlider = new CameraSlider(this, UiIcon.ExpandLess, UiIcon.ExpandMore, MoveCameraHeight);
             _cameraCluster.Add(_cameraHeightSlider);
             var column = HudBox("x-camera__column");
-            var topRow = HudBox("x-camera__top-row");
             _cameraSlowButton = XUi.Styled(new Button(ToggleCameraSlowMotion) { text = UiText.CameraSlow }, "x-camera__slow");
-            var photoButton = XUi.IconButton(UiIcon.Eye, TogglePhotoMode);
-            photoButton.tooltip = UiText.PhotoMode;
-            photoButton.AddToClassList("x-camera__photo");
-            topRow.Add(_cameraSlowButton);
-            topRow.Add(photoButton);
-            column.Add(topRow);
+            column.Add(_cameraSlowButton);
             _cameraRing = new CameraRing(this);
             column.Add(_cameraRing);
             _cameraCluster.Add(column);
+            var zoomColumn = HudBox("x-camera__column");
+            zoomColumn.AddToClassList("x-camera__zoom-column");
+            var photoButton = XUi.IconButton(UiIcon.Eye, TogglePhotoMode);
+            photoButton.tooltip = UiText.PhotoMode;
+            photoButton.AddToClassList("x-camera__photo");
+            zoomColumn.Add(photoButton);
             _cameraZoomSlider = new CameraSlider(this, UiIcon.Add, UiIcon.Remove, MoveCameraZoom);
             _cameraZoomSlider.AddToClassList("x-slider--zoom");
-            _cameraCluster.Add(_cameraZoomSlider);
+            zoomColumn.Add(_cameraZoomSlider);
+            _cameraCluster.Add(zoomColumn);
             _hud.Add(_cameraCluster);
         }
 
