@@ -119,8 +119,24 @@ namespace XCity
             // Striped loading dock apron & safety bollards.
             float dockCx = (x0 + x1) * 0.5f;
             mesh.AddFlatQuad(dockCx - 3.5f, z1 - 0.25f, dockCx + 3.5f, z1 + 0.25f, 0.075f, VcPaintYellow);
-            mesh.AddBox(new Vector3(dockCx, 1.5f, z1 + 0.9f), new Vector3(7.2f, 3.0f, 1.4f), VcConcrete, VcSlateDark,
-                wallSurface: BuildingSurface.Panel);
+            // Place the wall behind the opening so the shutters sit inside framed dock bays.
+            float dockFront = z1 + .80f;
+            mesh.AddBox(new Vector3(dockCx, 1.64f, dockFront + .79f),
+                new Vector3(7.2f, 3.28f, 1.10f), VcConcrete, VcStoneBase, wallSurface: BuildingSurface.Panel);
+            mesh.AddBox(new Vector3(dockCx, 3.41f, dockFront - .45f),
+                new Vector3(7.5f, .20f, 1.50f), VcSlateDark, VcConcrete, bottom: true);
+            for (int bay = -1; bay <= 1; bay += 2)
+            {
+                float x = dockCx + bay * 1.71f;
+                mesh.AddBox(new Vector3(x, 1.75f, dockFront + .21f),
+                    new Vector3(2.54f, 2.56f, .05f), VcSlateDark, VcSlateDark, wallSurface: BuildingSurface.Panel);
+                for (int slat = 1; slat <= 5; slat++)
+                    mesh.AddBox(new Vector3(x, .53f + slat * .4f, dockFront + .17f),
+                        new Vector3(2.37f, .032f, .045f), VcConcrete, VcConcrete);
+                for (int edge = -1; edge <= 1; edge += 2)
+                    mesh.AddBox(new Vector3(x + edge * 1.34f, .72f, dockFront - .03f),
+                        new Vector3(.20f, .52f, .34f), VcSlateDark, VcSlateDark);
+            }
         }
 
         private static void BuildVnWholesaleMarket(MeshBuilder mesh, float width, float depth, float height, bool detail)
@@ -149,7 +165,7 @@ namespace XCity
                     VcWallCream, VcConcrete, wallSurface: BuildingSurface.Masonry, topSurface: BuildingSurface.Roof);
                 mesh.AddGableRoof(new Vector3(cx, 3.64f, cz), 4.65f, kioskD, .84f, .16f,
                     VcMarketRoofDark, VcWallCream);
-                int side = sign < 0 ? 2 : 3;
+                int side = sign < 0 ? 3 : 2;
                 var stalls = new VcFacade(cx, cz, 4.65f, kioskD, side);
                 int count = detail ? 4 : 2;
                 for (int i = 0; i < count; i++)
@@ -482,6 +498,10 @@ namespace XCity
                     float x = left + stepX * col;
                     int tint = (row * 13 + col * 7 + face.Index * 3) % 6;
                     Color32 pane = tint >= 3 ? glass : Darken(glass, .82f + tint * .05f);
+                    if (detail && row >= 1 && (row * 19 + col * 11 + face.Index) % 11 == 0)
+                    {
+                        pane = new Color32(149, 134, 103, 3);
+                    }
                     face.Face(mesh, x + mullion * .5f, x + stepX - mullion * .5f, floor + floorBand,
                         floor + stepY, -.17f, pane, Darken(pane, .81f), BuildingSurface.Glazing);
                 }
