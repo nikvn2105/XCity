@@ -509,5 +509,37 @@ namespace XCity.Tests
                 Assert.True(economy.Population > middle, $"Population after expanding: {middle} to {economy.Population}");
             }
         }
+
+        [Fact]
+        public void PrivateZoneGrowthIsFreeAndRoadUpkeepIsBalanced()
+        {
+            Assert.Equal(6, CityEconomyV2.GrowthInterval);
+            Assert.Equal(6, CityEconomyV2.MaxPlacementsPerGrowth);
+            Assert.Equal(120, CityBuildRules.BankruptcyTicks);
+            Assert.True(RoadProfile.Get(RoadKind.Street).UpkeepPerMeter <= .2f);
+            Assert.True(RoadProfile.Get(RoadKind.Boulevard).UpkeepPerMeter <= .5f);
+            Assert.True(RoadProfile.Get(RoadKind.Avenue).UpkeepPerMeter <= .8f);
+            Assert.True(RoadProfile.Get(RoadKind.Highway).UpkeepPerMeter <= 1f);
+
+            var c = new City();
+            c.PlaceWaterWorks();
+            c.Place(BuildingModel.GasPlant, 66, 70);
+            c.Zones.FillEdgeSide(c.East, 1, ZoneCategory.Residential, ZoneDensity.Low);
+            var economy = new CityEconomyV2(c.Buildings, seed: 99);
+            // Drain cash to zero so any ZoneCost requirement would stall development.
+            Assert.True(economy.TrySpend(economy.Money));
+            Assert.Equal(0, economy.Money);
+            long capexBefore = economy.CumulativeCapex;
+            for (int tick = 0; tick < CityEconomyV2.GrowthInterval * 3; tick++)
+                economy.Tick();
+            var ids = new System.Collections.Generic.List<EntityId>();
+            c.Buildings.CopyIds(ids);
+            int grown = 0;
+            foreach (var id in ids)
+                if (c.Buildings.GetSimulationRef(id).OwnerParcel.IsValid) grown++;
+            Assert.True(grown > 0, "Private zoned buildings should grow without requiring city treasury cash.");
+            Assert.Equal(capexBefore, economy.CumulativeCapex);
+            Assert.Equal(0, economy.WaitingZones(ZoneGrowthReason.NoMoney));
+        }
     }
 }
