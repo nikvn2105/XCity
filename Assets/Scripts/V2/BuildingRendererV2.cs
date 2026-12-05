@@ -217,7 +217,7 @@ namespace XCity.V2
             else if (b.Type == CellType.School)
                 BuildingMeshFactory.BuildSchoolCampus(mesh, cell, Vector3.zero, 0, width, depth, full);
             else if (BuildingRules.IsMarinePort(b.Model))
-                BuildingMeshFactory.BuildMarinePort(mesh, b.Model, b.Model == BuildingModel.CargoPort ? Vector3.back * 6 : Vector3.zero, b.Model == BuildingModel.CargoPort ? 2 : 0, 4, full);
+                BuildingMeshFactory.BuildMarinePort(mesh, b.Model, Vector3.zero, 2, 4, full, -b.Position.Y);
             else if (BuildingRules.IsFarm(b.Model) || BuildingRules.IsFarmFreightBuilding(b.Model))
                 BuildingMeshFactory.BuildFarmBuilding(mesh, b.Model, Vector3.zero, 0, full);
             else if (full)

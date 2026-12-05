@@ -367,6 +367,72 @@ namespace XCity
             return mesh;
         }
 
+        internal static Mesh BuildCargoShipMesh(int deckContainers)
+        {
+            const float length = 20f;
+            const float width = 6f;
+            const float deck = 0.78f;
+            const float bow = length * 0.22f;
+            const float stern = length - bow;
+            var hull = new Color32(42, 82, 118, 255);
+            var trim = new Color32(236, 232, 222, 255);
+
+            var mesh = new MeshBuilder();
+            mesh.SetFrame(Vector3.back * (bow * 0.5f), 0);
+            AddHullShape(mesh, width - 0.04f, stern, bow, deck, BootTopRed, hull, trim, DeckSteel);
+            mesh.SetFrame(Vector3.zero, 0);
+
+            void Box(float x, float y, float z, float w, float h, float d, Color32 side, Color32 top) =>
+                mesh.AddBox(new Vector3(x, y, z), new Vector3(w, h, d), side, top);
+            void BoxUniform(float x, float y, float z, float w, float h, float d, Color32 color) =>
+                mesh.AddBox(new Vector3(x, y, z), new Vector3(w, h, d), color, color);
+
+            // Forecastle breakwater & gunwale coaming
+            Box(0, deck + 0.18f, length * 0.36f, width * 0.62f, 0.36f, length * 0.12f, hull, DeckDark);
+            for (int side = -1; side <= 1; side += 2)
+                BoxUniform(side * (width * 0.47f), deck + 0.09f, -length * 0.04f, 0.12f, 0.18f, length * 0.72f, hull);
+
+            // Aft tiered bridge house, wings, funnel, mast & lifeboats
+            float bridgeZ = -length * 0.35f;
+            float bridgeW = width * 0.76f;
+            float bridgeL = length * 0.13f;
+            const float bridgeH = 1.85f;
+            Box(0, deck + bridgeH * 0.45f, bridgeZ, bridgeW, bridgeH * 0.90f, bridgeL, trim, MetalLight);
+            Box(0, deck + bridgeH * 0.88f, bridgeZ + bridgeL * 0.08f, width * 0.92f, 0.28f, bridgeL * 0.52f, trim, hull);
+            BoxUniform(0, deck + bridgeH * 0.88f, bridgeZ + bridgeL * 0.10f, width * 0.94f, 0.18f, bridgeL * 0.44f, GlassDark);
+            Box(0f, deck + bridgeH + 0.38f, bridgeZ - bridgeL * 0.28f, 0.66f, 0.76f, 0.74f, hull, MetalDark);
+            BoxUniform(0f, deck + bridgeH + 0.76f, bridgeZ - bridgeL * 0.28f, 0.58f, 0.12f, 0.64f, MetalDark);
+            BoxUniform(0, deck + bridgeH + 0.52f, bridgeZ + bridgeL * 0.14f, 0.10f, 0.90f, 0.10f, MetalLight);
+            BoxUniform(0, deck + bridgeH + 0.82f, bridgeZ + bridgeL * 0.14f, 0.62f, 0.08f, 0.10f, MetalLight);
+            for (int side = -1; side <= 1; side += 2)
+                BoxUniform(side * (bridgeW * 0.52f), deck + 0.65f, bridgeZ, 0.20f, 0.22f, 0.62f, RescueOrange);
+
+            // 4 cargo bay hatch coamings + exact count of loaded deck containers
+            float[] bayZ = { -3.64f, -1.00f, 1.64f, 4.28f };
+            for (int b = 0; b < bayZ.Length; b++)
+                BoxUniform(0, deck + 0.05f, bayZ[b], width * 0.84f, 0.10f, 2.38f, DeckDark);
+
+            int count = Mathf.Clamp(deckContainers, 0, 64);
+            const int cols = 4;
+            float bayWidth = width * 0.76f;
+            float colStep = bayWidth / cols;
+            for (int i = 0; i < count; i++)
+            {
+                int tier = i / (bayZ.Length * cols);
+                int rem = i % (bayZ.Length * cols);
+                int bay = rem % bayZ.Length;
+                int col = rem / bayZ.Length;
+                float x = (col - (cols - 1) * 0.5f) * colStep;
+                float y = deck + 0.10f + 0.32f + tier * 0.66f;
+                var paint = BuildingMeshFactory.PortContainerColors[(i * 3 + bay + tier) % BuildingMeshFactory.PortContainerColors.Length];
+                BoxUniform(x, y, bayZ[bay], colStep * 0.86f, 0.62f, 2.26f, paint);
+            }
+
+            var result = new Mesh { name = "V2 cargo ship (" + count + ")" };
+            mesh.ApplyTo(result);
+            return result;
+        }
+
 #if XCITY_CAPTURE_PREVIEW
         internal static void VerifyCargoLiftSizes()
         {
