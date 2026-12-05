@@ -86,3 +86,29 @@ Cập nhật 2026-12-05 05:20 UTC. Tài liệu:
 ## Chưa kiểm tra
 - Chưa chạy trong Unity: xe tấp lề, tuần tra, xe ra cổng bản đồ, xe buýt về bến. Mới qua bài thử C# và bản build CI.
 - Chưa đo FPS trên máy thật.
+
+## Đợt hoàn thiện đội xe, PR #228
+
+Bảng trên ghi trạng thái trước đợt này. Các thay đổi mới dùng bản lưu
+`FormatVersion = 3` hiện có và giữ nguyên tài sản thành phố mẫu (30.818 dân,
+4.755.309 tiền).
+
+| Hạng mục | Kết quả trong nhánh |
+|---|---|
+| Xe buýt | Cổng vào và cổng ra chiếu từ vị trí barie lên mặt đường. Xe chạy qua sân đúng chiều, về bến từ 22:30 và xuất bến lại từ 05:00. Bảng tuyến phân biệt chưa có bến kết nối và đang chờ bến còn chỗ. |
+| Điều động | Trực thăng cứu hỏa, cấp cứu và cảnh sát cất cánh từ mái nâng cấp của trạm đúng loại. Điều khi tuyến mặt đất trên 240 m hoặc xe mặt đất không tới được. Cứu hỏa phun nước từ vị trí xe thực, cấp cứu khiêng cáng và cảnh sát áp giải ở tầm nhìn gần. |
+| Thu gom | Xe rác sử dụng hạn mức đội của bãi. Xe ghé các công trình trong bán kính có đường về, rồi về bãi khi đủ bốn điểm gom hoặc hết điểm hợp lệ. Hệ thống tính độ phủ rác vẫn dùng các số đã duyệt. |
+| Chuỗi hàng | Xe giữ định danh qua kho, xay xát và chợ rồi về nông trại. Xe của nhà máy trở về sau khi dỡ hàng ở cảng hoặc ga. Ga hàng có ray tới biên được chọn tự động. Xe nâng hoạt động trong thời gian chuyển hàng khi camera tới gần. |
+| Kinh tế | Catalog giữ giá hiện hành $300 và $1.200 cho hai loại nâng mái. Test kiểm tra chi phí nâng mái, hoàn tác, bảo trì gara, thanh công suất và số dư sau tick. Giá và cân bằng mới chờ anh NiK duyệt. |
+| Hiệu năng | FPS overlay hiện số xe, draw call và thời gian tick. Workflow Fleet Evidence đo cùng thành phố mẫu trên Unity Linux ở bốn mức. Mật độ xe nền, cập nhật thưa, khối đơn giản, bóng và instancing chờ mốc so sánh trên iPhone 12 theo kế hoạch. |
+| Bãi hàng cũ | Luồng đặt bãi cũ đã được gỡ ở #226. Dữ liệu đọc bản lưu cũ vẫn do hệ thống lưu hiện tại xử lý. |
+
+### Chạy lại
+
+Chạy `dotnet test Tests/XCity.Simulation.Tests --filter
+"V2TransitSystemTests|V2CitizensAndLogisticsTests|V2CampusTests"`. Với Unity,
+build Linux Player có `XCITY_CAPTURE_PREVIEW` và dùng
+`-xcityPreview /duong-dan/anh -xcityFleetEvidence`. Workflow **XCity Fleet Evidence**
+xuất `XCity-fleet-evidence` chứa ảnh 2000×923, 1120×840 và `player.log`.
+Dùng dòng `XCITY_FLEET_METRIC` để đối chiếu chất lượng đồ họa. FPS của runner
+phần mềm chỉ dùng làm mốc CI. Tag phát hành do anh NiK tạo.

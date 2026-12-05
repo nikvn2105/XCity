@@ -66,7 +66,12 @@ namespace XCity
             Dispatch(dt, ref _medicalClock, EmergencyServiceV2.Medical, dispatch);
             Dispatch(dt, ref _policeClock, EmergencyServiceV2.Police, dispatch);
             if (!_fire.IsValid) return;
-            _remaining -= dt * (1f + (_fireResponse?.OnScene == true ? 1.8f : 0f) + (_airResponderPulse > 0f ? 1.8f : 0f));
+            bool groundOnScene = false;
+            var crews = dispatch.Responses;
+            for (int i = 0; i < crews.Count; i++)
+                if (crews[i].Incident == _fire && crews[i].Service == EmergencyServiceV2.Fire && crews[i].OnScene)
+                    groundOnScene = true;
+            _remaining -= dt * (1f + (groundOnScene ? 1.8f : 0f) + (_airResponderPulse > 0f ? 1.8f : 0f));
             if (_remaining <= 0f || !dispatch.TryGetHelicopterTarget(_fire, out var target))
             {
                 _fire = default;
@@ -84,9 +89,9 @@ namespace XCity
         {
             const float DetailedDistanceSq = 120 * 120;
             _builder.Clear();
-            if (HasActiveFire)
-                BuildFireMesh((FireWorldPos - view).sqrMagnitude < DetailedDistanceSq);
             var responses = dispatch.Responses;
+            if (HasActiveFire)
+                BuildFireMesh((FireWorldPos - view).sqrMagnitude < DetailedDistanceSq, responses);
             for (int i = 0; i < responses.Count; i++)
             {
                 var response = responses[i];
@@ -178,7 +183,7 @@ namespace XCity
         }
 #endif
 
-        private void BuildFireMesh(bool detailed)
+        private void BuildFireMesh(bool detailed, IReadOnlyList<EmergencyDispatchV2.Response> crews)
         {
             _builder.SetFrame(FireWorldPos, 0);
 
@@ -210,16 +215,20 @@ namespace XCity
                 _builder.AddBox(new Vector3(sx, sy, sz), new Vector3(sr, sr * 0.85f, sr), SootSmoke, SootSmoke);
             }
 
-            // Animated water spray jets when fire units are on scene
-            if (detailed && _fireResponse?.OnScene == true)
+            if (detailed)
             {
-                for (int j = 0; j < 5; j++)
+                var roof = new Vector3(0, topY + .4f, 0);
+                for (int i = 0; i < crews.Count; i++)
                 {
-                    float t = Mathf.Repeat(_time * 2.2f + j * 0.2f, 1f);
-                    float y = Mathf.Lerp(1.1f, topY + 0.4f, Mathf.Sin(t * Mathf.PI * 0.75f));
-                    float x = Mathf.Lerp(2.4f, 0.1f, t);
-                    float z = Mathf.Lerp(2.1f, -0.1f, t);
-                    _builder.AddBox(new Vector3(x, y, z), new Vector3(0.20f, 0.20f, 0.24f), WaterSpray, WaterSpray);
+                    var crew = crews[i];
+                    if (!crew.OnScene || crew.Incident != _fire || crew.Service != EmergencyServiceV2.Fire) continue;
+                    var source = RoadRibbonRenderer.Vector(crew.Position) - FireWorldPos + Vector3.up * 2.3f;
+                    for (int drop = 0; drop < 9; drop++)
+                    {
+                        float t = Mathf.Repeat(_time * 2.2f + drop / 9f, 1);
+                        var point = Vector3.Lerp(source, roof, t) + Vector3.up * (2.5f * Mathf.Sin(Mathf.PI * t));
+                        _builder.AddBox(point, new Vector3(.20f, .20f, .24f), WaterSpray, WaterSpray);
+                    }
                 }
             }
 

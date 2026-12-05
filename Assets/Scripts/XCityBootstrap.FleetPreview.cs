@@ -41,20 +41,16 @@ namespace XCity
             _worldV2.Step(.1f);
             if (!_worldV2.TransitOperations.HasDepot(route.Value))
                 throw new InvalidOperationException("The evidence bus did not leave a depot.");
+            if (!CampusCatalog.TryGet(depot.Model, out var layout) || !layout.Exit.HasValue)
+                throw new InvalidOperationException("The depot needs two gates.");
+            AdvanceToGate(layout.Exit.Value);
             yield return Photograph("bus-departure", depot.Position, 75);
+            for (int i = 0; i < 50; i++) _worldV2.Step(.1f);
 
             if (!scene.Transit.RemoveRoute(route)) throw new InvalidOperationException("The bus route was not removed.");
-            var entrance = _worldV2.TransitOperations.Gate(depot, false);
-            bool approachingDepot = false;
-            for (int i = 0; i < 8000 && !approachingDepot; i++)
-            {
-                _worldV2.Step(.1f);
-                if (_worldV2.TryEvidenceBus(out var bus) &&
-                    Math.Abs(bus.X - (a.X + entrance.Distance)) < 4 && Math.Abs(bus.Z - a.Z) < 12 && i > 150)
-                    approachingDepot = true;
-            }
-            if (!approachingDepot) throw new InvalidOperationException("The returning bus did not reach its entrance.");
+            AdvanceToGate(layout.Entrance);
             yield return Photograph("bus-return", depot.Position, 75);
+            for (int i = 0; i < 40; i++) _worldV2.Step(.1f);
 
             _worldV2.StartEvidenceFire(factory.Id);
             var dispatch = _worldV2.Emergency;
@@ -80,18 +76,19 @@ namespace XCity
                 throw new InvalidOperationException("Inspector fixture never reached the blocked route state.");
             yield return Photograph("road-cut-inspector", station.Position, 106);
 
-            Enter(XCityPreviewCityV2.BuildDemoCity());
-            _camTarget = new Vector3(515, 0, 550);
-            _camDistance = 115;
-            UpdateCameraTransform();
-            _worldV2.MeasureTick = true;
-            _simSpeed = 1;
             using var draws = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Draw Calls Count", 1);
             for (int quality = 0; quality < 4; quality++)
             {
+                Enter(XCityPreviewCityV2.BuildDemoCity());
+                _camTarget = new Vector3(515, 0, 550);
+                _camDistance = 115;
+                UpdateCameraTransform();
+                _worldV2.MeasureTick = true;
                 _graphicsLevel = quality;
                 ApplyDisplaySettings();
-                for (int i = 0; i < 80; i++) yield return null;
+                _simSpeed = 1;
+                long until = _worldV2.City.Economy.TickCount + 2;
+                while (_worldV2.City.Economy.TickCount < until) yield return null;
                 const int frames = 120;
                 float elapsed = 0, slowest = 0;
                 for (int i = 0; i < frames; i++)
@@ -106,6 +103,18 @@ namespace XCity
             Application.logMessageReceived -= StopOnFailure;
             Debug.Log("XCITY_FLEET_EVIDENCE pass");
             Application.Quit();
+
+            void AdvanceToGate(CampusGate side)
+            {
+                var gate = CampusCatalog.GatePoint(depot.Footprint, side);
+                for (int i = 0; i < 8000; i++)
+                {
+                    _worldV2.Step(.1f);
+                    if (_worldV2.TryEvidenceBus(out var bus) &&
+                        (new Vec2(bus.X, bus.Z) - gate).LengthSq < 1.44f) return;
+                }
+                throw new InvalidOperationException($"The bus did not reach the {side} gate.");
+            }
 
             BuildingEntity Place(BuildingModel model, float x)
             {

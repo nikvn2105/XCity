@@ -355,6 +355,7 @@ namespace XCity
                 _fpsText.raycastTarget = false;
             }
             _fpsText.gameObject.SetActive(visible);
+            if (_worldV2 != null) _worldV2.MeasureTick = visible;
             _fpsWindow = _fpsFrames = 0;
             _fpsWorst = 0f;
             PlayerPrefs.SetInt(FpsCounterKey, visible ? 1 : 0);
@@ -368,7 +369,6 @@ namespace XCity
         private void UpdateFpsCounter()
         {
             bool visible = _fpsText != null && _fpsText.gameObject.activeSelf;
-            if (_worldV2 != null) _worldV2.MeasureTick = visible;
             if (!visible)
             {
                 if (_fpsDrawCalls.Valid) _fpsDrawCalls.Dispose();

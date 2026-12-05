@@ -76,6 +76,7 @@ namespace XCity
             _pinnedV2 = default;
             _worldV2 = new CityWorldV2(city, transform, _vertexColorMat, _waterMat);
             _worldV2.VehicleBudget = V2.VehicleSimulationV2.BudgetForGraphics(_graphicsLevel);
+            _worldV2.MeasureTick = _fpsText != null && _fpsText.gameObject.activeSelf;
             Shader.SetGlobalFloat("_XCityInfoView", 0);
             _storeV2 = store;
             RecordStatisticsV2();
