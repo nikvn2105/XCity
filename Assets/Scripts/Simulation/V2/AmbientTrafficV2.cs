@@ -36,6 +36,8 @@ namespace XCity.V2
             public int ParkedLotBay = -1;
             public int ParkedCurbSlot = -1;
             public float DwellTimer;
+            public float LotAnimT, LotAnimDuration, LotAnimTravelled;
+            public Vec3 LotP0, LotP1, LotP2, LotP3, LotFinalForward;
             public byte Variant;
         }
 
@@ -120,6 +122,15 @@ namespace XCity.V2
 
                 if (car.Phase == AmbientCarPhase.ParkedAtHome || car.Phase == AmbientCarPhase.ParkedAtDestination)
                 {
+                    if (car.LotAnimDuration > 0f && car.LotAnimT < car.LotAnimDuration)
+                    {
+                        car.LotAnimT = Math.Min(car.LotAnimDuration, car.LotAnimT + dt);
+                        float u = car.LotAnimT / car.LotAnimDuration;
+                        SampleLotManeuver(car, u, out var p, out var f, out float stepDist);
+                        car.LotAnimTravelled += stepDist;
+                        _fleet.MoveParkedPose(car.VehicleId, p, f, car.LotAnimTravelled);
+                        continue;
+                    }
                     car.DwellTimer -= dt;
                     if (car.DwellTimer <= 0f)
                         TryDepart(car, i);
@@ -383,13 +394,22 @@ namespace XCity.V2
                     if ((mask & (1 << b)) == 0) { bay = b; break; }
                 if (bay >= 0)
                 {
-                    ComputeParkingLotBayPose(lotBuilding, bay, out var bayPos, out var bayForward);
-                    if (_fleet.ParkAtPose(car.VehicleId, bayPos, bayForward))
+                    ComputeParkingLotManeuver(lotBuilding, bay, out var entrancePos, out var aislePos, out var bayPos, out var bayForward);
+                    _fleet.SampleVehiclePose(car.VehicleId, out var startPos, out var startFwd, out _);
+                    if (_fleet.ParkAtPose(car.VehicleId, startPos, startFwd))
                     {
                         _lotOccupancyMask[bestLot] = mask | (1 << bay);
                         car.ParkedLotId = bestLot;
                         car.ParkedLotBay = bay;
                         car.ParkedCurbSlot = -1;
+                        car.LotP0 = startPos;
+                        car.LotP1 = entrancePos;
+                        car.LotP2 = aislePos;
+                        car.LotP3 = bayPos;
+                        car.LotFinalForward = bayForward;
+                        car.LotAnimT = 0f;
+                        car.LotAnimDuration = 3.0f;
+                        car.LotAnimTravelled = 0f;
                         car.Phase = parkedPhase;
                         car.DwellTimer = 14f + (NextUInt() % 18u);
                         return true;
@@ -576,20 +596,47 @@ namespace XCity.V2
             return laneId.IsValid;
         }
 
-        private static void ComputeParkingLotBayPose(in BuildingEntity lot, int bay, out Vec3 pos, out Vec3 forward)
+        private static void ComputeParkingLotManeuver(in BuildingEntity lot, int bay,
+            out Vec3 entrancePos, out Vec3 aislePos, out Vec3 bayPos, out Vec3 bayForward)
         {
             int row = bay / 6;
             int col = bay % 6;
+            if (row == 0 && (col == 2 || col == 3)) row = 1;
             float cos = MathF.Cos(lot.YawRadians);
             float sin = MathF.Sin(lot.YawRadians);
             var right = new Vec2(cos, sin);
             var fwd = new Vec2(-sin, cos);
-            float lx = (col - 2.5f) * (Math.Max(12f, lot.Width - 2f) / 6f);
-            float lz = (row == 0 ? -0.26f : 0.26f) * Math.Max(8f, lot.Depth);
-            float x = lot.Position.X + right.X * lx + fwd.X * lz;
-            float z = lot.Position.Z + right.Z * lx + fwd.Z * lz;
-            pos = new Vec3(x, lot.Position.Y, z);
-            forward = new Vec3(fwd.X, 0f, fwd.Z);
+            float w = Math.Max(16f, lot.Width);
+            float d = Math.Max(10f, lot.Depth);
+            float lx = (col - 2.5f) * ((w - 2.4f) / 6f);
+            float lz = (row == 0 ? -0.30f : 0.30f) * d;
+            float entZ = -0.52f * d;
+            entrancePos = new Vec3(lot.Position.X + fwd.X * entZ, lot.Position.Y, lot.Position.Z + fwd.Z * entZ);
+            aislePos = new Vec3(lot.Position.X + right.X * lx, lot.Position.Y, lot.Position.Z + right.Z * lx);
+            bayPos = new Vec3(lot.Position.X + right.X * lx + fwd.X * lz, lot.Position.Y, lot.Position.Z + right.Z * lx + fwd.Z * lz);
+            float faceSign = row == 0 ? -1f : 1f;
+            bayForward = new Vec3(fwd.X * faceSign, 0f, fwd.Z * faceSign);
+        }
+
+        private static void SampleLotManeuver(TrackedCar car, float u, out Vec3 pos, out Vec3 forward, out float stepDist)
+        {
+            if (u >= 0.999f)
+            {
+                pos = car.LotP3;
+                forward = car.LotFinalForward;
+                stepDist = 0f;
+                return;
+            }
+            Vec3 a, b;
+            float t;
+            if (u < 0.33f) { a = car.LotP0; b = car.LotP1; t = u / 0.33f; }
+            else if (u < 0.70f) { a = car.LotP1; b = car.LotP2; t = (u - 0.33f) / 0.37f; }
+            else { a = car.LotP2; b = car.LotP3; t = (u - 0.70f) / 0.30f; }
+            t = t * t * (3f - 2f * t);
+            pos = a + (b - a) * t;
+            var dir = b - a;
+            stepDist = dir.Length * 0.05f;
+            forward = dir.LengthSq > 1e-4f ? dir.Normalized : car.LotFinalForward;
         }
 
         private void ReleaseLotBay(TrackedCar car)

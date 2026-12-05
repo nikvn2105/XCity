@@ -7,7 +7,7 @@ namespace XCity
     {
         public static BuildingFootprint Footprint(BuildingModel model) => model switch
         {
-            BuildingModel.BusDepot or BuildingModel.ParkingLot or BuildingModel.PrimarySchool or BuildingModel.FarmWarehouse or BuildingModel.RiceMill or
+            BuildingModel.BusDepot or BuildingModel.PrimarySchool or BuildingModel.FarmWarehouse or BuildingModel.RiceMill or
                 BuildingModel.PoliceStation or BuildingModel.Hospital or BuildingModel.FireStation or
                 BuildingModel.CoalPlant or BuildingModel.LargeWaterPump or BuildingModel.WastewaterWorks => new BuildingFootprint(2, 2),
             BuildingModel.HighSchool or BuildingModel.FusionPlant or BuildingModel.ProvincialPolice or
@@ -15,6 +15,7 @@ namespace XCity
             BuildingModel.University or BuildingModel.CargoPort => new BuildingFootprint(4, 3),
             BuildingModel.FerryTerminal => new BuildingFootprint(3, 2),
             BuildingModel.Marina => new BuildingFootprint(2, 2),
+            BuildingModel.ParkingLot => new BuildingFootprint(5, 3),
             _ => new BuildingFootprint(1, 1)
         };
 

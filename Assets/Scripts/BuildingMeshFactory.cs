@@ -407,14 +407,38 @@ namespace XCity
                 return;
             }
 
+            b.AddFlatQuad(-0.46f, -2.35f, 0.46f, -1.92f, 0.052f, asphalt);
+            b.AddFlatQuad(-0.02f, -2.28f, 0.02f, -1.95f, 0.058f, new Color32(240, 204, 74, 255));
+            var curbCol = new Color32(188, 192, 196, 255);
+            b.AddBox(new Vector3(-1.96f, 0.09f, 0f), new Vector3(0.08f, 0.10f, 3.92f), curbCol, curbCol);
+            b.AddBox(new Vector3(1.96f, 0.09f, 0f), new Vector3(0.08f, 0.10f, 3.92f), curbCol, curbCol);
+            b.AddBox(new Vector3(0f, 0.09f, 1.96f), new Vector3(3.96f, 0.10f, 0.08f), curbCol, curbCol);
+            b.AddBox(new Vector3(-1.21f, 0.09f, -1.96f), new Vector3(1.50f, 0.10f, 0.08f), curbCol, curbCol);
+            b.AddBox(new Vector3(1.21f, 0.09f, -1.96f), new Vector3(1.50f, 0.10f, 0.08f), curbCol, curbCol);
+            for (int d = -3; d <= 3; d++)
+                b.AddFlatQuad(d * 0.48f - 0.12f, -0.02f, d * 0.48f + 0.12f, 0.02f, 0.056f, new Color32(236, 206, 84, 255));
             for (int row = -1; row <= 1; row += 2)
-            for (int space = 0; space <= ParkingSpot.SpacesPerRow; space++)
             {
-                float mark = ParkingSpot.RowLeft + space * ParkingSpot.SpaceWidth;
-                b.AddFlatQuad(mark, row < 0 ? -1.78f : 0.67f, mark + 0.025f, row < 0 ? -0.67f : 1.78f, 0.055f, lines);
+                float zNear = row < 0 ? -0.58f : 0.58f;
+                float zFar = row < 0 ? -1.84f : 1.84f;
+                float zStop = row < 0 ? -1.68f : 1.68f;
+                for (int space = 0; space <= ParkingSpot.SpacesPerRow; space++)
+                {
+                    if (row < 0 && space == 3) continue;
+                    float mark = ParkingSpot.RowLeft + space * ParkingSpot.SpaceWidth;
+                    b.AddFlatQuad(mark, Mathf.Min(zNear, zFar), mark + 0.028f, Mathf.Max(zNear, zFar), 0.056f, lines);
+                }
+                for (int space = 0; space < ParkingSpot.SpacesPerRow; space++)
+                {
+                    if (row < 0 && (space == 2 || space == 3)) continue;
+                    float cx = ParkingSpot.RowLeft + (space + 0.5f) * ParkingSpot.SpaceWidth;
+                    b.AddBox(new Vector3(cx, 0.08f, zStop), new Vector3(0.32f, 0.07f, 0.08f), curbCol, curbCol);
+                }
             }
             if (!detailed) return;
 
+            b.AddBox(new Vector3(-0.56f, 0.42f, -1.72f), new Vector3(0.24f, 0.72f, 0.34f), ConcreteLight, new Color32(46, 128, 186, 255));
+            b.AddBox(new Vector3(-0.22f, 0.28f, -1.72f), new Vector3(0.44f, 0.04f, 0.04f), new Color32(224, 62, 54, 255), lines);
             uint seed = Hash(x, z, 619);
             int first = (int)(seed % ParkingSpot.LotCapacity);
             for (int i = 0; i < parkedCars; i++)
@@ -425,10 +449,13 @@ namespace XCity
                 b.AddParkedVehicle(car, new Vector3(stallX, 0.06f, stallZ),
                     cell.LotWidth, cell.LotDepth, reverse: space >= ParkingSpot.SpacesPerRow);
             }
-            TreeMeshFactory.AddStreetTree(b, new Vector3(-1.78f, 0.05f, -.56f), 0.28f, seed);
-            TreeMeshFactory.AddStreetTree(b, new Vector3(1.78f, 0.05f, .56f), 0.28f, seed + 1);
+            TreeMeshFactory.AddStreetTree(b, new Vector3(-1.82f, 0.05f, -1.80f), 0.26f, seed);
+            TreeMeshFactory.AddStreetTree(b, new Vector3(1.82f, 0.05f, -1.80f), 0.26f, seed + 1);
+            TreeMeshFactory.AddStreetTree(b, new Vector3(-1.82f, 0.05f, 1.80f), 0.26f, seed + 2);
+            TreeMeshFactory.AddStreetTree(b, new Vector3(1.82f, 0.05f, 1.80f), 0.26f, seed + 3);
             Lamp(-1.72f, 0f);
             Lamp(1.72f, 0f);
+            Lamp(0f, 1.78f);
 
             void Lamp(float lampX, float lampZ)
             {
