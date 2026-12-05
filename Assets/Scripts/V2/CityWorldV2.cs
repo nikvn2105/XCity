@@ -39,6 +39,7 @@ namespace XCity.V2
         internal LogisticsReportV2 Logistics => LogisticsReportV2.Capture(_farm, _freight, _emergency);
         private FreightLogisticsV2 _freight;
         private EmergencyDispatchV2 _emergency;
+        private WasteCollectionV2 _waste;
         internal EmergencyDispatchV2 Emergency => _emergency;
         private readonly CityEmergencySystem _emergencyEffects;
         private readonly HelicopterSystem _helicopters;
@@ -56,6 +57,9 @@ namespace XCity.V2
         internal float TickRemainder => _remainder;
 
         internal int FleetRevision { get; private set; }
+        internal int VehicleCount => _fleet.Count;
+        internal bool MeasureTick { get; set; }
+        internal double TickMilliseconds { get; private set; }
 
         internal bool TryNextVehicle(ref int cursor, out EntityId id)
         {
@@ -149,8 +153,10 @@ namespace XCity.V2
             _ambientTraffic = new AmbientTrafficV2(City.Buildings, City.Lanes, _fleet);
             _walkers = new CitizenSimulationV2(City.Lanes, _signals);
             _farm = new FarmLogisticsV2(City.Buildings, City.Lanes, _fleet);
-            _freight = new FreightLogisticsV2(City.Buildings, City.Lanes, _fleet, City.Rails);
+            _freight = new FreightLogisticsV2(City.Buildings, City.Lanes, _fleet, City.Rails) { StationNode = City.StationNode };
             TransitOperations.BindFleet(_fleet, _freight);
+            if (_waste == null) _waste = new WasteCollectionV2(City.Buildings, City.Lanes, _fleet);
+            else _waste.Rebind(City.Lanes, _fleet);
             if (_emergency == null)
             {
                 _emergency = new EmergencyDispatchV2(City.Buildings, City.Lanes, _fleet);
@@ -162,7 +168,7 @@ namespace XCity.V2
             _vehicles = new VehicleRendererV2(_fleet, _root);
             _citizens = new CitizenRendererV2(_root, _walkers, _surface);
             _lights = new TrafficLightRendererV2(City.Roads, City.Lanes, _signals, _root);
-            _rail = new RailAndLogisticsRendererV2(_root, City.Rails, _surface, _freight);
+            _rail = new RailAndLogisticsRendererV2(_root, City.Rails, _surface, _freight, _farm);
             int cursor = 0;
             foreach (var edge in City.Lanes.Sidewalks.Edges)
             {
@@ -177,6 +183,22 @@ namespace XCity.V2
 
         internal TransitOperationsV2 TransitOperations { get; }
 
+#if XCITY_CAPTURE_PREVIEW
+        internal void StartEvidenceFire(EntityId building) => _emergencyEffects.StartEvidenceFire(building, _emergency);
+
+        internal bool TryEvidenceBus(out Vec3 position)
+        {
+            for (int i = 0; i < _fleet.Count; i++)
+            {
+                var vehicle = _fleet.GetVehicle(i);
+                if (vehicle.Role == VehicleRole.Bus && _fleet.SampleVehiclePose(vehicle.Id, out position, out _, out _))
+                    return true;
+            }
+            position = default;
+            return false;
+        }
+#endif
+
         internal void Step(float dt)
         {
             _visualStep = dt;
@@ -187,7 +209,8 @@ namespace XCity.V2
             _fleet.Step(dt);
             _ambientTraffic?.Step(dt);
             City.Rails.StepTrains(dt);
-            _farm.Step();
+            _farm.Step(dt);
+            _waste.Step(dt);
             _farmDispatch += dt;
             if (_farmDispatch >= GameClock.TickSeconds * 4)
             {
@@ -196,14 +219,18 @@ namespace XCity.V2
                 _freight.DispatchCargo();
             }
             _freight.Step(dt);
-            TransitOperations.Step(dt);
+            TransitOperations.Step(dt, GameClock.ClockMinutes(GameClock.CycleAt(City.Economy.TickCount, _remainder)));
             _emergency.Step(dt);
             _emergencyEffects.Update(dt, _emergency);
             _remainder += dt;
             while (_remainder >= GameClock.TickSeconds)
             {
                 _remainder -= GameClock.TickSeconds;
+                long start = MeasureTick ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 City.Economy.Tick();
+                if (MeasureTick)
+                    TickMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - start) *
+                        (1000.0 / System.Diagnostics.Stopwatch.Frequency);
             }
         }
 
@@ -216,13 +243,14 @@ namespace XCity.V2
             _utilityLines.Refresh(editingPipes || Overlay is CityOverlayMode.Water or CityOverlayMode.Sewage);
             _smoke.Update(simStep, target);
             _helicopters.Update(simStep, target);
+            _emergencyEffects.Draw(target, _emergency);
             _roads.Refresh(camera, 8, simStep);
             _zones.SetVisible(zoning);
             if (zoning) _zones.Update(new Bounds2D(target.x - 240, target.z - 240, target.x + 240, target.z + 240), zoningTint);
             _vehicles.Update();
             _lights.Update();
             _citizens.UpdateMesh();
-            _rail.Refresh();
+            _rail.Refresh(target);
         }
 
         internal bool TrySiren(Vector3 listener, Vector3 right, out CitySound sound, out float gain, out float pan)

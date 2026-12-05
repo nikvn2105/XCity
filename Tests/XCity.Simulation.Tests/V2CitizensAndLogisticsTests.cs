@@ -153,10 +153,16 @@ namespace XCity.Tests
             Assert.NotNull(shipment);
             var destinations = new[] { warehouse.Access, mill.Access, market.Access };
             int legs = 0;
-            for (int i = 0; i < 3000 && !shipment.Delivered; i++)
+            EntityId original = default;
+            for (int i = 0; i < 3000 && logistics.PendingCount > 0; i++)
             {
                 city.TickVehicles();
-                if (city.Vehicles.TryGetVehicle(shipment.Truck, out var truck) && !truck.Active)
+                if (shipment.Truck.IsValid)
+                {
+                    if (!original.IsValid) original = shipment.Truck;
+                    Assert.Equal(original, shipment.Truck);
+                }
+                if (!shipment.Delivered && city.Vehicles.TryGetVehicle(shipment.Truck, out var truck) && !truck.Active)
                 {
                     var lane = city.Graph.EdgeLanes[truck.CurrentLane.Index];
                     Assert.Equal(destinations[legs].EdgeId, lane.EdgeId);
@@ -184,7 +190,7 @@ namespace XCity.Tests
             Assert.Equal(1, logistics.DispatchHarvest());
             Assert.Equal(0, logistics.DispatchHarvest());
             Assert.Equal(1, logistics.PendingCount);
-            for (int i = 0; i < 3000 && logistics.DeliveredShipments == 0; i++)
+            for (int i = 0; i < 3000 && logistics.PendingCount > 0; i++)
             {
                 city.TickVehicles();
                 logistics.Step();
@@ -217,7 +223,7 @@ namespace XCity.Tests
             Assert.NotNull(ferry);
             Assert.NotNull(train);
             Assert.NotNull(ship);
-            for (int i = 0; i < 2500 && (!train.Exported || !ship.Exported || !ferry.Exported); i++)
+            for (int i = 0; i < 2500 && (!train.Exported || !ship.Exported || !ferry.Exported || !train.Returned || !ship.Returned); i++)
             {
                 city.TickVehicles();
                 rail.StepTrains(.1f);
@@ -227,6 +233,81 @@ namespace XCity.Tests
             Assert.True(ship.Exported && ship.Loaded && ferry.Exported);
             Assert.Equal(0, Vec3.DistanceSq(dock.Offshore, ship.VesselPosition));
             Assert.Empty(rail.Trains);
+            Assert.True(train.Returned && ship.Returned);
+            Assert.Equal(0, city.Vehicles.Count);
+        }
+
+        [Fact]
+        public void FactoryAutomaticallyExportsThroughAConnectedEdgeRailStation()
+        {
+            var city = new City();
+            var factory = city.Place(BuildingModel.Factory, 40);
+            var station = city.Place(BuildingModel.RailStation, 120);
+            city.Buildings.GetSimulationRef(station.Id).FreightStation = true;
+            var rail = new RailNetworkV2(512);
+            var start = rail.AddNode(P(120, 130));
+            var isolated = rail.AddNode(P(512, 20));
+            var exit = rail.AddNode(P(512, 130));
+            rail.AddEdge(start, exit, CubicBezier3D.Line(P(120, 130), P(512, 130)));
+            var freight = new FreightLogisticsV2(city.Buildings, city.Graph, city.Vehicles, rail)
+                { StationNode = id => id == station.Id ? start : default };
+            Assert.Equal(1, freight.DispatchCargo());
+            var job = Assert.Single(freight.Active);
+            Assert.Equal(factory.Id, job.Factory);
+            Assert.Equal(exit, job.RailExit);
+            Assert.NotEqual(isolated, job.RailExit);
+            Assert.Equal(0, freight.DispatchCargo());
+            for (int i = 0; i < 2500 && freight.Active.Count > 0; i++)
+            {
+                city.TickVehicles();
+                rail.StepTrains(.1f);
+                freight.Step(.1f);
+            }
+            Assert.True(job.Exported && job.Returned);
+            Assert.Equal(job.Units, freight.ExportedUnits);
+        }
+
+        [Fact]
+        public void WasteTruckCollectsNearbyStopsAndReturnsToItsOwnFacility()
+        {
+            var city = new City();
+            var depot = city.Place(BuildingModel.Landfill, 148);
+            city.Place(BuildingModel.RowHouse, 113);
+            city.Place(BuildingModel.RowHouse, 182);
+            city.Place(BuildingModel.RowHouse, 330);
+            var waste = new WasteCollectionV2(city.Buildings, city.Graph, city.Vehicles);
+            waste.Step(.1f);
+            Assert.InRange(waste.Deployed(depot.Id), 1, city.Buildings.MaxVehicles(depot.Id));
+            int delivered = 0;
+            for (int i = 0; i < 180 && delivered < 2; i++)
+            {
+                city.TickVehicles();
+                waste.Step(.1f);
+                delivered = waste.DeliveredLoads;
+            }
+            Assert.Equal(2, delivered);
+        }
+
+        [Theory]
+        [InlineData(EmergencyServiceV2.Fire, BuildingModel.FireStation)]
+        [InlineData(EmergencyServiceV2.Medical, BuildingModel.Hospital)]
+        [InlineData(EmergencyServiceV2.Police, BuildingModel.PoliceStation)]
+        public void HelicopterRequiresAnUpgradedMatchingStationAndADistantOrBlockedCall(EmergencyServiceV2 service, BuildingModel model)
+        {
+            var city = new City();
+            var station = city.Place(model, 148);
+            var close = city.Place(BuildingModel.RowHouse, 229);
+            var far = city.Place(BuildingModel.RowHouse, 429);
+            var dispatch = new EmergencyDispatchV2(city.Buildings, city.Graph, city.Vehicles);
+            Assert.False(dispatch.HelicopterStation(service, far.Id, null).IsValid);
+            Assert.True(city.Buildings.TryUpgradeRoof(station.Id, out var undo, out _));
+            var ground = dispatch.Dispatch(service, close.Id);
+            Assert.NotNull(ground);
+            Assert.False(dispatch.HelicopterStation(service, close.Id, ground).IsValid);
+            Assert.Equal(station.Id, dispatch.HelicopterStation(service, far.Id, dispatch.Dispatch(service, far.Id)));
+            Assert.Equal(station.Id, dispatch.HelicopterStation(service, close.Id, null));
+            Assert.True(undo());
+            Assert.False(dispatch.HelicopterStation(service, close.Id, null).IsValid);
         }
 
         [Fact]

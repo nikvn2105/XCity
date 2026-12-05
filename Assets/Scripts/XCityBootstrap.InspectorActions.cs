@@ -233,6 +233,11 @@ namespace XCity
         {
             var panel = OpenDemolitionPickerV2(name);
             AddMenuLabel(panel, UiText.TransitRouteRemovalInfo(route.Stops?.Length ?? 0), UiTheme.BodySize, 70, UiTheme.TextSoft);
+            if (route.Mode == (int)TransitModeV2.Bus)
+            {
+                string notice = UiText.RouteDepotNotice(_worldV2.TransitOperations.DepotStatus(route));
+                if (notice.Length > 0) AddMenuLabel(panel, notice, UiTheme.BodySize, 52, UiTheme.Warning);
+            }
             AddMenuButton(panel, UiText.Bulldoze, UiIcon.Delete, () =>
             {
                 CloseDemolitionPickerV2();

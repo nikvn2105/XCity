@@ -136,9 +136,11 @@ namespace XCity
                 return;
             }
             _worldV2.RememberChange(undo, redo);
-            if (_routeModeV2 == TransitModeV2.Bus && !_worldV2.TransitOperations.DepotHasRoom())
-                ShowToast(UiText.RouteWithoutDepot(name), UiTheme.Warning, UiIcon.Info, lines: 2);
-            else ShowToast(UiText.RouteCreated(name), UiTheme.Positive, UiIcon.Info);
+            var status = _routeModeV2 == TransitModeV2.Bus
+                ? _worldV2.TransitOperations.DepotStatus(city.Transit.Routes[city.Transit.Routes.Count - 1])
+                : BusDepotStatus.Assigned;
+            if (status == BusDepotStatus.Assigned) ShowToast(UiText.RouteCreated(name), UiTheme.Positive, UiIcon.Info);
+            else ShowToast(UiText.RouteDepotNotice(status), UiTheme.Warning, UiIcon.Info, lines: 2);
             CancelRouteV2();
         }
 

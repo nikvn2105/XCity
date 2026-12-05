@@ -137,6 +137,9 @@ namespace XCity.V2
         public EntityId Truck { get; internal set; }
         public bool Delivered => CompletedLegs == 3;
         internal EntityId[] Sites;
+        internal Vec3 LoadingPosition, LoadingForward;
+        internal float LoadingSeconds, Retry;
+        internal bool Returning, Loading;
     }
 
     public sealed class FarmLogisticsV2
@@ -150,6 +153,7 @@ namespace XCity.V2
         public const int MaxTrucks = 16;
         public const int UnitsPerHarvest = 10;
         public int PendingCount => _pending.Count;
+        internal IReadOnlyList<FarmShipment> Active => _pending;
         public int DeliveredShipments { get; private set; }
         public int DeliveredUnits { get; private set; }
         public FarmLogisticsV2(BuildingManagerV2 buildings, LaneGraph graph, VehicleSimulationV2 vehicles)
@@ -205,29 +209,66 @@ namespace XCity.V2
         private RoadAccessPoint Access(in BuildingEntity b) => b.Access.IsValid ? b.Access :
             _buildings.FindNearbyRoadAccess(new Vec2(b.Position.X, b.Position.Z), 32);
 
-        public void Step()
+        public void Step(float dt = .1f)
         {
             for (int i = _pending.Count - 1; i >= 0; i--)
             {
                 var shipment = _pending[i];
-                var truck = shipment.Truck;
-                if (_trips.Arrived(ref truck))
+                if (!_buildings.TryGet(shipment.Sites[0], out var farm))
                 {
-                    shipment.Truck = truck;
+                    Finish(i, shipment);
+                    continue;
+                }
+                if (!shipment.Truck.IsValid)
+                {
+                    if ((shipment.Retry -= dt) <= 0 && _buildings.TryGet(shipment.Sites[1], out var warehouse))
+                    {
+                        shipment.Retry = 2;
+                        shipment.Truck = _trips.Depart(Access(farm), Access(warehouse), VehicleRole.Freight);
+                    }
+                    continue;
+                }
+                if (!_trips.Vehicles.TryGetVehicle(shipment.Truck, out var truck) || truck.Active && !truck.Parked) continue;
+                if (shipment.Returning)
+                {
+                    Finish(i, shipment);
+                    continue;
+                }
+                if (!truck.Parked)
+                {
+                    _trips.Vehicles.SampleVehiclePose(shipment.Truck, out shipment.LoadingPosition, out shipment.LoadingForward, out _);
+                    var curb = new Vec3(shipment.LoadingForward.Z, 0, -shipment.LoadingForward.X) * 2;
+                    _trips.Vehicles.ParkAtPose(shipment.Truck, shipment.LoadingPosition + curb, shipment.LoadingForward);
+                    shipment.Loading = true;
+                    shipment.LoadingSeconds = 3;
+                }
+                if (shipment.Loading)
+                {
+                    if ((shipment.LoadingSeconds -= dt) > 0) continue;
+                    shipment.Loading = false;
+                    shipment.Retry = 0;
                     if (++shipment.CompletedLegs == 3)
                     {
                         DeliveredShipments++;
                         DeliveredUnits += shipment.Units;
-                        _pending.RemoveAt(i);
-                        _pool.Release(shipment.Id);
-                        continue;
                     }
                 }
-                int leg = shipment.CompletedLegs;
-                if (!shipment.Truck.IsValid && _buildings.TryGet(shipment.Sites[leg], out var from) &&
-                    _buildings.TryGet(shipment.Sites[leg + 1], out var to))
-                    shipment.Truck = _trips.Depart(Access(from), Access(to), VehicleRole.Freight);
+                if ((shipment.Retry -= dt) > 0) continue;
+                shipment.Retry = 2;
+                bool home = shipment.Delivered || !_buildings.TryGet(shipment.Sites[shipment.CompletedLegs + 1], out _);
+                var destination = home ? farm : _buildings.GetSimulationRef(shipment.Sites[shipment.CompletedLegs + 1]);
+                if (float.IsFinite(_trips.PlanFrom(shipment.LoadingPosition, Access(destination), VehicleRole.Freight,
+                        out float start, out float end)) && _trips.Vehicles.UnparkAndRoute(shipment.Truck, _trips.Route, start, end))
+                    shipment.Returning = home;
             }
+        }
+
+        private void Finish(int index, FarmShipment shipment)
+        {
+            _trips.Vehicles.Despawn(shipment.Truck);
+            _pending.RemoveAt(index);
+            _pool.Release(shipment.Id);
+            shipment.Truck = default;
         }
     }
 
@@ -446,6 +487,9 @@ namespace XCity.V2
             public EntityId Train { get; internal set; }
             public Vec3 VesselPosition { get; internal set; }
             internal EntityId Factory, Truck, RailExit;
+            internal Vec3 LoadingPosition, LoadingForward;
+            internal float LoadingSeconds, ReturnRetry;
+            internal bool Unloading, Returned, Returning;
             internal RailStationAccess Station;
             internal HarborDockV2 Dock;
             public bool IsFerry { get; internal set; }
@@ -544,8 +588,11 @@ namespace XCity.V2
             }
         }
 
+        private const float TransferSeconds = 3;
         private readonly AccessTrips _trips;
         private readonly RailNetworkV2 _rail;
+        internal Func<EntityId, EntityId> StationNode { get; set; }
+        private readonly List<EntityId> _railNodes = new List<EntityId>();
         private readonly BuildingManagerV2 _buildings;
         private readonly List<Export> _active = new List<Export>();
         public IReadOnlyList<Export> Active => _active;
@@ -555,32 +602,45 @@ namespace XCity.V2
 
         private readonly List<EntityId> _cargoSites = new List<EntityId>();
         private readonly List<HarborDockV2> _cargoDocks = new List<HarborDockV2>();
-        private (int Buildings, int Roads, int Terrain) _cargoVersion = (-1, -1, -1);
+        private readonly List<(RailStationAccess Station, EntityId Exit)> _railExports =
+            new List<(RailStationAccess Station, EntityId Exit)>();
+        private (int Buildings, int Roads, int Terrain, int Rail) _cargoVersion = (-1, -1, -1, -1);
 
         public int DispatchCargo()
         {
-            if (_buildings.Terrain.TerrainRevision == 0 || _active.Count >= 16) return 0;
-            var version = (_buildings.Version, _buildings.Roads.Version, _buildings.Terrain.Version);
+            if (_active.Count >= 16) return 0;
+            var version = (_buildings.Version, _buildings.Roads.Version, _buildings.Terrain.Version, _rail.Version);
             if (version != _cargoVersion)
             {
                 _cargoVersion = version;
                 _buildings.CopyIds(_cargoSites);
                 _cargoDocks.Clear();
+                _railExports.Clear();
+                _rail.CopyNodeIds(_railNodes);
                 foreach (var id in _cargoSites)
-                    if (_buildings.TryGet(id, out var port) && port.Model == BuildingModel.CargoPort)
+                {
+                    if (!_buildings.TryGet(id, out var terminal) || !terminal.Access.IsValid || terminal.Level == 0) continue;
+                    if (terminal.Model == BuildingModel.CargoPort && _buildings.Terrain.TerrainRevision != 0)
                     {
                         var dock = HarborDockV2.FromTerminal(_buildings, id);
                         if (dock != null) _cargoDocks.Add(dock);
                     }
+                    if (!terminal.FreightStation || !CampusCatalog.TryLayout(terminal, out _)) continue;
+                    var node = StationNode?.Invoke(id) ?? default;
+                    if (!node.IsValid) continue;
+                    var exit = FindRailExit(node);
+                    if (exit.IsValid) _railExports.Add((new RailStationAccess
+                        { BuildingId = id, RailNodeId = node, Road = terminal.Access }, exit));
+                }
             }
 
             int dispatched = 0;
             foreach (var id in _cargoSites)
             {
-                if (_cargoDocks.Count == 0 || _active.Count >= 16 || dispatched == 2) break;
+                if ((_cargoDocks.Count == 0 && _railExports.Count == 0) || _active.Count >= 16 || dispatched == 2) break;
                 if (!_buildings.TryGet(id, out var factory) || factory.Type != CellType.Industrial || !factory.Access.IsValid) continue;
                 bool busy = false;
-                foreach (var job in _active) busy |= job.Factory == id;
+                foreach (var existing in _active) busy |= existing.Factory == id;
                 if (busy) continue;
                 HarborDockV2 nearest = null;
                 float distance = float.PositiveInfinity;
@@ -591,9 +651,38 @@ namespace XCity.V2
                     distance = length;
                     nearest = dock;
                 }
-                if (Ship(id, nearest, CityBuildRules.ContainerShipCapacity) != null) dispatched++;
+                (RailStationAccess Station, EntityId Exit) rail = default;
+                foreach (var candidate in _railExports)
+                {
+                    float length = _trips.Plan(factory.Access, candidate.Station.Road, VehicleRole.Freight, out _, out _);
+                    if (length >= distance) continue;
+                    distance = length;
+                    rail = candidate;
+                }
+                var job = rail.Exit.IsValid ? Ship(id, rail.Station, rail.Exit, 24) :
+                    Ship(id, nearest, CityBuildRules.ContainerShipCapacity);
+                if (job != null) dispatched++;
             }
             return dispatched;
+        }
+
+        private EntityId FindRailExit(EntityId station)
+        {
+            float size = _buildings.Terrain.WorldSize;
+            float shortest = float.PositiveInfinity;
+            EntityId best = default;
+            foreach (var id in _railNodes)
+            {
+                if (id == station || !_rail.TryGetNode(id, out var node)) continue;
+                var p = node.Position;
+                const float EdgeAccess = 24;
+                if (p.X > EdgeAccess && p.Z > EdgeAccess && p.X < size - EdgeAccess && p.Z < size - EdgeAccess) continue;
+                float length = _rail.RouteLength(station, id);
+                if (length < 3 * RailNetworkV2.CarSpacing || length >= shortest) continue;
+                shortest = length;
+                best = id;
+            }
+            return best;
         }
 
         public Export Ship(EntityId factory, RailStationAccess station, EntityId exit, int units)
@@ -634,6 +723,9 @@ namespace XCity.V2
         private Export Add(EntityId factory, int units, Export job)
         {
             if (units <= 0 || !_buildings.TryGet(factory, out var b) || b.Type != CellType.Industrial || !b.Access.IsValid) return null;
+            var transfer = job.Dock?.Road ?? job.Station.Road;
+            if (!float.IsFinite(_trips.Plan(b.Access, transfer, VehicleRole.Freight, out _, out _)) ||
+                !float.IsFinite(_trips.Plan(transfer, b.Access, VehicleRole.Freight, out _, out _))) return null;
             job.Factory = factory;
             job.Units = units;
             _active.Add(job);
@@ -647,12 +739,22 @@ namespace XCity.V2
             for (int i = _active.Count - 1; i >= 0; i--)
             {
                 var job = _active[i];
-                if (!job.Loaded)
+                if (!job.IsFerry)
                 {
-                    job.Loaded = _trips.Arrived(ref job.Truck);
-                    if (!job.Loaded && !job.Truck.IsValid && _buildings.TryGet(job.Factory, out var b))
-                        job.Truck = _trips.Depart(b.Access, job.Dock?.Road ?? job.Station.Road, VehicleRole.Freight);
-                    continue;
+                    if (!_buildings.TryGet(job.Factory, out var factory))
+                    {
+                        _trips.Vehicles.Despawn(job.Truck);
+                        _rail.RemoveTrain(job.Train);
+                        _active.RemoveAt(i);
+                        continue;
+                    }
+                    AdvanceTruck(job, factory.Access, dt);
+                    if (!job.Loaded) continue;
+                    if (job.Exported)
+                    {
+                        if (job.Returned) _active.RemoveAt(i);
+                        continue;
+                    }
                 }
                 if (job.Dock != null)
                 {
@@ -683,9 +785,46 @@ namespace XCity.V2
                 {
                     if (job.IsFerry) DeliverFerry?.Invoke(job.Units);
                     else ExportedUnits += job.Units;
-                    _active.RemoveAt(i);
+                    if (job.IsFerry || job.Returned) _active.RemoveAt(i);
                 }
             }
+        }
+
+        private void AdvanceTruck(Export job, RoadAccessPoint factory, float dt)
+        {
+            if (job.Returned) return;
+            if (job.Returning)
+            {
+                job.Returned = _trips.Arrived(ref job.Truck);
+                return;
+            }
+            if (!job.Truck.IsValid)
+            {
+                if ((job.ReturnRetry -= dt) > 0) return;
+                job.ReturnRetry = 2;
+                job.Truck = _trips.Depart(factory, job.Dock?.Road ?? job.Station.Road, VehicleRole.Freight);
+                return;
+            }
+            if (!_trips.Vehicles.TryGetVehicle(job.Truck, out var truck) || truck.Active && !truck.Parked) return;
+            if (!job.Unloading && !job.Loaded)
+            {
+                _trips.Vehicles.SampleVehiclePose(job.Truck, out job.LoadingPosition, out job.LoadingForward, out _);
+                var curb = new Vec3(job.LoadingForward.Z, 0, -job.LoadingForward.X) * 2;
+                _trips.Vehicles.ParkAtPose(job.Truck, job.LoadingPosition + curb, job.LoadingForward);
+                job.Unloading = true;
+                job.LoadingSeconds = TransferSeconds;
+            }
+            if (job.Unloading)
+            {
+                if ((job.LoadingSeconds -= dt) > 0) return;
+                job.Unloading = false;
+                job.Loaded = true;
+                job.ReturnRetry = 0;
+            }
+            if ((job.ReturnRetry -= dt) > 0) return;
+            job.ReturnRetry = 2;
+            job.Returning = float.IsFinite(_trips.PlanFrom(job.LoadingPosition, factory, VehicleRole.Freight, out float start, out float end)) &&
+                _trips.Vehicles.UnparkAndRoute(job.Truck, _trips.Route, start, end);
         }
     }
 
@@ -793,6 +932,31 @@ namespace XCity.V2
             if (!_buildings.TryGet(id, out var b)) return false;
             target = new HelicopterTargetV2(b);
             return true;
+        }
+
+        internal IReadOnlyList<Response> Responses => _active;
+
+        internal EntityId HelicopterStation(EmergencyServiceV2 service, EntityId incident, Response ground)
+        {
+            if (!_buildings.TryGet(incident, out var site)) return default;
+            _buildings.CopyIds(_ids);
+            EntityId closest = default;
+            float best = float.PositiveInfinity;
+            foreach (var id in _ids)
+            {
+                if (!_buildings.TryGet(id, out var station) || !Serves(station.Model, service) ||
+                    station.Level == 0 || !station.RoofUpgraded || !ServiceCatalog.HasHelipad(station.Model)) continue;
+                float distance = Vec3.DistanceSq(station.Position, site.Position);
+                if (distance >= best) continue;
+                best = distance;
+                closest = id;
+            }
+            if (!closest.IsValid || ground == null || ground.Waiting) return closest;
+            if (!_buildings.TryGet(ground.Station, out var origin)) return closest;
+            // Dispatch air support for a ground trip longer than one large civic service area.
+            const float MaxGroundApproach = 240;
+            return _trips.Plan(origin.Access, site.Access, VehicleRole.Emergency, out _, out _) > MaxGroundApproach
+                ? closest : default;
         }
 
         // Large or tall fires get a second engine; the caller tracks the first.

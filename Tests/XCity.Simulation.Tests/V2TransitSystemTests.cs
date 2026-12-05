@@ -95,8 +95,10 @@ namespace XCity.Tests
             Assert.Contains($"Phà {sample.ferryRiders:N0}", UiText.StatsPoint(sample, 5));
         }
 
-        [Fact]
-        public void ADepotBusLeavesItsDepotKeepsOneVehicleAndDrivesHomeWhenTheRouteCloses()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ADepotBusKeepsOneVehicleAndReturnsByTheEntrance(bool overnight)
         {
             var terrain = new ContinuousHeightmap(129, 4);
             var roads = new RoadNetworkV2(512);
@@ -132,10 +134,14 @@ namespace XCity.Tests
             var signals = new TrafficSignalSystemV2(roads, city.Lanes);
             var fleet = new VehicleSimulationV2(roads, city.Lanes, signals);
             var service = new TransitOperationsV2(city);
-            Assert.True(service.DepotHasRoom());
+            Assert.Equal(BusDepotStatus.Assigned, service.DepotStatus(city.Transit.Routes[0]));
             service.BindFleet(fleet, new FreightLogisticsV2(buildings, city.Lanes, fleet, city.Rails));
-            void Tick() { signals.Step(.1f); fleet.Step(.1f); service.Step(.1f); }
+            float minute = 22 * 60 + 29;
+            void Tick() { signals.Step(.1f); fleet.Step(.1f); service.Step(.1f, minute); }
 
+            var exit = service.Gate(depot, true);
+            var entrance = service.Gate(depot, false);
+            Assert.InRange(System.Math.Abs(exit.Distance - entrance.Distance), 15, 16);
             EntityId bus = default;
             for (int i = 0; i < 50 && fleet.Count == 0; i++) Tick();
             Assert.Equal(1, fleet.Count);
@@ -143,7 +149,7 @@ namespace XCity.Tests
             Assert.Equal(1, service.DepotRoutes(depot.Id));
             bus = fleet.GetVehicle(0).Id;
             Assert.True(fleet.SampleVehiclePose(bus, out var start, out _, out _));
-            Assert.InRange(start.X, depot.Position.X - 30, depot.Position.X + 30);
+            Assert.Equal(a.X + exit.Distance, start.X, 1);
             for (int i = 0; i < 3000; i++)
             {
                 Tick();
@@ -152,7 +158,8 @@ namespace XCity.Tests
             }
             Assert.True(service.Delivered(TransitModeV2.Bus) > 0);
 
-            Assert.True(city.Transit.RemoveRoute(route));
+            if (overnight) minute++;
+            else Assert.True(city.Transit.RemoveRoute(route));
             Vec3 last = default;
             for (int i = 0; i < 6000 && fleet.Count > 0; i++)
             {
@@ -160,9 +167,23 @@ namespace XCity.Tests
                 Tick();
             }
             Assert.Equal(0, fleet.Count);
-            Assert.InRange(last.X, depot.Position.X - 30, depot.Position.X + 30);
+            Assert.InRange(last.X, a.X + entrance.Distance - 3, a.X + entrance.Distance + 3);
+            if (overnight)
+            {
+                for (int i = 0; i < 100; i++) Tick();
+                Assert.Equal(0, fleet.Count);
+                minute = 5 * 60;
+                Tick();
+                Assert.Equal(1, fleet.Count);
+                return;
+            }
+            for (int i = 0; i < buildings.MaxVehicles(depot.Id) + 1; i++)
+                Assert.True(city.Transit.TryCreateRoute(TransitModeV2.Bus, stops, "", out _));
+            Tick();
+            Assert.Equal(buildings.MaxVehicles(depot.Id), service.DepotRoutes(depot.Id));
+            Assert.Equal(BusDepotStatus.Waiting, service.DepotStatus(city.Transit.Routes[city.Transit.Routes.Count - 1]));
             Assert.True(buildings.RemoveBuilding(depot.Id));
-            Assert.False(service.DepotHasRoom());
+            Assert.False(buildings.TryGet(depot.Id, out _));
         }
 
         [Fact]

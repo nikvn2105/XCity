@@ -49,6 +49,12 @@ namespace XCity.V2
         public readonly CampusGate Entrance;
         public readonly CampusGate? Exit;
         public readonly CampusRoof RoofUpgrade;
+        public int RoofUpgradeCost => RoofUpgrade switch
+        {
+            CampusRoof.Helipad => 1200,
+            CampusRoof.ExtraVehicle => 300,
+            _ => 0
+        };
         private readonly CampusSlot[] _slots;
         public ReadOnlySpan<CampusSlot> Slots => _slots;
 

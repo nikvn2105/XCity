@@ -727,7 +727,7 @@ namespace XCity.V2
             undo = redo = null;
             if (!_entities.TryGet(id, out var b) || b.ParentBuildingId.IsValid ||
                 !CampusCatalog.TryGet(b.Model, out var campus) || campus.RoofUpgrade == CampusRoof.None) return false;
-            int price = campus.RoofUpgrade == CampusRoof.Helipad ? 1200 : 300;
+            int price = campus.RoofUpgradeCost;
             bool Set(bool state)
             {
                 if (!_entities.TryGet(id, out var current) || current.RoofUpgraded == state ||

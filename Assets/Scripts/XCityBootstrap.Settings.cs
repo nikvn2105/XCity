@@ -347,7 +347,7 @@ namespace XCity
                 var rect = (RectTransform)go.transform;
                 rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0f, 0f);
                 rect.anchoredPosition = new Vector2(12f, 108f);
-                rect.sizeDelta = new Vector2(420f, 28f);
+                rect.sizeDelta = new Vector2(420f, 51f);
                 _fpsText = go.AddComponent<Text>();
                 _fpsText.font = UiTheme.Font;
                 _fpsText.fontSize = UiTheme.BodySize;
@@ -363,15 +363,29 @@ namespace XCity
         }
 
         // Average FPS hides hitches, so the slowest frame of each half second is shown too.
+        private Unity.Profiling.ProfilerRecorder _fpsDrawCalls;
+
         private void UpdateFpsCounter()
         {
-            if (_fpsText == null || !_fpsText.gameObject.activeSelf) return;
+            bool visible = _fpsText != null && _fpsText.gameObject.activeSelf;
+            if (_worldV2 != null) _worldV2.MeasureTick = visible;
+            if (!visible)
+            {
+                if (_fpsDrawCalls.Valid) _fpsDrawCalls.Dispose();
+                return;
+            }
+            if (!_fpsDrawCalls.Valid)
+                _fpsDrawCalls = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Draw Calls Count");
+
             float dt = Time.unscaledDeltaTime;
             _fpsWindow += dt;
             _fpsFrames++;
             _fpsWorst = Mathf.Max(_fpsWorst, dt);
             if (_fpsWindow < FpsSampleSeconds) return;
             _fpsText.text = UiText.FpsReadout(_fpsFrames / _fpsWindow, _fpsWindow * 1000f / _fpsFrames, _fpsWorst * 1000f);
+            if (_worldV2 != null)
+                _fpsText.text += "\n" + UiText.FleetPerformance(_worldV2.VehicleCount,
+                    _fpsDrawCalls.Valid ? _fpsDrawCalls.LastValue : -1, _worldV2.TickMilliseconds);
             _fpsWindow = _fpsFrames = 0;
             _fpsWorst = 0f;
         }

@@ -164,6 +164,8 @@ namespace XCity
         internal const string NeighborhoodFireStation = "Trạm cứu hỏa khu phố";
         internal const string DistrictFireStation = "Trạm cứu hỏa quận";
         internal const string ProvincialFireStation = "Trụ sở cảnh sát PCCC tỉnh";
+        internal const string HeliMedical = "Trực thăng cấp cứu";
+        internal const string HeliPolice = "Trực thăng cảnh sát";
         internal const string HeliFireRescue = "Trực thăng cứu hỏa";
 
         internal const string ContainerShip = "Tàu container";
@@ -622,6 +624,9 @@ namespace XCity
         internal const string GraphicsHigh = "Cao";
         internal const string GraphicsUltra = "Cực cao";
         internal static string SettingsFps(int fps) => $"{fps} FPS";
+        internal static string FleetPerformance(int vehicles, long draws, double tickMs) =>
+            $"{vehicles:N0} xe · {(draws < 0 ? "—" : draws.ToString("N0"))} lượt vẽ · lượt mô phỏng {tickMs:N2} ms";
+
         internal static string FpsReadout(float fps, float averageMs, float worstMs) =>
             $"FPS {fps:0} · {averageMs:0.0} ms · chậm nhất {worstMs:0} ms";
         public const string ReturnToMenu = "Về menu chính";
@@ -876,7 +881,12 @@ namespace XCity
 
         internal static string RouteQuote(int stops, int cost, int monthly) => $"{stops} điểm dừng · ${cost:N0} · vận hành ${monthly:N0}/tháng";
         internal static string RouteCreated(string name) => $"Đã mở {name}";
-        internal static string RouteWithoutDepot(string name) => $"Đã mở {name}, nhưng tuyến chưa có bến xe: xe buýt sẽ xuất phát và kết thúc ở điểm dừng.";
+        internal static string RouteDepotNotice(V2.BusDepotStatus status) => status switch
+        {
+            V2.BusDepotStatus.NoDepot => "Tuyến chưa có bến xe. Xe buýt xuất phát và kết thúc ở điểm dừng.",
+            V2.BusDepotStatus.Waiting => "Tuyến chờ bến xe. Các bến kết nối với tuyến đang hết chỗ.",
+            _ => ""
+        };
         internal static string RoadEditSummaryV2(string kind, bool solid, bool noLeft, bool busBay, bool keepCorner, int price, bool oneWay, bool reversed) =>
             $"{kind} · {(solid ? RoadEditSolid : RoadEditDashed)}{(noLeft ? " · " + RoadEditLeft : "")}" +
             $"{(busBay ? " · " + RoadEditBusBay : "")}{(keepCorner ? " · " + KeepCorner : "")} · ${price:N0}" +
