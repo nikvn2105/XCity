@@ -14,7 +14,10 @@ namespace XCity
         internal const string PanelAsset = "XCityUiPanel";
         internal const string ThemeAsset = "UI/XCityTheme";
 
-        private PanelSettings _settings;
+        // uGUI overlay canvases sort at 0: the base panel draws under them, the top panel over them.
+        private const int BaseOrder = -1, TopOrder = 10;
+
+        private PanelSettings _settings, _topSettings;
         private Camera _camera;
         private bool _blurAllowed;
         private UiBlur _blur;
@@ -26,6 +29,10 @@ namespace XCity
         internal VisualElement Root { get; private set; }
         // Inside the safe area: HUD and panels.
         internal VisualElement Safe { get; private set; }
+        // Above every uGUI canvas, full screen and safe area: toasts, and screens that must cover the old uGUI HUD
+        // until it has moved to UI Toolkit.
+        internal VisualElement Top { get; private set; }
+        internal VisualElement TopSafe { get; private set; }
         internal float PixelsPerUnit { get; private set; } = 1f;
 
         internal static XCityUiRoot Create(Camera camera, Transform parent)
@@ -36,16 +43,32 @@ namespace XCity
             var ui = host.AddComponent<XCityUiRoot>();
             ui._camera = camera;
             ui._settings = LoadPanelSettings();
-            host.AddComponent<UIDocument>().panelSettings = ui._settings;
+            ui._settings.sortingOrder = BaseOrder;
+            // A copy keeps the shader references the build saved into the loaded asset.
+            ui._topSettings = Instantiate(ui._settings);
+            ui._topSettings.sortingOrder = TopOrder;
+            var top = new GameObject("XCityUiTop");
+            top.transform.SetParent(host.transform, false);
+            var baseDocument = host.AddComponent<UIDocument>();
+            baseDocument.panelSettings = ui._settings;
+            var topDocument = top.AddComponent<UIDocument>();
+            topDocument.panelSettings = ui._topSettings;
             host.SetActive(true);
 
-            ui.Root = host.GetComponent<UIDocument>().rootVisualElement;
-            ui.Root.pickingMode = PickingMode.Ignore;
-            ui.Safe = new VisualElement { name = "Safe", pickingMode = PickingMode.Ignore };
-            ui.Safe.style.position = Position.Absolute;
-            ui.Root.Add(ui.Safe);
+            (ui.Root, ui.Safe) = Layer(baseDocument);
+            (ui.Top, ui.TopSafe) = Layer(topDocument);
             ui.Fit();
             return ui;
+        }
+
+        private static (VisualElement Root, VisualElement Safe) Layer(UIDocument document)
+        {
+            var root = document.rootVisualElement;
+            root.pickingMode = PickingMode.Ignore;
+            var safe = new VisualElement { name = "Safe", pickingMode = PickingMode.Ignore };
+            safe.style.position = Position.Absolute;
+            root.Add(safe);
+            return (root, safe);
         }
 
         private static PanelSettings LoadPanelSettings()
@@ -59,8 +82,6 @@ namespace XCity
             if (settings == null) settings = ScriptableObject.CreateInstance<PanelSettings>();
             settings.themeStyleSheet = Resources.Load<ThemeStyleSheet>(ThemeAsset);
             settings.scaleMode = PanelScaleMode.ConstantPixelSize;
-            // uGUI overlay canvases (order 0) draw on top until their screens move to UI Toolkit.
-            settings.sortingOrder = -1;
             settings.clearColor = false;
             return settings;
         }
@@ -99,19 +120,24 @@ namespace XCity
             _safeArea = safe;
             int nativeLongSide = Mathf.Max(Display.main.systemWidth, Display.main.systemHeight);
             PixelsPerUnit = UiScale.PixelsPerUnit(_width, _height, nativeLongSide, dpi, Application.isMobilePlatform);
-            _settings.scale = PixelsPerUnit;
+            _settings.scale = _topSettings.scale = PixelsPerUnit;
             var (left, top, right, bottom) = UiScale.SafeInsets(
                 safe.x, safe.y, safe.width, safe.height, _width, _height, PixelsPerUnit);
-            Safe.style.left = left;
-            Safe.style.top = top;
-            Safe.style.right = right;
-            Safe.style.bottom = bottom;
+            foreach (var area in new[] { Safe, TopSafe })
+            {
+                area.style.left = left;
+                area.style.top = top;
+                area.style.right = right;
+                area.style.bottom = bottom;
+            }
         }
 
         // screenPosition has its origin at the bottom left, like Input and uGUI.
-        internal bool Covers(Vector2 screenPosition)
+        internal bool Covers(Vector2 screenPosition) => Covers(Root, screenPosition) || Covers(Top, screenPosition);
+
+        private static bool Covers(VisualElement layer, Vector2 screenPosition)
         {
-            IPanel panel = Root?.panel;
+            IPanel panel = layer?.panel;
             if (panel == null) return false;
             var point = RuntimePanelUtils.ScreenToPanel(panel,
                 new Vector2(screenPosition.x, Screen.height - screenPosition.y));
