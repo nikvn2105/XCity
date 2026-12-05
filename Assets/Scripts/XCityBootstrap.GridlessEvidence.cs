@@ -575,6 +575,15 @@ namespace XCity
                     yield return Pair(item.Item2);
                     CloseBuildPicker();
                 }
+                scene.Zones.SyncWithRoadNetwork();
+                var frontage = new System.Collections.Generic.List<V2.EntityId>();
+                scene.Zones.CopySlotIds(frontage);
+                foreach (var id in frontage)
+                    if (scene.Zones.TryGetSlot(id, out var slot) && slot.EdgeId == street && slot.Side > 0 && slot.Row < 3)
+                    {
+                        int band = (slot.Col / 3) % 4;
+                        if (band < 3) scene.Zones.TryAssignZone(id, (ZoneCategory)(band + 1), (ZoneDensity)band);
+                    }
                 PickBuildOption(brushes, brushes.Options[0]);
                 yield return Pair("zone-overlay");
                 foreach (var option in manual.Options)

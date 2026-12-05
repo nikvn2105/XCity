@@ -502,6 +502,7 @@ namespace XCity
         internal const string RailModeSingle = "Chọn ray đơn";
         internal const string RailModeDouble = "Chọn ray đôi";
         internal const string ParkPlacementHint = "Chạm một điểm để đặt mẫu, hoặc chạm thêm điểm hay kéo để vẽ ranh giới.";
+        internal const string KeepCorner = "Giữ góc nối";
         internal const string ReverseLane = "Đảo chiều";
         internal const string ExtendYard = "Mở rộng bãi";
         internal const string PaintZones = "Tô khu";
@@ -825,9 +826,10 @@ namespace XCity
 
         internal static string RouteQuote(int stops, int cost, int monthly) => $"{stops} điểm dừng · ${cost:N0} · vận hành ${monthly:N0}/tháng";
         internal static string RouteCreated(string name) => $"Đã mở {name}";
-        internal static string RoadEditSummaryV2(string kind, bool solid, bool noLeft, bool busBay, bool light, int price) =>
+        internal static string RoadEditSummaryV2(string kind, bool solid, bool noLeft, bool busBay, bool keepCorner, int price, bool oneWay, bool reversed) =>
             $"{kind} · {(solid ? RoadEditSolid : RoadEditDashed)}{(noLeft ? " · " + RoadEditLeft : "")}" +
-            $"{(busBay ? " · " + RoadEditBusBay : "")}{(light ? " · " + TrafficLight : "")} · ${price:N0}";
+            $"{(busBay ? " · " + RoadEditBusBay : "")}{(keepCorner ? " · " + KeepCorner : "")} · ${price:N0}" +
+            (oneWay ? (reversed ? " ←" : " →") : "");
         public const string TrafficLight = "Đèn giao thông";
         internal const string InvalidTrafficLightJunction = "Cần nút giao có ít nhất ba nhánh đường xe chạy.";
         internal static string TrafficLightReview(bool remove, int price, bool affordable) => remove ? "Tháo đèn giao thông · Miễn phí" :

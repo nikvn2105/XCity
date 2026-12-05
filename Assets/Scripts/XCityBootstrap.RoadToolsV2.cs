@@ -136,7 +136,7 @@ namespace XCity
                 CreateUiSecondaryButton(row, UiText.RoadEditLeft, () =>
                     ToggleRoadEditV2(RoadEditFlags.NoLeftTurnStart | RoadEditFlags.NoLeftTurnEnd));
                 CreateUiSecondaryButton(row, UiText.RoadEditBusBay, () => ToggleRoadEditV2(RoadEditFlags.BusBayRight));
-                CreateUiSecondaryButton(row, UiText.TrafficLight, () =>
+                CreateUiSecondaryButton(row, UiText.KeepCorner, () =>
                     ToggleRoadEditV2(RoadEditFlags.ForceTrafficLightStart | RoadEditFlags.ForceTrafficLightEnd));
                 rect.offsetMax += new Vector2(64, UiTheme.MinTouch + 34);
                 _roadEditLabelV2 = BuildLabel(rect, "", UiTheme.SmallSize, Vector2.up, Vector2.one, new Vector2(8, -28), new Vector2(-8, -4));
@@ -177,8 +177,8 @@ namespace XCity
                 (_editFlagsV2 & RoadEditFlags.SolidCenterLine) != 0,
                 (_editFlagsV2 & (RoadEditFlags.NoLeftTurnStart | RoadEditFlags.NoLeftTurnEnd)) != 0,
                 (_editFlagsV2 & RoadEditFlags.BusBayRight) != 0,
-                (_editFlagsV2 & (RoadEditFlags.ForceTrafficLightStart | RoadEditFlags.ForceTrafficLightEnd)) != 0, price) +
-                (_editKindV2 == RoadKind.OneWay ? ((_editFlagsV2 & RoadEditFlags.ReverseOneWay) == 0 ? " →" : " ←") : "");
+                (_editFlagsV2 & (RoadEditFlags.ForceTrafficLightStart | RoadEditFlags.ForceTrafficLightEnd)) != 0, price,
+                _editKindV2 == RoadKind.OneWay, (_editFlagsV2 & RoadEditFlags.ReverseOneWay) != 0);
         }
 
         private void ConfirmRoadEditV2()

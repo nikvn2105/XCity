@@ -243,8 +243,8 @@ namespace XCity
             {
                 new BuildGroup(UiText.Traffic, UiIcon.Road, UiTheme.RoadGray,
                     Category(UiText.RoadTransport, UiIcon.Road, UiTheme.RoadGray,
-                        RoadOption(RoadType.Street), RoadOption(RoadType.Avenue),
-                        RoadOption(RoadType.OneWay), RoadOption(RoadType.Boulevard), RoadOption(RoadType.Pedestrian), RoadOption(RoadType.Highway),
+                        RoadOption(RoadType.Street), RoadOption(RoadType.OneWay), RoadOption(RoadType.Boulevard),
+                        RoadOption(RoadType.Avenue), RoadOption(RoadType.Pedestrian), RoadOption(RoadType.Highway),
                         ModelOption(BuildTool.CivicService, BuildingModel.ParkingLot)),
                     Category(UiText.BusTransit, UiIcon.Road, UiTheme.MapTeal,
                         ModelOption(BuildTool.CivicService, BuildingModel.BusStop),
@@ -588,7 +588,8 @@ namespace XCity
             if (IsCustomParkTool(option.Tool))
             {
                 var kind = ParkCatalog.Get(option.Model);
-                return UiText.CustomParkUnitStats(kind.Cost, kind.Upkeep) + "\n" + UiText.Radius(kind.Radius);
+                return UiText.Price(BuildingCatalog.Get(option.Model).Cost, false) + "\n" + UiText.Upkeep(kind.Upkeep) +
+                    " · " + UiText.Radius(kind.Radius) + "\n" + UiText.ParkPlacementHint;
             }
             if (option.Tool == BuildTool.BusRoute) return UiText.BusRouteHint;
             if (option.Tool == BuildTool.MetroRoute)
