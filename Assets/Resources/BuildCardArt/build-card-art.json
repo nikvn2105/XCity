@@ -1949,7 +1949,7 @@
             "height": 156
         },
         {
-            "key": "tool/slope-terrain",
+            "key": "tool/raise-terrain-3d",
             "page": 1,
             "x": 482,
             "y": 610,
@@ -1957,7 +1957,7 @@
             "height": 156
         },
         {
-            "key": "tool/soften-terrain",
+            "key": "tool/lower-terrain-3d",
             "page": 1,
             "x": 642,
             "y": 610,
@@ -1965,7 +1965,7 @@
             "height": 156
         },
         {
-            "key": "tool/road-street",
+            "key": "tool/level-terrain-3d",
             "page": 1,
             "x": 802,
             "y": 610,
@@ -1973,7 +1973,7 @@
             "height": 156
         },
         {
-            "key": "tool/road-oneway",
+            "key": "tool/slope-terrain",
             "page": 1,
             "x": 962,
             "y": 610,
@@ -1981,7 +1981,7 @@
             "height": 156
         },
         {
-            "key": "tool/road-highway",
+            "key": "tool/soften-terrain",
             "page": 1,
             "x": 1122,
             "y": 610,
@@ -1989,7 +1989,7 @@
             "height": 156
         },
         {
-            "key": "tool/road-pedestrian",
+            "key": "tool/road-street",
             "page": 1,
             "x": 1282,
             "y": 610,
@@ -1997,7 +1997,7 @@
             "height": 156
         },
         {
-            "key": "tool/road-roundabout",
+            "key": "tool/road-oneway",
             "page": 1,
             "x": 1442,
             "y": 610,
@@ -2005,10 +2005,34 @@
             "height": 156
         },
         {
-            "key": "tool/diamond-interchange",
+            "key": "tool/road-highway",
             "page": 1,
             "x": 1602,
             "y": 610,
+            "width": 156,
+            "height": 156
+        },
+        {
+            "key": "tool/road-pedestrian",
+            "page": 1,
+            "x": 1762,
+            "y": 610,
+            "width": 156,
+            "height": 156
+        },
+        {
+            "key": "tool/road-roundabout",
+            "page": 1,
+            "x": 2,
+            "y": 450,
+            "width": 156,
+            "height": 156
+        },
+        {
+            "key": "tool/diamond-interchange",
+            "page": 1,
+            "x": 162,
+            "y": 450,
             "width": 156,
             "height": 156
         }
