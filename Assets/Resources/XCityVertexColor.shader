@@ -133,9 +133,6 @@ Shader "XCity/VertexColor"
 
         fixed3 TerrainFinish(Input surface, fixed3 albedo)
         {
-            // Quality 0 (Low): all new terrain effects strictly OFF.
-            if (_XCityQuality < 0.5) return albedo;
-
             // Only affect static terrain (a >= 0.995), never lights (a < 0.025) or swaying trees (0.05..0.995).
             float isTerrain = step(0.995, surface.color.a);
 
@@ -150,28 +147,25 @@ Shader "XCity/VertexColor"
             // Non-grid-aligned rotated coordinates so blotches never repeat on 1-unit map tiles.
             float2 rotMacro = float2(pos.x * 0.80 - pos.z * 0.60, pos.x * 0.60 + pos.z * 0.80) * 0.085;
             float macroN = ValueNoise2D(rotMacro);
+            float2 rotMicro = float2(pos.x * 0.39 + pos.z * 0.92, -pos.x * 0.92 + pos.z * 0.39) * 0.43;
+            float microN = ValueNoise2D(rotMicro);
+            float2 rotFine = float2(pos.x * 0.71 + pos.z * 0.70, -pos.x * 0.70 + pos.z * 0.71) * 1.65;
+            float fineN = ValueNoise2D(rotFine);
 
-            // Quality 1 (Medium): 1 macro meadow blotch layer + basic slope earth/rock transition.
-            float grassVar = (macroN - 0.5) * 0.16;
-            fixed3 warmPatch = albedo * fixed3(1.10, 1.04, 0.84);
-            fixed3 deepPatch = albedo * fixed3(0.84, 0.96, 0.88);
-            fixed3 grassCol = lerp(deepPatch, warmPatch, smoothstep(0.28, 0.74, macroN));
-            grassCol = lerp(albedo, grassCol, 0.58) * (1.0 + grassVar * 0.35);
+            // Tone down harsh sunlit yellow-green glare and blend rich meadow/soil tonal variation on all quality levels.
+            fixed3 baseGrass = albedo * fixed3(0.84, 0.89, 0.80);
+            fixed3 warmPatch = baseGrass * fixed3(1.06, 1.01, 0.86);
+            fixed3 deepPatch = baseGrass * fixed3(0.82, 0.94, 0.84);
+            fixed3 grassCol = lerp(deepPatch, warmPatch, smoothstep(0.24, 0.76, macroN));
+            float tuft = (microN - 0.5) * 0.17 + (fineN - 0.5) * 0.10;
+            grassCol *= (1.0 + tuft);
+            float soilSpeck = smoothstep(0.76, 0.94, microN * 0.55 + fineN * 0.45);
+            grassCol = lerp(grassCol, fixed3(0.38, 0.34, 0.25), soilSpeck * 0.22);
 
-            // Quality 2–3 (High / Ultra): 2nd fine organic grass layer (rotated differently to break any pattern).
-            if (_XCityQuality >= 1.5)
+            if (_XCityQuality >= 2.5)
             {
-                float2 rotMicro = float2(pos.x * 0.39 + pos.z * 0.92, -pos.x * 0.92 + pos.z * 0.39) * 0.41;
-                float microN = ValueNoise2D(rotMicro);
-                float tuft = (microN - 0.5) * 0.14;
-                grassCol *= (1.0 + tuft);
-
-                // Ultra (3): subtle sun-dappled meadow tint contrast.
-                if (_XCityQuality >= 2.5)
-                {
-                    float sunDapple = smoothstep(0.58, 0.86, macroN * 0.65 + microN * 0.35);
-                    grassCol = lerp(grassCol, grassCol * fixed3(1.08, 1.05, 0.90), sunDapple * 0.35);
-                }
+                float sunDapple = smoothstep(0.60, 0.88, macroN * 0.65 + microN * 0.35);
+                grassCol = lerp(grassCol, grassCol * fixed3(1.06, 1.04, 0.92), sunDapple * 0.28);
             }
 
             // Slope detection from worldNormal.y -> warm earth on gentle slopes, cool slate rock on steep cliffs.
