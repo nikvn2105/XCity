@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using XCity.V2;
 using Xunit;
@@ -104,6 +105,64 @@ namespace XCity.Tests
             Assert.True(restored.HasTrafficLight);
             Assert.Equal(5, roads.NodeCount);
             Assert.Equal(4, roads.EdgeCount);
+        }
+
+        [Fact]
+        public void BusLaneRestrictsOuterLaneOnFourLaneRoadAndPreservesCarsOnTwoLaneRoad()
+        {
+            byte fourLanes = RoadProfile.EncodeLaneFlags(0, 4, false);
+            var bus4 = RoadProfile.Get(RoadKind.Street, fourLanes, RoadEditFlags.BusLane);
+            Assert.Equal(4, bus4.Lanes.Length);
+            Assert.Equal(RoadLaneAgents.Bus | RoadLaneAgents.Service, bus4.Lanes[0].AllowedAgents);
+            Assert.Equal(RoadLaneAgents.AllVehicles, bus4.Lanes[1].AllowedAgents);
+            Assert.Equal(RoadLaneAgents.AllVehicles, bus4.Lanes[2].AllowedAgents);
+            Assert.Equal(RoadLaneAgents.Bus | RoadLaneAgents.Service, bus4.Lanes[3].AllowedAgents);
+
+            byte twoLanes = RoadProfile.EncodeLaneFlags(0, 2, false);
+            var bus2 = RoadProfile.Get(RoadKind.Street, twoLanes, RoadEditFlags.BusLane);
+            Assert.Equal(2, bus2.Lanes.Length);
+            Assert.Equal(RoadLaneAgents.AllVehicles, bus2.Lanes[0].AllowedAgents);
+            Assert.Equal(RoadLaneAgents.AllVehicles, bus2.Lanes[1].AllowedAgents);
+        }
+
+        [Fact]
+        public void StopSignRequiresStopBeforeEnteringUnsignalizedJunction()
+        {
+            var net = new RoadNetworkV2(256);
+            var center = net.AddNode(new Vec3(128, 0, 128));
+            var west = net.AddNode(new Vec3(68, 0, 128));
+            var east = net.AddNode(new Vec3(188, 0, 128));
+            var south = net.AddNode(new Vec3(128, 0, 68));
+                        net.AddEdge(west, center, CubicBezier3D.Line(new Vec3(68, 0, 128), new Vec3(128, 0, 128)),
+                RoadKind.Street, RoadElevationMode.Ground, 0, RoadEditFlags.StopSignEnd);
+            net.AddEdge(center, east, CubicBezier3D.Line(new Vec3(128, 0, 128), new Vec3(188, 0, 128)), RoadKind.Street);
+            net.AddEdge(south, center, CubicBezier3D.Line(new Vec3(128, 0, 68), new Vec3(128, 0, 128)), RoadKind.Street);
+            
+            var graph = new LaneGraph(); graph.Build(net, new ContinuousHeightmap(65, 4));
+            var signals = new TrafficSignalSystemV2(net, graph);
+            var sim = new VehicleSimulationV2(net, graph, signals);
+            var route = new List<LaneId>();
+            Assert.True(graph.FindVehiclePath(new Vec2(78, 126.5f), new Vec2(178, 126.5f), RoadLaneAgents.Car, route));
+            Assert.True(route.Count >= 3);
+            var car = sim.Spawn(VehicleRole.Car, route, 0f, 0, float.PositiveInfinity);
+            Assert.True(car.IsValid);
+
+            float minSpeedNearStop = float.MaxValue;
+            bool crossed = false;
+            for (int step = 0; step < 300; step++)
+            {
+                sim.Step(0.1f);
+                if (!sim.TryGetVehicle(car, out var agent)) break;
+                if (agent.CurrentLane == route[0] && agent.Distance > 35f)
+                    minSpeedNearStop = Math.Min(minSpeedNearStop, agent.Speed);
+                if (agent.CurrentLane == route[route.Count - 1])
+                {
+                    crossed = true;
+                    break;
+                }
+            }
+            Assert.True(minSpeedNearStop <= 0.65f, $"Expected vehicle to brake at StopSign, min speed was {minSpeedNearStop}");
+            Assert.True(crossed, "Expected vehicle to proceed through junction after stopping at StopSign");
         }
     }
 }

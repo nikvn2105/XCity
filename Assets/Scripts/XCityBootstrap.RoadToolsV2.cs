@@ -167,6 +167,7 @@ namespace XCity
                 AddOption(UiText.RoadEditNoParking, RoadEditFlags.NoCurbParking);
                 AddOption(UiText.RoadEditBusLane, RoadEditFlags.BusLane);
                 AddOption(UiText.RoadEditNoCrosswalk, RoadEditFlags.NoCrosswalkStart | RoadEditFlags.NoCrosswalkEnd);
+                AddOption(UiText.RoadEditStopSign, RoadEditFlags.StopSignStart | RoadEditFlags.StopSignEnd);
                 AddOption(UiText.RoadEditSolid, RoadEditFlags.SolidCenterLine);
                 AddOption(UiText.RoadEditLeft, RoadEditFlags.NoLeftTurnStart | RoadEditFlags.NoLeftTurnEnd);
                 AddOption(UiText.RoadEditBusBay, RoadEditFlags.BusBayRight);

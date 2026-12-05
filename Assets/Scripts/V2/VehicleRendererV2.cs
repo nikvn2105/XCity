@@ -10,10 +10,13 @@ namespace XCity.V2
     internal sealed class VehicleRendererV2 : IDisposable
     {
         private readonly VehicleSimulationV2 _simulation;
-        private readonly GameObject _root, _cabin;
-        private readonly Mesh _fleet;
+        private readonly GameObject _root, _cabin, _headlights;
+        private readonly Mesh _fleet, _headlightMesh;
         private readonly MeshFilter _interior;
-        private readonly Material _paint, _interiorMaterial;
+        private readonly Material _paint, _interiorMaterial, _headlightMaterial;
+        private readonly List<Vector3> _beamPositions = new List<Vector3>();
+        private readonly List<Color32> _beamColors = new List<Color32>();
+        private readonly List<int> _beamTriangles = new List<int>();
         private readonly Dictionary<DriverCabinKind, Mesh> _cabins = new Dictionary<DriverCabinKind, Mesh>();
         private readonly List<Vector3> _positions = new List<Vector3>(), _normals = new List<Vector3>();
         private readonly List<Color32> _colors = new List<Color32>();
@@ -37,6 +40,18 @@ namespace XCity.V2
             _interiorMaterial = new Material(Resources.Load<Shader>("XCityVehicleInterior"));
             _cabin.AddComponent<MeshRenderer>().sharedMaterial = _interiorMaterial;
             _cabin.SetActive(false);
+            _headlights = new GameObject("V2 vehicle headlights");
+            _headlights.transform.SetParent(_root.transform, false);
+            _headlightMesh = new Mesh { name = "V2 vehicle headlights", indexFormat = IndexFormat.UInt32 };
+            _headlightMesh.MarkDynamic();
+            _headlights.AddComponent<MeshFilter>().sharedMesh = _headlightMesh;
+            Shader beamShader = Shader.Find("Sprites/Default") ?? Resources.Load<Shader>("XCityVertexColor");
+            _headlightMaterial = new Material(beamShader);
+            var beamRenderer = _headlights.AddComponent<MeshRenderer>();
+            beamRenderer.sharedMaterial = _headlightMaterial;
+            beamRenderer.shadowCastingMode = ShadowCastingMode.Off;
+            beamRenderer.receiveShadows = false;
+            _headlights.SetActive(false);
         }
         // Cabin meshes are authored in camera space, like the V1 driver view.
         internal void SetDriverView(EntityId vehicle, Transform camera)
@@ -66,6 +81,12 @@ namespace XCity.V2
             if (!_simulation.IsCurrent) { _fleet.Clear(); _cabin.SetActive(false); _version = -1; return; }
             if (dirty) { _triangles.Clear(); _fleet.Clear(); }
             _positions.Clear(); _normals.Clear(); _colors.Clear();
+            float night = Shader.GetGlobalFloat("_XCityNight");
+            bool beamsOn = night > 0.35f;
+            if (beamsOn) { _beamPositions.Clear(); _beamColors.Clear(); _beamTriangles.Clear(); }
+            byte beamAlpha = (byte)Mathf.Clamp(Mathf.RoundToInt((night - 0.35f) / 0.65f * 135f), 0, 135);
+            var beamNear = new Color32(255, 246, 200, beamAlpha);
+            var beamFar = new Color32(255, 246, 200, 0);
             bool driverVisible = false;
             int flash = (int)(Time.time * 6) & 1;
             for (int i = 0; i < _simulation.Count; i++)
@@ -108,8 +129,35 @@ namespace XCity.V2
                     _normals.Add(rotation * (sedan ? Vector3.Scale(normal, inverse).normalized : normal));
                     _colors.Add(color);
                 }
+                if (beamsOn && !vehicle.Parked)
+                {
+                    Vector3 fwd = rotation * Vector3.forward;
+                    Vector3 right = rotation * Vector3.right;
+                    float front = vehicle.Length * .5f + .1f;
+                    float reach = front + 6.5f;
+                    Vector3 yOff = Vector3.up * .22f;
+                    int b0 = _beamPositions.Count;
+                    _beamPositions.Add(origin + yOff + fwd * front - right * .62f);
+                    _beamPositions.Add(origin + yOff + fwd * front + right * .62f);
+                    _beamPositions.Add(origin + yOff + fwd * reach + right * 1.45f);
+                    _beamPositions.Add(origin + yOff + fwd * reach - right * 1.45f);
+                    _beamColors.Add(beamNear); _beamColors.Add(beamNear);
+                    _beamColors.Add(beamFar); _beamColors.Add(beamFar);
+                    _beamTriangles.Add(b0); _beamTriangles.Add(b0 + 2); _beamTriangles.Add(b0 + 1);
+                    _beamTriangles.Add(b0); _beamTriangles.Add(b0 + 3); _beamTriangles.Add(b0 + 2);
+                }
             }
             if (_cabin.activeSelf != driverVisible) _cabin.SetActive(driverVisible);
+            bool showBeams = beamsOn && _beamPositions.Count > 0;
+            if (_headlights.activeSelf != showBeams) _headlights.SetActive(showBeams);
+            if (showBeams)
+            {
+                _headlightMesh.Clear();
+                _headlightMesh.SetVertices(_beamPositions);
+                _headlightMesh.SetColors(_beamColors);
+                _headlightMesh.SetTriangles(_beamTriangles, 0, false);
+                _headlightMesh.RecalculateBounds();
+            }
             _fleet.SetVertices(_positions); _fleet.SetNormals(_normals); _fleet.SetColors(_colors);
             if (dirty) _fleet.SetTriangles(_triangles, 0, false);
             _fleet.RecalculateBounds();
@@ -119,7 +167,8 @@ namespace XCity.V2
         {
             foreach (var mesh in _cabins.Values) Object.Destroy(mesh);
             Object.Destroy(_cabin); Object.Destroy(_fleet); Object.Destroy(_paint);
-            Object.Destroy(_interiorMaterial); Object.Destroy(_root);
+            Object.Destroy(_interiorMaterial); Object.Destroy(_headlightMesh);
+            Object.Destroy(_headlightMaterial); Object.Destroy(_headlights); Object.Destroy(_root);
         }
     }
 }

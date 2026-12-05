@@ -568,6 +568,9 @@ namespace XCity
         internal const string RoadEditNoParking = "Cấm đỗ";
         internal const string RoadEditBusLane = "Làn buýt";
         internal const string RoadEditNoCrosswalk = "Bỏ vạch đi bộ";
+        internal const string RoadEditStopSign = "Biển Stop";
+        internal const string PhotoMode = "Chụp ảnh";
+        internal const string ExitPhotoMode = "Thoát chụp ảnh";
         internal const string RoadEditTreesOn = "Cây: Bật";
         internal const string RoadEditTreesOff = "Cây: Tắt";
         internal static string RoadLanesButton(int lanes) => $"{lanes} làn";

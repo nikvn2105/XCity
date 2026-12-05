@@ -794,7 +794,7 @@ namespace XCity.V2
         {
             const float poleHeight = 5.5f;
             _mesh.Reserve(80).AddCylinder(foot, .09f, .065f, poleHeight, 5, Steel, true, Steel);
-            _mesh.Reserve(28).AddBox(foot + Vector3.up * poleHeight, new Vector3(.45f, .12f, .24f), White, White);
+            _mesh.Reserve(28).AddBox(foot + Vector3.up * poleHeight, new Vector3(.52f, .16f, .28f), new Color32(255, 240, 192, 255), new Color32(255, 248, 214, 255));
         }
 
         private void BuildJunctionMesh(EntityId id, ChunkDetail detail)

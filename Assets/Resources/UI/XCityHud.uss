@@ -632,3 +632,20 @@
     width: 290px;
     padding: 8px;
 }
+
+.x-camera__top-row { flex-direction: row; align-items: center; justify-content: center; margin-bottom: 4px; }
+.x-camera__photo { width: 32px; height: 28px; margin-left: 4px; font-size: 16px; }
+.x-photo-exit {
+    position: absolute;
+    top: 10px;
+    right: 12px;
+    height: 36px;
+    padding: 0 14px;
+    border-radius: 18px;
+    border-width: 1px;
+    border-color: var(--line);
+    background-color: rgba(20, 26, 36, 0.72);
+    color: var(--ink);
+    font-size: 12px;
+    -unity-font-style: bold;
+}
