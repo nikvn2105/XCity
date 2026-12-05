@@ -10,7 +10,10 @@ namespace XCity.V2
         private static readonly Color32 Steel = new Color32(137, 142, 145, 255), Timber = new Color32(96, 82, 71, 255);
         private readonly RailNetworkV2 _rail;
         private readonly FreightLogisticsV2 _freight;
-        private readonly List<MeshFilter> _vessels = new List<MeshFilter>();
+        private readonly List<(MeshFilter Filter, MeshRenderer Renderer)> _vessels =
+            new List<(MeshFilter, MeshRenderer)>();
+        private readonly MaterialPropertyBlock _vesselProperties = new MaterialPropertyBlock();
+        private static readonly int FadeProperty = Shader.PropertyToID("_XCityFade");
         private readonly Mesh[] _watercraft = new Mesh[2];
         private readonly Material _material;
         private readonly Transform _root;
@@ -78,18 +81,21 @@ namespace XCity.V2
                 {
                     var go = new GameObject("V2 watercraft");
                     go.transform.SetParent(_root, false);
-                    go.AddComponent<MeshRenderer>().sharedMaterial = _material;
-                    _vessels.Add(go.AddComponent<MeshFilter>());
+                    var renderer = go.AddComponent<MeshRenderer>();
+                    renderer.sharedMaterial = _material;
+                    _vessels.Add((go.AddComponent<MeshFilter>(), renderer));
                 }
-                var filter = _vessels[visible++];
+                var (filter, vesselRenderer) = _vessels[visible++];
                 int model = voyage.IsFerry ? 1 : 0;
                 filter.sharedMesh = _watercraft[model] ??= WatercraftSystem.BuildLogisticsMesh(voyage.IsFerry);
                 filter.transform.localPosition = RoadRibbonRenderer.Vector(voyage.VesselPosition);
                 filter.transform.localRotation = Quaternion.LookRotation(RoadRibbonRenderer.Vector(voyage.VesselForward), Vector3.up);
                 filter.transform.localScale = Vector3.one * 4;
+                _vesselProperties.SetFloat(FadeProperty, Mathf.SmoothStep(0, 1, voyage.HorizonFade));
+                vesselRenderer.SetPropertyBlock(_vesselProperties);
                 filter.gameObject.SetActive(true);
             }
-            for (int i = visible; i < _vessels.Count; i++) _vessels[i].gameObject.SetActive(false);
+            for (int i = visible; i < _vessels.Count; i++) _vessels[i].Filter.gameObject.SetActive(false);
         }
 
         private void BuildTrack(CubicBezier3D curve)
@@ -136,7 +142,7 @@ namespace XCity.V2
 
         public void Dispose()
         {
-            foreach (var vessel in _vessels) UnityEngine.Object.Destroy(vessel.gameObject);
+            foreach (var vessel in _vessels) UnityEngine.Object.Destroy(vessel.Filter.gameObject);
             foreach (var mesh in _watercraft) if (mesh != null) UnityEngine.Object.Destroy(mesh);
             foreach (var car in _cars) UnityEngine.Object.Destroy(car.gameObject);
             foreach (var mesh in _stock) if (mesh != null) UnityEngine.Object.Destroy(mesh);

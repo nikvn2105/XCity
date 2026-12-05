@@ -13,7 +13,7 @@ namespace XCity.V2
         private readonly Material _material;
         private readonly Mesh _mesh = new Mesh { name = "City information" };
         private readonly GameObject _root;
-        private (CityOverlayMode Mode, long Tick, int Buildings, int Roads, int Transit, int Districts, int Terrain, int Zones, int X, int Z) _shown;
+        private (CityOverlayMode Mode, long Tick, int Buildings, int Roads, int Transit, int Districts, int Terrain, int Zones, int UtilityLines, int X, int Z) _shown;
 
         internal CityInfoOverlayV2(Transform parent, RestoredCityV2 city)
         {
@@ -34,7 +34,8 @@ namespace XCity.V2
         internal void Draw(CityOverlayMode mode, Vector3 target)
         {
             long revision = mode == CityOverlayMode.PollutedWater ? _city.Economy.Fields.PollutionVersion : _city.Economy.TickCount;
-            var state = (mode, revision, _city.Buildings.Version, _city.Roads.Version, _city.Transit.Version, _city.Districts.Version, _city.Terrain.Version, _city.Zones.Version,
+            int utilityLines = mode is CityOverlayMode.Power or CityOverlayMode.Water or CityOverlayMode.Sewage ? _city.Economy.Utilities.LineVersion : 0;
+            var state = (mode, revision, _city.Buildings.Version, _city.Roads.Version, _city.Transit.Version, _city.Districts.Version, _city.Terrain.Version, _city.Zones.Version, utilityLines,
                 Mathf.FloorToInt(target.x / 64), Mathf.FloorToInt(target.z / 64));
             if (state == _shown) return;
             _shown = state;

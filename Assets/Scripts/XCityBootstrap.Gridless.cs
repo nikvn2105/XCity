@@ -18,6 +18,7 @@ namespace XCity
         private Material _reviewGuideMaterialV2;
         private V2.EntityId _inspectBuildingV2, _inspectRoadV2, _inspectZoneV2;
         private Vec3? _startV2, _endV2;
+        private RoadSnapResult _endRoadSnapV2;
         private RoadSnapResult _startSnapV2;
         private const int TerrainBrushRadius = 3;
         private static bool IsTerraformAction(BuildTool tool) =>
@@ -30,6 +31,8 @@ namespace XCity
         private BuildTool _gestureToolV2;
         private RoadBuildPlan _roadPlanV2;
         private float _liftV2, _bendV2;
+        private bool _elevationAdjustedV2;
+        private float _quotedLiftV2;
         private const float MaxBendV2 = .35f;
         private Slider _bendSliderV2;
         private GameObject _reviewV2;
@@ -102,8 +105,8 @@ namespace XCity
             if (economy.IsBankrupt) { ShowBankruptcyV2(); return; }
             int debtBefore = economy.TicksInDebt;
             if (_gestureToolV2 != _activeTool) CancelWorldGestureV2();
-            if (Input.GetKeyDown(KeyCode.PageUp)) AdjustV2Elevation(2);
-            if (Input.GetKeyDown(KeyCode.PageDown)) AdjustV2Elevation(-2);
+            if (RoadToolV2 && Input.GetKeyDown(KeyCode.PageUp)) AdjustV2Elevation(2);
+            if (RoadToolV2 && Input.GetKeyDown(KeyCode.PageDown)) AdjustV2Elevation(-2);
             if (Input.GetKey(KeyCode.LeftControl))
             {
                 if (Input.GetKeyDown(KeyCode.Y) || (Input.GetKey(KeyCode.LeftShift) && Input.GetKeyDown(KeyCode.Z)))
@@ -139,7 +142,25 @@ namespace XCity
 
         private void DrawWorldV2()
         {
-            _worldV2.Draw(_cam, _camTarget, UsingDeepZoning && !MainMenuOpen);
+            bool boundary = false;
+            float size = _worldV2.City.Terrain.WorldSize;
+            if (_isDragging && !MainMenuOpen && !PanToolV2 && !_buildViewOnly &&
+                Mathf.Min(Mathf.Min(_camTarget.x, size - _camTarget.x), Mathf.Min(_camTarget.z, size - _camTarget.z)) < _camDistance + 180)
+            {
+                var ray = _cam.ScreenPointToRay(_lastPointerPos);
+                if (new Plane(Vector3.up, _camTarget).Raycast(ray, out float distance))
+                {
+                    var p = ray.GetPoint(distance);
+                    float dx = Mathf.Min(Mathf.Abs(p.x), Mathf.Abs(size - p.x));
+                    float dz = Mathf.Min(Mathf.Abs(p.z), Mathf.Abs(size - p.z));
+                    boundary = Mathf.Min(dx, dz) < 120;
+                }
+            }
+            _worldV2.UpdatePlayableBoundary(boundary);
+            _worldV2.Draw(_cam, _camTarget, !MainMenuOpen && !PanToolV2 &&
+                (UsingDeepZoning || ManualPlacementToolV2 && BuildingManagerV2.NeedsRoad(_activeBuildingModel)),
+                !MainMenuOpen && !_buildViewOnly && (_activeTool is BuildTool.WaterPipe or BuildTool.Bulldoze),
+                UsingDeepZoning ? PaintCategoryV2 : ZoneCategory.None);
             _ghostV2?.Refresh(_cam, int.MaxValue);
             SyncWeatherAndClock();
             if (_audio?.Enabled == true)
@@ -180,8 +201,8 @@ namespace XCity
             string hint = _buildViewOnly ? UiText.BuildViewHint : _activeTool switch
             {
                 BuildTool.Road or BuildTool.Bridge => _startV2.HasValue ? UiText.RoadTapEnd : UiText.RoadTapStart,
-                BuildTool.UnifiedRamp or BuildTool.Sidewalk => _startV2.HasValue ? UiText.RoadTapEnd : UiText.RoadTapStart,
-                BuildTool.Diamond => UiText.DiamondHint,
+                BuildTool.WaterPipe or BuildTool.PowerLine => _startV2.HasValue ? UiText.UtilityLineTapEnd : UiText.UtilityLineTapStart,
+                BuildTool.Sidewalk => _startV2.HasValue ? UiText.RoadTapEnd : UiText.RoadTapStart,
                 BuildTool.RoadEdit => UiText.RoadEditHintV2,
                 BuildTool.BusRoute => UiText.BusRouteHint,
                 BuildTool.MetroRoute => UiText.MetroRouteHint,
@@ -195,8 +216,7 @@ namespace XCity
                 BuildTool.DoubleRail => UiText.DoubleRailHint,
                 BuildTool.TrafficLight => UiText.TrafficLightHint,
                 BuildTool.District => UiText.DistrictHint,
-                BuildTool.CustomPark => UiText.CustomParkHint,
-                BuildTool.CustomPlaza => UiText.CustomPlazaHintV2,
+                BuildTool.CustomPark or BuildTool.CustomPlaza => UiText.ParkPlacementHint,
                 BuildTool.RaiseTerrain or BuildTool.LowerTerrain => UiText.TerraformHint,
                 BuildTool.LevelTerrain => UiText.LevelTerrainHint,
                 BuildTool.SlopeTerrain => UiText.SlopeTerrainHint,
@@ -244,8 +264,9 @@ namespace XCity
 
         private bool GroundV2(Vector2 position, out Vec3 point) => _worldV2.PickGround(_cam.ScreenPointToRay(position), out point);
         private bool RoadToolV2 => _activeTool is BuildTool.Road or BuildTool.Bridge or BuildTool.Overpass or BuildTool.AvenueOverpass or
-            BuildTool.UnifiedRamp or BuildTool.Sidewalk;
-        private float EffectiveLiftV2 => _liftV2 == 0 && _activeTool != BuildTool.Road ? 6 : _liftV2;
+            BuildTool.Sidewalk;
+        private float EffectiveLiftV2 => _liftV2 == 0 && _activeTool != BuildTool.Road && !_startSnapV2.IsDeck ? 6 : _liftV2;
+        private bool ParkToolV2 => _activeTool is BuildTool.CustomPark or BuildTool.CustomPlaza;
         private bool PolygonToolV2 => _activeTool is BuildTool.District or BuildTool.CustomPark or BuildTool.CustomPlaza or BuildTool.FarmExtensionV2;
         private bool InspectorToolV2 => _activeTool is BuildTool.SchoolExtensionV2 or BuildTool.FarmExtensionV2 or BuildTool.TrainPurchaseV2;
         private V2.EntityId _actionOwnerV2, _destinationV2;
@@ -334,6 +355,11 @@ namespace XCity
                 float angle = i * Mathf.PI / 8;
                 line.SetPosition(i, center + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * .9f);
             }
+            if (RoadToolV2)
+            {
+                if (_waitingForEndV2) ShowRoadReviewV2();
+                return;
+            }
             if (_cancelAnchorV2 == null)
             {
                 _cancelAnchorV2 = CreateUiSecondaryButton(_safeAreaRoot, UiText.Cancel, CancelWorldGestureV2);
@@ -346,9 +372,17 @@ namespace XCity
         private void BeginWorldGestureV2(Vector2 position)
         {
             if (IsPointerOverUI(position)) return;
+            _consumedCampusTap = ManualPlacementToolV2 && InspectPreviewSlotV2(position);
+            if (_consumedCampusTap) return;
             if (UsingDeepZoning && _zoneAddingV2)
             {
                 _zoneBrushLastV2 = null;
+            }
+            else if (ParkToolV2 && _gestureToolV2 == _activeTool && _districtPointsV2.Count > 0 && !PanToolV2)
+            {
+                _buildPlacementV2?.SetActive(false);
+                _buildingGhostV2?.SetActive(false);
+                _siteReviewV2?.SetActive(false);
             }
             else if (!_waitingForEndV2) CancelWorldGestureV2();
             _gestureToolV2 = _activeTool;
@@ -357,17 +391,40 @@ namespace XCity
             _isDragging = true;
             _gestureStart = _lastPointerPos = position;
             _panMoved = false;
-            if (!GroundV2(position, out var point) || PanToolV2) return;
-            if (_waitingForEndV2) return;
+            if (PanToolV2 || _waitingForEndV2) return;
+            var ray = _cam.ScreenPointToRay(position);
+            bool groundHit = _worldV2.PickGround(ray, out var point);
+            if (UtilityLineToolV2)
+            {
+                if (groundHit && SnapUtilityLineV2(point, out _utilityStartV2, out var start))
+                {
+                    _startV2 = start;
+                    ShowAnchorV2();
+                }
+                return;
+            }
+            var picked = default(RoadSnapResult);
+            bool roadHit = false;
+            if (RoadToolV2 && (RoadSnapEnabledV2 || OneWayRoadToolV2))
+            {
+                var origin = new Vec3(ray.origin.x, ray.origin.y, ray.origin.z);
+                var direction = new Vec3(ray.direction.x, ray.direction.y, ray.direction.z);
+                float reach = groundHit ? Vec3.Dot(point - origin, direction) + .1f : 4500;
+                roadHit = _snapV2.TryPickRoad(_worldV2.City.Roads, origin, direction, reach, out picked) &&
+                    (RoadSnapEnabledV2 || IsPickedHighwayV2(picked));
+            }
+            if (!groundHit && !roadHit) return;
             _startV2 = point;
             if (RoadToolV2)
             {
                 _snapV2.Reset();
-                _startSnapV2 = SnapRoadV2(point);
+                _startSnapV2 = roadHit ? picked : SnapRoadV2(point, groundOnly: true);
                 _startV2 = ResolveSnapV2(_startSnapV2);
                 var roads = _worldV2.City.Roads;
                 if (roads.TryGetEdge(_startSnapV2.TargetEdge, out var edge))
                     _anchorTangentV2 = CityWorldV2.Flat(edge.Curve.Tangent(_startSnapV2.EdgeT));
+                else if (_startSnapV2.Direction.LengthSq > 0)
+                    _anchorTangentV2 = _startSnapV2.Direction;
                 else if (_startSnapV2.TargetNode.IsValid)
                 {
                     var connected = _anchorEdgesV2;
@@ -405,12 +462,25 @@ namespace XCity
                 _lastPointerPos = position;
                 return;
             }
-            if (!_startV2.HasValue || !GroundV2(position, out var p)) return;
+            if (!_startV2.HasValue) return;
+            if (UtilityLineToolV2)
+            {
+                if (!GroundV2(position, out var utilityPoint)) return;
+                if (_waitingForEndV2 || IsPanMovement(position)) PreviewUtilityLineV2(utilityPoint);
+                _lastPointerPos = position;
+                return;
+            }
+            var previousSnap = _endRoadSnapV2;
+            if (!PickGestureEndV2(position, out var p)) return;
             if (!_waitingForEndV2 && (RoadToolV2 || RailToolV2) && !IsPanMovement(position)) return;
             if (RoadToolV2)
             {
-                _endV2 = p;
-                RequoteRoadV2();
+                if (!_endV2.HasValue || Vec3.DistanceSq(_endV2.Value, p) > 0 ||
+                    previousSnap.TargetNode != _endRoadSnapV2.TargetNode || previousSnap.TargetEdge != _endRoadSnapV2.TargetEdge)
+                {
+                    _endV2 = p;
+                    RequoteRoadV2();
+                }
             }
             else if (RailToolV2) ShowTrackGuidesV2(_startV2.Value, p, out _, out _);
             else if (UsingDeepZoning) PaintZoneV2(CityWorldV2.Flat(p));
@@ -432,19 +502,27 @@ namespace XCity
 
         private void EndWorldGestureV2(Vector2 position)
         {
+            if (_consumedCampusTap) { _consumedCampusTap = false; return; }
             if (!_isDragging) return;
             _isDragging = false;
-            if (IsPointerOverUI(position) || !GroundV2(position, out var p)) { CancelWorldGestureV2(); return; }
+            if (IsPointerOverUI(position)) { CancelWorldGestureV2(); return; }
+            if (!PanToolV2 && UtilityLineToolV2)
+            {
+                EndUtilityLineGestureV2(position);
+                return;
+            }
+            bool placingRoute = !PanToolV2 && (RoadToolV2 || RailToolV2) && _startV2.HasValue;
+            if (placingRoute && !_waitingForEndV2 && !IsPanMovement(position))
+            {
+                _waitingForEndV2 = true;
+                ShowAnchorV2();
+                return;
+            }
+            if (!PickGestureEndV2(position, out var p)) { CancelWorldGestureV2(); return; }
             var point = CityWorldV2.Flat(p);
             var city = _worldV2.City;
-            if (!PanToolV2 && (RoadToolV2 || RailToolV2) && _startV2.HasValue)
+            if (placingRoute)
             {
-                if (!_waitingForEndV2 && !IsPanMovement(position))
-                {
-                    _waitingForEndV2 = true;
-                    ShowAnchorV2();
-                    return;
-                }
                 _waitingForEndV2 = false;
                 if (_cancelAnchorV2 != null) _cancelAnchorV2.gameObject.SetActive(false);
                 if (_guideV2 != null) { _guideV2.loop = false; _guideV2.positionCount = 0; }
@@ -453,6 +531,7 @@ namespace XCity
             {
                 if (!_panMoved) InspectV2(point);
             }
+            else if (_activeTool == BuildTool.CampusExtensionV2) { PickCampusSlotV2(point); return; }
             else if (InspectorToolV2) { ReviewEntityActionV2(point); return; }
             else if (RoadToolV2 && _startV2.HasValue)
             {
@@ -475,8 +554,15 @@ namespace XCity
             }
             else if (PolygonToolV2)
             {
+                if (ParkToolV2 && _districtPointsV2.Count == 1 && !IsPanMovement(position))
+                {
+                    PreviewBuildingV2(p);
+                    _buildPlacementV2.SetActive(true);
+                    _buildPlacementV2.transform.SetAsLastSibling();
+                    return;
+                }
                 UpdateDistrictGuideV2();
-                ShowSiteReviewV2(_activeTool == BuildTool.District ? UiText.DistrictHint : UiText.CustomParkHint,
+                ShowSiteReviewV2(_activeTool == BuildTool.District ? UiText.DistrictHint : UiText.ParkPlacementHint,
                     _districtPointsV2.Count >= 3, ConfirmPolygonV2);
                 return;
             }
@@ -492,7 +578,6 @@ namespace XCity
                 PickDemolitionV2(point);
                 return;
             }
-            else if (_activeTool == BuildTool.Diamond) { ReviewDiamondV2(point); return; }
             else if (TransitRouteToolV2) { TapRouteStopV2(point); return; }
             else if (_activeTool is BuildTool.RailYard or BuildTool.PortYard) TapYardV2(point);
             else if (_activeTool == BuildTool.RoadEdit) { OpenRoadEditV2(point); return; }
@@ -507,12 +592,33 @@ namespace XCity
             CancelWorldGestureV2();
         }
 
+        private bool PickGestureEndV2(Vector2 screen, out Vec3 point)
+        {
+            _endRoadSnapV2 = default;
+            if (!RoadToolV2 || !_startV2.HasValue || (!RoadSnapEnabledV2 && !OneWayRoadToolV2))
+                return GroundV2(screen, out point);
+            var ray = _cam.ScreenPointToRay(screen);
+            bool ground = _worldV2.PickGround(ray, out point);
+            var origin = new Vec3(ray.origin.x, ray.origin.y, ray.origin.z);
+            var direction = new Vec3(ray.direction.x, ray.direction.y, ray.direction.z);
+            float reach = ground ? Vec3.Dot(point - origin, direction) + .1f : 4500;
+            if (!_snapV2.TryPickRoad(_worldV2.City.Roads, origin, direction, reach, out var pick) ||
+                !(RoadSnapEnabledV2 || IsPickedHighwayV2(pick))) return ground;
+            _endRoadSnapV2 = pick;
+            point = pick.Position;
+            return true;
+        }
+
+        private bool IsPickedHighwayV2(RoadSnapResult pick) =>
+            _worldV2.City.Roads.TryGetEdge(pick.TargetEdge, out var edge) && edge.Kind == RoadKind.Highway;
+
         private GameObject _siteReviewV2;
         private Button _siteConfirmV2;
         private Text _siteQuoteV2;
         private Action _siteActionV2;
+        private int _siteExtraHeightV2;
 
-        private void ShowSiteReviewV2(string label, bool allowed, Action confirm, string button = UiText.UiKitApply)
+        private void ShowSiteReviewV2(string label, bool allowed, Action confirm, string button = UiText.UiKitApply, int lines = 1)
         {
             if (_siteReviewV2 == null)
             {
@@ -522,6 +628,13 @@ namespace XCity
                 rect.offsetMax += Vector2.up * 30;
                 _siteQuoteV2 = BuildLabel(rect, "", UiTheme.SmallSize, Vector2.up, Vector2.one,
                     new Vector2(8, -28), new Vector2(-8, -4));
+            }
+            int extraHeight = (lines - 1) * (UiTheme.SmallSize + 4);
+            if (_siteExtraHeightV2 != extraHeight)
+            {
+                ((RectTransform)_siteReviewV2.transform).offsetMax += Vector2.up * (extraHeight - _siteExtraHeightV2);
+                _siteQuoteV2.rectTransform.offsetMin = new Vector2(8, -28 - extraHeight);
+                _siteExtraHeightV2 = extraHeight;
             }
             _siteActionV2 = confirm;
             UiButtonCaption(_siteConfirmV2).text = button;
@@ -622,10 +735,14 @@ namespace XCity
             }
             _placementPointV2 = CityWorldV2.Flat(point);
             var model = _activeBuildingModel;
-            bool valid = _worldV2.City.Buildings.TryQuoteManualPlacement(model, _placementPointV2, 0, 1, out var building);
+            bool valid = _worldV2.City.Buildings.TryQuoteManualPlacement(model, _placementPointV2, 0, 1,
+                out var building, out var failure, _activeTool == BuildTool.RailFreightStation);
+            _campusPreview = building;
+            DrawCampusSlotsV2(building, BuildingExtensionKind.None);
             if (_lastBuildingGhostModel != model)
             {
                 _lastBuildingGhostModel = model;
+                _buildingPlacementPriceV2 = UiText.Price(BuildingCatalog.Get(model).Cost, false);
                 _buildingPreviewMeshBuilder.Clear();
                 BuildingRendererV2.BuildLocal(_buildingPreviewMeshBuilder, building, true);
                 _buildingPreviewMeshBuilder.ApplyTo(_buildingGhostMeshV2);
@@ -635,15 +752,21 @@ namespace XCity
             _buildingGhostV2.transform.rotation = Quaternion.Euler(0, building.YawRadians * Mathf.Rad2Deg, 0);
             _buildingGhostMaterialV2.color = valid ? Color.white : new Color(1f, .24f, .24f);
             _buildPlacementConfirmV2.interactable = valid;
-            _buildingPlacementQuoteV2.text = valid ? UiText.Price(BuildingCatalog.Get(model).Cost, false) : UiText.InvalidBuildingSite;
+            _buildingPlacementQuoteV2.text = valid ? _buildingPlacementPriceV2 : failure switch
+            {
+                BuildingPlacementFailure.NeedsShore => UiText.BuildingNeedsShore,
+                BuildingPlacementFailure.NeedsRoad => UiText.BuildingNeedsRoad,
+                _ => UiText.InvalidBuildingSite
+            };
         }
 
         private readonly MeshBuilder _buildingPreviewMeshBuilder = new MeshBuilder(true);
         private BuildingModel _lastBuildingGhostModel;
+        private string _buildingPlacementPriceV2;
 
         private void ConfirmManualPlacementV2()
         {
-            if (!_worldV2.PlaceBuilding(_activeBuildingModel, _placementPointV2))
+            if (!_worldV2.PlaceBuilding(_activeBuildingModel, _placementPointV2, _activeTool == BuildTool.RailFreightStation))
             {
                 ShowToast(UiText.InvalidBuildingSite, UiTheme.Warning, UiIcon.Info);
                 return;
@@ -658,6 +781,13 @@ namespace XCity
             _inspectBusStopV2 = !_inspectBuildingV2.IsValid && FindBusStopV2(point, out var stop) ? stop.Id : default;
             _inspectRoadV2 = !_inspectBuildingV2.IsValid && !_inspectBusStopV2.Value.IsValid &&
                 _worldV2.FindRoad(point, out var road) ? road.Id : default;
+            _inspectSignalNodeV2 = default;
+            if (_worldV2.City.Roads.TryGetEdge(_inspectRoadV2, out var hit))
+            {
+                float toStart = (point - CityWorldV2.Flat(hit.Curve.P0)).LengthSq;
+                float toEnd = (point - CityWorldV2.Flat(hit.Curve.P3)).LengthSq;
+                if (Mathf.Min(toStart, toEnd) <= 36) _inspectSignalNodeV2 = toStart <= toEnd ? hit.StartNode : hit.EndNode;
+            }
             _inspectDistrictV2 = default;
             if (SelectedOverlay == CityOverlayMode.District)
                 _worldV2.City.Districts.TryFindDistrictAt(point, out _inspectDistrictV2);
@@ -680,11 +810,24 @@ namespace XCity
             }
             else if (hasBuilding)
             {
-                title = BuildingCatalog.Get(building.Model).Name;
+                title = building.ExtensionKind == BuildingExtensionKind.None ? BuildingCatalog.Get(building.Model).Name : UiText.CampusKind(building.ExtensionKind);
                 subtitle = $"#{building.Id}";
                 body = UiText.BuildingServices(building.ResidentCount, building.Powered, building.Watered);
+                if (!building.ParentBuildingId.IsValid && CampusCatalog.TryLayout(building, out var campus))
+                {
+                    body += "\n" + UiText.CampusSummary(city.Buildings.CountExtensions(building.Id), campus.Slots.Length,
+                        city.Buildings.FleetLimits.MaxVehicles(building.Id));
+                    if (building.Model == BuildingModel.FarmWarehouse)
+                        body += "\n" + UiText.CampusStorage(CityBuildRules.FarmWarehouseCapacity *
+                            city.Buildings.CapacityPercent(building.Id,BuildingExtensionKind.Silo) / 100);
+                    if (building.Model is BuildingModel.CargoPort or BuildingModel.RailStation)
+                        body += "\n" + UiText.CampusContainers(city.Buildings.CountExtensions(building.Id, BuildingExtensionKind.ContainerYard) * CampusCatalog.ContainersPerYard, 3 * CampusCatalog.ContainersPerYard);
+                }
                 if (city.Districts.TryGetSummary(building.DistrictId, out var district))
                     body += "\n" + district.Name;
+                int fleet = EmergencyDispatchV2.FleetSize(building.Model);
+                if (fleet > 0 && _worldV2.Emergency != null)
+                    body += "\n" + UiText.EmergencyFleet(fleet, _worldV2.Emergency.Deployed(building.Id), _worldV2.Emergency.Notice(building.Id));
             }
             else if (city.Transit.TryGetStop(_inspectBusStopV2, out _))
             {
@@ -716,7 +859,7 @@ namespace XCity
             }
             if (open) RefreshEntityControlsV2(building);
             bool action = open && !building.ParentBuildingId.IsValid &&
-                (building.Type == CellType.School || building.Model == BuildingModel.RailStation ||
+                (building.Model == BuildingModel.RailStation ||
                     building.Type != CellType.FarmField && (building.Model == BuildingModel.RiceFarm || building.Model == BuildingModel.VegetableFarm));
             _entityActionV2.gameObject.SetActive(action);
             if (action) UiButtonCaption(_entityActionV2).text = building.Type == CellType.School ? UiText.SchoolWingButton :
@@ -828,7 +971,8 @@ namespace XCity
             int steps = Mathf.Max(1, Mathf.CeilToInt(length / 2));
             int count = _zoneSelectionV2.Count;
             for (int i = 1; i <= steps; i++)
-                zones.CollectPaintSlots(Vec2.Lerp(last, p, i / (float)steps), ZoneBrushDepth, FillZoneSideV2, _zoneSelectionV2);
+                zones.CollectPaintSlots(Vec2.Lerp(last, p, i / (float)steps),
+                    ZoneBrushDepth + ZoneStripSystem.MinimumDevelopmentDepth - 1, FillZoneSideV2, _zoneSelectionV2);
             _zoneBrushLastV2 = p;
             if (count != _zoneSelectionV2.Count) RefreshZonePreviewV2();
         }
@@ -862,7 +1006,7 @@ namespace XCity
             }
             _zoneAddingV2 = false;
             _zoneReviewV2.SetActive(true);
-            _buildingStylePicker?.SetActive(false);
+            RefreshBuildingStylePicker();
             _zoneReviewV2.transform.SetAsLastSibling();
             RefreshZonePreviewV2();
         }
@@ -876,8 +1020,14 @@ namespace XCity
 
         private void AdjustV2Elevation(float delta)
         {
-            _liftV2 = Mathf.Clamp(_liftV2 + delta, -30, 30);
-            if (_endV2.HasValue) { RequoteRoadV2(); ShowRoadReviewV2(); }
+            float current = EffectiveLiftV2;
+            if (!_elevationAdjustedV2 && _startSnapV2.IsDeck)
+                current = _endV2.HasValue ? _quotedLiftV2 :
+                    _startSnapV2.Position.Y - _worldV2.City.Terrain.SampleHeight(_startSnapV2.Position.X, _startSnapV2.Position.Z);
+            _liftV2 = Mathf.Clamp(Mathf.Round(current / 2) * 2 + delta, -30, 30);
+            _elevationAdjustedV2 = true;
+            if (_endV2.HasValue) RequoteRoadV2();
+            if (_startV2.HasValue) ShowRoadReviewV2();
         }
 
         private void RequoteRoadV2()
@@ -885,35 +1035,46 @@ namespace XCity
             if (!_startV2.HasValue || !_endV2.HasValue) return;
             var city = _worldV2.City;
             var start = _startV2.Value;
-            var end = SnapRoadV2(_endV2.Value, start, _anchorTangentV2);
+            float lift = EffectiveLiftV2;
+            var end = HasRoadAnchorV2(_endRoadSnapV2)
+                ? _endRoadSnapV2 : SnapRoadV2(_endV2.Value, start, _anchorTangentV2, groundOnly: true);
+            bool highwayEnd = OneWayRoadToolV2 && IsPickedHighwayV2(end);
+            bool keepEnd = HasRoadAnchorV2(end) && (lift == 0 || highwayEnd);
             Vec3 target = ResolveSnapV2(end);
+            if (!keepEnd)
+            {
+                float groundY = city.Terrain.SampleHeight(target.X, target.Z);
+                if (_startSnapV2.IsDeck && !_elevationAdjustedV2 && lift == 0)
+                    lift = start.Y - groundY;
+                target = new Vec3(target.X, groundY, target.Z);
+            }
+            _quotedLiftV2 = keepEnd ? target.Y - city.Terrain.SampleHeight(target.X, target.Z) : lift;
             var displacement = target - start;
-            if (displacement.Length < 1)
+            float horizontalLength = CityWorldV2.Flat(displacement).Length;
+            if (horizontalLength < 1)
             {
                 _roadPlanV2 = null;
                 ClearRoadGhostV2();
                 return;
             }
-            var right = new Vec3(displacement.Z, 0, -displacement.X).Normalized * _bendV2 * displacement.Length;
+            var right = new Vec3(displacement.Z, 0, -displacement.X).Normalized * _bendV2 * horizontalLength;
             var kind = ToolRoadKindV2(_activeTool == BuildTool.AvenueOverpass ? RoadKind.Avenue : _activeRoadType switch
             {
                 RoadType.Avenue => RoadKind.Avenue, RoadType.OneWay => RoadKind.OneWay, RoadType.Boulevard => RoadKind.Boulevard,
                 RoadType.Pedestrian => RoadKind.Pedestrian, RoadType.Highway => RoadKind.Highway, _ => RoadKind.Street
             });
-            float lift = EffectiveLiftV2;
             var request = new RoadBuildRequest
             {
                 Curve = new CubicBezier3D(start, start + displacement / 3 + right, target - displacement / 3 + right, target),
-                ElevationOffset = lift, Kind = kind, Budget = city.Economy.AvailableFunds,
-                StartNode = lift == 0 ? _startSnapV2.TargetNode : default,
-                EndNode = lift == 0 ? end.TargetNode : default,
-                StartSplitEdge = lift == 0 ? _startSnapV2.TargetEdge : default,
-                EndSplitEdge = lift == 0 ? end.TargetEdge : default,
+                ElevationOffset = keepEnd ? 0 : lift, Kind = kind, Budget = city.Economy.AvailableFunds,
+                StartNode = _startSnapV2.Kind == RoadSnapKind.Node ? _startSnapV2.TargetNode : default,
+                StartSplitEdge = _startSnapV2.Kind == RoadSnapKind.Edge ? _startSnapV2.TargetEdge : default,
+                EndNode = keepEnd && end.Kind == RoadSnapKind.Node ? end.TargetNode : default,
+                EndSplitEdge = keepEnd && end.Kind == RoadSnapKind.Edge ? end.TargetEdge : default,
                 IsBlocked = (p, _) => _worldV2.FindBuilding(CityWorldV2.Flat(p), out var lot) &&
                     p.Y >= lot.Position.Y - 1 && p.Y < lot.Position.Y + lot.Height + 1
             };
             RoadBuilderV2.QuoteRoad(city.Roads, city.Terrain, request, out _roadPlanV2);
-            CheckRampAnchorV2(end);
             _lastSnapKindV2 = end.Kind;
             if (end.HasGuideline && end.Direction.LengthSq > 0)
             {
@@ -922,8 +1083,8 @@ namespace XCity
                 var origin = end.GuidelineOrigin;
                 line.loop = false;
                 line.positionCount = 2;
-                line.SetPosition(0, new Vector3(origin.X - dir.X * 28, target.Y + lift + .2f, origin.Z - dir.Z * 28));
-                line.SetPosition(1, new Vector3(origin.X + dir.X * 28, target.Y + lift + .2f, origin.Z + dir.Z * 28));
+                line.SetPosition(0, new Vector3(origin.X - dir.X * 28, target.Y + (keepEnd ? 0 : lift) + .2f, origin.Z - dir.Z * 28));
+                line.SetPosition(1, new Vector3(origin.X + dir.X * 28, target.Y + (keepEnd ? 0 : lift) + .2f, origin.Z + dir.Z * 28));
             }
             else if (_guideV2 != null)
             {
@@ -933,6 +1094,8 @@ namespace XCity
             }
             DrawRoadGhostV2(lift);
         }
+
+        private static bool HasRoadAnchorV2(RoadSnapResult snap) => snap.Kind is RoadSnapKind.Node or RoadSnapKind.Edge;
 
         private RoadSnapKind _lastSnapKindV2;
 
@@ -973,7 +1136,7 @@ namespace XCity
                 rect.offsetMax += new Vector2(80, 26);
                 var bendRow = BuildRect(rect, "Bend", Vector2.right, Vector2.right,
                     new Vector2(-156, 4), new Vector2(-2, 4 + UiTheme.MinTouch));
-                _bendSliderV2 = CreateUiLabeledSlider(bendRow, UiText.UnifiedRampCurve, -MaxBendV2, MaxBendV2, _bendV2, value =>
+                _bendSliderV2 = CreateUiLabeledSlider(bendRow, UiText.RoadCurve, -MaxBendV2, MaxBendV2, _bendV2, value =>
                 {
                     _bendV2 = Mathf.Abs(value) < .01f ? 0 : value;
                     RequoteRoadV2();
@@ -984,22 +1147,25 @@ namespace XCity
             _bendSliderV2.SetValueWithoutNotify(_bendV2);
             _reviewV2.SetActive(true);
             _reviewV2.transform.SetAsLastSibling();
-            _confirmV2.interactable = _roadPlanV2?.IsValid == true && !_rampAnchorMissingV2;
+            _confirmV2.interactable = _roadPlanV2?.IsValid == true;
             float length = 0;
             if (_roadPlanV2?.IsValid == true)
                 for (int i = 0; i < _roadPlanV2.NewEdges.Count; i++) length += _roadPlanV2.NewEdges[i].Length;
-            _quoteV2.text = _roadPlanV2 == null ? UiText.DragRoadLength : _rampAnchorMissingV2 ? UiText.RampNeedsHighway :
-                _roadPlanV2.IsValid ? UiText.RoadReviewV2(_roadPlanV2.EstimatedCost, length, EffectiveLiftV2, _lastSnapKindV2) :
-                UiText.RoadFailure(_roadPlanV2.Failure);
+            _quoteV2.text = _roadPlanV2 == null ? UiText.RoadAnchorHeight(_liftV2, !_elevationAdjustedV2 && _startSnapV2.IsDeck) :
+                _roadPlanV2.IsValid ? UiText.RoadReviewV2(_roadPlanV2.EstimatedCost, length, _quotedLiftV2, _lastSnapKindV2,
+                    _roadPlanV2.HighwayExit) :
+                UiText.RoadFailure(_roadPlanV2.Failure, _roadPlanV2.MinimumGradeLength);
         }
 
         private void ConfirmRoadV2()
         {
-            if (_roadPlanV2?.IsValid != true || _rampAnchorMissingV2) return;
+            if (_roadPlanV2?.IsValid != true) return;
             if (_worldV2.City.Economy.TryBuildRoad(_roadPlanV2, out var undo, out var redo))
             {
                 _worldV2.RememberChange(undo, redo);
                 _worldV2.City.Zones.SyncWithRoadNetwork();
+                _elevationAdjustedV2 = false;
+                _liftV2 = 0;
                 CancelWorldGestureV2();
             }
             else
@@ -1019,6 +1185,7 @@ namespace XCity
 
         private void CancelWorldGestureV2()
         {
+            HideCampusSlotsV2();
             _waitingForEndV2 = false;
             if (_cancelAnchorV2 != null) _cancelAnchorV2.gameObject.SetActive(false);
             _zoneSelectionV2.Clear();
@@ -1036,10 +1203,13 @@ namespace XCity
             CloseDemolitionPickerV2();
             if (_siteReviewV2 != null) _siteReviewV2.SetActive(false);
             _siteActionV2 = null;
-            foreach (var guide in _diamondGuidesV2) guide.positionCount = 0;
+            foreach (var guide in _roadGuidesV2) guide.positionCount = 0;
             if (_buildPlacementV2 != null) _buildPlacementV2.SetActive(false);
             if (_buildingGhostV2 != null) _buildingGhostV2.SetActive(false);
             _startV2 = _endV2 = null;
+            _endRoadSnapV2 = default;
+            _utilityStartV2 = _utilityEndV2 = default;
+            _startSnapV2 = default;
             _anchorTangentV2 = null;
             _roadPlanV2 = null;
             _districtPointsV2.Clear();
@@ -1054,7 +1224,6 @@ namespace XCity
             if (_entityReviewV2 != null) _entityReviewV2.SetActive(false);
             if (_reviewV2 != null) _reviewV2.SetActive(false);
             ClearRoadGhostV2();
-            _rampAnchorMissingV2 = false;
             CloseRoadEditV2();
             CancelRouteV2();
         }

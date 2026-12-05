@@ -84,9 +84,12 @@ namespace XCity.V2
                 int first = _positions.Count;
                 if (dirty) foreach (int index in model.Triangles) _triangles.Add(first + index);
                 float scale = vehicle.Length / model.Length;
+                bool sedan = vehicle.Role is VehicleRole.Car or VehicleRole.OutsideTraffic;
+                var dimensions = sedan ? new Vector3(1.8f / .82f, 1.5f / .76f, vehicle.Length / 1.74f) : Vector3.one * scale;
+                var inverse = new Vector3(1 / dimensions.x, 1 / dimensions.y, 1 / dimensions.z);
                 var rotation = Quaternion.LookRotation(RoadRibbonRenderer.Vector(forward));
                 var origin = RoadRibbonRenderer.Vector(pos);
-                var spin = Quaternion.AngleAxis(vehicle.Travelled * Mathf.Rad2Deg / (model.WheelRadius * scale), Vector3.right);
+                var spin = Quaternion.AngleAxis(vehicle.Travelled * Mathf.Rad2Deg / (model.WheelRadius * dimensions.z), Vector3.right);
                 for (int v = 0; v < model.Vertices.Length; v++)
                 {
                     byte part = model.PartIds[v];
@@ -101,8 +104,9 @@ namespace XCity.V2
                     }
                     if (part == VehicleMeshFactory.PartStrobeL && flash == 0) color = model.StrobeLeftColor;
                     if (part == VehicleMeshFactory.PartStrobeR && flash == 1) color = model.StrobeRightColor;
-                    _positions.Add(origin + rotation * (point * scale));
-                    _normals.Add(rotation * normal); _colors.Add(color);
+                    _positions.Add(origin + rotation * Vector3.Scale(point, dimensions));
+                    _normals.Add(rotation * (sedan ? Vector3.Scale(normal, inverse).normalized : normal));
+                    _colors.Add(color);
                 }
             }
             if (_cabin.activeSelf != driverVisible) _cabin.SetActive(driverVisible);

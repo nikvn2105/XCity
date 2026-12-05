@@ -10,39 +10,72 @@ namespace XCity.V2
         private readonly List<LaneId> _candidate = new List<LaneId>(), _best = new List<LaneId>();
         internal AccessTrips(LaneGraph graph, VehicleSimulationV2 vehicles) => (_graph, _vehicles) = (graph, vehicles);
 
+        internal IReadOnlyList<LaneId> Route => _best;
+        internal VehicleSimulationV2 Vehicles => _vehicles;
+
         internal float Plan(RoadAccessPoint from, RoadAccessPoint to, VehicleRole role, out float start, out float end)
         {
             start = end = 0;
             _best.Clear();
             float best = float.PositiveInfinity;
             if (!_vehicles.IsCurrent || !from.IsValid || !to.IsValid) return best;
-            var mask = role == VehicleRole.Freight ? RoadLaneAgents.Freight : RoadLaneAgents.Service;
+            var mask = Mask(role);
             foreach (var a in _graph.EdgeLanes)
             {
                 if (a.EdgeId != from.EdgeId || (a.AllowedAgents & mask) == 0) continue;
                 float s = a.Geometry.DistanceAtReference(from.Distance);
-                if (s < 0) continue;
-                foreach (var b in _graph.EdgeLanes)
-                {
-                    if (b.EdgeId != to.EdgeId || (b.AllowedAgents & mask) == 0) continue;
-                    float t = b.Geometry.DistanceAtReference(to.Distance);
-                    if (t < 0) continue;
-                    if (!_graph.FindPath(a.Id, b.Id, mask, _candidate, a.Id == b.Id && t < s)) continue;
-                    float length = t - s;
-                    for (int i = 0; i < _candidate.Count - 1; i++)
-                    {
-                        var lane = _candidate[i];
-                        length += lane.IsConnector ? _graph.Connectors[lane.Index].Curve.Length : _graph.EdgeLanes[lane.Index].Length;
-                    }
-                    if (length >= best) continue;
-                    best = length;
-                    start = s;
-                    end = t;
-                    _best.Clear();
-                    _best.AddRange(_candidate);
-                }
+                if (s >= 0) Consider(a.Id, s, to, mask, ref best, ref start, ref end);
             }
             return best;
+        }
+
+        // Plans from a vehicle's own pose; the nearest lane must lie under it (within 8 m), so a deleted road strands it.
+        internal float PlanFrom(Vec3 position, RoadAccessPoint to, VehicleRole role, out float start, out float end)
+        {
+            start = end = 0;
+            _best.Clear();
+            float best = float.PositiveInfinity;
+            var mask = Mask(role);
+            if (!_vehicles.IsCurrent || !to.IsValid || !_graph.FindNearestLane(new Vec2(position.X, position.Z), mask, out var lane, out float s))
+                return best;
+            if (lane.IsConnector) { lane = _graph.Connectors[lane.Index].Outgoing; s = 0; }
+            _graph.SampleLane(lane, s, out var onLane, out _);
+            if (new Vec2(onLane.X - position.X, onLane.Z - position.Z).LengthSq > 64) return best;
+            // Any lane of the same road may start the trip: a stopped service vehicle can turn around where it stands.
+            var here = _graph.EdgeLanes[lane.Index];
+            float parameter = here.Geometry.ParameterAt(s);
+            foreach (var a in _graph.EdgeLanes)
+            {
+                if (a.EdgeId != here.EdgeId || (a.AllowedAgents & mask) == 0) continue;
+                float at = a.Geometry.DistanceAtParameter(parameter);
+                if (at >= 0) Consider(a.Id, at, to, mask, ref best, ref start, ref end);
+            }
+            return best;
+        }
+
+        private static RoadLaneAgents Mask(VehicleRole role) => role == VehicleRole.Freight ? RoadLaneAgents.Freight : RoadLaneAgents.Service;
+
+        private void Consider(LaneId a, float s, RoadAccessPoint to, RoadLaneAgents mask, ref float best, ref float start, ref float end)
+        {
+            foreach (var b in _graph.EdgeLanes)
+            {
+                if (b.EdgeId != to.EdgeId || (b.AllowedAgents & mask) == 0) continue;
+                float t = b.Geometry.DistanceAtReference(to.Distance);
+                if (t < 0) continue;
+                if (!_graph.FindPath(a, b.Id, mask, _candidate, a == b.Id && t < s)) continue;
+                float length = t - s;
+                for (int i = 0; i < _candidate.Count - 1; i++)
+                {
+                    var lane = _candidate[i];
+                    length += lane.IsConnector ? _graph.Connectors[lane.Index].Length : _graph.EdgeLanes[lane.Index].Length;
+                }
+                if (length >= best) continue;
+                best = length;
+                start = s;
+                end = t;
+                _best.Clear();
+                _best.AddRange(_candidate);
+            }
         }
 
         internal EntityId Depart(RoadAccessPoint from, RoadAccessPoint to, VehicleRole role, byte variant = 0)
@@ -168,8 +201,32 @@ namespace XCity.V2
         public Vec3 Land { get; }
         public Vec3 Berth { get; }
         public Vec3 Offshore { get; }
-        private HarborDockV2(RoadAccessPoint road, Vec3 land, Vec3 berth, Vec3 offshore) =>
-            (Road, Land, Berth, Offshore) = (road, land, berth, offshore);
+        public Vec3 ExportGate { get; }
+        internal readonly Vec3[] ExportCourse;
+        private HarborDockV2(RoadAccessPoint road, Vec3 land, Vec3 berth, Vec3 offshore,
+            Vec3[] exportCourse = null, Vec3 exportGate = default) =>
+            (Road, Land, Berth, Offshore, ExportCourse, ExportGate) = (road, land, berth, offshore, exportCourse, exportGate);
+
+        internal const float NavigationDepth = 2.5f;
+
+        internal static bool TryFindChannel(ContinuousHeightmap terrain, Vec2 shore, Vec2 outward, out Vec2 berth)
+        {
+            for (float d = 2; d <= 28; d += 2)
+            {
+                berth = shore + outward * d;
+                var approach = berth + outward * 8;
+                if (!Inside(terrain, approach) || !Inside(terrain, berth)) break;
+                if (!Navigable(terrain, berth, approach)) continue;
+                var port = berth + outward.PerpLeft * 3;
+                var starboard = berth + outward.PerpRight * 3;
+                if (Navigable(terrain, port, starboard)) return true;
+            }
+            berth = default;
+            return false;
+        }
+
+        private static bool Inside(ContinuousHeightmap terrain, Vec2 p) =>
+            p.X >= 0 && p.Z >= 0 && p.X <= terrain.WorldSize && p.Z <= terrain.WorldSize;
 
         public static HarborDockV2 Place(ContinuousHeightmap terrain, RoadAccessPoint road, Vec2 land, Vec2 berth, Vec2 offshore)
         {
@@ -186,10 +243,23 @@ namespace XCity.V2
         internal static HarborDockV2 FromTerminal(BuildingManagerV2 buildings, EntityId terminal)
         {
             if (!buildings.TryGet(terminal, out var b) || !b.Access.IsValid || !buildings.Roads.TryGetEdge(b.Access.EdgeId, out _) ||
-                b.Model is not (BuildingModel.FerryTerminal or BuildingModel.Harbor or BuildingModel.Marina)) return null;
+                !BuildingRules.IsMarinePort(b.Model) && b.Model != BuildingModel.Harbor) return null;
             var land = new Vec2(b.Position.X, b.Position.Z);
             var waterward = new Vec2(b.Access.OutwardNormal.X, b.Access.OutwardNormal.Z).Normalized;
             if (waterward.LengthSq == 0) return null;
+            if (buildings.Terrain.TerrainRevision != 0)
+            {
+                var shore = land + waterward * b.Footprint.HalfDepth;
+                if (!TryFindChannel(buildings.Terrain, shore, waterward, out var berth)) return null;
+                if (b.Model == BuildingModel.CargoPort)
+                {
+                    if (!TryCourse(buildings.Terrain, berth, null, out var course)) return null;
+                    var gate = course[course.Length - 1];
+                    course = ExtendExportCourse(buildings.Terrain, course, gate);
+                    return new HarborDockV2(b.Access, b.Position, OnWater(berth), course[course.Length - 1], course, gate);
+                }
+                return new HarborDockV2(b.Access, b.Position, OnWater(berth), OnWater(berth + waterward * 8));
+            }
             float reach = Math.Max(b.Width, b.Depth) + 20;
             for (float distance = 2; distance <= reach; distance += 2)
             {
@@ -198,6 +268,34 @@ namespace XCity.V2
                 if (dock != null) return dock;
             }
             return null;
+        }
+
+        private static Vec3[] ExtendExportCourse(ContinuousHeightmap terrain, Vec3[] course, Vec3 gate)
+        {
+            float max = terrain.WorldSize;
+            var heading = gate.X <= 0 ? new Vec3(-1, 0, 0) : gate.X >= max ? new Vec3(1, 0, 0) :
+                gate.Z <= 0 ? new Vec3(0, 0, -1) : new Vec3(0, 0, 1);
+            var map = terrain.SourceMap;
+            bool eastWest = MapGenerator.RiverRunsEastWest(map);
+            bool riverExit = (eastWest ? heading.X != 0 : heading.Z != 0) &&
+                MapGenerator.BackdropLand(map, gate.Z / 4) > .5f;
+            const int steps = 12;
+            var extended = new Vec3[course.Length + steps];
+            Array.Copy(course, extended, course.Length);
+            float bankOffset = (eastWest ? gate.Z : gate.X) -
+                4 * MapGenerator.V2RiverCenter(map, (eastWest ? gate.X : gate.Z) / 4);
+            for (int i = 1; i <= steps; i++)
+            {
+                var point = gate + heading * (i * 16);
+                if (riverExit)
+                {
+                    float lateral = 4 * MapGenerator.V2RiverCenter(map, (eastWest ? point.X : point.Z) / 4) +
+                        bankOffset * Math.Max(0, 1 - i / 4f);
+                    point = eastWest ? new Vec3(point.X, 0, lateral) : new Vec3(lateral, 0, point.Z);
+                }
+                extended[course.Length + i - 1] = point;
+            }
+            return extended;
         }
 
         internal static bool TryPlanFerry(BuildingManagerV2 buildings, IReadOnlyList<SavedId> stops, List<HarborDockV2> berths)
@@ -211,8 +309,8 @@ namespace XCity.V2
                 if (berths.Count > 0)
                 {
                     var previous = berths[berths.Count - 1].Berth;
-                    if (!Navigable(buildings.Terrain, new Vec2(previous.X, previous.Z),
-                        new Vec2(dock.Berth.X, dock.Berth.Z))) return false;
+                    if (!TryCourse(buildings.Terrain, new Vec2(previous.X, previous.Z),
+                        new Vec2(dock.Berth.X, dock.Berth.Z), out _)) return false;
                 }
                 berths.Add(dock);
             }
@@ -221,15 +319,84 @@ namespace XCity.V2
 
         internal static bool Navigable(ContinuousHeightmap terrain, Vec2 from, Vec2 to)
         {
+            if (!Inside(terrain, from) || !Inside(terrain, to)) return false;
             float length = (to - from).Length;
-            if (length <= 0) return false;
             int steps = Math.Max(1, (int)Math.Ceiling(length / (terrain.VertexSpacing * .5f)));
             for (int i = 0; i <= steps; i++)
             {
                 var p = Vec2.Lerp(from, to, i / (float)steps);
-                if (terrain.WaterDepth(p.X, p.Z) <= 0) return false;
+                if (terrain.WaterDepth(p.X, p.Z) < NavigationDepth) return false;
             }
             return true;
+        }
+        private static Vec3 OnWater(Vec2 p) => new Vec3(p.X, 0, p.Z);
+
+        // Build a course only on route changes or dispatch. Agents follow the cached waypoints.
+        internal static bool TryCourse(ContinuousHeightmap terrain, Vec2 from, Vec2? to, out Vec3[] course)
+        {
+            course = null;
+            if (to.HasValue && Navigable(terrain, from, to.Value)) return true;
+            if (terrain.TerrainRevision == 0 || !Inside(terrain, from)) return false;
+            int n = (terrain.VertexResolution + 1) / 2;
+            float step = terrain.WorldSize / (n - 1);
+            var previous = new int[n * n];
+            Array.Fill(previous, -2);
+            var queue = new int[previous.Length];
+            int head = 0, tail = 0;
+            int startX = (int)MathF.Round(from.X / step), startZ = (int)MathF.Round(from.Z / step);
+            for (int x = Math.Max(0, startX - 1); x <= Math.Min(n - 1, startX + 1); x++)
+            for (int z = Math.Max(0, startZ - 1); z <= Math.Min(n - 1, startZ + 1); z++)
+                if (Navigable(terrain, from, new Vec2(x * step, z * step)))
+                {
+                    int entry = x * n + z;
+                    previous[entry] = -1;
+                    queue[tail++] = entry;
+                }
+
+            while (head < tail)
+            {
+                int index = queue[head++];
+                int x = index / n, z = index % n;
+                var point = new Vec2(x * step, z * step);
+                bool exit = x == 0 || z == 0 || x == n - 1 || z == n - 1;
+                if (to.HasValue ? (to.Value - point).LengthSq <= 4 * step * step && Navigable(terrain, point, to.Value) : exit)
+                {
+                    var backward = new List<Vec3>();
+                    if (to.HasValue) backward.Add(OnWater(to.Value));
+                    while (index >= 0)
+                    {
+                        backward.Add(OnWater(new Vec2(index / n * step, index % n * step)));
+                        index = previous[index];
+                    }
+                    backward.Add(OnWater(from));
+                    backward.Reverse();
+                    // Keep straight runs together while tracing bends without cutting across a bank.
+                    int count = 1;
+                    for (int anchor = 0, next = 1; next < backward.Count;)
+                    {
+                        int last = next++;
+                        while (next < backward.Count &&
+                            Navigable(terrain, new Vec2(backward[anchor].X, backward[anchor].Z),
+                                new Vec2(backward[next].X, backward[next].Z))) last = next++;
+                        anchor = last;
+                        backward[count++] = backward[last];
+                    }
+                    course = backward.GetRange(0, count).ToArray();
+                    return true;
+                }
+
+                for (int dx = -1; dx <= 1; dx++)
+                for (int dz = -1; dz <= 1; dz++)
+                {
+                    int nextX = x + dx, nextZ = z + dz;
+                    if ((uint)nextX >= n || (uint)nextZ >= n || (dx == 0 && dz == 0)) continue;
+                    int next = nextX * n + nextZ;
+                    if (previous[next] != -2 || !Navigable(terrain, point, new Vec2(nextX * step, nextZ * step))) continue;
+                    previous[next] = index;
+                    queue[tail++] = next;
+                }
+            }
+            return false;
         }
     }
 
@@ -247,13 +414,18 @@ namespace XCity.V2
             internal HarborDockV2 Dock;
             public bool IsFerry { get; internal set; }
             public bool IsOnWater => Dock != null && Loaded && !Exported;
+            public float HorizonFade => IsFerry || Dock?.ExportCourse == null ? 1 :
+                Math.Clamp(Vec3.Distance(VesselPosition, Dock.Offshore) / 48, 0, 1);
             public Vec3 VesselForward => (Destination - VesselPosition).Normalized;
             internal Vec3 Destination;
+            internal Vec3[] Course;
+            internal int Waypoint, WaypointStep;
         }
 
         private sealed class FerryService
         {
             internal readonly List<HarborDockV2> Berths = new List<HarborDockV2>();
+            internal readonly List<Vec3[]> Courses = new List<Vec3[]>();
             internal Export Voyage;
             internal int Stop;
             internal int Direction = 1;
@@ -276,6 +448,7 @@ namespace XCity.V2
             var version = (_transit.Version, _buildings.Version, _buildings.Terrain.Version, _buildings.Roads.Version);
             if (version != _ferryVersion)
             {
+                int previousTerrainVersion = _ferryVersion.Terrain;
                 _ferryVersion = version;
                 foreach (var service in _ferries.Values) service.Seen = false;
                 foreach (var route in _transit.Routes)
@@ -291,13 +464,21 @@ namespace XCity.V2
                     bool unchanged = service.Berths.Count == _candidateBerths.Count;
                     for (int i = 0; unchanged && i < _candidateBerths.Count; i++)
                         unchanged = Vec3.DistanceSq(service.Berths[i].Berth, _candidateBerths[i].Berth) == 0;
-                    if (unchanged) continue;
+                    if (unchanged && version.Item3 == previousTerrainVersion) continue;
                     _active.Remove(service.Voyage);
                     service.Voyage = null;
                     service.Stop = 0;
                     service.Direction = 1;
                     service.Berths.Clear();
                     service.Berths.AddRange(_candidateBerths);
+                    service.Courses.Clear();
+                    for (int stop = 1; stop < service.Berths.Count; stop++)
+                    {
+                        var a = service.Berths[stop - 1].Berth;
+                        var b = service.Berths[stop].Berth;
+                        HarborDockV2.TryCourse(_buildings.Terrain, new Vec2(a.X, a.Z), new Vec2(b.X, b.Z), out var course);
+                        service.Courses.Add(course);
+                    }
                 }
                 _staleFerries.Clear();
                 foreach (var pair in _ferries)
@@ -322,7 +503,7 @@ namespace XCity.V2
                 var from = service.Berths[service.Stop];
                 var to = service.Berths[next];
                 service.Voyage.Units = LoadFerry?.Invoke(from, to) ?? 0;
-                LaunchFerry(service.Voyage, from, to);
+                LaunchFerry(service.Voyage, from, to, service.Courses[Math.Min(next, service.Stop)], service.Direction);
                 service.Stop = next;
             }
         }
@@ -336,6 +517,49 @@ namespace XCity.V2
         public FreightLogisticsV2(BuildingManagerV2 buildings, LaneGraph graph, VehicleSimulationV2 vehicles, RailNetworkV2 rail)
         { _buildings = buildings; _trips = new AccessTrips(graph, vehicles); _rail = rail; }
 
+        private readonly List<EntityId> _cargoSites = new List<EntityId>();
+        private readonly List<HarborDockV2> _cargoDocks = new List<HarborDockV2>();
+        private (int Buildings, int Roads, int Terrain) _cargoVersion = (-1, -1, -1);
+
+        public int DispatchCargo()
+        {
+            if (_buildings.Terrain.TerrainRevision == 0 || _active.Count >= 16) return 0;
+            var version = (_buildings.Version, _buildings.Roads.Version, _buildings.Terrain.Version);
+            if (version != _cargoVersion)
+            {
+                _cargoVersion = version;
+                _buildings.CopyIds(_cargoSites);
+                _cargoDocks.Clear();
+                foreach (var id in _cargoSites)
+                    if (_buildings.TryGet(id, out var port) && port.Model == BuildingModel.CargoPort)
+                    {
+                        var dock = HarborDockV2.FromTerminal(_buildings, id);
+                        if (dock != null) _cargoDocks.Add(dock);
+                    }
+            }
+
+            int dispatched = 0;
+            foreach (var id in _cargoSites)
+            {
+                if (_cargoDocks.Count == 0 || _active.Count >= 16 || dispatched == 2) break;
+                if (!_buildings.TryGet(id, out var factory) || factory.Type != CellType.Industrial || !factory.Access.IsValid) continue;
+                bool busy = false;
+                foreach (var job in _active) busy |= job.Factory == id;
+                if (busy) continue;
+                HarborDockV2 nearest = null;
+                float distance = float.PositiveInfinity;
+                foreach (var dock in _cargoDocks)
+                {
+                    float length = _trips.Plan(factory.Access, dock.Road, VehicleRole.Freight, out _, out _);
+                    if (length >= distance) continue;
+                    distance = length;
+                    nearest = dock;
+                }
+                if (Ship(id, nearest, CityBuildRules.ContainerShipCapacity) != null) dispatched++;
+            }
+            return dispatched;
+        }
+
         public Export Ship(EntityId factory, RailStationAccess station, EntityId exit, int units)
         {
             if (!_buildings.TryGet(station.BuildingId, out var b) || b.Model != BuildingModel.RailStation || !station.Road.IsValid)
@@ -344,22 +568,29 @@ namespace XCity.V2
         }
 
         public Export Ship(EntityId factory, HarborDockV2 dock, int units) =>
-            dock == null ? null : Add(factory, units, new Export { Dock = dock, VesselPosition = dock.Berth, Destination = dock.Offshore });
+            dock == null ? null : Add(factory, units, new Export
+            {
+                Dock = dock, VesselPosition = dock.Berth, Destination = dock.ExportCourse == null ? dock.Offshore : dock.ExportCourse[1],
+                Course = dock.ExportCourse, Waypoint = 1, WaypointStep = 1
+            });
 
         public Export SailFerry(HarborDockV2 from, HarborDockV2 to)
         {
-            if (from == null || to == null || !HarborDockV2.Navigable(_buildings.Terrain,
-                new Vec2(from.Berth.X, from.Berth.Z), new Vec2(to.Berth.X, to.Berth.Z))) return null;
+            if (from == null || to == null || !HarborDockV2.TryCourse(_buildings.Terrain,
+                new Vec2(from.Berth.X, from.Berth.Z), new Vec2(to.Berth.X, to.Berth.Z), out var course)) return null;
             var ferry = new Export { IsFerry = true, Loaded = true };
-            LaunchFerry(ferry, from, to);
+            LaunchFerry(ferry, from, to, course, 1);
             return ferry;
         }
 
-        private void LaunchFerry(Export ferry, HarborDockV2 from, HarborDockV2 to)
+        private void LaunchFerry(Export ferry, HarborDockV2 from, HarborDockV2 to, Vec3[] course, int direction)
         {
             ferry.Dock = from;
             ferry.VesselPosition = from.Berth;
-            ferry.Destination = to.Berth;
+            ferry.Course = course;
+            ferry.WaypointStep = direction;
+            ferry.Waypoint = direction > 0 ? 1 : (course?.Length ?? 2) - 2;
+            ferry.Destination = course == null ? to.Berth : course[ferry.Waypoint];
             ferry.Exported = false;
             _active.Add(ferry);
         }
@@ -389,10 +620,22 @@ namespace XCity.V2
                 }
                 if (job.Dock != null)
                 {
-                    var delta = job.Destination - job.VesselPosition;
-                    float length = delta.Length, move = (job.IsFerry ? 5 : 7) * dt;
-                    job.Exported = length <= move;
-                    job.VesselPosition = job.Exported ? job.Destination : job.VesselPosition + delta * (move / length);
+                    float move = (job.IsFerry ? 5 : 7) * dt;
+                    while (move > 0 && !job.Exported)
+                    {
+                        var delta = job.Destination - job.VesselPosition;
+                        float length = delta.Length;
+                        if (length > move)
+                        {
+                            job.VesselPosition += delta * (move / length);
+                            break;
+                        }
+                        job.VesselPosition = job.Destination;
+                        move -= length;
+                        job.Waypoint += job.WaypointStep;
+                        job.Exported = job.Course == null || (uint)job.Waypoint >= job.Course.Length;
+                        if (!job.Exported) job.Destination = job.Course[job.Waypoint];
+                    }
                 }
                 else
                 {
@@ -422,28 +665,73 @@ namespace XCity.V2
             (BuildingId, Position, Height) = (building.Id, building.Position, building.Height);
     }
 
+    public enum EmergencyFleetNotice : byte { None, RouteCut, ReturnCut }
+
+    // Closed fleet: a unit leaves its station, parks at the curb on scene, and only disappears back at its station.
     public sealed class EmergencyDispatchV2
     {
+        public const float RetrySeconds = 2, GiveUpSeconds = 20, StrandedRetrySeconds = 10, HospitalSeconds = 3, CurbOffset = 2.4f;
+        internal enum Phase : byte { Driving, Parked, Waiting }
+
         public sealed class Response
         {
             public EntityId Station { get; internal set; }
             public EntityId Incident { get; internal set; }
             public EntityId Vehicle { get; internal set; }
-            public bool OnScene => !Vehicle.IsValid && !Resolved;
+            public bool OnScene => Phase == Phase.Parked && Target == Incident && !Resolved;
             public bool Resolved { get; internal set; }
             public bool Returned { get; internal set; }
-            internal float ServiceTime;
+            public bool Waiting => Phase == Phase.Waiting;
+            public bool Stranded => Phase == Phase.Waiting && Target == Station;
             internal EmergencyServiceV2 Service;
+            internal EntityId Target;
+            internal Phase Phase;
+            internal float Timer, Waited;
+            internal Vec3 Position, Forward = new Vec3(1, 0, 0);
         }
 
         private readonly BuildingManagerV2 _buildings;
-        private readonly AccessTrips _trips;
+        private AccessTrips _trips;
         private readonly List<EntityId> _ids = new List<EntityId>();
         private readonly List<Response> _active = new List<Response>();
-        private readonly HashSet<EntityId> _busy = new HashSet<EntityId>();
         public int ActiveResponses => _active.Count;
         public EmergencyDispatchV2(BuildingManagerV2 buildings, LaneGraph graph, VehicleSimulationV2 vehicles)
         { _buildings = buildings; _trips = new AccessTrips(graph, vehicles); }
+
+        public static int FleetSize(BuildingModel model) => model switch
+        {
+            BuildingModel.PolicePost => 2,
+            BuildingModel.FireStationSmall or BuildingModel.Clinic => 1,
+            BuildingModel.FireStation or BuildingModel.Hospital or BuildingModel.PoliceStation => 3,
+            BuildingModel.ProvincialFireStation or BuildingModel.ProvincialHospital or BuildingModel.ProvincialPolice => 6,
+            _ => 0
+        };
+
+        public static float ServiceSeconds(EmergencyServiceV2 service) => service switch
+        {
+            EmergencyServiceV2.Fire => 8,
+            EmergencyServiceV2.Medical => 6,
+            _ => 5
+        };
+
+        public int Deployed(EntityId station)
+        {
+            int count = 0;
+            foreach (var r in _active) if (r.Station == station) count++;
+            return count;
+        }
+
+        public EmergencyFleetNotice Notice(EntityId station)
+        {
+            var notice = EmergencyFleetNotice.None;
+            foreach (var r in _active)
+            {
+                if (r.Station != station || r.Phase != Phase.Waiting) continue;
+                if (r.Target == station) return EmergencyFleetNotice.ReturnCut;
+                notice = EmergencyFleetNotice.RouteCut;
+            }
+            return notice;
+        }
 
         public bool TryGetHelicopterTarget(EntityId id, out HelicopterTargetV2 target)
         {
@@ -453,56 +741,168 @@ namespace XCity.V2
             return true;
         }
 
+        // Large or tall fires get a second engine; the caller tracks the first.
         public Response Dispatch(EmergencyServiceV2 service, EntityId incident)
         {
             if (!_buildings.TryGet(incident, out var site) || !site.Access.IsValid) return null;
+            var first = DispatchUnit(service, incident, site.Access);
+            if (first != null && service == EmergencyServiceV2.Fire && (site.Type == CellType.Industrial || site.Height >= 24))
+                DispatchUnit(service, incident, site.Access);
+            return first;
+        }
+
+        private Response DispatchUnit(EmergencyServiceV2 service, EntityId incident, RoadAccessPoint site)
+        {
             EntityId nearest = default;
             RoadAccessPoint access = default;
             float best = float.PositiveInfinity;
             _buildings.CopyIds(_ids);
             foreach (var id in _ids)
             {
-                if (_busy.Contains(id) || !_buildings.TryGet(id, out var b) || !Serves(b.Model, service)) continue;
-                float distance = _trips.Plan(b.Access, site.Access, VehicleRole.Emergency, out _, out _);
-                if (distance >= best || !float.IsFinite(_trips.Plan(site.Access, b.Access, VehicleRole.Emergency, out _, out _))) continue;
+                if (!_buildings.TryGet(id, out var b) || !Serves(b.Model, service) || Deployed(id) >= FleetSize(b.Model)) continue;
+                float distance = _trips.Plan(b.Access, site, VehicleRole.Emergency, out _, out _);
+                if (distance >= best || !float.IsFinite(_trips.Plan(site, b.Access, VehicleRole.Emergency, out _, out _))) continue;
                 best = distance;
                 nearest = id;
                 access = b.Access;
             }
             if (!nearest.IsValid) return null;
-            var vehicle = _trips.Depart(access, site.Access, VehicleRole.Emergency, (byte)service);
+            var vehicle = _trips.Depart(access, site, VehicleRole.Emergency, (byte)service);
             if (!vehicle.IsValid) return null;
-            var response = new Response { Station = nearest, Incident = incident, Vehicle = vehicle, Service = service, ServiceTime = 4 };
-            _busy.Add(nearest);
+            var response = new Response { Station = nearest, Incident = incident, Vehicle = vehicle, Service = service, Target = incident };
+            Track(response);
             _active.Add(response);
             return response;
+        }
+
+        // Road edits rebuild the lane graph and fleet; units reappear where they were and re-route from there.
+        public void Rebind(LaneGraph graph, VehicleSimulationV2 vehicles)
+        {
+            _trips = new AccessTrips(graph, vehicles);
+            for (int i = _active.Count - 1; i >= 0; i--)
+            {
+                var r = _active[i];
+                r.Vehicle = vehicles.SpawnParked(VehicleRole.Emergency, (byte)r.Service, r.Position, r.Forward);
+                if (!r.Vehicle.IsValid) { r.Resolved = r.Returned = true; _active.RemoveAt(i); continue; }
+                if (r.Phase == Phase.Parked) continue;
+                float waited = r.Waited;
+                Head(r, r.Target);
+                r.Waited = waited;
+            }
         }
 
         public void Step(float dt)
         {
             if (!float.IsFinite(dt) || dt <= 0) return;
+            var vehicles = _trips.Vehicles;
             for (int i = _active.Count - 1; i >= 0; i--)
             {
-                var response = _active[i];
-                var id = response.Vehicle;
-                if (_trips.Arrived(ref id))
+                var r = _active[i];
+                Track(r);
+                if (!_buildings.TryGet(r.Station, out _))
                 {
-                    response.Vehicle = id;
-                    if (response.Resolved)
-                    {
-                        response.Returned = true;
-                        _busy.Remove(response.Station);
-                        _active.RemoveAt(i);
-                        continue;
-                    }
+                    var old = r.Station;
+                    r.Station = NearestStation(r.Service, r.Position);
+                    if (!r.Station.IsValid) { Retire(i); continue; }
+                    if (r.Target == old) Head(r, r.Station);
                 }
-                if (response.Vehicle.IsValid) continue;
-                response.ServiceTime -= dt;
-                if (response.ServiceTime > 0) continue;
-                response.Resolved = true;
-                if (_buildings.TryGet(response.Incident, out var a) && _buildings.TryGet(response.Station, out var b))
-                    response.Vehicle = _trips.Depart(a.Access, b.Access, VehicleRole.Emergency, (byte)response.Service);
+                if (r.Target != r.Station && !_buildings.TryGet(r.Target, out _)) Head(r, r.Station);
+                switch (r.Phase)
+                {
+                    case Phase.Driving:
+                        if (!vehicles.TryGetVehicle(r.Vehicle, out var agent) || agent.Active && !agent.Parked) break;
+                        if (r.Target == r.Station) { Retire(i); continue; }
+                        Park(r);
+                        break;
+                    case Phase.Parked:
+                        r.Timer -= dt;
+                        if (r.Timer > 0) break;
+                        Head(r, r.Target == r.Incident && r.Service == EmergencyServiceV2.Medical ? NearestHospital(r) : r.Station);
+                        break;
+                    case Phase.Waiting:
+                        r.Waited += dt;
+                        r.Timer -= dt;
+                        if (r.Timer > 0) break;
+                        if (r.Target != r.Station && r.Waited >= GiveUpSeconds) { Head(r, r.Station); break; }
+                        float waited = r.Waited;
+                        Head(r, r.Target);
+                        r.Waited = waited;
+                        break;
+                }
             }
+        }
+
+        private void Track(Response r)
+        {
+            if (!_trips.Vehicles.SampleVehiclePose(r.Vehicle, out var position, out var forward, out _)) return;
+            r.Position = position;
+            if (forward.LengthSq > 1e-6f) r.Forward = forward;
+        }
+
+        private void Park(Response r)
+        {
+            var right = new Vec2(r.Forward.X, r.Forward.Z).Normalized.PerpRight;
+            r.Position += new Vec3(right.X, 0, right.Z) * CurbOffset;
+            _trips.Vehicles.ParkAtPose(r.Vehicle, r.Position, r.Forward);
+            r.Phase = Phase.Parked;
+            r.Timer = r.Target == r.Incident ? ServiceSeconds(r.Service) : HospitalSeconds;
+        }
+
+        private void Head(Response r, EntityId target)
+        {
+            r.Target = target;
+            r.Waited = 0;
+            if (target == r.Station) r.Resolved = true;
+            if (TryRoute(r)) { r.Phase = Phase.Driving; return; }
+            r.Phase = Phase.Waiting;
+            r.Timer = target == r.Station ? StrandedRetrySeconds : RetrySeconds;
+        }
+
+        private bool TryRoute(Response r)
+        {
+            if (!_buildings.TryGet(r.Target, out var b) ||
+                !float.IsFinite(_trips.PlanFrom(r.Position, b.Access, VehicleRole.Emergency, out float start, out float end))) return false;
+            var vehicles = _trips.Vehicles;
+            vehicles.ParkAtPose(r.Vehicle, r.Position, r.Forward); // detach from its lane before taking the new route
+            return vehicles.UnparkAndRoute(r.Vehicle, _trips.Route, start, end);
+        }
+
+        private void Retire(int index)
+        {
+            var r = _active[index];
+            _trips.Vehicles.Despawn(r.Vehicle);
+            r.Vehicle = default;
+            r.Resolved = r.Returned = true;
+            _active.RemoveAt(index);
+        }
+
+        private EntityId NearestHospital(Response r)
+        {
+            EntityId nearest = r.Station;
+            float best = float.PositiveInfinity;
+            _buildings.CopyIds(_ids);
+            foreach (var id in _ids)
+            {
+                if (!_buildings.TryGet(id, out var b) || b.Model is not (BuildingModel.Hospital or BuildingModel.ProvincialHospital)) continue;
+                float distance = _trips.PlanFrom(r.Position, b.Access, VehicleRole.Emergency, out _, out _);
+                if (distance < best) { best = distance; nearest = id; }
+            }
+            return nearest;
+        }
+
+        // Owner demolished: hand the unit to the closest station of the same service, if any.
+        private EntityId NearestStation(EmergencyServiceV2 service, Vec3 from)
+        {
+            EntityId nearest = default;
+            float best = float.PositiveInfinity;
+            _buildings.CopyIds(_ids);
+            foreach (var id in _ids)
+            {
+                if (!_buildings.TryGet(id, out var b) || !Serves(b.Model, service)) continue;
+                float d = new Vec2(b.Position.X - from.X, b.Position.Z - from.Z).LengthSq;
+                if (d < best) { best = d; nearest = id; }
+            }
+            return nearest;
         }
 
         private static bool Serves(BuildingModel model, EmergencyServiceV2 service) => service switch

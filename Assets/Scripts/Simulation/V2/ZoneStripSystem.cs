@@ -36,7 +36,8 @@ namespace XCity.V2
     public sealed class ZoneStripSystem
     {
         public const float ZoneUnit = 4f;
-        public const int MaxDepth = 4;
+        public const int MaxDepth = 8;
+        internal const int MinimumDevelopmentDepth = 5;
         public const float MaxZoningSlopeDeg = 22f;
         private const float HalfUnit = ZoneUnit * .5f;
         private const float JunctionMargin = .25f;
@@ -141,6 +142,19 @@ namespace XCity.V2
             _parcelIndex.Insert(parcel.Id, parcel.Footprint.GetBounds());
         }
 
+        internal void ExtendLegacyZoning()
+        {
+            foreach (var strip in _strips.Values)
+            for (int col = 0; col < strip.Columns; col++)
+            for (sbyte side = -1; side <= 1; side += 2)
+            {
+                var outer = _slots.GetRef(strip.At(side, col, 3));
+                if (outer.Category == ZoneCategory.None) continue;
+                for (int row = 4; row < MaxDepth; row++)
+                    AssignZone(strip.At(side, col, row), outer.Category, outer.Density);
+            }
+        }
+
         public bool TryGetSlot(EntityId edgeId, sbyte side, ushort col, byte row, out ZoneSlot slot)
         {
             slot = default;
@@ -188,14 +202,15 @@ namespace XCity.V2
                 if (edge.Elevation != RoadElevationMode.Ground) continue;
 
                 var profile = RoadProfile.Get(edge.Kind);
-                JunctionSolver.GetEdgeTrims(_network, id, out float trimStart, out float trimEnd, Terrain);
-                AddRoadSurface(edge, trimStart, edge.Length - trimEnd, profile.HalfWidth);
+                JunctionSolver.GetEdgeMouths(_network, edge, out var startMouth, out var endMouth);
+                AddRoadSurface(edge, startMouth.TrimDistance, edge.Length - endMouth.TrimDistance, profile.HalfWidth);
                 nodes.Add(edge.StartNode);
                 nodes.Add(edge.EndNode);
                 if (!profile.AllowsZoning) continue;
 
-                float start = trimStart > 0 ? trimStart + JunctionMargin : 0;
-                float end = edge.Length - (trimEnd > 0 ? trimEnd + JunctionMargin : 0);
+                // Keep existing zone addresses and saved paint anchored to the original road edges.
+                float start = startMouth.ZoneTrimDistance > 0 ? startMouth.ZoneTrimDistance + JunctionMargin : 0;
+                float end = edge.Length - (endMouth.ZoneTrimDistance > 0 ? endMouth.ZoneTrimDistance + JunctionMargin : 0);
                 int columns = (int)Math.Clamp(MathF.Floor((end - start + .001f) / ZoneUnit), 0, ushort.MaxValue + 1);
                 if (columns == 0) continue;
                 if (_strips.TryGetValue(id, out var old) && old.Start == start && old.Columns == columns &&
@@ -209,7 +224,16 @@ namespace XCity.V2
 
             foreach (var node in nodes)
             {
-                Vec3[] outer = JunctionSolver.Solve(_network, node, Terrain).OuterPolygon;
+                var junction = JunctionSolver.Solve(_network, node, Terrain);
+                if (junction.Kind == JunctionKind.Bend)
+                {
+                    var left = junction.Fillets[0].OuterPoints;
+                    var right = junction.Fillets[1].OuterPoints;
+                    for (int i = 1, j = right.Length - 1; i < left.Length; i++, j--)
+                        AddSurface(new[] { Xz(left[i - 1]), Xz(right[j]), Xz(right[j - 1]), Xz(left[i]) });
+                    continue;
+                }
+                Vec3[] outer = junction.OuterPolygon;
                 if (outer.Length < 3) continue;
                 var polygon = new Vec2[outer.Length];
                 for (int i = 0; i < outer.Length; i++) polygon[i] = Xz(outer[i]);
@@ -504,27 +528,44 @@ namespace XCity.V2
             return changed;
         }
 
-        internal void CollectPaintSlots(Vec2 point, int depth, bool wholeSide, HashSet<EntityId> selection)
+        internal bool TryPickSlot(Vec2 point, float reach, bool includeBlocked, out ZoneSlot nearest)
         {
             SyncWithRoadNetwork();
-            const float reach = ZoneUnit;
             _slotIndex.QueryRadius(point, reach, _hits);
-            ZoneSlot nearest = default;
+            nearest = default;
+            float bestCenter = float.PositiveInfinity;
             float best = reach * reach;
             foreach (var id in _hits)
             {
                 ref var slot = ref _slots.GetRef(id);
+                if (!includeBlocked && slot.Blocked) continue;
                 var box = slot.Footprint;
                 Vec2 offset = point - box.Center;
                 var axis = new Vec2(box.Cos, box.Sin);
                 float x = Math.Max(0, MathF.Abs(Vec2.Dot(offset, axis)) - box.HalfWidth);
                 float z = Math.Max(0, MathF.Abs(Vec2.Dot(offset, axis.PerpLeft)) - box.HalfDepth);
                 float distance = x * x + z * z;
-                if (distance > best || (distance == best && nearest.Id.IsValid && id.CompareTo(nearest.Id) >= 0)) continue;
+                if (distance > best) continue;
+                float center = offset.LengthSq;
+                if (distance == best && nearest.Id.IsValid)
+                {
+                    if (slot.Blocked != nearest.Blocked)
+                    {
+                        if (slot.Blocked) continue;
+                    }
+                    else if (center > bestCenter || (center == bestCenter && id.CompareTo(nearest.Id) >= 0)) continue;
+                }
+                bestCenter = center;
                 nearest = slot;
                 best = distance;
             }
-            if (!nearest.Id.IsValid || !_strips.TryGetValue(nearest.EdgeId, out var strip)) return;
+            return nearest.Id.IsValid;
+        }
+
+        internal void CollectPaintSlots(Vec2 point, int depth, bool wholeSide, HashSet<EntityId> selection)
+        {
+            if (!TryPickSlot(point, ZoneUnit, true, out var nearest) ||
+                !_strips.TryGetValue(nearest.EdgeId, out var strip)) return;
             int first = wholeSide ? 0 : nearest.Col;
             int last = wholeSide ? strip.Columns : nearest.Col + 1;
             for (int col = first; col < last; col++)
@@ -566,12 +607,13 @@ namespace XCity.V2
             return TryGetParcel(plan.Id, out parcel);
         }
 
-        internal bool TryPlanParcel(EntityId edgeId, sbyte side, ushort startCol, byte widthCols, byte depthRows, out ZoneParcel parcel)
+        internal bool TryPlanParcel(EntityId edgeId, sbyte side, ushort startCol, byte widthCols, byte depthRows,
+            out ZoneParcel parcel, EntityId replacingParcel = default, EntityId owner = default)
         {
             parcel = default;
             SyncWithRoadNetwork();
             if ((side != -1 && side != 1) ||
-                !((widthCols == depthRows && widthCols >= 1 && widthCols <= MaxDepth) || (widthCols == 1 && depthRows == 2)) ||
+                widthCols < 1 || widthCols > MaxDepth || depthRows < 1 || depthRows > MaxDepth ||
                 !_strips.TryGetValue(edgeId, out var strip) || startCol + widthCols > strip.Columns) return false;
 
             ref var frontage = ref _slots.GetRef(strip.At(side, startCol, 0));
@@ -581,7 +623,7 @@ namespace XCity.V2
             {
                 var id = strip.At(side, col, row);
                 ref var slot = ref _slots.GetRef(id);
-                if (slot.Blocked || slot.OccupyingBuilding.IsValid ||
+                if (slot.Blocked || (slot.OccupyingBuilding.IsValid && slot.OccupyingBuilding != owner) ||
                     slot.Category != frontage.Category || slot.Density != frontage.Density) return false;
             }
 
@@ -595,7 +637,7 @@ namespace XCity.V2
             if (IsObstructed(Inset(footprint))) return false;
             _parcelIndex.QueryBounds(footprint.GetBounds().Expand(SlotInset), _hits);
             foreach (var id in _hits)
-                if (Geometry2D.Overlaps(Inset(footprint), Inset(_parcels.GetRef(id).Footprint))) return false;
+                if (id != replacingParcel && Geometry2D.Overlaps(Inset(footprint), Inset(_parcels.GetRef(id).Footprint))) return false;
 
             parcel = new ZoneParcel
             {

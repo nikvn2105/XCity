@@ -15,6 +15,7 @@
     <Compile Include="../../Assets/Scripts/Simulation/V2/XCityPreviewCityV2.cs" Link="Simulation/V2/XCityPreviewCityV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/TrafficCalculationV2.cs" Link="Simulation/V2/TrafficCalculationV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/UtilitiesV2.cs" Link="Simulation/V2/UtilitiesV2.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/V2/UtilityLinesV2.cs" Link="Simulation/V2/UtilityLinesV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/ScalarFieldsV2.cs" Link="Simulation/V2/ScalarFieldsV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/BuildingEntity.cs" Link="Simulation/V2/BuildingEntity.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/TerrainCutAndFill.cs" Link="Simulation/V2/TerrainCutAndFill.cs" />
@@ -24,10 +25,12 @@
     <Compile Include="../../Assets/Scripts/Simulation/V2/RoadProfile.cs" Link="Simulation/V2/RoadProfile.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/RoadNetworkV2.cs" Link="Simulation/V2/RoadNetworkV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/RoadBuilderV2.cs" Link="Simulation/V2/RoadBuilderV2.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/V2/StarterHighwayV2.cs" Link="Simulation/V2/StarterHighwayV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/JunctionSolver.cs" Link="Simulation/V2/JunctionSolver.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/ZoneStripSystem.cs" Link="Simulation/V2/ZoneStripSystem.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/LaneGraph.cs" Link="Simulation/V2/LaneGraph.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/VehicleSimulationV2.cs" Link="Simulation/V2/VehicleSimulationV2.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/V2/AmbientTrafficV2.cs" Link="Simulation/V2/AmbientTrafficV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/TrafficSignalSystemV2.cs" Link="Simulation/V2/TrafficSignalSystemV2.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/RoadIntersectionMath.cs" Link="Simulation/V2/RoadIntersectionMath.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/V2/RoadSnapEngine.cs" Link="Simulation/V2/RoadSnapEngine.cs" />

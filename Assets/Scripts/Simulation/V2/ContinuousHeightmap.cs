@@ -57,10 +57,14 @@ namespace XCity.V2
     {
         private readonly float[] _baseHeights, _editedHeights;
         private readonly WaterKind[] _waterKinds;
+        private byte[] _riverDistance;
         private readonly byte[] _sand;
         public int VertexResolution { get; }
         public float VertexSpacing { get; }
         public float WorldSize => (VertexResolution - 1) * VertexSpacing;
+        internal const int ContinuousTerrainRevision = 1;
+        internal int TerrainRevision { get; private set; }
+        internal MapSpec SourceMap { get; private set; }
         internal bool UsesMapGenerator { get; private set; }
         public Vec2 StartPosition { get; private set; }
 
@@ -78,24 +82,35 @@ namespace XCity.V2
             _sand = new byte[count];
         }
 
-        public static ContinuousHeightmap FromMapSpec(MapSpec spec)
+        public static ContinuousHeightmap FromMapSpec(MapSpec spec) => FromMapSpec(spec, ContinuousTerrainRevision);
+
+        internal static ContinuousHeightmap FromMapSpec(MapSpec spec, int revision)
         {
-            var cells = MapGenerator.Generate(spec, out var start, out var water, out _, out _, out var sand);
+            var map = CreateBaseTerrain(spec, revision);
+            if (spec.WideBeaches) map.PreparePortFrontages();
+            map.RebuildSand();
+            return map;
+        }
+
+        internal static ContinuousHeightmap CreateBaseTerrain(MapSpec spec, int revision = 0)
+        {
+            var cells = revision == ContinuousTerrainRevision
+                ? MapGenerator.GenerateContinuous(spec, out var start, out var water)
+                : MapGenerator.Generate(spec, out start, out water, out _);
             const int size = MapGenerator.Size;
-            var map = new ContinuousHeightmap(size + 1) { UsesMapGenerator = true };
+            var map = new ContinuousHeightmap(size + 1) { UsesMapGenerator = true, TerrainRevision = revision, SourceMap = spec };
             map.StartPosition = new Vec2(start.X + .5f, start.Z + .5f) * map.VertexSpacing;
             for (int x = 0; x <= size; x++)
                 for (int z = 0; z <= size; z++)
                 {
                     float height = 0, lowest = float.PositiveInfinity;
-                    int count = 0, coverage = 0;
+                    int count = 0;
                     var kind = WaterKind.Land;
                     for (int cx = Math.Max(0, x - 1); cx <= Math.Min(size - 1, x); cx++)
                         for (int cz = Math.Max(0, z - 1); cz <= Math.Min(size - 1, z); cz++)
                         {
                             int cell = cx * size + cz;
                             height += cells[cell];
-                            coverage += sand == null ? 0 : sand[cell];
                             count++;
                             // Preserve banks shared with water. At a confluence use the deepest wet cell.
                             if (water[cell] != WaterKind.Land && cells[cell] < lowest)
@@ -107,9 +122,165 @@ namespace XCity.V2
                     int i = x * map.VertexResolution + z;
                     map._baseHeights[i] = map._editedHeights[i] = height / count;
                     map._waterKinds[i] = kind;
-                    map._sand[i] = (byte)((coverage + count / 2) / count);
                 }
+            if (revision != 0) map.BuildRiverDistances();
             return map;
+        }
+
+        private const int FloodplainReach = 16;
+
+        // Manhattan distance on the texture/mesh grid is sufficient for a soft biome boundary.
+        // Cache the natural floodplain so chunk rebuilds and map previews share the same field.
+        private void BuildRiverDistances()
+        {
+            int n = VertexResolution;
+            _riverDistance = new byte[n * n];
+            for (int x = 0; x < n; x++)
+            for (int z = 0; z < n; z++)
+            {
+                int i = x * n + z;
+                int distance = _waterKinds[i] == WaterKind.River ? 0 : FloodplainReach;
+                if (x > 0) distance = Math.Min(distance, _riverDistance[i - n] + 1);
+                if (z > 0) distance = Math.Min(distance, _riverDistance[i - 1] + 1);
+                _riverDistance[i] = (byte)distance;
+            }
+            for (int x = n - 1; x >= 0; x--)
+            for (int z = n - 1; z >= 0; z--)
+            {
+                int i = x * n + z;
+                int distance = _riverDistance[i];
+                if (x < n - 1) distance = Math.Min(distance, _riverDistance[i + n] + 1);
+                if (z < n - 1) distance = Math.Min(distance, _riverDistance[i + 1] + 1);
+                _riverDistance[i] = (byte)distance;
+            }
+        }
+
+        internal float FloodplainMoisture(int index) =>
+            _riverDistance == null ? 0 : 1 - _riverDistance[index] / (float)FloodplainReach;
+
+        internal float FarmlandSuitability(int index, float height, float slope)
+        {
+            if (height < .35f || height > 12f || slope >= ZoneStripSystem.MaxSlope || VertexSandCoverage(index) > 96) return 0;
+            float level = 1 - slope / ZoneStripSystem.MaxSlope;
+            return level * (.28f + .72f * FloodplainMoisture(index));
+        }
+
+        internal const float MaximumBeachDistance = 24f;
+        internal const float MaximumBeachGrade = .25f;
+
+        internal void RebuildSand()
+        {
+            if (!UsesMapGenerator) return;
+            Array.Clear(_sand, 0, _sand.Length);
+            int n = VertexResolution;
+            int radius = (int)(MaximumBeachDistance / VertexSpacing);
+            for (int x = 0; x < n; x++)
+                for (int z = 0; z < n; z++)
+                {
+                    int sea = x * n + z;
+                    if (_waterKinds[sea] != WaterKind.Sea || Height(sea) >= 0 || Height(sea) < -.75f) continue;
+                    for (int dx = Math.Max(-radius, -x); dx <= Math.Min(radius, n - 1 - x); dx++)
+                        for (int dz = Math.Max(-radius, -z); dz <= Math.Min(radius, n - 1 - z); dz++)
+                        {
+                            int land = (x + dx) * n + z + dz;
+                            if (Height(land) < 0 || _waterKinds[land] is WaterKind.River or WaterKind.Lake) continue;
+                            float distance = MathF.Sqrt(dx * dx + dz * dz) * VertexSpacing;
+                            byte coverage = (byte)(255 * Math.Clamp((MaximumBeachDistance - distance) / 12f, 0, 1));
+                            _sand[land] = Math.Max(_sand[land], coverage);
+                        }
+                }
+
+            // Use edge grades too: the interpolator can have a horizontal tangent at a cliff lip.
+            float rise = MaximumBeachGrade * VertexSpacing;
+            Span<int> coverageCounts = stackalloc int[256];
+            coverageCounts.Clear();
+            int landCount = 0, sandCount = 0;
+            for (int x = 0; x < n; x++)
+                for (int z = 0; z < n; z++)
+                {
+                    int i = x * n + z;
+                    if (Height(i) >= 0) landCount++;
+                    if (_sand[i] == 0) continue;
+                    float h = Height(i);
+                    if ((x > 0 && Math.Abs(h - Height(i - n)) > rise) ||
+                        (x + 1 < n && Math.Abs(h - Height(i + n)) > rise) ||
+                        (z > 0 && Math.Abs(h - Height(i - 1)) > rise) ||
+                        (z + 1 < n && Math.Abs(h - Height(i + 1)) > rise) ||
+                        SampleSlope(x * VertexSpacing, z * VertexSpacing) > MaximumBeachGrade)
+                        _sand[i] = 0;
+                    else
+                    {
+                        coverageCounts[_sand[i]]++;
+                        sandCount++;
+                    }
+                }
+
+            // On highly indented coasts, narrow all beaches equally until the land cap fits.
+            int limit = landCount * 15 / 100;
+            int cutoff = 0;
+            while (sandCount > limit) sandCount -= coverageCounts[++cutoff];
+            if (cutoff == 0) return;
+            for (int i = 0; i < _sand.Length; i++)
+                if (_sand[i] != 0)
+                    _sand[i] = (byte)(Math.Max(0, _sand[i] - cutoff) * 255 / (256 - cutoff));
+        }
+
+        private void PreparePortFrontages()
+        {
+            const int halfWidth = 9;
+            const int apron = 8; // 24 m cargo terminal plus approach grading.
+            const int basin = 4;
+            const float quayHeight = 2;
+            int n = VertexResolution;
+            int previousX = -n, previousZ = -n;
+            // Store the two local grades as ordinary terrain edits, so legacy saves keep their base coast.
+            for (int port = 0; port < 2; port++)
+            {
+                int best = -1, bestAcross = 0, bestOutward = 0;
+                float bestCost = float.PositiveInfinity;
+                for (int x = halfWidth; x < n - halfWidth; x++)
+                    for (int z = halfWidth; z < n - halfWidth; z++)
+                    {
+                        int i = x * n + z;
+                        if (Height(i) < 0 || Math.Abs(x - previousX) + Math.Abs(z - previousZ) < 55 ||
+                            (Math.Abs(x * VertexSpacing - StartPosition.X) < 120 &&
+                             Math.Abs(z * VertexSpacing - StartPosition.Z) < 120)) continue;
+                        for (int side = 0; side < 4; side++)
+                        {
+                            int outward = side == 0 ? n : side == 1 ? -n : side == 2 ? 1 : -1;
+                            int across = side < 2 ? 1 : n;
+                            if (Height(i + outward) >= 0 || _waterKinds[i + outward] != WaterKind.Sea) continue;
+                            float cost = 0;
+                            for (int a = -halfWidth; a <= halfWidth && cost < bestCost; a++)
+                                for (int d = -apron; d <= basin; d++)
+                                {
+                                    int j = i + a * across + d * outward;
+                                    float h = Height(j);
+                                    if (_waterKinds[j] is WaterKind.Lake or WaterKind.River ||
+                                        (d <= 0 && h < 0) ||
+                                        (d > 2 && (h >= 0 || _waterKinds[j] != WaterKind.Sea)))
+                                    {
+                                        cost = float.PositiveInfinity;
+                                        break;
+                                    }
+                                    cost += Math.Abs(h - (d <= 0 ? quayHeight : -MapGenerator.DeepSeaDepth));
+                                }
+                            if (cost >= bestCost) continue;
+                            best = i;
+                            bestCost = cost;
+                            bestAcross = across;
+                            bestOutward = outward;
+                        }
+                    }
+
+                if (best < 0) break;
+                previousX = best / n;
+                previousZ = best % n;
+                for (int a = -halfWidth; a <= halfWidth; a++)
+                    for (int d = -apron; d <= basin; d++)
+                        SetHeight(best + a * bestAcross + d * bestOutward,
+                            d <= 0 ? quayHeight : -MapGenerator.DeepSeaDepth);
+            }
         }
 
         internal float Height(int index) => _editedHeights[index];
@@ -123,7 +294,29 @@ namespace XCity.V2
             Version++;
             VertexChanged?.Invoke(index);
         }
-        public WaterKind VertexWaterKind(int index) => _waterKinds[index];
+        public WaterKind VertexWaterKind(int index)
+        {
+            var kind = _waterKinds[index];
+            // A new quay can cut back up to two samples into the coast. Its saved dredging
+            // still belongs to the sea when the original land/sea classification is restored.
+            if (kind != WaterKind.Land || Height(index) != -MapGenerator.DeepSeaDepth || !UsesMapGenerator) return kind;
+            int n = VertexResolution;
+            int x = index / n, z = index % n;
+            for (int direction = 0; direction < 4; direction++)
+            {
+                int dx = direction == 0 ? 1 : direction == 1 ? -1 : 0;
+                int dz = direction == 2 ? 1 : direction == 3 ? -1 : 0;
+                for (int step = 1; step <= 2; step++)
+                {
+                    int sx = x + dx * step, sz = z + dz * step;
+                    if ((uint)sx >= n || (uint)sz >= n) break;
+                    int sea = sx * n + sz;
+                    if (Height(sea) >= 0) break;
+                    if (_waterKinds[sea] == WaterKind.Sea) return WaterKind.Sea;
+                }
+            }
+            return kind;
+        }
         public byte VertexSandCoverage(int index) => _sand[index];
 
         public void ExtractHeightDeltas(List<HeightEdit> results)

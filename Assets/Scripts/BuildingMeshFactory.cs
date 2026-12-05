@@ -143,6 +143,13 @@ namespace XCity
                 return;
             }
 
+            if (cell.Model == BuildingModel.TubeHouse)
+            {
+                int tubeStyle = cell.Style > 0 ? cell.Style - 1 : (int)(Hash(x, z, 1187) % 4u);
+                BuildTubeHouse(b, 4f, 20f, Mathf.Max(9.6f, cell.Height), tubeStyle, cellCenterLocal, detailed: true, quarterTurns);
+                return;
+            }
+
             b.SetFrame(cellCenterLocal + Vector3.up * BuildingVisual.BaseHeight, quarterTurns);
 
             if (ServiceCatalog.HasHelipad(cell.Model))
@@ -181,6 +188,12 @@ namespace XCity
 
         public static void BuildOverview(MeshBuilder builder, BuildingVisual cell, int quarterTurns, Vector3 center, int zonedStyle = -1)
         {
+            if (cell.Model == BuildingModel.TubeHouse)
+            {
+                int tubeStyle = cell.Style > 0 ? cell.Style - 1 : 0;
+                BuildTubeHouse(builder, 4f, 20f, Mathf.Max(9.6f, cell.Height), tubeStyle, center, detailed: false, quarterTurns);
+                return;
+            }
             builder.SetFrame(center + Vector3.up * BuildingVisual.BaseHeight, quarterTurns);
             if (zonedStyle >= 0)
             {
@@ -434,7 +447,6 @@ namespace XCity
             bool provincial = ServiceCatalog.CivicTier(cell.Model) == 3;
             var concrete = new Color32(212, 208, 197, 255);
             var slate = new Color32(62, 72, 80, 255);
-            var deck = new Color32(48, 55, 61, 255);
             var painted = new Color32(233, 232, 214, 255);
             var accent = service switch
             {
@@ -487,26 +499,6 @@ namespace XCity
                         b.AddFlatQuad(1.20f, 1.22f, 1.29f, 1.62f, 0.06f, painted);
                         b.AddFlatQuad(1.04f, 1.37f, 1.45f, 1.46f, 0.06f, painted);
                     }
-                }
-            }
-
-            float deckY = height + ServiceCatalog.HelipadDeckHeight;
-            b.AddBox(new Vector3(0f, height + ServiceCatalog.HelipadDeckHeight * 0.5f, 0f),
-                new Vector3(2.84f, ServiceCatalog.HelipadDeckHeight, 2.84f), slate, deck);
-            float paintY = deckY + 0.01f;
-            b.AddFlatQuad(-0.46f, -0.46f, -0.32f, 0.46f, paintY, painted);
-            b.AddFlatQuad(0.32f, -0.46f, 0.46f, 0.46f, paintY, painted);
-            b.AddFlatQuad(-0.32f, -0.07f, 0.32f, 0.07f, paintY, painted);
-            for (int side = -1; side <= 1; side += 2)
-            {
-                float edge = side * 1.23f;
-                b.AddFlatQuad(edge - 0.032f, -1.26f, edge + 0.032f, 1.26f, paintY, painted);
-                b.AddFlatQuad(-1.19f, edge - 0.032f, 1.19f, edge + 0.032f, paintY, painted);
-                if (detailed)
-                {
-                    var lamp = new Color32(235, 194, 88, 3);
-                    b.AddBox(new Vector3(edge, deckY + 0.023f, -1.32f), new Vector3(0.08f, 0.05f, 0.08f), lamp, lamp);
-                    b.AddBox(new Vector3(edge, deckY + 0.023f, 1.32f), new Vector3(0.08f, 0.05f, 0.08f), lamp, lamp);
                 }
             }
 
@@ -1846,7 +1838,7 @@ namespace XCity
         }
 
         private static void AddWindowBlock(MeshBuilder b, Vector3 foot, float width, float depth, float height,
-            int floors, Color32 wall, Color32 top, BuildingSurface facade = BuildingSurface.Masonry)
+            int floors, Color32 wall, Color32 top, BuildingSurface facade = BuildingSurface.Masonry, bool flatLintels = false)
         {
             var size = new Vector3(width, height, depth);
             var center = foot + Vector3.up * (height * 0.5f);
@@ -1864,7 +1856,13 @@ namespace XCity
                 {
                     float x = (column + 0.5f) * bay - width * 0.5f;
                     // Projecting lintels catch sunlight above the glazing and shade the upper reveal.
-                    if (width > 1.4f)
+                    if (width > 1.4f && flatLintels)
+                    {
+                        float lintelY = y + floorHeight * .40f;
+                        b.AddFacadeRect(center, new Vector3(width, height, depth + .17f), 0,
+                            x - bay * .34f, x + bay * .34f, lintelY - .0225f, lintelY + .0225f, Darken(wall, .78f));
+                    }
+                    else if (width > 1.4f)
                         b.AddBox(new Vector3(center.x + x, y + floorHeight * 0.40f, center.z + depth * 0.5f + 0.038f),
                             new Vector3(bay * 0.68f, 0.045f, 0.095f), Darken(wall, 0.78f), wall);
                     Color32 window = (floor + column) % 5 == 3 ? LitWindowGlass : WindowGlass;

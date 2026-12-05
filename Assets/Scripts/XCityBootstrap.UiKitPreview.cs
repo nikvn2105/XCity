@@ -93,7 +93,7 @@ namespace XCity
 
             var sliderRow = BuildRect(root, "SliderRow", Vector2.zero, Vector2.right, new Vector2(inset, UiTheme.SpaceMedium),
                 new Vector2(-inset, UiTheme.SpaceMedium + UiTheme.MinTouch));
-            CreateUiLabeledSlider(sliderRow, UiText.UnifiedRampCurve, -4f, 4f, 1f, null, wholeNumbers: true);
+            CreateUiLabeledSlider(sliderRow, UiText.RoadCurve, -4f, 4f, 1f, null, wholeNumbers: true);
             var dialog = CreateUiConfirmation(_safeAreaRoot, UiText.UiKitConfirmTitle, UiText.UiKitConfirmMessage,
                 UiText.UiKitApply, null);
             dialog.SetActive(false);

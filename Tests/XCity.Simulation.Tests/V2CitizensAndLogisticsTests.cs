@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using XCity.V2;
 using Xunit;
 
@@ -226,6 +227,78 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void HighlandRiverSupportsPortMarinaAndRealExportAndFerryCourses()
+        {
+            var terrain = ContinuousHeightmap.FromMapSpec(new MapSpec(MapStyle.HighlandValley, 295));
+            var roads = new RoadNetworkV2(terrain.WorldSize);
+            var buildings = new BuildingManagerV2(roads, terrain, 1000000);
+            var cargo = PlaceBank(BuildingModel.CargoPort, 930, 1);
+            var near = PlaceBank(BuildingModel.FerryTerminal, 1040, 1);
+            var far = PlaceBank(BuildingModel.FerryTerminal, 1040, -1);
+            var marina = PlaceBank(BuildingModel.Marina, 1130, -1);
+            Assert.True(roads.TryGetEdge(cargo.Access.EdgeId, out var frontage));
+            var factoryCenter = new Vec2(frontage.Curve.P0.X + 14, cargo.Position.Z + 26);
+            Assert.True(buildings.TryPlaceManual(BuildingModel.Factory, factoryCenter, 0, 1, out _));
+
+            var lanes = new LaneGraph();
+            lanes.Build(roads, terrain);
+            var vehicles = new VehicleSimulationV2(roads, lanes, new TrafficSignalSystemV2(roads, lanes));
+            var freight = new FreightLogisticsV2(buildings, lanes, vehicles, new RailNetworkV2(terrain.WorldSize));
+            var export = HarborDockV2.FromTerminal(buildings, cargo.Id);
+            Assert.NotNull(export);
+            Assert.True(export.ExportGate.X == 0 || export.ExportGate.X == terrain.WorldSize ||
+                export.ExportGate.Z == 0 || export.ExportGate.Z == terrain.WorldSize);
+            Assert.InRange(Vec3.Distance(export.Offshore, export.ExportGate), 150, 250);
+            Assert.True(export.ExportCourse.Length > 2);
+            Assert.Equal(1, freight.DispatchCargo());
+            var shipment = Assert.Single(freight.Active);
+            var ferry = freight.SailFerry(HarborDockV2.FromTerminal(buildings, near.Id), HarborDockV2.FromTerminal(buildings, far.Id));
+            Assert.NotNull(freight.SailFerry(HarborDockV2.FromTerminal(buildings, far.Id), HarborDockV2.FromTerminal(buildings, marina.Id)));
+            Assert.NotNull(ferry);
+            for (int i = 0; i < 650 && (!shipment.Exported || !ferry.Exported); i++)
+            {
+                vehicles.Step(1);
+                freight.Step(1);
+                if (shipment.IsOnWater)
+                {
+                    var position = shipment.VesselPosition;
+                    float x = Math.Clamp(position.X, 0, terrain.WorldSize);
+                    float z = Math.Clamp(position.Z, 0, terrain.WorldSize);
+                    float floor = terrain.SampleHeight(x, z);
+                    float bed = MapGenerator.OutsideHeight(terrain.SourceMap, position.X, position.Z, floor);
+                    Assert.True(-bed >= HarborDockV2.NavigationDepth - .01f, $"Vessel left channel at {position.X},{position.Z}: {bed}");
+                }
+            }
+            Assert.True(shipment.Exported && ferry.Exported);
+            Assert.Equal(export.Offshore, shipment.VesselPosition);
+            Assert.Equal(CityBuildRules.ContainerShipCapacity, freight.ExportedUnits);
+            var reverse = freight.SailFerry(HarborDockV2.FromTerminal(buildings, far.Id), HarborDockV2.FromTerminal(buildings, near.Id));
+            Assert.NotNull(reverse);
+            freight.Step(120);
+            Assert.True(reverse.Exported);
+
+            BuildingEntity PlaceBank(BuildingModel model, float z, int side)
+            {
+                float bank = 0;
+                for (int x = 850; x <= 1200; x += 2)
+                    if (terrain.WaterDepth(x, z) >= 3.5f && (bank == 0 || side > 0)) bank = x;
+                Assert.True(bank > 0);
+                for (int d = 22; d <= 56; d += 2)
+                {
+                    float x = bank + side * d;
+                    var a = new Vec3(x, terrain.SampleHeight(x, z - 18), z - 18);
+                    var b = new Vec3(x, terrain.SampleHeight(x, z + 41), z + 41);
+                    var edge = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+                    if (buildings.TryPlaceManual(model, new Vec2(x - side * 11, z), 0, 1, out var receipt) &&
+                        buildings.TryGet(receipt.BuildingId, out var building) && building.Access.EdgeId == edge) return building;
+                    if (receipt != null) receipt.Undo();
+                    roads.RemoveEdge(edge);
+                }
+                throw new InvalidOperationException($"No bank frontage for {model} at {z}, side {side}.");
+            }
+        }
+
+        [Fact]
         public void FerryRouteRunsBothWaysAndStopsWhenWaterwayCloses()
         {
             var city = new City();
@@ -296,6 +369,120 @@ namespace XCity.Tests
             for (int i = 0; i < 2500 && !call.Returned; i++) { city.TickVehicles(); dispatch.Step(.1f); }
             Assert.True(call.Resolved && call.Returned);
             Assert.Equal(0, city.Vehicles.Count);
+        }
+
+        private static EntityId EdgeAt(City city, float x)
+        {
+            var hits = new List<EntityId>();
+            city.Roads.QueryEdgesInRadius(new Vec2(x, 90), 1, hits);
+            return Assert.Single(hits);
+        }
+
+        private static VehicleSimulationV2 RebuildFleet(City city, EmergencyDispatchV2 dispatch)
+        {
+            city.Graph.Build(city.Roads, city.Map);
+            var vehicles = new VehicleSimulationV2(city.Roads, city.Graph, new TrafficSignalSystemV2(city.Roads, city.Graph));
+            dispatch.Rebind(city.Graph, vehicles);
+            return vehicles;
+        }
+
+        [Fact]
+        public void EmergencyStationSendsUpToItsFleetSize()
+        {
+            var city = new City();
+            var station = city.Place(BuildingModel.FireStation, 148);
+            var incident = city.Place(BuildingModel.RowHouse, 229);
+            var dispatch = new EmergencyDispatchV2(city.Buildings, city.Graph, city.Vehicles);
+            for (int i = 0; i < EmergencyDispatchV2.FleetSize(BuildingModel.FireStation); i++)
+            {
+                Assert.NotNull(dispatch.Dispatch(EmergencyServiceV2.Fire, incident.Id));
+                for (int t = 0; t < 30; t++) { city.TickVehicles(); dispatch.Step(.1f); }
+            }
+            Assert.Equal(3, dispatch.Deployed(station.Id));
+            Assert.Null(dispatch.Dispatch(EmergencyServiceV2.Fire, incident.Id));
+        }
+
+        [Fact]
+        public void EmergencyUnitParksOnSceneAndTheSameVehicleDrivesHome()
+        {
+            var city = new City();
+            city.Place(BuildingModel.PoliceStation, 148);
+            var incident = city.Place(BuildingModel.RowHouse, 229);
+            var dispatch = new EmergencyDispatchV2(city.Buildings, city.Graph, city.Vehicles);
+            var call = dispatch.Dispatch(EmergencyServiceV2.Police, incident.Id);
+            var vehicle = call.Vehicle;
+            for (int i = 0; i < 600 && !call.OnScene; i++) { city.TickVehicles(); dispatch.Step(.1f); }
+            Assert.True(call.OnScene);
+            Assert.True(city.Vehicles.TryGetVehicle(vehicle, out var parked) && parked.Parked);
+            Assert.Equal(1, city.Vehicles.Count);
+            for (int i = 0; i < 2500 && !call.Returned; i++)
+            {
+                city.TickVehicles();
+                dispatch.Step(.1f);
+                if (!call.Returned) Assert.Equal(vehicle, call.Vehicle);
+            }
+            Assert.True(call.Returned);
+            Assert.Equal(0, city.Vehicles.Count);
+        }
+
+        [Fact]
+        public void EmergencyUnitSurvivesALaneRebuildAndFinishesItsCall()
+        {
+            var city = new City();
+            city.Place(BuildingModel.FireStation, 148);
+            var incident = city.Place(BuildingModel.RowHouse, 229);
+            var dispatch = new EmergencyDispatchV2(city.Buildings, city.Graph, city.Vehicles);
+            var call = dispatch.Dispatch(EmergencyServiceV2.Fire, incident.Id);
+            for (int i = 0; i < 20; i++) { city.TickVehicles(); dispatch.Step(.1f); }
+            Assert.True(city.Vehicles.SampleVehiclePose(call.Vehicle, out var before, out _, out _));
+            city.Roads.AddEdge(city.Roads.AddNode(P(300, 300)), city.Roads.AddNode(P(400, 300)),
+                CubicBezier3D.Line(P(300, 300), P(400, 300)), RoadKind.Street);
+            var vehicles = RebuildFleet(city, dispatch);
+            Assert.Equal(1, vehicles.Count);
+            Assert.True(vehicles.SampleVehiclePose(call.Vehicle, out var after, out _, out _));
+            Assert.True((Xz(after) - Xz(before)).Length < 4);
+            bool seen = false;
+            for (int i = 0; i < 2500 && !call.Returned; i++) { vehicles.Step(.1f); dispatch.Step(.1f); seen |= call.OnScene; }
+            Assert.True(seen && call.Returned);
+            Assert.Equal(0, vehicles.Count);
+        }
+
+        [Fact]
+        public void EmergencyUnitWaitsAtACutThenReturnsAndReportsWhy()
+        {
+            var city = new City();
+            var station = city.Place(BuildingModel.FireStation, 148);
+            var incident = city.Place(BuildingModel.RowHouse, 229);
+            var dispatch = new EmergencyDispatchV2(city.Buildings, city.Graph, city.Vehicles);
+            var call = dispatch.Dispatch(EmergencyServiceV2.Fire, incident.Id);
+            for (int i = 0; i < 10; i++) { city.TickVehicles(); dispatch.Step(.1f); }
+            Assert.True(city.Roads.RemoveEdge(EdgeAt(city, 250)));
+            var vehicles = RebuildFleet(city, dispatch);
+            Assert.True(call.Waiting && !call.Stranded);
+            Assert.Equal(EmergencyFleetNotice.RouteCut, dispatch.Notice(station.Id));
+            for (int i = 0; i < 150; i++) { vehicles.Step(.1f); dispatch.Step(.1f); }
+            Assert.True(call.Waiting);
+            for (int i = 0; i < 2500 && !call.Returned; i++) { vehicles.Step(.1f); dispatch.Step(.1f); Assert.False(call.OnScene); }
+            Assert.True(call.Returned);
+            Assert.Equal(EmergencyFleetNotice.None, dispatch.Notice(station.Id));
+        }
+
+        [Fact]
+        public void EmergencyUnitIsStrandedWhenItsWayHomeIsCut()
+        {
+            var city = new City();
+            var station = city.Place(BuildingModel.FireStation, 148);
+            var incident = city.Place(BuildingModel.RowHouse, 229);
+            var dispatch = new EmergencyDispatchV2(city.Buildings, city.Graph, city.Vehicles);
+            var call = dispatch.Dispatch(EmergencyServiceV2.Fire, incident.Id);
+            for (int i = 0; i < 600 && !call.OnScene; i++) { city.TickVehicles(); dispatch.Step(.1f); }
+            Assert.True(city.Roads.RemoveEdge(EdgeAt(city, 150)));
+            var vehicles = RebuildFleet(city, dispatch);
+            Assert.True(call.OnScene);
+            for (int i = 0; i < 200; i++) { vehicles.Step(.1f); dispatch.Step(.1f); }
+            Assert.True(call.Stranded);
+            Assert.Equal(EmergencyFleetNotice.ReturnCut, dispatch.Notice(station.Id));
+            Assert.Equal(1, vehicles.Count);
         }
 
         [Fact]

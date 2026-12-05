@@ -8,6 +8,27 @@ namespace XCity.Tests
     public sealed class V2ZoneStripTests
     {
         [Fact]
+        public void OverlappingStreetFrontagesPickTheLotUnderTheBrushAndInspector()
+        {
+            var roads = new RoadNetworkV2();
+            AddRoad(roads, CubicBezier3D.Line(new Vec3(40, 0, 60), new Vec3(120, 0, 60)));
+            var second = AddRoad(roads, CubicBezier3D.Line(new Vec3(41, 0, 83), new Vec3(121, 0, 83)));
+            var zones = new ZoneStripSystem(roads);
+            zones.SyncWithRoadNetwork();
+            var selection = new HashSet<EntityId>();
+            foreach (sbyte side in new sbyte[] { -1, 1 })
+            {
+                Assert.True(zones.TryGetSlot(second, side, 5, 0, out var frontage));
+                var position = frontage.Footprint.Center;
+                Assert.True(zones.TryPickSlot(position, 0, false, out var inspected));
+                Assert.Equal(frontage.Id, inspected.Id);
+                selection.Clear();
+                zones.CollectPaintSlots(position, 1, false, selection);
+                Assert.Equal(frontage.Id, Assert.Single(selection));
+            }
+        }
+
+        [Fact]
         public void BrushSelectsTheRequestedDepthAtBothEndsAndSidesOfACurve()
         {
             var network = new RoadNetworkV2();
@@ -34,7 +55,7 @@ namespace XCity.Tests
                     Assert.Equal(ZoneCategory.None, lot.Category);
                 }
                 zones.CollectPaintSlots(front.Footprint.Center, 1, true, selection);
-                Assert.Equal((last + 1) * 4, selection.Count);
+                Assert.Equal((last + 1) * ZoneStripSystem.MaxDepth, selection.Count);
             }
         }
 
@@ -49,7 +70,7 @@ namespace XCity.Tests
             var zones = new ZoneStripSystem(network);
             zones.SyncWithRoadNetwork();
 
-            Assert.Equal(80, zones.SlotCount);
+            Assert.Equal(20 * ZoneStripSystem.MaxDepth, zones.SlotCount);
             for (sbyte side = -1; side <= 1; side += 2)
             for (ushort col = 0; col < 10; col++)
             for (byte row = 0; row < ZoneStripSystem.MaxDepth; row++)
@@ -193,7 +214,7 @@ namespace XCity.Tests
             var zones = new ZoneStripSystem(network);
             zones.SyncWithRoadNetwork();
             Assert.True(zones.TryGetSlot(unrelated, -1, 0, 0, out var unchanged));
-            Assert.Equal(80, zones.FillEdgeSide(original, -1, ZoneCategory.Commercial, ZoneDensity.High));
+            Assert.Equal(20 * ZoneStripSystem.MaxDepth, zones.FillEdgeSide(original, -1, ZoneCategory.Commercial, ZoneDensity.High));
             Assert.True(zones.TryAllocateParcel(original, -1, 0, 1, 1, new EntityId(7, 1), out var oldParcel));
             var req = new RoadBuildRequest
             {
@@ -231,7 +252,7 @@ namespace XCity.Tests
             Assert.True(network.RemoveEdge(original));
             zones.SyncWithRoadNetwork();
             Assert.False(zones.TryGetSlot(restored.Id, out _));
-            Assert.Equal(160, zones.SlotCount);
+            Assert.Equal(40 * ZoneStripSystem.MaxDepth, zones.SlotCount);
         }
 
         [Fact]

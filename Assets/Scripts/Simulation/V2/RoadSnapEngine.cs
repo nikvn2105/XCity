@@ -13,11 +13,13 @@ namespace XCity.V2
         public readonly float EdgeT;
         public readonly Vec2 Direction, GuidelineOrigin;
         public readonly bool HasGuideline;
+        public readonly RoadElevationMode Elevation;
+        public bool IsDeck => Elevation is RoadElevationMode.Elevated or RoadElevationMode.Bridge;
         internal RoadSnapResult(RoadSnapKind kind, Vec3 pos, EntityId node = default, EntityId edge = default,
-            float t = 0, Vec2 direction = default, Vec2 origin = default)
+            float t = 0, Vec2 direction = default, Vec2 origin = default, RoadElevationMode elevation = RoadElevationMode.Ground)
         {
             Kind = kind; Position = pos; TargetNode = node; TargetEdge = edge; EdgeT = t; Direction = direction;
-            GuidelineOrigin = origin; HasGuideline = kind >= RoadSnapKind.Orthogonal;
+            GuidelineOrigin = origin; HasGuideline = kind >= RoadSnapKind.Orthogonal; Elevation = elevation;
         }
     }
 
@@ -33,8 +35,101 @@ namespace XCity.V2
             EnterRadius = enterRadius; ExitRadius = exitRadius;
         }
         public void Reset() => _last = default;
+
+        // Pick the first road surface on the camera ray, up to the terrain hit.
+        public bool TryPickRoad(RoadNetworkV2 network, Vec3 origin, Vec3 direction, float maxDistance, out RoadSnapResult result)
+        {
+            result = default;
+            var end = origin + direction * maxDistance;
+            network.QueryEdgesInBounds(new Bounds2D(Math.Min(origin.X, end.X), Math.Min(origin.Z, end.Z),
+                Math.Max(origin.X, end.X), Math.Max(origin.Z, end.Z)), _ids);
+            float nearest = maxDistance;
+            foreach (var id in _ids)
+            {
+                network.TryGetEdge(id, out var edge);
+                if (edge.Elevation == RoadElevationMode.Tunnel) continue;
+                var curve = edge.Curve;
+                var profile = RoadProfile.Get(edge.Kind);
+                float width = profile.HalfWidth;
+                int steps = Math.Max(1, (int)Math.Ceiling(curve.Length / 4));
+                float previousT = 0;
+                Mouth(0, out var left, out var right);
+                for (int i = 1; i <= steps; i++)
+                {
+                    float t = curve.ParameterAtDistance(curve.Length * i / steps);
+                    Mouth(t, out var nextLeft, out var nextRight);
+                    float picked = -1;
+                    if (Hit(left, right, nextLeft, out _, out float v)) picked = previousT + (t - previousT) * v;
+                    if (Hit(right, nextLeft, nextRight, out float u, out v)) picked = previousT + (t - previousT) * (u + v);
+                    if (picked >= 0)
+                    {
+                        var point = curve.Evaluate(picked);
+                        var tangent = XZ(curve.Tangent(picked)).Normalized;
+                        result = Vec3.Distance(point, curve.P0) <= EnterRadius
+                            ? new RoadSnapResult(RoadSnapKind.Node, curve.P0, node: edge.StartNode, edge: id, direction: tangent, elevation: edge.Elevation)
+                            : Vec3.Distance(point, curve.P3) <= EnterRadius
+                                ? new RoadSnapResult(RoadSnapKind.Node, curve.P3, node: edge.EndNode, edge: id, t: 1, direction: tangent, elevation: edge.Elevation)
+                                : new RoadSnapResult(RoadSnapKind.Edge, point, edge: id, t: picked, direction: tangent, elevation: edge.Elevation);
+                    }
+                    left = nextLeft; right = nextRight; previousT = t;
+                }
+
+                // The strip stops at the center of a rounded dead end. Test the rendered cap
+                // at its actual height so a tap just past the center still reaches the node.
+                bool rounded = profile.SidewalkWidth > 0 && edge.Elevation != RoadElevationMode.Bridge;
+                ConsiderEnd(true, ref result);
+                ConsiderEnd(false, ref result);
+
+                void ConsiderEnd(bool atStart, ref RoadSnapResult candidate)
+                {
+                    if (Math.Abs(direction.Y) < 1e-6f) return;
+                    var point = atStart ? curve.P0 : curve.P3;
+                    float distance = (point.Y - origin.Y) / direction.Y;
+                    if (distance < 0 || distance > nearest) return;
+                    Vec2 delta = XZ(origin + direction * distance - point);
+                    var node = atStart ? edge.StartNode : edge.EndNode;
+                    if (delta.LengthSq > .01f)
+                    {
+                        if (!rounded || delta.LengthSq > width * width) return;
+                        network.GetConnectedEdges(node, _adjacent);
+                        if (_adjacent.Count != 1) return;
+                    }
+                    float t = atStart ? 0 : 1;
+                    nearest = distance;
+                    candidate = new RoadSnapResult(RoadSnapKind.Node, point, node, id, t,
+                        XZ(curve.Tangent(t)).Normalized, elevation: edge.Elevation);
+                }
+
+                void Mouth(float t, out Vec3 a, out Vec3 b)
+                {
+                    var p = curve.Evaluate(t);
+                    var tangent = XZ(curve.Tangent(t)).Normalized;
+                    var side = new Vec3(tangent.Z, 0, -tangent.X) * width;
+                    a = p - side; b = p + side;
+                }
+            }
+            return result.Kind != RoadSnapKind.None;
+
+            bool Hit(Vec3 a, Vec3 b, Vec3 c, out float u, out float v)
+            {
+                var ab = b - a; var ac = c - a;
+                var p = Vec3.Cross(direction, ac);
+                float det = Vec3.Dot(ab, p);
+                u = v = 0;
+                if (Math.Abs(det) < 1e-6f) return false;
+                var offset = origin - a;
+                u = Vec3.Dot(offset, p) / det;
+                var q = Vec3.Cross(offset, ab);
+                v = Vec3.Dot(direction, q) / det;
+                float distance = Vec3.Dot(ac, q) / det;
+                if (u < -1e-5f || v < -1e-5f || u + v > 1 + 1e-5f || distance < 0 || distance >= nearest) return false;
+                nearest = distance;
+                return true;
+            }
+        }
+
         public RoadSnapResult Snap(RoadNetworkV2 network, Vec2 cursorXZ, Vec3? anchorStart = null,
-            Vec2? anchorTangent = null, float parallelSpacing = 36f)
+            Vec2? anchorTangent = null, float parallelSpacing = 36f, bool groundOnly = false)
         {
             var best = new RoadSnapResult(RoadSnapKind.None, new Vec3(cursorXZ.X, anchorStart?.Y ?? 0, cursorXZ.Z));
             float nearest = float.PositiveInfinity;
@@ -42,6 +137,14 @@ namespace XCity.V2
             foreach (var id in _ids)
             {
                 network.TryGetNode(id, out var node);
+                if (groundOnly)
+                {
+                    network.GetConnectedEdges(id, _adjacent);
+                    bool ground = false;
+                    foreach (var edgeId in _adjacent)
+                        if (network.TryGetEdge(edgeId, out var edge) && edge.Elevation == RoadElevationMode.Ground) { ground = true; break; }
+                    if (!ground) continue;
+                }
                 Consider(new RoadSnapResult(RoadSnapKind.Node, node.Position, node: id));
             }
             if (best.Kind != RoadSnapKind.None) return _last = best;
@@ -49,6 +152,7 @@ namespace XCity.V2
             foreach (var id in _ids)
             {
                 network.TryGetEdge(id, out var e);
+                if (groundOnly && e.Elevation != RoadElevationMode.Ground) continue;
                 e.Curve.ClosestPoint(cursorXZ, out float t, out _);
                 Consider(new RoadSnapResult(RoadSnapKind.Edge, e.Curve.Evaluate(t), edge: id, t: t, direction: XZ(e.Curve.Tangent(t)).Normalized));
             }

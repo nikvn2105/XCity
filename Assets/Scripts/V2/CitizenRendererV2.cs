@@ -47,7 +47,7 @@ namespace XCity.V2
                     };
                     var pivot = template.Pivots[part];
                     _vertices[i] = position + facing *
-                        (pivot + Quaternion.Euler(angle, 0, 0) * (template.Vertices[i] - pivot));
+                        ((pivot + Quaternion.Euler(angle, 0, 0) * (template.Vertices[i] - pivot)) * (1.75f / .58f));
                 }
                 for (int i = 0; i < template.Triangles.Length; i += 3)
                 {

@@ -64,6 +64,11 @@ namespace XCity
             WetSurface = false;
         }
 
+        internal void OffsetVertices(int first, Vector3 offset)
+        {
+            for (int i = first; i < _vertices.Count; i++) _vertices[i] += offset;
+        }
+
         public void SetFrame(Vector3 origin, int quarterTurns)
         {
             _origin = origin;
@@ -468,6 +473,16 @@ namespace XCity
                 _normals.Add(source._normals[index]);
                 _colors.Add(source._colors[index]);
                 _surfaceTypes.Add(source._surfaceTypes[index]);
+            }
+        }
+
+        internal void ScaleVertices(int start, Vector3 origin, Vector3 scale)
+        {
+            var inverse = new Vector3(1 / scale.x, 1 / scale.y, 1 / scale.z);
+            for (int i = start; i < _vertices.Count; i++)
+            {
+                _vertices[i] = origin + Vector3.Scale(_vertices[i] - origin, scale);
+                _normals[i] = Vector3.Scale(_normals[i], inverse).normalized;
             }
         }
 

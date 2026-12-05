@@ -13,7 +13,7 @@ namespace XCity.V2
         // Metres to the centre of the vehicle, m/s and metres respectively.
         public float Distance, Speed, MaxSpeed, Length, Travelled;
         public byte VisualVariant;
-        public bool PullingOver, Active;
+        public bool PullingOver, Active, Parked;
         public float LateralPullOffset, DwellTimer;
     }
 
@@ -53,7 +53,9 @@ namespace XCity.V2
             internal float ChangeOffset, ChangeStart, ChangeLength;
             internal int StopIndex = -1;
             internal float StopDistance, Dwell, CurbOffset;
-            internal bool Departing;
+            internal bool Departing, CustomParked;
+            internal int ParkedSlot = -1;
+            internal Vec3 ParkedPosition, ParkedForward;
         }
         // Intrusive occupancy lists stay sorted: passing a leader is forbidden.
         // A lane-changing vehicle occupies both lists until its lateral blend completes.
@@ -99,6 +101,84 @@ namespace XCity.V2
             }
             _parked = new EntityId[_slots.Count];
         }
+        public bool IsParkingSlotFree(int slot) => (uint)slot < (uint)_parked.Length && !_parked[slot].IsValid;
+
+        public bool ParkAtSlot(EntityId id, int slot)
+        {
+            if (!_signals.IsCurrent || !_pool.TryGet(id, out var t) || (uint)slot >= (uint)_parked.Length) return false;
+            if (t.ParkedSlot != slot && !TryReserveParkingSlot(id, slot)) return false;
+            if (t.ParkedSlot >= 0 && t.ParkedSlot != slot) ReleaseParkingSlot(id, t.ParkedSlot);
+            Remove(t.Body); Remove(t.Shadow); ReleaseCleared(t, true);
+            var curb = _slots[slot];
+            var lane = _graph.EdgeLanes[curb.Lane.Index];
+            t.ParkedSlot = slot;
+            t.CustomParked = false;
+            t.Agent.CurrentLane = curb.Lane;
+            t.Agent.Distance = curb.Distance;
+            t.Agent.Speed = 0;
+            t.Agent.DwellTimer = 0;
+            t.Agent.PullingOver = true;
+            t.Agent.Parked = true;
+            t.Agent.Active = true;
+            t.Agent.LateralPullOffset = lane.Width * .42f;
+            FleetVersion++;
+            return true;
+        }
+
+        public bool ParkAtPose(EntityId id, Vec3 position, Vec3 forward)
+        {
+            if (!_signals.IsCurrent || !_pool.TryGet(id, out var t)) return false;
+            if (t.ParkedSlot >= 0) { ReleaseParkingSlot(id, t.ParkedSlot); t.ParkedSlot = -1; }
+            Remove(t.Body); Remove(t.Shadow); ReleaseCleared(t, true);
+            t.CustomParked = true;
+            t.ParkedPosition = position;
+            t.ParkedForward = forward.LengthSq > 1e-6f ? forward.Normalized : new Vec3(1, 0, 0);
+            t.Agent.Speed = 0;
+            t.Agent.DwellTimer = 0;
+            t.Agent.PullingOver = true;
+            t.Agent.Parked = true;
+            t.Agent.Active = true;
+            t.Agent.LateralPullOffset = 0;
+            FleetVersion++;
+            return true;
+        }
+
+        public bool UnparkAndRoute(EntityId id, IReadOnlyList<LaneId> route, float startDistance = 0, float destination = float.PositiveInfinity)
+        {
+            if (!_signals.IsCurrent || !_pool.TryGet(id, out var t) || route == null || route.Count == 0 || !float.IsFinite(startDistance))
+                return false;
+            for (int i = 0; i < route.Count; i++)
+            {
+                var lane = route[i];
+                if (!lane.IsValid || (lane.IsConnector ? lane.Index >= _graph.Connectors.Count : lane.Index >= _graph.EdgeLanes.Count))
+                    return false;
+                var allowed = lane.IsConnector ? _graph.Connectors[lane.Index].AllowedAgents : _graph.EdgeLanes[lane.Index].AllowedAgents;
+                if ((allowed & Mask(t.Agent.Role)) == 0 || i > 0 && !Connected(route[i - 1], lane)) return false;
+            }
+            var first = route[0];
+            if (first.IsConnector || startDistance < 0 || startDistance > Length(first) || !Room(first, startDistance, t.Agent.Length))
+                return false;
+            if (float.IsNaN(destination) || destination < 0 ||
+                destination < float.PositiveInfinity && (destination > Length(route[route.Count - 1]) ||
+                    route.Count == 1 && destination < startDistance)) return false;
+            if (t.ParkedSlot >= 0) { ReleaseParkingSlot(id, t.ParkedSlot); t.ParkedSlot = -1; }
+            t.CustomParked = false;
+            if (t.Route == null || t.Route.Length != route.Count) t.Route = new LaneId[route.Count];
+            for (int i = 0; i < route.Count; i++) t.Route[i] = route[i];
+            t.Index = 0; t.StopIndex = -1; t.Departing = false; t.Destination = destination;
+            t.Agent.CurrentLane = first;
+            t.Agent.Distance = startDistance;
+            t.Agent.Speed = 0;
+            t.Agent.DwellTimer = 0;
+            t.Agent.PullingOver = false;
+            t.Agent.Parked = false;
+            t.Agent.Active = true;
+            t.Agent.LateralPullOffset = 0;
+            Insert(t.Body, first, startDistance);
+            FleetVersion++;
+            return true;
+        }
+
         public bool TryReserveParkingSlot(EntityId vehicle, int slot)
         {
             if (!_signals.IsCurrent || !_pool.IsAlive(vehicle) || (uint)slot >= _parked.Length || _parked[slot].IsValid) return false;
@@ -112,7 +192,7 @@ namespace XCity.V2
             return true;
         }
         private int Key(LaneId lane) => lane.Index + (lane.IsConnector ? _edgeLaneCount : 0);
-        private float Length(LaneId lane) => lane.IsConnector ? _graph.Connectors[lane.Index].Curve.Length : _graph.EdgeLanes[lane.Index].Length;
+        private float Length(LaneId lane) => lane.IsConnector ? _graph.Connectors[lane.Index].Length : _graph.EdgeLanes[lane.Index].Length;
         private bool Adjacent(LaneId a, LaneId b) => !a.IsConnector && !b.IsConnector &&
             (_graph.EdgeLanes[a.Index].RightAdjacentLane == b || _graph.EdgeLanes[a.Index].LeftAdjacentLane == b);
         private bool Connected(LaneId a, LaneId b) => a.IsConnector ? _graph.Connectors[a.Index].Outgoing == b :
@@ -170,6 +250,25 @@ namespace XCity.V2
             _trips.Add(trip); FleetVersion++;
             return id;
         }
+        // Recreates a vehicle at a pose it held before the lane graph was rebuilt; it stays parked off the lanes until routed.
+        public EntityId SpawnParked(VehicleRole role, byte visualVariant, Vec3 position, Vec3 forward)
+        {
+            if (!_signals.IsCurrent || !float.IsFinite(position.X + position.Y + position.Z)) return default;
+            var trip = new Trip { Route = Array.Empty<LaneId>() };
+            var id = _pool.Allocate(trip);
+            trip.Agent = new VehicleAgent
+            {
+                Id = id,
+                Role = role,
+                VisualVariant = visualVariant,
+                Length = role == VehicleRole.Emergency ? 6 : 4.5f,
+                MaxSpeed = role == VehicleRole.Emergency ? 36 : 30
+            };
+            trip.Body.Trip = trip.Shadow.Trip = trip;
+            _trips.Add(trip);
+            ParkAtPose(id, position, forward);
+            return id;
+        }
         private bool Room(LaneId lane, float s, float length)
         {
             for (var e = _first[Key(lane)]; e != null; e = e.Ahead)
@@ -206,7 +305,7 @@ namespace XCity.V2
             for (int i = 0; i < _parked.Length; i++) if (_parked[i] == id) _parked[i] = default;
             ReleaseCleared(trip, true);
             _trips.Remove(trip); FleetVersion++;
-            _spareRoute = trip.Route;
+            if (trip.Route.Length > 0) _spareRoute = trip.Route;
             trip.Route = null;
             return _pool.Release(id);
         }
@@ -232,6 +331,12 @@ namespace XCity.V2
         {
             position = forward = default; pitch = 0;
             if (!_signals.IsCurrent || !_pool.TryGet(id, out var t)) return false;
+            if (t.CustomParked)
+            {
+                position = t.ParkedPosition;
+                forward = t.ParkedForward;
+                return true;
+            }
             _graph.SampleLane(t.Agent.CurrentLane, t.Agent.Distance, out position, out forward);
             var right = new Vec2(forward.X, forward.Z).Normalized.PerpRight;
             position += new Vec3(right.X, 0, right.Z) * t.Agent.LateralPullOffset;
@@ -297,7 +402,7 @@ namespace XCity.V2
             {
                 float h = Math.Min(dt, .1f);
                 for (int i = 0; i < _trips.Count; i++)
-                    if (_trips[i].Agent.Active) Advance(_trips[i], h);
+                    if (_trips[i].Agent.Active && !_trips[i].Agent.Parked) Advance(_trips[i], h);
                 dt -= h;
             }
         }

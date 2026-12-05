@@ -47,27 +47,33 @@ namespace XCity
             AddTreeBySpecies(b, basePos, scale, seed, species, allowAutumn: true);
         }
 
-        internal static void AddWildTreeOverview(MeshBuilder b, Vector3 basePos, float scale, uint seed, float biomeBias)
+        internal static void AddWildTreeOverview(MeshBuilder b, Vector3 basePos, float scale, uint seed, float biomeBias) =>
+            AddWildTreeOverview(b, basePos, scale, seed, PickSpecies(seed, biomeBias));
+
+        internal static void AddWildTreeOverview(MeshBuilder b, Vector3 basePos, float scale, uint seed, TreeSpecies species)
         {
-            TreeSpecies species = PickSpecies(seed, biomeBias);
-            Color32 dark = species == TreeSpecies.Spruce ? SpruceShadow : OakShadow;
-            Color32 mid = species == TreeSpecies.Spruce ? SpruceMid : OakMid;
-            Color32 light = species == TreeSpecies.Spruce ? SpruceSun : OakSun;
-            float radius = (species == TreeSpecies.Oak ? 0.83f : 0.58f) * scale;
+            var (dark, mid, light, width, height) = species switch
+            {
+                TreeSpecies.Spruce => (SpruceShadow, SpruceMid, SpruceSun, .58f, 1.30f),
+                TreeSpecies.Birch => (BirchShadow, BirchMid, BirchSun, .64f, 1.10f),
+                TreeSpecies.Poplar => (PoplarShadow, PoplarMid, PoplarSun, .51f, 1.44f),
+                _ => (OakShadow, OakMid, OakSun, .83f, 1.10f)
+            };
+            float radius = width * scale;
             float trunk = 1.22f * scale;
             b.AddCylinder(basePos, 0.08f * scale, 0.05f * scale, trunk, 4, OakBark, false, OakBark);
-            AddFoliageCluster(b, basePos + Vector3.up * (1.78f * scale), radius, 1.10f * scale / radius,
+            AddFoliageCluster(b, basePos + Vector3.up * (1.78f * scale), radius, height * scale / radius,
                 seed, dark, mid, light, 0.17f, 0.54f);
         }
 
-        public static void AddStreetTree(MeshBuilder b, Vector3 planterBase, float planterWidth, uint seed)
+        public static void AddStreetTree(MeshBuilder b, Vector3 planterBase, float planterWidth, uint seed, float treeScale = 1f)
         {
             float h = 0.13f;
             b.AddBox(planterBase + Vector3.up * (h * 0.5f), new Vector3(planterWidth, h, planterWidth), PlanterStone, PlanterRim);
             b.AddBox(planterBase + Vector3.up * (h + 0.01f), new Vector3(planterWidth * 0.78f, 0.02f, planterWidth * 0.78f), SoilDark, SoilDark);
 
             Vector3 trunkBase = planterBase + Vector3.up * (h + 0.01f);
-            float scale = 0.68f + Hash01(seed, 3) * 0.18f;
+            float scale = (0.68f + Hash01(seed, 3) * 0.18f) * treeScale;
             bool isBirch = (seed % 5u) == 0u;
             bool isAutumn = !isBirch && (seed % 11u) == 0u;
 

@@ -24,7 +24,7 @@ namespace XCity
             Style = style;
             Seed = style == MapStyle.Classic ? 0 : seed;
             CoastalProfiles = style != MapStyle.Classic && (coastalProfiles || wideBeaches);
-            WideBeaches = CoastalProfiles && wideBeaches;
+            WideBeaches = wideBeaches;
         }
 
         public static MapSpec Classic => new MapSpec(MapStyle.Classic, 0);

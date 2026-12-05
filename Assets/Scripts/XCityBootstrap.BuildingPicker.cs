@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
+using XCity.V2;
 
 namespace XCity
 {
@@ -37,10 +38,20 @@ namespace XCity
         private static bool IsZoneBuildTool(BuildTool tool) =>
             tool is BuildTool.Residential or BuildTool.Commercial or BuildTool.Industrial;
 
+        private bool BuildingStylePickerVisible => IsZoneBuildTool(_activeTool) && !ViewingMap && ToolControlsVisible &&
+            !BuildActionPanelOpen && !MainMenuOpen && !SettingsOpen && !BudgetOpen && !PanelOpen(_worldMapPanel) &&
+            !PanelOpen(_growthOutlook) && !PanelOpen(_railOrderPanel) &&
+            (_infoPanel == null || !PanelOpen(_infoPanel.gameObject));
+
+        private void SyncBuildingStylePickerVisibility()
+        {
+            // Panels can open or close without changing the selected tool.
+            if (BuildingStylePickerVisible != PanelOpen(_buildingStylePicker)) RefreshBuildingStylePicker();
+        }
+
         private void RefreshBuildingStylePicker()
         {
-            bool visible = IsZoneBuildTool(_activeTool) && ToolControlsVisible;
-            if (!visible)
+            if (!BuildingStylePickerVisible)
             {
                 if (_buildingStylePicker != null) _buildingStylePicker.SetActive(false);
                 return;
@@ -141,7 +152,8 @@ namespace XCity
             for (int i = 0; i < _zoneDepthButtons.Length; i++)
             {
                 int depth = i + 1;
-                _zoneDepthButtons[i] = DistrictButton(_zoneDepthRow, UiText.ZoneBrushDepthOption(depth), () =>
+                _zoneDepthButtons[i] = DistrictButton(_zoneDepthRow,
+                    UiText.ZoneBrushDepthOption(depth + ZoneStripSystem.MinimumDevelopmentDepth - 1), () =>
                 {
                     int index = ZoneToolIndexV2;
                     _zoneDepthV2[index] = depth;

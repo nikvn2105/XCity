@@ -276,6 +276,30 @@ namespace XCity.V2
                 Math.Max(0, RoadProfile.Get(kind).CostPerMeter - RoadProfile.Get(current.Kind).CostPerMeter));
         }
 
+        internal bool TryBuildUtilityLine(UtilityLineKind kind, UtilityAnchor start, UtilityAnchor end,
+            IReadOnlyList<Vec3> points, out int id, out Func<bool> undo, out Func<bool> redo)
+        {
+            id = 0;
+            undo = redo = null;
+            if (IsBankrupt) return false;
+            var line = Utilities.QuoteLine(kind, start, end, points);
+            if (line == null) return false;
+            int price = UtilityLineV2.Price(kind, line.Length);
+            if (price > AvailableFunds || !Utilities.AddLine(line)) return false;
+            id = line.Id;
+            (undo, redo) = Charge(price, () => Utilities.RemoveLine(line), () => Utilities.AddLine(line));
+            return true;
+        }
+
+        internal bool TryRemoveUtilityLine(int id, out Func<bool> undo, out Func<bool> redo)
+        {
+            undo = redo = null;
+            if (!Utilities.TryGetLine(id, out var line) || !Utilities.RemoveLine(line)) return false;
+            undo = () => Utilities.AddLine(line);
+            redo = () => Utilities.RemoveLine(line);
+            return true;
+        }
+
         // Capital spending outside the road network (transit routes, stops, yards).
         public bool TrySpend(int amount)
         {
@@ -394,9 +418,23 @@ namespace XCity.V2
             foreach (var id in _edges)
             {
                 _roads.TryGetEdge(id, out var edge);
-                int maintenance = (int)Math.Ceiling(RoadProfile.Get(edge.Kind).UpkeepPerMeter * edge.Length);
+                float rate = RoadProfile.Get(edge.Kind).UpkeepPerMeter;
+                // Bill by centimetres so floating-point noise at whole metres cannot add a coin.
+                int maintenance = (edge.LaneFlags & RoadNetworkV2.StarterRoadFlag) != 0 ? 0
+                    : (int)Math.Ceiling(rate * Math.Round(edge.Length, 2));
                 budget.Roads += maintenance;
                 var midpoint = edge.Curve.Evaluate(.5f);
+                EntityId district = default;
+                _districts?.TryFindDistrictAt(new Vec2(midpoint.X, midpoint.Z), out district);
+                Book(district, -maintenance);
+            }
+            for (int i = 0; i < Utilities.LineCount; i++)
+            {
+                var line = Utilities.LineAt(i);
+                int maintenance = line.Upkeep;
+                if (line.Kind == UtilityLineKind.PowerLine) budget.Power += maintenance;
+                else budget.WaterAndSewage += maintenance;
+                var midpoint = line.Midpoint();
                 EntityId district = default;
                 _districts?.TryFindDistrictAt(new Vec2(midpoint.X, midpoint.Z), out district);
                 Book(district, -maintenance);
@@ -407,6 +445,7 @@ namespace XCity.V2
                 var cell = UtilitiesV2.Facts(b);
                 var kind = UtilityCatalog.Kind(cell);
                 int upkeep = UtilityCatalog.Upkeep(cell, kind == UtilityKind.Power ? BuildingRules.PowerUpkeep(b.Model) : BuildingCatalog.ServiceUpkeep(b.Model));
+                if (b.Type == CellType.BuildingPart) upkeep = CampusCatalog.Upkeep(b.ExtensionKind);
                 if (kind == UtilityKind.None)
                 {
                     int slot = FundingSlot(b.Coverage);
@@ -437,7 +476,7 @@ namespace XCity.V2
                         if (ready && homeHappiness >= 40)
                         {
                             b.HousingStress = 0;
-                            int arrivals = Math.Max(1, capacity / 5);
+                            int arrivals = Math.Max(2, (capacity + 2) / 3);
                             int old = b.ResidentCount;
                             b.ResidentCount = (ushort)Math.Min(capacity, b.ResidentCount + arrivals);
                             RecordMigration(b.DistrictId, Math.Max(0, b.ResidentCount - old), HousingIssue.None);
@@ -552,7 +591,9 @@ namespace XCity.V2
             return Math.Clamp(value, 0, 100);
         }
 
-        internal const int GrowthInterval = 40;
+        // Up to 6 houses every 9 s at 1x speed so newly zoned blocks develop promptly.
+        internal const int GrowthInterval = 6;
+        internal const int MaxPlacementsPerGrowth = 6;
         private readonly int[] _waitingZones = new int[(int)ZoneGrowthReason.Count];
 
         private (int Roads, int Buildings, int Zones) _reportedZoneVersions = (-1, -1, -1);
@@ -572,7 +613,6 @@ namespace XCity.V2
         {
             var issue = Utilities.DevelopmentIssue(slot.EdgeId, slot.Category);
             if (issue != ZoneGrowthReason.Waiting) return issue;
-            if (AvailableFunds < BuildingRules.ZoneCost) return ZoneGrowthReason.NoMoney;
             return ZoneDemand(slot.Category) > 0 ? ZoneGrowthReason.Waiting : ZoneGrowthReason.NoDemand;
         }
 
@@ -591,17 +631,15 @@ namespace XCity.V2
                     _waitingZones[(int)GrowthReason(slot)]++;
         }
 
+        private const float TubeHouseDevelopShare = 0.54f;
+
         private void Grow()
         {
-            if (AvailableFunds < BuildingRules.ZoneCost)
-            {
-                RefreshZoneGrowthReport();
-                return;
-            }
             foreach (var id in _ids)
             {
                 ref var b = ref _buildings.GetSimulationRef(id);
-                if (!b.OwnerParcel.IsValid || b.Type != CellType.Residential || b.Level >= 1 + (int)b.Density ||
+                int maxLevel = b.Model == BuildingModel.TubeHouse ? BuildingManagerV2.MaxTubeHouseLevel : 1 + (int)b.Density;
+                if (!b.OwnerParcel.IsValid || b.Type != CellType.Residential || b.Level >= maxLevel ||
                     b.ResidentCount < HousingRules.Capacity(UtilitiesV2.Facts(b)) || !b.Powered || !b.Watered || !b.Sewered ||
                     Fields.SampleLandValue(b.Footprint.Center) < BuildingCatalog.MinLandValue(b.Density)) continue;
                 if (NextRandom() < .12f) _buildings.Upgrade(ref b);
@@ -609,15 +647,27 @@ namespace XCity.V2
             _zones.SyncWithRoadNetwork();
             _zones.CopySlotIds(_slots);
             _slots.Sort();
+            int placed = 0;
             foreach (var id in _slots)
             {
                 if (!_zones.TryGetSlot(id, out var slot) || !WaitingFrontage(slot)) continue;
                 int demand = ZoneDemand(slot.Category);
                 if (demand <= 0 || NextRandom() >= demand / 100f ||
                     !Utilities.HasDevelopmentHeadroom(slot.EdgeId, slot.Category)) continue;
-                if (_buildings.TryPlaceOnParcel(slot.EdgeId, slot.Side, slot.Col, 1, 1, BuildingModel.Default, out _)) break;
+                if (TryDevelopSlot(slot) && ++placed >= MaxPlacementsPerGrowth) break;
             }
             RefreshZoneGrowthReport();
+        }
+
+        private bool TryDevelopSlot(in ZoneSlot slot)
+        {
+            if (slot.Category == ZoneCategory.Residential && slot.Density != ZoneDensity.High &&
+                NextRandom() < TubeHouseDevelopShare)
+            {
+                byte level = (byte)(1 + (int)(NextRandom() * BuildingManagerV2.MaxTubeHouseLevel));
+                return _buildings.TryDevelopTubeHouse(slot, level, out _);
+            }
+            return _buildings.TryDevelop(slot, out _);
         }
 
         private float NextRandom()

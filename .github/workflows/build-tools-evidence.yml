@@ -1,0 +1,69 @@
+name: Build tool and zoning visual comparison
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: build-tools-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  capture:
+    if: github.head_ref == 'v2/streamline-build-tools' && github.event.pull_request.head.repo.full_name == github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: [before, after]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Keep one baseline for both PRs so the same artifacts cover all three changes.
+          ref: ${{ matrix.revision == 'before' && '07530eb81c59024ca3d6542787775cb7c472bcf3' || github.event.pull_request.head.sha }}
+          lfs: true
+      - name: Use identical capture script and camera positions
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REVISION: ${{ matrix.revision }}
+        run: |
+          if [ "$REVISION" = before ]; then
+            git fetch --depth=1 origin "$HEAD_SHA"
+            git show "$HEAD_SHA:Assets/Scripts/XCityBootstrap.GridlessEvidence.cs" > Assets/Scripts/XCityBootstrap.GridlessEvidence.cs
+            echo '-define:XCITY_CAPTURE_PREVIEW;XCITY_DEVICE_BASELINE' > Assets/csc.rsp
+          else
+            echo '-define:XCITY_CAPTURE_PREVIEW' > Assets/csc.rsp
+          fi
+      - uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-2022.3.47f1-Linux64-device-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: Library-2022.3.47f1-Linux64-
+      - uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: StandaloneLinux64
+          unityVersion: 2022.3.47f1
+          allowDirtyBuild: true
+          buildName: XCity
+          versioning: None
+      - name: Capture matched frames
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglu1-mesa
+          mkdir -p evidence
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 300 xvfb-run -a -s '-screen 0 2100x1050x24' \
+            build/StandaloneLinux64/XCity -force-glcore -force-gfx-direct -screen-fullscreen 0 \
+            -screen-width 2000 -screen-height 923 -logFile "$PWD/evidence/player.log" \
+            -xcityPreview "$PWD/evidence" -xcityStreamlinedTools || { tail -80 evidence/player.log; exit 1; }
+          grep -q 'XCITY_BUILD_TOOLS pass' evidence/player.log
+          test "$(find evidence -name '*.png' | wc -l)" = 20
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-tools-${{ matrix.revision }}
+          path: evidence/

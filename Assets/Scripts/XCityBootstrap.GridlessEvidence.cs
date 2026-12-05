@@ -12,6 +12,33 @@ namespace XCity
         private IEnumerator CaptureGridlessCity()
         {
             Application.runInBackground = true;
+            if (HasTerrainArg("-xcityCampuses"))
+            {
+                Application.logMessageReceived += QuitOnCaptureException;
+                yield return CampusEvidence();
+                Application.logMessageReceived -= QuitOnCaptureException;
+                Debug.Log("XCITY_CAMPUS_EVIDENCE pass");
+                Application.Quit();
+                yield break;
+            }
+            if (HasTerrainArg("-xcityMapsAndRivers"))
+            {
+                Application.logMessageReceived += QuitOnCaptureException;
+                yield return MapBackdropEvidence();
+                yield return MapFeatureEvidence();
+                Application.logMessageReceived -= QuitOnCaptureException;
+                Debug.Log("XCITY_MAP_EVIDENCE pass");
+                Application.Quit();
+                yield break;
+            }
+            if (HasTerrainArg("-xcityStreamlinedTools"))
+            {
+                Application.logMessageReceived += QuitOnCaptureException;
+                yield return StreamlinedTools();
+                Application.logMessageReceived -= QuitOnCaptureException;
+                Application.Quit();
+                yield break;
+            }
             if (HasTerrainArg("-xcityDeviceFeedback"))
             {
                 yield return DeviceEvidence();
@@ -309,10 +336,12 @@ namespace XCity
                 UpdateCameraTransform();
                 _zoneDepthButtons[0].onClick.Invoke();
                 PaintZoneV2(frontagePoint);
-                if (_zoneSelectionV2.Count != 1) throw new InvalidOperationException("The one-row brush exceeded its frontage.");
+                if (_zoneSelectionV2.Count != ZoneStripSystem.MinimumDevelopmentDepth)
+                    throw new InvalidOperationException("The shallow brush selected the wrong depth.");
                 _zoneDepthButtons[3].onClick.Invoke();
                 PaintZoneV2(frontagePoint);
-                if (_zoneSelectionV2.Count != 4) throw new InvalidOperationException("The four-row brush did not select the full column.");
+                if (_zoneSelectionV2.Count != ZoneStripSystem.MaxDepth)
+                    throw new InvalidOperationException("The deep brush did not select the full column.");
                 FinishZoneStrokeV2();
                 if (!_zoneConfirmV2.interactable || !fresh.Zones.TryGetSlot(frontage.Id, out var unchanged) ||
                     unchanged.Category != ZoneCategory.None)
@@ -532,6 +561,499 @@ namespace XCity
                 for (int i = 0; i < category.Options.Length; i++)
                     if (!category.Cards[i].Button.gameObject.activeInHierarchy)
                         throw new InvalidOperationException($"Missing V2 build card: {category.Options[i].Name}.");
+            }
+
+            IEnumerator CampusEvidence()
+            {
+                var demo = XCityPreviewCityV2.BuildDemoCity();
+                TryEnterV2(demo, 0, "Campus benchmark", false);
+                _simSpeed = 0;
+                _camTarget = new Vector3(515, 0, 550);
+                _camDistance = 115;
+                UpdateCameraTransform();
+                using (var calls = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Draw Calls Count", 1))
+                using (var vertices = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Vertices Count", 1))
+                {
+                    yield return CaptureSize(1280, 590, "demo");
+                    Debug.Log($"XCITY_CAMPUS_DEMO draws={calls.LastValue} vertices={vertices.LastValue}");
+                }
+#if XCITY_CAMPUS_BASELINE
+                yield break;
+#else
+                var terrain = new ContinuousHeightmap(257, 4);
+                var roads = new RoadNetworkV2(terrain.WorldSize);
+                var manager = new BuildingManagerV2(roads, terrain, 1000000,
+                    districts: new DistrictManagerV2(terrain.WorldSize), sandbox: true);
+                var scene = new RestoredCityV2(new CityEconomyV2(manager, manager.Districts), MapSpec.Classic,
+                    new RailNetworkV2(terrain.WorldSize), null, null, default);
+                var samples = new System.Collections.Generic.List<BuildingEntity>();
+                foreach (BuildingModel model in Enum.GetValues(typeof(BuildingModel)))
+                {
+                    if (!CampusCatalog.TryGet(model, out var spec)) continue;
+                    int n = samples.Count;
+                    float x = 150 + 155 * (n % 5), z = 160 + 164 * (n / 5);
+                    var start = new Vec3(x - 65, 0, z);
+                    var end = new Vec3(x + 65, 0, z);
+                    roads.AddEdge(roads.AddNode(start), roads.AddNode(end), CubicBezier3D.Line(start,end), RoadKind.Street);
+                    if (model == BuildingModel.CargoPort)
+                    {
+                        // The dedicated quay fixture has a strip of water behind the truck yard.
+                        for (int gx = (int)(x-40)/4; gx < (int)(x+40)/4; gx++)
+                            for (int gz = (int)(z+32)/4+1; gz < (int)(z+70)/4; gz++)
+                                terrain.SetHeight(gx * 257 + gz, -5);
+                    }
+                    if (!manager.TryPlaceManual(model, new Vec2(x,z+8),0,1,out var placed, model == BuildingModel.RailStation) ||
+                        !manager.TryGet(placed.BuildingId,out var sample)) throw new InvalidOperationException("Campus fixture: " + model);
+                    samples.Add(sample);
+                }
+                TryEnterV2(scene,0,"Campuses",false);
+                _simSpeed = 0;
+                for (int stage = 0; stage < 2; stage++)
+                {
+                    foreach (var sample in samples)
+                    {
+                        CampusCatalog.TryGet(sample.Model,out var campus);
+                        _camTarget = RoadRibbonRenderer.Vector(sample.Position);
+                        _camPitch = 59;
+                        _camDistance = 66;
+                        UpdateCameraTransform();
+                        string key = sample.Model + (stage == 0 ? "-base" : "-full");
+                        yield return CaptureSize(1280,590,key + "-phone");
+                        yield return CaptureSize(1120,840,key + "-tablet");
+                    }
+                    if (stage == 1) break;
+                    foreach (var sample in samples)
+                        if (sample.Model == BuildingModel.FireStation)
+                        {
+                            _camTarget = RoadRibbonRenderer.Vector(sample.Position);
+                            UpdateCameraTransform();
+                            InspectV2(sample.Footprint.Center);
+                            OpenCampusSlotsV2(sample);
+                            yield return CaptureSize(1280,590,"inspector-phone");
+                            yield return CaptureSize(1120,840,"inspector-tablet");
+                            CloseDemolitionPickerV2();
+                            CloseInfoView();
+                            _actionOwnerV2 = sample.Id;
+                            _campusKind = BuildingExtensionKind.Garage;
+                            CampusCatalog.TryGet(sample.Model,out var spec);
+                            PickCampusSlotV2(spec.Slots[0].Footprint(sample.Footprint).Center);
+                            yield return CaptureSize(1280,590,"selection-phone");
+                            yield return CaptureSize(1120,840,"selection-tablet");
+                            CancelWorldGestureV2();
+                            break;
+                        }
+                    foreach (var sample in samples)
+                    {
+                        CampusCatalog.TryGet(sample.Model,out var campus);
+                        for (int j = 0; j < campus.Slots.Length; j++)
+                        {
+                            var slot = campus.Slots[j];
+                            if (!manager.TryAttachExtension(sample.Id,slot.Name,slot.Kind,out _))
+                                throw new InvalidOperationException($"Blocked sample slot {sample.Model}/{slot.Name}");
+                        }
+                        if (campus.RoofUpgrade != CampusRoof.None && !manager.TryUpgradeRoof(sample.Id,out _,out _))
+                            throw new InvalidOperationException("Roof: " + sample.Model);
+                    }
+                    // Enter the completed fixture as a loaded city so construction animation cannot hide a model.
+                    TryEnterV2(scene,0,"Campuses",false);
+                    _simSpeed = 0;
+                }
+#endif
+            }
+
+            IEnumerator StreamlinedTools()
+            {
+                var scene = RestoredCityV2.Create(MapSpec.Classic, sandbox: true);
+                TryEnterV2(scene, 0, "Build tools", false);
+                _simSpeed = 0;
+                var origin = scene.Terrain.StartPosition;
+                // Keep the street and camera independent of the starter highway layout.
+                var a = new Vec3(origin.X - 34, scene.Terrain.SampleHeight(origin.X - 34, origin.Z + 52), origin.Z + 52);
+                var b = new Vec3(origin.X + 34, scene.Terrain.SampleHeight(origin.X + 34, origin.Z + 52), origin.Z + 52);
+                var junction = scene.Roads.AddNode(b);
+                var street = scene.Roads.AddEdge(scene.Roads.AddNode(a), junction, CubicBezier3D.Line(a, b), RoadKind.Street);
+                _camTarget = RoadRibbonRenderer.Vector((a + b) * .5f);
+                _camPitch = 62;
+                _camDistance = 82;
+                UpdateCameraTransform();
+                var roads = _buildGroups[0].Categories[0];
+                var brushes = _buildGroups[1].Categories[0];
+                var water = _buildGroups[2].Categories[1];
+                var rail = _buildGroups[0].Categories[2];
+#if XCITY_DEVICE_BASELINE
+                var manual = brushes;
+#else
+                var manual = _buildGroups[1].Categories[1];
+                if (roads.Options.Length != 7 || brushes.Options.Length != 3 || manual.Options.Length != 13 ||
+                    water.Options.Length != 4 || _buildGroups[4].Categories[0].Options.Length != 7)
+                    throw new InvalidOperationException("Unexpected build-card inventory.");
+#endif
+                foreach (var item in new[] { (roads, "roads"), (brushes, "zones"), (manual, "manual"), (water, "water"), (rail, "rail") })
+                {
+                    OpenBuildPicker(item.Item1);
+                    yield return Pair(item.Item2);
+                    CloseBuildPicker();
+                }
+                scene.Zones.SyncWithRoadNetwork();
+                var frontage = new System.Collections.Generic.List<V2.EntityId>();
+                scene.Zones.CopySlotIds(frontage);
+                foreach (var id in frontage)
+                    if (scene.Zones.TryGetSlot(id, out var slot) && slot.EdgeId == street && slot.Side > 0 && slot.Row < 3)
+                    {
+                        int band = (slot.Col / 3) % 4;
+                        if (band < 3) scene.Zones.TryAssignZone(id, (ZoneCategory)(band + 1), (ZoneDensity)band);
+                    }
+                PickBuildOption(brushes, brushes.Options[0]);
+                yield return Pair("zone-overlay");
+                foreach (var option in manual.Options)
+                    if (option.Model == BuildingModel.RowHouse) PickBuildOption(manual, option);
+                yield return Pair("house-overlay");
+                PickBuildOption(rail, rail.Options[0]);
+                _gestureToolV2 = _activeTool;
+                _startV2 = a;
+                _endV2 = b;
+                ShowRailReviewV2();
+#if !XCITY_DEVICE_BASELINE
+                _railModeV2.onClick.Invoke();
+                if (_activeTool != BuildTool.DoubleRail || _startV2.Value.X != a.X || _endV2.Value.X != b.X ||
+                    !_railConfirmV2.interactable) throw new InvalidOperationException("Double-track toggle lost the quote.");
+#endif
+                yield return Pair("rail-review");
+#if !XCITY_DEVICE_BASELINE
+                int tracks = scene.Rails.Edges.Count;
+                _railConfirmV2.onClick.Invoke();
+                if (scene.Rails.Edges.Count != tracks + 2 || !UndoWorldV2() || scene.Rails.Edges.Count != tracks)
+                    throw new InvalidOperationException("The rail card did not place and undo both tracks.");
+
+                SelectTool(BuildTool.Pan);
+                InspectV2(CityWorldV2.Flat((a + b) * .5f));
+                _roadControlV2.onClick.Invoke();
+                if (!_roadEditV2.activeSelf || _editEdgeV2 != street)
+                    throw new InvalidOperationException("Road inspector did not edit the selected street.");
+                _roadEditKindButtonV2.onClick.Invoke();
+                _reverseLaneV2.onClick.Invoke();
+                _roadEditConfirmV2.onClick.Invoke();
+                if (!scene.Roads.TryGetEdge(street, out var changed) || changed.Kind != RoadKind.OneWay ||
+                    (changed.EditFlags & RoadEditFlags.ReverseOneWay) == 0 || !UndoWorldV2())
+                    throw new InvalidOperationException("Reversing the street from inspection or undo failed.");
+                foreach (var offset in new[] { new Vec3(24, 0, 0), new Vec3(0, 0, 24) })
+                    scene.Roads.AddEdge(junction, scene.Roads.AddNode(b + offset), CubicBezier3D.Line(b, b + offset), RoadKind.Street);
+                InspectV2(CityWorldV2.Flat(b));
+                if (!_signalControlV2.gameObject.activeSelf) throw new InvalidOperationException("Missing junction signal action.");
+                _signalControlV2.onClick.Invoke();
+                if (!_siteConfirmV2.interactable || !scene.Roads.TryGetNode(junction, out var node) || node.HasTrafficLight)
+                    throw new InvalidOperationException("Unexpected signal state before confirmation.");
+                _siteConfirmV2.onClick.Invoke();
+                if (!scene.Roads.TryGetNode(junction, out node) || !node.HasTrafficLight ||
+                    !UndoWorldV2() || !scene.Roads.TryGetNode(junction, out node) || node.HasTrafficLight)
+                    throw new InvalidOperationException("Signal installation or undo failed.");
+                CloseInfoView();
+                foreach (var model in new[] { BuildingModel.RailStation, BuildingModel.CargoPort })
+                {
+                    var at = new Vec2(a.X, a.Z + (model == BuildingModel.CargoPort ? 70 : 90));
+                    var id = new V2.EntityId(model == BuildingModel.CargoPort ? 8110 : 8111, 1);
+                    scene.Buildings.RestoreBuilding(new BuildingEntity { Id = id, Model = model, FreightStation = model == BuildingModel.RailStation, Type = CellType.CivicService,
+                        Position = new Vec3(at.X, scene.Terrain.SampleHeight(at.X, at.Z), at.Z), Width = 12, Depth = 12,
+                        Footprint = Obb2D.FromAngle(at, 6, 6, 0) });
+                    InspectV2(at);
+                    if (!_yardControlV2.gameObject.activeSelf) throw new InvalidOperationException("Missing yard action.");
+                    _yardControlV2.onClick.Invoke();
+                    CloseDemolitionPickerV2();
+                    if (!scene.Buildings.TryAttachExtension(id, "T", BuildingExtensionKind.ContainerYard, out _) &&
+                        !scene.Buildings.TryAttachExtension(id, "P", BuildingExtensionKind.ContainerYard, out _))
+                        throw new InvalidOperationException("No buildable container slot.");
+                    if (scene.Transit.YardCount(id) != 1) throw new InvalidOperationException("Wrong yard owner.");
+                }
+                CloseInfoView();
+                // Exercise the two gestures through each shared card on a buildable site.
+                var parks = _buildGroups[4].Categories[0];
+                for (int i = 0; i < 2; i++)
+                {
+                    var option = parks.Options[i];
+                    PickBuildOption(parks, option);
+                    bool found = false;
+                    Vec2 at = default;
+                    for (int dx = -40; dx <= 40 && !found; dx += 8)
+                        for (int dz = 20; dz <= 68 && !found; dz += 8)
+                        {
+                            at = new Vec2(a.X + dx, a.Z + dz);
+                            found = scene.Buildings.TryQuoteManualPlacement(option.Model, at, 0, 1, out _);
+                        }
+                    if (!found) throw new InvalidOperationException("Missing buildable park fixture.");
+                    _camTarget = new Vector3(at.X, scene.Terrain.SampleHeight(at.X, at.Z), at.Z);
+                    UpdateCameraTransform();
+                    Tap(at);
+                    if (!_buildPlacementConfirmV2.interactable) throw new InvalidOperationException("Standard park unavailable.");
+                    _buildPlacementConfirmV2.onClick.Invoke();
+                    if (!_worldV2.FindBuilding(at, out var standard) || standard.Model != option.Model ||
+                        standard.CustomPolygon != null || !UndoWorldV2()) throw new InvalidOperationException("Standard park placement failed.");
+                    Tap(at + new Vec2(-2, -2));
+                    Tap(at + new Vec2(2, -2));
+                    Tap(at + new Vec2(0, 2));
+                    if (!_siteReviewV2.activeSelf || !_siteConfirmV2.interactable) throw new InvalidOperationException("No polygon review.");
+                    _siteConfirmV2.onClick.Invoke();
+                    if (!_worldV2.FindBuilding(at, out var polygon) || polygon.Model != option.Model ||
+                        polygon.CustomPolygon?.Length != 3 || !UndoWorldV2()) throw new InvalidOperationException("Polygon park placement failed.");
+                }
+
+                void Tap(Vec2 at)
+                {
+                    var screen = (Vector2)_cam.WorldToScreenPoint(new Vector3(at.X, scene.Terrain.SampleHeight(at.X, at.Z), at.Z));
+                    BeginWorldGestureV2(screen);
+                    EndWorldGestureV2(screen);
+                }
+#endif
+                yield return RoadGradePair();
+                Debug.Log("XCITY_BUILD_TOOLS pass");
+                IEnumerator Pair(string key)
+                {
+                    yield return CaptureSize(2000, 923, key + "-phone");
+                    yield return CaptureSize(1120, 840, key + "-tablet");
+                }
+            }
+
+            IEnumerator MapBackdropEvidence()
+            {
+                using var draws = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Draw Calls Count", 1);
+                using var vertices = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Vertices Count", 1);
+                foreach (var spec in new[] { new MapSpec(MapStyle.HighlandValley, 295), new MapSpec(MapStyle.Continent, 7) })
+                for (int revision = 0; revision <= ContinuousHeightmap.ContinuousTerrainRevision; revision++)
+                {
+                    var mapCity = RestoredCityV2.Create(spec, CityBuildRules.StartingMoney, sandbox: true, terrainRevision: revision);
+                    TryEnterV2(mapCity, 0, "Map evidence", false);
+                    _simSpeed = 0;
+                    _graphicsLevel = 0;
+                    ApplyDisplaySettings();
+                    float size = mapCity.Terrain.WorldSize;
+                    _camTarget = new Vector3(MapGenerator.V2RiverCenter(spec, MapGenerator.Size) * 4, 0, size - 105);
+                    _camPitch = 30;
+                    _camYaw = 0;
+                    _camDistance = 460;
+                    UpdateCameraTransform();
+                    string key = spec.Style == MapStyle.Continent ? "continent-backdrop" : "highland-backdrop";
+                    for (int i = 0; i < 40; i++) yield return null;
+                    if (revision == 0) key += "-before";
+                    else if (_worldV2.BackdropVertices < 10000 || _worldV2.BackdropVertices > 16000 || _worldV2.BackdropSubmeshes != 1)
+                        throw new InvalidOperationException($"Outside mesh budget: {_worldV2.BackdropVertices} vertices, {_worldV2.BackdropSubmeshes} submeshes.");
+                    yield return CaptureSize(2000, 923, key + "-phone");
+                    yield return CaptureSize(1120, 840, key + "-tablet");
+                    File.AppendAllText(Path.Combine(_previewOutput, "backdrop-metrics.tsv"),
+                        $"{key}\t{_worldV2.BackdropVertices}\t{_worldV2.BackdropSubmeshes}\t{draws.LastValue}\t{vertices.LastValue}\n");
+                }
+            }
+
+            IEnumerator MapFeatureEvidence()
+            {
+                var inland = new MapSpec(MapStyle.HighlandValley, 295);
+                var terrain = ContinuousHeightmap.FromMapSpec(inland);
+                var roads = new RoadNetworkV2(terrain.WorldSize);
+                var zones = new ZoneStripSystem(roads, terrain);
+                var districts = new DistrictManagerV2(terrain.WorldSize);
+                var buildings = new BuildingManagerV2(roads, terrain, 1000000, zones, districts, true);
+                var city = new RestoredCityV2(new CityEconomyV2(buildings), inland,
+                    new RailNetworkV2(terrain.WorldSize), Array.Empty<SavedBusStop>(),
+                    Array.Empty<SavedTransitRoute>(), new SavedGameClock());
+                var cargo = PlaceBank(BuildingModel.CargoPort, 930);
+                var ferry = PlaceBank(BuildingModel.FerryTerminal, 1040);
+                if (HarborDockV2.FromTerminal(buildings, cargo.Id) == null || HarborDockV2.FromTerminal(buildings, ferry.Id) == null)
+                    throw new InvalidOperationException("The placed river ports have no navigable berth.");
+                TryEnterV2(city, 0, "River evidence", false);
+                _simSpeed = 0;
+                _graphicsLevel = 2;
+                ApplyDisplaySettings();
+                _camTarget = new Vector3((cargo.Position.X + ferry.Position.X) * .5f - 22, 1, 983);
+                _camPitch = 47;
+                _camYaw = 285;
+                _camDistance = 142;
+                UpdateCameraTransform();
+                yield return Pair("river-ports");
+
+                var request = new RoadBuildRequest
+                {
+                    Curve = CubicBezier3D.Line(Ground(858, 994), Ground(1202, 994)),
+                    Kind = RoadKind.Street
+                };
+                if (!RoadBuilderV2.QuoteRoad(roads, terrain, request, out var bridge) ||
+                    bridge.Elevation != RoadElevationMode.Bridge ||
+                    !RoadBuilderV2.CommitRoad(roads, terrain, bridge, out _))
+                    throw new InvalidOperationException($"Could not build the recorded river bridge: {bridge.Failure}.");
+                _camTarget = new Vector3(4 * MapGenerator.V2RiverCenter(inland, 994f / 4), 4, 994);
+                _camPitch = 18;
+                _camYaw = 15;
+                _camDistance = 172;
+                UpdateCameraTransform();
+                yield return Pair("cable-arch-bridge");
+
+                // Use the Overview/Full boundary for the forest. Far LOD deliberately omits trees.
+                _camTarget = new Vector3(1336, terrain.SampleHeight(1336, 984), 984);
+                _camYaw = 68;
+                _camPitch = 53;
+                _camDistance = 162;
+                UpdateCameraTransform();
+                yield return Pair("highland-forest");
+
+                var coast = RestoredCityV2.Create(new MapSpec(MapStyle.CoastalBay, 611068, wideBeaches: true), sandbox: true);
+                TryEnterV2(coast, 0, "Biome evidence", false);
+                _simSpeed = 0;
+                _camTarget = new Vector3(1050, 0, 913);
+                _camYaw = 226;
+                _camPitch = 47;
+                _camDistance = 510;
+                UpdateCameraTransform();
+                yield return Pair("coastal-biomes");
+
+                ShowMainMenu();
+                _creatingCity = true;
+                _newMapSeed = 295;
+                _newMapStyle = MapStyle.HighlandValley;
+                ChooseSaveSlot(4);
+                if (_renderedPreviewMap?.Style != MapStyle.HighlandValley || _mapPreview.texture == null)
+                    throw new InvalidOperationException("The new-city dialog did not display the chosen terrain.");
+                var seed = _newMapSeed;
+                _mapRandomButton.onClick.Invoke();
+                if (_newMapSeed == seed || _renderedPreviewMap?.Seed != _newMapSeed)
+                    throw new InvalidOperationException("The map preview did not follow a seed change.");
+                _mapStyleButtons[1].onClick.Invoke();
+                if (_renderedPreviewMap?.Style != MapStyle.CoastalBay)
+                    throw new InvalidOperationException("The map preview did not follow a style change.");
+                _newMapSeed = 295;
+                _mapStyleButtons[2].onClick.Invoke();
+                yield return Pair("seed-minimap");
+
+                IEnumerator Pair(string key)
+                {
+                    yield return CaptureSize(2000, 923, key + "-phone");
+                    yield return CaptureSize(1120, 840, key + "-tablet");
+                }
+
+                Vec3 Ground(float x, float z) => new Vec3(x, terrain.SampleHeight(x, z), z);
+
+                BuildingEntity PlaceBank(BuildingModel model, float z)
+                {
+                    float bank = 0;
+                    for (int x = 850; x <= 1200; x += 2)
+                        if (terrain.WaterDepth(x, z) >= 3.5f) bank = x;
+                    for (int d = 22; d <= 56; d += 2)
+                    {
+                        float x = bank + d;
+                        var a = Ground(x, z - 18);
+                        var b = Ground(x, z + 41);
+                        var edge = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+                        if (buildings.TryPlaceManual(model, new Vec2(x - 11, z), 0, 1, out var receipt) &&
+                            buildings.TryGet(receipt.BuildingId, out var building) && building.Access.EdgeId == edge) return building;
+                        if (receipt != null) receipt.Undo();
+                        roads.RemoveEdge(edge);
+                    }
+                    throw new InvalidOperationException($"No river frontage for {model}.");
+                }
+            }
+
+            void QuitOnCaptureException(string message, string stackTrace, LogType type)
+            {
+                if (type == LogType.Exception) Application.Quit(1);
+            }
+
+            IEnumerator RoadGradePair()
+            {
+                var terrain = new ContinuousHeightmap();
+                var network = new RoadNetworkV2(terrain.WorldSize);
+                var districts = new DistrictManagerV2(terrain.WorldSize);
+                var zones = new ZoneStripSystem(network, terrain);
+                var buildings = new BuildingManagerV2(network, terrain, CityBuildRules.StartingMoney, zones, districts, true);
+                var scene = new RestoredCityV2(new CityEconomyV2(buildings), MapSpec.Classic,
+                    new RailNetworkV2(terrain.WorldSize), Array.Empty<SavedBusStop>(), Array.Empty<SavedTransitRoute>(),
+                    new SavedGameClock());
+                GroundRoad(540);
+                GroundRoad(755);
+                TryEnterV2(scene, 0, "Road grades", false);
+                _simSpeed = 0;
+                _camTarget = new Vector3(600, 0, 648);
+                _camPitch = 62;
+                _camDistance = 178;
+                UpdateCameraTransform();
+                SelectTool(BuildTool.Road);
+                _activeRoadType = RoadType.Street;
+                _liftV2 = _bendV2 = 0;
+
+                Tap(0, 540);
+#if XCITY_DEVICE_BASELINE
+                AdjustV2Elevation(2);
+                AdjustV2Elevation(2);
+                AdjustV2Elevation(2);
+#else
+                if (!_waitingForEndV2 || !_reviewV2.activeSelf || _startSnapV2.Kind != RoadSnapKind.Edge)
+                    throw new InvalidOperationException("First tap did not show height controls with the ground edge anchored.");
+                var row = _reviewV2.transform.Find("Actions");
+                var increase = row.GetChild(row.childCount - 1).GetComponent<UnityEngine.UI.Button>();
+                for (int i = 0; i < 3; i++) increase.onClick.Invoke();
+                int initialCash = scene.Economy.Money;
+                Tap(0, 555);
+                if (_roadPlanV2?.Failure != RoadBuildFailure.SlopeTooSteep || _confirmV2.interactable ||
+                    scene.Economy.Money != initialCash || network.EdgeCount != 2)
+                    throw new InvalidOperationException($"Short grade was not rejected cleanly: {_roadPlanV2?.Failure}.");
+                CancelWorldGestureV2();
+                Tap(0, 540);
+#endif
+                // Give screen picking room above the exact 60 m grade boundary covered by the simulation test.
+                const float crest = 606;
+                Tap(0, crest);
+#if !XCITY_DEVICE_BASELINE
+                CheckQuote(0, 6, RoadElevationMode.Elevated);
+                if (_roadPlanV2.SplitEdges.Count != 1) throw new InvalidOperationException("Ascent lost the original edge.");
+#endif
+                yield return CaptureSize(2000, 923, "grade-preview-phone");
+                yield return CaptureSize(1120, 840, "grade-preview-tablet");
+                _confirmV2.onClick.Invoke();
+#if !XCITY_DEVICE_BASELINE
+                if (network.EdgeCount != 4) throw new InvalidOperationException("The ascent quote did not commit.");
+                Tap(6, crest + 1);
+                if (!_startSnapV2.IsDeck || !_startV2.HasValue || Mathf.Abs(_startV2.Value.Y - 6) > .001f)
+                    throw new InvalidOperationException($"Tap on the ascent cap missed the deck: {_startSnapV2.Kind} at {_startV2?.Y}.");
+                Tap(0, 655);
+                CheckQuote(6, 6, RoadElevationMode.Elevated);
+                _confirmV2.onClick.Invoke();
+                Tap(6, 656);
+                if (!_startSnapV2.IsDeck) throw new InvalidOperationException("Tap on the far cap missed the deck.");
+                Tap(0, 755);
+                CheckQuote(6, 0, RoadElevationMode.Elevated);
+                if (_roadPlanV2.SplitEdges.Count != 1) throw new InvalidOperationException("Descent missed the far ground street.");
+                _confirmV2.onClick.Invoke();
+#endif
+                yield return CaptureSize(2000, 923, "grade-built-phone");
+                yield return CaptureSize(1120, 840, "grade-built-tablet");
+#if !XCITY_DEVICE_BASELINE
+                for (int i = 0; i < 3; i++)
+                    if (!UndoWorldV2()) throw new InvalidOperationException("Road grade undo failed.");
+                if (network.EdgeCount != 2 || scene.Economy.Money != initialCash)
+                    throw new InvalidOperationException("Road grade undo did not restore streets and funds.");
+#endif
+
+                void GroundRoad(float z)
+                {
+                    var a = new Vec3(554, 0, z);
+                    var b = new Vec3(646, 0, z);
+                    network.AddEdge(network.AddNode(a), network.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+                }
+
+                void Tap(float y, float z)
+                {
+                    var screen = (Vector2)_cam.WorldToScreenPoint(new Vector3(600, y, z));
+                    BeginWorldGestureV2(screen);
+                    EndWorldGestureV2(screen);
+                }
+
+#if !XCITY_DEVICE_BASELINE
+                void CheckQuote(float startY, float endY, RoadElevationMode mode)
+                {
+                    if (_roadPlanV2?.IsValid != true || !_confirmV2.interactable)
+                        throw new InvalidOperationException($"Grade quote failed: {_roadPlanV2?.Failure} ({startY} → {endY}, " +
+                            $"minimum run {_roadPlanV2?.MinimumGradeLength}, start {_startV2?.X}/{_startV2?.Z}, end {_endV2?.X}/{_endV2?.Z}, lift {_liftV2}).");
+                    var curves = _roadPlanV2.NewEdges;
+                    if (Mathf.Abs(curves[0].P0.Y - startY) > .001f ||
+                        Mathf.Abs(curves[curves.Count - 1].P3.Y - endY) > .001f || _roadPlanV2.NewEdgeElevations[0] != mode)
+                        throw new InvalidOperationException($"Incorrect grade: {curves[0].P0.Y} → {curves[curves.Count - 1].P3.Y}.");
+                }
+#endif
             }
 
             IEnumerator DeviceEvidence()

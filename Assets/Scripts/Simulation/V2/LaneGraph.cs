@@ -108,7 +108,7 @@ namespace XCity.V2
             var spec = profile.Lanes[index];
             EdgeId = edge.Id;
             LaneIndex = index;
-            Forward = spec.Forward;
+            Forward = spec.Forward ^ edge.RunsInReverse;
             FromNode = Forward ? edge.StartNode : edge.EndNode;
             ToNode = Forward ? edge.EndNode : edge.StartNode;
             LateralOffset = spec.LateralOffset;
@@ -131,8 +131,48 @@ namespace XCity.V2
         public EntityId NodeId { get; internal set; }
         public LaneId Incoming { get; internal set; }
         public LaneId Outgoing { get; internal set; }
+        // A cubic representation for geometric queries. Bend travel uses Sample and Length.
         public CubicBezier3D Curve { get; internal set; }
         public RoadLaneAgents AllowedAgents { get; internal set; }
+        private RoadBend _bend;
+        private float _offset;
+        private bool _reverse;
+        private float[] _bendDistances;
+        public float Length => _bendDistances == null ? Curve.Length : _bendDistances[_bendDistances.Length - 1];
+
+        internal void SetBend(RoadBend bend, float offset, bool reverse)
+        {
+            _bend = bend; _offset = offset; _reverse = reverse;
+            _bendDistances = new float[bend.Segments(Math.Abs(offset)) + 1];
+            var previous = bend.Point(reverse ? 1 : 0, offset);
+            for (int i = 1; i < _bendDistances.Length; i++)
+            {
+                float fraction = i / (float)(_bendDistances.Length - 1);
+                var point = bend.Point(reverse ? 1 - fraction : fraction, offset);
+                _bendDistances[i] = _bendDistances[i - 1] + (point - previous).Length;
+                previous = point;
+            }
+        }
+
+        internal void Sample(float distance, out Vec3 position, out Vec3 tangent)
+        {
+            if (_bendDistances == null)
+            {
+                Curve.SampleAtDistance(distance, out position, out tangent);
+                return;
+            }
+            distance = Math.Clamp(distance, 0, Length);
+            int lo = 0, hi = _bendDistances.Length - 1;
+            while (hi - lo > 1)
+            {
+                int mid = (lo + hi) / 2;
+                if (_bendDistances[mid] <= distance) lo = mid;
+                else hi = mid;
+            }
+            float fraction = (lo + (distance - _bendDistances[lo]) / (_bendDistances[hi] - _bendDistances[lo])) / (_bendDistances.Length - 1);
+            _bend.Sample(_reverse ? 1 - fraction : fraction, _offset, out position, out tangent);
+            if (_reverse) tangent = tangent * -1;
+        }
         // Global connector indices, including indices above 63 at busy junctions.
         internal readonly List<int> Conflicts = new List<int>();
         public IReadOnlyList<int> ConflictIndices => Conflicts;
@@ -411,7 +451,7 @@ namespace XCity.V2
                     bool left = cross > .05f;
                     if (left && ((edge.EditFlags & ban) != 0 ||
                         junction.Arms.Length > 2 && (Divided(a.Kind) || Divided(b.Kind)))) continue;
-                    if ((a.Kind == RoadKind.Highway || b.Kind == RoadKind.Highway) &&
+                    if (junction.Kind != JunctionKind.Bend && (a.Kind == RoadKind.Highway || b.Kind == RoadKind.Highway) &&
                         Vec2.Dot(incoming, outgoing) < 0) continue;
                     if (CrossesMedian(junction, a, b)) continue;
                     for (int i = 0; i < RoadProfile.Get(a.Kind).Lanes.Length; i++)
@@ -424,13 +464,16 @@ namespace XCity.V2
                             // reach the exit via the regular lane-change links.
                             if ((a.Kind == RoadKind.Highway && b.Kind == RoadKind.HighwayRamp && from.RightAdjacentLane.IsValid) ||
                                 (a.Kind == RoadKind.HighwayRamp && b.Kind == RoadKind.Highway && to.RightAdjacentLane.IsValid)) continue;
-                            if (junction.Kind == JunctionKind.StraightThrough &&
+                            if ((junction.Kind is JunctionKind.StraightThrough or JunctionKind.Bend ||
+                                junction.Kind == JunctionKind.HighwayTaper && a.Kind == RoadKind.Highway && b.Kind == RoadKind.Highway) &&
                                 Math.Abs((from.Forward ? 1 : -1) * from.LateralOffset -
                                     (to.Forward ? 1 : -1) * to.LateralOffset) > .01f) continue;
-                            AddConnector(junction.NodeId, from, to, Math.Abs(cross));
+                            AddConnector(junction, from, to, Math.Abs(cross));
                         }
                 }
             }
+            // The bend connects matching offsets along concentric lanes.
+            if (junction.Kind == JunctionKind.Bend) return;
             for (int i = first; i < _connectors.Count; i++)
                 for (int j = i + 1; j < _connectors.Count; j++)
                 {
@@ -461,25 +504,35 @@ namespace XCity.V2
             }
             return false;
         }
-        private void AddConnector(EntityId node, EdgeLane from, EdgeLane to, float turn)
+        private void AddConnector(JunctionGeometry junction, EdgeLane from, EdgeLane to, float turn)
         {
             var agents = from.AllowedAgents & to.AllowedAgents;
             if (agents == RoadLaneAgents.None) return;
-            float handle = (to.StartPos - from.EndPos).Length / 3;
-            var curve = new CubicBezier3D(from.EndPos, from.EndPos + from.EndTangent * handle,
-                to.StartPos - to.StartTangent * handle, to.StartPos);
             int vertex = _routes.Add(to.StartPos);
             var id = new LaneId(_connectors.Count, true);
-            _connectors.Add(new ConnectorLane
+            var connector = new ConnectorLane
             {
                 Id = id,
                 Incoming = from.Id,
                 Outgoing = to.Id,
-                NodeId = node,
-                Curve = curve,
+                NodeId = junction.NodeId,
                 AllowedAgents = agents
-            });
-            float seconds = curve.Length * 3.6f / Math.Min(from.SpeedLimit, to.SpeedLimit) + turn;
+            };
+            float handle = (to.StartPos - from.EndPos).Length / 3;
+            float inHandle = handle, outHandle = handle;
+            if (junction.Kind == JunctionKind.Bend)
+            {
+                bool reverse = from.EdgeId != junction.Arms[0].EdgeId;
+                float offset = from.LateralOffset * (from.Forward == reverse ? -1 : 1);
+                connector.SetBend(junction.Bend, offset, reverse);
+                float horizontalHandle = 4f / 3 * junction.Bend.RadiusAt(offset) * MathF.Tan(MathF.Abs(junction.Bend.Sweep) / 4);
+                inHandle = horizontalHandle / XZ(from.EndTangent).Length;
+                outHandle = horizontalHandle / XZ(to.StartTangent).Length;
+            }
+            connector.Curve = new CubicBezier3D(from.EndPos, from.EndPos + from.EndTangent * inHandle,
+                to.StartPos - to.StartTangent * outHandle, to.StartPos);
+            _connectors.Add(connector);
+            float seconds = connector.Length * 3.6f / Math.Min(from.SpeedLimit, to.SpeedLimit) + turn;
             _routes.Link(from.Id.Index, vertex, vertex, seconds, agents);
             _routes.Link(vertex, to.Id.Index, to.Id.Index, to.Seconds, agents);
         }
@@ -487,8 +540,8 @@ namespace XCity.V2
         {
             if (!laneId.IsConnector) { _lanes[laneId.Index].Geometry.Sample(distance, out position, out tangent); return; }
             var c = _connectors[laneId.Index];
-            c.Curve.SampleAtDistance(distance, out position, out tangent);
-            if (c.Curve.Length < 1e-5f) tangent = _lanes[c.Incoming.Index].EndTangent;
+            c.Sample(distance, out position, out tangent);
+            if (c.Length < 1e-5f) tangent = _lanes[c.Incoming.Index].EndTangent;
         }
         private int Vertex(LaneId id) => id.IsConnector ? _lanes.Count + id.Index : id.Index;
         private bool Supports(LaneId id, RoadLaneAgents mask) => id.IsValid && (id.IsConnector
