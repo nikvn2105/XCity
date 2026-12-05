@@ -217,6 +217,55 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void BridgeArchesOverEightyMetreRiverAndVehiclesFollowTheDeck()
+        {
+            var map = new ContinuousHeightmap(97, 4);
+            for (int x = 0; x < map.VertexResolution; x++)
+            for (int z = 0; z < map.VertexResolution; z++)
+                map.SetHeight(x * map.VertexResolution + z, x >= 30 && x < 50 ? -5 : 2.2f);
+            var network = new RoadNetworkV2(map.WorldSize);
+            var road = Line(48, 160, 268, 160, 2.2f);
+            var bridge = Quote(network, road, map);
+            Assert.True(bridge.IsValid, bridge.Failure.ToString());
+            Assert.Equal(RoadElevationMode.Bridge, bridge.Elevation);
+            var arc = Assert.Single(bridge.NewEdges);
+            Assert.Equal(road.P0, arc.P0);
+            Assert.Equal(road.P3, arc.P3);
+            Assert.True(arc.Evaluate(.5f).Y >= 5.5f);
+            Assert.True(arc.MaxGrade() <= RoadProfile.Get(RoadKind.Street).MaxGrade);
+            for (int i = 0; i <= 240; i++)
+            {
+                var p = arc.Evaluate(i / 240f);
+                if (map.WaterDepth(p.X, p.Z) >= HarborDockV2.NavigationDepth)
+                    Assert.True(p.Y - RoadBuilderV2.BridgeDeckThickness >= RoadBuilderV2.NavigationClearance);
+            }
+            Assert.Equal(RoadBuildFailure.SlopeTooSteep, Quote(network, Line(112, 160, 208, 160, 2.2f), map).Failure);
+            Assert.True(RoadBuilderV2.CommitRoad(network, map, bridge, out _));
+            var graph = new LaneGraph();
+            graph.Build(network, map);
+            var fleet = new VehicleSimulationV2(network, graph, new TrafficSignalSystemV2(network, graph));
+            var lane = graph.EdgeLanes[0];
+            var car = fleet.Spawn(VehicleRole.Car, new[] { lane.Id }, 0);
+            Assert.True(car.IsValid);
+            Assert.True(fleet.SampleVehiclePose(car, out var previous, out _, out _));
+            float heightStart = previous.Y, heightMax = heightStart;
+            bool descended = false;
+            for (int i = 0; i < 700 && fleet.TryGetVehicle(car, out var agent) && agent.Active; i++)
+            {
+                fleet.Step(.05f);
+                Assert.True(fleet.SampleVehiclePose(car, out var current, out _, out _));
+                descended |= heightMax - current.Y > .025f;
+                if (descended) Assert.True(current.Y <= previous.Y + .025f);
+                Assert.InRange(Math.Abs(previous.Y - current.Y), 0, .25f);
+                previous = current;
+                heightMax = Math.Max(heightMax, current.Y);
+            }
+            Assert.True(descended);
+            Assert.True(heightMax > heightStart + 3f);
+            Assert.InRange(previous.Y, heightStart - .1f, heightStart + .1f);
+        }
+
+        [Fact]
         public void GradingAndNetworkShareOneUndoHistory()
         {
             var n = new RoadNetworkV2(); var map = new ContinuousHeightmap(41, 4);
