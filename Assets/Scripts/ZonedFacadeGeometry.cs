@@ -43,7 +43,7 @@ namespace XCity
             }
 
             internal void Opening(MeshBuilder mesh, float left, float right, float bottom, float top, float depth,
-                Color32 wall, Color32 glass, bool split, bool transom)
+                Color32 wall, Color32 glass, bool split, bool transom, BuildingSurface glazing = BuildingSurface.Glazing)
             {
                 Vector3 a = Point(left, bottom, 0), b = Point(right, bottom, 0);
                 Vector3 c = Point(right, top, 0), d = Point(left, top, 0);
@@ -52,7 +52,7 @@ namespace XCity
                 mesh.AddQuad(d, c, c + back, d + back, Vector3.down, Shade(wall, .59f), BuildingSurface.Masonry);
                 mesh.AddQuad(a, d, d + back, a + back, Along, Shade(wall, .66f), BuildingSurface.Masonry);
                 mesh.AddQuad(b, c, c + back, b + back, -Along, Shade(wall, .70f), BuildingSurface.Masonry);
-                Panel(mesh, left, right, bottom, top, -depth, Shade(glass, .72f), glass, BuildingSurface.Glazing);
+                Panel(mesh, left, right, bottom, top, -depth, Shade(glass, .72f), glass, glazing);
 
                 float bead = Mathf.Min(.033f, (right - left) * .04f);
                 float frameDepth = -depth + .012f;
@@ -160,6 +160,43 @@ namespace XCity
                 end = right;
             }
             face.Panel(mesh, end, halfSpan, sill, head, 0, wall, wall, BuildingSurface.Masonry);
+        }
+
+        internal static void TubeElevation(MeshBuilder mesh, Vector3 foot, float width, float depth, float storey,
+            int floors, int level, int variant, Color32 wall, Color32 glass, Color32 entrance)
+        {
+            for (int side = 0; side <= 1; side++)
+            {
+                var face = new Wall(foot, width, depth, side);
+                float half = width * .5f;
+                for (int floor = 0; floor < floors; floor++)
+                {
+                    float bottom = storey * floor, top = bottom + storey;
+                    bool streetEntrance = floor == 0 && side == 0;
+                    bool gate = streetEntrance && variant != 0;
+                    float opening = width * (streetEntrance ? .38f : side == 0 ? .34f : .24f);
+                    float sill = bottom + (streetEntrance ? .035f : 1.00f);
+                    float head = bottom + (streetEntrance ? 2.63f : 2.58f);
+                    float inset = streetEntrance ? .32f : .19f;
+                    Color32 pane = streetEntrance ? entrance : Shade(glass, .80f + (floor + variant + side) % 3 * .065f);
+
+                    face.Panel(mesh, -half, half, bottom, sill, 0, Shade(wall, floor == 0 ? .73f : .86f), wall, BuildingSurface.Masonry);
+                    face.Panel(mesh, -half, half, head, top, 0, Shade(wall, .86f), wall, BuildingSurface.Masonry);
+                    face.Panel(mesh, -half, -opening, sill, head, 0, wall, wall, BuildingSurface.Masonry);
+                    face.Panel(mesh, opening, half, sill, head, 0, wall, wall, BuildingSurface.Masonry);
+                    face.Opening(mesh, -opening, opening, sill, head, inset, wall, pane, !gate, level >= 2 && !gate,
+                        gate ? BuildingSurface.Panel : BuildingSurface.Glazing);
+                    if (gate)
+                    {
+                        for (int rail = 1; rail < 5; rail++)
+                        {
+                            float y = sill + (head - sill) * rail / 5;
+                            face.Panel(mesh, -opening, opening, y, y + .025f, -inset + .02f,
+                                Frame, Frame, BuildingSurface.Panel);
+                        }
+                    }
+                }
+            }
         }
 
         internal static void RoofPlant(MeshBuilder mesh, Vector3 deck, float width, float depth, bool detail, bool commercial)
