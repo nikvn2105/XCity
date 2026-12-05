@@ -149,37 +149,5 @@ namespace XCity
             if (_guideV2 != null) _guideV2.positionCount = 0;
         }
 
-        private void TapYardV2(Vec2 point)
-        {
-            bool port = _activeTool == BuildTool.PortYard;
-            var city = _worldV2.City;
-            if (!_worldV2.FindBuilding(point, out var owner) ||
-                owner.Model != (port ? BuildingModel.CargoPort : BuildingModel.RailStation))
-            {
-                ShowToast(port ? UiText.PortYardTapV2 : UiText.RailYardTapV2, UiTheme.Warning, UiIcon.Info);
-                return;
-            }
-            ExtendYardV2(owner);
-        }
-
-        private void ExtendYardV2(BuildingEntity owner)
-        {
-            var city = _worldV2.City;
-            bool port = owner.Model == BuildingModel.CargoPort;
-            if (!port && owner.Model != BuildingModel.RailStation) return;
-            int cost = port ? TransitSystemV2.PortYardCost : TransitSystemV2.RailYardCost;
-            if (city.Transit.YardCount(owner.Id) >= TransitSystemV2.MaxYardsPerOwner)
-            {
-                ShowToast(UiText.YardFull, UiTheme.Warning, UiIcon.Info);
-                return;
-            }
-            if (!city.Economy.TrySpend(cost))
-            {
-                ShowToast(UiText.RoadFailure(RoadBuildFailure.InsufficientFunds), UiTheme.Warning, UiIcon.Info);
-                return;
-            }
-            city.Transit.AddYard(owner.Id);
-            ShowToast(UiText.YardAdded(city.Transit.YardCount(owner.Id)), UiTheme.Positive, UiIcon.Info);
-        }
     }
 }

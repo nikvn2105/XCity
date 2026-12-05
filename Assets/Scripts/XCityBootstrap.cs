@@ -39,8 +39,6 @@ namespace XCity
         Overpass,
         AvenueOverpass,
         RailFreightStation,
-        RailYard,
-        PortYard,
         SchoolExtensionV2, FarmExtensionV2, TrainPurchaseV2, CampusExtensionV2,
         WaterPipe, PowerLine
     }
@@ -417,7 +415,6 @@ namespace XCity
             _safeAreaRoot.offsetMin = Vector2.zero;
             _safeAreaRoot.offsetMax = Vector2.zero;
             FitBuildPicker();
-            FitInfoPanel();
         }
 
         private void HandleInput()

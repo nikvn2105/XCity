@@ -25,7 +25,6 @@ namespace XCity
         private float HudUnits(float points) =>
             _ui == null ? points : HudFormat.CanvasUnits(points, _ui.PixelsPerUnit, Screen.width, HudReferenceWidth);
         private float BuildBarTop => HudUnits(DockTopPoints + 8f);
-        private float BuildPickerBottom => HudUnits(DockTopPoints + 8f);
         private float BuildPanelRightInset => HudUnits(CameraClusterPoints + 8f);
         private float HudSecondaryTop => HudUnits(HudSecondaryTopPoints);
 
@@ -103,13 +102,12 @@ namespace XCity
             if (menu)
             {
                 ReleaseCameraPads();
+                UpdateInspectedOutline(false, default);
                 return;
             }
             // The remaining uGUI action panels still occupy the dock's space.
             SetShown(_dockRow, !LegacyBuildActionPanelOpen);
-            bool cluster = !_infoOpen;
-            if (!cluster && Shown(_cameraCluster)) ReleaseCameraPads();
-            SetShown(_cameraCluster, cluster);
+            SyncInspectedOutlineWidth();
             // The open picker and the zone controls fill the space above the dock and carry their own titles.
             bool hint = _openBuildCategory == null && !BuildingStylePickerVisible && !ToolReviewOpen &&
                 Time.unscaledTime < _hintHideAt;

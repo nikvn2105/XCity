@@ -6,6 +6,7 @@ buildbar -xcityBuildBarPreview
 road-review -xcityRoadReview
 route-review -xcityRouteReview
 pipe-review -xcityPipeReview
+inspector -xcityInspectorPreview
 opening -xcityOpeningPreview
 menus -xcityMenuPreview
 settings -xcitySettingsPreview

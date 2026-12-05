@@ -1,7 +1,10 @@
-using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.UIElements;
+using LegacyButton = UnityEngine.UI.Button;
+using XButton = UnityEngine.UIElements.Button;
+using XImage = UnityEngine.UIElements.Image;
+using XCity.V2;
 
 namespace XCity
 {
@@ -10,32 +13,19 @@ namespace XCity
         private const float MinCamDistance = 7f;
         private const float MaxCamDistance = 2800f;
 
-        private const float InfoPanelWidth = 296f;
-        private const float InfoPanelTabletWidth = 328f;
-        private const float InfoActionMargin = 12f;
-        private const float InfoFooterTop = InfoActionMargin + UiTheme.MinTouch + UiTheme.SpaceMedium;
         private const float InfoFocusDistance = 40f;
-        private const float InfoFocusSeconds = 0.38f;
-        private static readonly Color InfoDemolitionTint = UiTheme.HudInset;
-
-        private RectTransform _infoPanel;
-        private RectTransform _infoClip;
-        private Text _infoBody;
-        private Text _infoTitle;
-        private Text _infoSubtitle;
-        private Image _infoBadge;
-        private Text _infoGlyph;
-        private Coroutine _infoSlide;
+        private Glass _infoPanel;
+        private Label _infoTitle, _infoSubtitle, _infoBody, _infoCapacity, _infoFleet;
+        private Label _infoWater, _infoPower, _infoRoad;
+        private VisualElement _infoServices;
+        private XImage _infoBadge;
+#if XCITY_CAPTURE_PREVIEW
+        private XButton _infoClose;
+#endif
+        private Label _infoGlyph;
+        private Progress _infoUsage;
         private bool _infoOpen;
-        private RectTransform _infoViewport;
-        private Button _infoDemolish;
-        private Text _infoDemolishLabel;
-        private Text _infoDemolishIcon;
-        private Coroutine _infoDemolitionTimeout;
-        private (Vector2Int Cell, CellType Type, BuildingModel Model, int Cost, int BridgeGroup)? _infoDemolition;
-        private float _activeInfoPanelWidth = InfoPanelWidth;
-        [System.Flags]
-        private enum InspectorGroup { Infrastructure = 1, Services = 2, Growth = 4, People = 8, Details = 16, Overlays = 32 }
+        private LineRenderer _inspectedOutline, _inspectedHalo;
 
         private void UpdateAtmosphereRanges()
         {
@@ -60,104 +50,125 @@ namespace XCity
             if (ocean != null)
                 ocean.localScale = new Vector3(GridSize * CellSize + 16000f, 0.2f, GridSize * CellSize + 16000f);
 
-            // Clip keeps a 16-unit margin from the right edge; the panel slides in from behind it.
-            _infoClip = BuildRect(_safeAreaRoot, "InfoClip", Vector2.zero, Vector2.one,
-                new Vector2(0, BuildBarTop + 6), new Vector2(-16, -HudSecondaryTop));
-            _infoClip.gameObject.AddComponent<RectMask2D>();
-            var panel = CreatePanel(_infoClip, "InfoPanel", new Vector2(1, 0), Vector2.one,
-                new Vector2(-InfoPanelWidth, 0), Vector2.zero,
-                UiTheme.PanelSolid);
-            UiTheme.Round(panel.GetComponent<Image>());
-            _infoPanel = (RectTransform)panel.transform;
-            _infoPanel.anchoredPosition += new Vector2(InfoPanelWidth, 0);
+            _infoPanel = XUi.Panel();
+            _infoPanel.AddToClassList("x-inspector");
+            var header = HudBox("x-inspector__header");
+            var artwork = HudBox("x-inspector__art");
+            _infoBadge = new XImage { pickingMode = PickingMode.Ignore, scaleMode = ScaleMode.ScaleToFit };
+            _infoBadge.AddToClassList("x-inspector__picture");
+            _infoGlyph = HudIcon(UiIcon.Info, "x-inspector__glyph");
+            artwork.Add(_infoBadge);
+            artwork.Add(_infoGlyph);
+            header.Add(artwork);
+            var heading = HudBox("x-inspector__heading");
+            heading.Add(_infoTitle = HudText("", XUi.Title, "x-inspector__wrap"));
+            heading.Add(_infoSubtitle = HudText("", XUi.Secondary, "x-inspector__wrap"));
+            header.Add(heading);
+            var close = XUi.IconButton(UiIcon.Close, CloseInfoView);
+            close.tooltip = UiText.Cancel;
+            close.AddToClassList("x-inspector__close");
+            header.Add(close);
+#if XCITY_CAPTURE_PREVIEW
+            _infoClose = close;
+#endif
+            _infoPanel.Add(header);
 
-            _infoBadge = BuildDecoration(_infoPanel, "Badge", new Vector2(0, 1), new Vector2(0, 1),
-                new Vector2(14, -54), new Vector2(54, -14), UiTheme.Button);
-            UiTheme.Round(_infoBadge, 10f, outline: false);
-            _infoGlyph = BuildLabel(_infoBadge.transform, "", 24, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-            _infoGlyph.font = UiTheme.IconFont;
-            _infoGlyph.resizeTextForBestFit = false;
-
-            _infoTitle = BuildLabel(_infoPanel, UiText.InfoTitle, UiTheme.BodySize, new Vector2(0, 1), Vector2.one,
-                new Vector2(64, -37), new Vector2(-58, -10), TextAnchor.MiddleLeft);
-            _infoTitle.fontStyle = FontStyle.Bold;
-            _infoSubtitle = BuildLabel(_infoPanel, "", UiTheme.TinySize - 1, new Vector2(0, 1), Vector2.one,
-                new Vector2(64, -55), new Vector2(-58, -37), TextAnchor.MiddleLeft);
-            _infoSubtitle.color = UiTheme.TextMuted;
-
-            Button close = CreateIconButton(_infoPanel, UiIcon.Close, "CloseInfo", 20);
-            var closeRect = (RectTransform)close.transform;
-            closeRect.anchorMin = closeRect.anchorMax = Vector2.one;
-            closeRect.offsetMin = new Vector2(-UiTheme.MinTouch - 10, -UiTheme.MinTouch - 10);
-            closeRect.offsetMax = new Vector2(-10, -10);
-            close.onClick.AddListener(CloseInfoView);
-
-            var divider = BuildDecoration(_infoPanel, "Divider", new Vector2(0, 1), Vector2.one,
-                new Vector2(14, -67), new Vector2(-14, -66), UiTheme.Divider);
-            divider.raycastTarget = false;
-
-            var scrollArea = BuildDecoration(_infoPanel, "InfoScroll", Vector2.zero, Vector2.one,
-                new Vector2(14, UiTheme.MinTouch + 18), new Vector2(-14, -74), Color.clear);
-            scrollArea.raycastTarget = true;
-            var viewport = _infoViewport = scrollArea.rectTransform;
-            viewport.gameObject.AddComponent<RectMask2D>();
-            var scroll = viewport.gameObject.AddComponent<ScrollRect>();
-            scroll.viewport = viewport;
-            scroll.horizontal = false;
-            scroll.movementType = ScrollRect.MovementType.Clamped;
-            SetupInspectorScrollIndicator(viewport, scroll);
-
-            var content = CreateInspectorContent("V2InfoActions");
-            scroll.content = content;
-            _infoBody = AddInspectorText(content);
+            var content = new ScrollView(ScrollViewMode.Vertical);
+            content.AddToClassList("x-inspector__scroll");
+            content.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+            content.verticalScrollerVisibility = ScrollerVisibility.Hidden;
+            _infoPanel.Add(content);
+            content.Add(_infoCapacity = HudText("", XUi.Caption, "x-inspector__wrap"));
+            content.Add(_infoUsage = new Progress(0f) { pickingMode = PickingMode.Ignore });
+            content.Add(_infoServices = HudBox("x-inspector__status"));
+            _infoServices.Add(_infoPower = XUi.Chip(UiText.InspectorElectricity, ChipKind.Good));
+            _infoServices.Add(_infoWater = XUi.Chip(UiText.InspectorWater, ChipKind.Good));
+            _infoServices.Add(_infoRoad = XUi.Chip(UiText.InspectorRoad, ChipKind.Good));
+            content.Add(_infoFleet = HudText("", XUi.Body, "x-inspector__wrap"));
+            content.Add(_infoBody = HudText("", XUi.Body, "x-inspector__wrap"));
+            _entityActionV2 = XUi.Button(UiText.UiKitApply, BeginEntityActionV2, ButtonKind.Primary);
+            content.Add(_entityActionV2);
             SetupEntityControlsV2(content);
-            _entityActionV2 = CreateUiPrimaryButton(content, UiText.UiKitApply, BeginEntityActionV2);
-            _entityActionV2.gameObject.SetActive(false);
-
-            _infoPanel.gameObject.SetActive(false);
+            SetShown(_infoPanel, false);
+            _hud.Add(_infoPanel);
             RefreshInfoViewHUD();
         }
 
-        private void FitInfoPanel()
+        private void RefreshInspectorBuilding(BuildingEntity building, int occupied, int capacity, string metric)
         {
-            if (_infoPanel == null || _safeAreaRoot == null) return;
-            float targetWidth = _safeAreaRoot.rect.width >= 960f ? InfoPanelTabletWidth : InfoPanelWidth;
-            if (Mathf.Approximately(targetWidth, _activeInfoPanelWidth)) return;
-            _activeInfoPanelWidth = targetWidth;
-            _infoPanel.offsetMin = new Vector2(-targetWidth, 0f);
-            _infoPanel.offsetMax = Vector2.zero;
-            if (_infoSlide == null)
+            var image = building.Id.IsValid ? FindBuildArt("model/" + (int)building.Model) : default;
+            image.Show(_infoBadge);
+            SetShown(_infoGlyph, image.Texture == null);
+            SetShown(_infoServices, building.Id.IsValid);
+            RefreshChip(_infoPower, building.Powered, UiText.InspectorElectricity, UiText.InspectionMissingPower);
+            RefreshChip(_infoWater, building.Watered && !building.DirtyWater, UiText.InspectorWater,
+                building.DirtyWater ? UiText.UtilityDiagnosis(UtilityIssue.PollutedWater) : UiText.InspectionMissingWater);
+            bool road = building.ParentBuildingId.IsValid || !BuildingManagerV2.NeedsRoad(building.Model) || building.NetworkId != 0;
+            RefreshChip(_infoRoad, road, UiText.InspectorRoad, UiText.InspectionMissingRoad);
+            SetShown(_infoCapacity, capacity > 0);
+            SetShown(_infoUsage, capacity > 0);
+            if (capacity > 0)
             {
-                float shownX = -targetWidth * _infoPanel.pivot.x;
-                _infoPanel.anchoredPosition = new Vector2(_infoOpen ? shownX : shownX + targetWidth, _infoPanel.anchoredPosition.y);
+                _infoCapacity.text = UiText.InspectorCapacity(metric, occupied, capacity);
+                _infoUsage.Value = (float)occupied / capacity;
+            }
+
+            int fleet = _worldV2.Emergency?.FleetSize(building.Id) ?? 0;
+            SetShown(_infoFleet, fleet > 0);
+            if (fleet > 0)
+                _infoFleet.text = UiText.EmergencyFleet(fleet, _worldV2.Emergency.Deployed(building.Id), _worldV2.Emergency.Notice(building.Id));
+
+            static void RefreshChip(Label chip, bool good, string present, string missing)
+            {
+                chip.text = good ? present : missing;
+                chip.EnableInClassList("x-chip--good", good);
+                chip.EnableInClassList("x-chip--warning", !good);
             }
         }
 
-        private RectTransform CreateInspectorContent(string name)
+        private void UpdateInspectedOutline(bool visible, BuildingEntity building)
         {
-            var root = CreateInspectorContent(_infoViewport, name);
-            var layout = root.GetComponent<VerticalLayoutGroup>();
-            layout.spacing = UiTheme.SpaceLarge;
-            layout.padding = new RectOffset(0, UiTheme.SpaceLarge, UiTheme.SpaceSmall, UiTheme.SpaceMedium);
-            return root;
+            if (!visible || !building.Id.IsValid)
+            {
+                if (_inspectedOutline != null) _inspectedOutline.enabled = _inspectedHalo.enabled = false;
+                return;
+            }
+            if (_inspectedOutline == null)
+            {
+                _inspectedHalo = MakeOutline("Selected building halo", new Color(.235f, .812f, .753f, .22f));
+                _inspectedOutline = MakeOutline("Selected building", new Color(.235f, .812f, .753f));
+            }
+            System.Span<Vec2> corners = stackalloc Vec2[4];
+            building.Footprint.GetCorners(corners);
+            for (int i = 0; i < 4; i++)
+            {
+                Vec2 point = corners[i];
+                float y = _worldV2.City.Terrain.SampleHeight(point.X, point.Z) + .12f;
+                _inspectedOutline.SetPosition(i, new Vector3(point.X, y + .02f, point.Z));
+                _inspectedHalo.SetPosition(i, new Vector3(point.X, y, point.Z));
+            }
+            _inspectedOutline.enabled = _inspectedHalo.enabled = true;
         }
 
-        private static void SetupInspectorScrollIndicator(RectTransform viewport, ScrollRect scroll)
+        private LineRenderer MakeOutline(string label, Color tint)
         {
-            var track = BuildDecoration(viewport, "ScrollIndicator", Vector2.right, Vector2.one,
-                new Vector2(-5f, UiTheme.SpaceSmall), new Vector2(-1f, -UiTheme.SpaceSmall), UiTheme.Divider);
-            track.raycastTarget = false;
-            var handle = BuildDecoration(track.transform, "Handle", Vector2.zero, Vector2.one,
-                Vector2.zero, Vector2.zero, UiTheme.TextMuted);
-            handle.raycastTarget = false;
-            UiTheme.Round(handle, 2f, outline: false);
-            var indicator = track.gameObject.AddComponent<Scrollbar>();
-            indicator.handleRect = handle.rectTransform;
-            indicator.direction = Scrollbar.Direction.BottomToTop;
-            indicator.interactable = false;
-            indicator.transition = Selectable.Transition.None;
-            scroll.verticalScrollbar = indicator;
-            scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
+            var line = new GameObject(label).AddComponent<LineRenderer>();
+            line.transform.SetParent(transform, false);
+            line.sharedMaterial = ReviewGuideMaterialV2;
+            line.startColor = line.endColor = tint;
+            line.loop = true;
+            line.positionCount = 4;
+            line.numCornerVertices = 2;
+            return line;
+        }
+
+        private void SyncInspectedOutlineWidth()
+        {
+            if (_inspectedOutline == null || !_inspectedOutline.enabled) return;
+            float distance = Mathf.Max(1f, Vector3.Dot(_inspectedOutline.GetPosition(0) - _cam.transform.position, _cam.transform.forward));
+            float unitsPerPoint = 2f * distance * Mathf.Tan(_cam.fieldOfView * Mathf.Deg2Rad * .5f) * _ui.PixelsPerUnit / Screen.height;
+            _inspectedOutline.widthMultiplier = 2f * unitsPerPoint;
+            _inspectedHalo.widthMultiplier = 7f * unitsPerPoint;
         }
 
         private static RectTransform CreateInspectorContent(Transform parent, string name)
@@ -182,7 +193,7 @@ namespace XCity
             return text;
         }
 
-        private static Button AddInspectorButton(Transform content, string name, System.Action action, out Text text)
+        private static LegacyButton AddInspectorButton(Transform content, string name, System.Action action, out Text text)
         {
             var button = CreateUiSecondaryButton(content, "", () => action());
             button.name = name;
@@ -190,20 +201,6 @@ namespace XCity
             text.alignment = TextAnchor.MiddleLeft;
             text.supportRichText = false;
             return button;
-        }
-
-        private void ResetInfoDemolition()
-        {
-            if (!_infoDemolition.HasValue) return;
-            _infoDemolition = null;
-            if (_infoDemolitionTimeout != null)
-            {
-                StopCoroutine(_infoDemolitionTimeout);
-                _infoDemolitionTimeout = null;
-            }
-            StyleUiButton(_infoDemolish, InfoDemolitionTint);
-            _infoDemolishIcon.gameObject.SetActive(true);
-            _infoDemolishLabel.text = UiText.Bulldoze;
         }
 
         private void CloseInfoView()
@@ -221,22 +218,5 @@ namespace XCity
             if (_infoPanel != null && _worldV2 != null) RefreshInspectorV2();
         }
 
-        // Problems read red, healthy states green, everything else stays neutral.
-
-        private IEnumerator SlideInfoView(bool open)
-        {
-            float width = _activeInfoPanelWidth;
-            float shownX = -width * _infoPanel.pivot.x;
-            float target = open ? shownX : shownX + width;
-            while (_infoPanel.anchoredPosition.x != target)
-            {
-                Vector2 position = _infoPanel.anchoredPosition;
-                position.x = Mathf.MoveTowards(position.x, target, 1600f * Time.unscaledDeltaTime);
-                _infoPanel.anchoredPosition = position;
-                yield return null;
-            }
-            if (!open) _infoPanel.gameObject.SetActive(false);
-            _infoSlide = null;
-        }
     }
 }

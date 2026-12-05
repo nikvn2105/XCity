@@ -972,6 +972,23 @@ namespace XCity
         public const string WorldMap = "Toàn bản đồ";
         public const string Close = "Đóng";
         public const string Locked = "Khóa";
+        internal const string InspectorElectricity = "Có điện";
+        internal const string InspectorWater = "Có nước";
+        internal const string InspectorRoad = "Nối đường";
+        internal const string InspectorResidents = "Dân cư";
+        internal static string InspectorCapacity(string metric, int occupied, int capacity) => $"{metric} · {occupied:N0}/{capacity:N0}";
+        internal static string InspectorLevel(string kind, int level) => level > 0 ? $"{kind} · Cấp {level}" : kind;
+        internal static string InspectorBuildingType(CellType type) => type switch
+        {
+            CellType.Residential => Residential,
+            CellType.Commercial => Commercial,
+            CellType.Industrial => Industrial,
+            CellType.School => Education,
+            CellType.FarmField => FarmField,
+            _ => Services
+        };
+        internal static string InspectorFleetCapacity(int capacity) => $"Đội xe tối đa: {capacity:N0}";
+
         public const string InfoTitle = "Thông tin ô";
         public const string FocusInspectedCell = "Xem gần";
         internal const string RemoveExtensionFirst = "Hãy phá phần mở rộng trước khi phá công trình chính.";

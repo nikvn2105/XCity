@@ -66,7 +66,7 @@ namespace XCity
             if (GrowthOutlookOpen) throw new InvalidOperationException("The growth outlook did not close.");
 
             ToggleBuildPicker(_overlayCategory);
-            if (_openBuildCategory != _overlayCategory || !_buildPicker.gameObject.activeInHierarchy)
+            if (_openBuildCategory != _overlayCategory || !Shown(_buildPicker))
                 throw new InvalidOperationException("The HUD overlay button did not open the overlay picker.");
 
             var economy = _worldV2.City.Economy;

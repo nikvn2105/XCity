@@ -208,8 +208,6 @@ namespace XCity
                 BuildTool.MetroRoute => UiText.MetroRouteHint,
                 BuildTool.FerryRoute => UiText.FerryHint,
                 BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute => UiText.RailRouteHint,
-                BuildTool.RailYard => UiText.RailYardHint,
-                BuildTool.PortYard => UiText.PortYardHint,
                 BuildTool.Overpass => UiText.OverpassHint,
                 BuildTool.AvenueOverpass => UiText.AvenueOverpassHint,
                 BuildTool.Rail => UiText.RailTrackHint,
@@ -272,7 +270,8 @@ namespace XCity
         private bool InspectorToolV2 => _activeTool is BuildTool.SchoolExtensionV2 or BuildTool.FarmExtensionV2 or BuildTool.TrainPurchaseV2;
         private V2.EntityId _actionOwnerV2, _destinationV2;
         private Vec2 _actionPointV2;
-        private Button _entityActionV2, _applyEntityActionV2;
+        private ToolButton _entityActionV2;
+        private Button _applyEntityActionV2;
         private GameObject _entityReviewV2;
 
         private void BeginEntityActionV2()
@@ -580,7 +579,6 @@ namespace XCity
                 return;
             }
             else if (TransitRouteToolV2) { TapRouteStopV2(point); return; }
-            else if (_activeTool is BuildTool.RailYard or BuildTool.PortYard) TapYardV2(point);
             else if (_activeTool == BuildTool.RoadEdit) { OpenRoadEditV2(point); return; }
             else if (_activeTool == BuildTool.TrafficLight) { ReviewTrafficLightV2(point); return; }
             else if (ManualPlacementToolV2)
@@ -681,7 +679,7 @@ namespace XCity
 
         private bool ManualPlacementToolV2 => _activeBuildingModel != BuildingModel.Default &&
             !PanToolV2 && !UsingDeepZoning && !PolygonToolV2 && !TransitRouteToolV2 &&
-            _activeTool is not (BuildTool.RailYard or BuildTool.PortYard or BuildTool.Bulldoze);
+            _activeTool != BuildTool.Bulldoze;
 
         private GameObject _buildingGhostV2, _buildPlacementV2;
         private Mesh _buildingGhostMeshV2;
@@ -781,7 +779,8 @@ namespace XCity
         {
             if (_entityActionV2 == null) return;
             var city = _worldV2.City;
-            string title = null, subtitle = "", body = "";
+            string title = null, subtitle = "", body = "", capacityMetric = "";
+            int occupied = 0, capacity = 0;
             bool hasBuilding = city.Buildings.TryGet(_inspectBuildingV2, out var building);
             if (city.Districts.TryGetSummary(_inspectDistrictV2, out var selectedDistrict))
             {
@@ -791,23 +790,31 @@ namespace XCity
             else if (hasBuilding)
             {
                 title = building.ExtensionKind == BuildingExtensionKind.None ? BuildingCatalog.Get(building.Model).Name : UiText.CampusKind(building.ExtensionKind);
-                subtitle = $"#{building.Id}";
-                body = UiText.BuildingServices(building.ResidentCount, building.Powered, building.Watered);
+                string kind = building.ExtensionKind == BuildingExtensionKind.None ? UiText.InspectorBuildingType(building.Type) : UiText.CampusSlots;
+                subtitle = UiText.InspectorLevel(kind, building.Level);
+                occupied = building.ResidentCount;
+                capacity = HousingRules.Capacity(UtilitiesV2.Facts(building));
+                capacityMetric = UiText.InspectorResidents;
                 if (!building.ParentBuildingId.IsValid && CampusCatalog.TryLayout(building, out var campus))
                 {
-                    body += "\n" + UiText.CampusSummary(city.Buildings.CountExtensions(building.Id), campus.Slots.Length,
-                        city.Buildings.FleetLimits.MaxVehicles(building.Id));
+                    int extensions = city.Buildings.CountExtensions(building.Id);
+                    int fleetLimit = city.Buildings.FleetLimits.MaxVehicles(building.Id);
+                    if (capacity == 0)
+                    {
+                        occupied = extensions;
+                        capacity = campus.Slots.Length;
+                        capacityMetric = UiText.CampusSlots;
+                    }
+                    if (fleetLimit > 0 && (_worldV2.Emergency?.FleetSize(building.Id) ?? 0) == 0)
+                        body = UiText.InspectorFleetCapacity(fleetLimit);
                     if (building.Model == BuildingModel.FarmWarehouse)
-                        body += "\n" + UiText.CampusStorage(CityBuildRules.FarmWarehouseCapacity *
-                            city.Buildings.CapacityPercent(building.Id,BuildingExtensionKind.Silo) / 100);
+                        AddDetail(UiText.CampusStorage(CityBuildRules.FarmWarehouseCapacity *
+                            city.Buildings.CapacityPercent(building.Id, BuildingExtensionKind.Silo) / 100));
                     if (building.Model is BuildingModel.CargoPort or BuildingModel.RailStation)
-                        body += "\n" + UiText.CampusContainers(city.Buildings.CountExtensions(building.Id, BuildingExtensionKind.ContainerYard) * CampusCatalog.ContainersPerYard, 3 * CampusCatalog.ContainersPerYard);
+                        AddDetail(UiText.CampusContainers(city.Buildings.CountExtensions(building.Id, BuildingExtensionKind.ContainerYard) *
+                            CampusCatalog.ContainersPerYard, 3 * CampusCatalog.ContainersPerYard));
                 }
-                if (city.Districts.TryGetSummary(building.DistrictId, out var district))
-                    body += "\n" + district.Name;
-                int fleet = _worldV2.Emergency?.FleetSize(building.Id) ?? 0;
-                if (fleet > 0)
-                    body += "\n" + UiText.EmergencyFleet(fleet, _worldV2.Emergency.Deployed(building.Id), _worldV2.Emergency.Notice(building.Id));
+                if (city.Districts.TryGetSummary(building.DistrictId, out var district)) AddDetail(district.Name);
             }
             else if (city.Transit.TryGetStop(_inspectBusStopV2, out _))
             {
@@ -816,39 +823,40 @@ namespace XCity
             else if (city.Roads.TryGetEdge(_inspectRoadV2, out var edge))
             {
                 title = UiText.RoadKind(edge.Kind);
-                subtitle = $"#{edge.Id} · {edge.Length:N1} m";
+                subtitle = UiText.FormatDistance(edge.Length);
                 body = UiText.Elevation(edge.Elevation);
             }
             else if (city.Zones.TryGetSlot(_inspectZoneV2, out var slot))
             {
                 title = UiText.ZoneCategory(slot.Category);
-                subtitle = $"#{slot.Id}";
                 body = UiText.Density(slot.Density);
                 if (slot.Category != ZoneCategory.None && !slot.OccupyingBuilding.IsValid)
                     body += "\n" + (slot.Row > 0 ? UiText.ZoneInteriorRow :
                         UiText.ZoneGrowth(city.Economy.GrowthReason(slot), slot.Category));
             }
 
-            bool open = title != null && ViewingMap;
+            bool open = title != null && ViewingMap && _openBuildCategory == null && !MainMenuOpen;
             if (open)
             {
                 _infoTitle.text = title;
                 _infoSubtitle.text = subtitle;
+                SetShown(_infoSubtitle, subtitle.Length > 0);
                 _infoBody.text = body;
-                _infoBody.gameObject.SetActive(true);
+                SetShown(_infoBody, body.Length > 0);
+                RefreshInspectorBuilding(hasBuilding ? building : default, capacity > 0 ? occupied : 0, capacity, capacityMetric);
+                RefreshEntityControlsV2(building);
             }
-            if (open) RefreshEntityControlsV2(building);
-            bool action = open && !building.ParentBuildingId.IsValid &&
+            bool action = open && hasBuilding && !building.ParentBuildingId.IsValid &&
                 (building.Model == BuildingModel.RailStation ||
                     building.Type != CellType.FarmField && (building.Model == BuildingModel.RiceFarm || building.Model == BuildingModel.VegetableFarm));
-            _entityActionV2.gameObject.SetActive(action);
-            if (action) UiButtonCaption(_entityActionV2).text = building.Type == CellType.School ? UiText.SchoolWingButton :
-                building.Model == BuildingModel.RailStation ? UiText.RailBuy : UiText.FarmExpand;
-            if (_infoOpen == open) return;
+            SetShown(_entityActionV2, action);
+            if (action) _entityActionV2.text = building.Model == BuildingModel.RailStation ? UiText.RailBuy : UiText.FarmExpand;
             _infoOpen = open;
-            if (_infoSlide != null) StopCoroutine(_infoSlide);
-            if (open) _infoPanel.gameObject.SetActive(true);
-            _infoSlide = StartCoroutine(SlideInfoView(open));
+            _hud.EnableInClassList("x-hud--inspecting", open);
+            SetShown(_infoPanel, open);
+            UpdateInspectedOutline(open, hasBuilding ? building : default);
+
+            void AddDetail(string detail) => body = body.Length == 0 ? detail : body + "\n" + detail;
         }
 
         private LineRenderer GuideV2()
@@ -862,15 +870,23 @@ namespace XCity
             return _guideV2;
         }
 
+        private Material ReviewGuideMaterialV2
+        {
+            get
+            {
+                if (_reviewGuideMaterialV2 == null)
+                {
+                    _reviewGuideMaterialV2 = new Material(Resources.Load<Shader>("XCityOverlay"));
+                    _reviewGuideMaterialV2.SetFloat("_UseVertexAlpha", 1);
+                }
+                return _reviewGuideMaterialV2;
+            }
+        }
+
         private LineRenderer ReviewGuideV2(Color color)
         {
-            if (_reviewGuideMaterialV2 == null)
-            {
-                _reviewGuideMaterialV2 = new Material(Resources.Load<Shader>("XCityOverlay"));
-                _reviewGuideMaterialV2.SetFloat("_UseVertexAlpha", 1);
-            }
             var line = GuideV2();
-            line.sharedMaterial = _reviewGuideMaterialV2;
+            line.sharedMaterial = ReviewGuideMaterialV2;
             line.startColor = line.endColor = color;
             return line;
         }

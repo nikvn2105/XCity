@@ -25,7 +25,11 @@ namespace XCity
             }
 
             yield return null;
-            try { VerifyCameraControlLayout(); }
+            try
+            {
+                VerifyCameraControlLayout();
+                OpenWidestBuildPicker();
+            }
             catch (Exception error)
             {
                 Debug.LogException(error);
@@ -34,6 +38,20 @@ namespace XCity
             }
             yield return new WaitForEndOfFrame();
             Texture2D image = null;
+            try
+            {
+                if (!Shown(_buildPicker) || _buildPicker.worldBound.width <= 0f ||
+                    _buildPicker.worldBound.Overlaps(_cameraCluster.worldBound))
+                    throw new InvalidOperationException("The build picker is missing or covers the camera controls.");
+                CloseBuildPicker();
+            }
+            catch (Exception error)
+            {
+                Debug.LogException(error);
+                Application.Quit(1);
+                yield break;
+            }
+            yield return new WaitForEndOfFrame();
             try
             {
                 image = ScreenCapture.CaptureScreenshotAsTexture();
@@ -83,6 +101,10 @@ namespace XCity
             if (slow.yMax > look.yMin || Mathf.Abs(slow.center.x - look.center.x) > pixel)
                 throw new InvalidOperationException("SloMo must sit directly above the look ring.");
 
+        }
+
+        private void OpenWidestBuildPicker()
+        {
             BuildCategory widest = null;
             foreach (var category in _buildCategories)
             {
@@ -92,11 +114,6 @@ namespace XCity
             }
             if (widest == null) throw new InvalidOperationException("No build picker to open.");
             OpenBuildPicker(widest);
-            Canvas.ForceUpdateCanvases();
-            Rect picker = ScreenBounds(_buildPickerRect);
-            if (!_buildPicker.gameObject.activeInHierarchy || picker.Overlaps(PanelToScreen(_cameraCluster.worldBound)))
-                throw new InvalidOperationException("The build picker covers the camera controls.");
-            CloseBuildPicker();
         }
 
         private void VerifyCameraControlReach()
@@ -127,20 +144,6 @@ namespace XCity
             if (hits.Count > 0)
                 throw new InvalidOperationException($"{hits[0].gameObject.name} covers the camera control at {screen}.");
             if (!_ui.Covers(screen)) throw new InvalidOperationException($"The camera control at {screen} lets taps through.");
-        }
-
-        // Panel units have their origin at the top left; screen pixels at the bottom left.
-        private Rect PanelToScreen(Rect bounds)
-        {
-            float s = _ui.PixelsPerUnit;
-            return new Rect(bounds.x * s, Screen.height - bounds.yMax * s, bounds.width * s, bounds.height * s);
-        }
-
-        private static Rect ScreenBounds(RectTransform control)
-        {
-            var corners = new Vector3[4];
-            control.GetWorldCorners(corners);
-            return Rect.MinMaxRect(corners[0].x, corners[0].y, corners[2].x, corners[2].y);
         }
 
         private static Rect BoundsOnCanvas(RectTransform control)
