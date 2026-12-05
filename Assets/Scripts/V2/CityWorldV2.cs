@@ -125,6 +125,8 @@ namespace XCity.V2
             _remainder = city.Clock.TickRemainder;
             _root = new GameObject("Continuous city").transform;
             _root.SetParent(parent, false);
+            if (city.Terrain.WorldSize > 0f)
+                Shader.SetGlobalFloat("_XCityWorldInvSize", 1f / city.Terrain.WorldSize);
             if (city.Terrain.TerrainRevision == 0) _outerSea = BuildOuterSea(water, city.Terrain.WorldSize);
             else _skirt = new TerrainChunkRendererV2.OutsideWorldSkirt(city.Terrain, _root, surface);
             _glow = new Material(Resources.Load<Shader>("XCityGlow"));

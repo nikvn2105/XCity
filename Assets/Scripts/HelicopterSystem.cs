@@ -8,6 +8,8 @@ namespace XCity
 {
     internal sealed class HelicopterSystem : IDisposable
     {
+        private const MeshUpdateFlags DynamicMeshFlags =
+            MeshUpdateFlags.DontValidateIndices | MeshUpdateFlags.DontRecalculateBounds;
         private const int MaxVisibleParked = 12;
         private const float SkidClearance = 0.39f;
         private const float StrobeFreq = 5f;
@@ -91,6 +93,8 @@ namespace XCity
         private Vector3[] _renderNormals = Array.Empty<Vector3>();
         private Color32[] _renderColors = Array.Empty<Color32>();
         private int[] _renderTriangles = Array.Empty<int>();
+        private int _vertexCount;
+        private int _triangleCount;
 
         private bool _fleetDirty = true;
         private bool _topologyDirty = true;
@@ -138,10 +142,11 @@ namespace XCity
             _buildings = buildings;
             _emergency = emergency;
             _span = buildings.Terrain.WorldSize;
-            _mapBounds = new Bounds(new Vector3(_span / 2, 0, _span / 2), new Vector3(_span, 512, _span));
+            _mapBounds = new Bounds(new Vector3(_span * 0.5f, 224f, _span * 0.5f), new Vector3(_span, 576f, _span));
 
             _mesh = new Mesh { name = "CityHelicopters" };
             _mesh.MarkDynamic();
+            _mesh.bounds = _mapBounds;
 
             _go = new GameObject("Helicopters");
             _go.transform.SetParent(parent, false);
@@ -350,13 +355,15 @@ namespace XCity
                     totalTris += tpl.Triangles.Length;
                 }
 
-                if (_renderVertices.Length != totalVerts)
+                _vertexCount = totalVerts;
+                _triangleCount = totalTris;
+                if (_renderVertices.Length < totalVerts)
                 {
                     _renderVertices = new Vector3[totalVerts];
                     _renderNormals = new Vector3[totalVerts];
                     _renderColors = new Color32[totalVerts];
                 }
-                if (_renderTriangles.Length != totalTris)
+                if (_renderTriangles.Length < totalTris)
                     _renderTriangles = new int[totalTris];
 
                 int vOffset = 0;
@@ -434,19 +441,21 @@ namespace XCity
             if (_topologyDirty)
             {
                 _mesh.Clear();
-                _mesh.vertices = _renderVertices;
-                _mesh.normals = _renderNormals;
-                _mesh.colors32 = _renderColors;
-                _mesh.triangles = _renderTriangles;
+                if (_vertexCount > 0)
+                {
+                    _mesh.SetVertices(_renderVertices, 0, _vertexCount, DynamicMeshFlags);
+                    _mesh.SetNormals(_renderNormals, 0, _vertexCount, DynamicMeshFlags);
+                    _mesh.SetColors(_renderColors, 0, _vertexCount, DynamicMeshFlags);
+                    _mesh.SetTriangles(_renderTriangles, 0, _triangleCount, 0, false, 0);
+                }
                 _mesh.bounds = _mapBounds;
                 _topologyDirty = false;
             }
-            else
+            else if (_vertexCount > 0)
             {
-                _mesh.vertices = _renderVertices;
-                _mesh.normals = _renderNormals;
-                if (updateColors) _mesh.colors32 = _renderColors;
-                _mesh.bounds = _mapBounds;
+                _mesh.SetVertices(_renderVertices, 0, _vertexCount, DynamicMeshFlags);
+                _mesh.SetNormals(_renderNormals, 0, _vertexCount, DynamicMeshFlags);
+                if (updateColors) _mesh.SetColors(_renderColors, 0, _vertexCount, DynamicMeshFlags);
             }
         }
 

@@ -85,7 +85,7 @@ Shader "XCity/Sky"
                     return fixed4(col, 1.0);
                 }
 
-                float t = max(_Time.y, _XCityTime);
+                float t = _XCityTime;
                 float3 sunDir = normalize(_XCitySunDir.xyz + float3(0.0, 1e-5, 0.0)); // never normalize zero
                 float sunDot = saturate(dot(d, sunDir));
                 float sunAbove = smoothstep(-0.14, 0.08, sunDir.y);

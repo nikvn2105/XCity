@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -455,6 +456,7 @@ namespace XCity
         // Both builders carry building surface data. Rotate the source around its local origin first.
         internal void AppendTranslated(MeshBuilder source, Vector3 translation)
         {
+            if (_surfaceTypes == null || source._surfaceTypes == null) throw new InvalidOperationException("Both builders need building surface data.");
             int offset = _vertices.Count;
             foreach (var vertex in source._vertices) _vertices.Add(vertex + translation);
             _normals.AddRange(source._normals);
@@ -465,6 +467,7 @@ namespace XCity
 
         internal void AppendTriangleTranslated(MeshBuilder source, int triangle, Vector3 translation)
         {
+            if (_surfaceTypes == null || source._surfaceTypes == null) throw new InvalidOperationException("Both builders need building surface data.");
             for (int corner = 0; corner < 3; corner++)
             {
                 int index = source._triangles[triangle * 3 + corner];

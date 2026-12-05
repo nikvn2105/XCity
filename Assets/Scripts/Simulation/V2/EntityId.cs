@@ -104,6 +104,7 @@ namespace XCity.V2
                 if (i < _highWater)
                 {
                     int pos = Array.IndexOf(_freeStack, i, 0, _freeTop);
+                    if (pos < 0) throw new InvalidOperationException("Free list does not hold slot " + i + ".");
                     _freeStack[pos] = _freeStack[--_freeTop];
                 }
                 else
