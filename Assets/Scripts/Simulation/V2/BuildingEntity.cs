@@ -115,6 +115,16 @@ namespace XCity.V2
             return found;
         }
 
+        internal bool TryGetAudioSource(EntityId id, out Vec3 position, out CellType type, out bool park, out BuildingModel model)
+        {
+            bool found = _entities.TryGet(id, out var building);
+            position = building.Position;
+            type = building.Type;
+            model = building.Model;
+            park = found && ParkCatalog.IsPark(building.Model);
+            return found;
+        }
+
         public void CopyIds(List<EntityId> ids) => _entities.CopyAliveIds(ids);
         public bool TryGet(EntityId id, out BuildingEntity b)
         {
