@@ -48,8 +48,8 @@ namespace XCity
             Color32 bootTop, Color32 lowerHull, Color32 upperHull, Color32 deckColor)
         {
             const float keel = -0.16f;
-            float bootTopY = Mathf.Min(freeboard * 0.34f, 0.24f);
-            float gunwaleY = freeboard - 0.12f;
+            float bootTopY = freeboard > 1.2f ? freeboard * 0.32f : Mathf.Min(freeboard * 0.34f, 0.24f);
+            float gunwaleY = freeboard > 1.2f ? freeboard - 0.16f : freeboard - 0.12f;
             float zShoulder = sternLen * 0.5f;
             float zMidBow = zShoulder + bowLen * 0.52f;
             float zBow = zShoulder + bowLen;

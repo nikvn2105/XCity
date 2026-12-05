@@ -8,6 +8,20 @@ namespace XCity
         private const float TineY = .01f, TineThickness = .045f;
         internal const float CargoCenterHeight = TineY + TineThickness * .5f + IntermodalContainerMesh.HalfHeight;
 
+        internal static Vector3 RealScale
+        {
+            get
+            {
+                VehicleDimensions dim = VehicleScaleCatalog.Get(VehicleModelKind.Forklift);
+                // Base authored geometry spans 0.74m (W) x 0.995m (H) x 1.50m (L including forks).
+                VehicleScaleCatalog.ComputeNonUniformScale(
+                    dim.Width, dim.Height, dim.Length,
+                    0.74f, 0.995f, 1.50f,
+                    out float sx, out float sy, out float sz);
+                return new Vector3(sx, sy, sz);
+            }
+        }
+
         internal static void Build(MeshBuilder builder, out Mesh body, out Mesh forks)
         {
             var yellow = new Color32(234, 175, 39, 255);
@@ -34,6 +48,25 @@ namespace XCity
                 builder.AddBox(new Vector3(.115f * side, TineY, .64f), new Vector3(.075f, TineThickness, .54f), steel, steel);
             forks = new Mesh { name = "Forklift carriage" };
             builder.ApplyTo(forks);
+
+            Vector3 scale = RealScale;
+            ScaleMesh(body, scale);
+            ScaleMesh(forks, scale);
+        }
+
+        private static void ScaleMesh(Mesh mesh, Vector3 scale)
+        {
+            Vector3[] verts = mesh.vertices;
+            Vector3[] norms = mesh.normals;
+            var inv = new Vector3(1f / scale.x, 1f / scale.y, 1f / scale.z);
+            for (int i = 0; i < verts.Length; i++)
+            {
+                verts[i] = Vector3.Scale(verts[i], scale);
+                norms[i] = Vector3.Scale(norms[i], inv).normalized;
+            }
+            mesh.vertices = verts;
+            mesh.normals = norms;
+            mesh.RecalculateBounds();
         }
     }
 }

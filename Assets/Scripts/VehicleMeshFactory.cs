@@ -24,6 +24,10 @@ namespace XCity
         public float Speed;
         public float WheelRadius;
         public float Length;
+        public float RealWidth;
+        public float RealHeight;
+        public float RealLength;
+        public Vector3 RealScale;
         public Vector3 DriverEye;
         public DriverCabinKind DriverCabin;
         public VehicleCategory Category;
@@ -322,7 +326,8 @@ namespace XCity
 
             VehicleCategory cat = isPolice ? VehicleCategory.Civic : (isTaxi ? VehicleCategory.Commercial : VehicleCategory.Residential);
             var template = Bake(b, tracker, 6.0f, wheelRadius, 1.70f, cat, false, false, isPolice, StrobeBlue, StrobeRed,
-                new Vector3(-0.18f, 0.65f, 0.12f), isPolice ? DriverCabinKind.Police : isTaxi ? DriverCabinKind.Taxi : DriverCabinKind.Sedan);
+                new Vector3(-0.18f, 0.65f, 0.12f), isPolice ? DriverCabinKind.Police : isTaxi ? DriverCabinKind.Taxi : DriverCabinKind.Sedan,
+                isPolice ? VehicleModelKind.Police : VehicleModelKind.Sedan);
             template.CanPark = !isPolice;
             return template;
         }
@@ -365,7 +370,7 @@ namespace XCity
             const float wheelRadius = 0.125f;
             AddFourWheels(b, tracker, 0.38f, 0.58f, wheelRadius, 0.11f);
             return Bake(b, tracker, 5.7f, wheelRadius, 1.94f, category, false, false, false, default, default,
-                new Vector3(-0.19f, 0.72f, 0.35f), DriverCabinKind.Pickup);
+                new Vector3(-0.19f, 0.72f, 0.35f), DriverCabinKind.Pickup, VehicleModelKind.Pickup);
         }
 
         private static VehicleTemplate BuildSuv(Color32 bodyColor)
@@ -397,7 +402,7 @@ namespace XCity
             const float wheelRadius = 0.125f;
             AddFourWheels(b, tracker, 0.38f, 0.56f, wheelRadius, 0.11f);
             var template = Bake(b, tracker, 5.8f, wheelRadius, 1.84f, VehicleCategory.Residential, false, false, false, default, default,
-                new Vector3(-0.19f, 0.72f, 0.2f), DriverCabinKind.Suv);
+                new Vector3(-0.19f, 0.72f, 0.2f), DriverCabinKind.Suv, VehicleModelKind.Suv);
             template.CanPark = true;
             return template;
         }
@@ -436,7 +441,7 @@ namespace XCity
             AddFourWheels(b, tracker, 0.37f, 0.65f, wheelRadius, 0.11f);
 
             return Bake(b, tracker, 6.2f, wheelRadius, 2.08f, VehicleCategory.Civic, false, false, true, StrobeRed, StrobeWhite,
-                new Vector3(-0.2f, 0.7f, 0.76f), DriverCabinKind.Ambulance);
+                new Vector3(-0.2f, 0.7f, 0.76f), DriverCabinKind.Ambulance, VehicleModelKind.Ambulance);
         }
 
         private static VehicleTemplate BuildFireTruck()
@@ -518,7 +523,7 @@ namespace XCity
             AddSixWheels(b, tracker, 0.39f, 0.94f, -0.58f, -0.96f, wheelRadius, 0.12f);
 
             return Bake(b, tracker, 5.6f, wheelRadius, 2.76f, VehicleCategory.Civic, false, false, true, StrobeRed, StrobeWhite,
-                new Vector3(-0.22f, 0.71f, 1.1f), DriverCabinKind.FireEngine);
+                new Vector3(-0.22f, 0.71f, 1.1f), DriverCabinKind.FireEngine, VehicleModelKind.FireTruck);
         }
 
         private static VehicleTemplate BuildContainerSemi(Color32 tractorColor, Color32 containerColor,
@@ -598,7 +603,7 @@ namespace XCity
             AddWheelPart(b, tracker, new Vector3(0.38f, wheelRadius, -1.28f), wheelRadius, 0.14f, PartTrailerWheelRR);
 
             return Bake(b, tracker, 4.3f, wheelRadius, 3.28f, VehicleCategory.Industrial, false, true, false, default, default,
-                new Vector3(-0.21f, 0.74f, 1.29f), DriverCabinKind.ContainerTruck);
+                new Vector3(-0.21f, 0.74f, 1.29f), DriverCabinKind.ContainerTruck, VehicleModelKind.ContainerSemi);
         }
 
         internal static readonly Vector3 ContainerTruckLoadCenter = new Vector3(0f, .395f + IntermodalContainerMesh.HalfHeight, -.52f);
@@ -675,7 +680,7 @@ namespace XCity
             AddWheelPart(b, tracker, new Vector3(0.38f, wheelRadius, -1.26f), wheelRadius, 0.14f, PartTrailerWheelRR);
 
             return Bake(b, tracker, 4.4f, wheelRadius, 3.22f, VehicleCategory.Industrial, false, true, false, default, default,
-                new Vector3(-0.21f, 0.73f, 1.29f), DriverCabinKind.Tanker);
+                new Vector3(-0.21f, 0.73f, 1.29f), DriverCabinKind.Tanker, VehicleModelKind.TankerSemi);
         }
 
         private static VehicleTemplate BuildDumpTruck()
@@ -715,7 +720,7 @@ namespace XCity
             AddSixWheels(b, tracker, 0.38f, 0.78f, -0.48f, -0.86f, wheelRadius, 0.12f);
 
             return Bake(b, tracker, 4.6f, wheelRadius, 2.46f, VehicleCategory.Industrial, false, false, false, default, default,
-                new Vector3(-0.2f, 0.72f, 0.91f), DriverCabinKind.DumpTruck);
+                new Vector3(-0.2f, 0.72f, 0.91f), DriverCabinKind.DumpTruck, VehicleModelKind.DumpTruck);
         }
 
         private static VehicleTemplate BuildGarbageTruck()
@@ -751,7 +756,7 @@ namespace XCity
             AddSixWheels(b, tracker, 0.38f, 0.82f, -0.46f, -0.84f, wheelRadius, 0.12f);
 
             return Bake(b, tracker, 4.2f, wheelRadius, 2.50f, VehicleCategory.Residential, false, false, false, default, default,
-                new Vector3(-0.2f, 0.72f, 0.95f), DriverCabinKind.RefuseTruck);
+                new Vector3(-0.2f, 0.72f, 0.95f), DriverCabinKind.RefuseTruck, VehicleModelKind.GarbageTruck);
         }
 
         private static VehicleTemplate BuildTruck()
@@ -779,7 +784,7 @@ namespace XCity
             AddFourWheels(b, tracker, 0.37f, 0.75f, wheelRadius, 0.12f);
 
             return Bake(b, tracker, 4.5f, wheelRadius, 2.40f, VehicleCategory.Industrial, false, false, false, default, default,
-                new Vector3(-0.19f, 0.66f, 0.91f), DriverCabinKind.BoxTruck);
+                new Vector3(-0.19f, 0.66f, 0.91f), DriverCabinKind.BoxTruck, VehicleModelKind.BoxTruck);
         }
 
         private static VehicleTemplate BuildDeliveryVan(Color32 bodyColor, Color32 stripeColor)
@@ -803,7 +808,7 @@ namespace XCity
             const float wheelRadius = 0.12f;
             AddFourWheels(b, tracker, 0.36f, 0.64f, wheelRadius, 0.11f);
             return Bake(b, tracker, 5.6f, wheelRadius, 2.02f, VehicleCategory.Commercial, false, false, false, default, default,
-                new Vector3(-0.2f, 0.67f, 0.76f), DriverCabinKind.Van);
+                new Vector3(-0.2f, 0.67f, 0.76f), DriverCabinKind.Van, VehicleModelKind.DeliveryVan);
         }
 
         // Modern low-floor city bus: tall front glass, LED route sign, roof air-con, dark skirt,
@@ -873,7 +878,7 @@ namespace XCity
             AddFourWheels(b, tracker, 0.40f, 0.88f, wheelRadius, 0.12f);
 
             var template = Bake(b, tracker, 4.1f, wheelRadius, 2.81f, VehicleCategory.Commercial, false, false, false, default, default,
-                new Vector3(-0.22f, 0.81f, 1.2f), DriverCabinKind.CityBus);
+                new Vector3(-0.22f, 0.81f, 1.2f), DriverCabinKind.CityBus, VehicleModelKind.Bus);
             return template;
         }
 
@@ -908,7 +913,7 @@ namespace XCity
             const float wheelRadius = 0.13f;
             AddFourWheels(b, tracker, 0.38f, 0.82f, wheelRadius, 0.12f);
             var template = Bake(b, tracker, 4.3f, wheelRadius, 2.66f, VehicleCategory.Civic, false, false, false, default, default,
-                new Vector3(-0.21f, 0.79f, 0.78f), DriverCabinKind.SchoolBus);
+                new Vector3(-0.21f, 0.79f, 0.78f), DriverCabinKind.SchoolBus, VehicleModelKind.Bus);
             return template;
         }
 
@@ -930,7 +935,7 @@ namespace XCity
             AddWheelPart(b, tracker, new Vector3(0f, wheelRadius, -0.24f), wheelRadius, 0.09f, PartWheelRL);
 
             return Bake(b, tracker, 5.5f, wheelRadius, 0.70f, VehicleCategory.Residential, true, false, false, default, default,
-                new Vector3(0f, 0.78f, 0.02f), DriverCabinKind.Scooter);
+                new Vector3(0f, 0.78f, 0.02f), DriverCabinKind.Scooter, VehicleModelKind.Scooter);
         }
 
         private static void AddHeadAndTailLights(MeshBuilder b, Vector3 bodyCenter, Vector3 bodySize, float y0, float y1)
@@ -1025,11 +1030,34 @@ namespace XCity
             Color32 strobeLeft,
             Color32 strobeRight,
             Vector3 driverEye,
-            DriverCabinKind driverCabin)
+            DriverCabinKind driverCabin,
+            VehicleModelKind modelKind)
         {
             var mesh = new Mesh();
             b.ApplyTo(mesh);
             Vector3[] verts = mesh.vertices;
+            float minX = float.PositiveInfinity, maxX = float.NegativeInfinity;
+            float minY = float.PositiveInfinity, maxY = float.NegativeInfinity;
+            float minZ = float.PositiveInfinity, maxZ = float.NegativeInfinity;
+            for (int i = 0; i < verts.Length; i++)
+            {
+                Vector3 v = verts[i];
+                if (v.x < minX) minX = v.x;
+                if (v.x > maxX) maxX = v.x;
+                if (v.y < minY) minY = v.y;
+                if (v.y > maxY) maxY = v.y;
+                if (v.z < minZ) minZ = v.z;
+                if (v.z > maxZ) maxZ = v.z;
+            }
+            float meshW = verts.Length > 0 ? Mathf.Max(0.01f, maxX - minX) : 1f;
+            float meshH = verts.Length > 0 ? Mathf.Max(0.01f, maxY - minY) : 1f;
+            float meshL = verts.Length > 0 ? Mathf.Max(0.01f, maxZ - minZ) : Mathf.Max(0.01f, length);
+            VehicleDimensions real = VehicleScaleCatalog.Get(modelKind);
+            VehicleScaleCatalog.ComputeNonUniformScale(
+                real.Width, real.Height, real.Length,
+                meshW, meshH, meshL,
+                out float sx, out float sy, out float sz);
+
             var tpl = new VehicleTemplate
             {
                 Vertices = verts,
@@ -1041,6 +1069,10 @@ namespace XCity
                 Speed = speed,
                 WheelRadius = wheelRadius,
                 Length = length,
+                RealWidth = real.Width,
+                RealHeight = real.Height,
+                RealLength = real.Length,
+                RealScale = new Vector3(sx, sy, sz),
                 DriverEye = driverEye,
                 DriverCabin = driverCabin,
                 Category = category,

@@ -111,18 +111,35 @@ namespace XCity.V2
 
         private Mesh BuildForklift()
         {
+            // 1:1 standardized forklift: 2.60m (L) x 1.15m (W) x 2.10m (H)
+            VehicleDimensions dim = VehicleScaleCatalog.Get(VehicleModelKind.Forklift);
             _builder.Clear();
             _builder.SetFrame(Vector3.zero, 0);
             var yellow = new Color32(219, 163, 49, 255);
             var tire = new Color32(52, 51, 51, 255);
-            _builder.AddBox(new Vector3(0, .42f, -.14f), new Vector3(1.05f, .65f, 1.55f), yellow, yellow);
-            _builder.AddBox(new Vector3(0, 1.57f, -.2f), new Vector3(.97f, .09f, 1.12f), yellow, yellow);
+            float halfW = dim.Width * 0.5f;
+            float wheelW = 0.16f;
+            float wheelX = halfW - wheelW * 0.5f;
+            float bodyL = dim.Length * 0.64f;
+            float rearZ = -dim.Length * 0.415f;
+            float bodyCenterZ = rearZ + bodyL * 0.5f;
+            float mastTopY = dim.Height;
+            float forkL = dim.Length - bodyL;
+            float forkStartZ = rearZ + bodyL;
+
+            _builder.AddBox(new Vector3(0f, 0.48f, bodyCenterZ), new Vector3(dim.Width - 0.19f, 0.72f, bodyL), yellow, yellow);
+            _builder.AddBox(new Vector3(0f, mastTopY - 0.12f, bodyCenterZ - 0.03f), new Vector3(dim.Width - 0.23f, 0.10f, 1.12f), yellow, yellow);
+            _builder.AddBox(new Vector3(0f, 0.36f, forkStartZ + 0.02f), new Vector3(dim.Width - 0.39f, 0.16f, 0.08f), Steel, Steel);
             for (int side = -1; side <= 1; side += 2)
             {
-                _builder.AddBox(new Vector3(side * .4f, 1.1f, .35f), new Vector3(.11f, 1.2f, .12f), Steel, Steel);
-                _builder.AddBox(new Vector3(side * .29f, .28f, .94f), new Vector3(.12f, .08f, .86f), Steel, Steel);
+                _builder.AddBox(new Vector3(side * 0.41f, 1.38f, rearZ + 0.30f), new Vector3(0.08f, 1.12f, 0.08f), Steel, Steel);
+                _builder.AddBox(new Vector3(side * 0.36f, 0.26f + (mastTopY - 0.26f) * 0.5f, forkStartZ - 0.08f),
+                    new Vector3(0.10f, mastTopY - 0.26f, 0.11f), Steel, Steel);
+                _builder.AddBox(new Vector3(side * 0.26f, 0.14f, forkStartZ + forkL * 0.5f),
+                    new Vector3(0.11f, 0.06f, forkL), Steel, Steel);
                 for (int wheel = -1; wheel <= 1; wheel += 2)
-                    _builder.AddBox(new Vector3(side * .55f, .25f, wheel * .5f), new Vector3(.18f, .49f, .49f), tire, tire);
+                    _builder.AddBox(new Vector3(side * wheelX, 0.26f, bodyCenterZ + wheel * 0.54f),
+                        new Vector3(wheelW, 0.52f, 0.52f), tire, tire);
             }
             var mesh = new Mesh { name = "Cargo forklift" };
             _builder.ApplyTo(mesh);

@@ -176,6 +176,11 @@ namespace XCity.V2
                 BuildingMeshFactory.BuildVietnamIndustrial(mesh, b.Model, b.Width, b.Depth, b.Height, full);
                 return;
             }
+            if (BuildingRules.IsVietnamCommercial(b.Model))
+            {
+                BuildingMeshFactory.BuildVietnamCommercial(mesh, b.Model, b.Width, b.Depth, b.Height, full);
+                return;
+            }
             int style = BuildingStyleCatalog.Applies(cell) ? b.Style : -1;
             if (cell.IsZoneLot && b.OwnerParcel.IsValid)
             {

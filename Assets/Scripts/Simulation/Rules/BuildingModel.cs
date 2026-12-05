@@ -69,6 +69,12 @@ namespace XCity
         VnLogisticsCenter,
         VnFoodFactory,
         VnElectronicsPlant,
-        VnIndustrialComplex
+        VnIndustrialComplex,
+        VnWholesaleMarket,
+        VnSupermarket,
+        VnShophouseRow,
+        VnShoppingPlaza,
+        VnMegaMall,
+        VnGradeATower
     }
 }
