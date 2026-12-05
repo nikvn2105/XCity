@@ -185,8 +185,10 @@ namespace XCity
                 BuildingModel.OfficeTower or BuildingModel.ShoppingMall => UiIcon.Business,
                 BuildingModel.Market or BuildingModel.HighStreet or BuildingModel.NightMarket => UiIcon.Store,
                 BuildingModel.Workshop => UiIcon.Construction,
-                BuildingModel.Warehouse or BuildingModel.FarmWarehouse => UiIcon.Warehouse,
-                BuildingModel.Factory or BuildingModel.RiceMill => UiIcon.Factory,
+                BuildingModel.Warehouse or BuildingModel.FarmWarehouse or BuildingModel.VnLogisticsCenter => UiIcon.Warehouse,
+                BuildingModel.Factory or BuildingModel.RiceMill or BuildingModel.VnMechanicalPlant or
+                    BuildingModel.VnGarmentFactory or BuildingModel.VnFoodFactory or
+                    BuildingModel.VnElectronicsPlant or BuildingModel.VnIndustrialComplex => UiIcon.Factory,
                 BuildingModel.PolicePost or BuildingModel.PoliceStation or BuildingModel.ProvincialPolice => UiIcon.Police,
                 BuildingModel.Clinic or BuildingModel.Hospital or BuildingModel.ProvincialHospital => UiIcon.Hospital,
                 BuildingModel.FireStationSmall or BuildingModel.FireStation or BuildingModel.ProvincialFireStation => UiIcon.Fire,
@@ -259,8 +261,7 @@ namespace XCity
                 new BuildGroup(UiText.BuildingZones, UiIcon.Home, MapPresentationColors.Residential,
                     Category(UiText.PaintZones, UiIcon.Home, MapPresentationColors.Residential,
                         new BuildOption(UiText.Residential, BuildTool.Residential, deepZoning: true),
-                        new BuildOption(UiText.Commercial, BuildTool.Commercial, deepZoning: true),
-                        new BuildOption(UiText.Industrial, BuildTool.Industrial, deepZoning: true)),
+                        new BuildOption(UiText.Commercial, BuildTool.Commercial, deepZoning: true)),
                     Category(UiText.ManualModels, UiIcon.Apartment, MapPresentationColors.Residential,
                         ModelOption(BuildTool.Residential, BuildingModel.TubeHouse),
                         ModelOption(BuildTool.Residential, BuildingModel.RowHouse),
@@ -272,9 +273,12 @@ namespace XCity
                         ModelOption(BuildTool.Commercial, BuildingModel.ShoppingMall),
                         ModelOption(BuildTool.Commercial, BuildingModel.Office),
                         ModelOption(BuildTool.Commercial, BuildingModel.OfficeTower),
-                        ModelOption(BuildTool.Industrial, BuildingModel.Workshop),
-                        ModelOption(BuildTool.Industrial, BuildingModel.Warehouse),
-                        ModelOption(BuildTool.Industrial, BuildingModel.Factory)),
+                        ModelOption(BuildTool.Industrial, BuildingModel.VnMechanicalPlant),
+                        ModelOption(BuildTool.Industrial, BuildingModel.VnGarmentFactory),
+                        ModelOption(BuildTool.Industrial, BuildingModel.VnLogisticsCenter),
+                        ModelOption(BuildTool.Industrial, BuildingModel.VnFoodFactory),
+                        ModelOption(BuildTool.Industrial, BuildingModel.VnElectronicsPlant),
+                        ModelOption(BuildTool.Industrial, BuildingModel.VnIndustrialComplex)),
                     Category(UiText.Agriculture, UiIcon.Park, MapPresentationColors.Residential,
                         ModelOption(BuildTool.CivicService, BuildingModel.RiceFarm),
                         ModelOption(BuildTool.CivicService, BuildingModel.VegetableFarm),
@@ -529,6 +533,14 @@ namespace XCity
             if (ServiceCatalog.CivicTier(option.Model) != 0)
                 return UiText.Price(item.Cost, false) + " · " + UiText.SchoolDimensions(BuildingCatalog.Footprint(option.Model)) +
                     "\n" + UiText.Upkeep(upkeep) + "\n" + UiText.RadiusMeters(radiusMeters);
+            if (BuildingRules.IsVietnamIndustrial(option.Model))
+            {
+                var fp = BuildingCatalog.Footprint(option.Model);
+                var facts = new BuildingFacts { Type = CellType.Industrial, Model = option.Model, Level = 1 };
+                return UiText.Price(item.Cost, false) + " · " +
+                    UiText.BuildingMetreDimensions(fp.Width * 4, fp.Depth * 4) + "\n" +
+                    UiText.IndustrialJobs(ServiceCatalog.Jobs(facts));
+            }
             if (item.Type == CellType.Residential || item.Type == CellType.Commercial)
             {
                 Density density = BuildingCatalog.DensityOf(option.Model);

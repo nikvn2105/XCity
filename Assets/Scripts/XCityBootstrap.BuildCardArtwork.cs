@@ -138,6 +138,19 @@ namespace XCity
             if (art.Texture != null) return art;
             if (option.Tool == BuildTool.RailFreightStation)
                 return FindBuildArt("tool/freight-station");
+            if (BuildingRules.IsVietnamIndustrial(option.Model))
+            {
+                string vnArtKey = option.Model switch
+                {
+                    BuildingModel.VnMechanicalPlant => "model/" + (int)BuildingModel.Workshop,
+                    BuildingModel.VnGarmentFactory => "model/" + (int)BuildingModel.Workshop + "/2",
+                    BuildingModel.VnLogisticsCenter => "model/" + (int)BuildingModel.Warehouse,
+                    BuildingModel.VnFoodFactory => "model/" + (int)BuildingModel.Factory + "/1",
+                    BuildingModel.VnElectronicsPlant => "model/" + (int)BuildingModel.Factory + "/2",
+                    _ => "model/" + (int)BuildingModel.Factory
+                };
+                return FindBuildArt(vnArtKey);
+            }
             return option.Model == BuildingModel.Default ? default : FindBuildArt("model/" + (int)option.Model);
         }
 
