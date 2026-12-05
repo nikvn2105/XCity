@@ -43,6 +43,12 @@ namespace XCity
                 BuildingModel.VnVillaCompound or BuildingModel.VnMidriseCondo or
                 BuildingModel.VnLuxuryCondo or BuildingModel.VnMegaUrban;
 
+        internal static bool SupportsInPlaceUpgrades(BuildingModel model) =>
+            model is BuildingModel.TubeHouse or BuildingModel.VnRuralHome or
+                BuildingModel.VnTownhouseRow or BuildingModel.VnMiniApartment or
+                BuildingModel.VnVillaCompound or BuildingModel.VnWholesaleMarket or
+                BuildingModel.VnSupermarket or BuildingModel.VnShophouseRow;
+
         internal static SchoolWingSpec SchoolWing(BuildingModel model) => model switch
         {
             BuildingModel.Preschool => new SchoolWingSpec(1, 20, 160),

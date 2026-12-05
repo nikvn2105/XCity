@@ -383,6 +383,12 @@ namespace XCity.V2
             return true;
         }
 
+        public bool TryApplyInPlaceUpgrade(EntityId buildingId, BuildingUpgradeFlags flag, int cost, out Func<bool> undo) =>
+            _buildings.TryApplyInPlaceUpgrade(buildingId, flag, cost, out undo);
+
+        public bool TryApplyInPlaceUpgrade(EntityId buildingId, BuildingUpgradeFlags flag, int cost, out Func<bool> undo, out Func<bool> redo) =>
+            _buildings.TryApplyInPlaceUpgrade(buildingId, flag, cost, out undo, out redo);
+
         internal bool TryBuildTransitRoute(TransitSystemV2 transit, TransitModeV2 mode, IReadOnlyList<SavedId> stops,
             string name, out Func<bool> undo) => TryBuildTransitRoute(transit, mode, stops, name, out undo, out _);
 
@@ -559,6 +565,23 @@ namespace XCity.V2
                     }
                 bool ready = b.NetworkId != 0 && b.Powered && b.Watered && b.Sewered && !b.DirtyWater;
                 int jobs = ready ? ServiceCatalog.Jobs(cell) : 0;
+                if (jobs > 0)
+                {
+                    if (b.Type == CellType.Industrial)
+                    {
+                        int indAnnex = _buildings.CountExtensions(b.Id, BuildingExtensionKind.FactoryAnnex) +
+                            _buildings.CountExtensions(b.Id, BuildingExtensionKind.LogisticsYard);
+                        if (indAnnex > 0) jobs = (jobs * (100 + 30 * indAnnex) + 50) / 100;
+                    }
+                    else if (b.Type == CellType.Commercial)
+                    {
+                        int comAnnex = _buildings.CountExtensions(b.Id, BuildingExtensionKind.ParkingTowerAnnex) +
+                            _buildings.CountExtensions(b.Id, BuildingExtensionKind.RetailAnnex);
+                        if (comAnnex > 0) jobs = (jobs * (100 + 25 * comAnnex) + 50) / 100;
+                    }
+                    if ((b.UpgradeFlags & BuildingUpgradeFlags.ParkingOrDockBoost) != 0)
+                        jobs = (jobs * 115 + 50) / 100;
+                }
                 if (!UtilitiesV2.IsZone(b.Type)) { publicJobs += jobs; continue; }
                 var policy = (CityPolicy)(_districts?.PolicyFlagsAt(b.DistrictId) ?? 0);
                 int landValue = (int)Fields.SampleLandValue(b.Footprint.Center);
@@ -568,6 +591,8 @@ namespace XCity.V2
                 if (b.Type == CellType.Residential)
                 {
                     int capacity = HousingRules.Capacity(cell);
+                    int resAnnex = _buildings.CountExtensions(b.Id, BuildingExtensionKind.ResidentialTowerAnnex);
+                    if (resAnnex > 0) capacity = (capacity * (100 + 35 * resAnnex) + 50) / 100;
                     if (migrate)
                     {
                         if (ready && homeHappiness >= 40)
@@ -643,6 +668,8 @@ namespace XCity.V2
                 if ((policy & CityPolicy.HighTechFocus) != 0 &&
                     (b.Model == BuildingModel.Office || b.Model == BuildingModel.OfficeTower || b.Model == BuildingModel.VnGradeATower || b.Type == CellType.Industrial))
                     tax = (tax * 115 + 50) / 100;
+                if ((b.UpgradeFlags & BuildingUpgradeFlags.EfficiencyOrGlow) != 0)
+                    tax = (tax * 120 + 50) / 100;
                 Book(b.DistrictId, tax);
                 budget.TaxIncentiveLoss += nominal - tax;
                 if (zone == TaxZone.Residential) budget.ResidentialTax += tax;
@@ -732,6 +759,8 @@ namespace XCity.V2
             }
             value -= (int)(air + noise) / 8;
             if ((policy & CityPolicy.FreePublicTransit) != 0) value += 5;
+            if ((b.UpgradeFlags & BuildingUpgradeFlags.EfficiencyOrGlow) != 0) value += 6;
+            if (_buildings.CountExtensions(b.Id, BuildingExtensionKind.CommunityAmenityWing) > 0) value += 4;
             return Math.Clamp(value, 0, 100);
         }
 
@@ -781,10 +810,25 @@ namespace XCity.V2
             foreach (var id in _ids)
             {
                 ref var b = ref _buildings.GetSimulationRef(id);
-                int maxLevel = b.Model == BuildingModel.TubeHouse ? BuildingManagerV2.MaxTubeHouseLevel : BuildingRules.IsVietnamResidential(b.Model) ? 1 : 1 + (int)b.Density;
-                if (!b.OwnerParcel.IsValid || b.Type != CellType.Residential || b.Level >= maxLevel ||
-                    b.ResidentCount < HousingRules.Capacity(UtilitiesV2.Facts(b)) || !b.Powered || !b.Watered || !b.Sewered ||
-                    EffectiveLandValue(b) < BuildingCatalog.MinLandValue(b.Density)) continue;
+                if (!b.OwnerParcel.IsValid || !b.Powered || !b.Watered || !b.Sewered || b.DirtyWater) continue;
+                if (b.Type == CellType.Commercial)
+                {
+                    if (b.Level >= BuildingManagerV2.MaxVietnamZonedLevel) continue;
+                    int minLand = b.Level == 1 ? 45 : 62;
+                    if (EffectiveLandValue(b) < minLand || b.Coverage == CoverageV2.None) continue;
+                    if (NextRandom() < .12f) _buildings.Upgrade(ref b);
+                    continue;
+                }
+                if (b.Type != CellType.Residential) continue;
+                bool vnZoned = b.Model is BuildingModel.TubeHouse or BuildingModel.VnRuralHome;
+                int maxLevel = vnZoned ? BuildingManagerV2.MaxVietnamZonedLevel :
+                    BuildingRules.IsVietnamResidential(b.Model) ? 1 : 1 + (int)b.Density;
+                if (b.Level >= maxLevel || b.ResidentCount < HousingRules.Capacity(UtilitiesV2.Facts(b))) continue;
+                int requiredLand = vnZoned
+                    ? Math.Max(BuildingCatalog.MinLandValue(b.Density), b.Level == 1 ? 45 : 62)
+                    : BuildingCatalog.MinLandValue(b.Density);
+                if (EffectiveLandValue(b) < requiredLand) continue;
+                if (vnZoned && (HomeHappiness(b) < (b.Level == 1 ? 65 : 75) || b.Coverage == CoverageV2.None)) continue;
                 if (NextRandom() < .12f) _buildings.Upgrade(ref b);
             }
             _zones.SyncWithRoadNetwork();

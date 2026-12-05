@@ -389,10 +389,13 @@ namespace XCity.V2
             if (isVnResidential || isVnCommercial || isVnIndustrial)
             {
                 int capacity = isVnResidential
-                    ? VietnamResidentialLayout.ParkingBayCount(target.Model)
+                    ? VietnamResidentialLayout.EffectiveParkingBayCount(target)
                     : isVnCommercial
-                        ? VietnamCommercialLayout.ParkingBayCount(target.Model)
-                        : VietnamIndustrialLayout.ParkingBayCount(target.Model);
+                        ? VietnamCommercialLayout.EffectiveParkingBayCount(target)
+                        : VietnamIndustrialLayout.EffectiveParkingBayCount(target);
+                int parkingAnnexes = _buildings.CountExtensions(buildingId, BuildingExtensionKind.ParkingTowerAnnex);
+                if (parkingAnnexes > 0) capacity += parkingAnnexes * 8;
+                capacity = Math.Min(30, capacity);
                 int mask = _lotOccupancyMask.TryGetValue(buildingId, out int m) ? m : 0;
                 int bay = -1;
                 for (int b = 0; b < capacity; b++)

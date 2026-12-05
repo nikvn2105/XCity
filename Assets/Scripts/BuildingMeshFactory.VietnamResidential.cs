@@ -51,13 +51,13 @@ namespace XCity
         };
 
         internal static void BuildVietnamResidential(MeshBuilder mesh, BuildingModel model,
-            float width, float depth, float height, int style, bool detail)
+            float width, float depth, float height, int style, bool detail, byte level = 1)
         {
             mesh.SetFrame(Vector3.zero, 0);
             switch (model)
             {
                 case BuildingModel.VnRuralHome:
-                    BuildVnRuralHome(mesh, width, depth, style, detail);
+                    BuildVnRuralHome(mesh, width, depth, style, detail, level);
                     break;
                 case BuildingModel.VnTownhouseRow:
                     BuildVnTownhouseRow(mesh, width, depth, height, style, detail);
@@ -219,10 +219,10 @@ namespace XCity
                 new Vector3(w * 0.42f, 2.4f, d * 0.42f), Darken(wall, 0.90f), trim);
         }
 
-        // 1. VnRuralHome (16-24m x 16-20m, 4 distinct Vietnamese rural variants)
-        private static void BuildVnRuralHome(MeshBuilder mesh, float width, float depth, int style, bool detail)
+        // 1. VnRuralHome (16-24m x 16-20m, Level 1 -> 2 -> 3 visual evolution + 4 Vietnamese rural variants)
+        private static void BuildVnRuralHome(MeshBuilder mesh, float width, float depth, int style, bool detail, byte level = 1)
         {
-            int variant = ((style % 4) + 4) % 4;
+            int variant = level >= 3 ? 2 : level == 2 ? 1 : ((style % 4) + 4) % 4;
             float halfW = width * 0.5f;
             float halfD = depth * 0.5f;
             float gateX = VietnamResidentialLayout.GateLocalX(BuildingModel.VnRuralHome, width);
@@ -313,11 +313,35 @@ namespace XCity
                 }
             }
 
+            if (level == 2)
+            {
+                // Level 2 upgrade: brick courtyard + ornamental wall caps
+                mesh.AddFlatQuad(-halfW + 1.0f, 0.4f, halfW - 1.0f, halfD - 0.5f, 0.054f, VnResBrickYard);
+                if (detail)
+                {
+                    mesh.AddBox(new Vector3(gateX - 2.1f, 2.38f, halfD - 0.25f), new Vector3(0.68f, 0.18f, 0.68f), VnResGoldAccent, VnResGoldAccent);
+                    mesh.AddBox(new Vector3(gateX + 2.1f, 2.38f, halfD - 0.25f), new Vector3(0.68f, 0.18f, 0.68f), VnResGoldAccent, VnResGoldAccent);
+                }
+            }
+            else if (level >= 3)
+            {
+                // Level 3 upgrade: dedicated side car garage (gara ô tô) + paved driveway + lush garden
+                float garageX = -halfW + 3.4f;
+                float garageZ = -depth * 0.04f;
+                mesh.AddBox(new Vector3(garageX, 1.75f, garageZ), new Vector3(4.6f, 3.5f, 6.2f), VnResWallPalettes[0], VnResRoofNavy);
+                AddVnGableRoof(mesh, garageX, 3.5f, garageZ, 5.0f, 6.6f, 1.3f, VnResRoofNavy, VnResWallPalettes[0]);
+                mesh.AddFlatQuad(garageX - 2.2f, garageZ + 3.1f, garageX + 2.2f, halfD - 0.4f, 0.056f, VnResPaving);
+                if (detail)
+                {
+                    mesh.AddBox(new Vector3(garageX, 1.35f, garageZ + 3.14f), new Vector3(3.4f, 2.5f, 0.14f), VnResIronDark, VnResIronDark);
+                    AddVnTree(mesh, -halfW + 2.4f, halfD - 2.4f, 1.05f, detail);
+                }
+            }
             if (detail)
             {
-                AddVnPerimeterFence(mesh, halfW, halfD, gateX, 4.2f, VnResFence, variant == 3);
-                AddVnTree(mesh, -halfW + 2.2f, -halfD + 2.4f, 1.0f, detail);
-                AddVnTree(mesh, halfW - 2.2f, -halfD + 2.6f, 1.15f, detail);
+                AddVnPerimeterFence(mesh, halfW, halfD, gateX, 4.2f, level >= 2 ? VnResWallPalettes[0] : VnResFence, variant == 3);
+                AddVnTree(mesh, -halfW + 2.2f, -halfD + 2.4f, level >= 3 ? 1.15f : 1.0f, detail);
+                AddVnTree(mesh, halfW - 2.2f, -halfD + 2.6f, level >= 3 ? 1.25f : 1.15f, detail);
                 AddVnTree(mesh, halfW - 2.0f, halfD - 2.4f, 0.9f, detail);
             }
         }

@@ -62,6 +62,7 @@ namespace XCity.V2
             LotDepth = b.CustomPolygon != null ? (byte)0 : b.RuleLotDepth != 0 ? b.RuleLotDepth : (byte)(b.Depth / ZoneStripSystem.ZoneUnit),
             PlannedZoneDensity = b.OwnerParcel.IsValid ? (byte)(1 + (int)b.Density) : (byte)0,
             UtilityOutput = b.UtilityOutput,
+            UpgradeFlags = (byte)b.UpgradeFlags,
             HasUtilityModule = b.HasUtilityModule,
             ResidentCountPlusOne = (ushort)Math.Min(ushort.MaxValue, b.ResidentCount + 1)
         };

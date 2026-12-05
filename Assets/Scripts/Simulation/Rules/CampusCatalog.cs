@@ -6,7 +6,11 @@ namespace XCity.V2
     public enum BuildingExtensionKind : byte
     {
         None, Garage, BusShed, ContainerYard, TractorGarage, Silo, GarbageGarage,
-        ProcessingHall, PumpModule, SchoolWing, FarmField
+        ProcessingHall, PumpModule, SchoolWing, FarmField,
+        FactoryAnnex, LogisticsYard, EcoTreatmentWing,
+        ParkingTowerAnnex, RetailAnnex,
+        ResidentialTowerAnnex, CommunityAmenityWing,
+        FerryStagingLot, MarinaPierWing
     }
 
     public enum CampusIssue { None, InvalidSlot, Blocked, Funds, OutsideMap, Water, Slope, Road }
@@ -140,11 +144,81 @@ namespace XCity.V2
             [BuildingModel.HighSchool] = School(BuildingModel.HighSchool),
             [BuildingModel.University] = School(BuildingModel.University),
             [BuildingModel.LargeWaterPump] = WaterWorks(),
-            [BuildingModel.WastewaterWorks] = WaterWorks()
+            [BuildingModel.WastewaterWorks] = WaterWorks(),
+            // 6 Nhà máy KCN Việt Nam
+            [BuildingModel.VnMechanicalPlant] = VietnamIndustrialCampus(BuildingModel.VnMechanicalPlant, 28, 20),
+            [BuildingModel.VnGarmentFactory] = VietnamIndustrialCampus(BuildingModel.VnGarmentFactory, 28, 20),
+            [BuildingModel.VnLogisticsCenter] = VietnamIndustrialCampus(BuildingModel.VnLogisticsCenter, 28, 20),
+            [BuildingModel.VnFoodFactory] = VietnamIndustrialCampus(BuildingModel.VnFoodFactory, 28, 20),
+            [BuildingModel.VnElectronicsPlant] = VietnamIndustrialCampus(BuildingModel.VnElectronicsPlant, 32, 24),
+            [BuildingModel.VnIndustrialComplex] = VietnamIndustrialCampus(BuildingModel.VnIndustrialComplex, 32, 24),
+            // 3 Tổ hợp Thương mại lớn
+            [BuildingModel.VnShoppingPlaza] = VietnamCommercialCampus(BuildingModel.VnShoppingPlaza, 28, 24),
+            [BuildingModel.VnMegaMall] = VietnamCommercialCampus(BuildingModel.VnMegaMall, 32, 24),
+            [BuildingModel.VnGradeATower] = VietnamCommercialCampus(BuildingModel.VnGradeATower, 28, 24),
+            // 4 Khu Dân cư lớn
+            [BuildingModel.VnSocialHousing] = VietnamResidentialCampus(BuildingModel.VnSocialHousing, 28, 24),
+            [BuildingModel.VnMidriseCondo] = VietnamResidentialCampus(BuildingModel.VnMidriseCondo, 28, 24),
+            [BuildingModel.VnLuxuryCondo] = VietnamResidentialCampus(BuildingModel.VnLuxuryCondo, 32, 24),
+            [BuildingModel.VnMegaUrban] = VietnamResidentialCampus(BuildingModel.VnMegaUrban, 32, 24),
+            // 2 Bến thủy còn lại
+            [BuildingModel.FerryTerminal] = MarinePortCampus(BuildingModel.FerryTerminal, BuildingExtensionKind.FerryStagingLot),
+            [BuildingModel.Marina] = MarinePortCampus(BuildingModel.Marina, BuildingExtensionKind.MarinaPierWing)
         };
 
-        internal static bool TryLayout(BuildingModel model, out CampusDefinition layout) =>
+        public static bool TryLayout(BuildingModel model, out CampusDefinition layout) =>
             TryGet(model, out layout) || AnnexLayouts.TryGetValue(model, out layout);
+
+        private static CampusDefinition VietnamIndustrialCampus(BuildingModel model, int sideW, int sideD)
+        {
+            var fp = BuildingCatalog.Footprint(model);
+            int w = fp.Width * (int)ZoneStripSystem.ZoneUnit;
+            int d = fp.Depth * (int)ZoneStripSystem.ZoneUnit;
+            return new CampusDefinition(w, d, M, 0, 0, 0, CampusRoof.None, new[]
+            {
+                Side("T", w, d, sideW, sideD, BuildingExtensionKind.FactoryAnnex, BuildingExtensionKind.LogisticsYard),
+                Side("P", w, d, sideW, sideD, BuildingExtensionKind.LogisticsYard, BuildingExtensionKind.FactoryAnnex),
+                Rear(d, Math.Min(32, sideW), 20, BuildingExtensionKind.EcoTreatmentWing)
+            });
+        }
+
+        private static CampusDefinition VietnamCommercialCampus(BuildingModel model, int retailW, int retailD)
+        {
+            var fp = BuildingCatalog.Footprint(model);
+            int w = fp.Width * (int)ZoneStripSystem.ZoneUnit;
+            int d = fp.Depth * (int)ZoneStripSystem.ZoneUnit;
+            return new CampusDefinition(w, d, M, 0, 0, 0, CampusRoof.None, new[]
+            {
+                Side("T", w, d, 24, 20, BuildingExtensionKind.ParkingTowerAnnex),
+                Side("P", w, d, retailW, retailD, BuildingExtensionKind.RetailAnnex),
+                new CampusSlot("S", 28, 20, 0, -(d + 20) * .5f, BuildingExtensionKind.ParkingTowerAnnex, BuildingExtensionKind.RetailAnnex)
+            });
+        }
+
+        private static CampusDefinition VietnamResidentialCampus(BuildingModel model, int towerW, int towerD)
+        {
+            var fp = BuildingCatalog.Footprint(model);
+            int w = fp.Width * (int)ZoneStripSystem.ZoneUnit;
+            int d = fp.Depth * (int)ZoneStripSystem.ZoneUnit;
+            return new CampusDefinition(w, d, M, 0, 0, 0, CampusRoof.None, new[]
+            {
+                Side("T", w, d, towerW, towerD, BuildingExtensionKind.ResidentialTowerAnnex),
+                Side("P", w, d, 24, 20, BuildingExtensionKind.CommunityAmenityWing),
+                new CampusSlot("S", towerW, towerD, 0, -(d + towerD) * .5f, BuildingExtensionKind.ResidentialTowerAnnex, BuildingExtensionKind.ParkingTowerAnnex)
+            });
+        }
+
+        private static CampusDefinition MarinePortCampus(BuildingModel model, BuildingExtensionKind kind)
+        {
+            var fp = BuildingCatalog.Footprint(model);
+            int w = fp.Width * (int)ZoneStripSystem.ZoneUnit;
+            int d = fp.Depth * (int)ZoneStripSystem.ZoneUnit;
+            return new CampusDefinition(w, d, M, 0, 0, 0, CampusRoof.None, new[]
+            {
+                Side("T", w, d, 24, 20, kind),
+                Side("P", w, d, 24, 20, kind)
+            });
+        }
 
         private static CampusDefinition School(BuildingModel model)
         {
@@ -161,6 +235,10 @@ namespace XCity.V2
         internal static int CapacityBonusPercent(BuildingExtensionKind kind) => kind switch
         {
             BuildingExtensionKind.ProcessingHall or BuildingExtensionKind.Silo => 25,
+            BuildingExtensionKind.FactoryAnnex or BuildingExtensionKind.LogisticsYard => 30,
+            BuildingExtensionKind.ParkingTowerAnnex or BuildingExtensionKind.RetailAnnex => 25,
+            BuildingExtensionKind.ResidentialTowerAnnex => 35,
+            BuildingExtensionKind.EcoTreatmentWing => 40,
             _ => 0
         };
         internal const int ContainersPerYard = 8;
@@ -170,6 +248,15 @@ namespace XCity.V2
             BuildingExtensionKind.ContainerYard or BuildingExtensionKind.ProcessingHall => 8,
             BuildingExtensionKind.Silo => 3,
             BuildingExtensionKind.PumpModule => 0, // Accounted for on the parent utility.
+            BuildingExtensionKind.FactoryAnnex => 16,
+            BuildingExtensionKind.LogisticsYard => 14,
+            BuildingExtensionKind.EcoTreatmentWing => 12,
+            BuildingExtensionKind.ParkingTowerAnnex => 10,
+            BuildingExtensionKind.RetailAnnex => 18,
+            BuildingExtensionKind.ResidentialTowerAnnex => 14,
+            BuildingExtensionKind.CommunityAmenityWing => 15,
+            BuildingExtensionKind.FerryStagingLot => 8,
+            BuildingExtensionKind.MarinaPierWing => 9,
             _ => 5
         };
 
@@ -180,6 +267,15 @@ namespace XCity.V2
             BuildingExtensionKind.Silo => 400,
             BuildingExtensionKind.PumpModule => UtilityCatalog.ModuleCost(parent),
             BuildingExtensionKind.SchoolWing => BuildingRules.SchoolWing(parent).Cost,
+            BuildingExtensionKind.FactoryAnnex => 1800,
+            BuildingExtensionKind.LogisticsYard => 1600,
+            BuildingExtensionKind.EcoTreatmentWing => 1400,
+            BuildingExtensionKind.ParkingTowerAnnex => 1500,
+            BuildingExtensionKind.RetailAnnex => 2200,
+            BuildingExtensionKind.ResidentialTowerAnnex => 2400,
+            BuildingExtensionKind.CommunityAmenityWing => 1600,
+            BuildingExtensionKind.FerryStagingLot => 900,
+            BuildingExtensionKind.MarinaPierWing => 1100,
             _ => 600
         };
 

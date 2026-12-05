@@ -28,14 +28,82 @@ namespace XCity
             V2.BuildingExtensionKind.Silo => "Silo", V2.BuildingExtensionKind.GarbageGarage => "Gara xe rác",
             V2.BuildingExtensionKind.ProcessingHall => "Xưởng xử lý", V2.BuildingExtensionKind.PumpModule => "Mô-đun bơm",
             V2.BuildingExtensionKind.SchoolWing => SchoolWingButton, V2.BuildingExtensionKind.FarmField => FarmField,
+            V2.BuildingExtensionKind.FactoryAnnex => "Xưởng sản xuất phụ",
+            V2.BuildingExtensionKind.LogisticsYard => "Bãi container & kho vận phụ",
+            V2.BuildingExtensionKind.EcoTreatmentWing => "Khu xử lý môi trường & pin mặt trời",
+            V2.BuildingExtensionKind.ParkingTowerAnnex => "Nhà xe nổi nhiều tầng",
+            V2.BuildingExtensionKind.RetailAnnex => "Khối thương mại mở rộng",
+            V2.BuildingExtensionKind.ResidentialTowerAnnex => "Tháp căn hộ mở rộng",
+            V2.BuildingExtensionKind.CommunityAmenityWing => "Mầm non & Phòng khám nội khu",
+            V2.BuildingExtensionKind.FerryStagingLot => "Bãi chờ xe lên phà",
+            V2.BuildingExtensionKind.MarinaPierWing => "Nhánh cầu phao du thuyền",
             _ => CampusSlots
         };
+        internal static string CampusPlacementHint(string price, int slots) =>
+            $"{price} · Chừa {slots} ô trống xung quanh để mở rộng";
+        internal static string CampusExtensionProgress(int count, int slots) =>
+            $"{CampusSlots}: {count} / {slots}";
+        internal const string InPlaceUpgradeTitle = "Nâng cấp tại chỗ";
+        internal static string InPlaceUpgradeName(V2.BuildingUpgradeFlags flag) => flag switch
+        {
+            V2.BuildingUpgradeFlags.SolarRoof => "Điện mặt trời áp mái",
+            V2.BuildingUpgradeFlags.ParkingOrDockBoost => "Mở rộng bãi xe / bến hàng",
+            V2.BuildingUpgradeFlags.EfficiencyOrGlow => "Hiệu suất & Đèn LED đêm",
+            _ => InPlaceUpgradeTitle
+        };
+        internal static string InPlaceUpgradeOption(V2.BuildingUpgradeFlags flag, int cost, bool installed)
+        {
+            string name = InPlaceUpgradeName(flag);
+            if (installed) return $"✓ {name} (Đã lắp)";
+            string effect = flag switch
+            {
+                V2.BuildingUpgradeFlags.SolarRoof => " · -35% điện tiêu thụ",
+                V2.BuildingUpgradeFlags.ParkingOrDockBoost => " · +50% chỗ đỗ xe & phục vụ",
+                V2.BuildingUpgradeFlags.EfficiencyOrGlow => " · +20% thuế & +hài lòng",
+                _ => ""
+            };
+            return $"+ {name} (${cost:N0}{effect})";
+        }
+        internal static string InPlaceUpgradeSummary(V2.BuildingUpgradeFlags flags)
+        {
+            if (flags == V2.BuildingUpgradeFlags.None) return "";
+            string text = "Nâng cấp: ";
+            bool first = true;
+            if ((flags & V2.BuildingUpgradeFlags.SolarRoof) != 0)
+            {
+                text += "Pin mặt trời";
+                first = false;
+            }
+            if ((flags & V2.BuildingUpgradeFlags.ParkingOrDockBoost) != 0)
+            {
+                text += (first ? "" : " · ") + "Mái che bãi xe";
+                first = false;
+            }
+            if ((flags & V2.BuildingUpgradeFlags.EfficiencyOrGlow) != 0)
+                text += (first ? "" : " · ") + "LED & Mái xanh";
+            return text;
+        }
         internal static string CampusOption(V2.BuildingExtensionKind kind, BuildingModel parent, int vehicles)
         {
-            int price = V2.CampusCatalog.ExtensionCost(kind,parent);
+            int price = V2.CampusCatalog.ExtensionCost(kind, parent);
             string effect = vehicles > 0 ? $" · +{vehicles} xe" : "";
             int bonus = V2.CampusCatalog.CapacityBonusPercent(kind);
-            if (bonus != 0) effect += $" · +{bonus}% công suất";
+            if (kind is V2.BuildingExtensionKind.FactoryAnnex or V2.BuildingExtensionKind.LogisticsYard)
+                effect += $" · +{bonus}% việc làm & thuế";
+            else if (kind == V2.BuildingExtensionKind.EcoTreatmentWing)
+                effect += $" · -{bonus}% ô nhiễm";
+            else if (kind == V2.BuildingExtensionKind.ParkingTowerAnnex)
+                effect += $" · +{bonus}% thuế & +8 chỗ đỗ xe";
+            else if (kind == V2.BuildingExtensionKind.RetailAnnex)
+                effect += $" · +{bonus}% thuế & +giá đất";
+            else if (kind == V2.BuildingExtensionKind.ResidentialTowerAnnex)
+                effect += $" · +{bonus}% cư dân";
+            else if (kind == V2.BuildingExtensionKind.CommunityAmenityWing)
+                effect += " · +Giáo dục & Y tế nội khu";
+            else if (kind is V2.BuildingExtensionKind.FerryStagingLot or V2.BuildingExtensionKind.MarinaPierWing)
+                effect += " · +Giá đất & hài lòng ven biển";
+            else if (bonus != 0)
+                effect += $" · +{bonus}% công suất";
             if (kind == V2.BuildingExtensionKind.ContainerYard) effect += $" · +{V2.CampusCatalog.ContainersPerYard} container";
             if (kind == V2.BuildingExtensionKind.SchoolWing) effect += $" · +{BuildingRules.SchoolWing(parent).Seats} chỗ học";
             if (kind == V2.BuildingExtensionKind.PumpModule) effect += $" · +{UtilityCatalog.ModuleCapacity} m³/h";

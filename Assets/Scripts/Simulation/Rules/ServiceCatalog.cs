@@ -77,7 +77,14 @@ namespace XCity
                     _ => 0
                 }
             };
-            return cell.IsZoneLot ? BuildingRules.WithZoneLotBonus(jobs * cell.LotWidth * cell.LotDepth) : jobs;
+            if (cell.IsZoneLot)
+            {
+                int zoned = BuildingRules.WithZoneLotBonus(jobs * cell.LotWidth * cell.LotDepth);
+                if (cell.Type == CellType.Commercial && cell.Level > 1)
+                    zoned = (zoned * (100 + 25 * (cell.Level - 1)) + 50) / 100;
+                return zoned;
+            }
+            return jobs;
         }
 
         public static int Count(ServiceCoverage coverage)

@@ -733,7 +733,10 @@ namespace XCity
             _buildingGhostV2.transform.rotation = Quaternion.Euler(0, building.YawRadians * Mathf.Rad2Deg, 0);
             _buildingGhostMaterialV2.color = valid ? Color.white : new Color(1f, .24f, .24f);
             _buildPlacementV2.Confirm.SetEnabled(valid);
-            _buildPlacementV2.Quote = valid ? _buildingPlacementPriceV2 : failure switch
+            string validQuote = valid && CampusCatalog.TryLayout(building, out var previewCampus) && previewCampus.Slots.Length > 0
+                ? UiText.CampusPlacementHint(_buildingPlacementPriceV2, previewCampus.Slots.Length)
+                : _buildingPlacementPriceV2;
+            _buildPlacementV2.Quote = valid ? validQuote : failure switch
             {
                 BuildingPlacementFailure.NeedsShore => UiText.BuildingNeedsShore,
                 BuildingPlacementFailure.NeedsRoad => UiText.BuildingNeedsRoad,
@@ -798,6 +801,8 @@ namespace XCity
                 subtitle = UiText.InspectorLevel(kind, building.Level);
                 occupied = building.ResidentCount;
                 capacity = HousingRules.Capacity(UtilitiesV2.Facts(building));
+                int resAnnexes = city.Buildings.CountExtensions(building.Id, BuildingExtensionKind.ResidentialTowerAnnex);
+                if (capacity > 0 && resAnnexes > 0) capacity = (capacity * (100 + 35 * resAnnexes) + 50) / 100;
                 capacityMetric = UiText.InspectorResidents;
                 if (!building.ParentBuildingId.IsValid && CampusCatalog.TryLayout(building, out var campus))
                 {
@@ -809,6 +814,10 @@ namespace XCity
                         capacity = campus.Slots.Length;
                         capacityMetric = UiText.CampusSlots;
                     }
+                    else if (campus.Slots.Length > 0)
+                    {
+                        AddDetail(UiText.CampusExtensionProgress(extensions, campus.Slots.Length));
+                    }
                     if (fleetLimit > 0 && (_worldV2.Emergency?.FleetSize(building.Id) ?? 0) == 0)
                         body = UiText.InspectorFleetCapacity(fleetLimit);
                     if (building.Model == BuildingModel.FarmWarehouse)
@@ -818,6 +827,8 @@ namespace XCity
                         AddDetail(UiText.CampusContainers(city.Buildings.CountExtensions(building.Id, BuildingExtensionKind.ContainerYard) *
                             CampusCatalog.ContainersPerYard, 3 * CampusCatalog.ContainersPerYard));
                 }
+                if (building.UpgradeFlags != BuildingUpgradeFlags.None)
+                    AddDetail(UiText.InPlaceUpgradeSummary(building.UpgradeFlags));
                 if (city.Districts.TryGetSummary(building.DistrictId, out var district)) AddDetail(district.Name);
             }
             else if (city.Transit.TryGetStop(_inspectBusStopV2, out _))
