@@ -121,8 +121,9 @@ namespace XCity
                 if (box.xMin < safe.xMin - .5f || box.yMin < safe.yMin - .5f || box.xMax > safe.xMax + .5f || box.yMax > safe.yMax + .5f)
                     throw new InvalidOperationException($"'{name}' leaves the safe area: {box} outside {safe}.");
             }
-            if (element is Button && (box.width < 43.5f || box.height < 43.5f))
-                throw new InvalidOperationException($"'{name}' is smaller than a touch target: {box.size}.");
+            // Layout size: a button just pressed is still scaled down by its :active style.
+            if (element is Button && (element.layout.width < 43.5f || element.layout.height < 43.5f))
+                throw new InvalidOperationException($"'{name}' is smaller than a touch target: {element.layout.size}.");
             if (element is TextElement label && label.text.Length > 0 && !label.ClassListContains("x-menu-card__name"))
             {
                 Rect content = label.contentRect;

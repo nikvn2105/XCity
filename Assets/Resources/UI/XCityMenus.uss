@@ -98,10 +98,7 @@
     margin: 0 12px;
 }
 .x-menu-header__title > .x-screen-title { white-space: nowrap; }
-.x-menu-header__title > .x-secondary {
-    min-height: 16px;
-    white-space: normal;
-}
+.x-menu-header__title > .x-secondary { white-space: normal; }
 .x-menu-slots__cards {
     flex-direction: row;
     margin: 12px -4px 0 -4px;

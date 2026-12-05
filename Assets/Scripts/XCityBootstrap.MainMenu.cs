@@ -279,6 +279,7 @@ namespace XCity
         private void SetMenuNotice(string notice)
         {
             _menuNotice.text = notice;
+            _menuNotice.style.display = notice.Length == 0 ? DisplayStyle.None : DisplayStyle.Flex;
             _homeNotice.text = notice.Length == 0 ? UiText.MenuNoNotifications : notice;
             _homeNotice.EnableInClassList("x-menu-notice--warning", notice.Length != 0);
         }
