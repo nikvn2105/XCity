@@ -414,6 +414,10 @@ namespace XCity
 
         public static string RoadFailure(V2.RoadBuildFailure value) => RoadFailure(value, 0);
 
+        public static string RoadAnchorHeight(float lift, bool followsDeck) => followsDeck
+            ? "Chọn điểm cuối · Theo cao độ đầu nối"
+            : $"Chọn điểm cuối · Cao độ {lift:+0;-0;0} m";
+
         public static string RoadFailure(V2.RoadBuildFailure value, float minimumGradeLength) => value switch
         {
             V2.RoadBuildFailure.None => "Có thể xây",
@@ -421,8 +425,8 @@ namespace XCity
             V2.RoadBuildFailure.TooShort => "Đoạn đường quá ngắn",
             V2.RoadBuildFailure.TurnTooSharp => "Khúc cua quá gắt",
             V2.RoadBuildFailure.SlopeTooSteep when minimumGradeLength > 0 =>
-                $"Quá dốc, cần dài ít nhất {System.Math.Ceiling(minimumGradeLength)} m",
-            V2.RoadBuildFailure.SlopeTooSteep => "Quá dốc",
+                $"Dốc quá đứng — kéo dài thêm, cần ít nhất {System.Math.Ceiling(minimumGradeLength)} m",
+            V2.RoadBuildFailure.SlopeTooSteep => "Dốc quá đứng — kéo dài thêm",
             V2.RoadBuildFailure.AngleTooSharp => "Góc giao quá nhọn",
             V2.RoadBuildFailure.InsufficientClearance => "Không đủ khoảng thông xe",
             V2.RoadBuildFailure.ObstacleBlocked => "Vướng công trình",

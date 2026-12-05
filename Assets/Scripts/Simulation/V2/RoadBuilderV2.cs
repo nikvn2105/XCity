@@ -78,7 +78,7 @@ namespace XCity.V2
         {
             if (!float.IsFinite(c.Length) || c.Length < 1f) return RoadBuildFailure.TooShort;
             if (c.MinHorizontalRadius() < profile.MinTurnRadius) return RoadBuildFailure.TurnTooSharp;
-            if (c.MaxGrade() > profile.MaxGrade) return RoadBuildFailure.SlopeTooSteep;
+            if (c.MaxGrade() > profile.MaxGrade + 1e-6f) return RoadBuildFailure.SlopeTooSteep;
             return RoadBuildFailure.None;
         }
 
@@ -119,6 +119,8 @@ namespace XCity.V2
                 }
             }
             var profile = RoadProfile.Get(plan.BuiltKind);
+            bool anchoredStart = req.StartNode.IsValid || req.StartSplitEdge.IsValid;
+            bool anchoredEnd = req.EndNode.IsValid || req.EndSplitEdge.IsValid;
             bool deckStart = !ramp && IsDeckStart();
             var original = req.Curve;
             bool aboveGround = deckStart && (terrain == null ||
@@ -135,9 +137,17 @@ namespace XCity.V2
                 if (!TryShapeHighwayRamp(highway.Curve, highwayT, free, exit, original, out c))
                     return RoadBuildFailure.RampWrongDirection;
             }
-            else c = deckStart
-                ? new CubicBezier3D(original.P0, original.P1 + lift / 3, original.P2 + lift * (2f / 3), original.P3 + lift)
-                : new CubicBezier3D(original.P0 + lift, original.P1 + lift, original.P2 + lift, original.P3 + lift);
+            else if (anchoredStart || anchoredEnd)
+            {
+                var start = anchoredStart ? original.P0 : original.P0 + lift;
+                var end = anchoredEnd ? original.P3 : original.P3 + lift;
+                bool transition = start.Y != end.Y && (req.ElevationOffset != 0 || deckStart ||
+                    IsAboveGround(start) || IsAboveGround(end));
+                c = transition ? new CubicBezier3D(start,
+                    new Vec3(original.P1.X, start.Y, original.P1.Z),
+                    new Vec3(original.P2.X, end.Y, original.P2.Z), end) : Section(original, 0, 1, start, end);
+            }
+            else c = new CubicBezier3D(original.P0 + lift, original.P1 + lift, original.P2 + lift, original.P3 + lift);
             float size = Math.Min(network.WorldSize, terrain?.WorldSize ?? network.WorldSize);
             var bounds = c.ComputeBounds2D(profile.HalfWidth);
             if (bounds.MinX < 0 || bounds.MinZ < 0 || bounds.MaxX > size || bounds.MaxZ > size) return RoadBuildFailure.OutOfBounds;
@@ -170,7 +180,12 @@ namespace XCity.V2
                 issue = PrepareSection(landing, contactT, 1, RoadElevationMode.Ground);
                 length = descent.Length + landing.Length;
             }
-            else issue = PrepareSection(c, 0, 1, aboveGround && req.ElevationOffset >= 0 ? RoadElevationMode.Elevated : (RoadElevationMode?)null);
+            else
+            {
+                bool elevated = terrain == null ? aboveGround && c.P3.Y >= c.P0.Y :
+                    IsAboveGround(c.P0) || IsAboveGround(c.P3);
+                issue = PrepareSection(c, 0, 1, elevated ? RoadElevationMode.Elevated : (RoadElevationMode?)null);
+            }
             if (issue != RoadBuildFailure.None) return issue;
             if (!startFound || !endFound) return RoadBuildFailure.InvalidTarget;
             plan.Elevation = plan.PieceElevations[0];
@@ -179,12 +194,16 @@ namespace XCity.V2
                 var samples = new List<Vec3>();
                 for (int i = 0; i < plan.Pieces.Count; i++)
                 {
-                    if (plan.PieceElevations[i] != RoadElevationMode.Ground) continue;
+                    var mode = plan.PieceElevations[i];
+                    bool approach = i == 0 && anchoredStart && mode == RoadElevationMode.Elevated &&
+                        !aboveGround && IsAboveGround(c.P3);
+                    if (mode != RoadElevationMode.Ground && !approach) continue;
                     var piece = plan.Pieces[i];
                     int count = (int)Math.Ceiling(piece.Length / spacing);
                     for (int j = samples.Count == 0 ? 0 : 1; j <= count; j++)
                     {
                         piece.SampleAtDistance(piece.Length * j / count, out var point, out _);
+                        if (approach && Math.Abs(point.Y - terrain.SampleHeight(point.X, point.Z)) > .25f) break;
                         if (ramp && (NearHighway(highway, point) || NearHighway(otherHighway, point))) continue;
                         samples.Add(point);
                     }
@@ -332,6 +351,9 @@ namespace XCity.V2
                 return false;
             }
 
+            bool IsAboveGround(Vec3 point) => terrain != null &&
+                point.Y - terrain.SampleHeight(point.X, point.Z) > 1.5f;
+
             bool IsDeckStart()
             {
                 if (network.TryGetEdge(req.StartSplitEdge, out var edge)) return IsDeck(edge);
@@ -386,7 +408,7 @@ namespace XCity.V2
                 var point = OnTerrain(a.P3);
                 if (!terrain.IsLand(point.X, point.Z)) continue;
                 var normal = terrain.SampleNormal(point.X, point.Z);
-                descent = new CubicBezier3D(a.P0, AtY(a.P1, a.P0.Y + (point.Y - a.P0.Y) / 3), AtTangent(a.P2), point);
+                descent = new CubicBezier3D(a.P0, AtY(a.P1, a.P0.Y), AtTangent(a.P2), point);
                 landing = new CubicBezier3D(point, AtTangent(b.P1), OnTerrain(b.P2), b.P3);
                 if (Shape(descent, profile) == RoadBuildFailure.None && Shape(landing, profile) == RoadBuildFailure.None) return true;
 
