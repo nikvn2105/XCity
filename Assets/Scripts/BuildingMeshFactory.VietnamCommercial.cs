@@ -33,7 +33,6 @@ namespace XCity
         private static readonly Color32 VcWaterBlue = new Color32(70, 118, 129, 255);
         // The existing material treats near-zero alpha as an emissive detail.
         private static readonly Color32 VcLedWarm = new Color32(244, 219, 170, 3);
-        private static readonly Color32 VcLedRed = new Color32(172, 100, 86, 3);
         private static readonly Color32 VcHelipadDeck = new Color32(72, 78, 84, 255);
 
         internal static void BuildVietnamCommercial(MeshBuilder mesh, BuildingModel model,
@@ -124,165 +123,217 @@ namespace XCity
                 wallSurface: BuildingSurface.Panel);
         }
 
-        // 1. Chợ trung tâm / Chợ đầu mối (48m x 36m)
         private static void BuildVnWholesaleMarket(MeshBuilder mesh, float width, float depth, float height, bool detail)
         {
-            float halfW = width * 0.5f;
+            float hallW = width * .52f, hallD = depth * .44f, cz = -depth * .04f;
+            float front = cz + hallD * .5f, wallH = Math.Max(5.8f, height * .56f);
+            const float lobby = 4.02f;
 
-            // Main vaulted green corrugated iron market hall with raised clerestory ventilation ridge.
-            float hallW = width * 0.52f;
-            float hallD = depth * 0.44f;
-            float hallCz = -depth * 0.04f;
-            float wallH = Math.Max(5.8f, height * 0.56f);
+            AddVcLobby(mesh, hallW, hallD, cz, lobby, 8.5f, 1.85f, VcMarketRoofDark, detail);
+            mesh.AddBox(new Vector3(0, (wallH + lobby) * .5f, cz), new Vector3(hallW, wallH - lobby, hallD),
+                VcMarketWall, VcConcrete, wallSurface: BuildingSurface.Masonry, topSurface: BuildingSurface.Roof);
+            AddVcVault(mesh, hallW, hallD, cz, wallH, detail ? 10 : 6);
+            float ridge = wallH + 2.75f;
+            mesh.AddBox(new Vector3(0, ridge + .39f, cz), new Vector3(hallW * .76f, .85f, 2.7f),
+                VcGlassBlue, VcSlateDark, wallSurface: BuildingSurface.Glazing, topSurface: BuildingSurface.Roof);
+            mesh.AddGableRoof(new Vector3(0, ridge + .82f, cz), hallW * .76f, 2.7f, .42f, .19f,
+                VcMarketRoofGreen, VcMarketRoofDark);
+            AddVcSign(mesh, 0, lobby + .82f, front, 8.2f, 1.03f, VcMarketWall, detail);
 
-            mesh.AddBox(new Vector3(0f, wallH * 0.5f, hallCz), new Vector3(hallW, wallH, hallD),
-                VcMarketWall, VcMarketRoofGreen, wallSurface: BuildingSurface.Masonry, topSurface: BuildingSurface.Roof);
-
-            // Stepped vaulted arch roof profile (3 tiered green steel spans).
-            mesh.AddBox(new Vector3(0f, wallH + 0.9f, hallCz), new Vector3(hallW + 1.4f, 1.8f, hallD + 1.2f),
-                VcMarketRoofDark, VcMarketRoofGreen, wallSurface: BuildingSurface.Panel, topSurface: BuildingSurface.Roof);
-            mesh.AddBox(new Vector3(0f, wallH + 2.4f, hallCz), new Vector3(hallW * 0.72f, 1.4f, hallD + 0.6f),
-                VcMarketRoofDark, VcMarketRoofGreen, wallSurface: BuildingSurface.Panel, topSurface: BuildingSurface.Roof);
-            // Raised ventilation clerestory monitor along the ridge.
-            mesh.AddBox(new Vector3(0f, wallH + 3.65f, hallCz), new Vector3(hallW * 0.34f, 1.1f, hallD * 0.88f),
-                VcGlassBlue, VcMarketRoofDark, wallSurface: BuildingSurface.Glazing, topSurface: BuildingSurface.Roof);
-
-            // Front market entrance arch & glowing red signboard.
-            float frontZ = hallCz + hallD * 0.5f;
-            mesh.AddBox(new Vector3(0f, 4.6f, frontZ + 0.5f), new Vector3(11.0f, 1.8f, 0.7f),
-                VcLedRed, VcAwningRed, wallSurface: BuildingSurface.Panel);
-            mesh.AddBox(new Vector3(0f, 2.1f, frontZ + 0.2f), new Vector3(7.4f, 4.2f, 0.5f),
-                VcSlateDark, VcSlateDark, wallSurface: BuildingSurface.Glazing);
-
-            // Side kiosk rows (left & right wings with colorful awnings).
-            float kioskD = hallD * 0.92f;
-            float leftX = -hallW * 0.5f - 4.4f;
-            float rightX = hallW * 0.5f + 4.4f;
-            mesh.AddBox(new Vector3(leftX, 1.9f, hallCz), new Vector3(5.6f, 3.8f, kioskD),
-                VcWallCream, VcAwningBlue, wallSurface: BuildingSurface.Masonry, topSurface: BuildingSurface.Roof);
-            mesh.AddBox(new Vector3(rightX, 1.9f, hallCz), new Vector3(5.6f, 3.8f, kioskD),
-                VcWallCream, VcAwningOrange, wallSurface: BuildingSurface.Masonry, topSurface: BuildingSurface.Roof);
-
-            // Front-left motorbike parking shed.
-            AddSimpleMotorbikeShed(mesh, -halfW + 9.2f, depth * 0.33f, 9.5f, 6.2f, VcMarketRoofGreen, detail);
-
-            if (!detail) return;
-            // Colorful kiosk awnings & agricultural produce crates at rear loading area.
-            Color32[] awnings = { VcAwningRed, VcAwningBlue, VcAwningOrange };
-            for (int i = 0; i < 4; i++)
+            // Service stalls on each side and a sheltered motorbike row in the clear strip beside the driveway.
+            float kioskX = hallW * .5f + 3.93f, kioskD = hallD * .86f;
+            for (int sign = -1; sign <= 1; sign += 2)
             {
-                float kz = hallCz - kioskD * 0.38f + i * (kioskD * 0.25f);
-                Color32 aw = awnings[i % awnings.Length];
-                mesh.AddBox(new Vector3(leftX + 3.1f, 2.8f, kz), new Vector3(1.2f, 0.28f, 3.0f), aw, aw, topSurface: BuildingSurface.Roof);
-                mesh.AddBox(new Vector3(rightX - 3.1f, 2.8f, kz), new Vector3(1.2f, 0.28f, 3.0f), aw, aw, topSurface: BuildingSurface.Roof);
+                float cx = sign * kioskX;
+                mesh.AddBox(new Vector3(cx, 1.82f, cz), new Vector3(4.65f, 3.64f, kioskD),
+                    VcWallCream, VcConcrete, wallSurface: BuildingSurface.Masonry, topSurface: BuildingSurface.Roof);
+                mesh.AddGableRoof(new Vector3(cx, 3.64f, cz), 4.65f, kioskD, .84f, .16f,
+                    VcMarketRoofDark, VcWallCream);
+                int side = sign < 0 ? 2 : 3;
+                var stalls = new VcFacade(cx, cz, 4.65f, kioskD, side);
+                int count = detail ? 4 : 2;
+                for (int i = 0; i < count; i++)
+                {
+                    float span = kioskD / count;
+                    float u = (i + .5f) * span - kioskD * .5f;
+                    Color32 awning = i % 2 == 0 ? VcAwningBlue : VcAwningRed;
+                    stalls.Face(mesh, u - span * .40f, u + span * .40f, .25f, 2.6f, .015f,
+                        VcStoneBase, VcGlassDeep, BuildingSurface.Glazing);
+                    stalls.Bar(mesh, u, 2.70f, .48f, span * .90f, .20f, 1.06f, awning);
+                    if (detail)
+                        stalls.Bar(mesh, u, 1.44f, .22f, .10f, 2.45f, .43f, VcSlateDark);
+                }
             }
-            // Agricultural produce crates in rear unloading yard.
-            float crateZ = -depth * 0.34f;
-            for (int c = 0; c < 4; c++)
-                mesh.AddBox(new Vector3(width * 0.12f + c * 2.4f, 0.65f, crateZ), new Vector3(1.7f, 1.3f, 1.5f),
-                    VcAwningOrange, VcWallOchre, wallSurface: BuildingSurface.Panel);
+            AddSimpleMotorbikeShed(mesh, -width * .355f, depth * .367f, width * .068f, 6.6f, VcMarketRoofGreen, detail);
+            if (detail)
+            {
+                float loadingZ = -depth * .34f;
+                for (int i = 0; i < 4; i++)
+                {
+                    float x = width * .12f + i * 2.05f, stackH = .61f + i % 3 * .30f;
+                    mesh.AddBox(new Vector3(x, stackH * .5f, loadingZ), new Vector3(1.62f, stackH, 1.36f),
+                        i % 2 == 0 ? VcWallOchre : VcMarketRoofDark, VcPaveStone, wallSurface: BuildingSurface.Panel);
+                    mesh.AddBox(new Vector3(x, .10f, loadingZ), new Vector3(1.78f, .14f, 1.50f),
+                        VcAwningOrange, VcWallOchre);
+                }
+            }
         }
 
-        // 2. Siêu thị & Điện máy (48m x 32m)
+        private static void AddVcVault(MeshBuilder mesh, float width, float depth, float cz, float y, int panels)
+        {
+            const float lip = .46f;
+            float ex = width * .5f, hz = depth * .5f + lip;
+            for (int i = 0; i < panels; i++)
+            {
+                float a = -1f + 2f * i / panels, b = -1f + 2f * (i + 1) / panels;
+                float z0 = cz + a * hz, z1 = cz + b * hz;
+                float y0 = y + .10f + (1f - a * a) * 2.64f;
+                float y1 = y + .10f + (1f - b * b) * 2.64f;
+                Vector3 left0 = new Vector3(-ex - lip, y0, z0), left1 = new Vector3(-ex - lip, y1, z1);
+                mesh.AddQuad(left0, left1, new Vector3(ex + lip, y1, z1), new Vector3(ex + lip, y0, z0), Vector3.up,
+                    i % 2 == 0 ? VcMarketRoofGreen : Darken(VcMarketRoofGreen, .88f), BuildingSurface.Roof);
+                for (int sign = -1; sign <= 1; sign += 2)
+                {
+                    float x = sign * ex;
+                    mesh.AddQuad(new Vector3(x, y - .06f, z0), new Vector3(x, y - .06f, z1),
+                        new Vector3(x, y1, z1), new Vector3(x, y0, z0), Vector3.right * sign,
+                        VcMarketRoofDark, BuildingSurface.Panel);
+                }
+            }
+            for (int sign = -1; sign <= 1; sign += 2)
+                mesh.AddBox(new Vector3(0, y + .025f, cz + sign * hz), new Vector3(width + .96f, .20f, .20f),
+                    VcSlateDark, VcMarketRoofDark, wallSurface: BuildingSurface.Panel);
+        }
+
         private static void BuildVnSupermarket(MeshBuilder mesh, float width, float depth, float height, bool detail)
         {
-            float halfW = width * 0.5f;
-            float boxW = width * 0.78f;
-            float boxD = depth * 0.44f;
-            float boxCz = -depth * 0.04f;
-            float boxH = Math.Max(9.0f, height * 0.82f);
+            float storeW = width * .78f, storeD = depth * .44f, cz = -depth * .04f;
+            float roof = height - 2.08f, front = cz + storeD * .5f;
+            const float lobby = 4.12f;
+            AddVcLobby(mesh, storeW, storeD, cz, lobby, 12.0f, 2.55f, VcSupermarketBlue, detail);
 
-            // Main clean modern retail box.
-            mesh.AddBox(new Vector3(0f, boxH * 0.5f, boxCz), new Vector3(boxW, boxH, boxD),
+            float upperH = roof - lobby;
+            mesh.AddBox(new Vector3(0, (roof + lobby) * .5f, cz - .14f), new Vector3(storeW, upperH, storeD - .28f),
                 VcWallWhite, VcConcrete, wallSurface: BuildingSurface.Panel, topSurface: BuildingSurface.Roof);
-
-            // Bold blue & red brand fascia crown + glowing storefront sign.
-            float frontZ = boxCz + boxD * 0.5f;
-            mesh.AddBox(new Vector3(0f, boxH - 1.1f, frontZ + 0.18f), new Vector3(boxW + 0.4f, 2.2f, 0.45f),
-                VcSupermarketBlue, VcSupermarketBlue, wallSurface: BuildingSurface.Panel);
-            mesh.AddBox(new Vector3(0f, boxH + 1.1f, frontZ + 0.25f), new Vector3(boxW * 0.54f, 2.3f, 0.65f),
-                VcLedRed, VcSupermarketRed, wallSurface: BuildingSurface.Panel);
-
-            // Full-width glass storefront facade.
-            mesh.AddBox(new Vector3(0f, boxH * 0.38f, frontZ + 0.12f), new Vector3(boxW * 0.82f, boxH * 0.66f, 0.28f),
-                VcGlassBlue, VcSlateDark, wallSurface: BuildingSurface.Glazing);
-
-            // Wide cantilevered entrance canopy.
-            mesh.AddBox(new Vector3(0f, 4.2f, frontZ + 2.4f), new Vector3(boxW * 0.72f, 0.55f, 4.6f),
-                VcSupermarketBlue, VcWallWhite, wallSurface: BuildingSurface.Panel, topSurface: BuildingSurface.Roof);
-
-            // Front-left motorbike parking shed.
-            AddSimpleMotorbikeShed(mesh, -halfW + 8.6f, depth * 0.33f, 9.0f, 5.8f, VcSupermarketBlue, detail);
-
-            if (!detail) return;
-            // Canopy columns & rooftop HVAC units.
-            for (int i = -2; i <= 2; i++)
+            AddVcParapet(mesh, 0, cz, roof, storeW, storeD, VcSupermarketBlue, detail);
+            var wall = new VcFacade(0, cz, storeW, storeD, 0);
+            for (int sign = -1; sign <= 1; sign += 2)
+                wall.Bar(mesh, sign * storeW * .33f, lobby + upperH * .50f, .08f,
+                    storeW * .20f, upperH, .38f, VcWallCream);
+            int fins = detail ? 10 : 4;
+            for (int i = 0; i < fins; i++)
             {
-                float px = i * (boxW * 0.16f);
-                mesh.AddBox(new Vector3(px, 2.0f, frontZ + 4.2f), new Vector3(0.36f, 4.0f, 0.36f), VcSlateDark, VcSlateDark);
+                float x = storeW * ((i + .5f) / fins - .5f);
+                wall.Bar(mesh, x, lobby + upperH * .44f, .26f, .16f, upperH * .82f, .55f, VcSupermarketBlue);
             }
-            for (int i = 0; i < 3; i++)
-                mesh.AddBox(new Vector3(-8f + i * 8f, boxH + 0.85f, boxCz - 1.5f), new Vector3(3.4f, 1.7f, 2.8f),
-                    VcConcrete, VcSlateDark, wallSurface: BuildingSurface.Panel);
+            AddVcSign(mesh, 0, lobby + upperH * .57f, front + .28f, storeW * .34f, 1.72f, VcSupermarketRed, detail);
+
+            AddSimpleMotorbikeShed(mesh, -width * .357f, depth * .366f, width * .068f, 6.0f, VcSupermarketBlue, detail);
+            if (detail)
+            {
+                AddVcMechanicalPlant(mesh, storeW * .29f, roof, cz - 1.3f, 2, false);
+                for (int i = 0; i < 3; i++)
+                    AddSolarPanel(mesh, new Vector3(-storeW * .32f + i * 2.7f, roof + .03f, cz + .9f), 2.35f, 1.76f, .34f);
+                mesh.AddGableRoof(new Vector3(0, roof, cz), 4.8f, 3.4f, .83f, .10f,
+                    VcGlassDeep, VcConcrete, BuildingSurface.Glazing);
+            }
         }
 
-        // 3. Khu Shophouse thương mại (64m x 32m) — 8 neoclassical 4-5 storey shophouses
         private static void BuildVnShophouseRow(MeshBuilder mesh, float width, float depth, float height, bool detail)
         {
             const int units = 8;
-            float totalRowW = width - 4.0f;
-            float unitW = totalRowW / units;
-            float unitD = depth * 0.38f;
-            float rowCz = -depth * 0.04f;
-            float frontZ = rowCz + unitD * 0.5f;
-
-            // Wide stone promenade & front landscaped planter strip.
-            mesh.AddFlatQuad(-width * 0.48f, frontZ, width * 0.48f, depth * 0.22f, 0.068f, VcPaveStone);
-
-            Color32[] facades = { VcWallCream, VcWallWhite, VcWallOchre };
-            Color32[] awnings = { VcAwningBlue, VcAwningRed, VcAwningOrange, VcMarketRoofGreen };
+            const float podium = 4.08f;
+            float total = width - 4.0f, unitW = total / units, unitD = depth * .38f, cz = -depth * .04f;
+            float front = cz + unitD * .5f, parkingEdge = depth * .22f;
+            float gate = VietnamCommercialLayout.MainGateLocalX(width);
+            mesh.AddFlatQuad(-width * .48f, front, width * .48f, parkingEdge, .068f, VcPaveStone);
 
             for (int i = 0; i < units; i++)
             {
-                float cx = -totalRowW * 0.5f + (i + 0.5f) * unitW;
-                float unitH = (i % 3 == 1 ? 18.2f : 15.6f);
-                Color32 wall = facades[i % facades.Length];
-                Color32 awning = awnings[i % awnings.Length];
+                float x = (i + .5f) * unitW - total * .5f;
+                int form = i % 3;
+                int floors = form == 1 ? 4 : 3;
+                float storey = Mathf.Clamp((height - podium - 1.74f) / 4f, 3.04f, 3.32f);
+                float wallH = podium + storey * floors;
+                Color32 wall = form == 0 ? VcWallCream : form == 1 ? VcWallWhite : VcWallOchre;
+                Color32 canopy = form == 0 ? VcAwningBlue : form == 1 ? VcAwningRed : VcMarketRoofGreen;
 
-                // Main neoclassical shophouse body.
-                mesh.AddBox(new Vector3(cx, unitH * 0.5f, rowCz), new Vector3(unitW - 0.16f, unitH, unitD),
-                    wall, VcSlateDark, wallSurface: BuildingSurface.Masonry, topSurface: BuildingSurface.Roof);
+                float facadeW = unitW - .16f;
+                mesh.AddBox(new Vector3(x, wallH * .5f, cz - .15f), new Vector3(facadeW, wallH, unitD - .30f),
+                    wall, VcConcrete, wallSurface: BuildingSurface.Masonry, topSurface: BuildingSurface.Roof);
+                var face = new VcFacade(x, cz, facadeW, unitD, 0);
+                face.Bar(mesh, 0, .19f, -.11f, facadeW, .38f, .34f, VcStoneBase);
+                AddVcCurtainGrid(mesh, face, .38f, podium - .38f, 1, detail ? 3 : 2, VcGlassBlue, wall, detail);
+                face.Bar(mesh, 0, podium - .16f, .66f, facadeW * .89f, .20f, 1.72f, canopy);
+                for (int side = -1; side <= 1; side += 2)
+                    face.Bar(mesh, side * facadeW * .46f, podium * .53f, -.04f, .36f, podium * .93f, .44f, VcStoneBase);
 
-                // Classical mansard roof crown.
-                mesh.AddBox(new Vector3(cx, unitH + 1.05f, rowCz), new Vector3(unitW - 0.6f, 2.1f, unitD - 0.8f),
-                    VcSlateDark, VcSlateDark, wallSurface: BuildingSurface.Roof, topSurface: BuildingSurface.Roof);
-
-                // Ground-floor glass shopfront & commercial awning.
-                mesh.AddBox(new Vector3(cx, 2.1f, frontZ + 0.1f), new Vector3(unitW - 1.1f, 3.8f, 0.26f),
-                    VcGlassBlue, VcSlateDark, wallSurface: BuildingSurface.Glazing);
-                mesh.AddBox(new Vector3(cx, 4.15f, frontZ + 0.95f), new Vector3(unitW - 0.4f, 0.32f, 1.8f),
-                    awning, awning, topSurface: BuildingSurface.Roof);
-
-                if (!detail) continue;
-
-                // Upper floor windows + wrought-iron balconies (floors 2-4).
-                int upperFloors = i % 3 == 1 ? 4 : 3;
-                for (int f = 1; f <= upperFloors; f++)
+                for (int floor = 0; floor < floors; floor++)
                 {
-                    float fy = 4.4f + (f - 1) * 3.3f;
-                    mesh.AddBox(new Vector3(cx, fy + 1.4f, frontZ + 0.08f), new Vector3(unitW * 0.56f, 1.9f, 0.2f),
-                        VcGlassBlue, VcSlateDark, wallSurface: BuildingSurface.Glazing);
-                    // Wrought-iron balcony slab & dark iron rail.
-                    mesh.AddBox(new Vector3(cx, fy + 0.22f, frontZ + 0.52f), new Vector3(unitW * 0.64f, 0.22f, 0.95f),
-                        VcWallWhite, VcWallWhite);
-                    mesh.AddBox(new Vector3(cx, fy + 0.72f, frontZ + 0.94f), new Vector3(unitW * 0.64f, 0.78f, 0.12f),
-                        VcSlateDark, VcSlateDark);
+                    float y = podium + floor * storey;
+                    AddVcShopWindow(mesh, face, y, storey, wall, form, floor, detail);
                 }
-
-                // Ornamental street tree & planter along the stone promenade.
-                if (i % 2 == 0)
-                    AddCommercialTree(mesh, cx, frontZ + 2.6f, 3.8f);
+                AddVcShopRoof(mesh, x, cz, wallH, facadeW, unitD, form, detail);
+                if (detail && i % 2 == 0 && Math.Abs(x - gate) > 5.6f)
+                {
+                    float z = (front + parkingEdge) * .5f;
+                    mesh.AddBox(new Vector3(x, .19f, z), new Vector3(1.76f, .38f, 1.02f),
+                        VcStoneBase, VcGrass, wallSurface: BuildingSurface.Masonry);
+                    AddCommercialTree(mesh, x, z, 3.4f, .38f);
+                }
             }
+        }
+
+        private static void AddVcShopWindow(MeshBuilder mesh, VcFacade face, float y, float storey, Color32 wall,
+            int form, int floor, bool detail)
+        {
+            float span = face.Span, half = span * .5f;
+            float mid = form == 2 ? span * .08f : 0f;
+            float left = mid - span * .28f, right = mid + span * .28f;
+            float sill = y + .57f, lintel = y + storey - .44f, top = y + storey;
+
+            face.Face(mesh, -half, left, sill, lintel, .015f, Darken(wall, .90f), wall, BuildingSurface.Masonry);
+            face.Face(mesh, right, half, sill, lintel, .015f, Darken(wall, .90f), wall, BuildingSurface.Masonry);
+            face.Face(mesh, -half, half, y, sill, .015f, Darken(wall, .84f), wall, BuildingSurface.Masonry);
+            face.Face(mesh, -half, half, lintel, top, .015f, wall, Darken(wall, .87f), BuildingSurface.Masonry);
+            Color32 pane = (floor + form) % 3 == 0 ? VcGlassBlue : VcGlassDeep;
+            face.Face(mesh, left, right, sill, lintel, -.21f, pane, Darken(pane, .83f), BuildingSurface.Glazing);
+
+            face.Bar(mesh, mid, sill - .025f, -.015f, span * .61f, .11f, .55f, VcStoneBase);
+            if (!detail) return;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                face.Bar(mesh, mid + side * (right - left) * .50f, (sill + lintel) * .5f, -.09f,
+                    .15f, lintel - sill, .31f, VcSlateDark);
+                face.Bar(mesh, mid + side * (right - left) * .19f, (sill + lintel) * .5f, -.10f,
+                    .075f, lintel - sill, .20f, VcSlateDark);
+            }
+            face.Bar(mesh, mid, lintel - .51f, -.11f, right - left, .085f, .20f, VcSlateDark);
+
+            bool balcony = form == 0 || (form == 1 && floor < 2) || (form == 2 && floor == 1);
+            if (!balcony) return;
+            float bw = span * .68f;
+            face.Bar(mesh, mid, y + .39f, .57f, bw, .21f, 1.22f, wall);
+            face.Bar(mesh, mid, y + 1.33f, 1.13f, bw, .065f, .08f, VcSlateDark);
+            face.Face(mesh, mid - bw * .49f, mid + bw * .49f, y + .56f, y + 1.30f, 1.10f,
+                Darken(VcGlassBlue, .83f), VcGlassBlue, BuildingSurface.Panel);
+            for (int side = -1; side <= 1; side += 2)
+                face.Bar(mesh, mid + side * bw * .48f, y + .91f, .61f, .085f, .82f, 1.12f, VcSlateDark);
+        }
+
+        private static void AddVcShopRoof(MeshBuilder mesh, float x, float z, float y, float width, float depth,
+            int form, bool detail)
+        {
+            mesh.AddBox(new Vector3(x, y, z), new Vector3(width + .14f, .20f, depth + .40f),
+                VcStoneBase, VcSlateDark, wallSurface: BuildingSurface.Panel);
+            if (form == 2)
+            {
+                AddVcParapet(mesh, x, z, y + .10f, width - .26f, depth, VcWallOchre, detail);
+                if (detail) AddVcMechanicalPlant(mesh, x, y + .1f, z - depth * .18f, 1, false);
+                return;
+            }
+            AddHipRoof(mesh, new Vector3(x, y + .10f, z), width, depth - .22f, form == 0 ? 1.32f : 1.61f,
+                form == 0 ? VcMarketRoofDark : VcHelipadDeck);
         }
 
         private static void BuildVnShoppingPlaza(MeshBuilder mesh, float width, float depth, float height, bool detail)
