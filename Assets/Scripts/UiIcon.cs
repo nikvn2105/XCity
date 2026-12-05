@@ -1,7 +1,8 @@
 namespace XCity
 {
     // Icon codepoints, drawn with UiTheme.IconFont (uGUI) and XCitySymbols (UI Toolkit). The comment names the
-    // Material Symbols glyph; after adding a constant, rerun .github/scripts/build-ui-fonts.py and re-cut XCityIcons.ttf.
+    // Material Symbols glyph; after adding a constant, rerun .github/scripts/build-ui-fonts.py. Constants after
+    // RotateRight exist only in XCitySymbols, so only UI Toolkit code may use them.
     public static class UiIcon
     {
         public const string Wallet = "\ue850"; // account_balance_wallet
@@ -58,5 +59,14 @@ namespace XCity
         public const string Recycling = "\ue760"; // recycling
         public const string RotateLeft = "\ue419"; // rotate_left
         public const string RotateRight = "\ue41a"; // rotate_right
+        public const string Sunny = "\ue81a"; // sunny
+        public const string Cloud = "\uf15c"; // cloud
+        public const string Rain = "\uf176"; // rainy
+        public const string Fog = "\ue818"; // foggy
+        public const string More = "\ue5d3"; // more_horiz
+        public const string Redo = "\ue15a"; // redo
+        public const string SlowMotion = "\ue068"; // slow_motion_video
+        public const string Add = "\ue145"; // add
+        public const string Remove = "\ue15b"; // remove
     }
 }

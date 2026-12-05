@@ -1,5 +1,5 @@
 using UnityEngine;
-using UnityEngine.UI;
+using UnityEngine.UIElements;
 
 namespace XCity
 {
@@ -8,14 +8,10 @@ namespace XCity
         private XCityAudioSystem _audio;
 
         private float _simSpeed = 1f;
-        private RectTransform _rciResFill;
-        private RectTransform _rciComFill;
-        private RectTransform _rciIndFill;
-        private RectTransform _rciOfficeFill;
-
-        private Button _lightButton;
-        private Button _followButton;
-        private Button _audioButton;
+        private readonly VisualElement[] _demandFills = new VisualElement[4];
+        private VisualElement _moreMenu;
+        private Label _lightIcon, _lightLabel, _followIcon, _followLabel, _audioIcon, _audioLabel;
+        private Button _stopFollowChip;
 
         private V2.EntityId _followVehicle;
         private int _followCursor, _followFleetRevision;
@@ -23,25 +19,54 @@ namespace XCity
         private float _driverLookYaw;
         private Quaternion _driverHeading;
 
-        private void SetupUXToolbar(Transform buttons)
+        // Residential, commercial, industrial and office demand as four thin bars, coloured by zone.
+        private Button CreateDemandBars()
         {
-            _lightButton = CreateIconButton(buttons, UiIcon.LightAuto, "Btn_Light", UiTheme.BodySize);
-            _lightButton.image.color = Color.clear;
-            _lightButton.onClick.AddListener(CycleLightingMode);
+            var bars = XUi.Styled(new Button(ToggleGrowthOutlook), "x-demand");
+            string[] zones = { "--zone-residential", "--zone-commercial", "--zone-industrial", "--zone-office" };
+            for (int i = 0; i < _demandFills.Length; i++)
+            {
+                var bar = HudBox("x-demand__bar");
+                _demandFills[i] = HudBox("x-demand__fill");
+                _demandFills[i].AddToClassList("x-demand__fill" + zones[i]);
+                bar.Add(_demandFills[i]);
+                bars.Add(bar);
+            }
+            return bars;
+        }
 
-            _followButton = CreateIconButton(buttons, UiIcon.Eye, "Btn_Follow", UiTheme.BodySize);
-            _followButton.onClick.AddListener(CycleFollowView);
-
-            _audioButton = CreateIconButton(buttons, UiIcon.VolumeOn, "Btn_Audio", UiTheme.BodySize);
-            _audioButton.image.color = Color.clear;
-            _audioButton.onClick.AddListener(ToggleAudioMute);
-
-            Button settingsButton = CreateIconButton(buttons, UiIcon.Settings, "Btn_Settings", UiTheme.BodySize);
-            settingsButton.image.color = UiTheme.HudInset;
-            settingsButton.onClick.AddListener(ToggleSettings);
-
+        private void ToggleMoreMenu()
+        {
+            if (PopoverOpen(_moreMenu))
+            {
+                ClosePopover();
+                return;
+            }
+            if (_moreMenu == null)
+            {
+                _moreMenu = XUi.Panel();
+                _moreMenu.AddToClassList("x-popover");
+                _moreMenu.AddToClassList("x-popover--right");
+                _moreMenu.Add(CreateMenuRow(CycleLightingMode, out _lightIcon, out _lightLabel));
+                _moreMenu.Add(CreateMenuRow(() =>
+                {
+                    CycleFollowView();
+                    ClosePopover();
+                }, out _followIcon, out _followLabel));
+                _moreMenu.Add(CreateMenuRow(ToggleAudioMute, out _audioIcon, out _audioLabel));
+            }
             RefreshUXButtons();
-            RefreshRciBars();
+            OpenPopover(_moreMenu);
+        }
+
+        private static Button CreateMenuRow(System.Action action, out Label icon, out Label label)
+        {
+            var row = XUi.Styled(new Button(action), "x-menu__row");
+            icon = HudIcon("", "x-menu__icon");
+            label = HudText("", XUi.Body, "x-menu__label");
+            row.Add(icon);
+            row.Add(label);
+            return row;
         }
 
         private void ApplyDriverCamera(Vector3 roadPosition, Vector3 eye)
@@ -50,41 +75,6 @@ namespace XCity
             _cam.transform.SetPositionAndRotation(eye,
                 _driverHeading * Quaternion.Euler(0f, _driverLookYaw, 0f) * Quaternion.Euler(DriverViewPitch, 0f, 0f));
             UpdateAtmosphereRanges();
-        }
-
-        private static RectTransform CreateDemandBar(Transform parent, Font font, string code, Color barColor)
-        {
-            var slot = CreatePanel(parent, "Demand_" + code, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero,
-                UiTheme.Inset);
-
-            var fillGo = CreatePanel(slot.transform, "Fill", new Vector2(0f, 0f), new Vector2(1f, 0.5f),
-                new Vector2(2f, 2f), new Vector2(-2f, -2f), barColor);
-            var fillRt = fillGo.GetComponent<RectTransform>();
-
-            var txtObj = new GameObject("Code");
-            txtObj.transform.SetParent(slot.transform, false);
-            var tr = txtObj.AddComponent<RectTransform>();
-            tr.anchorMin = Vector2.zero;
-            tr.anchorMax = Vector2.one;
-            tr.offsetMin = Vector2.zero;
-            tr.offsetMax = Vector2.zero;
-            var txt = txtObj.AddComponent<Text>();
-            txt.font = font;
-            txt.fontSize = 13;
-            txt.text = code;
-            txt.color = Color.white;
-            txt.alignment = TextAnchor.MiddleCenter;
-            txt.raycastTarget = false;
-
-            return fillRt;
-        }
-
-        private static Button CreateCompactButton(Transform parent, Font font, string label, string name)
-        {
-            Button btn = CreateHudButton(parent, font, label, name);
-            Text txt = btn.GetComponentInChildren<Text>();
-            if (txt != null) txt.fontSize = UiTheme.SmallSize;
-            return btn;
         }
 
         private void CycleLightingMode()
@@ -102,48 +92,51 @@ namespace XCity
 
         private void RefreshUXButtons()
         {
-            if (_lightButton != null && _dayNight != null)
+            if (_lightIcon != null && _dayNight != null)
             {
-                _lightButton.GetComponentInChildren<Text>().text = _dayNight.Mode switch
+                var mode = _dayNight.Mode;
+                _lightIcon.text = mode switch
                 {
                     LightingMode.Day => UiIcon.Day,
                     LightingMode.Sunset => UiIcon.Sunset,
                     LightingMode.Night => UiIcon.Night,
                     _ => UiIcon.LightAuto
                 };
+                _lightLabel.text = mode switch
+                {
+                    LightingMode.Day => UiText.LightDay,
+                    LightingMode.Sunset => UiText.LightSunset,
+                    LightingMode.Night => UiText.LightNight,
+                    _ => UiText.LightAuto
+                };
             }
 
-            if (_followButton != null)
+            // The row names what a tap does next: follow a car, ride along, then stop.
+            if (_followIcon != null)
             {
-                bool canEnterDriverView = _followVehicle.IsValid && !_driverView;
-                _followButton.GetComponentInChildren<Text>().text = !_followVehicle.IsValid || canEnterDriverView
-                    ? UiIcon.Eye : UiIcon.Close;
-                _followButton.image.color = !_followVehicle.IsValid ? Color.clear : UiTheme.HudAccent;
+                _followIcon.text = _driverView ? UiIcon.Close : UiIcon.Eye;
+                _followLabel.text = _driverView ? UiText.StopFollowing :
+                    _followVehicle.IsValid ? UiText.DriverView : UiText.FollowVehicle;
             }
+            SetShown(_stopFollowChip, _followVehicle.IsValid);
+            SetShown(_cameraHeightSlider, !_driverView);
+            SetShown(_cameraZoomSlider, !_driverView);
 
-            if (_cameraHeightStick != null) _cameraHeightStick.gameObject.SetActive(!_driverView);
-            if (_cameraZoomStick != null) _cameraZoomStick.gameObject.SetActive(!_driverView);
-
-            if (_audioButton != null && _audio != null)
+            if (_audioIcon != null && _audio != null)
             {
-                _audioButton.GetComponentInChildren<Text>().text = _audio.Muted ? UiIcon.VolumeOff : UiIcon.VolumeOn;
+                _audioIcon.text = _audio.Muted ? UiIcon.VolumeOff : UiIcon.VolumeOn;
+                _audioLabel.text = _audio.Muted ? UiText.AudioOff : UiText.AudioOn;
             }
         }
 
         private void RefreshRciBars()
         {
-            if (_rciResFill == null) return;
-            // Bars show the simulation's own demand (-100..100) as a 0..1 fill.
+            if (_demandFills[0] == null) return;
             var economy = _worldV2.City.Economy;
-            float r = (economy.ResidentialDemand + 100) / 200f;
-            float c = (economy.CommercialDemand + 100) / 200f;
-            float ind = (economy.IndustrialDemand + 100) / 200f;
-            _rciResFill.anchorMax = new Vector2(1f, r);
-            _rciComFill.anchorMax = new Vector2(1f, c);
-            _rciIndFill.anchorMax = new Vector2(1f, ind);
-            var office = _rciOfficeFill.parent.gameObject;
-            if (!office.activeSelf) office.SetActive(true);
-            _rciOfficeFill.anchorMax = new Vector2(1f, Mathf.Clamp01(economy.OfficeDemand / 100f));
+            _demandFills[0].style.height = Length.Percent(HudFormat.DemandFill(economy.ResidentialDemand) * 100f);
+            _demandFills[1].style.height = Length.Percent(HudFormat.DemandFill(economy.CommercialDemand) * 100f);
+            _demandFills[2].style.height = Length.Percent(HudFormat.DemandFill(economy.IndustrialDemand) * 100f);
+            _demandFills[3].style.height = Length.Percent(HudFormat.OfficeFill(economy.OfficeDemand) * 100f);
             RefreshGrowthOutlook();
         }
 

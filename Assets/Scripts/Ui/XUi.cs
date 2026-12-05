@@ -81,11 +81,15 @@ namespace XCity
             for (int i = 0; i < glyphs.Length; i++)
             {
                 int index = i;
-                Add(XUi.Styled(new Button(() =>
+                var item = XUi.Styled(new Button(() =>
                 {
                     Selected = index;
                     onSelect?.Invoke(index);
-                }) { text = glyphs[i] }, "x-segmented__item"));
+                }) { text = glyphs[i] }, "x-segmented__item");
+                // Symbols live in the private use area; anything else is text in the body font.
+                if (glyphs[i].Length != 1 || glyphs[i][0] < '\ue000' || glyphs[i][0] > '\uf8ff')
+                    item.AddToClassList("x-segmented__item--text");
+                Add(item);
             }
         }
 

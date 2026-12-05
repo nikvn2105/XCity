@@ -121,7 +121,7 @@ Số tiền, số dân và giờ không được nhảy độ rộng khi số th
 
 **Cụm camera:** góc phải dưới, độ mờ 85%.
 - Vòng xoay/nghiêng 76, có núm 26.
-- Thanh độ cao 28×76, nằm bên trái vòng xoay.
+- Thanh độ cao 28×76, nằm bên trái vòng xoay; thanh thu phóng cùng cỡ nằm bên phải (Anh NiK giữ lại, 2026-12-05).
 - Nút "Chậm" (thay chữ SloMo) nằm phía trên vòng xoay.
 - Cả cụm ẩn khi bảng thông tin mở.
 
@@ -140,6 +140,16 @@ Số tiền, số dân và giờ không được nhảy độ rộng khi số th
 ## 6b. Thông số các màn tự dựng
 Ghi dần theo từng PR.
 
+**PR 2, màn chơi** (`XCityHud.uss`, `XCityBootstrap.Hud.cs`; đơn vị là pt):
+- Thanh trên cách đỉnh 8, cao 44. Hàng nhãn cảnh báo cách đỉnh 58, nhãn cao 28. Nhãn "Dừng theo dõi" và nút bắt dính đường nằm chung hàng này để thanh trên vừa bề ngang iPhone (~750pt).
+- Thông báo: lớp trên (`TopSafe`), cách đỉnh 58, rộng 340, tối đa 3 cái, 5 giây (8 giây nếu chạm để bay tới chỗ đó), mờ dần 200ms.
+- Bảng nhỏ (nhu cầu, menu "⋯"): cách đỉnh 58; bên trái rộng 240, bên phải rộng 220. Chạm ra ngoài thì đóng.
+- Câu nhắc cách đáy 82, tự ẩn sau 4 giây; ẩn khi đang mở bảng chọn công trình.
+- Cụm camera: cách phải 8, cách đáy 82, rộng 148 (thanh 28, vòng 76, thanh 28, khe 8).
+- Bảng uGUI chưa chuyển tránh HUD bằng `BuildBarTop`, `BuildPickerBottom`, `BuildPanelRightInset`, `HudSecondaryTop`, đổi pt ra đơn vị canvas bằng `HudFormat.CanvasUnits`.
+- Tạm thời tới PR 3/4: thanh xây dựng ẩn khi thanh duyệt uGUI mở; cụm camera ẩn khi bảng thông tin uGUI mở.
+- Nút trên thanh xây dựng chỉ có biểu tượng và nhãn; ảnh nhóm công trình cũ không dùng nữa.
+
 ## 7. Cách chuyển đổi
 - **Thay dần từng màn, không có công tắc bật/tắt giao diện mới.** Game mới mở thử nghiệm, chưa phát hành, nên chấp nhận giao diện cũ và mới cùng tồn tại trong vài tuần. Ví dụ: từ PR 2 tới PR 4, bảng thông tin cũ sẽ mở trên màn chơi mới. PR nào chuyển màn nào thì xóa luôn code uGUI của màn đó.
 - **Thử trên máy thật:** CI không đo được FPS trên điện thoại. Anh NiK không cần thử trước khi gộp (2026-12-05): CI xanh và ảnh chụp CI đạt là gộp. FPS và độ dễ bấm Anh NiK báo sau khi chơi bản đã gộp.
@@ -148,6 +158,11 @@ Ghi dần theo từng PR.
   - trong lúc chuyển, mọi chỗ cần hỏi "ngón tay có đang trên giao diện không" phải gọi một hàm chung, kiểm cả hai hệ;
   - khi xong hết thì bỏ phần uGUI.
 - **Bản chụp xem trước** (`*Preview.cs`, `GridlessEvidence`) chuyển theo từng màn để CI vẫn chụp được ảnh làm bằng chứng.
+- **Hai lớp UI Toolkit** (`XCityUiRoot`, thêm 2026-12-05):
+  - `Root`/`Safe` vẽ dưới mọi canvas uGUI: thanh HUD của màn chơi;
+  - `Top`/`TopSafe` vẽ trên mọi canvas uGUI: thông báo, và các màn che màn chơi (menu, cài đặt, ngân sách, thống kê…) để phần uGUI cũ còn sót không đè lên;
+  - tiếng bấm cho mọi nút UI Toolkit đi qua `XCityUiRoot.ButtonClicked`, không tự gắn riêng.
+- **Ảnh chụp CI:** `.github/workflows/ui-evidence.yml` chụp mọi màn ghi trong `.github/ui-evidence-screens.txt` ở cỡ điện thoại 2000×923 và iPad 1120×840. PR nào đổi màn nào thì thêm dòng của màn đó.
 
 ## 8. Chia PR (thứ tự đề xuất)
 1. **Nền:**
