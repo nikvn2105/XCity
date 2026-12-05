@@ -9,6 +9,7 @@ namespace XCity.V2
         ProcessingHall, PumpModule, SchoolWing, FarmField
     }
 
+    public enum CampusIssue { None, InvalidSlot, Blocked, Funds }
     public enum CampusRoof : byte { None, ExtraVehicle, Helipad }
     public enum CampusGate : sbyte { Left = -1, Middle = 0, Right = 1 }
 
@@ -95,6 +96,19 @@ namespace XCity.V2
         };
 
         public static bool TryGet(BuildingModel model, out CampusDefinition campus) => Definitions.TryGetValue(model, out campus);
+
+        public static int ExtensionCost(BuildingExtensionKind kind) => kind switch
+        {
+            BuildingExtensionKind.ContainerYard => 800,
+            BuildingExtensionKind.ProcessingHall => 750,
+            BuildingExtensionKind.Silo => 400,
+            BuildingExtensionKind.PumpModule => 500,
+            _ => 600
+        };
+
+        internal static bool AddsVehicles(BuildingExtensionKind kind) => kind is BuildingExtensionKind.Garage
+            or BuildingExtensionKind.BusShed or BuildingExtensionKind.TractorGarage or BuildingExtensionKind.GarbageGarage
+            or BuildingExtensionKind.ProcessingHall;
 
         private static CampusDefinition Small(int w, int d, CampusGate gate, int vehicles) =>
             new CampusDefinition(w, d, gate, vehicles, vehicles + 1, 0, CampusRoof.ExtraVehicle, Array.Empty<CampusSlot>());

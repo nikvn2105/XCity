@@ -15,6 +15,9 @@ namespace XCity.V2
     public struct BuildingEntity
     {
         public EntityId Id, OwnerParcel, DistrictId, ParentBuildingId;
+        public BuildingExtensionKind ExtensionKind;
+        public string SlotName;
+        public bool RoofUpgraded;
         public CellType Type;
         public BuildingModel Model;
         public Vec3 Position;
@@ -257,7 +260,7 @@ namespace XCity.V2
             };
         }
 
-        private static int Cost(BuildingEntity b) => b.ParentBuildingId.IsValid && b.Type == CellType.School
+        private static int Cost(BuildingEntity b) => b.ExtensionKind != BuildingExtensionKind.None && b.ExtensionKind != BuildingExtensionKind.FarmField && b.ExtensionKind != BuildingExtensionKind.SchoolWing ? CampusCatalog.ExtensionCost(b.ExtensionKind) : b.ParentBuildingId.IsValid && b.Type == CellType.School
             ? BuildingRules.SchoolWing(b.Model).Cost : b.Type == CellType.FarmField ? BuildingRules.FarmFieldCost : b.Model == BuildingModel.Default ? BuildingRules.ZoneCost : BuildingCatalog.Get(b.Model).Cost;
 
         public byte PickStyleContinuous(Vec2 p)
@@ -333,7 +336,22 @@ namespace XCity.V2
             var normal = new Vec2(access.OutwardNormal.X, access.OutwardNormal.Z);
             var center = new Vec2(access.RoadPoint.X, access.RoadPoint.Z) + normal * (setback + b.Depth / 2);
             SetPlacementPose(ref b, center, MathF.Atan2(-normal.X, -normal.Z));
+            if (CampusCatalog.TryGet(b.Model, out var campus))
+            {
+                if (!TryConnectGate(b.Footprint, campus.Entrance, access, setback, out b.Access)) return false;
+                if (campus.Exit.HasValue && !TryConnectGate(b.Footprint, campus.Exit.Value, access, setback, out _)) return false;
+            }
             return Prepare(ref b);
+        }
+
+        private bool TryConnectGate(in Obb2D box, CampusGate gate, RoadAccessPoint centerAccess,
+            float setback, out RoadAccessPoint connected)
+        {
+            var frontage = box.Center + box.Axis.PerpLeft * box.HalfDepth;
+            var point = frontage + box.Axis * ((int)gate * box.HalfWidth * .65f);
+            connected = FindNearbyRoadAccess(point, RoadSnapRadius + setback);
+            return connected.IsValid && connected.EdgeId == centerAccess.EdgeId && connected.Side == centerAccess.Side &&
+                Vec2.DistanceSq(point, new Vec2(connected.RoadPoint.X, connected.RoadPoint.Z)) <= (setback + 2) * (setback + 2);
         }
 
         private bool TryQuoteShorePlacement(Vec2 p, float yaw, float setback, ref BuildingEntity b,
@@ -640,6 +658,104 @@ namespace XCity.V2
             building = expanded;
         }
 
+        public bool TryQuoteExtension(EntityId parentId, string slotName, BuildingExtensionKind kind,
+            out BuildingEntity quote, out CampusIssue issue)
+        {
+            quote = default;
+            issue = CampusIssue.InvalidSlot;
+            if (!_entities.TryGet(parentId, out var parent) || parent.ParentBuildingId.IsValid ||
+                !CampusCatalog.TryGet(parent.Model, out var campus)) return false;
+            foreach (var slot in campus.Slots)
+            {
+                if (slot.Name != slotName || !slot.Allows(kind)) continue;
+                quote = ExtensionAt(parent, slot, kind);
+                if (!Fits(quote)) { issue = CampusIssue.Blocked; return false; }
+                if (AvailableFunds < Cost(quote)) { issue = CampusIssue.Funds; return false; }
+                issue = CampusIssue.None;
+                return true;
+            }
+            return false;
+        }
+
+        private BuildingEntity ExtensionAt(in BuildingEntity parent, in CampusSlot slot, BuildingExtensionKind kind)
+        {
+            var box = slot.Footprint(parent.Footprint);
+            var p = box.Center;
+            return new BuildingEntity
+            {
+                Type = CellType.BuildingPart, ParentBuildingId = parent.Id, ExtensionKind = kind, SlotName = slot.Name,
+                Position = new Vec3(p.X, Terrain.SampleHeight(p.X, p.Z), p.Z), Footprint = box,
+                Width = slot.WidthM, Depth = slot.DepthM, Height = 4, YawRadians = parent.YawRadians,
+                Level = 1, Access = parent.Access
+            };
+        }
+
+        internal bool SlotIsClear(in BuildingEntity parent, in CampusSlot slot) =>
+            Fits(ExtensionAt(parent, slot, slot.Kind));
+
+        public bool TryAttachExtension(EntityId parentId, string slotName, BuildingExtensionKind kind,
+            out BuildingPlacementUndo command)
+        {
+            command = null;
+            if (!TryQuoteExtension(parentId, slotName, kind, out var quote, out _)) return false;
+            quote.Id = _entities.Allocate();
+            command = Commit(quote, default);
+            return true;
+        }
+
+        internal bool TryUpgradeRoof(EntityId id, out Func<bool> undo, out Func<bool> redo)
+        {
+            undo = redo = null;
+            if (!_entities.TryGet(id, out var b) || b.ParentBuildingId.IsValid ||
+                !CampusCatalog.TryGet(b.Model, out var campus) || campus.RoofUpgrade == CampusRoof.None) return false;
+            int price = campus.RoofUpgrade == CampusRoof.Helipad ? 1200 : 300;
+            bool Set(bool state)
+            {
+                if (!_entities.TryGet(id, out var current) || current.RoofUpgraded == state ||
+                    (state && AvailableFunds < price)) return false;
+                _entities.GetRef(id).RoofUpgraded = state;
+                int cost = state ? price : -price;
+                ApplyOperatingResult(-cost);
+                NetConstructionSpending += cost;
+                Notify(id);
+                return true;
+            }
+            if (!Set(true)) return false;
+            undo = () => Set(false);
+            redo = () => Set(true);
+            return true;
+        }
+
+        private readonly List<EntityId> _campusChildren = new List<EntityId>();
+        public int CountExtensions(EntityId parentId, BuildingExtensionKind kind = BuildingExtensionKind.None)
+        {
+            if (!parentId.IsValid) return 0;
+            _entities.CopyAliveIds(_campusChildren);
+            int count = 0;
+            foreach (var id in _campusChildren)
+            {
+                ref var part = ref _entities.GetRef(id);
+                if (part.ParentBuildingId == parentId && (kind == BuildingExtensionKind.None || part.ExtensionKind == kind)) count++;
+            }
+            return count;
+        }
+
+        public int MaxVehicles(EntityId parentId)
+        {
+            if (!_entities.TryGet(parentId, out var parent) || parent.ParentBuildingId.IsValid ||
+                !CampusCatalog.TryGet(parent.Model, out var campus)) return 0;
+            int capacity = campus.BaseVehicles + (parent.RoofUpgraded && campus.RoofUpgrade == CampusRoof.ExtraVehicle ? 1 : 0);
+            _entities.CopyAliveIds(_campusChildren);
+            foreach (var id in _campusChildren)
+            {
+                ref var part = ref _entities.GetRef(id);
+                if (part.ParentBuildingId == parentId && CampusCatalog.AddsVehicles(part.ExtensionKind))
+                    capacity += campus.GarageBonus;
+            }
+            int output = parent.UtilityOutput == 0 ? 100 : Math.Clamp((int)parent.UtilityOutput, 50, 200);
+            return Math.Min(campus.MaxVehicles, (capacity * output + 50) / 100);
+        }
+
         public bool TryAttachSchoolWing(EntityId parent, Vec2 p, float yaw, out BuildingPlacementUndo command)
         {
             command = null;
@@ -685,6 +801,7 @@ namespace XCity.V2
             var b = Create(model);
             b.ParentBuildingId = parent;
             b.Type = type;
+            if (type == CellType.FarmField) b.ExtensionKind = BuildingExtensionKind.FarmField;
             b.Width = bounds.Width;
             b.Depth = bounds.Depth;
             b.CustomPolygon = (Vec2[])ring.Clone();
@@ -737,6 +854,7 @@ namespace XCity.V2
         {
             if (_redo.Count == 0 || _redo.Peek() != cmd || AvailableFunds < cmd.Cost || !cmd.Patch.Matches(Terrain, false) || !Fits(cmd.Entity)) return false;
             var b = cmd.Entity;
+            if (b.ParentBuildingId.IsValid && !_entities.IsAlive(b.ParentBuildingId)) return false;
             if (b.Access.IsValid)
             {
                 if (!_roads.TryGetEdge(b.Access.EdgeId, out var road) || road.Elevation != RoadElevationMode.Ground ||
@@ -771,6 +889,7 @@ namespace XCity.V2
         {
             BuildingEntity removed = default;
             ZoneParcel parcel = default;
+            var children = new List<BuildingEntity>();
             undo = redo = null;
             if (!Remove()) return false;
             undo = Restore;
@@ -782,8 +901,15 @@ namespace XCity.V2
                 if (!_entities.TryGet(id, out removed)) return false;
                 var ids = new List<EntityId>();
                 CopyIds(ids);
+                children.Clear();
                 foreach (var child in ids)
-                    if (_entities.GetRef(child).ParentBuildingId == id) return false;
+                    if (_entities.GetRef(child).ParentBuildingId == id) children.Add(_entities.GetRef(child));
+                foreach (var child in children)
+                {
+                    _index.Remove(child.Id);
+                    _entities.Release(child.Id);
+                    Notify(child.Id);
+                }
                 _zones.TryGetParcel(removed.OwnerParcel, out parcel);
                 if (parcel.Id.IsValid) _zones.ReleaseParcel(parcel.Id);
                 _index.Remove(id);
@@ -796,6 +922,8 @@ namespace XCity.V2
             {
                 if (_entities.IsIndexOccupied(id.Index) || !Fits(removed) ||
                     (removed.ParentBuildingId.IsValid && !_entities.IsAlive(removed.ParentBuildingId))) return false;
+                foreach (var child in children)
+                    if (_entities.IsIndexOccupied(child.Id.Index) || !Fits(child)) return false;
                 if (parcel.Id.IsValid)
                 {
                     if (!_zones.CanRestoreParcel(parcel.Id) ||
@@ -806,6 +934,11 @@ namespace XCity.V2
                 }
                 RestoreBuilding(removed);
                 BuildingChanged?.Invoke(id);
+                foreach (var child in children)
+                {
+                    RestoreBuilding(child);
+                    BuildingChanged?.Invoke(child.Id);
+                }
                 return true;
             }
         }
