@@ -825,8 +825,8 @@ namespace XCity
                 }
                 if (city.Districts.TryGetSummary(building.DistrictId, out var district))
                     body += "\n" + district.Name;
-                int fleet = EmergencyDispatchV2.FleetSize(building.Model);
-                if (fleet > 0 && _worldV2.Emergency != null)
+                int fleet = _worldV2.Emergency?.FleetSize(building.Id) ?? 0;
+                if (fleet > 0)
                     body += "\n" + UiText.EmergencyFleet(fleet, _worldV2.Emergency.Deployed(building.Id), _worldV2.Emergency.Notice(building.Id));
             }
             else if (city.Transit.TryGetStop(_inspectBusStopV2, out _))
