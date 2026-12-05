@@ -20,7 +20,9 @@ namespace XCity.Tests
             internal readonly LaneGraph Graph = new LaneGraph();
             internal readonly BuildingManagerV2 Buildings;
             internal readonly VehicleSimulationV2 Vehicles;
-            internal City()
+            internal readonly ZoneStripSystem Zones;
+            internal EntityId LastEdge;
+            internal City(bool zones = false)
             {
                 var position = P(20, 90);
                 var node = Roads.AddNode(position);
@@ -28,11 +30,12 @@ namespace XCity.Tests
                 {
                     var nextPosition = P(x, 90);
                     var next = Roads.AddNode(nextPosition);
-                    Roads.AddEdge(node, next, CubicBezier3D.Line(position, nextPosition), RoadKind.Street);
+                    LastEdge = Roads.AddEdge(node, next, CubicBezier3D.Line(position, nextPosition), RoadKind.Street);
                     node = next;
                     position = nextPosition;
                 }
-                Buildings = new BuildingManagerV2(Roads, Map, 2000000);
+                if (zones) Zones = new ZoneStripSystem(Roads, Map);
+                Buildings = zones ? new BuildingManagerV2(Roads, Map, 2000000, Zones) : new BuildingManagerV2(Roads, Map, 2000000);
                 Graph.Build(Roads, Map);
                 Vehicles = new VehicleSimulationV2(Roads, Graph, new TrafficSignalSystemV2(Roads, Graph));
             }
@@ -393,13 +396,68 @@ namespace XCity.Tests
             var station = city.Place(BuildingModel.FireStation, 148);
             var incident = city.Place(BuildingModel.RowHouse, 229);
             var dispatch = new EmergencyDispatchV2(city.Buildings, city.Graph, city.Vehicles);
-            for (int i = 0; i < EmergencyDispatchV2.FleetSize(BuildingModel.FireStation); i++)
+            Assert.Equal(3, dispatch.FleetSize(station.Id));
+            for (int i = 0; i < dispatch.FleetSize(station.Id); i++)
             {
                 Assert.NotNull(dispatch.Dispatch(EmergencyServiceV2.Fire, incident.Id));
                 for (int t = 0; t < 30; t++) { city.TickVehicles(); dispatch.Step(.1f); }
             }
             Assert.Equal(3, dispatch.Deployed(station.Id));
             Assert.Null(dispatch.Dispatch(EmergencyServiceV2.Fire, incident.Id));
+        }
+
+        [Fact]
+        public void GaragesAndTheRoofUpgradeEnlargeTheDispatchedFleet()
+        {
+            var city = new City();
+            var station = city.Place(BuildingModel.FireStation, 148);
+            Assert.True(city.Buildings.TryAttachExtension(station.Id, "T", BuildingExtensionKind.Garage, out _));
+            Assert.True(city.Buildings.TryAttachExtension(station.Id, "P", BuildingExtensionKind.Garage, out _));
+            int fleet = city.Buildings.FleetLimits.MaxVehicles(station.Id);
+            Assert.Equal(7, fleet);
+            var incident = city.Place(BuildingModel.RowHouse, 300);
+            var dispatch = new EmergencyDispatchV2(city.Buildings, city.Graph, city.Vehicles);
+            Assert.Equal(fleet, dispatch.FleetSize(station.Id));
+            for (int i = 0; i < fleet; i++)
+            {
+                Assert.NotNull(dispatch.Dispatch(EmergencyServiceV2.Fire, incident.Id));
+                for (int t = 0; t < 30; t++) { city.TickVehicles(); dispatch.Step(.1f); }
+            }
+            Assert.Equal(fleet, dispatch.Deployed(station.Id));
+            Assert.Null(dispatch.Dispatch(EmergencyServiceV2.Fire, incident.Id));
+        }
+
+        [Fact]
+        public void ADemolishedStationsUnitsOnlyMoveToAStationWithRoom()
+        {
+            var city = new City();
+            var small = city.Place(BuildingModel.FireStationSmall, 60);
+            var big = city.Place(BuildingModel.FireStation, 250);
+            var incident = city.Place(BuildingModel.RowHouse, 330);
+            var dispatch = new EmergencyDispatchV2(city.Buildings, city.Graph, city.Vehicles);
+            for (int i = 0; i < 3; i++)
+            {
+                var call = dispatch.Dispatch(EmergencyServiceV2.Fire, incident.Id);
+                Assert.Equal(big.Id, call.Station);
+                for (int t = 0; t < 30; t++) { city.TickVehicles(); dispatch.Step(.1f); }
+            }
+            Assert.True(city.Buildings.TryRemoveBuilding(big.Id, out _, out _));
+            dispatch.Step(.1f);
+            Assert.Equal(dispatch.FleetSize(small.Id), dispatch.Deployed(small.Id));
+            Assert.Equal(dispatch.FleetSize(small.Id), dispatch.ActiveResponses);
+        }
+
+        [Fact]
+        public void ZoneGrowthLeavesThePlayersUndoHistoryAlone()
+        {
+            var city = new City(zones: true);
+            var station = city.Place(BuildingModel.FireStation, 148);
+            Assert.True(city.Buildings.TryAttachExtension(station.Id, "P", BuildingExtensionKind.Garage, out var garage));
+            city.Zones.FillEdgeSide(city.LastEdge, -1, ZoneCategory.Residential, ZoneDensity.Low);
+            Assert.True(city.Zones.TryGetSlot(city.LastEdge, -1, 4, 0, out var frontage));
+            Assert.True(city.Buildings.TryDevelop(frontage, out _));
+            Assert.True(garage.Undo());
+            Assert.True(garage.Redo());
         }
 
         [Fact]

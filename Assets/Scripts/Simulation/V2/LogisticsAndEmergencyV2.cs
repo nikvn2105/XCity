@@ -698,14 +698,9 @@ namespace XCity.V2
         public EmergencyDispatchV2(BuildingManagerV2 buildings, LaneGraph graph, VehicleSimulationV2 vehicles)
         { _buildings = buildings; _trips = new AccessTrips(graph, vehicles); }
 
-        public static int FleetSize(BuildingModel model) => model switch
-        {
-            BuildingModel.PolicePost => 2,
-            BuildingModel.FireStationSmall or BuildingModel.Clinic => 1,
-            BuildingModel.FireStation or BuildingModel.Hospital or BuildingModel.PoliceStation => 3,
-            BuildingModel.ProvincialFireStation or BuildingModel.ProvincialHospital or BuildingModel.ProvincialPolice => 6,
-            _ => 0
-        };
+        // The station's campus decides its fleet: base vehicles, garages, the roof upgrade and the capacity bar.
+        public int FleetSize(EntityId station) =>
+            _buildings.TryGet(station, out var b) && IsStation(b.Model) ? _buildings.FleetLimits.MaxVehicles(station) : 0;
 
         public static float ServiceSeconds(EmergencyServiceV2 service) => service switch
         {
@@ -759,7 +754,7 @@ namespace XCity.V2
             _buildings.CopyIds(_ids);
             foreach (var id in _ids)
             {
-                if (!_buildings.TryGet(id, out var b) || !Serves(b.Model, service) || Deployed(id) >= FleetSize(b.Model)) continue;
+                if (!_buildings.TryGet(id, out var b) || !Serves(b.Model, service) || Deployed(id) >= FleetSize(id)) continue;
                 float distance = _trips.Plan(b.Access, site, VehicleRole.Emergency, out _, out _);
                 if (distance >= best || !float.IsFinite(_trips.Plan(site, b.Access, VehicleRole.Emergency, out _, out _))) continue;
                 best = distance;
@@ -890,7 +885,8 @@ namespace XCity.V2
             return nearest;
         }
 
-        // Owner demolished: hand the unit to the closest station of the same service, if any.
+        // Owner demolished: hand the unit to the closest station of the same service that has room for it.
+        // shortcut: straight-line distance and no room means the unit retires; the map-gate exit replaces both.
         private EntityId NearestStation(EmergencyServiceV2 service, Vec3 from)
         {
             EntityId nearest = default;
@@ -898,12 +894,15 @@ namespace XCity.V2
             _buildings.CopyIds(_ids);
             foreach (var id in _ids)
             {
-                if (!_buildings.TryGet(id, out var b) || !Serves(b.Model, service)) continue;
+                if (!_buildings.TryGet(id, out var b) || !Serves(b.Model, service) || Deployed(id) >= FleetSize(id)) continue;
                 float d = new Vec2(b.Position.X - from.X, b.Position.Z - from.Z).LengthSq;
                 if (d < best) { best = d; nearest = id; }
             }
             return nearest;
         }
+
+        private static bool IsStation(BuildingModel model) => Serves(model, EmergencyServiceV2.Fire) ||
+            Serves(model, EmergencyServiceV2.Medical) || Serves(model, EmergencyServiceV2.Police);
 
         private static bool Serves(BuildingModel model, EmergencyServiceV2 service) => service switch
         {

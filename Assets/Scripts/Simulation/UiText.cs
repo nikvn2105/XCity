@@ -504,7 +504,7 @@ namespace XCity
         internal const string SaveV1Suffix = " · V1";
         internal const string ObsoleteSave = "Bản lưu này dùng định dạng cũ. Xóa để tạo thành phố mới?";
         internal static string EmergencyFleet(int total, int deployed, XCity.V2.EmergencyFleetNotice notice) =>
-            $"Xe: {total - deployed}/{total} sẵn sàng" + notice switch
+            $"Xe: {System.Math.Max(0, total - deployed)}/{total} sẵn sàng" + notice switch
             {
                 XCity.V2.EmergencyFleetNotice.RouteCut => "\nXe đang chờ: đường tới hiện trường bị cắt",
                 XCity.V2.EmergencyFleetNotice.ReturnCut => "\nXe kẹt: đường về trạm bị cắt",
