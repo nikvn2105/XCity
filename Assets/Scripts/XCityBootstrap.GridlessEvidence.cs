@@ -849,7 +849,7 @@ namespace XCity
                 PickBuildOption(brushes, brushes.Options[0]);
                 yield return Pair("zone-overlay");
                 foreach (var option in manual.Options)
-                    if (option.Model == BuildingModel.RowHouse) PickBuildOption(manual, option);
+                    if (option.Model == BuildingModel.VnRuralHome || option.Model == BuildingModel.RowHouse) PickBuildOption(manual, option);
                 yield return Pair("house-overlay");
                 PickBuildOption(rail, rail.Options[0]);
                 _gestureToolV2 = _activeTool;

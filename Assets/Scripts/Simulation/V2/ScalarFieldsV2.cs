@@ -24,6 +24,7 @@ namespace XCity.V2
         internal static (CoverageV2 Kind, float Radius) Source(BuildingEntity b)
         {
             if (ParkCatalog.IsPark(b.Model)) return (CoverageV2.Park, 48);
+            if (b.Model == BuildingModel.VnMegaUrban) return (CoverageV2.Park, 140);
             if (GarbageCatalog.IsFacility(b.Model)) return (CoverageV2.Garbage, GarbageCatalog.Get(b.Model).Radius * 4);
             var service = ServiceCatalog.Get(b.Model);
             return ((CoverageV2)service.Coverage, service.Radius * CivicServiceMetersPerRadiusUnit);

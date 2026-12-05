@@ -5,7 +5,7 @@ namespace XCity
 {
     internal readonly struct BuildingFootprint
     {
-        internal const int MaxSize = 8;
+        internal const int MaxSize = 64;
         internal readonly int Width, Depth;
 
         internal BuildingFootprint(int width, int depth)

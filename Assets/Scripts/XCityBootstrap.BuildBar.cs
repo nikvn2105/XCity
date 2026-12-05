@@ -17,9 +17,10 @@ namespace XCity
             public readonly bool WorldMap, DeepZoning;
             public readonly RoadType RoadType;
             public readonly byte HighwayLevel;
+            public readonly Density? PresetZoneDensity;
 
             public BuildOption(string name, BuildTool tool, BuildingModel model = BuildingModel.Default,
-                CityOverlayMode overlay = CityOverlayMode.None, bool worldMap = false, RoadType roadType = RoadType.Street, bool deepZoning = false, byte highwayLevel = 0)
+                CityOverlayMode overlay = CityOverlayMode.None, bool worldMap = false, RoadType roadType = RoadType.Street, bool deepZoning = false, byte highwayLevel = 0, Density? presetZoneDensity = null)
             {
                 Name = name;
                 Tool = tool;
@@ -29,6 +30,7 @@ namespace XCity
                 DeepZoning = deepZoning;
                 RoadType = roadType;
                 HighwayLevel = highwayLevel;
+                PresetZoneDensity = presetZoneDensity;
             }
 
             public int UnlockPopulation => (Tool == BuildTool.Road && RoadType == RoadType.Highway) ||
@@ -170,7 +172,7 @@ namespace XCity
             }
             if (option.Model == BuildingModel.Default)
             {
-                if (option.Tool == BuildTool.Residential) return UiIcon.Home;
+                if (option.Tool == BuildTool.Residential) return option.PresetZoneDensity == Density.Low ? UiIcon.Cottage : UiIcon.Home;
                 if (option.Tool == BuildTool.Commercial) return UiIcon.Store;
                 if (option.Tool == BuildTool.Industrial) return UiIcon.Factory;
             }
@@ -178,9 +180,10 @@ namespace XCity
             {
                 BuildingModel.BusStop or BuildingModel.BusDepot or BuildingModel.ParkingLot => UiIcon.Road,
                 BuildingModel.MetroStation or BuildingModel.RailStation => UiIcon.Layers,
-                BuildingModel.Villa => UiIcon.Cottage,
-                BuildingModel.Apartment => UiIcon.Apartment,
-                BuildingModel.RowHouse or BuildingModel.TubeHouse => UiIcon.Home,
+                BuildingModel.Villa or BuildingModel.VnRuralHome or BuildingModel.VnVillaCompound => UiIcon.Cottage,
+                BuildingModel.Apartment or BuildingModel.VnMiniApartment or BuildingModel.VnSocialHousing or
+                    BuildingModel.VnMidriseCondo or BuildingModel.VnLuxuryCondo or BuildingModel.VnMegaUrban => UiIcon.Apartment,
+                BuildingModel.RowHouse or BuildingModel.TubeHouse or BuildingModel.VnTownhouseRow => UiIcon.Home,
                 BuildingModel.Office => UiIcon.Domain,
                 BuildingModel.OfficeTower or BuildingModel.ShoppingMall => UiIcon.Business,
                 BuildingModel.Market or BuildingModel.HighStreet or BuildingModel.NightMarket => UiIcon.Store,
@@ -258,14 +261,20 @@ namespace XCity
                         new BuildOption(UiText.FerryRoute, BuildTool.FerryRoute))),
                 new BuildGroup(UiText.BuildingZones, UiIcon.Home, MapPresentationColors.Residential,
                     Category(UiText.PaintZones, UiIcon.Home, MapPresentationColors.Residential,
-                        new BuildOption(UiText.Residential, BuildTool.Residential, deepZoning: true),
+                        new BuildOption(UiText.ZoneTubeHouse, BuildTool.Residential, deepZoning: true, presetZoneDensity: Density.Medium),
+                        new BuildOption(UiText.ZoneRuralHome, BuildTool.Residential, deepZoning: true, presetZoneDensity: Density.Low),
                         new BuildOption(UiText.Commercial, BuildTool.Commercial, deepZoning: true),
                         new BuildOption(UiText.Industrial, BuildTool.Industrial, deepZoning: true)),
                     Category(UiText.ManualModels, UiIcon.Apartment, MapPresentationColors.Residential,
                         ModelOption(BuildTool.Residential, BuildingModel.TubeHouse),
-                        ModelOption(BuildTool.Residential, BuildingModel.RowHouse),
-                        ModelOption(BuildTool.Residential, BuildingModel.Villa),
-                        ModelOption(BuildTool.Residential, BuildingModel.Apartment),
+                        ModelOption(BuildTool.Residential, BuildingModel.VnRuralHome),
+                        ModelOption(BuildTool.Residential, BuildingModel.VnTownhouseRow),
+                        ModelOption(BuildTool.Residential, BuildingModel.VnMiniApartment),
+                        ModelOption(BuildTool.Residential, BuildingModel.VnSocialHousing),
+                        ModelOption(BuildTool.Residential, BuildingModel.VnVillaCompound),
+                        ModelOption(BuildTool.Residential, BuildingModel.VnMidriseCondo),
+                        ModelOption(BuildTool.Residential, BuildingModel.VnLuxuryCondo),
+                        ModelOption(BuildTool.Residential, BuildingModel.VnMegaUrban),
                         ModelOption(BuildTool.Commercial, BuildingModel.Market),
                         ModelOption(BuildTool.Commercial, BuildingModel.NightMarket),
                         ModelOption(BuildTool.Commercial, BuildingModel.HighStreet),
@@ -518,7 +527,12 @@ namespace XCity
             }
 
             if (option.Model == BuildingModel.Default && IsZoneBuildTool(option.Tool))
+            {
+                if (option.PresetZoneDensity.HasValue)
+                    return UiText.Price(CityBuildRules.ZoneCost, true) + "\n" +
+                        (option.PresetZoneDensity == Density.Medium ? UiText.ZoneTubeHouseHint : UiText.ZoneRuralHomeHint);
                 return UiText.Price(CityBuildRules.ZoneCost, true) + (option.DeepZoning ? "\n" + UiText.DeepZoneHint : "");
+            }
 
             var item = BuildingCatalog.Get(option.Model);
             var park = ParkCatalog.Get(option.Model);
@@ -529,6 +543,15 @@ namespace XCity
             if (ServiceCatalog.CivicTier(option.Model) != 0)
                 return UiText.Price(item.Cost, false) + " · " + UiText.SchoolDimensions(BuildingCatalog.Footprint(option.Model)) +
                     "\n" + UiText.Upkeep(upkeep) + "\n" + UiText.RadiusMeters(radiusMeters);
+            if (BuildingRules.IsVietnamResidential(option.Model))
+            {
+                var fp = BuildingCatalog.Footprint(option.Model);
+                var facts = new BuildingFacts { Type = CellType.Residential, Model = option.Model, Level = 1 };
+                return UiText.Price(item.Cost, false) + " · " +
+                    UiText.BuildingMetreDimensions(fp.Width * 4, fp.Depth * 4) + "\n" +
+                    UiText.ResidentialCapacity(BuildingCatalog.Residents(facts)) +
+                    (option.Model == BuildingModel.VnMegaUrban ? "\n" + UiText.VnMegaUrbanParkBonus : "");
+            }
             if (item.Type == CellType.Residential || item.Type == CellType.Commercial)
             {
                 Density density = BuildingCatalog.DensityOf(option.Model);
@@ -710,6 +733,11 @@ namespace XCity
 
             category.Pick = option;
             _activeBuildingModel = option.Model;
+            if (option.PresetZoneDensity.HasValue)
+            {
+                int zIdx = option.Tool == BuildTool.Commercial ? 1 : option.Tool == BuildTool.Industrial ? 2 : 0;
+                _zoneDensityV2[zIdx] = option.PresetZoneDensity.Value;
+            }
             _activeDeepZoning = option.DeepZoning || (_worldV2 != null && option.Model == BuildingModel.Default &&
                 option.Tool is BuildTool.Commercial or BuildTool.Industrial);
             if (option.Tool == BuildTool.Road)
@@ -848,6 +876,7 @@ namespace XCity
                     !ViewingMap && (_activeTool == option.Tool || option.Tool == BuildTool.Rail && RailToolV2) &&
                     _activeBuildingModel == option.Model &&
                     _activeDeepZoning == option.DeepZoning &&
+                    (!option.PresetZoneDensity.HasValue || FrontageZoneDensity == option.PresetZoneDensity) &&
                     (option.Tool != BuildTool.Road || _activeRoadType == option.RoadType && _highwayLevel == option.HighwayLevel);
                 chosen &= unlocked;
                 card.Root.EnableInClassList("x-build-card--selected", chosen);

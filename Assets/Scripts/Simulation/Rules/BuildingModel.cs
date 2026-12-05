@@ -63,6 +63,14 @@ namespace XCity
         LargeWaterPump,
         WastewaterWorks,
         RiceMill,
-        TubeHouse
+        TubeHouse,
+        VnRuralHome,
+        VnTownhouseRow,
+        VnMiniApartment,
+        VnSocialHousing,
+        VnVillaCompound,
+        VnMidriseCondo,
+        VnLuxuryCondo,
+        VnMegaUrban
     }
 }

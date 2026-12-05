@@ -115,6 +115,13 @@ namespace XCity
             {
                 if (cell.Level == 0) return 30;
                 int residents = ResidentialLoad(cell);
+                if (BuildingRules.IsVietnamResidential(cell.Model))
+                {
+                    int vnKw = (residents * 52 + 50) / 100;
+                    if (cell.Model is BuildingModel.VnLuxuryCondo or BuildingModel.VnMegaUrban)
+                        vnKw = vnKw * 92 / 100;
+                    return ScaleDemand(vnKw, hourly, 8);
+                }
                 int baseKw = (residents * 65 + 50) / 100;
                 if (cell.ZoneDensity == Density.High) baseKw = baseKw * 85 / 100;
                 return Math.Max(6, (baseKw * hourly + 50) / 100);
@@ -167,6 +174,11 @@ namespace XCity
             {
                 if (cell.Level == 0) return 3;
                 int residents = ResidentialLoad(cell);
+                if (BuildingRules.IsVietnamResidential(cell.Model))
+                {
+                    int vnM3 = Math.Max(1, (residents + 34) / 35);
+                    return ScaleDemand(vnM3, hourly, 1);
+                }
                 int baseM3 = Math.Max(1, (residents + 29) / 30);
                 return Math.Max(1, (baseM3 * hourly + 50) / 100);
             }
