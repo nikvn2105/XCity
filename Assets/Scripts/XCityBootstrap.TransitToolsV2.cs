@@ -147,7 +147,9 @@ namespace XCity
                 return;
             }
             _worldV2.RememberChange(undo, redo);
-            ShowToast(UiText.RouteCreated(name), UiTheme.Positive, UiIcon.Info);
+            if (_routeModeV2 == TransitModeV2.Bus && !_worldV2.TransitOperations.DepotHasRoom())
+                ShowToast(UiText.RouteWithoutDepot(name), UiTheme.Warning, UiIcon.Info, lines: 2);
+            else ShowToast(UiText.RouteCreated(name), UiTheme.Positive, UiIcon.Info);
             CancelRouteV2();
         }
 
