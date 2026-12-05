@@ -39,9 +39,15 @@ namespace XCity
             if (!scene.Transit.TryCreateRoute(TransitModeV2.Bus, stops, "", out var route))
                 throw new InvalidOperationException("Could not set up the bus evidence route.");
             Enter(scene);
-            _worldV2.Step(.1f);
+            yield return null;
+            for (int i = 0; i < 60 && !_worldV2.TryEvidenceBus(out _); i++)
+                _worldV2.Step(.1f);
             if (!_worldV2.TransitOperations.HasDepot(route.Value))
-                throw new InvalidOperationException("The evidence bus did not leave a depot.");
+            {
+                float minute = GameClock.ClockMinutes(GameClock.CycleAt(scene.Economy.TickCount, _worldV2.TickRemainder));
+                throw new InvalidOperationException("The evidence bus did not leave a depot. " +
+                    $"Clock={minute:F2} stops={scene.Transit.Stops.Count} depot={_worldV2.TransitOperations.DepotStatus(scene.Transit.Routes[0])}.");
+            }
             if (!CampusCatalog.TryGet(depot.Model, out var layout) || !layout.Exit.HasValue)
                 throw new InvalidOperationException("The depot needs two gates.");
             AdvanceToGate(layout.Exit.Value);
