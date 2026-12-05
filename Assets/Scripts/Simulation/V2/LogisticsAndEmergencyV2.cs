@@ -13,6 +13,42 @@ namespace XCity.V2
         internal IReadOnlyList<LaneId> Route => _best;
         internal VehicleSimulationV2 Vehicles => _vehicles;
 
+        // A route from a vehicle's pose to the nearest map gate, along any lane of the road it stands on.
+        internal bool PlanExit(Vec3 position, VehicleRole role, RoadNetworkV2 roads, out float start)
+        {
+            start = 0;
+            _best.Clear();
+            var mask = Mask(role);
+            if (!_vehicles.IsCurrent || !_graph.FindNearestLane(new Vec2(position.X, position.Z), mask, out var lane, out float s))
+                return false;
+            if (lane.IsConnector) { lane = _graph.Connectors[lane.Index].Outgoing; s = 0; }
+            _graph.SampleLane(lane, s, out var onLane, out _);
+            if (new Vec2(onLane.X - position.X, onLane.Z - position.Z).LengthSq > 64) return false;
+            var here = _graph.EdgeLanes[lane.Index];
+            float parameter = here.Geometry.ParameterAt(s);
+            float best = float.PositiveInfinity;
+            foreach (var a in _graph.EdgeLanes)
+            {
+                if (a.EdgeId != here.EdgeId || (a.AllowedAgents & mask) == 0) continue;
+                float at = a.Geometry.DistanceAtParameter(parameter);
+                if (at < 0) continue;
+                foreach (var exit in _graph.EdgeLanes)
+                {
+                    if ((exit.AllowedAgents & mask) == 0 || !roads.TryGetNode(exit.ToNode, out var gate) || !gate.IsMapGate ||
+                        !_graph.FindPath(a.Id, exit.Id, mask, _candidate, false)) continue;
+                    float length = -at;
+                    foreach (var step in _candidate)
+                        length += step.IsConnector ? _graph.Connectors[step.Index].Length : _graph.EdgeLanes[step.Index].Length;
+                    if (length >= best) continue;
+                    best = length;
+                    start = at;
+                    _best.Clear();
+                    _best.AddRange(_candidate);
+                }
+            }
+            return _best.Count > 0;
+        }
+
         internal float Plan(RoadAccessPoint from, RoadAccessPoint to, VehicleRole role, out float start, out float end)
         {
             start = end = 0;
@@ -683,6 +719,9 @@ namespace XCity.V2
             public bool Returned { get; internal set; }
             public bool Waiting => Phase == Phase.Waiting;
             public bool Stranded => Phase == Phase.Waiting && Target == Station;
+            // Its station was demolished and no other has room: it drives off the map, unless an undo brings the station back.
+            public bool Leaving { get; internal set; }
+            internal EntityId Origin;
             internal EmergencyServiceV2 Service;
             internal EntityId Target;
             internal Phase Phase;
@@ -781,7 +820,8 @@ namespace XCity.V2
                 if (!r.Vehicle.IsValid) { r.Resolved = r.Returned = true; _active.RemoveAt(i); continue; }
                 if (r.Phase == Phase.Parked) continue;
                 float waited = r.Waited;
-                Head(r, r.Target);
+                if (r.Target == default) Leave(r);
+                else Head(r, r.Target);
                 r.Waited = waited;
             }
         }
@@ -794,33 +834,43 @@ namespace XCity.V2
             {
                 var r = _active[i];
                 Track(r);
-                if (!_buildings.TryGet(r.Station, out _))
+                if (r.Leaving && _buildings.TryGet(r.Origin, out _))
+                {
+                    r.Leaving = false;
+                    r.Station = r.Origin;
+                    if (r.Target == default) Head(r, r.Station);
+                }
+                if (!r.Leaving && !_buildings.TryGet(r.Station, out _))
                 {
                     var old = r.Station;
-                    r.Station = NearestStation(r.Service, r.Position);
-                    if (!r.Station.IsValid) { Retire(i); continue; }
-                    if (r.Target == old) Head(r, r.Station);
+                    var next = NearestStation(r.Service, r.Position);
+                    if (next.IsValid) r.Station = next;
+                    else { r.Leaving = true; r.Origin = old; }
+                    if (r.Target == old) Home(r);
                 }
-                if (r.Target != r.Station && !_buildings.TryGet(r.Target, out _)) Head(r, r.Station);
+                if (r.Target != r.Station && r.Target != default && !_buildings.TryGet(r.Target, out _)) Home(r);
                 switch (r.Phase)
                 {
                     case Phase.Driving:
                         if (!vehicles.TryGetVehicle(r.Vehicle, out var agent) || agent.Active && !agent.Parked) break;
-                        if (r.Target == r.Station) { Retire(i); continue; }
+                        if (r.Target == r.Station || r.Target == default) { Retire(i); continue; }
                         Park(r);
                         break;
                     case Phase.Parked:
                         r.Timer -= dt;
                         if (r.Timer > 0) break;
-                        Head(r, r.Target == r.Incident && r.Service == EmergencyServiceV2.Medical ? NearestHospital(r) : r.Station);
+                        if (r.Target == r.Incident && r.Service == EmergencyServiceV2.Medical) Head(r, NearestHospital(r));
+                        else Home(r);
                         break;
                     case Phase.Waiting:
                         r.Waited += dt;
                         r.Timer -= dt;
                         if (r.Timer > 0) break;
-                        if (r.Target != r.Station && r.Waited >= GiveUpSeconds) { Head(r, r.Station); break; }
+                        if (r.Target == default && r.Waited >= GiveUpSeconds) { Retire(i); continue; }
+                        if (r.Target != r.Station && r.Target != default && r.Waited >= GiveUpSeconds) { Home(r); break; }
                         float waited = r.Waited;
-                        Head(r, r.Target);
+                        if (r.Target == default) Leave(r);
+                        else Head(r, r.Target);
                         r.Waited = waited;
                         break;
                 }
@@ -841,6 +891,27 @@ namespace XCity.V2
             _trips.Vehicles.ParkAtPose(r.Vehicle, r.Position, r.Forward);
             r.Phase = Phase.Parked;
             r.Timer = r.Target == r.Incident ? ServiceSeconds(r.Service) : HospitalSeconds;
+        }
+
+        private void Home(Response r)
+        {
+            if (r.Leaving) Leave(r);
+            else Head(r, r.Station);
+        }
+
+        private void Leave(Response r)
+        {
+            r.Target = default;
+            r.Waited = 0;
+            r.Resolved = true;
+            var vehicles = _trips.Vehicles;
+            if (_trips.PlanExit(r.Position, VehicleRole.Emergency, _buildings.Roads, out float start))
+            {
+                vehicles.ParkAtPose(r.Vehicle, r.Position, r.Forward);
+                if (vehicles.UnparkAndRoute(r.Vehicle, _trips.Route, start)) { r.Phase = Phase.Driving; return; }
+            }
+            r.Phase = Phase.Waiting;
+            r.Timer = StrandedRetrySeconds;
         }
 
         private void Head(Response r, EntityId target)
@@ -886,7 +957,7 @@ namespace XCity.V2
         }
 
         // Owner demolished: hand the unit to the closest station of the same service that has room for it.
-        // shortcut: straight-line distance and no room means the unit retires; the map-gate exit replaces both.
+        // shortcut: straight-line distance, not route distance; fine while stations of one service are few.
         private EntityId NearestStation(EmergencyServiceV2 service, Vec3 from)
         {
             EntityId nearest = default;

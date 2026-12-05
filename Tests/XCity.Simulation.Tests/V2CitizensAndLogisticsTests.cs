@@ -22,14 +22,14 @@ namespace XCity.Tests
             internal readonly VehicleSimulationV2 Vehicles;
             internal readonly ZoneStripSystem Zones;
             internal EntityId LastEdge;
-            internal City(bool zones = false)
+            internal City(bool zones = false, bool gate = false)
             {
                 var position = P(20, 90);
                 var node = Roads.AddNode(position);
                 foreach (int x in new[] { 95, 205, 300, 460 })
                 {
                     var nextPosition = P(x, 90);
-                    var next = Roads.AddNode(nextPosition);
+                    var next = Roads.AddNode(nextPosition, isMapGate: gate && x == 460);
                     LastEdge = Roads.AddEdge(node, next, CubicBezier3D.Line(position, nextPosition), RoadKind.Street);
                     node = next;
                     position = nextPosition;
@@ -444,7 +444,42 @@ namespace XCity.Tests
             Assert.True(city.Buildings.TryRemoveBuilding(big.Id, out _, out _));
             dispatch.Step(.1f);
             Assert.Equal(dispatch.FleetSize(small.Id), dispatch.Deployed(small.Id));
-            Assert.Equal(dispatch.FleetSize(small.Id), dispatch.ActiveResponses);
+            // This map has no gate to drive off through: the others give up and retire, the adopted unit drives home.
+            for (int i = 0; i < 600; i++) { city.TickVehicles(); dispatch.Step(.1f); }
+            Assert.Equal(0, dispatch.ActiveResponses);
+            Assert.Equal(0, city.Vehicles.Count);
+        }
+
+        [Fact]
+        public void AnOrphanedUnitDrivesOffTheMapUnlessUndoRestoresItsStation()
+        {
+            var city = new City(gate: true);
+            var station = city.Place(BuildingModel.FireStation, 148);
+            var incident = city.Place(BuildingModel.RowHouse, 300);
+            var dispatch = new EmergencyDispatchV2(city.Buildings, city.Graph, city.Vehicles);
+            var call = dispatch.Dispatch(EmergencyServiceV2.Fire, incident.Id);
+            for (int i = 0; i < 600 && !call.OnScene; i++) { city.TickVehicles(); dispatch.Step(.1f); }
+            Assert.True(call.OnScene);
+
+            Assert.True(city.Buildings.TryRemoveBuilding(station.Id, out var undo, out _));
+            dispatch.Step(.1f);
+            Assert.True(call.Leaving);
+            Assert.True(undo());
+            dispatch.Step(.1f);
+            Assert.False(call.Leaving);
+            Assert.Equal(1, dispatch.Deployed(station.Id));
+
+            Assert.True(city.Buildings.TryRemoveBuilding(station.Id, out _, out _));
+            bool droveOff = false;
+            for (int i = 0; i < 3000 && dispatch.ActiveResponses > 0; i++)
+            {
+                city.TickVehicles();
+                dispatch.Step(.1f);
+                droveOff |= call.Leaving && !call.Waiting && !call.OnScene;
+            }
+            Assert.True(droveOff);
+            Assert.Equal(0, dispatch.ActiveResponses);
+            Assert.Equal(0, city.Vehicles.Count);
         }
 
         [Fact]
