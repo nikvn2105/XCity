@@ -2,11 +2,15 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
+using Object = UnityEngine.Object;
 
 namespace XCity.V2
 {
     internal sealed class CitizenRendererV2 : IDisposable
     {
+        private const int ArchetypeCount = 18;
+        private const int MaxBatchSize = 1023;
+        private const float CitizenScale = 1.75f / .58f;
         private const MeshUpdateFlags DynamicMeshFlags =
             MeshUpdateFlags.DontValidateIndices | MeshUpdateFlags.DontRecalculateBounds;
         private static readonly Bounds CityBounds = new Bounds(
@@ -16,6 +20,10 @@ namespace XCity.V2
         private readonly CitizenSimulationV2 _citizens;
         private readonly RenderSlotPool _pool;
         private readonly Material _material;
+        private readonly Material _instancedMaterial;
+        private readonly Mesh[] _archetypeMeshes = new Mesh[ArchetypeCount];
+        private readonly List<Matrix4x4>[] _archetypeMatrices = new List<Matrix4x4>[ArchetypeCount];
+        private readonly Matrix4x4[] _drawMatrices = new Matrix4x4[MaxBatchSize];
         private readonly List<Vector3> _positions = new List<Vector3>(1024);
         private readonly List<Vector3> _normals = new List<Vector3>(1024);
         private readonly List<Color32> _colors = new List<Color32>(1024);
@@ -29,13 +37,89 @@ namespace XCity.V2
             _citizens = citizens;
             _material = material;
             _pool = new RenderSlotPool(root, "V2 pedestrians");
+            _instancedMaterial = new Material(material) { enableInstancing = true };
+            for (int a = 0; a < ArchetypeCount; a++)
+            {
+                _archetypeMeshes[a] = BuildArchetypeMesh(CitizenMeshFactory.GetArchetype(a), a);
+                _archetypeMatrices[a] = new List<Matrix4x4>(32);
+            }
+        }
+
+        private static Mesh BuildArchetypeMesh(CitizenTemplate template, int index)
+        {
+            int count = template.Vertices.Length;
+            var verts = new Vector3[count];
+            var norms = new Vector3[count];
+            Quaternion torsoPitch = Quaternion.Euler(template.BaseTorsoPitch, 0f, 0f);
+            Vector3 torsoPivot = template.Pivots[CitizenMeshFactory.PartTorso];
+            for (int i = 0; i < count; i++)
+            {
+                Vector3 v = template.Vertices[i];
+                Vector3 n = template.Normals[i];
+                if (template.PartIds[i] == CitizenMeshFactory.PartTorso && template.BaseTorsoPitch != 0f)
+                {
+                    v = torsoPivot + torsoPitch * (v - torsoPivot);
+                    n = torsoPitch * n;
+                }
+                verts[i] = v * CitizenScale;
+                norms[i] = n;
+            }
+            var mesh = new Mesh { name = "V2 citizen archetype " + index };
+            mesh.vertices = verts;
+            mesh.normals = norms;
+            mesh.colors32 = template.Colors;
+            mesh.triangles = template.Triangles;
+            mesh.RecalculateBounds();
+            mesh.UploadMeshData(true);
+            return mesh;
         }
 
         internal void UpdateMesh()
         {
+            var citizens = _citizens.Citizens;
+            if (SystemInfo.supportsInstancing)
+            {
+                if (_pages.Count > 0) ReleasePages();
+                for (int a = 0; a < ArchetypeCount; a++)
+                    _archetypeMatrices[a].Clear();
+
+                for (int c = 0; c < citizens.Count; c++)
+                {
+                    var id = citizens[c];
+                    if (!_citizens.SampleCitizenPose(id, out var p, out var f, out float phase)) continue;
+                    int archetype = _citizens.GetArchetype(id);
+                    if ((uint)archetype >= ArchetypeCount)
+                        archetype = ((archetype % ArchetypeCount) + ArchetypeCount) % ArchetypeCount;
+                    float sinPhase = Mathf.Sin(phase);
+                    float bob = Mathf.Abs(sinPhase) * 0.08f;
+                    float roll = sinPhase * 3.5f;
+                    float pitch = Mathf.Abs(Mathf.Cos(phase)) * 2.5f;
+                    var position = RoadRibbonRenderer.Vector(p) + Vector3.up * (0.18f + bob);
+                    var facing = Quaternion.LookRotation(RoadRibbonRenderer.Vector(f), Vector3.up)
+                        * Quaternion.Euler(pitch, 0f, roll);
+                    _archetypeMatrices[archetype].Add(Matrix4x4.TRS(position, facing, Vector3.one));
+                }
+
+                for (int a = 0; a < ArchetypeCount; a++)
+                {
+                    var list = _archetypeMatrices[a];
+                    int total = list.Count;
+                    if (total == 0) continue;
+                    Mesh mesh = _archetypeMeshes[a];
+                    int offset = 0;
+                    while (offset < total)
+                    {
+                        int count = Math.Min(MaxBatchSize, total - offset);
+                        list.CopyTo(offset, _drawMatrices, 0, count);
+                        Graphics.DrawMeshInstanced(mesh, 0, _instancedMaterial, _drawMatrices, count, null, ShadowCastingMode.Off, false);
+                        offset += count;
+                    }
+                }
+                return;
+            }
+
             ClearBuffers();
             int page = 0;
-            var citizens = _citizens.Citizens;
             for (int c = 0; c < citizens.Count; c++)
             {
                 var id = citizens[c];
@@ -60,7 +144,7 @@ namespace XCity.V2
                     };
                     var pivot = template.Pivots[part];
                     _vertices[i] = position + facing *
-                        ((pivot + Quaternion.Euler(angle, 0, 0) * (template.Vertices[i] - pivot)) * (1.75f / .58f));
+                        ((pivot + Quaternion.Euler(angle, 0, 0) * (template.Vertices[i] - pivot)) * CitizenScale);
                 }
                 for (int i = 0; i < template.Triangles.Length; i += 3)
                 {
@@ -91,6 +175,17 @@ namespace XCity.V2
                 _pages.RemoveAt(last);
                 _pageVertexCounts.RemoveAt(last);
             }
+        }
+
+        private void ReleasePages()
+        {
+            for (int i = 0; i < _pages.Count; i++)
+            {
+                var slot = _pages[i];
+                _pool.Release(ref slot);
+            }
+            _pages.Clear();
+            _pageVertexCounts.Clear();
         }
 
         private void ClearBuffers()
@@ -134,13 +229,13 @@ namespace XCity.V2
 
         public void Dispose()
         {
-            foreach (var page in _pages)
+            for (int a = 0; a < ArchetypeCount; a++)
             {
-                var slot = page;
-                _pool.Release(ref slot);
+                if (_archetypeMeshes[a] != null) Object.Destroy(_archetypeMeshes[a]);
+                _archetypeMeshes[a] = null;
             }
-            _pages.Clear();
-            _pageVertexCounts.Clear();
+            if (_instancedMaterial != null) Object.Destroy(_instancedMaterial);
+            ReleasePages();
             _pool.Dispose();
         }
     }

@@ -23,6 +23,9 @@ namespace XCity
         private float _waterSourceRadiusV2 = 32f;
         private ToolReview _waterSourceReviewV2;
         private Button _waterSourceRadiusBtnV2;
+        private V2.Vec2 _interchangeCenterV2;
+        private float _interchangeYawDegV2;
+        private ToolReview _interchangeReviewV2;
 
         private bool CanUndoV2 => _worldV2?.CanUndo == true;
 
@@ -100,6 +103,7 @@ namespace XCity
                 {
                     _worldV2.RememberChange(undo, redo);
                     city.Zones.SyncWithRoadNetwork();
+                    XCityHaptics.Build();
                     CancelWorldGestureV2();
                 }
                 else ShowToast(UiText.RoadFailure(failure), ChipKind.Warning, UiIcon.Info);
@@ -137,6 +141,7 @@ namespace XCity
                 if (city.Economy.TryToggleTrafficLight(node.Id, out var undo, out var redo))
                 {
                     _worldV2.RememberChange(undo, redo);
+                    XCityHaptics.Build();
                     CancelWorldGestureV2();
                 }
                 else ReviewSignalNodeV2(id);
@@ -266,6 +271,7 @@ namespace XCity
             {
                 _worldV2.RememberChange(undo, redo);
                 city.Zones.SyncWithRoadNetwork();
+                XCityHaptics.Build();
                 CloseRoadEditV2();
             }
             else ShowToast(UiText.RoadFailure(failure), ChipKind.Warning, UiIcon.Info);
@@ -319,6 +325,7 @@ namespace XCity
         {
             if (!_startV2.HasValue || !_endV2.HasValue) return;
             if (!_worldV2.TryBuildTrack(_startV2.Value, _endV2.Value, _activeTool == BuildTool.DoubleRail)) return;
+            XCityHaptics.Build();
             CancelWorldGestureV2();
         }
 
@@ -355,7 +362,10 @@ namespace XCity
                 _waterSourceReviewV2.AddAction(UiText.WaterSourceRemove, () =>
                 {
                     if (_worldV2.RemoveNearestWaterSource(_waterSourceCenterV2, Math.Max(32f, _waterSourceRadiusV2)))
+                    {
                         _audio?.PlayBulldoze();
+                        XCityHaptics.Bulldoze();
+                    }
                     CloseWaterSourceReviewV2();
                 });
             }
@@ -383,6 +393,7 @@ namespace XCity
         {
             _worldV2.PlaceWaterSource(_waterSourceCenterV2, _waterSourceElevationV2, _waterSourceRadiusV2);
             _audio?.PlayBuild();
+            XCityHaptics.Build();
             CloseWaterSourceReviewV2();
         }
 
@@ -391,6 +402,106 @@ namespace XCity
             _waterSourceReviewV2?.Hide();
             CancelWorldGestureV2();
             RefreshHUD();
+        }
+
+        private void ReviewInterchangeV2(Vec2 point)
+        {
+            CloseRoadEditV2();
+            _interchangeCenterV2 = point;
+            if (_interchangeReviewV2 == null)
+            {
+                _interchangeReviewV2 = new ToolReview(_hud, UiText.ZoneConfirm, ConfirmInterchangeV2, CancelWorldGestureV2);
+                _interchangeReviewV2.AddAction(UiText.InterchangeRotateLeft, () =>
+                {
+                    _interchangeYawDegV2 = (_interchangeYawDegV2 - 15f + 360f) % 360f;
+                    RefreshInterchangeReviewV2();
+                });
+                _interchangeReviewV2.AddAction(UiText.InterchangeRotateRight, () =>
+                {
+                    _interchangeYawDegV2 = (_interchangeYawDegV2 + 15f) % 360f;
+                    RefreshInterchangeReviewV2();
+                });
+            }
+            RefreshInterchangeReviewV2();
+        }
+
+        private void RefreshInterchangeReviewV2()
+        {
+            if (_interchangeReviewV2 == null || _worldV2 == null) return;
+            bool isCloverleaf = _activeTool == BuildTool.CloverleafInterchange;
+            float yawRad = _interchangeYawDegV2 * Mathf.Deg2Rad;
+            var city = _worldV2.City;
+            bool valid = isCloverleaf
+                ? RoadBuilderV2.TryPlaceCloverleafInterchange(city.Roads, city.Terrain, _interchangeCenterV2, yawRad, true, out var plan)
+                : RoadBuilderV2.TryPlaceTrumpetInterchange(city.Roads, city.Terrain, _interchangeCenterV2, yawRad, true, out plan);
+            int cost = isCloverleaf ? RoadBuilderV2.CloverleafInterchangeCost : RoadBuilderV2.TrumpetInterchangeCost;
+            bool affordable = cost <= city.Economy.AvailableFunds;
+            bool allowed = valid && affordable;
+            DrawInterchangeGhostV2(plan, isCloverleaf, yawRad, allowed);
+            string name = isCloverleaf ? UiText.CloverleafInterchange : UiText.TrumpetInterchange;
+            _interchangeReviewV2.Show(UiText.InterchangeReview(name, cost, _interchangeYawDegV2, affordable, plan.Failure), allowed);
+        }
+
+        private void DrawInterchangeGhostV2(RoadBuildPlan plan, bool isCloverleaf, float yawRad, bool allowed)
+        {
+            ClearRoadGhostV2();
+            var city = _worldV2.City;
+            RoadBuildPlan shapePlan = plan;
+            float extraY = 0f;
+            if (shapePlan == null || shapePlan.Pieces.Count == 0)
+            {
+                var empty = new RoadNetworkV2(city.Roads.WorldSize);
+                if (isCloverleaf)
+                    RoadBuilderV2.TryPlaceCloverleafInterchange(empty, null, _interchangeCenterV2, yawRad, true, out shapePlan);
+                else
+                    RoadBuilderV2.TryPlaceTrumpetInterchange(empty, null, _interchangeCenterV2, yawRad, true, out shapePlan);
+                extraY = city.Terrain.SampleHeight(_interchangeCenterV2.X, _interchangeCenterV2.Z);
+            }
+            if (shapePlan == null || shapePlan.Pieces.Count == 0) return;
+
+            var preview = new RoadNetworkV2(city.Roads.WorldSize);
+            int highwayLegCount = isCloverleaf ? 8 : 5;
+            for (int i = 0; i < shapePlan.Pieces.Count; i++)
+            {
+                var curve = shapePlan.Pieces[i];
+                var a = preview.AddNode(curve.P0);
+                var b = preview.AddNode(curve.P3);
+                var kind = i < highwayLegCount ? RoadKind.Highway : RoadKind.HighwayRamp;
+                var mode = i < shapePlan.PieceElevations.Count ? shapePlan.PieceElevations[i] : RoadElevationMode.Ground;
+                preview.AddEdge(a, b, curve, kind, mode);
+            }
+            _ghostRootV2 = new GameObject("V2 interchange quote").transform;
+            _ghostRootV2.SetParent(transform, false);
+            _ghostRootV2.localPosition = Vector3.up * (extraY + .07f);
+            _ghostMaterialV2 ??= new Material(_vertexColorMat);
+            _ghostMaterialV2.color = allowed ? new Color(.62f, .84f, 1f) : new Color(1f, .32f, .32f);
+            _ghostV2 = new RoadRibbonRenderer(_ghostRootV2, preview, city.Terrain, _ghostMaterialV2, _ghostMaterialV2,
+                _waterMat, _waterMat, roadsOnly: true);
+        }
+
+        private void ConfirmInterchangeV2()
+        {
+            if (_worldV2 == null) return;
+            bool isCloverleaf = _activeTool == BuildTool.CloverleafInterchange;
+            float yawRad = _interchangeYawDegV2 * Mathf.Deg2Rad;
+            var city = _worldV2.City;
+            bool built = isCloverleaf
+                ? city.Economy.TryPlaceCloverleaf(_interchangeCenterV2, yawRad, out var undo, out var redo, out var failure)
+                : city.Economy.TryPlaceTrumpet(_interchangeCenterV2, yawRad, out undo, out redo, out failure);
+            if (built)
+            {
+                _worldV2.RememberChange(undo, redo);
+                city.Zones.SyncWithRoadNetwork();
+                _cityDirty = true;
+                _audio?.PlayBuild();
+                XCityHaptics.Build();
+                CancelWorldGestureV2();
+            }
+            else
+            {
+                ShowToast(UiText.RoadFailure(failure), ChipKind.Warning, UiIcon.Info);
+                RefreshInterchangeReviewV2();
+            }
         }
     }
 }

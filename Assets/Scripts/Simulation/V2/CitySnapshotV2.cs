@@ -398,6 +398,10 @@ namespace XCity.V2
         public string Name;
         public int Mode;
         public SavedId[] Stops;
+        public int ColorIndex;
+        public int TargetVehicles;
+        [NonSerialized] public int LastRidership;
+        [NonSerialized] public int LastRevenue;
     }
 
     [Serializable]
@@ -853,6 +857,8 @@ namespace XCity.V2
         {
             route.Name ??= "";
             route.Stops = route.Stops == null ? Array.Empty<SavedId>() : (SavedId[])route.Stops.Clone();
+            route.ColorIndex = Math.Max(0, route.ColorIndex);
+            route.TargetVehicles = Math.Clamp(route.TargetVehicles, 0, TransitSystemV2.MaxTargetVehicles);
             return route;
         }
 

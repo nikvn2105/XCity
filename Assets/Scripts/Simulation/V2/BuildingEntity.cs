@@ -143,6 +143,7 @@ namespace XCity.V2
                 throw new ArgumentException("Invalid saved building.");
             building.DistrictVersion = _districts?.Version ?? 0;
             _entities.RestoreAt(building.Id, building);
+            TrackExtension(building, 1);
             _index.Insert(building.Id, building.Footprint.GetBounds());
             Version++;
         }
@@ -744,18 +745,34 @@ namespace XCity.V2
             return true;
         }
 
-        private readonly List<EntityId> _campusChildren = new List<EntityId>();
+        private const uint AllExtensionsKeyKind = 0xFFFFu;
+        private const uint VehicleExtensionsKeyKind = 0xFFFEu;
+        private readonly Dictionary<long, int> _extensionCounts = new Dictionary<long, int>();
+
+        private static long ExtensionKey(EntityId parentId, uint kind) => ((long)parentId.Index << 16) | kind;
+
+        private void AdjustExtensionCount(long key, int delta)
+        {
+            _extensionCounts.TryGetValue(key, out int current);
+            int next = current + delta;
+            if (next <= 0) _extensionCounts.Remove(key);
+            else _extensionCounts[key] = next;
+        }
+
+        private void TrackExtension(in BuildingEntity building, int delta)
+        {
+            if (!building.ParentBuildingId.IsValid) return;
+            AdjustExtensionCount(ExtensionKey(building.ParentBuildingId, AllExtensionsKeyKind), delta);
+            AdjustExtensionCount(ExtensionKey(building.ParentBuildingId, (uint)building.ExtensionKind), delta);
+            if (CampusCatalog.AddsVehicles(building.ExtensionKind))
+                AdjustExtensionCount(ExtensionKey(building.ParentBuildingId, VehicleExtensionsKeyKind), delta);
+        }
+
         public int CountExtensions(EntityId parentId, BuildingExtensionKind kind = BuildingExtensionKind.None)
         {
-            if (!parentId.IsValid) return 0;
-            _entities.CopyAliveIds(_campusChildren);
-            int count = 0;
-            foreach (var id in _campusChildren)
-            {
-                ref var part = ref _entities.GetRef(id);
-                if (part.ParentBuildingId == parentId && (kind == BuildingExtensionKind.None || part.ExtensionKind == kind)) count++;
-            }
-            return count;
+            if (!parentId.IsValid || !_entities.IsAlive(parentId)) return 0;
+            long key = ExtensionKey(parentId, kind == BuildingExtensionKind.None ? AllExtensionsKeyKind : (uint)kind);
+            return _extensionCounts.TryGetValue(key, out int count) ? count : 0;
         }
 
         public int MaxVehicles(EntityId parentId)
@@ -763,13 +780,8 @@ namespace XCity.V2
             if (!_entities.TryGet(parentId, out var parent) || parent.ParentBuildingId.IsValid ||
                 !CampusCatalog.TryLayout(parent, out var campus)) return 0;
             int capacity = campus.BaseVehicles + (parent.RoofUpgraded && campus.RoofUpgrade == CampusRoof.ExtraVehicle ? 1 : 0);
-            _entities.CopyAliveIds(_campusChildren);
-            foreach (var id in _campusChildren)
-            {
-                ref var part = ref _entities.GetRef(id);
-                if (part.ParentBuildingId == parentId && CampusCatalog.AddsVehicles(part.ExtensionKind))
-                    capacity += campus.GarageBonus;
-            }
+            if (_extensionCounts.TryGetValue(ExtensionKey(parentId, VehicleExtensionsKeyKind), out int vehicleExtensions) && vehicleExtensions > 0)
+                capacity += vehicleExtensions * campus.GarageBonus;
             int output = parent.UtilityOutput == 0 ? 100 : Math.Clamp((int)parent.UtilityOutput, 50, 200);
             return Math.Min(campus.MaxVehicles, (capacity * output + 50) / 100);
         }
@@ -830,6 +842,7 @@ namespace XCity.V2
             TerrainCutAndFill.ApplyParcelGrading(Terrain, b.Footprint, b.Position.Y, 1, edits, b.CustomPolygon);
             var cmd = new BuildingPlacementUndo { Owner = this, Entity = b, Patch = new TerrainPatchDiff(edits), Parcel = parcel, Cost = charge ? Cost(b) : 0 };
             _entities.GetRef(b.Id) = b;
+            TrackExtension(b, 1);
             _index.Insert(b.Id, b.Footprint.GetBounds());
             ApplyOperatingResult(-cmd.Cost);
             NetConstructionSpending += cmd.Cost;
@@ -868,6 +881,7 @@ namespace XCity.V2
             var b = cmd.Entity;
             if (b.OwnerParcel.IsValid) _zones.ReleaseParcel(b.OwnerParcel);
             _index.Remove(b.Id);
+            TrackExtension(b, -1);
             _entities.Release(b.Id);
             RefreshModule(b);
             cmd.Patch.Revert(Terrain);
@@ -904,6 +918,7 @@ namespace XCity.V2
             }
             cmd.Patch.Apply(Terrain);
             _entities.RestoreAt(b.Id, b);
+            TrackExtension(b, 1);
             _index.Insert(b.Id, b.Footprint.GetBounds());
             ApplyOperatingResult(-cmd.Cost);
             NetConstructionSpending += cmd.Cost;
@@ -938,12 +953,14 @@ namespace XCity.V2
                 foreach (var child in children)
                 {
                     _index.Remove(child.Id);
+                    TrackExtension(child, -1);
                     _entities.Release(child.Id);
                     Notify(child.Id);
                 }
                 _zones.TryGetParcel(removed.OwnerParcel, out parcel);
                 if (parcel.Id.IsValid) _zones.ReleaseParcel(parcel.Id);
                 _index.Remove(id);
+                TrackExtension(removed, -1);
                 _entities.Release(id);
                 RefreshModule(removed);
                 Notify(id);
