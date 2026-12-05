@@ -583,8 +583,8 @@ namespace XCity.Tests
                 ZoneCategory.Residential, ZoneDensity.Low) > 0);
             Assert.True(c.Zones.AssignZoneInObb(Obb2D.FromAngle(new Vec2(190, 70), 25, 12, 0),
                 ZoneCategory.Commercial, ZoneDensity.Low) > 0);
-            Assert.True(c.Zones.AssignZoneInObb(Obb2D.FromAngle(new Vec2(280, 70), 30, 12, 0),
-                ZoneCategory.Industrial, ZoneDensity.Low) > 0);
+            // Industrial uses manual Vietnam Industrial Park buildings rather than auto-grown industrial zones.
+            c.Place(BuildingModel.VnMechanicalPlant, 310, 70);
 
             var economy = new CityEconomyV2(c.Buildings, seed: 42);
             int halfFirstDay = GameClock.FirstMidnightTick / 2;
