@@ -392,6 +392,7 @@ namespace XCity.V2
         internal Vec3 LoadingPosition, LoadingForward;
         internal float LoadingSeconds, Retry;
         internal bool Returning, Loading;
+        public bool IsDockingAtCommercial { get; internal set; }
     }
 
     public sealed class FarmLogisticsV2
@@ -411,10 +412,14 @@ namespace XCity.V2
         public FarmLogisticsV2(BuildingManagerV2 buildings, LaneGraph graph, VehicleSimulationV2 vehicles)
         { _buildings = buildings; _trips = new AccessTrips(graph, vehicles, buildings.Districts); }
 
+        private static bool IsMarketDestination(BuildingModel model) =>
+            model == BuildingModel.Market || BuildingRules.IsVietnamCommercial(model);
+
         public FarmShipment Ship(EntityId farm, EntityId warehouse, EntityId mill, EntityId market, int units)
         {
             if (units <= 0 || !Site(farm, BuildingModel.RiceFarm) || !Site(warehouse, BuildingModel.FarmWarehouse) ||
-                !Site(mill, BuildingModel.RiceMill) || !Site(market, BuildingModel.Market)) return null;
+                !Site(mill, BuildingModel.RiceMill) ||
+                !(_buildings.TryGet(market, out var marketB) && IsMarketDestination(marketB.Model) && Access(marketB).IsValid)) return null;
             var shipment = new FarmShipment { Sites = new[] { farm, warehouse, mill, market }, Units = units };
             shipment.Id = _pool.Allocate(shipment);
             _pending.Add(shipment);
@@ -435,7 +440,7 @@ namespace XCity.V2
                 if (!_buildings.TryGet(id, out var b) || b.ParentBuildingId.IsValid) continue;
                 if (!warehouse.IsValid && b.Model == BuildingModel.FarmWarehouse && Access(b).IsValid) warehouse = id;
                 else if (!mill.IsValid && b.Model == BuildingModel.RiceMill && Access(b).IsValid) mill = id;
-                else if (!market.IsValid && b.Model == BuildingModel.Market && Access(b).IsValid) market = id;
+                else if (!market.IsValid && IsMarketDestination(b.Model) && Access(b).IsValid) market = id;
             }
             if (!warehouse.IsValid || !mill.IsValid || !market.IsValid) return 0;
             int started = 0;
@@ -489,8 +494,19 @@ namespace XCity.V2
                 if (!truck.Parked)
                 {
                     _trips.Vehicles.SampleVehiclePose(shipment.Truck, out shipment.LoadingPosition, out shipment.LoadingForward, out _);
-                    var curb = new Vec3(shipment.LoadingForward.Z, 0, -shipment.LoadingForward.X) * 2;
-                    _trips.Vehicles.ParkAtPose(shipment.Truck, shipment.LoadingPosition + curb, shipment.LoadingForward);
+                    if (shipment.CompletedLegs == 2 && _buildings.TryGet(shipment.Sites[3], out var commercialDest) &&
+                        BuildingRules.IsVietnamCommercial(commercialDest.Model))
+                    {
+                        VietnamCommercialLayout.ComputeDeliveryDockPose(commercialDest, out _, out var dockPos, out var dockFwd);
+                        _trips.Vehicles.ParkAtPose(shipment.Truck, dockPos, dockFwd);
+                        shipment.IsDockingAtCommercial = true;
+                    }
+                    else
+                    {
+                        var curb = new Vec3(shipment.LoadingForward.Z, 0, -shipment.LoadingForward.X) * 2;
+                        _trips.Vehicles.ParkAtPose(shipment.Truck, shipment.LoadingPosition + curb, shipment.LoadingForward);
+                        shipment.IsDockingAtCommercial = false;
+                    }
                     shipment.Loading = true;
                     shipment.LoadingSeconds = 3;
                 }
@@ -498,6 +514,7 @@ namespace XCity.V2
                 {
                     if ((shipment.LoadingSeconds -= dt) > 0) continue;
                     shipment.Loading = false;
+                    shipment.IsDockingAtCommercial = false;
                     shipment.Retry = 0;
                     if (++shipment.CompletedLegs == 3)
                     {
@@ -738,10 +755,12 @@ namespace XCity.V2
             public bool Exported { get; internal set; }
             public EntityId Train { get; internal set; }
             public Vec3 VesselPosition { get; internal set; }
-            internal EntityId Factory, Truck, RailExit;
+            internal EntityId Factory, Truck, RailExit, CommercialTarget;
             internal Vec3 LoadingPosition, LoadingForward;
             internal float LoadingSeconds, ReturnRetry, FactoryDockSeconds;
-            internal bool Unloading, Returned, Returning, DockingAtFactory;
+            internal bool Unloading, Returned, Returning, DockingAtCommercial, DockingAtFactory;
+            public bool IsDockingAtCommercial => DockingAtCommercial;
+            public bool IsCommercialDelivery => CommercialTarget.IsValid;
             public bool IsDockingAtFactory => DockingAtFactory;
             internal RailStationAccess Station;
             internal HarborDockV2 Dock;
@@ -850,6 +869,7 @@ namespace XCity.V2
         private readonly List<Export> _active = new List<Export>();
         public IReadOnlyList<Export> Active => _active;
         public int ExportedUnits { get; private set; }
+        public int DeliveredCommercialUnits { get; private set; }
         public FreightLogisticsV2(BuildingManagerV2 buildings, LaneGraph graph, VehicleSimulationV2 vehicles, RailNetworkV2 rail)
         { _buildings = buildings; _trips = new AccessTrips(graph, vehicles, buildings.Districts); _rail = rail; }
 
@@ -857,6 +877,7 @@ namespace XCity.V2
         private readonly List<HarborDockV2> _cargoDocks = new List<HarborDockV2>();
         private readonly List<(RailStationAccess Station, EntityId Exit)> _railExports =
             new List<(RailStationAccess Station, EntityId Exit)>();
+        private readonly List<EntityId> _commercialTargets = new List<EntityId>();
         private (int Buildings, int Roads, int Terrain, int Rail) _cargoVersion = (-1, -1, -1, -1);
 
         public int DispatchCargo()
@@ -869,10 +890,13 @@ namespace XCity.V2
                 _buildings.CopyIds(_cargoSites);
                 _cargoDocks.Clear();
                 _railExports.Clear();
+                _commercialTargets.Clear();
                 _rail.CopyNodeIds(_railNodes);
                 foreach (var id in _cargoSites)
                 {
                     if (!_buildings.TryGet(id, out var terminal) || !terminal.Access.IsValid || terminal.Level == 0) continue;
+                    if (BuildingRules.IsVietnamCommercial(terminal.Model))
+                        _commercialTargets.Add(id);
                     if (terminal.Model == BuildingModel.CargoPort && _buildings.Terrain.TerrainRevision != 0)
                     {
                         var dock = HarborDockV2.FromTerminal(_buildings, id);
@@ -890,7 +914,7 @@ namespace XCity.V2
             int dispatched = 0;
             foreach (var id in _cargoSites)
             {
-                if ((_cargoDocks.Count == 0 && _railExports.Count == 0) || _active.Count >= 16 || dispatched == 2) break;
+                if ((_cargoDocks.Count == 0 && _railExports.Count == 0 && _commercialTargets.Count == 0) || _active.Count >= 16 || dispatched == 2) break;
                 if (!_buildings.TryGet(id, out var factory) || factory.Type != CellType.Industrial || !factory.Access.IsValid) continue;
                 bool busy = false;
                 foreach (var existing in _active) busy |= existing.Factory == id;
@@ -912,7 +936,17 @@ namespace XCity.V2
                     distance = length;
                     rail = candidate;
                 }
-                var job = rail.Exit.IsValid ? Ship(id, rail.Station, rail.Exit, 24) :
+                EntityId commercial = default;
+                foreach (var targetId in _commercialTargets)
+                {
+                    if (!_buildings.TryGet(targetId, out var target) || !target.Access.IsValid) continue;
+                    float length = _trips.Plan(factory.Access, target.Access, VehicleRole.Freight, out _, out _);
+                    if (length >= distance) continue;
+                    distance = length;
+                    commercial = targetId;
+                }
+                var job = commercial.IsValid ? DeliverToCommercial(id, commercial, 18) :
+                    rail.Exit.IsValid ? Ship(id, rail.Station, rail.Exit, 24) :
                     Ship(id, nearest, CityBuildRules.ContainerShipCapacity);
                 if (job != null) dispatched++;
             }
@@ -951,6 +985,20 @@ namespace XCity.V2
                 Dock = dock, VesselPosition = dock.Berth, Destination = dock.ExportCourse == null ? dock.Offshore : dock.ExportCourse[1],
                 Course = dock.ExportCourse, Waypoint = 1, WaypointStep = 1
             });
+
+        public Export DeliverToCommercial(EntityId factory, EntityId commercial, int units)
+        {
+            if (units <= 0 || !_buildings.TryGet(factory, out var f) || f.Type != CellType.Industrial || !f.Access.IsValid)
+                return null;
+            if (!_buildings.TryGet(commercial, out var c) || !BuildingRules.IsVietnamCommercial(c.Model) || !c.Access.IsValid)
+                return null;
+            if (!float.IsFinite(_trips.Plan(f.Access, c.Access, VehicleRole.Freight, out _, out _)) ||
+                !float.IsFinite(_trips.Plan(c.Access, f.Access, VehicleRole.Freight, out _, out _)))
+                return null;
+            var job = new Export { Factory = factory, CommercialTarget = commercial, Units = units };
+            _active.Add(job);
+            return job;
+        }
 
         public Export SailFerry(HarborDockV2 from, HarborDockV2 to)
         {
@@ -994,7 +1042,8 @@ namespace XCity.V2
                 var job = _active[i];
                 if (!job.IsFerry)
                 {
-                    if (!_buildings.TryGet(job.Factory, out var factory))
+                    if (!_buildings.TryGet(job.Factory, out var factory) ||
+                        (job.CommercialTarget.IsValid && !_buildings.TryGet(job.CommercialTarget, out _)))
                     {
                         _trips.Vehicles.Despawn(job.Truck);
                         _rail.RemoveTrain(job.Train);
@@ -1074,15 +1123,27 @@ namespace XCity.V2
             {
                 if ((job.ReturnRetry -= dt) > 0) return;
                 job.ReturnRetry = 2;
-                job.Truck = _trips.Depart(factory.Access, job.Dock?.Road ?? job.Station.Road, VehicleRole.Freight);
+                RoadAccessPoint destRoad = job.CommercialTarget.IsValid && _buildings.TryGet(job.CommercialTarget, out var cDest)
+                    ? cDest.Access
+                    : job.Dock?.Road ?? job.Station.Road;
+                job.Truck = _trips.Depart(factory.Access, destRoad, VehicleRole.Freight);
                 return;
             }
             if (!_trips.Vehicles.TryGetVehicle(job.Truck, out var truck) || truck.Active && !truck.Parked) return;
             if (!job.Unloading && !job.Loaded)
             {
                 _trips.Vehicles.SampleVehiclePose(job.Truck, out job.LoadingPosition, out job.LoadingForward, out _);
-                var curb = new Vec3(job.LoadingForward.Z, 0, -job.LoadingForward.X) * 2;
-                _trips.Vehicles.ParkAtPose(job.Truck, job.LoadingPosition + curb, job.LoadingForward);
+                if (job.CommercialTarget.IsValid && _buildings.TryGet(job.CommercialTarget, out var commercial))
+                {
+                    VietnamCommercialLayout.ComputeDeliveryDockPose(commercial, out _, out var dockPos, out var dockFwd);
+                    _trips.Vehicles.ParkAtPose(job.Truck, dockPos, dockFwd);
+                    job.DockingAtCommercial = true;
+                }
+                else
+                {
+                    var curb = new Vec3(job.LoadingForward.Z, 0, -job.LoadingForward.X) * 2;
+                    _trips.Vehicles.ParkAtPose(job.Truck, job.LoadingPosition + curb, job.LoadingForward);
+                }
                 job.Unloading = true;
                 job.LoadingSeconds = TransferSeconds;
             }
@@ -1090,7 +1151,13 @@ namespace XCity.V2
             {
                 if ((job.LoadingSeconds -= dt) > 0) return;
                 job.Unloading = false;
+                job.DockingAtCommercial = false;
                 job.Loaded = true;
+                if (job.CommercialTarget.IsValid)
+                {
+                    job.Exported = true;
+                    DeliveredCommercialUnits += job.Units;
+                }
                 job.ReturnRetry = 0;
             }
             if ((job.ReturnRetry -= dt) > 0) return;

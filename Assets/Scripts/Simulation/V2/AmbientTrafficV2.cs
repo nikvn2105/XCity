@@ -382,18 +382,27 @@ namespace XCity.V2
             if (!_buildings.TryGet(buildingId, out var target)) return false;
             var targetPos = new Vec2(target.Position.X, target.Position.Z);
 
-            // Priority 0: Vietnam Industrial Park factories have dedicated in-compound employee parking bays.
-            if (BuildingRules.IsVietnamIndustrial(target.Model))
+            // Priority 0: Vietnam Commercial centers and Industrial Park factories have dedicated in-compound parking bays.
+            bool isVnCommercial = BuildingRules.IsVietnamCommercial(target.Model);
+            bool isVnIndustrial = !isVnCommercial && BuildingRules.IsVietnamIndustrial(target.Model);
+            if (isVnCommercial || isVnIndustrial)
             {
-                int capacity = VietnamIndustrialLayout.ParkingBayCount(target.Model);
+                int capacity = isVnCommercial
+                    ? VietnamCommercialLayout.ParkingBayCount(target.Model)
+                    : VietnamIndustrialLayout.ParkingBayCount(target.Model);
                 int mask = _lotOccupancyMask.TryGetValue(buildingId, out int m) ? m : 0;
                 int bay = -1;
                 for (int b = 0; b < capacity; b++)
                     if ((mask & (1 << b)) == 0) { bay = b; break; }
                 if (bay >= 0)
                 {
-                    VietnamIndustrialLayout.ComputeParkingManeuver(target, bay,
-                        out var gatePos, out var aislePos, out var bayPos, out var bayForward);
+                    Vec3 gatePos, aislePos, bayPos, bayForward;
+                    if (isVnCommercial)
+                        VietnamCommercialLayout.ComputeParkingManeuver(target, bay,
+                            out gatePos, out aislePos, out bayPos, out bayForward);
+                    else
+                        VietnamIndustrialLayout.ComputeParkingManeuver(target, bay,
+                            out gatePos, out aislePos, out bayPos, out bayForward);
                     _fleet.SampleVehiclePose(car.VehicleId, out var startPos, out var startFwd, out _);
                     if (_fleet.ParkAtPose(car.VehicleId, startPos, startFwd))
                     {
