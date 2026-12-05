@@ -26,6 +26,17 @@ namespace XCity.V2
         internal SavedPoint(Vec2 p) => (X, Y, Z) = (Quantize(p.X), 0, Quantize(p.Z));
     }
 
+    // An emergency unit out of its station; its vehicle respawns at Position on load and carries on.
+    [Serializable]
+    public struct SavedEmergencyUnit
+    {
+        public SavedId Station, Incident, Target, Origin;
+        public byte Service, Phase;
+        public float Timer, Waited;
+        public SavedPoint Position, Forward;
+        public bool Resolved, Leaving, Patrolling;
+    }
+
     [Serializable]
     public struct SavedMap
     {
@@ -499,6 +510,9 @@ namespace XCity.V2
         public SavedBusStop[] BusStops => Transit.StopArray();
         public SavedTransitRoute[] TransitRoutes => Transit.RouteArray();
         public SavedGameClock Clock { get; set; }
+        // Units read from the save until the world's dispatcher takes them; while it runs, it answers for them.
+        public SavedEmergencyUnit[] EmergencyUnits { get; set; } = Array.Empty<SavedEmergencyUnit>();
+        internal Func<SavedEmergencyUnit[]> CaptureEmergencyUnits { get; set; }
 
         internal RestoredCityV2(CityEconomyV2 economy, MapSpec map, RailNetworkV2 rails,
             SavedBusStop[] stops, SavedTransitRoute[] routes, SavedGameClock clock, SavedYard[] yards = null)
@@ -731,6 +745,8 @@ namespace XCity.V2
         public int PeakPopulation, TicksInDebt;
         public int[] ServiceFunding = Array.Empty<int>();
         public SavedUtilityLine[] UtilityLines = Array.Empty<SavedUtilityLine>();
+        // Added with the closed fleets; saves without it load with every unit at home.
+        public SavedEmergencyUnit[] EmergencyUnits = Array.Empty<SavedEmergencyUnit>();
 
         internal static SavedPoint[] SavePoints(Vec2[] points) => points == null
             ? Array.Empty<SavedPoint>() : Array.ConvertAll(points, p => new SavedPoint(p));
@@ -744,8 +760,12 @@ namespace XCity.V2
             return rounded == 0 ? 0 : rounded;
         }
 
-        public static CitySnapshotV2 Capture(RestoredCityV2 city) =>
-            Capture(city.Economy, city.Map, city.Rails, city.Clock, city.BusStops, city.TransitRoutes, city.Transit.YardArray());
+        public static CitySnapshotV2 Capture(RestoredCityV2 city)
+        {
+            var snapshot = Capture(city.Economy, city.Map, city.Rails, city.Clock, city.BusStops, city.TransitRoutes, city.Transit.YardArray());
+            snapshot.EmergencyUnits = city.CaptureEmergencyUnits?.Invoke() ?? city.EmergencyUnits;
+            return snapshot;
+        }
 
         public static CitySnapshotV2 Capture(CityEconomyV2 economy, MapSpec map, RailNetworkV2 rails = null,
             SavedGameClock clock = default, SavedBusStop[] stops = null, SavedTransitRoute[] routes = null, SavedYard[] yards = null)
@@ -910,6 +930,7 @@ namespace XCity.V2
                 city = new RestoredCityV2(economy, map, rail, snapshot.BusStops ?? Array.Empty<SavedBusStop>(),
                     Array.ConvertAll(snapshot.TransitRoutes ?? Array.Empty<SavedTransitRoute>(), CopyRoute), snapshot.GameClock,
                     snapshot.Yards ?? Array.Empty<SavedYard>());
+                city.EmergencyUnits = snapshot.EmergencyUnits ?? Array.Empty<SavedEmergencyUnit>();
                 if (!rail.ValidShuttlePairs()) { city = null; return SnapshotLoadResult.Invalid; }
                 return SnapshotLoadResult.Success;
             }

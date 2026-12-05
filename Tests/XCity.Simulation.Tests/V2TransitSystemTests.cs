@@ -96,6 +96,76 @@ namespace XCity.Tests
         }
 
         [Fact]
+        public void ADepotBusLeavesItsDepotKeepsOneVehicleAndDrivesHomeWhenTheRouteCloses()
+        {
+            var terrain = new ContinuousHeightmap(129, 4);
+            var roads = new RoadNetworkV2(512);
+            var buildings = new BuildingManagerV2(roads, terrain, 2000000);
+            var a = new Vec3(20, 0, 90);
+            var b = new Vec3(420, 0, 90);
+            var c = new Vec3(420, 0, 490);
+            var d = new Vec3(20, 0, 490);
+            var na = roads.AddNode(a);
+            var nb = roads.AddNode(b);
+            var nc = roads.AddNode(c);
+            var nd = roads.AddNode(d);
+            // A closed block, so the bus can turn round to reach its stops and its depot.
+            var edge = roads.AddEdge(na, nb, CubicBezier3D.Line(a, b), RoadKind.Street);
+            roads.AddEdge(nb, nc, CubicBezier3D.Line(b, c), RoadKind.Street);
+            roads.AddEdge(nc, nd, CubicBezier3D.Line(c, d), RoadKind.Street);
+            roads.AddEdge(nd, na, CubicBezier3D.Line(d, a), RoadKind.Street);
+            Assert.True(buildings.TryPlaceManual(BuildingModel.BusDepot, new Vec2(330, 112), 0, 1, out var placed));
+            Assert.True(buildings.TryGet(placed.BuildingId, out var depot));
+            for (int i = 0; i < 2; i++)
+                buildings.RestoreBuilding(new BuildingEntity
+                {
+                    Id = new EntityId(900 + i, 1), Type = CellType.Residential, Model = BuildingModel.Default, Level = 1,
+                    Height = 4, Width = 10, Depth = 10, Position = new Vec3(85 + 200 * i, 0, 70), ResidentCount = 40,
+                    Access = new RoadAccessPoint { EdgeId = edge, Distance = 65 + 200 * i, Side = -1,
+                        RoadPoint = new Vec3(85 + 200 * i, 0, 90), OutwardNormal = new Vec3(0, 0, -1) },
+                    Footprint = Obb2D.FromAngle(new Vec2(85 + 200 * i, 70), 5, 5, 0)
+                });
+            var city = new RestoredCityV2(new CityEconomyV2(buildings), MapSpec.Classic, new RailNetworkV2(512), null, null, default);
+            var stops = new[] { city.Transit.FindOrAddStop(edge, 65, 1, out _), city.Transit.FindOrAddStop(edge, 265, 1, out _) };
+            Assert.True(city.Transit.TryCreateRoute(TransitModeV2.Bus, stops, "", out var route));
+
+            var signals = new TrafficSignalSystemV2(roads, city.Lanes);
+            var fleet = new VehicleSimulationV2(roads, city.Lanes, signals);
+            var service = new TransitOperationsV2(city);
+            Assert.True(service.DepotHasRoom());
+            service.BindFleet(fleet, new FreightLogisticsV2(buildings, city.Lanes, fleet, city.Rails));
+            void Tick() { signals.Step(.1f); fleet.Step(.1f); service.Step(.1f); }
+
+            EntityId bus = default;
+            for (int i = 0; i < 50 && fleet.Count == 0; i++) Tick();
+            Assert.Equal(1, fleet.Count);
+            Assert.True(service.HasDepot(route.Value));
+            Assert.Equal(1, service.DepotRoutes(depot.Id));
+            bus = fleet.GetVehicle(0).Id;
+            Assert.True(fleet.SampleVehiclePose(bus, out var start, out _, out _));
+            Assert.InRange(start.X, depot.Position.X - 30, depot.Position.X + 30);
+            for (int i = 0; i < 3000; i++)
+            {
+                Tick();
+                Assert.Equal(1, fleet.Count);
+                Assert.Equal(bus, fleet.GetVehicle(0).Id);
+            }
+            Assert.True(service.Delivered(TransitModeV2.Bus) > 0);
+
+            Assert.True(city.Transit.RemoveRoute(route));
+            Vec3 last = default;
+            for (int i = 0; i < 6000 && fleet.Count > 0; i++)
+            {
+                fleet.SampleVehiclePose(bus, out last, out _, out _);
+                Tick();
+            }
+            Assert.Equal(0, fleet.Count);
+            Assert.InRange(last.X, depot.Position.X - 30, depot.Position.X + 30);
+            Assert.True(buildings.RemoveBuilding(depot.Id));
+            Assert.False(service.DepotHasRoom());
+        }
+
+        [Fact]
         public void StopsAreReusedAndRoutesValidated()
         {
             var transit = new TransitSystemV2(null, null);
