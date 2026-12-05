@@ -86,12 +86,12 @@ namespace XCity
 
         internal void Complete(FreightOrder order)
         {
-            ActiveCount--;
+            if (ActiveCount > 0) ActiveCount--;
             ReleaseOrder(order);
         }
         internal void RetryOutside(FreightOrder order)
         {
-            ActiveCount--;
+            if (ActiveCount > 0) ActiveCount--;
             _pending.Add(order);
         }
 

@@ -31,6 +31,7 @@ Shader "XCity/Water"
             fixed4 _XCitySkyZenith;
             float4 _XCitySunDir;
             sampler2D _XCityShoreTex;
+            float _XCityWorldInvSize;
             float _XCityCoastalProfiles;
             float _XCityQuality;
             float _XCityFreshWater;
@@ -123,7 +124,8 @@ Shader "XCity/Water"
                 }
 
                 float isFresh = step(0.5, _XCityFreshWater);
-                float2 shoreUv = i.worldPos.xz * (1.0 / 2048.0);
+                float worldInvSize = _XCityWorldInvSize > 0.0 ? _XCityWorldInvSize : (1.0 / 2048.0);
+                float2 shoreUv = i.worldPos.xz * worldInvSize;
                 float2 seaCoast = isFresh > 0.5 ? float2(0.0, 0.0) : tex2D(_XCityShoreTex, shoreUv).rg;
                 seaCoast = lerp(seaCoast, i.freshData.xx, _XCityContourShore);
                 float shore = isFresh > 0.5 ? i.freshData.x : seaCoast.x;
@@ -137,7 +139,7 @@ Shader "XCity/Water"
                 float2 flowDir = flow * rsqrt(max(flowLenSq, 0.0001));
                 float2 flowAcross = float2(flowDir.y, -flowDir.x);
 
-                float t = max(_Time.y, _XCityTime);
+                float t = _XCityTime;
                 float flowSpeed = lerp(0.50, 1.85, rapids);
                 float flowT = t * flowSpeed;
 

@@ -90,7 +90,7 @@ namespace XCity.V2
 
             private int Group(int i)
             {
-                while (i != _groups[i]) i = _groups[i];
+                while (i != _groups[i]) { _groups[i] = _groups[_groups[i]]; i = _groups[i]; }
                 return i;
             }
 

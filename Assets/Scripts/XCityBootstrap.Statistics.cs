@@ -9,16 +9,15 @@ namespace XCity
     public partial class XCityBootstrap
     {
         private const int DistrictStatColumns = 5;
-        private const int VisibleDistrictRows = 16;
         private VisualElement _statisticsMain, _housingPage;
         private bool _housingShown;
         private readonly Label[] _statCards = new Label[4];
         private Segmented _statMetrics;
         private LineChart _statisticsChart;
         private readonly Label[] _statDays = new Label[3], _statAxis = new Label[3];
-        private readonly Button[] _statDistrictRows = new Button[VisibleDistrictRows];
-        private readonly Label[,] _statDistrictText = new Label[VisibleDistrictRows, DistrictStatColumns];
-        private readonly VisualElement[] _statDistrictColors = new VisualElement[VisibleDistrictRows];
+        private readonly List<Button> _statDistrictRows = new List<Button>();
+        private readonly List<Label[]> _statDistrictText = new List<Label[]>();
+        private readonly List<VisualElement> _statDistrictColors = new List<VisualElement>();
         private Label _statSelection, _statNoDistricts;
         private readonly Button[] _statHeaders = new Button[DistrictStatColumns];
         private int _statColumn;
@@ -95,22 +94,6 @@ namespace XCity
             }
             main.Add(header);
             _statNoDistricts = PanelKit.Line(main, UiText.StatsNoDistricts, XUi.Secondary);
-            for (int i = 0; i < _statDistrictRows.Length; i++)
-            {
-                int row = i;
-                var button = _statDistrictRows[i] = XUi.Styled(new Button(() => FocusDistrictRow(row)), "x-district", "x-table__row");
-                var name = PanelKit.Box("x-table__name");
-                name.Add(_statDistrictColors[i] = PanelKit.Box("x-swatch"));
-                button.Add(name);
-                for (int col = 0; col < DistrictStatColumns; col++)
-                {
-                    var label = _statDistrictText[i, col] = XUi.Text("", XUi.Body);
-                    label.AddToClassList(col == 0 ? "x-ellipsis" : "x-table__cell");
-                    if (col == 0) label.AddToClassList("x-district__name");
-                    (col == 0 ? name : button).Add(label);
-                }
-                main.Add(button);
-            }
             BuildHousingStatistics(page);
         }
 
@@ -127,9 +110,33 @@ namespace XCity
             RefreshDistrictStatisticsV2();
         }
 
+        private void AddDistrictStatRow()
+        {
+            int row = _statDistrictRows.Count;
+            var button = XUi.Styled(new Button(() => FocusDistrictRow(row)), "x-district", "x-table__row");
+            var name = PanelKit.Box("x-table__name");
+            var color = PanelKit.Box("x-swatch");
+            name.Add(color);
+            button.Add(name);
+            var labels = new Label[DistrictStatColumns];
+            for (int col = 0; col < DistrictStatColumns; col++)
+            {
+                var label = labels[col] = XUi.Text("", XUi.Body);
+                label.AddToClassList(col == 0 ? "x-ellipsis" : "x-table__cell");
+                if (col == 0) label.AddToClassList("x-district__name");
+                (col == 0 ? name : button).Add(label);
+            }
+            _statisticsMain.Add(button);
+            _statDistrictRows.Add(button);
+            _statDistrictText.Add(labels);
+            _statDistrictColors.Add(color);
+            _districtRowsV2.Add(default);
+        }
+
         private void FocusDistrictRow(int row)
         {
-            if (!_worldV2.City.Districts.TryGetSummary(_districtRowsV2[row], out var district)) return;
+            if ((uint)row >= (uint)_districtRowsV2.Count ||
+                !_worldV2.City.Districts.TryGetSummary(_districtRowsV2[row], out var district)) return;
             ToggleBudget();
             SelectTool(BuildTool.Pan);
             var p = district.LabelAnchor;
@@ -148,7 +155,7 @@ namespace XCity
         private readonly List<V2.EntityId> _statDistrictsV2 = new List<V2.EntityId>();
         private readonly Dictionary<V2.EntityId, (int population, long happiness, int jammed, int roads)> _districtTotalsV2 =
             new Dictionary<V2.EntityId, (int, long, int, int)>();
-        private readonly V2.EntityId[] _districtRowsV2 = new V2.EntityId[VisibleDistrictRows];
+        private readonly List<V2.EntityId> _districtRowsV2 = new List<V2.EntityId>();
         private long _lastStatisticsDayV2, _lastChartDayV2 = -1;
         private double _dayCongestionV2, _dayRoadTripsV2;
         private int _dayTrafficTicksV2;
@@ -240,7 +247,9 @@ namespace XCity
                     UiText.StatsSorted(UiText.StatsColumns[col], _statDescending) : UiText.StatsColumns[col];
             }
             PanelKit.Show(_statNoDistricts, _statDistrictsV2.Count == 0);
-            for (int i = 0; i < _statDistrictRows.Length; i++)
+            while (_statDistrictRows.Count < _statDistrictsV2.Count)
+                AddDistrictStatRow();
+            for (int i = 0; i < _statDistrictRows.Count; i++)
             {
                 bool visible = i < _statDistrictsV2.Count;
                 PanelKit.Show(_statDistrictRows[i], visible);
@@ -248,14 +257,15 @@ namespace XCity
                 _districtRowsV2[i] = district.Id;
                 _districtTotalsV2.TryGetValue(district.Id, out var totals);
                 _statDistrictColors[i].style.backgroundColor = (Color)DistrictPalette.DistrictColor(district.ColorIndex);
-                _statDistrictText[i, 0].text = district.Name;
-                _statDistrictText[i, 1].text = totals.population.ToString("N0");
-                _statDistrictText[i, 2].text = totals.population > 0 ?
+                var cells = _statDistrictText[i];
+                cells[0].text = district.Name;
+                cells[1].text = totals.population.ToString("N0");
+                cells[2].text = totals.population > 0 ?
                     UiText.StatsPercent(totals.happiness / (float)totals.population) : UiText.StatsMissing;
-                _statDistrictText[i, 3].text = UiText.StatsMissing;
-                _statDistrictText[i, 4].text = totals.roads > 0 ? UiText.StatsPercent(100f * totals.jammed / totals.roads) : UiText.StatsMissing;
+                cells[3].text = UiText.StatsMissing;
+                cells[4].text = totals.roads > 0 ? UiText.StatsPercent(100f * totals.jammed / totals.roads) : UiText.StatsMissing;
                 if (city.Economy.HasDistrictAccounts)
-                    _statDistrictText[i, 3].text = city.Economy.DistrictOperatingNet(district.Id).ToString("+#,0;-#,0;0");
+                    cells[3].text = city.Economy.DistrictOperatingNet(district.Id).ToString("+#,0;-#,0;0");
             }
         }
 
