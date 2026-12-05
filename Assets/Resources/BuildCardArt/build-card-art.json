@@ -1989,7 +1989,7 @@
             "height": 156
         },
         {
-            "key": "tool/road-street",
+            "key": "tool/water-source-3d",
             "page": 1,
             "x": 1282,
             "y": 610,
@@ -1997,7 +1997,7 @@
             "height": 156
         },
         {
-            "key": "tool/road-oneway",
+            "key": "tool/road-street",
             "page": 1,
             "x": 1442,
             "y": 610,
@@ -2005,7 +2005,7 @@
             "height": 156
         },
         {
-            "key": "tool/road-highway",
+            "key": "tool/road-oneway",
             "page": 1,
             "x": 1602,
             "y": 610,
@@ -2013,7 +2013,7 @@
             "height": 156
         },
         {
-            "key": "tool/road-pedestrian",
+            "key": "tool/road-highway",
             "page": 1,
             "x": 1762,
             "y": 610,
@@ -2021,7 +2021,7 @@
             "height": 156
         },
         {
-            "key": "tool/road-roundabout",
+            "key": "tool/road-pedestrian",
             "page": 1,
             "x": 2,
             "y": 450,
@@ -2029,9 +2029,17 @@
             "height": 156
         },
         {
-            "key": "tool/diamond-interchange",
+            "key": "tool/road-roundabout",
             "page": 1,
             "x": 162,
+            "y": 450,
+            "width": 156,
+            "height": 156
+        },
+        {
+            "key": "tool/diamond-interchange",
+            "page": 1,
+            "x": 322,
             "y": 450,
             "width": 156,
             "height": 156
