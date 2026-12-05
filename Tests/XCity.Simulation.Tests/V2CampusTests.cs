@@ -44,7 +44,8 @@ namespace XCity.Tests
             var a = new Vec3(40, 0, 96);
             var b = new Vec3(340, 0, 96);
             roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a,b), RoadKind.Street);
-            var manager = new BuildingManagerV2(roads,terrain,100000);
+            var districts = new DistrictManagerV2(terrain.WorldSize);
+            var manager = new BuildingManagerV2(roads,terrain,100000,districts: districts);
             Assert.True(manager.TryPlaceManual(BuildingModel.FireStation, new Vec2(100,104),0,1,out var owner));
             int start = manager.Money;
             Assert.Equal(3,manager.MaxVehicles(owner.BuildingId));
@@ -71,10 +72,23 @@ namespace XCity.Tests
             Assert.Equal(BuildingExtensionKind.Garage,part.ExtensionKind);
             Assert.True(manager.TryGet(owner.BuildingId,out var parent));
             Assert.True(parent.RoofUpgraded);
-            var saved = new SavedBuildingEntity(part).Value;
+            Assert.True(manager.SetUtilityOutput(owner.BuildingId,50));
+            Assert.Equal(3,manager.FleetLimits.MaxVehicles(owner.BuildingId));
+            Assert.True(manager.SetUtilityOutput(owner.BuildingId,200));
+            Assert.Equal(7,manager.FleetLimits.MaxVehicles(owner.BuildingId));
+            var city = new RestoredCityV2(new CityEconomyV2(manager,districts),MapSpec.Classic,
+                new RailNetworkV2(terrain.WorldSize),null,null,default);
+            var snapshot = CitySnapshotV2.Capture(city);
+            UnityJsonSaveTests.LikeJsonUtility(snapshot);
+            Assert.Equal(SnapshotLoadResult.Success,CitySnapshotV2.Restore(snapshot,out var loaded));
+            Assert.True(loaded.Buildings.TryGet(bay.BuildingId,out var saved));
             Assert.Equal(part.ParentBuildingId,saved.ParentBuildingId);
             Assert.Equal(part.SlotName,saved.SlotName);
             Assert.Equal(part.ExtensionKind,saved.ExtensionKind);
+            Assert.True(loaded.Buildings.TryGet(owner.BuildingId,out var savedParent));
+            Assert.True(savedParent.RoofUpgraded);
+            Assert.Equal(manager.Money,loaded.Buildings.Money);
+            Assert.Equal(7,loaded.Buildings.FleetLimits.MaxVehicles(savedParent.Id));
             Assert.True(redoRemoval());
             Assert.False(manager.TryGet(owner.BuildingId,out _));
         }

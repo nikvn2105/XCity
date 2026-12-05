@@ -817,6 +817,9 @@ namespace XCity
                 {
                     body += "\n" + UiText.CampusSummary(city.Buildings.CountExtensions(building.Id), campus.Slots.Length,
                         city.Buildings.FleetLimits.MaxVehicles(building.Id));
+                    if (building.Model == BuildingModel.FarmWarehouse)
+                        body += "\n" + UiText.CampusStorage(CityBuildRules.FarmWarehouseCapacity *
+                            city.Buildings.CapacityPercent(building.Id,BuildingExtensionKind.Silo) / 100);
                     if (building.Model is BuildingModel.CargoPort or BuildingModel.RailStation)
                         body += "\n" + UiText.CampusContainers(city.Buildings.CountExtensions(building.Id, BuildingExtensionKind.ContainerYard) * CampusCatalog.ContainersPerYard, 3 * CampusCatalog.ContainersPerYard);
                 }

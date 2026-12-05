@@ -19,6 +19,7 @@ namespace XCity
         internal static string CampusRemove(string name, int children) => $"{name} · Xóa kèm {children} khối mở rộng";
         internal static string CampusSummary(int count, int slots, int vehicles) =>
             $"Khối mở rộng: {count} / {slots} · Đội xe tối đa: {vehicles}";
+        internal static string CampusStorage(int units) => $"Sức chứa kho: {units} đơn vị";
         internal static string CampusContainers(int built, int limit) => $"Container: {built} / {limit}";
         internal static string CampusKind(V2.BuildingExtensionKind kind) => kind switch
         {
