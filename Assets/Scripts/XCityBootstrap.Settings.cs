@@ -46,6 +46,7 @@ namespace XCity
         private bool _cameraSettingsDirty, _audioSettingsDirty;
         private float CameraPanScale => _cameraPanSensitivity / 100f;
         private ModalScreen _settingsScreen;
+        private Canvas _hudCanvas;
         private bool _settingsOpen;
         private Button _returnToMenuButton;
         private Segmented _settingsTabBar;
@@ -163,6 +164,16 @@ namespace XCity
             }
             if (MainMenuOpen) _menuControls.interactable = !SettingsOpen;
             RefreshSettingsButtons();
+            RefreshHudCover();
+        }
+
+        // shortcut: in Unity 2022.3 uGUI overlay canvases draw over every UI Toolkit panel, Top included, so the uGUI
+        // canvas hides while a full-screen panel is open (the crash log viewer is uGUI and keeps it); drop this once
+        // the last uGUI screen has moved.
+        private void RefreshHudCover()
+        {
+            _hudCanvas ??= _safeAreaRoot.GetComponentInParent<Canvas>();
+            _hudCanvas.enabled = !(SettingsOpen || BudgetOpen) || _crashLogPanel != null && _crashLogPanel.activeSelf;
         }
 
         // Closes settings without saving or a sound, for leaving the city.
@@ -171,6 +182,7 @@ namespace XCity
             _settingsOpen = false;
             _settingsScreen?.Hide();
             if (_crashLogPanel != null) _crashLogPanel.SetActive(false);
+            RefreshHudCover();
         }
 
         private void BuildSettingsPanel()

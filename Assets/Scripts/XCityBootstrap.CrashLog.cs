@@ -36,6 +36,7 @@ namespace XCity
             _settingsScreen?.Hide();
             _crashLogPanel.transform.SetAsLastSibling();
             _crashLogPanel.SetActive(true);
+            RefreshHudCover();
             _crashLogBody.text = !CrashLog.TryRead(out string log, CrashLogVisibleLines)
                 ? UiText.CrashLogReadFailed : string.IsNullOrEmpty(log) ? UiText.CrashLogEmpty : FormatCrashLogPreview(log);
             Canvas.ForceUpdateCanvases();
@@ -47,6 +48,7 @@ namespace XCity
         {
             _crashLogPanel.SetActive(false);
             if (SettingsOpen) _settingsScreen.Show();
+            RefreshHudCover();
         }
 
         private static string FormatCrashLogPreview(string log)

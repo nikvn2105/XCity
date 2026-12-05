@@ -42,6 +42,7 @@ namespace XCity
             if (BudgetOpen) _budgetScreen.Hide();
             else _budgetScreen.Show();
             _audio?.PlayPanel(BudgetOpen);
+            RefreshHudCover();
             if (!BudgetOpen) return;
             if (_budgetPage == StatisticsPage) RefreshStatisticsPage(force: true);
             else RefreshBudgetPanel();

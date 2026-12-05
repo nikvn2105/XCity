@@ -4,7 +4,7 @@ Các bảng này chuyển từ uGUI sang UI Toolkit. Cách chơi giữ nguyên. 
 
 ## Chung
 - Mỗi bảng là một tấm kính lớn (bo 16, đệm 14) nằm giữa vùng an toàn, cách mép 8. Sau bảng có lớp tối phủ cả màn hình. Chạm vào lớp tối thì bảng đóng.
-- Bảng nằm ở lớp trên uGUI (`XCityUiRoot.Top`). Bảng hiện ra mờ dần và trượt lên 12 trong 200ms, kiểu chậm dần ở cuối. Đổi trạng thái mất 150ms.
+- Bảng nằm ở lớp `XCityUiRoot.Top`. Ở Unity 2022.3, canvas uGUI luôn vẽ đè lên UI Toolkit, nên khi bảng mở thì canvas uGUI tạm ẩn (trừ lúc đang xem nhật ký lỗi). Bỏ cách này khi không còn màn uGUI nào. Bảng hiện ra mờ dần và trượt lên 12 trong 200ms, kiểu chậm dần ở cuối. Đổi trạng thái mất 150ms.
 - Đầu bảng cao 44: tiêu đề hoặc các thẻ, phần thêm, rồi nút đóng 44×44.
 - Mọi nút và lựa chọn cao ít nhất 44. Phần dài thì cuộn bên trong bảng. Thanh trượt không nằm trong vùng cuộn để kéo không bị nhầm thành cuộn.
 - Số tiền, tỉ lệ và số liệu nằm trong khung rộng cố định, căn phải.
