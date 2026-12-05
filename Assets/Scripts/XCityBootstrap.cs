@@ -21,6 +21,7 @@ namespace XCity
         LevelTerrain,
         SlopeTerrain,
         SoftenTerrain,
+        WaterSource,
         BusRoute,
         TrafficLight,
         RoadEdit,

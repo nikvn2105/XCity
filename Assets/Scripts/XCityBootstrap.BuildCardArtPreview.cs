@@ -390,6 +390,23 @@ namespace XCity
                         new Color32(126, 194, 106, 255));
                     Capture("tool/soften-terrain");
                 }
+
+                // 12. Water source 3D (elevated mountain lake basin)
+                {
+                    var dirt = new Color32(134, 104, 76, 255);
+                    var grass = new Color32(106, 174, 88, 255);
+                    var water = new Color32(42, 146, 210, 255);
+                    var waterTop = new Color32(82, 194, 242, 255);
+                    var glow = new Color32(182, 244, 255, 255);
+                    builder.AddSimpleBox(new Vector3(0f, .85f, 0f), new Vector3(12.2f, 1.7f, 12.2f), dirt, grass);
+                    builder.AddSimpleBox(new Vector3(0f, 2.25f, -4.6f), new Vector3(12.2f, 1.2f, 3.0f), dirt, grass);
+                    builder.AddSimpleBox(new Vector3(0f, 2.25f, 4.6f), new Vector3(12.2f, 1.2f, 3.0f), dirt, grass);
+                    builder.AddSimpleBox(new Vector3(-4.6f, 2.25f, 0f), new Vector3(3.0f, 1.2f, 6.4f), dirt, grass);
+                    builder.AddSimpleBox(new Vector3(4.6f, 2.25f, 0f), new Vector3(3.0f, 1.2f, 6.4f), dirt, grass);
+                    builder.AddSimpleBox(new Vector3(0f, 2.15f, 0f), new Vector3(6.6f, .7f, 6.6f), water, waterTop);
+                    builder.AddCylinder(new Vector3(0f, 2.55f, 0f), 1.05f, .35f, 1.55f, 12, waterTop, true, glow);
+                    Capture("tool/water-source-3d");
+                }
             }
 
             void CaptureRoadToolDioramas()

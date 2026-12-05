@@ -18,6 +18,9 @@ namespace XCity
         private ToolReview _roadEditV2;
         private Button _roadEditKindButtonV2, _roadEditLanesButtonV2, _roadEditTreesButtonV2;
         private float _roundaboutRadiusV2 = RoadBuilderV2.RoundaboutMediumRadius;
+        private V2.Vec2 _waterSourceCenterV2;
+        private float _waterSourceElevationV2 = 2f;
+        private float _waterSourceRadiusV2 = 32f;
 
         private bool CanUndoV2 => _worldV2?.CanUndo == true;
 
@@ -321,6 +324,53 @@ namespace XCity
         {
             _editEdgeV2 = default;
             _roadEditV2?.Hide();
+        }
+
+        private void ReviewWaterSourceV2(V2.Vec2 point)
+        {
+            CloseRouteReviewV2();
+            CloseRoadEditV2();
+            _waterSourceCenterV2 = point;
+            float ground = _worldV2.City.Terrain.SampleHeight(point.X, point.Z);
+            _waterSourceElevationV2 = Mathf.Max(0.5f, Mathf.Round((ground + 0.5f) * 2f) * 0.5f);
+            ShowWaterSourceReviewV2();
+        }
+
+        private void ShowWaterSourceReviewV2()
+        {
+            _siteReviewV2 ??= new ToolReview(_hud, UiText.UiKitConfirm, () => _confirmSiteV2?.Invoke(), CloseSiteReviewV2);
+            _siteReviewV2.ClearExtras();
+            _siteReviewV2.AddAction("−1 m", () =>
+            {
+                _waterSourceElevationV2 = Mathf.Max(0.5f, _waterSourceElevationV2 - 1f);
+                ShowWaterSourceReviewV2();
+            });
+            _siteReviewV2.AddAction("+1 m", () =>
+            {
+                _waterSourceElevationV2 = Mathf.Min(80f, _waterSourceElevationV2 + 1f);
+                ShowWaterSourceReviewV2();
+            });
+            _siteReviewV2.AddAction(UiText.WaterSourceRadius(_waterSourceRadiusV2), () =>
+            {
+                _waterSourceRadiusV2 = _waterSourceRadiusV2 < 30f ? 40f : _waterSourceRadiusV2 < 56f ? 64f : 24f;
+                ShowWaterSourceReviewV2();
+            });
+            _siteReviewV2.AddAction(UiText.WaterSourceRemove, () =>
+            {
+                if (_worldV2.RemoveNearestWaterSource(_waterSourceCenterV2, Math.Max(32f, _waterSourceRadiusV2)))
+                    _audio?.PlayBulldoze();
+                CloseSiteReviewV2();
+                RefreshHUD();
+            });
+            _confirmSiteV2 = () =>
+            {
+                _worldV2.PlaceWaterSource(_waterSourceCenterV2, _waterSourceElevationV2, _waterSourceRadiusV2);
+                _audio?.PlayBuild();
+                CloseSiteReviewV2();
+                RefreshHUD();
+            };
+            _siteReviewV2.Show(UiText.WaterSourceReview(_waterSourceElevationV2, _waterSourceRadiusV2), true);
+            RefreshHUD();
         }
     }
 }

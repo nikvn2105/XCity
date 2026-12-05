@@ -129,6 +129,7 @@ namespace XCity
                 BuildTool.LevelTerrain => "tool/level-terrain-3d",
                 BuildTool.SlopeTerrain => "tool/slope-terrain",
                 BuildTool.SoftenTerrain => "tool/soften-terrain",
+                BuildTool.WaterSource => "tool/water-source-3d",
                 _ => null
             };
             var art = FindBuildArt(key);

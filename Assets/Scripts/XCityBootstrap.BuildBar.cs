@@ -162,6 +162,7 @@ namespace XCity
                 case BuildTool.LevelTerrain: return UiIcon.Layers;
                 case BuildTool.SlopeTerrain: return UiIcon.Road;
                 case BuildTool.SoftenTerrain: return UiIcon.Park;
+                case BuildTool.WaterSource: return UiIcon.Water;
             }
             if (option.Model == BuildingModel.Default)
             {
@@ -323,7 +324,8 @@ namespace XCity
                         new BuildOption(UiText.LowerTerrain, BuildTool.LowerTerrain),
                         new BuildOption(UiText.LevelTerrain, BuildTool.LevelTerrain),
                         new BuildOption(UiText.SlopeTerrain, BuildTool.SlopeTerrain),
-                        new BuildOption(UiText.SoftenTerrain, BuildTool.SoftenTerrain))),
+                        new BuildOption(UiText.SoftenTerrain, BuildTool.SoftenTerrain),
+                        new BuildOption(UiText.WaterSource, BuildTool.WaterSource))),
             };
             var categories = new List<BuildCategory> { _overlayCategory };
             foreach (BuildGroup group in _buildGroups)
@@ -478,6 +480,7 @@ namespace XCity
             if (option.Model == BuildingModel.RailStation)
                 return UiText.Price(CityBuildRules.RailStationCost, false) + "\n" + UiText.RailStationHint;
             if (IsTerraformAction(option.Tool)) return UiText.TerraformPrice(CityBuildRules.TerraformCostPerLevel);
+            if (option.Tool == BuildTool.WaterSource) return UiText.WaterSourceHint;
             if (option.Tool == BuildTool.Road)
                 return UiText.LinearPrice(option.HighwayLevel == 0 ? RoadCatalog.Cost(option.RoadType) : CityBuildRules.ElevatedTileCost) + "\n" +
                     UiText.Upkeep(option.HighwayLevel == 0 ? RoadCatalog.Upkeep(option.RoadType) : CityBuildRules.ElevatedUpkeep) + "\n" + UiText.RoadCapacity(RoadCatalog.Capacity(option.RoadType));

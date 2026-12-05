@@ -726,6 +726,7 @@ namespace XCity.V2
         public SavedGameClock GameClock;
         public SavedCityStatistics Statistics;
         public HeightDeltaRecord[] HeightDeltas = Array.Empty<HeightDeltaRecord>();
+        public WaterSourceV2[] WaterSources;
         public SavedRoadNode[] RoadNodes = Array.Empty<SavedRoadNode>();
         public SavedRoadEdge[] RoadEdges = Array.Empty<SavedRoadEdge>();
         public SavedZoneStripSlot[] ZoneSlots = Array.Empty<SavedZoneStripSlot>();
@@ -787,6 +788,7 @@ namespace XCity.V2
                 RandomState = economy.RandomState, GameClock = clock, StartingCash = economy.StartingCash,
                 OperatingResult = economy.CumulativeOperatingResult, CapitalSpending = economy.CumulativeCapex,
                 HeightDeltas = deltas.ConvertAll(e => new HeightDeltaRecord { Index = e.VertexIndex, Height = Quantize(e.NewHeight) }).ToArray(),
+                WaterSources = buildings.Terrain.WaterSources.Count == 0 ? null : new List<WaterSourceV2>(buildings.Terrain.WaterSources).ToArray(),
                 Policies = Array.ConvertAll(economy.CaptureTaxRates(), rate => new SavedPolicy { Rate = rate }),
                 BusStops = stops == null ? Array.Empty<SavedBusStop>() : (SavedBusStop[])stops.Clone(),
                 TransitRoutes = routes == null ? Array.Empty<SavedTransitRoute>() : Array.ConvertAll(routes, CopyRoute),
@@ -876,6 +878,8 @@ namespace XCity.V2
                     terrain.SetHeight(delta.Index, delta.Height);
                 }
                 terrain.RebuildSand();
+                if (snapshot.WaterSources != null && snapshot.WaterSources.Length > 0)
+                    terrain.SetWaterSources(snapshot.WaterSources);
                 var roads = new RoadNetworkV2(terrain.WorldSize);
                 foreach (var n in snapshot.RoadNodes ?? Array.Empty<SavedRoadNode>()) roads.RestoreNode(n.Value);
                 foreach (var e in snapshot.RoadEdges ?? Array.Empty<SavedRoadEdge>())

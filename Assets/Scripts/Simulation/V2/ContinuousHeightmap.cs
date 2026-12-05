@@ -53,9 +53,25 @@ namespace XCity.V2
         }
     }
 
+    [Serializable]
+    public struct WaterSourceV2
+    {
+        public float X, Z, Elevation, Radius;
+        public WaterSourceV2(float x, float z, float elevation, float radius)
+        {
+            X = x; Z = z; Elevation = elevation; Radius = radius;
+        }
+    }
+
     public sealed class ContinuousHeightmap
     {
         private readonly float[] _baseHeights, _editedHeights;
+        private readonly List<WaterSourceV2> _waterSources = new List<WaterSourceV2>();
+        private float[] _localWaterHeights;
+        private int[] _waterBfsQueue;
+        private byte[] _waterBfsVisited;
+        public int WaterVersion { get; private set; }
+        public IReadOnlyList<WaterSourceV2> WaterSources => _waterSources;
         private readonly WaterKind[] _waterKinds;
         private byte[] _riverDistance;
         private readonly byte[] _sand;
@@ -291,6 +307,7 @@ namespace XCity.V2
         {
             if (_editedHeights[index] == value) return;
             _editedHeights[index] = value;
+            if (_waterSources.Count > 0) RebuildLocalWater();
             Version++;
             VertexChanged?.Invoke(index);
         }
@@ -371,7 +388,131 @@ namespace XCity.V2
             return new Vec3(-g.X, 1, -g.Z).Normalized;
         }
         public float SampleSlope(float worldX, float worldZ) => Gradient(worldX, worldZ).Length;
-        public bool IsLand(float worldX, float worldZ) => SampleHeight(worldX, worldZ) >= 0;
-        public float WaterDepth(float worldX, float worldZ) => Math.Max(0, -SampleHeight(worldX, worldZ));
+        public int AddWaterSource(float x, float z, float elevation, float radius)
+        {
+            if (!float.IsFinite(x) || !float.IsFinite(z) || !float.IsFinite(elevation) || !float.IsFinite(radius) || radius < 4f)
+                return -1;
+            _waterSources.Add(new WaterSourceV2(Math.Clamp(x, 0f, WorldSize), Math.Clamp(z, 0f, WorldSize),
+                elevation, Math.Clamp(radius, 4f, 160f)));
+            RebuildLocalWater();
+            return _waterSources.Count - 1;
+        }
+
+        public bool RemoveNearestWaterSource(float x, float z, float maxDistance, out WaterSourceV2 removed)
+        {
+            removed = default;
+            int best = -1;
+            float bestSq = maxDistance * maxDistance;
+            for (int i = 0; i < _waterSources.Count; i++)
+            {
+                float dx = _waterSources[i].X - x;
+                float dz = _waterSources[i].Z - z;
+                float dSq = dx * dx + dz * dz;
+                if (dSq <= bestSq) { bestSq = dSq; best = i; }
+            }
+            if (best < 0) return false;
+            removed = _waterSources[best];
+            _waterSources.RemoveAt(best);
+            RebuildLocalWater();
+            return true;
+        }
+
+        public void SetWaterSources(IReadOnlyList<WaterSourceV2> sources)
+        {
+            _waterSources.Clear();
+            if (sources != null)
+            {
+                for (int i = 0; i < sources.Count; i++)
+                {
+                    var s = sources[i];
+                    if (float.IsFinite(s.X) && float.IsFinite(s.Z) && float.IsFinite(s.Elevation) && s.Radius >= 4f)
+                        _waterSources.Add(s);
+                }
+            }
+            RebuildLocalWater();
+        }
+
+        public float LocalWaterHeightAtVertex(int index) =>
+            _localWaterHeights != null && (uint)index < (uint)_localWaterHeights.Length ? _localWaterHeights[index] : float.NegativeInfinity;
+
+        public void RebuildLocalWater()
+        {
+            WaterVersion++;
+            if (_waterSources.Count == 0)
+            {
+                _localWaterHeights = null;
+                return;
+            }
+            int n = VertexResolution;
+            int count = n * n;
+            if (_localWaterHeights == null || _localWaterHeights.Length != count) _localWaterHeights = new float[count];
+            if (_waterBfsQueue == null || _waterBfsQueue.Length != count) _waterBfsQueue = new int[count];
+            if (_waterBfsVisited == null || _waterBfsVisited.Length != count) _waterBfsVisited = new byte[count];
+            for (int i = 0; i < count; i++) _localWaterHeights[i] = float.NegativeInfinity;
+
+            for (int s = 0; s < _waterSources.Count; s++)
+            {
+                var src = _waterSources[s];
+                int cx = Math.Clamp((int)MathF.Round(src.X / VertexSpacing), 0, n - 1);
+                int cz = Math.Clamp((int)MathF.Round(src.Z / VertexSpacing), 0, n - 1);
+                int seed = -1;
+                if (_editedHeights[cx * n + cz] < src.Elevation)
+                {
+                    seed = cx * n + cz;
+                }
+                else
+                {
+                    for (int dx = -2; dx <= 2 && seed < 0; dx++)
+                    for (int dz = -2; dz <= 2 && seed < 0; dz++)
+                    {
+                        int nx = cx + dx, nz = cz + dz;
+                        if ((uint)nx < (uint)n && (uint)nz < (uint)n && _editedHeights[nx * n + nz] < src.Elevation)
+                            seed = nx * n + nz;
+                    }
+                }
+                if (seed < 0) continue;
+
+                Array.Clear(_waterBfsVisited, 0, count);
+                float rSq = src.Radius * src.Radius;
+                int head = 0, tail = 0;
+                _waterBfsQueue[tail++] = seed;
+                _waterBfsVisited[seed] = 1;
+                while (head < tail)
+                {
+                    int idx = _waterBfsQueue[head++];
+                    if (src.Elevation > _localWaterHeights[idx]) _localWaterHeights[idx] = src.Elevation;
+                    int x = idx / n, z = idx % n;
+                    TryEnqueue(x - 1, z);
+                    TryEnqueue(x + 1, z);
+                    TryEnqueue(x, z - 1);
+                    TryEnqueue(x, z + 1);
+                }
+
+                void TryEnqueue(int nx, int nz)
+                {
+                    if ((uint)nx >= (uint)n || (uint)nz >= (uint)n) return;
+                    int ni = nx * n + nz;
+                    if (_waterBfsVisited[ni] != 0 || _editedHeights[ni] >= src.Elevation) return;
+                    float wx = nx * VertexSpacing - src.X;
+                    float wz = nz * VertexSpacing - src.Z;
+                    if (wx * wx + wz * wz > rSq) return;
+                    _waterBfsVisited[ni] = 1;
+                    _waterBfsQueue[tail++] = ni;
+                }
+            }
+        }
+
+        public float SampleWaterElevation(float worldX, float worldZ)
+        {
+            if (_localWaterHeights == null) return 0f;
+            int n = VertexResolution;
+            int x = Math.Clamp((int)MathF.Round(worldX / VertexSpacing), 0, n - 1);
+            int z = Math.Clamp((int)MathF.Round(worldZ / VertexSpacing), 0, n - 1);
+            float local = _localWaterHeights[x * n + z];
+            return local > 0f ? local : 0f;
+        }
+
+        public bool IsLand(float worldX, float worldZ) => SampleHeight(worldX, worldZ) >= SampleWaterElevation(worldX, worldZ);
+        public float WaterDepth(float worldX, float worldZ) => Math.Max(0f, SampleWaterElevation(worldX, worldZ) - SampleHeight(worldX, worldZ));
     }
 }

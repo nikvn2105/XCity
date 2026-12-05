@@ -250,5 +250,45 @@ namespace XCity.Tests
                 return total;
             }
         }
+
+        [Fact]
+        public void ElevatedWaterSourceFloodFillsBasinOnlyAndSurvivesSnapshotRoundTrip()
+        {
+            var map = new ContinuousHeightmap(65, 4);
+            for (int x = 0; x < map.VertexResolution; x++)
+            for (int z = 0; z < map.VertexResolution; z++)
+            {
+                float dx = x * 4f - 128f;
+                float dz = z * 4f - 128f;
+                float d = MathF.Sqrt(dx * dx + dz * dz);
+                float h = d < 20f ? 9f : 12f;
+                map.SetHeight(x * map.VertexResolution + z, h);
+            }
+
+            Assert.Equal(0f, map.SampleWaterElevation(128f, 128f));
+            Assert.True(map.IsLand(128f, 128f));
+
+            int added = map.AddWaterSource(128f, 128f, 11f, 36f);
+            Assert.Equal(0, added);
+            Assert.Equal(11f, map.SampleWaterElevation(128f, 128f), 2);
+            Assert.False(map.IsLand(128f, 128f));
+            Assert.True(map.WaterDepth(128f, 128f) > 1.5f);
+            Assert.Equal(0f, map.SampleWaterElevation(168f, 128f));
+            Assert.True(map.IsLand(168f, 128f));
+
+            var roads = new RoadNetworkV2(map.WorldSize);
+            var zones = new ZoneStripSystem(roads, map);
+            var buildings = new BuildingManagerV2(roads, map, 10000, zones);
+            var economy = new CityEconomyV2(buildings);
+            var snap = CitySnapshotV2.Capture(economy, MapSpec.Classic);
+            Assert.NotNull(snap.WaterSources);
+            Assert.Single(snap.WaterSources);
+
+            var res = CitySnapshotV2.Restore(snap, out var restored);
+            Assert.Equal(SnapshotLoadResult.Success, res);
+            Assert.Single(restored.Terrain.WaterSources);
+            Assert.Equal(11f, restored.Terrain.SampleWaterElevation(128f, 128f), 2);
+            Assert.Equal(0f, restored.Terrain.SampleWaterElevation(168f, 128f));
+        }
     }
 }
