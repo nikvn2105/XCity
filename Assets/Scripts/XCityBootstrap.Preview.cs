@@ -51,6 +51,7 @@ namespace XCity
             else if (HasTerrainArg("-xcityUiKitPreview")) yield return CaptureUiKitPreview();
             else if (HasTerrainArg("-xcityCameraControlsPreview")) yield return CaptureCameraControlsPreview();
             else if (HasTerrainArg("-xcityBuildBarPreview")) yield return CaptureBuildBarPreview();
+            else if (HasTerrainArg("-xcityMenuPreview")) yield return CaptureMenuPreview();
             else yield return CaptureGridlessCity();
         }
 
@@ -123,13 +124,6 @@ namespace XCity
                 throw new InvalidOperationException("The statistics chart lost its renderer when reopening the tab.");
 
             Debug.Log("XCITY_STATISTICS_CHART empty=pass populated=pass reopened=pass");
-        }
-
-        private static Button MenuPreviewButton(Transform parent, string caption)
-        {
-            foreach (Button button in parent.GetComponentsInChildren<Button>())
-                if (UiButtonCaption(button).text == caption) return button;
-            throw new InvalidOperationException($"Missing menu action: {caption}");
         }
 
         private static void CheckReview(bool condition, string issue)

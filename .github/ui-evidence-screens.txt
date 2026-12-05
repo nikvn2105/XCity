@@ -1,3 +1,5 @@
 # One screen per line: a name, then the player flags that open it. ui-evidence.yml captures each at phone and
 # tablet size on every UI Toolkit pull request. Add the screens a PR changes.
 hud -xcityHudPreview
+opening -xcityOpeningPreview
+menus -xcityMenuPreview

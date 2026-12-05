@@ -19,9 +19,6 @@ namespace XCity
         private float _openingRenderedTime;
         private float _menuStreetYaw;
         private float _menuStreetTime;
-        private RectTransform _menuWindow;
-        private CanvasGroup _menuWindowGroup;
-        private CanvasGroup _menuLogoGroup;
         private LightingMode _lightingBeforeMenu;
         private float _menuLightingTime;
         private const float MenuLightingDuration = 14f;
@@ -51,12 +48,6 @@ namespace XCity
                 LightingMode.Sunset => LightingMode.Night,
                 _ => LightingMode.Day
             });
-        }
-
-        private void SetMenuFade(float alpha)
-        {
-            _menuWindowGroup.alpha = alpha;
-            _menuLogoGroup.alpha = alpha;
         }
 
         // Menu and intro share the complete title artwork. The OS icon stays a separate asset.
@@ -148,8 +139,7 @@ namespace XCity
         {
             _skipIntro = false;
             _openingRenderedTime = 0f;
-            _menuControls.interactable = false;
-            SetMenuFade(0f);
+            SetMenuReveal(0f, 0f);
             _introOverlay = CreatePanel(_safeAreaRoot.parent, "Intro", Vector2.zero, Vector2.one,
                 Vector2.zero, Vector2.zero, UiTheme.IntroBackdrop);
             _introOverlay.AddComponent<Button>().onClick.AddListener(() => _skipIntro = true);
@@ -164,14 +154,9 @@ namespace XCity
 
         private IEnumerator IntroRoutine(Image backdrop, RectTransform title, CanvasGroup titleGroup, Image pulse)
         {
-            Canvas.ForceUpdateCanvases();
-            var overlay = (RectTransform)_introOverlay.transform;
-            var menuTitle = (RectTransform)_menuLogo.transform;
-            Vector2 low = ToOverlayAnchor(menuTitle.TransformPoint(menuTitle.rect.min));
-            Vector2 high = ToOverlayAnchor(menuTitle.TransformPoint(menuTitle.rect.max));
             var startLow = new Vector2(.23f, .365f);
             var startHigh = new Vector2(.77f, .635f);
-            Vector2 windowHome = _menuWindow.anchoredPosition;
+            Vector2 low = startLow, high = startHigh;
             float t = 0f;
 
             while (!_skipIntro)
@@ -181,6 +166,14 @@ namespace XCity
                 float dock = Smooth(1.55f, 2.53f, t);
                 float menu = Smooth(1.88f, IntroMenuUntil, t);
                 float titleHandoff = Smooth(2.49f, IntroMenuUntil, t);
+                // The menu logo's place on screen as overlay anchors (y up), once the menu has a layout.
+                Rect logo = _menuLogo.worldBound;
+                Vector2 screen = _ui.Top.layout.size;
+                if (screen.x > 0f && screen.y > 0f && logo.width > 0f)
+                {
+                    low = new Vector2(logo.xMin / screen.x, 1f - logo.yMax / screen.y);
+                    high = new Vector2(logo.xMax / screen.x, 1f - logo.yMin / screen.y);
+                }
                 title.anchorMin = Vector2.Lerp(startLow, low, dock);
                 title.anchorMax = Vector2.Lerp(startHigh, high, dock);
                 title.offsetMin = title.offsetMax = Vector2.zero;
@@ -192,30 +185,19 @@ namespace XCity
                 Color background = UiTheme.IntroBackdrop;
                 background.a *= 1f - city;
                 backdrop.color = background;
-                _menuWindowGroup.alpha = menu;
-                _menuLogoGroup.alpha = titleHandoff;
-                _menuWindow.anchoredPosition = windowHome - new Vector2(0f, 18f * (1f - menu));
+                SetMenuReveal(menu, titleHandoff);
                 if (t >= IntroMenuUntil) break;
                 yield return null;
                 // First-frame scene and shader work can take longer than the entire opening.
                 t += Mathf.Min(Time.unscaledDeltaTime, 1f / 15f);
             }
 
-            FinishIntro(windowHome);
-
-            Vector2 ToOverlayAnchor(Vector3 world)
-            {
-                Vector3 local = overlay.InverseTransformPoint(world);
-                return new Vector2(Mathf.InverseLerp(overlay.rect.xMin, overlay.rect.xMax, local.x),
-                    Mathf.InverseLerp(overlay.rect.yMin, overlay.rect.yMax, local.y));
-            }
+            FinishIntro();
         }
 
-        private void FinishIntro(Vector2 windowHome)
+        private void FinishIntro()
         {
-            _menuWindow.anchoredPosition = windowHome;
-            SetMenuFade(1f);
-            _menuControls.interactable = true;
+            SetMenuReveal(1f, 1f);
             Destroy(_introOverlay);
             _introOverlay = null;
         }

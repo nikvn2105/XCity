@@ -1,92 +1,73 @@
 using UnityEngine;
-using UnityEngine.EventSystems;
-using UnityEngine.UI;
+using UnityEngine.UIElements;
 
 namespace XCity
 {
     public partial class XCityBootstrap
     {
         private const int MapResolution = 192;
-        private GameObject _worldMapPanel;
+        private VisualElement _worldMapPanel, _worldMapImage;
         private Texture2D _worldMapTexture;
         private Color32[] _worldMapPixels;
         private V2.RegionalMapPixel[] _regionalMapV2;
         private readonly System.Collections.Generic.List<V2.EntityId> _regionalMapScratch = new System.Collections.Generic.List<V2.EntityId>();
-        private Text _worldMapTitle;
         private float WorldMapSpan => _worldV2.City.Buildings.Terrain.WorldSize;
-
-        private void SetupWorldMap()
-        {
-            var frame = CreatePanel(_safeAreaRoot, "WorldMap", Vector2.zero, Vector2.one,
-                Vector2.zero, Vector2.zero, UiTheme.Panel);
-            _worldMapPanel = frame;
-            var body = CreatePanel(frame.transform, "MapPanel", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                new Vector2(-235, -244), new Vector2(235, 244), UiTheme.PanelSolid);
-
-            Button close = BuildButton(body.transform, "CloseWorldMap", Vector2.one, Vector2.one,
-                new Vector2(-88, -UiTheme.MinTouch - 8), new Vector2(-12, -8));
-            BuildLabel(close.transform, UiText.Close, UiTheme.SmallSize, Vector2.zero, Vector2.one,
-                Vector2.zero, Vector2.zero);
-            close.onClick.AddListener(() => frame.SetActive(false));
-
-            var title = new GameObject("MapTitle", typeof(RectTransform));
-            title.transform.SetParent(body.transform, false);
-            var titleRect = (RectTransform)title.transform;
-            titleRect.anchorMin = new Vector2(0, 1);
-            titleRect.anchorMax = Vector2.one;
-            titleRect.offsetMin = new Vector2(18, -48);
-            titleRect.offsetMax = new Vector2(-100, -10);
-            Text label = title.AddComponent<Text>();
-            label.font = UiTheme.Font;
-            label.fontSize = UiTheme.BodySize;
-            label.color = UiTheme.Text;
-            label.alignment = TextAnchor.MiddleLeft;
-            label.raycastTarget = false;
-            label.text = UiText.WorldMapTitle(GridSize);
-            _worldMapTitle = label;
-
-            var picture = new GameObject("WorldMapImage", typeof(RectTransform));
-            picture.transform.SetParent(body.transform, false);
-            var rect = (RectTransform)picture.transform;
-            rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0.5f);
-            rect.offsetMin = new Vector2(-208, -219);
-            rect.offsetMax = new Vector2(208, 197);
-            var image = picture.AddComponent<RawImage>();
-            _worldMapTexture = new Texture2D(MapResolution, MapResolution, TextureFormat.RGBA32, false)
-            {
-                name = "XCity terrain map",
-                wrapMode = TextureWrapMode.Clamp,
-                filterMode = FilterMode.Bilinear
-            };
-            image.texture = _worldMapTexture;
-            var trigger = picture.AddComponent<EventTrigger>();
-            var select = new EventTrigger.Entry { eventID = EventTriggerType.PointerClick };
-            select.callback.AddListener(eventData =>
-            {
-                if (!(eventData is PointerEventData pointer) ||
-                    !RectTransformUtility.ScreenPointToLocalPointInRectangle(rect, pointer.position, null, out Vector2 position))
-                    return;
-                float u = Mathf.InverseLerp(rect.rect.xMin, rect.rect.xMax, position.x);
-                float v = Mathf.InverseLerp(rect.rect.yMin, rect.rect.yMax, position.y);
-                float span = WorldMapSpan;
-                float y = _worldV2 != null ? _worldV2.City.Buildings.Terrain.SampleHeight(u * span, v * span) :
-                    0f;
-                _camTarget = new Vector3(u * span, y, v * span);
-                UpdateCameraTransform();
-                frame.SetActive(false);
-            });
-            trigger.triggers.Add(select);
-            frame.SetActive(false);
-        }
+        private bool WorldMapOpen => _worldMapPanel != null;
 
         private void OpenWorldMap()
         {
             CancelGesture();
             CloseBuildPicker();
-            if (_worldMapPanel == null) SetupWorldMap();
+            CloseWorldMap();
+            _worldMapTexture ??= new Texture2D(MapResolution, MapResolution, TextureFormat.RGBA32, false)
+            {
+                name = "XCity terrain map",
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
             RefreshRegionalMapV2();
-            _worldMapPanel.transform.SetAsLastSibling();
-            _worldMapPanel.SetActive(true);
+
+            Glass panel = XUi.Panel();
+            panel.AddToClassList("x-world-map");
+            _worldMapImage = XUi.Styled(new VisualElement(), "x-world-map__image");
+            _worldMapImage.style.backgroundImage = new StyleBackground(_worldMapTexture);
+            // Square, as tall as the panel allows.
+            _worldMapImage.RegisterCallback<GeometryChangedEvent>(evt =>
+            {
+                float side = evt.newRect.height;
+                if (!Mathf.Approximately(_worldMapImage.resolvedStyle.width, side)) _worldMapImage.style.width = side;
+            });
+            _worldMapImage.RegisterCallback<ClickEvent>(evt => GoToWorldMapPoint(evt.localPosition));
+            panel.Add(_worldMapImage);
+            VisualElement side = Box("x-world-map__side");
+            panel.Add(side);
+            VisualElement header = Box("x-world-map__header");
+            side.Add(header);
+            header.Add(XUi.Text(UiText.RegionalMapTitle, XUi.DialogTitle));
+            header.Add(XUi.IconButton(UiIcon.Close, CloseWorldMap));
+            AddText(side, UiText.WorldMapHint, XUi.Secondary, "x-world-map__hint");
+
+            _worldMapPanel = XUi.Styled(new VisualElement(), "x-scrim", "x-menu-modal", "x-scrim--hidden");
+            _worldMapPanel.RegisterCallback<GeometryChangedEvent>(RevealModal);
+            _worldMapPanel.Add(panel);
+            _ui.Top.Add(_worldMapPanel);
+        }
+
+        private void CloseWorldMap()
+        {
+            _worldMapPanel?.RemoveFromHierarchy();
+            _worldMapPanel = _worldMapImage = null;
+        }
+
+        // A point on the map image in its own points, y down; the texture's row 0 is the map's south edge.
+        private void GoToWorldMapPoint(Vector2 local)
+        {
+            Rect rect = _worldMapImage.contentRect;
+            float u = Mathf.Clamp01(local.x / rect.width), v = Mathf.Clamp01(1f - local.y / rect.height);
+            float span = WorldMapSpan;
+            _camTarget = new Vector3(u * span, _worldV2.City.Buildings.Terrain.SampleHeight(u * span, v * span), v * span);
+            UpdateCameraTransform();
+            CloseWorldMap();
         }
 
         private void RefreshRegionalMapV2()
@@ -106,7 +87,6 @@ namespace XCity
                     V2.RegionalMapPixel.MapGate => new Color32(93, 240, 205, 255),
                     _ => new Color32(121, 157, 107, 255)
                 };
-            if (_worldMapTitle != null) _worldMapTitle.text = UiText.RegionalMapTitle;
             DrawWorldMapMarker(WorldMapSpan);
         }
 

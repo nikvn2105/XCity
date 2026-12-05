@@ -12,6 +12,7 @@ namespace XCity
         {
             // Xvfb can leave the window unfocused; this capture needs frames across several seconds.
             Application.runInBackground = true;
+            QuitOnPreviewException();
             QualitySettings.vSyncCount = 0;
             _simSpeed = 0f;
             yield return null;
@@ -40,6 +41,7 @@ namespace XCity
                 Application.Quit(1);
                 yield break;
             }
+            CheckMenuLayout(_ui.Top, _ui.TopSafe.worldBound);
             yield return SaveOpeningFrame("menu");
 
             ShowMainMenu(intro: true);
@@ -56,9 +58,8 @@ namespace XCity
             Application.Quit();
         }
 
-        private bool OpeningMenuReady() => _introOverlay == null && _mainMenu.activeSelf &&
-            _menuControls.interactable && Mathf.Approximately(_menuWindowGroup.alpha, 1f) &&
-            Mathf.Approximately(_menuLogoGroup.alpha, 1f);
+        private bool OpeningMenuReady() => _introOverlay == null && MainMenuOpen &&
+            Mathf.Approximately(_menuWindow.style.opacity.value, 1f) && Mathf.Approximately(_menuLogo.style.opacity.value, 1f);
 
         private IEnumerator SaveOpeningFrame(string name)
         {

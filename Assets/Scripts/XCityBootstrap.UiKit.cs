@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.UI;
@@ -451,6 +452,41 @@ namespace XCity
             label.color = UiTheme.TextSoft;
             label.resizeTextForBestFit = false;
             return row;
+        }
+
+        // Shared by the uGUI inspector and campus panels.
+        private static Button AddMenuButton(Transform parent, string text, string icon, Action action, Color color)
+        {
+            Button button = CreateUiIconButton(parent, icon, text, () => action());
+            StyleUiButton(button, color);
+            return button;
+        }
+
+        private static Text AddMenuLabel(Transform parent, string value, int size, float height, Color color)
+        {
+            var go = new GameObject("MenuText", typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            go.AddComponent<LayoutElement>().minHeight = height;
+            var label = go.AddComponent<Text>();
+            label.font = UiTheme.Font;
+            label.fontSize = size;
+            label.alignment = TextAnchor.MiddleCenter;
+            label.color = color;
+            label.raycastTarget = false;
+            label.supportRichText = false;
+            label.text = value;
+            return label;
+        }
+
+        private static VerticalLayoutGroup AddMenuColumn(Transform parent, int padding, int spacing)
+        {
+            var layout = parent.gameObject.AddComponent<VerticalLayoutGroup>();
+            layout.padding = new RectOffset(padding, padding, padding, padding);
+            layout.spacing = spacing;
+            layout.childControlHeight = layout.childControlWidth = true;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = false;
+            return layout;
         }
     }
 }
