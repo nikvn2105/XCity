@@ -1,0 +1,36 @@
+/* Design tokens: docs/design-v2-ui-toolkit.md, section 5. Units are iPhone points (XCityUiRoot). */
+:root {
+    --glass: rgba(12, 18, 26, 0.64);
+    --glass-strong: rgba(12, 18, 26, 0.70);
+    --line: rgba(255, 255, 255, 0.10);
+    --line-top: rgba(255, 255, 255, 0.18);
+    --text: #F3F6F8;
+    --text-2: #C9D3DA;
+    --accent: #3CCFC0;
+    --accent-soft: rgba(60, 207, 192, 0.20);
+    --on-accent: #0B1218;
+    --danger: #FF9A80;
+    --danger-bg: rgba(255, 122, 89, 0.12);
+    --good: #6BE3A4;
+    --good-text: #8FF0BF;
+    --good-bg: rgba(107, 227, 164, 0.14);
+    --warning: #FFD97A;
+    --warning-bg: rgba(255, 209, 92, 0.14);
+    --neutral-bg: rgba(255, 255, 255, 0.08);
+    --zone-residential: #4ED37A;
+    --zone-commercial: #4AA6F5;
+    --zone-industrial: #F0AE3A;
+    --zone-office: #A98BF5;
+    --radius-island: 14px;
+    --radius-panel: 16px;
+    --radius-button: 11px;
+    --radius-chip: 8px;
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+
+    color: var(--text);
+    font-size: 13px;
+    -unity-font-definition: url("Fonts/BeVietnamPro-Regular.ttf");
+}

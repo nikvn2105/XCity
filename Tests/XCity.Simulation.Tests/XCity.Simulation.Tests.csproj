@@ -48,6 +48,7 @@
     <Compile Include="../../Assets/Scripts/CameraLookSpeed.cs" Link="Display/CameraLookSpeed.cs" />
     <Compile Include="../../Assets/Scripts/BuildingCardLayout.cs" Link="Display/BuildingCardLayout.cs" />
     <Compile Include="../../Assets/Scripts/Ui/UiScale.cs" Link="Ui/UiScale.cs" />
+    <Compile Include="../../Assets/Scripts/Ui/RoundedRectMesh.cs" Link="Ui/RoundedRectMesh.cs" />
     <Compile Include="../../Assets/Scripts/BuildPickerLayout.cs" Link="Display/BuildPickerLayout.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/StreetActivity.cs" Link="Display/StreetActivity.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/CitySaveSummary.cs" Link="Simulation/CitySaveSummary.cs" />
