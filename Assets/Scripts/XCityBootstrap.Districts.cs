@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -25,29 +24,6 @@ namespace XCity
             content.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
             return content;
-        }
-
-        private static Button AddDistrictChoice(Transform parent, UnityEngine.Events.UnityAction select,
-            out Image swatch, out Text name)
-        {
-            var button = DistrictButton(parent, "", select);
-            swatch = BuildRect(button.transform, "Swatch", new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-                new Vector2(10f, -11f), new Vector2(32f, 11f)).gameObject.AddComponent<Image>();
-            swatch.raycastTarget = false;
-            name = BuildLabel(button.transform, "", UiTheme.SmallSize, Vector2.zero, Vector2.one,
-                new Vector2(40f, 0f), new Vector2(-8f, 0f), TextAnchor.MiddleLeft);
-            name.supportRichText = false;
-            return button;
-        }
-
-        private static Text DistrictLabel(Transform parent, string value, float width, int fontSize)
-        {
-            var label = BuildLabel(parent, value, fontSize, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-            var element = label.gameObject.AddComponent<LayoutElement>();
-            element.minHeight = UiTheme.MinTouch;
-            element.minWidth = width;
-            element.flexibleWidth = 1f;
-            return label;
         }
 
         private static Button DistrictButton(Transform parent, string value, UnityEngine.Events.UnityAction onClick)

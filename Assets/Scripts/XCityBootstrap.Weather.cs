@@ -9,7 +9,6 @@ namespace XCity
         private WeatherSystem _weather;
         private bool _weatherAutomatic = true;
         private WeatherKind? _weatherPreview;
-        private Button _weatherButton;
         private Image _weatherIcon;
         private readonly Sprite[] _weatherSprites = new Sprite[4];
         private readonly Texture2D[] _weatherTextures = new Texture2D[4];
