@@ -60,7 +60,7 @@ namespace XCity
             var city = _worldV2.City;
             if (RoadBuilderV2.IsMapGateEdge(city.Roads, edge))
             {
-                ShowToast(UiText.MapGateProtected, UiTheme.Warning, UiIcon.Info);
+                ShowToast(UiText.MapGateProtected, ChipKind.Warning, UiIcon.Info);
                 return false;
             }
             return _worldV2.RemoveRoad(edge);
@@ -82,7 +82,7 @@ namespace XCity
                 ShowSiteReviewV2(UiText.InvalidTrafficLightJunction, false, null, UiText.ZoneConfirm);
                 return;
             }
-            var line = ReviewGuideV2(UiTheme.Warning);
+            var line = ReviewGuideV2(MapPresentationColors.Warning);
             line.loop = true;
             line.positionCount = 24;
             var center = RoadRibbonRenderer.Vector(node.Position) + Vector3.up * .42f;
@@ -107,7 +107,7 @@ namespace XCity
         {
             if (!_worldV2.FindRoad(point, out var edge))
             {
-                ShowToast(UiText.RoadEditUnsupported, UiTheme.Warning, UiIcon.Info);
+                ShowToast(UiText.RoadEditUnsupported, ChipKind.Warning, UiIcon.Info);
                 return;
             }
             OpenRoadEditV2(edge);
@@ -182,7 +182,7 @@ namespace XCity
                 city.Zones.SyncWithRoadNetwork();
                 CloseRoadEditV2();
             }
-            else ShowToast(UiText.RoadFailure(failure), UiTheme.Warning, UiIcon.Info);
+            else ShowToast(UiText.RoadFailure(failure), ChipKind.Warning, UiIcon.Info);
         }
 
         private ToolReview _railReviewV2;

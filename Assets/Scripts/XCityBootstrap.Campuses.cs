@@ -18,14 +18,14 @@ namespace XCity
 
         private bool InspectPreviewSlotV2(Vector2 screen)
         {
-            if (_buildPlacementV2 == null || !_buildPlacementV2.activeSelf ||
+            if (_buildPlacementV2?.Open != true ||
                 !CampusCatalog.TryLayout(_campusPreview,out var layout) || !GroundV2(screen,out var ground)) return false;
             foreach (var slot in layout.Slots)
             {
                 if (!slot.Footprint(CampusCatalog.Yard(_campusPreview)).ContainsPoint(CityWorldV2.Flat(ground))) continue;
                 var issue = _worldV2.City.Buildings.SlotIssue(_campusPreview,slot);
                 if (issue == CampusIssue.None) return false;
-                _buildingPlacementQuoteV2.text = UiText.CampusIssue(issue);
+                _buildPlacementV2.Quote = UiText.CampusIssue(issue);
                 return true;
             }
             return false;
@@ -94,8 +94,7 @@ namespace XCity
         private void OpenCampusSlotsV2(BuildingEntity owner)
         {
             if (!CampusCatalog.TryLayout(owner, out var campus)) return;
-            var panel = OpenDemolitionPickerV2(UiText.CampusSlots);
-            var entries = CreateDistrictList(panel, out _);
+            var entries = OpenDemolitionPickerV2(UiText.CampusSlots);
             int shown = 0;
             foreach (var slot in campus.Slots)
             {
@@ -103,8 +102,8 @@ namespace XCity
                 AddOption(slot.Alternative);
             }
             if (!owner.RoofUpgraded && campus.RoofUpgrade != CampusRoof.None)
-                AddMenuButton(entries, campus.RoofUpgrade == CampusRoof.Helipad ? UiText.CampusRoofHelipad : UiText.CampusRoofVehicle,
-                    UiIcon.Info, () =>
+                AddPickerOption(entries, campus.RoofUpgrade == CampusRoof.Helipad ? UiText.CampusRoofHelipad : UiText.CampusRoofVehicle,
+                    () =>
                     {
                         CloseDemolitionPickerV2();
                         if (_worldV2.City.Buildings.TryUpgradeRoof(owner.Id, out var undo, out var redo))
@@ -113,7 +112,7 @@ namespace XCity
                             _cityDirty = true;
                         }
                         RefreshInspectorV2();
-                    },UiTheme.Button);
+                    });
 
             void AddOption(BuildingExtensionKind kind)
             {
@@ -121,7 +120,7 @@ namespace XCity
                 shown |= 1 << (int)kind;
                 string caption = UiText.CampusOption(kind, owner.Model,
                     CampusCatalog.AddsVehicles(kind) ? campus.GarageBonus : 0);
-                AddMenuButton(entries, caption, UiIcon.Info, () =>
+                AddPickerOption(entries, caption, () =>
                 {
                     CloseDemolitionPickerV2();
                     CloseInfoView();
@@ -131,8 +130,8 @@ namespace XCity
                     _actionOwnerV2 = owner.Id;
                     _campusKind = kind;
                     DrawCampusSlotsV2(owner, kind);
-                    ShowToast(UiText.CampusPick, UiTheme.Sky, UiIcon.Info);
-                }, UiTheme.Button);
+                    ShowToast(UiText.CampusPick, ChipKind.Neutral, UiIcon.Info);
+                });
             }
         }
 

@@ -1,14 +1,14 @@
+using System;
 using UnityEngine;
-using UnityEngine.UI;
+using UnityEngine.UIElements;
 
 namespace XCity
 {
     public partial class XCityBootstrap
     {
-        private Button _railOrderBuy, _railOrderSlot;
-        private GameObject _railOrderPanel;
-        private Text _railOrderEngineLabel, _railOrderWagonLabel, _railOrderQuoteLabel;
-        private Text _railOrderSlotLabel, _railOrderBuyLabel;
+        private Button _railOrderBuy, _railOrderSlot, _railOrderEngineButton, _railOrderWagonButton;
+        private Glass _railOrderPanel;
+        private Label _railOrderQuoteLabel;
         private int _railOrderWagons = 2;
         private bool _railOrderSecond;
         private RailEngine _railOrderEngine = RailEngine.Light;
@@ -19,82 +19,61 @@ namespace XCity
             _railOrderEngine = RailEngine.Light;
             _railOrderWagons = 2;
             EnsureRailPurchasePanel();
-            _railOrderPanel.SetActive(true);
+            SetShown(_railOrderPanel, true);
             RefreshRailPurchase();
         }
 
         private void EnsureRailPurchasePanel()
         {
             if (_railOrderPanel != null) return;
-            _railOrderPanel = CreatePanel(_safeAreaRoot, "RailPurchase", Vector2.one, Vector2.one,
-                new Vector2(-356, -464), new Vector2(-12, -92), UiTheme.Panel);
-            Transform panel = _railOrderPanel.transform;
-            var layout = panel.gameObject.AddComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(12, 12, 8, 8);
-            layout.spacing = 4;
-            layout.childControlWidth = layout.childControlHeight = true;
-            layout.childForceExpandWidth = true;
-            layout.childForceExpandHeight = false;
+            _railOrderPanel = XUi.Panel();
+            _railOrderPanel.AddToClassList("x-rail-order");
+            _railOrderPanel.Add(PanelKit.Header(XUi.Text(UiText.RailBuy, XUi.Title), () => SelectTool(BuildTool.Pan)));
 
-            var header = BuildRect(panel, "Header", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-            FixHeight(header.gameObject, UiTheme.MinTouch);
-            BuildLabel(header, UiText.RailBuy, UiTheme.BodySize, Vector2.zero, Vector2.one,
-                Vector2.zero, new Vector2(-UiTheme.MinTouch, 0), TextAnchor.MiddleLeft);
-            var close = BuildButton(header, "Close", Vector2.right, Vector2.one,
-                new Vector2(-UiTheme.MinTouch, 0), Vector2.zero);
-            BuildLabel(close.transform, "×", UiTheme.BodySize, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-            close.onClick.AddListener(() => SelectTool(BuildTool.Pan));
-
-            Add(UiText.RailChooseDestination, CloseRailPurchase, out _);
+            var choices = PanelKit.Scroll("x-rail-order__scroll");
+            _railOrderPanel.Add(choices);
+            Add(UiText.RailChooseDestination, CloseRailPurchase);
             _railOrderSlot = Add("", () =>
             {
                 _railOrderSecond = !_railOrderSecond;
                 RefreshRailPurchase();
-            }, out _railOrderSlotLabel);
-            Add("", () =>
+            });
+            _railOrderEngineButton = Add("", () =>
             {
                 _railOrderEngine = _railOrderEngine == RailEngine.Heavy ? RailEngine.Light : (RailEngine)((int)_railOrderEngine + 1);
                 _railOrderWagons = Mathf.Min(_railOrderWagons, TransportRules.RailWagonLimit(_railOrderEngine));
                 RefreshRailPurchase();
-            }, out _railOrderEngineLabel);
-            Add("", () =>
+            });
+            _railOrderWagonButton = Add("", () =>
             {
                 _railOrderWagons = _railOrderWagons % TransportRules.RailWagonLimit(_railOrderEngine) + 1;
                 RefreshRailPurchase();
-            }, out _railOrderWagonLabel);
-            _railOrderQuoteLabel = BuildLabel(panel, "", UiTheme.SmallSize, Vector2.zero, Vector2.one,
-                Vector2.zero, Vector2.zero, TextAnchor.MiddleLeft);
-            FixHeight(_railOrderQuoteLabel.gameObject, 64);
-            _railOrderBuy = Add(UiText.RailBuy, ConfirmRailPurchase, out _railOrderBuyLabel);
+            });
+            _railOrderQuoteLabel = HudText("", XUi.Body, "x-inspector__wrap");
+            choices.Add(_railOrderQuoteLabel);
+            _railOrderBuy = XUi.Button(UiText.RailBuy, ConfirmRailPurchase, ButtonKind.Primary);
+            _railOrderPanel.Add(_railOrderBuy);
+            _hud.Add(_railOrderPanel);
 
-            static void FixHeight(GameObject item, float height)
+            Button Add(string label, Action action)
             {
-                var size = item.AddComponent<LayoutElement>();
-                size.minHeight = size.preferredHeight = height;
-            }
-
-            Button Add(string label, UnityEngine.Events.UnityAction action, out Text text)
-            {
-                var button = BuildButton(panel, label, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-                FixHeight(button.gameObject, UiTheme.MinTouch);
-                text = BuildLabel(button.transform, label, UiTheme.TinySize + 1, Vector2.zero, Vector2.one,
-                    new Vector2(4, 2), new Vector2(-4, -2));
-                button.onClick.AddListener(action);
+                var button = XUi.Button(label, action, ButtonKind.Secondary);
+                choices.Add(button);
                 return button;
             }
         }
 
         private void RefreshRailPurchase()
         {
-            if (_railOrderPanel == null || !_railOrderPanel.activeSelf) return;
+            if (!Shown(_railOrderPanel)) return;
             var quote = _worldV2.City.QuotePassengerTrain(_actionOwnerV2, _destinationV2, _railOrderEngine,
                 _railOrderWagons, _railOrderSecond, out var engine);
-            _railOrderEngineLabel.text = UiText.RailEngineName(_railOrderEngine);
-            _railOrderWagonLabel.text = UiText.PassengerWagons(_railOrderWagons, TransportRules.RailWagonLimit(_railOrderEngine));
-            _railOrderSlotLabel.text = UiText.RailConsistLabel(_railOrderSecond, engine);
-            _railOrderBuyLabel.text = UiText.RailBuyAction(_railOrderSecond, engine);
+            _railOrderEngineButton.text = UiText.RailEngineName(_railOrderEngine);
+            _railOrderWagonButton.text = UiText.PassengerWagons(_railOrderWagons, TransportRules.RailWagonLimit(_railOrderEngine));
+            _railOrderSlot.text = UiText.RailConsistLabel(_railOrderSecond, engine);
+            _railOrderBuy.text = UiText.RailBuyAction(_railOrderSecond, engine);
             _railOrderQuoteLabel.text = UiText.PassengerQuote(quote);
-            _railOrderBuy.interactable = quote.Issue == RailPurchaseIssue.Ready;
+            _railOrderBuy.SetEnabled(quote.Issue == RailPurchaseIssue.Ready);
         }
 
         private void ConfirmRailPurchase()
@@ -114,7 +93,7 @@ namespace XCity
 
         private void CloseRailPurchase()
         {
-            if (_railOrderPanel != null) _railOrderPanel.SetActive(false);
+            SetShown(_railOrderPanel, false);
         }
     }
 }

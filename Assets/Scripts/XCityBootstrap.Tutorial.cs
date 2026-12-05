@@ -1,6 +1,6 @@
 using System;
 using UnityEngine;
-using UnityEngine.UI;
+using UnityEngine.UIElements;
 
 namespace XCity
 {
@@ -17,52 +17,44 @@ namespace XCity
 
         private bool _tutorialActive;
         private int _tutorialStep;
-        private GameObject _questCard;
-        private Text _questStepText;
-        private Text _questTitle;
-        private Text _questBody;
-        private readonly Image[] _questDots = new Image[TutorialSteps];
+        private Glass _questCard;
+        private Label _questStepText;
+        private Label _questTitle;
+        private Label _questBody;
+        private readonly VisualElement[] _questDots = new VisualElement[TutorialSteps];
         private BuildCategory _spotlightCategory;
 
         private readonly System.Collections.Generic.List<V2.EntityId> _tutorialBuildings = new System.Collections.Generic.List<V2.EntityId>();
 
-        private void SetupTutorial()
+        private void SetupTutorial(bool preview = false)
         {
-            if (_previewOutput != null) return;
-            _seenFirstHints = PlayerPrefs.GetInt(FirstHintsKey, 0);
-            if (PlayerPrefs.GetInt(TutorialDoneKey, 0) != 0) return;
+            if (!preview)
+            {
+                if (_previewOutput != null) return;
+                _seenFirstHints = PlayerPrefs.GetInt(FirstHintsKey, 0);
+                if (PlayerPrefs.GetInt(TutorialDoneKey, 0) != 0) return;
+            }
 
             _tutorialActive = true;
             _tutorialStep = 0;
 
-            _questCard = CreatePanel(_safeAreaRoot, "QuestCard", new Vector2(0, 1), new Vector2(0, 1),
-                new Vector2(16, -HudSecondaryTop - 112), new Vector2(336, -HudSecondaryTop), UiTheme.Panel);
-            UiTheme.Float(_questCard.GetComponent<Image>());
-
-            _questStepText = BuildLabel(_questCard.transform, "", UiTheme.TinySize - 1, new Vector2(0, 1), Vector2.one,
-                new Vector2(14, -28), new Vector2(-56, -10), TextAnchor.MiddleLeft);
-            _questStepText.color = UiTheme.Gold;
-            _questStepText.fontStyle = FontStyle.Bold;
-            _questTitle = BuildLabel(_questCard.transform, "", UiTheme.SmallSize + 1, new Vector2(0, 1), Vector2.one,
-                new Vector2(14, -52), new Vector2(-56, -28), TextAnchor.MiddleLeft);
-            _questTitle.fontStyle = FontStyle.Bold;
-            _questBody = BuildLabel(_questCard.transform, "", UiTheme.TinySize, Vector2.zero, Vector2.one,
-                new Vector2(14, 22), new Vector2(-14, -54), TextAnchor.UpperLeft);
-            _questBody.color = UiTheme.TextSoft;
-
+            _questCard = XUi.Panel();
+            _questCard.AddToClassList("x-quest");
+            var header = HudBox("x-quest__header");
+            var heading = HudBox("x-quest__heading");
+            heading.Add(_questStepText = HudText("", XUi.Caption, "x-quest__step"));
+            heading.Add(_questTitle = HudText("", XUi.Title, "x-inspector__wrap"));
+            header.Add(heading);
+            var skip = XUi.IconButton(UiIcon.Close, SkipTutorial);
+            skip.tooltip = UiText.Close;
+            header.Add(skip);
+            _questCard.Add(header);
+            _questCard.Add(_questBody = HudText("", XUi.Body, "x-inspector__wrap"));
+            var progress = HudBox("x-quest__progress");
             for (int i = 0; i < TutorialSteps; i++)
-            {
-                _questDots[i] = BuildDecoration(_questCard.transform, "Dot", Vector2.zero, Vector2.zero,
-                    new Vector2(14 + i * 22, 10), new Vector2(30 + i * 22, 14), UiTheme.Divider);
-                UiTheme.Round(_questDots[i], 2f, outline: false);
-            }
-
-            Button skip = CreateIconButton(_questCard.transform, UiIcon.Close, "SkipTutorial", 20);
-            var skipRect = (RectTransform)skip.transform;
-            skipRect.anchorMin = skipRect.anchorMax = Vector2.one;
-            skipRect.offsetMin = new Vector2(-UiTheme.MinTouch - 6, -UiTheme.MinTouch - 6);
-            skipRect.offsetMax = new Vector2(-6, -6);
-            skip.onClick.AddListener(SkipTutorial);
+                progress.Add(_questDots[i] = HudBox("x-quest__dot"));
+            _questCard.Add(progress);
+            _hud.Add(_questCard);
 
             ShowQuestStep();
         }
@@ -72,7 +64,7 @@ namespace XCity
         private void ShowFirstHint(FirstHint hint, string message)
         {
             if (_previewOutput != null || _toastRoot == null || HasSeenFirstHint(hint)) return;
-            ShowToast(message, UiTheme.Active, UiIcon.Info);
+            ShowToast(message, ChipKind.Neutral, UiIcon.Info);
             _seenFirstHints |= 1 << (int)hint;
             PlayerPrefs.SetInt(FirstHintsKey, _seenFirstHints);
             PlayerPrefs.Save();
@@ -110,9 +102,12 @@ namespace XCity
         private void FinishTutorial()
         {
             _tutorialActive = false;
-            PlayerPrefs.SetInt(TutorialDoneKey, 1);
-            PlayerPrefs.Save();
-            if (_questCard != null) _questCard.SetActive(false);
+            if (_previewOutput == null)
+            {
+                PlayerPrefs.SetInt(TutorialDoneKey, 1);
+                PlayerPrefs.Save();
+            }
+            SetShown(_questCard, false);
             SetSpotlight(null);
         }
 
@@ -161,11 +156,11 @@ namespace XCity
 
             if (_tutorialStep >= TutorialSteps)
             {
-                ShowToast(UiText.TutorialDone, UiTheme.Positive, UiIcon.Check);
+                ShowToast(UiText.TutorialDone, ChipKind.Good, UiIcon.Check);
                 FinishTutorial();
                 return;
             }
-            ShowToast(UiText.QuestDone(UiText.QuestTitles[before]), UiTheme.Positive, UiIcon.Check);
+            ShowToast(UiText.QuestDone(UiText.QuestTitles[before]), ChipKind.Good, UiIcon.Check);
             ShowQuestStep();
         }
 
@@ -176,7 +171,10 @@ namespace XCity
             _questTitle.text = UiText.QuestTitles[_tutorialStep];
             _questBody.text = UiText.QuestBodies[_tutorialStep];
             for (int i = 0; i < TutorialSteps; i++)
-                _questDots[i].color = i < _tutorialStep ? UiTheme.Positive : i == _tutorialStep ? UiTheme.Gold : UiTheme.Divider;
+            {
+                _questDots[i].EnableInClassList("x-quest__dot--done", i < _tutorialStep);
+                _questDots[i].EnableInClassList("x-quest__dot--current", i == _tutorialStep);
+            }
 
             string category = _tutorialStep switch
             {

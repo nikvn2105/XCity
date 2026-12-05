@@ -1,7 +1,6 @@
 using System;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.UI;
 using UnityEngine.UIElements;
 using Button = UnityEngine.UIElements.Button;
 
@@ -46,7 +45,6 @@ namespace XCity
         private bool _cameraSettingsDirty, _audioSettingsDirty;
         private float CameraPanScale => _cameraPanSensitivity / 100f;
         private ModalScreen _settingsScreen;
-        private Canvas _hudCanvas;
         private bool _settingsOpen;
         private Button _returnToMenuButton;
         private Segmented _settingsTabBar;
@@ -61,7 +59,7 @@ namespace XCity
 
         private bool _nightParkingSetting = true;
         private bool NightParkingEnabled => _nightParkingSetting && _graphicsLevel > 0;
-        private Text _fpsText;
+        private Label _fpsText;
         private float _fpsWindow;
         private int _fpsFrames;
         private float _fpsWorst;
@@ -161,20 +159,9 @@ namespace XCity
             else
             {
                 SaveSettings();
-                if (_crashLogPanel != null) _crashLogPanel.SetActive(false);
+                _crashLogScreen?.Hide();
             }
             RefreshSettingsButtons();
-            RefreshHudCover();
-        }
-
-        // shortcut: in Unity 2022.3 uGUI overlay canvases draw over every UI Toolkit panel, Top included, so the uGUI
-        // canvas hides while a full-screen panel is open (the crash log viewer is uGUI and keeps it); drop this once
-        // the last uGUI screen has moved.
-        private void RefreshHudCover()
-        {
-            _hudCanvas ??= _safeAreaRoot.GetComponentInParent<Canvas>();
-            _hudCanvas.enabled = !(SettingsOpen || BudgetOpen) || _crashLogPanel != null && _crashLogPanel.activeSelf;
-            // Panels open after the toasts were added, so a loan or copy toast would land under them.
             _toastRoot?.BringToFront();
         }
 
@@ -183,8 +170,8 @@ namespace XCity
         {
             _settingsOpen = false;
             _settingsScreen?.Hide();
-            if (_crashLogPanel != null) _crashLogPanel.SetActive(false);
-            RefreshHudCover();
+            _crashLogScreen?.Hide();
+            _toastRoot?.BringToFront();
         }
 
         private void BuildSettingsPanel()
@@ -342,19 +329,10 @@ namespace XCity
         {
             if (_fpsText == null)
             {
-                var go = new GameObject("FpsCounter", typeof(RectTransform));
-                go.transform.SetParent(_safeAreaRoot, false);
-                var rect = (RectTransform)go.transform;
-                rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0f, 0f);
-                rect.anchoredPosition = new Vector2(12f, 108f);
-                rect.sizeDelta = new Vector2(420f, 28f);
-                _fpsText = go.AddComponent<Text>();
-                _fpsText.font = UiTheme.Font;
-                _fpsText.fontSize = UiTheme.BodySize;
-                _fpsText.color = UiTheme.Warning;
-                _fpsText.raycastTarget = false;
+                _fpsText = HudText("", XUi.Caption, "x-fps");
+                _hud.Add(_fpsText);
             }
-            _fpsText.gameObject.SetActive(visible);
+            SetShown(_fpsText, visible);
             _fpsWindow = _fpsFrames = 0;
             _fpsWorst = 0f;
             PlayerPrefs.SetInt(FpsCounterKey, visible ? 1 : 0);
@@ -365,7 +343,7 @@ namespace XCity
         // Average FPS hides hitches, so the slowest frame of each half second is shown too.
         private void UpdateFpsCounter()
         {
-            if (_fpsText == null || !_fpsText.gameObject.activeSelf) return;
+            if (!Shown(_fpsText)) return;
             float dt = Time.unscaledDeltaTime;
             _fpsWindow += dt;
             _fpsFrames++;
@@ -389,7 +367,7 @@ namespace XCity
             if (_settingsScreen == null) return;
             _graphicsChoice.Selected = _graphicsLevel;
             _frameRateChoice.Selected = Array.IndexOf(FrameRates, _frameRate);
-            _fpsCounterChoice.Selected = _fpsText != null && _fpsText.gameObject.activeSelf ? 1 : 0;
+            _fpsCounterChoice.Selected = Shown(_fpsText) ? 1 : 0;
             _nightParkingChoice.Selected = NightParkingEnabled ? 1 : 0;
             _nightParkingChoice.SetEnabled(_graphicsLevel > 0);
             PanelKit.Show(_nightParkingNote, _graphicsLevel == 0);

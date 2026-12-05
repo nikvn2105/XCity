@@ -1,7 +1,5 @@
 using UnityEngine;
-using UnityEngine.UI;
 using UnityEngine.UIElements;
-using LegacyButton = UnityEngine.UI.Button;
 using XButton = UnityEngine.UIElements.Button;
 using XImage = UnityEngine.UIElements.Image;
 using XCity.V2;
@@ -169,38 +167,6 @@ namespace XCity
             float unitsPerPoint = 2f * distance * Mathf.Tan(_cam.fieldOfView * Mathf.Deg2Rad * .5f) * _ui.PixelsPerUnit / Screen.height;
             _inspectedOutline.widthMultiplier = 2f * unitsPerPoint;
             _inspectedHalo.widthMultiplier = 7f * unitsPerPoint;
-        }
-
-        private static RectTransform CreateInspectorContent(Transform parent, string name)
-        {
-            var content = BuildRect(parent, name, new Vector2(0, 1), Vector2.one, Vector2.zero, Vector2.zero);
-            content.pivot = new Vector2(.5f, 1f);
-            var layout = content.gameObject.AddComponent<VerticalLayoutGroup>();
-            layout.childControlWidth = layout.childControlHeight = layout.childForceExpandWidth = true;
-            layout.childForceExpandHeight = false;
-            layout.spacing = UiTheme.SpaceMedium;
-            content.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            return content;
-        }
-
-        private static Text AddInspectorText(Transform content)
-        {
-            var text = BuildLabel(content, "", UiTheme.TinySize + 1, Vector2.zero, Vector2.one,
-                Vector2.zero, Vector2.zero, TextAnchor.UpperLeft);
-            text.resizeTextForBestFit = false;
-            text.color = UiTheme.TextSoft;
-            text.lineSpacing = 1.22f;
-            return text;
-        }
-
-        private static LegacyButton AddInspectorButton(Transform content, string name, System.Action action, out Text text)
-        {
-            var button = CreateUiSecondaryButton(content, "", () => action());
-            button.name = name;
-            text = UiButtonCaption(button);
-            text.alignment = TextAnchor.MiddleLeft;
-            text.supportRichText = false;
-            return button;
         }
 
         private void CloseInfoView()

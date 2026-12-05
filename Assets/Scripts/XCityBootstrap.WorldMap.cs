@@ -19,7 +19,6 @@ namespace XCity
             CancelGesture();
             CloseBuildPicker();
             CloseWorldMap();
-            HideHudForMenu();
             _worldMapTexture ??= new Texture2D(MapResolution, MapResolution, TextureFormat.RGBA32, false)
             {
                 name = "XCity terrain map",
@@ -59,7 +58,6 @@ namespace XCity
             if (_worldMapPanel == null) return;
             _worldMapPanel.RemoveFromHierarchy();
             _worldMapPanel = _worldMapImage = null;
-            if (!MainMenuOpen) ShowHudAfterMenu();
         }
 
         // A point on the map image in its own points, y down; the texture's row 0 is the map's south edge.
