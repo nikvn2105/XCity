@@ -72,6 +72,105 @@ namespace XCity
             return height;
         }
 
+        // Widths here are in 4 m terrain cells. Build at cell centers and let the height field
+        // interpolate across shared vertices. The old generator remains available for existing saves.
+        internal static float[] GenerateContinuous(MapSpec spec, out (int X, int Z) start, out WaterKind[] water)
+        {
+            var heights = new float[Size * Size];
+            water = new WaterKind[heights.Length];
+            bool inland = spec.Style == MapStyle.HighlandValley;
+            bool eastWest = inland && (spec.Seed & 1) == 0;
+            int offset = 401 + (int)((uint)spec.Seed % 64297);
+            if (spec.Style != MapStyle.Classic && !inland) Fill(heights, spec.Style, spec.Seed);
+
+            var center = new float[Size];
+            var width = new float[Size];
+            for (int row = 0; row < Size; row++)
+            {
+                center[row] = Size * .5f + 37f * (Noise(row + offset, 511, 103) - .5f) +
+                    17f * (Noise(row + offset, 239, 52) - .5f);
+                width[row] = 22f + 5f * Noise(row + offset, 31, 73);
+                if (!inland) width[row] += 5f * Smooth((125f - row) / 70f);
+            }
+
+            for (int x = 0; x < Size; x++)
+            for (int z = 0; z < Size; z++)
+            {
+                int i = x * Size + z;
+                int along = eastWest ? x : z, across = eastWest ? z : x;
+                float channel = Math.Abs(across - center[along]);
+                float nx = (x + .5f) / Size, nz = (z + .5f) / Size;
+                float warpX = x + offset + 20f * Noise(x + offset, z, 101);
+                float warpZ = z + offset + 20f * Noise(x, z + offset, 87);
+                float broad = Noise(warpX, warpZ, 92);
+                float detail = .62f * broad + .27f * Noise(warpX, warpZ, 46) + .11f * Noise(warpX, warpZ, 23);
+                float ridge = 1f - Math.Abs(Noise(warpX, warpZ, 65) * 2f - 1f);
+                float h;
+                if (inland)
+                {
+                    float slope = Smooth((channel - 53f) / 128f);
+                    h = 2.1f + detail * .75f + slope * (15f + 37f * ridge * ridge);
+                }
+                else
+                {
+                    float shape = spec.Style == MapStyle.Classic ? ClassicHeight(x, z) : heights[i];
+                    if (spec.Style == MapStyle.Islands)
+                        shape = Math.Max(shape, Math.Min(EdgeLimit(nx, nz),
+                            Island(nx, nz, .5f, .55f, .225f, .275f) * .65f + (broad - .5f) * .24f));
+                    float shore = shape + (detail - .5f) * .08f;
+                    float rise = Smooth(shore / .65f) * Smooth((broad - .3f) / .6f);
+                    h = shore < 0 ? Math.Max(-16f, shore * 17f) :
+                        shore * 5f + rise * (3f + 13f * ridge * ridge);
+                    if (spec.Style == MapStyle.RiverDelta && z < 345) h *= shore > 0 ? .62f : 1;
+                }
+
+                float half = width[along] * .5f;
+                if (spec.Style == MapStyle.RiverDelta && along < 235)
+                {
+                    float branch = center[along] + (235 - along) * .39f;
+                    channel = Math.Min(channel, Math.Abs(across - branch) * 1.22f);
+                }
+                if (h < 0)
+                {
+                    // Keep a deep approach where the channel reaches the sea.
+                    if (channel < half - 3) h = Math.Min(h, -5.2f);
+                    water[i] = WaterKind.Sea;
+                }
+                else
+                {
+                    float floodplain = spec.Style == MapStyle.RiverDelta ? 47f : 31f;
+                    h = 2.1f + (h - 2.1f) * Smooth((channel - half - 9) / floodplain);
+                    float bank = Smooth((channel - (half - 4f)) / 8f);
+                    h = -5.25f + (h + 5.25f) * bank;
+                    if (h < 0) water[i] = WaterKind.River;
+                }
+                heights[i] = h;
+            }
+
+            start = FindStart(heights, water, requireFreshWater: true) ?? FindStart(heights, water) ??
+                (Size / 2 + 45, Size / 2);
+            float level = heights[start.X * Size + start.Z];
+            if (level > 0)
+                for (int x = Math.Max(0, start.X - 44); x < Math.Min(Size, start.X + 45); x++)
+                for (int z = Math.Max(0, start.Z - 44); z < Math.Min(Size, start.Z + 45); z++)
+                {
+                    int i = x * Size + z;
+                    if (water[i] != WaterKind.Land) continue;
+                    float reach = Math.Max(Math.Abs(x - start.X), Math.Abs(z - start.Z));
+                    // Feather into the surrounding land without elevating the floodplain.
+                    float blend = Math.Max(Smooth((reach - 20f) / 24f),
+                        1 - Smooth((heights[i] - .1f) / 1.5f));
+                    heights[i] = level + (heights[i] - level) * blend;
+                }
+            return heights;
+
+            static float Smooth(float t)
+            {
+                t = Math.Clamp(t, 0, 1);
+                return t * t * (3 - 2 * t);
+            }
+        }
+
         private static void Fill(float[] height, MapStyle style, int seed)
         {
             var rng = new Random(seed);

@@ -61,6 +61,8 @@ namespace XCity.V2
         public int VertexResolution { get; }
         public float VertexSpacing { get; }
         public float WorldSize => (VertexResolution - 1) * VertexSpacing;
+        internal const int ContinuousTerrainRevision = 1;
+        internal int TerrainRevision { get; private set; }
         internal bool UsesMapGenerator { get; private set; }
         public Vec2 StartPosition { get; private set; }
 
@@ -78,19 +80,23 @@ namespace XCity.V2
             _sand = new byte[count];
         }
 
-        public static ContinuousHeightmap FromMapSpec(MapSpec spec)
+        public static ContinuousHeightmap FromMapSpec(MapSpec spec) => FromMapSpec(spec, ContinuousTerrainRevision);
+
+        internal static ContinuousHeightmap FromMapSpec(MapSpec spec, int revision)
         {
-            var map = CreateBaseTerrain(spec);
+            var map = CreateBaseTerrain(spec, revision);
             if (spec.WideBeaches) map.PreparePortFrontages();
             map.RebuildSand();
             return map;
         }
 
-        internal static ContinuousHeightmap CreateBaseTerrain(MapSpec spec)
+        internal static ContinuousHeightmap CreateBaseTerrain(MapSpec spec, int revision = 0)
         {
-            var cells = MapGenerator.Generate(spec, out var start, out var water, out _);
+            var cells = revision == ContinuousTerrainRevision
+                ? MapGenerator.GenerateContinuous(spec, out var start, out var water)
+                : MapGenerator.Generate(spec, out start, out water, out _);
             const int size = MapGenerator.Size;
-            var map = new ContinuousHeightmap(size + 1) { UsesMapGenerator = true };
+            var map = new ContinuousHeightmap(size + 1) { UsesMapGenerator = true, TerrainRevision = revision };
             map.StartPosition = new Vec2(start.X + .5f, start.Z + .5f) * map.VertexSpacing;
             for (int x = 0; x <= size; x++)
                 for (int z = 0; z <= size; z++)
