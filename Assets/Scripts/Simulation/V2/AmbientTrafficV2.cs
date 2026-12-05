@@ -369,6 +369,40 @@ namespace XCity.V2
             if (!_buildings.TryGet(buildingId, out var target)) return false;
             var targetPos = new Vec2(target.Position.X, target.Position.Z);
 
+            // Priority 0: Vietnam Industrial Park factories have dedicated in-compound employee parking bays.
+            if (BuildingRules.IsVietnamIndustrial(target.Model))
+            {
+                int capacity = VietnamIndustrialLayout.ParkingBayCount(target.Model);
+                int mask = _lotOccupancyMask.TryGetValue(buildingId, out int m) ? m : 0;
+                int bay = -1;
+                for (int b = 0; b < capacity; b++)
+                    if ((mask & (1 << b)) == 0) { bay = b; break; }
+                if (bay >= 0)
+                {
+                    VietnamIndustrialLayout.ComputeParkingManeuver(target, bay,
+                        out var gatePos, out var aislePos, out var bayPos, out var bayForward);
+                    _fleet.SampleVehiclePose(car.VehicleId, out var startPos, out var startFwd, out _);
+                    if (_fleet.ParkAtPose(car.VehicleId, startPos, startFwd))
+                    {
+                        _lotOccupancyMask[buildingId] = mask | (1 << bay);
+                        car.ParkedLotId = buildingId;
+                        car.ParkedLotBay = bay;
+                        car.ParkedCurbSlot = -1;
+                        car.LotP0 = startPos;
+                        car.LotP1 = gatePos;
+                        car.LotP2 = aislePos;
+                        car.LotP3 = bayPos;
+                        car.LotFinalForward = bayForward;
+                        car.LotAnimT = 0f;
+                        car.LotAnimDuration = 3.5f;
+                        car.LotAnimTravelled = 0f;
+                        car.Phase = parkedPhase;
+                        car.DwellTimer = 14f + (NextUInt() % 18u);
+                        return true;
+                    }
+                }
+            }
+
             // Priority 1: Park in a nearby ParkingLot building if one exists with free bays.
             EntityId bestLot = default;
             float bestLotDistSq = ParkingLotSearchRadiusSq;

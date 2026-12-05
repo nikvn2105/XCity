@@ -27,6 +27,11 @@ namespace XCity
         internal static bool IsFarmFreightBuilding(BuildingModel model) =>
             model is BuildingModel.FarmWarehouse or BuildingModel.RiceMill;
 
+        internal static bool IsVietnamIndustrial(BuildingModel model) =>
+            model is BuildingModel.VnMechanicalPlant or BuildingModel.VnGarmentFactory or
+                BuildingModel.VnLogisticsCenter or BuildingModel.VnFoodFactory or
+                BuildingModel.VnElectronicsPlant or BuildingModel.VnIndustrialComplex;
+
         internal static SchoolWingSpec SchoolWing(BuildingModel model) => model switch
         {
             BuildingModel.Preschool => new SchoolWingSpec(1, 20, 160),
