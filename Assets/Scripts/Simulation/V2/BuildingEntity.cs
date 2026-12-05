@@ -193,6 +193,7 @@ namespace XCity.V2
         internal static float CatalogHeightScale(BuildingModel model, CellType type) => model switch
         {
             BuildingModel.TubeHouse => 1f,
+            _ when BuildingRules.IsVietnamIndustrial(model) => 1f,
             _ when BuildingRules.IsVietnamCommercial(model) => 1f,
             BuildingModel.Office or BuildingModel.OfficeTower => CommercialGround / .91f,
             _ when BuildingRules.IsZoneBuildingType(type) => type == CellType.Residential ? 3f : 2.5f,
@@ -215,7 +216,7 @@ namespace XCity.V2
                 return (campus.WidthM, campus.DepthM);
             if (model == BuildingModel.TubeHouse)
                 return (ZoneStripSystem.ZoneUnit, TubeHouseMaxDepthCells * ZoneStripSystem.ZoneUnit);
-            if (BuildingRules.IsVietnamCommercial(model))
+            if (BuildingRules.IsVietnamIndustrial(model) || BuildingRules.IsVietnamCommercial(model))
             {
                 var fp = BuildingCatalog.Footprint(model);
                 return (fp.Width * ZoneStripSystem.ZoneUnit, fp.Depth * ZoneStripSystem.ZoneUnit);
@@ -1000,6 +1001,72 @@ namespace XCity.V2
         }
     }
 
+    public static class VietnamIndustrialLayout
+    {
+        public static int ParkingBayCount(BuildingModel model) => model switch
+        {
+            BuildingModel.VnMechanicalPlant or BuildingModel.VnGarmentFactory => 8,
+            BuildingModel.VnLogisticsCenter or BuildingModel.VnFoodFactory => 12,
+            BuildingModel.VnElectronicsPlant => 16,
+            BuildingModel.VnIndustrialComplex => 20,
+            _ => 0
+        };
+
+        public static float GateLocalX(float width) => -width * 0.22f;
+        public static float GateLocalZ(float depth) => depth * 0.5f - 1.5f;
+
+        public static void ParkingBounds(float width, float depth, out float x0, out float x1, out float z0, out float z1)
+        {
+            x0 = width * 0.14f;
+            x1 = width * 0.45f;
+            z0 = depth * 0.24f;
+            z1 = depth * 0.43f;
+        }
+
+        public static Vec3 ToWorld(in BuildingEntity building, float localX, float localZ)
+        {
+            var p = building.Footprint.Center + building.Footprint.Axis * localX + building.Footprint.Axis.PerpLeft * localZ;
+            return new Vec3(p.X, building.Position.Y, p.Z);
+        }
+
+        public static void ComputeParkingManeuver(in BuildingEntity factory, int bay,
+            out Vec3 gatePos, out Vec3 aislePos, out Vec3 bayPos, out Vec3 bayForward)
+        {
+            int capacity = Math.Max(2, ParkingBayCount(factory.Model));
+            int cols = capacity / 2;
+            int clampedBay = Math.Clamp(bay, 0, capacity - 1);
+            int row = clampedBay / cols;
+            int col = clampedBay % cols;
+
+            float w = factory.Width;
+            float d = factory.Depth;
+            ParkingBounds(w, d, out float x0, out float x1, out float z0, out float z1);
+            float usableW = Math.Max(4f, (x1 - x0) - 3.2f);
+            float colStep = cols > 1 ? usableW / (cols - 1) : 0f;
+            float lx = x0 + 1.6f + col * colStep;
+            float aisleZ = (z0 + z1) * 0.5f;
+            float lz = row == 0 ? z1 - 2.4f : z0 + 2.4f;
+
+            var towardRoad = factory.Footprint.Axis.PerpLeft;
+            gatePos = ToWorld(factory, GateLocalX(w), GateLocalZ(d));
+            aislePos = ToWorld(factory, lx, aisleZ);
+            bayPos = ToWorld(factory, lx, lz);
+            float faceSign = row == 0 ? 1f : -1f;
+            bayForward = new Vec3(towardRoad.X * faceSign, 0f, towardRoad.Z * faceSign);
+        }
+
+        public static void ComputeDockPose(in BuildingEntity factory,
+            out Vec3 gatePos, out Vec3 dockPos, out Vec3 dockForward)
+        {
+            float w = factory.Width;
+            float d = factory.Depth;
+            var towardRoad = factory.Footprint.Axis.PerpLeft;
+            gatePos = ToWorld(factory, GateLocalX(w), GateLocalZ(d));
+            dockPos = ToWorld(factory, -w * 0.14f, d * 0.08f);
+            dockForward = new Vec3(towardRoad.X, 0f, towardRoad.Z);
+        }
+    }
+
     public static class VietnamCommercialLayout
     {
         public static int ParkingBayCount(BuildingModel model) => model switch
@@ -1052,9 +1119,7 @@ namespace XCity.V2
 
         public static Vec3 ToWorld(in BuildingEntity building, float localX, float localZ)
         {
-            var right = building.Footprint.Axis;
-            var towardRoad = right.PerpLeft;
-            var p = building.Footprint.Center + right * localX + towardRoad * localZ;
+            var p = building.Footprint.Center + building.Footprint.Axis * localX + building.Footprint.Axis.PerpLeft * localZ;
             return new Vec3(p.X, building.Position.Y, p.Z);
         }
 

@@ -65,6 +65,9 @@ namespace XCity
         internal const string InvalidDemolition = "Chưa thể phá đối tượng này. Kiểm tra phần mở rộng hoặc những đối tượng đang phụ thuộc.";
         internal static string DemolitionReview(string name, int refund) => refund > 0
             ? $"Vùng thao tác · {name} · Hoàn ${refund:N0}" : $"Vùng thao tác · {name}";
+        internal const string BulldozeHintV2 = "Chạm để phá bỏ, hoặc kéo dọc đường để bôi chọn đoạn xóa";
+        internal static string DemolitionRoadSegmentReview(string roadKind, float lengthMeters) =>
+            $"{roadKind} · {FormatDistance(lengthMeters)}";
         internal const string ZoneConfirm = "Xác nhận";
         internal const string ZoneAddMore = "Tô thêm";
         internal const string ZoneSelectionChanged = "Vùng tô đã thay đổi. Kiểm tra lại trước khi xác nhận.";
@@ -117,6 +120,13 @@ namespace XCity
         internal static readonly string[] RowHouseModels = { "Mái đầu hồi", "Mái thái", "Sân thượng giật cấp" };
         internal static readonly string[] TubeHouseModels = { "Tum thang kem", "Tum thang xanh ngọc", "Mái tôn vàng nghệ", "Mái tôn hồng kem" };
         internal const string TubeHouse = "Nhà ống";
+        internal const string VnMechanicalPlant = "Nhà máy Cơ khí & Thép nhẹ";
+        internal const string VnGarmentFactory = "Nhà máy May mặc & Dệt";
+        internal const string VnLogisticsCenter = "Trung tâm Kho vận Logistics";
+        internal const string VnFoodFactory = "Nhà máy Thực phẩm & Đồ uống";
+        internal const string VnElectronicsPlant = "Nhà máy Điện tử Công nghệ cao";
+        internal const string VnIndustrialComplex = "Tổ hợp Đại nhà máy KCN";
+        internal static string IndustrialJobs(int jobs) => $"{jobs:N0} việc làm";
         internal const string VnWholesaleMarket = "Chợ trung tâm / Chợ đầu mối";
         internal const string VnSupermarket = "Siêu thị & Điện máy";
         internal const string VnShophouseRow = "Khu Shophouse thương mại";

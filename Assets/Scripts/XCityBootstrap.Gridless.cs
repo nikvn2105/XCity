@@ -221,6 +221,7 @@ namespace XCity
                 BuildTool.SlopeTerrain => UiText.SlopeTerrainHint,
                 BuildTool.SoftenTerrain => UiText.SoftenTerrainHint,
                 BuildTool.WaterSource => UiText.WaterSourceHint,
+                BuildTool.Bulldoze => UiText.BulldozeHintV2,
                 _ when UsingDeepZoning => UiText.DeepZoneHint,
                 _ when _activeBuildingModel != BuildingModel.Default => UiText.PlaceBuildingHintV2,
                 _ => UiText.PanHintV2
@@ -443,6 +444,7 @@ namespace XCity
                 PreviewTerrainBrushV2(CityWorldV2.Flat(point));
             }
             else if (ManualPlacementToolV2) PreviewBuildingV2(point);
+            else if (_activeTool == BuildTool.Bulldoze) BeginBulldozeRoadDragV2(CityWorldV2.Flat(point));
         }
 
         private Vec3 ResolveSnapV2(RoadSnapResult snap)
@@ -496,6 +498,8 @@ namespace XCity
                 PreviewTerrainBrushV2(CityWorldV2.Flat(p));
             }
             else if (ManualPlacementToolV2) PreviewBuildingV2(p);
+            else if (_activeTool == BuildTool.Bulldoze && _bulldozeEdgeV2.IsValid && IsPanMovement(position))
+                UpdateBulldozeRoadDragV2(CityWorldV2.Flat(p));
             _lastPointerPos = position;
         }
 
@@ -573,7 +577,12 @@ namespace XCity
             }
             else if (_activeTool == BuildTool.Bulldoze)
             {
-                PickDemolitionV2(point);
+                if (_bulldozeDraggingRoadV2 && _bulldozeEdgeV2.IsValid) FinishBulldozeRoadDragV2(point);
+                else
+                {
+                    ClearBulldozeRoadDragV2();
+                    PickDemolitionV2(point);
+                }
                 return;
             }
             else if (TransitRouteToolV2) { TapRouteStopV2(point); return; }
@@ -1246,6 +1255,7 @@ namespace XCity
             }
             _railReviewV2?.Hide();
             CloseDemolitionPickerV2();
+            ClearBulldozeRoadDragV2();
             _siteReviewV2?.Hide();
             _siteActionV2 = null;
             foreach (var guide in _roadGuidesV2) guide.positionCount = 0;
@@ -1262,6 +1272,7 @@ namespace XCity
             if (_guideV2 != null)
             {
                 _guideV2.positionCount = 0;
+                _guideV2.widthMultiplier = .28f;
                 _guideV2.sharedMaterial = _roadMat;
                 _guideV2.startColor = _guideV2.endColor = Color.white;
             }

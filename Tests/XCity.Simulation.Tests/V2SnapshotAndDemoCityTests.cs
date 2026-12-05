@@ -585,7 +585,7 @@ namespace XCity.Tests
             RoundTrip(asset);
             Assert.Equal(SnapshotLoadResult.Success, CitySnapshotV2.Restore(asset, out var city));
             Assert.Equal(0, city.Economy.Utilities.UnpoweredZones);
-            int demoModelCount = Array.FindAll(Enum.GetValues<BuildingModel>(), m => !BuildingRules.IsVietnamCommercial(m)).Length;
+            int demoModelCount = Array.FindAll(Enum.GetValues<BuildingModel>(), m => !BuildingRules.IsVietnamIndustrial(m) && !BuildingRules.IsVietnamCommercial(m)).Length;
             Assert.Equal(demoModelCount, new System.Collections.Generic.HashSet<BuildingModel>(
                 Array.ConvertAll(asset.Buildings, b => b.Model)).Count);
             int cash = city.Economy.Money;

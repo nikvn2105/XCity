@@ -33,6 +33,7 @@ namespace XCity.V2
             public EntityId TargetId;
             public AmbientCarPhase Phase;
             public EntityId ParkedLotId;
+            public EntityId ParkedDrivewayBuildingId;
             public int ParkedLotBay = -1;
             public int ParkedCurbSlot = -1;
             public float DwellTimer;
@@ -55,6 +56,7 @@ namespace XCity.V2
         private readonly List<LaneId> _route = new List<LaneId>();
         private readonly HashSet<EntityId> _assignedHomes = new HashSet<EntityId>();
         private readonly Dictionary<EntityId, int> _lotOccupancyMask = new Dictionary<EntityId, int>();
+        private readonly HashSet<EntityId> _occupiedDriveways = new HashSet<EntityId>();
         private int _lanesVersion = -1;
         private int _buildingsVersion = -1;
         private float _spawnTimer;
@@ -92,6 +94,17 @@ namespace XCity.V2
                 int count = 0;
                 for (int i = 0; i < _cars.Count; i++)
                     if (_cars[i].ParkedLotId.IsValid) count++;
+                return count;
+            }
+        }
+
+        public int DrivewayParkedCount
+        {
+            get
+            {
+                int count = 0;
+                for (int i = 0; i < _cars.Count; i++)
+                    if (_cars[i].ParkedDrivewayBuildingId.IsValid) count++;
                 return count;
             }
         }
@@ -369,18 +382,27 @@ namespace XCity.V2
             if (!_buildings.TryGet(buildingId, out var target)) return false;
             var targetPos = new Vec2(target.Position.X, target.Position.Z);
 
-            // Priority 0: Vietnam Commercial centers have dedicated in-compound customer parking bays.
-            if (BuildingRules.IsVietnamCommercial(target.Model))
+            // Priority 0: Vietnam Commercial centers and Industrial Park factories have dedicated in-compound parking bays.
+            bool isVnCommercial = BuildingRules.IsVietnamCommercial(target.Model);
+            bool isVnIndustrial = !isVnCommercial && BuildingRules.IsVietnamIndustrial(target.Model);
+            if (isVnCommercial || isVnIndustrial)
             {
-                int capacity = VietnamCommercialLayout.ParkingBayCount(target.Model);
+                int capacity = isVnCommercial
+                    ? VietnamCommercialLayout.ParkingBayCount(target.Model)
+                    : VietnamIndustrialLayout.ParkingBayCount(target.Model);
                 int mask = _lotOccupancyMask.TryGetValue(buildingId, out int m) ? m : 0;
                 int bay = -1;
                 for (int b = 0; b < capacity; b++)
                     if ((mask & (1 << b)) == 0) { bay = b; break; }
                 if (bay >= 0)
                 {
-                    VietnamCommercialLayout.ComputeParkingManeuver(target, bay,
-                        out var gatePos, out var aislePos, out var bayPos, out var bayForward);
+                    Vec3 gatePos, aislePos, bayPos, bayForward;
+                    if (isVnCommercial)
+                        VietnamCommercialLayout.ComputeParkingManeuver(target, bay,
+                            out gatePos, out aislePos, out bayPos, out bayForward);
+                    else
+                        VietnamIndustrialLayout.ComputeParkingManeuver(target, bay,
+                            out gatePos, out aislePos, out bayPos, out bayForward);
                     _fleet.SampleVehiclePose(car.VehicleId, out var startPos, out var startFwd, out _);
                     if (_fleet.ParkAtPose(car.VehicleId, startPos, startFwd))
                     {
@@ -432,6 +454,7 @@ namespace XCity.V2
                     _fleet.SampleVehiclePose(car.VehicleId, out var startPos, out var startFwd, out _);
                     if (_fleet.ParkAtPose(car.VehicleId, startPos, startFwd))
                     {
+                        ReleaseDriveway(car);
                         _lotOccupancyMask[bestLot] = mask | (1 << bay);
                         car.ParkedLotId = bestLot;
                         car.ParkedLotBay = bay;
@@ -451,7 +474,14 @@ namespace XCity.V2
                 }
             }
 
-            // Priority 2: Park along the curb directly in front of the destination building.
+            // Priority 2: Park in the home's own driveway if arriving at a residential building with a free driveway.
+            if (target.Type == CellType.Residential && !_occupiedDriveways.Contains(buildingId) &&
+                TryParkInHomeDriveway(car, buildingId, parkedPhase, reserveDriveway: true))
+            {
+                return true;
+            }
+
+            // Priority 3: Park along the dedicated 1.8m curb parking shoulder in front of the destination building.
             var accessPoint = target.Access.IsValid
                 ? new Vec2(target.Access.RoadPoint.X, target.Access.RoadPoint.Z)
                 : targetPos;
@@ -477,9 +507,9 @@ namespace XCity.V2
 
             if (bestSlot >= 0 && _fleet.ParkAtSlot(car.VehicleId, bestSlot))
             {
+                ReleaseLotBay(car);
+                ReleaseDriveway(car);
                 car.ParkedCurbSlot = bestSlot;
-                car.ParkedLotId = default;
-                car.ParkedLotBay = -1;
                 car.Phase = parkedPhase;
                 car.DwellTimer = 14f + (NextUInt() % 18u);
                 return true;
@@ -526,6 +556,10 @@ namespace XCity.V2
                 TryFindAccessLane(lot.Access, out startLane, out startDist))
             {
             }
+            else if (car.ParkedDrivewayBuildingId.IsValid && _buildings.TryGet(car.ParkedDrivewayBuildingId, out var driveB) &&
+                TryFindAccessLane(driveB.Access, out startLane, out startDist))
+            {
+            }
             else if (_buildings.TryGet(car.HomeId, out var homeB) && TryFindAccessLane(homeB.Access, out startLane, out startDist))
             {
             }
@@ -554,12 +588,13 @@ namespace XCity.V2
             }
 
             ReleaseLotBay(car);
+            ReleaseDriveway(car);
             car.ParkedCurbSlot = -1;
             car.TargetId = nextBuildingId;
             car.Phase = nextPhase;
         }
 
-        private bool TryParkInHomeDriveway(TrackedCar car, EntityId buildingId, AmbientCarPhase parkedPhase)
+        private bool TryParkInHomeDriveway(TrackedCar car, EntityId buildingId, AmbientCarPhase parkedPhase, bool reserveDriveway = false)
         {
             if (!_buildings.TryGet(buildingId, out var b)) return false;
             var pos = b.Access.IsValid
@@ -570,6 +605,12 @@ namespace XCity.V2
                 : new Vec3(MathF.Cos(b.YawRadians), 0f, MathF.Sin(b.YawRadians));
             if (!_fleet.ParkAtPose(car.VehicleId, pos, fwd)) return false;
             ReleaseLotBay(car);
+            ReleaseDriveway(car);
+            if (reserveDriveway)
+            {
+                _occupiedDriveways.Add(buildingId);
+                car.ParkedDrivewayBuildingId = buildingId;
+            }
             car.ParkedCurbSlot = -1;
             car.Phase = parkedPhase;
             car.DwellTimer = 14f + (NextUInt() % 18u);
@@ -583,6 +624,7 @@ namespace XCity.V2
             if (_route.Count == 1 && destDist <= fromDist + 1f) return false;
             if (!_fleet.UnparkAndRoute(car.VehicleId, _route, fromDist, destDist)) return false;
             ReleaseLotBay(car);
+            ReleaseDriveway(car);
             car.ParkedCurbSlot = -1;
             car.TargetId = destBuildingId;
             car.Phase = nextPhase;
@@ -600,6 +642,7 @@ namespace XCity.V2
                 if (_route.Count == 1) continue;
                 if (!_fleet.UnparkAndRoute(car.VehicleId, _route, fromDist)) continue;
                 ReleaseLotBay(car);
+                ReleaseDriveway(car);
                 car.ParkedCurbSlot = -1;
                 car.Phase = AmbientCarPhase.LeavingCity;
                 return true;
@@ -684,9 +727,19 @@ namespace XCity.V2
             car.ParkedLotBay = -1;
         }
 
+        private void ReleaseDriveway(TrackedCar car)
+        {
+            if (car.ParkedDrivewayBuildingId.IsValid)
+            {
+                _occupiedDriveways.Remove(car.ParkedDrivewayBuildingId);
+                car.ParkedDrivewayBuildingId = default;
+            }
+        }
+
         private void ReleaseCarTracking(TrackedCar car)
         {
             ReleaseLotBay(car);
+            ReleaseDriveway(car);
             car.ParkedCurbSlot = -1;
             if (car.HomeId.IsValid) _assignedHomes.Remove(car.HomeId);
         }

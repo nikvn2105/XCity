@@ -757,10 +757,11 @@ namespace XCity.V2
             public Vec3 VesselPosition { get; internal set; }
             internal EntityId Factory, Truck, RailExit, CommercialTarget;
             internal Vec3 LoadingPosition, LoadingForward;
-            internal float LoadingSeconds, ReturnRetry;
-            internal bool Unloading, Returned, Returning, DockingAtCommercial;
+            internal float LoadingSeconds, ReturnRetry, FactoryDockSeconds;
+            internal bool Unloading, Returned, Returning, DockingAtCommercial, DockingAtFactory;
             public bool IsDockingAtCommercial => DockingAtCommercial;
             public bool IsCommercialDelivery => CommercialTarget.IsValid;
+            public bool IsDockingAtFactory => DockingAtFactory;
             internal RailStationAccess Station;
             internal HarborDockV2 Dock;
             public bool IsFerry { get; internal set; }
@@ -1049,7 +1050,7 @@ namespace XCity.V2
                         _active.RemoveAt(i);
                         continue;
                     }
-                    AdvanceTruck(job, factory.Access, dt);
+                    AdvanceTruck(job, factory, dt);
                     if (!job.Loaded) continue;
                     if (job.Exported)
                     {
@@ -1091,11 +1092,30 @@ namespace XCity.V2
             }
         }
 
-        private void AdvanceTruck(Export job, RoadAccessPoint factory, float dt)
+        private void AdvanceTruck(Export job, in BuildingEntity factory, float dt)
         {
             if (job.Returned) return;
             if (job.Returning)
             {
+                if (job.DockingAtFactory)
+                {
+                    if ((job.FactoryDockSeconds -= dt) > 0) return;
+                    job.DockingAtFactory = false;
+                    _trips.Vehicles.Despawn(job.Truck);
+                    job.Truck = default;
+                    job.Returned = true;
+                    return;
+                }
+                if (BuildingRules.IsVietnamIndustrial(factory.Model))
+                {
+                    if (!job.Truck.IsValid || !_trips.Vehicles.TryGetVehicle(job.Truck, out var returningTruck) || returningTruck.Active)
+                        return;
+                    VietnamIndustrialLayout.ComputeDockPose(factory, out _, out var dockPos, out var dockFwd);
+                    _trips.Vehicles.ParkAtPose(job.Truck, dockPos, dockFwd);
+                    job.DockingAtFactory = true;
+                    job.FactoryDockSeconds = 1.5f;
+                    return;
+                }
                 job.Returned = _trips.Arrived(ref job.Truck);
                 return;
             }
@@ -1106,7 +1126,7 @@ namespace XCity.V2
                 RoadAccessPoint destRoad = job.CommercialTarget.IsValid && _buildings.TryGet(job.CommercialTarget, out var cDest)
                     ? cDest.Access
                     : job.Dock?.Road ?? job.Station.Road;
-                job.Truck = _trips.Depart(factory, destRoad, VehicleRole.Freight);
+                job.Truck = _trips.Depart(factory.Access, destRoad, VehicleRole.Freight);
                 return;
             }
             if (!_trips.Vehicles.TryGetVehicle(job.Truck, out var truck) || truck.Active && !truck.Parked) return;
@@ -1142,7 +1162,7 @@ namespace XCity.V2
             }
             if ((job.ReturnRetry -= dt) > 0) return;
             job.ReturnRetry = 2;
-            job.Returning = float.IsFinite(_trips.PlanFrom(job.LoadingPosition, factory, VehicleRole.Freight, out float start, out float end)) &&
+            job.Returning = float.IsFinite(_trips.PlanFrom(job.LoadingPosition, factory.Access, VehicleRole.Freight, out float start, out float end)) &&
                 _trips.Vehicles.UnparkAndRoute(job.Truck, _trips.Route, start, end);
         }
     }

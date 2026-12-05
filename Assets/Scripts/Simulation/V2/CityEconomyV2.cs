@@ -794,7 +794,8 @@ namespace XCity.V2
             int placed = 0;
             foreach (var id in _slots)
             {
-                if (!_zones.TryGetSlot(id, out var slot) || !WaitingFrontage(slot)) continue;
+                if (!_zones.TryGetSlot(id, out var slot) || !WaitingFrontage(slot) ||
+                    slot.Category == ZoneCategory.Industrial) continue;
                 int demand = ZoneDemand(slot.Category);
                 if (demand <= 0 || NextRandom() >= demand / 100f ||
                     !Utilities.HasDevelopmentHeadroom(slot.EdgeId, slot.Category)) continue;

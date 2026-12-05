@@ -142,6 +142,19 @@ namespace XCity
             if (cell.Type == CellType.Industrial)
             {
                 if (cell.Level == 0) return 30;
+                if (BuildingRules.IsVietnamIndustrial(cell.Model))
+                {
+                    int vnKw = cell.Model switch
+                    {
+                        BuildingModel.VnMechanicalPlant => 260,
+                        BuildingModel.VnGarmentFactory => 220,
+                        BuildingModel.VnLogisticsCenter => 320,
+                        BuildingModel.VnFoodFactory => 380,
+                        BuildingModel.VnElectronicsPlant => 580,
+                        _ => 860
+                    };
+                    return ScaleDemand(vnKw, hourly, 120);
+                }
                 int jobs = Math.Max(6, ServiceCatalog.Jobs(cell));
                 int baseKw = jobs * 2 + lotTiles * 8;
                 return Math.Max(12, (baseKw * hourly + 50) / 100);
@@ -206,6 +219,19 @@ namespace XCity
             if (cell.Type == CellType.Industrial)
             {
                 if (cell.Level == 0) return 3;
+                if (BuildingRules.IsVietnamIndustrial(cell.Model))
+                {
+                    int vnM3 = cell.Model switch
+                    {
+                        BuildingModel.VnMechanicalPlant => 28,
+                        BuildingModel.VnGarmentFactory => 32,
+                        BuildingModel.VnLogisticsCenter => 24,
+                        BuildingModel.VnFoodFactory => 48,
+                        BuildingModel.VnElectronicsPlant => 56,
+                        _ => 84
+                    };
+                    return ScaleDemand(vnM3, hourly, 12);
+                }
                 int jobs = Math.Max(6, ServiceCatalog.Jobs(cell));
                 int baseM3 = Math.Max(2, (jobs + 7) / 8);
                 return Math.Max(1, (baseM3 * hourly + 50) / 100);

@@ -171,6 +171,11 @@ namespace XCity.V2
                 BuildingMeshFactory.BuildTubeHouse(mesh, b.Width, b.Depth, b.Height, b.Style, Vector3.zero, full);
                 return;
             }
+            if (BuildingRules.IsVietnamIndustrial(b.Model))
+            {
+                BuildingMeshFactory.BuildVietnamIndustrial(mesh, b.Model, b.Width, b.Depth, b.Height, full);
+                return;
+            }
             if (BuildingRules.IsVietnamCommercial(b.Model))
             {
                 BuildingMeshFactory.BuildVietnamCommercial(mesh, b.Model, b.Width, b.Depth, b.Height, full);

@@ -511,7 +511,7 @@ namespace XCity.V2
                     b = new Section(edge, next);
                     BuildTaperStrip(a, b, main, r, detail, deck);
                 }
-                else BuildRoadBands(a, b, profile);
+                else BuildRoadBands(a, b, profile, profile.ParkingShoulder > 0f && s >= 5f && next <= edge.Length - 5f);
                 if (profile.MedianHalfWidth > 0)
                     MedianBand(edge, run, s, next, profile.MedianHalfWidth);
                 if (deck && !taperSpan) BuildStructure(a, b, h, ArchDepth(a, s, spans), ArchDepth(b, next, spans));
@@ -580,9 +580,14 @@ namespace XCity.V2
             }
         }
 
-        private void BuildRoadBands(Section a, Section b, RoadProfile profile)
+        private void BuildRoadBands(Section a, Section b, RoadProfile profile, bool parkingBay = false)
         {
             float h = profile.HalfWidth, r = profile.RoadwayHalfWidth;
+            if (parkingBay && profile.ParkingShoulder > 0f)
+            {
+                r = Mathf.Max(r, profile.TravelHalfWidth + profile.ParkingShoulder);
+                h = Mathf.Max(h, r + Mathf.Min(profile.SidewalkWidth, 1.0f));
+            }
             Band(a, b, -r, r, 0, profile.Kind == RoadKind.Pedestrian ? Paving : Asphalt, true);
             if (profile.SidewalkWidth <= 0) return;
             float outer = h + 0.55f;
@@ -596,7 +601,7 @@ namespace XCity.V2
             if (arm.Elevation == RoadElevationMode.Tunnel && !_overlay) return;
             bool deck = arm.Elevation is RoadElevationMode.Elevated or RoadElevationMode.Bridge;
             var bend = run.Junction.Bend;
-            var profile = RoadProfile.Get(arm.Kind);
+            var profile = _net.TryGetEdge(arm.EdgeId, out var armEdge) ? RoadProfile.Get(armEdge) : RoadProfile.Get(arm.Kind);
             var a = new Section(bend, run.From / (float)run.Segments);
             for (int i = run.From + 1; i <= run.To; i++)
             {
@@ -645,6 +650,21 @@ namespace XCity.V2
                     }
                 }
             }
+            if (profile.ParkingShoulder > 0f)
+            {
+                float sep = profile.TravelHalfWidth;
+                if (sep > 0.1f)
+                {
+                    var prev = new Section(bend, run.From / (float)run.Segments);
+                    for (int i = run.From + 1; i <= run.To; i++)
+                    {
+                        var next = new Section(bend, i / (float)run.Segments);
+                        Band(prev, next, -sep - .06f, -sep + .06f, .025f, White);
+                        Band(prev, next, sep - .06f, sep + .06f, .025f, White);
+                        prev = next;
+                    }
+                }
+            }
 
             static float PaintPhase(JunctionArm arm, RoadEdge edge, bool forward)
             {
@@ -666,6 +686,29 @@ namespace XCity.V2
                 {
                     float a = Mathf.Max(s, run.From), b = Mathf.Min(s + PaintDash, run.To);
                     if (b > a) Band(new Section(edge, a), new Section(edge, b), offset - .07f, offset + .07f, .025f, center ? LanePaint : White);
+                }
+            }
+            if (p.ParkingShoulder > 0f)
+            {
+                float sep = p.TravelHalfWidth;
+                float paintFrom = Mathf.Max(run.From, 5f);
+                float paintTo = Mathf.Min(run.To, edge.Length - 5f);
+                if (sep > 0.1f && paintTo > paintFrom)
+                {
+                    var a = new Section(edge, paintFrom);
+                    for (float s = paintFrom; s < paintTo;)
+                    {
+                        float next = Mathf.Min(paintTo, s + 4f);
+                        var b = new Section(edge, next);
+                        if (Vector3.Dot(a.Right, b.Right) < .9998f)
+                        {
+                            next = Mathf.Min(next, s + 1.5f);
+                            b = new Section(edge, next);
+                        }
+                        Band(a, b, -sep - .06f, -sep + .06f, .025f, White);
+                        Band(a, b, sep - .06f, sep + .06f, .025f, White);
+                        s = next; a = b;
+                    }
                 }
             }
         }
