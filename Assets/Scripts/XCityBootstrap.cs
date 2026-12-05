@@ -283,6 +283,7 @@ namespace XCity
             }
             _ui = XCityUiRoot.Create(_cam, transform);
             _ui.SetBlur(_graphicsLevel >= 2);
+            _ui.ButtonClicked += () => _audio?.PlayClick();
 
             var canvasObj = new GameObject("HUDCanvas");
             canvasObj.AddComponent<UiAudio>().System = _audio;

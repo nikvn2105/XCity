@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using UnityEngine.UIElements;
 #if UNITY_EDITOR
@@ -34,6 +35,8 @@ namespace XCity
         internal VisualElement Top { get; private set; }
         internal VisualElement TopSafe { get; private set; }
         internal float PixelsPerUnit { get; private set; } = 1f;
+        // Raised for every UI Toolkit button click, so one place plays the click sound (UiAudio does it for uGUI).
+        internal event Action ButtonClicked;
 
         internal static XCityUiRoot Create(Camera camera, Transform parent)
         {
@@ -55,16 +58,17 @@ namespace XCity
             topDocument.panelSettings = ui._topSettings;
             host.SetActive(true);
 
-            (ui.Root, ui.Safe) = Layer(baseDocument);
-            (ui.Top, ui.TopSafe) = Layer(topDocument);
+            (ui.Root, ui.Safe) = ui.Layer(baseDocument);
+            (ui.Top, ui.TopSafe) = ui.Layer(topDocument);
             ui.Fit();
             return ui;
         }
 
-        private static (VisualElement Root, VisualElement Safe) Layer(UIDocument document)
+        private (VisualElement Root, VisualElement Safe) Layer(UIDocument document)
         {
             var root = document.rootVisualElement;
             root.pickingMode = PickingMode.Ignore;
+            root.RegisterCallback<ClickEvent>(OnClick);
             var safe = new VisualElement { name = "Safe", pickingMode = PickingMode.Ignore };
             safe.style.position = Position.Absolute;
             root.Add(safe);
@@ -104,6 +108,16 @@ namespace XCity
                 Destroy(_blur);
                 _blur = null;
                 GlassBackdrop.Source = null;
+            }
+        }
+
+        private void OnClick(ClickEvent evt)
+        {
+            for (var element = evt.target as VisualElement; element != null; element = element.parent)
+            {
+                if (element is not Button) continue;
+                ButtonClicked?.Invoke();
+                return;
             }
         }
 

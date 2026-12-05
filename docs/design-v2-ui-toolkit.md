@@ -148,6 +148,11 @@ Ghi dần theo từng PR.
   - trong lúc chuyển, mọi chỗ cần hỏi "ngón tay có đang trên giao diện không" phải gọi một hàm chung, kiểm cả hai hệ;
   - khi xong hết thì bỏ phần uGUI.
 - **Bản chụp xem trước** (`*Preview.cs`, `GridlessEvidence`) chuyển theo từng màn để CI vẫn chụp được ảnh làm bằng chứng.
+- **Hai lớp UI Toolkit** (`XCityUiRoot`, thêm 2026-12-05):
+  - `Root`/`Safe` vẽ dưới mọi canvas uGUI: thanh HUD của màn chơi;
+  - `Top`/`TopSafe` vẽ trên mọi canvas uGUI: thông báo, và các màn che màn chơi (menu, cài đặt, ngân sách, thống kê…) để phần uGUI cũ còn sót không đè lên;
+  - tiếng bấm cho mọi nút UI Toolkit đi qua `XCityUiRoot.ButtonClicked`, không tự gắn riêng.
+- **Ảnh chụp CI:** `.github/workflows/ui-evidence.yml` chụp mọi màn ghi trong `.github/ui-evidence-screens.txt` ở cỡ điện thoại 2000×923 và iPad 1120×840. PR nào đổi màn nào thì thêm dòng của màn đó.
 
 ## 8. Chia PR (thứ tự đề xuất)
 1. **Nền:**
