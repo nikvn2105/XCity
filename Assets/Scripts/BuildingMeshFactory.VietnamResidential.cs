@@ -299,8 +299,19 @@ namespace XCity
                         float left = -span * .42f + pane * bay;
                         int variant = (seed + floor * 3 + pane * 7 + side + 256) & 7;
                         Color32 tint = variant == 1 ? VnResGlassWarm : Darken(glass, .80f + variant * .035f);
+                        float sillY = floorY + floorH * .25f;
+                        float headY = floorY + floorH * .83f;
                         mesh.AddFacadeRect(center, size, side, left + .07f, left + bay - .07f,
-                            floorY + floorH * .25f, floorY + floorH * .83f, tint, BuildingSurface.Glazing);
+                            sillY, headY, tint, BuildingSurface.Glazing);
+                        if (detail && front)
+                        {
+                            float midpoint = left + bay * .5f;
+                            var projectingFrame = size + Vector3.forward * .14f;
+                            mesh.AddFacadeRect(center, projectingFrame, side, midpoint - .027f, midpoint + .027f,
+                                sillY, headY, mullion, BuildingSurface.Panel);
+                            mesh.AddFacadeRect(center, projectingFrame, side, left + .07f, left + bay - .07f,
+                                sillY + .53f, sillY + .58f, mullion, BuildingSurface.Panel);
+                        }
                     }
 
                     if (detail && front && (floor & 1) == 0)
@@ -347,6 +358,12 @@ namespace XCity
                 new Vector3(right, y + 1f, front), new Vector3(left, y + 1f, front),
                 Vector3.forward, Darken(glass, .91f), BuildingSurface.Panel);
             mesh.AddBox(new Vector3(x, y + 1.02f, front), new Vector3(width, .075f, .085f), VnResIronDark, slab);
+            mesh.AddQuad(new Vector3(left, y + .12f, facadeZ + .12f), new Vector3(left, y + .12f, front),
+                new Vector3(left, y + 1f, front), new Vector3(left, y + 1f, facadeZ + .12f),
+                Vector3.left, Darken(glass, .82f), BuildingSurface.Panel);
+            mesh.AddQuad(new Vector3(right, y + .12f, front), new Vector3(right, y + .12f, facadeZ + .12f),
+                new Vector3(right, y + 1f, facadeZ + .12f), new Vector3(right, y + 1f, front),
+                Vector3.right, Darken(glass, .82f), BuildingSurface.Panel);
         }
 
         private static void VnResParapet(MeshBuilder mesh, float x, float roofY, float z, float w, float d,
