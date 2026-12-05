@@ -1,0 +1,55 @@
+name: XCity campus evidence
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'Assets/Scripts/**'
+      - '.github/workflows/campus-evidence.yml'
+permissions:
+  contents: read
+concurrency:
+  group: campus-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  capture:
+    if: github.head_ref == 'v2/campus-and-bridges' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - run: echo '-define:XCITY_CAPTURE_PREVIEW' > Assets/csc.rsp
+      - uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-2022.3.47f1-Linux64-campuses-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: Library-2022.3.47f1-Linux64-
+      - uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: StandaloneLinux64
+          unityVersion: 2022.3.47f1
+          allowDirtyBuild: true
+          buildName: XCity
+          versioning: None
+      - name: Capture and verify both layouts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglu1-mesa
+          mkdir -p evidence
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 600 xvfb-run -a -s '-screen 0 2100x1050x24' \
+            build/StandaloneLinux64/XCity -force-glcore -force-gfx-direct -screen-fullscreen 0 \
+            -screen-width 2000 -screen-height 923 -logFile "$PWD/evidence/player.log" \
+            -xcityPreview "$PWD/evidence" -xcityCampuses || { grep -A 5 -E '(Exception|Error)' evidence/player.log | tail -30; exit 1; }
+          grep -q 'XCITY_CAMPUS_EVIDENCE pass' evidence/player.log
+          test "$(find evidence -name '*.png' | wc -l)" -eq 71
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: XCity-campuses
+          path: evidence/
