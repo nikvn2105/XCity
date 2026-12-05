@@ -1877,10 +1877,138 @@
             "height": 156
         },
         {
-            "key": "tool/diamond-interchange",
+            "key": "tool/rail-track",
             "page": 1,
             "x": 962,
             "y": 770,
+            "width": 156,
+            "height": 156
+        },
+        {
+            "key": "tool/bus-route",
+            "page": 1,
+            "x": 1122,
+            "y": 770,
+            "width": 156,
+            "height": 156
+        },
+        {
+            "key": "tool/rail-passenger-route",
+            "page": 1,
+            "x": 1282,
+            "y": 770,
+            "width": 156,
+            "height": 156
+        },
+        {
+            "key": "tool/rail-freight-route",
+            "page": 1,
+            "x": 1442,
+            "y": 770,
+            "width": 156,
+            "height": 156
+        },
+        {
+            "key": "tool/metro-route",
+            "page": 1,
+            "x": 1602,
+            "y": 770,
+            "width": 156,
+            "height": 156
+        },
+        {
+            "key": "tool/ferry-route",
+            "page": 1,
+            "x": 1762,
+            "y": 770,
+            "width": 156,
+            "height": 156
+        },
+        {
+            "key": "tool/district",
+            "page": 1,
+            "x": 2,
+            "y": 610,
+            "width": 156,
+            "height": 156
+        },
+        {
+            "key": "tool/power-line",
+            "page": 1,
+            "x": 162,
+            "y": 610,
+            "width": 156,
+            "height": 156
+        },
+        {
+            "key": "tool/water-pipe",
+            "page": 1,
+            "x": 322,
+            "y": 610,
+            "width": 156,
+            "height": 156
+        },
+        {
+            "key": "tool/slope-terrain",
+            "page": 1,
+            "x": 482,
+            "y": 610,
+            "width": 156,
+            "height": 156
+        },
+        {
+            "key": "tool/soften-terrain",
+            "page": 1,
+            "x": 642,
+            "y": 610,
+            "width": 156,
+            "height": 156
+        },
+        {
+            "key": "tool/road-street",
+            "page": 1,
+            "x": 802,
+            "y": 610,
+            "width": 156,
+            "height": 156
+        },
+        {
+            "key": "tool/road-oneway",
+            "page": 1,
+            "x": 962,
+            "y": 610,
+            "width": 156,
+            "height": 156
+        },
+        {
+            "key": "tool/road-highway",
+            "page": 1,
+            "x": 1122,
+            "y": 610,
+            "width": 156,
+            "height": 156
+        },
+        {
+            "key": "tool/road-pedestrian",
+            "page": 1,
+            "x": 1282,
+            "y": 610,
+            "width": 156,
+            "height": 156
+        },
+        {
+            "key": "tool/road-roundabout",
+            "page": 1,
+            "x": 1442,
+            "y": 610,
+            "width": 156,
+            "height": 156
+        },
+        {
+            "key": "tool/diamond-interchange",
+            "page": 1,
+            "x": 1602,
+            "y": 610,
             "width": 156,
             "height": 156
         }
