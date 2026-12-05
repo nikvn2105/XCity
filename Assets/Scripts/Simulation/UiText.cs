@@ -274,6 +274,12 @@ namespace XCity
         public const string SoftenTerrain = "Làm mượt";
         internal const string SlopeTerrainHint = "Chạm điểm đầu rồi chạm điểm cuối để tạo dốc đều";
         internal const string SoftenTerrainHint = "Kéo cọ qua vách dốc để làm mượt sườn đồi";
+        internal const string WaterSource = "Nguồn nước";
+        internal const string WaterSourceHint = "Chạm địa hình để đặt hồ nước đa cao độ (tự điền lòng chảo)";
+        internal const string WaterSourceRemove = "Xóa nguồn";
+        internal static string WaterSourceRadius(float radius) => $"R {radius:0} m";
+        internal static string WaterSourceReview(float elevation, float radius) =>
+            $"Nguồn nước · Mực +{elevation:0.0} m · Bán kính {radius:0} m";
         public const string TerraformHint = "Kéo chọn vùng, chỉnh ▲▼ rồi bấm Áp dụng";
 
         public const string LevelTerrainHint = "Kéo chọn vùng, chỉnh ▲▼ rồi bấm Áp dụng";

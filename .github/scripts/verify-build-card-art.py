@@ -62,6 +62,7 @@ def verify(directory):
         "tool/level-terrain-3d",
         "tool/slope-terrain",
         "tool/soften-terrain",
+        "tool/water-source-3d",
     }
     missing = expected_tools - keys
     assert not missing, f"Missing build card tool keys: {sorted(missing)}"

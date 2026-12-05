@@ -8,6 +8,9 @@ namespace XCity.V2
     {
         private readonly Transform _root;
         private readonly Material _surface, _glow, _fresh;
+        private GameObject _customWaterObj;
+        private Mesh _customWaterMesh;
+        private int _customWaterVersion = -1;
         private readonly RoadRibbonRenderer _roads;
         internal CityOverlayMode Overlay { get; set; }
         private readonly CityInfoOverlayV2 _info;
@@ -245,6 +248,7 @@ namespace XCity.V2
             _helicopters.Update(simStep, target);
             _emergencyEffects.Draw(target, _emergency);
             _roads.Refresh(camera, 8, simStep);
+            RefreshCustomWater();
             _zones.SetVisible(zoning);
             if (zoning) _zones.Update(new Bounds2D(target.x - 240, target.z - 240, target.x + 240, target.z + 240), zoningTint);
             _vehicles.Update();
@@ -414,6 +418,113 @@ namespace XCity.V2
                 return true;
             });
             City.Zones.ResolveOverlaps();
+        }
+
+
+        private void RefreshCustomWater()
+        {
+            var terrain = City.Terrain;
+            if (_customWaterVersion == terrain.WaterVersion) return;
+            _customWaterVersion = terrain.WaterVersion;
+            if (terrain.WaterSources.Count == 0)
+            {
+                if (_customWaterObj != null) _customWaterObj.SetActive(false);
+                return;
+            }
+            if (_customWaterObj == null)
+            {
+                _customWaterObj = new GameObject("Custom elevated water");
+                _customWaterObj.transform.SetParent(_root, false);
+                _customWaterMesh = new Mesh { name = "Custom elevated water", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+                _customWaterObj.AddComponent<MeshFilter>().sharedMesh = _customWaterMesh;
+                var mr = _customWaterObj.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = _fresh;
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            var builder = new MeshBuilder();
+            int n = terrain.VertexResolution;
+            float spacing = terrain.VertexSpacing;
+            var waterColor = new Color32(48, 136, 178, 224);
+            for (int x = 0; x < n - 1; x++)
+            for (int z = 0; z < n - 1; z++)
+            {
+                float w00 = terrain.LocalWaterHeightAtVertex(x * n + z);
+                float w10 = terrain.LocalWaterHeightAtVertex((x + 1) * n + z);
+                float w01 = terrain.LocalWaterHeightAtVertex(x * n + (z + 1));
+                float w11 = terrain.LocalWaterHeightAtVertex((x + 1) * n + (z + 1));
+                float level = Mathf.Max(Mathf.Max(w00, w10), Mathf.Max(w01, w11));
+                if (!(level > 0.05f)) continue;
+                float x0 = x * spacing, x1 = (x + 1) * spacing;
+                float z0 = z * spacing, z1 = (z + 1) * spacing;
+                builder.AddQuad(
+                    new Vector3(x0, level, z0),
+                    new Vector3(x0, level, z1),
+                    new Vector3(x1, level, z1),
+                    new Vector3(x1, level, z0),
+                    Vector3.up, waterColor);
+            }
+            builder.ApplyTo(_customWaterMesh);
+            _customWaterObj.SetActive(_customWaterMesh.vertexCount > 0);
+        }
+
+        internal void PlaceWaterSource(Vec2 center, float targetElevation, float radius)
+        {
+            var terrain = City.Terrain;
+            var beforeSources = new List<WaterSourceV2>(terrain.WaterSources);
+            var edits = new List<HeightEdit>();
+            if (terrain.SampleHeight(center.X, center.Z) >= targetElevation - 0.6f)
+            {
+                float carveR = Math.Max(8f, radius * 0.6f);
+                float spacing = terrain.VertexSpacing;
+                int max = terrain.VertexResolution - 1;
+                for (int x = Mathf.Max(0, Mathf.CeilToInt((center.X - carveR) / spacing)); x <= Mathf.Min(max, (center.X + carveR) / spacing); x++)
+                for (int z = Mathf.Max(0, Mathf.CeilToInt((center.Z - carveR) / spacing)); z <= Mathf.Min(max, (center.Z + carveR) / spacing); z++)
+                {
+                    float dist = (new Vec2(x * spacing, z * spacing) - center).Length;
+                    if (dist >= carveR) continue;
+                    float falloff = 1f - dist / carveR;
+                    int idx = x * terrain.VertexResolution + z;
+                    float oldH = terrain.Height(idx);
+                    float desired = targetElevation - 1.8f * (falloff * falloff * (3f - 2f * falloff));
+                    if (desired < oldH) edits.Add(new HeightEdit(idx, oldH, desired));
+                }
+            }
+            TerrainPatchDiff patch = edits.Count > 0 ? new TerrainPatchDiff(edits) : null;
+            patch?.Apply(terrain);
+            terrain.AddWaterSource(center.X, center.Z, targetElevation, radius);
+            var afterSources = new List<WaterSourceV2>(terrain.WaterSources);
+            RememberChange(() =>
+            {
+                if (patch != null && !patch.Matches(terrain, true)) return false;
+                patch?.Revert(terrain);
+                terrain.SetWaterSources(beforeSources);
+                return true;
+            }, () =>
+            {
+                if (patch != null && !patch.Matches(terrain, false)) return false;
+                patch?.Apply(terrain);
+                terrain.SetWaterSources(afterSources);
+                return true;
+            });
+            City.Zones.ResolveOverlaps();
+        }
+
+        internal bool RemoveNearestWaterSource(Vec2 center, float maxDistance)
+        {
+            var terrain = City.Terrain;
+            var beforeSources = new List<WaterSourceV2>(terrain.WaterSources);
+            if (!terrain.RemoveNearestWaterSource(center.X, center.Z, maxDistance, out _)) return false;
+            var afterSources = new List<WaterSourceV2>(terrain.WaterSources);
+            RememberChange(() =>
+            {
+                terrain.SetWaterSources(beforeSources);
+                return true;
+            }, () =>
+            {
+                terrain.SetWaterSources(afterSources);
+                return true;
+            });
+            return true;
         }
 
         internal bool RemoveBuilding(EntityId id)
@@ -691,6 +802,8 @@ namespace XCity.V2
         public void Dispose()
         {
             UnityEngine.Object.Destroy(_outerSea);
+            if (_customWaterMesh != null) UnityEngine.Object.Destroy(_customWaterMesh);
+            if (_customWaterObj != null) UnityEngine.Object.Destroy(_customWaterObj);
             _skirt?.Dispose();
             _vehicles?.Dispose(); _citizens?.Dispose(); _lights?.Dispose(); _rail?.Dispose();
             _info.Dispose();

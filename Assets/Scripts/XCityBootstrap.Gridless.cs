@@ -218,6 +218,7 @@ namespace XCity
                 BuildTool.LevelTerrain => UiText.LevelTerrainHint,
                 BuildTool.SlopeTerrain => UiText.SlopeTerrainHint,
                 BuildTool.SoftenTerrain => UiText.SoftenTerrainHint,
+                BuildTool.WaterSource => UiText.WaterSourceHint,
                 _ when UsingDeepZoning => UiText.DeepZoneHint,
                 _ when _activeBuildingModel != BuildingModel.Default => UiText.PlaceBuildingHintV2,
                 _ => UiText.PanHintV2
@@ -576,6 +577,7 @@ namespace XCity
             else if (_activeTool == BuildTool.RoadEdit) { OpenRoadEditV2(point); return; }
             else if (_activeTool == BuildTool.TrafficLight) { ReviewTrafficLightV2(point); return; }
             else if (_activeTool == BuildTool.Roundabout) { ReviewRoundaboutV2(point); return; }
+            else if (_activeTool == BuildTool.WaterSource) { ReviewWaterSourceV2(point); return; }
             else if (ManualPlacementToolV2)
             {
                 PreviewBuildingV2(p);
