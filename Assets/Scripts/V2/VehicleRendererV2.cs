@@ -98,6 +98,7 @@ namespace XCity.V2
 
         private static VehicleTemplate Template(VehicleAgent vehicle) => vehicle.Role switch
         {
+            VehicleRole.Car => VehicleMeshFactory.ResidentVehicle(vehicle.VisualVariant),
             VehicleRole.Bus => VehicleMeshFactory.RouteBus,
             VehicleRole.Garbage => VehicleMeshFactory.GarbageTruck,
             VehicleRole.Freight => VehicleMeshFactory.FreightTruck((vehicle.VisualVariant & 1) != 0),

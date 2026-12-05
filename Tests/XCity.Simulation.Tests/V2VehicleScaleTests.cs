@@ -175,5 +175,82 @@ namespace XCity.Simulation.Tests
                 }
             }
         }
+        [Fact]
+        public void ResidentVehicleVariantTableHasRoughlyHalfScootersWithTwoMetreLength()
+        {
+            int scooterCount = 0;
+            float expectedScooterLength = VehicleScaleCatalog.Get(VehicleModelKind.Scooter).Length;
+            Assert.Equal(2.00f, expectedScooterLength, 3);
+
+            for (byte v = 0; v < VehicleScaleCatalog.ResidentVariantCount; v++)
+            {
+                bool isScooter = VehicleScaleCatalog.IsResidentScooterVariant(v);
+                float simLength = VehicleSimulationV2.VehicleLength(VehicleRole.Car, v);
+                if (isScooter)
+                {
+                    scooterCount++;
+                    Assert.Equal(2.00f, simLength, 3);
+                }
+                else
+                {
+                    Assert.True(simLength >= 4.60f,
+                        $"Non-scooter resident variant {v} expected >= 4.60m, got {simLength}m.");
+                }
+            }
+
+            float scooterRatio = (float)scooterCount / VehicleScaleCatalog.ResidentVariantCount;
+            Assert.InRange(scooterRatio, 0.45f, 0.55f);
+        }
+
+        [Fact]
+        public void ScooterConvoySimulatesWithTwoMetreLengthAndSmoothCloseSpacing()
+        {
+            var network = new RoadNetworkV2();
+            var a = network.AddNode(new Vec3(100, 0, 100));
+            var b = network.AddNode(new Vec3(300, 0, 100));
+            network.AddEdge(a, b, CubicBezier3D.Line(new Vec3(100, 0, 100), new Vec3(300, 0, 100)), RoadKind.Street);
+
+            var graph = new LaneGraph();
+            graph.Build(network);
+            var signals = new TrafficSignalSystemV2(network, graph, 8);
+            var sim = new VehicleSimulationV2(network, graph, signals);
+
+            EdgeLane lane = default;
+            for (int i = 0; i < graph.EdgeLanes.Count; i++)
+            {
+                if (graph.EdgeLanes[i].Forward && (graph.EdgeLanes[i].AllowedAgents & RoadLaneAgents.Car) != 0)
+                {
+                    lane = graph.EdgeLanes[i];
+                    break;
+                }
+            }
+            Assert.True(lane.Id.IsValid);
+
+            // Spawn 3 Vietnamese urban scooters (variants 8, 9, 10) closely spaced on the same lane.
+            var s0 = sim.Spawn(VehicleRole.Car, new[] { lane.Id }, 60f, 8, 120f);
+            var s1 = sim.Spawn(VehicleRole.Car, new[] { lane.Id }, 55f, 9, 120f);
+            var s2 = sim.Spawn(VehicleRole.Car, new[] { lane.Id }, 50f, 10, 120f);
+
+            Assert.True(s0.IsValid && s1.IsValid && s2.IsValid);
+            Assert.True(sim.TryGetVehicle(s0, out var a0));
+            Assert.True(sim.TryGetVehicle(s1, out var a1));
+            Assert.True(sim.TryGetVehicle(s2, out var a2));
+            Assert.Equal(2.00f, a0.Length, 3);
+            Assert.Equal(2.00f, a1.Length, 3);
+            Assert.Equal(2.00f, a2.Length, 3);
+
+            for (int step = 0; step < 120; step++)
+            {
+                sim.Step(0.1f);
+                Assert.True(sim.TryGetVehicle(s0, out a0));
+                Assert.True(sim.TryGetVehicle(s1, out a1));
+                Assert.True(sim.TryGetVehicle(s2, out a2));
+                if (a0.Active && a1.Active)
+                    Assert.True((a0.Distance - a1.Distance) - 2.00f >= 0.95f);
+                if (a1.Active && a2.Active)
+                    Assert.True((a1.Distance - a2.Distance) - 2.00f >= 0.95f);
+            }
+        }
     }
 }
+
