@@ -14,6 +14,12 @@ namespace XCity.V2
         private static readonly Color32 Sand = new Color32(183, 165, 120, 255);
         private static readonly Color32 WetSand = new Color32(152, 141, 108, 255);
         private static readonly Color32 Rock = new Color32(124, 125, 113, 255);
+        private static readonly Color32 LowGrass = new Color32(104, 139, 72, 255);
+        private static readonly Color32 HillGrass = new Color32(72, 102, 63, 255);
+        private static readonly Color32 Alluvium = new Color32(135, 123, 75, 255);
+        private static readonly Color32 Summit = new Color32(163, 164, 153, 255);
+        private static readonly Color32 Riverbed = new Color32(45, 69, 69, 255);
+        private static readonly Color32 Shoal = new Color32(83, 134, 113, 255);
 
         internal TerrainChunkRendererV2(ContinuousHeightmap map, Action<Bounds2D> dirty)
         {
@@ -111,20 +117,50 @@ namespace XCity.V2
         {
             if (detail == ChunkDetail.Far) return;
             uint seed = unchecked((uint)(x * 73856093 ^ z * 19349663));
-            float px = (x + .15f + .7f * ((seed >> 8) & 255) / 255f) * 32;
-            float pz = (z + .15f + .7f * ((seed >> 16) & 255) / 255f) * 32;
-            var p = Point(px, pz);
-            if (p.y < .4f || _map.SampleSlope(px, pz) > .6f || _map.VertexSandCoverage(Index(px, pz)) > 128) return;
-            var point = new Vec2(px, pz);
-            network.QueryEdgesInRadius(point, 2, _nearby);
-            foreach (var id in _nearby)
+            int count = 1;
+            if (_map.TerrainRevision != 0)
             {
-                network.TryGetEdge(id, out var e);
-                e.Curve.ClosestPoint(point, out _, out float distanceSq);
-                float clearance = RoadProfile.Get(e.Kind).HalfWidth + 2;
-                if (distanceSq < clearance * clearance) return;
+                float cx = x * 32 + 16, cz = z * 32 + 16;
+                float moist = _map.FloodplainMoisture(Index(cx, cz));
+                float basin = MapGenerator.Noise(cx, cz, 124) * .68f + MapGenerator.Noise(cx + 69, cz + 117, 54) * .32f;
+                float density = basin + moist * .14f + Mathf.InverseLerp(9, 28, _map.SampleHeight(cx, cz)) * .10f;
+                if (density < .48f) return;
+                if (detail == ChunkDetail.Full) count = density > .68f ? 3 : density > .55f ? 2 : 1;
             }
-            TreeMeshFactory.AddWildTreeOverview(pages.Reserve(4000), p, 1.1f, seed, .5f);
+
+            for (int i = 0; i < count; i++)
+            {
+                uint tree = unchecked(seed + (uint)i * 2654435761u);
+                float px = (x + .15f + .7f * ((tree >> 8) & 255) / 255f) * 32;
+                float pz = (z + .15f + .7f * ((tree >> 16) & 255) / 255f) * 32;
+                var p = Point(px, pz);
+                int vertex = Index(px, pz);
+                if (p.y < .4f || _map.SampleSlope(px, pz) > .6f || _map.VertexSandCoverage(vertex) > 80) continue;
+                var point = new Vec2(px, pz);
+                if (_map.TerrainRevision != 0 && Vec2.DistanceSq(point, _map.StartPosition) < 110 * 110) continue;
+                network.QueryEdgesInRadius(point, 2, _nearby);
+                bool obstructed = false;
+                foreach (var id in _nearby)
+                {
+                    network.TryGetEdge(id, out var e);
+                    e.Curve.ClosestPoint(point, out _, out float distanceSq);
+                    float clearance = RoadProfile.Get(e.Kind).HalfWidth + 2;
+                    if (distanceSq >= clearance * clearance) continue;
+                    obstructed = true;
+                    break;
+                }
+                if (obstructed) continue;
+                if (_map.TerrainRevision == 0)
+                {
+                    TreeMeshFactory.AddWildTreeOverview(pages.Reserve(4000), p, 1.1f, tree, .5f);
+                    continue;
+                }
+                float roll = MapGenerator.Hash((int)px, (int)pz);
+                TreeSpecies species = p.y > 14 && roll < .73f ? TreeSpecies.Spruce :
+                    _map.FloodplainMoisture(vertex) > .4f && roll < .50f ? TreeSpecies.Poplar :
+                    roll < .36f ? TreeSpecies.Birch : TreeSpecies.Oak;
+                TreeMeshFactory.AddWildTreeOverview(pages.Reserve(4000), p, 1.35f + .63f * roll, tree, species);
+            }
         }
 
         private Vector3 Point(float x, float z) => new Vector3(x, _map.SampleHeight(x, z), z);
@@ -136,11 +172,23 @@ namespace XCity.V2
             float sand = height >= 0 && slope <= ContinuousHeightmap.MaximumBeachGrade
                 ? map.VertexSandCoverage(index) / 255f : 0;
             float wetness = 1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0, 1.4f, height));
-            float rock = Mathf.InverseLerp(.25f, .9f, slope);
+            bool continuous = map.TerrainRevision != 0;
+            float rock = continuous ? Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.49f, .75f, slope)) :
+                Mathf.InverseLerp(.25f, .9f, slope);
             Color beach = Color.Lerp(Sand, WetSand, wetness);
-            Color color = Color.Lerp(Color.Lerp(Grass, beach, sand), Rock, rock);
-            // On Terrain vertices, alpha carries grass coverage for the procedural shader tint.
-            color.a = (1f - sand) * (1f - rock);
+            float alluvium = continuous ? map.FarmlandSuitability(index, height, slope) *
+                map.FloodplainMoisture(index) : 0;
+            Color grass = continuous ? Color.Lerp(LowGrass, HillGrass, Mathf.InverseLerp(4, 24, height)) : Grass;
+            grass = Color.Lerp(grass, Alluvium, alluvium);
+            float peak = continuous ? Mathf.SmoothStep(0, 1, Mathf.InverseLerp(31, 49, height)) : 0;
+            Color color = Color.Lerp(Color.Lerp(grass, beach, sand), Color.Lerp(Rock, Summit, peak), Mathf.Max(rock, peak));
+            // Alpha is procedural grass coverage on terrain vertices.
+            color.a = (1f - sand) * (1f - Mathf.Max(rock, peak)) * (1f - alluvium * .85f);
+            if (continuous && height < 0)
+            {
+                color = Color.Lerp(Riverbed, Shoal, Mathf.InverseLerp(-6, 0, height));
+                color.a = 0;
+            }
             return color;
         }
 
