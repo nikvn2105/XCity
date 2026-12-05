@@ -775,14 +775,13 @@ namespace XCity.V2
                     _waitingZones[(int)GrowthReason(slot)]++;
         }
 
-        private const float TubeHouseDevelopShare = 0.54f;
 
         private void Grow()
         {
             foreach (var id in _ids)
             {
                 ref var b = ref _buildings.GetSimulationRef(id);
-                int maxLevel = b.Model == BuildingModel.TubeHouse ? BuildingManagerV2.MaxTubeHouseLevel : 1 + (int)b.Density;
+                int maxLevel = b.Model == BuildingModel.TubeHouse ? BuildingManagerV2.MaxTubeHouseLevel : BuildingRules.IsVietnamResidential(b.Model) ? 1 : 1 + (int)b.Density;
                 if (!b.OwnerParcel.IsValid || b.Type != CellType.Residential || b.Level >= maxLevel ||
                     b.ResidentCount < HousingRules.Capacity(UtilitiesV2.Facts(b)) || !b.Powered || !b.Watered || !b.Sewered ||
                     EffectiveLandValue(b) < BuildingCatalog.MinLandValue(b.Density)) continue;
@@ -806,11 +805,19 @@ namespace XCity.V2
 
         private bool TryDevelopSlot(in ZoneSlot slot)
         {
-            if (slot.Category == ZoneCategory.Residential && slot.Density != ZoneDensity.High &&
-                NextRandom() < TubeHouseDevelopShare)
+            if (slot.Category == ZoneCategory.Residential)
             {
-                byte level = (byte)(1 + (int)(NextRandom() * BuildingManagerV2.MaxTubeHouseLevel));
-                return _buildings.TryDevelopTubeHouse(slot, level, out _);
+                if (slot.Density == ZoneDensity.Medium)
+                {
+                    byte level = (byte)(1 + (int)(NextRandom() * BuildingManagerV2.MaxTubeHouseLevel));
+                    return _buildings.TryDevelopTubeHouse(slot, level, out _);
+                }
+                if (slot.Density == ZoneDensity.Low)
+                {
+                    byte widthCells = (byte)(BuildingManagerV2.RuralHomeMinWidthCells +
+                        (int)(NextRandom() * (BuildingManagerV2.RuralHomeMaxWidthCells - BuildingManagerV2.RuralHomeMinWidthCells + 1)));
+                    return _buildings.TryDevelopRuralHome(slot, widthCells, out _);
+                }
             }
             return _buildings.TryDevelop(slot, out _);
         }

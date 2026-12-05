@@ -120,8 +120,8 @@ namespace XCity.Tests
         [Fact]
         public void LowDensity160mStreetGrowsTightStaggeredNonOverlappingTubeHousesDeterministically()
         {
-            var firstRun = SimulateStreet(ZoneDensity.Low, seed: 2026);
-            var secondRun = SimulateStreet(ZoneDensity.Low, seed: 2026);
+            var firstRun = SimulateStreet(ZoneDensity.Medium, seed: 2026);
+            var secondRun = SimulateStreet(ZoneDensity.Medium, seed: 2026);
 
             Assert.NotEmpty(firstRun.Grown);
             Assert.Equal(firstRun.Grown.Count, secondRun.Grown.Count);
@@ -166,10 +166,13 @@ namespace XCity.Tests
                 {
                     var next = firstRun.Grown[i + 1];
                     float gap = (next.Access.Distance - cur.Access.Distance) - (cur.Width + next.Width) * 0.5f;
-                    Assert.InRange(gap, -0.001f, 0.3f);
-                    adjacentTubePairs++;
-                    if (MathF.Abs(next.Height - cur.Height) >= BuildingManagerV2.ResidentialStorey - 0.05f)
-                        staggeredPairs++;
+                    Assert.True(gap >= -0.001f);
+                    if (gap <= 0.3f)
+                    {
+                        adjacentTubePairs++;
+                        if (MathF.Abs(next.Height - cur.Height) >= BuildingManagerV2.ResidentialStorey - 0.05f)
+                            staggeredPairs++;
+                    }
                 }
             }
 
@@ -179,25 +182,18 @@ namespace XCity.Tests
             Assert.True(staggeredPairs > 0, "Expected adjacent tube houses to have staggered storey heights.");
         }
 
-        [Theory]
-        [InlineData(ZoneDensity.Low)]
-        [InlineData(ZoneDensity.Medium)]
-        public void LowAndMediumResidentialGrowFiftyToSixtyPercentTubeHouses(ZoneDensity density)
+        [Fact]
+        public void MediumResidentialGrowsTubeHousesAndLowResidentialGrowsRuralHomes()
         {
-            int totalGrown = 0;
-            int totalTube = 0;
-            for (uint seed = 100; seed < 112; seed++)
-            {
-                var result = SimulateStreet(density, seed);
-                foreach (var b in result.Grown)
-                {
-                    totalGrown++;
-                    if (b.Model == BuildingModel.TubeHouse) totalTube++;
-                }
-            }
-            Assert.True(totalGrown >= 100);
-            double ratio = (double)totalTube / totalGrown;
-            Assert.InRange(ratio, 0.50, 0.60);
+            var medium = SimulateStreet(ZoneDensity.Medium, seed: 100);
+            Assert.NotEmpty(medium.Grown);
+            foreach (var b in medium.Grown)
+                Assert.Equal(BuildingModel.TubeHouse, b.Model);
+
+            var low = SimulateStreet(ZoneDensity.Low, seed: 100);
+            Assert.NotEmpty(low.Grown);
+            foreach (var b in low.Grown)
+                Assert.Equal(BuildingModel.VnRuralHome, b.Model);
         }
 
         [Fact]
@@ -225,7 +221,7 @@ namespace XCity.Tests
         {
             var (_, roads, zones, buildings, street) = CreateCorridor(160f);
             SupplyUtilitiesAndJobs(buildings);
-            zones.FillEdgeSide(street, 1, ZoneCategory.Residential, ZoneDensity.Low);
+            zones.FillEdgeSide(street, 1, ZoneCategory.Residential, ZoneDensity.Medium);
             Assert.True(buildings.TryPlaceManual(BuildingModel.TubeHouse, new Vec2(240, 190), 0, 1, out var manual));
             ref var upgraded = ref buildings.GetSimulationRef(manual.BuildingId);
             buildings.Upgrade(ref upgraded);

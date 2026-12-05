@@ -159,12 +159,13 @@ namespace XCity
             var bodySize = new Vector3(bodyW, wallH, bodyD);
             var detailSize = new Vector3(bodyW, wallH, bodyD + 0.02f);
 
-            // Ground floor: rolling shutter (cửa cuốn, variants 0 & 2) or folding iron gate (cửa xếp, variants 1 & 3).
+            // Ground floor: variant 3 commercial rolling shutter + signboard; 0 modern glass; 1 neoclassical iron; 2 breeze-block gate.
             float doorHalf = bodyW * 0.38f;
             const float doorTop = 2.58f;
-            bool rollingShutter = (variant & 1) == 0;
+            bool rollingShutter = variant == 3 || variant == 2;
             mesh.AddFacadeRect(bodyCenter, bodySize, 0, -doorHalf, doorHalf, 0.04f, doorTop,
-                rollingShutter ? TubeShutterMetal : TubeDoorRecess, BuildingSurface.Panel);
+                variant == 0 ? WindowGlass : rollingShutter ? TubeShutterMetal : TubeDoorRecess,
+                variant == 0 ? BuildingSurface.Glazing : BuildingSurface.Panel);
             mesh.AddFacadeRect(bodyCenter, detailSize, 0, -doorHalf - 0.06f, doorHalf + 0.06f,
                 doorTop, doorTop + 0.28f, trim, BuildingSurface.Panel);
             if (rollingShutter)
@@ -176,21 +177,27 @@ namespace XCity
                         sy, sy + 0.07f, TubeShutterLine, BuildingSurface.Panel);
                 }
             }
-            else
+            else if (variant == 1)
             {
                 for (int bar = -1; bar <= 1; bar++)
                 {
                     float bx = bar * doorHalf * 0.58f;
                     mesh.AddFacadeRect(bodyCenter, detailSize, 0, bx - 0.14f, bx + 0.14f,
-                        0.08f, doorTop - 0.04f, TubeGateTeal, BuildingSurface.Panel);
+                        0.08f, doorTop - 0.04f, VnResIronDark, BuildingSurface.Panel);
                 }
             }
+            if (variant == 3)
+            {
+                // Vibrant Vietnamese ground-floor shop signboard (biển hiệu)
+                mesh.AddBox(new Vector3(0f, doorTop + 0.55f, frontZ + 0.22f),
+                    new Vector3(bodyW * 0.94f, 0.72f, 0.24f), VnResSignRed, VnResGoldAccent);
+            }
 
-            // Upper floors: 0.90 m projecting balcony + glazed balcony door on front, window on rear, blank side walls.
+            // Upper floors: 4 distinct Vietnamese facade treatments + 0.90 m projecting balcony.
             float balconyW = bodyW * 0.92f;
-            Color32 balconyBody = (variant & 1) == 0 ? Darken(wall, 0.93f) : trim;
+            Color32 balconyBody = variant == 0 ? VnResWood : variant == 1 ? VnResIronDark : variant == 2 ? VnResPaving : trim;
             Color32 balconyFloor = Darken(ConcreteLight, 0.72f);
-            Color32 railAccent = (variant & 1) == 0 ? trim : Darken(wall, 0.80f);
+            Color32 railAccent = variant == 0 ? VnResGlassBlue : variant == 1 ? VnResGoldAccent : variant == 2 ? trim : Darken(wall, 0.80f);
             float balconyZ = frontZ + balconyDepth * 0.5f;
             var balconySize = new Vector3(balconyW, 1.05f, balconyDepth);
             for (int floor = 1; floor < storeys; floor++)
@@ -201,6 +208,29 @@ namespace XCity
                     wallSurface: BuildingSurface.Masonry, topSurface: BuildingSurface.Plain);
                 mesh.AddFacadeRect(balconyCenter, balconySize, 0, -balconyW * 0.46f, balconyW * 0.46f,
                     y0 + 0.88f, y0 + 1.02f, railAccent, BuildingSurface.Panel);
+
+                if (variant == 0)
+                {
+                    // Vertical warm-wood louvers (lam gỗ hiện đại)
+                    mesh.AddBox(new Vector3(-hx + 0.26f, y0 + storeyH * 0.5f, balconyZ + 0.18f),
+                        new Vector3(0.24f, storeyH - 0.2f, 0.18f), VnResWood, VnResWood);
+                    mesh.AddBox(new Vector3(hx - 0.26f, y0 + storeyH * 0.5f, balconyZ + 0.18f),
+                        new Vector3(0.24f, storeyH - 0.2f, 0.18f), VnResWood, VnResWood);
+                }
+                else if (variant == 1)
+                {
+                    // Neoclassical pilasters & iron railing bars
+                    mesh.AddBox(new Vector3(-hx + 0.22f, y0 + storeyH * 0.5f, frontZ + 0.10f),
+                        new Vector3(0.26f, storeyH, 0.20f), VnResLineWhite, VnResLineWhite);
+                    mesh.AddBox(new Vector3(hx - 0.22f, y0 + storeyH * 0.5f, frontZ + 0.10f),
+                        new Vector3(0.26f, storeyH, 0.20f), VnResLineWhite, VnResLineWhite);
+                }
+                else if (variant == 2)
+                {
+                    // Breeze-block screen accent (gạch bông gió)
+                    mesh.AddBox(new Vector3(hx - 0.55f, y0 + storeyH * 0.58f, balconyZ + 0.25f),
+                        new Vector3(bodyW * 0.34f, storeyH * 0.72f, 0.18f), VnResPaving, trim);
+                }
 
                 Color32 frontGlass = (floor + variant) % 3 == 0 ? LitWindowGlass : WindowGlass;
                 mesh.AddFacadeRect(bodyCenter, bodySize, 0, -bodyW * 0.34f, bodyW * 0.34f,

@@ -23,6 +23,7 @@ namespace XCity.V2
         public Vec3 Position;
         public float YawRadians, Width, Depth, Height;
         public byte Level, Style, UtilityOutput, EducationLevel, HousingStress;
+        public byte VisualVariant => Style;
         internal byte RuleLotWidth, RuleLotDepth;
         public Density Density;
         public RoadAccessPoint Access;
@@ -56,6 +57,8 @@ namespace XCity.V2
         internal const int MinTubeHouseStoreys = 3, MaxTubeHouseStoreys = 5;
         internal const byte MaxTubeHouseLevel = MaxTubeHouseStoreys - MinTubeHouseStoreys + 1;
         internal const byte TubeHouseMinDepthCells = 4, TubeHouseMaxDepthCells = 5;
+        internal const byte RuralHomeMinWidthCells = 4, RuralHomeMaxWidthCells = 6;
+        internal const byte RuralHomeMinDepthCells = 4, RuralHomeMaxDepthCells = 5;
 
         internal static int TubeHouseStoreys(byte level) =>
             Math.Clamp(MinTubeHouseStoreys + Math.Max(0, level - 1), MinTubeHouseStoreys, MaxTubeHouseStoreys);
@@ -195,6 +198,7 @@ namespace XCity.V2
             BuildingModel.TubeHouse => 1f,
             _ when BuildingRules.IsVietnamIndustrial(model) => 1f,
             _ when BuildingRules.IsVietnamCommercial(model) => 1f,
+            _ when BuildingRules.IsVietnamResidential(model) => 1f,
             BuildingModel.Office or BuildingModel.OfficeTower => CommercialGround / .91f,
             _ when BuildingRules.IsZoneBuildingType(type) => type == CellType.Residential ? 3f : 2.5f,
             _ when type == CellType.School => 3f,
@@ -216,7 +220,7 @@ namespace XCity.V2
                 return (campus.WidthM, campus.DepthM);
             if (model == BuildingModel.TubeHouse)
                 return (ZoneStripSystem.ZoneUnit, TubeHouseMaxDepthCells * ZoneStripSystem.ZoneUnit);
-            if (BuildingRules.IsVietnamIndustrial(model) || BuildingRules.IsVietnamCommercial(model))
+            if (BuildingRules.IsVietnamIndustrial(model) || BuildingRules.IsVietnamCommercial(model) || BuildingRules.IsVietnamResidential(model))
             {
                 var fp = BuildingCatalog.Footprint(model);
                 return (fp.Width * ZoneStripSystem.ZoneUnit, fp.Depth * ZoneStripSystem.ZoneUnit);
@@ -324,8 +328,8 @@ namespace XCity.V2
                 b.Depth = 20;
             }
             failure = BuildingPlacementFailure.InvalidSite;
-            // BuildingModel uses consecutive values from Default to VnGradeATower (the last value).
-            if ((uint)model > (uint)BuildingModel.VnGradeATower || !float.IsFinite(p.X) || !float.IsFinite(p.Z) ||
+            // BuildingModel uses consecutive values from Default to VnMegaUrban (the last value).
+            if ((uint)model > (uint)BuildingModel.VnMegaUrban || !float.IsFinite(p.X) || !float.IsFinite(p.Z) ||
                 !float.IsFinite(yaw) || !(setback >= 0) || !float.IsFinite(setback)) return false;
             if (NeedsShore(model)) return TryQuoteShorePlacement(p, yaw, setback, ref b, out failure);
             if (NeedsRoad(model))
@@ -440,11 +444,34 @@ namespace XCity.V2
             return (byte)start;
         }
 
+        private byte PickVietnamResidentialStyle(Vec2 p, BuildingModel model, float searchRadius)
+        {
+            int count = model == BuildingModel.VnRuralHome ? 4 : 3;
+            _index.QueryRadius(p, searchRadius, _hits);
+            int mask = 0;
+            foreach (var id in _hits)
+            {
+                ref var other = ref _entities.GetRef(id);
+                if (other.Model == model && other.Style < count) mask |= 1 << other.Style;
+            }
+            int start = _entities.Count % count;
+            for (int i = 0; i < count; i++)
+            {
+                byte candidate = (byte)((start + i) % count);
+                if ((mask & (1 << candidate)) == 0) return candidate;
+            }
+            return (byte)start;
+        }
+
         private bool Prepare(ref BuildingEntity b, bool charge = true)
         {
             Vec2 p = b.Footprint.Center;
             b.Position = new Vec3(p.X, Terrain.SampleHeight(p.X, p.Z), p.Z);
-            b.Style = b.Model == BuildingModel.TubeHouse ? PickTubeHouseStyle(p) : PickStyleContinuous(p);
+            b.Style = b.Model == BuildingModel.TubeHouse
+                ? PickTubeHouseStyle(p)
+                : BuildingRules.IsVietnamResidential(b.Model)
+                    ? PickVietnamResidentialStyle(p, b.Model, MathF.Max(b.Width, b.Depth) + 16f)
+                    : PickStyleContinuous(p);
             return (!charge || AvailableFunds >= Cost(b)) && Fits(b);
         }
 
@@ -621,6 +648,21 @@ namespace XCity.V2
                 !_entities.TryGet(slot.OccupyingBuilding, out var neighbor) || neighbor.Model != BuildingModel.TubeHouse)
                 return 0;
             return 1 << neighbor.Level;
+        }
+
+        internal bool TryDevelopRuralHome(in ZoneSlot frontage, byte preferredWidthCells, out BuildingPlacementUndo command)
+        {
+            byte startWidth = Math.Clamp(preferredWidthCells, RuralHomeMinWidthCells, RuralHomeMaxWidthCells);
+            for (int step = 0; step <= RuralHomeMaxWidthCells - RuralHomeMinWidthCells; step++)
+            {
+                byte width = (byte)(RuralHomeMinWidthCells + ((startWidth - RuralHomeMinWidthCells + step) %
+                    (RuralHomeMaxWidthCells - RuralHomeMinWidthCells + 1)));
+                for (byte depth = RuralHomeMaxDepthCells; depth >= RuralHomeMinDepthCells; depth--)
+                    if (TryPlaceOnParcel(frontage.EdgeId, frontage.Side, frontage.Col, width, depth,
+                        BuildingModel.VnRuralHome, true, out command)) return true;
+            }
+            command = null;
+            return false;
         }
 
         internal void MigrateBuildingScale(EntityId id)
@@ -1159,6 +1201,133 @@ namespace XCity.V2
             serviceGatePos = ToWorld(building, -w * 0.44f, d * 0.44f);
             dockPos = ToWorld(building, (x0 + x1) * 0.5f, (z0 + z1) * 0.5f);
             dockForward = new Vec3(towardRoad.X, 0f, towardRoad.Z);
+        }
+    }
+
+    public static class VietnamResidentialLayout
+    {
+        public static int ParkingBayCount(BuildingModel model) => model switch
+        {
+            BuildingModel.VnRuralHome => 2,
+            BuildingModel.VnTownhouseRow => 6,
+            BuildingModel.VnMiniApartment => 6,
+            BuildingModel.VnVillaCompound => 8,
+            BuildingModel.VnSocialHousing => 12,
+            BuildingModel.VnMidriseCondo => 16,
+            BuildingModel.VnLuxuryCondo => 20,
+            BuildingModel.VnMegaUrban => 24,
+            _ => 0
+        };
+
+        public static bool HasBasementRamp(BuildingModel model) =>
+            model is BuildingModel.VnMidriseCondo or BuildingModel.VnLuxuryCondo or BuildingModel.VnMegaUrban;
+
+        public static float GateLocalX(BuildingModel model, float width) => model switch
+        {
+            BuildingModel.VnRuralHome => -width * 0.22f,
+            BuildingModel.VnTownhouseRow => 0f,
+            BuildingModel.VnMiniApartment => 0f,
+            BuildingModel.VnVillaCompound => -width * 0.18f,
+            BuildingModel.VnSocialHousing => 0f,
+            BuildingModel.VnMidriseCondo => -width * 0.24f,
+            BuildingModel.VnLuxuryCondo => 0f,
+            BuildingModel.VnMegaUrban => 0f,
+            _ => 0f
+        };
+
+        public static float GateLocalZ(float depth) => depth * 0.5f - 1.2f;
+
+        public static void ParkingBounds(BuildingModel model, float width, float depth,
+            out float x0, out float x1, out float z0, out float z1)
+        {
+            switch (model)
+            {
+                case BuildingModel.VnRuralHome:
+                    x0 = -width * 0.34f; x1 = width * 0.10f;
+                    z0 = depth * 0.14f; z1 = depth * 0.40f;
+                    break;
+                case BuildingModel.VnTownhouseRow:
+                    x0 = -width * 0.40f; x1 = width * 0.40f;
+                    z0 = depth * 0.24f; z1 = depth * 0.42f;
+                    break;
+                case BuildingModel.VnMiniApartment:
+                    x0 = -width * 0.36f; x1 = width * 0.36f;
+                    z0 = depth * 0.16f; z1 = depth * 0.40f;
+                    break;
+                case BuildingModel.VnVillaCompound:
+                    x0 = -width * 0.38f; x1 = width * 0.38f;
+                    z0 = -depth * 0.08f; z1 = depth * 0.36f;
+                    break;
+                case BuildingModel.VnSocialHousing:
+                    x0 = -width * 0.42f; x1 = width * 0.42f;
+                    z0 = depth * 0.22f; z1 = depth * 0.42f;
+                    break;
+                case BuildingModel.VnMidriseCondo:
+                    x0 = -width * 0.42f; x1 = width * 0.42f;
+                    z0 = depth * 0.20f; z1 = depth * 0.42f;
+                    break;
+                case BuildingModel.VnLuxuryCondo:
+                    x0 = -width * 0.44f; x1 = width * 0.44f;
+                    z0 = depth * 0.22f; z1 = depth * 0.43f;
+                    break;
+                default: // VnMegaUrban
+                    x0 = -width * 0.44f; x1 = width * 0.44f;
+                    z0 = depth * 0.24f; z1 = depth * 0.44f;
+                    break;
+            }
+        }
+
+        public static Vec3 ToWorld(in BuildingEntity building, float localX, float localZ, float localYOffset = 0f)
+        {
+            var right = building.Footprint.Axis;
+            var towardRoad = right.PerpLeft;
+            var p = building.Footprint.Center + right * localX + towardRoad * localZ;
+            return new Vec3(p.X, building.Position.Y + localYOffset, p.Z);
+        }
+
+        public static void ComputeParkingManeuver(in BuildingEntity home, int bay,
+            out Vec3 gatePos, out Vec3 aislePos, out Vec3 bayPos, out Vec3 bayForward)
+        {
+            int capacity = Math.Max(2, ParkingBayCount(home.Model));
+            int clampedBay = Math.Clamp(bay, 0, capacity - 1);
+            float w = home.Width;
+            float d = home.Depth;
+            var towardRoad = home.Footprint.Axis.PerpLeft;
+
+            // High-rise complexes route even bays down into their basement parking ramps.
+            if (HasBasementRamp(home.Model) && (clampedBay & 1) == 0)
+            {
+                bool dualRamp = home.Model is BuildingModel.VnLuxuryCondo or BuildingModel.VnMegaUrban;
+                float sideSign = dualRamp && ((clampedBay >> 1) & 1) == 1 ? 1f : -1f;
+                float rampX = sideSign * w * (home.Model == BuildingModel.VnMegaUrban ? 0.30f : 0.34f);
+                float gateX = dualRamp ? sideSign * w * 0.18f : GateLocalX(home.Model, w);
+                float rampTopZ = d * 0.34f;
+                float rampMouthZ = d * 0.14f;
+                gatePos = ToWorld(home, gateX, GateLocalZ(d));
+                aislePos = ToWorld(home, rampX, rampTopZ);
+                bayPos = ToWorld(home, rampX, rampMouthZ, -0.35f);
+                bayForward = new Vec3(-towardRoad.X, 0f, -towardRoad.Z);
+                return;
+            }
+
+            ParkingBounds(home.Model, w, d, out float x0, out float x1, out float z0, out float z1);
+            int rows = capacity >= 8 ? 2 : 1;
+            int cols = Math.Max(1, (capacity + rows - 1) / rows);
+            int row = clampedBay / cols;
+            int col = clampedBay % cols;
+
+            float usableW = Math.Max(3f, (x1 - x0) - 2.4f);
+            float colStep = cols > 1 ? usableW / (cols - 1) : 0f;
+            float lx = cols > 1 ? x0 + 1.2f + col * colStep : (x0 + x1) * 0.5f;
+            float aisleZ = rows == 2 ? (z0 + z1) * 0.5f : z1 - 0.8f;
+            float lz = rows == 2 ? (row == 0 ? z1 - 2.0f : z0 + 2.0f) : (z0 + z1) * 0.5f;
+
+            float gx = home.Model == BuildingModel.VnTownhouseRow ? lx : GateLocalX(home.Model, w);
+            gatePos = ToWorld(home, gx, GateLocalZ(d));
+            aislePos = ToWorld(home, lx, aisleZ);
+            bayPos = ToWorld(home, lx, lz);
+            float faceSign = rows == 2 && row == 1 ? -1f : 1f;
+            bayForward = new Vec3(towardRoad.X * faceSign, 0f, towardRoad.Z * faceSign);
         }
     }
 }

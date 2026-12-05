@@ -75,6 +75,14 @@ namespace XCity
         VnShophouseRow,
         VnShoppingPlaza,
         VnMegaMall,
-        VnGradeATower
+        VnGradeATower,
+        VnRuralHome,
+        VnTownhouseRow,
+        VnMiniApartment,
+        VnSocialHousing,
+        VnVillaCompound,
+        VnMidriseCondo,
+        VnLuxuryCondo,
+        VnMegaUrban
     }
 }

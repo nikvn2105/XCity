@@ -164,6 +164,21 @@ namespace XCity
                 };
                 return FindBuildArt(vnArtKey);
             }
+            if (BuildingRules.IsVietnamResidential(option.Model))
+            {
+                string vnArtKey = option.Model switch
+                {
+                    BuildingModel.VnRuralHome => "model/" + (int)BuildingModel.Villa,
+                    BuildingModel.VnTownhouseRow => "model/" + (int)BuildingModel.RowHouse + "/1",
+                    BuildingModel.VnMiniApartment => "model/" + (int)BuildingModel.RowHouse + "/2",
+                    BuildingModel.VnSocialHousing => "model/" + (int)BuildingModel.Apartment + "/1",
+                    BuildingModel.VnVillaCompound => "model/" + (int)BuildingModel.Villa + "/2",
+                    BuildingModel.VnMidriseCondo => "model/" + (int)BuildingModel.Apartment + "/2",
+                    BuildingModel.VnLuxuryCondo => "model/" + (int)BuildingModel.Apartment + "/3",
+                    _ => "model/" + (int)BuildingModel.Apartment
+                };
+                return FindBuildArt(vnArtKey);
+            }
             return option.Model == BuildingModel.Default ? default : FindBuildArt("model/" + (int)option.Model);
         }
 
