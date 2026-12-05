@@ -2,7 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Mục tiêu:** dựng phần nền UI Toolkit: panel tự co theo màn hình, font, icon, theme, bộ thành phần, kính mờ. Kèm một trang mẫu để Anh NiK thử trên iPhone. Chưa thay màn hình nào của game.
+**Mục tiêu:** dựng phần nền UI Toolkit: panel tự co theo màn hình, font, icon, theme, bộ thành phần, kính mờ. Chưa thay màn hình nào của game.
+
+**Đổi ngày 2026-12-05:** Anh NiK bỏ Task 6 (trang mẫu, nút thử trên máy, chụp CI) và không cần xem trước: CI xanh là gộp. Các kiểm tra của Task 6 chuyển sang phần chụp màn chơi ở PR 2.
 
 **Kiến trúc:**
 - `XCityUiRoot` (MonoBehaviour) tạo `UIDocument` với `PanelSettings` ở chế độ `ConstantPixelSize`.
@@ -13,7 +15,7 @@
 
 **Công nghệ:**
 - Unity 2022.3.47f1 UI Toolkit runtime (chỉ dùng API có trong 2021.3).
-- CommandBuffer của Built-in RP.
+- `OnRenderImage` của Built-in RP.
 - fontTools (Python) để cắt font icon.
 
 **Thiết kế gốc:** `docs/design-v2-ui-toolkit.md` (mục 3, 5, 7, 8).
@@ -52,7 +54,7 @@
 - **Icon:** Material Symbols Rounded nét viền (FILL 0, wght 400, GRAD 0, opsz 24), cắt thành `XCitySymbols.ttf`.
 - **Làm mờ:** chỉ bật ở đồ họa Cao và Rất cao (`_graphicsLevel >= 2`). Nếu iPhone 12 xuống dưới 30 FPS thì bỏ làm mờ.
 - **Phạm vi:** không đụng bảng thông tin công trình và bảng chọn công trình (chờ Codex đợt 0+1).
-- **Gộp:** chỉ gộp vào `main` khi Anh NiK nói "gộp".
+- **Gộp:** CI xanh thì gộp vào `main` (Anh NiK cho phép ngày 2026-12-05).
 
 ## Trọng tâm khi xem lại
 1. **Đổi mức đồ họa khi đang chơi.** Game đổi độ phân giải (0.6 / 0.8 / 1) bằng `Screen.SetResolution`, nhưng giao diện phải giữ đúng kích thước thật.
@@ -62,12 +64,12 @@
    - Task 1: test `MirroredCutoutSwapsInsets`.
    - Task 3: theo dõi `Screen.safeArea`.
 3. **Chạm quanh đảo kính.** Chạm vào bóng đổ hay khoảng trống quanh đảo phải tới được bản đồ; chạm lên đảo thì không.
-   - Task 6: kiểm tra `Covers` ở 3 điểm.
+   - PR 2 (chụp màn chơi): kiểm tra `Covers` ở 3 điểm.
 4. **Đổi Cao ↔ Trung bình nhiều lần khi kính đang hiện.** Không được hiện ô đen, không rò RenderTexture.
-   - Task 6: bật/tắt làm mờ 3 lần, số RenderTexture không tăng.
+   - PR 2 (chụp màn chơi): bật/tắt làm mờ 3 lần, số RenderTexture không tăng.
 5. **Chữ tiếng Việt.** Đủ dấu ở cả 4 độ đậm, có ký hiệu ₫, mọi ký tự trong `UiText` đều có glyph.
    - Task 2: script kiểm tra bảng ký tự của font.
-   - Task 6: chụp dòng chữ mẫu ở 4 độ đậm.
+   - PR 2 (chụp màn chơi): chụp dòng chữ mẫu ở 4 độ đậm.
 
 ## Cấu trúc file
 | File | Việc |
@@ -77,21 +79,16 @@
 | `Assets/Scripts/Ui/XCityUiRoot.cs` | UIDocument, PanelSettings, co giãn, vùng an toàn, `Covers`; hook build giữ shader |
 | `Assets/Scripts/Ui/XUi.cs` | Hàm dựng thành phần, `Segmented`, `Progress` |
 | `Assets/Scripts/Ui/Glass.cs` | `Glass`, `GlassShadow`, `GlassFill` |
-| `Assets/Scripts/Ui/UiBlur.cs` | CommandBuffer chụp và làm mờ khung cảnh |
-| `Assets/Scripts/Ui/UiGallery.cs` | Trang mẫu (tạm, xóa ở PR 2) |
-| `Assets/Scripts/XCityBootstrap.UiGalleryPreview.cs` | Chụp ảnh CI (`#if XCITY_CAPTURE_PREVIEW`) |
+| `Assets/Scripts/Ui/UiBlur.cs` | Làm mờ khung cảnh sau khi camera vẽ (`OnRenderImage`) |
 | `Assets/Resources/UI/XCityTheme.tss`, `XCityTokens.uss`, `XCityComponents.uss` | Theme |
 | `Assets/Resources/UI/Fonts/` | Be Vietnam Pro (4 độ đậm) + `OFL.txt`; `XCitySymbols.ttf` + giấy phép Apache 2.0 |
 | `Assets/Resources/XCityUiBlur.shader` | Shader làm mờ, 2 pass |
 | `.github/scripts/build-ui-fonts.py` | Cắt font icon từ `UiIcon.cs`, kiểm tra glyph cho `UiText` |
-| `.github/workflows/ui-toolkit-evidence.yml` | Chụp trang mẫu trên CI |
 
 **File sửa:**
 - `XCityBootstrap.cs`: `SetupHUD`, `IsPointerOverUI`;
-- `XCityBootstrap.Settings.cs`: nút thử, `SetBlur`;
-- `XCityBootstrap.Preview.cs`: cờ chụp;
+- `XCityBootstrap.Settings.cs`: `SetBlur`;
 - `UiIcon.cs`: thêm tên symbol;
-- `UiText.cs`;
 - csproj của test.
 
 ---
@@ -390,91 +387,12 @@ internal sealed class GlassBackdrop : VisualElement   // con của Glass, nằm 
 - [ ] **Step 3:** chạy CompileCheck (2 chế độ), test, kiểm tra meta → đạt.
 - [ ] **Step 4:** Commit `feat(ui): blurred glass backdrop at High graphics`
 
-### Task 6: Trang mẫu, nút thử trên máy, chụp CI
-
-**Files:**
-- Create: `Assets/Scripts/Ui/UiGallery.cs`, `Assets/Scripts/XCityBootstrap.UiGalleryPreview.cs` (+ `.meta`), `.github/workflows/ui-toolkit-evidence.yml`
-- Modify: `XCityBootstrap.Settings.cs`, `XCityBootstrap.Preview.cs`, `Assets/Scripts/Simulation/UiText.cs`
-
-**Interfaces:**
-- Consumes: mọi thứ ở Task 3–5.
-- Produces:
-  - `internal static VisualElement UiGallery.Build(XCityUiRoot ui, Action onClose)`;
-  - cờ dòng lệnh `-xcityUiGallery`;
-  - dòng log `XCITY_UI_GALLERY pass scale=… order=… blur=…`.
-
-**Nội dung trang mẫu:** mọi chữ thêm vào `UiText`.
-- **Đảo trên trái:** tiền "₫ 1.250.000", dân số "12.480".
-- **Đảo trên phải:** 3 nút icon (`Undo`, `Layers` đang bật, `Settings`).
-- **Bảng giữa** (rộng 560), có tiêu đề và nút đóng. Các hàng:
-  - nút: Áp dụng (chính), Hủy, Phá bỏ (nguy hiểm), một nút chính bị khóa;
-  - chọn tốc độ: `Pause` / `Play` / `FastForward`, đang chọn `Play`;
-  - chip: Đủ điện (tốt), Thiếu nước (cảnh báo), Đang cháy (nguy hiểm), Cấp 2;
-  - thanh tiến độ 0.62 kèm "Sức chứa 62%";
-  - dòng chữ mẫu "Đường Lê Lợi · Hà Nội · ₫ 1.250.000" ở 4 độ đậm;
-  - nút "Mở hộp thoại", mở `XUi.Dialog(UiText.UiKitConfirmTitle, UiText.UiKitConfirmMessage, …)`.
-
-**Nút thử trên máy:**
-- Vị trí: Cài đặt → Đồ họa, cùng hàng với nút FPS: "Xem thử giao diện mới".
-- Khi bấm: đóng cài đặt, mở trang mẫu đè lên thành phố đang chạy.
-- Chú thích trong code: `// shortcut: chỉ để thử PR 1 trên máy, xóa khi làm PR 2 (HUD)`.
-
-**Chụp CI** (theo mẫu `XCityBootstrap.UiKitPreview.cs`; lỗi thì `Application.Quit(1)`):
-1. **Kiểm tra lớp vẽ:**
-   - một canvas uGUI tạm (sortingOrder 0) có ô đỏ, đè lên ô xanh ngọc của UI Toolkit;
-   - đọc điểm ảnh ở tâm → phải đỏ (uGUI nằm trên), ghi `order=ugui-over`;
-   - xóa cả hai ô.
-2. **Ẩn canvas HUD cũ, mở trang mẫu, bật làm mờ**, chụp `gallery.png`. Kiểm tra:
-   - `Root.layout.width` lệch `Screen.width / PixelsPerUnit` dưới 1;
-   - nút icon có `layout` đúng 40×38 (chứng tỏ USS đã nạp);
-   - nhãn thân dùng font tên bắt đầu `BeVietnamPro`, icon dùng `XCitySymbols`;
-   - `Covers`:
-     - đúng ở tâm nút Áp dụng;
-     - sai ở chỗ trống giữa màn;
-     - sai ở điểm cách đáy đảo trên trái 4 đơn vị (nằm trong bóng đổ).
-3. **Tắt, bật, tắt làm mờ.** Số `RenderTexture` (`Resources.FindObjectsOfTypeAll<RenderTexture>().Length`) không tăng so với lúc tắt lần đầu. Chụp `gallery-flat.png`.
-4. **Mở hộp thoại**, chụp `gallery-dialog.png`. `Covers` đúng ở góc màn (nền tối chặn chạm).
-
-**Workflow:** chép `maps-rivers-evidence.yml`, đổi:
-- tên: `XCity UI Toolkit evidence`;
-- `paths`:
-  - `Assets/Scripts/Ui/**`
-  - `Assets/Scripts/XCityBootstrap.UiGalleryPreview.cs`
-  - `Assets/Resources/UI/**`
-  - `Assets/Resources/XCityUiBlur.shader`
-  - chính file workflow;
-- bỏ điều kiện `head_ref`, chỉ giữ điều kiện repo;
-- khóa cache có `-ui-`;
-- chạy 2 lần:
-  - `2000×923` → `evidence/phone`;
-  - `1120×840` → `evidence/tablet`;
-  - cả hai dùng cờ `-xcityUiGallery`;
-- cần thấy 2 dòng `XCITY_UI_GALLERY pass` và 6 file PNG;
-- artifact: `XCity-ui-toolkit`.
-
-- [ ] **Step 1:** Thêm chữ vào `UiText`, viết `UiGallery`, nút thử trong Settings.
-- [ ] **Step 2:** Viết phần chụp và cờ.
-- [ ] **Step 3:** Viết workflow.
-- [ ] **Step 4:** chạy CompileCheck (2 chế độ), test, kiểm tra meta → đạt.
-- [ ] **Step 5:** Commit `feat(ui): component gallery, device check entry and CI capture`
+### Task 6: đã bỏ
+Anh NiK bỏ trang mẫu, nút thử trên máy và workflow chụp trang mẫu (2026-12-05). Các kiểm tra lớp vẽ, `Covers`, RenderTexture và font chuyển sang phần chụp màn chơi ở PR 2.
 
 ### Task 7: Kiểm tra và mở PR
 - [ ] **Step 1:** Chạy lại toàn bộ: test, CompileCheck (2 chế độ), `verify-unity-meta.py`. Đổi trạng thái `docs/design-v2-ui-toolkit.md` thành "đã duyệt".
 - [ ] **Step 2:** Push `claude/trusting-einstein-1p5whu`, mở PR vào `main`. Theo dõi CI:
   - test mô phỏng;
   - biên dịch Unity;
-  - UI Toolkit evidence.
-- [ ] **Step 3:** Tải artifact, xem đủ 6 ảnh:
-  - chữ nét, đủ dấu, không có ô vuông thay icon;
-  - kính mờ thấy thành phố đúng chiều (trời ở trên);
-  - bóng mềm;
-  - nội dung nằm trong vùng an toàn.
-
-  Lỗi thì sửa và đẩy lại.
-- [ ] **Step 4:** Báo Anh NiK cách thử trên iPhone:
-  1. chạy workflow "Build XCity iOS (.ipa)" trên nhánh này;
-  2. bật hiện FPS, chọn đồ họa Cao;
-  3. mở "Xem thử giao diện mới", để khoảng 1 phút: từ 30 FPS trở lên thì giữ làm mờ, dưới thì bỏ;
-  4. thử bấm nút, nhìn chữ.
-
-  Báo rõ những gì chưa kiểm tra. Chờ Anh NiK nói "gộp".
+- [ ] **Step 3:** CI xanh thì gộp vào `main`, không chờ thử trên máy. Báo rõ những gì chưa kiểm tra.

@@ -41,7 +41,7 @@ Anh NiK thấy giao diện hiện tại thô. Khi xem ảnh chụp CI (điện t
 - Mọi file asset mới phải có `.meta` (kiểm bằng `python3 .github/scripts/verify-unity-meta.py`).
 - Các điều khiển dựng sẵn của UI Toolkit (ô nhập chữ, thanh cuộn, thanh trượt) cần một file theme `.tss` khi chạy trong game. Chỉ tạo `PanelSettings` bằng code mà không có theme thì các điều khiển này mất hình dáng, ví dụ thanh trượt và thanh cuộn không nhìn thấy. Có thể tự viết đủ USS cho chúng để thay theme.
 - Biểu đồ thống kê không dùng được `Painter2D`, vì API này mới có từ 2022.1. Vẽ bằng `generateVisualContent` với API có ở 2021.3.
-- Đợt 0+1 của Codex (khuôn viên và phần mở rộng) đụng tới bảng thông tin và thanh chọn công trình. Hai màn này làm sau khi đợt đó gộp.
+- Đợt 0+1 của Codex (khuôn viên và phần mở rộng) đụng tới bảng thông tin và thanh chọn công trình. Hai màn này làm sau khi đợt đó gộp (đã gộp ở PR #216).
 
 ## 4. Cách làm đã cân nhắc
 1. **Làm mới phần nhìn trên nền uGUI hiện có, rồi sắp lại bố cục từng màn.** Rủi ro thấp, thấy kết quả sớm. Khuyết điểm: làm kính mờ và hiệu ứng tốn công hơn. (Em khuyên cách này.)
@@ -135,11 +135,14 @@ Số tiền, số dân và giờ không được nhảy độ rộng khi số th
 - Không hiện mã nội bộ.
 - Công trình đang chọn có viền màu nhấn 2pt, cộng một quầng nhấn nhạt 5pt.
 
-**Các màn còn lại** (chọn công trình, thanh duyệt đường, menu, hộp thoại, cài đặt, thống kê, ngân sách, chính sách, quận, hướng dẫn) chưa có bản mẫu. Mỗi màn được dựng mẫu trên trang thiết kế, Anh NiK duyệt, rồi ghi thông số bổ sung vào tài liệu này trước khi code. Màn nào cũng dùng đúng màu, chữ, bo góc ở trên.
+**Các màn còn lại** (chọn công trình, thanh duyệt đường, menu, hộp thoại, cài đặt, thống kê, ngân sách, chính sách, quận, hướng dẫn) chưa có bản mẫu. Anh NiK không cần xem trước (2026-12-05): người làm tự dựng, dùng đúng màu, chữ, bo góc ở trên, rồi ghi thông số chính vào mục 6b.
+
+## 6b. Thông số các màn tự dựng
+Ghi dần theo từng PR.
 
 ## 7. Cách chuyển đổi
 - **Thay dần từng màn, không có công tắc bật/tắt giao diện mới.** Game mới mở thử nghiệm, chưa phát hành, nên chấp nhận giao diện cũ và mới cùng tồn tại trong vài tuần. Ví dụ: từ PR 2 tới PR 4, bảng thông tin cũ sẽ mở trên màn chơi mới. PR nào chuyển màn nào thì xóa luôn code uGUI của màn đó.
-- **Thử trên máy thật:** CI không đo được FPS trên điện thoại. Anh NiK thử trên iPhone ở PR 1 (kính mờ) và PR 2 (màn chơi), rồi báo FPS và độ dễ bấm.
+- **Thử trên máy thật:** CI không đo được FPS trên điện thoại. Anh NiK không cần thử trước khi gộp (2026-12-05): CI xanh và ảnh chụp CI đạt là gộp. FPS và độ dễ bấm Anh NiK báo sau khi chơi bản đã gộp.
 - **Phân biệt chạm giao diện với chạm bản đồ:**
   - hiện nay dùng `_hudRaycaster` (uGUI);
   - trong lúc chuyển, mọi chỗ cần hỏi "ngón tay có đang trên giao diện không" phải gọi một hàm chung, kiểm cả hai hệ;
@@ -153,8 +156,9 @@ Số tiền, số dân và giờ không được nhảy độ rộng khi số th
    - font Be Vietnam Pro và bộ biểu tượng mới;
    - các thành phần dùng chung: nút, nút biểu tượng, nhóm nút tốc độ, đảo/bảng kính, nhãn, thanh tiến độ, hộp thoại;
    - hàm chung phân biệt chạm giao diện với chạm bản đồ;
-   - làm thử kính mờ;
-   - chụp ảnh một trang trưng bày các thành phần.
+   - làm thử kính mờ.
+
+   Trang trưng bày thành phần đã bỏ (2026-12-05).
 2. **Màn chơi:** thanh trên, thanh xây dựng, câu nhắc, cảnh báo, cụm camera.
 3. **Công cụ:** thanh duyệt đường, công cụ giao thông công cộng, đường ống.
 4. **Bảng thông tin và chọn công trình**, sau khi đợt 0+1 của Codex gộp.
