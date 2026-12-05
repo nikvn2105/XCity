@@ -35,21 +35,33 @@ namespace XCity
             var factory = Place(BuildingModel.Factory, 155);
             var scene = new RestoredCityV2(new CityEconomyV2(buildings, districts), MapSpec.Classic,
                 new RailNetworkV2(512), null, null, default);
-            var stops = new[] { scene.Transit.FindOrAddStop(street, 100, 1, out _), scene.Transit.FindOrAddStop(street, 205, 1, out _) };
-            if (!scene.Transit.TryCreateRoute(TransitModeV2.Bus, stops, "", out var route))
-                throw new InvalidOperationException("Could not set up the bus evidence route.");
             Enter(scene);
             yield return null;
+            if (!CampusCatalog.TryGet(depot.Model, out var layout) || !layout.Exit.HasValue)
+                throw new InvalidOperationException("The depot needs two gates.");
+            var operations = _worldV2.TransitOperations;
+            var exit = operations.Gate(depot, true);
+            var entrance = operations.Gate(depot, false);
+            bool forward = entrance.Distance > exit.Distance;
+            int stopSide = 0;
+            foreach (var lane in scene.Lanes.EdgeLanes)
+                if (lane.EdgeId == street && lane.Forward == forward && (lane.AllowedAgents & RoadLaneAgents.Bus) != 0)
+                    stopSide = Math.Sign(lane.LateralOffset);
+            if (stopSide == 0) throw new InvalidOperationException("The fixture has no bus lane beside the depot.");
+            float sign = forward ? 1 : -1;
+            var stops = new[]
+            {
+                scene.Transit.FindOrAddStop(street, exit.Distance + sign * 3, (sbyte)stopSide, out _),
+                scene.Transit.FindOrAddStop(street, exit.Distance + sign * 45, (sbyte)stopSide, out _)
+            };
+            if (!scene.Transit.TryCreateRoute(TransitModeV2.Bus, stops, "", out var route))
+                throw new InvalidOperationException("Could not set up the bus evidence route.");
             for (int i = 0; i < 60 && !_worldV2.TryEvidenceBus(out _); i++)
                 _worldV2.Step(.1f);
             if (!_worldV2.TransitOperations.HasDepot(route.Value))
-            {
-                float minute = GameClock.ClockMinutes(GameClock.CycleAt(scene.Economy.TickCount, _worldV2.TickRemainder));
-                throw new InvalidOperationException("The evidence bus did not leave a depot. " +
-                    $"Clock={minute:F2} stops={scene.Transit.Stops.Count} depot={_worldV2.TransitOperations.DepotStatus(scene.Transit.Routes[0])}.");
-            }
-            if (!CampusCatalog.TryGet(depot.Model, out var layout) || !layout.Exit.HasValue)
-                throw new InvalidOperationException("The depot needs two gates.");
+                throw new InvalidOperationException($"The evidence bus did not leave a depot. Stops={scene.Transit.Stops.Count} " +
+                    $"depot={operations.DepotStatus(scene.Transit.Routes[0])} access={depot.Access.IsValid} " +
+                    $"edge={street} exit={exit.Distance:F2} entrance={entrance.Distance:F2} side={stopSide}.");
             AdvanceToGate(layout.Exit.Value);
             yield return Photograph("bus-departure", depot.Position, 75);
             for (int i = 0; i < 50; i++) _worldV2.Step(.1f);
