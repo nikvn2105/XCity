@@ -126,7 +126,7 @@ namespace XCity.V2
                 {
                     _edgeIndex.Add(EdgeIds[i], i);
                     roads.TryGetEdge(EdgeIds[i], out var edge);
-                    var profile = RoadProfile.Get(edge.Kind);
+                    var profile = RoadProfile.Get(edge);
                     bool forward = false, reverse = false;
                     int lanes = 0;
                     foreach (var lane in profile.Lanes)

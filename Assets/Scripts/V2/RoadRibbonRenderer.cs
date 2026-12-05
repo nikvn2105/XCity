@@ -249,7 +249,7 @@ namespace XCity.V2
                     if (dot > alignment) { taperMain = candidate; alignment = dot; }
                 }
             }
-            if (RoadProfile.Get(edge.Kind).MedianHalfWidth > 0)
+            if (RoadProfile.Get(edge).MedianHalfWidth > 0)
             {
                 _net.GetConnectedEdges(edge.StartNode, _medianArms);
                 if (_medianArms.Count >= 3 && !throughStart) medianStart = start + 2.5f;
@@ -424,7 +424,7 @@ namespace XCity.V2
         private void BuildEdgeRibbon(RoadEdge edge, Run run, ChunkDetail detail)
         {
             if (edge.Elevation == RoadElevationMode.Tunnel && !_overlay) return;
-            var profile = RoadProfile.Get(edge.Kind);
+            var profile = RoadProfile.Get(edge);
             float h = profile.HalfWidth, r = profile.RoadwayHalfWidth;
             bool full = detail == ChunkDetail.Full;
             bool deck = edge.Elevation is RoadElevationMode.Elevated or RoadElevationMode.Bridge;
@@ -465,7 +465,7 @@ namespace XCity.V2
                     float offset = divided ? 0 : r + profile.SidewalkWidth * .55f;
                     if (!divided && profile.SidewalkWidth == 0) continue;
                     var foot = cut.At(offset, Curb);
-                    if (mark % 2 == 0 || edge.Kind == RoadKind.Highway || edge.Elevation != RoadElevationMode.Ground)
+                    if (mark % 2 == 0 || !profile.HasTreesDecoration || edge.Kind == RoadKind.Highway || edge.Elevation != RoadElevationMode.Ground)
                         Lamp(foot);
                     else TreeMeshFactory.AddStreetTree(_mesh.Reserve(4000), foot, .55f, (uint)(mark + edge.Id.Index * 67), 2.3f);
                 }

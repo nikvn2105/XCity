@@ -350,7 +350,7 @@ namespace XCity.V2
             {
                 if (!City.Roads.TryGetEdge(id, out var edge) || edge.Elevation == RoadElevationMode.Tunnel) continue;
                 edge.Curve.ClosestPoint(point, out _, out float squared);
-                float width = RoadProfile.Get(edge.Kind).HalfWidth;
+                float width = RoadProfile.Get(edge).HalfWidth;
                 if (squared > width * width || squared >= closest) continue;
                 road = edge;
                 closest = squared;

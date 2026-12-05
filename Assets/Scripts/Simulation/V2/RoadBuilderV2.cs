@@ -120,7 +120,7 @@ namespace XCity.V2
                     if (Vec2.Dot(mainTangent, otherTangent) > -.9999f) return RoadBuildFailure.RampNeedsHighwayBody;
                 }
             }
-            var profile = RoadProfile.Get(plan.BuiltKind);
+            var profile = RoadProfile.Get(plan.BuiltKind, req.LaneFlags);
             bool anchoredStart = req.StartNode.IsValid || req.StartSplitEdge.IsValid;
             bool anchoredEnd = req.EndNode.IsValid || req.EndSplitEdge.IsValid;
             bool deckStart = !ramp && IsDeckStart();
@@ -279,7 +279,7 @@ namespace XCity.V2
                     // Decks can overlap laterally even when their centerlines never cross.
                     if (!taperHighway && hits.Count == 0 && (mode != RoadElevationMode.Ground || e.Elevation != RoadElevationMode.Ground))
                     {
-                        float width = profile.HalfWidth + RoadProfile.Get(e.Kind).HalfWidth;
+                        float width = profile.HalfWidth + RoadProfile.Get(e).HalfWidth;
                         foreach (var sample in centerline)
                         {
                             e.Curve.ClosestPoint(XZ(sample), out float nearT, out float distanceSq);
@@ -486,7 +486,7 @@ namespace XCity.V2
                 if (p.GradingCenterline != null)
                 {
                     var edits = new List<HeightEdit>();
-                    TerrainCutAndFill.ApplyRoadGrading(terrain, p.GradingCenterline, RoadProfile.Get(p.BuiltKind).HalfWidth, 2, edits);
+                    TerrainCutAndFill.ApplyRoadGrading(terrain, p.GradingCenterline, RoadProfile.Get(p.BuiltKind, p.Request.LaneFlags).HalfWidth, 2, edits);
                     n.AttachGrading(terrain, new TerrainPatchDiff(edits));
                 }
             });
@@ -587,22 +587,34 @@ namespace XCity.V2
 
         public const int DiamondInterchangeCost = 8600;
 
-        // One undoable command changes the road type and the lane edits of a single edge.
+        // One undoable command changes the road type, lane configuration and lane edits of a single edge.
         public static bool TryEditEdge(RoadNetworkV2 network, EntityId edgeId, RoadKind kind, RoadEditFlags flags,
+            out RoadBuildUndoRecord undo, out RoadBuildFailure failure)
+        {
+            byte laneFlags = network != null && network.TryGetEdge(edgeId, out var current) ? current.LaneFlags : (byte)0;
+            return TryEditEdge(network, edgeId, kind, laneFlags, flags, out undo, out failure);
+        }
+
+        public static bool TryEditEdge(RoadNetworkV2 network, EntityId edgeId, RoadKind kind, byte laneFlags, RoadEditFlags flags,
             out RoadBuildUndoRecord undo, out RoadBuildFailure failure)
         {
             undo = null;
             failure = RoadBuildFailure.InvalidUpgrade;
             if (network == null || !network.TryGetEdge(edgeId, out var edge) || (byte)kind > (byte)RoadKind.HighwayRamp) return false;
+            byte mergedFlags = (byte)((edge.LaneFlags & ~RoadProfile.CustomProfileMask) | (laneFlags & RoadProfile.CustomProfileMask));
             if (kind != edge.Kind)
             {
                 if (IsHighwayKind(edge.Kind) || IsHighwayKind(kind)) return false;
-                failure = Shape(edge.Curve, RoadProfile.Get(kind));
+            }
+            if (kind != edge.Kind || mergedFlags != edge.LaneFlags)
+            {
+                failure = Shape(edge.Curve, RoadProfile.Get(kind, mergedFlags, flags));
                 if (failure != RoadBuildFailure.None) return false;
             }
             failure = RoadBuildFailure.None;
-            if (kind == edge.Kind && flags == edge.EditFlags) return true;
+            if (kind == edge.Kind && mergedFlags == edge.LaneFlags && flags == edge.EditFlags) return true;
             edge.Kind = kind;
+            edge.LaneFlags = mergedFlags;
             edge.EditFlags = flags;
             RoadBuildUndoRecord record = null;
             network.Execute(n =>
@@ -738,6 +750,111 @@ namespace XCity.V2
                 var p = XZ(center) + normal * offset;
                 return new Vec3(p.X, !over && terrain != null ? terrain.SampleHeight(p.X, p.Z) : y, p.Z);
             }
+        }
+
+        public const float RoundaboutSmallRadius = 14f;
+        public const float RoundaboutMediumRadius = 20f;
+        public const float RoundaboutLargeRadius = 28f;
+
+        public static int QuoteRoundaboutCost(float radius) => (int)Math.Ceiling(2f * MathF.PI * radius * RoadProfile.Get(RoadKind.OneWay).CostPerMeter);
+
+        /// <summary>
+        /// Converts a degree >= 3 junction node into a one-way circular roundabout with atomic Undo/Redo.
+        /// </summary>
+        public static bool TryConvertJunctionToRoundabout(RoadNetworkV2 network, ContinuousHeightmap terrain,
+            EntityId nodeId, float radius, out RoadBuildUndoRecord undo, out RoadBuildFailure failure)
+        {
+            undo = null;
+            failure = RoadBuildFailure.InvalidTarget;
+            if (network == null || !network.TryGetNode(nodeId, out var centerNode) || centerNode.IsMapGate) return false;
+            if (!(radius >= 10f) || radius > 40f) return false;
+
+            var edgeIds = new List<EntityId>();
+            network.GetConnectedEdges(nodeId, edgeIds);
+            if (edgeIds.Count < 3) return false;
+
+            var arms = new List<(RoadEdge Edge, bool StartsAtCenter, float Angle, float SplitT, Vec3 RingPoint)>(edgeIds.Count);
+            for (int i = 0; i < edgeIds.Count; i++)
+            {
+                if (!network.TryGetEdge(edgeIds[i], out var edge)) return false;
+                if (edge.Kind == RoadKind.Highway || edge.Kind == RoadKind.HighwayRamp) return false;
+                if (edge.Length < radius + 10f) { failure = RoadBuildFailure.TooShort; return false; }
+                bool starts = edge.StartNode == nodeId;
+                float s = starts ? radius : edge.Length - radius;
+                edge.Curve.SampleAtDistance(s, out var ringPt, out var tangent);
+                float splitT = edge.Curve.ParameterAtDistance(s);
+                if (splitT <= 0.02f || splitT >= 0.98f) { failure = RoadBuildFailure.TooShort; return false; }
+                var outward = new Vec2(ringPt.X - centerNode.Position.X, ringPt.Z - centerNode.Position.Z);
+                if (outward.LengthSq < 1e-4f) return false;
+                float angle = MathF.Atan2(outward.Z, outward.X);
+                arms.Add((edge, starts, angle, splitT, ringPt));
+            }
+            arms.Sort((a, b) => a.Angle.CompareTo(b.Angle));
+
+            // Check minimum angular spacing between ring nodes.
+            for (int i = 0; i < arms.Count; i++)
+            {
+                float a0 = arms[i].Angle;
+                float a1 = i + 1 < arms.Count ? arms[i + 1].Angle : arms[0].Angle + 2f * MathF.PI;
+                if (a1 - a0 < 0.25f) { failure = RoadBuildFailure.AngleTooSharp; return false; }
+            }
+
+            RoadBuildUndoRecord record = null;
+            float ringY = centerNode.Position.Y;
+            network.Execute(n =>
+            {
+                record = new RoadBuildUndoRecord(n);
+                var ringNodes = new EntityId[arms.Count];
+                for (int i = 0; i < arms.Count; i++)
+                {
+                    var arm = arms[i];
+                    var pos = new Vec3(
+                        centerNode.Position.X + MathF.Cos(arm.Angle) * radius,
+                        ringY,
+                        centerNode.Position.Z + MathF.Sin(arm.Angle) * radius);
+                    ringNodes[i] = n.AddNode(pos, hasTrafficLight: false, isMapGate: false);
+                }
+
+                // Replace each arm with its trimmed outer segment ending at its ring node.
+                for (int i = 0; i < arms.Count; i++)
+                {
+                    var arm = arms[i];
+                    n.RemoveEdge(arm.Edge.Id, pruneOrphanNodes: false);
+                    arm.Edge.Curve.Split(arm.SplitT, out var left, out var right);
+                    n.TryGetNode(ringNodes[i], out var rNode);
+                    if (arm.StartsAtCenter)
+                    {
+                        var trimmed = new CubicBezier3D(rNode.Position, right.P1, right.P2, right.P3);
+                        n.AddEdge(ringNodes[i], arm.Edge.EndNode, trimmed, arm.Edge.Kind, arm.Edge.Elevation, arm.Edge.LaneFlags, arm.Edge.EditFlags);
+                    }
+                    else
+                    {
+                        var trimmed = new CubicBezier3D(left.P0, left.P1, left.P2, rNode.Position);
+                        n.AddEdge(arm.Edge.StartNode, ringNodes[i], trimmed, arm.Edge.Kind, arm.Edge.Elevation, arm.Edge.LaneFlags, arm.Edge.EditFlags);
+                    }
+                }
+                n.RemoveNode(nodeId);
+
+                // Connect ring nodes counter-clockwise with circular Bezier OneWay arcs (NoCurbParking).
+                for (int i = 0; i < arms.Count; i++)
+                {
+                    int nextIdx = (i + 1) % arms.Count;
+                    float a0 = arms[i].Angle;
+                    float a1 = nextIdx == 0 ? arms[0].Angle + 2f * MathF.PI : arms[nextIdx].Angle;
+                    float dTheta = a1 - a0;
+                    float handle = (4f / 3f) * MathF.Tan(dTheta * 0.25f) * radius;
+                    n.TryGetNode(ringNodes[i], out var n0);
+                    n.TryGetNode(ringNodes[nextIdx], out var n1);
+                    var t0 = new Vec3(-MathF.Sin(a0), 0f, MathF.Cos(a0));
+                    var t1 = new Vec3(-MathF.Sin(a1), 0f, MathF.Cos(a1));
+                    var arc = new CubicBezier3D(n0.Position, n0.Position + t0 * handle, n1.Position - t1 * handle, n1.Position);
+                    n.AddEdge(ringNodes[i], ringNodes[nextIdx], arc, RoadKind.OneWay, RoadElevationMode.Ground, 0, RoadEditFlags.NoCurbParking);
+                }
+            });
+
+            undo = record;
+            failure = RoadBuildFailure.None;
+            return true;
         }
     }
 }

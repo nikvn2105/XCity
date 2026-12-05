@@ -201,7 +201,7 @@ namespace XCity.V2
                 _network.TryGetEdge(id, out var edge);
                 if (edge.Elevation != RoadElevationMode.Ground) continue;
 
-                var profile = RoadProfile.Get(edge.Kind);
+                var profile = RoadProfile.Get(edge);
                 JunctionSolver.GetEdgeMouths(_network, edge, out var startMouth, out var endMouth);
                 AddRoadSurface(edge, startMouth.TrimDistance, edge.Length - endMouth.TrimDistance, profile.HalfWidth);
                 nodes.Add(edge.StartNode);
@@ -279,7 +279,7 @@ namespace XCity.V2
                     (FollowsCurve(strip.Edge.Curve, old.Edge.Curve) || FollowsCurve(old.Edge.Curve, strip.Edge.Curve))))
                     sources.Add(old);
 
-            float width = RoadProfile.Get(strip.Edge.Kind).HalfWidth;
+            float width = RoadProfile.Get(strip.Edge).HalfWidth;
             for (int col = 0; col < strip.Columns; col++)
             {
                 strip.Edge.Curve.SampleAtDistance(strip.CenterDistance(col), out var pos, out var tangent);
@@ -632,7 +632,7 @@ namespace XCity.V2
             Vec2 heading = Xz(tangent).Normalized;
             Vec2 facing = heading.PerpRight * -side;
             float halfWidth = widthCols * HalfUnit, halfDepth = depthRows * HalfUnit;
-            Vec2 center = Xz(point) - facing * (RoadProfile.Get(strip.Edge.Kind).HalfWidth + halfDepth);
+            Vec2 center = Xz(point) - facing * (RoadProfile.Get(strip.Edge).HalfWidth + halfDepth);
             var footprint = new Obb2D(center, halfWidth, halfDepth, heading.X, heading.Z);
             if (IsObstructed(Inset(footprint))) return false;
             _parcelIndex.QueryBounds(footprint.GetBounds().Expand(SlotInset), _hits);

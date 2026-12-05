@@ -405,7 +405,7 @@ namespace XCity.V2
             foreach (var id in ids)
             {
                 network.TryGetEdge(id, out var edge);
-                var profile = RoadProfile.Get(edge.Kind);
+                var profile = RoadProfile.Get(edge);
                 int first = _lanes.Count;
                 _first.Add(id, first);
                 float a = trims[(edge.StartNode, id)], b = trims[(edge.EndNode, id)];
@@ -454,8 +454,10 @@ namespace XCity.V2
                     if (junction.Kind != JunctionKind.Bend && (a.Kind == RoadKind.Highway || b.Kind == RoadKind.Highway) &&
                         Vec2.Dot(incoming, outgoing) < 0) continue;
                     if (CrossesMedian(junction, a, b)) continue;
-                    for (int i = 0; i < RoadProfile.Get(a.Kind).Lanes.Length; i++)
-                        for (int j = 0; j < RoadProfile.Get(b.Kind).Lanes.Length; j++)
+                    int countA = _network.TryGetEdge(a.EdgeId, out var edgeA) ? RoadProfile.Get(edgeA).Lanes.Length : RoadProfile.Get(a.Kind).Lanes.Length;
+                    int countB = _network.TryGetEdge(b.EdgeId, out var edgeB) ? RoadProfile.Get(edgeB).Lanes.Length : RoadProfile.Get(b.Kind).Lanes.Length;
+                    for (int i = 0; i < countA; i++)
+                        for (int j = 0; j < countB; j++)
                         {
                             var from = _lanes[_first[a.EdgeId] + i];
                             var to = _lanes[_first[b.EdgeId] + j];

@@ -49,7 +49,7 @@ namespace XCity.V2
                 network.TryGetEdge(id, out var edge);
                 if (edge.Elevation == RoadElevationMode.Tunnel) continue;
                 var curve = edge.Curve;
-                var profile = RoadProfile.Get(edge.Kind);
+                var profile = RoadProfile.Get(edge);
                 float width = profile.HalfWidth;
                 int steps = Math.Max(1, (int)Math.Ceiling(curve.Length / 4));
                 float previousT = 0;

@@ -185,7 +185,7 @@ namespace XCity.V2
                     int count = Math.Max(1, (int)Math.Ceiling(edge.Length / 16));
                     var chunks = new List<EntityId>(count);
                     _edgeChunks.Add(edge.Id, chunks);
-                    float from = 0, half = RoadProfile.Get(edge.Kind).HalfWidth;
+                    float from = 0, half = RoadProfile.Get(edge).HalfWidth;
                     for (int i = 1; i <= count; i++)
                     {
                         float to = i == count ? 1 : edge.Curve.ParameterAtDistance(edge.Length * (i / (float)count));
