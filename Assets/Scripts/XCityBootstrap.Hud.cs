@@ -94,8 +94,9 @@ namespace XCity
             }
             SyncInspectedOutlineWidth();
             // The open picker and the zone controls fill the space above the dock and carry their own titles.
-            bool hint = _openBuildCategory == null && !BuildingStylePickerVisible && !BuildActionPanelOpen &&
-                Time.unscaledTime < _hintHideAt;
+            bool clear = _openBuildCategory == null && !BuildingStylePickerVisible && !BuildActionPanelOpen;
+            SetShown(_hintRow, clear);
+            bool hint = clear && Time.unscaledTime < _hintHideAt;
             _hint.EnableInClassList("x-hint--hidden", !hint);
             TickCameraPads(Mathf.Min(Time.unscaledDeltaTime, .05f));
         }

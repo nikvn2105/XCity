@@ -140,6 +140,9 @@ namespace XCity
             Rect safe = _ui.TopSafe.worldBound, screenRect = _ui.Top.worldBound;
             Expect(Inside(safe, screenRect), $"{screen}: the safe area {safe} leaves the screen {screenRect}.");
             Expect(Inside(panel.worldBound, safe), $"{screen}: the panel {panel.worldBound} leaves the safe area {safe}.");
+            var picked = panel.panel.Pick(panel.worldBound.center);
+            Expect(picked == panel || picked != null && panel.Contains(picked),
+                $"The {screen} panel is behind {Describe(picked)}.");
             VerifyChildren(panel, screen);
         }
 
