@@ -14,7 +14,9 @@ namespace XCity
             Application.runInBackground = true;
             if (HasTerrainArg("-xcityStreamlinedTools"))
             {
+                Application.logMessageReceived += QuitOnCaptureException;
                 yield return StreamlinedTools();
+                Application.logMessageReceived -= QuitOnCaptureException;
                 Application.Quit();
                 yield break;
             }
@@ -689,6 +691,11 @@ namespace XCity
                 }
             }
 
+            void QuitOnCaptureException(string message, string stackTrace, LogType type)
+            {
+                if (type == LogType.Exception) Application.Quit(1);
+            }
+
             IEnumerator RoadGradePair()
             {
                 var terrain = new ContinuousHeightmap();
@@ -730,7 +737,9 @@ namespace XCity
                 CancelWorldGestureV2();
                 Tap(0, 540);
 #endif
-                Tap(0, 600);
+                // Give screen picking room above the exact 60 m grade boundary covered by the simulation test.
+                const float crest = 606;
+                Tap(0, crest);
 #if !XCITY_DEVICE_BASELINE
                 CheckQuote(0, 6, RoadElevationMode.Elevated);
                 if (_roadPlanV2.SplitEdges.Count != 1) throw new InvalidOperationException("Ascent lost the original edge.");
@@ -739,11 +748,15 @@ namespace XCity
                 yield return CaptureSize(1120, 840, "grade-preview-tablet");
                 _confirmV2.onClick.Invoke();
 #if !XCITY_DEVICE_BASELINE
-                Tap(6, 600);
+                if (network.EdgeCount != 4) throw new InvalidOperationException("The ascent quote did not commit.");
+                Tap(6, crest + 1);
+                if (!_startSnapV2.IsDeck || !_startV2.HasValue || Mathf.Abs(_startV2.Value.Y - 6) > .001f)
+                    throw new InvalidOperationException($"Tap on the ascent cap missed the deck: {_startSnapV2.Kind} at {_startV2?.Y}.");
                 Tap(0, 655);
                 CheckQuote(6, 6, RoadElevationMode.Elevated);
                 _confirmV2.onClick.Invoke();
-                Tap(6, 655);
+                Tap(6, 656);
+                if (!_startSnapV2.IsDeck) throw new InvalidOperationException("Tap on the far cap missed the deck.");
                 Tap(0, 755);
                 CheckQuote(6, 0, RoadElevationMode.Elevated);
                 if (_roadPlanV2.SplitEdges.Count != 1) throw new InvalidOperationException("Descent missed the far ground street.");
@@ -776,7 +789,8 @@ namespace XCity
                 void CheckQuote(float startY, float endY, RoadElevationMode mode)
                 {
                     if (_roadPlanV2?.IsValid != true || !_confirmV2.interactable)
-                        throw new InvalidOperationException($"Grade quote failed: {_roadPlanV2?.Failure} ({startY} → {endY}).");
+                        throw new InvalidOperationException($"Grade quote failed: {_roadPlanV2?.Failure} ({startY} → {endY}, " +
+                            $"minimum run {_roadPlanV2?.MinimumGradeLength}, start {_startV2?.X}/{_startV2?.Z}, end {_endV2?.X}/{_endV2?.Z}, lift {_liftV2}).");
                     var curves = _roadPlanV2.NewEdges;
                     if (Mathf.Abs(curves[0].P0.Y - startY) > .001f ||
                         Mathf.Abs(curves[curves.Count - 1].P3.Y - endY) > .001f || _roadPlanV2.NewEdgeElevations[0] != mode)

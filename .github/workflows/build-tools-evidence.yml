@@ -19,7 +19,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.revision == 'before' && github.event.pull_request.base.sha || github.event.pull_request.head.sha }}
+          # Keep one baseline for both PRs so the same artifacts cover all three changes.
+          ref: ${{ matrix.revision == 'before' && '07530eb81c59024ca3d6542787775cb7c472bcf3' || github.event.pull_request.head.sha }}
           lfs: true
       - name: Use identical capture script and camera positions
         env:

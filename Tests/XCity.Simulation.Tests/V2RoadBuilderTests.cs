@@ -22,6 +22,21 @@ namespace XCity.Tests
             return p;
         }
 
+        [Fact]
+        public void RayPicksRoundedDeckEndPastTheRoadStrip()
+        {
+            var network = new RoadNetworkV2();
+            var id = Existing(network, Line(100, 100, 160, 100, 6), mode: RoadElevationMode.Elevated);
+            Assert.True(network.TryGetEdge(id, out var deck));
+            var snap = new RoadSnapEngine();
+            Assert.True(snap.TryPickRoad(network, P(162, 100, 25), new Vec3(0, -1, 0), 25, out var end));
+            Assert.Equal(RoadSnapKind.Node, end.Kind);
+            Assert.Equal(deck.EndNode, end.TargetNode);
+            Assert.Equal(6, end.Position.Y);
+            Assert.True(end.IsDeck);
+            Assert.False(snap.TryPickRoad(network, P(166, 100, 25), new Vec3(0, -1, 0), 25, out _));
+        }
+
         [Theory]
         [InlineData(true)]
         [InlineData(false)]
