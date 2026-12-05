@@ -47,7 +47,7 @@ jobs:
             -screen-width 2000 -screen-height 923 -logFile "$PWD/evidence/player.log" \
             -xcityPreview "$PWD/evidence" -xcityMapsAndRivers || { grep -A 5 -E '(Exception|Error)' evidence/player.log | tail -30; exit 1; }
           grep -q 'XCITY_MAP_EVIDENCE pass' evidence/player.log
-          test "$(find evidence -name '*.png' | wc -l)" -eq 4
+          test "$(find evidence -name '*.png' | wc -l)" -eq 18
       - uses: actions/upload-artifact@v4
         if: always()
         with:

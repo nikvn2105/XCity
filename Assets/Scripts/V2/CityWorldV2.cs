@@ -74,7 +74,10 @@ namespace XCity.V2
 
         private readonly Mesh _outerSea;
         private readonly TerrainChunkRendererV2.OutsideWorldSkirt _skirt;
+#if XCITY_CAPTURE_PREVIEW
         internal int BackdropVertices => _skirt?.VertexCount ?? 0;
+        internal int BackdropSubmeshes => _skirt?.SubmeshCount ?? 0;
+#endif
 
         internal void UpdatePlayableBoundary(bool visible) => _skirt?.Refresh(visible);
         private Mesh BuildOuterSea(Material material, float size)
@@ -108,6 +111,7 @@ namespace XCity.V2
             _glow = new Material(Resources.Load<Shader>("XCityGlow"));
             _fresh = new Material(water);
             _fresh.SetFloat("_XCityFreshWater", 1);
+            _fresh.SetFloat("_XCityWaterTimePalette", city.Terrain.TerrainRevision == 0 ? 0 : 1);
             _roads = new RoadRibbonRenderer(_root, city.Roads, city.Terrain, surface, _glow, water, _fresh, buildings: city.Buildings);
             _info = new CityInfoOverlayV2(_root, city);
             _utilityLines = new UtilityLineRendererV2(_root, city, surface);

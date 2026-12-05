@@ -157,7 +157,9 @@ namespace XCity
                 Color dayWater = new Color(0.14f, 0.34f, 0.48f);
                 Color sunsetWater = new Color(0.24f, 0.29f, 0.40f);
                 Color nightWater = new Color(0.05f, 0.12f, 0.22f);
-                _waterMat.color = Color.Lerp(nightWater, Color.Lerp(dayWater, sunsetWater, sunsetBand * 0.55f), dayFrac);
+                var tint = Color.Lerp(nightWater, Color.Lerp(dayWater, sunsetWater, sunsetBand * 0.55f), dayFrac);
+                _waterMat.color = tint;
+                Shader.SetGlobalColor("_XCityWaterDeep", tint);
             }
 
             Color dayShallow = new Color(0.20f, 0.50f, 0.54f);

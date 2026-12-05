@@ -16,6 +16,7 @@ namespace XCity
             {
                 Application.logMessageReceived += QuitOnCaptureException;
                 yield return MapBackdropEvidence();
+                yield return MapFeatureEvidence();
                 Application.logMessageReceived -= QuitOnCaptureException;
                 Debug.Log("XCITY_MAP_EVIDENCE pass");
                 Application.Quit();
@@ -705,8 +706,9 @@ namespace XCity
                 using var draws = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Draw Calls Count", 1);
                 using var vertices = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Vertices Count", 1);
                 foreach (var spec in new[] { new MapSpec(MapStyle.HighlandValley, 295), new MapSpec(MapStyle.Continent, 7) })
+                for (int revision = 0; revision <= ContinuousHeightmap.ContinuousTerrainRevision; revision++)
                 {
-                    var mapCity = RestoredCityV2.Create(spec, sandbox: true);
+                    var mapCity = RestoredCityV2.Create(spec, CityBuildRules.StartingMoney, sandbox: true, terrainRevision: revision);
                     TryEnterV2(mapCity, 0, "Map evidence", false);
                     _simSpeed = 0;
                     _graphicsLevel = 0;
@@ -719,12 +721,119 @@ namespace XCity
                     UpdateCameraTransform();
                     string key = spec.Style == MapStyle.Continent ? "continent-backdrop" : "highland-backdrop";
                     for (int i = 0; i < 40; i++) yield return null;
-                    if (_worldV2.BackdropVertices < 10000 || _worldV2.BackdropVertices > 16000)
-                        throw new InvalidOperationException($"Outside mesh vertex budget: {_worldV2.BackdropVertices}.");
+                    if (revision == 0) key += "-before";
+                    else if (_worldV2.BackdropVertices < 10000 || _worldV2.BackdropVertices > 16000 || _worldV2.BackdropSubmeshes != 1)
+                        throw new InvalidOperationException($"Outside mesh budget: {_worldV2.BackdropVertices} vertices, {_worldV2.BackdropSubmeshes} submeshes.");
                     yield return CaptureSize(2000, 923, key + "-phone");
                     yield return CaptureSize(1120, 840, key + "-tablet");
                     File.AppendAllText(Path.Combine(_previewOutput, "backdrop-metrics.tsv"),
-                        $"{key}\t{_worldV2.BackdropVertices}\t{draws.LastValue}\t{vertices.LastValue}\n");
+                        $"{key}\t{_worldV2.BackdropVertices}\t{_worldV2.BackdropSubmeshes}\t{draws.LastValue}\t{vertices.LastValue}\n");
+                }
+            }
+
+            IEnumerator MapFeatureEvidence()
+            {
+                var inland = new MapSpec(MapStyle.HighlandValley, 295);
+                var terrain = ContinuousHeightmap.FromMapSpec(inland);
+                var roads = new RoadNetworkV2(terrain.WorldSize);
+                var zones = new ZoneStripSystem(roads, terrain);
+                var districts = new DistrictManagerV2(terrain.WorldSize);
+                var buildings = new BuildingManagerV2(roads, terrain, 1000000, zones, districts, true);
+                var city = new RestoredCityV2(new CityEconomyV2(buildings), inland,
+                    new RailNetworkV2(terrain.WorldSize), Array.Empty<SavedBusStop>(),
+                    Array.Empty<SavedTransitRoute>(), new SavedGameClock());
+                var cargo = PlaceBank(BuildingModel.CargoPort, 930);
+                var ferry = PlaceBank(BuildingModel.FerryTerminal, 1040);
+                if (HarborDockV2.FromTerminal(buildings, cargo.Id) == null || HarborDockV2.FromTerminal(buildings, ferry.Id) == null)
+                    throw new InvalidOperationException("The placed river ports have no navigable berth.");
+                TryEnterV2(city, 0, "River evidence", false);
+                _simSpeed = 0;
+                _graphicsLevel = 2;
+                ApplyDisplaySettings();
+                _camTarget = new Vector3((cargo.Position.X + ferry.Position.X) * .5f - 22, 1, 983);
+                _camPitch = 47;
+                _camYaw = 285;
+                _camDistance = 142;
+                UpdateCameraTransform();
+                yield return Pair("river-ports");
+
+                var request = new RoadBuildRequest
+                {
+                    Curve = CubicBezier3D.Line(Ground(858, 994), Ground(1202, 994)),
+                    Kind = RoadKind.Street
+                };
+                if (!RoadBuilderV2.QuoteRoad(roads, terrain, request, out var bridge) ||
+                    bridge.Elevation != RoadElevationMode.Bridge ||
+                    !RoadBuilderV2.CommitRoad(roads, terrain, bridge, out _))
+                    throw new InvalidOperationException($"Could not build the recorded river bridge: {bridge.Failure}.");
+                _camTarget = new Vector3(4 * MapGenerator.V2RiverCenter(inland, 994f / 4), 4, 994);
+                _camPitch = 18;
+                _camYaw = 15;
+                _camDistance = 172;
+                UpdateCameraTransform();
+                yield return Pair("cable-arch-bridge");
+
+                // Use the Overview/Full boundary for the forest. Far LOD deliberately omits trees.
+                _camTarget = new Vector3(1336, terrain.SampleHeight(1336, 984), 984);
+                _camYaw = 68;
+                _camPitch = 53;
+                _camDistance = 162;
+                UpdateCameraTransform();
+                yield return Pair("highland-forest");
+
+                var coast = RestoredCityV2.Create(new MapSpec(MapStyle.CoastalBay, 611068, wideBeaches: true), sandbox: true);
+                TryEnterV2(coast, 0, "Biome evidence", false);
+                _simSpeed = 0;
+                _camTarget = new Vector3(1050, 0, 913);
+                _camYaw = 226;
+                _camPitch = 47;
+                _camDistance = 510;
+                UpdateCameraTransform();
+                yield return Pair("coastal-biomes");
+
+                ShowMainMenu();
+                _creatingCity = true;
+                _newMapSeed = 295;
+                _newMapStyle = MapStyle.HighlandValley;
+                ChooseSaveSlot(4);
+                if (_renderedPreviewMap?.Style != MapStyle.HighlandValley || _mapPreview.texture == null)
+                    throw new InvalidOperationException("The new-city dialog did not display the chosen terrain.");
+                var seed = _newMapSeed;
+                _mapRandomButton.onClick.Invoke();
+                if (_newMapSeed == seed || _renderedPreviewMap?.Seed != _newMapSeed)
+                    throw new InvalidOperationException("The map preview did not follow a seed change.");
+                _mapStyleButtons[1].onClick.Invoke();
+                if (_renderedPreviewMap?.Style != MapStyle.CoastalBay)
+                    throw new InvalidOperationException("The map preview did not follow a style change.");
+                _newMapSeed = 295;
+                _mapStyleButtons[2].onClick.Invoke();
+                yield return Pair("seed-minimap");
+
+                IEnumerator Pair(string key)
+                {
+                    yield return CaptureSize(2000, 923, key + "-phone");
+                    yield return CaptureSize(1120, 840, key + "-tablet");
+                }
+
+                Vec3 Ground(float x, float z) => new Vec3(x, terrain.SampleHeight(x, z), z);
+
+                BuildingEntity PlaceBank(BuildingModel model, float z)
+                {
+                    float bank = 0;
+                    for (int x = 850; x <= 1200; x += 2)
+                        if (terrain.WaterDepth(x, z) >= 3.5f) bank = x;
+                    for (int d = 22; d <= 56; d += 2)
+                    {
+                        float x = bank + d;
+                        var a = Ground(x, z - 18);
+                        var b = Ground(x, z + 41);
+                        var edge = roads.AddEdge(roads.AddNode(a), roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+                        if (buildings.TryPlaceManual(model, new Vec2(x - 11, z), 0, 1, out var receipt) &&
+                            buildings.TryGet(receipt.BuildingId, out var building) && building.Access.EdgeId == edge) return building;
+                        if (receipt != null) receipt.Undo();
+                        roads.RemoveEdge(edge);
+                    }
+                    throw new InvalidOperationException($"No river frontage for {model}.");
                 }
             }
 

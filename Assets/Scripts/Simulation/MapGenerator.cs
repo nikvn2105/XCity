@@ -121,7 +121,10 @@ namespace XCity
                         shore * 5f + rise * (3f + 13f * ridge * ridge);
                     if (spec.Style == MapStyle.RiverDelta && z < 345) h *= shore > 0 ? .62f : 1;
                     int inlandEdge = Math.Min(Math.Min(x, Size - 1 - x), Size - 1 - z);
-                    float landExit = BackdropLand(spec, z) * Smooth((75f - inlandEdge) / 75f);
+                    // Blend into the mainland before reaching the old sea rim. A narrow blend
+                    // leaves a band of sea between the last inland floodplain and the map edge.
+                    float continuity = spec.Style == MapStyle.Continent ? 152f : 105f;
+                    float landExit = BackdropLand(spec, z) * Smooth((continuity - inlandEdge) / continuity);
                     h += (3.2f + 5 * detail + 5 * ridge * ridge - h) * landExit;
                 }
 

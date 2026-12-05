@@ -128,6 +128,12 @@ namespace XCity.Tests
             float river = 4 * MapGenerator.V2RiverCenter(spec, MapGenerator.Size);
             Assert.True(terrain.SampleHeight(river, size) <= -3.5f);
             Assert.True(terrain.SampleHeight(river + 110, size) > 0);
+            for (int z = (int)size - 120; z <= size; z += 8)
+            {
+                float x = 4 * MapGenerator.V2RiverCenter(spec, z / 4f);
+                Assert.True(terrain.WaterDepth(x, z) >= 3.5f);
+                Assert.True(terrain.IsLand(x + 110, z), $"A second coast interrupts the floodplain at Z={z}.");
+            }
             for (int offset = 0; offset <= 1800; offset += 16)
             {
                 float x = 4 * MapGenerator.V2RiverCenter(spec, (size + offset) / 4);

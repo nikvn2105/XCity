@@ -70,6 +70,7 @@ namespace XCity.V2
             _groundMaterial = new Material(surface);
             _seaMaterial = new Material(sea);
             _seaMaterial.SetFloat("_XCityContourShore", 1);
+            _seaMaterial.SetFloat("_XCityWaterTimePalette", terrain.TerrainRevision == 0 ? 0 : 1);
             if (terrainField != null)
             {
                 _groundMaterial.SetTexture("_XCityTerrainField", terrainField);

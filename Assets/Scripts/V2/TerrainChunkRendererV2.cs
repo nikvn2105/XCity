@@ -261,9 +261,12 @@ namespace XCity.V2
             private readonly ContinuousHeightmap _map;
             private readonly GameObject _terrain, _border;
             private readonly Mesh _mesh, _borderMesh;
-            private readonly Material _borderMaterial;
+            private readonly Material _borderMaterial, _groundMaterial;
             private readonly List<Vector3> _vertices = new List<Vector3>(14000);
             private readonly List<Color32> _colors = new List<Color32>(14000);
+            private readonly List<Vector2> _surface = new List<Vector2>(14000);
+            private readonly List<Vector3> _normals = new List<Vector3>(14000);
+            private readonly List<Vector3> _water = new List<Vector3>(14000);
             private readonly List<int> _triangles = new List<int>(82000);
             private readonly List<int> _crossings = new List<int>(2048);
             private readonly MeshBuilder _borderBuilder = new MeshBuilder();
@@ -272,7 +275,9 @@ namespace XCity.V2
             internal OutsideWorldSkirt(ContinuousHeightmap map, Transform parent, Material ground)
             {
                 _map = map;
-                _terrain = Create("OutsideWorldSkirt", parent, ground, out _mesh);
+                _groundMaterial = new Material(ground);
+                _groundMaterial.EnableKeyword("XCITY_BACKDROP");
+                _terrain = Create("OutsideWorldSkirt", parent, _groundMaterial, out _mesh);
                 _borderMaterial = new Material(Resources.Load<Shader>("XCityOverlay"));
                 _borderMaterial.SetFloat("_UseVertexAlpha", 1);
                 _borderMaterial.SetFloat("_OverlayZTest", (float)UnityEngine.Rendering.CompareFunction.LessEqual);
@@ -281,7 +286,10 @@ namespace XCity.V2
                 _map.VertexChanged += BoundaryChanged;
             }
 
+#if XCITY_CAPTURE_PREVIEW
             internal int VertexCount => _mesh.vertexCount;
+            internal int SubmeshCount => _mesh.subMeshCount;
+#endif
 
             private static GameObject Create(string name, Transform parent, Material material, out Mesh mesh)
             {
@@ -317,6 +325,8 @@ namespace XCity.V2
             {
                 _vertices.Clear();
                 _colors.Clear();
+                _surface.Clear();
+                _water.Clear();
                 _triangles.Clear();
                 _crossings.Clear();
                 float size = _map.WorldSize;
@@ -378,8 +388,17 @@ namespace XCity.V2
                 _mesh.Clear();
                 _mesh.SetVertices(_vertices);
                 _mesh.SetColors(_colors);
+                _mesh.SetUVs(1, _surface);
+                _mesh.SetUVs(2, _water);
                 _mesh.SetTriangles(_triangles, 0);
                 _mesh.RecalculateNormals();
+                _mesh.GetNormals(_normals);
+                for (int i = 0; i < fineCount; i++)
+                {
+                    var p = _vertices[i];
+                    _normals[i] = _water[i].x > 0 ? Vector3.up : RoadRibbonRenderer.Vector(_map.SampleNormal(p.x, p.z));
+                }
+                _mesh.SetNormals(_normals);
                 BuildBoundary(size);
             }
 
@@ -403,27 +422,31 @@ namespace XCity.V2
                 _vertices.Add(new Vector3(p.X, Mathf.Max(0, height), p.Z));
                 if (height <= 0)
                 {
-                    float land = MapGenerator.BackdropLand(_map.SourceMap, p.Z / 4);
-                    _colors.Add(Color32.Lerp(new Color32(43, 91, 117, 255), new Color32(67, 125, 126, 255),
-                        Mathf.Max(land * .65f, Mathf.InverseLerp(-12, 0, height) * .65f)));
+                    bool fresh = (seam ? _map.VertexWaterKind(VertexIndex(p)) == WaterKind.River :
+                        MapGenerator.BackdropLand(_map.SourceMap, p.Z / 4) > .5f);
+                    _surface.Add(Vector2.zero);
+                    _water.Add(new Vector3(1, Mathf.Clamp01(1 + height / (fresh ? 3f : .8f)), fresh ? 1 : 0));
+                    _colors.Add(new Color32(57, 107, 123, 255));
                     return index;
                 }
+                _surface.Add(new Vector2((int)BuildingSurface.Terrain, 0));
+                _water.Add(Vector3.zero);
                 if (seam)
                 {
-                    int n = _map.VertexResolution;
-                    int x = Mathf.RoundToInt(p.X / _map.VertexSpacing);
-                    int z = Mathf.RoundToInt(p.Z / _map.VertexSpacing);
-                    var color = SampleGroundColor(_map, x * n + z, height, _map.SampleSlope(p.X, p.Z));
-                    color.a = 255;
-                    _colors.Add(color);
+                    _colors.Add(SampleGroundColor(_map, VertexIndex(p), height, _map.SampleSlope(p.X, p.Z)));
                     return index;
                 }
                 float distance = Mathf.Max(Mathf.Max(-p.X, p.X - size), Mathf.Max(-p.Z, p.Z - size));
                 var baseColor = Color32.Lerp(LowGrass, HillGrass, Mathf.InverseLerp(3, 32, height));
                 var mountain = Color32.Lerp(baseColor, Summit, Mathf.InverseLerp(27, 78, height));
-                _colors.Add(Color32.Lerp(mountain, new Color32(135, 150, 156, 255), Mathf.InverseLerp(430, Reach, distance)));
+                var color = Color32.Lerp(mountain, new Color32(135, 150, 156, 255), Mathf.InverseLerp(430, Reach, distance));
+                color.a = (byte)Mathf.RoundToInt(215 * (1 - Mathf.InverseLerp(27, 78, height)));
+                _colors.Add(color);
                 return index;
             }
+
+            private int VertexIndex(Vec2 p) => Mathf.RoundToInt(p.X / _map.VertexSpacing) * _map.VertexResolution +
+                Mathf.RoundToInt(p.Z / _map.VertexSpacing);
 
             private void Tri(int a, int b, int c)
             {
@@ -463,6 +486,7 @@ namespace XCity.V2
                 UnityEngine.Object.Destroy(_mesh);
                 UnityEngine.Object.Destroy(_borderMesh);
                 UnityEngine.Object.Destroy(_borderMaterial);
+                UnityEngine.Object.Destroy(_groundMaterial);
             }
         }
     }

@@ -5,6 +5,7 @@ Shader "XCity/Water"
         _Color ("Color", Color) = (0.14, 0.34, 0.48, 1)
         [HideInInspector] _XCityContourShore ("Interpolated shoreline", Float) = 0
         [HideInInspector] _XCityFreshWater ("Fresh water mesh", Float) = 0
+        [HideInInspector] _XCityWaterTimePalette ("Use day/night water palette", Float) = 0
     }
     SubShader
     {
@@ -24,6 +25,8 @@ Shader "XCity/Water"
 
             fixed4 _Color;
             fixed4 _XCityWaterShallow;
+            fixed4 _XCityWaterDeep;
+            float _XCityWaterTimePalette;
             fixed4 _XCitySkyHorizon;
             fixed4 _XCitySkyZenith;
             float4 _XCitySunDir;
@@ -107,7 +110,7 @@ Shader "XCity/Water"
 
             fixed4 frag(v2f i) : SV_Target
             {
-                fixed3 deepCol = _Color.rgb;
+                fixed3 deepCol = lerp(_Color.rgb, _XCityWaterDeep.rgb, _XCityWaterTimePalette);
                 float night = saturate(_XCityNight);
 
                 // Quality 0 (Low): ultra-fast flat path, zero texture sample, zero wave math.
