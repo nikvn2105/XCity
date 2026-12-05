@@ -215,7 +215,6 @@ namespace XCity.V2
 
         private static (float Width, float Depth) ManualDimensions(BuildingModel model, CellType type, Density density)
         {
-            if (model == BuildingModel.CargoPort) return (16, 24);
             if (model != BuildingModel.RailStation && model != BuildingModel.CargoPort && CampusCatalog.TryGet(model, out var campus))
                 return (campus.WidthM, campus.DepthM);
             if (model == BuildingModel.TubeHouse)
@@ -371,13 +370,15 @@ namespace XCity.V2
         {
             failure = BuildingPlacementFailure.InvalidSite;
             if (AvailableFunds < Cost(b)) return false;
-            var access = FindNearbyRoadAccess(p, RoadSnapRadius);
+            bool marinePort = BuildingRules.IsMarinePort(b.Model);
+            float snapRadius = marinePort ? Math.Max(RoadSnapRadius, b.Depth * 0.5f + 12f) : RoadSnapRadius;
+            var access = FindNearbyRoadAccess(p, snapRadius);
             if (access.IsValid)
             {
                 if (QuoteAtRoad(ref b, access, setback)) return true;
                 _roads.TryGetEdge(access.EdgeId, out var edge);
-                float backward = Math.Min(RoadSnapRadius, access.Distance);
-                float forward = Math.Min(RoadSnapRadius, edge.Length - access.Distance);
+                float backward = Math.Min(snapRadius, access.Distance);
+                float forward = Math.Min(snapRadius, edge.Length - access.Distance);
                 // Search outwards in one-metre steps, including the ends of the search interval.
                 for (int offset = 1; offset <= MathF.Ceiling(Math.Max(backward, forward)); offset++)
                 {
@@ -393,29 +394,40 @@ namespace XCity.V2
             var candidate = b;
             float limit = Math.Min(Terrain.WorldSize, _roads.WorldSize);
             Span<Vec2> corners = stackalloc Vec2[4];
+            Span<float> inlandOffsets = stackalloc float[3];
+            int offsetCount = 1;
+            inlandOffsets[0] = 0f;
+            if (marinePort)
+            {
+                inlandOffsets[0] = Math.Max(0f, candidate.Depth * 0.5f - 6f);
+                inlandOffsets[1] = 0f;
+                inlandOffsets[2] = candidate.Depth * 0.5f;
+                offsetCount = 3;
+            }
             int bestScore = 0;
             failure = BuildingPlacementFailure.NeedsShore;
             for (int turn = 0; turn < 8; turn++)
             {
                 float turnYaw = yaw + turn * (MathF.PI / 4);
-                var center = p;
-                // A tap at the quay still selects the original dock center. The truck yard extends inland.
-                if (candidate.Model == BuildingModel.CargoPort)
-                    center += new Vec2(MathF.Sin(turnYaw),MathF.Cos(turnYaw)) * 6;
-                SetPlacementPose(ref candidate, center, turnYaw);
-                candidate.Footprint.GetCorners(corners);
-                int score = 0;
-                if (UsesDeepBerth(candidate.Model))
-                    score = HasDeepBerth(candidate) ? 6 : 0;
-                else
-                    for (int i = 0; i < corners.Length; i++)
-                        if (TouchesShore(corners[i], center, limit)) score += i < 2 ? 3 : -1;
-                if (score <= bestScore) continue;
-                failure = BuildingPlacementFailure.InvalidSite;
-                if (!Prepare(ref candidate)) continue;
-                b = candidate;
-                bestScore = score;
-                if (bestScore == 6) break;
+                var inland = new Vec2(MathF.Sin(turnYaw), MathF.Cos(turnYaw));
+                for (int oi = 0; oi < offsetCount; oi++)
+                {
+                    var center = p + inland * inlandOffsets[oi];
+                    SetPlacementPose(ref candidate, center, turnYaw);
+                    candidate.Footprint.GetCorners(corners);
+                    int score = 0;
+                    if (UsesDeepBerth(candidate.Model))
+                        score = HasDeepBerth(candidate) ? 6 : 0;
+                    else
+                        for (int i = 0; i < corners.Length; i++)
+                            if (TouchesShore(corners[i], center, limit)) score += i < 2 ? 3 : -1;
+                    if (score <= bestScore) continue;
+                    failure = BuildingPlacementFailure.InvalidSite;
+                    if (!Prepare(ref candidate)) continue;
+                    b = candidate;
+                    bestScore = score;
+                    if (bestScore == 6) return true;
+                }
             }
             return bestScore > 0;
         }
@@ -466,7 +478,14 @@ namespace XCity.V2
         private bool Prepare(ref BuildingEntity b, bool charge = true)
         {
             Vec2 p = b.Footprint.Center;
-            b.Position = new Vec3(p.X, Terrain.SampleHeight(p.X, p.Z), p.Z);
+            float groundY = Terrain.SampleHeight(p.X, p.Z);
+            if (!b.ParentBuildingId.IsValid && BuildingRules.IsMarinePort(b.Model) && groundY < 0.35f)
+            {
+                var inland = b.Footprint.Center + b.Footprint.Axis.PerpLeft * (b.Footprint.HalfDepth * 0.75f);
+                float inlandY = Terrain.SampleHeight(inland.X, inland.Z);
+                groundY = Math.Max(0.5f, inlandY);
+            }
+            b.Position = new Vec3(p.X, groundY, p.Z);
             b.Style = b.Model == BuildingModel.TubeHouse
                 ? PickTubeHouseStyle(p)
                 : BuildingRules.IsVietnamResidential(b.Model)
@@ -485,26 +504,56 @@ namespace XCity.V2
             box.GetCorners(corners);
             ReadOnlySpan<Vec2> shape = b.CustomPolygon == null ? corners : b.CustomPolygon;
             float limit = Math.Min(Terrain.WorldSize, _roads.WorldSize);
+            bool marinePort = !b.ParentBuildingId.IsValid && BuildingRules.IsMarinePort(b.Model);
+            var outward = box.Axis.PerpRight;
+            float maxSlope = marinePort ? ZoneStripSystem.MaxSlope * 2.2f : ZoneStripSystem.MaxSlope;
             bool shore = false;
             foreach (var v in shape)
             {
                 if (!(v.X >= 0 && v.X <= limit && v.Z >= 0 && v.Z <= limit)) return false;
-                if (!Terrain.IsLand(v.X,v.Z)) { issue = CampusIssue.Water; return false; }
-                if (Terrain.SampleSlope(v.X,v.Z) > ZoneStripSystem.MaxSlope) { issue = CampusIssue.Slope; return false; }
+                bool isLand = Terrain.IsLand(v.X, v.Z);
+                if (!isLand)
+                {
+                    bool seawardCorner = marinePort && Vec2.Dot(v - box.Center, outward) > 0f;
+                    if (!seawardCorner) { issue = CampusIssue.Water; return false; }
+                    shore = true;
+                }
+                else if (Terrain.SampleSlope(v.X, v.Z) > maxSlope) { issue = CampusIssue.Slope; return false; }
                 shore |= TouchesShore(v, box.Center, limit);
             }
             if (!b.ParentBuildingId.IsValid && NeedsShore(b.Model) && !(UsesDeepBerth(b.Model) ? HasDeepBerth(b) : shore)) return false;
             var bounds = box.GetBounds();
             // Hermite terrain can have a horizontal tangent at a sharp peak. Sample the spans too.
-            float spacing = Terrain.VertexSpacing * .5f;
+            float spacing = marinePort ? Terrain.VertexSpacing : Terrain.VertexSpacing * .5f;
+            int totalSamples = 0, landSamples = 0;
             for (int x = (int)MathF.Ceiling(bounds.MinX / spacing); x * spacing <= bounds.MaxX; x++)
                 for (int z = (int)MathF.Ceiling(bounds.MinZ / spacing); z * spacing <= bounds.MaxZ; z++)
                 {
                     var vertex = new Vec2(x * spacing, z * spacing);
                     if (!(b.CustomPolygon == null ? box.ContainsPoint(vertex) : Geometry2D.PointInPolygon(vertex, shape))) continue;
-                    if (!Terrain.IsLand(vertex.X,vertex.Z)) { issue = CampusIssue.Water; return false; }
-                    if (Terrain.SampleSlope(vertex.X,vertex.Z) > ZoneStripSystem.MaxSlope) { issue = CampusIssue.Slope; return false; }
+                    totalSamples++;
+                    bool isLand = Terrain.IsLand(vertex.X, vertex.Z);
+                    if (isLand)
+                    {
+                        landSamples++;
+                        if (Terrain.SampleSlope(vertex.X, vertex.Z) > maxSlope) { issue = CampusIssue.Slope; return false; }
+                    }
+                    else if (!marinePort)
+                    {
+                        issue = CampusIssue.Water;
+                        return false;
+                    }
+                    else if (Vec2.Dot(vertex - box.Center, outward) < -box.HalfDepth * 0.25f)
+                    {
+                        issue = CampusIssue.Water;
+                        return false;
+                    }
                 }
+            if (marinePort && totalSamples > 0 && landSamples * 100 < totalSamples * 40)
+            {
+                issue = CampusIssue.Water;
+                return false;
+            }
             // Shared curb and parcel boundaries may touch.
             var inside = new Obb2D(box.Center, Math.Max(0, box.HalfWidth - .01f), Math.Max(0, box.HalfDepth - .01f), box.Cos, box.Sin);
             issue = CampusIssue.Road;
@@ -888,7 +937,8 @@ namespace XCity.V2
         private BuildingPlacementUndo Commit(BuildingEntity b, ZoneParcel parcel, bool charge = true, bool record = true)
         {
             var edits = new List<HeightEdit>();
-            TerrainCutAndFill.ApplyParcelGrading(Terrain, b.Footprint, b.Position.Y, 1, edits, b.CustomPolygon);
+            float blendMargin = !b.ParentBuildingId.IsValid && BuildingRules.IsMarinePort(b.Model) ? 0f : 1f;
+            TerrainCutAndFill.ApplyParcelGrading(Terrain, b.Footprint, b.Position.Y, blendMargin, edits, b.CustomPolygon);
             var cmd = new BuildingPlacementUndo { Owner = this, Entity = b, Patch = new TerrainPatchDiff(edits), Parcel = parcel, Cost = charge ? Cost(b) : 0 };
             _entities.GetRef(b.Id) = b;
             TrackExtension(b, 1);

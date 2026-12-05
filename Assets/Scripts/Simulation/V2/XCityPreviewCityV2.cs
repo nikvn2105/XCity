@@ -56,8 +56,12 @@ namespace XCity.V2
                     throw new InvalidOperationException("Demo power plant rejected.");
             var bankMiddle = roads.AddNode(At(1190, 920));
             Connect(modelRoadEnd, bankMiddle);
-            Connect(bankMiddle, roads.AddNode(At(1190, 90)));
+            var bankPortJoin = roads.AddNode(At(1190, 490));
+            Connect(bankMiddle, bankPortJoin);
             Connect(bankMiddle, roads.AddNode(At(1190, 1140)));
+            var portNorth = roads.AddNode(At(1152, 490));
+            Connect(bankPortJoin, portNorth);
+            Connect(portNorth, roads.AddNode(At(1152, 90)));
             // Attach the service district from the end of the residential collector.
             var serviceSouth = roads.AddNode(At(1150, 1510));
             Connect(modelRoadEnd, serviceSouth);
@@ -71,9 +75,16 @@ namespace XCity.V2
                 if (BuildingRules.IsVietnamIndustrial(model) || BuildingRules.IsVietnamCommercial(model) || BuildingRules.IsVietnamResidential(model)) continue;
                 if (BuildingManagerV2.NeedsShore(model))
                 {
-                    float z = 135 + shore++ * 85;
+                    float z = model switch
+                    {
+                        BuildingModel.CargoPort => 205f,
+                        BuildingModel.FerryTerminal => 325f,
+                        BuildingModel.Marina => 415f,
+                        _ => 520f + shore++ * 28f
+                    };
+                    float minX = BuildingRules.IsMarinePort(model) ? 1140f : 1180f;
                     bool placed = false;
-                    for (float x = 1218; x >= 1180 && !placed; x -= .5f)
+                    for (float x = 1218; x >= minX && !placed; x -= .5f)
                         placed = Place(model, new Vec2(x, z));
                     if (!placed) throw new InvalidOperationException("Missing shore model " + model);
                     continue;
@@ -152,7 +163,7 @@ namespace XCity.V2
             bool Place(BuildingModel model, Vec2 point)
             {
                 // Keep the authored shore poses when rebuilding the bundled city snapshot.
-                bool success = BuildingManagerV2.NeedsShore(model)
+                bool success = BuildingManagerV2.NeedsShore(model) && !BuildingRules.IsMarinePort(model)
                     ? buildings.TryPlaceFixedShoreBuilding(model, point, out var placed)
                     : buildings.TryPlaceManual(model, point, 0, 1, out placed);
                 if (!success) return false;

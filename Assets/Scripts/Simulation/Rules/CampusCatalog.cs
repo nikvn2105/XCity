@@ -98,7 +98,7 @@ namespace XCity.V2
             [BuildingModel.BusDepot] = new CampusDefinition(24, 24, L, 6, 14, 4, CampusRoof.None,
                 Sides(24, 24, 12, 8, BuildingExtensionKind.BusShed), R),
             [BuildingModel.RailStation] = FreightYard(),
-            [BuildingModel.CargoPort] = FreightYard(),
+            [BuildingModel.CargoPort] = CargoPortYard(),
             [BuildingModel.FarmWarehouse] = new CampusDefinition(20, 16, R, 3, 7, 2, CampusRoof.None, new[] {
                 Side("T", 20, 16, 8, 8, Garage), Rear(16, 8, 8, BuildingExtensionKind.Silo),
                 Side("P", 20, 16, 8, 8, Garage, BuildingExtensionKind.Silo) }),
@@ -127,7 +127,9 @@ namespace XCity.V2
         internal static Obb2D Yard(in BuildingEntity building)
         {
             var box = building.Footprint;
-            if (building.Model != BuildingModel.CargoPort && !building.FreightStation) return box;
+            if (building.Model == BuildingModel.CargoPort)
+                return new Obb2D(box.Center + box.Axis.PerpLeft * (box.HalfDepth - 6), box.HalfWidth, 6, box.Cos, box.Sin);
+            if (!building.FreightStation) return box;
             return new Obb2D(box.Center + box.Axis.PerpLeft * (box.HalfDepth - 6), 8, 6, box.Cos, box.Sin);
         }
 
@@ -202,6 +204,13 @@ namespace XCity.V2
             new CampusSlot("S", 12, 12, -14, -12, BuildingExtensionKind.ContainerYard),
             Side("T2", 40, 12, 8, 12, BuildingExtensionKind.TractorGarage),
             Side("P2", 40, 12, 8, 12, BuildingExtensionKind.TractorGarage) });
+
+        private static CampusDefinition CargoPortYard() => new CampusDefinition(128, 12, M, 2, 8, 3, CampusRoof.None, new[] {
+            Side("T", 128, 12, 12, 12, BuildingExtensionKind.ContainerYard),
+            Side("P", 128, 12, 12, 12, BuildingExtensionKind.ContainerYard),
+            new CampusSlot("S", 12, 12, -70, -12, BuildingExtensionKind.ContainerYard),
+            Side("T2", 152, 12, 8, 12, BuildingExtensionKind.TractorGarage),
+            Side("P2", 152, 12, 8, 12, BuildingExtensionKind.TractorGarage) });
 
         private static CampusDefinition Waste(int w, int d, CampusGate gate) =>
             new CampusDefinition(w, d, gate, 4, 10, 3, CampusRoof.None, new[] {

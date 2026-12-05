@@ -22,6 +22,7 @@ namespace XCity.V2
         private TrafficLightRendererV2 _lights;
         private CitizenRendererV2 _citizens;
         private RailAndLogisticsRendererV2 _rail;
+        private PortAnimationRendererV2 _portAnimations;
         private TrafficSignalSystemV2 _signals;
         private VehicleSimulationV2 _fleet;
         private int _vehicleBudget = int.MaxValue;
@@ -152,6 +153,7 @@ namespace XCity.V2
             _citizens?.Dispose();
             _lights?.Dispose();
             _rail?.Dispose();
+            _portAnimations?.Dispose();
             City.Lanes.Build(City.Roads, City.Terrain);
             _signals = new TrafficSignalSystemV2(City.Roads, City.Lanes);
             _fleet = new VehicleSimulationV2(City.Roads, City.Lanes, _signals) { Budget = _vehicleBudget };
@@ -174,6 +176,7 @@ namespace XCity.V2
             _citizens = new CitizenRendererV2(_root, _walkers, _surface);
             _lights = new TrafficLightRendererV2(City.Roads, City.Lanes, _signals, _root);
             _rail = new RailAndLogisticsRendererV2(_root, City.Rails, _surface, _freight, _farm);
+            _portAnimations = new PortAnimationRendererV2(_root, City.Buildings, _freight, _surface);
             int cursor = 0;
             foreach (var edge in City.Lanes.Sidewalks.Edges)
             {
@@ -257,6 +260,7 @@ namespace XCity.V2
             _lights.Update();
             _citizens.UpdateMesh();
             _rail.Refresh(target);
+            _portAnimations.Update(simStep, target);
         }
 
         internal bool TrySiren(Vector3 listener, Vector3 right, out CitySound sound, out float gain, out float pan)
@@ -832,7 +836,7 @@ namespace XCity.V2
             if (_customWaterMesh != null) UnityEngine.Object.Destroy(_customWaterMesh);
             if (_customWaterObj != null) UnityEngine.Object.Destroy(_customWaterObj);
             _skirt?.Dispose();
-            _vehicles?.Dispose(); _citizens?.Dispose(); _lights?.Dispose(); _rail?.Dispose();
+            _vehicles?.Dispose(); _citizens?.Dispose(); _lights?.Dispose(); _rail?.Dispose(); _portAnimations?.Dispose();
             _info.Dispose();
             _utilityLines.Dispose();
             _zones.Dispose();

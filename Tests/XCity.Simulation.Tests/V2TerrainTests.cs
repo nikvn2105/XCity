@@ -232,7 +232,9 @@ namespace XCity.Tests
             var edits = new List<HeightEdit>(33 * 33);
             var parcel = Obb2D.FromAngle(new Vec2(16, 16), 8, 7, .6f);
             var line = new[] { new Vec3(1, 2, 16), new Vec3(31, 5, 16) };
-            float sum = Cycle();
+            float sum = 0;
+            _ = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 64; i++) sum += Cycle();
             long start = GC.GetAllocatedBytesForCurrentThread();
             for (int i = 0; i < 32; i++) sum += Cycle();
             long bytes = GC.GetAllocatedBytesForCurrentThread() - start;

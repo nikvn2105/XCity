@@ -543,32 +543,65 @@ namespace XCity.V2
 
     public sealed class HarborDockV2
     {
+        public EntityId TerminalId { get; }
         public RoadAccessPoint Road { get; }
         public Vec3 Land { get; }
         public Vec3 Berth { get; }
         public Vec3 Offshore { get; }
         public Vec3 ExportGate { get; }
+        public Vec3 Waterward { get; }
+        public Vec3 QuayForward { get; }
         internal readonly Vec3[] ExportCourse;
         private HarborDockV2(RoadAccessPoint road, Vec3 land, Vec3 berth, Vec3 offshore,
-            Vec3[] exportCourse = null, Vec3 exportGate = default) =>
-            (Road, Land, Berth, Offshore, ExportCourse, ExportGate) = (road, land, berth, offshore, exportCourse, exportGate);
+            Vec3[] exportCourse = null, Vec3 exportGate = default, EntityId terminalId = default,
+            Vec3 waterward = default, Vec3 quayForward = default)
+        {
+            TerminalId = terminalId;
+            Road = road;
+            Land = land;
+            Berth = berth;
+            Offshore = offshore;
+            ExportCourse = exportCourse;
+            ExportGate = exportGate;
+            if (waterward.LengthSq <= 1e-6f)
+            {
+                var dir = new Vec2(berth.X - land.X, berth.Z - land.Z).Normalized;
+                waterward = dir.LengthSq > 1e-6f ? new Vec3(dir.X, 0, dir.Z) : new Vec3(0, 0, 1);
+            }
+            Waterward = waterward;
+            QuayForward = quayForward.LengthSq > 1e-6f ? quayForward : new Vec3(waterward.Z, 0, -waterward.X);
+        }
 
         internal const float NavigationDepth = 2.5f;
 
-        internal static bool TryFindChannel(ContinuousHeightmap terrain, Vec2 shore, Vec2 outward, out Vec2 berth)
+        internal static bool TryFindChannel(ContinuousHeightmap terrain, Vec2 shore, Vec2 outward, out Vec2 berth,
+            float preferredOffset = 2f)
         {
-            for (float d = 2; d <= 28; d += 2)
+            float start = Math.Max(2f, preferredOffset);
+            for (float d = start; d <= 44f; d += 2f)
             {
-                berth = shore + outward * d;
-                var approach = berth + outward * 8;
-                if (!Inside(terrain, approach) || !Inside(terrain, berth)) break;
-                if (!Navigable(terrain, berth, approach)) continue;
-                var port = berth + outward.PerpLeft * 3;
-                var starboard = berth + outward.PerpRight * 3;
-                if (Navigable(terrain, port, starboard)) return true;
+                if (TryAt(d, out berth)) return true;
+            }
+            if (start > 2f)
+            {
+                for (float d = start - 2f; d >= 2f; d -= 2f)
+                {
+                    if (TryAt(d, out berth)) return true;
+                }
             }
             berth = default;
             return false;
+
+            bool TryAt(float d, out Vec2 candidate)
+            {
+                candidate = shore + outward * d;
+                var approach = candidate + outward * 8;
+                if (!Inside(terrain, approach) || !Inside(terrain, candidate)) return false;
+                if (!Navigable(terrain, candidate, approach)) return false;
+                var port = candidate + outward.PerpLeft * 3;
+                var starboard = candidate + outward.PerpRight * 3;
+                return Navigable(terrain, port, starboard);
+            }
         }
 
         private static bool Inside(ContinuousHeightmap terrain, Vec2 p) =>
@@ -593,25 +626,32 @@ namespace XCity.V2
             var land = new Vec2(b.Position.X, b.Position.Z);
             var waterward = new Vec2(b.Access.OutwardNormal.X, b.Access.OutwardNormal.Z).Normalized;
             if (waterward.LengthSq == 0) return null;
+            var waterward3 = new Vec3(waterward.X, 0, waterward.Z);
+            var quayForward3 = new Vec3(waterward.Z, 0, -waterward.X);
             if (buildings.Terrain.TerrainRevision != 0)
             {
                 var shore = land + waterward * b.Footprint.HalfDepth;
-                if (!TryFindChannel(buildings.Terrain, shore, waterward, out var berth)) return null;
+                float preferred = b.Model == BuildingModel.CargoPort ? 14f : 10f;
+                if (!TryFindChannel(buildings.Terrain, shore, waterward, out var berth, preferred)) return null;
                 if (b.Model == BuildingModel.CargoPort)
                 {
                     if (!TryCourse(buildings.Terrain, berth, null, out var course)) return null;
                     var gate = course[course.Length - 1];
                     course = ExtendExportCourse(buildings.Terrain, course, gate);
-                    return new HarborDockV2(b.Access, b.Position, OnWater(berth), course[course.Length - 1], course, gate);
+                    return new HarborDockV2(b.Access, b.Position, OnWater(berth), course[course.Length - 1], course, gate,
+                        terminal, waterward3, quayForward3);
                 }
-                return new HarborDockV2(b.Access, b.Position, OnWater(berth), OnWater(berth + waterward * 8));
+                return new HarborDockV2(b.Access, b.Position, OnWater(berth), OnWater(berth + waterward * 8),
+                    null, default, terminal, waterward3, quayForward3);
             }
             float reach = Math.Max(b.Width, b.Depth) + 20;
             for (float distance = 2; distance <= reach; distance += 2)
             {
                 var berth = land + waterward * distance;
                 var dock = Place(buildings.Terrain, b.Access, land, berth, berth + waterward * 6);
-                if (dock != null) return dock;
+                if (dock != null)
+                    return new HarborDockV2(dock.Road, dock.Land, dock.Berth, dock.Offshore, null, default,
+                        terminal, waterward3, quayForward3);
             }
             return null;
         }
@@ -746,8 +786,37 @@ namespace XCity.V2
         }
     }
 
+    public enum VesselVoyagePhase : byte
+    {
+        Approaching,
+        Docking,
+        Loading,
+        Undocking,
+        Departing,
+        Completed
+    }
+
+    public struct CraneTransferState
+    {
+        public bool Active;
+        public int ContainerIndex;
+        public float Phase;
+        public bool Carrying;
+        public float Trolley01;
+        public float Hoist01;
+        public float Sway;
+        internal bool HandedOver;
+        internal float StartDelay;
+    }
+
     public sealed class FreightLogisticsV2
     {
+        public const int MaxPortCranes = 3;
+        internal const float ShipCruiseSpeed = 10f;
+        internal const float ShipDockingSeconds = 2.5f;
+        internal const float ShipUndockingSeconds = 3.0f;
+        internal const float CraneCycleSeconds = 3.2f;
+
         public sealed class Export
         {
             public int Units { get; internal set; }
@@ -755,6 +824,17 @@ namespace XCity.V2
             public bool Exported { get; internal set; }
             public EntityId Train { get; internal set; }
             public Vec3 VesselPosition { get; internal set; }
+            public VesselVoyagePhase Phase { get; internal set; }
+            public bool IsImport { get; internal set; }
+            public int TransferredContainers { get; internal set; }
+            public int DeckContainers { get; internal set; }
+            public bool IsDockedAtBerth => Dock != null && !IsFerry && Phase == VesselVoyagePhase.Loading;
+            public EntityId TerminalId => Dock?.TerminalId ?? default;
+            internal int ClaimedContainers;
+            internal float PhaseTimer;
+            internal Vec3 PhaseStartForward, AlignedQuayForward;
+            internal Vec3 CurrentForward;
+            internal readonly CraneTransferState[] Cranes = new CraneTransferState[MaxPortCranes];
             internal EntityId Factory, Truck, RailExit, CommercialTarget;
             internal Vec3 LoadingPosition, LoadingForward;
             internal float LoadingSeconds, ReturnRetry, FactoryDockSeconds;
@@ -765,10 +845,13 @@ namespace XCity.V2
             internal RailStationAccess Station;
             internal HarborDockV2 Dock;
             public bool IsFerry { get; internal set; }
-            public bool IsOnWater => Dock != null && Loaded && !Exported;
-            public float HorizonFade => IsFerry || Dock?.ExportCourse == null ? 1 :
-                Math.Clamp(Vec3.Distance(VesselPosition, Dock.Offshore) / 48, 0, 1);
-            public Vec3 VesselForward => (Destination - VesselPosition).Normalized;
+            public bool IsOnWater => Dock != null && !Exported && (IsFerry || Loaded || Phase != VesselVoyagePhase.Completed);
+            public float HorizonFade => IsFerry || Dock == null ? 1 :
+                Math.Clamp(Vec3.Distance(VesselPosition, Dock.Offshore) / 48f, 0f, 1f);
+            public Vec3 VesselForward => CurrentForward.LengthSq > 1e-6f ? CurrentForward :
+                (Destination - VesselPosition).Normalized;
+            public CraneTransferState GetCraneState(int index) =>
+                (uint)index < MaxPortCranes ? Cranes[index] : default;
             internal Vec3 Destination;
             internal Vec3[] Course;
             internal int Waypoint, WaypointStep;
@@ -980,11 +1063,31 @@ namespace XCity.V2
         }
 
         public Export Ship(EntityId factory, HarborDockV2 dock, int units) =>
-            dock == null ? null : Add(factory, units, new Export
+            Ship(factory, dock, units, false);
+
+        public Export Ship(EntityId factory, HarborDockV2 dock, int units, bool isImport)
+        {
+            if (dock == null) return null;
+            var course = dock.ExportCourse ?? new[] { dock.Berth, dock.Offshore };
+            int last = course.Length - 1;
+            var startPos = course[last];
+            var nextPos = course[Math.Max(0, last - 1)];
+            var initFwd = (nextPos - startPos).Normalized;
+            if (initFwd.LengthSq <= 1e-6f) initFwd = dock.QuayForward;
+            return Add(factory, units, new Export
             {
-                Dock = dock, VesselPosition = dock.Berth, Destination = dock.ExportCourse == null ? dock.Offshore : dock.ExportCourse[1],
-                Course = dock.ExportCourse, Waypoint = 1, WaypointStep = 1
+                Dock = dock,
+                IsImport = isImport,
+                DeckContainers = isImport ? units : 0,
+                Phase = VesselVoyagePhase.Approaching,
+                Course = course,
+                VesselPosition = startPos,
+                Waypoint = Math.Max(0, last - 1),
+                WaypointStep = -1,
+                Destination = nextPos,
+                CurrentForward = initFwd
             });
+        }
 
         public Export DeliverToCommercial(EntityId factory, EntityId commercial, int units)
         {
@@ -1017,6 +1120,8 @@ namespace XCity.V2
             ferry.WaypointStep = direction;
             ferry.Waypoint = direction > 0 ? 1 : (course?.Length ?? 2) - 2;
             ferry.Destination = course == null ? to.Berth : course[ferry.Waypoint];
+            ferry.CurrentForward = (ferry.Destination - ferry.VesselPosition).Normalized;
+            ferry.Phase = VesselVoyagePhase.Departing;
             ferry.Exported = false;
             _active.Add(ferry);
         }
@@ -1051,31 +1156,17 @@ namespace XCity.V2
                         continue;
                     }
                     AdvanceTruck(job, factory, dt);
-                    if (!job.Loaded) continue;
                     if (job.Exported)
                     {
                         if (job.Returned) _active.RemoveAt(i);
                         continue;
                     }
+                    if (job.Dock == null && !job.Loaded) continue;
                 }
                 if (job.Dock != null)
                 {
-                    float move = (job.IsFerry ? 5 : 7) * dt;
-                    while (move > 0 && !job.Exported)
-                    {
-                        var delta = job.Destination - job.VesselPosition;
-                        float length = delta.Length;
-                        if (length > move)
-                        {
-                            job.VesselPosition += delta * (move / length);
-                            break;
-                        }
-                        job.VesselPosition = job.Destination;
-                        move -= length;
-                        job.Waypoint += job.WaypointStep;
-                        job.Exported = job.Course == null || (uint)job.Waypoint >= job.Course.Length;
-                        if (!job.Exported) job.Destination = job.Course[job.Waypoint];
-                    }
+                    if (job.IsFerry) AdvanceFerryVessel(job, dt);
+                    else AdvanceCargoVessel(job, dt);
                 }
                 else
                 {
@@ -1089,6 +1180,339 @@ namespace XCity.V2
                     else ExportedUnits += job.Units;
                     if (job.IsFerry || job.Returned) _active.RemoveAt(i);
                 }
+            }
+        }
+
+        private static float SmoothStep01(float t)
+        {
+            t = Math.Clamp(t, 0f, 1f);
+            return t * t * (3f - 2f * t);
+        }
+
+        private static Vec3 SteerForward(Vec3 current, Vec3 target, float blend)
+        {
+            if (target.LengthSq <= 1e-6f) return current;
+            if (current.LengthSq <= 1e-6f) return target.Normalized;
+            var c = current.Normalized;
+            var t = target.Normalized;
+            if (Vec3.Dot(c, t) < -0.99f)
+            {
+                var side = new Vec3(-c.Z, 0f, c.X);
+                var nudged = (c + side * Math.Clamp(blend, 0f, 1f)).Normalized;
+                return nudged.LengthSq > 1e-6f ? nudged : t;
+            }
+            var lerped = new Vec3(
+                c.X + (t.X - c.X) * Math.Clamp(blend, 0f, 1f),
+                0f,
+                c.Z + (t.Z - c.Z) * Math.Clamp(blend, 0f, 1f)).Normalized;
+            return lerped.LengthSq > 1e-6f ? lerped : t;
+        }
+
+        private static void AdvanceFerryVessel(Export job, float dt)
+        {
+            float move = 5f * dt;
+            while (move > 0 && !job.Exported)
+            {
+                var delta = job.Destination - job.VesselPosition;
+                float length = delta.Length;
+                if (length > 1e-4f)
+                    job.CurrentForward = SteerForward(job.CurrentForward, delta, Math.Min(1f, dt * 4f));
+                if (length > move)
+                {
+                    job.VesselPosition += delta * (move / length);
+                    break;
+                }
+                job.VesselPosition = job.Destination;
+                move -= length;
+                job.Waypoint += job.WaypointStep;
+                job.Exported = job.Course == null || (uint)job.Waypoint >= job.Course.Length;
+                if (!job.Exported) job.Destination = job.Course[job.Waypoint];
+            }
+            if (job.Exported) job.Phase = VesselVoyagePhase.Completed;
+        }
+
+        private static void AdvanceCargoVessel(Export job, float dt)
+        {
+            float remaining = dt;
+            int guard = 0;
+            while (remaining > 1e-5f && !job.Exported && guard++ < 12)
+            {
+                switch (job.Phase)
+                {
+                    case VesselVoyagePhase.Approaching:
+                    {
+                        float distToBerth = Vec3.Distance(job.VesselPosition, job.Dock.Berth);
+                        float speedFactor = SmoothStep01(distToBerth / 36f);
+                        float speed = 2.8f + (ShipCruiseSpeed - 2.8f) * speedFactor;
+                        float stepDist = speed * remaining;
+                        var delta = job.Destination - job.VesselPosition;
+                        float segLen = delta.Length;
+                        if (segLen > 1e-4f)
+                            job.CurrentForward = SteerForward(job.CurrentForward, delta, Math.Min(1f, remaining * 2.5f));
+                        if (segLen > stepDist)
+                        {
+                            job.VesselPosition += delta * (stepDist / segLen);
+                            remaining = 0f;
+                        }
+                        else
+                        {
+                            job.VesselPosition = job.Destination;
+                            float used = speed > 0f ? segLen / speed : remaining;
+                            remaining = Math.Max(0f, remaining - used);
+                            if (job.Waypoint > 0)
+                            {
+                                job.Waypoint--;
+                                job.Destination = job.Course[job.Waypoint];
+                            }
+                            else
+                            {
+                                job.Phase = VesselVoyagePhase.Docking;
+                                job.PhaseTimer = 0f;
+                                job.PhaseStartForward = job.VesselForward;
+                                var quay = job.Dock.QuayForward;
+                                job.AlignedQuayForward = Vec3.Dot(job.PhaseStartForward, quay) >= 0f ? quay : new Vec3(-quay.X, -quay.Y, -quay.Z);
+                            }
+                        }
+                        break;
+                    }
+                    case VesselVoyagePhase.Docking:
+                    {
+                        float needed = ShipDockingSeconds - job.PhaseTimer;
+                        float step = Math.Min(remaining, Math.Max(0f, needed));
+                        job.PhaseTimer += step;
+                        remaining -= step;
+                        float t = SmoothStep01(job.PhaseTimer / ShipDockingSeconds);
+                        job.VesselPosition = job.Dock.Berth;
+                        job.CurrentForward = SteerForward(job.PhaseStartForward, job.AlignedQuayForward, t);
+                        if (job.PhaseTimer >= ShipDockingSeconds - 1e-4f)
+                        {
+                            job.CurrentForward = job.AlignedQuayForward;
+                            job.Phase = VesselVoyagePhase.Loading;
+                            job.PhaseTimer = 0f;
+                            InitializePortCranes(job);
+                        }
+                        break;
+                    }
+                    case VesselVoyagePhase.Loading:
+                    {
+                        job.VesselPosition = job.Dock.Berth;
+                        job.CurrentForward = job.AlignedQuayForward;
+                        if (!job.IsImport && !job.Loaded)
+                        {
+                            remaining = 0f;
+                            break;
+                        }
+                        bool allDone = AdvancePortCranes(job, remaining, out float leftover);
+                        remaining = leftover;
+                        if (allDone)
+                        {
+                            job.Phase = VesselVoyagePhase.Undocking;
+                            job.PhaseTimer = 0f;
+                            job.PhaseStartForward = job.AlignedQuayForward;
+                            job.Waypoint = Math.Min(1, job.Course.Length - 1);
+                            job.WaypointStep = 1;
+                            job.Destination = job.Course[job.Waypoint];
+                        }
+                        break;
+                    }
+                    case VesselVoyagePhase.Undocking:
+                    {
+                        float needed = ShipUndockingSeconds - job.PhaseTimer;
+                        float step = Math.Min(remaining, Math.Max(0f, needed));
+                        job.PhaseTimer += step;
+                        remaining -= step;
+                        float t = SmoothStep01(job.PhaseTimer / ShipUndockingSeconds);
+                        var outbound = job.Destination - job.Dock.Berth;
+                        float outLen = outbound.Length;
+                        float pullDist = Math.Min(12f, outLen * 0.35f);
+                        var targetFwd = outLen > 1e-4f ? outbound * (1f / outLen) : job.Dock.Waterward;
+                        job.VesselPosition = outLen > 1e-4f
+                            ? job.Dock.Berth + targetFwd * (pullDist * t)
+                            : job.Dock.Berth;
+                        job.CurrentForward = SteerForward(job.PhaseStartForward, targetFwd, t);
+                        if (job.PhaseTimer >= ShipUndockingSeconds - 1e-4f)
+                        {
+                            job.CurrentForward = targetFwd;
+                            job.Phase = VesselVoyagePhase.Departing;
+                            job.PhaseTimer = 0f;
+                        }
+                        break;
+                    }
+                    case VesselVoyagePhase.Departing:
+                    {
+                        float distFromBerth = Vec3.Distance(job.VesselPosition, job.Dock.Berth);
+                        float accel = SmoothStep01(distFromBerth / 32f);
+                        float speed = 3.2f + (ShipCruiseSpeed - 3.2f) * accel;
+                        float stepDist = speed * remaining;
+                        var delta = job.Destination - job.VesselPosition;
+                        float segLen = delta.Length;
+                        if (segLen > 1e-4f)
+                            job.CurrentForward = SteerForward(job.CurrentForward, delta, Math.Min(1f, remaining * 2.5f));
+                        if (segLen > stepDist)
+                        {
+                            job.VesselPosition += delta * (stepDist / segLen);
+                            remaining = 0f;
+                        }
+                        else
+                        {
+                            job.VesselPosition = job.Destination;
+                            float used = speed > 0f ? segLen / speed : remaining;
+                            remaining = Math.Max(0f, remaining - used);
+                            job.Waypoint++;
+                            if (job.Waypoint >= job.Course.Length)
+                            {
+                                job.VesselPosition = job.Dock.Offshore;
+                                job.Phase = VesselVoyagePhase.Completed;
+                                job.Exported = true;
+                            }
+                            else
+                            {
+                                job.Destination = job.Course[job.Waypoint];
+                            }
+                        }
+                        break;
+                    }
+                    default:
+                        remaining = 0f;
+                        break;
+                }
+            }
+        }
+
+        private static void InitializePortCranes(Export job)
+        {
+            int activeCranes = Math.Min(MaxPortCranes, job.Units);
+            for (int c = 0; c < MaxPortCranes; c++)
+            {
+                if (c < activeCranes && job.ClaimedContainers < job.Units)
+                {
+                    job.Cranes[c] = new CraneTransferState
+                    {
+                        Active = true,
+                        ContainerIndex = job.ClaimedContainers++,
+                        Phase = 0f,
+                        HandedOver = false,
+                        StartDelay = c * 0.45f,
+                        Trolley01 = job.IsImport ? 1f : 0f,
+                        Hoist01 = 1f
+                    };
+                }
+                else
+                {
+                    job.Cranes[c] = default;
+                }
+            }
+        }
+
+        private static bool AdvancePortCranes(Export job, float dt, out float leftover)
+        {
+            leftover = 0f;
+            float maxUsed = 0f;
+            bool anyActive = false;
+            for (int c = 0; c < MaxPortCranes; c++)
+            {
+                ref var crane = ref job.Cranes[c];
+                if (!crane.Active) continue;
+                float timeLeft = dt;
+                if (crane.StartDelay > 0f)
+                {
+                    float wait = Math.Min(timeLeft, crane.StartDelay);
+                    crane.StartDelay -= wait;
+                    timeLeft -= wait;
+                }
+                while (timeLeft > 1e-5f && crane.Active)
+                {
+                    float needed = (1f - crane.Phase) * CraneCycleSeconds;
+                    float step = Math.Min(timeLeft, needed);
+                    crane.Phase += step / CraneCycleSeconds;
+                    timeLeft -= step;
+                    if (!crane.HandedOver && crane.Phase >= 0.82f)
+                    {
+                        crane.HandedOver = true;
+                        job.TransferredContainers++;
+                        job.DeckContainers = job.IsImport
+                            ? Math.Max(0, job.DeckContainers - 1)
+                            : Math.Min(job.Units, job.DeckContainers + 1);
+                    }
+                    if (crane.Phase >= 1f - 1e-5f)
+                    {
+                        if (job.ClaimedContainers < job.Units)
+                        {
+                            crane.ContainerIndex = job.ClaimedContainers++;
+                            crane.Phase = 0f;
+                            crane.HandedOver = false;
+                        }
+                        else
+                        {
+                            crane.Active = false;
+                            crane.Carrying = false;
+                            crane.Hoist01 = 1f;
+                            crane.Sway = 0f;
+                        }
+                    }
+                }
+                float used = dt - timeLeft;
+                if (used > maxUsed) maxUsed = used;
+                if (crane.Active)
+                {
+                    EvaluateCraneKinematics(ref crane, job.IsImport);
+                    anyActive = true;
+                }
+            }
+            if (!anyActive && job.TransferredContainers >= job.Units)
+            {
+                leftover = Math.Max(0f, dt - maxUsed);
+                return true;
+            }
+            return false;
+        }
+
+        private static void EvaluateCraneKinematics(ref CraneTransferState crane, bool isImport)
+        {
+            float p = Math.Clamp(crane.Phase, 0f, 1f);
+            float startTrolley = isImport ? 1f : 0f;
+            float endTrolley = isImport ? 0f : 1f;
+            if (p < 0.15f)
+            {
+                float u = SmoothStep01(p / 0.15f);
+                crane.Trolley01 = startTrolley;
+                crane.Hoist01 = 1f - u;
+                crane.Carrying = false;
+                crane.Sway = 0f;
+            }
+            else if (p < 0.28f)
+            {
+                float u = SmoothStep01((p - 0.15f) / 0.13f);
+                crane.Trolley01 = startTrolley;
+                crane.Hoist01 = u;
+                crane.Carrying = true;
+                crane.Sway = 0f;
+            }
+            else if (p < 0.68f)
+            {
+                float u = (p - 0.28f) / 0.40f;
+                float s = SmoothStep01(u);
+                crane.Trolley01 = startTrolley + (endTrolley - startTrolley) * s;
+                crane.Hoist01 = 1f;
+                crane.Carrying = true;
+                float velEnv = MathF.Sin(u * MathF.PI);
+                crane.Sway = MathF.Sin(u * MathF.PI * 2f) * 0.48f * velEnv;
+            }
+            else if (p < 0.84f)
+            {
+                float u = SmoothStep01((p - 0.68f) / 0.16f);
+                crane.Trolley01 = endTrolley;
+                crane.Hoist01 = 1f - u;
+                crane.Carrying = p < 0.82f;
+                crane.Sway = MathF.Sin(u * MathF.PI) * 0.12f * (1f - u);
+            }
+            else
+            {
+                float u = SmoothStep01((p - 0.84f) / 0.16f);
+                crane.Trolley01 = endTrolley;
+                crane.Hoist01 = u;
+                crane.Carrying = false;
+                crane.Sway = 0f;
             }
         }
 

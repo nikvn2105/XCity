@@ -437,6 +437,101 @@ namespace XCity
             return mesh;
         }
 
+        internal static Mesh BuildCargoShipMesh(int deckContainers)
+        {
+            const float length = 20f;
+            const float width = 6f;
+            const float deck = 1.65f;
+            const float bow = length * 0.22f;
+            const float stern = length - bow;
+            var hull = new Color32(42, 82, 118, 255);
+            var trim = new Color32(236, 232, 222, 255);
+
+            var mesh = new MeshBuilder();
+            mesh.SetFrame(Vector3.back * (bow * 0.5f), 0);
+            AddHullShape(mesh, width - 0.04f, stern, bow, deck, BootTopRed, hull, trim, DeckSteel);
+            mesh.SetFrame(Vector3.zero, 0);
+
+            void Box(float x, float y, float z, float w, float h, float d, Color32 side, Color32 top) =>
+                mesh.AddBox(new Vector3(x, y, z), new Vector3(w, h, d), side, top);
+            void BoxUniform(float x, float y, float z, float w, float h, float d, Color32 color) =>
+                mesh.AddBox(new Vector3(x, y, z), new Vector3(w, h, d), color, color);
+
+            // Raised forecastle deck, breakwater wall, bow railings & anchor posts (matching CargoShip 1:1 silhouette)
+            float forecastleZ = length * 0.37f;
+            const float forecastleH = 0.56f;
+            Box(0, deck + forecastleH * 0.5f, forecastleZ, width * 0.66f, forecastleH, length * 0.14f, hull, DeckSteel);
+            Box(0, deck + forecastleH + 0.24f, length * 0.31f, width * 0.64f, 0.48f, 0.22f, hull, MetalLight);
+            BoxUniform(0, deck + forecastleH + 0.14f, forecastleZ + 0.38f, width * 0.30f, 0.28f, 0.42f, MetalDark);
+            BoxUniform(0, deck + forecastleH + 0.36f, length * 0.44f, 0.12f, 0.72f, 0.12f, MetalLight);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                BoxUniform(side * (width * 0.31f), deck + forecastleH + 0.15f, forecastleZ, 0.07f, 0.30f, length * 0.13f, BridgeWhite);
+                BoxUniform(side * (width * 0.22f), deck + forecastleH + 0.14f, forecastleZ + 0.52f, 0.14f, 0.28f, 0.14f, MetalDark);
+                BoxUniform(side * (width * 0.47f), deck + 0.15f, -length * 0.05f, 0.14f, 0.30f, length * 0.72f, hull);
+                BoxUniform(side * (width * 0.48f), deck + 0.33f, -length * 0.05f, 0.06f, 0.08f, length * 0.72f, BridgeWhite);
+            }
+
+            // 6-deck tall white accommodation bridge tower rising well above 4 container tiers
+            float bridgeZ = -length * 0.35f;
+            float bridgeW = width * 0.78f;
+            float bridgeL = length * 0.13f;
+            const float bridgeH = 3.30f;
+            const int deckTiers = 6;
+            const float lowerH = bridgeH * 0.42f;
+            const float upperH = bridgeH * 0.44f;
+
+            Box(0, deck + lowerH * 0.5f, bridgeZ, bridgeW, lowerH, bridgeL, BridgeWhite, MetalLight);
+            Box(0, deck + lowerH + upperH * 0.5f, bridgeZ + bridgeL * 0.04f, bridgeW * 0.90f, upperH, bridgeL * 0.84f, BridgeWhite, MetalLight);
+            for (int tier = 0; tier < deckTiers - 1; tier++)
+            {
+                float ty = deck + 0.34f + tier * ((bridgeH - 0.58f) / (deckTiers - 1));
+                float tw = tier < 2 ? bridgeW + 0.04f : bridgeW * 0.90f + 0.04f;
+                BoxUniform(0, ty, bridgeZ + bridgeL * 0.04f, tw, 0.13f, bridgeL * 0.74f, GlassDark);
+            }
+            // Cantilevered navigation bridge deck + panoramic bridge wings & under-wing struts
+            float navY = deck + bridgeH - 0.18f;
+            Box(0, navY, bridgeZ + bridgeL * 0.10f, width * 1.04f, 0.36f, bridgeL * 0.52f, BridgeWhite, hull);
+            BoxUniform(0, navY + 0.03f, bridgeZ + bridgeL * 0.12f, width * 1.06f, 0.20f, bridgeL * 0.44f, GlassDark);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                BoxUniform(side * (width * 0.46f), navY - 0.28f, bridgeZ + bridgeL * 0.10f, 0.10f, 0.26f, 0.16f, MetalLight);
+                BoxUniform(side * (bridgeW * 0.53f), deck + 0.82f, bridgeZ, 0.22f, 0.26f, 0.68f, RescueOrange);
+            }
+
+            // Prominent shipping-line funnel with dark exhaust cap & tall radar mast
+            Box(0f, deck + bridgeH + 0.52f, bridgeZ - bridgeL * 0.30f, 0.78f, 1.08f, 0.86f, FunnelLineOrange, MetalDark);
+            BoxUniform(0f, deck + bridgeH + 1.08f, bridgeZ - bridgeL * 0.30f, 0.68f, 0.18f, 0.74f, MetalDark);
+            BoxUniform(0, deck + bridgeH + 0.64f, bridgeZ + bridgeL * 0.14f, 0.11f, 1.24f, 0.11f, MetalLight);
+            BoxUniform(0, deck + bridgeH + 0.94f, bridgeZ + bridgeL * 0.14f, 0.78f, 0.07f, 0.09f, MetalLight);
+            BoxUniform(0, deck + bridgeH + 1.14f, bridgeZ + bridgeL * 0.14f, 0.56f, 0.08f, 0.10f, BridgeWhite);
+
+            // 4 cargo bay hatch coamings + exact count of loaded deck containers
+            float[] bayZ = { -3.64f, -1.00f, 1.64f, 4.28f };
+            for (int b = 0; b < bayZ.Length; b++)
+                BoxUniform(0, deck + 0.07f, bayZ[b], width * 0.85f, 0.14f, 2.38f, DeckDark);
+
+            int count = Mathf.Clamp(deckContainers, 0, 64);
+            const int cols = 4;
+            float bayWidth = width * 0.78f;
+            float colStep = bayWidth / cols;
+            for (int i = 0; i < count; i++)
+            {
+                int tier = i / (bayZ.Length * cols);
+                int rem = i % (bayZ.Length * cols);
+                int bay = rem % bayZ.Length;
+                int col = rem / bayZ.Length;
+                float x = (col - (cols - 1) * 0.5f) * colStep;
+                float y = deck + 0.14f + 0.32f + tier * 0.66f;
+                var paint = ShipContainerColors[(i * 3 + bay + tier) % ShipContainerColors.Length];
+                BoxUniform(x, y, bayZ[bay], colStep * 0.86f, 0.62f, 2.26f, paint);
+            }
+
+            var result = new Mesh { name = "V2 cargo ship (" + count + ")" };
+            mesh.ApplyTo(result);
+            return result;
+        }
+
 #if XCITY_CAPTURE_PREVIEW
         internal static void VerifyCargoLiftSizes()
         {
