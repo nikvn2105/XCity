@@ -562,6 +562,7 @@ namespace XCity
         internal const string ParkPlacementHint = "Chạm một điểm để đặt mẫu, hoặc chạm thêm điểm hay kéo để vẽ ranh giới.";
         internal const string KeepCorner = "Giữ góc nối";
         internal const string Roundabout = "Vòng xoay";
+        internal const string FilterAll = "Tất cả";
         internal const string RoundaboutHint = "Chạm vào nút giao từ 3 nhánh để đặt vòng xoay.";
         internal const string RoadZeroElevation = "0 m";
         internal const string RoadEditNoParking = "Cấm đỗ";

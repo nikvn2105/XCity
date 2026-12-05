@@ -53,7 +53,7 @@ namespace XCity
             _buildViewButton.EnableInClassList("x-dock__item--selected", ViewingMap);
             _buildDemolishButton.EnableInClassList("x-dock__item--selected",
                 !ViewingMap && _activeTool == BuildTool.Bulldoze);
-            var activeGroup = _openBuildCategory?.Group;
+            var activeGroup = _openBuildCategory?.Group ?? ActiveToolBuildGroup();
             foreach (BuildGroup group in _buildGroups)
                 group.DockItem.EnableInClassList("x-dock__item--selected", group == activeGroup);
             RefreshHudOverlayButton();

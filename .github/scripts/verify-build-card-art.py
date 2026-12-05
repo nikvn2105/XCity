@@ -57,6 +57,9 @@ def verify(directory):
         "tool/district",
         "tool/power-line",
         "tool/water-pipe",
+        "tool/raise-terrain-3d",
+        "tool/lower-terrain-3d",
+        "tool/level-terrain-3d",
         "tool/slope-terrain",
         "tool/soften-terrain",
     }

@@ -316,6 +316,52 @@ namespace XCity
                     Capture("tool/water-pipe");
                 }
 
+                // 9b. Raise terrain 3D
+                {
+                    var dirt = new Color32(138, 108, 78, 255);
+                    var grass = new Color32(106, 174, 88, 255);
+                    var peak = new Color32(138, 206, 114, 255);
+                    builder.AddSimpleBox(new Vector3(0f, .55f, 0f), new Vector3(12f, 1.1f, 12f), dirt, grass);
+                    builder.AddCylinder(new Vector3(0f, 1.1f, 0f), 4.6f, 2.8f, 1.7f, 12, dirt, true, grass);
+                    builder.AddCylinder(new Vector3(0f, 2.8f, 0f), 2.8f, .9f, 1.6f, 12, grass, true, peak);
+                    // Subtle upward chevron arrow above peak
+                    var arrow = new Color32(252, 232, 92, 255);
+                    builder.AddCylinder(new Vector3(0f, 4.65f, 0f), .38f, .38f, 1.15f, 8, arrow, true, arrow);
+                    builder.AddCylinder(new Vector3(0f, 5.75f, 0f), 1.15f, .06f, 1.25f, 4, arrow, true, arrow);
+                    Capture("tool/raise-terrain-3d");
+                }
+
+                // 9c. Lower terrain 3D
+                {
+                    var dirt = new Color32(134, 104, 76, 255);
+                    var deepDirt = new Color32(104, 80, 58, 255);
+                    var grass = new Color32(108, 176, 90, 255);
+                    // Four raised rim walls around a sunken basin
+                    builder.AddSimpleBox(new Vector3(0f, .6f, 0f), new Vector3(12f, 1.2f, 12f), deepDirt, deepDirt);
+                    builder.AddSimpleBox(new Vector3(0f, 1.85f, -4.3f), new Vector3(12f, 1.5f, 3.4f), dirt, grass);
+                    builder.AddSimpleBox(new Vector3(0f, 1.85f, 4.3f), new Vector3(12f, 1.5f, 3.4f), dirt, grass);
+                    builder.AddSimpleBox(new Vector3(-4.3f, 1.85f, 0f), new Vector3(3.4f, 1.5f, 5.2f), dirt, grass);
+                    builder.AddSimpleBox(new Vector3(4.3f, 1.85f, 0f), new Vector3(3.4f, 1.5f, 5.2f), dirt, grass);
+                    // Downward chevron arrow pointing into the basin
+                    var arrow = new Color32(246, 146, 78, 255);
+                    builder.AddCylinder(new Vector3(0f, 3.35f, 0f), .38f, .38f, 1.15f, 8, arrow, true, arrow);
+                    builder.AddCylinder(new Vector3(0f, 2.15f, 0f), .06f, 1.15f, 1.25f, 4, arrow, true, arrow);
+                    Capture("tool/lower-terrain-3d");
+                }
+
+                // 9d. Level terrain 3D
+                {
+                    var dirt = new Color32(138, 108, 78, 255);
+                    var grass = new Color32(110, 180, 92, 255);
+                    var accent = new Color32(146, 214, 124, 255);
+                    builder.AddSimpleBox(new Vector3(0f, 1.1f, 0f), new Vector3(12.2f, 2.2f, 12.2f), dirt, grass);
+                    builder.AddSimpleBox(new Vector3(0f, 2.26f, 0f), new Vector3(9.6f, .14f, 9.6f), accent, accent);
+                    // Clean horizontal leveling plane bar
+                    var bar = new Color32(236, 244, 250, 255);
+                    builder.AddSimpleBox(new Vector3(0f, 3.25f, 0f), new Vector3(8.4f, .32f, 1.1f), bar, bar);
+                    Capture("tool/level-terrain-3d");
+                }
+
                 // 10. Slope terrain
                 {
                     var dirt = new Color32(138, 108, 78, 255);

@@ -112,6 +112,9 @@ namespace XCity
 
         private const float BuildCardWidth = 152f;
         private Label _buildPickerTitle;
+        private VisualElement _manualFilterRow;
+        private readonly List<(CellType Kind, XButton Button)> _manualFilterButtons = new List<(CellType, XButton)>();
+        private CellType _manualModelFilter = CellType.Empty;
 
         private static string OptionIcon(BuildOption option)
         {
@@ -139,18 +142,14 @@ namespace XCity
             {
                 case BuildTool.Pan: return option.Name == UiText.View ? UiIcon.Pointer : UiIcon.Close;
                 case BuildTool.Road: return option.RoadType == RoadType.Pedestrian ? UiIcon.People : UiIcon.Road;
-                case BuildTool.Bridge:
-                case BuildTool.Overpass:
-                case BuildTool.AvenueOverpass: return UiIcon.Road;
+                case BuildTool.Roundabout: return UiIcon.Road;
                 case BuildTool.District: return UiIcon.Map;
                 case BuildTool.Sidewalk: return UiIcon.People;
                 case BuildTool.RoadEdit:
-                case BuildTool.TrafficLight:
                 case BuildTool.BusRoute: return UiIcon.Road;
                 case BuildTool.FerryRoute: return UiIcon.Boat;
                 case BuildTool.MetroRoute: return UiIcon.Layers;
                 case BuildTool.Rail:
-                case BuildTool.DoubleRail:
                 case BuildTool.RailFreightStation:
                 case BuildTool.RailPassengerRoute:
                 case BuildTool.RailFreightRoute: return UiIcon.Layers;
@@ -333,8 +332,27 @@ namespace XCity
 
             _buildPicker = XUi.Panel();
             _buildPicker.AddToClassList("x-picker");
+            var pickerHeader = HudBox("x-picker__header");
             _buildPickerTitle = HudText("", XUi.Caption, "x-picker__title");
-            _buildPicker.Add(_buildPickerTitle);
+            pickerHeader.Add(_buildPickerTitle);
+            _manualFilterRow = HudBox("x-picker__filters");
+            _manualFilterButtons.Clear();
+            foreach (var spec in new[]
+            {
+                (CellType.Empty, UiText.FilterAll),
+                (CellType.Residential, UiText.Residential),
+                (CellType.Commercial, UiText.Commercial),
+                (CellType.Industrial, UiText.Industrial)
+            })
+            {
+                var filterKind = spec.Item1;
+                var filterButton = XUi.Styled(new XButton(() => SetManualModelFilter(filterKind)) { text = spec.Item2 }, "x-picker__filter");
+                _manualFilterRow.Add(filterButton);
+                _manualFilterButtons.Add((filterKind, filterButton));
+            }
+            SetShown(_manualFilterRow, false);
+            pickerHeader.Add(_manualFilterRow);
+            _buildPicker.Add(pickerHeader);
             _buildPickerScroll = new ScrollView(ScrollViewMode.Horizontal)
             {
                 verticalScrollerVisibility = ScrollerVisibility.Hidden,
@@ -354,9 +372,12 @@ namespace XCity
                 _buildPicker.Add(group.Tabs);
                 foreach (BuildCategory category in group.Categories)
                 {
-                    category.Tab = XUi.IconButton(category.Icon, () => OpenBuildPicker(category));
-                    category.Tab.tooltip = category.Name;
-                    group.Tabs.Add(category.Tab);
+                    var tab = XUi.Styled(new XButton(() => OpenBuildPicker(category)), "x-picker__tab");
+                    tab.tooltip = category.Name;
+                    tab.Add(HudIcon(category.Icon, "x-picker__tab-icon"));
+                    tab.Add(HudText(category.Name, XUi.Caption, "x-picker__tab-label"));
+                    category.Tab = tab;
+                    group.Tabs.Add(tab);
                 }
                 SetShown(group.Tabs, false);
             }
@@ -441,9 +462,9 @@ namespace XCity
             if (option.Tool == BuildTool.MetroRoute)
                 return UiText.MetroRouteHint + "\n" + UiText.LinearPrice(CityBuildRules.MetroTunnelCost);
             if (option.Tool == BuildTool.Rail) return UiText.LinearPrice(CityBuildRules.RailTileCost) + "\n" + UiText.RailTrackHint;
-            if (option.Tool == BuildTool.DoubleRail) return UiText.LinearPrice(2 * CityBuildRules.RailTileCost) + "\n" + UiText.DoubleRailHint;
             if (option.Tool is BuildTool.RailPassengerRoute or BuildTool.RailFreightRoute) return UiText.RailRouteHint;
-            if (option.Tool == BuildTool.TrafficLight) return UiText.Price(CityBuildRules.TrafficLightCost, false);
+            if (option.Tool == BuildTool.Roundabout)
+                return UiText.Price(V2.RoadBuilderV2.QuoteRoundaboutCost(20f), false) + "\n" + UiText.RoundaboutHint;
             if (option.Model == BuildingModel.BusDepot)
                 return UiText.Price(CityBuildRules.BusDepotCost, false) + "\n" +
                     UiText.Upkeep(CityBuildRules.BusDepotUpkeep) + " · " + UiText.DepotCapacity(CityBuildRules.BusDepotRouteCapacity);
@@ -457,9 +478,6 @@ namespace XCity
             if (option.Model == BuildingModel.RailStation)
                 return UiText.Price(CityBuildRules.RailStationCost, false) + "\n" + UiText.RailStationHint;
             if (IsTerraformAction(option.Tool)) return UiText.TerraformPrice(CityBuildRules.TerraformCostPerLevel);
-            if (option.Tool == BuildTool.Bridge)
-                return UiText.BridgePrice(CityBuildRules.BridgeTileCost + RoadCatalog.UpgradeCost(RoadType.Street, _activeRoadType),
-                    RoadCatalog.Cost(_activeRoadType)) + "\n" + UiText.Upkeep(RoadCatalog.Upkeep(_activeRoadType));
             if (option.Tool == BuildTool.Road)
                 return UiText.LinearPrice(option.HighwayLevel == 0 ? RoadCatalog.Cost(option.RoadType) : CityBuildRules.ElevatedTileCost) + "\n" +
                     UiText.Upkeep(option.HighwayLevel == 0 ? RoadCatalog.Upkeep(option.RoadType) : CityBuildRules.ElevatedUpkeep) + "\n" + UiText.RoadCapacity(RoadCatalog.Capacity(option.RoadType));
@@ -541,6 +559,8 @@ namespace XCity
                         tab.Tab.EnableInClassList("x-picker__tab--selected", tab == category);
             }
             _buildPickerTitle.text = category.Name;
+            SetShown(_manualFilterRow, category.Name == UiText.ManualModels);
+            if (category.Name == UiText.ManualModels) ApplyManualModelFilter(category);
             _buildPickerScroll.Add(category.Content);
             SetShown(_buildPicker, true);
             FitBuildPicker();
@@ -562,10 +582,64 @@ namespace XCity
         private void FitBuildPicker()
         {
             if (_openBuildCategory == null) return;
+            int visibleCards = 0;
+            if (_openBuildCategory.Name == UiText.ManualModels && _manualModelFilter != CellType.Empty)
+            {
+                for (int i = 0; i < _openBuildCategory.Options.Length; i++)
+                    if (ManualOptionZone(_openBuildCategory.Options[i]) == _manualModelFilter) visibleCards++;
+            }
+            else visibleCards = _openBuildCategory.Options.Length;
             int tabCount = _openBuildCategory.Group?.Categories.Length ?? 1;
-            float width = BuildPickerLayout.PanelWidth(float.MaxValue,
-                _openBuildCategory.Options.Length * (BuildCardWidth + 8f) + 16f, tabCount);
+            float minHeaderWidth = _openBuildCategory.Name == UiText.ManualModels ? 430f : 0f;
+            float cardsWidth = Mathf.Max(minHeaderWidth, visibleCards * (BuildCardWidth + 8f) + 16f);
+            float width = BuildPickerLayout.PanelWidth(float.MaxValue, cardsWidth, tabCount);
             _buildPicker.style.width = width;
+        }
+
+        private static CellType ManualOptionZone(BuildOption option) => option.Tool switch
+        {
+            BuildTool.Residential => CellType.Residential,
+            BuildTool.Commercial => CellType.Commercial,
+            BuildTool.Industrial => CellType.Industrial,
+            _ => CellType.Empty
+        };
+
+        private void SetManualModelFilter(CellType filter)
+        {
+            _manualModelFilter = filter;
+            if (_openBuildCategory == null || _openBuildCategory.Name != UiText.ManualModels) return;
+            ApplyManualModelFilter(_openBuildCategory);
+            _buildPickerScroll.scrollOffset = Vector2.zero;
+            FitBuildPicker();
+        }
+
+        private void ApplyManualModelFilter(BuildCategory category)
+        {
+            for (int i = 0; i < _manualFilterButtons.Count; i++)
+                _manualFilterButtons[i].Button.EnableInClassList("x-picker__filter--selected",
+                    _manualFilterButtons[i].Kind == _manualModelFilter);
+            for (int i = 0; i < category.Cards.Count; i++)
+            {
+                bool show = _manualModelFilter == CellType.Empty || ManualOptionZone(category.Options[i]) == _manualModelFilter;
+                SetShown(category.Cards[i].Root, show);
+            }
+        }
+
+        private BuildGroup ActiveToolBuildGroup()
+        {
+            if (_buildGroups == null || ViewingMap || _activeTool == BuildTool.Pan || _activeTool == BuildTool.Bulldoze)
+                return null;
+            foreach (BuildGroup group in _buildGroups)
+                foreach (BuildCategory category in group.Categories)
+                    foreach (BuildOption option in category.Options)
+                    {
+                        bool toolMatch = _activeTool == option.Tool || (option.Tool == BuildTool.Rail && RailToolV2);
+                        if (!toolMatch) continue;
+                        if (option.Model != _activeBuildingModel) continue;
+                        if (option.Tool == BuildTool.Road && option.RoadType != _activeRoadType) continue;
+                        return group;
+                    }
+            return null;
         }
 
         private void CloseBuildPicker()
@@ -764,8 +838,7 @@ namespace XCity
                 card.Root.EnableInClassList("x-build-card--locked", !unlocked);
                 card.Glyph.style.color = unlocked ? category.Swatch : StyleKeyword.Null;
                 card.Lock.text = unlocked ? "" : card.UnlockText;
-                card.Details.text = option.Tool == BuildTool.Bridge
-                    ? BuildCardSummary(option, BuildOptionStats(option, false)) : card.Summary;
+                card.Details.text = card.Summary;
                 RefreshCardGallery(card, option);
             }
         }

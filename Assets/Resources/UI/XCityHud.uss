@@ -501,12 +501,51 @@
 
 .x-picker-dock { position: absolute; left: 8px; right: 164px; bottom: 82px; align-items: center; }
 .x-picker { max-width: 100%; padding: 6px; }
-.x-picker__title { margin: 2px 4px 4px; }
+.x-picker__header { flex-direction: row; align-items: center; justify-content: space-between; margin: 2px 4px 4px; }
+.x-picker__title { margin: 0; }
+.x-picker__filters { flex-direction: row; align-items: center; }
+.x-picker__filter {
+    height: 26px;
+    padding: 0 10px;
+    margin: 0 0 0 4px;
+    border-radius: 13px;
+    border-width: 1px;
+    border-color: var(--line);
+    background-color: var(--neutral-bg);
+    color: var(--ink-muted);
+    font-size: 11px;
+    -unity-font-style: bold;
+}
+.x-picker__filter--selected {
+    border-color: var(--accent);
+    background-color: var(--accent-soft);
+    color: var(--accent);
+}
 .x-picker__scroll { height: 190px; flex-shrink: 0; }
 .x-picker__cards { flex-direction: row; align-items: stretch; padding: 5px; }
 .x-picker__tabs { flex-direction: row; justify-content: center; margin-top: 4px; }
-.x-picker__tabs > .x-icon-button { width: auto; min-width: 44px; flex-grow: 1; margin: 1px 3px; }
-.x-picker__tabs > .x-picker__tab--selected { background-color: var(--accent-soft); color: var(--accent); }
+.x-picker__tab {
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    height: 36px;
+    min-width: 72px;
+    flex-grow: 1;
+    padding: 0 10px;
+    margin: 1px 3px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: transparent;
+    background-color: var(--neutral-bg);
+    color: var(--ink-muted);
+}
+.x-picker__tab-icon { font-size: 16px; margin-right: 5px; color: inherit; }
+.x-picker__tab-label { font-size: 12px; -unity-font-style: bold; color: inherit; }
+.x-picker__tab--selected {
+    border-color: var(--accent);
+    background-color: var(--accent-soft);
+    color: var(--accent);
+}
 
 .x-build-card { width: 152px; height: 180px; flex-shrink: 0; margin-right: 8px; }
 .x-build-card__select {
