@@ -6,7 +6,9 @@
 - Menu nằm trong `TopSafe`, nên tránh tai thỏ và thanh home. Hộp thoại và lớp phủ tối nằm trong `Top`, phủ cả màn hình.
 - Mọi nút cao 44, nút biểu tượng 44×44. Chữ trên nút không xuống dòng.
 - Lớp phủ mờ dần trong 200 ms. Khung kính trượt lên 12 điểm, kiểu ease-out.
-- Màn cài đặt và nhật ký lỗi vẫn là uGUI, vẽ dưới lớp `Top`, nên menu tạm ẩn khi cài đặt đang mở.
+- Trong Unity 2022, mọi canvas uGUI đều vẽ đè lên UI Toolkit, kể cả lớp `Top`.
+  - Vì vậy menu, bản đồ vùng và hộp phá sản phải ẩn HUD cũ trong lúc đang mở.
+  - Lớp `Top` lại được nhận chạm trước uGUI. Màn cài đặt vẫn là uGUI, nên khi cài đặt mở thì menu tạm ẩn, để chạm không lọt xuống menu.
 
 ## Màn chính
 - Lề 12 trên dưới, 16 trái phải. Hai khối bám đáy màn hình. Phần giữa và nửa trên để trống cho thành phố và thông báo nổi.

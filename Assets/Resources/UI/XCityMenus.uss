@@ -4,10 +4,12 @@
 .x-menu .x-button,
 .x-menu-modal .x-button {
     height: 44px;
+    flex-shrink: 0;
     white-space: nowrap;
 }
 .x-menu .x-icon-button,
 .x-menu-modal .x-icon-button {
+    flex-shrink: 0;
     width: 44px;
     height: 44px;
 }
@@ -89,11 +91,7 @@
     max-width: 960px;
     align-self: center;
 }
-.x-menu-header {
-    flex-direction: row;
-    align-items: center;
-    min-height: 44px;
-}
+.x-menu-header > .x-glass__content { flex-grow: 1; }
 .x-menu-header__title {
     flex-grow: 1;
     flex-shrink: 1;

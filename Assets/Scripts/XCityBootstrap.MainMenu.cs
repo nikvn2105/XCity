@@ -87,6 +87,12 @@ namespace XCity
             CloseMenuDialog();
             _mainMenu.style.display = DisplayStyle.None;
             EndMenuLighting();
+            ShowHudAfterMenu();
+        }
+
+        // uGUI overlay canvases draw over every UI Toolkit panel in Unity 2022, so screens here hide the old HUD.
+        private void ShowHudAfterMenu()
+        {
             foreach (var item in _menuHudOrder)
             {
                 if (item.Item == null) continue;
@@ -130,6 +136,7 @@ namespace XCity
             if (_bankruptcyV2 != null) return;
             CancelGesture();
             _simSpeed = 0;
+            HideHudForMenu();
             VisualElement panel = MenuModal(out _bankruptcyV2, UiText.BankruptcyTitle);
             AddText(panel, UiText.BankruptcySummary(CityBuildRules.BankruptcyTicks), XUi.Body, "x-dialog__message");
             DialogActions(panel).Add(XUi.Button(UiText.NewCity, OpenNewCityFromBankruptcy, ButtonKind.Primary));
@@ -137,8 +144,10 @@ namespace XCity
 
         private void CloseBankruptcyV2()
         {
-            _bankruptcyV2?.RemoveFromHierarchy();
+            if (_bankruptcyV2 == null) return;
+            _bankruptcyV2.RemoveFromHierarchy();
             _bankruptcyV2 = null;
+            if (!MainMenuOpen) ShowHudAfterMenu();
         }
 
         private void BuildMainMenu()
@@ -181,7 +190,8 @@ namespace XCity
             _slotScreen = Box("x-menu-slots");
             _slotScreen.style.display = DisplayStyle.None;
             _menuWindow.Add(_slotScreen);
-            var header = Box("x-menu-header");
+            Glass header = XUi.Island();
+            header.AddToClassList("x-menu-header");
             _slotScreen.Add(header);
             header.Add(IconTextButton(UiIcon.ArrowBack, UiText.Back, ShowMenuHome, ButtonKind.Secondary));
             var heading = Box("x-menu-header__title");
