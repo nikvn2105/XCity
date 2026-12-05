@@ -10,39 +10,72 @@ namespace XCity.V2
         private readonly List<LaneId> _candidate = new List<LaneId>(), _best = new List<LaneId>();
         internal AccessTrips(LaneGraph graph, VehicleSimulationV2 vehicles) => (_graph, _vehicles) = (graph, vehicles);
 
+        internal IReadOnlyList<LaneId> Route => _best;
+        internal VehicleSimulationV2 Vehicles => _vehicles;
+
         internal float Plan(RoadAccessPoint from, RoadAccessPoint to, VehicleRole role, out float start, out float end)
         {
             start = end = 0;
             _best.Clear();
             float best = float.PositiveInfinity;
             if (!_vehicles.IsCurrent || !from.IsValid || !to.IsValid) return best;
-            var mask = role == VehicleRole.Freight ? RoadLaneAgents.Freight : RoadLaneAgents.Service;
+            var mask = Mask(role);
             foreach (var a in _graph.EdgeLanes)
             {
                 if (a.EdgeId != from.EdgeId || (a.AllowedAgents & mask) == 0) continue;
                 float s = a.Geometry.DistanceAtReference(from.Distance);
-                if (s < 0) continue;
-                foreach (var b in _graph.EdgeLanes)
-                {
-                    if (b.EdgeId != to.EdgeId || (b.AllowedAgents & mask) == 0) continue;
-                    float t = b.Geometry.DistanceAtReference(to.Distance);
-                    if (t < 0) continue;
-                    if (!_graph.FindPath(a.Id, b.Id, mask, _candidate, a.Id == b.Id && t < s)) continue;
-                    float length = t - s;
-                    for (int i = 0; i < _candidate.Count - 1; i++)
-                    {
-                        var lane = _candidate[i];
-                        length += lane.IsConnector ? _graph.Connectors[lane.Index].Length : _graph.EdgeLanes[lane.Index].Length;
-                    }
-                    if (length >= best) continue;
-                    best = length;
-                    start = s;
-                    end = t;
-                    _best.Clear();
-                    _best.AddRange(_candidate);
-                }
+                if (s >= 0) Consider(a.Id, s, to, mask, ref best, ref start, ref end);
             }
             return best;
+        }
+
+        // Plans from a vehicle's own pose; the nearest lane must lie under it (within 8 m), so a deleted road strands it.
+        internal float PlanFrom(Vec3 position, RoadAccessPoint to, VehicleRole role, out float start, out float end)
+        {
+            start = end = 0;
+            _best.Clear();
+            float best = float.PositiveInfinity;
+            var mask = Mask(role);
+            if (!_vehicles.IsCurrent || !to.IsValid || !_graph.FindNearestLane(new Vec2(position.X, position.Z), mask, out var lane, out float s))
+                return best;
+            if (lane.IsConnector) { lane = _graph.Connectors[lane.Index].Outgoing; s = 0; }
+            _graph.SampleLane(lane, s, out var onLane, out _);
+            if (new Vec2(onLane.X - position.X, onLane.Z - position.Z).LengthSq > 64) return best;
+            // Any lane of the same road may start the trip: a stopped service vehicle can turn around where it stands.
+            var here = _graph.EdgeLanes[lane.Index];
+            float parameter = here.Geometry.ParameterAt(s);
+            foreach (var a in _graph.EdgeLanes)
+            {
+                if (a.EdgeId != here.EdgeId || (a.AllowedAgents & mask) == 0) continue;
+                float at = a.Geometry.DistanceAtParameter(parameter);
+                if (at >= 0) Consider(a.Id, at, to, mask, ref best, ref start, ref end);
+            }
+            return best;
+        }
+
+        private static RoadLaneAgents Mask(VehicleRole role) => role == VehicleRole.Freight ? RoadLaneAgents.Freight : RoadLaneAgents.Service;
+
+        private void Consider(LaneId a, float s, RoadAccessPoint to, RoadLaneAgents mask, ref float best, ref float start, ref float end)
+        {
+            foreach (var b in _graph.EdgeLanes)
+            {
+                if (b.EdgeId != to.EdgeId || (b.AllowedAgents & mask) == 0) continue;
+                float t = b.Geometry.DistanceAtReference(to.Distance);
+                if (t < 0) continue;
+                if (!_graph.FindPath(a, b.Id, mask, _candidate, a == b.Id && t < s)) continue;
+                float length = t - s;
+                for (int i = 0; i < _candidate.Count - 1; i++)
+                {
+                    var lane = _candidate[i];
+                    length += lane.IsConnector ? _graph.Connectors[lane.Index].Length : _graph.EdgeLanes[lane.Index].Length;
+                }
+                if (length >= best) continue;
+                best = length;
+                start = s;
+                end = t;
+                _best.Clear();
+                _best.AddRange(_candidate);
+            }
         }
 
         internal EntityId Depart(RoadAccessPoint from, RoadAccessPoint to, VehicleRole role, byte variant = 0)
@@ -632,28 +665,73 @@ namespace XCity.V2
             (BuildingId, Position, Height) = (building.Id, building.Position, building.Height);
     }
 
+    public enum EmergencyFleetNotice : byte { None, RouteCut, ReturnCut }
+
+    // Closed fleet: a unit leaves its station, parks at the curb on scene, and only disappears back at its station.
     public sealed class EmergencyDispatchV2
     {
+        public const float RetrySeconds = 2, GiveUpSeconds = 20, StrandedRetrySeconds = 10, HospitalSeconds = 3, CurbOffset = 2.4f;
+        internal enum Phase : byte { Driving, Parked, Waiting }
+
         public sealed class Response
         {
             public EntityId Station { get; internal set; }
             public EntityId Incident { get; internal set; }
             public EntityId Vehicle { get; internal set; }
-            public bool OnScene => !Vehicle.IsValid && !Resolved;
+            public bool OnScene => Phase == Phase.Parked && Target == Incident && !Resolved;
             public bool Resolved { get; internal set; }
             public bool Returned { get; internal set; }
-            internal float ServiceTime;
+            public bool Waiting => Phase == Phase.Waiting;
+            public bool Stranded => Phase == Phase.Waiting && Target == Station;
             internal EmergencyServiceV2 Service;
+            internal EntityId Target;
+            internal Phase Phase;
+            internal float Timer, Waited;
+            internal Vec3 Position, Forward = new Vec3(1, 0, 0);
         }
 
         private readonly BuildingManagerV2 _buildings;
-        private readonly AccessTrips _trips;
+        private AccessTrips _trips;
         private readonly List<EntityId> _ids = new List<EntityId>();
         private readonly List<Response> _active = new List<Response>();
-        private readonly HashSet<EntityId> _busy = new HashSet<EntityId>();
         public int ActiveResponses => _active.Count;
         public EmergencyDispatchV2(BuildingManagerV2 buildings, LaneGraph graph, VehicleSimulationV2 vehicles)
         { _buildings = buildings; _trips = new AccessTrips(graph, vehicles); }
+
+        public static int FleetSize(BuildingModel model) => model switch
+        {
+            BuildingModel.PolicePost => 2,
+            BuildingModel.FireStationSmall or BuildingModel.Clinic => 1,
+            BuildingModel.FireStation or BuildingModel.Hospital or BuildingModel.PoliceStation => 3,
+            BuildingModel.ProvincialFireStation or BuildingModel.ProvincialHospital or BuildingModel.ProvincialPolice => 6,
+            _ => 0
+        };
+
+        public static float ServiceSeconds(EmergencyServiceV2 service) => service switch
+        {
+            EmergencyServiceV2.Fire => 8,
+            EmergencyServiceV2.Medical => 6,
+            _ => 5
+        };
+
+        public int Deployed(EntityId station)
+        {
+            int count = 0;
+            foreach (var r in _active) if (r.Station == station) count++;
+            return count;
+        }
+
+        public EmergencyFleetNotice Notice(EntityId station)
+        {
+            var notice = EmergencyFleetNotice.None;
+            foreach (var r in _active)
+            {
+                if (r.Station != station || r.Phase != Phase.Waiting) continue;
+                if (r.Target == station) return EmergencyFleetNotice.ReturnCut;
+                notice = EmergencyFleetNotice.RouteCut;
+            }
+            return notice;
+        }
 
         public bool TryGetHelicopterTarget(EntityId id, out HelicopterTargetV2 target)
         {
@@ -663,56 +741,168 @@ namespace XCity.V2
             return true;
         }
 
+        // Large or tall fires get a second engine; the caller tracks the first.
         public Response Dispatch(EmergencyServiceV2 service, EntityId incident)
         {
             if (!_buildings.TryGet(incident, out var site) || !site.Access.IsValid) return null;
+            var first = DispatchUnit(service, incident, site.Access);
+            if (first != null && service == EmergencyServiceV2.Fire && (site.Type == CellType.Industrial || site.Height >= 24))
+                DispatchUnit(service, incident, site.Access);
+            return first;
+        }
+
+        private Response DispatchUnit(EmergencyServiceV2 service, EntityId incident, RoadAccessPoint site)
+        {
             EntityId nearest = default;
             RoadAccessPoint access = default;
             float best = float.PositiveInfinity;
             _buildings.CopyIds(_ids);
             foreach (var id in _ids)
             {
-                if (_busy.Contains(id) || !_buildings.TryGet(id, out var b) || !Serves(b.Model, service)) continue;
-                float distance = _trips.Plan(b.Access, site.Access, VehicleRole.Emergency, out _, out _);
-                if (distance >= best || !float.IsFinite(_trips.Plan(site.Access, b.Access, VehicleRole.Emergency, out _, out _))) continue;
+                if (!_buildings.TryGet(id, out var b) || !Serves(b.Model, service) || Deployed(id) >= FleetSize(b.Model)) continue;
+                float distance = _trips.Plan(b.Access, site, VehicleRole.Emergency, out _, out _);
+                if (distance >= best || !float.IsFinite(_trips.Plan(site, b.Access, VehicleRole.Emergency, out _, out _))) continue;
                 best = distance;
                 nearest = id;
                 access = b.Access;
             }
             if (!nearest.IsValid) return null;
-            var vehicle = _trips.Depart(access, site.Access, VehicleRole.Emergency, (byte)service);
+            var vehicle = _trips.Depart(access, site, VehicleRole.Emergency, (byte)service);
             if (!vehicle.IsValid) return null;
-            var response = new Response { Station = nearest, Incident = incident, Vehicle = vehicle, Service = service, ServiceTime = 4 };
-            _busy.Add(nearest);
+            var response = new Response { Station = nearest, Incident = incident, Vehicle = vehicle, Service = service, Target = incident };
+            Track(response);
             _active.Add(response);
             return response;
+        }
+
+        // Road edits rebuild the lane graph and fleet; units reappear where they were and re-route from there.
+        public void Rebind(LaneGraph graph, VehicleSimulationV2 vehicles)
+        {
+            _trips = new AccessTrips(graph, vehicles);
+            for (int i = _active.Count - 1; i >= 0; i--)
+            {
+                var r = _active[i];
+                r.Vehicle = vehicles.SpawnParked(VehicleRole.Emergency, (byte)r.Service, r.Position, r.Forward);
+                if (!r.Vehicle.IsValid) { r.Resolved = r.Returned = true; _active.RemoveAt(i); continue; }
+                if (r.Phase == Phase.Parked) continue;
+                float waited = r.Waited;
+                Head(r, r.Target);
+                r.Waited = waited;
+            }
         }
 
         public void Step(float dt)
         {
             if (!float.IsFinite(dt) || dt <= 0) return;
+            var vehicles = _trips.Vehicles;
             for (int i = _active.Count - 1; i >= 0; i--)
             {
-                var response = _active[i];
-                var id = response.Vehicle;
-                if (_trips.Arrived(ref id))
+                var r = _active[i];
+                Track(r);
+                if (!_buildings.TryGet(r.Station, out _))
                 {
-                    response.Vehicle = id;
-                    if (response.Resolved)
-                    {
-                        response.Returned = true;
-                        _busy.Remove(response.Station);
-                        _active.RemoveAt(i);
-                        continue;
-                    }
+                    var old = r.Station;
+                    r.Station = NearestStation(r.Service, r.Position);
+                    if (!r.Station.IsValid) { Retire(i); continue; }
+                    if (r.Target == old) Head(r, r.Station);
                 }
-                if (response.Vehicle.IsValid) continue;
-                response.ServiceTime -= dt;
-                if (response.ServiceTime > 0) continue;
-                response.Resolved = true;
-                if (_buildings.TryGet(response.Incident, out var a) && _buildings.TryGet(response.Station, out var b))
-                    response.Vehicle = _trips.Depart(a.Access, b.Access, VehicleRole.Emergency, (byte)response.Service);
+                if (r.Target != r.Station && !_buildings.TryGet(r.Target, out _)) Head(r, r.Station);
+                switch (r.Phase)
+                {
+                    case Phase.Driving:
+                        if (!vehicles.TryGetVehicle(r.Vehicle, out var agent) || agent.Active && !agent.Parked) break;
+                        if (r.Target == r.Station) { Retire(i); continue; }
+                        Park(r);
+                        break;
+                    case Phase.Parked:
+                        r.Timer -= dt;
+                        if (r.Timer > 0) break;
+                        Head(r, r.Target == r.Incident && r.Service == EmergencyServiceV2.Medical ? NearestHospital(r) : r.Station);
+                        break;
+                    case Phase.Waiting:
+                        r.Waited += dt;
+                        r.Timer -= dt;
+                        if (r.Timer > 0) break;
+                        if (r.Target != r.Station && r.Waited >= GiveUpSeconds) { Head(r, r.Station); break; }
+                        float waited = r.Waited;
+                        Head(r, r.Target);
+                        r.Waited = waited;
+                        break;
+                }
             }
+        }
+
+        private void Track(Response r)
+        {
+            if (!_trips.Vehicles.SampleVehiclePose(r.Vehicle, out var position, out var forward, out _)) return;
+            r.Position = position;
+            if (forward.LengthSq > 1e-6f) r.Forward = forward;
+        }
+
+        private void Park(Response r)
+        {
+            var right = new Vec2(r.Forward.X, r.Forward.Z).Normalized.PerpRight;
+            r.Position += new Vec3(right.X, 0, right.Z) * CurbOffset;
+            _trips.Vehicles.ParkAtPose(r.Vehicle, r.Position, r.Forward);
+            r.Phase = Phase.Parked;
+            r.Timer = r.Target == r.Incident ? ServiceSeconds(r.Service) : HospitalSeconds;
+        }
+
+        private void Head(Response r, EntityId target)
+        {
+            r.Target = target;
+            r.Waited = 0;
+            if (target == r.Station) r.Resolved = true;
+            if (TryRoute(r)) { r.Phase = Phase.Driving; return; }
+            r.Phase = Phase.Waiting;
+            r.Timer = target == r.Station ? StrandedRetrySeconds : RetrySeconds;
+        }
+
+        private bool TryRoute(Response r)
+        {
+            if (!_buildings.TryGet(r.Target, out var b) ||
+                !float.IsFinite(_trips.PlanFrom(r.Position, b.Access, VehicleRole.Emergency, out float start, out float end))) return false;
+            var vehicles = _trips.Vehicles;
+            vehicles.ParkAtPose(r.Vehicle, r.Position, r.Forward); // detach from its lane before taking the new route
+            return vehicles.UnparkAndRoute(r.Vehicle, _trips.Route, start, end);
+        }
+
+        private void Retire(int index)
+        {
+            var r = _active[index];
+            _trips.Vehicles.Despawn(r.Vehicle);
+            r.Vehicle = default;
+            r.Resolved = r.Returned = true;
+            _active.RemoveAt(index);
+        }
+
+        private EntityId NearestHospital(Response r)
+        {
+            EntityId nearest = r.Station;
+            float best = float.PositiveInfinity;
+            _buildings.CopyIds(_ids);
+            foreach (var id in _ids)
+            {
+                if (!_buildings.TryGet(id, out var b) || b.Model is not (BuildingModel.Hospital or BuildingModel.ProvincialHospital)) continue;
+                float distance = _trips.PlanFrom(r.Position, b.Access, VehicleRole.Emergency, out _, out _);
+                if (distance < best) { best = distance; nearest = id; }
+            }
+            return nearest;
+        }
+
+        // Owner demolished: hand the unit to the closest station of the same service, if any.
+        private EntityId NearestStation(EmergencyServiceV2 service, Vec3 from)
+        {
+            EntityId nearest = default;
+            float best = float.PositiveInfinity;
+            _buildings.CopyIds(_ids);
+            foreach (var id in _ids)
+            {
+                if (!_buildings.TryGet(id, out var b) || !Serves(b.Model, service)) continue;
+                float d = new Vec2(b.Position.X - from.X, b.Position.Z - from.Z).LengthSq;
+                if (d < best) { best = d; nearest = id; }
+            }
+            return nearest;
         }
 
         private static bool Serves(BuildingModel model, EmergencyServiceV2 service) => service switch

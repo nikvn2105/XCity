@@ -250,6 +250,25 @@ namespace XCity.V2
             _trips.Add(trip); FleetVersion++;
             return id;
         }
+        // Recreates a vehicle at a pose it held before the lane graph was rebuilt; it stays parked off the lanes until routed.
+        public EntityId SpawnParked(VehicleRole role, byte visualVariant, Vec3 position, Vec3 forward)
+        {
+            if (!_signals.IsCurrent || !float.IsFinite(position.X + position.Y + position.Z)) return default;
+            var trip = new Trip { Route = Array.Empty<LaneId>() };
+            var id = _pool.Allocate(trip);
+            trip.Agent = new VehicleAgent
+            {
+                Id = id,
+                Role = role,
+                VisualVariant = visualVariant,
+                Length = role == VehicleRole.Emergency ? 6 : 4.5f,
+                MaxSpeed = role == VehicleRole.Emergency ? 36 : 30
+            };
+            trip.Body.Trip = trip.Shadow.Trip = trip;
+            _trips.Add(trip);
+            ParkAtPose(id, position, forward);
+            return id;
+        }
         private bool Room(LaneId lane, float s, float length)
         {
             for (var e = _first[Key(lane)]; e != null; e = e.Ahead)
@@ -286,7 +305,7 @@ namespace XCity.V2
             for (int i = 0; i < _parked.Length; i++) if (_parked[i] == id) _parked[i] = default;
             ReleaseCleared(trip, true);
             _trips.Remove(trip); FleetVersion++;
-            _spareRoute = trip.Route;
+            if (trip.Route.Length > 0) _spareRoute = trip.Route;
             trip.Route = null;
             return _pool.Release(id);
         }
