@@ -1,0 +1,69 @@
+name: UI screens (phone and tablet)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'Assets/Resources/UI/**'
+      - 'Assets/Scripts/Ui/**'
+      - 'Assets/Scripts/XCityBootstrap.*.cs'
+      - '.github/ui-evidence-screens.txt'
+      - '.github/workflows/ui-evidence.yml'
+permissions:
+  contents: read
+concurrency:
+  group: ui-evidence-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  capture:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          lfs: true
+      - run: echo '-define:XCITY_CAPTURE_PREVIEW' > Assets/csc.rsp
+      - uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-2022.3.47f1-Linux64-ui-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: Library-2022.3.47f1-Linux64-
+      - uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: StandaloneLinux64
+          unityVersion: 2022.3.47f1
+          allowDirtyBuild: true
+          buildName: XCity
+          versioning: None
+      - name: Capture each screen at phone and tablet size
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglu1-mesa
+          failed=0
+          while read -r name flags; do
+            case "$name" in ''|'#'*) continue ;; esac
+            for size in 2000x923 1120x840; do
+              out="$PWD/evidence/$name-$size"
+              mkdir -p "$out"
+              if ! LIBGL_ALWAYS_SOFTWARE=1 timeout 300 xvfb-run -a -s '-screen 0 2100x1050x24' \
+                build/StandaloneLinux64/XCity -force-glcore -force-gfx-direct -screen-fullscreen 0 \
+                -screen-width "${size%x*}" -screen-height "${size#*x}" -logFile "$out/player.log" \
+                -xcityPreview "$out" $flags; then
+                echo "::error::$name at $size failed"; tail -60 "$out/player.log"; failed=1
+              elif [ -z "$(find "$out" -name '*.png')" ]; then
+                echo "::error::$name at $size wrote no image"; failed=1
+              fi
+            done
+          done < .github/ui-evidence-screens.txt
+          exit $failed
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-evidence
+          path: evidence/

@@ -131,9 +131,7 @@ namespace XCity
             HandleInput();
             UpdateCameraInertia();
             RefreshTopBarV2();
-            if (_undoButton != null) _undoButton.interactable = CanUndoV2;
-            if (_redoBuildButton != null && _redoBuildButton.gameObject.activeSelf != _worldV2.CanRedo)
-                _redoBuildButton.gameObject.SetActive(_worldV2.CanRedo);
+            RefreshUndoButtons();
             UpdateToasts();
             UpdateFpsCounter();
             if (Time.unscaledTime >= _nextAutosave) SaveCity();
@@ -192,13 +190,10 @@ namespace XCity
             RefreshBuildBar();
             RefreshInfoViewHUD();
             RefreshCurvatureControls();
-            if (_undoButton != null) _undoButton.interactable = CanUndoV2;
-            if (_redoBuildButton != null && _redoBuildButton.gameObject.activeSelf != _worldV2.CanRedo)
-                _redoBuildButton.gameObject.SetActive(_worldV2.CanRedo);
+            RefreshUndoButtons();
             RefreshTopBarV2();
             RefreshBudgetPanel();
             UpdateTutorialProgress();
-            if (_hudStatusText == null) return;
             string hint = _buildViewOnly ? UiText.BuildViewHint : _activeTool switch
             {
                 BuildTool.Road or BuildTool.Bridge => _startV2.HasValue ? UiText.RoadTapEnd : UiText.RoadTapStart,
@@ -226,26 +221,28 @@ namespace XCity
                 _ when _activeBuildingModel != BuildingModel.Default => UiText.PlaceBuildingHintV2,
                 _ => UiText.PanHintV2
             };
-            if (_lastHudText == hint) return;
-            _lastHudText = hint;
-            _hudStatusText.text = hint;
+            SetHint(hint);
         }
 
         private void RefreshTopBarV2()
         {
-            if (_moneyText == null) return;
+            if (_moneyValue == null) return;
             var economy = _worldV2.City.Economy;
             var money = (economy.Money, economy.Budget.Net);
             if (_shownBalanceV2 != money)
             {
                 _shownBalanceV2 = money;
-                _moneyText.text = economy.Sandbox ? UiText.SandboxHud : $"<b>${economy.Money:N0}</b>\n{economy.Budget.Net:+#,##0;-#,##0;0}{UiText.PerTick}";
+                _moneyValue.text = economy.Sandbox ? UiText.SandboxMoney : HudFormat.Money(economy.Money);
+                _moneyNet.text = economy.Sandbox ? UiText.SandboxMode : HudFormat.Net(economy.Budget.Net, UiText.PerTick);
+                _moneyNet.EnableInClassList("x-stat__sub--good", !economy.Sandbox && economy.Budget.Net > 0);
+                _moneyNet.EnableInClassList("x-stat__sub--danger", !economy.Sandbox && economy.Budget.Net < 0);
             }
             var people = (economy.Population, economy.Happiness);
             if (_shownPeopleV2 != people)
             {
                 _shownPeopleV2 = people;
-                _peopleText.text = $"<b>{economy.Population:N0}</b>\n{economy.Happiness}%";
+                _peopleValue.text = HudFormat.Count(economy.Population);
+                _peopleHappiness.text = HudFormat.Percent(economy.Happiness);
             }
             var demand = (economy.ResidentialDemand, economy.CommercialDemand, economy.IndustrialDemand, economy.OfficeDemand);
             if (_shownDemandV2 != demand)
@@ -254,12 +251,11 @@ namespace XCity
                 RefreshRciBars();
             }
             economy.RefreshZoneGrowthAfterEdit();
-            SetHudWarning(_powerWarning, economy.Utilities.UnpoweredZones > 0 || economy.WaitingZones(ZoneGrowthReason.NoPower) > 0);
-            SetHudWarning(_waterWarning, economy.Utilities.UnwateredZones > 0 || economy.WaitingZones(ZoneGrowthReason.NoWater) > 0);
-            SetHudWarning(_sewageWarning, economy.WaitingZones(ZoneGrowthReason.NoSewage) > 0);
-            SetHudWarning(_trafficWarning, economy.Traffic.HasTrafficJam);
-            for (int i = 0; i < SpeedSteps.Length; i++)
-                _speedButtons[i].color = Mathf.Approximately(_simSpeed, SpeedSteps[i]) ? UiTheme.Selected : Color.clear;
+            SetHudWarning(_powerAlert, economy.Utilities.UnpoweredZones > 0 || economy.WaitingZones(ZoneGrowthReason.NoPower) > 0);
+            SetHudWarning(_waterAlert, economy.Utilities.UnwateredZones > 0 || economy.WaitingZones(ZoneGrowthReason.NoWater) > 0);
+            SetHudWarning(_sewageAlert, economy.WaitingZones(ZoneGrowthReason.NoSewage) > 0);
+            SetHudWarning(_trafficAlert, economy.Traffic.HasTrafficJam);
+            RefreshSpeedButtons();
             RefreshClock();
         }
 

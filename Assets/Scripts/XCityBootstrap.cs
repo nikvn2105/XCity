@@ -69,8 +69,6 @@ namespace XCity
 
         private SimulationTickTimer _simulationTimer;
 
-        private Text _hudStatusText;
-        private Button _undoButton;
         private BuildingModel _activeBuildingModel;
 
         private Material _roadMat;
@@ -284,6 +282,7 @@ namespace XCity
             }
             _ui = XCityUiRoot.Create(_cam, transform);
             _ui.SetBlur(_graphicsLevel >= 2);
+            _ui.ButtonClicked += () => _audio?.PlayClick();
 
             var canvasObj = new GameObject("HUDCanvas");
             canvasObj.AddComponent<UiAudio>().System = _audio;
@@ -298,50 +297,9 @@ namespace XCity
             _safeAreaRoot.SetParent(canvas.transform, false);
             UpdateSafeArea();
 
-            Font font = UiTheme.Font;
-
-            var topBar = new GameObject("TopBar", typeof(RectTransform)).GetComponent<RectTransform>();
-            topBar.SetParent(_safeAreaRoot, false);
-            topBar.anchorMin = new Vector2(0, 1);
-            topBar.anchorMax = Vector2.one;
-            topBar.offsetMin = new Vector2(16, -12 - TopBarHeight);
-            topBar.offsetMax = new Vector2(-16, -12);
-            SetupTopBar(topBar, font);
-            // Build and map in a corner, so every screenshot says what it runs.
-            var buildInfo = CreateLabel(_safeAreaRoot, font, 13, UiTheme.TextMuted, TextAnchor.LowerRight);
-            var infoRect = buildInfo.rectTransform;
-            infoRect.anchorMin = infoRect.anchorMax = infoRect.pivot = new Vector2(1f, 0f);
-            infoRect.anchoredPosition = new Vector2(-8f, 4f);
-            var build = Resources.Load<TextAsset>("XCityBuild");
-            var map = _worldV2?.City.Map ?? MapSpec.Classic;
-            buildInfo.text = $"{(build != null ? build.text.Trim() : "dev")} · " +
-                $"{UiText.MapStyleName((int)map.Style)} #{map.Seed}";
-            // A small pill under the top bar. While a fire burns, tapping it flies the camera there.
-            var hintPill = CreatePanel(_safeAreaRoot, "HintPill", new Vector2(0.32f, 1), new Vector2(0.68f, 1),
-                new Vector2(0, -110), new Vector2(0, -78), UiTheme.HudSurface);
-            UiTheme.Round(hintPill.GetComponent<Image>(), UiTheme.HudButtonRadius);
-            var statusObj = new GameObject("StatusText");
-            statusObj.transform.SetParent(hintPill.transform, false);
-            var statusRect = statusObj.AddComponent<RectTransform>();
-            statusRect.anchorMin = Vector2.zero;
-            statusRect.anchorMax = Vector2.one;
-            statusRect.offsetMin = new Vector2(14, 0);
-            statusRect.offsetMax = new Vector2(-14, 0);
-            _hudStatusText = statusObj.AddComponent<Text>();
-            _hudStatusText.font = font;
-            _hudStatusText.fontSize = UiTheme.TinySize + 1;
-            _hudStatusText.color = UiTheme.TextSoft;
-            _hudStatusText.alignment = TextAnchor.MiddleCenter;
-            _hudStatusText.raycastTarget = false;
-            _hudStatusText.resizeTextForBestFit = true;
-            _hudStatusText.resizeTextMinSize = UiTheme.TinySize;
-            _hudStatusText.resizeTextMaxSize = UiTheme.TinySize + 1;
-
-
+            SetupHudLayer();
             SetupBuildBar();
-            SetupUXToolbar(_topButtons);
-            SetupRotateButtons();
-            SetupCameraVerticalSticks();
+            SetupCameraCluster();
             SetupCurvatureControls();
             SetupInfoView();
             SetupTutorial();
@@ -349,6 +307,44 @@ namespace XCity
             RefreshHUD();
         }
 
+
+        // uGUI helpers for the panels that have not moved to UI Toolkit yet.
+        private static Text CreateLabel(Transform parent, Font font, int size, Color color, TextAnchor align)
+        {
+            var obj = new GameObject("Label", typeof(RectTransform));
+            obj.transform.SetParent(parent, false);
+            var text = obj.AddComponent<Text>();
+            text.font = font;
+            text.fontSize = size;
+            text.color = color;
+            text.alignment = align;
+            text.raycastTarget = false;
+            text.horizontalOverflow = HorizontalWrapMode.Overflow;
+            return text;
+        }
+
+        // A 44 pt rounded button showing one icon glyph (its only Text, so callers can swap the icon).
+        private static Button CreateIconButton(Transform parent, string icon, string name, int size = 24)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            var image = go.AddComponent<Image>();
+            image.color = UiTheme.Button;
+            UiTheme.Round(image, 12f, outline: false);
+            var button = go.AddComponent<Button>();
+            button.targetGraphic = image;
+            UiAudio.Wire(button);
+            var layout = go.AddComponent<LayoutElement>();
+            layout.minWidth = layout.preferredWidth = UiTheme.MinTouch;
+
+            Text glyph = CreateLabel(go.transform, UiTheme.IconFont, size, UiTheme.TextSoft, TextAnchor.MiddleCenter);
+            var rect = glyph.rectTransform;
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = rect.offsetMax = Vector2.zero;
+            glyph.text = icon;
+            return button;
+        }
 
         private static GameObject CreatePanel(Transform parent, string name, Vector2 anchorMin, Vector2 anchorMax, Vector2 offsetMin, Vector2 offsetMax, Color color)
         {
@@ -459,9 +455,9 @@ namespace XCity
 
         private void HandleTouch()
         {
-            int joystickTouchId = _cameraJoystick?.ActivePointerId ?? int.MinValue;
-            int heightTouchId = _cameraHeightStick?.ActivePointerId ?? int.MinValue;
-            int zoomTouchId = _cameraZoomStick?.ActivePointerId ?? int.MinValue;
+            int joystickTouchId = _cameraRing?.FingerId ?? int.MinValue;
+            int heightTouchId = _cameraHeightSlider?.FingerId ?? int.MinValue;
+            int zoomTouchId = _cameraZoomSlider?.FingerId ?? int.MinValue;
             int activeCount = 0;
             Touch first = default, second = default;
             Touch singleEndedOrCanceled = default;
@@ -645,7 +641,7 @@ namespace XCity
 
         private void LateUpdate()
         {
-            FitBuildBar();
+            SyncHud();
             SyncBuildingStylePickerVisibility();
             if (!MainMenuOpen) UpdateVehicleFollowV2();
             if (_worldV2 != null) DrawWorldV2();
@@ -673,7 +669,6 @@ namespace XCity
             if (_skyMat != null) Destroy(_skyMat);
         }
 
-        private string _lastHudText;
 
         private void RefreshHUD()
         {

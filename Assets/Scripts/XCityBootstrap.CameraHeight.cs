@@ -1,7 +1,6 @@
 using System;
 using UnityEngine;
-using UnityEngine.EventSystems;
-using UnityEngine.UI;
+using UnityEngine.UIElements;
 
 namespace XCity
 {
@@ -12,43 +11,11 @@ namespace XCity
         private const float CameraZoomSpeed = 1.3f;
         private float _cameraHeightOffset;
         private float _appliedCameraHeight;
-        private CameraVerticalStick _cameraHeightStick, _cameraZoomStick;
+        private CameraSlider _cameraHeightSlider, _cameraZoomSlider;
 
         private bool CanMoveCameraSticks => !MainMenuOpen && !SettingsOpen && !_driverView &&
             (_worldMapPanel == null || !_worldMapPanel.activeSelf);
-        private bool CameraVerticalStickHeld => _cameraHeightStick?.IsHeld == true || _cameraZoomStick?.IsHeld == true;
-
-        private void SetupCameraVerticalSticks()
-        {
-            float heightRight = CameraLookRight - CameraJoystickSize - CameraStickGap;
-            _cameraHeightStick = CreateCameraVerticalStick("CameraHeight", heightRight, UiIcon.ExpandLess,
-                UiIcon.ExpandMore, MoveCameraHeight);
-            _cameraZoomStick = CreateCameraVerticalStick("CameraZoom", -CameraControlEdge, "+", "−",
-                MoveCameraZoom, UiTheme.Font);
-        }
-
-        private CameraVerticalStick CreateCameraVerticalStick(string name, float right, string up, string down,
-            Action<float, float> move, Font font = null)
-        {
-            float bottom = CameraControlBottom + (CameraJoystickSize - FormerCameraJoystickSize) * .5f;
-            var pad = CreatePanel(_safeAreaRoot, name, new Vector2(1f, 0f), new Vector2(1f, 0f),
-                new Vector2(right - CameraVerticalStickWidth, bottom),
-                new Vector2(right, bottom + FormerCameraJoystickSize), UiTheme.Panel);
-            UiTheme.Float(pad.GetComponent<Image>());
-            CreateJoystickGlyph(pad.transform, up, 16, new Vector2(.5f, 1f), new Vector2(0f, -12f), font: font);
-            CreateJoystickGlyph(pad.transform, down, 16, new Vector2(.5f, 0f), new Vector2(0f, 12f), font: font);
-
-            RectTransform knob = BuildRect(pad.transform, "Knob", new Vector2(.5f, .5f), new Vector2(.5f, .5f),
-                new Vector2(-15f, -12f), new Vector2(15f, 12f));
-            var indicator = knob.gameObject.AddComponent<Image>();
-            indicator.color = UiTheme.Button;
-            indicator.raycastTarget = false;
-            UiTheme.Round(indicator, 9f, outline: false);
-
-            var stick = pad.AddComponent<CameraVerticalStick>();
-            stick.Init(this, (RectTransform)pad.transform, indicator, move);
-            return stick;
-        }
+        private bool CameraVerticalStickHeld => _cameraHeightSlider?.IsHeld == true || _cameraZoomSlider?.IsHeld == true;
 
         private void MoveCameraHeight(float input, float dt)
         {
@@ -68,61 +35,79 @@ namespace XCity
             UpdateCameraTransform();
         }
 
-        private sealed class CameraVerticalStick : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler
+        // Drag up or down from the middle; the further from it, the faster the camera moves.
+        private sealed class CameraSlider : VisualElement
         {
-            private XCityBootstrap _owner;
-            private RectTransform _pad;
-            private Image _knob;
-            private Action<float, float> _move;
+            // Points (XCityHud.uss): full input this far from the centre, and how far the knob travels.
+            private const float InputRange = 26f, KnobTravel = 22f;
+            private readonly XCityBootstrap _owner;
+            private readonly VisualElement _knob;
+            private readonly Action<float, float> _move;
+            private int _pointerId = PointerId.invalidPointerId;
             private float _input;
 
-            public int ActivePointerId { get; private set; } = int.MinValue;
-            public bool IsHeld => ActivePointerId != int.MinValue;
+            internal bool IsHeld => _pointerId != PointerId.invalidPointerId;
+            internal int FingerId { get; private set; } = int.MinValue;
 
-            public void Init(XCityBootstrap owner, RectTransform pad, Image knob, Action<float, float> move)
+            internal CameraSlider(XCityBootstrap owner, string up, string down, Action<float, float> move)
             {
                 _owner = owner;
-                _pad = pad;
-                _knob = knob;
                 _move = move;
+                AddToClassList("x-slider");
+                Add(PadGlyph(up, "x-slider__glyph--up"));
+                Add(PadGlyph(down, "x-slider__glyph--down"));
+                _knob = HudBox("x-slider__knob");
+                Add(_knob);
+                RegisterCallback<PointerDownEvent>(OnDown);
+                RegisterCallback<PointerMoveEvent>(OnMove);
+                RegisterCallback<PointerUpEvent>(OnUp);
+                RegisterCallback<PointerCaptureOutEvent>(_ => Release());
             }
 
-            public void OnPointerDown(PointerEventData data)
+            private void OnDown(PointerDownEvent evt)
             {
-                if (IsHeld || data.button != PointerEventData.InputButton.Left || !_owner.CanMoveCameraSticks) return;
-                ActivePointerId = data.pointerId;
+                if (IsHeld || evt.button != 0 || !_owner.CanMoveCameraSticks) return;
+                _pointerId = evt.pointerId;
+                FingerId = FingerOf(evt);
+                this.CapturePointer(evt.pointerId);
                 _owner.StopCameraInertia();
-                _knob.color = UiTheme.Active;
-                OnDrag(data);
+                AddToClassList("x-pad--held");
+                Track(evt.position);
+                evt.StopPropagation();
             }
 
-            public void OnDrag(PointerEventData data)
+            private void OnMove(PointerMoveEvent evt)
             {
-                if (data.pointerId != ActivePointerId || !RectTransformUtility.ScreenPointToLocalPointInRectangle(
-                        _pad, data.position, data.pressEventCamera, out Vector2 local)) return;
+                if (evt.pointerId != _pointerId) return;
+                Track(evt.position);
+                evt.StopPropagation();
+            }
 
-                float position = Mathf.Clamp(local.y / (FormerCameraJoystickSize * .36f), -1f, 1f);
+            private void OnUp(PointerUpEvent evt)
+            {
+                if (evt.pointerId != _pointerId) return;
+                Release();
+                evt.StopPropagation();
+            }
+
+            private void Track(Vector2 panelPosition)
+            {
+                float up = layout.height * .5f - this.WorldToLocal(panelPosition).y;
+                float position = Mathf.Clamp(up / InputRange, -1f, 1f);
                 _input = Mathf.Sign(position) * Mathf.InverseLerp(JoystickDeadzone, 1f, Mathf.Abs(position));
-                _knob.rectTransform.anchoredPosition = Vector2.up * (position * 24f);
+                _knob.style.translate = new Translate(0f, -position * KnobTravel, 0f);
             }
 
-            public void OnPointerUp(PointerEventData data)
+            internal void Release()
             {
-                if (data.pointerId == ActivePointerId) Release();
-            }
-
-            private void OnDisable() => Release();
-
-            private void Release()
-            {
-                ActivePointerId = int.MinValue;
+                int id = _pointerId;
+                _pointerId = PointerId.invalidPointerId;
+                FingerId = int.MinValue;
                 _input = 0f;
-                if (_knob == null) return;
-                _knob.rectTransform.anchoredPosition = Vector2.zero;
-                _knob.color = UiTheme.Button;
+                RemoveFromClassList("x-pad--held");
+                _knob.style.translate = new Translate(0f, 0f, 0f);
+                if (id != PointerId.invalidPointerId && this.HasPointerCapture(id)) this.ReleasePointer(id);
             }
-
-            private void Update() => Tick(Mathf.Min(Time.unscaledDeltaTime, .05f));
 
             internal void Tick(float dt)
             {

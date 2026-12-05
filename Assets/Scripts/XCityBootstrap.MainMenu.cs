@@ -91,7 +91,7 @@ namespace XCity
             for (int i = 0; i < _safeAreaRoot.childCount; i++)
             {
                 Transform child = _safeAreaRoot.GetChild(i);
-                if (child == _mainMenu.transform || child == _menuHiddenHud || child == _toastRoot ||
+                if (child == _mainMenu.transform || child == _menuHiddenHud ||
                     child.gameObject == _settingsPanel) continue;
                 _menuHudOrder.Add((child, i));
             }

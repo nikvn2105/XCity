@@ -103,6 +103,11 @@
     -unity-font-definition: url("Fonts/XCitySymbols.ttf");
 }
 .x-segmented__item--selected { background-color: var(--accent-soft); color: var(--accent); }
+/* A label rather than a symbol glyph. */
+.x-segmented__item--text {
+    font-size: 13px;
+    -unity-font-definition: url("Fonts/BeVietnamPro-SemiBold.ttf");
+}
 
 /* Status */
 .x-chip {
