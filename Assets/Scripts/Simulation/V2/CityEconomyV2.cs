@@ -454,6 +454,8 @@ namespace XCity.V2
             _roadVersion = _roads.Version;
             bool buildingsChanged = _buildingVersion != _buildings.Version;
             RefreshDistricts(buildingsChanged);
+            if (roadsChanged)
+                _buildings.RefreshStaleRoadAccess(_ids);
             if (periodic || buildingsChanged || roadsChanged)
             {
                 Traffic.Compute();
