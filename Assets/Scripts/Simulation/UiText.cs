@@ -65,6 +65,9 @@ namespace XCity
         internal const string InvalidDemolition = "Chưa thể phá đối tượng này. Kiểm tra phần mở rộng hoặc những đối tượng đang phụ thuộc.";
         internal static string DemolitionReview(string name, int refund) => refund > 0
             ? $"Vùng thao tác · {name} · Hoàn ${refund:N0}" : $"Vùng thao tác · {name}";
+        internal const string BulldozeHintV2 = "Chạm để phá bỏ, hoặc kéo dọc đường để bôi chọn đoạn xóa";
+        internal static string DemolitionRoadSegmentReview(string roadKind, float lengthMeters) =>
+            $"{roadKind} · {FormatDistance(lengthMeters)}";
         internal const string ZoneConfirm = "Xác nhận";
         internal const string ZoneAddMore = "Tô thêm";
         internal const string ZoneSelectionChanged = "Vùng tô đã thay đổi. Kiểm tra lại trước khi xác nhận.";
