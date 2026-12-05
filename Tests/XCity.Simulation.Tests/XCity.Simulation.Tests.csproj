@@ -44,6 +44,7 @@
     <Compile Include="../../Assets/Scripts/Simulation/ZoneBuildCoverage.cs" Link="Display/ZoneBuildCoverage.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/BuildingStyleCatalog.cs" Link="Display/BuildingStyleCatalog.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/CityAmbienceMix.cs" Link="Simulation/CityAmbienceMix.cs" />
+    <Compile Include="../../Assets/Scripts/Simulation/AudioEngineMath.cs" Link="Simulation/AudioEngineMath.cs" />
     <Compile Include="../../Assets/Scripts/Simulation/WeatherSchedule.cs" Link="Display/WeatherSchedule.cs" />
     <Compile Include="../../Assets/Scripts/CameraLookSpeed.cs" Link="Display/CameraLookSpeed.cs" />
     <Compile Include="../../Assets/Scripts/BuildingCardLayout.cs" Link="Display/BuildingCardLayout.cs" />
