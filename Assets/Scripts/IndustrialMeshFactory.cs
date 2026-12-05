@@ -578,6 +578,19 @@ namespace XCity
                 b.AddBox(new Vector3(px, center.y, center.z - size.z * 0.5f - 0.02f),
                     new Vector3(0.08f, size.y - 0.04f, 0.07f), SteelBeam, SteelBeam);
             }
+
+            if (pilasterCount <= 2) return;
+            // Folded steel joints read as narrow shadow lines at street level.
+            int seams = Mathf.Clamp(Mathf.CeilToInt(size.z / 0.21f), 3, 12);
+            float seamHeight = Mathf.Max(0.1f, size.y - 0.31f);
+            for (int i = 1; i < seams; i++)
+            {
+                float z = center.z + size.z * (i / (float)seams - 0.5f);
+                for (int side = -1; side <= 1; side += 2)
+                    b.AddBox(new Vector3(center.x + side * (size.x * 0.5f + 0.008f),
+                            baseY + 0.25f + seamHeight * 0.5f, z),
+                        new Vector3(0.022f, seamHeight, 0.015f), SteelBeam, wallColor);
+            }
         }
 
         private static void AddLoadingDockRow(MeshBuilder b, Vector3 hallCenter, Vector3 hallSize, int bays, Color32 accentColor)
@@ -595,10 +608,20 @@ namespace XCity
             for (int i = 0; i < bays; i++)
             {
                 float bx = startX + i * baySpan;
-                float u0 = bx - hallCenter.x - 0.28f;
-                float u1 = bx - hallCenter.x + 0.28f;
-                b.AddFacadeRect(hallCenter, hallSize, 0, u0, u1, baseY + 0.02f, baseY + 0.78f, DarkShutter);
-                b.AddFacadeRect(hallCenter, hallSize, 0, u0 + 0.04f, u1 - 0.04f, baseY + 0.14f, baseY + 0.70f, ShutterMetal);
+                float opening = Mathf.Clamp(baySpan - 0.08f, 0.18f, 0.56f);
+                float halfOpening = opening * 0.5f;
+                // Set the shutter behind a projecting dock seal, then cap the raised sill.
+                b.AddBox(new Vector3(bx, baseY + 0.41f, frontZ + 0.01f),
+                    new Vector3(opening, 0.73f, 0.026f), DarkShutter, DarkShutter);
+                b.AddBox(new Vector3(bx, baseY + 0.40f, frontZ + 0.028f),
+                    new Vector3(opening - 0.10f, 0.55f, 0.014f), ShutterMetal, ShutterMetal);
+                for (int side = -1; side <= 1; side += 2)
+                    b.AddBox(new Vector3(bx + side * (halfOpening - 0.025f), baseY + 0.41f, frontZ + 0.07f),
+                        new Vector3(0.05f, 0.73f, 0.10f), SteelBeam, SteelBeam);
+                b.AddBox(new Vector3(bx, baseY + 0.77f, frontZ + 0.07f),
+                    new Vector3(opening, 0.05f, 0.10f), SteelBeam, accentColor);
+                b.AddBox(new Vector3(bx, baseY + 0.06f, frontZ + 0.065f),
+                    new Vector3(opening, 0.12f, 0.13f), BasaltPlinth, ApronConcrete);
 
                 // Black rubber dock bumpers & yellow truck bay guides
                 b.AddBox(new Vector3(bx - 0.28f, baseY + 0.12f, frontZ + 0.04f), new Vector3(0.06f, 0.22f, 0.07f), DarkShutter, DarkShutter);

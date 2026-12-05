@@ -90,9 +90,14 @@ namespace XCity
             float colStep = cols > 1 ? usableW / (cols - 1) : 3.2f;
             float bayHalf = Math.Min(1.5f, colStep * 0.48f);
 
-            // Center aisle dashed guide line.
             float aisleZ = (z0 + z1) * 0.5f;
-            mesh.AddFlatQuad(x0 + 1.2f, aisleZ - 0.08f, x1 - 1.2f, aisleZ + 0.08f, 0.075f, VnPaintYellow);
+            for (float x = x0 + 1.2f; x + 0.8f < x1 - 1.2f; x += 3.6f)
+                mesh.AddFlatQuad(x, aisleZ - 0.07f, x + 1.6f, aisleZ + 0.07f, 0.075f, VnPaintYellow);
+
+            // Flush pedestrian edge and precast drains leave every simulated bay and aisle clear.
+            mesh.AddFlatQuad(x0, z1 + 0.12f, x1, z1 + 0.92f, 0.073f, VnFenceConcrete);
+            for (float x = x0 + 2.5f; x < x1 - 1.2f; x += 5.2f)
+                mesh.AddFlatQuad(x - 0.3f, z1 + 0.17f, x + 0.3f, z1 + 0.35f, 0.082f, VnFenceSteel);
 
             for (int c = 0; c <= cols; c++)
             {
@@ -146,15 +151,28 @@ namespace XCity
             Color32 roofColor, bool detail)
         {
             mesh.AddFlatQuad(cx - w * 0.5f, cz - d * 0.5f, cx + w * 0.5f, cz + d * 0.5f, 0.068f, VnConcretePad);
-            // Corrugated steel roof deck.
-            mesh.AddBox(new Vector3(cx, 2.85f, cz), new Vector3(w, 0.22f, d), VnHallWallSteel, roofColor, topSurface: BuildingSurface.Roof);
+            const float lowerEave = 2.65f, upperEave = 3.13f;
+            float left = cx - w * 0.5f, right = cx + w * 0.5f;
+            float back = cz - d * 0.5f, front = cz + d * 0.5f;
+            mesh.AddQuad(new Vector3(left, lowerEave, back), new Vector3(right, lowerEave, back),
+                new Vector3(right, upperEave, front), new Vector3(left, upperEave, front), Vector3.up, roofColor,
+                BuildingSurface.Roof);
+            mesh.AddQuad(new Vector3(left, lowerEave - 0.10f, back), new Vector3(right, lowerEave - 0.10f, back),
+                new Vector3(right, upperEave - 0.10f, front), new Vector3(left, upperEave - 0.10f, front),
+                Vector3.down, VnDarkMetal);
+            mesh.AddBox(new Vector3(cx, lowerEave - 0.05f, back), new Vector3(w, 0.17f, 0.16f), VnFenceSteel, roofColor);
+            mesh.AddBox(new Vector3(cx, upperEave - 0.05f, front), new Vector3(w, 0.17f, 0.16f), VnFenceSteel, roofColor);
 
-            int postsX = Math.Max(2, (int)(w / 4.5f) + 1);
+            int postsX = Mathf.Clamp(Mathf.CeilToInt(w / (detail ? 4.5f : 8.0f)) + 1, 2, 15);
             for (int i = 0; i < postsX; i++)
             {
-                float px = cx - w * 0.46f + (postsX > 1 ? i * (w * 0.92f) / (postsX - 1) : 0f);
-                mesh.AddBox(new Vector3(px, 1.42f, cz - d * 0.44f), new Vector3(0.22f, 2.8f, 0.22f), VnFenceSteel, VnFenceSteel);
-                mesh.AddBox(new Vector3(px, 1.42f, cz + d * 0.44f), new Vector3(0.22f, 2.8f, 0.22f), VnFenceSteel, VnFenceSteel);
+                float px = Mathf.Lerp(left + 0.28f, right - 0.28f, i / (float)(postsX - 1));
+                mesh.AddBox(new Vector3(px, lowerEave * 0.5f, back + 0.12f), new Vector3(0.16f, lowerEave, 0.16f), VnFenceSteel, VnFenceSteel);
+                mesh.AddBox(new Vector3(px, upperEave * 0.5f, front - 0.12f), new Vector3(0.16f, upperEave, 0.16f), VnFenceSteel, VnFenceSteel);
+                if (detail)
+                    mesh.AddQuad(new Vector3(px - 0.032f, lowerEave + 0.012f, back), new Vector3(px + 0.032f, lowerEave + 0.012f, back),
+                        new Vector3(px + 0.032f, upperEave + 0.012f, front), new Vector3(px - 0.032f, upperEave + 0.012f, front),
+                        Vector3.up, Darken(roofColor, 0.70f), BuildingSurface.Roof);
             }
 
             if (!detail) return;
@@ -190,12 +208,23 @@ namespace XCity
             if (gateLeft - leftX > 1f) AddFenceRun(mesh, leftX, fenceZ, gateLeft, fenceZ, detail);
             if (rightX - gateRight > 1f) AddFenceRun(mesh, gateRight, fenceZ, rightX, fenceZ, detail);
 
-            // Gate pillars and overhead company welcome arch.
-            mesh.AddBox(new Vector3(gateLeft - 0.45f, 2.2f, fenceZ), new Vector3(0.9f, 4.4f, 0.9f), VnOfficeWhite, VnOfficeAccent);
-            mesh.AddBox(new Vector3(gateRight + 0.45f, 2.2f, fenceZ), new Vector3(0.9f, 4.4f, 0.9f), VnOfficeWhite, VnOfficeAccent);
-            mesh.AddBox(new Vector3(gateX, 4.55f, fenceZ), new Vector3(gateW + 2.2f, 0.95f, 0.75f), VnOfficeAccent, VnRoofBlue);
+            // Preserve the gate opening in plan and keep truck clearance beneath its sign frame.
+            const float beamY = 5.58f;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float x = gateX + side * (gateW * 0.5f + 0.45f);
+                mesh.AddBox(new Vector3(x, 0.46f, fenceZ), new Vector3(0.94f, 0.92f, 0.92f), KcnPlinth, VnFenceConcrete);
+                mesh.AddBox(new Vector3(x, 3.00f, fenceZ), new Vector3(0.76f, 4.40f, 0.74f),
+                    VnOfficeWhite, VnOfficeAccent, wallSurface: BuildingSurface.Masonry);
+                if (detail)
+                    mesh.AddBox(new Vector3(x, 4.33f, fenceZ - 0.39f), new Vector3(0.27f, 0.18f, 0.24f),
+                        VnDarkMetal, VnFenceSteel);
+            }
+            mesh.AddBox(new Vector3(gateX, beamY, fenceZ), new Vector3(gateW + 2.2f, 0.76f, 0.64f),
+                VnOfficeAccent, VnRoofBlue, bottom: true);
             if (detail)
-                mesh.AddBox(new Vector3(gateX, 4.55f, fenceZ + 0.4f), new Vector3(gateW * 0.72f, 0.42f, 0.08f), VnPaintWhite, VnPaintWhite);
+                mesh.AddBox(new Vector3(gateX, beamY, fenceZ + 0.34f), new Vector3(gateW * 0.72f, 0.34f, 0.035f),
+                    VnFenceConcrete, VnPaintWhite);
 
             // Guard house (Nhà bảo vệ) beside right gate pillar.
             float guardX = gateRight + 2.6f;
@@ -208,12 +237,18 @@ namespace XCity
                 mesh.AddBox(new Vector3(guardX - 1.63f, 1.85f, guardZ), new Vector3(0.08f, 1.05f, 1.8f), VnOfficeBlueGlass, VnOfficeBlueGlass, wallSurface: BuildingSurface.Glazing);
             }
 
-            // Boom barrier (Barie) across the main gate.
-            float barieZ = fenceZ - 1.6f;
-            mesh.AddBox(new Vector3(gateRight - 0.35f, 0.6f, barieZ), new Vector3(0.45f, 1.15f, 0.45f), VnPaintYellow, VnDarkMetal);
-            float armLen = Math.Min(gateW * 0.62f, 6.2f);
-            float armCenterX = gateRight - 0.55f - armLen * 0.5f;
-            mesh.AddBox(new Vector3(armCenterX, 1.02f, barieZ), new Vector3(armLen, 0.14f, 0.12f), VnBarrierRed, VnPaintWhite);
+            // An open barrier stays clear of the active truck route.
+            float barrierZ = fenceZ - 1.6f;
+            mesh.AddBox(new Vector3(gateRight + 0.32f, 0.6f, barrierZ), new Vector3(0.44f, 1.15f, 0.45f), VnPaintYellow, VnDarkMetal);
+            if (detail)
+            {
+                const float armLength = 3.1f;
+                mesh.AddBox(new Vector3(gateRight + 0.16f, 1.0f + armLength * 0.50f, barrierZ),
+                    new Vector3(0.12f, armLength, 0.11f), VnPaintWhite, VnBarrierRed);
+                for (int i = 0; i < 3; i++)
+                    mesh.AddBox(new Vector3(gateRight + 0.16f, 1.4f + i * 0.85f, barrierZ),
+                        new Vector3(0.127f, 0.29f, 0.116f), VnBarrierRed, VnBarrierRed);
+            }
 
             // Front green landscape beds & street trees along frontage.
             if (gateLeft - leftX > 4f)
@@ -232,19 +267,32 @@ namespace XCity
             float w = alongX ? lenX : 0.28f;
             float d = alongX ? 0.28f : lenZ;
 
-            // Concrete plinth base + upper steel fence panel.
-            mesh.AddBox(new Vector3(cx, 0.52f, cz), new Vector3(w, 0.96f, d), VnFenceConcrete, VnFenceConcrete);
-            mesh.AddBox(new Vector3(cx, 1.55f, cz), new Vector3(alongX ? w : 0.14f, 1.10f, alongX ? 0.14f : d), VnFenceSteel, VnFenceSteel);
+            mesh.AddBox(new Vector3(cx, 0.34f, cz), new Vector3(w, 0.62f, d), KcnPlinth, VnFenceConcrete);
+            mesh.AddBox(new Vector3(cx, 0.69f, cz), new Vector3(alongX ? w : 0.34f, 0.10f, alongX ? 0.34f : d),
+                VnFenceConcrete, VnFenceConcrete);
+            for (int rail = 0; rail < 2; rail++)
+                mesh.AddBox(new Vector3(cx, 0.88f + rail * 0.90f, cz), new Vector3(alongX ? w : 0.065f, 0.09f, alongX ? 0.065f : d),
+                    VnFenceSteel, VnFenceSteel);
 
-            if (!detail) return;
             float span = alongX ? lenX : lenZ;
-            int posts = Math.Max(2, (int)(span / 8f) + 1);
-            for (int i = 0; i < posts; i++)
+            int sections = Mathf.Clamp(Mathf.CeilToInt(span / (detail ? 5.5f : 11f)), 1, 25);
+            for (int i = 0; i <= sections; i++)
             {
-                float t = posts > 1 ? i / (float)(posts - 1) : 0.5f;
-                float px = x0 + (x1 - x0) * t;
-                float pz = z0 + (z1 - z0) * t;
-                mesh.AddBox(new Vector3(px, 1.15f, pz), new Vector3(0.36f, 2.25f, 0.36f), VnFenceConcrete, VnFenceConcrete);
+                float t = i / (float)sections;
+                float px = Mathf.Lerp(x0, x1, t), pz = Mathf.Lerp(z0, z1, t);
+                mesh.AddBox(new Vector3(px, 1.06f, pz), new Vector3(0.31f, 2.07f, 0.31f), KcnPlinth, VnFenceConcrete);
+                if (!detail || i == sections) continue;
+                for (int bar = 1; bar <= 3; bar++)
+                {
+                    float along = (i + bar * 0.25f) / sections;
+                    px = Mathf.Lerp(x0, x1, along);
+                    pz = Mathf.Lerp(z0, z1, along);
+                    // Narrow crossed quads retain the open fence silhouette at a fraction of the cost of boxes.
+                    mesh.AddQuad(new Vector3(px - 0.055f, 0.72f, pz), new Vector3(px + 0.055f, 0.72f, pz),
+                        new Vector3(px + 0.055f, 1.94f, pz), new Vector3(px - 0.055f, 1.94f, pz), Vector3.forward, VnFenceSteel);
+                    mesh.AddQuad(new Vector3(px, 0.72f, pz + 0.055f), new Vector3(px, 0.72f, pz - 0.055f),
+                        new Vector3(px, 1.94f, pz - 0.055f), new Vector3(px, 1.94f, pz + 0.055f), Vector3.right, VnFenceSteel);
+                }
             }
         }
 
@@ -273,7 +321,6 @@ namespace XCity
                 BuildingModel.VnFoodFactory => 3,
                 _ => 2
             };
-            float officeH = storeys * 3.55f;
             float officeW = model switch
             {
                 BuildingModel.VnIndustrialComplex => 32f,
@@ -299,53 +346,74 @@ namespace XCity
                 _ => VnOfficeAccent
             };
 
-            // Main executive office volume.
-            mesh.AddBox(new Vector3(officeX, officeH * 0.5f + 0.05f, officeZ),
-                new Vector3(officeW, officeH, officeD), VnOfficeWhite, VnRoofGray,
+            const float baseY = 0.06f, storeyH = 3.45f, podiumH = 3.95f, reveal = 0.32f;
+            float roofY = baseY + podiumH + (storeys - 1) * storeyH;
+            float frontZ = officeZ + officeD * 0.5f, backZ = officeZ - officeD * 0.5f;
+            float left = officeX - officeW * 0.5f, right = officeX + officeW * 0.5f;
+            float bayW = officeW / Mathf.Clamp(Mathf.RoundToInt(officeW / 2.75f), 4, 10);
+            int bays = Mathf.RoundToInt(officeW / bayW);
+            mesh.AddBox(new Vector3(officeX, (baseY + roofY) * 0.5f, officeZ - reveal * 0.5f),
+                new Vector3(officeW, roofY - baseY, officeD - reveal), VnOfficeWhite, VnRoofGray,
                 wallSurface: BuildingSurface.Masonry, topSurface: BuildingSurface.Roof);
-            // Rooftop parapet & accent fascia band.
-            mesh.AddBox(new Vector3(officeX, officeH + 0.35f, officeZ),
-                new Vector3(officeW + 0.4f, 0.65f, officeD + 0.4f), accent, VnRoofGray, topSurface: BuildingSurface.Roof);
 
-            // Front entrance canopy (sảnh đón có mái che) facing +Z (toward road).
-            float frontZ = officeZ + officeD * 0.5f;
-            float canopyW = Math.Min(officeW * 0.48f, 9.5f);
-            mesh.AddBox(new Vector3(officeX, 3.65f, frontZ + 1.65f),
-                new Vector3(canopyW, 0.36f, 3.3f), accent, VnOfficeWhite);
-            mesh.AddBox(new Vector3(officeX - canopyW * 0.42f, 1.8f, frontZ + 2.9f),
-                new Vector3(0.32f, 3.55f, 0.32f), VnOfficeWhite, VnOfficeWhite);
-            mesh.AddBox(new Vector3(officeX + canopyW * 0.42f, 1.8f, frontZ + 2.9f),
-                new Vector3(0.32f, 3.55f, 0.32f), VnOfficeWhite, VnOfficeWhite);
-
-            // Continuous horizontal glass curtain bands on each floor.
             for (int floor = 0; floor < storeys; floor++)
             {
-                float fy = 0.05f + floor * 3.55f + 2.0f;
-                float glassH = floor == 0 ? 2.4f : 1.75f;
-                mesh.AddBox(new Vector3(officeX, fy, frontZ + 0.06f),
-                    new Vector3(officeW * 0.88f, glassH, 0.14f), VnOfficeBlueGlass, VnOfficeBlueGlass,
-                    wallSurface: BuildingSurface.Glazing);
-                if (detail)
+                float floorY = baseY + (floor == 0 ? 0f : podiumH + (floor - 1) * storeyH);
+                float height = floor == 0 ? podiumH : storeyH;
+                float bottom = floorY + (floor == 0 ? 0.33f : 0.68f);
+                float top = floorY + height - 0.46f;
+                mesh.AddBox(new Vector3(officeX, (floorY + bottom) * 0.5f, frontZ - reveal * 0.5f),
+                    new Vector3(officeW, bottom - floorY, reveal), floor == 0 ? KcnPlinth : VnOfficeWhite, VnFenceConcrete);
+                mesh.AddBox(new Vector3(officeX, (floorY + height + top) * 0.5f, frontZ - reveal * 0.45f),
+                    new Vector3(officeW, floorY + height - top, reveal * 1.15f), VnOfficeWhite, VnFenceConcrete, bottom: true);
+                for (int i = 0; i < bays; i++)
                 {
-                    mesh.AddBox(new Vector3(officeX, fy, officeZ - officeD * 0.5f - 0.06f),
-                        new Vector3(officeW * 0.82f, glassH, 0.12f), VnOfficeBlueGlass, VnOfficeBlueGlass,
-                        wallSurface: BuildingSurface.Glazing);
+                    float center = left + (i + 0.5f) * bayW;
+                    float a = center - bayW * 0.50f, b = center + bayW * 0.50f;
+                    Color32 glass = ((i + floor * 3) & 3) == 0 ? KcnGlazingBright : VnOfficeBlueGlass;
+                    float z = frontZ - reveal + 0.017f;
+                    mesh.AddQuadColors(new Vector3(a, bottom, z), new Vector3(b, bottom, z), new Vector3(b, top, z),
+                        new Vector3(a, top, z), glass, glass, Darken(glass, 0.70f), Darken(glass, 0.70f),
+                        Vector3.forward, BuildingSurface.Glazing);
+                    mesh.AddBox(new Vector3(a + 0.035f, (top + bottom) * 0.5f, frontZ - 0.10f),
+                        new Vector3(0.13f, top - bottom, 0.23f), VnDarkMetal, VnDarkMetal);
+                    if (!detail) continue;
+                    mesh.AddBox(new Vector3(center, (top + bottom) * 0.5f, z + 0.04f),
+                        new Vector3(0.061f, top - bottom, 0.077f), VnDarkMetal, VnDarkMetal);
+                    mesh.AddBox(new Vector3(center, top - 0.50f, z + 0.038f),
+                        new Vector3(bayW - 0.10f, 0.055f, 0.072f), VnDarkMetal, VnDarkMetal);
                 }
+
+                if (detail)
+                    mesh.AddFacadeRect(new Vector3(officeX, 0f, officeZ), new Vector3(officeW, 0f, officeD), 1,
+                        -officeW * 0.42f, officeW * 0.42f, bottom, top, VnOfficeBlueGlass, BuildingSurface.Glazing);
+            }
+            mesh.AddBox(new Vector3(right - 0.055f, (baseY + roofY) * 0.5f, frontZ - 0.13f),
+                new Vector3(0.13f, roofY - baseY, 0.27f), VnDarkMetal, VnDarkMetal);
+
+            for (int side = -1; side <= 1; side += 2)
+            {
+                mesh.AddBox(new Vector3(officeX, roofY + 0.27f, officeZ + side * (officeD * 0.5f - 0.08f)),
+                    new Vector3(officeW + 0.10f, 0.54f, 0.25f), accent, VnFenceSteel);
+                mesh.AddBox(new Vector3(officeX + side * (officeW * 0.5f - 0.08f), roofY + 0.27f, (frontZ + backZ) * 0.5f),
+                    new Vector3(0.25f, 0.54f, officeD), accent, VnFenceSteel);
             }
 
-            if (!detail) return;
-            // Vertical glass mullions & rooftop HVAC units.
-            int mullions = Math.Max(3, (int)(officeW / 3.2f));
-            for (int i = 0; i <= mullions; i++)
-            {
-                float mx = officeX - officeW * 0.44f + i * (officeW * 0.88f) / mullions;
-                mesh.AddBox(new Vector3(mx, officeH * 0.5f + 0.05f, frontZ + 0.14f),
-                    new Vector3(0.14f, officeH - 0.6f, 0.12f), VnHallWallSteel, VnHallWallSteel);
-            }
-            mesh.AddBox(new Vector3(officeX - officeW * 0.25f, officeH + 1.15f, officeZ - officeD * 0.15f),
-                new Vector3(2.8f, 1.1f, 2.2f), VnHallWallSteel, VnOfficeWhite);
-            mesh.AddBox(new Vector3(officeX + officeW * 0.22f, officeH + 1.0f, officeZ - officeD * 0.18f),
-                new Vector3(2.2f, 0.85f, 1.8f), VnHallWallSteel, VnOfficeWhite);
+            float canopyW = Mathf.Min(officeW * 0.56f, 9.5f);
+            float canopyD = Mathf.Clamp(depth * 0.5f - frontZ - 0.85f, 1.1f, 3.15f);
+            mesh.AddBox(new Vector3(officeX, 3.65f, frontZ + canopyD * 0.5f),
+                new Vector3(canopyW, 0.29f, canopyD), accent, VnOfficeWhite, bottom: true);
+            mesh.AddBox(new Vector3(officeX, 0.16f, frontZ + canopyD * 0.46f),
+                new Vector3(canopyW, 0.24f, canopyD * 0.96f), KcnPlinth, VnFenceConcrete);
+            mesh.AddBox(new Vector3(officeX, 0.08f, frontZ + canopyD * 0.50f),
+                new Vector3(canopyW + 0.32f, 0.14f, canopyD), KcnPlinth, VnFenceConcrete);
+            for (int side = -1; side <= 1; side += 2)
+                mesh.AddBox(new Vector3(officeX + side * (canopyW * 0.41f), 1.89f, frontZ + canopyD - 0.17f),
+                    new Vector3(0.20f, 3.26f, 0.20f), VnDarkMetal, VnDarkMetal);
+
+            AddKcnPlantUnit(mesh, officeX - officeW * 0.24f, roofY, officeZ - officeD * 0.17f, 2.6f, detail);
+            mesh.AddBox(new Vector3(officeX + officeW * 0.22f, roofY + 0.96f, officeZ - officeD * 0.16f),
+                new Vector3(2.8f, 1.92f, 2.2f), VnOfficeWhite, VnRoofGray, wallSurface: BuildingSurface.Masonry);
         }
 
         private static void BuildProductionHalls(MeshBuilder mesh, BuildingModel model,
@@ -382,10 +450,8 @@ namespace XCity
                     // Connecting hygiene corridor + stainless steel silos.
                     mesh.AddBox(new Vector3(width * 0.04f, 3.2f, hallCenterZ),
                         new Vector3(width * 0.08f, 6.2f, 6.5f), VnOfficeWhite, VnRoofGray);
-                    mesh.AddCylinder(new Vector3(width * 0.43f, 0.06f, hallCenterZ - hallMaxD * 0.2f),
-                        2.1f, 2.1f, 11.2f, 10, VnTankSilver, true, VnOfficeWhite);
-                    mesh.AddCylinder(new Vector3(width * 0.43f, 0.06f, hallCenterZ + hallMaxD * 0.18f),
-                        2.1f, 2.1f, 10.4f, 10, VnTankSilver, true, VnOfficeWhite);
+                    AddKcnTank(mesh, width * 0.43f, 0.06f, hallCenterZ - hallMaxD * 0.2f, 2.1f, 11.2f, VnTankSilver, detail);
+                    AddKcnTank(mesh, width * 0.43f, 0.06f, hallCenterZ + hallMaxD * 0.18f, 2.1f, 10.4f, VnTankSilver, detail);
                     break;
                 }
 
@@ -698,7 +764,7 @@ namespace XCity
             float tankX = -width * 0.05f;
             float tankRadius = width >= 120f ? 3.8f : 2.8f;
             float tankHeight = width >= 120f ? 6.4f : 5.2f;
-            mesh.AddCylinder(new Vector3(tankX, baseY, rearZ), tankRadius, tankRadius, tankHeight, 12, VnTankBlue, true, VnTankSilver);
+            AddKcnTank(mesh, tankX, baseY, rearZ, tankRadius, tankHeight, VnTankBlue, detail);
             mesh.AddBox(new Vector3(tankX + tankRadius + 2.4f, baseY + 1.65f, rearZ),
                 new Vector3(3.8f, 3.2f, 3.2f), VnOfficeWhite, VnRoofRed, topSurface: BuildingSurface.Roof);
 
@@ -722,9 +788,37 @@ namespace XCity
                 {
                     float tx = ctX + i * 4.4f;
                     mesh.AddBox(new Vector3(tx, baseY + 2.1f, rearZ), new Vector3(3.6f, 4.2f, 3.6f), VnHallWallLight, VnRoofGray);
-                    mesh.AddCylinder(new Vector3(tx, baseY + 4.2f, rearZ), 1.35f, 1.15f, 1.1f, 10, VnDarkMetal, true, VnDarkMetal);
+                    mesh.AddCylinder(new Vector3(tx, baseY + 4.2f, rearZ), 1.35f, 1.15f, 1.1f, 10, VnFenceSteel, true, VnDarkMetal);
+                    if (!detail) continue;
+                    for (int slat = 0; slat < 6; slat++)
+                        mesh.AddBox(new Vector3(tx, baseY + 0.85f + slat * 0.36f, rearZ + 1.84f),
+                            new Vector3(3.0f, 0.20f, 0.14f), VnDarkMetal, VnShutterSteel);
+                    mesh.AddBox(new Vector3(tx, baseY + 5.32f, rearZ), new Vector3(1.90f, 0.08f, 0.13f), VnFenceSteel, VnTankSilver);
+                    mesh.AddBox(new Vector3(tx, baseY + 5.32f, rearZ), new Vector3(0.13f, 0.08f, 1.90f), VnFenceSteel, VnTankSilver);
                 }
             }
+        }
+
+        private static void AddKcnTank(MeshBuilder mesh, float x, float y, float z, float radius, float height,
+            Color32 shell, bool detail)
+        {
+            int sides = detail ? 14 : 8;
+            mesh.AddCylinder(new Vector3(x, y, z), radius * 1.04f, radius * 1.04f, 0.17f, sides,
+                KcnPlinth, false, VnFenceConcrete);
+            mesh.AddCylinder(new Vector3(x, y + 0.17f, z), radius, radius, height - 0.55f, sides,
+                Darken(shell, 0.78f), shell, false, VnTankSilver);
+            mesh.AddCylinder(new Vector3(x, y + height - 0.38f, z), radius, radius * 0.68f, 0.38f, sides,
+                shell, true, VnTankSilver);
+            if (!detail) return;
+            for (int i = 1; i < 3; i++)
+                mesh.AddCylinder(new Vector3(x, y + i * height / 3f, z), radius + 0.035f, radius + 0.035f, 0.064f,
+                    sides, Darken(shell, 0.81f), false, VnTankSilver);
+            for (int side = -1; side <= 1; side += 2)
+                mesh.AddBox(new Vector3(x + side * 0.23f, y + (height - 0.30f) * 0.50f, z + radius + 0.03f),
+                    new Vector3(0.048f, height - 0.30f, 0.055f), VnFenceSteel, VnTankSilver);
+            for (float h = 0.45f; h < height - 0.48f; h += 0.38f)
+                mesh.AddBox(new Vector3(x, y + h, z + radius + 0.05f), new Vector3(0.46f, 0.045f, 0.055f),
+                    VnFenceSteel, VnTankSilver);
         }
 
         private static void AddIndustrialStack(MeshBuilder mesh, float x, float z, float stackH, bool detail)

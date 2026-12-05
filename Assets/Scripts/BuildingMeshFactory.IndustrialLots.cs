@@ -9,13 +9,13 @@ namespace XCity
         private static readonly Color32 FactorySteel = new Color32(112, 130, 137, 255);
         private static readonly Color32 FactoryRoof = new Color32(77, 91, 97, 255);
         private static readonly Color32 FactoryDark = new Color32(50, 60, 65, 255);
-        private static readonly Color32 FactoryGlass = new Color32(73, 116, 134, 255);
+        private static readonly Color32 FactoryGlass = new Color32(52, 73, 84, 255);
         private static readonly Color32 FactoryBrick = new Color32(154, 101, 86, 255);
         private static readonly Color32 FactoryWhite = new Color32(206, 212, 207, 255);
         private static readonly Color32 FactoryBlue = new Color32(64, 106, 134, 255);
         private static readonly Color32 FactoryGreen = new Color32(85, 115, 103, 255);
         private static readonly Color32 FactoryRed = new Color32(138, 74, 65, 255);
-        private static readonly Color32 FactoryPaint = new Color32(224, 183, 96, 255);
+        private static readonly Color32 FactoryPaint = new Color32(191, 153, 76, 255);
 
         private const int SteelworksLotModel = 11;
         private static readonly Vector3 SteelworksStack = new Vector3(.19f, 1.66f, -.37f);
@@ -161,7 +161,23 @@ namespace XCity
                 float top = h * height + .06f;
                 float front = z + d * .5f;
                 bool brick = wall.Equals(FactoryBrick);
-                Box(x, z, .06f, w, d, h * height, wall, wall, brick ? BuildingSurface.Masonry : BuildingSurface.Panel);
+                Color32 lowerWall = Darken(wall, 0.75f);
+                float centerX = x * span, centerZ = z * span;
+                Vector3 west = Vector3.left * (w * span * 0.5f), east = -west;
+                Vector3 south = Vector3.back * (d * span * 0.5f), north = -south;
+                var foot = new Vector3(centerX, 0.06f, centerZ);
+                Vector3 rise = Vector3.up * (h * height);
+                BuildingSurface surface = brick ? BuildingSurface.Masonry : BuildingSurface.Panel;
+                Wall(west + north, east + north, Vector3.forward);
+                Wall(east + south, west + south, Vector3.back);
+                Wall(east + north, east + south, Vector3.right);
+                Wall(west + south, west + north, Vector3.left);
+
+                void Wall(Vector3 a, Vector3 b, Vector3 outward)
+                {
+                    mesh.AddQuadColors(foot + a, foot + b, foot + b + rise, foot + a + rise,
+                        lowerWall, lowerWall, wall, wall, outward, surface);
+                }
                 if (pitched)
                 {
                     mesh.AddGableRoof(new Vector3(x * span, top, z * span), w * span, d * span, height * .22f, .12f, roof, wall);
@@ -170,63 +186,97 @@ namespace XCity
                 else
                     Box(x, z, top - .03f, w + .019f, d + .016f, .16f, roof, roof, roof: BuildingSurface.Roof);
 
-                Box(x, front + .003f, .07f, w, .009f, height * .11f, FactoryConcrete, FactoryConcrete);
+                Box(x, front + .003f, .070f, w, .010f, height * .11f, FactoryDark, FactoryConcrete);
+                Box(x, front + .010f, top - .13f, w + .015f, .029f, .14f, FactoryDark, roof);
                 if (!detail) return;
-                Box(x, front + .006f, top - .23f, w * .89f, .010f, .13f, roof, roof);
+
+                float windowY = .06f + h * height * .68f;
+                float windowH = Mathf.Clamp(h * height * .13f, .33f, .86f);
+                float jamb = Mathf.Max(.006f, .055f / span);
                 for (int i = 0; i <= bays; i++)
-                    Box(x + (i / (float)bays - .5f) * w * .91f, front + .005f, .19f, .009f, .009f,
-                        h * height - .32f, Darken(wall, .88f), wall);
+                    Box(x + (i / (float)bays - .5f) * w * .9f, front + .006f, .19f, jamb, .017f,
+                        h * height - .25f, Darken(wall, .70f), FactorySteel);
                 for (int i = 0; i < bays; i++)
                 {
-                    float bx = x + (i + .5f - bays * .5f) * w * .89f / bays;
-                    Box(bx, front + .007f, top * .69f, w * .64f / bays, .008f, .29f, FactoryGlass, FactorySteel, BuildingSurface.Glazing);
-                    Box(bx, front + .009f, top * .69f, .008f, .008f, .29f, FactorySteel, FactorySteel);
+                    float bx = x + (i + .50f - bays * .5f) * w * .89f / bays;
+                    float pane = w * .69f / bays;
+                    Color32 glass = i % 3 == 0 ? FactoryGlass : Darken(FactoryGlass, .82f);
+                    Box(bx, front + .004f, windowY, pane, .006f, windowH, glass, glass, BuildingSurface.Glazing);
+                    Box(bx, front + .012f, windowY - .055f, pane + .006f, .023f, .07f, FactoryDark, FactorySteel);
+                    Box(bx, front + .015f, windowY + windowH * .52f, pane + .006f, .023f, .046f, FactoryDark, FactoryRoof);
+                    Box(bx, front + .010f, windowY, jamb * .52f, .012f, windowH, FactoryDark, FactoryDark);
                 }
 
                 for (int side = -1; side <= 1; side += 2)
-                for (int i = 1; i < 4; i++)
-                    Box(x + side * (w * .5f + .004f), z + (i * .25f - .5f) * d, top * .56f,
-                        .011f, d * .15f, .29f, FactoryGlass, FactorySteel, BuildingSurface.Glazing);
+                {
+                    for (int i = 1; i < 5; i++)
+                    {
+                        float pierZ = z + (i * .2f - .5f) * d;
+                        Box(x + side * (w * .5f + .004f), pierZ, .15f, .014f, jamb,
+                            h * height - .20f, Darken(wall, .71f), FactorySteel);
+                    }
+                    Box(x + side * (w * .5f + .006f), z, top * .54f, .012f, d * .58f, windowH * .7f,
+                        FactoryGlass, FactoryDark, BuildingSurface.Glazing);
+                }
             }
 
             void Office(float x, float z, float w, float d, float h, Color32 wall)
             {
                 float front = z + d * .5f;
                 float high = height * h;
-                Box(x, z, .06f, w, d, high, wall, wall, BuildingSurface.Masonry);
+                float inset = Mathf.Min(.032f, .25f / span);
+                float trim = Mathf.Max(.004f, .085f / span);
+                float lintel = .06f + high * .75f, sill = .06f + high * .35f;
+                Box(x, z - inset * .5f, .06f, w, d - inset, high, wall, wall, BuildingSurface.Masonry);
+                Box(x, front - inset * .5f, .06f, w, inset, sill - .06f, FactoryDark, FactoryConcrete);
+                Box(x, front - inset * .5f, lintel, w, inset, high + .06f - lintel, wall, FactoryConcrete);
                 Box(x, z, high + .045f, w + .012f, d + .017f, .15f, FactoryDark, FactoryRoof, roof: BuildingSurface.Roof);
-                Box(x, front + .005f, high * .43f, w * .81f, .012f, high * .25f, FactoryGlass, FactorySteel, BuildingSurface.Glazing);
+                Box(x, front - inset + .004f, sill, w * .98f, .006f, lintel - sill,
+                    FactoryGlass, FactoryDark, BuildingSurface.Glazing);
                 if (!detail) return;
-                for (int i = -1; i <= 1; i++)
-                    Box(x + i * w * .22f, front + .012f, high * .43f, .008f, .008f, high * .25f, FactorySteel, FactorySteel);
-                Box(x + w * .27f, front + .008f, .08f, w * .19f, .012f, high * .42f, FactoryDark, FactorySteel);
-                Box(x + w * .27f, front + .025f, high * .44f, w * .30f, .062f, .12f, FactorySteel, FactorySteel);
+                for (int i = -2; i <= 2; i++)
+                    Box(x + i * w * .24f, front - inset * .33f, sill, trim, inset * .64f, lintel - sill,
+                        FactoryDark, FactorySteel);
+                Box(x, front - .005f, sill - .03f, w, .027f, .06f, FactoryDark, FactorySteel);
+                Box(x + w * .27f, front + .005f, .08f, w * .22f, .010f, high * .47f,
+                    Darken(FactoryGlass, .79f), FactoryDark, BuildingSurface.Glazing);
+                Box(x + w * .27f, front + .033f, high * .53f, w * .36f, .073f, .11f, FactoryDark, FactorySteel);
                 Vent(x - w * .25f, z - d * .19f, h, w * .26f, d * .28f);
             }
 
             void Loading(float x, float front, float w, int doors, float platform)
             {
                 float sill = .07f + platform * span;
+                float projection = Mathf.Clamp(.027f * span, .18f, .40f) / span;
+                float jamb = Mathf.Clamp(.012f * span, .11f, .23f) / span;
+                float doorHeight = height * .32f;
+                float canopyBottom = sill + doorHeight + .18f;
+                float canopyDepth = Mathf.Min(.075f, 2.35f / span);
+                Box(x, front + canopyDepth * .48f, canopyBottom, w + .032f, canopyDepth, .17f,
+                    FactoryDark, FactoryRoof, roof: BuildingSurface.Roof);
                 if (platform >= .035f)
-                    Box(x, front + .023f, .045f, w, .056f, sill - .045f, FactoryConcrete, FactoryConcrete);
+                    Box(x, front + .023f, .045f, w, .056f, sill - .045f, FactoryDark, FactoryConcrete);
                 for (int i = 0; i < doors; i++)
                 {
                     float bx = x + (i + .5f - doors * .5f) * w / doors;
                     float bw = w * .70f / doors;
-                    float doorHeight = height * .32f;
-                    Box(bx, front + .011f, sill, bw + .018f, .023f, doorHeight + .12f, FactoryDark, FactoryDark);
-                    Box(bx, front + .024f, sill + .05f, bw, .010f, doorHeight, FactorySteel, FactorySteel);
-                    if (!detail) continue;
-                    for (int slat = 1; slat < 6; slat++)
-                        Box(bx, front + .030f, sill + .05f + doorHeight * slat / 6f,
-                            bw * .96f, .005f, .035f, FactoryRoof, FactorySteel);
+                    Box(bx, front + .009f, sill, bw, .012f, doorHeight, Darken(FactorySteel, .72f), FactorySteel);
+                    Box(bx, front + projection * .48f, sill + doorHeight, bw + jamb * 2f, projection, .14f,
+                        FactoryDark, FactorySteel);
                     for (int side = -1; side <= 1; side += 2)
                     {
-                        float post = bx + side * (bw * .5f + .008f);
-                        Box(post, front + .042f, .055f, .009f, .010f, .50f, FactoryPaint, FactoryPaint);
-                        Yard(bx + side * bw * .5f, front + .058f, bx + side * bw * .5f + .005f,
-                            .464f, .067f, FactoryPaint);
+                        float post = bx + side * (bw * .50f + jamb * .47f);
+                        Box(post, front + projection * .48f, sill, jamb, projection, doorHeight,
+                            FactoryDark, FactorySteel);
+                        if (!detail) continue;
+                        Box(post, front + .047f, Mathf.Max(.055f, sill - .41f), jamb * .75f, .009f,
+                            .28f, FactoryDark, FactoryDark);
+                        Yard(post - .002f, front + .058f, post + .002f, .464f, .067f, FactoryPaint);
                     }
+                    if (!detail) continue;
+                    for (int slat = 1; slat < 6; slat++)
+                        Box(bx, front + .017f, sill + doorHeight * slat / 6f,
+                            bw * .96f, .003f, .027f, FactoryRoof, FactorySteel);
                 }
             }
 
@@ -253,11 +303,30 @@ namespace XCity
 
             void Skylight(float x, float z, float w, float d, float h)
             {
-                float baseY = height * h + .16f;
-                Box(x, z, baseY, w, d, .13f, FactorySteel, FactoryGlass, roof: BuildingSurface.Glazing);
-                if (!detail) return;
-                for (int i = -2; i <= 2; i++)
-                    Box(x + i * w * .16f, z, baseY + .13f, .007f, d, .035f, FactorySteel, FactorySteel);
+                float curb = height * h + .18f;
+                float ridge = curb + Mathf.Clamp(d * span * .28f, .12f, .39f);
+                float back = (z - d * .5f) * span, front = (z + d * .5f) * span;
+                float left = (x - w * .5f) * span, right = (x + w * .5f) * span;
+                float middle = z * span;
+                Box(x, z, curb - .055f, w + .006f, d + .008f, .07f, FactoryDark, FactorySteel);
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    float edge = side < 0 ? back : front;
+                    mesh.AddQuad(new Vector3(left, curb, edge), new Vector3(right, curb, edge),
+                        new Vector3(right, ridge, middle), new Vector3(left, ridge, middle), Vector3.up,
+                        side < 0 ? FactoryGlass : Darken(FactoryGlass, .79f), BuildingSurface.Glazing);
+                    float edgeX = side < 0 ? left : right;
+                    mesh.AddTriangle(new Vector3(edgeX, curb, back), new Vector3(edgeX, curb, front),
+                        new Vector3(edgeX, ridge, middle), Vector3.right * side, FactorySteel);
+                    if (!detail) continue;
+                    for (int i = 1; i <= 3; i++)
+                    {
+                        float frame = Mathf.Lerp(left, right, i * .25f);
+                        mesh.AddQuad(new Vector3(frame - .025f, curb + .012f, edge),
+                            new Vector3(frame + .025f, curb + .012f, edge), new Vector3(frame + .025f, ridge + .012f, middle),
+                            new Vector3(frame - .025f, ridge + .012f, middle), Vector3.up, FactoryDark);
+                    }
+                }
             }
 
             void Tank(float x, float z, float r, float h, Color32 shell)
