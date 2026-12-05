@@ -606,6 +606,7 @@
 .x-intro { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: #0D1520; }
 .x-intro__title { position: absolute; justify-content: center; align-items: stretch; }
 .x-intro__title > .x-menu-logo { height: 100%; width: 100%; }
+.x-intro__layer { position: absolute; left: 0; top: 0; right: 0; bottom: 0; -unity-background-scale-mode: scale-to-fit; }
 .x-intro__accent { height: 2px; position: absolute; bottom: 8%; left: 26%; background-color: var(--accent); }
 
 .x-zone-tools { position: absolute; left: 8px; bottom: 78px; max-width: 440px; padding: 5px 7px; }

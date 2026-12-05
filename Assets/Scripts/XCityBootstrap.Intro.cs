@@ -15,6 +15,8 @@ namespace XCity
         private const float MenuStreetSweep = 5f;
 
         private VisualElement _introOverlay;
+        private VisualElement[] _introLayers;
+        private static readonly string[] IntroLayerArt = { "XCityTitleLeft", "XCityTitleRight", "XCityTitleWord" };
         private bool _skipIntro;
         private float _openingRenderedTime;
         private float _menuStreetYaw;
@@ -77,7 +79,9 @@ namespace XCity
             _introOverlay = XUi.Styled(new VisualElement(), "x-intro");
             _introOverlay.RegisterCallback<ClickEvent>(_ => SkipOpening());
             var title = HudBox("x-intro__title");
-            title.Add(CreateMenuLogo());
+            _introLayers = CreateIntroLayers();
+            if (_introLayers == null) title.Add(CreateMenuLogo());
+            else foreach (VisualElement layer in _introLayers) title.Add(layer);
             var pulse = HudBox("x-intro__accent");
             title.Add(pulse);
             _introOverlay.Add(title);
@@ -109,7 +113,8 @@ namespace XCity
                 title.style.top = Length.Percent(Mathf.Lerp(start.y, finish.y, dock) * 100f);
                 title.style.width = Length.Percent(Mathf.Lerp(start.width, finish.width, dock) * 100f);
                 title.style.height = Length.Percent(Mathf.Lerp(start.height, finish.height, dock) * 100f);
-                title.style.opacity = Smooth(0f, IntroLogoIn, t) * (1f - titleHandoff);
+                title.style.opacity = (_introLayers != null ? 1f : Smooth(0f, IntroLogoIn, t)) * (1f - titleHandoff);
+                if (_introLayers != null) AnimateIntroLayers(t);
                 pulse.style.width = Length.Percent(48f * Smooth(.15f, .60f, t));
                 pulse.style.opacity = .8f * (1f - city);
                 _introOverlay.style.backgroundColor = new Color(.051f, .082f, .125f, 1f - city);
@@ -128,6 +133,41 @@ namespace XCity
             SetMenuReveal(1f, 1f);
             _introOverlay.RemoveFromHierarchy();
             _introOverlay = null;
+            _introLayers = null;
+        }
+
+        // The logo is split into its two chevrons and the word, drawn over the same frame as the full artwork.
+        private static VisualElement[] CreateIntroLayers()
+        {
+            var layers = new VisualElement[IntroLayerArt.Length];
+            for (int i = 0; i < layers.Length; i++)
+            {
+                var art = Resources.Load<Texture2D>(IntroLayerArt[i]);
+                if (art == null) return null;
+                layers[i] = HudBox("x-intro__layer");
+                layers[i].style.backgroundImage = new StyleBackground(art);
+            }
+            return layers;
+        }
+
+        // The two halves of the X glide in from opposite sides and meet, then the word follows.
+        private void AnimateIntroLayers(float t)
+        {
+            SetIntroLayer(_introLayers[0], EaseOut(0f, .46f, t), -14f);
+            SetIntroLayer(_introLayers[1], EaseOut(.06f, .52f, t), 14f);
+            SetIntroLayer(_introLayers[2], EaseOut(.30f, .70f, t), -3f);
+        }
+
+        private static void SetIntroLayer(VisualElement layer, float shown, float fromPercent)
+        {
+            layer.style.opacity = shown;
+            layer.style.translate = new Translate(Length.Percent(fromPercent * (1f - shown)), 0f, 0f);
+        }
+
+        private static float EaseOut(float from, float to, float t)
+        {
+            float u = Mathf.InverseLerp(from, to, t);
+            return 1f - (1f - u) * (1f - u) * (1f - u);
         }
 
         private static float Smooth(float from, float to, float t) => Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(from, to, t));
