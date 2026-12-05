@@ -240,11 +240,7 @@ namespace XCity
             if (ParkCatalog.IsPark(cell.Model))
             {
                 builder.AddFlatQuad(-1.85f, -1.85f, 1.85f, 1.85f, 0.04f, LotGrass);
-                builder.AddFlatQuad(-0.29f, -1.72f, 0.29f, 1.72f, 0.05f, ConcreteLight);
-                builder.AddSimpleBox(new Vector3(-0.94f, 0.47f, -0.75f), new Vector3(0.56f, 0.86f, 0.56f),
-                    LotGrass, LotGrass);
-                builder.AddSimpleBox(new Vector3(0.94f, 0.42f, 0.70f), new Vector3(0.55f, 0.76f, 0.55f),
-                    LotGrass, LotGrass);
+                BuildPark(builder, cell.Model, 2, 1283u, detailed: false);
                 return;
             }
             if (UtilityCatalog.Kind(new BuildingFacts { Type = cell.Type, Model = cell.Model }) is UtilityKind.Water or UtilityKind.Sewage or UtilityKind.Garbage)
@@ -919,13 +915,30 @@ namespace XCity
                     0.12f, 0.67f, 6, metal, concrete);
         }
 
-        private static void BuildPark(MeshBuilder b, BuildingModel model, int variant, uint seed)
+        private static void BuildPark(MeshBuilder b, BuildingModel model, int variant, uint seed, bool detailed = true)
         {
             var gravel = new Color32(197, 183, 146, 255);
             var stone = new Color32(180, 187, 177, 255);
             const float y = 0.06f;
             bool plaza = model == BuildingModel.Plaza;
             bool large = model == BuildingModel.LargePark;
+
+            if (detailed)
+            {
+                var hedge = new Color32(83, 100, 70, 255);
+                var mulch = new Color32(114, 96, 77, 255);
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    float x = side * 1.57f;
+                    b.AddBox(new Vector3(x, y + .035f, -.97f),
+                        new Vector3(.40f, .07f, 1.32f), stone, stone);
+                    b.AddFlatQuad(x - .16f, -1.56f, x + .16f, -.39f, y + .073f, mulch);
+                    b.AddBox(new Vector3(x, y + .14f, -.99f),
+                        new Vector3(.23f, .16f, .95f), hedge, hedge);
+                    b.AddCylinder(new Vector3(x, y, .79f), .026f, .018f, .82f, 5, stone, false, stone);
+                    b.AddBox(new Vector3(x, y + .82f, .79f), new Vector3(.12f, .045f, .12f), stone, ConcreteLight);
+                }
+            }
 
             if (variant != 1)
                 b.AddFlatQuad(-0.22f, -1.72f, 0.22f, 1.75f, y, gravel);
@@ -941,7 +954,7 @@ namespace XCity
                 else
                     b.AddCylinder(new Vector3(fountainX, y, fountainZ), 0.95f, 0.86f, 0.04f, 10, stone, true, stone);
 
-                var water = new Color32(84, 159, 176, 255);
+                var water = new Color32(83, 122, 126, 255);
                 b.AddCylinder(new Vector3(fountainX, y + 0.04f, fountainZ), 0.56f, 0.52f, 0.16f, 10, stone, true, water);
                 b.AddCylinder(new Vector3(fountainX, y + 0.20f, fountainZ), 0.13f, 0.10f, 0.42f, 6, stone, true, water);
                 AddParkBench(b, -0.94f, 0.96f, stone);
@@ -959,6 +972,7 @@ namespace XCity
                 }
             }
 
+            if (!detailed) return;
             // Alternate planting beds as well as path shapes. Tree seeds are tied to the cell.
             float treeZ = variant == 1 ? -0.91f : -1.12f;
             TreeMeshFactory.AddYardTree(b, new Vector3(-1.14f, y, treeZ), 0.40f, seed);
@@ -1012,7 +1026,7 @@ namespace XCity
                 {
                     var tank = new Vector3(0.08f + i * 1.05f, 0.14f, 0.84f);
                     const float radius = 0.49f;
-                    b.AddCylinder(tank, radius, radius, 0.34f, 16, concrete, true, water);
+                    AddClarifier(b, tank, radius, .34f, detailed ? 16 : 8, concrete, water, roof);
                     b.AddBox(tank + new Vector3(0f, 0.38f, 0f),
                         new Vector3(radius * 2.07f, 0.06f, 0.09f), roof, steel);
                 }
@@ -1022,6 +1036,29 @@ namespace XCity
                 for (int i = 0; i < 4; i++)
                     b.AddBox(new Vector3(-0.30f, 0.87f, -0.42f + i * 0.43f),
                         new Vector3(0.025f, 0.25f, 0.25f), steel, steel);
+            }
+        }
+
+        private static void AddClarifier(MeshBuilder mesh, Vector3 baseCenter, float radius, float height,
+            int segments, Color32 concrete, Color32 water, Color32 innerWall)
+        {
+            float insideRadius = radius - .065f;
+            float waterHeight = height * .57f;
+            mesh.AddCylinder(baseCenter, radius, radius, height, segments, concrete, false, concrete);
+            mesh.AddCylinder(baseCenter, insideRadius, insideRadius, waterHeight, segments, water, true, water);
+            for (int side = 0; side < segments; side++)
+            {
+                float fromAngle = side * Mathf.PI * 2 / segments;
+                float toAngle = (side + 1) * Mathf.PI * 2 / segments;
+                var from = new Vector3(Mathf.Cos(fromAngle), 0, Mathf.Sin(fromAngle));
+                var to = new Vector3(Mathf.Cos(toAngle), 0, Mathf.Sin(toAngle));
+                var top = baseCenter + Vector3.up * height;
+                var inset = baseCenter + Vector3.up * waterHeight;
+                var innerFrom = top + from * insideRadius;
+                var innerTo = top + to * insideRadius;
+                mesh.AddQuad(top + from * radius, top + to * radius, innerTo, innerFrom, Vector3.up, concrete);
+                mesh.AddQuad(innerFrom, innerTo, inset + to * insideRadius, inset + from * insideRadius,
+                    -(from + to).normalized, innerWall);
             }
         }
 
@@ -1058,7 +1095,7 @@ namespace XCity
                     {
                         // Round clarifiers instead of rectangular basins.
                         var clarifier = new Vector3(0.62f, 0.09f, -0.80f + i * 1.45f);
-                        b.AddCylinder(clarifier, 0.66f, 0.66f, 0.20f, 16, concrete, true, water);
+                        AddClarifier(b, clarifier, .66f, .20f, 12, concrete, water, slate);
                         b.AddBox(clarifier + new Vector3(0f, 0.25f, 0f), new Vector3(1.30f, 0.05f, 0.06f), steel, steel);
                     }
                     else
