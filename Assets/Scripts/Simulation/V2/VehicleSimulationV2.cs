@@ -56,6 +56,7 @@ namespace XCity.V2
             internal bool Departing, CustomParked;
             internal int ParkedSlot = -1;
             internal Vec3 ParkedPosition, ParkedForward;
+            internal LaneId StopSignYieldedLane;
         }
         // Intrusive occupancy lists stay sorted: passing a leader is forbidden.
         // A lane-changing vehicle occupies both lists until its lateral blend completes.
@@ -387,21 +388,39 @@ namespace XCity.V2
                 i = hold.Next;
             }
         }
+        private bool HasStopSign(EdgeLane lane)
+        {
+            if (!_graph.SourceNetwork.TryGetEdge(lane.EdgeId, out var road)) return false;
+            return lane.ToNode == road.EndNode
+                ? (road.EditFlags & RoadEditFlags.StopSignEnd) != 0
+                : (road.EditFlags & RoadEditFlags.StopSignStart) != 0;
+        }
+
         private bool CanEnter(Trip t, LaneId turn)
         {
             if (_reserved[turn.Index].Owner == t) return true;
             if (_signals.PedestriansOccupy(turn.Index) || _signals.GetConnectorAspect(turn) != SignalAspect.Green || _reserved[turn.Index].Owner != null) return false;
             var c = _graph.Connectors[turn.Index];
-            bool yieldToEmergency = t.Agent.Role != VehicleRole.Emergency && _signals.GetPhaseCount(c.NodeId) == 0;
+            bool unsignalized = _signals.GetPhaseCount(c.NodeId) == 0;
+            bool yieldToEmergency = t.Agent.Role != VehicleRole.Emergency && unsignalized;
+            var inLane = _graph.EdgeLanes[c.Incoming.Index];
+            bool hasStopSign = unsignalized && t.Agent.Role != VehicleRole.Emergency && HasStopSign(inLane);
+            if (hasStopSign && t.StopSignYieldedLane != c.Incoming)
+            {
+                float distToStop = Length(c.Incoming) - t.Agent.Distance - t.Agent.Length * .5f - StopMargin;
+                if (distToStop > 1.2f || t.Agent.Speed > 0.6f) return false;
+                t.StopSignYieldedLane = c.Incoming;
+            }
             foreach (int i in c.Conflicts)
             {
                 if (_reserved[i].Owner != null && _reserved[i].Owner != t) return false;
-                if (!yieldToEmergency) continue;
+                if (!yieldToEmergency && !hasStopSign) continue;
                 var other = _graph.Connectors[i];
                 var leader = _last[Key(other.Incoming)]?.Trip;
-                if (leader != null && leader.Agent.Role == VehicleRole.Emergency &&
-                    leader.Index + 1 < leader.Route.Length && leader.Route[leader.Index + 1] == other.Id &&
-                    Length(other.Incoming) - leader.Agent.Distance < 12f) return false;
+                if (leader == null || leader.Index + 1 >= leader.Route.Length || leader.Route[leader.Index + 1] != other.Id) continue;
+                float otherRemaining = Length(other.Incoming) - leader.Agent.Distance;
+                if (yieldToEmergency && leader.Agent.Role == VehicleRole.Emergency && otherRemaining < 12f) return false;
+                if (hasStopSign && !HasStopSign(_graph.EdgeLanes[other.Incoming.Index]) && otherRemaining < 16f) return false;
             }
             var queue = _first[Key(c.Outgoing)];
             return queue == null || queue.Distance >= (queue.Trip.Agent.Length + t.Agent.Length) * .5f + Gap;
@@ -483,7 +502,11 @@ namespace XCity.V2
             var lane = _graph.EdgeLanes[roadLane.Index];
             float limit = lane.SpeedLimit / 3.6f;
             if (_graph.SourceNetwork.TryGetEdge(lane.EdgeId, out var road))
-                limit /= 1 + Math.Clamp(road.TrafficLoad, 0, 4);
+            {
+                bool dedicatedBusLane = a.Role == VehicleRole.Bus && (lane.AllowedAgents & RoadLaneAgents.Car) == 0;
+                float loadFactor = dedicatedBusLane ? 0.15f : 1f;
+                limit /= 1 + Math.Clamp(road.TrafficLoad, 0, 4) * loadFactor;
+            }
             if (a.Role == VehicleRole.Emergency) limit *= 1.25f;
             room = Math.Max(0, room);
             float desired = Math.Min(Math.Min(a.MaxSpeed, limit), MathF.Sqrt(2 * Brake * room));

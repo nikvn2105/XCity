@@ -185,7 +185,8 @@ namespace XCity.V2
             {
                 float offset = (i + .5f - count * .5f) * laneWidth;
                 bool isOuter = i == 0 || i == count - 1;
-                RoadLaneAgents laneAgents = busLane && isOuter && (!oneWay || i == count - 1)
+                bool hasParallelCarLane = oneWay ? count >= 2 : count >= 4;
+                RoadLaneAgents laneAgents = busLane && hasParallelCarLane && isOuter && (!oneWay || i == count - 1)
                     ? (RoadLaneAgents.Bus | RoadLaneAgents.Service)
                     : agents;
                 _lanes[i] = new LaneSpec(offset + Math.Sign(offset) * median, laneWidth, oneWay || offset >= 0, laneAgents);

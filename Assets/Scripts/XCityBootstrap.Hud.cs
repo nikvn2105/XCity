@@ -14,6 +14,8 @@ namespace XCity
         private string _shownHint;
         private float _hintHideAt;
         private VisualElement _dismissLayer, _openPopover;
+        private Button _photoExitButton;
+        private bool _photoMode;
 
         private static VisualElement HudBox(string style)
         {
@@ -69,6 +71,16 @@ namespace XCity
 
             _toastRoot = HudBox("x-toasts");
             _ui.TopSafe.Add(_toastRoot);
+            _photoExitButton = XUi.Styled(new Button(TogglePhotoMode) { text = UiIcon.Close + "  " + UiText.ExitPhotoMode }, "x-photo-exit");
+            SetShown(_photoExitButton, false);
+            _ui.TopSafe.Add(_photoExitButton);
+        }
+
+        private void TogglePhotoMode()
+        {
+            _photoMode = !_photoMode;
+            if (_photoMode) CloseBuildPicker();
+            SyncHud();
         }
 
         private void SetHint(string hint)
@@ -85,8 +97,10 @@ namespace XCity
         {
             if (_hud == null) return;
             bool menu = MainMenuOpen || WorldMapOpen;
-            _hud.EnableInClassList("x-hud--hidden", menu);
-            if (menu)
+            bool hidden = menu || _photoMode;
+            _hud.EnableInClassList("x-hud--hidden", hidden);
+            SetShown(_photoExitButton, _photoMode && !menu);
+            if (hidden)
             {
                 ReleaseCameraPads();
                 UpdateInspectedOutline(false, default);
