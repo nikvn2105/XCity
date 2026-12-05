@@ -55,7 +55,9 @@ namespace XCity
             _budgetTabs = PanelKit.Choices(UiText.BudgetTabs, SelectBudgetPage, "x-budget__tabs");
             _budgetSummary = PanelKit.Box("x-budget__summary");
             _budgetIncome = SummaryValue();
+            _budgetIncome.AddToClassList("x-text--good");
             _budgetSpending = SummaryValue();
+            _budgetSpending.AddToClassList("x-text--danger");
             _budgetNet = SummaryValue();
             panel.Add(PanelKit.Header(_budgetTabs, ToggleBudget, _budgetSummary));
             var pages = PanelKit.Box("x-budget__pages");
@@ -89,52 +91,59 @@ namespace XCity
             columns.Add(income);
             columns.Add(spending);
 
-            PanelKit.Section(income, UiText.BudgetCashAndDebtHeader);
-            _budgetBalance = PanelKit.Line(income, "", XUi.Body);
-            _budgetAverage = PanelKit.Line(income, "", XUi.Secondary);
-            _budgetCapital = PanelKit.Line(income, "", XUi.Secondary);
-            _budgetWarning = PanelKit.Line(income, "", XUi.Secondary);
+            var cashCard = PanelKit.Box("x-budget__card"); income.Add(cashCard);
+            PanelKit.Section(cashCard, UiText.BudgetCashAndDebtHeader);
+            _budgetBalance = PanelKit.Line(cashCard, "", XUi.Body);
+            _budgetAverage = PanelKit.Line(cashCard, "", XUi.Secondary);
+            _budgetCapital = PanelKit.Line(cashCard, "", XUi.Secondary);
+            _budgetWarning = PanelKit.Line(cashCard, "", XUi.Secondary);
             _budgetWarning.AddToClassList("x-text--warning");
-            _budgetCostsTitle = PanelKit.Line(income, UiText.BudgetLargestCosts, XUi.Caption);
+            _budgetCostsTitle = PanelKit.Line(cashCard, UiText.BudgetLargestCosts, XUi.Caption);
             for (int i = 0; i < _budgetLargestCosts.Length; i++)
-                _budgetLargestCosts[i] = PanelKit.Line(income, "", XUi.Secondary);
+                _budgetLargestCosts[i] = PanelKit.Line(cashCard, "", XUi.Secondary);
 
-            PanelKit.Section(income, UiText.Income);
+            var incomeCard = PanelKit.Box("x-budget__card"); income.Add(incomeCard);
+            PanelKit.Section(incomeCard, UiText.Income);
             for (int i = 0; i < 3; i++)
             {
                 var zone = (TaxZone)i;
-                _taxAmountTexts[i] = AddStepperRow(income, UiText.TaxZones[i],
+                _taxAmountTexts[i] = AddStepperRow(incomeCard, UiText.TaxZones[i],
                     () => ChangeTax(zone, -1), () => ChangeTax(zone, 1), out _taxRateTexts[i]);
             }
-            _taxIncentiveLoss = PanelKit.Line(income, "", XUi.Secondary);
+            _taxIncentiveLoss = PanelKit.Line(incomeCard, "", XUi.Secondary);
             _taxIncentiveLoss.AddToClassList("x-line--end");
-            _busFareIncome = PanelKit.ValueRow(income, UiText.BusFares);
-            _metroFareIncome = PanelKit.ValueRow(income, UiText.MetroFares);
-            _railFareIncome = PanelKit.ValueRow(income, UiText.RailFares);
-            _ferryFareIncome = PanelKit.ValueRow(income, UiText.FerryFares);
-            _farmIncome = PanelKit.ValueRow(income, UiText.FarmIncome);
-            _cargoExportIncome = PanelKit.ValueRow(income, UiText.CargoExportIncome);
+            _busFareIncome = PanelKit.ValueRow(incomeCard, UiText.BusFares);
+            _metroFareIncome = PanelKit.ValueRow(incomeCard, UiText.MetroFares);
+            _railFareIncome = PanelKit.ValueRow(incomeCard, UiText.RailFares);
+            _ferryFareIncome = PanelKit.ValueRow(incomeCard, UiText.FerryFares);
+            _farmIncome = PanelKit.ValueRow(incomeCard, UiText.FarmIncome);
+            _cargoExportIncome = PanelKit.ValueRow(incomeCard, UiText.CargoExportIncome);
 
-            PanelKit.Section(income, UiText.LoanHeader);
-            PanelKit.Line(income, UiText.LoanTerms(V2.CityEconomyV2.LoanAmount, V2.CityEconomyV2.LoanRepaid,
+            var loanCard = PanelKit.Box("x-budget__card"); income.Add(loanCard);
+            PanelKit.Section(loanCard, UiText.LoanHeader);
+            PanelKit.Line(loanCard, UiText.LoanTerms(V2.CityEconomyV2.LoanAmount, V2.CityEconomyV2.LoanRepaid,
                 V2.CityEconomyV2.LoanRepayment), XUi.Secondary);
-            _loanBalanceText = PanelKit.Line(income, "", XUi.Body);
+            _loanBalanceText = PanelKit.Line(loanCard, "", XUi.Body);
             _loanButton = XUi.Button(UiText.TakeLoan, TakeLoanV2, ButtonKind.Secondary);
             _loanButton.AddToClassList("x-budget__loan");
-            income.Add(_loanButton);
+            loanCard.Add(_loanButton);
 
-            PanelKit.Section(income, UiText.LogisticsReportHeader);
+            var logCard = PanelKit.Box("x-budget__card"); income.Add(logCard);
+            PanelKit.Section(logCard, UiText.LogisticsReportHeader);
             for (int i = 0; i < _logisticsTexts.Length; i++)
-                _logisticsTexts[i] = PanelKit.ValueRow(income, UiText.LogisticsReportLines[i]);
+                _logisticsTexts[i] = PanelKit.ValueRow(logCard, UiText.LogisticsReportLines[i]);
 
-            PanelKit.Section(spending, UiText.Spending);
+            var spendCard = PanelKit.Box("x-budget__card"); spending.Add(spendCard);
+            PanelKit.Section(spendCard, UiText.Spending);
             for (int i = 0; i < _spendingTexts.Length; i++)
-                _spendingTexts[i] = PanelKit.ValueRow(spending, UiText.SpendingLines[i]);
-            PanelKit.Section(spending, UiText.ServiceFundingHeader);
+                _spendingTexts[i] = PanelKit.ValueRow(spendCard, UiText.SpendingLines[i]);
+
+            var fundCard = PanelKit.Box("x-budget__card"); spending.Add(fundCard);
+            PanelKit.Section(fundCard, UiText.ServiceFundingHeader);
             for (int i = 0; i < _fundingRateTexts.Length; i++)
             {
                 var service = (BudgetService)i;
-                AddStepperRow(spending, UiText.FundedServices[i],
+                AddStepperRow(fundCard, UiText.FundedServices[i],
                     () => ChangeFunding(service, -V2.CityEconomyV2.FundingStep),
                     () => ChangeFunding(service, V2.CityEconomyV2.FundingStep), out _fundingRateTexts[i]);
             }

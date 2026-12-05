@@ -81,7 +81,12 @@ namespace XCity
             _undoButton = XUi.IconButton(UiIcon.Undo, UndoBuild);
             _redoBuildButton = XUi.IconButton(UiIcon.Redo, RedoWorldV2);
             _redoBuildButton.AddToClassList("x-hidden");
-            _hudOverlayButton = XUi.IconButton(UiIcon.Layers, () => ToggleBuildPicker(_overlayCategory));
+            _hudOverlayButton = XUi.IconButton(UiIcon.Layers, () =>
+            {
+                if (_openBuildCategory == _overlayCategory) CloseBuildPicker();
+                else if (SelectedOverlay != CityOverlayMode.None) SetBuildBarOverlay(CityOverlayMode.None);
+                else OpenBuildPicker(_overlayCategory);
+            });
             actions.Add(_undoButton);
             actions.Add(_redoBuildButton);
             actions.Add(_hudOverlayButton);
@@ -135,7 +140,7 @@ namespace XCity
         private void ShowAlertOverlay(CityOverlayMode mode)
         {
             CloseBuildPicker();
-            SetBuildBarOverlay(mode);
+            SetBuildBarOverlay(SelectedOverlay == mode ? CityOverlayMode.None : mode);
         }
 
         private static bool AlertShown(HudAlert alert) => Shown(alert.Button);
