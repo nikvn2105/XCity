@@ -1,0 +1,130 @@
+using UnityEngine;
+using UnityEngine.UIElements;
+#if UNITY_EDITOR
+using UnityEditor;
+using UnityEditor.Build;
+using UnityEditor.Build.Reporting;
+#endif
+
+namespace XCity
+{
+    // Hosts the UI Toolkit panel: one unit per iPhone point, content kept inside the safe area.
+    internal sealed class XCityUiRoot : MonoBehaviour
+    {
+        internal const string PanelAsset = "XCityUiPanel";
+        internal const string ThemeAsset = "UI/XCityTheme";
+
+        private PanelSettings _settings;
+        private int _width, _height;
+        private float _dpi;
+        private Rect _safeArea;
+
+        // Full screen: dialogs and their scrims.
+        internal VisualElement Root { get; private set; }
+        // Inside the safe area: HUD and panels.
+        internal VisualElement Safe { get; private set; }
+        internal float PixelsPerUnit { get; private set; } = 1f;
+
+        internal static XCityUiRoot Create(Camera camera, Transform parent)
+        {
+            var host = new GameObject("XCityUi");
+            host.SetActive(false);
+            host.transform.SetParent(parent, false);
+            var ui = host.AddComponent<XCityUiRoot>();
+            ui._settings = LoadPanelSettings();
+            host.AddComponent<UIDocument>().panelSettings = ui._settings;
+            host.SetActive(true);
+
+            ui.Root = host.GetComponent<UIDocument>().rootVisualElement;
+            ui.Root.pickingMode = PickingMode.Ignore;
+            ui.Safe = new VisualElement { name = "Safe", pickingMode = PickingMode.Ignore };
+            ui.Safe.style.position = Position.Absolute;
+            ui.Root.Add(ui.Safe);
+            ui.Fit();
+            return ui;
+        }
+
+        private static PanelSettings LoadPanelSettings()
+        {
+            PanelSettings settings = null;
+#if !UNITY_EDITOR
+            // XCityUiBuildResources saves this copy at build time so the Player keeps the UI Toolkit shaders.
+            settings = Resources.Load<PanelSettings>(PanelAsset);
+            if (settings == null) Debug.LogError("XCity could not load the UI Toolkit panel settings.");
+#endif
+            if (settings == null) settings = ScriptableObject.CreateInstance<PanelSettings>();
+            settings.themeStyleSheet = Resources.Load<ThemeStyleSheet>(ThemeAsset);
+            settings.scaleMode = PanelScaleMode.ConstantPixelSize;
+            // uGUI overlay canvases (order 0) draw on top until their screens move to UI Toolkit.
+            settings.sortingOrder = -1;
+            settings.clearColor = false;
+            return settings;
+        }
+
+        private void Update() => Fit();
+
+        private void Fit()
+        {
+            Rect safe = Screen.safeArea;
+            float dpi = Screen.dpi;
+            if (Screen.width == _width && Screen.height == _height && dpi == _dpi && safe == _safeArea) return;
+            _width = Screen.width;
+            _height = Screen.height;
+            _dpi = dpi;
+            _safeArea = safe;
+            int nativeLongSide = Mathf.Max(Display.main.systemWidth, Display.main.systemHeight);
+            PixelsPerUnit = UiScale.PixelsPerUnit(_width, _height, nativeLongSide, dpi, Application.isMobilePlatform);
+            _settings.scale = PixelsPerUnit;
+            var (left, top, right, bottom) = UiScale.SafeInsets(
+                safe.x, safe.y, safe.width, safe.height, _width, _height, PixelsPerUnit);
+            Safe.style.left = left;
+            Safe.style.top = top;
+            Safe.style.right = right;
+            Safe.style.bottom = bottom;
+        }
+
+        // screenPosition has its origin at the bottom left, like Input and uGUI.
+        internal bool Covers(Vector2 screenPosition)
+        {
+            IPanel panel = Root?.panel;
+            if (panel == null) return false;
+            var point = RuntimePanelUtils.ScreenToPanel(panel,
+                new Vector2(screenPosition.x, Screen.height - screenPosition.y));
+            return panel.Pick(point) != null;
+        }
+    }
+
+#if UNITY_EDITOR
+    // A PanelSettings made with CreateInstance finds its shaders by name, which fails in a Player that never
+    // referenced them. Saving one as an asset serializes the shader references so the build includes them.
+    internal sealed class XCityUiBuildResources : IPreprocessBuildWithReport, IPostprocessBuildWithReport
+    {
+        private const string PanelPath = "Assets/Resources/" + XCityUiRoot.PanelAsset + ".asset";
+        private const string ThemePath = "Assets/Resources/" + XCityUiRoot.ThemeAsset + ".tss";
+
+        public int callbackOrder => 0;
+
+        public void OnPreprocessBuild(BuildReport report)
+        {
+            // Replace any copy left behind by an interrupted build.
+            if (AssetDatabase.LoadMainAssetAtPath(PanelPath) != null) AssetDatabase.DeleteAsset(PanelPath);
+            var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            settings.themeStyleSheet = AssetDatabase.LoadAssetAtPath<ThemeStyleSheet>(ThemePath);
+            if (settings.themeStyleSheet == null)
+                throw new BuildFailedException($"XCity UI theme is missing: {ThemePath}");
+            AssetDatabase.CreateAsset(settings, PanelPath);
+            AssetDatabase.SaveAssets();
+
+            bool hasShader = false;
+            var property = new SerializedObject(settings).GetIterator();
+            while (property.Next(true))
+                if (property.propertyType == SerializedPropertyType.ObjectReference && property.objectReferenceValue is Shader)
+                    hasShader = true;
+            if (!hasShader)
+                throw new BuildFailedException("XCity UI panel settings saved no shader references.");
+        }
+
+        public void OnPostprocessBuild(BuildReport report) => AssetDatabase.DeleteAsset(PanelPath);
+    }
+#endif
+}
