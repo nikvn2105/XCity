@@ -17,7 +17,7 @@ namespace XCity
         private Button _pinControlV2, _demolishControlV2, _diagnosisControlV2, _lessOutputV2, _moreOutputV2, _moduleV2;
         private V2.EntityId _inspectDistrictV2;
         private SavedId _inspectBusStopV2;
-        private Button _showRoutesV2;
+        private Button _showRoutesV2, _yardControlV2;
         private GameObject _demolitionPickerV2;
         private CityOverlayMode _diagnosisOverlayV2;
         private static readonly Color32 DemolitionOutlineV2 = new Color32(245, 66, 55, 255);
@@ -40,6 +40,10 @@ namespace XCity
                 RefreshInspectorV2();
             });
             CreateUiSecondaryButton(content, UiText.FocusInspectedCell, FocusEntityV2);
+            _yardControlV2 = CreateUiSecondaryButton(content, UiText.ExtendYard, () =>
+            {
+                if (_worldV2.City.Buildings.TryGet(_inspectBuildingV2, out var owner)) ExtendYardV2(owner);
+            });
             _showRoutesV2 = CreateUiSecondaryButton(content, UiText.TransitRoutesAtStop, ShowInspectedRoutesV2);
             _demolishControlV2 = CreateUiSecondaryButton(content, UiText.Bulldoze, RemoveInspectedV2);
             _pinControlV2 = DistrictButton(_infoPanel, UiText.InspectorPin, TogglePinV2);
@@ -337,6 +341,7 @@ namespace XCity
             }
             _demolishControlV2.gameObject.SetActive(hasBuilding || _inspectRoadV2.IsValid ||
                 _inspectDistrictV2.IsValid || _inspectBusStopV2.Value.IsValid);
+            _yardControlV2.gameObject.SetActive(hasBuilding && b.Model is BuildingModel.CargoPort or BuildingModel.RailStation);
             bool hasRoute = false;
             if (hasBuilding || _inspectBusStopV2.Value.IsValid)
                 foreach (var route in _worldV2.City.Transit.Routes)

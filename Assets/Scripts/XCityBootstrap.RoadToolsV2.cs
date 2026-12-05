@@ -46,6 +46,7 @@ namespace XCity
                 guide.widthMultiplier = .45f;
                 _roadGuidesV2.Add(guide);
             }
+            for (int i = curves.Length; i < _roadGuidesV2.Count; i++) _roadGuidesV2[i].positionCount = 0;
             for (int i = 0; i < curves.Length; i++)
             {
                 var guide = _roadGuidesV2[i];
@@ -176,7 +177,7 @@ namespace XCity
         }
 
         private GameObject _railReviewV2;
-        private Button _railConfirmV2;
+        private Button _railConfirmV2, _railModeV2;
         private Text _railQuoteV2;
 
         private bool RailToolV2 => _activeTool is BuildTool.Rail or BuildTool.DoubleRail;
@@ -209,6 +210,11 @@ namespace XCity
             {
                 (_railReviewV2, _railConfirmV2) = CreateUiActionArea(_safeAreaRoot,
                     UiText.BuildRail, ConfirmRailV2, CancelWorldGestureV2);
+                _railModeV2 = CreateUiSecondaryButton(_railReviewV2.transform.Find("Actions"), UiText.RailModeDouble, () =>
+                {
+                    _activeTool = _gestureToolV2 = _activeTool == BuildTool.DoubleRail ? BuildTool.Rail : BuildTool.DoubleRail;
+                    ShowRailReviewV2();
+                });
                 var rect = (RectTransform)_railReviewV2.transform;
                 rect.offsetMax += Vector2.up * 30f;
                 _railQuoteV2 = BuildLabel(rect, "", UiTheme.SmallSize, Vector2.up, Vector2.one,
@@ -216,6 +222,7 @@ namespace XCity
             }
             _railReviewV2.SetActive(true);
             _railReviewV2.transform.SetAsLastSibling();
+            UiButtonCaption(_railModeV2).text = _activeTool == BuildTool.DoubleRail ? UiText.RailModeSingle : UiText.RailModeDouble;
             UiButtonCaption(_railConfirmV2).text = title;
             _railConfirmV2.interactable = price >= 0 && price <= _worldV2.City.Economy.AvailableFunds;
             _railQuoteV2.text = price < 0 ? UiText.InvalidRailTrack : UiText.RoadReviewV2(price, length, 0, RoadSnapKind.None);

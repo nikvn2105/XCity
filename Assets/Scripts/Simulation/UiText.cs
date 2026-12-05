@@ -499,6 +499,9 @@ namespace XCity
         public const string SandboxOff = "Thử nghiệm: Tắt";
         public const string SandboxOn = "Thử nghiệm: Bật";
         public const string RoadTapEnd = "Vuốt hoặc chạm điểm cuối · Chạm lại điểm đầu để dừng";
+        internal const string RailModeSingle = "Chọn ray đơn";
+        internal const string RailModeDouble = "Chọn ray đôi";
+        internal const string ExtendYard = "Mở rộng bãi";
         internal const string PaintZones = "Tô khu";
         internal const string ManualModels = "Đặt mẫu thủ công";
         internal const string WaterAndSewage = "Nước & Thoát nước";
