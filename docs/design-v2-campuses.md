@@ -21,14 +21,14 @@
 | # | Công trình | Hiện tại (V1) | **Rộng × Sâu** | Cổng xe | Chỗ đỗ gốc | Ô mở rộng (Rộng × Sâu → khối được đặt) |
 |---|---|---|---|---|---|---|
 | 1 | Trạm cứu hỏa nhỏ (`FireStationSmall`) | 4×4 | **12 × 16** | Giữa | 1 | Không. Nâng cấp: thêm 1 cửa cuốn, 1 xe |
-| 2 | Trạm cứu hỏa quận (`FireStation`) | 8×8 | **20 × 20** | Trái | 3 | T 8×12 → Gara · P 8×12 → Gara · S 12×12 → **Bãi đáp** |
-| 3 | Trụ sở PCCC tỉnh (`ProvincialFireStation`) | 12×8 | **28 × 24** | Giữa | 6 | T 12×12 → Gara · P 12×12 → Gara · S 12×12 → **Bãi đáp** |
+| 2 | Trạm cứu hỏa quận (`FireStation`) | 8×8 | **20 × 20** | Trái | 3 | T 8×12 → Gara · P 8×12 → Gara · **Mái:** bãi đáp |
+| 3 | Trụ sở PCCC tỉnh (`ProvincialFireStation`) | 12×8 | **28 × 24** | Giữa | 6 | T 12×12 → Gara · P 12×12 → Gara · **Mái:** bãi đáp |
 | 4 | Phòng khám (`Clinic`) | 4×4 | **12 × 12** | Phải | 1 | Không. Nâng cấp: thêm mái che xe, 1 xe |
-| 5 | Bệnh viện quận (`Hospital`) | 8×8 | **24 × 20** | Phải | 3 | T 8×12 → Gara · S 12×12 → **Bãi đáp** (trên mái hoặc sân sau) · P 8×12 → Gara |
-| 6 | Bệnh viện tỉnh (`ProvincialHospital`) | 12×8 | **32 × 28** | Phải | 6 | T 12×12 → Gara · P 12×12 → Gara · S 12×12 → **Bãi đáp** |
+| 5 | Bệnh viện quận (`Hospital`) | 8×8 | **24 × 20** | Phải | 3 | T 8×12 → Gara · P 8×12 → Gara · **Mái:** bãi đáp |
+| 6 | Bệnh viện tỉnh (`ProvincialHospital`) | 12×8 | **32 × 28** | Phải | 6 | T 12×12 → Gara · P 12×12 → Gara · **Mái:** bãi đáp |
 | 7 | Chốt công an (`PolicePost`) | 4×4 | **8 × 12** | Giữa | 2 | Không. Nâng cấp: thêm 1 chỗ đỗ, 1 xe |
-| 8 | Đồn công an quận (`PoliceStation`) | 8×8 | **20 × 16** | Trái | 3 | T 8×12 → Gara · P 8×12 → Gara · S 12×12 → **Bãi đáp** |
-| 9 | Trụ sở công an tỉnh (`ProvincialPolice`) | 12×8 | **28 × 24** | Giữa | 6 | T 12×12 → Gara · P 12×12 → Gara · S 12×12 → **Bãi đáp** |
+| 8 | Đồn công an quận (`PoliceStation`) | 8×8 | **20 × 16** | Trái | 3 | T 8×12 → Gara · P 8×12 → Gara · **Mái:** bãi đáp |
+| 9 | Trụ sở công an tỉnh (`ProvincialPolice`) | 12×8 | **28 × 24** | Giữa | 6 | T 12×12 → Gara · P 12×12 → Gara · **Mái:** bãi đáp |
 | 10 | Bến xe buýt (`BusDepot`) | 8×8 | **24 × 24** | Trái (vào) + Phải (ra) | 6 | T 12×8 → Nhà để xe buýt · P 12×8 → Nhà để xe buýt |
 | 11 | Ga tàu hàng (`RailFreightStation`) | theo ray | **giữ theo ray** + sân xe **16 × 12** ở mặt đường | Giữa sân xe | 2 | T 12×12 → Bãi container · P 12×12 → Bãi container · S 12×12 → Bãi container · thêm T2 8×12 và P2 8×12 → Gara đầu kéo |
 | 12 | Cảng hàng hóa (`CargoPort`) | 16×12 | **giữ theo bờ** + sân xe **16 × 12** phía đất liền | Giữa sân xe | 2 | 3 ô 12×12 → Bãi container cảng · 2 ô 8×12 → Gara đầu kéo |
@@ -40,7 +40,7 @@
 
 Ghi chú:
 - **Ga hàng và cảng** giữ phần bám ray hoặc bờ như hiện nay. Chỉ thêm **sân xe đầu kéo** ở phía đường, và các ô mở rộng xếp quanh sân xe.
-- **Bãi đáp trực thăng** chỉ có ở hạng 2–3 của cứu hỏa, bệnh viện và công an, mỗi công trình tối đa 1.
+- **Bãi đáp trực thăng đặt trên mái** (Anh NiK chốt). Chỉ có ở hạng 2–3 của cứu hỏa, bệnh viện và công an, mỗi công trình tối đa 1. Nâng cấp bằng một nút trong Inspector, giống hạng 1: không chiếm ô, không đổi kích thước khuôn viên, chỉ đổi hình mái (sàn đáp chữ H, đèn viền, cột gió). Tòa nhà chính phải có mái phẳng đủ rộng (tối thiểu 10×10 m) để đặt sàn đáp.
 - **Nhà máy, xưởng tự mọc** giữ kích thước lô phân khu hiện tại, không có ô mở rộng. Số xe tự tăng theo cấp nhà (1 → 3).
 
 ## Số xe (đã chốt ở bước trước, ghi lại cho đủ)
@@ -68,5 +68,5 @@ Ghi chú:
 
 ## Cần Anh NiK quyết
 1. Các kích thước trên **to hay nhỏ quá** so với cảm giác của anh? (Tham chiếu: một nhà 4 m, đường phố 9 m.)
-2. Bệnh viện có **bãi đáp trên mái** (không cần ô S) hay **ở sân sau** như bảng?
+2. ~~Bãi đáp~~: đã chốt đặt trên mái cho mọi công trình.
 3. Bến xe buýt có **2 cổng (vào và ra riêng)** như bảng, hay 1 cổng?
