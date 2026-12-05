@@ -551,7 +551,8 @@ namespace XCity
                 // Keep the street and camera independent of the starter highway layout.
                 var a = new Vec3(origin.X - 34, scene.Terrain.SampleHeight(origin.X - 34, origin.Z + 52), origin.Z + 52);
                 var b = new Vec3(origin.X + 34, scene.Terrain.SampleHeight(origin.X + 34, origin.Z + 52), origin.Z + 52);
-                scene.Roads.AddEdge(scene.Roads.AddNode(a), scene.Roads.AddNode(b), CubicBezier3D.Line(a, b), RoadKind.Street);
+                var junction = scene.Roads.AddNode(b);
+                var street = scene.Roads.AddEdge(scene.Roads.AddNode(a), junction, CubicBezier3D.Line(a, b), RoadKind.Street);
                 _camTarget = RoadRibbonRenderer.Vector((a + b) * .5f);
                 _camPitch = 62;
                 _camDistance = 82;
@@ -568,19 +569,12 @@ namespace XCity
                     water.Options.Length != 4 || _buildGroups[4].Categories[0].Options.Length != 7)
                     throw new InvalidOperationException("Unexpected build-card inventory.");
 #endif
-                foreach (var category in new[] { roads, brushes, manual, water, rail })
+                foreach (var item in new[] { (roads, "roads"), (brushes, "zones"), (manual, "manual"), (water, "water"), (rail, "rail") })
                 {
-                    OpenBuildPicker(category);
-                    string name = category == roads ? "roads" : category == water ? "water" :
-                        category == rail ? "rail" : category == brushes ? "zones" : "manual";
-                    yield return Pair(name);
+                    OpenBuildPicker(item.Item1);
+                    yield return Pair(item.Item2);
                     CloseBuildPicker();
                 }
-#if XCITY_DEVICE_BASELINE
-                OpenBuildPicker(manual);
-                yield return Pair("manual");
-                CloseBuildPicker();
-#endif
                 PickBuildOption(brushes, brushes.Options[0]);
                 yield return Pair("zone-overlay");
                 foreach (var option in manual.Options)
@@ -597,6 +591,86 @@ namespace XCity
                     !_railConfirmV2.interactable) throw new InvalidOperationException("Double-track toggle lost the quote.");
 #endif
                 yield return Pair("rail-review");
+#if !XCITY_DEVICE_BASELINE
+                int tracks = scene.Rails.Edges.Count;
+                _railConfirmV2.onClick.Invoke();
+                if (scene.Rails.Edges.Count != tracks + 2 || !UndoWorldV2() || scene.Rails.Edges.Count != tracks)
+                    throw new InvalidOperationException("The rail card did not place and undo both tracks.");
+
+                SelectTool(BuildTool.Pan);
+                InspectV2(CityWorldV2.Flat((a + b) * .5f));
+                _roadControlV2.onClick.Invoke();
+                if (!_roadEditV2.activeSelf || _editEdgeV2 != street)
+                    throw new InvalidOperationException("Road inspector did not edit the selected street.");
+                _roadEditKindButtonV2.onClick.Invoke();
+                _reverseLaneV2.onClick.Invoke();
+                _roadEditConfirmV2.onClick.Invoke();
+                if (!scene.Roads.TryGetEdge(street, out var changed) || changed.Kind != RoadKind.OneWay ||
+                    (changed.EditFlags & RoadEditFlags.ReverseOneWay) == 0 || !UndoWorldV2())
+                    throw new InvalidOperationException("Reversing the street from inspection or undo failed.");
+                foreach (var offset in new[] { new Vec3(24, 0, 0), new Vec3(0, 0, 24) })
+                    scene.Roads.AddEdge(junction, scene.Roads.AddNode(b + offset), CubicBezier3D.Line(b, b + offset), RoadKind.Street);
+                InspectV2(CityWorldV2.Flat(b));
+                if (!_signalControlV2.gameObject.activeSelf) throw new InvalidOperationException("Missing junction signal action.");
+                _signalControlV2.onClick.Invoke();
+                if (!_siteConfirmV2.interactable || !scene.Roads.TryGetNode(junction, out var node) || node.HasTrafficLight)
+                    throw new InvalidOperationException("Unexpected signal state before confirmation.");
+                _siteConfirmV2.onClick.Invoke();
+                if (!scene.Roads.TryGetNode(junction, out node) || !node.HasTrafficLight ||
+                    !UndoWorldV2() || !scene.Roads.TryGetNode(junction, out node) || node.HasTrafficLight)
+                    throw new InvalidOperationException("Signal installation or undo failed.");
+                CloseInfoView();
+                foreach (var model in new[] { BuildingModel.RailStation, BuildingModel.CargoPort })
+                {
+                    var at = new Vec2(a.X, a.Z + (model == BuildingModel.CargoPort ? 70 : 90));
+                    var id = new V2.EntityId(model == BuildingModel.CargoPort ? 8110 : 8111, 1);
+                    scene.Buildings.RestoreBuilding(new BuildingEntity { Id = id, Model = model, Type = CellType.CivicService,
+                        Position = new Vec3(at.X, scene.Terrain.SampleHeight(at.X, at.Z), at.Z), Width = 12, Depth = 12,
+                        Footprint = Obb2D.FromAngle(at, 6, 6, 0) });
+                    InspectV2(at);
+                    if (!_yardControlV2.gameObject.activeSelf) throw new InvalidOperationException("Missing yard action.");
+                    _yardControlV2.onClick.Invoke();
+                    if (scene.Transit.YardCount(id) != 1) throw new InvalidOperationException("Wrong yard owner.");
+                }
+                CloseInfoView();
+                // Exercise the two gestures through each shared card on a buildable site.
+                var parks = _buildGroups[4].Categories[0];
+                for (int i = 0; i < 2; i++)
+                {
+                    var option = parks.Options[i];
+                    PickBuildOption(parks, option);
+                    bool found = false;
+                    Vec2 at = default;
+                    for (int dx = -40; dx <= 40 && !found; dx += 8)
+                        for (int dz = 20; dz <= 68 && !found; dz += 8)
+                        {
+                            at = new Vec2(a.X + dx, a.Z + dz);
+                            found = scene.Buildings.TryQuoteManualPlacement(option.Model, at, 0, 1, out _);
+                        }
+                    if (!found) throw new InvalidOperationException("Missing buildable park fixture.");
+                    _camTarget = new Vector3(at.X, scene.Terrain.SampleHeight(at.X, at.Z), at.Z);
+                    UpdateCameraTransform();
+                    Tap(at);
+                    if (!_buildPlacementConfirmV2.interactable) throw new InvalidOperationException("Standard park unavailable.");
+                    _buildPlacementConfirmV2.onClick.Invoke();
+                    if (!_worldV2.FindBuilding(at, out var standard) || standard.Model != option.Model ||
+                        standard.CustomPolygon != null || !UndoWorldV2()) throw new InvalidOperationException("Standard park placement failed.");
+                    Tap(at + new Vec2(-2, -2));
+                    Tap(at + new Vec2(2, -2));
+                    Tap(at + new Vec2(0, 2));
+                    if (!_siteReviewV2.activeSelf || !_siteConfirmV2.interactable) throw new InvalidOperationException("No polygon review.");
+                    _siteConfirmV2.onClick.Invoke();
+                    if (!_worldV2.FindBuilding(at, out var polygon) || polygon.Model != option.Model ||
+                        polygon.CustomPolygon?.Length != 3 || !UndoWorldV2()) throw new InvalidOperationException("Polygon park placement failed.");
+                }
+
+                void Tap(Vec2 at)
+                {
+                    var screen = (Vector2)_cam.WorldToScreenPoint(new Vector3(at.X, scene.Terrain.SampleHeight(at.X, at.Z), at.Z));
+                    BeginWorldGestureV2(screen);
+                    EndWorldGestureV2(screen);
+                }
+#endif
                 Debug.Log("XCITY_BUILD_TOOLS pass");
                 IEnumerator Pair(string key)
                 {
