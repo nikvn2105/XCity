@@ -65,7 +65,7 @@ namespace XCity
             UpdateCameraTransform();
             DrawWorldV2();
             RefreshHUD();
-            _hudStatusText.transform.parent.gameObject.SetActive(false);
+            SetShown(_hintRow, false);
 
             var panel = CreatePanel(_safeAreaRoot, "UiKitPreview", new Vector2(.20f, .32f), new Vector2(.76f, .88f),
                 Vector2.zero, Vector2.zero, UiTheme.PanelSolid);

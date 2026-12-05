@@ -185,30 +185,6 @@ namespace XCity
             });
         }
 
-        private void SetButtonArtwork(Button button, CardArt art, float size, bool dock = false)
-        {
-            if (art.Texture == null) return;
-            var label = button.GetComponentInChildren<Text>();
-            var rect = label.rectTransform;
-            var image = CreateCardPicture(rect.parent, rect.anchorMin, rect.anchorMax,
-                dock ? Vector2.zero : new Vector2(0f, -size / 2f),
-                dock ? Vector2.zero : new Vector2(size, size / 2f));
-            if (dock)
-            {
-                image.rectTransform.anchorMin = image.rectTransform.anchorMax = new Vector2(.5f, .72f);
-                image.rectTransform.sizeDelta = new Vector2(size, size);
-                label.enabled = false;
-            }
-            else
-            {
-                image.rectTransform.anchorMin = image.rectTransform.anchorMax = new Vector2(0f, .5f);
-                image.rectTransform.anchoredPosition = new Vector2(UiTheme.SpaceSmall + size / 2f, 0f);
-                rect.offsetMin = new Vector2(size + UiTheme.SpaceMedium, rect.offsetMin.y);
-                rect.offsetMax = new Vector2(-UiTheme.SpaceSmall, rect.offsetMax.y);
-            }
-            art.Show(image);
-        }
-
         private void RefreshCardGallery(BuildCard card, BuildOption option)
         {
             if (card.Zone == CellType.Empty) return;

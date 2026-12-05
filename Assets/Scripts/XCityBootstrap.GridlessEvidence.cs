@@ -116,11 +116,11 @@ namespace XCity
             SelectTool(BuildTool.Road);
             _gestureToolV2 = _activeTool;
             _activeRoadType = RoadType.Street;
-            _roadSnapToggle.onClick.Invoke();
+            ToggleRoadSnap();
             var freePoint = SnapRoadV2(start);
             if (freePoint.Kind != RoadSnapKind.None || Vec3.DistanceSq(freePoint.Position, start) != 0)
                 throw new InvalidOperationException("Disabling road snap changed the cursor position.");
-            _roadSnapToggle.onClick.Invoke();
+            ToggleRoadSnap();
             _startV2 = start;
             _endV2 = end;
             _bendV2 = .13f;
@@ -152,7 +152,7 @@ namespace XCity
                 throw new InvalidOperationException("V2 build review did not commit at the quoted price.");
             yield return CaptureSize(1280, 590, "v2-road-built-phone");
             yield return CaptureSize(1120, 840, "v2-road-built-tablet");
-            _undoButton.onClick.Invoke();
+            UndoBuild();
             if (city.Roads.EdgeCount != before || city.Economy.Money != cash)
                 throw new InvalidOperationException("V2 road undo did not restore the road network and balance.");
             yield return CaptureSize(1280, 590, "v2-road-undo-phone");
@@ -356,7 +356,7 @@ namespace XCity
                 _zoneConfirmV2.onClick.Invoke();
                 if (!fresh.Zones.TryGetSlot(frontage.Id, out var paintedLot) ||
                     paintedLot.Category != ZoneCategory.Residential || paintedLot.Density != ZoneDensity.Low ||
-                    !_powerWarning.gameObject.activeSelf || fresh.Economy.Utilities.UnpoweredZones != 0 ||
+                    !AlertShown(_powerAlert) || fresh.Economy.Utilities.UnpoweredZones != 0 ||
                     fresh.Economy.WaitingZones(ZoneGrowthReason.NoPower) != 1)
                     throw new InvalidOperationException("Zone confirm failed to warn about the empty frontage.");
                 yield return CaptureSize(1280, 590, "zone-brush-and-warning-phone");
@@ -378,7 +378,7 @@ namespace XCity
                     throw new InvalidOperationException("Zone inspector did not report the power blocker.");
                 yield return CaptureSize(1280, 590, "zone-diagnosis-phone");
                 yield return CaptureSize(1120, 840, "zone-diagnosis-tablet");
-                _powerWarning.onClick.Invoke();
+                ShowAlertOverlay(_powerAlert.Mode);
                 if (SelectedOverlay != CityOverlayMode.Power)
                     throw new InvalidOperationException("The empty-zone warning did not open the power overlay.");
                 CloseInfoView();
@@ -476,7 +476,7 @@ namespace XCity
             _camPitch = 58;
             UpdateCameraTransform();
             RefreshTopBarV2();
-            if (BuildUnlockPopulation != int.MaxValue || _moneyText.text != UiText.SandboxHud)
+            if (BuildUnlockPopulation != int.MaxValue || _moneyValue.text != UiText.SandboxMoney)
                 throw new InvalidOperationException("Sandbox did not unlock the build menu and identify the HUD.");
             var sandboxRoadMenu = _buildGroups[0].Categories[0];
             OpenBuildPicker(sandboxRoadMenu);
@@ -1172,7 +1172,7 @@ namespace XCity
                     {
                         string key = name + "-" + size.x;
                         yield return CaptureSize(size.x, size.y, key);
-                        float area = layout ? ScreenArea((RectTransform)_reviewV2.transform) + ScreenArea(_buildBarRect) : 0;
+                        float area = layout ? ScreenArea((RectTransform)_reviewV2.transform) + DockScreenArea() : 0;
                         File.AppendAllText(Path.Combine(_previewOutput, "metrics.tsv"),
                             FormattableString.Invariant($"{key}\t{area:F0}\t{draws.LastValue}\t{vertices.LastValue}\n"));
                     }

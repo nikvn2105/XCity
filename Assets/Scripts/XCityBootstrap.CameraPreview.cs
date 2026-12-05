@@ -12,6 +12,8 @@ namespace XCity
     {
         private IEnumerator CaptureCameraControlsPreview()
         {
+            // The capture player has no window focus; without this it pauses and the job times out.
+            Application.runInBackground = true;
             _simSpeed = 0f;
             yield return null;
             try { PrepareCameraControlsPreview(); }
@@ -22,6 +24,14 @@ namespace XCity
                 yield break;
             }
 
+            yield return null;
+            try { VerifyCameraControlLayout(); }
+            catch (Exception error)
+            {
+                Debug.LogException(error);
+                Application.Quit(1);
+                yield break;
+            }
             yield return new WaitForEndOfFrame();
             Texture2D image = null;
             try
@@ -55,24 +65,20 @@ namespace XCity
             UpdateCameraTransform();
             DrawWorldV2();
             RefreshHUD();
-            Canvas.ForceUpdateCanvases();
-            var look = (RectTransform)_cameraJoystick.transform;
-            var height = (RectTransform)_cameraHeightStick.transform;
-            var zoom = (RectTransform)_cameraZoomStick.transform;
-            var lookBefore = BoundsOnCanvas(look);
-            var heightBefore = BoundsOnCanvas(height);
-            var zoomBefore = BoundsOnCanvas(zoom);
-            if (Mathf.Abs(look.offsetMin.x - height.offsetMax.x - CameraStickGap) > .01f ||
-                Mathf.Abs(zoom.offsetMin.x - look.offsetMax.x - CameraStickGap) > .01f ||
-                Mathf.Abs(heightBefore.center.y - zoomBefore.center.y) > .01f ||
-                Mathf.Abs(lookBefore.center.y - zoomBefore.center.y) > .01f ||
-                zoom.rect.width < UiTheme.MinTouch || zoom.rect.size != height.rect.size)
-                throw new InvalidOperationException("Matching height and zoom sticks must flank the look stick.");
-            var slow = (RectTransform)_safeAreaRoot.Find("Btn_CameraSlowMotion");
-            var slowBefore = BoundsOnCanvas(slow);
-            if (Mathf.Abs(slow.offsetMin.y - look.offsetMax.y - CameraStickGap) > .01f ||
-                Mathf.Abs(slowBefore.center.x - lookBefore.center.x) > .01f || slow.rect.height < UiTheme.MinTouch)
-                throw new InvalidOperationException("SloMo must sit directly above the look stick.");
+        }
+
+        // Runs a frame after PrepareCameraControlsPreview, once UI Toolkit has laid the cluster out.
+        private void VerifyCameraControlLayout()
+        {
+            Rect look = _cameraRing.worldBound, height = _cameraHeightSlider.worldBound;
+            Rect zoom = _cameraZoomSlider.worldBound, slow = _cameraSlowButton.worldBound;
+            if (Mathf.Abs(look.width - CameraRingSize) > .5f || Mathf.Abs(look.height - CameraRingSize) > .5f)
+                throw new InvalidOperationException($"The look ring measures {look.size} instead of {CameraRingSize}.");
+            if (height.xMax > look.xMin || zoom.xMin < look.xMax || height.size != zoom.size ||
+                Mathf.Abs(height.center.y - zoom.center.y) > .5f || Mathf.Abs(look.center.y - zoom.center.y) > .5f)
+                throw new InvalidOperationException("Matching height and zoom sliders must flank the look ring.");
+            if (slow.yMax > look.yMin || Mathf.Abs(slow.center.x - look.center.x) > .5f)
+                throw new InvalidOperationException("SloMo must sit directly above the look ring.");
 
             BuildCategory widest = null;
             foreach (var category in _buildCategories)
@@ -84,42 +90,54 @@ namespace XCity
             if (widest == null) throw new InvalidOperationException("No build picker to open.");
             OpenBuildPicker(widest);
             Canvas.ForceUpdateCanvases();
-
-            var picker = BoundsOnCanvas(_buildPickerRect);
-            if (!_buildPicker.gameObject.activeInHierarchy || lookBefore != BoundsOnCanvas(look) ||
-                heightBefore != BoundsOnCanvas(height) || zoomBefore != BoundsOnCanvas(zoom) ||
-                slowBefore != BoundsOnCanvas(slow) || picker.Overlaps(lookBefore) || picker.Overlaps(heightBefore) ||
-                picker.Overlaps(zoomBefore) || picker.Overlaps(slowBefore))
-                throw new InvalidOperationException("Opening the build picker moved or covered a camera stick.");
-            if (Mathf.Abs(look.rect.width - FormerCameraJoystickSize * 1.25f) > .01f)
-                throw new InvalidOperationException($"The look stick measures {look.rect.width} instead of {CameraJoystickSize}.");
+            Rect picker = ScreenBounds(_buildPickerRect);
+            if (!_buildPicker.gameObject.activeInHierarchy || picker.Overlaps(PanelToScreen(_cameraCluster.worldBound)))
+                throw new InvalidOperationException("The build picker covers the camera controls.");
+            CloseBuildPicker();
         }
 
         private void VerifyCameraControlReach()
         {
-            CheckCameraControlHit((RectTransform)_cameraJoystick.transform, new Vector2(.43f, 0f));
-            CheckCameraControlHit((RectTransform)_cameraHeightStick.transform, new Vector2(0f, .3f));
-            CheckCameraControlHit((RectTransform)_cameraZoomStick.transform, new Vector2(0f, .3f));
-            var slow = (RectTransform)_safeAreaRoot.Find("Btn_CameraSlowMotion");
-            CheckCameraControlHit(slow, Vector2.zero);
-            PreviewDeliveryClick(slow.GetComponent<UnityEngine.UI.Button>());
+            CheckCameraControlHit(_cameraRing, new Vector2(.43f, 0f));
+            CheckCameraControlHit(_cameraHeightSlider, new Vector2(0f, .3f));
+            CheckCameraControlHit(_cameraZoomSlider, new Vector2(0f, .3f));
+            CheckCameraControlHit(_cameraSlowButton, Vector2.zero);
+            ToggleCameraSlowMotion();
             if (!_cameraSlowMotion || CameraStepScale != 1f)
                 throw new InvalidOperationException("Tapping the nearby SloMo control did not restore the slow speed.");
-            PreviewDeliveryClick(slow.GetComponent<UnityEngine.UI.Button>());
+            ToggleCameraSlowMotion();
             if (_cameraSlowMotion)
                 throw new InvalidOperationException("Tapping SloMo again did not restore normal speed.");
         }
 
-        private void CheckCameraControlHit(RectTransform control, Vector2 offset)
+        // The control must be what UI Toolkit picks there, and no uGUI panel may sit on top of it.
+        private void CheckCameraControlHit(UnityEngine.UIElements.VisualElement control, Vector2 offset)
         {
-            var screenPosition = RectTransformUtility.WorldToScreenPoint(null,
-                control.TransformPoint(control.rect.center + Vector2.Scale(control.rect.size, offset)));
-            var pointer = new PointerEventData(EventSystem.current) { position = screenPosition };
+            Rect bounds = control.worldBound;
+            Vector2 point = bounds.center + Vector2.Scale(bounds.size, new Vector2(offset.x, -offset.y));
+            var picked = control.panel.Pick(point);
+            if (picked == null || picked != control && !control.Contains(picked))
+                throw new InvalidOperationException($"{control.GetType().Name} at {point} picked {picked?.name ?? "nothing"}.");
+            Vector2 screen = new Vector2(point.x * _ui.PixelsPerUnit, Screen.height - point.y * _ui.PixelsPerUnit);
             var hits = new List<RaycastResult>();
-            _hudRaycaster.Raycast(pointer, hits);
-            Transform hit = hits.Count > 0 ? hits[0].gameObject.transform : null;
-            if (hit != control && (hit == null || !hit.IsChildOf(control)))
-                throw new InvalidOperationException($"{control.name} at {screenPosition} hit {hit?.name ?? "nothing"}.");
+            _hudRaycaster.Raycast(new PointerEventData(EventSystem.current) { position = screen }, hits);
+            if (hits.Count > 0)
+                throw new InvalidOperationException($"{hits[0].gameObject.name} covers the camera control at {screen}.");
+            if (!_ui.Covers(screen)) throw new InvalidOperationException($"The camera control at {screen} lets taps through.");
+        }
+
+        // Panel units have their origin at the top left; screen pixels at the bottom left.
+        private Rect PanelToScreen(Rect bounds)
+        {
+            float s = _ui.PixelsPerUnit;
+            return new Rect(bounds.x * s, Screen.height - bounds.yMax * s, bounds.width * s, bounds.height * s);
+        }
+
+        private static Rect ScreenBounds(RectTransform control)
+        {
+            var corners = new Vector3[4];
+            control.GetWorldCorners(corners);
+            return Rect.MinMaxRect(corners[0].x, corners[0].y, corners[2].x, corners[2].y);
         }
 
         private static Rect BoundsOnCanvas(RectTransform control)

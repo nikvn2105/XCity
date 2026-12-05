@@ -570,6 +570,25 @@ namespace XCity.V2
                 return FindPath(a, b, mask, result, true);
             return FindVehiclePath(a, b, mask, result);
         }
+        // The outermost lane on a building's side of its access road, at its gate (kept 2 m inside the lane ends).
+        internal bool TryFindAccessLane(RoadAccessPoint access, RoadLaneAgents mask, out LaneId laneId, out float laneDistance)
+        {
+            laneId = default;
+            laneDistance = 0;
+            if (!access.IsValid || Math.Abs((int)access.Side) != 1 || !_first.TryGetValue(access.EdgeId, out int first)) return false;
+            float outside = 0;
+            for (int i = first; i < _lanes.Count && _lanes[i].EdgeId == access.EdgeId; i++)
+            {
+                var lane = _lanes[i];
+                float lateral = access.Side * lane.LateralOffset;
+                if ((lane.AllowedAgents & mask) == 0 || lateral <= outside || lane.Length < 4) continue;
+                outside = lateral;
+                laneId = lane.Id;
+                laneDistance = Math.Clamp(lane.Geometry.DistanceAtReference(access.Distance), 2, lane.Length - 2);
+            }
+            return laneId.IsValid;
+        }
+
         internal bool TryFindBusStopLane(SavedBusStop stop, out LaneId laneId, out float laneDistance)
         {
             laneId = default;

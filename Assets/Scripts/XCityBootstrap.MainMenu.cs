@@ -62,6 +62,7 @@ namespace XCity
             CloseMenuDialog();
             HideHudForMenu();
             _mainMenu.BringToFront();
+            _toastRoot?.BringToFront();
             _mainMenu.style.display = DisplayStyle.Flex;
             ShowMenuHome();
             if (intro) PlayIntro();
@@ -76,7 +77,7 @@ namespace XCity
             for (int i = 0; i < _safeAreaRoot.childCount; i++)
             {
                 Transform child = _safeAreaRoot.GetChild(i);
-                if (child == _menuHiddenHud || child == _toastRoot || child.gameObject == _settingsPanel) continue;
+                if (child == _menuHiddenHud || child.gameObject == _settingsPanel) continue;
                 _menuHudOrder.Add((child, i));
             }
             foreach (var item in _menuHudOrder) item.Item.SetParent(_menuHiddenHud, false);

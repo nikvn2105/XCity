@@ -6,8 +6,6 @@ namespace XCity
 {
     public partial class XCityBootstrap
     {
-        private const float BuildBarTop = 90f;
-
         private sealed class BuildOption
         {
             public readonly string Name;
@@ -65,8 +63,7 @@ namespace XCity
             public readonly Color Swatch;
             public readonly BuildCategory[] Categories;
             public BuildCategory Current;
-            public Button Button;
-            public Image SelectionMark;
+            public UnityEngine.UIElements.Button DockItem;
             public RectTransform Tabs;
 
             public BuildGroup(string name, string icon, Color swatch, params BuildCategory[] categories)
@@ -84,9 +81,6 @@ namespace XCity
         private BuildCategory[] _buildCategories;
         private BuildCategory _overlayCategory;
         private BuildCategory _openBuildCategory;
-        private Button _buildViewButton, _buildDemolishButton;
-        private Image _buildViewMark;
-        private Text _buildViewLabel;
         private bool _buildViewOnly;
         private bool ViewingMap => _buildViewOnly || _activeTool == BuildTool.Pan;
         private bool ToolControlsVisible => _openBuildCategory == null;
@@ -97,7 +91,6 @@ namespace XCity
 
         private static bool PanelOpen(GameObject panel) => panel != null && panel.activeSelf;
         private ScrollRect _buildPicker;
-        private RectTransform _buildBarRect, _buildBarContent;
         private int _buildUnlockTier = -1;
         private BuildTool _buildBarTool;
         private BuildingModel _buildBarModel;
@@ -114,16 +107,9 @@ namespace XCity
         private static BuildCategory Category(string name, string icon, Color swatch, params BuildOption[] options) =>
             new BuildCategory(name, icon, swatch, false, options);
 
-        private const float BuildSlotWidth = 112f;
-        private const float BuildViewWidth = 128f;
-        private const float BuildDockInset = 6f;
-        private const float BuildPinnedLeftWidth = BuildViewWidth + 2f * BuildDockInset;
-        private const float BuildPinnedRightWidth = BuildSlotWidth + BuildDockInset;
-        private const float BuildSlotHeight = 52f;
         private const float BuildCardWidth = UiTheme.BuildingCardWidth;
         private const float BuildCardHeight = 190f;
         private const float BuildPickerHeight = BuildCardHeight + UiTheme.MinTouch + 22f;
-        private const float BuildPickerBottom = 12f + BuildSlotHeight + 12f + UiTheme.SpaceSmall;
         private const float BuildPickerTabSpace = UiTheme.MinTouch + 12f;
         private RectTransform _buildPickerRect;
         private Text _buildPickerTitle;
@@ -345,50 +331,6 @@ namespace XCity
                 categories.AddRange(group.Categories);
             _buildCategories = categories.ToArray();
 
-            // A floating dock centred on the bottom edge; BuildBarTop stays the height it reserves.
-            var bar = CreatePanel(_safeAreaRoot, "BuildBar", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
-                Vector2.zero, Vector2.zero, UiTheme.Panel);
-            var barRect = (RectTransform)bar.transform;
-            barRect.pivot = new Vector2(0.5f, 0f);
-            barRect.anchoredPosition = new Vector2(0f, 12f);
-            barRect.sizeDelta = new Vector2(0f, BuildSlotHeight + 12f);
-            UiTheme.Glass(bar.GetComponent<Image>());
-            _buildBarRect = barRect;
-            var pinned = BuildRect(bar.transform, "PinnedView", Vector2.zero, Vector2.up,
-                new Vector2(BuildDockInset, BuildDockInset), new Vector2(BuildDockInset + BuildViewWidth, -BuildDockInset));
-            _buildViewButton = CreateDockButton(pinned, UiIcon.Pointer, UiText.BuildView, UiTheme.TextSoft,
-                ToggleBuildView, out _buildViewLabel);
-            _buildViewMark = CreateUiSelectionMark(_buildViewButton);
-            var pinnedDemolish = BuildRect(bar.transform, "PinnedDemolish", Vector2.right, Vector2.one,
-                new Vector2(-BuildPinnedRightWidth, BuildDockInset), new Vector2(-BuildDockInset, -BuildDockInset));
-            _buildDemolishButton = CreateDockButton(pinnedDemolish, UiIcon.Delete, UiText.Bulldoze, UiTheme.Demolish,
-                () =>
-                {
-                    _activeBuildingModel = BuildingModel.Default;
-                    SelectTool(BuildTool.Bulldoze);
-                }, out _);
-
-            // Only the six category buttons scroll.
-            var dockViewport = BuildRect(bar.transform, "Viewport", Vector2.zero, Vector2.one,
-                new Vector2(BuildPinnedLeftWidth, 0f), new Vector2(-BuildPinnedRightWidth, 0f));
-            var dockScroll = dockViewport.gameObject.AddComponent<ScrollRect>();
-            dockScroll.horizontal = true;
-            dockScroll.vertical = false;
-            dockScroll.movementType = ScrollRect.MovementType.Clamped;
-            dockViewport.gameObject.AddComponent<Image>().color = Color.clear;
-            dockViewport.gameObject.AddComponent<RectMask2D>();
-            dockScroll.viewport = dockViewport;
-            _buildBarContent = BuildRect(dockViewport, "Slots", Vector2.zero, Vector2.up, Vector2.zero, Vector2.zero);
-            _buildBarContent.pivot = new Vector2(0f, .5f);
-            dockScroll.content = _buildBarContent;
-            var row = _buildBarContent.gameObject.AddComponent<HorizontalLayoutGroup>();
-            row.padding = new RectOffset(0, 6, 6, 6);
-            row.spacing = UiTheme.SpaceSmall;
-            row.childControlWidth = row.childControlHeight = true;
-            row.childForceExpandWidth = false;
-            row.childForceExpandHeight = true;
-            _buildBarContent.gameObject.AddComponent<ContentSizeFitter>().horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
-
             var picker = CreatePanel(_safeAreaRoot, "BuildPicker", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
                 Vector2.zero, Vector2.zero, UiTheme.PanelSolid);
             _buildPickerRect = (RectTransform)picker.transform;
@@ -409,25 +351,6 @@ namespace XCity
 
             foreach (BuildGroup group in _buildGroups)
             {
-                var slot = BuildRect(_buildBarContent, "Group", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-                var slotSize = slot.gameObject.AddComponent<LayoutElement>();
-                slotSize.minWidth = slotSize.preferredWidth = BuildSlotWidth;
-                slotSize.minHeight = BuildSlotHeight;
-                group.Button = CreateDockButton(slot, group.Icon, group.Name, group.Swatch,
-                    () => ToggleBuildGroup(group), out _);
-                string artwork = group.Name switch
-                {
-                    UiText.Traffic => "group/transport",
-                    UiText.BuildingZones => "group/zoning",
-                    UiText.Utilities => "group/utilities",
-                    UiText.Services => "group/services",
-                    UiText.Parks => "group/parks",
-                    UiText.Terraform => "group/terrain",
-                    _ => null
-                };
-                SetButtonArtwork(group.Button, FindBuildArt(artwork), 30f, dock: true);
-                group.SelectionMark = CreateUiSelectionMark(group.Button);
-
                 if (group.Categories.Length <= 1) continue;
                 group.Tabs = BuildRect(picker.transform, "Tabs", Vector2.zero, Vector2.right,
                     new Vector2(UiTheme.SpaceMedium, UiTheme.SpaceSmall),
@@ -444,59 +367,8 @@ namespace XCity
             foreach (BuildCategory category in _buildCategories) CreateBuildCards(viewport, category);
             picker.SetActive(false);
 
+            SetupDock();
             RefreshBuildBar();
-        }
-
-        private readonly List<Text> _dockLabels = new List<Text>();
-        private bool _compactDock;
-
-        private Button CreateDockButton(Transform parent, string icon, string caption, Color swatch,
-            UnityEngine.Events.UnityAction selected, out Text label)
-        {
-            var button = BuildButton(parent, "Choose", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-            UiTheme.Round(button.image, UiTheme.HudButtonRadius, outline: false);
-            Text glyph = BuildLabel(button.transform, icon, 24,
-                new Vector2(0f, .42f), Vector2.one, Vector2.zero, new Vector2(0f, -UiTheme.SpaceSmall));
-            glyph.font = UiTheme.IconFont;
-            glyph.color = swatch;
-            label = BuildLabel(button.transform, caption, Mathf.RoundToInt(UiTheme.SmallSize * .8f),
-                Vector2.zero, new Vector2(1f, .44f), new Vector2(2f, 2f), new Vector2(-2f, 0f));
-            label.fontStyle = FontStyle.Bold;
-            _dockLabels.Add(label);
-            button.onClick.AddListener(selected);
-            return button;
-        }
-
-        // Called every frame; only touches the layout when the safe area or slot row changes size.
-        private void FitBuildBar()
-        {
-            if (_buildBarRect == null) return;
-            bool compact = BuildActionPanelOpen;
-            if (compact != _compactDock)
-            {
-                _compactDock = compact;
-                foreach (var group in _buildGroups)
-                {
-                    var size = group.Button.transform.parent.GetComponent<LayoutElement>();
-                    size.minWidth = size.preferredWidth = compact ? UiTheme.MinTouch + 8 : BuildSlotWidth;
-                    size.minHeight = compact ? UiTheme.MinTouch : BuildSlotHeight;
-                }
-                foreach (var label in _dockLabels)
-                {
-                    label.gameObject.SetActive(!compact);
-                    var glyph = (RectTransform)label.transform.parent.GetChild(0);
-                    glyph.anchorMin = new Vector2(0, compact ? 0 : .42f);
-                    var picture = label.transform.parent.GetComponentInChildren<RawImage>();
-                    if (picture != null) picture.rectTransform.anchorMin = picture.rectTransform.anchorMax =
-                        new Vector2(.5f, compact ? .5f : .72f);
-                }
-                _buildBarRect.sizeDelta = new Vector2(_buildBarRect.sizeDelta.x, compact ? UiTheme.MinTouch + 12 : BuildSlotHeight + 12);
-                _buildBarRect.anchoredPosition = new Vector2(0, compact ? 2 : 12);
-            }
-            float width = Mathf.Min(_buildBarContent.rect.width + BuildPinnedLeftWidth + BuildPinnedRightWidth,
-                _safeAreaRoot.rect.width - 16f);
-            if (Mathf.Abs(_buildBarRect.sizeDelta.x - width) > 0.5f)
-                _buildBarRect.sizeDelta = new Vector2(width, _buildBarRect.sizeDelta.y);
         }
 
         private void CreateBuildCards(RectTransform viewport, BuildCategory category)
@@ -766,25 +638,6 @@ namespace XCity
             StopCameraInertia();
             RefreshBuildDockState();
             RefreshHUD();
-        }
-
-        private void RefreshBuildDockState()
-        {
-            if (_buildGroups == null) return;
-            _buildViewLabel.text = _buildViewOnly ? UiText.BuildResume : UiText.BuildView;
-            _buildViewButton.image.color = ViewingMap ? UiTheme.Selected : UiTheme.HudInset;
-            _buildViewMark.enabled = ViewingMap;
-            _buildDemolishButton.image.color = !ViewingMap && _activeTool == BuildTool.Bulldoze
-                ? UiTheme.Danger : UiTheme.Button;
-            var activeGroup = _openBuildCategory?.Group;
-            foreach (BuildGroup group in _buildGroups)
-            {
-                bool selected = group == activeGroup;
-                group.Button.image.color = selected ? UiTheme.Selected : UiTheme.HudInset;
-                group.SelectionMark.enabled = selected;
-            }
-            RefreshHudOverlayButton();
-            if (_spotlightCategory != null) SetSpotlight(_spotlightCategory);
         }
 
         private void PickBuildOption(BuildCategory category, BuildOption option)
