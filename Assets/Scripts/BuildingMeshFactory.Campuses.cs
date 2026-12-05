@@ -41,6 +41,30 @@ namespace XCity
                 mesh.AddBox(new Vector3(2,1.4f,front-4), new Vector3(2.8f,2.8f,.3f), CampusDoor, CampusDoor);
         }
 
+        internal static void CampusRoofDeck(MeshBuilder mesh, in BuildingEntity b, bool full)
+        {
+            mesh.SetFrame(new Vector3(0,b.Height + .26f,-b.Depth * .14f),0);
+            mesh.AddBox(Vector3.zero,new Vector3(10,.22f,10),CampusDoor,CampusPaving);
+            if (!b.RoofUpgraded) return;
+            const float top = .14f;
+            mesh.AddFlatQuad(-5,-5,5,5,top,CampusDoor);
+            mesh.AddFlatQuad(-1.6f,-2,-1.1f,2,top+.02f,CampusPaint);
+            mesh.AddFlatQuad(1.1f,-2,1.6f,2,top+.02f,CampusPaint);
+            mesh.AddFlatQuad(-1.1f,-.25f,1.1f,.25f,top+.02f,CampusPaint);
+            if (!full) return;
+            var lamp = new Color32(246,196,75,3);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float edge = side * 4.65f;
+                mesh.AddFlatQuad(edge-.06f,-4.7f,edge+.06f,4.7f,top+.02f,CampusPaint);
+                mesh.AddFlatQuad(-4.7f,edge-.06f,4.7f,edge+.06f,top+.02f,CampusPaint);
+                mesh.AddBox(new Vector3(edge,.26f,4.65f),new Vector3(.22f,.22f,.22f),lamp,lamp);
+                mesh.AddBox(new Vector3(edge,.26f,-4.65f),new Vector3(.22f,.22f,.22f),lamp,lamp);
+            }
+            mesh.AddBox(new Vector3(4,1.2f,3),new Vector3(.09f,2.4f,.09f),CampusDoor,CampusDoor);
+            mesh.AddBox(new Vector3(4.5f,2.3f,3),new Vector3(1,.32f,.32f),CampusGateRed,CampusPaint);
+        }
+
         private static void Gate(MeshBuilder mesh, float x, float z)
         {
             mesh.AddBox(new Vector3(x-1.5f,.65f,z-.3f), new Vector3(.4f,1.3f,.4f), CampusDoor, CampusPaint);
@@ -74,7 +98,15 @@ namespace XCity
                             new Vector3(w*.7f/bays,2.9f,.1f),CampusDoor,CampusDoor);
                 }
             }
-            if (full && b.SlotName != "S") Gate(mesh,0,d*.5f);
+            if (b.SlotName == "S")
+                mesh.AddBox(new Vector3(0,.7f,d*.5f-.12f),new Vector3(w*.65f,1.4f,.24f),CampusPaving,CampusDoor);
+            else
+            {
+                float join = b.SlotName != null && b.SlotName.StartsWith("T",System.StringComparison.Ordinal) ? 1 : -1;
+                mesh.AddBox(new Vector3(join*(w*.5f-.12f),.7f,-d*.15f),
+                    new Vector3(.24f,1.4f,d*.56f),CampusPaving,CampusDoor);
+                if (full) Gate(mesh,0,d*.5f);
+            }
         }
     }
 }

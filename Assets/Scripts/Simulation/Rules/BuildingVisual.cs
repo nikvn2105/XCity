@@ -10,7 +10,7 @@ namespace XCity
         internal byte Style, LotWidth, LotDepth, LotTurns, PlannedZoneDensity, ZoneConstruction;
         internal RoadConnections RailStationFacing;
         internal byte RailStationLayout;
-        internal bool HasUtilityModule, HasFrontage, RoofUpgraded;
+        internal bool HasUtilityModule, HasFrontage;
 
         internal bool HasBuildingLot => LotWidth > 1 || LotDepth > 1 || HasFrontage;
         internal bool IsZoneLot => (LotWidth > 1 || LotDepth > 1) && Model == BuildingModel.Default &&

@@ -14,7 +14,7 @@ namespace XCity
             get => (_inspectBuildingV2, _inspectRoadV2, _inspectZoneV2, _inspectSignalNodeV2);
             set => (_inspectBuildingV2, _inspectRoadV2, _inspectZoneV2, _inspectSignalNodeV2) = value;
         }
-        private Button _pinControlV2, _demolishControlV2, _diagnosisControlV2, _lessOutputV2, _moreOutputV2, _moduleV2;
+        private Button _pinControlV2, _demolishControlV2, _diagnosisControlV2, _lessOutputV2, _moreOutputV2;
         private V2.EntityId _inspectDistrictV2, _inspectSignalNodeV2;
         private Button _roadControlV2, _signalControlV2;
         private SavedId _inspectBusStopV2;
@@ -35,11 +35,6 @@ namespace XCity
             });
             _lessOutputV2 = CreateUiSecondaryButton(content, "", () => AdjustOutputV2(-UtilityCatalog.OutputStep));
             _moreOutputV2 = CreateUiSecondaryButton(content, "", () => AdjustOutputV2(UtilityCatalog.OutputStep));
-            _moduleV2 = CreateUiSecondaryButton(content, "", () =>
-            {
-                if (_worldV2.City.Buildings.InstallUtilityModule(_inspectBuildingV2)) _cityDirty = true;
-                RefreshInspectorV2();
-            });
             CreateUiSecondaryButton(content, UiText.FocusInspectedCell, FocusEntityV2);
             _roadControlV2 = CreateUiSecondaryButton(content, UiText.RoadEdit, () =>
             {
@@ -338,13 +333,6 @@ namespace XCity
                 UiButtonCaption(_moreOutputV2).text = UiText.UtilityOutputChange(output, true);
                 _lessOutputV2.interactable = output > UtilityCatalog.MinOutput;
                 _moreOutputV2.interactable = output < UtilityCatalog.MaxOutput;
-            }
-            int price = UtilityCatalog.ModuleCost(b.Model);
-            _moduleV2.gameObject.SetActive(false);
-            if (utility && price != 0)
-            {
-                UiButtonCaption(_moduleV2).text = b.HasUtilityModule ? UiText.UtilityModuleInstalled : UiText.UtilityModulePurchase(b.Model, price);
-                _moduleV2.interactable = !b.HasUtilityModule && _worldV2.City.Economy.AvailableFunds >= price;
             }
             _demolishControlV2.gameObject.SetActive(hasBuilding || _inspectRoadV2.IsValid ||
                 _inspectDistrictV2.IsValid || _inspectBusStopV2.Value.IsValid);

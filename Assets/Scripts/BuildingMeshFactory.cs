@@ -447,7 +447,6 @@ namespace XCity
             bool provincial = ServiceCatalog.CivicTier(cell.Model) == 3;
             var concrete = new Color32(212, 208, 197, 255);
             var slate = new Color32(62, 72, 80, 255);
-            var deck = new Color32(48, 55, 61, 255);
             var painted = new Color32(233, 232, 214, 255);
             var accent = service switch
             {
@@ -500,32 +499,6 @@ namespace XCity
                         b.AddFlatQuad(1.20f, 1.22f, 1.29f, 1.62f, 0.06f, painted);
                         b.AddFlatQuad(1.04f, 1.37f, 1.45f, 1.46f, 0.06f, painted);
                     }
-                }
-            }
-
-            if (!cell.RoofUpgraded) return;
-            float deckY = height + ServiceCatalog.HelipadDeckHeight;
-            b.AddBox(new Vector3(0f, height + ServiceCatalog.HelipadDeckHeight * 0.5f, 0f),
-                new Vector3(2.84f, ServiceCatalog.HelipadDeckHeight, 2.84f), slate, deck);
-            if (detailed)
-            {
-                b.AddBox(new Vector3(1.2f, deckY + .32f, .95f), new Vector3(.03f,.64f,.03f), slate, slate);
-                b.AddBox(new Vector3(1.34f, deckY + .56f, .95f), new Vector3(.3f,.1f,.1f), FireWallRed, painted);
-            }
-            float paintY = deckY + 0.01f;
-            b.AddFlatQuad(-0.46f, -0.46f, -0.32f, 0.46f, paintY, painted);
-            b.AddFlatQuad(0.32f, -0.46f, 0.46f, 0.46f, paintY, painted);
-            b.AddFlatQuad(-0.32f, -0.07f, 0.32f, 0.07f, paintY, painted);
-            for (int side = -1; side <= 1; side += 2)
-            {
-                float edge = side * 1.23f;
-                b.AddFlatQuad(edge - 0.032f, -1.26f, edge + 0.032f, 1.26f, paintY, painted);
-                b.AddFlatQuad(-1.19f, edge - 0.032f, 1.19f, edge + 0.032f, paintY, painted);
-                if (detailed)
-                {
-                    var lamp = new Color32(235, 194, 88, 3);
-                    b.AddBox(new Vector3(edge, deckY + 0.023f, -1.32f), new Vector3(0.08f, 0.05f, 0.08f), lamp, lamp);
-                    b.AddBox(new Vector3(edge, deckY + 0.023f, 1.32f), new Vector3(0.08f, 0.05f, 0.08f), lamp, lamp);
                 }
             }
 

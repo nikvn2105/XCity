@@ -130,7 +130,6 @@ namespace XCity.V2
                 PlannedZoneDensity = b.OwnerParcel.IsValid ? (byte)(1 + (int)b.Density) : (byte)0,
                 LotWidth = (byte)(b.Width / ZoneStripSystem.ZoneUnit),
                 LotDepth = (byte)(b.Depth / ZoneStripSystem.ZoneUnit),
-                RoofUpgraded = b.RoofUpgraded,
                 HasUtilityModule = b.HasUtilityModule
             };
 
@@ -214,6 +213,7 @@ namespace XCity.V2
                 width = depth = 4;
             if (campusModel && b.Model != BuildingModel.CargoPort)
             {
+                width = depth = BuildingRules.IsFarmFreightBuilding(b.Model) ? 8 : 4;
                 mesh.ScaleVertices(first, Vector3.zero, new Vector3(.9f, 1, .68f));
             }
             if (width != b.Width || depth != b.Depth || verticalScale != 1)
@@ -221,6 +221,8 @@ namespace XCity.V2
                     new Vector3(b.Width / width, verticalScale, b.Depth / depth));
             if (campusModel && b.Model != BuildingModel.CargoPort)
                 mesh.OffsetVertices(first, new Vector3(0, .16f, -b.Depth * .14f));
+            if (campusModel && campus.RoofUpgrade == CampusRoof.Helipad)
+                BuildingMeshFactory.CampusRoofDeck(mesh,b,full);
         }
 
         private void Foundation(BuildingEntity b)
