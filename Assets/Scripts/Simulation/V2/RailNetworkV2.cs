@@ -446,6 +446,15 @@ namespace XCity.V2
             return true;
         }
 
+        internal float RouteLength(EntityId start, EntityId end)
+        {
+            if (!_nodes.TryGet(start, out var from) || !_nodes.TryGet(end, out var to) ||
+                !_routes.Find(from.Vertex, to.Vertex, RoadLaneAgents.Freight, 1, _path)) return float.PositiveInfinity;
+            float length = 0;
+            foreach (int edge in _path) length += _edges.GetRef(_edgeIds[edge]).Curve.Length;
+            return length;
+        }
+
         public EntityId DispatchTrain(EntityId start, EntityId end, int cars, float speed, bool freight = false)
         {
             if (cars <= 0 || !float.IsFinite(speed) || speed <= 0 ||

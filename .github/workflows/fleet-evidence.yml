@@ -1,0 +1,56 @@
+name: XCity Fleet Evidence
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths: ['Assets/Scripts/**', '.github/workflows/fleet-evidence.yml']
+permissions:
+  contents: read
+concurrency:
+  group: fleet-evidence-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  capture:
+    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'codex/finish-building-fleets'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - run: echo '-define:XCITY_CAPTURE_PREVIEW' > Assets/csc.rsp
+      - uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-2022.3.47f1-Linux64-fleets-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: Library-2022.3.47f1-Linux64-
+      - uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: StandaloneLinux64
+          unityVersion: 2022.3.47f1
+          allowDirtyBuild: true
+          buildName: XCity
+          versioning: None
+      - name: Capture fleet scenes and sample four graphics presets
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglu1-mesa
+          mkdir -p evidence
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 600 xvfb-run -a -s '-screen 0 2100x1050x24' \
+            build/StandaloneLinux64/XCity -force-glcore -force-gfx-direct -screen-fullscreen 0 \
+            -screen-width 2000 -screen-height 923 -logFile "$PWD/evidence/player.log" \
+            -xcityPreview "$PWD/evidence" -xcityFleetEvidence || { grep -A 10 -E "Exception|XCITY_FLEET" evidence/player.log || cat evidence/player.log; exit 1; }
+          grep 'XCITY_FLEET_' evidence/player.log | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -q 'XCITY_FLEET_EVIDENCE pass' evidence/player.log
+          test "$(find evidence -name '*.png' | wc -l)" -eq 8
+          test "$(grep -c XCITY_FLEET_METRIC evidence/player.log)" -eq 4
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: XCity-fleet-evidence
+          path: evidence/

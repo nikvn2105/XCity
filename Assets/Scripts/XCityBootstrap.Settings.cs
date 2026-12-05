@@ -333,6 +333,7 @@ namespace XCity
                 _hud.Add(_fpsText);
             }
             SetShown(_fpsText, visible);
+            if (_worldV2 != null) _worldV2.MeasureTick = visible;
             _fpsWindow = _fpsFrames = 0;
             _fpsWorst = 0f;
             PlayerPrefs.SetInt(FpsCounterKey, visible ? 1 : 0);
@@ -341,15 +342,27 @@ namespace XCity
         }
 
         // Average FPS hides hitches, so the slowest frame of each half second is shown too.
+        private Unity.Profiling.ProfilerRecorder _fpsDrawCalls;
+
         private void UpdateFpsCounter()
         {
-            if (!Shown(_fpsText)) return;
+            if (!Shown(_fpsText))
+            {
+                if (_fpsDrawCalls.Valid) _fpsDrawCalls.Dispose();
+                return;
+            }
+            if (!_fpsDrawCalls.Valid)
+                _fpsDrawCalls = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, "Draw Calls Count");
+
             float dt = Time.unscaledDeltaTime;
             _fpsWindow += dt;
             _fpsFrames++;
             _fpsWorst = Mathf.Max(_fpsWorst, dt);
             if (_fpsWindow < FpsSampleSeconds) return;
             _fpsText.text = UiText.FpsReadout(_fpsFrames / _fpsWindow, _fpsWindow * 1000f / _fpsFrames, _fpsWorst * 1000f);
+            if (_worldV2 != null)
+                _fpsText.text += "\n" + UiText.FleetPerformance(_worldV2.VehicleCount,
+                    _fpsDrawCalls.Valid ? _fpsDrawCalls.LastValue : -1, _worldV2.TickMilliseconds);
             _fpsWindow = _fpsFrames = 0;
             _fpsWorst = 0f;
         }

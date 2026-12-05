@@ -231,6 +231,11 @@ namespace XCity
         {
             var panel = OpenDemolitionPickerV2(name);
             panel.Add(HudText(UiText.TransitRouteRemovalInfo(route.Stops?.Length ?? 0), XUi.Body, "x-inspector__wrap"));
+            if (route.Mode == (int)TransitModeV2.Bus)
+            {
+                string notice = UiText.RouteDepotNotice(_worldV2.TransitOperations.DepotStatus(route));
+                if (notice.Length > 0) panel.Add(HudText(notice, XUi.Body, "x-inspector__wrap"));
+            }
             AddPickerOption(panel, UiText.Bulldoze, () =>
             {
                 CloseDemolitionPickerV2();

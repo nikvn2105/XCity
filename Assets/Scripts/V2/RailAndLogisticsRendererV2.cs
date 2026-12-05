@@ -10,6 +10,9 @@ namespace XCity.V2
         private static readonly Color32 Steel = new Color32(137, 142, 145, 255), Timber = new Color32(96, 82, 71, 255);
         private readonly RailNetworkV2 _rail;
         private readonly FreightLogisticsV2 _freight;
+        private readonly FarmLogisticsV2 _farm;
+        private readonly List<Transform> _forklifts = new List<Transform>();
+        private Mesh _forklift;
         private readonly List<(MeshFilter Filter, MeshRenderer Renderer)> _vessels =
             new List<(MeshFilter, MeshRenderer)>();
         private readonly MaterialPropertyBlock _vesselProperties = new MaterialPropertyBlock();
@@ -24,16 +27,17 @@ namespace XCity.V2
         private readonly MeshBuilder _builder = new MeshBuilder();
         private int _built;
 
-        internal RailAndLogisticsRendererV2(Transform root, RailNetworkV2 rail, Material material, FreightLogisticsV2 freight = null)
+        internal RailAndLogisticsRendererV2(Transform root, RailNetworkV2 rail, Material material, FreightLogisticsV2 freight = null, FarmLogisticsV2 farm = null)
         {
             _rail = rail;
             _freight = freight;
+            _farm = farm;
             _material = material;
             _root = root;
             _trackPool = new RenderSlotPool(root, "V2 curved rail");
         }
 
-        internal void Refresh()
+        internal void Refresh(Vector3 view = default)
         {
             while (_built < _rail.Edges.Count)
             {
@@ -68,14 +72,70 @@ namespace XCity.V2
             }
             for (int i = visible; i < _cars.Count; i++) _cars[i].gameObject.SetActive(false);
             RefreshVessels();
+            int lifts = 0;
+            var exports = _freight?.Active;
+            for (int i = 0; i < exports?.Count; i++)
+            {
+                var job = exports[i];
+                if (job.Unloading) ShowForklift(view, job.LoadingPosition, job.LoadingForward, job.LoadingSeconds, ref lifts);
+            }
+            var shipments = _farm?.Active;
+            for (int i = 0; i < shipments?.Count; i++)
+            {
+                var job = shipments[i];
+                if (job.Loading) ShowForklift(view, job.LoadingPosition, job.LoadingForward, job.LoadingSeconds, ref lifts);
+            }
+            for (int i = lifts; i < _forklifts.Count; i++) _forklifts[i].gameObject.SetActive(false);
+        }
+
+        private void ShowForklift(Vector3 view, Vec3 position, Vec3 heading, float time, ref int visible)
+        {
+            var truck = RoadRibbonRenderer.Vector(position);
+            if ((truck - view).sqrMagnitude > 100 * 100 || heading.LengthSq < .01f) return;
+            if (visible == _forklifts.Count)
+            {
+                var go = new GameObject("Cargo forklift");
+                go.transform.SetParent(_root, false);
+                go.AddComponent<MeshFilter>().sharedMesh = _forklift ??= BuildForklift();
+                go.AddComponent<MeshRenderer>().sharedMaterial = _material;
+                _forklifts.Add(go.transform);
+            }
+            var lift = _forklifts[visible++];
+            var side = Vector3.Cross(Vector3.up, RoadRibbonRenderer.Vector(heading)).normalized;
+            float t = Mathf.PingPong(time / 1.5f, 1);
+            lift.localPosition = truck + side * Mathf.Lerp(4.5f, 7, t);
+            lift.localRotation = Quaternion.LookRotation(time > 1.5f ? -side : side);
+            if (!lift.gameObject.activeSelf) lift.gameObject.SetActive(true);
+        }
+
+        private Mesh BuildForklift()
+        {
+            _builder.Clear();
+            _builder.SetFrame(Vector3.zero, 0);
+            var yellow = new Color32(219, 163, 49, 255);
+            var tire = new Color32(52, 51, 51, 255);
+            _builder.AddBox(new Vector3(0, .42f, -.14f), new Vector3(1.05f, .65f, 1.55f), yellow, yellow);
+            _builder.AddBox(new Vector3(0, 1.57f, -.2f), new Vector3(.97f, .09f, 1.12f), yellow, yellow);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                _builder.AddBox(new Vector3(side * .4f, 1.1f, .35f), new Vector3(.11f, 1.2f, .12f), Steel, Steel);
+                _builder.AddBox(new Vector3(side * .29f, .28f, .94f), new Vector3(.12f, .08f, .86f), Steel, Steel);
+                for (int wheel = -1; wheel <= 1; wheel += 2)
+                    _builder.AddBox(new Vector3(side * .55f, .25f, wheel * .5f), new Vector3(.18f, .49f, .49f), tire, tire);
+            }
+            var mesh = new Mesh { name = "Cargo forklift" };
+            _builder.ApplyTo(mesh);
+            return mesh;
         }
 
         private void RefreshVessels()
         {
             if (_freight == null) return;
             int visible = 0;
-            foreach (var voyage in _freight.Active)
+            var voyages = _freight.Active;
+            for (int i = 0; i < voyages.Count; i++)
             {
+                var voyage = voyages[i];
                 if (!voyage.IsOnWater) continue;
                 if (visible == _vessels.Count)
                 {
@@ -142,6 +202,8 @@ namespace XCity.V2
 
         public void Dispose()
         {
+            foreach (var lift in _forklifts) UnityEngine.Object.Destroy(lift.gameObject);
+            if (_forklift != null) UnityEngine.Object.Destroy(_forklift);
             foreach (var vessel in _vessels) UnityEngine.Object.Destroy(vessel.Filter.gameObject);
             foreach (var mesh in _watercraft) if (mesh != null) UnityEngine.Object.Destroy(mesh);
             foreach (var car in _cars) UnityEngine.Object.Destroy(car.gameObject);

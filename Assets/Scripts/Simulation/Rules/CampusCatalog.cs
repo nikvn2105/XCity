@@ -49,6 +49,12 @@ namespace XCity.V2
         public readonly CampusGate Entrance;
         public readonly CampusGate? Exit;
         public readonly CampusRoof RoofUpgrade;
+        public int RoofUpgradeCost => RoofUpgrade switch
+        {
+            CampusRoof.Helipad => 1200,
+            CampusRoof.ExtraVehicle => 300,
+            _ => 0
+        };
         private readonly CampusSlot[] _slots;
         public ReadOnlySpan<CampusSlot> Slots => _slots;
 
@@ -113,6 +119,10 @@ namespace XCity.V2
             }
             return TryLayout(building.Model,out layout);
         }
+
+        internal static Vec2 GatePoint(in Obb2D footprint, CampusGate gate) =>
+            footprint.Center + footprint.Axis.PerpLeft * footprint.HalfDepth +
+            footprint.Axis * ((int)gate * footprint.HalfWidth * .65f);
 
         internal static Obb2D Yard(in BuildingEntity building)
         {

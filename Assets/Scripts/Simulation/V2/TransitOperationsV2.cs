@@ -3,8 +3,12 @@ using System.Collections.Generic;
 
 namespace XCity.V2
 {
+    internal enum BusDepotStatus : byte { Assigned, NoDepot, Waiting }
+
     internal sealed class TransitOperationsV2
     {
+        private enum YardPhase : byte { None, Leaving, Returning }
+
         private sealed class Service
         {
             internal SavedTransitRoute Route;
@@ -15,6 +19,10 @@ namespace XCity.V2
             // Buses: the depot that owns the route's bus, whether the bus waits parked between legs, and where it is.
             internal EntityId Depot;
             internal bool Docked, Homebound;
+            internal YardPhase Yard;
+            internal Vec3 GatePoint, YardEnd;
+            internal LaneId DepartureLane;
+            internal float DepartureDistance;
             internal Vec3 Position, Forward = new Vec3(1, 0, 0);
         }
 
@@ -50,26 +58,29 @@ namespace XCity.V2
             freight.DeliverFerry = units => _delivered[(int)TransitModeV2.Ferry] += units;
         }
 
-        internal bool HasDepot(EntityId route) => _services.TryGetValue(route, out var service) && service.Depot.IsValid;
+        internal bool HasDepot(EntityId route) => _services.TryGetValue(route, out var service) &&
+            _city.Buildings.TryGet(service.Depot, out _);
 
         internal int DepotRoutes(EntityId depot)
         {
             int count = 0;
             foreach (var service in _services.Values) if (service.Depot == depot) count++;
+            foreach (var service in _retiring) if (service.Depot == depot) count++;
             return count;
         }
 
-        internal void Step(float dt)
+        internal void Step(float dt, float clockMinutes = 720)
         {
             if (_version != _city.Transit.Version) SyncRoutes();
             for (int i = _retiring.Count - 1; i >= 0; i--)
-                if (!StepRetiring(_retiring[i])) _retiring.RemoveAt(i);
+                if (!StepRetiring(_retiring[i], dt)) _retiring.RemoveAt(i);
+            bool night = clockMinutes >= 22 * 60 + 30 || clockMinutes < 5 * 60;
             foreach (var service in _services.Values)
             {
                 var mode = (TransitModeV2)service.Route.Mode;
                 if (mode == TransitModeV2.Bus)
                 {
-                    StepBus(service, dt);
+                    StepBus(service, dt, night);
                     continue;
                 }
                 if (service.Vehicle.IsValid)
@@ -132,13 +143,19 @@ namespace XCity.V2
                 if (!_city.Transit.TryGetStop(from, out var a) || !_city.Transit.TryGetStop(to, out var b) ||
                     !_city.Roads.TryGetEdge(a.EdgeId.Value, out var edgeA) || !_city.Roads.TryGetEdge(b.EdgeId.Value, out var edgeB))
                     return;
-                // A new bus leaves its depot for the route's current stop first; without a depot it starts at the stop.
-                if (!service.Vehicle.IsValid && AssignDepot(service) && _city.Buildings.TryGet(service.Depot, out var depot) &&
-                    LeaveDepot(service, depot.Access, a))
+                if (!service.Vehicle.IsValid)
                 {
-                    service.Next = service.Stop;
-                    service.Payload = 0;
-                    return;
+                    service.Depot = FindDepot(a, out bool reachable);
+                    if (service.Depot.IsValid)
+                    {
+                        if (_city.Buildings.TryGet(service.Depot, out var depot) && LeaveDepot(service, depot, a))
+                        {
+                            service.Next = service.Stop;
+                            service.Payload = 0;
+                        }
+                        return;
+                    }
+                    if (reachable) return;
                 }
                 LaneId start;
                 float startDistance;
@@ -165,9 +182,22 @@ namespace XCity.V2
 
         private static Vec2 Flat(Vec3 p) => new Vec2(p.X, p.Z);
 
-        private void StepBus(Service service, float dt)
+        private void StepBus(Service service, float dt, bool night)
         {
             if (service.Vehicle.IsValid && !_fleet.TryGetVehicle(service.Vehicle, out _)) service.Vehicle = default;
+            if (service.Yard != YardPhase.None)
+            {
+                if (!AdvanceYard(service, dt)) return;
+                if (service.Yard == YardPhase.Returning) EndDepotReturn(service);
+                else if (night) service.Yard = YardPhase.None;
+                else if ((service.DepartureDelay -= dt) <= 0)
+                {
+                    service.DepartureDelay = 2;
+                    if (_city.Transit.TryGetStop(service.Route.Stops[service.Stop], out var stop) &&
+                        DriveBus(service, service.DepartureLane, service.DepartureDistance, stop)) service.Yard = YardPhase.None;
+                }
+                return;
+            }
             if (service.Vehicle.IsValid && !service.Docked)
             {
                 _fleet.TryGetVehicle(service.Vehicle, out var bus);
@@ -179,6 +209,11 @@ namespace XCity.V2
                     service.Stop = service.Next;
                 }
                 if (bus.Active && !bus.Parked) return;
+                if (service.Homebound)
+                {
+                    if (!EnterYard(service)) EndDepotReturn(service);
+                    return;
+                }
                 // End of the leg, just past the stop: wait there, parked, for the next departure.
                 _fleet.ParkAtPose(service.Vehicle, service.Position, service.Forward);
                 service.Docked = true;
@@ -187,7 +222,17 @@ namespace XCity.V2
                 return;
             }
             service.DepartureDelay -= dt;
-            if (service.DepartureDelay <= 0) Depart(service, TransitModeV2.Bus);
+            if (service.DepartureDelay > 0) return;
+            if (!night)
+            {
+                Depart(service, TransitModeV2.Bus);
+                return;
+            }
+            if (service.Vehicle.IsValid)
+            {
+                if (!TryHeadHome(service) && !_city.Buildings.TryGet(service.Depot, out _)) Despawn(service);
+                service.DepartureDelay = 2;
+            }
         }
 
         // Routes the service's bus (spawning one if it has none) from a lane position to just past a stop.
@@ -210,62 +255,114 @@ namespace XCity.V2
             return true;
         }
 
-        private bool StepRetiring(Service service)
+        private bool StepRetiring(Service service, float dt)
         {
             if (!_fleet.TryGetVehicle(service.Vehicle, out var bus)) return false;
+            if (service.Yard != YardPhase.None)
+            {
+                if (!AdvanceYard(service, dt)) return true;
+                if (service.Yard == YardPhase.Returning)
+                {
+                    EndDepotReturn(service);
+                    return false;
+                }
+                service.Yard = YardPhase.None;
+            }
             if (!service.Docked)
             {
                 Track(service);
                 if (bus.Active && !bus.Parked) return true;
-                if (service.Homebound) { Despawn(service); return false; }
+                if (service.Homebound)
+                {
+                    if (EnterYard(service)) return true;
+                    EndDepotReturn(service);
+                    return false;
+                }
             }
-            if (!_city.Buildings.TryGet(service.Depot, out _)) AssignDepot(service, ignoreRoom: true);
-            if (_city.Buildings.TryGet(service.Depot, out var depot) && Locate(service.Position, out var start, out float s) &&
-                (PathHome(depot.Access, false, start, s, out float endDistance) || PathHome(depot.Access, true, start, s, out endDistance)) &&
-                (service.Docked ? _fleet.UnparkAndRoute(service.Vehicle, _path, s, endDistance) : Reroute(service, s, endDistance)))
+            service.DepartureDelay -= dt;
+            if (service.DepartureDelay > 0) return true;
+            if (TryHeadHome(service)) return true;
+            if (_city.Buildings.TryGet(service.Depot, out _))
             {
-                service.Docked = false;
-                service.Homebound = true;
+                if (!service.Docked) _fleet.ParkAtPose(service.Vehicle, service.Position, service.Forward);
+                service.Docked = true;
+                service.Homebound = false;
+                service.DepartureDelay = 2;
                 return true;
             }
-            // shortcut: no depot or no route to one, so the bus ends its service where it stands.
+            // A route that never had a depot ends at its last stop.
             Despawn(service);
             return false;
         }
 
-        private bool Reroute(Service service, float start, float end)
+        private bool TryHeadHome(Service service)
         {
-            _fleet.ParkAtPose(service.Vehicle, service.Position, service.Forward);
-            return _fleet.UnparkAndRoute(service.Vehicle, _path, start, end);
+            if (!_city.Buildings.TryGet(service.Depot, out var depot) ||
+                !Locate(service.Position, out var start, out float distance)) return false;
+            var gate = Gate(depot, false);
+            if (!PathHome(gate, false, start, distance, out float end) &&
+                !PathHome(gate, true, start, distance, out end)) return false;
+            if (!service.Docked) _fleet.ParkAtPose(service.Vehicle, service.Position, service.Forward);
+            if (!_fleet.UnparkAndRoute(service.Vehicle, _path, distance, end)) return false;
+            service.Docked = false;
+            service.Homebound = true;
+            return true;
         }
 
-        // The nearest depot with room for one more route; with ignoreRoom, any depot (a bus going home).
-        private bool AssignDepot(Service service, bool ignoreRoom = false)
+        private EntityId FindDepot(SavedBusStop stop, out bool reachable)
         {
-            if (_city.Buildings.TryGet(service.Depot, out _)) return true;
-            service.Depot = default;
-            if (!_city.Transit.TryGetStop(service.Route.Stops[0], out var first) ||
-                !_city.Roads.TryGetEdge(first.EdgeId.Value, out var edge)) return false;
-            service.Depot = NearestDepot(Flat(edge.Curve.Evaluate(edge.Curve.ParameterAtDistance(first.Distance))), ignoreRoom);
-            return service.Depot.IsValid;
-        }
-
-        // False when a new bus route would have no depot with a free bay; its buses then start and end at the stops.
-        internal bool DepotHasRoom() => NearestDepot(default, false).IsValid;
-
-        private EntityId NearestDepot(Vec2 origin, bool ignoreRoom)
-        {
+            reachable = false;
             EntityId nearest = default;
+            if (!_city.Lanes.TryFindBusStopLane(stop, out var stopLane, out float distance)) return nearest;
+            _city.Lanes.SampleLane(stopLane, distance, out var position, out _);
             float best = float.PositiveInfinity;
             _city.Buildings.CopyIds(_depots);
             foreach (var id in _depots)
             {
-                if (!_city.Buildings.TryGet(id, out var b) || b.Model != BuildingModel.BusDepot || b.ParentBuildingId.IsValid ||
-                    !b.Access.IsValid || !ignoreRoom && DepotRoutes(id) >= _city.Buildings.MaxVehicles(id)) continue;
-                float d = (Flat(b.Position) - origin).LengthSq;
-                if (d < best) { best = d; nearest = id; }
+                if (!_city.Buildings.TryGet(id, out var b) || b.Model != BuildingModel.BusDepot ||
+                    b.ParentBuildingId.IsValid || !b.Access.IsValid) continue;
+                float separation = (Flat(b.Position) - Flat(position)).LengthSq;
+                if (separation >= best) continue;
+                var exit = Gate(b, true);
+                if (!CanLeave(exit, false, stopLane, distance) && !CanLeave(exit, true, stopLane, distance)) continue;
+                var entrance = Gate(b, false);
+                if (!PathHome(entrance, false, stopLane, distance, out _) &&
+                    !PathHome(entrance, true, stopLane, distance, out _)) continue;
+                reachable = true;
+                if (DepotRoutes(id) >= _city.Buildings.MaxVehicles(id)) continue;
+                best = separation;
+                nearest = id;
             }
             return nearest;
+        }
+
+        internal BusDepotStatus DepotStatus(in SavedTransitRoute route)
+        {
+            if (HasDepot(route.Id.Value)) return BusDepotStatus.Assigned;
+            if (route.Stops == null || route.Stops.Length < 2 || !_city.Transit.TryGetStop(route.Stops[0], out var first))
+                return BusDepotStatus.NoDepot;
+            return FindDepot(first, out bool reachable).IsValid ? BusDepotStatus.Assigned :
+                reachable ? BusDepotStatus.Waiting : BusDepotStatus.NoDepot;
+        }
+
+        private bool CanLeave(RoadAccessPoint exit, bool far, LaneId stop, float distance) =>
+            DepotLane(exit, far, out var start, out float s) &&
+            _city.Lanes.FindPath(start, stop, RoadLaneAgents.Bus, _path, start == stop && distance < s);
+
+        internal RoadAccessPoint Gate(in BuildingEntity depot, bool exit)
+        {
+            var gate = depot.Access;
+            if (!_city.Roads.TryGetEdge(gate.EdgeId, out var edge) ||
+                !CampusCatalog.TryGet(depot.Model, out var campus)) return gate;
+            gate.Distance = edge.Curve.ClosestPoint(Flat(YardGate(depot, campus, exit)), out _, out _);
+            return gate;
+        }
+
+        private static Vec3 YardGate(in BuildingEntity depot, CampusDefinition campus, bool exit)
+        {
+            var side = exit ? campus.Exit ?? campus.Entrance : campus.Entrance;
+            var point = CampusCatalog.GatePoint(depot.Footprint, side);
+            return new Vec3(point.X, depot.Position.Y + .12f, point.Z);
         }
 
         // The depot gate's own side first; on a dead-end street without a turn the far side is the only way out or in.
@@ -275,9 +372,76 @@ namespace XCity.V2
             return _city.Lanes.TryFindAccessLane(access, RoadLaneAgents.Bus, out lane, out distance);
         }
 
-        private bool LeaveDepot(Service service, RoadAccessPoint access, SavedBusStop stop) =>
-            DepotLane(access, false, out var lane, out float distance) && DriveBus(service, lane, distance, stop) ||
-            DepotLane(access, true, out lane, out distance) && DriveBus(service, lane, distance, stop);
+        private bool LeaveDepot(Service service, in BuildingEntity depot, SavedBusStop stop)
+        {
+            var access = Gate(depot, true);
+            if (!_fleet.HasRoomFor(VehicleRole.Bus) || !CampusCatalog.TryGet(depot.Model, out var campus) ||
+                !_city.Lanes.TryFindBusStopLane(stop, out var end, out float target)) return false;
+            if (!SelectLane(false, out var lane, out float distance) && !SelectLane(true, out lane, out distance)) return false;
+            var gate = YardGate(depot, campus, true);
+            var forward = access.OutwardNormal * -1;
+            var start = gate - forward * 4;
+            service.Vehicle = _fleet.SpawnParked(VehicleRole.Bus, 0, start, forward);
+            if (!service.Vehicle.IsValid) return false;
+            service.Docked = true;
+            service.Position = start;
+            service.Forward = forward;
+            service.DepartureLane = lane;
+            service.DepartureDistance = distance;
+            service.DepartureDelay = 0;
+            service.Yard = YardPhase.Leaving;
+            service.GatePoint = gate;
+            _city.Lanes.SampleLane(lane, distance, out service.YardEnd, out _);
+            return true;
+
+            bool SelectLane(bool far, out LaneId laneId, out float at) =>
+                DepotLane(access, far, out laneId, out at) &&
+                _city.Lanes.FindPath(laneId, end, RoadLaneAgents.Bus, _path, laneId == end && target < at);
+        }
+
+        private bool EnterYard(Service service)
+        {
+            if (!_city.Buildings.TryGet(service.Depot, out var depot) || !CampusCatalog.TryGet(depot.Model, out var campus) ||
+                !_fleet.ParkAtPose(service.Vehicle, service.Position, service.Forward)) return false;
+            service.Yard = YardPhase.Returning;
+            service.GatePoint = YardGate(depot, campus, false);
+            service.YardEnd = service.GatePoint + depot.Access.OutwardNormal * 4;
+            service.Docked = true;
+            return true;
+        }
+
+        private bool AdvanceYard(Service service, float dt)
+        {
+            if (!service.Vehicle.IsValid) { service.Yard = YardPhase.None; return false; }
+            float remaining = dt * 6;
+            if (!MoveTowards(service.GatePoint)) return false;
+            service.GatePoint = service.YardEnd;
+            return MoveTowards(service.YardEnd);
+
+            bool MoveTowards(Vec3 target)
+            {
+                var delta = target - service.Position;
+                float distance = delta.Length;
+                if (distance < .001f) return true;
+                float step = Math.Min(remaining, distance);
+                if (step <= 0) return false;
+                var forward = delta / distance;
+                if (new Vec2(forward.X, forward.Z).LengthSq > .01f) service.Forward = forward;
+                service.Position += forward * step;
+                remaining -= step;
+                _fleet.MoveParkedPose(service.Vehicle, service.Position, service.Forward, step);
+                return step == distance;
+            }
+        }
+
+        private void EndDepotReturn(Service service)
+        {
+            Despawn(service);
+            service.Yard = YardPhase.None;
+            service.Homebound = false;
+            service.Stop = 0;
+            service.Direction = 1;
+        }
 
         private bool PathHome(RoadAccessPoint access, bool far, LaneId start, float startDistance, out float endDistance) =>
             DepotLane(access, far, out var end, out endDistance) &&
@@ -303,7 +467,20 @@ namespace XCity.V2
         {
             if (!service.Vehicle.IsValid) return;
             service.Vehicle = _fleet.SpawnParked(VehicleRole.Bus, 0, service.Position, service.Forward);
+            if (service.Yard == YardPhase.Leaving)
+            {
+                if (_city.Buildings.TryGet(service.Depot, out var depot))
+                {
+                    var access = Gate(depot, true);
+                    if (DepotLane(access, false, out service.DepartureLane, out service.DepartureDistance) ||
+                         DepotLane(access, true, out service.DepartureLane, out service.DepartureDistance))
+                        _city.Lanes.SampleLane(service.DepartureLane, service.DepartureDistance, out service.YardEnd, out _);
+                    else service.Yard = YardPhase.None;
+                }
+                else service.Yard = YardPhase.None;
+            }
             service.Docked = true;
+            service.Homebound = false;
             service.DepartureDelay = 1;
             service.Payload = 0;
         }

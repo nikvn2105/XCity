@@ -45,6 +45,7 @@ namespace XCity
 
             if (LightingEvidencePreview) yield return RunLightingEvidence();
             else if (OpeningPreview) yield return CaptureOpeningPreview();
+            else if (HasTerrainArg("-xcityFleetEvidence")) yield return CaptureFleetEvidence();
             else if (HasTerrainArg("-xcityHudPreview")) yield return CaptureHudPreview();
             else if (HasTerrainArg("-xcitySettingsPreview")) yield return CaptureSettingsPreview();
             else if (HasTerrainArg("-xcityBudgetPreview")) yield return CaptureBudgetPreview();

@@ -55,7 +55,10 @@ namespace XCity
             public float Roll;
             public float MainRotorAngle;
             public float TailRotorAngle;
-            public EntityId Home;
+            public EntityId Home, Incident;
+            public HeliRole Role;
+            public int FireSerial;
+            public float SceneSeconds;
             public FlightStage Stage;
             public HeliTemplate Template;
         }
@@ -92,7 +95,7 @@ namespace XCity
         private bool _fleetDirty = true;
         private bool _topologyDirty = true;
         private bool _visible = true;
-        private int _lastDispatchedFire;
+        private int _lastDispatchedCall;
         private int _lastStrobeStep = -1;
         private float _time;
         private CityEmergencySystem _emergency;
@@ -117,7 +120,12 @@ namespace XCity
             if (index == 0 && _mission != null)
             {
                 worldPos = _mission.Position;
-                displayName = UiText.HeliFireRescue;
+                displayName = _mission.Role switch
+                {
+                    HeliRole.MedEvac => UiText.HeliMedical,
+                    HeliRole.Police => UiText.HeliPolice,
+                    _ => UiText.HeliFireRescue
+                };
                 return true;
             }
             worldPos = default;
@@ -168,26 +176,29 @@ namespace XCity
 
         private void TryDispatch()
         {
-            if (!_emergency.HasActiveFire || _lastDispatchedFire == _emergency.FireSerial) return;
-            _lastDispatchedFire = _emergency.FireSerial;
-            var home = FindFireHelipad(_emergency.FireWorldPos);
-            if (!home.IsValid || !TryHelipad(home, out var position, out float yaw, out _)) return;
+            if (!_emergency.TryAirCall(out int serial, out var home, out var incident, out var service) ||
+                serial == _lastDispatchedCall) return;
+            _lastDispatchedCall = serial;
+            if (!TryHelipad(home, out var position, out float yaw, out var role) ||
+                !_buildings.TryGet(incident, out var building)) return;
             EnsureTemplates();
             _mission = new Helicopter
             {
-                Home = home, Position = position, Yaw = yaw, Template = _templates[(int)HeliRole.FireRescue]
+                Home = home, Incident = incident, Position = position, Yaw = yaw,
+                Role = role, Template = _templates[(int)role], FireSerial = _emergency.FireSerial,
+                SceneSeconds = EmergencyDispatchV2.ServiceSeconds(service)
             };
-            SetLeg(_mission, FireApproach(), FlightStage.Outbound);
+            Vector3 target = RoadRibbonRenderer.Vector(building.Position) + Vector3.up * (building.Height + 3.6f);
+            SetLeg(_mission, target, FlightStage.Outbound);
             _fleetDirty = true;
         }
-
-        private Vector3 FireApproach() => _emergency.FireWorldPos + Vector3.up * (_emergency.FireHeight + 3.6f);
 
         private void AdvanceMission(float dt)
         {
             Helicopter h = _mission;
             if (h.Stage != FlightStage.Returning &&
-                (!_emergency.HasActiveFire || _emergency.FireSerial != _lastDispatchedFire))
+                (!_buildings.TryGet(h.Incident, out _) || h.Role == HeliRole.FireRescue &&
+                    (!_emergency.HasActiveFire || _emergency.FireSerial != h.FireSerial)))
             {
                 StartReturn(h);
                 if (_mission == null) return;
@@ -199,7 +210,8 @@ namespace XCity
             {
                 h.Pitch = Mathf.MoveTowards(h.Pitch, 0f, 26f * dt);
                 h.Roll = Mathf.MoveTowards(h.Roll, 0f, 26f * dt);
-                _emergency.NotifyAirResponder(h.Position);
+                if (h.Role == HeliRole.FireRescue) _emergency.NotifyAirResponder(h.Position);
+                else if ((h.SceneSeconds -= dt) <= 0) StartReturn(h);
                 return;
             }
 
@@ -225,10 +237,10 @@ namespace XCity
             if (h.Stage == FlightStage.Outbound)
             {
                 h.Stage = FlightStage.Fighting;
-                _emergency.NotifyAirResponder(h.Position);
+                if (h.Role == HeliRole.FireRescue) _emergency.NotifyAirResponder(h.Position);
             }
             else if (TryHelipad(h.Home, out Vector3 home, out _, out HeliRole role) &&
-                role == HeliRole.FireRescue && (home - h.Position).sqrMagnitude < 0.01f)
+                role == h.Role && (home - h.Position).sqrMagnitude < 0.01f)
                 FinishMission();
             else
                 StartReturn(h);
@@ -245,9 +257,9 @@ namespace XCity
 
         private void StartReturn(Helicopter h)
         {
-            if (!TryHelipad(h.Home, out Vector3 home, out _, out HeliRole role) || role != HeliRole.FireRescue)
+            if (!TryHelipad(h.Home, out Vector3 home, out _, out HeliRole role) || role != h.Role)
             {
-                h.Home = FindFireHelipad(h.Position);
+                h.Home = FindHelipad(h.Position, h.Role);
                 if (!h.Home.IsValid || !TryHelipad(h.Home, out home, out _, out _))
                 {
                     FinishMission();
@@ -264,14 +276,14 @@ namespace XCity
             _fleetDirty = true;
         }
 
-        private EntityId FindFireHelipad(Vector3 target)
+        private EntityId FindHelipad(Vector3 target, HeliRole requiredRole)
         {
             _buildings.CopyIds(_sites);
             EntityId nearest = default;
             float best = float.PositiveInfinity;
             foreach (var id in _sites)
             {
-                if (!TryHelipad(id, out var position, out _, out var role) || role != HeliRole.FireRescue) continue;
+                if (!TryHelipad(id, out var position, out _, out var role) || role != requiredRole) continue;
                 float distance = (position - target).sqrMagnitude;
                 if (distance >= best) continue;
                 nearest = id;
@@ -316,6 +328,7 @@ namespace XCity
                 Helicopter parked = _parked[parkedCount] ??= new Helicopter();
                 parkedCount++;
                 parked.Position = position;
+                parked.Role = role;
                 parked.Yaw = yaw;
                 parked.Template = _templates[(int)role];
                 _helicopters.Add(parked);
