@@ -88,6 +88,71 @@ namespace XCity.V2
             network.QueryNodesInRadius(new Vec2(network.WorldSize / 2, network.WorldSize / 2), network.WorldSize, _ids);
             var all = _ids.ToArray();
             foreach (var id in all) NodeChanged(id);
+            if (!roadsOnly) BuildOutsideHighways(root, terrain, surface);
+        }
+
+        private GameObject _outsideHighwaysObj;
+        private Mesh _outsideHighwaysMesh;
+
+        private void BuildOutsideHighways(Transform root, ContinuousHeightmap terrain, Material surface)
+        {
+            var nodeIds = new List<EntityId>();
+            _net.CopyNodeIds(nodeIds);
+            var builder = new MeshBuilder();
+            var connected = new List<EntityId>(4);
+            const float extension = 650f;
+            const int steps = 26;
+            float stepLen = extension / steps;
+            for (int i = 0; i < nodeIds.Count; i++)
+            {
+                if (!_net.TryGetNode(nodeIds[i], out var node) || !node.IsMapGate) continue;
+                connected.Clear();
+                _net.GetConnectedEdges(node.Id, connected);
+                if (connected.Count == 0 || !_net.TryGetEdge(connected[0], out var edge)) continue;
+                bool isStart = edge.StartNode == node.Id;
+                var tan = edge.Curve.Tangent(isStart ? 0f : 1f);
+                var outDir = new Vector3(isStart ? -tan.X : tan.X, 0f, isStart ? -tan.Z : tan.Z);
+                if (outDir.sqrMagnitude < 1e-5f) continue;
+                outDir.Normalize();
+                var right = new Vector3(outDir.z, 0f, -outDir.x);
+                var profile = RoadProfile.Get(edge);
+                float r = profile.RoadwayHalfWidth;
+                float m = profile.MedianHalfWidth;
+                Vector3 basePos = Vector(node.Position);
+                float yBase = Mathf.Max(basePos.y, terrain.SampleHeight(basePos.x, basePos.z)) + 0.14f;
+                for (int s = 0; s < steps; s++)
+                {
+                    Vector3 p0 = basePos + outDir * (s * stepLen);
+                    Vector3 p1 = basePos + outDir * ((s + 1) * stepLen);
+                    p0.y = yBase;
+                    p1.y = yBase;
+                    AddStrip(p0, p1, -r, r, 0f, Asphalt);
+                    if (m > 0.35f) AddStrip(p0, p1, -m, m, 0.12f, Median);
+                    if (s % 2 == 0)
+                    {
+                        float laneOff = (m + r) * 0.5f;
+                        AddStrip(p0, p1, -laneOff - 0.10f, -laneOff + 0.10f, 0.03f, White);
+                        AddStrip(p0, p1, laneOff - 0.10f, laneOff + 0.10f, 0.03f, White);
+                    }
+                    AddStrip(p0, p1, -r + 0.15f, -r + 0.35f, 0.03f, White);
+                    AddStrip(p0, p1, r - 0.35f, r - 0.15f, 0.03f, White);
+                }
+
+                void AddStrip(Vector3 a, Vector3 b, float lo, float hi, float dy, Color32 col)
+                {
+                    Vector3 up = Vector3.up * dy;
+                    builder.AddQuad(a + right * lo + up, b + right * lo + up, b + right * hi + up, a + right * hi + up, Vector3.up, col);
+                }
+            }
+            _outsideHighwaysObj = new GameObject("Outside world highways");
+            _outsideHighwaysObj.transform.SetParent(root, false);
+            _outsideHighwaysMesh = new Mesh { name = "Outside world highways", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+            builder.ApplyTo(_outsideHighwaysMesh);
+            _outsideHighwaysObj.AddComponent<MeshFilter>().sharedMesh = _outsideHighwaysMesh;
+            var mr = _outsideHighwaysObj.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = surface;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            _outsideHighwaysObj.SetActive(_outsideHighwaysMesh.vertexCount > 0);
         }
 
         private int Axis(float v) => Mathf.Clamp(Mathf.FloorToInt(v / ChunkSize), 0, _count - 1);
@@ -520,7 +585,8 @@ namespace XCity.V2
             float h = profile.HalfWidth, r = profile.RoadwayHalfWidth;
             Band(a, b, -r, r, 0, profile.Kind == RoadKind.Pedestrian ? Paving : Asphalt, true);
             if (profile.SidewalkWidth <= 0) return;
-            Band(a, b, -h, -r, Curb, Paving); Band(a, b, r, h, Curb, Paving);
+            float outer = h + 0.55f;
+            Band(a, b, -outer, -r, Curb, Paving); Band(a, b, r, outer, Curb, Paving);
             Side(a, b, -r, 0, Curb, CurbFace, 1); Side(a, b, r, 0, Curb, CurbFace, -1);
         }
 
@@ -992,6 +1058,8 @@ namespace XCity.V2
             _net.NodeChanged -= NodeChanged; _net.EdgeChanged -= EdgeChanged;
             _buildings?.Dispose();
             _terrain?.Dispose();
+            if (_outsideHighwaysMesh != null) UnityEngine.Object.Destroy(_outsideHighwaysMesh);
+            if (_outsideHighwaysObj != null) UnityEngine.Object.Destroy(_outsideHighwaysObj);
             _mesh.Dispose();
             UnityEngine.Object.Destroy(_groundMaterial);
             UnityEngine.Object.Destroy(_seaMaterial);
