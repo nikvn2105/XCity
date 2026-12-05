@@ -115,5 +115,24 @@ namespace XCity.Tests
             itinerary.Arrive();
             Assert.Equal(!followed, itinerary.CanRecycle(followed));
         }
+
+        [Fact]
+        public void DuplicateCompleteKeepsActiveCountAtZeroAndAllowsNextDispatch()
+        {
+            var queue = new FreightMissionQueue();
+            queue.EnqueueShop(Shop, needsDelivery: true, assigned: true);
+            Assert.True(queue.TryDispatch(_ => true, out var order));
+            Assert.Equal(1, queue.ActiveCount);
+
+            queue.Complete(order);
+            queue.Complete(order);
+            Assert.Equal(0, queue.ActiveCount);
+
+            var nextOrder = new FreightOrder(FreightSource.Industry, 11, 21);
+            queue.EnqueueShop(nextOrder, needsDelivery: true, assigned: true);
+            Assert.True(queue.TryDispatch(_ => true, out var dispatched));
+            Assert.Equal(nextOrder, dispatched);
+            Assert.Equal(1, queue.ActiveCount);
+        }
     }
 }

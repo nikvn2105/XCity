@@ -8,6 +8,8 @@ namespace XCity
 {
     internal sealed class IndustrialSmokeSystem : IDisposable
     {
+        private const MeshUpdateFlags DynamicMeshFlags =
+            MeshUpdateFlags.DontValidateIndices | MeshUpdateFlags.DontRecalculateBounds;
         private const int PuffsPerEmitter = 7;
         private static readonly Vector2[] Corners =
         {
@@ -47,6 +49,9 @@ namespace XCity
         private Vector2[] _uv = Array.Empty<Vector2>();
         private Color32[] _colors = Array.Empty<Color32>();
         private int[] _triangles = Array.Empty<int>();
+        private int _vertexCount;
+        private int _triangleCount;
+        private bool _topologyDirty;
 
         private float _time, _refresh;
         private int _buildingVersion = -1;
@@ -56,9 +61,10 @@ namespace XCity
         {
             _buildings = buildings;
             float span = buildings.Terrain.WorldSize;
-            _mapBounds = new Bounds(new Vector3(span * .5f, 10, span * .5f), new Vector3(span + 16, 250, span + 16));
+            _mapBounds = new Bounds(new Vector3(span * 0.5f, 224f, span * 0.5f), new Vector3(span + 16f, 576f, span + 16f));
             _mesh = new Mesh { name = "IndustrialPlumes" };
             _mesh.MarkDynamic();
+            _mesh.bounds = _mapBounds;
 
             _go = new GameObject("IndustrialPlumes");
             _go.transform.SetParent(parent, false);
@@ -120,39 +126,53 @@ namespace XCity
                 }
             }
 
-            _mesh.vertices = _centers;
-            _mesh.colors32 = _colors;
-            _mesh.uv2 = _offsets;
-            if (changed)
+            _mesh.SetVertices(_centers, 0, _vertexCount, DynamicMeshFlags);
+            _mesh.SetColors(_colors, 0, _vertexCount, DynamicMeshFlags);
+            _mesh.SetUVs(1, _offsets, 0, _vertexCount, DynamicMeshFlags);
+            if (_topologyDirty)
             {
-                _mesh.uv = _uv;
-                _mesh.triangles = _triangles;
+                _mesh.SetUVs(0, _uv, 0, _vertexCount, DynamicMeshFlags);
+                _mesh.SetTriangles(_triangles, 0, _triangleCount, 0, false, 0);
+                _mesh.bounds = _mapBounds;
+                _topologyDirty = false;
             }
-            _mesh.bounds = _mapBounds;
         }
 
         private void ResizePlumeMesh()
         {
             int quads = _emitters.Count * PuffsPerEmitter;
-            if (_centers.Length == quads * 4) return;
+            int vertCount = quads * 4;
+            int triCount = quads * 6;
+            if (vertCount == _vertexCount) return;
+
+            _vertexCount = vertCount;
+            _triangleCount = triCount;
+            _topologyDirty = true;
             _mesh.Clear();
-            _mesh.indexFormat = quads * 4 > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16;
-            _centers = new Vector3[quads * 4];
-            _offsets = new Vector2[quads * 4];
-            _uv = new Vector2[quads * 4];
-            _colors = new Color32[quads * 4];
-            _triangles = new int[quads * 6];
-            for (int q = 0; q < quads; q++)
+            _mesh.bounds = _mapBounds;
+            if (vertCount == 0) return;
+
+            _mesh.indexFormat = vertCount > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16;
+            if (_centers.Length < vertCount)
             {
-                int v = q * 4;
-                int t = q * 6;
-                for (int c = 0; c < 4; c++) _uv[v + c] = Corners[c];
-                _triangles[t] = v;
-                _triangles[t + 1] = v + 1;
-                _triangles[t + 2] = v + 2;
-                _triangles[t + 3] = v;
-                _triangles[t + 4] = v + 2;
-                _triangles[t + 5] = v + 3;
+                int oldQuads = _centers.Length / 4;
+                Array.Resize(ref _centers, vertCount);
+                Array.Resize(ref _offsets, vertCount);
+                Array.Resize(ref _uv, vertCount);
+                Array.Resize(ref _colors, vertCount);
+                Array.Resize(ref _triangles, triCount);
+                for (int q = oldQuads; q < quads; q++)
+                {
+                    int v = q * 4;
+                    int t = q * 6;
+                    for (int c = 0; c < 4; c++) _uv[v + c] = Corners[c];
+                    _triangles[t] = v;
+                    _triangles[t + 1] = v + 1;
+                    _triangles[t + 2] = v + 2;
+                    _triangles[t + 3] = v;
+                    _triangles[t + 4] = v + 2;
+                    _triangles[t + 5] = v + 3;
+                }
             }
         }
 

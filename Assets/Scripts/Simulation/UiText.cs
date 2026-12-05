@@ -841,7 +841,7 @@ namespace XCity
 
         internal const string UtilityModuleInstalled = "Đã lắp mô-đun mở rộng";
         internal static string UtilityModulePurchase(BuildingModel model, int cost) =>
-            (model == BuildingModel.LargeWaterPump ? "Thêm cụm bơm" : "Thêm bể lắng") + $" · {cost:N0} ₫";
+            (model == BuildingModel.LargeWaterPump ? "Thêm cụm bơm" : "Thêm bể lắng") + $" · ${cost:N0}";
 
         internal static string UtilityDiagnosis(UtilityIssue issue) => issue switch
         {

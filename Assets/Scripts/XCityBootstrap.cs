@@ -85,6 +85,7 @@ namespace XCity
         private XCityUiRoot _ui;
         private const float ShoreWarningDuration = 3f;
         private float _shoreWarningUntil;
+        private float _visualTime;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void AutoStart()
@@ -512,6 +513,11 @@ namespace XCity
 
         private void LateUpdate()
         {
+            if (_previewOutput == null)
+            {
+                if (_simSpeed > 0f || MainMenuOpen) _visualTime += Time.deltaTime;
+                Shader.SetGlobalFloat("_XCityTime", _visualTime);
+            }
             SyncHud();
             SyncBuildingStylePickerVisibility();
             if (!MainMenuOpen) UpdateVehicleFollowV2();

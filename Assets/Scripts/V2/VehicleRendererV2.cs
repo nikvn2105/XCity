@@ -9,6 +9,12 @@ namespace XCity.V2
     // Presented by the V2 world owner. No GameObject or material per road vehicle.
     internal sealed class VehicleRendererV2 : IDisposable
     {
+        private const MeshUpdateFlags DynamicMeshFlags =
+            MeshUpdateFlags.DontValidateIndices | MeshUpdateFlags.DontRecalculateBounds;
+        private static readonly Bounds CityBounds = new Bounds(
+            new Vector3(MapGenerator.Size * 2f, 224f, MapGenerator.Size * 2f),
+            new Vector3(MapGenerator.Size * 4f, 576f, MapGenerator.Size * 4f));
+
         private readonly VehicleSimulationV2 _simulation;
         private readonly GameObject _root, _cabin, _headlights;
         private readonly Mesh _fleet, _headlightMesh;
@@ -23,6 +29,7 @@ namespace XCity.V2
         private readonly List<int> _triangles = new List<int>();
         private EntityId _driver;
         private int _version = -1;
+        private int _lastBeamVertexCount = -1;
 
         internal VehicleRendererV2(VehicleSimulationV2 simulation, Transform parent)
         {
@@ -31,6 +38,7 @@ namespace XCity.V2
             _root.transform.SetParent(parent, false);
             _fleet = new Mesh { name = "V2 fleet", indexFormat = IndexFormat.UInt32 };
             _fleet.MarkDynamic();
+            _fleet.bounds = CityBounds;
             _root.AddComponent<MeshFilter>().sharedMesh = _fleet;
             _paint = new Material(Resources.Load<Shader>("XCityVertexColor"));
             _root.AddComponent<MeshRenderer>().sharedMaterial = _paint;
@@ -44,6 +52,7 @@ namespace XCity.V2
             _headlights.transform.SetParent(_root.transform, false);
             _headlightMesh = new Mesh { name = "V2 vehicle headlights", indexFormat = IndexFormat.UInt32 };
             _headlightMesh.MarkDynamic();
+            _headlightMesh.bounds = CityBounds;
             _headlights.AddComponent<MeshFilter>().sharedMesh = _headlightMesh;
             Shader beamShader = Shader.Find("Sprites/Default") ?? Resources.Load<Shader>("XCityVertexColor");
             _headlightMaterial = new Material(beamShader);
@@ -78,7 +87,14 @@ namespace XCity.V2
         internal void Update()
         {
             bool dirty = _version != _simulation.FleetVersion;
-            if (!_simulation.IsCurrent) { _fleet.Clear(); _cabin.SetActive(false); _version = -1; return; }
+            if (!_simulation.IsCurrent)
+            {
+                _fleet.Clear();
+                _fleet.bounds = CityBounds;
+                _cabin.SetActive(false);
+                _version = -1;
+                return;
+            }
             if (dirty) { _triangles.Clear(); _fleet.Clear(); }
             _positions.Clear(); _normals.Clear(); _colors.Clear();
             float night = Shader.GetGlobalFloat("_XCityNight");
@@ -152,15 +168,25 @@ namespace XCity.V2
             if (_headlights.activeSelf != showBeams) _headlights.SetActive(showBeams);
             if (showBeams)
             {
-                _headlightMesh.Clear();
-                _headlightMesh.SetVertices(_beamPositions);
-                _headlightMesh.SetColors(_beamColors);
-                _headlightMesh.SetTriangles(_beamTriangles, 0, false);
-                _headlightMesh.RecalculateBounds();
+                bool beamDirty = _beamPositions.Count != _lastBeamVertexCount;
+                if (beamDirty) _headlightMesh.Clear();
+                _headlightMesh.SetVertices(_beamPositions, 0, _beamPositions.Count, DynamicMeshFlags);
+                _headlightMesh.SetColors(_beamColors, 0, _beamColors.Count, DynamicMeshFlags);
+                if (beamDirty)
+                {
+                    _headlightMesh.SetTriangles(_beamTriangles, 0, false);
+                    _headlightMesh.bounds = CityBounds;
+                    _lastBeamVertexCount = _beamPositions.Count;
+                }
             }
-            _fleet.SetVertices(_positions); _fleet.SetNormals(_normals); _fleet.SetColors(_colors);
-            if (dirty) _fleet.SetTriangles(_triangles, 0, false);
-            _fleet.RecalculateBounds();
+            _fleet.SetVertices(_positions, 0, _positions.Count, DynamicMeshFlags);
+            _fleet.SetNormals(_normals, 0, _normals.Count, DynamicMeshFlags);
+            _fleet.SetColors(_colors, 0, _colors.Count, DynamicMeshFlags);
+            if (dirty)
+            {
+                _fleet.SetTriangles(_triangles, 0, false);
+                _fleet.bounds = CityBounds;
+            }
             _version = _simulation.FleetVersion;
         }
         public void Dispose()
