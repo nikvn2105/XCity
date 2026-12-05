@@ -1,0 +1,210 @@
+/* Full-screen panels: settings, budget, policies and statistics (docs/ui-specs/pr6-panels.md). */
+
+/* The frame centres the sheet in the safe area; ModalScreen fades both in. */
+.x-modal {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    padding: 8px;
+    align-items: center;
+    justify-content: center;
+    transition-property: opacity, translate;
+    transition-duration: 200ms;
+    transition-timing-function: ease-out;
+}
+.x-modal--hidden { opacity: 0; translate: 0 12px; }
+.x-scrim { transition-timing-function: ease-out; }
+
+.x-sheet { width: 100%; height: 100%; max-height: 600px; }
+.x-sheet > .x-glass__content { flex-grow: 1; }
+.x-settings { max-width: 700px; max-height: 440px; }
+.x-budget { max-width: 800px; }
+
+.x-sheet__header {
+    flex-direction: row;
+    align-items: center;
+    min-height: 44px;
+    margin-bottom: 8px;
+}
+.x-sheet__title { flex-grow: 1; flex-shrink: 1; }
+.x-sheet__header > .x-button { margin-right: 8px; }
+.x-sheet .x-button { height: 44px; }
+.x-sheet .x-icon-button { width: 44px; height: 44px; }
+
+/* Text choices on the segmented control */
+.x-choices { padding: 0; }
+.x-choices > .x-segmented__item {
+    width: auto;
+    min-width: 44px;
+    height: 44px;
+    padding: 0 12px;
+    font-size: 13px;
+    -unity-font-definition: url("Fonts/BeVietnamPro-Medium.ttf");
+}
+.x-tabs--vertical { flex-direction: column; width: 132px; margin-right: 12px; align-self: flex-start; }
+.x-tabs--vertical > .x-segmented__item { width: 100%; -unity-text-align: middle-left; }
+.x-sheet__header > .x-budget__tabs { flex-grow: 0; }
+
+/* Text */
+.x-section { margin-top: 12px; margin-bottom: 4px; }
+.x-line { white-space: normal; margin-bottom: 4px; }
+.x-line--end { -unity-text-align: middle-right; }
+.x-ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; }
+.x-text--good { color: var(--good); }
+.x-text--danger { color: var(--danger); }
+.x-text--warning { color: var(--warning); }
+
+.x-page { flex-grow: 1; flex-shrink: 1; }
+.x-settings__body,
+.x-budget__pages,
+.x-settings__pages { flex-grow: 1; flex-shrink: 1; }
+.x-settings__body { flex-direction: row; }
+.x-card {
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    border-radius: 12px;
+    background-color: var(--neutral-bg);
+}
+
+/* Settings rows: a label, then choices, a slider or buttons. */
+.x-setting { flex-direction: row; align-items: center; min-height: 44px; margin-bottom: 8px; }
+.x-setting__label { flex-grow: 1; flex-shrink: 1; margin-right: 12px; white-space: normal; }
+.x-setting__control { flex-shrink: 0; }
+.x-setting__value { width: 48px; flex-shrink: 0; -unity-text-align: middle-right; }
+.x-setting__hint { margin-bottom: 8px; }
+.x-setting__grow { flex-grow: 1; flex-shrink: 1; white-space: normal; }
+.x-setting > .x-button { margin-left: 8px; }
+
+.x-slider { width: 220px; height: 44px; flex-shrink: 0; justify-content: center; }
+.x-slider__rail { height: 6px; margin: 0 11px; border-radius: 3px; background-color: var(--neutral-bg); }
+.x-slider__fill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    border-radius: 3px;
+    background-color: var(--accent);
+}
+.x-slider__knob {
+    position: absolute;
+    top: -8px;
+    width: 22px;
+    height: 22px;
+    margin-left: -11px;
+    border-radius: 11px;
+    background-color: var(--text);
+}
+
+/* Budget: a summary in the header, two columns of accounts. */
+.x-budget__summary { flex-grow: 1; flex-direction: row; justify-content: flex-end; }
+.x-budget__total { width: 112px; -unity-text-align: middle-right; }
+.x-budget__columns { flex-direction: row; }
+.x-budget__column { flex-grow: 1; flex-basis: 0; padding: 0 8px; }
+.x-budget__loan { align-self: flex-start; margin: 4px 0 8px 0; }
+.x-row { flex-direction: row; align-items: center; min-height: 28px; }
+.x-row__name { flex-grow: 1; flex-shrink: 1; margin-right: 8px; white-space: normal; }
+.x-amount { width: 96px; flex-shrink: 0; -unity-text-align: middle-right; }
+.x-rate { width: 44px; flex-shrink: 0; -unity-text-align: middle-center; }
+
+/* District lists and table rows */
+.x-district {
+    flex-direction: row;
+    align-items: center;
+    height: 44px;
+    margin: 0 0 4px 0;
+    padding: 0 10px;
+    border-width: 0;
+    border-radius: var(--radius-button);
+    background-color: var(--neutral-bg);
+    color: var(--text);
+    transition-property: background-color, scale;
+    transition-duration: 150ms;
+    transition-timing-function: ease-out;
+}
+.x-district:active { scale: 0.98 0.98; }
+.x-district--selected { background-color: var(--accent-soft); }
+.x-district__name { flex-grow: 1; }
+.x-swatch { width: 14px; height: 14px; margin-right: 10px; flex-shrink: 0; border-radius: 4px; }
+
+/* Policies */
+.x-policies { flex-direction: row; }
+.x-policies__districts { width: 200px; margin-right: 12px; }
+.x-list { flex-grow: 1; }
+.x-policies__detail { flex-grow: 1; }
+.x-policy__head { flex-direction: row; align-items: center; margin-bottom: 6px; }
+.x-policy__titles { flex-grow: 1; flex-shrink: 1; margin-right: 12px; }
+
+/* Statistics */
+.x-stats__cards { flex-direction: row; margin-bottom: 4px; }
+.x-stat { flex-grow: 1; flex-basis: 0; margin-right: 8px; }
+.x-stats__metrics { flex-wrap: wrap; align-self: flex-start; margin-bottom: 8px; }
+
+.x-chart-row { flex-direction: row; height: 158px; padding-top: 8px; margin-bottom: 4px; }
+.x-chart__axis { width: 76px; margin: 0 8px 20px 0; }
+.x-chart__value { position: absolute; right: 0; height: 22px; margin-top: -11px; -unity-text-align: middle-right; }
+.x-chart__plot { flex-grow: 1; margin-right: 32px; }
+.x-chart { flex-grow: 1; color: var(--accent); }
+.x-chart__grid { position: absolute; left: 0; right: 0; height: 1px; background-color: var(--line); }
+.x-chart__cursor { position: absolute; top: 0; bottom: 0; width: 1px; background-color: var(--line-top); }
+.x-chart__marker {
+    position: absolute;
+    width: 10px;
+    height: 10px;
+    margin-left: -5px;
+    margin-top: -5px;
+    border-width: 2px;
+    border-radius: 5px;
+    border-color: var(--text);
+    background-color: var(--accent);
+}
+.x-chart__days { height: 20px; }
+.x-chart__day { position: absolute; top: 4px; width: 64px; margin-left: -32px; -unity-text-align: middle-center; }
+
+.x-age { margin-top: 8px; }
+.x-age__summary { flex-grow: 1; flex-shrink: 1; margin-left: 8px; white-space: normal; -unity-text-align: middle-right; }
+.x-age__track {
+    flex-direction: row;
+    height: 8px;
+    margin-top: 6px;
+    overflow: hidden;
+    border-radius: 4px;
+    background-color: var(--line);
+}
+.x-age__children { background-color: var(--zone-commercial); }
+.x-age__workers { background-color: var(--good); }
+.x-age__seniors { background-color: var(--warning); }
+
+.x-table__head { flex-direction: row; margin: 8px 0 4px 0; padding: 0 10px; }
+.x-table__sort {
+    height: 44px;
+    margin: 0;
+    padding: 0 4px;
+    border-width: 0;
+    border-radius: var(--radius-chip);
+    background-color: rgba(0, 0, 0, 0);
+    color: var(--text-2);
+    font-size: 11px;
+    -unity-font-definition: url("Fonts/BeVietnamPro-Medium.ttf");
+    -unity-text-align: middle-center;
+    transition-property: background-color;
+    transition-duration: 150ms;
+    transition-timing-function: ease-out;
+}
+.x-table__sort--active { background-color: var(--accent-soft); color: var(--accent); }
+.x-table__name { width: 32%; flex-direction: row; align-items: center; }
+.x-table__head > .x-table__name { -unity-text-align: middle-left; }
+.x-table__cell { width: 17%; -unity-text-align: middle-center; }
+
+.x-housing__bar { flex-direction: row; align-items: center; margin-bottom: 8px; }
+.x-housing__bar > .x-button { margin-right: 8px; }
+.x-housing__district { flex-grow: 1; -unity-text-align: middle-center; }
+.x-sheet .x-reason {
+    height: auto;
+    min-height: 44px;
+    margin-top: 6px;
+    padding: 8px 12px;
+    white-space: normal;
+    -unity-text-align: middle-left;
+}

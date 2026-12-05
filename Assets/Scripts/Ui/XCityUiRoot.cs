@@ -68,6 +68,9 @@ namespace XCity
         {
             var root = document.rootVisualElement;
             root.pickingMode = PickingMode.Ignore;
+            // The Player can lack the default theme rule that stretches a document root, which leaves it 0 tall.
+            root.style.position = Position.Absolute;
+            root.style.left = root.style.top = root.style.right = root.style.bottom = 0f;
             root.RegisterCallback<ClickEvent>(OnClick);
             var safe = new VisualElement { name = "Safe", pickingMode = PickingMode.Ignore };
             safe.style.position = Position.Absolute;

@@ -28,12 +28,11 @@ namespace XCity
         {
             Debug.Log("XCITY_PREVIEW_START");
             Directory.CreateDirectory(_previewOutput);
-            if (HasTerrainArg("-xcityBuildCardArt") || HasTerrainArg("-xcityStatisticsPreview"))
+            if (HasTerrainArg("-xcityBuildCardArt"))
             {
                 try
                 {
-                    if (HasTerrainArg("-xcityBuildCardArt")) CaptureBuildCardArt();
-                    else VerifyStatisticsChartPreview();
+                    CaptureBuildCardArt();
                     Application.Quit();
                 }
                 catch (Exception error)
@@ -48,6 +47,8 @@ namespace XCity
             else if (OpeningPreview) yield return CaptureOpeningPreview();
             else if (HasTerrainArg("-xcityHudPreview")) yield return CaptureHudPreview();
             else if (HasTerrainArg("-xcitySettingsPreview")) yield return CaptureSettingsPreview();
+            else if (HasTerrainArg("-xcityBudgetPreview")) yield return CaptureBudgetPreview();
+            else if (HasTerrainArg("-xcityStatisticsPreview")) yield return CaptureStatisticsPreview();
             else if (HasTerrainArg("-xcityUiKitPreview")) yield return CaptureUiKitPreview();
             else if (HasTerrainArg("-xcityCameraControlsPreview")) yield return CaptureCameraControlsPreview();
             else if (HasTerrainArg("-xcityBuildBarPreview")) yield return CaptureBuildBarPreview();
@@ -55,6 +56,7 @@ namespace XCity
             else if (HasTerrainArg("-xcityRoadReview")) yield return CaptureToolReviewPreview("road");
             else if (HasTerrainArg("-xcityRouteReview")) yield return CaptureToolReviewPreview("route");
             else if (HasTerrainArg("-xcityPipeReview")) yield return CaptureToolReviewPreview("pipe");
+            else if (HasTerrainArg("-xcityMenuPreview")) yield return CaptureMenuPreview();
             else yield return CaptureGridlessCity();
         }
 
@@ -97,36 +99,6 @@ namespace XCity
         {
             var click = new UnityEngine.EventSystems.PointerEventData(UnityEngine.EventSystems.EventSystem.current);
             button.OnPointerClick(click);
-        }
-
-        private void VerifyStatisticsChartPreview()
-        {
-            ToggleBudget();
-            _statisticsTab.onClick.Invoke();
-            var renderer = _statisticsChart.GetComponent<CanvasRenderer>();
-            if (renderer == null || _statSelection.text != UiText.StatsNoHistory)
-                throw new InvalidOperationException("The statistics tab did not open with a renderer and an empty history.");
-
-            Canvas.ForceUpdateCanvases();
-            if (renderer.materialCount == 0)
-                throw new InvalidOperationException("The statistics chart could not rebuild with an empty history.");
-
-            _historyV2.Add(new CityDaySample { day = 1, population = 100, money = 50000 });
-            var latest = new CityDaySample { day = 2, population = 150, money = 51000 };
-            _historyV2.Add(latest);
-            _statMetrics[1].onClick.Invoke();
-            Canvas.ForceUpdateCanvases();
-            if (renderer.materialCount == 0 || _statSelection.text != UiText.StatsPoint(latest, 1) ||
-                _statAxis[2].text != UiText.StatsAxisValue(latest.money, 1))
-                throw new InvalidOperationException("The statistics chart could not rebuild with the populated money series.");
-
-            _budgetTab.onClick.Invoke();
-            _statisticsTab.onClick.Invoke();
-            Canvas.ForceUpdateCanvases();
-            if (_statisticsChart.GetComponent<CanvasRenderer>() != renderer || !renderer.gameObject.activeInHierarchy)
-                throw new InvalidOperationException("The statistics chart lost its renderer when reopening the tab.");
-
-            Debug.Log("XCITY_STATISTICS_CHART empty=pass populated=pass reopened=pass");
         }
 
         private static Button MenuPreviewButton(Transform parent, string caption)

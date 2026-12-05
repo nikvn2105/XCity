@@ -206,11 +206,11 @@ namespace XCity
             {
                 var manager = city.Districts;
                 manager.TryGetSummary(_selectedPolicyDistrict, out var districtBefore);
-                _policyToggles[0].onClick.Invoke();
+                TogglePolicy(0);
                 if (!manager.TryGetSummary(_selectedPolicyDistrict, out var changed) ||
                     changed.PolicyFlags != (districtBefore.PolicyFlags ^ (uint)Policies[0]))
                     throw new InvalidOperationException("The district policy toggle did not update V2.");
-                _policyToggles[0].onClick.Invoke();
+                TogglePolicy(0);
             }
             yield return CaptureSize(1120, 840, "v2-district-policies");
             ShowStatisticsTab();
@@ -245,10 +245,10 @@ namespace XCity
             CloseBuildPicker();
 
             OpenWorldMap();
-            if (!_worldMapPanel.activeInHierarchy || _worldMapTexture == null)
+            if (!WorldMapOpen || _worldMapTexture == null)
                 throw new InvalidOperationException("V2 regional map did not open.");
             yield return CaptureSize(1120, 840, "v2-regional-map");
-            _worldMapPanel.SetActive(false);
+            CloseWorldMap();
 
             var start = new Vec3(810, 0, 1290);
             var end = new Vec3(965, 0, 1310);
@@ -427,7 +427,7 @@ namespace XCity
             ChooseSaveSlot(1);
             if (_menuDialog == null) throw new InvalidOperationException("Missing legacy slot confirmation.");
             yield return CaptureSize(1120, 840, "legacy-slot");
-            MenuPreviewButton(_menuDialog.transform, UiText.DeleteCity).onClick.Invoke();
+            PreviewClick(_menuDialogPanel, UiText.DeleteCity);
             if (LegacyStore(1).Exists) throw new InvalidOperationException("Legacy deletion failed.");
 
             _newMapStyle = MapStyle.Classic;
@@ -600,7 +600,7 @@ namespace XCity
                 throw new InvalidOperationException("The traffic chart did not receive a completed day of trips.");
             ToggleBudget();
             ShowStatisticsTab();
-            _statMetrics[3].onClick.Invoke();
+            SelectStatisticsMetric(3);
             yield return CaptureSize(1280, 590, "traffic-statistics-phone");
             yield return CaptureSize(1120, 840, "traffic-statistics-tablet");
             ToggleBudget();
@@ -1046,17 +1046,17 @@ namespace XCity
                 _newMapSeed = 295;
                 _newMapStyle = MapStyle.HighlandValley;
                 ChooseSaveSlot(4);
-                if (_renderedPreviewMap?.Style != MapStyle.HighlandValley || _mapPreview.texture == null)
+                if (_renderedPreviewMap?.Style != MapStyle.HighlandValley || _mapPreview.style.backgroundImage.value.texture == null)
                     throw new InvalidOperationException("The new-city dialog did not display the chosen terrain.");
                 var seed = _newMapSeed;
-                _mapRandomButton.onClick.Invoke();
+                PreviewClick(_mapRandomButton);
                 if (_newMapSeed == seed || _renderedPreviewMap?.Seed != _newMapSeed)
                     throw new InvalidOperationException("The map preview did not follow a seed change.");
-                _mapStyleButtons[1].onClick.Invoke();
+                PreviewClick(_mapStyleButtons[1]);
                 if (_renderedPreviewMap?.Style != MapStyle.CoastalBay)
                     throw new InvalidOperationException("The map preview did not follow a style change.");
                 _newMapSeed = 295;
-                _mapStyleButtons[2].onClick.Invoke();
+                PreviewClick(_mapStyleButtons[2]);
                 yield return Pair("seed-minimap");
 
                 IEnumerator Pair(string key)

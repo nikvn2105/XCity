@@ -23,6 +23,7 @@ namespace XCity
         public const string VolumeOff = "\ue04f"; // volume_off
         public const string Settings = "\ue8b8"; // settings
         public const string Fire = "\uef55"; // local_fire_department
+        public const string ChevronLeft = "\ue5cb"; // chevron_left
         public const string ChevronRight = "\ue5cc"; // chevron_right
         public const string ExpandLess = "\ue5ce"; // expand_less
         public const string ExpandMore = "\ue5cf"; // expand_more
@@ -68,5 +69,9 @@ namespace XCity
         public const string SlowMotion = "\ue068"; // slow_motion_video
         public const string Add = "\ue145"; // add
         public const string Remove = "\ue15b"; // remove
+        public const string ArrowBack = "\ue5c4"; // arrow_back
+        public const string FolderOpen = "\ue2c8"; // folder_open
+        public const string Edit = "\uf097"; // edit
+        public const string Shuffle = "\ue043"; // shuffle
     }
 }

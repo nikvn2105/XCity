@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.UI;
@@ -130,6 +131,40 @@ namespace XCity
             Text AddCardLabel(string value, int fontSize, float top, float bottom) =>
                 BuildLabel(card.transform, value, fontSize, new Vector2(0f, 1f), Vector2.one,
                     new Vector2(layout.Inset, -bottom), new Vector2(-layout.Inset, -top), TextAnchor.MiddleLeft);
+        }
+
+        private static Slider CreateSettingsSlider(RectTransform root)
+        {
+            root.gameObject.AddComponent<Image>().color = Color.clear;
+            Image track = Track(root, "Track", 0, 1, 6f, UiTheme.Button);
+            Image fill = Track(track.rectTransform, "Fill", 0, 1, 6f, UiTheme.Active);
+            RectTransform handleArea = BuildRect(root, "HandleArea", new Vector2(0, .5f), new Vector2(1, .5f),
+                new Vector2(10, -10), new Vector2(-10, 10));
+            Image handle = Track(handleArea, "Handle", 0, 0, 20f, UiTheme.Text);
+            handle.rectTransform.sizeDelta = new Vector2(20f, 0f);
+            Slider slider = root.gameObject.AddComponent<Slider>();
+            slider.fillRect = fill.rectTransform;
+            slider.handleRect = handle.rectTransform;
+            slider.targetGraphic = handle;
+            return slider;
+
+            static Image Track(Transform parent, string name, float left, float right, float height, Color color)
+            {
+                var rect = BuildRect(parent, name, new Vector2(left, .5f), new Vector2(right, .5f),
+                    new Vector2(0, -height / 2), new Vector2(0, height / 2));
+                var image = rect.gameObject.AddComponent<Image>();
+                image.color = color;
+                image.raycastTarget = false;
+                return image;
+            }
+        }
+
+        private static void Place(RectTransform rect, Vector2 min, Vector2 max, Vector2 offsetMin, Vector2 offsetMax)
+        {
+            rect.anchorMin = min;
+            rect.anchorMax = max;
+            rect.offsetMin = offsetMin;
+            rect.offsetMax = offsetMax;
         }
 
         private static Slider CreateUiLabeledSlider(RectTransform row, string title, float minimum, float maximum,
@@ -451,6 +486,41 @@ namespace XCity
             label.color = UiTheme.TextSoft;
             label.resizeTextForBestFit = false;
             return row;
+        }
+
+        // Shared by the uGUI inspector and campus panels.
+        private static Button AddMenuButton(Transform parent, string text, string icon, Action action, Color color)
+        {
+            Button button = CreateUiIconButton(parent, icon, text, () => action());
+            StyleUiButton(button, color);
+            return button;
+        }
+
+        private static Text AddMenuLabel(Transform parent, string value, int size, float height, Color color)
+        {
+            var go = new GameObject("MenuText", typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            go.AddComponent<LayoutElement>().minHeight = height;
+            var label = go.AddComponent<Text>();
+            label.font = UiTheme.Font;
+            label.fontSize = size;
+            label.alignment = TextAnchor.MiddleCenter;
+            label.color = color;
+            label.raycastTarget = false;
+            label.supportRichText = false;
+            label.text = value;
+            return label;
+        }
+
+        private static VerticalLayoutGroup AddMenuColumn(Transform parent, int padding, int spacing)
+        {
+            var layout = parent.gameObject.AddComponent<VerticalLayoutGroup>();
+            layout.padding = new RectOffset(padding, padding, padding, padding);
+            layout.spacing = spacing;
+            layout.childControlHeight = layout.childControlWidth = true;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = false;
+            return layout;
         }
     }
 }
